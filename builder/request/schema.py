@@ -243,6 +243,19 @@ class Origin(Model):
     result: str | None = None  # the saved result's file name (data/results)
     dps: float | None = None  # that result's delivered DPS, for the before / after
     label: str | None = None
+    # (FINALIZE12; the manager's brief (1b)) that result's gear, slot -> {name, base, price, confidence, rare, unique,
+    # owned}: the seed's items are the tool's own from that result, not the user's, so they keep its price and say where
+    # they came from (None: a request made before this field; its kept items say their price isn't known)
+    items: dict[str, dict] | None = None
+
+
+ORIGIN_ITEM_FIELDS = ("name", "base", "price", "confidence", "rare", "unique", "owned")
+
+
+def origin_items(result: dict) -> dict[str, dict]:
+    """(FINALIZE12) A saved result's gear as Origin.items: each slot's name, base, price, confidence and kind."""
+    return {slot: {k: item.get(k) for k in ORIGIN_ITEM_FIELDS}
+            for slot, item in (result.get("gear") or {}).items() if isinstance(item, dict)}
 
 
 class BuildRequest(Model):

@@ -30,7 +30,9 @@ STEPS = ("finish pass", "fillers", "press rates",
          "play", "choices",
          # (FINALIZE7; the manager 12 Dec 02:48 (3): the reapply check's PLAIN re-settle comparison is REQUIRED: it is
          # what proves "delivered = re-settle"; the fresh load stays optional, "reapply fresh")
-         "re-settle")
+         "re-settle",
+         # (FINALIZE12: the light support fill, gems.LIGHT_SUPPORTS: every open socket the full fill left, one form)
+         "light supports")
 # (LOW: measured on 1 loaded worker; each the middle of POE2T20723 / POE2T20727's readings: finish pass 24 / 44.5 s,
 # fillers 38.5 / 29.3 s, press rates 0.8 / 16.4 s)
 DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.0,
@@ -58,7 +60,10 @@ DEFAULTS = {"finish pass": 34.0, "fillers": 34.0, "press rates": 9.0, "warm": 5.
             # 0.8 / 1.2 / 1.0 s in POE2T20737 / 20738 / 20740)
             "re-settle": 2.0,
             # (FINALIZE9, LOW: the finish's confirm pass, its median reading (confirm_cost); with none, one finish pass)
-            "confirm pass": 34.0}
+            "confirm pass": 34.0,
+            # (FINALIZE12, LOW: run1 left 33 sockets of 7 side groups untried; one commit + resolve each, ~1-2 s: a
+            # guess until runs record it)
+            "light supports": 45.0}
 EXTRA = ("warm", "quick fill", "opening", "bare fill", "audit index", "why items", "reapply fresh",  # (recorded and read, not part of the required tail's sum)
          "flask fill", "flask fill (light)")
 # (FINALIZE10; POE2T24157, bt14 950 s / 3 workers on t179e: finalize ended 72 s past its hard end) the fillers' light form
@@ -75,7 +80,7 @@ FLASK_RESERVE = os.environ.get("POE2_SEARCH_FLASK_RESERVE", "1") != "0"
 # and under "<step> (light)". The finish pass is read per pass (one pass is its light form) and the uptime weigh has one
 # form only, so their readings are light as they stand.
 LIGHT = " (light)"
-ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices", "re-settle")
+ONE_FORM = ("finish pass", "uptimes", "export", "play", "choices", "re-settle", "light supports")
 # (FINALIZE6; the manager 12 Dec 01:19: POE2T20731's finish pass took 44.3 s against its 33.5 s median, 36 s past the
 # hard end with the fillers' fallback fill and the export) these read the SLOWEST of their recent readings, not the
 # median: the finish pass, and the fillers' fallback fill (their light form: with no light reading, the fillers read it)

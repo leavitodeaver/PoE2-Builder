@@ -309,6 +309,8 @@ def _timeline(run_seconds, monkeypatch, tmp_path):
             end = inner.light_end(hard, now[0] + gems_module.FILL_SECONDS, light["open sockets"],
                                   inner.owed(light, "open sockets"))
             now[0] = end
+        elif step == "light supports":  # (FINALIZE12: one form; it takes its whole reserved reading)
+            now[0] += light["light supports"]
         else:
             now[0] += full[step]
     stop = hard.before(inner.owed(light, "fillers") + light["fillers"])
@@ -322,6 +324,10 @@ def test_a_run_twice_the_hint_gives_the_fillers_trials_their_time(monkeypatch, t
     hint = tail_costs.shortest_seconds(1)
     assert _timeline(2 * hint, monkeypatch, tmp_path) >= gear.FILLERS_MIN_SECONDS - 1e-6
     monkeypatch.setattr(inner, "TRIALS_BEFORE", ())  # (without the trials' share: the open-socket fill takes them)
+    # (FINALIZE12: the control at the hint without the light support step, whose 45 s reserve widens the hint and so
+    # the slack; with it at 0 the hint and the timeline are as before it)
+    monkeypatch.setitem(tail_costs.DEFAULTS, "light supports", 0.0)
+    hint = tail_costs.shortest_seconds(1)
     assert _timeline(2 * hint, monkeypatch, tmp_path) < gear.FILLERS_MIN_SECONDS
 
 

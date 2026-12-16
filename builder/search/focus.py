@@ -186,8 +186,26 @@ def _tree_rebuild(search: Any, focus: dict, deadline: float, report: dict) -> No
 
 
 def lock_all(state: dict, search: Any) -> dict:
-    """The state with every slot locked, for finalize (its empty-slot filler and anything else that respects locks)."""
-    return {**state, "locked": sorted(set(state.get("locked") or []) | set(search.gear.slots) | set(search.build.equipped))}
+    """The state with every slot locked, for finalize (its empty-slot filler and anything else that respects locks).
+    (FINALIZE12; the manager's brief (1b)) but a gear slot holding a WHITE item (not a flask or charm slot): nobody chose
+    it (gear.SEED_ORIGIN's note), so finalize fills it like an empty slot (late_fill / light_gear / trade_down, which
+    respect the other locks). POE2_SEARCH_SEED_ORIGIN=0: every slot locked (before)."""
+    from builder.search import gear as gear_module
+
+    held = set(search.gear.slots) | set(search.build.equipped)
+    if gear_module.SEED_ORIGIN:  # (a slot the state itself locked, a user's pick, stays locked)
+        held -= set(white_slots(search.build.equipped))
+    return {**state, "locked": sorted(set(state.get("locked") or []) | held)}
+
+
+def white_slots(equipped: dict) -> list[str]:
+    """(FINALIZE12) The gear slots holding a white (Normal) item; with gear.LIGHT_FLASKS (the manager's ruling (2)) the
+    flask / charm slots too."""
+    from builder.search import gear as gear_module
+
+    return sorted(s for s, o in equipped.items()
+                  if o is not None and gear_module.is_normal(o)
+                  and (gear_module.LIGHT_FLASKS or (not gear_module.is_flask_slot(s) and s not in gear_module.CHARM_SLOTS)))
 
 
 def focus_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, focus: dict, seed: int = 0) -> dict:

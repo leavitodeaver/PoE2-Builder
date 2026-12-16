@@ -30,7 +30,7 @@ from builder.report.shopping import shopping_list
 from builder.request.constraints import fmt
 from builder.request.schema import BuildRequest
 from builder.search.context import Context, make_payload
-from builder.search.gear import OWNED  # (SEARCHB3: the user's own items, listed apart from the budget)
+from builder.search.gear import OWNED, SEED_LABELS  # (SEARCHB3: the user's own items, listed apart from the budget)
 from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT, boss_recovery, goal_value, number, rank_key,
                                       shortfall, sustain)
 from builder.search import required_items  # (SEARCHD3)
@@ -484,6 +484,30 @@ def _finalize_clock() -> bool:
     from builder.search import inner
 
     return bool(getattr(inner, "FINALIZE_CLOCK", False))
+
+
+# (FINALIZE12; the manager's Q5, 13 Dec 17:40, restated 15 Dec 21:40: "while delivered and fresh disagree by >5%, show the
+# LOWER as the headline, flagged 'unsettled', with both numbers") The rule was a note only: the UNSETTLED note named the
+# other readings, but the headline (result["dps"]["full"]) stayed the delivered one, also when a re-settle or the fresh
+# score of the same build read lower (an OVERCOUNT in what THE USER sees). Now the lowest of the delivered DPS, its
+# re-settles and its fresh score is the headline when it is more than UNSETTLED_HEADLINE_SHARE under the delivered one;
+# the delivered number stays in dps["delivered"] and the note. A higher reading leaves the headline as delivered (the
+# lower one already is it). POE2_SEARCH_UNSETTLED_HEADLINE=0: the delivered number (before)
+UNSETTLED_HEADLINE = os.environ.get("POE2_SEARCH_UNSETTLED_HEADLINE", "1") != "0"
+UNSETTLED_HEADLINE_SHARE = 0.05
+
+
+def unsettled_headline(final: dict) -> tuple[float, float | None]:
+    """(FINALIZE12, Q5) The headline DPS and, when it isn't the delivered number, the delivered number."""
+    delivered = final["dps"]
+    drift = final.get("reapply_drift") or {}
+    readings = [x for x in [*(drift.get("after") or []), drift.get("fresh")] if isinstance(x, (int, float))]
+    if not UNSETTLED_HEADLINE or not readings or not isinstance(delivered, (int, float)) or delivered <= 0:
+        return delivered, None
+    low = min(readings)
+    if low < delivered * (1.0 - UNSETTLED_HEADLINE_SHARE):
+        return low, delivered
+    return delivered, None
 
 
 def floors_at_full_uptime(checks: list[dict], penalties: list, stats: dict, floor_deltas: list[dict]) -> None:
@@ -1468,7 +1492,9 @@ class Run:
                        " (its code's fresh score not run: cut by the time limit, or switched off)" if not _finalize_clock() else
                        " (its code not scored from scratch: POE2_SEARCH_FINALIZE_CLOCK, the fresh score only when asked)")
                     + ": a model reads its own last output or state the search "
-                    "carried, so this number depends on how the build was reached; treat it as uncertain")
+                    "carried, so this number depends on how the build was reached; treat it as uncertain"
+                    + (lambda h: f". The headline shows the LOWER reading, {h[0]:,.0f} (FINALIZE12, the manager's Q5)"
+                       if h[1] is not None else "")(unsettled_headline(final)))
             return self.result(final, problems)
 
     # Continue and optimize one part (SEARCHD1; the user, 24 Nov: "options to continue working on the overall build, or to
@@ -1690,7 +1716,8 @@ class Run:
                                   f"market price {gear['market_price']} divine (poe.ninja, for information)" if entry
                                   else "not priced" if not gear.get("unique") else "no market price found")})
                 continue
-            if gear.get("rare") and gear.get("price") is not None and gear["type"] not in ("Flask", "Charm"):
+            if (gear.get("rare") and gear.get("price") is not None and gear["type"] not in ("Flask", "Charm")
+                    and not str(gear.get("confidence") or "").startswith(SEED_LABELS)):  # (FINALIZE12: origin kept)
                 gear["confidence"] = self.ctx.rare_model.confidence(slot)  # labels follow the price model
         for check in checks:
             if check["label"] == "Budget":
@@ -1845,7 +1872,9 @@ class Run:
             "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                "ascendancyAllocated")},
             "ascendancy_nodes": final.get("ascendancy_nodes") or [],  # (UI7; BUILDTEST4: the result view lists them)
-            "dps": {"full": final["dps"], "main": final["main_dps"], "pob_full": final.get("pob_full_dps"),
+            "dps": {**(lambda h: {"full": h[0], "delivered": h[1], "unsettled": True} if h[1] is not None
+                       else {"full": h[0]})(unsettled_headline(final)),  # (FINALIZE12, Q5: the lower headline)
+                    "main": final["main_dps"], "pob_full": final.get("pob_full_dps"),
                     "excluded": final.get("excluded_dps"), "excluded_from": final.get("excluded_from"),
                     "added": final.get("added_dps") or {}},  # (damage computed outside PoB, by source: SEARCH14)
             # What was maximized, and the clear estimate beside boss DPS (PLAN.md §5.5)
@@ -1854,6 +1883,10 @@ class Run:
                       "basis": f"monster life cleared per second in a map pack of {PACK_SIZE} (PLAN.md §5.5); "
                                "PoB doesn't model clear speed"},
             "stats": facts["stats"], "checks": checks, "code": final["code"], "verified": final["verified"],
+            # (FINALIZE12: the reload check's readings: what differed, the config inputs it restored first, and what
+            # differed before they came back)
+            "verify_values": final.get("verify_values") or {}, "reload_restored_config": final.get("reload_restored_config"),
+            "verify_before_restore": final.get("verify_before_restore"),
             # (THE USER 14 Dec) every item's lines, also for entries the finish / the user's code made without them
             "gear": fill_item_lines(final["gear"], final["code"]), "spent": spent, "owned": owned,
             "groups": final["groups"], "conditions": final["conditions"],
@@ -1916,9 +1949,11 @@ class Run:
             if focus is not None and (focus.kind != "group" or focus.skill != o.get("skill")):
                 continue  # (a focus run's finalize has no fill time: only the focused group's sockets are its business)
             if any("ran out" in reason for reason in o.get("reasons") or []):
+                # (FINALIZE12: a group the light fill reached says what it found, not "before it tried everything")
+                light = next((r for r in o.get("reasons") or [] if "the light fill" in r), None)
                 found.append({"step": "supports", "part": f"{o['skill']}'s group", "done": None, "of": None, "unit": "",
-                              "detail": f"{o['open']} support socket{'s' if o['open'] > 1 else ''} left open: the fill's "
-                                        "time ran out before it tried everything"})
+                              "detail": f"{o['open']} support socket{'s' if o['open'] > 1 else ''} left open: " + (
+                                  light if light else "the fill's time ran out before it tried everything")})
         # (the manager, 24 Nov 13:48: bridge JEWEL3's short-jewel notes, Jewels.unfinished_notes in 54427fd1, which reach
         # the result as assumptions labelled "Not finished: the <base> jewel in <slot> fills N of its M affix slots")
         for note in final.get("assumptions") or []:

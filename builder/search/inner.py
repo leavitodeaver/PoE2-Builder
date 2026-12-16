@@ -1534,7 +1534,9 @@ class Search:
                 if raw is not None:
                     notes.append(f"took {item['name']} out of {slot} ({'banned' if banned else 'not this skeleton'})")
                 continue
-            price, confidence = 0.0, "yours (from your PoB code)"
+            # (FINALIZE12: by its real origin: a white base, the tool's own from an earlier result, or the user's code)
+            price, confidence = gear_module.seed_item_label(slot, item["base"], item["rarity"],
+                                                            getattr(ctx.request, "origin", None))
             if unique:
                 entry = ctx.unique_prices.get(item["name"])
                 price, confidence = (entry[0], "from the price table") if entry else (None, "unpriced (from your PoB code)")
@@ -6877,7 +6879,19 @@ def reload_values(facts: dict, reloaded: dict) -> dict:
             if facts["stats"].get(k) != reloaded["stats"].get(k)}
 
 
-def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, list[str]]:
+# (FINALIZE12; FINALIZE11's open item, the manager 15 Dec 21:40 (a)) the reload check compared the reloaded stats BEFORE
+# restore_config put back the config inputs the reload dropped (PoB writes an input at its own default as a Placeholder,
+# which loads as unset: SEARCH33), so a model reading such an input (the boss distance, a curse's range) read its
+# fallback and the check flagged a difference the delivered build doesn't have: POE2T28104's FullDPS 175,952 delivered
+# vs 152,966 reloaded (x0.87) while the same reloaded build, config restored and settled again, read 138,359 vs 138,409
+# (reapply_drift, 0.04%). Now the inputs come back first (`config_before`), the reloaded stats are read on them, and the
+# stats read before the restore stay in the result as "verify_before_restore" (with the inputs restored) when they
+# differ. POE2_SEARCH_RELOAD_RESTORE_FIRST=0: compared before the restore (before)
+RELOAD_RESTORE_FIRST = os.environ.get("POE2_SEARCH_RELOAD_RESTORE_FIRST", "1") != "0"
+
+
+def reload_code(search: "Search", code: str, facts: dict,
+                config_before: dict | None = None) -> tuple[dict, dict, list[str]]:
     """(finalize_task's reload check) The exported code loaded again in this engine, the search's assumptions put back,
     and every RESULT_FIELDS stat compared. What PoB itself warns about in the code, without the search's assumptions (a
     skill on weapon set 2 can be flagged only on a fresh load), joins the live build's warnings for the checks, and the
@@ -6891,6 +6905,15 @@ def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, l
     plain = build.call("facts", fields=[])["warnings"]
     search.assumptions.reinstall()
     reloaded = build.call("facts", fields=RESULT_FIELDS)
+    if RELOAD_RESTORE_FIRST and config_before is not None:  # (FINALIZE12: the dropped inputs back before comparing)
+        unrestored = reloaded
+        restored = restore_config(build, config_before)
+        if restored:
+            reloaded = build.call("facts", fields=RESULT_FIELDS)
+            before = reload_values(facts, unrestored)
+            reloaded["restored_config"] = restored
+            if before:
+                reloaded["before_restore"] = before
     mismatched = [k for k in RESULT_FIELDS if not reload_same(facts["stats"].get(k), reloaded["stats"].get(k))]
     joined = {**facts, "warnings": list(dict.fromkeys([*facts["warnings"], *reloaded["warnings"], *plain]))}
     joined.pop("replaced_warnings", None)
@@ -7412,7 +7435,7 @@ LIGHT_GRACE = 1.0
 # one when one more pass would end past the hard end (finish_to_rest's `ahead`). Nothing is skipped: a step with no room
 # runs its light form. POE2_SEARCH_TAIL_LOOKAHEAD=0: each full form runs to the hard end (FINALIZE5)
 TAIL_LOOKAHEAD = os.environ.get("POE2_SEARCH_TAIL_LOOKAHEAD", "1") != "0"
-TAIL_ORDER = ("gem levels", "open sockets", "play", "press rates", "granted presses", "uptimes", "choices", "fillers",
+TAIL_ORDER = ("gem levels", "open sockets", "light supports", "play", "press rates", "granted presses", "uptimes", "choices", "fillers",
               "finish pass", "export", "re-settle")  # (FINALIZE6, the manager 12 Dec 01:19 / 01:41: the export, play,
 # choices too; FINALIZE7, the manager 12 Dec 02:48 (3): the reapply check's plain re-settle comparison, required)
 # (FINALIZE6; the manager 12 Dec 01:41 (2): the cheap fallback is acceptable AT the minimum workable time, but a longer run
@@ -7493,6 +7516,35 @@ def kept_settles_back(search: "Search", base: tuple[float, float], armed: Any, s
     return score >= base[0] - EPSILON and shortfall_of(build) <= base[1] + 1e-9
 
 
+def light_supports(search: "Search", trace: list, late: bool = False) -> dict[int, list[str]]:
+    """(FINALIZE12, gems.LIGHT_SUPPORTS' note) Gems.light_fill on the build as it stands, run whatever the time left (the
+    build's stop disarmed for it, as the light gear form runs; its seconds are the reserve's "light supports" reading),
+    with its own trace row when it reached a group. A PoB refusal or a cancel ends it with the build as it was."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+
+    if not gems_module.LIGHT_SUPPORTS:
+        return {}
+    build = search.build
+    snap = build.snapshot()
+    armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+    build.stop_at, build.stopped = None, False
+    try:
+        done = search.gems.light_fill(clock.now() + gems_module.LIGHT_SUPPORT_MAX_SECONDS)
+    except (Cancelled, PobError) as error:
+        build.restore(snap)
+        trace.append([f"light supports{' (late)' if late else ''} (stopped: {type(error).__name__}; the build as it was)",
+                      round(build.score, 4)])
+        return {}
+    finally:
+        build.stop_at, build.stopped = armed, stopped
+    if done:
+        filled = sum(len(p) for p in done.values())
+        trace.append([f"light supports{' (late)' if late else ''} ({len(done)} group(s), {filled} socket(s) filled)",
+                      round(build.score, 4)])
+    return done
+
+
 def light_end(hard: "FinalizeClock", full_end: float, light: float, owe: float = 0.0) -> float:
     """(FINALIZE5) A required step's window: its full form's end inside the hard end when time allows, and never less
     than its LIGHT form's measured seconds (`light`) from now: past the hard end, only that. (FINALIZE6) `owe`: the light
@@ -7560,6 +7612,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             out["choices"] = took
         elif row[0] in EXPORT_ROWS or row[0].startswith(EXPORT_PREFIXES):  # (FINALIZE6: after the finish, one form)
             out["export"] = out.get("export", 0.0) + took
+        elif row[0].startswith("light supports"):  # (FINALIZE12: the light support fill, both its runs; one form)
+            out["light supports"] = out.get("light supports", 0.0) + took
         if step is None:
             continue
         out[step] = took
@@ -8155,6 +8209,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             trace.append(["open sockets", round(build.score, 4)])
     except Cancelled:
         pass
+    light_supports(search, trace)  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
     search.choose_play()
@@ -8266,6 +8321,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 trace.append(["late fill", round(build.score, 4)])
         except Cancelled:
             pass
+        light_supports(search, trace, late=True)  # (FINALIZE12: and the groups the late fill's time didn't reach)
 
     # (FINALIZE10; the manager 13 Dec 08:13, "a clock in the finish pass": first WHERE a pass's time goes. One pass took
     # 95-315 s on bt14 / bt11 against its 34-58 s readings; each sub-step's wall seconds, summed over the passes run here,
@@ -8354,7 +8410,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions = list(search.assumptions.active)
     config_before = dict(build.call("getConfig")["input"])
     trace.append(["play guide + export", round(build.score, 4)])  # (SEARCH64)
-    facts, reloaded, mismatched = reload_code(search, code, facts)
+    facts, reloaded, mismatched = reload_code(search, code, facts, config_before)
     trace.append(["reload check", round(build.score, 4)])  # (SEARCH64)
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
@@ -8485,7 +8541,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # 2 m" (20, PoB's default) came back unset, the curse model read the 5 m fallback, Blasphemy's Despair left the boss,
     # and 8 of 9 combined-set gates were flagged UNSETTLED at exactly the play guide's "without" number (A0 22,607 ->
     # 18,722, its row "Boss at 2 m (at 5 m instead)")
-    result["reload_restored_config"] = restore_config(build, config_before)
+    result["reload_restored_config"] = sorted({*restore_config(build, config_before),
+                                               *(reloaded.get("restored_config") or ())})
+    if reloaded.get("before_restore"):  # (FINALIZE12: the reload's stats before the dropped inputs came back)
+        result["verify_before_restore"] = reloaded["before_restore"]
     # Last, after everything above has read the build: the same state applied again (SEARCH32, the manager's 09:35 ruling)
     # (SEARCH65: with FINALIZE_CLOCK on, the fresh score only when asked: reapply_fresh_on; SEARCHD14's tests-only
     # POE2_SEARCH_TEST_SKIP_FRESH=1 skips it too; R10 NEWS3: the delivered build's virtual ascendancy goes with it)
