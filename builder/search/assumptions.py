@@ -15896,6 +15896,11 @@ class Assumptions:
                        if n in by_index else 0 for n in indices]
             rates = self.build.call("useRates", indices=indices, actives=actives)["rates"]
             rates = models.pustule_rates_1_0(rates, name, indices, by_index)  # (RECHECK3E: 1.0's stats by level)
+            # (R10 GEMR9, Toxic Pustules: triggered_on_poison, real PoB POE2T31072) its row carries no speed though PoB's Full
+            # DPS counts its Poison at one burst a cooldown (12.13 = its PoisonDPS at 1.02 s): that cooldown rate, so the cap
+            # below holds it to one burst a fuse as it does Poison Spores' Pustule
+            rates = [{**r, "speed": 1.0 / number(r.get("cooldown"))} if number(r.get("speed")) <= 0
+                     and r.get("cooldownTriggered") and number(r.get("cooldown")) > 0 else r for r in rates]
             if poison is None:  # (MECHB15: the stored-Poison "with it" row; PoB's Poison DPS on the boss, main skill)
                 poison = number(self.build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
             from builder.search import bosses  # (MECHB44, R35-4: the boss's hit radius for Toxic Growth's spread)
