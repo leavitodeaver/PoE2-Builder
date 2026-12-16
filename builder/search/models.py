@@ -29041,8 +29041,11 @@ def impale_explosion_factor(poisoned: float) -> float:
 # Wounds" gives no count; read as one). Wounds on the boss = min(20, eruptions a second x 4 s), the eruptions the build's
 # own Extractions a second (r10_models10.impale_flow) x the boss's Poisoned share: a Poison MORE of 2% a wound (PoB's
 # AilmentMagnitude, Poison keyword; the player's and its minions' Poisons alike, as the debuff is on the boss). Its
-# duration modifiers are not read (LOW, the default 4 s).
-FESTERING_MORE_EACH, FESTERING_LIMIT, FESTERING_SECONDS = 2.0, 20, 4.0
+# duration modifiers are not read (LOW, the default duration).
+# (R10 HOTMECH1; 1.0.0b line 24, 14 Dec: "The Festering Wounds debuff ... now lasts 8 seconds (previously 4 seconds)";
+# the 27404403 KeywordPopups FesteringWounds the same: "each of which lasts for 8 seconds by default"; an UNDERCOUNT)
+# 8 s, the game's current value (0.5 has no Festering Wounds at all: festering_wounds is 0 there, so no 0.5 branch).
+FESTERING_MORE_EACH, FESTERING_LIMIT, FESTERING_SECONDS = 2.0, 20, 8.0
 
 
 def festering_wounds(extractions: float, poisoned: float) -> tuple[float, float]:
@@ -46339,12 +46342,33 @@ def tornado_ring_share(boss_radius: float, distance: float, ring: int = TORNADO_
     return min(1.0, ring * 2 * math.asin(min(1.0, r / d)) / (2 * math.pi))
 
 
+# (R10 HOTMECH1; 1.0.0 Hotfix 9 / 1.0.0b line 26, 14 Dec: "Returning Projectiles copied from Blazing Vortex or Tornado
+# Shot Tornados now deal no damage. There will be a further change in a restart patch to adjust this behaviour."; an
+# OVERCOUNT) Before, return_model's "1% more Damage" (a returned hit) multiplied this model's copies too: every copy of a
+# returning arrow counted its out hit AND a return. Under the 1.0 rules (rules10.on()): the copies of the main skill's
+# returning share s (return_share: Soaring Midnight / Breachlord's Amalgam 1, Cadiro's Reversing Arrows 1 in 6) deal
+# nothing (the note's words read whole: the copies ARE returning projectiles; the lower reading, MEDIUM), the rest of the
+# copies have no return to lose, and only the arrows that fly on to the boss as direct shots keep the return: the
+# return's lines are scaled by TORNADO_RETURN_KEEP (the direct share of the through-Tornado damage; the caller,
+# Assumptions.models, scales them), and the Tornado is taken only if that out-damages shooting the boss with its returns.
+# Row: only the copies' RETURN hit is lost (their out hit counts). GGG's fix is code-side (no data row changed: REL5's
+# hotfix-27404403 diff) and "a further change" is announced: RE-CHECK (r10/recheck/HOTMECH1.md). PoB counts neither the
+# copies nor Return (its "Projectiles Return" lines are unparsed: ModCache 6614-6616, nil), so this is ours only.
+# Blazing Vortex's copies are modelled nowhere (checked: git grep -i "blazing.vortex" over builder / engine / tools:
+# tool_uniques.json's raw text only), so nothing of it to cut.
+TORNADO_RETURN_KEEP = "tornado_return_keep"
+
+
 def tornado_copy_model(main: Skill | None, main_types: set[str], stats: dict, tornado: Skill | None,
                        tornado_stats: dict, tornado_speed: float, sets: list[dict] | None = None,
-                       weapons: set[str] | None = None, boss: dict | None = None) -> tuple[list[dict], list[dict]]:
+                       weapons: set[str] | None = None, boss: dict | None = None, returning: float = 0.0,
+                       return_more: float = 0.0) -> tuple[list[dict], list[dict]]:
     """The main projectile attack fired through Tornado Shot's Tornado, when that out-damages shooting the boss (above).
     `sets`: the main skill's bridge setRates sets (for the fired count, tornado_fired_count); `weapons`: its gem's
-    weapon types; `boss` (MECH149, R102-32): the boss preset for its walk-out (None: the boss taken to stand still)."""
+    weapon types; `boss` (MECH149, R102-32): the boss preset for its walk-out (None: the boss taken to stand still).
+    `returning` / `return_more` (HOTMECH1, 1.0 rules only): the share of the main skill's projectiles that Return
+    (return_share) and return_model's unconditional "1% more Damage" total; the counted line then carries
+    TORNADO_RETURN_KEEP, the share of the return's lines the caller keeps."""
     if main is None or tornado is None or main.name == TORNADO_SHOT:
         return [], []
     label = f"{TORNADO_SHOT}: {main.name}'s arrows fired through the Tornado*"
@@ -46395,11 +46419,31 @@ def tornado_copy_model(main: Skill | None, main_types: set[str], stats: dict, to
            + (f", fired as {volleys:g} whole volleys ({firing:.2f} s; the last one's {left:.2f} of a use flies on to the "
               f"boss as a direct shot: the lower reading, LOW)" if by_hits else f" ({firing:.2f} s)")
            + f", and each Tornado costs a {TORNADO_SHOT} use ({1 / tornado_speed:.2f} s)" + ring_how)
+    keep, back_how = None, ""
+    s, r = min(1.0, max(0.0, number(returning))), max(0.0, number(return_more)) / 100
+    if rules10.on() and (s > 0 or r > 0):  # (HOTMECH1, 1.0.0b line 26: see TORNADO_RETURN_KEEP)
+        den = volleys + speed / tornado_speed
+        copies, copies_b = per_use * uses * (1 - s), per_use * uses
+        counted = (copies + left) / den
+        keep = left / (copies + left) if copies + left > 0 else 0.0
+        through_b = (copies_b + left * (1 + r)) / den / (1 + r)
+        factor = counted * (1 + r * keep) / (1 + r)
+        back_how = (f"; 1.0 (Hotfix 9 / 1.0.0b: returning projectiles copied by a Tornado deal no damage): {s:.3g} of "
+                    f"{main.name}'s projectiles Return, so that share of the copies deals nothing, and the copies "
+                    f"don't return; only the arrows flying on to the boss keep the return's +{100 * r:.3g}% (kept "
+                    f"x{keep:.3f} of it): x{counted:.3f} through the Tornado with x{1 + r * keep:.3f} of returns, "
+                    f"against x{1 + r:.3f} shooting the boss with all its returns: x{factor:.3f} net (MEDIUM: the "
+                    f"note's words read whole; only the copies' return hit lost, their out hit kept: x{through_b:.3f}; "
+                    f"GGG announced a further change: RE-CHECK)")
+        how += back_how
     if factor <= 1:
         return [], [{"label": label, "value": "x1 (shoot the boss directly)", "confidence": "LOW",
                      "basis": f"{how}: x{factor:.3f}, below shooting the boss, so not counted. Without the Tornado: x1; "
                               f"through it: x{factor:.3f}"}]
-    return [line("1% more Damage", 100 * (factor - 1), skill=main.name)], [{
+    more = line("1% more Damage", 100 * ((counted if keep is not None else factor) - 1), skill=main.name)
+    if keep is not None:
+        more[TORNADO_RETURN_KEEP] = keep
+    return [more], [{
         "label": label, "value": f"x{factor:.3f}", "confidence": "LOW",
         "basis": f"{how}: x{factor:.3f}. Play: put the Tornado on the boss, fire {main.name} into it, recast when it's "
                  f"gone. Without the Tornado: x1; through it: x{factor:.3f}"
@@ -63263,6 +63307,15 @@ def crit_on_you_mods(source_lines: Iterable[dict], equipped: dict, chilled: floa
 MUTABLE_STAR_ARMOUR = re.compile(r"^Defend against Hits as though you had (\d+(?:\.\d+)?)% more Armour per "
                                  r"(\d+(?:\.\d+)?)% current Energy Shield$", re.I)
 MUTABLE_STAR_TAG = "MutableStarArmour"
+# (R10 HOTMECH1; 1.0.0b Hotfix, 14 Dec, 1.0.0b.md line 56: "Fixed a bug where The Mutable Star unique body armour granted
+# a larger bonus to effective armour than intended"; a possible OVERCOUNT, defence only) No data row changed (REL5's
+# 27353744 -> 27404403 diff: no Mods / stat / description row of it), so the fix is code-side and HOW it was fixed is
+# UNVERIFIED (checked: the archived notes, patch-note aggregators and a web search, 15 Dec: no GGG explanation; the
+# GGG forum post renders client-side only). Under the 1.0 rules the LOWER reading leads (the manager's header, the
+# standing practice): PoB's MAX (the larger of the star and the largest "Defend with" line), no mod of ours; the
+# multiplied reading (R105-4) is a labelled row. 0.5 rules: unchanged. RE-CHECK: r10/recheck/HOTMECH1.md.
+MUTABLE_STAR_FIX_10 = ("1.0.0b Hotfix: the Mutable Star's effective-armour bonus was larger than intended and is fixed "
+                       "(how is UNVERIFIED: no data row changed), so the lower reading leads")
 MUTABLE_STAR_ENTRY = "model-pobafix3-mutable-star-armour"
 
 
@@ -63276,6 +63329,16 @@ def mutable_star_armour(texts: Iterable[str], parts: dict,
         return [], []
     both = (1 + others / 100) * (1 + star / 100)
     pob = 1 + max(others, star) / 100
+    if rules10.on():  # (HOTMECH1; 1.0.0b Hotfix line 56: see MUTABLE_STAR_FIX_10)
+        return [], [{
+            "label": "The Mutable Star's more Armour beside your largest \"Defend with\" line*",
+            "value": f"x1.000 (PoB's reading: the larger alone, x{pob:.3f})", "confidence": "LOW",
+            "entry": MUTABLE_STAR_ENTRY,
+            "basis": (f"{MUTABLE_STAR_FIX_10}: your largest \"Defend with N% of Armour\" ({100 + others:g}%) and the "
+                      f"Mutable Star's {star:g}% more Armour at your current Energy Shield: the larger alone "
+                      f"x{pob:.3f} (PoB). Row (UNVERIFIED, the pre-fix reading R105-4): they multiply, x{both:.3f} "
+                      f"(x{both / pob:.3f} over PoB)"),
+            "play": ""}]
     return [raw_mod("ArmourDefense", "MAX", 100 * (both - 1), tag=MUTABLE_STAR_TAG)], [{
         "label": "The Mutable Star's more Armour on top of your largest \"Defend with\" line*",
         "value": f"x{both / pob:.3f} Armour against hits", "confidence": "MEDIUM-LOW", "entry": MUTABLE_STAR_ENTRY,

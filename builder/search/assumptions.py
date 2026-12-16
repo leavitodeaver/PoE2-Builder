@@ -8156,9 +8156,10 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
             mods = mods + [models.raw_mod("AilmentMagnitude", "MORE", fester, tag="FesteringWounds10", keywords=["Poison"]),
                            models.raw_mod("AilmentMagnitude", "MORE", fester, tag="FesteringWounds10", keywords=["Poison"],
                                           minion=True)]
-            how += (f"; Festering Wounds: {extractions:.2f} Extractions a second x {poisoned:.0%} Poisoned x 4 s = "
+            how += (f"; Festering Wounds: {extractions:.2f} Extractions a second x {poisoned:.0%} Poisoned x "
+                    f"{models.FESTERING_SECONDS:g} s = "
                     f"{wounds:.1f} wounds on the boss (at most 20): Poison {fester:.0f}% more (LOW: one wound an "
-                    "eruption, the default 4 s)")
+                    f"eruption, the default {models.FESTERING_SECONDS:g} s: 1.0.0b, was 4 s)")
     notes = []
     if how or other_how:
         notes.append({"label": "Impale: Extracted by Attack hits (PoB counts none)*",
@@ -12329,6 +12330,7 @@ class Assumptions:
                 resists.get("Fire") if resists.get("found") else None, (there, there_fixed, there_how))
             hand_mods, hand_notes = hand_mods + meteor_mods, hand_notes + meteor_notes
         slam_hits = 1.0  # (GEM40: the slam's hits a use from aftershock_model, for detonated_set_model's other part)
+        back_mods: list[dict] = []  # (HOTMECH1: the return's lines, scaled below for Tornado Shot's copies)
         if main is not None:  # (returning projectiles' second boss hit: MECH-B, models.return_model)
             gem = build.ctx.gems.get(name) or {}
             back_mods, back_notes = models.return_model(
@@ -13212,7 +13214,17 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + spore_mods, hand_notes + spore_notes
         grow_mods, grow_notes = self.pustule_growth(found, [e["text"] for e in source_lines])  # (RAMP14)
         hand_mods, hand_notes = hand_mods + grow_mods, hand_notes + grow_notes
-        tornado_mods, tornado_notes = self.tornado_copies(found, main, stats)  # (MECH-B, MECHB17: Tornado Shot's copies)
+        tornado_back = (0.0, 0.0)  # (HOTMECH1, 1.0.0b line 26: copied returning projectiles deal no damage)
+        if main is not None and rules10.on():
+            t_gem = build.ctx.gems.get(name) or {}
+            tornado_back = (models.return_share(texts, main, set(t_gem.get("skillTypes") or []),
+                                                group["gems"] if group else [], set(t_gem.get("weaponTypes") or []))[0],
+                            sum(m["scale"] for m in back_mods if m.get("line") == "1% more Damage"))
+        tornado_mods, tornado_notes = self.tornado_copies(found, main, stats, *tornado_back)  # (MECH-B, MECHB17)
+        tornado_keep = next((m[models.TORNADO_RETURN_KEEP] for m in tornado_mods if models.TORNADO_RETURN_KEEP in m), None)
+        if tornado_keep is not None:  # (HOTMECH1: only the arrows flying on to the boss keep their return)
+            for t_back in back_mods:
+                t_back["scale"] = t_back["scale"] * tornado_keep
         hand_mods, hand_notes = hand_mods + tornado_mods, hand_notes + tornado_notes
         if main is not None and main.name == models.FREEZING_SALVO:  # (MECH-B, MECHB18: its Seals and extra projectiles)
             raw = build.call("activeSkills", levelStats=[models.FREEZING_SALVO])["skills"]
@@ -15713,7 +15725,8 @@ class Assumptions:
         return mods, notes
 
     def tornado_copies(self, found: list["models.Skill"], main: "models.Skill | None",
-                       stats: dict) -> tuple[list[dict], list[dict]]:
+                       stats: dict, returning: float = 0.0,
+                       return_more: float = 0.0) -> tuple[list[dict], list[dict]]:
         """The main projectile attack fired through Tornado Shot's Tornado (models.tornado_copy_model): Tornado Shot's
         level stats (with quality) and its own PoB use rate (useRates with that active skill)."""
         tornado = next((s for s in found if s.name == models.TORNADO_SHOT and s.group is not None), None)
@@ -15742,7 +15755,8 @@ class Assumptions:
         boss = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
                 or bosses.DEFAULT}
         return models.tornado_copy_model(main, types, stats, tornado, level, speed, sets,
-                                         set(gem.get("weaponTypes") or []), boss=boss)
+                                         set(gem.get("weaponTypes") or []), boss=boss, returning=returning,
+                                         return_more=return_more)
 
     def throw_rate(self, name: str) -> tuple[float, str]:
         """Throws a second of a Concoction (flasks.THROW_CHARGES) the Mana Flask's own charge generation pays for (the

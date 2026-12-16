@@ -86,8 +86,9 @@ def test_the_eruption_is_20_percent_of_the_stored_damage(rules10):
 
 
 def test_festering_wounds_follow_the_builds_extractions(rules10):
-    # 2 Extractions a second on a boss Poisoned 75% of the time: 2 x 0.75 x 4 s = 6 wounds -> Poison 12% more
-    assert models.festering_wounds(2.0, 0.75) == (pytest.approx(6.0), pytest.approx(12.0))
+    # 2 Extractions a second on a boss Poisoned 75% of the time: 2 x 0.75 x 8 s = 12 wounds -> Poison 24% more
+    # (HOTMECH1: 8 s since 1.0.0b line 24 / KeywordPopups 27404403; was 4 s: 6 wounds, 12%)
+    assert models.festering_wounds(2.0, 0.75) == (pytest.approx(12.0), pytest.approx(24.0))
     assert models.festering_wounds(20.0, 1.0) == (20.0, 40.0)  # (at most 20 wounds)
     assert models.festering_wounds(0.0, 1.0) == (0.0, 0.0) and models.festering_wounds(3.0, 0.0) == (0.0, 0.0)
 
