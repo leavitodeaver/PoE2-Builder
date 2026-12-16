@@ -242,8 +242,8 @@
   {
    "line": 1081,
    "name": "Meginord's Pride",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportMeginordsPridePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 f3d4f668d (R10 GEM13; builder/search/r10_gem13.py meginord_*, usage.py's 'glory on hit' requirement): 1.0 sup_str.lua SupportMeginordsPridePlayer (needs 30 Glory a use; 50% of the target's Power as Glory per Attack Hit; 20% more Damage; Sundered Armour on Fully Broken targets). The supported Melee Attack's uses are held to the Glory the build's Attack Hits and Glory lines make (alone x0: its own Hit pays 10 of 30), then x1.20; real PoB POE2T29419-29427. (Was WAITS-1.0-DATA / Not offered: stale since f3d4f668d; R10 GEMR1 fixed this note.)"
   },
   {
    "line": 1082,
