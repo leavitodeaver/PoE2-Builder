@@ -862,6 +862,10 @@ def test_perfect_crime_shades_live_until_the_bosss_hits_wear_them_down(monkeypat
     # 20% (GGG's tree export 73854d1; on the 0.5 path stealth.tree_lines adds the virtual route's smalls): 1433 x 1.2
     assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3  # (600 a Hit: 3 Hits for 1433)
     assert "1,433 Life" in infiltrator.perfect_crime_soak(pc, stats)[2]
+    # (PARSE10, RESEARCH117 A22) Sorrowshroud with no Helmet: the soak still drains the Shade in the headline
+    monkeypatch.setattr(infiltrator, "unharmed_shades", lambda build: True)
+    assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3 and "A22" in infiltrator.perfect_crime_soak(pc, stats)[2]
+    monkeypatch.setattr(infiltrator, "unharmed_shades", lambda build: False)
     monkeypatch.setattr(stealth, "tree_lines", lambda build: [
         {"source": "passive:60377", "text": "Shades have 20% increased maximum Life"}])
     assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3  # (600 a Hit: 3 Hits for 1433 x 1.2)

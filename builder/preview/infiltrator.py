@@ -199,14 +199,16 @@ def perfect_crime_soak(build: Any, stats: dict) -> tuple[int, float, str] | None
     inc = ambush_inputs(build)["shade_life"]
     life = SHADE_LIFE * (1 + inc / 100)
     kill = max(1, math.ceil(life / soak - 1e-9))
-    if unharmed_shades(build):  # (PARSE8: Sorrowshroud with no Helmet: the soak never kills a Shade)
-        return SHADES_UNHARMED, 1 / hits, (f"Perfect Crime: 20% of each landing boss Hit ({soak:,.0f}) goes to the "
-                                           f"nearest Shade, which can't be damaged (Sorrowshroud, no Helmet equipped): "
-                                           f"none die of it, a landing Hit every {1 / hits:.2f} s ({how})")
+    # (PARSE10 for RESEARCH117 A22, LOW-MEDIUM) Sorrowshroud with no Helmet: "taken from your nearest Shade's Life before
+    # you" is a pool move, and "cannot be damaged by enemies" is about enemy damage, so the soak still drains the Shade
+    # (reading (c)): the headline keeps the same Hits-to-kill. PARSE8's endless soak (reading (a), the largest, an
+    # OVERCOUNT risk) is a row only (perfect_crime_model's note), as is (b) none soaked. In-game R116-13 settles it.
+    unharmed = (" Sorrowshroud with no Helmet: read as the soak still draining the Shade's Life (RESEARCH117 A22, "
+                "LOW-MEDIUM); rows in the note." if unharmed_shades(build) else "")
     return kill, 1 / hits, (f"Perfect Crime: 20% of each landing boss Hit ({taken:,.0f} after your mitigation, the "
                             f"preset's average) is {soak:,.0f} off the nearest Shade's {life:,.0f} Life ({SHADE_LIFE:,.0f}"
                             f" {inc:+g}% from the build's Shade Life lines): "
-                            f"{kill} Hit(s) kill one, a landing Hit every {1 / hits:.2f} s ({how})")
+                            f"{kill} Hit(s) kill one, a landing Hit every {1 / hits:.2f} s ({how}).{unharmed}")
 
 
 def perfect_crime_share(hit_every: float, cooldown: float, kill: int, seconds: float, limit: int,
@@ -257,6 +259,9 @@ def perfect_crime_model(build: Any, main: Any, stats: dict) -> tuple[list[dict],
     limit = shade_limit(build)[0] if hasattr(build, "call") else SHADE_LIMIT
     share = perfect_crime_share(every, SCAPEGOAT_COOLDOWN / recovery, kill, seconds, limit)
     less = 100 * SHADE_SOAK * share
+    # (PARSE10, RESEARCH117 A22) Sorrowshroud with no Helmet: the endless soak is a row, never the headline
+    endless = (100 * SHADE_SOAK * perfect_crime_share(every, SCAPEGOAT_COOLDOWN / recovery, SHADES_UNHARMED, seconds,
+                                                      limit) if unharmed_shades(build) else None)
     return ([models.line("1% less Damage taken from Hits", less, tag="PerfectCrime")] if less > 0 else []), [{
         "label": f"Perfect Crime's 20% to your Shades{ASTERISK}", "value": round(less / 100, 3), "confidence": "LOW",
         "basis": (f"{how}; Scapegoat makes a Shade on a landing Hit at most every {SCAPEGOAT_COOLDOWN / recovery:.2f} s, "
@@ -264,8 +269,10 @@ def perfect_crime_model(build: Any, main: Any, stats: dict) -> tuple[list[dict],
                   f"{less:.1f}% less Damage taken from Hits (given to PoB). The build's other Shades (Shroud, "
                   f"Bloodstalker, Into The Shadows) aren't counted here (an UNDERCOUNT). Rows: every Hit soaked 20.0%, "
                   f"none 0"
-                  + (" (Sorrowshroud, no Helmet: read as the Shade still taking its 20% and never dying, UNVERIFIED; "
-                     "row: if a Shade that can't be damaged takes none of the Hit, 0)" if kill >= SHADES_UNHARMED else "")
+                  + (f" (Sorrowshroud, no Helmet: the headline reads the soak still draining the Shade's Life, "
+                     f"RESEARCH117 A22 LOW-MEDIUM; rows, UNVERIFIED: a Shade that can't be damaged soaks without dying, "
+                     f"{endless:.1f}% (kept out of the headline: an endless soak would OVERCOUNT); it soaks none, 0)"
+                     if endless is not None else "")
                   + f". 1.0 PREVIEW (GGG's tree export 73854d1, node 1226){ASTERISK}"),
         "play": f"Stay near your Shades: the nearest takes a fifth of each Hit{ASTERISK}"}]
 
