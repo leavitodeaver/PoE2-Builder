@@ -1182,12 +1182,12 @@
   name: Bleeding refresh on Hit
   terms: [Bleeding Duration]
   category: stun and ailments
-  game: "'Hits have (10-15)% chance to refresh Bleeding Duration'."
+  game: "'Hits have (10-15)% chance to refresh Bleeding Duration' (the 1.0 sword implicit: Rippled Longsword, Flamberge)."
   game_source: "the overlay's mods"
   pob: none
   pob_check: "Status none on its lines."
-  handling: "Not read. Against a boss you keep hitting, a Bleed you keep reapplying is already counted as up (damaging-ailments' uptime), so the refresh moves DPS mainly for builds that Bleed rarely (LOW reading; 1.0's reapplication rule UNVERIFIED)."
-  plan: {approach: condition resolver, how: "FOR MECH (damaging-ailments' owner): Bleed uptime with the refresh in the uptime model (hits a second x chance extends the Bleed).", inputs: [hits a second, Bleed chance, duration]}
+  handling: "Not read on main (16 Dec). PARSE3's parse-3 bbb52acb9 (held for AUDIT96, not yet on main) models it: parse3_lines.bleed_refresh_model, the build's own refreshing hits a second (main Attack hits with that weapon x chance) lengthen each Bleed, EnemyBleedDuration MORE on the main skill (real PoB POE2T29702: Eviscerate 15%, FullDPS 10.31 -> 11.15)."
+  plan: {approach: custom model, how: "PARSE3's model when parse-3 rides; until then an UNDERCOUNT for builds rolling it.", inputs: [hits a second with the weapon, chance, Bleed duration]}
   what_if: invisible
   impact: 1
   effort: S
