@@ -1398,7 +1398,12 @@ class Gems:
             held = group if group is not None else next((g for g in self.build.groups() if g["index"] == index), None)
             gems = self.gem_list(names, (held or {}).get("gems"))
         else:
-            kept = {g["name"]: {"name": g["name"], "level": g["level"], "quality": g["quality"]}
+            # (FINALIZE12, POE2T28105: Sword Slash, Weapon 1's Default Attack, has four granted effects of that name
+            # (player_melee_1hsword / _sword_shield / _sword_sword / _2hsword); rebuilt by name, setGroup could take
+            # another one, PoB's CalcSetup then found no group for the weapon's own and made a bare one, so a support
+            # put in "didn't take a socket" (bb94dd783's guard). The held skills keep their own granted effect: skillId)
+            kept = {g["name"]: {"name": g["name"], "level": g["level"], "quality": g["quality"],
+                                **({"skillId": g["skillId"]} if g.get("skillId") else {})}
                     for g in group["gems"] if not g["support"]}
             gems = [kept.get(n) or {"name": n} for n in names]
         self.build.set_group(index=index, gems=gems)

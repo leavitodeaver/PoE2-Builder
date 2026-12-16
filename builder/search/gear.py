@@ -594,6 +594,14 @@ LIGHT_RARE_SECONDS = 8.0
 TRADE_DOWN = os.environ.get("POE2_SEARCH_TRADE_DOWN", "1") != "0"
 TRADE_DOWN_SHARES = (0.5, 0.25)
 TRADE_DOWN_DONORS = 2
+# (FINALIZE12 round 3 (3); the manager 15 Dec 23:10: "trade-down should leave money for white flasks / charms ... your
+# pick, labelled") POE2T28105: trade_down's even shares spent all but 0.02 div, then the flask fill put a white Ultimate
+# Mana Flask in Flask 2 and no magic one fit the 0.02 left. The flask fill comes after trade_down, so trade_down keeps
+# FLASK_RESERVE_DIV back for each flask / charm slot still empty or white (Gear.flask_reserve) before it shares the money
+# out. LOW: 0.05 div a slot, a labelled guess at a magic flask / charm's price (POE2T28105's magic Flask 1 cost 0.01;
+# the magic price model prices one by its affixes); what the flasks don't use is left for spend_leftover.
+# POE2_SEARCH_FLASK_RESERVE_DIV=0: none (before)
+FLASK_RESERVE_DIV = float(os.environ.get("POE2_SEARCH_FLASK_RESERVE_DIV", "0.05"))
 
 # (FINALIZE12; the manager's brief (1b): 20261214-145322-run2 / 150351-run3, "one part" runs from run1's result, labelled
 # run1's white Rings / Boots / Mana flask "yours (from your PoB code)" and counted run1's four rares (4.999 div) at 0, so
@@ -4608,6 +4616,18 @@ class Gear:
             reweigh()
         return rows
 
+    def flask_reserve(self) -> float:
+        """(FINALIZE12, FLASK_RESERVE_DIV's note) The money trade_down keeps back: FLASK_RESERVE_DIV for each flask /
+        charm slot the belt allows that is empty or holds a white item, none locked."""
+        if FLASK_RESERVE_DIV <= 0.0:
+            return 0.0
+        try:
+            empty = [s for s in self.late_slots(flasks=True) if is_flask_slot(s) or s in CHARM_SLOTS]
+            whites = self.white_flask_slots()
+        except AttributeError:  # (a stand-in without the flask slots' rules)
+            return 0.0
+        return FLASK_RESERVE_DIV * len(set(empty) | set(whites))
+
     def light_slots(self) -> list[str]:
         """(FINALIZE12, SPEND_LEFTOVER) The slots whose light item this finalize's fill put on and kept."""
         out = [r["slot"] for r in (getattr(self, "light_rows", None) or []) if r.get("kept")]
@@ -4692,6 +4712,7 @@ class Gear:
         if not TRADE_DOWN or self.ctx.ssf or not math.isfinite(self.ctx.budget) or not hasattr(build, "snapshot"):
             return rows
         donors = self.trade_donors(self.white_slots())
+        reserve = self.flask_reserve()  # (FINALIZE12 round 3 (3): money kept for the flasks / charms still to fill)
         if donors and reweigh is not None:
             # (FINALIZE12; AUDIT96's NIT A67-313: `before` was read at whatever weighing light_gear left while `after` is
             # read right after reweigh(), so a trade could be kept or refused partly on the reweigh's own move: one
@@ -4720,7 +4741,7 @@ class Gear:
                 self.settle()
                 row["rebuilt"], row["freed"] = cheaper.name, round((old.price or 0.0) - (cheaper.price or 0.0), 4)
                 for i, slot in enumerate(whites):
-                    self.left_caps = {slot: max(0.0, self.ctx.budget - build.spent()) / (len(whites) - i)}
+                    self.left_caps = {slot: max(0.0, self.ctx.budget - build.spent() - reserve) / (len(whites) - i)}
                     try:
                         option = self.build_rare(slot, clock.now() + LIGHT_RARE_SECONDS)
                     finally:

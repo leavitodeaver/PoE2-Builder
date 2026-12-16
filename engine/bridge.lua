@@ -9421,20 +9421,27 @@ function bridge.setGroup(args)
 					kept[name][key] = old[key]
 				end
 				kept[name].wasEnabled = old.enabled
+				-- (FINALIZE12, POE2T28105) the gem data the group held under this name: a weapon's Default Attack (Sword
+				-- Slash has four granted effects of that name) rebuilt by name could take another one, so PoB's
+				-- CalcSetup found no group for the weapon's own, made a bare one, and the supports set here were lost
+				kept[name].heldGemData = old.gemData
 			end
 		end
 		group.gemList = { }
 		for _, spec in ipairs(args.gems) do
 			-- (COV30) `skillId` picks the gem of that granted effect where several share the name (the audit sweep's
 			-- Unleash: gemByName's socketable-first rule gives the support)
-			local instance = gemInstance(spec.skillId and gemBySkillId(spec.skillId) or gemByName(spec.name), spec.level, spec.quality)
-			instance.enabled = spec.enabled ~= false
 			local was = kept[spec.name]
+			local held = was and was.heldGemData
+			local instance = gemInstance(spec.skillId and gemBySkillId(spec.skillId)
+				or (held and held.grantedEffect and not held.grantedEffect.support and held) or gemByName(spec.name),
+				spec.level, spec.quality)
+			instance.enabled = spec.enabled ~= false
 			if spec.enabled == nil and was and was.wasEnabled == false then
 				instance.enabled = false
 			end
 			for key, value in pairs(was or { }) do
-				if key ~= "wasEnabled" then
+				if key ~= "wasEnabled" and key ~= "heldGemData" then
 					instance[key] = value
 				end
 			end
@@ -9709,6 +9716,20 @@ function bridge.getConfig()
 		end
 	end
 	return { input = input }
+end
+
+-- (FINALIZE12; AUDIT96's NIT A67-314) The config inputs the loaded code carried as Placeholders (PoB writes an input at
+-- its own default that way, and it loads as unset: SEARCH33): their names, so the reload check restores those and names
+-- any other input the code lost as a real difference.
+function bridge.configPlaceholders()
+	local names = { }
+	local set = build.configTab.configSets and build.configTab.configSets[build.configTab.activeConfigSetId]
+	local placeholder = (set and set.placeholder) or build.configTab.placeholder or { }
+	for var in pairs(placeholder) do
+		names[#names + 1] = var
+	end
+	table.sort(names)
+	return { names = names }
 end
 
 -- The boss's own resistances (MECH50; builder/search/bosses.py PRESETS), not PoB's Pinnacle placeholder 50/50/50/0;

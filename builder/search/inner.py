@@ -6905,8 +6905,17 @@ def reload_code(search: "Search", code: str, facts: dict,
     plain = build.call("facts", fields=[])["warnings"]
     search.assumptions.reinstall()
     reloaded = build.call("facts", fields=RESULT_FIELDS)
+    lost_real: list[str] = []
     if RELOAD_RESTORE_FIRST and config_before is not None:  # (FINALIZE12: the dropped inputs back before comparing)
         unrestored = reloaded
+        # (AUDIT96's NIT A67-314) only an input the code carried as a PoB Placeholder (at PoB's own default) is the
+        # reload's artifact; any other input the code lost is a real difference: named in `mismatched` as "config X"
+        try:
+            placeholders = set(build.call("configPlaceholders").get("names") or ())
+        except Exception:  # (an older bridge without the call: every lost input named, the cautious reading)
+            placeholders = set()
+        now = build.call("getConfig")["input"]
+        lost_real = sorted(k for k, v in config_before.items() if now.get(k) != v and k not in placeholders)
         restored = restore_config(build, config_before)
         if restored:
             reloaded = build.call("facts", fields=RESULT_FIELDS)
@@ -6915,6 +6924,7 @@ def reload_code(search: "Search", code: str, facts: dict,
             if before:
                 reloaded["before_restore"] = before
     mismatched = [k for k in RESULT_FIELDS if not reload_same(facts["stats"].get(k), reloaded["stats"].get(k))]
+    mismatched += [f"config input {k} (the exported code doesn't carry it)" for k in lost_real]  # (A67-314: an input the exported code doesn't carry)
     joined = {**facts, "warnings": list(dict.fromkeys([*facts["warnings"], *reloaded["warnings"], *plain]))}
     joined.pop("replaced_warnings", None)
     joined = replaced_cost_warnings(joined, getattr(build, "cost_pools_replaced", None))

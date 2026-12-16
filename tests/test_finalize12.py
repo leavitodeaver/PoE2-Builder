@@ -530,6 +530,8 @@ def test_the_reload_check_compares_after_the_dropped_config_inputs_come_back(mon
             return {"stats": {"FullDPS": full}, "warnings": []}
         if name == "getConfig":
             return {"input": dict(state["config"])}
+        if name == "configPlaceholders":  # (A67-314: the inputs the code carried at PoB's default)
+            return {"names": sorted(state.get("placeholders", ["enemyDistance"]))}
         raise AssertionError(name)
 
     build = SimpleNamespace(call=call, set_config=lambda values: state["config"].update(values))
@@ -543,6 +545,11 @@ def test_the_reload_check_compares_after_the_dropped_config_inputs_come_back(mon
     _, reloaded, mismatched = inner.reload_code(search, "xml", facts, {"enemyDistance": 20})
     assert mismatched == [] and reloaded["restored_config"] == ["enemyDistance"]
     assert reloaded["before_restore"] == {"FullDPS": [175952.0, 152966.0]}
+    # (AUDIT96's NIT A67-314) an input the code lost that ISN'T a PoB placeholder is a real difference: named
+    state["placeholders"] = []
+    _, reloaded, mismatched = inner.reload_code(search, "xml", facts, {"enemyDistance": 20})
+    assert mismatched == ["config input enemyDistance (the exported code doesn't carry it)"]
+    state["placeholders"] = ["enemyDistance"]
     monkeypatch.setattr(inner, "RELOAD_RESTORE_FIRST", False)  # (the switch off: compared before the restore)
     _, reloaded, mismatched = inner.reload_code(search, "xml", facts, {"enemyDistance": 20})
     assert mismatched == ["FullDPS"]
@@ -684,3 +691,42 @@ def test_the_money_left_upgrades_the_light_items_best_gain_per_divine_first(monk
 def test_fill_empty_spends_the_leftover_last():
     src = inspect.getsource(gear_module.Gear.fill_empty)
     assert src.index("self.light_gear(reweigh, slots=whites)") < src.index("self.spend_leftover(reweigh)")
+
+
+# --- round 3 (3): trade_down keeps money back for the flasks / charms still to fill --------------------------------------
+
+def test_the_trade_down_keeps_a_flask_reserve_back_from_the_even_shares(monkeypatch):
+    # (POE2T28105: the even shares took all but 0.02 div, then the flask fill's white Mana flask had nothing left)
+    rares = {"Weapon 2": _shield, "Amulet": _jewel("Amulet"), "Ring 1": _jewel("Ring"), "Ring 2": _jewel("Ring"),
+             "Boots": _jewel("Boots")}
+    g = _gear(_run1_like(), 5.0, rares, monkeypatch)
+    g.flask_reserve = lambda: 0.1  # (two flask / charm slots still to fill, 0.05 each)
+    g.trade_down(None)
+    left_after_donor = 5.0 - 0.6 - 2.0
+    assert g.calls[1][1] == pytest.approx((left_after_donor - 0.1) / 4)
+    assert gear_module.FLASK_RESERVE_DIV == 0.05
+
+
+def test_the_flask_reserve_counts_the_empty_and_white_flask_and_charm_slots(monkeypatch):
+    g = gear_module.Gear.__new__(gear_module.Gear)
+    g.late_slots = lambda flasks=False: ["Ring 1", "Flask 2", "Charm 1"] if flasks else ["Ring 1"]
+    g.white_flask_slots = lambda: ["Flask 1", "Flask 2"]
+    assert g.flask_reserve() == pytest.approx(0.05 * 3)  # (Flask 1, Flask 2, Charm 1)
+    monkeypatch.setattr(gear_module, "FLASK_RESERVE_DIV", 0.0)
+    assert g.flask_reserve() == 0.0
+
+
+def test_a_side_groups_commit_keeps_its_held_skills_own_granted_effect():
+    # (round 3 (1), POE2T28105: Sword Slash, Weapon 1's Default Attack, has four granted effects of that name; rebuilt by
+    # name, a support put in "didn't take a socket")
+    from builder.search import gems as gems_module
+
+    seen = {}
+    g = gems_module.Gems.__new__(gems_module.Gems)
+    g.build = SimpleNamespace(set_group=lambda **kw: seen.update(kw))
+    g.resolve, g.conditions = None, None
+    group = {"main": False, "gems": [{"name": "Sword Slash", "level": 20, "quality": 0, "support": False,
+                                      "skillId": "MeleeSwordSwordPlayer"}]}
+    g.commit(8, ["Sword Slash", "Armour Explosion"], group, resolve=False)
+    assert seen["gems"][0] == {"name": "Sword Slash", "level": 20, "quality": 0, "skillId": "MeleeSwordSwordPlayer"}
+    assert seen["gems"][1] == {"name": "Armour Explosion"}
