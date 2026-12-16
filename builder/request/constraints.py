@@ -911,6 +911,8 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     checks.append(boss_hit_check)
 
     if request.dps_gate:
+        # (SEEDFIX1, A67-318) PoB's raw number, for a code with no search behind it (the page's inspect); a search's
+        # result replaces it with its Full DPS headline (run.dps_gate_on_headline)
         def dps_check(f: dict) -> CheckResult:
             dps = max(stat(f, "FullDPS"), stat(f, "CombinedDPS"), stat(f, "Minion.CombinedDPS"))
             return CheckResult("DPS gate", f"≥ {fmt(request.dps_gate)}", fmt(dps), dps >= request.dps_gate,

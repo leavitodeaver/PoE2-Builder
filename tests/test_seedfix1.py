@@ -126,3 +126,44 @@ def test_a_users_custom_line_beside_a_ledger_stand_in_keeps_both_once():
     lines = again.split("\n")
     assert lines.count("{custom}+35% to Fire Resistance") == 1 and lines.count(stand_ins[0]) == 1
     assert not any("seedfix1keep" in x for x in lines)
+
+
+def _gate_row(delivered: float) -> dict:
+    from builder.request.constraints import fmt
+
+    return {"label": "DPS gate", "requested": "≥ 200,000", "delivered": fmt(delivered), "ok": delivered >= 200_000,
+            "note": "PoB number before ledger corrections"}
+
+
+def test_a_dps_gate_met_only_by_pobs_raw_number_is_not_met():
+    # (AUDIT97 A67-318: ROLES1's after arm, raw FullDPS 201,055 "all requirements met", its own headline 166,530)
+    from builder.search.run import dps_gate_on_headline
+
+    checks = [_gate_row(201_054.63)]
+    assert checks[0]["ok"] is True  # (what constraints' dps_check says on PoB's raw number)
+    dps_gate_on_headline(checks, 200_000, 166_530.0, 201_054.63)
+    assert checks[0]["ok"] is False and checks[0]["delivered"] == "166,530"
+    assert "201,055" in checks[0]["note"] and "headline" in checks[0]["note"]
+
+
+def test_a_dps_gate_met_by_the_headline_is_met_and_no_gate_is_left_alone():
+    from builder.search.run import dps_gate_on_headline
+
+    checks = [_gate_row(150_000.0)]
+    dps_gate_on_headline(checks, 200_000, 210_000.0)
+    assert checks[0]["ok"] is True and checks[0]["delivered"] == "210,000"
+    other = [{"label": "Life", "requested": "≥ 3,000", "delivered": "3,100", "ok": True, "note": ""}]
+    dps_gate_on_headline(other, 200_000, 1.0)
+    dps_gate_on_headline(checks, None, 1.0)
+    assert other[0]["ok"] is True and checks[0]["ok"] is True
+
+
+def test_the_result_reads_the_gate_on_its_headline():
+    # the hook sits in Run.result after the floors, on the same headline the result's dps.full shows
+    import inspect
+
+    from builder.search import run
+
+    source = inspect.getsource(run.Run.result)
+    assert "dps_gate_on_headline(checks, self.request.dps_gate, unsettled_headline(final)[0]" in source
+    assert source.index("dps_gate_on_headline(") < source.index("failing = [c for c in checks if c[\"ok\"] is False]")

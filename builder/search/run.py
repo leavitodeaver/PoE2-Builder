@@ -510,6 +510,20 @@ def unsettled_headline(final: dict) -> tuple[float, float | None]:
     return delivered, None
 
 
+def dps_gate_on_headline(checks: list[dict], gate: float | None, headline: float, pob_full: float | None = None) -> None:
+    """(SEEDFIX1; AUDIT97 A67-318, an OVERCOUNT in the verdict) The request's DPS gate is met by the Full DPS headline the
+    result shows (unsettled_headline's: Objective.dps with the press rates, uptimes and the tool's models), not PoB's
+    raw FullDPS / CombinedDPS, which constraints' dps_check reads: ROLES1's after arm was called "all requirements met"
+    on raw 201,055 (Sword Slash counted nonstop at 0 presses) while its headline was 166,530 against 200,000 asked."""
+    if not gate or not isinstance(headline, (int, float)):
+        return
+    for check in checks:
+        if check["label"] == "DPS gate":
+            raw = "" if pob_full is None else f"; PoB's own FullDPS reads {fmt(pob_full)}"
+            check.update(delivered=fmt(headline), ok=headline >= gate,
+                         note="the Full DPS headline (press rates, uptimes and the tool's models)" + raw)
+
+
 def floors_at_full_uptime(checks: list[dict], penalties: list, stats: dict, floor_deltas: list[dict]) -> None:
     """The request's floors count an effect only at full uptime (the user's rule): finalize's facts are read with every
     part-time effect on (conditions, flasks, ledger shares), so each floor is checked on the worst of those stats and the
@@ -1749,6 +1763,7 @@ class Run:
                     check.update(delivered=recovery_text(min((boss_recovery(case) for case in cases),
                                                              key=lambda found: found["share"])), note=RECOVERY_NOTE)
         floors_at_full_uptime(checks, self.ctx.compiled.penalties, facts["stats"], final.get("floor_deltas") or [])
+        dps_gate_on_headline(checks, self.request.dps_gate, unsettled_headline(final)[0], final.get("pob_full_dps"))
         inv = final.get("involvement")
         if self.request.main_skill and inv and inv.get("share") is not None and final.get("dps", 0) > 0:
             # (SEARCH71; THE USER 9 Dec: a named main must be involved in the majority of the damage, a requirement)
