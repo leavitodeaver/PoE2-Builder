@@ -102,3 +102,34 @@ def test_fissure_branch_lines_are_off_under_the_0_5_rules(monkeypatch):
 
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.fissure_branch_extra(["Fissures Branch an additional time"]) == 0.0
+
+
+def _impale_row(**extra):
+    row = {"LedgerImpaleChance": 100, "LedgerImpaleChanceCrit": 100, "LedgerImpaleEffect": 1.0, "LedgerImpaleCount": 1,
+           "LedgerImpaleExtract": 1.0, "AverageHit": 1000.0, "TotalDPS": 2000.0, "CritChance": 0,
+           "PhysicalHitAverage": 600.0, "PhysicalCritAverage": 600.0,  # after the boss's armour (pre-mitigation 800)
+           "PhysicalStoredHitAvg": 800.0, "PhysicalStoredCritAvg": 800.0}
+    return {**row, **extra}
+
+
+def test_electrified_impales_store_pre_mitigation_physical_taken_as_lightning_with_the_explosion():
+    from builder.search import models
+
+    plain = models.impale_parts(_impale_row())["magnitude"]
+    assert plain == pytest.approx(0.3 * 600)
+    # all Electrified, the boss at 50% Lightning resistance after penetration: 0.3 x 800 x 0.5 x 1.4
+    elec = models.impale_parts(_impale_row(LedgerImpaleElectrified=1, LedgerImpaleLightningMult=0.5))["magnitude"]
+    assert elec == pytest.approx(0.3 * 800 * 0.5 * 1.4)
+    # a dual-wield attack with one Electrifying dagger: half and half
+    half = models.impale_parts(_impale_row(LedgerImpaleElectrified=0.5, LedgerImpaleLightningMult=0.5))["magnitude"]
+    assert half == pytest.approx((plain + elec) / 2)
+    # no multiplier published (no Electrified line): plain
+    assert models.impale_parts(_impale_row(LedgerImpaleElectrified=1))["magnitude"] == pytest.approx(plain)
+
+
+def test_electrified_impales_are_off_under_the_0_5_rules(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    row = _impale_row(LedgerImpaleElectrified=1, LedgerImpaleLightningMult=0.5)
+    assert models.impale_parts(row)["magnitude"] == pytest.approx(0.3 * 600)

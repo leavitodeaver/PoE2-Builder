@@ -28955,6 +28955,24 @@ IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEf
                  "MainHand.PhysicalCritAverage", "MainHand.AverageHit", "Speed", "LedgerImpaleNoExtractGem",
                  "LedgerImpaleExtractEach",  # (R10 MODEL10: Impales an Extracting hit takes, 1.0 Surpassing)
                  "LedgerImpaleCountNotes"]  # (R10 MODEL24, A67-256: the 1.0.0 patch notes' count, the row)
+# (MECHR1) 1.0 Electrified Impales (KeywordPopups ElectrifiedImpale, export 27404403: "Electrified Impales behave
+# identically to Impale, except that when Extracted they add unscalable Lightning damage instead of Physical damage, and
+# cause an explosion that deals unscalable Lightning damage equal to 40% of the stored damage to the target and all other
+# targets within 1.5 metres"). Carriers (checked: every Mods row / PassiveSkills / GrantedEffectStatSets / BuffDefinitions
+# use of the stat ids local_impales_are_electrified, main_hand_ / off_hand_impales_are_electrified, impales_are_
+# electrified in game 27404403, 16 Dec): the Charged Dirk / Storm Dagger implicit DaggerImplicitLightningDamageAndElectric
+# Impales1 (local) and the passive row dexterity67_ (global; not on the 1.0 tree export: checked data/pob-tree-1_0 tree.json
+# stats, 16 Dec). Electrocution Trap's text says "Any Impale on targets Hit is Electrified" but its data carries no such
+# stat (UNVERIFIED how it Electrifies; not read: an UNDERCOUNT there, named). The bridge (setImpale) publishes the
+# Impaling hits' Electrified share (the main hand's line, averaged with the off hand's on a both-weapon attack), PoB's
+# pre-mitigation Physical hit (StoredHitAvg: what Impale stores) and the boss's Lightning multiplier for the main skill
+# (resist after penetration; damage-taken modifiers not read, the lower reading). An Electrified Impale = 30% x effect x
+# the PRE-mitigation Physical x that Lightning multiplier x (1 + 40%) (the explosion on the lone boss; its own Lightning
+# taken at the same multiplier, MEDIUM: penetration may not reach the explosion). The Electrocute buildup from the
+# explosion is not counted (named).
+ELECTRIFIED_IMPALE_EXPLOSION = 0.40
+IMPALE_FIELDS += ["LedgerImpaleElectrified", "LedgerImpaleLightningMult", "PhysicalStoredHitAvg", "PhysicalStoredCritAvg",
+                  "MainHand.PhysicalStoredHitAvg", "MainHand.PhysicalStoredCritAvg"]
 IMPALE_ON_CRIT = re.compile(r"^Critical Hits inflict Impale$", re.I)
 IMPALE_NO_CRIT_EXTRACT = re.compile(r"^Critical Hits cannot Extract Impale$", re.I)
 IMPALE_NO_CRIT_FLAG = "LedgerImpaleNoCritExtract"
@@ -28991,6 +29009,12 @@ def impale_parts(row: dict) -> dict:
     p = pn * (1 - c) + pc * c
     stored = ((pn * (1 - c) * _impale_field(row, "PhysicalHitAverage") + pc * c * _impale_field(row, "PhysicalCritAverage"))
               / p if p > 0 else 0.0)
+    electrified = min(max(number(row.get("LedgerImpaleElectrified")), 0.0), 1.0) if rules10.on() else 0.0
+    if electrified > 0 and p > 0 and row.get("LedgerImpaleLightningMult") is not None:  # (MECHR1, above)
+        pre = (pn * (1 - c) * _impale_field(row, "PhysicalStoredHitAvg")
+               + pc * c * _impale_field(row, "PhysicalStoredCritAvg")) / p
+        stored = ((1 - electrified) * stored + electrified * pre * number(row.get("LedgerImpaleLightningMult"))
+                  * (1 + ELECTRIFIED_IMPALE_EXPLOSION))
     count = number(row.get("LedgerImpaleCount"))
     return {"hits": hits, "inflict": p * count, "chance": p, "count": count,
             "extract": impale_extract_share(number(row.get("LedgerImpaleExtract")), pn, pc, c)

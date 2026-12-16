@@ -97,3 +97,30 @@ def test_hazard_rearm_raw_passes_pobs_cap_and_surpassing_rearm_restores_it(engin
     assert capped == pytest.approx(none * 2, rel=1e-3)
     assert full == pytest.approx(none * 2.5, rel=1e-3)
     build.call("setAssumptions", mods=base, fields=[])
+
+
+
+def test_electrified_impale_lines_parse_and_reach_setimpale(engine, monkeypatch):
+    """Both Electrified wordings parse to LedgerImpaleElectrified; with it on an Impaling attack, setImpale publishes the
+    share, the boss's Lightning multiplier and PoB's pre-mitigation Physical hit (>= the mitigated one)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    search = search_for(engine, "Rain of Arrows")
+    build = search.build
+    parsed = build.call("parseLines", lines=["Impales you inflict are Electrified",
+                                              "Impales inflicted with this Weapon are Electrified"])["results"]
+    print("parseLines", parsed)
+    assert all(r["supported"] and r["parsed"][0]["name"] == "LedgerImpaleElectrified" for r in parsed)
+    assert any("Condition:{Hand}Attack" in t or "Attack" in t for t in parsed[1]["parsed"][0]["tags"])
+    base = search.assumptions.mods
+    impaling = [raw_mod("ImpaleChance", "BASE", 100, "Rain of Arrows"), raw_mod("LedgerImpaleElectrified", "BASE", 1)]
+    build.call("setAssumptions", mods=base + impaling, fields=[])
+    from builder.search import models
+
+    row = build.call("stats", fields=models.IMPALE_FIELDS)
+    print("impale row", row)
+    assert row["LedgerImpaleElectrified"] == pytest.approx(1)
+    assert 0 < row["LedgerImpaleLightningMult"] <= 1.5
+    stored = row.get("PhysicalStoredHitAvg") or row.get("MainHand.PhysicalStoredHitAvg")
+    hit = row.get("PhysicalHitAverage") or row.get("MainHand.PhysicalHitAverage")
+    assert stored and stored >= hit > 0
+    build.call("setAssumptions", mods=base, fields=[])

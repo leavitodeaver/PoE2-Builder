@@ -64,3 +64,18 @@
     Tawhoa's Overgrowth's Overgrown-Totem copy isn't read here.
   sources: ["builder/search/models.py (FISSURE_BRANCH_EXTRA, fissure_branch_extra, fissure_count_model)"]
   status: proposed
+
+- id: model-mechr1-electrified-impales
+  title: "\"Impales inflicted with this Weapon are Electrified\" (Charged Dirk / Storm Dagger) / \"Impales you inflict are Electrified\": Electrified Impales Extract as Lightning from the pre-mitigation stored hit, x1.4 with the explosion"
+  kind: model
+  model: impale_parts
+  match: '^Impales (?:inflicted with this Weapon|you inflict) are Electrified$'
+  stats: [local_impales_are_electrified, impales_are_electrified]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    1.0 KeywordPopups ElectrifiedImpale. Bridge: the parse forms (LedgerImpaleElectrified, the weapon's {Hand}Attack),
+    setImpale's LedgerImpaleElectrified / LedgerImpaleLightningMult, DERIVED.impale's mix; models.impale_parts the same.
+    The explosion's Electrocute and Electrocution Trap's textual Electrify (no stat in the data) are not counted.
+  sources: ["engine/bridge.lua (parse forms, setImpale, DERIVED.impale)", "builder/search/models.py (ELECTRIFIED_IMPALE_EXPLOSION, impale_parts)"]
+  status: proposed
