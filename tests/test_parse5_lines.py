@@ -14,6 +14,11 @@ PLEDGE = ["Break your Armour equal to 1% of Physical Damage you deal with Hits",
           "90% increased Armour Break Duration"]
 
 
+def _ds(texts, name, strike, armour, dealt, landed, part):
+    return parse5_lines.divine_strikes_model(texts, name, strike,
+                                             *parse5_lines.own_break(texts, armour, dealt, landed, part))
+
+
 def test_self_broken_share_is_the_build_s_own_break_cycle():
     assert parse5_lines.self_broken_share(1000, 100, 4) == pytest.approx(4 / 14)
     assert parse5_lines.self_broken_share(1000, 0, 4) == 0.0
@@ -21,7 +26,7 @@ def test_self_broken_share_is_the_build_s_own_break_cycle():
 
 
 def test_divine_strikes_gain_on_a_strike_main_at_the_broken_share():
-    mods, notes = parse5_lines.divine_strikes_model(PLEDGE, "Ice Strike", True, 1000, 2000, 0.5, 400)
+    mods, notes = _ds(PLEDGE, "Ice Strike", True, 1000, 2000, 0.5, 400)
     rate = 0.01 * 2000 + 0.5 * 0.5 * 400  # 20 + 100 a second
     held = 4 * 1.9
     share = held / (1000 / rate + held)
@@ -31,20 +36,20 @@ def test_divine_strikes_gain_on_a_strike_main_at_the_broken_share():
 
 
 def test_divine_strikes_zero_cases():
-    none, why = parse5_lines.divine_strikes_model(PLEDGE[1:2], "Ice Strike", True, 1000, 2000, 0.5, 400)
+    none, why = _ds(PLEDGE[1:2], "Ice Strike", True, 1000, 2000, 0.5, 400)
     assert none == [] and "nothing Breaks your Armour" in why[0]["basis"]
-    spell, why = parse5_lines.divine_strikes_model(PLEDGE, "Spark", False, 1000, 2000, 0.5, 400)
+    spell, why = _ds(PLEDGE, "Spark", False, 1000, 2000, 0.5, 400)
     assert spell == [] and "isn't a melee Strike" in why[0]["basis"]
-    guarded, why = parse5_lines.divine_strikes_model(PLEDGE + ["Your Armour cannot be Broken"], "Ice Strike", True,
+    guarded, why = _ds(PLEDGE + ["Your Armour cannot be Broken"], "Ice Strike", True,
                                                      1000, 2000, 0.5, 400)
     assert guarded == [] and "cannot be Broken" in why[0]["basis"]
-    assert parse5_lines.divine_strikes_model(PLEDGE[:1], "Ice Strike", True, 1000, 2000, 0.5, 400) == ([], [])
+    assert _ds(PLEDGE[:1], "Ice Strike", True, 1000, 2000, 0.5, 400) == ([], [])
 
 
 def test_armour_break_taken_scales_both_breaks():
-    lower = parse5_lines.divine_strikes_model(PLEDGE + ["50% reduced Armour Break taken"], "Ice Strike", True,
+    lower = _ds(PLEDGE + ["50% reduced Armour Break taken"], "Ice Strike", True,
                                               1000, 2000, 0.5, 400)[0][0]["value"]
-    plain = parse5_lines.divine_strikes_model(PLEDGE, "Ice Strike", True, 1000, 2000, 0.5, 400)[0][0]["value"]
+    plain = _ds(PLEDGE, "Ice Strike", True, 1000, 2000, 0.5, 400)[0][0]["value"]
     assert lower < plain
 
 
@@ -71,6 +76,8 @@ def test_strike_types_hold_the_tools_name_for_strikes():
     ("Gain 1 Reaper's Touch when you Hit a Rare or Unique Enemy with Unarmed Attacks", "no-effect-reapers-touch-gain", False),
     ("Gain 1 Reaper's Touch per Power of slain Rare or Unique Enemies", "no-effect-reapers-touch-gain", False),
     ("Gain 1 Reckoning when Hit by an Enemy", "no-effect-reckoning-when-hit", False),
+    ("Break your Armour equal to 1% of Physical Damage you deal with Hits", "parse5-model-self-armour-break", True),
+    ("Hits against you Break Armour equal to 50% of Physical Damage", "parse5-model-self-armour-break", True),
     ("Hits with this Weapon Impale Frozen Enemies 5 times", "parse5-model-impale-frozen", True),
 ])
 def test_parse5_ledger_entries(line, entry_id, model):
@@ -112,3 +119,32 @@ def test_impale_frozen_feeds_impale_others_and_is_extracted_by_the_unfrozen_hits
     assert dps == pytest.approx(1.5 * 12.0)
     assert "on the Frozen boss" in how
     assert "parse5_lines.impale_frozen_source(" in inspect.getsource(assumptions.impale)
+
+
+def test_self_break_lines_leave_your_armour_at_0_for_the_fully_broken_share():
+    share, how = parse5_lines.own_break(PLEDGE, 1000, 2000, 0.5, 400)
+    assert share == pytest.approx(7.6 / (1000 / 120 + 7.6))
+    mods, notes = parse5_lines.self_armour_model(PLEDGE, share, how)
+    (mod,) = mods
+    assert mod["name"] == "Armour" and mod["type"] == "MORE" and mod["value"] == pytest.approx(-100 * share, abs=1e-3)
+    assert "enemy" not in mod and notes[0]["confidence"] == "MEDIUM" and "partial Break" in notes[0]["basis"]
+    # either self-Break line alone is enough, without Divine Strikes
+    taken_only = PLEDGE[2:3]
+    s2, h2 = parse5_lines.own_break(taken_only, 1000, 2000, 0.5, 400)
+    assert s2 > 0 and parse5_lines.self_armour_model(taken_only, s2, h2)[0]
+
+
+def test_self_armour_zero_cases():
+    guarded = PLEDGE + ["Your Armour cannot be Broken"]
+    share, how = parse5_lines.own_break(guarded, 1000, 2000, 0.5, 400)
+    assert share == 0.0
+    mods, notes = parse5_lines.self_armour_model(guarded, share, how)
+    assert mods == [] and "kept whole" in notes[0]["basis"]
+    assert parse5_lines.self_armour_model(PLEDGE[1:2], 0.5, "x") == ([], [])  # (Divine Strikes alone breaks nothing)
+    assert parse5_lines.own_break(PLEDGE, 1000, 0, 0, 0)[0] == 0.0
+
+
+def test_the_self_armour_hook_reads_armour_without_its_own_cut():
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert "parse5_lines.self_armour_model(texts, p5_share, p5_how)" in src
+    assert "m.get(\"tag\") != parse5_lines.SELF_ARMOUR_TAG" in src

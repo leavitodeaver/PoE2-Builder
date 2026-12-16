@@ -89,3 +89,22 @@
   sources: ["builder/search/parse5_lines.py", "builder/search/assumptions.py (impale)", "builder/data/tool_uniques.json (Winter's Bite)"]
   test_in_game: "Winter's Bite on a Frozen boss shows Impale stacks; un-Frozen hits Extract them."
   status: proposed
+
+- id: parse5-model-self-armour-break
+  title: 'Your own Armour Broken by "Break your Armour equal to N% of Physical Damage you deal with Hits" / "Hits against you Break Armour equal to N% of Physical Damage" (Pledge of Absolution; parse5_lines.self_armour_model)'
+  kind: pob_gap
+  model: self_armour_break
+  match: '^(?:Break your Armour equal to \d+(?:\.\d+)?% of Physical Damage you deal with Hits|Hits against you Break Armour equal to \d+(?:\.\d+)?% of Physical Damage)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 armour_break_physical_damage_%_dealt_as_armour_break_to_self and
+    hits_against_self_have_armour_break_physical_damage_%_dealt_as_armour_break (Pledge of Absolution). PoB doesn't
+    read them (not in its ModCache) and keeps your Armour whole: an OVERCOUNT of defence. Your Armour is 0 while Fully
+    Broken (KeywordPopups ArmourBreak), for the share of the fight parse5_lines.own_break reads from the build's own
+    Breaks (the same share Divine Strikes uses), given to PoB as your Armour MORE -share. "Your Armour cannot be
+    Broken": 0. MEDIUM: the partial Break while it builds not counted (the higher Armour; whether a player's partial
+    Break fades is UNVERIFIED); the mean Armour, not the mean reduction (a slight overcount of defence kept).
+  sources: ["builder/search/parse5_lines.py", "builder/search/assumptions.py (models: the PARSE5 Divine Strikes block)"]
+  test_in_game: "With Pledge of Absolution, the Armour bar empties and the Armour shown in the character panel reads 0 while Fully Broken."
+  status: proposed

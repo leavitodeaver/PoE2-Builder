@@ -32,6 +32,7 @@ BREAK_TAKEN = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Armour Break ta
 PLAYER_FULL_BREAK = 4.0  # (KeywordPopups ArmourBreak, 1.0: "or 4 seconds for players")
 DIVINE_GAIN = 15.0  # (KeywordPopups DivineStrikes: "Strikes Gain 15% of your Damage as Extra Lightning Damage")
 DIVINE_TAG = "DivineStrikes"
+SELF_ARMOUR_TAG = "SelfArmourBreak"
 # a Strike skill: 1.0's SkillType.Strike, or MeleeSingleTarget, which the tool's gem types still carry for it (POE2T29733:
 # Ice Strike's types hold MeleeSingleTarget, not Strike; PoB's ModParser maps "strike skills" to MeleeSingleTarget, 5017)
 STRIKE_TYPES = frozenset({"Strike", "MeleeSingleTarget"})
@@ -57,17 +58,15 @@ def self_broken_share(armour: float, rate: float, held: float) -> float:
     return held / (armour / rate + held)
 
 
-def divine_strikes_model(texts: list[str], main_name: str | None, strike: bool, armour: float, phys_dealt: float,
-                         landed: float, phys_part: float) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for DIVINE_ARMOUR: `strike` the main skill is a melee Strike Attack, `phys_dealt` the Physical hit
-    damage it deals a second (at its share of the fight), `landed` the boss's hits landing on you a second, `phys_part`
-    the mean Physical part of a landed hit after your mitigation."""
-    if not any(DIVINE_ARMOUR.match(t.strip()) for t in texts):
-        return [], []
-    label = "Divine Strikes while your Armour is Fully Broken*"
+def own_break(texts: list[str], armour: float, phys_dealt: float, landed: float,
+              phys_part: float) -> tuple[float, str]:
+    """(the share of the fight your own Armour is Fully Broken, how) from the self-Break lines worn (SELF_BREAK,
+    TAKEN_BREAK, scaled by BREAK_TAKEN; the players' 4 s Full Break x the Armour Break Duration lines). `armour` your
+    Armour before this module's own cut (SELF_ARMOUR_TAG), `phys_dealt` the Physical hit damage you deal a second (at the
+    main skill's share of the fight), `landed` the boss's hits landing on you a second, `phys_part` the mean Physical
+    part of a landed hit after your mitigation. "Your Armour cannot be Broken": 0."""
     if any(NO_BREAK.match(t.strip()) for t in texts):
-        return [], [{"label": label, "value": 0, "confidence": "HIGH",
-                     "basis": "'Your Armour cannot be Broken' is also worn: never Fully Broken, 0"}]
+        return 0.0, "'Your Armour cannot be Broken' is also worn: never Fully Broken"
     taken = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                 for t in texts if (m := BREAK_TAKEN.match(t.strip())))
     scale = max(0.0, 1 + taken / 100)
@@ -77,11 +76,46 @@ def divine_strikes_model(texts: list[str], main_name: str | None, strike: bool, 
     held = PLAYER_FULL_BREAK * held_inc
     share = self_broken_share(armour, own + hit, held)
     base_share = self_broken_share(armour, own + hit, PLAYER_FULL_BREAK)
-    how = (f"your {armour:,.0f} Armour Broken {own + hit:,.1f} a second ({own:,.1f} from {phys_dealt:,.0f} Physical hit "
-           f"damage you deal a second, {hit:,.1f} from {landed:.2f} landed boss hits a second of {phys_part:,.0f} "
-           f"Physical" + (f", x{scale:g} Armour Break taken" if scale != 1 else "") + f"), then Fully Broken {held:g} s "
-           f"(the players' 4 s x{held_inc:g} your Armour Break Duration, READING: your own Break Duration lines lengthen "
-           f"your own Full Break; without them {base_share:.0%}): {share:.0%} of the fight")
+    return share, (
+        f"your {armour:,.0f} Armour Broken {own + hit:,.1f} a second ({own:,.1f} from {phys_dealt:,.0f} Physical hit "
+        f"damage you deal a second, {hit:,.1f} from {landed:.2f} landed boss hits a second of {phys_part:,.0f} "
+        f"Physical" + (f", x{scale:g} Armour Break taken" if scale != 1 else "") + f"), then Fully Broken {held:g} s "
+        f"(the players' 4 s x{held_inc:g} your Armour Break Duration, READING: your own Break Duration lines lengthen "
+        f"your own Full Break; without them {base_share:.0%}): {share:.0%} of the fight")
+
+
+def self_armour_model(texts: list[str], share: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the self-Break lines (SELF_BREAK / TAKEN_BREAK): your Armour is 0 while Fully Broken
+    (KeywordPopups ArmourBreak: "Armour Broken to 0 is Fully Broken"), a `share` of the fight (own_break), which PoB
+    doesn't read (the lines aren't in its ModCache: it keeps your Armour whole, an OVERCOUNT of defence). Given to PoB
+    as your Armour MORE -share (the fight's mean Armour). MEDIUM: (a) the partial Break while it builds isn't counted
+    (READING: whether a player's partial Break fades is UNVERIFIED; counting it would lower Armour further, so this is
+    the higher reading); (b) the mean Armour, where Armour's reduction is concave, cuts a hit's reduction a little less
+    than the fight-weighted mean of 'whole' and 'none' would (a slight overcount of defence kept)."""
+    if not any(SELF_BREAK.match(t.strip()) or TAKEN_BREAK.match(t.strip()) for t in texts):
+        return [], []
+    label = "Your Armour Broken by your own lines (0 while Fully Broken)*"
+    if share <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"never Fully Broken ({how}): Armour kept whole"}]
+    return [raw_mod("Armour", "MORE", -100.0 * min(share, 1.0), tag=SELF_ARMOUR_TAG)], [{
+        "label": label, "value": f"Armour x{1 - min(share, 1.0):.2f}", "confidence": "MEDIUM",
+        "basis": (f"{how}; your Armour is 0 while Fully Broken, so the fight's mean Armour is cut by that share (PoB "
+                  "doesn't read the lines and keeps it whole; the partial Break while it builds not counted, READING: "
+                  "the higher Armour; the mean Armour, not the mean reduction: a slight overcount of defence kept)"),
+        "play": (f"your own lines Break your Armour: it is 0 {min(share, 1.0):.0%} of the fight (without them, whole)")}]
+
+
+def divine_strikes_model(texts: list[str], main_name: str | None, strike: bool, share: float,
+                         how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for DIVINE_ARMOUR: `strike` the main skill is a melee Strike Attack; `share`, `how`: own_break's
+    share of the fight your Armour is Fully Broken."""
+    if not any(DIVINE_ARMOUR.match(t.strip()) for t in texts):
+        return [], []
+    label = "Divine Strikes while your Armour is Fully Broken*"
+    if any(NO_BREAK.match(t.strip()) for t in texts):
+        return [], [{"label": label, "value": 0, "confidence": "HIGH",
+                     "basis": "'Your Armour cannot be Broken' is also worn: never Fully Broken, 0"}]
     if share <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"nothing Breaks your Armour ({how}): 0",

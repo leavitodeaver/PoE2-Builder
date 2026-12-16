@@ -11453,10 +11453,16 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + merge_mods, hand_notes + merge_notes
         from builder.search import parse5_lines  # (PARSE5: Divine Strikes on your Fully Broken Armour; minion Freeze)
 
-        if any(parse5_lines.DIVINE_ARMOUR.match(t.strip()) for t in texts):
+        if any(p.match(t.strip()) for t in texts for p in (parse5_lines.DIVINE_ARMOUR, parse5_lines.SELF_BREAK,
+                                                            parse5_lines.TAKEN_BREAK)):
             from builder.search import boss_hits
 
             p5_read = build.call("stats", fields=parse5_lines.DIVINE_FIELDS)
+            # (PARSE5) your Armour before this module's own cut (SELF_ARMOUR_TAG): the Break cycle is read from it
+            p5_read["Armour"] = number(build.call("setAssumptions", mods=[
+                m for m in self.mods or [] if m.get("tag") != parse5_lines.SELF_ARMOUR_TAG], fields=["Armour"])
+                ["stats"].get("Armour"))
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held)
             p5_seen = {**p5_read, "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
             p5_avg = number(p5_read.get("AverageHit")) or number(p5_read.get("MainHand.AverageHit"))
             p5_phys = number(p5_read.get("PhysicalHitAverage")) or number(p5_read.get("MainHand.PhysicalHitAverage"))
@@ -11464,10 +11470,15 @@ class Assumptions:
                         if p5_avg > 0 else 0.0)
             p5_kind_share, p5_kind_size = boss_hits.kind_hit(p5_seen, "Physical")
             p5_types = set(skill_types_of(build.ctx, main.name)) if main is not None else set()
+            p5_share, p5_how = parse5_lines.own_break(
+                texts, number(p5_read.get("Armour")), p5_dealt, boss_hits.gain_hits(p5_seen)[0] * p5_kind_share,
+                p5_kind_size)
             p5_mods, p5_notes = parse5_lines.divine_strikes_model(
                 texts, main.name if main is not None else None,
                 main is not None and bool(parse5_lines.STRIKE_TYPES & p5_types) and ("Attack" in p5_types or main.attack),
-                number(p5_read.get("Armour")), p5_dealt, boss_hits.gain_hits(p5_seen)[0] * p5_kind_share, p5_kind_size)
+                p5_share, p5_how)
+            hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+            p5_mods, p5_notes = parse5_lines.self_armour_model(texts, p5_share, p5_how)  # (your Armour 0 while Broken)
             hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
         p5_mods, p5_notes = parse5_lines.minion_freeze_mods(texts)
         hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
