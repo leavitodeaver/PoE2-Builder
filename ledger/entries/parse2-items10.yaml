@@ -66,7 +66,7 @@
   sources: ["data/game-27340507/tables/Mods.json (BowImplicitLocalChanceToChain1, AlloyChanceToChain1)",
             "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 920 / 1291", "scratch/parse2/probe5.py", "scratch/parse2/p24337.log / p24338.log / p24339.log"]
   test_in_game: "A chaining bow skill's tooltip chain count rises by the chance (shown as an average in PoB)."
-  status: proposed
+  status: retired  # PARSE3: items-items14.yaml items14-projectile-attacks-chain sorts first and owns the line (items10.IMPLICIT_LEDGER_10 needs its id for base implicits); this entry never ran
 
 - id: parse2-local-attack-chain-always
   title: '"Projectile Attacks Chain an additional time" (the 1.0 dagger implicit; weapon-local)'

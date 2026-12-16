@@ -407,18 +407,39 @@ def test_the_merging_skills_list_matches_the_1_0_data():
 
 # The 1.0 chain-chance lines' stand-ins (PARSE2; real PoB POE2T24339: ChainMax 2 -> 2.3 / 3 / 2.45 on Lightning Arrow) --
 
-@pytest.mark.parametrize("line, stand", [
-    ("Projectile Attacks have 30% chance to Chain", "Projectile Attack Skills have 30% chance to chain an additional time"),
-    ("Projectile Attacks have (25-35)% chance to Chain",
-     "Projectile Attack Skills have (25-35)% chance to chain an additional time"),
-    ("Projectile Attacks Chain an additional time", "Projectile Attack Skills have 100% chance to chain an additional time"),
-    ("Projectiles have 45% additional chance to Chain", "Projectiles have 45% chance to chain an additional time"),
+# The bow / Alloy line belongs to ITEMS14's entry (it sorts first; items10.IMPLICIT_LEDGER_10 writes its stand-in after a
+# base implicit by that id); PARSE2's twin is retired (PARSE3). ITEMS14's "Attacks have ..." is ChainChance with the
+# Attack flag (POE2T26015: ChainMax 0 -> 0.3 on bow skills).
+@pytest.mark.parametrize("line, entry_id, stand", [
+    ("Projectile Attacks have 30% chance to Chain", "items14-projectile-attacks-chain",
+     "Attacks have 30% chance to Chain an additional time"),
+    ("Projectile Attacks have (25-35)% chance to Chain", "items14-projectile-attacks-chain",
+     "Attacks have (25-35)% chance to Chain an additional time"),
+    ("Projectile Attacks Chain an additional time", "parse2-local-attack-chain-always",
+     "Projectile Attack Skills have 100% chance to chain an additional time"),
+    ("Projectiles have 45% additional chance to Chain", "parse2-additional-chain-chance",
+     "Projectiles have 45% chance to chain an additional time"),
 ])
-def test_chain_chance_lines_become_pobs_chain_chance(line, stand):
+def test_chain_chance_lines_become_pobs_chain_chance(line, entry_id, stand):
     from builder import ledger
 
     entry, out = ledger.translate(line)
-    assert entry is not None and entry.raw["id"].startswith("parse2-") and out == [stand]
+    assert entry is not None and entry.id == entry_id and out == [stand]
+
+
+def test_no_active_parse_entry_is_shadowed_by_an_earlier_one():
+    """Each active parse1- / parse2- / parse3- pob_gap entry is the FIRST match for its own example line (an entry
+    another file's entry sorts ahead of never runs: PARSE2's bow chain entry did so silently)."""
+    from builder import ledger
+
+    examples = {
+        "parse1-local-cold-pen-vs-frozen": "Hits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies",
+        "parse2-local-attack-chain-always": "Projectile Attacks Chain an additional time",
+        "parse2-additional-chain-chance": "Projectiles have 45% additional chance to Chain",
+    }
+    for want, line in examples.items():
+        got = ledger.translate(line)
+        assert got is not None and got[0].id == want, (want, got and got[0].id)
 
 
 # The shotgun skills read from the PoB data in use (PARSE2; the manager 13 Dec 17:45: 1.0's Shockburst Shards) -------

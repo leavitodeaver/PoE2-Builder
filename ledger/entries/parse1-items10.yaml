@@ -44,7 +44,7 @@
 - id: parse1-local-cold-pen-vs-frozen
   title: Agnar, Hits with this Weapon Penetrate N% Cold Resistance against Frozen Enemies
   kind: pob_gap
-  match: '^Hits with this Weapon Penetrate (\(\d+-\d+\)|\d+)% Cold Resistance against Frozen Enemies$'
+  match: '^Hits with this Weapon Penetrate (\(\d+-\d+\)|\d+)% Cold Resistance against Frozen (?:Enemies|Targets)$'
   replace: ['Attacks with this Weapon Penetrate {1}% Cold Resistance against Frozen Enemies']
   confidence: datamined
   notes: >-
@@ -228,7 +228,7 @@
 - id: parse1-molten-tenet-enemy-extra-fire
   title: Molten Tenet's downside, Enemies in your Presence Gain N% of their Physical Damage as Extra Fire Damage
   kind: pob_gap
-  match: '^Enemies in your Presence Gain (\d+)% of their Physical Damage as Extra Fire Damage$'
+  match: '^(?:Enemies|Targets) in your Presence Gain (\d+)% of their Physical Damage as Extra Fire Damage$'
   replace: ['Enemies in your Presence Gain {1}% of Physical Damage as Extra Fire Damage']
   confidence: datamined
   notes: >-
