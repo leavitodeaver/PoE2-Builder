@@ -271,3 +271,140 @@ def test_a_focus_run_leaves_white_gear_slots_unlocked_for_the_fill():
     assert "Ring 1" not in state["locked"] and {"Helmet", "Flask 2", "Amulet"} <= set(state["locked"])
     assert "Ring 1" in focus.lock_all({"locked": ["Ring 1"]}, search)["locked"]  # (a slot the state locked stays)
 
+
+# --- (2) the light support fill: every socket the full fill's time didn't reach gets one cheap pick ----------------------
+
+def _light_gems(monkeypatch, values, groups_spec, log=None, kinds=("main", "side", "meta", "granted")):
+    """A Gems double: groups {index: (kind, [gem names])}; a support's value adds to the score when committed (negative:
+    it lowers it); gem_deltas reads 0 for every side support (as PoB's what-ifs do) and the value for the main group."""
+    import copy as copy_module
+
+    from builder.search import gems as gems_module
+
+    monkeypatch.setattr(gems_module, "fill_kinds", lambda: kinds)
+    g = gems_module.Gems.__new__(gems_module.Gems)
+    state = {"groups": {i: {"index": i, "enabled": True, "main": kind == "main",
+                            "gems": [{"name": n, "support": j > 0} for j, n in enumerate(names)]}
+                        for i, (kind, names) in groups_spec.items()}}
+
+    def score():
+        return 1.0 + sum(values.get(x["name"], 0.0) for grp in state["groups"].values() for x in grp["gems"][1:])
+
+    build = SimpleNamespace(score=score(), stats={}, equipped={}, model_gem=None,
+                            objective=SimpleNamespace(dps=lambda stats: 100.0 * build.score, deficits=lambda s: []))
+    build.groups = lambda: list(state["groups"].values())
+    build.snapshot = lambda: {"groups": copy_module.deepcopy(state["groups"]), "score": build.score}
+
+    def restore(snap):
+        state["groups"] = copy_module.deepcopy(snap["groups"])
+        build.score = snap["score"]
+
+    build.restore = restore
+    deltas = []
+
+    def gem_deltas(rows):
+        deltas.append(len(rows))
+        return [(build.score + values.get(r["gem"], 0.0), {}) for r in rows]
+
+    build.gem_deltas = gem_deltas
+    g.build, g.fill_log, g.checkpoint = build, dict(log or {}), None
+    g.fill_targets = lambda side=None: [(kind != "main", i, kind) for i, (kind, _) in groups_spec.items()]
+    g.supports_group = lambda groups, meta, index=None: state["groups"].get(index)
+    g.socket_use = lambda grp, meta: ([x["name"] for x in grp["gems"]], 1,
+                                      gems_module.SUPPORT_SLOTS - (len(grp["gems"]) - 1))
+    g._fill_options = lambda index, names, first, groups: [c for c in values if c not in names]
+
+    def commit(index, names, group=None, resolve=True):
+        state["groups"][index]["gems"] = [{"name": n, "support": j > 0} for j, n in enumerate(names)]
+        build.score = score()
+
+    g.commit = commit
+    g.fill_stamp = lambda: 0
+    g.count_rule = lambda n: None
+    return g, build, state, deltas
+
+
+def test_every_open_socket_the_fill_did_not_reach_gets_a_light_pick(monkeypatch):
+    # (run1: Sandblast's side group "the fill's time ran out: not tried 5 socket(s) at all")
+    log = {(1, ("Sandblast",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
+                                 "untried_sockets": 5}}
+    values = {"Arms Length": 0.05, "Bludgeon": 0.0, "Clash": 0.0, "Deft": 0.0, "Echo": 0.0, "Fizzle": -0.2}
+    g, build, state, deltas = _light_gems(monkeypatch, values, {1: ("side", ["Sandblast"])}, log)
+    done = g.light_fill()
+    assert done == {1: ["Arms Length", "Bludgeon", "Clash", "Deft", "Echo"]}  # (PoB's order: none lowers the score)
+    assert len(state["groups"][1]["gems"]) == 6 and build.score == pytest.approx(1.05)
+    assert deltas == []  # (a side group's what-ifs read 0: no batch spent on them)
+    rows = [r for r in unfinished.rows(g) if r["step"] == "supports"]
+    assert rows and "Sandblast's group" == rows[0]["part"] and "+5.0% DPS" in rows[0]["detail"]
+    assert g.open_sockets() == []  # (no socket left open)
+
+
+def test_a_light_pick_that_lowers_the_score_is_not_kept_and_the_reason_says_so(monkeypatch):
+    log = {(1, ("Raise Shield",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
+                                    "untried_sockets": 5}}
+    values = {"Fizzle": -0.2, "Arms Length": 0.05}  # (PoB's order puts Fizzle first: one trial, it lowers the score)
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Raise Shield"])}, log)
+    assert g.light_fill() == {1: []}
+    assert len(state["groups"][1]["gems"]) == 1 and build.score == pytest.approx(1.0)
+    reasons = g.open_sockets()[0]["reasons"]
+    assert any("light fill" in r and "no further support that scores no lower" in r and "Fizzle -20.0%" in r
+               for r in reasons)
+    assert not any(r.startswith("the fill's time ran out: not tried") for r in reasons)
+
+
+def test_the_light_fill_leaves_a_group_the_full_fill_judged_alone(monkeypatch):
+    log = {(1, ("Arc",)): {"kind": "main", "tried": {"X": -0.1}, "spirit": [], "dropped": {}, "cut": False,
+                           }}
+    g, build, state, deltas = _light_gems(monkeypatch, {"Arms Length": 0.05}, {1: ("main", ["Arc"])}, log)
+    assert g.light_fill() == {} and len(state["groups"][1]["gems"]) == 1 and deltas == []
+
+
+def test_a_main_group_the_fill_never_reached_is_ranked_by_one_what_if_batch(monkeypatch):
+    values = {"Bludgeon": 0.01, "Arms Length": 0.10}
+    g, build, state, deltas = _light_gems(monkeypatch, values, {1: ("main", ["Arc"])})  # (no log entry at all)
+    done = g.light_fill()
+    assert done[1][0] == "Arms Length" and deltas[0] == 2  # (the what-if's best first)
+    monkeypatch.setattr("builder.search.gems.LIGHT_SUPPORTS", False)  # (POE2_SEARCH_LIGHT_SUPPORTS=0: off)
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("main", ["Arc"])})
+    assert g.light_fill() == {}
+
+
+def test_finalize_runs_the_light_fill_after_each_fill_and_the_reserve_holds_it():
+    from builder.search import inner, tail_costs
+
+    src = inspect.getsource(inner.finalize_task)
+    at = src.index("light_supports(search, trace)")
+    assert src.index('"open sockets", search.gems.fill_open') < at < src.index("search.choose_play()")
+    assert src.index('"late fill"') < src.index("light_supports(search, trace, late=True)")
+    assert "light supports" in tail_costs.STEPS and "light supports" in tail_costs.ONE_FORM
+    assert inner.TAIL_ORDER.index("light supports") == inner.TAIL_ORDER.index("open sockets") + 1
+    trace = [["start", 0, 0, 0.0], ["open sockets", 1.0, 0, 10.0], ["light supports (7 group(s), 30 socket(s) filled)",
+             1.1, 0, 52.0], ["late fill", 1.1, 0, 60.0], ["light supports (late) (1 group(s), 2 socket(s) filled)",
+                                                          1.1, 0, 64.0]]
+    assert inner.tail_costs(trace, 0)["light supports"] == pytest.approx(46.0)
+
+
+def test_light_supports_runs_with_the_stop_disarmed_and_puts_the_build_back_on_a_pob_refusal():
+    from builder.pob.engine import PobError
+    from builder.search import inner
+
+    seen = {}
+    build = SimpleNamespace(score=1.0, stop_at=5.0, stopped=True, snapshot=lambda: "snap",
+                            restore=lambda s: seen.setdefault("restored", s))
+
+    def light_fill():
+        seen["stop"] = (build.stop_at, build.stopped)
+        return {3: ["Arms Length"]}
+
+    search = SimpleNamespace(build=build, gems=SimpleNamespace(light_fill=light_fill))
+    trace = []
+    assert inner.light_supports(search, trace) == {3: ["Arms Length"]}
+    assert seen["stop"] == (None, False) and (build.stop_at, build.stopped) == (5.0, True)
+    assert trace[0][0] == "light supports (1 group(s), 1 socket(s) filled)"
+
+    def refused():
+        raise PobError("bridge: boom")
+
+    search.gems.light_fill = refused
+    assert inner.light_supports(search, trace, late=True) == {} and seen["restored"] == "snap"
+    assert trace[-1][0].startswith("light supports (late) (stopped: PobError")

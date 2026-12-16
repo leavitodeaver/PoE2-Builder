@@ -7414,7 +7414,7 @@ LIGHT_GRACE = 1.0
 # one when one more pass would end past the hard end (finish_to_rest's `ahead`). Nothing is skipped: a step with no room
 # runs its light form. POE2_SEARCH_TAIL_LOOKAHEAD=0: each full form runs to the hard end (FINALIZE5)
 TAIL_LOOKAHEAD = os.environ.get("POE2_SEARCH_TAIL_LOOKAHEAD", "1") != "0"
-TAIL_ORDER = ("gem levels", "open sockets", "play", "press rates", "granted presses", "uptimes", "choices", "fillers",
+TAIL_ORDER = ("gem levels", "open sockets", "light supports", "play", "press rates", "granted presses", "uptimes", "choices", "fillers",
               "finish pass", "export", "re-settle")  # (FINALIZE6, the manager 12 Dec 01:19 / 01:41: the export, play,
 # choices too; FINALIZE7, the manager 12 Dec 02:48 (3): the reapply check's plain re-settle comparison, required)
 # (FINALIZE6; the manager 12 Dec 01:41 (2): the cheap fallback is acceptable AT the minimum workable time, but a longer run
@@ -7495,6 +7495,35 @@ def kept_settles_back(search: "Search", base: tuple[float, float], armed: Any, s
     return score >= base[0] - EPSILON and shortfall_of(build) <= base[1] + 1e-9
 
 
+def light_supports(search: "Search", trace: list, late: bool = False) -> dict[int, list[str]]:
+    """(FINALIZE12, gems.LIGHT_SUPPORTS' note) Gems.light_fill on the build as it stands, run whatever the time left (the
+    build's stop disarmed for it, as the light gear form runs; its seconds are the reserve's "light supports" reading),
+    with its own trace row when it reached a group. A PoB refusal or a cancel ends it with the build as it was."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+
+    if not gems_module.LIGHT_SUPPORTS:
+        return {}
+    build = search.build
+    snap = build.snapshot()
+    armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+    build.stop_at, build.stopped = None, False
+    try:
+        done = search.gems.light_fill()
+    except (Cancelled, PobError) as error:
+        build.restore(snap)
+        trace.append([f"light supports{' (late)' if late else ''} (stopped: {type(error).__name__}; the build as it was)",
+                      round(build.score, 4)])
+        return {}
+    finally:
+        build.stop_at, build.stopped = armed, stopped
+    if done:
+        filled = sum(len(p) for p in done.values())
+        trace.append([f"light supports{' (late)' if late else ''} ({len(done)} group(s), {filled} socket(s) filled)",
+                      round(build.score, 4)])
+    return done
+
+
 def light_end(hard: "FinalizeClock", full_end: float, light: float, owe: float = 0.0) -> float:
     """(FINALIZE5) A required step's window: its full form's end inside the hard end when time allows, and never less
     than its LIGHT form's measured seconds (`light`) from now: past the hard end, only that. (FINALIZE6) `owe`: the light
@@ -7562,6 +7591,8 @@ def tail_costs(trace: list, passes: int, hard_at: float | None = None) -> dict[s
             out["choices"] = took
         elif row[0] in EXPORT_ROWS or row[0].startswith(EXPORT_PREFIXES):  # (FINALIZE6: after the finish, one form)
             out["export"] = out.get("export", 0.0) + took
+        elif row[0].startswith("light supports"):  # (FINALIZE12: the light support fill, both its runs; one form)
+            out["light supports"] = out.get("light supports", 0.0) + took
         if step is None:
             continue
         out[step] = took
@@ -8157,6 +8188,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             trace.append(["open sockets", round(build.score, 4)])
     except Cancelled:
         pass
+    light_supports(search, trace)  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
     search.choose_play()
@@ -8268,6 +8300,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 trace.append(["late fill", round(build.score, 4)])
         except Cancelled:
             pass
+        light_supports(search, trace, late=True)  # (FINALIZE12: and the groups the late fill's time didn't reach)
 
     # (FINALIZE10; the manager 13 Dec 08:13, "a clock in the finish pass": first WHERE a pass's time goes. One pass took
     # 95-315 s on bt14 / bt11 against its 34-58 s readings; each sub-step's wall seconds, summed over the passes run here,
