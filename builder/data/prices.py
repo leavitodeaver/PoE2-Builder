@@ -60,6 +60,12 @@ SAMPLES_NOTE = (f"some fixed trade samples were taken on '{SAMPLES_LEAGUE}' (Nov
 # already uses: no code change to the prices), labelled here. Per sample (live / default): helmet 0.092 / 0.117, body
 # armour 0.69 / 0.58, gloves 0.046 / 0.039, boots 1.80 / 0.21, ring 0.46 / 0.18, belt 13.0 / 0.58 (11 listed), amulet
 # 0.85 / 0.18 (2 listed), bow 25.0 / 0.23 (1 listed). LOW confidence: 8 samples, day-3 asking prices.
+# (R10 REL6, RELEASE_DAY step 6 step 4) RE-FITTED 16 Dec 03:04-05:08 CST: the calibrate job's 19 GENERIC packages (two
+# hourly batches, 39 requests, no 429; scratch/rel6/refit.py, samples.json), saved as data/prices/Conquerors of
+# Wraeclast/rare_model.json, so this line no longer shows there (it shows only while a league has no model). Fit vs the
+# live prices: median x2.65 off, unbiased (signed x1.04), worst x6.1; the default had been x6.24 off and x3.6 too HIGH
+# on common rares (plain 2-line rares now sell at the 1-Exalted floor). Each slot has 2 samples (thin, labelled so);
+# no sample has 3+ tier-1 lines, so the stack term stays at its prior (x1).
 INTERIM_RARES = {RELEASE_LEAGUE: (
     "rares are priced with the unfitted default parameters: interim, until the re-fit (a 13 Dec check of 8 trade "
     "samples: typically within x3.5 of the asking price, and mostly TOO LOW, up to x20-100 on items with several "
