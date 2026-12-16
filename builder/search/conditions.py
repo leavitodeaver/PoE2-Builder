@@ -19505,13 +19505,14 @@ class Conditions:
             # (R10 MODEL18: COST_CUT_READERS) the main's uses and hits below at what its pools pay (the cost cap's cut)
             paid = models.at_paid(self.build, stats)
             if any(t.lower().startswith("hits from sand disks") for t in gem_lines):  # (MECHR4 row b: Eroding Sands)
-                from builder.search import mechr1 as eroding_mechr1
+                from builder.search import mechr1 as eroding_mechr1, r10_models10 as r10_eroding
 
                 if self.main_skill in eroding_mechr1.FRENZY_DISKS:  # (its disks: the Frenzy Charges reaching it)
                     eroding_uses = models.at_main_share(models.at_paid_share(self.build, stats), per_use=False)
-                    armour_stats["_sand_disks"] = eroding_mechr1.frenzy_disks(
+                    armour_stats["_sand_disks"] = eroding_mechr1.path_disk_hits(eroding_mechr1.frenzy_disks(
                         self.main_skill, number(eroding_uses.get("Speed")),
-                        *charges_reaching(self.build, "Frenzy", self.main_skill))
+                        *charges_reaching(self.build, "Frenzy", self.main_skill)), self.main_skill,
+                        r10_eroding.build_lines(self.build), eroding_mechr1.boss_hit_radius(self.build))
                 elif self.main_skill == eroding_mechr1.SANDBLAST:  # (MECHR4: its disk on you, at its uses)
                     eroding_uses = models.at_main_share(models.at_paid_share(self.build, stats), per_use=False)
                     armour_stats["_sand_disks"] = eroding_mechr1.sandblast_disks(number(eroding_uses.get("Speed")))

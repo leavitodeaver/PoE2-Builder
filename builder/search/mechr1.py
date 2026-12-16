@@ -838,7 +838,7 @@ DISK_HITS_MAX = {"Sand-Enhanced": 1200 // 150}  # (MECHR3's name, kept for its r
 # of the character, LOW, unmeasured), else 0.
 DISK_TRAVEL_BASE_M, DISK_TRAVEL_LIFE_S, DISK_AREA_GROWTH, DISK_TICK_S = 2.6, 1.4, 1.5, 0.15
 DISK_PATH = {"Sword Slash": {"Sand Disk": (1.4, 1.4, 0.0)}, "Perforate": {"Sand Disks": (0.4, 0.5, 1.0)},
-             "Sand Scour": {"Sand Disks": (1.4, 0.7, 1.0)},
+             "Sand Scour": {"Sand Disks": (1.4, 0.7, 1.0)}, "Gladiator's Prowess": {"Sand Disks": (1.4, 0.7, 1.0)},
              "Cyclone": {"Sand-Enhanced": (1.2, 0.9, 0.0)}, "Arctic Cyclone": {"Sand-Enhanced": (1.2, 0.9, 0.0)}}
 DISK_TRAVEL_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Sand Disk Travel Distance$", re.I)
 
@@ -866,6 +866,26 @@ def disk_path_hits(life: float, r0: float, x0: float, travel_pct: float, boss_r:
         n += abs(x - centre) <= r + boss_r + 1e-9
         k += 1
     return n
+
+
+def boss_hit_radius(build) -> float:
+    """The scored boss's hit radius in metres (bosses.hit_radius of the request's boss, else DEFAULT), as
+    Assumptions.spread_boss_radius reads it."""
+    from builder.search import bosses
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    return bosses.hit_radius({"_boss": boss})[0]
+
+
+def path_disk_hits(got: tuple, main: str | None, lines: list[str], boss_r: float) -> tuple:
+    """(MECHR7, the manager 16 Dec 16:11 row 2: Eroding Sands with Sand Scour / Gladiator's Prowess as the main read
+    one hit a disk, an UNDERCOUNT) frenzy_disks' (disks a second, a disk's max hits, how) as disk HITS on the boss a
+    second: each disk at its path's hits (disk_path_model)."""
+    rate, most, how = got[:3]
+    n = next(iter(disk_path_model(main, lines, boss_r)[0].values()), 1)
+    if float(rate or 0.0) <= 0 or n == 1:
+        return got
+    return (rate * n, most, f"{how} x {n} hit(s) a disk on the boss from its path (LOW-MEDIUM, RESEARCH118)",
+            *got[3:])
 
 
 def disk_path_model(main: str | None, lines: list[str], boss_r: float) -> tuple[dict[str, int], str]:

@@ -63777,3 +63777,15 @@ OLROTH_TAG = "REWORK1OlrothsConviction"
 # aliases base_skill_effect_duration -> base_osm_duration for the bridge's reads (Emergency Reload's reader reads its
 # BASE seconds). PoB's own Duration for these skills is not mapped: whether 1.0's Skill Effect Duration scales it is
 # still UNVERIFIED (r10/recheck/REWORK1.md).
+
+
+def press_no_speed_note(objective) -> dict | None:
+    """(MECHR7; POE2T30143) The note for the chosen presses inner.press_sync dropped: PoB gives the skill no use speed
+    (Objective.press_no_speed), so it can't be pressed at a rate (each press would take 1 / 0 s). None without any."""
+    names = list(getattr(objective, "press_no_speed", None) or ())
+    if not names:
+        return None
+    return {"label": "Side skills not pressed: no use speed*", "value": ", ".join(names), "confidence": "HIGH",
+            "basis": ("PoB gives " + ", ".join(names) + " a use speed of 0 (its useRates row), so the press asked for "
+                      "can't take a time from the main skill: no presses counted (an UNDERCOUNT if it is used in play; "
+                      "MECHR7, POE2T30143 crashed here before)")}

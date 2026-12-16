@@ -14473,6 +14473,8 @@ class Assumptions:
             notes.append(note)
         if note := models.es_bypass_note(build.stats):
             notes.append(note)
+        if note := models.press_no_speed_note(getattr(build, "objective", None)):  # (MECHR7: no use speed, no presses)
+            notes.append(note)
         # (TIME3: press_add's records of this pass, for the ledger's pay from here on)
         build.press_adds = build.__dict__.pop("press_adds_next", None) or {}
         self.press_notes_pass = self.rate_presses(keep_fight=False)  # (TIME6: reledger swaps them if it reads the ledger again;

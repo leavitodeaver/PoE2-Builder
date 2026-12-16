@@ -1467,3 +1467,46 @@ def test_moving_sand_disks_hit_the_boss_by_their_path(monkeypatch):
     # the path never passes the disk's ticks (DISK_MAX_HITS)
     capped, _ = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares, path=({"Sand Disk": 99}, "HOW"))
     assert abs(capped[0]["value"] - 150.0) < 1e-6
+
+
+def test_a_pressed_side_skill_with_no_use_speed_gets_no_presses_not_a_crash():
+    # (MECHR7, the manager 16 Dec 16:11; POE2T30143: Gladiator's Prowess pressed as a side skill, use speed 0 ->
+    # ZeroDivisionError in inner.press_sync) no presses, a note
+    from types import SimpleNamespace
+    from builder.search import models
+    from builder.search.inner import Search
+    prowess = "Gladiator's Prowess"
+    groups = [{"index": 1, "main": False, "enabled": True, "fullDPS": False, "fromItem": False,
+               "gems": [{"name": prowess, "support": False, "enabled": True}]}]
+    gem = {"name": prowess, "support": False, "skillTypes": ["Attack"]}
+    objective = SimpleNamespace(full=False, press_busy=0.0, upkeep_busy=0.0, upkeep_rates={})
+    setattr(objective, models.PRESS_CHOICES, {prowess: 0.5})
+    build = SimpleNamespace(objective=objective, groups=lambda: groups,
+                            ctx=SimpleNamespace(gems={prowess: gem}, all_gems={prowess: gem}))
+    search = Search.__new__(Search)
+    search.build = build
+    search.press_rows = {prowess: {"row": {"index": 1, "name": prowess, "speed": 0.0}}}
+    search.upkeep_sync = lambda: False
+    assert search.press_sync() is True  # (the choice dropped: a change)
+    assert objective.press_busy == 0.0 and models.press_choices(build) == {}
+    assert objective.press_no_speed == [prowess]
+    note = models.press_no_speed_note(objective)
+    assert prowess in note["value"] and "UNDERCOUNT" in note["basis"]
+    assert models.press_no_speed_note(SimpleNamespace(press_no_speed=[])) is None
+
+
+def test_eroding_sands_with_sand_scour_as_main_counts_each_disks_path_hits():
+    # (MECHR7, the manager 16 Dec 16:11 row 2: one hit a disk was an UNDERCOUNT) frenzy_disks' disks as path hits
+    from builder.search import mechr1
+    got = mechr1.frenzy_disks("Sand Scour", 1.0, 0.5)  # 3 disks a Frenzy use x 0.5/s
+    assert got[0] == 1.5
+    big = mechr1.path_disk_hits(got, "Sand Scour", [], 1.5)
+    assert big[0] == 1.5 * 10 and "from its path" in big[2]
+    small = mechr1.path_disk_hits(got, "Gladiator's Prowess", [], 0.3)
+    assert small[0] == 1.5 * mechr1.disk_path_hits(1.4, 0.7, 1.0, 0.0, 0.3)
+    assert mechr1.path_disk_hits((0.0, 10, "none"), "Sand Scour", [], 1.5) == (0.0, 10, "none")
+    assert mechr1.path_disk_hits(got, "Spark", [], 1.5) == got
+    # eroding_break reads the path's hits and doesn't call them one a disk
+    text = mechr1.eroding_break("Hits from Sand Disks created by Supported Skills Break 100 Armour",
+                                {"_sand_disks": big})
+    assert text[0] == 100 * 15 and "read as one hit" not in text[3]

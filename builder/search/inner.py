@@ -2302,6 +2302,13 @@ class Search:
                     if n.get("enabled", True) and not n.get("support") and g not in present.setdefault(n["name"], []):
                         present[n["name"]].append(g)
         kept = {name: rate for name, rate in choices.items() if name in present and name in self.press_rows}
+        # (MECHR7, the manager 16 Dec 16:11; POE2T30143, a ZeroDivisionError: Gladiator's Prowess pressed as a side
+        # skill has use speed 0 in PoB) a chosen skill PoB gives no use speed gets no presses, and a note
+        # (Objective.press_no_speed, Assumptions.models), never a crash
+        no_speed = sorted(n for n in kept if n != BYPASS_CUT and number(self.press_rows[n]["row"].get("speed")) <= 0)
+        for name in no_speed:
+            kept.pop(name)
+        objective.press_no_speed = no_speed
         if choices.get(BYPASS_CUT):  # (TIME1 Stage 2: the bypass cut is a choice with no button of its own)
             kept[BYPASS_CUT] = choices[BYPASS_CUT]
         busy = 0.0
