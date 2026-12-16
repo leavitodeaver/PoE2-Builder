@@ -956,3 +956,13 @@ def test_gemr6_gouge_model():
     assert g.gouge_model(10.0, 1.0, 0.2, 1.0, 1.0)[1] == pytest.approx(5.0)  # (the 0.2 s cooldown caps it)
     assert g.gouge_model(2.0, 0.25, 0.2, 1.0, 1.0)[1] == pytest.approx(0.5)  # (only the Bleeding hits)
     assert g.gouge_model(2.0, 0.0, 0.2, 1.0, 1.0) == (0.0, 0.0)  # (no Bleed: no chunk)
+
+
+# (R10 GEMR6) Impaling Blade I / II / III under 1.0: PoB's sword row at its cooldown, then the next landing hit
+def test_gemr6_impaling_blade_rate():
+    from builder.search import r10_gemr1 as g
+    assert g.impaling_blade_rate(0.2, 0.36) == pytest.approx(1 / (5 + 0.5 / 0.36))
+    assert g.impaling_blade_rate(0.2, 100.0) == pytest.approx(0.2, rel=1e-3)
+    assert g.impaling_blade_rate(0.2, 0.0) == 0.0 and g.impaling_blade_rate(0.0, 1.0) == 0.0
+    assert {k: v[1] for k, v in g.IMPALING_BLADES_10.items()} == {
+        "Impaling Blade I": 0, "Impaling Blade II": 1, "Impaling Blade III": 3}

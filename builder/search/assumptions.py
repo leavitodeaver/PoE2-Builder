@@ -13611,6 +13611,11 @@ class Assumptions:
         hand_notes += gemr6_go_notes
         if gemr6_go_notes:
             self.cut_entries(owned_entry_cuts(build, gemr5_cv.GOUGE, gemr5_cv.FLESH_CHUNKS))
+        gemr6_ib, gemr6_ib_notes, gemr6_ib_held = gemr5_cv.impaling_blade(build, stats)  # (R10 GEMR6: 1.0's swords)
+        hand_mods += [models.added_input("ImpalingBlade10", gemr6_ib)] if gemr6_ib > 0 else []
+        hand_notes += gemr6_ib_notes
+        for gemr6_ib_name in gemr6_ib_held:
+            self.cut_entries(owned_entry_cuts(build, gemr6_ib_name, gemr5_cv.IMPALING_BLADE_SKILL))
         spire, spire_notes = gemr5_cv.darktongue(build, stats)  # (R10 GEMR5: Bone Spire, PoB rates it 0 a second)
         hand_mods += [models.added_input("BoneSpire", spire)] if spire > 0 else []
         hand_notes += spire_notes

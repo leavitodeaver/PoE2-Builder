@@ -2251,3 +2251,73 @@ def gouge(build, stats: dict) -> tuple[float, list[dict]]:
                             f"landing within reach ({boss_how}; a {blast:g} m blast, landings spread over 0.1-2.5 m, LOW); "
                             "PoB's own entry (at its cast rate) taken out of Full DPS"),
                   "play": "Inflict Bleeding with the supported attack: each Bleed carves a chunk (without Bleed: 0)"}]
+
+
+# Impaling Blade I / II / III (R10 GEMR6; stub_damage_unread_10 row 49; UNDER for I, stale numbers for III). 1.0
+# sup_dex.lua SupportImpalingBladePlayer / Two / Three (Strikes you use yourself; support_%_chance_to_trigger_forward_
+# sword_on_attack_hit 100) grant act_dex.lua TriggeredImpalingBladePlayer / Two / Three: all three baseMultiplier 3.43 at
+# level 20, cooldown 5 s, one stored use; II inflict_impale_X_times_on_hit 1, III 3 (radius 4.5 m). builder/preview/
+# supports.py modelled the preview: "Rending Blade" 143% (the preview name of I, so I read 0 under 1.0) and III at
+# poe2db's provisional 256% / 10 s / 5 Impales. Real PoB POE2T31035 (Armour Breaker): PoB rates the sword at its cooldown
+# (0.199/s, 13.1 DPS, 66 a hit) into Full DPS only; the main score had I at 0 and III at the preview's 15 DPS.
+# Model (1.0; the preview's block is skipped under rules10): swords a second = 1 / (cooldown + half the gap between the
+# main's landing hits) (the next hit after the cooldown, hits evenly spaced; 0 with no hits), from PoB's own row (its
+# cooldown with the build's Cooldown Recovery: 1 / speed); each PoB's sword hit (TotalDPS / speed); for II / III, the
+# preview's Impale reading: its Impales (1 / 3) Extracted by the main's next hits when the main doesn't Impale itself,
+# each 30% of the sword's landed hit (PoB's TotalDPS / speed: after the boss's mitigation and hit chance; its whole hit
+# taken as Physical, the upper reading for a mixed hit, LOW; PoB's pre-mitigation PhysicalStoredCombinedAvg read 5x the
+# landed hit on POE2T31036, an OVERCOUNT, so not used; the main Extracting one a hit not modelled). The blade is taken to reach the boss in front of you (LOW). PoB's own entry comes out of Full DPS.
+IMPALING_BLADES_10 = {"Impaling Blade I": ("TriggeredImpalingBladePlayer", 0),
+                      "Impaling Blade II": ("TriggeredImpalingBladePlayerTwo", 1),
+                      "Impaling Blade III": ("TriggeredImpalingBladePlayerThree", 3)}
+IMPALING_BLADE_SKILL = "Impaling Blade"
+
+
+def impaling_blade_rate(cooldown_rate: float, hits: float) -> float:
+    """Swords a second: one each cooldown, then the next landing hit (hits evenly spaced: half a gap on average)."""
+    if cooldown_rate <= 0 or hits <= 0:
+        return 0.0
+    return 1 / (1 / cooldown_rate + 0.5 / hits)
+
+
+def impaling_blade(build, stats: dict) -> tuple[float, list[dict], list[str]]:
+    """(added DPS, notes, the held gems' names) for Impaling Blade I / II / III on the main Strike (see above)."""
+    if not rules10.on():
+        return 0.0, [], []
+    from builder.search import models
+
+    group = build.main_group() or {}
+    held = [g.get("name") for g in group.get("gems") or []
+            if g.get("enabled", True) and g.get("name") in IMPALING_BLADES_10]
+    if not group.get("enabled", True) or not held:
+        return 0.0, [], []
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    own_impale = number(stats.get("LedgerImpaleChance")) > 0
+    total, notes = 0.0, []
+    for name in held:
+        skill_id, impales = IMPALING_BLADES_10[name]
+        label = f"{name}'s giant sword*"
+        spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                     if (s.get("id") or s.get("skillId")) == skill_id), None)
+        if spot is None:
+            notes.append({"label": label, "value": "0", "confidence": "LOW",
+                          "basis": f"PoB lists no {skill_id} in the main group (0)"})
+            continue
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+        speed = number(row.get("speed"))
+        hit = number(row.get("TotalDPS")) / speed if speed > 0 else 0.0
+        rate = impaling_blade_rate(speed, hits)
+        impale = 0.0
+        if impales and not own_impale:  # (30% of the sword's landed hit an Impale: see the note above)
+            impale = rate * models.IMPALE_STORED * hit * impales
+        total += rate * hit + impale
+        notes.append({"label": label, "value": f"+{rate * hit + impale:,.1f} DPS", "confidence": "LOW",
+                      "basis": (f"{rate:.3f} swords/s (PoB's cooldown rate {speed:.3f}/s, then the next of {hits:.2f} main "
+                                f"hits/s) x {hit:,.1f} a sword (PoB's {IMPALING_BLADE_SKILL}: TotalDPS / speed; 1.0 data: "
+                                "343% at level 20, 5 s)"
+                                + (f"; its {impales} Impale{'s' if impales > 1 else ''} Extracted by the main's later hits, "
+                                   f"+{impale:,.1f} DPS (30% of its landed hit each, LOW)" if impale else
+                                   ("; its Impales not counted beside the main's own" if impales else ""))
+                                + "; the blade taken to reach the boss (LOW); PoB's own entry taken out of Full DPS"),
+                      "play": "Keep hitting the boss: the sword comes on the first hit after each 5 s cooldown"})
+    return total, notes, held
