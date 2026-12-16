@@ -5506,17 +5506,19 @@ local function installGrantedLevel()
 	-- Ice (10 / 3,302), Eroding Sands (1 / 820), Vanguard I and II (10 / 66), Combustion (2 / 27 added Fire), Defensive
 	-- Stance (5 / 100), and three short tables on Tier 0 gems: Chance to Freeze (3 rows), Spreading Frost (3) and
 	-- Enervation (10, "DNT-UNUSED"). PoB reads each at the support's level 1 (GEMR5's POE2T31022: Breaking Pin's
-	-- supportStats 1). Read here at the level of the skill it supports: the group's first enabled active gem, as PoB
-	-- calculated it, clamped to the table, the rule support-GRANTED skills follow above. MEDIUM (UNVERIFIED for a
-	-- support's own stats: RESEARCH116 is asked). Only a stat set with more rows than the support's `levels` table is
-	-- read so; every other support is untouched. POE2_SUPPORT_STAT_LEVEL=0: the old reading (level 1).
+	-- supportStats 1). The first 9 (40 rows) are read here at the level of the skill it supports: the group's first
+	-- enabled active gem, as PoB calculated it, clamped 1-40, the rule support-GRANTED skills follow above. HIGH for the
+	-- rule (RESEARCH116 round 3: the game's copy-level tag on exactly those 9; poe2db "This Skill will copy the Level of
+	-- the Gem it is Socketed in"); MEDIUM that the copied level is the EFFECTIVE one (+level modifiers: no text says). The
+	-- three short tables stay at level 1 (no tag; AUDIT99 A67-386). Every other support and every active skill is
+	-- untouched. POE2_SUPPORT_STAT_LEVEL=0: the old reading (level 1).
 	if calcLib and calcLib.buildSkillInstanceStats and not bridge.supportStatLevelInstalled then
 		bridge.supportStatLevelInstalled = true
 		local originalStats = calcLib.buildSkillInstanceStats
 		calcLib.buildSkillInstanceStats = function(skillInstance, grantedEffect, statSet, ...)
 			local level = skillInstance and skillInstance.supportedLevel10
 			if level and grantedEffect and grantedEffect.support and statSet and statSet.levels
-					and #statSet.levels > #(grantedEffect.levels or { }) then
+					and #statSet.levels >= 40 then  -- (A67-386: the copy-level tables only, supportHasLevelledStats' note)
 				level = math.max(1, math.min(level, #statSet.levels))
 				if level ~= skillInstance.level then
 					skillInstance = setmetatable({ level = level }, { __index = skillInstance })
@@ -5561,8 +5563,15 @@ local function installGrantedLevel()
 	end
 end
 
--- (FIXUP4) Does this support carry a stat set with more level rows than its own `levels` table (installGrantedLevel's
--- note: the 12 1.0 supports whose own stats grow with level)? Cached per granted effect.
+-- (FIXUP4) Does this support copy its parent's level for its own stats (installGrantedLevel's note)? The game tags such
+-- effects GrantedEffects column 37 = 40 ("copies the level of the gem it is socketed in", max 40): on game 27404403
+-- EXACTLY 9 supports carry it, Combustion, Vanguard I / II, Rending Apex, Shattering Parry, Eroding Sands, Defensive
+-- Stance, Splintering Ice, Breaking Pin (checked: RESEARCH116 round 3, scratch/research116/copy_level_tags.txt over
+-- every GrantedEffects row; poe2db's "This Skill will copy the Level of the Gem it is Socketed in" on Breaking Pin,
+-- Combustion, Defensive Stance). PoB's data has no such column, so the key is its sign there: a one-level support with a
+-- stat set of 40 rows (the 9, and no other support: FIXUP4's sweep scratch/fixup4/multilevel2.py). The short 3- / 10-row
+-- tables (Chance to Freeze, Spreading Frost, SupportShockManaRegenerationPlayer; Tier 0) carry no tag and poe2db shows
+-- them as one-level gems (AUDIT99 A67-386): they stay at level 1. Cached per granted effect.
 bridge.levelledSupportCache = setmetatable({ }, { __mode = "k" })
 function bridge.supportHasLevelledStats(granted)
 	local known = bridge.levelledSupportCache[granted]
@@ -5570,7 +5579,7 @@ function bridge.supportHasLevelledStats(granted)
 		known = false
 		local own = #(granted.levels or { })
 		for _, set in ipairs(granted.statSets or { }) do
-			if set.levels and #set.levels > own then
+			if own <= 1 and set.levels and #set.levels >= 40 then
 				known = true
 				break
 			end
@@ -6807,6 +6816,72 @@ do  -- (one block: the bridge's main chunk is at Lua's 200-locals limit)
 	end
 end
 
+-- (FIXUP4, GEMR6's find via the manager 16 Dec 10:57; an OVERCOUNT for every reader of a projectile count) Ricochet III
+-- (1.0 sup_dex.lua SupportRicochetPlayerThree): "Modifiers to number of Projectiles instead apply to terrain-only chains"
+-- (modifiers_to_number_of_projectiles_instead_apply_to_terrain_only_chains, beside always_pierce). PoB maps only
+-- always_pierce, so the skill's ProjectileCount kept every added projectile (real PoB POE2T31039: Spark with "+2
+-- Projectiles" read 11 under Ricochet III, 9 its own). A terrain-only chain redirects off walls and brings no boss hit
+-- (catalog.yaml's terrain-chain reading), so after PoB's offence the count of a skill this support supports is its OWN
+-- base number of projectiles (its active stat set's base_number_of_projectiles, else 1), x PoB's ProjectileCount MORE
+-- (a "more projectiles" isn't a "number of projectiles" modifier: UNVERIFIED, kept). Every reader of ProjectileCount
+-- (stats, setRates, useRates rows) reads the output, so one place. PoB's own DPS uses the projectile count only for
+-- Barrage-style repeats (CalcOffence 1115-1127), which this doesn't change (LOW, said).
+-- POE2_RICOCHET_TERRAIN=0: PoB's count.
+bridge.RICOCHET_TERRAIN_STAT = "modifiers_to_number_of_projectiles_instead_apply_to_terrain_only_chains"
+function bridge.ricochetTerrainCount(activeSkill)
+	local carries
+	for _, effect in ipairs(activeSkill and activeSkill.effectList or { }) do
+		local granted = effect.grantedEffect
+		if granted and granted.support then
+			for _, set in ipairs(granted.statSets or { }) do
+				for _, name in ipairs(set.stats or { }) do
+					if name == bridge.RICOCHET_TERRAIN_STAT then
+						carries = true
+					end
+				end
+			end
+		end
+	end
+	if not carries then
+		return nil
+	end
+	local base = 1
+	local effect = activeSkill.activeEffect
+	local granted = effect and effect.grantedEffect
+	local set = granted and (effect.statSet or (granted.statSets and granted.statSets[1]))
+	if set then
+		local ok, built = pcall(calcLib.buildSkillInstanceStats, effect, granted, set)
+		if ok and built and type(built.base_number_of_projectiles) == "number" and built.base_number_of_projectiles > 0 then
+			base = built.base_number_of_projectiles
+		end
+	end
+	local more = activeSkill.skillModList and activeSkill.skillModList:More(activeSkill.skillCfg, "ProjectileCount") or 1
+	return base * more
+end
+
+function bridge.installRicochetTerrain()
+	local calcs = require("Modules.CalcBase")
+	if bridge.ricochetTerrainInstalled or not calcs or not calcs.offence then
+		return
+	end
+	bridge.ricochetTerrainInstalled = true
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local function finish(...)
+			local out = actor and actor.output
+			if out and type(out.ProjectileCount) == "number" and bridge_env("POE2_RICOCHET_TERRAIN") ~= "0" then
+				local own = bridge.ricochetTerrainCount(activeSkill)
+				if own and own < out.ProjectileCount then
+					out.LedgerRicochetTerrainChains = out.ProjectileCount - own
+					out.ProjectileCount = own
+				end
+			end
+			return ...
+		end
+		return finish(offence(env, actor, activeSkill, ...))
+	end
+end
+
 do  -- (SEEDFIX1, RESEARCH114 Q1; an UNDERCOUNT. One block: the main chunk is at Lua's 200-locals limit)
 	-- The game converts and gains damage in TWO steps (KeywordPopups 273 Conversion: "Conversion inherent to Skills
 	-- occurs first, then Conversion from all other sources"; 274 Gain: "Damage Gain occurs in the same two step process";
@@ -6993,6 +7068,7 @@ local function installDerived()
 	installBaseChanceSwap()
 	installExactDpsMore()  -- (GEM40: our DPS MORE lines exact, PoB's own rounded)
 	installGrantedLevel()
+	bridge.installRicochetTerrain()  -- (FIXUP4: Ricochet III's added projectiles are terrain-only chains)
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
 	BRIDGE_R10.installPurityCharge()  -- (R10 ITEMS1: 1.0's Purity / Impurity supports pay their Spirit)
 	BRIDGE_R10.installBrutality10()  -- (PBEXPORT5: Brutality I / II's 1.0 lines over PoB's 0.5 data)
@@ -11083,11 +11159,25 @@ function bridge.useRates(args)
 					-- 1290-1296: one Seal gained every SealCooldown s, at most SealMax; each broken Seal a Repeat)
 					-- (MECH127, AUDIT50 A50-22: conditions.area_radius) the group's Area of Effect multiplier, for the radius of
 					-- the ground it makes (a ground's own stat set isn't the scored one, so its radius isn't read here)
-					"AreaOfEffectMod", "AreaOfEffectRadius", "SealCooldown", "SealMax" }) do
+					"AreaOfEffectMod", "AreaOfEffectRadius", "SealCooldown", "SealMax",
+					-- (FIXUP4, GEMR5's bridge note; an UNDERCOUNT: assumptions' Life Remnant / Bleeding-kill rows and
+					-- conditions.side_hit_rows' "bleed" read each row's BleedChancePerHit, which no row carried: 0 always)
+					"BleedChancePerHit", "PoisonChancePerHit" }) do
 				local v = output[field]
 				if type(v) ~= "number" and field:match("ChanceOn%u%l+$") then
 					-- (FIXUP3, an UNDERCOUNT: an Attack group's Chill / Poison chances live per hand, pickStats' note)
 					v = pickStats(output, { field })[field]
+				end
+				if type(v) ~= "number" and field:match("ChancePerHit$") then
+					-- (FIXUP4) PoB writes it with the ailment's own outputs (CalcOffence 5226); without them, PoB's own formula
+					-- over the hands' OnHit / OnCrit chances (pickStats: their mean when both hands hit)
+					local ail = field:gsub("ChancePerHit$", "")
+					local got = pickStats(output, { ail .. "ChanceOnHit", ail .. "ChanceOnCrit" })
+					local onHit, onCrit = got[ail .. "ChanceOnHit"], got[ail .. "ChanceOnCrit"]
+					if type(onHit) == "number" then
+						local crit = (type(output.CritChance) == "number" and output.CritChance or 0) / 100
+						v = onHit * (1 - crit) + (type(onCrit) == "number" and onCrit or onHit) * crit
+					end
 				end
 				if type(v) == "number" then
 					entry[field] = jsonNumber(v)

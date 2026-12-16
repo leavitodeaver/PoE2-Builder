@@ -59,7 +59,7 @@ def _run(off: str = "") -> list[str]:
 def test_a_levelled_support_reads_the_supported_skills_level():
     long, short, plain, own_level, active = _run()
     assert long == "21"  # (the group's active skill as PoB calculated it: its level 21, not the gem's 20)
-    assert short == "3"  # (clamped to a 3-row table)
+    assert short == "1"  # (a 3-row table carries no copy-level tag: AUDIT99 A67-386, RESEARCH116 round 3)
     assert plain == "1"  # (a one-row stat set is untouched)
     assert own_level == "1"  # (the support's own level field is unchanged: its cost row is levels[1])
     assert active == "5"  # (an active skill's stats are never re-levelled)
