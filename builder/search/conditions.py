@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
+from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.search import at its top: no cycle)
@@ -19450,7 +19451,8 @@ class Conditions:
                 armour_stats["_sunder_uses"] = (number(paid.get("Speed")) if self.main_skill == models.SUNDER else
                                                 self._group_uses(self.build.call("groups")["groups"], {models.SUNDER}).get(
                                                     models.SUNDER) or self._chosen_use(models.SUNDER))
-            elif (chance := sunder_on_hit(texts)) > 0:  # (R10 MECH146, 1.0.0 line 1500: SUNDER_ON_HIT's note)
+            elif (chance := 1 - (1 - sunder_on_hit(texts)) * (1 - r10_gem13.meginord_sunder(
+                    self.build, self.main_skill))) > 0:  # (R10 MECH146, 1.0.0 line 1500; R10 GEM13: Meginord's Pride)
                 hits = number(paid.get("Speed")) * models.hit_fraction(stats)
                 armour_stats["_sunder_uses"] = hits * chance
                 self.build.sunder_on_hit = (hits * chance, f"{chance:.0%} chance to Sunder on Hit x the main skill's "

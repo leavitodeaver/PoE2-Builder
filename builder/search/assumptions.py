@@ -37,6 +37,7 @@ from builder.search import r10_mechb3
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
+from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
@@ -12660,6 +12661,10 @@ class Assumptions:
             if group else ([], [], 0.0, ""))
         hand_mods, hand_notes = hand_mods + gem12_pf_mods, hand_notes + gem12_pf_notes
         hit_cut(build, gem12_pf_mods, main.name if main is not None else None)
+        # (R10 GEM13) Meginord's Pride on the main skill: its uses held to the Glory the build's Attack hits build
+        gem13_mp_mods, gem13_mp_notes = r10_gem13.meginord_for(self, main, group, stats, texts, forbidden)
+        hand_mods, hand_notes = hand_mods + gem13_mp_mods, hand_notes + gem13_mp_notes
+        hit_cut(build, [m for m in gem13_mp_mods if m.get("name") == "DPS"], main.name if main is not None else None)
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.CLUSTER_ENTRY))["sets"]
