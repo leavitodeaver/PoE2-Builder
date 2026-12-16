@@ -605,3 +605,21 @@ def test_greentusk_keeps_parried_for_main_hand_hits(monkeypatch):
                 return {"lines": [line]}
             return {"MainHandHitChance": 90.0}
     assert models.parried_keep(Fake(), "Fangs of Frost") == 0.99
+
+
+def test_spectral_volley_stores_one_a_attack():
+    """(MECHR2, GEMR1's find) at 0.75 attacks/s a 3 s volley holds 2.25 Spectral Projectiles, not 5 (one stored a
+    attack); at 2 attacks/s still the cap of 5."""
+    import pytest
+
+    from builder.search import models
+    bow = models.Skill("Lightning Arrow", 1, attack=True, support_stats={models.SPECTRAL_OWN_STAT: -60,
+                                                                          models.SPECTRAL_MORE_STAT: 20})
+    mods, notes = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 0.75, "TotalDPS": 300.0,
+                                                                          "ProjectileCount": 1})
+    one = 300.0 / 0.75 / 0.4 * 1.2
+    assert mods[0]["value"] == pytest.approx(100 * 2.25 * one / 3.0 / 300.0, abs=0.01)
+    assert "2.25 at 0.75 attacks/s" in notes[0]["basis"]
+    fast, _ = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 2.0, "TotalDPS": 800.0,
+                                                                      "ProjectileCount": 1})
+    assert fast[0]["value"] == pytest.approx(100 * 5 * (800.0 / 2.0 / 0.4 * 1.2) / 3.0 / 800.0, abs=0.01)

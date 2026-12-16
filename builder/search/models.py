@@ -51922,21 +51922,26 @@ def spectral_volley_model(main: Skill | None, supports: list[str], stats: dict,
     more = scale.get("Damage", 1.0 + more_stat / 100.0)
     one = hits / speed / projectiles / max(1.0 + own / 100.0, 1e-6) * more  # (a Spectral Projectile's damage)
 
-    def factor(cycle: float) -> float:
-        return 1.0 + SPECTRAL_MAX * one / cycle / hits
-    head, row = factor(SPECTRAL_WAIT), factor(SPECTRAL_WAIT + SPECTRAL_MAX / speed)
+    # (MECHR2, GEMR1's find, an OVERCOUNT: POE2T29439 read x2.782 where x1.80 fits at 0.75 uses/s) one Spectral
+    # Projectile is stored per attack, so a 3 s volley holds at most Speed x 3 s of them, not always 5
+    stored = min(SPECTRAL_MAX, speed * SPECTRAL_WAIT)
+
+    def factor(cycle: float, n: float = SPECTRAL_MAX) -> float:
+        return 1.0 + n * one / cycle / hits
+    head, row = factor(SPECTRAL_WAIT, stored), factor(SPECTRAL_WAIT + SPECTRAL_MAX / speed)
     # (MECHB57, the brief's item 1, an UNDERCOUNT for the hit readers: the volley's projectiles are hits on the boss,
     # SPECTRAL_MAX every SPECTRAL_WAIT s over the attack's uses a second, beside each use's one; HIT_CUT_PER_USE, the
     # attack used as often. They land 0.1 s apart in a volley, not with every use: read as spread over the uses (LOW;
     # a duration ailment's chance a use 1 - (1 - c)^(1 + f)). Their stronger hits for the strongest Ignite / Bleed are
     # GEM36's stronger_hits_ailment_model.)
-    extra_hits = SPECTRAL_MAX / SPECTRAL_WAIT / speed
+    extra_hits = stored / SPECTRAL_WAIT / speed
     return [with_per_use(raw_mod("DPS", "MORE", 100 * (head - 1), main.name, tag=SPECTRAL_ENTRY),
                          1.0 + extra_hits)], [{
-        "label": f"{main.name}: Spectral Volley's {SPECTRAL_MAX:g} Spectral Projectiles every {SPECTRAL_WAIT:g} s*",
+        "label": f"{main.name}: Spectral Volley's {stored:g} Spectral Projectiles every {SPECTRAL_WAIT:g} s*",
         "value": f"x{head:.3f}", "confidence": "MEDIUM", "entry": SPECTRAL_ENTRY,
         "basis": (f"PoB counts none of them (the attack's own projectiles at {100 + own:g}% are counted). One stored a "
-                  f"attack, at most {SPECTRAL_MAX:g}, fired {SPECTRAL_WAIT:g} s after the last was made: a volley every "
+                  f"attack, at most {SPECTRAL_MAX:g} ({stored:.2f} at {speed:.2f} attacks/s), fired {SPECTRAL_WAIT:g} s "
+                  f"after the last was made: a volley every "
                   f"{SPECTRAL_WAIT:g} s while attacking (RESEARCH41 R41-15, MEDIUM-HIGH), each at {more:.2f}x a "
                   f"projectile of the attack ({one:,.1f} a hit: PoB's use split over its {projectiles:g} projectiles, "
                   f"the lower reading; all reaching the boss, MEDIUM): x{head:.3f}. Row: the "
