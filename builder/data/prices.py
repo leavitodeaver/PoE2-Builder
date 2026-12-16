@@ -52,6 +52,23 @@ SAMPLES_LEAGUE = "Forbidden Rites"
 SAMPLES_NOTE = (f"some fixed trade samples were taken on '{SAMPLES_LEAGUE}' (Nov 2026), not on this league: jewel "
                 "version floors (Voices' sockets, The Adorned's rolls), influence-mod rune prices and the finished "
                 "crafted-jewel asking price; they are re-fitted once the 1.0 economy settles")
+# (REL6, RELEASE_DAY step 6 step 4, 16 Dec 2026) Re-fitted on 1.0's league: under the 1.0 rules the fixed samples are
+# Conquerors of Wraeclast's (jewels.VERSION_FLOORS_10 / ADORNED_ROLLS_10, influence.MARKET_SAMPLES_10; the 0.5 crafted-
+# jewel ask isn't shown under 1.0: shopping.jewel_prices). The 0.5 rules keep Forbidden Rites' samples and note above.
+SAMPLES_LEAGUE_10 = RELEASE_LEAGUE
+SAMPLES_NOTE_10 = (f"some fixed trade samples were taken on '{SAMPLES_LEAGUE_10}' (16 Dec 2026), not on this league: "
+                   "jewel version floors (Voices' sockets, The Adorned's rolls) and influence-mod rune prices")
+
+
+def samples_league() -> str:
+    """(REL6) The league the fixed trade samples of the active rules were taken on."""
+    from builder import rules10
+    return SAMPLES_LEAGUE_10 if rules10.on() else SAMPLES_LEAGUE
+
+
+def samples_note() -> str:
+    from builder import rules10
+    return SAMPLES_NOTE_10 if rules10.on() else SAMPLES_NOTE
 # (R10 REL4, the manager 13 Dec 16:39) Rares on 1.0's league before its re-fit. One trade batch (13 Dec 16:42-16:49 CST,
 # 18 requests; scratch/rel4/rare_check.py / rare_check.json): 10 calibrate.GENERIC packages (3-4 affixes, tiers 1-3),
 # 8 priced (instant buyout, median of the 5 cheapest). Against those, the UNFITTED default parameters were off by a
@@ -218,8 +235,8 @@ class PriceFeed:
                        + INTERIM_RARES.get(league, "rares are priced with its default parameters"))
         elif (line := extrapolation_line(model_path)) is not None:
             out.append(line)
-        if league != SAMPLES_LEAGUE:
-            out.append(SAMPLES_NOTE)
+        if league != samples_league():
+            out.append(samples_note())
         return out
 
     def refresh(self, league: str, force: bool = False) -> dict[str, str]:
