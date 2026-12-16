@@ -650,3 +650,11 @@ def test_channel_coats_are_time_shares_of_channel_starts(monkeypatch):
                                             6.0, 0.0, blades=2.5)  # a coat every 20 s
     assert abs(ts4 - 0.3) < 1e-9
     assert mechr1.channel_coat_shares(after, "Perforate", 0.0, 0.05) == (0.0, 0.0, [])
+
+
+def test_wind_blades_activated_a_second():
+    """(MECHR2, for GEMR3) activations: hits 2 s+ apart: each hit's blades; faster: 10 every (10 / blades a s + 2 s)."""
+    from builder.search import mechr1
+    assert mechr1.wind_blades_activated(0.4, 2.0) == 0.8
+    assert abs(mechr1.wind_blades_activated(2.0, 1.0) - 10 / (10 / 2.0 + 2.0)) < 1e-12
+    assert mechr1.wind_blades_activated(0.0, 2.0) == 0.0

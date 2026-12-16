@@ -9405,8 +9405,10 @@ class Assumptions:
                 stat_mods, stat_notes = stat_mods + mr1w_mods, stat_notes + mr1w_notes
             build.wind_blades_inflicted = sum(  # (MECHR2: "Gain Sand-Ingrained after inflicting a total of N Wind Blades")
                 number(n.get("inflicted")) for n in mr1w_notes) if mr1w_k > 0 else 0.0
+            build.wind_blades_activated = sum(  # (MECHR2: Wind Blades activated a second, for GEMR3's Dismember II)
+                number(n.get("activated")) for n in mr1w_notes) if mr1w_k > 0 else 0.0
         elif main is not None:
-            build.wind_blades_inflicted = 0.0
+            build.wind_blades_inflicted = build.wind_blades_activated = 0.0
         if main is not None:  # (MECHR1: a Surpassing rearm chance past PoB's 100 cap; bridge hazardRearmRaw)
             mr1r_mods, mr1r_notes = mechr1.surpassing_rearm(main, next(
                 (r.get("hazardRearmRaw") for r in skills if r.get("name") == main.name

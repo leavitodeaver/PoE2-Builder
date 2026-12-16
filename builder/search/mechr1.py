@@ -258,6 +258,17 @@ def wind_blade_dps(rate: float, per_hit: float, physical: float) -> float:
     return WIND_BLADE_MAX * each / cycle
 
 
+def wind_blades_activated(rate: float, per_hit: float) -> float:
+    """(MECHR2, for GEMR3's Dismember II) Wind Blades ACTIVATED on the boss a second, by wind_blade_dps's cycle:
+    every hit's blades 2 s later when hits come 2 s or more apart, else 10 every (10 / blades a second + 2 s) (the same
+    READING at the cap). Published as build.wind_blades_activated (the main's support / Unique blades only)."""
+    if rate <= 0 or per_hit <= 0:
+        return 0.0
+    if 1 / rate >= WIND_BLADE_DELAY:
+        return rate * min(per_hit, WIND_BLADE_MAX)
+    return WIND_BLADE_MAX / (WIND_BLADE_MAX / (per_hit * rate) + WIND_BLADE_DELAY)
+
+
 def wind_blade_model(main_name: str | None, attack: bool, support_blades: float, texts: list[str],
                      row: dict) -> tuple[list[dict], list[dict]]:
     """(MECHR1) The main skill's Wind Blades as DPS MORE (see above). `support_blades`: the main group's
@@ -274,11 +285,13 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
     total = _field(row, "TotalDPS")
     if dps <= 0 or total <= 0:
         return [], [{"label": f"{main_name}: Wind Blades*", "value": 0, "confidence": "MEDIUM", "entry": WIND_BLADE_ENTRY,
+                     "inflicted": rate * k, "activated": wind_blades_activated(rate, k),
                      "basis": "its hits deal no Physical damage (Wind Blades store 20% of the Physical hit): 0"}]
     more = 100 * dps / total
     return [raw_mod("DPS", "MORE", more, main_name, tag=WIND_BLADE_ENTRY)], [{
         "label": f"{main_name}: Wind Blades on the boss*", "value": f"{dps:,.0f} DPS (x{1 + more / 100:.3f})",
         "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY, "inflicted": rate * k,  # (MECHR2: for Sand-Ingrained)
+        "activated": wind_blades_activated(rate, k),  # (MECHR2: for GEMR3's Dismember II)
         "basis": (f"{k:g} Wind Blade(s) a hit (the Wind Blades support" + (f", +{extra:g} on a Unique boss" if extra else "")
                   + f") at {rate:.2f} hits/s, each storing 20% of the {physical:,.0f} Physical hit (after mitigation, "
                   "as Impale): " + ("each hit's blades go off 2 s later" if rate and 1 / rate >= WIND_BLADE_DELAY else
