@@ -1022,3 +1022,28 @@ def test_gemr7_grounding_rod(monkeypatch):
     assert seen["names"] == {"Arc", "Ball Lightning", "Orb of Storms"} and "Lightning Burst" in notes[0]["label"]
     group["gems"] = group["gems"][:1]
     assert g.grounding_rod(asm, main, stats) == (0.0, [])
+
+
+# (R10 GEMR7) Eviscerate: Strikes per Frenzy Charge with its ramp, held to the charges reaching it or the flicker pace
+def test_gemr7_eviscerate(monkeypatch):
+    from builder.search import conditions, r10_gemr1 as g
+    f, rate, s = g.eviscerate_factor(1.0, 0.5, 3, 3, 480, 5)
+    assert s == 9 and rate == pytest.approx(1.5) and f == pytest.approx(1.5 * (1 + 0.05 * 8 / 2))
+    f, rate, s = g.eviscerate_factor(1.0, 10.0, 3, 4, 480, 5)
+    assert rate == pytest.approx(5.8) and f == pytest.approx(5.8 * (1 + 0.05 * 11 / 2))
+    assert g.eviscerate_factor(1.0, 0.0, 3, 3, 480, 5)[0] == 0.0
+
+    def call(what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Eviscerate", "group": 1, "levelStats": {
+                "eviscerate_number_of_flickers_per_frenzy_charges_consumed": 4}}]}
+        return {"FrenzyChargesMax": 3}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    main = SimpleNamespace(name="Eviscerate", group=1)
+    monkeypatch.setattr(conditions, "charges_reaching", lambda b, k, n: (0.5, "flow"))
+    mods, notes = g.eviscerate_for(asm, main, {"Speed": 1.0, "FrenzyChargesMax": 3})
+    assert mods[0]["value"] == pytest.approx((2.0 * (1 + 0.05 * 11 / 2) - 1) * 100, rel=1e-3)
+    monkeypatch.setattr(conditions, "charges_reaching", lambda b, k, n: (0.0, "none"))
+    mods, notes = g.eviscerate_for(asm, main, {"Speed": 1.0, "FrenzyChargesMax": 3})
+    assert mods[0]["value"] == pytest.approx(-100) and notes[0]["value"] == "x0"
+    assert g.eviscerate_for(asm, SimpleNamespace(name="Sword Slash", group=1), {"Speed": 1.0}) == ([], [])

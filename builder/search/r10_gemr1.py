@@ -2470,3 +2470,73 @@ def grounding_rod(assumptions, main, stats: dict) -> tuple[float, list[dict]]:
                   "play": (f"Electrocute the boss with {main.name}, then hit it with Arc / Ball Lightning / Orb of "
                            "Storms beams while it stays Electrocuted: each beam sets off a Lightning Burst (one a "
                            f"{cooldown:g} s). Without a beam spell beside it: +0; with it: +{dps:,.1f} DPS")}]
+
+
+# Eviscerate (R10 GEMR7; stub_damage_unread_10 row 62). 1.0 act_str.lua EvisceratePlayer (a Strike; ConsumesCharges,
+# SkillConsumesFrenzyChargesOnUse, HasUsageCondition): "Consumes your Frenzy Charges to teleport to enemies around you
+# and Strike them"; eviscerate statset texts (and poe2db Eviscerate, 16 Dec, the same lines): "Requires 1 Frenzy Charge
+# to use this Skill", "Strikes 3 times per Frenzy Charge Consumed, with 480% more Attack Speed"
+# (eviscerate_number_of_flickers_per_frenzy_charges_consumed 3, +0.05 a quality: 4 at 20%;
+# eviscerate_attack_speed_+%_final_while_flickering 480), "Deals 5% more damage per previous Strike during Skill use"
+# (skill_kill_zone_damage_+%_final_per_flicker 5); kills add Strikes (Rare / Unique 3) and widen the zone: none on a
+# lone boss (not counted). poe2db also: "You cannot gain Frenzy Charges while using this Skill": its own Strikes
+# feeding an on-Hit Frenzy line (counted by the charge model at the main's hits) is an OVERCOUNT there, labelled, not cut. Readers before: none
+# (checked: Eviscerate and the three stat ids over gem-10 and the lane tips); the charge model already lists it as a
+# Frenzy consumer by its type (one charge a use). Real PoB POE2T31049 (the skeleton, no Frenzy source): PoB scores it as
+# one hit a use at 1.34 uses/s, 15.7 DPS, and our score kept that.
+# Model (MEDIUM-LOW): the player lets Frenzy Charges reach their maximum M before a use (the ramp rewards it): each use
+# Strikes S = n M times, each at PoB's hit, the k-th x (1 + 5% k): average x (1 + 0.05 (S - 1) / 2). Strikes a second =
+# min(n x the Frenzy Charges a second reaching it (conditions.charges_reaching: capped at its own asks, the lower
+# reading), the flicker pace (1 + 480%) x PoB's use rate). DPS MORE = Strikes a second x that average / PoB's use rate.
+# No Frenzy Charge reaching it: 0 (it can't be used; no flat rate).
+EVISCERATE = "Eviscerate"
+EVISCERATE_STATS = ("eviscerate_number_of_flickers_per_frenzy_charges_consumed",
+                    "eviscerate_attack_speed_+%_final_while_flickering", "skill_kill_zone_damage_+%_final_per_flicker")
+EVISCERATE_DEFAULTS = (3.0, 480.0, 5.0)
+EVISCERATE_ENTRY = "model-gemr7-eviscerate-strikes"
+
+
+def eviscerate_factor(speed: float, frenzy: float, most: float, per_charge: float, flicker_more: float,
+                      ramp: float) -> tuple[float, float, float]:
+    """(DPS factor on PoB's one-hit-a-use, Strikes a second, Strikes a use) (see above)."""
+    if speed <= 0 or frenzy <= 0 or per_charge <= 0:
+        return 0.0, 0.0, 0.0
+    strikes = per_charge * max(most, 1.0)
+    average = 1 + ramp / 100 * (strikes - 1) / 2
+    rate = min(per_charge * frenzy, (1 + flicker_more / 100) * speed)
+    return rate * average / speed, rate, strikes
+
+
+def eviscerate_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Eviscerate as the main skill (see above); `stats` the models() stats (Speed, FrenzyChargesMax)."""
+    from builder.search import conditions, models
+    if main is None or main.name != EVISCERATE or not rules10.on() or EVISCERATE_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    speed = number(stats.get("Speed"))
+    if speed <= 0:
+        return [], []
+    raw = build.call("activeSkills", levelStats=[main.name])["skills"]
+    own = next((s.get("levelStats") or {} for s in raw if s.get("name") == main.name
+                and s.get("group") == main.group and not s.get("disabled")), {})
+    per_charge, flicker, ramp = (number(own.get(k)) or d for k, d in zip(EVISCERATE_STATS, EVISCERATE_DEFAULTS))
+    most = number(stats.get("FrenzyChargesMax")) or number(build.call("stats", fields=["FrenzyChargesMax"]).get(
+        "FrenzyChargesMax"))
+    frenzy, how = conditions.charges_reaching(build, "Frenzy", main.name)
+    factor, rate, strikes = eviscerate_factor(speed, frenzy, most, per_charge, flicker, ramp)
+    label = f"{main.name}: Strikes per Frenzy Charge consumed*"
+    mods = [models.raw_mod("Damage", "MORE", (factor - 1) * 100, skill=main.name, tag=EVISCERATE_ENTRY)]
+    if factor <= 0:
+        return mods, [{"label": label, "value": "x0", "confidence": "MEDIUM", "entry": EVISCERATE_ENTRY,
+                       "basis": (f"It requires a Frenzy Charge a use and none reaches it ({how}): it can't be used "
+                                 f"(PoB scores {speed:.2f} uses/s regardless)"),
+                       "play": f"{main.name} needs a Frenzy Charge source: without one it can't be used"}]
+    average = 1 + ramp / 100 * (strikes - 1) / 2
+    return mods, [{"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": EVISCERATE_ENTRY,
+                   "basis": (f"PoB scores one hit a use at {speed:.2f}/s. Each use spends all {max(most, 1.0):g} "
+                             f"Frenzy Charges (waiting for the maximum): {strikes:g} Strikes ({per_charge:g} a charge), "
+                             f"{ramp:g}% more per previous Strike, x{average:.3f} on average; {rate:.2f} Strikes/s "
+                             f"(the charges reaching it, {how}, or the flicker pace {1 + flicker / 100:g} x "
+                             f"{speed:.2f}, the lower): x{factor:.3f}. Kills' extra Strikes (adds) not counted; the Mana cost still read at PoB's use pace (fewer real uses: a cost OVERCOUNT, labelled)"),
+                   "play": (f"Build Frenzy Charges to the maximum, then {main.name}: each spends them all for "
+                            f"{strikes:g} ramping Strikes")}]
