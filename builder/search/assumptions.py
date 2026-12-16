@@ -13596,6 +13596,13 @@ class Assumptions:
             build.objective.entry_scales.update(note.get("full_dps") or {})
         if lightning > 0:  # (PBEXPORT7, F40 sweep: 1.0's Living Bolts are the gem's own granted skills, scored by PoB)
             self.cut_entries(owned_entry_cuts(build, models.LIVING_LIGHTNING, "Living Bolt"))
+        from builder.search import r10_gemr1 as gemr5_cv  # (R10 GEMR5: Cloud Of Vipers' bites, PoB's own entries out)
+
+        vipers, viper_notes = gemr5_cv.cloud_of_vipers(build, stats, main)
+        hand_mods += [models.added_input("CloudOfVipers", vipers)] if vipers > 0 else []
+        hand_notes += viper_notes
+        if viper_notes:  # (the model owns the number while the support is held, 0 included)
+            self.cut_entries(owned_entry_cuts(build, gemr5_cv.CLOUD_OF_VIPERS, gemr5_cv.CLOUD_OF_VIPERS_SKILL))
         creeping_dps, creeping_notes = creeping_chill_dot(build)  # (MODEL15: Creeping Chill's 1.0 ground damage)
         hand_mods += [models.added_input("CreepingChillDot", creeping_dps)] if creeping_dps > 0 else []
         hand_notes += creeping_notes

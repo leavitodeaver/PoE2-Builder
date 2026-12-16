@@ -1885,3 +1885,84 @@ def breaking_pin(stats: dict, amount: float, group: dict | None = None) -> tuple
     rate, said = breaking_pin_model(amount, main_hits, number(side[0]), pinned,
                                     how or "the main skill doesn't Pin the boss")
     return rate, (f"{said}; the amount {level_how}" if said else "")
+
+
+# Cloud Of Vipers (R10 GEMR5; stub_damage_unread_10 row 41). 1.0 sup_dex.lua SupportCloudOfVipersPlayer (requires
+# CreatesGasCloud: Gas Arrow, Poison Trap, Pestilent Volley, Decompose, Gas Grenade): "Supported Skill Triggers Cloud of
+# Vipers on creating a gas cloud" (gem_stat_descriptions). It grants two triggered skills, CloudOfVipersAttackPlayer
+# (<<support_context_attack>>, a weapon hit x baseMultiplier, 0.61 at 20) and CloudOfVipersSpellPlayer (spell Physical 51-77
+# at 20); the game's context template picks the one matching the supported skill (an Attack: the attack one; else the
+# spell one: MEDIUM, the template's reading). Both: cloud_of_vipers_apply_vipers_every_X_ms 330, _maximum_number_of_vipers
+# _allowed 2, _vine_duration_ms 1000 (cloud_of_vipers.csd: "Vipers attach every 0.33 seconds", "Can attach up to 2 Vipers
+# to each enemy", "Vipers remain attached for up to 1 second"; each attached Viper Slows by 15%, not read).
+# PoB (real PoB POE2T31024, Gas Arrow L20): adds BOTH skills to the group at their own cast / attack rate (0.864 + 0.72
+# uses/s, 17.7 + 11.5 DPS in Full DPS), not the attach rate, while our main-skill score counted neither.
+# Model: one bite a Viper attach (MEDIUM-LOW: the text says "bite enemies" periodically; taken as one hit each attach),
+# at min(1 / 0.33 s, 2 Vipers / 1 s) = 2 a second while the boss stands in a cloud; each bite the context skill's PoB hit
+# (its useRates TotalDPS / speed: the average hit x hit chance); the boss in a cloud min(1, the supported skill's uses
+# a second at its share x its cloud's seconds), the cloud taken to land on the boss (as the Gas Arrow model). The supported
+# skill must be the main skill (a side group's clouds: 0, labelled: its use rate isn't read here). PoB's own two entries
+# come out of Full DPS (assumptions.owned_entry_cuts), so the vipers count once.
+CLOUD_OF_VIPERS = "Cloud Of Vipers"
+CLOUD_OF_VIPERS_SKILL = "Cloud of Vipers"
+VIPER_IDS = {"attack": "CloudOfVipersAttackPlayer", "spell": "CloudOfVipersSpellPlayer"}
+VIPER_ATTACH_EVERY = 0.33
+VIPER_MAX = 2
+VIPER_SECONDS = 1.0
+
+
+def viper_bites() -> float:
+    """Viper attaches a second on one target: min(1 / interval, the cap / each one's seconds)."""
+    return min(1.0 / VIPER_ATTACH_EVERY, VIPER_MAX / VIPER_SECONDS)
+
+
+def cloud_of_vipers_model(hit: float, uses: float, cloud_seconds: float) -> tuple[float, float]:
+    """(DPS, the boss's share in a cloud) for a viper `hit`, the supported skill's `uses` a second and its cloud's life."""
+    inside = min(1.0, max(0.0, uses * cloud_seconds))
+    return hit * viper_bites() * inside, inside
+
+
+def cloud_seconds(skill: str, row: dict) -> tuple[float, str]:
+    """(Seconds one cloud lasts, how): Gas Arrow's / Gas Grenade's from the models' tables, else PoB's Duration of the
+    main skill (`row`: its stats; MEDIUM: the skill's first duration taken as its cloud's)."""
+    from builder.search import models
+
+    if skill == models.GAS_ARROW:
+        return models.GAS_CLOUD_SECONDS, "Gas Arrow's cloud, 4 s (models.GAS_CLOUD_SECONDS)"
+    if skill in models.GAS_GRENADE_CLOUD:
+        return float(models.GAS_GRENADE_CLOUD[skill][1]), f"{skill}'s cloud (models.GAS_GRENADE_CLOUD)"
+    seconds = number(row.get("Duration"))
+    return seconds, (f"PoB's duration {seconds:.2f} s" if seconds > 0 else "no cloud duration from PoB (0)")
+
+
+def cloud_of_vipers(build, stats: dict, main=None) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Cloud Of Vipers on the main skill (see the note above); `main` the main models.Skill (its
+    attack flag picks the context)."""
+    if not rules10.on():
+        return 0.0, []
+    from builder.search import models
+
+    group = build.main_group() or {}
+    if not group.get("enabled", True) or not any(
+            g.get("name") == CLOUD_OF_VIPERS and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    skills = group.get("skills") or []
+    first = skills[0] if skills else {}
+    kind = "attack" if getattr(main, "attack", False) else "spell"
+    spot = next((i for i, s in enumerate(skills, start=1)
+                 if (s.get("id") or s.get("skillId")) == VIPER_IDS[kind]), None)  # (bridge describeGroup: "id")
+    label = f"{CLOUD_OF_VIPERS}: Vipers bite the boss in the clouds*"
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {VIPER_IDS[kind]} in the group (0)"}]
+    viper = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    speed = number(viper.get("speed"))
+    hit = number(viper.get("TotalDPS")) / speed if speed > 0 else 0.0
+    uses = number(models.at_main_share(stats, per_use=False).get("Speed"))
+    seconds, how_s = cloud_seconds(first.get("name") or "", stats)
+    dps, inside = cloud_of_vipers_model(hit, uses, seconds)
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
+                  "basis": (f"{viper_bites():g} bites/s (a Viper every {VIPER_ATTACH_EVERY:g} s, {VIPER_MAX} at once, "
+                            f"{VIPER_SECONDS:g} s each; one hit a bite, MEDIUM-LOW) x {hit:,.1f} a bite (PoB's {kind} "
+                            f"Cloud of Vipers: TotalDPS / speed) x the boss in a cloud {inside:.0%} ({uses:.2f} uses/s x "
+                            f"{how_s}); PoB's own two entries (both contexts, at their cast rate) taken out of Full DPS")}]

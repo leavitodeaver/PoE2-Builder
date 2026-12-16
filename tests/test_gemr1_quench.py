@@ -826,3 +826,36 @@ def test_gemr5_breaking_pin_level(monkeypatch):
     assert rate == pytest.approx(1639 * models.hits_per_second(
         models.at_main_share({"Speed": 1.0, "HitChance": 100.0}, raise_hits=True)) * 0.5)
     assert "level 20" in how
+
+
+def test_gemr5_cloud_of_vipers():
+    g = r10_gemr1
+    assert g.viper_bites() == pytest.approx(2.0)  # (min(1 / 0.33, 2 Vipers / 1 s))
+    dps, inside = g.cloud_of_vipers_model(10.0, 0.5, 4.0)
+    assert inside == 1.0 and dps == pytest.approx(20.0)
+    dps, inside = g.cloud_of_vipers_model(10.0, 0.1, 4.0)
+    assert inside == pytest.approx(0.4) and dps == pytest.approx(8.0)
+    assert g.cloud_seconds("Gas Arrow", {})[0] == 4.0
+    assert g.cloud_seconds("Poison Trap", {"Duration": 3.0})[0] == 3.0
+
+    class B:
+        def __init__(self, gems, skills):
+            self.g = {"index": 1, "enabled": True, "gems": gems, "skills": skills}
+
+        def main_group(self):
+            return self.g
+
+        def call(self, what, **kw):
+            assert what == "useRates" and kw["actives"] == [2]
+            return {"rates": [{"speed": 0.5, "TotalDPS": 5.0}]}
+
+    skills = [{"name": "Gas Arrow", "attack": True, "projectileAttack": True},
+              {"name": "Cloud of Vipers", "id": "CloudOfVipersAttackPlayer"},
+              {"name": "Cloud of Vipers", "id": "CloudOfVipersSpellPlayer"}]
+    build = B([{"name": "Gas Arrow"}, {"name": "Cloud Of Vipers"}], skills)
+    dps, notes = g.cloud_of_vipers(build, {"Speed": 1.0}, SimpleNamespace(attack=True))
+    assert dps == pytest.approx(10.0 * 2.0) and "attack" in notes[0]["basis"]
+    assert g.cloud_of_vipers(B([{"name": "Gas Arrow"}], skills), {"Speed": 1.0}) == (0.0, [])
+    spell = B([{"name": "Gas Arrow"}, {"name": "Cloud Of Vipers"}], skills)
+    spell.call = lambda what, **kw: {"rates": [{"speed": 1.0, "TotalDPS": 3.0}]} if kw["actives"] == [3] else {}
+    assert g.cloud_of_vipers(spell, {"Speed": 1.0}, SimpleNamespace(attack=False))[0] == pytest.approx(6.0)
