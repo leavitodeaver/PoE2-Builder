@@ -394,3 +394,26 @@
     test_greentusk_keeps_nothing_when_both_hands_hit_at_once.
   sources: ["builder/search/mechr1.py (greentusk_keep)", "builder/search/models.py (parried_keep)"]
   status: proposed
+
+- id: model-mechr3-curtain-call-stealth
+  title: "Fidelio (1.0): \"Trigger Curtain Call when your Marks Activate\": a Stealth entry and a Shade at each Mark Activation, and the build's total Stealth entries published"
+  kind: model
+  model: ambush
+  match: '^Trigger Curtain Call when your Marks Activate$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    UniqueCurtainCall1 (the 1.0 overlay's ModItemExclusive 6411). CurtainCallPlayer (overlay Skills/other.lua 40702):
+    "grants you Stealth, and leaves a Shade where you stood", skill types GrantsStealth / CreatesShades /
+    DoesNotBreakStealth, cooldown 0.5 s with 1 stored use. Entries a second = the build's Mark Activations
+    (models.mark_activations, Eternal Mark's second one counted; the reader PARSE7's Lucky Deflect line uses), at most
+    1 / (0.5 s + the Stealth's 1 / Speed): cooldowns don't recover in Stealth (KeywordPopups 1098). Added to
+    stealth.ambush_model's Stealth sources (Ambushes, Shade makers; no Conceal Darkness) and published with the other
+    sources as build.stealth_entries {'rate', 'how', 'parts'} for every reader (also for a main that can't Ambush). Not
+    read: the 2 s grace period (UNVERIFIED what it guards), Cooldown Recovery on Curtain Call (LOW), the Blind on the
+    boss. PARSE7's Fidelio Lucky Deflect reader (parse-3) can read build.stealth_entries["rate"] for every source.
+    Tests: test_mechr1 test_curtain_call_entries_follow_the_mark_activations_capped_by_its_cooldown,
+    test_ambush_model_counts_curtain_call_and_publishes_every_stealth_entry.
+  sources: ["builder/search/mechr1.py (curtain_call_entries)", "builder/preview/stealth.py (ambush_model: _curtain_call, build.stealth_entries)", "builder/search/assumptions.py (before ambush_model)"]
+  status: proposed

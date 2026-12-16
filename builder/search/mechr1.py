@@ -919,3 +919,35 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                   "entry / coat on a fresh window; " if by_time else "")
                  + f"Enter Ready / Blood / Sand Stance before {main} as the shares say; with no stance entry every use is "
                  f"plain ({plain})")}]
+
+
+# --- Fidelio's Curtain Call: a Stealth source (MECHR3; PARSE7's FOR the Stealth owner, the manager 16 Dec 07:49) --------
+# UniqueCurtainCall1 "Trigger Curtain Call when your Marks Activate" (the 1.0 overlay's ModItemExclusive 6411, Fidelio).
+# CurtainCallPlayer (overlay Skills/other.lua 40702): "Triggers when your Marks activate to create a burst of smoke which
+# Blinds nearby audience members, grants you Stealth, and leaves a Shade where you stood"; skill types GrantsStealth,
+# CreatesShades, DoesNotBreakStealth; cooldown 0.5 s, 1 stored use at every level. So each Mark Activation is a Stealth
+# entry (and a Shade), at most one per cooldown; "Skill Cooldowns do not recover while in Stealth" (KeywordPopups 1098),
+# and the Stealth lasts until the next skill use (the main's, 1 / Speed): at most 1 / (0.5 s + 1 / Speed) a second.
+# Activations: models.mark_activations over the build's Marks (the same reader PARSE7's Lucky Deflect uses), with Eternal
+# Mark's second Activation. MEDIUM: the 2 s grace period (skill_stealth_grace_period_override_ms 2000) isn't read
+# (what it guards is UNVERIFIED); Cooldown Recovery isn't read (LOW, the 0.5 s floor); a Mark mark_activations doesn't
+# model gives 0 (named there). Not read here: the Blind on the boss (conditions' Blinded box).
+CURTAIN_CALL = re.compile(r"^Trigger Curtain Call when your Marks Activate$", re.I)
+CURTAIN_CALL_COOLDOWN = 0.5  # (CurtainCallPlayer levels 1-40: cooldown 0.5, storedUses 1)
+
+
+def curtain_call_entries(texts: list[str], activations: list[tuple[float, str]], speed: float) -> tuple[float, str]:
+    """(Stealth entries a second, how) from Curtain Call: `activations` the build's Marks' (Activations a second, how)
+    (models.mark_activations), `speed` the main skill's uses a second (the Stealth's length: until its next use)."""
+    if not rules10.on() or not any(CURTAIN_CALL.match(str(t).strip()) for t in texts or ()):
+        return 0.0, ""
+    rate = sum(max(float(r), 0.0) for r, _ in activations or ())
+    if rate <= 0:
+        return 0.0, ("Curtain Call on Mark Activation, but " + ("; ".join(h for _, h in activations if h)
+                                                                 if activations else "the build has no Mark") + ": 0")
+    cap = 1 / (CURTAIN_CALL_COOLDOWN + (1 / speed if speed > 0 else 0.0))
+    entries = min(rate, cap)
+    return entries, (f"Curtain Call at the Mark Activations, {rate:.3f}/s ("
+                     + "; ".join(h for _, h in activations if h) + ")"
+                     + (f", capped by its {CURTAIN_CALL_COOLDOWN:g} s cooldown, which doesn't recover in Stealth: "
+                        f"{entries:.3f}/s" if entries < rate else ""))

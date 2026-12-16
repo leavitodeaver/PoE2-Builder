@@ -766,3 +766,43 @@ def test_sacrifices_deaths_read_the_mains_uses_at_its_share_of_the_fight():
     paid = models.minion_deaths(skills, main, {"Speed": 2.0, models.SACRIFICE_SHARE_STAT: 0.5, models.MAIN_PAID_KEY: 0.5})
     assert paid[0] == pytest.approx(half)
     assert models.minion_deaths(skills, main, {"Speed": 2.0, "_main_share": 0.5})[0] == pytest.approx(half)
+
+
+def test_curtain_call_entries_follow_the_mark_activations_capped_by_its_cooldown(monkeypatch):
+    """(MECHR3) Fidelio's Curtain Call: one Stealth entry per Mark Activation, at most 1 / (0.5 s + the Stealth's
+    1 / Speed); no line or no Mark: 0."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = ["Trigger Curtain Call when your Marks Activate"]
+    rate, how = mechr1.curtain_call_entries(line, [(0.2, "Sniper's Mark 0.2/s")], 2.0)
+    assert rate == pytest.approx(0.2) and "Sniper's Mark" in how
+    rate, how = mechr1.curtain_call_entries(line, [(3.0, "a"), (1.0, "b")], 2.0)
+    assert rate == pytest.approx(1 / (0.5 + 0.5)) and "cooldown" in how
+    assert mechr1.curtain_call_entries([], [(1.0, "a")], 2.0)[0] == 0
+    rate, how = mechr1.curtain_call_entries(line, [], 2.0)
+    assert rate == 0 and "no Mark" in how
+
+
+def test_ambush_model_counts_curtain_call_and_publishes_every_stealth_entry(monkeypatch):
+    """(MECHR3) stats["_curtain_call"] alone is a Stealth source: Ambushes, a Shade per entry, and build.stealth_entries
+    holds the total entries a second with each part; a non-Attack main still publishes them."""
+    from types import SimpleNamespace
+
+    from builder.preview import duplicity, stealth
+    from tests.test_news1_shadow import _assassin_build
+
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.0, 0.0, "none"))
+    stats = {"Speed": 1.0, "_curtain_call": (0.25, "Curtain Call at the Mark Activations")}
+    build = _assassin_build([], [], stats=stats, gems={"Test Strike": {"skillTypes": ["Attack", "Melee"]}})
+    mods, notes = stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), stats)
+    assert build.stealth_entries["rate"] == pytest.approx(0.25)
+    assert build.stealth_entries["parts"]["Curtain Call"] == pytest.approx(0.25)
+    assert build.ambush_hit["rate"] == pytest.approx(1 / (1 / 0.25 + 1)) and build.ambush_hit["shades"] > 0
+    assert "Curtain Call" in notes[0]["basis"]
+    none = _assassin_build([], [], stats={"Speed": 1.0}, gems={"Test Strike": {"skillTypes": ["Attack", "Melee"]}})
+    stealth.ambush_model(none, SimpleNamespace(name="Test Strike"), {"Speed": 1.0})
+    assert getattr(none, "stealth_entries", None) is None
+    spell = _assassin_build([], [], stats=stats, gems={"Test Bolt": {"skillTypes": ["Spell"]}})
+    _, notes = stealth.ambush_model(spell, SimpleNamespace(name="Test Bolt"), stats)
+    assert spell.stealth_entries["rate"] == pytest.approx(0.25) and "can't Ambush" in notes[0]["basis"]

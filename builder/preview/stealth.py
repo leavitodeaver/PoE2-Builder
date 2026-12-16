@@ -508,7 +508,15 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.preview import assassin as asn  # (NEWS1: the Assassin's Stealth entries and Dark Fortune, R103-1)
 
     entry_nodes = asn.allocated(build) & {asn.FIRST_BLOOD, asn.VEIL_OF_NIGHT, asn.ELUSIVE_SHADE}
-    if group is None and baiter is None and not entry_nodes:
+    # (MECHR3, PARSE7's FOR the Stealth owner) Fidelio's Curtain Call: Stealth (and a Shade) on each Mark Activation,
+    # stats["_curtain_call"] = (entries a second, how) from mechr1.curtain_call_entries (Assumptions.models)
+    curtain, curtain_how = stats.get("_curtain_call") or (0.0, "")
+    curtain = max(float(curtain or 0.0), 0.0)
+    try:
+        build.stealth_entries = None  # (MECHR3: the total Stealth entries a second, set below once read)
+    except AttributeError:
+        pass
+    if group is None and baiter is None and not entry_nodes and curtain <= 0:
         if name not in AMBUSH_SKILLS:
             return [], []
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
@@ -516,10 +524,6 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                               "Duplicity): 0. Eclipse has no published rate and isn't counted (an UNDERCOUNT if the build "
                               "uses it); the 25-Spirit Stealth buff on poe2db's Shroud page isn't 1.0's (RESEARCH101 "
                               "R101-16: the 0.5 prototype)"}]
-    if "Attack" not in types or "Channel" in types:
-        return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
-                     "basis": f"{name} can't Ambush: an Ambush is an Attack and Channelling skills can't (poe2db "
-                              "Ambushing): 0"}]
     request = getattr(build.ctx, "request", None)
     read = {**build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *dup.FIELDS]))), **stats,
             "_boss": getattr(request, "boss", None)}
@@ -533,9 +537,20 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     entered, entered_how, entered_play = asn.stealth_entries(build, read) if entry_nodes else (0.0, [], [])
     speed = models.number(stats.get("Speed"))
     uses = models.number(models.at_main_share(stats).get("Speed"))
-    total = used + baited + entered
+    total = used + baited + entered + curtain
     sources = " and ".join(s for s, r in ((f"Shroud ({why})", used), (f"Duplicity ({baited:.3f}/s)", baited),
-                                          ("; ".join(entered_how), entered)) if r > 0)
+                                          ("; ".join(entered_how), entered),
+                                          (f"Curtain Call ({curtain_how})", curtain)) if r > 0)
+    try:  # (MECHR3: every Stealth source's entries a second, for any reader: Fidelio's Lucky Deflect, Tailwind, ...)
+        build.stealth_entries = {"rate": total, "how": sources,
+                                 "parts": {"Shroud": used, "Duplicity": baited, "Assassin": entered,
+                                           "Curtain Call": curtain}}
+    except AttributeError:
+        pass
+    if "Attack" not in types or "Channel" in types:  # (MECHR3: after the entries are published)
+        return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"{name} can't Ambush: an Ambush is an Attack and Channelling skills can't (poe2db "
+                              "Ambushing): 0"}]
     if total <= 0 or speed <= 0:
         if extra and used <= 0 and speed > 0 and bait.get("hits", 0) > 0:  # (PREVIEW6: why it sits at 0 presses)
             rate = bait["hits"]
@@ -593,7 +608,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.preview.infiltrator import scapegoat_shades  # (NEWS1: Perfect Crime's Scapegoat, R103-2)
 
     goat, goat_how = scapegoat_shades(build, read)
-    makers = used + entered + goat  # (Shroud, Bloodstalker, Into The Shadows and Scapegoat each leave a Shade)
+    # (Shroud, Bloodstalker, Into The Shadows and Scapegoat each leave a Shade; MECHR3: Curtain Call "leaves a Shade
+    # where you stood", its overlay description)
+    makers = used + entered + goat + curtain
     shades = shades_alive(1 / makers + 1 / speed, limit=limit, seconds=shade_seconds) if makers > 0 and melee else 0
     # (NEWS2, AUDIT69 A67-65) Perfect Crime: every Shade takes 20% of each landing boss Hit, so its life comes from the
     # boss preset's Hits, not a flat 6 s; rows: the Shades surviving their 6 s, one Hit killing one

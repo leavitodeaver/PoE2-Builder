@@ -14084,6 +14084,15 @@ class Assumptions:
             ambush_stats = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
             if getattr(build, "objective", None) is not None:
                 ambush_stats["_main_share"] = main_time_share(build, main)
+            if any(mechr1.CURTAIN_CALL.match(e["text"].strip()) for e in source_lines):
+                # (MECHR3: Fidelio's Curtain Call, Stealth on each Mark Activation: the Marks' reader and its stats)
+                cc_marks = [m for m in found if m.name in models.MARKS]
+                cc_disabled = [models.Skill.of(s) for s in skills if s["disabled"]]
+                ambush_stats["_curtain_call"] = mechr1.curtain_call_entries(
+                    [e["text"] for e in source_lines],
+                    [models.mark_activations(m, found, mark_stats, cc_disabled, build.trigger_rates,
+                                             models.number(m.support_stats.get(models.ETERNAL_MARK_STAT)) > 0)
+                     for m in cc_marks], models.number(ambush_stats.get("Speed")))
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
             # (MECHR1: "Ambushing Strikes are Lunaris Boosted" at that share, on a Strike main)
             lunaris_tags = ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or []
