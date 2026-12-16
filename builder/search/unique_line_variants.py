@@ -15,6 +15,16 @@ adding all four to one text would overcount (ITEMS16). The plain Egg stays offer
 Ranges: the live listings' (headline; Lightning / Physical have shown only +1) over the game data's (1-2) for all four
 (the other reading, UNVERIFIED for Lightning / Physical: RE-CHECK as more Eggs are listed). Price: the plain unique's
 (its variant lines aren't priced apart; a hatched Egg may cost more: LOW). Under POE2_RULES=0.5: none (a 1.0 item text).
+
+(ITEMS19) A unique that rolls ONE of two line SETS (LINE_SWAPS_10): one copy per other set, made by swapping its lines in
+the text (the copy names the set), priced as the plain unique. Byrnabas (Wide Belt): 1.0's game data (27404403 Mods) has
+two variation mods in two families (6212, 6213), UniqueByrnabasLightningVariation1 (base_lightning_damage_resistance_%
+30-40 + base_cannot_be_shocked) and UniqueByrnabasColdVariation1 (base_cold_damage_resistance_% 30-40 +
+base_cannot_be_chilled); poe.ninja (Conquerors 13 Dec, 256 listings, one entry for both) lists all four lines as
+optional: +(30-39)% Cold Resistance, +(30-40)% Lightning Resistance, Cannot be Shocked, Cannot be Chilled. PoB's text
+(and the tool's) holds the Lightning set only, so the Cold copy was never offered (a defence gap: Cold res + Chill
+immunity, no DPS line). Range: the game data's (30-40) (the live listings' (30-39) is the rolls seen so far; both
+written). Every swap must hit, or no copy (a changed PoB text can't give a half-swapped item).
 """
 from __future__ import annotations
 
@@ -33,9 +43,32 @@ FIRE_EXPORT_ONLY = ("Hatched: Fire Spell levels", "+(1-2) to Level of all Fire S
 PRICE_NOTE = "priced as the plain unique (its optional line isn't priced apart: LOW)"
 
 
+# name -> ((version, ((text in a line, its replacement), ...)), ...): each a copy with every swap made in every line
+LINE_SWAPS_10: dict[str, tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = {
+    "Byrnabas": (
+        ("Cold variant: Cold Resistance, Cannot be Chilled", (
+            ("% to Lightning Resistance", "% to Cold Resistance"),
+            ("Cannot be Shocked", "Cannot be Chilled"))),
+    ),
+}
+
+
+def swapped(raw: str, swaps: tuple[tuple[str, str], ...]) -> str | None:
+    """`raw` with every swap made (in every line holding it), or None when a swap finds no line."""
+    lines = raw.split("\n")
+    for old, new in swaps:
+        hits = [i for i, line in enumerate(lines) if old in line]
+        if not hits:
+            return None
+        for i in hits:
+            lines[i] = lines[i].replace(old, new)
+    return "\n".join(lines)
+
+
 def line_variant_copies(name: str, raw: str) -> list[dict]:
-    """{"version", "raw"} per optional line of `name` (LINE_VARIANTS_10), the line added at the end of its text, under
-    the 1.0 rules; [] otherwise, or where the text already holds the line."""
+    """{"version", "raw"} per optional line of `name` (LINE_VARIANTS_10), the line added at the end of its text, and per
+    other line set (LINE_SWAPS_10) a copy with its lines swapped in, under the 1.0 rules; [] otherwise, or where the text
+    already holds the line / has no line to swap."""
     if not rules10.on():
         return []
     out = []
@@ -43,4 +76,8 @@ def line_variant_copies(name: str, raw: str) -> list[dict]:
         if line in raw:
             continue
         out.append({"version": version, "raw": raw.rstrip("\n") + "\n" + line + ("\n" if raw.endswith("\n") else "")})
+    for version, swaps in LINE_SWAPS_10.get(name, ()):
+        copy = swapped(raw, swaps)
+        if copy is not None and copy != raw:
+            out.append({"version": version, "raw": copy})
     return out
