@@ -793,3 +793,36 @@ def test_gemr5_bloodthirst():
     held, how = conditions.rage_held([], {**stats, "MaximumRage": 30.0, "_bloodthirst_rage": got})
     assert held > 0 and "Bloodthirst" in how
     assert conditions.rage_held([], {**stats, "MaximumRage": 30.0})[0] == 0.0
+
+
+def test_gemr5_breaking_pin(monkeypatch):
+    from builder.search import models
+    rate, how = r10_gemr1.breaking_pin_model(1639.0, 2.0, 1.0, 0.25, "x")
+    assert rate == pytest.approx(1639 * 3 * 0.25) and "Breaking Pin" in how
+    assert r10_gemr1.breaking_pin_model(1639.0, 2.0, 0.0, 0.0, "")[0] == 0.0
+    monkeypatch.setattr(models, "immobilised_share", lambda stats, ailment: (0.5, "pinned") if ailment == "Pin" else (0, ""))
+    stats = {"Speed": 2.0, "HitChance": 100.0, "_side_hits": (1.0, 0.0, "")}
+    got = r10_gemr1.breaking_pin(stats, 1000.0)
+    assert got[0] == pytest.approx(1000 * models.hits_per_second(models.at_main_share(stats, raise_hits=True)) * 0.5
+                                   + 1000 * 1.0 * 0.5)
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert r10_gemr1.breaking_pin(stats, 1000.0) == (0.0, "")
+    # it joins the Armour Break model: the boss gets Fully Broken part of the fight
+    up, basis = conditions._armour_broken([], {"_enemy_armour": 10000.0, "_pin_break": (2000.0, "Breaking Pin: t")})
+    assert up > 0 and "Breaking Pin" in basis
+    assert conditions._armour_broken([], {"_enemy_armour": 10000.0}) == (0.0, "")
+
+
+def test_gemr5_breaking_pin_level(monkeypatch):
+    from builder.search import models
+    group = {"gems": [{"name": "Boneshatter", "level": 20, "support": False, "enabled": True},
+                      {"name": "Breaking Pin", "level": 1, "support": True, "enabled": True}]}
+    assert r10_gemr1.supported_level(group) == 20
+    assert r10_gemr1.breaking_pin_amount(group, 1.0)[0] == 1639.0  # (PoB reads level 1: 1)
+    assert r10_gemr1.breaking_pin_amount({"gems": [{"name": "X", "level": 21, "support": False}]}, 1.0)[0] == 1748.0
+    assert r10_gemr1.breaking_pin_amount(None, 1.0)[0] == 1.0
+    monkeypatch.setattr(models, "immobilised_share", lambda stats, ailment: (0.5, "pinned"))
+    rate, how = r10_gemr1.breaking_pin({"Speed": 1.0, "HitChance": 100.0}, 1.0, group)
+    assert rate == pytest.approx(1639 * models.hits_per_second(
+        models.at_main_share({"Speed": 1.0, "HitChance": 100.0}, raise_hits=True)) * 0.5)
+    assert "level 20" in how

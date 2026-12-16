@@ -332,14 +332,14 @@
   {
    "line": 1099,
    "name": "Breaking Pin",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportBreakingPinPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR5; builder/search/r10_gemr1.py breaking_pin*): 1.0 sup_str.lua SupportBreakingPinPlayer (pinned_enemies_take_X_armour_break_when_hit, 1639 at level 20; PoB maps nothing and reads the gem at level 1: 1). While the boss is Pinned, each hit of yours (main at its share + other hitting groups) Breaks that Armour, read at the supported skill's level (MEDIUM), into conditions._armour_broken. Real PoB POE2T31023 (Boneshatter + Pin, strong Pin line): 396 Armour broken/s, Armour Broken box on, weighed 43.06 -> 110.55."
   },
   {
    "line": 1100,
    "name": "Cleaving Stance",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportCleavingStancePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "LABELLED 0",
+   "note": "1.0 sup_dex.lua SupportWideStancePlayer (supports ReadiedStance / EntersReadiedStance: Ready Stance, Bloodied Blade, Sand Scour, Gladiator's Prowess): 'Skills used from Supported Ready Stance have 25% increased Area of Effect' (support_next_skill_used_from_readied_gains_area_of_effect_+%). NOT installed: no model says which uses come from Ready Stance (no reader of Ready Stance / Readied anywhere: the tree's 'Skills used while Readied' notables, Saw Blade's implicit and Elysium are unmatched too; checked readers.sh over gem-10 and the lane tips, 16 Dec). FOR the MECH lane: a Ready Stance model. 0 with this note (a missing model, not a claim it moves nothing)."
   },
   {
    "line": 1101,

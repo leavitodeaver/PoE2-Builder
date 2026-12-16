@@ -1821,3 +1821,67 @@ def bloodthirst_mods(build) -> list[dict]:
     """[PoB's Condition:CanGainRage] for a Bloodthirst main (its Rage reaches PoB's damage), else []."""
     from builder.search.models import raw_mod
     return [raw_mod("Condition:CanGainRage", "FLAG", 1, tag=BLOODTHIRST_TAG)] if bloodthirst_held(build) else []
+
+
+# Breaking Pin (R10 GEMR5; stub_damage_unread_10 row; an UNDERCOUNT before: no reader, PoB maps the stat to nothing:
+# checked git grep of builder/, engine/, tools/ and the lane tips for the stat id and the name, 16 Dec 2026). 1.0
+# sup_str.lua SupportBreakingPinPlayer (requires Hit; pinned_enemies_take_X_armour_break_when_hit, 1639 at level 20,
+# 1748 at 21), gem_stat_descriptions 771: "Pinned inflicted by Supported Skills also causes Hits against enemies to Break
+# {0} Armour". While the boss is Pinned, each of your hits on it Breaks that flat Armour: the main skill's landing hits
+# (at its share of the fight, raise_hits, as _armour_break_source) and the other hitting groups' (stats["_side_hits"]),
+# x the share of the fight the boss is Pinned (models.immobilised_share "Pin": the main skill's Pin with the other
+# groups' buildup on the one bar, taken as the supported skill's, MEDIUM, as Brittle Armour). On a side group only: 0,
+# labelled (its own Pin share isn't modelled apart from the bar). Minions' and totems' hits aren't counted (LOW).
+PIN_BREAK_STAT = "pinned_enemies_take_X_armour_break_when_hit"
+# Its amount by level (the overlay's sup_str.lua, levels 1-40). Gems.lua gives the gem naturalMaxLevel 1, so PoB reads
+# level 1: 1 Armour (real PoB POE2T31022: supportStats 1). Read here at the level of the skill it supports (the group's
+# first enabled active gem, clamped 1-40), the rule support-granted skills follow (bridge installGrantedLevel, MECHB16;
+# poe2db: such a skill "will copy the Level of the Gem it is Socketed in"): MEDIUM, UNVERIFIED for a support's own stats
+# (RESEARCH in the GEMR5 report). The larger of that and PoB's own value.
+BREAKING_PIN_10 = (1, 2, 4, 8, 13, 20, 29, 41, 61, 89, 127, 178, 264, 385, 557, 754, 906, 1085, 1373, 1639, 1748, 1864,
+                   1987, 2117, 2256, 2403, 2559, 2726, 2903, 3090, 3288, 3499, 3723, 3960, 4212, 4480, 4763, 5064, 5368,
+                   5685)
+
+
+def supported_level(group: dict | None) -> int:
+    """The level of the group's first enabled active gem, clamped 1-40 (installGrantedLevel's rule); 1 with none."""
+    for gem in (group or {}).get("gems") or []:
+        if gem.get("enabled", True) and not gem.get("support"):  # (the group's gem rows say which are supports)
+            return max(1, min(40, int(number(gem.get("level")) or 1)))
+    return 1
+
+
+def breaking_pin_amount(group: dict | None, pob_amount: float) -> tuple[float, str]:
+    """(Armour a hit, how): Breaking Pin's amount at the supported skill's level (the note above)."""
+    level = supported_level(group)
+    table = float(BREAKING_PIN_10[level - 1])
+    if table >= pob_amount:
+        return table, f"{table:,.0f} at the supported skill's level {level} (PoB reads {pob_amount:g}: the gem's level 1; MEDIUM)"
+    return pob_amount, f"{pob_amount:,.0f} (PoB's)"
+
+
+def breaking_pin_model(amount: float, main_hits: float, side_hits: float, pinned: float,
+                       pinned_how: str) -> tuple[float, str]:
+    """(Armour broken a second, how): `amount` a hit x (main + side hits a second) x the Pinned share."""
+    if amount <= 0 or pinned <= 0:
+        return 0.0, ""
+    rate = amount * (main_hits + side_hits) * pinned
+    return rate, (f"Breaking Pin: {amount:,.0f} Armour per hit on the Pinned boss x ({main_hits:.2f} main"
+                  + (f" + {side_hits:.2f} other groups'" if side_hits > 0 else "")
+                  + f" hits/s) x {pinned:.0%} Pinned ({pinned_how})")
+
+
+def breaking_pin(stats: dict, amount: float, group: dict | None = None) -> tuple[float, str]:
+    """Breaking Pin on the main skill (see the note above), for conditions._armour_broken; `amount` PoB's value, `group`
+    the main group (its level: breaking_pin_amount)."""
+    if not rules10.on() or amount <= 0:
+        return 0.0, ""
+    from builder.search import models
+
+    amount, level_how = breaking_pin_amount(group, amount)
+    pinned, how = models.immobilised_share(stats, "Pin")
+    main_hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    side = stats.get("_side_hits") or (0.0, 0.0, "")
+    rate, said = breaking_pin_model(amount, main_hits, number(side[0]), pinned,
+                                    how or "the main skill doesn't Pin the boss")
+    return rate, (f"{said}; the amount {level_how}" if said else "")

@@ -8544,6 +8544,9 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
             rate += r[0] * got[1]
             how.append(f"{name}: {got[0]:g}% of the main skill's Physical hit on the {state} boss ({r[3]}) x "
                        f"{got[1]:.0%} {state} ({got[2]})")
+    if (pin := stats.get("_pin_break")) and pin[0] > 0 and not stats.get("_main_cannot_break"):  # (R10 GEMR5)
+        rate += pin[0]
+        how.append(pin[1])
     others = stats.get("_break_others") or []  # (MECH89: the other hitting groups' Breaks, break_others)
     if not how and not others:
         return 0.0, ""
@@ -10914,6 +10917,8 @@ CONDITIONAL_BREAKS = {"_mark_break": ("Mark for Death", "Marked"), "_brittle_bre
 # combo's time (the sum of each step's 1 / Speed). On a side skill: 0, labelled (its combo isn't read). PoB maps the
 # stat to nothing (no statMap).
 FINAL_BREAK_STAT = "final_strike_attack_damage_%_dealt_as_armour_break"
+# (R10 GEMR5) Breaking Pin's flat Break on the Pinned boss: r10_gemr1.PIN_BREAK_STAT's note
+PIN_BREAK_STAT = "pinned_enemies_take_X_armour_break_when_hit"
 
 
 def final_strike_break(main: str, pct: float, sets: list[dict]) -> tuple[float, str]:
@@ -19175,6 +19180,7 @@ class Conditions:
                               setStats=[CANNOT_BREAK],  # (PBEXPORT7: main_cannot_break, per stat set)
                               supportStats=[*DAZE_SKILL_STATS, *BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK,
                                             MARK_BREAK_STAT, BRITTLE_BREAK_STAT, FINAL_BREAK_STAT,
+                                            PIN_BREAK_STAT,  # (R10 GEMR5: Breaking Pin, r10_gemr1.breaking_pin)
                                             MULTI_CHARGE_STAT,  # (MECHC46: the side skills' flag, GENERIC_HIT's note)
                                             models.CASCADES_PER_SIDE])  # (MECH124, A48-17: side_hits_a_use)
         gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174: the Armour Break supports Break no Armour)
@@ -19335,6 +19341,14 @@ class Conditions:
         if brittle > 0:
             frozen_up, frozen_how = models.immobilised_share(stats, "Freeze")
             stats["_brittle_break"] = (brittle, frozen_up, frozen_how or "the main skill doesn't Freeze the boss")
+        # (R10 GEMR5) Breaking Pin on the main skill: a flat Break per hit on the Pinned boss (r10_gemr1.breaking_pin)
+        pin_amount = max((number((s.get("supportStats") or {}).get(PIN_BREAK_STAT)) for s in raw["skills"]
+                          if not s.get("disabled") and s["name"] == self.main_skill), default=0.0)
+        if pin_amount > 0:
+            from builder.search import r10_gemr1 as gemr5_bp
+
+            if (pin_break := gemr5_bp.breaking_pin(stats, pin_amount, self.build.main_group()))[0] > 0:
+                stats["_pin_break"] = pin_break
         # (MECH89) the other groups' Armour Break, for _armour_broken (break_others): the same rows and hitters
         stats["_break_others"] = break_others(raw["skills"], own_rows, own_groups, hitters,
                                               groups_all.get("mainSocketGroup"),
@@ -19502,7 +19516,8 @@ class Conditions:
             broken, stats["_full_break_rate"] = roar, roar[2] / models.full_break_duration([line["text"] for line in lines])
         elif (any(ARMOUR_BREAK_LINE.search(line["text"]) for line in lines) or stats.get("_break_others")
               or mecha2.molten_blast_break_lines(self.main_skill)
-              or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")):
+              or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")
+              or stats.get("_pin_break")):
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=list(BREAK_STATS))
             gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174)
             main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
