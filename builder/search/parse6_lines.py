@@ -170,6 +170,71 @@ def spinehail_model(texts: list[str], main_name: str, bow: tuple[float, str], fo
                  "(each Sacrifices a minion: they spend more time reviving)")}]
 
 
+# --- Hand of Weeping Black: Raised Zombies --------------------------------------------------------------------------------
+# Hand of Weeping Black (1.0 sceptre, tool_uniques): "Raise Zombie does not Consume a Corpse or Power Charge", "Raised
+# Zombies are always empowered", "Raised Zombies have infinite Duration", "Take Physical Damage equal to 20% of your
+# maximum Life plus maximum Energy Shield when you Raise a Zombie". Raise Zombie (1.0 ActiveSkills / PoB act_int.lua):
+# "Consume a Corpse or Power Charge to create a short-lived Zombie. Zombies created from Power Charges are Empowered and
+# also create two additional non-empowered Zombies"; limit 10 (base_number_of_zombies_allowed). With the unique, every
+# raise is paid for by nothing: one zombie a raise (READING: nothing is consumed, so not the Power Charge's extra two;
+# UNVERIFIED), Empowered by the "always" line (its % more hits, power_charged_zombie_hit_damage_+%_final, and the boss's
+# kill rate on an Empowered one, MECHB109's). With infinite Duration a zombie stands until the boss kills it: alive =
+# min(limit, raises a second x its life 1 / k); none killed (k = 0): the full limit, raised once (MEDIUM). Raises: the
+# build's own (Assumptions.zombies_alive: its cast rate as the main, else skill_use_rate's press choice); none with
+# zombies dying: 0 kept (no flat rate). Without the infinite line the Duration stays PoB's (zombie_life_span). The self
+# damage per raise: the raises needed to hold them (min(raises, limit / life): at the limit a raise makes nothing) x N%
+# of Life + ES, a second, given to PoB as PhysicalDegen (as Runic Reprieve's: CalcDefence's degen, over the Physical
+# damage-over-time taken multiplier), so the defences and recovery carry it (a round behind: build.weeping_selfhit).
+WEEPING_FREE = re.compile(r"^Raise Zombie does not Consume a Corpse or Power Charge$", re.I)
+WEEPING_EMPOWERED = re.compile(r"^Raised Zombies are always empowered$", re.I)
+WEEPING_INFINITE = re.compile(r"^Raised Zombies have infinite Duration$", re.I)
+WEEPING_SELF_HIT = re.compile(r"^Take Physical Damage equal to (\d+)% of your maximum Life plus maximum Energy Shield when "
+                              r"you Raise a Zombie$", re.I)
+
+
+def weeping_on(texts: list[str]) -> bool:
+    return any(p.match(t.strip()) for t in texts for p in (WEEPING_FREE, WEEPING_EMPOWERED, WEEPING_INFINITE))
+
+
+def weeping_zombies(texts: list[str], raises: float, limit: float, duration: float, empowered_more: float,
+                    killed: tuple[float, float] | None, pool: float = 0.0) -> tuple[float, str, float] | None:
+    """(zombies alive, hit-weighted; how; your self damage a second) under Hand of Weeping Black's lines, or None without
+    them (the plain model). `killed` (plain, Empowered) kills a second on one zombie (MECHB109); `pool` Life + ES."""
+    import math as _m
+
+    if not weeping_on(texts):
+        return None
+    free = any(WEEPING_FREE.match(t.strip()) for t in texts)
+    empowered = any(WEEPING_EMPOWERED.match(t.strip()) for t in texts)
+    infinite = any(WEEPING_INFINITE.match(t.strip()) for t in texts)
+    if not free:
+        return None  # (without the free raise the supply still pays: the plain model, the other lines as PoB reads them)
+    limit = max(limit, 0.0) or 10.0
+    k = max((killed or (0.0, 0.0))[1 if empowered else 0], 0.0)
+    life = _m.inf if infinite else max(duration, 0.0)
+    span = (1.0 / k if k > 1e-12 else _m.inf) if infinite else (life if k <= 1e-12 else (1 - _m.exp(-k * life)) / k)
+    if span == _m.inf:
+        count, made = limit, f"none killed and none expire: all {limit:g} stand once raised (MEDIUM)"
+    elif raises <= 0:
+        count, made = 0.0, "no raise rate to replace the ones that die or expire: 0 kept (no flat rate)"
+    else:
+        count = min(limit, raises * span)
+        made = f"{raises:.3f} raises/s x {span:.2f} s each = {raises * span:.2f}, at most {limit:g}"
+    weight = 1.0 + (max(empowered_more, 0.0) / 100 if empowered else 0.0)
+    selfhit = sum(float(m.group(1)) for t in texts if (m := WEEPING_SELF_HIT.match(t.strip())))
+    cost, lost = "", 0.0
+    if selfhit and raises > 0 and pool > 0 and span != _m.inf:
+        needed = min(raises, limit / span)  # (at the limit a raise makes nothing: the player raises only to replace)
+        lost = needed * selfhit / 100 * pool
+        cost = (f"; each raise costs {selfhit:g}% of Life + ES as Physical damage ({needed:.3f} raises/s to hold them: "
+                f"{lost:,.0f} a second, taken as a Physical degen in the defences)")
+    return count * weight, ("Hand of Weeping Black: every raise free (no corpse or Power Charge: one zombie each, READING), "
+                            + ("each Empowered (hits x%.2f), " % weight if empowered else "")
+                            + ("infinite Duration, " if infinite else f"{duration:g} s Duration, ")
+                            + (f"the boss kills one at {k:.4f}/s; " if k > 0 else "")
+                            + made + cost), lost
+
+
 # --- The Honoured Dead: Fully Broken targets count as on Full Life -----------------------------------------------------
 # The boss is on Full Life in its own window (MECH97: Conditions._enemy_full_life, while its Energy Shield is stripped)
 # and, with this line, whenever it is Fully Armour Broken (the Armour Broken box's share: conditions._armour_broken, a

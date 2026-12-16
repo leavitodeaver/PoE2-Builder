@@ -80,3 +80,22 @@
   sources: ["builder/search/parse6_lines.py", "builder/search/models.py (minion_deaths BOW_SACRIFICE_STAT)", "builder/search/assumptions.py"]
   test_in_game: "With Reviving minions out, a Bow Attack kills one and fires extra arrows; with none alive it fires the normal count."
   status: proposed
+
+- id: parse6-model-weeping-black-zombies
+  title: 'Hand of Weeping Black: "Raise Zombie does not Consume a Corpse or Power Charge", "Raised Zombies are always empowered", "Raised Zombies have infinite Duration", the self damage per raise (parse6_lines.weeping_zombies)'
+  kind: pob_gap
+  model: weeping_black_zombies
+  match: '^(?:Raise Zombie does not Consume a Corpse or Power Charge|Raised Zombies are always empowered|Raised Zombies have infinite Duration|Take Physical Damage equal to \d+% of your maximum Life plus maximum Energy Shield when you Raise a Zombie)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    In Assumptions.zombies_alive: every raise free, one zombie each (READING: nothing consumed, so not the Power Charge's
+    extra two; UNVERIFIED), each Empowered (models.zombie_empowered_more; the boss's kill rate on an Empowered one,
+    MECHB109). Infinite Duration: a zombie stands until the boss kills it: alive = min(limit, raises x 1 / k); none
+    killed: the full limit. Raises: the build's own (the main's cast rate, else the press choice); none: 0 kept. The self
+    damage: the raises needed (min(raises, limit / life)) x N% of Life + ES, as PoB's PhysicalDegen (over the Physical
+    DoT taken multiplier, a round behind). MEDIUM. Real PoB POE2T29761 (Raise Zombie main): objective 0 -> 897.6 -> 0
+    (6.73 Empowered zombies, hits x4.16); NetLifeRegen -303/s with the line.
+  sources: ["builder/search/parse6_lines.py", "builder/search/assumptions.py (zombies_alive, models)"]
+  test_in_game: "With the sceptre, Raise Zombie works with no corpse or charge, each zombie is Empowered and never expires, and each cast hurts you."
+  status: proposed

@@ -79,3 +79,26 @@ def test_spinehail_sacrifices_are_a_minion_kill_source():
     assert "BOW_SACRIFICE_STAT" in src and 'out["found"]' in src
     assert "models.BOW_SACRIFICE_STAT: models.own_uses(main, stats)" in inspect.getsource(assumptions.Assumptions.models)
     assert "p6_lines.spinehail_model(" in inspect.getsource(assumptions.Assumptions.models)
+
+
+def test_hand_of_weeping_black_zombies():
+    lines = ["Raise Zombie does not Consume a Corpse or Power Charge", "Raised Zombies are always empowered",
+             "Raised Zombies have infinite Duration",
+             "Take Physical Damage equal to 20% of your maximum Life plus maximum Energy Shield when you Raise a Zombie"]
+    # the boss kills an Empowered one at 0.01/s: each lives 100 s; 0.05 raises/s hold 5; x1.5 Empowered hits
+    count, how, lost = p6.weeping_zombies(lines, 0.05, 10, 8, 50, (0.02, 0.01), 1000)
+    assert count == pytest.approx(5 * 1.5) and "0.050 raises/s to hold" in how
+    assert lost == pytest.approx(0.05 * 0.2 * 1000)  # the raises needed x 20% of Life + ES
+    # more raises than needed: the cost counts only the ones that replace a dead zombie (limit / life = 0.1/s)
+    assert p6.weeping_zombies(lines, 1.0, 10, 8, 50, (0.02, 0.01), 1000)[2] == pytest.approx(0.1 * 0.2 * 1000)
+    # none killed, none expire: the full limit
+    assert p6.weeping_zombies(lines, 0.0, 10, 8, 50, None)[0] == pytest.approx(15)
+    # killed but never raised again: 0 (no flat rate)
+    assert p6.weeping_zombies(lines, 0.0, 10, 8, 50, (0.02, 0.01))[0] == 0
+    # the free raise alone: PoB's Duration, one plain zombie a raise
+    assert p6.weeping_zombies(lines[:1], 0.5, 10, 8, 50, None)[0] == pytest.approx(4)
+    # without the free raise: the plain model
+    assert p6.weeping_zombies(lines[1:3], 0.5, 10, 8, 50, None) is None
+    assert p6.weeping_zombies(["Minions deal 10% increased Damage"], 0.5, 10, 8, 50, None) is None
+    assert "p6_lines.weeping_zombies(" in inspect.getsource(assumptions.Assumptions.zombies_alive)
+    assert '"PhysicalDegen", "BASE", weeping_hit[0] / w_dot' in inspect.getsource(assumptions.Assumptions.models)

@@ -10290,6 +10290,17 @@ class Assumptions:
                 models.revive_seconds(uh_reviving)[0] if uh_reviving else 0.0, uh_how,
                 getattr(build, "unholy_might_boxes", None) or (0.0, 0.0))  # (A67-351: Kurgal's boxes, a round behind)
             squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
+        weeping_hit = getattr(build, "weeping_selfhit", None)  # (PARSE6: Hand of Weeping Black's raises, a round behind)
+        build.weeping_selfhit = None
+        if weeping_hit and weeping_hit[0] > 0 and any(p6_lines.WEEPING_SELF_HIT.match(t.strip()) for t in texts):
+            w_dot = number(build.call("stats", fields=["PhysicalTakenDotMult"]).get("PhysicalTakenDotMult")) or 1.0
+            squall_mods = squall_mods + [models.raw_mod("PhysicalDegen", "BASE", weeping_hit[0] / w_dot,
+                                                        tag="WeepingSelfHit")]
+            squall_notes = squall_notes + [{
+                "label": "Hand of Weeping Black: the damage you take raising zombies*",
+                "value": f"{weeping_hit[0]:,.0f} Life / ES a second", "confidence": "MEDIUM",
+                "basis": weeping_hit[1] + " (PoB's PhysicalDegen, over its Physical damage-over-time taken)",
+                "play": "Each raise hurts you: raise only to replace the zombies the boss kills"}]
         if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in texts):  # (PARSE6: Spinehail)
             sh_out: dict = {}
             sh_deaths, sh_how = models.minion_deaths(found, main, stats, out=sh_out)
@@ -24650,6 +24661,14 @@ class Assumptions:
         level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[skill.name])["skills"]
                       if x["name"] == skill.name and x.get("group") == skill.group), {})
         killed, killed_how = self.zombie_boss_kills(skill, row or {}, level)  # (MECHB109: the boss kills zombies too)
+        z_texts = [e["text"] for e in build.call("sourceLines")["lines"]]  # (PARSE6: Hand of Weeping Black's lines)
+        if p6_lines.weeping_on(z_texts):
+            z_pool = sum(number(v) for v in build.call("stats", fields=["Life", "EnergyShield"]).values())
+            weeping = p6_lines.weeping_zombies(z_texts, presses, number(summon.get("limit")), number(summon.get("duration")),
+                                               models.zombie_empowered_more(level), killed, z_pool)
+            if weeping is not None:
+                build.weeping_selfhit = (weeping[2], weeping[1])  # (models() gives it to PoB as a Physical degen)
+                return weeping[0], f"{weeping[1]} [presses: {why}]", "MEDIUM"
         count, how, confidence = models.zombie_alive_count(presses, charges, supply / sharers,
                                                            number(summon.get("limit")), number(summon.get("duration")),
                                                            models.zombie_empowered_more(level),  # (MECHB82: quality)
