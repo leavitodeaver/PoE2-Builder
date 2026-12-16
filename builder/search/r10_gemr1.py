@@ -862,6 +862,14 @@ ENDURING_LEGACY = "Enduring Legacy"
 ENDURING_LEGACY_ENTRY = "model-gemr3-enduring-legacy"
 EL_AURA_STAT = "enduring_legacy_aura_effect_+%_final"
 EL_AREA_STAT = "enduring_legacy_banner_area_of_effect_+%_final"
+# (AUDIT98 A67-366, an UNDERCOUNT of Spirit spent) its own reservation: other.lua 29200 EnduringLegacyReservationPlayer
+# constant enduring_legacy_base_spirit_reservation_per_socketed_banner 60 (at every level; its levels carry no
+# spiritReservationFlat), mapped nowhere (checked: vendor SkillStatMap / Modules, builder / engine / ledger grep). So PoB
+# reserved only the socketed Banner's own 30. Now: Enduring Legacy's base flat Spirit = 60 x the Banners it holds (PoB's
+# skillData spiritReservationFlat, so Reservation Efficiency still applies), and the socketed Banners' own reservation
+# forced to 0 (their Auras applied by Enduring Legacy, not placed or kept by themselves: MEDIUM-LOW, RE-CHECK at 1.0,
+# r10/recheck/GEMR3.md; row: + each Banner's own 30, which the stat's "base ... per socketed banner" reads against).
+EL_SPIRIT_EACH = 60.0
 
 
 def enduring_legacy_banners(build) -> dict[str, dict]:
@@ -891,7 +899,16 @@ def enduring_legacy_for(build, forbidden=frozenset()) -> tuple[list[dict], list[
     if ENDURING_LEGACY_ENTRY in forbidden:
         return [], []
     mods, notes = [], []
-    for name, got in sorted(enduring_legacy_banners(build).items()):
+    legacy = enduring_legacy_banners(build)
+    by_group: dict[int, list[str]] = {}
+    for name, got in legacy.items():
+        by_group.setdefault(got["group"], []).append(name)
+    for group, names in sorted(by_group.items()):  # (A67-366: its 60 Spirit a socketed Banner, theirs replaced)
+        mods.append({"kind": "SkillData", "skill": ENDURING_LEGACY, "group": group, "key": "spiritReservationFlat",
+                     "value": EL_SPIRIT_EACH * len(names)})
+        mods += [{"kind": "SkillData", "skill": n, "group": group, "key": "SpiritReservationFlatForced", "value": 0}
+                 for n in sorted(names)]
+    for name, got in sorted(legacy.items()):
         if got["aura"]:
             mods += models.in_group([models.raw_mod("AuraEffect", "MORE", got["aura"], name,
                                                     tag=ENDURING_LEGACY_ENTRY)], got["group"], {name})
@@ -901,10 +918,23 @@ def enduring_legacy_for(build, forbidden=frozenset()) -> tuple[list[dict], list[
                       "basis": (f"Enduring Legacy (1.0): applies {name}'s Aura around you constantly, without placing it "
                                 f"(no Glory, no placements), at {abs(got['aura']):g}% less Aura Magnitudes and "
                                 f"{abs(got['area']):g}% less Area (game data; PoB maps neither stat). The area is around "
-                                f"you, so you never leave it; the banner box reads it as up the whole fight"),
+                                f"you, so you never leave it; the banner box reads it as up the whole fight. Spirit: "
+                                f"Enduring Legacy reserves {EL_SPIRIT_EACH:g} a socketed Banner (base, before your "
+                                f"Reservation Efficiency) in place of {name}'s own (MEDIUM-LOW; row: + {name}'s own)"),
                       "play": (f"Socket {name} in Enduring Legacy: its Aura is always on around you, weaker; no Glory "
                                f"to build, nothing to place")})
     return mods, notes
+
+
+def enduring_legacy_any_scale(build, banners) -> float:
+    """(AUDIT98 A67-366, LOW) the "Banners also grant ..." lines' share of their magnitude: 1 when any of the build's
+    `banners` is placed by itself (that one grants it in full while it stands), else the largest Enduring Legacy scale
+    among them (every Banner applied through Enduring Legacy at its less Aura Magnitudes)."""
+    legacy = enduring_legacy_banners(build)
+    names = [b for b in banners or []]
+    if not names or any(b not in legacy for b in names):
+        return 1.0
+    return max(enduring_legacy_scale(build, b, legacy) for b in names)
 
 
 def enduring_legacy_constant(build, name: str, legacy: dict | None = None) -> bool:

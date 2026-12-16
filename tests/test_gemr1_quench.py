@@ -374,8 +374,13 @@ def test_enduring_legacy_reads_its_banners_and_cuts_their_aura():
     assert r10_gemr1.enduring_legacy_constant(build, "War Banner", got)
     assert not r10_gemr1.enduring_legacy_constant(build, "Dread Banner", got)
     mods, notes = r10_gemr1.enduring_legacy_for(build)
-    assert len(mods) == 1 and mods[0]["name"] == "AuraEffect" and mods[0]["type"] == "MORE"
-    assert mods[0]["value"] == -50 and mods[0]["group"] == 3 and mods[0]["skill"] == "War Banner"
+    aura = [m for m in mods if m.get("name") == "AuraEffect"]
+    assert len(aura) == 1 and aura[0]["type"] == "MORE"
+    assert aura[0]["value"] == -50 and aura[0]["group"] == 3 and aura[0]["skill"] == "War Banner"
+    # (AUDIT98 A67-366) its own 60 Spirit a socketed Banner, the Banner's own reservation replaced
+    data = {(m["skill"], m["key"]): m["value"] for m in mods if m.get("kind") == "SkillData"}
+    assert data == {("Enduring Legacy", "spiritReservationFlat"): 60, ("War Banner", "SpiritReservationFlatForced"): 0}
+    assert all(m["group"] == 3 for m in mods if m.get("kind") == "SkillData")
     assert len(notes) == 1 and "constant" in notes[0]["label"]
     assert r10_gemr1.enduring_legacy_for(build, {r10_gemr1.ENDURING_LEGACY_ENTRY}) == ([], [])
 
@@ -506,3 +511,11 @@ def test_growing_storm_stats_by_group(monkeypatch):
     assert r10_gemr1.growing_storm_stats(build, 3) is None
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert r10_gemr1.growing_storm_stats(build, 2) is None
+
+
+def test_enduring_legacy_any_scale_for_the_banners_also_grant_lines():
+    # (AUDIT98 A67-366, LOW) "Banners also grant ...": full while any Banner is placed by itself, else Enduring Legacy's
+    build = SimpleNamespace(call=lambda *a, **k: _el_rows())
+    assert r10_gemr1.enduring_legacy_any_scale(build, ["War Banner"]) == pytest.approx(0.5)
+    assert r10_gemr1.enduring_legacy_any_scale(build, ["War Banner", "Dread Banner"]) == 1.0
+    assert r10_gemr1.enduring_legacy_any_scale(build, []) == 1.0

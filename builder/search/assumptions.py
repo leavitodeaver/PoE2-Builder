@@ -9504,6 +9504,13 @@ class Assumptions:
         if any(models.BANNER_RES.match(t.strip()) for t in texts):  # (COVP2: models.BANNER_RES's note)
             covp2_mods, covp2_notes = models.banner_res_model(texts, any(
                 r.get("name") in conditions_mod.BANNERS and not r.get("disabled") for r in skills), forbidden)
+            from builder.search import r10_gemr1 as gemr3_br  # (R10 GEMR3, A67-366: Enduring Legacy's less magnitude)
+            br_scale = gemr3_br.enduring_legacy_any_scale(build, sorted({r.get("name") for r in skills if r.get(
+                "name") in conditions_mod.BANNERS and not r.get("disabled")}))
+            if br_scale != 1.0:
+                covp2_mods = [{**m, "scale": models.number(m.get("scale")) * br_scale} for m in covp2_mods]
+                covp2_notes = [{**n, "value": f"{n.get('value')} (x{br_scale:g}: Enduring Legacy's less Aura Magnitudes)"}
+                               for n in covp2_notes]
             hand_mods, hand_notes = hand_mods + covp2_mods, hand_notes + covp2_notes
         if any(models.SIGHT_HEAD.match(t.strip()) for t in texts):  # (COVP2: models.SIGHT_LINES' note)
             covp2_mods, covp2_notes = models.sacrifice_sight_model(  # (COVP3: R92-3's x0.75 in the headline)
@@ -11036,6 +11043,11 @@ class Assumptions:
             br_banners = sorted({n.get("name") for g in build.groups() if g.get("enabled", True) for n in g.get("gems") or []
                                  if n.get("enabled", True) and n.get("name") in conditions_mod.BANNERS})
             br_mods, br_rows = models.banner_regen_mods(texts, br_banners)
+            from builder.search import r10_gemr1 as gemr3_rg  # (R10 GEMR3, A67-366: Enduring Legacy's less magnitude)
+            if (rg_scale := gemr3_rg.enduring_legacy_any_scale(build, br_banners)) != 1.0:
+                br_mods = [{**m, "scale": models.number(m.get("scale")) * rg_scale} for m in br_mods]
+                br_rows = [{**n, "value": f"{n.get('value')} (x{rg_scale:g}: Enduring Legacy's less Aura Magnitudes)"}
+                           for n in br_rows]
             hand_mods, hand_notes = hand_mods + br_mods, hand_notes + br_rows
         if any(models.PROJECTILE_TAKEN.match(t.strip()) for t in texts):  # (SEARCHB20: Legacy of Legionstride)
             pt_mods, pt_rows = models.projectile_taken_mods(texts, stats)
