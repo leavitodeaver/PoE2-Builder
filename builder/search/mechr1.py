@@ -1068,12 +1068,17 @@ def greentusk_engage(build, main_name: str | None, texts) -> tuple[dict, str]:
     if engage is None:
         return {}, "Greentusk in the off hand, but no Engage in the build: no Parried from it"
     seconds = models.raised_parried_base(list(texts or ()))[0]
-    if main_name == "Engage":
-        speed = models.number(build.call("stats", fields=["Speed"]).get("Speed"))
-    else:
-        rows = build.call("useRates", indices=[engage["group"]])["rates"]
-        row = next((r for r in rows if str(r.get("name") or "").startswith("Engage")), None) or {}
-        speed = models.number(row.get("speed"))
+    try:
+        if main_name == "Engage":
+            speed = models.number(build.call("stats", fields=["Speed"]).get("Speed"))
+        elif engage.get("group") is None:
+            speed = 0.0
+        else:
+            rows = build.call("useRates", indices=[engage["group"]])["rates"]
+            row = next((r for r in rows if str(r.get("name") or "").startswith("Engage")), None) or {}
+            speed = models.number(row.get("speed"))
+    except (KeyError, TypeError, AttributeError):  # (a stand-in build without the reads)
+        speed = 0.0
     if speed <= 0:
         return {}, "Greentusk in the off hand: PoB gave Engage no speed, so its Parried isn't counted"
     return ({GREENTUSK_ENGAGE_KEY: seconds, GREENTUSK_ENGAGE_USE: 1 / speed,
