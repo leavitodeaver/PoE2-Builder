@@ -116,3 +116,19 @@
   sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2115", "vendor PoB Modules/ModParser.lua 5200-5214"]
   test_in_game: "Equip The Leviathan: the sheet's Lightning Resistance shows 0% whatever else you wear."
   status: proposed
+
+- id: parse11-model-bell-weapon-uncounted
+  title: 'Ako''s Answer: "Hits with this weapon do not count towards the number of Hits Bells take to destroy" (models.tempest_bell_model)'
+  kind: pob_gap
+  model: tempest_bell_model
+  match: '^Hits with this weapon do not count towards the number of Hits Bells take to destroy$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT while unread (PoB parses nothing; no-model screen of the list, PARSE9 / POE2T31119 family). Mod
+    UniqueHitsWithThisWeaponDoNotDecreaseBellCount1. The Combo builder's Strikes taken as with this weapon (READING,
+    MEDIUM), so a Tempest Bell makes shockwaves for its whole duration (models.BELL_WEAPON_UNCOUNTED); the 10-Hit cap
+    reading is the row.
+  sources: ["builder/search/models.py (BELL_WEAPON_UNCOUNTED, tempest_bell_model)"]
+  test_in_game: "With Ako's Answer, Strike a Tempest Bell more than 10 times: it keeps making shockwaves until it expires."
+  status: proposed

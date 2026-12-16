@@ -11329,6 +11329,13 @@ BELL_WAVE_EVERY = 0.3  # s (bell_shockwave_cooldown_ms 300)
 BELL_WAVE_RADIUS = 2.6  # m (the helper's read of the Shockwave set, MECHB116; PoB's radius first)
 BELL_RAMP_STAT = "tempest_bell_damage_+%_final_per_time_hit"  # (MECHB61: the quality's per-Hit ramp)
 BELL_EXTRA_HITS = re.compile(r"^Tempest Bells are destroyed after an additional (\d+) Hits?$", re.I)
+# (PARSE11, an UNDERCOUNT unread: PoB parses nothing, POE2T31119's list) Ako's Answer (1.0 quarterstaff, tool_uniques;
+# mod UniqueHitsWithThisWeaponDoNotDecreaseBellCount1): "Hits with this weapon do not count towards the number of Hits
+# Bells take to destroy". The Combo builder's Strikes are taken as with this weapon (a two-handed quarterstaff: the
+# Strikes it makes; READING, MEDIUM, a weapon swap not read), so the Bell's Hit cap no longer ends it: a Bell makes
+# shockwaves for its whole duration (one every BELL_WAVE_EVERY), not min(cap, that). The capped reading is the row.
+BELL_WEAPON_UNCOUNTED = re.compile(r"^Hits with this weapon do not count towards the number of Hits Bells take to "
+                                   r"destroy$", re.I)
 # (MECHB67; RESEARCH63 R63-3, MEDIUM-HIGH, the manager 20:43, GEM44's question on example build 20) The Ailments on the
 # Bell, "Not counted" above until now: the Shockwave set's tempest_bell_physical_damage_%_as_elemental_per_ailment 30
 # ("Gains 30% of Physical Damage as Extra Damage of each Type matching an Elemental Ailment on the Bell"; PoB maps it to
@@ -11412,7 +11419,9 @@ def tempest_bell_model(bells: float, at_will: float, builder: tuple[str, float, 
     landed = strikes * min(max(chance, 0.0), 100.0) / 100.0
     extra = sum(float(m.group(1)) for t in texts if (m := BELL_EXTRA_HITS.match(t.strip())))
     cap = (limit or BELL_LIMIT_BASE) + extra
-    per_bell = min(cap, duration / BELL_WAVE_EVERY) if duration > 0 else cap
+    capped_bell = min(cap, duration / BELL_WAVE_EVERY) if duration > 0 else cap
+    uncounted = duration > 0 and any(BELL_WEAPON_UNCOUNTED.match(t.strip()) for t in texts)  # (PARSE11: Ako's Answer)
+    per_bell = duration / BELL_WAVE_EVERY if uncounted else capped_bell
     fed = landed if area else 0.0
     waves = min(fed, bells * per_bell)
     aimed = min(landed, bells * per_bell)  # (the row: Strikes aimed at the Bell; what they'd cost in Combo not read)
@@ -11441,9 +11450,13 @@ def tempest_bell_model(bells: float, at_will: float, builder: tuple[str, float, 
              f"({landed:.2f} landing), aimed at the boss: "
              + (f"an Area Strike, taken to hit the Bell lying at the boss too (LOW-MEDIUM, R55-2)" if area else
                 f"not an Area Strike, so the Bell isn't hit (the lower reading)")
-             + f"; a Bell makes at most min({cap:g} Hits"
-             + (f" (10 + {extra:g} from your 'destroyed after an additional' lines)" if extra else "")
-             + f", {duration:.2f} s / {BELL_WAVE_EVERY:g} s) = {per_bell:.3g} shockwaves: {waves:.2f} shockwaves a "
+             + (f"; your weapon's Hits don't count towards the Bell's Hits (Ako's Answer; the Strikes taken as with "
+                f"it, MEDIUM): a Bell lasts its {duration:.2f} s / {BELL_WAVE_EVERY:g} s = {per_bell:.3g} shockwaves "
+                f"(row, the {cap:g}-Hit cap: {capped_bell:.3g})" if uncounted else
+                f"; a Bell makes at most min({cap:g} Hits"
+                + (f" (10 + {extra:g} from your 'destroyed after an additional' lines)" if extra else "")
+                + f", {duration:.2f} s / {BELL_WAVE_EVERY:g} s) = {per_bell:.3g} shockwaves")
+             + f": {waves:.2f} shockwaves a "
              f"second x {wave:.1f} (PoB's Shockwave set's {plain:.1f}"
              + (f", plus {add:.1f} from {ail_words}; the applying Hit's own shockwave counted too (UNVERIFIED) "
                 f"+{add_row:.1f}, x{1 + waves * (plain + add_row) * lift / (bells * impact):.3f}" if ail_words else "")

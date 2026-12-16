@@ -153,3 +153,21 @@ def test_no_spirit_and_no_lightning_resistance_stand_ins():
     assert entry.id == "parse11-gap-no-lightning-resistance" and lines == ["mod:LightningResist OVERRIDE 0"]
     assert ledger.item_lines(lines) == ["LedgerMod:LightningResist OVERRIDE 0"]
     assert ledger.RAW_MOD.match("mod:LightningResist OVERRIDE 0")
+
+
+# --- Ako's Answer: its Hits don't count towards a Tempest Bell's Hit cap (models.BELL_WEAPON_UNCOUNTED) ----------------
+AKO = "Hits with this weapon do not count towards the number of Hits Bells take to destroy"
+
+
+def test_akos_answer_lifts_the_bell_hit_cap_to_its_duration():
+    from builder.search import models
+
+    # a fast Area builder: 10 Hits a Bell bind (6 s / 0.3 s = 20 shockwaves possible)
+    args = (0.5, 2.0, ("Tempest Flurry", 20.0, 100.0, True), 100.0, 50.0, 6.0)
+    _, capped = models.tempest_bell_model(*args, [])
+    _, ako = models.tempest_bell_model(*args, [AKO])
+    assert float(ako[0]["value"].lstrip("x")) > float(capped[0]["value"].lstrip("x"))
+    assert "20 shockwaves" in ako[0]["basis"] and "10-Hit cap: 10" in ako[0]["basis"]
+    # a slow builder never reaches the cap: the line moves nothing
+    slow = (0.1, 2.0, ("Tempest Flurry", 0.6, 100.0, True), 100.0, 50.0, 6.0)
+    assert models.tempest_bell_model(*slow, [AKO])[0] == models.tempest_bell_model(*slow, [])[0]
