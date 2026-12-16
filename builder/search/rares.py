@@ -103,6 +103,93 @@ def exclusion_group(group: str) -> str:
     return FAMILY_OF_GROUP.get(group, group) if rules10.on() else group
 
 
+# (ITEMS18; ITEMS17's routed OVERCOUNT) Two-family hybrids: a PoB group whose rows carry TWO (or three) game families
+# (Mods 27404403 Families over the search's Item + Desecrated pools; scratch/items18/hyb_lit.py, rescanned by
+# tests/test_items18_hybrid_families.py). The game refuses a modifier sharing ANY family with one the item holds, so
+# "+(9-15) to Strength and Dexterity" excludes "+# to Strength", "+# to Dexterity" and the other hybrids holding either
+# (Str+Int, Dex+Int, the attribute + local physical hybrid). One string key can't say that, so an affix carries a SET
+# of keys (exclusion_keys / Affix.keys): its own exclusion group plus every group it shares a family with, symmetric
+# (a single-family group's keys hold the hybrids of its family). Rare builders compare `a.group not in held_keys(chosen)`.
+# Evidence (checked): the families are the game's own (Mods.Families); live trade counts in the ITEMS18 report.
+# Singles of one family that never meet on a base keep their own groups (GAME_FAMILY_GROUPS maps the ones that do).
+HYBRID_GROUP_FAMILIES: dict[str, frozenset[str]] = {
+    'AbyssMinionAndMoreSpellDamageHybridWand': frozenset({'MinionDamage', 'WeaponCasterDamagePrefix'}),
+    'AttributeIncreasedLocalPhysicalDamageHybrid': frozenset({'Dexterity', 'Intelligence', 'Strength'}),
+    'ChaosDamageAndAilmentMagnitude': frozenset({'AilmentEffect', 'ChaosDamage'}),
+    'ColdDamageFreezeBuildupHybrid': frozenset({'ColdDamagePercentagePrefix', 'FreezeDamageIncrease'}),
+    'CompanionAndLocalAttackSpeed': frozenset({'CompanionAttackSpeed', 'IncreasedAttackSpeed'}),
+    'DexterityAndIntelligence': frozenset({'Dexterity', 'Intelligence'}),
+    'FireDamageIgniteMagnitudeHybrid': frozenset({'FireDamagePercentagePrefix', 'IgniteEffect'}),
+    'GrenadeDamageLongFuse': frozenset({'GrenadeDamage', 'GrenadeDuration'}),
+    'IncreasedAttackSpeedNoCastSpeed': frozenset({'IncreasedAttackSpeed', 'IncreasedCastSpeed'}),
+    'IncreasedCastSpeedNoAttackSpeed': frozenset({'IncreasedAttackSpeed', 'IncreasedCastSpeed'}),
+    'LightningDamageShockMagnitudeHybrid': frozenset({'LightningDamagePercentagePrefix', 'ShockEffect'}),
+    'LocalAttackSpeedAndAttackSpeedWithCompanion': frozenset({'CompanionDamage', 'IncreasedAttackSpeed'}),
+    'ManaCostEfficiencyIfDodgeRolledRecently': frozenset({'DodgeRoll', 'ManaCostEfficiency'}),
+    'MinionAndSpellDamageHybrid': frozenset({'MinionDamage', 'WeaponCasterDamagePrefix'}),
+    'PhysicalTakenAsLightningAndGlancingWhilActiveBlocking': frozenset({'BlockDamageTakenWhileActiveBlocking', 'PhysicalDamageTakenAsLightningWhileActiveBlocking'}),
+    'SpellLifeCostPercentAndSkillCostEfficiency': frozenset({'SkillCostEfficiency', 'SkillLifeCost'}),
+    'StrengthAndDexterity': frozenset({'Dexterity', 'Strength'}),
+    'StrengthAndIntelligence': frozenset({'Intelligence', 'Strength'}),
+    'UniqueChaosDamageAndCurseLowersChaosRes': frozenset({'LowerResistanceOfCursedEnemies', 'WeaponDamageTypePrefix'}),
+    'UniqueChaosDamageAndExplosion': frozenset({'ExplodeOnKillChaos', 'WeaponDamageTypePrefix'}),
+    'UniqueElementalDamageAndDurationOfEleAilments': frozenset({'ElementalStatusAilmentDuration', 'WeaponDamageTypePrefix'}),
+    'UniqueSpellPhysicalAndBleedChance': frozenset({'BleedChanceIncrease', 'WeaponDamageTypePrefix'}),
+    'UniqueSpiritAndSpiritReservationEfficiency': frozenset({'BaseSpirit', 'SpiritReservationEfficiency'}),
+    'UniqueUnholyMightAndMagnitude': frozenset({'UnholyMightBuff', 'UnholyMightEffect'}),
+}
+FAMILY_SINGLE_GROUPS: dict[str, frozenset[str]] = {
+    'AilmentEffect': frozenset({'AilmentEffect', 'DamagingAilmentEffect'}),
+    'BaseSpirit': frozenset({'BaseSpirit'}),
+    'ChaosDamage': frozenset({'AlliesInPresenceAddedChaosDamage', 'ChaosDamage', 'ChaosDamageMaximumLife', 'DamageGainedAsChaos', 'DamageGainedAsChaosWhileMissingRunicWard', 'SpellDamageGainedAsChaos'}),
+    'CompanionDamage': frozenset({'CompanionDamageAndDamageWithCompanion'}),
+    'Dexterity': frozenset({'Dexterity'}),
+    'DodgeRoll': frozenset({'DodgeRollDistance'}),
+    'ExplodeOnKillChaos': frozenset({'ExplodeOnKillChaos'}),
+    'FreezeDamageIncrease': frozenset({'FreezeDamageIncrease'}),
+    'IgniteEffect': frozenset({'IgniteEffect'}),
+    'IncreasedAttackSpeed': frozenset({'AlliesInPresenceIncreasedAttackSpeed', 'AttackSpeedWhileMissingRunicWard', 'IncreasedAttackSpeed', 'LocalIncreasedAttackSpeed'}),
+    'IncreasedCastSpeed': frozenset({'AlliesInPresenceIncreasedCastSpeed', 'CastSpeedDamageAsExtraColdHybrid', 'CastSpeedOnFullMana', 'CastSpeedPerDifferentSpellCastRecently', 'IncreasedCastSpeed'}),
+    'Intelligence': frozenset({'Intelligence'}),
+    'ManaCostEfficiency': frozenset({'AttackSkillCostEfficiency', 'ChannelledSkillManaCostEfficiency', 'ManaCostEfficiency', 'UniqueManaCostEfficiency'}),
+    'MinionDamage': frozenset({'MinionDamage'}),
+    'SkillLifeCost': frozenset({'SpellLifeCostPercent'}),
+    'SpiritReservationEfficiency': frozenset({'SpiritReservationEfficiency', 'UniqueSpiritReservationEfficiency'}),
+    'Strength': frozenset({'Strength'}),
+    'WeaponCasterDamagePrefix': frozenset({'AbyssInvocationMoreSpellDamage', 'AbyssMoreSpellDamageIfWieldingMeleeWeapon', 'AbyssStaffMoreSpellDamageForSpellsCostingLife', 'FocusMoreSpellDamage', 'InvocationSpellDamage', 'SpellDamageForSpellsCostingLife', 'SpellDamagePer100Life', 'SpellDamagePer100Mana', 'StaffMoreSpellDamage', 'WandMoreSpellDamage', 'WeaponSpellDamage'}),
+    'WeaponDamageTypePrefix': frozenset({'CasterElementalDamagePercent', 'ChaosDamageWeaponPrefix', 'ColdDamageWeaponPrefix', 'FireDamageWeaponPrefix', 'LightningDamageWeaponPrefix', 'PhysicalSpellDamageWeaponPrefix'}),
+}
+_KEYS_CACHE: dict[tuple[str, bool], frozenset[str]] = {}
+
+
+def exclusion_keys(group: str) -> frozenset[str]:
+    """(ITEMS18) Every exclusion key an affix of PoB group `group` takes: its exclusion group and (1.0) the keys of every
+    group it shares a game family with through a two-family hybrid. Two affixes clash when one's group is in the other's
+    keys (the relation is symmetric). 0.5 (POE2_RULES=0.5): {its group} as before."""
+    on = rules10.on()
+    found = _KEYS_CACHE.get((group, on))
+    if found is not None:
+        return found
+    keys = {exclusion_group(group)}
+    if on:
+        families = HYBRID_GROUP_FAMILIES.get(group)
+        if families is not None:  # a hybrid: the singles and the other hybrids of each of its families
+            for family in families:
+                keys |= {exclusion_group(g) for g in FAMILY_SINGLE_GROUPS.get(family, ())}
+                keys |= {h for h, fams in HYBRID_GROUP_FAMILIES.items() if family in fams}
+        else:  # a single-family group: the hybrids holding its family
+            for family, singles in FAMILY_SINGLE_GROUPS.items():
+                if group in singles:
+                    keys |= {h for h, fams in HYBRID_GROUP_FAMILIES.items() if family in fams}
+    _KEYS_CACHE[(group, on)] = found = frozenset(keys)
+    return found
+
+
+def held_keys(chosen) -> set[str]:
+    """(ITEMS18) The exclusion keys the affixes `chosen` hold: a candidate `a` may join when `a.group not in` this set."""
+    return {k for a in chosen for k in a.keys}
+
+
 # (item level, best affix tier allowed: 1 = top, roll within each range 0..1) per gear tier
 TIER_RULES = {
     GearTier.LEAGUE_START: (68, 4, 0.3),
@@ -221,6 +308,12 @@ class Affix:
     desecrated: str = ""  # (SEARCH30) a Desecrated affix's lord (builder/search/desecrated.py)
     level: int = 0  # (SEARCH32) its mod level (Mods.level): Omen of Whittling removes "the lowest level modifier"
     pob_group: str = ""  # (ITEMS17) PoB's own group (`group` is the exclusion key: a game family can span several)
+
+    @property
+    def keys(self) -> frozenset[str]:
+        """(ITEMS18) Every exclusion key it takes (exclusion_keys): its group plus the groups it shares a game family
+        with through a two-family hybrid."""
+        return exclusion_keys(self.pob_group) | {self.group} if self.pob_group else exclusion_keys(self.group)
 
     @property
     def top(self) -> bool:
@@ -345,7 +438,7 @@ class AffixPools:
     def _open_rows(self, base_name: str, kind: str, chosen: list[Affix], min_level: int) -> list[tuple[dict, int]]:
         """The side's rows an Exalt can add to an item holding `chosen`: no group it holds, none its tags forbid. With a
         Greater / Perfect orb's `min_level`, rows at or above it, or a group's best row where none reaches it (R50)."""
-        taken = {a.group for a in chosen}
+        taken = held_keys(chosen)  # (ITEMS18: a hybrid's families too)
         forbidden = {tag for a in chosen for tag in a.adds}
         # (SEARCHC4: the legality check found Serle's fill offering a second skill-level suffix: Affix.group is the
         # exclusion group, so a row is compared by its exclusion group too)

@@ -37,7 +37,7 @@ from builder.search.flasks import (
 )
 from builder.search.rares import (
     MAGIC_LIMIT, RUNE_KEEP, SCREEN_KEEP, Affix, AffixPools, RuneCatalog, magic_price, magic_text, rare_price, rare_text,
-    NOT_IN_SEALED, exclusion_group, is_elemental_resistance, socket_count, unique_text, with_runes, FLUX_NAMES, fluxed,
+    NOT_IN_SEALED, exclusion_group, held_keys, is_elemental_resistance, socket_count, unique_text, with_runes, FLUX_NAMES, fluxed,
     ALDUR_RUNES, AldurConverter, aldur_weapon, CATALYSTS, CATALYST_TYPES, catalysable, CATALYSTS_PER_20, CATALYST_QUALITY,
     catalyst_matches, catalysed_text, catalyst_quality, implicit_tags, aldur_implicit_row, mod_lines, roll,
     INHERENT_SKILL,
@@ -1954,7 +1954,7 @@ class Gear:
 
         chosen: list = []
         for rule in requires(required):  # (several for resist_swap_round: each its own affix, within the limits)
-            groups = {a.group for a in chosen}
+            groups = held_keys(chosen)
             counts = {kind: sum(1 for a in chosen if a.type == kind) for kind in limits}
             forced = next((a for _, a in ranked if rule(a) and a.group not in groups
                            and counts.get(a.type, 0) < limits.get(a.type, 0)), None)
@@ -1970,7 +1970,7 @@ class Gear:
         current = self.deltas(slot, [text(slot, base, level, chosen)])[0][0]
         cut = False  # (SEARCHD1 hook: True when the deadline, not the affixes, ended the fill)
         while clock.now() < deadline:
-            groups = {a.group for a in chosen}
+            groups = held_keys(chosen)
             counts = {kind: sum(1 for a in chosen if a.type == kind) for kind in limits}
             candidates = (c for a in shortlist if a.group not in groups and counts[a.type] < limits[a.type]
                           for c in pools.choices(a, chosen))
@@ -2086,7 +2086,7 @@ class Gear:
                 unfinished.note(self, "gear", slot, len(chosen), sum(limits.values()), "affixes",
                                 "time ran out before its empty affix slots were filled; the item keeps the affixes it has")
             return [], current
-        groups = {a.group for a in chosen}
+        groups = held_keys(chosen)
         counts = {kind: sum(1 for a in chosen if a.type == kind) for kind in limits}
         if all(counts[kind] >= limits[kind] for kind in limits):
             return [], current
@@ -2099,7 +2099,7 @@ class Gear:
         added: list = []
         while True:
             taken = chosen + added
-            used = {a.group for a in taken}
+            used = held_keys(taken)
             have = {kind: sum(1 for a in taken if a.type == kind) for kind in limits}
             open_ones = [(s, a) for s, a in zip(scored, options) if a.group not in used and have[a.type] < limits[a.type]
                          and s >= current - EPSILON and rare_price(slot, taken + [a]) <= left + 1e-9
@@ -2132,7 +2132,7 @@ class Gear:
         prices = self.ctx.payload.get("flux_prices") or {}
         if clock.now() > deadline:
             return None
-        groups = {a.group for a in chosen}
+        groups = held_keys(chosen)
         open_suffixes = limits.get("Suffix", 0) - sum(1 for a in chosen if a.type == "Suffix")
         extras = []  # the best affix of each elemental resistance group the base rolls, best tier first
         for affix in pools.pool(base["name"]):
@@ -2336,7 +2336,7 @@ class Gear:
             picked: list = []
             value = None
             while clock.now() < deadline:
-                groups = {a.group for a in picked}
+                groups = held_keys(picked)
                 counts = {kind: sum(1 for a in picked if a.type == kind) for kind in limits}
                 options = [c for a in trial if a.group not in groups and counts.get(a.type, 0) < limits.get(a.type, 0)
                            for c in pools.choices(a, picked) if convert.get(c.id) is not None
@@ -2475,7 +2475,7 @@ class Gear:
 
         aimed = None  # (value, affix, price, orb, share, how, the Omen version's price)
         for group_affix in pools.pool(base["name"]):
-            if group_affix.type != "Suffix" or group_affix.group in {a.group for a in chosen} or group_affix.influence \
+            if group_affix.type != "Suffix" or group_affix.group in held_keys(chosen) or group_affix.influence \
                     or group_affix.desecrated or group_affix.crafted:
                 continue
             for option in pools.choices(group_affix, chosen):
@@ -2558,7 +2558,7 @@ class Gear:
             return None
         material, mod_id = source
         mod = next((m for m in self.ctx.data.mods.get("Item", []) if m["id"] == mod_id), None)
-        if mod is None or mod.get("level", 0) > level or exclusion_group(mod["group"]) in {a.group for a in chosen}:
+        if mod is None or mod.get("level", 0) > level or exclusion_group(mod["group"]) in held_keys(chosen):
             return None
         ssf = self.ctx.ssf
         prices = self.ctx.payload.get("augment_effect_prices") or {}
@@ -2701,7 +2701,7 @@ class Gear:
         names = self.runes.candidates(base, False)
         if rune_price is None or ASTRID not in names or (limit and used.get(limit[0], 0) >= limit[1]):
             return None
-        groups = {a.group for a in chosen}
+        groups = held_keys(chosen)
         rows = [(name, pools.affix(mod, mod["group"], mod["type"], 1, 1, (0.0, 0.0)), 0.0 if ssf else self.ctx.alloy_prices[name])
                 for name, mod in alloys.rows_for(base, level, self.alloy_mods)
                 if mod["type"] in limits and exclusion_group(mod["group"]) not in groups
@@ -2853,7 +2853,7 @@ class Gear:
         build, ssf = self.build, self.ctx.ssf
         objective = build.objective
         plain = current - self.lam * rare_price(slot, chosen)
-        groups = {a.group for a in chosen}
+        groups = held_keys(chosen)
         trials = []  # (alloy, its Affix, kept, price, the side an Omen limits the loss to (None: any modifier))
         for alloy, mod in rows:
             cost = None if ssf else prices.get(alloy)
@@ -2985,7 +2985,7 @@ class Gear:
                 continue
             picked, value, priced = list(chosen), None, None
             while clock.now() < deadline:
-                groups = {a.group for a in picked}
+                groups = held_keys(picked)
                 fresh = [c for a in wide if a.group not in groups for c in pools.choices(a, picked)[:1]]
                 if not fresh:
                     break
@@ -3055,7 +3055,7 @@ class Gear:
         if kind is None or clock.now() > deadline:
             return None
         routes = [r for r, on in (("bone", desecrated.enabled()), ("breach", desecrated.breach_enabled())) if on]
-        groups = {a.group for a in chosen}
+        groups = held_keys(chosen)
         ssf = self.ctx.ssf
         prices = self.ctx.desecration_prices if not ssf else {m: 0.0 for m in desecrated.MATERIALS}
 
@@ -3068,7 +3068,7 @@ class Gear:
                 ordinary[a.type] = round(1 / a.side_odds)
 
         def counts(affix, kept, route) -> tuple[int, int, int]:
-            held = {x.group for x in kept}
+            held = held_keys(kept)  # (ITEMS18: the rows the reveal can offer: none sharing a held family)
             drawn = self.desecrated_pools(route).pool(base["name"])
             if route == "breach":
                 drawn = drawn + self.desecrated_pools("bone").pool(base["name"])
