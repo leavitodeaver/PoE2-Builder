@@ -338,6 +338,14 @@
     set's BleedDPS / IgniteDPS / PoisonDPS / TotalDot; the hit part as DPS MORE, the ailment part as its own Damage MORE
     on ModFlag.Dot (up or down; the added input AddedStanceVariantAilments only where the scored set has no ailment).
     (POE2T30106: folding an ailment fall into the hit MORE clamped Perforate's hits to -100%: replaced by the split.)
+    (MECHR2, AUDIT98 HOLD A67-344) PoB's DPS MORE already scales TotalDot and the ailments' stacks, so the Dot MORE is
+    (avg_ail / s_ail) / (avg_hit / s_hit): it was applied on top (the ailments x(avg_hit / s_hit) too high, Perforate's
+    Drill Bleed up to ~x1.17). Above a stack cap the DPS MORE moves an ailment less: LOW there (an undercount).
+    (MECHR2, AUDIT98 A67-345) Cyclone / Arctic Cyclone's Blood- / Sand-Enhanced sets are the blood wave / sand disk sets
+    (cyclone_blood_coating_wave_frequency_ms 620, cyclone_sand_coating_disk_frequency_ms 333, the overlay's act_str.lua);
+    PoB gives them the spin's Speed (POE2T30112: 2.60 for all three). An enhanced second is now the spin plus one wave
+    every 0.62 s / one disk every 0.333 s (mechr1.ADD_EVERY; a set's per-use damage read as one wave / disk, LOW);
+    before, the added set alone at the spin's rate (the spin's own damage dropped, the wave rate wrong).
   sources: ["builder/search/mechr1.py (STANCE_VARIANTS, stance_shares, stance_variant_model)", "builder/search/assumptions.py (after the combo-sequence block)"]
   status: proposed
 

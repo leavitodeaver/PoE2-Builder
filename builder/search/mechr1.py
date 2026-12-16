@@ -665,8 +665,11 @@ STANCE_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
     "Perforate": {"ready": ("Drill", ()), "blood": ("Drill", ("Blood Waves",)), "sand": ("Drill", ("Sand Disks",))},
     "Haemorrhage": {"ready": ("Final Strike", ()), "blood": ("Final Strike", ()), "sand": ("Final Strike", ())},
     "Charged Slash": {k: ("Readied Spin", ("Projectiles",)) for k in ("ready", "blood", "sand")},
-    "Cyclone": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
-    "Arctic Cyclone": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
+    # (MECHR2, AUDIT98 A67-345) Cyclone's Blood- / Sand-Enhanced sets are the blood wave / sand disk sets, not the spin:
+    # an enhanced second is the spin PLUS the added set at its own spawn rate (ADD_EVERY), not the added set alone at
+    # the spin's Speed (POE2T30112 printed Speed 2.60 for all three sets)
+    "Cyclone": {"blood": (None, ("Blood-Enhanced",)), "sand": (None, ("Sand-Enhanced",))},
+    "Arctic Cyclone": {"blood": (None, ("Blood-Enhanced",)), "sand": (None, ("Sand-Enhanced",))},
     "Worldcutter": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
 }
 STANCE_BASE = {"Sword Slash": "Strike", "Perforate": "Strikes", "Haemorrhage": "Normal Strikes", "Charged Slash": "Base",
@@ -694,6 +697,12 @@ def both_entries(entering: dict[str, tuple[float, float, str]]) -> float:
     return out
 
 
+# (A67-345) the added sets' spawn intervals, seconds (1.0 data: cyclone_blood_coating_wave_frequency_ms 620,
+# cyclone_sand_coating_disk_frequency_ms 333 on CyclonePlayer / ArcticCyclonePlayer, the overlay's act_str.lua; a set's
+# per-"use" damage taken as one wave / one disk, LOW; whether Attack Speed changes the interval UNVERIFIED: fixed)
+ADD_EVERY = {m: {"Blood-Enhanced": 0.62, "Sand-Enhanced": 0.333} for m in ("Cyclone", "Arctic Cyclone")}
+
+
 def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
                   ) -> dict[str, float]:
     """{'plain', 'ready', 'both', 'blood', 'sand'}: the main skill's uses by stance. `r` its Readied share (with
@@ -711,7 +720,8 @@ def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float =
 
 # (MECHR1, the manager 16 Dec 05:35) Cyclone / Arctic Cyclone: "Using this Skill from Blood or Sand Stances causes blood
 # waves or sand disks to fly out for the first few seconds of Channelling": the 1.0 data's cyclone_empower_duration_ms
-# 6000 on CyclonePlayer / ArcticCyclonePlayer (export 27404403; read as that window, MEDIUM: no text gives the number;
+# 6000 on CyclonePlayer / ArcticCyclonePlayer (export 27404403; its stat text "Blood and Sand enhancements last {0}
+# seconds" gives the number (AUDIT98 A67-344's NIT: an earlier note here said no text did);
 # whether Skill Effect Duration stretches it is UNVERIFIED, taken as fixed). One stance entry enhances at most 6 s of
 # channelling, so the enhanced share is of TIME, not of uses: Blood min(1, Blood entries a second x 6 s + Blood-Soaked's
 # share), Sand min(the rest, Sand entries a second x 6 s); the channel before the next entry is plain (the build's own
@@ -786,8 +796,10 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         if w <= 0:
             continue
         use, adds, delta = _kind_sets(variants, kind, plain, rows)
-        h = rows[use][0] + sum(rows[a][0] for a in adds) + sum(rows[d][0] - rows[plain][0] for d in delta)
-        a_ = rows[use][1] + sum(rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
+        every = ADD_EVERY.get(main or "", {})  # (A67-345: an added set at its own spawn rate, per use of `use`)
+        k = {a: (rows[use][2] / every[a] if a in every else 1.0) for a in adds}
+        h = rows[use][0] + sum(k[a] * rows[a][0] for a in adds) + sum(rows[d][0] - rows[plain][0] for d in delta)
+        a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
         weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
         hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
@@ -803,9 +815,15 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     mods: list[dict] = []
     if abs(more) > 1e-9:
         mods.append(raw_mod("DPS", "MORE", more, main, tag=STANCE_VARIANT_ENTRY))
-    if s_ail > 0 and abs(avg_ail / s_ail - 1) > 1e-9:
-        mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (avg_ail / s_ail - 1)), main, tag=STANCE_VARIANT_ENTRY,
-                            mod_flags=["Dot"]))
+    # (MECHR2, AUDIT98 HOLD A67-344) PoB's DPS MORE already scales TotalDot and the ailments' stacks (CalcOffence 6139 /
+    # 5254 / 5399), so the Dot MORE carries only what's left: (avg_ail / s_ail) / (avg_hit / s_hit). Before, both applied
+    # and the ailments came out x(avg_hit / s_hit) too high (Perforate's Drill Bleed up to ~x1.17). Above an ailment's
+    # stack cap the DPS MORE moves it less (POE2T30104: +6.7% CombinedDPS for +17% hits), so there this reads LOW (an
+    # undercount where capped).
+    fac = avg_hit / s_hit
+    if s_ail > 0 and fac > 0 and abs(avg_ail / s_ail / fac - 1) > 1e-9:
+        mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (avg_ail / s_ail / fac - 1)), main,
+                            tag=STANCE_VARIANT_ENTRY, mod_flags=["Dot"]))
     elif s_ail <= 0 < avg_ail:  # (the scored set has no ailment for a MORE to scale: the variants' as an added input)
         mods.append(added_input("StanceVariantAilments", avg_ail))
     if not mods:
