@@ -10277,6 +10277,16 @@ class Assumptions:
         defiler_mods, defiler_notes = defiler_mods + per_mods, defiler_notes + per_notes
         giant_mods, giant_notes = models.gigantic_revived_model(texts, found, main, stats)  # (MECHB39)
         squall_mods, squall_notes = models.lord_squall_model(texts, found, main, stats)  # (MECHB74, R70-4)
+        from builder.search import parse5_lines as p5_unholy  # (PARSE5: Unholy Might on a minion's Revive)
+
+        if any(p.match(t.strip()) for t in texts for p in (p5_unholy.UNHOLY_ON_REVIVE, p5_unholy.MINION_UNHOLY_ON_REVIVE)):
+            uh_reviving = [s for s in found if s.summon and s.summon.get("persistent")
+                           and not number(s.summon.get("duration"))]
+            uh_deaths, uh_how = models.minion_deaths(found, main, stats)
+            uh_mods, uh_notes = p5_unholy.unholy_on_revive_model(
+                texts, uh_deaths, sum(number(s.summon.get("limit")) for s in uh_reviving),
+                models.revive_seconds(uh_reviving)[0] if uh_reviving else 0.0, uh_how)
+            squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
         natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)
         # (MECHB33: the Companion limit; BEAST5: computed before the beast lines, which skip a Tamed Companion it drops:
         # one past the limit can't be summoned, so its mods, grounds and breaks count for nothing either)
@@ -11482,6 +11492,9 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
         p5_mods, p5_notes = parse5_lines.minion_freeze_mods(texts)
         hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+        if any(parse5_lines.SAND_DISK_FROZEN.match(t.strip()) for t in texts):  # (PARSE5: at the build's own Frozen share)
+            p5_mods, p5_notes = parse5_lines.sand_disk_frozen_model(texts, models.ailment_up_of(build)[0].get("Freeze", 0.0))
+            hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
         from builder.search import parse3_lines  # (PARSE3: 1.0 item lines with no ledger form)
 
         if any(parse3_lines.EVASION_CHAOS.match(t.strip()) for t in texts):

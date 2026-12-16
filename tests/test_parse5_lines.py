@@ -79,6 +79,9 @@ def test_strike_types_hold_the_tools_name_for_strikes():
     ("Break your Armour equal to 1% of Physical Damage you deal with Hits", "parse5-model-self-armour-break", True),
     ("Hits against you Break Armour equal to 50% of Physical Damage", "parse5-model-self-armour-break", True),
     ("Hits with this Weapon Impale Frozen Enemies 5 times", "parse5-model-impale-frozen", True),
+    ("Your Sand Disks deal 30% more Damage against Frozen enemies", "parse5-model-sand-disk-frozen", True),
+    ("Gain Unholy Might for 10 seconds when your Minions Revive", "parse5-model-unholy-on-revive", True),
+    ("Your Minions Gain Unholy Might for 10 seconds when they Revive", "parse5-model-unholy-on-revive", True),
 ])
 def test_parse5_ledger_entries(line, entry_id, model):
     from builder import ledger
@@ -148,3 +151,39 @@ def test_the_self_armour_hook_reads_armour_without_its_own_cut():
     src = inspect.getsource(assumptions.Assumptions.models)
     assert "parse5_lines.self_armour_model(texts, p5_share, p5_how)" in src
     assert "m.get(\"tag\") != parse5_lines.SELF_ARMOUR_TAG" in src
+
+
+def test_sand_disks_more_against_frozen_at_the_builds_frozen_share():
+    line = "Your Sand Disks deal 30% more Damage against Frozen enemies"
+    mods, notes = parse5_lines.sand_disk_frozen_model([line], 0.4)
+    (mod,) = mods
+    assert mod["kind"] == "Line" and mod["line"] == "1% more Damage" and mod["scale"] == pytest.approx(12.0)
+    assert mod["statSets"] == ["Sand Disks"] and notes[0]["confidence"] == "MEDIUM"
+    none, why = parse5_lines.sand_disk_frozen_model([line], 0.0)
+    assert none == [] and "never Freezes" in why[0]["basis"]
+    assert parse5_lines.sand_disk_frozen_model(["30% more Damage"], 0.4) == ([], [])
+    assert "parse5_lines.sand_disk_frozen_model(" in inspect.getsource(assumptions.Assumptions.models)
+
+
+def test_unholy_might_on_revive_from_the_builds_own_minion_deaths():
+    own = "Gain Unholy Might for 10 seconds when your Minions Revive"
+    theirs = "Your Minions Gain Unholy Might for 10 seconds when they Revive"
+    mods, notes = parse5_lines.unholy_on_revive_model([own, theirs], 0.05, 4, 7.5, "Sacrifice 0.05/s")
+    you, minion = mods
+    assert you["name"] == "DamageGainAsChaos" and you["value"] == pytest.approx(30 * 0.5) and "minion" not in you
+    # each of 4 dies every 80 s, down 7.5 s: alive 72.5 s, the first 10 s with it
+    assert minion["minion"] and minion["value"] == pytest.approx(30 * 10 / 72.5, abs=1e-3)
+    assert all(n["confidence"] == "MEDIUM-LOW" for n in notes)
+    capped, _ = parse5_lines.unholy_on_revive_model([own], 1.0, 4, 7.5, "x")
+    assert capped[0]["value"] == pytest.approx(30)
+
+
+def test_unholy_might_on_revive_zero_cases():
+    own = "Gain Unholy Might for 10 seconds when your Minions Revive"
+    theirs = "Your Minions Gain Unholy Might for 10 seconds when they Revive"
+    mods, notes = parse5_lines.unholy_on_revive_model([own, theirs], 0.0, 4, 7.5, "nothing kills them")
+    assert mods == [] and all("Killed" in n["basis"] for n in notes)
+    mods, notes = parse5_lines.unholy_on_revive_model([own, "You have Unholy Might"], 0.05, 4, 7.5, "x")
+    assert mods == [] and "always have" in notes[0]["basis"]
+    assert parse5_lines.unholy_on_revive_model(["Minions deal 10% increased Damage"], 1, 1, 1, "x") == ([], [])
+    assert "p5_unholy.unholy_on_revive_model(" in inspect.getsource(assumptions.Assumptions.models)

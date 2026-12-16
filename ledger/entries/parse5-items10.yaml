@@ -108,3 +108,38 @@
   sources: ["builder/search/parse5_lines.py", "builder/search/assumptions.py (models: the PARSE5 Divine Strikes block)"]
   test_in_game: "With Pledge of Absolution, the Armour bar empties and the Armour shown in the character panel reads 0 while Fully Broken."
   status: proposed
+
+- id: parse5-model-sand-disk-frozen
+  title: '"Your Sand Disks deal N% more Damage against Frozen enemies" (1.0 sword implicit; parse5_lines.sand_disk_frozen_model)'
+  kind: pob_gap
+  model: sand_disk_frozen
+  match: '^Your Sand Disks deal \d+(?:\.\d+)?% more Damage against Frozen enemies$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 AgnarVerisiumImplicitSandDiskAgainstFrozen1 (25-35)%. PoB doesn't read it. Given to PoB as "1% more Damage" x N x
+    the boss's Frozen share (the build's own Freeze, models.ailment_up_of) on the skills' "Sand Disks" stat sets only
+    (models.line sets: Blade Plunge, Sand Scour, Perforate, Sandblast). No Freeze: 0. MEDIUM: the fight's Frozen share,
+    not the Sand Disk hits' own timing. No model scores the Sand Disks sets yet (POE2T29739: Perforate scores Drill,
+    Blade Plunge Blood Ground), so it moves nothing today: the sets themselves are the UNDERCOUNT (FOR the skills' owner).
+  sources: ["builder/search/parse5_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua (AgnarVerisiumImplicitSandDiskAgainstFrozen1)"]
+  test_in_game: "Sand Disks hit a Frozen boss for N% more than an un-Frozen one."
+  status: proposed
+
+- id: parse5-model-unholy-on-revive
+  title: 'Unholy Might when your Minions Revive (you, or the reviving minion; parse5_lines.unholy_on_revive_model)'
+  kind: pob_gap
+  model: unholy_on_revive
+  match: '^(?:Gain Unholy Might for \d+(?:\.\d+)? seconds when your Minions Revive|Your Minions Gain Unholy Might for \d+(?:\.\d+)? seconds when they Revive)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 UniqueGainUnholyMightWhenYourMinionsRevive1 / UniqueMinionsGainUnholyMightOnRevive1; PoB reads neither. A minion
+    Revives only after it is Killed: the rate is the build's own minion deaths (models.minion_deaths, capped by the
+    revive timer), none: 0. Unholy Might = 30% of Damage as extra Chaos (KeywordPopups UnholyMight), given as
+    DamageGainAsChaos BASE 30 x the uptime (you: min(1, Revives a second x N s); a minion: N s of its time alive between
+    deaths). MEDIUM-LOW: Revives spread evenly; increased Unholy Might magnitude not applied to this part; "You have
+    Unholy Might" (always on) makes the player line add nothing.
+  sources: ["builder/search/parse5_lines.py", "builder/search/models.py (minion_deaths, revive_seconds)"]
+  test_in_game: "After a minion Revives, the Unholy Might buff shows for N seconds."
+  status: proposed

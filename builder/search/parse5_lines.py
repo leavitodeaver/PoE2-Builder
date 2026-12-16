@@ -181,3 +181,103 @@ def impale_frozen_source(texts: list[str], main_row: dict, frozen: float, hand: 
     return ([(f"{name} on the Frozen boss", speed * share, row)], 1.0 - share,
             f"{name}'s hits with the weapon Impale the Frozen boss {count} times ({share:.0%} of its hits: Frozen "
             f"{frozen:.0%} x the weapon's hand {hand:g}; those hits can't Extract)")
+
+
+# (PARSE5) "Your Sand Disks deal (25-35)% more Damage against Frozen enemies" (AgnarVerisiumImplicitSandDiskAgainstFrozen1,
+# the 1.0 sword base's implicit, Data/Bases/sword.lua 619; PoB doesn't read it: the 27404403 overlay sweep). Sand Disks
+# are stat sets labelled "Sand Disks" on several 1.0 Attacks (Data/Skills/act_str.lua 22286 / 24850 / 26287; the Blade
+# Plunge / Sandblast sets in Gems.lua): the line rides models.line's `sets` (GEM46, BridgeStatSet<label>), which reaches
+# that set where PoB calculates it and where setRates scores the skill's other sets. Against the boss while Frozen: x the
+# boss's Frozen share (the resolver's, from the build's own Freeze: models.ailment_up_of), as a mean MORE (damage is
+# linear in a MORE). No Freeze: 0. MEDIUM: the share is the fight's, not the Sand Disk hits' own timing.
+SAND_DISK_FROZEN = re.compile(r"^Your Sand Disks deal (\d+(?:\.\d+)?)% more Damage against Frozen enemies$", re.I)
+SAND_DISK_SET = "Sand Disks"
+
+
+def sand_disk_frozen_model(texts: list[str], frozen: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for SAND_DISK_FROZEN at the boss's Frozen share `frozen`."""
+    from builder.search.models import line
+
+    more = _sum(SAND_DISK_FROZEN, texts)
+    if more <= 0:
+        return [], []
+    label = "Sand Disks: more Damage against Frozen enemies*"
+    share = min(max(frozen, 0.0), 1.0)
+    if share <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"{more:g}% more while the boss is Frozen, and the build never Freezes it: 0",
+                     "play": "Freeze the boss for your Sand Disks' more Damage"}]
+    return [line("1% more Damage", more * share, sets=[SAND_DISK_SET], tag="SandDiskFrozen")], [{
+        "label": label, "value": f"+{more * share:.2f}% more", "confidence": "MEDIUM",
+        "basis": (f"{more:g}% more while the boss is Frozen, {share:.0%} of the fight (the build's own Freeze): a mean "
+                  f"{more * share:.2f}% more on the skills' 'Sand Disks' stat sets; PoB doesn't read the line (0 before). It "
+                  "moves a score only where a Sand Disks set is calculated or scored (setRates); no model scores those "
+                  "sets yet (checked: grep 'Sand Dis' builder/ engine/; POE2T29739: Perforate scores Drill, Blade Plunge "
+                  "Blood Ground): 0 there today, an UNDERCOUNT of the sets themselves"),
+        "play": f"without Freeze no gain; with it {more:g}% more Sand Disk damage while Frozen ({share:.0%} of the fight)"}]
+
+
+# (PARSE5) Unholy Might on a minion's Revive (1.0 uniques; PoB reads neither: the 27404403 overlay sweep):
+# - "Gain Unholy Might for N seconds when your Minions Revive" (UniqueGainUnholyMightWhenYourMinionsRevive1): you hold it
+#   N s after each Revive of any of your minions;
+# - "Your Minions Gain Unholy Might for N seconds when they Revive" (UniqueMinionsGainUnholyMightOnRevive1): each minion
+#   holds it the first N s of its time alive after it Revives.
+# A minion Revives only after it is Killed: the rate is the build's own minion deaths (models.minion_deaths: Sacrifice,
+# Explosive Demise, the boss's hits, ...; capped by the revive timer), never a flat rate (CLAUDE.md); none: 0. Unholy
+# Might (KeywordPopups UnholyMight): 30% of all Damage gained as extra Chaos; PoB's own buff is DamageGainAsChaos 0.3 x
+# its magnitude multiplier (CalcPerform 659-662), so the mean is given as that BASE x the uptime (increased magnitude
+# not applied to this part: an undercount where the build has some). Revives spread evenly (as models.revived_recently_
+# share: MEDIUM-LOW). With "You have Unholy Might" (always on) the player line adds nothing.
+UNHOLY_ON_REVIVE = re.compile(r"^Gain Unholy Might for (\d+(?:\.\d+)?) seconds when your Minions Revive$", re.I)
+MINION_UNHOLY_ON_REVIVE = re.compile(r"^Your Minions Gain Unholy Might for (\d+(?:\.\d+)?) seconds when they Revive$", re.I)
+UNHOLY_GAIN = 30.0  # % of Damage gained as Chaos (KeywordPopups UnholyMight)
+
+
+def unholy_on_revive_model(texts: list[str], deaths: float, count: float, revive: float,
+                           how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for UNHOLY_ON_REVIVE / MINION_UNHOLY_ON_REVIVE: `deaths` your Reviving minions Killed a second
+    (models.minion_deaths, each followed by a Revive), `count` how many there are, `revive` the seconds one is down."""
+    own, theirs = _sum(UNHOLY_ON_REVIVE, texts), _sum(MINION_UNHOLY_ON_REVIVE, texts)
+    if own <= 0 and theirs <= 0:
+        return [], []
+    mods: list[dict] = []
+    notes: list[dict] = []
+    if own > 0:
+        label = "Unholy Might when your Minions Revive*"
+        if any(re.match(r"^You have Unholy Might$", t.strip(), re.I) for t in texts):
+            notes.append({"label": label, "value": 0, "confidence": "HIGH",
+                          "basis": "you always have Unholy Might ('You have Unholy Might'): nothing added"})
+        elif deaths <= 0:
+            notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
+                          "basis": f"your minions Revive only after being Killed, and {how}: 0",
+                          "play": "Kill your own Reviving minions (Sacrifice, Explosive Demise) to gain Unholy Might"})
+        else:
+            up = min(1.0, deaths * own)
+            mods.append(raw_mod("DamageGainAsChaos", "BASE", UNHOLY_GAIN * up, tag="UnholyOnRevive"))
+            notes.append({"label": label, "value": f"+{UNHOLY_GAIN * up:.1f}% of Damage as Chaos",
+                          "confidence": "MEDIUM-LOW",
+                          "basis": (f"{deaths:.3g} Revives a second ({how}), each {own:g} s of Unholy Might (30% of "
+                                    f"Damage as extra Chaos), spread evenly: up {up:.0%} of the fight; PoB doesn't read "
+                                    "the line (0 before); increased Unholy Might magnitude not applied to this part"),
+                          "play": (f"without it no Unholy Might; with it {up:.0%} of the fight: keep your Reviving "
+                                   "minions dying and reviving")})
+    if theirs > 0:
+        label = "Your Minions' Unholy Might when they Revive*"
+        if deaths <= 0 or count <= 0:
+            notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
+                          "basis": f"your minions Revive only after being Killed, and {how}: 0",
+                          "play": "Kill your own Reviving minions so they Revive with Unholy Might"})
+        else:
+            alive = count / deaths - revive
+            share = 1.0 if alive <= theirs else theirs / alive
+            mods.append(raw_mod("DamageGainAsChaos", "BASE", UNHOLY_GAIN * share, tag="MinionUnholyOnRevive",
+                                minion=True))
+            notes.append({"label": label, "value": f"+{UNHOLY_GAIN * share:.1f}% of Damage as Chaos",
+                          "confidence": "MEDIUM-LOW",
+                          "basis": (f"each of the {count:g} dies every {count / deaths:.3g} s ({how}), is down "
+                                    f"{revive:.3g} s, alive {max(alive, 0):.3g} s, the first {theirs:g} s with Unholy "
+                                    f"Might (30% of Damage as extra Chaos): {share:.0%} of its time alive; PoB doesn't "
+                                    "read the line (0 before)"),
+                          "play": (f"without it no Unholy Might on your minions; with it {share:.0%} of their time "
+                                   "alive: keep them dying and reviving")})
+    return mods, notes
