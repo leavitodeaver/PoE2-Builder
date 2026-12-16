@@ -12375,7 +12375,7 @@ def creeping_chill_reach(metres: float, seconds: float = CHILLED_GROUND_SECONDS)
 
 def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
                    creeping: list[tuple[str, float, str]] | None = None,
-                   nexus_groups: tuple = ()) -> tuple[float, str]:
+                   nexus_groups: tuple = (), quench: tuple[float, str] | None = None) -> tuple[float, str]:
     """(share of the fight the boss stands on your Chilled Ground, how); see the note above. (0.0, "") with no source.
     `creeping` (MECH93): [(crystal skill, Creeping Chill triggers a second, how)] (Conditions._creeping_chill).
     `nexus_groups` (MECH128): the socket groups other than the main one that hold an enabled Frost Nexus."""
@@ -12404,6 +12404,19 @@ def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
     if creeping_parts:
         creeping_parts.append("not counted: the ground's Chill magnitude (the crystal's Life against the boss's "
                               "threshold) and a ground per crystal of a wall (one per use taken: LOW)")
+    if quench and quench[0] > 0:  # (R10 GEMR1: Quench's grounds at its Buried Blades; r10_gemr1.QUENCH's note)
+        from builder.search import r10_gemr1
+        q_rate, q_how = quench
+        q_seconds, q_radius = r10_gemr1.QUENCH_SECONDS, r10_gemr1.quench_mean_radius()
+        stay, row, walk_how = ground_stay(stats, q_radius, q_seconds, q_rate)
+        if stay < 1.0:
+            walks.append(walk_how)
+        up0 = _covered(q_rate, 1.0, q_seconds)
+        still_off *= 1 - up0
+        fixed_off *= 1 - up0 * row
+        creeping_off *= 1 - up0 * stay
+        creeping_parts.append(f"Quench ({q_seconds:g} s, {q_radius:.2f} m on average) at the Buried Blades of Frenzy-"
+                              f"Charged uses, taken to land at the boss (LOW): {q_how}: {up0 * stay:.0%}")
     sources = []
     if FROST_NEXUS in main_gems or nexus_groups:  # (MECH126: its patch's own radius; MECH128: its skills' Freezes only)
         share, share_how = frost_nexus_share(stats, FROST_NEXUS in main_gems, nexus_groups)
@@ -17614,6 +17627,28 @@ class Conditions:
         rate = min(spear, flow[0] * spear / total)
         return rate, f"{rate:.2f} of its {spear:.2f} throws/s Frenzy-Charged ({flow[1]})"
 
+    def _quench_grounds(self, lines: list, stats: dict, gem_types: dict) -> tuple[float, str] | None:
+        """(R10 GEMR1) (Quench's Chilled Grounds made a second, how): each skill an enabled Quench supports, at its
+        Frenzy-Charged uses (this round's charge flow over the build's Frenzy consumers, as _frenzy_charged) x its Buried
+        Blades a use (r10_gemr1.quench_skills). None without one."""
+        from builder.search import r10_gemr1
+        blades = r10_gemr1.quench_skills(self.build.call("groups")["groups"], gem_types)
+        if not blades:
+            return None
+        texts = [line["text"] if isinstance(line, dict) else line for line in lines]
+        scratch = {**stats, "_charge_flow": {}}
+        _charges_held("Frenzy")(texts, scratch)
+        flow = scratch["_charge_flow"].get("Frenzy")
+        wanted = {n: number(u) for n, u in ((stats.get("_consumers") or {}).get("Frenzy") or {}).items()}
+        total = sum(wanted.values())
+        charged = {}
+        for name in blades:
+            asks = wanted.get(name, 0.0)
+            if flow and total > 0 and asks > 0:
+                charged[name] = (min(asks, flow[0] * asks / total), f"of {asks:.2f} uses/s")
+        rate, how = r10_gemr1.quench_ground_rate(charged, blades)
+        return (rate, how) if rate > 0 else (0.0, "no Frenzy Charge reaches its skills: 0")
+
     def _potential_skills(self, gem_types: dict) -> list[str]:
         """(R10 MODEL14) The skills an enabled Potential supports: those sharing its enabled group that are Hits and not
         Triggered, Persistent, used by proxy or already Power Charge consumers (its 1.0 requireSkillTypes /
@@ -18349,6 +18384,12 @@ class Conditions:
             if name not in (consumers.get("Endurance") or {}):
                 consumers.setdefault("Endurance", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                                if name == self.main_skill else None)
+        from builder.search import r10_gemr1  # (R10 GEMR1: Quench makes its triggering skills spend a Frenzy Charge a
+        # use "if able"; PoB adds no SkillConsumesFrenzyChargesOnUse for it; r10_gemr1.QUENCH's note)
+        for name in r10_gemr1.quench_skills(self.build.call("groups")["groups"], gem_types):
+            if name not in (consumers.get("Frenzy") or {}):
+                consumers.setdefault("Frenzy", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                            if name == self.main_skill else None)
         from builder.search import r10_mechc2  # (R10 MECHCB1: Nebuloch's 1.0 extra Chaos line spends one too)
         if any(r10_mechc2.nebuloch_spends(line["text"], NEBULOCH_CRIT) for line in lines):  # (MECHC46: NEBULOCH_CRIT)
             every_gem = self.build.ctx.all_gems
@@ -18992,8 +19033,9 @@ class Conditions:
         nexus = tuple(g["index"] for g in self.build.groups() if g.get("enabled", True)  # (MECH128)
                       and g["index"] != (group or {}).get("index")
                       and any(n["name"] == FROST_NEXUS and n.get("enabled", True) for n in g.get("gems") or []))
+        quench = self._quench_grounds(lines, stats, gem_types)  # (R10 GEMR1)
         stats["_chilled_ground"] = chilled_ground(  # (MECH76, for COV-A's Desert's Scorn; MECH93: Creeping Chill)
-            stats, texts, main_gems, creeping, nexus)
+            stats, texts, main_gems, creeping, nexus, quench)
         if creeping:  # (MECH94, R36-4: only a ground past the 30% Chill floor Chills the boss)
             magnitudes = self._creeping_chill_magnitude([c[0] for c in creeping], stats)
             strong = [c for c in creeping if magnitudes[c[0]][0] is None or magnitudes[c[0]][0] >= CHILL_FLOOR]
