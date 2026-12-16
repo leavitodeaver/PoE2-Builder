@@ -8112,6 +8112,44 @@ DAZE_SECONDS = 8.0
 # often than once in the window still opens the fight (the duration alone). Not counted (the lower reading, UNVERIFIED):
 # a boss healed back to full Life between its Life bars or phases. MEDIUM-LOW (the window's own reading is MECH97's).
 DAZE_FULL_LIFE_STAT = "daze_on_hit_vs_enemies_at_full_life"
+# (PARSE8, 16 Dec) The same stat on items: "Hits Daze enemies that are on full life" (Mods UniqueDazeOnHitAgainstFullLife1
+# and Seske's Spoon's Dagger Soul Core; stat daze_on_hit_vs_enemies_at_full_life, NOT local: every Hit; game-27404403).
+# PoB parses nothing (still5.tsv; no-model screen POE2T29772 moved nothing). Read as Opening Move on the main skill
+# (opening_move_dazed: the Full-Life window, then one Daze's duration), when the main skill hits. The window is MECH97's
+# (Conditions._enemy_full_life); a boss preset is one life bar, so Full Life comes once a fight (checked: bosses.PRESETS,
+# Atziri's two phases are two presets each starting full, the Bodach "one bar for both phases"; a heal back to full
+# mid-fight isn't in any preset's data: not counted, the lower reading).
+DAZE_FULL_LIFE_LINE = re.compile(r"^Hits Daze (?:enemies|targets) that are on full life$", re.I)
+# (PARSE8, 16 Dec) "Freezes targets with Opening Blows" (Mods UniqueLocalFreezeOnFullLife1, stat
+# local_always_freeze_on_opening_strike: LOCAL, this weapon's Hits; game-27404403 stat_descriptions). KeywordPopups
+# OpeningBlow: a Hit on a Unique above 95% of its Life (before the Hit's damage); Freeze: 4 s on non-players. PoB parses
+# nothing (POE2T29772). The boss is Frozen through the Opening Blow window (each weapon Hit in it Freezes again; the
+# window is Conditions._enemy_full_life's Opening Blow reading: its shield and the top 5% of its Life, once a fight as
+# above) and one Freeze's duration after it (models.immobilise_duration: the build's Freeze duration lines), or until
+# the build's own consumer removes it (a Unique's Freeze takes models.consumes_to_remove hits). Added to the Frozen box's
+# buildup share as independent. Weapon-local: an Attack main skill only (a Spell main: 0, said). MEDIUM-LOW (the
+# window's own reading is MECH97 / MECH146's). Other readers that call models.immobilised_share directly don't see it
+# (an UNDERCOUNT, named).
+OPENING_FREEZE_LINE = re.compile(r"^Freezes (?:targets|enemies) with Opening Blows$", re.I)
+
+
+def opening_blow_frozen(lines: list[str], stats: dict) -> tuple[float, str]:
+    """(PARSE8, OPENING_FREEZE_LINE's note) (share of the fight the boss is Frozen by the line, how)."""
+    if not any(OPENING_FREEZE_LINE.match(t.strip()) for t in lines):
+        return 0.0, ""
+    if "Attack" not in (stats.get("_main_types") or set()):
+        return 0.0, "Freezes with Opening Blows: the weapon's own Hits only, and the main skill isn't an Attack: 0"
+    window = number((stats.get("_enemy_full_life") or (0.0,))[0])
+    fight = number(stats.get("_daze_fight_seconds"))
+    if fight <= 0:
+        return 0.0, "Freezes with Opening Blows: no fight length read: 0"
+    after = models.immobilise_duration(stats, "Freeze")
+    hits = models.hits_per_second(models.at_main_share(stats))
+    if "Freeze" in (stats.get("_consumes") or {}) and hits > 0:
+        after = min(after, models.consumes_to_remove("Freeze", stats) / hits)
+    up = min(1.0, min(max(window, 0.0), 1.0) + max(after, 0.0) / fight)
+    return up, (f"Opening Blows Freeze it through its Opening Blow window ({window:.1%} of a {fight:.0f} s fight), then "
+                f"{after:.2f} s more: {up:.1%}")
 
 
 def opening_move_dazed(window: float, fight_seconds: float, duration: float) -> tuple[float, str]:
@@ -8283,6 +8321,9 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
     openers = ([stats.get("_main_skill") or "the main skill"] if own.get("opening") and models.hits_per_second(stats) > 0
                else []) + [o["name"] for o in stats.get("_daze_others") or []
                            if o.get("opening") and not o.get("cannot") and number(o.get("uses")) > 0]
+    if (not openers and models.hits_per_second(stats) > 0 and not own.get("cannot")
+            and any(DAZE_FULL_LIFE_LINE.match(t.strip()) for t in lines)):  # (PARSE8: the item line, every Hit)
+        openers = [f"{stats.get('_main_skill') or 'the main skill'} (Hits Daze enemies on full life)"]
     opening = (opening_move_dazed(number((stats.get("_enemy_full_life") or (0.0,))[0]),
                                   number(stats.get("_daze_fight_seconds")), duration) if openers else (0.0, ""))
     if not found and not others and opening[0] <= 0:
@@ -14475,6 +14516,11 @@ def _immobilised(ailment: str, name: str) -> Callable[[list[str], dict], tuple[o
     damage taken and every "against Frozen / Electrocuted" line counted 0). PoB's box also sets Immobilised."""
     def share(lines: list[str], stats: dict) -> tuple[object, str]:
         up, how = models.immobilised_share(stats, ailment)
+        if ailment == "Freeze":  # (PARSE8: "Freezes targets with Opening Blows", opening_blow_frozen)
+            extra, said = opening_blow_frozen(lines, stats)
+            if extra > 0:
+                up = 1 - (1 - (up if how else 0.0)) * (1 - extra)
+                how = (how + "; " if how else "") + said
         if not how:
             return 0.0, ""
         return _box(up, f"{name} {up:.0%} of the fight ({shared(up)}): {how}")
@@ -19359,7 +19405,9 @@ class Conditions:
              "uses": uses.get(name, self._chosen_use(name)), "chance": d.get("base_chance_to_daze_%", 0.0),
              "cannot": bool(d.get("cannot_daze")), "opening": bool(d.get(DAZE_FULL_LIFE_STAT))}
             for name, d in sorted(dazing.items()) if name in hitters]
-        if any(d.get(DAZE_FULL_LIFE_STAT) for d in dazing.values()):  # (MECH142: Opening Move's fight length)
+        if (any(d.get(DAZE_FULL_LIFE_STAT) for d in dazing.values())  # (MECH142: Opening Move's fight length)
+                or any(DAZE_FULL_LIFE_LINE.match(t.strip()) or OPENING_FREEZE_LINE.match(t.strip())
+                       for t in texts)):  # (PARSE8: the item lines on the same window)
             stats["_daze_fight_seconds"] = self._daze_fight_seconds()
         # (MECH74: Vaulting Impact's Broken Stance, for _dazed's second pass: its hits on the boss a second, the main
         # skill's hits that gain it, its hit limit at the gem's level and quality)
