@@ -407,3 +407,62 @@ def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], li
         m, n = viridi_10(name, g["index"], crits, how, VIRIDI_10, forbidden)
         mods, notes = mods + m, notes + n
     return mods, notes
+
+
+# Ancestral Advantage (1.0 support; the overlay game-27404403 sup_str.lua SupportAncestralAdvantagePlayer; requireSkillTypes
+# SkillConsumesParried): "Supports Skills which can Consume Parried, causing your next Strike or Slam after doing so to be
+# Ancestrally Boosted": ancestral_advantage_ancestrally_boost_next_X_attacks_on_consuming_parried 1, _cooldown_ms 2000,
+# _duration_ms 8000. PoB maps none (checked: vendor SkillStatMap.lua / Modules grep ancestral_advantage: none).
+# Model (the build's own Parries; no flat rate): the supported main skill's Parried consumes a second = its hits a second
+# x the share that find the boss Parried (models.parry_plan's box with consumes=True: the build's own Parry /
+# Refutation; none: 0), at most one boost each 2 s; the boost waits up to 8 s for the next Strike or Slam, taken to be
+# the main skill's next use when the main is a Strike or Slam (a Parry-consuming Strike: Fangs of Frost; MEDIUM: another
+# Strike / Slam of the build used first would take it), so its Boosted share b = min(1, boosts / its uses). The boost
+# (KeywordPopups AncestralBoost; models.ancestral_boost_model's 1.0 reading): a Strike gains two Ancestors at 50% less
+# (models.ANCESTOR_COUNT x ANCESTOR_HITS_BOSS x 50% = +100% Damage MORE at b); another skill 30% more Damage and 25%
+# increased Area at b. A main that is neither: 0, said.
+ADVANTAGE = "Ancestral Advantage"
+ADVANTAGE_COOLDOWN = 2.0
+ADVANTAGE_ENTRY = "model-gemr1-ancestral-advantage"
+
+
+def advantage_10(main, strike: bool, slam: bool, consumes: float, uses: float, how: str,
+                 forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    from builder.search import models
+    if main is None or ADVANTAGE_ENTRY in forbidden:
+        return [], []
+    boosts = min(max(consumes, 0.0), 1.0 / ADVANTAGE_COOLDOWN)
+    b = min(1.0, boosts / uses) if uses > 0 and (strike or slam) else 0.0
+    if strike:
+        more = models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100) * 100 * b
+        mods = [models.raw_mod("Damage", "MORE", round(more, 4), skill=main.name, tag=ADVANTAGE_ENTRY)] if more else []
+        value = f"x{1 + more / 100:.3f} (Ancestors' Echo)"
+    else:
+        more, area = models.ANCESTRAL_SPELL_MORE * b, 25.0 * b
+        mods = ([models.raw_mod("Damage", "MORE", round(more, 4), skill=main.name, tag=ADVANTAGE_ENTRY),
+                 models.raw_mod("AreaOfEffect", "INC", round(area, 4), skill=main.name, tag=ADVANTAGE_ENTRY)]
+                if more else [])
+        value = f"x{1 + more / 100:.3f} Damage"
+    return mods, [{
+        "label": f"{main.name}: Ancestral Advantage's Boost after consuming Parried*", "value": value,
+        "entry": ADVANTAGE_ENTRY, "confidence": "MEDIUM-LOW (the boost taken by the main skill's next use)",
+        "basis": (f"Ancestral Advantage (1.0): consuming Parried Ancestrally Boosts the next Strike or Slam (once each "
+                  f"{ADVANTAGE_COOLDOWN:g} s, waiting up to 8 s): {consumes:.3f} Parried consumed a second ({how or 'no Parry'}) "
+                  f"-> {boosts:.3f} boosts a second over {uses:.2f} uses a second = {b:.0%} Boosted"
+                  + ("" if strike or slam else f"; {main.name} is neither a Strike nor a Slam: 0")),
+        "play": ("Ancestral Advantage: Parry the boss's telegraphed hits and consume Parried with the main skill: "
+                 "without a Parry +0")}]
+
+
+def advantage_payoff(build, main, group: dict | None) -> float:
+    """(Ancestral Advantage, for the parry plan's payoff) the Boost one Parried consume brings, as a share of one plain
+    use: +100% for a Strike (two Ancestors at 50% less), 30% for a Slam; 0 without the support in the main group, or a
+    main that is neither (the plan weighs it, so parrying is chosen only when the Boost pays for its time)."""
+    from builder.search import models
+    from builder.search.context import skill_types_of
+    if main is None or not rules10.on() or not group or not any(
+            g.get("name") == ADVANTAGE and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0
+    if is_strike(build, main.name):
+        return models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100)
+    return models.ANCESTRAL_SPELL_MORE / 100 if "Slam" in set(skill_types_of(build.ctx, main.name)) else 0.0

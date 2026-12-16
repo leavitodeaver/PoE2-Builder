@@ -11129,6 +11129,10 @@ class Assumptions:
         if main is not None and group and main.name in models.PARRIED_SETS and any(s.name in models.PARRY_SKILLS for s in found):
             parried_payoff = models.parried_payoff(main.name, build.call(
                 "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"])
+        from builder.search import r10_gemr1  # (R10 GEMR1: Ancestral Advantage's Boost weighed by the plan)
+        aa_payoff = r10_gemr1.advantage_payoff(build, main, group) if any(
+            s.name in models.PARRY_SKILLS for s in found) else 0.0
+        parried_payoff += aa_payoff
         parry_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                         or natural_distance(main_types, name or ""))  # (MECH88: Counterstancing's projectile parries)
         parry_eats = bool(({name} | main_gems) & models.PARRY_CONSUMERS)
@@ -13058,6 +13062,20 @@ class Assumptions:
             consume_gains.update(conditions_mod.consume_gain(
                 build, FRENZIED_RIPOSTE, riposte_plan.box,
                 "of its hits Consume the Parried Debuff (Frenzied Riposte; the parry plan of the build's Parry / Refutation)"))
+        if main is not None and group and rules10.on() and any(  # (R10 GEMR1: Ancestral Advantage, r10_gemr1's note)
+                g["name"] == r10_gemr1.ADVANTAGE and g.get("enabled", True) for g in group["gems"]):
+            aa_plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s}, main.attack, True,
+                                        parry_stun, refute_stun, parried_payoff,  # (the plan parry_model charges)
+                                        models.parried_keep(build, main.name))
+            aa_types = set(skill_types_of(build.ctx, main.name))
+            aa_st = models.at_main_share(stats)
+            aa_mods, aa_notes = r10_gemr1.advantage_10(
+                main, r10_gemr1.is_strike(build, main.name), "Slam" in aa_types,
+                min(aa_plan.box * models.hits_per_second(aa_st),  # (at most one consume a Parried: a hit that keeps
+                    aa_plan.parries) if aa_plan.parries > 0  # it on, parried_keep, consumes nothing, so boosts nothing)
+                else aa_plan.box * models.hits_per_second(aa_st), number(aa_st.get("Speed")),
+                aa_plan.how or "no Parry or Refutation in the build", forbidden)
+            hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes
         if main is not None and group and main.name == models.GAS_ARROW:  # (GEM20: clouds explode on Ignite / Detonation)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             cloud = self.set_limit_and_duration(group, sets, models.LIMIT_SET[models.GAS_ARROW], models.GAS_CLOUD_LIMIT,

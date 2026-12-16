@@ -150,3 +150,16 @@ def test_attack_crits_reads_skill_types_when_given():
     rows = [{"name": "Lightning Arrow", "types": ["Lightning"], "crits": 0.5}, {"name": "Spark", "types": [], "crits": 1}]
     kinds = {"Lightning Arrow": ["Attack", "Projectile"], "Spark": ["Spell"]}
     assert r10_gemr1.attack_crits(0.0, rows, lambda n: kinds.get(n, []))[0] == pytest.approx(0.5)
+
+
+# --- Ancestral Advantage (R10 GEMR1) -----------------------------------------------------------------------------------
+def test_advantage_strike_slam_and_cooldown():
+    main = SimpleNamespace(name="Fangs of Frost")
+    mods, notes = r10_gemr1.advantage_10(main, True, False, 0.1, 1.0, "x")  # 10% boosted, +100% each
+    assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(10.0)
+    mods, _ = r10_gemr1.advantage_10(main, True, False, 5.0, 1.0, "x")  # the 2 s cooldown: 0.5 boosts/s
+    assert mods[0]["value"] == pytest.approx(50.0)
+    mods, _ = r10_gemr1.advantage_10(SimpleNamespace(name="Rolling Slam"), False, True, 0.2, 0.5, "x")
+    assert {m["name"]: m["value"] for m in mods} == {"Damage": pytest.approx(12.0), "AreaOfEffect": pytest.approx(10.0)}
+    mods, notes = r10_gemr1.advantage_10(main, False, False, 0.2, 0.5, "x")
+    assert mods == [] and "neither" in notes[0]["basis"]
