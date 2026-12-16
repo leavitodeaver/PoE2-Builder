@@ -197,9 +197,12 @@ def weeping_on(texts: list[str]) -> bool:
 
 
 def weeping_zombies(texts: list[str], raises: float, limit: float, duration: float, empowered_more: float,
-                    killed: tuple[float, float] | None, pool: float = 0.0) -> tuple[float, str, float] | None:
+                    killed: tuple[float, float] | None, pool: float = 0.0,
+                    fight: float = 0.0) -> tuple[float, str, float] | None:
     """(zombies alive, hit-weighted; how; your self damage a second) under Hand of Weeping Black's lines, or None without
-    them (the plain model). `killed` (plain, Empowered) kills a second on one zombie (MECHB109); `pool` Life + ES."""
+    them (the plain model). `killed` (plain, Empowered) kills a second on one zombie (MECHB109); `pool` Life + ES;
+    `fight` the fight's seconds (flasks.fight_length): with none killed, the `limit` raises that build the zombies up are
+    charged over it (A67-369)."""
     import math as _m
 
     if not weeping_on(texts):
@@ -213,7 +216,9 @@ def weeping_zombies(texts: list[str], raises: float, limit: float, duration: flo
     k = max((killed or (0.0, 0.0))[1 if empowered else 0], 0.0)
     life = _m.inf if infinite else max(duration, 0.0)
     span = (1.0 / k if k > 1e-12 else _m.inf) if infinite else (life if k <= 1e-12 else (1 - _m.exp(-k * life)) / k)
-    if span == _m.inf:
+    if raises <= 0:  # (A67-369, AUDIT98 404z: no raise, no zombie, even when none would die)
+        count, made = 0.0, "no raise rate: no zombie raised, 0 (no flat rate)"
+    elif span == _m.inf:
         count, made = limit, f"none killed and none expire: all {limit:g} stand once raised (MEDIUM)"
     elif raises <= 0:
         count, made = 0.0, "no raise rate to replace the ones that die or expire: 0 kept (no flat rate)"
@@ -223,7 +228,12 @@ def weeping_zombies(texts: list[str], raises: float, limit: float, duration: flo
     weight = 1.0 + (max(empowered_more, 0.0) / 100 if empowered else 0.0)
     selfhit = sum(float(m.group(1)) for t in texts if (m := WEEPING_SELF_HIT.match(t.strip())))
     cost, lost = "", 0.0
-    if selfhit and raises > 0 and pool > 0 and span != _m.inf:
+    if selfhit and raises > 0 and pool > 0 and span == _m.inf and fight > 0:
+        # (A67-369) none killed: the `limit` raises that build them up, once a fight, still cost their self damage
+        lost = limit / fight * selfhit / 100 * pool
+        cost = (f"; each raise costs {selfhit:g}% of Life + ES as Physical damage ({limit:g} raises to build them up over "
+                f"a {fight:.0f} s fight: {lost:,.0f} a second, taken as a Physical degen in the defences)")
+    elif selfhit and raises > 0 and pool > 0 and span != _m.inf:
         needed = min(raises, limit / span)  # (at the limit a raise makes nothing: the player raises only to replace)
         lost = needed * selfhit / 100 * pool
         cost = (f"; each raise costs {selfhit:g}% of Life + ES as Physical damage ({needed:.3f} raises/s to hold them: "

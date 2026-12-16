@@ -8934,6 +8934,17 @@ class Assumptions:
                  models.MINION_BOSS_KILLS_STAT: build.minion_boss_kills,  # (MECHB87)
                  models.SIDE_PACT_STAT: build.side_pacts,  # (MECHB106)
                  models.FORCED_REVIVES_STAT: forced}
+        if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in line_texts) \
+                and {"Attack", "Bow"} <= set(skill_types_of(build.ctx, main.name)):  # (PARSE6: Spinehail's Sacrifices)
+            # (A67-368, AUDIT98 404z) the Bow uses at the main skill's share of the fight (main_time_share holds the cost
+            # cut: the paid key goes), not all fight; set here, before Unearth's / Cast on Minion Death's deaths read it
+            bow_shared = with_main_share(build, stats, main)
+            bow_stats = (models.at_main_share({**bow_shared, models.MAIN_PAID_KEY: None}, per_use=False)
+                         if bow_shared.get("_main_share") is not None else bow_shared)
+            bow_uses, bow_how = models.own_uses(main, bow_stats)
+            if bow_shared.get("_main_share") is not None:
+                bow_how += f" at the main skill's {number(bow_shared['_main_share']):.0%} share of the fight"
+            stats = {**stats, models.BOW_SACRIFICE_STAT: (bow_uses, bow_how)}
         if any(s.name == models.SACRIFICE for s in found):  # (MECH-B, MECHB19, A27-4: Sacrifice's corpses, the build's own
             # undead Reviving minion deaths, for models.corpse_supply's readers)
             stats = {**stats, models.SACRIFICE_CORPSES_STAT: models.sacrifice_corpses(found, main, stats)}
@@ -8985,9 +8996,6 @@ class Assumptions:
         distance = models.number(build.call("getConfig")["input"].get("enemyDistance")) or None
         power = models.boss_power(texts, stats, distance, bool(main and main.attack), main.name if main else "")
         stats = {**stats, "_boss_power": power}
-        if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in texts) \
-                and {"Attack", "Bow"} <= set(skill_types_of(build.ctx, main.name)):  # (PARSE6: Spinehail's Sacrifices)
-            stats = {**stats, models.BOW_SACRIFICE_STAT: models.own_uses(main, stats)}
         if any(conditions_mod.BUFF_EXPIRY.search(e["text"]) for e in source_lines):  # (MECHC35, RESEARCH29)
             stats = {**stats, "_buff_expiry": conditions_mod.buff_expiry([e["text"] for e in source_lines])}
         if (flame := models.flame_rules(texts)) is not None:  # (MECHC72: Pyromantic Pact's lines, models.FLAME_RULES)
@@ -24708,7 +24716,8 @@ class Assumptions:
         if p6_lines.weeping_on(z_texts):
             z_pool = sum(number(v) for v in build.call("stats", fields=["Life", "EnergyShield"]).values())
             weeping = p6_lines.weeping_zombies(z_texts, presses, number(summon.get("limit")), number(summon.get("duration")),
-                                               models.zombie_empowered_more(level), killed, z_pool)
+                                               models.zombie_empowered_more(level), killed, z_pool,
+                                               flasks_mod.fight_length(build)[0])  # (A67-369: the build-up raises' cost)
             if weeping is not None:
                 build.weeping_selfhit = (weeping[2], weeping[1])  # (models() gives it to PoB as a Physical degen)
                 return weeping[0], f"{weeping[1]} [presses: {why}]", "MEDIUM"

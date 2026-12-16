@@ -77,7 +77,7 @@ def test_spinehail_sacrifices_are_a_minion_kill_source():
     from builder.search import models
     src = inspect.getsource(models.minion_deaths)
     assert "BOW_SACRIFICE_STAT" in src and 'out["found"]' in src
-    assert "models.BOW_SACRIFICE_STAT: models.own_uses(main, stats)" in inspect.getsource(assumptions.Assumptions.models)
+    assert "models.BOW_SACRIFICE_STAT: (bow_uses, bow_how)" in inspect.getsource(assumptions.Assumptions.models)  # (A67-368)
     assert "p6_lines.spinehail_model(" in inspect.getsource(assumptions.Assumptions.models)
 
 
@@ -91,8 +91,13 @@ def test_hand_of_weeping_black_zombies():
     assert lost == pytest.approx(0.05 * 0.2 * 1000)  # the raises needed x 20% of Life + ES
     # more raises than needed: the cost counts only the ones that replace a dead zombie (limit / life = 0.1/s)
     assert p6.weeping_zombies(lines, 1.0, 10, 8, 50, (0.02, 0.01), 1000)[2] == pytest.approx(0.1 * 0.2 * 1000)
-    # none killed, none expire: the full limit
-    assert p6.weeping_zombies(lines, 0.0, 10, 8, 50, None)[0] == pytest.approx(15)
+    # none killed, none expire: the full limit once raised (A67-369: but no raise, no zombie)
+    assert p6.weeping_zombies(lines, 0.05, 10, 8, 50, None)[0] == pytest.approx(15)
+    assert p6.weeping_zombies(lines, 0.0, 10, 8, 50, None)[0] == 0
+    # (A67-369) none killed: the 10 build-up raises cost 20% of Life + ES each, over the fight
+    assert p6.weeping_zombies(lines, 0.05, 10, 8, 50, None, 1000, 100.0)[2] == pytest.approx(10 / 100 * 0.2 * 1000)
+    assert p6.weeping_zombies(lines, 0.05, 10, 8, 50, None, 1000)[2] == 0.0  # (no fight length read: not charged)
+    assert "flasks_mod.fight_length(build)[0]" in inspect.getsource(assumptions.Assumptions.zombies_alive)
     # killed but never raised again: 0 (no flat rate)
     assert p6.weeping_zombies(lines, 0.0, 10, 8, 50, (0.02, 0.01))[0] == 0
     # the free raise alone: PoB's Duration, one plain zombie a raise

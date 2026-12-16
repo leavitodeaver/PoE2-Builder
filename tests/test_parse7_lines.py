@@ -150,3 +150,15 @@ def test_deflect_hooks_and_ledger():
     assert "models.mark_activations(m, found, mark_stats" in src  # (Curtain Call's Stealth: the build's own Marks)
     assert ledger.model_entry(PER_DEFLECT).id == "parse7-model-armour-per-deflect"
     assert ledger.model_entry(LUCKY).id == "parse7-model-lucky-deflect-stealth"
+
+
+def test_spinehail_bow_uses_at_the_main_share_before_the_death_readers():
+    """A67-368 (AUDIT98 404z): Spinehail's Bow uses read at the main skill's share of the fight, set before Unearth's /
+    Cast on Minion Death's minion-death reads."""
+    src = inspect.getsource(assumptions.Assumptions.models)
+    at = src.index("models.BOW_SACRIFICE_STAT: (bow_uses, bow_how)")
+    assert at < src.index("models.REVIVING_DEATHS_STAT: models.minion_deaths(found, main, stats)")
+    assert at < src.index('if any(s.name == "Cast on Minion Death" for s in found)')
+    assert "models.own_uses(main, stats)}" not in src
+    shared = {"Speed": 2.0, "_main_share": 0.5, models.MAIN_PAID_KEY: None}
+    assert models.own_uses(None, models.at_main_share(shared, per_use=False))[0] == pytest.approx(1.0)
