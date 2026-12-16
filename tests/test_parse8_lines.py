@@ -288,3 +288,32 @@ def test_heart_of_the_well_pierce_feeds_the_clear_model():
     plain = objective.clear_estimate(base, 10_000.0)
     pierced = objective.clear_estimate({**base, "PierceCount": 0.4}, 10_000.0)
     assert pierced["targets"] > plain["targets"] and pierced["score"] > plain["score"]
+
+
+def test_per_jewel_socketed_lines_count_the_items_own_jewels():
+    # (PARSE9) Echo of Kalandra's "per <jewel> Socketed" lines: the jewels in the carrying item's own sockets
+    from builder.search import parse8_lines as p8
+
+    echo = ("Rarity: UNIQUE\nEcho of Kalandra\nPrimordial Blade\nSockets: J J\n"
+            "Gain 10% of Physical Damage as Extra Fire Damage per Ruby Socketed\n"
+            "Gain 10% of Physical Damage as Extra Cold Damage per Sapphire Socketed\n"
+            "Gain 10% of Physical Damage as each Damage Types per Diamond Socketed\n")
+    slots = {"Weapon 1": echo, "Weapon 1 Jewel Socket 1": "Rarity: RARE\nGlyph Eye\nRuby\n+5 to Strength",
+             "Weapon 1 Jewel Socket 2": "Rarity: MAGIC\nDiamond\n", "Helmet Jewel Socket 1": "Rarity: RARE\nX\nSapphire"}
+    mods, notes = p8.per_jewel_mods(slots)
+    got = {(m["name"], m["value"]) for m in mods}
+    assert got == {("PhysicalDamageGainAsFire", 10), ("PhysicalDamageGainAsFire", 10), ("PhysicalDamageGainAsCold", 10),
+                   ("PhysicalDamageGainAsLightning", 10), ("PhysicalDamageGainAsChaos", 10)}
+    assert len(mods) == 5 and all(m.get("modFlags") == ["Attack"] for m in mods)
+    assert len(notes) == 3 and notes[1]["value"] == "0"  # (the Helmet's Sapphire isn't in Echo's sockets)
+    assert p8.per_jewel_mods({"Weapon 1": "Rarity: RARE\nX\nY\n+5 to Strength"}) == ([], [])
+
+
+def test_ancestral_arbalest_places_all_ballistae_in_one_action():
+    # (PARSE9) the totems placed a second come in actions of the Totem Limit for a Ballista skill only
+    from builder.search import parse8_lines as p8
+
+    line = ["Place up to your Totem Limit when placing a Ballista Totem"]
+    assert math.isclose(p8.ballista_actions(line, {"SummonsTotem", "TotemsAreBallistae"}, 0.6, 3)[0], 0.2)
+    assert p8.ballista_actions(line, {"SummonsTotem"}, 0.6, 3) == (0.6, "")  # (not a Ballista)
+    assert p8.ballista_actions(["x"], {"TotemsAreBallistae"}, 0.6, 3) == (0.6, "")

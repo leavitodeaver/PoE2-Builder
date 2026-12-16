@@ -10324,6 +10324,9 @@ class Assumptions:
             p8_mods, p8_notes = parse8_lines.grasp_mods(
                 texts, found, main, skill_types_of(build.ctx, main.name) if main is not None else ())
             doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if any(parse8_lines.PER_JEWEL.match(t.strip()) for t in texts):  # (PARSE9: Echo of Kalandra's per-jewel lines)
+            p8_mods, p8_notes = parse8_lines.per_jewel_mods(build.call("equipped").get("slots") or {})
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
         if any(parse8_lines.FULL_LIFE_IGNITE.match(t.strip()) for t in texts):  # (PARSE9: Oro's always-Ignite)
             from builder.search import bosses as p9_bosses, conditions as p9_conditions
 
@@ -15102,6 +15105,13 @@ class Assumptions:
             kept = (getattr(build, "totem_placements", None) or {}).get(placing_name)
             if kept is not None and 0 <= models.number(kept) < per:
                 per = models.number(kept)
+            from builder.search import parse8_lines as p9_place  # (PARSE9: Ancestral Arbalest places all Ballistae)
+
+            per, p9_how = p9_place.ballista_actions(
+                texts, skill_types_of(build.ctx, placing_name), per,
+                max((s.totem_limit for s in own if s.name == placing_name), default=1.0))
+            if p9_how:
+                placing_parts.append(p9_how)
             seconds, whence = models.number(placing_row.get("totemPlacementTime")), "its placement time"
             if seconds <= 0 and placing_used > 0:
                 seconds, whence = placing_used, "the placement time PoB reads on the skills it uses"

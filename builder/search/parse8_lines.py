@@ -293,3 +293,90 @@ def scale_boost_mods(mods: list[dict], notes: list[dict], effect: float, how: st
     return scaled, notes + [{"label": "Ashcaller: Ancestral Boost effect per Spirit of Ngamahu*", "value": f"x{k:.2f}",
                              "basis": how + " (PoB reads none of it)", "confidence": "MEDIUM-LOW",
                              "play": "Keep casting Boosted Fire Spells at the boss to hold the Spirits: without them x1.00"}]
+
+
+# --- "Gain N% of Physical Damage as Extra <Element> Damage per <Jewel> Socketed" (PARSE9; Echo of Kalandra, items-17) ----
+# Stats local_physical_damage_%_to_gain_as_{fire_per_ruby,cold_per_sapphire,lightning_per_emerald,each_type_per_diamond}_
+# jewel (game-27404403 stat_descriptions 19704-19752): LOCAL, the carrying weapon's own Hits. Carriers: Echo of Kalandra's
+# IterExsilium*PerXJewel (10%) and the UniqueDamageGainedAs*PerSocketed*1 rows ((10-15)% / (2-5)%; their item UNVERIFIED,
+# ITEMS21). PoB 1.0 reads none (no ModParser rule for "per <jewel> Socketed", checked by ITEMS21's grep). The count: the
+# jewels of that base in the carrying item's OWN jewel sockets ("<slot> Jewel Socket N", JEWEL1's item_sockets), read
+# from PoB's equipped items (bridge.equipped), so an imported or probe build counts too. Mods: PoB's
+# PhysicalDamageGainAs<Type> BASE x count, Attack-scoped (the weapon's Hits; Echo is main-hand only, two-handed).
+# "each Damage Types" (the Diamond): Fire, Cold, Lightning and Chaos in the headline; Physical too is the row (UNVERIFIED:
+# the text names no list; Physical-as-extra-Physical exists in 1.0, e.g. "Gain N% of Damage as Extra Physical Damage").
+# Not seen by a jewel what-if until the next resolve (the mods are the resolve's): the jewel trial doesn't yet prefer a
+# base for these lines (an UNDERCOUNT in choice, named). No jewel of that base socketed: 0, said.
+PER_JEWEL = re.compile(r"^Gain (\d+(?:\.\d+)?)% of Physical Damage as (?:Extra (Fire|Cold|Lightning) Damage|each Damage "
+                       r"Types?) per (Ruby|Sapphire|Emerald|Diamond) Socketed$", re.I)
+JEWEL_SOCKET_SLOT = re.compile(r"^(.+) Jewel Socket \d+$")
+EACH_DAMAGE_TYPE = ("Fire", "Cold", "Lightning", "Chaos")
+PER_JEWEL_TAG = "PerJewelSocketed10"
+
+
+def _plain(line: str) -> str:
+    return re.sub(r"^(?:\{[^}]*\})*", "", line or "").strip()
+
+
+def socketed_bases(slots: dict) -> dict[str, list[str]]:
+    """{carrying slot: [jewel base per filled socket]} from PoB's equipped items (bridge.equipped's slots)."""
+    found: dict[str, list[str]] = {}
+    for slot, raw in (slots or {}).items():
+        m = JEWEL_SOCKET_SLOT.match(slot)
+        if not m:
+            continue
+        head = [_plain(x) for x in str(raw).split("\n")[:4]]
+        base = next((b for b in ("Ruby", "Sapphire", "Emerald", "Diamond") if b in head), None)
+        if base:
+            found.setdefault(m.group(1), []).append(base)
+    return found
+
+
+def per_jewel_mods(slots: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the per-<jewel>-Socketed lines on any equipped item (the note above)."""
+    from builder.search import models
+
+    jewels = socketed_bases(slots)
+    mods, notes = [], []
+    for slot, raw in (slots or {}).items():
+        if JEWEL_SOCKET_SLOT.match(slot):
+            continue
+        for line in str(raw).split("\n"):
+            m = PER_JEWEL.match(_plain(line))
+            if not m:
+                continue
+            pct, element, jewel = float(m.group(1)), m.group(2), m.group(3).capitalize()
+            count = sum(1 for b in jewels.get(slot, []) if b == jewel)
+            types = (element.capitalize(),) if element else EACH_DAMAGE_TYPE
+            value = pct * count
+            notes.append({"label": f"{slot}: Physical gained as extra per {jewel} Socketed*", "confidence": "MEDIUM",
+                          "value": f"+{value:g}% as {', '.join(types)}" if value else "0",
+                          "basis": (f"{pct:g}% x {count} {jewel} jewel(s) in this item's own sockets"
+                                    + ("" if count else f" (no {jewel} socketed: 0)")
+                                    + ("; 'each Damage Types' read as Fire / Cold / Lightning / Chaos (row: Physical "
+                                       "too, UNVERIFIED)" if not element else "") + "; PoB reads none of it"),
+                          "play": f"Socket {jewel} jewels in this item: without them +0%; with each +{pct:g}%"})
+            if value > 0:
+                mods += [models.raw_mod(f"PhysicalDamageGainAs{t}", "BASE", value, tag=PER_JEWEL_TAG,
+                                        mod_flags=["Attack"]) for t in types]
+    return mods, notes
+
+
+# --- Ancestral Arbalest: "Place up to your Totem Limit when placing a Ballista Totem" (PARSE9) -------------------------
+# Mod UniquePlaceAllTotems1 (game-27404403; ITEMS6's Ancestral Arbalest, offered). PoB 1.0 reads nothing (no ModParser /
+# ModCache rule; PoB already scores every Ballista up at its limit, CalcOffence activeTotems), so the line moves only the
+# player's time: Assumptions.main_totem_placing charges each totem placed x its placement time (TIME5). With the line one
+# placement of a Ballista skill (SkillType TotemsAreBallistae: Artillery / Siege Ballista in the 1.0 overlay) puts down
+# up to the limit, so the totems placed a second are placed in actions of `limit`: the time / limit (they expire together,
+# being placed together; MEDIUM: the boss killing one re-placed alone would cost a whole action, not counted).
+PLACE_ALL_BALLISTAE = re.compile(r"^Place up to your Totem Limit when placing a Ballista Totem$", re.I)
+BALLISTA_TYPE = "TotemsAreBallistae"
+
+
+def ballista_actions(lines, types, placed: float, limit: float) -> tuple[float, str]:
+    """(placement actions a second, how) for `placed` totems a second of a skill with these `types` and Totem `limit`."""
+    if not any(PLACE_ALL_BALLISTAE.match((t or "").strip()) for t in lines) or BALLISTA_TYPE not in set(types or ()):
+        return placed, ""
+    n = max(number(limit), 1.0)
+    return placed / n, (f"Ancestral Arbalest places all {n:g} Ballistae at once: {placed:.3f} totems a second in "
+                        f"{placed / n:.3f} placements")
