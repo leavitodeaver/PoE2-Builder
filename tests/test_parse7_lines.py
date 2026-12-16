@@ -178,3 +178,32 @@ def test_leviathan_jumps_and_loss_cadence():
     mods, notes = parse5_lines.leviathan_model([endurance], 0.1, "e", 0.3, "s")
     assert mods[0]["scale"] == pytest.approx(4 * jump, abs=1e-3)
     assert '_light_stuns_raised(lv_read, "defence")' in inspect.getsource(assumptions.Assumptions.models)
+
+
+# --- Shattered Moon (parse7_lines.blood_moon_model) --------------------------------------------------------------------
+MOON = "Trigger Blood Moon Crystals on Hitting a Bleeding and Frozen target"
+
+
+def test_blood_moon_reach_one_of_four_fragments():
+    assert parse7_lines.blood_moon_reach(1.5) == pytest.approx(1.0)  # 2.5 m covers the whole ring
+    one = (1.0 ** 2 - 0.4 ** 2) / (2.5 ** 2 - 0.4 ** 2)
+    assert parse7_lines.blood_moon_reach(0.0) == pytest.approx(1 - (1 - one) ** 4)
+
+
+def test_blood_moon_model_rate_damage_and_zero_cases():
+    dps, notes = parse7_lines.blood_moon_model(1.0, 1.0, 0.5, 100.0, 8.0, 1.5)
+    uses = models.cooldown_trigger_rate(1.0, 0.5, 0.33)
+    assert dps == pytest.approx(uses * 1.0 * 0.09 * 100 * 7.0)  # remaining 8 - 1/1 s
+    assert "Row" in notes[0]["basis"]
+    armoured = parse7_lines.blood_moon_model(1.0, 1.0, 0.5, 100.0, 8.0, 1.5, armour=1e9)[0]
+    assert armoured == pytest.approx(dps * 0.25)  # the 75% cap
+    for args in ((0.0, 1, 1, 100, 8, 1), (1, 0.0, 1, 100, 8, 1), (1, 1, 0.0, 100, 8, 1), (1, 1, 1, 0.0, 8, 1)):
+        assert parse7_lines.blood_moon_model(*args)[0] == 0.0
+
+
+def test_blood_moon_hook_and_ledger():
+    from builder import ledger
+
+    assert "p7_moon.blood_moon_crystals(build, stats, main)" in inspect.getsource(assumptions.Assumptions.models)
+    assert ledger.model_entry(MOON).id == "parse7-model-blood-moon-crystals"
+    assert parse7_lines.BLOOD_MOON.match("Trigger Bloodmoon Crystals on Hitting a Bleeding and Frozen enemy")

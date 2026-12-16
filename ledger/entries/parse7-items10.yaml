@@ -76,3 +76,22 @@
   sources: ["builder/search/parse7_lines.py", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua (deflectChance)"]
   test_in_game: "Wearing Fidelio, Deflect chance shows higher for 4 s after Stealth from Curtain Call breaks."
   status: proposed
+
+- id: parse7-model-blood-moon-crystals
+  title: '"Trigger Blood Moon Crystals on Hitting a Bleeding and Frozen target" (Shattered Moon; parse7_lines.blood_moon_model)'
+  kind: pob_gap
+  model: blood_moon_crystals
+  match: '^Trigger Blood ?Moon Crystals on Hitting a Bleeding and Frozen (?:target|enemy)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Mod UniqueSkillBloodMoonCrystals1; the wand grants Bloodmoon Crystals (TriggeredBloodMoonCrystalPlayer), whose damage
+    stat (90/1000 of the remaining Bleed damage at level 20) PoB maps to nothing: 0 before. Modelled as Haemocrystals:
+    uses = the main skill's hits (at its share) x Bleeding share x Frozen share (independent; row: always together), at
+    most one per 0.33 s; one Fragment of 4 can hit the boss, when any lands within 1 m + its hit radius over the
+    0.4-2.5 m ring; each 9% of the Bleed DPS x its remaining duration, x generic Damage / Physical / Fragment lines, less
+    the boss's Armour (cap 75%). MEDIUM. Real PoB POE2T29769 (Frostbolt, Frozen forced 0.5): +2.1 DPS, objective 229.26
+    -> 231.40 -> 229.26; at the build's own Freeze (~0): 0.
+  sources: ["builder/search/parse7_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/other.lua (TriggeredBloodMoonCrystalPlayer)"]
+  test_in_game: "Hit a Bleeding, Frozen boss with Shattered Moon: blood Fragments burst around it every 0.33 s at most."
+  status: proposed

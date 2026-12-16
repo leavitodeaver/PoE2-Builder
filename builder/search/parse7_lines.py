@@ -212,3 +212,110 @@ def lucky_deflect_stealth(texts: list[str], chance: float, rating: float, entrie
                   f"second: {how}); Lucky then, PoB's {chance:.1f}% otherwise: given as +{added:,.0f} Deflection Rating "
                   "(PoB's own formula); other Stealth sources not read (an UNDERCOUNT)"),
         "play": f"without Mark Activations Deflect {chance:.1f}%; with them {target:.1f}%"}]
+
+
+# --- Shattered Moon (1.0 unique wand), "Trigger Blood Moon Crystals on Hitting a Bleeding and Frozen target" ----------
+# Mod UniqueSkillBloodMoonCrystals1 (trigger_blood_moon_crystals_on_hitting_bleeding_frozen_enemy); the wand also has
+# "Grants Skill: Level (1-20) Bloodmoon Crystals" (TriggeredBloodMoonCrystalPlayer; the line spells it "Blood Moon").
+# The skill (PoB 1.0 overlay Skills/other.lua): "Fires explosive blood-filled Fragments which deal Physical Damage in an
+# Area based on a percentage of the expected Damage of the Bleeding on the target. Cannot inflict Bleeding."; 4
+# fragments a use, fired 0.4-2.5 m (skill_fragment_min / max_firing_distance 4 / 25), radius 1 m, detonating after 1.5 s;
+# cooldown 0.33 s (3 stored uses, which only buffer bursts); its damage stat triggered_blood_moon_crystals_physical_
+# damage_equal_to_x_permilliage_of_remaining_bleed_damage, 71 at level 1 + 1 a level (90 at 20; items roll to level 20,
+# the user's 8 Dec rule). PoB maps no damage to that stat (checked: no use in PoB's SkillStatMap / Modules or the
+# overlay), so the group scores 0 (r10_models10's FRAGMENT_SKILLS_NO_POB note, from PoB 0.23.1, says it has no row; the
+# 1.0 overlay has one, still without damage). Modelled as Haemocrystals (models.haemocrystals_model, COV72 / COV74), whose
+# crystals deal "8% of the remaining Bleed damage" the same way:
+# - uses a second: the main skill's hits (at its share of the fight) on the boss while it is Bleeding AND Frozen (the
+#   Bleeding box's model, conditions.ailment_uptime; the Frozen box's, build.ailment_uptimes; taken as independent,
+#   MEDIUM; row: the smaller share, as if they always overlap), at most one per 0.33 s (models.cooldown_trigger_rate);
+# - "only one [Fragment] can damage a single enemy" (KeywordPopups Fragment; r10_models10): one hit a use, when any of
+#   the 4 lands within 1 m (x your Area) + the boss's hit radius of it: 1 - (1 - reach)^4, each uniform over the
+#   0.4-2.5 m ring (MEDIUM);
+# - each hit 90 / 1000 of the Bleed's remaining damage: PoB's Bleed DPS of the main skill x (its duration - the time
+#   since the last hit refreshed it, min(duration, 1 / hits)) (Haemocrystals' reading), x your generic Damage / Physical
+#   and Fragment Skill modifiers (R95-4, as Haemocrystals: Spell-flagged lines not read, lower), less the boss's Armour
+#   (a Physical Hit, at most 75%). Side skills' hits not counted (lower).
+BLOOD_MOON = re.compile(r"^Trigger Blood ?Moon Crystals on Hitting a Bleeding and Frozen (?:target|enemy)$", re.I)
+BLOOD_MOON_PERMILLE = 90.0  # level 20 (71 at level 1, +1 a level)
+BLOOD_MOON_COOLDOWN = 0.33
+BLOOD_MOON_FRAGMENTS = 4
+BLOOD_MOON_RADIUS = 1.0  # active_skill_base_area_of_effect_radius 10
+BLOOD_MOON_RING = (0.4, 2.5)  # skill_fragment_min / max_firing_distance 4 / 25
+BLOOD_MOON_FUSE = 1.5  # base_skill_detonation_time 1500
+BLOOD_MOON_ARMOUR_CAP = 0.75
+
+
+def blood_moon_reach(boss_radius: float, area_inc: float = 0.0) -> float:
+    """The share of a use with at least one of its 4 Fragments within reach of the boss (see above)."""
+    radius = BLOOD_MOON_RADIUS * math.sqrt(max(1 + area_inc / 100, 0.0)) + max(boss_radius, 0.0)
+    lo, hi = BLOOD_MOON_RING
+    one = min(1.0, max(0.0, (min(radius, hi) ** 2 - lo ** 2) / (hi ** 2 - lo ** 2))) if radius > lo else 0.0
+    return 1 - (1 - one) ** BLOOD_MOON_FRAGMENTS
+
+
+def blood_moon_model(hits: float, bleeding: float, frozen: float, bleed_dps: float, duration: float,
+                     boss_radius: float, *, scale: float = 1.0, area_inc: float = 0.0, armour: float = 0.0,
+                     scale_how: str = "") -> tuple[float, list[dict]]:
+    """(added DPS, notes): `hits` the main skill's hits a second at its share of the fight, `bleeding` / `frozen` the
+    boss's shares, `bleed_dps` the main skill's Bleed DPS (PoB), `duration` the Bleed's (s)."""
+    from builder.search.models import cooldown_trigger_rate
+
+    label = "Shattered Moon: Bloodmoon Crystals on the Bleeding and Frozen boss*"
+    both = min(max(bleeding, 0.0), 1.0) * min(max(frozen, 0.0), 1.0)
+    if hits <= 0 or both <= 0 or bleed_dps <= 0 or duration <= 0:
+        why = ("no hit" if hits <= 0 else "no Bleed DPS to take a share of" if bleed_dps <= 0 or duration <= 0
+               else f"the boss is never both Bleeding ({bleeding:.0%}) and Frozen ({frozen:.0%})")
+        return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM", "basis": f"{why}: no Crystals, 0",
+                      "play": "Bleed and Freeze the boss, then hit it, to fire Bloodmoon Crystals"}]
+    uses = cooldown_trigger_rate(hits, both, BLOOD_MOON_COOLDOWN)
+    upper = cooldown_trigger_rate(hits, min(bleeding, frozen), BLOOD_MOON_COOLDOWN)
+    reach = blood_moon_reach(boss_radius, area_inc)
+    remaining = max(duration - min(duration, 1.0 / hits), 0.0)
+    raw = BLOOD_MOON_PERMILLE / 1000 * bleed_dps * remaining * max(scale, 0.0)
+    cut = min(armour / (armour + 10 * raw), BLOOD_MOON_ARMOUR_CAP) if armour > 0 and raw > 0 else 0.0
+    each = raw * (1 - cut)
+    dps = uses * reach * each
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM",
+                  "basis": (f"{hits:.2f} hits a second on the boss, {both:.0%} of them while it is Bleeding "
+                            f"({bleeding:.0%}) and Frozen ({frozen:.0%}) (taken as independent), at most one use per "
+                            f"{BLOOD_MOON_COOLDOWN:g} s: {uses:.3f} uses a second; {reach:.0%} with a Fragment within "
+                            f"reach (only one can hit the boss); each {BLOOD_MOON_PERMILLE:g}/1000 of the Bleed's "
+                            f"remaining {bleed_dps:,.0f} x {remaining:.2f} s, x{scale:.2f} ({scale_how or 'no modifiers read'}),"
+                            f" less {cut:.0%} to the boss's Armour = {each:,.0f}. Row: Bleeding and Frozen always "
+                            f"together: {upper * reach * each:,.1f} DPS. PoB maps no damage to the skill (0 before); "
+                            "side skills' hits and Spell-flagged modifiers not read (lower)"),
+                  "play": (f"Keep the boss Bleeding and Frozen and hit it: without it +0; with it +{dps:,.1f} DPS")}]
+
+
+def blood_moon_crystals(build, stats: dict, main) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for BLOOD_MOON from the build (the gatherer of blood_moon_model's inputs)."""
+    from builder.search import assumptions, bosses, conditions, models, r10_models10
+
+    sums = ["ModSum:INC:Damage", "ModSum:INC:PhysicalDamage", "ModSum:MORE:Damage", "ModSum:MORE:PhysicalDamage",
+            "ModSum:INC:AreaOfEffect"]
+    got = build.call("stats", fields=["Speed", "HitChance", "BleedDuration", "BleedDPS", "BleedChancePerHit",
+                                      "PhysicalHitAverage"] + sums)
+    shared = assumptions.with_main_share(build, got, main)
+    hits = (models.number(models.at_main_share(shared, per_use=False).get("Speed"))
+            * (models.number(got.get("HitChance")) or 100.0) / 100.0)
+    bleeding = conditions.ailment_uptime(shared, "Bleed")
+    frozen = models.ailment_up_of(build)[0].get("Freeze", 0.0)
+    duration = models.number(got.get("BleedDuration")) or conditions.AILMENT_DURATION["Bleed"]
+    texts = [line["text"] for line in (build.call("sourceLines").get("lines") or [])]
+    frag = r10_models10.fragment_sums(texts)
+    inc = (models.number(got.get("ModSum:INC:Damage")) + models.number(got.get("ModSum:INC:PhysicalDamage"))
+           + models.haemo_flagged_inc(texts)[0] + frag["damage"])
+    more = models.number(got.get("ModSum:MORE:Damage")) + models.number(got.get("ModSum:MORE:PhysicalDamage"))
+    scale = max(1 + inc / 100, 0.0) * max(1 + more / 100, 0.0)
+    area = (models.number(got.get("ModSum:INC:AreaOfEffect")) + frag["area"]
+            + frag["area_per_s"] * BLOOD_MOON_FUSE * max(1 + frag["fuse"] / 100, 0.0))
+    config = build.call("getConfig")["input"]
+    armour = (models.number(config.get("enemyArmour"))
+              or models.number(bosses.defence_vars(bosses.of(stats).name)["enemyArmour"]))
+    if config.get("conditionEnemyArmourBroken"):
+        broken = models.number(config.get("multiplierArmourBreak"))
+        armour = max(armour - broken, 0.0) if broken >= 1 else 0.0
+    return blood_moon_model(hits, bleeding, frozen, models.number(got.get("BleedDPS")), duration,
+                            bosses.hit_radius(stats)[0], scale=scale, area_inc=area, armour=armour,
+                            scale_how=f"+{inc:g}% increased, +{more:g}% more Damage / Physical")

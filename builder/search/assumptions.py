@@ -13883,6 +13883,13 @@ class Assumptions:
             hc_dps, hc_notes = haemocrystals_crystals(build, stats, forbidden)
             hand_mods += [models.added_input("Haemocrystals", hc_dps)] if hc_dps > 0 else []
             hand_notes += hc_notes
+        from builder.search import parse7_lines as p7_moon  # (PARSE7: Shattered Moon)
+
+        if main is not None and any(p7_moon.BLOOD_MOON.match(e["text"].strip()) for e in source_lines):
+            # (PARSE7: Shattered Moon's Bloodmoon Crystals on the Bleeding and Frozen boss; PoB maps no damage to it)
+            bm_dps, bm_notes = p7_moon.blood_moon_crystals(build, stats, main)
+            hand_mods += [models.added_input("BloodmoonCrystals", bm_dps)] if bm_dps > 0 else []
+            hand_notes += bm_notes
         if main is not None and main.name == models.CONCOCTION:
             # (COV73: Explosive Concoction's Mini Flask at the Ignited boss; PoB has no Mini Flask set: 0)
             mf_dps, mf_notes, mf_factor = concoction_mini_flask(build)
