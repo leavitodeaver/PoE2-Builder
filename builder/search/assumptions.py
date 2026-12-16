@@ -9347,7 +9347,8 @@ class Assumptions:
             build.boosted_share = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
             r10b_mods, r10b_notes = r10_models10.boosted_mods(line_texts, main.name, *build.boosted_share)
             stat_mods, stat_notes = stat_mods + r10b_mods, stat_notes + r10b_notes
-        if main is not None and r10_models10.readied_lines(line_texts):  # (R10 MODEL13: 1.0 Readied / Ready Stance lines)
+        mr4cs_sup = mechr1.cleaving_supported(build, r10_models10.READY_ENTERS)  # (MECHR4: the Cleaving Stance support)
+        if main is not None and (r10_models10.readied_lines(line_texts) or mr4cs_sup):  # (R10 MODEL13: Readied lines)
             from builder.preview import buried as r10rd_buried
 
             r10rd_enter = {n: r10rd_buried._uses(build, main, stats, n)[:2]
@@ -9356,6 +9357,9 @@ class Assumptions:
                 ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])}
             r10rd_u = number(models.at_main_share(stats).get("Speed"))
             r10rd_r, r10rd_used, r10rd_how = r10_models10.readied_share(main.name, r10rd_u, r10rd_enter)
+            # (MECHR4: Cleaving Stance on the uses from a supported skill's stance; Blood-/Sand-Ingrained uses aren't)
+            mr4cs_mods, mr4cs_notes = mechr1.cleaving_stance_mods(main.name, r10rd_u, r10rd_r, r10rd_enter, mr4cs_sup)
+            stat_mods, stat_notes = stat_mods + mr4cs_mods, stat_notes + mr4cs_notes
             # (MECHR1: Blood-Soaked uses count as from Blood Stance, so as from Ready Stance: mechr1.blood_soaked_share)
             mr1bs_r, _, mr1bs_how = mechr1.blood_soaked_share(  # (MECHR2: Sand-Ingrained too; Wind Blades a round behind)
                 line_texts, main.name, r10rd_r, number(getattr(build, "blood_harvest", 0.0)), r10rd_u,

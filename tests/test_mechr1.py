@@ -1016,3 +1016,26 @@ def test_two_one_hand_swords_grant_parry_to_the_parry_plan(monkeypatch):
     assert plan.box > 0 and "Parry the boss's telegraphed hits" in plan.how and "Parried 3 s" in plan.how
     assert models.parry_sourced([strike], stats) and not models.parry_sourced([strike], {})
     assert models.parry_plan([strike], {"Speed": 1.0, "HitChance": 100}, True).box == 0.0
+
+
+def test_cleaving_stance_reads_the_main_uses_from_a_supported_stance():
+    class B:
+        def groups(self):
+            return [{"gems": [{"name": "Sand Scour"}, {"name": "Cleaving Stance"}]},
+                    {"gems": [{"name": "Bloodied Blade"}]},
+                    {"enabled": False, "gems": [{"name": "Gladiator's Prowess"}, {"name": "Cleaving Stance"}]}]
+
+    sup = mechr1.cleaving_supported(B(), ("Bloodied Blade", "Sand Scour", "Gladiator's Prowess"))
+    assert sup == {"Sand Scour"}
+    # another main: half its uses Readied, a quarter of the entries from the supported Sand Scour
+    mods, notes = mechr1.cleaving_stance_mods("Cleave", 2.0, 0.5, {"Sand Scour": (0.25, ""), "Bloodied Blade": (0.75, "")},
+                                              sup)
+    assert len(mods) == 1 and notes and "+3.1% Area" in notes[0]["value"]
+    # the supported entering skill as the main: each use from its own stance
+    _, notes = mechr1.cleaving_stance_mods("Sand Scour", 1.0, 1.0, {}, sup)
+    assert "+25.0% Area" in notes[0]["value"]
+    # the main enters it itself but unsupported, a supported other skill shares the entries
+    _, notes = mechr1.cleaving_stance_mods("Bloodied Blade", 1.0, 1.0, {"Sand Scour": (1.0, "")}, sup)
+    assert "+12.5% Area" in notes[0]["value"]
+    assert mechr1.cleaving_stance_mods("Cleave", 2.0, 0.5, {}, set()) == ([], [])
+    assert mechr1.cleaving_stance_mods("Cleave", 2.0, 0.0, {"Sand Scour": (1.0, "")}, sup)[0] == []

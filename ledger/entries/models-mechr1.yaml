@@ -524,3 +524,24 @@
     Test: test_mechr1 test_two_one_hand_swords_grant_parry_to_the_parry_plan.
   sources: ["builder/search/mechr1.py (sword_parry)", "builder/search/models.py (parry_plan, parry_sourced)", "builder/search/conditions.py (parried_seconds)"]
   status: proposed
+
+- id: model-mechr4-cleaving-stance
+  title: "1.0 Cleaving Stance (\"Skills used from Supported Ready Stance have 25% increased Area of Effect\"): the main skill's uses from a supported skill's Ready Stance"
+  kind: model
+  model: cleaving_stance_mods
+  stats: [support_next_skill_used_from_readied_gains_area_of_effect_+%]
+  skill: [Cleaving Stance]
+  confidence: MEDIUM
+  notes: >-
+    Overlay game-27404403 sup_dex.lua SupportWideStancePlayer: constant 25, requireSkillTypes ReadiedStance /
+    EntersReadiedStance. PoB maps the stat to nothing (checked: grep of the overlay outside Data/Skills and of builder /
+    engine / ledger, 16 Dec), so it counted 0 (an UNDERCOUNT). Ready Stance (ReadiedStancePlayer) is hidden and entered
+    by holding a skill typed EntersReadiedStance, so the support sits on Bloodied Blade, Sand Scour or Gladiator's
+    Prowess. Share = r10_models10.readied_share's r x (supported entries / all entries a second; the main's own uses
+    are its entries when it enters the stance itself); "N% increased Area of Effect" on the main at N x share.
+    Blood-Soaked / Sand-Ingrained uses (mechr1.blood_soaked_share) are not from a supported stance and are not read.
+    The Readied tree lines, Saw Blade's implicit (READIED_PLAIN area) and Elysium's "Gain Sand-Ingrained after using a
+    Skill from Ready Stance" (mechr1.SAND_AFTER_READY) were already read: not changed. Test: test_mechr1
+    test_cleaving_stance_reads_the_main_uses_from_a_supported_stance.
+  sources: ["builder/search/mechr1.py (cleaving_supported, cleaving_stance_mods)", "builder/search/assumptions.py (Readied block)"]
+  status: proposed

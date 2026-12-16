@@ -1200,3 +1200,63 @@ def sword_parry(build, texts) -> tuple[dict, str]:
         return {}, ""
     seconds = models.raised_parried_base(list(texts or ()))[0]
     return {SWORD_PARRY_KEY: seconds}, f"two One Hand Swords grant Parry (1.0 CharacterMeleeSkills): Parried {seconds:g} s"
+
+
+# --- Cleaving Stance (MECHR4 row a, from GEMR5; an UNDERCOUNT before: nothing read it) -------------------------------
+# 1.0 support SupportWideStancePlayer "Cleaving Stance" (overlay game-27404403 Data/Skills/sup_dex.lua; requireSkillTypes
+# ReadiedStance / EntersReadiedStance): constant stat support_next_skill_used_from_readied_gains_area_of_effect_+% 25,
+# "Skills used from Supported Ready Stance have 25% increased Area of Effect" (gem_stat_descriptions). PoB maps the stat
+# to nothing (checked: grep of the overlay outside Data/Skills and of builder / engine / ledger, 16 Dec: no reader), so
+# it counted 0. Ready Stance itself (ReadiedStancePlayer) is hidden: it is entered by holding a skill typed
+# EntersReadiedStance (r10_models10.READY_ENTERS), so the support sits on one of those. Read: the main skill's uses made
+# from a stance a SUPPORTED skill entered, r10_models10.readied_share's r split by the entries' sources:
+#   share = r x (supported entries a second / all entries a second), where the main's own uses count as its entries when
+#   it enters the stance itself (readied_share's "each use ends in it");
+#   then "N% increased Area of Effect" on the main skill at N x share (models.line, linear over its uses, as MODEL13's
+#   Readied area line). Area moves DPS where PoB's calc reads the skill's area; elsewhere x1.000 (said in the note).
+# One gem in the family, one value (checked: gemFamily CleavingStance on the 1.0 overlay has this one gem, constant 25).
+CLEAVING_STANCE = "Cleaving Stance"
+CLEAVING_STAT = "support_next_skill_used_from_readied_gains_area_of_effect_+%"
+CLEAVING_AREA = 25.0
+
+
+def cleaving_supported(build, enters) -> set[str]:
+    """The entering skills sharing an enabled group with an enabled Cleaving Stance."""
+    out: set[str] = set()
+    for g in (build.groups() if hasattr(build, "groups") else ()):
+        if g.get("enabled") is False:
+            continue
+        names = {x.get("name") for x in g.get("gems") or [] if x.get("enabled", True)}
+        if CLEAVING_STANCE in names:
+            out |= names & set(enters)
+    return out
+
+
+def cleaving_stance_mods(main_name: str | None, main_uses: float, r: float, entering: dict[str, tuple[float, str]],
+                         supported: set[str], area: float = CLEAVING_AREA) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Cleaving Stance's area on the main skill's uses made from a supported Ready Stance (comment above).
+    `entering` {other entering skill: (uses a second, how)}; `r` readied_share's share for the main skill."""
+    from builder.search import r10_models10
+    from builder.search.models import line
+
+    if not supported or not main_name:
+        return [], []
+    u = max(float(main_uses or 0.0), 0.0)
+    ent = {n: max(float(v or 0.0), 0.0) for n, (v, _) in (entering or {}).items()}
+    if main_name in r10_models10.READY_ENTERS:
+        ent[main_name] = u
+    total = sum(ent.values())
+    sup = sum(v for n, v in ent.items() if n in supported)
+    share = max(0.0, min(1.0, r)) * (sup / total if total > 0 else 0.0)
+    mods = [line("1% increased Area of Effect", area * share, skill=main_name)] if share > 0 else []
+    note = {"label": "Cleaving Stance (1.0 support)*",
+            "value": (f"{area * share:+.1f}% Area of Effect on {main_name} ({area:g}% x {share:.0%} of its uses from a "
+                      f"supported Ready Stance)"),
+            "confidence": "MEDIUM",
+            "basis": (f"supported: {', '.join(sorted(supported))}; {sup:.2f} of {total:.2f} Ready Stance entries/s; "
+                      f"{r:.0%} of the main's uses Readied (r10_models10.readied_share). 1.0 sup_dex.lua "
+                      f"SupportWideStancePlayer {CLEAVING_STAT} {area:g}; PoB maps it to nothing. Area moves DPS only "
+                      f"where PoB reads the skill's area"),
+            "play": (f"Hold {', '.join(sorted(supported))} after it ends, then use {main_name} from the stance. "
+                     f"Without it: +0%; with it: {area * share:+.1f}% Area of Effect.")}
+    return mods, [note]
