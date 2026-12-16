@@ -1011,6 +1011,8 @@ def get_result(name: str) -> dict:
             "augments": payload["augment_prices"], "gems": payload["gem_prices"], "league": payload["league"],
             "rare_model": payload["rare_model"], "materials": payload["craft_prices"],
             "unique_versions": unique_versions.load(payload["league"])}, trade.stats(offline=True))
+        from builder.report import budget_verdict
+        budget_verdict.settle(result)  # (ITEMS22, AUDIT99 A67-360: the reloaded result's Budget verdict, today's labels)
         result["checklist"] = checklist(result)
     return result
 

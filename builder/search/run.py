@@ -1735,7 +1735,10 @@ class Run:
                 gear["confidence"] = self.ctx.rare_model.confidence(slot)  # labels follow the price model
         for check in checks:
             if check["label"] == "Budget":
-                low = [g["name"] for g in final["gear"].values() if g["confidence"] in ("low", "unknown")]
+                # (ITEMS22, AUDIT99 A67-379) every low-confidence label, "estimate (LOW)" / "low (...)" included
+                from builder.report.budget_verdict import low_names
+
+                low = low_names(final["gear"])
                 check.update(delivered=f"{spent:.2f} divine", ok=spent <= budget + 1e-9,
                              note="poe.ninja prices" + (f"; low-confidence: {', '.join(low)}" if low else "")
                              + (f"; your own items not counted: {', '.join(o['name'] for o in owned)}" if owned else ""))
@@ -1930,6 +1933,8 @@ class Run:
         })
         result["shopping"] = shopping_list(result, self.ctx.data, self.report_prices(), TradeClient().stats(offline=True),
                                            self.variant)
+        from builder.report import budget_verdict
+        budget_verdict.settle(result)  # (ITEMS22, AUDIT99 A67-360: within budget only on guessed prices = a warning)
         result["checklist"] = checklist(result)
         return result
 
