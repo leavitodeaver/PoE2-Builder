@@ -216,3 +216,21 @@ def test_imminent_doom_expiry_rate(monkeypatch):
     aura = models.CurseUse("Despair", share=1.0, how="Blasphemy: aura", by_hand=False)
     mods, notes, out = r10_gemr1.imminent_doom_model(skills, [aura], {2})
     assert out == set() and next(m["value"] for m in mods if m["key"] == "triggerRate") == 0
+
+
+def test_from_the_icy_brink_reads_the_real_1_0_ids():
+    # (R10 GEMR1) the overlay's SupportCrazedMinionsTwoPlayer ids, not only the preview's provisional gemb1_* ones
+    from builder.search import models
+    from builder.search.models import Skill
+    stats = {"support_crazed_minions_non_skill_base_all_damage_%_to_gain_as_cold_if_revived_recently": 40,
+             "support_crazed_minions_minion_non_skill_base_physical_damage_%_to_convert_to_cold_if_revived_recently": 100,
+             "support_crazed_minions_minion_hit_damage_freeze_multiplier_+%_final_if_revived_recently": 200}
+    zombies = Skill("Raise Zombie", group=1, support_stats=stats, summon={"persistent": True, "duration": 0, "limit": 4})
+    arsonist = Skill(models.ARSONIST, group=2, summon={"persistent": True, "duration": 0, "limit": 1})
+    mods, _ = models.gem_stat_model([zombies, arsonist], main=zombies, stats={})
+    got = {m["line"]: round(m["scale"], 6) for m in mods if m.get("skill") == "Raise Zombie"}
+    share = 8.0 / 30
+    assert got == {"Minions Gain 1% of Damage as Extra Cold Damage": pytest.approx(40 * share, rel=1e-3),
+                   "Minions Convert 1% of Physical Damage to Cold Damage": pytest.approx(100 * share, rel=1e-3)}
+    needed = models.gem_stat_support_stats()
+    assert "support_crazed_minions_non_skill_base_all_damage_%_to_gain_as_cold_if_revived_recently" in needed
