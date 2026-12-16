@@ -1,0 +1,419 @@
+# MECHR1 (16 Dec 2026): 1.0 mechanics that move damage and nothing read (UI14's catalog sweep, catalog.yaml "1.0 terms").
+
+- id: model-mechr1-bow-rain-projectiles
+  title: "\"Bow Rain Skills fire N% increased number of Projectiles\" (1.0 Artillery / Obliterator Bow implicit, Fairgraves' Curse): ProjectileCount MORE N on a Bow Rain main skill"
+  kind: model
+  model: bow_rain_projectiles
+  match: '^Bow Rain Skills fire (\d+(?:\.\d+)?)% (increased|reduced) number of Projectiles$'
+  stats: [bow_rain_skills_number_of_arrows_+%]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    1.0 mod BowImplicitRainSkillArrows1 (ModItemExclusive; bases Artillery Bow, Obliterator Bow; the unique Fairgraves'
+    Curse). PoB has no increased form of ProjectileCount (CalcOffence: BASE sum x MORE product), so MORE N on a main
+    skill with SkillType Rain and Bow; equal to increased since no other increased-number-of-Projectiles stat exists
+    (checked: grep of the 1.0 PoB data for "(increased|reduced|more|less) number of Projectiles", 16 Dec). Whole-arrow
+    rounding UNVERIFIED (PoB's fractional count kept). A Rain side skill isn't read.
+  sources: ["builder/search/mechr1.py (BOW_RAIN_INCREASED, bow_rain_projectiles)", "builder/search/assumptions.py (after the Rain Skills block)"]
+  status: proposed
+
+- id: model-mechr1-totem-limit-by-kind
+  title: "\"+N to maximum number of Summoned Totems which cast Spells / use Attacks / use Melee Attacks\" (1.0 Ulaman's mace / focus prefixes): ActiveTotemLimit on the build's totems of that kind"
+  kind: model
+  model: totem_kind_limits
+  match: '^\+(\d+) to maximum number of Summoned Totems which (cast Spells|use Attacks|use Melee Attacks)$'
+  stats: [additional_spell_casting_totems_allowed, additional_attacking_totems_allowed, additional_melee_attacking_totems_allowed]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    Kinds from the 1.0 skill data's summon flags: spell-casting (Dark Effigy, Burning Effigy, Spell Totem),
+    melee-attacking (Shockwave Totem), ballista (Artillery / Siege Ballista, Mortar Cannon; counted for "use Attacks",
+    MEDIUM); Ancestral Warrior Totem has non_modifiable_totem_limit. The tree's Melee line (Ancestral Artifice) stays
+    tread3-melee-totem-limit's (passives only); this reads the item lines, and any Spells / Attacks line.
+  sources: ["builder/search/mechr1.py (TOTEM_KIND_LINE, TOTEM_KINDS, totem_kind_limits)", "builder/search/assumptions.py (after the Rain Skills block)"]
+  status: proposed
+
+- id: model-mechr1-surpassing-rearm
+  title: "Surpassing Chance to Rearm past 100% (Lead / Heavy Trap's 100% + the Ulaman's 15-25% prefix / Ancient Rune of Mechanism / Rearm supports / jewels): DPS MORE for the part PoB's 100 cap drops"
+  kind: model
+  model: surpassing_rearm
+  match: '^(?:Traps|Hazards) have (\d+(?:\.\d+)?)% Surpassing Chance to Rearm$'
+  stats: [trap_rearm_surpassing_%_chance, hazard_rearm_surpassing_%_chance]
+  skill: []
+  confidence: HIGH
+  notes: >-
+    The lines reach PoB (builder/preview/traps.py's parse hook; the Rearm supports' stat map), but CalcOffence 1648 caps
+    HazardRearmChance at 100. Every 1.0 rearm stat is Surpassing (checked: the 1.0 StatDescriptions' rearm texts,
+    16 Dec); KeywordPopups Surpassing: 1 + sum/100 go-offs. bridge.activeSkills hazardRearmRaw (uncapped, past 100);
+    the factor (1 + raw/100) / 2 on the main skill. Other models that read a capped HazardRearmChance
+    (models.py hazards_on_boss and its kin) are their owners'.
+  sources: ["builder/search/mechr1.py (surpassing_rearm)", "engine/bridge.lua (activeSkills hazardRearmRaw)", "builder/search/assumptions.py (after the totem-kind block)"]
+  status: proposed
+
+- id: model-mechr1-fissure-branch-extra
+  title: "\"Fissures Branch an additional time\" / \"N% Surpassing Chance for Fissures to Branch an additional time\" (Slicing / Razor Quarterstaff, Consideration mastery, the 1.0 tree): + sum/100 branches per Fissure in fissure_count_model"
+  kind: model
+  model: fissure_count_model
+  match: '^(?:Fissures Branch an additional time|(\d+(?:\.\d+)?)% Surpassing Chance for Fissures to Branch an additional time)$'
+  stats: ["surpassing_chance_%_for_fissures_to_branch"]
+  skill: []
+  confidence: LOW
+  notes: >-
+    Read as number_of_branching_fissures is (branches each Fissure makes, R95-18), at fissure_branch_reach's share.
+    Whether "an additional time" is one more branch per Fissure or one more branching step isn't in the files (LOW).
+    Tawhoa's Overgrowth's Overgrown-Totem copy isn't read here.
+  sources: ["builder/search/models.py (FISSURE_BRANCH_EXTRA, fissure_branch_extra, fissure_count_model)"]
+  status: proposed
+
+- id: model-mechr1-electrified-impales
+  title: "\"Impales inflicted with this Weapon are Electrified\" (Charged Dirk / Storm Dagger) / \"Impales you inflict are Electrified\": Electrified Impales Extract as Lightning from the pre-mitigation stored hit, x1.4 with the explosion"
+  kind: model
+  model: impale_parts
+  match: '^Impales (?:inflicted with this Weapon|you inflict) are Electrified$'
+  stats: [local_impales_are_electrified, impales_are_electrified]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    1.0 KeywordPopups ElectrifiedImpale. Bridge: the parse forms (LedgerImpaleElectrified, the weapon's {Hand}Attack),
+    setImpale's LedgerImpaleElectrified / LedgerImpaleLightningMult, DERIVED.impale's mix; models.impale_parts the same.
+    The explosion's Electrocute and Electrocution Trap's textual Electrify (no stat in the data) are not counted.
+  sources: ["engine/bridge.lua (parse forms, setImpale, DERIVED.impale)", "builder/search/models.py (ELECTRIFIED_IMPALE_EXPLOSION, impale_parts)"]
+  status: proposed
+
+- id: model-mechr1-lunaris-ambush
+  title: "\"Ambushing Strikes are Lunaris Boosted\" (1.0 dagger implicit): 100% Physical -> Cold and 100% increased Freeze buildup on the main Strike's Ambush share; a Boost source for the Boosted lines"
+  kind: model
+  model: lunaris_ambush
+  match: '^Ambushing Strikes are Lunaris Boosted$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    KeywordPopups LunarisBoost (1.0). The Ambush share is stealth.ambush_model's (build.ambush_share; no Stealth source
+    = 0). Conversion given as a share-weighted PhysicalDamageConvertToCold; the extra Freeze consumption isn't counted.
+  sources: ["builder/search/mechr1.py (lunaris_ambush)", "builder/preview/stealth.py (ambush_model: build.ambush_share)", "builder/search/r10_models10.py (main_boosted_share)", "builder/search/assumptions.py (after ambush_model)"]
+  status: proposed
+
+- id: model-mechr1-blocking-skill-attack-damage
+  title: "\"N% increased Attack Damage if you've Blocked a Hit with a Blocking Skill Recently\" (1.0; UniqueDomhanWarrior3) as PoB's Active Block form, on conditionActiveBlockedRecently's share"
+  kind: pob_gap
+  match: '^(\d+)% increased Attack Damage if you''ve Blocked a Hit with a Blocking Skill Recently$'
+  replace: ["{1}% increased Attack Damage if you've blocked with Active Block Recently"]
+  confidence: theory
+  notes: >-
+    PoB ModParser 1988 (Condition:ActiveBlockedRecently, ConfigOptions 1349's box). The box is filled by
+    conditions.active_blocked_recently_share (MECHR1): the build's raised-shield time and Parries against the boss's
+    blockable hits, in any 4 s; no Blocking skill: 0.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1988", "builder/search/conditions.py (active_blocked_recently_share)"]
+  status: proposed
+
+- id: model-mechr1-blocking-skill-max-block
+  title: "\"+N% to maximum Block chance if you've Blocked a Hit with a Blocking Skill Recently\" (1.0) as PoB's Active Block form"
+  kind: pob_gap
+  match: '^\+(\d+)% to maximum Block chance if you''ve Blocked a Hit with a Blocking Skill Recently$'
+  replace: ["+{1}% to maximum Block chance if you've blocked with Active Block Recently"]
+  confidence: theory
+  notes: >-
+    Defence only (BlockChanceMax under Condition:ActiveBlockedRecently); the same box as the Attack Damage line.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1988", "builder/search/conditions.py (active_blocked_recently_share)"]
+  status: proposed
+
+- id: model-mechr1-blocking-skill-attack-damage-reduced
+  title: "\"N% reduced Attack Damage if you've Blocked a Hit with a Blocking Skill Recently\" (1.0) as PoB's Active Block form"
+  kind: pob_gap
+  match: '^(\d+)% reduced Attack Damage if you''ve Blocked a Hit with a Blocking Skill Recently$'
+  replace: ["{1}% reduced Attack Damage if you've blocked with Active Block Recently"]
+  confidence: theory
+  notes: The reduced form of model-mechr1-blocking-skill-attack-damage (ModScalability lists it; no 1.0 mod carries it).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1988"]
+  status: proposed
+
+- id: model-mechr1-wind-blades
+  title: "Wind Blades (1.0: the Wind Blades support, +1 on Unique targets): each blade stores 20% of the Physical hit and goes off 2 s after the last added (10 max), as DPS MORE on the main skill"
+  kind: model
+  model: wind_blade_model
+  match: '^Hits which inflict Wind Blades on Unique (?:targets|enemies) inflict \+(\d+) Wind Blades?$'
+  stats: [apply_x_wind_blade_stacks_on_hit]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    1.0 KeywordPopups WindBlades (export 27404403). Blades a hit: the main group's Wind Blades support
+    (apply_x_wind_blade_stacks_on_hit, read through the bridge's supportStats), +N from the unique line on a boss.
+    Hits/s = PoB TotalDPS / AverageHit; stored 20% of PoB's Physical hit average taken after mitigation as Impale's
+    (MEDIUM). Faster than one hit per 2 s: a cycle of 10 / (k r) + 2 s for 10 blades; READING (RE-CHECK at 1.0): a hit
+    at the cap adds none and doesn't reset the delay. The other reading gives ~0 while hitting non-stop. Not read here
+    (UNDERCOUNTS, named): Slicing Winds' Sword buff, Sand Disks (Maraketh node, UniqueSandDisksApplyWindBlades1),
+    armour_and_evasion42_ (not on the 1.0 tree export), "Wind Blades ... to not expire", and the consumers' +250% final
+    (Siege of Sands / Time, Rending Dash). Inflicters checked: GrantedEffectStatSets / Mods / PassiveSkills users of
+    every wind_blade stat id, game 27404403, 16 Dec; poe2db not yet checked (UNVERIFIED second source).
+  sources: ["builder/search/mechr1.py (wind_blade_dps, wind_blade_model)", "builder/search/assumptions.py (after the totem-kind block)"]
+  status: proposed
+
+- id: model-mechr1-ambush-corrupted-blood
+  title: "\"Ambushing Hits (with this Weapon) inflict Corrupted Blood equal to N% of Damage\" / \"Ambushing Hits are Corrupting\" (1.0): the boss's one Corrupted Blood pool filled at the build's Ambushes"
+  kind: model
+  model: ambush_corrupted_blood
+  match: '^Ambushing Hits(?: with this Weapon)? (?:inflict Corrupted Blood (?:on Hit )?equal to (\d+(?:\.\d+)?)% of Damage(?: dealt)?|are Corrupting)$'
+  stats: [ambushing_strikes_inflict_corrupted_blood_%_damage_dealt, local_ambushing_strikes_inflict_corrupted_blood_%_damage_dealt]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    Carriers (checked: Mods / GrantedEffectStatSets / PassiveSkills / BuffDefinitions users, game 27404403, 16 Dec):
+    the Malice mastery (AssassinCoinWeaponMasteryMalice2), the tree node AscendancyDuelist1Style3Choice1Notable2_ (30%),
+    ConquerorsDaggerAmbushingCorruptedBlood1, the dagger implicit DaggerImplicitCorruptedBloodFromStealth1 (21-37%, the
+    item text split over two lines: joined). 100% is worded "are Corrupting" (KeywordPopups Corrupting). Inflicted a
+    second = N% x PoB's damage a use (TotalDPS / Speed) x the player's Ambush multiplier (stealth.ambush_more without
+    Shades) x the Ambushes a second of stealth.ambush_model's cycle; its gain is the pool's marginal beside the build's
+    other Corrupted Blood (models.corrupted_blood_extra, as bloodbarrier_10). (MECHR3, RESEARCH115 A5, MEDIUM-HIGH: was
+    "not counted", an UNDERCOUNT) each Shade's Echo of a Melee Ambush is an Ambushing Hit dealt by you (KeywordPopups 1108
+    Shade, 1147 Echo "part of the same Skill use ... dealt by you", 1099 Ambushing) and inflicts N% of its own 50%-less
+    damage: stealth's build.ambush_hit "shade_each" (the Shades alive at an Ambush from the build's own Shade makers)
+    added to "each"; stealth.ambush_model now also gives the Echoes the "increased Damage with Ambushing Skills" factor
+    (its old reading a row). Test: test_mechr1 test_ambush_blood_counts_the_shades_echoes,
+    test_ambush_model_publishes_the_echoes_beside_the_players_hit. poe2db (16 Dec, MECHR1's fetch of the current pages) agrees and lists more
+    carriers of the same wording, read by the same pattern: the "of Blood" dagger suffix, the AssassinCoin Malice suffix,
+    Viper's Pledge, the Ritual / Bloodletting Dagger bases.
+    (MECHR2, the manager's A67-332: parse-3's copy removed in 20576320c, its two improvements adopted) the split pair is
+    joined only within one source (mechr1.joined_entries, as parse-3's e83ca2a43); a "with this Weapon" line counts for
+    its hand's hits only (mechr1.hand_weight, as parse-3's hand_weights: 1 that hand alone or both at once, 0.5 hands
+    alternating, 0 a hand the main doesn't hit with; two daggers each their own half, summed). (AUDIT97 404p) PoB's
+    TotalDPS holds the Ambush more stealth.ambush_model installed the last pass (build.ambush_hit "more"): a plain use is
+    TotalDPS / Speed / (1 + more), before it was taken with that more inside (an OVERCOUNT by x(1 + more)).
+    Tests: test_mechr1 test_ambush_blood_by_hand_and_split_per_source, ..._takes_out_the_installed_ambush_more,
+    test_ambush_corrupted_blood_line_is_read_once (one ledger entry matches the line; parse4_lines has no reader).
+    (MECHR2, AUDIT98 A67-353, OVER up to x2) under DualWieldDoubleHits a weapon's local line rides only that weapon's
+    part of each use's damage: weight 0.5 (LOW: the hands' damage split not read), not 1. build.ambush_hit is reset
+    each pass (404u NIT).
+  sources: ["builder/search/mechr1.py (ambush_corrupted_blood)", "builder/preview/stealth.py (ambush_model: build.ambush_hit)", "builder/search/assumptions.py (after the Lunaris read)"]
+  status: proposed
+
+- id: model-mechr1-surprise-on-break
+  title: "\"Surprise enemies in your Presence when you break Stealth\" (1.0 unique): each Ambush's first hit Lucky to crit"
+  kind: model
+  model: surprise_on_break
+  match: '^Surprise enemies in your Presence when you break Stealth$'
+  stats: [surprise_enemies_in_presence_when_you_lose_stealth]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    UniqueSurpriseEnemiesOnStealthLost1, the stat's only carrier (checked: Mods / stat sets / PassiveSkills /
+    BuffDefinitions, game 27404403, 16 Dec). KeywordPopups Surprised: crit chance against the target Lucky, removed when
+    it receives a Hit. READING: the break comes before the Ambush's first hit lands, the boss within your Presence. Gain on
+    that hit (1 + c'(M-1)) / (1 + c(M-1)), c' = 1 - (1-c)^2, PoB's CritChance / CritMultiplier, at the Ambushes a
+    second; as DPS MORE on the main. The "[DNT] Surprise Attack" support (SupportSurpriseAttackPlayer: Ambushing crit
+    +20% / +50% final) is a DNT gem in 1.0 (BaseItemTypes "[DNT] Surprise Attack"): not read.
+  sources: ["builder/search/mechr1.py (surprise_on_break)"]
+  status: proposed
+
+- id: model-mechr1-tailwind-on-stealth
+  title: "\"Gain N Tailwind when you enter Stealth\" (1.0 body armour implicit, the Assassin's coin): Tailwind gained at the build's Stealth entries"
+  kind: model
+  model: tailwind_model
+  match: '^Gain (\d+) Tailwind when you enter Stealth$'
+  stats: [gain_X_tailwind_stacks_when_entering_stealth]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    BodyArmourImplictTailwindOnStealth1, AssassinCoinGatheringWinds1 (checked: Mods / stat sets / PassiveSkills /
+    BuffDefinitions users, game 27404403, 16 Dec). N stacks a Stealth entry (stealth.ambush_model's entries a second,
+    kept or broken) added to models.tailwind_model's gains, lost at each boss hit that lands or is Blocked; the change
+    in mean stacks over the earlier Tailwind read goes on as Multiplier:Tailwind. 0 with no Stealth source.
+  sources: ["builder/search/models.py (tailwind_model: stealth)", "builder/preview/stealth.py (ambush_inputs: tailwind)", "builder/search/assumptions.py (after the Lunaris read)"]
+  status: proposed
+
+- id: model-mechr1-darkness-on-stealth
+  title: "\"Gain N Darkness when you enter Stealth\" (1.0 unique soul UniqueDomhanBodach6): N more Darkness at each Ambush"
+  kind: model
+  model: ambush
+  match: '^Gain (\d+) Darkness when you enter Stealth$'
+  stats: [support_enter_shadow_gain_darkness_on_entering_stealth]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    The stat's carriers (checked, game 27404403, 16 Dec): UniqueDomhanBodach6 (10-15), the Conceal support (10: already
+    stealth.DARKNESS_ON_STEALTH), passive rage34 (not on the 1.0 tree export). Darkness decays only after 30 s with no
+    gain (KeywordPopups Darkness), so each entry's N is held to the Ambush: added to stealth.ambush_model's Darkness,
+    within the build's maximum.
+  sources: ["builder/preview/stealth.py (ENTER_DARKNESS_LINE, ambush_inputs, ambush_model)"]
+  status: proposed
+
+- id: model-mechr1-pob-per-impale-on-enemy
+  title: "PoB's \"... per / for each Impale on Enemy\" lines read the model's Impales on the boss, not PoB's flat 5 (an OVERCOUNT before: x5 from nothing)"
+  kind: model
+  model: impale_stack_mods
+  match: '(?i)\b(?:per|for each) impale on enemy\b'
+  stats: [bleeding_effect_+%_per_impale_on_enemy, minimum_added_physical_damage_per_impaled_on_enemy, maximum_added_physical_damage_per_impaled_on_enemy]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    PoB (ModParser 1571-1572) parses those lines to the enemy's Multiplier:ImpaleStacks, which CalcPerform 3186-3191
+    fills with ImpaleStacksMax (CalcSetup 54: 5) in every fight. r10_models10.impale_stack_mods OVERRIDES it with
+    impales_on_target (the 1.0 limit 20 / 0.5's 60 where the inflow passes the Extractions, else inflow / Extractions,
+    0 with no Impale). Real PoB (POE2T30103): "Adds 10 to 10 Physical Damage for each Impale on Enemy" on a
+    non-Impaling Rain of Arrows: 160.6 -> 200.7 DPS with PoB's 5, back to 160.6 with the override. In 1.0 no line
+    reaching a player has that wording (checked: users of the three stat ids in Mods / stat sets / PassiveSkills /
+    BuffDefinitions, game 27404403, 16 Dec: melee63, mastery_channelling_6379 / 6380 (not on the 1.0 tree export), a
+    monster's set, the buff champion_damage_against_impaled): latent, for imported / future items.
+    The rest of the manager's 16 Dec Impale check, already in place: the 1.0 limit 20 (r10_models10.IMPALE_LIMIT_10,
+    1.0.0 line 563; KeywordPopups Impale 27404403 "By default, a maximum of 20"), "Hits that can inflict Impale cannot
+    Extract" (bridge setImpale, R10 MECHBB1, 1.0.0 line 565), the Poisoned eruption (line 564). The steady-state sum
+    reads no limit (min(inflow, Extractions)); what a FULL stack does with a new Impale (replace the oldest, or turn it
+    away) is UNVERIFIED: turned away, strong Impales would be lost behind weak ones (an OVERCOUNT in impale_others where
+    inflow passes the Extractions with mixed strengths; a RESEARCH row).
+  sources: ["builder/search/r10_models10.py (POB_PER_IMPALE, impale_stack_mods)", "tests/test_mechr1_pob.py (test_pob_per_impale_on_enemy_line_reads_five_unless_overridden)"]
+  status: proposed
+
+- id: model-mechr2-sand-ingrained
+  title: "Sand-Ingrained (1.0: \"You are Sand-Ingrained\", \"Gain Sand-Ingrained after using a Skill from Ready Stance\", \"... after inflicting a total of N Wind Blades\"): a consumer's use acts as from Sand Stance (with Blood-Soaked: Blood and Sand)"
+  kind: model
+  model: coat_chances
+  match: '^(?:You are Sand-Ingrained|Gain Sand-Ingrained after using a Skill from Ready Stance|Gain Sand-Ingrained after inflicting a total of \d+ Wind Blades)$'
+  stats: [always_coated_in_sand, gain_coated_in_sand_after_readied_skill_use, gain_sand_ingrained_after_applying_x_wind_blades]
+  skill: [Cyclone, Arctic Cyclone, Blade Plunge, Perforate, Worldcutter, Sword Slash]
+  confidence: MEDIUM-LOW
+  notes: >-
+    KeywordPopups SandIngrained 701 (27404403): "If you are not in Sand Stance, Skills that have extra effects when used
+    in Sand Stance will Consume Sand-Ingrained to behave as if you were." Nothing read it before (checked: grep of
+    builder / engine / ledger for Sand-Ingrained / coated_in_sand, 16 Dec; UI14's catalog: not read). Carriers (checked:
+    Mods / stat sets / PassiveSkills / BuffDefinitions users of the coated_in_sand / sand_ingrained stat ids, game
+    27404403; the 1.0 overlay's ModItemExclusive, 16 Dec; poe2db not checked: UNVERIFIED second source):
+    UniqueAlwaysCoatedInSand1 / UniqueAlwaysCoatedInTimeSand1 (always), UniqueGainCoatedInSandOnReadiedSkillUse1 (one a
+    Readied use), UniqueSandIngrainedAfterApplyingWindBlades1 (one per 50 Wind Blades: the main's blades a second from
+    wind_blade_model, the support's and the Unique +1; Slicing Winds' and Sand Disks' blades not counted, an
+    undercount; READING: a blade at the cap of 10 still counts as inflicted); the Sand Coating support's on-kill grant
+    (no kills on the lone boss: 0). mechr1.coat_chances gives the chance a use finds it, ps = min(1, (r u + blades /
+    50) / u), 1 if always; mechr1.coat_shares turns a plain / Ready use into Sand (Blood and Sand with Blood-Soaked), a
+    Blood use into Blood and Sand; the Readied share for r10_models10.readied_mods is 1 - (1 - r)(1 - pb)(1 - ps)
+    (blood_soaked_share). A channel (Cyclone): the chances taken on its time shares (MEDIUM-LOW). Tests:
+    test_mechr1 test_sand_ingrained_and_the_coats_over_the_stance_kinds, test_sand_ingrained_line_has_one_ledger_entry.
+    (MECHR2, AUDIT98 A67-347, OVER) on a channel (Cyclone) a coat enhances one channel start's 6 s window:
+    mechr1.channel_coat_shares gives each coat's share of the channel's time, min(1, coated starts a second x 6 s)
+    ("always": the player restarts the channel every 6 s, said in the play guide; after-Ready: the Ready Stance uses a
+    second; Wind Blades: blades / 50), not the per-use chance (which made "You are Blood-Soaked" enhance 100% of a
+    channel with no restart).
+  sources: ["builder/search/mechr1.py (coat_chances, coat_shares, blood_soaked_share)", "builder/search/assumptions.py (the R10 MODEL13 Readied hook; the MECHR1 stance-variant hook; the Wind Blades hook: build.wind_blades_inflicted)"]
+  status: proposed
+
+- id: model-mechr1-blood-soaked
+  title: "Blood-Soaked (1.0: \"You are Blood-Soaked\", Blood Harvest, \"Gain Blood-Soaked after using a Skill from Ready Stance\"): a consumer's uses count as from Blood Stance = Ready Stance, raising the Readied share"
+  kind: model
+  model: blood_soaked_share
+  match: '^(?:You are Blood-Soaked|Gain Blood-Soaked after using a Skill from Ready Stance)$'
+  stats: [always_coated_in_blood, gain_coated_in_blood_after_readied_skill_use]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    KeywordPopups BloodSoaked / ReadyStance / BloodHarvest (27404403). Consumers: Cyclone, Arctic Cyclone, Blade Plunge,
+    Perforate, Worldcutter, Sword Slash (their 1.0 texts give a Blood Stance effect). The raised share feeds
+    r10_models10.readied_mods (the Readied lines, "used a skill from Ready Stance Recently", the Echo). The skills' own
+    Blood Stance payoffs: model-mechr1-stance-variants (Blood-Soaked's added share scored as Blood uses; Blade Plunge's
+    not read there). (MECHR2, AUDIT97 NIT A67-335) the after-Ready soak adds r x (1 - h): one gained while Blood Harvest
+    already keeps you Blood-Soaked adds nothing. (MECHR2) A soak is taken by the next consumer use not in Blood Stance,
+    a plain Ready Stance use too (the popup: "not in Blood Stance"): read as the chance pb a use finds one (1 always;
+    h + (1 - h) r with the after-Ready line; h), turning a Readied use Blood and a plain one Blood (so Readied):
+    r' = 1 - (1 - r)(1 - pb)(1 - ps) with Sand-Ingrained's ps (model-mechr2-sand-ingrained); the after-Ready line alone
+    gives r + (1 - r) r, not MECHR1's min(1, 2r). Not read: the Blood
+    Coating support's on-kill grant (no kills on the lone boss: 0), "Attacks that consume Blood-Soaked deal 3 to 6 Added
+    Physical Damage per 10 Blood Loss on you" (the player's own Blood Loss). poe2db not checked (UNVERIFIED second source).
+  sources: ["builder/search/mechr1.py (blood_soaked_share)", "builder/search/assumptions.py (the R10 MODEL13 Readied hook)"]
+  status: proposed
+
+- id: model-mechr1-stance-variants
+  title: "1.0 Sword skills' Ready / Blood / Sand Stance stat sets (Sword Slash Shockwave / Blood Wave / Sand Disk, Perforate Drill / Blood Waves / Sand Disks, Haemorrhage Final Strike, Charged Slash Readied Spin + Projectiles, Cyclone / Arctic Cyclone / Worldcutter Blood- / Sand-Enhanced) at the main skill's uses by stance"
+  kind: model
+  model: stance_variant_model
+  match: '^$'
+  stats: [active_skill_skips_to_final_strike_when_used_from_readied_stance, display_causes_shockwave_when_readied, is_sand_disk_stat_set, blood_slash_nova, cyclone_blood_wave_scale_display_stat]
+  skill: [Sword Slash, Perforate, Haemorrhage, Charged Slash, Cyclone, Arctic Cyclone, Worldcutter]
+  confidence: LOW
+  notes: >-
+    The search scores one stat set of the main skill (maybe a stance variant on every use: an OVERCOUNT; or the plain
+    one: the stance effects lost, an UNDERCOUNT). mechr1.stance_shares splits the main's uses by stance from the build's
+    own rates (r10_models10.readied_share, stance_entries' Blood / Sand entries capped within it, Blood-Soaked's added
+    share as Blood); mechr1.stance_variant_model scores each kind of use from its sets (setRates: per-use damage TotalDPS
+    / Speed, use time 1 / Speed) and gives the average against the scored set as DPS MORE. Variants read from the 1.0
+    overlay's skill texts and set stats (STANCE_VARIANTS, 16 Dec): LOW. Cyclone's enhanced set taken for the whole
+    channel (the text: "the first few seconds": an OVERCOUNT for long channels). Not read: Blade Plunge's Blood Ground /
+    Sand Disks (buried.py's combo: a row), Perforate's plain three-step combo. No double count with buried.py (its
+    disk_supply scores no damage; no caller outside it). Outside this model the tool names the Sword Slash default
+    attacks only in tests/test_searchb31_required_weapon_main.py, where the search's weapon filter keeps Sword Slash as a
+    main candidate, so its variants can count (checked: grep of builder / engine / tests / ledger / web for "Sword Slash"
+    and its skill ids MeleeSwordShieldPlayer / MeleeSwordSwordPlayer, 16 Dec; a claim about our code: no second source).
+    (MECHR2, AUDIT97 A67-341) Gladiator's Prowess with a Frenzy Charge enters Blood AND Sand Stance at once ("automatically
+    enter Blood and Sand Stance"; the 1.0 buff blood_and_sand_stance, BuffDefinitions 3586; checked: game 27404403
+    BuffDefinitions and the 1.0 overlay act_str.lua description, 16 Dec): a "both" kind of use (the Blood use with the
+    Blood and Sand adds, plus the Sand-Enhanced set's gain over plain for Cyclone / Worldcutter: MEDIUM-LOW), not Blood
+    for some uses and Sand for the rest of r (that was an OVERCOUNT: plain Ready uses scored as Sand).
+    (the manager 16 Dec 05:35) Cyclone / Arctic Cyclone: the enhanced share is of the channel's TIME, at most the 1.0
+    data's cyclone_empower_duration_ms 6000 (6 s) a stance entry: min(1, entries a second x 6 s) (mechr1.channel_shares;
+    MEDIUM for the number, Skill Effect Duration's effect on it UNVERIFIED); buried.py's 8 s (poe2db) set to 6.
+    Worldcutter: per use (no window in its text). Each kind of use weighed by its TOTAL damage: hit (TotalDPS) + its
+    set's BleedDPS / IgniteDPS / PoisonDPS / TotalDot; the hit part as DPS MORE, the ailment part as its own Damage MORE
+    on ModFlag.Dot (up or down; the added input AddedStanceVariantAilments only where the scored set has no ailment).
+    (POE2T30106: folding an ailment fall into the hit MORE clamped Perforate's hits to -100%: replaced by the split.)
+    (MECHR2, AUDIT98 HOLD A67-344) PoB's DPS MORE already scales TotalDot and the ailments' stacks, so the Dot MORE is
+    (avg_ail / s_ail) / (avg_hit / s_hit): it was applied on top (the ailments x(avg_hit / s_hit) too high, Perforate's
+    Drill Bleed up to ~x1.17). Above a stack cap the DPS MORE moves an ailment less: LOW there (an undercount).
+    (MECHR2, AUDIT98 A67-345) Cyclone / Arctic Cyclone's Blood- / Sand-Enhanced sets are the blood wave / sand disk sets
+    (cyclone_blood_coating_wave_frequency_ms 620, cyclone_sand_coating_disk_frequency_ms 333, the overlay's act_str.lua);
+    PoB gives them the spin's Speed (POE2T30112: 2.60 for all three). An enhanced second is now the spin plus one wave
+    every 0.62 s / one disk every 0.333 s (mechr1.ADD_EVERY; a set's per-use damage read as one wave / disk, LOW);
+    before, the added set alone at the spin's rate (the spin's own damage dropped, the wave rate wrong).
+  sources: ["builder/search/mechr1.py (STANCE_VARIANTS, stance_shares, stance_variant_model)", "builder/search/assumptions.py (after the combo-sequence block)"]
+  status: proposed
+
+- id: model-mechr2-greentusk-parried-keep
+  title: "Greentusk (1.0): \"Hits do not remove the Parried Debuff while in your Main Hand\": a Parried-consuming main skill's main-hand hits keep Parried on"
+  kind: model
+  model: greentusk_keep
+  match: '^Hits do not remove the Parried Debuff while in your Main Hand$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    GreentuskUnique (the 1.0 overlay's ModItemExclusive 6378: one stat over three lines). models.parried_keep (the chance
+    a Parried-consuming main skill's hit leaves Parried on, MECH89) is raised to 1 - (1 - keep)(1 - w), w the main
+    hand's share of the main skill's hits (mechr1.hand_weight: 1 alone or both at once, 0.5 alternating), capped at
+    0.99, when Greentusk is the Weapon 1 item. Nothing read the line before (checked: grep of builder / engine / ledger
+    for Greentusk and the line, 16 Dec; UI14's catalog main-hand-rules: not read). Not read (named): "All Hits count as
+    Consuming the Parried Debuff while in your Main Hand" (would trigger "on consuming Parried" lines on a
+    non-consuming main) and "Engage applies Parried on Hit while in Off-hand" (a second Parried source): UNDERCOUNTS
+    where a build uses them. poe2db not checked (UNVERIFIED second source). Test: test_mechr1
+    test_greentusk_keeps_parried_for_main_hand_hits.
+    (MECHR3, RESEARCH116 B1: a plain hit does NOT remove Parried in 1.0, MEDIUM-HIGH; Greentusk's "Hits do not remove"
+    is its text for "hits CANNOT CONSUME Parried", its pair "All Hits count as Consuming") the model's reading stands:
+    a consuming main keeps Parried on through its main-hand hits, and each such hit still gets its consume payoff (the
+    keep chance raises the hits a Parried feeds). "All Hits count as Consuming" on a NON-consuming main moves nothing in
+    1.0: every consume payoff is a consumer skill's own stat set or Ancestral Advantage (requireSkillTypes
+    SkillConsumesParried: it can't support a non-consumer), and no Mod / tree line pays on consuming Parried (checked:
+    every 1.0 overlay skill / support stat holding "parr", ModItemExclusive / ModItem / ModJewel / ModRunes and the 1.0
+    tree for "Parried", KeywordPopups 176 Consume / 474 Parried, 16 Dec; second source RESEARCH116 B1's list, which
+    names the same payoffs). (AUDIT98 A67-367, OVER) under DualWieldDoubleHits the off hand's simultaneous hit consumes
+    and removes Parried: Greentusk keeps nothing there (weight 0; was the both-at-once 1 / 0.5). Still not read: "Engage
+    applies Parried on Hit while in Off-hand" (a Parried source from a pressed Engage: an UNDERCOUNT, named). Test:
+    test_greentusk_keeps_nothing_when_both_hands_hit_at_once.
+  sources: ["builder/search/mechr1.py (greentusk_keep)", "builder/search/models.py (parried_keep)"]
+  status: proposed
+
+- id: model-mechr3-curtain-call-stealth
+  title: "Fidelio (1.0): \"Trigger Curtain Call when your Marks Activate\": a Stealth entry and a Shade at each Mark Activation, and the build's total Stealth entries published"
+  kind: model
+  model: ambush
+  match: '^Trigger Curtain Call when your Marks Activate$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    UniqueCurtainCall1 (the 1.0 overlay's ModItemExclusive 6411). CurtainCallPlayer (overlay Skills/other.lua 40702):
+    "grants you Stealth, and leaves a Shade where you stood", skill types GrantsStealth / CreatesShades /
+    DoesNotBreakStealth, cooldown 0.5 s with 1 stored use. Entries a second = the build's Mark Activations
+    (models.mark_activations, Eternal Mark's second one counted; the reader PARSE7's Lucky Deflect line uses), at most
+    1 / (0.5 s + the Stealth's 1 / Speed): cooldowns don't recover in Stealth (KeywordPopups 1098). Added to
+    stealth.ambush_model's Stealth sources (Ambushes, Shade makers; no Conceal Darkness) and published with the other
+    sources as build.stealth_entries {'rate', 'how', 'parts'} for every reader (also for a main that can't Ambush). Not
+    read: the 2 s grace period (UNVERIFIED what it guards), Cooldown Recovery on Curtain Call (LOW), the Blind on the
+    boss. PARSE7's Fidelio Lucky Deflect reader (parse-3) can read build.stealth_entries["rate"] for every source.
+    Tests: test_mechr1 test_curtain_call_entries_follow_the_mark_activations_capped_by_its_cooldown,
+    test_ambush_model_counts_curtain_call_and_publishes_every_stealth_entry.
+  sources: ["builder/search/mechr1.py (curtain_call_entries)", "builder/preview/stealth.py (ambush_model: _curtain_call, build.stealth_entries)", "builder/search/assumptions.py (before ambush_model)"]
+  status: proposed

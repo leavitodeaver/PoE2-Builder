@@ -152,6 +152,32 @@ def blocked_recently_share(stats: dict) -> float:
     return 1 - (1 - boss_hits.block_share(stats)) ** (RECENTLY / every) if every > 0 else 0.0
 
 
+# (MECHR1, an UNDERCOUNT: PoB's conditionActiveBlockedRecently box was never filled) 1.0's "if you've Blocked a Hit with a
+# Blocking Skill Recently" lines ("50% increased Attack Damage ...", "+5% to maximum Block chance ...", "N% increased
+# Chance to Block ..."), given to PoB in its Active Block wording (ledger: models-mechr1 / tree10-d entries; ModParser
+# 1988's Condition:ActiveBlockedRecently). A Blocking Skill blocks actively: a raised shield (Raise Shield and the held
+# shield channels: every Blockable hit Blocked while raised, recovery.raised_block_taken's reading) and Parry. Per boss
+# hit (one a boss skill use, bosses.benefit_skill_time, as _blocked_recently) the chance it is actively Blocked:
+# q = 1 - (1 - blockable x raised) (1 - min(1, parries x every)), blockable = the hits that aren't red-flash or evaded
+# (boss_hits.shares / evade_block; red flash can't be Blocked), raised = stats['_raised_share'] (1 for a held channel
+# main, else Raise Shield taps x 0.55 s, else 0: the build's own presses, no flat rate), parries the parry plan's
+# successful Parries a second (Parry chosen as play). The box's share: 1 - (1 - q)^(4 s / every). No Blocking skill: 0.
+def active_blocked_recently_share(stats: dict) -> float:
+    """(MECHR1) The share of the fight you've Blocked a Hit with a Blocking Skill Recently (see above)."""
+    every = bosses.benefit_skill_time(stats)
+    if every <= 0:
+        return 0.0
+    u, e = boss_hits.shares(stats)
+    evade = boss_hits.evade_block(stats)[0]
+    raised = min(max(number(stats.get("_raised_share")), 0.0), 1.0)
+    plan = stats.get("_parry_plan")
+    parries = max(number(getattr(plan, "parries", 0.0)), 0.0) if plan is not None else 0.0
+    q = 1 - (1 - max(1 - u - e, 0.0) * (1 - evade) * raised) * (1 - min(1.0, parries * every))
+    return 1 - (1 - q) ** (RECENTLY / every) if q > 0 else 0.0
+
+
+BLOCKING_SKILL_RECENTLY = re.compile(r"Blocked a Hit with a Blocking Skill Recently|blocked with Active Block "
+                                     r"Recently", re.I)  # (MECHR1)
 WITHERED_MAX = 10  # "Withered applies 5% increased Chaos damage Taken, and can be inflicted up to 10 times" (poe2db)
 WITHER_CHANCE = re.compile(r"(\d+)% chance to inflict Withered for (\d+(?:\.\d+)?) seconds on Hit", re.I)
 WITHER_SPELLS = re.compile(r"^Spells have\b", re.I)  # (the unique's "Spells have a 25% chance ...": not for an Attack)
@@ -15656,6 +15682,11 @@ CONDITIONS: list[Condition] = [
     Condition("conditionBlockedRecently", "Blocked recently (a block in any 4 s of the boss's hits)",
               stat=lambda s: blocked_recently_share(s) >= MIN_UPTIME, uptime_fn=blocked_recently_share,  # (POBAFIX3)
               fields=("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")),
+    # (MECHR1) "if you've Blocked a Hit with a Blocking Skill Recently" (PoB's Active Block box): raised shield / Parry
+    Condition("conditionActiveBlockedRecently", "Blocked a Hit with a Blocking Skill recently (raised shield / Parry, in "
+              "any 4 s of the boss's hits)", stat=lambda s: active_blocked_recently_share(s) >= MIN_UPTIME,
+              uptime_fn=active_blocked_recently_share,
+              fields=("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")),
     # (COV82) "for each time you've Blocked in the past 10 seconds": the same hits x block share, counted over 10 s
     Condition("multiplierBlockedPast10Sec", "Times you've Blocked in the past 10 s (COV82)", value_fn=_blocked_past_10s,
               fields=("EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "enemySkillTime")),
@@ -18636,7 +18667,8 @@ class Conditions:
         if any(BUFF_EXPIRY.search(t) for t in texts):  # (MECHC35: "Buffs on you expire N% slower", buff_expiry)
             stats["_buff_expiry"] = buff_expiry(texts)
         if any("with your shield raised" in t.lower() and "lava" in t.lower() for t in texts) or any(
-                DAZING_BLOCKS.match(t.strip()) for t in texts):  # (COVP1: Dazing Blocks reads it too)
+                DAZING_BLOCKS.match(t.strip()) for t in texts) or any(  # (COVP1: Dazing Blocks reads it too)
+                BLOCKING_SKILL_RECENTLY.search(t) for t in texts):  # (MECHR1: active_blocked_recently_share)
             # (MECHC36, K2-6: Magma Barrier's charge needs a Block with the shield raised: the share it's up)
             from builder.search import recovery
 

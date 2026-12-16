@@ -1,0 +1,838 @@
+"""MECHR1 (16 Dec 2026): 1.0 mechanics nothing read before (builder/search/mechr1.py). Pure: no PoB."""
+from __future__ import annotations
+
+import pytest
+
+from builder.search import mechr1
+from builder.search.models import Skill
+
+BOW_LINE = ["Bow Rain Skills fire 50% increased number of Projectiles"]
+
+
+def test_bow_rain_increased_projectiles_on_a_bow_rain_main_skill():
+    roa = Skill("Rain of Arrows", 1, attack=True)
+    mods, notes = mechr1.bow_rain_projectiles(BOW_LINE, roa, {"Attack", "Rain", "Bow", "ProjectileNumber"})
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("ProjectileCount", "MORE", 50)]
+    assert notes[0]["value"] == "x1.5"
+    # two lines add (increased stats sum); reduced subtracts
+    mods = mechr1.bow_rain_projectiles(BOW_LINE * 2 + ["Bow Rain Skills fire 20% reduced number of Projectiles"],
+                                       roa, {"Rain", "Bow"})[0]
+    assert mods[0]["value"] == pytest.approx(80)
+
+
+def test_bow_rain_line_skips_other_main_skills_and_the_crossbow_line():
+    # a crossbow Rain skill (no Bow type) and a bow non-Rain skill get a 0 note
+    for types in ({"Rain", "CrossbowSkill"}, {"Bow", "Projectile"}):
+        mods, notes = mechr1.bow_rain_projectiles(BOW_LINE, Skill("X", 1, attack=True), types)
+        assert mods == [] and notes[0]["value"] == 0
+    # the crossbows' "additional Projectile" line is r10_mechb3's, not this reader's
+    assert mechr1.bow_rain_projectiles(["Rain Skills fire an additional Projectile"], Skill("Rain of Arrows", 1),
+                                       {"Rain", "Bow"}) == ([], [])
+
+
+def test_bow_rain_is_off_under_the_0_5_rules(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mechr1.bow_rain_projectiles(BOW_LINE, Skill("Rain of Arrows", 1), {"Rain", "Bow"}) == ([], [])
+
+
+def _sk(name, group, **kw):
+    return Skill(name, group, **kw)
+
+
+def test_totem_kind_lines_raise_only_their_kind_of_totem():
+    skills = [_sk("Shockwave Totem", 1, totem_limit=1), _sk("Shockwave Slam", 1),
+              _sk("Fireball", 2, spell=True), _sk("Spell Totem", 2, totem_limit=1), _sk("Ancestral Warrior Totem", 3)]
+    lines = [{"source": "item:Weapon 1", "text": "+1 to maximum number of Summoned Totems which use Melee Attacks"},
+             {"source": "item:Weapon 2", "text": "+1 to maximum number of Summoned Totems which cast Spells"}]
+    mods, notes = mechr1.totem_kind_limits(lines, skills)
+    got = sorted((m["name"], m["type"], m["value"], m["skill"]) for m in mods)
+    assert got == sorted([("ActiveTotemLimit", "BASE", 1.0, n)
+                          for n in ("Shockwave Totem", "Shockwave Slam", "Fireball", "Spell Totem")])
+    assert all(n["value"] == "+1" for n in notes)
+
+
+def test_tree_melee_totem_line_is_left_to_the_ledger_and_no_totem_gives_a_zero_note():
+    tree = [{"source": "passive:Ancestral Artifice", "text": "+1 to maximum number of Summoned Totems which use Melee Attacks"}]
+    assert mechr1.totem_kind_limits(tree, [_sk("Shockwave Totem", 1, totem_limit=1)]) == ([], [])
+    mods, notes = mechr1.totem_kind_limits(
+        [{"source": "item:Weapon 1", "text": "+2 to maximum number of Summoned Totems which use Attacks"}],
+        [_sk("Fireball", 1, spell=True), _sk("Ancestral Warrior Totem", 2)])
+    assert mods == [] and notes[0]["value"] == 0
+    # ballistae count as totems which use Attacks
+    mods, _ = mechr1.totem_kind_limits(
+        [{"source": "item:Weapon 1", "text": "+2 to maximum number of Summoned Totems which use Attacks"}],
+        [_sk("Artillery Ballista", 1, totem_limit=2)])
+    assert [(m["skill"], m["value"]) for m in mods] == [("Artillery Ballista", 2.0)]
+
+
+def test_surpassing_rearm_adds_the_part_past_pobs_100_cap():
+    trap = Skill("Explosive Trap", 1)
+    mods, notes = mechr1.surpassing_rearm(trap, 120.0)  # Lead Trap's 100% + a 20% Ulaman's prefix
+    assert [(m["name"], m["type"], m["skill"]) for m in mods] == [("DPS", "MORE", "Explosive Trap")]
+    assert mods[0]["value"] == pytest.approx(10.0)  # 2.2 go-offs vs PoB's 2.0
+    assert notes[0]["value"] == "x1.100"
+    assert mechr1.surpassing_rearm(trap, 100.0) == ([], [])  # PoB's x2 is right at 100
+    assert mechr1.surpassing_rearm(trap, None) == ([], [])
+
+
+def test_surpassing_rearm_is_off_under_the_0_5_rules(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mechr1.surpassing_rearm(Skill("Explosive Trap", 1), 150.0) == ([], [])
+
+
+def test_fissure_branch_an_additional_time_adds_a_branch_per_fissure():
+    from builder.search import models
+
+    vf = Skill("Volcanic Fissure", 1, attack=True, melee=True)
+    level = {models.FISSURE_BASE_STAT: 1, "number_of_branching_fissures": 2}
+    sets = [{"label": "Volcanic Fissure", "DPS": 100.0, "TotalDPS": 100.0, "AverageDamage": 100.0}]
+    # a boss at melee range (1 m radius at 2 m): every branch reaches it (test_mechb113's setting): 1 + 2 + 1 = x4
+    mods, _ = models.fissure_count_model(vf, "Volcanic Fissure", sets, level, {}, ["Fissures Branch an additional time"], 1.0)
+    assert mods[0]["value"] == pytest.approx(300.0, abs=0.01)
+    # the tree's 12% + 30% Surpassing smalls / notable: + 0.42 branches
+    mods, _ = models.fissure_count_model(vf, "Volcanic Fissure", sets, level, {}, [
+        "12% Surpassing Chance for Fissures to Branch an additional time",
+        "30% Surpassing Chance for Fissures to Branch an additional time"], 1.0)
+    assert mods[0]["value"] == pytest.approx(242.0, abs=0.01)
+    assert models.fissure_branch_extra(["Fissures Branch an additional time", "Fissures branch"]) == 1.0
+
+
+def test_fissure_branch_lines_are_off_under_the_0_5_rules(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.fissure_branch_extra(["Fissures Branch an additional time"]) == 0.0
+
+
+def _impale_row(**extra):
+    row = {"LedgerImpaleChance": 100, "LedgerImpaleChanceCrit": 100, "LedgerImpaleEffect": 1.0, "LedgerImpaleCount": 1,
+           "LedgerImpaleExtract": 1.0, "AverageHit": 1000.0, "TotalDPS": 2000.0, "CritChance": 0,
+           "PhysicalHitAverage": 600.0, "PhysicalCritAverage": 600.0,  # after the boss's armour (pre-mitigation 800)
+           "PhysicalStoredHitAvg": 800.0, "PhysicalStoredCritAvg": 800.0}
+    return {**row, **extra}
+
+
+def test_electrified_impales_store_pre_mitigation_physical_taken_as_lightning_with_the_explosion():
+    from builder.search import models
+
+    plain = models.impale_parts(_impale_row())["magnitude"]
+    assert plain == pytest.approx(0.3 * 600)
+    # all Electrified, the boss at 50% Lightning resistance after penetration: 0.3 x 800 x 0.5 x 1.4
+    elec = models.impale_parts(_impale_row(LedgerImpaleElectrified=1, LedgerImpaleLightningMult=0.5))["magnitude"]
+    assert elec == pytest.approx(0.3 * 800 * 0.5 * 1.4)
+    # a dual-wield attack with one Electrifying dagger: half and half
+    half = models.impale_parts(_impale_row(LedgerImpaleElectrified=0.5, LedgerImpaleLightningMult=0.5))["magnitude"]
+    assert half == pytest.approx((plain + elec) / 2)
+    # no multiplier published (no Electrified line): plain
+    assert models.impale_parts(_impale_row(LedgerImpaleElectrified=1))["magnitude"] == pytest.approx(plain)
+
+
+def test_electrified_impales_are_off_under_the_0_5_rules(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    row = _impale_row(LedgerImpaleElectrified=1, LedgerImpaleLightningMult=0.5)
+    assert models.impale_parts(row)["magnitude"] == pytest.approx(0.3 * 600)
+
+
+LUNARIS = ["Ambushing Strikes are Lunaris Boosted"]
+
+
+def test_lunaris_boost_converts_and_builds_freeze_on_the_ambush_share():
+    mods, notes = mechr1.lunaris_ambush(LUNARIS, "Viper Strike", True, 0.25, "Shroud")
+    got = {(m["name"], m["type"]): m["value"] for m in mods}
+    assert got == {("PhysicalDamageConvertToCold", "BASE"): 25.0, ("EnemyFreezeBuildup", "INC"): 25.0}
+    assert all(m["skill"] == "Viper Strike" for m in mods)
+    # not a Strike, or no Ambush: 0 notes, no mods
+    for strike, share in ((False, 0.5), (True, 0.0)):
+        mods, notes = mechr1.lunaris_ambush(LUNARIS, "Viper Strike", strike, share)
+        assert mods == [] and notes[0]["value"] == 0
+    assert mechr1.lunaris_ambush([], "Viper Strike", True, 0.5) == ([], [])
+
+
+def test_lunaris_ambush_counts_as_a_boost_source_and_is_off_under_0_5(monkeypatch):
+    from builder.search import r10_models10
+
+    # the line is no longer in the unread list
+    assert not r10_models10.BOOST_UNREAD.match(LUNARIS[0])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mechr1.lunaris_ambush(LUNARIS, "Viper Strike", True, 0.5) == ([], [])
+
+
+def test_active_blocked_recently_share_from_raised_shield_and_parries(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import boss_hits, conditions
+
+    box = {c.var: c for c in conditions.CONDITIONS}["conditionActiveBlockedRecently"]
+    assert box.uptime_fn is conditions.active_blocked_recently_share
+    monkeypatch.setattr(conditions.bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(boss_hits, "shares", lambda stats: (0.2, 0.0))  # 20% red flash: unblockable
+    monkeypatch.setattr(boss_hits, "evade_block", lambda stats: (0.0, 0.3))
+    # no Blocking skill: 0 (no flat rate)
+    assert conditions.active_blocked_recently_share({}) == 0.0
+    # Raise Shield up 25% of the fight: each hit actively Blocked with 0.8 x 0.25 = 0.2; two hits in 4 s
+    assert conditions.active_blocked_recently_share({"_raised_share": 0.25}) == pytest.approx(1 - 0.8 ** 2)
+    # a Parry every 4 s (0.25/s): half of the 2 s hits parried
+    plan = SimpleNamespace(parries=0.25)
+    assert conditions.active_blocked_recently_share({"_parry_plan": plan}) == pytest.approx(1 - 0.5 ** 2)
+    both = conditions.active_blocked_recently_share({"_raised_share": 0.25, "_parry_plan": plan})
+    assert both == pytest.approx(1 - (0.8 * 0.5) ** 2)
+
+
+def test_overgrown_totem_block_lines_are_not_the_players(monkeypatch):
+    """AUDIT97 A67-328: Tawhoa's Overgrowth's 'Fissures Branch an additional time' sits under 'Skills used by Overgrown
+    Totems have:' and must not reach the player's fissures; the quarterstaff's own line still does."""
+    from builder.search import models
+
+    lines = [{"source": "passive:Tawhoa's Overgrowth", "text": "Your Melee Totems can be Overgrown"},
+             {"source": "passive:Tawhoa's Overgrowth", "text": ""},
+             {"source": "passive:Tawhoa's Overgrowth", "text": "Skills used by Overgrown Totems have:"},
+             {"source": "passive:Tawhoa's Overgrowth", "text": "Fissures Branch an additional time"},
+             {"source": "passive:Tawhoa's Overgrowth", "text": "Strikes deal Splash Damage"},
+             {"source": "passive:Ruination", "text": "30% Surpassing Chance for Fissures to Branch an additional time"}]
+    texts = mechr1.outside_overgrown(lines)
+    assert "Fissures Branch an additional time" not in texts and "Strikes deal Splash Damage" not in texts
+    assert "Your Melee Totems can be Overgrown" in texts
+    assert models.fissure_branch_extra(texts) == pytest.approx(0.3)
+    weapon = lines + [{"source": "item:Weapon 1", "text": "Fissures Branch an additional time"}]
+    assert models.fissure_branch_extra(mechr1.outside_overgrown(weapon)) == pytest.approx(1.3)
+
+
+def test_wind_blade_dps_slow_and_fast_hits():
+    from builder.search import mechr1
+    # one hit every 2.5 s: each hit's 1 blade goes off alone, 0.2 x 1000 a hit at 0.4 hits/s
+    assert abs(mechr1.wind_blade_dps(0.4, 1, 1000) - 80.0) < 1e-9
+    # 4 hits/s, 1 blade a hit: 10 blades in 2.5 s, +2 s delay: 10 x 200 / 4.5
+    assert abs(mechr1.wind_blade_dps(4.0, 1, 1000) - 2000 / 4.5) < 1e-9
+    assert mechr1.wind_blade_dps(4.0, 0, 1000) == 0.0
+
+
+def test_wind_blade_model_more_and_unique_line(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    row = {"TotalDPS": 4000.0, "AverageHit": 1000.0, "CritChance": 0.0, "PhysicalHitAverage": 1000.0,
+           "PhysicalCritAverage": 2000.0}
+    mods, notes = mechr1.wind_blade_model("Ice Strike", True, 1, [], row)
+    assert mods and abs(mods[0]["value"] - 100 * (2000 / 4.5) / 4000) < 1e-3
+    mods2, notes2 = mechr1.wind_blade_model(
+        "Ice Strike", True, 1, ["Hits which inflict Wind Blades on Unique targets inflict +1 Wind Blade"], row)
+    assert abs(mods2[0]["value"] - 100 * (2000 / (10 / 8 + 2)) / 4000) < 1e-3 and "+1" in notes2[0]["basis"]
+    assert mechr1.wind_blade_model("Spark", False, 1, [], row) == ([], [])
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert mechr1.wind_blade_model("Ice Strike", True, 1, [], row) == ([], [])
+
+
+def test_ambush_blood_reads_split_dagger_line_mastery_and_corrupting():
+    from builder.search import mechr1
+    texts = ["Ambushing Hits with this Weapon inflict Corrupted Blood on", "Hit equal to 30% of Damage dealt",
+             "Ambushing Hits inflict Corrupted Blood equal to 30% of Damage", "Ambushing Hits are Corrupting"]
+    assert mechr1.ambush_blood_pct(texts) == 160.0
+    assert mechr1.ambush_blood_pct(["30% increased Damage with Ambushing Skills"]) == 0.0
+
+
+def test_ambush_corrupted_blood_adds_the_pools_marginal(monkeypatch):
+    from builder import rules10
+    from builder.search import bosses, mechr1, models
+    from builder.search import conditions as conditions_mod
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(conditions_mod, "boss_pool", lambda name, reading=None: 1_000_000.0)
+    monkeypatch.setattr(bosses, "life_share_of_pool", lambda name=None: 1.0)
+    stats = {"TotalDPS": 10_000.0, "Speed": 2.0, "FullDPS": 10_000.0, "Life": 1000}
+    hit = {"rate": 0.25, "each": 1.6, "how": "test"}
+    mods, notes = mechr1.ambush_corrupted_blood(["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"],
+                                                stats, hit, "Twister")
+    inflict = 0.30 * 5000 * 1.6 * 0.25
+    assert notes[0]["cb_inflict"] == inflict
+    want = models.corrupted_blood_extra(inflict, 10_000.0, 1_000_000.0, 0.0)[0]
+    assert mods and mods[0]["kind"] == "Derived" and abs(mods[0]["value"] - round(want * 100)) <= 1
+    # the marginal beside another source is less than alone (the pool is shared)
+    mods2, _ = mechr1.ambush_corrupted_blood(["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"],
+                                             stats, hit, "Twister", other_inflict=9000.0)
+    assert notes and mods2
+    # no Stealth source: 0 with a note
+    none_mods, none_notes = mechr1.ambush_corrupted_blood(
+        ["Ambushing Hits are Corrupting"], stats, {}, "Twister")
+    assert none_mods == [] and none_notes[0]["value"] == 0
+
+
+def test_surprise_on_break_lucky_first_hit(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    stats = {"TotalDPS": 2000.0, "AverageHit": 1000.0, "CritChance": 20.0, "CritMultiplier": 3.0, "Speed": 2.0}
+    mods, notes = mechr1.surprise_on_break(["Surprise enemies in your Presence when you break Stealth"], stats,
+                                           {"rate": 0.2, "each": 1.5, "how": "t"}, "Viper Strike")
+    gain = (0.36 - 0.20) * 2 / (1 + 0.2 * 2)
+    assert abs(mods[0]["value"] - 100 * 0.2 * 1000 * 1.5 * gain / 2000) < 1e-3
+    assert mechr1.surprise_on_break([], stats, {"rate": 0.2}, "Viper Strike") == ([], [])
+
+
+def test_tailwind_model_counts_stealth_entries(monkeypatch):
+    from builder.search import boss_hits, bosses, models
+    monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
+    monkeypatch.setattr(boss_hits, "block_share", lambda stats, evaded_first=True: 0.0)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)
+    # 1 Tailwind an entry at 0.5 entries/s, hits landing 0.25/s: climb 2 a gap, mean 1 stack
+    mods, notes = models.tailwind_model([], {}, None, 1.0, None, stealth=(0.5, "t"))
+    assert abs(notes[0]["value"] - 1.0) < 1e-9 and mods[0]["value"] == 1.0
+    assert models.tailwind_model([], {}, None, 1.0, None) == ([], [])
+
+
+def test_stealth_inputs_read_darkness_and_tailwind_on_entering():
+    from builder.preview import stealth
+
+    class Fake:
+        def call(self, name, **kw):
+            assert name == "sourceLines"
+            return {"lines": [{"source": "item:Body Armour", "text": "Gain 12 Darkness when you enter Stealth"},
+                              {"source": "item:Body Armour", "text": "Gain 1 Tailwind when you enter Stealth"}]}
+    out = stealth.ambush_inputs(Fake())
+    assert out["enter"] == 12 and out["tailwind"] == 1 and "+12 Darkness" in out["how"]
+
+
+def test_pob_per_impale_on_enemy_lines_read_the_models_stack_not_pobs_flat_5(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_models10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = "Adds 2 to 4 Physical Damage for each Impale on Enemy"
+    mods, how = r10_models10.impale_stack_mods([line], 0.0, 0.0)  # no Impale inflow: 0 on the boss
+    assert len(mods) == 1 and mods[0]["name"] == "Multiplier:ImpaleStacks" and mods[0]["type"] == "OVERRIDE"
+    assert mods[0]["value"] == 0 and mods[0].get("enemy") and "flat 5" in how
+    mods, _ = r10_models10.impale_stack_mods([line], 1.0, 4.0)  # inflow / Extractions = 0.25
+    assert abs(mods[0]["value"] - 0.25) < 1e-9
+    mods, _ = r10_models10.impale_stack_mods([line, "1% increased Magnitude of Poison you inflict per Impale on target"],
+                                             3.0, 2.0)  # inflow above the Extractions: the 1.0 limit, 20
+    assert mods[0]["value"] == 20 and any(m["name"] == "AilmentMagnitude" for m in mods)
+    assert r10_models10.impale_stack_mods(["10% increased Damage"], 1.0, 1.0) == ([], "")
+
+
+def test_blood_soaked_raises_the_readied_share_of_a_consumer(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1, r10_models10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # always Blood-Soaked: every Perforate use counts as from Ready Stance
+    assert mechr1.blood_soaked_share(["You are Blood-Soaked"], "Perforate", 0.2)[0] == 1.0
+    # Blood Harvest 25% of the fight: 0.2 + 0.8 x 0.25
+    assert abs(mechr1.blood_soaked_share([], "Perforate", 0.2, 0.25)[0] - 0.4) < 1e-9
+    # one after each Readied use, taken by the next use (MECHR2: a Readied one too, which turns Blood and raises no
+    # Readied share): r + (1 - r) r; the chained row 1
+    r, chained, how = mechr1.blood_soaked_share(["Gain Blood-Soaked after using a Skill from Ready Stance"], "Cyclone", 0.3)
+    assert abs(r - 0.51) < 1e-9 and chained == 1.0 and "Blood Stance" in how
+    # not a consumer, or no source: unchanged
+    assert mechr1.blood_soaked_share(["You are Blood-Soaked"], "Rain of Arrows", 0.2) == (0.2, 0.2, "")
+    assert mechr1.blood_soaked_share([], "Perforate", 0.2) == (0.2, 0.2, "")
+    # it carries into the Readied lines: 15% Recently at the raised share
+    lines = ["15% increased Damage if you have used a skill from Ready Stance Recently"]
+    plain, _ = r10_models10.readied_mods(lines, "Perforate", 0.0, 0.0, "x")
+    soaked, _ = r10_models10.readied_mods(lines, "Perforate", 1.0, 1.0, "x")
+    assert plain == [] and soaked and soaked[0]["scale"] == 15.0
+
+
+def test_stance_shares_split_readied_uses_by_stance():
+    from builder.search import mechr1
+    sh = mechr1.stance_shares(0.6, 2.0, blood=0.4, sand=0.2)  # blood 0.2 of uses, sand 0.1
+    assert abs(sh["plain"] - 0.4) < 1e-9 and abs(sh["blood"] - 0.2) < 1e-9 and abs(sh["sand"] - 0.1) < 1e-9
+    assert abs(sh["ready"] - 0.3) < 1e-9
+    capped = mechr1.stance_shares(0.2, 1.0, blood=1.0, sand=1.0)  # entries can't pass the Readied share
+    assert capped["blood"] == 0.2 and capped["sand"] == 0.0 and capped["ready"] == 0.0
+    soaked = mechr1.stance_shares(1.0, 1.0, 0.0, 0.0, soaked=0.5)  # Blood-Soaked's added share counts as Blood
+    assert soaked["blood"] == 0.5 and soaked["ready"] == 0.5
+
+
+def test_stance_variant_model_weights_the_sets(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    sets = [{"label": "Strike", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Shockwave", "TotalDPS": 50.0, "Speed": 1.0},
+            {"label": "Blood Wave", "TotalDPS": 80.0, "Speed": 1.0}, {"label": "Sand Disk", "TotalDPS": 30.0, "Speed": 1.0}]
+    shares = {"plain": 0.5, "ready": 0.25, "blood": 0.25, "sand": 0.0}
+    mods, notes = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares)
+    # per use: plain 100, ready 150, blood 180; all 1 s: 0.5x100 + 0.25x150 + 0.25x180 = 132.5
+    assert abs(mods[0]["value"] - 32.5) < 1e-3 and "x1.325" in notes[0]["value"]
+    # a search that scored the Blood Wave set alone (80): the average against it
+    mods2, _ = mechr1.stance_variant_model("Sword Slash", "Blood Wave", sets, shares)
+    assert abs(mods2[0]["value"] - 100 * (132.5 / 80 - 1)) < 1e-2
+    # Perforate from Ready Stance performs the Drill (a slower use: its own time)
+    psets = [{"label": "Strikes", "TotalDPS": 100.0, "Speed": 2.0}, {"label": "Drill", "TotalDPS": 120.0, "Speed": 1.0}]
+    pm, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets, {"plain": 0.5, "ready": 0.5})
+    # damage 0.5x50 + 0.5x120 = 85 over 0.5x0.5 + 0.5x1 = 0.75 s: 113.3 vs 100
+    assert abs(pm[0]["value"] - 100 * (85 / 0.75 / 100 - 1)) < 1e-2
+    # no stance use: nothing changes; not a stance skill: nothing
+    assert mechr1.stance_variant_model("Sword Slash", "Strike", sets, {"plain": 1.0}) == ([], [])
+    assert mechr1.stance_variant_model("Spark", "Spark", sets, shares) == ([], [])
+
+
+def test_cyclone_window_limits_the_enhanced_time():
+    from builder.search import mechr1
+    # one Blood Stance entry every 20 s: 6 s of 20 enhanced
+    sh = mechr1.channel_shares(6.0, blood=0.05, sand=0.0)
+    assert abs(sh["blood"] - 0.3) < 1e-9 and abs(sh["plain"] - 0.7) < 1e-9
+    # entries every 4 s: the window covers all of it; Sand gets what's left
+    sh2 = mechr1.channel_shares(6.0, blood=0.25, sand=0.25)
+    assert sh2["blood"] == 1.0 and sh2["sand"] == 0.0
+    assert mechr1.CHANNEL_WINDOW["Cyclone"] == 6.0 and "Worldcutter" not in mechr1.CHANNEL_WINDOW
+
+
+def test_stance_variant_model_by_time_and_with_ailments(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # Cyclone by time: 30% of the channel Blood-Enhanced (150 DPS) vs plain 100: 115
+    sets = [{"label": "Cyclone", "TotalDPS": 100.0, "Speed": 5.0},
+            {"label": "Blood-Enhanced", "TotalDPS": 150.0, "Speed": 5.0}]
+    mods, _ = mechr1.stance_variant_model("Cyclone", "Cyclone", sets, {"plain": 0.7, "blood": 0.3}, by_time=True)
+    # (A67-345) an enhanced second: the spin + one blood wave every 0.62 s (30 a wave): 148.4 DPS
+    assert abs(mods[0]["value"] - 100 * ((0.7 * 100 + 0.3 * (100 + 30 / 0.62)) / 100 - 1)) < 1e-3
+    # the search scored Blood-Enhanced on all of it: cut down to 115 / 150
+    mods2, _ = mechr1.stance_variant_model("Cyclone", "Blood-Enhanced", sets, {"plain": 0.7, "blood": 0.3}, by_time=True)
+    assert abs(mods2[0]["value"] - 100 * ((0.7 * 100 + 0.3 * (100 + 30 / 0.62)) / 150 - 1)) < 1e-3
+    # Perforate's Drill: fewer hits, more Bleeding: hit MORE down, the Bleed rise as a Dot-flag Damage MORE
+    psets = [{"label": "Strikes", "TotalDPS": 100.0, "BleedDPS": 10.0, "Speed": 1.0},
+             {"label": "Drill", "TotalDPS": 40.0, "BleedDPS": 110.0, "Speed": 1.0}]
+    pm, notes = mechr1.stance_variant_model("Perforate", "Strikes", psets, {"plain": 0.5, "ready": 0.5})
+    assert pm[0]["name"] == "DPS" and abs(pm[0]["value"] - (-30.0)) < 1e-3  # hits 70 vs 100
+    assert pm[1]["name"] == "Damage" and pm[1]["modFlags"] == ["Dot"] and abs(pm[1]["value"] - 100 * (6 / 0.7 - 1)) < 1e-2  # 60 vs 10, over the DPS MORE's x0.7 already on it (A67-344)
+    assert "x1.182" in notes[0]["value"]  # total 130 vs 110
+    # a FALL in ailments: its own Dot MORE down, the hits untouched by it (POE2T30106: no fold into the hit MORE)
+    psets2 = [{"label": "Strikes", "TotalDPS": 100.0, "BleedDPS": 50.0, "Speed": 1.0},
+              {"label": "Drill", "TotalDPS": 120.0, "BleedDPS": 0.0, "Speed": 1.0}]
+    pm2, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets2, {"plain": 0.5, "ready": 0.5})
+    assert len(pm2) == 2 and abs(pm2[0]["value"] - 10.0) < 1e-3  # hits 110 vs 100
+    assert pm2[1]["modFlags"] == ["Dot"] and abs(pm2[1]["value"] - 100 * (0.5 / 1.1 - 1)) < 1e-3  # Bleed 25 vs 50, over the DPS MORE's x1.1 (A67-344)
+    # no ailment on the scored set: the variants' as an added input
+    psets3 = [{"label": "Strikes", "TotalDPS": 100.0, "Speed": 1.0},
+              {"label": "Drill", "TotalDPS": 100.0, "BleedDPS": 40.0, "Speed": 1.0}]
+    pm3, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets3, {"plain": 0.5, "ready": 0.5})
+    assert len(pm3) == 1 and pm3[0]["kind"] == "Derived" and abs(pm3[0]["value"] - 2000) <= 1
+
+
+def test_prowess_enters_blood_and_sand_at_once():
+    """(MECHR2, AUDIT97 A67-341) Gladiator's Prowess's Frenzy uses enter Blood AND Sand Stance (one 'both' use); its uses
+    without a charge stay plain Ready, not Sand (the overcount)."""
+    from builder.search import mechr1, r10_models10
+    # Prowess 1 use/s, 0.25 of them with a Frenzy Charge; the main 1 use/s, all Readied (r = 1)
+    st = {"Gladiator's Prowess": (1.0, 0.25, "x")}
+    sand, blood, _ = r10_models10.stance_entries(st)
+    both = mechr1.both_entries(st)
+    assert (sand, blood, both) == (0.25, 0.25, 0.25)
+    sh = mechr1.stance_shares(1.0, 1.0, blood, sand, both=both)
+    assert sh["both"] == 0.25 and sh["blood"] == 0.0 and sh["sand"] == 0.0 and abs(sh["ready"] - 0.75) < 1e-9
+    # before the fix (both=0): blood 0.25 and the rest of r (0.75) as Sand
+    old = mechr1.stance_shares(1.0, 1.0, blood, sand)
+    assert old["sand"] == 0.25 and old["blood"] == 0.25 and old["ready"] == 0.5
+    # beside Bloodied Blade (Blood only) and Sand Scour (Sand only)
+    st2 = {**st, "Bloodied Blade": (1.0, 0.1, "x"), "Sand Scour": (1.0, 0.2, "x")}
+    sand2, blood2, _ = r10_models10.stance_entries(st2)
+    sh2 = mechr1.stance_shares(1.0, 2.0, blood2, sand2, both=mechr1.both_entries(st2))
+    assert abs(sh2["both"] - 0.125) < 1e-9 and abs(sh2["blood"] - 0.05) < 1e-9 and abs(sh2["sand"] - 0.1) < 1e-9
+    # the Cyclone channel: a 6 s window per entry
+    ch = mechr1.channel_shares(6.0, blood=0.05, sand=0.05, both=0.05)
+    assert abs(ch["both"] - 0.3) < 1e-9 and ch["blood"] == 0.0 and ch["sand"] == 0.0 and abs(ch["plain"] - 0.7) < 1e-9
+
+
+def test_both_stance_use_gets_both_payoffs(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    sets = [{"label": "Strike", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Shockwave", "TotalDPS": 50.0, "Speed": 1.0},
+            {"label": "Blood Wave", "TotalDPS": 80.0, "Speed": 1.0}, {"label": "Sand Disk", "TotalDPS": 30.0, "Speed": 1.0}]
+    mods, _ = mechr1.stance_variant_model("Sword Slash", "Strike", sets, {"plain": 0.5, "both": 0.5})
+    assert abs(mods[0]["value"] - 100 * ((0.5 * 100 + 0.5 * 210) / 100 - 1)) < 1e-6  # Strike + Blood Wave + Sand Disk
+    # Cyclone: Blood-Enhanced + (Sand-Enhanced - plain)
+    csets = [{"label": "Cyclone", "TotalDPS": 100.0, "Speed": 5.0},
+             {"label": "Blood-Enhanced", "TotalDPS": 150.0, "Speed": 5.0},
+             {"label": "Sand-Enhanced", "TotalDPS": 130.0, "Speed": 5.0}]
+    cm, notes = mechr1.stance_variant_model("Cyclone", "Cyclone", csets, {"plain": 0.7, "both": 0.3}, by_time=True)
+    # the spin + a wave every 0.62 s (30) + a disk every 0.333 s (26)
+    assert abs(cm[0]["value"] - 100 * ((0.7 * 100 + 0.3 * (100 + 30 / 0.62 + 26 / 0.333)) / 100 - 1)) < 1e-3
+    assert "Cyclone + Blood-Enhanced + Sand-Enhanced" in notes[0]["basis"]
+    # Perforate: Drill + Blood Waves + Sand Disks (the Drill once)
+    psets = [{"label": "Strikes", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Drill", "TotalDPS": 40.0, "Speed": 1.0},
+             {"label": "Blood Waves", "TotalDPS": 30.0, "Speed": 1.0}, {"label": "Sand Disks", "TotalDPS": 20.0, "Speed": 1.0}]
+    pm, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets, {"plain": 0.0, "both": 1.0})
+    assert abs(pm[0]["value"] - (-10.0)) < 1e-6  # 90 vs 100
+
+
+def test_ambush_blood_by_hand_and_split_per_source(monkeypatch):
+    """(MECHR2, A67-332) parse-3's hand weighting and two-line join, adopted."""
+    from builder.search import mechr1
+    head, tail = "Ambushing Hits with this Weapon inflict Corrupted Blood on", "Hit equal to 30% of Damage dealt"
+    dagger = [{"text": head, "source": "item:Weapon 1"}, {"text": tail, "source": "item:Weapon 1"}]
+    glob = [{"text": "Ambushing Hits inflict Corrupted Blood equal to 20% of Damage", "source": "tree:1"}]
+    # main hand only: 30 + 20; alternating hands: 15 + 20; hits with the off hand only: 0 + 20
+    assert mechr1.ambush_blood_parts(dagger + glob, {"MainHandHitChance": 100.0})[0] == 50.0
+    both = {"MainHandHitChance": 100.0, "OffHandHitChance": 100.0, "DualWieldDoubleHits": False}
+    assert mechr1.ambush_blood_parts(dagger + glob, both)[0] == 35.0
+    # both hands at once (A67-353): the dagger line rides half of each use's damage: 15 + 20
+    assert mechr1.ambush_blood_parts(dagger + glob, {**both, "DualWieldDoubleHits": True})[0] == 35.0
+    assert mechr1.ambush_blood_parts(dagger + glob, {"OffHandHitChance": 100.0})[0] == 20.0
+    # two such daggers, alternating: each its own hand's half (summed, not one line's max)
+    off = [{"text": head, "source": "item:Weapon 2"}, {"text": tail, "source": "item:Weapon 2"}]
+    assert mechr1.ambush_blood_parts(dagger + off, both)[0] == 30.0
+    # the split pair is joined only within one source
+    mixed = [{"text": head, "source": "item:Weapon 1"}, {"text": tail, "source": "item:Weapon 2"}]
+    assert mechr1.ambush_blood_parts(mixed)[0] == 0.0
+    # off hand only: a note, no mod
+    from builder import rules10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    mods, notes = mechr1.ambush_corrupted_blood([], {"TotalDPS": 1.0, "Speed": 1.0}, {"rate": 1.0}, "Twister",
+                                                entries=dagger, hands={"OffHandHitChance": 100.0})
+    assert mods == [] and notes[0]["value"] == 0 and "doesn't hit with that weapon" in notes[0]["basis"]
+
+
+def test_ambush_blood_takes_out_the_installed_ambush_more(monkeypatch):
+    """(MECHR2, AUDIT97 404p) PoB's TotalDPS holds the Ambush more the last pass installed: taken back out."""
+    from builder import rules10
+    from builder.search import bosses, mechr1
+    from builder.search import conditions as conditions_mod
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(conditions_mod, "boss_pool", lambda name, reading=None: 1_000_000.0)
+    monkeypatch.setattr(bosses, "life_share_of_pool", lambda name=None: 1.0)
+    stats = {"TotalDPS": 10_000.0, "Speed": 2.0, "FullDPS": 10_000.0, "Life": 1000}
+    line = ["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"]
+    _, notes = mechr1.ambush_corrupted_blood(line, stats, {"rate": 0.25, "each": 1.6, "more": 0.25, "how": "t"}, "T")
+    assert abs(notes[0]["cb_inflict"] - 0.30 * 5000 / 1.25 * 1.6 * 0.25) < 1e-9
+
+
+def test_ambush_corrupted_blood_line_is_read_once():
+    """(MECHR2, A67-332) once parse-3 and mech-r1 merge, ONE reader of the line: one ledger entry matches it, the dagger's
+    split pair counts once, and parse-3's removed reader (20576320c) isn't back."""
+    import importlib
+    import inspect
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    from builder.preview import stealth
+    from builder.search import mechr1
+    lines = ["Ambushing Hits with this Weapon inflict Corrupted Blood on Hit equal to 30% of Damage dealt",
+             "Ambushing Hits inflict Corrupted Blood equal to 30% of Damage", "Ambushing Hits are Corrupting"]
+    root = Path(__file__).resolve().parents[1] / "ledger" / "entries"
+    for text in lines:
+        hits = []
+        for f in sorted(root.glob("*.yaml")):
+            for e in yaml.safe_load(f.read_text(encoding="utf-8")) or []:
+                pat = isinstance(e, dict) and e.get("match")
+                # (gem_stat entries match a gem's stats, not item / tree lines)
+                if pat and pat != "^$" and e.get("kind") != "gem_stat" and re.search(pat, text, re.I):
+                    hits.append(e["id"])
+        assert hits == [mechr1.AMBUSH_BLOOD_ENTRY], (text, hits)
+    split = ["Ambushing Hits with this Weapon inflict Corrupted Blood on", "Hit equal to 30% of Damage dealt"]
+    assert mechr1.ambush_blood_pct(split) == 30.0
+    try:
+        p4 = importlib.import_module("builder.search.parse4_lines")
+    except ImportError:
+        p4 = None
+    assert p4 is None or not any(hasattr(p4, n) for n in ("AMBUSH_CB", "ambush_cb_model", "has_cb"))
+    assert "ambush_cb_model" not in inspect.getsource(stealth)
+
+
+def test_blood_soaked_after_ready_not_counted_under_blood_harvest(monkeypatch):
+    """(MECHR2, AUDIT97 NIT A67-335) the after-Ready soak adds r x (1 - h), not r, beside Blood Harvest."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = ["Gain Blood-Soaked after using a Skill from Ready Stance"]
+    r, _, how = mechr1.blood_soaked_share(line, "Perforate", 0.2, 0.5)
+    # a use finds a soak at pb = 0.5 + 0.5 x 0.2 = 0.6 (not r: A67-335), so r' = 0.2 + 0.8 x 0.6 = 0.68
+    assert abs(r - 0.68) < 1e-9 and "10% outside Blood Harvest" in how
+    assert abs(mechr1.blood_soaked_share(line, "Perforate", 0.2)[0] - 0.36) < 1e-9  # no Blood Harvest: 0.2 + 0.8 x 0.2
+
+
+def test_sand_ingrained_and_the_coats_over_the_stance_kinds(monkeypatch):
+    """(MECHR2) Sand-Ingrained (KeywordPopups SandIngrained), Blood-Soaked's twin, and both coats as the chance a use
+    finds one, over every stance kind (a Readied use takes a coat too)."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    always = ["You are Sand-Ingrained"]
+    assert mechr1.coat_chances(always, "Cyclone", 0.0)[:2] == (0.0, 1.0)
+    assert mechr1.blood_soaked_share(always, "Perforate", 0.2)[0] == 1.0
+    # after each Readied use: r u a second over u uses: ps = r
+    pb, ps, _ = mechr1.coat_chances(["Gain Sand-Ingrained after using a Skill from Ready Stance"], "Perforate", 0.25, uses=2.0)
+    assert pb == 0.0 and abs(ps - 0.25) < 1e-9
+    # every 50 Wind Blades: 10 blades a second over 2 uses a second: 0.1 a use
+    wind = ["Gain Sand-Ingrained after inflicting a total of 50 Wind Blades"]
+    assert abs(mechr1.coat_chances(wind, "Perforate", 0.0, uses=2.0, blades=10.0)[1] - 0.1) < 1e-9
+    _, ps0, parts = mechr1.coat_chances(wind, "Perforate", 0.0, uses=2.0)
+    assert ps0 == 0.0 and "no Wind Blades source: 0" in parts[0]
+    # not a consumer: nothing
+    assert mechr1.coat_chances(always, "Rain of Arrows", 0.5) == (0.0, 0.0, [])
+    # the kinds: plain / ready -> blood / sand / both; blood -> both at ps; sand -> both at pb
+    sh = mechr1.coat_shares({"plain": 0.4, "ready": 0.2, "both": 0.1, "blood": 0.2, "sand": 0.1}, 0.5, 0.5)
+    assert abs(sum(sh.values()) - 1.0) < 1e-9
+    assert abs(sh["plain"] - 0.1) < 1e-9 and abs(sh["ready"] - 0.05) < 1e-9
+    assert abs(sh["both"] - (0.1 + 0.6 * 0.25 + 0.2 * 0.5 + 0.1 * 0.5)) < 1e-9
+    assert abs(sh["blood"] - (0.6 * 0.25 + 0.1)) < 1e-9 and abs(sh["sand"] - (0.6 * 0.25 + 0.05)) < 1e-9
+    # no coat: unchanged
+    base = {"plain": 0.5, "ready": 0.5}
+    assert {k: v for k, v in mechr1.coat_shares(base, 0.0, 0.0).items() if v} == base
+
+
+def test_sand_ingrained_line_has_one_ledger_entry():
+    import re
+    from pathlib import Path
+
+    import yaml
+    root = Path(__file__).resolve().parents[1] / "ledger" / "entries"
+    for text in ("You are Sand-Ingrained", "Gain Sand-Ingrained after using a Skill from Ready Stance",
+                 "Gain Sand-Ingrained after inflicting a total of 50 Wind Blades"):
+        hits = [e["id"] for f in sorted(root.glob("*.yaml")) for e in yaml.safe_load(f.read_text(encoding="utf-8")) or []
+                if isinstance(e, dict) and e.get("match") not in (None, "^$") and e.get("kind") != "gem_stat"
+                and re.search(e["match"], text, re.I)]
+        assert hits == ["model-mechr2-sand-ingrained"], (text, hits)
+
+
+def test_greentusk_keeps_parried_for_main_hand_hits(monkeypatch):
+    """(MECHR2) Greentusk's "Hits do not remove the Parried Debuff while in your Main Hand" raises parried_keep."""
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = {"text": "Hits do not remove the Parried Debuff while in your Main Hand", "source": "item:Weapon 1"}
+    assert mechr1.greentusk_keep([line], {"MainHandHitChance": 90.0}, 0.15) == 0.99
+    alt = {"MainHandHitChance": 90.0, "OffHandHitChance": 90.0, "DualWieldDoubleHits": False}
+    assert abs(mechr1.greentusk_keep([line], alt, 0.0) - 0.5) < 1e-9  # the off hand's hits still consume
+    assert mechr1.greentusk_keep([{**line, "source": "item:Weapon 2"}], alt, 0.15) == 0.15  # in the off hand: no
+    assert mechr1.greentusk_keep([], alt, 0.15) == 0.15
+
+    class Fake:
+        def call(self, what, **kw):
+            if what == "activeSkills":
+                return {"skills": [{"name": "Fangs of Frost", "levelStats": {models.PARRIED_KEEP_STAT: 15}}]}
+            if what == "sourceLines":
+                return {"lines": [line]}
+            return {"MainHandHitChance": 90.0}
+    assert models.parried_keep(Fake(), "Fangs of Frost") == 0.99
+
+
+def test_spectral_volley_stores_one_a_attack():
+    """(MECHR2, GEMR1's find) at 0.75 attacks/s a 3 s volley holds 2.25 Spectral Projectiles, not 5 (one stored a
+    attack); at 2 attacks/s still the cap of 5."""
+    import pytest
+
+    from builder.search import models
+    bow = models.Skill("Lightning Arrow", 1, attack=True, support_stats={models.SPECTRAL_OWN_STAT: -60,
+                                                                          models.SPECTRAL_MORE_STAT: 20})
+    mods, notes = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 0.75, "TotalDPS": 300.0,
+                                                                          "ProjectileCount": 1})
+    one = 300.0 / 0.75 / 0.4 * 1.2
+    assert mods[0]["value"] == pytest.approx(100 * 2.25 * one / 3.0 / 300.0, abs=0.01)
+    assert "2.25 at 0.75 attacks/s" in notes[0]["basis"]
+    fast, _ = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 2.0, "TotalDPS": 800.0,
+                                                                      "ProjectileCount": 1})
+    assert fast[0]["value"] == pytest.approx(100 * 5 * (800.0 / 2.0 / 0.4 * 1.2) / 3.0 / 800.0, abs=0.01)
+
+
+def test_raw_mod_any_condition():
+    """(MECHR2, A67-331 (a)) one mod under ANY of several conditions (the bridge's varList)."""
+    from builder.search import models
+    m = models.raw_mod("DamageGainAsPhysical", "BASE", 10, any_condition=["UsingSword", "UsingAxe", "UsingDagger"])
+    assert m["anyCondition"] == ["UsingSword", "UsingAxe", "UsingDagger"] and "condition" not in m
+    assert "anyCondition" not in models.raw_mod("Damage", "MORE", 10)
+
+
+def test_channel_coats_are_time_shares_of_channel_starts(monkeypatch):
+    """(MECHR2, AUDIT98 A67-347) on a channel a coat enhances one start's 6 s window."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    after = ["Gain Blood-Soaked after using a Skill from Ready Stance"]
+    tb, ts, parts = mechr1.channel_coat_shares(after, "Cyclone", 6.0, 0.05)  # a Ready use every 20 s: 30%
+    assert abs(tb - 0.3) < 1e-9 and ts == 0.0
+    tb2, _, _ = mechr1.channel_coat_shares(after, "Cyclone", 6.0, 0.05, harvest=0.5)  # 0.5 + 6 x 0.05 x 0.5
+    assert abs(tb2 - 0.65) < 1e-9
+    tb3, ts3, parts3 = mechr1.channel_coat_shares(["You are Blood-Soaked"], "Cyclone", 6.0, 0.0)
+    assert tb3 == 1.0 and "restart the channel every 6 s" in parts3[0]
+    _, ts4, _ = mechr1.channel_coat_shares(["Gain Sand-Ingrained after inflicting a total of 50 Wind Blades"], "Cyclone",
+                                            6.0, 0.0, blades=2.5)  # a coat every 20 s
+    assert abs(ts4 - 0.3) < 1e-9
+    assert mechr1.channel_coat_shares(after, "Perforate", 0.0, 0.05) == (0.0, 0.0, [])
+
+
+def test_wind_blades_activated_a_second():
+    """(MECHR2, for GEMR3) activations: hits 2 s+ apart: each hit's blades; faster: 10 every (10 / blades a s + 2 s)."""
+    from builder.search import mechr1
+    assert mechr1.wind_blades_activated(0.4, 2.0) == 0.8
+    assert abs(mechr1.wind_blades_activated(2.0, 1.0) - 10 / (10 / 2.0 + 2.0)) < 1e-12
+    assert mechr1.wind_blades_activated(0.0, 2.0) == 0.0
+
+
+def test_ambush_blood_counts_the_shades_echoes(monkeypatch):
+    """(MECHR3, RESEARCH115 A5) a Shade's Echo of a Melee Ambush is an Ambushing Hit by you: it inflicts N% of its own
+    (50% less) damage, stealth's ambush_hit "shade_each" beside "each"; none without Shades."""
+    from builder import rules10
+    from builder.search import bosses, mechr1
+    from builder.search import conditions as conditions_mod
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(conditions_mod, "boss_pool", lambda name, reading=None: 1_000_000.0)
+    monkeypatch.setattr(bosses, "life_share_of_pool", lambda name=None: 1.0)
+    stats = {"TotalDPS": 10_000.0, "Speed": 2.0, "FullDPS": 10_000.0, "Life": 1000}
+    line = ["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"]
+    hit = {"rate": 0.25, "each": 1.6, "more": 0.0, "how": "t"}
+    _, alone = mechr1.ambush_corrupted_blood(line, stats, hit, "T")
+    _, echoed = mechr1.ambush_corrupted_blood(line, stats, {**hit, "shade_each": 1.6 * 0.5 * 2, "shades": 2}, "T")
+    assert alone[0]["cb_inflict"] == pytest.approx(0.30 * 5000 * 1.6 * 0.25)
+    assert echoed[0]["cb_inflict"] == pytest.approx(0.30 * 5000 * (1.6 + 1.6) * 0.25)
+    assert "Echoes" in echoed[0]["basis"] and "without the Echoes" in echoed[0]["basis"]
+    assert "no Shade Echoes" in alone[0]["basis"]
+
+
+def test_stealth_publishes_the_shades_echo_part_with_ambushing_damage_on_echoes():
+    """(MECHR3, RESEARCH115 A5) ambush_more's Shade part takes the Ambushing damage factor on the Echoes too (the model's
+    kw); shade_each = the whole Ambush minus the player's own hit."""
+    from builder.preview import stealth
+
+    own = stealth.ambush_more(1.0, 2.0, 10, 0, ambush=1.2, shade_ambush=1.2)[1]
+    full = stealth.ambush_more(1.0, 2.0, 10, 2, ambush=1.2, shade_ambush=1.2)[1]
+    dark = 1 + stealth.DARKNESS_MORE * 10
+    assert full - own == pytest.approx(dark * 0.5 * 2 * 1.2)
+
+
+def test_ambush_model_publishes_the_echoes_beside_the_players_hit(monkeypatch):
+    """(MECHR3) stealth.ambush_model's build.ambush_hit: "each" the player's own Ambushing hit, "shade_each" the Shades'
+    Echoes (0 with no Shade maker / a non-Melee main); each + shade_each = the whole Ambush the DPS row installs."""
+    from types import SimpleNamespace
+
+    from builder.preview import duplicity, infiltrator, stealth
+    from tests.test_news1_shadow import _assassin_build
+
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.0, 0.0, "none"))
+    blood = [{"index": 1, "gems": [{"name": "Bloodstalker"}]}]
+    stats = {"Speed": 1.0}
+    melee = _assassin_build(["First Blood"], blood, stats=stats, gems={"Test Strike": {"skillTypes": ["Attack", "Melee"]}})
+    stealth.ambush_model(melee, SimpleNamespace(name="Test Strike"), stats)
+    hit = melee.ambush_hit
+    monkeypatch.setattr(infiltrator, "scapegoat_shades", lambda build, stats: (1 / 3, "Scapegoat's Shades 0.333/s"))
+    stealth.ambush_model(melee, SimpleNamespace(name="Test Strike"), stats)
+    assert melee.ambush_hit["shade_each"] > hit["shade_each"] >= 0 and melee.ambush_hit["shades"] > 0
+    ranged = _assassin_build(["First Blood"], blood, stats=stats, gems={"Test Shot": {"skillTypes": ["Attack"]}})
+    stealth.ambush_model(ranged, SimpleNamespace(name="Test Shot"), stats)
+    assert ranged.ambush_hit["shade_each"] == 0  # (Echoes are of Melee Ambushes only, KW 1108)
+
+
+def test_greentusk_keeps_nothing_when_both_hands_hit_at_once(monkeypatch):
+    """(MECHR3, AUDIT98 A67-367) under DualWieldDoubleHits the off hand's simultaneous hit consumes Parried: no keep."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = {"text": "Hits do not remove the Parried Debuff while in your Main Hand", "source": "item:Weapon 1"}
+    both = {"MainHandHitChance": 90.0, "OffHandHitChance": 90.0, "DualWieldDoubleHits": True}
+    assert mechr1.greentusk_keep([line], both, 0.15) == 0.15
+    assert mechr1.greentusk_keep([line], {**both, "DualWieldDoubleHits": 1}, 0.0) == 0.0
+
+
+def test_the_1_0_parried_consumers_are_read_as_consumers():
+    """(MECHR3, OVER before) Bloodied Blade, Engage and Gladiator's Prowess carry consume_parried_on_hit /
+    consume_parry_debuff_on_hit_to_gain_X_frenzy_charges in the 1.0 overlay: each hits a Parried boss once a Parried."""
+    from pathlib import Path
+
+    from builder.search import models
+    assert {"Bloodied Blade", "Engage", "Gladiator's Prowess", "Fangs of Frost", "Disengage",
+            "Frenzied Riposte"} <= models.PARRY_CONSUMERS
+    skills = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27404403" / "Data" / "Skills"
+    if not skills.exists():
+        pytest.skip("no 1.0 overlay here")
+    import re
+    found = set()
+    for f in skills.glob("*.lua"):
+        name = None
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if (m := re.match(r'skills\["[^"]+"\] = \{', line)):
+                name = None
+            elif name is None and (m := re.match(r'\s+name = "([^"]+)"', line)):
+                name = m.group(1)
+            if re.search(r'"consume_parr\w*"|"consume_parry_debuff\w*"', line) and name:
+                found.add(name)
+    assert found and found <= models.PARRY_CONSUMERS, found - models.PARRY_CONSUMERS
+
+
+def test_sacrifices_deaths_read_the_mains_uses_at_its_share_of_the_fight():
+    """(MECHR3, AUDIT98 A67-368's other half; PARSE7's FOR MECH-B) Sacrifice sacrifices a minion per corpse-skill use only
+    while that skill is used: its uses at the main skill's share (SACRIFICE_SHARE_STAT or "_main_share"), the cost cut
+    taken once (the share holds it); unset: the whole fight, as before."""
+    from builder.search import models
+    skills = [models.Skill("Sacrifice", group=5),
+              models.Skill("Raise Zombie", group=2, summon={"limit": 10, "persistent": True, "duration": 0,
+                                                            "undead": True})]
+    main = models.Skill("Detonate Dead", group=1, spell=True, corpses=True, cast_time=0.5)
+    whole, how = models.minion_deaths(skills, main, {"Speed": 2.0})
+    half, half_how = models.minion_deaths(skills, main, {"Speed": 2.0, models.SACRIFICE_SHARE_STAT: 0.5})
+    assert whole > 0 and "share of the fight" not in how
+    assert half < whole and "50% share of the fight" in half_how
+    # the cost cut isn't taken twice: the share holds it
+    paid = models.minion_deaths(skills, main, {"Speed": 2.0, models.SACRIFICE_SHARE_STAT: 0.5, models.MAIN_PAID_KEY: 0.5})
+    assert paid[0] == pytest.approx(half)
+    assert models.minion_deaths(skills, main, {"Speed": 2.0, "_main_share": 0.5})[0] == pytest.approx(half)
+
+
+def test_curtain_call_entries_follow_the_mark_activations_capped_by_its_cooldown(monkeypatch):
+    """(MECHR3) Fidelio's Curtain Call: one Stealth entry per Mark Activation, at most 1 / (0.5 s + the Stealth's
+    1 / Speed); no line or no Mark: 0."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = ["Trigger Curtain Call when your Marks Activate"]
+    rate, how = mechr1.curtain_call_entries(line, [(0.2, "Sniper's Mark 0.2/s")], 2.0)
+    assert rate == pytest.approx(0.2) and "Sniper's Mark" in how
+    rate, how = mechr1.curtain_call_entries(line, [(3.0, "a"), (1.0, "b")], 2.0)
+    assert rate == pytest.approx(1 / (0.5 + 0.5)) and "cooldown" in how
+    assert mechr1.curtain_call_entries([], [(1.0, "a")], 2.0)[0] == 0
+    rate, how = mechr1.curtain_call_entries(line, [], 2.0)
+    assert rate == 0 and "no Mark" in how
+
+
+def test_ambush_model_counts_curtain_call_and_publishes_every_stealth_entry(monkeypatch):
+    """(MECHR3) stats["_curtain_call"] alone is a Stealth source: Ambushes, a Shade per entry, and build.stealth_entries
+    holds the total entries a second with each part; a non-Attack main still publishes them."""
+    from types import SimpleNamespace
+
+    from builder.preview import duplicity, stealth
+    from tests.test_news1_shadow import _assassin_build
+
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.0, 0.0, "none"))
+    stats = {"Speed": 1.0, "_curtain_call": (0.25, "Curtain Call at the Mark Activations")}
+    build = _assassin_build([], [], stats=stats, gems={"Test Strike": {"skillTypes": ["Attack", "Melee"]}})
+    mods, notes = stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), stats)
+    assert build.stealth_entries["rate"] == pytest.approx(0.25)
+    assert build.stealth_entries["parts"]["Curtain Call"] == pytest.approx(0.25)
+    assert build.ambush_hit["rate"] == pytest.approx(1 / (1 / 0.25 + 1)) and build.ambush_hit["shades"] > 0
+    assert "Curtain Call" in notes[0]["basis"]
+    none = _assassin_build([], [], stats={"Speed": 1.0}, gems={"Test Strike": {"skillTypes": ["Attack", "Melee"]}})
+    stealth.ambush_model(none, SimpleNamespace(name="Test Strike"), {"Speed": 1.0})
+    assert getattr(none, "stealth_entries", None) is None
+    spell = _assassin_build([], [], stats=stats, gems={"Test Bolt": {"skillTypes": ["Spell"]}})
+    _, notes = stealth.ambush_model(spell, SimpleNamespace(name="Test Bolt"), stats)
+    assert spell.stealth_entries["rate"] == pytest.approx(0.25) and "can't Ambush" in notes[0]["basis"]
+
+
+def test_cyclone_sand_disk_reads_one_hit_with_an_eight_hit_row(monkeypatch):
+    """(MECHR3, AUDIT99 A67-371) a sand disk: one hit on the boss in the headline (how long it stays is UNVERIFIED);
+    the row lands each disk's 8 hits (1.2 s / 0.15 s)."""
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    csets = [{"label": "Cyclone", "TotalDPS": 100.0, "Speed": 5.0},
+             {"label": "Sand-Enhanced", "TotalDPS": 130.0, "Speed": 5.0}]
+    cm, notes = mechr1.stance_variant_model("Cyclone", "Cyclone", csets, {"plain": 0.5, "sand": 0.5}, by_time=True)
+    assert abs(cm[0]["value"] - 100 * ((0.5 * 100 + 0.5 * (100 + 26 / 0.333)) / 100 - 1)) < 1e-3
+    row = (0.5 * 100 + 0.5 * (100 + 8 * 26 / 0.333)) / 100
+    assert f"x{row:.3f} total" in notes[0]["basis"] and "UNVERIFIED" in notes[0]["basis"]
+    # (AUDIT99 405d NIT) an any-of-conditions Damage MORE isn't the set's skill-wide factor
+    assert models.set_damage([models.raw_mod("Damage", "MORE", 50, "T", any_condition=["UsingSword"])], "T") == 1.0
+
+
+def test_minion_pacts_deaths_read_the_mains_uses_at_its_share(monkeypatch):
+    """(MECHR3, AUDIT99 A67-378's rest) the main's Minion Pact drains a minion per use only while it is used: its uses at
+    the main's share (SACRIFICE_SHARE_STAT / "_main_share", the cost cut once); unset: the whole fight, as before."""
+    from builder.search import models
+    zombies = models.Skill("Raise Zombie", group=2, summon={"limit": 10, "persistent": True, "duration": 0,
+                                                            "undead": True})
+    main = models.Skill("Frost Darts", 1, support_stats={models.MINION_PACT_STAT: 150})
+    monkeypatch.setattr(models, "pact_uses_per_kill", lambda reviving, pact, stats: (2.0, "two uses a Kill"))
+    whole, how = models.minion_deaths([zombies, main], main, {"Speed": 2.0})
+    half, half_how = models.minion_deaths([zombies, main], main, {"Speed": 2.0, models.SACRIFICE_SHARE_STAT: 0.5,
+                                                                  models.MAIN_PAID_KEY: 0.5})
+    assert whole > half > 0 and "1.00 uses/s" in half_how and "2.00 uses/s" in how

@@ -638,7 +638,8 @@ end
 --   "Extract(s) an additional Impale on Hit" (the dagger implicit DaggerImplicitExtractAdditionalImpale1, and the plain
 --     stat): one more Impale an Extracting hit, LedgerImpaleExtraExtract BASE 100 (the Surpassing sum's %, r10_models10).
 -- NOT read (an UNDERCOUNT each, said in setImpale's note): "Critical Hits Impale N times", "Hits with Empowered Attacks
--- Impale N times", "Impales N times on Hit with Slam Skills", "Impales inflicted with this Weapon are Electrified".
+-- Impale N times", "Impales N times on Hit with Slam Skills". (MECHR1: "Impales inflicted with this Weapon are
+-- Electrified" and "Impales you inflict are Electrified" are read now: LedgerImpaleElectrified, setImpale.)
 do
 	local parseBefore = modLib.parseMod
 	local hand = { type = "Condition", var = "{Hand}Attack" }
@@ -648,13 +649,18 @@ do
 		{ "^hits with this weapon impale frozen enemies (%d+) times?$", "LedgerImpaleWeaponTimes", { hand, frozen } },
 		{ "^hits impale frozen enemies (%d+) times?$", "LedgerImpaleTimes", { frozen } },
 		{ "^hits impale (%d+) times?$", "LedgerImpaleTimes", { } },
+		-- (MECHR1) 1.0 Electrified Impales (KeywordPopups ElectrifiedImpale): the dagger implicit's local line (its
+		-- weapon's hits) and the global stat; a flag (BASE 1) setImpale reads as the Impaling hits' Electrified share
+		{ "^impales inflicted with this weapon are (electrified)$", "LedgerImpaleElectrified", { hand } },
+		{ "^impales you inflict are (electrified)$", "LedgerImpaleElectrified", { } },
 	}
 	modLib.parseMod = function(line, ...)
 		local list, extra = parseBefore(line, ...)
 		if (not list or extra) and type(line) == "string" then
 			local text = line:lower():gsub("^%s+", ""):gsub("%s+$", "")
 			for _, form in ipairs(forms) do
-				local n = tonumber(text:match(form[1]))
+				local got = text:match(form[1])
+				local n = tonumber(got) or (got == "electrified" and 1) or nil  -- (MECHR1: the Electrified forms)
 				if n then
 					local mod = modLib.createMod(form[2], "BASE", n, "Impale count", 0, 0)
 					for _, tag in ipairs(form[3]) do
@@ -2918,6 +2924,14 @@ function DERIVED.impale(out, a)
 		return 0
 	end
 	local stored = (pn * (1 - c) * field("PhysicalHitAverage") + pc * c * field("PhysicalCritAverage")) / p
+	-- (MECHR1, models.impale_parts' same mix) 1.0 Electrified Impales: the Electrifying share stores the PRE-mitigation
+	-- Physical (StoredHitAvg / StoredCritAvg) and is taken at the boss's Lightning multiplier, x1.4 with the explosion
+	local electrified = num(out.LedgerImpaleElectrified)
+	if electrified > 0 and out.LedgerImpaleLightningMult ~= nil and rules10_on() then
+		local pre = (pn * (1 - c) * field("PhysicalStoredHitAvg") + pc * c * field("PhysicalStoredCritAvg")) / p
+		stored = (1 - electrified) * stored + electrified * pre * num(out.LedgerImpaleLightningMult) * 1.4
+	end
+	-- (TRAIN185 merge) the Electrified mix above is on the Physical part (as models.impale_parts); PARSE4's cold part is added after it at its own reading (UNVERIFIED: whether an Electrified Impale also re-reads it)
 	if a.cold then  -- (PARSE4: "Treat Cold Damage as though it was Physical for determining Impale Magnitude")
 		stored = stored + (pn * (1 - c) * field("ColdHitAverage") + pc * c * field("ColdCritAverage")) / p
 	end
@@ -4721,6 +4735,43 @@ local function setImpale(env)
 	local inc = mods:Sum("INC", cfg, "ImpaleEffect") + num(gem["impale_magnitude_+%"])
 	local more = mods:More(cfg, "ImpaleEffect") * (1 + num(gem["active_skill_impale_magnitude_+%_final"]) / 100)
 	output.LedgerImpaleEffect = math.max(0, (1 + inc / 100) * more)
+	-- (MECHR1) 1.0 Electrified Impales (KeywordPopups ElectrifiedImpale: Extracted as unscalable Lightning instead of
+	-- Physical, plus an explosion of 40% of the stored damage at the target): the share of the Impaling hits that
+	-- Electrify (1 with the global stat; else the main hand's line, averaged with the off hand's for a both-weapon
+	-- attack, as LedgerImpaleExtraExtract above), the pre-mitigation Physical hit Impale stores (PoB's StoredHitAvg /
+	-- StoredCritAvg, CalcOffence 4271-4281) and the boss's Lightning multiplier for the hit (calcResistForType's sum and
+	-- max, calcPenResist's penetration; damage-taken modifiers not read): models.impale_parts reads them
+	do
+		local share = mods:Sum("BASE", cfg, "LedgerImpaleElectrified") > 0 and 1 or 0
+		if share == 0 and attack and skill.weapon1Cfg then
+			share = mods:Sum("BASE", skill.weapon1Cfg, "LedgerImpaleElectrified") > 0 and 1 or 0
+			if skill.weapon2Cfg and skill.skillFlags and skill.skillFlags.bothWeaponAttack then
+				share = (share + (mods:Sum("BASE", skill.weapon2Cfg, "LedgerImpaleElectrified") > 0 and 1 or 0)) / 2
+			end
+		end
+		output.LedgerImpaleElectrified = share
+		if share > 0 then
+			local enemy = env.enemyDB
+			local ok, mult = pcall(function()
+				local resist = enemy:Override(cfg, "LightningResist")
+				if not resist then
+					resist = enemy:Sum("BASE", cfg, "LightningResist", "ElementalResist")
+						* math.max(calcLib.mod(enemy, cfg, "LightningResist", "ElementalResist"), 0)
+				end
+				local maxResist = enemy:Flag(nil, "DoNotChangeMaxResFromConfig") and data.misc.EnemyMaxResist
+					or math.min(math.max(env.configInput.enemyLightningResist or data.misc.EnemyMaxResist, data.misc.EnemyMaxResist),
+						data.misc.MaxResistCap)
+				resist = math.max(math.min(resist, maxResist), data.misc.ResistFloor)
+				local pen = mods:Sum("BASE", cfg, "LightningPenetration", "ElementalPenetration")
+				local minPen = mods:Sum("BASE", cfg, "LightningPenetrationMinimum", "ElementalPenetrationMinimum")
+				if resist > minPen then
+					resist = math.max(resist - pen, minPen)
+				end
+				return 1 - resist / 100
+			end)
+			output.LedgerImpaleLightningMult = ok and mult or nil
+		end
+	end
 	-- (RECHECK2B) + "Impaling Hits with this Weapon Impale +N times" (the 1.0 Spike Trap base / Rune Gear: traps.py's
 	-- parse hook, LedgerImpaleExtraCount BASE on the trap weapon's skills)
 	-- (R10 MODEL23, an UNDERCOUNT) 1.0's gems carry the count as inflict_impale_X_times_on_hit (His Vile Intrusion's
@@ -10364,6 +10415,12 @@ local function installAssumptions()
 				if mod.condition then  -- (MECH75: models.raw_mod's condition, e.g. "Shocked": only while you are)
 					tags[#tags + 1] = { type = "Condition", var = mod.condition }
 				end
+				-- (MECHR2, AUDIT98 A67-331 (a): models.raw_mod's any_condition, ONE mod while ANY of the conditions holds,
+				-- PoB's own varList, as the ledger's {any = ...} above: Sharpened Blades on "UsingSword / UsingAxe /
+				-- UsingDagger" counted once for an Axe + Dagger pair, not once per hand's weapon)
+				if mod.anyCondition then
+					tags[#tags + 1] = { type = "Condition", varList = mod.anyCondition }
+				end
 				-- (MECHC32: models.raw_mod's not_condition, only while the condition is off, as PoB's "if you have not been
 				-- Hit Recently" lines; slots, only on those items' own defences, as PoB's SlotName lines, CalcDefence 1212-1301)
 				if mod.notCondition then
@@ -12609,6 +12666,16 @@ function bridge.activeSkills(args)
 				end)
 				skills[#skills].ailmentTotems = ok and count or nil
 			end
+		end
+		-- (MECHR1) PoB's UNCAPPED HazardRearmChance sum for a skill that creates Hazards: CalcOffence 1648 caps it at 100
+		-- (DPS MORE x2 at most), but every 1.0 rearm stat is a Surpassing chance (215% = two rearms + 15%), so
+		-- mechr1.surpassing_rearm adds the part past 100 (nil: not a Hazard skill, or 100 or less)
+		do
+			local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+			local ok, raw = pcall(function()
+				return list and list:Flag(cfg, "CanCreateHazards") and list:Sum("BASE", cfg, "HazardRearmChance") or 0
+			end)
+			skills[#skills].hazardRearmRaw = (ok and raw and raw > 100) and raw or nil
 		end
 		-- Every minion skill's minions (models.minion_deaths): how many, how long they last (0: until killed), Persistent
 		if activeSkill.minion and activeSkill.minion.minionData then

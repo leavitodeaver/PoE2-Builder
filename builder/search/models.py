@@ -146,7 +146,8 @@ def derived(name: str, fn: str, value: float, **args) -> dict:
 def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: str | None = None,
             condition: str | None = None, not_condition: str | None = None, slots: list[str] | None = None,
             keywords: list[str] | None = None, enemy: bool = False, minion: bool = False,
-            enemy_condition: str | None = None, hit_only: bool = False, mod_flags: list[str] | None = None) -> dict:
+            enemy_condition: str | None = None, hit_only: bool = False, mod_flags: list[str] | None = None,
+            any_condition: list[str] | None = None) -> dict:
     """A PoB modifier by its internal name (no text to parse): `kind` "INC" / "MORE" / "BASE" / "FLAG", tagged to
     `skill` if given (SkillName). For what PoB has no parseable line for, such as one skill's DebuffEffect MORE.
     `tag`: its source becomes "Assumption:<tag>", which a bridge read can leave out (TOTEM_ONE_TAG). `condition`: PoB
@@ -181,6 +182,8 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
         mod["condition"] = condition
     if not_condition:
         mod["notCondition"] = not_condition
+    if any_condition:  # (MECHR2, A67-331 (a): applies while ANY of these player conditions holds, PoB's varList)
+        mod["anyCondition"] = list(any_condition)
     if slots:
         mod["slots"] = list(slots)
     if skill:
@@ -1981,6 +1984,15 @@ def own_minion_kills(skills: list[Skill], main: Skill | None, stats: dict) -> tu
                                f"yours (without that split {rate:.3f}/s)")
 
 
+# (MECHR3, AUDIT98 A67-368's other half / AUDIT99 A67-378; PARSE7's FOR MECH-B) the main skill's share of the fight
+# (assumptions.main_time_share: its press-model scale x the time other presses leave it, with the cost cut) for
+# minion_deaths' own-use sources, Sacrifice and the main's Minion Pact: a minion is sacrificed / drained per use only
+# while the main is the skill being used, so its uses are read at that share (as PARSE6's Spinehail Bow uses,
+# BOW_SACRIFICE_STAT). None / unset: the whole fight, as before (a reader without an objective: conditions' and gems'
+# own minion_deaths calls pass none yet); a stats dict's "_main_share" is read the same way.
+SACRIFICE_SHARE_STAT = "_sacrifice_main_share"
+
+
 def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:
     """(uses per second, how) the main skill feeds minion_deaths' sources. For a corpse-using main skill, PoB's Speed is
     corpse_model's own triggerRate (the corpse supply), so reading it back would shrink Sacrifice's supply to 0 at every
@@ -2009,6 +2021,13 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     if SACRIFICE in names and main is not None and main.corpses:
         undead = sum(number(s.summon.get("limit")) for s in reviving if s.summon.get("undead"))
         uses, source = own_uses(main, stats)
+        share = stats.get(SACRIFICE_SHARE_STAT)
+        share = stats.get("_main_share") if share is None else share
+        if share is not None:  # (MECHR3, AUDIT98 A67-368's other half, an OVERCOUNT: the main's uses over the WHOLE fight)
+            share = max(0.0, min(1.0, number(share)))
+            uses, source = own_uses(main, {**stats, MAIN_PAID_KEY: None})  # (the share holds the cost cut: one cut)
+            uses *= share
+            source += f" at the main skill's {share:.0%} share of the fight"
         if undead > 0 and uses > 0:
             kills += uses
             sacrificed = uses
@@ -2016,8 +2035,14 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                          f"({uses:.2f} uses/s, {source}; one corpse per use; RESEARCH26 R26-68: a living minion, consumed, "
                          "that revives later, MEDIUM-HIGH)")
     pact = number(main.support_stats.get(MINION_PACT_STAT)) if main is not None else 0.0
-    if pact > 0 and number(stats.get("Speed")) * main_paid_of(stats) > 0:
-        uses = number(stats.get("Speed")) * main_paid_of(stats)  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY)
+    pact_share = stats.get(SACRIFICE_SHARE_STAT)
+    pact_share = stats.get("_main_share") if pact_share is None else pact_share
+    if pact_share is not None:  # (MECHR3, AUDIT99 A67-378's rest, an OVERCOUNT: the main's uses over the whole fight)
+        pact_uses = number(stats.get("Speed")) * max(0.0, min(1.0, number(pact_share)))  # (the share holds the cost cut)
+    else:
+        pact_uses = number(stats.get("Speed")) * main_paid_of(stats)
+    if pact > 0 and pact_uses > 0:
+        uses = pact_uses  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY; MECHR3: at the main's share when set)
         without = kills
         per_kill, how = pact_uses_per_kill(reviving, pact, stats)
         guarded = ""
@@ -15385,7 +15410,8 @@ def set_damage(mods: list[dict], skill: str) -> float:
     factor = 1.0
     for mod in mods:
         if mod.get("name") == "Damage" and mod.get("type") == "MORE" and mod.get("skill") == skill \
-                and not mod.get("keywordFlags") and not mod.get("condition"):
+                and not mod.get("keywordFlags") and not mod.get("condition") and not mod.get("anyCondition"):
+            # (MECHR3, AUDIT99 405d NIT: an any-of-conditions mod is conditional too, raw_mod(any_condition=...))
             factor *= 1.0 + number(mod.get("value")) / 100.0
     return factor
 
@@ -24052,21 +24078,26 @@ TAILWIND_ON_CRIT = re.compile(r"gain tailwind on critical hit, no more than once
 
 def tailwind_model(texts: list[str], stats: dict, main: Skill | None, share: float = 1.0,
                    others: dict[str, tuple[float, str]] | None = None,
-                   gains: list[tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
+                   gains: list[tuple[float, str]] | None = None,
+                   stealth: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the mean Tailwind stacks over the fight, as PoB's Multiplier:Tailwind. `share`: the main skill's
     share of the fight (assumptions.main_time_share); `others`: {side skill: (uses a second, how)} (see above).
     `gains` (PARSE3): other Tailwind gains a second with their how (the quarterstaff's "Gain N Tailwind after expending a
-    total of M Combo": parse3_lines.tailwind_combo_gains), summed into the same one stack count (one buff, one cap)."""
+    total of M Combo": parse3_lines.tailwind_combo_gains), summed into the same one stack count (one buff, one cap);
+    `stealth` (MECHR1): (Tailwind gained a second on entering Stealth, how), "Gain N Tailwind when you enter Stealth"."""
     share = max(0.0, min(1.0, share))
     on_use = any(TAILWIND_ON_USE.search(t) for t in texts)
     on_crit = any(TAILWIND_ON_CRIT.search(t) for t in texts)
     gains = list(gains or [])  # (a 0 rate kept: its note says why, e.g. no Combo skill)
-    if not (on_use or on_crit or gains):
+    if not (on_use or on_crit or gains or (stealth and stealth[0] > 0)):
         return [], []
     parts, rate = [], 0.0
     for each, how in gains:
         rate += each
         parts.append(how)
+    if stealth and stealth[0] > 0:
+        rate += stealth[0]
+        parts.append(f"{stealth[0]:.2f}/s on entering Stealth ({stealth[1]})")
     if on_use and main is not None and not main.triggered:
         uses = number(stats.get("Speed")) * share
         rate += uses
@@ -29337,6 +29368,24 @@ IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEf
                  "MainHand.PhysicalCritAverage", "MainHand.AverageHit", "Speed", "LedgerImpaleNoExtractGem",
                  "LedgerImpaleExtractEach",  # (R10 MODEL10: Impales an Extracting hit takes, 1.0 Surpassing)
                  "LedgerImpaleCountNotes"]  # (R10 MODEL24, A67-256: the 1.0.0 patch notes' count, the row)
+# (MECHR1) 1.0 Electrified Impales (KeywordPopups ElectrifiedImpale, export 27404403: "Electrified Impales behave
+# identically to Impale, except that when Extracted they add unscalable Lightning damage instead of Physical damage, and
+# cause an explosion that deals unscalable Lightning damage equal to 40% of the stored damage to the target and all other
+# targets within 1.5 metres"). Carriers (checked: every Mods row / PassiveSkills / GrantedEffectStatSets / BuffDefinitions
+# use of the stat ids local_impales_are_electrified, main_hand_ / off_hand_impales_are_electrified, impales_are_
+# electrified in game 27404403, 16 Dec): the Charged Dirk / Storm Dagger implicit DaggerImplicitLightningDamageAndElectric
+# Impales1 (local) and the passive row dexterity67_ (global; not on the 1.0 tree export: checked data/pob-tree-1_0 tree.json
+# stats, 16 Dec). Electrocution Trap's text says "Any Impale on targets Hit is Electrified" but its data carries no such
+# stat (UNVERIFIED how it Electrifies; not read: an UNDERCOUNT there, named). The bridge (setImpale) publishes the
+# Impaling hits' Electrified share (the main hand's line, averaged with the off hand's on a both-weapon attack), PoB's
+# pre-mitigation Physical hit (StoredHitAvg: what Impale stores) and the boss's Lightning multiplier for the main skill
+# (resist after penetration; damage-taken modifiers not read, the lower reading). An Electrified Impale = 30% x effect x
+# the PRE-mitigation Physical x that Lightning multiplier x (1 + 40%) (the explosion on the lone boss; its own Lightning
+# taken at the same multiplier, MEDIUM: penetration may not reach the explosion). The Electrocute buildup from the
+# explosion is not counted (named).
+ELECTRIFIED_IMPALE_EXPLOSION = 0.40
+IMPALE_FIELDS += ["LedgerImpaleElectrified", "LedgerImpaleLightningMult", "PhysicalStoredHitAvg", "PhysicalStoredCritAvg",
+                  "MainHand.PhysicalStoredHitAvg", "MainHand.PhysicalStoredCritAvg"]
 IMPALE_ON_CRIT = re.compile(r"^Critical Hits inflict Impale$", re.I)
 IMPALE_NO_CRIT_EXTRACT = re.compile(r"^Critical Hits cannot Extract Impale$", re.I)
 IMPALE_NO_CRIT_FLAG = "LedgerImpaleNoCritExtract"
@@ -29373,6 +29422,12 @@ def impale_parts(row: dict) -> dict:
     p = pn * (1 - c) + pc * c
     stored = ((pn * (1 - c) * _impale_field(row, "PhysicalHitAverage") + pc * c * _impale_field(row, "PhysicalCritAverage"))
               / p if p > 0 else 0.0)
+    electrified = min(max(number(row.get("LedgerImpaleElectrified")), 0.0), 1.0) if rules10.on() else 0.0
+    if electrified > 0 and p > 0 and row.get("LedgerImpaleLightningMult") is not None:  # (MECHR1, above)
+        pre = (pn * (1 - c) * _impale_field(row, "PhysicalStoredHitAvg")
+               + pc * c * _impale_field(row, "PhysicalStoredCritAvg")) / p
+        stored = ((1 - electrified) * stored + electrified * pre * number(row.get("LedgerImpaleLightningMult"))
+                  * (1 + ELECTRIFIED_IMPALE_EXPLOSION))
     count = number(row.get("LedgerImpaleCount"))
     return {"hits": hits, "inflict": p * count, "chance": p, "count": count,
             "extract": impale_extract_share(number(row.get("LedgerImpaleExtract")), pn, pc, c)
@@ -33015,7 +33070,15 @@ PARRY_SKILLS = ("Parry", "Refutation")
 # Consume Parried on hit (game files: the stats consume_parried_on_hit (Fangs of Frost) and
 # consume_parry_debuff_on_hit_to_gain_X_frenzy_charges (the Frenzied Riposte support), and Disengage's description, are
 # every stat or ActiveSkills description naming it): a main skill with one gains on one hit per Parried
-PARRY_CONSUMERS = frozenset({"Fangs of Frost", "Disengage", "Frenzied Riposte"})
+# (MECHR3, an OVERCOUNT before: their hits were read as leaving Parried on) the 1.0 consumers: every 1.0 user of
+# consume_parried_on_hit / consume_parry_debuff_on_hit_to_gain_X_frenzy_charges (overlay game-27404403 Skills: Fangs of
+# Frost, Disengage, Bloodied Blade, Engage, Gladiator's Prowess, the Frenzied Riposte support; Ancestral Advantage
+# requires SkillConsumesParried and consumes nothing itself; checked: every skill / support stat set holding "parr" and
+# every 1.0 Mod / tree line holding "Parried", 16 Dec; second source: the skills' own 1.0 texts, "Hitting a Parried
+# target Consumes the Debuff ..." / "Hitting an enemy that has been Parried Consumes the Debuff"; RESEARCH116 B1's list).
+# No 1.0 switch: the three new names exist only in the 1.0 data (checked: vendor PoB 0.5 Skills, none).
+PARRY_CONSUMERS = frozenset({"Fangs of Frost", "Disengage", "Frenzied Riposte", "Bloodied Blade", "Engage",
+                             "Gladiator's Prowess"})
 # The chance a consuming hit leaves Parried on (MECH89; MECH88's Handover step 3, GEM21's routing, an UNDERCOUNT before:
 # one consuming hit a Parried). Game files 26650308: chance_to_not_consume_parried_% is Fangs of Frost's quality stat
 # (GrantedEffectQualityStats, 0.75 a quality point: 15% at 20; PoB act_dex.lua the same, truncated as CalcTools 167);
@@ -33036,7 +33099,16 @@ def parried_keep(build, main_name: str | None) -> float:
         return 0.0
     raw = build.call("activeSkills", levelStats=[main_name])
     got = next((s for s in raw["skills"] if s["name"] == main_name and not s.get("disabled")), {})
-    return min(max(number((got.get("levelStats") or {}).get(PARRIED_KEEP_STAT)) / 100, 0.0), 0.99)
+    keep = min(max(number((got.get("levelStats") or {}).get(PARRIED_KEEP_STAT)) / 100, 0.0), 0.99)
+    from builder.search import mechr1  # (MECHR2: Greentusk's "Hits do not remove the Parried Debuff while in your Main Hand")
+
+    try:
+        lines = build.call("sourceLines")["lines"]
+        if not any(mechr1.GREENTUSK_KEEP.match(str(e.get("text") or "").strip()) for e in lines):
+            return keep
+        return mechr1.greentusk_keep(lines, build.call("stats", fields=mechr1.HAND_FIELDS), keep)
+    except (KeyError, TypeError, AttributeError):  # (a stand-in build without sourceLines)
+        return keep
 PARRIED_SECONDS = 2.0  # base_parry_duration_ms; the build's own: stats["_parried_seconds"] (R10 MECHAB1, mecha2.parried_seconds)
 PARRIED_MORE = 0.5  # base magnitude; magnitude modifiers are PoB's own
 PARRY_ACTION = 0.75  # Parry's retaliation (attackTime 750 ms); attack speed isn't counted (an undercount of its rate)
@@ -48178,6 +48250,29 @@ def fissure_branches(layout: str, level_stats: dict, support_stats: dict) -> tup
     return max(count, 0.0), max(0.0, 1.0 + number(support_stats.get(FISSURE_BRANCH_DAMAGE_STAT)) / 100.0)
 
 
+# (MECHR1, an UNDERCOUNT: nothing read it) 1.0's surpassing_chance_%_for_fissures_to_branch: "Fissures Branch an
+# additional time" (its 100% text: the Slicing / Razor Quarterstaff implicit QuarterstaffimplicitBranchingFissure1, the
+# Master at Arms' Consideration mastery) and "N% Surpassing Chance for Fissures to Branch an additional time" (the 1.0
+# tree's Chance for Branching Fissures smalls 12%, Ruination 30%). Read as number_of_branching_fissures is ("Fissures
+# branch {0} times": branches each Fissure makes, RESEARCH95 R95-18): + sum / 100 branches per Fissure (Surpassing:
+# one per 100%, the rest a chance; KeywordPopups Surpassing), on the skills fissure_branches counts branches for (line /
+# slam / nova layouts), at the same reach share. Tawhoa's Overgrowth's copy ("Skills used by Overgrown Totems have: ...")
+# is an Overgrown Totem's: the caller drops it (mechr1.outside_overgrown, AUDIT97 A67-328). LOW-MEDIUM: whether
+# "an additional time" adds one branch per Fissure or one more branching step isn't in the files (the wording matches
+# the support's "branch N times", read as its count).
+FISSURE_BRANCH_EXTRA = re.compile(r"^(?:Fissures Branch an additional time|(\d+(?:\.\d+)?)% Surpassing Chance for Fissures to "
+                                  r"Branch an additional time)$", re.I)
+
+
+def fissure_branch_extra(texts: Iterable[str]) -> float:
+    """(MECHR1, above) Extra branches per Fissure from the build's branch lines (1 per 'an additional time', N/100 per
+    'N% Surpassing Chance'); 0 under the 0.5 rules (no such lines)."""
+    if not rules10.on():
+        return 0.0
+    return sum((float(m.group(1)) if m.group(1) else 100.0) / 100.0
+               for t in texts if (m := FISSURE_BRANCH_EXTRA.match(str(t).strip())))
+
+
 def fissure_branch_reach(layout: str, boss_radius: float, distance: float | None, area: float = 0.0,
                          seen: bool = False, half_width: float = FISSURE_HALF_WIDTH) -> tuple[float, str]:
     """(MECHB114, above; shared with GEM's molten_branches) (the share of branches that reach the boss, how): a nova's
@@ -48236,6 +48331,8 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     count = min(cap, base + extra + rage + chance) + own_hit
     along, along_rows, along_what = FISSURE_ALONG.get(main.name, (1.0, (), ""))
     per_fissure, branch_hit = fissure_branches(layout, level_stats, support_stats)  # (MECHB113, R93-8)
+    if layout in ("line", "slam", "nova"):  # (MECHR1: 1.0's 'Fissures Branch an additional time' lines)
+        per_fissure += fissure_branch_extra(texts)
     # (MECHB114: R95-18 per Fissure, A61-7's reach; FISSURE_BRANCHES' rows)
     branch_area = number(support_stats.get(FISSURE_BRANCH_AREA_STAT))
     any_reach, any_how = fissure_branch_reach(layout, boss_radius, distance, branch_area)
@@ -52329,21 +52426,26 @@ def spectral_volley_model(main: Skill | None, supports: list[str], stats: dict,
     more = scale.get("Damage", 1.0 + more_stat / 100.0)
     one = hits / speed / projectiles / max(1.0 + own / 100.0, 1e-6) * more  # (a Spectral Projectile's damage)
 
-    def factor(cycle: float) -> float:
-        return 1.0 + SPECTRAL_MAX * one / cycle / hits
-    head, row = factor(SPECTRAL_WAIT), factor(SPECTRAL_WAIT + SPECTRAL_MAX / speed)
+    # (MECHR2, GEMR1's find, an OVERCOUNT: POE2T29439 read x2.782 where x1.80 fits at 0.75 uses/s) one Spectral
+    # Projectile is stored per attack, so a 3 s volley holds at most Speed x 3 s of them, not always 5
+    stored = min(SPECTRAL_MAX, speed * SPECTRAL_WAIT)
+
+    def factor(cycle: float, n: float = SPECTRAL_MAX) -> float:
+        return 1.0 + n * one / cycle / hits
+    head, row = factor(SPECTRAL_WAIT, stored), factor(SPECTRAL_WAIT + SPECTRAL_MAX / speed)
     # (MECHB57, the brief's item 1, an UNDERCOUNT for the hit readers: the volley's projectiles are hits on the boss,
     # SPECTRAL_MAX every SPECTRAL_WAIT s over the attack's uses a second, beside each use's one; HIT_CUT_PER_USE, the
     # attack used as often. They land 0.1 s apart in a volley, not with every use: read as spread over the uses (LOW;
     # a duration ailment's chance a use 1 - (1 - c)^(1 + f)). Their stronger hits for the strongest Ignite / Bleed are
     # GEM36's stronger_hits_ailment_model.)
-    extra_hits = SPECTRAL_MAX / SPECTRAL_WAIT / speed
+    extra_hits = stored / SPECTRAL_WAIT / speed
     return [with_per_use(raw_mod("DPS", "MORE", 100 * (head - 1), main.name, tag=SPECTRAL_ENTRY),
                          1.0 + extra_hits)], [{
-        "label": f"{main.name}: Spectral Volley's {SPECTRAL_MAX:g} Spectral Projectiles every {SPECTRAL_WAIT:g} s*",
+        "label": f"{main.name}: Spectral Volley's {stored:g} Spectral Projectiles every {SPECTRAL_WAIT:g} s*",
         "value": f"x{head:.3f}", "confidence": "MEDIUM", "entry": SPECTRAL_ENTRY,
         "basis": (f"PoB counts none of them (the attack's own projectiles at {100 + own:g}% are counted). One stored a "
-                  f"attack, at most {SPECTRAL_MAX:g}, fired {SPECTRAL_WAIT:g} s after the last was made: a volley every "
+                  f"attack, at most {SPECTRAL_MAX:g} ({stored:.2f} at {speed:.2f} attacks/s), fired {SPECTRAL_WAIT:g} s "
+                  f"after the last was made: a volley every "
                   f"{SPECTRAL_WAIT:g} s while attacking (RESEARCH41 R41-15, MEDIUM-HIGH), each at {more:.2f}x a "
                   f"projectile of the attack ({one:,.1f} a hit: PoB's use split over its {projectiles:g} projectiles, "
                   f"the lower reading; all reaching the boss, MEDIUM): x{head:.3f}. Row: the "

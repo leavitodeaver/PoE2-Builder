@@ -1,0 +1,966 @@
+"""1.0 mechanics that move damage and that nothing in the tool read (MECHR1, 16 Dec 2026; rows found by UI14's catalog
+sweep, ledger/mechanics/catalog.yaml's "1.0 terms" section; PLAN_R10 rule 4: new mechanics in a module of one's own).
+
+Each function reads one 1.0 line family from the build's item / tree line texts and returns (PoB mods, notes), as the
+other R10 modules do; every one is on only under the 1.0 rules (builder.rules10.on()). Rates come from the build's own
+sources (CLAUDE.md: no flat rates; no source = 0 with a note).
+"""
+from __future__ import annotations
+
+import re
+
+from builder import rules10
+from builder.search.models import Skill, raw_mod
+
+# --- Bow Rain Skills fire N% increased number of Projectiles (the 1.0 Artillery Bow / Obliterator Bow implicit, and
+# Fairgraves' Curse; mod BowImplicitRainSkillArrows1, stat bow_rain_skills_number_of_arrows_+%; an UNDERCOUNT) ---------
+# r10_mechb3.rain_projectiles reads the crossbows' "Rain Skills fire an additional Projectile" only (its regex wants
+# "additional"). PoB has no INCREASED form of ProjectileCount (CalcOffence 1451-1453: BASE sum x MORE product; ModParser
+# has no "increased number of projectiles" pattern), so the line is given as ProjectileCount MORE N on the main skill
+# when it is a Bow Rain skill (SkillType Rain AND SkillType Bow: Rain of Arrows, Tornado Shot, Toxic Growth, Lightning
+# Rod, Vine Arrow, Blazing Vortex in the 1.0 data). MORE equals INCREASED here because no other "increased number of
+# Projectiles" stat exists to add with (checked: grep of every 1.0 PoB data file (Mods*, Uniques, Bases, Skills,
+# StatDescriptions) for "(increased|reduced|more|less) number of Projectiles": only this stat, 16 Dec; RoA's own
+# per-Frenzy multiplier is PoB's MORE already). What PoB then does with the count (Rain of Arrows' per-target hit rate
+# cap, Tornado Shot's hits) is PoB's. The game rounds a projectile count to whole arrows somewhere: where is
+# UNVERIFIED, so PoB's fractional count is kept (e.g. 3 x 1.5 = 4.5, not 4 or 5). Not read on a Rain SIDE skill (named).
+BOW_RAIN_INCREASED = re.compile(r"^Bow Rain Skills fire (\d+(?:\.\d+)?)% (increased|reduced) number of Projectiles$",
+                                re.I)
+BOW_RAIN_ENTRY = "model-mechr1-bow-rain-projectiles"
+
+
+def bow_rain_projectiles(texts: list[str], main: Skill | None, main_types: set[str]) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) ProjectileCount MORE N on a Bow Rain main skill for the build's "Bow Rain Skills fire N% increased /
+    reduced number of Projectiles" lines, summed (see above). Off under the 0.5 rules (0.5 has no such line)."""
+    if not rules10.on():
+        return [], []
+    pct = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+              for t in texts if (m := BOW_RAIN_INCREASED.match(t.strip())))
+    if not pct or main is None:
+        return [], []
+    if not ("Rain" in main_types and "Bow" in main_types):
+        return [], [{"label": f"Bow Rain Skills fire {pct:+g}% number of Projectiles: not the main skill's",
+                     "value": 0, "confidence": "HIGH", "entry": BOW_RAIN_ENTRY,
+                     "basis": f"{main.name} isn't a Bow Rain skill (SkillType Rain and Bow; a Rain side skill isn't read)"}]
+    return [raw_mod("ProjectileCount", "MORE", pct, main.name, tag=BOW_RAIN_ENTRY)], [{
+        "label": f"{main.name}: {pct:+g}% number of Projectiles (Bow Rain Skills line)", "value": f"x{1 + pct / 100:g}",
+        "confidence": "MEDIUM", "entry": BOW_RAIN_ENTRY,
+        "basis": ("1.0 bow implicit (Artillery / Obliterator Bow, Fairgraves' Curse): PoB has no increased form of "
+                  "ProjectileCount, given as MORE (no other increased-number stat to add with); whole-arrow rounding "
+                  "UNVERIFIED, PoB's fractional count kept")}]
+
+
+# --- "+N to maximum number of Summoned Totems which cast Spells / use Attacks / use Melee Attacks" (1.0 stats
+# additional_spell_casting_totems_allowed / additional_attacking_totems_allowed / additional_melee_attacking_totems_
+# allowed; an UNDERCOUNT for a totem build of that kind) -------------------------------------------------------------
+# PoB ignores all three wordings (the overlay's coverage-report: status none; ModParser's "maximum number of summoned
+# totems" form has no "which ..." tag). Carriers in the 1.0 data: the Ulaman's prefixes (AbyssModAllMacesUlamanPrefix
+# MaximumMeleeAttackTotems on maces, AbyssModFocusUlamanPrefixMaximumSpellTotems on foci), the tree's Ancestral Artifice
+# (Melee), and AdditionalAttackTotemsUnique__1 (Attacks; no 1.0 unique text carries it: checked grep of the 1.0 PoB
+# Uniques, 16 Dec). The tree's Melee line is already read by TREAD3's ledger entry tread3-melee-totem-limit (a passive
+# replace on condition TreadMeleeTotem), so it is NOT read here (no double count); the item lines are (a ledger `if:`
+# line applies on passives only).
+# Which totems are of which kind: the game's own summon flags in the 1.0 skill data (data/pob-data-1_0/game-27404403,
+# 16 Dec): base_skill_summons_spell_casting_totems (Dark Effigy, Burning Effigy, Spell Totem), base_skill_summons_
+# melee_attacking_totems (Shockwave Totem; RECHECK2 11 Dec: its one carrier), base_skill_summons_ballista_totems
+# (Artillery Ballista, Siege Ballista, Mortar Cannon), base_skill_summons_ancestor_totems (Ancestral Warrior Totem:
+# non_modifiable_totem_limit, so no line raises it), base_skill_summons_generic_totems (Izaro's Prototype). "Use
+# Attacks" = the melee-attacking and ballista totems (MEDIUM: ballistae fire Attacks, and the game gives ballistae their
+# own additional_ballista_totems_allowed too; the generic Izaro's Prototype is left out, UNVERIFIED which kind it is).
+# Given to PoB as ActiveTotemLimit BASE +N tagged to each such totem skill in the build AND the skills in its group (a
+# Spell Totem's spell carries the limit PoB reads; SkillName tags match one skill each, so nothing doubles); the totem
+# count model (models.totem_count_model) then counts the totems the build keeps up from it.
+TOTEM_KIND_LINE = re.compile(r"^\+(\d+) to maximum number of Summoned Totems which "
+                             r"(cast Spells|use Attacks|use Melee Attacks)$", re.I)
+TOTEM_KINDS = {
+    "cast spells": ("Dark Effigy", "Burning Effigy", "Spell Totem"),
+    "use melee attacks": ("Shockwave Totem",),
+    "use attacks": ("Shockwave Totem", "Artillery Ballista", "Siege Ballista", "Mortar Cannon"),
+}
+TOTEM_KIND_ENTRY = "model-mechr1-totem-limit-by-kind"
+
+
+def totem_kind_limits(source_lines: list[dict], skills: list[Skill]) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) ActiveTotemLimit +N on the build's totem skills of the kind each "+N to maximum number of Summoned Totems
+    which ..." line names (see above). `source_lines`: bridge.sourceLines' {source, text}; the Melee wording is read
+    from items only (the tree's is the ledger's). Off under the 0.5 rules."""
+    if not rules10.on():
+        return [], []
+    added: dict[str, float] = {}
+    for e in source_lines or []:
+        m = TOTEM_KIND_LINE.match(str(e.get("text") or "").strip())
+        if not m:
+            continue
+        kind = m.group(2).lower()
+        if kind == "use melee attacks" and not str(e.get("source") or "").startswith("item:"):
+            continue  # (the tree's Ancestral Artifice: tread3-melee-totem-limit reads it)
+        added[kind] = added.get(kind, 0.0) + float(m.group(1))
+    mods: list[dict] = []
+    notes: list[dict] = []
+    for kind, n in added.items():
+        totems = [s for s in skills if s.name in TOTEM_KINDS[kind]]
+        if not totems:
+            notes.append({"label": f"+{n:g} Summoned Totems which {kind}: no such totem", "value": 0,
+                          "confidence": "HIGH", "entry": TOTEM_KIND_ENTRY,
+                          "basis": f"the build has none of {', '.join(TOTEM_KINDS[kind])}"})
+            continue
+        names = sorted({s.name for s in totems}
+                       | {o.name for t in totems if t.group is not None for o in skills if o.group == t.group})
+        mods += [raw_mod("ActiveTotemLimit", "BASE", n, name, tag=TOTEM_KIND_ENTRY) for name in names]
+        notes.append({"label": f"+{n:g} Totem Limit for Totems which {kind}", "value": f"+{n:g}",
+                      "confidence": "MEDIUM" if kind == "use attacks" else "HIGH", "entry": TOTEM_KIND_ENTRY,
+                      "basis": (f"{', '.join(sorted({s.name for s in totems}))}: the game's summon flag of that kind "
+                                "(1.0 skill data); PoB ignores the line, given as ActiveTotemLimit; the totems kept up "
+                                "are the totem count model's")})
+    return mods, notes
+
+
+# --- Surpassing Chance to Rearm past 100% (traps' "Traps have (15-25)% Surpassing Chance to Rearm" Ulaman's prefix and
+# the Ancient Rune of Mechanism's 15% on top of the Lead / Heavy Trap implicit's 100%, Rearm I / II's 25 / 35%, the
+# jewels' "Hazards have N%"; an UNDERCOUNT past 100%) -------------------------------------------------------------------
+# The lines reach PoB already (traps.py's parse hook reads any "Traps have N% Surpassing Chance to Rearm" while a trap
+# weapon is held; the overlay's coverage audit, which runs without that hook, calls the affix status none). But PoB caps
+# the sum at 100 (CalcOffence 1648: DPS MORE min(sum, 100)), and every 1.0 rearm stat is a SURPASSING chance (checked:
+# every rearm text in the 1.0 StatDescriptions, 16 Dec: all "Surpassing Chance to Rearm" save "Trap Rearm time");
+# KeywordPopups Surpassing: one event per 100%, then the rest as a chance, so a Hazard goes off 1 + sum/100 times on
+# average. bridge.activeSkills reports PoB's uncapped sum (hazardRearmRaw, only past 100); the missing factor is
+# (1 + raw/100) / 2 on the main skill. The 4 s trap re-arm time stays traps.py's reading (the boss stays on the trap).
+REARM_ENTRY = "model-mechr1-surpassing-rearm"
+
+
+def surpassing_rearm(main: Skill | None, raw: float | None) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) DPS MORE on the main skill for its Hazards' rearm chance past PoB's 100 cap (see above). `raw`: the
+    bridge's hazardRearmRaw for the main skill (None or <= 100: nothing). Off under the 0.5 rules (0.5's rearm was a
+    plain chance, which PoB's cap fits)."""
+    if not rules10.on() or main is None or not raw or raw <= 100:
+        return [], []
+    factor = (1 + raw / 100) / 2
+    return [raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=REARM_ENTRY)], [{
+        "label": f"{main.name}: {raw:g}% Surpassing Chance to Rearm (past PoB's 100% cap)", "value": f"x{factor:.3f}",
+        "confidence": "HIGH", "entry": REARM_ENTRY,
+        "basis": (f"{raw:g}% Surpassing: each Hazard goes off {1 + raw / 100:.2f} times on average (KeywordPopups "
+                  f"Surpassing); PoB caps the chance at 100 (x2), so x{factor:.3f} more on top")}]
+
+
+# --- "Ambushing Strikes are Lunaris Boosted" (the 1.0 dagger implicit; an UNDERCOUNT where a Stealth source feeds the
+# Ambushes) ---------------------------------------------------------------------------------------------------------
+# 1.0 KeywordPopups LunarisBoost (export 27404403): "Lunaris Boosted Strikes: Convert 100% of their Physical damage to
+# Cold damage; Inflict 100% increased Freeze buildup; Allow Freeze they inflict to be Consumed 1 additional time before
+# being removed." KeywordPopups Ambushing: an Attack used in Stealth that breaks it. The share of the main Strike's uses
+# that Ambush is stealth.ambush_model's (its Stealth sources at their own rates: Shroud, Duplicity, the Assassin's
+# entries; no source = 0), published as build.ambush_share. On that share s: PhysicalDamageConvertToCold BASE 100 s and
+# EnemyFreezeBuildup INC 100 s on the main skill (MEDIUM: PoB's conversion is linear in the share while the build's own
+# conversions stay under 100%; past 100 PoB scales them all down, as the game does, so the mix is close, not exact). The
+# extra Freeze consumption isn't counted (named: it feeds the consume models only). The Boost itself counts for the
+# "Boosted Skills ..." lines (r10_models10.main_boosted_share reads build.ambush_share for it).
+LUNARIS_AMBUSH = re.compile(r"^Ambushing Strikes are Lunaris Boosted$", re.I)
+LUNARIS_CONVERT, LUNARIS_FREEZE = 100.0, 100.0
+LUNARIS_ENTRY = "model-mechr1-lunaris-ambush"
+
+
+def lunaris_line(texts) -> bool:
+    return any(LUNARIS_AMBUSH.match(str(t or "").strip()) for t in texts or ())
+
+
+def lunaris_ambush(texts: list[str], main_name: str | None, strike: bool, share: float,
+                   how: str = "") -> tuple[list[dict], list[dict]]:
+    """(MECHR1) Lunaris Boost's conversion and Freeze buildup on the main Strike at its Ambush share (see above)."""
+    if not rules10.on() or not main_name or not lunaris_line(texts):
+        return [], []
+    s = min(max(float(share or 0.0), 0.0), 1.0) if strike else 0.0
+    if s <= 0:
+        return [], [{"label": f"{main_name}: Lunaris Boost on Ambushing Strikes*", "value": 0, "confidence": "MEDIUM",
+                     "entry": LUNARIS_ENTRY,
+                     "basis": ("the main skill isn't a Strike: 0" if not strike else
+                               "no Ambush from the build's Stealth sources (Shroud, Duplicity, the Assassin's entries): "
+                               "0, no flat rate"),
+                     "play": "Ambush with a Strike from Stealth (Shroud) to Lunaris Boost it."}]
+    return [raw_mod("PhysicalDamageConvertToCold", "BASE", LUNARIS_CONVERT * s, main_name, tag=LUNARIS_ENTRY),
+            raw_mod("EnemyFreezeBuildup", "INC", LUNARIS_FREEZE * s, main_name, tag=LUNARIS_ENTRY)], [{
+        "label": f"{main_name}: Lunaris Boost on Ambushing Strikes*", "value": f"{s:.0%} of uses",
+        "confidence": "MEDIUM", "entry": LUNARIS_ENTRY,
+        "basis": (f"{how or 'its Ambushes'}: those uses are Lunaris Boosted (KeywordPopups LunarisBoost, 1.0): 100% of "
+                  f"their Physical converted to Cold and 100% increased Freeze buildup, given as {LUNARIS_CONVERT * s:.0f}% "
+                  f"conversion and {LUNARIS_FREEZE * s:.0f}% increased buildup over all uses; the extra Freeze "
+                  "consumption isn't counted"),
+        "play": "Without Stealth: no Lunaris Boost; with it: every Ambushing Strike converts to Cold."}]
+
+
+# --- (AUDIT97 A67-328) Tawhoa's Overgrowth's "Skills used by Overgrown Totems have:" block ----------------------------
+# bridge.sourceLines gives each of a node's description lines as its own passive line, so the block's "Fissures Branch an
+# additional time" (and its Splash / Aftershock lines) reached the player's own skills as bare lines. They belong to an
+# Overgrown Totem's skills only: for the readers of the player's lines, every line of a source AFTER that header is left
+# out (the header's own source only; other sources untouched).
+OVERGROWN_HEADER = re.compile(r"^Skills used by Overgrown Totems have:?$", re.I)
+
+
+def outside_overgrown(source_lines: list[dict]) -> list[str]:
+    """The build's line texts without the lines that follow an Overgrown-Totem header in the same source (see above)."""
+    out, held = [], set()
+    for e in source_lines or []:
+        text, source = str(e.get("text") or ""), e.get("source")
+        if OVERGROWN_HEADER.match(text.strip()):
+            held.add(source)
+            continue
+        if source in held:
+            continue
+        out.append(text)
+    return out
+
+
+# --- Wind Blades (1.0; nothing read them: an UNDERCOUNT for every build inflicting them) ------------------------------
+# 1.0 KeywordPopups WindBlades (export 27404403): "a Debuff inflicted by Hits, which stores 20% of the Pre-mitigation
+# Physical Hit damage of the Hit that inflicts it. A maximum of 10 Wind Blades can be on a target at once. Wind Blades on
+# a target activate after a default 2 second delay, which is reset if any new Wind Blades are added. When activating,
+# they deal unscalable Hit damage to the target equal to the stored damage, and are then removed."
+# Inflicters (checked: every GrantedEffectStatSets / Mods / PassiveSkills use of the 20 wind_blade stat ids in game
+# 27404403, 16 Dec): the Wind Blades support (apply_x_wind_blade_stacks_on_hit 1: read here on the main skill's group);
+# Slicing Winds' buff on Sword Attacks (the same stat on its sets; its buff uptime is not read here: an UNDERCOUNT for a
+# Slicing Winds build, named); Sand Disks (the Master at Arms' Maraketh node, UniqueSandDisksApplyWindBlades1: a separate
+# skill's hits, not read); armour_and_evasion42_ (main hand; not on the 1.0 tree export); UniqueAdditionalWindBladeAgainst
+# UniqueEnemies1 "+1 Wind Blade on Unique targets" (read: a boss is Unique). Consumers (Siege of Sands / Time, Rending
+# Dash: "activate ... as though they stored N% more damage") are not read here (named: FOR their skill models).
+# Model on the lone boss, the main skill's hits at r a second (PoB: TotalDPS / AverageHit), k blades a hit, each storing
+# 20% of the hit's Physical (taken after the boss's mitigation as Impale's is: PoB's PhysicalHitAverage / CritAverage,
+# MEDIUM; "unscalable": nothing of the build scales it again). Hits slower than one per 2 s: each hit's blades go off
+# alone, 0.2 k P a hit. Faster: the blades pile up to 10 and go off 2 s after the last one added; READING (MEDIUM-LOW,
+# RE-CHECK): at the cap a hit adds no blade, so it doesn't reset the delay: a cycle of 10 / (k r) + 2 s holds 10 blades.
+# The other reading (a hit at the cap still resets the delay, so continuous hitting never sets them off) gives ~0: a row.
+# Given to PoB as DPS MORE on the main skill (the blades' DPS over its hit DPS), a round's ratio.
+WIND_BLADE_STORED, WIND_BLADE_MAX, WIND_BLADE_DELAY = 0.20, 10, 2.0
+WIND_BLADE_STAT = "apply_x_wind_blade_stacks_on_hit"
+WIND_BLADE_UNIQUE = re.compile(r"^Hits which inflict Wind Blades on Unique (?:targets|enemies) inflict \+(\d+) Wind "
+                               r"Blades?$", re.I)
+WIND_BLADE_ENTRY = "model-mechr1-wind-blades"
+WIND_BLADE_FIELDS = ["TotalDPS", "AverageHit", "CritChance", "PhysicalHitAverage", "PhysicalCritAverage",
+                     "MainHand.AverageHit", "MainHand.CritChance", "MainHand.PhysicalHitAverage",
+                     "MainHand.PhysicalCritAverage"]
+
+
+def _field(row: dict, name: str) -> float:
+    value = row.get(name)
+    value = value if value is not None else row.get(f"MainHand.{name}")
+    try:
+        return float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def wind_blade_dps(rate: float, per_hit: float, physical: float) -> float:
+    """Wind Blade damage a second (see above): `rate` hits a second, `per_hit` blades a hit, `physical` a hit's
+    Physical damage after the boss's mitigation."""
+    if rate <= 0 or per_hit <= 0 or physical <= 0:
+        return 0.0
+    each = WIND_BLADE_STORED * physical
+    if 1 / rate >= WIND_BLADE_DELAY:
+        return rate * per_hit * each
+    cycle = WIND_BLADE_MAX / (per_hit * rate) + WIND_BLADE_DELAY
+    return WIND_BLADE_MAX * each / cycle
+
+
+def wind_blades_activated(rate: float, per_hit: float) -> float:
+    """(MECHR2, for GEMR3's Dismember II) Wind Blades ACTIVATED on the boss a second, by wind_blade_dps's cycle:
+    every hit's blades 2 s later when hits come 2 s or more apart, else 10 every (10 / blades a second + 2 s) (the same
+    READING at the cap). Published as build.wind_blades_activated (the main's support / Unique blades only)."""
+    if rate <= 0 or per_hit <= 0:
+        return 0.0
+    if 1 / rate >= WIND_BLADE_DELAY:
+        return rate * min(per_hit, WIND_BLADE_MAX)
+    return WIND_BLADE_MAX / (WIND_BLADE_MAX / (per_hit * rate) + WIND_BLADE_DELAY)
+
+
+def wind_blade_model(main_name: str | None, attack: bool, support_blades: float, texts: list[str],
+                     row: dict) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) The main skill's Wind Blades as DPS MORE (see above). `support_blades`: the main group's
+    apply_x_wind_blade_stacks_on_hit (the Wind Blades support); `row`: PoB stats (WIND_BLADE_FIELDS)."""
+    if not rules10.on() or not main_name or not attack or support_blades <= 0:
+        return [], []
+    extra = sum(float(m.group(1)) for t in texts or () if (m := WIND_BLADE_UNIQUE.match(str(t).strip())))
+    k = support_blades + extra
+    average = _field(row, "AverageHit")
+    rate = _field(row, "TotalDPS") / average if average > 0 else 0.0
+    c = min(_field(row, "CritChance"), 100.0) / 100
+    physical = (1 - c) * _field(row, "PhysicalHitAverage") + c * _field(row, "PhysicalCritAverage")
+    dps = wind_blade_dps(rate, k, physical)
+    total = _field(row, "TotalDPS")
+    if dps <= 0 or total <= 0:
+        return [], [{"label": f"{main_name}: Wind Blades*", "value": 0, "confidence": "MEDIUM", "entry": WIND_BLADE_ENTRY,
+                     "inflicted": rate * k, "activated": wind_blades_activated(rate, k),
+                     "basis": "its hits deal no Physical damage (Wind Blades store 20% of the Physical hit): 0"}]
+    more = 100 * dps / total
+    return [raw_mod("DPS", "MORE", more, main_name, tag=WIND_BLADE_ENTRY)], [{
+        "label": f"{main_name}: Wind Blades on the boss*", "value": f"{dps:,.0f} DPS (x{1 + more / 100:.3f})",
+        "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY, "inflicted": rate * k,  # (MECHR2: for Sand-Ingrained)
+        "activated": wind_blades_activated(rate, k),  # (MECHR2: for GEMR3's Dismember II)
+        "basis": (f"{k:g} Wind Blade(s) a hit (the Wind Blades support" + (f", +{extra:g} on a Unique boss" if extra else "")
+                  + f") at {rate:.2f} hits/s, each storing 20% of the {physical:,.0f} Physical hit (after mitigation, "
+                  "as Impale): " + ("each hit's blades go off 2 s later" if rate and 1 / rate >= WIND_BLADE_DELAY else
+                                    f"10 pile up and go off 2 s after the last, a cycle of "
+                                    f"{WIND_BLADE_MAX / (k * rate) + WIND_BLADE_DELAY:.2f} s (READING: at the cap a hit "
+                                    "adds none, so it doesn't reset the delay; the other reading, a reset at the cap, "
+                                    "sets them off only when you pause: ~0, a row; RE-CHECK at 1.0)")
+                  + ". KeywordPopups WindBlades (1.0). Slicing Winds' buff, Sand Disks and the consumers (Siege of "
+                    "Sands / Time, Rending Dash) not read here"),
+        "play": f"Keep hitting with {main_name}: its Wind Blades go off between bursts."}]
+
+
+# --- Stealth extras: Corrupted Blood on Ambushing Hits, Surprise on breaking Stealth (1.0) ----------------------------
+# (checked: every Mods / GrantedEffectStatSets / PassiveSkills / BuffDefinitions user of the ambush / stealth stat ids in
+# game 27404403, 16 Dec; poe2db not yet checked: UNVERIFIED second source.)
+# Corrupted Blood: ambushing_strikes_inflict_corrupted_blood_%_damage_dealt ("Ambushing Hits inflict Corrupted Blood
+# equal to N% of Damage": the Assassin's Malice mastery AssassinCoinWeaponMasteryMalice2, the 1.0 tree node
+# AscendancyDuelist1Style3Choice1Notable2_ 30%, the unique dagger ConquerorsDaggerAmbushingCorruptedBlood1) and the local
+# dagger implicit DaggerImplicitCorruptedBloodFromStealth1 ("Ambushing Hits with this Weapon inflict Corrupted Blood on
+# Hit equal to (21-37)% of Damage dealt", two lines in the item text). At 100 the game words it "Ambushing Hits (with
+# this Weapon) are Corrupting" (KeywordPopups Corrupting: "inflict Corrupted Blood equal to 100% of the Damage dealt"),
+# read too. The stat ids say "strikes"; the text says "Hits" (read as every Ambushing Hit of the main attack, MEDIUM).
+# Corrupted Blood (KeywordPopups CorruptedBlood): a pool on the boss, up to half its Life, each point removed by Life
+# lost doubling that loss: models.corrupted_blood_extra over the ONE pool (the other sources' cb_inflict beside it, as
+# models.bloodbarrier_10). Inflicted a second: N% x the main skill's damage a use (PoB TotalDPS / Speed) x the player's
+# Ambush multiplier (Darkness etc., stealth.ambush_more without the Shades) x the build's Ambushes a second
+# (stealth.ambush_model's cycle). Summed over lines (MEDIUM).
+# (MECHR3, RESEARCH115 A5, MEDIUM-HIGH; an UNDERCOUNT before) each Shade's Echo of a Melee Ambush is an Ambushing Hit
+# dealt by you (KeywordPopups 1108 Shade: "Ambushing with a Melee Attack will cause your Shades to Echo that Attack";
+# 1147 Echo: "deals 50% less damage, but is otherwise identical ... part of the same Skill use. Any damage dealt is dealt
+# by you"; 1099: "Any Hit from an Ambushing Attack is an Ambushing Hit"), so it inflicts N% of ITS damage: the Echoes'
+# part of an Ambush, stealth's build.ambush_hit "shade_each" (the Shades alive and in range at an Ambush from the build's
+# own Shade makers, 50% less each, with its Darkness / Ambushing damage), adds to "each". A "with this Weapon" line rides
+# the Echo with the same hand weight (Shades use your active Weapon Set, KW 1108; MEDIUM: "with this weapon" on an
+# Echo is not spelled out).
+AMBUSH_BLOOD = re.compile(r"^Ambushing Hits(?: with this Weapon)? inflict Corrupted Blood (?:on Hit )?equal to "
+                          r"(\d+(?:\.\d+)?)% of Damage(?: dealt)?$", re.I)
+AMBUSH_CORRUPTING = re.compile(r"^Ambushing Hits(?: with this Weapon)? are Corrupting$", re.I)
+AMBUSH_BLOOD_ENTRY = "model-mechr1-ambush-corrupted-blood"
+
+
+# (MECHR2, the manager's A67-332: parse-3's two improvements adopted; parse-3 removed its copy, 20576320c)
+# - The two-line join is made per SOURCE (as parse-3's parse4_lines.joined_entries, e83ca2a43): the dagger's "...
+#   Corrupted Blood on" / "Hit equal to N% ..." pair is joined only when both lines come from the same item.
+# - A "with this Weapon" line counts for the hits of ITS hand only (parse-3's hand_weights): 1 where the main skill hits
+#   with that weapon alone, 0.5 with both (alternating, or both at once under PoB's DualWieldDoubleHits: A67-353) (each its
+#   own line: two such daggers give 0.5 x each, summed), 0 where the main skill doesn't hit with it (PoB reads no
+#   MainHand / OffHandHitChance for that hand). Global lines (the mastery, the tree, the Conquerors' suffix) count 1.
+# - PoB's TotalDPS already holds the Ambush DPS MORE the last pass installed (stealth.ambush_model's "1% more Damage" x
+#   its average more, Assumptions.apply: each pass reads PoB under the last pass's mods; AUDIT97 404p): a plain use is
+#   TotalDPS / Speed / (1 + that more), the Ambushing use that x the player's own Ambush multiplier (a round behind).
+HAND_FIELDS = ["MainHandHitChance", "OffHandHitChance", "DualWieldDoubleHits"]
+HAND_OF = {"Weapon 1": "MainHandHitChance", "Weapon 2": "OffHandHitChance"}
+WEAPON_LOCAL = re.compile(r"\bwith this weapon\b", re.I)
+
+
+def joined_entries(entries: list[dict]) -> list[dict]:
+    """sourceLines entries ({'text', 'source'}) with a split "... Corrupted Blood on" / "Hit equal to ..." pair from the
+    same source joined."""
+    out: list[dict] = []
+    for e in entries or ():
+        t = str(e.get("text") or "").strip()
+        if (out and out[-1]["text"].lower().endswith("corrupted blood on") and t.lower().startswith("hit equal to")
+                and out[-1].get("source") == e.get("source")):
+            out[-1] = {**out[-1], "text": f"{out[-1]['text']} {t}"}
+        else:
+            out.append({**e, "text": t})
+    return out
+
+
+def joined_lines(texts: list[str]) -> list[str]:
+    """`texts` with an item line split after "... Corrupted Blood on" joined to its next line ("Hit equal to ...")."""
+    return [e["text"] for e in joined_entries([{"text": t, "source": None} for t in texts or ()])]
+
+
+def hand_weight(source: str | None, hands: dict | None) -> float:
+    """A "with this Weapon" line's weight by the hand the main skill hits with (see above); 1 with no hand read."""
+    slot = str(source or "")[5:] if str(source or "").startswith("item:") else ""
+    if hands is None or slot not in HAND_OF:
+        return 1.0
+    used = [s for s in HAND_OF if hands.get(HAND_OF[s]) is not None]
+    if slot not in used:
+        return 0.0
+    # (AUDIT98 A67-353, an OVERCOUNT up to x2) both hands at once: per_use holds BOTH weapons' damage, and a local line
+    # rides only its own weapon's hits: its share of a use's damage, taken as half (LOW: the hands' damage split not
+    # read); alternating: half the uses
+    return 1.0 if len(used) < 2 else 0.5
+
+
+def ambush_blood_parts(entries: list[dict], hands: dict | None = None) -> tuple[float, list[str]]:
+    """(the summed N% weighted by hand, a part per line) of "Ambushing Hits (with this Weapon) inflict Corrupted Blood
+    equal to N% of Damage" (Corrupting: 100) over sourceLines entries."""
+    total, parts = 0.0, []
+    for e in joined_entries(entries):
+        t = e["text"]
+        if m := AMBUSH_BLOOD.match(t):
+            n = float(m.group(1))
+        elif AMBUSH_CORRUPTING.match(t):
+            n = 100.0
+        else:
+            continue
+        w = hand_weight(e.get("source"), hands) if WEAPON_LOCAL.search(t) else 1.0
+        total += n * w
+        parts.append(f"{n:g}%" + (f" (this weapon, {e.get('source')}: x{w:g} by its hand)" if WEAPON_LOCAL.search(t)
+                                  else ""))
+    return total, parts
+
+
+def ambush_blood_pct(texts: list[str]) -> float:
+    """The build's summed "Ambushing Hits inflict Corrupted Blood equal to N% of Damage" (Corrupting: 100), unweighted."""
+    return ambush_blood_parts([{"text": t, "source": None} for t in texts or ()])[0]
+
+
+def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name: str | None,
+                           other_inflict: float = 0.0, entries: list[dict] | None = None,
+                           hands: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) Corrupted Blood from the main skill's Ambushing Hits (see above) as added DPS over the boss's pool.
+    `hit`: stealth.ambush_model's build.ambush_hit ({'rate', 'each', 'more', 'how'}); `stats`: FullDPS, TotalDPS, Speed,
+    Life and the boss; `other_inflict`: the build's other Corrupted Blood a second (one pool); (MECHR2) `entries` the
+    sourceLines entries (for the hand of a "with this Weapon" line; else `texts`), `hands` PoB's HAND_FIELDS."""
+    from builder.search import bosses, models
+    from builder.search import conditions as conditions_mod
+
+    pct, pct_parts = ambush_blood_parts(entries if entries is not None else
+                                        [{"text": t, "source": None} for t in texts or ()], hands)
+    if not rules10.on() or not pct_parts or not name:
+        return [], []
+    rate = float((hit or {}).get("rate") or 0.0)
+    speed = models.number(stats.get("Speed"))
+    if pct <= 0:
+        return [], [{"label": f"{name}: Corrupted Blood on Ambushing Hits*", "value": 0, "confidence": "MEDIUM",
+                     "entry": AMBUSH_BLOOD_ENTRY, "basis": f"{' + '.join(pct_parts)}: {name} doesn't hit with that "
+                                                           "weapon (PoB reads no hit chance for its hand): 0",
+                     "play": "Ambush with an Attack that hits with the weapon that carries the line."}]
+    if rate <= 0 or speed <= 0:
+        return [], [{"label": f"{name}: Corrupted Blood on Ambushing Hits*", "value": 0, "confidence": "MEDIUM",
+                     "entry": AMBUSH_BLOOD_ENTRY, "basis": f"{pct:g}% of an Ambushing Hit's damage, but the build has "
+                                                           "no Stealth source to Ambush from: 0"}]
+    installed = max(float(hit.get("more") or 0.0), 0.0)
+    per_use = models.number(stats.get("TotalDPS")) / speed / (1 + installed)
+    each = float(hit.get("each") or 1.0)
+    echoes = max(float(hit.get("shade_each") or 0.0), 0.0)  # (MECHR3: the Shades' Echoes, RESEARCH115 A5)
+    ambushes = min(rate, speed)
+    inflict = pct / 100 * per_use * (each + echoes) * ambushes
+    no_echo = pct / 100 * per_use * each * ambushes
+    boss = bosses.of(stats)
+    pool = conditions_mod.boss_pool(boss.name)
+    part = bosses.life_share_of_pool(boss.name)
+    dps = models.number(stats.get("FullDPS"))
+    k = 1 + models.anaemia_10(texts, stats)[0] / 100
+    both, how = models.corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
+    alone = (models.corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
+             if other_inflict > 0 else 0.0)
+    added = max(both - alone, 0.0)
+    return ([models.added_input("AmbushCorruptedBlood", added)] if added > 0 else []), [{
+        "label": f"{name}: Corrupted Blood on Ambushing Hits (1.0)*", "value": f"+{added:,.0f} DPS",
+        "confidence": "MEDIUM", "entry": AMBUSH_BLOOD_ENTRY, "cb_inflict": inflict,
+        "basis": (f"{' + '.join(pct_parts)} = {pct:g}% of an Ambushing use's damage ({per_use:,.0f} a plain use, PoB's "
+                  f"TotalDPS / Speed without the installed Ambush more x{1 + installed:.3f}, x {each:.2f}, the Ambush's "
+                  f"Darkness / Ambushing damage"
+                  + (f", + {echoes:.2f} the Shades' Echoes ({float(hit.get('shades') or 0):.3g} Shade(s) in range, 50% "
+                     "less each: Ambushing Hits by you, RESEARCH115 A5)" if echoes > 0 else ", no Shade Echoes")
+                  + f") at {ambushes:.3f} Ambushes a second ({hit.get('how')}): {inflict:,.0f} Corrupted Blood a second"
+                  + (f" (without the Echoes {no_echo:,.0f})" if echoes > 0 else "")
+                  + (f" beside the build's other {other_inflict:,.0f} in one pool" if other_inflict > 0 else "")
+                  + f"; {how}"),
+        "play": "Ambush the boss as the Ambush row says: each Ambush fills its Corrupted Blood pool; without Stealth 0."}]
+
+
+# Surprise (UniqueSurpriseEnemiesOnStealthLost1 "Surprise enemies in your Presence when you break Stealth": stat
+# surprise_enemies_in_presence_when_you_lose_stealth, its only carrier in game 27404403 (checked: Mods / stat sets /
+# PassiveSkills / BuffDefinitions, 16 Dec)). KeywordPopups Surprised: "causes Critical Hit chance against the target to
+# be Lucky. This is removed when the affected target receives a Hit". The Ambush breaks Stealth as it is used, so its
+# first hit lands on a Surprised boss (READING, MEDIUM-LOW: the order of break and hit; the boss taken as in your
+# Presence). Crit chance c -> 1 - (1 - c)^2 on that hit: the hit's value x (1 + c'(M - 1)) / (1 + c(M - 1)), PoB's
+# CritChance / CritMultiplier (the Ambush's own crit lines are averaged into PoB's c: MEDIUM). As DPS MORE on the main.
+SURPRISE_ON_BREAK = re.compile(r"^Surprise enemies in your Presence when you break Stealth$", re.I)
+SURPRISE_ENTRY = "model-mechr1-surprise-on-break"
+
+
+def surprise_on_break(texts: list[str], stats: dict, hit: dict | None, name: str | None) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) The Ambush's first hit Lucky to crit (see above), as DPS MORE on the main skill."""
+    from builder.search import models
+
+    if not rules10.on() or not name or not any(SURPRISE_ON_BREAK.match(str(t).strip()) for t in texts or ()):
+        return [], []
+    rate = float((hit or {}).get("rate") or 0.0)
+    total = models.number(stats.get("TotalDPS"))
+    average = models.number(stats.get("AverageHit"))
+    c = min(models.number(stats.get("CritChance")), 100.0) / 100
+    mult = models.number(stats.get("CritMultiplier"))
+    if rate <= 0 or total <= 0 or average <= 0 or c <= 0 or mult <= 1:
+        return [], [{"label": f"{name}: Surprised on breaking Stealth*", "value": 0, "confidence": "MEDIUM-LOW",
+                     "entry": SURPRISE_ENTRY,
+                     "basis": "no Ambush (no Stealth source) or no Critical Hit chance: Lucky crits add nothing: 0"}]
+    lucky = 1 - (1 - c) ** 2
+    gain = (lucky - c) * (mult - 1) / (1 + c * (mult - 1))
+    ambushes = min(rate, models.number(stats.get("Speed")) or rate)
+    added = ambushes * average * float(hit.get("each") or 1.0) * gain
+    more = 100 * added / total
+    return [raw_mod("DPS", "MORE", more, name, tag=SURPRISE_ENTRY)], [{
+        "label": f"{name}: Surprised on breaking Stealth*", "value": f"x{1 + more / 100:.4f}",
+        "confidence": "MEDIUM-LOW", "entry": SURPRISE_ENTRY,
+        "basis": (f"each Ambush's first hit Lucky to crit: {c:.1%} -> {lucky:.1%} at a x{mult:.2f} crit, x{1 + gain:.3f} "
+                  f"on that hit, at {ambushes:.3f} Ambushes a second ({(hit or {}).get('how')}). READING: the break "
+                  "comes before the hit lands; the boss within your Presence"),
+        "play": "Break Stealth next to the boss: your Ambush's first hit is Lucky to crit."}]
+
+
+# --- Blood-Soaked (1.0) on top of the Ready Stance share (r10_models10.readied_share, R10 MODEL13) ------------------
+# KeywordPopups BloodSoaked (27404403): "If you are not in Blood Stance, Skills that have extra effects when used in Blood
+# Stance will Consume Blood-Soaked to behave as if you were." ReadyStance: Blood / Sand Stance "count as Ready Stance".
+# So a consumed Blood-Soaked turns a use that wasn't from Ready Stance into one that counts as from it: the readied share
+# r of the main skill's uses rises, and with it the Readied lines and "used a skill from Ready Stance Recently". The
+# skills' own Blood Stance payoffs (blood waves, Perforate's Blood Nova, Worldcutter's Blood Ground ...) are scored by
+# the stance-variant model below (AUDIT98's NIT: this said NOT scored, stale since 3b124ddfe); before it, NOT scored
+# anywhere (PoB's 1.0 stat sets "Blood Waves" etc. aren't read as the main skill's; checked: grep of builder / engine,
+# 16 Dec): an UNDERCOUNT for those skills, named; a Ready Stance payoff row for the manager.
+# Consumers: the 1.0 skills whose text gives a Blood Stance effect (checked: the 1.0 overlay's Skills descriptions for
+# "Blood Stance" / "blood wave", 16 Dec): Cyclone, Arctic Cyclone, Blade Plunge, Perforate, Worldcutter, the Sword Slash
+# default attacks; Bloodied Blade and Gladiator's Prowess enter the stance themselves (r = 1 already).
+# Sources (checked: Mods / stat sets / PassiveSkills / BuffDefinitions users of always_coated_in_blood,
+# gain_coated_in_blood_after_readied_skill_use, apply_coated_in_blood_on_killing_a_bleeding_enemy, game 27404403):
+# - "You are Blood-Soaked" (UniqueAlwaysCoatedInBlood1): always: every use counts (r = 1);
+# - Blood Harvest's buff (blood_harvest: "makes you Blood-Soaked", KeywordPopups BloodHarvest): r + (1 - r) h, h its
+#   share of the fight (build.blood_harvest, r10_models10.blood_harvest_share, a round behind);
+# - "Gain Blood-Soaked after using a Skill from Ready Stance" (UniqueDomhanSevira5): one per Readied use, spent on a later
+#   non-Readied use: min(1, 2r) (READING, MEDIUM-LOW; if an "as if Blood Stance" use counts as a Ready Stance use again,
+#   it chains to 1 once r > 0: a row). (MECHR2, AUDIT97 NIT A67-335) A soak gained while Blood Harvest already keeps you
+#   Blood-Soaked adds nothing: r x (1 - h) of the uses gain one that counts;
+# - the Blood Coating support's "on killing a Bleeding target" (SupportBloodCoatingPlayer): no kills on the lone boss: 0.
+# Not read: "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you"
+# (UniqueBloodLossAppliesToBloodiedSkillsDamage1: needs the player's own Blood Loss; named).
+BLOOD_SOAKED_SKILLS = frozenset({"Cyclone", "Arctic Cyclone", "Blade Plunge", "Perforate", "Worldcutter", "Sword Slash"})
+SOAKED_ALWAYS = re.compile(r"^You are Blood-Soaked$", re.I)
+SOAKED_AFTER_READY = re.compile(r"^Gain Blood-Soaked after using a Skill from Ready Stance$", re.I)
+BLOOD_SOAKED_ENTRY = "model-mechr1-blood-soaked"
+
+
+# (MECHR2) Sand-Ingrained, Blood-Soaked's Sand twin (KeywordPopups SandIngrained 701: "If you are not in Sand Stance,
+# Skills that have extra effects when used in Sand Stance will Consume Sand-Ingrained to behave as if you were"); nothing
+# read it (checked: grep of builder / engine / ledger for Sand-Ingrained / coated_in_sand, 16 Dec; UI14's catalog lists
+# it as not read). Sources (checked: Mods / stat sets / PassiveSkills / BuffDefinitions users of always_coated_in_sand,
+# gain_coated_in_sand_after_readied_skill_use, gain_sand_ingrained_after_applying_x_wind_blades,
+# apply_coated_in_sand_on_killing_a_blinded_enemy, base_is_coated_in_sand, game 27404403; the 1.0 overlay's
+# ModItemExclusive texts, 16 Dec; poe2db not checked: UNVERIFIED second source):
+# - "You are Sand-Ingrained" (UniqueAlwaysCoatedInSand1, UniqueAlwaysCoatedInTimeSand1): every use;
+# - "Gain Sand-Ingrained after using a Skill from Ready Stance" (UniqueGainCoatedInSandOnReadiedSkillUse1): one a Readied
+#   use;
+# - "Gain Sand-Ingrained after inflicting a total of 50 Wind Blades" (UniqueSandIngrainedAfterApplyingWindBlades1): the
+#   main's Wind Blades a second (wind_blade_model's hits x blades a hit: the support's and the Unique +1; Slicing Winds'
+#   and Sand Disks' blades not counted, an undercount) / 50 (READING: a blade inflicted at the cap of 10 counts);
+# - the Sand Coating support's "on killing a Blinded enemy" (SupportSandCoatedPlayer): no kills on the lone boss: 0.
+# Consumers: the same skills as Blood-Soaked's (each 1.0 text gives a Sand Stance effect beside the Blood one).
+# (MECHR2) Both coats are read as a CHANCE a use finds one: a coat is consumed by the next consumer use not already in
+# that stance, which includes a plain Ready Stance use (the popup says "not in Blood / Sand Stance"; Ready Stance isn't),
+# so a Readied use with Blood-Soaked becomes a Blood use and a Blood use with Sand-Ingrained a Blood-and-Sand use
+# (coat_shares). Before, MECHR1 spent a soak only on a non-Readied use: min(1, 2r) for the after-Ready line, now
+# r + (1 - r) r (a soak taken by a Readied use raises no Readied share, it turns it Blood). Per-use chances:
+# Blood pb = 1 (always), else h + (1 - h) x min(1, r) with the after-Ready line (A67-335: none gained under Blood
+# Harvest's h counts), else h; Sand ps = 1 (always), else min(1, (r u [after-Ready] + blades / 50) / u). MEDIUM-LOW.
+SAND_ALWAYS = re.compile(r"^You are Sand-Ingrained$", re.I)
+SAND_AFTER_READY = re.compile(r"^Gain Sand-Ingrained after using a Skill from Ready Stance$", re.I)
+SAND_WIND = re.compile(r"^Gain Sand-Ingrained after inflicting a total of (\d+) Wind Blades$", re.I)
+
+
+def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0, uses: float = 0.0,
+                 blades: float = 0.0) -> tuple[float, float, list[str]]:
+    """(pb, ps, parts): the chance a use of the main skill finds Blood-Soaked / Sand-Ingrained (see above); `uses` its
+    uses a second, `blades` the Wind Blades it inflicts a second."""
+    r = min(max(float(r or 0.0), 0.0), 1.0)
+    if not rules10.on() or main_name not in BLOOD_SOAKED_SKILLS:
+        return 0.0, 0.0, []
+    texts = [str(t).strip() for t in texts or ()]
+    parts: list[str] = []
+    h = min(max(float(harvest or 0.0), 0.0), 1.0)
+    if any(SOAKED_ALWAYS.match(t) for t in texts):
+        pb = 1.0
+        parts.append("You are Blood-Soaked: every use")
+    else:
+        pb = h
+        if h > 0:
+            parts.append(f"Blood Harvest {h:.0%} of the fight")
+        if any(SOAKED_AFTER_READY.match(t) for t in texts):
+            pb = h + (1 - h) * r
+            parts.append(f"Blood-Soaked after each Readied use ({r:.0%} of uses" + (
+                f", {(1 - h) * r:.0%} outside Blood Harvest" if h > 0 else "") + ")")
+    u = max(float(uses or 0.0), 0.0)
+    if any(SAND_ALWAYS.match(t) for t in texts):
+        ps = 1.0
+        parts.append("You are Sand-Ingrained: every use")
+    else:
+        gain = 0.0
+        if any(SAND_AFTER_READY.match(t) for t in texts):
+            gain += r * u
+            parts.append(f"Sand-Ingrained after each Readied use ({r:.0%} of uses)")
+        need = min((float(m.group(1)) for t in texts if (m := SAND_WIND.match(t))), default=0.0)
+        if need > 0:
+            got = max(float(blades or 0.0), 0.0) / need
+            gain += got
+            parts.append(f"Sand-Ingrained every {need:g} Wind Blades ({float(blades or 0.0):.2f} a second: "
+                         f"{got:.3f}/s" + ("; no Wind Blades source: 0" if got <= 0 else "") + ")")
+        ps = min(1.0, gain / u) if u > 0 else 0.0
+    return pb, ps, parts
+
+
+# (MECHR2, AUDIT98 A67-347, an OVERCOUNT) a CHANNEL (Cyclone): a coat is consumed at a channel's START and enhances its
+# window (CHANNEL_WINDOW, 6 s), so a coat's share of the channel's TIME is min(1, coated starts a second x 6 s), not the
+# per-use chance (the spin rate isn't channel starts). Coated starts a second: "You are Blood-Soaked / Sand-Ingrained":
+# one every 6 s, the player restarting the channel each window (a play strategy, said in the play guide: time 1);
+# Blood Harvest h: its share h the same way; the after-Ready lines: one coat per Ready Stance use a second (`used`,
+# r10_models10.readied_share's), Blood's outside Blood Harvest; Wind Blades: blades / 50 a second. Before, "You are
+# Blood-Soaked" made the whole channel enhanced with no restart, the long-channel overcount the window fixed.
+def channel_coat_shares(texts: list[str], main_name: str | None, window: float, used: float, harvest: float = 0.0,
+                        blades: float = 0.0) -> tuple[float, float, list[str]]:
+    """(blood, sand, parts): the shares of a channelled main skill's time a Blood-Soaked / Sand-Ingrained start
+    enhances (see above)."""
+    if not rules10.on() or main_name not in BLOOD_SOAKED_SKILLS or window <= 0:
+        return 0.0, 0.0, []
+    texts = [str(t).strip() for t in texts or ()]
+    used, h = max(float(used or 0.0), 0.0), min(max(float(harvest or 0.0), 0.0), 1.0)
+    parts: list[str] = []
+    if any(SOAKED_ALWAYS.match(t) for t in texts):
+        tb = 1.0
+        parts.append(f"You are Blood-Soaked: restart the channel every {window:g} s")
+    else:
+        tb = h
+        if h > 0:
+            parts.append(f"Blood Harvest {h:.0%} of the fight (restarting each {window:g} s in it)")
+        if any(SOAKED_AFTER_READY.match(t) for t in texts):
+            tb = min(1.0, h + window * used * (1 - h))
+            parts.append(f"Blood-Soaked after each Ready Stance use ({used:.3f}/s, {window:g} s each)")
+    if any(SAND_ALWAYS.match(t) for t in texts):
+        ts = 1.0
+        parts.append(f"You are Sand-Ingrained: restart the channel every {window:g} s")
+    else:
+        starts = used if any(SAND_AFTER_READY.match(t) for t in texts) else 0.0
+        if starts > 0:
+            parts.append(f"Sand-Ingrained after each Ready Stance use ({used:.3f}/s)")
+        need = min((float(m.group(1)) for t in texts if (m := SAND_WIND.match(t))), default=0.0)
+        if need > 0:
+            starts += max(float(blades or 0.0), 0.0) / need
+            parts.append(f"Sand-Ingrained every {need:g} Wind Blades ({float(blades or 0.0):.2f} a second)")
+        ts = min(1.0, window * starts)
+    return tb, ts, parts
+
+
+def coat_shares(shares: dict[str, float], pb: float, ps: float) -> dict[str, float]:
+    """The stance kinds after the coats (see above): each use not in Blood Stance finds Blood-Soaked at pb, each not in
+    Sand Stance Sand-Ingrained at ps (independent): plain / ready -> blood, sand or both; blood -> both at ps; sand ->
+    both at pb."""
+    pb, ps = min(max(pb, 0.0), 1.0), min(max(ps, 0.0), 1.0)
+    out = {"plain": 0.0, "ready": 0.0, "both": 0.0, "blood": 0.0, "sand": 0.0}
+    for kind, w in shares.items():
+        if w <= 0:
+            continue
+        if kind in ("plain", "ready"):
+            out["both"] += w * pb * ps
+            out["blood"] += w * pb * (1 - ps)
+            out["sand"] += w * ps * (1 - pb)
+            out[kind] += w * (1 - pb) * (1 - ps)
+        elif kind == "blood":
+            out["both"] += w * ps
+            out["blood"] += w * (1 - ps)
+        elif kind == "sand":
+            out["both"] += w * pb
+            out["sand"] += w * (1 - pb)
+        else:
+            out[kind] = out.get(kind, 0.0) + w
+    return out
+
+
+def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0,
+                       uses: float = 0.0, blades: float = 0.0) -> tuple[float, float, str]:
+    """(r', chained r', how): the main skill's share of uses counting as from Ready Stance with Blood-Soaked and (MECHR2)
+    Sand-Ingrained (coat_chances: r' = 1 - (1 - r)(1 - pb)(1 - ps)); r' == r with no source or a main that doesn't
+    consume them. `chained` (a row): an 'as if' use granting the after-Ready coats again: 1 once r' > 0."""
+    r = min(max(float(r or 0.0), 0.0), 1.0)
+    pb, ps, parts = coat_chances(texts, main_name, r, harvest, uses, blades)
+    if not parts:
+        return r, r, ""
+    out = 1 - (1 - r) * (1 - pb) * (1 - ps)
+    texts = [str(t).strip() for t in texts or ()]
+    chained = (1.0 if out > 0 else 0.0) if any(p.match(t) for t in texts for p in (SOAKED_AFTER_READY,
+                                                                                  SAND_AFTER_READY)) else out
+    return out, chained, (f"Blood-Soaked / Sand-Ingrained ({'; '.join(parts)}: a use finds Blood-Soaked {pb:.0%}, "
+                          f"Sand-Ingrained {ps:.0%}) make {main_name} act as from Blood Stance / Sand Stance, which count as "
+                          f"Ready Stance: {r:.0%} -> {out:.0%} of its uses Readied (row: an 'as if' use granting it "
+                          f"again: {chained:.0%}); their Blood / Sand payoffs in the stance-variant row")
+
+
+# --- Greentusk (1.0 unique sword, GreentuskUnique, one stat over three lines; the overlay's ModItemExclusive 6378) ------
+# "Hits do not remove the Parried Debuff while in your Main Hand": a main skill that consumes Parried (models.
+# PARRY_CONSUMERS) keeps it on for its hits with the main hand. Read as models.parried_keep's chance not to consume,
+# raised to 1 - (1 - keep)(1 - w), w the main hand's share of the main skill's hits (hand_weight: 1 alone, 0.5
+# alternating: the off hand's hits still consume; 0 both at once, A67-367), capped at parried_keep's 0.99. Only when Greentusk is the
+# Weapon 1 item ("while in your Main Hand"). Not read (named): "All Hits count as Consuming the Parried Debuff while in
+# your Main Hand" (a non-consuming main's hits would trigger "on consuming Parried" lines: Frenzied Riposte's Frenzy
+# Charges, Ancestral Advantage's boost; Bloodied Blade's Blood Stance entry), "Engage applies Parried on Hit while in
+# Off-hand" (a second Parried source). MEDIUM. (checked: the Parried stat ids in game 27404403: consume_parried_on_hit
+# and chance_to_not_consume_parried_% are the skills' own; Greentusk's stat is its own line, 16 Dec.)
+GREENTUSK_KEEP = re.compile(r"^Hits do not remove the Parried Debuff while in your Main Hand$", re.I)
+
+
+def greentusk_keep(entries: list[dict], hands: dict | None, keep: float) -> float:
+    """parried_keep's chance raised by Greentusk in the main hand (see above)."""
+    if not rules10.on():
+        return keep
+    w = max((hand_weight(e.get("source"), hands) for e in entries or ()
+             if GREENTUSK_KEEP.match(str(e.get("text") or "").strip()) and e.get("source") == "item:Weapon 1"),
+            default=0.0)
+    # (MECHR3, AUDIT98 A67-367, an OVERCOUNT: keep 0.99 under both hands at once) both hands hitting together: the off
+    # hand's simultaneous hit consumes and removes Parried, so the main hand keeps nothing (KW 176 Consume: "Only one
+    # Consumption benefit can occur at once"): weight 0 there; alternating hands keep their 0.5
+    from builder.search.models import number
+
+    if w > 0 and number((hands or {}).get("DualWieldDoubleHits")) > 0 and (hands or {}).get("OffHandHitChance") is not None:
+        w = 0.0
+    return min(0.99, 1 - (1 - min(max(keep, 0.0), 1.0)) * (1 - w)) if w > 0 else keep
+
+
+# --- Ready / Blood / Sand Stance variant stat sets (1.0; the manager 16 Dec 05:21) ---------------------------------
+# PoB's 1.0 overlay gives the Sword skills a stat set per stance effect; the search scores ONE set (the best: maybe a
+# variant on every use, an OVERCOUNT, or the plain set, the stance effects lost, an UNDERCOUNT). Here the main skill's
+# uses are split by stance, from the build's own rates (r10_models10: readied_share r, the share of its uses from Ready
+# Stance; stance_entries' Blood / Sand entries a second, each capped within r; Blood-Soaked's added share counted as
+# Blood), and each kind of use is scored from its sets (setRates: a set's per-use damage = TotalDPS / Speed, its use time
+# 1 / Speed), the average over the uses against the scored set's TotalDPS, as DPS MORE on the main.
+# Each kind: (the set the use performs, [sets it adds]); from the skills' 1.0 texts (overlay Skills descriptions) and
+# the sets' stats (checked 16 Dec):
+# - Sword Slash (the default Sword attacks): "Fires a shockwave if used in Ready Stance, a blood wave from Blood Stance,
+#   or a sand disk from Sand Stance": the Strike plus that one set.
+# - Perforate: "Using this Skill from Ready Stance immediately performs the Final Strike, and ... the drill's first Hit
+#   against each enemy ... a Blood Nova if you are in Blood Stance" (+ Sand Disks from Sand Stance, is_sand_disk_stat_set):
+#   Drill, + Blood Waves / Sand Disks. A plain use: the scored set (Perforate's three-step combo isn't modelled: LOW).
+# - Haemorrhage: "The Final Strike ... is performed immediately if you use this Skill from Ready Stance": Final Strike.
+# - Charged Slash: "If used from Ready Stance, instead perform a spinning slash that creates Chaining Projectiles":
+#   Readied Spin + Projectiles.
+# - Cyclone / Arctic Cyclone: "Using this Skill from Blood or Sand Stances causes blood waves or sand disks to fly out for
+#   the first few seconds of Channelling": the Blood- / Sand-Enhanced set for the use (LOW: the whole channel taken as
+#   enhanced; "the first few seconds" of a long channel would be less: an OVERCOUNT there, named). Plain Ready: no effect.
+# - Worldcutter: "Using this Skill from Blood or Sand Stances creates Blood Ground or a damaging wall of wind": the
+#   Blood- / Sand-Enhanced set (LOW: read as the set the use performs).
+# Not read: Blade Plunge's Blood Ground / Sand Disks (its channel / Buried Blade combo, buried.py: a row), Gladiator's
+# Prowess's and Bloodied Blade's sets (they enter the stance). No double count with buried.py: its disk_supply counts
+# disks and scores none (checked: no caller outside buried.py, 16 Dec).
+STANCE_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
+    "Sword Slash": {"ready": (None, ("Shockwave",)), "blood": (None, ("Blood Wave",)), "sand": (None, ("Sand Disk",))},
+    "Perforate": {"ready": ("Drill", ()), "blood": ("Drill", ("Blood Waves",)), "sand": ("Drill", ("Sand Disks",))},
+    "Haemorrhage": {"ready": ("Final Strike", ()), "blood": ("Final Strike", ()), "sand": ("Final Strike", ())},
+    "Charged Slash": {k: ("Readied Spin", ("Projectiles",)) for k in ("ready", "blood", "sand")},
+    # (MECHR2, AUDIT98 A67-345) Cyclone's Blood- / Sand-Enhanced sets are the blood wave / sand disk sets, not the spin:
+    # an enhanced second is the spin PLUS the added set at its own spawn rate (ADD_EVERY), not the added set alone at
+    # the spin's Speed (POE2T30112 printed Speed 2.60 for all three sets)
+    "Cyclone": {"blood": (None, ("Blood-Enhanced",)), "sand": (None, ("Sand-Enhanced",))},
+    "Arctic Cyclone": {"blood": (None, ("Blood-Enhanced",)), "sand": (None, ("Sand-Enhanced",))},
+    "Worldcutter": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
+}
+STANCE_BASE = {"Sword Slash": "Strike", "Perforate": "Strikes", "Haemorrhage": "Normal Strikes", "Charged Slash": "Base",
+               "Cyclone": "Cyclone", "Arctic Cyclone": "Arctic Cyclone", "Worldcutter": "Strike"}
+STANCE_VARIANT_ENTRY = "model-mechr1-stance-variants"
+
+
+# (MECHR2, AUDIT97 A67-341) Gladiator's Prowess with a Frenzy Charge enters Blood AND Sand Stance at once: its text
+# "automatically enter Blood and Sand Stance" and the 1.0 buff blood_and_sand_stance ("You are in Blood and Sand Stance",
+# BuffDefinitions 3586, beside blood_stance 1203 / sand_stance 1204; checked: game 27404403 BuffDefinitions and the 1.0
+# overlay's act_str.lua GladiatorsProwess description, 16 Dec). So its entries are ONE kind of use, "both" (the Blood and
+# the Sand payoff on the same use), not some Blood and the rest Sand; its uses without a charge stay plain Ready (its
+# Parried / Heavy Stun routes not read: an undercount, as r10_models10.stance_entries says). Its other uses before were
+# Sand (the OVERCOUNT: r - blood went to Sand).
+BOTH_STANCES = frozenset({"Gladiator's Prowess"})
+
+
+def both_entries(entering: dict[str, tuple[float, float, str]]) -> float:
+    """Blood-and-Sand Stance entries a second among r10_models10.stance_entries' `entering` (BOTH_STANCES' skills: the
+    Frenzy Charges reaching them, capped at their uses); stance_entries counts each in its Sand AND its Blood total."""
+    out = 0.0
+    for name, (uses, frenzy, _) in (entering or {}).items():
+        if name in BOTH_STANCES and float(uses or 0) > 0:
+            out += min(max(float(frenzy or 0), 0.0), float(uses))
+    return out
+
+
+# (A67-345) the added sets' spawn intervals, seconds (1.0 data: cyclone_blood_coating_wave_frequency_ms 620,
+# cyclone_sand_coating_disk_frequency_ms 333 on CyclonePlayer / ArcticCyclonePlayer, the overlay's act_str.lua; a set's
+# per-"use" damage taken as one wave / one disk, LOW; whether Attack Speed changes the interval UNVERIFIED: fixed)
+ADD_EVERY = {m: {"Blood-Enhanced": 0.62, "Sand-Enhanced": 0.333} for m in ("Cyclone", "Arctic Cyclone")}
+# (MECHR3, AUDIT99 A67-371, a possible UNDERCOUNT, LOW) a sand disk lives base_skill_effect_duration 1200 ms and hits
+# every sand_disk_hit_frequency_ms 150 (the Sand-Enhanced set's constantStats): up to 8 hits on a target it stays on.
+# The headline reads ONE hit a disk (PoB's set is one hit): how long a disk flying out stays on the boss is UNVERIFIED
+# (no travel speed in the data); a row gives the 8-hit reading. Recheck: r10/recheck/MECHR3.md.
+DISK_HITS_MAX = {"Sand-Enhanced": 1200 // 150}
+
+
+def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
+                  ) -> dict[str, float]:
+    """{'plain', 'ready', 'both', 'blood', 'sand'}: the main skill's uses by stance. `r` its Readied share (with
+    Blood-Soaked's); `u` its uses a second; `blood` / `sand` Blood / Sand Stance entries a second (stance_entries' totals,
+    `both` included in each); `both` Blood-and-Sand entries a second (both_entries); `soaked` the part of r Blood-Soaked
+    added (as Blood)."""
+    r = min(max(r, 0.0), 1.0)
+    per = (lambda x: max(x, 0.0) / u) if u > 0 else (lambda x: 0.0)
+    both = min(max(both, 0.0), blood, sand)
+    bs = min(r, per(both))
+    b = min(r - bs, per(blood - both) + soaked)
+    s = min(r - bs - b, per(sand - both))
+    return {"plain": 1 - r, "ready": r - bs - b - s, "both": bs, "blood": b, "sand": s}
+
+
+# (MECHR1, the manager 16 Dec 05:35) Cyclone / Arctic Cyclone: "Using this Skill from Blood or Sand Stances causes blood
+# waves or sand disks to fly out for the first few seconds of Channelling": the 1.0 data's cyclone_empower_duration_ms
+# 6000 on CyclonePlayer / ArcticCyclonePlayer (export 27404403; its stat text "Blood and Sand enhancements last {0}
+# seconds" gives the number (AUDIT98 A67-344's NIT: an earlier note here said no text did);
+# whether Skill Effect Duration stretches it is UNVERIFIED, taken as fixed). One stance entry enhances at most 6 s of
+# channelling, so the enhanced share is of TIME, not of uses: Blood min(1, Blood entries a second x 6 s + Blood-Soaked's
+# share), Sand min(the rest, Sand entries a second x 6 s); the channel before the next entry is plain (the build's own
+# channel length: 1 / entries a second). Worldcutter has no window (its text: "creates Blood Ground or a damaging wall
+# of wind" per use: the per-use share stays).
+CYCLONE_WINDOW_S = 6.0  # cyclone_empower_duration_ms
+CHANNEL_WINDOW = {"Cyclone": CYCLONE_WINDOW_S, "Arctic Cyclone": CYCLONE_WINDOW_S}
+# (MECHR1, the manager 16 Dec 05:35) each kind of use weighed by its TOTAL damage: the hit (TotalDPS) and the ailments /
+# DoT the set's own calculation gives (BleedDPS, IgniteDPS, PoisonDPS, TotalDot: setRates), each per use (/ Speed). The
+# hits go on as PoB's DPS MORE (a repeat-style multiplier: it moves the ailments only partly, POE2T30104: CombinedDPS
+# +6.7% for +17% hits); the ailments as their own Damage MORE on damage over time (ModFlag.Dot, which PoB's ailment cfg
+# carries, CalcOffence 5212; a Hit-flag Damage MORE would not do: PoB builds ailments from the stored hit,
+# calcMinMaxUnmitigatedAilmentSourceDamage), each at its own ratio, up or down (MEDIUM-LOW: the DPS MORE's partial
+# ailment push counted on top, small). (POE2T30106: folding an ailment fall into the hit MORE clamped Perforate's hits to
+# -100%: replaced by this split.)
+AILMENT_FIELDS = ("BleedDPS", "IgniteDPS", "PoisonDPS", "TotalDot")
+
+
+def channel_shares(window: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
+                   ) -> dict[str, float]:
+    """{'plain', 'both', 'blood', 'sand'} shares of a channelled main skill's TIME enhanced (see above; `both` as in
+    stance_shares, inside `blood` and `sand`)."""
+    both = min(max(both, 0.0), max(blood, 0.0), max(sand, 0.0))
+    bs = min(1.0, both * window)
+    b = min(1.0 - bs, max(blood - both, 0.0) * window + max(soaked, 0.0))
+    s = min(1.0 - bs - b, max(sand - both, 0.0) * window)
+    return {"plain": 1.0 - bs - b - s, "both": bs, "blood": b, "sand": s}
+
+
+def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """(the set a use of `kind` performs, the sets it adds, the sets whose gain over `plain` it adds). "both" (Blood and
+    Sand Stance, BOTH_STANCES): the Blood use with the Blood and the Sand adds (each once), plus the Sand use's gain over
+    the plain set where the two perform different sets (Cyclone / Worldcutter: Blood-Enhanced + (Sand-Enhanced - plain));
+    READING, MEDIUM-LOW: the two payoffs taken as both landing, as the buff holds both stances."""
+    if kind == "plain":
+        return plain, (), ()
+    if kind == "both":
+        bu, ba = variants.get("blood", (None, ()))
+        su, sa = variants.get("sand", (None, ()))
+        bu = bu if bu in rows else plain
+        su = su if su in rows else plain
+        adds = tuple(dict.fromkeys(a for a in (*ba, *sa) if a in rows))
+        return bu, adds, ((su,) if su != bu and su != plain else ())
+    use, adds = variants.get(kind, (None, ()))
+    return (use if use in rows else plain), tuple(a for a in adds if a in rows), ()
+
+
+def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
+                         how: str = "", by_time: bool = False) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) The main skill's average over its uses (or, `by_time`, its channel time) by stance (see above): DPS
+    MORE for the hits, an added input for a rise in its ailments, against the scored set."""
+    from builder.search.models import added_input
+
+    variants = STANCE_VARIANTS.get(main or "")
+    if not rules10.on() or not variants:
+        return [], []
+    rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, use time)
+    for s in sets or ():
+        label, speed = s.get("label"), float(s.get("Speed") or 0)
+        if label and label not in rows and speed > 0:
+            ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS)
+            rows[label] = (float(s.get("TotalDPS") or 0) / speed, ail / speed, 1 / speed)
+    base = scored if scored in rows else STANCE_BASE.get(main or "")
+    if base not in rows or scored not in rows:
+        return [], [{"label": f"{main}: its Ready / Blood / Sand Stance sets*", "value": "not counted",
+                     "confidence": "theory", "entry": STANCE_VARIANT_ENTRY,
+                     "basis": "PoB gives the scored set no speed or damage: its one set kept"}]
+    plain = STANCE_BASE.get(main or "") if STANCE_BASE.get(main or "") in rows else base
+    hit = ail = seconds = 0.0
+    hit_max = ail_max = 0.0  # (A67-371: each disk's every hit landing, the row)
+    parts = []
+    for kind, w in shares.items():
+        if w <= 0:
+            continue
+        use, adds, delta = _kind_sets(variants, kind, plain, rows)
+        every = ADD_EVERY.get(main or "", {})  # (A67-345: an added set at its own spawn rate, per use of `use`)
+        k = {a: (rows[use][2] / every[a] if a in every else 1.0) for a in adds}
+        h = rows[use][0] + sum(k[a] * rows[a][0] for a in adds) + sum(rows[d][0] - rows[plain][0] for d in delta)
+        a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
+        t = rows[use][2]
+        weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
+        hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
+        extra_n = {a: DISK_HITS_MAX.get(a, 1) - 1 for a in adds if a in every}  # (A67-371)
+        hit_max += weight * (h + sum(n * k[a] * rows[a][0] for a, n in extra_n.items()))
+        ail_max += weight * (a_ + sum(n * k[a] * rows[a][1] for a, n in extra_n.items()))
+        parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {x}" for x in adds)
+                     + "".join(f" + ({d} - {plain})" for d in delta) + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
+    if seconds <= 0:
+        return [], []
+    s_hit, s_ail = rows[scored][0] / rows[scored][2], rows[scored][1] / rows[scored][2]
+    avg_hit, avg_ail = hit / seconds, ail / seconds
+    if s_hit <= 0:
+        return [], []
+    more = 100 * (avg_hit / s_hit - 1)
+    mods: list[dict] = []
+    if abs(more) > 1e-9:
+        mods.append(raw_mod("DPS", "MORE", more, main, tag=STANCE_VARIANT_ENTRY))
+    # (MECHR2, AUDIT98 HOLD A67-344) PoB's DPS MORE already scales TotalDot and the ailments' stacks (CalcOffence 6139 /
+    # 5254 / 5399), so the Dot MORE carries only what's left: (avg_ail / s_ail) / (avg_hit / s_hit). Before, both applied
+    # and the ailments came out x(avg_hit / s_hit) too high (Perforate's Drill Bleed up to ~x1.17). Above an ailment's
+    # stack cap the DPS MORE moves it less (POE2T30104: +6.7% CombinedDPS for +17% hits), so there this reads LOW (an
+    # undercount where capped).
+    fac = avg_hit / s_hit
+    if s_ail > 0 and fac > 0 and abs(avg_ail / s_ail / fac - 1) > 1e-9:
+        mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (avg_ail / s_ail / fac - 1)), main,
+                            tag=STANCE_VARIANT_ENTRY, mod_flags=["Dot"]))
+    elif s_ail <= 0 < avg_ail:  # (the scored set has no ailment for a MORE to scale: the variants' as an added input)
+        mods.append(added_input("StanceVariantAilments", avg_ail))
+    if not mods:
+        return [], []
+    total, s_total = avg_hit + avg_ail, s_hit + s_ail
+    return mods, [{
+        "label": f"{main}: its uses by stance (Ready / Blood / Sand sets)*",
+        "value": f"x{total / s_total:.3f} total (hits x{avg_hit / s_hit:.3f})" if s_total > 0 else "-",
+        "confidence": "LOW", "entry": STANCE_VARIANT_ENTRY,
+        "basis": (f"{'; '.join(parts)}" + (" (shares of the channel's time)" if by_time else "")
+                  + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
+                  f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
+                  "from the skill's text (STANCE_VARIANTS)"
+                  + (f". A sand disk read as ONE hit on the boss (it hits every 0.15 s for 1.2 s: up to 8 while it stays "
+                     f"on a target; how long a flying disk stays on the boss is UNVERIFIED); row, every disk's 8 hits "
+                     f"landing: x{(hit_max + ail_max) / seconds / s_total:.3f} total"
+                     if hit_max > hit + 1e-9 and seconds > 0 and s_total > 0 else "")),
+        "play": ((f"Restart the {main} channel every {CHANNEL_WINDOW.get(main or '', 0):g} s to spend each stance "
+                  "entry / coat on a fresh window; " if by_time else "")
+                 + f"Enter Ready / Blood / Sand Stance before {main} as the shares say; with no stance entry every use is "
+                 f"plain ({plain})")}]
+
+
+# --- Fidelio's Curtain Call: a Stealth source (MECHR3; PARSE7's FOR the Stealth owner, the manager 16 Dec 07:49) --------
+# UniqueCurtainCall1 "Trigger Curtain Call when your Marks Activate" (the 1.0 overlay's ModItemExclusive 6411, Fidelio).
+# CurtainCallPlayer (overlay Skills/other.lua 40702): "Triggers when your Marks activate to create a burst of smoke which
+# Blinds nearby audience members, grants you Stealth, and leaves a Shade where you stood"; skill types GrantsStealth,
+# CreatesShades, DoesNotBreakStealth; cooldown 0.5 s, 1 stored use at every level. So each Mark Activation is a Stealth
+# entry (and a Shade), at most one per cooldown; "Skill Cooldowns do not recover while in Stealth" (KeywordPopups 1098),
+# and the Stealth lasts until the next skill use (the main's, 1 / Speed): at most 1 / (0.5 s + 1 / Speed) a second.
+# Activations: models.mark_activations over the build's Marks (the same reader PARSE7's Lucky Deflect uses), with Eternal
+# Mark's second Activation. MEDIUM: the 2 s grace period (skill_stealth_grace_period_override_ms 2000) isn't read
+# (what it guards is UNVERIFIED); Cooldown Recovery isn't read (LOW, the 0.5 s floor); a Mark mark_activations doesn't
+# model gives 0 (named there). Not read here: the Blind on the boss (conditions' Blinded box).
+CURTAIN_CALL = re.compile(r"^Trigger Curtain Call when your Marks Activate$", re.I)
+CURTAIN_CALL_COOLDOWN = 0.5  # (CurtainCallPlayer levels 1-40: cooldown 0.5, storedUses 1)
+
+
+def curtain_call_entries(texts: list[str], activations: list[tuple[float, str]], speed: float) -> tuple[float, str]:
+    """(Stealth entries a second, how) from Curtain Call: `activations` the build's Marks' (Activations a second, how)
+    (models.mark_activations), `speed` the main skill's uses a second (the Stealth's length: until its next use)."""
+    if not rules10.on() or not any(CURTAIN_CALL.match(str(t).strip()) for t in texts or ()):
+        return 0.0, ""
+    rate = sum(max(float(r), 0.0) for r, _ in activations or ())
+    if rate <= 0:
+        return 0.0, ("Curtain Call on Mark Activation, but " + ("; ".join(h for _, h in activations if h)
+                                                                 if activations else "the build has no Mark") + ": 0")
+    cap = 1 / (CURTAIN_CALL_COOLDOWN + (1 / speed if speed > 0 else 0.0))
+    entries = min(rate, cap)
+    return entries, (f"Curtain Call at the Mark Activations, {rate:.3f}/s ("
+                     + "; ".join(h for _, h in activations if h) + ")"
+                     + (f", capped by its {CURTAIN_CALL_COOLDOWN:g} s cooldown, which doesn't recover in Stealth: "
+                        f"{entries:.3f}/s" if entries < rate else ""))

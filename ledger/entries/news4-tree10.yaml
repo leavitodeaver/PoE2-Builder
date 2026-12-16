@@ -22,12 +22,16 @@
   title: '"Skills that consume Darkness count as consuming N% increased amount of Darkness" (the Ambush''s more per Darkness)'
   kind: pob_gap
   model: ambush
-  match: '^Skills that consume Darkness count as consuming (\d+(?:\.\d+)?)% increased amount of Darkness$'
+  match: '^(?:Ambushing )?Skills that consume Darkness count as consuming (\d+(?:\.\d+)?)% increased amount of Darkness$'
   replace: ['mult:DarknessConsume {1}']
   confidence: theory
   notes: >-
     1.0 PREVIEW (GGG 73854d1). The Assassin's Darkness Effect (10414, 8%). Added to Grim Bargain's 10% (both
     'increased'), read as stealth.GRIM_CONSUME_MORE is: the effect of the Darkness spent, not the pool (LOW).
+    (MECHR1) Also the 1.0 data's "Ambushing Skills that consume Darkness ..." wording (stat
+    skills_which_are_ambushing_count_as_consuming_+%_darkness; only Ambushing Attacks spend Darkness, so the same
+    effect). No carrier of that stat was found in game 27404403 (checked: Mods / stat sets / PassiveSkills /
+    BuffDefinitions, 16 Dec): read in case one appears.
   sources: ["builder/preview/stealth.py (ambush_inputs, GRIM_CONSUME_MORE)"]
   status: proposed
 

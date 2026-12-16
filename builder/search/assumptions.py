@@ -34,6 +34,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
+from builder.search import mechr1  # (MECHR1: 1.0 lines nothing read, UI14's sweep)
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
@@ -9075,6 +9076,8 @@ class Assumptions:
             if any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts) else 0.0)
         stats[models.CORPSE_KEEP_STAT] = models.corpse_keep_chance(line_texts)  # (GEM67: corpses not destroyed)
         build.empower_keep = models.empower_keep(line_texts)  # (MECHB41: Serle's Grit's line, for empowered_uses)
+        # (MECHR3, A67-368's other half / A67-378) Sacrifice's and Minion Pact's deaths at the main skill's share
+        stats[models.SACRIFICE_SHARE_STAT] = with_main_share(build, {}, main).get("_main_share")
         # (MECHB40: the build's forced revives, for minion_deaths' revival cap and minion_alive_model)
         forced = models.forced_revives(found, line_texts, mana_flask_uses(build) if any(
             models.MANA_FLASK_REVIVE.match(t.strip()) for t in line_texts) else 0.0,
@@ -9521,9 +9524,17 @@ class Assumptions:
                            for n in r10_models10.READY_ENTERS if n != main.name}
             r10rd_tags = {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
                 ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])}
+            r10rd_u = number(models.at_main_share(stats).get("Speed"))
+            r10rd_r, r10rd_used, r10rd_how = r10_models10.readied_share(main.name, r10rd_u, r10rd_enter)
+            # (MECHR1: Blood-Soaked uses count as from Blood Stance, so as from Ready Stance: mechr1.blood_soaked_share)
+            mr1bs_r, _, mr1bs_how = mechr1.blood_soaked_share(  # (MECHR2: Sand-Ingrained too; Wind Blades a round behind)
+                line_texts, main.name, r10rd_r, number(getattr(build, "blood_harvest", 0.0)), r10rd_u,
+                number(getattr(build, "wind_blades_inflicted", 0.0)))
+            if mr1bs_how:
+                r10rd_used = mr1bs_r * r10rd_u if r10rd_r <= 0 else r10rd_used * mr1bs_r / r10rd_r
+                r10rd_r, r10rd_how = mr1bs_r, f"{r10rd_how}; {mr1bs_how}"
             r10rd_mods, r10rd_notes = r10_models10.readied_mods(
-                line_texts, main.name, *r10_models10.readied_share(
-                    main.name, number(models.at_main_share(stats).get("Speed")), r10rd_enter), sword="sword" in r10rd_tags)
+                line_texts, main.name, r10rd_r, r10rd_used, r10rd_how, sword="sword" in r10rd_tags)
             stat_mods, stat_notes = stat_mods + r10rd_mods, stat_notes + r10rd_notes
         r10_groups = [g for g in build.groups() if g.get("enabled") is not False]
         r10_has = lambda gem, groups=r10_groups: [g for g in groups if any(  # noqa: E731
@@ -9560,6 +9571,32 @@ class Assumptions:
         if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
             r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
             stat_mods, stat_notes = stat_mods + r10r_mods, stat_notes + r10r_notes
+            # (MECHR1: the bows' 'Bow Rain Skills fire 50% increased number of Projectiles')
+            mr1b_mods, mr1b_notes = mechr1.bow_rain_projectiles(line_texts, main,
+                                                                set(skill_types_of(build.ctx, main.name)))
+            stat_mods, stat_notes = stat_mods + mr1b_mods, stat_notes + mr1b_notes
+        # (MECHR1: '+N to maximum number of Summoned Totems which cast Spells / use Attacks / use Melee Attacks')
+        mr1t_mods, mr1t_notes = mechr1.totem_kind_limits(source_lines, found)
+        stat_mods, stat_notes = stat_mods + mr1t_mods, stat_notes + mr1t_notes
+        if main is not None and main.attack and rules10.on():  # (MECHR1: Wind Blades from the main group's support)
+            mr1w_k = next((number((r.get("supportStats") or {}).get(mechr1.WIND_BLADE_STAT)) for r in build.call(
+                "activeSkills", supportStats=[mechr1.WIND_BLADE_STAT])["skills"] if r.get("name") == main.name
+                and r.get("group") == main.group and not r.get("disabled")), 0.0)
+            if mr1w_k > 0:
+                mr1w_mods, mr1w_notes = mechr1.wind_blade_model(
+                    main.name, True, mr1w_k, line_texts, build.call("stats", fields=mechr1.WIND_BLADE_FIELDS))
+                stat_mods, stat_notes = stat_mods + mr1w_mods, stat_notes + mr1w_notes
+            build.wind_blades_inflicted = sum(  # (MECHR2: "Gain Sand-Ingrained after inflicting a total of N Wind Blades")
+                number(n.get("inflicted")) for n in mr1w_notes) if mr1w_k > 0 else 0.0
+            build.wind_blades_activated = sum(  # (MECHR2: Wind Blades activated a second, for GEMR3's Dismember II)
+                number(n.get("activated")) for n in mr1w_notes) if mr1w_k > 0 else 0.0
+        elif main is not None:
+            build.wind_blades_inflicted = build.wind_blades_activated = 0.0
+        if main is not None:  # (MECHR1: a Surpassing rearm chance past PoB's 100 cap; bridge hazardRearmRaw)
+            mr1r_mods, mr1r_notes = mechr1.surpassing_rearm(main, next(
+                (r.get("hazardRearmRaw") for r in skills if r.get("name") == main.name
+                 and r.get("group") == main.group and not r.get("disabled")), None))
+            stat_mods, stat_notes = stat_mods + mr1r_mods, stat_notes + mr1r_notes
         # (R10 MECHBC1, 1.0.0 line 220: Blood Price's added Physical from the Attack's Life Cost; r10_mechb3)
         if (r10l_percent := r10_mechb3.life_cost_percent(line_texts)) > 0 and main is not None and main.attack:
             r10l_mods, r10l_notes = r10_mechb3.life_cost_physical(
@@ -12861,6 +12898,42 @@ class Assumptions:
                                                             forbidden)
                 hand_mods, hand_notes = hand_mods + fin_mods, hand_notes + fin_notes
                 hit_cut(build, fin_mods, main.name)
+        if main is not None and group and main.name in mechr1.STANCE_VARIANTS and rules10.on():
+            # (MECHR1: the Sword skills' Ready / Blood / Sand Stance stat sets at the main's uses by stance)
+            from builder.preview import buried as mr1sv_buried
+
+            mr1sv_u = number(models.at_main_share(stats).get("Speed"))
+            mr1sv_enter = {n: mr1sv_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS}
+            mr1sv_r, mr1sv_used, mr1sv_how = r10_models10.readied_share(main.name, mr1sv_u, mr1sv_enter)
+            mr1sv_st = {}
+            for mr1sv_name in r10_models10.STANCE_ENTERS:
+                mr1sv_uses, mr1sv_h = mr1sv_enter.get(mr1sv_name, (0.0, ""))
+                if mr1sv_uses > 0:
+                    mr1sv_f, _ = conditions_mod.charges_reaching(build, "Frenzy", mr1sv_name)
+                    mr1sv_st[mr1sv_name] = (mr1sv_uses, mr1sv_f, mr1sv_h)
+            mr1sv_sand, mr1sv_blood, mr1sv_show = r10_models10.stance_entries(mr1sv_st)
+            # (MECHR2: Blood-Soaked / Sand-Ingrained as the chance a use finds each coat, over every stance kind)
+            mr1sv_pb, mr1sv_ps, mr1sv_parts = mechr1.coat_chances(
+                line_texts, main.name, mr1sv_r, number(getattr(build, "blood_harvest", 0.0)), mr1sv_u,
+                number(getattr(build, "wind_blades_inflicted", 0.0)))
+            mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (a use finds Blood-Soaked {mr1sv_pb:.0%}, Sand-Ingrained "
+                          f"{mr1sv_ps:.0%})") if mr1sv_parts else ""
+            mr1sv_window = mechr1.CHANNEL_WINDOW.get(main.name)  # (Cyclone: a 6 s window a channel, time shares)
+            if mr1sv_window:  # (MECHR2, A67-347: a coat enhances one channel start's window: time shares, not per use)
+                mr1sv_pb, mr1sv_ps, mr1sv_parts = mechr1.channel_coat_shares(
+                    line_texts, main.name, mr1sv_window, mr1sv_used, number(getattr(build, "blood_harvest", 0.0)),
+                    number(getattr(build, "wind_blades_inflicted", 0.0)))
+                mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (Blood-Soaked starts enhance {mr1sv_pb:.0%} of the "
+                              f"channel, Sand-Ingrained {mr1sv_ps:.0%})") if mr1sv_parts else ""
+            mr1sv_both = mechr1.both_entries(mr1sv_st)  # (MECHR2 A67-341: Prowess enters Blood AND Sand at once)
+            mr1sv_shares = mechr1.coat_shares(
+                mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window else
+                mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both), mr1sv_pb, mr1sv_ps)
+            mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
+                main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
+                "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window))
+            hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)
             spots = {x["name"]: n for n, x in enumerate(group.get("skills") or [], start=1)}
@@ -13343,7 +13416,8 @@ class Assumptions:
                 if x["name"] == main.name and x.get("group") == group["index"]), {})
             fis_mods, fis_notes = models.fissure_count_model(
                 main, main.stat_set, sets, got.get("levelStats") or {}, got.get("supportStats") or {},
-                [e["text"] for e in source_lines], bosses.hit_radius(stats)[0], det_split, forbidden,
+                # (MECHR1, AUDIT97 A67-328: an Overgrown Totem's block of lines isn't the player's)
+                mechr1.outside_overgrown(source_lines), bosses.hit_radius(stats)[0], det_split, forbidden,
                 star_moves=(tuple((what, *bosses.relocations(stats, gain=gain)[:2])
                                   for what, gain in (("the tally's low end", True), ("its high end", False)))
                             if main.name in models.STAR_FALL else ()),  # (MECHBB5: the boss's path through the ring)
@@ -14552,13 +14626,14 @@ class Assumptions:
         briar, briar_notes = briar + briar_thorns, briar_notes + briar_thorns_notes
         hand_mods += [models.added_input("Briarpatch", briar)] if briar > 0 else []
         hand_notes += briar_notes
+        # (PARSE3: the quarterstaff's "Gain N Tailwind after expending a total of M Combo", the build's Combo rate;
+        # TRAIN185 merge: kept for MECHR1's Stealth re-run below, which must count the same gains)
+        tail_gains = (parse3_lines.tailwind_combo_gains([e["text"] for e in source_lines], lambda: combo_spends(build))
+                      if any(parse3_lines.TAILWIND_COMBO.match(e["text"].strip()) for e in source_lines) else None)
         tail_mods, tail_notes = models.tailwind_model(  # (MECHB30, MB-3; MECHB45: at the main's share, side uses added)
             [e["text"] for e in source_lines], stats, main, main_time_share(build, main),
             self.tailwind_use_rates(main.name if main is not None else None)
-            if any(models.TAILWIND_ON_USE.search(e["text"]) for e in source_lines) else None,
-            # (PARSE3: the quarterstaff's "Gain N Tailwind after expending a total of M Combo", the build's Combo rate)
-            parse3_lines.tailwind_combo_gains([e["text"] for e in source_lines], lambda: combo_spends(build))
-            if any(parse3_lines.TAILWIND_COMBO.match(e["text"].strip()) for e in source_lines) else None)
+            if any(models.TAILWIND_ON_USE.search(e["text"]) for e in source_lines) else None, tail_gains)
         hand_mods, hand_notes = hand_mods + tail_mods, hand_notes + tail_notes
         area_mods, area_notes = models.unarmed_area_model([e["text"] for e in source_lines], stats, forbidden)  # (MECHB47)
         hand_mods, hand_notes = hand_mods + area_mods, hand_notes + area_notes
@@ -14612,10 +14687,56 @@ class Assumptions:
         if main is not None and preview_layer.on(getattr(getattr(build, "ctx", None), "request", None)):
             from builder.preview.stealth import ambush_model  # (PREVIEW2, on loan: only with the 1.0 switch on)
 
+            build.ambush_share = (0.0, "")  # (MECHR1: ambush_model sets the main skill's Ambush share)
+            build.ambush_hit = None  # (MECHR2, AUDIT98 404u NIT: not last pass's on ambush_model's early returns)
             ambush_stats = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
             if getattr(build, "objective", None) is not None:
                 ambush_stats["_main_share"] = main_time_share(build, main)
+            if any(mechr1.CURTAIN_CALL.match(e["text"].strip()) for e in source_lines):
+                # (MECHR3: Fidelio's Curtain Call, Stealth on each Mark Activation: the Marks' reader and its stats)
+                cc_marks = [m for m in found if m.name in models.MARKS]
+                cc_disabled = [models.Skill.of(s) for s in skills if s["disabled"]]
+                ambush_stats["_curtain_call"] = mechr1.curtain_call_entries(
+                    [e["text"] for e in source_lines],
+                    [models.mark_activations(m, found, mark_stats, cc_disabled, build.trigger_rates,
+                                             models.number(m.support_stats.get(models.ETERNAL_MARK_STAT)) > 0)
+                     for m in cc_marks], models.number(ambush_stats.get("Speed")))
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
+            # (MECHR1: "Ambushing Strikes are Lunaris Boosted" at that share, on a Strike main)
+            lunaris_tags = ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or []
+            lun_mods, lun_notes = mechr1.lunaris_ambush(
+                [e["text"] for e in source_lines], main.name,
+                bool(main.attack) and "strike" in {str(t).lower() for t in lunaris_tags}, *build.ambush_share)
+            ambush_mods, ambush_notes = ambush_mods + lun_mods, ambush_notes + lun_notes
+            # (MECHR1: Corrupted Blood on Ambushing Hits into the boss's one pool; Surprise on breaking Stealth; Tailwind
+            # gained on entering Stealth, the Tailwind model re-run with those entries and the change in stacks added)
+            mr1_hit = getattr(build, "ambush_hit", None) or {}
+            mr1_texts = [e["text"] for e in source_lines]
+            if mechr1.ambush_blood_pct(mr1_texts) > 0 or any(mechr1.SURPRISE_ON_BREAK.match(t.strip()) for t in mr1_texts):
+                mr1_stats = {**stats, **build.call("stats", fields=["TotalDPS", "Speed", "AverageHit", "CritChance",
+                                                                   "CritMultiplier", *mechr1.HAND_FIELDS])}
+                mr1_mods, mr1_notes = mechr1.ambush_corrupted_blood(
+                    mr1_texts, mr1_stats, mr1_hit, main.name,
+                    sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + hand_notes),
+                    entries=source_lines, hands={k: mr1_stats.get(k) for k in mechr1.HAND_FIELDS})  # (MECHR2 A67-332)
+                mr1s_mods, mr1s_notes = mechr1.surprise_on_break(mr1_texts, mr1_stats, mr1_hit, main.name)
+                ambush_mods, ambush_notes = ambush_mods + mr1_mods + mr1s_mods, ambush_notes + mr1_notes + mr1s_notes
+            mr1_tail = float(mr1_hit.get("tailwind") or 0) * float(mr1_hit.get("entries") or 0)
+            if mr1_tail > 0:
+                tw_old = next((models.number(n.get("value")) for n in hand_notes
+                               if n.get("label") == "Tailwind stacks (mean over the fight)"), 0.0)
+                tw_mods, tw_notes = models.tailwind_model(
+                    mr1_texts, stats, main, main_time_share(build, main),
+                    self.tailwind_use_rates(main.name) if any(models.TAILWIND_ON_USE.search(t) for t in mr1_texts)
+                    else None, gains=tail_gains,  # (TRAIN185 merge: PARSE3's Combo gains, as in the first run)
+                    stealth=(mr1_tail, f"{float(mr1_hit.get('tailwind') or 0):g} per entry, "
+                                                  f"{float(mr1_hit.get('entries') or 0):.3f} entries a second"))
+                tw_new = next((models.number(n.get("value")) for n in tw_notes), 0.0)
+                if tw_new > tw_old:
+                    hand_notes = [n for n in hand_notes if n.get("label") != "Tailwind stacks (mean over the fight)"]
+                    ambush_mods = ambush_mods + [models.raw_mod("Multiplier:Tailwind", "BASE", tw_new - tw_old,
+                                                                tag="model-mechr1-tailwind-on-stealth")]
+                    ambush_notes = ambush_notes + [{**n, "entry": "model-mechr1-tailwind-on-stealth"} for n in tw_notes]
             hand_mods, hand_notes = hand_mods + ambush_mods, hand_notes + ambush_notes
             from builder.search import r10_gemr1 as gemr2_dt  # (R10 GEMR2: Dark Torture's Ambushes from Darkness)
             dt_mods, dt_notes = gemr2_dt.dark_torture_for(build, main, ambush_stats, ambush_notes, forbidden)

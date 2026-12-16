@@ -159,6 +159,17 @@ POISON_PER_IMPALE = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Poison
 CURSE_PER_IMPALE = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Curses you inflict on targets per Impale on them "
                               r"up to (\d+(?:\.\d+)?)%$", re.I)
 IMPALE_EXTRA_FIELD = "LedgerImpaleExtraExtract"
+# (MECHR1, the manager 16 Dec 05:08: Impale vs 1.0) PoB parses "... per Impale on Enemy" / "... for each Impale on Enemy"
+# (ModParser 1571-1572) to the enemy's Multiplier:ImpaleStacks, which CalcPerform 3186-3191 fills with its own
+# ImpaleStacksMax when nothing sets it: a flat 5 (CalcSetup 54, PoE1's base), in every fight, Impale or not: an
+# OVERCOUNT for a build with fewer Impales on the boss (none at all: x5 from nothing). Our code set it nowhere (checked:
+# grep ImpaleStacks over builder/ and engine/bridge.lua, 16 Dec). In 1.0 no line reaching a player is in that wording
+# (checked: users of bleeding_effect_+%_per_impale_on_enemy and min/max_added_physical_damage_per_impaled_on_enemy in
+# Mods / stat sets / PassiveSkills / BuffDefinitions, game 27404403: melee63 and mastery_channelling_6379 / 6380 (not on
+# the 1.0 tree export), a monster's set and the buff champion_damage_against_impaled; no Mod row; 16 Dec): so latent,
+# but an imported item could carry it. Where a line in PoB's wording is present, the multiplier is OVERRIDDEN with this
+# model's Impales on the boss (impales_on_target: 0 with no Impale inflow).
+POB_PER_IMPALE = re.compile(r"\b(?:per|for each) impale on enemy\b", re.I)
 IMPALE_LIMIT_10, IMPALE_LIMIT_05, PAST_8S = 20.0, 60.0, 8.0
 
 
@@ -214,12 +225,15 @@ def impale_stack_mods(lines: Iterable[str], inflow: float, capacity: float) -> t
     from builder.search.models import raw_mod
 
     lines = [(t or "").strip() for t in lines]
-    if not any(p.match(t) for t in lines for p in (IMPALE_PER_EXTRACTED, POISON_PER_IMPALE, CURSE_PER_IMPALE)):
-        return [], ""
     limit = impale_limit(lines)
     stack = impales_on_target(inflow, capacity, limit)
+    pob = [raw_mod("Multiplier:ImpaleStacks", "OVERRIDE", stack, enemy=True)] if any(  # (MECHR1: POB_PER_IMPALE's note)
+        POB_PER_IMPALE.search(t) for t in lines) else []
+    if not any(p.match(t) for t in lines for p in (IMPALE_PER_EXTRACTED, POISON_PER_IMPALE, CURSE_PER_IMPALE)):
+        return pob, (f"PoB's per-Impale-on-Enemy lines at {stack:.2f} Impales on the boss (not PoB's flat 5)" if pob
+                     else "")
     extracted = min(inflow, capacity)
-    mods, parts = [], []
+    mods, parts = list(pob), []
     for t in lines:
         if m := IMPALE_PER_EXTRACTED.match(t):
             v = min(_num(m.group(2)), _num(m.group(1)) * extracted * PAST_8S)
@@ -1190,7 +1204,8 @@ def fragment_mods(lines: Iterable[str], skills: Iterable[Any] = ()) -> tuple[lis
 #     CombinedUptimeRatio / FistOfWarUptimeRatio), PoB's reading (models.ancestral_boost_model's corrections, the Kaom
 #     embodiment and the Shapeshift unique, aren't read here: an UNDERCOUNT where they apply, said);
 #   Runic boosts: Assumptions.kalguur_boost's share for the main (build.kalguur_boosted, a round behind);
-#   "Ambushing Strikes are Lunaris Boosted" (Dagger implicit), Guided Hand, the totem / Fire Infusion / Kaom's Blessing
+#   (MECHR1) "Ambushing Strikes are Lunaris Boosted" (Dagger implicit): the Ambush share (main_boosted_share);
+#   Guided Hand, the totem / Fire Infusion / Kaom's Blessing
 #     boosts: not read (0 here, an UNDERCOUNT for builds using them, said in the note).
 # Sources combine as independent (a use with two boosts counts once): b = 1 - prod(1 - s_i) (MEDIUM).
 # Effects: "Boosted Skills deal N% increased Damage" / "have N% increased Area of Effect": Damage / AreaOfEffect INC b x N on
@@ -1203,7 +1218,7 @@ BOOST_EVERY = re.compile(r"^Your Strikes are (Vampirically|Holyflame) Boosted on
 BOOST_NO_MORE = re.compile(r"^Strikes are Ancestrally Boosted, no more than once every (\d+(?:\.\d+)?) seconds$", re.I)
 BOOST_FLASK = re.compile(r"^Your next Strike Skill is Vampirically Boosted after using a Life Flask$", re.I)
 BOOST_BELL = re.compile(r"^Strike skills which create Bells are Ancestrally Boosted$", re.I)
-BOOST_UNREAD = re.compile(r"^(Ambushing Strikes are Lunaris Boosted|The next Attack you use within \d+ seconds after Heavy "
+BOOST_UNREAD = re.compile(r"^(The next Attack you use within \d+ seconds after Heavy "
                           r"Stunning a Rare or Unique Enemy is Ancestrally Boosted|.*\bare Ancestrally Boosted when you "
                           r"Warcry|Your next \d+ Fire Spells are Ancestrally Boosted.*)$", re.I)
 BOOSTED_DAMAGE = re.compile(r"^Boosted Skills deal (\d+(?:\.\d+)?)% (increased|reduced) Damage$", re.I)
@@ -1390,7 +1405,13 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
                              # (ITEMS15: Feasting Blade played ON, its Blood Harvest share, a round behind; Strikes only:
                              # assumptions.feasting_blade sets it 0 for any other main)
                              [(harvest, f"Vampiric in Blood Harvest (Feasting Blade): {harvest:.0%}")]
-                             if (harvest := _num(getattr(build, "blood_harvest", 0.0))) > 0 else []))
+                             if (harvest := _num(getattr(build, "blood_harvest", 0.0))) > 0 else []) + (
+                             # (MECHR1: "Ambushing Strikes are Lunaris Boosted" at the Ambush share, stealth.ambush_model's,
+                             # a round behind; Strikes only)
+                             [(lunaris, f"Lunaris on Ambushing Strikes: {lunaris:.0%}")]
+                             if attack and "strike" in {str(t).lower() for t in tags}
+                             and any(t.strip() == "Ambushing Strikes are Lunaris Boosted" for t in lines)
+                             and (lunaris := _num((getattr(build, "ambush_share", None) or (0.0,))[0])) > 0 else []))
 
 
 def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str) -> tuple[list[dict], list[dict]]:

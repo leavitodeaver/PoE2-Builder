@@ -36,7 +36,8 @@ EARTHREND, RAIN, PLUNGE = "Earthrend", "Rain of Steel", "Blade Plunge"
 RAIN_BLADES, RAIN_LIMIT_BONUS = 18.0, 10.0
 PLUNGE_BLADES = 3.0
 EXPLODE_REACH, PRIMED_REACH, NEAR_YOU = 1.7, 2.3, 2.0  # (m: Blade Plunge's explosion, primed; Galvanising's 2 m)
-CYCLONE_SAND_S = 8.0  # (Cyclone's Sand-Enhanced part: the first 8 s of a channel, at most)
+CYCLONE_SAND_S = 6.0  # (Cyclone's Sand-Enhanced part: the first 6 s of a channel, at most: MECHR1, the 1.0 data's
+# cyclone_empower_duration_ms 6000 (export 27404403); was poe2db's 8 s, an OVERCOUNT of disks)
 SAND_SCOUR, CYCLONE = "Sand Scour", "Cyclone"
 SCOUR_DISKS = 3.0  # a use, in Sand Stance
 CYCLONE_DISK_S = 0.33  # one disk every 0.33 s while Sand-Enhanced
@@ -194,7 +195,7 @@ def disk_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None
         payoffs.append((SAND_SCOUR, SCOUR_DISKS, "3 a use from Sand Stance"))
     if only is None or CYCLONE in only:
         if _uses(build, main, stats, CYCLONE)[0] > 0:
-            payoffs.append((CYCLONE, CYCLONE_SAND_S / CYCLONE_DISK_S, "1 / 0.33 s for the first 8 s of a channel, LOW"))
+            payoffs.append((CYCLONE, CYCLONE_SAND_S / CYCLONE_DISK_S, "1 / 0.33 s for the first 6 s of a channel, LOW"))
     if stance > 0 and payoffs:
         name, disks, how = max(payoffs, key=lambda p: p[1])
         out.makers.append((name, stance * disks, f"{how}, {stance_how}"))
