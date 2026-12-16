@@ -157,3 +157,24 @@ def test_lunaris_ambush_counts_as_a_boost_source_and_is_off_under_0_5(monkeypatc
     assert not r10_models10.BOOST_UNREAD.match(LUNARIS[0])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert mechr1.lunaris_ambush(LUNARIS, "Viper Strike", True, 0.5) == ([], [])
+
+
+def test_active_blocked_recently_share_from_raised_shield_and_parries(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import boss_hits, conditions
+
+    box = {c.var: c for c in conditions.CONDITIONS}["conditionActiveBlockedRecently"]
+    assert box.uptime_fn is conditions.active_blocked_recently_share
+    monkeypatch.setattr(conditions.bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(boss_hits, "shares", lambda stats: (0.2, 0.0))  # 20% red flash: unblockable
+    monkeypatch.setattr(boss_hits, "evade_block", lambda stats: (0.0, 0.3))
+    # no Blocking skill: 0 (no flat rate)
+    assert conditions.active_blocked_recently_share({}) == 0.0
+    # Raise Shield up 25% of the fight: each hit actively Blocked with 0.8 x 0.25 = 0.2; two hits in 4 s
+    assert conditions.active_blocked_recently_share({"_raised_share": 0.25}) == pytest.approx(1 - 0.8 ** 2)
+    # a Parry every 4 s (0.25/s): half of the 2 s hits parried
+    plan = SimpleNamespace(parries=0.25)
+    assert conditions.active_blocked_recently_share({"_parry_plan": plan}) == pytest.approx(1 - 0.5 ** 2)
+    both = conditions.active_blocked_recently_share({"_raised_share": 0.25, "_parry_plan": plan})
+    assert both == pytest.approx(1 - (0.8 * 0.5) ** 2)

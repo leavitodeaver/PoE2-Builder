@@ -93,3 +93,37 @@
     = 0). Conversion given as a share-weighted PhysicalDamageConvertToCold; the extra Freeze consumption isn't counted.
   sources: ["builder/search/mechr1.py (lunaris_ambush)", "builder/preview/stealth.py (ambush_model: build.ambush_share)", "builder/search/r10_models10.py (main_boosted_share)", "builder/search/assumptions.py (after ambush_model)"]
   status: proposed
+
+- id: model-mechr1-blocking-skill-attack-damage
+  title: "\"N% increased Attack Damage if you've Blocked a Hit with a Blocking Skill Recently\" (1.0; UniqueDomhanWarrior3) as PoB's Active Block form, on conditionActiveBlockedRecently's share"
+  kind: pob_gap
+  match: '^(\d+)% increased Attack Damage if you''ve Blocked a Hit with a Blocking Skill Recently$'
+  replace: ["{1}% increased Attack Damage if you've blocked with Active Block Recently"]
+  confidence: theory
+  notes: >-
+    PoB ModParser 1988 (Condition:ActiveBlockedRecently, ConfigOptions 1349's box). The box is filled by
+    conditions.active_blocked_recently_share (MECHR1): the build's raised-shield time and Parries against the boss's
+    blockable hits, in any 4 s; no Blocking skill: 0.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1988", "builder/search/conditions.py (active_blocked_recently_share)"]
+  status: proposed
+
+- id: model-mechr1-blocking-skill-max-block
+  title: "\"+N% to maximum Block chance if you've Blocked a Hit with a Blocking Skill Recently\" (1.0) as PoB's Active Block form"
+  kind: pob_gap
+  match: '^\+(\d+)% to maximum Block chance if you''ve Blocked a Hit with a Blocking Skill Recently$'
+  replace: ["+{1}% to maximum Block chance if you've blocked with Active Block Recently"]
+  confidence: theory
+  notes: >-
+    Defence only (BlockChanceMax under Condition:ActiveBlockedRecently); the same box as the Attack Damage line.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1988", "builder/search/conditions.py (active_blocked_recently_share)"]
+  status: proposed
+
+- id: model-mechr1-blocking-skill-attack-damage-reduced
+  title: "\"N% reduced Attack Damage if you've Blocked a Hit with a Blocking Skill Recently\" (1.0) as PoB's Active Block form"
+  kind: pob_gap
+  match: '^(\d+)% reduced Attack Damage if you''ve Blocked a Hit with a Blocking Skill Recently$'
+  replace: ["{1}% reduced Attack Damage if you've blocked with Active Block Recently"]
+  confidence: theory
+  notes: The reduced form of model-mechr1-blocking-skill-attack-damage (ModScalability lists it; no 1.0 mod carries it).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1988"]
+  status: proposed

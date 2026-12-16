@@ -124,3 +124,19 @@ def test_electrified_impale_lines_parse_and_reach_setimpale(engine, monkeypatch)
     hit = row.get("PhysicalHitAverage") or row.get("MainHand.PhysicalHitAverage")
     assert stored and stored >= hit > 0
     build.call("setAssumptions", mods=base, fields=[])
+
+
+def test_blocking_skill_lines_parse_in_pobs_active_block_form(engine, monkeypatch):
+    """The ledger's Active Block forms parse with Condition:ActiveBlockedRecently (the box MECHR1 fills)."""
+    from builder import ledger
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    search = search_for(engine, "Spark")
+    lines = []
+    for raw in ("50% increased Attack Damage if you've Blocked a Hit with a Blocking Skill Recently",
+                "+5% to maximum Block chance if you've Blocked a Hit with a Blocking Skill Recently"):
+        lines += ledger.translate(raw)[1]
+    parsed = search.build.call("parseLines", lines=lines)["results"]
+    print("parseLines", parsed)
+    assert [r["parsed"][0]["name"] for r in parsed] == ["Damage", "BlockChanceMax"]
+    assert all(r["supported"] and "Condition:ActiveBlockedRecently" in r["parsed"][0]["tags"] for r in parsed)
