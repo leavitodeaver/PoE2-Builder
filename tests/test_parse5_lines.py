@@ -67,8 +67,12 @@ def test_the_hooks_are_in_assumptions_models():
 
 
 def test_strike_types_hold_the_tools_name_for_strikes():
-    assert {"Strike", "MeleeSingleTarget"} == set(parse5_lines.STRIKE_TYPES)
-    assert "parse5_lines.STRIKE_TYPES & p5_types" in inspect.getsource(assumptions.Assumptions.models)
+    # (TRAIN185 merge: Divine Strikes' Strike check reads FIXUP2's shared context.is_strike, no copy of the set here)
+    from builder.search import context
+    assert {"Strike", "MeleeSingleTarget"} == set(context.STRIKE_TYPES)
+    assert not hasattr(parse5_lines, "STRIKE_TYPES")
+    assert "is_strike(build.ctx, main.name) and (\"Attack\" in p5_types" in inspect.getsource(
+        assumptions.Assumptions.models)
 
 
 @pytest.mark.parametrize("line, entry_id, model", [

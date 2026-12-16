@@ -33,9 +33,9 @@ PLAYER_FULL_BREAK = 4.0  # (KeywordPopups ArmourBreak, 1.0: "or 4 seconds for pl
 DIVINE_GAIN = 15.0  # (KeywordPopups DivineStrikes: "Strikes Gain 15% of your Damage as Extra Lightning Damage")
 DIVINE_TAG = "DivineStrikes"
 SELF_ARMOUR_TAG = "SelfArmourBreak"
-# a Strike skill: 1.0's SkillType.Strike, or MeleeSingleTarget, which the tool's gem types still carry for it (POE2T29733:
-# Ice Strike's types hold MeleeSingleTarget, not Strike; PoB's ModParser maps "strike skills" to MeleeSingleTarget, 5017)
-STRIKE_TYPES = frozenset({"Strike", "MeleeSingleTarget"})
+# a Strike skill: read by FIXUP2's context.is_strike (the Strike type under 1.0's or PoB's name, MeleeSingleTarget, or
+# the gem's strike tag; POE2T29733: Ice Strike's types hold MeleeSingleTarget). TRAIN185 merge: parse-3's own
+# STRIKE_TYPES copy dropped for the shared helper (the manager's merge note).
 DIVINE_FIELDS = ["Armour", "PhysicalHitAverage", "MainHand.PhysicalHitAverage", "AverageHit", "MainHand.AverageHit",
                  "TotalDPS", "Evasion", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
                  "enemySkillTime", "PhysicalTakenHit"]

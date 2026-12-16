@@ -11763,7 +11763,7 @@ class Assumptions:
                 p5_kind_size)
             p5_mods, p5_notes = parse5_lines.divine_strikes_model(
                 texts, main.name if main is not None else None,
-                main is not None and bool(parse5_lines.STRIKE_TYPES & p5_types) and ("Attack" in p5_types or main.attack),
+                main is not None and is_strike(build.ctx, main.name) and ("Attack" in p5_types or main.attack),
                 p5_share, p5_how)
             hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
             # (A67-357, AUDIT98 404v) the Armour cut is a cost: its own share, from the boss's hits at the cost cadence
