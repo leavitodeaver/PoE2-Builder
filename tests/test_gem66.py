@@ -39,3 +39,15 @@ def test_projectiles_that_cannot_return_get_no_returned_hit():
     mods, _ = models.return_model([], {"PierceCount": 1, "ProjectileCount": 1}, other, {"Spell", "Projectile", "Lightning"},
                                   [{"name": "Spark"}, {"name": models.BREACHLORDS_AMALGAM}], set())
     assert mods
+
+
+def test_gemr7_shield_throw_returns_at_its_pierce_chance():
+    """(R10 GEMR7) Shield Throw's shield returns (1.0 projectiles_return): a second boss hit at the pierce chance only."""
+    types = {"Attack", "Projectile", "Physical"}
+    shield = models.Skill("Shield Throw", group=1, attack=True)
+    mods, notes = models.return_model([], {"PierceCount": 0, "ProjectileCount": 1}, shield, types,
+                                      [{"name": "Shield Throw"}], set())
+    assert mods == [] or all(abs(models.number(m.get("value"))) < 1e-9 for m in mods)
+    mods, notes = models.return_model([], {"PierceCount": 1, "ProjectileCount": 1}, shield, types,
+                                      [{"name": "Shield Throw"}], set())
+    assert mods and any("Shield Throw" in str(n.get("basis", "")) + str(n.get("label", "")) for n in notes)
