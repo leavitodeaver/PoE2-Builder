@@ -1534,7 +1534,9 @@ function skillCards(result) {
     const flags = [g.main ? "main skill" : null, g.fromItem ? grantedFrom(g).trim().replace(/[()]/g, "") : null,
       g.fullDPS && !g.main ? "counted in Full DPS" : null, g.set1 === false ? "weapon set 2" : null].filter(Boolean);
     return el("article", { class: `skill-card${g.main ? " main" : ""}` },
-      el("ul", { class: "gem-list" }, gemRow(first, false), rest.map((gem) => gemRow(gem, true))),
+      // (FINALIZE12: a gem after the first is drawn as a support only when it is one: a Mark socketed in Hand of Chayula,
+      // a curse in Blasphemy or a spell in a meta gem is a skill the group triggers or applies)
+      el("ul", { class: "gem-list" }, gemRow(first, false), rest.map((gem) => gemRow(gem, gem.support !== false))),
       flags.length ? el("div", { class: "skill-flags" }, flags.map((f) => el("span", { class: "kind" }, f))) : null);
   }))];
 }
@@ -1793,6 +1795,11 @@ function slotKind(slot) {
   return "item";
 }
 
+/** (FINALIZE12) A group's supports: its gems after the first that are support gems (a socketed Mark or spell isn't). */
+function supportCount(g) {
+  return g.gems.slice(1).filter((gem) => gem.support !== false).length;
+}
+
 function focusParts(result) {
   // Every part the page offers, grouped: the gear slots, flasks and charms, jewel sockets (each by what it holds), each
   // skill group the player fills, and the tree
@@ -1803,7 +1810,7 @@ function focusParts(result) {
     kinds[kind].push({ label: `${result.gear[slot].name} (${where})`, kind, focus: { kind: "slot", slot } });
   }
   const groups = (result.groups || []).filter((g) => g.enabled && !g.fromItem && g.gems?.length).map((g) => ({
-    label: `${g.gems[0].name}${g.main ? " (main skill)" : ""}: ${g.gems.length - 1} support${g.gems.length === 2 ? "" : "s"}`,
+    label: `${g.gems[0].name}${g.main ? " (main skill)" : ""}: ${supportCount(g)} support${supportCount(g) === 1 ? "" : "s"}`,
     kind: "group", focus: { kind: "group", skill: g.gems[0].name, group: g.index } }));
   // (JEWEL9) one more full jewel round over every jewel, the tree's jewel sockets and the items its trials change
   kinds.jewel.unshift({ label: "One more jewel round (every jewel, new jewel sockets, Cadigan's Epiphany, Zarokh's Gift)",
