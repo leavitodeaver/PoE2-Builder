@@ -25,6 +25,7 @@ from builder.ledger import gap_list, item_lines, translate, wrong
 from builder.request.constraints import PRESSED_PERSISTENT, CompiledRequest, compile_request
 from builder.request.schema import BuildRequest, DefenceStyle, GearTier
 from builder.search import alloys, anoints, base_variants, cultivated, desecrated, essences, granted_rolls, influence
+from builder.search import unique_line_variants  # (ITEMS17: one-of-N optional unique lines)
 
 SUPPORT_SLOTS = 5  # support sockets on a fully socketed skill gem
 MAX_GEM_GROUPS = 9  # non-item gem groups the game allows before any "additional Skill Slot" source
@@ -912,6 +913,13 @@ class Context:
                 unique["name"], base["name"], base["type"], base.get("subType"),
                 self.corrected_raw(unique["name"], unique["raw"]), True,
                 price, confidence, (base.get("req") or {}).get("level") or 0)))
+            # (ITEMS17) a unique rolling ONE of several optional lines (Serpent's Egg): one copy per line, priced as it
+            for copy in unique_line_variants.line_variant_copies(unique["name"], unique["raw"]):
+                options[base["type"]].extend(self.granted_versions(ItemOption(
+                    unique["name"], base["name"], base["type"], base.get("subType"),
+                    self.corrected_raw(unique["name"], copy["raw"]), True, price, confidence,
+                    (base.get("req") or {}).get("level") or 0, version=copy["version"],
+                    price_note=unique_line_variants.PRICE_NOTE)))
         return options
 
     def copy_options(self, unique: dict, floors: set[str]) -> list[ItemOption]:
