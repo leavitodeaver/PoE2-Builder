@@ -10316,6 +10316,19 @@ class Assumptions:
             p8_mods, p8_notes = parse8_lines.grasp_mods(
                 texts, found, main, skill_types_of(build.ctx, main.name) if main is not None else ())
             doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if any(parse8_lines.FULL_LIFE_IGNITE.match(t.strip()) for t in texts):  # (PARSE9: Oro's always-Ignite)
+            from builder.search import bosses as p9_bosses, conditions as p9_conditions
+
+            p9_boss = p9_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)
+                                    or p9_bosses.DEFAULT}).name
+            p9_read = build.call("stats", fields=[*parse8_lines.FULL_LIFE_IGNITE_FIELDS, *p9_conditions.PROBE_DPS_FIELDS])
+            p9_dps = p9_conditions.probe_dps(p9_read)
+            p9_window, p9_how = p9_conditions.enemy_full_life_up(build)  # (MECH97's window, a round behind)
+            p8_mods, p8_notes = parse8_lines.full_life_ignite_mods(
+                texts, skill_types_of(build.ctx, main.name) if main is not None else (), p9_read, p9_window,
+                p9_conditions.full_life_entries(p9_boss)[0],
+                p9_conditions.boss_pool(p9_boss) / p9_dps if p9_dps > 0 else 0.0, p9_how)
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
         # (MECHB37: Dusk Vigil's Embers in a pause from casting; Tempest Caller's storms at the main spell's crits)
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)

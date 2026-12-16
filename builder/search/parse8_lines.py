@@ -188,3 +188,59 @@ def sands_mods(lines, main, main_types, casts: float) -> tuple[list[dict], list[
                   f"half-damage recast a cast (PoB reads none of it; the recast taken as landing on the boss: MEDIUM)"),
         "confidence": "MEDIUM",
         "play": f"Keep casting {main.name}: the Mimics recast it at half damage"}]
+
+
+# --- Oro's Sacrifice: "Hits with this Weapon always Ignite targets that are on Full Life" (PARSE9, 16 Dec) --------------
+# Mod UniqueLocalIgniteOnFullLife1, stat local_always_ignite_on_full_life: LOCAL, this weapon's Hits (game-27404403
+# stat_descriptions). PoB 1.0 reads nothing (checked: no ModParser / ModCache rule; PARSE8's no-model screen POE2T29772
+# moved nothing). Its window is MECH97's Full-Life window (conditions.enemy_full_life_up: the boss's shield stripped at
+# the build's own DPS, ended by its first Bleed / Poison, x Full-Life entries / bars, R116 C2), the line itself being a
+# Full-Life reader (ENEMY_FULL_LIFE_TEXT). "On Full Life" is checked as the Hit lands, so the hit that takes a shieldless
+# boss off Full Life still Ignites (as Opening Blows read "before the Hit's damage": MEDIUM). So the boss carries the
+# always-Ignite through the window w and for one Ignite's duration D (PoB's IgniteDuration, the build's duration lines
+# in) after each of its e entries, over the build's own fight T (its pool / Full DPS): a = min(1 - w, e x D / T).
+# PoB scores Ignite as its per-Ignite DPS x the Ignites up (CalcOffence: min(hit chance x chance x duration x hits a
+# second x DPS multiplier, the Ignite limit)), so with the chance at 100% the Ignites up are the build's own / its chance
+# (capped at the limit), and after the window at least the one always-Ignite. Added DPS = per-Ignite DPS x (w x (up at
+# 100% - up) + a x (max(up, 1) - up)), capped at the limit; an added source following the what-if's own IgniteDPS
+# (models.added_input; the factor fixed at the resolve). Weapon-local: an Attack main skill only (a Spell main: 0, said).
+# No Ignite in PoB's main skill (no Fire in its hit, or a 0 chance): 0, said. MEDIUM-LOW.
+FULL_LIFE_IGNITE = re.compile(r"^Hits with this Weapon always Ignite (?:targets|enemies) that are on Full Life$", re.I)
+FULL_LIFE_IGNITE_FIELDS = ("IgniteDPS", "IgniteStackPotential", "IgniteStacksMax", "IgniteChancePerHit", "IgniteDuration")
+
+
+def full_life_ignite_mods(lines, main_types, read: dict, window: float, entries: int, fight: float,
+                          how: str = "") -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Oro's "always Ignite targets that are on Full Life" (the note above): `read` PoB's main-skill
+    FULL_LIFE_IGNITE_FIELDS, `window` the boss's Full-Life share of the fight, `entries` its Full-Life entries, `fight`
+    the fight's seconds."""
+    from builder.search import models
+
+    if not any(FULL_LIFE_IGNITE.match((t or "").strip()) for t in lines):
+        return [], []
+    note = {"label": "Oro's Sacrifice: always Ignite on Full Life*", "confidence": "MEDIUM-LOW",
+            "play": "Open each Full-Life window (the fight's start, a heal to full) with the sword's Hits"}
+    if "Attack" not in set(main_types or ()):
+        return [], [{**note, "value": "0", "basis": "this weapon's own Hits only, and the main skill isn't an Attack: 0"}]
+    dps = number(read.get("IgniteDPS"))
+    chance = min(number(read.get("IgniteChancePerHit")) / 100.0, 1.0)
+    limit = max(number(read.get("IgniteStacksMax")), 1.0)
+    stacks = number(read.get("IgniteStackPotential")) * limit
+    duration = number(read.get("IgniteDuration"))
+    if dps <= 0 or chance <= 0 or stacks <= 0:
+        return [], [{**note, "value": "0", "basis": "PoB gives the main skill no Ignite (no Fire in its Hit, or a 0 "
+                                                    "chance), so an always-Ignite deals nothing: 0"}]
+    up = min(stacks, limit)
+    each = dps / up
+    on = min(stacks / chance, limit)
+    w = min(max(window, 0.0), 1.0)
+    after = min(1.0 - w, max(entries, 1) * duration / fight) if fight > 0 and duration > 0 else 0.0
+    held = min(limit, max(up, 1.0))
+    added = each * (w * (on - up) + after * (held - up))
+    basis = (f"Ignites up {up:.2f} at the build's {chance:.0%} chance, {on:.2f} at 100%; the boss on Full Life {w:.1%} of "
+             f"the fight ({how or 'not read yet'}), then one {duration:.2f} s Ignite after each of {max(entries, 1)} "
+             f"Full-Life entries ({after:.1%} of a {fight:.0f} s fight): +{added:,.1f} Ignite DPS (PoB reads none of it)")
+    if added <= 0:
+        return [], [{**note, "value": "+0 DPS", "basis": basis}]
+    return ([models.added_input("FullLifeIgnite", added, field="IgniteDPS", factor=added / dps)],
+            [{**note, "value": f"+{added:,.1f} Ignite DPS", "basis": basis}])

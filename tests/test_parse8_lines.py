@@ -232,3 +232,24 @@ def test_sands_of_time_mimics():
     assert p8.sands_mods([line], main, {"Spell"}, 0.5)[0] == []  # (3 casts take 6 s > 5 s)
     assert p8.sands_mods([line], main, {"Spell"}, 0.6)[0] != []  # (exactly 5 s)
     assert p8.sands_mods([line], main, {"Attack"}, 2.0)[0] == [] and p8.sands_mods(["x"], main, {"Spell"}, 2.0) == ([], [])
+
+
+def test_full_life_always_ignite():
+    # (PARSE9) the window at 100% chance, then one Ignite after each Full-Life entry, over PoB's own Ignite uptime
+    from builder.search import parse8_lines as p8
+
+    line = "Hits with this Weapon always Ignite targets that are on Full Life"
+    read = {"IgniteDPS": 100.0, "IgniteStackPotential": 0.4, "IgniteStacksMax": 1, "IgniteChancePerHit": 20.0,
+            "IgniteDuration": 4.0}
+    # up 0.4 (each 250 DPS), at 100%: min(2.0, 1) = 1; no shield: 4 s of a 100 s fight, once
+    mods, notes = p8.full_life_ignite_mods([line], {"Attack"}, read, 0.0, 1, 100.0)
+    assert mods[0]["fn"] == "added" and math.isclose(mods[0]["value"], round(250 * 0.04 * 0.6 * 100))
+    # a 10% window and two entries: 250 x (0.10 x 0.6 + 0.08 x 0.6)
+    mods, _ = p8.full_life_ignite_mods([line], {"Attack"}, read, 0.10, 2, 100.0)
+    assert math.isclose(mods[0]["value"], round(250 * 0.18 * 0.6 * 100))
+    assert math.isclose(mods[0]["args"]["factor"], 250 * 0.18 * 0.6 / 100, rel_tol=1e-9)
+    # already up all the time: nothing added
+    assert p8.full_life_ignite_mods([line], {"Attack"}, {**read, "IgniteStackPotential": 1.0}, 0.1, 1, 100.0)[0] == []
+    assert p8.full_life_ignite_mods([line], {"Spell"}, read, 0.1, 1, 100.0)[0] == []  # (weapon-local)
+    assert p8.full_life_ignite_mods([line], {"Attack"}, {**read, "IgniteDPS": 0}, 0.1, 1, 100.0)[0] == []
+    assert p8.full_life_ignite_mods(["x"], {"Attack"}, read, 0.1, 1, 100.0) == ([], [])
