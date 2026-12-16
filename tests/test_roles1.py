@@ -228,13 +228,13 @@ def test_light_supports_seeds_an_empty_granted_meta_first(monkeypatch):
 
     calls = []
     gems = SimpleNamespace(granted_meta_groups=lambda: [{"index": 3}], unfed_metas={3: {"meta": "Cast on Charm Use"}},
-                           granted_meta_round=lambda end: calls.append("seed") or False,
+                           granted_meta_round=lambda end, fill=True: calls.append(("seed", fill)) or False,
                            light_fill=lambda end: calls.append("light") or {})
     build = SimpleNamespace(score=1.0, snapshot=lambda: "snap", restore=lambda s: None, stop_at=None, stopped=False)
     search = SimpleNamespace(build=build, gems=gems, light_support_seconds=5.0)
     trace = []
     inner.light_supports(search, trace)
-    assert calls == ["seed", "light"]
+    assert calls == [("seed", False), "light"]
     assert "unfed: ['Cast on Charm Use']" in trace[0][0]
     monkeypatch.setattr(gems_mod, "ROLE_SEED_SPELL", False)
     calls.clear()

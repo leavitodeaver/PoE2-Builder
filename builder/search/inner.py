@@ -7591,12 +7591,13 @@ def light_supports(search: "Search", trace: list, late: bool = False) -> dict[in
     build.stop_at, build.stopped = None, False
     try:
         window = getattr(search, "light_support_seconds", None)
-        end = clock.now() + (gems_module.LIGHT_SUPPORT_MAX_SECONDS if window is None else window)
+        start = clock.now()
+        end = start + (gems_module.LIGHT_SUPPORT_MAX_SECONDS if window is None else window)
         if gems_module.ROLE_SEED_SPELL and getattr(search.gems, "granted_meta_groups", lambda: [])():
             # (ROLES1: POE2T28906 delivered Bijouborne's Cast on Charm Use with no spell, though on that finished build
             # granted_meta_round seeds Dominate and scores higher (probe POE2T28907): the round never ran on the
             # finished build. An empty granted meta gets its spell here, before its sockets are filled with supports)
-            seeded = search.gems.granted_meta_round(end)
+            seeded = search.gems.granted_meta_round(start + (end - start) * gems_module.ROLE_SEED_SHARE, fill=False)
             trace.append([f"granted metas before the light supports ({'a spell kept' if seeded else 'none kept'}; "
                           f"unfed: {sorted(r['meta'] for r in search.gems.unfed_metas.values()) or 'none'})",
                           round(build.score, 4)])

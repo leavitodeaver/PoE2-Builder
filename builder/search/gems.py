@@ -584,6 +584,10 @@ ROLE_WHATIF_MAX = 40
 # (ROLES1; Gems.seed_unfed_spell's note) a granted meta whose Energy reads 0 still gets the best-fitting spell, so a later
 # round can see what feeding it is worth. POE2_SEARCH_ROLE_SEED_SPELL=0: left empty (before)
 ROLE_SEED_SPELL = os.environ.get("POE2_SEARCH_ROLE_SEED_SPELL", "1") != "0"
+# (ROLES1; POE2T28908) the share of the light supports' window the finished build's granted-meta round may take (no
+# support sweeps there: the light fill fills its sockets). Its full sweeps took the whole window and left 21 sockets of
+# four groups untried. LOW, a search-effort share
+ROLE_SEED_SHARE = 0.25
 ROLE_DEFENCE_FIELDS = FREE_DEFENCE_FIELDS + ("BlockChance", "SpellBlockChance")
 
 
@@ -4065,7 +4069,7 @@ class Gems:
             improved, sweep = True, False
         return improved
 
-    def granted_meta_round(self, deadline: float) -> bool:
+    def granted_meta_round(self, deadline: float, fill: bool = True) -> bool:
         """Slice 8: a spell in each empty meta group an item grants, the best of the META_TRIALS spells PoB's what-if
         ranks first, kept if the build scores better (the trigger rate, models.energy_model, shows only after a resolve).
         The group counts in Full DPS while it holds a spell. Spirit Vessel's group gets its shapeshift skills instead
@@ -4103,7 +4107,8 @@ class Gems:
                     best = (score, gem)
             if best is None:
                 if ROLE_SEED_SPELL and self.seed_unfed_spell(group, names, ranked, before):
-                    self.fill_granted_supports(index, deadline)  # (ROLES1: its supports chosen with the spell in)
+                    if fill:  # (ROLES1: its supports chosen with the spell in; the light fill's call leaves them to it)
+                        self.fill_granted_supports(index, deadline)
                     continue
                 build.set_group(index=index, fullDPS=group["fullDPS"])
                 continue
@@ -4112,7 +4117,8 @@ class Gems:
                 self.set_meta_gems(group, names)
                 build.set_group(index=index, fullDPS=group["fullDPS"])
                 continue
-            self.fill_granted_supports(index, deadline)
+            if fill:
+                self.fill_granted_supports(index, deadline)
             improved = improved or build.score > before + EPSILON
         return improved
 
