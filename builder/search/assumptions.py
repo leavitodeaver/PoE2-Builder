@@ -10079,6 +10079,7 @@ class Assumptions:
                                             models.PLAYER_TIME_KEY: "Kaom's Ancestral Cry"}]
         cry_mods, cry_notes = self.warcry_presses(found, main, kaom_busy > 0)  # (MECHB63: the other Warcries' casts)
         hand_mods, hand_notes = hand_mods + cry_mods, hand_notes + cry_notes
+        gemr2_boost_share: dict = {}  # (GEMR2, A67-350: ancestral_boost_model's boosted share, for Ancestral Advantage)
         if embodiment[0] > 0 or any(models.KAOMS_BLESSING.match(t.strip()) or models.SHAPESHIFT_EVERY_SECOND_SLAM.search(t)
                                     or models.SHAPESHIFT_EVERY_SECOND_STRIKE.search(t)  # (MECHB45)
                                     or models.EMPOWERMENT_EVERY_SECOND_SLAM.match(t.strip()) for t in texts)                 or any(g.startswith("Fist of War") for g in main_gems):  # (MECHB35: Fist of War alone, R26-58 (b))
@@ -10087,7 +10088,7 @@ class Assumptions:
             boost_mods, boost_notes = models.ancestral_boost_model(
                 texts, {**stats, **build.call("stats", fields=models.ANCESTRAL_FIELDS)}, found, main, main_types,
                 self.warcry_uses() if any(models.KAOMS_BLESSING.match(t.strip()) for t in texts) else (0.0, ""),
-                embodiment)
+                embodiment, share_out=gemr2_boost_share)
             hand_mods, hand_notes = hand_mods + boost_mods, hand_notes + boost_notes
         sanguine_mods, sanguine_notes = models.sanguine_model(inputs, stats, self.life_flask_charges())             if inputs.has(models.SANGUINE) else ([], [])
         hand_mods, hand_notes = hand_mods + sanguine_mods, hand_notes + sanguine_notes
@@ -13091,15 +13092,17 @@ class Assumptions:
                                         parry_stun, refute_stun, parried_payoff,  # (the plan parry_model charges)
                                         models.parried_keep(build, main.name))
             aa_types = set(skill_types_of(build.ctx, main.name))
-            aa_st = models.at_main_share(stats)
+            aa_st = models.at_main_share(with_main_share(build, stats, main))  # (GEMR2, A67-349's reading)
             aa_strike = r10_gemr1.is_strike(build, main.name)
             aa_gate = ("Triggered Skills cannot be Ancestrally Boosted" if main.triggered  # (A67-340: the gates)
                        else "a totem uses it, not you" if models.cast_by_totem(found, main)
                        else "a Strike with a usage condition gets no Ancestors (1.0.0 line 866)"
                        if aa_strike and "HasUsageCondition" in aa_types else "")
-            aa_already = r10_gemr1.advantage_already(  # (A67-340: a use already Boosted can't be Boosted again)
-                {**stats, **build.call("stats", fields=models.ANCESTRAL_FIELDS)}, texts, aa_types, aa_strike,
-                embodiment[0])
+            # (A67-340: a use already Boosted can't be Boosted again; A67-350: ancestral_boost_model's own share where it
+            # ran, so both read one value; else advantage_already's PoB uptimes / embodiment)
+            aa_already = models.number(gemr2_boost_share["share"]) if "share" in gemr2_boost_share else (
+                r10_gemr1.advantage_already({**stats, **build.call("stats", fields=models.ANCESTRAL_FIELDS)}, texts,
+                                            aa_types, aa_strike, embodiment[0]))
             aa_mods, aa_notes = r10_gemr1.advantage_10(
                 main, aa_strike, "Slam" in aa_types,
                 min(aa_plan.box * models.hits_per_second(aa_st),  # (at most one consume a Parried: a hit that keeps

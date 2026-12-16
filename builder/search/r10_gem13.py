@@ -475,6 +475,8 @@ def sharpened_for(assumptions, main, group: dict | None, forbidden=frozenset()) 
         return [], []
     build = assumptions.build
     got = _support_values(build, main, SHARPENED, SHARPENED_STATS)
+    if not got:  # (GEMR2, AUDIT97 NIT A67-331 (b): the support's stats aren't on the main skill: 0, as combustion_for)
+        return [], []
     values = tuple(got.get(k) or d for k, d in zip(SHARPENED_STATS, SHARPENED_10))
     kills = getattr(build, "kills", None) or (0.0, 0.0, "")
     return sharpened_10(main, number(kills[0]), str(kills[2]), values, forbidden)  # type: ignore[arg-type]

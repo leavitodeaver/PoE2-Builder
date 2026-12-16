@@ -33783,10 +33783,13 @@ ANCESTOR_HITS_BOSS = 2.0  # (of ANCESTOR_COUNT; the manager's R101-55 ruling, RE
 
 def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None, main_types: set[str],
                           warcries: tuple[float, str] = (0.0, ""),
-                          embodiment: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
+                          embodiment: tuple[float, str] = (0.0, ""),
+                          share_out: dict | None = None) -> tuple[list[dict], list[dict]]:
     """The unparsed Ancestral Boost sources: the Shapeshifted unique's every second Slam, Kaom's Blessing's Fire Spell
     after a Warcry (`warcries`: the build's Warcry uses per second, and how) and Ancestral Cry's Kaom embodiment
-    (`embodiment`: the share of the fight it's up, and how; kaom_uptime, MECHB29). Mods on the main skill, and notes."""
+    (`embodiment`: the share of the fight it's up, and how; kaom_uptime, MECHB29). Mods on the main skill, and notes.
+    `share_out` (R10 GEMR2, AUDIT98 A67-350): given a dict, "share" is set to the share of the main Slam's / Strike's
+    uses this model counts boosted, so Ancestral Advantage (r10_gemr1) boosts only the rest by the same reading."""
     embodied, embodied_how = min(1.0, max(0.0, number(embodiment[0]))), embodiment[1]
     cooldown = number(stats.get("FistOfWarCooldown"))
     fist_only = cooldown > 0 and number(stats.get("AncestralEmpowermentCombinedUptimeRatio")) <= 0
@@ -33838,6 +33841,8 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
         # (MECHB29) while embodying Kaom every Slam is boosted; outside it, the other sources' share (one boost a use)
         other = 0.5 + 0.5 * fist if unique or both else fist if alone else pob
         share = embodied + (1 - embodied) * other
+        if share_out is not None:
+            share_out["share"] = share
         more = (number(stats.get("AncestralEmpowermentDamageMultiplier")) or number(stats.get("FistOfWarDamageMultiplier"))
                 or ANCESTRAL_SLAM_MORE / 100)
         if abs(share - pob) < 1e-9 and embodied <= 0:  # (MECHB75: the embodiment still converts)
@@ -33900,6 +33905,8 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
         # boosted Attacks count as Empowered, its "Empowered Attacks deal N% increased Damage" lines on the share above
         # PoB's own Empowered uptime
         share = embodied + (1 - embodied) * 0.5 if every_second else embodied
+        if share_out is not None:
+            share_out["share"] = share
         new = rules10.on()
         conditioned = new and "HasUsageCondition" in main_types  # (1.0.0 line 866: no Ancestors for these)
         how = "; ".join(x for x in (f"Ancestral Cry's Kaom embodiment boosts Melee Strikes: {embodied_how}"

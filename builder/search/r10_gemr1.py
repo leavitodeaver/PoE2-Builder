@@ -282,6 +282,16 @@ def stunforged_10(main, gains: float, uses: float, how: str, forbidden=frozenset
                  f"{main.name}: without a stun +0, every use charged +{FORGED_GAIN_PCT:g}% as Fire")}]
 
 
+def main_time_stats(build, raw: dict, main) -> dict:
+    """(AUDIT98 A67-349) `raw` (PoB's plain stats) with "_main_share" (assumptions.main_time_share: the main's press
+    scale x (1 - busy) x the cost cut), so a reader through models.at_main_share takes the main's hits only for the time
+    the build spends on it, not through the time it spends on pressed side skills (whose hits side_rows counts). Without
+    an objective (a stand-in build in a unit test): models.at_paid, the cost cut alone."""
+    from builder.search import assumptions as _assumptions, models
+    shared = _assumptions.with_main_share(build, raw, main)
+    return shared if shared.get("_main_share") is not None else models.at_paid(build, raw)
+
+
 def is_strike(build, name: str) -> bool:
     """A Strike: a "Strike" skill type (1.0 data) or PoB's gem tag "strike" (PoB 0.23.1's context has no Strike type:
     preview.master_at_arms reads the tag the same way)."""
@@ -312,7 +322,8 @@ def stunforged_for(assumptions, main, main_types: set[str], forbidden=frozenset(
             strikes[g["index"]] = found[0]
     if not strikes:
         return [], []
-    st = {**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)), **models.dazed_stats(build)}
+    st = {**main_time_stats(build, build.call("stats", fields=models.MODEL_FIELDS), main),  # (A67-349)
+          **models.dazed_stats(build)}
     if "_buildup_others" not in st and getattr(build, "buildup_others", None):
         st["_buildup_others"] = dict(build.buildup_others)
     stuns, _ = models.heavy_stun_rate(st)
@@ -412,10 +423,10 @@ def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], li
               and any(n["name"] == VIRIDI and n.get("enabled", True) for n in g.get("gems") or [])]
     if not groups:
         return [], []
-    # (AUDIT97 A67-339, an OVERCOUNT fixed) the main's uses at what its pools pay (raw bridge stats carry no
-    # _main_share: models.at_paid_share, as stunforged_for), and a totem's hits aren't yours (activeSkills byTotem, the
-    # groups conditions' _own_side_hits leaves out)
-    st = models.at_main_share(models.at_paid_share(build, build.call("stats", fields=models.MODEL_FIELDS)))
+    # (AUDIT97 A67-339 / AUDIT98 A67-349, OVERCOUNTS fixed) the main's uses at its share of the fight (main_time_stats:
+    # the press scale, busy share and cost cut), and a totem's hits aren't yours (activeSkills byTotem, the groups
+    # conditions' _own_side_hits leaves out)
+    st = models.at_main_share(main_time_stats(build, build.call("stats", fields=models.MODEL_FIELDS), main))
     try:
         rows = build.call("activeSkills")
         rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
@@ -451,7 +462,9 @@ def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], li
 # (AUDIT97 A67-340, an OVERCOUNT fixed) a use already Ancestrally Boosted by another source can't be boosted again: the
 # Boosted share counts only the uses the build's other sources leave unboosted, b x (1 - a), a = the share they boost
 # (advantage_already: the Kaom embodiment and PoB's own Ancestral Empowerment / Fist of War uptimes for a Slam; the
-# Shapeshifted unique's every second Strike / Slam, taken as independent of the Parries: MEDIUM). And the gates
+# Shapeshifted unique's every second Strike / Slam, taken as independent of the Parries: MEDIUM); (AUDIT98 A67-350) where
+# models.ancestral_boost_model ran, its own boosted share instead (share_out), so the two read one value (the unique
+# with Fist of War: 0.5 + 0.5 x Fist of War's share, not 0.5). And the gates
 # ancestral_boost_model holds: "Triggered Skills cannot be Ancestrally Boosted" (KeywordPopups), a totem's use isn't
 # yours, and a Strike with a usage condition gets no Ancestors (1.0.0 line 866): 0, said.
 ADVANTAGE = "Ancestral Advantage"
@@ -630,7 +643,8 @@ def blade_eruption_for(assumptions, main, stats: dict, forbidden=frozenset()) ->
             continue
         yours = [r for r in users if not r.get("triggered") and not r.get("byTotem")]
         if main is not None and index == main.group:
-            st = models.at_main_share(models.at_paid_share(build, stats))
+            st = models.at_main_share(stats if stats.get("_main_share") is not None
+                                      else main_time_stats(build, stats, main))  # (A67-349)
             hits, who = (models.hits_per_second(st), main.name) if any(r.get("name") == main.name for r in yours) else (0.0, main.name)
         else:
             row = side.get(index) or {}
@@ -646,3 +660,4 @@ def blade_eruption_for(assumptions, main, stats: dict, forbidden=frozenset()) ->
                                 f"most one each {BLADE_ERUPTION_INTERVAL:g} s; PoB scores the Blade at its own rate otherwise"),
                       "play": f"Blade Eruption: hit with {who}: each hit has a {BLADE_ERUPTION_CHANCE:.0%} chance to erupt a Buried Blade"})
     return mods, notes, out
+

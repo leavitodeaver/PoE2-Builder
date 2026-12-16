@@ -261,3 +261,41 @@ def test_blade_eruption_rate():
     assert r10_gemr1.blade_eruption_rate(2.0) == pytest.approx(0.1)
     assert r10_gemr1.blade_eruption_rate(400.0) == pytest.approx(1 / 0.15)
     assert r10_gemr1.blade_eruption_rate(0.0) == 0.0
+
+
+def test_main_time_stats_takes_the_press_and_busy_share():
+    # (AUDIT98 A67-349) the main's hits only for the time spent on it: the press scale x (1 - busy) x the cost cut
+    from builder.search import models
+    main = SimpleNamespace(name="Rolling Slam")
+    build = SimpleNamespace(objective=SimpleNamespace(press_scales={"Rolling Slam": 0.6}, busy=lambda: 0.25),
+                            main_cost_cut=0.5)
+    raw = {"Speed": 2.0, "HitChance": 100}
+    st = r10_gemr1.main_time_stats(build, raw, main)
+    assert st["_main_share"] == pytest.approx(0.6 * 0.75 * 0.5)
+    assert models.at_main_share(st)["Speed"] == pytest.approx(2.0 * 0.225)
+    # a stand-in build without an objective: the cost cut alone (at_paid)
+    bare = SimpleNamespace(main_cost_cut=0.5)
+    assert models.at_main_share(r10_gemr1.main_time_stats(bare, raw, main))["Speed"] == pytest.approx(1.0)
+
+
+def test_ancestral_boost_model_shares_its_boosted_share():
+    # (AUDIT98 A67-350) the Shapeshift unique with Fist of War: the model's 0.5 + 0.5 x fist reaches Ancestral Advantage
+    from builder.search import models
+    main = models.Skill("Rolling Slam", group=1, attack=True)
+    texts = ["Every second Slam Skill you use while Shapeshifted is Ancestrally Boosted"]
+    stats = {"Speed": 0.5, "FistOfWarCooldown": 4.0}
+    out: dict = {}
+    models.ancestral_boost_model(texts, stats, [main], main, {"Slam", "Shapeshift", "Attack"}, share_out=out)
+    fist = 1 / (4.0 * 0.5 + 0.5)
+    assert out["share"] == pytest.approx(0.5 + 0.5 * fist)
+    assert r10_gemr1.advantage_already(stats, texts, {"Slam", "Shapeshift"}, False) == pytest.approx(0.5)  # the old reading
+
+
+def test_sharpened_for_gives_0_without_its_stats(monkeypatch):
+    # (AUDIT97 NIT A67-331 (b)) no Sharpened Blades stats on the main skill: nothing, not the default values
+    from builder.search import r10_gem13
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    main = SimpleNamespace(name="Whirling Slash", group=1)
+    group = {"gems": [{"name": "Whirling Slash"}, {"name": r10_gem13.SHARPENED}]}
+    build = SimpleNamespace(call=lambda *a, **k: {"skills": []}, kills=(1.0, 0.0, "adds"))
+    assert r10_gem13.sharpened_for(SimpleNamespace(build=build), main, group) == ([], [])
