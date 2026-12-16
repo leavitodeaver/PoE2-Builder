@@ -2228,11 +2228,17 @@ local function pickStats(output, fields)
 		if value == nil and field == "LedgerAddedDPS" and committedAddedDPS then
 			value = committedAddedDPS(output)  -- (SEARCH29: a committed build's added sources from its own output, as a what-if's)
 		end
-		if value == nil and (field == "ChillChanceOnHit" or field == "ChillChanceOnCrit") then
+		if value == nil and (field:match("^%u%l+ChanceOnHit$") or field:match("^%u%l+ChanceOnCrit$")) then
 			-- (MECH114, an UNDERCOUNT: b01's Twister read no Chill) PoB writes an attack's Chill chance per hand only
 			-- (CalcOffence 5550-5559 run in each hand's pass; its combineStat list holds ChillEffectMod / ChillDuration but
 			-- not the chance), so every attack main skill's ChillChanceOnHit read 0 here: the hands' own, their mean when
 			-- both hands hit (as ailmentChancePerHit's hands)
+			-- (FIXUP3, an UNDERCOUNT on every Attack) the same holds for EVERY <X>ChanceOnHit / OnCrit: each is written in
+			-- the hand's pass (CalcOffence 5113-5652: Bleed / Poison / Ignite / Shock / Freeze / Chill; 5523-5527
+			-- Knockback; 4985 Impale) and combineStat (2600, its calls 3176-5963) combines only the plain <X>Chance of
+			-- Bleed / Poison / Ignite / Shock / Freeze / Impale, never an OnHit / OnCrit field (checked: every combineStat
+			-- call in CalcOffence). So the Full Life share's Bleed / Poison (conditions), Sunder's and the knockback
+			-- models' KnockbackChanceOnHit read 0 on an Attack.
 			local mh = type(output.MainHand) == "table" and output.MainHand[field] or nil
 			local oh = type(output.OffHand) == "table" and output.OffHand[field] or nil
 			if type(mh) == "number" and type(oh) == "number" then
@@ -10893,8 +10899,13 @@ function bridge.useRates(args)
 					-- (MECH127, AUDIT50 A50-22: conditions.area_radius) the group's Area of Effect multiplier, for the radius of
 					-- the ground it makes (a ground's own stat set isn't the scored one, so its radius isn't read here)
 					"AreaOfEffectMod", "AreaOfEffectRadius", "SealCooldown", "SealMax" }) do
-				if type(output[field]) == "number" then
-					entry[field] = jsonNumber(output[field])
+				local v = output[field]
+				if type(v) ~= "number" and field:match("ChanceOn%u%l+$") then
+					-- (FIXUP3, an UNDERCOUNT: an Attack group's Chill / Poison chances live per hand, pickStats' note)
+					v = pickStats(output, { field })[field]
+				end
+				if type(v) == "number" then
+					entry[field] = jsonNumber(v)
 				end
 			end
 			-- (MECH122) the Cold share of the group's Heavy Stun buildup as PoB counted it (pickStats' note: 0)
