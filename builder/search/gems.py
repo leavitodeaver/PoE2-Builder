@@ -580,7 +580,7 @@ LIGHT_SUPPORT_MAX_SECONDS = float(os.environ.get("POE2_SEARCH_LIGHT_SUPPORT_MAX_
 # batch on these fields, the summed relative rise; Block added to FREE_DEFENCE_FIELDS for a blocking skill), or its buff
 # (the supports whose text names the group's own keywords first). A batch covers at most ROLE_WHATIF_MAX options, the
 # most relevant first (~0.36 s an option in run1's fill; LOW, a search-effort cap). POE2_SEARCH_ROLES=0: FINALIZE12's order
-ROLE_WHATIF_MAX = 40
+ROLE_WHATIF_MAX = 20  # (POE2T28909: 40 a socket took the light window; now 20 once a group)
 # (ROLES1; Gems.seed_unfed_spell's note) a granted meta whose Energy reads 0 still gets the best-fitting spell, so a later
 # round can see what feeding it is worth. POE2_SEARCH_ROLE_SEED_SPELL=0: left empty (before)
 ROLE_SEED_SPELL = os.environ.get("POE2_SEARCH_ROLE_SEED_SPELL", "1") != "0"
@@ -1812,6 +1812,7 @@ class Gems:
             walls: dict[str, list[str]] = {}  # (each tried pick's grown shortfalls: why it didn't fit)
             stuck = None  # (a pick that didn't take a socket)
             cut = False  # (the deadline came first)
+            role_order = None  # (ROLES1: the group's role ranking, made once)
             for _ in range(open_):
                 if open_ <= 0:
                     break
@@ -1823,7 +1824,12 @@ class Gems:
                     break
                 role = self.light_role(group) if kind in ("side", "free") else None
                 if role is not None:  # (ROLES1: the group's role's own ranking; roles.py)
-                    order = self.role_ranked(group, role, len(names) + 1, options)
+                    # (POE2T28909: a batch every socket took the light window, 313 s with 20 sockets untried; ranked
+                    # once a group, the order reused for its later sockets)
+                    if role_order is None:
+                        role_order = self.role_ranked(group, role, len(names) + 1, options)
+                    known = set(options)
+                    order = [c for c in role_order if c in known] + [c for c in options if c not in set(role_order)]
                     ranked = order[:LIGHT_SUPPORT_TRIES]
                     self.__dict__.setdefault("role_log", {})[index] = role
                 elif kind in ("side", "free"):  # (no what-if: a side group's all read 0, SIDE_GAP; models' supports first)

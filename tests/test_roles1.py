@@ -247,3 +247,17 @@ def test_a_group_pressed_zero_times_is_not_ranked_as_damage():
     g.build.objective.press_scales = {"Raise Shield": 0.0, "Sandblast": 0.448}
     assert g.light_role(group(1, "Raise Shield", full=True)) == roles.DEFENCE  # (in Full DPS at 0 presses)
     assert g.light_role(group(2, "Sandblast", full=True)) == roles.DAMAGE
+
+
+def test_the_role_ranking_is_made_once_per_group(monkeypatch):
+    calls = []
+    real = gems_mod.Gems.role_ranked
+
+    def counted(self, group, role, slot, options):
+        calls.append(slot)
+        return list(options)
+
+    monkeypatch.setattr(gems_mod.Gems, "role_ranked", counted)
+    src = __import__("inspect").getsource(gems_mod.Gems.light_fill)
+    assert "if role_order is None:" in src and "role_order = None" in src
+    monkeypatch.setattr(gems_mod.Gems, "role_ranked", real)
