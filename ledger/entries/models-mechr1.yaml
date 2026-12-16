@@ -280,8 +280,15 @@
     overlay's skill texts and set stats (STANCE_VARIANTS, 16 Dec): LOW. Cyclone's enhanced set taken for the whole
     channel (the text: "the first few seconds": an OVERCOUNT for long channels). Not read: Blade Plunge's Blood Ground /
     Sand Disks (buried.py's combo: a row), Perforate's plain three-step combo. No double count with buried.py (its
-    disk_supply scores no damage; no caller outside it). The Sword Slash default attacks are named in no other part of
-    the tool (they may never be a main skill: harmless).
+    disk_supply scores no damage; no caller outside it). Outside this model the tool names the Sword Slash default
+    attacks only in tests/test_searchb31_required_weapon_main.py, where the search's weapon filter keeps Sword Slash as a
+    main candidate, so its variants can count (checked: grep of builder / engine / tests / ledger / web for "Sword Slash"
+    and its skill ids MeleeSwordShieldPlayer / MeleeSwordSwordPlayer, 16 Dec; a claim about our code: no second source).
+    (MECHR2, AUDIT97 A67-341) Gladiator's Prowess with a Frenzy Charge enters Blood AND Sand Stance at once ("automatically
+    enter Blood and Sand Stance"; the 1.0 buff blood_and_sand_stance, BuffDefinitions 3586; checked: game 27404403
+    BuffDefinitions and the 1.0 overlay act_str.lua description, 16 Dec): a "both" kind of use (the Blood use with the
+    Blood and Sand adds, plus the Sand-Enhanced set's gain over plain for Cyclone / Worldcutter: MEDIUM-LOW), not Blood
+    for some uses and Sand for the rest of r (that was an OVERCOUNT: plain Ready uses scored as Sand).
     (the manager 16 Dec 05:35) Cyclone / Arctic Cyclone: the enhanced share is of the channel's TIME, at most the 1.0
     data's cyclone_empower_duration_ms 6000 (6 s) a stance entry: min(1, entries a second x 6 s) (mechr1.channel_shares;
     MEDIUM for the number, Skill Effect Duration's effect on it UNVERIFIED); buried.py's 8 s (poe2db) set to 6.

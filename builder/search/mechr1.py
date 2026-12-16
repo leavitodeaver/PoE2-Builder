@@ -510,14 +510,39 @@ STANCE_BASE = {"Sword Slash": "Strike", "Perforate": "Strikes", "Haemorrhage": "
 STANCE_VARIANT_ENTRY = "model-mechr1-stance-variants"
 
 
-def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float = 0.0) -> dict[str, float]:
-    """{'plain', 'ready', 'blood', 'sand'}: the main skill's uses by stance. `r` its Readied share (with Blood-Soaked's);
-    `u` its uses a second; `blood` / `sand` Blood / Sand Stance entries a second; `soaked` the part of r Blood-Soaked
+# (MECHR2, AUDIT97 A67-341) Gladiator's Prowess with a Frenzy Charge enters Blood AND Sand Stance at once: its text
+# "automatically enter Blood and Sand Stance" and the 1.0 buff blood_and_sand_stance ("You are in Blood and Sand Stance",
+# BuffDefinitions 3586, beside blood_stance 1203 / sand_stance 1204; checked: game 27404403 BuffDefinitions and the 1.0
+# overlay's act_str.lua GladiatorsProwess description, 16 Dec). So its entries are ONE kind of use, "both" (the Blood and
+# the Sand payoff on the same use), not some Blood and the rest Sand; its uses without a charge stay plain Ready (its
+# Parried / Heavy Stun routes not read: an undercount, as r10_models10.stance_entries says). Its other uses before were
+# Sand (the OVERCOUNT: r - blood went to Sand).
+BOTH_STANCES = frozenset({"Gladiator's Prowess"})
+
+
+def both_entries(entering: dict[str, tuple[float, float, str]]) -> float:
+    """Blood-and-Sand Stance entries a second among r10_models10.stance_entries' `entering` (BOTH_STANCES' skills: the
+    Frenzy Charges reaching them, capped at their uses); stance_entries counts each in its Sand AND its Blood total."""
+    out = 0.0
+    for name, (uses, frenzy, _) in (entering or {}).items():
+        if name in BOTH_STANCES and float(uses or 0) > 0:
+            out += min(max(float(frenzy or 0), 0.0), float(uses))
+    return out
+
+
+def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
+                  ) -> dict[str, float]:
+    """{'plain', 'ready', 'both', 'blood', 'sand'}: the main skill's uses by stance. `r` its Readied share (with
+    Blood-Soaked's); `u` its uses a second; `blood` / `sand` Blood / Sand Stance entries a second (stance_entries' totals,
+    `both` included in each); `both` Blood-and-Sand entries a second (both_entries); `soaked` the part of r Blood-Soaked
     added (as Blood)."""
     r = min(max(r, 0.0), 1.0)
-    b = min(r, (blood / u if u > 0 else 0.0) + soaked)
-    s = min(r - b, sand / u if u > 0 else 0.0)
-    return {"plain": 1 - r, "ready": r - b - s, "blood": b, "sand": s}
+    per = (lambda x: max(x, 0.0) / u) if u > 0 else (lambda x: 0.0)
+    both = min(max(both, 0.0), blood, sand)
+    bs = min(r, per(both))
+    b = min(r - bs, per(blood - both) + soaked)
+    s = min(r - bs - b, per(sand - both))
+    return {"plain": 1 - r, "ready": r - bs - b - s, "both": bs, "blood": b, "sand": s}
 
 
 # (MECHR1, the manager 16 Dec 05:35) Cyclone / Arctic Cyclone: "Using this Skill from Blood or Sand Stances causes blood
@@ -541,11 +566,33 @@ CHANNEL_WINDOW = {"Cyclone": CYCLONE_WINDOW_S, "Arctic Cyclone": CYCLONE_WINDOW_
 AILMENT_FIELDS = ("BleedDPS", "IgniteDPS", "PoisonDPS", "TotalDot")
 
 
-def channel_shares(window: float, blood: float, sand: float, soaked: float = 0.0) -> dict[str, float]:
-    """{'plain', 'blood', 'sand'} shares of a channelled main skill's TIME enhanced (see above)."""
-    b = min(1.0, max(blood, 0.0) * window + max(soaked, 0.0))
-    s = min(1.0 - b, max(sand, 0.0) * window)
-    return {"plain": 1.0 - b - s, "blood": b, "sand": s}
+def channel_shares(window: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
+                   ) -> dict[str, float]:
+    """{'plain', 'both', 'blood', 'sand'} shares of a channelled main skill's TIME enhanced (see above; `both` as in
+    stance_shares, inside `blood` and `sand`)."""
+    both = min(max(both, 0.0), max(blood, 0.0), max(sand, 0.0))
+    bs = min(1.0, both * window)
+    b = min(1.0 - bs, max(blood - both, 0.0) * window + max(soaked, 0.0))
+    s = min(1.0 - bs - b, max(sand - both, 0.0) * window)
+    return {"plain": 1.0 - bs - b - s, "both": bs, "blood": b, "sand": s}
+
+
+def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """(the set a use of `kind` performs, the sets it adds, the sets whose gain over `plain` it adds). "both" (Blood and
+    Sand Stance, BOTH_STANCES): the Blood use with the Blood and the Sand adds (each once), plus the Sand use's gain over
+    the plain set where the two perform different sets (Cyclone / Worldcutter: Blood-Enhanced + (Sand-Enhanced - plain));
+    READING, MEDIUM-LOW: the two payoffs taken as both landing, as the buff holds both stances."""
+    if kind == "plain":
+        return plain, (), ()
+    if kind == "both":
+        bu, ba = variants.get("blood", (None, ()))
+        su, sa = variants.get("sand", (None, ()))
+        bu = bu if bu in rows else plain
+        su = su if su in rows else plain
+        adds = tuple(dict.fromkeys(a for a in (*ba, *sa) if a in rows))
+        return bu, adds, ((su,) if su != bu and su != plain else ())
+    use, adds = variants.get(kind, (None, ()))
+    return (use if use in rows else plain), tuple(a for a in adds if a in rows), ()
 
 
 def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
@@ -574,15 +621,14 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     for kind, w in shares.items():
         if w <= 0:
             continue
-        use, adds = variants.get(kind, (None, ())) if kind != "plain" else (None, ())
-        use = use if use in rows else plain
-        h = rows[use][0] + sum(rows[a][0] for a in adds if a in rows)
-        a_ = rows[use][1] + sum(rows[a][1] for a in adds if a in rows)
+        use, adds, delta = _kind_sets(variants, kind, plain, rows)
+        h = rows[use][0] + sum(rows[a][0] for a in adds) + sum(rows[d][0] - rows[plain][0] for d in delta)
+        a_ = rows[use][1] + sum(rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
         weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
         hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
-        parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {x}" for x in adds if x in rows)
-                     + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
+        parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {x}" for x in adds)
+                     + "".join(f" + ({d} - {plain})" for d in delta) + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
     if seconds <= 0:
         return [], []
     s_hit, s_ail = rows[scored][0] / rows[scored][2], rows[scored][1] / rows[scored][2]

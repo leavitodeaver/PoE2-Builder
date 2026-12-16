@@ -12472,9 +12472,11 @@ class Assumptions:
             mr1sv_r2, _, mr1sv_bhow = mechr1.blood_soaked_share(line_texts, main.name, mr1sv_r,
                                                                 number(getattr(build, "blood_harvest", 0.0)))
             mr1sv_window = mechr1.CHANNEL_WINDOW.get(main.name)  # (Cyclone: a 6 s window a channel, time shares)
-            mr1sv_shares = (mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r)
+            mr1sv_both = mechr1.both_entries(mr1sv_st)  # (MECHR2 A67-341: Prowess enters Blood AND Sand at once)
+            mr1sv_shares = (mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r, mr1sv_both)
                             if mr1sv_window else
-                            mechr1.stance_shares(mr1sv_r2, mr1sv_u, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r))
+                            mechr1.stance_shares(mr1sv_r2, mr1sv_u, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r,
+                                                 mr1sv_both))
             mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,

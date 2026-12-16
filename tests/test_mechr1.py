@@ -404,3 +404,49 @@ def test_stance_variant_model_by_time_and_with_ailments(monkeypatch):
               {"label": "Drill", "TotalDPS": 100.0, "BleedDPS": 40.0, "Speed": 1.0}]
     pm3, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets3, {"plain": 0.5, "ready": 0.5})
     assert len(pm3) == 1 and pm3[0]["kind"] == "Derived" and abs(pm3[0]["value"] - 2000) <= 1
+
+
+def test_prowess_enters_blood_and_sand_at_once():
+    """(MECHR2, AUDIT97 A67-341) Gladiator's Prowess's Frenzy uses enter Blood AND Sand Stance (one 'both' use); its uses
+    without a charge stay plain Ready, not Sand (the overcount)."""
+    from builder.search import mechr1, r10_models10
+    # Prowess 1 use/s, 0.25 of them with a Frenzy Charge; the main 1 use/s, all Readied (r = 1)
+    st = {"Gladiator's Prowess": (1.0, 0.25, "x")}
+    sand, blood, _ = r10_models10.stance_entries(st)
+    both = mechr1.both_entries(st)
+    assert (sand, blood, both) == (0.25, 0.25, 0.25)
+    sh = mechr1.stance_shares(1.0, 1.0, blood, sand, both=both)
+    assert sh["both"] == 0.25 and sh["blood"] == 0.0 and sh["sand"] == 0.0 and abs(sh["ready"] - 0.75) < 1e-9
+    # before the fix (both=0): blood 0.25 and the rest of r (0.75) as Sand
+    old = mechr1.stance_shares(1.0, 1.0, blood, sand)
+    assert old["sand"] == 0.25 and old["blood"] == 0.25 and old["ready"] == 0.5
+    # beside Bloodied Blade (Blood only) and Sand Scour (Sand only)
+    st2 = {**st, "Bloodied Blade": (1.0, 0.1, "x"), "Sand Scour": (1.0, 0.2, "x")}
+    sand2, blood2, _ = r10_models10.stance_entries(st2)
+    sh2 = mechr1.stance_shares(1.0, 2.0, blood2, sand2, both=mechr1.both_entries(st2))
+    assert abs(sh2["both"] - 0.125) < 1e-9 and abs(sh2["blood"] - 0.05) < 1e-9 and abs(sh2["sand"] - 0.1) < 1e-9
+    # the Cyclone channel: a 6 s window per entry
+    ch = mechr1.channel_shares(6.0, blood=0.05, sand=0.05, both=0.05)
+    assert abs(ch["both"] - 0.3) < 1e-9 and ch["blood"] == 0.0 and ch["sand"] == 0.0 and abs(ch["plain"] - 0.7) < 1e-9
+
+
+def test_both_stance_use_gets_both_payoffs(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    sets = [{"label": "Strike", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Shockwave", "TotalDPS": 50.0, "Speed": 1.0},
+            {"label": "Blood Wave", "TotalDPS": 80.0, "Speed": 1.0}, {"label": "Sand Disk", "TotalDPS": 30.0, "Speed": 1.0}]
+    mods, _ = mechr1.stance_variant_model("Sword Slash", "Strike", sets, {"plain": 0.5, "both": 0.5})
+    assert abs(mods[0]["value"] - 100 * ((0.5 * 100 + 0.5 * 210) / 100 - 1)) < 1e-6  # Strike + Blood Wave + Sand Disk
+    # Cyclone: Blood-Enhanced + (Sand-Enhanced - plain)
+    csets = [{"label": "Cyclone", "TotalDPS": 100.0, "Speed": 5.0},
+             {"label": "Blood-Enhanced", "TotalDPS": 150.0, "Speed": 5.0},
+             {"label": "Sand-Enhanced", "TotalDPS": 130.0, "Speed": 5.0}]
+    cm, notes = mechr1.stance_variant_model("Cyclone", "Cyclone", csets, {"plain": 0.7, "both": 0.3}, by_time=True)
+    assert abs(cm[0]["value"] - 100 * ((0.7 * 100 + 0.3 * 180) / 100 - 1)) < 1e-6
+    assert "(Sand-Enhanced - Cyclone)" in notes[0]["basis"]
+    # Perforate: Drill + Blood Waves + Sand Disks (the Drill once)
+    psets = [{"label": "Strikes", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Drill", "TotalDPS": 40.0, "Speed": 1.0},
+             {"label": "Blood Waves", "TotalDPS": 30.0, "Speed": 1.0}, {"label": "Sand Disks", "TotalDPS": 20.0, "Speed": 1.0}]
+    pm, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets, {"plain": 0.0, "both": 1.0})
+    assert abs(pm[0]["value"] - (-10.0)) < 1e-6  # 90 vs 100
