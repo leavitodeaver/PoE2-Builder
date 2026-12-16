@@ -42,7 +42,7 @@ from collections.abc import Callable
 
 from builder import clock, rules10
 from builder.data import rare_prices, unique_versions
-from builder.search import anoints, desecrated
+from builder.search import anoints, desecrated, pool_uniques  # (ITEMS20: pool_uniques.SIDED_10)
 from builder.search.context import ItemOption
 from builder.search.radius import Variants, compact, miscalculated, tree_changing, unlocks, variants_of, with_variants
 from builder.search.rares import (CATALYST_QUALITY, CATALYSTS, CATALYSTS_PER_20, JEWEL_CRAFTS, MELANCHOLY_CRAFTS, RADIUS_CRAFT,
@@ -774,6 +774,8 @@ class Jewels:
         take (unlock_round), stay as they are."""
         traits = self.traits([option])[0]
         variants = variants_of(option.raw)
+        if variants is not None and option.name in pool_uniques.SIDED_10:  # (ITEMS20: Heart of the Well's 2 + 2 lines)
+            return self.rolled_price(self._sided_version(slot, option, variants), variants)
         if variants is None or not tree_changing(traits) or unlocks(traits):
             return option
         key = (option.name, slot if traits.get("radius") else None)
@@ -803,6 +805,19 @@ class Jewels:
             f"estimate: at least {estimate:g} div for a {option.name} with {', '.join(chosen)} (the user's estimate, 23 "
             f"Nov; this version {searched}; the price feed's {feed:g} div is any copy's floor); the Trade button "
             "searches this exact roll"))
+
+    def _sided_version(self, slot: str, option: ItemOption, variants: Variants) -> ItemOption:
+        """(ITEMS20) pool_uniques.SIDED_10's jewel at its best prefixes and suffixes (pool_uniques.sided_best), once a
+        full round per socket; the option as it is when that doesn't apply."""
+        key = (option.name, slot, "sided")
+        if key not in self.versions or self.versions[key][0] != self.full_rounds:
+            choice = pool_uniques.sided_best(option.name, option.raw, lambda raws: [
+                score for score, _ in self.build.item_deltas([{"slot": slot, "raw": r} for r in raws])])
+            chosen = option if choice is None or tuple(choice) == variants.selected else dataclasses.replace(
+                option, raw=with_variants(option.raw, variants, tuple(choice)), variants=variants.label(tuple(choice)),
+                confidence="low")
+            self.versions[key] = (self.full_rounds, chosen)
+        return self.versions[key][1]
 
     def best_version(self, slot: str, option: ItemOption, variants: Variants, deadline: float) -> ItemOption:
         """Choose each selection in turn with the others held, among the variants a real item can

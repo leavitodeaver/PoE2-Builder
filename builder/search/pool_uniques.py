@@ -112,12 +112,17 @@ EXTRA_LABEL = "Abyss"
 # more than one ("Allow Duplicate Variants: true"; Item.lua GetModLineVariantCount, Mageblood's "per duplicate Mage's
 # Legacy" reads the count): name -> selections per item. The copy is PoB's own text with the selections changed
 # (radius.with_variants), never repeated lines (PoB would count a written-out duplicate once). See _trial_select.
+# Live (trade 16 Dec ~08:53, scratch/items20/tradepools20.json: 10 of 499 fetched): every Mageblood carries four Legacies
+# and the per-duplicate line; 6 of 10 repeat a Legacy (one Sulphur x3; one Silver x2 + Sulphur x2).
 SELECT_POOLS_10 = {MAGEBLOOD: 4}
 SELECT_ROUNDS = 4  # one-slot swap rounds after the best "all one variant" start
 # (ITEMS20) Uniques whose text picks ONE variant per {group:N} ("Selected Variant Group: N=v": Atziri's Splendour's Soul
 # Core slot line, group 1, and its defence line, group 2; Item.lua CheckModLineVariant). PoB's text keeps one pair
 # (Helmet + Armour/Evasion/Energy Shield); every pair is scored here in one what-if batch (4 x 7 = 28). Before this the
-# search saw only PoB's pair (an UNDERCOUNT where another suits the build). radius.with_variants can't write these
+# search saw only PoB's pair (an UNDERCOUNT where another suits the build). Live (same fetch, 10 of 3,036): 9 carry
+# one slot line + one defence line (one listing shows no slot line, one came back empty). Their other three lines
+# are drawn from a pool too (all res / no Attribute Requirements / Corrupted Gems' life cost / Soul Core effect / flat
+# ES or Armour) where PoB fixes three: NOT modelled here (the ITEMS20 report). radius.with_variants can't write these
 # (it sets "Selected Variant", which PoB ignores on a grouped item: probe POE2T29314, every choice scored the same).
 GROUP_POOLS_10 = frozenset({ATZIRI})
 _GROUP_SELECTION = re.compile(r"^Selected Variant Group: (\d+)=(\d+)$")
@@ -459,3 +464,44 @@ def _trial_groups(gear, slot: str, target, plain, deadline: float):
                                                         version=f"{ONE_OF_LABEL}: " + " / ".join(label),
                                                         variants=label), plain.price)
     return _better(gear, target, base, option, best_score)
+
+
+# (ITEMS20) Unique jewels whose four selections are two prefixes and two suffixes: Heart of the Well (Diamond; its
+# variants are named "Prefix ..." / "Suffix ...", PoB's own text selects two of each: variants 1, 2 / 40, 41). The jewel
+# code (jewels.Jewels.version) re-chooses only tree-changing jewels' variants, so the search saw PoB's four lines only
+# (a wrong offer: those four, whatever the build). sided_best scores every variant alone in one batch and keeps the best
+# of each side. Live (same fetch, 10 of 7,347): 7 carry four lines (two prefixes, two suffixes where the lines are
+# PoB's variants), 3 carry five, and some lines are no PoB variant (Critical Hit Chance for Spells, Cast Speed, Critical
+# Damage Bonus: PoB's 73 variants are not the whole pool, UNDER, named). Two of each side: the cautious side.
+HEART = "Heart of the Well"
+SIDED_10 = {HEART: (2, 2)}  # name -> (prefix selections, suffix selections)
+
+
+def sided_best(name: str, raw: str, score) -> tuple[int, ...] | None:
+    """The selections (prefixes first) whose variants score best alone (`score`: texts -> scores, one batch), or None
+    when `name` isn't a SIDED_10 unique, the rules are 0.5 or the text isn't as expected."""
+    spec = SIDED_10.get(name)
+    variants = variants_of(raw) if spec is not None and enabled() else None
+    if variants is None or len(variants.slots) != sum(spec):
+        return None
+    sides = [[i for i in variants.usable if variants.names[i - 1].startswith(f"{side} ")] for side in ("Prefix", "Suffix")]
+    if any(len(ids) < want for ids, want in zip(sides, spec)):
+        return None
+    singles = sides[0] + sides[1]
+    scored = dict(zip(singles, score([compact(raw, (i,)) for i in singles])))
+    # (ITEMS21, AUDIT99 A67-383, an OVERCOUNT) one line per stat across the sides: Cooldown Recovery and Skill Effect
+    # Duration are both a prefix and a suffix, each pair ONE ModFamily (checked: RESEARCH116 E3 over all 73
+    # UniqueHeartPrefix* / UniqueHeartSuffix* Mods, 27404403; 10 live listings, none with both), and the game never puts
+    # two mods of one family on an item. Best single first, each side up to its count, a wording already taken skipped.
+    taken: dict[int, list[int]] = {0: [], 1: []}
+    words: set[str] = set()
+    for i in sorted(singles, key=lambda i: -scored[i]):
+        side = 0 if i in sides[0] else 1
+        mine = _words(variants.lines[i - 1])
+        if len(taken[side]) >= spec[side] or mine & words:
+            continue
+        taken[side].append(i)
+        words |= mine
+    if any(len(taken[s]) < spec[s] for s in (0, 1)):
+        return None
+    return tuple(taken[0] + taken[1])

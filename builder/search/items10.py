@@ -1373,14 +1373,77 @@ def base_10(base: dict, pob10: bool | None = None) -> dict:
             text = _ledger_standins_10(base["implicit"])
             if text != base["implicit"]:
                 base = {**base, "implicit": text}
-        return shield_base_10(base)
+        return shield_base_10(live_implicit_10(base))
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
         weapon = dict(base["weapon"])
         if full_weapon_row_10(over):
             weapon = {k: (0 if _DAMAGE_KEY.match(k) else v) for k, v in weapon.items()}
         base = {**base, "weapon": {**weapon, **over}}
-    return shield_base_10(implicit_10(base))
+    return shield_base_10(live_implicit_10(implicit_10(base)))
+
+
+# (ITEMS21) Bases whose drop implicit the live game shows other than PoB's 1.0 base row: name -> (PoB's, live). PoB's
+# 1.0 Bases/sword.lua writes itemBases["Montante"] TWICE (line 411: "(15-20)% increased Area of Effect for Attacks";
+# line 451: "Bejewelled"), the second overwriting the first; the game has two Montante rows too (27404403 BaseItemTypes
+# FourTwoHandSword13, Implicit_Mods SwordImplicitAttackAreaOfEffect1, and FourTwoHandSword17, the Bejewelled one). Live
+# (trade 16 Dec ~10:54, scratch/items21/trade22.json): 10,000 non-unique Montantes listed, the 4 cheapest fetched all
+# carry "(15-19)% increased Area of Effect for Attacks" and no jewel socket. So a dropped (rare) Montante is the AoE one:
+# with "Bejewelled" it lost its AoE line (an UNDERCOUNT) and, from rares.bejewelled_sockets, took a jewel socket in place
+# of its two rune sockets (OVER / UNDER). Which item uses the Bejewelled Montante row: UNVERIFIED (no unique seen).
+LIVE_IMPLICITS_10 = {"Montante": ("Bejewelled", "(15-20)% increased Area of Effect for Attacks")}
+
+
+def live_implicit_10(base: dict) -> dict:
+    """(ITEMS21) LIVE_IMPLICITS_10's correction of a base's implicit under the 1.0 rules; others as they are."""
+    fix = LIVE_IMPLICITS_10.get(base.get("name")) if rules10.on() else None
+    if fix is None or (base.get("implicit") or "") != fix[0]:
+        return base
+    return {**base, "implicit": fix[1]}
+
+
+# (ITEMS22) Bases the game drops in several versions under ONE name, each with its own implicit: name -> every version's
+# implicit text (PoB's wording). PoB keys its bases by name, so the last row written wins (1.0 Bases/body.lua writes
+# Tournament / Shrouded Mail and their Runeforged copies three times each, Fire / Cold / Lightning; Runeforged Sacrificial
+# Regalia four times; the 0.5 ring.lua, which 1.0 still uses for rings, Two-Stone Ring three times) and the tool offered
+# only the last (Lightning Resistance; Cold and Lightning; Chaos Damage per Corrupted Item): an UNDERCOUNT where the build
+# wanted another version's resistance, Life or Resistances. The game's own rows (27404403 BaseItemTypes, every row
+# droppable, DropLevel 65-70): FourBodyStrDex12a / b / c (Tournament Mail: BodyArmourImplicitFire / Cold /
+# LightningResistance1), FourBodyStrDex4a / b / cEndgame (Shrouded Mail), the same with "Verisium" (the Runeforged
+# copies), FourRing13a / b / c (RingImplicitFireCold / FireLightning / ColdLightningResistance, 12-16),
+# FourBodyStrDexInt2Verisium1-4 (BodyArmourImplicitLevelOfAllCorruptedSkillGems1, alone or with
+# VerisiumSacrificialGarbImplicitLifePerCorruptedItem1 (1), ...AllResistancePerCorruptedItem1 (1),
+# ...ChaosDamagePerCorruptedItem1 (2-4)). gear._build_rare puts on the version that scores best for the build (PoB's own
+# row on a tie). Checked (scratch/items22/gamedups.py, 27404403 BaseItemTypes + Mods): every PoE2 ("Four...") base name the game holds more than once
+# with differing implicits; the others: Montante (LIVE_IMPLICITS_10), Golden Blade (the PoE2 row has no implicit, as PoB
+# keeps; the other row is OneHandSwordDemigods1, a PoE1 path), Runeforged Shortbow (no implicit, or Fork's extra
+# Projectile: PoB keeps the Fork row, a real drop; the bare row adds nothing a build could prefer, so not offered),
+# Runeforged Kalguuran Forgehammer (Has 3 Sockets, alone or with +(100-150) Runic Ward: PoB keeps the Ward row, a real
+# drop; the bare row likewise not offered), the Runemastered bases (hidden: unique
+# bases, each unique's own text carries its lines), Shrine Sceptre (PoB's own "(Purity of Fire / Cold / Lighting)" bases
+# offer all three; the plain row is hidden).
+_RES_3 = tuple(f"+(20-25)% to {e} Resistance" for e in ("Fire", "Cold", "Lightning"))
+_CORRUPTED_GEMS = "+1 to Level of all Corrupted Skill Gems"
+DROP_VARIANTS_10: dict[str, tuple[str, ...]] = {
+    "Tournament Mail": _RES_3, "Shrouded Mail": _RES_3,
+    "Runeforged Tournament Mail": _RES_3, "Runeforged Shrouded Mail": _RES_3,
+    "Two-Stone Ring": tuple(f"+(12-16)% to {pair} Resistances"
+                            for pair in ("Fire and Cold", "Fire and Lightning", "Cold and Lightning")),
+    "Runeforged Sacrificial Regalia": (
+        _CORRUPTED_GEMS,
+        _CORRUPTED_GEMS + "\n1% increased Maximum Life for each Corrupted Item Equipped",
+        _CORRUPTED_GEMS + "\n+1% to all Resistances for each Corrupted Item Equipped",
+        _CORRUPTED_GEMS + "\n(2-4)% increased Chaos Damage for each Corrupted Item Equipped"),
+}
+
+
+def drop_variants_10(base: dict) -> tuple[str, ...]:
+    """(ITEMS22) Every dropped version's implicit of `base` (DROP_VARIANTS_10) under the 1.0 rules, while the base's own
+    implicit is one of them (PoB's row); () otherwise (0.5, other bases, or data that has moved on)."""
+    texts = DROP_VARIANTS_10.get(base.get("name")) if rules10.on() else None
+    if not texts or (base.get("implicit") or "") not in texts:
+        return ()
+    return texts
 
 
 # (R10 ITEMS1) 1.0's unique reworks whose new text the notes give line by line: under 1.0 GameData.uniques carries the

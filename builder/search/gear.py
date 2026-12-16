@@ -1919,6 +1919,21 @@ class Gear:
         return dataclasses.replace(option, raw=raw, price=None if option.price is None else option.price + flux,
                                    craft_route=(*option.craft_route, note))
 
+    def drop_variant(self, slot: str, base: dict, level: int) -> dict:
+        """(ITEMS22) A base the game drops in several versions under one name (items10.DROP_VARIANTS_10: Tournament Mail's
+        Fire / Cold / Lightning Resistance, Two-Stone Ring's pairs, Runeforged Sacrificial Regalia's per-Corrupted-Item
+        lines) with the version that scores best for the build, bare, in one what-if batch; PoB's own row on a tie."""
+        from builder.search.items10 import drop_variants_10
+
+        texts = drop_variants_10(base)
+        if len(texts) < 2:
+            return base
+        cases = [{**base, "implicit": t} for t in texts]
+        scored = self.deltas(slot, [rare_text(slot, c, level, []) for c in cases])
+        own = base.get("implicit") or ""
+        best = max(range(len(cases)), key=lambda k: (scored[k][0], texts[k] == own))
+        return base if texts[best] == own else cases[best]
+
     def _build_rare(self, slot: str, deadline: float,
                     required: Callable[[Affix], bool] | list[Callable[[Affix], bool]] | None = None,
                     base_name: str | None = None, variant: int | None = None) -> ItemOption | None:
@@ -1953,6 +1968,8 @@ class Gear:
             return None
         left = self.left_for(slot)
         level = pools.item_level
+        if variant is None and not magic:
+            base = self.drop_variant(slot, base, level)
 
         # Score each affix alone, keep the best few of each kind
         scored = self.deltas(slot, [text(slot, base, level, [a]) for a in pool])
