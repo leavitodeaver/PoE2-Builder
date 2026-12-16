@@ -354,6 +354,15 @@ def test_a_light_pick_that_lowers_the_score_is_not_kept_and_the_reason_says_so(m
     log = {(1, ("Raise Shield",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
                                     "untried_sockets": 5}}
     values = {"Fizzle": -0.2, "Arms Length": 0.05}  # (PoB's order puts Fizzle first: it lowers the score)
+    from builder.search import gems as gems_module
+
+    # (THE USER, 15 Dec 23:25, LIGHT_FULL_SET: "it still needs a full set of supports": Fizzle fits (it grows no
+    # shortfall), so it goes in though it scores lower, and the row says so with its number)
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Raise Shield"])}, log)
+    assert g.light_fill() == {1: ["Arms Length", "Fizzle"]}
+    assert g.fill_log[(1, ("Raise Shield", "Arms Length", "Fizzle"))]["light_forced"] == {"Fizzle": pytest.approx(-0.2)}
+    assert any("it put in Fizzle though the score fell 0.2" in r for r in g.open_sockets()[0]["reasons"])
+    monkeypatch.setattr(gems_module, "LIGHT_FULL_SET", False)  # (the score rule alone, as before)
     g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Raise Shield"])}, log)
     # (FINALIZE12, the manager's ruling (1): up to 3 trials a socket: Fizzle loses, Arms Length is kept; the next
     # socket's only option, Fizzle, loses: the group stops there)
@@ -453,7 +462,7 @@ def test_the_light_fill_stops_at_its_cap_and_says_so(monkeypatch):
     monkeypatch.setattr(gems_module.clock, "now", lambda: 100.0)
     assert g.light_fill(deadline=50.0) == {1: []}
     assert g.fill_log[(1, ("Sandblast",))]["light_cut"] is True
-    assert any("cap ran out" in r for r in g.open_sockets()[0]["reasons"])
+    assert any("time window ran out" in r for r in g.open_sockets()[0]["reasons"])
 
 
 def test_light_supports_gives_the_fill_its_cap():
@@ -530,6 +539,8 @@ def test_the_reload_check_compares_after_the_dropped_config_inputs_come_back(mon
             return {"stats": {"FullDPS": full}, "warnings": []}
         if name == "getConfig":
             return {"input": dict(state["config"])}
+        if name == "configPlaceholders":  # (A67-314: PoB's placeholder values, its defaults)
+            return {"values": {k: 20 for k in state.get("placeholders", ["enemyDistance"])}}
         raise AssertionError(name)
 
     build = SimpleNamespace(call=call, set_config=lambda values: state["config"].update(values))
@@ -543,6 +554,11 @@ def test_the_reload_check_compares_after_the_dropped_config_inputs_come_back(mon
     _, reloaded, mismatched = inner.reload_code(search, "xml", facts, {"enemyDistance": 20})
     assert mismatched == [] and reloaded["restored_config"] == ["enemyDistance"]
     assert reloaded["before_restore"] == {"FullDPS": [175952.0, 152966.0]}
+    # (AUDIT96's NIT A67-314) an input the code lost that ISN'T a PoB placeholder is a real difference: named
+    state["placeholders"] = []
+    _, reloaded, mismatched = inner.reload_code(search, "xml", facts, {"enemyDistance": 20})
+    assert mismatched == ["config input enemyDistance (the exported code doesn't carry it)"]
+    state["placeholders"] = ["enemyDistance"]
     monkeypatch.setattr(inner, "RELOAD_RESTORE_FIRST", False)  # (the switch off: compared before the restore)
     _, reloaded, mismatched = inner.reload_code(search, "xml", facts, {"enemyDistance": 20})
     assert mismatched == ["FullDPS"]
@@ -553,19 +569,20 @@ def test_a_light_side_pick_that_costs_nothing_comes_before_a_priced_lineage_one(
     # and a lower score, so the socket stayed empty)
     log = {(1, ("Sandblast",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
                                  "untried_sockets": 5}}
-    values = {"Amanamu's Tithe": -0.001, "Arbiter's Reach": -0.001, "Armour Break": 0.0, "Behead I": 0.0}
+    values = {"Amanamu's Tithe": -0.001, "Arbiter's Reach": -0.001, "Arms Length": 0.0, "Behead I": 0.0}
     g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Sandblast"])}, log)
     g.gem_cost = lambda n: 2.5 if n in ("Amanamu's Tithe", "Arbiter's Reach") else 0.0
     done = g.light_fill()
-    assert done[1][:2] == ["Armour Break", "Behead I"]  # (the free ones first, PoB's order within)
-    reasons = g.open_sockets()[0]["reasons"]  # (3 sockets left: both priced picks score lower, said with numbers)
-    assert any("Amanamu's Tithe -0.1% DPS (score -0.0010, it costs 2.50 divine)" in r for r in reasons)
+    assert done[1][:2] == ["Arms Length", "Behead I"]  # (the free ones first, PoB's order within)
+    # (LIGHT_FULL_SET: the two priced ones fit, so they go in after, though each scores lower; their numbers are kept)
+    assert done[1][2:] == ["Amanamu's Tithe", "Arbiter's Reach"]
+    assert g.fill_log[(1, ("Sandblast", *done[1]))]["light_scores"]["Amanamu's Tithe"] == pytest.approx(-0.001)
     from builder.search import gems as gems_module
 
     monkeypatch.setattr(gems_module, "LIGHT_FREE_FIRST", False)  # (the switch off: PoB's order)
     g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Sandblast"])}, log)
     g.gem_cost = lambda n: 2.5 if n in ("Amanamu's Tithe", "Arbiter's Reach") else 0.0
-    assert g.light_fill()[1][0] == "Armour Break"  # (found on the 3rd trial)
+    assert g.light_fill()[1][0] == "Arms Length"  # (found on the 3rd trial)
 
 
 # --- (c) the manager's ruling (2): a white flask or charm is a white item too ------------------------------------------
@@ -684,3 +701,90 @@ def test_the_money_left_upgrades_the_light_items_best_gain_per_divine_first(monk
 def test_fill_empty_spends_the_leftover_last():
     src = inspect.getsource(gear_module.Gear.fill_empty)
     assert src.index("self.light_gear(reweigh, slots=whites)") < src.index("self.spend_leftover(reweigh)")
+
+
+# --- round 3 (3): trade_down keeps money back for the flasks / charms still to fill --------------------------------------
+
+def test_the_trade_down_keeps_a_flask_reserve_back_from_the_even_shares(monkeypatch):
+    # (POE2T28105: the even shares took all but 0.02 div, then the flask fill's white Mana flask had nothing left)
+    rares = {"Weapon 2": _shield, "Amulet": _jewel("Amulet"), "Ring 1": _jewel("Ring"), "Ring 2": _jewel("Ring"),
+             "Boots": _jewel("Boots")}
+    g = _gear(_run1_like(), 5.0, rares, monkeypatch)
+    g.flask_reserve = lambda: 0.1  # (two flask / charm slots still to fill, 0.05 each)
+    g.trade_down(None)
+    left_after_donor = 5.0 - 0.6 - 2.0
+    assert g.calls[1][1] == pytest.approx((left_after_donor - 0.1) / 4)
+    assert gear_module.FLASK_RESERVE_DIV == 0.05
+
+
+def test_the_flask_reserve_counts_the_empty_and_white_flask_and_charm_slots(monkeypatch):
+    g = gear_module.Gear.__new__(gear_module.Gear)
+    g.late_slots = lambda flasks=False: ["Ring 1", "Flask 2", "Charm 1"] if flasks else ["Ring 1"]
+    g.white_flask_slots = lambda: ["Flask 1", "Flask 2"]
+    assert g.flask_reserve() == pytest.approx(0.05 * 3)  # (Flask 1, Flask 2, Charm 1)
+    monkeypatch.setattr(gear_module, "FLASK_RESERVE_DIV", 0.0)
+    assert g.flask_reserve() == 0.0
+
+
+def test_a_side_groups_commit_keeps_its_held_skills_own_granted_effect():
+    # (round 3 (1), POE2T28105: Sword Slash, Weapon 1's Default Attack, has four granted effects of that name; rebuilt by
+    # name, a support put in "didn't take a socket")
+    from builder.search import gems as gems_module
+
+    seen = {}
+    g = gems_module.Gems.__new__(gems_module.Gems)
+    g.build = SimpleNamespace(set_group=lambda **kw: seen.update(kw))
+    g.resolve, g.conditions = None, None
+    group = {"main": False, "gems": [{"name": "Sword Slash", "level": 20, "quality": 0, "support": False,
+                                      "skillId": "MeleeSwordSwordPlayer"}]}
+    g.commit(8, ["Sword Slash", "Armour Explosion"], group, resolve=False)
+    assert seen["gems"][0] == {"name": "Sword Slash", "level": 20, "quality": 0, "skillId": "MeleeSwordSwordPlayer"}
+    assert seen["gems"][1] == {"name": "Armour Explosion"}
+
+
+# --- round 3 (4): the light forms shrink with the run ----------------------------------------------------------------
+
+def test_the_light_support_window_is_its_share_of_the_runs_reserve():
+    from builder.search import gems as gems_module
+    from builder.search import inner, tail_costs
+
+    light = {s: 0.0 for s in tail_costs.STEPS}
+    light.update({"light supports": 114.7, "fillers": 57.4, "finish pass": 77.4, "export": 17.2})
+    total = sum(light[s] for s in tail_costs.STEPS)
+    assert inner.light_support_window(light, 150.0) == pytest.approx(114.7 * 150.0 / total)  # (a 300 s run)
+    assert inner.light_support_window(light, total) == pytest.approx(114.7)  # (the whole tail held)
+    light["light supports"] = 900.0
+    assert inner.light_support_window(light, 10_000.0) == gems_module.LIGHT_SUPPORT_MAX_SECONDS  # (the cap)
+    assert inner.light_support_window({}, 150.0) is None  # (no reading: the fixed cap)
+    src = inspect.getsource(inner.finalize_task)
+    assert "search.light_support_seconds = light_support_window(light, tail)" in src
+
+
+def test_the_leftover_upgrade_waits_for_a_run_with_time_left():
+    src = inspect.getsource(gear_module.Gear.fill_empty)
+    at = src.index("self.spend_leftover(reweigh)")
+    assert src.index("clock.now() > stop and self.ctx.budget - self.build.spent() > 1e-6") < at
+
+
+def test_a_spirit_reserving_side_group_tries_supports_that_add_no_reservation_first(monkeypatch):
+    # (round 3 (2), POE2T28105: Cast on Charm Use's 3 trials all added reservation and scored -8.75)
+    log = {(1, ("Cast on Charm Use",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
+                                         "untried_sockets": 5}}
+    values = {"Boundless Energy I": -8.75, "Biting Frost II": -8.75, "Energy Retention": -8.75, "Bloodthirst": 0.0}
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Cast on Charm Use"])}, log)
+    state["groups"][1]["skills"] = [{"name": "Cast on Charm Use", "spiritReserved": 10}]
+    # (POE2T28108's trace: the three are Int supports past the build's Int, the -8.75 an Int requirement shortfall)
+    build.call = lambda name, **kw: ({"Str": 50, "Dex": 80, "Int": 40} if name == "stats" else
+                                     {"supports": {n: {"multiplier": 15, "spiritFlat": 0,
+                                                       "reqInt": 0 if n == "Bloodthirst" else 60}
+                                                   for n in kw["names"]}})
+    assert g.light_fill()[1][0] == "Bloodthirst"  # (the one the build's attributes allow, tried first)
+    from builder.search import gems as gems_module
+
+    monkeypatch.setattr(gems_module, "LIGHT_SPIRIT_AWARE", False)  # (off: PoB's order, the three walls first)
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Cast on Charm Use"])}, log)
+    state["groups"][1]["skills"] = [{"name": "Cast on Charm Use", "spiritReserved": 10}]
+    build.call = lambda name, **kw: {"supports": {}}
+    # (PoB's order: the first socket's 3 trials are the three walls, all scoring lower; this stand-in grows no
+    # shortfall for them, so LIGHT_FULL_SET puts in the best of them (a tie: the first). Off, Bloodthirst isn't first)
+    assert g.light_fill()[1][0] == "Boundless Energy I"
