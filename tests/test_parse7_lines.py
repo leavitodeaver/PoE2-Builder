@@ -228,6 +228,8 @@ def test_keelhaul_geyser_per_flask_use():
     assert parse7_lines.geyser_up(0.25) == pytest.approx(1.5) and parse7_lines.geyser_up(10.0) == 15.0
     notes, groups = parse7_lines.geyser_model(line, skills, skills[0], 0.25, "Life 0.250/s", (0.8, 0.5, "80% inside"))
     assert groups == {5} and notes[0]["full_dps"] == {"Geyser": pytest.approx(1.5 * 0.8)}
+    # (AUDIT100 406f) overlapping geysers all hitting: labelled, with the one-at-a-time row (x min(1, up) x stay)
+    assert "UNVERIFIED" in notes[0]["basis"] and "one at a time) x0.80" in notes[0]["basis"]
     notes, groups = parse7_lines.geyser_model(line, skills, skills[0], 0.0, "no Flask equipped", (0.0, 0.0, ""))
     assert groups == set() and notes[0]["value"] == 0 and "full_dps" not in notes[0]
     notes, groups = parse7_lines.geyser_model(line, skills[:1], skills[0], 0.25, "", (1.0, 1.0, ""))

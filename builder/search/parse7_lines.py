@@ -159,6 +159,7 @@ def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, movi
 # a hit every 0.15 s (hitTimeOverride, so PoB scores ONE geyser pulsing nonstop whatever its trigger rate: CalcOffence
 # 3247-3249), limit 15. So with u Flask uses a second (passive_models.flask_uses: the Life and the Mana Flask, each at
 # its own charges; no flat rate) the geysers up are min(15, u x its duration), each hitting while the boss stays in it
+# (every overlapping geyser hitting the boss: ASSUMPTION, UNVERIFIED, with a row for one at a time; AUDIT100 406f)
 # (conditions.ground_stay, the boss walking out: the one rule). Model: the Geyser group in Full DPS, its entry x geysers
 # up x the stay share. Charms read as not Flasks (KW 306 "Charms ... Similar to Flasks": a separate kind, MEDIUM; a row
 # if a Charm use counts, UNVERIFIED). No Flask equipped or no Geyser group (the 1.0 entry needs its "Grants Skill: Level
@@ -199,7 +200,10 @@ def geyser_model(texts: list[str], skills: list, main, uses: float, uses_how: st
     return [{"label": label, "value": round(scale, 3), "confidence": "MEDIUM",
              "basis": (f"{uses:.3f} Flask uses a second ({uses_how}) x {seconds:g} s = {up:.2f} geysers up (limit "
                        f"{GEYSER_LIMIT}); the boss in a geyser {share:.0%} of its time ({stay[2] or 'it stands'}): "
-                       f"PoB's one-geyser entry x {scale:.2f}. Rows: the boss always inside x{up:.2f}; a Charm use "
+                       f"PoB's one-geyser entry x {scale:.2f}. Every geyser up hits the boss, as they rise on it "
+                       "(ASSUMPTION, UNVERIFIED: whether one target takes the hits of every overlapping geyser of the "
+                       "skill isn't in the data, AUDIT100 406f). Rows: overlapping geysers not stacking (one at a time) "
+                       f"x{min(up, 1.0) * share:.2f}; the boss always inside x{up:.2f}; a Charm use "
                        "counting as a Flask use (UNVERIFIED) would add its uses. Geyser's area mods not read (lower)"),
              "play": f"Use your Flasks on cooldown with the boss in reach: without it +0; with it {up:.1f} geysers up",
              "full_dps": {GEYSER_NAME: scale}}], {c.group for c in copies}
