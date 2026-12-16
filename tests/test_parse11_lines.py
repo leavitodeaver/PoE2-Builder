@@ -143,3 +143,13 @@ def test_crit_kill_mana_from_the_builds_add_kills_and_crits():
     income = recovery.Income()
     recovery.on_kill(income, {"Life": 1000, "Mana": 500}, [line], 2.0)
     assert income.rates["ManaOnKillRecovery"] == 0.0
+
+
+# --- Hand of Weeping Black's "Has No Spirit", The Leviathan's "You have no Lightning Resistance" ----------------------
+def test_no_spirit_and_no_lightning_resistance_stand_ins():
+    entry, lines = ledger.translate("Has No Spirit")
+    assert entry.id == "parse11-gap-no-local-spirit" and lines == ["100% reduced Spirit"] and entry.on_items
+    entry, lines = ledger.translate("You have no Lightning Resistance")
+    assert entry.id == "parse11-gap-no-lightning-resistance" and lines == ["mod:LightningResist OVERRIDE 0"]
+    assert ledger.item_lines(lines) == ["LedgerMod:LightningResist OVERRIDE 0"]
+    assert ledger.RAW_MOD.match("mod:LightningResist OVERRIDE 0")

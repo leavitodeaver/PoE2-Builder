@@ -11,7 +11,8 @@ import re
 # Mod UniqueTakeDamageEqualToPercentMaxLifeAsBloodLossOnAttack1 (overlay game-27404403 ModItemExclusive 2584), two lines
 # on one stat (statOrder 11017 / 11017.1): the self hit, and "Physical damage taken this way causes Blood Loss". Carriers:
 # Hiltless (1.0 two-hand sword, builder/preview/uniques.json; checked: the overlay's ModItemExclusive / ModItem texts and
-# the tool's unique lists for "of your maximum Life when you use an Attack": that one mod, that one unique). PoB parses
+# the tool's unique lists for "of your maximum Life when you use an Attack": that one mod, that one unique; poe2db
+# not checked: UNVERIFIED second source). PoB parses
 # nothing (POE2T31119: no stat, note or condition moved). An OVERCOUNT of sustain while unread.
 # The model: every Attack use takes N% of maximum Life, a second = Attack uses a second x N% x Life, from the build's own
 # uses (Assumptions.skill_uses_typed: the main skill at its share of the fight, the other enabled Attack skills at
@@ -54,7 +55,7 @@ def attack_self_hit(texts: list[str], uses: float, life: float, how: str) -> tup
 # Mods UniqueLifeLossPercentWhileSoulEater1 "Lose 1% of maximum Life per second while you have a Soul" (overlay
 # ModItemExclusive 2378) and the per-Soul regeneration line (the tool's 1.0 text, from the 1.0.0 patch note line 365).
 # PoB parses neither ("while you have a Soul" / "per Soul" left over; POE2T31119 moved nothing). Carriers: Zerphi's Serape
-# (checked: the overlay's ModItemExclusive / ModItem texts for "while you have a Soul" / "per Soul": these mods only).
+# (checked: the overlay's ModItemExclusive / ModItem texts for "while you have a Soul" / "per Soul": these mods only; poe2db not checked: UNVERIFIED second source).
 # Read from the existing Soul Eater model (Assumptions.soul_eater: the build's own hits, add kills in its Presence and
 # the souls carried in from the map, simulated over the fight): the loss at the share of the fight holding at least one
 # Soul (soul_eater_average's `held`), the regeneration at the average souls (one "increased" line, linear in souls). Both

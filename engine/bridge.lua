@@ -698,7 +698,9 @@ do
 			if not name then
 				name, kind, value = line:match("^mod:([%w:]+)%s+(%u+)%s+(%-?[%d%.]+)$")
 			end
-			if name and (kind == "BASE" or kind == "INC" or kind == "MORE" or kind == "FLAG") and tonumber(value) then
+			-- (PARSE11: OVERRIDE too, e.g. LightningResist OVERRIDE 0 as ModParser's "chaos resistance is zero")
+			if name and (kind == "BASE" or kind == "INC" or kind == "MORE" or kind == "FLAG" or kind == "OVERRIDE")
+					and tonumber(value) then
 				local v = tonumber(value)
 				if kind == "FLAG" then
 					v = v ~= 0

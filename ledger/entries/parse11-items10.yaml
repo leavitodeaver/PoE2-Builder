@@ -82,3 +82,37 @@
   sources: ["builder/search/recovery.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 6384"]
   test_in_game: "With Seske's Spoon, crit-kill a monster: Mana rises by the line's amount."
   status: proposed
+
+- id: parse11-gap-no-local-spirit
+  title: 'Hand of Weeping Black: "Has No Spirit" (the sceptre''s own Spirit is 0: "100% reduced Spirit", local)'
+  kind: pob_gap
+  match: '^Has No Spirit$'
+  replace: ['100% reduced Spirit']
+  confidence: datamined
+  notes: >-
+    An OVERCOUNT of Spirit while unread: PoB parses nothing for it (ModParser has "you have no spirit", a player
+    OVERRIDE, not this), so the Rattling Sceptre's base 100 Spirit (overlay Bases/sceptre.lua 8) still counted. The game's
+    mod UniqueNoLocalSpirit1 "Has No Spirit" (overlay ModItemExclusive 3564, group LocalNoSpirit: a local stat). PoB
+    folds an item's untagged Spirit BASE / INC lines into the item's own Spirit (Classes/Item.lua 2493-2496, calcLocal),
+    so "100% reduced Spirit" on the sceptre makes it 0, as the game shows. Carriers: Hand of Weeping Black (checked: the
+    overlay's ModItemExclusive / ModItem texts for "Has No Spirit": that one mod; poe2db not checked: UNVERIFIED second source).
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 3564", "vendor PoB Classes/Item.lua 2493-2496"]
+  test_in_game: "Equip Hand of Weeping Black: the character sheet's Spirit doesn't rise."
+  status: proposed
+
+- id: parse11-gap-no-lightning-resistance
+  title: 'The Leviathan: "You have no Lightning Resistance" (LightningResist OVERRIDE 0)'
+  kind: pob_gap
+  match: '^You have no Lightning Resistance$'
+  replace: ['mod:LightningResist OVERRIDE 0']
+  confidence: theory
+  notes: >-
+    An OVERCOUNT of defence while unread: PoB parses nothing, so the build's Lightning Resistance from gear and tree still
+    counted. The game's mod UniqueLightningResistanceDoesNotExist1 (overlay ModItemExclusive 2115). Read as Lightning
+    Resistance fixed at 0, PoB's own form for "chaos resistance is zero" (ModParser 5213: ChaosResist OVERRIDE 0) and
+    "elemental resistances are zero" (5200). READING (MEDIUM): "no Lightning Resistance" taken as 0%, neither a
+    penalty nor raisable; whether a negative resistance (the act penalties) would still apply is UNVERIFIED (0 is the
+    larger reading than a negative one: an OVERCOUNT of that size if the penalty stays).
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2115", "vendor PoB Modules/ModParser.lua 5200-5214"]
+  test_in_game: "Equip The Leviathan: the sheet's Lightning Resistance shows 0% whatever else you wear."
+  status: proposed
