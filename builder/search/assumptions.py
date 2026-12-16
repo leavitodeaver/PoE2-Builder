@@ -3834,13 +3834,14 @@ def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | N
             up["Spell Totem"] = models.number(notes[0]["value"])
     each: dict[str, float] = {}
     away: dict[str, float] = {}
+    lives: dict[str, float] = {}  # (R10 GEMR3: each totem skill's mean totem lifetime, Escalating Totems)
     killed = (totem_boss_kills(build, found, main, rates, stats, texts, taken=(out or {}).get("taken"),
                                hits=(out or {}).get("hits"))
               if models.TOTEM_BOSS_KILLS else {})  # (MECHB109; MECHD23: out["taken"], a dict, gets the damage they take)
     result = models.totem_deaths(found, main, rates, up, models.press_choices(build), texts, each,
-                                 getattr(build, "totem_leave", None), away, killed)  # (MECHB99: A55-4's re-placements)
+                                 getattr(build, "totem_leave", None), away, killed, lives)  # (MECHB99: A55-4's re-placements)
     if out is not None:
-        out.update(rows=rates, each=each, away=away)
+        out.update(rows=rates, each=each, away=away, lives=lives)
     return result
 
 
@@ -12728,6 +12729,9 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr2_hy_mods, hand_notes + gemr2_hy_notes
         gemr3_el_mods, gemr3_el_notes = r10_gemr1.enduring_legacy_for(build, forbidden)  # (R10 GEMR3: Enduring Legacy)
         hand_mods, hand_notes = hand_mods + gemr3_el_mods, hand_notes + gemr3_el_notes
+        gemr3_et_mods, gemr3_et_notes = r10_gemr1.escalating_totems_for(  # (R10 GEMR3: Escalating Totems' ramp)
+            build, lambda out: totem_deaths(build, found, main, stats, texts, out), forbidden)
+        hand_mods, hand_notes = hand_mods + gemr3_et_mods, hand_notes + gemr3_et_notes
         gemr1_be_mods, gemr1_be_notes, gemr1_be_groups = r10_gemr1.blade_eruption_for(  # (R10 GEMR1: Blade Eruption)
             self, main, stats, forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_be_mods, hand_notes + gemr1_be_notes

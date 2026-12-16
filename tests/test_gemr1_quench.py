@@ -1,6 +1,7 @@
 """R10 GEMR1: Quench (1.0) — the Frenzy consumers it adds, its Cold gain share, its Chilled Ground (pure)."""
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -409,3 +410,49 @@ def test_enduring_legacy_scale_for_the_hand_banner_models():
     assert r10_gemr1.enduring_legacy_scale(build, "War Banner") == pytest.approx(0.5)
     assert r10_gemr1.enduring_legacy_scale(build, "Dread Banner") == 1.0
     assert r10_gemr1.enduring_legacy_scale(build, "War Banner", {"War Banner": {"aura": -69}}) == pytest.approx(0.31)
+
+
+def test_escalating_mean_ramp():
+    # (R10 GEMR3) +5% a second up to 20%: the time average over one life
+    assert r10_gemr1.escalating_mean(5, 20, 2.0) == pytest.approx(5.0)
+    assert r10_gemr1.escalating_mean(5, 20, 4.0) == pytest.approx(10.0)
+    assert r10_gemr1.escalating_mean(5, 20, 20.0) == pytest.approx(18.0)
+    assert r10_gemr1.escalating_mean(5, 20, None) == 20.0
+    assert r10_gemr1.escalating_mean(0, 20, 10.0) == 0.0
+
+
+def test_escalating_totems_on_the_totems_skills(monkeypatch):
+    # (R10 GEMR3) the stats on the summoner's row; the Speed INC (Totem keyword) on the group's totem skill, at the
+    # summoner's mean lifetime from totem_deaths
+    stats = {r10_gemr1.ESCALATING_PER_STAT: 5, r10_gemr1.ESCALATING_CAP_STAT: 20}
+    rows = {"skills": [{"name": "Shockwave Totem", "group": 1, "supportStats": stats},
+                       {"name": "Shockwave Slam", "group": 1, "supportStats": {}},
+                       {"name": "Raise Shield", "group": 2, "supportStats": {}}]}
+    build = SimpleNamespace(call=lambda *a, **k: rows)
+    mods, notes = r10_gemr1.escalating_totems_for(build, lambda out: out.update(lives={"Shockwave Totem": 20.0}))
+    assert len(mods) == 1 and mods[0]["skill"] == "Shockwave Slam" and mods[0]["group"] == 1
+    assert mods[0]["name"] == "Speed" and mods[0]["type"] == "INC" and mods[0]["value"] == pytest.approx(18.0)
+    assert mods[0]["keywordFlags"] == ["Totem"] and "20.00 s" in notes[0]["basis"]
+    mods, notes = r10_gemr1.escalating_totems_for(build, lambda out: None)
+    assert mods[0]["value"] == pytest.approx(20.0) and "UNVERIFIED" in notes[0]["basis"]
+    assert r10_gemr1.escalating_totems_for(build, lambda out: None, {r10_gemr1.ESCALATING_ENTRY}) == ([], [])
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert r10_gemr1.escalating_totems_for(build, lambda out: None) == ([], [])
+
+
+def test_totem_deaths_gives_lives():
+    # (R10 GEMR3) models.totem_deaths' lives: kept up / deaths a second
+    from builder.search import models
+    skill = SimpleNamespace(name="Shockwave Totem", totem_limit=2, totem_limit_own=2, group=1)
+    lives: dict = {}
+    models.totem_deaths([skill], skill, {"Shockwave Totem": {"totemDuration": 20.0}}, lives=lives)
+    assert lives["Shockwave Totem"] == pytest.approx(20.0)
+
+
+def test_escalating_mean_random_lives():
+    # (R10 GEMR3) lives ending at random (k) or at the duration: the renewal average, above the fixed-life one
+    fixed = r10_gemr1.escalating_mean(5, 20, 2.59)
+    rand = r10_gemr1.escalating_mean_random(5, 20, (1 - math.exp(-0.385 * 15.61)) / 0.385, 15.61)
+    assert fixed == pytest.approx(6.475, abs=0.01) and rand == pytest.approx(10.2, abs=0.2) and rand > fixed
+    assert r10_gemr1.escalating_mean_random(5, 20, 15.61, 15.61) == pytest.approx(r10_gemr1.escalating_mean(5, 20, 15.61))
+    assert r10_gemr1.escalating_mean_random(5, 20, 15.0, 15.61) <= 20.0

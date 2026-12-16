@@ -4,6 +4,8 @@ Each is on only under the 1.0 rules (builder.rules10.on()).
 """
 from __future__ import annotations
 
+import math
+
 from builder import rules10
 from builder.search.models import number
 
@@ -917,3 +919,121 @@ def enduring_legacy_scale(build, name: str, legacy: dict | None = None) -> float
     (enduring_legacy_for) reaches only the aura mods PoB itself builds."""
     got = (legacy if legacy is not None else enduring_legacy_banners(build)).get(name)
     return max(0.0, 1.0 + number(got["aura"]) / 100.0) if got else 1.0
+
+
+# ---- R10 GEMR3 (16 Dec 2026): Escalating Totems (1.0 stub support; UNDER) ----
+# 1.0 sup_str.lua SupportEscalatingTotemsPlayer (requires SummonsTotem): constant stats
+# totem_skill_skill_speed_+%_per_second_of_totem_current_lifetime_up_to_cap 5, ..._from_totem_current_lifetime_cap 20,
+# totem_duration_+% 30. gem_stat_descriptions: "Totems created by Supported Skills have 5% increased Skill Speed per second
+# they've existed, up to a maximum of 20%". PoB maps the duration (TotemDuration 16.0 -> 20.8 s on Shockwave Totem, real
+# PoB POE2T29477) but neither ramp stat (checked: vendor SkillStatMap.lua / Modules grep of both ids; the overlay entry has
+# no statMap); no reader of ours (checked: git grep builder / engine and the open lane tips; POE2T29477's screen: Speed and
+# every note unchanged). The stats sit on the SUMMONER's row; the totem's own skills (Shockwave Slam, a Spell Totem's
+# spell) are the group's other rows.
+# Rate from the build: a totem lives L s on average, models.totem_deaths' kept / deaths (its duration, the boss's hits
+# ending it early where TOTEM_BOSS_KILLS reads them, the re-placements when the boss walks out of reach, or the search's
+# chosen re-placement rate: each re-placement restarts the ramp). The ramp's time average over a life of L s:
+#   L <= cap / per: per x L / 2;  else: cap - cap^2 / (2 x per x L)   (20 - 40 / L at 5 / 20).
+# That is for lives all L s long (expiry, or the search's chosen periodic re-placement). Where the boss ends them early, the
+# death model's ends are random (models.totem_placings: rate k, capped at the duration D), and the time average is the
+# renewal one, E[integral of the ramp over a life] / E[life] = integral_0^D ramp(t) e^(-kt) dt / L, k solved from
+# L = (1 - e^(-kD)) / k (escalating_mean_random). Random lives give MORE than fixed ones of the same mean (the long ones
+# spend their time at the cap). PoB's Speed INC with KeywordFlag Totem (its own totem_skill_attack_speed_+% mapping's
+# shape) on the group's totem skills. No lifetime read: the cap (the totems never die; said).
+ESCALATING_ENTRY = "model-gemr3-escalating-totems"
+ESCALATING_PER_STAT = "totem_skill_skill_speed_+%_per_second_of_totem_current_lifetime_up_to_cap"
+ESCALATING_CAP_STAT = "totem_skill_skill_speed_+%_from_totem_current_lifetime_cap"
+
+
+def escalating_mean(per: float, cap: float, life: float | None) -> float:
+    """The time-averaged Skill Speed increase (%) over one totem's life of `life` s (None: lives on: the cap)."""
+    if per <= 0 or cap <= 0:
+        return 0.0
+    if life is None:
+        return cap
+    if life <= 0:
+        return 0.0
+    if life <= cap / per:
+        return per * life / 2.0
+    return cap - cap * cap / (2.0 * per * life)
+
+
+def escalating_mean_random(per: float, cap: float, life: float, duration: float) -> float:
+    """escalating_mean for lives ending at random (rate k) or at `duration`, whichever first, with mean `life` (the
+    death model's totem_placings reading); a life at the duration itself: the fixed-life mean."""
+    if per <= 0 or cap <= 0 or life <= 0:
+        return 0.0
+    if duration <= 0 or life >= duration * (1.0 - 1e-6):
+        return escalating_mean(per, cap, life)
+    lo, hi = 1e-9, 1e4  # (L(k) = (1 - e^(-kD)) / k falls from D to 0 as k grows)
+    for _ in range(200):
+        k = (lo * hi) ** 0.5
+        if (1.0 - math.exp(-k * duration)) / k > life:
+            lo = k
+        else:
+            hi = k
+    k = (lo * hi) ** 0.5
+    mean = (1.0 - math.exp(-k * duration)) / k
+    t1 = min(cap / per, duration)
+    ramp = per * (1.0 - math.exp(-k * t1) * (1.0 + k * t1)) / (k * k)
+    flat = cap * (math.exp(-k * t1) - math.exp(-k * duration)) / k if duration > t1 else 0.0
+    return min(cap, (ramp + flat) / mean)
+
+
+def escalating_totems_for(build, deaths_of, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: Escalating Totems' Skill Speed ramp on each supported totem skill's totems (see above).
+    `deaths_of(out)` runs assumptions.totem_deaths with that out dict (its "lives": {summoner: mean lifetime s})."""
+    from builder.search import models
+    if not rules10.on() or ESCALATING_ENTRY in forbidden:
+        return [], []
+    try:
+        rows = build.call("activeSkills", supportStats=[ESCALATING_PER_STAT, ESCALATING_CAP_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return [], []
+    held = [r for r in rows or [] if not r.get("disabled") and r.get("group") is not None
+            and number((r.get("supportStats") or {}).get(ESCALATING_PER_STAT)) > 0]
+    if not held:
+        return [], []
+    out: dict = {}
+    try:
+        got = deaths_of(out)
+        deaths_how = str(got[1]) if isinstance(got, tuple) and len(got) > 1 else ""
+    except Exception:  # (no death model reading: lives unknown, the cap below, said)
+        out, deaths_how = {}, ""
+    lives = out.get("lives") or {}
+    mods, notes = [], []
+    for r in held:
+        group, summoner = r["group"], r["name"]
+        stats = r.get("supportStats") or {}
+        per, cap = number(stats.get(ESCALATING_PER_STAT)), number(stats.get(ESCALATING_CAP_STAT))
+        life = lives.get(summoner)
+        at = deaths_how.find(f"{summoner}: ")
+        part = deaths_how[at + len(summoner) + 2:].split(" (RESEARCH31")[0][:400] if at >= 0 else ""
+        lasts = number(((out.get("rows") or {}).get(summoner) or {}).get("totemDuration"))
+        periodic = "chosen rate" in part  # (the search's periodic re-placement: fixed lives)
+        value = (escalating_mean(per, cap, life) if life is None or periodic
+                 else escalating_mean_random(per, cap, life, lasts))
+        totem_skills = sorted({x["name"] for x in rows or [] if x.get("group") == group and not x.get("disabled")
+                               and x["name"] != summoner})
+        if value > 0:
+            for name in totem_skills:
+                mods += models.in_group([models.raw_mod("Speed", "INC", value, name, tag=ESCALATING_ENTRY,
+                                                        keywords=["Totem"])], group, {name})
+        life_how = (f"its totems live {life:.2f} s on average (totem_deaths: kept up / re-placed a second"
+                    + (f": {part}" if part else "") + ")"
+                    if life is not None else "no totem lifetime read: taken to live on, so the cap (UNVERIFIED)")
+        notes.append({"label": f"{summoner}: Escalating Totems' Skill Speed over each totem's life*",
+                      "value": f"+{value:.1f}% Skill Speed on average" + (f" ({', '.join(totem_skills)})" if totem_skills
+                                                                         else ": no totem skill in its group"),
+                      "entry": ESCALATING_ENTRY, "confidence": "MEDIUM",
+                      "basis": (f"Escalating Totems (1.0): +{per:g}% Skill Speed a second a totem has existed, up to "
+                                f"{cap:g}% (game data; PoB maps its Totem Duration, not this); {life_how}; the ramp "
+                                f"averaged over the fight's lives ("
+                                + ("each as long as that" if life is None or periodic or life >= lasts * (1 - 1e-6) else
+                                   f"ending at random or at its {lasts:.2f} s duration, as the death model reads them; "
+                                   f"lives all {life:.2f} s long: +{escalating_mean(per, cap, life):.1f}%")
+                                + ")"),
+                      "play": (f"Escalating Totems: let {summoner}'s totems stand; every re-placement restarts their "
+                               f"ramp to +{cap:g}%")})
+    return mods, notes

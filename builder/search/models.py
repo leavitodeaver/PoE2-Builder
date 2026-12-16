@@ -44440,14 +44440,16 @@ def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict]
                  up: dict[str, float] | None = None, choices: dict[str, float] | None = None,
                  texts: Iterable[str] = (), each: dict[str, float] | None = None,
                  leave: dict[str, float] | None = None, away: dict[str, float] | None = None,
-                 killed: dict[str, tuple[float, str]] | None = None) -> tuple[float, str]:
+                 killed: dict[str, tuple[float, str]] | None = None,
+                 lives: dict[str, float] | None = None) -> tuple[float, str]:
     """(your totems dying a second, how) from each totem skill's totems kept up over its own duration (see above).
     `killed` (MECHB109, TOTEM_BOSS_KILLS): {skill name: (one of its totems' deaths a second to the boss's hits, how)}.
     `rates`: {skill name: its bridge useRates row}; `up`: {skill name: totems up} where a model knows better; `each`,
     if given, is filled with {skill name: its own totems' deaths a second} (MECHB40: Tawhoa's Vengeance reads one skill's).
     `leave` (MECHB99, A55-4: totem_reach_model): {skill name: the re-placements a second the boss walking out of its
     totems' reach adds}, added to its deaths; `away`, if given, gets them by name: those totems die out of the boss's
-    reach (a death blast there misses it: tawhoa_model's caller leaves them out)."""
+    reach (a death blast there misses it: tawhoa_model's caller leaves them out). `lives`, if given, gets {skill name:
+    one of its totems' mean lifetime in seconds, its totems kept up / its deaths a second} (R10 GEMR3: Escalating Totems)."""
     summoners = [s for s in skills if s.totem_limit > 0]
     if not summoners:
         return 0.0, "the build has no totem skill: no totem dies (0)"
@@ -44493,6 +44495,8 @@ def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict]
         total += deaths
         if each is not None:
             each[name] = deaths
+        if lives is not None and deaths > 0:  # (R10 GEMR3: a totem's mean lifetime, Escalating Totems' reader)
+            lives[name] = kept / deaths
         parts.append(f"{name}: {how}")
     return total, (f"{total:.3f} totems die a second: " + "; ".join(parts)
                    + " (RESEARCH31 R31-2: expiring or being replaced counts as dying, MEDIUM; "
