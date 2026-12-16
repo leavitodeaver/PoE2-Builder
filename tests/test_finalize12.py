@@ -231,7 +231,7 @@ def test_a_seed_items_label_and_price_follow_its_real_origin():
     # (run2 / run3 called run1's white Rings "yours (from your PoB code)")
     assert seed_item_label("Ring 1", "Amethyst Ring", "NORMAL", origin) == (0.0, SEED_WHITE)
     assert seed_item_label("Ring 1", "Amethyst Ring", "NORMAL", None) == (0.0, SEED_WHITE)  # (a pasted code's white too)
-    assert seed_item_label("Flask 2", "Transcendent Mana Flask", "NORMAL", None) == (0.0, SEED_YOURS)  # (a flask: kept)
+    assert seed_item_label("Flask 2", "Transcendent Mana Flask", "NORMAL", None) == (0.0, SEED_WHITE)  # (ruling (2): white too)
     assert seed_item_label("Charm 1", "Amethyst Charm", "MAGIC", origin) == (0.0, OWNED)
     assert seed_item_label("Helmet", "Runeforged Imperial Greathelm", "RARE", None) == (0.0, SEED_YOURS)
     price, label = seed_item_label("Boots", "Some Boots", "RARE", _origin(None))  # (a request made before origin.items)
@@ -556,3 +556,39 @@ def test_a_light_side_pick_that_costs_nothing_comes_before_a_priced_lineage_one(
     g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Sandblast"])}, log)
     g.gem_cost = lambda n: 2.5 if n in ("Amanamu's Tithe", "Arbiter's Reach") else 0.0
     assert g.light_fill()[1][0] == "Armour Break"  # (found on the 3rd trial)
+
+
+# --- (c) the manager's ruling (2): a white flask or charm is a white item too ------------------------------------------
+
+def test_a_white_flask_gets_a_light_magic_one_where_it_scores_no_lower(monkeypatch):
+    # (POE2T28104: Flask 1 a white Ultimate Life Flask, from the flask fill after light_gear and trade_down had run)
+    white = _item("Ultimate Life Flask", 0.0, rare=False)
+
+    def magic(left):
+        o = _item("Bubbling Ultimate Life Flask of the Surgeon", 0.05, raw="Rarity: Magic\nBubbling Ultimate Life Flask")
+        o.value = 0.4
+        return o
+
+    g = _gear({"Flask 1": white, "Charm 1": _item("Amethyst Charm", 0.0, rare=False), "Helmet": _item("Rare Helmet", 0.6)},
+              5.0, {"Flask 1": magic}, monkeypatch)
+    g.slots = ["Helmet", "Flask 1", "Charm 1"]
+    assert g.white_flask_slots() == ["Flask 1", "Charm 1"]
+    g.build.locked_slots = {"Charm 1"}
+    assert g.white_flask_slots() == ["Flask 1"]  # (a locked slot stays as it is)
+    rows = g.light_gear(None, slots=g.white_flask_slots())
+    assert rows[0]["slot"] == "Flask 1" and rows[0]["kept"] and g.build.equipped["Flask 1"].name.startswith("Bubbling")
+    row = next(r for r in unfinished.rows(g) if r["part"] == "Flask 1")
+    assert "white base; it got a light magic one" in row["detail"] and "anoints" not in row["detail"]
+
+
+def test_fill_empty_gives_the_white_flasks_their_light_pass_after_the_flask_fill():
+    src = inspect.getsource(gear_module.Gear.fill_empty)
+    assert src.index("self.flask_fill(reweigh, stop)") < src.index("self.light_gear(reweigh, slots=whites)")
+    assert "self.light_rows = gear_rows" in src  # (the gear rows stay the gear pass's)
+
+
+def test_a_seeds_white_flask_or_charm_is_white_too(monkeypatch):
+    assert gear_module.seed_item_label("Flask 1", "Ultimate Life Flask", "NORMAL", None) == (0.0, gear_module.SEED_WHITE)
+    assert gear_module.seed_item_label("Charm 2", "Amethyst Charm", "NORMAL", None) == (0.0, gear_module.SEED_WHITE)
+    monkeypatch.setattr(gear_module, "LIGHT_FLASKS", False)  # (the switch off: as before, the user's own)
+    assert gear_module.seed_item_label("Flask 1", "Ultimate Life Flask", "NORMAL", None)[1] == gear_module.SEED_YOURS

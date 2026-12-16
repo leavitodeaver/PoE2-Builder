@@ -606,6 +606,12 @@ TRADE_DOWN_DONORS = 2
 # - else the user's own PoB code: SEED_YOURS, price 0, as before.
 # POE2_SEARCH_SEED_ORIGIN=0: every non-unique seed item SEED_YOURS at 0 (before).
 SEED_ORIGIN = os.environ.get("POE2_SEARCH_SEED_ORIGIN", "1") != "0"
+# (FINALIZE12; the manager's ruling (2), 15 Dec 21:40: "a white flask or charm is a white item too: same rule (a magic one
+# where it scores higher, within budget)") POE2T28104 delivered a white Ultimate Life Flask (the flask fill's plain base,
+# after light_gear and trade_down had run). With this switch: a seed's white flask / charm is SEED_WHITE too, and after
+# the flask fill each white flask / charm slot gets light_gear's one build (build_rare's magic form), put on when it scores
+# no lower and adds no game-limit shortfall, kept within the budget. POE2_SEARCH_LIGHT_FLASKS=0: off (before)
+LIGHT_FLASKS = os.environ.get("POE2_SEARCH_LIGHT_FLASKS", "1") != "0"
 SEED_YOURS = "yours (from your PoB code)"
 SEED_WHITE = "a white base from the starting build: not counted as yours, filled like an empty slot"
 KEPT_PREFIX = "kept from your earlier result"
@@ -616,7 +622,7 @@ def seed_item_label(slot: str, base: str, rarity: str, origin) -> tuple[float, s
     """(FINALIZE12, SEED_ORIGIN's note) A non-unique seed item's (price, confidence). `origin`: request.origin or None."""
     if not SEED_ORIGIN:
         return 0.0, SEED_YOURS
-    if (rarity or "").upper() == "NORMAL" and not is_flask_slot(slot) and slot not in CHARM_SLOTS:
+    if (rarity or "").upper() == "NORMAL" and (LIGHT_FLASKS or (not is_flask_slot(slot) and slot not in CHARM_SLOTS)):
         return 0.0, SEED_WHITE
     if origin is None:
         return 0.0, SEED_YOURS
@@ -4525,19 +4531,30 @@ class Gear:
             filled += self.flask_fill(reweigh, stop)
             self.fill_seconds["flask fill" + (" (light)" if getattr(self, "flask_light", False) else "")] = (
                 clock.now() - mark)  # (SEARCHB30, A67-195: in the "fillers" row; FINALIZE10: its light form named)
+        self.light_flask_rows = []
+        if LIGHT_FLASKS and seconds is not None and (whites := self.white_flask_slots()):
+            # (FINALIZE12; the manager's ruling (2), 15 Dec 21:40: a white flask or charm is a white item too: a magic
+            # one where it scores higher, within budget) after the flask fill, which can put a plain base in
+            mark, gear_rows = clock.now(), self.light_rows
+            self.light_flask_rows = self.light_gear(reweigh, slots=whites)
+            self.light_rows = gear_rows
+            self.fill_seconds["light flasks"] = clock.now() - mark
         self.fillers = filled
         return filled
 
-    def light_gear(self, reweigh: Callable[[], None] | None = None, skip: set[str] | frozenset = frozenset()) -> list[dict]:
+    def light_gear(self, reweigh: Callable[[], None] | None = None, skip: set[str] | frozenset = frozenset(),
+                   slots: list[str] | None = None) -> list[dict]:
         """(FINALIZE11, LIGHT_GEAR's note) Each gear slot of late_slots not in `skip` (late_fill decided those) gets one
         rare built in LIGHT_RARE_SECONDS, put on when its what-if scores no lower (price-adjusted) and adds no game-limit
         shortfall, kept when the budget holds after the put; one `reweigh` after the last put. Rows in self.light_rows:
-        {slot, was, tried, before, after, kept}."""
+        {slot, was, tried, before, after, kept}. (FINALIZE12, LIGHT_FLASKS) `slots`: these slots instead (the white
+        flasks / charms: a magic item each, build_rare's flask form)."""
         build, objective = self.build, self.build.objective
         rows: list[dict] = []
         self.light_rows = rows
         put_any = False
-        for slot in [s for s in self.late_slots() if not is_flask_slot(s) and s not in skip]:
+        flasks = slots is not None
+        for slot in (slots if flasks else [s for s in self.late_slots() if not is_flask_slot(s) and s not in skip]):
             was = build.equipped.get(slot)
             before, spent = build.score, build.spent()
             hard = hard_count(objective.deficits(build.stats))
@@ -4560,12 +4577,19 @@ class Gear:
             row["kept"], put_any = True, True
             affixes = len(getattr(option, "affixes", None) or ())
             unfinished.note(self, "gear", slot, detail=(
-                "time ran out before a full gear round reached this slot; it got a light rare instead"
-                + (f" ({affixes} affixes)" if affixes else "") + f", built in {LIGHT_RARE_SECONDS:.0f} s with no sockets "
-                "or anoints"))
+                ("its flask / charm was a white base; it got a light magic one instead" if flasks else
+                 "time ran out before a full gear round reached this slot; it got a light rare instead")
+                + (f" ({affixes} affixes)" if affixes else "") + f", built in {LIGHT_RARE_SECONDS:.0f} s"
+                + ("" if flasks else " with no sockets or anoints")))
         if put_any and reweigh is not None:
             reweigh()
         return rows
+
+    def white_flask_slots(self) -> list[str]:
+        """(FINALIZE12, LIGHT_FLASKS) The flask / charm slots holding a white (Normal) item, none locked."""
+        build = self.build
+        return [s for s in self.slots if (is_flask_slot(s) or s in CHARM_SLOTS) and s not in build.locked_slots
+                and (o := build.equipped.get(s)) is not None and is_normal(o)]
 
     def white_slots(self) -> list[str]:
         """(FINALIZE12) The gear slots (no flask / charm) late_slots still finds white or empty."""
