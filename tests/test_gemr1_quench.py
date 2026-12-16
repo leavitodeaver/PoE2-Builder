@@ -322,3 +322,16 @@ def test_break_posture_dazes_on_the_supported_skills_full_breaks(monkeypatch):
     assert "Break Posture" in how and "40%" in how
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert r10_gemr1.posture_dazes(groups, 1, stats) == []
+
+
+def test_dark_torture_share_and_more():
+    # (R10 GEMR2) Darkness a second / 30 of the main's uses Ambush, each 2% x 30 x consume x 0.7 more
+    share, more = r10_gemr1.dark_torture_10(uses=2.0, gain=3.0, consume=1.0)
+    assert share == pytest.approx(3.0 / 30 / 2.0)
+    assert more == pytest.approx(share * (0.02 * 30 * 0.7))
+    # Grim Bargain's 10% more counted, the tree's Ambushing damage on those uses
+    _, more2 = r10_gemr1.dark_torture_10(uses=2.0, gain=3.0, consume=1.1, ambush_f=1.2)
+    assert more2 == pytest.approx(0.05 * ((1 + 0.02 * 30 * 1.1 * 0.7) * 1.2 - 1))
+    # more Darkness than uses: every use; none: 0
+    assert r10_gemr1.dark_torture_10(uses=0.05, gain=3.0, consume=1.0)[0] == 1.0
+    assert r10_gemr1.dark_torture_10(uses=2.0, gain=0.0, consume=1.0) == (0.0, 0.0)

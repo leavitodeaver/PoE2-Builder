@@ -14137,6 +14137,9 @@ class Assumptions:
                 ambush_stats["_main_share"] = main_time_share(build, main)
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
             hand_mods, hand_notes = hand_mods + ambush_mods, hand_notes + ambush_notes
+            from builder.search import r10_gemr1 as gemr2_dt  # (R10 GEMR2: Dark Torture's Ambushes from Darkness)
+            dt_mods, dt_notes = gemr2_dt.dark_torture_for(build, main, ambush_stats, ambush_notes, forbidden)
+            hand_mods, hand_notes = hand_mods + dt_mods, hand_notes + dt_notes
             from builder.preview.flames import flame_note  # (PREVIEW3, the same loan: Sacrificial Flame's table, 0)
             from builder.preview.rupture import rupture_model  # (PREVIEW3: Haemorrhage's Rupture, a labelled model)
 

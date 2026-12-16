@@ -714,3 +714,87 @@ def posture_dazes(groups: list[dict], main_index, stats: dict) -> list[tuple[str
                f"Break Posture on {who}: the boss is never Fully Broken (no Full Break: 0)")
         out.append((who, rate, how, main))
     return out
+
+
+# Dark Torture (1.0 support; the overlay game-27404403 sup_dex.lua SupportDarkTorturePlayer, requireSkillTypes Melee AND
+# Attack): "Supported Skills spend {30} Darkness if possible to count as Attacking from Stealth"
+# (support_dark_torture_darkness_cost 30) and "Supported Skills have 30% less effect of Darkness"
+# (skill_count_as_consuming_darkness_amount_+%_final -30; gem_stat_descriptions). PoB maps neither (checked: vendor
+# SkillStatMap.lua / Modules grep support_dark_torture / skill_count_as_consuming_darkness: none) and builder/preview's
+# Ambush model (stealth.ambush_model) reads only Ambushes from Stealth entries (Shroud, Duplicity, the Assassin's), so a
+# Dark Torture use scored nothing (an UNDERCOUNT). KeywordPopups: Ambushing = an Attack used in Stealth that breaks it;
+# Darkness: "Ambushing Attacks expend all of your Darkness to deal 2% more damage per Darkness expended", 30 maximum.
+# Model (the build's own Darkness; no flat rate): Darkness gained a second from the build's sources the Ambush model
+# reads without Stealth: Grim Bargain (3 a second while the main skill has Crit Recently, from its crits at its time
+# share: stealth.grim_bargain_darkness) and Dark Fortune (3 a second: assassin.dark_fortune_regen); Engulf in
+# Darkness's Remnants (they need Duplicity's baits) and other sources not counted (an UNDERCOUNT, said). Every supported
+# use tries to spend, so the main skill's uses that find 30 a second = min(its uses, gain / 30), each an Ambush that
+# expends the 30 (READING, MEDIUM-LOW, RE-CHECK at 1.0: the 30 spent are the Darkness the Ambush expends; row: the
+# cost buys only the "Attacking from Stealth" and expends none, x1.000): 2% more a Darkness x the build's "count as
+# consuming" (Grim Bargain's, the tree's) x 0.7 (Dark Torture's 30% less), and the tree's "increased Damage with
+# Ambushing Skills" on those uses. A build that already Ambushes from Stealth (the Ambush model's note above 0): not
+# added (the Darkness is one pool both would spend; not counted together: an UNDERCOUNT there, said).
+DARK_TORTURE = "Dark Torture"
+DARK_TORTURE_COST = 30.0
+DARK_TORTURE_LESS = 30.0
+DARK_TORTURE_ENTRY = "model-gemr2-dark-torture"
+
+
+def dark_torture_10(uses: float, gain: float, consume: float, ambush_f: float = 1.0,
+                    cost: float = DARK_TORTURE_COST) -> tuple[float, float]:
+    """(Ambushing share of the main's uses, average DAMAGE MORE as a fraction) for Dark Torture (see above)."""
+    from builder.preview.stealth import DARKNESS_MORE
+    if uses <= 0 or gain <= 0 or cost <= 0:
+        return 0.0, 0.0
+    share = min(1.0, gain / cost / uses)
+    each = (1 + DARKNESS_MORE * cost * consume * (1 - DARK_TORTURE_LESS / 100)) * ambush_f
+    return share, share * (each - 1)
+
+
+def dark_torture_for(build, main, stats: dict, ambush_notes: list[dict],
+                     forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook (inside the preview layer's block): Dark Torture on the main skill's group."""
+    from builder.search import models
+    from builder.preview import stealth, assassin
+    if main is None or not rules10.on() or DARK_TORTURE_ENTRY in forbidden:
+        return [], []
+    group = next((g for g in build.call("groups")["groups"] if g.get("index") == main.group), None)
+    if not group or not any(n.get("name") == DARK_TORTURE and n.get("enabled", True) for n in group.get("gems") or []):
+        return [], []
+    label = f"{main.name}: Dark Torture's Ambushes from Darkness*"
+    if any(n.get("label") == stealth.LABEL and models.number(n.get("value")) > 0 for n in ambush_notes or []):
+        return [], [{"label": label, "value": 0, "confidence": "LOW", "entry": DARK_TORTURE_ENTRY,
+                     "basis": "the build already Ambushes from Stealth (the Ambush model's row): its Darkness is one "
+                              "pool both would spend, not counted together (an UNDERCOUNT here)"}]
+    st = models.at_main_share(stats)
+    uses = models.number(st.get("Speed"))
+    groups = build.call("groups")["groups"]
+    grim_group = stealth._stealth_group(groups, stealth.GRIM_BARGAIN)
+    grim = grim_group is not None
+    crits = models.crits_per_second(st) if grim else 0.0
+    grim_gain = stealth.grim_bargain_darkness(crits, 1.0) if grim else 0.0
+    fortune = assassin.dark_fortune_regen(build)
+    gain = grim_gain + fortune
+    tree = stealth.ambush_inputs(build)
+    grim_more = stealth.grim_consume_more(next((float(g.get("level") or 0) for g in (grim_group or {}).get("gems") or []
+                                                if g.get("name") == stealth.GRIM_BARGAIN), None)) if grim else 0.0
+    consume = 1.0 + grim_more + tree["consume"] / 100
+    amb_f = stealth.ambush_damage_factor(tree["damage"], stealth.skill_damage_inc(build, stats)[0]) if tree["damage"] else 1.0
+    share, more = dark_torture_10(uses, gain, consume, amb_f)
+    sources = "; ".join(x for x in (f"Grim Bargain {grim_gain:.2f}/s from {crits:.2f} crits a second" if grim else "",
+                                     f"Dark Fortune {fortune:g}/s" if fortune else "") if x)
+    if more <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": DARK_TORTURE_ENTRY,
+                     "basis": f"no Darkness gained ({sources or 'no Grim Bargain, no Dark Fortune'}; Engulf and other "
+                              "sources not counted): no use finds 30 Darkness, 0",
+                     "play": "Dark Torture needs a Darkness source (Grim Bargain with crits, Dark Fortune)"}]
+    return ([models.line("1% more Damage", 100 * more, skill=main.name)],
+            [{"label": label, "value": round(more, 4), "confidence": "MEDIUM-LOW", "entry": DARK_TORTURE_ENTRY,
+              "basis": (f"{sources}: {gain:.2f} Darkness a second over {main.name}'s {uses:.2f} uses a second: {share:.0%} "
+                        f"of its uses spend {DARK_TORTURE_COST:g} and count as Ambushing, each x"
+                        f"{1 + more / share if share else 1:.3f} (2% more a Darkness x {consume:.2f} counted x 0.7, "
+                        f"Dark Torture's 30% less" + (f", x{amb_f:.3f} the tree's Ambushing damage" if amb_f != 1 else "")
+                        + f"): {more:+.1%} DPS. Reading: the 30 spent are the Darkness the Ambush expends (MEDIUM-LOW, "
+                        "RE-CHECK at 1.0); row: the cost expends none, +0.0%. Engulf's Remnants and other Darkness "
+                        "sources aren't counted (an UNDERCOUNT)"),
+              "play": f"Keep Darkness coming ({sources}); each {main.name} that finds 30 Darkness Ambushes"}])
