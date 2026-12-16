@@ -74,3 +74,14 @@ def test_1_0_only_the_direct_arrows_keep_the_return(monkeypatch):
     big, _ = _tornado(returning=0.0, return_more=50.0)
     assert big == []
     assert not math.isnan(keep)
+
+
+def test_festering_wounds_last_8_seconds(monkeypatch):
+    """(1.0.0b line 24; KeywordPopups 27404403 "lasts for 8 seconds by default") 1 Extraction a second on a boss
+    Poisoned all the time: 8 wounds (was 4), Poison 16% more; 0.5 has no Festering Wounds."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert M.FESTERING_SECONDS == 8.0
+    assert M.festering_wounds(1.0, 1.0) == (pytest.approx(8.0), pytest.approx(16.0))
+    assert M.festering_wounds(3.0, 1.0) == (20.0, 40.0)  # the 20 cap now reached at 2.5 a second, not 5
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert M.festering_wounds(1.0, 1.0) == (0.0, 0.0)

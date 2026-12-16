@@ -8156,9 +8156,10 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
             mods = mods + [models.raw_mod("AilmentMagnitude", "MORE", fester, tag="FesteringWounds10", keywords=["Poison"]),
                            models.raw_mod("AilmentMagnitude", "MORE", fester, tag="FesteringWounds10", keywords=["Poison"],
                                           minion=True)]
-            how += (f"; Festering Wounds: {extractions:.2f} Extractions a second x {poisoned:.0%} Poisoned x 4 s = "
+            how += (f"; Festering Wounds: {extractions:.2f} Extractions a second x {poisoned:.0%} Poisoned x "
+                    f"{models.FESTERING_SECONDS:g} s = "
                     f"{wounds:.1f} wounds on the boss (at most 20): Poison {fester:.0f}% more (LOW: one wound an "
-                    "eruption, the default 4 s)")
+                    f"eruption, the default {models.FESTERING_SECONDS:g} s: 1.0.0b, was 4 s)")
     notes = []
     if how or other_how:
         notes.append({"label": "Impale: Extracted by Attack hits (PoB counts none)*",

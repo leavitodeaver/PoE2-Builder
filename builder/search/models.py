@@ -29041,8 +29041,11 @@ def impale_explosion_factor(poisoned: float) -> float:
 # Wounds" gives no count; read as one). Wounds on the boss = min(20, eruptions a second x 4 s), the eruptions the build's
 # own Extractions a second (r10_models10.impale_flow) x the boss's Poisoned share: a Poison MORE of 2% a wound (PoB's
 # AilmentMagnitude, Poison keyword; the player's and its minions' Poisons alike, as the debuff is on the boss). Its
-# duration modifiers are not read (LOW, the default 4 s).
-FESTERING_MORE_EACH, FESTERING_LIMIT, FESTERING_SECONDS = 2.0, 20, 4.0
+# duration modifiers are not read (LOW, the default duration).
+# (R10 HOTMECH1; 1.0.0b line 24, 14 Dec: "The Festering Wounds debuff ... now lasts 8 seconds (previously 4 seconds)";
+# the 27404403 KeywordPopups FesteringWounds the same: "each of which lasts for 8 seconds by default"; an UNDERCOUNT)
+# 8 s, the game's current value (0.5 has no Festering Wounds at all: festering_wounds is 0 there, so no 0.5 branch).
+FESTERING_MORE_EACH, FESTERING_LIMIT, FESTERING_SECONDS = 2.0, 20, 8.0
 
 
 def festering_wounds(extractions: float, poisoned: float) -> tuple[float, float]:
