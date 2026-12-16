@@ -688,7 +688,7 @@ OTHER_INFUSION = re.compile(r"(?:(\d+(?:\.\d+)?)% chance )?when collecting an El
 # Infusion ("any element") not counted toward it (RESEARCH37 R37-9, MEDIUM: Verisium and Elemental Infusions keep separate counters). An increase is
 # linear in damage, so its time-average is the value x that share.
 INFUSION_COLLECTED_DAMAGE = re.compile(r"^(\d+(?:\.\d+)?)% increased (Fire|Cold|Lightning) Damage if you've collected an? "
-                                       r"(Fire|Cold|Lightning) Infusion in the last (\d+(?:\.\d+)?) seconds$", re.I)
+                                       r"(Fire|Cold|Lightning) Infusion in the (?:last|past) (\d+(?:\.\d+)?) seconds$", re.I)
 KEEP_INFUSION = re.compile(r"^(?:Skills have )?(\d+(?:\.\d+)?)% chance to not remove (?:an Infusion|Elemental "
                            r"Infusions) but still count as consuming(?: them| it)?$", re.I)
 def infusion_keep(lines: list[str], losses: tuple[float, str] | None = None) -> tuple[float, str]:
@@ -11415,6 +11415,11 @@ class Assumptions:
             merge_mods, merge_notes = models.merging_double_model(
                 texts, [(s.name, set(skill_types_of(build.ctx, s.name))) for s in found])
             hand_mods, hand_notes = hand_mods + merge_mods, hand_notes + merge_notes
+        from builder.search import parse3_lines  # (PARSE3: 1.0 item lines with no ledger form)
+
+        if any(parse3_lines.EVASION_CHAOS.match(t.strip()) for t in texts):
+            p3_mods, p3_notes = parse3_lines.evasion_chaos_model(texts)
+            hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
         from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
 
         app_fired = False  # (AUDIT77 A67-132: the Apparition spends the main Spell's Power Charges: one shared supply)

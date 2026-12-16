@@ -1,0 +1,42 @@
+# PARSE3 (16 Dec 2026): 1.0 item lines PoB 0.5's parser can't read (scratch/parse2/still2.tsv, rank 3 damage).
+
+- id: parse3-curse-mana-cost-efficiency
+  title: '"N% increased Mana Cost Efficiency of Curses" (1.0 Dreamer''s Benediction): PoB''s "... of Curse Skills"'
+  kind: pob_gap
+  match: '^(\(\d+-\d+\)|\d+)% increased Mana Cost Efficiency of Curses$'
+  replace: ['{1}% increased Mana Cost Efficiency of Curse Skills']
+  confidence: datamined
+  notes: >-
+    1.0 stat base_mana_cost_efficiency_+%_of_curse_skills (Stats 22617) on UniqueManaCostEfficiencyOfCurses1 (40-60)
+    (checked: every stat id holding "curse_skills" and "cost" in game 27340507's Mods Stat1-6, PassiveSkills,
+    SoulCoreStats, GrantedEffectStatSets(PerLevel): this mod is its one carrier; HandWrapsUniqueManaCostEfficiencyOfCurses1
+    despite its id is "increased Damage per Curse on you"; poe2db not checked). PoB 0.5 leaves "of Curses" over (the
+    1.0 still-unread list) but reads "mana cost efficiency" (ModParser 205, ManaCostEfficiency) with the tag "of curse
+    skills" (ModParser 1113, KeywordFlag.Curse), which CalcOffence 2310 divides the Mana cost by. Real PoB (probe
+    POE2T29700, Despair main, 1.0 overlay, a ring with 50%): ManaCost 178 plain, 178 with the raw line, 119 with the
+    stand-in (178 / 1.5).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueManaCostEfficiencyOfCurses1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 205 / 1113", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 2310",
+            "scratch/parse3/probe1.py", "scratch/parse3/p29700.log (POE2T29700)"]
+  test_in_game: "A Curse's Mana cost on its tooltip drops by 1 / (1 + N%)."
+  status: proposed
+
+- id: parse3-model-evasion-chaos
+  title: '"N% of Evasion Rating also grants Chaos Damage reduction" (1.0 Duskblight; parse3_lines.evasion_chaos_model)'
+  kind: pob_gap
+  model: evasion_chaos
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% of Evasion Rating also grants Chaos Damage reduction$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    1.0 stat chaos_damage_reduction_%_from_evasion_rating (Stats 28080) on UniquePercentEvasionRatingAppliesToChaosDamage1
+    (40-50) (checked: as parse3_lines.EVASION_CHAOS's note). PoB 0.5 parses only the Elemental form (ModParser 3260);
+    no PoB text gives the Chaos one (checked: ModParser's every EvasionAppliesTo form, 3260 / 3435) and a ranged unique line has no `mod:` form, so the model reads the rolled line
+    (bridge.sourceLines) and gives PoB EvasionAppliesToChaosDamageTaken BASE N (CalcDefence 2565: N% of Evasion joins
+    the Armour Chaos hits meet), as PoB reads the Elemental line. Real PoB (probe POE2T29700, a real Search's
+    Assumptions.apply, an 837-Evasion coat with 50%): ChaosDamageReduction 0 -> 3, ChaosTakenHit 1705 -> 1654,
+    ChaosMaximumHitTaken 1166 -> 1206 (before, PoB read nothing of the line).
+  sources: ["builder/search/parse3_lines.py (EVASION_CHAOS)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3260",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 2565",
+            "scratch/parse3/probe1.py", "scratch/parse3/p29700.log (POE2T29700)"]
+  status: proposed
