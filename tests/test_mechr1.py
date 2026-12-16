@@ -1272,3 +1272,22 @@ def test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained()
 def test_blade_plunge_disks_count_the_other_makers_blades():
     assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (6.0 + 4.0))
     assert mechr1.plunge_disks(2.0, 0.0, 4.0)[0] == 0.0
+
+
+def test_parried_more_is_added_only_where_no_pob_skill_applies_the_debuff():
+    from builder.search import models
+
+    # (MECHR6; real PoB POE2T30126 / 30127: the dual-sword Parry's box moved no FullDPS) no PoB skill carries the debuff
+    plan = models.ParryPlan(0.38, 0.15, "dual swords")
+    main = models.Skill(name="Sword Slash", attack=True, melee=True, skill_id="MeleeSwordSwordPlayer")
+    mods, notes = models.parried_without_pob_skill(plan, [main], main)
+    assert len(mods) == 1 and len(notes) == 1
+    assert mods[0]["line"] == "1% more Attack Damage" and mods[0]["skill"] == "Sword Slash"
+    assert abs(mods[0]["scale"] - 19.0) < 1e-6  # 50% x 38%
+    # with PoB's Parry (or Refutation, Perfect Draw, ...) in the build the box applies it: nothing added
+    parry = models.Skill(name="Parry", attack=True, skill_id="ParryPlayer")
+    assert models.parried_without_pob_skill(plan, [main, parry], main) == ([], [])
+    assert models.parried_without_pob_skill(plan, [main, models.Skill(name="Refutation")], main) == ([], [])
+    # no share, no main: nothing
+    assert models.parried_without_pob_skill(models.ParryPlan(0.0, 0.0, "x"), [main], main) == ([], [])
+    assert models.parried_without_pob_skill(plan, [main], None) == ([], [])

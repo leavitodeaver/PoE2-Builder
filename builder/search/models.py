@@ -32888,6 +32888,41 @@ def parry_sourced(skills: list[Skill], stats: dict | None = None) -> bool:
             and any(s.name == "Engage" for s in skills))
 
 
+# The Parried 50% more when no PoB skill carries the debuff (MECHR6, MECHR5's open question; an UNDERCOUNT before). PoB
+# gives the boss "50% more Attack Damage taken" only as a GlobalEffect Debuff of a skill carrying
+# base_parry_buff_damage_taken_+%_final_to_apply or base_skill_applies_parry (SkillStatMap 2867-2871 / 3233-3236, effectCond
+# ParryActive); the parryActive box (conditions._parried) only sets Condition:ParryActive (ConfigOptions 510-511). In the
+# 1.0 overlay those stats sit on POB_PARRIED_SKILL_IDS (checked: grep of both stat ids over game-27404403 Data/Skills, 6
+# hits in 5 skills, 16 Dec; the 0.5 vendor PoB's SkillStatMap has the same mapping). 1.0's dual-sword Parry has no PoB
+# skill (mechr1.SWORD_PARRY_KEY) and PoB's Engage doesn't carry the stats (Greentusk's Parried, mechr1.GREENTUSK_ENGAGE_KEY),
+# so with neither of those skills in the build the box moved nothing: real PoB POE2T30126 / 30127, FullDPS 60.7756 with
+# 0% and with 38% of Sword Slash's hits on a Parried boss. Here: the main skill's 50% more Attack Damage at the plan's
+# share (PARRIED_MORE x box), as raised_model's Raise Shield Parried. Not read: "increased Parried Debuff Magnitude"
+# lines (PoB reads them through the skill: an UNDERCOUNT where the build has one), other skills' attacks on the Parried boss.
+POB_PARRIED_SKILL_IDS = frozenset({"ParryPlayer", "RefutationPlayer", "PerfectDrawPlayer", "RedirectionPlayer",
+                                   "ArcaneParryExplosionPlayer"})
+
+
+def pob_applies_parried(skills: list[Skill]) -> bool:
+    """Whether a skill of the build carries PoB's Parried debuff (POB_PARRIED_SKILL_IDS; by name for Parry / Refutation
+    where no skill id was read)."""
+    return any((s.skill_id in POB_PARRIED_SKILL_IDS) or (s.skill_id is None and s.name in PARRY_SKILLS) for s in skills)
+
+
+def parried_without_pob_skill(plan: "ParryPlan", skills: list[Skill], main: Skill | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main skill's Parried 50% more at the plan's share where no PoB skill applies the debuff (above)."""
+    if main is None or plan.box <= 0 or pob_applies_parried(skills):
+        return [], []
+    more = 100 * PARRIED_MORE * plan.box
+    return [line("1% more Attack Damage", more, skill=main.name)], [{
+        "label": "Parried's 50% more Attack damage taken (no PoB skill applies it)*",
+        "value": f"{more:.1f}% more ({plan.box:.0%} of the main skill's hits)",
+        "basis": ("the boss is Parried by the dual-sword Parry or Greentusk's Engage, which PoB has no debuff for (its "
+                  "Parried box moves nothing without a Parry / Refutation skill): 50% more on the plan's share of the "
+                  "main skill's hits; 'increased Parried Debuff Magnitude' not read (an undercount where present)"),
+        "confidence": "MEDIUM-LOW"}]
+
+
 def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: bool = False,
                 stun: tuple[float, str] = (0.0, ""), refute: tuple[float, str] = (0.0, ""),
                 payoff: float = 0.0, keep: float = 0.0) -> tuple[list[dict], list[dict]]:
@@ -32899,6 +32934,8 @@ def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: 
               "basis": plan.how, "confidence": "theory"}] if plan.how else []
     line_mods, line_notes = parry_line_mods(plan, stats, main)
     notes += line_notes
+    own_mods, own_notes = parried_without_pob_skill(plan, skills, main)  # (MECHR6: the dual-sword / Greentusk Parried)
+    line_mods, notes = line_mods + own_mods, notes + own_notes
     covp2_mods, covp2_notes = parrying_defence_model(plan, stats.get("_texts") or ())  # (COVP2: PARRY_NO_CRIT's note)
     line_mods, notes = line_mods + covp2_mods, notes + covp2_notes
     if plan.lost <= 0:
