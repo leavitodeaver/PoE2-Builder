@@ -563,7 +563,12 @@
     build.sand_disks, a round behind). ONE hit a disk on the boss (LOW; a disk hits every 0.15 s for 0.4-1.4 s: up to
     3-9, how many land UNVERIFIED, named). Not read: Blade Plunge's / Sandblast's disks, Sand of the Dunes, a variant-set
     skill beside the main. buried.disk_supply's "Sand Scour 3 disks a use from Sand Stance" (poe2db 8 Dec) differs from
-    the 1.0 text (a Frenzy Charge): both written; buried.py not changed (FOR its owner). Test: test_mechr1
-    test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks.
+    the 1.0 text (a Frenzy Charge): both written; buried.py not changed (FOR its owner). Real PoB POE2T30123 / 30124
+    (scratch/mechr4/work p5.py / p6.py): the stat reaches the supported Sand Scour's supportStats and the Break reader
+    (1.09 disks/s at a probe-forced 1 Frenzy/s), but PoB gives it at the support's own level 1 (Tier 1, one gem level):
+    1 Armour a hit. Whether the game scales it with the supported skill's level (820 at 20, as installGrantedLevel does
+    for support-granted skills) is UNVERIFIED: read as PoB gives it; a possible large UNDERCOUNT (RESEARCH; Shattering
+    Parry's apply_X_armour_break_to_targets_when_applying_parry_with_supported_skills is the same case). Test:
+    test_mechr1 test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks.
   sources: ["builder/search/mechr1.py (frenzy_disks, variant_disks, eroding_break)", "builder/search/conditions.py (BREAK_STATS, _armour_break_source, break_others, the main's _sand_disks)", "builder/search/assumptions.py (build.sand_disks)"]
   status: proposed
