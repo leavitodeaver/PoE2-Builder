@@ -76,3 +76,33 @@ def test_a_forced_pick_undone_for_not_taking_a_socket_is_not_named_as_put_in(mon
     assert entry["light_stuck"] == "Ghost" and entry["light_forced"] == {}
     reasons = " ".join(r for o in g.open_sockets() for r in o["reasons"])
     assert "Ghost didn't take a socket" in reasons and "it put in Ghost" not in reasons
+
+
+# --- (ROLES2 row 4; PARSE5's find) the Mana cap charges the main's cost at the time the presses leave it ---------------
+from types import SimpleNamespace  # noqa: E402
+
+from builder.search import assumptions, models  # noqa: E402
+
+CAP_STATS = {"ManaPerSecondCost": 24.3, "ManaRegenRecovery": 19.4}  # (POE2T28916's Ice Strike: x0.798 at full pace)
+
+
+def _cap(press_scales=None, busy=0.0):
+    objective = SimpleNamespace(press_scales=press_scales or {}, busy=lambda: busy)
+    build = SimpleNamespace(stats=dict(CAP_STATS), call=lambda method, **kw: {"lines": []}, objective=objective)
+    out, _ = assumptions.Assumptions.mana_cap(SimpleNamespace(build=build, mods=[]),
+                                              models.Skill("Ice Strike", group=1, attack=True), {})
+    return 1 + (out[0]["value"] / 100 if out else 0.0)
+
+
+def test_the_time_the_presses_leave_and_the_mana_cap_give_the_binding_cut_not_their_product():
+    full = 19.4 / 24.3
+    assert _cap() == pytest.approx(full, rel=1e-3)  # (no presses: as before)
+    # in Full DPS the press model leaves it 70% of the fight: its Mana then pays 70% of the full pace, x1 cap
+    assert 0.7 * _cap({"Ice Strike": 0.7}) == pytest.approx(min(0.7, full), rel=1e-3)
+    # outside Full DPS, chosen presses take 10% (objective.busy): the Mana binds, 0.9 x cap = what the Mana pays
+    assert 0.9 * _cap(busy=0.1) == pytest.approx(min(0.9, full), rel=1e-3)
+
+
+def test_the_mana_cap_time_share_switch_restores_the_product(monkeypatch):
+    monkeypatch.setattr(assumptions, "MANA_CAP_TIME_SHARE", False)
+    assert _cap({"Ice Strike": 0.7}) == pytest.approx(19.4 / 24.3, rel=1e-3)

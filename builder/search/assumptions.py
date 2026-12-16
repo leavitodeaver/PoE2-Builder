@@ -723,6 +723,17 @@ PRESS_CAP_TAG = "PressCap"
 # one, min(press share, what the pools pay), not their product. (TRAIN177, AUDIT78 A67-143) the SAME string as
 # PRESS_CAP_TAG: both readers (main_press_share here, the bridge's setUseShare) must see main_cap's one line
 MAIN_PRESS_TAG = PRESS_CAP_TAG
+# (ROLES2 row 4; PARSE5's find, POE2T29727 / 29728, re-read on roles-1 as POE2T28916: an UNDERCOUNT of every build that
+# presses side skills while its Mana binds) mana_cap charged the main's own cost at PoB's full pace (x main_cap's share
+# only), while the press model gives the main only the time the presses leave it (objective.press_scales in Full DPS,
+# objective.busy() outside): the time cut and the Mana cut MULTIPLIED. A main whose pool pays 28% of its full pace,
+# pressed beside a side skill taking 30% of the fight, read 0.70 x 0.28 = 0.20 of its DPS where the binding cut is 0.28
+# (its Mana buys 28% of its full pace's uses whatever the presses leave it). Now its cost is charged at that time share
+# too (main_time_share, no cost / hit cut), as MODEL12 did for main_cap's share: the two cuts combine to the binding one,
+# min(time share, what the pools pay). The presses' own Mana is still a fixed spend first (press_mana): a chosen rate
+# whose Mana outruns the income leaves the main 0 (POE2T28916: Glacial Cascade 63 Mana x 0.5/s against 19.4/s income).
+# POE2_MANA_CAP_TIME_SHARE=0: before.
+MANA_CAP_TIME_SHARE = os.environ.get("POE2_MANA_CAP_TIME_SHARE", "1") != "0"
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 # (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
 # held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
@@ -23011,6 +23022,8 @@ class Assumptions:
             self.build.totem_upkeep = (up, 1.0, how)
         # (MODEL12, BUILDTEST5 bt28 (b): MAIN_PRESS_TAG's note) the main's own cost a second at the pace main_cap holds
         press = main_press_share(getattr(self, "mods", None), main.name)
+        if MANA_CAP_TIME_SHARE and callable(getattr(getattr(self.build, "objective", None), "busy", None)):
+            press *= main_time_share(self.build, main, hits=False, cost=False)  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
         mom_spent_start = False  # (BLOCK178: recovery.mom_cost_drain's note: the hits outrun the Mana income)
         life_start = None  # (R10 MODEL24: the Life the boss's damage shares with the Life costs, below)
