@@ -9,7 +9,7 @@ import pytest
 from builder.data import GameData
 from builder.request.schema import BuildRequest
 from builder.search import mechr1
-from builder.search.context import Context, make_payload
+from builder.search.context import Context, ItemOption, make_payload
 from builder.search.inner import Search
 from builder.search.models import Skill, raw_mod
 from builder.search.skeletons import enumerate_skeletons
@@ -28,6 +28,10 @@ def engine():
     yield PobEngine()
     if enabled:
         faulthandler.enable()
+
+
+# (MECHR2) a plain 1.0 Two Hand Sword base (the overlay's Bases/sword.lua), for Cyclone's RequiresBothHands
+TWO_HAND_SWORD = "Rarity: NORMAL\nCorroded Longsword"
 
 
 def search_for(engine, main: str) -> Search:
@@ -215,15 +219,29 @@ def test_stance_variant_sets_reach_setrates_and_the_more_lands(engine, monkeypat
 def test_cyclone_window_shares_reach_pob(engine, monkeypatch):
     """(MECHR1, the manager 16 Dec 05:35) Cyclone under the 1.0 rules: setRates lists Cyclone / Blood-Enhanced /
     Sand-Enhanced with speed and the ailment fields; one Blood Stance entry every 20 s (6 s of 20 enhanced) gives a time
-    share whose hit MORE lands on TotalDPS as computed."""
+    share whose hit MORE lands on TotalDPS as computed. (MECHR2) 1.0 Cyclone is RequiresBothHands (the overlay's
+    act_str.lua CyclonePlayer): the skeleton's one weapon gave every set TotalDPS 0 (POE2T30107, skipped), so the test
+    wields a Two Hand Sword (Weapon 2 emptied) and the hits must be there."""
     monkeypatch.setenv("POE2_RULES", "1.0")
     search = search_for(engine, "Cyclone")
     build = search.build
+    # (through Build.equip, so the search's own record of the weapons follows: the weapon rule reads it, and with the
+    # skeleton's sword and shield it held "Cyclone can't be used with these weapons", DPS MORE -100: POE2T30110 / 30111)
+    build.equip("Weapon 2", None)
+    build.equip("Weapon 1", ItemOption(name="Corroded Longsword", base="Corroded Longsword", type="Two Hand Sword",
+                                       sub_type=None, raw=TWO_HAND_SWORD, unique=False, price=0.0, confidence="found",
+                                       level=1))
+    search.settle_still()
     group = build.main_group()
     sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
     print("Cyclone sets", [(s.get("label"), s.get("TotalDPS"), s.get("BleedDPS"), s.get("Speed")) for s in sets])
     labels = {s.get("label") for s in sets}
     assert {"Cyclone", "Blood-Enhanced", "Sand-Enhanced"} <= labels
+    assert all(float(s.get("TotalDPS") or 0) > 0 for s in sets if s.get("label") in labels), "a weapon that hits"
+    # (MECHR2, A67-332) the hand reading mechr1.hand_weight relies on: one Two Hand Sword, a main-hand hit chance only
+    hands = build.call("stats", fields=mechr1.HAND_FIELDS)
+    print("hands", hands)
+    assert mechr1.hand_weight("item:Weapon 1", hands) == 1.0 and mechr1.hand_weight("item:Weapon 2", hands) == 0.0
     shares = mechr1.channel_shares(mechr1.CHANNEL_WINDOW["Cyclone"], blood=0.05, sand=0.0)
     before = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
     scored = min((s for s in sets if s.get("label") in ("Cyclone", "Blood-Enhanced", "Sand-Enhanced")),
@@ -231,8 +249,7 @@ def test_cyclone_window_shares_reach_pob(engine, monkeypatch):
     mods, notes = mechr1.stance_variant_model("Cyclone", scored, sets, shares, by_time=True)
     print("scored", scored, notes)
     more = next((m for m in mods if m.get("name") == "DPS"), None)
-    if more is None:
-        pytest.skip("no hit change on this build (the sets equal)")
+    assert more is not None, "Blood-Enhanced's blood waves change the hits"
     base = search.assumptions.mods
     build.call("setAssumptions", mods=base + mods, fields=[])
     after = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
