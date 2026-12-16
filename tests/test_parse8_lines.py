@@ -41,7 +41,7 @@ DAZE = "Hits Daze enemies that are on full life"
 def test_opening_blow_freeze_holds_the_window_and_one_freeze_after():
     stats = {"_main_types": {"Attack", "Melee"}, "_enemy_full_life": (0.10, "x"), "_daze_fight_seconds": 40.0,
              "Speed": 2.0, "HitChance": 100}
-    up, how = conditions.opening_blow_frozen([FREEZE], stats)
+    up, how, *_ = conditions.opening_blow_frozen([FREEZE], stats)
     assert up == pytest.approx(0.10 + 4.0 / 40.0) and "Opening Blow window" in how
     # a Spell main can't hit with the weapon; no fight length; no line: 0
     assert conditions.opening_blow_frozen([FREEZE], {**stats, "_main_types": {"Spell"}})[0] == 0
@@ -113,3 +113,68 @@ def test_sorrowshroud_shades_unharmed_without_a_helmet():
     kill = infiltrator.SHADES_UNHARMED
     assert stealth.shades_at_ambush(2, 0.5, 0.5, kill) == stealth.shades_at_ambush(2, 0.5, 0, 0)
     assert infiltrator.perfect_crime_share(1.0, 5.0, kill, 6.0, 3) > infiltrator.perfect_crime_share(1.0, 5.0, 1, 6.0, 3)
+
+
+def test_full_life_entries_per_boss():
+    # (RESEARCH116 C2) the Arbiter heals to full, the King's second form starts full; Olroth's ~70% revive doesn't
+    assert conditions.full_life_entries("Arbiter of Ash")[:2] == (2, pytest.approx(1.45))
+    assert conditions.full_life_entries("The King in the Mists")[:2] == (2, pytest.approx(1.75))
+    assert conditions.full_life_entries("Olroth, Origin of the Fall")[:2] == (1, pytest.approx(1.7))
+    assert conditions.full_life_entries("Atziri, the Fell Serpent")[:2] == (1, pytest.approx(1.0))
+    worst = conditions.full_life_entries(conditions.bosses.WORST)
+    assert worst[:2] == (1, pytest.approx(1.45)) and "worst" in worst[2]  # (each stat at its worst for the player)
+    # one bar's window over the fight: x entries / bars
+    assert conditions.per_entries(0.10, "x", "Arbiter of Ash")[0] == pytest.approx(0.10 * 2 / 1.45)
+    assert conditions.per_entries(0.10, "x", "Olroth, Origin of the Fall")[0] == pytest.approx(0.10 / 1.7)
+    assert conditions.per_entries(0.10, "x", "Atziri, the Fell Serpent") == (0.10, "x")
+    assert conditions.per_entries(0.0, "x", "Arbiter of Ash") == (0.0, "x")
+    # the Freeze / Daze lasting past it counts once per entry
+    key = conditions.FULL_LIFE_ENTRIES_KEY
+    stats = {"_main_types": {"Attack"}, "_enemy_full_life": (0.10, "x"), "_daze_fight_seconds": 40.0,
+             "Speed": 2.0, "HitChance": 100, key: (2, 1.45, "x")}
+    assert conditions.opening_blow_frozen([FREEZE], stats)[0] == pytest.approx(0.10 + 2 * 4.0 / 40.0)
+    assert conditions.opening_move_dazed(0.10, 40.0, 2.0, 2)[0] == pytest.approx(0.10 + 2 * 2.0 / 40.0)
+    assert conditions.opening_move_dazed(0.10, 40.0, 2.0)[0] == pytest.approx(0.10 + 2.0 / 40.0)
+    got = conditions._dazed([DAZE], {**stats, "_main_skill": "Boneshatter"})
+    assert got[2] == pytest.approx(0.10 + 2 * conditions.DAZE_SECONDS / 40.0)
+
+
+def test_opening_blow_freeze_folds_into_the_freeze_sequence():
+    # (RESEARCH116 C3) it starts the x6 window, so the buildup's cycle restarts after it: less than independent
+    from builder.search import models
+
+    fold = models.fold_opening_freeze
+    assert fold(0.2, 0.3, 4.0, 40.0, 1) == pytest.approx(0.2 + 0.8 * 0.3 - 4.0 * 0.7 / 2 / 40.0)
+    assert fold(0.2, 0.3, 4.0, 40.0, 2) == pytest.approx(0.2 + 0.8 * 0.3 - 2 * 4.0 * 0.7 / 2 / 40.0)
+    assert fold(0.2, 0.0, 4.0, 40.0, 1) == pytest.approx(0.2)  # (no buildup: the Opening Blow Freeze alone)
+    assert fold(0.2, 1.0, 4.0, 40.0, 1) == pytest.approx(1.0)
+    assert fold(0.2, 0.3, 0.0, 0.0, 1) == pytest.approx(1 - 0.8 * 0.7)  # (no restart data: independent)
+    assert fold(0.5, 0.01, 40.0, 40.0, 2) == pytest.approx(0.5)  # (never below the Opening Blow Freeze)
+    # inside immobilised_share, with a buildup
+    key = models.OPENING_FREEZE_KEY
+    base = {"Speed": 2.0, "HitChance": 100, "FreezeBuildupAvg": 10.0}
+    s, _ = models.immobilised_share(base, "Freeze")
+    assert 0 < s < 1
+    got, how = models.immobilised_share({**base, key: (0.2, "OB", 4.0, 40.0, 1)}, "Freeze")
+    assert got == pytest.approx(0.2 + 0.8 * s - 4.0 * (1 - s) / 2 / 40.0) and "R116 C3" in how
+    assert models.immobilised_share({**base, key: (0.2, "OB")}, "Freeze")[0] == pytest.approx(1 - 0.8 * (1 - s))
+
+
+def test_eternal_screams_extract_impales():
+    # (RESEARCH116 C11) each scream hit (the Pinned share / 0.5 s) Extracts 1 + 2 Impales; nothing read it before
+    from builder.search import models, parse7_lines
+
+    assert parse7_lines.screams_impale_source(0.0, None) is None
+    name, rate, row = parse7_lines.screams_impale_source(0.25, None)
+    assert "Eternal Screams" in name and rate == pytest.approx(0.5)
+    part = models.impale_parts(row)
+    assert part["extract"] == pytest.approx(3.0) and part["inflict"] == 0
+    # the main skill Impales 2 a second and can't Extract (1.0: it can inflict): before, nothing took them
+    main = {"TotalDPS": 2000, "AverageHit": 1000, "CritChance": 0, "LedgerImpaleChance": 100, "LedgerImpaleCount": 1,
+            "LedgerImpaleExtract": 0, "LedgerImpaleEffect": 1, "PhysicalHitAverage": 1000}
+    assert models.impale_others(main, [])[0] == 0
+    got, how = models.impale_others(main, [(name, rate, row)])
+    one = models.impale_parts(main)["magnitude"]
+    assert got == pytest.approx(1.5 * one) and "Eternal Screams" in how  # (0.5 hits x 3 Impales of the 2 a second)
+    # its own group row's Impale chance blocks its Extraction (the 1.0 cap)
+    assert models.impale_parts(parse7_lines.screams_impale_source(0.25, {"LedgerImpaleChance": 30})[2])["extract"] == 0

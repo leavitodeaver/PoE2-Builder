@@ -8148,21 +8148,25 @@ def opening_blow_frozen(lines: list[str], stats: dict) -> tuple[float, str]:
     hits = models.hits_per_second(models.at_main_share(stats))
     if "Freeze" in (stats.get("_consumes") or {}) and hits > 0:
         after = min(after, models.consumes_to_remove("Freeze", stats) / hits)
-    up = min(1.0, min(max(window, 0.0), 1.0) + max(after, 0.0) / fight)
+    entries = entries_of(stats)  # (PARSE8, R116 C2: once per Full-Life entry)
+    up = min(1.0, min(max(window, 0.0), 1.0) + entries * max(after, 0.0) / fight)
     return up, (f"Opening Blows Freeze it through its Opening Blow window ({window:.1%} of a {fight:.0f} s fight), then "
-                f"{after:.2f} s more: {up:.1%}")
+                f"{after:.2f} s more" + (f" after each of its {entries} Full-Life entries" if entries > 1 else "")
+                + f": {up:.1%}"), max(after, 0.0), fight, entries
 
 
-def opening_move_dazed(window: float, fight_seconds: float, duration: float) -> tuple[float, str]:
+def opening_move_dazed(window: float, fight_seconds: float, duration: float, entries: int = 1) -> tuple[float, str]:
     """(share of the fight the boss is Dazed by Opening Move, how): `window` the share of the fight's time the boss is
     on Full Life (MECH97), `fight_seconds` the fight's length, `duration` the Daze's seconds (see the note above)."""
     window, fight, duration = min(max(window, 0.0), 1.0), max(fight_seconds, 0.0), max(duration, 0.0)
     if fight <= 0 or duration <= 0:
         return 0.0, "no fight length read: 0"
-    up = min(1.0, window + duration / fight)
+    entries = max(1, int(entries))  # (PARSE8, R116 C2: the Daze lasts past each Full-Life entry)
+    up = min(1.0, window + entries * duration / fight)
     return up, (f"the boss on Full Life {window:.0%} of a {fight:.0f} s fight"
                 + (" (no Energy Shield: before your first hit only)" if window <= 0 else "")
-                + f", then {duration:g} s more of the last Daze: {up:.0%}")
+                + f", then {duration:g} s more of the last Daze" + (f", x{entries} Full-Life entries" if entries > 1 else "")
+                + f": {up:.0%}")
 DAZE_LINE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to (?:inflict )?daze(?: (?:enemies|targets))? (?:on hit|with hits)(.*)|dazes on hit)$",
                        re.I)
 DAZE_SKILL_STATS = ("base_chance_to_daze_%", "cannot_daze", "spell_daze_on_critical_hit_dealing_physical_damage",
@@ -8326,7 +8330,8 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
             and any(DAZE_FULL_LIFE_LINE.match(t.strip()) for t in lines)):  # (PARSE8: the item line, every Hit)
         openers = [f"{stats.get('_main_skill') or 'the main skill'} (Hits Daze enemies on full life)"]
     opening = (opening_move_dazed(number((stats.get("_enemy_full_life") or (0.0,))[0]),
-                                  number(stats.get("_daze_fight_seconds")), duration) if openers else (0.0, ""))
+                                  number(stats.get("_daze_fight_seconds")), duration, entries_of(stats))
+               if openers else (0.0, ""))
     if not found and not others and opening[0] <= 0:
         return 0.0, ""
     if own.get("cannot"):
@@ -12019,6 +12024,54 @@ ENEMY_FULL_LIFE_VAR = "conditionEnemyFullLife"
 # A Bleed / Poison bypassing the shield takes Life from its first one: then the Full Life window's cut is kept (lower).
 OPENING_BLOW_TEXT = re.compile(r"\bOpening Blows?\b", re.I)
 OPENING_BLOW_UNIQUE_10 = 0.05  # (the Life above 95%)
+
+
+# (PARSE8, RESEARCH116 C2, the manager 16 Dec 08:51) FULL-LIFE ENTRIES. A boss that heals back to full mid-fight is on
+# Full Life (and takes Opening Blows) again: the Arbiter of Ash heals to full at his 55% gate (0.4.0 "will heal to full
+# during the transition", MEDIUM-HIGH; bosses.GATES' note) and The King in the Mists' second form starts at full Life
+# (RESEARCH25 #147, MEDIUM). Olroth revives at ~70% (R26-64, MEDIUM), below the Unique Opening Blow line (95%): no second
+# window. (checked: bosses.GATES' five entries and their notes, the only phase data the presets hold; R116 C2 over the
+# patch notes to 1.0.0b. A preset with no gate established is one bar, one entry: UNVERIFIED for a boss whose heal isn't
+# recorded.) The window (enemy_full_life_window / opening_blow_share) is ONE bar's (its shield, its top 5%) over that
+# bar's time, so over a fight of `bars` bars (1 / the gate's `bar`) with `entries` entries it is x entries / bars: the
+# Arbiter x2 / 1.45, the King x2 / 1.75; and Olroth x1 / 1.7 (before, the per-bar share counted a window in every bar:
+# an OVERCOUNT there, R116 C2's "no Full-Life window" at the revive). The worst case (the Arbiter's Life and gate) keeps
+# ONE entry: each stat at its worst for the player (THE USER 12 Nov, as its 0 s transition, A42-1); the heal's second
+# window is its row. A boss's shield coming back with the heal: UNVERIFIED (each entry read as a whole bar's window,
+# the tool's pool convention: Energy Shield x bars, bosses.pool / boss_pool). The Freeze / Daze lasting past each entry
+# counts once per entry (opening_blow_frozen, opening_move_dazed).
+FULL_LIFE_AGAIN = {"Arbiter of Ash": "heals to full at 55% (0.4.0 notes; bosses.GATES)",
+                   "The King in the Mists": "the second form starts at full Life (RESEARCH25 #147)"}
+FULL_LIFE_ENTRIES_KEY = "_full_life_entries"
+
+
+def full_life_entries(name: str) -> tuple[int, float, str]:
+    """(PARSE8, FULL_LIFE_AGAIN's note) (times the boss is on Full Life in the fight, the fight's Life bars, why)."""
+    gates = bosses.gates(name)
+    bars = 1.0 / gates[0].bar if gates and gates[0].bar > 0 else 1.0
+    if name in FULL_LIFE_AGAIN:
+        return 2, bars, f"{name} {FULL_LIFE_AGAIN[name]}: on Full Life twice in {bars:.2f} bars"
+    if name == getattr(bosses, "WORST", None):
+        return 1, bars, (f"the worst case: once in {bars:.2f} bars (each stat at its worst for the player; with the "
+                         f"Arbiter's heal to full, twice)")
+    return 1, bars, (f"once in {bars:.2f} bars" if bars > 1 else "")
+
+
+def entries_of(stats: dict) -> int:
+    """(PARSE8) Full-Life entries carried on `stats` (FULL_LIFE_ENTRIES_KEY), 1 without them."""
+    raw = stats.get(FULL_LIFE_ENTRIES_KEY)
+    return max(1, int(number(raw[0]))) if isinstance(raw, (tuple, list)) and raw else 1
+
+
+def per_entries(share: float, how: str, name: str) -> tuple[float, str]:
+    """(PARSE8, FULL_LIFE_AGAIN's note) One bar's Full-Life window `share` over the fight: x entries / bars."""
+    entries, bars, why = full_life_entries(name)
+    if share <= 0 or (entries == 1 and bars <= 1):
+        return share, how
+    up = min(1.0, share * entries / bars)
+    return up, (how + f"; {why}: one bar's {share:.1%} x {entries} / {bars:.2f} = {up:.1%}"
+                + (f" (with the heal's second window: {min(1.0, share * 2 / bars):.1%})"
+                   if name == getattr(bosses, "WORST", None) else ""))
 
 
 def opening_blow_share(shield: float, ratio: float, top: float = OPENING_BLOW_UNIQUE_10) -> float:
@@ -17253,11 +17306,11 @@ class Conditions:
             cut = (f"Opening Blows land while it is above {1 - OPENING_BLOW_UNIQUE_10:.0%} of its Life (a Unique; 1.0.0 "
                    f"line 546): its shield and the top {OPENING_BLOW_UNIQUE_10:.0%} of its Life"
                    + (f"; {cut}" if cut else ""))
-        return share, (f"{boss}'s Energy Shield is {shield:.1%} of its pool and is taken before its Life, so its Life "
-                       f"stays full while you strip it; Full DPS {on:,.0f} then, {off:,.0f} after"
-                       + (f"; {cut}" if cut else "") + f", so {share:.1%} of the fight's time (its shield taken not to "
+        return per_entries(share, (f"{boss}'s Energy Shield is {shield:.1%} of its pool and is taken before its Life, so its "
+                       f"Life stays full while you strip it; Full DPS {on:,.0f} then, {off:,.0f} after"
+                       + (f"; {cut}" if cut else "") + f", so {share:.1%} of a bar's time (its shield taken not to "
                        "recharge while you keep hitting it, R39-9; a Hit doubled on Full Life doubles once, not a "
-                       "skill's own damage over time, R39-10)")
+                       "skill's own damage over time, R39-10)"), bosses.of({"_boss": boss}).name)
 
     def _orb_uptimes(self) -> dict[str, tuple[float, str]]:
         """{element: (share of the fight one of the build's Orbs of it is up, how)} for Eye of Winter (MECH78, MA-2):
@@ -19055,6 +19108,8 @@ class Conditions:
         if any(REVEAL_WEAKNESS.match(t.strip()) for t in texts):  # (MECH78, MC-1: its share of the fight's time)
             stats["_open_weakness"] = self._open_weakness(texts)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
+            stats[FULL_LIFE_ENTRIES_KEY] = full_life_entries(bosses.of({"_boss": getattr(getattr(getattr(
+                self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}).name)  # (PARSE8, R116 C2)
             stats["_enemy_full_life"] = self._enemy_full_life(texts)
             if any(OPENING_FREEZE_LINE.match(t.strip()) for t in texts):  # (PARSE8: every Frozen reader below sees it)
                 stats.setdefault("_daze_fight_seconds", self._daze_fight_seconds())

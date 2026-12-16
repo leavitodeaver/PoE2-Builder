@@ -8127,7 +8127,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
               or any(n.get("name") in models.IMPALE_GEMS for g in build.groups() if g["enabled"] for n in g.get("gems") or []))
     indices = [g["index"] for g in groups] if wanted else []
     graven_uses = 0.0  # (ITEMS12: a side Graven Stakes' uses a second, r10_models10.GRAVEN_STAKES' note)
+    screams_row = None  # (PARSE8, R116 C11: Eternal Screams' group row, its Impale chance for the 1.0 cap)
     for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+        if str(rate.get("name") or "").split(":")[0].strip() == "Eternal Screams":
+            screams_row = rate
+            continue  # (its hits come at the Pinned rate below, not its use rate)
         if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
             side = (number(rate.get("speed")) if rate.get("triggered")
                     else conditions_mod.skill_use_rate(rate, choices)[0])
@@ -8143,6 +8147,14 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         # hit, the breakers at their own rates (Assumptions.crystal_breakers); PoB reads neither of its stats, so no row
         # above carries these Impales: no double count. Before, defined and never called: an UNDERCOUNT)
         others += crystal_impale_sources(build, choices, breakers_of)
+        from builder.search import parse7_lines as _p7  # (PARSE8, R116 C11: Eternal Screams Extracts 1 + 2 Impales)
+
+        if (any(_p7.ETERNAL_SCREAMS.match(t.strip()) for t in texts)
+                and not (main is not None and main.name == _p7.SCREAMS_NAME)):
+            screams = _p7.screams_impale_source(
+                number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), screams_row)
+            if screams:
+                others.append(screams)
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
     # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
     stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))

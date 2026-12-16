@@ -74,3 +74,57 @@
   sources: ["builder/preview/infiltrator.py", "builder/data/tool_uniques.json (Sorrowshroud)"]
   test_in_game: "Wear Sorrowshroud with no Helmet and take boss hits beside your Shades: they don't die."
   status: proposed
+
+- id: parse8-model-full-life-entries
+  title: 'Full-Life entries per boss (conditions.full_life_entries): the Arbiter of Ash and The King in the Mists are on Full Life twice (RESEARCH116 C2)'
+  kind: model
+  model: full_life_entries
+  match: '^(?:Freezes (?:targets|enemies) with Opening Blows|Hits Daze (?:enemies|targets) that are on full life)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The Full-Life / Opening Blow window (MECH97, MECH146) is one bar's (its shield, its top 5% of Life) over that bar's
+    time; over a fight of `bars` bars (1 / bosses.GATES' bar) with `entries` Full-Life entries it is x entries / bars.
+    Arbiter of Ash: heals to full at 55% (0.4.0 notes, MEDIUM-HIGH): x2 / 1.45. The King in the Mists: the second form
+    starts at full Life (RESEARCH25 #147, MEDIUM): x2 / 1.75. Olroth revives at ~70%, below the 95% Opening Blow line: x1 /
+    1.7 (an OVERCOUNT before: the per-bar share counted a window in every bar). The worst case keeps one entry (each stat
+    at its worst for the player, THE USER 12 Nov; the heal's second window is its row): x1 / 1.45, a cut for the default
+    preset. The Freeze / Daze lasting past the window counts once per entry. Every reader of _enemy_full_life gets it
+    (it is applied inside Conditions._enemy_full_life). The boss's shield coming back with the heal: UNVERIFIED (the
+    pool convention, Energy Shield x bars).
+  sources: ["builder/search/conditions.py (FULL_LIFE_AGAIN)", "builder/search/bosses.py (GATES)", "scratch/research116/answers.txt (C2)"]
+  test_in_game: "Fight the Arbiter of Ash with an Opening Blows weapon: after his heal at 55%, the next hit Freezes him again."
+  status: proposed
+
+- id: parse8-model-opening-freeze-folded
+  title: 'The Opening Blow Freeze folded into the boss''s Freeze sequence (models.fold_opening_freeze, RESEARCH116 C3)'
+  kind: model
+  model: fold_opening_freeze
+  match: '^Freezes (?:targets|enemies) with Opening Blows$'
+  replace: []
+  confidence: theory
+  notes: >-
+    It is a Freeze, so it starts the boss's 14 s x6 Freeze-threshold window like any (MEDIUM-LOW; in-game look R116-5).
+    The buildup's cycle (a Freeze of f s every period, steady share s) restarts from the refill's start after each Opening
+    Blow Freeze rather than at a random point: f (1 - s) / 2 of Frozen time less per entry on average. Share = u + (1 - u) s
+    - entries x f (1 - s) / 2 / fight, at least u (before: u + (1 - u) s, an OVERCOUNT of at most half a Freeze per entry).
+  sources: ["builder/search/models.py (fold_opening_freeze)", "scratch/research116/answers.txt (C3)"]
+  test_in_game: "Not testable directly; R116-5: after an Opening Blow Freeze, does the next Freeze need the bigger bar?"
+  status: proposed
+
+- id: parse8-model-eternal-screams-extract
+  title: 'Screamcatcher: Eternal Screams'' hits Extract 1 + 2 Impales (parse7_lines.screams_impale_source, RESEARCH116 C11)'
+  kind: pob_gap
+  model: screams_impale_source
+  match: '^Trigger Eternal Screams when you Pin an? (?:target|enemy)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    EternalScreamsPlayer carries spells_can_extract_impale and extract_up_to_X_additional_impale_stacks_on_hit 2
+    (constantStats, every level). The bridge's setImpale gives an Extracting share to Attacks only and reads the
+    extra-Impale stat on supports only, so the screams Extracted nothing. Now each scream hit (the Pinned share / 0.5 s,
+    PARSE7's rate) Extracts up to 3 Impales, a source in assumptions.impale beside the other groups' (strongest first,
+    up to the Impales on the boss); the 1.0 cap applies from its own group row's Impale chance. MEDIUM.
+  sources: ["builder/search/parse7_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/other.lua (EternalScreamsPlayer)"]
+  test_in_game: "With Screamcatcher on an Impale build, Pin a boss: the screams' hits Extract the Impales."
+  status: proposed
