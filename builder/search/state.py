@@ -447,6 +447,8 @@ TIE_LN = 1e-9
 TIED_TOP = 3
 
 
+OFFHAND_SLOTS = ("Weapon 2", "Weapon 2 Swap")  # (FIXUP3: Build.offhand_follow)
+
 class Build:
     def __init__(self, engine: Any, ctx: Context, objective: Objective, report: Callable | None = None,
                  label: str = "") -> None:
@@ -1247,7 +1249,26 @@ class Build:
             self.equipped.pop(slot, None)
         else:
             self.equipped[slot] = option
+        self.offhand_follow(slot, result)
         return self._committed(result)
+
+    def offhand_follow(self, slot: str, result: dict | None) -> None:
+        """(FIXUP3: bridge offhandRule's note) keep `equipped` in step with the bridge: an off hand the held weapon can't
+        hold (a Shield beside a two-hander) was set aside ("cleared": out of the build, kept in offhand_set_aside), one
+        set aside came back ("restored"). An explicit equip into an off-hand slot replaces what was set aside there."""
+        if not isinstance(result, dict):
+            return  # (a test's stand-in reply; the bridge's is always an object)
+        aside = self.__dict__.setdefault("offhand_set_aside", {})
+        if slot in OFFHAND_SLOTS:
+            aside.pop(slot, None)
+        for name in result.get("cleared") or {}:
+            option = self.equipped.pop(name, None)
+            if option is not None:
+                aside[name] = option
+        for name in result.get("restored") or {}:
+            option = aside.pop(name, None)
+            if option is not None:
+                self.equipped[name] = option
 
     def character_rune_deltas(self, cases: list[dict]) -> list[tuple[float, dict]]:
         """What-if runes in character rune slots: cases {slot, rune} (bridge.characterRuneDeltas)."""

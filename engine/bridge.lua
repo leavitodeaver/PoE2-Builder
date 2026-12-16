@@ -9285,6 +9285,54 @@ end
 
 -- Commit an item into a specific slot (or empty it when `raw` is absent), then recalculate fully.
 -- `active` switches a flask or charm slot on or off. `recalc = false` leaves the recalculation to the next equip.
+-- (FIXUP3; ITEMS20's find via the manager 16 Dec 08:58: an OVERCOUNT in delivered builds) PoB's calculation counts every
+-- slot's item (CalcSetup's item loop); only its what-if override drops the off hand under a two-hander (CalcSetup
+-- 1228-1239), and only its UI keeps an off hand PoB's own slot rule refuses (ItemsTab:IsItemValidForSlot 2698-2722: a
+-- Shield / Focus / Sceptre / one-hander beside a one-hander or Unarmed, a Quiver with a Bow, the Giant's Blood /
+-- Instruments of Power / Lord of the Wilds pairs). A plain SetSelItemId kept both: real PoB POE2T30327, Oak Greathammer
+-- equipped over a Slim Mace with a Braced Tower Shield held: Armour 550 and Block 50 kept (the what-if read 0 / 0). So an
+-- equip into Weapon 1 (or 1 Swap) sets aside the paired off hand that rule refuses (cleared), and an off hand the rule
+-- refuses under the held weapon is set aside instead of equipped. A set-aside off hand comes back when Weapon 1 holds a
+-- weapon it may go with again and the off hand is still empty (restored), so an item trial's put-back restores it; an
+-- explicit equip into the off hand drops it. Both are in the reply (state.Build.equip keeps its own list in step).
+-- (bridge.offhandStash and bridge.offhandRule: fields, not top-level locals: the main chunk is at the 200-local limit)
+function bridge.offhandRule(args)
+	local stash = bridge.offhandStash or { }
+	bridge.offhandStash = stash
+	local tab = build.itemsTab
+	local function valid(item, name)
+		return tab:IsItemValidForSlot(item, name, tab.activeItemSet) and true or false
+	end
+	local changes = { cleared = { }, restored = { }, undo = { } }
+	local offName = ({ ["Weapon 1"] = "Weapon 2", ["Weapon 1 Swap"] = "Weapon 2 Swap" })[args.slot]
+	local isOff = args.slot == "Weapon 2" or args.slot == "Weapon 2 Swap"
+	local name = offName or (isOff and args.slot) or nil
+	if not name then
+		return changes
+	end
+	local off = tab.slots[name]
+	local held = off and off.selItemId and off.selItemId ~= 0 and tab.items[off.selItemId] or nil
+	if isOff then
+		if stash[name] and stash[name] ~= held then
+			forgetItem(stash[name])
+		end
+		stash[name] = nil
+	end
+	if held and not valid(held, name) then
+		off:SetSelItemId(0)
+		stash[name] = held
+		changes.cleared[name] = held.raw or true
+		changes.undo[#changes.undo + 1] = function() off:SetSelItemId(held.id); stash[name] = nil end
+	elseif not held and offName and stash[name] and valid(stash[name], name) then
+		local back = stash[name]
+		off:SetSelItemId(back.id)
+		stash[name] = nil
+		changes.restored[name] = back.raw or true
+		changes.undo[#changes.undo + 1] = function() off:SetSelItemId(0); stash[name] = back end
+	end
+	return changes
+end
+
 function bridge.equip(args)
 	local slot, old = slotItem(args.slot)
 	if args.raw then
@@ -9294,6 +9342,16 @@ function bridge.equip(args)
 		slot:SetSelItemId(item.id)
 	else
 		slot:SetSelItemId(0)
+	end
+	local paired = bridge.offhandRule(args)  -- (FIXUP3: the off hand a two-hander can't hold, offhandRule's note)
+	local function pairedReply(reply)
+		if next(paired.cleared) then
+			reply.cleared = setmetatable(paired.cleared, { __jsontype = "object" })
+		end
+		if next(paired.restored) then
+			reply.restored = setmetatable(paired.restored, { __jsontype = "object" })
+		end
+		return reply
 	end
 	-- (JEWEL2) The item's jewel sockets open or close with it, as ItemSlotControl:Populate sets them (only a load runs it).
 	-- Before, facts and sourceLines missed a jewel socketed during a search and kept reading one whose item was swapped
@@ -9314,7 +9372,7 @@ function bridge.equip(args)
 		forgetItem(old)
 		-- (PERF23) The caller's next call is another equip, whose recalculation covers this change too: Build's
 		-- real trials of item candidates put the old item back between two trials (builder/search/state.py)
-		return { seconds = 0, stats = setmetatable({ }, { __jsontype = "object" }) }
+		return pairedReply({ seconds = 0, stats = setmetatable({ }, { __jsontype = "object" }) })
 	end
 	local start = os.clock()
 	-- (PARSE2, the manager 13 Dec 16:37: a failed recalculation is THAT CANDIDATE failing) the old item goes back
@@ -9322,6 +9380,9 @@ function bridge.equip(args)
 	-- and scores the candidate as invalid)
 	local ok, err = pcall(recalc)
 	if not ok then
+		for i = #paired.undo, 1, -1 do
+			paired.undo[i]()  -- (FIXUP3: the off hand as it was)
+		end
 		slot:SetSelItemId(old and old.id or 0)
 		openSockets(old)
 		if args.active ~= nil then
@@ -9332,7 +9393,7 @@ function bridge.equip(args)
 		error(err, 0)
 	end
 	forgetItem(old)
-	return { seconds = os.clock() - start, stats = pickStats(build.calcsTab.mainOutput, args.fields) }
+	return pairedReply({ seconds = os.clock() - start, stats = pickStats(build.calcsTab.mainOutput, args.fields) })
 end
 
 -- Skill gems -----------------------------------------------------------------------------------
