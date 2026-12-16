@@ -8906,9 +8906,8 @@ class Assumptions:
             if any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts) else 0.0)
         stats[models.CORPSE_KEEP_STAT] = models.corpse_keep_chance(line_texts)  # (GEM67: corpses not destroyed)
         build.empower_keep = models.empower_keep(line_texts)  # (MECHB41: Serle's Grit's line, for empowered_uses)
-        # (MECHR3, A67-368's other half) Sacrifice's minion deaths at the main skill's share of the fight
-        stats[models.SACRIFICE_SHARE_STAT] = (with_main_share(build, {}, main).get("_main_share")
-                                              if any(s.name == models.SACRIFICE for s in found) else None)
+        # (MECHR3, A67-368's other half / A67-378) Sacrifice's and Minion Pact's deaths at the main skill's share
+        stats[models.SACRIFICE_SHARE_STAT] = with_main_share(build, {}, main).get("_main_share")
         # (MECHB40: the build's forced revives, for minion_deaths' revival cap and minion_alive_model)
         forced = models.forced_revives(found, line_texts, mana_flask_uses(build) if any(
             models.MANA_FLASK_REVIVE.match(t.strip()) for t in line_texts) else 0.0,

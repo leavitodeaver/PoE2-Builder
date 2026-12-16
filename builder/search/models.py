@@ -1966,11 +1966,12 @@ def own_minion_kills(skills: list[Skill], main: Skill | None, stats: dict) -> tu
                                f"yours (without that split {rate:.3f}/s)")
 
 
-# (MECHR3, AUDIT98 A67-368's other half; PARSE7's FOR MECH-B) the main skill's share of the fight (assumptions.
-# main_time_share: its press-model scale x the time other presses leave it, with the cost cut) for minion_deaths'
-# Sacrifice source: a corpse skill sacrifices a minion per use only while it is the skill being used, so its uses are
-# read at that share (as PARSE6's Spinehail Bow uses, BOW_SACRIFICE_STAT). None / unset: the whole fight, as before (a
-# reader without an objective); a stats dict's "_main_share" is read the same way.
+# (MECHR3, AUDIT98 A67-368's other half / AUDIT99 A67-378; PARSE7's FOR MECH-B) the main skill's share of the fight
+# (assumptions.main_time_share: its press-model scale x the time other presses leave it, with the cost cut) for
+# minion_deaths' own-use sources, Sacrifice and the main's Minion Pact: a minion is sacrificed / drained per use only
+# while the main is the skill being used, so its uses are read at that share (as PARSE6's Spinehail Bow uses,
+# BOW_SACRIFICE_STAT). None / unset: the whole fight, as before (a reader without an objective: conditions' and gems'
+# own minion_deaths calls pass none yet); a stats dict's "_main_share" is read the same way.
 SACRIFICE_SHARE_STAT = "_sacrifice_main_share"
 
 
@@ -2015,8 +2016,14 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                          f"({uses:.2f} uses/s, {source}; one corpse per use; RESEARCH26 R26-68: a living minion, consumed, "
                          "that revives later, MEDIUM-HIGH)")
     pact = number(main.support_stats.get(MINION_PACT_STAT)) if main is not None else 0.0
-    if pact > 0 and number(stats.get("Speed")) * main_paid_of(stats) > 0:
-        uses = number(stats.get("Speed")) * main_paid_of(stats)  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY)
+    pact_share = stats.get(SACRIFICE_SHARE_STAT)
+    pact_share = stats.get("_main_share") if pact_share is None else pact_share
+    if pact_share is not None:  # (MECHR3, AUDIT99 A67-378's rest, an OVERCOUNT: the main's uses over the whole fight)
+        pact_uses = number(stats.get("Speed")) * max(0.0, min(1.0, number(pact_share)))  # (the share holds the cost cut)
+    else:
+        pact_uses = number(stats.get("Speed")) * main_paid_of(stats)
+    if pact > 0 and pact_uses > 0:
+        uses = pact_uses  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY; MECHR3: at the main's share when set)
         without = kills
         per_kill, how = pact_uses_per_kill(reviving, pact, stats)
         guarded = ""

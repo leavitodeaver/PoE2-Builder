@@ -822,3 +822,17 @@ def test_cyclone_sand_disk_reads_one_hit_with_an_eight_hit_row(monkeypatch):
     assert f"x{row:.3f} total" in notes[0]["basis"] and "UNVERIFIED" in notes[0]["basis"]
     # (AUDIT99 405d NIT) an any-of-conditions Damage MORE isn't the set's skill-wide factor
     assert models.set_damage([models.raw_mod("Damage", "MORE", 50, "T", any_condition=["UsingSword"])], "T") == 1.0
+
+
+def test_minion_pacts_deaths_read_the_mains_uses_at_its_share(monkeypatch):
+    """(MECHR3, AUDIT99 A67-378's rest) the main's Minion Pact drains a minion per use only while it is used: its uses at
+    the main's share (SACRIFICE_SHARE_STAT / "_main_share", the cost cut once); unset: the whole fight, as before."""
+    from builder.search import models
+    zombies = models.Skill("Raise Zombie", group=2, summon={"limit": 10, "persistent": True, "duration": 0,
+                                                            "undead": True})
+    main = models.Skill("Frost Darts", 1, support_stats={models.MINION_PACT_STAT: 150})
+    monkeypatch.setattr(models, "pact_uses_per_kill", lambda reviving, pact, stats: (2.0, "two uses a Kill"))
+    whole, how = models.minion_deaths([zombies, main], main, {"Speed": 2.0})
+    half, half_how = models.minion_deaths([zombies, main], main, {"Speed": 2.0, models.SACRIFICE_SHARE_STAT: 0.5,
+                                                                  models.MAIN_PAID_KEY: 0.5})
+    assert whole > half > 0 and "1.00 uses/s" in half_how and "2.00 uses/s" in how
