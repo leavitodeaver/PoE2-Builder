@@ -12449,6 +12449,16 @@ class Assumptions:
             # hit_cut. Only the tagged mods: the untagged ones are damage, not hits (Bonestorm's moved-explosion rescale,
             # Stampede's per-set counts: Stampede's own tagging not decided here, named)
             hit_cut(build, [m for m in slam_mods if models.HIT_CUT_PER_USE in m], main.name)
+        if main is not None and group and main.name == "Fangs of Agnar":  # (R10 GEMR4: its Slam, Swings and crystals)
+            from builder.search import bosses as gemr4_bosses, r10_gemr1 as gemr4_fa
+            gemr4_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            gemr4_raw = (build.call("activeSkills", supportStats=[models.CRYSTAL_WALL_LENGTH_STAT]) or {}).get("skills") or []
+            gemr4_pct = max((number((x.get("supportStats") or {}).get(models.CRYSTAL_WALL_LENGTH_STAT)) for x in gemr4_raw
+                             if x.get("name") == main.name and x.get("group") == group["index"]), default=0.0)
+            gemr4_mods, gemr4_notes = gemr4_fa.fangs_of_agnar_model(
+                main.name, main.stat_set, gemr4_sets, gemr4_pct, gemr4_bosses.hit_radius(stats)[0], forbidden)
+            hand_mods, hand_notes = hand_mods + gemr4_mods, hand_notes + gemr4_notes
+            hit_cut(build, gemr4_mods, main.name)
         if main is not None and group and (main.name, main.stat_set) in models.SET_FLAG_WHY:  # (GEM43: R59-3's melee row)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             flag_mods, flag_notes = models.set_flag_model(main.name, main.stat_set, sets)

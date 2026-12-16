@@ -1246,3 +1246,88 @@ def growing_storm_note(name: str, per: float, cap: float, life: float, scale: fl
                          "the lower reading here)")
                       + "; the other increases from PoB's AreaOfEffectMod (the main) or none (a side group)"),
             "play": f"Growing Storm: let each {name} grow; recasting early resets its area"}
+
+
+# (R10 GEMR4, 16 Dec; PARSE6's FOR GEM: an UNDERCOUNT) Fangs of Agnar (1.0, granted by the unique Agnar: Gems.lua
+# SkillGemFangsOfAgnar, act_str.lua FangsOfAgnarDividePlayer): "Swing your Sword once to each side, creating two walls of
+# fang-like Ice Crystals before you. Then coat your blade in ice before Slamming it down, dealing damage and destroying
+# Crystals in the area." Three damaging sets (game data, checked against poe2db /us/Fangs_of_Agnar 16 Dec): Slam 612% at
+# 20 ("Impact radius is 5 metres", "Hits destroy Ice Crystals", 70% Physical to Cold), Crystal 102% ("Explosion radius
+# is 5 metres", "Wall is 8 metres long", 5 s, secondary radius 2 m undescribed, 100% to Cold), Swing 234% ("Radius is
+# 2.5 metres", 50% to Cold). PoB scores one set a use (POE2T29498: Slam 202.9 / Crystal 34.8 / Swing 100.2 DPS); none of
+# our multi-set or Ice Crystal readers names it (checked: git grep Agnar / FangsOfAgnar over builder, engine, ledger and
+# every lane branch: parse-3's parse5_lines reads Agnar's weapon lines only; MULTI_SET_SKILLS, CRYSTAL_WALLS and
+# ICE_CRYSTAL_SETS don't list it, so nothing else counts its crystals).
+# One use = the Slam + both Swings + one Crystal explosion per crystal the Slam destroys within reach of the boss.
+# - Both Swings on the boss (MEDIUM-LOW: a sweep to each side of a target in front; row: one swing).
+# - The crystals: 2 walls of wall length (8 m x (1 + wall_maximum_length_+%)) / models.CRYSTAL_SPACING (0.8 m, GEM75's)
+#   crystals. Where the walls stand is not in the data (LOW, RE-CHECK at 1.0, r10/recheck/GEMR4.md): taken as each wall
+#   running out from the player at 45 degrees off the facing ("to each side", "before you"), the Slam landing on the boss
+#   FANGS_STANDOFF m + the boss's hit radius ahead. A crystal counts when it is inside the Slam's radius (destroyed) and
+#   its explosion (the Crystal set's radius, PoB's, + the boss's hit radius) reaches the boss. At base: 8 of 10 a wall.
+#   Rows: the 2 m secondary radius as the explosion (the lower), every crystal (the walls through the Slam: the upper).
+FANGS_OF_AGNAR = "Fangs of Agnar"
+FANGS_ENTRY = "model-gemr4-fangs-of-agnar"
+FANGS_SETS = ("Slam", "Crystal", "Swing")
+FANGS_WALL_M = 8.0  # (wall_maximum_length 80, a constant stat on all three sets: game data, poe2db "Wall is 8 metres long")
+FANGS_WALLS = 2
+FANGS_SWINGS = 2
+FANGS_WALL_ANGLE = 45.0  # (degrees off the facing: LOW, see above)
+FANGS_STANDOFF = 1.6  # (m: the player's distance to the boss's edge, a Two Hand Sword's base Range 16 read as 1.6 m: LOW)
+FANGS_SECONDARY_M = 2.0  # (active_skill_base_secondary_area_of_effect_radius 20 on the Crystal set; undescribed)
+
+
+def fangs_crystals(per_wall: float, slam_r: float, reach: float, centre: float, angle: float = FANGS_WALL_ANGLE,
+                   spacing: float | None = None) -> int:
+    """Crystals of ONE wall of `per_wall` crystals (from the player, at `angle` degrees off the facing, one each
+    `spacing` m) inside the Slam's radius `slam_r` around the boss `centre` m ahead and within `reach` m of him."""
+    from builder.search import models
+    spacing = spacing or models.CRYSTAL_SPACING
+    a = math.radians(angle)
+    got = 0
+    for k in range(int(max(number(per_wall), 0.0) + 1e-9)):
+        s = (k + 0.5) * spacing
+        dist = math.hypot(s * math.cos(a) - centre, s * math.sin(a))
+        if dist <= slam_r and dist <= reach:
+            got += 1
+    return got
+
+
+def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict], wall_pct: float = 0.0,
+                         boss_r: float = 0.0, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(see above) One Fangs of Agnar use's sets on the boss: a DPS MORE of (Slam + 2 Swings + N Crystals) over the
+    scored set's DPS (`sets`: the bridge's setRates for its group), N + 3 hits a use for the hit readers."""
+    from builder.search import models
+    if main != FANGS_OF_AGNAR or not rules10.on() or FANGS_ENTRY in forbidden:
+        return [], []
+    by = {s.get("label"): s for s in sets or []}
+    dps = {k: number((by.get(k) or {}).get("TotalDPS")) for k in FANGS_SETS}
+    if scored not in FANGS_SETS or dps.get(scored, 0) <= 0 or any(v <= 0 for v in dps.values()):
+        return [], []
+    slam_r = number(by["Slam"].get("AreaOfEffectRadius")) / 10 or 5.0
+    blast_r = number(by["Crystal"].get("AreaOfEffectRadius")) / 10 or 5.0
+    boss_r = max(number(boss_r), 0.0)
+    per = FANGS_WALL_M * max(0.0, 1.0 + number(wall_pct) / 100.0) / models.CRYSTAL_SPACING
+    centre = FANGS_STANDOFF + boss_r
+    n = FANGS_WALLS * fangs_crystals(per, slam_r, blast_r + boss_r, centre)
+    low = FANGS_WALLS * fangs_crystals(per, slam_r, FANGS_SECONDARY_M + boss_r, centre)
+    high = FANGS_WALLS * int(per + 1e-9)
+    total = lambda swings, crystals: dps["Slam"] + swings * dps["Swing"] + crystals * dps["Crystal"]
+    more = total(FANGS_SWINGS, n) / dps[scored]
+    row = lambda swings, crystals: f"x{total(swings, crystals) / dps[scored]:.3f}"
+    mod = models.with_per_use(models.raw_mod("DPS", "MORE", 100 * (more - 1), main, tag=FANGS_ENTRY),
+                              1 + FANGS_SWINGS + n)
+    return [mod], [{
+        "label": f"{main}: one use performs its Slam, both Swings and the Ice Crystals' explosions*",
+        "value": f"x{more:.3f} ({n} crystal explosions on the boss a use)", "entry": FANGS_ENTRY,
+        "confidence": "LOW (the walls' placement; the sets' damage is PoB's own, per set)",
+        "basis": (f"PoB scores the {scored} alone ({dps[scored]:,.0f} DPS); a use does the Slam ({dps['Slam']:,.0f}), "
+                  f"{FANGS_SWINGS} Swings ({dps['Swing']:,.0f} each) and destroys the crystals of its {FANGS_WALLS} "
+                  f"walls of ~{per:.1f} (8 m x wall length {number(wall_pct):+g}%, one each "
+                  f"{models.CRYSTAL_SPACING:g} m) inside its {slam_r:.1f} m Slam, each exploding "
+                  f"({dps['Crystal']:,.0f} each, {blast_r:.1f} m + the boss's {boss_r:g} m): {n} on the boss, the walls "
+                  f"taken at {FANGS_WALL_ANGLE:g} degrees off your facing with the boss {centre:.1f} m ahead (LOW: the "
+                  f"game data doesn't place them; RE-CHECK at 1.0). Rows: the 2 m secondary radius as the explosion "
+                  f"({low} crystals) {row(FANGS_SWINGS, low)}; every crystal ({high}) {row(FANGS_SWINGS, high)}; one "
+                  f"Swing on the boss {row(1, n)}"),
+        "play": f"Fight {main} at melee range: both Swings, then the Slam on the boss to shatter the walls beside him"}]

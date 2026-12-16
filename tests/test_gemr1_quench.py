@@ -600,3 +600,42 @@ def test_growing_storm_side_reads_its_own_area():
     assert 'prow.get("AreaOfEffectMod")' in src
     # with its own increases (M = 2) the same growth gives a smaller radius gain than at M = 1
     assert r10_gemr1.growing_storm_scale(10, 100, 10, "mean", 2.0) < r10_gemr1.growing_storm_scale(10, 100, 10, "mean", 1.0)
+
+
+# (R10 GEMR4) Fangs of Agnar: Slam + 2 Swings + the crystals the Slam destroys within reach of the boss
+def _fangs_sets(slam=600.0, crystal=100.0, swing=230.0, slam_r=50, blast_r=50):
+    return [{"label": "Slam", "TotalDPS": slam, "AreaOfEffectRadius": slam_r},
+            {"label": "Crystal", "TotalDPS": crystal, "AreaOfEffectRadius": blast_r},
+            {"label": "Swing", "TotalDPS": swing, "AreaOfEffectRadius": 25}]
+
+
+def test_gemr4_fangs_crystals_geometry():
+    from builder.search import r10_gemr1 as g
+    # 10 crystals a wall at 45 degrees, the Slam's 5 m around a boss 1.6 m ahead: the first 8 (s <= ~6.0 m)
+    assert g.fangs_crystals(10, 5.0, 5.0, 1.6) == 8
+    assert g.fangs_crystals(10, 5.0, 2.0, 1.6) < 8  # (the 2 m secondary-radius row: fewer)
+    assert g.fangs_crystals(10, 50.0, 50.0, 1.6) == 10
+    assert g.fangs_crystals(0, 5.0, 5.0, 1.6) == 0
+
+
+def test_gemr4_fangs_of_agnar_model():
+    from builder.search import models, r10_gemr1 as g
+    mods, notes = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets())
+    assert len(mods) == 1 and mods[0]["tag"] == g.FANGS_ENTRY
+    # 16 crystals (8 a wall): (600 + 2 x 230 + 16 x 100) / 600
+    assert abs(mods[0]["value"] - 100 * ((600 + 460 + 1600) / 600 - 1)) < 0.05
+    assert mods[0][models.HIT_CUT_PER_USE] == 1 + 2 + 16
+    assert "16 crystal explosions" in notes[0]["value"]
+    # scored on the Swing set: the same use, over the Swing's DPS
+    mods2, _ = g.fangs_of_agnar_model("Fangs of Agnar", "Swing", _fangs_sets())
+    assert abs(mods2[0]["value"] - 100 * ((600 + 460 + 1600) / 230 - 1)) < 0.5
+    # a longer wall (+50%: 15 a wall) adds nothing while the Slam's 5 m is the limit; with a wider Slam it adds
+    longer, _ = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(), wall_pct=50)
+    assert longer[0]["value"] == mods[0]["value"]
+    wide, _ = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(slam_r=80, blast_r=80))
+    wide_long, _ = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(slam_r=80, blast_r=80), wall_pct=50)
+    assert wide_long[0]["value"] > wide[0]["value"] > mods[0]["value"]
+    # not Fangs, a set missing, forbidden: nothing
+    assert g.fangs_of_agnar_model("Rolling Slam", "Slam", _fangs_sets()) == ([], [])
+    assert g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets()[:2]) == ([], [])
+    assert g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(), forbidden={g.FANGS_ENTRY}) == ([], [])
