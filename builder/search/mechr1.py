@@ -1396,6 +1396,17 @@ def sword_parry_hit(slash_hit: float, level: float) -> tuple[float, str]:
                  f"{SWORD_PARRY_MULT[lv]:.0%} / {SWORD_SLASH_MULT[lv]:.0%} (their level {lv + 1} multipliers, LOW)")
 
 
+def is_strike(ctx, name: str | None, types) -> bool:
+    """(MECHR5, real PoB POE2T30131 / 30132) Whether a skill is a Strike: its types, or its gem's "strike" tag. The tool's
+    gem data gives Sword Slash (the character's sword attack) no "Strike" type, though the 1.0 skill (overlay other.lua
+    MeleeSwordSwordPlayer) has SkillType.Strike and the gem the strike tag (r10_models10.main_boosted_share reads the
+    tag the same way)."""
+    if "Strike" in set(types or ()):
+        return True
+    tags = ((getattr(ctx, "gems", None) or {}).get(name or "") or {}).get("tags") or []
+    return "strike" in {str(t).lower() for t in (tags if isinstance(tags, (list, tuple, set)) else list(tags))}
+
+
 def sword_slash_row_hit(row: dict, gems: list[dict]) -> tuple[float, float, str]:
     """(Sword Slash's average hit, its gem level, how) for sword_parry_hit from its useRates row and its group's gems.
     (MECHR5, real PoB POE2T30128 / 30129: an UNDERCOUNT, the sweep was always 0) A dual-wield attack's useRates row

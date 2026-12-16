@@ -1226,6 +1226,17 @@ def test_guided_hand_gives_1_0_boost_effects(monkeypatch):
     assert not [m for m in mods if m.get("line") == "1% more Damage"]
 
 
+def test_is_strike_reads_the_gem_tag_when_the_types_miss_it():
+    from types import SimpleNamespace
+
+    # (POE2T30132) the tool's gem data gives Sword Slash no "Strike" type; its gem carries the strike tag
+    ctx = SimpleNamespace(gems={"Sword Slash": {"tags": {"strike": True, "attack": True}},
+                                "Sweep": {"tags": ["attack", "slam"]}})
+    assert mechr1.is_strike(ctx, "Sword Slash", ["Attack", "Melee"])
+    assert mechr1.is_strike(ctx, "Other", ["Strike"])
+    assert not mechr1.is_strike(ctx, "Sweep", ["Attack", "Slam"])
+
+
 def test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained():
     import inspect
 

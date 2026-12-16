@@ -9512,7 +9512,8 @@ class Assumptions:
         main_types = set(skill_types_of(build.ctx, name)) if main is not None else set()  # (SEARCH40: skill_types)
         hand_mods, hand_notes = models.guided_hand_model(inputs, source_lines, models.at_paid_share(build, stats), main,
                                                          slam="Slam" in main_types,  # (R10 MODEL18: COST_CUT_READERS)
-                                                         strike="Strike" in main_types and bool(main and main.melee),
+                                                         strike=bool(main and main.melee) and mechr1.is_strike(
+                                                             build.ctx, name, main_types),
                                                          conditioned="HasUsageCondition" in main_types)  # (MECHR5, 1.0)
         texts = [e["text"] for e in source_lines]
         # (COV76, COVU4's hook) Sine Aequo's Stonefist line comes as three fragments: joined for the Mountain readers only
