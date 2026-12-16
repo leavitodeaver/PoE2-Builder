@@ -131,7 +131,7 @@ def test_self_armour_zero_cases():
 
 def test_the_self_armour_hook_reads_armour_without_its_own_cut():
     src = inspect.getsource(assumptions.Assumptions.models)
-    assert "parse5_lines.self_armour_model(texts, p5_share, p5_how)" in src
+    assert "parse5_lines.self_armour_model(texts, p5_cost, p5_cost_how)" in src  # (A67-357: its own cost share)
     assert "m.get(\"tag\") != parse5_lines.SELF_ARMOUR_TAG" in src
 
 

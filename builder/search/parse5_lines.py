@@ -304,7 +304,7 @@ def unholy_on_revive_model(texts: list[str], deaths: float, count: float, revive
 # no form). Daresso's Dance (KeywordPopups DaressosDance, 27404403): "up to 10 ..., each of which grants Deflection Rating
 # equal to 10% of Evasion Rating and 2% increased Skill Speed. Daresso's Dance has infinite duration." Stacks from the
 # build's own rates: +1 per Frenzy Charge consumed (build.charge_flow["Frenzy"]), -1 per boss hit that damages you
-# (boss_hits.gain_hits) when the losing line is worn; the mean count is the steady state of that up / down walk capped at
+# (cost_hits, the defence cadence) when the losing line is worn; the mean count is the steady state of that up / down walk capped at
 # 10 (pi_k ~ (gain / loss)^k; no loss: 10 once built). No Frenzy consumed: 0. Given as PoB's own lines x the mean:
 # "1% increased Skill Speed" x 2n, "Gain Deflection Rating equal to 1% of Evasion Rating" x 10n (ModParser 775 / 4238).
 # MEDIUM: the build-up at the fight's start not counted; the walk taken as random.
@@ -312,6 +312,17 @@ DARESSO_GAIN = re.compile(r"^Gain (\d+) Daresso's Dance whenever you Consume a F
 DARESSO_LOSE = re.compile(r"^Lose (\d+) Daresso's Dance when you take damage from a Hit$", re.I)
 DARESSO_MAX = 10
 DARESSO_SPEED, DARESSO_DEFLECT = 2.0, 10.0  # % increased Skill Speed / % of Evasion as Deflection, per stack
+
+
+def cost_hits(seen: dict) -> tuple[float, str]:
+    """(A67-355 / A67-357, AUDIT98 404v) (the boss's hits landing on you a second at the COST cadence, how):
+    boss_hits.landing_hits, PoB's scored enemySkillTime (the defence cadence the defence readers use), not
+    boss_hits.gain_hits' "when hit" benefit pace (LOW, "Not for defences"): a loss or a cost counted at the benefit pace
+    is too rare (more stacks kept, less Armour Broken: an overcount)."""
+    from builder.search import boss_hits
+
+    rate = max(boss_hits.landing_hits(seen), 0.0)
+    return rate, f"{rate:.2f} landed hits/s at the defence cadence (PoB's enemySkillTime)"
 
 
 def mean_stacks(gain: float, loss: float, cap: int) -> float:

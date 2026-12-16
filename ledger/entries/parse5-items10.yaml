@@ -15,7 +15,8 @@
     Strike's DamageGainAsLightning 15 x the share of the fight your own Armour is Fully Broken. That share is the
     build's own: your Armour Broken by "Break your Armour equal to N% of Physical Damage you deal with Hits" (the main
     skill's Physical hit damage a second) and "Hits against you Break Armour equal to N% of Physical Damage" (the boss's
-    landed hits, boss_hits.gain_hits x their Physical part), x "Armour Break taken" lines, then Fully Broken 4 s (players,
+    landed hits x their Physical part: boss_hits.gain_hits for Divine Strikes, a gain; A67-357: the Armour cut, a cost,
+    at the defence cadence, parse5_lines.cost_hits), x "Armour Break taken" lines, then Fully Broken 4 s (players,
     KeywordPopups ArmourBreak; A67-343: your Armour Break Duration lines only as an UNVERIFIED variant in the note). "Your Armour cannot be
     Broken": 0. MEDIUM: a partial Break taken not to fade; other Strike skills not counted.
   sources: ["builder/search/parse5_lines.py", "https://poe2db.tw/us/Divine_Strikes"]
@@ -143,7 +144,7 @@
     mech-r1 / gem-10 / items-17 / pbexport-8 / roles-1 / origin/main; POE2T29746's no-model screen moved nothing).
     KeywordPopups DaressosDance: up to 10, each 2% increased Skill Speed and Deflection Rating equal to 10% of Evasion,
     infinite duration. Mean stacks = the steady state of +1 per Frenzy Charge consumed (build.charge_flow) and -1 per
-    damaging boss hit (boss_hits.gain_hits), capped at 10; no Frenzy consumed: 0. MEDIUM: the build-up not counted.
+    damaging boss hit (A67-355: at the defence cadence, parse5_lines.cost_hits, not the benefit pace), capped at 10; no Frenzy consumed: 0. MEDIUM: the build-up not counted.
   sources: ["builder/search/parse5_lines.py", "data/game-27404403/tables/KeywordPopups.json (DaressosDance)"]
   test_in_game: "Consuming Frenzy Charges stacks Daresso's Dance; each hit taken removes one."
   status: proposed

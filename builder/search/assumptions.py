@@ -9625,7 +9625,9 @@ class Assumptions:
                                  or p6_lines.chords_on(texts, main_types)):  # (PARSE6: Redblade Ferocity, Death's Chords)
             p6_mods, p6_notes = self.parse6_crit_lines(texts, main, main_types, hand_mods, cries, distance, power, stats)
             if any(m.get("tag") == PARSE6_CRIT_TAG for m in p6_mods):  # (its blend takes in Nebuloch's / the Shrines')
-                hand_mods = [m for m in hand_mods if m.get("tag") not in (NEBULOCH_TAG, SHRINE_TAG)]
+                # (A67-363, AUDIT98 404x) only their CritChance overrides: the Shrines' Skill Speed INC mods stay
+                hand_mods = [m for m in hand_mods if not (m.get("tag") in (NEBULOCH_TAG, SHRINE_TAG)
+                                                          and m.get("name") == "CritChance")]
             hand_mods, hand_notes = hand_mods + p6_mods, hand_notes + p6_notes
         infusion_mods, infusion_notes = self.infusion_collected_mods(texts)  # (MECHC47: INFUSION_COLLECTED_DAMAGE)
         hand_mods, hand_notes = hand_mods + infusion_mods, hand_notes + infusion_notes
@@ -11508,7 +11510,12 @@ class Assumptions:
                 main is not None and bool(parse5_lines.STRIKE_TYPES & p5_types) and ("Attack" in p5_types or main.attack),
                 p5_share, p5_how)
             hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
-            p5_mods, p5_notes = parse5_lines.self_armour_model(texts, p5_share, p5_how)  # (your Armour 0 while Broken)
+            # (A67-357, AUDIT98 404v) the Armour cut is a cost: its own share, from the boss's hits at the cost cadence
+            # (parse5_lines.cost_hits), not the benefit pace Divine Strikes reads above
+            p5_cost, p5_cost_how = parse5_lines.own_break(
+                texts, number(p5_read.get("Armour")), p5_dealt,
+                parse5_lines.cost_hits(p5_seen)[0] * p5_kind_share, p5_kind_size)
+            p5_mods, p5_notes = parse5_lines.self_armour_model(texts, p5_cost, p5_cost_how)  # (your Armour 0 while Broken)
             hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
         p5_mods, p5_notes = parse5_lines.minion_freeze_mods(texts)
         hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
@@ -13913,13 +13920,12 @@ class Assumptions:
         from builder.search import parse5_lines as p5_dance  # (PARSE5: Daresso's Dance from the build's own rates)
 
         if any(p5_dance.DARESSO_GAIN.match(t.strip()) for t in turmoil_texts):
-            from builder.search import boss_hits as p5_hits
-
             dance_flow = (getattr(build, "charge_flow", None) or {}).get("Frenzy") or (0.0, "no Frenzy Charge flow")
             dance_seen = {**build.call("stats", fields=p5_dance.DIVINE_FIELDS),
                           "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
             dance_mods, dance_notes = p5_dance.daresso_model(
-                turmoil_texts, models.number(dance_flow[0]), str(dance_flow[1]), *p5_hits.gain_hits(dance_seen))
+                turmoil_texts, models.number(dance_flow[0]), str(dance_flow[1]),
+                *p5_dance.cost_hits(dance_seen))  # (A67-355: losses at the cost cadence)
             hand_mods, hand_notes = hand_mods + dance_mods, hand_notes + dance_notes
         spell_ailment_mods, spell_ailment_notes = models.spell_ailment_magnitude_mods(turmoil_texts)  # (MECH93)
         hand_mods, hand_notes = hand_mods + spell_ailment_mods, hand_notes + spell_ailment_notes
