@@ -427,8 +427,11 @@ def test_trade_link_reports_what_listings_ask(tmp_path) -> None:
     assert "asking" not in trade_link(Client(), "Test", entry)  # no rates, no fetch
 
 
-def test_jewel_entries_carry_the_crafting_breakdown_and_a_base_search(data) -> None:
+def test_jewel_entries_carry_the_crafting_breakdown_and_a_base_search(data, monkeypatch) -> None:
     from builder.search.rares import boosted, rare_text
+
+    # (REL6) the 4-mod + effect shape and its 23 Nov ask are 0.5's: open that craft's gate only
+    monkeypatch.setattr("builder.search.jewels.effect_craft_open", lambda: True)
 
     jewels = pools_for("endgame", "Jewel")
     effect_affix, effect = jewels.crafted("Suffix")
@@ -453,6 +456,28 @@ def test_jewel_entries_carry_the_crafting_breakdown_and_a_base_search(data) -> N
     assert "craft route" in entry["note"]
     steps = ladder(entry, "item")
     assert steps and steps[0][1]["query"]["type"] == "Emerald" and steps[0][1]["query"]["stats"][0]["filters"]
+
+
+def test_a_1_0_crafted_jewel_shows_no_0_5_shape_ask(data, monkeypatch) -> None:
+    """(REL6, step 4) Under 1.0 the 4-mod + effect craft is gone (1.0.0 lines 1521 / 1551): a jewel with a crafted line
+    gets no 23 Nov ask (sampled on that 0.5 shape), only a note that none is sampled and Trade gives today's asks."""
+    from builder.search.rares import boosted
+
+    monkeypatch.setattr("builder.search.jewels.effect_craft_open", lambda: False)  # 1.0's gate (rules10 on)
+    jewels = pools_for("endgame", "Jewel")
+    effect_affix, effect = jewels.crafted("Suffix")
+    pool = jewels.pool("Emerald")
+    suffixes = [a for a in pool if a.type == "Suffix"][:3]
+    prefix = next(a for a in pool if a.type == "Prefix")
+    lines = [boosted(l, effect) for a in suffixes for l in a.lines] + list(prefix.lines) + list(effect_affix.lines)
+    item = {"name": "Rare Jewel", "base": "Emerald", "type": "Jewel", "rare": True, "unique": False, "price": 2.2,
+            "confidence": "estimate", "affixes": lines, "runes": []}
+    shop = shopping_list({"request": {"budget": {"gear_tier": "endgame", "divines": 20}}, "gear": {"Jewel 1": item}},
+                         data, {"materials": MATERIALS}, {})
+    entry = shop["items"][0]
+    assert "market_ask" not in entry
+    assert "No finished-jewel ask has been sampled for this 1.0 crafted shape" in entry["note"]
+    assert "375" not in entry["note"]
 
 
 def test_a_melancholy_exposure_jewel_keeps_the_searchs_route_price(data) -> None:
