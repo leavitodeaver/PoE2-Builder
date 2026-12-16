@@ -39,6 +39,19 @@ from builder.ledger import model_entry
 from builder.search import support10  # (R10 GEMB1: 1.0 changes to existing supports)
 from builder.search import boss_hits, bosses
 
+def hand_chance(stats: dict, name: str) -> float:
+    """(FIXUP2, an UNDERCOUNT on every Attack) an ailment chance field (IgniteChanceOnHit, ShockChanceOnCrit, ...): PoB's
+    plain field where it fills it (a spell), else the mean over the hands that carry it. For an Attack PoB fills only
+    MainHand. / OffHand. <name> (real PoB POE2T30310, Perfect Strike: MainHand.IgniteChanceOnHit 93.2, the plain field
+    empty), so a plain read gave 0 (Glory from Ignites / Shocks: Ancestral Cry never pressed). Dual wielding alternates
+    the hands, one hit each (PoB's own alternation): their mean (MEDIUM)."""
+    plain = number(stats.get(name))
+    if plain > 0:
+        return plain
+    hands = [number(stats.get(f"{h}{name}")) for h in ("MainHand.", "OffHand.") if stats.get(f"{h}{name}") is not None]
+    return sum(hands) / len(hands) if hands else plain
+
+
 BOSS_POWER = 20  # "Unique monsters always have 20 Power" (https://poe2db.tw/us/Monster_Power)
 DAMAGE_TYPES = ("Physical", "Fire", "Cold", "Lightning", "Chaos")
 # PoB stats the models read (beyond the objective's own fields)
@@ -49,6 +62,8 @@ MODEL_FIELDS = sorted({
     *boss_hits.DOT_LENGTH_FIELDS,  # (POBAFIX2: es_dot's Bleed / Corrupted Blood lengths, recharge_wait)
     "EnergyShieldRegenRecovery", "EnergyShieldRecharge", "PresenceRadius", "MovementSpeedMod",
     "EnemyAilmentThreshold", "ShockChanceOnHit", "ShockChanceOnCrit", "IgniteChanceOnHit", "IgniteChanceOnCrit",
+    # (FIXUP2: an Attack's ailment chances live only in PoB's per-hand fields; hand_chance)
+    *(f"{h}{a}Chance{k}" for h in ("MainHand.", "OffHand.") for a in ("Ignite", "Shock", "Poison") for k in ("OnHit", "OnCrit")),
     "IgniteDPS", "IgniteDuration",  # (an Ignite's Energy share of the Ailment Threshold: ignite_energy_share, MECHB30)
     "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "HeavyStunBuildupAvg",
     "Darkness", "Str", "Dex", "Int", *(f"{t}CritAverage" for t in DAMAGE_TYPES), *(f"{t}HitAverage" for t in DAMAGE_TYPES),
@@ -1104,7 +1119,7 @@ def archon_sources(stats: dict, main_gems: set[str]) -> list[ArchonSource]:
                                     + boss_hits.recharge_text(stats, delay, land)))
     if "Arbiter's Ignition" in main_gems:
         crit = number(stats.get("CritChance")) / 100
-        chance = (number(stats.get("IgniteChanceOnHit")) * (1 - crit) + number(stats.get("IgniteChanceOnCrit")) * crit) / 100
+        chance = (hand_chance(stats, "IgniteChanceOnHit") * (1 - crit) + hand_chance(stats, "IgniteChanceOnCrit") * crit) / 100
         ignites = hits_per_second(stats) * min(chance, 1.0)
         if stats.get("_main_share") is not None:  # (MECHC45: the main skill's hits at its share of the fight)
             ignites *= max(0.0, min(1.0, number(stats["_main_share"])))
@@ -6272,8 +6287,8 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
                              f"Ailment Threshold, {share_words()}"
                              f"{energy_damage_words(premit, share, threshold_share(post_hit, threshold))}"
                              f"{'; ' + threshold_how if threshold_how else ''}; {k_how})" + row)
-    shock = (number(stats.get("ShockChanceOnHit")) * (1 - crit) + number(stats.get("ShockChanceOnCrit")) * crit) / 100
-    ignite = (number(stats.get("IgniteChanceOnHit")) * (1 - crit) + number(stats.get("IgniteChanceOnCrit")) * crit) / 100
+    shock = (hand_chance(stats, "ShockChanceOnHit") * (1 - crit) + hand_chance(stats, "ShockChanceOnCrit") * crit) / 100
+    ignite = (hand_chance(stats, "IgniteChanceOnHit") * (1 - crit) + hand_chance(stats, "IgniteChanceOnCrit") * crit) / 100
     hits = hits_per_second(stats)
     share, share_how = ignite_energy_share(stats)
     shocks, ignites = hits * min(shock, 1.0), hits * min(ignite, 1.0)
@@ -6549,8 +6564,8 @@ def hit_events(kind: str, stats: dict, summed: bool = False) -> float:
         return hits_per_second(stats)
     if kind == "ailment":
         crit = number(stats.get("CritChance")) / 100
-        shock = (number(stats.get("ShockChanceOnHit")) * (1 - crit) + number(stats.get("ShockChanceOnCrit")) * crit) / 100
-        ignite = (number(stats.get("IgniteChanceOnHit")) * (1 - crit) + number(stats.get("IgniteChanceOnCrit")) * crit) / 100
+        shock = (hand_chance(stats, "ShockChanceOnHit") * (1 - crit) + hand_chance(stats, "ShockChanceOnCrit") * crit) / 100
+        ignite = (hand_chance(stats, "IgniteChanceOnHit") * (1 - crit) + hand_chance(stats, "IgniteChanceOnCrit") * crit) / 100
         if summed:
             return hits_per_second(stats) * ailment_any(shock, ignite) + buildup_rate(stats, "Freeze")
         return hits_per_second(stats) * (min(shock, 1.0) + min(ignite, 1.0)) + buildup_rate(stats, "Freeze")
@@ -8698,8 +8713,8 @@ def thrill_shocked_share(skill: Skill, stats: dict, main: Skill | None) -> tuple
         return 0.0, ("; Thrill of the Kill needs the Culled target Shocked or Electrocuted (1.0 text): the supported skill "
                      "isn't the main skill, so its Shock chance isn't read (0, LOW)")
     crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
-    p = min(1.0, max(0.0, (number(stats.get("ShockChanceOnHit")) * (1 - crit)
-                           + number(stats.get("ShockChanceOnCrit")) * crit) / 100))
+    p = min(1.0, max(0.0, (hand_chance(stats, "ShockChanceOnHit") * (1 - crit)
+                           + hand_chance(stats, "ShockChanceOnCrit") * crit) / 100))
     return p, (f"; x {p:.0%}, the chance the Culled add is Shocked (1.0: 'on Culling a Shocked or Electrocuted target'; "
                f"the main skill's Shock chance a hit against the boss's threshold: a LOWER reading, an add's threshold "
                f"is lower and its earlier hits may have Shocked it; Electrocuting adds not counted)")
@@ -34879,7 +34894,7 @@ def glory_events(stats: dict, main: Skill | None) -> dict[str, float]:
     # Chayula's and Apocalypse's Glory were 0 on every Attack build; either hand's hits count)
     hit = {t: max(number(stats.get(f"{p}{t}HitAverage")) for p in ("", "MainHand.", "OffHand.")) > 0
            for t in DAMAGE_TYPES}
-    chance = lambda a: (number(stats.get(f"{a}ChanceOnHit")) * (1 - crit) + number(stats.get(f"{a}ChanceOnCrit")) * crit) / 100
+    chance = lambda a: (hand_chance(stats, f"{a}ChanceOnHit") * (1 - crit) + hand_chance(stats, f"{a}ChanceOnCrit") * crit) / 100
     poison = min(chance("Poison"), 1.0)  # (MECHC56, R51-3: a Chaos damage over time Debuff feeds Chayula)
     return {
         "attack hit": hits if main is not None and main.attack else 0.0,
@@ -43896,7 +43911,7 @@ def ignite_self_damage(texts: list[str], stats: dict) -> tuple[float, float, lis
     if per <= 0:
         return 0.0, 0.0, []
     crit = min(number(stats.get("CritChance")), 100.0) / 100
-    chance = (number(stats.get("IgniteChanceOnHit")) * (1 - crit) + number(stats.get("IgniteChanceOnCrit")) * crit) / 100
+    chance = (hand_chance(stats, "IgniteChanceOnHit") * (1 - crit) + hand_chance(stats, "IgniteChanceOnCrit") * crit) / 100
     ignites = hits_per_second(stats) * min(max(chance, 0.0), 1.0)
     taken = per * ignites
     return taken, ignites, [{
@@ -62132,8 +62147,8 @@ def burning_explode_model(texts: list[str], stats: dict, near: tuple[float, floa
     chance = min(chance, 100.0) / 100.0
     kills = max(number(stats.get("AddKillsPerSecond")), 0.0)
     crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
-    ignite = min(max((number(stats.get("IgniteChanceOnHit")) * (1 - crit)
-                      + number(stats.get("IgniteChanceOnCrit")) * crit) / 100, 0.0), 1.0)
+    ignite = min(max((hand_chance(stats, "IgniteChanceOnHit") * (1 - crit)
+                      + hand_chance(stats, "IgniteChanceOnCrit") * crit) / 100, 0.0), 1.0)
     close, share, near_how = near
     hit = 0.10 * max(add_life, 0.0) * (1 - min(fire_resist, 100.0) / 100)
     dps = close * ignite * chance * hit
