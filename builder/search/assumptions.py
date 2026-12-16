@@ -11158,7 +11158,8 @@ class Assumptions:
         echo_mods, echo_notes = models.repeat_echo_model([e["text"] for e in source_lines], main_types, forbidden, main)
         hand_mods, hand_notes = hand_mods + echo_mods, hand_notes + echo_notes
         parry_stun = (recovery_mod.parry_stun_of(build) if any(s.name == "Parry" for s in found)
-                      else (0.0, ""))  # (MECH-C: Heavy Stun from parrying, MECHC30)
+                      or mechr1.SWORD_PARRY_KEY in (getattr(build, "parried_seconds", None) or ({}, ""))[0]
+                      else (0.0, ""))  # (MECH-C: Heavy Stun from parrying, MECHC30; MECHR4: the dual-sword Parry too)
         refute_stun = (recovery_mod.refutation_stun_of(build) if any(s.name == "Refutation" for s in found)
                        else (0.0, ""))  # (MECH-C: Heavy Stun from Refutation's blocks, MECHC30)
         parried_s = (getattr(build, "parried_seconds", None) or ({}, ""))[0]  # (R10 MECHAB1, 1.0.0 line 1713)

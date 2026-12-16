@@ -19052,12 +19052,15 @@ class Conditions:
 
         greentusk = (parry_mechr1.greentusk_engage(self.build, self.main_skill, texts)
                      if any(parry_mechr1.GREENTUSK_ENGAGE.match(t.strip()) for t in texts) else ({}, ""))
-        if any(n in gem_types for n in models.PARRY_SKILLS) or any(PARRY_GRANT.search(t) for t in texts) or greentusk[0]:
+        sword_parry = parry_mechr1.sword_parry(self.build, texts)  # (MECHR4: 1.0's dual-sword Parry)
+        if (any(n in gem_types for n in models.PARRY_SKILLS) or any(PARRY_GRANT.search(t) for t in texts)
+                or greentusk[0] or sword_parry[0]):
             raw = self.build.call("activeSkills")
             found = [models.Skill.of(s) for s in raw["skills"] if not s.get("disabled")]
             from builder.search import recovery  # (MECH-C: Heavy Stun from parrying, MECHC30)
 
-            stun = recovery.parry_stun_of(self.build) if any(s.name == "Parry" for s in found) else (0.0, "")
+            stun = (recovery.parry_stun_of(self.build) if any(s.name == "Parry" for s in found) or sword_parry[0]
+                    else (0.0, ""))  # (MECHR4: the dual-sword Parry's parries Heavy Stun you as the buckler's do)
             refute = recovery.refutation_stun_of(self.build) if any(s.name == "Refutation" for s in found) else (0.0, "")
             payoff = 0.0  # (MECH87: a PARRIED_SETS main skill's own extra part, weighed by the plan as assumptions do)
             if self.main_skill in models.PARRIED_SETS and (group := self.build.main_group()):
@@ -19067,9 +19070,10 @@ class Conditions:
             self.build.parried_seconds = mecha2.parried_seconds(self.build)  # (R10 MECHAB1, 1.0.0 line 1713)
             # (MECHR4, an UNDERCOUNT before: the swords' / runes' / Greentusk's / Master at Arms' added Parried seconds)
             self.build.parried_seconds = parry_mechr1.with_parried_added(self.build.parried_seconds, texts)
-            if greentusk[0]:  # (MECHR4: its entries ride the Parried seconds every parry_plan caller passes)
-                self.build.parried_seconds = ({**self.build.parried_seconds[0], **greentusk[0]},
-                                              "; ".join(h for h in (self.build.parried_seconds[1], greentusk[1]) if h))
+            for extra in (greentusk, sword_parry):  # (MECHR4: they ride the Parried seconds every parry_plan caller passes)
+                if extra[0]:
+                    self.build.parried_seconds = ({**self.build.parried_seconds[0], **extra[0]},
+                                                  "; ".join(h for h in (self.build.parried_seconds[1], extra[1]) if h))
             stats["_parried_seconds"] = self.build.parried_seconds[0]
             stats["_parry_plan"] = self.parry_plan = models.parry_plan(
                 found, stats, "Attack" in main_types, eats, stun, refute, payoff,

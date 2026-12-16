@@ -32774,6 +32774,9 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
 
     engage_src = (gt_mechr1.GREENTUSK_ENGAGE_KEY in (stats.get("_parried_seconds") or {})
                   and any(s.name == "Engage" for s in skills))
+    sword_src = "Parry" not in names and gt_mechr1.SWORD_PARRY_KEY in (stats.get("_parried_seconds") or {})
+    if sword_src:  # (MECHR4: 1.0's dual-sword Parry, read as the buckler Parry; mechr1.sword_parry)
+        names = {**names, "Parry": None}
     if not names and not engage_src:
         return ParryPlan(0.0, 0.0, "")
     names = {**names, **({gt_mechr1.GREENTUSK_ENGAGE_KEY: None} if engage_src else {})}
@@ -32800,6 +32803,8 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
     # (R10 MECHAB1, 1.0.0 line 1713: each skill's Parried seconds from PoB with its duration modifiers, mecha2.parried_seconds;
     # PARRIED_SECONDS where none was read)
     lasts = {k: number(v) for k, v in (stats.get("_parried_seconds") or {}).items() if number(v) > 0}
+    if sword_src and gt_mechr1.SWORD_PARRY_KEY in lasts:
+        lasts["Parry"] = lasts[gt_mechr1.SWORD_PARRY_KEY]
     if "Parry" in names:  # the user (11 Nov): attack as often as possible, parry only the boss's telegraphed hits
         lasting = lasts.get("Parry", PARRIED_SECONDS)
         stunned = min(max(stun[0], 0.0), 1.0)  # (MECHC30: Heavy Stun from parrying, recovery.parry_heavy_stun)
@@ -32866,6 +32871,8 @@ def parry_sourced(skills: list[Skill], stats: dict | None = None) -> bool:
         return True
     from builder.search import mechr1
 
+    if mechr1.SWORD_PARRY_KEY in ((stats or {}).get("_parried_seconds") or {}):  # (MECHR4: 1.0's dual-sword Parry)
+        return True
     return (mechr1.GREENTUSK_ENGAGE_KEY in ((stats or {}).get("_parried_seconds") or {})
             and any(s.name == "Engage" for s in skills))
 

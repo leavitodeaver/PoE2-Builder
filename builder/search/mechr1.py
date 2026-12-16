@@ -1167,3 +1167,36 @@ def void_shade_seconds(build, row: dict | None) -> tuple[float, str]:
     parts = [f"PoB's {pob:.2f} s with the build's Skill Effect Duration" if pob > 0 and abs(pob - VOID_COPY_SECONDS) > 1e-6
              else "", f"x{scale:.2f} from {how}" if abs(scale - 1) > 1e-9 else ""]
     return seconds, ", ".join(p for p in parts if p)
+
+
+# --- Parry from two one-hand Swords (MECHR4; found on row 4, an UNDERCOUNT before: nothing read it) ----------------
+# 1.0 grants Parry to a character holding a One Hand Sword in each hand: CharacterMeleeSkills (overlay game-27404403,
+# Data/CharacterMeleeSkills.lua: One Hand Sword + One Hand Sword -> SkillGemPlayerDefaultSwordSword and
+# SkillGemParrySword); KW 473 Parry: "granted by Bucklers, Targes and dual wielded Swords". Its skill ParrySwordPlayer
+# (ActiveSkills parry_sword: "Ready your Sword to parry the next Hit ...") has the buckler Parry's stats (the same
+# GrantedEffectStatSets implicit / constant stats, base_skill_applies_parry, cast time 1000, game 27404403). PoB's 1.0
+# overlay has no such skill (no ParrySwordPlayer in Data/Skills or Gems), so the parry plan never saw a dual-sword
+# Parry: every Gladiator's Prowess build (DualWieldOnly, swords) and every dual-sword Engage / Bloodied Blade build read 0%
+# Parried (checked: git grep ParrySword / parry_sword / "dual wielded Swords" on builder, engine, ledger and every open
+# lane tip, 16 Dec; real PoB POE2T30121: Prowess with two swords and an added Parry group read "no Parry"). Read here as
+# the buckler Parry for the plan: SWORD_PARRY_KEY in build.parried_seconds (Parried's 2 s base with the build's added
+# seconds and increased Parried Debuff Duration, models.raised_parried_base), parry_plan treating it as "Parry" when no
+# Parry skill is in the build. Not read: its retaliation sweep's damage (PoB has no skill to rate; an UNDERCOUNT), the
+# dagger / two-hand sword Parry skills (ParryDaggerPlayer, ParrySwordTwoHandPlayer exist in GrantedEffects but nothing in
+# CharacterMeleeSkills grants them: UNVERIFIED how they're granted, not counted). 1.0 only; Weapon 1 / Weapon 2 (the
+# active set; the swap set not read).
+SWORD_PARRY_KEY = "Parry (dual Swords)"
+
+
+def sword_parry(build, texts) -> tuple[dict, str]:
+    """({SWORD_PARRY_KEY: Parried seconds}, how) with a One Hand Sword in both hands under 1.0; ({}, "") otherwise."""
+    from builder.search import models
+
+    if not rules10.on():
+        return {}, ""
+    equipped = getattr(build, "equipped", None) or {}
+    types = [str(getattr(equipped.get(slot), "type", "") or "") for slot in ("Weapon 1", "Weapon 2")]
+    if types != ["One Hand Sword", "One Hand Sword"]:
+        return {}, ""
+    seconds = models.raised_parried_base(list(texts or ()))[0]
+    return {SWORD_PARRY_KEY: seconds}, f"two One Hand Swords grant Parry (1.0 CharacterMeleeSkills): Parried {seconds:g} s"

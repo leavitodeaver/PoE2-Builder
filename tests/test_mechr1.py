@@ -989,3 +989,30 @@ def test_void_illusion_shade_stands_its_own_seconds(monkeypatch):
     longer = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True, copy=(4.0, "x"))[0]
     never = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True, copy=(math.inf, "inf"))
     assert base < longer < never[0] and never[0] == pytest.approx(100.0 / 4.0) and "never expiring" in never[2][-1]["basis"]
+
+
+def test_two_one_hand_swords_grant_parry_to_the_parry_plan(monkeypatch):
+    """(MECHR4, found on row 4, an UNDERCOUNT before) 1.0's CharacterMeleeSkills grants Parry to two One Hand Swords;
+    PoB's overlay has no such skill, so the plan read none. mechr1.sword_parry puts it in the Parried seconds and
+    parry_plan reads it as the buckler Parry when no Parry skill is in the build."""
+    from types import SimpleNamespace
+
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    sword = SimpleNamespace(type="One Hand Sword")
+    two = SimpleNamespace(equipped={"Weapon 1": sword, "Weapon 2": sword})
+    got, how = mechr1.sword_parry(two, ["Parried Debuff lasts for an additional +1 second"])
+    assert got == {mechr1.SWORD_PARRY_KEY: 3.0} and "One Hand Swords" in how
+    assert mechr1.sword_parry(SimpleNamespace(equipped={"Weapon 1": sword}), [])[0] == {}
+    assert mechr1.sword_parry(SimpleNamespace(equipped={"Weapon 1": sword, "Weapon 2": SimpleNamespace(type="Dagger")}),
+                              [])[0] == {}
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert mechr1.sword_parry(two, [])[0] == {}
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    strike = models.Skill("Test Strike", 1, attack=True)
+    stats = {"Speed": 1.0, "HitChance": 100, "_parried_seconds": {mechr1.SWORD_PARRY_KEY: 3.0}}
+    plan = models.parry_plan([strike], stats, True)
+    assert plan.box > 0 and "Parry the boss's telegraphed hits" in plan.how and "Parried 3 s" in plan.how
+    assert models.parry_sourced([strike], stats) and not models.parry_sourced([strike], {})
+    assert models.parry_plan([strike], {"Speed": 1.0, "HitChance": 100}, True).box == 0.0

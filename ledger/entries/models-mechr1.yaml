@@ -502,3 +502,25 @@
     16 Dec; poe2db not fetched: UNVERIFIED there). Test: test_mechr1 test_void_illusion_shade_stands_its_own_seconds.
   sources: ["builder/search/mechr1.py (void_shade_seconds)", "builder/search/models.py (void_illusion_model copy=)", "builder/search/assumptions.py (void_illusion)"]
   status: proposed
+
+- id: model-mechr4-dual-sword-parry
+  title: "1.0: two One Hand Swords grant Parry (CharacterMeleeSkills; PoB's overlay has no sword Parry skill): read as the buckler Parry in the parry plan"
+  kind: model
+  model: parry_plan
+  stats: []
+  skill: [Parry]
+  confidence: MEDIUM
+  notes: >-
+    Overlay game-27404403 Data/CharacterMeleeSkills.lua: One Hand Sword + One Hand Sword grant SkillGemParrySword
+    (ParrySwordPlayer, ActiveSkills parry_sword: the buckler Parry's stats in GrantedEffectStatSets, cast time 1000);
+    KW 473: Parry is granted by "dual wielded Swords". PoB's overlay has no such skill, so the parry plan read 0%
+    Parried for every dual-sword build (Gladiator's Prowess is DualWieldOnly with swords; Engage / Bloodied Blade too).
+    mechr1.sword_parry (Weapon 1 and Weapon 2 both One Hand Swords, build.equipped) puts its Parried seconds
+    (models.raised_parried_base) into build.parried_seconds; models.parry_plan reads it as "Parry" when no Parry skill
+    is in the build, with the build's Heavy Stun from parrying (recovery.parry_stun_of). Not read: its retaliation's
+    damage (no PoB skill to rate: an UNDERCOUNT), the dagger / two-hand sword Parry skills (in GrantedEffects, granted
+    by nothing in CharacterMeleeSkills: UNVERIFIED), the weapon-swap set. Checked unread: git grep ParrySword /
+    parry_sword / "dual wielded Swords" on builder / engine / ledger / every open lane tip, 16 Dec; real PoB POE2T30121.
+    Test: test_mechr1 test_two_one_hand_swords_grant_parry_to_the_parry_plan.
+  sources: ["builder/search/mechr1.py (sword_parry)", "builder/search/models.py (parry_plan, parry_sourced)", "builder/search/conditions.py (parried_seconds)"]
+  status: proposed
