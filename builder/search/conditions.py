@@ -17422,7 +17422,7 @@ class Conditions:
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
         if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
-        supply, made = self._infusion_supply(lines)
+        supply, made = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         elements = {e for each in consumers.values() for e in each}
         have = sum(supply[e] for e in elements) + supply["Any"]
         self._infusion_own = min(1.0, number(supply.get("_self")) / have) if have > 0 else 0.0  # (RAMP5: Verisium's share)
@@ -17466,7 +17466,7 @@ class Conditions:
         if uses.get(EMBER_FUSILLADE, 0.0) > 0:
             uses[EMBER_FUSILLADE] = self._fusillades(uses[EMBER_FUSILLADE])[0]
         keep = infusion_keep([line["text"] for line in lines], getattr(self.build, "archon_losses", None))[0]
-        supply, _ = self._infusion_supply(lines)
+        supply, _ = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         left = {e: number(supply.get(e)) for e in ("Fire", "Cold", "Lightning")}
         short, parts = 0.0, []
         for n in sorted(consumers, key=lambda x: (len(consumers[x]), x)):
@@ -17541,7 +17541,7 @@ class Conditions:
         sustain = ""
         if INCINERATE in uses:  # (COV76, RESEARCH101 R101-78: its 'on use' re-runs once each sustain step, not each cast)
             uses[INCINERATE], sustain = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())
-        supply, made = self._infusion_supply(lines)
+        supply, made = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         have = supply["Fire"] + supply["Any"]
         total = sum(uses.values())
         for name in sorted(names & set(INFUSED_MAKERS)):

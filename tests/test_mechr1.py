@@ -1344,3 +1344,16 @@ def test_the_dual_sword_parry_sweep_has_its_own_level_from_the_character_level()
     assert hit == pytest.approx(1160.0) and "the sweep at level 20, the character level's" in how
     assert mechr1.sword_parry_hit(1000.0, 20, 20)[0] == pytest.approx(mechr1.sword_parry_hit(1000.0, 20)[0])
     assert "sword_parry_level(" in inspect.getsource(assumptions.parry_retaliation)
+
+
+def test_living_bombs_fire_infusions_count_in_every_conditions_infusion_reader():
+    """(MECHR7, the manager 16 Dec 13:12 row 4; an UNDERCOUNT before) _infusion_consumed, verisium_shortfall and the
+    Ignited Ground reader called _infusion_supply without bomb=True: c269800e6 added the flag off to keep the old
+    behaviour, no reason given; Assumptions.infusion_share counts Living Bomb. Every reader now counts it."""
+    import inspect
+
+    from builder.search import conditions
+
+    src = inspect.getsource(conditions.Conditions)
+    assert "self._infusion_supply(lines)" not in src
+    assert src.count("self._infusion_supply(lines, bomb=True)") >= 6
