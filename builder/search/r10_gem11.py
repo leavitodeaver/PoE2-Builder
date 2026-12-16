@@ -88,18 +88,28 @@ def sitting_duck_10(build: object) -> tuple[list[dict], list[dict]]:
     if not on_main:
         return [], [{"label": "Sitting Duck: Pinned targets take increased Physical damage*", "value": "+0",
                      "basis": "Supports no main skill" + side, "confidence": "MEDIUM"}]
-    return [raw_mod("PhysicalDamageTaken", "INC", value, tag=SITTING_DUCK_TAG, enemy=True,
+    # (R10 GEM12) only the boss's Pins made by the supported skill: the Pinned box also counts Pins from Thorns' and the
+    # other groups' buildup, so the line is scaled by the main skill's own share of the Pin bar's fill (conditions'
+    # build.pin_own_part, the Rusted Spikes reading); before the first conditions round (no share yet) the box is off,
+    # so the full value there counts nothing
+    part, part_how = getattr(build, "pin_own_part", None) or (1.0, "")
+    part = min(max(number(part), 0.0), 1.0)
+    credited = value * part
+    if credited <= 0:
+        return [], [{"label": "Sitting Duck: Pinned targets take increased Physical damage*", "value": "+0",
+                     "basis": f"{', '.join(sorted(on_main))}: its hits make none of the boss's Pins ({part_how})" + side,
+                     "confidence": "MEDIUM"}]
+    own = (f"; x{part:.2f}: only Pins made by the supported skill count ({part_how}; Pins credited by share of the "
+           "fill, MEDIUM-LOW)") if part_how and part < 1 else ""
+    return [raw_mod("PhysicalDamageTaken", "INC", credited, tag=SITTING_DUCK_TAG, enemy=True,
                     enemy_condition="Pinned")], [{
         "label": "Sitting Duck: Pinned targets take increased Physical damage*",
-        "value": f"+{value:g}% Physical damage taken while the boss is Pinned",
+        "value": f"+{credited:.3g}% Physical damage taken while the boss is Pinned",
         "basis": (f"{', '.join(sorted(on_main))}: the boss takes {value:g}% increased Physical damage while Pinned "
                   "(pinned_enemies_have_physical_damage_taken_+%, the 1.0 data; PoB maps nothing to it), every "
-                  "Physical hit of the build, at the share of the fight the boss is Pinned by the main skill's Pins "
-                  "(the conditions resolver's Pinned box)" + side + ". NOTE: this line also makes the resolver "
-                  "weigh the boss's Pinned box, whose PoB effects (it cannot Evade; Immobilised; Stunned "
-                  "recently) then count too; without a line naming Pinned they count nowhere (POE2T29405, Rapid "
-                  "Shot: x1.67 from the box alone): routed to the conditions' owner, so part of the gain seen with "
-                  "Sitting Duck is Pinning's"),
-        "confidence": "MEDIUM (the Pinned share is the main skill's buildup model's)",
+                  "Physical hit of the build, at the share of the fight the boss is Pinned (the conditions resolver's "
+                  "Pinned box, from the build's own Pin buildup; Sitting Duck's line doesn't turn it on: POE2T29406 / "
+                  "29410)" + own + side),
+        "confidence": "MEDIUM (the Pinned share is the build's buildup model's)",
         "play": ("Sitting Duck: Pin the boss with the supported skill; while it is Pinned all your Physical damage "
                  f"hits {value:g}% harder. Without Pins: +0")}]

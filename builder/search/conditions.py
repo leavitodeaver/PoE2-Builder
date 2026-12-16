@@ -19685,6 +19685,12 @@ class Conditions:
         all_pin = own_pin + models.thorns_fill(stats, "Pin") + models.others_fill(stats, "Pin")
         self.build.pin_rate = ((models.buildup_rate(stats, "Pin") * own_pin / all_pin) if all_pin > 0 else 0.0,
                                "the main skill's own Pins of the boss")
+        # (R10 GEM12, for r10_gem11.sitting_duck_10: "targets Pinned by Supported Skills") the main skill's own share of
+        # the Pin bar's fill (its hits beside Thorns and the other groups), so a main-skill-only Pinned effect is
+        # credited only that share of the Pinned box (the Rusted Spikes reading above: models.saitha_aggravation)
+        self.build.pin_own_part = (own_pin / all_pin if all_pin > 0 else 0.0,
+                                   f"the main skill's hits fill {own_pin / all_pin:.0%} of the Pin bar" if all_pin > 0
+                                   else "nothing fills the boss's Pin bar")
         # (MECH90, for models.saitha_ignite_mods: the share of the fight the boss is Cursed / Pinned, from the boxes' own
         # models: a box found with no share is up all fight, one not found 0)
         self.build.enemy_shares = {
