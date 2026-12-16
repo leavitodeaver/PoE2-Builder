@@ -240,3 +240,10 @@ def test_light_supports_seeds_an_empty_granted_meta_first(monkeypatch):
     calls.clear()
     inner.light_supports(search, [])
     assert calls == ["light"]
+
+
+def test_a_group_pressed_zero_times_is_not_ranked_as_damage():
+    g = StandIn()
+    g.build.objective.press_scales = {"Raise Shield": 0.0, "Sandblast": 0.448}
+    assert g.light_role(group(1, "Raise Shield", full=True)) == roles.DEFENCE  # (in Full DPS at 0 presses)
+    assert g.light_role(group(2, "Sandblast", full=True)) == roles.DAMAGE

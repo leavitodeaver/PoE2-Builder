@@ -2160,7 +2160,13 @@ class Gems:
         if not roles_mod.ROLES_ON:
             return None
         found = roles_mod.group_roles(group, self._role_gems())
-        if group.get("fullDPS") and (roles_mod.DAMAGE in found or roles_mod.TRIGGER in found):
+        # (POE2T28906: Sword Slash sat in Full DPS pressed 0 times, "no source, 0", so its what-ifs read 0: a group whose
+        # pressed skills the press model scales all to 0 isn't counted, and goes to its next role)
+        scales = getattr(getattr(self.build, "objective", None), "press_scales", None) or {}
+        actives = [g["name"] for g in group.get("gems") or () if not g.get("support")]
+        pressed = [scales[n] for n in actives if n in scales]
+        counted = not pressed or any(float(v or 0) > 0 for v in pressed)
+        if group.get("fullDPS") and counted and (roles_mod.DAMAGE in found or roles_mod.TRIGGER in found):
             return roles_mod.DAMAGE
         if roles_mod.DEFENCE in found:
             return roles_mod.DEFENCE
