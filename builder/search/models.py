@@ -3088,32 +3088,58 @@ def _summed(pattern: re.Pattern, texts: list[str], signed: bool = False) -> floa
     return total
 
 
+# (PBEXPORT8; PBEXPORT7's routed find, a possible UNDERCOUNT) 1.0 adds a source: the support gems Puppet Master I / II
+# ("Supports Persistent Buff Skills, granting you a chance to gain a Puppet Master stack when one of your Minions is
+# Revived while the Supported Skill is active": PUPPET_REVIVE_STAT 30 / 50, the overlay's sup_int.lua, game 27404403).
+# Revives a second = your Persistent minions Killed a second (minion_deaths: the build's own sources, capped by their
+# revival; a Killed Reviving minion comes back once a death in the steady state), each at the support's Surpassing
+# Chance; two supported buffs add their chances (MEDIUM: one roll each). No death source: 0 (never a flat rate).
+PUPPET_REVIVE_STAT = "support_puppet_master_surpassing_chance_%_to_gain_1_puppeteer_stack_when_one_of_your_minions_is_revived"
+
+
 def puppet_master_model(skills: list[Skill], texts: list[str],
-                        extra: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+                        extra: dict[str, float] | None = None, revive_chance: float = 0.0,
+                        revives: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Puppet Master: the minions' Skill Speed at the stacks the build's Commands keep up; `extra` as
-    command_uses' (MECHB114: Mad Flight's presses)."""
+    command_uses' (MECHB114: Mad Flight's presses). (PBEXPORT8, 1.0) `revive_chance` the supports' summed % a Revive,
+    `revives` (Revives a second, how): minion_deaths'."""
     chance = _summed(PUPPET_CHANCE, texts)
-    if chance <= 0:
+    if chance <= 0 and revive_chance <= 0:
         return [], []
-    uses, parts = command_uses(skills, extra)
-    label = "Puppet Master (stacks from your Commands)"
-    if uses <= 0:
-        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
-                     "basis": f"{chance:g}% Surpassing Chance a Command, but no minion here has a Command this model "
-                              "maps (djinns, Mad Flight (its Hits: mad_flight_model), Packleader, Corpse Beetle, a Companion's Command aren't mapped: "
-                              "a GAP): 0, not a flat guess"}]
+    uses, parts = command_uses(skills, extra) if chance > 0 else (0.0, [])
+    revive_rate, revive_how = (max(0.0, number(revives[0])), revives[1]) if revive_chance > 0 else (0.0, "")
+    label = "Puppet Master (stacks from your Commands)" if revive_chance <= 0 else "Puppet Master (stacks)"
+    gain = uses * chance / 100 + revive_rate * revive_chance / 100
+    if gain <= 0:
+        why = []
+        if chance > 0:
+            why.append(f"{chance:g}% Surpassing Chance a Command, but no minion here has a Command this model maps "
+                       "(djinns, Mad Flight (its Hits: mad_flight_model), Packleader, Corpse Beetle, a Companion's Command "
+                       "aren't mapped: a GAP)")
+        if revive_chance > 0:
+            why.append(f"{revive_chance:g}% a Revive (Puppet Master support, 1.0), but no minion of yours is Killed "
+                       f"({revive_how or 'no source'})")
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "basis": "; ".join(why) + ": 0, not a flat guess"}]
     most = PUPPET_STACKS + _summed(PUPPET_MAX, texts)
     duration = PUPPET_SECONDS * max(0.0, 1 + _summed(PUPPET_DURATION, texts, True) / 100)
     effect = max(0.0, 1 + _summed(PUPPET_EFFECT, texts, True) / 100)
-    stacks = min(most, uses * chance / 100 * duration)
+    stacks = min(most, gain * duration)
     speed = PUPPET_SKILL_SPEED * stacks * effect
-    basis = (f"{uses:.3f} Command uses/s ({', '.join(parts)}: each minion's cooldown over your Cooldown Recovery, a press "
-             f"going to a ready minion of the kind, R102-8, MEDIUM) x {chance:g}% Surpassing Chance x {duration:g} s a "
-             f"stack: {stacks:.2f} of {most:g} stacks held on average; x {PUPPET_SKILL_SPEED:g}% Skill Speed x "
-             f"{effect:.2f} effect = Minions have {speed:.1f}% increased Skill Speed. Not counted: the Commands' own 10% "
-             "Skill Speed and minion damage a stack, movement, presses lost while minions are fallen (labelled)")
+    sources = []
+    if uses > 0:
+        sources.append(f"{uses:.3f} Command uses/s ({', '.join(parts)}: each minion's cooldown over your Cooldown "
+                       f"Recovery, a press going to a ready minion of the kind, R102-8, MEDIUM) x {chance:g}% Surpassing "
+                       "Chance")
+    if revive_rate > 0:
+        sources.append(f"{revive_rate:.3f} Revives/s ({revive_how}) x {revive_chance:g}% (the Puppet Master support, 1.0)")
+    basis = (f"{' + '.join(sources)} = {gain:.3f} stacks/s x {duration:g} s a stack: {stacks:.2f} of {most:g} stacks "
+             f"held on average; x {PUPPET_SKILL_SPEED:g}% Skill Speed x {effect:.2f} effect = Minions have {speed:.1f}% "
+             "increased Skill Speed. Not counted: the Commands' own 10% Skill Speed and minion damage a stack, movement, "
+             "presses lost while minions are fallen (labelled)")
+    feeds = (["press your Commands on cooldown"] if uses > 0 else []) + (
+        ["let your minions be Killed and Revive (the build's death sources)"] if revive_rate > 0 else [])
     note = {"label": label, "value": round(speed, 2), "basis": basis, "confidence": "MEDIUM",
-            "play": (f"Press your Commands on cooldown to keep Puppet Master up: with it {stacks:.1f} stacks (+{speed:.1f}% "
+            "play": (f"To keep Puppet Master up, {' and '.join(feeds)}: with it {stacks:.1f} stacks (+{speed:.1f}% "
                      f"minion Skill Speed), without it 0")}
     return ([line("Minions have 1% increased Skill Speed", speed)] if speed > 0 else []), [note]
 
@@ -14079,7 +14105,16 @@ def elemental_discharge_model(element_hits: dict[str, float], spell_hits: float,
 # presets carry no add Life (MECH-D's bosses.py) and nothing publishes the adds' Pin share yet: until both exist the model
 # gives 0 with the reason, never a flat guess (CLAUDE.md). Not wired: no number moves.
 SHRAPNEL_SKILL = "Bone Shrapnel"
-SHRAPNEL_PERCENT = 25.0  # (TriggeredBoneShrapnelPlayer's constant stat)
+SHRAPNEL_PERCENT = 25.0  # (TriggeredBoneShrapnelPlayer's constant stat; 0.5)
+# (PBEXPORT8; PBEXPORT7's routed find) 1.0's files (game 27404403) dropped the stat: Stats holds no
+# support_bone_shrapnel_physical_damage_equal_to_%_monster_life any more, TriggeredBoneShrapnelPlayer keeps only its 2 m
+# radius and triggered_by_bone_shrapnel_support_% 100 (no per-level damage), while ActiveSkills' text still reads
+# "Deal Physical Area Damage based off of the maximum Life of the Pinned target slain" (checked: Stats ids holding
+# "shrapnel", every GrantedEffectStatSets / Mods user of them, the skill's .csd: radius only, in 0.5 too; the 1.0.0
+# notes name Bone Shrapnel only for costs (line 874) and a text fix (1165)). Under the 1.0 rules the percentage is
+# unknown: the model gives 0 with that reason (never 0.5's 25% as a stand-in; RESEARCH: the 1.0 % from poe2db or
+# a clip). Not wired past the reasons either way (add Life / Pin share), so no number moves.
+SHRAPNEL_PERCENT_10 = None
 
 
 def bone_shrapnel_model(kills: float, add_life: float | None, pinned: float | None, near: float | None,
@@ -14089,19 +14124,22 @@ def bone_shrapnel_model(kills: float, add_life: float | None, pinned: float | No
     `pinned`: the share of them Pinned when they die; `near`: the share within 2 m of the boss; `hit_scale`: the
     explosion's hit on the boss per point of base Physical damage."""
     label, conf = f"{SHRAPNEL_SKILL}*", "LOW"
+    percent = SHRAPNEL_PERCENT_10 if rules10.on() else SHRAPNEL_PERCENT  # (PBEXPORT8: None under 1.0)
     missing = [why for value, why in ((add_life, "the boss preset has no add Life (MECH-D's bosses.py)"),
                                       (pinned, "no Pin share on the adds is published (MECH-A)"),
-                                      (near, "how often a slain add is within 2 m of the boss isn't set (fight-decided)"))
+                                      (near, "how often a slain add is within 2 m of the boss isn't set (fight-decided)"),
+                                      (percent, "1.0's files carry no Life percentage for the explosion "
+                                                "(SHRAPNEL_PERCENT_10)"))
                if value is None]
     if kills <= 0 or missing:
         why = "; ".join(missing) if kills > 0 else "no killable adds in this fight (the boss itself dies once)"
         return 0.0, [{"label": label, "value": "0", "basis": f"{SHRAPNEL_SKILL}: {why}" + (f"; {how}" if how else ""),
                       "confidence": conf}]
-    hit = SHRAPNEL_PERCENT / 100 * max(add_life, 0.0) * max(hit_scale, 0.0)
+    hit = percent / 100 * max(add_life, 0.0) * max(hit_scale, 0.0)
     rate = kills * min(1.0, max(0.0, pinned)) * min(1.0, max(0.0, near))
     dps = rate * hit
     basis = (f"{kills:.3f} adds killed/s x {pinned:.0%} Pinned when they die x {near:.0%} within 2 m of the boss = "
-             f"{rate:.3f} explosions/s x {SHRAPNEL_PERCENT:g}% of an add's {add_life:,.0f} Life x{hit_scale:.2f} (the "
+             f"{rate:.3f} explosions/s x {percent:g}% of an add's {add_life:,.0f} Life x{hit_scale:.2f} (the "
              f"build's scaling and the boss's mitigation) = {hit:,.0f}" + (f"; {how}" if how else ""))
     play = (f"Pin the adds and kill them next to the boss (without it: 0; with it: {dps:,.0f} DPS)")
     return dps, [{"label": label, "value": f"{dps:,.0f} DPS", "basis": basis, "confidence": conf, "play": play}]
@@ -38474,7 +38512,8 @@ LL_LIMIT = ("base_number_of_living_lightning_allowed", 5.0)
 # is the level-1 row's 0.2 s, MEDIUM. No other player skill PoB scores has a level-1-only cooldown or limit (checked,
 # MECHB43: game 26650308 GrantedEffectsPerLevel, every field of every effect, level 1 against level 20 (or its top level):
 # only this one and a monster's, MDExpeditionHermitSpiderFireball; GrantedEffectStatSetsPerLevel, every additional,
-# float, implicit stat and flag, crit and multiplier: Soulbreaker's 11% crit (no PoB skill data: PoB scores it 0), Demon
+# float, implicit stat and flag, crit and multiplier: Soulbreaker's 11% crit (no PoB skill data in 0.5; 1.0's overlay has TriggeredSoulbreakerPlayer, whose one damage stat,
+# support_soulbreaker_%_enemy_energy_shield_dealt_as_chaos_damage 10, PoB maps nowhere: still 0, PBEXPORT8), Demon
 # Magus's triggered_by_meta_minion flag and the unused "[DNT-UNUSED] Shadow Thief Slash" (neither in PoB), the curses' and
 # Thunderstorm's target-level caps (rising per level, none from 18: MECH33's and GEM15's notes); PoB's Data/Skills: MECHB42's
 # SingleLevelSkill scan, the same one. Second source: poe2db Living_Lightning_II "Cooldown Time: 0.20 s (8 Times)" and
@@ -58374,6 +58413,74 @@ def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_rad
                   "play": (f"Bleed the boss with another skill and hit it with the Haemocrystals skill: each hit Consumes "
                            f"the Bleeding into {HAEMO_PER_CONSUME:g} crystals around it. Without another Bleed +0; with "
                            f"this build's +{dps:,.1f} DPS (all crystals on the boss: +{every:,.1f})")}]
+
+
+# 1.0 (PBEXPORT8; PBEXPORT7's routed find; 1.0.0 line 1261: "No longer causes Supported Skills to consume Bleeding, and
+# Triggers the Skill which creates the crystals when hitting a bleeding enemy instead"). The 1.0 files (game 27404403):
+# SupportHaemocrystalsPlayer trigger_haemocrystals_on_hit_vs_bleeding_enemy (consume_bleed_to_create_X_haemocrystals and
+# the 20-crystal support cap gone); TriggeredHaemocrystalsPlayer: Cooldown 0.5 s, 1 stored use (GrantedEffectsPerLevel),
+# base_number_of_projectiles 4 (Fragments), active_skill_base_area_of_effect_radius 20 (2 m; 0.5: 1 m),
+# base_skill_detonation_time 1500, skill_fragment_min / max_firing_distance 2 / 25 (0.2-2.5 m),
+# active_skill_global_maximum_fragments_limit 20, support_haemocrystals_physical_damage_equal_to_%_of_remaining_bleed_
+# damage 8 (unchanged). So: triggers a second = the supported hits on the Bleeding boss through the 0.5 s Cooldown
+# (cooldown_trigger_rate; the build's Cooldown Recovery not read: lower), 4 Fragments each, those landing within 2 m x
+# your Area + the boss's radius of it inside the 2.5 m throw (uniform by area, as 0.5's), each 8% of the Bleed's
+# REMAINING damage. Nothing Consumes the Bleed now, so the remaining at a trigger is that of a Bleed another skill keeps
+# re-applying: HAEMO_REMAINING_SHARE_10 of its duration (half: a Bleed's age taken uniform over its duration, MEDIUM-LOW,
+# RE-CHECK at 1.0: r10/recheck/PBEXPORT8.md); a row gives the fresh-Bleed reading (the whole duration). The 20-Fragment
+# limit binds only past 13 triggers a second (x 4 x 1.5 s): not at the 0.5 s Cooldown. The 0.5 model above stays for
+# POE2_RULES=0.5.
+HAEMO_COOLDOWN_10 = 0.5
+HAEMO_PER_TRIGGER_10 = 4.0
+HAEMO_EXPLOSION_RADIUS_10 = 2.0
+HAEMO_SCATTER_RADIUS_10 = 2.5
+HAEMO_REMAINING_SHARE_10 = 0.5
+
+
+def haemocrystals_model_10(hits: float, duration: float, bleed_dps: float, boss_radius: float,
+                           forbidden: set[str] = frozenset(), *, scale: float = 1.0, area_inc: float = 0.0,
+                           area_more: float = 0.0, armour: float = 0.0, scale_how: str = "",
+                           cooldown_recovery: float = 1.0) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for 1.0's Haemocrystals (the note above); the arguments as haemocrystals_model's."""
+    if HAEMO_ENTRY in forbidden:
+        return 0.0, []
+    label = f"{HAEMOCRYSTALS}: crystals Triggered by hitting the Bleeding boss*"
+    if hits <= 0 or bleed_dps <= 0 or duration <= 0:
+        return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM", "entry": HAEMO_ENTRY,
+                      "basis": "1.0: the crystals Trigger on hitting a Bleeding enemy, and the supported skill can't "
+                               "Bleed it itself: another skill's Bleeding is needed (none counted here) and a hit"}]
+    cooldown = HAEMO_COOLDOWN_10 / max(cooldown_recovery, 1e-9)
+    triggers = cooldown_trigger_rate(hits, 1.0, cooldown)
+    area = max(1 + area_inc / 100, 0.0) * max(1 + area_more / 100, 0.0)
+    radius = HAEMO_EXPLOSION_RADIUS_10 * math.sqrt(area)
+    reach = min(1.0, ((radius + max(boss_radius, 0.0)) / HAEMO_SCATTER_RADIUS_10) ** 2)
+
+    def each_after_armour(raw: float) -> float:
+        cut = min(armour / (armour + 10 * raw), HAEMO_ARMOUR_CAP) if armour > 0 and raw > 0 else 0.0
+        return raw * (1 - cut)
+
+    remaining = duration * HAEMO_REMAINING_SHARE_10
+    raw = HAEMO_PCT / 100 * bleed_dps * remaining * max(scale, 0.0)
+    each = each_after_armour(raw)
+    dps = triggers * HAEMO_PER_TRIGGER_10 * reach * each
+    fresh = triggers * HAEMO_PER_TRIGGER_10 * reach * each_after_armour(HAEMO_PCT / 100 * bleed_dps * duration
+                                                                         * max(scale, 0.0))
+    unarmoured = triggers * HAEMO_PER_TRIGGER_10 * reach * raw
+    basis = (f"1.0: {triggers:.2f} Triggers a second ({hits:.2f} supported hits a second on the Bleeding boss, at most one "
+             f"per {cooldown:.2f} s Cooldown) x {HAEMO_PER_TRIGGER_10:g} Fragments x {reach:.0%} landing within reach of "
+             f"the boss ({radius:.2f} m: the {HAEMO_EXPLOSION_RADIUS_10:g} m radius x your Area of Effect, + its "
+             f"{boss_radius:.1f} m, inside the {HAEMO_SCATTER_RADIUS_10:g} m throw) x {HAEMO_PCT:g}% of the Bleed's "
+             f"remaining damage ({bleed_dps:,.0f} a second x {remaining:.2f} s: half its {duration:.2f} s, the Bleed "
+             f"kept up by another skill and its age taken uniform, MEDIUM-LOW, RE-CHECK) x{scale:.2f} from your "
+             f"modifiers ({scale_how or 'none read'}), less the boss's {armour:,.0f} Armour = {each:,.0f} each. Rows: a "
+             f"fresh Bleed at every Trigger (its whole duration) +{fresh:,.1f} DPS; without the boss's Armour "
+             f"+{unarmoured:,.1f}. Not counted: Aggravated Bleeding's +2; the build's Cooldown Recovery on the 0.5 s "
+             "(lower)")
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": HAEMO_ENTRY,
+                  "basis": basis,
+                  "play": (f"Bleed the boss with another skill and hit it with the Haemocrystals skill: a hit on the "
+                           f"Bleeding boss Triggers {HAEMO_PER_TRIGGER_10:g} crystals, once per {cooldown:.2f} s. "
+                           f"Without another Bleed +0; with this build's +{dps:,.1f} DPS")}]
 
 
 # A charge of ONE of several kinds (COV74; found re-reading COV12's uniques-charge-on-kill by meaning: an OVERCOUNT).

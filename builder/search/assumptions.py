@@ -6294,7 +6294,8 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
     if hc_config.get("conditionEnemyArmourBroken"):
         hc_broken = models.number(hc_config.get("multiplierArmourBreak"))
         hc_armour = max(hc_armour - hc_broken, 0.0) if hc_broken >= 1 else 0.0
-    return models.haemocrystals_model(
+    # (PBEXPORT8, 1.0.0 line 1261: Triggered on hitting a Bleeding enemy, no Consume; models.haemocrystals_model_10)
+    return (models.haemocrystals_model_10 if rules10.on() else models.haemocrystals_model)(
         hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden, scale=hc_scale,
         area_inc=models.number(got.get("ModSum:INC:AreaOfEffect")) + r10_models10.fragment_area_inc(models.HAEMOCRYSTALS,
                                                                                                    hc_frag), area_more=models.number(got.get("ModSum:MORE:AreaOfEffect")),
@@ -13560,8 +13561,14 @@ class Assumptions:
         hand_notes += spirit_notes
         for note in spirit_notes:  # (PoB's own one-spirit entry, where its group is in Full DPS, out)
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        puppet_revive = 0.0  # (PBEXPORT8, 1.0: the Puppet Master support's chance a Revive, models.PUPPET_REVIVE_STAT)
+        if any(name.startswith("Puppet Master") for names in supports.values() for name in names):
+            puppet_revive = sum(models.number((r.get("supportStats") or {}).get(models.PUPPET_REVIVE_STAT)) for r in (
+                build.call("activeSkills", supportStats=[models.PUPPET_REVIVE_STAT]) or {}).get("skills") or [])
         puppet_mods, puppet_notes = models.puppet_master_model(found, [e["text"] for e in source_lines],  # (MECHB30)
-                                                               command_extras(build))  # (MECHB114: Mad Flight)
+                                                               command_extras(build),  # (MECHB114: Mad Flight)
+                                                               puppet_revive, models.minion_deaths(found, main, stats)
+                                                               if puppet_revive > 0 else (0.0, ""))
         hand_mods, hand_notes = hand_mods + puppet_mods, hand_notes + puppet_notes
         # (MECHB39: the Genesis Tree belt's Minion Damage per different Command used in the past 15 s)
         command_mods, command_notes = models.different_commands_model(found, [e["text"] for e in source_lines],

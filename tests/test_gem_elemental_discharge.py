@@ -111,7 +111,11 @@ def test_use_rates_config_gives_the_discharges_hits_and_puts_the_config_back(eng
     assert dps > 0, notes
 
 
-def test_bone_shrapnel_is_0_until_the_adds_life_pin_and_distance_are_known():
+def test_bone_shrapnel_is_0_until_the_adds_life_pin_and_distance_are_known(monkeypatch):
+    # (PBEXPORT8) 1.0's files carry no Life percentage: 0 with that reason even with every other input
+    dps, notes = models.bone_shrapnel_model(0.02, 100_000.0, 0.5, 1.0, 0.8)
+    assert dps == 0.0 and "no Life percentage" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
     dps, notes = models.bone_shrapnel_model(0.02, None, None, None, 1.0)
     assert dps == 0.0 and "add Life" in notes[0]["basis"] and "Pin share" in notes[0]["basis"]
     assert models.bone_shrapnel_model(0.0, 1e5, 1.0, 1.0, 1.0)[0] == 0.0  # (no adds: the boss dies once)

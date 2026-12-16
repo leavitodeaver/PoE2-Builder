@@ -36,10 +36,13 @@ def test_haemocrystals_armour_cut_is_capped_at_the_monster_cap():
     assert models.HAEMO_ARMOUR_CAP == 0.75
 
 
-def test_the_haemocrystals_hook_reads_modsums_and_the_bosss_armour():
+def test_the_haemocrystals_hook_reads_modsums_and_the_bosss_armour(monkeypatch):
     """assumptions.haemocrystals_crystals passes PoB's unflagged Damage / Physical / Area sums and the config's Armour
-    (0 under a Full Break box; less a set Armour Break)."""
+    (0 under a Full Break box; less a set Armour Break). (PBEXPORT8: the 0.5 model, under the 0.5 rules; 1.0's is
+    haemocrystals_model_10, tests/test_pbexport8_haemocrystals_10.py)"""
     from builder.search import assumptions
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
 
     class Fake:
         def __init__(self, config):
