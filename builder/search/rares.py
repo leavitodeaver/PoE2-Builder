@@ -111,7 +111,8 @@ def exclusion_group(group: str) -> str:
 # of keys (exclusion_keys / Affix.keys): its own exclusion group plus every group it shares a family with, symmetric
 # (a single-family group's keys hold the hybrids of its family). Rare builders compare `a.group not in held_keys(chosen)`.
 # Evidence (checked): the families are the game's own (Mods.Families); live trade counts in the ITEMS18 report.
-# Singles of one family that never meet on a base keep their own groups (GAME_FAMILY_GROUPS maps the ones that do).
+# Singles of one family that never meet on a base keep their own groups (GAME_FAMILY_GROUPS maps the ones that do;
+# checked: test_items17_mod_families rescans every PoB base against 27404403 Mods.Families and finds no other clash).
 HYBRID_GROUP_FAMILIES: dict[str, frozenset[str]] = {
     'AbyssMinionAndMoreSpellDamageHybridWand': frozenset({'MinionDamage', 'WeaponCasterDamagePrefix'}),
     'AttributeIncreasedLocalPhysicalDamageHybrid': frozenset({'Dexterity', 'Intelligence', 'Strength'}),

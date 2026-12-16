@@ -2138,7 +2138,7 @@ class Gear:
         for affix in pools.pool(base["name"]):
             if is_elemental_resistance(affix) and affix.type == "Suffix" and affix.group not in groups:
                 pick = next(iter(pools.choices(affix, chosen)), None)
-                if pick is not None and pick.group not in {e.group for e in extras}:
+                if pick is not None and pick.group not in held_keys(extras):
                     extras.append(pick)
         # 1.0 (ITEMS1, 1.0.0 line 1392; rares._one_flux_10): a Flux changes ONE line, so an item with more than one
         # line to change is a random pick (not offered): at most one bought extra
@@ -2731,7 +2731,7 @@ class Gear:
         best = None  # (value, price, kept, first, second, worst outcome, scale, dps, the sequences' outcomes)
         for i, (name_a, first, cost_a) in enumerate(ranked):
             for name_b, second, cost_b in ranked[i + 1:]:
-                if first.group == second.group or clock.now() > deadline:
+                if second.group in first.keys or clock.now() > deadline:  # (ITEMS18, A67-336: by game family)
                     continue
                 kept = list(chosen)
                 for side in {first.type, second.type}:

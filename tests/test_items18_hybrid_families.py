@@ -173,3 +173,17 @@ def test_check_request_refuses_a_picked_single_beside_its_hybrid():
     assert "Str line and Hybrid line can't both roll on one item" in found
     ok = {**pick, "mods": [pick["mods"][0], {"group": "Intelligence", "line": "Int line"}]}
     assert not [p for p in slot_picks.check(BuildRequest(**base, slot_picks=[ok]), data) if "share a game family" in p]
+
+
+@needs_10
+def test_the_astrid_alloy_pair_clashes_by_family():
+    """(A67-336) The Astrid pair loop compares keys: AlloyCastSpeedGloves1 (IncreasedCastSpeedNoAttackSpeed: Cast +
+    Attack Speed families) and AlloyAttackSpeedIfMissingWardRecently1 (AttackSpeedWhileMissingRunicWard: Attack Speed)
+    are two PoB groups of one game family, so gloves can't hold both."""
+    import inspect
+
+    from builder.search import gear
+
+    assert clash("IncreasedCastSpeedNoAttackSpeed", "AttackSpeedWhileMissingRunicWard")
+    source = inspect.getsource(gear)
+    assert "if first.group == second.group" not in source and "if second.group in first.keys" in source
