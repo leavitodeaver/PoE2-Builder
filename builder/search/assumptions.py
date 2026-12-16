@@ -767,6 +767,7 @@ PRESS_MANA_FIT = os.environ.get("POE2_PRESS_MANA_FIT", "1") != "0"
 # aren't held: now Assumptions.press_fit after the drain, without the main's hits, the unheld spend paid first.
 # POE2_PRESS_FIT_AFTER_DRAIN=0: before.
 PRESS_FIT_AFTER_DRAIN = os.environ.get("POE2_PRESS_FIT_AFTER_DRAIN", "1") != "0"
+PRESS_RATE_FLOOR = 1e-3  # (ROLES3: Assumptions.press_rate_fit's floor, so a held rate's full spend stays readable)
 MOM_BEFORE_PRESSES = os.environ.get("POE2_MOM_BEFORE_PRESSES", "1") != "0"  # (ROLES3, A67-376: mana_cap's note)
 TOTEM_TIME_NOW = os.environ.get("POE2_TOTEM_TIME_NOW", "1") != "0"  # (ROLES3, A67-358 point 3: mana_cap's note)
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
@@ -23245,7 +23246,8 @@ class Assumptions:
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             # (MODEL25: a pool with no income of its own begins `how` at a ", less ..." part: POE2T26057's
             # "income (, less 2,487.7/s ...")
-            if pool == "Mana" and pressed_mana > 0 and PRESS_FIT_AFTER_DRAIN:
+            if pool == "Mana" and PRESS_FIT_AFTER_DRAIN and (pressed_mana > 0 or getattr(  # (ROLES3: a fit to undo)
+                    self.build, models.PRESS_RATE_FIT_ATTR, None)):
                 # (ROLES3, AUDIT98 A67-359) the income the presses share: after the Mind over Matter drain (above),
                 # without the main's own hit income (the main gets 0 once they outrun it: its hits are gone)
                 main_hit = (sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])
@@ -23513,6 +23515,8 @@ class Assumptions:
             return ""
         rows = [(n, s) for n, s in getattr(self.build, "press_mana_rows", None) or () if s > 0]
         own = sum(s for _, s in rows)
+        if models.PRESS_RATE_FIT and PRESS_FIT_AFTER_DRAIN:
+            return Assumptions.press_rate_fit(self, rows, gross, pressed, main_hit)
         if PRESS_FIT_AFTER_DRAIN:
             unheld = max(pressed - own, 0.0)
             left = gross - max(main_hit, 0.0)
@@ -23536,6 +23540,53 @@ class Assumptions:
                 f"({', '.join(sorted(held))}; their Full DPS entries only: their press time, curses, buffs, children, "
                 f"Energy and charges still read the full rate, a possible OVERCOUNT (UNVERIFIED size); a same-named "
                 f"entry of an unpressed group is held too, A67-359's NIT)")
+
+    def press_rate_fit(self, rows: list, gross: float, pressed: float, main_hit: float = 0.0) -> str:
+        """(ROLES3: models.PRESS_RATE_FIT) Each chosen press rate held to what the Mana pays, the rate itself:
+        build.press_rate_fit {chosen skill: fit}. `rows` [(useRates row name, its Mana a second at the rates the readers
+        use now, the fit already in)]: each row's spend at its FULL chosen rate is its spend now / the fit now (spend is
+        linear in uses), so fit = (Mana left - the spend no choice reaches) / that full spend, in [0, 1]: exact, the same
+        every pass (no compounding), and back to 1 once the income pays. A row no chosen rate names (a press the ledger
+        grants with no choice) keeps the Full DPS entry hold (build.press_mana_fit). Returns the `how` words."""
+        build = self.build
+        raw = models.press_choices(build, raw=True)
+        old = dict(getattr(build, models.PRESS_RATE_FIT_ATTR, None) or {})
+
+        def skill_of(name: str) -> str | None:
+            return next((k for k in raw if name == k or name.startswith(f"{k} ") or name.startswith(f"{k}:")), None)
+
+        own = sum(s for _, s in rows)
+        unheld = max(pressed - own, 0.0)  # (the Commands' item presses: no row here)
+        left = max(gross - max(main_hit, 0.0) - unheld, 0.0)
+        full, keys = 0.0, {}
+        for name, spend in rows:
+            key = skill_of(name)
+            now = max(0.0, min(1.0, number(old.get(key, 1.0)))) if key else 1.0
+            # (a rate held at 0 spends 0: its full spend isn't readable from it; the floor keeps it readable)
+            full += spend / max(now, PRESS_RATE_FLOOR)
+            keys[name] = key
+        fit = min(left / full, 1.0) if full > 0 else 1.0
+        if fit >= 1.0 - 1e-9:
+            new, held = {}, {}
+        else:
+            fit = max(fit, PRESS_RATE_FLOOR)
+            new = {k: fit for k in keys.values() if k}
+            held = {n: fit for n, k in keys.items() if not k}
+        try:
+            setattr(build, models.PRESS_RATE_FIT_ATTR, new)
+            build.press_mana_fit = held
+        except AttributeError:
+            pass
+        if not new and not held:
+            return ""
+        return (f", the presses asking {full:,.1f}/s at their chosen rates against {left:,.1f}/s left for them (after "
+                f"the Mind over Matter drain" + (f", less the main's own hit income {main_hit:,.1f}/s: it gets 0 here"
+                                                 if main_hit > 0 else "")
+                + (f"; {unheld:,.1f}/s of presses no choice reaches paid first" if unheld > 0 else "") + "): "
+                + (f"each chosen rate lowered to x{fit:.3f} ({', '.join(sorted(new))}: its press time, Full DPS "
+                   f"entry, curses, buffs, children, Energy and charges all at that rate)" if new else "")
+                + (f"; held to x{fit:.3f} on their Full DPS entries only (no chosen rate to lower: "
+                   f"{', '.join(sorted(held))})" if held else ""))
 
     @staticmethod
     def held_cost_cut(mods, main, charged: bool = False) -> float:

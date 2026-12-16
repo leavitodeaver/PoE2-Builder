@@ -148,3 +148,51 @@ def test_a_totem_main_cost_at_its_whole_rate(monkeypatch):
     assert _cap_spend(totem, {"Ice Strike": 0.5}, monkeypatch, on=False) == pytest.approx(12.15)  # (before)
     hand = _m.Skill("Ice Strike", group=1, attack=True)
     assert _cap_spend(hand, {"Ice Strike": 0.5}, monkeypatch) == pytest.approx(12.15)  # (a hand-used main: unchanged)
+
+
+# ---- the manager 16 Dec 12:23: the chosen press rate itself lowered where the Mana can't pay it (models.PRESS_RATE_FIT)
+def _rate_self(choice, fit=None):
+    objective = SimpleNamespace(press_choices={"Glacial Cascade": choice})
+    return SimpleNamespace(build=SimpleNamespace(objective=objective, press_rate_fit=dict(fit or {}),
+                                                 press_mana_fit={}))
+
+
+def _spend(me):  # (the row's Mana a second at the rate the readers use now: 63 a press)
+    return [("Glacial Cascade", 63.0 * _m.press_choices(me.build)["Glacial Cascade"])]
+
+
+def test_the_chosen_rate_is_lowered_to_what_the_mana_pays_and_settles():
+    me = _rate_self(0.45)
+    words = a.Assumptions.press_rate_fit(me, _spend(me), 19.4, 63.0 * 0.45)
+    fit = me.build.press_rate_fit["Glacial Cascade"]
+    assert fit == pytest.approx(19.4 / 28.35) and "lowered" in words
+    assert _m.press_choices(me.build)["Glacial Cascade"] == pytest.approx(19.4 / 63)  # (the readers' rate)
+    assert _m.press_choices(me.build, raw=True)["Glacial Cascade"] == 0.45  # (the search's own: unchanged)
+    again = _spend(me)  # (the next pass: the spend at the lowered rate, the fit already in)
+    a.Assumptions.press_rate_fit(me, again, 19.4, again[0][1])
+    assert me.build.press_rate_fit["Glacial Cascade"] == pytest.approx(fit)  # (the same: no compounding)
+    assert me.build.press_mana_fit == {}  # (no entry hold besides)
+
+
+def test_the_fit_goes_back_to_1_once_the_income_pays():
+    me = _rate_self(0.45, {"Glacial Cascade": 0.5})
+    a.Assumptions.press_rate_fit(me, _spend(me), 40.0, 63.0 * 0.225)
+    assert me.build.press_rate_fit == {} and _m.press_choices(me.build)["Glacial Cascade"] == 0.45
+
+
+def test_a_row_with_no_chosen_rate_keeps_the_entry_hold():
+    me = _rate_self(0.45)
+    a.Assumptions.press_rate_fit(me, [("Other Skill", 30.0)], 15.0, 30.0)
+    assert me.build.press_rate_fit == {} and me.build.press_mana_fit == {"Other Skill": pytest.approx(0.5)}
+
+
+def test_the_rate_fit_switch(monkeypatch):
+    me = _rate_self(0.45, {"Glacial Cascade": 0.5})
+    monkeypatch.setattr(_m, "PRESS_RATE_FIT", False)
+    assert _m.press_choices(me.build)["Glacial Cascade"] == 0.45
+
+
+def test_the_search_reads_the_raw_choices():
+    from builder.search import inner
+    me = _rate_self(0.45, {"Glacial Cascade": 0.5})
+    assert inner.press_choices(me.build) == {"Glacial Cascade": 0.45}
