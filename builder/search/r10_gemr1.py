@@ -2880,7 +2880,27 @@ def freezing_trap_for(assumptions, main, group, forbidden=frozenset()) -> tuple[
 # Not counted (labelled): the hits' "5% more Freeze / Electrocute Buildup for each 1% of enemy's Ailment Threshold dealt
 # by the affected Ignite per second" (UNDERCOUNT; a reader of a hidden triggered skill's buildup at its own rate: none
 # found, UNVERIFIED);
-# Frostflame Nova's own lock (a cast's ice blocks Ignites while it lasts; models.frostflame_plan leaves it out).
+# Frostflame Nova's own lock: now below (R10 GEMR10, nova_lock_uptime).
+#
+# Frostflame Nova's lock (R10 GEMR10; GEMR9's FOR, the manager's row 2; AUDIT100 406d NIT): ActiveSkills frostflame_nova
+# "the ice latches onto Ignited enemies, refreshing the duration of their active Ignite and rapidly Freezing them but
+# preventing them from being Ignited further until the Ignite expires"; one ice per enemy, a recast refreshes the Ignite
+# and the ice lives on with it (RESEARCH102 R102-7, MEDIUM). No earlier reader of the lock (checked: git grep "ignited
+# further|ignite.?lock|latch" over gem-10 and the tips mech-r1 items-17 pbexport-8 roles-1 parse-3 fixup-2 origin/main,
+# 16 Dec: only GEM69's Freeze buildup (models.frostflame_freeze_more) and frostflame_plan's notes, which say "the Ignites
+# it blocks aren't counted"). Unlike the bracers' Frostflame the Nova's lock only starts at a CAST on a burning boss and
+# each cast refreshes it, so it can lengthen the Ignite (an UNDERCOUNT in PoB) as well as block new ones (an OVERCOUNT):
+# which way depends on the build's Nova casts against its Ignite applications. A renewal model (MEDIUM-LOW; the rates are
+# the build's own): Ignites land at P / D a second (P = Ignite applications a duration as above, D = the longest PoB
+# IgniteDuration), Nova casts at c a second (its groups' PoB rate x press scale). Unlocked, each Ignite or cast restarts
+# the Ignite's D; a cast locks it; locked, only casts restart it. Uptime = Ignited time / (Ignited + free) a cycle. Its
+# effect is taken RELATIVE to the same process without the lock (1 - e^-P), applied to PoB's count and held at one full
+# Ignite (PoB's linear count is kept as the base, so a rarely cast Nova doesn't cut Ignites by the random-overlap
+# shape alone). With the bracers' Frostflame or Chargedflame also held the lock runs from every landing and the Nova's
+# casts refresh it: the absolute renewal uptime, as GEMR9's (it reduces to P / (1 + P) with no cast). One Volatile Ice
+# at a time across the Nova and the bracers (R102-7; Debuffs of one type don't stack): with a Nova in the scored groups
+# the bracers' ice hits are left to the Nova's own model (frostflame_plan), not added again. The Nova's ice-hit share
+# reads the same lock (nova_ice_share, in Assumptions.frostflame; the manager's OK 16 Dec 14:17): the lock lives here.
 IGNITE_LATCH = {"Frostflame": "Volatile Ice", "Chargedflame": "Volatile Sparks"}
 IGNITE_LATCH_HITS = 2.0  # "every 0.5 seconds"
 IGNITE_LATCH_ENTRY = "model-gemr9-ignite-latch"
@@ -2891,6 +2911,77 @@ def ignite_lock_factor(p: float, total: float) -> float:
     if p <= 0:
         return 1.0
     return (p / (1.0 + max(total, p))) / min(1.0, p)
+
+
+NOVA_LOCK_ENTRY = "model-gemr10-frostflame-nova-lock"
+
+
+def nova_lock_uptime(potential: float, casts: float, duration: float, from_landing: bool = False) -> tuple[float, float]:
+    """(locked uptime, the same process's uptime with no lock) of the boss's one Ignite (see above): `potential` Ignite
+    applications a duration, `casts` Frostflame Nova casts a second, `duration` the Ignite's (s); `from_landing`: the
+    bracers' Frostflame / Chargedflame lock every Ignite as it lands (no unlocked phase)."""
+    up, free, _ = nova_lock_parts(potential, casts, duration, from_landing)
+    return up, free
+
+
+def nova_lock_parts(potential: float, casts: float, duration: float,
+                    from_landing: bool = False) -> tuple[float, float, float]:
+    """(locked uptime, unlocked uptime, the share of the fight the ice is latched) for nova_lock_uptime: the ice
+    rides only the LOCKED part (a cast on a burning boss, or every landing with the bracers' lock)."""
+    if potential <= 0 or duration <= 0:
+        return 0.0, 0.0, 0.0
+    lam = potential / duration
+    free = 1.0 - math.exp(-potential)
+    held = casts * duration
+    locked = (math.expm1(min(held, 50.0)) / casts) if casts > 0 else duration  # (each cast within D restarts it)
+    if from_landing:
+        ignited = iced = locked
+    else:
+        mu = lam + casts
+        a = -math.expm1(-mu * duration)
+        rest = 1.0 - a * lam / mu
+        unlocked = (a / mu) / rest
+        reach = (a * casts / mu) / rest
+        ignited = unlocked + reach * locked
+        iced = reach * locked
+    cycle = ignited + 1.0 / lam
+    return ignited / cycle, free, iced / cycle
+
+
+def nova_ice_share(build, rates: list[dict], scales: dict, main_index, casts: float,
+                   duration: float) -> tuple[float, str]:
+    """(the share of the fight Frostflame Nova's ice is latched, how) for models.frostflame_plan (MECH-B's ice hits,
+    the manager's OK 16 Dec 14:17: the lock lives in one place): the locked part of nova_lock_parts at the build's own
+    Ignite applications (as ignite_latch_for counts them) and its Nova casts a second."""
+    flam = getattr(build, "flammability_scale", None) or (1.0, "")
+    ignites = []
+    for r in rates:
+        own = r.get("index") == main_index
+        p = number((r.get("stackPotential") or {}).get("Ignite")) * (1.0 if own else scales.get(r.get("name"), 1.0))
+        if own:
+            p *= number(flam[0]) or 1.0
+        if p > 0:
+            ignites.append((str(r.get("name")), p))
+    total = sum(p for _, p in ignites)
+    if total <= 0:
+        return 0.0, "no skill of the build Ignites the boss"
+    held = bool(callable(getattr(build, "groups", None)) and ignite_latch_groups(build.groups()))
+    iced = nova_lock_parts(total, casts, duration, from_landing=held)[2]
+    how = (f"Ignites {', '.join(f'{n} {p:.2f}' for n, p in ignites)} a {duration:.1f} s duration, Nova casts "
+           f"{casts:.2f}/s{' and the bracers lock every landing' if held else ''}: the ice latched {iced:.0%} of the "
+           "fight (its lock and refresh, R102-7: r10_gemr1.nova_lock_parts)")
+    return iced, how
+
+
+def nova_lock_factor(uptime: float, free: float, pob_total: float) -> float:
+    """The Ignite factor on every igniting skill for a Nova-only lock: uptime / free on PoB's count; a gain held so PoB's
+    total (`pob_total` = sum of min(1, p)) reaches one full Ignite at most; 1 with no Ignite."""
+    if free <= 0 or pob_total <= 0:
+        return 1.0
+    ratio = uptime / free
+    if ratio <= 1.0:
+        return ratio
+    return max(1.0, min(ratio, 1.0 / pob_total))
 
 
 def ignite_latch_groups(groups: list[dict]) -> list[tuple[dict, str, int]]:
@@ -2919,11 +3010,13 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
         return [], []
     groups = build.groups()
     latched = ignite_latch_groups(groups)
-    if not latched:
-        return [], []
     main_group = build.main_group()
     main_index = main_group["index"] if main_group is not None else None
     scored = [g for g in groups if g.get("enabled", True) and (g.get("fullDPS") or g["index"] == main_index)]
+    novas = [g["index"] for g in scored if any(s.get("name") == NOVA and not s.get("disabled")
+                                               for s in g.get("skills") or [])]  # (R10 GEMR10: Frostflame Nova's lock)
+    if not latched and not novas:
+        return [], []
     rates = build.call("useRates", indices=sorted({g["index"] for g in scored}))["rates"] if scored else []
     scales = getattr(build.objective, "press_scales", None) or {}
     flam = getattr(build, "flammability_scale", None) or (1.0, "")
@@ -2937,6 +3030,8 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
             ignites.append((str(r.get("name")), p))
     total = sum(p for _, p in ignites)
     share = total / (1.0 + total)
+    if novas:
+        return nova_lock_for(build, rates, scales, main_index, novas, ignites, latched)
     mods: list[dict] = []
     notes: list[dict] = []
     group, res, pos = latched[0]
@@ -2970,6 +3065,67 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
                  f"and {hit_name} hits the boss twice a second while it burns (without an Ignite source it deals "
                  "nothing)")})
     return mods, notes
+
+
+NOVA = "Frostflame Nova"
+
+
+def nova_lock_for(build, rates, scales, main_index, novas, ignites, latched) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Frostflame Nova's Ignite lock (R10 GEMR10, see nova_lock_uptime's note), with the bracers'
+    Frostflame / Chargedflame (`latched`) when held too: their lock from every landing, the Nova's casts refreshing it."""
+    from builder.search import models
+    casts = sum(number(r.get("speed")) * (1.0 if r.get("index") == main_index else scales.get(r.get("name"), 1.0))
+                for r in rates if r.get("index") in novas and str(r.get("name", "")).startswith(NOVA))
+    duration = max([number(r.get("IgniteDuration")) for r in rates
+                    if number((r.get("stackPotential") or {}).get("Ignite")) > 0] or [0.0])
+    total = sum(p for _, p in ignites)
+    up, free = nova_lock_uptime(total, casts, duration, from_landing=bool(latched))
+    how = "; ".join(f"{n} {p:.2f}" for n, p in ignites) or "no skill of the build Ignites the boss"
+    mods: list[dict] = []
+    parts = []
+    pob_total = sum(min(1.0, p) for _, p in ignites)
+    for name, p in ignites:
+        if latched:  # (the absolute renewal uptime, GEMR9's convention)
+            f = up * (p / total) / min(1.0, p) if total > 0 else 1.0
+        else:
+            f = nova_lock_factor(up, free, pob_total)
+        f = round(f, 3)
+        if abs(f - 1.0) >= 1e-3:
+            mods.append(models.raw_mod("AilmentMagnitude", "MORE", 100.0 * (f - 1.0), skill=name, keywords=["Ignite"]))
+            parts.append(f"{name} {p:.2f} a duration: x{f:.3f}")
+    added, extra = 0.0, ""
+    if latched:
+        group, res, pos = latched[0]
+        hit_name = IGNITE_LATCH[res]
+        if hit_name == "Volatile Ice":  # (one ice at a time: the Nova's own model counts its hits)
+            extra = (f"; {res}'s {hit_name} not added: one ice per enemy (R102-7), the Nova's own model counts its hits "
+                     "(an UNDERCOUNT where the Nova is cast rarely)")
+        else:
+            row = (build.call("useRates", indices=[group["index"]], actives=[pos])["rates"] or [{}])[0] if pos else {}
+            hit = number(row.get("AverageHit") or row.get("MainHand.AverageHit") or row.get("combinedDPS"))
+            hit *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100.0
+            added = round(IGNITE_LATCH_HITS * up * hit, 2)
+            if added > 0:
+                mods.append(models.added_input("IgniteLatch" + res, added))
+            extra = f"; {hit_name} 2/s x {up:.0%} x PoB's hit {hit:,.1f} = +{added:,.2f} DPS"
+    held = f" and {latched[0][1]}'s lock from every landing" if latched else ""
+    base = ("the absolute uptime against PoB's min(1, p) for each skill (GEMR9's convention)" if latched else
+            f"x{up / free if free else 1:.3f} of the same process unlocked ({free:.0%}, 1 - e^-P), on PoB's count, a gain "
+            "held at one full Ignite")
+    return mods, [{
+        "label": "Frostflame Nova: its Ignite lock and refresh*",
+        "value": (f"boss Ignited {up:.0%}" + (f"; Ignites {', '.join(parts)}" if parts else "; Ignites unchanged")
+                  + (f"; +{added:,.1f} DPS" if added else "")),
+        "confidence": "MEDIUM-LOW", "entry": NOVA_LOCK_ENTRY,
+        "basis": (f"\"the ice latches onto Ignited enemies, refreshing the duration of their active Ignite ... but "
+                  f"preventing them from being Ignited further until the Ignite expires\"; one ice, each recast "
+                  f"refreshes it (R102-7, MEDIUM). Renewal: Ignites land {total:.2f} a {duration:.1f} s duration ({how}), "
+                  f"Nova casts {casts:.2f}/s{held}; a cast on a burning boss locks its Ignite and each cast within the "
+                  f"duration restarts it: Ignited {up:.0%} of the fight, {base}{extra}. PoB counts neither the lock nor "
+                  "the refresh. Not counted: the locked Ignite's magnitude is its landing hit's, not PoB's shifted "
+                  "average (an OVERCOUNT above 1 application). The ice's hits ride only the locked part (nova_ice_share)"),
+        "play": ("Cast Frostflame Nova right after your strongest Ignite lands and keep recasting it within the Ignite's "
+                 "duration: each cast refreshes the locked Ignite (cast it rarely and the lock only blocks new Ignites)")}]
 
 
 # Blood Nova on using a Life Flask (R10 GEMR9; stub_damage_unread_10 row 88; an UNDERCOUNT of damage and of a cost). 1.0

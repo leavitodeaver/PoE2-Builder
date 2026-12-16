@@ -20043,6 +20043,10 @@ class Assumptions:
         share, how = models.ignite_share(rates, scales)
         duration = max([number(r.get("IgniteDuration")) for r in rates if number((r.get("stackPotential") or {})
                                                                                  .get("Ignite")) > 0] or [0.0])
+        if rules10.on() and duration > 0:  # (R10 GEMR10: the ice rides only the LOCKED Ignite, R102-7; the manager's OK)
+            from builder.search import r10_gemr1 as gemr10_ni
+            share, how = gemr10_ni.nova_ice_share(build, rates, scales, main_index,
+                                                  sum(speed * scale for speed, scale in uses), duration)
         return models.frostflame_plan(uses, share, how, duration)
 
     def stampede_run(self, group: dict) -> tuple[float, bool]:

@@ -1183,7 +1183,50 @@ def test_gemr9_ignite_latch(monkeypatch):
     assert notes[0]["entry"] == g.IGNITE_LATCH_ENTRY
     assert g.ignite_latch_for(asm, None, frozenset({g.IGNITE_LATCH_ENTRY})) == ([], [])
     groups[1]["skills"] = [{"name": "Frostflame Nova"}]
-    assert g.ignite_latch_for(asm, SimpleNamespace(name="Fireball")) == ([], [])
+    assert g.ignite_latch_for(asm, SimpleNamespace(name="Fireball"))[1][0]["entry"] == g.NOVA_LOCK_ENTRY  # (GEMR10)
+    groups[1]["fullDPS"] = False
+    assert g.ignite_latch_for(asm, SimpleNamespace(name="Fireball")) == ([], [])  # (a Nova outside the score: no lock)
+
+
+def test_gemr10_frostflame_nova_lock(monkeypatch):
+    import math
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # no cast: the unlocked process (1 - e^-P); the bracers' lock from landing with no cast: GEMR9's P / (1 + P)
+    up, free = g.nova_lock_uptime(1.0, 0.0, 4.0)
+    assert up == pytest.approx(free) and free == pytest.approx(1 - math.exp(-1))
+    assert g.nova_lock_uptime(1.0, 0.0, 4.0, from_landing=True)[0] == pytest.approx(0.5)
+    # rare casts block more than they refresh: a cut; casts within the duration keep it burning: near full
+    rare, free2 = g.nova_lock_uptime(2.0, 0.1, 4.0)
+    assert rare < free2 and g.nova_lock_factor(rare, free2, 1.0) == pytest.approx(rare / free2)
+    often, _ = g.nova_lock_uptime(1.0, 1.0, 4.0)
+    assert often > 0.9 > free
+    assert g.nova_lock_factor(often, free, 1.0) == 1.0  # (PoB already counts one full Ignite)
+    assert g.nova_lock_factor(often, free, 0.5) == pytest.approx(min(often / free, 2.0))
+    assert g.nova_lock_factor(0.5, 0.0, 1.0) == 1.0
+    groups = [{"index": 1, "enabled": True, "skills": [{"name": "Fireball"}]},
+              {"index": 2, "enabled": True, "fullDPS": True, "skills": [{"name": "Frostflame Nova"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        if actives:
+            return {"rates": [{"AverageHit": 40.0}]}
+        return {"rates": [{"index": 1, "name": "Fireball", "stackPotential": {"Ignite": 2.0}, "IgniteDuration": 4.0},
+                          {"index": 2, "name": "Frostflame Nova", "speed": 0.1, "stackPotential": {}}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups, main_group=lambda: groups[0],
+                            objective=SimpleNamespace(press_scales={"Frostflame Nova": 1.0}), flammability_scale=None)
+    asm = SimpleNamespace(build=build)
+    mods, notes = g.ignite_latch_for(asm, SimpleNamespace(name="Fireball"))
+    assert mods[0]["name"] == "AilmentMagnitude" and mods[0]["value"] == pytest.approx(100 * (round(rare / free2, 3) - 1))
+    assert notes[0]["entry"] == g.NOVA_LOCK_ENTRY and "Ignited" in notes[0]["value"]
+    # with the bracers' Frostflame too: the lock from landing, the Nova refreshing; its ice hits not added twice
+    groups.append({"index": 3, "enabled": True, "fullDPS": True, "skills": [{"name": "Frostflame"},
+                                                                            {"name": "Volatile Ice"}]})
+    mods, notes = g.ignite_latch_for(asm, SimpleNamespace(name="Fireball"))
+    both, _ = g.nova_lock_uptime(2.0, 0.1, 4.0, from_landing=True)
+    assert [m["name"] for m in mods] == ["AilmentMagnitude"]
+    assert mods[0]["value"] == pytest.approx(100 * (round(both * 1.0 / 1.0, 3) - 1))
+    assert "not added" in notes[0]["basis"]
 
 
 def test_gemr9_blood_nova_flask(monkeypatch):
@@ -1205,3 +1248,19 @@ def test_gemr9_blood_nova_flask(monkeypatch):
     dps, notes = g.blood_nova_flask(build, lambda b: {"Life": (0.0, "no Life Flask equipped")})
     assert dps == 0.0 and notes[0]["value"] == "0"
     assert g.blood_nova_flask(SimpleNamespace(call=call, groups=lambda: []), lambda b: {}) == (0.0, [])
+
+
+def test_gemr10_nova_ice_share(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    # the ice rides only the locked part; with the bracers' lock it rides every Ignite
+    up, free, iced = g.nova_lock_parts(1.0, 0.5, 4.0)
+    assert 0 < iced < up and (up, free) == g.nova_lock_uptime(1.0, 0.5, 4.0)
+    up2, _, iced2 = g.nova_lock_parts(1.0, 0.5, 4.0, from_landing=True)
+    assert iced2 == pytest.approx(up2)
+    assert g.nova_lock_parts(0.0, 0.5, 4.0) == (0.0, 0.0, 0.0)
+    rates = [{"index": 1, "name": "Fireball", "stackPotential": {"Ignite": 1.0}},
+             {"index": 2, "name": "Frostflame Nova", "stackPotential": {}}]
+    build = SimpleNamespace(groups=lambda: [], flammability_scale=None)
+    share, how = g.nova_ice_share(build, rates, {}, 1, 0.5, 4.0)
+    assert share == pytest.approx(iced) and "nova_lock_parts" in how
+    assert g.nova_ice_share(build, rates[1:], {}, 1, 0.5, 4.0)[0] == 0.0

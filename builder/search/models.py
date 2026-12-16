@@ -45941,8 +45941,9 @@ def frostflame_plan(uses: list[tuple[float, float]], share: float, how: str,
         "basis": f"the ice 'Hits enemies every 0.5 seconds until affected Ignite expires' (game files) and latches only "
                  f"onto Ignited enemies: 2 hits/s x the boss Ignited {share:.0%} of the fight ({how}){cap}; PoB counts "
                  f"one hit per cast ({counted:.2f}/s over {len(uses)} group{'s' if len(uses) > 1 else ''}), so "
-                 f"x{more:.3f}. One ice at a time (R102-7, MEDIUM); the refreshed Ignite's longer uptime and the Ignites it "
-                 "blocks aren't counted",
+                 f"x{more:.3f}. One ice at a time (R102-7, MEDIUM); "
+                 + ("its lock and refresh of the Ignite: r10_gemr1.nova_lock_for's note (R10 GEMR10)" if "nova_lock_parts"
+                    in how else "the refreshed Ignite's longer uptime and the Ignites it blocks aren't counted"),
         "play": "Keep the boss Ignited with another skill and cast Frostflame Nova while it burns; the ice hits only "
                 "while that Ignite lasts (without an Ignite source it deals nothing).",
         "confidence": "MEDIUM-LOW"}]
