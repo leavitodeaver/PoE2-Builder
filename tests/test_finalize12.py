@@ -455,3 +455,21 @@ def test_light_supports_gives_the_fill_its_cap():
     inner.light_supports(search, [])
     assert before + gems_module.LIGHT_SUPPORT_MAX_SECONDS - 1 <= seen["deadline"] <= inner.clock.now() + \
         gems_module.LIGHT_SUPPORT_MAX_SECONDS
+
+
+def test_a_group_the_light_fill_reached_has_its_not_finished_row_say_what_it_found():
+    # (POE2T28104: Sandblast's row said "the fill's time ran out before it tried everything" while its open_sockets reason
+    # said the light fill tried Amanamu's Tithe and it scored lower)
+    from builder.search.run import Run
+
+    run = Run.__new__(Run)
+    run.unfinished, run.should_cancel, run.request = [], (lambda: False), SimpleNamespace(focus=None)
+    run.best = {"gear": {"empty": [], "resume": None}}
+    light = ("the full fill's time ran out; the light fill (one ranking and up to 1 real trials a socket) found no "
+             "further support that scores no lower than empty: tried Amanamu's Tithe -0.0% DPS")
+    final = {"flasks": [], "open_sockets": [
+        {"skill": "Sandblast", "open": 5, "reasons": [light]},
+        {"skill": "Sword Slash", "open": 5, "reasons": ["the fill's time ran out: not tried 5 socket(s) at all"]}]}
+    rows = {r["part"]: r["detail"] for r in run.unfinished_rows(final) if r["step"] == "supports"}
+    assert rows["Sandblast's group"] == "5 support sockets left open: " + light
+    assert rows["Sword Slash's group"].endswith("the fill's time ran out before it tried everything")

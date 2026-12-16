@@ -1917,9 +1917,11 @@ class Run:
             if focus is not None and (focus.kind != "group" or focus.skill != o.get("skill")):
                 continue  # (a focus run's finalize has no fill time: only the focused group's sockets are its business)
             if any("ran out" in reason for reason in o.get("reasons") or []):
+                # (FINALIZE12: a group the light fill reached says what it found, not "before it tried everything")
+                light = next((r for r in o.get("reasons") or [] if "the light fill" in r), None)
                 found.append({"step": "supports", "part": f"{o['skill']}'s group", "done": None, "of": None, "unit": "",
-                              "detail": f"{o['open']} support socket{'s' if o['open'] > 1 else ''} left open: the fill's "
-                                        "time ran out before it tried everything"})
+                              "detail": f"{o['open']} support socket{'s' if o['open'] > 1 else ''} left open: " + (
+                                  light if light else "the fill's time ran out before it tried everything")})
         # (the manager, 24 Nov 13:48: bridge JEWEL3's short-jewel notes, Jewels.unfinished_notes in 54427fd1, which reach
         # the result as assumptions labelled "Not finished: the <base> jewel in <slot> fills N of its M affix slots")
         for note in final.get("assumptions") or []:
