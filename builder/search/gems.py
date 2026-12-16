@@ -567,6 +567,10 @@ LIGHT_SPIRIT_AWARE = os.environ.get("POE2_SEARCH_LIGHT_SPIRIT_AWARE", "1") != "0
 # order, that grows none (within the fill's window). A socket stays empty only when no legal support fits; its row
 # names the picks put in at a lower score with their numbers. POE2_SEARCH_LIGHT_FULL_SET=0: the score rule alone (before)
 LIGHT_FULL_SET = os.environ.get("POE2_SEARCH_LIGHT_FULL_SET", "1") != "0"
+# (ROLES2, AUDIT97 A67-316) LIGHT_FULL_SET's forced pick: a free support before a priced one (the score has no money
+# term), then the best score; the fallback past the ranked trials keeps the best fit of up to LIGHT_SUPPORT_TRIES more
+# trials after the first that fits, not the first. "0": before (the best score among the ranked fits; the first fit)
+LIGHT_FORCED_BEST = os.environ.get("POE2_SEARCH_LIGHT_FORCED_BEST", "1") != "0"
 # (FINALIZE12, A/B POE2T28103: the ON arm's finalize ran 50+ min on one core and was stopped (no result). light_fill's
 # per-group loop re-read the open count after each kept pick; a pick that doesn't take a socket (the group as set holds
 # the same gems: PoB or set_group drops it) left the count as it was, so the same pick was "kept" again without end, with
@@ -1845,6 +1849,7 @@ class Gems:
                 before, snap, shorts = build.score, build.snapshot(), self._shorts()
                 dps_before = build.objective.dps(build.stats)
                 kept = None
+                was_forced = False  # (LIGHT_FULL_SET: the pick went in though it scored lower)
                 fits: list[tuple[float, str]] = []  # (FINALIZE12, LIGHT_FULL_SET: the tried picks that grow no shortfall)
 
                 def grows(c: str) -> bool:  # (and records which shortfalls the pick grew, for the row)
@@ -1868,8 +1873,14 @@ class Gems:
                     # socket empty while any support fits) the best tried pick that grows no shortfall, else the first
                     # of the rest, in the same order, that grows none
                     if not fits:
+                        # (ROLES2, AUDIT97 A67-316: the best fit of the rest, not the first: after the first that fits,
+                        # at most LIGHT_SUPPORT_TRIES more trials (the light window's budget), stopping at one scoring
+                        # no lower, as the ranked trials do)
+                        more = None
                         for c in order[len(ranked):]:
                             if deadline is not None and clock.now() > deadline:
+                                break
+                            if more is not None and (not LIGHT_FORCED_BEST or more >= LIGHT_SUPPORT_TRIES):
                                 break
                             self.commit(index, names + [c], group)
                             tried[c] = (round(build.objective.dps(build.stats) / dps_before - 1, 4)
@@ -1877,13 +1888,23 @@ class Gems:
                             scores[c] = round(build.score - before, 6)
                             fitted = not grows(c)
                             build.restore(snap)
+                            if more is not None:
+                                more += 1
                             if fitted:
                                 fits.append((before + scores[c], c))
-                                break
+                                more = more or 0
+                                if scores[c] >= -EPSILON:
+                                    break
                     if fits:
-                        kept = max(fits, key=lambda x: x[0])[1]  # (a tie: the earlier in the order)
+                        at = {c: n for n, (_, c) in enumerate(fits)}
+                        # (ROLES2, AUDIT97 A67-316: the score has no money term, so a priced pick over a free one that
+                        # scores a hair lower spends money spend_leftover could use: free first, then the best score;
+                        # a tie: the earlier in the order)
+                        key = ((lambda x: (LIGHT_FORCED_BEST and self.gem_cost(x[1]) > 0.0, -x[0], at[x[1]]))
+                               if LIGHT_FORCED_BEST else (lambda x: (-x[0], at[x[1]])))
+                        kept = min(fits, key=key)[1]
                         self.commit(index, names + [kept], group)
-                        forced[kept] = scores[kept]
+                        was_forced = build.score < before - EPSILON or not LIGHT_FORCED_BEST
                 if kept is None:
                     none = True
                     break
@@ -1893,6 +1914,8 @@ class Gems:
                     build.restore(snap)
                     stuck = kept
                     break
+                if was_forced:  # (ROLES2, AUDIT97 A67-317: named only once it took its socket, never when undone)
+                    forced[kept] = scores[kept]
                 picks.append(kept)
                 group, names, first, open_ = group_now, names_now, first_now, open_now
             if picks and self.checkpoint is not None:
