@@ -62,26 +62,6 @@
   test_in_game: "On a boss, a sword Bleed build's Bleed debuff timer resets on some hits instead of running out."
   status: proposed
 
-- id: parse3-model-bow-rain-arrows
-  title: '"Bow Rain Skills fire N% increased number of Projectiles" (1.0 bow implicit; parse3_lines.bow_rain_model)'
-  kind: pob_gap
-  model: bow_rain
-  match: '^Bow Rain Skills fire (\(\d+-\d+\)|\d+(?:\.\d+)?)% increased number of Projectiles$'
-  replace: []
-  confidence: theory
-  notes: >-
-    1.0 bow implicit BowImplicitRainSkillArrows1 (50). PoB 0.5 parses nothing of it (the 1.0 still-unread sweep,
-    scratch/parse3/still3.tsv). The model gives a Bow Rain main skill (its types hold Bow and Rain) ProjectileCount MORE
-    N, which PoB multiplies its arrow count by (sum(BASE) x More, CalcOffence); a Rain side skill isn't read by this
-    model (an undercount, named). Real PoB (probe POE2T29703, Rain of Arrows): ProjectileCount 39 -> 58.5, back to 39
-    without the line; DPS unchanged there because that build's rains already overlap on the boss (0.55 uses/s x 39 x
-    0.08 >= 1, models.rain_landing_share), so the arrows move DPS only where rains don't cover the fight. The game's
-    rounding of the count UNVERIFIED.
-  sources: ["data/game-27340507/tables/Mods.json (BowImplicitRainSkillArrows1)", "scratch/parse3/probe3.py",
-            "scratch/parse3/p29703.log (POE2T29703)"]
-  test_in_game: "A Rain of Arrows' arrow count on its tooltip rises by N%."
-  status: proposed
-
 - id: parse3-model-tailwind-combo
   title: '"Gain N Tailwind after expending a total of M Combo" (1.0 quarterstaff implicit; parse3_lines.tailwind_combo_gains)'
   kind: pob_gap

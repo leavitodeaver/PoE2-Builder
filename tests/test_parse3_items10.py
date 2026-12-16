@@ -94,21 +94,6 @@ def test_the_assumptions_hook_puts_pobs_mods_back_after_its_read():
     assert 'build.call("setAssumptions", mods=self.mods or [], fields=[])' in src[at:at + 600]
 
 
-def test_bow_rain_arrows_reach_a_bow_rain_main_only():
-    from builder.search import parse3_lines
-
-    line = "Bow Rain Skills fire 50% increased number of Projectiles"
-    mods, notes = parse3_lines.bow_rain_model([line], "Rain of Arrows", {"Bow", "Rain", "Attack"})
-    assert mods == [{"kind": "Raw", "name": "ProjectileCount", "type": "MORE", "value": 50.0, "skill": "Rain of Arrows",
-                     "tag": "BowRainArrows"}] or (mods[0]["name"], mods[0]["type"], mods[0]["value"]) == ("ProjectileCount", "MORE", 50.0)
-    assert notes[0]["value"] == "x1.5 arrows"
-    none, why = parse3_lines.bow_rain_model([line], "Lightning Arrow", {"Bow", "Attack"})
-    assert none == [] and why[0]["value"] == "+0"
-    assert parse3_lines.bow_rain_model([], "Rain of Arrows", {"Bow", "Rain"}) == ([], [])
-    entry = ledger.model_entry(line)
-    assert entry is not None and entry.id == "parse3-model-bow-rain-arrows"
-
-
 def test_tailwind_from_combo_is_the_builds_combo_rate():
     from builder.search import parse3_lines
 
@@ -235,3 +220,21 @@ def test_aggravate_on_freeze_is_a_freeze_event_cycle_for_the_aggravate_model():
     mods, notes = models.aggravate_model([], stats, {"Attack"}, cycles=[cycle])
     assert mods and notes and notes[0]["value"] != 0
     assert models.aggravate_model([], stats, {"Attack"}, cycles=[parse3_lines.freeze_aggravate_cycle(0.0, "")]) == ([], [])
+
+
+def test_bow_rain_line_is_read_by_mechr1_only_not_parse3():
+    """AUDIT97 A67-326 (the manager's choice, 16 Dec): mech-r1 c30ebecbe (mechr1.bow_rain_projectiles) keeps "Bow Rain
+    Skills fire N% increased number of Projectiles"; PARSE3's copy (a76a4b824) is removed so the merged branches give
+    ProjectileCount MORE 50 once, not twice (x2.25). On parse-3 alone nothing reads it; once merged, one ledger model
+    entry (mech-r1's) and one hook. The merged tree was checked with git merge-tree (workers/PARSE5.report.md)."""
+    import inspect
+    import re
+
+    from builder.search import assumptions, parse3_lines
+
+    line = "Bow Rain Skills fire 50% increased number of Projectiles"
+    assert not [k for k, v in vars(parse3_lines).items() if isinstance(v, re.Pattern) and v.match(line)]
+    assert not hasattr(parse3_lines, "bow_rain_model")
+    assert "BOW_RAIN_MORE" not in inspect.getsource(assumptions.Assumptions.models)
+    readers = [e.id for e in ledger.entries() if e.raw.get("model") and e.matches(line)]
+    assert len(readers) <= 1 and "parse3-model-bow-rain-arrows" not in readers

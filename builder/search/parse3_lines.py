@@ -116,37 +116,6 @@ def bleed_refresh_model(lines: list[tuple[str, str]], weapons: set[str], read: d
         "play": f"without it a Bleed lasts {duration:.1f} s; with it about {factor * duration:.1f} s while you keep hitting"}]
 
 
-# "Bow Rain Skills fire N% increased number of Projectiles": 1.0 stat bow_rain_skills_number_of_arrows_+% (Stats 30081),
-# BowImplicitRainSkillArrows1 (50; a bow base implicit, items10's base table) (checked: every stat id holding "rain" with
-# "projectile" / "arrow" in game 27340507's Stats; Mods rows holding 30081: this one). PoB 0.5 has no "increased number of
-# Projectiles" form (checked: ModParser "number of projectiles" keys 4986 / 4990, both other mechanics); its projectile
-# count is sum(BASE) x More(ProjectileCount) (CalcOffence 1120 / 1451). Given as ProjectileCount MORE N on the main skill
-# when it is a Bow Rain skill (SkillType Bow and Rain: Rain of Arrows and the other Rain-typed bow skills; a Spear Rain
-# skill isn't a Bow one); MECH-B's crossbow "+1 Rain projectile" is the BASE twin (r10_mechb3.rain_projectiles). Rain of
-# Arrows' boss model (models.rain_landing_share) reads the arrow count as how long a rain lasts. MEDIUM: an "increased
-# number" taken as x(1 + N%) of the whole count (no other increase of the count exists to add to: the same Stats search),
-# rounding UNVERIFIED; a Rain side skill isn't read (named).
-BOW_RAIN_MORE = re.compile(r"^Bow Rain Skills fire (\d+(?:\.\d+)?)% increased number of Projectiles$", re.I)
-
-
-def bow_rain_model(texts: list[str], main_name: str | None, main_types: set[str]) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for BOW_RAIN_MORE (summed)."""
-    pct = sum(float(m.group(1)) for t in texts if (m := BOW_RAIN_MORE.match(t.strip())))
-    if pct <= 0 or main_name is None:
-        return [], []
-    label = f"Bow Rain Skills fire {pct:g}% increased number of Projectiles*"
-    if not {"Bow", "Rain"} <= set(main_types):
-        return [], [{"label": label, "value": "+0", "confidence": "HIGH",
-                     "basis": f"{main_name} isn't a Bow Rain skill (a Rain side skill isn't read)",
-                     "play": "the line needs a Bow Rain skill such as Rain of Arrows"}]
-    return [raw_mod("ProjectileCount", "MORE", pct, main_name, tag="BowRainArrows")], [{
-        "label": label, "value": f"x{1 + pct / 100:g} arrows", "confidence": "MEDIUM",
-        "basis": (f"{main_name}: x{1 + pct / 100:g} the arrows a use, given to PoB as its projectile count (a rain then "
-                  "lasts longer on the boss: models.rain_landing_share); PoB doesn't read the line (0 before); the "
-                  "game's rounding of the count UNVERIFIED"),
-        "play": f"without it {main_name}'s own arrow count; with it x{1 + pct / 100:g}"}]
-
-
 # "Gain N Tailwind after expending a total of M Combo": 1.0 stat on QuarterstaffImplicitTailwindPerCombo1 (1 per 10; a
 # quarterstaff base implicit) (checked: every stat id holding "tailwind" in game 27340507's Stats, and the Mods rows
 # holding them: this one carries the Combo form; poe2db not checked: second source UNVERIFIED). PoB 0.5 reads nothing of it (its Tailwind keys,

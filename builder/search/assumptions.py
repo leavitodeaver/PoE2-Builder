@@ -11444,9 +11444,6 @@ class Assumptions:
         if any(parse3_lines.EVASION_CHAOS.match(t.strip()) for t in texts):
             p3_mods, p3_notes = parse3_lines.evasion_chaos_model(texts)
             hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
-        if main is not None and any(parse3_lines.BOW_RAIN_MORE.match(t.strip()) for t in texts):
-            p3_mods, p3_notes = parse3_lines.bow_rain_model(texts, main.name, set(skill_types_of(build.ctx, main.name)))
-            hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
         if any(parse3_lines.CHAOS_RES_ZERO.match(t.strip()) for t in texts):  # (PARSE3: Original Sin)
             p3_mods, p3_notes = parse3_lines.chaos_res_zero_model(texts, conditions_mod.boss_in_presence(build, None))
             hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
