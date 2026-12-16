@@ -37,9 +37,11 @@ def test_the_cold_copy_swaps_both_lines_under_1_0_only(monkeypatch):
     lines = copies[0]["raw"].splitlines()
     assert "{variant:2}+(30-40)% to Cold Resistance" in lines and "Cannot be Chilled" in lines
     assert not any("Lightning Resistance" in line or "Cannot be Shocked" in line for line in lines)
-    # every other line as it was (the Storm lines are the same on both)
+    # every other line as it was (the Storm limit line is the same on both)
     assert [l for l in lines if "Cold" not in l and "Chilled" not in l] == \
-        [l for l in RAW.splitlines() if "Lightning Resistance" not in l and "Shocked" not in l]
+        [l for l in RAW.splitlines() if "Lightning Resistance" not in l and "Shocked" not in l and "Storm Caster" not in l]
+    # (AUDIT98 A67-362) PoB resolves "Storm Caster" to the Lightning tornado: the Cold copy drops the grant, says so
+    assert not any("Storm Caster" in l for l in lines) and "NOT counted" in copies[0]["version"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert line_variant_copies(NAME, RAW) == []
 
@@ -64,3 +66,17 @@ def test_the_search_offers_the_plain_belt_and_the_cold_copy_at_its_price(monkeyp
     assert cold[0].price == plain[0].price and cold[0].price_note == unique_line_variants.PRICE_NOTE
     assert "Cannot be Chilled" in cold[0].raw and "Cannot be Shocked" not in cold[0].raw
     assert "Cannot be Shocked" in plain[0].raw and "Cannot be Chilled" not in plain[0].raw
+
+
+def test_pob_has_two_storm_casters_and_its_lookup_takes_the_lightning_one():
+    """(AUDIT98 A67-362) why the Cold copy drops the grant: both 1.0 gems are named Storm Caster; PoB's name lookup is
+    filled in sorted gem-id order, so ...Lightning (after ...Cold) wins."""
+    gems = Path(__file__).resolve().parent.parent / "data" / "pob-data-1_0" / "game-27404403" / "Data" / "Gems.lua"
+    if not gems.exists():
+        pytest.skip("1.0 overlay not extracted")
+    text = gems.read_text(encoding="utf-8")
+    ids = ["Metadata/Items/Gems/SkillGemByrnabasTornadoCold", "Metadata/Items/Gems/SkillGemByrnabasTornadoLightning"]
+    for gem_id in ids:
+        at = text.index(f'["{gem_id}"]')
+        assert 'name = "Storm Caster"' in text[at:at + 200]
+    assert sorted(ids)[-1].endswith("Lightning")
