@@ -6,6 +6,17 @@ import pytest
 from builder.data import tool_uniques, tool_uniques_for_rules
 from builder.search import conditions, models
 
+
+@pytest.fixture(autouse=True)
+def _our_texts(monkeypatch):
+    """(ITEMS17) These tests pin OUR 1.0 texts: read them as without PoB's 1.0 overlay, under which an entry marked
+    retire_with_overlay is left out of tool_uniques_for_rules (PoB's own copy stands; that retirement is pinned by
+    tests/test_pbexport6_retire_with_overlay.py). Before, every retired entry here raised KeyError on a PC whose data
+    uses the overlay (data/pob-data-1_0/current.txt)."""
+    from builder.pob import data10
+
+    monkeypatch.setattr(data10, "active", lambda: False)
+
 # (RECHECK3D) the 1.0 export's own words (Mods UniqueConsumeEnduranceChargeChaosDamage1; "Charges" sic); the note's
 # wording (NEB_NOTE_LINE) stays read
 NEB_10_LINE = ("Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to "
@@ -194,7 +205,7 @@ CHANGES_1_0_C = {  # name: (a 0.5 line gone at 1.0 or None, a 1.0 line)
     "Meginord's Girdle": ("+(10-15)%", "+(30-45)% to Cold Resistance"),
     "Midnight Braid": ("+(5-10)%", "+(10-15)% to all Elemental Resistances"),
     "Myris Uxor": (chr(10) + "100% increased Culling Strike Threshold", None),  # (its own line; 1.0's Executioner names it)
-    "Redemption": ("every (2-3) times", "every (1-2) times"),
+    "Redemption": ("every (2-3) times", "every (1-2) time"),  # (ITEMS17: the game's own "(1-2) time", PoB overlay 27404403)
     "Runeseeker's Call": ("200% increased effect of Socketed Runes", "100% increased effect of Socketed Runes"),
     "The Brass Dome": ("-(5-1)%", "-(10-5)% to all Maximum Elemental Resistances"),
     "The Sentry": ("Accuracy Rating", "+(20-30)% to Fire Resistance"),

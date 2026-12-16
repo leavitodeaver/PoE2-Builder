@@ -16,7 +16,9 @@ from builder.pob import data10
 RONDEL = "Rondel of Fragility"
 RETIRED = {RONDEL, "Seed of Cataclysm", "The Ordained", "Candlemaker", "Tidebreaker", "Ryslatha's Coil", "Glowswarm",
            "Revered Resin", "Surefooted Sigil", "Trampletoe", "Arakaali's Gift", "Enfolding Dawn", "Headhunter",
-           "Irongrasp", "Runeseeker's Call", "Immaculate Adherence", "The Adorned", "The Unborn Lich", "Blackflame"}
+           "Irongrasp", "Runeseeker's Call", "Immaculate Adherence", "The Adorned", "The Unborn Lich", "Blackflame",
+           "Tangletongue", "The Brass Dome", "Splinter of Lorrata", "Apron of Emiran", "Forgotten Warden",
+           "Decree of Loyalty", "Foxshade", "Ab Aeterno", "Redemption"}  # (ITEMS17, 16 Dec: the overlay 27404403 carries its 1.0 text and base implicit; POE2T29302)
 KEPT_DIFFER = {"Voll's Protector", "Bones of Ullr", "Icefang Orbit"}  # (not exact-line identical: ITEMS14)
 
 
