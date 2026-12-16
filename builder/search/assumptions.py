@@ -13034,8 +13034,12 @@ class Assumptions:
             plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s}, main.attack, True,
                                      parry_stun, refute_stun, models.parried_payoff(main.name, sets),
                                      models.parried_keep(build, main.name))  # (as parry_model's)
-            pa_mods, pa_notes = models.shock_set_model(main, main.stat_set, sets, plan.box,
-                                                       plan.how or "no Parry or Refutation in the build", forbidden,
+            pa_share, pa_how = plan.box, plan.how or "no Parry or Refutation in the build"
+            if main.name in mechr1.FRENZY_EXPLOSION:  # (MECHR3: Bloodied Blade explodes on a spent Frenzy Charge too)
+                pa_share, pa_how = mechr1.explosion_share(
+                    main.name, plan.box, conditions_mod.charges_reaching(build, "Frenzy", main.name)[0],
+                    number(models.at_main_share(with_main_share(build, stats, main), per_use=False).get("Speed")), pa_how)
+            pa_mods, pa_notes = models.shock_set_model(main, main.stat_set, sets, pa_share, pa_how, forbidden,
                                                        previous=self.mods)
             consume_gains.update(conditions_mod.consume_gain(build, main.name, plan.box, "of its hits Consume the Parried Debuff"))
             hand_mods, hand_notes = hand_mods + pa_mods, hand_notes + pa_notes

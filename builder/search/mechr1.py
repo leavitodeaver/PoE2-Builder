@@ -964,3 +964,24 @@ def curtain_call_entries(texts: list[str], activations: list[tuple[float, str]],
                      + "; ".join(h for _, h in activations if h) + ")"
                      + (f", capped by its {CURTAIN_CALL_COOLDOWN:g} s cooldown, which doesn't recover in Stealth: "
                         f"{entries:.3f}/s" if entries < rate else ""))
+
+
+# --- The 1.0 Parried consumers' Explosion sets (MECHR3; models.PARRIED_SETS' note) -------------------------------------
+# Bloodied Blade's Explosion also comes on every hit of a use that spends a Frenzy Charge (its 1.0 text; the skill is
+# SkillConsumesFrenzyChargesOnUse, so a use spends one whenever one is there: the share of its uses that find one = the
+# Frenzy Charges reaching it a second (conditions.charges_reaching, the charge model's, a round behind) over its uses a
+# second, capped at 1). Either route makes the explosion: 1 - (1 - Parried share)(1 - that share). No Frenzy source: the
+# Parried share alone; no Parry either: 0 (the plain set, shock_set_model's steer). MEDIUM.
+FRENZY_EXPLOSION = frozenset({"Bloodied Blade"})
+
+
+def explosion_share(name: str | None, parried: float, frenzy: float, uses: float, how: str = "") -> tuple[float, str]:
+    """(the share of `name`'s hits that make its Explosion, how): `parried` the parry plan's share, `frenzy` Frenzy
+    Charges reaching it a second, `uses` its uses a second."""
+    p = min(max(float(parried or 0.0), 0.0), 1.0)
+    if name not in FRENZY_EXPLOSION or not rules10.on() or uses <= 0 or frenzy <= 0:
+        return p, how
+    f = min(1.0, max(frenzy, 0.0) / uses)
+    share = 1 - (1 - p) * (1 - f)
+    return share, (f"{how}; or a spent Frenzy Charge: {frenzy:.3f} reach it a second over its {uses:.2f} uses, "
+                   f"{f:.0%} of uses explode on every hit (its text): {share:.1%} in all")

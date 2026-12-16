@@ -417,3 +417,24 @@
     test_ambush_model_counts_curtain_call_and_publishes_every_stealth_entry.
   sources: ["builder/search/mechr1.py (curtain_call_entries)", "builder/preview/stealth.py (ambush_model: _curtain_call, build.stealth_entries)", "builder/search/assumptions.py (before ambush_model)"]
   status: proposed
+
+- id: model-mechr3-consumer-explosions
+  title: "Engage / Gladiator's Prowess / Bloodied Blade (1.0): the Explosion only when a hit Consumes Parried (Bloodied Blade: or a use spends a Frenzy Charge)"
+  kind: model
+  model: parried_set
+  stats: []
+  skill: [Engage, "Gladiator's Prowess", Bloodied Blade]
+  confidence: MEDIUM
+  notes: >-
+    models.shock_set_model's PARRIED_SETS (GEM19's machinery): PoB's 1.0 overlay gives each an "Explosion" stat set
+    (act_str.lua: EngagePlayer, GladiatorsProwessPlayer, ChannelledBloodiedBladePlayer), scored as if every hit made one
+    when the search picks it (a possible OVERCOUNT). The texts: "Hitting [a Parried target / an enemy that has been
+    Parried] Consumes the Debuff to cause an explosion". DPS = the plain set + the Explosion set x the share of hits that
+    consume Parried (the parry plan of the build's Parry / Refutation; none: the Explosion set steered 10% under the plain
+    one). Bloodied Blade: "expending a Frenzy Charge to use this Skill causes the explosion from every target Hit", so its
+    share is 1 - (1 - Parried share)(1 - Frenzy Charges reaching it a second / its uses a second) (mechr1.explosion_share;
+    conditions.charges_reaching, a round behind). Not read: Gladiator's Prowess's "Sand Disks" set and Bloodied Blade's
+    "Ready Stance" set (scored alone they're left as PoB's), the Explosion's own Bleeding beyond PoB's set. Tests:
+    test_mechr1 test_consumer_explosions_count_only_on_a_parried_boss_or_a_spent_frenzy_charge.
+  sources: ["builder/search/models.py (PARRIED_SETS)", "builder/search/mechr1.py (explosion_share)", "builder/search/assumptions.py (the PARRIED_SETS block)"]
+  status: proposed

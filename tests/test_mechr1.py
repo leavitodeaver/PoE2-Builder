@@ -836,3 +836,22 @@ def test_minion_pacts_deaths_read_the_mains_uses_at_its_share(monkeypatch):
     half, half_how = models.minion_deaths([zombies, main], main, {"Speed": 2.0, models.SACRIFICE_SHARE_STAT: 0.5,
                                                                   models.MAIN_PAID_KEY: 0.5})
     assert whole > half > 0 and "1.00 uses/s" in half_how and "2.00 uses/s" in how
+
+
+def test_consumer_explosions_count_only_on_a_parried_boss_or_a_spent_frenzy_charge(monkeypatch):
+    """(MECHR3) Engage / Gladiator's Prowess / Bloodied Blade's Explosion sets are PARRIED_SETS parts: plain + Explosion
+    x the share that consumes Parried; Bloodied Blade's also on every hit of a use spending a Frenzy Charge."""
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    for name, plain in (("Engage", "Engage"), ("Gladiator's Prowess", "Strike"), ("Bloodied Blade", "Strikes")):
+        assert models.PARRIED_SETS[name][:2] == (plain, "Explosion")
+        sets = [{"label": plain, "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Explosion", "TotalDPS": 300.0, "Speed": 1.0}]
+        mods, notes = models.shock_set_model(models.Skill(name, 1, attack=True), "Explosion", sets, 0.25, "plan")
+        assert notes[0]["value"] == f"x{(100 + 300 * 0.25) / 300:.3f}"  # (the plain set + the Explosion x share)
+    # Bloodied Blade: either route
+    share, how = mechr1.explosion_share("Bloodied Blade", 0.2, 0.5, 2.0, "plan")
+    assert share == pytest.approx(1 - 0.8 * 0.75) and "Frenzy" in how
+    assert mechr1.explosion_share("Bloodied Blade", 0.2, 0.0, 2.0)[0] == pytest.approx(0.2)  # (no Frenzy source)
+    assert mechr1.explosion_share("Bloodied Blade", 0.0, 5.0, 2.0)[0] == pytest.approx(1.0)  # (capped)
+    assert mechr1.explosion_share("Engage", 0.2, 5.0, 2.0)[0] == pytest.approx(0.2)  # (Engage: Parried only)

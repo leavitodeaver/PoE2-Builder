@@ -18026,6 +18026,16 @@ DISENGAGE, DISENGAGE_SECOND = "Disengage", "disengage_%_chance_for_additional_sh
 PARRIED_SETS = {
     "Fangs of Frost": ("Stab", "Explosion", True, "model-gem19-fangs-of-frost-parried"),
     "Disengage": ("Initial Strike", "Shockwave", True, "model-gem19-disengage-parried"),
+    # (MECHR3, the manager 16 Dec 09:33; a possible OVERCOUNT: PoB scores an "Explosion" set as if every hit made one)
+    # the 1.0 consumers' Explosion sets (overlay game-27404403 act_str.lua: EngagePlayer "Engage" / "Explosion",
+    # GladiatorsProwessPlayer "Strike" / "Explosion", ChannelledBloodiedBladePlayer "Strikes" / "Explosion"); their
+    # texts: Engage "Hitting an enemy that has been Parried Consumes the Debuff to cause an explosion around them";
+    # Gladiator's Prowess / Bloodied Blade "Hitting a Parried target Consumes the Debuff to cause an explosion of gore".
+    # Bloodied Blade also "expending a Frenzy Charge to use this Skill causes the explosion from every target Hit":
+    # its share is 1 - (1 - Parried share)(1 - the share of its uses that spend a Frenzy Charge), mechr1.explosion_share.
+    "Engage": ("Engage", "Explosion", True, "model-mechr3-consumer-explosions"),
+    "Gladiator's Prowess": ("Strike", "Explosion", True, "model-mechr3-consumer-explosions"),
+    "Bloodied Blade": ("Strikes", "Explosion", True, "model-mechr3-consumer-explosions"),
 }
 
 
