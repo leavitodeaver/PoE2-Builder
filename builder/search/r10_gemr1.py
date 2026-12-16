@@ -3413,3 +3413,147 @@ def explosive_retreat(build, stats: dict) -> tuple[float, list[dict], bool]:
             "play": (f"Enter Stealth with {granter} next to the boss: each entry drops an Escape Bomb that explodes 2 s "
                      "later (without Stealth entries, or from range, no bomb lands)")})
     return total, notes, held
+
+
+# Greatwolf's Bane (R10 GEMR11; stub_damage_unread_10 row 91; an OVERCOUNT in PoB's Full DPS). 1.0 sup_str.lua
+# SupportSevirasWrathPlayer (requires GeneratesCharges): "Generating an Endurance Charge with Supported Skills provides a
+# Buff that causes your next Attacks to Trigger Bloodmoon Beams" (support_on_endurance_charge_gain_next_X_attacks_trigger_
+# seviras_wrath_beam_on_use 1: the next 1 Attack). act_str.lua TriggeredSevirasWrathBeamPlayer "Bloodmoon Beam" (Attack,
+# Area, cooldown 2 s, baseMultiplier 2.17 at 20, 0.95 s delay, 1.6 m impact, inflict_%_of_damage_as_corrupted_blood_on_hit
+# 100); poe2db Bloodmoon_Beam / Greatwolfs_Bane (16 Dec): "Calls down a Bloodmoon Beam on a target and up to (4-5) other
+# targets, all within 6 metres of you": on a lone boss ONE beam a trigger (the others need adds).
+# Real PoB (POE2T31089, Boneshatter): PoB adds Bloodmoon Beam to Full DPS at its own rate, 24.93 -> 45.08: cut here
+# (owned_entry_cuts) while the support is held; this model scores it instead.
+# The supported skill's Endurance gains (no flat rate; the build's own events): an EVENT is one gain, whatever the
+# number of charges (a Unique's 3 from Boneshatter are one gain). Among the GeneratesCharges skills only Boneshatter
+# (Heavy Stun) and Magma Barrier (a Block) gain Endurance by their own text; the supports that add GeneratesCharges and
+# give Endurance: Enduring Impact I / II (Heavy Stun), Armour Break I-III / Break Endurance (Full Break), Perfected
+# Endurance (a Perfectly Timed hit) (checked: every GeneratesCharges skill's stats and description in the 27404403
+# overlay; every support whose addSkillTypes holds GeneratesCharges; poe2db's "Supported Gem /20" list, 16 Dec).
+# Read on the MAIN skill's group: Heavy Stuns when the skill is Boneshatter or the group holds Enduring Impact (a
+# STUN_SETS main, Boneshatter: its own hits build no stun, so the boss is Primed by the build's other skills,
+# Assumptions.stun_primers, read as models.stun_set_model reads it: stun_set_heavy_rate; else models.heavy_stun_rate on
+# the build's published stun inputs); Full Breaks (stats["_full_break_rate"]) with a Break support; Perfected Endurance's uses. Summed
+# (an upper bound where two land on one hit). Triggers = min(events, 1 / the beam's cooldown, the main's attacks a second)
+# (LOW: whether a buff gained during the cooldown waits for it is unwritten: the cap reading). Not read (labelled,
+# UNDERCOUNT where used): a side group's gains (Magma Barrier's Blocks; a side skill's Stuns share the boss's one bar),
+# another attack skill using the buff, an Endurance gain from passives / items while using the skill (RESEARCH open:
+# whether those count as "with Supported Skills").
+# Damage: PoB's Bloodmoon Beam row (AverageHit x hit chance) a trigger; its Corrupted Blood (100% of the damage dealt)
+# into the boss's ONE pool beside the build's other sources (models.corrupted_blood_extra, as bloodbarrier_10).
+GREATWOLFS_BANE = "Greatwolf's Bane"
+BLOODMOON_BEAM = "Bloodmoon Beam"
+BLOODMOON_COOLDOWN = 2.0  # (TriggeredSevirasWrathBeamPlayer: cooldown 2 at every level)
+BLOODMOON_CB_PCT = 100.0  # (inflict_%_of_damage_as_corrupted_blood_on_hit 100)
+GB_STUN_SUPPORTS = ("Enduring Impact I", "Enduring Impact II")
+GB_BREAK_SUPPORTS = ("Armour Break", "Armour Break I", "Armour Break II", "Armour Break III", "Break Endurance")
+
+
+def bloodmoon_triggers(events: float, cooldown: float, attacks: float) -> float:
+    """Bloodmoon Beam triggers a second: each Endurance gain arms the next Attack, at most one a cooldown."""
+    if events <= 0 or attacks <= 0 or cooldown <= 0:
+        return 0.0
+    return min(events, 1.0 / cooldown, attacks)
+
+
+def stun_set_heavy_rate(stats: dict, primed: float) -> tuple[float, str]:
+    """(Heavy Stuns a second, how) of a STUN_SETS main skill (Boneshatter, Wing Blast: its own hits build no stun; the
+    boss is Primed by the build's other skills, `primed` = Assumptions.stun_primers' buildup a second): the same call
+    as models.stun_set_model's, so the beams and the Shockwave read one stun rate."""
+    from builder.search import models
+    if primed <= 0:
+        return 0.0, "no other skill Primes the boss for Stun (its own hits build none)"
+    flat = {f"{t}{k}Average": 0.0 for t in models.DAMAGE_TYPES for k in ("Hit", "Crit")}
+    return models.heavy_stun_rate({**stats, **flat, "_main_share": None, "_buildup_others": {}, models.OWN_STUN_ZERO: False,
+                                   "PhysicalHitAverage": 1.0, "Speed": 1.0, "HitChance": 100, "CritChance": 0,
+                                   "HeavyStunBuildupAvg": primed / models.PRIMED_STUN_UNIQUE})
+
+
+def greatwolfs_bane(build, main, stats: dict, texts: list[str] | None = None,
+                    other_inflict: float = 0.0, primers=None) -> tuple[float, list[dict], bool]:
+    """(added DPS, notes, held) for Greatwolf's Bane (see above). `primers`: Assumptions.stun_primers (a STUN_SETS
+    main's Heavy Stuns come from the other skills' buildup)."""
+    if not rules10.on() or not callable(getattr(build, "groups", None)):
+        return 0.0, [], False
+    from builder.search import bosses, conditions as conditions_mod, models
+    held, total, notes = False, 0.0, []
+    mg = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    main_index = (mg or {}).get("index")
+    for group in build.groups():
+        gems = [g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)]
+        if not group.get("enabled", True) or GREATWOLFS_BANE not in gems:
+            continue
+        held = True
+        label = f"{GREATWOLFS_BANE}: Bloodmoon Beams on Endurance gains*"
+        names = [s.get("name") for s in group.get("skills") or []]
+        if group.get("index") != main_index or main is None:
+            notes.append({"label": label, "value": "0", "confidence": "LOW", "basis": (
+                f"on a side group ({', '.join(str(n) for n in names)}): its Endurance gains aren't read here (Magma "
+                "Barrier's Blocks; a side skill's Stuns share the boss's one bar): 0, an UNDERCOUNT where it gains")})
+            continue
+        events, parts = 0.0, []
+        if main.name == "Boneshatter" or any(n in gems for n in GB_STUN_SUPPORTS):
+            if main.name in models.STUN_SETS and primers is not None:  # (POE2T31092 / 31093: its own hits build none)
+                primed, primed_how = primers(main_index)
+                stuns, how = stun_set_heavy_rate(stats, primed)
+                how = f"{primed_how}; {how}"
+            else:
+                try:  # (the build's published stun inputs: Primed for Stun, Daze; models.dazed_stats)
+                    stuns, how = models.heavy_stun_rate({**stats, **models.dazed_stats(build)})
+                except Exception:  # (a bare test build without getConfig)
+                    stuns, how = models.heavy_stun_rate(stats)
+            events += stuns
+            parts.append(f"Heavy Stuns {stuns:.3f}/s ({how})")
+        if any(n in gems for n in GB_BREAK_SUPPORTS):
+            breaks = number(stats.get("_full_break_rate"))
+            events += breaks
+            parts.append(f"Full Breaks {breaks:.3f}/s")
+        if "Perfected Endurance" in gems:
+            uses = number((stats.get("_perfected_endurance") or (0.0,))[0])
+            events += uses
+            parts.append(f"Perfectly Timed hits {uses:.3f}/s (every use Perfectly Timed: an upper bound)")
+        spot = names.index(BLOODMOON_BEAM) + 1 if BLOODMOON_BEAM in names else None
+        beam = (next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+                if spot else {})
+        cooldown = number(beam.get("cooldown")) or BLOODMOON_COOLDOWN
+        hit = number(beam.get("AverageHit") or beam.get("MainHand.AverageHit"))
+        hit *= min(number(beam.get("hitChanceUse") or beam.get("HitChance") or 100.0), 100.0) / 100
+        if hit <= 0:  # (POE2T31091: PoB's row gives no AverageHit, only TotalDPS at one beam a cooldown)
+            hit = number(beam.get("TotalDPS")) * cooldown
+        attacks = number(stats.get("Speed")) if main.attack else 0.0
+        rate = bloodmoon_triggers(events, cooldown, attacks)
+        if rate <= 0 or hit <= 0:
+            why = ("no Endurance Charge gained with the supported skill" if events <= 0 else
+                   f"{main.name} isn't an Attack (another attack's use of the buff isn't read)" if attacks <= 0 else
+                   "PoB lists no Bloodmoon Beam hit")
+            notes.append({"label": label, "value": "0", "confidence": "MEDIUM", "basis": (
+                f"{why} ({'; '.join(parts) or 'no gain source on the skill or its supports'}): 0"), "play": (
+                f"{GREATWOLFS_BANE} needs Endurance Charges gained by the skill it supports (Boneshatter's Heavy Stuns, "
+                "Enduring Impact, Break Endurance, Perfected Endurance)")})
+            continue
+        dps = rate * hit
+        inflict = rate * hit * BLOODMOON_CB_PCT / 100
+        cb, cb_how = 0.0, "no Corrupted Blood pool read"
+        try:
+            boss = bosses.of(stats)
+            pool, part = conditions_mod.boss_pool(boss.name), bosses.life_share_of_pool(boss.name)
+            full = number(stats.get("FullDPS"))
+            k = 1 + models.anaemia_10(texts or [], stats)[0] / 100
+            both, cb_how = models.corrupted_blood_extra(other_inflict + inflict, full, pool * part, pool * (1 - part), k)
+            alone = (models.corrupted_blood_extra(other_inflict, full, pool * part, pool * (1 - part), k)[0]
+                     if other_inflict > 0 else 0.0)
+            cb = max(both - alone, 0.0)
+        except Exception as exc:  # (no boss preset in a bare test build)
+            cb_how = f"no boss pool ({type(exc).__name__})"
+        total += dps + cb
+        notes.append({
+            "label": label, "value": f"+{dps + cb:,.1f} DPS", "confidence": "MEDIUM-LOW", "cb_inflict": inflict,
+            "basis": (f"each Endurance gain of {main.name} arms its next Attack: {'; '.join(parts)} = {events:.3f}/s, "
+                      f"at most one a {cooldown:g} s cooldown and one an Attack ({attacks:.2f}/s): {rate:.3f} triggers/s "
+                      f"x one beam on a lone boss (the other 4-5 need adds) x {hit:,.1f} (PoB's {BLOODMOON_BEAM}) = "
+                      f"+{dps:,.1f}; its Corrupted Blood (100% of the damage) into the boss's one pool: +{cb:,.1f} "
+                      f"({cb_how}). PoB's own {BLOODMOON_BEAM} entry (at its own rate) taken out of Full DPS. Not read: "
+                      "gains from passives / items while using the skill (UNVERIFIED whether they count)"),
+            "play": (f"Gain Endurance Charges with {main.name} (without {GREATWOLFS_BANE}: {dps + cb:,.1f} DPS less); "
+                     f"a beam falls on the boss after ~1 s")})
+    return total, notes, held

@@ -1352,3 +1352,42 @@ def test_gemr10_nova_ice_share(monkeypatch):
     share, how = g.nova_ice_share(build, rates, {}, 1, 0.5, 4.0)
     assert share == pytest.approx(iced) and "nova_lock_parts" in how
     assert g.nova_ice_share(build, rates[1:], {}, 1, 0.5, 4.0)[0] == 0.0
+
+
+def test_gemr11_greatwolfs_bane(monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.bloodmoon_triggers(0.2, 2.0, 1.5) == pytest.approx(0.2)
+    assert g.bloodmoon_triggers(3.0, 2.0, 1.5) == pytest.approx(0.5)  # (the 2 s cooldown)
+    assert g.bloodmoon_triggers(3.0, 2.0, 0.0) == 0.0  # (no Attack uses the buff)
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.1, "stuns"))
+    groups = [{"index": 1, "enabled": True, "gems": [{"name": "Boneshatter"}, {"name": "Greatwolf's Bane"}],
+               "skills": [{"name": "Boneshatter"}, {"name": "Bloodmoon Beam"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        assert actives == [2]
+        return {"rates": [{"AverageHit": 200.0, "HitChance": 50, "cooldown": 2}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups, main_group=lambda: groups[0])
+    main = SimpleNamespace(name="Boneshatter", attack=True)
+    dps, notes, held = g.greatwolfs_bane(build, main, {"Speed": 1.2})
+    assert held and notes[0]["cb_inflict"] == pytest.approx(0.1 * 100.0)
+    assert dps >= 0.1 * 100.0 and "one beam on a lone boss" in notes[0]["basis"]
+    # a side group's gains aren't read: 0, said; no gain source: 0
+    groups[0]["skills"][1] = {"name": "Bloodmoon Beam"}
+    build.call = lambda what, **kw: {"rates": [{"TotalDPS": 30.0, "cooldown": 2.0}]}  # (no AverageHit: TotalDPS x cooldown)
+    dps, notes, held = g.greatwolfs_bane(build, main, {"Speed": 1.2})
+    assert notes[0]["cb_inflict"] == pytest.approx(0.1 * 60.0)
+    build.call = call
+    build.main_group = lambda: {"index": 9}
+    dps, notes, held = g.greatwolfs_bane(build, main, {"Speed": 1.2})
+    assert held and dps == 0.0 and "side group" in notes[0]["basis"]
+    build.main_group = lambda: groups[0]
+    dps, notes, _ = g.greatwolfs_bane(build, SimpleNamespace(name="Sniper's Mark", attack=False), {"Speed": 1.2})
+    assert dps == 0.0 and notes[0]["value"] == "0"
+    # (POE2T31093) a STUN_SETS main: the Heavy Stuns from the other skills' buildup (stun_primers), not its own hits
+    assert g.stun_set_heavy_rate({}, 0.0)[0] == 0.0
+    seen = []
+    monkeypatch.setattr(g, "stun_set_heavy_rate", lambda stats, primed: (seen.append(primed) or 0.2, "primed"))
+    dps, notes, _ = g.greatwolfs_bane(build, main, {"Speed": 1.2}, primers=lambda index: (35.0, "Rolling Slam"))
+    assert seen == [35.0] and notes[0]["cb_inflict"] == pytest.approx(0.2 * 100.0)

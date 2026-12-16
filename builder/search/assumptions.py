@@ -13971,6 +13971,14 @@ class Assumptions:
             sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + bb_notes))
         hand_mods += [models.added_input("SevirasMalice", gemr5_sm_gain)] if gemr5_sm_gain > 0 else []
         hand_notes += gemr5_sm_notes
+        gemr11_gb, gemr11_gb_notes, gemr11_gb_held = gemr5_sm.greatwolfs_bane(  # (R10 GEMR11: Bloodmoon Beams)
+            build, main, stats, [e["text"] for e in source_lines],
+            sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + bb_notes + gemr5_sm_notes),
+            self.stun_primers)
+        hand_mods += [models.added_input("GreatwolfsBane", gemr11_gb)] if gemr11_gb > 0 else []
+        hand_notes += gemr11_gb_notes
+        if gemr11_gb_held:  # (the model owns the beams' number while the support is held, 0 included)
+            self.cut_entries(owned_entry_cuts(build, gemr5_sm.GREATWOLFS_BANE, gemr5_sm.BLOODMOON_BEAM))
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
