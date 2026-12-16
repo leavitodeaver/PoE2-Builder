@@ -1,0 +1,103 @@
+"""SEEDFIX1 (16 Dec 2026; THE USER's side session, two UNDERCOUNTS on pasted PoB codes).
+
+GAP 1: a pasted code's items get the ledger's item corrections (builder/search/pasted_items.py), as the search's own items
+do; a tool result pasted back gets no line twice. Pure tests (no PoB) here; the real-PoB ones in test_engine_seedfix1.py.
+"""
+
+from builder.search import pasted_items
+from builder.search.pasted_items import corrected_pasted
+
+# A pasted Benevolence as PoB's export holds it: rolls fixed, "Rarity: UNIQUE" (made-up rolls, the user's lines' shape)
+BENEVOLENCE = "\n".join([
+    "Rarity: UNIQUE", "Benevolence", "Commander Sword", "Item Level: 80", "Quality: 20", "LevelReq: 54", "Implicits: 1",
+    "Rallies for 12% of Weapon Damage", "Grants Skill: Level 20 Tear Through Reality", "+13% to Critical Hit Chance",
+    "Adds 100 to 300 Chaos damage", "240% increased Magnitude of Ignite inflicted with this weapon", "Chaos Incarnate"])
+
+STAND_INS = [
+    "Allies in your Presence gain added Attack Damage equal to 12% of your Main Hand Weapon's Damage",
+    "Attacks with this Weapon have 240% increased Magnitude of Ignite",
+    "Convert 100% of Physical Damage of Attack Skills to Chaos Damage",
+    "Convert 100% of Lightning Damage of Attack Skills to Chaos Damage",
+    "Convert 100% of Cold Damage of Attack Skills to Chaos Damage",
+    "Convert 100% of Fire Damage of Attack Skills to Chaos Damage",
+    "LedgerSkillType:Attack Your Chaos Damage can Ignite",
+    "LedgerSkillType:Attack Ignite you inflict deals Chaos Damage instead of Fire Damage",
+]
+
+
+def test_a_pasted_benevolence_gets_its_stand_ins_by_template():
+    # (the data's gap rows hold the ranges, "(200-300)% increased ..."; a pasted line is rolled: matched by template)
+    out = corrected_pasted(BENEVOLENCE).split("\n")
+    assert out[:len(BENEVOLENCE.split("\n"))] == BENEVOLENCE.split("\n")  # (the item's own lines kept, quality as pasted)
+    assert out[len(BENEVOLENCE.split("\n")):] == STAND_INS
+
+
+def test_a_pasted_unique_corrected_twice_reads_each_line_once():
+    once = corrected_pasted(BENEVOLENCE)
+    assert corrected_pasted(once) == once
+
+
+def test_a_tool_result_pasted_back_gets_no_line_twice():
+    # The search's own Benevolence (Context.corrected_raw on the data's ranged text) carries range stand-ins; PoB's export
+    # of it may hold them rolled differently: either way no stand-in is added again
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    ctx = Context(make_payload(BuildRequest(main_skill="Tear Through Reality", level=90)))
+    unique = next(u for u in ctx.data.uniques if u["name"] == "Benevolence")
+    ours = "Rarity: UNIQUE\n" + ctx.corrected_raw("Benevolence", unique["raw"])
+    assert corrected_pasted(ours, ctx.unique_gaps) == ours
+    rolled = ours.replace("(200-300)%", "250%").replace("(10-12)%", "11%")
+    assert corrected_pasted(rolled, ctx.unique_gaps) == rolled
+    # one rolled differently from its stand-in (the stand-in's roll kept, nothing added)
+    mixed = ours.replace("(200-300)% increased Magnitude of Ignite inflicted", "260% increased Magnitude of Ignite inflicted")
+    assert corrected_pasted(mixed, ctx.unique_gaps) == mixed
+
+
+def test_the_search_s_own_corrected_raw_is_unchanged_by_the_refactor():
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    ctx = Context(make_payload(BuildRequest(main_skill="Tear Through Reality", level=90)))
+    unique = next(u for u in ctx.data.uniques if u["name"] == "Benevolence")
+    out = ctx.corrected_raw("Benevolence", unique["raw"]).split("\n")
+    assert "Attacks with this Weapon have (200-300)% increased Magnitude of Ignite" in out
+    assert "Convert 100% of Fire Damage of Attack Skills to Chaos Damage" in out
+    assert "Quality: 20" in out  # (the search's own uniques still get Quality 20)
+
+
+def test_a_pasted_rare_reads_pobs_upper_case_rarity():
+    # corrected_item reads a rare by "Rarity: Rare"; PoB exports "Rarity: RARE"
+    raw = "\n".join(["Rarity: RARE", "Probe Edge", "Dark Blade", "Implicits: 0", "Gains 1 to 2 Added Chaos damage per Rage"])
+    out = corrected_pasted(raw)
+    assert out != raw and out.split("\n")[0] == "Rarity: Rare"
+    added = [x for x in out.split("\n") if x.startswith("{custom}")]
+    assert added, out
+    assert corrected_pasted(out) == out  # (PoB keeps the {custom} tag on export; corrected_item rebuilds those lines)
+
+
+def test_an_item_with_nothing_to_correct_is_left_as_pasted():
+    raw = "\n".join(["Rarity: MAGIC", "Wary Ultimate Life Flask of the Sylvan", "Implicits: 0",
+                     "Gains 0.25 Charges per Second"])
+    assert corrected_pasted(raw) == raw
+
+
+def test_correct_loaded_re_equips_only_changed_items_and_recalculates_once():
+    calls = []
+    slots = {"Weapon 1": BENEVOLENCE, "Flask 1": "Rarity: MAGIC\nWary Ultimate Life Flask\nImplicits: 0",
+             "Ring 1": "Rarity: RARE\nProbe Loop\nRuby Ring\nImplicits: 0\nGains 1 to 2 Added Chaos damage per Rage"}
+
+    def call(method, **args):
+        calls.append((method, args))
+        return {"slots": dict(slots)} if method == "equipped" else {}
+
+    notes = pasted_items.correct_loaded(call)
+    equips = [a for m, a in calls if m == "equip"]
+    assert [a["slot"] for a in equips] == ["Ring 1", "Weapon 1"]
+    assert equips[0].get("recalc") is False and "recalc" not in equips[1]
+    assert len(notes) == 1 and "Benevolence" in notes[0]
+
+
+def test_the_switch_turns_it_off(monkeypatch):
+    monkeypatch.setattr(pasted_items, "ON", False)
+    assert pasted_items.correct_loaded(lambda *a, **k: (_ for _ in ()).throw(AssertionError("called"))) == []

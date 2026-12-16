@@ -37,6 +37,7 @@ from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, 
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, import10
+from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
 from builder.search.gems import META_LABEL, PERSISTENT_LABEL, Gems
 from builder.search.jewels import Jewels
 from builder.search import jewels as jewels_module  # (JEWEL10: the last task's jewel round)
@@ -1471,6 +1472,9 @@ class Search:
         # (R10 REL1; 1.0.0 line 1514) what the 1.0 load dropped from a 0.5 code: the 30% smaller jewel radius's passives
         self.radius_lost = import10.radius_losses(build, seed_xml)
         self.seed_notes.extend(import10.radius_notes(self.radius_lost))
+        # (SEEDFIX1, an UNDERCOUNT: THE USER's Benevolence code 74,832 -> 446,375) the code's items get the ledger's item
+        # corrections, as the search's own items do, before anything is scored, priced or locked (pasted_items)
+        self.seed_notes.extend(pasted_items.correct_loaded(build.call, ctx.unique_gaps))
         # The code's configuration isn't trusted: a new build's, then the resolver turns on what
         # the build sustains (the code's quest choices stay, choose_quests revisits them)
         build.call("resetConfig", **boss_config(ctx.request))
@@ -6636,6 +6640,7 @@ def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None =
     extra = ctx.request.extra_passive_points
     engine.call("setExtraPoints", points=extra, weaponSetPoints=weapon_set_points(ctx.request))  # (GGG5)
     engine.call("loadXml", xml=xml)
+    pasted_items.correct_loaded(engine.call, ctx.unique_gaps)  # (SEEDFIX1: the code's items as setup_seed reads them)
     facts = engine.call("facts", fields=[])
     found, notes = seed_skeletons(ctx, facts)  # (SEARCHD4: the re-plan's other seeded start after the first)
     if found and free_main is not None and not ctx.request.main_skill and not ctx.request.focus:  # (SEARCHD4: a free
@@ -6643,6 +6648,7 @@ def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None =
         free, said = free_main_skills(ctx, facts, found[0], readings, free_main)
         found, notes = found + free, notes + said
         engine.call("loadXml", xml=xml)  # (the readings moved the main group)
+        pasted_items.correct_loaded(engine.call, ctx.unique_gaps)  # (SEEDFIX1)
     if found:  # (the manager 23 Nov 20:12: trimming a real character's tree makes it another build)
         budget = engine.call("pointBudget")
         over = budget["used"] - budget["passives"]

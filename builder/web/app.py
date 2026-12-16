@@ -75,6 +75,10 @@ class Engine:
             if self._pool is None:
                 self._pool = EnginePool(1)
             self._pool.broadcast("loadXml", xml=xml)
+            # (SEEDFIX1) the pasted code's items with the ledger's item corrections, as the search reads them
+            from builder.search import pasted_items
+
+            pasted_items.correct_loaded(lambda method, **args: self._pool.broadcast(method, **args)[0])
             return self._pool.broadcast("facts", fields=fields)[0]
 
     def supports_for(self, skill: str) -> list[str]:
