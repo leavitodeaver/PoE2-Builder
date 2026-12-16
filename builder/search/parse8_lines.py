@@ -303,14 +303,16 @@ def scale_boost_mods(mods: list[dict], notes: list[dict], effect: float, how: st
 # jewels of that base in the carrying item's OWN jewel sockets ("<slot> Jewel Socket N", JEWEL1's item_sockets), read
 # from PoB's equipped items (bridge.equipped), so an imported or probe build counts too. Mods: PoB's
 # PhysicalDamageGainAs<Type> BASE x count, Attack-scoped (the weapon's Hits; Echo is main-hand only, two-handed).
-# "each Damage Types" (the Diamond): Fire, Cold, Lightning and Chaos in the headline; Physical too is the row (UNVERIFIED:
-# the text names no list; Physical-as-extra-Physical exists in 1.0, e.g. "Gain N% of Damage as Extra Physical Damage").
+# "each Damage Types" (the Diamond): all five, Physical, Fire, Cold, Lightning and Chaos (PARSE10 for RESEARCH117 A13,
+# MEDIUM-HIGH; checked: KW 18 lists the damage types as Physical, Fire, Cold, Lightning, Chaos; the stat says each_TYPE
+# where the elemental stats say each_ELEMENT; PoB applies Physical-as-extra-Physical through its gain table, CalcOffence
+# 4102-4123 / 158-172, so PhysicalDamageGainAsPhysical is read). Before, Physical was left out: an UNDERCOUNT.
 # Not seen by a jewel what-if until the next resolve (the mods are the resolve's): the jewel trial doesn't yet prefer a
 # base for these lines (an UNDERCOUNT in choice, named). No jewel of that base socketed: 0, said.
 PER_JEWEL = re.compile(r"^Gain (\d+(?:\.\d+)?)% of Physical Damage as (?:Extra (Fire|Cold|Lightning) Damage|each Damage "
                        r"Types?) per (Ruby|Sapphire|Emerald|Diamond) Socketed$", re.I)
 JEWEL_SOCKET_SLOT = re.compile(r"^(.+) Jewel Socket \d+$")
-EACH_DAMAGE_TYPE = ("Fire", "Cold", "Lightning", "Chaos")
+EACH_DAMAGE_TYPE = ("Physical", "Fire", "Cold", "Lightning", "Chaos")
 PER_JEWEL_TAG = "PerJewelSocketed10"
 
 
@@ -353,8 +355,9 @@ def per_jewel_mods(slots: dict) -> tuple[list[dict], list[dict]]:
                           "value": f"+{value:g}% as {', '.join(types)}" if value else "0",
                           "basis": (f"{pct:g}% x {count} {jewel} jewel(s) in this item's own sockets"
                                     + ("" if count else f" (no {jewel} socketed: 0)")
-                                    + ("; 'each Damage Types' read as Fire / Cold / Lightning / Chaos (row: Physical "
-                                       "too, UNVERIFIED)" if not element else "") + "; PoB reads none of it"),
+                                    + ("; 'each Damage Types' read as all five: Physical, Fire, Cold, Lightning, "
+                                       "Chaos (RESEARCH117 A13, MEDIUM-HIGH)" if not element else "")
+                                    + "; PoB reads none of it"),
                           "play": f"Socket {jewel} jewels in this item: without them +0%; with each +{pct:g}%"})
             if value > 0:
                 mods += [models.raw_mod(f"PhysicalDamageGainAs{t}", "BASE", value, tag=PER_JEWEL_TAG,

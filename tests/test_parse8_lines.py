@@ -303,8 +303,9 @@ def test_per_jewel_socketed_lines_count_the_items_own_jewels():
     mods, notes = p8.per_jewel_mods(slots)
     got = {(m["name"], m["value"]) for m in mods}
     assert got == {("PhysicalDamageGainAsFire", 10), ("PhysicalDamageGainAsFire", 10), ("PhysicalDamageGainAsCold", 10),
-                   ("PhysicalDamageGainAsLightning", 10), ("PhysicalDamageGainAsChaos", 10)}
-    assert len(mods) == 5 and all(m.get("modFlags") == ["Attack"] for m in mods)
+                   ("PhysicalDamageGainAsLightning", 10), ("PhysicalDamageGainAsChaos", 10),
+                   ("PhysicalDamageGainAsPhysical", 10)}  # (PARSE10: RESEARCH117 A13, the Diamond includes Physical)
+    assert len(mods) == 6 and all(m.get("modFlags") == ["Attack"] for m in mods)
     assert len(notes) == 3 and notes[1]["value"] == "0"  # (the Helmet's Sapphire isn't in Echo's sockets)
     assert p8.per_jewel_mods({"Weapon 1": "Rarity: RARE\nX\nY\n+5 to Strength"}) == ([], [])
 
