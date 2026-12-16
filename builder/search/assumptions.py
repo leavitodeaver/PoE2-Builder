@@ -11439,6 +11439,26 @@ class Assumptions:
             merge_mods, merge_notes = models.merging_double_model(
                 texts, [(s.name, set(skill_types_of(build.ctx, s.name))) for s in found])
             hand_mods, hand_notes = hand_mods + merge_mods, hand_notes + merge_notes
+        from builder.search import parse5_lines  # (PARSE5: Divine Strikes on your Fully Broken Armour; minion Freeze)
+
+        if any(parse5_lines.DIVINE_ARMOUR.match(t.strip()) for t in texts):
+            from builder.search import boss_hits
+
+            p5_read = build.call("stats", fields=parse5_lines.DIVINE_FIELDS)
+            p5_seen = {**p5_read, "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+            p5_avg = number(p5_read.get("AverageHit")) or number(p5_read.get("MainHand.AverageHit"))
+            p5_phys = number(p5_read.get("PhysicalHitAverage")) or number(p5_read.get("MainHand.PhysicalHitAverage"))
+            p5_dealt = (number(p5_read.get("TotalDPS")) / p5_avg * p5_phys * main_time_share(build, main)
+                        if p5_avg > 0 else 0.0)
+            p5_kind_share, p5_kind_size = boss_hits.kind_hit(p5_seen, "Physical")
+            p5_types = set(skill_types_of(build.ctx, main.name)) if main is not None else set()
+            p5_mods, p5_notes = parse5_lines.divine_strikes_model(
+                texts, main.name if main is not None else None,
+                main is not None and bool(parse5_lines.STRIKE_TYPES & p5_types) and ("Attack" in p5_types or main.attack),
+                number(p5_read.get("Armour")), p5_dealt, boss_hits.gain_hits(p5_seen)[0] * p5_kind_share, p5_kind_size)
+            hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+        p5_mods, p5_notes = parse5_lines.minion_freeze_mods(texts)
+        hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
         from builder.search import parse3_lines  # (PARSE3: 1.0 item lines with no ledger form)
 
         if any(parse3_lines.EVASION_CHAOS.match(t.strip()) for t in texts):

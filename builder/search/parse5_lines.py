@@ -1,0 +1,115 @@
+"""(PARSE5 row 4) 1.0 item lines PoB can't read: Divine Strikes while your Armour is Fully Broken (Pledge of Absolution) and
+Death's Hand's "All Damage dealt by Minions Contributes to Freeze Buildup". Each from the build's own rates.
+
+Game data 27404403 (checked: every Stats id holding divine_strike / armour_break / broken / freeze with minion, with the
+Mods rows carrying each, scratch/parse4/statgrep.py; texts from 1.0 PoB data StatDescriptions/stat_descriptions.lua;
+second source: poe2db UNVERIFIED, not read):
+- divine_strikes_buff_grant_while_armour_fully_broken (UniqueDivineStrikesWhileArmourFullyBroken1: Pledge of Absolution);
+  divine_strikes_while_on_low_energy_shield (HandWrapsUniqueDivineStrikesWhileOnLowEnergyShield1: not offered, not read
+  here); has_divine_strikes has no Mods row.
+- KeywordPopups DivineStrikes (1.0): "Strikes deal Splash Damage / 100% of your Splash Damage is Converted to Lightning /
+  Strikes Gain 15% of your Damage as Extra Lightning Damage". On the lone boss only the last part counts: Splash is "an
+  additional Hit to OTHER enemies around the one hit by the Strike" (KeywordPopups MeleeSplash).
+- The wearer's own Armour (KeywordPopups ArmourBreak: Armour Broken to 0 is Fully Broken "for 15 seconds, or 4 seconds for
+  players"): Broken by "Break your Armour equal to N% of Physical Damage you deal with Hits"
+  (armour_break_physical_damage_%_dealt_as_armour_break_to_self, the same gloves 1%) and "Hits against you Break Armour
+  equal to N% of Physical Damage" (hits_against_self_have_armour_break_physical_damage_%_dealt_as_armour_break, (40-60)%
+  on the same gloves), scaled by "N% increased / reduced Armour Break taken" (armour_break_taken_+%); none with "Your
+  Armour cannot be Broken" (cannot_be_armour_broken).
+- minion_all_damage_can_freeze (UniqueAllMinionDamageCanFreeze1: Death's Hand).
+"""
+from __future__ import annotations
+
+import re
+
+from builder.search.models import duration_scale, raw_mod
+
+DIVINE_ARMOUR = re.compile(r"^You have Divine Strikes while your Armour is Fully Broken$", re.I)
+SELF_BREAK = re.compile(r"^Break your Armour equal to (\d+(?:\.\d+)?)% of Physical Damage you deal with Hits$", re.I)
+TAKEN_BREAK = re.compile(r"^Hits against you Break Armour equal to (\d+(?:\.\d+)?)% of Physical Damage$", re.I)
+NO_BREAK = re.compile(r"^Your Armour cannot be Broken$", re.I)
+BREAK_TAKEN = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Armour Break taken$", re.I)
+PLAYER_FULL_BREAK = 4.0  # (KeywordPopups ArmourBreak, 1.0: "or 4 seconds for players")
+DIVINE_GAIN = 15.0  # (KeywordPopups DivineStrikes: "Strikes Gain 15% of your Damage as Extra Lightning Damage")
+DIVINE_TAG = "DivineStrikes"
+# a Strike skill: 1.0's SkillType.Strike, or MeleeSingleTarget, which the tool's gem types still carry for it (POE2T29733:
+# Ice Strike's types hold MeleeSingleTarget, not Strike; PoB's ModParser maps "strike skills" to MeleeSingleTarget, 5017)
+STRIKE_TYPES = frozenset({"Strike", "MeleeSingleTarget"})
+DIVINE_FIELDS = ["Armour", "PhysicalHitAverage", "MainHand.PhysicalHitAverage", "AverageHit", "MainHand.AverageHit",
+                 "TotalDPS", "Evasion", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
+                 "enemySkillTime", "PhysicalTakenHit"]
+MINION_FREEZE = re.compile(r"^All Damage dealt by Minions Contributes to Freeze Buildup$", re.I)
+FREEZE_FLAGS = ("PhysicalCanFreeze", "LightningCanFreeze", "FireCanFreeze", "ChaosCanFreeze")
+
+
+def _sum(pattern: re.Pattern, texts: list[str]) -> float:
+    return sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip())))
+
+
+def self_broken_share(armour: float, rate: float, held: float) -> float:
+    """Share of the fight the wearer's Armour is Fully Broken: Broken from full at `rate` Armour a second, then Fully
+    Broken `held` seconds, then whole again (a partial Break taken not to fade: UNVERIFIED for players, as the boss
+    model reads it). No Armour and any Break: Fully Broken all fight (READING: a Break of 0 Armour leaves it at 0)."""
+    if rate <= 0 or held <= 0:
+        return 0.0
+    if armour <= 0:
+        return 1.0
+    return held / (armour / rate + held)
+
+
+def divine_strikes_model(texts: list[str], main_name: str | None, strike: bool, armour: float, phys_dealt: float,
+                         landed: float, phys_part: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for DIVINE_ARMOUR: `strike` the main skill is a melee Strike Attack, `phys_dealt` the Physical hit
+    damage it deals a second (at its share of the fight), `landed` the boss's hits landing on you a second, `phys_part`
+    the mean Physical part of a landed hit after your mitigation."""
+    if not any(DIVINE_ARMOUR.match(t.strip()) for t in texts):
+        return [], []
+    label = "Divine Strikes while your Armour is Fully Broken*"
+    if any(NO_BREAK.match(t.strip()) for t in texts):
+        return [], [{"label": label, "value": 0, "confidence": "HIGH",
+                     "basis": "'Your Armour cannot be Broken' is also worn: never Fully Broken, 0"}]
+    taken = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+                for t in texts if (m := BREAK_TAKEN.match(t.strip())))
+    scale = max(0.0, 1 + taken / 100)
+    own = _sum(SELF_BREAK, texts) / 100 * phys_dealt * scale
+    hit = _sum(TAKEN_BREAK, texts) / 100 * landed * phys_part * scale
+    held_inc = duration_scale(texts, "Armour Break")
+    held = PLAYER_FULL_BREAK * held_inc
+    share = self_broken_share(armour, own + hit, held)
+    base_share = self_broken_share(armour, own + hit, PLAYER_FULL_BREAK)
+    how = (f"your {armour:,.0f} Armour Broken {own + hit:,.1f} a second ({own:,.1f} from {phys_dealt:,.0f} Physical hit "
+           f"damage you deal a second, {hit:,.1f} from {landed:.2f} landed boss hits a second of {phys_part:,.0f} "
+           f"Physical" + (f", x{scale:g} Armour Break taken" if scale != 1 else "") + f"), then Fully Broken {held:g} s "
+           f"(the players' 4 s x{held_inc:g} your Armour Break Duration, READING: your own Break Duration lines lengthen "
+           f"your own Full Break; without them {base_share:.0%}): {share:.0%} of the fight")
+    if share <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"nothing Breaks your Armour ({how}): 0",
+                     "play": "Divine Strikes needs your own Armour Fully Broken: hits you deal or take must Break it"}]
+    if not strike or main_name is None:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": (f"{main_name or 'the main skill'} isn't a melee Strike (Divine Strikes' Lightning gain is "
+                               f"for Strikes; its Splash hits other enemies only); {how}"),
+                     "play": "Divine Strikes helps Strike skills"}]
+    gain = DIVINE_GAIN * share
+    return [raw_mod("DamageGainAsLightning", "BASE", gain, main_name, tag=DIVINE_TAG, hit_only=True)], [{
+        "label": label, "value": f"+{gain:.2f}% of Damage as Lightning", "confidence": "MEDIUM",
+        "basis": (f"{main_name} gains 15% of its Damage as extra Lightning while your Armour is Fully Broken, {how}; "
+                  "its Splash (to other enemies) isn't counted on the lone boss; other Strike skills of the build not "
+                  "counted (the main only); PoB doesn't read the line (0 before)"),
+        "play": (f"without it no Lightning gain; with it 15% while your Armour is Fully Broken ({share:.0%} of the "
+                 "fight): let hits Break your own Armour")}]
+
+
+def minion_freeze_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for MINION_FREEZE: PoB's own "all your damage can freeze" flags (ModParser 3897) on the minions, so
+    their Physical / Lightning / Fire / Chaos hit damage builds Freeze as their Cold does (CalcOffence's CanFreeze reads);
+    the boss's Frozen share then comes from the build's own Freeze models reading the minions' buildup."""
+    if not any(MINION_FREEZE.match(t.strip()) for t in texts):
+        return [], []
+    return [raw_mod(flag, "FLAG", 1, tag="MinionAllFreeze", minion=True) for flag in FREEZE_FLAGS], [{
+        "label": "All Damage dealt by Minions Contributes to Freeze Buildup*", "value": "minions' Freeze buildup",
+        "confidence": "MEDIUM",
+        "basis": ("given to PoB as its own 'all damage can freeze' flags on the minions (Physical, Lightning, Fire, Chaos "
+                  "can Freeze), so every part of a minion's hit builds Freeze; PoB doesn't read the line (0 before)"),
+        "play": "your minions' hits of any type build Freeze on the boss"}]

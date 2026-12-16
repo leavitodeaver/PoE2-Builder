@@ -1,0 +1,73 @@
+# PARSE5 (16 Dec 2026): 1.0 item lines PoB can't read (builder/search/parse5_lines.py), and two whose mechanic does
+# nothing against the lone boss.
+
+- id: parse5-model-divine-strikes-armour-broken
+  title: '"You have Divine Strikes while your Armour is Fully Broken" (Pledge of Absolution; parse5_lines.divine_strikes_model)'
+  kind: pob_gap
+  model: divine_strikes
+  match: '^You have Divine Strikes while your Armour is Fully Broken$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 UniqueDivineStrikesWhileArmourFullyBroken1. Divine Strikes (KeywordPopups DivineStrikes, 1.0; poe2db
+    Divine_Strikes the same, read 16 Dec 2026): Strikes deal Splash Damage converted to Lightning (other enemies only:
+    KeywordPopups MeleeSplash, poe2db Splash_Damage) and gain 15% of Damage as extra Lightning: on the boss, the main
+    Strike's DamageGainAsLightning 15 x the share of the fight your own Armour is Fully Broken. That share is the
+    build's own: your Armour Broken by "Break your Armour equal to N% of Physical Damage you deal with Hits" (the main
+    skill's Physical hit damage a second) and "Hits against you Break Armour equal to N% of Physical Damage" (the boss's
+    landed hits, boss_hits.gain_hits x their Physical part), x "Armour Break taken" lines, then Fully Broken 4 s (players,
+    KeywordPopups ArmourBreak) x your Armour Break Duration (READING, with the row without). "Your Armour cannot be
+    Broken": 0. MEDIUM: a partial Break taken not to fade; other Strike skills not counted.
+  sources: ["builder/search/parse5_lines.py", "https://poe2db.tw/us/Divine_Strikes"]
+  test_in_game: "With Pledge of Absolution, Strikes show extra Lightning damage while the Armour bar is empty."
+  status: proposed
+
+- id: parse5-model-minion-all-damage-freeze
+  title: '"All Damage dealt by Minions Contributes to Freeze Buildup" (Death''s Hand; parse5_lines.minion_freeze_mods)'
+  kind: pob_gap
+  model: minion_freeze
+  match: '^All Damage dealt by Minions Contributes to Freeze Buildup$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 UniqueAllMinionDamageCanFreeze1. Given to PoB as its own "all your damage can freeze" flags (ModParser 3897:
+    Physical / Lightning / Fire / ChaosCanFreeze) on the minions (MinionModifier), so each part of a minion's hit builds
+    Freeze; the boss's Frozen share comes from the build's Freeze models reading the minions' buildup.
+  sources: ["builder/search/parse5_lines.py", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3897"]
+  test_in_game: "Death's Hand's minions build the boss's Freeze bar with Physical hits."
+  status: proposed
+
+- id: no-effect-reapers-touch-gain
+  title: '"Gain N Reaper''s Touch when you Hit a Rare or Unique Enemy with Unarmed Attacks" / "... per Power of slain Rare or Unique Enemies" (nothing on the lone boss)'
+  kind: pob_gap
+  match: '^Gain (?:\d+|\(\d+-\d+\)) Reaper''s Touch (?:when you Hit a Rare or Unique Enemy with Unarmed Attacks|per Power of slain Rare or Unique Enemies)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    Reaper's Touch is spent only on Hits against Normal or Magic targets, to Cull them (checked: KeywordPopups
+    ReapersTouch, game 27404403: "You lose 1 Reaper's Touch if able when Hitting a Normal or Magic target to give that Hit
+    Culling Strike ..."; every Stats id holding "reaper": the gain stats and Reaper minion stats, none scaling damage per
+    Reaper's Touch held; second source poe2db Reapers_Touch, read 16 Dec 2026: the same rule). The tool scores a lone
+    Unique boss, so the gain moves nothing there. The Assassin notable of the same name's own "15% more Damage against Rare
+    and Unique enemies" is a passive line, not this item line.
+  sources: ["data/game-27404403/tables/KeywordPopups.json (ReapersTouch)", "https://poe2db.tw/us/Reapers_Touch"]
+  test_in_game: "Not needed for the calculated numbers (a mapping Cull only)."
+  status: proposed
+
+- id: no-effect-reckoning-when-hit
+  title: '"Gain 1 Reckoning when Hit by an Enemy" (1.0 mace implicit; nothing on the lone boss)'
+  kind: pob_gap
+  match: '^Gain (?:\d+|\(\d+-\d+\)) Reckoning when Hit by an Enemy$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    MaceImplicitReckoning1. Reckoning grants Strikes Splash Damage with 20% more area a stack, lost on using a Strike
+    (checked: KeywordPopups Reckoning, game 27404403; poe2db Reckoning, read 16 Dec 2026, the same). Splash Damage is "an
+    additional Hit to other enemies around the one hit by the Strike" (KeywordPopups MeleeSplash; poe2db Splash_Damage):
+    it adds no Hit to the boss itself, so on a lone boss the line moves nothing. Stats ids holding "reckoning": the gain
+    stat, a granted Reckoning skill (local_display_grants_level_X_reckoning, a different skill, not this line) and
+    unused Reckoning damage / cooldown stats with no Mods row.
+  sources: ["data/game-27404403/tables/KeywordPopups.json (Reckoning, MeleeSplash)", "https://poe2db.tw/us/Reckoning",
+            "https://poe2db.tw/us/Splash_Damage"]
+  test_in_game: "Not needed for the calculated numbers (Splash on other enemies only)."
+  status: proposed
