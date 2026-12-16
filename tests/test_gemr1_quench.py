@@ -670,3 +670,21 @@ def test_gemr4_lundaras_gale_model():
     dps4, _ = g.lundaras_gale_model("Firestorm", 0.46, 6.0, 1.0, 100.0, 1.5, 5, limit=2)
     assert abs(dps4 - 0.46 * 1.5 * 100.0) < 1e-9
     assert g.lundaras_gale_model("Firestorm", 0.0, 6.0, 1.0, 100.0, 1.5, 5) == (0.0, None)
+
+
+# (R10 GEMR4) Resilient Shades: 50% more Life on the supported groups' Shades, by the share of Shade-making groups
+def test_gemr4_resilient_shades_life():
+    from builder.search import r10_gemr1 as g
+    ctx = SimpleNamespace(gems={"Shroud": {"skillTypes": ["Spell", "CreatesShades"]},
+                                "Bloodstalker": {"skillTypes": ["CreatesShades"]}, "Spark": {"skillTypes": ["Spell"]}})
+    def build(groups):
+        return SimpleNamespace(ctx=ctx, groups=lambda: groups)
+    shroud = {"enabled": True, "skills": [{"name": "Shroud"}],
+              "gems": [{"name": "Shroud"}, {"name": "Resilient Shades II"}]}
+    stalker = {"enabled": True, "skills": [{"name": "Bloodstalker"}], "gems": [{"name": "Bloodstalker"}]}
+    spark = {"enabled": True, "skills": [{"name": "Spark"}], "gems": [{"name": "Spark"}, {"name": "Resilient Shades I"}]}
+    assert g.resilient_shades_life(build([shroud]))[0] == pytest.approx(1.5)
+    assert g.resilient_shades_life(build([shroud, stalker]))[0] == pytest.approx(1.25)
+    assert g.resilient_shades_life(build([stalker, spark]))[0] == 1.0  # (not on a Shade maker: nothing)
+    off = {**shroud, "gems": [{"name": "Shroud"}, {"name": "Resilient Shades II", "enabled": False}]}
+    assert g.resilient_shades_life(build([off]))[0] == 1.0

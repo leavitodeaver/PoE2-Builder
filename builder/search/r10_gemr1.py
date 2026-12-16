@@ -1465,3 +1465,45 @@ def lundaras_gale(build, main, stats, cut=None) -> tuple[float, list[dict]]:
             note.pop("entry_cut", None)  # (cut above)
             total, notes = total + dps, notes + [note]
     return total, notes
+
+
+# (R10 GEMR4, 16 Dec; stub_damage_unread_10.tsv's next row) Resilient Shades I / II (1.0 sup_int.lua
+# SupportResilientShadesPlayer / ...Two, requires CreatesShades): support_shade_maximum_life_+%_final 50 (both), II also
+# support_shade_all_elemental_resistance_% 30. PoB maps neither (no SkillStatMap entry: checked, the overlay's sup_int.lua
+# rows carry no statMap); no reader of ours (checked: git grep shade_maximum_life / Resilient Shades over builder,
+# engine and the 40 newest branches). Where a Shade's Life moves the score: Perfect Crime's soak (preview.infiltrator
+# .perfect_crime_soak: Shades die after ceil(Life / 20% of a landing Hit) Hits, so fewer Shades at an Ambush). There the
+# Life takes x(1 + 0.5 x the share of the build's Shade-making groups that carry the support) (each group's Shades alike:
+# the share by groups, not by Shades made, LOW). Not counted (said): II's +30% Elemental Resistances (the soak is the Hit
+# "after your mitigation" taken from the Shade's Life, so the Shade's own resistances are not read: UNVERIFIED); Void
+# Illusion's Shades, read as destroyed by any boss use (models.copies_destroyed), where Life isn't read.
+RESILIENT_SHADES = {"Resilient Shades I": 50.0, "Resilient Shades II": 50.0}  # (support_shade_maximum_life_+%_final)
+SHADE_MAKER_TYPE = "CreatesShades"
+
+
+def resilient_shades_life(build) -> tuple[float, str]:
+    """(the Shades' Life multiplier, how): 1 + more x the share of enabled Shade-making groups (a skill of type
+    CreatesShades, ctx.gems / any_gems) whose gems hold Resilient Shades I / II (see above)."""
+    if not rules10.on():
+        return 1.0, ""
+    ctx = getattr(build, "ctx", None)
+    gems_of = lambda n: (getattr(ctx, "gems", None) or {}).get(n) or (getattr(ctx, "any_gems", None) or {}).get(n) or {}
+    try:
+        groups = [g for g in build.groups() if g.get("enabled")]
+    except Exception:  # (a stand-in build in a unit test)
+        return 1.0, ""
+    makers, held = 0, []
+    for g in groups:
+        names = {x.get("name") for x in g.get("skills") or [] if not x.get("disabled")}
+        if not any(SHADE_MAKER_TYPE in (gems_of(n).get("skillTypes") or []) for n in names):
+            continue
+        makers += 1
+        got = [RESILIENT_SHADES[x["name"]] for x in g.get("gems") or []
+               if x.get("name") in RESILIENT_SHADES and x.get("enabled", True)]
+        if got:
+            held.append(max(got))
+    if not makers or not held:
+        return 1.0, ""
+    factor = 1.0 + sum(held) / 100.0 / makers
+    return factor, (f"x{factor:.2f} from Resilient Shades ({len(held)} of {makers} Shade-making group(s); 50% more "
+                    f"Life on their Shades, the share by groups: LOW)")
