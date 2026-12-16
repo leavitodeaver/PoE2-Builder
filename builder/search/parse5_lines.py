@@ -185,9 +185,9 @@ def sand_disk_frozen_model(texts: list[str], frozen: float) -> tuple[list[dict],
         "label": label, "value": f"+{more * share:.2f}% more", "confidence": "MEDIUM",
         "basis": (f"{more:g}% more while the boss is Frozen, {share:.0%} of the fight (the build's own Freeze): a mean "
                   f"{more * share:.2f}% more on the skills' 'Sand Disks' stat sets; PoB doesn't read the line (0 before). It "
-                  "moves a score only where a Sand Disks set is calculated or scored (setRates); no model scores those "
-                  "sets yet (checked: grep 'Sand Dis' builder/ engine/; POE2T29739: Perforate scores Drill, Blade Plunge "
-                  "Blood Ground): 0 there today, an UNDERCOUNT of the sets themselves"),
+                  "moves a score only where a Sand Disks set is calculated or scored (setRates): on parse-3 none is "
+                  "(POE2T29739: Perforate scores Drill, Blade Plunge Blood Ground; builder/preview/buried.py counts "
+                  "Disks for other lines); mech-r1 3b124ddfe / b264944af score the stance variant sets (MECHR2)"),
         "play": f"without Freeze no gain; with it {more:g}% more Sand Disk damage while Frozen ({share:.0%} of the fight)"}]
 
 

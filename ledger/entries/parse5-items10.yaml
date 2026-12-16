@@ -102,8 +102,9 @@
     1.0 AgnarVerisiumImplicitSandDiskAgainstFrozen1 (25-35)%. PoB doesn't read it. Given to PoB as "1% more Damage" x N x
     the boss's Frozen share (the build's own Freeze, models.ailment_up_of) on the skills' "Sand Disks" stat sets only
     (models.line sets: Blade Plunge, Sand Scour, Perforate, Sandblast). No Freeze: 0. MEDIUM: the fight's Frozen share,
-    not the Sand Disk hits' own timing. No model scores the Sand Disks sets yet (POE2T29739: Perforate scores Drill,
-    Blade Plunge Blood Ground), so it moves nothing today: the sets themselves are the UNDERCOUNT (FOR the skills' owner).
+    not the Sand Disk hits' own timing. On parse-3 no Sand Disks set is scored (POE2T29739: Perforate scores Drill,
+    Blade Plunge Blood Ground); mech-r1 3b124ddfe / b264944af score the stance variant sets (MECHR2 owns them), where
+    this line applies.
   sources: ["builder/search/parse5_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua (AgnarVerisiumImplicitSandDiskAgainstFrozen1)"]
   test_in_game: "Sand Disks hit a Frozen boss for N% more than an un-Frozen one."
   status: proposed
