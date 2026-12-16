@@ -8370,6 +8370,8 @@ BREAK_STATS = {
     "armour_break_fire_damage_%_dealt_as_armour_break": "Break Armour equal to {}% of Fire Damage dealt",
     "chaos_damage_%_dealt_as_armour_break": "Break Armour equal to {}% of Chaos Damage dealt",
     "apply_X_armour_break_on_hit": "Hits Break {} Armour",
+    # (MECHR4 row b) Eroding Sands: per Sand Disk hit, read at the supported skill's disks a second (mechr1.eroding_break)
+    "support_sand_disk_break_X_armour_on_hit": "Hits from Sand Disks created by Supported Skills Break {} Armour",
     # (MECH87: Styrn's Ferocity, "Hits against targets Crushed by Supported Skills Break Armour equal to 10% of Physical
     # damage dealt": the supported main skill keeps its target Crushed (8 s a hit), so its hits count it. PoB's own
     # reading, SkillStatMap 2980's CanArmourBreak under the enemy's Crushed, moves no DPS: probe POE2T4088, Shield Charge
@@ -8458,6 +8460,10 @@ def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, s
                                    "Parry (models.parry_plan), 0")
         return per * parries, 0.0, 0.0, (f"{per:,.0f} Armour per Parried applied x {parries:.2f} parries/s (the parry "
                                          "plan: each telegraphed boss hit; Refutation's Parried not counted, LOW)")
+    from builder.search import mechr1 as eroding_mechr1  # (MECHR4 row b: Eroding Sands, a Break per Sand Disk hit)
+
+    if (eroding := eroding_mechr1.eroding_break(text, stats)) is not None:
+        return eroding
     if re.search(r"parried|maim|poison|frenzy charge", low):
         return 0.0, 0.0, 0.0, "its rate isn't modelled (0, labelled)"
     if "heavy stun" in low and "fully break" in low:
@@ -10947,8 +10953,11 @@ SIDE_BREAK_SKIP = re.compile(r"heavy stun|stunning|when (?:freezing|electrocutin
 
 def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: set[str], main_index,
                  build_lines: list[str], every: dict, choices: dict[str, float] | None = None,
-                 marked: tuple | None = None, frozen: tuple | None = None) -> list[tuple]:
-    """[(name, Armour broken a second, how)] for the build's other hitting groups (see the note above). `skills`: the
+                 marked: tuple | None = None, frozen: tuple | None = None,
+                 frenzy: dict[str, tuple[float, str]] | None = None) -> list[tuple]:
+    """[(name, Armour broken a second, how)] for the build's other hitting groups (see the note above). `frenzy`:
+    {Sand Scour / Gladiator's Prowess: (Frenzy Charges reaching it a second, how)}, its Sand Disks for Eroding Sands
+    (MECHR4 row b, mechr1.frenzy_disks). `skills`: the
     bridge's activeSkills entries with levelStats and supportStats (BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK) for the
     hitters; `rows`: {group index: useRates row}; `build_lines`: the build's lines that aren't gem lines; `marked`:
     (Mark for Death's %, the Marked share, how) or None (MARK_BREAK_STAT); `frozen`: Brittle Armour's, the same."""
@@ -10989,6 +10998,10 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
         else:
             uses, why, _ = skill_use_rate(row, choices)
         side = {**row, "Speed": uses, "HitChance": number(row.get("HitChance")) or 100.0}
+        if frenzy and names[index][0] in frenzy:  # (MECHR4 row b: Eroding Sands' disks from its Frenzy uses)
+            from builder.search import mechr1 as eroding_mechr1
+
+            side["_sand_disks"] = eroding_mechr1.frenzy_disks(names[index][0], uses, *frenzy[names[index][0]])
         if (own := number(row.get("speed"))) > 0:  # (its Poison as PoB scores it at its own speed, to its use rate)
             side["PoisonDPS"] = number(row.get("PoisonDPS")) * min(uses / own, 1.0)
             side["IgniteDPS"] = number(row.get("IgniteDPS")) * min(uses / own, 1.0)  # (R10 MECHAB1: Molten Blast's)
@@ -19288,7 +19301,10 @@ class Conditions:
                                               groups_all.get("mainSocketGroup"),
                                               [line["text"] for line in lines if not line["source"].startswith("gem:")],
                                               every, models.press_choices(self.build),
-                                              stats.get("_mark_break"), stats.get("_brittle_break")) if hitters else []
+                                              stats.get("_mark_break"), stats.get("_brittle_break"),
+                                              frenzy={n: charges_reaching(self.build, "Frenzy", n)
+                                                      for n in ("Sand Scour", "Gladiator's Prowess") if n in hitters}
+                                              ) if hitters else []
         if beast_breaks := self.beast_break_others(stats):  # (BEAST3: a tamed beast's Armour Break, models.beast_breaks)
             stats["_break_others"] = list(stats["_break_others"]) + beast_breaks
         if others:
@@ -19448,7 +19464,7 @@ class Conditions:
         if "Ferocious Roar" in gem_types and (roar := self.roar_evidence()):
             broken, stats["_full_break_rate"] = roar, roar[2] / models.full_break_duration([line["text"] for line in lines])
         elif (any(ARMOUR_BREAK_LINE.search(line["text"]) for line in lines) or stats.get("_break_others")
-              or mecha2.molten_blast_break_lines(self.main_skill)
+              or mecha2.molten_blast_break_lines(self.main_skill) or "Eroding Sands" in gem_types  # (MECHR4 row b)
               or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")):
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=list(BREAK_STATS))
             gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174)
@@ -19460,6 +19476,19 @@ class Conditions:
             armour_stats = {**stats, "_enemy_armour": number(raw.get("enemyArmour"))}
             # (R10 MODEL18: COST_CUT_READERS) the main's uses and hits below at what its pools pay (the cost cap's cut)
             paid = models.at_paid(self.build, stats)
+            if any(t.lower().startswith("hits from sand disks") for t in gem_lines):  # (MECHR4 row b: Eroding Sands)
+                from builder.search import mechr1 as eroding_mechr1
+
+                if self.main_skill in eroding_mechr1.FRENZY_DISKS:  # (its disks: the Frenzy Charges reaching it)
+                    eroding_uses = models.at_main_share(models.at_paid_share(self.build, stats), per_use=False)
+                    armour_stats["_sand_disks"] = eroding_mechr1.frenzy_disks(
+                        self.main_skill, number(eroding_uses.get("Speed")),
+                        *charges_reaching(self.build, "Frenzy", self.main_skill))
+                else:  # (a Sand Stance variant set's disks: the stance model's, a round behind; none yet: 0)
+                    eroding_got = getattr(self.build, "sand_disks", None) or ()
+                    armour_stats["_sand_disks"] = (eroding_got[:3] if len(eroding_got) > 3
+                                                   and eroding_got[3] == self.main_skill else
+                                                   (0.0, 0.0, "the main skill's Sand Stance uses not read yet"))
             if RIVEN_SKILL in gem_types:  # (MECH69: Riven Armour stops Breaking while it's up; _riven_cycle)
                 armour_stats["_riven_uses"] = (number(paid.get("Speed")) if self.main_skill == RIVEN_SKILL else
                                                self._group_uses(self.build.call("groups")["groups"], {RIVEN_SKILL}).get(

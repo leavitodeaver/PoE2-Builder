@@ -1260,3 +1260,74 @@ def cleaving_stance_mods(main_name: str | None, main_uses: float, r: float, ente
             "play": (f"Hold {', '.join(sorted(supported))} after it ends, then use {main_name} from the stance. "
                      f"Without it: +0%; with it: {area * share:+.1f}% Area of Effect.")}
     return mods, [note]
+
+
+# --- Sand Disks a second and Eroding Sands (MECHR4 row b, from GEMR5; an UNDERCOUNT before: nothing read the support) --
+# 1.0 support SupportErodingSandsPlayer "Eroding Sands" (overlay game-27404403 Data/Skills/sup_str.lua; requireSkillTypes
+# CreatesSandDisk): support_sand_disk_break_X_armour_on_hit by gem level (1 at 1, 279 at 15, 820 at 20; PoB maps it to
+# nothing: checked grep of the overlay outside Data/Skills and of builder / engine / ledger, 16 Dec). Its Armour Break is
+# per Sand Disk HIT, so it needs the disks a second the supported skill makes, from the build's own rates (no flat rate):
+# - Sand Scour (ChannelledSandScourPlayer: "Consumes a Frenzy Charge if possible to additionally fire Sand Disks"; its
+#   Sand Disks set sand_disk_base_number_of_disks_to_create 3) and Gladiator's Prowess (GladiatorsProwessPlayer: "Consumes
+#   a Frenzy Charge if possible to ... send out Sand Disks on use"; 3): 3 x min(its uses, the Frenzy Charges reaching it)
+#   a second (conditions.charges_reaching; none: 0). (buried.disk_supply reads Sand Scour's 3 as "a use from Sand
+#   Stance", poe2db 8 Dec; the 1.0 text ties them to the Frenzy Charge: read here as the 1.0 text says.)
+# - the Sand Stance variant sets (STANCE_VARIANTS: Sword Slash "Sand Disk" 1, Perforate "Sand Disks" 1 a use from Sand
+#   Stance; Cyclone / Arctic Cyclone one every 0.333 s of the Sand-Enhanced window): the main's uses a second x its
+#   Sand (+ Blood-and-Sand) share, or the window's time share / 0.333 (stance_shares / channel_shares, the stance
+#   model's own), a round behind (assumptions sets build.sand_disks; conditions reads it).
+# Each disk hits every sand_disk_hit_frequency_ms 150 for its duration (1.4 s Sand Scour / Prowess / Sword Slash, 1.2 s
+# Cyclone, 0.4 s Perforate): how many of those hits land on the boss is UNVERIFIED (the disks fly; no travel speed in the
+# data): read as ONE hit a disk (as MECHR3's DISK_HITS_MAX headline, LOW), the max named in the note. Not read (named):
+# Blade Plunge's and Sandblast's disks, the Master at Arms' Sand of the Dunes disks (a granted skill), a supported skill
+# beside the main for the variant sets (only Sand Scour / Prowess are read beside the main).
+ERODING_SANDS = "Eroding Sands"
+ERODING_STAT = "support_sand_disk_break_X_armour_on_hit"
+ERODING_LINE = "Hits from Sand Disks created by Supported Skills Break {} Armour"  # (gem_stat_descriptions)
+ERODING_RE = re.compile(r"\bhits from sand disks created by supported skills break ([\d,.]+) armour\b", re.I)
+FRENZY_DISKS = {"Sand Scour": (3.0, 1.4), "Gladiator's Prowess": (3.0, 1.4)}  # (disks a Frenzy use, a disk's seconds)
+VARIANT_DISKS = {"Sword Slash": (1.0, 1.4), "Perforate": (1.0, 0.4)}  # (disks a Sand-Stance use, seconds)
+WINDOW_DISK_S = {"Cyclone": (0.333, 1.2), "Arctic Cyclone": (0.333, 1.2)}  # (a disk every N s, seconds)
+DISK_HIT_S = 0.15
+
+
+def frenzy_disks(name: str, uses: float, frenzy: float, how: str = "") -> tuple[float, float, str]:
+    """(disks a second, a disk's max hits, how) of Sand Scour / Gladiator's Prowess: 3 a use with a Frenzy Charge."""
+    per, secs = FRENZY_DISKS.get(name, (0.0, 0.0))
+    used = min(max(float(uses or 0.0), 0.0), max(float(frenzy or 0.0), 0.0))
+    if per <= 0:
+        return 0.0, 0.0, ""
+    return per * used, secs / DISK_HIT_S, (f"{name}: {per:g} disks a use that Consumes a Frenzy Charge x "
+                                           f"{used:.3f}/s (its {float(uses or 0):.2f} uses/s, Frenzy reaching it "
+                                           f"{float(frenzy or 0):.3f}/s{': ' + how if how else ''})")
+
+
+def variant_disks(main_name: str | None, uses: float, shares: dict[str, float], by_time: bool = False
+                  ) -> tuple[float, float, str]:
+    """(disks a second, a disk's max hits, how) of the main's Sand Stance variant set (STANCE_VARIANTS)."""
+    sand = max(float((shares or {}).get("sand", 0.0)), 0.0) + max(float((shares or {}).get("both", 0.0)), 0.0)
+    if main_name in WINDOW_DISK_S and by_time:
+        every, secs = WINDOW_DISK_S[main_name]
+        return sand / every, secs / DISK_HIT_S, (f"{main_name}: a disk every {every:g} s for {sand:.0%} of the "
+                                                 f"channel (Sand-Enhanced)")
+    if main_name in VARIANT_DISKS:
+        per, secs = VARIANT_DISKS[main_name]
+        rate = per * sand * max(float(uses or 0.0), 0.0)
+        return rate, secs / DISK_HIT_S, (f"{main_name}: {per:g} disk a use from Sand Stance x {sand:.0%} of its "
+                                         f"{float(uses or 0):.2f} uses/s")
+    return 0.0, 0.0, ""
+
+
+def eroding_break(text: str, stats: dict) -> tuple[float, float, float, str] | None:
+    """conditions._armour_break_source's reading of ERODING_LINE: Armour a disk hit x stats['_sand_disks'] (disks a
+    second, max hits, how) at one hit a disk; None for any other line."""
+    m = ERODING_RE.search(text or "")
+    if not m:
+        return None
+    per = float(m.group(1).replace(",", ""))
+    disks, most, how = (stats.get("_sand_disks") or (0.0, 0.0, ""))[:3]
+    if float(disks or 0.0) <= 0:
+        return 0.0, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit: the supported skill makes no Sand Disks here "
+                               f"({how or 'no Frenzy Charge reaching Sand Scour / Prowess, no use from Sand Stance'}): 0")
+    return per * disks, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit x {disks:.2f} disks/s ({how}), one hit a disk "
+                                   f"on the boss (LOW: up to {most:.0f} if it stays on the boss, UNVERIFIED)")

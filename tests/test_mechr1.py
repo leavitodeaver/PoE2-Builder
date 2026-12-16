@@ -1039,3 +1039,24 @@ def test_cleaving_stance_reads_the_main_uses_from_a_supported_stance():
     assert "+12.5% Area" in notes[0]["value"]
     assert mechr1.cleaving_stance_mods("Cleave", 2.0, 0.5, {}, set()) == ([], [])
     assert mechr1.cleaving_stance_mods("Cleave", 2.0, 0.0, {"Sand Scour": (1.0, "")}, sup)[0] == []
+
+
+def test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks():
+    from builder.search import conditions
+
+    # Sand Scour: 3 disks a use that Consumes a Frenzy Charge, capped at its uses
+    assert mechr1.frenzy_disks("Sand Scour", 2.0, 0.5)[0] == pytest.approx(1.5)
+    assert mechr1.frenzy_disks("Sand Scour", 0.2, 0.5)[0] == pytest.approx(0.6)
+    assert mechr1.frenzy_disks("Sand Scour", 2.0, 0.0)[0] == 0.0
+    # the Sand Stance variant sets: a disk a Sand(-and-Blood) use; Cyclone a disk every 0.333 s of its Sand time share
+    shares = {"plain": 0.5, "ready": 0.1, "both": 0.1, "blood": 0.1, "sand": 0.2}
+    assert mechr1.variant_disks("Sword Slash", 2.0, shares)[0] == pytest.approx(0.6)
+    assert mechr1.variant_disks("Cyclone", 2.0, {"sand": 0.5}, by_time=True)[0] == pytest.approx(0.5 / 0.333)
+    assert mechr1.variant_disks("Haemorrhage", 2.0, shares)[0] == 0.0
+    # the support's line, read per disk hit (one a disk), not per main-skill hit
+    line = conditions.BREAK_STATS[mechr1.ERODING_STAT].format("820")
+    got = conditions._armour_break_source(line, {"Speed": 5.0, "HitChance": 100.0, "_sand_disks": (1.5, 9.0, "x")})
+    assert got[0] == pytest.approx(820 * 1.5)
+    got = conditions._armour_break_source(line, {"Speed": 5.0, "HitChance": 100.0})
+    assert got[0] == 0.0 and "no Sand Disks" in got[3]
+    assert mechr1.eroding_break("Hits Break 50 Armour", {}) is None

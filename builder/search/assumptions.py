@@ -12512,6 +12512,9 @@ class Assumptions:
             mr1sv_shares = mechr1.coat_shares(
                 mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window else
                 mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both), mr1sv_pb, mr1sv_ps)
+            # (MECHR4 row b: the main's Sand Disks a second, for Eroding Sands in conditions, a round behind)
+            build.sand_disks = (*mechr1.variant_disks(main.name, mr1sv_u, mr1sv_shares, by_time=bool(mr1sv_window)),
+                                main.name)
             mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,

@@ -545,3 +545,25 @@
     test_cleaving_stance_reads_the_main_uses_from_a_supported_stance.
   sources: ["builder/search/mechr1.py (cleaving_supported, cleaving_stance_mods)", "builder/search/assumptions.py (Readied block)"]
   status: proposed
+
+- id: model-mechr4-eroding-sands
+  title: "1.0 Eroding Sands (\"Hits from Sand Disks created by Supported Skills Break N Armour\"): a Break per Sand Disk hit at the supported skill's own disks a second"
+  kind: model
+  model: eroding_break
+  stats: [support_sand_disk_break_X_armour_on_hit]
+  skill: [Eroding Sands, Sand Scour, Gladiator's Prowess, Sword Slash, Perforate, Cyclone, Arctic Cyclone]
+  confidence: LOW
+  notes: >-
+    Overlay game-27404403 sup_str.lua SupportErodingSandsPlayer (requireSkillTypes CreatesSandDisk), by gem level (1 at
+    1, 279 at 15, 820 at 20). PoB maps the stat to nothing (checked: grep of the overlay outside Data/Skills and of
+    builder / engine / ledger, 16 Dec), so it broke nothing (an UNDERCOUNT). Disks a second from the build's own rates:
+    Sand Scour / Gladiator's Prowess 3 a use that Consumes a Frenzy Charge (their 1.0 texts; conditions.charges_reaching;
+    main or beside it, break_others' frenzy=), the Sand Stance variant sets 1 a Sand (or Blood-and-Sand) use (Sword
+    Slash, Perforate), Cyclone / Arctic Cyclone one every 0.333 s of their Sand-Enhanced time (the stance model's shares,
+    build.sand_disks, a round behind). ONE hit a disk on the boss (LOW; a disk hits every 0.15 s for 0.4-1.4 s: up to
+    3-9, how many land UNVERIFIED, named). Not read: Blade Plunge's / Sandblast's disks, Sand of the Dunes, a variant-set
+    skill beside the main. buried.disk_supply's "Sand Scour 3 disks a use from Sand Stance" (poe2db 8 Dec) differs from
+    the 1.0 text (a Frenzy Charge): both written; buried.py not changed (FOR its owner). Test: test_mechr1
+    test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks.
+  sources: ["builder/search/mechr1.py (frenzy_disks, variant_disks, eroding_break)", "builder/search/conditions.py (BREAK_STATS, _armour_break_source, break_others, the main's _sand_disks)", "builder/search/assumptions.py (build.sand_disks)"]
+  status: proposed
