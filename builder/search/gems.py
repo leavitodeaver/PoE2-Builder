@@ -581,6 +581,9 @@ LIGHT_SUPPORT_MAX_SECONDS = float(os.environ.get("POE2_SEARCH_LIGHT_SUPPORT_MAX_
 # (the supports whose text names the group's own keywords first). A batch covers at most ROLE_WHATIF_MAX options, the
 # most relevant first (~0.36 s an option in run1's fill; LOW, a search-effort cap). POE2_SEARCH_ROLES=0: FINALIZE12's order
 ROLE_WHATIF_MAX = 40
+# (ROLES1; Gems.seed_unfed_spell's note) a granted meta whose Energy reads 0 still gets the best-fitting spell, so a later
+# round can see what feeding it is worth. POE2_SEARCH_ROLE_SEED_SPELL=0: left empty (before)
+ROLE_SEED_SPELL = os.environ.get("POE2_SEARCH_ROLE_SEED_SPELL", "1") != "0"
 ROLE_DEFENCE_FIELDS = FREE_DEFENCE_FIELDS + ("BlockChance", "SpellBlockChance")
 
 
@@ -868,6 +871,7 @@ class Gems:
         self.left_out: dict[str, str] = {}  # meta gem -> why the search doesn't propose it (said in the result)
         self.fill_log: dict[tuple, dict] = {}  # (SEARCH34) (group, its gems after the fill) -> what fill_open tried
         self.role_log: dict[int, str] = {}  # (ROLES1) group index -> the role its light supports were ranked by
+        self.unfed_metas: dict[int, dict] = {}  # (ROLES1) group index -> a seeded spell its Energy doesn't trigger yet
         # (SPEED9, NO_REPEAT_SWITCH) group -> (its gems, {family lost: the score it lost at}); the main group's trial tally
         self.lost: dict[int, tuple[tuple, dict]] = {}
         self.no_repeat = dict(NO_REPEAT_TALLY)
@@ -4092,6 +4096,9 @@ class Gems:
                 if score is not None and score > before + EPSILON and (best is None or score > best[0]):
                     best = (score, gem)
             if best is None:
+                if ROLE_SEED_SPELL and self.seed_unfed_spell(group, names, ranked, before):
+                    self.fill_granted_supports(index, deadline)  # (ROLES1: its supports chosen with the spell in)
+                    continue
                 build.set_group(index=index, fullDPS=group["fullDPS"])
                 continue
             self.set_meta_gems(group, names, 2, best[1])
@@ -4102,6 +4109,53 @@ class Gems:
             self.fill_granted_supports(index, deadline)
             improved = improved or build.score > before + EPSILON
         return improved
+
+    def seed_unfed_spell(self, group: dict, names: list[str], ranked: list[tuple[float, str]], before: float) -> str | None:
+        """(ROLES1, ROLE_SEED_SPELL) A granted meta group none of whose spell trials is triggered at META_MIN_RATE (its
+        Energy source reads 0 in this build) gets the spell PoB's what-if ranks first that fits: the build scores no lower
+        and no shortfall grows. Kept with a note (unfed_metas) naming its Energy reading and how the build could feed it.
+        Why: run1 / POE2T28105 delivered Bijouborne's Cast on Charm Use with no spell (probe POE2T28903: Detonate Living,
+        Lightning Warp, Firestorm, Snap each triggered at rate 0; POE2T28904: the five charms gain 0 charges a second
+        against a boss: no passive, charm mod, kill or Bounty source), and an empty meta can never show the gear or tree
+        round what a charge source would be worth, so none was ever taken (THE USER, 15 Dec ~23:15: "cast on charm use
+        can [add to DPS] as well, it entirely depends on what skill you socket into it"). The spell's damage counts at
+        the build's own trigger rate (0 until a source is there: no flat rate). None: nothing fits."""
+        from builder.search import models
+
+        build = self.build
+        shorts = self._shorts()
+        meta = group["gems"][0]["name"]
+        for _, spell in ranked[:META_TRIALS]:
+            level = self.usable_level(spell)
+            if level is None:
+                continue
+            snap = build.snapshot()
+            self.set_meta_gems(group, names, 2, {"name": spell, "level": level, "quality": GEM_QUALITY})
+            grown = [k for k, v in self._shorts().items() if v > shorts.get(k, 0.0) + 1e-9]
+            if build.score >= before - EPSILON and not grown:
+                try:
+                    _, how = models.energy_gain(meta, build.stats, getattr(self.ctx.request, "main_skill", None) or "")
+                except Exception as error:  # noqa: BLE001 (a stand-in: no Energy reading)
+                    how = f"its Energy reading failed ({type(error).__name__})"
+                self.unfed_metas[group["index"]] = {"meta": meta, "spell": spell, "energy": how}
+                return spell
+            build.restore(snap)
+        return None
+
+    def role_notes(self) -> list[str]:
+        """(ROLES1) Plain result notes: each granted meta holding a spell its Energy doesn't trigger yet (unfed_metas),
+        and each group no combat role reads (role_candidates: a question for THE USER, never marked utility)."""
+        notes = []
+        for row in getattr(self, "unfed_metas", {}).values():
+            notes.append(f"{row['meta']}: holds {row['spell']}, the spell that adds most once it triggers, but it triggers "
+                         f"0 times in this build ({row['energy']}). It counts at the build's own trigger rate; a source "
+                         f"of its Energy (for Cast on Charm Use: charm charges, from passives, charm mods, kills or "
+                         f"Bounty) makes it count (ROLES1)")
+        for row in self.role_candidates():
+            notes.append(f"{', '.join(row['skills'])}: no combat role read from its game data ({'; '.join(row['checked'])}); "
+                         "scored by the whole build with a full set of supports, never treated as utility (a question "
+                         "for THE USER)")
+        return notes
 
     def spirit_vessel_round(self, group: dict, deadline: float) -> bool:
         """Spirit Vessel (Forgotten Warden): its companion uses copies of the Bear, Werewolf and Wyvern skills socketed

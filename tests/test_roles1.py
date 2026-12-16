@@ -170,3 +170,54 @@ def test_required_damage_in_switch(monkeypatch):
 
     monkeypatch.setattr(inner, "REQUIRED_DAMAGE_IN", False)
     assert not required_search(["Sandblast"])(group(1, "Sandblast"))
+
+
+class SeedStandIn:
+    """A Gems with what seed_unfed_spell reads: each spell's score and shortfalls once socketed."""
+
+    def __init__(self, outcomes):
+        self.outcomes = outcomes  # spell -> (score, {shortfall: amount})
+        self.current = None
+        self.unfed_metas = {}
+        self.ctx = SimpleNamespace(request=SimpleNamespace(main_skill="Tear Through Reality"))
+        self.build = SimpleNamespace(score=10.0, stats={}, snapshot=lambda: None, restore=self._restore)
+
+    def _restore(self, snap):
+        self.current = None
+        self.build.score = 10.0
+
+    def set_meta_gems(self, group, names, at=None, spell=None):
+        self.current = spell["name"]
+        self.build.score = self.outcomes[self.current][0]
+
+    def _shorts(self):
+        return dict(self.outcomes[self.current][1]) if self.current else {}
+
+    def usable_level(self, name):
+        return 20
+
+    seed_unfed_spell = gems_mod.Gems.seed_unfed_spell
+    role_notes = gems_mod.Gems.role_notes
+
+    def role_candidates(self):
+        return []
+
+
+def test_an_unfed_meta_gets_the_first_spell_that_fits_and_a_note(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setattr(models, "energy_gain", lambda meta, stats, main, skill=None:
+                        (0.0, "no charm is used against a boss: no Energy"))
+    g = SeedStandIn({"Comet": (10.0, {"Int requirement": 5.0}), "Arc": (10.0, {}), "Snap": (11.0, {})})
+    group = {"index": 3, "gems": [{"name": "Cast on Charm Use", "support": False}]}
+    got = g.seed_unfed_spell(group, ["Cast on Charm Use"], [(9.0, "Comet"), (8.0, "Arc"), (7.0, "Snap")], 10.0)
+    assert got == "Arc"  # (Comet grows a shortfall: it doesn't fit)
+    note = g.role_notes()[0]
+    assert "Cast on Charm Use: holds Arc" in note and "triggers 0 times" in note and "no charm is used" in note
+
+
+def test_an_unfed_spell_that_lowers_the_score_is_not_seeded():
+    g = SeedStandIn({"Arc": (9.0, {})})
+    group = {"index": 3, "gems": [{"name": "Cast on Charm Use", "support": False}]}
+    assert g.seed_unfed_spell(group, ["Cast on Charm Use"], [(9.0, "Arc")], 10.0) is None
+    assert g.unfed_metas == {}

@@ -1838,6 +1838,7 @@ class Run:
             self.notes.insert(0, source_note)
         self.notes += final.get("budget_notes") or []  # (SEARCH71: Gems.budget_guard)
         self.notes += final.get("free_supports") or []  # (SEARCH36: plain notes, no asterisk: the game's own rule)
+        self.notes += final.get("role_notes") or []  # (ROLES1: Gems.role_notes)
         skipped_gems = merge_unloadable(dict(getattr(self, "unloadable_gems", None) or {}), final.get("unloadable_gems"))
         final["skipped_gems"] = skipped_gems  # (SEARCH73, AUDIT74's A67-105: the gems PoB couldn't load, named)
         if unloadable_row(skipped_gems):

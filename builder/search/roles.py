@@ -97,6 +97,8 @@ def candidates(groups: Iterable[dict], gems: dict[str, dict]) -> list[dict]:
         if group_roles(g, gems):
             continue
         actives = [x["name"] for x in g["gems"] if not x.get("support")]
+        if not any(n in gems for n in actives):
+            continue  # (no gem data to read: a group PoB makes from an item mod, settable_group's note; not the player's)
         out.append({"group": g.get("index"), "skills": actives,
                     "checked": [f"{n}: types {sorted((gems.get(n) or {}).get('skillTypes') or [])}" for n in actives]})
     return out
