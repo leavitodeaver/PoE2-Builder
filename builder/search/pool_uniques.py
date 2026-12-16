@@ -60,6 +60,20 @@ POOLS_10 = {
         "Spirit", "Life", "Mana", "Global Defences", "All Resistances", "Attributes", "Chaos Resistance",
         "Stun Threshold", "Life Regeneration", "Reduced Crit Damage")),
 }
+# Uniques rolling ONE of a few variants, PoB's text selecting one (Selected Variant): the plain offer keeps PoB's choice,
+# one_of_copies offers each other variant (context.item_options), priced as the plain unique (one feed entry for all).
+# Each is a single selection (no overcount); before this the search saw PoB's default only (an UNDERCOUNT where another
+# variant suits the build). Live (poe.ninja Conquerors 13 Dec, optional lines): Cursecarver's five "+4 to Level of
+# <curse> Skills" (1,034 listings), Rite of Passage's nine Spirits (86), The Vertex's two "no Attribute Requirements"
+# lines (63), Darkness Enthroned's "as though it was" Shield / Gloves / Boots (1,385; the Helmet and Body Armour ones,
+# PoB's variants 1-2, are on no poe.ninja line: offered, UNVERIFIED, poe.ninja's lists are not complete pools: Grip above).
+ONE_OF_10 = {
+    "Cursecarver": ("Elemental Weakness", "Vulnerability", "Despair", "Enfeeble", "Temporal Chains"),
+    "Rite of Passage": ("Owl", "Serpent", "Primate", "Bear", "Boar", "Ox", "Wolf", "Stag", "Cat"),
+    "The Vertex": ("Equipment", "Skill Gems"),
+    "Darkness Enthroned": ("Helmet", "Body Armour", "Gloves", "Boots", "Shield"),
+}
+ONE_OF_LABEL = "Variant"
 LABEL = "Pool lines"
 PRICE_NOTE = ("priced as the plain unique: the feed has one price for every copy, one with these lines may cost far "
               "more (LOW); the Trade button prices this roll")
@@ -88,6 +102,24 @@ def plain_raw(name: str, raw: str) -> str:
         return raw
     keep = _kept(name, raw)
     return raw if keep is None else compact(raw, keep)
+
+
+def one_of_copies(name: str, raw: str) -> list[dict]:
+    """{"version", "raw"} per variant of a one-of unique (ONE_OF_10) other than the one PoB's text selects, under 1.0;
+    [] otherwise or where the text isn't as expected (a variant name missing, more than one selection)."""
+    from builder.search.radius import with_variants
+
+    if not enabled() or name not in ONE_OF_10:
+        return []
+    variants = variants_of(raw)
+    if variants is None or len(variants.slots) != 1 or any(n not in variants.names for n in ONE_OF_10[name]):
+        return []
+    out = []
+    for label in ONE_OF_10[name]:
+        index = variants.names.index(label) + 1
+        if index != variants.selected[0]:
+            out.append({"version": f"{ONE_OF_LABEL}: {label}", "raw": with_variants(raw, variants, (index,))})
+    return out
 
 
 _NUMBER = re.compile(r"[+-]?\(?[\d.]+(?:-[\d.]+)?\)?")

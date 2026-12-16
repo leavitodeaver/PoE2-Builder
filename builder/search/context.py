@@ -924,6 +924,12 @@ class Context:
                     self.corrected_raw(unique["name"], copy["raw"]), True, price, confidence,
                     (base.get("req") or {}).get("level") or 0, version=copy["version"],
                     price_note=unique_line_variants.PRICE_NOTE)))
+            for copy in pool_uniques.one_of_copies(unique["name"], unique["raw"]):  # (ITEMS19: its other variants)
+                options[base["type"]].extend(self.granted_versions(ItemOption(
+                    unique["name"], base["name"], base["type"], base.get("subType"),
+                    self.corrected_raw(unique["name"], copy["raw"]), True, price, confidence,
+                    (base.get("req") or {}).get("level") or 0, version=copy["version"],
+                    price_note=unique_line_variants.PRICE_NOTE)))
         return options
 
     def copy_options(self, unique: dict, floors: set[str]) -> list[ItemOption]:
