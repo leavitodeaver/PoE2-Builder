@@ -498,7 +498,7 @@ def test_lazy_steps_pick_what_the_full_scan_picks(search, monkeypatch):
 
 def test_voices_versions_cost_their_own_trade_floor(search, data):
     from builder.search.context import ItemOption
-    from builder.search.jewels import VERSION_FLOORS, granted_sockets
+    from builder.search.jewels import granted_sockets, version_floors
     from builder.search.radius import variants_of, with_variants
 
     voices = next((u for u in data.uniques if u["name"] == "Voices"), None)
@@ -509,7 +509,7 @@ def test_voices_versions_cost_their_own_trade_floor(search, data):
         raw = with_variants(voices["raw"], variants, (i,))
         option = ItemOption("Voices", "Sapphire", "Jewel", None, raw, True, 1370.0, "high", 0)
         priced = search.jewels.version_floor(option)
-        assert priced.price == max(1370.0, VERSION_FLOORS["Voices"][granted_sockets(raw)])
+        assert priced.price == max(1370.0, version_floors()["Voices"][granted_sockets(raw)])
 
 
 def test_melancholys_exposure_sapphire_is_scored_by_a_real_trial(search):

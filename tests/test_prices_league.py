@@ -53,6 +53,19 @@ def test_a_result_on_the_new_league_says_the_fixed_samples_are_forbidden_rites(t
     assert not any("interim" in w for w in feed.league_warnings("Runes of Aldur", priced=False))
 
 
+def test_the_interim_line_goes_once_the_league_has_a_fitted_model(tmp_path, monkeypatch):
+    """(R10 REL6, RELEASE_DAY step 6 step 4) The re-fit saves data/prices/<league>/rare_model.json; from then on a result
+    on 1.0's league prices rares with that model and no longer says "interim" or "isn't fitted"."""
+    monkeypatch.delenv("POE2_LEAGUE", raising=False)
+    feed = _feed(tmp_path, listed=("Conquerors of Wraeclast", "HC Conquerors of Wraeclast", "Standard"))
+    assert any("interim, until the re-fit" in w for w in feed.league_warnings(prices.RELEASE_LEAGUE, priced=True))
+    (tmp_path / prices.RELEASE_LEAGUE).mkdir()
+    (tmp_path / prices.RELEASE_LEAGUE / prices.RARE_MODEL_FILE).write_text("{}", encoding="utf-8")
+    warnings = feed.league_warnings(prices.RELEASE_LEAGUE, priced=True)
+    assert not any("interim" in w or "isn't fitted" in w for w in warnings)
+    assert warnings == [prices.SAMPLES_NOTE]  # (the other fixed samples aren't re-fitted by the rare model)
+
+
 def test_league_warnings_never_ask_poe_ninja(tmp_path, monkeypatch):
     feed = prices.PriceFeed(tmp_path)  # (no cached league list)
     monkeypatch.setattr(feed, "_fetch", lambda *a, **k: (_ for _ in ()).throw(AssertionError("fetched")))

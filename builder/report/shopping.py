@@ -448,6 +448,9 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
                     if effect and mod["type"] == effect[1][:-2]:
                         affix["boosted"] = effect[0]  # values shown include it; the search uses the unboosted ones
                 entry["affixes"].append(affix)
+            if kind == "rare" and gear.get("price") is not None:  # (REL6, A67-337) a rare beyond the samples says so
+                entry["confidence"] = model.confidence(slot, price, tiers=[a["tier"] for a in entry["affixes"]
+                                                                           if a.get("tier")])
             if effect:
                 kind_name = effect[1][:-2].lower()
                 entry["note"] = (f"Crafted (0.5): craft \"+1 {effect[1][:-2]} Modifier allowed\", add a third {kind_name}, then "
@@ -548,7 +551,15 @@ def jewel_prices(entry: dict, slot: str, mods: list[tuple[dict, dict]], model, d
     entry["price"] = priced["price"]
     if priced["basis"] == "crafting":
         entry["confidence"] = "crafting estimate (rough: chaos spam and 50/50s vary)"
-    if any(a.crafted for a in affixes):  # (JEWEL2, the manager's 19:12 ruling: the market ask as a labelled row)
+    from builder.search.jewels import effect_craft_open
+    if any(a.crafted for a in affixes) and not effect_craft_open():
+        # (REL6, step 4) the 23 Nov ask was sampled on the 0.5 shape (4 mods + the effect line), a craft 1.0 closed
+        # (1.0.0 lines 1521 / 1551; jewels.PLAIN_CONTEMPT_FRACTURED_10): a 1.0 crafted jewel (the "+1 modifier
+        # allowed" or emotion shapes) has no sampled ask, so none is shown as if it were this shape's
+        entry["note"] = (entry.get("note", "") + " " if entry.get("note") else "") + (
+            "No finished-jewel ask has been sampled for this 1.0 crafted shape (the 23 Nov sample was of the 0.5 "
+            "4-mod + effect jewel, which 1.0 removed); Trade shows today's asks.")
+    elif any(a.crafted for a in affixes):  # (JEWEL2, the manager's 19:12 ruling: the market ask as a labelled row)
         # (JEWEL3; THE USER 24 Nov 00:45: the crafting cost is the budget price, the market ask shown beside it with a
         # trade link) the ask as its own field, so the craft block shows it in place of the market model's number (the
         # model has no term for this shape: ~0.7 div against asks of hundreds); the Trade button gives today's asks

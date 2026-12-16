@@ -31,7 +31,7 @@ from builder.data.rules import rules
 from builder.data.trade import BATCH_MAX, Cancelled, RateLimited, TradeClient, TradeError, TradeStopped
 from builder.report.shopping import ladder, listing_divines, ranked_affixes, shopping_list, trade_category, trade_filters
 
-MAX_SEARCHES = 24
+MAX_SEARCHES = 30  # (REL6: 24 -> 30 for GENERIC_TOP; up to 60 requests = three of THE USER's hourly batches)
 LISTINGS = 10  # fetched per search (one fetch request)
 CHEAPEST = 5  # the price is the median of this many cheapest
 STATUS = "securable"  # instant buyout: listed prices are real prices
@@ -54,11 +54,29 @@ GENERIC = [
 ]
 # Tier of each affix in a package, by position; varied so the fit can tell tiers apart
 PATTERNS = [[2, 2, 2, 2], [1, 2, 3, 3], [1, 1, 2, 2], [3, 3, 3, 3]]
+# (R10 REL6; AUDIT97 A67-337, the manager 16 Dec 06:22) Rares with 3-4 tier-1 lines: GENERIC's patterns hold at most two,
+# so the model's stacking term (log-price per tier-1 line past two) had no sample and the dearest rares, the ones top
+# builds buy, were extrapolated. One package per slot, every line at tier 1, priced after both GENERIC sets (so a short
+# run still covers every slot first); 4 lines on boots and rings, 3 elsewhere.
+GENERIC_TOP = [
+    ("Helmet", "Helmet", ["IncreasedLife", "ColdResistance", "FireResistance"]),
+    ("Body Armour", "Body Armour", ["IncreasedLife", "FireResistance", "ColdResistance"]),
+    ("Gloves", "Gloves", ["IncreasedLife", "IncreasedAttackSpeed", "PhysicalDamage"]),
+    ("Boots", "Boots", ["MovementVelocity", "IncreasedLife", "FireResistance", "ColdResistance"]),
+    ("Amulet", "Amulet", ["IncreasedLife", "CriticalStrikeMultiplier", "AllAttributes"]),
+    ("Ring 1", "Ring", ["IncreasedLife", "FireResistance", "LightningResistance", "ColdResistance"]),
+    ("Belt", "Belt", ["IncreasedLife", "ColdResistance", "LightningResistance"]),
+    ("Weapon 1", "Bow", ["LocalPhysicalDamagePercent", "LocalPhysicalDamage", "LocalIncreasedAttackSpeed"]),
+    ("Weapon 2", "Shield", ["IncreasedLife", "FireResistance", "AllResistances"]),
+    ("Jewel", "Emerald", ["AttackDamage", "AttackCriticalStrikeChance", "IncreasedAccuracyPercent"]),
+]
 
 
 def generic_packages(data: GameData, stats: dict) -> list[dict]:
+    top = [(slot, kind, [groups], [1] * len(groups)) for slot, kind, groups in GENERIC_TOP]
+    sets = [(slot, kind, group_lists, None) for slot, kind, group_lists in GENERIC] + top
     packages = []
-    for slot_index, (slot, kind, group_lists) in enumerate(GENERIC):
+    for slot_index, (slot, kind, group_lists, fixed) in enumerate(sets):
         # Bases the game drops as normal items (not ones only uniques use: builder/data/rules.py)
         bases = [b for b in data.bases if (b["type"] == kind or b["name"] == kind) and rules().normal_base_ok(b)]
         if not bases:
@@ -69,7 +87,9 @@ def generic_packages(data: GameData, stats: dict) -> list[dict]:
         for mod, tier in ranked_affixes(data, base["name"], pool):
             by_group.setdefault(mod["group"], []).append((mod, tier))
         for k, groups in enumerate(group_lists):
-            pattern = PATTERNS[(slot_index + k) % len(PATTERNS)]
+            pattern = fixed or PATTERNS[(slot_index + k) % len(PATTERNS)]
+            if fixed:
+                k = 2  # (REL6) GENERIC_TOP after both GENERIC sets
             affixes = []
             for i, group in enumerate(groups):
                 mods = sorted(by_group.get(group) or [], key=lambda m: m[1])
@@ -137,6 +157,13 @@ def choose(packages: list[dict], limit: int, per_category: int = 2) -> list[dict
 
 
 listing_price = listing_divines
+
+
+def censored(price: float | None, rates: dict[str, float]) -> bool:
+    """(REL6, the manager 16 Dec 06:22) A package priced at 1 Exalted or less: the market's floor, an upper bound on its
+    worth, not its price (rare_prices.fit). False without an Exalted rate."""
+    floor = rates.get("exalted")
+    return bool(price and floor and price <= floor * (1 + 1e-6))
 
 
 class Calibration:
@@ -255,4 +282,5 @@ class Calibration:
         prices = sorted(x for x in (listing_price(l, rates) for l in listings) if x)
         if prices:
             sample.update(price=statistics.median(prices[:CHEAPEST]), cheapest=prices[:CHEAPEST])
+            sample["censored"] = censored(sample["price"], rates)
         return sample

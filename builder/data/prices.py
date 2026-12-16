@@ -60,11 +60,41 @@ SAMPLES_NOTE = (f"some fixed trade samples were taken on '{SAMPLES_LEAGUE}' (Nov
 # already uses: no code change to the prices), labelled here. Per sample (live / default): helmet 0.092 / 0.117, body
 # armour 0.69 / 0.58, gloves 0.046 / 0.039, boots 1.80 / 0.21, ring 0.46 / 0.18, belt 13.0 / 0.58 (11 listed), amulet
 # 0.85 / 0.18 (2 listed), bow 25.0 / 0.23 (1 listed). LOW confidence: 8 samples, day-3 asking prices.
+# (R10 REL6, RELEASE_DAY step 6 step 4) RE-FITTED 16 Dec 03:04-05:08 CST: the calibrate job's 19 GENERIC packages (two
+# hourly batches, 39 requests, no 429; scratch/rel6/refit.py, samples.json), saved as data/prices/Conquerors of
+# Wraeclast/rare_model.json, so this line no longer shows there (it shows only while a league has no model). Fit vs the
+# live prices: median x2.65 off, unbiased (signed x1.04), worst x6.1; the default had been x6.24 off and x3.6 too HIGH
+# on common rares (plain 2-line rares now sell at the 1-Exalted floor). Each slot has 2 samples (thin, labelled so);
+# no sample has 3+ tier-1 lines, so the stack term stays at its prior (x1).
+# (REL6 run 2, AUDIT97 A67-337, the manager 06:22) That model priced 3-4 x tier-1 rares a median x7.9 too LOW, so: 9 more
+# packages with 3-4 tier-1 lines (calibrate.GENERIC_TOP; 06:30-06:35, 17 requests, no 429; samples_run1.json = run 1),
+# floor-priced samples fitted as upper bounds (rare_prices: censored), re-fitted and saved 06:42 (27 priced, 7 censored).
+# Fit vs live: multi-T1 (8) median x1.76 off (signed x0.79), the rest (19) x2.12 (x0.96); stack x2.21 per tier-1 line
+# past two. The samples cover up to 4 tier-1 lines (4 tier-1/2): a rare beyond that is labelled an extrapolation on its
+# item, and the league line says so (extrapolation_line), in place of this blanket one.
 INTERIM_RARES = {RELEASE_LEAGUE: (
     "rares are priced with the unfitted default parameters: interim, until the re-fit (a 13 Dec check of 8 trade "
     "samples: typically within x3.5 of the asking price, and mostly TOO LOW, up to x20-100 on items with several "
     "tier-1/2 lines such as a belt or a bow; closer than Forbidden Rites' model, which was x10 off)")}
 _NOT_SOFTCORE_TRADE = ("hc ", "hardcore", "ssf", "solo self-found", "ruthless")
+
+
+def extrapolation_line(model_path) -> str | None:
+    """(R10 REL6; AUDIT97 A67-337, the manager 16 Dec 06:22) The targeted successor of INTERIM_RARES once a league has a
+    fitted rare model: which rares the model's trade samples don't cover (more tier-1, or tier-1 + tier-2, lines than any
+    well-listed sample); each such rare's own label says so too (RarePriceModel.confidence). None: unreadable model."""
+    from builder.data import rare_prices
+    try:
+        model = rare_prices.RarePriceModel.from_payload(json.loads(model_path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if model.fitted_at is None:
+        return None
+    cover = model.covered or {}
+    return (f"the rare price model's trade samples cover rares with at most {cover.get('t1', 0)} tier-1 lines "
+            f"({cover.get('top', 0)} tier-1/2 lines, {cover.get('lines', 0)} lines in all), fewer for some item kinds: a "
+            "rare beyond the samples of its kind is an extrapolation, labelled on its item and in the Budget check, and "
+            "may be priced far too low (check the trade site)")
 
 
 def release_league_id(leagues: list[dict], name: str = RELEASE_LEAGUE) -> str | None:
@@ -182,9 +212,12 @@ class PriceFeed:
         if not priced:
             out.append(f"no local poe.ninja prices for '{league}': uniques, gems and currency are unpriced (fetch them: "
                        f"python -m builder.data prices \"{league}\")")
-        if not (self.cache_dir / league / RARE_MODEL_FILE).exists():
+        model_path = self.cache_dir / league / RARE_MODEL_FILE
+        if not model_path.exists():
             out.append(f"the rare price model isn't fitted on '{league}': "
                        + INTERIM_RARES.get(league, "rares are priced with its default parameters"))
+        elif (line := extrapolation_line(model_path)) is not None:
+            out.append(line)
         if league != SAMPLES_LEAGUE:
             out.append(SAMPLES_NOTE)
         return out

@@ -1937,6 +1937,8 @@ class Run:
         })
         result["shopping"] = shopping_list(result, self.ctx.data, self.report_prices(), TradeClient().stats(offline=True),
                                            self.variant)
+        from builder.report.rare_flags import flag_extrapolated
+        flag_extrapolated(result)  # (R10 REL6, A67-360: extrapolated rares labelled on the card and in the Budget check)
         result["checklist"] = checklist(result)
         return result
 
