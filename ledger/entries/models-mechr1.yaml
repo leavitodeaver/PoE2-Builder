@@ -267,7 +267,9 @@
     KeywordPopups BloodSoaked / ReadyStance / BloodHarvest (27404403). Consumers: Cyclone, Arctic Cyclone, Blade Plunge,
     Perforate, Worldcutter, Sword Slash (their 1.0 texts give a Blood Stance effect). The raised share feeds
     r10_models10.readied_mods (the Readied lines, "used a skill from Ready Stance Recently", the Echo). The skills' own
-    Blood Stance payoffs are scored nowhere (an UNDERCOUNT, the manager's Ready Stance payoff row). Not read: the Blood
+    Blood Stance payoffs: model-mechr1-stance-variants (Blood-Soaked's added share scored as Blood uses; Blade Plunge's
+    not read there). (MECHR2, AUDIT97 NIT A67-335) the after-Ready soak adds r x (1 - h): one gained while Blood Harvest
+    already keeps you Blood-Soaked adds nothing. Not read: the Blood
     Coating support's on-kill grant (no kills on the lone boss: 0), "Attacks that consume Blood-Soaked deal 3 to 6 Added
     Physical Damage per 10 Blood Loss on you" (the player's own Blood Loss). poe2db not checked (UNVERIFIED second source).
   sources: ["builder/search/mechr1.py (blood_soaked_share)", "builder/search/assumptions.py (the R10 MODEL13 Readied hook)"]

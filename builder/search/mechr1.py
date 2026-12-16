@@ -490,7 +490,8 @@ def surprise_on_break(texts: list[str], stats: dict, hit: dict | None, name: str
 #   share of the fight (build.blood_harvest, r10_models10.blood_harvest_share, a round behind);
 # - "Gain Blood-Soaked after using a Skill from Ready Stance" (UniqueDomhanSevira5): one per Readied use, spent on a later
 #   non-Readied use: min(1, 2r) (READING, MEDIUM-LOW; if an "as if Blood Stance" use counts as a Ready Stance use again,
-#   it chains to 1 once r > 0: a row);
+#   it chains to 1 once r > 0: a row). (MECHR2, AUDIT97 NIT A67-335) A soak gained while Blood Harvest already keeps you
+#   Blood-Soaked adds nothing: r x (1 - h) of the uses gain one that counts;
 # - the Blood Coating support's "on killing a Bleeding target" (SupportBloodCoatingPlayer): no kills on the lone boss: 0.
 # Not read: "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you"
 # (UniqueBloodLossAppliesToBloodiedSkillsDamage1: needs the player's own Blood Loss; named).
@@ -519,8 +520,10 @@ def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harves
     chained = out
     if any(SOAKED_AFTER_READY.match(t) for t in texts):
         chained = 1.0 if out > 0 else 0.0
-        out = min(1.0, out + min(r, 1 - out))
-        parts.append(f"one after each Readied use ({r:.0%} of uses)")
+        gained = r * (1 - h)  # (A67-335: none counted while Blood Harvest already soaks you)
+        out = min(1.0, out + min(gained, 1 - out))
+        parts.append(f"one after each Readied use ({r:.0%} of uses" + (f", {gained:.0%} outside Blood Harvest" if h > 0
+                                                                       else "") + ")")
     if not parts:
         return r, r, ""
     return out, chained, (f"Blood-Soaked ({'; '.join(parts)}) makes {main_name} act as from Blood Stance, which counts "

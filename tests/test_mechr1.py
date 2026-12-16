@@ -524,3 +524,15 @@ def test_ambush_corrupted_blood_line_is_read_once():
         p4 = None
     assert p4 is None or not any(hasattr(p4, n) for n in ("AMBUSH_CB", "ambush_cb_model", "has_cb"))
     assert "ambush_cb_model" not in inspect.getsource(stealth)
+
+
+def test_blood_soaked_after_ready_not_counted_under_blood_harvest(monkeypatch):
+    """(MECHR2, AUDIT97 NIT A67-335) the after-Ready soak adds r x (1 - h), not r, beside Blood Harvest."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = ["Gain Blood-Soaked after using a Skill from Ready Stance"]
+    r, _, how = mechr1.blood_soaked_share(line, "Perforate", 0.2, 0.5)
+    # Blood Harvest: 0.2 + 0.8 x 0.5 = 0.6; the unique: + 0.2 x 0.5 = 0.7 (was 0.8)
+    assert abs(r - 0.7) < 1e-9 and "10% outside Blood Harvest" in how
+    assert abs(mechr1.blood_soaked_share(line, "Perforate", 0.2)[0] - 0.4) < 1e-9  # no Blood Harvest: unchanged
