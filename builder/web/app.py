@@ -186,14 +186,17 @@ def mechanics_page(request: Request) -> Response:
 
 @app.get("/api/mechanics")
 def mechanics_catalog() -> dict:
-    path = data.dir / "mechanics.json"
-    if not path.exists():
-        from builder.ledger import mechanics
+    from builder.ledger import mechanics
 
-        catalog = mechanics.build(data.dir)
-        path.write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
-        return catalog
-    return json.loads(path.read_text(encoding="utf-8"))
+    path = data.dir / "mechanics.json"
+    if path.exists():
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if stored.get("inputs") == mechanics.inputs_stamp():
+            return stored
+    # (UI14) none stored, or made from another catalog.yaml / families.yaml / keywords (a catalog edit since): rebuild
+    catalog = mechanics.build(data.dir)
+    path.write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
+    return catalog
 
 
 @app.get("/api/options")
