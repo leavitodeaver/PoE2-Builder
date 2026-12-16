@@ -40,3 +40,24 @@
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 2565",
             "scratch/parse3/probe1.py", "scratch/parse3/p29700.log (POE2T29700)"]
   status: proposed
+
+- id: parse3-model-bleed-refresh
+  title: '"Hits have N% chance to refresh Bleeding Duration" (1.0 sword implicit; parse3_lines.bleed_refresh_model)'
+  kind: pob_gap
+  model: bleed_refresh
+  match: '^Hits have (\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to refresh Bleeding Duration$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stat local_refresh_bleeding_duration_on_hit_%_chance on SwordImplcitRefreshBleedOnHitChance1 / 2 (10-15; the
+    Rippled Longsword and Flamberge implicit) (checked: as parse3_lines.BLEED_REFRESH's note). PoB reads none of it
+    (checked: ModParser / ModCache hold no "refresh bleeding"). The model: refreshing hits at the build's own rate L (the
+    main Attack's hits a second with that weapon x the chance) keep a Bleed alive (e^(L D) - 1) / L on average (capped
+    at the fight's length), given to PoB as the main skill's EnemyBleedDuration MORE; PoB's uptime and strongest-Bleed
+    roll average read it. Real PoB (probe POE2T29702, Eviscerate, a Broadsword with 100% Bleed chance, 15%, 1.06 hits a
+    second): BleedDuration 8 -> 16.1, BleedRollAverage 58.2 -> 73.7, BleedDPS 9.05 -> 9.89, FullDPS 10.31 -> 11.15; back to
+    8 / 10.31 without the line.
+  sources: ["builder/search/parse3_lines.py (BLEED_REFRESH, bleed_refresh_model)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 5228-5308",
+            "scratch/parse3/probe2.py", "scratch/parse3/p29702.log (POE2T29702)"]
+  test_in_game: "On a boss, a sword Bleed build's Bleed debuff timer resets on some hits instead of running out."
+  status: proposed

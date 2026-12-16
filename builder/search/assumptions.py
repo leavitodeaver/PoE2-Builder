@@ -11420,6 +11420,24 @@ class Assumptions:
         if any(parse3_lines.EVASION_CHAOS.match(t.strip()) for t in texts):
             p3_mods, p3_notes = parse3_lines.evasion_chaos_model(texts)
             hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
+        if any(parse3_lines.BLEED_REFRESH.match(t.strip()) for t in texts):  # (PARSE3: the 1.0 sword implicit)
+            p3_slots = build.call("equipped").get("slots") or {}
+            p3_kinds = {b["name"]: str(b.get("type") or "") for b in build.ctx.data.bases}
+            p3_weapons = {s for s in parse3_lines.WEAPON_SLOTS if any(
+                p3_kinds.get(x.strip(), "") not in ("", "Shield", "Focus", "Quiver", "Buckler")
+                for x in str(p3_slots.get(s) or "").split("\n")[:4])}
+            # (PoB's own readings on the previous pass's mods less this model's, as feasting_blade reads)
+            p3_read = build.call("setAssumptions", mods=[m for m in self.mods or []
+                                                         if m.get("tag") != parse3_lines.BLEED_REFRESH_TAG],
+                                 fields=parse3_lines.BLEED_REFRESH_FIELDS)["stats"]
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held: apply skips an
+            # unchanged list, so PoB must keep the last pass's mods, as feasting_blade restores them)
+            p3_attack = main is not None and "Attack" in set(skill_types_of(build.ctx, main.name))
+            p3_fight, p3_fight_how = flasks_mod.fight_length(build) if p3_attack else (0.0, "")
+            p3_mods, p3_notes = parse3_lines.bleed_refresh_model(
+                [(e.get("source") or "", e["text"]) for e in source_lines], p3_weapons, p3_read,
+                main.name if main is not None else None, p3_attack, p3_fight, p3_fight_how)
+            hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
         from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
 
         app_fired = False  # (AUDIT77 A67-132: the Apparition spends the main Spell's Power Charges: one shared supply)
