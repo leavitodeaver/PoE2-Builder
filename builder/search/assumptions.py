@@ -7891,7 +7891,9 @@ def broken_stance(build: Build, main: models.Skill | None) -> tuple[float, list[
     limit = max((models.number((s.get("levelStats") or {}).get("broken_stance_hit_limit")) for s in raw_skills
                  if s["name"] == models.STANCE_SKILL), default=0.0) or models.STANCE_HITS
     return models.broken_stance_model(vault_hit, vault_hits, dazed, hits, phys_taken, limit=int(limit),
-                                      how="; ".join(part for part in (how, taken) if part))
+                                      how="; ".join(part for part in (how, taken) if part),
+                                      magnitude_inc=r10_gem12.stance_magnitude_inc(  # (R10 GEM12: UI14's sweep)
+                                          line["text"] for line in build.call("sourceLines")["lines"]))
 
 
 # Stoicism I / II (MECH75; PATCH_CHECK's Mirror sweep MA-8 and its "while not" row). The game (gem_stat_descriptions,

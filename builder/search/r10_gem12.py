@@ -208,3 +208,25 @@ def inhibitors_10(main, values: dict[str, float], held: dict[str, tuple[float, s
                       "entry": INHIBITOR_ENTRY_10, "basis": f"{name} supports no main skill: its more damage isn't counted "
                                                            "(an UNDERCOUNT where that skill deals damage)"})
     return models.main_group_only(mods, main), notes
+
+
+# Broken Stance Magnitude (UI14's catalog sweep, the manager 16 Dec 04:00; an UNDERCOUNT before): "#% increased / reduced
+# Broken Stance Magnitude" (broken_stance_magnitude_+%), which models.broken_stance_model didn't read. Its 1.0 sources:
+# the implicit QuarterstaffImplicitBrokenStanceEffect1 "50% increased Broken Stance Magnitude" on the Smooth and Dreaming
+# Quarterstaff (checked: every Mods / BaseItemTypes / PassiveSkills / GrantedEffectStatSets(PerLevel) row holding the stat
+# in game-27404403; the overlay's Data: ModItemExclusive.lua and ModScalability's "#% increased / reduced" forms). Read by
+# meaning from the build's own lines, so any other source carrying the words counts too. The magnitude (20% of Vaulting
+# Impact's pre-mitigation Physical hit, KeywordPopups BrokenStance) x (1 + the sum / 100), as an increase to a magnitude is.
+STANCE_MAGNITUDE = __import__("re").compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Broken Stance Magnitude$", 2)
+
+
+def stance_magnitude_inc(lines) -> tuple[float, str]:
+    """(the summed % increase of Broken Stance's magnitude from the build's lines, how)."""
+    total, found = 0.0, []
+    for text in lines:
+        m = STANCE_MAGNITUDE.match(str(text).strip())
+        if m:
+            value = float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+            total += value
+            found.append(f"{value:+g}%")
+    return total, (f"Broken Stance Magnitude {', '.join(found)} (the build's lines)" if found else "")

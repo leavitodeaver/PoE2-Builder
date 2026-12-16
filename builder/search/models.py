@@ -14255,14 +14255,17 @@ def broken_stance_window(vault_hits: float, dazed: float, hits: float,
 
 
 def broken_stance_model(vault_hit: float, vault_hits: float, dazed: float, hits: float, phys_taken: float,
-                        limit: int = STANCE_HITS, how: str = "") -> tuple[float, list[dict]]:
+                        limit: int = STANCE_HITS, how: str = "", magnitude_inc: tuple[float, str] = (0.0, "")
+                        ) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Broken Stance (see above). `vault_hit`: Vaulting Impact's pre-mitigation Physical hit
     (PoB's PhysicalStoredCombinedAvg); `vault_hits`: its hits a second on the boss; `dazed`: the share of the fight the
     boss is Dazed by the build's other sources (build.dazed_up); `hits`: the build's hits a second on the boss that
     gain the magnitude (the main skill's); `phys_taken`: the boss's x on Physical hit damage."""
     label, conf = "Broken Stance (Vaulting Impact)*", "LOW"
     percent = stance_percent()
-    magnitude = percent / 100 * max(vault_hit, 0.0)
+    # (R10 GEM12) "N% increased Broken Stance Magnitude" (r10_gem12.stance_magnitude_inc: the build's lines)
+    inc, inc_how = number(magnitude_inc[0]), magnitude_inc[1]
+    magnitude = percent / 100 * max(vault_hit, 0.0) * max(0.0, 1.0 + inc / 100)
     dazed = min(1.0, max(0.0, dazed))
     if magnitude <= 0 or vault_hits <= 0 or dazed <= 0 or hits <= 0:
         why = ("the boss is never Dazed by the build's other skills (the player's Vaulting Impact cannot Daze)"
@@ -14271,7 +14274,8 @@ def broken_stance_model(vault_hit: float, vault_hits: float, dazed: float, hits:
                       "confidence": conf}]
     up, over, gained, window, cycle = broken_stance_window(vault_hits, dazed, hits, limit)
     dps = magnitude * gained / cycle * max(phys_taken, 0.0)
-    basis = (f"{percent:g}% of {STANCE_SKILL}'s pre-mitigation Physical hit ({vault_hit:,.0f}) = {magnitude:,.0f} "
+    basis = (f"{percent:g}% of {STANCE_SKILL}'s pre-mitigation Physical hit ({vault_hit:,.0f})"
+             + (f" x{1 + inc / 100:.2f} ({inc_how})" if inc_how else "") + f" = {magnitude:,.0f} "
              f"on each of the next {gained:g} hits; a new one every {cycle:.1f} s (the wait for a {STANCE_SKILL} hit on "
              f"the boss while it's Dazed {dazed:.0%} of the fight, then {gained:g} hits at {hits:.2f}/s), x{phys_taken:.2f} "
              "the boss's Physical mitigation" + (f"; {how}" if how else ""))
