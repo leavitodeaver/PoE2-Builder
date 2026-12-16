@@ -448,6 +448,9 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
                     if effect and mod["type"] == effect[1][:-2]:
                         affix["boosted"] = effect[0]  # values shown include it; the search uses the unboosted ones
                 entry["affixes"].append(affix)
+            if kind == "rare" and gear.get("price") is not None:  # (REL6, A67-337) a rare beyond the samples says so
+                entry["confidence"] = model.confidence(slot, price, tiers=[a["tier"] for a in entry["affixes"]
+                                                                           if a.get("tier")])
             if effect:
                 kind_name = effect[1][:-2].lower()
                 entry["note"] = (f"Crafted (0.5): craft \"+1 {effect[1][:-2]} Modifier allowed\", add a third {kind_name}, then "

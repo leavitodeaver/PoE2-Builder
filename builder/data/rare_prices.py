@@ -63,6 +63,15 @@ def thin_samples_kept() -> bool:
 # so the ceiling is 1,730 div
 CEILING_FACTOR = 10.0
 CEILING_MIN = 1000.0  # divines
+# (R10 REL6; AUDIT97 A67-337, the manager 16 Dec 06:22) The fit only KNOWS rares like its samples: a rare with more
+# tier-1 lines (or more tier-1 + tier-2 lines) than any well-listed priced sample is an extrapolation of the convex
+# market, and the 13 Dec check found such rares priced x5-100 too low. Its label says so (RarePriceModel.extrapolated)
+# until samples cover it; the league line says which rares (prices.PriceFeed.league_warnings).
+# (R10 REL6, the manager 16 Dec 06:22) A sample priced at 1 Exalted or less is CENSORED: sellers of common rares pile
+# up at 1 Exalted (7 of 19 samples on 16 Dec sat exactly there; cheaper currencies exist, e.g. a Regal at 0.0025 div,
+# but few list in them), so the package is worth AT MOST that: the fit only pulls a prediction above it down to it,
+# never a lower one up (a one-sided hinge, fitted by iterating the active set). Calibration marks it ("censored").
+CENSOR_ITERATIONS = 50
 # Crafting a rare jewel (0.5): the materials, priced from poe.ninja's exchange by these names
 CRAFT_MATERIALS = ("Chaos Orb", "Exalted Orb", "Divine Orb", "Potent Liquid Contempt", "Potent Liquid Ferocity",
                    "Omen of Sinistral Erasure", "Omen of Dextral Erasure")
@@ -168,6 +177,24 @@ class RarePriceModel:
     spread: float | None = None  # residual standard deviation (log space)
     materials: dict = field(default_factory=dict)  # crafting material prices (divine), from the payload
     top_price: float | None = None  # (F9) the dearest well-listed trade sample of the fit (divine); None: no samples
+    # (REL6) the most tier-1 lines / tier-1 + tier-2 lines any well-listed priced sample had: {"t1": n, "top": m};
+    # None: no samples (the unfitted prior, labelled uncalibrated anyway)
+    covered: dict | None = None
+
+    def extrapolated(self, tiers) -> str | None:
+        """(REL6, A67-337) Why a rare with these affix tiers lies beyond the samples, or None if they cover it."""
+        if self.fitted_at is None or not tiers:
+            return None
+        cover = self.covered or {"t1": 0, "top": 0}
+        buckets = [tier_bucket(t) for t in tiers if t]
+        t1, top = sum(1 for t in buckets if t == 1), sum(1 for t in buckets if t <= 2)
+        if t1 > cover.get("t1", 0):
+            return (f"{t1} tier-1 lines; the trade samples have at most {cover.get('t1', 0)}, so the price is an "
+                    f"extrapolation and may be far too low: check the trade site")
+        if top > cover.get("top", 0):
+            return (f"{top} tier-1/2 lines; the trade samples have at most {cover.get('top', 0)}, so the price is an "
+                    f"extrapolation and may be far too low: check the trade site")
+        return None
 
     def ceiling(self) -> float | None:
         """(F9) The most any rare's estimate may be, in divines (None: no priced sample, e.g. the uncalibrated prior,
@@ -225,13 +252,16 @@ class RarePriceModel:
             return {"price": max(MIN_PRICE, craft["total"]), "basis": "crafting", "market": market, "craft": craft}
         return {"price": market, "basis": "market", "market": market, "craft": craft}
 
-    def confidence(self, slot: str, price: float | None = None) -> str:
+    def confidence(self, slot: str, price: float | None = None, tiers=None) -> str:
+        """`tiers` (REL6): the rare's affix tiers when known (the shopping list); a rare beyond the samples says so."""
         if self.capped(price):  # (F9) say plainly that this price is the ceiling, not a market price
             return (f"capped at {self.ceiling():,.0f} divine: the model's estimate for this many top-tier affixes ran "
                     f"past {CEILING_FACTOR:g}x the dearest trade sample ({self.top_price:,.4g} divine), so the real "
                     f"price is a guess: check the trade site")
         if self.fitted_at is None:
             return "estimate (uncalibrated)"
+        if (why := self.extrapolated(tiers)) is not None:
+            return f"estimate (extrapolated: {why})"
         count = self.samples.get(category(slot), 0)
         date = datetime.fromtimestamp(self.fitted_at).strftime("%Y-%m-%d")
         if count < CALIBRATED_SAMPLES:
@@ -241,7 +271,7 @@ class RarePriceModel:
     def describe(self) -> dict:
         thin = [c for c in CATEGORIES if self.samples.get(c, 0) < CALIBRATED_SAMPLES]
         return {"fitted_at": self.fitted_at, "league": self.league, "samples": self.samples,
-                "total_samples": sum(self.samples.values()), "spread": self.spread,
+                "total_samples": sum(self.samples.values()), "spread": self.spread, "covered": self.covered,
                 "error_factor": round(math.exp(self.spread), 2) if self.spread is not None else None,
                 "thin": thin if self.fitted_at else CATEGORIES,
                 "tier_factors": {t: round(math.exp(v), 2) for t, v in self.params["tier"].items()},
@@ -252,17 +282,21 @@ class RarePriceModel:
 
     def payload(self) -> dict:
         return {"params": self.params, "fitted_at": self.fitted_at, "league": self.league,
-                "samples": self.samples, "spread": self.spread, "top_price": self.top_price}
+                "samples": self.samples, "spread": self.spread, "top_price": self.top_price, "covered": self.covered}
 
     @classmethod
     def from_payload(cls, payload: dict | None) -> "RarePriceModel":
         if not payload:
             return cls()
+        detail = [s for s in payload.get("samples_detail") or [] if isinstance(s, dict)]
         top = payload.get("top_price")
-        if top is None and payload.get("samples_detail"):  # (F9) a model saved before top_price: its stored samples
-            top = top_price([s for s in payload["samples_detail"] if isinstance(s, dict)])
+        if top is None and detail:  # (F9) a model saved before top_price: its stored samples
+            top = top_price(detail)
+        cover = payload.get("covered")
+        if cover is None and payload.get("fitted_at"):  # (REL6) a model saved before coverage: its samples, or none
+            cover = covered(detail)
         return cls(payload["params"], payload.get("fitted_at"), payload.get("league"),
-                   dict(payload.get("samples") or {}), payload.get("spread"), top_price=top)
+                   dict(payload.get("samples") or {}), payload.get("spread"), top_price=top, covered=cover)
 
     @classmethod
     def load(cls, league: str | None) -> "RarePriceModel":
@@ -305,11 +339,22 @@ def top_price(samples: list[dict]) -> float | None:
     return max(full or [s["price"] for s in priced], default=None)
 
 
+def covered(samples: list[dict]) -> dict:
+    """(REL6, A67-337) The most tier-1 and tier-1 + tier-2 lines of any priced sample backed by at least FULL_SUPPORT
+    listings (a sample with no count counts as full; a thin one covers nothing: one listing is no market)."""
+    full = [s for s in samples if s.get("price") and s["price"] > 0 and s.get("tiers")
+            and (s.get("listed") or FULL_SUPPORT) >= FULL_SUPPORT]
+    buckets = [[tier_bucket(t) for t in s["tiers"]] for s in full]
+    return {"t1": max((sum(1 for t in b if t == 1) for b in buckets), default=0),
+            "top": max((sum(1 for t in b if t <= 2) for b in buckets), default=0)}
+
+
 def fit(samples: list[dict], league: str | None = None, now: float | None = None, min_listed: int = 0) -> RarePriceModel:
     """Fit the model to priced packages: [{"category", "tiers": [1, 2, ...], "price": divine,
-    "listed": listings found}]. Weighted ridge regression in log space toward the prior; unpriced
-    samples are ignored, and a sample backed by few listings counts less (or, with `min_listed`, a sample known to have
-    fewer listings than that not at all: SEARCHB24)."""
+    "listed": listings found, "censored": priced at the site's minimum}]. Weighted ridge regression in log space toward
+    the prior; unpriced samples are ignored, and a sample backed by few listings counts less (or, with `min_listed`, a
+    sample known to have fewer listings than that not at all: SEARCHB24). (REL6) A censored sample is an upper bound:
+    it counts only while the fit predicts above it (iterated to a fixed active set, CENSOR_ITERATIONS at most)."""
     usable = [s for s in samples if s.get("price") and s["price"] > 0 and s.get("tiers")
               and not (min_listed and s.get("listed") is not None and s["listed"] < min_listed)]
     names = [("base", c) for c in CATEGORIES] + [("tier", str(t)) for t in TIERS] + [("stack", "t1")]
@@ -318,39 +363,67 @@ def fit(samples: list[dict], league: str | None = None, now: float | None = None
     theta0 = [start[kind][key] for kind, key in names]
     weights = [PRIOR_WEIGHT_BASE] * len(CATEGORIES) + [PRIOR_WEIGHT_TIER] * len(TIERS) + [PRIOR_WEIGHT_STACK]
     size = len(names)
-    # Normal equations (X'X + L) theta = X'y + L theta0
-    a = [[0.0] * size for _ in range(size)]
-    b = [0.0] * size
-    rows = []
+    rows = []  # (x, y, weight, censored)
     for sample in usable:
         x = [0.0] * size
         x[index[("base", sample["category"])]] = 1.0
         for tier in sample["tiers"]:
             x[index[("tier", str(tier_bucket(tier)))]] += 1.0
         x[index[("stack", "t1")]] = stacked(sample["tiers"])
-        y = math.log(sample["price"])
-        w = min(1.0, (sample.get("listed") or FULL_SUPPORT) / FULL_SUPPORT)
-        rows.append((x, y, w))
+        rows.append((x, math.log(sample["price"]), min(1.0, (sample.get("listed") or FULL_SUPPORT) / FULL_SUPPORT),
+                     bool(sample.get("censored"))))
+
+    def solve_for(active: list[tuple]) -> list[float]:
+        # Normal equations (X'X + L) theta = X'y + L theta0
+        a = [[0.0] * size for _ in range(size)]
+        b = [0.0] * size
+        for x, y, w, _ in active:
+            for i in range(size):
+                if x[i]:
+                    b[i] += w * x[i] * y
+                    for j in range(size):
+                        a[i][j] += w * x[i] * x[j]
         for i in range(size):
-            if x[i]:
-                b[i] += w * x[i] * y
-                for j in range(size):
-                    a[i][j] += w * x[i] * x[j]
-    for i in range(size):
-        a[i][i] += weights[i]
-        b[i] += weights[i] * theta0[i]
-    theta = solve(a, b)
+            a[i][i] += weights[i]
+            b[i] += weights[i] * theta0[i]
+        return solve(a, b)
+
+    def predict(x: list[float], theta: list[float]) -> float:
+        return sum(xi * ti for xi, ti in zip(x, theta))
+
+    def objective(theta: list[float]) -> float:
+        # plain samples: squared error; censored: squared excess over the bound only; ridge toward the prior
+        loss = 0.0
+        for x, y, w, cens in rows:
+            r = predict(x, theta) - y
+            loss += w * (max(0.0, r) if cens else r) ** 2
+        return loss + sum(l * (t - t0) ** 2 for l, t, t0 in zip(weights, theta, theta0))
+
+    # (REL6) The censored objective is convex: Newton steps on the active set (censored samples predicted above their
+    # bound), each step halved until the objective falls, so it can't cycle; without censored samples it is one step
+    theta = solve_for(rows)
+    for _ in range(CENSOR_ITERATIONS):
+        target = solve_for([r for r in rows if not r[3] or predict(r[0], theta) > r[1]])
+        step, before = 1.0, objective(theta)
+        while step > 1e-6 and objective([t + step * (n - t) for t, n in zip(theta, target)]) > before + 1e-15:
+            step /= 2
+        new = [t + step * (n - t) for t, n in zip(theta, target)]
+        done = all(abs(p - q) < 1e-10 for p, q in zip(new, theta))
+        theta = new
+        if done:
+            break
     params = {"base": {}, "tier": {}, "stack": {}}
     for (kind, key), value in zip(names, theta):
         params[kind][key] = value
     spread = None
-    if len(rows) >= 2:
-        residuals = [(w, y - sum(xi * ti for xi, ti in zip(x, theta))) for x, y, w in rows]
+    if len(rows) >= 2:  # (a censored sample predicted below its bound is no error)
+        residuals = [(w, 0.0 if c and predict(x, theta) <= y else y - predict(x, theta)) for x, y, w, c in rows]
         spread = math.sqrt(sum(w * r * r for w, r in residuals) / sum(w for w, _ in residuals))
     counts: dict[str, int] = {}
     for sample in usable:
         counts[sample["category"]] = counts.get(sample["category"], 0) + 1
-    return RarePriceModel(params, now or time.time(), league, counts, spread, top_price=top_price(usable))
+    return RarePriceModel(params, now or time.time(), league, counts, spread, top_price=top_price(usable),
+                          covered=covered(usable))
 
 
 def solve(a: list[list[float]], b: list[float]) -> list[float]:
