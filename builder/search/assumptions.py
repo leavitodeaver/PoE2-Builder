@@ -10130,6 +10130,26 @@ class Assumptions:
             found, mark_stats, main, source_lines, metres, [models.Skill.of(s) for s in skills if s["disabled"]],
             rates=build.trigger_rates)
         hand_mods, hand_notes = hand_mods + mark_mods, hand_notes + mark_notes
+        from builder.search import parse7_lines as p7_lucky  # (PARSE7: Fidelio's Lucky Deflect after Stealth breaks)
+
+        if any(p7_lucky.LUCKY_DEFLECT_STEALTH.match(e["text"].strip()) for e in source_lines):
+            lucky_texts = [e["text"] for e in source_lines]
+            lucky_rate, lucky_how = 0.0, "no 'Trigger Curtain Call when your Marks Activate' line"
+            if any(p7_lucky.CURTAIN_CALL.match(t.strip()) for t in lucky_texts):
+                lucky_parts = [models.mark_activations(m, found, mark_stats, [models.Skill.of(s) for s in skills
+                                                                              if s["disabled"]], build.trigger_rates)
+                               for m in found if m.name in models.MARKS]
+                lucky_rate = sum(r for r, _ in lucky_parts)
+                lucky_how = ("Curtain Call at the Mark Activations: " + "; ".join(h for _, h in lucky_parts)
+                             if lucky_parts else "Curtain Call, but the build has no Mark")
+            lucky_seen = build.call("setAssumptions", mods=[m for m in self.mods or []
+                                                           if m.get("tag") != p7_lucky.LUCKY_DEFLECT_TAG],
+                                    fields=["DeflectChance", "DeflectionRating"])["stats"]
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held)
+            lucky_mods, lucky_notes = p7_lucky.lucky_deflect_stealth(
+                lucky_texts, number(lucky_seen.get("DeflectChance")), number(lucky_seen.get("DeflectionRating")),
+                lucky_rate, lucky_how)
+            hand_mods, hand_notes = hand_mods + lucky_mods, hand_notes + lucky_notes
         if any(g.get("name") in SIPHONING for grp in build.groups() for g in grp.get("gems") or []):
             # (MECH-C, MECHC28: Mark of Siphoning's leech at the boss's Marked share)
             siphon_mods, siphon_notes = siphoning_model(
@@ -13938,6 +13958,12 @@ class Assumptions:
                 turmoil_texts, models.number(dance_flow[0]), str(dance_flow[1]),
                 *p5_dance.cost_hits(dance_seen))  # (A67-355: losses at the cost cadence)
             hand_mods, hand_notes = hand_mods + dance_mods, hand_notes + dance_notes
+        from builder.search import parse7_lines as p7_deflect  # (PARSE7: Armour against Elements per Deflect chance)
+
+        if any(p7_deflect.ARMOUR_PER_DEFLECT.match(t.strip()) for t in turmoil_texts):
+            deflect_mods, deflect_notes = p7_deflect.armour_per_deflect(
+                turmoil_texts, models.number(build.call("stats", fields=["DeflectChance"]).get("DeflectChance")))
+            hand_mods, hand_notes = hand_mods + deflect_mods, hand_notes + deflect_notes
         spell_ailment_mods, spell_ailment_notes = models.spell_ailment_magnitude_mods(turmoil_texts)  # (MECH93)
         hand_mods, hand_notes = hand_mods + spell_ailment_mods, hand_notes + spell_ailment_notes
         slow_mods, slow_notes = models.slow_magnitude_mods(turmoil_texts)  # (MECH94: PoB parses none)

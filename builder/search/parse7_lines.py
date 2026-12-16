@@ -9,6 +9,7 @@ builder engine ledger): no reader of either line; PARSE6's no-model screens POE2
 """
 from __future__ import annotations
 
+import math
 import re
 
 # --- Screamcatcher (1.0 unique staff), "Trigger Eternal Screams when you Pin a target" -------------------------------
@@ -125,3 +126,89 @@ def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, movi
                                     "stationary lines then hold only the standing share (not weighed: FOR SEARCH)"),
                           "play": ""})
     return mods, notes, groups
+
+
+# --- Daresso's Defiance (1.0 unique body armour), "+5% of Armour also applies to Elemental Damage per 5% Chance to
+# Deflect that Hit" -------------------------------------------------------------------------------------------------------
+# Mod UniqueArmourAppliesToElementalDamagePerXChanceToDeflect1. PoB reads the plain form "+N% of Armour also applies to
+# Elemental Damage" (ModParser: ArmourAppliesToFire / Cold / LightningDamageTaken BASE N) but leaves this one's "per 5%
+# Chance to Deflect that Hit" over (still5.tsv), so it counted 0. Given as the plain line at N = 5 x floor(chance / 5),
+# the chance PoB's DeflectChance (a round behind: Deflection the assumptions add, Daresso's Dance's among them, is in it
+# the pass after). MEDIUM: "that Hit" read as the build's steady chance (no per-hit modifier of Deflect chance read);
+# "per 5%" taken as whole steps (PoE's usual rounding for "per X").
+ARMOUR_PER_DEFLECT = re.compile(r"^\+?(\d+(?:\.\d+)?)% of Armour also applies to Elemental Damage per (\d+(?:\.\d+)?)% "
+                                r"Chance to Deflect that Hit$", re.I)
+ARMOUR_DEFLECT_TAG = "ArmourPerDeflect"
+
+
+def armour_per_deflect(texts: list[str], deflect: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for ARMOUR_PER_DEFLECT at `deflect` (PoB's DeflectChance, %)."""
+    from builder.search.models import line
+
+    found = [m for t in texts if (m := ARMOUR_PER_DEFLECT.match(t.strip()))]
+    if not found:
+        return [], []
+    label = "Armour also applies to Elemental Damage per Deflect chance*"
+    total = sum(float(m.group(1)) * math.floor(max(deflect, 0.0) / float(m.group(2)))
+                for m in found if float(m.group(2)) > 0)
+    if total <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "HIGH",
+                     "basis": f"Deflect chance {deflect:.1f}%, under one step: 0",
+                     "play": "Raise your Deflection Rating to make Armour count against Elemental Damage"}]
+    return [line("+1% of Armour also applies to Elemental Damage", total, tag=ARMOUR_DEFLECT_TAG)], [{
+        "label": label, "value": f"+{total:g}%", "confidence": "MEDIUM",
+        "basis": (f"PoB's Deflect chance {deflect:.1f}% (a round behind), whole steps: +{total:g}% of Armour against "
+                  "Fire, Cold and Lightning hits (PoB reads the plain line; it left 'per ... Deflect' over: 0 before)"),
+        "play": f"each 5% Deflect chance adds 5% of Armour against Elemental hits (now +{total:g}%)"}]
+
+
+# --- Fidelio (1.0 unique helmet), "Chance to Deflect Hits is Lucky if Stealth has broken Recently" ---------------------
+# Mod UniqueLuckyDeflectionIfBrokenStealthRecently1; PoB reads "chance to deflect is lucky" (flag DeflectIsLucky,
+# CalcDefence: 1 - (1 - p)^2) but not this conditional form (still5.tsv: "PoB parses nothing"). The build's own Stealth:
+# Fidelio also carries "Trigger Curtain Call when your Marks Activate", and Curtain Call (CurtainCallPlayer) "grants you
+# Stealth" on each Mark Activation, so its Stealth entries a second = the build's Mark Activations (models.
+# mark_activations, the reader conditions' Mark rows use), and each entry breaks soon after (an Ambush or a Hit;
+# stealth.stealth_breaks). "Recently" (4 s): the share 1 - e^(-4 x entries a second). Other Stealth sources (Shroud,
+# Duplicity, the Assassin's: preview/stealth.ambush_model, which publishes no rate) aren't read: an UNDERCOUNT, named.
+# The blend p + share x p(1 - p) is given to PoB as BASE Deflection Rating: PoB's chance is 150 - 150A / (A + 0.12R)
+# (CalcDefence deflectChance, the boss's accuracy A cancels), so the rating for a target chance is R x (1/q' - 1) /
+# (1/q - 1), q = (150 - chance) / 150. MEDIUM: PoB rounds the chance and caps it (DeflectionChanceCap) before its own
+# Lucky step; this blend is capped with the rating, slightly lower near the cap.
+LUCKY_DEFLECT_STEALTH = re.compile(r"^Chance to Deflect Hits is Lucky if Stealth has broken Recently$", re.I)
+CURTAIN_CALL = re.compile(r"^Trigger Curtain Call when your Marks Activate$", re.I)
+RECENTLY = 4.0
+LUCKY_DEFLECT_TAG = "LuckyDeflectStealth"
+
+
+def rating_for(rating: float, chance: float, target: float) -> float:
+    """The Deflection Rating PoB turns into `target` % where `rating` gives `chance` % (the formula above)."""
+    q, q2 = (150 - chance) / 150, (150 - target) / 150
+    if rating <= 0 or chance <= 0 or q <= 0 or q >= 1 or q2 <= 0:
+        return rating
+    return rating * (1 / q2 - 1) / (1 / q - 1)
+
+
+def lucky_deflect_stealth(texts: list[str], chance: float, rating: float, entries: float,
+                          how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for LUCKY_DEFLECT_STEALTH: `chance` PoB's DeflectChance (%), `rating` its DeflectionRating,
+    `entries` Stealth entries a second (Curtain Call's: the Mark Activations), `how` their basis."""
+    if not any(LUCKY_DEFLECT_STEALTH.match(t.strip()) for t in texts):
+        return [], []
+    label = "Fidelio: Lucky Deflect chance after Stealth breaks*"
+    share = 1 - math.exp(-RECENTLY * max(entries, 0.0))
+    if share <= 0 or chance <= 0:
+        why = (f"no Stealth from this build's read sources ({how}; Shroud / Duplicity / Assassin Stealth not read, an "
+               "UNDERCOUNT)" if share <= 0 else "no Deflect chance to make Lucky")
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "basis": f"{why}: 0",
+                     "play": "Activate Marks (Curtain Call grants Stealth) to keep Deflect Lucky"}]
+    p = chance / 100
+    target = 100 * (p + share * p * (1 - p))
+    added = rating_for(rating, chance, target) - rating
+    from builder.search.models import raw_mod
+
+    return [raw_mod("DeflectionRating", "BASE", added, tag=LUCKY_DEFLECT_TAG)], [{
+        "label": label, "value": f"Deflect {chance:.1f}% -> {target:.1f}%", "confidence": "MEDIUM",
+        "basis": (f"Stealth broken in the past {RECENTLY:g} s {share:.0%} of the fight ({entries:.3f} Stealth entries a "
+                  f"second: {how}); Lucky then, PoB's {chance:.1f}% otherwise: given as +{added:,.0f} Deflection Rating "
+                  "(PoB's own formula); other Stealth sources not read (an UNDERCOUNT)"),
+        "play": f"without Mark Activations Deflect {chance:.1f}%; with them {target:.1f}%"}]

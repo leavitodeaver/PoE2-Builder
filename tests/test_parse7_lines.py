@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import inspect
+import math
 
 import pytest
 
@@ -110,3 +111,42 @@ def test_item_triggers_wired_and_ledger_entries():
     assert ledger.model_entry(SCREAM).id == "parse7-model-eternal-screams"
     for line in KAOM:
         assert ledger.model_entry(line).id == "parse7-model-mountains-wake"
+
+
+# --- Deflect lines (parse7_lines) --------------------------------------------------------------------------------------
+PER_DEFLECT = "+5% of Armour also applies to Elemental Damage per 5% Chance to Deflect that Hit"
+LUCKY = "Chance to Deflect Hits is Lucky if Stealth has broken Recently"
+
+
+def test_armour_per_deflect_whole_steps():
+    mods, notes = parse7_lines.armour_per_deflect([PER_DEFLECT], 11.0)
+    assert mods[0]["line"] == "+1% of Armour also applies to Elemental Damage" and mods[0]["scale"] == pytest.approx(10)
+    assert parse7_lines.armour_per_deflect([PER_DEFLECT], 4.9)[0] == []
+    assert parse7_lines.armour_per_deflect(["+5% of Armour also applies to Elemental Damage"], 50) == ([], [])
+
+
+def test_rating_for_inverts_pobs_deflect_formula():
+    def chance(r, a=1000.0):  # PoB's CalcDefence deflectChance, unrounded and uncapped
+        return 150 - 150 * a / (a + 0.12 * r)
+    r = 1346.8
+    target = chance(r) + 6.0
+    assert chance(parse7_lines.rating_for(r, chance(r), target)) == pytest.approx(target)
+
+
+def test_lucky_deflect_at_the_stealth_broken_recently_share():
+    mods, notes = parse7_lines.lucky_deflect_stealth([LUCKY], 11.0, 1346.8, 0.25, "x")
+    share = 1 - math.exp(-1.0)
+    assert f"{100 * (0.11 + share * 0.11 * 0.89):.1f}%" in notes[0]["value"]
+    assert mods[0]["name"] == "DeflectionRating" and mods[0]["value"] > 0
+    assert parse7_lines.lucky_deflect_stealth([LUCKY], 11.0, 1346.8, 0.0, "none")[0] == []  # no Stealth: 0
+    assert parse7_lines.lucky_deflect_stealth(["x"], 11.0, 1346.8, 1.0, "") == ([], [])
+
+
+def test_deflect_hooks_and_ledger():
+    from builder import ledger
+
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert "p7_deflect.armour_per_deflect(" in src and "p7_lucky.lucky_deflect_stealth(" in src
+    assert "models.mark_activations(m, found, mark_stats" in src  # (Curtain Call's Stealth: the build's own Marks)
+    assert ledger.model_entry(PER_DEFLECT).id == "parse7-model-armour-per-deflect"
+    assert ledger.model_entry(LUCKY).id == "parse7-model-lucky-deflect-stealth"
