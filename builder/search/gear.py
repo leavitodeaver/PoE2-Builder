@@ -1216,14 +1216,18 @@ class Gear:
         rules = []
         for group in self.pick_groups.get(slot, ()):
             g, low = rares.exclusion_group(group), self.pick_mins.get(slot, {}).get(group)
+            # (ITEMS17) the picked PoB group itself: its game family's other groups are other lines
+            def mine(a: Affix, g=g, group=group) -> bool:
+                return a.pob_group == group if a.pob_group else a.group == g
+
             if low is None:
-                rules.append(lambda a, g=g: a.group == g)
+                rules.append(mine)
                 continue
 
-            def reaches(a: Affix, g=g, low=low) -> bool:
+            def reaches(a: Affix, mine=mine, low=low) -> bool:
                 mod = mod_by_id(self.ctx.data, a.id)
                 top = mod_top(mod) if mod is not None else lines_value(a.lines)
-                return a.group == g and top is not None and top >= low - 1e-9
+                return mine(a) and top is not None and top >= low - 1e-9
 
             def lift(a: Affix, low=low) -> Affix:
                 at = next((i for i, line in enumerate(a.lines) if lines_value([line]) is not None), None)
@@ -2431,21 +2435,25 @@ class Gear:
         if not rows:
             return None
         bare = self.deltas(slot, [rare_text(slot, base, level, chosen, runes=[SERLE])])[0][0]
+        # (ITEMS17) per PoB group, not per exclusion key: one game family spans several PoB groups, whose lines differ
+        def own(a: Affix) -> str:
+            return a.pob_group or a.group
+
         tops: dict[str, Affix] = {}
         for affix, _ in rows:
-            if affix.group not in tops or affix.level > tops[affix.group].level:
-                tops[affix.group] = affix
+            if own(affix) not in tops or affix.level > tops[own(affix)].level:
+                tops[own(affix)] = affix
         heads = list(tops.values())
         read: dict[str, tuple[float, dict]] = {}
         for affix, (s, stats) in zip(heads, self.deltas(slot, [text(a) for a in heads])):
             read[affix.id] = (s, self.without_registered(text(affix), stats))
-        moved = {a.group for a in heads if abs(read[a.id][0] - bare) > EPSILON}
-        rest = [a for a, _ in rows if a.id not in read and a.group in moved]
+        moved = {own(a) for a in heads if abs(read[a.id][0] - bare) > EPSILON}
+        rest = [a for a, _ in rows if a.id not in read and own(a) in moved]
         if rest and clock.now() < deadline:
             for affix, (s, stats) in zip(rest, self.deltas(slot, [text(a) for a in rest])):
                 read[affix.id] = (s, self.without_registered(text(affix), stats))
         for affix, _ in rows:
-            read.setdefault(affix.id, read[tops[affix.group].id])
+            read.setdefault(affix.id, read[tops[own(affix)].id])
 
         fill = None  # (value, orb, price, the worst row, scale, the rows, their DPS)
         for orb, floor, orb_price in exalts:

@@ -482,6 +482,16 @@ def check(request, data) -> list[str]:
                                         f"{mod.min:g}")
             if len({m.group for m in pick.mods}) < len(pick.mods):
                 problems.append(f"{where}: a mod is listed twice (one modifier per group on an item)")
+            else:  # (ITEMS17) two PoB groups of one game family (e.g. a Talisman's Endurance and Power charge lines)
+                from builder.search.rares import exclusion_group
+
+                by_family: dict[str, list[str]] = {}
+                for m in pick.mods:
+                    by_family.setdefault(exclusion_group(m.group), []).append(m.line or m.group)
+                for lines in by_family.values():
+                    if len(lines) > 1:
+                        problems.append(f"{where}: {' and '.join(lines)} can't both roll on one item (one modifier "
+                                        f"per game family)")
             for side, limit in limits.items():
                 if counts[side] > limit:
                     problems.append(f"{where}: {counts[side]} {side.lower()}es asked, and the item holds {limit}")
