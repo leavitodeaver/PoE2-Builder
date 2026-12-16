@@ -8723,6 +8723,9 @@ def companion_shares_needed(groups: int, kinds: int, limit: float, greust: bool)
     return not COMPANION_SHARE_SKIP or kinds < groups or groups > limit or greust
 
 
+# (ROLES1, AUDIT97 A67-319; Assumptions.child_entry_cuts' note) a part-pressed maker's triggered children at its press scale
+PARTIAL_CHILD_CUT = os.environ.get("POE2_PARTIAL_CHILD_CUT", "1") != "0"
+
 class Assumptions:
     def __init__(self, build: Build) -> None:
         self.build = build
@@ -16554,7 +16557,8 @@ class Assumptions:
         if boost_mods:  # (MECHB53: the boosted Slams are Empowered, models.kalguur_empowered_model)
             k_mods, k_notes = self.kalguur_empowered(boost_mods, main)
             mods, notes = mods + k_mods, notes + k_notes
-        notes += self.child_entry_cuts()  # (MECHB45, GEM26: a Ward-held or unpressed skill's granted children too)
+        notes += self.child_entry_cuts({m.get("skill") for m in mods if m.get("kind") == "SkillData"
+                                        and m.get("key") == "triggerRate"})  # (MECHB45, GEM26; ROLES1 A67-319)
         notes += self.side_trigger_cuts()  # (MECHB46, GEM26's sweep: Warcries' flat-rate triggered skills)
         texts = [e["text"] for e in self.build.call("sourceLines")["lines"]]
         if any(models.BODYGUARDS.search(t.strip()) for t in texts):  # (MECHB31: Warding Rune of Bodyguards, at the Low Ward share)
@@ -17318,8 +17322,11 @@ class Assumptions:
         for mod in mods:
             if mod.get("kind") == "SkillData" and mod.get("key") == "triggerRate"                     and any(u.kind == "triggered" and u.name == mod.get("skill") for u in uses):
                 mod = {**mod, "value": models._round(number(mod.get("value")) * share)}
-            elif models.is_wave_added(mod) and any(u.kind == "triggered" and u.name == models.RUNIC_SHOCKWAVE
-                                                   for u in uses):  # (MECHB79: the main group's shockwave, added)
+            elif models.is_wave_added(mod) and any(u.kind == "triggered" and u.name in (models.RUNIC_SHOCKWAVE,
+                                                                                         models.CONCUSSIVE_RUNES)
+                                                   for u in uses):  # (MECHB79: the main group's shockwave, added;
+                # A67-320: the 1.0 data's name too. A Ward-cost triggered use is an active skill, so the support gem of
+                # the same name isn't one of `uses`)
                 mod = models.scaled_added(mod, share)
             out.append(mod)
         for u in uses:
@@ -24936,7 +24943,7 @@ class Assumptions:
                      + "; on their 2.5 s timer x Short / Long Fuse (an early detonation by Freezing Salvo, Cross Slash, "
                        "Vruun's Aftermath or possibly any Detonator, R75-3 UNVERIFIED, moves the hit earlier, adds none)")
 
-    def child_entry_cuts(self) -> list[dict]:
+    def child_entry_cuts(self, rated: set | None = None) -> list[dict]:
         """(MECHB45; GEM26's routing, an OVERCOUNT) A Full DPS group's other active skills (the ones its gem grants and
         triggers: Fragments of the Past's and Escape Shot's Ice Fragments) score at PoB's own rate whatever the press
         model or the Runic Ward plan did to the skill that makes them, and objective.press_scales keys them by their own
@@ -24945,7 +24952,15 @@ class Assumptions:
         TotalDPS, as PoB's Full DPS calculates the group) is cut by (1 - the Ward share) when its group's first skill is
         Ward-paid (build.ward_sustain), and wholly when the press model doesn't use that skill (press scale 0). A press
         scale between 0 and 1 leaves the child at PoB's rate (how PoB rates the child against the parent's uses is
-        UNVERIFIED, said in the note)."""
+        UNVERIFIED, said in the note).
+        (ROLES1, AUDIT97 A67-319, the manager's OK 16 Dec 02:12; PARTIAL_CHILD_CUT) A press scale between 0 and 1 now cuts
+        the child too, to that scale: a child PoB triggers from its maker's hits or uses (Dismember's Flesh Chunks on
+        Sandblast) comes as often as the maker is used, and PoB's entry counts the maker used nonstop. POE2T28906: the
+        required Sandblast pressed 0.5 a second (x0.448) kept Flesh Chunks' 4,209 DPS at PoB's nonstop rate. Not cut: a
+        child a model already rates from the maker's real uses (`rated`: the names a model gave a triggerRate this pass,
+        e.g. Concussive Runes' shockwave from the hits the maker's presses land), so it isn't cut twice. PoB's Full
+        Culling entry isn't a group child (PoB's culling over all counted damage): untouched here.
+        POE2_PARTIAL_CHILD_CUT=0: the old reading (left at PoB's rate)."""
         build = self.build
         if getattr(build, "objective", None) is None:
             return []
@@ -24969,12 +24984,19 @@ class Assumptions:
             elif parent in models.FRAGMENT_GROUPS:  # (MECHB83, item 2: its fragments at its real uses, one hit a group)
                 self.fragment_child_cut(group, parent, scales, cuts, parts)
                 continue
+            elif PARTIAL_CHILD_CUT and parent in scales and 0 < number(scales[parent]) < 1:
+                keep = number(scales[parent])
+                why = f"{parent} is used {keep:.1%} as often as PoB's Full DPS counts it (its press scale)"
             else:
                 if parent in scales and number(scales[parent]) < 1:
                     partial.append(parent)
                 continue
             for position, child in enumerate(group["skills"][1:], start=2):
                 if child.get("disabled") or child["name"] == parent:
+                    continue
+                if 0 < keep < 1 and child["name"] in (rated or ()):
+                    parts.append(f"{child['name']} from {parent}: its own model rates it from {parent}'s real uses "
+                                 "(not cut again)")
                     continue
                 rows = build.call("useRates", indices=[group["index"]], actives=[position])["rates"]
                 dps = number(rows[0].get("TotalDPS")) if rows else 0.0
@@ -27765,7 +27787,13 @@ class Assumptions:
         PoB's own cast-time rate never counts. `rated`: {skill: triggers a second} the models before it set this pass
         (Hollow Resonance's bell). The main skill's group: PoB's Full DPS counts its shockwave only when the objective
         reads Full DPS with that group in it; else its damage goes in as an added source (rate x its hit)."""
-        waves = sorted({s.group for s in found if s.name == models.RUNIC_SHOCKWAVE and s.group is not None})
+        # (ROLES1, AUDIT97 A67-320, the manager's OK 16 Dec ~03:08) under the 1.0 overlay PoB's data holds the shockwave
+        # itself, named "Concussive Runes" (the support gem's name too), so the bridge's own "Runic Shockwave" is skipped
+        # and this model, keyed on that name, never applied: PoB's nonstop rate counted (probe POE2T28907: SkillDPS
+        # "Concussive Runes" 11,229 with the boss's Heavy Stun rate 0). The shockwave is known by its skill id
+        # (models.is_wave), its rate written under its own name
+        wave_names = {s.group: s.name for s in found if models.is_wave(s) and s.group is not None}
+        waves = sorted(wave_names)
         if not waves:
             return [], []
         build = self.build
@@ -27774,12 +27802,12 @@ class Assumptions:
         scales = getattr(build.objective, "press_scales", None) or {}  # (press_model's, a round behind)
         rows = []
         for index in waves:
-            attacks = [s for s in found if s.group == index and s.name != models.RUNIC_SHOCKWAVE and s.attack]
+            attacks = [s for s in found if s.group == index and not models.is_wave(s) and s.attack]
             if main is not None and main.group == index and main.attack:
                 share = 1.0 - models.stun_landed_by_others(stats)
                 hit = 0.0
                 if not (getattr(build.objective, "full", False) and by_index.get(index, {}).get("fullDPS")):
-                    spot = self.skill_spot(index, models.RUNIC_SHOCKWAVE)
+                    spot = self.skill_spot(index, wave_names[index])
                     sets = build.call("setRates", index=spot[0], active=spot[1]).get("sets") or [] if spot else []
                     hit = max((number(x.get("AverageDamage")) for x in sets), default=0.0)
                 rows.append((index, main.name, share, "the main skill's own share of the boss's Heavy Stuns", hit))
@@ -27807,7 +27835,7 @@ class Assumptions:
             share = models.stun_fill_share(stats, hits * each)
             rows.append((index, skill.name, share, f"its share of the bar's fill: {hits:.2f} hits a second at {used} x "
                                                    f"{each:.1%} of the bar a hit; MEDIUM-LOW"))
-        return models.concussive_runes_model(stuns, stun_how, rows)
+        return models.concussive_runes_model(stuns, stun_how, rows, wave_names)
 
     def smash_smithereens(self, stats: dict, found: list[models.Skill], main: models.Skill | None
                           ) -> tuple[list[dict], list[dict], dict[int, None]]:
