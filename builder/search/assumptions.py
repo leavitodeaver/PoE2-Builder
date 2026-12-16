@@ -10153,10 +10153,18 @@ class Assumptions:
             lucky_seen = build.call("setAssumptions", mods=[m for m in self.mods or []
                                                            if m.get("tag") != p7_lucky.LUCKY_DEFLECT_TAG],
                                     fields=["DeflectChance", "DeflectionRating"])["stats"]
+            # (AUDIT99 A67-377) is PoB's own DeflectIsLucky flag on already (Glancing Blows; "Chance to Deflect is
+            # Lucky while on Low Life" while PoB holds Low Life)? Ask PoB: adding the flag once more moves its chance
+            # only when it was off (a flag is on or off). On: the line adds nothing (Lucky doesn't stack).
+            lucky_flag = build.call("setAssumptions", mods=[m for m in self.mods or []
+                                                           if m.get("tag") != p7_lucky.LUCKY_DEFLECT_TAG]
+                                    + [models.raw_mod("DeflectIsLucky", "FLAG", 1, tag=p7_lucky.LUCKY_DEFLECT_TAG)],
+                                    fields=["DeflectChance"])["stats"]
             build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held)
+            lucky_on = abs(number(lucky_flag.get("DeflectChance")) - number(lucky_seen.get("DeflectChance"))) < 1e-6
             lucky_mods, lucky_notes = p7_lucky.lucky_deflect_stealth(
                 lucky_texts, number(lucky_seen.get("DeflectChance")), number(lucky_seen.get("DeflectionRating")),
-                lucky_rate, lucky_how)
+                lucky_rate, lucky_how, lucky_already=lucky_on and number(lucky_seen.get("DeflectChance")) > 0)
             hand_mods, hand_notes = hand_mods + lucky_mods, hand_notes + lucky_notes
         if any(g.get("name") in SIPHONING for grp in build.groups() for g in grp.get("gems") or []):
             # (MECH-C, MECHC28: Mark of Siphoning's leech at the boss's Marked share)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import inspect
 import math
+import pathlib
 
 import pytest
 
@@ -140,6 +141,15 @@ def test_lucky_deflect_at_the_stealth_broken_recently_share():
     assert mods[0]["name"] == "DeflectionRating" and mods[0]["value"] > 0
     assert parse7_lines.lucky_deflect_stealth([LUCKY], 11.0, 1346.8, 0.0, "none")[0] == []  # no Stealth: 0
     assert parse7_lines.lucky_deflect_stealth(["x"], 11.0, 1346.8, 1.0, "") == ([], [])
+    # (AUDIT99 A67-377) Glancing Blows / Lucky on Low Life: PoB's DeflectIsLucky already on, Lucky doesn't stack: 0
+    mods, notes = parse7_lines.lucky_deflect_stealth([LUCKY], 20.8, 1346.8, 0.25, "x", lucky_already=True)
+    assert mods == [] and notes[0]["value"] == 0 and "doesn't stack" in notes[0]["basis"]
+
+
+def test_lucky_deflect_asks_pob_whether_deflect_is_lucky_already():
+    src = (pathlib.Path(__file__).resolve().parents[1] / "builder/search/assumptions.py").read_text(encoding="utf-8")
+    at = src.index("p7_lucky.lucky_deflect_stealth(")
+    assert 'raw_mod("DeflectIsLucky", "FLAG", 1' in src[at - 2000:at] and "lucky_already=" in src[at:at + 400]
 
 
 def test_deflect_hooks_and_ledger():

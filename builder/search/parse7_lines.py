@@ -189,12 +189,19 @@ def rating_for(rating: float, chance: float, target: float) -> float:
 
 
 def lucky_deflect_stealth(texts: list[str], chance: float, rating: float, entries: float,
-                          how: str) -> tuple[list[dict], list[dict]]:
+                          how: str, lucky_already: bool = False) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for LUCKY_DEFLECT_STEALTH: `chance` PoB's DeflectChance (%), `rating` its DeflectionRating,
-    `entries` Stealth entries a second (Curtain Call's: the Mark Activations), `how` their basis."""
+    `entries` Stealth entries a second (Curtain Call's: the Mark Activations), `how` their basis, `lucky_already`
+    PoB's own DeflectIsLucky flag is on (AUDIT99 A67-377: Glancing Blows, or "Chance to Deflect is Lucky while on Low
+    Life" while PoB holds Low Life; Lucky doesn't stack, so the line adds nothing then)."""
     if not any(LUCKY_DEFLECT_STEALTH.match(t.strip()) for t in texts):
         return [], []
     label = "Fidelio: Lucky Deflect chance after Stealth breaks*"
+    if lucky_already:
+        return [], [{"label": label, "value": 0, "confidence": "HIGH",
+                     "basis": (f"Deflect is already Lucky in PoB (DeflectIsLucky: Glancing Blows, or Lucky Deflect on "
+                               f"Low Life while on Low Life; PoB's {chance:.1f}% holds it): Lucky doesn't stack, 0"),
+                     "play": "this line adds nothing beside Glancing Blows or a Lucky-on-Low-Life Deflect"}]
     share = 1 - math.exp(-RECENTLY * max(entries, 0.0))
     if share <= 0 or chance <= 0:
         why = (f"no Stealth from this build's read sources ({how}; Shroud / Duplicity / Assassin Stealth not read, an "
