@@ -131,12 +131,16 @@ def calibrate(client, league: str, rates: dict[str, float], targets=TARGETS, wai
 # Both arms are Corrupted rares of the class; one plain search per class (shared). At most 2 x len(TARGETS) requests
 # again, paced and cached by TradeClient. Stored as rows "package|<category>|<mod id>" beside the cheap-end rows.
 PACKAGE_TIER = 3
-SPELL_PACKAGE = ["WeaponSpellDamage", "IncreasedCastSpeed"]
+# (REL6, RELEASE_DAY step 6 step 4) A package entry may be a tuple of alternative groups: the first one the base rolls is
+# used. 1.0's wands and staves roll "#% more Spell Damage" (WandMoreSpellDamage / StaffMoreSpellDamage; trade stats
+# "#% more Spell Damage") and not 0.5's WeaponSpellDamage on any wand or staff base (checked: ranked_affixes over every
+# weapon.wand / weapon.staff base, 1.0 data, 16 Dec), so the 0.5-only package gave "no package for this class"
+SPELL_PACKAGE = [("WeaponSpellDamage", "WandMoreSpellDamage", "StaffMoreSpellDamage"), "IncreasedCastSpeed"]
 PACKAGE_SLOTS = {"armour.gloves": "Gloves", "accessory.ring": "Ring 1", "accessory.amulet": "Amulet"}
 PACKAGE_KEY = "package"
 
 
-def package_groups(category: str) -> list[str] | None:
+def package_groups(category: str) -> list[str | tuple[str, ...]] | None:
     """The affix groups of the category's usual package (the note above), or None."""
     from builder.report.calibrate import GENERIC
 
@@ -162,10 +166,12 @@ def package_filters(data, category: str, stats: dict) -> tuple[list[dict], list[
         by_group: dict[str, list[tuple[dict, int]]] = {}
         for mod, tier in ranked_affixes(data, base["name"], "Item"):
             by_group.setdefault(mod["group"], []).append((mod, tier))
-        if not all(by_group.get(g) for g in groups):
+        chosen = [next((g for g in (entry if isinstance(entry, tuple) else (entry,)) if by_group.get(g)), None)
+                  for entry in groups]
+        if not all(chosen):
             continue
         filters, texts = [], []
-        for group in groups:
+        for group in chosen:
             mods = sorted(by_group[group], key=lambda m: m[1])
             mod, _ = mods[min(PACKAGE_TIER, len(mods)) - 1]
             found = trade_filters(mod, 0.0, stats)
