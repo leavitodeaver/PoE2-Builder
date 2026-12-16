@@ -64,15 +64,16 @@
   replace: []
   confidence: theory
   notes: >-
-    PoB parses nothing. With no Helmet in PoB's Helmet slot (bridge equipped), Perfect Crime's soak (20% of each landing
-    Hit from the nearest Shade) never kills a Shade (perfect_crime_soak's Hits-to-kill: never), so the Shades at an
-    Ambush and the soaked share read them as living their duration. Read as the Shade still taking its 20% (UNVERIFIED);
-    row in the Perfect Crime note: a Shade that can't be damaged takes none, 0. The Helmet slot is the search's choice
+    PoB parses nothing. PARSE10 (RESEARCH117 A22, UNSETTLED, leans LOW-MEDIUM): "taken from your nearest Shade's Life
+    before you" is a pool move and "cannot be damaged by enemies" is about enemy damage, so in the HEADLINE the soak
+    still drains the Shade (the same Hits-to-kill as without the line). Rows in the Perfect Crime note: the endless
+    soak (PARSE8's first reading: the Shade never dies; kept out of the headline, an OVERCOUNT risk) with its number,
+    and none soaked (0). In-game R116-13 settles it. The Helmet slot is the search's choice
     (giving it up costs the build's own defences in PoB). Real PoB POE2T29779 (Viper Strike + Shroud + Conceal,
     Perfect Crime forced on): Helmet -> Shades die in 2 Hits, none -> never; on that build the infinite duration and
     Scapegoat's refills already hold 3 Shades and a 19.8% soak either way (without Sorrowshroud: 1.83 Shades).
   sources: ["builder/preview/infiltrator.py", "builder/data/tool_uniques.json (Sorrowshroud)"]
-  test_in_game: "Wear Sorrowshroud with no Helmet and take boss hits beside your Shades: they don't die."
+  test_in_game: "Wear Sorrowshroud with no Helmet and take boss hits beside your Shades: does a Shade's Life bar move (R116-13)?"
   status: proposed
 
 - id: parse8-model-full-life-entries
@@ -232,8 +233,9 @@
   notes: >-
     Stats local_physical_damage_%_to_gain_as_*_per_*_jewel (LOCAL). PoB 1.0 has no rule for "per <jewel> Socketed". The
     count is the jewels of that base in the carrying item's own sockets (bridge.equipped's "<slot> Jewel Socket N"); mods
-    PhysicalDamageGainAs<Type> BASE x count, Attack-scoped. The Diamond's "each Damage Types" read as Fire / Cold /
-    Lightning / Chaos (row: Physical too, UNVERIFIED). A jewel what-if doesn't see it until the next resolve (named).
+    PhysicalDamageGainAs<Type> BASE x count, Attack-scoped. The Diamond's "each Damage Types" read as all five,
+    Physical, Fire, Cold, Lightning, Chaos (PARSE10, RESEARCH117 A13 MEDIUM-HIGH: KW 18's list; PoB's gain table takes
+    Physical-as-extra-Physical, CalcOffence 4102-4123). A jewel what-if doesn't see it until the next resolve (named).
   sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua (IterExsilium*, UniqueDamageGainedAs*PerSocketed*1)"]
   test_in_game: "Socket a Ruby in Echo of Kalandra: its Attacks gain 10% of Physical as Fire."
   status: proposed
