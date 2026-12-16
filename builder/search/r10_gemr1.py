@@ -2028,3 +2028,15 @@ def darktongue(build, stats: dict) -> tuple[float, list[dict]]:
     dps = hit * rate
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM",
                   "basis": f"{how} x {hit:,.1f} a Bone Spire (PoB's AverageHit; PoB itself rates it 0 a second)"}]
+
+
+# Dazing Cry (R10 GEMR5; stub_damage_unread_10 row 43; an UNDERCOUNT: no reader, PoB maps neither stat: checked
+# readers.sh "Dazing Cry|dazing_cry|dazed_cry|apply_daze_on_warcry" over gem-10 and the lane tips, 16 Dec). 1.0 sup_str.lua
+# SupportDazingCryPlayer (requires Warcry): support_apply_daze_on_warcry, support_dazed_cry_duration_ms 4000, "causing them
+# to Daze targets on use". Each use of a supported Warcry Dazes the boss for 4 s (x the build's Daze duration lines), the
+# boss taken to stand in the Warcry's area (as Battershout's, MEDIUM). Its uses a second are Battershout's reading
+# (Conditions.battershout_uses: the main skill's Speed if it is the Warcry, else the group's rate or the search's press
+# choice, else 0); conditions._dazed adds them as a Daze source beside the other skills' (Dazes of 4 s against the
+# model's 8 s base: the events scaled by 4 / 8, so a source's uptime n x d holds).
+DAZING_CRY = "Dazing Cry"
+DAZING_CRY_SECONDS = 4.0

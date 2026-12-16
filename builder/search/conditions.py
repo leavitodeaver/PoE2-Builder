@@ -8289,6 +8289,13 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         (found if on_main else others).append((f"Break Posture ({who}): Daze on Full Armour Break",
                                                (1.0, number(rate), "Full Breaks")))
     duration = DAZE_SECONDS * models.duration_scale(lines, "Daze")
+    if (cry := number(stats.get("_dazing_cry"))) > 0:  # (R10 GEMR5: r10_gemr1.DAZING_CRY's note)
+        from builder.search import r10_gemr1 as gemr5_dc
+
+        each = gemr5_dc.DAZING_CRY_SECONDS * duration / DAZE_SECONDS  # (its 4 s, x the build's Daze duration lines)
+        others.append((f"Dazing Cry: each supported Warcry Dazes the boss {each:g} s",
+                       (1.0, cry * each / duration, f"Warcries ({cry:.3f} a second; x{each / duration:.2f} for the "
+                                                    f"{each:g} s Daze against {duration:g} s)")))
     # (MECH142) Opening Move on the main skill (its hits) or on a side skill the build uses (opening_move_dazed's note)
     openers = ([stats.get("_main_skill") or "the main skill"] if own.get("opening") and models.hits_per_second(stats) > 0
                else []) + [o["name"] for o in stats.get("_daze_others") or []
@@ -16101,12 +16108,13 @@ class Conditions:
                    and any(n.get("enabled", True) and n["name"] == self.main_skill for n in g.get("gems") or [])
                    for g in groups)
 
-    def battershout_uses(self, gems: dict) -> float:
+    def battershout_uses(self, gems: dict, support: str = BATTERSHOUT) -> float:
         """Uses per second of the Warcries Battershout supports (MECH72): the main skill's Speed if it is one, else each
-        enabled group's rate (_group_uses; else the search's chosen press rate, else 0), summed."""
+        enabled group's rate (_group_uses; else the search's chosen press rate, else 0), summed. (R10 GEMR5) `support`:
+        another Warcry support's name (Dazing Cry), read the same way."""
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         shouts = {n["name"] for g in groups
-                  if any(n.get("enabled", True) and n["name"] == BATTERSHOUT and (gems.get(n["name"]) or {}).get("support")
+                  if any(n.get("enabled", True) and n["name"] == support and (gems.get(n["name"]) or {}).get("support")
                          for n in g.get("gems") or [])
                   for n in g.get("gems") or []
                   if n.get("enabled", True) and "Warcry" in ((gems.get(n["name"]) or {}).get("skillTypes") or ())
@@ -19503,6 +19511,10 @@ class Conditions:
             self.build.groups(), main_group["index"] if main_group else None, self.main_skill)
         self.build.electrocute_primed = stats["_electrocute_primed"]
         stats["_posture_dazes"] = list(getattr(self.build, "posture_dazes", None) or [])  # (GEMR2: last pass's, below)
+        from builder.search import r10_gemr1 as gemr5_dc  # (R10 GEMR5: Dazing Cry's Warcries Daze on use)
+
+        if rules10.on() and (cry_uses := self.battershout_uses(gems, gemr5_dc.DAZING_CRY)) > 0:
+            stats["_dazing_cry"] = cry_uses
         stats["_dazed_share"] = number((_dazed(texts, stats) + (0.0,))[2])
         stats["_dazed_box"] = "conditionEnemyDazed" in self.active  # (PoB's box as it is now: heavy_stun_rate)
         stats["_daze_magnitude"] = models.daze_magnitude(texts)  # (MECH95, R37-13: PoB reads none of it)

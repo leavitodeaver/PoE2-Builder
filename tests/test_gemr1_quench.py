@@ -884,3 +884,12 @@ def test_gemr5_darktongue():
     plain = B()
     plain.main_group = lambda: {"index": 1, "gems": [{"name": "Spark"}], "skills": []}
     assert g.darktongue(plain, {}) == (0.0, [])
+
+
+def test_gemr5_dazing_cry():
+    base = conditions._dazed([], {"Speed": 1.0, "HitChance": 100.0})
+    assert base == (0.0, "")
+    got = conditions._dazed([], {"Speed": 1.0, "HitChance": 100.0, "_dazing_cry": 0.1})
+    how = " ".join(str(x) for x in got)
+    # (0.1 Warcries a second x 4 s Dazed each = 40% of the fight; _box gives the share, and the note names it)
+    assert "Dazing Cry" in how and "40%" in how
