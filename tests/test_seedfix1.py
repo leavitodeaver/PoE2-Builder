@@ -101,3 +101,28 @@ def test_correct_loaded_re_equips_only_changed_items_and_recalculates_once():
 def test_the_switch_turns_it_off(monkeypatch):
     monkeypatch.setattr(pasted_items, "ON", False)
     assert pasted_items.correct_loaded(lambda *a, **k: (_ for _ in ()).throw(AssertionError("called"))) == []
+
+
+def test_a_users_own_custom_lines_are_kept():
+    # (AUDIT97 HOLD A67-315) PoB writes "{custom}" for a line the user added (Add modifier -> Custom) and for a game
+    # item's mod it can't match to an affix; corrected_item's strip of its own stand-ins must not take them
+    raw = "\n".join(["Rarity: RARE", "Probe Loop", "Ruby Ring", "Implicits: 0", "{custom}+35% to Fire Resistance",
+                     "{custom}Adds 10 to 20 Physical Damage to Attacks"])
+    out = corrected_pasted(raw)
+    assert out == raw  # (nothing for the ledger to add: the item exactly as pasted)
+
+
+def test_a_users_custom_line_beside_a_ledger_stand_in_keeps_both_once():
+    raw = "\n".join(["Rarity: RARE", "Probe Edge", "Dark Blade", "Implicits: 0", "{custom}+35% to Fire Resistance",
+                     "Gains 1 to 2 Added Chaos damage per Rage"])
+    out = corrected_pasted(raw).split("\n")
+    assert out[4] == "{custom}+35% to Fire Resistance"  # (kept where it was)
+    stand_ins = [x for x in out if x.startswith("{custom}") and x != "{custom}+35% to Fire Resistance"]
+    assert len(stand_ins) == 1, out
+    # a tool result pasted back (the stand-in now in its text, as PoB exports it): each line once, nothing changed
+    back = "\n".join(out).replace("Rarity: Rare", "Rarity: RARE", 1)
+    again = corrected_pasted(back)
+    assert again in (back, "\n".join(out))
+    lines = again.split("\n")
+    assert lines.count("{custom}+35% to Fire Resistance") == 1 and lines.count(stand_ins[0]) == 1
+    assert not any("seedfix1keep" in x for x in lines)

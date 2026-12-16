@@ -23,6 +23,8 @@ import re
 from functools import lru_cache
 from typing import Any, Callable
 
+from builder.ledger.items import ADDED  # (the ledger's stand-ins' tag; PoB's own for a user's line too)
+
 # ON by default; POE2_PASTED_ITEM_CORRECTIONS=0 loads a pasted code's items as PoB reads them (the old behaviour)
 import os
 
@@ -59,10 +61,30 @@ def corrected_pasted(raw: str, unique_gaps: dict[str, set[str]] | None = None) -
         return "\n".join(kept + added) if added or kept != lines else raw
     if rarity in NOT_UNIQUE:
         # (corrected_item reads a rare by its "Rarity: Rare" line; PoB writes "Rarity: RARE" and reads either case)
-        plain = "\n".join(lines[:head] + [NOT_UNIQUE[rarity]] + lines[head + 1:])
-        fixed = corrected_item(plain)
-        return raw if fixed == plain else fixed
+        plain = lines[:head] + [NOT_UNIQUE[rarity]] + lines[head + 1:]
+        # (AUDIT97 HOLD A67-315) corrected_item drops EVERY "{custom}" line (its own stand-ins' tag), but PoB also writes
+        # "{custom}" for the USER's lines: "Add modifier" -> Custom (ItemsTab.lua 3592-3593) and a pasted game item's mod
+        # PoB can't match to an affix (Item.lua 750-752), outermost (Item.lua 1953-1954). So the ledger's own stand-ins
+        # are found first (corrected_item on the item with its {custom} lines blanked, positions kept), and every other
+        # {custom} line is shielded from the strip and kept where it was
+        custom = [i for i, l in enumerate(plain) if l.startswith(ADDED)]
+        if custom:
+            blanked = ["" if i in custom else l for i, l in enumerate(plain)]
+            ledger = {_bare(l) for l in corrected_item("\n".join(blanked)).split("\n") if l.startswith(ADDED)}
+            plain = [KEEP + l[len(ADDED):] if i in custom and _bare(l) not in ledger else l for i, l in enumerate(plain)]
+        text = "\n".join(plain)
+        fixed = corrected_item(text)
+        if fixed == text:
+            return raw
+        return "\n".join(ADDED + l[len(KEEP):] if l.startswith(KEEP) else l for l in fixed.split("\n"))
     return raw
+
+
+KEEP = "{seedfix1keep}"  # a user {custom} line while corrected_item runs (a tag, so its `have` check reads the bare line)
+
+
+def _bare(line: str) -> str:
+    return re.sub(r"^(?:\{[^}]*\})*", "", line).strip()
 
 
 def correct_loaded(call: Callable[..., Any], unique_gaps: dict[str, set[str]] | None = None) -> list[str]:
