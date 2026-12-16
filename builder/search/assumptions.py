@@ -13603,6 +13603,9 @@ class Assumptions:
         hand_notes += viper_notes
         if viper_notes:  # (the model owns the number while the support is held, 0 included)
             self.cut_entries(owned_entry_cuts(build, gemr5_cv.CLOUD_OF_VIPERS, gemr5_cv.CLOUD_OF_VIPERS_SKILL))
+        spire, spire_notes = gemr5_cv.darktongue(build, stats)  # (R10 GEMR5: Bone Spire, PoB rates it 0 a second)
+        hand_mods += [models.added_input("BoneSpire", spire)] if spire > 0 else []
+        hand_notes += spire_notes
         creeping_dps, creeping_notes = creeping_chill_dot(build)  # (MODEL15: Creeping Chill's 1.0 ground damage)
         hand_mods += [models.added_input("CreepingChillDot", creeping_dps)] if creeping_dps > 0 else []
         hand_notes += creeping_notes

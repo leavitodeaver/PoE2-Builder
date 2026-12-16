@@ -212,8 +212,8 @@
   {
    "line": 1076,
    "name": "Darktongue's Reproach",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportDarktonguesReproachPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR5; builder/search/r10_gemr1.py bone_spire* / darktongue): 1.0 sup_int.lua SupportBoneSpirePlayer (support_bone_spire_trigger_on_hit, cannot_pin; PoB rates its Bone Spire 0 a second, castTime 0). The supported skill Consumes the boss's Pin (a unique's Pin takes 3 consumes in 1.0), each a Bone Spire: Pins a second from the build's other sources x min(3, the main's hits during the Pin) x PoB's Bone Spire AverageHit. Real PoB POE2T31030 (Lightning Arrow + Spiral Volley side group pressed 0.1/s with a strong Pin line): +17.0 DPS, weighed 61.39 -> 69.57."
   },
   {
    "line": 1077,

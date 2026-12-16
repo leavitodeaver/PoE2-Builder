@@ -859,3 +859,28 @@ def test_gemr5_cloud_of_vipers():
     spell = B([{"name": "Gas Arrow"}, {"name": "Cloud Of Vipers"}], skills)
     spell.call = lambda what, **kw: {"rates": [{"speed": 1.0, "TotalDPS": 3.0}]} if kw["actives"] == [3] else {}
     assert g.cloud_of_vipers(spell, {"Speed": 1.0}, SimpleNamespace(attack=False))[0] == pytest.approx(6.0)
+
+
+def test_gemr5_darktongue():
+    g = r10_gemr1
+    assert g.bone_spire_rate(0.1, 2.0, 3.0, 3.0) == pytest.approx(0.3)  # (3 consumes a Pin, 6 hits in it)
+    assert g.bone_spire_rate(0.1, 0.5, 3.0, 3.0) == pytest.approx(0.15)  # (1.5 hits during the Pin)
+    assert g.bone_spire_rate(0.0, 2.0, 3.0, 3.0) == 0.0
+    rate, how = g.bone_spires({"Speed": 1.0, "HitChance": 100.0})
+    assert rate == 0.0 and "nothing else Pins" in how
+
+    class B:
+        bone_spires = (0.5, "pins")
+
+        def main_group(self):
+            return {"index": 1, "gems": [{"name": "Spark"}, {"name": g.DARKTONGUE}],
+                    "skills": [{"name": "Spark"}, {"name": "Bone Spire", "id": g.BONE_SPIRE_ID}]}
+
+        def call(self, what, **kw):
+            return {"rates": [{"speed": 0, "TotalDPS": 0, "AverageHit": 288.0}]}
+
+    dps, notes = g.darktongue(B(), {})
+    assert dps == pytest.approx(144.0) and "PoB itself rates it 0" in notes[0]["basis"]
+    plain = B()
+    plain.main_group = lambda: {"index": 1, "gems": [{"name": "Spark"}], "skills": []}
+    assert g.darktongue(plain, {}) == (0.0, [])

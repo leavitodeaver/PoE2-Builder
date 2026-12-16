@@ -1966,3 +1966,65 @@ def cloud_of_vipers(build, stats: dict, main=None) -> tuple[float, list[dict]]:
                             f"{VIPER_SECONDS:g} s each; one hit a bite, MEDIUM-LOW) x {hit:,.1f} a bite (PoB's {kind} "
                             f"Cloud of Vipers: TotalDPS / speed) x the boss in a cloud {inside:.0%} ({uses:.2f} uses/s x "
                             f"{how_s}); PoB's own two entries (both contexts, at their cast rate) taken out of Full DPS")}]
+
+
+# Darktongue's Reproach (R10 GEMR5; stub_damage_unread_10 row 42; an UNDERCOUNT: PoB rates its Bone Spire 0 a second,
+# castTime 0 / NoAttackOrCastTime: real PoB POE2T31027 useRates speed 0, TotalDPS 0; no reader in our tool: checked
+# readers.sh "Darktongue|bone_spire|Bone Spire" over gem-10 and the lane tips, 16 Dec). 1.0 sup_int.lua
+# SupportBoneSpirePlayer (a Lineage support, requires Hit): support_bone_spire_trigger_on_hit, cannot_pin; "Supported
+# Skills cannot cause Pin buildup, but trigger Bone Spire when hitting Pinned enemies, Consuming their Pin and dealing
+# heavy Physical Spell Damage". PoB honours cannot_pin (POE2T31027: the main's PinBuildupAvg 288.6 -> 0), so the boss's
+# Pins come from the build's other sources (the other groups' buildup on the one bar, Thorns: models.buildup_rate).
+# The main skill Consumes the Pin (Conditions' evidence adds "Pin" to stats["_consumes"], so the Pinned share and the
+# refill read it as the other consumers'), and a unique boss's Pin takes models.consumes_to_remove consuming hits (1.0:
+# 3), each a Bone Spire. Bone Spires a second = Pins a second x min(consumes to remove, the main's landing hits during
+# one Pin); each PoB's Bone Spire AverageHit (288 at the probe's level: spell Physical, its own 15% crit). The main's
+# hits during a Pin: its hits a second at its share x the Pin's duration (models.immobilise_duration).
+DARKTONGUE = "Darktongue's Reproach"
+BONE_SPIRE = "Bone Spire"
+BONE_SPIRE_ID = "TriggeredBoneSpirePlayer"
+
+
+def bone_spire_rate(pins: float, hits: float, pin_seconds: float, consumes: float) -> float:
+    """Bone Spires a second: `pins` a second x min(`consumes` a Pin, `hits` a second x `pin_seconds`)."""
+    if pins <= 0 or hits <= 0 or pin_seconds <= 0:
+        return 0.0
+    return pins * min(max(consumes, 1.0), hits * pin_seconds)
+
+
+def bone_spires(stats: dict) -> tuple[float, str]:
+    """(Bone Spires a second, how) for Darktongue's Reproach on the main skill, from the evidence's stats."""
+    from builder.search import models
+
+    pins = models.buildup_rate(stats, "Pin")
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    seconds = models.immobilise_duration(stats, "Pin")
+    many = models.consumes_to_remove("Pin", stats)
+    rate = bone_spire_rate(pins, hits, seconds, many)
+    if pins <= 0:
+        return 0.0, ("nothing else Pins the boss (the supported skill cannot Pin; no other group's or Thorns' Pin "
+                     "buildup): 0 Bone Spires")
+    return rate, (f"{pins:.3f} Pins of the boss a second (the other sources' buildup) x min({many:g} consumes a Pin, "
+                  f"{hits:.2f} hits/s x {seconds:.1f} s Pinned) = {rate:.3f} Bone Spires/s")
+
+
+def darktongue(build, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Darktongue's Reproach: Conditions' build.bone_spires x PoB's Bone Spire AverageHit."""
+    if not rules10.on():
+        return 0.0, []
+    group = build.main_group() or {}
+    if not any(g.get("name") == DARKTONGUE and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                 if (s.get("id") or s.get("skillId")) == BONE_SPIRE_ID), None)
+    label = f"{DARKTONGUE}: Bone Spire on hitting the Pinned boss*"
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {BONE_SPIRE} in the main group (0)"}]
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    speed = number(row.get("speed"))
+    hit = number(row.get("TotalDPS")) / speed if speed > 0 else number(row.get("AverageHit"))
+    rate, how = getattr(build, "bone_spires", None) or (0.0, "the Pin evidence hasn't run (0)")
+    dps = hit * rate
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM",
+                  "basis": f"{how} x {hit:,.1f} a Bone Spire (PoB's AverageHit; PoB itself rates it 0 a second)"}]

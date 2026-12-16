@@ -18942,6 +18942,10 @@ class Conditions:
                 stats["_consume_all"] = {"Freeze"}
             if "Freeze" in consumes and freeze_consume_chills(self.build, self.main_skill):  # (MECH108: Biting Frost II)
                 stats[FREEZE_CONSUME_CHILL] = True
+        from builder.search import r10_gemr1 as gemr5_dt  # (R10 GEMR5: Darktongue's Reproach Consumes the Pin)
+
+        if rules10.on() and gemr5_dt.DARKTONGUE in main_gems:
+            stats["_consumes"] = {**(stats.get("_consumes") or {}), "Pin": gemr5_dt.DARKTONGUE}
         if side := side_consumes(self.build, self.main_skill):  # (MECH53: skills beside the main one)
             stats["_side_consumes"] = side
         if reapply := consume_reapply_chances(texts):  # (MECH85: Endless Circuit)
@@ -19799,6 +19803,9 @@ class Conditions:
         all_pin = own_pin + models.thorns_fill(stats, "Pin") + models.others_fill(stats, "Pin")
         self.build.pin_rate = ((models.buildup_rate(stats, "Pin") * own_pin / all_pin) if all_pin > 0 else 0.0,
                                "the main skill's own Pins of the boss")
+        self.build.bone_spires = None  # (R10 GEMR5: Darktongue's Reproach, r10_gemr1.bone_spires; reset each pass)
+        if rules10.on() and gemr5_dt.DARKTONGUE in main_gems:
+            self.build.bone_spires = gemr5_dt.bone_spires(stats)
         # (R10 GEM12, for r10_gem11.sitting_duck_10: "targets Pinned by Supported Skills") the main skill's own share of
         # the Pin bar's fill (its hits beside Thorns and the other groups), so a main-skill-only Pinned effect is
         # credited only that share of the Pinned box (the Rusted Spikes reading above: models.saitha_aggravation)
