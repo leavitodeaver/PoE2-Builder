@@ -178,3 +178,23 @@ def test_eternal_screams_extract_impales():
     assert got == pytest.approx(1.5 * one) and "Eternal Screams" in how  # (0.5 hits x 3 Impales of the 2 a second)
     # its own group row's Impale chance blocks its Extraction (the 1.0 cap)
     assert models.impale_parts(parse7_lines.screams_impale_source(0.25, {"LedgerImpaleChance": 30})[2])["extract"] == 0
+
+
+def test_sacrificial_flames_from_infernal_step_uses():
+    # (ITEMS21 / the manager 11:31) KeywordPopups: at most 3, expiring 12 s after the last gain; one a use
+    from builder.search import parse8_lines as p8
+
+    assert p8.flames_held(0.0, 100.0)[:2] == (0.0, 0.0)
+    assert p8.flames_held(1 / 20, 100.0)[:2] == (pytest.approx(12 / 20), 0.0)  # (every 20 s: one Flame 60% of it)
+    avg, at_max, how = p8.flames_held(1 / 5, 100.0)  # (every 5 s: 1, 2, then 3 from 10 s on)
+    assert avg == pytest.approx(3 - 3 * 5 / 100) and at_max == pytest.approx(1 - 10 / 100) and "every 5.00 s" in how
+    assert p8.flames_held(2.0, 0.0)[:2] == (3.0, 1.0)  # (no fight length read: the ramp not taken off)
+    # the Extra Fire line at the average; the Frenzy line at the share at the maximum
+    fire = "Gain 12% of Damage as Extra Fire Damage per Sacrificial Flame"
+    mods, notes = p8.flame_mods([fire], (2.5, 0.9, "x"))
+    assert mods[0]["name"] == "DamageGainAsFire" and mods[0]["value"] == pytest.approx(30.0)
+    assert p8.flame_mods([fire], None)[0] == [] and p8.flame_mods(["x"], (3, 1, ""))[1] == []
+    frenzy = "Gain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame"
+    assert conditions._charge_rate(frenzy, "Frenzy", {p8.FLAME_KEY: (2.5, 0.9, "x")})[0] == pytest.approx(0.9)
+    assert conditions._charge_rate(frenzy, "Frenzy", {})[0] == 0  # (before: 1 a second whatever the Flames)
+    assert conditions._charge_rate(frenzy, "Power", {}) is None

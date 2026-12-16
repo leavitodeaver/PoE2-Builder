@@ -10303,6 +10303,11 @@ class Assumptions:
                 texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
                 p7_rolling)
             doom_mods, doom_notes, doom_groups = doom_mods + p7_mods, doom_notes + p7_notes, doom_groups | p7_groups
+        from builder.search import parse8_lines  # (PARSE8: Oro's "Extra Fire per Sacrificial Flame", a round behind)
+
+        if parse8_lines.has_flame_lines(texts):
+            p8_mods, p8_notes = parse8_lines.flame_mods(texts, getattr(build, "sacrificial_flame", None))
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
         # (MECHB37: Dusk Vigil's Embers in a pause from casting; Tempest Caller's storms at the main spell's crits)
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)
@@ -14254,10 +14259,12 @@ class Assumptions:
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
             hand_mods, hand_notes = hand_mods + ambush_mods, hand_notes + ambush_notes
             from builder.preview.flames import flame_note  # (PREVIEW3, the same loan: Sacrificial Flame's table, 0)
+            from builder.search import parse8_lines  # (PARSE8: its model counts the Flames; this table note then goes)
             from builder.preview.rupture import rupture_model  # (PREVIEW3: Haemorrhage's Rupture, a labelled model)
 
             rupture_mods, rupture_notes = rupture_model(build, main)
-            hand_mods, hand_notes = hand_mods + rupture_mods, hand_notes + rupture_notes + flame_note(build)
+            hand_mods, hand_notes = hand_mods + rupture_mods, hand_notes + rupture_notes + (
+                [] if parse8_lines.has_flame_lines(texts) else flame_note(build))  # (PARSE8: the Flames are counted)
             from builder.preview import knives  # (PREVIEW4, the same loan: several knives of a use on the boss)
 
             knife_stats = {**build.call("stats", fields=knives.FIELDS),

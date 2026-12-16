@@ -128,3 +128,23 @@
   sources: ["builder/search/parse7_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/other.lua (EternalScreamsPlayer)"]
   test_in_game: "With Screamcatcher on an Impale build, Pin a boss: the screams' hits Extract the Impales."
   status: proposed
+
+- id: parse8-model-sacrificial-flame
+  title: 'Oro''s Sacrifice: "Gain 12% of Damage as Extra Fire Damage per Sacrificial Flame" and "Gain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame" (parse8_lines)'
+  kind: pob_gap
+  model: sacrificial_flame
+  match: '^Gain \d+(?:\.\d+)?% of Damage as Extra Fire Damage per Sacrificial Flame$'
+  replace: []
+  confidence: theory
+  notes: >-
+    KeywordPopups SacrificialFlame (1.0): "Maximum 3 Sacrificial Flame. Sacrificial Flame expires if you do not gain any
+    for 12 seconds" (BuffDefinitions sacrificial_flame BuffLimit 3). One Flame per Infernal Step use
+    (gain_1_sacrificial_flame_on_skill_use). The build's own uses: the main skill's Speed at its share, else its group's
+    rate (the search's chosen press rate), else 0. Gap g < 12 s: 1, 2, then 3 Flames (average 3 - 3g / T over the fight,
+    at the maximum 1 - 2g / T); g >= 12 s: 12 / g, never the maximum. Extra Fire: DamageGainAsFire BASE 12 x the average.
+    Frenzy: the charge model's 1 a second x the share at the maximum (an OVERCOUNT before: 1 a second whatever the Flames).
+    PoB reads none of it. Real PoB POE2T29784 (Infernal Step main): 3.00 Flames, TotalDPS 115.5 -> 157.0, Frenzy 1.00
+    gains a second (3 held).
+  sources: ["builder/search/parse8_lines.py", "data/game-27404403/tables/BuffDefinitions.json (sacrificial_flame)", "scratch/research108/new_keywords_1_0.txt"]
+  test_in_game: "Use Infernal Step three times within 12 s: the buff shows 3 Sacrificial Flames and Frenzy Charges start."
+  status: proposed

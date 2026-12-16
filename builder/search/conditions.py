@@ -1266,8 +1266,10 @@ def _charge_rate(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
 
 def _charge_rate_shared(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """_charge_rate before the share of a line naming several kinds (MECHC101)."""
-    from builder.search import r10_models10
+    from builder.search import parse8_lines, r10_models10
 
+    if parse8_lines.FLAME_FRENZY.match(text.strip()):  # (PARSE8: Oro's, only while at the maximum Sacrificial Flame)
+        return parse8_lines.flame_frenzy_rate(text, stats) if kind == "Frenzy" else None
     if r10_models10.POWER_REMNANT.match(text.strip()):  # (ITEMS13: Powertread, r10_models10.POWER_REMNANT's note)
         if kind != "Power":
             return None
@@ -16666,6 +16668,21 @@ class Conditions:
             leapers[self.main_skill] = (set(self.main_types), number(models.at_main_share(stats).get("Speed")))
         return mecha2.thunderous_landings(texts, leapers)
 
+    def _sacrificial_flames(self, stats: dict) -> tuple[float, float, str]:
+        """(PARSE8, parse8_lines' note) (average Sacrificial Flames, share at the maximum, how) from Infernal Step's uses
+        a second: the main skill's Speed at its share of the fight, else its group's rate (_group_uses: the search's
+        chosen press rate where nothing sets it), else 0."""
+        from builder.search import parse8_lines
+
+        name = parse8_lines.FLAME_SOURCE
+        if self.main_skill == name:
+            uses = number(models.at_main_share(stats).get("Speed"))
+        else:
+            groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
+            uses = self._group_uses(groups, {name}).get(name, self._chosen_use(name))
+        fight = self._daze_fight_seconds() if uses > 0 else 0.0
+        return parse8_lines.flames_held(uses, fight)
+
     def _chosen_use(self, name: str) -> float:
         """Uses per second of a skill beside the main one that no group rate covers: the search's chosen press rate for
         it (models.press_choices), else 0 (no source, 0; MECH56: before, one use every models.PRESS_EVERY s)."""
@@ -19105,6 +19122,11 @@ class Conditions:
             orbs = self._orb_uptimes() if self.main_skill == EYE_OF_WINTER else None
             stats["_element_gain"] = element_gain_shares(self.main_skill, stats, texts, orbs)
         stats["_whirlwind_shock"] = whirlwind_shock(self.main_skill, texts, stats.get("_element_gain"))  # (MECH80)
+        from builder.search import parse8_lines  # (PARSE8: Oro's Sacrifice's Sacrificial Flames, parse8_lines' note)
+
+        if parse8_lines.has_flame_lines(texts):
+            stats[parse8_lines.FLAME_KEY] = self._sacrificial_flames(stats)
+            self.build.sacrificial_flame = stats[parse8_lines.FLAME_KEY]  # (for Assumptions: the Extra Fire line)
         if any(REVEAL_WEAKNESS.match(t.strip()) for t in texts):  # (MECH78, MC-1: its share of the fight's time)
             stats["_open_weakness"] = self._open_weakness(texts)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
