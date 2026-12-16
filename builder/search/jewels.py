@@ -186,8 +186,9 @@ VERSION_FLOORS = {"Voices": {2: 1418.0, 3: 13900.0, 4: 115000.0}}
 # Forbidden Rites' floors stay for them, labelled (a version no one sells is priced high, not as the 2-socket copy)
 VERSION_FLOORS_10 = {"Voices": {2: 158.0, 3: 13900.0, 4: 115000.0}}
 VERSION_FLOOR_NOTES_10 = {"Voices": {2: "Conquerors trade floor, 16 Dec: 5 listed",
-                                     3: "no Conquerors listing on 16 Dec: Forbidden Rites' 23 Nov floor kept",
-                                     4: "no Conquerors listing on 16 Dec: Forbidden Rites' 23 Nov floor kept"}}
+                                     # (the manager 16 Dec 09:09: keep the old high floors, labelled so)
+                                     3: "no listing on this league: price unknown (Forbidden Rites' 23 Nov floor kept)",
+                                     4: "no listing on this league: price unknown (Forbidden Rites' 23 Nov floor kept)"}}
 ZAROKH = "Zarokh's Gift"  # (JEWEL1) the anoint that grants a Sinister Jewel Socket (zarokh_trial)
 # (JEWEL2; RESEARCH53 R-J4) Cadigan's Epiphany, a gloves augment: "Destroys all Augment Sockets on the item to create a Jewel
 # Socket" (ModRunes; limit 1, socket-bound, unique gloves allowed, never on Corrupted / Sanctified ones: rares.NOT_IN_SEALED).
