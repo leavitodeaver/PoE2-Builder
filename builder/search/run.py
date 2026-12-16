@@ -30,7 +30,7 @@ from builder.report.shopping import shopping_list
 from builder.request.constraints import fmt
 from builder.request.schema import BuildRequest
 from builder.search.context import Context, make_payload
-from builder.search.gear import OWNED  # (SEARCHB3: the user's own items, listed apart from the budget)
+from builder.search.gear import OWNED, SEED_LABELS  # (SEARCHB3: the user's own items, listed apart from the budget)
 from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT, boss_recovery, goal_value, number, rank_key,
                                       shortfall, sustain)
 from builder.search import required_items  # (SEARCHD3)
@@ -1690,7 +1690,8 @@ class Run:
                                   f"market price {gear['market_price']} divine (poe.ninja, for information)" if entry
                                   else "not priced" if not gear.get("unique") else "no market price found")})
                 continue
-            if gear.get("rare") and gear.get("price") is not None and gear["type"] not in ("Flask", "Charm"):
+            if (gear.get("rare") and gear.get("price") is not None and gear["type"] not in ("Flask", "Charm")
+                    and not str(gear.get("confidence") or "").startswith(SEED_LABELS)):  # (FINALIZE12: origin kept)
                 gear["confidence"] = self.ctx.rare_model.confidence(slot)  # labels follow the price model
         for check in checks:
             if check["label"] == "Budget":

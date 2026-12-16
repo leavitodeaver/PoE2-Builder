@@ -834,7 +834,8 @@ def continued_request(result: dict, name: str, minutes: int, focus: dict | None)
     request["main_skill"] = request.get("main_skill") or (result.get("skeleton") or {}).get("main_skill")
     request.update(seed_code=result["code"], effort_minutes=minutes, focus=focus,
                    origin={"kind": "focus" if focus else "continue", "result": name,
-                           "dps": (result.get("dps") or {}).get("full"), "label": result.get("label")})
+                           "dps": (result.get("dps") or {}).get("full"), "label": result.get("label"),
+                           "items": schema.origin_items(result)})
     base = re.sub(r" \((continued|one part: .*)\)$", "", request.get("name") or "Untitled request")
     request["name"] = f"{base} (continued)" if not focus else f"{base} (one part: {focus.get('slot') or focus.get('skill') or 'tree'})"
     return parse_request(request)

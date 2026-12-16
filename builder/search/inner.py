@@ -1534,7 +1534,9 @@ class Search:
                 if raw is not None:
                     notes.append(f"took {item['name']} out of {slot} ({'banned' if banned else 'not this skeleton'})")
                 continue
-            price, confidence = 0.0, "yours (from your PoB code)"
+            # (FINALIZE12: by its real origin: a white base, the tool's own from an earlier result, or the user's code)
+            price, confidence = gear_module.seed_item_label(slot, item["base"], item["rarity"],
+                                                            getattr(ctx.request, "origin", None))
             if unique:
                 entry = ctx.unique_prices.get(item["name"])
                 price, confidence = (entry[0], "from the price table") if entry else (None, "unpriced (from your PoB code)")
