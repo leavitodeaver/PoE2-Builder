@@ -18,7 +18,7 @@ def test_lingering_illusion_follows_the_build_s_rolls_and_the_boss_s_uses():
         rate, how = models.lingering_illusion_rate(stats)
         # (the manager 14 Dec 03:39) the copy draws no attacks: only the use each dodging roll dodged, half landing
         want = min(1 / gap, 1 / use) * models.DODGED_ON_COPY * 1.76
-        assert rate == pytest.approx(want) and "from the build" in how and boss in how and "UNVERIFIED" in how
+        assert rate == pytest.approx(want) and "from the build" in how and boss in how and "game-decided rate, LOW" in how  # (PBEXPORT8, RESEARCH114 Q2)
         assert "every boss use while it stands" in how and "none land on it 0.000/s" in how
         assert rate <= min(1 / gap, 1 / use) * 1.76  # never more copies than rolls, nor than boss uses
     assert REMNANT_SOURCES["Lingering Illusion"][0] == 0.0  # no flat rate left in the table

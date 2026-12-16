@@ -20885,6 +20885,15 @@ def lingering_chance(build) -> tuple[float, str]:
 #   most one a boss use; the share of those dodged uses that land on the copy's spot DODGED_ON_COPY is UNVERIFIED
 #   (labelled; the boss may track you instead): rows 0 (none reach it), 1 (every dodged use does) and the
 #   draws-attacks reading. Logged for Tuesday's auditor.
+# (PBEXPORT8, RESEARCH114 Q2, 16 Dec) the 1.0.0 notes confirm the Shade reading ("The illusion created by the Void
+#   Illusion skill ... is now a Shade"; ActiveSkills void_illusion "Shades created this way have 1 Life"). For Lingering
+#   Illusion and 0.5's Void Illusion the copy is MEANT to be hit (0.2.0b Hotfix 3 "Fixed a bug where Enemies were
+#   unable to hit Lingering Illusions"; the client's targetable = false above predates or contradicts it: both written
+#   down), but no source says enemies PREFER it (checked: KeywordPopups Shade / Taunt, the skill's stat sets, the
+#   0.1-1.0 notes, poe2db / web search 16 Dec: UNSETTLED). DODGED_ON_COPY is therefore a GAME-DECIDED flat rate, LOW
+#   (the no-flat-rates rule's last resort; the manager asks THE USER for one look in a boss fight). Its copy has 1% of
+#   your max Life (0.4.0), so it absorbs ONE hit: copies_destroyed counts at most one destruction a copy (and a boss
+#   use), never a share of every dodged use.
 DODGED_ON_COPY = 0.5
 DODGED_ON_COPY_ROWS = (0.0, 1.0)
 
@@ -20939,7 +20948,8 @@ def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
     return copies * per, (
         f"copies from the build's rolls, {roll_how}; the copy draws no attacks (no taunt or Shade in its game data; "
         f"poe2db unchecked), so only the boss use a dodging roll dodged reaches it ({where}: a use every {use:.2f} s; "
-        f"{DODGED_ON_COPY:.0%} of those land on it, UNVERIFIED): {copies:.3f} copies a second x "
+        f"{DODGED_ON_COPY:.0%} of those land on it, a game-decided rate, LOW: no source says enemies prefer the copy, "
+        f"RESEARCH114; one hit destroys it, 1% Life, so at most one a copy): {copies:.3f} copies a second x "
         f"{per:g} Power Charge Remnants ({chance[1]}) (THE USER's 13 Dec ruling, 'from the build'); rows: none "
         f"land on it {rows[0]:.3f}/s, every dodged use does {rows[1]:.3f}/s, every boss use while it stands "
         f"({LINGERING_COPY_SECONDS:g} s) {drawn:.3f}/s, no rolls 0"
@@ -20987,7 +20997,8 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
              + (f"a Shade draws the boss's uses (KeywordPopups Shade), so a boss use while it stands ({where}: a use "
                 f"every {use_every:.2f} s, {hit:.0%} of copies, at most one a use; LOW)" if draws else
                 f"it draws no attacks (0.5's copy), so only the use a dodging roll dodged ({where}: a use every "
-                f"{use_every:.2f} s; {DODGED_ON_COPY:.0%} of those land on it, UNVERIFIED)")
+                f"{use_every:.2f} s; {DODGED_ON_COPY:.0%} of those land on it, a game-decided rate, LOW, at most one a "
+                f"copy)")
              + ", THE USER's 13 Dec ruling 'from the build'; " + (f"rolling on purpose every {every:g} s" if busy > 0 else rolls)
              + f": {dps / blast:.3f} explosions a second at {blast:,.1f} each")
     if dps <= 0:
