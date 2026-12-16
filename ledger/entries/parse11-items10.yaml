@@ -1,0 +1,22 @@
+# PARSE11 (16 Dec 2026): the unread 1.0 unique DOWNSIDES (scratch/parse9/unread_10.tsv). Readers searched first
+# (git grep over builder / engine / ledger on parse-3 and the mech-r1 gem-10 items-17 roles-1 pbexport-8 origin/main
+# tips) and screened on real PoB 1.0 with no model of mine (scratch/parse11/probe_down.py, POE2T31119).
+
+- id: parse11-wrong-zerphi-less-regen
+  title: 'Zerphi''s Serape: "(-50-0)% less Life Regeneration Rate" (the tool''s 1.0 text) is the game''s "(0-50)% less"'
+  kind: pob_wrong
+  match: '^\(-(\d+)-0\)% less Life Regeneration Rate$'
+  replace: ['(0-{1})% less Life Regeneration Rate']
+  confidence: datamined
+  notes: >-
+    An OVERCOUNT, a downside read as an upside. The tool's provisional 1.0 Zerphi's Serape (tool_uniques raw_1_0, from
+    the 1.0.0 patch note's wording "-50 to 0% less Life Regeneration Rate") writes "(-50-0)% less"; PoB takes the
+    mid roll -25 and reads "-25% less" as 25% MORE (real PoB POE2T31119: Regenerate 50 Life per second -> 62.5; the
+    game's "25% less" -> 37.5). The game's 1.0 mod is UniqueZerphisSerapeFinalLifeRegen1 "(0-50)% less Life
+    Regeneration Rate" (overlay game-27404403 ModItemExclusive.lua 2376; ModScalability "#% less Life Regeneration
+    Rate" formats negate: the stat runs -50..0 and shows as 0-50% less). The replacement keeps the line's range tag
+    (context.corrected_raw), so the mid roll is 25% less. Dormant once ITEMS writes the game's text.
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2376",
+            "builder/data/tool_uniques.json (Zerphi's Serape raw_1_0)", "scratch/parse11/p31119.json"]
+  test_in_game: "Zerphi's Serape's tooltip shows 0-50% less Life Regeneration Rate, and the Life regeneration on the sheet falls."
+  status: proposed
