@@ -9135,15 +9135,97 @@ local function setSlotActive(slotName, active)
 	end
 end
 
+-- (PARSE10, 16 Dec 2026; real PoB POE2T31105) A re-equipped slot's ITEM-GRANTED skill groups keep their settings.
+-- Every equip gives the item a new PoB id (ItemsTab:AddItem: the lowest unused), and a granted skill's group is keyed by
+-- its source "Item:<id>:<name>" (Item.lua 2759, set in AddItem's BuildModList) + slot + skill: CalcSetup (MAIN mode,
+-- 1880-1935) restores a removed group's saved state (Full DPS ticked, supports, label, count) only under the SAME key
+-- (removedSocketGroupList; saved at 2083-2090). So with a fresh id the group came back with PoB's defaults: Full DPS off
+-- and its supports gone. POE2T31105 (Fangs of Agnar main, 5 equips alternating ids 1 / 2): FullDPS 200.70 / 0 / 532.55 /
+-- 0 / 200.70, its group "Item:2" fullDPS false; the zero followed the id, not the item's lines. In Full DPS scoring
+-- (every real search) a granted main then dropped out of FullDPS (its damage lost while another group stays in, an
+-- UNDERCOUNT; else objective.main_dps's fallback), and a granted group's supports were lost. Fix: the old item's granted
+-- groups' state is seeded under the new item's key before the recalculation (PoB's own restore path), and the main
+-- group follows its skill. A no-recalc equip (a trial's chain) keeps its carry for the slot's next equip.
+local GRANTED = { }  -- (PARSE10: one local, the bridge is near LuaJIT's 200-local limit)
+GRANTED.fields = { "label", "enabled", "includeInFullDPS", "groupCount", "set1", "set2", "mainActiveSkill",
+	"mainActiveSkillCalcs" }
+GRANTED.pending = { }  -- (slot name -> the carried states of an equip whose recalculation hasn't run yet)
+
+function GRANTED.carry(slotName, old)
+	local carried = { }
+	if old then
+		for index, group in ipairs(build.skillsTab.socketGroupList) do
+			local first = group.gemList and group.gemList[1]
+			if group.sourceItem == old and group.slot == slotName and first and first.skillId then
+				local state = { gemList = { } }
+				for _, field in ipairs(GRANTED.fields) do
+					state[field] = group[field]
+				end
+				for i = 2, #group.gemList do  -- (the supports, as CalcSetup's cacheGrantedSkillGroupState copies them)
+					local support = copyTable(group.gemList[i], true)
+					support.displayEffect, support.supportEffect = nil, nil
+					table.insert(state.gemList, support)
+				end
+				carried[#carried + 1] = { skillId = first.skillId, state = state, main = build.mainSocketGroup == index }
+			end
+		end
+	end
+	if #carried == 0 and GRANTED.pending[slotName] then
+		carried = GRANTED.pending[slotName]  -- (the old item came in by a no-recalc equip: its groups aren't built)
+	end
+	return carried
+end
+
+function GRANTED.seed(slotName, item, carried)
+	local skillSet = build.skillsTab.skillSets and build.skillsTab.skillSets[build.skillsTab.activeSkillSetId]
+	if not skillSet or not item or #carried == 0 then
+		return
+	end
+	skillSet.removedSocketGroupList = skillSet.removedSocketGroupList or { }
+	for _, c in ipairs(carried) do
+		local key = item.modSource .. "\0" .. slotName .. "\0" .. c.skillId  -- (CalcSetup's getGrantedSkillGroupKey)
+		if not skillSet.removedSocketGroupList[key] then
+			local state = copyTable(c.state)
+			state.gemList = { }
+			for i, support in ipairs(c.state.gemList) do
+				state.gemList[i] = copyTable(support, true)
+			end
+			skillSet.removedSocketGroupList[key] = state
+		end
+	end
+end
+
+-- After the recalculation: the main group follows its granted skill to the new item's group; true if it moved
+function GRANTED.followMain(slotName, item, carried)
+	for _, c in ipairs(carried) do
+		if c.main then
+			for index, group in ipairs(build.skillsTab.socketGroupList) do
+				local first = group.gemList and group.gemList[1]
+				if group.sourceItem == item and group.slot == slotName and first and first.skillId == c.skillId then
+					if build.mainSocketGroup ~= index then
+						build.mainSocketGroup = index
+						return true
+					end
+					return false
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- Commit an item into a specific slot (or empty it when `raw` is absent), then recalculate fully.
 -- `active` switches a flask or charm slot on or off. `recalc = false` leaves the recalculation to the next equip.
 function bridge.equip(args)
 	local slot, old = slotItem(args.slot)
+	local carried = { }
 	if args.raw then
 		-- (PARSE2) an unknown base raises here, before the slot changes: the old item stays (makeItem's note)
 		local item = makeItem(args.raw, "equip " .. tostring(args.slot))
+		carried = GRANTED.carry(args.slot, old)  -- (PARSE10: the note above)
 		build.itemsTab:AddItem(item, true)
 		slot:SetSelItemId(item.id)
+		GRANTED.seed(args.slot, item, carried)
 	else
 		slot:SetSelItemId(0)
 	end
@@ -9164,10 +9246,12 @@ function bridge.equip(args)
 	end
 	if args.recalc == false then
 		forgetItem(old)
+		GRANTED.pending[args.slot] = #carried > 0 and carried or nil  -- (PARSE10: for the slot's next equip)
 		-- (PERF23) The caller's next call is another equip, whose recalculation covers this change too: Build's
 		-- real trials of item candidates put the old item back between two trials (builder/search/state.py)
 		return { seconds = 0, stats = setmetatable({ }, { __jsontype = "object" }) }
 	end
+	GRANTED.pending[args.slot] = nil
 	local start = os.clock()
 	-- (PARSE2, the manager 13 Dec 16:37: a failed recalculation is THAT CANDIDATE failing) the old item goes back
 	-- before the error is raised, so PoB is left as it was, with its good numbers (state.Build.call counts the error
@@ -9182,6 +9266,9 @@ function bridge.equip(args)
 		forgetItem(equipped or nil)
 		recalc()
 		error(err, 0)
+	end
+	if equipped and GRANTED.followMain(args.slot, equipped, carried) then  -- (PARSE10: the main group followed its skill)
+		recalc()
 	end
 	forgetItem(old)
 	return { seconds = os.clock() - start, stats = pickStats(build.calcsTab.mainOutput, args.fields) }
