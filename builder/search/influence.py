@@ -133,12 +133,35 @@ MARKET_SAMPLES = {
                          ("SoulInfluenceIncreasedLifeAndMana", 181, 5.0)],
     "Thrud's Might": [("DestructionInfluenceChaosModifierEffect", 1, 900.0), ("DestructionInfluenceColdModifierEffect", 0, None)],
 }
+# (REL6, RELEASE_DAY step 6 step 4) The same 12 mods on Conquerors of Wraeclast trade, 16 Dec 2026 07:52-08:56 CST
+# (scratch/rel6/step4.json): (mod id, listings carrying the rune AND the stat, the median of the 5 cheapest instant-buyout
+# ones, divines). The count is of rune + stat listings (the 19 Nov count was of the stat alone on its item class, which a
+# shared stat hash inflates: Medved's Life + Mana matches plain Life + Mana items), so the LIQUID gate reads real supply.
+MARKET_SAMPLES_10 = {
+    "Kolr's Hunt": [("MarksmanInfluenceChanceToPierce1", 308, 0.0461), ("MarksmanInfluenceProjectileDamage2", 1467, 0.0461)],
+    "Katla's Gloom": [("DecayInfluenceAilmentDuration1", 169, 0.2306), ("DecayInfluenceIgniteMagnitude1", 187, 1.0)],
+    "Vorana's Carnage": [("BerserkInfluenceArmourBreakDuration1", 32, 0.2306), ("BerserkInfluenceArmourBreakMagnitude2", 56, 0.2768)],
+    "Uhtred's Sidereus": [("TimeInfluenceCharges1", 66, 0.4613), ("TimeInfluenceDebuffExpiry1", 41, 0.1384)],
+    "Medved's Tending": [("SoulInfluenceReducedAilmentDurationAgainstYou", 9, 1.0), ("SoulInfluenceIncreasedLifeAndMana", 13, 10.0)],
+    "Thrud's Might": [("DestructionInfluenceChaosModifierEffect", 0, None), ("DestructionInfluenceColdModifierEffect", 1, 0.6919)],
+}
 LIQUID = 100  # listings every sampled mod of a rune needs before the market prices its rares (a judgement: MEDIUM-LOW)
+
+
+def market_samples() -> dict[str, list[tuple[str, int, float | None]]]:
+    """(REL6) The trade samples under the active rules: 1.0's (Conquerors, 16 Dec) or 0.5's (Forbidden Rites, 19 Nov)."""
+    from builder import rules10
+    return MARKET_SAMPLES_10 if rules10.on() else MARKET_SAMPLES
+
+
+def samples_date() -> str:
+    from builder import rules10
+    return "16 Dec, Conquerors of Wraeclast" if rules10.on() else "19 Nov"
 
 
 def supplied(rune: str) -> bool:
     """Whether the trade site sells this rune's rares in quantity (every sampled mod listed LIQUID+ times)."""
-    rows = MARKET_SAMPLES.get(rune)
+    rows = market_samples().get(rune)
     return bool(rows) and all(listed >= LIQUID for _, listed, _ in rows)
 
 
@@ -148,12 +171,12 @@ def market_price(rune: str, full: float, affixes) -> tuple[float | None, list[st
     (MEDIUM-LOW: 12 samples of the mod alone). None for a rune the market doesn't supply (Thrud's Might: 1 listing)."""
     if not supplied(rune):
         return None, []
-    floor = max(price for _, _, price in MARKET_SAMPLES[rune] if price is not None)
+    floor = max(price for _, _, price in market_samples()[rune] if price is not None)
     total = max(full, floor)
     lines = "; ".join(line for a in affixes if a.influence for line in a.lines)
     return total, [f"buy it finished on the trade site: {total:.3f} div (the rare price model counting \"{lines}\" as "
                    f"ordinary affixes, at least {floor:.3f} div, the cheapest real listings of {rune}'s sampled mods; "
-                   f"samples of 19 Nov, MEDIUM-LOW)"]
+                   f"samples of {samples_date()}, MEDIUM-LOW)"]
 
 
 def deterministic_price(market: float, rune_price: float | None, prices: dict[str, float], affixes
@@ -355,8 +378,9 @@ def price(rune: str, market: float, full: float, rune_price: float | None, price
         steps = steps + [f"row: the Exalted Orb + Exaltation Omen loop with an Annulment on a miss instead: {looped:.3f} div"]
     bought, _ = market_price(rune, full, affixes)
     if bought is not None:
-        steps = steps + [f"cross-check: the trade site sells such rares from about {bought:.3f} div (samples of 19 Nov; "
-                         f"most listings corrupted Omen of Putrefaction outputs)"]
+        steps = steps + [f"cross-check: the trade site sells such rares from about {bought:.3f} div (samples of {samples_date()}"
+                         + ("; most listings corrupted Omen of Putrefaction outputs)" if samples_date() == "19 Nov"
+                            else ")")]
     else:
-        steps = steps + [f"cross-check: the trade site barely lists {rune}'s rares (samples of 19 Nov)"]
+        steps = steps + [f"cross-check: the trade site barely lists {rune}'s rares (samples of {samples_date()})"]
     return crafted, steps, "craft route: influence rune + Chaos Orbs"

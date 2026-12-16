@@ -25,3 +25,24 @@ def test_a_floor_never_falls_with_more_sockets() -> None:
     for floors in (jewels.VERSION_FLOORS, jewels.VERSION_FLOORS_10):
         prices = [floors["Voices"][n] for n in sorted(floors["Voices"])]
         assert prices == sorted(prices)
+
+
+def test_influence_samples_follow_the_rules(monkeypatch) -> None:
+    """(REL6) The influence-rune cross-check samples: 1.0 reads Conquerors' (16 Dec; counts of listings carrying the rune
+    AND the stat), 0.5 keeps Forbidden Rites' (19 Nov). Only runes whose every sampled mod has LIQUID+ listings count as
+    supplied by the market; the headline price stays the craft route either way."""
+    from types import SimpleNamespace
+
+    from builder.search import influence
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert set(influence.market_samples()) == set(influence.MARKET_SAMPLES)
+    assert all(len(influence.MARKET_SAMPLES_10[r]) == len(influence.MARKET_SAMPLES[r]) for r in influence.MARKET_SAMPLES)
+    assert [r for r in influence.MARKET_SAMPLES_10 if influence.supplied(r)] == ["Kolr's Hunt", "Katla's Gloom"]
+    affix = SimpleNamespace(influence="decay", lines=("Ignite",))
+    price, steps = influence.market_price("Katla's Gloom", 0.05, [affix])
+    assert price == 1.0 and "16 Dec, Conquerors of Wraeclast" in steps[0]
+    assert influence.market_price("Thrud's Might", 0.05, [affix]) == (None, [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert influence.supplied("Vorana's Carnage") and not influence.supplied("Thrud's Might")
+    assert "19 Nov" in influence.market_price("Katla's Gloom", 0.05, [affix])[1][0]
