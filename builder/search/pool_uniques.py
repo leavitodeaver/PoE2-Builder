@@ -30,6 +30,16 @@ listings). Pool: the ten current lines poe.ninja lists as optional (Conquerors 1
 non-"(Pre ...)" variants; the four older game rows (% Life / % Mana / Rarity / % Attributes, PoB's "Pre 0.2.0") are on no
 live listing. Its Runemastered copy (base_variants) is offered bare (no per-socket line: an UNDERCOUNT, the cautious side;
 the trial upgrades the plain copy only).
+
+The Unborn Lich (Ravenous Staff). PoB's text selects FOUR of its six desecrated pairs (Selected Variant 7 and Alt Variants
+8-10: Elemental Damage + Ailment Duration, Spirit + Spirit Reservation Efficiency, Chaos Damage + Curse Chaos Resistance,
+Spell Physical Damage + Pin Buildup) at once. Live (trade, 16 Dec ~08:05, scratch/items19/tradepools2.py: 10 listings of
+10,000, 5 dearest + 5 middle): each carries the "(60-80)% increased Desecrated Modifier magnitudes" line, EXACTLY ONE of
+the six pairs, and two other desecrated lines from the ordinary Abyss staff rows (Domain 28 AbyssModStaff* /
+AbyssModFocus*: Gain % of Damage as Extra Chaos, Spell Projectiles, Archon, Puppet Master stacks, Spell Mana Cost
+Converted to Life, ...). So PoB's fixed copy holds three pairs too many (an OVERCOUNT: e.g. both (100-160)% Chaos Damage
+and (100-160)% Elemental Damage, before the x1.6-1.8 magnitudes). Pool: one pair, chosen per build. The two Abyss staff
+mods are NOT offered (an UNDERCOUNT, named; FOR the desecrated owner: the Lich's rows are the bone pool's staff rows).
 """
 from __future__ import annotations
 
@@ -45,6 +55,7 @@ from builder.search.radius import compact, variants_of
 
 GRIP = "Grip of Kulemak"
 MORIOR = "Morior Invictus"
+LICH = "The Unborn Lich"
 
 
 @dataclass(frozen=True)
@@ -60,6 +71,10 @@ POOLS_10 = {
     MORIOR: Pool(3, keep=("Current",), only=(  # (10 of 10 live: three)
         "Spirit", "Life", "Mana", "Global Defences", "All Resistances", "Attributes", "Chaos Resistance",
         "Stun Threshold", "Life Regeneration", "Reduced Crit Damage")),
+    # (10 of 10 live: ONE of PoB's six pairs, plus two ordinary Abyss staff desecrated mods, not offered here)
+    LICH: Pool(1, only=("Elemental Damage and Ailment Duration", "Spirit and Spirit Reservation Efficiency",
+                        "Chaos Damage and Curse", "Spell Physical Damage and Bleed Chance", "Chaos Damage and Explode",
+                        "Unholy Might")),
 }
 # Uniques rolling ONE of a few variants, PoB's text selecting one (Selected Variant): the plain offer keeps PoB's choice,
 # one_of_copies offers each other variant (context.item_options), each priced by one_of_price (AUDIT99 A67-375: its own
