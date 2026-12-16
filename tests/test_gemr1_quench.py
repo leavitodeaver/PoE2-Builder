@@ -1303,7 +1303,7 @@ def test_gemr10_explosive_retreat(monkeypatch):
             return {"input": dist}
         if actives:
             return {"rates": [{"MainHand.AverageHit": 100.0, "HitChance": 90, "areaRadius": 15}]}
-        return {"rates": [{"name": "Shroud"}]}
+        return {"rates": [{"name": groups[0]["skills"][0]["name"]}]}
     build = SimpleNamespace(call=call, groups=lambda: groups)
     dps, notes, held = g.explosive_retreat(build, {})
     assert held and dps == pytest.approx(0.25 * 90.0 * 0.8)
@@ -1313,6 +1313,29 @@ def test_gemr10_explosive_retreat(monkeypatch):
     groups[0]["skills"] = [{"name": "Escape Bomb"}]
     dps, notes, held = g.explosive_retreat(build, {})
     assert held and dps == 0.0 and notes[0]["value"] == "0"
+    # (GEMR11) the granted Stealth skills carrying it: each at its own entries
+    from builder.preview import assassin, infiltrator
+    dist["enemyDistance"] = 20
+    groups[0]["skills"] = [{"name": "Bloodstalker"}, {"name": "Escape Bomb"}]
+    groups[0]["gems"][0] = {"name": "Bloodstalker"}
+    assert g.explosive_retreat(build, {})[0] == pytest.approx(0.25 * 90.0 * 0.8)  # (its PoB use rate)
+    monkeypatch.setattr(assassin, "into_shadows_rate", lambda build, stats: (0.1, "boss hits", 1.0))
+    groups[0]["skills"][0] = {"name": "Into the Shadows"}
+    dps, notes, _ = g.explosive_retreat(build, {})
+    assert dps == pytest.approx(0.1 * 90.0 * 0.8) and "Into the Shadows 0.100/s" in notes[0]["basis"]
+    monkeypatch.setattr(models, "glory_mark_rate", lambda skills, stats: (3.0, "Sniper's Mark"))
+    monkeypatch.setattr(models, "at_paid_share", lambda build, stats: stats)
+    monkeypatch.setattr(infiltrator, "recovery_ratio", lambda build, groups: (1.0, "x"))
+    build.groups = lambda: groups
+    orig = call
+
+    def call2(what, **kw):
+        return {"skills": []} if what == "activeSkills" else orig(what, **kw)
+    build.call = call2
+    groups[0]["skills"][0] = {"name": "Curtain Call"}
+    dps, notes, _ = g.explosive_retreat(build, {})
+    assert dps == pytest.approx(2.0 * 90.0 * 0.8)  # (3 Activations/s capped by its 0.5 s cooldown)
+    assert "Curtain Call 2.000/s" in notes[0]["basis"]
 
 
 def test_gemr10_nova_ice_share(monkeypatch):

@@ -3306,16 +3306,58 @@ def crushing_play(stages: int, top: int, per: float, gain: float, top_gain: floa
 # boss's next landing Hit); each bomb lands at your feet and detonates 2 s later: it hits the boss when the boss is
 # within its radius of you (PoB's enemyDistance against the bomb's radius + the boss's hit radius; LOW: you may have moved
 # off as you retreat, and the boss may close in) and is still there after the fuse (bosses.still_there). Its hit: PoB's
-# own row of Escape Bomb (AverageHit, else MainHand.AverageHit, x hit chance). Not read (labelled, an UNDERCOUNT where
-# used): the ascendancy Stealth skills (Bloodstalker, Shadowstep, Curtain Call, Into the Shadows) carrying the support;
-# the 3 m secondary radius (taken: the 1.5 m one, the cautious reading; the 3 m one is a row).
+# own row of Escape Bomb (AverageHit, else MainHand.AverageHit, x hit chance). Not read (labelled): the 3 m secondary
+# radius (taken: the 1.5 m one, the cautious reading; the 3 m one is a row).
+# (R10 GEMR11, an UNDERCOUNT before) the granted Stealth skills carrying the support are read too, each at its own Stealth
+# entries: Bloodstalker ("entering Stealth"; Assassin's First Blood) and Shadowstep (Nightwalker's granted dodge-roll Spell;
+# its text names no Stealth, its types GrantsStealth + TicksCooldownInStealth) at their PoB use rates (pressed, their own
+# cooldowns: conditions.skill_use_rate, as Shroud); Into the Shadows ("Triggered when you are Hit, causing you to enter
+# Stealth") at the boss's landing Hits capped by its cooldown (assassin.into_shadows_rate); Curtain Call (Fidelio:
+# "Triggers when your Marks activate to ... grant you Stealth", cooldown 0.5 s) at the build's Mark Activations
+# (models.glory_mark_rate: the first Mark, models.mark_activations) capped by its cooldown over the build's Cooldown
+# Recovery (infiltrator.recovery_ratio). The six granters (checked: grep "GrantsStealth] = true" over the 27404403
+# overlay's Skills: Shroud, Duplicity in act_dex; Bloodstalker, Shadowstep, Curtain Call, Into the Shadows in other.lua;
+# poe2db /us/Explosive_Retreat "Supported Gem /6" lists the same six, 16 Dec).
 # Real PoB (POE2T31085, Viper Strike + Shroud): PoB adds Escape Bomb to Full DPS at +35.2 (its own rate, not Shroud's
 # 0.099 entries a second): an OVERCOUNT, cut here (owned_entry_cuts; POE2T31086); at the 2 m melee distance the boss
 # (0.3 m hit radius) is outside the 1.5 m bomb: 0 (the 3 m row reaches it).
 EXPLOSIVE_RETREAT = "Explosive Retreat"
 ESCAPE_BOMB = "Escape Bomb"
 ESCAPE_BOMB_FUSE = 2.0  # (base_skill_detonation_time 2000)
-STEALTH_GRANTERS = ("Shroud", "Duplicity")
+STEALTH_GRANTERS = ("Shroud", "Duplicity", "Bloodstalker", "Shadowstep", "Curtain Call", "Into the Shadows",
+                    "Into The Shadows")
+CURTAIN_CALL_COOLDOWN = 0.5  # (CurtainCallPlayer: cooldown 0.5 at every level; poe2db "Cooldown Time: 0.50 s")
+
+
+def stealth_entry_rate(build, group: dict, granter: str, stats: dict) -> tuple[float, str]:
+    """(Stealth entries a second from `granter` in `group`, how): see the Explosive Retreat block above."""
+    from builder.search import conditions, models
+    if granter == "Duplicity":
+        from builder.preview import duplicity as dup
+        read = {**build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *dup.FIELDS]))), **stats,
+                "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+        entries, detail = dup.duplicity_rate(build, read)
+        return entries, (f"Duplicity {entries:.3f}/s (pressed {detail.get('pressed', 0.0):.3f}/s, then the boss's next "
+                         "landing Hit)")
+    if granter.lower() == "into the shadows":
+        from builder.preview import assassin
+        entries, hit_how, recovery = assassin.into_shadows_rate(build, stats)
+        return entries, (f"Into the Shadows {entries:.3f}/s (the boss's landing Hits: {hit_how or 'not allocated'}; at "
+                         f"most one a {assassin.INTO_THE_SHADOWS_COOLDOWN / recovery:.2f} s cooldown)")
+    if granter == "Curtain Call":
+        from builder.preview.infiltrator import recovery_ratio
+        raw = build.call("activeSkills")["skills"]
+        skills = [models.Skill.of(s) for s in raw if not s.get("disabled")]
+        marks, mark = models.glory_mark_rate(skills, models.at_paid_share(build, stats))
+        recovery = recovery_ratio(build, [g for g in build.groups() if g.get("enabled") is not False])[0]
+        cap = recovery / CURTAIN_CALL_COOLDOWN
+        entries = min(marks, cap)
+        return entries, (f"Curtain Call {entries:.3f}/s (on each Mark Activation: {mark or 'no Mark'} {marks:.3f}/s; at "
+                         f"most {cap:.2f}/s, its {CURTAIN_CALL_COOLDOWN:g} s cooldown)")
+    rows = build.call("useRates", indices=[group["index"]])["rates"]
+    row = next((r for r in rows if r.get("name") == granter), None)
+    entries, why, _ = conditions.skill_use_rate(row, models.press_choices(build)) if row else (0.0, "no rate", True)
+    return entries, f"{granter} {entries:.3f}/s ({why})"
 
 
 def escape_bomb_reach(distance: float, radius: float, boss_radius: float) -> float:
@@ -3341,20 +3383,9 @@ def explosive_retreat(build, stats: dict) -> tuple[float, list[dict], bool]:
         if granter is None or spot is None:
             notes.append({"label": label, "value": "0", "confidence": "LOW",
                           "basis": (f"the group holds no Shroud / Duplicity ({', '.join(str(n) for n in names)}) or PoB "
-                                    "lists no Escape Bomb: no Stealth entry read (an ascendancy Stealth skill carrying "
-                                    "it isn't read: UNDERCOUNT)")})
+                                    "lists no Escape Bomb: no Stealth entry read")})
             continue
-        if granter == "Duplicity":
-            from builder.preview import duplicity as dup
-            read = {**build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *dup.FIELDS]))), **stats,
-                    "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
-            entries, detail = dup.duplicity_rate(build, read)
-            how = f"Duplicity {entries:.3f}/s (pressed {detail.get('pressed', 0.0):.3f}/s, then the boss's next landing Hit)"
-        else:
-            rows = build.call("useRates", indices=[group["index"]])["rates"]
-            row = next((r for r in rows if r.get("name") == granter), None)
-            entries, why, _ = conditions.skill_use_rate(row, models.press_choices(build)) if row else (0.0, "no rate", True)
-            how = f"{granter} {entries:.3f}/s ({why})"
+        entries, how = stealth_entry_rate(build, group, granter, stats)
         bomb = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
         hit = number(bomb.get("AverageHit") or bomb.get("MainHand.AverageHit") or bomb.get("combinedDPS"))
         hit *= min(number(bomb.get("hitChanceUse") or bomb.get("HitChance") or 100.0), 100.0) / 100
@@ -3378,8 +3409,7 @@ def explosive_retreat(build, stats: dict) -> tuple[float, list[dict], bool]:
                          f"0: the boss {distance:g} m away is outside its {radius:.1f} m at your feet (hit radius "
                          f"{boss_r:g} m)")
                       + f"; LOW: you may move off as you retreat. Row: its {wide:.1f} m secondary radius as the blast, "
-                      f"+{wide_dps:,.1f} DPS. Not read: an ascendancy Stealth skill carrying it; PoB's own entry (at its "
-                      "own rate) taken out of Full DPS"),
+                      f"+{wide_dps:,.1f} DPS. PoB's own entry (at its own rate) taken out of Full DPS"),
             "play": (f"Enter Stealth with {granter} next to the boss: each entry drops an Escape Bomb that explodes 2 s "
                      "later (without Stealth entries, or from range, no bomb lands)")})
     return total, notes, held
