@@ -260,8 +260,8 @@
   {
    "line": 1084,
    "name": "Sevira's Malice",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSevirasMalicePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR5; builder/search/r10_gemr1.py seviras_malice*): 1.0 sup_int.lua SupportSevirasMalicePlayer (consume_freeze_on_hit_to_inflict_corrupted_blood_%_damage_dealt 60, never_freeze, hits_cannot_consume_corrupted_blood). The main skill's hits consume the Freezes the build's other skills make (build.freeze_rate) and inflict 60% of the hit as Corrupted Blood into the boss's one pool (models.corrupted_blood_extra), drained only by damage those hits don't deal. Real PoB POE2T31015 (Boneshatter, a pressed Frostbolt Freezing): weighed 5.274 -> 5.383."
   },
   {
    "line": 1085,

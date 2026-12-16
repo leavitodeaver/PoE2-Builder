@@ -1600,3 +1600,97 @@ def see_red(build, main: str | None) -> tuple[list[dict], list[dict]]:
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
     share, share_how = see_red_attack_share(boss)
     return see_red_model(1.0 - absent, share, "; ".join(parts) or "no supported skill Bleeds", share_how)
+
+
+# (R10 GEMR5, 16 Dec; stub_damage_unread_10.tsv row 35) Sevira's Malice (1.0 sup_int.lua SupportSevirasMalicePlayer,
+# requires Hit; gemFamily BitingFrost; adds SkillConsumesFreeze, so the consumer readers already cut the boss's Freeze):
+# "Supports any Skill that Hits, causing it to Consume Freeze on the target to inflict Corrupted Blood. Cannot Support
+# Skills that already Consume Freeze." Stats: consume_freeze_on_hit_to_inflict_corrupted_blood_%_damage_dealt 60,
+# never_freeze (PoB: CannotFreeze), hits_cannot_consume_corrupted_blood. PoB maps the first and the last to nothing (no
+# SkillStatMap entry; no reader of ours: checked readers.sh consume_freeze_on_hit / Sevira / SupportSevirasMalice over
+# builder, engine, ledger and the lane tips: only supports_gem2.json's catalog note). An UNDERCOUNT before.
+# Model (the rate is the build's own: no Freeze source, nothing):
+# - Freezes consumed a second = the build's Freezes a second (build.freeze_rate: every group's buildup; the supported
+#   skill itself never Freezes) x the chance a supported hit lands within the Freeze, 1 - e^(-hits x its duration)
+#   (hits random in time; models.immobilise_duration at the main's Freeze duration lines, LOW for another group's).
+# - Each consuming Hit inflicts 60% of its damage as Corrupted Blood: PoB's AverageHit (after the boss's mitigation).
+# - The boss's ONE pool (models.corrupted_blood_extra, with the build's other sources beside it, as bloodbarrier_10),
+#   drained only by damage the supported skill's Hits don't deal (hits_cannot_consume_corrupted_blood): FullDPS less the
+#   main's hit DPS (PoB's TotalDPS). The drain removes its share of the boss (drain / FullDPS of its Life and Energy
+#   Shield) in the same fight time, so the pool runs over that share (LOW: the pool's half-Life cap read on the share).
+#   With no other damage the pool never drains: 0, said.
+# Main skill only (a side group's consumes not read: said). Not corrected (said): the build's other Corrupted Blood
+# sources read the main's hits as draining the pool too (their own models); the 1.0 stat is "of damage dealt" (MEDIUM).
+SEVIRAS_MALICE = "Sevira's Malice"
+SEVIRAS_MALICE_PCT = 60.0  # (consume_freeze_on_hit_to_inflict_corrupted_blood_%_damage_dealt, the 1.0 overlay)
+SEVIRAS_MALICE_ENTRY = "model-gemr5-seviras-malice"
+
+
+def seviras_malice_model(freezes: float, hits: float, freeze_seconds: float, hit: float, full: float, own: float,
+                         life: float, shield: float, other_inflict: float = 0.0, boost: float = 1.0,
+                         pct: float = SEVIRAS_MALICE_PCT) -> tuple[float, dict]:
+    """(added DPS, note) for Sevira's Malice on the main skill (see above): `freezes` the boss's Freezes a second, `hits`
+    the main's landing hits a second, `hit` one hit's damage, `full` FullDPS, `own` the main's hit DPS (no drain),
+    `life` / `shield` the boss's pool, `other_inflict` the build's other Corrupted Blood a second."""
+    from builder.search import models
+    freezes, hits, hit = max(number(freezes), 0.0), max(number(hits), 0.0), max(number(hit), 0.0)
+    catch = 1.0 - math.exp(-hits * max(number(freeze_seconds), 0.0))
+    consumed = freezes * catch
+    inflict = consumed * pct / 100.0 * hit
+    drain = max(number(full) - number(own), 0.0)
+    label = f"{SEVIRAS_MALICE}: Corrupted Blood from consumed Freezes*"
+    basis = (f"Supported hits Consume the boss's Freeze to inflict Corrupted Blood of {pct:g}% of their damage; they never "
+             f"Freeze themselves. The build Freezes the boss {freezes:.3f} times a second; a supported hit ({hits:.2f} a "
+             f"second) lands within a {number(freeze_seconds):.2f} s Freeze {catch:.0%} of the time: {consumed:.3f} "
+             f"consumes a second x {pct:g}% x {hit:,.0f} = {inflict:,.3g} Corrupted Blood a second")
+    if inflict <= 0:
+        return 0.0, {"label": label, "value": "0", "confidence": "MEDIUM", "entry": SEVIRAS_MALICE_ENTRY,
+                     "basis": basis + (": no Freeze from another source, nothing consumed" if freezes <= 0 else
+                                       ": the supported skill doesn't hit in the fight, nothing consumed"), "play": (
+                         "Pair it with a skill that Freezes the boss: the supported skill can't Freeze")}
+    if drain <= 0 or number(full) <= 0 or life <= 0:
+        return 0.0, {"label": label, "value": "0", "confidence": "MEDIUM", "entry": SEVIRAS_MALICE_ENTRY,
+                     "basis": basis + ("; the supported skill's hits can't remove Corrupted Blood and the build deals "
+                                       "no other damage, so the pool never turns into Life lost: 0"),
+                     "play": "Other damage (another skill, ailments) is what turns the Corrupted Blood into Life lost"}
+    f = min(drain / number(full), 1.0)
+    both, how = models.corrupted_blood_extra(other_inflict + inflict, drain, life * f, shield * f, boost)
+    alone = (models.corrupted_blood_extra(other_inflict, drain, life * f, shield * f, boost)[0]
+             if other_inflict > 0 else 0.0)
+    added = max(both - alone, 0.0)
+    return added, {
+        "label": label, "value": f"+{added:,.1f} DPS", "confidence": "MEDIUM-LOW (the drain's share; the Freeze timing)",
+        "entry": SEVIRAS_MALICE_ENTRY, "cb_inflict": inflict,
+        "basis": (basis + f"; only the damage its hits don't deal removes it ({drain:,.0f} of {number(full):,.0f} DPS, "
+                  f"over that {f:.0%} share of the boss)" + (f", beside the build's other {other_inflict:,.0f} a second"
+                                                             if other_inflict > 0 else "") + f": {how}"),
+        "play": (f"Freeze the boss with another skill and keep hitting with the supported one; damage from other skills "
+                 f"turns the Corrupted Blood into Life lost (without Sevira's Malice: {added:,.1f} DPS less)")}
+
+
+def seviras_malice(build, main, stats: dict, texts: list[str], other_inflict: float = 0.0) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Sevira's Malice on the main skill's group (see above); 0 elsewhere or under 0.5."""
+    from builder.search import assumptions as asm, bosses, conditions as conditions_mod, models
+    if not rules10.on() or main is None:
+        return 0.0, []
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if not group or not any(x.get("name") == SEVIRAS_MALICE and x.get("enabled", True) for x in group.get("gems") or []):
+        return 0.0, []
+    own = asm.with_main_share(build, build.call("stats", fields=[
+        "AverageHit", "TotalDPS", "FullDPS", "Speed", "HitChance", *models.IMMOBILISE_FIELDS]), main)
+    hits = models.hits_per_second(models.at_main_share(own))
+    freezes = models.number((getattr(build, "freeze_rate", None) or (0.0,))[0])
+    boss = bosses.of(stats)
+    pool = conditions_mod.boss_pool(boss.name)
+    part = bosses.life_share_of_pool(boss.name)
+    k = 1 + models.anaemia_10(texts, stats)[0] / 100
+    own_dps = number(own.get("TotalDPS"))  # (as FullDPS holds it: PoB's own, not at the main's share)
+    hit = number(own.get("AverageHit"))
+    if hit <= 0 and number(own.get("Speed")) > 0:  # (an attack's top-level AverageHit can be absent, its hands hold it:
+        # a use's damage that lands, PoB's TotalDPS / Speed / HitChance; a use of several hits counts as one: LOW)
+        hit = number(own.get("TotalDPS")) / number(own.get("Speed")) / ((number(own.get("HitChance")) or 100.0) / 100)
+    added, note = seviras_malice_model(freezes, hits, models.immobilise_duration(own, "Freeze"),
+                                       hit, number(stats.get("FullDPS")) or number(
+                                           own.get("FullDPS")), own_dps, pool * part, pool * (1 - part),
+                                       other_inflict, k)
+    return added, [note]

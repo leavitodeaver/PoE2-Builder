@@ -718,3 +718,23 @@ def test_gemr5_see_red_groups(monkeypatch):
     assert g.see_red(no_bleed, "Boneshatter")[0] == []
     plain = SimpleNamespace(groups=lambda: [main], main_group=lambda: main, call=None, ctx=None)
     assert g.see_red(plain, "Boneshatter") == ([], [])
+
+
+# (R10 GEMR5) Sevira's Malice: consumed Freezes inflict 60% of the hit as Corrupted Blood, drained by other damage only
+def test_gemr5_seviras_malice_model():
+    from builder.search import models, r10_gemr1 as g
+    # no Freeze from another source: nothing
+    assert g.seviras_malice_model(0.0, 2.0, 4.0, 1000.0, 5000.0, 3000.0, 1e6, 0.0)[0] == 0.0
+    # no other damage: the pool never drains
+    added, note = g.seviras_malice_model(0.2, 2.0, 4.0, 1000.0, 3000.0, 3000.0, 1e6, 0.0)
+    assert added == 0.0 and "never" in note["basis"]
+    added, note = g.seviras_malice_model(0.2, 2.0, 4.0, 1000.0, 5000.0, 3000.0, 1e6, 0.0)
+    inflict = 0.2 * (1 - math.exp(-8.0)) * 0.6 * 1000.0
+    assert note["cb_inflict"] == pytest.approx(inflict)
+    f = 2000.0 / 5000.0
+    expect = models.corrupted_blood_extra(inflict, 2000.0, 1e6 * f, 0.0)[0]
+    assert added == pytest.approx(expect) and added > 0
+    # beside another source in the one pool: only the gain over it
+    both, _ = g.seviras_malice_model(0.2, 2.0, 4.0, 1000.0, 5000.0, 3000.0, 1e6, 0.0, other_inflict=500.0)
+    alone = models.corrupted_blood_extra(500.0, 2000.0, 1e6 * f, 0.0)[0]
+    assert both == pytest.approx(models.corrupted_blood_extra(500.0 + inflict, 2000.0, 1e6 * f, 0.0)[0] - alone)

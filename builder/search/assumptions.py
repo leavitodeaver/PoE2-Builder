@@ -13905,6 +13905,12 @@ class Assumptions:
             sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes))
         hand_mods += [models.added_input("Bloodbarrier", bb_gain)] if bb_gain > 0 else []
         hand_notes += bb_notes
+        from builder.search import r10_gemr1 as gemr5_sm  # (R10 GEMR5: Sevira's Malice, into the one Corrupted Blood pool)
+        gemr5_sm_gain, gemr5_sm_notes = gemr5_sm.seviras_malice(
+            build, main, stats, [e["text"] for e in source_lines],
+            sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + bb_notes))
+        hand_mods += [models.added_input("SevirasMalice", gemr5_sm_gain)] if gemr5_sm_gain > 0 else []
+        hand_notes += gemr5_sm_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
