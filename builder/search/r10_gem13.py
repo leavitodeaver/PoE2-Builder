@@ -171,3 +171,96 @@ def meginord_sunder(build, main_name: str | None) -> float:
         return 0.0
     share = getattr(build, "meginord_share", None)
     return MEGINORD_SUNDER_CHANCE * (1.0 if share is None else max(0.0, min(1.0, number(share))))
+
+
+# Prolonged Electrocution (1.0 support; the overlay game-27404403 sup_int.lua SupportProlongedElectrocutionPlayer):
+# "Supports any Skill that Hits, causing Electrocution it inflicts to last longer and apply Jolt stacks on targets,
+# increasing the Lightning Damage they take." Stats: active_skill_electrocute_duration_+%_final 25,
+# jolt_lightning_damage_taken_+%_per_stack 5, targets_electrocuted_by_you_gain_1_jolt_per_second; its text
+# (gem_stat_descriptions 1376): "Targets Electrocuted by Supported Skills gain 1 Jolt each second, up to a maximum of 6.
+# After Electrocution ends on the target, Jolts persist for a duration equal to the Electrocution's duration";
+# KeywordPopups Jolt: "Each Jolt increases Lightning Damage taken by the target by 5%" ... "refreshed whenever that target
+# is Electrocuted". PoB maps none of the three (checked: vendor SkillStatMap.lua / Modules grep electrocute_duration /
+# jolt: none; ModParser no "jolt"). It is the only Jolt source in the 1.0 data (checked: every Stats id holding "jolt",
+# game-27404403, and every overlay Data file using them: this support's set and its stat description only; the jewel
+# affix named "Jolting" is Shock magnitude; poe2db not checked: UNVERIFIED there).
+# Model: (a) the longer Electrocution: a skill-scoped EnemyElectrocuteDuration MORE 25 (the bridge's
+# ElectrocuteDurationMod multiplies the main skill's MORE of that name, so models.immobilised_share's length reads it,
+# a round behind); (b) Jolt: from the boss's Electrocuted share e and one Electrocution's length L
+# (models.immobilise_duration), episodes come every T = L / e; Jolts grow one a second while Electrocuted (at most 6)
+# and stay L after it ends, so with gaps T - L <= L they carry into the next episode and sit at 6 (the fight's first
+# 6 s of Electrocution not counted: steady state), else each episode restarts from 0 (jolt_stacks). Only the supported
+# skill's Electrocutions give Jolt: its share of the bar's fill (own_part). Lightning Damage taken INC 5 x the average
+# stacks on the boss (an average of an "increased" over the fight: linear in the stacks, MEDIUM).
+PROLONGED = "Prolonged Electrocution"
+PROLONGED_STATS = ("active_skill_electrocute_duration_+%_final", "jolt_lightning_damage_taken_+%_per_stack")
+PROLONGED_10 = (25.0, 5.0)
+JOLT_MAX = 6
+PROLONGED_ENTRY = "model-gem13-prolonged-electrocution"
+
+
+def jolt_stacks(share: float, length: float, cap: int = JOLT_MAX) -> float:
+    """The boss's average Jolt stacks over the fight from its Electrocuted `share` and one Electrocution's `length` s
+    (the note above)."""
+    if share <= 0 or length <= 0:
+        return 0.0
+    share = min(share, 1.0)
+    period = length / share
+    if period - length <= length + 1e-9:
+        return float(cap)
+    whole = int(length)  # (the stacks while Electrocuted: floor(t), at most cap)
+    during = sum(min(cap, k) for k in range(whole)) + min(cap, whole) * (length - whole)
+    return (during + min(cap, whole) * length) / period
+
+
+def prolonged_10(main, share: float, length: float, own: float, how: str, values: tuple[float, float],
+                 forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a main skill supported by Prolonged Electrocution: its duration MORE and the Jolt's Lightning
+    Damage taken on the boss (the note above). `own`: the supported skill's share of the Electrocute fill."""
+    from builder.search import models
+    if main is None or PROLONGED_ENTRY in forbidden:
+        return [], []
+    more, per = values
+    stacks = jolt_stacks(share, length) * max(0.0, min(1.0, own))
+    taken = per * stacks
+    mods = [models.raw_mod("EnemyElectrocuteDuration", "MORE", more, main.name, tag=PROLONGED_ENTRY)]
+    if taken > 0:
+        mods.append(models.raw_mod("LightningDamageTaken", "INC", round(taken, 4), tag=PROLONGED_ENTRY, enemy=True))
+    basis = (f"Prolonged Electrocution (1.0): {more:g}% more Electrocution duration (PoB maps none of it: an Electrocute "
+             f"duration MORE on {main.name}); the boss is Electrocuted {share:.0%} of the fight"
+             + (f" ({how})" if how else "") + f", {length:.2f} s each: Jolt (one a second while Electrocuted, at most "
+             f"{JOLT_MAX}, lasting the Electrocution's length after it) averages {jolt_stacks(share, length):.2f} stacks"
+             + (f" x {own:.0%} (the supported skill's share of the Electrocute buildup)" if own < 1 - 1e-9 else "")
+             + f" = +{taken:.3g}% Lightning Damage taken ({per:g}% a stack; the fight's first build-up not counted)")
+    play = (f"Prolonged Electrocution: Electrocute the boss with {main.name} to stack Jolt (+{per:g}% Lightning Damage "
+            f"taken each, up to {JOLT_MAX}); without Electrocution: only the longer Electrocute, +0 from Jolt")
+    return mods, [{"label": f"{main.name}: Prolonged Electrocution's Jolt*", "value": f"+{taken:.3g}% Lightning taken",
+                   "entry": PROLONGED_ENTRY, "basis": basis, "play": play,
+                   "confidence": "MEDIUM (1.0 data and text; Jolt as an average of its cycle)"}]
+
+
+def prolonged_for(assumptions, main, group: dict | None, stats: dict,
+                  forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of prolonged_10 for the main group (Prolonged Electrocution in it, 1.0), the Electrocuted share and
+    length from models.immobilised_share / immobilise_duration on `stats`; ([], []) otherwise."""
+    from builder.search import models
+    if main is None or not (rules10.on() and group and any(
+            n.get("name") == PROLONGED and n.get("enabled", True) for n in group.get("gems") or [])):
+        return [], []
+    build = assumptions.build
+    got = {}
+    for r in build.call("activeSkills", supportStats=list(PROLONGED_STATS))["skills"]:
+        if r.get("name") == main.name and r.get("group") == main.group:
+            for k, v in (r.get("supportStats") or {}).items():
+                if k in PROLONGED_STATS and number(v) > 0:
+                    got[k] = number(v)
+    values = tuple(got.get(k) or d for k, d in zip(PROLONGED_STATS, PROLONGED_10))
+    if "ElectrocuteDurationMod" not in stats:  # (the Electrocute length field, as conditions' IMMOBILISE_FIELDS read it)
+        stats = {**stats, **build.call("stats", fields=["ElectrocuteDurationMod"])}
+    share, how = models.immobilised_share(stats, "Electrocute")
+    length = models.immobilise_duration(stats, "Electrocute")
+    at = models.at_main_share(stats)
+    mine = models.hits_per_second(at) * number(stats.get("ElectrocuteBuildupAvg")) / 100
+    every = mine + models.thorns_fill(stats, "Electrocute") + models.others_fill(stats, "Electrocute")
+    own = mine / every if every > 0 else 0.0
+    return prolonged_10(main, share, length, own, how, values, forbidden)  # type: ignore[arg-type]

@@ -12665,6 +12665,8 @@ class Assumptions:
         gem13_mp_mods, gem13_mp_notes = r10_gem13.meginord_for(self, main, group, stats, texts, forbidden)
         hand_mods, hand_notes = hand_mods + gem13_mp_mods, hand_notes + gem13_mp_notes
         hit_cut(build, [m for m in gem13_mp_mods if m.get("name") == "DPS"], main.name if main is not None else None)
+        gem13_pe_mods, gem13_pe_notes = r10_gem13.prolonged_for(self, main, group, stats, forbidden)  # (R10 GEM13)
+        hand_mods, hand_notes = hand_mods + gem13_pe_mods, hand_notes + gem13_pe_notes
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.CLUSTER_ENTRY))["sets"]
