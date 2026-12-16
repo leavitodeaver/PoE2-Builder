@@ -60,3 +60,32 @@ def test_daze_on_full_life_line_reads_as_opening_move():
     assert "Hits Daze enemies on full life" in got[1]
     assert conditions._dazed([DAZE], {**stats, "_daze": {"cannot": True}})[0] in (0.0, False)
     assert conditions._dazed(["x"], stats) == (0.0, "")
+
+
+def test_opening_blow_freeze_reaches_every_frozen_share_reader():
+    # (the manager 08:27 item 1) the share rides on models.immobilised_share, so the direct readers see it once
+    from builder.search import assumptions, models
+
+    key = models.OPENING_FREEZE_KEY
+    stats = {"Speed": 2.0, "HitChance": 100, key: (0.2, "Opening Blows")}
+    assert models.immobilised_share(stats, "Freeze")[0] == pytest.approx(0.2)
+    assert models.immobilised_share(stats, "Electrocute")[0] == 0.0  # (Freeze only)
+    assert models.immobilised_share({"Speed": 2.0}, "Freeze") == (0.0, "")
+    share, how = assumptions.elemental_ailment_share(stats)
+    assert share == pytest.approx(0.2) and "Frozen 20%" in how
+
+    class _B:  # dazed_stats carries the resolver's published share to Assumptions' stats
+        opening_freeze = (0.2, "x")
+
+        def call(self, name, **_):
+            return {"input": {}} if name == "getConfig" else {}
+
+        def main_group(self):
+            return None
+    assert models.dazed_stats(_B())[key] == (0.2, "x")
+    # the Frozen box: computed once from the line when evidence's key is absent, never added twice when present
+    base = {"_main_types": {"Attack"}, "_enemy_full_life": (0.10, "x"), "_daze_fight_seconds": 40.0,
+            "Speed": 2.0, "HitChance": 100}
+    box = conditions._immobilised("Freeze", "Frozen")
+    assert box([FREEZE], base)[2] == pytest.approx(0.2)
+    assert box([FREEZE], {**base, key: conditions.opening_blow_frozen([FREEZE], base)})[2] == pytest.approx(0.2)

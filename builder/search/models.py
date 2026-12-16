@@ -25186,6 +25186,7 @@ def dazed_stats(build) -> dict:
             "_electrocute_primed": str(getattr(build, "electrocute_primed", "") or ""),  # (MECH100)
             "_primed_stun": getattr(build, "primed_stun", None),  # (MECH114: A40-1, a side Crushing Blow skill)
             "_syzygy": getattr(build, "syzygy", None),  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
+            OPENING_FREEZE_KEY: getattr(build, "opening_freeze", None) or (0.0, ""),  # (PARSE8: Opening Blow Freeze)
             **map_keys(build)}  # (R10 MAP3: a mapping request's level / juice / a map monster's life)
 
 
@@ -31645,13 +31646,32 @@ IMMOBILISE_DURATION = {"Freeze": 4.0, "Electrocute": 5.0, "Pin": 3.0}  # (Pin: K
 # Pin duration lines and Pin III, pin_duration_scale: PoB gives no Pin duration)
 
 
+# (PARSE8, the manager 16 Dec 08:27) "Freezes targets with Opening Blows" (conditions.opening_blow_frozen): its share of
+# the fight, published by the resolver (stats / build.opening_freeze, carried by dazed_stats), added here to the
+# buildup's Frozen share as independent, so EVERY reader of the boss's Frozen share sees it, not the Frozen box only.
+OPENING_FREEZE_KEY = "_opening_freeze"
+
+
+def opening_freeze_of(stats: dict) -> tuple[float, str]:
+    """(PARSE8) The Opening Blow Freeze's (share, how) carried on `stats`; (0.0, "") without it."""
+    raw = stats.get(OPENING_FREEZE_KEY) or (0.0, "")
+    share = number(raw[0] if isinstance(raw, (tuple, list)) else raw)
+    return min(1.0, max(0.0, share)), (str(raw[1]) if isinstance(raw, (tuple, list)) and len(raw) > 1 else "")
+
+
 def immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
     """Share of the fight the boss is Frozen / Electrocuted / Pinned (_immobilised_share), its how ending with the
-    'Poise x6 only' row (MECHD13; RESEARCH88 R88-10; bosses.POISE_X6_ONLY's note)."""
+    'Poise x6 only' row (MECHD13; RESEARCH88 R88-10; bosses.POISE_X6_ONLY's note); for Freeze, with the Opening Blow
+    Freeze (OPENING_FREEZE_KEY) added."""
     share, how = _immobilised_share(stats, ailment)
-    if not how:  # (no buildup: 0 under either reading)
-        return share, how
-    return share, how + bosses.poise_row(stats, lambda s: _immobilised_share(s, ailment)[0])
+    if how:
+        how = how + bosses.poise_row(stats, lambda s: _immobilised_share(s, ailment)[0])
+    if ailment == "Freeze":
+        extra, said = opening_freeze_of(stats)
+        if extra > 0:
+            share = 1 - (1 - (share if how else 0.0)) * (1 - extra)
+            how = (how + "; " if how else "") + (said or f"Opening Blows Freeze it {extra:.1%} of the fight")
+    return share, how
 
 
 def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:

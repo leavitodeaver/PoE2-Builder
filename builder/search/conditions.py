@@ -8127,9 +8127,10 @@ DAZE_FULL_LIFE_LINE = re.compile(r"^Hits Daze (?:enemies|targets) that are on fu
 # window is Conditions._enemy_full_life's Opening Blow reading: its shield and the top 5% of its Life, once a fight as
 # above) and one Freeze's duration after it (models.immobilise_duration: the build's Freeze duration lines), or until
 # the build's own consumer removes it (a Unique's Freeze takes models.consumes_to_remove hits). Added to the Frozen box's
-# buildup share as independent. Weapon-local: an Attack main skill only (a Spell main: 0, said). MEDIUM-LOW (the
-# window's own reading is MECH97 / MECH146's). Other readers that call models.immobilised_share directly don't see it
-# (an UNDERCOUNT, named).
+# buildup share as independent (inside models.immobilised_share, so every reader of the Frozen share sees it: PARSE8,
+# the manager 08:27). Weapon-local: an Attack main skill only (a Spell main: 0, said). MEDIUM-LOW (the
+# window's own reading is MECH97 / MECH146's). Assumptions' readers get it through models.dazed_stats (build.opening_freeze);
+# a reader whose stats lack both the key and dazed_stats reads it as 0 (said).
 OPENING_FREEZE_LINE = re.compile(r"^Freezes (?:targets|enemies) with Opening Blows$", re.I)
 
 
@@ -14515,12 +14516,9 @@ def _immobilised(ailment: str, name: str) -> Callable[[list[str], dict], tuple[o
     before, nothing set it, so "Enemies you Electrocute have X% increased Damage taken", the per-Elemental-Ailment-type
     damage taken and every "against Frozen / Electrocuted" line counted 0). PoB's box also sets Immobilised."""
     def share(lines: list[str], stats: dict) -> tuple[object, str]:
-        up, how = models.immobilised_share(stats, ailment)
-        if ailment == "Freeze":  # (PARSE8: "Freezes targets with Opening Blows", opening_blow_frozen)
-            extra, said = opening_blow_frozen(lines, stats)
-            if extra > 0:
-                up = 1 - (1 - (up if how else 0.0)) * (1 - extra)
-                how = (how + "; " if how else "") + said
+        if ailment == "Freeze" and models.OPENING_FREEZE_KEY not in stats:  # (PARSE8: a caller without evidence's key)
+            stats = {**stats, models.OPENING_FREEZE_KEY: opening_blow_frozen(lines, stats)}
+        up, how = models.immobilised_share(stats, ailment)  # (PARSE8: the Opening Blow Freeze is added in there)
         if not how:
             return 0.0, ""
         return _box(up, f"{name} {up:.0%} of the fight ({shared(up)}): {how}")
@@ -19058,10 +19056,14 @@ class Conditions:
             stats["_open_weakness"] = self._open_weakness(texts)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
             stats["_enemy_full_life"] = self._enemy_full_life(texts)
+            if any(OPENING_FREEZE_LINE.match(t.strip()) for t in texts):  # (PARSE8: every Frozen reader below sees it)
+                stats.setdefault("_daze_fight_seconds", self._daze_fight_seconds())
             from builder.search import parse6_lines  # (PARSE6: The Honoured Dead, Fully Broken targets on Full Life)
             stats["_enemy_full_life"] = parse6_lines.honoured_full_life(
                 stats["_enemy_full_life"], texts,
                 number((getattr(self, "found_uptimes", None) or {}).get("conditionEnemyArmourBroken")))
+        stats[models.OPENING_FREEZE_KEY] = opening_blow_frozen(texts, stats)  # (PARSE8: every Frozen-share reader)
+        self.build.opening_freeze = stats[models.OPENING_FREEZE_KEY]  # (for Assumptions' stats: models.dazed_stats)
         if _ground_shocked(stats)[0] >= MIN_UPTIME:  # its Shock's magnitude (ground_shock_magnitude)
             stats["_sg_magnitude"] = self.build.call("shockMagnitude")
             # (MECH102: the main skill's own Shock magnitude, for the strongest-Shock box, _shock_effect)

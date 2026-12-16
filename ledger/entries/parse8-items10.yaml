@@ -51,7 +51,7 @@
     Freeze after it (the build's Freeze duration; cut short by the build's own consumer), over the build's own fight
     length, added to the buildup share as independent; an Attack main skill only. Real PoB POE2T29776 (Boneshatter,
     worst-case pinnacle): Frozen 12.4% of the fight (0 before); EHP 1024 -> 1033 (POE2T29775). Readers calling
-    models.immobilised_share directly don't see it (an UNDERCOUNT, named). Under 5% of the fight the box stays off
+    models.immobilised_share see it too (the share rides on that reader, models.OPENING_FREEZE_KEY). Under 5% of the fight the box stays off
     (MIN_UPTIME, the resolver's rule).
   sources: ["builder/search/conditions.py (OPENING_FREEZE_LINE)", "data/game-27404403/tables/KeywordPopups.json"]
   test_in_game: "Hit a Unique boss above 95% Life with this weapon: it is Frozen."
