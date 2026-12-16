@@ -522,7 +522,7 @@ def surprise_on_break(texts: list[str], stats: dict, hit: dict | None, name: str
 #   non-Readied use: min(1, 2r) (READING, MEDIUM-LOW; if an "as if Blood Stance" use counts as a Ready Stance use again,
 #   it chains to 1 once r > 0: a row). (MECHR2, AUDIT97 NIT A67-335) A soak gained while Blood Harvest already keeps you
 #   Blood-Soaked adds nothing: r x (1 - h) of the uses gain one that counts;
-# - the Blood Coating support's "on killing a Bleeding target" (SupportBloodCoatingPlayer): no kills on the lone boss: 0.
+# - the Blood Coating support's "on killing a Bleeding target" (SupportBloodCoatingPlayer): coat_kill_gains (MECHR4: the adds killed a second, a lone boss 0).
 # Not read: "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you"
 # (UniqueBloodLossAppliesToBloodiedSkillsDamage1: needs the player's own Blood Loss; named).
 BLOOD_SOAKED_SKILLS = frozenset({"Cyclone", "Arctic Cyclone", "Blade Plunge", "Perforate", "Worldcutter", "Sword Slash"})
@@ -544,7 +544,7 @@ BLOOD_SOAKED_ENTRY = "model-mechr1-blood-soaked"
 # - "Gain Sand-Ingrained after inflicting a total of 50 Wind Blades" (UniqueSandIngrainedAfterApplyingWindBlades1): the
 #   main's Wind Blades a second (wind_blade_model's hits x blades a hit: the support's and the Unique +1; Slicing Winds'
 #   and Sand Disks' blades not counted, an undercount) / 50 (READING: a blade inflicted at the cap of 10 counts);
-# - the Sand Coating support's "on killing a Blinded enemy" (SupportSandCoatedPlayer): no kills on the lone boss: 0.
+# - the Sand Coating support's "on killing a Blinded enemy" (SupportSandCoatedPlayer): coat_kill_gains (MECHR4).
 # Consumers: the same skills as Blood-Soaked's (each 1.0 text gives a Sand Stance effect beside the Blood one).
 # (MECHR2) Both coats are read as a CHANCE a use finds one: a coat is consumed by the next consumer use not already in
 # that stance, which includes a plain Ready Stance use (the popup says "not in Blood / Sand Stance"; Ready Stance isn't),
@@ -559,9 +559,10 @@ SAND_WIND = re.compile(r"^Gain Sand-Ingrained after inflicting a total of (\d+) 
 
 
 def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0, uses: float = 0.0,
-                 blades: float = 0.0) -> tuple[float, float, list[str]]:
+                 blades: float = 0.0, kills: tuple = (0.0, 0.0, ())) -> tuple[float, float, list[str]]:
     """(pb, ps, parts): the chance a use of the main skill finds Blood-Soaked / Sand-Ingrained (see above); `uses` its
-    uses a second, `blades` the Wind Blades it inflicts a second."""
+    uses a second, `blades` the Wind Blades it inflicts a second; `kills` (MECHR4) coat_kill_gains' (Blood gains a
+    second, Sand gains a second, parts) from killing Bleeding / Blinded adds."""
     r = min(max(float(r or 0.0), 0.0), 1.0)
     if not rules10.on() or main_name not in BLOOD_SOAKED_SKILLS:
         return 0.0, 0.0, []
@@ -580,6 +581,10 @@ def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: flo
             parts.append(f"Blood-Soaked after each Readied use ({r:.0%} of uses" + (
                 f", {(1 - h) * r:.0%} outside Blood Harvest" if h > 0 else "") + ")")
     u = max(float(uses or 0.0), 0.0)
+    kb, ks, kparts = (tuple(kills or ()) + (0.0, 0.0, ()))[:3]
+    parts.extend(kparts or ())
+    if pb < 1.0 and float(kb or 0.0) > 0 and u > 0:  # (MECHR4: Blood Reave's coats from Bleeding adds' kills)
+        pb = pb + (1 - pb) * min(1.0, float(kb) / u)
     if any(SAND_ALWAYS.match(t) for t in texts):
         ps = 1.0
         parts.append("You are Sand-Ingrained: every use")
@@ -594,6 +599,7 @@ def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: flo
             gain += got
             parts.append(f"Sand-Ingrained every {need:g} Wind Blades ({float(blades or 0.0):.2f} a second: "
                          f"{got:.3f}/s" + ("; no Wind Blades source: 0" if got <= 0 else "") + ")")
+        gain += max(float(ks or 0.0), 0.0)  # (MECHR4: Sand and Death's coats from Blinded adds' kills)
         ps = min(1.0, gain / u) if u > 0 else 0.0
     return pb, ps, parts
 
@@ -606,7 +612,7 @@ def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: flo
 # r10_models10.readied_share's), Blood's outside Blood Harvest; Wind Blades: blades / 50 a second. Before, "You are
 # Blood-Soaked" made the whole channel enhanced with no restart, the long-channel overcount the window fixed.
 def channel_coat_shares(texts: list[str], main_name: str | None, window: float, used: float, harvest: float = 0.0,
-                        blades: float = 0.0) -> tuple[float, float, list[str]]:
+                        blades: float = 0.0, kills: tuple = (0.0, 0.0, ())) -> tuple[float, float, list[str]]:
     """(blood, sand, parts): the shares of a channelled main skill's time a Blood-Soaked / Sand-Ingrained start
     enhances (see above)."""
     if not rules10.on() or main_name not in BLOOD_SOAKED_SKILLS or window <= 0:
@@ -624,6 +630,10 @@ def channel_coat_shares(texts: list[str], main_name: str | None, window: float, 
         if any(SOAKED_AFTER_READY.match(t) for t in texts):
             tb = min(1.0, h + window * used * (1 - h))
             parts.append(f"Blood-Soaked after each Ready Stance use ({used:.3f}/s, {window:g} s each)")
+    kb, ks, kparts = (tuple(kills or ()) + (0.0, 0.0, ()))[:3]  # (MECHR4: coats from killing Bleeding / Blinded adds)
+    parts.extend(kparts or ())
+    if tb < 1.0 and float(kb or 0.0) > 0:
+        tb = min(1.0, tb + window * float(kb) * (1 - tb))
     if any(SAND_ALWAYS.match(t) for t in texts):
         ts = 1.0
         parts.append(f"You are Sand-Ingrained: restart the channel every {window:g} s")
@@ -635,6 +645,7 @@ def channel_coat_shares(texts: list[str], main_name: str | None, window: float, 
         if need > 0:
             starts += max(float(blades or 0.0), 0.0) / need
             parts.append(f"Sand-Ingrained every {need:g} Wind Blades ({float(blades or 0.0):.2f} a second)")
+        starts += max(float(ks or 0.0), 0.0)
         ts = min(1.0, window * starts)
     return tb, ts, parts
 
@@ -665,12 +676,13 @@ def coat_shares(shares: dict[str, float], pb: float, ps: float) -> dict[str, flo
 
 
 def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0,
-                       uses: float = 0.0, blades: float = 0.0) -> tuple[float, float, str]:
+                       uses: float = 0.0, blades: float = 0.0, kills: tuple = (0.0, 0.0, ())
+                       ) -> tuple[float, float, str]:
     """(r', chained r', how): the main skill's share of uses counting as from Ready Stance with Blood-Soaked and (MECHR2)
     Sand-Ingrained (coat_chances: r' = 1 - (1 - r)(1 - pb)(1 - ps)); r' == r with no source or a main that doesn't
     consume them. `chained` (a row): an 'as if' use granting the after-Ready coats again: 1 once r' > 0."""
     r = min(max(float(r or 0.0), 0.0), 1.0)
-    pb, ps, parts = coat_chances(texts, main_name, r, harvest, uses, blades)
+    pb, ps, parts = coat_chances(texts, main_name, r, harvest, uses, blades, kills)
     if not parts:
         return r, r, ""
     out = 1 - (1 - r) * (1 - pb) * (1 - ps)
@@ -1409,9 +1421,73 @@ def sandblast_disks(uses: float) -> tuple[float, float, str]:
                                   f"0.15 s on the boss you stand at (LOW)")
 
 
-def plunge_disks(uses: float, sand: float) -> tuple[float, float, str]:
-    """(disks a second, max hits, how) of Blade Plunge's Sand Stance uses (`sand` their share of its uses)."""
-    rate = PLUNGE_DISKS * max(float(uses or 0.0), 0.0) * min(max(float(sand or 0.0), 0.0), 1.0)
-    return rate, 1.0, (f"Blade Plunge: a disk at each of its {PLUNGE_DISKS:g} Buried Blades on a use from Sand Stance "
-                       f"({sand:.0%} of its {float(uses or 0):.2f} uses/s; one hit a disk, LOW; the other makers' "
-                       f"Blades not counted)")
+def plunge_disks(uses: float, sand: float, others: float = 0.0) -> tuple[float, float, str]:
+    """(disks a second, max hits, how) of Blade Plunge's Sand Stance uses (`sand` their share of its uses); `others`
+    (MECHR4, the manager 11:09) the other makers' Buried Blades a second near the boss (buried.blade_supply: Earthrend,
+    Rain of Steel; each lives until the next release, R101-52), each with a disk on a Sand Stance plunge."""
+    s = min(max(float(sand or 0.0), 0.0), 1.0)
+    own = PLUNGE_DISKS * max(float(uses or 0.0), 0.0)
+    more = max(float(others or 0.0), 0.0)
+    rate = s * (own + more)
+    return rate, 1.0, (f"Blade Plunge: a disk at each Buried Blade on a use from Sand Stance ({s:.0%} of its "
+                       f"{float(uses or 0):.2f} uses/s): its own {PLUNGE_DISKS:g} a use + the other makers' "
+                       f"{more:.2f} Blades/s near the boss (one hit a disk, LOW)")
+
+
+# --- Blood Reave / Sand and Death: coats from killing Bleeding / Blinded adds (MECHR4, from GEMR5; the manager 16 Dec
+# 11:09; an UNDERCOUNT before: read as 0 "no kills on the lone boss") ------------------------------------------------
+# 1.0 supports (overlay game-27404403): Blood Reave (SupportBloodCoatingPlayer: "gain Blood-Soaked when they kill a
+# Bleeding target but preventing them from inflicting Bleeding": cannot_cause_bleeding,
+# apply_coated_in_blood_on_killing_a_bleeding_enemy) and Sand and Death (SupportSandCoatedPlayer: "Grants Sand-Ingrained
+# on Killing a Blinded enemy with a Hit from supported Skills": cannot_inflict_blind,
+# apply_coated_in_sand_on_killing_a_blinded_enemy). The supported skill can't make the target Bleeding / Blinded
+# itself, so another source must. Read, from the build's own rates (no flat rate):
+#   kills = packs.kill_stats' KILLS_STAT: the boss preset's killable adds a second (bosses.kills_per_second; a lone
+#   boss: 0, said), or a mapping request's map packs at the build's own clear rate (packs.kill_rate);
+#   the supported skill makes the kills (LOW: taken as the build's killer; the player plays to feed it);
+#   the target is Bleeding / Blinded when the build has another source (a play strategy: Bleed / Blind the pack first):
+#   another enabled skill that always does it (checked 16 Dec, the overlay's 1.0 act_*.lua constant stats at 100:
+#   Bleeding: Perforate, Rake, Rapid Assault (base_chance_to_inflict_bleeding_% 100), Guillotine (global_bleed_on_hit);
+#   Blind: Sand Scour, Black Powder Blitz (global_chance_to_blind_on_hit_% 100)), or a build line that Bleeds / Blinds on
+#   Hit; partial-chance skills not read (an UNDERCOUNT, named); none: 0;
+#   coats a second = min(kills, the supported skill's uses a second) (one coat a use at most, LOW).
+# The coats feed coat_chances as gains a second beside its other sources.
+COAT_KILL_SUPPORTS = {"Blood Reave": "blood", "Sand and Death": "sand"}
+ALWAYS_BLEED = frozenset({"Perforate", "Rake", "Rapid Assault", "Guillotine"})
+ALWAYS_BLIND = frozenset({"Sand Scour", "Black Powder Blitz"})
+BLEED_LINE = re.compile(r"\b(?:chance to (?:inflict|cause) Bleeding|Bleeding on Hit|inflict Bleeding on Hit|"
+                        r"Attacks? (?:always )?(?:inflict|cause) Bleeding)\b", re.I)
+BLIND_LINE = re.compile(r"\b(?:chance to Blind|Blind(?:s)? (?:Enemies|targets|nearby Enemies)? ?on Hit|"
+                        r"Blind Enemies)\b", re.I)
+
+
+def coat_kill_gains(supported: dict[str, tuple[str, float]], others: set[str], texts: list[str], kills: float,
+                    kills_how: str = "") -> tuple[float, float, list[str]]:
+    """(Blood-Soaked gains a second, Sand-Ingrained gains a second, parts). `supported` {support: (the skill it
+    supports, that skill's uses a second)}; `others` the build's other enabled skills (see above)."""
+    blood = sand = 0.0
+    parts: list[str] = []
+    k = max(float(kills or 0.0), 0.0)
+    texts = [str(t).strip() for t in texts or ()]
+    for support, (skill, uses) in (supported or {}).items():
+        kind = COAT_KILL_SUPPORTS.get(support)
+        if not kind:
+            continue
+        pool, pat, what = ((ALWAYS_BLEED, BLEED_LINE, "Bleeding") if kind == "blood" else
+                           (ALWAYS_BLIND, BLIND_LINE, "Blinded"))
+        src = sorted(n for n in (others or ()) if n in pool and n != skill)
+        line = next((t for t in texts if pat.search(t)), None)
+        if k <= 0:
+            parts.append(f"{support}: no killable adds ({kills_how or 'a lone boss'}): 0")
+            continue
+        if not src and line is None:
+            parts.append(f"{support}: nothing else in the build makes the adds {what} (it stops {skill}'s own): 0")
+            continue
+        gain = min(k, max(float(uses or 0.0), 0.0))
+        parts.append(f"{support} on {skill}: {gain:.3f} coats/s (min of {k:.3f} add kills/s ({kills_how}) and its "
+                     f"{float(uses or 0):.2f} uses/s; {what} by {', '.join(src) or repr(line)[:60]}, LOW)")
+        if kind == "blood":
+            blood += gain
+        else:
+            sand += gain
+    return blood, sand, parts

@@ -6026,6 +6026,41 @@ def retaliate_taps_of(build: Build, found: list[models.Skill], main: models.Skil
     return taps
 
 
+def coat_kills(build: Build, main: models.Skill | None, stats: dict, found: list[models.Skill],
+               texts: list[str]) -> tuple:
+    """(MECHR4) mechr1.coat_kill_gains for the build: Blood Reave / Sand and Death in an enabled group with the skill
+    they support (its uses: the main's share, else its group's rate, buried._uses), the adds killed a second
+    (packs.kill_stats: the boss preset's adds, or a mapping request's packs at the build's clear), the build's other
+    skills and lines. (0, 0, ()) with neither support."""
+    groups = [g for g in build.groups() if g.get("enabled") is not False]
+    supported: dict[str, tuple[str, float]] = {}
+    for g in groups:
+        gems = [x for x in g.get("gems") or [] if x.get("enabled", True)]
+        names = {x.get("name") for x in gems}
+        for support in mechr1.COAT_KILL_SUPPORTS:
+            if support in names and support not in supported:
+                skill = next((s["name"] for s in g.get("skills") or [] if s.get("name") not in mechr1.COAT_KILL_SUPPORTS),
+                             None)
+                if skill:
+                    from builder.preview import buried as coat_buried
+
+                    supported[support] = (skill, coat_buried._uses(build, main, stats, skill)[0])
+    if not supported:
+        return 0.0, 0.0, ()
+    boss = getattr(getattr(build.ctx, "request", None), "boss", None)
+    try:
+        got = packs_mod.kill_stats(build, boss)
+    except Exception as error:  # (a test double without a bridge)
+        got = {"_map_kills_how": f"kills not read ({type(error).__name__})"}
+    from builder.search import bosses as coat_bosses
+
+    kills = number(got.get(coat_bosses.KILLS_STAT))
+    how = got.get("_map_kills_how") or (f"{boss or coat_bosses.DEFAULT}'s killable adds" if kills > 0 else
+                                        f"{boss or coat_bosses.DEFAULT}: a lone boss, no killable adds")
+    blood, sand, parts = mechr1.coat_kill_gains(supported, {s.name for s in found}, texts, kills, how)
+    return blood, sand, tuple(parts)
+
+
 def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | None) -> models.ParryPlan | None:
     """(MECHC98, AUDIT60 A60-74) the build's parry plan as Conditions' resolver makes it (models.parry_plan with the
     Heavy Stun reads; consumes when the main skill consumes Parried), for recovery.stun_bar_of's chosen-option gate;
@@ -9381,7 +9416,8 @@ class Assumptions:
             # (MECHR1: Blood-Soaked uses count as from Blood Stance, so as from Ready Stance: mechr1.blood_soaked_share)
             mr1bs_r, _, mr1bs_how = mechr1.blood_soaked_share(  # (MECHR2: Sand-Ingrained too; Wind Blades a round behind)
                 line_texts, main.name, r10rd_r, number(getattr(build, "blood_harvest", 0.0)), r10rd_u,
-                number(getattr(build, "wind_blades_inflicted", 0.0)))
+                number(getattr(build, "wind_blades_inflicted", 0.0)),
+                coat_kills(build, main, stats, found, line_texts))  # (MECHR4: Blood Reave / Sand and Death)
             if mr1bs_how:
                 r10rd_used = mr1bs_r * r10rd_u if r10rd_r <= 0 else r10rd_used * mr1bs_r / r10rd_r
                 r10rd_r, r10rd_how = mr1bs_r, f"{r10rd_how}; {mr1bs_how}"
@@ -12515,16 +12551,17 @@ class Assumptions:
                     mr1sv_st[mr1sv_name] = (mr1sv_uses, mr1sv_f, mr1sv_h)
             mr1sv_sand, mr1sv_blood, mr1sv_show = r10_models10.stance_entries(mr1sv_st)
             # (MECHR2: Blood-Soaked / Sand-Ingrained as the chance a use finds each coat, over every stance kind)
+            mr1sv_kills = coat_kills(build, main, stats, found, line_texts)  # (MECHR4: Blood Reave / Sand and Death)
             mr1sv_pb, mr1sv_ps, mr1sv_parts = mechr1.coat_chances(
                 line_texts, main.name, mr1sv_r, number(getattr(build, "blood_harvest", 0.0)), mr1sv_u,
-                number(getattr(build, "wind_blades_inflicted", 0.0)))
+                number(getattr(build, "wind_blades_inflicted", 0.0)), mr1sv_kills)
             mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (a use finds Blood-Soaked {mr1sv_pb:.0%}, Sand-Ingrained "
                           f"{mr1sv_ps:.0%})") if mr1sv_parts else ""
             mr1sv_window = mechr1.CHANNEL_WINDOW.get(main.name)  # (Cyclone: a 6 s window a channel, time shares)
             if mr1sv_window:  # (MECHR2, A67-347: a coat enhances one channel start's window: time shares, not per use)
                 mr1sv_pb, mr1sv_ps, mr1sv_parts = mechr1.channel_coat_shares(
                     line_texts, main.name, mr1sv_window, mr1sv_used, number(getattr(build, "blood_harvest", 0.0)),
-                    number(getattr(build, "wind_blades_inflicted", 0.0)))
+                    number(getattr(build, "wind_blades_inflicted", 0.0)), mr1sv_kills)
                 mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (Blood-Soaked starts enhance {mr1sv_pb:.0%} of the "
                               f"channel, Sand-Ingrained {mr1sv_ps:.0%})") if mr1sv_parts else ""
             mr1sv_both = mechr1.both_entries(mr1sv_st)  # (MECHR2 A67-341: Prowess enters Blood AND Sand at once)
@@ -12556,7 +12593,10 @@ class Assumptions:
             mr4bp_sand, mr4bp_blood, _ = r10_models10.stance_entries(mr4bp_st)
             mr4bp_shares = mechr1.stance_shares(mr4bp_r, mr4bp_u, mr4bp_blood, mr4bp_sand,
                                                 both=mechr1.both_entries(mr4bp_st))
-            build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"]), main.name)
+            mr4bp_others = mr4bp_buried.blade_supply(build, main, stats, only={mr4bp_buried.EARTHREND, mr4bp_buried.RAIN},
+                                                     reach=mr4bp_buried.EXPLODE_REACH).rate  # (MECHR4: others' Blades)
+            build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"], mr4bp_others),
+                                main.name)
         if main is not None and group and main.name in mechr1.FRENZY_VARIANTS and rules10.on():
             # (MECHR4: Sand Scour's Sand Disks set only on its uses that Consume a Frenzy Charge, mechr1.FRENZY_VARIANTS)
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))

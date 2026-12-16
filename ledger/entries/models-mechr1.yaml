@@ -563,7 +563,9 @@
     build.sand_disks, a round behind). ONE hit a disk on the boss (LOW; a disk hits every 0.15 s for 0.4-1.4 s: up to
     3-9, how many land UNVERIFIED, named). (MECHR4 row 5) Sandblast: its disk on you hits every 0.15 s while up, up =
     min(1, its uses x 10 s) (LOW: you at the boss); Blade Plunge: a disk at each of its 3 Buried Blades a Sand Stance use
-    (the stance model's share, a round behind; the other makers' Blades not counted). Not read: Sand of the Dunes, a
+    (the stance model's share, a round behind) plus (MECHR4, manager 11:09) a disk at each other maker's Buried Blade
+    near the boss (buried.blade_supply Earthrend / Rain of Steel, 1.7 m). Not read: Sand of the Dunes (whether a support
+    can be socketed with it is UNVERIFIED: its ActiveSkills row triggered_sand_disk IsGem false, no PoB group), a
     variant-set skill beside the main. buried.disk_supply's "Sand Scour 3 disks a use from Sand Stance" (poe2db 8 Dec) differs from
     the 1.0 text (a Frenzy Charge): both written; buried.py not changed (FOR its owner). Real PoB POE2T30123 / 30124
     (scratch/mechr4/work p5.py / p6.py): the stat reaches the supported Sand Scour's supportStats and the Break reader
@@ -613,4 +615,23 @@
     once a successful parry. Tests: test_mechr1 test_dual_sword_parry_and_greentusk_reach_every_parry_gate,
     test_dual_sword_parry_sweep_scales_sword_slashs_hit_by_their_multipliers.
   sources: ["builder/search/models.py (parries_made)", "builder/search/assumptions.py (stun_bar_plan, parry_retaliation)", "builder/search/support10.py", "builder/search/mechr1.py (sword_parry_hit)"]
+  status: proposed
+
+- id: model-mechr4-coat-kills
+  title: "1.0 Blood Reave / Sand and Death: Blood-Soaked / Sand-Ingrained from killing Bleeding / Blinded adds, at the build's own kills"
+  kind: model
+  model: coat_kill_gains
+  stats: [apply_coated_in_blood_on_killing_a_bleeding_enemy, apply_coated_in_sand_on_killing_a_blinded_enemy, cannot_cause_bleeding, cannot_inflict_blind]
+  skill: [Blood Reave, Sand and Death]
+  confidence: LOW
+  notes: >-
+    Was 0 "no kills on the lone boss" (an UNDERCOUNT where adds die; the manager 16 Dec 11:09, from GEMR5). Kills a
+    second = packs.kill_stats' KILLS_STAT (the boss preset's killable adds; a lone boss 0, said; a mapping request's
+    packs at the build's own clear). The supported skill can't Bleed / Blind itself, so another source must: another
+    enabled skill that always does (Perforate, Rake, Rapid Assault, Guillotine; Sand Scour, Black Powder Blitz:
+    checked the 1.0 overlay act_*.lua constant stats at 100, 16 Dec) or a build line that Bleeds / Blinds on Hit
+    (partial-chance skills not read: an UNDERCOUNT); none: 0. Coats a second = min(kills, the supported skill's uses)
+    (it taken as the killer, LOW), fed to coat_chances / channel_coat_shares / blood_soaked_share beside their other
+    sources. Test: test_mechr1 test_blood_reave_and_sand_and_death_coats_come_from_killing_affected_adds.
+  sources: ["builder/search/mechr1.py (coat_kill_gains, coat_chances kills=)", "builder/search/assumptions.py (coat_kills)"]
   status: proposed

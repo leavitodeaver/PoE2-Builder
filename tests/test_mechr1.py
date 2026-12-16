@@ -1144,3 +1144,29 @@ def test_sandblast_and_blade_plunge_disks_feed_eroding_sands():
     assert got[0] == pytest.approx(100 * 0.5 / 0.15)
     assert "sandblast_disks" in inspect.getsource(conditions.break_others)
     assert "plunge_disks" in inspect.getsource(assumptions)
+
+
+def test_blood_reave_and_sand_and_death_coats_come_from_killing_affected_adds():
+    sup = {"Blood Reave": ("Sword Slash", 2.0), "Sand and Death": ("Sword Slash", 2.0)}
+    # a lone boss: 0, said
+    b, s, parts = mechr1.coat_kill_gains(sup, {"Sword Slash", "Perforate", "Sand Scour"}, [], 0.0, "lone boss")
+    assert b == s == 0 and all("no killable adds" in p for p in parts)
+    # adds, but nothing else Bleeds / Blinds them (the supports stop the skill's own): 0
+    b, s, parts = mechr1.coat_kill_gains(sup, {"Sword Slash"}, [], 0.5, "adds")
+    assert b == s == 0 and "nothing else" in parts[0]
+    # Perforate Bleeds them, Sand Scour Blinds them: min(kills, the supported skill's uses)
+    b, s, _ = mechr1.coat_kill_gains(sup, {"Sword Slash", "Perforate", "Sand Scour"}, [], 0.5, "adds")
+    assert b == pytest.approx(0.5) and s == pytest.approx(0.5)
+    b, _, _ = mechr1.coat_kill_gains({"Blood Reave": ("Sword Slash", 0.2)}, set(),
+                                     ["10% chance to inflict Bleeding on Hit"], 0.5, "adds")
+    assert b == pytest.approx(0.2)
+    # they feed the per-use coat chances beside the other sources
+    pb, ps, parts = mechr1.coat_chances([], "Sword Slash", 0.0, 0.0, 2.0, 0.0, (0.5, 0.5, ("k",)))
+    assert pb == pytest.approx(0.25) and ps == pytest.approx(0.25) and "k" in parts
+    tb, ts, _ = mechr1.channel_coat_shares([], "Cyclone", 6.0, 0.0, 0.0, 0.0, (0.05, 0.05, ()))
+    assert tb == pytest.approx(0.3) and ts == pytest.approx(0.3)
+
+
+def test_blade_plunge_disks_count_the_other_makers_blades():
+    assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (6.0 + 4.0))
+    assert mechr1.plunge_disks(2.0, 0.0, 4.0)[0] == 0.0
