@@ -6910,12 +6910,13 @@ def reload_code(search: "Search", code: str, facts: dict,
         unrestored = reloaded
         # (AUDIT96's NIT A67-314) only an input the code carried as a PoB Placeholder (at PoB's own default) is the
         # reload's artifact; any other input the code lost is a real difference: named in `mismatched` as "config X"
-        try:
-            placeholders = set(build.call("configPlaceholders").get("names") or ())
+        try:  # (PoB's placeholder values: its defaults; POE2T28107: a name alone is in the list whatever was carried)
+            defaults = build.call("configPlaceholders").get("values") or {}
         except Exception:  # (an older bridge without the call: every lost input named, the cautious reading)
-            placeholders = set()
+            defaults = {}
         now = build.call("getConfig")["input"]
-        lost_real = sorted(k for k, v in config_before.items() if now.get(k) != v and k not in placeholders)
+        lost_real = sorted(k for k, v in config_before.items()
+                           if now.get(k) != v and not (now.get(k) is None and k in defaults and defaults[k] == v))
         restored = restore_config(build, config_before)
         if restored:
             reloaded = build.call("facts", fields=RESULT_FIELDS)

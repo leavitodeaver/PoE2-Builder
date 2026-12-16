@@ -9722,13 +9722,33 @@ end
 -- its natural max level: the Cost & Reservation multiplier (manaMultiplier, %) and a flat Spirit reservation
 -- (spiritReservationFlat; Mysticism I 15). Unknown names are left out.
 function bridge.supportReservation(args)
+	-- (POE2T28108 / POE2T28109) A support gem's own attribute requirement is 0 in PoB (calcLib.getGemStatRequirement
+	-- for a support); the wall is CalcSetup's "Support Gems" requirement: 5 of Str / Dex / Int per socketed support of
+	-- that colour (red / green / blue), counted over every enabled group, as CalcSetup counts them (gem.supportEffect,
+	-- not hidden). reqX here: that total with this support added, for its colour (0 for the others)
+	local count = { 0, 0, 0 }
+	for _, group in pairs(build.skillsTab.socketGroupList or { }) do
+		if group.enabled and group.gemList then
+			for _, gem in pairs(group.gemList) do
+				local effect = gem.supportEffect and gem.supportEffect.grantedEffect
+				if effect and not effect.hidden and count[effect.color or 0] then
+					count[effect.color] = count[effect.color] + 1
+				end
+			end
+		end
+	end
 	local out = { }
 	for _, name in ipairs(args.names or { }) do
 		local gemData = gemByName(name)
 		local effect = gemData and gemData.grantedEffect
 		if effect and effect.support and effect.levels then
 			local level = effect.levels[gemData.naturalMaxLevel or 1] or effect.levels[1] or { }
-			out[name] = { multiplier = level.manaMultiplier or 0, spiritFlat = level.spiritReservationFlat or 0 }
+			local req = { 0, 0, 0 }
+			if count[effect.color or 0] and not effect.hidden then
+				req[effect.color] = (count[effect.color] + 1) * 5
+			end
+			out[name] = { multiplier = level.manaMultiplier or 0, spiritFlat = level.spiritReservationFlat or 0,
+				color = effect.color or 0, reqStr = req[1], reqDex = req[2], reqInt = req[3] }
 		end
 	end
 	return { supports = out }
@@ -9741,11 +9761,18 @@ function bridge.configPlaceholders()
 	local names = { }
 	local set = build.configTab.configSets and build.configTab.configSets[build.configTab.activeConfigSetId]
 	local placeholder = (set and set.placeholder) or build.configTab.placeholder or { }
-	for var in pairs(placeholder) do
+	local values = { }
+	for var, value in pairs(placeholder) do
 		names[#names + 1] = var
+		local kind = type(value)
+		if kind == "string" or kind == "boolean" or kind == "number" then
+			values[var] = value
+		end
 	end
 	table.sort(names)
-	return { names = names }
+	-- (POE2T28107: PoB keeps a placeholder for many inputs whatever the code carried, so a name alone says nothing; the
+	-- reload check compares the lost input's value with PoB's placeholder value, its default)
+	return { names = names, values = values }
 end
 
 -- The boss's own resistances (MECH50; builder/search/bosses.py PRESETS), not PoB's Pinnacle placeholder 50/50/50/0;

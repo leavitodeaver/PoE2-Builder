@@ -549,11 +549,24 @@ LIGHT_FREE_FIRST = os.environ.get("POE2_SEARCH_LIGHT_FREE_FIRST", "1") != "0"
 # (FINALIZE12 round 3 (2); the manager 15 Dec 23:10: "when Spirit is short, try supports that reserve no Spirit first,
 # so the 3 trials don't all hit the same wall") POE2T28105: Cast on Charm Use (10 Spirit reserved, 2 spare) and Tamed
 # Companion's light trials (Boundless Energy I / II, Energy Retention, Biting Frost II: PoB manaMultiplier 15-20) all
-# scored -8.75 at +0.0% DPS (Spirit the likely wall: UNVERIFIED until POE2T28107's per-support trace). In a group whose
-# skill reserves Spirit, the light fill now tries the supports that add no
-# reservation (no Cost & Reservation multiplier, no flat Spirit: bridge.supportReservation) first. It reorders only; a
-# support that adds some is still tried after them. POE2_SEARCH_LIGHT_SPIRIT_AWARE=0: off (before)
+# scored -8.75 at +0.0% DPS. POE2T28108's per-support trace (scratch/finalize12/tools/probe_da.py, real PoB): the -8.75
+# is NOT Spirit. Score 11.7883 -> 3.0383 = -8.75 exactly, with an Int requirement shortfall of 0.05 and Spirit unchanged
+# (2 spare; Cast on Charm Use's reservation stayed 10 with each 15-20 multiplier, why UNVERIFIED); only Mysticism I
+# (flat Spirit 15) hit Spirit there (reserved 10 -> 25, spare 2 -> -13). The Int wall (POE2T28109 + PoB's source): a
+# support gem's own requirement is 0 in PoB; CalcSetup's "Support Gems" requirement is 5 Str / Dex / Int per socketed
+# red / green / blue support over every group (PoB CalcSetup "Support Gems"; the game's own rule not checked here:
+# UNVERIFIED), so a blue support that takes 5 x the blue total past the build's Int grows "Int requirement". So the
+# light fill now tries first the supports that hit neither wall (Gems._reservation_adders): no flat Spirit cost on a
+# Spirit-reserving group, and its colour's support total with it (bridge.supportReservation) within the build's
+# attribute. It reorders only; the others are still tried after them. POE2_SEARCH_LIGHT_SPIRIT_AWARE=0: off (before)
 LIGHT_SPIRIT_AWARE = os.environ.get("POE2_SEARCH_LIGHT_SPIRIT_AWARE", "1") != "0"
+# (FINALIZE12; THE USER via the manager, 15 Dec 23:25: no skill is pure utility, "it still needs a full set of supports":
+# every group ends with every socket filled, never one left empty while any support fits) When none of a socket's
+# LIGHT_SUPPORT_TRIES trials scores no lower, the light fill puts in the best-scoring tried pick that grows no shortfall
+# (a hard limit such as Spirit: such a pick doesn't fit), else the first of the remaining legal supports, in the same
+# order, that grows none (within the fill's window). A socket stays empty only when no legal support fits; its row
+# names the picks put in at a lower score with their numbers. POE2_SEARCH_LIGHT_FULL_SET=0: the score rule alone (before)
+LIGHT_FULL_SET = os.environ.get("POE2_SEARCH_LIGHT_FULL_SET", "1") != "0"
 # (FINALIZE12, A/B POE2T28103: the ON arm's finalize ran 50+ min on one core and was stopped (no result). light_fill's
 # per-group loop re-read the open count after each kept pick; a pick that doesn't take a socket (the group as set holds
 # the same gems: PoB or set_group drops it) left the count as it was, so the same pick was "kept" again without end, with
@@ -1754,7 +1767,10 @@ class Gems:
         group's fill_log entry is carried to its new gems with "light" = the picks. Returns {group index: picks}.
         (FINALIZE12, LIGHT_SUPPORT_MAX_SECONDS' note) A kept pick must take a socket (else it is undone and named:
         "light_stuck"); a group gets at most its open count of picks; past `deadline` no further socket is tried
-        ("light_cut")."""
+        ("light_cut").
+        (LIGHT_FULL_SET's note) When no trial scores no lower, the best tried pick that grows no shortfall goes in
+        anyway, else the first further legal support that grows none ("light_forced": pick -> its score change); a
+        socket stays empty ("light_none") only when no legal support tried fits."""
         build = self.build
         done: dict[int, list[str]] = {}
         if not LIGHT_SUPPORTS:
@@ -1772,9 +1788,11 @@ class Gems:
             if open_ <= 0 or (entry is not None and not entry.get("cut") and not Gems.fill_stale(self, entry)):
                 continue  # (no socket open, or the full fill judged the group as it stands)
             picks: list[str] = []
-            none = False  # (the last socket tried kept nothing: no pick scored no lower)
+            none = False  # (the last socket tried kept nothing: no pick scored no lower / with LIGHT_FULL_SET none fit)
             tried: dict[str, float] = {}
             scores: dict[str, float] = {}  # (FINALIZE12: each trial's score change, for the row's numbers)
+            forced: dict[str, float] = {}  # (LIGHT_FULL_SET: picks put in though they scored lower, their score change)
+            walls: dict[str, list[str]] = {}  # (each tried pick's grown shortfalls: why it didn't fit)
             stuck = None  # (a pick that didn't take a socket)
             cut = False  # (the deadline came first)
             for _ in range(open_):
@@ -1790,23 +1808,54 @@ class Gems:
                     adds = self._reservation_adders(group, options) if LIGHT_SPIRIT_AWARE else set()
                     if LIGHT_FREE_FIRST or adds:  # (FINALIZE12: free before priced, then no added reservation first)
                         options = sorted(options, key=lambda c: (LIGHT_FREE_FIRST and self.gem_cost(c) > 0.0, c in adds))
-                    ranked = self._side_ranked(options, [(0.0, {})] * len(options), LIGHT_SUPPORT_TRIES)
+                    order = self._side_ranked(options, [(0.0, {})] * len(options), len(options))
+                    ranked = order[:LIGHT_SUPPORT_TRIES]
                 else:  # (the main / meta / granted groups' what-ifs rank: one batch)
                     scored = build.gem_deltas([{"group": index, "slot": len(names) + 1, "gem": c} for c in options])
-                    ranked = [c for _, c in sorted(zip((s for s, _ in scored), options),
-                                                   key=lambda x: -x[0])][:LIGHT_SUPPORT_TRIES]
+                    order = [c for _, c in sorted(zip((s for s, _ in scored), options), key=lambda x: -x[0])]
+                    ranked = order[:LIGHT_SUPPORT_TRIES]
                 before, snap, shorts = build.score, build.snapshot(), self._shorts()
                 dps_before = build.objective.dps(build.stats)
                 kept = None
+                fits: list[tuple[float, str]] = []  # (FINALIZE12, LIGHT_FULL_SET: the tried picks that grow no shortfall)
+
+                def grows(c: str) -> bool:  # (and records which shortfalls the pick grew, for the row)
+                    grown = sorted(k for k, v in self._shorts().items() if v > shorts.get(k, 0.0) + 1e-9)
+                    if grown:
+                        walls[c] = grown
+                    return bool(grown)
+
                 for c in ranked:
                     self.commit(index, names + [c], group)
                     tried[c] = (round(build.objective.dps(build.stats) / dps_before - 1, 4) if dps_before > 0 else 0.0)
                     scores[c] = round(build.score - before, 6)
-                    if build.score >= before - EPSILON and not any(
-                            v > shorts.get(k, 0.0) + 1e-9 for k, v in self._shorts().items()):
-                        kept = c
-                        break
+                    if not grows(c):
+                        if build.score >= before - EPSILON:
+                            kept = c
+                            break
+                        fits.append((build.score, c))
                     build.restore(snap)
+                if kept is None and LIGHT_FULL_SET:
+                    # (THE USER via the manager, 15 Dec 23:25: "it still needs a full set of supports": never leave a
+                    # socket empty while any support fits) the best tried pick that grows no shortfall, else the first
+                    # of the rest, in the same order, that grows none
+                    if not fits:
+                        for c in order[len(ranked):]:
+                            if deadline is not None and clock.now() > deadline:
+                                break
+                            self.commit(index, names + [c], group)
+                            tried[c] = (round(build.objective.dps(build.stats) / dps_before - 1, 4)
+                                        if dps_before > 0 else 0.0)
+                            scores[c] = round(build.score - before, 6)
+                            fitted = not grows(c)
+                            build.restore(snap)
+                            if fitted:
+                                fits.append((before + scores[c], c))
+                                break
+                    if fits:
+                        kept = max(fits, key=lambda x: x[0])[1]  # (a tie: the earlier in the order)
+                        self.commit(index, names + [kept], group)
+                        forced[kept] = scores[kept]
                 if kept is None:
                     none = True
                     break
@@ -1822,7 +1871,8 @@ class Gems:
                 self.checkpoint()
             new = dict(entry) if entry is not None else {"kind": kind, "tried": {}, "spirit": [], "dropped": {},
                                                           "cut": True, "untried": []}
-            new.update(light=picks, light_tried=tried, light_scores=scores, stamp=Gems.fill_stamp(self))
+            new.update(light=picks, light_tried=tried, light_scores=scores, light_forced=forced, light_walls=walls,
+                       stamp=Gems.fill_stamp(self))
             if none:
                 new["light_none"] = True  # (no pick scored no lower: said in open_sockets)
             if stuck is not None:
@@ -1837,8 +1887,11 @@ class Gems:
                 unfinished.note(self, "supports", f"{names[0]}'s group", len(picks), len(picks) + open_, "sockets", (
                     "the full support fill's time ran out before this group; the light fill put in "
                     + ", ".join(f"{p} ({tried.get(p, 0.0):+.1%} DPS on its real trial)" for p in picks)
-                    + ", each the top of a cheap ranking, kept because the build scored no lower; a full fill may do "
-                    "better"))
+                    + ", each the top of a cheap ranking, kept because the build scored no lower"
+                    + ("" if not forced else "; " + ", ".join(
+                        f"{p} went in though the score fell {-v:.4g}" for p, v in forced.items())
+                       + " (every group ends with every socket filled while a support fits: THE USER, 15 Dec)")
+                    + "; a full fill may do better"))
         return done
 
     def _fill_sockets(self, index: int, meta: bool, kind: str, entry: dict, deadline: float) -> bool:
@@ -2041,13 +2094,25 @@ class Gems:
         """(FINALIZE12 round 3 (2), LIGHT_SPIRIT_AWARE) For a group whose skill reserves Spirit, the options that would
         add to its reservation (a Cost & Reservation multiplier or a flat Spirit cost: bridge.supportReservation); an
         empty set for a group that reserves none, or when PoB can't say."""
-        if not any(float(x.get("spiritReserved") or 0) > 0 for x in group.get("skills") or ()):
-            return set()
+        # (POE2T28108, the per-support trace on POE2T28105's build: Boundless Energy I / Biting Frost II / Energy
+        # Retention left Spirit at 2 spare and the reservation as it was (Cast on Charm Use 10, Tamed Companion 43: a
+        # Cost & Reservation multiplier didn't move it); their -8.75 was an "Int requirement" shortfall (0.05): Int
+        # supports past the build's Int. Only Mysticism I's flat 15 Spirit hit Spirit (2 -> -13). So the walls are a flat
+        # Spirit cost on a reserving group, and PoB's "Support Gems" requirement (5 per socketed support of the
+        # colour, this one added: bridge.supportReservation's reqStr / reqDex / reqInt) above the build's attribute)
         try:
             costs = self.build.call("supportReservation", names=list(options)).get("supports") or {}
+            have = self.build.call("stats", fields=["Str", "Dex", "Int"])
         except Exception:  # noqa: BLE001 (an older bridge, or a stand-in: no reordering)
             return set()
-        return {c for c, v in costs.items() if float(v.get("multiplier") or 0) > 0 or float(v.get("spiritFlat") or 0) > 0}
+        reserving = any(float(x.get("spiritReserved") or 0) > 0 for x in group.get("skills") or ())
+        walls = set()
+        for c, v in costs.items():
+            if reserving and float(v.get("spiritFlat") or 0) > 0:
+                walls.add(c)
+            elif any(float(v.get("req" + a) or 0) > float(have.get(a) or 0) for a in ("Str", "Dex", "Int")):
+                walls.add(c)
+        return walls
 
     def _side_ranked(self, options: list[str], scored: list[tuple[float, dict]], trials: int) -> list[str]:
         """(SEARCH40; SIDE_FILL_SWITCH) A side group's real trials: its what-ifs mostly read 0 (probe POE2T7507 on 2b75d:
@@ -2240,20 +2305,28 @@ class Gems:
                         end = (f"its pick {entry['light_stuck']} didn't take a socket when set in the group (undone), "
                                "so the light fill stopped there")
                     elif entry.get("light_cut"):
-                        end = f"its {LIGHT_SUPPORT_MAX_SECONDS:.0f} s cap ran out before this socket"
+                        end = "its time window ran out before this socket"
                     elif entry.get("light_none") or not entry["light"]:
                         scores = entry.get("light_scores") or {}
-                        end = ("found no further support that scores no lower than empty"
+                        walls = entry.get("light_walls") or {}
+                        end = (("found no further support that fits: each one tried grows a shortfall"
+                                if LIGHT_FULL_SET else "found no further support that scores no lower than empty")
                                + (": tried " + ", ".join(
                                    f"{n} {v:+.1%} DPS" + (f" (score {scores[n]:+.4f}"
                                                           + (f", it costs {self.gem_cost(n):.2f} divine" if
-                                                             self.gem_cost(n) > 0 else "") + ")" if n in scores else "")
+                                                             self.gem_cost(n) > 0 else "")
+                                                          + (f", short of {', '.join(walls[n])}" if n in walls else "")
+                                                          + ")" if n in scores else "")
                                    for n, v in light_tried) if light_tried else ""))
                     else:
                         end = "found no legal support left to try"
                     reasons.append("the full fill's time ran out; the light fill (one ranking and up to "
                                    f"{LIGHT_SUPPORT_TRIES} real trials a socket) "
-                                   + (f"put in {', '.join(entry['light'])} and " if entry["light"] else "") + end)
+                                   + (f"put in {', '.join(entry['light'])} and " if entry["light"] else "")
+                                   + ("".join(f"(it put in {n} though the score fell {-v:.4g}: no pick scored no lower, "
+                                              "and a socket stays filled while a support fits) "
+                                              for n, v in (entry.get("light_forced") or {}).items()))
+                                   + end)
                 elif entry["cut"]:
                     reasons.append("the fill's time ran out: not tried "  # (FINALIZE9: its window scales now)
                                    + "; ".join(x for x in (
