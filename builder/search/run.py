@@ -1863,6 +1863,10 @@ class Run:
         if recalc_failed_row(failed):
             self.notes.append(recalc_failed_row(failed))
         self.notes += assumption_notes(final.get("assumptions") or [])
+        from builder.data import quest_nodes  # (QUEST1; THE USER 14 Dec, "Offer them, labelled")
+
+        if (quest_note := quest_nodes.note(final.get("ascendancy_nodes") or [])) and quest_note not in self.notes:
+            self.notes.append(quest_note)
         if reasons:
             # Said plainly, before anything else: no build met every requirement
             self.notes.insert(0, f"No build that meets every requirement was found in this search; this is the closest "

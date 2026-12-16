@@ -1630,7 +1630,9 @@ function ascendancyNodesLine(result) {
   const chosen = {};
   for (const n of nodes) if (n.option_of) (chosen[n.option_of] ??= []).push(n.name);
   const parentTaken = new Set(nodes.filter((n) => chosen[n.name]).map((n) => n.name));
-  const named = nodes.filter((n) => n.virtual || n.type === "Notable" || n.type === "Keystone" || chosen[n.name]
+  // (QUEST1; THE USER 14 Dec, "Offer them, labelled") a passive the game hides until a quest is done (n.quest: its
+  // label) is always named, small or not, with "needs a quest" beside it and the quest in its hover title
+  const named = nodes.filter((n) => n.virtual || n.quest || n.type === "Notable" || n.type === "Keystone" || chosen[n.name]
     || (n.option_of && !parentTaken.has(n.option_of)));
   const small = nodes.filter((n) => !named.includes(n) && !(n.option_of && parentTaken.has(n.option_of))).length;
   const parts = [];
@@ -1639,6 +1641,7 @@ function ascendancyNodesLine(result) {
     parts.push(n.virtual ? el("span", { class: "asc-node preview", title: options?.preview_note || "*1.0 preview" }, `${n.name}*`)
       : el("span", { class: "asc-node" }, tipThing("passives", n.name)));
     for (const option of chosen[n.name] || []) parts.push(" (", el("span", { class: "asc-node asc-option" }, tipThing("passives", option)), ")");
+    if (n.quest) parts.push(" ", el("span", { class: "asc-node asc-quest", title: n.quest }, "(needs a quest: " + n.quest.replace(/^.*?: needs the quest /, "").replace(/ first$/, "") + ")"));
   });
   if (small) parts.push(`${named.length ? " · " : ""}${small} small passive${small === 1 ? "" : "s"}`);
   return el("div", { class: "hero-ascendancy" }, el("strong", {}, `${result.summary.ascendClassName || "Ascendancy"}: `), ...parts);

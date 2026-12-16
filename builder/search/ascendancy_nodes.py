@@ -15,10 +15,16 @@ def names(build: Any, facts: dict) -> list[dict]:
     asc = getattr(build, "virtual_ascendancy", None)
     if asc:
         return [{"name": n, "type": "Notable", "virtual": True} for n in _virtual(build, asc)]
+    from builder.data import quest_nodes
+
     out = []
     for p in facts.get("passives") or []:
         if p.get("ascendancy") and p.get("type") != "AscendClassStart" and p.get("name"):
-            out.append({"name": p["name"], "type": p.get("type") or "Normal", "virtual": False})
+            entry = {"name": p["name"], "type": p.get("type") or "Normal", "virtual": False}
+            # (QUEST1; THE USER 14 Dec, "Offer them, labelled") a node the game hides until a quest is done says so
+            if (lock := quest_nodes.lock_for(p.get("id"), p["name"], p["ascendancy"])) is not None:
+                entry.update(ascendancy=p["ascendancy"], quest=quest_nodes.label(lock))
+            out.append(entry)
     return out
 
 
