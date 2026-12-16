@@ -52,6 +52,10 @@ def test_the_hand_wrap_lines_become_modifiers():
     assert {(m["name"], m.get("condition")) for m in mods} == {("ImpaleChance", "CriticalStrike"),
                                                              (models.IMPALE_NO_CRIT_FLAG, None)}
     assert models.impale_mods(["10% increased Damage"]) == []
+    # (PARSE10) the 1.0 wording on Dreadfist
+    assert [(m["name"], m.get("condition")) for m in models.impale_mods(["Critical Hits Impale"])] == [
+        ("ImpaleChance", "CriticalStrike")]
+    assert models.impale_mods(["Critical Hits Impale 3 times"]) == []  # (the counted form: not this reader)
 
 
 def test_a_spells_impales_are_extracted_by_an_attack_beside_it():

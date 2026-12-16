@@ -28995,7 +28995,9 @@ IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEf
                  "MainHand.PhysicalCritAverage", "MainHand.AverageHit", "Speed", "LedgerImpaleNoExtractGem",
                  "LedgerImpaleExtractEach",  # (R10 MODEL10: Impales an Extracting hit takes, 1.0 Surpassing)
                  "LedgerImpaleCountNotes"]  # (R10 MODEL24, A67-256: the 1.0.0 patch notes' count, the row)
-IMPALE_ON_CRIT = re.compile(r"^Critical Hits inflict Impale$", re.I)
+# (PARSE10, an UNDERCOUNT) 1.0 words Dreadfist's line "Critical Hits Impale" (the 27404403 overlay's Uniques/gloves.lua
+# 29; same mod UniqueImpaleOnCriticalHit1); only the 0.5 wording matched, so a 1.0 Dreadfist read no crit Impale
+IMPALE_ON_CRIT = re.compile(r"^Critical Hits (?:inflict )?Impale$", re.I)
 IMPALE_NO_CRIT_EXTRACT = re.compile(r"^Critical Hits cannot Extract Impale$", re.I)
 IMPALE_NO_CRIT_FLAG = "LedgerImpaleNoCritExtract"
 # (the gems that Impale, from the carriers above: a build without one of them or a line naming Impale skips the other
