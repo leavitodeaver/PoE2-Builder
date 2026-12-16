@@ -12539,6 +12539,24 @@ class Assumptions:
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
                 "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window))
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
+        if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on():
+            # (MECHR4: Blade Plunge's Sand Disks from its Sand Stance uses, for Eroding Sands in conditions, a round
+            # behind; the share from the stance model's own reads, as the STANCE_VARIANTS block above)
+            from builder.preview import buried as mr4bp_buried
+
+            mr4bp_u = number(models.at_main_share(stats).get("Speed"))
+            mr4bp_enter = {n: mr4bp_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS}
+            mr4bp_r = r10_models10.readied_share(main.name, mr4bp_u, mr4bp_enter)[0]
+            mr4bp_st = {}
+            for mr4bp_name in r10_models10.STANCE_ENTERS:
+                mr4bp_uses, mr4bp_h = mr4bp_enter.get(mr4bp_name, (0.0, ""))
+                if mr4bp_uses > 0:
+                    mr4bp_st[mr4bp_name] = (mr4bp_uses, conditions_mod.charges_reaching(build, "Frenzy", mr4bp_name)[0],
+                                            mr4bp_h)
+            mr4bp_sand, mr4bp_blood, _ = r10_models10.stance_entries(mr4bp_st)
+            mr4bp_shares = mechr1.stance_shares(mr4bp_r, mr4bp_u, mr4bp_blood, mr4bp_sand,
+                                                both=mechr1.both_entries(mr4bp_st))
+            build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"]), main.name)
         if main is not None and group and main.name in mechr1.FRENZY_VARIANTS and rules10.on():
             # (MECHR4: Sand Scour's Sand Disks set only on its uses that Consume a Frenzy Charge, mechr1.FRENZY_VARIANTS)
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))

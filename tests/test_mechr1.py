@@ -1126,3 +1126,21 @@ def test_dual_sword_parry_sweep_scales_sword_slashs_hit_by_their_multipliers():
     assert mechr1.sword_parry_hit(1000.0, 99)[0] == pytest.approx(1000 * 2.64 / 8.28)  # (capped at the table's 40)
     src = inspect.getsource(assumptions.parry_retaliation)
     assert "sword_parry_hit" in src and "SWORD_PARRY_KEY" in src
+
+
+def test_sandblast_and_blade_plunge_disks_feed_eroding_sands():
+    import inspect
+
+    from builder.search import assumptions, conditions
+
+    # Sandblast's disk on you: up min(1, uses x 10 s), a hit every 0.15 s
+    assert mechr1.sandblast_disks(0.05)[0] == pytest.approx(0.5 / 0.15)
+    assert mechr1.sandblast_disks(1.0)[0] == pytest.approx(1 / 0.15)
+    assert mechr1.sandblast_disks(0.0)[0] == 0.0
+    # Blade Plunge: 3 disks (one a Buried Blade) a use from Sand Stance
+    assert mechr1.plunge_disks(2.0, 0.25)[0] == pytest.approx(1.5)
+    line = conditions.BREAK_STATS[mechr1.ERODING_STAT].format("100")
+    got = conditions._armour_break_source(line, {"Speed": 1.0, "_sand_disks": mechr1.sandblast_disks(0.05)})
+    assert got[0] == pytest.approx(100 * 0.5 / 0.15)
+    assert "sandblast_disks" in inspect.getsource(conditions.break_others)
+    assert "plunge_disks" in inspect.getsource(assumptions)

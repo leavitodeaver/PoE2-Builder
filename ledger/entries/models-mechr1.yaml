@@ -561,8 +561,10 @@
     main or beside it, break_others' frenzy=), the Sand Stance variant sets 1 a Sand (or Blood-and-Sand) use (Sword
     Slash, Perforate), Cyclone / Arctic Cyclone one every 0.333 s of their Sand-Enhanced time (the stance model's shares,
     build.sand_disks, a round behind). ONE hit a disk on the boss (LOW; a disk hits every 0.15 s for 0.4-1.4 s: up to
-    3-9, how many land UNVERIFIED, named). Not read: Blade Plunge's / Sandblast's disks, Sand of the Dunes, a variant-set
-    skill beside the main. buried.disk_supply's "Sand Scour 3 disks a use from Sand Stance" (poe2db 8 Dec) differs from
+    3-9, how many land UNVERIFIED, named). (MECHR4 row 5) Sandblast: its disk on you hits every 0.15 s while up, up =
+    min(1, its uses x 10 s) (LOW: you at the boss); Blade Plunge: a disk at each of its 3 Buried Blades a Sand Stance use
+    (the stance model's share, a round behind; the other makers' Blades not counted). Not read: Sand of the Dunes, a
+    variant-set skill beside the main. buried.disk_supply's "Sand Scour 3 disks a use from Sand Stance" (poe2db 8 Dec) differs from
     the 1.0 text (a Frenzy Charge): both written; buried.py not changed (FOR its owner). Real PoB POE2T30123 / 30124
     (scratch/mechr4/work p5.py / p6.py): the stat reaches the supported Sand Scour's supportStats and the Break reader
     (1.09 disks/s at a probe-forced 1 Frenzy/s), but PoB gives it at the support's own level 1 (Tier 1, one gem level):

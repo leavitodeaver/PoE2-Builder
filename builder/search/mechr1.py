@@ -1380,3 +1380,38 @@ def sword_parry_hit(slash_hit: float, level: float) -> tuple[float, str]:
     hit = max(float(slash_hit or 0.0), 0.0) * ratio
     return hit, (f"the dual-sword Parry's sweep: Sword Slash's {float(slash_hit or 0):,.0f} average hit x "
                  f"{SWORD_PARRY_MULT[lv]:.0%} / {SWORD_SLASH_MULT[lv]:.0%} (their level {lv + 1} multipliers, LOW)")
+
+
+# --- Sandblast's and Blade Plunge's Sand Disks for Eroding Sands (MECHR4, the manager 16 Dec 10:51; UNDER before) -----
+# - Sandblast (1.0 ActiveSkills sandblast: "When you have maximum Glory, whip up a deadly Sand Disk that remains centred
+#   on you for a duration, dealing damage to nearby enemies at an interval. Creating additional Sand Disks while the disk
+#   is attached to you extends its duration"; its Sand Disk set: base_skill_effect_duration 10000, a hit every
+#   sand_disk_hit_frequency_ms 150, radius 3 m): the disk is on you, so on a boss you stand at, it hits every 0.15 s
+#   while up: up = min(1, its uses a second x 10 s) (a new disk extends the one up), hits a second = up / 0.15 (LOW: you
+#   at the boss, within 3 m; the extension cap and Skill Effect Duration not read). Its uses are the build's Glory-gated
+#   rate (PoB's / the press rate the caller reads).
+# - Blade Plunge (blade_plunge: "Using this Skill from ... Sand Stance creates ... sand disks around the Buried Blades,
+#   damaging nearby enemies for as long as you hold the Skill"; its Sand Disks set: 1 a Blade, sand_disks_do_not_move,
+#   a hit every 0.15 s): a disk at each of its own Buried Blades (buried.PLUNGE_BLADES, 3 a plunge) on a use from Sand
+#   Stance, ONE hit a disk on the boss (LOW, as the others; while held a disk at the boss hits every 0.15 s: named), the
+#   other makers' Blades not counted (an UNDERCOUNT, named).
+SANDBLAST = "Sandblast"
+SANDBLAST_SECONDS = 10.0
+BLADE_PLUNGE = "Blade Plunge"
+PLUNGE_DISKS = 3.0
+
+
+def sandblast_disks(uses: float) -> tuple[float, float, str]:
+    """(Sand Disk hits a second on the boss, 1, how) of Sandblast's disk on you (see above)."""
+    u = max(float(uses or 0.0), 0.0)
+    up = min(1.0, u * SANDBLAST_SECONDS)
+    return up / DISK_HIT_S, 1.0, (f"Sandblast's disk on you {up:.0%} of the fight ({u:.3f} uses/s x 10 s), a hit every "
+                                  f"0.15 s on the boss you stand at (LOW)")
+
+
+def plunge_disks(uses: float, sand: float) -> tuple[float, float, str]:
+    """(disks a second, max hits, how) of Blade Plunge's Sand Stance uses (`sand` their share of its uses)."""
+    rate = PLUNGE_DISKS * max(float(uses or 0.0), 0.0) * min(max(float(sand or 0.0), 0.0), 1.0)
+    return rate, 1.0, (f"Blade Plunge: a disk at each of its {PLUNGE_DISKS:g} Buried Blades on a use from Sand Stance "
+                       f"({sand:.0%} of its {float(uses or 0):.2f} uses/s; one hit a disk, LOW; the other makers' "
+                       f"Blades not counted)")

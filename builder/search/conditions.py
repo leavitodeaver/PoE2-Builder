@@ -11002,6 +11002,10 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
             from builder.search import mechr1 as eroding_mechr1
 
             side["_sand_disks"] = eroding_mechr1.frenzy_disks(names[index][0], uses, *frenzy[names[index][0]])
+        elif names[index][0] == "Sandblast":  # (MECHR4: its disk on you, at its uses)
+            from builder.search import mechr1 as eroding_mechr1
+
+            side["_sand_disks"] = eroding_mechr1.sandblast_disks(uses)
         if (own := number(row.get("speed"))) > 0:  # (its Poison as PoB scores it at its own speed, to its use rate)
             side["PoisonDPS"] = number(row.get("PoisonDPS")) * min(uses / own, 1.0)
             side["IgniteDPS"] = number(row.get("IgniteDPS")) * min(uses / own, 1.0)  # (R10 MECHAB1: Molten Blast's)
@@ -19484,7 +19488,10 @@ class Conditions:
                     armour_stats["_sand_disks"] = eroding_mechr1.frenzy_disks(
                         self.main_skill, number(eroding_uses.get("Speed")),
                         *charges_reaching(self.build, "Frenzy", self.main_skill))
-                else:  # (a Sand Stance variant set's disks: the stance model's, a round behind; none yet: 0)
+                elif self.main_skill == eroding_mechr1.SANDBLAST:  # (MECHR4: its disk on you, at its uses)
+                    eroding_uses = models.at_main_share(models.at_paid_share(self.build, stats), per_use=False)
+                    armour_stats["_sand_disks"] = eroding_mechr1.sandblast_disks(number(eroding_uses.get("Speed")))
+                else:  # (a Sand Stance variant set's / Blade Plunge's disks: the stance model's, a round behind)
                     eroding_got = getattr(self.build, "sand_disks", None) or ()
                     armour_stats["_sand_disks"] = (eroding_got[:3] if len(eroding_got) > 3
                                                    and eroding_got[3] == self.main_skill else
