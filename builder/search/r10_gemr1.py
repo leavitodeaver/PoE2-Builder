@@ -798,3 +798,38 @@ def dark_torture_for(build, main, stats: dict, ambush_notes: list[dict],
                         "RE-CHECK at 1.0); row: the cost expends none, +0.0%. Engulf's Remnants and other Darkness "
                         "sources aren't counted (an UNDERCOUNT)"),
               "play": f"Keep Darkness coming ({sources}); each {main.name} that finds 30 Darkness Ambushes"}])
+
+
+# Hyrri's Draw (1.0 support; the overlay game-27404403 sup_dex.lua SupportHyrrisDrawPlayer): +2 projectiles and 20% less
+# skill speed (both mapped by PoB: number_of_additional_projectiles, the gem's own statMap), and "Supported Skills have
+# 20% less Projectile speed" (support_multiple_arrows_projectile_speed_+%_final -20), which PoB maps nowhere (checked:
+# the gem's statMap, vendor SkillStatMap.lua / Modules and the overlay grep support_multiple_arrows_projectile_speed: only
+# the gem's constantStats), so its ProjectileSpeedMod read too fast for every reader of it (Rain of Arrows' landing
+# rate, models' rain_landing; PoB's own speed-to-damage lines; MECHB61's travel readers): an OVERCOUNT where those
+# apply. Model: the stat as PoB's ProjectileSpeed MORE on each supported skill, from its own supportStats (the value
+# the game data gives; no rate involved).
+HYRRI_STAT = "support_multiple_arrows_projectile_speed_+%_final"
+HYRRI_ENTRY = "model-gemr2-hyrris-draw"
+
+
+def hyrri_for(build, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: Hyrri's Draw's 20% less Projectile speed on each skill it supports (see above)."""
+    from builder.search import models
+    if not rules10.on() or HYRRI_ENTRY in forbidden:
+        return [], []
+    try:
+        rows = build.call("activeSkills", supportStats=[HYRRI_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return [], []
+    mods, notes = [], []
+    for r in rows or []:
+        value = number((r.get("supportStats") or {}).get(HYRRI_STAT))
+        if r.get("disabled") or not value or r.get("group") is None:
+            continue
+        mods += models.in_group([models.raw_mod("ProjectileSpeed", "MORE", value, r["name"], tag=HYRRI_ENTRY)],
+                                r["group"], {r["name"]})
+        notes.append({"label": f"{r['name']}: Hyrri's Draw's Projectile speed*", "value": f"{value:+g}% more",
+                      "entry": HYRRI_ENTRY, "confidence": "HIGH",
+                      "basis": f"Hyrri's Draw: \"{abs(value):g}% less Projectile speed\" (game data), which PoB doesn't map"})
+    return mods, notes

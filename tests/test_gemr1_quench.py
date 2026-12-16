@@ -335,3 +335,14 @@ def test_dark_torture_share_and_more():
     # more Darkness than uses: every use; none: 0
     assert r10_gemr1.dark_torture_10(uses=0.05, gain=3.0, consume=1.0)[0] == 1.0
     assert r10_gemr1.dark_torture_10(uses=2.0, gain=0.0, consume=1.0) == (0.0, 0.0)
+
+
+def test_hyrri_projectile_speed_line(monkeypatch):
+    # (R10 GEMR2) Hyrri's Draw: its 20% less Projectile speed as PoB's ProjectileSpeed MORE on each supported skill
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    rows = {"skills": [{"name": "Lightning Arrow", "group": 3, "supportStats": {r10_gemr1.HYRRI_STAT: -20}},
+                       {"name": "Rain of Arrows", "group": 4, "supportStats": {}}]}
+    build = SimpleNamespace(call=lambda *a, **k: rows)
+    mods, notes = r10_gemr1.hyrri_for(build)
+    assert len(mods) == 1 and mods[0]["value"] == -20 and mods[0]["group"] == 3
+    assert mods[0]["name"] == "ProjectileSpeed" and mods[0]["type"] == "MORE" and mods[0]["skill"] == "Lightning Arrow"

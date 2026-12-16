@@ -12717,6 +12717,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr1_sf_mods, hand_notes + gemr1_sf_notes
         gemr1_vl_mods, gemr1_vl_notes = r10_gemr1.viridi_for(self, main, forbidden)  # (R10 GEMR1: Viridi's Lead)
         hand_mods, hand_notes = hand_mods + gemr1_vl_mods, hand_notes + gemr1_vl_notes
+        gemr2_hy_mods, gemr2_hy_notes = r10_gemr1.hyrri_for(build, forbidden)  # (R10 GEMR2: Hyrri's Draw's speed)
+        hand_mods, hand_notes = hand_mods + gemr2_hy_mods, hand_notes + gemr2_hy_notes
         gemr1_be_mods, gemr1_be_notes, gemr1_be_groups = r10_gemr1.blade_eruption_for(  # (R10 GEMR1: Blade Eruption)
             self, main, stats, forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_be_mods, hand_notes + gemr1_be_notes
