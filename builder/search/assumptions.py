@@ -8759,6 +8759,9 @@ class Assumptions:
         self.cooldown_fallback: set[str] = set()  # triggered main skills PoB gave no rate
         self.extra_groups: dict[int, int | None] = {}  # groups whose triggered skills count through Full DPS
         self.stat_sets: dict[int, int] = {}  # stat sets chosen for them
+        # (PARSE10) groups apply() switched INTO Full DPS itself: {index: its gems' names}, so it switches them back out
+        # once no model wants them (Assumptions.full_signature's note)
+        self.full_set: dict[int, tuple] = {}
         # (MECHB51, Spectre step 3) Spectre / Tamed Companion choices: {group index: (key, id, skill, note)}, the ids the
         # tool chose, the shortlist per (kind, The Natural Order), the notes of the last choose_monsters(), and whether a
         # monster gem was seen (so a removed one's monster is taken off PoB's lists)
@@ -28637,10 +28640,13 @@ class Assumptions:
                 continue
             stat_set = wanted[index]
             if not group["fullDPS"] or (stat_set is not None and self.stat_sets.get(index) != stat_set):
+                if not group["fullDPS"]:
+                    self.__dict__.setdefault("full_set", {})[index] = self.full_signature(group)
                 build.set_group(index=index, fullDPS=True, **({"statSet": stat_set} if stat_set else {}))
                 if stat_set:
                     self.stat_sets[index] = stat_set
                 flagged = True
+        flagged = self.unset_unwanted_full(wanted) or flagged
         extra = bool(self.extra_groups)
         switched = build.objective.extra != extra
         build.objective.extra = extra
@@ -28786,6 +28792,40 @@ class Assumptions:
             build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
             self.cap_pass = (main, feeders, found, new_notes)
             old_notes = new_notes
+
+    @staticmethod
+    def full_signature(group: dict) -> tuple:
+        """A group's gems' names: the check that an index apply() flagged still holds the same group."""
+        return tuple(str(g.get("name")) for g in group.get("gems") or [])
+
+    def unset_unwanted_full(self, wanted: dict) -> bool:
+        """(PARSE10; a stale Full DPS flag, an OVERCOUNT risk) apply() switches groups INTO Full DPS for the models'
+        triggered damage (extra_groups) but never switched them back out, so a group no model wanted any more (its
+        trigger line taken off, its feeding item swapped) kept counting PoB's whole entry under a Full DPS objective
+        (objective.dps reads FullDPS less only the on-death entries), unscaled. Gem groups always did; since
+        bridge.equip keeps a re-equipped item's granted groups' settings (c95777c6f), an item-granted group does too
+        (before, a re-equip dropped the flag by accident on about every other equip). Here a group apply() itself
+        flagged (full_set) and no model wants now is switched back out; never the main group, never a group whose gems
+        changed at that index (another group took the index: left alone), never a flag the loaded build set. True if
+        one was switched."""
+        if not getattr(self, "full_set", None):
+            return False
+        main = self.build.main_group() if hasattr(self.build, "main_group") else None
+        main_index = main["index"] if main else None
+        by_index = {g["index"]: g for g in self.build.groups()}
+        switched = False
+        for index, signature in list(self.full_set.items()):
+            group = by_index.get(index)
+            if group is None or self.full_signature(group) != signature:
+                del self.full_set[index]  # (the group is gone or another took its index: not ours to switch)
+                continue
+            if index in wanted or index == main_index:
+                continue
+            del self.full_set[index]
+            if group.get("fullDPS"):
+                self.build.set_group(index=index, fullDPS=False)
+                switched = True
+        return switched
 
     def reinstall(self) -> None:
         """After a build was (re)loaded, which drops engine-side assumptions (and may not keep a

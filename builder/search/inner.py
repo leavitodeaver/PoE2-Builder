@@ -2073,7 +2073,7 @@ class Search:
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
                     "main_cost_cut", "main_cost_cut_of")
-    ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
+    ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "full_set", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
     def _scoring_state(self) -> dict:
