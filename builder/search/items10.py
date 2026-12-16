@@ -1373,14 +1373,33 @@ def base_10(base: dict, pob10: bool | None = None) -> dict:
             text = _ledger_standins_10(base["implicit"])
             if text != base["implicit"]:
                 base = {**base, "implicit": text}
-        return shield_base_10(base)
+        return shield_base_10(live_implicit_10(base))
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
         weapon = dict(base["weapon"])
         if full_weapon_row_10(over):
             weapon = {k: (0 if _DAMAGE_KEY.match(k) else v) for k, v in weapon.items()}
         base = {**base, "weapon": {**weapon, **over}}
-    return shield_base_10(implicit_10(base))
+    return shield_base_10(live_implicit_10(implicit_10(base)))
+
+
+# (ITEMS21) Bases whose drop implicit the live game shows other than PoB's 1.0 base row: name -> (PoB's, live). PoB's
+# 1.0 Bases/sword.lua writes itemBases["Montante"] TWICE (line 411: "(15-20)% increased Area of Effect for Attacks";
+# line 451: "Bejewelled"), the second overwriting the first; the game has two Montante rows too (27404403 BaseItemTypes
+# FourTwoHandSword13, Implicit_Mods SwordImplicitAttackAreaOfEffect1, and FourTwoHandSword17, the Bejewelled one). Live
+# (trade 16 Dec ~10:54, scratch/items21/trade22.json): 10,000 non-unique Montantes listed, the 4 cheapest fetched all
+# carry "(15-19)% increased Area of Effect for Attacks" and no jewel socket. So a dropped (rare) Montante is the AoE one:
+# with "Bejewelled" it lost its AoE line (an UNDERCOUNT) and, from rares.bejewelled_sockets, took a jewel socket in place
+# of its two rune sockets (OVER / UNDER). Which item uses the Bejewelled Montante row: UNVERIFIED (no unique seen).
+LIVE_IMPLICITS_10 = {"Montante": ("Bejewelled", "(15-20)% increased Area of Effect for Attacks")}
+
+
+def live_implicit_10(base: dict) -> dict:
+    """(ITEMS21) LIVE_IMPLICITS_10's correction of a base's implicit under the 1.0 rules; others as they are."""
+    fix = LIVE_IMPLICITS_10.get(base.get("name")) if rules10.on() else None
+    if fix is None or (base.get("implicit") or "") != fix[0]:
+        return base
+    return {**base, "implicit": fix[1]}
 
 
 # (R10 ITEMS1) 1.0's unique reworks whose new text the notes give line by line: under 1.0 GameData.uniques carries the

@@ -68,7 +68,7 @@ def _base(name: str, rules: str) -> dict:
             os.environ["POE2_RULES"] = before
 
 
-@pytest.mark.parametrize("name", ["Twilight Longsword", "Ornate Longsword", "Montante", "Primordial Blade"])
+@pytest.mark.parametrize("name", ["Twilight Longsword", "Ornate Longsword", "Primordial Blade"])
 def test_a_bejewelled_base_has_a_jewel_socket_and_no_rune_socket(name, monkeypatch):
     from builder.search.rares import bejewelled_sockets, rare_text, socket_count
 
@@ -90,3 +90,18 @@ def test_other_two_handers_keep_their_rune_sockets(monkeypatch):
     assert bejewelled_sockets(base) == 0 and socket_count(base, False) == base["socketLimit"] - 2
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert bejewelled_sockets({"implicit": "Bejewelled"}) == 0  # (0.5: unchanged)
+
+
+def test_a_dropped_montante_is_the_area_one_not_bejewelled(monkeypatch):
+    """PoB's 1.0 sword.lua writes itemBases["Montante"] twice (AoE, then Bejewelled, which wins); live non-unique
+    Montantes carry the AoE implicit and no jewel socket (trade 16 Dec, 4 of 4 fetched)."""
+    from builder.search.items10 import live_implicit_10
+    from builder.search.rares import bejewelled_sockets, socket_count
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    base = _base("Montante", "1.0")
+    assert base["implicit"] == "(15-20)% increased Area of Effect for Attacks"
+    assert bejewelled_sockets(base) == 0 and socket_count(base, False) == base["socketLimit"] - 2
+    other = {"name": "Montante", "implicit": "Bejewelled"}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert live_implicit_10(other) is other  # (0.5: as it is)
