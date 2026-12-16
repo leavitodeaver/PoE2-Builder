@@ -1,8 +1,9 @@
 """(R10 REL6; AUDIT98 A67-360, the manager 16 Dec 07:33) A rare priced beyond the rare price model's trade samples (an
 extrapolation: more tier-1 lines than any sample of its kind, RarePriceModel.extrapolated) may really cost far more, so
 a budget build could buy one it can't afford. The shopping list knows each rare's affix tiers (shopping.identify) and
-labels such a rare; this copies that label onto the result's gear entry (the result card) and names the rare in the
-Budget check's low-confidence list. Called by run.py once the shopping list is built."""
+labels such a rare; this copies that label onto the result's gear entry (the result card). Called by run.py once the
+shopping list is built. The Budget verdict and note are ITEMS22's budget_verdict.settle (items-17 a2f75d168, run right
+after this), which reads the same labels; this no longer writes its own note, so a merged result names the rare once."""
 from __future__ import annotations
 
 EXTRAPOLATED = "estimate (extrapolated"
@@ -15,7 +16,7 @@ def extrapolated_rares(shopping: dict | None) -> list[dict]:
 
 
 def flag_extrapolated(result: dict) -> list[str]:
-    """Mark the result's extrapolated rares (gear confidence + the Budget check's note); their names."""
+    """Copy each extrapolated rare's label onto its gear entry (the card); their names."""
     names = []
     gear = result.get("gear") or {}
     for item in extrapolated_rares(result.get("shopping")):
@@ -23,11 +24,4 @@ def flag_extrapolated(result: dict) -> list[str]:
         if entry is not None:
             entry["confidence"] = item["confidence"]
         names.append(item.get("name") or item.get("slot") or "a rare")
-    if names:
-        for check in result.get("checks") or []:
-            if check.get("label") == "Budget":
-                check["note"] = (check.get("note") or "") + (
-                    f"; low-confidence: {', '.join(names)} (rare price extrapolated past the trade samples: may cost far "
-                    f"more; check the trade site)")
-                check["extrapolated"] = names
     return names

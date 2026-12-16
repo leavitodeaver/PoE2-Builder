@@ -132,8 +132,9 @@ def test_the_job_prices_top_tier_packages_after_both_generic_sets(data):
     assert len(packages) <= calibrate.MAX_SEARCHES
 
 
-def test_an_extrapolated_rare_is_named_in_the_budget_check_and_on_its_card():
-    """(AUDIT98 A67-360) A budget build may buy a rare whose real price is far higher: the Budget check says so."""
+def test_an_extrapolated_rare_is_labelled_on_its_card():
+    """(AUDIT98 A67-360) A budget build may buy a rare whose real price is far higher: its card says so. The Budget
+    verdict is ITEMS22's budget_verdict.settle (items-17), which reads the same label: this writes no note of its own."""
     from builder.report.rare_flags import flag_extrapolated
     label = "estimate (extrapolated: 5 tier-1 lines; the ring trade samples have at most 2, ...)"
     result = {"gear": {"Ring 1": {"name": "Rare Ring", "confidence": "calibrated 2026-12-16 (3 trade samples)"},
@@ -145,8 +146,6 @@ def test_an_extrapolated_rare_is_named_in_the_budget_check_and_on_its_card():
     assert flag_extrapolated(result) == ["Rare Ring"]
     assert result["gear"]["Ring 1"]["confidence"] == label
     assert result["gear"]["Belt"]["confidence"].startswith("calibrated")
-    budget = result["checks"][0]
-    assert "low-confidence: Rare Ring" in budget["note"] and "may cost far more" in budget["note"]
-    assert budget["extrapolated"] == ["Rare Ring"]
+    assert result["checks"][0] == {"label": "Budget", "note": "poe.ninja prices", "ok": True}  # (settle's job)
     clean = {"gear": {}, "checks": [{"label": "Budget", "note": "poe.ninja prices"}], "shopping": {"items": []}}
     assert flag_extrapolated(clean) == [] and clean["checks"][0]["note"] == "poe.ninja prices"
