@@ -456,3 +456,24 @@ def test_escalating_mean_random_lives():
     assert fixed == pytest.approx(6.475, abs=0.01) and rand == pytest.approx(10.2, abs=0.2) and rand > fixed
     assert r10_gemr1.escalating_mean_random(5, 20, 15.61, 15.61) == pytest.approx(r10_gemr1.escalating_mean(5, 20, 15.61))
     assert r10_gemr1.escalating_mean_random(5, 20, 15.0, 15.61) <= 20.0
+
+
+def test_font_of_anger_reaches_minions_in_its_font(monkeypatch):
+    # (R10 GEMR3) Font of Anger: Allies exclude you; a minion copy in the 4 m Font at the boss gains 15% as extra Fire
+    from builder.search import models
+    rows = {"skills": [{"name": "Shockwave Totem", "group": 1,
+                        "supportStats": {r10_gemr1.FONT_OF_ANGER_STAT: 15, r10_gemr1.FONT_OF_ANGER_RADIUS_STAT: 40}}]}
+    build = SimpleNamespace(call=lambda what, **k: {"input": {"enemyDistance": 80}} if what == "getConfig" else rows)
+    zombie = SimpleNamespace(name="Raise Zombie", group=3, summon={"limit": 3})
+    archer = SimpleNamespace(name="Skeletal Archer", group=4, summon={"limit": 2})
+    totem = SimpleNamespace(name="Shockwave Totem", group=1, summon=None)
+    table = {("Raise Zombie", 3): {"minionMelee": True, "minionRange": 15},
+             ("Skeletal Archer", 4): {"minionMelee": False, "minionRange": 400}}
+    monkeypatch.setattr(models, "copy_get", lambda rows, name, group=None: (rows or {}).get((name, group)))
+    monkeypatch.setattr(models, "minion_pack_offset", lambda name, apart: (0.0, ""))
+    mods, notes = r10_gemr1.font_of_anger_for(build, [zombie, archer, totem], lambda: table)
+    assert [(m["skill"], m["group"], m["scale"]) for m in mods] == [("Raise Zombie", 3, 15)]
+    assert mods[0]["line"] == r10_gemr1.FONT_OF_ANGER_LINE and "Skeletal Archer" in notes[0]["basis"]
+    mods, notes = r10_gemr1.font_of_anger_for(build, [totem], lambda: {})
+    assert mods == [] and "no minion" in notes[0]["value"]
+    assert r10_gemr1.font_of_anger_for(build, [zombie], lambda: table, {r10_gemr1.FONT_OF_ANGER_ENTRY}) == ([], [])

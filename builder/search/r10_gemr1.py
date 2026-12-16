@@ -1037,3 +1037,85 @@ def escalating_totems_for(build, deaths_of, forbidden=frozenset()) -> tuple[list
                       "play": (f"Escalating Totems: let {summoner}'s totems stand; every re-placement restarts their "
                                f"ramp to +{cap:g}%")})
     return mods, notes
+
+
+# ---- R10 GEMR3 (16 Dec 2026): Font of Anger (1.0 stub support; UNDER, minion builds) ----
+# 1.0 sup_str.lua SupportFontofAngerPlayer (requires SummonsTotem; excludes Minion AND Persistent): constant stats
+# allies_in_font_of_anger_radius_non_skill_base_all_damage_%_to_gain_as_fire_with_attacks 15, font_of_anger_radius 40.
+# gem_stat_descriptions: "Totems created by Supported Skills create an Anger Font with a radius of {1} metres / Allies in
+# Anger Fonts Gain {0}% of Damage as extra Fire Damage with Attacks" (4 m). KeywordPopups (1.0) Allies: "Your allies include
+# other players, Minions, and any other entity that fights alongside you and has its own stats. You do not count as your
+# own Ally." So it reaches your MINIONS only (MECHB111's reading for Font of Blood, the same family). PoB maps neither stat
+# (checked: vendor SkillStatMap.lua / Modules grep; the overlay entry has no statMap); no reader of ours (checked: git grep
+# builder / engine / the open lane tips: font_of_anger nowhere; the Font of Blood / Mana readers read their own stats).
+# Model (MECHB111's placement, one reader): the supported totem dropped at the boss (MEDIUM-LOW, as Font of Blood: a player
+# who takes it drops the totem where the minions fight), the Font up while it stands (a totem the boss destroys is re-placed
+# at once in the death model: up the whole fight); a minion copy is in the Font when models.in_font says so (melee minions
+# at their attack range, ranged ones apart less their pack offset; a copy without a row read: at the boss). Each such copy:
+# "Minions Gain 15% of Damage as Extra Fire Damage with Attacks" on its own group (PoB's own line parse; a minion's spells
+# untouched). Not counted: other players (none in the tool's fight).
+FONT_OF_ANGER = "Font of Anger"
+FONT_OF_ANGER_ENTRY = "model-gemr3-font-of-anger"
+FONT_OF_ANGER_STAT = "allies_in_font_of_anger_radius_non_skill_base_all_damage_%_to_gain_as_fire_with_attacks"
+FONT_OF_ANGER_RADIUS_STAT = "font_of_anger_radius"
+FONT_OF_ANGER_LINE = "Minions Gain 1% of Damage as Extra Fire Damage with Attacks"
+
+
+def font_of_anger_for(build, found, minion_rows, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: Font of Anger's extra Fire for the minion copies standing in its Font at the boss (see above).
+    `found`: the build's enabled skills (models.Skill); `minion_rows()`: Assumptions.minion_rows' table (or {})."""
+    from builder.search import models
+    if not rules10.on() or FONT_OF_ANGER_ENTRY in forbidden:
+        return [], []
+    try:
+        rows = build.call("activeSkills", supportStats=[FONT_OF_ANGER_STAT, FONT_OF_ANGER_RADIUS_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return [], []
+    fonts = [(r["name"], number((r.get("supportStats") or {}).get(FONT_OF_ANGER_STAT)),
+              number((r.get("supportStats") or {}).get(FONT_OF_ANGER_RADIUS_STAT)) / 10)
+             for r in rows or [] if not r.get("disabled") and number((r.get("supportStats") or {}).get(FONT_OF_ANGER_STAT)) > 0]
+    if not fonts:
+        return [], []
+    totem, pct, radius = max(fonts, key=lambda f: (f[1], f[2]))
+    radius = radius or 4.0
+    copies = sorted({(s.name, s.group) for s in found or [] if getattr(s, "summon", None) and s.group is not None},
+                    key=lambda c: (c[0], c[1]))
+    label = f"{totem}: Font of Anger's extra Fire for your minions*"
+    if not copies:
+        return [], [{"label": label, "value": "0 (no minion)", "entry": FONT_OF_ANGER_ENTRY, "confidence": "HIGH",
+                     "basis": ("Font of Anger (1.0) grants its Fire to Allies in its Font, and you are not your own Ally "
+                               "(KeywordPopups Allies): the build has no minion, so nothing")}]
+    try:
+        config = build.call("getConfig") or {}
+        config = config.get("input", config) if isinstance(config, dict) else {}
+        player = number(config.get("enemyDistance")) / 10
+    except Exception:
+        player = 0.0
+    apart = player if player > 0 else models.MINION_STANDOFF / 10
+    try:
+        table = minion_rows() or {}
+    except Exception:
+        table = {}
+    from builder.search.assumptions import copy_row
+    mods, inside, outside = [], [], []
+    for name, group in copies:
+        row = copy_row(table, (name, group))
+        place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+        if not models.in_font(place, name, apart, radius):
+            outside.append(name)
+            continue
+        inside.append(name)
+        mods += models.in_group([models.line(FONT_OF_ANGER_LINE, pct, skill=name, tag=FONT_OF_ANGER_ENTRY)], group, {name})
+    return mods, [{"label": label,
+                   "value": (f"+{pct:g}% of Damage as extra Fire with Attacks: {', '.join(sorted(set(inside)))}"
+                             if inside else "0 (no minion stands in its Font)"),
+                   "entry": FONT_OF_ANGER_ENTRY, "confidence": "MEDIUM-LOW",
+                   "basis": (f"Font of Anger (1.0): Allies in its {radius:g} m Font gain {pct:g}% of Damage as extra Fire "
+                             f"with Attacks; you are not your own Ally (KeywordPopups), so your minions only. The totem "
+                             f"dropped at the boss (as Font of Blood, MEDIUM-LOW), up while it stands (re-placed at once); "
+                             f"in its Font: {', '.join(sorted(set(inside))) or 'none'}"
+                             + (f"; outside it (ranged, apart from the boss): {', '.join(sorted(set(outside)))}"
+                                if outside else "") + "; PoB maps neither stat"),
+                   "play": f"Font of Anger: drop {totem} where your minions fight the boss"}]
+

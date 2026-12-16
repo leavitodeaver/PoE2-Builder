@@ -12732,6 +12732,9 @@ class Assumptions:
         gemr3_et_mods, gemr3_et_notes = r10_gemr1.escalating_totems_for(  # (R10 GEMR3: Escalating Totems' ramp)
             build, lambda out: totem_deaths(build, found, main, stats, texts, out), forbidden)
         hand_mods, hand_notes = hand_mods + gemr3_et_mods, hand_notes + gemr3_et_notes
+        gemr3_fa_mods, gemr3_fa_notes = r10_gemr1.font_of_anger_for(  # (R10 GEMR3: Font of Anger, minions only)
+            build, found, lambda: self.minion_rows(found), forbidden)
+        hand_mods, hand_notes = hand_mods + gemr3_fa_mods, hand_notes + gemr3_fa_notes
         gemr1_be_mods, gemr1_be_notes, gemr1_be_groups = r10_gemr1.blade_eruption_for(  # (R10 GEMR1: Blade Eruption)
             self, main, stats, forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_be_mods, hand_notes + gemr1_be_notes
