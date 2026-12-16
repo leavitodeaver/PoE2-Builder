@@ -28748,7 +28748,7 @@ def critical_weakness_stacks(texts: list[str], skills: list[Skill], stats: dict,
                      + (" (with your other spells': " + ", ".join(f"{k} {v:.2f}/s" for k, v in side) + ")" if side
                         else ""))
     if n := total(CW_PARRY):
-        parry = 1 / PARRY_EVERY if any(s.name in PARRY_SKILLS for s in skills) else 0.0
+        parry = 1 / PARRY_EVERY if parries_made(skills, stats) else 0.0  # (MECHR4: the dual-sword Parry too)
         held += n * parry * seconds
         parts.append(f"{n:g} a parry x {parry:.2f} parries/s" + (f" (a telegraphed hit every {PARRY_EVERY:g} s, the "
                                                                  "user's cadence, MEDIUM)" if parry else
@@ -32862,6 +32862,17 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
         return ParryPlan(0.0, 0.0, "; ".join(p.how for _, p in options) + f": x{gain:.2f} at best, not worth the time: not used")
     return ParryPlan(best.box, best.lost, best.how + eaten + f" (x{gain:.2f} the main skill's Attack damage, 50% more taken"
                      + (" and its own extra part" if payoff > 0 else "") + ")", best.parries, best.guarded)
+
+
+def parries_made(skills: list[Skill], stats: dict | None = None) -> bool:
+    """(MECHR4, the manager 16 Dec 10:51) whether the build PARRIES (a parry event: Parry, Refutation's parries, or 1.0's
+    dual-sword Parry, mechr1.SWORD_PARRY_KEY in stats["_parried_seconds"]). Greentusk's Engage applies Parried without
+    parrying: not a parry here (parry_sourced counts it as a Parried source)."""
+    if any(s.name in PARRY_SKILLS for s in skills):
+        return True
+    from builder.search import mechr1
+
+    return mechr1.SWORD_PARRY_KEY in ((stats or {}).get("_parried_seconds") or {})
 
 
 def parry_sourced(skills: list[Skill], stats: dict | None = None) -> bool:

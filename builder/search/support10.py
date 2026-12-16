@@ -202,7 +202,7 @@ def stun_buildup_share(skill, stats: dict, main=None, prev: float = 0.0) -> tupl
         else:
             readings.append(1.0)
             parts.append(f"{main.name} channelled: buildup on the bar all fight (its Heavy-Stunned share not reported)")
-    if names & set(models.PARRY_SKILLS):
+    if names & set(models.PARRY_SKILLS) or models.parries_made(skills, stats):  # (MECHR4: the dual-sword Parry too)
         bars = 0.0
         if fields:
             buildups, _ = recovery.heavy_buildups(stats, recovery.PARRY_STUN_THRESHOLD)

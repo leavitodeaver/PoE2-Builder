@@ -1060,3 +1060,69 @@ def test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks():
     got = conditions._armour_break_source(line, {"Speed": 5.0, "HitChance": 100.0})
     assert got[0] == 0.0 and "no Sand Disks" in got[3]
     assert mechr1.eroding_break("Hits Break 50 Armour", {}) is None
+
+
+def test_buried_disk_supply_reads_sand_scours_disks_from_its_frenzy_uses(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.preview import buried
+    from builder.search import conditions
+
+    rates = {"Sand Scour": 2.0, "Gladiator's Prowess": 1.0}
+    monkeypatch.setattr(buried, "_uses", lambda build, main, stats, name: (rates.get(name, 0.0), "test", {}))
+    monkeypatch.setattr(buried, "sand_stance_rate", lambda build, main, stats: (0.0, "test"))
+    frenzy = {"Sand Scour": 0.5, "Gladiator's Prowess": 0.0}
+    monkeypatch.setattr(conditions, "charges_reaching", lambda build, kind, name: (frenzy.get(name, 0.0), "test"))
+    got = buried.disk_supply(SimpleNamespace(), SimpleNamespace(name="Sword Slash"), {}, only={"Sand Scour",
+                                                                                              "Gladiator's Prowess"})
+    assert got.rate == pytest.approx(1.5) and [m[0] for m in got.makers] == ["Sand Scour"]
+    frenzy["Gladiator's Prowess"] = 4.0  # (capped at its 1 use a second)
+    got = buried.disk_supply(SimpleNamespace(), SimpleNamespace(name="Sword Slash"), {}, only={"Sand Scour",
+                                                                                              "Gladiator's Prowess"})
+    assert got.rate == pytest.approx(1.5 + 3.0)
+
+
+def test_sand_scour_main_adds_its_three_disks_on_frenzy_uses_only():
+    sets = [{"label": "Strike", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Sand Disks", "TotalDPS": 40.0, "Speed": 1.0}]
+    assert mechr1.frenzy_shares(2.0, 0.5) == {"plain": 0.75, "frenzy": 0.25}
+    assert mechr1.frenzy_shares(2.0, 9.0)["frenzy"] == 1.0 and mechr1.frenzy_shares(0.0, 1.0)["frenzy"] == 0.0
+    # scored on the Strike: a quarter of the uses add 3 disks' hits -> (100 + 0.25 x 3 x 40) / 100
+    mods, notes = mechr1.stance_variant_model("Sand Scour", "Strike", sets, mechr1.frenzy_shares(2.0, 0.5))
+    assert mods[0]["value"] == pytest.approx(30.0) and "Frenzy" in notes[0]["label"]
+    # scored on the Sand Disks set (every use read as one disk): brought down to Strike + its Frenzy share's disks
+    mods, _ = mechr1.stance_variant_model("Sand Scour", "Sand Disks", sets, mechr1.frenzy_shares(2.0, 0.0))
+    assert mods[0]["value"] == pytest.approx(100 * (100 / 40 - 1))
+
+
+def test_dual_sword_parry_and_greentusk_reach_every_parry_gate():
+    import inspect
+
+    from builder.search import assumptions, models, support10
+
+    eng = [Skill("Engage", 1, attack=True)]
+    sword = {"_parried_seconds": {mechr1.SWORD_PARRY_KEY: 2.0}}
+    tusk = {"_parried_seconds": {mechr1.GREENTUSK_ENGAGE_KEY: 4.0}}
+    assert models.parries_made(eng, sword) and models.parry_sourced(eng, sword)
+    assert not models.parries_made(eng, tusk) and models.parry_sourced(eng, tusk)  # (Engage applies Parried, no parry)
+    assert not models.parries_made(eng, {}) and models.parries_made([Skill("Parry", 1)], {})
+    # the Stun-bar plan, the Critical Weakness per-parry line and Retaliate's buildup read the same sources
+    assert "parry_sourced" in inspect.getsource(assumptions.stun_bar_plan)
+    assert "parries_made" in inspect.getsource(models.critical_weakness_stacks)
+    assert "parries_made" in inspect.getsource(support10.stun_buildup_share)
+    got = models.critical_weakness_stacks(["Parrying applies 2 Stacks of Critical Weakness"], eng,
+                                          {"Speed": 1.0, **sword}, None, 0.0)
+    assert "parries/s" in str(got) and "no Parry / Refutation" not in str(got)
+
+
+def test_dual_sword_parry_sweep_scales_sword_slashs_hit_by_their_multipliers():
+    import inspect
+
+    from builder.search import assumptions
+
+    assert len(mechr1.SWORD_PARRY_MULT) == len(mechr1.SWORD_SLASH_MULT) == 40
+    hit, how = mechr1.sword_parry_hit(1000.0, 20)
+    assert hit == pytest.approx(1000 * 1.16 / 3.12) and "level 20" in how
+    assert mechr1.sword_parry_hit(1000.0, 1)[0] == pytest.approx(400.0)
+    assert mechr1.sword_parry_hit(1000.0, 99)[0] == pytest.approx(1000 * 2.64 / 8.28)  # (capped at the table's 40)
+    src = inspect.getsource(assumptions.parry_retaliation)
+    assert "sword_parry_hit" in src and "SWORD_PARRY_KEY" in src

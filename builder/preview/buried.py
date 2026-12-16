@@ -17,7 +17,8 @@ Sources (poe2db 1.0 pages read 8 Dec 2026, provisional until the 11 Dec game fil
   those within the reach (explosion radius 1.7 m, 2.3 m primed; 2 m of you for Galvanising Blades and Seething Metal,
   you taken to stand at the boss, LOW) + the boss preset's hit radius count (rain.in_storm: ~7-8 / ~10-11 of 18). The
   other makers' Blades are taken to land at the boss (LOW: the aimed fissure's end).
-- Sand Disks: the Duelist's Sand Disks are Sand Stance parts (Sand Scour 3 disks a use from Sand Stance; Cyclone's
+- Sand Disks: Sand Scour / Gladiator's Prowess 3 disks a use that Consumes a Frenzy Charge (MECHR4, the 1.0 text; was
+  poe2db's "a use from Sand Stance"); the Sand Stance parts: Cyclone's
   Sand-Enhanced 1 disk every 0.33 s for the first 8 s of a channel; Blade Plunge's "every 0.15 s" not read as a count).
   R101-54 (MEDIUM-HIGH): Sand Stance is not timed: ONE Sand Scour that consumed a Frenzy Charge or Heavy Stunned, held,
   puts you in it, and the next skill is used from it. Uses from Sand Stance a second = min(the Sand Scour + payoff pair's
@@ -38,8 +39,8 @@ PLUNGE_BLADES = 3.0
 EXPLODE_REACH, PRIMED_REACH, NEAR_YOU = 1.7, 2.3, 2.0  # (m: Blade Plunge's explosion, primed; Galvanising's 2 m)
 CYCLONE_SAND_S = 6.0  # (Cyclone's Sand-Enhanced part: the first 6 s of a channel, at most: MECHR1, the 1.0 data's
 # cyclone_empower_duration_ms 6000 (export 27404403); was poe2db's 8 s, an OVERCOUNT of disks)
-SAND_SCOUR, CYCLONE = "Sand Scour", "Cyclone"
-SCOUR_DISKS = 3.0  # a use, in Sand Stance
+SAND_SCOUR, CYCLONE, PROWESS = "Sand Scour", "Cyclone", "Gladiator's Prowess"
+SCOUR_DISKS = 3.0  # a use that Consumes a Frenzy Charge (MECHR4: the 1.0 text; was "a use, in Sand Stance")
 CYCLONE_DISK_S = 0.33  # one disk every 0.33 s while Sand-Enhanced
 SEETHING = "Seething Metal"
 LIQUEFY_S, FLOATING_MAX = 2.0, 6.0
@@ -184,15 +185,30 @@ def sand_stance_rate(build: Any, main: Any, stats: dict) -> tuple[float, str]:
 
 
 def disk_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None) -> Supply:
-    """The build's Sand Disks a second, from its uses from Sand Stance (sand_stance_rate; with_stance holds that rate):
-    the payoff skill is the one that makes the most disks (the player picks it): Sand Scour 3 a use, Cyclone 1 / 0.33 s
-    for the first 8 s of its channel (LOW: a channel held 8 s)."""
+    """The build's Sand Disks a second. (MECHR4, the manager 16 Dec 10:51: one headline, the 1.0 text) Sand Scour and
+    Gladiator's Prowess fire theirs on a use that Consumes a Frenzy Charge, in or out of Sand Stance (1.0 ActiveSkills
+    channelled_sand_scour: "Consumes a Frenzy Charge if possible to additionally fire Sand Disks"; gladiators_prowess:
+    "Consumes a Frenzy Charge if possible to ... send out Sand Disks on use"; game 27404403): 3 x min(its uses, the
+    Frenzy Charges reaching it) (mechr1.frenzy_disks). Was (poe2db 8 Dec): Sand Scour 3 a use FROM Sand Stance, which
+    counted Heavy-Stun-only entries (no Frenzy Charge: no disk) and halved the Frenzy uses. The Sand Stance payoff
+    (sand_stance_rate; with_stance holds that rate): Cyclone 1 / 0.33 s for the first 6 s of its channel (LOW)."""
+    from builder.search import conditions as disk_conditions, mechr1 as disk_mechr1
+
     out = Supply(limit=0.0)
     stance, stance_how = sand_stance_rate(build, main, stats)
     out.with_stance = stance
+    for name in (SAND_SCOUR, PROWESS):
+        if only is not None and name not in only:
+            continue
+        uses = _uses(build, main, stats, name)[0]
+        if uses <= 0:
+            continue
+        frenzy, frenzy_how = (disk_conditions.charges_reaching(build, "Frenzy", name) if build is not None
+                              else (0.0, ""))
+        rate, _, how = disk_mechr1.frenzy_disks(name, uses, frenzy, frenzy_how or "none")
+        if rate > 0:
+            out.makers.append((name, rate, how))
     payoffs = []
-    if only is None or SAND_SCOUR in only:
-        payoffs.append((SAND_SCOUR, SCOUR_DISKS, "3 a use from Sand Stance"))
     if only is None or CYCLONE in only:
         if _uses(build, main, stats, CYCLONE)[0] > 0:
             payoffs.append((CYCLONE, CYCLONE_SAND_S / CYCLONE_DISK_S, "1 / 0.33 s for the first 6 s of a channel, LOW"))

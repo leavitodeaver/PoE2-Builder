@@ -572,3 +572,43 @@
     test_mechr1 test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks.
   sources: ["builder/search/mechr1.py (frenzy_disks, variant_disks, eroding_break)", "builder/search/conditions.py (BREAK_STATS, _armour_break_source, break_others, the main's _sand_disks)", "builder/search/assumptions.py (build.sand_disks)"]
   status: proposed
+
+- id: model-mechr4-sand-scour-frenzy-disks
+  title: "1.0 Sand Scour's Sand Disks come from a use that Consumes a Frenzy Charge (one headline: buried.disk_supply; Sand Scour as the main skill split by that share)"
+  kind: model
+  model: stance_variant_model
+  stats: [sand_disk_base_number_of_disks_to_create, is_sand_disk_stat_set]
+  skill: [Sand Scour, Gladiator's Prowess]
+  confidence: LOW
+  notes: >-
+    Settled on the 1.0 data (game 27404403 ActiveSkills channelled_sand_scour "Consumes a Frenzy Charge if possible to
+    additionally fire Sand Disks"; gladiators_prowess the same on use): disks on a Frenzy use, in or out of Sand Stance.
+    buried.disk_supply read poe2db's "3 a use from Sand Stance" (counted Heavy-Stun-only entries, which fire none, and
+    halved the Frenzy uses); it now reads mechr1.frenzy_disks (no scoring reader read disk_supply: checked git grep,
+    16 Dec). Sand Scour as the main: PoB scored one set (Strike or Sand Disks) on every use; now the Strike plus, on the
+    Frenzy share min(1, Frenzy reaching it / its uses), its Sand Disks set x3 (PoB's set is one disk's hit; the overlay
+    maps no disk count), one hit a disk (LOW). Tests: test_mechr1 test_buried_disk_supply_reads_sand_scours_disks_from_its_frenzy_uses,
+    test_sand_scour_main_adds_its_three_disks_on_frenzy_uses_only; test_newd1.
+  sources: ["builder/preview/buried.py (disk_supply)", "builder/search/mechr1.py (FRENZY_VARIANTS, ADD_COUNT, frenzy_shares)", "builder/search/assumptions.py (Sand Scour block)"]
+  status: proposed
+
+- id: model-mechr4-parry-gates-swords
+  title: "The dual-sword Parry (and Greentusk's Engage as a Parried source) in every Parry gate: the Stun-bar plan, Critical Weakness per parry, Retaliate's buildup, the retaliation sweep"
+  kind: model
+  model: parries_made
+  stats: []
+  skill: [Parry]
+  confidence: MEDIUM
+  notes: >-
+    models.parries_made (a parry event: Parry, Refutation, mechr1.SWORD_PARRY_KEY) and parry_sourced (a Parried source,
+    with Greentusk's Engage). stun_bar_plan gates on parry_sourced with the build's Parried seconds (a round behind) and
+    reads the sword Parry's Heavy Stun; critical_weakness_stacks' "Parrying applies N Stacks" and support10's
+    Retaliate buildup on parries_made (support10's stats carry the Parried seconds only where its caller passes them:
+    UNVERIFIED on the ledger SHARES path, the Parry gem as before there). Not widened (no shield with two swords):
+    models' Raise Shield Parried line. The dual-sword Parry's retaliation sweep (UNDER): ParrySwordPlayer (1.0
+    GrantedEffectStatSetsPerLevel 604: 40% at 1 .. 264% at 40) from PoB's Sword Slash average hit x the multipliers'
+    ratio at Sword Slash's level (mechr1.sword_parry_hit, LOW: the level a character-granted Parry has is UNVERIFIED),
+    once a successful parry. Tests: test_mechr1 test_dual_sword_parry_and_greentusk_reach_every_parry_gate,
+    test_dual_sword_parry_sweep_scales_sword_slashs_hit_by_their_multipliers.
+  sources: ["builder/search/models.py (parries_made)", "builder/search/assumptions.py (stun_bar_plan, parry_retaliation)", "builder/search/support10.py", "builder/search/mechr1.py (sword_parry_hit)"]
+  status: proposed

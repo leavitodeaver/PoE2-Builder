@@ -750,7 +750,27 @@ STANCE_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
     "Arctic Cyclone": {"blood": (None, ("Blood-Enhanced",)), "sand": (None, ("Sand-Enhanced",))},
     "Worldcutter": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
 }
-STANCE_BASE = {"Sword Slash": "Strike", "Perforate": "Strikes", "Haemorrhage": "Normal Strikes", "Charged Slash": "Base",
+# (MECHR4, the manager 16 Dec 10:51; a possible OVER / UNDER before) Sand Scour as the main skill: PoB scores ONE of its
+# two sets ("Strike" or "Sand Disks") on every use, but its disks come only from a use that Consumes a Frenzy Charge (1.0
+# ActiveSkills channelled_sand_scour: "Consumes a Frenzy Charge if possible to additionally fire Sand Disks"; its Sand
+# Disks set: sand_disk_base_number_of_disks_to_create 3, a hit every 0.15 s for 1.4 s). Here each use is the Strike, and
+# a Frenzy use adds the Sand Disks set x3 (PoB's set is one disk's hit: nothing in the overlay maps the disk count,
+# checked grep outside Data/Skills, 16 Dec), at f = min(1, Frenzy Charges reaching it / its uses) (frenzy_shares); one
+# hit a disk on the boss (LOW, as Eroding Sands' reading). No Frenzy source: every use the Strike alone.
+FRENZY_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
+    "Sand Scour": {"frenzy": (None, ("Sand Disks",))},
+}
+ADD_COUNT = {"Sand Scour": {"Sand Disks": 3.0}}  # (sets a use adds more than once: the disks a Frenzy use fires)
+
+
+def frenzy_shares(uses: float, frenzy: float) -> dict[str, float]:
+    """{'plain', 'frenzy'}: the share of a FRENZY_VARIANTS main's uses that Consume a Frenzy Charge."""
+    u = max(float(uses or 0.0), 0.0)
+    f = min(1.0, max(float(frenzy or 0.0), 0.0) / u) if u > 0 else 0.0
+    return {"plain": 1.0 - f, "frenzy": f}
+
+
+STANCE_BASE = {"Sand Scour": "Strike", "Sword Slash": "Strike", "Perforate": "Strikes", "Haemorrhage": "Normal Strikes", "Charged Slash": "Base",
                "Cyclone": "Cyclone", "Arctic Cyclone": "Arctic Cyclone", "Worldcutter": "Strike"}
 STANCE_VARIANT_ENTRY = "model-mechr1-stance-variants"
 
@@ -858,7 +878,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     MORE for the hits, an added input for a rise in its ailments, against the scored set."""
     from builder.search.models import added_input
 
-    variants = STANCE_VARIANTS.get(main or "")
+    variants = STANCE_VARIANTS.get(main or "") or FRENZY_VARIANTS.get(main or "")
     if not rules10.on() or not variants:
         return [], []
     rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, use time)
@@ -881,7 +901,8 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
             continue
         use, adds, delta = _kind_sets(variants, kind, plain, rows)
         every = ADD_EVERY.get(main or "", {})  # (A67-345: an added set at its own spawn rate, per use of `use`)
-        k = {a: (rows[use][2] / every[a] if a in every else 1.0) for a in adds}
+        k = {a: (rows[use][2] / every[a] if a in every else 1.0) * ADD_COUNT.get(main or "", {}).get(a, 1.0)
+             for a in adds}
         h = rows[use][0] + sum(k[a] * rows[a][0] for a in adds) + sum(rows[d][0] - rows[plain][0] for d in delta)
         a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
@@ -917,7 +938,8 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         return [], []
     total, s_total = avg_hit + avg_ail, s_hit + s_ail
     return mods, [{
-        "label": f"{main}: its uses by stance (Ready / Blood / Sand sets)*",
+        "label": (f"{main}: its uses that Consume a Frenzy Charge fire Sand Disks*" if main in FRENZY_VARIANTS
+                  else f"{main}: its uses by stance (Ready / Blood / Sand sets)*"),
         "value": f"x{total / s_total:.3f} total (hits x{avg_hit / s_hit:.3f})" if s_total > 0 else "-",
         "confidence": "LOW", "entry": STANCE_VARIANT_ENTRY,
         "basis": (f"{'; '.join(parts)}" + (" (shares of the channel's time)" if by_time else "")
@@ -1270,8 +1292,8 @@ def cleaving_stance_mods(main_name: str | None, main_uses: float, r: float, ente
 # - Sand Scour (ChannelledSandScourPlayer: "Consumes a Frenzy Charge if possible to additionally fire Sand Disks"; its
 #   Sand Disks set sand_disk_base_number_of_disks_to_create 3) and Gladiator's Prowess (GladiatorsProwessPlayer: "Consumes
 #   a Frenzy Charge if possible to ... send out Sand Disks on use"; 3): 3 x min(its uses, the Frenzy Charges reaching it)
-#   a second (conditions.charges_reaching; none: 0). (buried.disk_supply reads Sand Scour's 3 as "a use from Sand
-#   Stance", poe2db 8 Dec; the 1.0 text ties them to the Frenzy Charge: read here as the 1.0 text says.)
+#   a second (conditions.charges_reaching; none: 0). (buried.disk_supply read Sand Scour's 3 as "a use from Sand
+#   Stance", poe2db 8 Dec; settled on the 1.0 text, buried.disk_supply now counts them here too: MECHR4.)
 # - the Sand Stance variant sets (STANCE_VARIANTS: Sword Slash "Sand Disk" 1, Perforate "Sand Disks" 1 a use from Sand
 #   Stance; Cyclone / Arctic Cyclone one every 0.333 s of the Sand-Enhanced window): the main's uses a second x its
 #   Sand (+ Blood-and-Sand) share, or the window's time share / 0.333 (stance_shares / channel_shares, the stance
@@ -1331,3 +1353,30 @@ def eroding_break(text: str, stats: dict) -> tuple[float, float, float, str] | N
                                f"({how or 'no Frenzy Charge reaching Sand Scour / Prowess, no use from Sand Stance'}): 0")
     return per * disks, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit x {disks:.2f} disks/s ({how}), one hit a disk "
                                    f"on the boss (LOW: up to {most:.0f} if it stays on the boss, UNVERIFIED)")
+
+
+# --- The dual-sword Parry's retaliation sweep (MECHR4, the manager 16 Dec 10:51; an UNDERCOUNT before) ----------------
+# ParrySwordPlayer (1.0 game 27404403: ActiveSkills parry_sword "retaliating with a quick sweep", GrantedEffectStatSets
+# 604: global_always_hit, is_area_damage; GrantedEffectStatSetsPerLevel BaseMultiplier -6000 at 1 .. +16400 at 40, i.e.
+# 40% .. 264% of the weapon's damage; the buckler Parry's is 65% .. at its own table). PoB's overlay has no such skill
+# (sword_parry's note), so nothing rates its hit. Read: PoB's dual-sword Sword Slash average hit with the same two
+# swords (MeleeSwordSwordPlayer, the overlay's other.lua: 100% at 1 .. 828% at 40), x the sweep's multiplier / Sword
+# Slash's at the same level (LOW: the Strike's own and the sweep's area / Parry tags' modifiers are taken alike; the
+# level a character-granted Parry has is taken as Sword Slash's, UNVERIFIED), x its hit chance, once a successful parry
+# (models.parry_retaliation, the plan's parries). Without a Sword Slash row: 0, said.
+SWORD_PARRY_MULT = (0.4, 0.44, 0.48, 0.53, 0.57, 0.61, 0.65, 0.69, 0.72, 0.75, 0.79, 0.82, 0.86, 0.9, 0.94, 0.98, 1.02,
+                    1.07, 1.11, 1.16, 1.21, 1.26, 1.31, 1.37, 1.43, 1.49, 1.55, 1.61, 1.68, 1.75, 1.82, 1.9, 1.98, 2.06,
+                    2.15, 2.24, 2.34, 2.43, 2.54, 2.64)
+SWORD_SLASH_MULT = (1.0, 1.1, 1.21, 1.32, 1.42, 1.53, 1.64, 1.74, 1.82, 1.91, 2.01, 2.11, 2.22, 2.33, 2.44, 2.57, 2.69,
+                    2.83, 2.97, 3.12, 3.27, 3.44, 3.61, 3.79, 3.98, 4.18, 4.39, 4.61, 4.84, 5.08, 5.33, 5.6, 5.88, 6.18,
+                    6.48, 6.81, 7.15, 7.51, 7.88, 8.28)
+SWORD_SLASH = "Sword Slash"
+
+
+def sword_parry_hit(slash_hit: float, level: float) -> tuple[float, str]:
+    """(the dual-sword Parry sweep's hit, how) from PoB's Sword Slash average hit at its level (see above)."""
+    lv = int(min(max(round(float(level or 1)), 1), len(SWORD_PARRY_MULT))) - 1
+    ratio = SWORD_PARRY_MULT[lv] / SWORD_SLASH_MULT[lv]
+    hit = max(float(slash_hit or 0.0), 0.0) * ratio
+    return hit, (f"the dual-sword Parry's sweep: Sword Slash's {float(slash_hit or 0):,.0f} average hit x "
+                 f"{SWORD_PARRY_MULT[lv]:.0%} / {SWORD_SLASH_MULT[lv]:.0%} (their level {lv + 1} multipliers, LOW)")
