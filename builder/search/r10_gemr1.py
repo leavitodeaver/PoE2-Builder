@@ -1360,7 +1360,7 @@ def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict],
 #   than I triggers none: the play row says how often to recast instead;
 # - hits on the boss a Gale: recovery.twister_hits' reading at Gale's own numbers (one hit, plus the roaming twisters'
 #   passes through the boss over their life at the 0.66 s interval, x the boss's stay in their roam space; LOW, rows:
-#   every twister's launch on the boss, x5);
+#   every twister's launch on the boss, x5, capped at the Gale's 0.66 s lock: 4 in 2 s, GEMR5 C14);
 # - each hit Gale's PoB average hit x its hit chance. Not counted: its 50% extra damage of a matching Elemental Ground
 #   ("twister_gain_%_elemental_damage_of_corresponding_type", Condition TwisterFire / Cold / Lightning, no box of ours
 #   sets it: an UNDERCOUNT for a build that makes Ground, said in the note).
@@ -1382,7 +1382,10 @@ def gale_hits(count: float, duration: float, radius: float, boss_r: float, stay:
     rho = max(number(radius), 0.0) + max(number(boss_r), 0.0)
     area = math.pi * recovery.TWISTER_ROAM ** 2
     still = 1 + (k - 1) * (1 - math.exp(-count * 2 * rho * recovery.TWISTER_SPEED * LG_HIT_INTERVAL / area))
-    return 1 + (still - 1) * min(max(number(stay), 0.0), 1.0), count
+    # (GEMR5, RESEARCH116 C14: "Twisters fired from the same Trigger can Hit the same target no more than once every
+    # 0.66 seconds": the lock is the Gale's, so its twisters together hit the boss at most k times; the every-launch
+    # row was `count`, 5, above that)
+    return 1 + (still - 1) * min(max(number(stay), 0.0), 1.0), min(count, float(k))
 
 
 def lundaras_gale_model(storm: str, uses: float, duration: float, recovery: float, hit: float, hits: float,

@@ -650,7 +650,8 @@ def test_gemr4_fangs_of_agnar_model():
 def test_gemr4_gale_hits():
     from builder.search import r10_gemr1 as g
     head, every = g.gale_hits(5, 2.0, 0.5, 0.3, 1.0)
-    assert 1.0 < head < 4.0 and every == 5
+    assert 1.0 < head < 4.0 and every == 4  # (GEMR5, RESEARCH116 C14: one 0.66 s lock a Gale: at most 4 in 2 s)
+    assert g.gale_hits(2, 2.0, 0.5, 0.3, 1.0)[1] == 2  # (fewer twisters than the lock's slots: each once)
     assert g.gale_hits(5, 2.0, 0.5, 0.3, 0.0)[0] == 1.0  # (the boss gone from their roam space: the first hit only)
     assert g.gale_hits(5, 0.5, 0.5, 0.3, 1.0)[0] == 1.0  # (shorter than one interval: one hit)
 
