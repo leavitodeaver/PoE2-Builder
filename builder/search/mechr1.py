@@ -337,7 +337,7 @@ AMBUSH_BLOOD_ENTRY = "model-mechr1-ambush-corrupted-blood"
 # - The two-line join is made per SOURCE (as parse-3's parse4_lines.joined_entries, e83ca2a43): the dagger's "...
 #   Corrupted Blood on" / "Hit equal to N% ..." pair is joined only when both lines come from the same item.
 # - A "with this Weapon" line counts for the hits of ITS hand only (parse-3's hand_weights): 1 where the main skill hits
-#   with that weapon alone or with both at once (PoB's DualWieldDoubleHits), 0.5 where the two hands alternate (each its
+#   with that weapon alone, 0.5 with both (alternating, or both at once under PoB's DualWieldDoubleHits: A67-353) (each its
 #   own line: two such daggers give 0.5 x each, summed), 0 where the main skill doesn't hit with it (PoB reads no
 #   MainHand / OffHandHitChance for that hand). Global lines (the mastery, the tree, the Conquerors' suffix) count 1.
 # - PoB's TotalDPS already holds the Ambush DPS MORE the last pass installed (stealth.ambush_model's "1% more Damage" x
@@ -686,8 +686,8 @@ def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harves
 # --- Greentusk (1.0 unique sword, GreentuskUnique, one stat over three lines; the overlay's ModItemExclusive 6378) ------
 # "Hits do not remove the Parried Debuff while in your Main Hand": a main skill that consumes Parried (models.
 # PARRY_CONSUMERS) keeps it on for its hits with the main hand. Read as models.parried_keep's chance not to consume,
-# raised to 1 - (1 - keep)(1 - w), w the main hand's share of the main skill's hits (hand_weight: 1 alone or both at
-# once, 0.5 alternating: the off hand's hits still consume), capped at parried_keep's 0.99. Only when Greentusk is the
+# raised to 1 - (1 - keep)(1 - w), w the main hand's share of the main skill's hits (hand_weight: 1 alone, 0.5
+# alternating: the off hand's hits still consume; 0 both at once, A67-367), capped at parried_keep's 0.99. Only when Greentusk is the
 # Weapon 1 item ("while in your Main Hand"). Not read (named): "All Hits count as Consuming the Parried Debuff while in
 # your Main Hand" (a non-consuming main's hits would trigger "on consuming Parried" lines: Frenzied Riposte's Frenzy
 # Charges, Ancestral Advantage's boost; Bloodied Blade's Blood Stance entry), "Engage applies Parried on Hit while in
@@ -779,6 +779,11 @@ def both_entries(entering: dict[str, tuple[float, float, str]]) -> float:
 # cyclone_sand_coating_disk_frequency_ms 333 on CyclonePlayer / ArcticCyclonePlayer, the overlay's act_str.lua; a set's
 # per-"use" damage taken as one wave / one disk, LOW; whether Attack Speed changes the interval UNVERIFIED: fixed)
 ADD_EVERY = {m: {"Blood-Enhanced": 0.62, "Sand-Enhanced": 0.333} for m in ("Cyclone", "Arctic Cyclone")}
+# (MECHR3, AUDIT99 A67-371, a possible UNDERCOUNT, LOW) a sand disk lives base_skill_effect_duration 1200 ms and hits
+# every sand_disk_hit_frequency_ms 150 (the Sand-Enhanced set's constantStats): up to 8 hits on a target it stays on.
+# The headline reads ONE hit a disk (PoB's set is one hit): how long a disk flying out stays on the boss is UNVERIFIED
+# (no travel speed in the data); a row gives the 8-hit reading. Recheck: r10/recheck/MECHR3.md.
+DISK_HITS_MAX = {"Sand-Enhanced": 1200 // 150}
 
 
 def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
@@ -869,6 +874,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                      "basis": "PoB gives the scored set no speed or damage: its one set kept"}]
     plain = STANCE_BASE.get(main or "") if STANCE_BASE.get(main or "") in rows else base
     hit = ail = seconds = 0.0
+    hit_max = ail_max = 0.0  # (A67-371: each disk's every hit landing, the row)
     parts = []
     for kind, w in shares.items():
         if w <= 0:
@@ -881,6 +887,9 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         t = rows[use][2]
         weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
         hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
+        extra_n = {a: DISK_HITS_MAX.get(a, 1) - 1 for a in adds if a in every}  # (A67-371)
+        hit_max += weight * (h + sum(n * k[a] * rows[a][0] for a, n in extra_n.items()))
+        ail_max += weight * (a_ + sum(n * k[a] * rows[a][1] for a, n in extra_n.items()))
         parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {x}" for x in adds)
                      + "".join(f" + ({d} - {plain})" for d in delta) + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
     if seconds <= 0:
@@ -914,7 +923,11 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         "basis": (f"{'; '.join(parts)}" + (" (shares of the channel's time)" if by_time else "")
                   + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
                   f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
-                  "from the skill's text (STANCE_VARIANTS)"),
+                  "from the skill's text (STANCE_VARIANTS)"
+                  + (f". A sand disk read as ONE hit on the boss (it hits every 0.15 s for 1.2 s: up to 8 while it stays "
+                     f"on a target; how long a flying disk stays on the boss is UNVERIFIED); row, every disk's 8 hits "
+                     f"landing: x{(hit_max + ail_max) / seconds / s_total:.3f} total"
+                     if hit_max > hit + 1e-9 and seconds > 0 and s_total > 0 else "")),
         "play": ((f"Restart the {main} channel every {CHANNEL_WINDOW.get(main or '', 0):g} s to spend each stance "
                   "entry / coat on a fresh window; " if by_time else "")
                  + f"Enter Ready / Blood / Sand Stance before {main} as the shares say; with no stance entry every use is "

@@ -15329,7 +15329,8 @@ def set_damage(mods: list[dict], skill: str) -> float:
     factor = 1.0
     for mod in mods:
         if mod.get("name") == "Damage" and mod.get("type") == "MORE" and mod.get("skill") == skill \
-                and not mod.get("keywordFlags") and not mod.get("condition"):
+                and not mod.get("keywordFlags") and not mod.get("condition") and not mod.get("anyCondition"):
+            # (MECHR3, AUDIT99 405d NIT: an any-of-conditions mod is conditional too, raw_mod(any_condition=...))
             factor *= 1.0 + number(mod.get("value")) / 100.0
     return factor
 

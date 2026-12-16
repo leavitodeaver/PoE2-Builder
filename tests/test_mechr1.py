@@ -806,3 +806,19 @@ def test_ambush_model_counts_curtain_call_and_publishes_every_stealth_entry(monk
     spell = _assassin_build([], [], stats=stats, gems={"Test Bolt": {"skillTypes": ["Spell"]}})
     _, notes = stealth.ambush_model(spell, SimpleNamespace(name="Test Bolt"), stats)
     assert spell.stealth_entries["rate"] == pytest.approx(0.25) and "can't Ambush" in notes[0]["basis"]
+
+
+def test_cyclone_sand_disk_reads_one_hit_with_an_eight_hit_row(monkeypatch):
+    """(MECHR3, AUDIT99 A67-371) a sand disk: one hit on the boss in the headline (how long it stays is UNVERIFIED);
+    the row lands each disk's 8 hits (1.2 s / 0.15 s)."""
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    csets = [{"label": "Cyclone", "TotalDPS": 100.0, "Speed": 5.0},
+             {"label": "Sand-Enhanced", "TotalDPS": 130.0, "Speed": 5.0}]
+    cm, notes = mechr1.stance_variant_model("Cyclone", "Cyclone", csets, {"plain": 0.5, "sand": 0.5}, by_time=True)
+    assert abs(cm[0]["value"] - 100 * ((0.5 * 100 + 0.5 * (100 + 26 / 0.333)) / 100 - 1)) < 1e-3
+    row = (0.5 * 100 + 0.5 * (100 + 8 * 26 / 0.333)) / 100
+    assert f"x{row:.3f} total" in notes[0]["basis"] and "UNVERIFIED" in notes[0]["basis"]
+    # (AUDIT99 405d NIT) an any-of-conditions Damage MORE isn't the set's skill-wide factor
+    assert models.set_damage([models.raw_mod("Damage", "MORE", 50, "T", any_condition=["UsingSword"])], "T") == 1.0
