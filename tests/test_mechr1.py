@@ -1357,3 +1357,18 @@ def test_living_bombs_fire_infusions_count_in_every_conditions_infusion_reader()
     src = inspect.getsource(conditions.Conditions)
     assert "self._infusion_supply(lines)" not in src
     assert src.count("self._infusion_supply(lines, bomb=True)") >= 6
+
+
+def test_parried_magnitude_lines_scale_the_parried_more_without_a_pob_skill():
+    """(MECHR7, the manager 16 Dec 13:12 row 5; an UNDERCOUNT before) PoB reads ParryDebuffMagnitude only through a Parry
+    skill; where none applies Parried, the build's Magnitude lines scale the 50% here."""
+    from builder.search import models
+
+    assert models.parried_magnitude(["50% increased Parried Debuff Magnitude", "(x)",
+                                     "10% reduced Parried Debuff Magnitude"])[0] == pytest.approx(1.4)
+    assert models.parried_magnitude([]) == (1.0, "")
+    plan = models.ParryPlan(0.4, 0.15, "dual swords")
+    main = models.Skill(name="Sword Slash", attack=True, melee=True, skill_id="MeleeSwordSwordPlayer")
+    mods, notes = models.parried_without_pob_skill(plan, [main], main, ["50% increased Parried Debuff Magnitude"])
+    assert mods[0]["scale"] == pytest.approx(50 * 1.5 * 0.4) and "75% more (+50% Parried Debuff Magnitude" in notes[0]["basis"]
+    assert models.parried_without_pob_skill(plan, [main], main)[0][0]["scale"] == pytest.approx(20.0)

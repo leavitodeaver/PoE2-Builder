@@ -32909,17 +32909,40 @@ def pob_applies_parried(skills: list[Skill]) -> bool:
     return any((s.skill_id in POB_PARRIED_SKILL_IDS) or (s.skill_id is None and s.name in PARRY_SKILLS) for s in skills)
 
 
-def parried_without_pob_skill(plan: "ParryPlan", skills: list[Skill], main: Skill | None) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): the main skill's Parried 50% more at the plan's share where no PoB skill applies the debuff (above)."""
+# (MECHR7, the manager 16 Dec 13:12 row 5; an UNDERCOUNT before) the build's "N% increased / reduced Parried Debuff
+# Magnitude" lines (1.0 stat parried_magnitude_+%, statOrder 9894: the Ulaman shield suffix, Domhan / UniqueParried
+# uniques, a unique sword's implicit, Soul Core runes, 13 tree nodes; PoB's ModParser "parried debuff magnitude" ->
+# ParryDebuffMagnitude, which it reads only through a Parry skill's parryDebuffBaseMagnitude, CalcOffence 6295 /
+# CalcPerform) scale the 50% here: 50% x (1 + their sum / 100), as PoB's calcLib.mod would. Not read (named): "increased
+# Effect of your Debuffs" (PoB's DebuffEffect, which its breakdown multiplies in: an UNDERCOUNT where present).
+PARRIED_MAGNITUDE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Parried Debuff Magnitude$", re.I)
+
+
+def parried_magnitude(texts) -> tuple[float, str]:
+    """(the Parried magnitude factor, how) from the build's increased / reduced Parried Debuff Magnitude lines."""
+    inc = 0.0
+    for t in texts or ():
+        if m := PARRIED_MAGNITUDE_LINE.match(str(t or "").strip()):
+            inc += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+    return max(0.0, 1 + inc / 100), (f"{inc:+g}% Parried Debuff Magnitude from the build's lines" if inc else "")
+
+
+def parried_without_pob_skill(plan: "ParryPlan", skills: list[Skill], main: Skill | None, texts=()
+                              ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main skill's Parried 50% more at the plan's share where no PoB skill applies the debuff (above),
+    scaled by the build's Parried Debuff Magnitude lines (`texts`; MECHR7)."""
     if main is None or plan.box <= 0 or pob_applies_parried(skills):
         return [], []
-    more = 100 * PARRIED_MORE * plan.box
+    mag, mag_how = parried_magnitude(texts)
+    more = 100 * PARRIED_MORE * mag * plan.box
     return [line("1% more Attack Damage", more, skill=main.name)], [{
         "label": "Parried's 50% more Attack damage taken (no PoB skill applies it)*",
         "value": f"{more:.1f}% more ({plan.box:.0%} of the main skill's hits)",
         "basis": ("the boss is Parried by the dual-sword Parry or Greentusk's Engage, which PoB has no debuff for (its "
-                  "Parried box moves nothing without a Parry / Refutation skill): 50% more on the plan's share of the "
-                  "main skill's hits; 'increased Parried Debuff Magnitude' not read (an undercount where present)"),
+                  "Parried box moves nothing without a Parry / Refutation skill): "
+                  + (f"{100 * PARRIED_MORE * mag:g}% more ({mag_how})" if mag_how else "50% more")
+                  + " on the plan's share of the main skill's hits; 'increased Effect of your Debuffs' not read (an "
+                  "undercount where present)"),
         "confidence": "MEDIUM-LOW"}]
 
 
@@ -32934,7 +32957,8 @@ def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: 
               "basis": plan.how, "confidence": "theory"}] if plan.how else []
     line_mods, line_notes = parry_line_mods(plan, stats, main)
     notes += line_notes
-    own_mods, own_notes = parried_without_pob_skill(plan, skills, main)  # (MECHR6: the dual-sword / Greentusk Parried)
+    own_mods, own_notes = parried_without_pob_skill(plan, skills, main,  # (MECHR6: the dual-sword / Greentusk Parried)
+                                                    stats.get("_texts") or ())  # (MECHR7: its Magnitude lines)
     line_mods, notes = line_mods + own_mods, notes + own_notes
     covp2_mods, covp2_notes = parrying_defence_model(plan, stats.get("_texts") or ())  # (COVP2: PARRY_NO_CRIT's note)
     line_mods, notes = line_mods + covp2_mods, notes + covp2_notes
