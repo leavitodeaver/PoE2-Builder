@@ -581,3 +581,25 @@ def test_sand_ingrained_line_has_one_ledger_entry():
                 if isinstance(e, dict) and e.get("match") not in (None, "^$") and e.get("kind") != "gem_stat"
                 and re.search(e["match"], text, re.I)]
         assert hits == ["model-mechr2-sand-ingrained"], (text, hits)
+
+
+def test_greentusk_keeps_parried_for_main_hand_hits(monkeypatch):
+    """(MECHR2) Greentusk's "Hits do not remove the Parried Debuff while in your Main Hand" raises parried_keep."""
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = {"text": "Hits do not remove the Parried Debuff while in your Main Hand", "source": "item:Weapon 1"}
+    assert mechr1.greentusk_keep([line], {"MainHandHitChance": 90.0}, 0.15) == 0.99
+    alt = {"MainHandHitChance": 90.0, "OffHandHitChance": 90.0, "DualWieldDoubleHits": False}
+    assert abs(mechr1.greentusk_keep([line], alt, 0.0) - 0.5) < 1e-9  # the off hand's hits still consume
+    assert mechr1.greentusk_keep([{**line, "source": "item:Weapon 2"}], alt, 0.15) == 0.15  # in the off hand: no
+    assert mechr1.greentusk_keep([], alt, 0.15) == 0.15
+
+    class Fake:
+        def call(self, what, **kw):
+            if what == "activeSkills":
+                return {"skills": [{"name": "Fangs of Frost", "levelStats": {models.PARRIED_KEEP_STAT: 15}}]}
+            if what == "sourceLines":
+                return {"lines": [line]}
+            return {"MainHandHitChance": 90.0}
+    assert models.parried_keep(Fake(), "Fangs of Frost") == 0.99

@@ -340,3 +340,24 @@
     (POE2T30106: folding an ailment fall into the hit MORE clamped Perforate's hits to -100%: replaced by the split.)
   sources: ["builder/search/mechr1.py (STANCE_VARIANTS, stance_shares, stance_variant_model)", "builder/search/assumptions.py (after the combo-sequence block)"]
   status: proposed
+
+- id: model-mechr2-greentusk-parried-keep
+  title: "Greentusk (1.0): \"Hits do not remove the Parried Debuff while in your Main Hand\": a Parried-consuming main skill's main-hand hits keep Parried on"
+  kind: model
+  model: greentusk_keep
+  match: '^Hits do not remove the Parried Debuff while in your Main Hand$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    GreentuskUnique (the 1.0 overlay's ModItemExclusive 6378: one stat over three lines). models.parried_keep (the chance
+    a Parried-consuming main skill's hit leaves Parried on, MECH89) is raised to 1 - (1 - keep)(1 - w), w the main
+    hand's share of the main skill's hits (mechr1.hand_weight: 1 alone or both at once, 0.5 alternating), capped at
+    0.99, when Greentusk is the Weapon 1 item. Nothing read the line before (checked: grep of builder / engine / ledger
+    for Greentusk and the line, 16 Dec; UI14's catalog main-hand-rules: not read). Not read (named): "All Hits count as
+    Consuming the Parried Debuff while in your Main Hand" (would trigger "on consuming Parried" lines on a
+    non-consuming main) and "Engage applies Parried on Hit while in Off-hand" (a second Parried source): UNDERCOUNTS
+    where a build uses them. poe2db not checked (UNVERIFIED second source). Test: test_mechr1
+    test_greentusk_keeps_parried_for_main_hand_hits.
+  sources: ["builder/search/mechr1.py (greentusk_keep)", "builder/search/models.py (parried_keep)"]
+  status: proposed

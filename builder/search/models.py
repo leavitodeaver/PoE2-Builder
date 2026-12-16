@@ -32661,7 +32661,16 @@ def parried_keep(build, main_name: str | None) -> float:
         return 0.0
     raw = build.call("activeSkills", levelStats=[main_name])
     got = next((s for s in raw["skills"] if s["name"] == main_name and not s.get("disabled")), {})
-    return min(max(number((got.get("levelStats") or {}).get(PARRIED_KEEP_STAT)) / 100, 0.0), 0.99)
+    keep = min(max(number((got.get("levelStats") or {}).get(PARRIED_KEEP_STAT)) / 100, 0.0), 0.99)
+    from builder.search import mechr1  # (MECHR2: Greentusk's "Hits do not remove the Parried Debuff while in your Main Hand")
+
+    try:
+        lines = build.call("sourceLines")["lines"]
+        if not any(mechr1.GREENTUSK_KEEP.match(str(e.get("text") or "").strip()) for e in lines):
+            return keep
+        return mechr1.greentusk_keep(lines, build.call("stats", fields=mechr1.HAND_FIELDS), keep)
+    except (KeyError, TypeError, AttributeError):  # (a stand-in build without sourceLines)
+        return keep
 PARRIED_SECONDS = 2.0  # base_parry_duration_ms; the build's own: stats["_parried_seconds"] (R10 MECHAB1, mecha2.parried_seconds)
 PARRIED_MORE = 0.5  # base magnitude; magnitude modifiers are PoB's own
 PARRY_ACTION = 0.75  # Parry's retaliation (attackTime 750 ms); attack speed isn't counted (an undercount of its rate)

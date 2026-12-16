@@ -612,6 +612,29 @@ def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harves
                           f"again: {chained:.0%}); their Blood / Sand payoffs in the stance-variant row")
 
 
+# --- Greentusk (1.0 unique sword, GreentuskUnique, one stat over three lines; the overlay's ModItemExclusive 6378) ------
+# "Hits do not remove the Parried Debuff while in your Main Hand": a main skill that consumes Parried (models.
+# PARRY_CONSUMERS) keeps it on for its hits with the main hand. Read as models.parried_keep's chance not to consume,
+# raised to 1 - (1 - keep)(1 - w), w the main hand's share of the main skill's hits (hand_weight: 1 alone or both at
+# once, 0.5 alternating: the off hand's hits still consume), capped at parried_keep's 0.99. Only when Greentusk is the
+# Weapon 1 item ("while in your Main Hand"). Not read (named): "All Hits count as Consuming the Parried Debuff while in
+# your Main Hand" (a non-consuming main's hits would trigger "on consuming Parried" lines: Frenzied Riposte's Frenzy
+# Charges, Ancestral Advantage's boost; Bloodied Blade's Blood Stance entry), "Engage applies Parried on Hit while in
+# Off-hand" (a second Parried source). MEDIUM. (checked: the Parried stat ids in game 27404403: consume_parried_on_hit
+# and chance_to_not_consume_parried_% are the skills' own; Greentusk's stat is its own line, 16 Dec.)
+GREENTUSK_KEEP = re.compile(r"^Hits do not remove the Parried Debuff while in your Main Hand$", re.I)
+
+
+def greentusk_keep(entries: list[dict], hands: dict | None, keep: float) -> float:
+    """parried_keep's chance raised by Greentusk in the main hand (see above)."""
+    if not rules10.on():
+        return keep
+    w = max((hand_weight(e.get("source"), hands) for e in entries or ()
+             if GREENTUSK_KEEP.match(str(e.get("text") or "").strip()) and e.get("source") == "item:Weapon 1"),
+            default=0.0)
+    return min(0.99, 1 - (1 - min(max(keep, 0.0), 1.0)) * (1 - w)) if w > 0 else keep
+
+
 # --- Ready / Blood / Sand Stance variant stat sets (1.0; the manager 16 Dec 05:21) ---------------------------------
 # PoB's 1.0 overlay gives the Sword skills a stat set per stance effect; the search scores ONE set (the best: maybe a
 # variant on every use, an OVERCOUNT, or the plain set, the stance effects lost, an UNDERCOUNT). Here the main skill's
