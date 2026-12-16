@@ -8451,6 +8451,12 @@ def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, s
         what = f"of its {m.group(2).replace('damage from hits', 'hit')} damage (PoB)"
     elif m := re.search(r"breaks? ([\d,.]+) armour", low):
         per, what = float(m.group(1).replace(",", "")), "flat"
+        from builder.search import parse4_lines  # (PARSE4: the dagger's "Ambushing Hits with this weapon Break N Armour")
+
+        if (amb := parse4_lines.ambush_break_share(text, stats.get("_ambush_side"))) is not None:
+            # (an OVERCOUNT before: every hit of the main skill broke N; now only its Ambushing hits with the dagger)
+            events *= amb[0]
+            what += f", Ambushing hits only ({amb[1]})"
         if "stunning" in low:
             events = models.heavy_stun_rate(stats)[0]
             what += ", per Heavy Stun (light stuns not counted)"
@@ -18273,6 +18279,7 @@ class Conditions:
             self.build.channelling_share = (0.0, "no line of the build names channelling: not read")
         stats["_you_bleeding"] = getattr(self.build, "you_bleeding", None)  # (MECHC46: CHARGE_WHILE_BLEEDING's note)
         stats["_bell_charges"] = getattr(self.build, "bell_charges", None)  # (MECHC54: assumptions.BELL_EATERS' note)
+        stats["_ambush_side"] = getattr(self.build, "ambush_side", None)  # (PARSE4: stealth's Ambush share, a pass behind)
         stats["_vivid"] = getattr(self.build, "vivid_note", None)  # (MECH139: Vivid Stampede's landings, vivid_reach)
         gem_types = {}
         for line in lines:

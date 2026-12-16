@@ -460,15 +460,19 @@ def stealth_side_shares(entries: float, speed: float, uses: float) -> dict[str, 
             "stealth": min(1.0, entries / speed)}
 
 
-def stealth_side_lines(texts: list[str], shares: dict[str, float], name: str) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for the build's STEALTH_SIDE_LINES at `shares` (stealth_side_shares)."""
+def stealth_side_lines(texts: list[str], shares: dict[str, float], name: str,
+                       weights: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the build's STEALTH_SIDE_LINES at `shares` (stealth_side_shares). (PARSE4, AUDIT97 A67-327)
+    `weights`: parse4_lines.hand_weights, a "with this weapon" line's weight by the hand the main skill hits with (0: a
+    hand it doesn't use; not listed: 1)."""
     from builder.search import models
 
     mods, notes = [], []
     for pattern, line, kind, own, *fixed in STEALTH_SIDE_LINES:
         # (PARSE1) a row with a 5th element is a line without a number: that fixed value, once however many lines say it
-        value = (fixed[0] if any(pattern.match(t.strip()) for t in texts) else 0.0) if fixed else \
-            sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip())))
+        weigh = (lambda t: (weights or {}).get(t.strip(), 1.0))  # (PARSE4: the hand's weight)
+        value = (fixed[0] * max([weigh(t) for t in texts if pattern.match(t.strip())], default=0.0)) if fixed else \
+            sum(float(m.group(1)) * weigh(t) for t in texts if (m := pattern.match(t.strip())))
         if value <= 0:
             continue
         share = shares.get(kind, 0.0)
@@ -493,6 +497,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.search import conditions, models
 
     name = main.name
+    build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
     gems = build.ctx.gems
     types = set((gems.get(name) or {}).get("skillTypes") or [])
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
@@ -603,10 +608,20 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
             shades = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, kill, limit=limit, seconds=shade_seconds)
             one_hit = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, 1, limit=limit, seconds=shade_seconds)
     try:  # (TREAD3: the High Alert / Ambushing / in-Stealth lines, STEALTH_SIDE_LINES)
-        side_texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        side_entries = build.call("sourceLines")["lines"]
+        side_texts = [e["text"] for e in side_entries]
     except Exception:  # noqa: BLE001
-        side_texts = []
-    side_mods, side_notes = stealth_side_lines(side_texts, stealth_side_shares(1 / cycle, speed, uses), name)
+        side_entries, side_texts = [], []
+    from builder.search import parse4_lines  # (PARSE4: the dagger's "with this weapon" Ambush lines, by the hand)
+
+    try:
+        side_hands = build.call("stats", fields=parse4_lines.HAND_FIELDS)
+    except Exception:  # noqa: BLE001
+        side_hands = {}
+    side_weights = parse4_lines.hand_weights(side_entries, side_hands)
+    side_shares = stealth_side_shares(1 / cycle, speed, uses)
+    build.ambush_side = {"share": side_shares["ambush"], "weights": side_weights}
+    side_mods, side_notes = stealth_side_lines(side_texts, side_shares, name, side_weights)
     side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
@@ -621,7 +636,13 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     ratio = knife["ratio"] if knife else 1.0
     kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f}
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
-    plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
+    plain, own_each, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
+    cb_mods, cb_notes = parse4_lines.ambush_cb_model(
+        side_texts, side_weights, share, own_each, max(more, 0.0), name,
+        models.number(build.call("stats", fields=["TotalDPS"]).get("TotalDPS")) if any(
+            parse4_lines.AMBUSH_CB.match(x.strip()) for x in side_texts) else 0.0,
+        models.number(stats.get("_main_share")) if stats.get("_main_share") is not None else 1.0)
+    side_mods, side_notes = side_mods + cb_mods, side_notes + cb_notes  # (PARSE4: Corrupted Blood on Ambushing Hits)
     bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume, **kw)
     lived = shades_alive(cycle, limit=limit, seconds=shade_seconds) if melee and baited > 0 else shades
     living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume, **kw)
