@@ -574,6 +574,14 @@ LIGHT_FULL_SET = os.environ.get("POE2_SEARCH_LIGHT_FULL_SET", "1") != "0"
 # most its open count of picks, and the whole fill has this cap of wall seconds (LOW, a safety bound, not a rate: what
 # it leaves open is said per group, as before)
 LIGHT_SUPPORT_MAX_SECONDS = float(os.environ.get("POE2_SEARCH_LIGHT_SUPPORT_MAX_SECONDS", "300"))
+# (ROLES1; THE USER via the manager, 15 Dec ~23:15: "sounds like you need to re-evaluate what's considered a damaging
+# skill"; builder/search/roles.py) A side / free group's light supports are ranked by the group's ROLE (Gems.light_role):
+# its damage (a what-if batch on the score while its damage or its triggered spell is in Full DPS), its defence (a what-if
+# batch on these fields, the summed relative rise; Block added to FREE_DEFENCE_FIELDS for a blocking skill), or its buff
+# (the supports whose text names the group's own keywords first). A batch covers at most ROLE_WHATIF_MAX options, the
+# most relevant first (~0.36 s an option in run1's fill; LOW, a search-effort cap). POE2_SEARCH_ROLES=0: FINALIZE12's order
+ROLE_WHATIF_MAX = 40
+ROLE_DEFENCE_FIELDS = FREE_DEFENCE_FIELDS + ("BlockChance", "SpellBlockChance")
 
 
 # (SEARCH70; MECHD24's mana-cap headline, mechd-r10 908f91395, via the manager 9 Dec 08:56) With the cost cut in the
@@ -859,6 +867,7 @@ class Gems:
         self.usage = None  # usage requirements (builder/search/usage.py), set by the search
         self.left_out: dict[str, str] = {}  # meta gem -> why the search doesn't propose it (said in the result)
         self.fill_log: dict[tuple, dict] = {}  # (SEARCH34) (group, its gems after the fill) -> what fill_open tried
+        self.role_log: dict[int, str] = {}  # (ROLES1) group index -> the role its light supports were ranked by
         # (SPEED9, NO_REPEAT_SWITCH) group -> (its gems, {family lost: the score it lost at}); the main group's trial tally
         self.lost: dict[int, tuple[tuple, dict]] = {}
         self.no_repeat = dict(NO_REPEAT_TALLY)
@@ -1804,7 +1813,12 @@ class Gems:
                 options = self._fill_options(index, names, first, build.groups())
                 if not options:
                     break
-                if kind in ("side", "free"):  # (no what-if: a side group's all read 0, SIDE_GAP; models' supports first)
+                role = self.light_role(group) if kind in ("side", "free") else None
+                if role is not None:  # (ROLES1: the group's role's own ranking; roles.py)
+                    order = self.role_ranked(group, role, len(names) + 1, options)
+                    ranked = order[:LIGHT_SUPPORT_TRIES]
+                    self.__dict__.setdefault("role_log", {})[index] = role
+                elif kind in ("side", "free"):  # (no what-if: a side group's all read 0, SIDE_GAP; models' supports first)
                     adds = self._reservation_adders(group, options) if LIGHT_SPIRIT_AWARE else set()
                     if LIGHT_FREE_FIRST or adds:  # (FINALIZE12: free before priced, then no added reservation first)
                         options = sorted(options, key=lambda c: (LIGHT_FREE_FIRST and self.gem_cost(c) > 0.0, c in adds))
@@ -2123,6 +2137,71 @@ class Gems:
         keyed = [(-round(score, 6), 0 if model is not None and model(c) else 1, n, c)
                  for n, ((score, _), c) in enumerate(zip(scored, options))]
         return [c for *_, c in sorted(keyed)][:trials]
+
+    def _role_gems(self) -> dict[str, dict]:
+        """Every gem's data, granted skills too (Context.all_gems; Context.gems leaves out item-granted Cast on Charm Use)."""
+        ctx = getattr(self, "ctx", None)
+        gems = dict(getattr(ctx, "gems", None) or {})
+        return {**(getattr(ctx, "all_gems", None) or {}), **gems}
+
+    def light_role(self, group: dict) -> str | None:
+        """(ROLES1; roles.py) The role a side / free group's light supports are ranked by, from the build as it stands:
+        "damage" when its own damage, or the spell it triggers, is counted in Full DPS (its supports' what-ifs read that
+        damage); else "defence" for a group whose skill defends (Raise Shield's Block); else "buff" (its effect shows only
+        after a resolve: a curse, a mark, an aura, a Remnant, a trigger meta with nothing counted yet, a damage skill the
+        build doesn't count). A group no role reads is NOT pure utility (THE USER, 15 Dec ~23:30: only THE USER's answer
+        makes it so): ranked like a buff, named in role_candidates for the hand-back. None: POE2_SEARCH_ROLES=0."""
+        from builder.search import roles as roles_mod
+
+        if not roles_mod.ROLES_ON:
+            return None
+        found = roles_mod.group_roles(group, self._role_gems())
+        if group.get("fullDPS") and (roles_mod.DAMAGE in found or roles_mod.TRIGGER in found):
+            return roles_mod.DAMAGE
+        if roles_mod.DEFENCE in found:
+            return roles_mod.DEFENCE
+        return roles_mod.BUFF
+
+    def role_ranked(self, group: dict, role: str, slot: int, options: list[str]) -> list[str]:
+        """(ROLES1) `options` for group `group`'s next socket (`slot`), best first by its role:
+        - damage: one what-if batch on the build's score (the group's damage is in Full DPS, so it reads it);
+        - defence: one what-if batch on the defence fields (ROLE_DEFENCE_FIELDS), the summed relative rise;
+        - buff: the supports whose text names the group's own keywords first (roles.relevance; its what-ifs read 0).
+        The batches cover at most ROLE_WHATIF_MAX options, the most relevant first (a search-effort cap, LOW). Ties keep
+        FINALIZE12's order: no Spirit / attribute wall first, free before priced, a modelled support first, PoB's order."""
+        from builder.search import roles as roles_mod
+
+        gems = self._role_gems()
+        adds = self._reservation_adders(group, options) if LIGHT_SPIRIT_AWARE else set()
+        model = getattr(self.build, "model_gem", None)
+        rel = {c: roles_mod.relevance(group, gems, c) for c in options}
+        pre = sorted(options, key=lambda c: (c in adds, -rel[c], LIGHT_FREE_FIRST and self.gem_cost(c) > 0.0,
+                                             0 if model is not None and model(c) else 1))
+        value = {c: 0.0 for c in options}
+        batch = pre[:ROLE_WHATIF_MAX]
+        index = group["index"]
+        try:
+            if role == roles_mod.DAMAGE and batch:
+                scored = self.build.gem_deltas([{"group": index, "slot": slot, "gem": c} for c in batch])
+                value.update({c: s - self.build.score for (s, _), c in zip(scored, batch)})
+            elif role == roles_mod.DEFENCE and batch:
+                base = {k: float(v or 0) for k, v in self.build.call("stats", fields=list(ROLE_DEFENCE_FIELDS)).items()}
+                out = self.build.call("gemDeltas", cases=[{"group": index, "slot": slot, "gem": c} for c in batch],
+                                      fields=list(ROLE_DEFENCE_FIELDS), fullDPS=self.build.objective.full,
+                                      skipEHP=True)["results"]
+                for c, r in zip(batch, out):
+                    value[c] = sum((float(r.get(k) or 0) - b) / max(abs(b), 1.0) for k, b in base.items() if k in r)
+        except Exception:  # noqa: BLE001 (a stand-in build or an older bridge: the relevance order alone)
+            pass
+        pos = {c: n for n, c in enumerate(pre)}
+        return sorted(options, key=lambda c: (c in adds, -round(value[c], 9), pos[c]))
+
+    def role_candidates(self) -> list[dict]:
+        """(ROLES1) The enabled non-main groups no role reads (roles.candidates): THE USER's question-card candidates,
+        each with what was checked. Never marked pure utility here."""
+        from builder.search import roles as roles_mod
+
+        return roles_mod.candidates(self.build.groups(), self._role_gems())
 
     def _defence(self) -> dict[str, float]:
         stats = self.build.call("stats", fields=list(FREE_DEFENCE_FIELDS))

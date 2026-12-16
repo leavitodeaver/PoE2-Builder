@@ -579,6 +579,8 @@ CHAIN_GRID = (0.25, 0.5, 1.0, 2.0)  # (SYNERGY4) the joint grid's rates a second
 # POE2T11173, Leap Slam's best alone beside a breaking main)
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
+# (ROLES1; Search.required_damage_group's note) a required damaging skill stays in Full DPS at its own use rate
+REQUIRED_DAMAGE_IN = os.environ.get("POE2_SEARCH_REQUIRED_DAMAGE_IN", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
 # Whirling Slash / Whirlwind Lance presses (models.twister_consume_model; no press, no gain), and nothing gave a Twister build
 # such a group: a player who takes Twister plays to feed it (CLAUDE.md's rate rule), so the finished build tries each legal
@@ -5717,6 +5719,32 @@ class Search:
             self.kick()
         return best, start
 
+    def required_damage_group(self, group: dict) -> bool:
+        """(ROLES1, REQUIRED_DAMAGE_IN) A non-main group holding a skill the request REQUIRES (request.require.skills)
+        whose skill deals damage (roles.DAMAGE / TRIGGER: its own types). THE USER (15 Dec ~23:15): "sandblast absolutely
+        adds to DPS"; run1 (data/results/20261214-143729-run1.json) delivered THE USER's required Sandblast with
+        fullDPS false, so its damage was 0 and every support trial in it read +0%. include_in_full_dps put it in and took
+        it out again because the score fell: probe POE2T28902 (POE2T28105's build) joined at its keep-up rate (once per
+        its 13 s duration, 0.08 uses/s) it charged 6.8% of the main's time and added its own ~60 DPS (objective 77,822 ->
+        74,895). Out of Full DPS that time was never charged, while the condition rows counted its hits (an
+        OVERCOUNT of a required skill used for free). A required skill is used (THE USER's request), so it is in Full DPS
+        at the build's own use rate (the press model: its cooldown, duration or chosen rate; no source: 0) and its time
+        is charged. POE2_SEARCH_REQUIRED_DAMAGE_IN=0: the old rule (only when the score rises)."""
+        if not REQUIRED_DAMAGE_IN or group.get("main") or not group.get("enabled", True):
+            return False
+        from builder.search import roles as roles_mod
+
+        request = getattr(getattr(self, "ctx", None), "request", None)
+        required = set(getattr(getattr(request, "require", None), "skills", None) or ())
+        if not required:
+            return False
+        names = {g["name"] for g in group.get("gems") or () if not g.get("support") and g.get("enabled", True)}
+        if not names & required:
+            return False
+        gems = {**(getattr(self.build.ctx, "all_gems", None) or {}), **(getattr(self.build.ctx, "gems", None) or {})}
+        found = roles_mod.group_roles({**group, "gems": [g for g in group["gems"] if g["name"] in required]}, gems)
+        return roles_mod.DAMAGE in found or roles_mod.TRIGGER in found
+
     def include_in_full_dps(self) -> None:
         """Damaging non-main groups join Full DPS where they raise the goal (PoB counts only groups flagged for it)."""
         build = self.build
@@ -5748,6 +5776,8 @@ class Search:
             # used nonstop beside a nonstop main skill)
             self.assumptions.rate_presses()
             self.press_sync()  # (a chosen press rate is charged by press_model now, not Objective.press_busy)
+            if self.required_damage_group(group):
+                continue  # (ROLES1, REQUIRED_DAMAGE_IN: kept in Full DPS whatever it does to the score)
             if build.objective.value(build.stats) <= before * (1 + 1e-9):
                 build.set_group(index=group["index"], fullDPS=False)
                 self.assumptions.rate_presses()
@@ -5803,6 +5833,9 @@ class Search:
             adds_own = rises(own, own_damage(build.call("stats", fields=["SkillDPS"]).get("SkillDPS")))
             if joined and adds_own and build.score > score + EPSILON and self.shortfall(build.stats) <= short + 1e-9:
                 kept = True
+                continue
+            if joined and self.required_damage_group(group):
+                kept = True  # (ROLES1, REQUIRED_DAMAGE_IN: a required skill's damage is never left out)
                 continue
             for g in build.groups():
                 if g["index"] in flags and (g["enabled"], g["fullDPS"]) != flags[g["index"]]:
