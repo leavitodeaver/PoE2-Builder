@@ -194,3 +194,16 @@ def test_original_sin_zeroes_the_bosss_chaos_resistance_only_in_your_presence():
     assert parse3_lines.chaos_res_zero_model(["Chaos Resistance is zero"], {"_boss_in_presence": True}) == ([], [])
     entry = ledger.model_entry(line)
     assert entry is not None and entry.id == "parse3-model-presence-chaos-res-zero"
+
+
+def test_lucky_ambushing_dagger_hits_are_pobs_lucky_chance_at_the_ambush_share():
+    """POE2T29710 (Viper Strike, Shroud + Conceal: 24% of uses Ambush): LuckyHitsChance 24.5, TotalDPS 5.798 -> 5.987."""
+    from builder.preview import stealth
+
+    line = "Damage of Ambushing Hits with this weapon is Lucky"
+    mods, notes = stealth.stealth_side_lines([line], {"ambush": 0.25, "alert": 0.0, "stealth": 0.0}, "Viper Strike")
+    assert len(mods) == 1 and mods[0]["line"] == "1% chance for damage with hits to be lucky"
+    assert mods[0]["scale"] == pytest.approx(25.0) and mods[0]["skill"] == "Viper Strike"
+    assert notes and "ambush" in notes[0]["label"]
+    none, _ = stealth.stealth_side_lines([line], {"ambush": 0.0, "alert": 0.0, "stealth": 0.0}, "Viper Strike")
+    assert none == []

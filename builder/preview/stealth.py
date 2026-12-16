@@ -439,6 +439,13 @@ STEALTH_SIDE_LINES = (  # (pattern, PoB's line at a magnitude of 1, which share,
      "1% increased Immobilisation Buildup", "ambush", True),
     (re.compile(r"^Ambushing Hits with this weapon inflict Bleeding$", re.I),
      "1% chance to inflict Bleeding with Melee Weapons", "ambush", True, 100.0),  # (A67-227: weapon attacks only)
+    # (R10 PARSE3) the dagger implicit DaggerImplicitLuckyDamageFromStealth1 (local_damage_is_lucky_with_ambushing_skills:
+    # "Damage of Ambushing Hits with this weapon is Lucky"; PoB 0.5 parses nothing of it, the overlay sweep): Lucky on the
+    # Ambushing uses, as PoB's "N% chance for damage with hits to be lucky" (ModParser 4336: LuckyHitsChance BASE, which
+    # CalcOffence 4265 blends per damage type: (1 - c) x (min + max) / 2 + c x (min / 3 + 2 max / 3)) at the Ambush
+    # share. MEDIUM: the main skill taken to hit with the dagger (a skill using another weapon: an overcount, named).
+    (re.compile(r"^Damage of Ambushing Hits with this weapon is Lucky$", re.I),
+     "1% chance for damage with hits to be lucky", "ambush", True, 100.0),
 )
 
 
