@@ -469,3 +469,96 @@ def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harves
     return out, chained, (f"Blood-Soaked ({'; '.join(parts)}) makes {main_name} act as from Blood Stance, which counts "
                           f"as Ready Stance: {r:.0%} -> {out:.0%} of its uses Readied (row: an 'as if' use granting it "
                           f"again: {chained:.0%}). Its own Blood Stance effects not scored (an undercount)")
+
+
+# --- Ready / Blood / Sand Stance variant stat sets (1.0; the manager 16 Dec 05:21) ---------------------------------
+# PoB's 1.0 overlay gives the Sword skills a stat set per stance effect; the search scores ONE set (the best: maybe a
+# variant on every use, an OVERCOUNT, or the plain set, the stance effects lost, an UNDERCOUNT). Here the main skill's
+# uses are split by stance, from the build's own rates (r10_models10: readied_share r, the share of its uses from Ready
+# Stance; stance_entries' Blood / Sand entries a second, each capped within r; Blood-Soaked's added share counted as
+# Blood), and each kind of use is scored from its sets (setRates: a set's per-use damage = TotalDPS / Speed, its use time
+# 1 / Speed), the average over the uses against the scored set's TotalDPS, as DPS MORE on the main.
+# Each kind: (the set the use performs, [sets it adds]); from the skills' 1.0 texts (overlay Skills descriptions) and
+# the sets' stats (checked 16 Dec):
+# - Sword Slash (the default Sword attacks): "Fires a shockwave if used in Ready Stance, a blood wave from Blood Stance,
+#   or a sand disk from Sand Stance": the Strike plus that one set.
+# - Perforate: "Using this Skill from Ready Stance immediately performs the Final Strike, and ... the drill's first Hit
+#   against each enemy ... a Blood Nova if you are in Blood Stance" (+ Sand Disks from Sand Stance, is_sand_disk_stat_set):
+#   Drill, + Blood Waves / Sand Disks. A plain use: the scored set (Perforate's three-step combo isn't modelled: LOW).
+# - Haemorrhage: "The Final Strike ... is performed immediately if you use this Skill from Ready Stance": Final Strike.
+# - Charged Slash: "If used from Ready Stance, instead perform a spinning slash that creates Chaining Projectiles":
+#   Readied Spin + Projectiles.
+# - Cyclone / Arctic Cyclone: "Using this Skill from Blood or Sand Stances causes blood waves or sand disks to fly out for
+#   the first few seconds of Channelling": the Blood- / Sand-Enhanced set for the use (LOW: the whole channel taken as
+#   enhanced; "the first few seconds" of a long channel would be less: an OVERCOUNT there, named). Plain Ready: no effect.
+# - Worldcutter: "Using this Skill from Blood or Sand Stances creates Blood Ground or a damaging wall of wind": the
+#   Blood- / Sand-Enhanced set (LOW: read as the set the use performs).
+# Not read: Blade Plunge's Blood Ground / Sand Disks (its channel / Buried Blade combo, buried.py: a row), Gladiator's
+# Prowess's and Bloodied Blade's sets (they enter the stance). No double count with buried.py: its disk_supply counts
+# disks and scores none (checked: no caller outside buried.py, 16 Dec).
+STANCE_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
+    "Sword Slash": {"ready": (None, ("Shockwave",)), "blood": (None, ("Blood Wave",)), "sand": (None, ("Sand Disk",))},
+    "Perforate": {"ready": ("Drill", ()), "blood": ("Drill", ("Blood Waves",)), "sand": ("Drill", ("Sand Disks",))},
+    "Haemorrhage": {"ready": ("Final Strike", ()), "blood": ("Final Strike", ()), "sand": ("Final Strike", ())},
+    "Charged Slash": {k: ("Readied Spin", ("Projectiles",)) for k in ("ready", "blood", "sand")},
+    "Cyclone": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
+    "Arctic Cyclone": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
+    "Worldcutter": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
+}
+STANCE_BASE = {"Sword Slash": "Strike", "Perforate": "Strikes", "Haemorrhage": "Normal Strikes", "Charged Slash": "Base",
+               "Cyclone": "Cyclone", "Arctic Cyclone": "Arctic Cyclone", "Worldcutter": "Strike"}
+STANCE_VARIANT_ENTRY = "model-mechr1-stance-variants"
+
+
+def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float = 0.0) -> dict[str, float]:
+    """{'plain', 'ready', 'blood', 'sand'}: the main skill's uses by stance. `r` its Readied share (with Blood-Soaked's);
+    `u` its uses a second; `blood` / `sand` Blood / Sand Stance entries a second; `soaked` the part of r Blood-Soaked
+    added (as Blood)."""
+    r = min(max(r, 0.0), 1.0)
+    b = min(r, (blood / u if u > 0 else 0.0) + soaked)
+    s = min(r - b, sand / u if u > 0 else 0.0)
+    return {"plain": 1 - r, "ready": r - b - s, "blood": b, "sand": s}
+
+
+def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
+                         how: str = "") -> tuple[list[dict], list[dict]]:
+    """(MECHR1) The main skill's average over its uses by stance (see above), as DPS MORE against the scored set."""
+    variants = STANCE_VARIANTS.get(main or "")
+    if not rules10.on() or not variants:
+        return [], []
+    rows: dict[str, tuple[float, float]] = {}
+    for s in sets or ():
+        label, total, speed = s.get("label"), float(s.get("TotalDPS") or 0), float(s.get("Speed") or 0)
+        if label and label not in rows and speed > 0:
+            rows[label] = (total / speed, 1 / speed)
+    base = scored if scored in rows else STANCE_BASE.get(main or "")
+    if base not in rows or scored not in rows:
+        return [], [{"label": f"{main}: its Ready / Blood / Sand Stance sets*", "value": "not counted",
+                     "confidence": "theory", "entry": STANCE_VARIANT_ENTRY,
+                     "basis": "PoB gives the scored set no speed or damage: its one set kept"}]
+    plain = STANCE_BASE.get(main or "") if STANCE_BASE.get(main or "") in rows else base
+    damage = seconds = 0.0
+    parts = []
+    for kind, w in shares.items():
+        if w <= 0:
+            continue
+        use, adds = variants.get(kind, (None, ())) if kind != "plain" else (None, ())
+        use = use if use in rows else plain
+        d = rows[use][0] + sum(rows[a][0] for a in adds if a in rows)
+        damage += w * d
+        seconds += w * rows[use][1]
+        parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {a}" for a in adds if a in rows) + f": {d:,.0f} a use)")
+    if seconds <= 0:
+        return [], []
+    average = damage / seconds
+    factor = average / (rows[scored][0] / rows[scored][1]) if rows[scored][0] > 0 else 1.0
+    if abs(factor - 1) < 1e-9:
+        return [], []
+    return [raw_mod("DPS", "MORE", 100 * (factor - 1), main, tag=STANCE_VARIANT_ENTRY)], [{
+        "label": f"{main}: its uses by stance (Ready / Blood / Sand sets)*", "value": f"x{factor:.3f}",
+        "confidence": "LOW", "entry": STANCE_VARIANT_ENTRY,
+        "basis": (f"{'; '.join(parts)}: {average:,.0f} DPS against PoB's {scored} set alone "
+                  f"({rows[scored][0] / rows[scored][1]:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each "
+                  "variant read from the skill's text (STANCE_VARIANTS)"),
+        "play": (f"Enter Ready / Blood / Sand Stance before {main} as the shares say; with no stance entry every use is "
+                 f"plain ({plain})")}]

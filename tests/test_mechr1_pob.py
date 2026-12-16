@@ -181,3 +181,32 @@ def test_pob_per_impale_on_enemy_line_reads_five_unless_overridden(engine, monke
     assert flat["CombinedDPS"] > plain["CombinedDPS"] * 1.01  # (PoB's 5 Impales from nothing)
     assert fixed["CombinedDPS"] == pytest.approx(plain["CombinedDPS"], rel=1e-6)
     build.call("setAssumptions", mods=base, fields=[])
+
+
+def test_stance_variant_sets_reach_setrates_and_the_more_lands(engine, monkeypatch):
+    """(MECHR1, the manager 16 Dec 05:21) Perforate under the 1.0 rules: PoB's setRates lists its stance sets (Drill,
+    Blood Waves, Sand Disks) with damage and speed; stance_variant_model's MORE at half the uses Readied lands on its
+    CombinedDPS as computed."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    search = search_for(engine, "Perforate")
+    build = search.build
+    group = build.main_group()
+    sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+    print("Perforate sets", [(s.get("label"), s.get("TotalDPS"), s.get("Speed")) for s in sets])
+    labels = {s.get("label") for s in sets}
+    assert {"Strikes", "Drill", "Blood Waves", "Sand Disks"} <= labels
+    assert all(s.get("Speed") for s in sets if s.get("label") in ("Strikes", "Drill"))
+    scored = next(s.get("label") for s in sets if s.get("label") in ("Strikes", "Drill"))
+    main = search.assumptions.found[0] if getattr(search.assumptions, "found", None) else None
+    scored = getattr(main, "stat_set", None) or scored
+    mods, notes = mechr1.stance_variant_model("Perforate", scored, sets,
+                                              {"plain": 0.5, "ready": 0.2, "blood": 0.2, "sand": 0.1})
+    print(notes)
+    assert mods
+    base = search.assumptions.mods
+    before = build.call("stats", fields=["TotalDPS"])["TotalDPS"]  # (the hit DPS PoB's DPS MORE scales; Bleeding not)
+    build.call("setAssumptions", mods=base + mods, fields=[])
+    after = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    print("Perforate", before, "->", after, "x", mods[0]["value"])
+    assert after == pytest.approx(before * (1 + mods[0]["value"] / 100), rel=2e-2)
+    build.call("setAssumptions", mods=base, fields=[])

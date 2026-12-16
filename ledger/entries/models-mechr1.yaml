@@ -262,3 +262,25 @@
     Physical Damage per 10 Blood Loss on you" (the player's own Blood Loss). poe2db not checked (UNVERIFIED second source).
   sources: ["builder/search/mechr1.py (blood_soaked_share)", "builder/search/assumptions.py (the R10 MODEL13 Readied hook)"]
   status: proposed
+
+- id: model-mechr1-stance-variants
+  title: "1.0 Sword skills' Ready / Blood / Sand Stance stat sets (Sword Slash Shockwave / Blood Wave / Sand Disk, Perforate Drill / Blood Waves / Sand Disks, Haemorrhage Final Strike, Charged Slash Readied Spin + Projectiles, Cyclone / Arctic Cyclone / Worldcutter Blood- / Sand-Enhanced) at the main skill's uses by stance"
+  kind: model
+  model: stance_variant_model
+  match: '^$'
+  stats: [active_skill_skips_to_final_strike_when_used_from_readied_stance, display_causes_shockwave_when_readied, is_sand_disk_stat_set, blood_slash_nova, cyclone_blood_wave_scale_display_stat]
+  skill: [Sword Slash, Perforate, Haemorrhage, Charged Slash, Cyclone, Arctic Cyclone, Worldcutter]
+  confidence: LOW
+  notes: >-
+    The search scores one stat set of the main skill (maybe a stance variant on every use: an OVERCOUNT; or the plain
+    one: the stance effects lost, an UNDERCOUNT). mechr1.stance_shares splits the main's uses by stance from the build's
+    own rates (r10_models10.readied_share, stance_entries' Blood / Sand entries capped within it, Blood-Soaked's added
+    share as Blood); mechr1.stance_variant_model scores each kind of use from its sets (setRates: per-use damage TotalDPS
+    / Speed, use time 1 / Speed) and gives the average against the scored set as DPS MORE. Variants read from the 1.0
+    overlay's skill texts and set stats (STANCE_VARIANTS, 16 Dec): LOW. Cyclone's enhanced set taken for the whole
+    channel (the text: "the first few seconds": an OVERCOUNT for long channels). Not read: Blade Plunge's Blood Ground /
+    Sand Disks (buried.py's combo: a row), Perforate's plain three-step combo. No double count with buried.py (its
+    disk_supply scores no damage; no caller outside it). The Sword Slash default attacks are named in no other part of
+    the tool (they may never be a main skill: harmless).
+  sources: ["builder/search/mechr1.py (STANCE_VARIANTS, stance_shares, stance_variant_model)", "builder/search/assumptions.py (after the combo-sequence block)"]
+  status: proposed

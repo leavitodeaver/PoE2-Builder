@@ -327,3 +327,37 @@ def test_blood_soaked_raises_the_readied_share_of_a_consumer(monkeypatch):
     plain, _ = r10_models10.readied_mods(lines, "Perforate", 0.0, 0.0, "x")
     soaked, _ = r10_models10.readied_mods(lines, "Perforate", 1.0, 1.0, "x")
     assert plain == [] and soaked and soaked[0]["scale"] == 15.0
+
+
+def test_stance_shares_split_readied_uses_by_stance():
+    from builder.search import mechr1
+    sh = mechr1.stance_shares(0.6, 2.0, blood=0.4, sand=0.2)  # blood 0.2 of uses, sand 0.1
+    assert abs(sh["plain"] - 0.4) < 1e-9 and abs(sh["blood"] - 0.2) < 1e-9 and abs(sh["sand"] - 0.1) < 1e-9
+    assert abs(sh["ready"] - 0.3) < 1e-9
+    capped = mechr1.stance_shares(0.2, 1.0, blood=1.0, sand=1.0)  # entries can't pass the Readied share
+    assert capped["blood"] == 0.2 and capped["sand"] == 0.0 and capped["ready"] == 0.0
+    soaked = mechr1.stance_shares(1.0, 1.0, 0.0, 0.0, soaked=0.5)  # Blood-Soaked's added share counts as Blood
+    assert soaked["blood"] == 0.5 and soaked["ready"] == 0.5
+
+
+def test_stance_variant_model_weights_the_sets(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    sets = [{"label": "Strike", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Shockwave", "TotalDPS": 50.0, "Speed": 1.0},
+            {"label": "Blood Wave", "TotalDPS": 80.0, "Speed": 1.0}, {"label": "Sand Disk", "TotalDPS": 30.0, "Speed": 1.0}]
+    shares = {"plain": 0.5, "ready": 0.25, "blood": 0.25, "sand": 0.0}
+    mods, notes = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares)
+    # per use: plain 100, ready 150, blood 180; all 1 s: 0.5x100 + 0.25x150 + 0.25x180 = 132.5
+    assert abs(mods[0]["value"] - 32.5) < 1e-3 and "x1.325" in notes[0]["value"]
+    # a search that scored the Blood Wave set alone (80): the average against it
+    mods2, _ = mechr1.stance_variant_model("Sword Slash", "Blood Wave", sets, shares)
+    assert abs(mods2[0]["value"] - 100 * (132.5 / 80 - 1)) < 1e-2
+    # Perforate from Ready Stance performs the Drill (a slower use: its own time)
+    psets = [{"label": "Strikes", "TotalDPS": 100.0, "Speed": 2.0}, {"label": "Drill", "TotalDPS": 120.0, "Speed": 1.0}]
+    pm, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets, {"plain": 0.5, "ready": 0.5})
+    # damage 0.5x50 + 0.5x120 = 85 over 0.5x0.5 + 0.5x1 = 0.75 s: 113.3 vs 100
+    assert abs(pm[0]["value"] - 100 * (85 / 0.75 / 100 - 1)) < 1e-2
+    # no stance use: nothing changes; not a stance skill: nothing
+    assert mechr1.stance_variant_model("Sword Slash", "Strike", sets, {"plain": 1.0}) == ([], [])
+    assert mechr1.stance_variant_model("Spark", "Spark", sets, shares) == ([], [])

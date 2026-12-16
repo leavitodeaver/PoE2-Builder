@@ -12455,6 +12455,28 @@ class Assumptions:
                                                             forbidden)
                 hand_mods, hand_notes = hand_mods + fin_mods, hand_notes + fin_notes
                 hit_cut(build, fin_mods, main.name)
+        if main is not None and group and main.name in mechr1.STANCE_VARIANTS and rules10.on():
+            # (MECHR1: the Sword skills' Ready / Blood / Sand Stance stat sets at the main's uses by stance)
+            from builder.preview import buried as mr1sv_buried
+
+            mr1sv_u = number(models.at_main_share(stats).get("Speed"))
+            mr1sv_enter = {n: mr1sv_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS}
+            mr1sv_r, _, mr1sv_how = r10_models10.readied_share(main.name, mr1sv_u, mr1sv_enter)
+            mr1sv_st = {}
+            for mr1sv_name in r10_models10.STANCE_ENTERS:
+                mr1sv_uses, mr1sv_h = mr1sv_enter.get(mr1sv_name, (0.0, ""))
+                if mr1sv_uses > 0:
+                    mr1sv_f, _ = conditions_mod.charges_reaching(build, "Frenzy", mr1sv_name)
+                    mr1sv_st[mr1sv_name] = (mr1sv_uses, mr1sv_f, mr1sv_h)
+            mr1sv_sand, mr1sv_blood, mr1sv_show = r10_models10.stance_entries(mr1sv_st)
+            mr1sv_r2, _, mr1sv_bhow = mechr1.blood_soaked_share(line_texts, main.name, mr1sv_r,
+                                                                number(getattr(build, "blood_harvest", 0.0)))
+            mr1sv_shares = mechr1.stance_shares(mr1sv_r2, mr1sv_u, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r)
+            mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
+                main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
+                "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x))
+            hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)
             spots = {x["name"]: n for n, x in enumerate(group.get("skills") or [], start=1)}
