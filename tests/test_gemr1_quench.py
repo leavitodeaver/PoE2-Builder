@@ -1250,6 +1250,41 @@ def test_gemr9_blood_nova_flask(monkeypatch):
     assert g.blood_nova_flask(SimpleNamespace(call=call, groups=lambda: []), lambda b: {}) == (0.0, [])
 
 
+def test_gemr10_crushing_earth_stages(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # RESEARCH117 A1: Stage s at (s + 0.25) T, at least 1.5 s, + 0.337 s at the maximum
+    assert g.crushing_hold(0, 1.0, 4, 1.5, 0.337, 1.25) == pytest.approx(1.5)
+    assert g.crushing_hold(1, 1.0, 4, 1.5, 0.337, 1.25) == pytest.approx(1.5)
+    assert g.crushing_hold(2, 1.0, 4, 1.5, 0.337, 1.25) == pytest.approx(2.25)
+    assert g.crushing_hold(4, 1.0, 4, 1.5, 0.337, 1.25) == pytest.approx(4.25 + 0.337)
+    assert g.crushing_hold(1, 1.0, 4, 1.5, 0.337, 1.25, windup=True) == pytest.approx(2.25)
+    # a 1.548 s use time (POE2T31062): one Stage deals the most a second, x(1.8 / 1.935) x 1.548
+    stages, gain = g.crushing_earth_plan(1.548, 0.8, 4, 1.5, 0.337, 1.25)
+    assert stages == 1 and gain == pytest.approx(1.8 / (1.25 * 1.548) * 1.548)
+    # a fast caster: more Stages pay (the 1.5 s floor holds the early ones)
+    assert g.crushing_earth_plan(0.3, 0.8, 4, 1.5, 0.337, 1.25)[0] == 4
+    assert g.crushing_earth_plan(0.4, 0.8, 4, 1.5, 0.337, 1.25)[0] == 3  # (the 0.337 s at the maximum outweighs one Stage)
+
+    def call(what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Crushing Earth", "levelStats": {g.CRUSHING_MAX_STAT: 6}}]}
+        return {"Time": 1.548, "Speed": 1 / 1.548}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    main = SimpleNamespace(name="Crushing Earth", triggered=False)
+    mods, notes = g.crushing_earth_for(asm, main)
+    hold = 1.25 * 1.548  # (the best a second: 1 Stage, the manager's ruling 16 Dec 14:17)
+    assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(80.0)
+    assert mods[1]["name"] == "DPS" and mods[1]["hit_cut"] == pytest.approx(1.548 / hold)
+    assert notes[0]["entry"] == g.CRUSHING_ENTRY and "to 1 Stage" in notes[0]["play"] and "maximum 6" in notes[0]["play"]
+    assert notes[0]["value"] == f"x{1.8 / hold * 1.548:.3f}" and "held to the maximum 6" in notes[0]["basis"]
+    assert "its maximum" in g.crushing_play(4, 4, 0.3, 1.0, 1.0, 0.5)
+    assert g.crushing_earth_plan(1.548, 0.8, 4, 1.5, 0.337, 1.25, held=4)[0] == 4
+    assert g.crushing_earth_for(asm, SimpleNamespace(name="Crushing Earth", triggered=True)) == ([], [])
+    assert g.crushing_earth_for(asm, main, frozenset({g.CRUSHING_ENTRY})) == ([], [])
+
+
 def test_gemr10_nova_ice_share(monkeypatch):
     from builder.search import r10_gemr1 as g
     # the ice rides only the locked part; with the bracers' lock it rides every Ignite

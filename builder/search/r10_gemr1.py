@@ -3187,3 +3187,106 @@ def blood_nova_flask(build, uses_of=None) -> tuple[float, list[dict]]:
                             "Corrupted Blood (100% of the hit) and Blood Ground (UNDERCOUNT)"),
                   "play": (f"Use your Life Flask next to the boss at least every {cooldown:g} s: each use sets off a "
                            "Blood Nova, paid with a quarter of your current Life")}]
+
+
+# Crushing Earth's Stages (R10 GEMR10; GEMR8's design, row 82; RESEARCH117 A1; an UNDERCOUNT: PoB scores 0 Stages). 1.0
+# act_int.lua CrushingEarthPlayer (also Druidic Staff's implicit): Channel, GainsStages, castTime 1 s;
+# crushing_earth_damage_+%_final_per_stage 80 ("Deals 80% more Damage per Stage"), crushing_earth_max_stages 4 (quality
+# +0.1 a %; +1 per additional Projectile: "Modifiers to number of Projectiles instead apply to maximum Stages"),
+# crushing_earth_area_of_effect_+%_final_per_stage 15, crushing_earth_stun_buildup_+%_final_per_stage 20,
+# base_minimum_channel_time_ms 1500, crushing_earth_automatically_end_channelling_at_max_stats_after_x_ms 337,
+# channel_start_duration_as_%_of_use_time 125. The skill has no statMap and PoB's SkillStatMap no crushing_earth entry
+# (checked, GEMR8: grep crushing_earth over vendor PoB src and the overlay), so PoB scores one 0-Stage hit a use time
+# (POE2T31062: 137.5 DPS at 0.646/s, time 1.548 s). No earlier reader of the Stages (checked: git grep -i "crushing.earth|
+# crushing_earth" over gem-10 and the tips mech-r1 items-17 pbexport-8 roles-1 parse-3 fixup-2, 16 Dec: only Druidic
+# Staff's implicit text, the uniques preview and models.energy_seconds' docstring).
+# RESEARCH117 A1 (MEDIUM): one Stage per USE TIME T (the cast time over cast speed: PoB's own per-use time), the first
+# at 1.25 T, release no earlier than 1.5 s, auto-release 0.337 s after the maximum: hold(s) = max((s + 0.25) T, 1.5 s)
+# (+ 0.337 s at the maximum, A1's reading). Held to the count dealing the most a second, (1 + 0.8 s) / hold(s)
+# over 0..max (the manager's ruling 16 Dec 14:17, memory channel-hold-per-skill: held "up to where more channelling stops
+# paying", DPS first); rows either side: the maximum Stages and 1 Stage. As mods: the Stages' damage a hit as a Damage MORE (it reaches the hit's ailments and meets the boss's
+# Armour as a bigger hit), the hold as a DPS MORE T / hold(s) (its hit_cut). LOW part, a row: whether the 1.25 T is to
+# Stage 1 or a wind-up before it ((s + 1.25) T). Not counted (labelled): the 15% more Area a Stage (a larger impact on
+# a boss already inside), the 20% more Stun buildup a Stage (UNDERCOUNT for Stun readers), additional Projectiles' extra
+# maximum Stages (PoB overrides the count to 1: not read, an UNDERCOUNT where a build has them).
+CRUSHING_EARTH = "Crushing Earth"
+CRUSHING_ENTRY = "model-gemr10-crushing-earth-stages"
+CRUSHING_MORE_STAT, CRUSHING_MAX_STAT = "crushing_earth_damage_+%_final_per_stage", "crushing_earth_max_stages"
+CRUSHING_MIN_STAT = "base_minimum_channel_time_ms"
+CRUSHING_AUTO_STAT = "crushing_earth_automatically_end_channelling_at_max_stats_after_x_ms"
+CRUSHING_START_STAT = "channel_start_duration_as_%_of_use_time"
+CRUSHING_DEFAULTS = {CRUSHING_MORE_STAT: 80.0, CRUSHING_MAX_STAT: 4.0, CRUSHING_MIN_STAT: 1500.0, CRUSHING_AUTO_STAT: 337.0,
+                     CRUSHING_START_STAT: 125.0}  # (the 1.0 data's values, as fallbacks)
+
+
+def crushing_hold(stages: int, per: float, top: int, minimum: float, auto: float, start: float,
+                  windup: bool = False) -> float:
+    """Seconds one Crushing Earth channel takes to `stages` (see above); `windup`: the 1.25 T read as before Stage 1."""
+    reach = (stages + start + (1.0 if windup else 0.0) - 1.0) * per if stages > 0 else 0.0
+    return max(reach, minimum) + (auto if stages >= top else 0.0)
+
+
+def crushing_earth_plan(per: float, more: float, top: int, minimum: float, auto: float, start: float,
+                        windup: bool = False, held: int | None = None) -> tuple[int, float]:
+    """(Stages, damage a second over PoB's one 0-Stage hit each `per` s) at `held` Stages, else at the best count."""
+    def value(s: int) -> float:
+        return (1 + more * s) / crushing_hold(s, per, top, minimum, auto, start, windup)
+    stages = held if held is not None else max(range(0, top + 1), key=lambda s: (value(s), s))
+    return stages, value(stages) * per
+
+
+def crushing_earth_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Crushing Earth channelled to its best Stage count (see above), as the main skill."""
+    from builder.search import models
+    if (not rules10.on() or main is None or main.name != CRUSHING_EARTH or CRUSHING_ENTRY in forbidden
+            or getattr(main, "triggered", False)):
+        return [], []
+    build = assumptions.build
+    rows = (build.call("activeSkills", levelStats=[CRUSHING_EARTH]) or {}).get("skills") or []
+    level = next((r.get("levelStats") or {} for r in rows if r.get("name") == CRUSHING_EARTH), {})
+    got = {k: number(level.get(k)) or d for k, d in CRUSHING_DEFAULTS.items()}
+    more, top = got[CRUSHING_MORE_STAT] / 100, max(1, int(got[CRUSHING_MAX_STAT]))
+    minimum, auto, start = got[CRUSHING_MIN_STAT] / 1000, got[CRUSHING_AUTO_STAT] / 1000, got[CRUSHING_START_STAT] / 100
+    stats = build.call("stats", fields=["Time", "Speed"])
+    per = number(stats.get("Time")) or (1 / number(stats.get("Speed")) if number(stats.get("Speed")) > 0 else 0.0)
+    if per <= 0:
+        return [], []
+    stages, gain = crushing_earth_plan(per, more, top, minimum, auto, start)
+    hold = crushing_hold(stages, per, top, minimum, auto, start)
+    hit = 1 + more * stages
+    time_part = per / hold
+    mods = []
+    if stages > 0:
+        mods.append(models.raw_mod("Damage", "MORE", 100 * more * stages, CRUSHING_EARTH))
+    if abs(time_part - 1) > 1e-9:
+        mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (time_part - 1), CRUSHING_EARTH), time_part))
+    w_gain = crushing_earth_plan(per, more, top, minimum, auto, start, windup=True, held=stages)[1]
+    top_gain = crushing_earth_plan(per, more, top, minimum, auto, start, held=top)[1]
+    one_gain = crushing_earth_plan(per, more, top, minimum, auto, start, held=1)[1]
+    return mods, [{
+        "label": f"{CRUSHING_EARTH}: {stages} Stage{'s' if stages != 1 else ''} a channel*",
+        "value": f"x{gain:.3f}", "confidence": "MEDIUM", "entry": CRUSHING_ENTRY,
+        "basis": (f"PoB scores one 0-Stage hit each {per:.2f} s use time (no Stage stat mapped). The game: {more * 100:g}% "
+                  f"more Damage a Stage, up to {top}; RESEARCH117 A1 (MEDIUM): one Stage a use time, the first at "
+                  f"{start:g}x, release no earlier than {minimum:g} s, auto-release {auto:g} s after the maximum. Held "
+                  f"to {stages} of {top} Stages, the most damage a second: x{hit:.2f} a hit over a {hold:.2f} s channel "
+                  f"= x{gain:.3f} (rows: held to the maximum {top}, x{top_gain:.3f}; released at 1 Stage, "
+                  f"x{one_gain:.3f}; the {start:g}x read as a wind-up before Stage 1, x{w_gain:.3f}, LOW). Not counted: "
+                  "15% more Area and 20% more Stun buildup a Stage, extra maximum Stages from additional Projectiles "
+                  "(UNDERCOUNT)"),
+        "play": crushing_play(stages, top, per, gain, top_gain, one_gain)}]
+
+
+def crushing_play(stages: int, top: int, per: float, gain: float, top_gain: float, one_gain: float) -> str:
+    """Crushing Earth's play line: the hold, and the max-Stages / 1-Stage rows against it."""
+    line = f"Channel {CRUSHING_EARTH} to {stages} Stage{'s' if stages != 1 else ''} and release"
+    if stages == top:
+        line += " (its maximum)"
+    else:
+        line += (f" (short of its maximum {top}: past {stages} the longer channel stops paying at a {per:.2f} s use time; "
+                 f"held to {top}: x{top_gain / gain:.2f} as much a second, a bigger hit with more Stun)")
+    if stages != 1:
+        line += f". Released at 1 Stage: x{one_gain / gain:.2f} as much a second"
+    return line + "."
+
+
