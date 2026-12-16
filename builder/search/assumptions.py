@@ -13510,6 +13510,12 @@ class Assumptions:
         thunder, thunder_notes = herald_of_thunder(build, main)  # (GEM23: its bolts after Shocked kills)
         chayula, chayula_notes = herald_of_chayula_gem(build, main, stats, forbidden)  # (PBEXPORT8: the GEM's explosions)
         soul_nova, soul_notes = soulbreaker(build, main, stats, forbidden)  # (PBEXPORT8: the ES-break nova)
+        pin_boom, pin_notes = models.bone_shrapnel_on_pin_model(  # (PBEXPORT8: the Conqueror mod, each Pin)
+            [e["text"] for e in source_lines], models.buildup_rate(stats, "Pin"),
+            models.number(getattr(getattr(build, "ctx", None), "level", 0)),
+            models.number((build.call("getConfig")["input"] or {}).get("enemyPhysicalReduction")), forbidden)
+        hand_mods += [models.added_input("BoneShrapnelOnPin", pin_boom)] if pin_boom > 0 else []
+        hand_notes += pin_notes
         hand_mods += [models.added_input("Soulbreaker", soul_nova)] if soul_nova > 0 else []
         hand_notes += soul_notes
         hand_mods += [models.added_input("HeraldOfChayulaGem", chayula)] if chayula > 0 else []

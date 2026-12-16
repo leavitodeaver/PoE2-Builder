@@ -19931,6 +19931,62 @@ def soulbreaker_model(share: float, es: float, pool: float, chaos_resist: float,
         "play": (f"Soulbreaker's nova fires once, when your supported skill breaks the boss's Energy Shield: with it "
                  f"{added:,.1f} DPS over the fight; against a boss without Energy Shield 0.")}]
 
+
+# (PBEXPORT8, the manager 16 Dec 05:26 (c); an UNDERCOUNT) the Conqueror mod ConquerorsGrantsTriggerBoneShrapnelOnPin1
+# (Mods, domain 30, wands and staves: "[Trigger] Bone Shrapnel when [Pinned|Pinning] an enemy", stat
+# display_trigger_bone_shrapnel_on_pin; the only Mods row carrying it, checked: Mods.json by stat). Its skill
+# TriggeredBoneShrapnelOnPinPlayer (ActiveSkills triggered_bone_shrapnel_on_pin "Bone Shrapnel Explosion": "Deal
+# Physical Spell Area Damage when you Pin an enemy"; GrantedEffectStatSets 1077: radius 22, 100% more damage vs Unique
+# enemies, triggered_on_pin, cannot_pin; spell base Physical by level, 8-12 at 1, 376-563 at 20; no cooldown in its
+# GrantedEffectsPerLevel rows) is NOT in PoB's 1.0 overlay (checked: no skills["...OnPin..."] in Data/Skills), so PoB
+# scores nothing. Unlike the support (trigger_bone_shrapnel_explosion_on_killing_pinned_enemy: on a KILL, none on a lone
+# boss), the mod fires on each Pin, which the boss takes (conditionEnemyPinned). Rate: the build's own Pins of the boss a
+# second, every source (models.buildup_rate(stats, "Pin")); none: 0. The mod names no level: the highest whose
+# ActorLevel the character's level reaches (18 at 90; LOW, UNVERIFIED, the level-20 row said). Each hit is its base
+# Physical x2 vs a Unique through the boss's Physical reduction; Spell / Physical / Area modifiers and crit (13% base)
+# not read (base only, an UNDERCOUNT). LOW.
+SHRAPNEL_PIN_LINE = re.compile(r"^trigger bone shrapnel when pinning an enemy$", re.I)
+SHRAPNEL_PIN_ENTRY = "model-pbexport8-bone-shrapnel-on-pin"
+SHRAPNEL_PIN_UNIQUE_MORE = 1.0  # active_skill_damage_+%_final_vs_unique_enemies 100
+SHRAPNEL_PIN_LEVELS = (  # (gem level 1-40: ActorLevel, base min, base max), GrantedEffectStatSetsPerLevel StatSet 1077
+    (1.0, 8, 12), (3.5, 11, 17), (6.8, 16, 25), (10.3, 22, 33), (14.1, 29, 43), (18.1, 36, 54), (22.3, 45, 67),
+    (26.7, 55, 82), (31.4, 66, 99), (36.3, 79, 118), (41.4, 94, 141), (46.8, 111, 166), (52.3, 130, 195),
+    (58.1, 152, 228), (64.2, 178, 266), (70.4, 207, 310), (76.9, 241, 361), (83.6, 279, 419), (90.5, 324, 486),
+    (97.7, 376, 563))
+
+
+def shrapnel_pin_level(char_level: float) -> int:
+    """The Bone Shrapnel on Pin skill's level for a character level (see above; unknown: 20)."""
+    if number(char_level) <= 0:
+        return 20
+    return max([i + 1 for i, row in enumerate(SHRAPNEL_PIN_LEVELS) if row[0] <= number(char_level)] or [1])
+
+
+def bone_shrapnel_on_pin_model(texts: Iterable[str], pins: float, char_level: float, phys_reduction: float,
+                               forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(added DPS, notes) of the Conqueror mod's Bone Shrapnel on Pin (see above): `pins` the build's Pins of the boss a
+    second, `phys_reduction` the boss's Physical damage reduction %."""
+    if not rules10.on() or SHRAPNEL_PIN_ENTRY in forbidden or not any(
+            SHRAPNEL_PIN_LINE.match(str(x).strip()) for x in texts):
+        return 0.0, []
+    label = "Bone Shrapnel on Pin (the Conqueror mod): an explosion each time you Pin the boss*"
+    level = shrapnel_pin_level(char_level)
+    _actor, low, high = SHRAPNEL_PIN_LEVELS[level - 1]
+    hit = (low + high) / 2 * (1 + SHRAPNEL_PIN_UNIQUE_MORE) * (1 - number(phys_reduction) / 100)
+    pins = max(number(pins), 0.0)
+    dps = pins * hit
+    at20 = (376 + 563) / 2 * (1 + SHRAPNEL_PIN_UNIQUE_MORE) * (1 - number(phys_reduction) / 100)
+    return dps, [{
+        "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": SHRAPNEL_PIN_ENTRY,
+        "basis": (f"the build's Pins of the boss: {pins:.3f} a second (every source's buildup)" if pins > 0 else
+                  "the build doesn't Pin the boss: no explosion, 0")
+                 + (f"; each {low:g}-{high:g} Physical (level {level}, the highest the character's level reaches: "
+                    f"LOW, UNVERIFIED; the level-20 row {at20:,.0f} a hit) x2 vs a Unique, through the boss's "
+                    f"{number(phys_reduction):g}% Physical reduction = {hit:,.0f}. PoB doesn't know the skill. Spell / "
+                    "Physical / Area modifiers and crit not read (an UNDERCOUNT)"),
+        "play": (f"Pin the boss: each Pin sets off Bone Shrapnel (with this build's Pins {dps:,.0f} DPS; without Pin "
+                 f"0)." if dps > 0 else "")}]
+
 # Herald of Thunder's bolts (GEM23; an UNDERCOUNT: probe POE2T3534, PoB scores its Bolt set Speed 0, TotalDPS 0, and a
 # Lightning Arrow build's FullDPS is 63.24 with or without it). The game (26650308): ActiveSkills herald_of_thunder
 # "While active, killing [Shock|Shocked] enemies with a non-[Herald] [Attack] [Hit] will cause subsequent [Attack]
