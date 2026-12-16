@@ -40,10 +40,10 @@ def _xml(engine) -> str:
     return out["xml"] if isinstance(out, dict) else out
 
 
-def _ttr(engine) -> dict:
+def _ttr(engine, stat_set: int = 1) -> dict:
     groups = engine.call("groups")["groups"]
     index = next(g["index"] for g in groups if any(s.get("name") == "Tear Through Reality" for s in g.get("skills") or []))
-    return engine.call("setGroup", index=index, main=True, skillPart=1, statSet=1, fields=F)["stats"]
+    return engine.call("setGroup", index=index, main=True, skillPart=1, statSet=stat_set, fields=F)["stats"]
 
 
 # a rare adding Fire to Attacks (nothing to correct on it): Chaos Incarnate's Fire -> Chaos conversion shows on its Fire
@@ -67,15 +67,18 @@ def _allocated(engine) -> set[int]:
 def test_a_pasted_benevolence_hits_with_chaos_and_its_ignite_reads_chaos_res(engine):
     xml = _pasted_benevolence(engine)
     engine.call("loadXml", xml=xml)
-    raw = _ttr(engine)
+    raw, raw_tear = _ttr(engine), _ttr(engine, 2)
     engine.call("loadXml", xml=xml)
     notes = pasted_items.correct_loaded(engine.call)
     assert notes and "Benevolence" in notes[0]
+    fixed_tear = _ttr(engine, 2)
     fixed = _ttr(engine)
-    # Chaos Incarnate's conversions: as pasted the ring's Fire stayed Fire; corrected the hit is all Chaos
-    assert raw.get("MainHand.FireHitAverage", 0) > 0
-    assert fixed.get("MainHand.PhysicalHitAverage", 0) == 0 and fixed.get("MainHand.FireHitAverage", 0) == 0
-    assert fixed["MainHand.ChaosHitAverage"] > raw.get("MainHand.ChaosHitAverage", 0)
+    # Chaos Incarnate's conversions: as pasted the ring's Fire stayed Fire; corrected the Tear hit is all Chaos. (The
+    # Dash part keeps Fire equal to half its Chaos: Fire Dash GAINS from its Chaos, after PoB's Fire -> Chaos step;
+    # POE2T28806. Whether the game converts that gained Fire too is a ledger question, routed in SEEDFIX1's report.)
+    assert raw_tear.get("MainHand.FireHitAverage", 0) > 0
+    assert fixed_tear.get("MainHand.PhysicalHitAverage", 0) == 0 and fixed_tear.get("MainHand.FireHitAverage", 0) == 0
+    assert fixed_tear["MainHand.ChaosHitAverage"] > raw_tear.get("MainHand.ChaosHitAverage", 0)
     assert fixed.get("IgniteDPS", 0) > raw.get("IgniteDPS", 0)  # (Chaos can Ignite; 240% Ignite magnitude)
     if fixed.get("IgniteDPS"):  # (Chaos can Ignite / Ignite as Chaos: the boss's Chaos res, not its Fire res)
         at = {}
