@@ -25,6 +25,8 @@ from builder.ledger import gap_list, item_lines, translate, wrong
 from builder.request.constraints import PRESSED_PERSISTENT, CompiledRequest, compile_request
 from builder.request.schema import BuildRequest, DefenceStyle, GearTier
 from builder.search import alloys, anoints, base_variants, cultivated, desecrated, essences, granted_rolls, influence
+from builder.search import unique_line_variants  # (ITEMS17: one-of-N optional unique lines)
+from builder.search import pool_uniques  # (ITEMS19: uniques rolling a few lines from a pool)
 
 SUPPORT_SLOTS = 5  # support sockets on a fully socketed skill gem
 MAX_GEM_GROUPS = 9  # non-item gem groups the game allows before any "additional Skill Slot" source
@@ -963,6 +965,9 @@ class Context:
         for unique in self.data.uniques:
             if unique["name"] in forbidden or gone_unique(unique["name"], unique.get("raw")):
                 continue
+            # (ITEMS19) a pool unique (Grip of Kulemak, Morior Invictus) is offered with no pool line, its base-variant
+            # copies too: its lines are pool_uniques.trial's choice
+            unique = {**unique, "raw": pool_uniques.plain_raw(unique["name"], unique["raw"])}
             for option in self.copy_options(unique, floors):  # (SEARCH25: Runeforged / Runemastered copies)
                 options.setdefault(option.type, []).append(option)
             base = self.bases_by_name.get(unique["base"])
@@ -978,6 +983,21 @@ class Context:
                 unique["name"], base["name"], base["type"], base.get("subType"),
                 self.corrected_raw(unique["name"], unique["raw"]), True,
                 price, confidence, (base.get("req") or {}).get("level") or 0)))
+            # (ITEMS17) a unique rolling ONE of several optional lines (Serpent's Egg): one copy per line, priced as it
+            for copy in unique_line_variants.line_variant_copies(unique["name"], unique["raw"]):
+                options[base["type"]].extend(self.granted_versions(ItemOption(
+                    unique["name"], base["name"], base["type"], base.get("subType"),
+                    self.corrected_raw(unique["name"], copy["raw"]), True, price, confidence,
+                    (base.get("req") or {}).get("level") or 0, version=copy["version"],
+                    price_note=unique_line_variants.PRICE_NOTE)))
+            for copy in pool_uniques.one_of_copies(unique["name"], unique["raw"]):  # (ITEMS19: its other variants)
+                held = pool_uniques.one_of_price(self, ItemOption(  # (AUDIT99 A67-375: priced per variant)
+                    unique["name"], base["name"], base["type"], base.get("subType"),
+                    self.corrected_raw(unique["name"], copy["raw"]), True, price, confidence,
+                    (base.get("req") or {}).get("level") or 0, version=copy["version"],
+                    variants=copy["variants"]), copy["unseen"])
+                if held is not None:
+                    options[base["type"]].extend(self.granted_versions(held))
         return options
 
     def copy_options(self, unique: dict, floors: set[str]) -> list[ItemOption]:

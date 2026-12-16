@@ -118,6 +118,15 @@ def _base_names_10(row: dict) -> dict:
         return row
     lines = (row.get("raw") or "").split("\n")
     lines = [new if k < 4 and line == old else line for k, line in enumerate(lines)]  # (Rarity, name, base)
+    # (ITEMS18) and PoB's base-variant lines ("{base:1}Armoured Cap", "{base:2}Runemastered Armoured Cap": Alpha's
+    # Howl), which pick the base PoB loads: the old name has no base in 1.0's data (live: Plumed Cap, 57 listings)
+    def variant_base(line: str) -> str:
+        if not line.startswith("{base:"):
+            return line
+        tags, _, name = line.rpartition("}")
+        return f"{tags}}}{renames10.base_name_10(name)}"
+
+    lines = [variant_base(line) for line in lines]
     key = row.get("key") or ""
     return {**row, "base": new, "raw": "\n".join(lines),
             "key": key[: -len(old)] + new if key.endswith(old) else key}

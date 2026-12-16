@@ -1424,11 +1424,31 @@ UNIQUE_TEXT_10 = {
     # 10-15%)", and the 1.0 PoB overlay's text (made from the 1.0 export's mod rows: Uniques/shield.lua) reads (80-120)%
     # increased Armour where 0.5 has (60-100)% (one source for the Armour: the overlay; the notes give none). Its new Redblade
     # Ferocity (UniqueShieldRedbladeFerocity1: Shield attacks always Crit for 8 s once a Warcry counts 20 Power, not
-    # refreshed while active) has no line PoB reads: NOT MODELLED (an UNDERCOUNT for shield-attack builds), RECHECK6's route.
+    # refreshed while active) has no line PoB reads; (ITEMS19, the manager 16 Dec 07:22) its line is ADDED here
+    # (game row UniqueShieldRedbladeFerocity1: power threshold 20, duration 8000 ms; poe.ninja Conquerors 16 Dec, 244
+    # listings, every one carries it) so PARSE6's model (ee34fc04d) reads it on the real item.
     "Redblade Banner": ("10 Dec edit", [("(10-15)% increased Block chance", "(20-30)% increased Block chance"),
-                                        ("(60-100)% increased Armour", "(80-120)% increased Armour")], []),
+                                        ("(60-100)% increased Armour", "(80-120)% increased Armour")],
+                        ["Gain Redblade Ferocity for 8 seconds when your Warcry counts at least 20 Power"]),
+    # (ITEMS19, the manager 16 Dec 07:22) Death's Harp's 1.0 line (game row UniqueProjectileAttacksAdvanceDeathsChords1,
+    # stat local_unique_projectile_attacks_advance_deaths_chords; poe.ninja Conquerors 16 Dec, 398 listings, every one
+    # carries it), which PoB's text lacks: ADDED so PARSE6's model (ee34fc04d) reads it.
+    "Death's Harp": ("16 Dec live", [], ["Projectile Attacks with this weapon advance Death's Chords"]),
     "Idle Hands": ("264-265", [
-        ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana")], []),
+        ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana"),
+        # (ITEMS18) the live lines (poe.ninja Conquerors, 13 Dec, 2,210 listings: +(30-50) Evasion Rating, +(30-50)
+        # maximum Energy Shield, +(15-25) Intelligence; none shows "% increased Evasion Rating" or Accuracy (checked:
+        # every line of poe.ninja's 2,210-listing Idle Hands entry; 1.0.0 notes 264-266 name neither)), over both
+        # PoB's 0.5 text and its 1.0 overlay (27404403), which keep the older two (R10 11 Dec 18:55: live outranks the
+        # export). The notes (264-266) don't name them: an Accuracy OVERCOUNT on attack builds while it stood.
+        ("(40-60)% increased Evasion Rating", "+(30-50) to Evasion Rating"),
+        ("+(60-100) to Accuracy Rating", "+(30-50) to maximum Energy Shield"),
+        ("+(5-10) to Intelligence", "+(15-25) to Intelligence")], []),
+    # (ITEMS19) Grip of Kulemak's two downsides, on every live listing (trade, 16 Dec: 20 fetched; poe.ninja Conquerors
+    # 13 Dec, 2,360 listings, both non-optional), which PoB's generated text lacks: "(20-30)% reduced Presence Area of
+    # Effect" / "(20-30)% reduced Light Radius" (the trade site's ranges -30..-20 for both). Its pool lines:
+    # pool_uniques.py.
+    "Grip of Kulemak": ("live 16 Dec", [], ["(20-30)% reduced Presence Area of Effect", "(20-30)% reduced Light Radius"]),
     "Nightscale": ("290-292", [
         ("Cannot Regenerate Mana if you haven't dealt a Critical Hit Recently", None),
         ("150% increased Mana Regeneration Rate if you've dealt a Critical Hit Recently",
