@@ -855,3 +855,33 @@ def test_consumer_explosions_count_only_on_a_parried_boss_or_a_spent_frenzy_char
     assert mechr1.explosion_share("Bloodied Blade", 0.2, 0.0, 2.0)[0] == pytest.approx(0.2)  # (no Frenzy source)
     assert mechr1.explosion_share("Bloodied Blade", 0.0, 5.0, 2.0)[0] == pytest.approx(1.0)  # (capped)
     assert mechr1.explosion_share("Engage", 0.2, 5.0, 2.0)[0] == pytest.approx(0.2)  # (Engage: Parried only)
+
+def test_every_minion_deaths_caller_reads_the_mains_uses_at_its_share(monkeypatch):
+    """(MECHR4, the manager's row 1, an OVERCOUNT before) assumptions.minion_death_share gives minion_deaths the main's
+    share of the fight; Conditions' minion inputs, gems' Cast on Minion Death ranking and assumptions' own stats-dict
+    callers (Grim Feast, the ES reform clock, the revive rates, spent_rates' Sacrifice corpses) pass it, so the main's
+    Sacrifice / Minion Pact uses no longer count over the whole fight. Without an objective or a main: {} (whole fight)."""
+    import inspect
+    import re
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, conditions, gems, models
+    main = models.Skill("Frost Darts", 1)
+    assert assumptions.minion_death_share(SimpleNamespace(), main) == {}  # (no objective: as before)
+    monkeypatch.setattr(assumptions, "main_time_share", lambda build, skill, hits=True, cost=True: 0.4)
+    build = SimpleNamespace(objective=SimpleNamespace(busy=lambda: 0.0))
+    assert assumptions.minion_death_share(build, main) == {models.SACRIFICE_SHARE_STAT: 0.4}
+    assert assumptions.minion_death_share(build, None) == {}
+    # (every caller that builds its own stats dict passes the share: a source check, so a new caller is caught)
+    for module in (assumptions, conditions, gems):
+        source = inspect.getsource(module)
+        for call in re.finditer(r"models\.(minion_deaths|sacrifice_corpses)\(\w+, \w+, \{", source):
+            depth, end = 1, call.end()
+            while depth:  # (the dict literal's own closing brace)
+                depth += {"{": 1, "}": -1}.get(source[end], 0)
+                end += 1
+            if re.match(r"\s*\w+: \w+ for ", source[call.end():end]):
+                continue  # (a filtered copy of a stats dict that has it: eternal_march's, from Assumptions.models)
+            assert "minion_death_share" in source[call.end():end], (module.__name__, source[call.start():end][:160])
+    assert "minion_death_share" in inspect.getsource(conditions.Conditions._minion_inputs)
+

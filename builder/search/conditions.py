@@ -16654,6 +16654,8 @@ class Conditions:
 
     def _minion_inputs(self) -> tuple[list, object, dict]:
         """(the build's enabled skills, the main one, the stats models.minion_deaths reads) for the minion models."""
+        from builder.search.assumptions import minion_death_share
+
         found = [models.Skill.of(s) for s in self.build.call("activeSkills")["skills"] if not s["disabled"]]
         group = self.build.main_group()
         main = next((s for s in found if group and s.group == group["index"] and s.name == self.main_skill), None)
@@ -16664,7 +16666,10 @@ class Conditions:
                              models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None),  # (MECHB87)
                              models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None),  # (MECHB106)
                              # (R10 MODEL18: COST_CUT_READERS, the main's Sacrifice / Minion Pact uses at what it pays)
-                             models.MAIN_PAID_KEY: models.main_paid_cut(self.build)}
+                             models.MAIN_PAID_KEY: models.main_paid_cut(self.build),
+                             # (MECHR4, an OVERCOUNT before: Sacrifice's / Minion Pact's deaths took the main's uses
+                             # over the whole fight; the share holds the cost cut, so minion_deaths cuts once)
+                             **minion_death_share(self.build, main)}
 
     def _minion_deaths(self) -> tuple[float, str]:
         """Your minions Killed per second against a boss and how (models.minion_deaths, from the build's skills; MECHC7)."""

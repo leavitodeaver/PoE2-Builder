@@ -1970,8 +1970,8 @@ def own_minion_kills(skills: list[Skill], main: Skill | None, stats: dict) -> tu
 # (assumptions.main_time_share: its press-model scale x the time other presses leave it, with the cost cut) for
 # minion_deaths' own-use sources, Sacrifice and the main's Minion Pact: a minion is sacrificed / drained per use only
 # while the main is the skill being used, so its uses are read at that share (as PARSE6's Spinehail Bow uses,
-# BOW_SACRIFICE_STAT). None / unset: the whole fight, as before (a reader without an objective: conditions' and gems'
-# own minion_deaths calls pass none yet); a stats dict's "_main_share" is read the same way.
+# BOW_SACRIFICE_STAT). None / unset: the whole fight, as before (a reader without an objective or a main skill; MECHR4:
+# every caller passes it through assumptions.minion_death_share); a stats dict's "_main_share" is read the same way.
 SACRIFICE_SHARE_STAT = "_sacrifice_main_share"
 
 

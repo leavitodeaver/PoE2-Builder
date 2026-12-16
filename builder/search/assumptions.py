@@ -6132,6 +6132,16 @@ def with_main_share(build: Build, stats: dict, main: models.Skill | None) -> dic
     return {**stats, "_main_share": main_time_share(build, main)}
 
 
+def minion_death_share(build: Build, main: models.Skill | None) -> dict:
+    """(MECHR4, the manager's row 1, an OVERCOUNT before) {models.SACRIFICE_SHARE_STAT: the main skill's share of the
+    fight} for a models.minion_deaths call: its own-use sources (Sacrifice, the main's Minion Pact) read the main's uses
+    at that share, as Assumptions.models' stats already do (MECHR3). Every other caller (Conditions' minion inputs,
+    gems' Cast on Minion Death ranking, Grim Feast's Remnants, the ES reform clock, the revive rates) passed none, so it
+    read the main's uses over the WHOLE fight. {} without a main skill or an objective (the whole fight, as before)."""
+    share = with_main_share(build, {}, main).get("_main_share")
+    return {} if share is None else {models.SACRIFICE_SHARE_STAT: share}
+
+
 def discharge_entry_cut(build: Build, group: dict, position: int) -> list[dict]:
     """([one note carrying entry_cut] or []) PoB's own Full DPS for Elemental Discharge's triggered skill over the 1.0
     overlay (PBEXPORT7, BUILDTEST11 F40): 1.0's TriggeredElementalDischargePlayer has no Consumed gate, so PoB scores it
@@ -8907,7 +8917,7 @@ class Assumptions:
         stats[models.CORPSE_KEEP_STAT] = models.corpse_keep_chance(line_texts)  # (GEM67: corpses not destroyed)
         build.empower_keep = models.empower_keep(line_texts)  # (MECHB41: Serle's Grit's line, for empowered_uses)
         # (MECHR3, A67-368's other half / A67-378) Sacrifice's and Minion Pact's deaths at the main skill's share
-        stats[models.SACRIFICE_SHARE_STAT] = with_main_share(build, {}, main).get("_main_share")
+        stats[models.SACRIFICE_SHARE_STAT] = with_main_share(build, {}, main).get("_main_share")  # (minion_death_share)
         # (MECHB40: the build's forced revives, for minion_deaths' revival cap and minion_alive_model)
         forced = models.forced_revives(found, line_texts, mana_flask_uses(build) if any(
             models.MANA_FLASK_REVIVE.match(t.strip()) for t in line_texts) else 0.0,
@@ -16010,7 +16020,8 @@ class Assumptions:
                     "_minion_regens": getattr(self.build, "minion_regens", {}),
                     models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None),
                     models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None),  # (MECHB87)
-                    models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None)})  # (MECHB106)
+                    models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None),  # (MECHB106)
+                    **minion_death_share(self.build, main)})  # (MECHR4: the main's uses at its share)
                 if rate <= 0:
                     used.append(f"{name} 0/s ({condition})")
                     continue
@@ -18611,7 +18622,8 @@ class Assumptions:
                 **build.call("stats", fields=models.MODEL_FIELDS), "_minion_lives": getattr(build, "minion_lives", {}),
                 "_minion_regens": getattr(build, "minion_regens", {}),
                 models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
-                models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None)})
+                models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),
+                **minion_death_share(build, reform_main)})  # (MECHR4: the main's uses at its share)
             rate = max(number(rate), 0.0)
             income.parts.append(f"Energy Shield Recharge starts when your Minions are Reformed: {rate:.3f}/s (each death "
                                 f"reforms once: {how}; random in time, MEDIUM)")
@@ -19810,7 +19822,8 @@ class Assumptions:
                     "_minion_regens": getattr(build, "minion_regens", {}),
                     models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
                     models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),  # (MECHB87)
-                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None)})  # (MECHB106)
+                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None),  # (MECHB106)
+                    **minion_death_share(build, main_skill)})  # (MECHR4: Sacrifice's uses at the main's share)
                 stats = {**stats, models.SACRIFICE_CORPSES_STAT: corpses}
             if models.SACRIFICE in present:
                 value = stats.get(models.SACRIFICE_CORPSES_STAT)
@@ -19842,7 +19855,8 @@ class Assumptions:
                 "_minion_regens": getattr(build, "minion_regens", {}),
                 models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
                 models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),  # (MECHB87)
-                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None)})  # (MECHB106)
+                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None),  # (MECHB106)
+                    **minion_death_share(build, revive_main)})  # (MECHR4: the main's uses at its share)
             out["revived"] = (rate, f"each of your Reviving minions Killed is Revived once its revival ends: {how}"
                               if rate > 0 else how)
         if has(recovery.RAGE_SHIFT):  # (MECHC21: Rage consumed on each shift back to Human form, conditions.rage_held)
