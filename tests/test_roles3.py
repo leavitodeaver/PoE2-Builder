@@ -111,3 +111,16 @@ def test_the_mom_hits_take_their_mana_before_a_held_press(monkeypatch):
     after = _mom_fit(monkeypatch, True)
     assert before == pytest.approx(19.4 / 31.5)  # (the drain read on <= 0 income: its hits' part dropped)
     assert after < before - 1e-6  # (the hits take theirs first: less left for the presses)
+
+
+# ---- A67-373 (AUDIT99, UNDER from 1a27cfdfb): _skill_hits takes the main's time share once
+def test_skill_hits_takes_t_once():
+    line = a.cap_line(0.4, "Ice Strike", 0.7)
+    calls = {"useRates": {"rates": [{"name": "Ice Strike", "speed": 2.0}]}, "groups": {"mainSocketGroup": 1}}
+    build = SimpleNamespace(objective=SimpleNamespace(press_scales={"Ice Strike": 0.7}, busy=lambda: 0.0),
+                            call=lambda method, **kw: calls[method], main_cost_cut_of=("Ice Strike", 1))
+    a.publish_cost_cut(build, [line])
+    group = {"index": 1, "skills": [{"name": "Ice Strike"}]}
+    hits, _ = a._skill_hits(build, group, 1, {"Ice Strike": 0.7})
+    chance = _m.hit_fraction({"name": "Ice Strike", "speed": 2.0})
+    assert hits == pytest.approx(2.0 * chance * 0.7 * 0.4)  # (t x cut_t = what the Mana pays; not 0.7 x 0.28)

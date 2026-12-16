@@ -5920,6 +5920,12 @@ def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[
     skills = group.get("skills") or []
     name = (skills[position - 1].get("name") if 0 < position <= len(skills) else None) or row.get("name")
     paid = main_use_cut(build, name, group.get("index"))
+    if MANA_CAP_READERS and main_use_cut(build) == paid and paid < 1.0:
+        # (ROLES3, AUDIT99 A67-373, an UNDERCOUNT from 1a27cfdfb) this reader takes the time share itself (press x
+        # (1 - busy) below), so the cut as the line charges it (as main_time_share): not main_use_cut's, which carries t
+        of = getattr(build, "main_cost_cut_of", None) or (None, None)
+        if name == of[0] and (of[1] is None or group.get("index") == of[1]):
+            paid = charged_use_cut(build)
     return (models.number(row.get("speed")) * chance * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy)
             * paid), row
 
