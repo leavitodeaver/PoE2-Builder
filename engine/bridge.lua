@@ -5553,6 +5553,34 @@ local function installGrantedLevel()
 		return
 	end
 	grantedLevelInstalled = true
+	-- (FIXUP4, GEMR5's find via the manager 16 Dec ~10:12; an UNDERCOUNT) A support's OWN levelled stats. Gems.lua gives
+	-- every 1.0 support naturalMaxLevel 1 and one `levels` row, but 12 carry stat sets with 3-40 rows keyed by level
+	-- (FIXUP4's sweep scratch/fixup4/multilevel2.py over every support, hidden or not, in the overlay's Skills/*.lua):
+	-- Breaking Pin (1 at level 1 / 1,639 at 20), Shattering Parry (3 / 5,361), Rending Apex (2 / 2,459), Splintering
+	-- Ice (10 / 3,302), Eroding Sands (1 / 820), Vanguard I and II (10 / 66), Combustion (2 / 27 added Fire), Defensive
+	-- Stance (5 / 100), and three short tables on Tier 0 gems: Chance to Freeze (3 rows), Spreading Frost (3) and
+	-- Enervation (10, "DNT-UNUSED"). PoB reads each at the support's level 1 (GEMR5's POE2T31022: Breaking Pin's
+	-- supportStats 1). The first 9 (40 rows) are read here at the level of the skill it supports: the group's first
+	-- enabled active gem, as PoB calculated it, clamped 1-40, the rule support-GRANTED skills follow above. HIGH for the
+	-- rule (RESEARCH116 round 3: the game's copy-level tag on exactly those 9; poe2db "This Skill will copy the Level of
+	-- the Gem it is Socketed in"); MEDIUM that the copied level is the EFFECTIVE one (+level modifiers: no text says). The
+	-- three short tables stay at level 1 (no tag; AUDIT99 A67-386). Every other support and every active skill is
+	-- untouched. POE2_SUPPORT_STAT_LEVEL=0: the old reading (level 1).
+	if calcLib and calcLib.buildSkillInstanceStats and not bridge.supportStatLevelInstalled then
+		bridge.supportStatLevelInstalled = true
+		local originalStats = calcLib.buildSkillInstanceStats
+		calcLib.buildSkillInstanceStats = function(skillInstance, grantedEffect, statSet, ...)
+			local level = skillInstance and skillInstance.supportedLevel10
+			if level and grantedEffect and grantedEffect.support and statSet and statSet.levels
+					and #statSet.levels >= 40 then  -- (A67-386: the copy-level tables only, supportHasLevelledStats' note)
+				level = math.max(1, math.min(level, #statSet.levels))
+				if level ~= skillInstance.level then
+					skillInstance = setmetatable({ level = level }, { __index = skillInstance })
+				end
+			end
+			return originalStats(skillInstance, grantedEffect, statSet, ...)
+		end
+	end
 	calcs.createActiveSkill = function(activeEffect, supportList, env, actor, socketGroup, ...)
 		local src = activeEffect and activeEffect.srcInstance
 		local gemData = src and src.gemData
@@ -5584,7 +5612,75 @@ local function installGrantedLevel()
 				end
 			end
 		end
+		bridge.markSupportedLevel(activeEffect, supportList, socketGroup, env)
 		return original(activeEffect, supportList, env, actor, socketGroup, ...)
+	end
+end
+
+-- (FIXUP4) Does this support copy its parent's level for its own stats (installGrantedLevel's note)? The game tags such
+-- effects GrantedEffects column 37 = 40 ("copies the level of the gem it is socketed in", max 40): on game 27404403
+-- EXACTLY 9 supports carry it, Combustion, Vanguard I / II, Rending Apex, Shattering Parry, Eroding Sands, Defensive
+-- Stance, Splintering Ice, Breaking Pin (checked: RESEARCH116 round 3, scratch/research116/copy_level_tags.txt over
+-- every GrantedEffects row; poe2db's "This Skill will copy the Level of the Gem it is Socketed in" on Breaking Pin,
+-- Combustion, Defensive Stance). PoB's data has no such column, so the key is its sign there: a one-level support with a
+-- stat set of 40 rows (the 9, and no other support: FIXUP4's sweep scratch/fixup4/multilevel2.py). The short 3- / 10-row
+-- tables (Chance to Freeze, Spreading Frost, SupportShockManaRegenerationPlayer; Tier 0) carry no tag and poe2db shows
+-- them as one-level gems (AUDIT99 A67-386): they stay at level 1. Cached per granted effect.
+bridge.levelledSupportCache = setmetatable({ }, { __mode = "k" })
+function bridge.supportHasLevelledStats(granted)
+	local known = bridge.levelledSupportCache[granted]
+	if known == nil then
+		known = false
+		local own = #(granted.levels or { })
+		for _, set in ipairs(granted.statSets or { }) do
+			if own <= 1 and set.levels and #set.levels >= 40 then
+				known = true
+				break
+			end
+		end
+		bridge.levelledSupportCache[granted] = known
+	end
+	return known
+end
+
+-- (FIXUP4) Mark each such support in `supportList` with the level of the skill it supports (supportedLevel10, read by
+-- installGrantedLevel's buildSkillInstanceStats wrapper): the group's first enabled active gem as PoB calculated it
+-- (groupActiveLevel, with its +level mods), else that gem's own level, else 1. POE2_SUPPORT_STAT_LEVEL=0 clears the mark.
+function bridge.markSupportedLevel(activeEffect, supportList, socketGroup, env)
+	if type(supportList) ~= "table" then
+		return
+	end
+	local level, off
+	for _, support in ipairs(supportList) do
+		local granted = type(support) == "table" and support.grantedEffect
+		if granted and granted.support and bridge.supportHasLevelledStats(granted) then
+			if off == nil then
+				off = bridge_env("POE2_SUPPORT_STAT_LEVEL") == "0"
+			end
+			if off then
+				support.supportedLevel10 = nil
+			else
+				if not level then
+					local levels = env and groupActiveLevel[env]
+					level = socketGroup and levels and levels[socketGroup]
+					if not level and socketGroup then
+						for _, gem in ipairs(socketGroup.gemList or { }) do
+							if gem.enabled and gem.gemData and gem.gemData.grantedEffect
+									and not gem.gemData.grantedEffect.support then
+								level = gem.level
+								break
+							end
+						end
+					end
+					if not level and activeEffect and activeEffect.grantedEffect
+							and not activeEffect.grantedEffect.support then
+						level = activeEffect.level
+					end
+					level = tonumber(level) or 1
+				end
+				support.supportedLevel10 = level
+			end
+		end
 	end
 end
 
@@ -6774,6 +6870,72 @@ do  -- (one block: the bridge's main chunk is at Lua's 200-locals limit)
 	end
 end
 
+-- (FIXUP4, GEMR6's find via the manager 16 Dec 10:57; an OVERCOUNT for every reader of a projectile count) Ricochet III
+-- (1.0 sup_dex.lua SupportRicochetPlayerThree): "Modifiers to number of Projectiles instead apply to terrain-only chains"
+-- (modifiers_to_number_of_projectiles_instead_apply_to_terrain_only_chains, beside always_pierce). PoB maps only
+-- always_pierce, so the skill's ProjectileCount kept every added projectile (real PoB POE2T31039: Spark with "+2
+-- Projectiles" read 11 under Ricochet III, 9 its own). A terrain-only chain redirects off walls and brings no boss hit
+-- (catalog.yaml's terrain-chain reading), so after PoB's offence the count of a skill this support supports is its OWN
+-- base number of projectiles (its active stat set's base_number_of_projectiles, else 1), x PoB's ProjectileCount MORE
+-- (a "more projectiles" isn't a "number of projectiles" modifier: UNVERIFIED, kept). Every reader of ProjectileCount
+-- (stats, setRates, useRates rows) reads the output, so one place. PoB's own DPS uses the projectile count only for
+-- Barrage-style repeats (CalcOffence 1115-1127), which this doesn't change (LOW, said).
+-- POE2_RICOCHET_TERRAIN=0: PoB's count.
+bridge.RICOCHET_TERRAIN_STAT = "modifiers_to_number_of_projectiles_instead_apply_to_terrain_only_chains"
+function bridge.ricochetTerrainCount(activeSkill)
+	local carries
+	for _, effect in ipairs(activeSkill and activeSkill.effectList or { }) do
+		local granted = effect.grantedEffect
+		if granted and granted.support then
+			for _, set in ipairs(granted.statSets or { }) do
+				for _, name in ipairs(set.stats or { }) do
+					if name == bridge.RICOCHET_TERRAIN_STAT then
+						carries = true
+					end
+				end
+			end
+		end
+	end
+	if not carries then
+		return nil
+	end
+	local base = 1
+	local effect = activeSkill.activeEffect
+	local granted = effect and effect.grantedEffect
+	local set = granted and (effect.statSet or (granted.statSets and granted.statSets[1]))
+	if set then
+		local ok, built = pcall(calcLib.buildSkillInstanceStats, effect, granted, set)
+		if ok and built and type(built.base_number_of_projectiles) == "number" and built.base_number_of_projectiles > 0 then
+			base = built.base_number_of_projectiles
+		end
+	end
+	local more = activeSkill.skillModList and activeSkill.skillModList:More(activeSkill.skillCfg, "ProjectileCount") or 1
+	return base * more
+end
+
+function bridge.installRicochetTerrain()
+	local calcs = require("Modules.CalcBase")
+	if bridge.ricochetTerrainInstalled or not calcs or not calcs.offence then
+		return
+	end
+	bridge.ricochetTerrainInstalled = true
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local function finish(...)
+			local out = actor and actor.output
+			if out and type(out.ProjectileCount) == "number" and bridge_env("POE2_RICOCHET_TERRAIN") ~= "0" then
+				local own = bridge.ricochetTerrainCount(activeSkill)
+				if own and own < out.ProjectileCount then
+					out.LedgerRicochetTerrainChains = out.ProjectileCount - own
+					out.ProjectileCount = own
+				end
+			end
+			return ...
+		end
+		return finish(offence(env, actor, activeSkill, ...))
+	end
+end
+
 do  -- (SEEDFIX1, RESEARCH114 Q1; an UNDERCOUNT. One block: the main chunk is at Lua's 200-locals limit)
 	-- The game converts and gains damage in TWO steps (KeywordPopups 273 Conversion: "Conversion inherent to Skills
 	-- occurs first, then Conversion from all other sources"; 274 Gain: "Damage Gain occurs in the same two step process";
@@ -6998,6 +7160,7 @@ local function installDerived()
 	installBaseChanceSwap()
 	installExactDpsMore()  -- (GEM40: our DPS MORE lines exact, PoB's own rounded)
 	installGrantedLevel()
+	bridge.installRicochetTerrain()  -- (FIXUP4: Ricochet III's added projectiles are terrain-only chains)
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
 	BRIDGE_R10.installPurityCharge()  -- (R10 ITEMS1: 1.0's Purity / Impurity supports pay their Spirit)
 	BRIDGE_R10.installBrutality10()  -- (PBEXPORT5: Brutality I / II's 1.0 lines over PoB's 0.5 data)
@@ -7297,6 +7460,7 @@ end
 -- weapon-set-2 Ice Shot's Mana cost, seen in gate 5). Every new or loaded build starts clean.
 function bridge.newBuild()
 	wipeGlobalCache()
+	bridge.offhandStash = { }  -- (FIXUP4, AUDIT99 A67-384: a set-aside off hand is the old build's item)
 	newBuild()
 	BRIDGE_STALE = nil  -- (PARSE2, A67-300: a new build isn't the failed one)
 	return bridge.summary()
@@ -7317,6 +7481,7 @@ end
 
 function bridge.loadXml(args)
 	wipeGlobalCache()
+	bridge.offhandStash = { }  -- (FIXUP4, AUDIT99 A67-384: PoB's item ids restart, so the old item's id is another item)
 	installDerived()  -- (the load calculates: a fresh engine's first load gets the derived outputs too, PassivePointsOver among them)
 	__mainObject__.promptMsg = nil  -- (PARSE2: an earlier call's kept error isn't this build's: recalc's note)
 	-- (SEEDFIX1 GAP 2, an UNDERCOUNT on paste) current PoB saves a choose-one ascendancy pick as
@@ -9456,6 +9621,74 @@ end
 
 -- Commit an item into a specific slot (or empty it when `raw` is absent), then recalculate fully.
 -- `active` switches a flask or charm slot on or off. `recalc = false` leaves the recalculation to the next equip.
+-- (FIXUP3; ITEMS20's find via the manager 16 Dec 08:58: an OVERCOUNT in delivered builds) PoB's calculation counts every
+-- slot's item (CalcSetup's item loop); only its what-if override drops the off hand under a two-hander (CalcSetup
+-- 1228-1239), and only its UI keeps an off hand PoB's own slot rule refuses (ItemsTab:IsItemValidForSlot 2698-2722: a
+-- Shield / Focus / Sceptre / one-hander beside a one-hander or Unarmed, a Quiver with a Bow, the Giant's Blood /
+-- Instruments of Power / Lord of the Wilds pairs). A plain SetSelItemId kept both: real PoB POE2T30327, Oak Greathammer
+-- equipped over a Slim Mace with a Braced Tower Shield held: Armour 550 and Block 50 kept (the what-if read 0 / 0). So an
+-- equip into Weapon 1 (or 1 Swap) sets aside the paired off hand that rule refuses (cleared), and an off hand the rule
+-- refuses under the held weapon is set aside instead of equipped. A set-aside off hand comes back when Weapon 1 holds a
+-- weapon it may go with again and the off hand is still empty (restored), so an item trial's put-back restores it; an
+-- explicit equip into the off hand drops it. Both are in the reply (state.Build.equip keeps its own list in step).
+-- (bridge.offhandStash and bridge.offhandRule: fields, not top-level locals: the main chunk is at the 200-local limit)
+function bridge.offhandRule(args)
+	local stash = bridge.offhandStash or { }
+	bridge.offhandStash = stash
+	local tab = build.itemsTab
+	local function valid(item, name)
+		return tab:IsItemValidForSlot(item, name, tab.activeItemSet) and true or false
+	end
+	local changes = { cleared = { }, restored = { }, undo = { } }
+	local offName = ({ ["Weapon 1"] = "Weapon 2", ["Weapon 1 Swap"] = "Weapon 2 Swap" })[args.slot]
+	local isOff = args.slot == "Weapon 2" or args.slot == "Weapon 2 Swap"
+	local name = offName or (isOff and args.slot) or nil
+	if not name then
+		return changes
+	end
+	local off = tab.slots[name]
+	local held = off and off.selItemId and off.selItemId ~= 0 and tab.items[off.selItemId] or nil
+	if isOff then
+		if stash[name] and stash[name] ~= held then
+			forgetItem(stash[name])
+		end
+		stash[name] = nil
+	end
+	if held and not valid(held, name) then
+		off:SetSelItemId(0)
+		stash[name] = held
+		changes.cleared[name] = held.raw or true
+		changes.undo[#changes.undo + 1] = function() off:SetSelItemId(held.id); stash[name] = nil end
+	elseif not held and offName and stash[name] and tab.items[stash[name].id] == stash[name]
+			and valid(stash[name], name) then  -- (FIXUP4, A67-384: only the very item, still in this build's list)
+		local back = stash[name]
+		off:SetSelItemId(back.id)
+		stash[name] = nil
+		changes.restored[name] = back.raw or true
+		changes.undo[#changes.undo + 1] = function() off:SetSelItemId(0); stash[name] = back end
+	end
+	return changes
+end
+
+-- (FIXUP4, AUDIT99 A67-385) every set-aside off hand whose slot is empty and that PoB's slot rule now allows comes back
+-- (offhandRule's restore, after a recalculation: bridge.equip)
+function bridge.offhandRestore()
+	local stash = bridge.offhandStash or { }
+	local tab = build.itemsTab
+	local changes = { restored = { }, undo = { } }
+	for name, back in pairs(stash) do
+		local off = tab.slots[name]
+		local empty = off and not (off.selItemId and off.selItemId ~= 0)
+		if empty and tab.items[back.id] == back and tab:IsItemValidForSlot(back, name, tab.activeItemSet) then
+			off:SetSelItemId(back.id)
+			stash[name] = nil
+			changes.restored[name] = back.raw or true
+			changes.undo[#changes.undo + 1] = function() off:SetSelItemId(0); stash[name] = back end
+		end
+	end
+	return changes
+end
+
 function bridge.equip(args)
 	local slot, old = slotItem(args.slot)
 	if args.raw then
@@ -9465,6 +9698,16 @@ function bridge.equip(args)
 		slot:SetSelItemId(item.id)
 	else
 		slot:SetSelItemId(0)
+	end
+	local paired = bridge.offhandRule(args)  -- (FIXUP3: the off hand a two-hander can't hold, offhandRule's note)
+	local function pairedReply(reply)
+		if next(paired.cleared) then
+			reply.cleared = setmetatable(paired.cleared, { __jsontype = "object" })
+		end
+		if next(paired.restored) then
+			reply.restored = setmetatable(paired.restored, { __jsontype = "object" })
+		end
+		return reply
 	end
 	-- (JEWEL2) The item's jewel sockets open or close with it, as ItemSlotControl:Populate sets them (only a load runs it).
 	-- Before, facts and sourceLines missed a jewel socketed during a search and kept reading one whose item was swapped
@@ -9485,14 +9728,32 @@ function bridge.equip(args)
 		forgetItem(old)
 		-- (PERF23) The caller's next call is another equip, whose recalculation covers this change too: Build's
 		-- real trials of item candidates put the old item back between two trials (builder/search/state.py)
-		return { seconds = 0, stats = setmetatable({ }, { __jsontype = "object" }) }
+		return pairedReply({ seconds = 0, stats = setmetatable({ }, { __jsontype = "object" }) })
 	end
 	local start = os.clock()
 	-- (PARSE2, the manager 13 Dec 16:37: a failed recalculation is THAT CANDIDATE failing) the old item goes back
 	-- before the error is raised, so PoB is left as it was, with its good numbers (state.Build.call counts the error
 	-- and scores the candidate as invalid)
 	local ok, err = pcall(recalc)
+	if ok and next(bridge.offhandStash or { }) then
+		-- (FIXUP4, AUDIT99 A67-385, an UNDERCOUNT edge) the slot rule reads the flags of the last calculation, so an equip
+		-- that brings the flag (Giant's Blood on a unique glove, a node) couldn't restore before it: look again now, and
+		-- recalculate once more when an off hand came back
+		local again = bridge.offhandRestore()
+		if next(again.restored) then
+			for name, raw in pairs(again.restored) do
+				paired.restored[name] = raw
+			end
+			for _, undo in ipairs(again.undo) do
+				paired.undo[#paired.undo + 1] = undo
+			end
+			ok, err = pcall(recalc)
+		end
+	end
 	if not ok then
+		for i = #paired.undo, 1, -1 do
+			paired.undo[i]()  -- (FIXUP3: the off hand as it was)
+		end
 		slot:SetSelItemId(old and old.id or 0)
 		openSockets(old)
 		if args.active ~= nil then
@@ -9503,7 +9764,7 @@ function bridge.equip(args)
 		error(err, 0)
 	end
 	forgetItem(old)
-	return { seconds = os.clock() - start, stats = pickStats(build.calcsTab.mainOutput, args.fields) }
+	return pairedReply({ seconds = os.clock() - start, stats = pickStats(build.calcsTab.mainOutput, args.fields) })
 end
 
 -- Skill gems -----------------------------------------------------------------------------------
@@ -11145,11 +11406,25 @@ function bridge.useRates(args)
 					-- 1290-1296: one Seal gained every SealCooldown s, at most SealMax; each broken Seal a Repeat)
 					-- (MECH127, AUDIT50 A50-22: conditions.area_radius) the group's Area of Effect multiplier, for the radius of
 					-- the ground it makes (a ground's own stat set isn't the scored one, so its radius isn't read here)
-					"AreaOfEffectMod", "AreaOfEffectRadius", "SealCooldown", "SealMax" }) do
+					"AreaOfEffectMod", "AreaOfEffectRadius", "SealCooldown", "SealMax",
+					-- (FIXUP4, GEMR5's bridge note; an UNDERCOUNT: assumptions' Life Remnant / Bleeding-kill rows and
+					-- conditions.side_hit_rows' "bleed" read each row's BleedChancePerHit, which no row carried: 0 always)
+					"BleedChancePerHit", "PoisonChancePerHit" }) do
 				local v = output[field]
 				if type(v) ~= "number" and field:match("ChanceOn%u%l+$") then
 					-- (FIXUP3, an UNDERCOUNT: an Attack group's Chill / Poison chances live per hand, pickStats' note)
 					v = pickStats(output, { field })[field]
+				end
+				if type(v) ~= "number" and field:match("ChancePerHit$") then
+					-- (FIXUP4) PoB writes it with the ailment's own outputs (CalcOffence 5226); without them, PoB's own formula
+					-- over the hands' OnHit / OnCrit chances (pickStats: their mean when both hands hit)
+					local ail = field:gsub("ChancePerHit$", "")
+					local got = pickStats(output, { ail .. "ChanceOnHit", ail .. "ChanceOnCrit" })
+					local onHit, onCrit = got[ail .. "ChanceOnHit"], got[ail .. "ChanceOnCrit"]
+					if type(onHit) == "number" then
+						local crit = (type(output.CritChance) == "number" and output.CritChance or 0) / 100
+						v = onHit * (1 - crit) + (type(onCrit) == "number" and onCrit or onHit) * crit
+					end
 				end
 				if type(v) == "number" then
 					entry[field] = jsonNumber(v)

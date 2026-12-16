@@ -35,3 +35,28 @@ def test_positive_regen_unchanged():
     a = boss_recovery({**BASE, "LifeRegenRecovery": 50.0, "TotalBuildDegen": 20.0, "PhysicalBuildDegen": 20.0},
                       rows=False)
     assert abs(a["parts"]["Life"] - 50.0) < 1e-9 and abs(a["own_degen"] - 20.0) < 1e-9
+
+
+def test_mysticism_refill_takes_a_negative_es_regen_off_recharge(monkeypatch):
+    """(FIXUP3, the manager 08:52) recovery.mysticism_cycle rounded a negative ES regeneration up to 0. (FIXUP4, AUDIT99
+    A67-382) the drain stops Recharge outright (KeywordPopups 253): headline 0; the slowed-Recharge reading is the
+    switch's (POE2_SEARCH_REGEN_STOPS_RECHARGE=0)."""
+    from builder.search.recovery import mysticism_cycle
+
+    base = {"EnergyShieldRechargeDelay": 4.0, "EnergyShieldRecharge": 100.0}
+    plain = mysticism_cycle({**base, "EnergyShieldRegenRecovery": 0.0}, 50.0, 1.0)[0]
+    assert abs(plain - 1 / (1 + 4.5)) < 1e-9
+    assert mysticism_cycle({**base, "EnergyShieldRegenRecovery": -50.0}, 50.0, 1.0)[0] == 0.0
+    monkeypatch.setenv("POE2_SEARCH_REGEN_STOPS_RECHARGE", "0")
+    drained = mysticism_cycle({**base, "EnergyShieldRegenRecovery": -50.0}, 50.0, 1.0)[0]
+    assert abs(drained - 1 / (1 + 5.0)) < 1e-9 and drained < plain
+    assert mysticism_cycle({**base, "EnergyShieldRegenRecovery": -100.0}, 50.0, 1.0)[0] == 0.0  # (never refills)
+
+
+def test_mind_over_matter_takes_no_share_of_life_loss():
+    """KeywordPopups 311 Life Loss: 'not damage'; 207 Mind over Matter takes Damage only; PoB CalcDefence 3925-4002 puts
+    only the BuildDegen through it. A negative Life regeneration adds nothing to the Mana drain."""
+    from builder.search.recovery import mom_mana_drain
+
+    mom = {**BASE, "sharedMindOverMatter": 40.0, "Mana": 1000.0}
+    assert mom_mana_drain({**mom, "LifeRegenRecovery": -300.0})[0] == mom_mana_drain(mom)[0]

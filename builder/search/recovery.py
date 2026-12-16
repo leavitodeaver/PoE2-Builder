@@ -6073,12 +6073,28 @@ ES_RECHARGE_DELAY = 4.0  # (KeywordPopups Energy Shield Recharge: 4 s; PoB's own
 
 def mysticism_cycle(stats: dict, cost: float, uses: float) -> tuple[float, str]:
     """(the share of the main skill's casts on Full Energy Shield paid from it, how) for Mysticism 1.0 (the note above)."""
+    from builder.search import objective
+
     if cost <= 0 or uses <= 0:
         return 1.0, "Mysticism (1.0): no Mana cost a cast, nothing taken off Energy Shield"
     delay = _num(stats.get("EnergyShieldRechargeDelay")) or ES_RECHARGE_DELAY
-    recharge, regen = max(_num(stats.get("EnergyShieldRecharge")), 0.0), max(_num(stats.get("EnergyShieldRegenRecovery")), 0.0)
+    recharge, regen = max(_num(stats.get("EnergyShieldRecharge")), 0.0), _num(stats.get("EnergyShieldRegenRecovery"))
+    # (FIXUP3, the manager 16 Dec 08:52: an OVERCOUNT) a NEGATIVE Energy Shield regeneration (a "Lose N Energy Shield per
+    # second" line, PoB's EnergyShieldRegenRecovery < 0: objective.negative_regen) drains while Recharge refills, so it
+    # comes off Recharge's rate; it was rounded up to 0 here, refilling faster than the build does
     refill = min(cost / regen if regen > 0 else float("inf"),
                  delay + cost / (recharge + regen) if recharge + regen > 0 else float("inf"))
+    # (FIXUP4, AUDIT99 A67-382; an OVERCOUNT) KeywordPopups 253: "Further loss of Energy Shield resets this delay,
+    # interrupting Recharge". A net negative Energy Shield regeneration is a continual loss, so Recharge never starts and
+    # the cast's cost is never refilled: the headline is 0 (objective.regen_steady_loss's reading; RESEARCH116 E4 YES,
+    # MEDIUM-HIGH). The other reading (the drain only slows Recharge: FIXUP3's refill above) is kept in the row.
+    if regen < 0 and objective.regen_steady_loss(stats, "EnergyShield") > 0:
+        other = (f"refilled in {refill:.2f} s, 1 cast in {1 + uses * refill:.1f} buffed (x{1 / (1 + uses * refill):.3f})"
+                 if refill != float("inf") else "never refilled either")
+        return 0.0, (f"Mysticism (1.0): each buffed cast pays {cost:,.1f} from Energy Shield, and your own steady loss of "
+                     f"{-regen:,.1f} Energy Shield/s keeps resetting Recharge's delay (KeywordPopups 253: 'Further loss of "
+                     "Energy Shield resets this delay'), so it never refills: one buffed cast at the opening, then never "
+                     f"(0; MEDIUM-HIGH, RESEARCH116 E4. If the drain only slowed Recharge: {other})")
     if refill == float("inf"):
         return 0.0, (f"Mysticism (1.0): a {cost:,.1f} Energy Shield cost and no Recharge or regeneration to refill it: "
                      "one buffed cast at the opening, then never (0)")

@@ -8631,6 +8631,9 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
     if (apex := stats.get("_final_break")) and apex[0] > 0 and not stats.get("_main_cannot_break"):  # (MECH89)
         rate += apex[0]
         how.append(apex[1])
+    if (parry := stats.get("_parry_break")) and parry[0] > 0:  # (FIXUP4: Shattering Parry 1.0, any group's)
+        rate += parry[0]
+        how.append(parry[1])
     for key, (name, state) in CONDITIONAL_BREAKS.items():  # (MECH89: Mark for Death, Brittle Armour: (%, share, how))
         got = stats.get(key)
         if (got and got[1] > 0 and not stats.get("_main_cannot_break")
@@ -11025,6 +11028,37 @@ def final_strike_break(main: str, pct: float, sets: list[dict]) -> tuple[float, 
     return rate, (f"Rending Apex: {pct:g}% of {main}'s Final Strike ({final}, {hit:,.0f} a use, PoB's set) once a "
                   f"{len(steps)}-step combo of {seconds:.2f} s = {rate:,.0f} Armour broken a second (the combo never "
                   "broken, LOW)")
+
+
+# (FIXUP4, an UNDERCOUNT before: no reader of the 1.0 stats; checked: git grep of both ids over builder / engine and the
+# lane tips gem-10 mech-r1 items-17 roles-1 parse-3 pbexport-8 rel-6 seedfix-1 main, 16 Dec: comments only)
+# Rending Apex 1.0 (SupportRendingApexPlayer): final_strike_apply_X_armour_break_on_hit, "Final Strikes of Supported
+# Skills Break {0} Armour on Hit" (game gem_stat_descriptions.csd, snapshot-27404403; 2 at level 1, 2,459 at 20, read at
+# the supported skill's level by the bridge, FIXUP4 c5a3cbe37). A flat amount each Final Strike hit (its Strikes,
+# COMBO_STRIKES), once a combo, as final_strike_break's timing (the same LOW combo reading).
+FINAL_BREAK_FLAT_10 = "final_strike_apply_X_armour_break_on_hit"
+# Shattering Parry 1.0 (SupportParryArmourBreakPlayer): "Supported skills Break {0} Armour when inflicting Parried"
+# (stat_descriptions.csd; 3 at level 1, 5,361 at 20): a line in PARRIED_BREAK's wording, so _armour_break_source rates it
+# at the parry plan's parries a second. Taken from any group (it supports the skill that applies Parried).
+PARRY_BREAK_10 = "apply_X_armour_break_to_targets_when_applying_parry_with_supported_skills"
+PARRY_BREAK_LINE_10 = "Supported skills Break {} Armour when inflicting Parried"
+
+
+def final_strike_flat_break(main: str, amount: float, sets: list[dict]) -> tuple[float, str]:
+    """(Armour broken a second, how) for Rending Apex 1.0's flat `amount` a Final Strike hit (see the note above)."""
+    steps = models.COMBO_SEQUENCES.get(main)
+    if not steps or amount <= 0:
+        return 0.0, ""
+    rows = {s.get("label"): number(s.get("Speed")) for s in sets}
+    if any(rows.get(label, 0) <= 0 for label in steps):
+        return 0.0, f"Rending Apex: a step of {main}'s combo has no speed from PoB, so its Final Strike isn't rated (0)"
+    final = steps[-1]
+    strikes = models.COMBO_STRIKES.get((main, final), 1)
+    seconds = sum(1 / rows[label] for label in steps)
+    rate = amount * strikes / seconds
+    return rate, (f"Rending Apex: {amount:,.0f} Armour a hit x {strikes:g} hit(s) of {main}'s Final Strike ({final}) "
+                  f"once a {len(steps)}-step combo of {seconds:.2f} s = {rate:,.0f} Armour broken a second (the combo "
+                  "never broken, LOW)")
 SIDE_BREAK_SKIP = re.compile(r"heavy stun|stunning|when (?:freezing|electrocuting)", re.I)
 
 
@@ -19289,6 +19323,7 @@ class Conditions:
                               setStats=[CANNOT_BREAK],  # (PBEXPORT7: main_cannot_break, per stat set)
                               supportStats=[*DAZE_SKILL_STATS, *BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK,
                                             MARK_BREAK_STAT, BRITTLE_BREAK_STAT, FINAL_BREAK_STAT,
+                                            FINAL_BREAK_FLAT_10, PARRY_BREAK_10,  # (FIXUP4)
                                             MULTI_CHARGE_STAT,  # (MECHC46: the side skills' flag, GENERIC_HIT's note)
                                             models.CASCADES_PER_SIDE])  # (MECH124, A48-17: side_hits_a_use)
         gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174: the Armour Break supports Break no Armour)
@@ -19440,9 +19475,23 @@ class Conditions:
         # (MECH89) Rending Apex on the main skill: its Final Strikes (final_strike_break)
         apex = max((number((s.get("supportStats") or {}).get(FINAL_BREAK_STAT)) for s in raw["skills"]
                     if not s.get("disabled") and s["name"] == self.main_skill), default=0.0)
-        if apex > 0 and self.main_skill in models.COMBO_SEQUENCES and (apex_group := self.build.main_group()):
-            stats["_final_break"] = final_strike_break(self.main_skill, apex, self.build.call(
-                "setRates", index=apex_group["index"], active=apex_group.get("mainActiveSkill") or 1)["sets"])
+        apex_flat = max((number((s.get("supportStats") or {}).get(FINAL_BREAK_FLAT_10)) for s in raw["skills"]
+                         if not s.get("disabled") and s["name"] == self.main_skill), default=0.0)  # (FIXUP4: 1.0's)
+        if (apex > 0 or apex_flat > 0) and self.main_skill in models.COMBO_SEQUENCES and (
+                apex_group := self.build.main_group()):
+            apex_sets = self.build.call("setRates", index=apex_group["index"],
+                                        active=apex_group.get("mainActiveSkill") or 1)["sets"]
+            parts = [r for r in (final_strike_break(self.main_skill, apex, apex_sets),
+                                 final_strike_flat_break(self.main_skill, apex_flat, apex_sets)) if r[1]]
+            stats["_final_break"] = (sum(r[0] for r in parts), "; ".join(r[1] for r in parts))
+        # (FIXUP4) Shattering Parry 1.0 on any group, at the parry plan's parries (PARRY_BREAK_10's note); left out when
+        # a non-gem line in its wording is there, which the Armour Break step reads itself (it drops "gem:" lines)
+        parry_break = max((number((s.get("supportStats") or {}).get(PARRY_BREAK_10)) for s in raw["skills"]
+                           if not s.get("disabled")), default=0.0)
+        if parry_break > 0 and not any(PARRIED_BREAK.search(str(line.get("text") or "")) for line in lines
+                                       if not str(line.get("source") or "").startswith("gem:")):
+            got = _armour_break_source(PARRY_BREAK_LINE_10.format(f"{parry_break:g}"), stats)
+            stats["_parry_break"] = (got[0], f"Shattering Parry: {got[3]}") if got else None
         # (MECH89) Brittle Armour on the main skill, at the Frozen share (BRITTLE_BREAK_STAT)
         brittle = max((number((s.get("supportStats") or {}).get(BRITTLE_BREAK_STAT)) for s in raw["skills"]
                        if not s.get("disabled") and s["name"] == self.main_skill), default=0.0)
@@ -19619,6 +19668,7 @@ class Conditions:
         elif (any(ARMOUR_BREAK_LINE.search(line["text"]) for line in lines) or stats.get("_break_others")
               or mecha2.molten_blast_break_lines(self.main_skill)
               or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")
+              or stats.get("_parry_break")  # (FIXUP4: Shattering Parry 1.0)
               # (FIXUP2, GEMR2 POE2T29469 / 29470; an UNDERCOUNT) or the main's own gem / support break stats: Armour
               # Breaker alone scored no Armour Broken (weighed 3,739; 4,966 once any line opened this step)
               or own_break_lines(self.build.call("activeSkills", levelStats=[self.main_skill],
