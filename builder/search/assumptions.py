@@ -12773,6 +12773,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr7_ev_mods, hand_notes + gemr7_ev_notes
         gemr7_ko_mods, gemr7_ko_notes = r10_gemr1.kinetic_overload_for(self, main, forbidden)  # (R10 GEMR7)
         hand_mods, hand_notes = hand_mods + gemr7_ko_mods, hand_notes + gemr7_ko_notes
+        gemr8_mx_mods, gemr8_mx_notes = r10_gemr1.maligaro_for(self, main, forbidden)  # (R10 GEMR8: Maligaro's blades)
+        hand_mods, hand_notes = hand_mods + gemr8_mx_mods, hand_notes + gemr8_mx_notes
         gemr1_sf_mods, gemr1_sf_notes = r10_gemr1.stunforged_for(  # (R10 GEMR1: Stunforged's Forged in Flame)
             self, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_sf_mods, hand_notes + gemr1_sf_notes

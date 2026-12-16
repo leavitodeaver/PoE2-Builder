@@ -1066,3 +1066,31 @@ def test_gemr7_kinetic_overload(monkeypatch):
     mods, notes = g.kinetic_overload_for(asm, SimpleNamespace(name="Kinetic Overload", group=1))
     assert mods[0]["value"] == pytest.approx((more * 0.8 - 1) * 100, rel=1e-3)
     assert g.kinetic_overload_for(asm, SimpleNamespace(name="Galvanic Rounds", group=1)) == ([], [])
+
+
+# (R10 GEMR8) Maligaro's Extraction: a blade only from an Impale Extracted off the boss; the Impales come from the build
+def test_gemr8_maligaro(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    assert g.maligaro_factor(1.0, 0.0, 1.0) == 0.0 and g.maligaro_factor(1.0, 1.0, 0.0) == 0.0
+    assert g.maligaro_factor(1.0, 0.5, 1.0) == pytest.approx(0.5)
+    assert g.maligaro_factor(1.0, 5.0, 1.0) == pytest.approx(1.0)  # (one Impale a hit at most)
+    assert g.maligaro_factor(2.0, 5.0, 2.0) == pytest.approx(2.0)  # (Perfection: two a hit, 100% more for the second)
+    assert g.maligaro_factor(2.0, 1.0, 2.0) == pytest.approx(1.0)
+    main_row = {"Speed": 1.25, "HitChance": 80, "LedgerImpaleExtract": 1, "LedgerImpaleExtractEach": 1,
+                "TotalDPS": 0}  # (one Extracting hit a second; TotalDPS 0 as after its own x0: not read)
+    side = {"name": "Spearfield", "speed": 1.0, "TotalDPS": 50.0, "AverageHit": 100.0, "LedgerImpaleChance": 100,
+            "LedgerImpaleChanceCrit": 100, "LedgerImpaleCount": 1, "LedgerImpaleExtract": 0, "CritChance": 0,
+            "PhysicalHitAverage": 100.0}  # (0.5 Impaling hits a second)
+    found = {"others": []}
+    build = SimpleNamespace(call=lambda what, **kw: main_row)
+    monkeypatch.setattr(g, "maligaro_sources", lambda b, br=None: found["others"])
+    asm = SimpleNamespace(build=build)
+    main = SimpleNamespace(name="Maligaro's Extraction", group=1)
+    mods, notes = g.maligaro_for(asm, main)
+    assert mods[0]["value"] == pytest.approx(-100) and notes[0]["value"] == "x0"  # (no Impale source: no blade)
+    found["others"] = [("Spearfield", 1.0, side)]
+    mods, notes = g.maligaro_for(asm, main)
+    assert mods[0]["value"] == pytest.approx(-50) and notes[0]["value"] == "x0.500"
+    assert g.maligaro_for(asm, SimpleNamespace(name="Sword Slash", group=1)) == ([], [])
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert g.maligaro_for(asm, main) == ([], [])

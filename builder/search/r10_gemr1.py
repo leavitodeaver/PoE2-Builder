@@ -2596,3 +2596,105 @@ def kinetic_overload_for(assumptions, main, forbidden=frozenset()) -> tuple[list
     if abs(factor - 1) < 1e-9:
         return [], [note]
     return [models.raw_mod("Damage", "MORE", (factor - 1) * 100, skill=main.name, tag=KINETIC_ENTRY)], [note]
+
+
+# Maligaro's Extraction (R10 GEMR8; stub row 60; the item Maligaro's Perfection, The Grand Heist, Infiltrator). 1.0
+# overlay other.lua MaligarosPerfectionPlayer: "Channel Maligaro's Power, extend your arm and rip the Impales from targets
+# in front of you, pulling the shards into your grasp. Releasing the Skill fires the shards." Two sets:
+# - "Extraction" (Attack Area, 6 m): blade_vortex_number_of_extractions_per_use_time 4 (skill_stat_descriptions: at 1
+#   "Hits one Impaled target per Attack time to create a blade / Removes an Impale from a Corpse instead if no target was
+#   Hit"; at 2+ "Hits up to {0} targets per Attack time / Removes Impales from Corpses instead if no target was Hit"),
+#   number_of_allowed_maligaros_perfection_stacks 50 ("Can Extract up to 50 Impales per use"), cannot_impale;
+# - "Blades" (the projectiles fired on release): cannot_impale + cannot_extract_impale,
+#   blade_vortex_damage_+%_final_per_additional_impale_extracted 100 ("Blades deal 100% more damage for each additional
+#   Impale Extracted to create them"), Poisoned / Spectral / Electrified variants.
+# Second source: poe2db Maligaros_Extraction (16 Dec): the same lines ("Hits up to 4 targets per Attack time", "Removes
+# Impales from Corpses instead if no target was Hit", "Cannot Impale", "Can Extract up to 50 Impales per use", "Cannot
+# inflict or Extract Impale", "Blades deal 100% more damage for each additional Impale Extracted ..."); Maligaro's
+# Perfection: "Extract up to 1 additional Impales on Hit".
+# Reading (MEDIUM): a blade is made by an Extracting hit on an Impaled target; with no Impale on the lone boss there is no
+# such hit and no blade. (Its fallback, "Removes Impales from Corpses instead if no target was Hit", needs Impaled add
+# corpses: not read, an UNDERCOUNT on a fight with adds; the lone-boss convention.) PoB scores the Blades set at every
+# Attack time regardless
+# (21.3 DPS on the skeleton with no Impale source, POE2T31048): an OVERCOUNT. Real PoB with this model: no source
+# 21.3 -> 0 (POE2T31053 / 31055); a side Bonestorm pressed 0.5/s x0.991, 2/s x1.0 (POE2T31057). On a lone boss one hit an Attack time ("up
+# to 4 targets": one target). The skill can't Impale, so the Impales come from the build's other sources (the same
+# sources as assumptions.impale: other groups' Impaling hits, minions' innate Impales, Crystalline Shards' explosions),
+# shared among every Extracting Attack of the build in proportion to its Extractions (r10_models10.impale_flow; MEDIUM).
+# Impales taken a Maligaro hit k = E x min(1, inflow / capacity) (E = Impales an Extracting hit takes,
+# LedgerImpaleExtractEach). Below 1, k of the hits make a one-Impale blade; from 1 to E, every hit makes a blade of k
+# Impales at 1 + 100% x (k - 1): the DPS factor on PoB's one-blade-a-hit is k either way. The Extracted Impales' own stored
+# damage is counted already by assumptions.impale (the main row's LedgerImpaleExtract): not added here. Not counted
+# (UNDERCOUNT, labelled): the Extraction set's own hit (on an Impaled boss) and the variants' Poison / Chaos / Lightning.
+MALIGARO = "Maligaro's Extraction"
+MALIGARO_ENTRY = "model-gemr8-maligaro-blades"
+
+
+def maligaro_factor(extract_each: float, inflow: float, capacity: float) -> float:
+    """Impales a Maligaro hit takes (= the DPS factor on PoB's one blade a hit) (see above)."""
+    if inflow <= 0 or capacity <= 0:
+        return 0.0
+    return max(extract_each, 1.0) * min(1.0, inflow / capacity)
+
+
+def maligaro_sources(build, breakers_of=None) -> list:
+    """impale_others rows for the build's other groups, as assumptions.impale builds them (minions' innate Impales, each
+    enabled non-main group with an Impale chance or an Extraction at its use rate, Crystalline Shards' explosions)."""
+    from builder.search import assumptions as assumptions_mod, conditions as conditions_mod, models
+
+    choices = models.press_choices(build)
+    others = assumptions_mod.minion_impale_sources(build)
+    main_index = (build.main_group() or {}).get("index")
+    indices = [g["index"] for g in build.groups() if g["enabled"] and g["index"] != main_index]
+    for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+        if (number(rate.get("LedgerImpaleChance")) <= 0 and number(rate.get("LedgerImpaleChanceCrit")) <= 0
+                and number(rate.get("LedgerImpaleExtract")) <= 0):
+            continue
+        uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
+        others.append((str(rate.get("name") or "another skill"), uses, rate))
+    return others + assumptions_mod.crystal_impale_sources(build, choices, breakers_of)
+
+
+def maligaro_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Maligaro's Extraction as the main skill, its blades held to the Impales reaching the boss."""
+    from builder.search import models, r10_models10
+    if main is None or main.name != MALIGARO or not rules10.on() or MALIGARO_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    # (its own Extractions from Speed x hit chance, not PoB's TotalDPS / AverageHit: the MORE below zeroes those, and a
+    # read of them would undo it the next settle round)
+    # (at the main's share of the fight: its press scale, busy share and cost cut, assumptions.with_main_share)
+    from builder.search import assumptions as assumptions_mod
+    row = build.call("stats", fields=["Speed", "HitChance", "LedgerImpaleExtract", "LedgerImpaleExtractEach"])
+    paced = models.at_main_share(assumptions_mod.with_main_share(build, row, main), per_use=False)
+    hits = number(paced.get("Speed")) * min(number(row.get("HitChance") or 100.0), 100.0) / 100
+    if hits <= 0:
+        return [], []
+    others = maligaro_sources(build, getattr(assumptions, "crystal_breakers", None))
+    inflow, capacity = r10_models10.impale_flow(None, others)
+    each = number(row.get("LedgerImpaleExtractEach")) or 1.0
+    mine = hits * (number(row.get("LedgerImpaleExtract")) or 1.0) * each
+    capacity += mine
+    factor = maligaro_factor(each, inflow, capacity)
+    label = f"{main.name}: blades from the Impales reaching the boss*"
+    sources = [f"{name} {uses:.2f}/s" for name, uses, r in others
+               if models.impale_parts(r)["inflict"] > 0] or ["none"]
+    mod = models.raw_mod("Damage", "MORE", (factor - 1) * 100, skill=main.name, tag=MALIGARO_ENTRY)
+    if factor <= 0:
+        return [mod], [{"label": label, "value": "x0", "confidence": "MEDIUM", "entry": MALIGARO_ENTRY,
+                        "basis": ("It can't Impale (cannot_impale) and its Extraction hits only Impaled targets "
+                                  "(\"Hits one Impaled target per Attack time to create a blade\"); nothing else in the "
+                                  "build Impales the boss: no blade (PoB scores one a hit regardless)"),
+                        "play": (f"{main.name} needs another skill (or the Impale support on one) that Impales the "
+                                 "boss: without one it makes no blades")}]
+    note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": MALIGARO_ENTRY,
+            "basis": (f"Impales on the boss {inflow:.2f}/s (sources: {', '.join(sources)}) against every Attack's "
+                      f"Extractions {capacity:.2f}/s ({main.name}'s {mine:.2f}/s), shared by "
+                      f"Extractions; it takes up to {max(each, 1.0):g} an Extracting hit: {factor:.3f} Impales a hit, "
+                      "one blade a hit with 100% more damage for each Impale past the first (PoB scores one "
+                      "one-Impale blade a hit). The Extraction hit's own damage and the Poisoned / Spectral / "
+                      "Electrified blade variants not counted (UNDERCOUNT)"),
+            "play": (f"Impale the boss with another skill, then channel {main.name}: one blade an Impale Extracted")}
+    if abs(factor - 1) < 1e-9:
+        return [], [note]
+    return [mod], [note]
