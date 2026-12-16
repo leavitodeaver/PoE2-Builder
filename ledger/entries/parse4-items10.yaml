@@ -2,26 +2,6 @@
 # an item carrying one gets a real trial in item comparisons (models.item_read_by_models), not a plain what-if that
 # scores the line 0.
 
-- id: parse4-model-ambush-corrupted-blood
-  title: '"Ambushing Hits (with this Weapon) inflict Corrupted Blood (on Hit) equal to N% of Damage (dealt)" / "are Corrupting" (parse4_lines.ambush_cb_model)'
-  kind: pob_gap
-  model: ambush_corrupted_blood
-  match: '^Ambushing Hits(?: with this Weapon)? (?:inflict Corrupted Blood (?:on$|(?:on Hit )?equal to (?:\(\d+-\d+\)|\d+(?:\.\d+)?)% of Damage(?: dealt)?$)|are Corrupting$)'
-  replace: []
-  confidence: theory
-  notes: >-
-    1.0 DaggerImplicitCorruptedBloodFromStealth1 (21-37, a dagger base implicit written over two item lines: "... inflict
-    Corrupted Blood on" / "Hit equal to N% of Damage dealt", joined by parse4_lines.joined_entries), the non-local
-    ConquerorsDaggerAmbushingCorruptedBlood1 (30-50) and AssassinCoinWeaponMasteryMalice2 (15-25); 100 reads "are
-    Corrupting". N% of an Ambushing hit's damage as Corrupted Blood (KeywordPopups CorruptedBlood) at the build's Ambush
-    share, the dagger's hand weighed (hand_weights), as an added source. Real PoB POE2T29716 (one-line form) and
-    POE2T29730 (the dagger's real two-line text). OVERLAP: mech-r1 18b3ca596 models the same line
-    (mechr1.ambush_corrupted_blood); one must go before both ride (AUDIT96, 16 Dec).
-  sources: ["data/pob-data-1_0/game-27404403/Data/Bases/dagger.lua (implicit)", "builder/search/parse4_lines.py",
-            "scratch/parse4/p29716.log", "scratch/parse5/p29730.log"]
-  test_in_game: "A Corrupted Blood debuff appears on the boss after an Ambushing hit with the dagger."
-  status: proposed
-
 - id: parse4-model-ambush-break-armour
   title: '"Ambushing Hits with this weapon Break N Armour" (parse4_lines.ambush_break_share, the Armour Break models)'
   kind: pob_gap

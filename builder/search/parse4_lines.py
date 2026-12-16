@@ -1,4 +1,4 @@
-"""(PARSE4 row 2) 1.0 item lines PoB can't read: the dagger's Ambushing lines.
+"""(PARSE4 row 2) 1.0 item lines PoB can't read: the dagger's Ambushing lines (its Corrupted Blood lines are mech-r1's mechr1.ambush_corrupted_blood since A67-332).
 
 Game data 27404403 (checked: every Stats id holding "ambush" with its Mods rows, scratch/parse4/statgrep.py; the stat
 descriptions in stat_descriptions.csd; second source: poe2db UNVERIFIED, not read this turn):
@@ -25,16 +25,12 @@ from __future__ import annotations
 
 import re
 
-from builder.search.models import added_input
 
 WEAPON_SLOTS = ("Weapon 1", "Weapon 2")
 HAND_OF = {"Weapon 1": "MainHandHitChance", "Weapon 2": "OffHandHitChance"}
 HAND_FIELDS = ["MainHandHitChance", "OffHandHitChance", "DualWieldDoubleHits"]
 WEAPON_LOCAL = re.compile(r"\bwith this weapon\b", re.I)
-AMBUSH_CB = re.compile(r"^Ambushing Hits(?P<local> with this Weapon)? (?:inflict Corrupted Blood(?: on\s+Hit)? equal to "
-                       r"(?P<n>\d+(?:\.\d+)?)% of Damage(?: dealt)?|are Corrupting)$", re.I)
 AMBUSH_BREAK = re.compile(r"^Ambushing Hits with this weapon Break ([\d,]+) Armour$", re.I)
-CB_TAG = "AmbushCorruptedBlood"
 # (PARSE5) the dagger base implicit is written over TWO item lines (1.0 PoB data Bases/dagger.lua 86 / 193 and
 # stat_descriptions: "... inflict Corrupted Blood on\nHit equal to (21-37)% of Damage dealt"), so a real dagger's
 # lines reach us split: joined back before matching (POE2T29717-29718's probes used the one-line form only)
@@ -60,10 +56,6 @@ def joined_texts(texts: list[str]) -> list[str]:
     return [e["text"] for e in joined_entries([{"text": t, "source": None} for t in texts or []])]
 
 
-def has_cb(texts: list[str]) -> bool:
-    return any(AMBUSH_CB.match(t.strip()) for t in joined_texts(texts))
-
-
 def hand_weights(entries: list[dict], read: dict) -> dict[str, float]:
     """{text: its weight} for "with this weapon" lines on a weapon: 1 where the main skill hits only with that hand or
     with both at once (DualWieldDoubleHits), 0.5 where two hands alternate, 0 where the main skill doesn't hit with it
@@ -82,43 +74,6 @@ def hand_weights(entries: list[dict], read: dict) -> dict[str, float]:
         w = 0.0 if slot not in used else (1.0 if len(used) < 2 or both else 0.5)
         out[text] = max(out.get(text, 0.0), w)
     return out
-
-
-def ambush_cb_model(texts: list[str], weights: dict[str, float], share: float, each: float, more: float,
-                    name: str, hit_dps: float = 0.0, main_share: float = 1.0) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for the Corrupted Blood lines: `share` the main skill's uses that Ambush, `each` an Ambush's own
-    multiplier without Shades (stealth.ambush_more), `more` the average more PoB holds for the Ambushes (so PoB's hit
-    DPS = base x (1 + more)); `hit_dps` PoB's TotalDPS of the main skill, `main_share` its share of the fight. Given as
-    an added damage source (models.added_input: the bridge's LedgerAddedDPS, TotalDPS x the factor in every what-if),
-    not a PoB DPS MORE, which would also raise the stacking ailments' hit rate (POE2T29715: Viper Strike's Poison)."""
-    total, parts = 0.0, []
-    for t in joined_texts(texts):
-        m = AMBUSH_CB.match(t.strip())
-        if not m:
-            continue
-        c = (float(m.group("n")) if m.group("n") else 100.0) / 100
-        w = weights.get(t.strip(), 0.0) if m.group("local") else 1.0
-        total += c * w
-        parts.append(f"{c:.0%}" + (f" (this weapon, x{w:g} its hand)" if m.group("local") else ""))
-    if not parts:
-        return [], []
-    label = "Ambushing Hits inflict Corrupted Blood*"
-    if total <= 0 or share <= 0 or each <= 0:
-        why = ("no Ambush from this build's Stealth sources" if share <= 0 else
-               f"{name} doesn't hit with that weapon (PoB reads no hit chance for its hand)")
-        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM", "basis": f"{', '.join(parts)}: {why}: 0",
-                     "play": "Ambush with an Attack that hits with this weapon"}]
-    ambush_part = share * each / (1 + more) if more > -1 else 0.0  # (the Ambushing hits' part of PoB's hit DPS)
-    extra = min(total * ambush_part, max(0.0, 1 - ambush_part))  # (taken off by the hits that don't inflict it)
-    factor = extra * max(0.0, min(1.0, main_share))
-    return [added_input(CB_TAG, hit_dps * factor, field="TotalDPS", factor=factor)], [{
-        "label": label, "value": f"+{hit_dps * factor:,.1f} DPS (+{extra:.1%} of {name}'s hit DPS)", "confidence": "MEDIUM",
-        "basis": (f"{' + '.join(parts)} of each Ambushing Hit's damage dealt as Corrupted Blood: {share:.0%} of {name}'s "
-                  f"uses Ambush at x{each:.2f} (its Shades not counted), {ambush_part:.0%} of its hit damage; the build's "
-                  "other damage removes it, doubling that Life loss (KeywordPopups CorruptedBlood, 1.0): "
-                  f"+{extra:.1%}" + (f", at {name}'s {main_share:.0%} of the fight" if main_share < 1 else "")
-                  + ". Not counted: the boss's Energy Shield; PoB doesn't read the line (0 before)"),
-        "play": f"Ambush with {name}: without the line +0, with it +{extra:.1%} while your other hits follow"}]
 
 
 def ambush_break_share(text: str, side: dict | None) -> tuple[float, str] | None:

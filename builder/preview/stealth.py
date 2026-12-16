@@ -636,13 +636,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     ratio = knife["ratio"] if knife else 1.0
     kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f}
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
-    plain, own_each, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
-    cb_mods, cb_notes = parse4_lines.ambush_cb_model(
-        side_texts, side_weights, share, own_each, max(more, 0.0), name,
-        models.number(build.call("stats", fields=["TotalDPS"]).get("TotalDPS"))
-        if parse4_lines.has_cb(side_texts) else 0.0,  # (PARSE5: the dagger's split line too)
-        models.number(stats.get("_main_share")) if stats.get("_main_share") is not None else 1.0)
-    side_mods, side_notes = side_mods + cb_mods, side_notes + cb_notes  # (PARSE4: Corrupted Blood on Ambushing Hits)
+    plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
+    # (PARSE5, AUDIT97 A67-332, the manager 16 Dec 05:43) parse-3's Ambush Corrupted Blood model removed: mech-r1's
+    # mechr1.ambush_corrupted_blood (18b3ca596, the one Corrupted Blood pool) reads the line; a second copy doubled it
     bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume, **kw)
     lived = shades_alive(cycle, limit=limit, seconds=shade_seconds) if melee and baited > 0 else shades
     living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume, **kw)
