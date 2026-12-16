@@ -1151,3 +1151,36 @@ def test_gemr8_freezing_trap(monkeypatch):
     group["fullDPS"] = False
     assert "entry_cut" not in g.freezing_trap_for(asm, main, group)[1][0]
     assert g.freezing_trap_for(asm, SimpleNamespace(name="Cluster Trap"), group) == ([], [])
+
+
+def test_gemr9_ignite_latch(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.ignite_lock_factor(0.0, 0.0) == 1.0
+    assert g.ignite_lock_factor(1.0, 1.0) == pytest.approx(0.5)  # (PoB 1.0 uptime; locked 1 / 2)
+    assert g.ignite_lock_factor(0.2, 0.2) == pytest.approx(1 / 1.2)
+    assert g.ignite_lock_factor(3.0, 3.0) == pytest.approx(0.75)
+    groups = [{"index": 1, "enabled": True, "fullDPS": True, "skills": [{"name": "Fireball"}]},
+              {"index": 4, "enabled": True, "fullDPS": True, "skills": [{"name": "Chargedflame"},
+                                                                         {"name": "Volatile Sparks"}]}]
+    assert g.ignite_latch_groups(groups) == [(groups[1], "Chargedflame", 2)]
+    assert g.ignite_latch_groups([{"index": 2, "skills": [{"name": "Frostflame Nova"}]}]) == []
+
+    def call(what, indices=(), actives=None, **kw):
+        if actives:
+            return {"rates": [{"MainHand.AverageHit": 50.0, "HitChance": 100}]}  # (an attack row: MainHand only)
+        return {"rates": [{"index": 1, "name": "Fireball", "stackPotential": {"Ignite": 0.5}},
+                          {"index": 4, "name": "Chargedflame", "stackPotential": {}}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups, main_group=lambda: groups[0],
+                            objective=SimpleNamespace(press_scales={}), flammability_scale=(2.0, "x"))
+    asm = SimpleNamespace(build=build)
+    mods, notes = g.ignite_latch_for(asm, SimpleNamespace(name="Fireball"))
+    p = 0.5 * 2.0  # (PoB's potential x the stacked-Flammability scale)
+    share = p / (1 + p)
+    assert mods[0]["value"] == pytest.approx(2.0 * share * 50.0 * 100, abs=1)
+    assert mods[1]["name"] == "AilmentMagnitude" and mods[1]["value"] == pytest.approx(-50.0, abs=0.01)
+    assert notes[0]["entry"] == g.IGNITE_LATCH_ENTRY
+    assert g.ignite_latch_for(asm, None, frozenset({g.IGNITE_LATCH_ENTRY})) == ([], [])
+    groups[1]["skills"] = [{"name": "Frostflame Nova"}]
+    assert g.ignite_latch_for(asm, SimpleNamespace(name="Fireball")) == ([], [])

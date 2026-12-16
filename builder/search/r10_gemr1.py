@@ -2848,3 +2848,125 @@ def freezing_trap_for(assumptions, main, group, forbidden=frozenset()) -> tuple[
     if cut:
         note["entry_cut"] = cut
     return ([models.added_input("FreezingTrapFragments", added)] if added > 0 else []), [note]
+
+
+# Frostflame (Blueflame Bracers) and Chargedflame: a hit every 0.5 s on the Ignited boss, and the Ignite lock (GEMR9) ---
+# Game files (1.0 overlay game-27404403, other.lua; GrantedEffects via Gems.lua):
+# - FrostflameReservationPlayer "Frostflame" (Blueflame Bracers: Mods UniqueGrantsFrostflame1 -> ModGrantedSkills ->
+#   SkillGemBlueflameBracersFrostflame; poe2db Blueflame_Bracers 16 Dec: "Grants Skill: Level 9 Frostflame"): "While
+#   active, ice latches onto enemies you Ignite, rapidly Freezing them but preventing them from being Ignited further
+#   until the Ignite expires." Its TriggeredFrostflamePlayer "Volatile Ice" (Spell, Hit, Cold, hidden, InbuiltTrigger,
+#   trigger_frostfire_% 100; frostflame_nova.csd "Hits enemies every 0.5 seconds until affected Ignite expires").
+# - ChargedflameReservationPlayer "Chargedflame" (Mods HandWrapsUniqueGrantsChargedflame1 -> ModGrantedSkills ->
+#   SkillGemBlueflameBracersChargedflame; WHICH unique carries the mod isn't in our tables and poe2db's Unique_item list
+#   names none: RESEARCH): "While active, Lightning courses through enemies you Ignite, rapidly Electrocuting them but
+#   preventing them from being Ignited further until the Ignite expires." Its TriggeredChargedflamePlayer "Volatile
+#   Sparks" (Attack, Hit, Lightning, hidden, InbuiltTrigger, global_always_hit, active_skill_damage_tick_interval_ms 500;
+#   chargedflame.csd and poe2db Chargedflame 16 Dec: "Hits enemies every 0.5 seconds until affected Ignite expires").
+# Real PoB (POE2T31063, Fireball + either skill in a Full DPS group): the group lists only the reservation skill at 0/s
+# and the hidden skill not at all; Full DPS unchanged (36.77 both ways). So PoB scores the hits 0 (an UNDERCOUNT) and
+# ignores the lock (an OVERCOUNT of the build's Ignites).
+# Model (MEDIUM-LOW; no flat rate: the rates are the build's own Ignite applications):
+# - the lock: one of your Ignites burns on an enemy at a time (RESEARCH94 R94-1) and, while either skill is active, a new
+#   one can't land until it expires. So the boss's Ignite is a renewal: it burns D, then waits for the next Igniting hit.
+#   With P = the Ignite applications a duration over every Full DPS group (PoB's IgniteStackPotential, its linear
+#   rate x duration, x the press scale; the main skill's x the tool's own stacked-Flammability scale), the boss is
+#   Ignited P / (1 + P) of the fight, and a group's own Ignites burn p / (1 + P) of it (each Ignite that lands is that
+#   group's at its share of the applications). PoB counts min(1, p): a group's Ignite is x (p / (1 + P)) / min(1, p),
+#   as less Ignite Magnitude on its skill. Its Ignite's magnitude is then its LANDING hit's (PoB's average roll above 1
+#   application shifts towards the top: an OVERCOUNT left, labelled).
+# - the hits: 2 a second x P / (1 + P) x PoB's own average hit of the hidden skill (useRates of its active), added as
+#   their own source (models.added_input). One ice / spark at a time (as Frostflame Nova's, R102-7).
+# Not counted (labelled): the hits' "5% more Freeze / Electrocute Buildup for each 1% of enemy's Ailment Threshold dealt
+# by the affected Ignite per second" (UNDERCOUNT; a reader of a hidden triggered skill's buildup at its own rate: none
+# found, UNVERIFIED);
+# Frostflame Nova's own lock (a cast's ice blocks Ignites while it lasts; models.frostflame_plan leaves it out).
+IGNITE_LATCH = {"Frostflame": "Volatile Ice", "Chargedflame": "Volatile Sparks"}
+IGNITE_LATCH_HITS = 2.0  # "every 0.5 seconds"
+IGNITE_LATCH_ENTRY = "model-gemr9-ignite-latch"
+
+
+def ignite_lock_factor(p: float, total: float) -> float:
+    """A group's Ignite under the lock over PoB's: (p / (1 + total)) / min(1, p); 1 with no application."""
+    if p <= 0:
+        return 1.0
+    return (p / (1.0 + max(total, p))) / min(1.0, p)
+
+
+def ignite_latch_groups(groups: list[dict]) -> list[tuple[dict, str, int]]:
+    """(group, reservation skill name, the hidden hit's active position) for each enabled group holding Frostflame
+    (the bracers' skill, not Frostflame Nova) or Chargedflame."""
+    out = []
+    for g in groups:
+        if not g.get("enabled", True):
+            continue
+        skills = g.get("skills") or []
+        names = [s.get("name") for s in skills]
+        for res, hit in IGNITE_LATCH.items():
+            if res in names and not skills[names.index(res)].get("disabled"):
+                pos = names.index(hit) + 1 if hit in names else 0
+                out.append((g, res, pos))
+    return out
+
+
+def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Frostflame / Chargedflame's hits on the Ignited boss and their Ignite lock (see above)."""
+    from builder.search import models
+    if not rules10.on() or IGNITE_LATCH_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    if not callable(getattr(build, "groups", None)):
+        return [], []
+    groups = build.groups()
+    latched = ignite_latch_groups(groups)
+    if not latched:
+        return [], []
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group is not None else None
+    scored = [g for g in groups if g.get("enabled", True) and (g.get("fullDPS") or g["index"] == main_index)]
+    rates = build.call("useRates", indices=sorted({g["index"] for g in scored}))["rates"] if scored else []
+    scales = getattr(build.objective, "press_scales", None) or {}
+    flam = getattr(build, "flammability_scale", None) or (1.0, "")
+    ignites = []  # (skill name, p: Ignite applications a duration)
+    for r in rates:
+        own = r.get("index") == main_index
+        p = number((r.get("stackPotential") or {}).get("Ignite")) * (1.0 if own else scales.get(r.get("name"), 1.0))
+        if own and main is not None and r.get("name") == main.name:
+            p *= number(flam[0]) or 1.0
+        if p > 0:
+            ignites.append((str(r.get("name")), p))
+    total = sum(p for _, p in ignites)
+    share = total / (1.0 + total)
+    mods: list[dict] = []
+    notes: list[dict] = []
+    group, res, pos = latched[0]
+    hit_name = IGNITE_LATCH[res]
+    row = (build.call("useRates", indices=[group["index"]], actives=[pos])["rates"] or [{}])[0] if pos else {}
+    hit = number(row.get("AverageHit") or row.get("MainHand.AverageHit") or row.get("combinedDPS"))  # (attacks: MainHand)
+    hit *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100.0
+    added = round(IGNITE_LATCH_HITS * share * hit, 2)  # (rounded: a near-zero Ignite chance flipped the settle)
+    if added > 0:
+        mods.append(models.added_input("IgniteLatch" + res, added))
+    parts = []
+    for name, p in ignites:
+        f = round(ignite_lock_factor(p, total), 3)  # (rounded as the hits above)
+        if abs(f - 1.0) >= 1e-3:
+            mods.append(models.raw_mod("AilmentMagnitude", "MORE", 100.0 * (f - 1.0), skill=name, keywords=["Ignite"]))
+            parts.append(f"{name} {p:.2f} a duration: x{f:.3f}")
+    how = "; ".join(f"{n} {p:.2f}" for n, p in ignites) or "no skill of the build Ignites the boss"
+    notes.append({
+        "label": f"{res}: {hit_name} on the Ignited boss, and its Ignite lock*",
+        "value": f"+{added:,.1f} DPS" + (f"; Ignites {', '.join(parts)}" if parts else ""),
+        "confidence": "MEDIUM-LOW", "entry": IGNITE_LATCH_ENTRY,
+        "basis": (f"\"preventing them from being Ignited further until the Ignite expires\": the boss's one Ignite burns, "
+                  f"then waits for the next Igniting hit, so it is Ignited P / (1 + P) = {share:.0%} of the fight (P = "
+                  f"Ignite applications a duration over the Full DPS groups: {how}; PoB counts min(1, p) for each); "
+                  f"{hit_name} \"Hits enemies every 0.5 seconds until affected Ignite expires\": 2/s x {share:.0%} x PoB's "
+                  f"hit {hit:,.1f} = +{added:,.2f} DPS (PoB scores it 0, POE2T31063). Not counted: its 5% more "
+                  "Freeze / Electrocute buildup per 1% of the threshold the Ignite deals a second (UNDERCOUNT, UNVERIFIED: no "
+                  "reader of it found), and the "
+                  "landing hit's roll in place of PoB's top-shifted average above one application (OVERCOUNT)"),
+        "play": (f"With {res} on, an Ignite can't be replaced or refreshed until it ends: Ignite with your strongest hits, "
+                 f"and {hit_name} hits the boss twice a second while it burns (without an Ignite source it deals "
+                 "nothing)")})
+    return mods, notes
