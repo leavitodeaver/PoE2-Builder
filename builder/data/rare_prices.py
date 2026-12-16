@@ -181,19 +181,24 @@ class RarePriceModel:
     # None: no samples (the unfitted prior, labelled uncalibrated anyway)
     covered: dict | None = None
 
-    def extrapolated(self, tiers) -> str | None:
-        """(REL6, A67-337) Why a rare with these affix tiers lies beyond the samples, or None if they cover it."""
+    def extrapolated(self, tiers, slot: str | None = None) -> str | None:
+        """(REL6, A67-337 / A67-361) Why a rare with these affix tiers lies beyond the samples OF ITS KIND (its slot's
+        model category; every kind together when no slot is given), or None if they cover it: more tier-1 lines,
+        tier-1/2 lines, or lines in all than any well-listed sample of that kind had."""
         if self.fitted_at is None or not tiers:
             return None
-        cover = self.covered or {"t1": 0, "top": 0}
+        cover = self.covered or {}
+        kind = category(slot) if slot else None
+        if kind is not None:
+            cover = (cover.get("by_category") or {}).get(kind) or {}
         buckets = [tier_bucket(t) for t in tiers if t]
-        t1, top = sum(1 for t in buckets if t == 1), sum(1 for t in buckets if t <= 2)
-        if t1 > cover.get("t1", 0):
-            return (f"{t1} tier-1 lines; the trade samples have at most {cover.get('t1', 0)}, so the price is an "
-                    f"extrapolation and may be far too low: check the trade site")
-        if top > cover.get("top", 0):
-            return (f"{top} tier-1/2 lines; the trade samples have at most {cover.get('top', 0)}, so the price is an "
-                    f"extrapolation and may be far too low: check the trade site")
+        found = {"t1": sum(1 for t in buckets if t == 1), "top": sum(1 for t in buckets if t <= 2), "lines": len(buckets)}
+        words = {"t1": "tier-1 lines", "top": "tier-1/2 lines", "lines": "lines in all"}
+        where = f"the {kind} trade samples" if kind else "the trade samples"
+        for key in ("t1", "top", "lines"):
+            if found[key] > cover.get(key, 0):
+                return (f"{found[key]} {words[key]}; {where} have at most {cover.get(key, 0)}, so the price is an "
+                        f"extrapolation and may be far too low: check the trade site")
         return None
 
     def ceiling(self) -> float | None:
@@ -260,7 +265,7 @@ class RarePriceModel:
                     f"price is a guess: check the trade site")
         if self.fitted_at is None:
             return "estimate (uncalibrated)"
-        if (why := self.extrapolated(tiers)) is not None:
+        if (why := self.extrapolated(tiers, slot)) is not None:
             return f"estimate (extrapolated: {why})"
         count = self.samples.get(category(slot), 0)
         date = datetime.fromtimestamp(self.fitted_at).strftime("%Y-%m-%d")
@@ -293,8 +298,8 @@ class RarePriceModel:
         if top is None and detail:  # (F9) a model saved before top_price: its stored samples
             top = top_price(detail)
         cover = payload.get("covered")
-        if cover is None and payload.get("fitted_at"):  # (REL6) a model saved before coverage: its samples, or none
-            cover = covered(detail)
+        if (cover is None or "by_category" not in cover) and payload.get("fitted_at"):
+            cover = covered(detail)  # (REL6) a model saved before (per-kind) coverage: its samples, or none
         return cls(payload["params"], payload.get("fitted_at"), payload.get("league"),
                    dict(payload.get("samples") or {}), payload.get("spread"), top_price=top, covered=cover)
 
@@ -340,13 +345,20 @@ def top_price(samples: list[dict]) -> float | None:
 
 
 def covered(samples: list[dict]) -> dict:
-    """(REL6, A67-337) The most tier-1 and tier-1 + tier-2 lines of any priced sample backed by at least FULL_SUPPORT
-    listings (a sample with no count counts as full; a thin one covers nothing: one listing is no market)."""
+    """(REL6, A67-337 / A67-361) The most tier-1, tier-1 + tier-2 and total lines of any priced sample backed by at least
+    FULL_SUPPORT listings (a sample with no count counts as full; a thin one covers nothing: one listing is no market),
+    over all samples and per model category ("by_category")."""
     full = [s for s in samples if s.get("price") and s["price"] > 0 and s.get("tiers")
             and (s.get("listed") or FULL_SUPPORT) >= FULL_SUPPORT]
-    buckets = [[tier_bucket(t) for t in s["tiers"]] for s in full]
-    return {"t1": max((sum(1 for t in b if t == 1) for b in buckets), default=0),
-            "top": max((sum(1 for t in b if t <= 2) for b in buckets), default=0)}
+
+    def most(group: list[dict]) -> dict:
+        buckets = [[tier_bucket(t) for t in s["tiers"]] for s in group]
+        return {"t1": max((sum(1 for t in b if t == 1) for b in buckets), default=0),
+                "top": max((sum(1 for t in b if t <= 2) for b in buckets), default=0),
+                "lines": max((len(b) for b in buckets), default=0)}
+
+    kinds = sorted({s.get("category") for s in full if s.get("category")})
+    return {**most(full), "by_category": {k: most([s for s in full if s.get("category") == k]) for k in kinds}}
 
 
 def fit(samples: list[dict], league: str | None = None, now: float | None = None, min_listed: int = 0) -> RarePriceModel:

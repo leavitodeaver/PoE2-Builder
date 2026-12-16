@@ -90,9 +90,10 @@ def extrapolation_line(model_path) -> str | None:
         return None
     if model.fitted_at is None:
         return None
-    cover = model.covered or {"t1": 0, "top": 0}
+    cover = model.covered or {}
     return (f"the rare price model's trade samples cover rares with at most {cover.get('t1', 0)} tier-1 lines "
-            f"({cover.get('top', 0)} tier-1/2 lines): a rare with more is an extrapolation, labelled on its item, and "
+            f"({cover.get('top', 0)} tier-1/2 lines, {cover.get('lines', 0)} lines in all), fewer for some item kinds: a "
+            "rare beyond the samples of its kind is an extrapolation, labelled on its item and in the Budget check, and "
             "may be priced far too low (check the trade site)")
 
 
