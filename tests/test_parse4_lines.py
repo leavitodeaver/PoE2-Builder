@@ -78,3 +78,36 @@ def test_impale_cold_row_adds_cold_to_physical():
                                              "MainHand.ColdHitAverage": None})
     assert out["PhysicalHitAverage"] == 150.0 and out["PhysicalCritAverage"] == 280.0 and out["TotalDPS"] == 5.0
     assert "MainHand.PhysicalHitAverage" not in out and row["PhysicalHitAverage"] == 100.0
+
+
+def test_the_daggers_split_corrupted_blood_line_is_joined():
+    """(PARSE5) the dagger base implicit comes as two item lines ("... Corrupted Blood on" / "Hit equal to N% ...")."""
+    head, tail = "Ambushing Hits with this Weapon inflict Corrupted Blood on", "Hit equal to 30% of Damage dealt"
+    entries = [{"text": head, "source": "item:Weapon 1"}, {"text": tail, "source": "item:Weapon 1"},
+               {"text": "Hit equal to 5% of Damage dealt", "source": "item:Ring 1"}]
+    joined = parse4_lines.joined_entries(entries)
+    assert [e["text"] for e in joined] == [f"{head} {tail}", "Hit equal to 5% of Damage dealt"]
+    assert parse4_lines.has_cb([head, tail]) and not parse4_lines.has_cb([head])
+    weights = parse4_lines.hand_weights(entries, {"MainHandHitChance": 100})
+    assert weights == {f"{head} {tail}": 1.0}
+    mods, notes = parse4_lines.ambush_cb_model([head, tail], weights, 0.25, 1.2, 0.05, "Viper Strike", 100.0)
+    one, _ = parse4_lines.ambush_cb_model([f"{head} {tail}"], weights, 0.25, 1.2, 0.05, "Viper Strike", 100.0)
+    assert mods and mods == one
+
+
+@pytest.mark.parametrize("line, entry_id", [
+    ("Ambushing Hits with this Weapon inflict Corrupted Blood on", "parse4-model-ambush-corrupted-blood"),
+    ("Ambushing Hits with this Weapon inflict Corrupted Blood on Hit equal to (21-37)% of Damage dealt",
+     "parse4-model-ambush-corrupted-blood"),
+    ("Ambushing Hits inflict Corrupted Blood equal to 40% of Damage", "parse4-model-ambush-corrupted-blood"),
+    ("Ambushing Hits are Corrupting", "parse4-model-ambush-corrupted-blood"),
+    ("Ambushing Hits with this weapon Break (1500-2000) Armour", "parse4-model-ambush-break-armour"),
+    ("Treat Cold Damage as though it was Physical for determining Impale Magnitude", "parse4-model-impale-cold"),
+])
+def test_parse4_lines_have_model_entries_so_items_get_a_real_trial(line, entry_id):
+    from builder import ledger
+    from builder.search import models
+
+    entry = ledger.model_entry(line)
+    assert entry is not None and entry.id == entry_id
+    assert models.item_read_by_models(f"Rarity: Rare\nX\nY\n{line}\n", [])
