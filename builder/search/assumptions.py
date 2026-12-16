@@ -9810,11 +9810,15 @@ class Assumptions:
             # with the banner's damage. Before, its own _banner_share call here ran at another point of the search and
             # read another share (the user's Oracle build, 22 Nov 21:51: 97% here, 14% in the box: an OVERCOUNT of
             # +24.1% Attack Speed against the box's 14%).
-            hand_mods = hand_mods + [models.line("1% increased Attack Speed", WAR_BANNER_SPEED,
+            from builder.search import r10_gemr1 as gemr3_el  # (R10 GEMR3: Enduring Legacy's less Aura Magnitudes)
+            war_speed = WAR_BANNER_SPEED * gemr3_el.enduring_legacy_scale(build, WAR_BANNER)
+            hand_mods = hand_mods + [models.line("1% increased Attack Speed", war_speed,
                                                  when=[{"pob": "BannerPlanted"}])]
             hand_notes = hand_notes + [{
                 "label": "War Banner: its aura's 25% increased Attack Speed*",
-                "value": f"+{WAR_BANNER_SPEED:g}% Attack Speed while a placed banner stands",
+                "value": f"+{war_speed:g}% Attack Speed while a placed banner stands" + (
+                    f" (x{war_speed / WAR_BANNER_SPEED:g}: Enduring Legacy's less Aura Magnitudes)"
+                    if war_speed != WAR_BANNER_SPEED else ""),
                 "basis": ("counted under PoB's Banner placed box, at the share of the fight its Glory gives (the 'Banner "
                           "placed' condition: one share for the banner's damage, Accuracy and this); PoB applies the "
                           "banner's damage and Accuracy, not its Attack Speed (an UNDERCOUNT before); aura effect not "
@@ -9835,7 +9839,10 @@ class Assumptions:
             n.get("name") == DREAD_BANNER and n.get("enabled", True)
             for g in build.groups() if g.get("enabled", True) for n in g.get("gems") or []) else None
         if dread is not None:
-            dread_mods, dread_notes = models.dread_banner_mods(dread.get("levelStats") or {})
+            from builder.search import r10_gemr1 as gemr3_dl  # (R10 GEMR3: Enduring Legacy's less Aura Magnitudes)
+            dread_scale = gemr3_dl.enduring_legacy_scale(build, DREAD_BANNER)
+            dread_mods, dread_notes = models.dread_banner_mods({k: models.number(v) * dread_scale for k, v in
+                                                                (dread.get("levelStats") or {}).items()})
             hand_mods, hand_notes = hand_mods + dread_mods, hand_notes + dread_notes
         # (MECHD15) Khatal's Rejuvenation: Cooldown Recovery from the supported skills' collected Remnants
         # (models.khatal_mods' note; the supply is remnant_supply over the supported sources only)
@@ -12719,6 +12726,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr1_vl_mods, hand_notes + gemr1_vl_notes
         gemr2_hy_mods, gemr2_hy_notes = r10_gemr1.hyrri_for(build, forbidden)  # (R10 GEMR2: Hyrri's Draw's speed)
         hand_mods, hand_notes = hand_mods + gemr2_hy_mods, hand_notes + gemr2_hy_notes
+        gemr3_el_mods, gemr3_el_notes = r10_gemr1.enduring_legacy_for(build, forbidden)  # (R10 GEMR3: Enduring Legacy)
+        hand_mods, hand_notes = hand_mods + gemr3_el_mods, hand_notes + gemr3_el_notes
         gemr1_be_mods, gemr1_be_notes, gemr1_be_groups = r10_gemr1.blade_eruption_for(  # (R10 GEMR1: Blade Eruption)
             self, main, stats, forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_be_mods, hand_notes + gemr1_be_notes

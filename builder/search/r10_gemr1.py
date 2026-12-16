@@ -834,3 +834,86 @@ def hyrri_for(build, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
                       "entry": HYRRI_ENTRY, "confidence": "HIGH",
                       "basis": f"Hyrri's Draw: \"{abs(value):g}% less Projectile speed\" (game data), which PoB doesn't map"})
     return mods, notes
+
+
+# ---- R10 GEMR3 (16 Dec 2026): Enduring Legacy (an item-granted Banner meta gem; 1.0 stub, UNDER + OVER) ----
+# 1.0 other.lua EnduringLegacyReservationPlayer: "Applies the Auras of socketed Banner Skills around you, affecting you and
+# nearby allies constantly without placing the Banners." Its hidden SupportEnduringLegacyReservationPlayer (sup_int.lua
+# 10022; requires SkillType.Banner; excludes UsedByProxy / Triggered) carries enduring_legacy_aura_effect_+%_final
+# (-69 at L1 .. -50 at L20) and enduring_legacy_banner_area_of_effect_+%_final (-60 .. -41): "Socketed Banner Skills have
+# N% less Aura Magnitudes / Area" (meta_gem_stat_descriptions). PoB applies the hidden support to the socketed Banner
+# (real PoB POE2T29474: War Banner's supportStats read -50 / -41 at level 20) but maps neither stat (checked: vendor
+# SkillStatMap.lua / Modules grep of both ids; the overlay entry has no statMap), and our banner box read the socketed
+# Banner as a PLACED one at its Glory share (POE2T29474: 17% of the fight, full aura effect, the same 964.9 weighed as a
+# plain War Banner). Model:
+#   - conditions.Conditions.banner_placements: a Banner Enduring Legacy supports is never placed (0 placements a second:
+#     no Glory spent, no on-placement lines, no Knight's Standards) and stands the whole fight ("constant"), so
+#     _banner_share takes 1 for it; you stand in its area always (it is around you: the area's less moves no number of
+#     yours; allies' share not modelled);
+#   - enduring_legacy_for: AuraEffect MORE <the stat> on the Banner's group, the magnitudes' less.
+# PoB's one bannerPlanted box puts every banner's buff on together: with a placed Banner beside an Enduring Legacy one,
+# the box keeps the placed one's (lower) share (min over banners, as before): an UNDERCOUNT for the constant one, said.
+# 1.0's "Placed Banners also grant ...% increased Attack Damage" stat (placed_banner_attack_damage_+%) also reads PoB's box;
+# no 1.0 Mod or passive carries it (checked: game-27404403 Mods.json / PassiveSkills.json stat columns; second source
+# not checked: UNVERIFIED), so nothing is counted for a never-placed Banner through it today.
+ENDURING_LEGACY = "Enduring Legacy"
+ENDURING_LEGACY_ENTRY = "model-gemr3-enduring-legacy"
+EL_AURA_STAT = "enduring_legacy_aura_effect_+%_final"
+EL_AREA_STAT = "enduring_legacy_banner_area_of_effect_+%_final"
+
+
+def enduring_legacy_banners(build) -> dict[str, dict]:
+    """{Banner skill name: {"aura": the aura magnitudes' more (e.g. -50), "area": the area's, "group": its group}} for
+    each enabled Banner skill Enduring Legacy's hidden support reaches (PoB's supportStats; the 1.0 rules only)."""
+    if not rules10.on():
+        return {}
+    try:
+        rows = build.call("activeSkills", supportStats=[EL_AURA_STAT, EL_AREA_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return {}
+    out: dict[str, dict] = {}
+    for r in rows or []:
+        held = r.get("supportStats") or {}
+        if r.get("disabled") or EL_AURA_STAT not in held or r.get("group") is None:
+            continue
+        out.setdefault(r["name"], {"aura": number(held.get(EL_AURA_STAT)), "area": number(held.get(EL_AREA_STAT)),
+                                   "group": r["group"]})
+    return out
+
+
+def enduring_legacy_for(build, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: each Banner in Enduring Legacy at its "less Aura Magnitudes" (see above); its uptime is the
+    banner box's (conditions.banner_placements: constant)."""
+    from builder.search import models
+    if ENDURING_LEGACY_ENTRY in forbidden:
+        return [], []
+    mods, notes = [], []
+    for name, got in sorted(enduring_legacy_banners(build).items()):
+        if got["aura"]:
+            mods += models.in_group([models.raw_mod("AuraEffect", "MORE", got["aura"], name,
+                                                    tag=ENDURING_LEGACY_ENTRY)], got["group"], {name})
+        notes.append({"label": f"{name} in Enduring Legacy: constant, at less effect*",
+                      "value": f"up the whole fight, {got['aura']:+g}% more Aura Magnitudes", "entry": ENDURING_LEGACY_ENTRY,
+                      "confidence": "HIGH",
+                      "basis": (f"Enduring Legacy (1.0): applies {name}'s Aura around you constantly, without placing it "
+                                f"(no Glory, no placements), at {abs(got['aura']):g}% less Aura Magnitudes and "
+                                f"{abs(got['area']):g}% less Area (game data; PoB maps neither stat). The area is around "
+                                f"you, so you never leave it; the banner box reads it as up the whole fight"),
+                      "play": (f"Socket {name} in Enduring Legacy: its Aura is always on around you, weaker; no Glory "
+                               f"to build, nothing to place")})
+    return mods, notes
+
+
+def enduring_legacy_constant(build, name: str, legacy: dict | None = None) -> bool:
+    """True when Banner `name` stands constantly through Enduring Legacy (conditions.banner_placements' reader)."""
+    return name in (legacy if legacy is not None else enduring_legacy_banners(build))
+
+
+def enduring_legacy_scale(build, name: str, legacy: dict | None = None) -> float:
+    """The share of Banner `name`'s aura magnitudes that applies: 1 + Enduring Legacy's "less Aura Magnitudes" / 100 when
+    it's socketed there (0.5 at level 20), else 1. For the hand models that add a Banner's aura lines outside PoB's aura
+    scaling (assumptions' War Banner Attack Speed, MECHC50; Dread Banner's lines, MECHD15): PoB's AuraEffect MORE
+    (enduring_legacy_for) reaches only the aura mods PoB itself builds."""
+    got = (legacy if legacy is not None else enduring_legacy_banners(build)).get(name)
+    return max(0.0, 1.0 + number(got["aura"]) / 100.0) if got else 1.0

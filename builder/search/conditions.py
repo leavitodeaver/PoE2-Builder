@@ -17050,7 +17050,8 @@ class Conditions:
     def _banner_share(self, banners: list[str]) -> tuple[float, str]:
         """(share of the fight a placed banner stands, how): Glory uses (models.glory_uses) x PoB's duration (MECHC7)."""
         placed, texts = self.banner_placements(banners)
-        shares = [(min(1.0, p["uses"] * (p["duration"] * p["stay"] + p["linger"])),
+        shares = [(1.0, p["how"]) if p.get("constant") else  # (R10 GEMR3: Enduring Legacy, never placed, always up)
+                  (min(1.0, p["uses"] * (p["duration"] * p["stay"] + p["linger"])),
                    f"{p['how']}; it stands {p['duration']:.1f} s" + p["stay_how"] + p["linger_how"]) for p in placed]
         from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050)
         up, how = min(shares)
@@ -17085,7 +17086,14 @@ class Conditions:
         # Glory skill's readers share (glory_feed)
         stats.update(glory_feed(self.build, main, stats))
         boss_of = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)}
+        from builder.search import r10_gemr1  # (R10 GEMR3: a Banner in Enduring Legacy is never placed, always up)
+        legacy = r10_gemr1.enduring_legacy_banners(self.build)
         for name in banners:
+            if r10_gemr1.enduring_legacy_constant(self.build, name, legacy):
+                shares.append({"name": name, "uses": 0.0, "duration": 0.0, "stay": 1.0, "linger": 0.0, "constant": True,
+                               "how": f"{name} in Enduring Legacy: its Aura around you constantly, never placed",
+                               "stay_how": "", "linger_how": ""})
+                continue
             uses, how = models.glory_uses([name], stats, main, found, texts)
             from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, 10 s at every level)
             row_10 = rates.get(where.get(name)) or {}

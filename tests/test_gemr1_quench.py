@@ -353,3 +353,59 @@ def test_blade_eruption_note_reads_a_totems_apostrophe():
     import inspect
     src = inspect.getsource(r10_gemr1.blade_eruption_for)
     assert "a totem's or not a melee Hit" in src and "totem''s" not in src
+
+
+def _el_rows():
+    return {"skills": [{"name": "War Banner", "group": 3, "supportStats": {r10_gemr1.EL_AURA_STAT: -50,
+                                                                          r10_gemr1.EL_AREA_STAT: -41}},
+                       {"name": "War Banner", "group": 3, "supportStats": {r10_gemr1.EL_AURA_STAT: -50,
+                                                                          r10_gemr1.EL_AREA_STAT: -41}},
+                       {"name": "Dread Banner", "group": 4, "supportStats": {}},
+                       {"name": "Defiance Banner", "group": 5, "disabled": True,
+                        "supportStats": {r10_gemr1.EL_AURA_STAT: -50}}]}
+
+
+def test_enduring_legacy_reads_its_banners_and_cuts_their_aura():
+    # (R10 GEMR3) Enduring Legacy: the Banner its hidden support reaches, once, at the stat's AuraEffect MORE
+    build = SimpleNamespace(call=lambda *a, **k: _el_rows())
+    got = r10_gemr1.enduring_legacy_banners(build)
+    assert got == {"War Banner": {"aura": -50, "area": -41, "group": 3}}
+    assert r10_gemr1.enduring_legacy_constant(build, "War Banner", got)
+    assert not r10_gemr1.enduring_legacy_constant(build, "Dread Banner", got)
+    mods, notes = r10_gemr1.enduring_legacy_for(build)
+    assert len(mods) == 1 and mods[0]["name"] == "AuraEffect" and mods[0]["type"] == "MORE"
+    assert mods[0]["value"] == -50 and mods[0]["group"] == 3 and mods[0]["skill"] == "War Banner"
+    assert len(notes) == 1 and "constant" in notes[0]["label"]
+    assert r10_gemr1.enduring_legacy_for(build, {r10_gemr1.ENDURING_LEGACY_ENTRY}) == ([], [])
+
+
+def test_enduring_legacy_off_under_05(monkeypatch):
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    build = SimpleNamespace(call=lambda *a, **k: _el_rows())
+    assert r10_gemr1.enduring_legacy_banners(build) == {}
+    assert r10_gemr1.enduring_legacy_for(build) == ([], [])
+
+
+def test_banner_share_takes_a_constant_banner_as_always_up(monkeypatch):
+    # (R10 GEMR3) the banner box: an Enduring Legacy Banner stands the whole fight; beside a placed one, the box keeps
+    # the placed one's (lower) share, as before
+    constant = {"name": "War Banner", "uses": 0.0, "duration": 0.0, "stay": 1.0, "linger": 0.0, "constant": True,
+                "how": "War Banner in Enduring Legacy", "stay_how": "", "linger_how": ""}
+    placed = {"name": "Dread Banner", "uses": 0.02, "duration": 10.0, "stay": 1.0, "linger": 0.0, "how": "Glory",
+              "stay_how": "", "linger_how": ""}
+    monkeypatch.setattr(conditions, "banner_limit", lambda texts: (1.0, "1 per type"))
+    me = SimpleNamespace(banner_placements=lambda banners: ([constant], []))
+    up, how = conditions.Conditions._banner_share(me, ["War Banner"])
+    assert up == 1.0 and "Enduring Legacy" in how
+    me = SimpleNamespace(banner_placements=lambda banners: ([constant, placed], []))
+    monkeypatch.setattr(conditions, "banner_limit", lambda texts: (2.0, "1 per type"))
+    up, _ = conditions.Conditions._banner_share(me, ["War Banner", "Dread Banner"])
+    assert up == pytest.approx(0.2)
+
+
+def test_enduring_legacy_scale_for_the_hand_banner_models():
+    # (R10 GEMR3) War Banner's hand Attack Speed / Dread Banner's lines take Enduring Legacy's less Aura Magnitudes
+    build = SimpleNamespace(call=lambda *a, **k: _el_rows())
+    assert r10_gemr1.enduring_legacy_scale(build, "War Banner") == pytest.approx(0.5)
+    assert r10_gemr1.enduring_legacy_scale(build, "Dread Banner") == 1.0
+    assert r10_gemr1.enduring_legacy_scale(build, "War Banner", {"War Banner": {"aura": -69}}) == pytest.approx(0.31)
