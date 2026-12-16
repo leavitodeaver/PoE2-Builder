@@ -411,8 +411,11 @@ class AffixPools:
         the tier 2 once the rare holds as many tier-1 affixes as rares people sell do. None when an
         affix already chosen forbids it: a caster weapon's spell-damage prefixes add tags such as
         "no_cold_spell_mods" that give the other elements' prefixes zero spawn weight, so a focus takes
-        one element (a user's 2026-10-24 focus had fire, cold and lightning, which can't roll)."""
-        if any(tag in affix.excluded_by for a in chosen for tag in a.adds):
+        one element (a user's 2026-10-24 focus had fire, cold and lightning, which can't roll). (ITEMS20) Both ways: nor
+        an affix whose own tags forbid one already chosen (POE2T29301: a wand's "additional Power Charge" suffix,
+        chosen first, then "+4 to Level of all Lightning Spell Skills", which adds no_physical_spell_mods, its zero
+        weight; legality.py's tag_conflict reads either order as ILLEGAL)."""
+        if any(tag in affix.excluded_by for a in chosen for tag in a.adds) or                 any(tag in a.excluded_by for a in chosen for tag in affix.adds):
             return []
         if not affix.top or affix.lower is None:
             return [affix]
@@ -441,10 +444,12 @@ class AffixPools:
         Greater / Perfect orb's `min_level`, rows at or above it, or a group's best row where none reaches it (R50)."""
         taken = held_keys(chosen)  # (ITEMS18: a hybrid's families too)
         forbidden = {tag for a in chosen for tag in a.adds}
+        blocking = {tag for a in chosen for tag in a.excluded_by}  # (ITEMS20: a row adding a tag a held affix can't stand)
         # (SEARCHC4: the legality check found Serle's fill offering a second skill-level suffix: Affix.group is the
         # exclusion group, so a row is compared by its exclusion group too)
         rows = [(m, w) for m, w in self._side_rows(base_name, kind)
-                if exclusion_group(m["group"]) not in taken and not forbidden & excluded_by(m)]
+                if exclusion_group(m["group"]) not in taken and not forbidden & excluded_by(m)
+                and not blocking & set(m.get("tags") or ())]
         best: dict[str, int] = {}
         for mod, _ in rows:
             best[mod["group"]] = max(best.get(mod["group"], 0), int(mod.get("level") or 0))
