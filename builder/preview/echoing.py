@@ -31,8 +31,11 @@ FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "FrenzyChar
 
 
 def is_strike(build: Any, name: str) -> bool:
-    gem = build.ctx.gems.get(name) or {}
-    return "strike" in (gem.get("tags") or [])
+    """(FIXUP2 row 1) the gem tag or the Strike type (PoB's MeleeSingleTarget), also for a granted Strike:
+    context.is_strike."""
+    from builder.search.context import is_strike as _is_strike  # (lazy: context imports search modules)
+
+    return _is_strike(build.ctx, name)
 
 
 def afterimages(frenzy: float) -> float:

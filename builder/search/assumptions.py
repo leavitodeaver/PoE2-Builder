@@ -40,7 +40,7 @@ from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
-from builder.search.context import gem_of, skill_types_of
+from builder.search.context import gem_of, is_strike, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
                                        shock_share)
 from builder.search.objective import number, per_second
@@ -10052,7 +10052,7 @@ class Assumptions:
                                "confidence": "LOW-MEDIUM"})
         embodiment, kaom_busy = (0.0, ""), 0.0
         cry = next((s for s in found if s.name == models.ANCESTRAL_CRY and s.group is not None), None)
-        boosted = main is not None and main.attack and ("Slam" in main_types or ("Strike" in main_types and main.melee))
+        boosted = main is not None and main.attack and ("Slam" in main_types or (is_strike(build.ctx, main.name) and main.melee))  # (FIXUP2: the Strike type is PoB's MeleeSingleTarget)
         if cry is not None and boosted and cry is not main and not main.triggered:
             # (MECHB29: Ancestral Cry's Kaom embodiment, at the uses its Glory pays for x its duration)
             uses, how = self.glory_caps().get(models.ANCESTRAL_CRY, (0.0, "its Glory wasn't read"))
@@ -10850,9 +10850,8 @@ class Assumptions:
             valour_strikes, valour_inside, valour_stats = 0.0, True, None
             if valour_mod.valour_per_metre(texts) <= 0:
                 try:
-                    valour_tags = (build.ctx.gems.get(name) or {}).get("tags") or []
                     valour_stats = build.call("stats", fields=["Speed", "HitChance"]) or {}
-                    if "strike" in {str(t).lower() for t in valour_tags}:
+                    if is_strike(build.ctx, name):  # (FIXUP2: the gem tag or the Strike type, granted Strikes too)
                         valour_strikes = number(models.at_main_share(valour_stats).get("Speed"))
                     valour_inside = bool(conditions_mod.boss_in_presence(build, None).get("_boss_in_presence", True))
                 except Exception as valour_error:
@@ -19019,9 +19018,8 @@ class Assumptions:
         objective = getattr(build, "objective", None)
         if level is None or not rules10.on() or r10_models10.FEASTING_ENTRY in forbidden or objective is None:
             return [], []
-        tags = ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [] if main else []
-        strike = main is not None and "Attack" in set(skill_types_of(build.ctx, main.name)) and "strike" in {
-            str(t).lower() for t in (tags if isinstance(tags, list) else list(tags))}
+        strike = main is not None and "Attack" in set(skill_types_of(build.ctx, main.name)) and is_strike(
+            build.ctx, main.name)  # (FIXUP2: the gem tag or the Strike type, granted Strikes too)
         # PoB's own readings, on the previous pass's mods less this model's: OFF (the build's Leech, the Tithe a second),
         # the Harvest window (a Strike main's Vampiric Boost at full: 30% more Physical, 30% of Physical Leeched as Life;
         # PoB's own Leech rate and cap, POE2T26026), then ON
@@ -25667,8 +25665,8 @@ class Assumptions:
             return []
         main_name = self.main_skill()
         info = ((getattr(getattr(build, "ctx", None), "gems", None) or {}).get(main_name or "")) or {}
-        types = set(info.get("skillTypes") or [])
-        melee_strike = {"Melee", "Strike", "Attack"} <= types
+        types = set(info.get("skillTypes") or []) or set(skill_types_of(build.ctx, main_name))
+        melee_strike = {"Melee", "Attack"} <= types and is_strike(build.ctx, main_name)  # (FIXUP2: the Strike type is PoB's MeleeSingleTarget)
         kills = getattr(build, "kills", None) or (0.0, 0.0, "")
         choices, off = models.press_choices(build), None
         for group in build.groups():

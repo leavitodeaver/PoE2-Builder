@@ -1,0 +1,37 @@
+"""(FIXUP3, the manager 16 Dec 08:46: an OVERCOUNT of the recovery share) a NEGATIVE Life / ES regeneration ("Lose N
+Life per second": real PoB POE2T30319, LifeRegenRecovery -303) is the build's own loss in objective.boss_recovery, not a
+recovery clamped at 0. Pure: no PoB."""
+
+from __future__ import annotations
+
+from builder.search.objective import boss_recovery, negative_regen, without_negative_regen
+
+BASE = {"Life": 2000.0, "EnergyShield": 0.0, "enemySkillTime": 0.7, "PhysicalTakenHit": 0.0}
+
+
+def test_negative_regen_reads_as_loss():
+    assert negative_regen({"LifeRegenRecovery": -303.0, "EnergyShieldRegenRecovery": 20.0}) == {
+        "Life": 303.0, "EnergyShield": 0.0}
+    clean = without_negative_regen({"LifeRegenRecovery": -303.0, "ManaRegenRecovery": -5.0})
+    assert clean["LifeRegenRecovery"] == 0.0 and clean["ManaRegenRecovery"] == -5.0
+    same = {"LifeRegenRecovery": 10.0}
+    assert without_negative_regen(same) is same
+
+
+def test_lose_life_a_second_is_incoming_not_dropped():
+    """Before: Life pool max(-303 + 0, 0) = 0 and incoming 0 -> share inf (no loss seen). Now: incoming 303, 0 back."""
+    got = boss_recovery({**BASE, "LifeRegenRecovery": -303.0}, rows=False)
+    assert got["incoming"] >= 303.0 - 1e-9 and got["parts"].get("Life", 0.0) == 0.0
+    assert got["share"] == 0.0
+
+
+def test_other_recovery_still_counts_against_it():
+    got = boss_recovery({**BASE, "LifeRegenRecovery": -100.0, "LifeLeechRate": 150.0}, rows=False)
+    assert abs(got["parts"]["Life"] - 150.0) < 1e-9 and abs(got["own_degen"] - 100.0) < 1e-9
+    assert abs(got["share"] - 150.0 / got["incoming"]) < 1e-9
+
+
+def test_positive_regen_unchanged():
+    a = boss_recovery({**BASE, "LifeRegenRecovery": 50.0, "TotalBuildDegen": 20.0, "PhysicalBuildDegen": 20.0},
+                      rows=False)
+    assert abs(a["parts"]["Life"] - 50.0) < 1e-9 and abs(a["own_degen"] - 20.0) < 1e-9

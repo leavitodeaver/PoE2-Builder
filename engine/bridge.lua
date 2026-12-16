@@ -2228,11 +2228,17 @@ local function pickStats(output, fields)
 		if value == nil and field == "LedgerAddedDPS" and committedAddedDPS then
 			value = committedAddedDPS(output)  -- (SEARCH29: a committed build's added sources from its own output, as a what-if's)
 		end
-		if value == nil and (field == "ChillChanceOnHit" or field == "ChillChanceOnCrit") then
+		if value == nil and (field:match("^%u%l+ChanceOnHit$") or field:match("^%u%l+ChanceOnCrit$")) then
 			-- (MECH114, an UNDERCOUNT: b01's Twister read no Chill) PoB writes an attack's Chill chance per hand only
 			-- (CalcOffence 5550-5559 run in each hand's pass; its combineStat list holds ChillEffectMod / ChillDuration but
 			-- not the chance), so every attack main skill's ChillChanceOnHit read 0 here: the hands' own, their mean when
 			-- both hands hit (as ailmentChancePerHit's hands)
+			-- (FIXUP3, an UNDERCOUNT on every Attack) the same holds for EVERY <X>ChanceOnHit / OnCrit: each is written in
+			-- the hand's pass (CalcOffence 5113-5652: Bleed / Poison / Ignite / Shock / Freeze / Chill; 5523-5527
+			-- Knockback; 4985 Impale) and combineStat (2600, its calls 3176-5963) combines only the plain <X>Chance of
+			-- Bleed / Poison / Ignite / Shock / Freeze / Impale, never an OnHit / OnCrit field (checked: every combineStat
+			-- call in CalcOffence). So the Full Life share's Bleed / Poison (conditions), Sunder's and the knockback
+			-- models' KnockbackChanceOnHit read 0 on an Attack.
 			local mh = type(output.MainHand) == "table" and output.MainHand[field] or nil
 			local oh = type(output.OffHand) == "table" and output.OffHand[field] or nil
 			if type(mh) == "number" and type(oh) == "number" then
@@ -2461,6 +2467,22 @@ local function pickStats(output, fields)
 				end
 				skills[#skills + 1] = { name = name, dps = jsonNumber(entry.dps or 0), count = entry.count or 1,
 					source = entry.source ~= "" and entry.source or nil }
+				if name == "" then  -- (FIXUP2 row 3, F41) an unnamed skill's entry: a label to show (bridge.skillLabel)
+					local labels, seen = { }, { }
+					local env = build.calcsTab.mainEnv
+					for _, skill in ipairs(env and env.player and env.player.activeSkillList or { }) do
+						local group = skill.socketGroup
+						local effect = skill.activeEffect and skill.activeEffect.grantedEffect
+						if effect and effect.name == "" and not effect.support and (not group or group.includeInFullDPS) then
+							local label = bridge.skillLabel(skill)
+							if label and not seen[label] then
+								seen[label] = true
+								labels[#labels + 1] = label
+							end
+						end
+					end
+					skills[#skills].label = #labels > 0 and table.concat(labels, " / ") or nil
+				end
 			end
 			picked[field] = skills
 		elseif type(value) == "table" and field:match("WarningList$") then
@@ -6750,19 +6772,18 @@ do  -- (SEEDFIX1, RESEARCH114 Q1; an UNDERCOUNT. One block: the main chunk is at
 		end
 		local added = 0
 		for i, x in ipairs(types) do
-			-- where one unit of gained X ends after the non-skill conversion chain (PoB's order: Physical .. Chaos)
+			-- where one unit of gained X ends after the non-skill conversion: ONE conversion, as PoB's second step converts
+			-- X's own base (CalcOffence processDamageConversion / "Second step": each type's unconverted part converted once,
+			-- to any type, normalised past 100%, never chained). (FIXUP2, AUDIT97 NIT A67-321: SEEDFIX1's walk chained
+			-- the conversions (Physical -> Fire -> Chaos) and could follow one to an earlier type, where PoB moves the base
+			-- once; whether the game chains inside its second step is UNVERIFIED (KeywordPopups 273 says only "a two step
+			-- process"; poe2wiki refused an automated read, 16 Dec): the gained part now moves exactly as PoB moves the base)
 			local dist = { [x] = 1 }
-			for j = i, #types do
-				local t = types[j]
-				local have = dist[t] or 0
-				if have > 0 then
-					for _, u in ipairs(types) do
-						local share = u ~= t and conv[t][u] or 0
-						if share > 0 then
-							dist[u] = (dist[u] or 0) + have * share
-							dist[t] = (dist[t] or 0) - have * share
-						end
-					end
+			for _, u in ipairs(types) do
+				local share = u ~= x and conv[x][u] or 0
+				if share > 0 then
+					dist[u] = (dist[u] or 0) + share
+					dist[x] = dist[x] - share
 				end
 			end
 			if (dist[x] or 0) < 1 - 1e-9 then
@@ -7139,14 +7160,40 @@ function bridge.rules10(args)
 	return { on = rules10_on(args and args.value) }
 end
 
+-- (FIXUP2 row 3, BUILDTEST11 F41) a name to SHOW for a skill whose game data has none: the 1.0 files leave some hidden
+-- helper skills unnamed (name = "": Gloomform's ShadowIllusionSpawnPlayer, LingeringIllusionSpawnPlayer,
+-- TriggeredOverchannelPlayer, TriggeredChargedMarkPlayer, ExplodeShadowIllusionPlayer, ExplodeVoidIllusionPlayer and
+-- three spectre skills; the game's ActiveSkills table has no row for them either), so the result showed a main skill ''
+-- and a Full DPS row ''. PoB's own fallback (SkillsTab.lua: the first stat set's label), else the effect id spelled out
+-- ("Shadow Illusion Spawn"). Only for SHOWING: PoB's names stay as they are, since readers find these parts by their
+-- empty name (assumptions.voltaic_beams) and key entries by PoB's names.
+function bridge.skillLabel(activeSkill)
+	local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+	if not effect then
+		return nil
+	end
+	local name = effect.name
+	if name and name ~= "" then
+		return name
+	end
+	local label = effect.statSets and effect.statSets[1] and effect.statSets[1].label
+	if label and label ~= "" then
+		return label
+	end
+	local id = tostring(effect.id or ""):gsub("Player$", "")
+	return (id:gsub("(%l)(%u)", "%1 %2"))
+end
+
 function bridge.summary()
 	local used, ascUsed = countAllocated()
+	local env = build.calcsTab.mainEnv
 	return {
 		className = build.spec.curClassName,
 		ascendClassName = build.spec.curAscendClassName,
 		level = build.characterLevel,
 		treeVersion = build.spec.treeVersion,
 		mainSkill = mainSkillName(),
+		mainSkillLabel = bridge.skillLabel(env and env.player and env.player.mainSkill),  -- (FIXUP2: F41)
 		allocated = used,
 		ascendancyAllocated = ascUsed,
 		outputRevision = build.outputRevision,
@@ -10916,8 +10963,13 @@ function bridge.useRates(args)
 					-- (MECH127, AUDIT50 A50-22: conditions.area_radius) the group's Area of Effect multiplier, for the radius of
 					-- the ground it makes (a ground's own stat set isn't the scored one, so its radius isn't read here)
 					"AreaOfEffectMod", "AreaOfEffectRadius", "SealCooldown", "SealMax" }) do
-				if type(output[field]) == "number" then
-					entry[field] = jsonNumber(output[field])
+				local v = output[field]
+				if type(v) ~= "number" and field:match("ChanceOn%u%l+$") then
+					-- (FIXUP3, an UNDERCOUNT: an Attack group's Chill / Poison chances live per hand, pickStats' note)
+					v = pickStats(output, { field })[field]
+				end
+				if type(v) == "number" then
+					entry[field] = jsonNumber(v)
 				end
 			end
 			-- (MECH122) the Cold share of the group's Heavy Stun buildup as PoB counted it (pickStats' note: 0)

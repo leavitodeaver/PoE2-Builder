@@ -1884,8 +1884,10 @@ class Run:
             # (ADVICE1; THE USER 12 Dec) a much higher-DPS setup the named-main rule kept out, as advice (None: none)
             "alternative_advice": alternative,
             "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None)),  # (ADVICE1: its cost, measured)
-            "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
-                                               "ascendancyAllocated")},
+            "summary": {**{k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
+                                                  "ascendancyAllocated")},
+                        # (FIXUP2 row 3, BUILDTEST11 F41) a main skill the game data leaves unnamed shows the bridge's label
+                        "mainSkill": facts.get("mainSkill") or facts.get("mainSkillLabel") or ""},
             "ascendancy_nodes": final.get("ascendancy_nodes") or [],  # (UI7; BUILDTEST4: the result view lists them)
             "dps": {**(lambda h: {"full": h[0], "delivered": h[1], "unsettled": True} if h[1] is not None
                        else {"full": h[0]})(unsettled_headline(final)),  # (FINALIZE12, Q5: the lower headline)

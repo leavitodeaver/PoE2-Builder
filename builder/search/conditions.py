@@ -27,7 +27,7 @@ from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.search import at its top: no cycle)
-from builder.search.context import gem_of
+from builder.search.context import gem_of, has_type
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
 from builder.search.state import EPSILON, Build
 
@@ -1840,6 +1840,17 @@ def gone_break_supports(skills: list[dict]) -> list[dict]:
             if isinstance(skill.get("supportStats"), dict):
                 skill["supportStats"].pop(ARMOUR_BREAK_SUPPORT_STAT, None)
     return skills
+
+
+def own_break_lines(skills: list[dict], main_skill: str | None) -> list[str]:
+    """(FIXUP2, GEMR2's gate find; an UNDERCOUNT) the main skill's OWN Armour Break, as lines: its gem's and supports'
+    BREAK_STATS (bridge activeSkills levelStats / supportStats, the 1.0 supports' removed stat dropped first:
+    gone_break_supports). Armour Breaker's own "Break Armour equal to N% of Physical Damage dealt" lives there, not in any
+    text line, so the Armour Break step (Conditions.evidence) must also open on these."""
+    gone_break_supports(skills)
+    main = next((s for s in skills if s.get("name") == main_skill and not s.get("disabled")), {})
+    return [BREAK_STATS[stat].format(f"{value:g}") for part in ("levelStats", "supportStats")
+            for stat, value in (main.get(part) or {}).items() if stat in BREAK_STATS and value]
 
 
 ENDURANCE_SUPPORT_TEXT = wording10.with_target_keys({
@@ -17597,7 +17608,7 @@ class Conditions:
                 continue
             for n in names:
                 types = set(gem_types.get(n) or ())
-                if ("Hit" in types and not types & {"Triggered", "Persistent", "UsedByProxy",
+                if (has_type(types, "Hit") and not types & {"Triggered", "Persistent", "UsedByProxy",
                                                     "SkillConsumesPowerChargesOnUse"} and n not in found):
                     found.append(n)
         return found
@@ -19399,12 +19410,13 @@ class Conditions:
             broken, stats["_full_break_rate"] = roar, roar[2] / models.full_break_duration([line["text"] for line in lines])
         elif (any(ARMOUR_BREAK_LINE.search(line["text"]) for line in lines) or stats.get("_break_others")
               or mecha2.molten_blast_break_lines(self.main_skill)
-              or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")):
+              or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")
+              # (FIXUP2, GEMR2 POE2T29469 / 29470; an UNDERCOUNT) or the main's own gem / support break stats: Armour
+              # Breaker alone scored no Armour Broken (weighed 3,739; 4,966 once any line opened this step)
+              or own_break_lines(self.build.call("activeSkills", levelStats=[self.main_skill],
+                                                 supportStats=list(BREAK_STATS))["skills"], self.main_skill)):
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=list(BREAK_STATS))
-            gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174)
-            main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
-            gem_lines = [BREAK_STATS[stat].format(f"{value:g}") for part in ("levelStats", "supportStats")
-                         for stat, value in (main.get(part) or {}).items() if stat in BREAK_STATS and value]
+            gem_lines = own_break_lines(raw["skills"], self.main_skill)  # (R10 MECH146, 1.0.0 line 1174: inside)
             texts = [line["text"] for line in lines if not line["source"].startswith("gem:")] + gem_lines
             texts += mecha2.molten_blast_break_lines(self.main_skill)  # (R10 MECHAB1, 1.0.0 line 960)
             armour_stats = {**stats, "_enemy_armour": number(raw.get("enemyArmour"))}

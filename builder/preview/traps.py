@@ -468,7 +468,9 @@ def granted_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
         return [], base_notes, 0.0
     gem = ((getattr(build, "ctx", None) and build.ctx.gems.get(main.name)) or
            next((r for r in _preview_rows() if r.get("name") == main.name), {}))
-    is_trap = TRAP_TYPE in (gem.get("weaponTypes") or []) or "ThrowsTrap" in (gem.get("skillTypes") or [])
+    from builder.search.context import has_type  # (FIXUP2: 1.0's ThrowsTrap is PoB's Trapped; lazy import)
+
+    is_trap = TRAP_TYPE in (gem.get("weaponTypes") or []) or has_type(gem.get("skillTypes"), "ThrowsTrap")
     share = models.at_main_share(stats, per_use=False)  # (A80-32: throws are USES, one trap each; not hits a use)
     throws = models.number(share.get("Speed")) if is_trap else 0.0
     # (RECHECK2B, POE2T21070) on PoB's 1.0 data the main skill is the damage the trap triggers (FireTrapPlayer, read at

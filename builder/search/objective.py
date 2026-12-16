@@ -697,14 +697,39 @@ def nonhit_split(stats: dict, own: float) -> tuple[float, float]:
     return own_es + ignite * (1 - bypass), (own - own_es) + ignite * bypass
 
 
+NEGATIVE_REGEN_POOLS = ("Life", "EnergyShield")
+
+
+def negative_regen(stats: dict) -> dict[str, float]:
+    """(FIXUP3) {pool: the loss a second} where PoB's <pool>RegenRecovery is NEGATIVE: a "Lose N Life per second" line
+    lands there (real PoB POE2T30319: LifeRegenRecovery -303, TotalBuildDegen empty). It is the build's own loss, not a
+    recovery: readers weigh it as incoming and sum the pool's recovery from max(regen, 0)."""
+    return {pool: max(-number(stats.get(f"{pool}RegenRecovery")), 0.0) for pool in NEGATIVE_REGEN_POOLS}
+
+
+def without_negative_regen(stats: dict) -> dict:
+    """`stats` with each negative <pool>RegenRecovery at 0 (its loss read by negative_regen); the same dict if none."""
+    if not any(number(stats.get(f"{pool}RegenRecovery")) < 0 for pool in NEGATIVE_REGEN_POOLS):
+        return stats
+    return {**stats, **{f"{pool}RegenRecovery": 0.0 for pool in NEGATIVE_REGEN_POOLS
+                        if number(stats.get(f"{pool}RegenRecovery")) < 0}}
+
+
 def boss_recovery(stats: dict, rows: bool = True) -> dict:
     """Recovery per second against a boss, the boss's damage per second after mitigation, and the share recovered.
     `rows` False: without the report's two extra readings (no_deflect_share stays the share, no biggest_share), which
     with_boss_recovery doesn't read: SEARCHB6's profile (POE2T6325) found them ~28% of the profiled processor time
     (cProfile inflates Python calls), run at every score (boss_hits.biggest_reading's mean_hits rebuilds every real
     preset's hit tables for the worst-case pinnacle)."""
+    # (FIXUP3, an OVERCOUNT of the recovery share; the manager 16 Dec 08:46) a NEGATIVE regeneration ("Lose N Life per
+    # second") was summed into its pool's recovery and the pool clamped at 0, so with no other recovery in that pool it
+    # was counted neither as a loss nor as negative recovery: now it is the build's own loss (incoming) and the pool's
+    # sum reads max(regen, 0) (negative_regen; self_drain reads it the same way)
+    raw = stats  # (the further readings below re-read the negative regen themselves)
+    negative = negative_regen(stats)
+    stats = without_negative_regen(stats)
     taken, hits, deflect = boss_taken(stats)
-    own = own_nonhit_loss(stats)  # (MECHC32: your own item's Bleed)
+    own = own_nonhit_loss(stats) + sum(negative.values())  # (MECHC32: your own item's Bleed)
     incoming = sum(taken.values()) + own + boss_ignite_taken(stats)  # (MECHC37: the boss's Ignites on you)
     blood, blood_how = corrupted_blood_taken(stats, taken, hits)  # (MECHD34: 1.0's Corrupted Blood on you)
     incoming += blood
@@ -754,14 +779,14 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
                                                                   ("Life", "Life", "LifeRecharge"))
                                    if number(stats.get(field)) > 0 and own_loss(stats)[pool] > 0]}
     if rows and deflect < 1 and not stats.get("_biggest"):
-        bare = boss_recovery({**stats, "DeflectChance": 0, "_biggest": True})
+        bare = boss_recovery({**raw, "DeflectChance": 0, "_biggest": True})
         result["no_deflect_share"] = bare["share"]
     # (MECHC32; the manager's 03:28 ruling) the share with every landed hit at its type's biggest ordinary hit, a harsh
     # bound beside the headline's average hit (boss_hits.biggest_reading; None when no type's biggest differs)
-    if rows and not stats.get("_biggest") and (big := boss_hits.biggest_reading(stats)) is not None:
+    if rows and not stats.get("_biggest") and (big := boss_hits.biggest_reading(raw)) is not None:
         result["biggest_share"] = boss_recovery(big)["share"]
     if rows and blood > 0:  # (MECHD35, A67-139: the reading without 1.0's Corrupted Blood, beside the headline)
-        result["no_blood_share"] = boss_recovery({**stats, NO_BLOOD: True}, rows=False)["share"]
+        result["no_blood_share"] = boss_recovery({**raw, NO_BLOOD: True}, rows=False)["share"]
     return result
 
 
@@ -1037,6 +1062,53 @@ def unpayable_per_second(stats: dict) -> list[tuple[str, float]]:
         if have + regained < cost:
             out.append((pool, (cost - have - regained) / cost))
     return out
+
+
+# (FIXUP3; PARSE6's question via the manager 16 Dec 07:22: an OVERCOUNT of viability) A build that hurts ITSELF faster
+# than it recovers dies with no boss in the room: PARSE6's Hand of Weeping Black probe character took -303 Life a second
+# from its own item at 1,024 EHP and its score didn't drop. Before, the only floor reading the build's own loss was the
+# recovery floor (BossRecoveryPercent), OFF unless the request sets it (schema.recovery: None by default), so nothing
+# weighed it (checked: every deficit in Objective._deficits; boss_recovery's readers in builder/search: gems.py's
+# what-if, run.py's report, inner.py's report; git grep of own_loss / own_nonhit_loss over every local lane tip: only
+# parse-3 and meta-1 read them, neither in a floor). The rule: the build's own non-hit loss a second
+# (own_nonhit_loss: PoB's TotalBuildDegen, its own items' Bleed, the per-event self damage averaged in it; and a
+# NEGATIVE Life / Energy Shield regeneration, where PoB puts a "Lose N Life per second" line) against its
+# recovery from EVERY source boss_recovery counts (regeneration, leech, on-hit, the added recovery: flasks, Remnants and
+# the other on-kill / on-use gains Build.added_stats gives, Energy Shield / Life recharge where the own loss lets them
+# run, Mind over Matter's Mana; less what Life costs take: memory recovery-every-source), with the boss's hits taken out,
+# so only the build's own damage is weighed. Energy Shield's recovery covers only the loss on Energy Shield; what it
+# can't hold spills to Life. Short = the share of the own loss left over, a request-style floor (hard False: priced,
+# reported in the result's deficits, never a silent rejection). Not counted (UNVERIFIED whether the game applies them
+# to damage over time): Recoup of the build's own damage over time; a source that would cover the gap and isn't modelled
+# leaves the shortfall REPORTED (the label), not dropped. POE2_SEARCH_SELF_DRAIN=0: off.
+SELF_DRAIN = os.environ.get("POE2_SEARCH_SELF_DRAIN", "1") != "0"
+SELF_DRAIN_LABEL = "Self-damage: the build loses more Life / Energy Shield a second to its own damage than it recovers"
+
+
+def self_drain(stats: dict) -> tuple[float, dict]:
+    """(share of the build's own non-hit loss a second its recovery can't cover, the reading) with no boss hit landing
+    (SELF_DRAIN's note). (0.0, {}) without an own loss or with the switch off."""
+    degen = own_nonhit_loss(stats)
+    # (real PoB POE2T30319: "Lose 303 Life per second" is LifeRegenRecovery -303, TotalBuildDegen empty) a negative
+    # regeneration is the build's own loss too; boss_recovery's pool sum clamps it at 0, so it is taken out of the sum
+    # here and weighed as loss on its own pool
+    negative = negative_regen(stats)
+    own = degen + sum(negative.values())
+    if not SELF_DRAIN or own <= 0:
+        return 0.0, {}
+    calm = {**without_negative_regen(stats), **{f"{t}TakenHit": 0.0 for t in RECOVERY_DAMAGE_TYPES}}
+    parts = boss_recovery(calm, rows=False)["parts"]
+    es_all, life_all = nonhit_split(calm, degen)
+    es_boss, life_boss = nonhit_split(calm, 0.0)  # (the boss's Ignites on you: not the build's own damage)
+    es_loss = max(es_all - es_boss, 0.0) + negative["EnergyShield"]
+    life_loss = max(life_all - life_boss, 0.0) + negative["Life"]
+    es_back = parts.get("EnergyShield", 0.0) + min(parts.get("Energy Shield recharge", 0.0), es_loss)
+    life_back = (parts.get("Life", 0.0) + min(parts.get("Life recharge", 0.0), life_loss)
+                 + parts.get("Mana", 0.0))  # (Mind over Matter: its Mana part is already capped at the drain)
+    left = life_loss + max(es_loss - es_back, 0.0) - life_back
+    reading = {"own": own, "on_es": es_loss, "on_life": life_loss, "es_back": es_back, "life_back": life_back,
+               "net": -left}
+    return (min(left / own, 1.0) if left > 0 else 0.0), reading
 
 
 # Fields only an EHP pass fills in; gem what-ifs skip that pass and keep the build's values
@@ -1468,6 +1540,8 @@ class Objective:
             found.append(("Skill costs: Life costs can't be paid with Eternal Life and Energy Shield", 1.0, True))
         for pool, short in unpayable_per_second(stats):  # (SEARCH73: a per-second cost the pool can't keep up)
             found.append((f"Skill costs: the main skill's {pool} cost a second is more than the build has", short, True))
+        if (drain := self_drain(stats)[0]) > 0:  # (FIXUP3: the build's own damage outruns its recovery, SELF_DRAIN)
+            found.append((SELF_DRAIN_LABEL, drain, False))
         over = number(stats.get(POINTS_OVER)) - self.points_slack
         if over > 0:
             found.append(("Passive points over the level's budget", over, True))
