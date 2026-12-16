@@ -278,7 +278,7 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
     more = 100 * dps / total
     return [raw_mod("DPS", "MORE", more, main_name, tag=WIND_BLADE_ENTRY)], [{
         "label": f"{main_name}: Wind Blades on the boss*", "value": f"{dps:,.0f} DPS (x{1 + more / 100:.3f})",
-        "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY,
+        "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY, "inflicted": rate * k,  # (MECHR2: for Sand-Ingrained)
         "basis": (f"{k:g} Wind Blade(s) a hit (the Wind Blades support" + (f", +{extra:g} on a Unique boss" if extra else "")
                   + f") at {rate:.2f} hits/s, each storing 20% of the {physical:,.0f} Physical hit (after mitigation, "
                   "as Impale): " + ("each hit's blades go off 2 s later" if rate and 1 / rate >= WIND_BLADE_DELAY else
@@ -501,34 +501,115 @@ SOAKED_AFTER_READY = re.compile(r"^Gain Blood-Soaked after using a Skill from Re
 BLOOD_SOAKED_ENTRY = "model-mechr1-blood-soaked"
 
 
-def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0
-                       ) -> tuple[float, float, str]:
-    """(r', chained r', how): the main skill's share of uses counting as from Ready Stance with Blood-Soaked (see
-    above); r' == r with no source or a main that doesn't consume it."""
+# (MECHR2) Sand-Ingrained, Blood-Soaked's Sand twin (KeywordPopups SandIngrained 701: "If you are not in Sand Stance,
+# Skills that have extra effects when used in Sand Stance will Consume Sand-Ingrained to behave as if you were"); nothing
+# read it (checked: grep of builder / engine / ledger for Sand-Ingrained / coated_in_sand, 16 Dec; UI14's catalog lists
+# it as not read). Sources (checked: Mods / stat sets / PassiveSkills / BuffDefinitions users of always_coated_in_sand,
+# gain_coated_in_sand_after_readied_skill_use, gain_sand_ingrained_after_applying_x_wind_blades,
+# apply_coated_in_sand_on_killing_a_blinded_enemy, base_is_coated_in_sand, game 27404403; the 1.0 overlay's
+# ModItemExclusive texts, 16 Dec; poe2db not checked: UNVERIFIED second source):
+# - "You are Sand-Ingrained" (UniqueAlwaysCoatedInSand1, UniqueAlwaysCoatedInTimeSand1): every use;
+# - "Gain Sand-Ingrained after using a Skill from Ready Stance" (UniqueGainCoatedInSandOnReadiedSkillUse1): one a Readied
+#   use;
+# - "Gain Sand-Ingrained after inflicting a total of 50 Wind Blades" (UniqueSandIngrainedAfterApplyingWindBlades1): the
+#   main's Wind Blades a second (wind_blade_model's hits x blades a hit: the support's and the Unique +1; Slicing Winds'
+#   and Sand Disks' blades not counted, an undercount) / 50 (READING: a blade inflicted at the cap of 10 counts);
+# - the Sand Coating support's "on killing a Blinded enemy" (SupportSandCoatedPlayer): no kills on the lone boss: 0.
+# Consumers: the same skills as Blood-Soaked's (each 1.0 text gives a Sand Stance effect beside the Blood one).
+# (MECHR2) Both coats are read as a CHANCE a use finds one: a coat is consumed by the next consumer use not already in
+# that stance, which includes a plain Ready Stance use (the popup says "not in Blood / Sand Stance"; Ready Stance isn't),
+# so a Readied use with Blood-Soaked becomes a Blood use and a Blood use with Sand-Ingrained a Blood-and-Sand use
+# (coat_shares). Before, MECHR1 spent a soak only on a non-Readied use: min(1, 2r) for the after-Ready line, now
+# r + (1 - r) r (a soak taken by a Readied use raises no Readied share, it turns it Blood). Per-use chances:
+# Blood pb = 1 (always), else h + (1 - h) x min(1, r) with the after-Ready line (A67-335: none gained under Blood
+# Harvest's h counts), else h; Sand ps = 1 (always), else min(1, (r u [after-Ready] + blades / 50) / u). MEDIUM-LOW.
+SAND_ALWAYS = re.compile(r"^You are Sand-Ingrained$", re.I)
+SAND_AFTER_READY = re.compile(r"^Gain Sand-Ingrained after using a Skill from Ready Stance$", re.I)
+SAND_WIND = re.compile(r"^Gain Sand-Ingrained after inflicting a total of (\d+) Wind Blades$", re.I)
+
+
+def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0, uses: float = 0.0,
+                 blades: float = 0.0) -> tuple[float, float, list[str]]:
+    """(pb, ps, parts): the chance a use of the main skill finds Blood-Soaked / Sand-Ingrained (see above); `uses` its
+    uses a second, `blades` the Wind Blades it inflicts a second."""
     r = min(max(float(r or 0.0), 0.0), 1.0)
     if not rules10.on() or main_name not in BLOOD_SOAKED_SKILLS:
-        return r, r, ""
+        return 0.0, 0.0, []
     texts = [str(t).strip() for t in texts or ()]
-    parts, out = [], r
-    if any(SOAKED_ALWAYS.match(t) for t in texts):
-        out = 1.0
-        parts.append("You are Blood-Soaked: every use")
+    parts: list[str] = []
     h = min(max(float(harvest or 0.0), 0.0), 1.0)
-    if h > 0 and out < 1:
-        out = out + (1 - out) * h
-        parts.append(f"Blood Harvest {h:.0%} of the fight")
-    chained = out
-    if any(SOAKED_AFTER_READY.match(t) for t in texts):
-        chained = 1.0 if out > 0 else 0.0
-        gained = r * (1 - h)  # (A67-335: none counted while Blood Harvest already soaks you)
-        out = min(1.0, out + min(gained, 1 - out))
-        parts.append(f"one after each Readied use ({r:.0%} of uses" + (f", {gained:.0%} outside Blood Harvest" if h > 0
-                                                                       else "") + ")")
+    if any(SOAKED_ALWAYS.match(t) for t in texts):
+        pb = 1.0
+        parts.append("You are Blood-Soaked: every use")
+    else:
+        pb = h
+        if h > 0:
+            parts.append(f"Blood Harvest {h:.0%} of the fight")
+        if any(SOAKED_AFTER_READY.match(t) for t in texts):
+            pb = h + (1 - h) * r
+            parts.append(f"Blood-Soaked after each Readied use ({r:.0%} of uses" + (
+                f", {(1 - h) * r:.0%} outside Blood Harvest" if h > 0 else "") + ")")
+    u = max(float(uses or 0.0), 0.0)
+    if any(SAND_ALWAYS.match(t) for t in texts):
+        ps = 1.0
+        parts.append("You are Sand-Ingrained: every use")
+    else:
+        gain = 0.0
+        if any(SAND_AFTER_READY.match(t) for t in texts):
+            gain += r * u
+            parts.append(f"Sand-Ingrained after each Readied use ({r:.0%} of uses)")
+        need = min((float(m.group(1)) for t in texts if (m := SAND_WIND.match(t))), default=0.0)
+        if need > 0:
+            got = max(float(blades or 0.0), 0.0) / need
+            gain += got
+            parts.append(f"Sand-Ingrained every {need:g} Wind Blades ({float(blades or 0.0):.2f} a second: "
+                         f"{got:.3f}/s" + ("; no Wind Blades source: 0" if got <= 0 else "") + ")")
+        ps = min(1.0, gain / u) if u > 0 else 0.0
+    return pb, ps, parts
+
+
+def coat_shares(shares: dict[str, float], pb: float, ps: float) -> dict[str, float]:
+    """The stance kinds after the coats (see above): each use not in Blood Stance finds Blood-Soaked at pb, each not in
+    Sand Stance Sand-Ingrained at ps (independent): plain / ready -> blood, sand or both; blood -> both at ps; sand ->
+    both at pb."""
+    pb, ps = min(max(pb, 0.0), 1.0), min(max(ps, 0.0), 1.0)
+    out = {"plain": 0.0, "ready": 0.0, "both": 0.0, "blood": 0.0, "sand": 0.0}
+    for kind, w in shares.items():
+        if w <= 0:
+            continue
+        if kind in ("plain", "ready"):
+            out["both"] += w * pb * ps
+            out["blood"] += w * pb * (1 - ps)
+            out["sand"] += w * ps * (1 - pb)
+            out[kind] += w * (1 - pb) * (1 - ps)
+        elif kind == "blood":
+            out["both"] += w * ps
+            out["blood"] += w * (1 - ps)
+        elif kind == "sand":
+            out["both"] += w * pb
+            out["sand"] += w * (1 - pb)
+        else:
+            out[kind] = out.get(kind, 0.0) + w
+    return out
+
+
+def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0,
+                       uses: float = 0.0, blades: float = 0.0) -> tuple[float, float, str]:
+    """(r', chained r', how): the main skill's share of uses counting as from Ready Stance with Blood-Soaked and (MECHR2)
+    Sand-Ingrained (coat_chances: r' = 1 - (1 - r)(1 - pb)(1 - ps)); r' == r with no source or a main that doesn't
+    consume them. `chained` (a row): an 'as if' use granting the after-Ready coats again: 1 once r' > 0."""
+    r = min(max(float(r or 0.0), 0.0), 1.0)
+    pb, ps, parts = coat_chances(texts, main_name, r, harvest, uses, blades)
     if not parts:
         return r, r, ""
-    return out, chained, (f"Blood-Soaked ({'; '.join(parts)}) makes {main_name} act as from Blood Stance, which counts "
-                          f"as Ready Stance: {r:.0%} -> {out:.0%} of its uses Readied (row: an 'as if' use granting it "
-                          f"again: {chained:.0%}). Its own Blood Stance effects not scored (an undercount)")
+    out = 1 - (1 - r) * (1 - pb) * (1 - ps)
+    texts = [str(t).strip() for t in texts or ()]
+    chained = (1.0 if out > 0 else 0.0) if any(p.match(t) for t in texts for p in (SOAKED_AFTER_READY,
+                                                                                  SAND_AFTER_READY)) else out
+    return out, chained, (f"Blood-Soaked / Sand-Ingrained ({'; '.join(parts)}: a use finds Blood-Soaked {pb:.0%}, "
+                          f"Sand-Ingrained {ps:.0%}) make {main_name} act as from Blood Stance / Sand Stance, which count as "
+                          f"Ready Stance: {r:.0%} -> {out:.0%} of its uses Readied (row: an 'as if' use granting it "
+                          f"again: {chained:.0%}); their Blood / Sand payoffs in the stance-variant row")
 
 
 # --- Ready / Blood / Sand Stance variant stat sets (1.0; the manager 16 Dec 05:21) ---------------------------------

@@ -316,9 +316,10 @@ def test_blood_soaked_raises_the_readied_share_of_a_consumer(monkeypatch):
     assert mechr1.blood_soaked_share(["You are Blood-Soaked"], "Perforate", 0.2)[0] == 1.0
     # Blood Harvest 25% of the fight: 0.2 + 0.8 x 0.25
     assert abs(mechr1.blood_soaked_share([], "Perforate", 0.2, 0.25)[0] - 0.4) < 1e-9
-    # one after each Readied use: min(1, 2r); the chained row 1
+    # one after each Readied use, taken by the next use (MECHR2: a Readied one too, which turns Blood and raises no
+    # Readied share): r + (1 - r) r; the chained row 1
     r, chained, how = mechr1.blood_soaked_share(["Gain Blood-Soaked after using a Skill from Ready Stance"], "Cyclone", 0.3)
-    assert abs(r - 0.6) < 1e-9 and chained == 1.0 and "Blood Stance" in how
+    assert abs(r - 0.51) < 1e-9 and chained == 1.0 and "Blood Stance" in how
     # not a consumer, or no source: unchanged
     assert mechr1.blood_soaked_share(["You are Blood-Soaked"], "Rain of Arrows", 0.2) == (0.2, 0.2, "")
     assert mechr1.blood_soaked_share([], "Perforate", 0.2) == (0.2, 0.2, "")
@@ -533,6 +534,50 @@ def test_blood_soaked_after_ready_not_counted_under_blood_harvest(monkeypatch):
     monkeypatch.setattr(rules10, "on", lambda: True)
     line = ["Gain Blood-Soaked after using a Skill from Ready Stance"]
     r, _, how = mechr1.blood_soaked_share(line, "Perforate", 0.2, 0.5)
-    # Blood Harvest: 0.2 + 0.8 x 0.5 = 0.6; the unique: + 0.2 x 0.5 = 0.7 (was 0.8)
-    assert abs(r - 0.7) < 1e-9 and "10% outside Blood Harvest" in how
-    assert abs(mechr1.blood_soaked_share(line, "Perforate", 0.2)[0] - 0.4) < 1e-9  # no Blood Harvest: unchanged
+    # a use finds a soak at pb = 0.5 + 0.5 x 0.2 = 0.6 (not r: A67-335), so r' = 0.2 + 0.8 x 0.6 = 0.68
+    assert abs(r - 0.68) < 1e-9 and "10% outside Blood Harvest" in how
+    assert abs(mechr1.blood_soaked_share(line, "Perforate", 0.2)[0] - 0.36) < 1e-9  # no Blood Harvest: 0.2 + 0.8 x 0.2
+
+
+def test_sand_ingrained_and_the_coats_over_the_stance_kinds(monkeypatch):
+    """(MECHR2) Sand-Ingrained (KeywordPopups SandIngrained), Blood-Soaked's twin, and both coats as the chance a use
+    finds one, over every stance kind (a Readied use takes a coat too)."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    always = ["You are Sand-Ingrained"]
+    assert mechr1.coat_chances(always, "Cyclone", 0.0)[:2] == (0.0, 1.0)
+    assert mechr1.blood_soaked_share(always, "Perforate", 0.2)[0] == 1.0
+    # after each Readied use: r u a second over u uses: ps = r
+    pb, ps, _ = mechr1.coat_chances(["Gain Sand-Ingrained after using a Skill from Ready Stance"], "Perforate", 0.25, uses=2.0)
+    assert pb == 0.0 and abs(ps - 0.25) < 1e-9
+    # every 50 Wind Blades: 10 blades a second over 2 uses a second: 0.1 a use
+    wind = ["Gain Sand-Ingrained after inflicting a total of 50 Wind Blades"]
+    assert abs(mechr1.coat_chances(wind, "Perforate", 0.0, uses=2.0, blades=10.0)[1] - 0.1) < 1e-9
+    _, ps0, parts = mechr1.coat_chances(wind, "Perforate", 0.0, uses=2.0)
+    assert ps0 == 0.0 and "no Wind Blades source: 0" in parts[0]
+    # not a consumer: nothing
+    assert mechr1.coat_chances(always, "Rain of Arrows", 0.5) == (0.0, 0.0, [])
+    # the kinds: plain / ready -> blood / sand / both; blood -> both at ps; sand -> both at pb
+    sh = mechr1.coat_shares({"plain": 0.4, "ready": 0.2, "both": 0.1, "blood": 0.2, "sand": 0.1}, 0.5, 0.5)
+    assert abs(sum(sh.values()) - 1.0) < 1e-9
+    assert abs(sh["plain"] - 0.1) < 1e-9 and abs(sh["ready"] - 0.05) < 1e-9
+    assert abs(sh["both"] - (0.1 + 0.6 * 0.25 + 0.2 * 0.5 + 0.1 * 0.5)) < 1e-9
+    assert abs(sh["blood"] - (0.6 * 0.25 + 0.1)) < 1e-9 and abs(sh["sand"] - (0.6 * 0.25 + 0.05)) < 1e-9
+    # no coat: unchanged
+    base = {"plain": 0.5, "ready": 0.5}
+    assert {k: v for k, v in mechr1.coat_shares(base, 0.0, 0.0).items() if v} == base
+
+
+def test_sand_ingrained_line_has_one_ledger_entry():
+    import re
+    from pathlib import Path
+
+    import yaml
+    root = Path(__file__).resolve().parents[1] / "ledger" / "entries"
+    for text in ("You are Sand-Ingrained", "Gain Sand-Ingrained after using a Skill from Ready Stance",
+                 "Gain Sand-Ingrained after inflicting a total of 50 Wind Blades"):
+        hits = [e["id"] for f in sorted(root.glob("*.yaml")) for e in yaml.safe_load(f.read_text(encoding="utf-8")) or []
+                if isinstance(e, dict) and e.get("match") not in (None, "^$") and e.get("kind") != "gem_stat"
+                and re.search(e["match"], text, re.I)]
+        assert hits == ["model-mechr2-sand-ingrained"], (text, hits)

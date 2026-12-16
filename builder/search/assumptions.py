@@ -9344,8 +9344,9 @@ class Assumptions:
             r10rd_u = number(models.at_main_share(stats).get("Speed"))
             r10rd_r, r10rd_used, r10rd_how = r10_models10.readied_share(main.name, r10rd_u, r10rd_enter)
             # (MECHR1: Blood-Soaked uses count as from Blood Stance, so as from Ready Stance: mechr1.blood_soaked_share)
-            mr1bs_r, _, mr1bs_how = mechr1.blood_soaked_share(line_texts, main.name, r10rd_r,
-                                                             number(getattr(build, "blood_harvest", 0.0)))
+            mr1bs_r, _, mr1bs_how = mechr1.blood_soaked_share(  # (MECHR2: Sand-Ingrained too; Wind Blades a round behind)
+                line_texts, main.name, r10rd_r, number(getattr(build, "blood_harvest", 0.0)), r10rd_u,
+                number(getattr(build, "wind_blades_inflicted", 0.0)))
             if mr1bs_how:
                 r10rd_used = mr1bs_r * r10rd_u if r10rd_r <= 0 else r10rd_used * mr1bs_r / r10rd_r
                 r10rd_r, r10rd_how = mr1bs_r, f"{r10rd_how}; {mr1bs_how}"
@@ -9402,6 +9403,10 @@ class Assumptions:
                 mr1w_mods, mr1w_notes = mechr1.wind_blade_model(
                     main.name, True, mr1w_k, line_texts, build.call("stats", fields=mechr1.WIND_BLADE_FIELDS))
                 stat_mods, stat_notes = stat_mods + mr1w_mods, stat_notes + mr1w_notes
+            build.wind_blades_inflicted = sum(  # (MECHR2: "Gain Sand-Ingrained after inflicting a total of N Wind Blades")
+                number(n.get("inflicted")) for n in mr1w_notes) if mr1w_k > 0 else 0.0
+        elif main is not None:
+            build.wind_blades_inflicted = 0.0
         if main is not None:  # (MECHR1: a Surpassing rearm chance past PoB's 100 cap; bridge hazardRearmRaw)
             mr1r_mods, mr1r_notes = mechr1.surpassing_rearm(main, next(
                 (r.get("hazardRearmRaw") for r in skills if r.get("name") == main.name
@@ -12469,14 +12474,17 @@ class Assumptions:
                     mr1sv_f, _ = conditions_mod.charges_reaching(build, "Frenzy", mr1sv_name)
                     mr1sv_st[mr1sv_name] = (mr1sv_uses, mr1sv_f, mr1sv_h)
             mr1sv_sand, mr1sv_blood, mr1sv_show = r10_models10.stance_entries(mr1sv_st)
-            mr1sv_r2, _, mr1sv_bhow = mechr1.blood_soaked_share(line_texts, main.name, mr1sv_r,
-                                                                number(getattr(build, "blood_harvest", 0.0)))
+            # (MECHR2: Blood-Soaked / Sand-Ingrained as the chance a use finds each coat, over every stance kind)
+            mr1sv_pb, mr1sv_ps, mr1sv_parts = mechr1.coat_chances(
+                line_texts, main.name, mr1sv_r, number(getattr(build, "blood_harvest", 0.0)), mr1sv_u,
+                number(getattr(build, "wind_blades_inflicted", 0.0)))
+            mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (a use finds Blood-Soaked {mr1sv_pb:.0%}, Sand-Ingrained "
+                          f"{mr1sv_ps:.0%})") if mr1sv_parts else ""
             mr1sv_window = mechr1.CHANNEL_WINDOW.get(main.name)  # (Cyclone: a 6 s window a channel, time shares)
             mr1sv_both = mechr1.both_entries(mr1sv_st)  # (MECHR2 A67-341: Prowess enters Blood AND Sand at once)
-            mr1sv_shares = (mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r, mr1sv_both)
-                            if mr1sv_window else
-                            mechr1.stance_shares(mr1sv_r2, mr1sv_u, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r,
-                                                 mr1sv_both))
+            mr1sv_shares = mechr1.coat_shares(
+                mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window else
+                mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both), mr1sv_pb, mr1sv_ps)
             mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,

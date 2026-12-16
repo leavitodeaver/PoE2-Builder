@@ -255,6 +255,32 @@
   sources: ["builder/search/r10_models10.py (POB_PER_IMPALE, impale_stack_mods)", "tests/test_mechr1_pob.py (test_pob_per_impale_on_enemy_line_reads_five_unless_overridden)"]
   status: proposed
 
+- id: model-mechr2-sand-ingrained
+  title: "Sand-Ingrained (1.0: \"You are Sand-Ingrained\", \"Gain Sand-Ingrained after using a Skill from Ready Stance\", \"... after inflicting a total of N Wind Blades\"): a consumer's use acts as from Sand Stance (with Blood-Soaked: Blood and Sand)"
+  kind: model
+  model: coat_chances
+  match: '^(?:You are Sand-Ingrained|Gain Sand-Ingrained after using a Skill from Ready Stance|Gain Sand-Ingrained after inflicting a total of \d+ Wind Blades)$'
+  stats: [always_coated_in_sand, gain_coated_in_sand_after_readied_skill_use, gain_sand_ingrained_after_applying_x_wind_blades]
+  skill: [Cyclone, Arctic Cyclone, Blade Plunge, Perforate, Worldcutter, Sword Slash]
+  confidence: MEDIUM-LOW
+  notes: >-
+    KeywordPopups SandIngrained 701 (27404403): "If you are not in Sand Stance, Skills that have extra effects when used
+    in Sand Stance will Consume Sand-Ingrained to behave as if you were." Nothing read it before (checked: grep of
+    builder / engine / ledger for Sand-Ingrained / coated_in_sand, 16 Dec; UI14's catalog: not read). Carriers (checked:
+    Mods / stat sets / PassiveSkills / BuffDefinitions users of the coated_in_sand / sand_ingrained stat ids, game
+    27404403; the 1.0 overlay's ModItemExclusive, 16 Dec; poe2db not checked: UNVERIFIED second source):
+    UniqueAlwaysCoatedInSand1 / UniqueAlwaysCoatedInTimeSand1 (always), UniqueGainCoatedInSandOnReadiedSkillUse1 (one a
+    Readied use), UniqueSandIngrainedAfterApplyingWindBlades1 (one per 50 Wind Blades: the main's blades a second from
+    wind_blade_model, the support's and the Unique +1; Slicing Winds' and Sand Disks' blades not counted, an
+    undercount; READING: a blade at the cap of 10 still counts as inflicted); the Sand Coating support's on-kill grant
+    (no kills on the lone boss: 0). mechr1.coat_chances gives the chance a use finds it, ps = min(1, (r u + blades /
+    50) / u), 1 if always; mechr1.coat_shares turns a plain / Ready use into Sand (Blood and Sand with Blood-Soaked), a
+    Blood use into Blood and Sand; the Readied share for r10_models10.readied_mods is 1 - (1 - r)(1 - pb)(1 - ps)
+    (blood_soaked_share). A channel (Cyclone): the chances taken on its time shares (MEDIUM-LOW). Tests:
+    test_mechr1 test_sand_ingrained_and_the_coats_over_the_stance_kinds, test_sand_ingrained_line_has_one_ledger_entry.
+  sources: ["builder/search/mechr1.py (coat_chances, coat_shares, blood_soaked_share)", "builder/search/assumptions.py (the R10 MODEL13 Readied hook; the MECHR1 stance-variant hook; the Wind Blades hook: build.wind_blades_inflicted)"]
+  status: proposed
+
 - id: model-mechr1-blood-soaked
   title: "Blood-Soaked (1.0: \"You are Blood-Soaked\", Blood Harvest, \"Gain Blood-Soaked after using a Skill from Ready Stance\"): a consumer's uses count as from Blood Stance = Ready Stance, raising the Readied share"
   kind: model
@@ -269,7 +295,11 @@
     r10_models10.readied_mods (the Readied lines, "used a skill from Ready Stance Recently", the Echo). The skills' own
     Blood Stance payoffs: model-mechr1-stance-variants (Blood-Soaked's added share scored as Blood uses; Blade Plunge's
     not read there). (MECHR2, AUDIT97 NIT A67-335) the after-Ready soak adds r x (1 - h): one gained while Blood Harvest
-    already keeps you Blood-Soaked adds nothing. Not read: the Blood
+    already keeps you Blood-Soaked adds nothing. (MECHR2) A soak is taken by the next consumer use not in Blood Stance,
+    a plain Ready Stance use too (the popup: "not in Blood Stance"): read as the chance pb a use finds one (1 always;
+    h + (1 - h) r with the after-Ready line; h), turning a Readied use Blood and a plain one Blood (so Readied):
+    r' = 1 - (1 - r)(1 - pb)(1 - ps) with Sand-Ingrained's ps (model-mechr2-sand-ingrained); the after-Ready line alone
+    gives r + (1 - r) r, not MECHR1's min(1, 2r). Not read: the Blood
     Coating support's on-kill grant (no kills on the lone boss: 0), "Attacks that consume Blood-Soaked deal 3 to 6 Added
     Physical Damage per 10 Blood Loss on you" (the player's own Blood Loss). poe2db not checked (UNVERIFIED second source).
   sources: ["builder/search/mechr1.py (blood_soaked_share)", "builder/search/assumptions.py (the R10 MODEL13 Readied hook)"]

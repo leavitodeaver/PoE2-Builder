@@ -256,3 +256,20 @@ def test_cyclone_window_shares_reach_pob(engine, monkeypatch):
     print("Cyclone", before, "->", after, "MORE", more["value"])
     assert after == pytest.approx(before * (1 + more["value"] / 100), rel=2e-2)
     build.call("setAssumptions", mods=base, fields=[])
+
+
+def test_sand_ingrained_reaches_the_stance_row_end_to_end(engine, monkeypatch):
+    """(MECHR2) Perforate under the 1.0 rules wearing "You are Sand-Ingrained": the settled search's stance-variant row
+    reads a use finding Sand-Ingrained 100% (coat_chances through the assumptions hook), every use Readied, and its
+    MORE is installed (the hooks run without error on a real build)."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    search = search_for(engine, "Perforate")
+    build = search.build
+    amulet = "\n".join(["Rarity: RARE", "Coat Test", "Amber Amulet", "Implicits: 0", "You are Sand-Ingrained"])
+    build.equip("Amulet", ItemOption(name="Coat Test", base="Amber Amulet", type="Amulet", sub_type=None, raw=amulet,
+                                     unique=False, price=0.0, confidence="found", level=1))
+    search.settle_still()
+    rows = [n for n in search.assumptions.active if "its uses by stance" in str(n.get("label"))]
+    print("ROWS", rows)
+    assert rows and "Sand-Ingrained 100%" in rows[0]["basis"] and "100% sand" in rows[0]["basis"]
+    assert any(m.get("tag") == mechr1.STANCE_VARIANT_ENTRY for m in search.assumptions.mods)
