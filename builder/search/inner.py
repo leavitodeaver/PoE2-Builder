@@ -2085,7 +2085,8 @@ class Search:
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
                     "main_cost_cut", "main_cost_cut_of", "main_cost_cut_charged",  # (ROLES3, A67-358: the charged cut)
-                    "press_rate_fit")  # (ROLES3: models.PRESS_RATE_FIT, the Mana fit of the chosen press rates)
+                    "press_rate_fit",  # (ROLES3: models.PRESS_RATE_FIT, the Mana fit of the chosen press rates)
+                    "press_rate_fit_pools")  # (ROLES4: assumptions.LIFE_PRESS_FIT, each pool's own fit)
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 

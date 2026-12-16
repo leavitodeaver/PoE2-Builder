@@ -80,7 +80,8 @@ def test_a_life_cost_main_pays_less_when_other_skills_spend_life(monkeypatch):
     me = SimpleNamespace(build=SimpleNamespace(stats=stats, call=lambda method, **kw: {"lines": []}))
     main = models.Skill("Spark", group=1)
     assert not Assumptions.mana_cap(me, main, {})[0]  # (100 regenerated pays the 80)
-    monkeypatch.setattr(Assumptions, "press_life", lambda self, skip=None: (40.0, "Side 20.0 Life x 2/s"))
+    monkeypatch.setattr(Assumptions, "press_life",  # (ROLES4: press_life also takes rows / uses)
+                        lambda self, skip=None, rows=None, uses=None: (40.0, "Side 20.0 Life x 2/s"))
     mods, notes = Assumptions.mana_cap(me, main, {})
     assert 1 + mods[0]["value"] / 100 == pytest.approx(60.0 / 80.0, abs=1e-3), (mods, notes)
     assert any("the other skills' Life costs" in str(n) for n in notes), notes
