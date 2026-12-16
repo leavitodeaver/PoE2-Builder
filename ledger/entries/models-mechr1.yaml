@@ -218,3 +218,29 @@
     within the build's maximum.
   sources: ["builder/preview/stealth.py (ENTER_DARKNESS_LINE, ambush_inputs, ambush_model)"]
   status: proposed
+
+- id: model-mechr1-pob-per-impale-on-enemy
+  title: "PoB's \"... per / for each Impale on Enemy\" lines read the model's Impales on the boss, not PoB's flat 5 (an OVERCOUNT before: x5 from nothing)"
+  kind: model
+  model: impale_stack_mods
+  match: '(?i)\b(?:per|for each) impale on enemy\b'
+  stats: [bleeding_effect_+%_per_impale_on_enemy, minimum_added_physical_damage_per_impaled_on_enemy, maximum_added_physical_damage_per_impaled_on_enemy]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    PoB (ModParser 1571-1572) parses those lines to the enemy's Multiplier:ImpaleStacks, which CalcPerform 3186-3191
+    fills with ImpaleStacksMax (CalcSetup 54: 5) in every fight. r10_models10.impale_stack_mods OVERRIDES it with
+    impales_on_target (the 1.0 limit 20 / 0.5's 60 where the inflow passes the Extractions, else inflow / Extractions,
+    0 with no Impale). Real PoB (POE2T30103): "Adds 10 to 10 Physical Damage for each Impale on Enemy" on a
+    non-Impaling Rain of Arrows: 160.6 -> 200.7 DPS with PoB's 5, back to 160.6 with the override. In 1.0 no line
+    reaching a player has that wording (checked: users of the three stat ids in Mods / stat sets / PassiveSkills /
+    BuffDefinitions, game 27404403, 16 Dec: melee63, mastery_channelling_6379 / 6380 (not on the 1.0 tree export), a
+    monster's set, the buff champion_damage_against_impaled): latent, for imported / future items.
+    The rest of the manager's 16 Dec Impale check, already in place: the 1.0 limit 20 (r10_models10.IMPALE_LIMIT_10,
+    1.0.0 line 563; KeywordPopups Impale 27404403 "By default, a maximum of 20"), "Hits that can inflict Impale cannot
+    Extract" (bridge setImpale, R10 MECHBB1, 1.0.0 line 565), the Poisoned eruption (line 564). The steady-state sum
+    reads no limit (min(inflow, Extractions)); what a FULL stack does with a new Impale (replace the oldest, or turn it
+    away) is UNVERIFIED: turned away, strong Impales would be lost behind weak ones (an OVERCOUNT in impale_others where
+    inflow passes the Extractions with mixed strengths; a RESEARCH row).
+  sources: ["builder/search/r10_models10.py (POB_PER_IMPALE, impale_stack_mods)", "tests/test_mechr1_pob.py (test_pob_per_impale_on_enemy_line_reads_five_unless_overridden)"]
+  status: proposed

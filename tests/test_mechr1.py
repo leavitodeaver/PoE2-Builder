@@ -290,3 +290,19 @@ def test_stealth_inputs_read_darkness_and_tailwind_on_entering():
                               {"source": "item:Body Armour", "text": "Gain 1 Tailwind when you enter Stealth"}]}
     out = stealth.ambush_inputs(Fake())
     assert out["enter"] == 12 and out["tailwind"] == 1 and "+12 Darkness" in out["how"]
+
+
+def test_pob_per_impale_on_enemy_lines_read_the_models_stack_not_pobs_flat_5(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_models10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = "Adds 2 to 4 Physical Damage for each Impale on Enemy"
+    mods, how = r10_models10.impale_stack_mods([line], 0.0, 0.0)  # no Impale inflow: 0 on the boss
+    assert len(mods) == 1 and mods[0]["name"] == "Multiplier:ImpaleStacks" and mods[0]["type"] == "OVERRIDE"
+    assert mods[0]["value"] == 0 and mods[0].get("enemy") and "flat 5" in how
+    mods, _ = r10_models10.impale_stack_mods([line], 1.0, 4.0)  # inflow / Extractions = 0.25
+    assert abs(mods[0]["value"] - 0.25) < 1e-9
+    mods, _ = r10_models10.impale_stack_mods([line, "1% increased Magnitude of Poison you inflict per Impale on target"],
+                                             3.0, 2.0)  # inflow above the Extractions: the 1.0 limit, 20
+    assert mods[0]["value"] == 20 and any(m["name"] == "AilmentMagnitude" for m in mods)
+    assert r10_models10.impale_stack_mods(["10% increased Damage"], 1.0, 1.0) == ([], "")

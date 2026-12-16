@@ -158,3 +158,26 @@ def test_wind_blade_model_reads_pobs_physical_hit_and_raises_dps(engine, monkeyp
     on = build.call("stats", fields=["CombinedDPS"])["CombinedDPS"]
     assert on == pytest.approx(row["CombinedDPS"] * (1 + mods[0]["value"] / 100), rel=2e-2)
     build.call("setAssumptions", mods=base, fields=[])
+
+
+def test_pob_per_impale_on_enemy_line_reads_five_unless_overridden(engine, monkeypatch):
+    """(MECHR1, the manager 16 Dec 05:08) PoB scores "for each Impale on Enemy" at its own flat 5 Impales (no Impale at
+    all here); r10_models10's OVERRIDE of the enemy's Multiplier:ImpaleStacks sets it to the model's 0."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    from builder.search import models, r10_models10
+
+    search = search_for(engine, "Rain of Arrows")
+    build = search.build
+    base = search.assumptions.mods
+    fields = ["CombinedDPS", "MainHand.PhysicalMin", "MainHand.PhysicalMax", "PhysicalMin", "PhysicalMax"]
+    plain = build.call("stats", fields=fields)
+    adds = [models.line("Adds 10 to 10 Physical Damage for each Impale on Enemy")]
+    build.call("setAssumptions", mods=base + adds, fields=[])
+    flat = build.call("stats", fields=fields)
+    over, _ = r10_models10.impale_stack_mods(["Adds 10 to 10 Physical Damage for each Impale on Enemy"], 0.0, 0.0)
+    build.call("setAssumptions", mods=base + adds + over, fields=[])
+    fixed = build.call("stats", fields=fields)
+    print("per-Impale line: plain", plain, "PoB's flat", flat, "overridden", fixed)
+    assert flat["CombinedDPS"] > plain["CombinedDPS"] * 1.01  # (PoB's 5 Impales from nothing)
+    assert fixed["CombinedDPS"] == pytest.approx(plain["CombinedDPS"], rel=1e-6)
+    build.call("setAssumptions", mods=base, fields=[])

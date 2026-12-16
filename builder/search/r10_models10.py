@@ -159,6 +159,17 @@ POISON_PER_IMPALE = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Poison
 CURSE_PER_IMPALE = re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Curses you inflict on targets per Impale on them "
                               r"up to (\d+(?:\.\d+)?)%$", re.I)
 IMPALE_EXTRA_FIELD = "LedgerImpaleExtraExtract"
+# (MECHR1, the manager 16 Dec 05:08: Impale vs 1.0) PoB parses "... per Impale on Enemy" / "... for each Impale on Enemy"
+# (ModParser 1571-1572) to the enemy's Multiplier:ImpaleStacks, which CalcPerform 3186-3191 fills with its own
+# ImpaleStacksMax when nothing sets it: a flat 5 (CalcSetup 54, PoE1's base), in every fight, Impale or not: an
+# OVERCOUNT for a build with fewer Impales on the boss (none at all: x5 from nothing). Our code set it nowhere (checked:
+# grep ImpaleStacks over builder/ and engine/bridge.lua, 16 Dec). In 1.0 no line reaching a player is in that wording
+# (checked: users of bleeding_effect_+%_per_impale_on_enemy and min/max_added_physical_damage_per_impaled_on_enemy in
+# Mods / stat sets / PassiveSkills / BuffDefinitions, game 27404403: melee63 and mastery_channelling_6379 / 6380 (not on
+# the 1.0 tree export), a monster's set and the buff champion_damage_against_impaled; no Mod row; 16 Dec): so latent,
+# but an imported item could carry it. Where a line in PoB's wording is present, the multiplier is OVERRIDDEN with this
+# model's Impales on the boss (impales_on_target: 0 with no Impale inflow).
+POB_PER_IMPALE = re.compile(r"\b(?:per|for each) impale on enemy\b", re.I)
 IMPALE_LIMIT_10, IMPALE_LIMIT_05, PAST_8S = 20.0, 60.0, 8.0
 
 
@@ -214,12 +225,15 @@ def impale_stack_mods(lines: Iterable[str], inflow: float, capacity: float) -> t
     from builder.search.models import raw_mod
 
     lines = [(t or "").strip() for t in lines]
-    if not any(p.match(t) for t in lines for p in (IMPALE_PER_EXTRACTED, POISON_PER_IMPALE, CURSE_PER_IMPALE)):
-        return [], ""
     limit = impale_limit(lines)
     stack = impales_on_target(inflow, capacity, limit)
+    pob = [raw_mod("Multiplier:ImpaleStacks", "OVERRIDE", stack, enemy=True)] if any(  # (MECHR1: POB_PER_IMPALE's note)
+        POB_PER_IMPALE.search(t) for t in lines) else []
+    if not any(p.match(t) for t in lines for p in (IMPALE_PER_EXTRACTED, POISON_PER_IMPALE, CURSE_PER_IMPALE)):
+        return pob, (f"PoB's per-Impale-on-Enemy lines at {stack:.2f} Impales on the boss (not PoB's flat 5)" if pob
+                     else "")
     extracted = min(inflow, capacity)
-    mods, parts = [], []
+    mods, parts = list(pob), []
     for t in lines:
         if m := IMPALE_PER_EXTRACTED.match(t):
             v = min(_num(m.group(2)), _num(m.group(1)) * extracted * PAST_8S)
