@@ -8985,6 +8985,9 @@ class Assumptions:
         distance = models.number(build.call("getConfig")["input"].get("enemyDistance")) or None
         power = models.boss_power(texts, stats, distance, bool(main and main.attack), main.name if main else "")
         stats = {**stats, "_boss_power": power}
+        if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in texts) \
+                and {"Attack", "Bow"} <= set(skill_types_of(build.ctx, main.name)):  # (PARSE6: Spinehail's Sacrifices)
+            stats = {**stats, models.BOW_SACRIFICE_STAT: models.own_uses(main, stats)}
         if any(conditions_mod.BUFF_EXPIRY.search(e["text"]) for e in source_lines):  # (MECHC35, RESEARCH29)
             stats = {**stats, "_buff_expiry": conditions_mod.buff_expiry([e["text"] for e in source_lines])}
         if (flame := models.flame_rules(texts)) is not None:  # (MECHC72: Pyromantic Pact's lines, models.FLAME_RULES)
@@ -10287,6 +10290,12 @@ class Assumptions:
                 models.revive_seconds(uh_reviving)[0] if uh_reviving else 0.0, uh_how,
                 getattr(build, "unholy_might_boxes", None) or (0.0, 0.0))  # (A67-351: Kurgal's boxes, a round behind)
             squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
+        if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in texts):  # (PARSE6: Spinehail)
+            sh_out: dict = {}
+            sh_deaths, sh_how = models.minion_deaths(found, main, stats, out=sh_out)
+            sh_mods, sh_notes = p6_lines.spinehail_model(
+                texts, main.name, stats.get(models.BOW_SACRIFICE_STAT) or (0.0, ""), sh_out.get("found", 0.0), sh_how)
+            squall_mods, squall_notes = squall_mods + sh_mods, squall_notes + sh_notes
         natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)
         # (MECHB33: the Companion limit; BEAST5: computed before the beast lines, which skip a Tamed Companion it drops:
         # one past the limit can't be summoned, so its mods, grounds and breaks count for nothing either)

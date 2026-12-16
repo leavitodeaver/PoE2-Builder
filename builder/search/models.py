@@ -1601,6 +1601,9 @@ SIDE_PACT_STAT = "_side_pact"  # stats key: [(skill, group, uses a second, Life 
 # sets the stats key from the equipped items (build.minion_deathless); 0 without the line or a Life flask.
 MINION_DEATHLESS = re.compile(r"(?i)minions cannot die while affected by a life flask")
 MINION_DEATHLESS_STAT = "_minion_deathless"  # stats key: (share of the fight your minions can't die, how)
+# (PARSE6: Spinehail's "Bow Attacks Sacrifice a random Reviving Minion": the main Bow Attack's uses a second, how; set by
+# Assumptions.models when the line is worn and the main skill is a Bow Attack; parse6_lines.SPINEHAIL's note)
+BOW_SACRIFICE_STAT = "_bow_sacrifice"
 FORCED_REVIVES_STAT = "_forced_revives"  # stats key: (fallen minions brought back a second, parts): forced_revives (MECHB40)
 
 
@@ -1976,11 +1979,12 @@ def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:
 
 
 def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
-                  sacrifice_only: bool = False) -> tuple[float, str]:
+                  sacrifice_only: bool = False, out: dict | None = None) -> tuple[float, str]:
     """Your Persistent, Reviving minions Killed per second against a boss, from the build's own sources (see above), capped
     by their revival (N r / (N + revive r: revive_seconds)), and how. 0 with a note when nothing in the build kills them.
     `sacrifice_only` (MECHB33, R26-68): only the deaths that are the corpse skill's own uses with Sacrifice, their share
-    of the capped total (the other sources still take minions off the field)."""
+    of the capped total (the other sources still take minions off the field). `out` (PARSE6): given a dict, it receives
+    "found": the share of the kill attempts that find a living minion (the revival cap's factor)."""
     names = {s.name for s in skills}
     reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
     count = sum(number(s.summon.get("limit")) for s in reviving)
@@ -2032,6 +2036,11 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
         parts.append(f"Minion Pact with {side_name} (a side skill you press, {side_uses:.2f} uses/s, {side_how}; "
                      f"RESEARCH89 R89-11: a minion a skill you use Kills counts, MEDIUM-HIGH): {side_per_how}: "
                      f"{side_kills:.3f} Kills/s{side_guarded} (without it, the old reading: none from this skill)")
+    bow_uses, bow_how = stats.get(BOW_SACRIFICE_STAT) or (0.0, "")
+    if bow_uses > 0:  # (PARSE6: Spinehail; each Bow Attack use Sacrifices one if one is alive: KeywordPopups Sacrifice)
+        kills += bow_uses
+        parts.append(f"Spinehail: each use of {main.name if main is not None else 'your Bow Attack'} Sacrifices a random "
+                     f"Reviving Minion ({bow_uses:.2f} uses/s, {bow_how}; one that finds none Sacrifices nothing)")
     arsonist = next((s for s in skills if s.name == ARSONIST), None)
     held = ""
     if arsonist is not None and count > number(arsonist.summon.get("limit")):
@@ -2095,6 +2104,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     forced = max(0.0, number(forced) - excess)
     forced_parts = list(forced_parts) + ([excess_how] if excess_how else [])
     rate = min(kills, kills * (count + forced * revive) / (count + revive * kills))
+    if out is not None:  # (PARSE6: the share of attempts that find a living minion)
+        out["found"] = rate / kills
     if forced > 0:
         how += f"; forced revives {forced:.2f}/s ({'; '.join(forced_parts)}) bring fallen ones back sooner"
     defaults = [s.name for s in reviving if s.summon.get("limitFrom") == "default"]

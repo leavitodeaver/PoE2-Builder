@@ -117,6 +117,59 @@ def chords_model(main_name: str, bleed_now: float, impale_now: float) -> tuple[l
         "play": f"without it none of these; with it {share:.0%} of your Projectile Attacks Bleed, Impale, crit and Leech"}]
 
 
+# --- Spinehail: Bow Attacks Sacrifice a random Reviving Minion -----------------------------------------------------------
+# Spinehail (1.0 quiver, tool_uniques): "Bow Attacks Sacrifice a random Reviving Minion to fire (2-3) additional Arrows",
+# "Bow Attacks that Sacrifice a Minion are Pinning", "Bow Attacks that Sacrifice a Minion Gain (30-40)% of Damage as Extra
+# Physical Damage". Each use of the main Bow Attack Sacrifices one of your Reviving minions if one is alive (KeywordPopups
+# Sacrifice: Sacrificing minion Life can kill it; Reviving: it revives after the shared timer). The Sacrifices are a kill
+# source in models.minion_deaths (BOW_SACRIFICE_STAT), so the minions' alive share (minion_alive_model) and other
+# Revive readers (the Unholy Might lines) see them; the share of Bow uses that find a living minion is minion_deaths'
+# revival cap factor (the same N r / (N + T r) form, all kill sources together). No Reviving minion: 0. Those uses fire
+# the extra Arrows (PoB's own "Bow Attacks fire an additional Arrow", ProjectileCount, scaled by count x share: a mean,
+# MEDIUM) and gain the extra Physical (DamageGainAsPhysical BASE x share). "are Pinning": not scored (what it adds on a
+# boss is UNVERIFIED: KeywordPopups Pinned is a buildup; a control effect; LOW, named in the note).
+SPINEHAIL_ARROWS = re.compile(r"^Bow Attacks Sacrifice a random Reviving Minion to fire (\d+) additional Arrows$", re.I)
+SPINEHAIL_GAIN = re.compile(r"^Bow Attacks that Sacrifice a Minion Gain (\d+(?:\.\d+)?)% of Damage as Extra Physical Damage$",
+                            re.I)
+SPINEHAIL_PIN = re.compile(r"^Bow Attacks that Sacrifice a Minion are Pinning$", re.I)
+
+
+def spinehail_model(texts: list[str], main_name: str, bow: tuple[float, str], found: float,
+                    how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): `bow` the main Bow Attack's (uses a second, how) (BOW_SACRIFICE_STAT; (0, "") if the main isn't a
+    Bow Attack), `found` the share of kill attempts that find a living Reviving minion (minion_deaths' `out`)."""
+    from builder.search.models import line
+
+    arrows = sum(int(m.group(1)) for t in texts if (m := SPINEHAIL_ARROWS.match(t.strip())))
+    gain = sum(float(m.group(1)) for t in texts if (m := SPINEHAIL_GAIN.match(t.strip())))
+    if arrows <= 0:
+        return [], []
+    label = "Spinehail: Bow Attacks Sacrifice a Reviving Minion*"
+    uses = bow[0] if bow else 0.0
+    if uses <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"{main_name} isn't a Bow Attack with a use rate: no Sacrifice, nothing gained",
+                     "play": "Use a Bow Attack as the main skill with Reviving minions out"}]
+    share = min(max(found, 0.0), 1.0)
+    if share <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"no Reviving minion to Sacrifice ({how}): 0",
+                     "play": "Keep Reviving minions (Skeletal Warriors, ...) for Spinehail to Sacrifice"}]
+    mods = [line("Bow Attacks fire an additional Arrow", arrows * share, skill=main_name, tag="Spinehail")]
+    if gain > 0:
+        mods.append(raw_mod("DamageGainAsPhysical", "BASE", round(gain * share, 3), skill=main_name, tag="Spinehail"))
+    pin = any(SPINEHAIL_PIN.match(t.strip()) for t in texts)
+    return mods, [{
+        "label": label, "value": f"{share:.0%} of {main_name}'s uses: +{arrows} Arrows" + (f", {gain:g}% as Physical" if gain else ""),
+        "confidence": "MEDIUM",
+        "basis": (f"{uses:.2f} uses/s ({bow[1]}) each Sacrifice a living Reviving minion; {share:.0%} find one, the rest "
+                  f"wait on the shared revive timer ({how}); their deaths also cut the minions' alive share "
+                  "(minion_alive_model)" + ("; 'are Pinning' not scored (UNVERIFIED on a boss, LOW)" if pin else "")
+                  + "; PoB doesn't read the lines (0 before)"),
+        "play": (f"without minions nothing; with Reviving minions out {share:.0%} of your Bow uses fire +{arrows} Arrows "
+                 "(each Sacrifices a minion: they spend more time reviving)")}]
+
+
 # --- The Honoured Dead: Fully Broken targets count as on Full Life -----------------------------------------------------
 # The boss is on Full Life in its own window (MECH97: Conditions._enemy_full_life, while its Energy Shield is stripped)
 # and, with this line, whenever it is Fully Armour Broken (the Armour Broken box's share: conditions._armour_broken, a

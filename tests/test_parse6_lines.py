@@ -57,3 +57,25 @@ def test_hooks_are_wired():
     assert "parse6_lines.honoured_full_life(" in inspect.getsource(conditions)
     # each crit blend reads PoB's own chance without the others' overrides (no feedback between passes)
     assert set(assumptions.CRIT_OVERRIDE_TAGS) == {"NebulochCrit", "HammerShrine", "Parse6Crit"}
+
+
+def test_spinehail_at_the_share_of_bow_uses_that_find_a_minion():
+    lines = ["Bow Attacks Sacrifice a random Reviving Minion to fire 2 additional Arrows",
+             "Bow Attacks that Sacrifice a Minion Gain 30% of Damage as Extra Physical Damage",
+             "Bow Attacks that Sacrifice a Minion are Pinning"]
+    mods, notes = p6.spinehail_model(lines, "Lightning Arrow", (2.0, "PoB's Speed"), 0.25, "x")
+    by = {m.get("name") or m.get("line"): m for m in mods}
+    assert by["Bow Attacks fire an additional Arrow"]["scale"] == pytest.approx(0.5)
+    assert by["DamageGainAsPhysical"]["value"] == pytest.approx(7.5)
+    assert "Pinning" in notes[0]["basis"] and notes[0]["confidence"] == "MEDIUM"
+    assert p6.spinehail_model(lines, "Ice Strike", (0.0, ""), 0.5, "x")[0] == []  # not a Bow Attack
+    assert p6.spinehail_model(lines, "Lightning Arrow", (2.0, "x"), 0.0, "no minions")[0] == []
+    assert p6.spinehail_model(lines[1:], "Lightning Arrow", (2.0, "x"), 0.5, "x") == ([], [])
+
+
+def test_spinehail_sacrifices_are_a_minion_kill_source():
+    from builder.search import models
+    src = inspect.getsource(models.minion_deaths)
+    assert "BOW_SACRIFICE_STAT" in src and 'out["found"]' in src
+    assert "models.BOW_SACRIFICE_STAT: models.own_uses(main, stats)" in inspect.getsource(assumptions.Assumptions.models)
+    assert "p6_lines.spinehail_model(" in inspect.getsource(assumptions.Assumptions.models)
