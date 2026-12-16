@@ -1220,6 +1220,24 @@ def test_guided_hand_gives_1_0_boost_effects(monkeypatch):
     assert not [m for m in mods if m.get("line") == "1% more Damage"]
 
 
+def test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained():
+    import inspect
+
+    from builder.search import conditions, r10_models10
+
+    m = r10_models10.ASHCALLER_BOOST.match("The next 3 Fire Spells you cast after gaining a Fire Infusion are "
+                                           "Ancestrally Boosted")
+    assert m and m.group(1) == "3"
+    # min(1, N x gains / casts); no Fire Infusion source: 0, said
+    assert r10_models10.ashcaller_share(3, 0.2, 2.0)[0] == pytest.approx(0.3)
+    assert r10_models10.ashcaller_share(3, 2.0, 2.0)[0] == 1.0
+    s, how = r10_models10.ashcaller_share(3, 0.0, 2.0)
+    assert s == 0.0 and "no Fire Infusion source" in how
+    # Conditions publishes the gains; the boost supports' share function reads them (one Boost path: 30% more)
+    assert "fire_infusion_boost" in inspect.getsource(conditions.Conditions.evidence)
+    assert "ashcaller_share" in inspect.getsource(r10_models10.boost_support_shares)
+
+
 def test_blade_plunge_disks_count_the_other_makers_blades():
     assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (6.0 + 4.0))
     assert mechr1.plunge_disks(2.0, 0.0, 4.0)[0] == 0.0

@@ -18997,6 +18997,14 @@ class Conditions:
                 self.build, SimpleNamespace(name=self.main_skill), stats)
         if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
             stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
+        ash_n = max((float(m.group(1)) for t in texts if (m := r10_models10.ASHCALLER_BOOST.match(t.strip()))),
+                    default=0.0)  # (MECHR5: Ashcaller's Fire Infusion boost; r10_models10.ASHCALLER_BOOST's note)
+        if ash_n > 0:
+            ash_supply, ash_made = self._infusion_supply(lines)
+            self.build.fire_infusion_boost = (ash_n, number(ash_supply.get("Fire")),
+                                              "; ".join(ash_made) or "no Fire Infusion source")
+        else:
+            self.build.fire_infusion_boost = None
         if any(r10_models10.BOOSTED_INTIMIDATE.match(t.strip()) for t in texts):  # (R10 MODEL13: boosted_debuff_text)
             stats[r10_models10.BOOSTED_KEY] = getattr(self.build, "boosted_share", None) or (0.0, "not read yet")
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):

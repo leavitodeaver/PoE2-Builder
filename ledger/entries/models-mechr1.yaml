@@ -646,3 +646,25 @@
     sources. Test: test_mechr1 test_blood_reave_and_sand_and_death_coats_come_from_killing_affected_adds.
   sources: ["builder/search/mechr1.py (coat_kill_gains, coat_chances kills=)", "builder/search/assumptions.py (coat_kills)"]
   status: proposed
+
+- id: model-mechr5-ashcaller-fire-infusion-boost
+  title: "Ashcaller: \"The next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\", at the build's own Fire Infusion gains"
+  kind: model
+  model: ashcaller_share
+  stats: [next_X_fire_spells_are_ancestrally_boosted_after_gaining_a_fire_infusion]
+  skill: [Ashcaller]
+  confidence: LOW
+  notes: >-
+    Nothing read it (checked: git grep "Fire Infusion are" / "after gaining a Fire Infusion" / the stat id over builder,
+    engine, ledger and every open lane tip, 16 Dec; r10_models10.BOOST_UNREAD's "Your next N Fire Spells" wording
+    matches no 1.0 line; the 1.0 overlay's Uniques have no Ashcaller, so PoB doesn't read it either). Its only source in
+    game 27404403 Mods / PassiveSkills / GrantedEffectStatSets is UniqueBoostXFireSpellsOnCollectingFireInfusion1
+    (scan). Boosted share of the main Fire Spell's casts = min(1, N x Fire Infusions gained a second / casts a second)
+    (Conditions._infusion_supply's Fire gains, build.fire_infusion_boost, a round behind; none: 0), fed to
+    r10_models10.boost_support_shares, so the 1.0 Boost's 30% more / 25% area (KeywordPopups 172) and the Boosted lines
+    read it once with the supports' shares. LOW: gains taken as evenly spread (a gain before the N casts restarts the
+    count); Verisium "Any" Infusions not counted (the lower reading, UNVERIFIED). Not read (named): "Ancestral Boost has
+    (15-25)% increased effect on your skills per summoned Spirit of Ngamahu" (an UNDERCOUNT with Spirits up). Test:
+    test_mechr1 test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained.
+  sources: ["builder/search/r10_models10.py (ASHCALLER_BOOST, ashcaller_share, boost_support_shares)", "builder/search/conditions.py (evidence: build.fire_infusion_boost)"]
+  status: proposed
