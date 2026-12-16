@@ -168,3 +168,50 @@
             "scratch/parse3/probe4.py", "scratch/parse3/p29708.log (POE2T29708)"]
   test_in_game: "A Chaos skill's damage against a boss with Chaos Resistance rises while it stands in your Presence."
   status: proposed
+
+- id: parse3-model-freeze-bleed
+  title: '"Hits that Freeze targets always inflict Bleeding" (parse3_lines.freeze_bleed_model)'
+  kind: pob_gap
+  model: freeze_bleed
+  match: '^Hits that Freeze (?:targets|enemies) always inflict Bleeding$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueHitsThatFreezeAlwaysBleed1; PoB 0.5 parses nothing of it (the 1.0 overlay sweep). The main skill's Bleed chance
+    a hit rises by f x (1 - c), f its hits that Freeze the boss (conditions.own_freeze_rate over its hits a second), c
+    PoB's chance read without the mod. Real PoB (probe POE2T29711, Ice Strike, a ring with 10% Bleed and a few Freezes):
+    BleedChancePerHit 10 -> 10.0013 -> 10.
+  sources: ["scratch/parse3/probe7.py", "scratch/parse3/p29711.log (POE2T29711)"]
+  test_in_game: "Freezing the boss with a hit always shows a Bleed on it."
+  status: proposed
+
+- id: parse3-model-aggravate-on-freeze
+  title: '"Aggravate Bleeding on targets you Freeze" (parse3_lines.freeze_aggravate_cycle -> models.aggravate_model)'
+  kind: pob_gap
+  model: aggravate
+  match: '^Aggravate Bleeding on (?:targets|enemies) you Freeze$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueAggravateBleedOnFreezing1; PoB 0.5 parses nothing of it. Each Freeze of the boss by the main skill's hits
+    Aggravates every live Bleed (KeywordPopups Aggravate), handed to MECH's aggravate_model as a cycle (Rusted Spikes'
+    event form). Real PoB (probe POE2T29711): its "more Magnitude of Bleeding" line given, BleedDPS 9.67356 -> 9.67362
+    (that build's few Freezes), back without it.
+  sources: ["scratch/parse3/probe7.py", "scratch/parse3/p29711.log (POE2T29711)"]
+  test_in_game: "A Bleed on a boss you Freeze deals double damage afterwards."
+  status: proposed
+
+- id: parse3-model-ambush-lucky
+  title: '"Damage of Ambushing Hits with this weapon is Lucky" (dagger implicit; builder/preview/stealth.STEALTH_SIDE_LINES)'
+  kind: pob_gap
+  model: stealth_side
+  match: '^Damage of Ambushing Hits with this weapon is Lucky$'
+  replace: []
+  confidence: theory
+  notes: >-
+    DaggerImplicitLuckyDamageFromStealth1; PoB 0.5 parses nothing of it. PoB's LuckyHitsChance at the main skill's Ambush
+    share from the build's own Stealth source. Real PoB (probe POE2T29710, Viper Strike with Shroud + Conceal, 24% of
+    uses Ambush): TotalDPS 5.798 -> 5.987 -> 5.798.
+  sources: ["scratch/parse3/probe6.py", "scratch/parse3/p29710.log (POE2T29710)"]
+  test_in_game: "An Ambush's damage numbers sit near the top of the weapon's range."
+  status: proposed

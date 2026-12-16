@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 import re
 
-from builder.search.models import raw_mod
+from builder.search.models import line, raw_mod
 
 # "N% of Evasion Rating also grants Chaos Damage reduction": 1.0 stat chaos_damage_reduction_%_from_evasion_rating
 # (Stats 28080), on UniquePercentEvasionRatingAppliesToChaosDamage1 (40-50; Duskblight) (checked: every stat id holding
@@ -206,3 +206,58 @@ def chaos_res_zero_model(texts: list[str], presence: dict) -> tuple[list[dict], 
         "basis": (f"{how}: the boss's Chaos Resistance set to 0 (PoB's enemy ChaosResist Override, read for hits and "
                   "damage over time); PoB doesn't read the line (0 before)"),
         "play": "without it the boss's own Chaos Resistance; with it 0 while it stands in your Presence"}]
+
+
+# "Hits that Freeze targets always inflict Bleeding" (UniqueHitsThatFreezeAlwaysBleed1) and "Aggravate Bleeding on
+# targets you Freeze" (UniqueAggravateBleedOnFreezing1): PoB 0.5 parses nothing of either (the 1.0 overlay sweep). Their
+# rate is the build's own: the boss's Freezes a second credited to the main skill's hits (conditions.own_freeze_rate:
+# models.buildup_rate x its share of the bar's fill; the boss's threshold, its x6 window after each Freeze and the pause
+# while Frozen in it). No Freeze: 0, with a note.
+# - Bleed: the hit that Freezes Bleeds whatever its roll, so the main skill's Bleed chance a hit rises by
+#   f x (1 - c) (f: its hits that Freeze, freezes / hits; c: PoB's BleedChancePerHit read without this mod), given to PoB
+#   as "N% chance to inflict Bleeding" on the main skill. MEDIUM: the freezing hit taken as one of the main skill's.
+# - Aggravate: each Freeze Aggravates every live Bleed (KeywordPopups Aggravate: "...do so to all Bleeding Debuffs
+#   currently on that target"), the same event form as Rusted Spikes' Pins: a cycle (period 1 / freezes, one event at its
+#   start) handed to MECH's models.aggravate_model, which sizes the extra (PoB's Aggravated: AilmentMagnitude MORE 100 on
+#   Bleed, CalcSetup 1000).
+FREEZE_BLEED = re.compile(r"^Hits that Freeze (?:targets|enemies) always inflict Bleeding$", re.I)
+AGGRAVATE_ON_FREEZE = re.compile(r"^Aggravate Bleeding on (?:targets|enemies) you Freeze$", re.I)
+FREEZE_BLEED_TAG = "FreezeBleed"
+FREEZE_BLEED_FIELDS = ["BleedChancePerHit", "BleedDPS"]
+AGGRAVATE_ON_FREEZE_NAME = "Aggravate Bleeding on targets you Freeze"
+
+
+def freeze_bleed_model(texts: list[str], freezes: float, freeze_how: str, hits: float, chance_pct: float, bleed: float,
+                       main_name: str | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for FREEZE_BLEED: `freezes` / `hits` a second (the main skill's), `chance_pct` its Bleed chance a hit
+    and `bleed` PoB's BleedDPS, both read without this mod."""
+    if not any(FREEZE_BLEED.match(t.strip()) for t in texts):
+        return [], []
+    label = "Hits that Freeze always inflict Bleeding*"
+    if main_name is None or freezes <= 0 or hits <= 0:
+        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
+                     "basis": f"no Freeze of the boss from the main skill's hits ({freeze_how}): 0",
+                     "play": "the line needs a main skill that Freezes the boss"}]
+    c = min(max(chance_pct, 0.0), 100.0) / 100
+    f = min(freezes / hits, 1.0)
+    extra = f * (1 - c)
+    if extra <= 0:
+        return [], [{"label": label, "value": "+0", "confidence": "HIGH",
+                     "basis": f"{main_name} already Bleeds on every hit: nothing to add"}]
+    return [line("1% chance to inflict Bleeding", 100 * extra, skill=main_name, tag=FREEZE_BLEED_TAG)], [{
+        "label": label, "value": f"+{100 * extra:.2f}% Bleed chance a hit", "confidence": "MEDIUM",
+        "basis": (f"{main_name}: {freezes:.3f} Freezes a second ({freeze_how}) of its {hits:.2f} hits: {f:.1%} of its "
+                  f"hits Freeze, each Bleeding whatever its {c:.0%} roll"
+                  + ("" if bleed > 0 else " (PoB's BleedDPS 0 before: a Bleed needs Physical hit damage)")
+                  + "; PoB doesn't read the line (0 before)"),
+        "play": f"without it {c:.0%} a hit; with it {c + extra:.2%} while you Freeze the boss"}]
+
+
+def freeze_aggravate_cycle(freezes: float, freeze_how: str) -> tuple[str, float, float, float, bool, str]:
+    """AGGRAVATE_ON_FREEZE as models.aggravate_model's cycle (name, period, window, hits in it, at start, how); period 0
+    (aggravate_model drops it) without a Freeze."""
+    if freezes <= 0:
+        return (AGGRAVATE_ON_FREEZE_NAME, 0.0, 0.0, 0.0, True, f"no Freeze of the boss ({freeze_how})")
+    return (AGGRAVATE_ON_FREEZE_NAME, 1.0 / freezes, 0.0, 0.0, True,
+            f"the boss Frozen by the main skill's hits every {1 / freezes:.1f} s ({freeze_how}), each Aggravating every "
+            "live Bleed")

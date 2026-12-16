@@ -11302,7 +11302,10 @@ class Assumptions:
         agg_texts = texts + [agg_own] if agg_own else texts  # (its own name: `texts` is read below)
         agg_supports = set(supports.get(main.group) or ()) & {*models.RUPTURE_NAMES, models.RUSTED_SPIKES} if (
             main is not None and main.group is not None) else set()  # (MECH103: Rupture / Rusted Spikes on the main)
-        if agg_supports or any(p.match(t.strip()) for t in agg_texts for p in (
+        from builder.search import parse3_lines as agg_p3  # (PARSE3: "Aggravate Bleeding on targets you Freeze")
+
+        agg_freeze = any(agg_p3.AGGRAVATE_ON_FREEZE.match(t.strip()) for t in texts)
+        if agg_supports or agg_freeze or any(p.match(t.strip()) for t in agg_texts for p in (
                 models.AGGRAVATE_HIT, models.AGGRAVATE_CRIT, models.AGGRAVATE_OLDER, models.AGGRAVATE_EMPOWERED,
                 models.BEETLEBITE, models.PERFORATION)):
             # (MECH66: Aggravated Bleeding at the main skill's own hits, crits and Bleed duration)
@@ -11324,6 +11327,17 @@ class Assumptions:
                 if getattr(getattr(build.ctx, "request", None), "boss", None):
                     agg_stats["_boss"] = build.ctx.request.boss
                 agg_cycles = models.aggravate_cycles(agg_supports, agg_stats)
+            if agg_freeze:  # (PARSE3: each Freeze of the boss by the main skill's hits, as Rusted Spikes' Pins)
+                fz_stats = {**models.at_paid(build, build.call(
+                    "stats", fields=[*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS])), **models.dazed_stats(build)}
+                if getattr(getattr(build.ctx, "request", None), "boss", None):
+                    fz_stats["_boss"] = build.ctx.request.boss
+                fz_cycle = agg_p3.freeze_aggravate_cycle(*conditions_mod.own_freeze_rate(fz_stats))
+                agg_cycles = [*(agg_cycles or []), fz_cycle]
+                if fz_cycle[1] <= 0:
+                    hand_notes = hand_notes + [{
+                        "label": "Aggravate Bleeding on targets you Freeze*", "value": "+0", "confidence": "MEDIUM",
+                        "basis": f"{fz_cycle[5]}: 0", "play": "the line needs a main skill that Freezes the boss"}]
             agg_jagged = None  # (MECH104, R54-1: Perforation's per-Bleed roll at the build's own Jagged Ground share)
             if any(models.PERFORATION.match(t.strip()) for t in texts):
                 agg_jagged = self.jagged_ground_share(name, agg_types, build.main_group())
@@ -11425,6 +11439,21 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
         if any(parse3_lines.CHAOS_RES_ZERO.match(t.strip()) for t in texts):  # (PARSE3: Original Sin)
             p3_mods, p3_notes = parse3_lines.chaos_res_zero_model(texts, conditions_mod.boss_in_presence(build, None))
+            hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
+        if any(parse3_lines.FREEZE_BLEED.match(t.strip()) for t in texts):  # (PARSE3: the freezing hit always Bleeds)
+            fb_stats = {**models.at_paid(build, build.call(
+                "stats", fields=[*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS])), **models.dazed_stats(build)}
+            if getattr(getattr(build.ctx, "request", None), "boss", None):
+                fb_stats["_boss"] = build.ctx.request.boss
+            fb_rate, fb_how = conditions_mod.own_freeze_rate(fb_stats)
+            fb_read = build.call("setAssumptions", mods=[m for m in self.mods or []
+                                                         if m.get("tag") != parse3_lines.FREEZE_BLEED_TAG],
+                                 fields=parse3_lines.FREEZE_BLEED_FIELDS)["stats"]
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held: BLEED_REFRESH's note)
+            p3_mods, p3_notes = parse3_lines.freeze_bleed_model(
+                texts, fb_rate, fb_how, models.hits_per_second(models.at_main_share(fb_stats)),
+                models.number(fb_read.get("BleedChancePerHit")), models.number(fb_read.get("BleedDPS")),
+                main.name if main is not None else None)
             hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
         if any(parse3_lines.BLEED_REFRESH.match(t.strip()) for t in texts):  # (PARSE3: the 1.0 sword implicit)
             p3_slots = build.call("equipped").get("slots") or {}

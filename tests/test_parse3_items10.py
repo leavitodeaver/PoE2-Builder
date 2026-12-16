@@ -207,3 +207,31 @@ def test_lucky_ambushing_dagger_hits_are_pobs_lucky_chance_at_the_ambush_share()
     assert notes and "ambush" in notes[0]["label"]
     none, _ = stealth.stealth_side_lines([line], {"ambush": 0.0, "alert": 0.0, "stealth": 0.0}, "Viper Strike")
     assert none == []
+
+
+def test_hits_that_freeze_bleed_at_the_builds_own_freeze_share():
+    """POE2T29711 (Ice Strike, a ring with 10% Bleed): BleedChancePerHit 10 -> 10.0013 (its few Freezes), back to 10."""
+    from builder.search import parse3_lines
+
+    line = "Hits that Freeze targets always inflict Bleeding"
+    mods, notes = parse3_lines.freeze_bleed_model([line], 0.2, "Freezes", 2.0, 10.0, 5.0, "Ice Strike")
+    assert mods[0]["line"] == "1% chance to inflict Bleeding" and mods[0]["skill"] == "Ice Strike"
+    assert mods[0]["scale"] == pytest.approx(100 * 0.1 * 0.9) and mods[0]["tag"] == parse3_lines.FREEZE_BLEED_TAG
+    none, why = parse3_lines.freeze_bleed_model([line], 0.0, "no Freeze", 2.0, 10.0, 5.0, "Ice Strike")
+    assert none == [] and why[0]["value"] == "+0"
+    full, _ = parse3_lines.freeze_bleed_model([line], 0.2, "Freezes", 2.0, 100.0, 5.0, "Ice Strike")
+    assert full == []
+    assert parse3_lines.freeze_bleed_model([], 0.2, "", 2.0, 10.0, 5.0, "Ice Strike") == ([], [])
+
+
+def test_aggravate_on_freeze_is_a_freeze_event_cycle_for_the_aggravate_model():
+    from builder.search import models, parse3_lines
+
+    cycle = parse3_lines.freeze_aggravate_cycle(0.25, "Freezes")
+    assert cycle[1] == pytest.approx(4.0) and cycle[4] is True and cycle[2] == 0.0
+    assert parse3_lines.freeze_aggravate_cycle(0.0, "none")[1] == 0.0
+    stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 0, "BleedDuration": 5.0, "BleedChancePerHit": 50,
+             "PhysicalHitAverage": 100.0, "PhysicalCritAverage": 150.0}
+    mods, notes = models.aggravate_model([], stats, {"Attack"}, cycles=[cycle])
+    assert mods and notes and notes[0]["value"] != 0
+    assert models.aggravate_model([], stats, {"Attack"}, cycles=[parse3_lines.freeze_aggravate_cycle(0.0, "")]) == ([], [])
