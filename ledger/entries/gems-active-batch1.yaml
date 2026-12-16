@@ -227,7 +227,9 @@
   confidence: datamined
   notes: >-
     models.PARRY_CONSUMERS: a main skill that consumes Parried gains on one hit per Parried. The Frenzied Riposte
-    support's copy is COV-E's.
+    support's copy is COV-E's. (MECHR3, 16 Dec, an OVERCOUNT before) the 1.0 consumers Bloodied Blade, Engage and
+    Gladiator's Prowess added (consume_parried_on_hit / this stat in the 1.0 overlay's stat sets; test_mechr1
+    test_the_1_0_parried_consumers_are_read_as_consumers checks every 1.0 user is in the set).
   sources: ["builder/search/models.py PARRY_CONSUMERS"]
   test_in_game: "Not needed for boss damage."
   status: proposed

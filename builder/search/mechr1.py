@@ -703,6 +703,13 @@ def greentusk_keep(entries: list[dict], hands: dict | None, keep: float) -> floa
     w = max((hand_weight(e.get("source"), hands) for e in entries or ()
              if GREENTUSK_KEEP.match(str(e.get("text") or "").strip()) and e.get("source") == "item:Weapon 1"),
             default=0.0)
+    # (MECHR3, AUDIT98 A67-367, an OVERCOUNT: keep 0.99 under both hands at once) both hands hitting together: the off
+    # hand's simultaneous hit consumes and removes Parried, so the main hand keeps nothing (KW 176 Consume: "Only one
+    # Consumption benefit can occur at once"): weight 0 there; alternating hands keep their 0.5
+    from builder.search.models import number
+
+    if w > 0 and number((hands or {}).get("DualWieldDoubleHits")) > 0 and (hands or {}).get("OffHandHitChance") is not None:
+        w = 0.0
     return min(0.99, 1 - (1 - min(max(keep, 0.0), 1.0)) * (1 - w)) if w > 0 else keep
 
 

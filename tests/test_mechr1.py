@@ -711,3 +711,39 @@ def test_ambush_model_publishes_the_echoes_beside_the_players_hit(monkeypatch):
     ranged = _assassin_build(["First Blood"], blood, stats=stats, gems={"Test Shot": {"skillTypes": ["Attack"]}})
     stealth.ambush_model(ranged, SimpleNamespace(name="Test Shot"), stats)
     assert ranged.ambush_hit["shade_each"] == 0  # (Echoes are of Melee Ambushes only, KW 1108)
+
+
+def test_greentusk_keeps_nothing_when_both_hands_hit_at_once(monkeypatch):
+    """(MECHR3, AUDIT98 A67-367) under DualWieldDoubleHits the off hand's simultaneous hit consumes Parried: no keep."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = {"text": "Hits do not remove the Parried Debuff while in your Main Hand", "source": "item:Weapon 1"}
+    both = {"MainHandHitChance": 90.0, "OffHandHitChance": 90.0, "DualWieldDoubleHits": True}
+    assert mechr1.greentusk_keep([line], both, 0.15) == 0.15
+    assert mechr1.greentusk_keep([line], {**both, "DualWieldDoubleHits": 1}, 0.0) == 0.0
+
+
+def test_the_1_0_parried_consumers_are_read_as_consumers():
+    """(MECHR3, OVER before) Bloodied Blade, Engage and Gladiator's Prowess carry consume_parried_on_hit /
+    consume_parry_debuff_on_hit_to_gain_X_frenzy_charges in the 1.0 overlay: each hits a Parried boss once a Parried."""
+    from pathlib import Path
+
+    from builder.search import models
+    assert {"Bloodied Blade", "Engage", "Gladiator's Prowess", "Fangs of Frost", "Disengage",
+            "Frenzied Riposte"} <= models.PARRY_CONSUMERS
+    skills = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27404403" / "Data" / "Skills"
+    if not skills.exists():
+        pytest.skip("no 1.0 overlay here")
+    import re
+    found = set()
+    for f in skills.glob("*.lua"):
+        name = None
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if (m := re.match(r'skills\["[^"]+"\] = \{', line)):
+                name = None
+            elif name is None and (m := re.match(r'\s+name = "([^"]+)"', line)):
+                name = m.group(1)
+            if re.search(r'"consume_parr\w*"|"consume_parry_debuff\w*"', line) and name:
+                found.add(name)
+    assert found and found <= models.PARRY_CONSUMERS, found - models.PARRY_CONSUMERS

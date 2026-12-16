@@ -380,5 +380,17 @@
     non-consuming main) and "Engage applies Parried on Hit while in Off-hand" (a second Parried source): UNDERCOUNTS
     where a build uses them. poe2db not checked (UNVERIFIED second source). Test: test_mechr1
     test_greentusk_keeps_parried_for_main_hand_hits.
+    (MECHR3, RESEARCH116 B1: a plain hit does NOT remove Parried in 1.0, MEDIUM-HIGH; Greentusk's "Hits do not remove"
+    is its text for "hits CANNOT CONSUME Parried", its pair "All Hits count as Consuming") the model's reading stands:
+    a consuming main keeps Parried on through its main-hand hits, and each such hit still gets its consume payoff (the
+    keep chance raises the hits a Parried feeds). "All Hits count as Consuming" on a NON-consuming main moves nothing in
+    1.0: every consume payoff is a consumer skill's own stat set or Ancestral Advantage (requireSkillTypes
+    SkillConsumesParried: it can't support a non-consumer), and no Mod / tree line pays on consuming Parried (checked:
+    every 1.0 overlay skill / support stat holding "parr", ModItemExclusive / ModItem / ModJewel / ModRunes and the 1.0
+    tree for "Parried", KeywordPopups 176 Consume / 474 Parried, 16 Dec; second source RESEARCH116 B1's list, which
+    names the same payoffs). (AUDIT98 A67-367, OVER) under DualWieldDoubleHits the off hand's simultaneous hit consumes
+    and removes Parried: Greentusk keeps nothing there (weight 0; was the both-at-once 1 / 0.5). Still not read: "Engage
+    applies Parried on Hit while in Off-hand" (a Parried source from a pressed Engage: an UNDERCOUNT, named). Test:
+    test_greentusk_keeps_nothing_when_both_hands_hit_at_once.
   sources: ["builder/search/mechr1.py (greentusk_keep)", "builder/search/models.py (parried_keep)"]
   status: proposed

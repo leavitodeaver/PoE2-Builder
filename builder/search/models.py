@@ -32643,7 +32643,15 @@ PARRY_SKILLS = ("Parry", "Refutation")
 # Consume Parried on hit (game files: the stats consume_parried_on_hit (Fangs of Frost) and
 # consume_parry_debuff_on_hit_to_gain_X_frenzy_charges (the Frenzied Riposte support), and Disengage's description, are
 # every stat or ActiveSkills description naming it): a main skill with one gains on one hit per Parried
-PARRY_CONSUMERS = frozenset({"Fangs of Frost", "Disengage", "Frenzied Riposte"})
+# (MECHR3, an OVERCOUNT before: their hits were read as leaving Parried on) the 1.0 consumers: every 1.0 user of
+# consume_parried_on_hit / consume_parry_debuff_on_hit_to_gain_X_frenzy_charges (overlay game-27404403 Skills: Fangs of
+# Frost, Disengage, Bloodied Blade, Engage, Gladiator's Prowess, the Frenzied Riposte support; Ancestral Advantage
+# requires SkillConsumesParried and consumes nothing itself; checked: every skill / support stat set holding "parr" and
+# every 1.0 Mod / tree line holding "Parried", 16 Dec; second source: the skills' own 1.0 texts, "Hitting a Parried
+# target Consumes the Debuff ..." / "Hitting an enemy that has been Parried Consumes the Debuff"; RESEARCH116 B1's list).
+# No 1.0 switch: the three new names exist only in the 1.0 data (checked: vendor PoB 0.5 Skills, none).
+PARRY_CONSUMERS = frozenset({"Fangs of Frost", "Disengage", "Frenzied Riposte", "Bloodied Blade", "Engage",
+                             "Gladiator's Prowess"})
 # The chance a consuming hit leaves Parried on (MECH89; MECH88's Handover step 3, GEM21's routing, an UNDERCOUNT before:
 # one consuming hit a Parried). Game files 26650308: chance_to_not_consume_parried_% is Fangs of Frost's quality stat
 # (GrantedEffectQualityStats, 0.75 a quality point: 15% at 20; PoB act_dex.lua the same, truncated as CalcTools 167);
