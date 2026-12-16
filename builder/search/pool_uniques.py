@@ -66,6 +66,8 @@ from builder.search.radius import compact, variants_of
 GRIP = "Grip of Kulemak"
 MORIOR = "Morior Invictus"
 LICH = "The Unborn Lich"
+MAGEBLOOD = "Mageblood"
+ATZIRI = "Atziri's Splendour"
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,20 @@ ONE_OF_LABEL = "Variant"
 # (ITEMS20) a second pool: (the base whose Desecrated bone rows it rolls, lines per item), see the Lich above
 EXTRA_10 = {LICH: ("Ravenous Staff", 2)}
 EXTRA_LABEL = "Abyss"
+# (ITEMS20) Uniques whose pool lines PoB counts from the SELECTIONS (Variant / Alt Variants), the same variant allowed in
+# more than one ("Allow Duplicate Variants: true"; Item.lua GetModLineVariantCount, Mageblood's "per duplicate Mage's
+# Legacy" reads the count): name -> selections per item. The copy is PoB's own text with the selections changed
+# (radius.with_variants), never repeated lines (PoB would count a written-out duplicate once). See _trial_select.
+SELECT_POOLS_10 = {MAGEBLOOD: 4}
+SELECT_ROUNDS = 4  # one-slot swap rounds after the best "all one variant" start
+# (ITEMS20) Uniques whose text picks ONE variant per {group:N} ("Selected Variant Group: N=v": Atziri's Splendour's Soul
+# Core slot line, group 1, and its defence line, group 2; Item.lua CheckModLineVariant). PoB's text keeps one pair
+# (Helmet + Armour/Evasion/Energy Shield); every pair is scored here in one what-if batch (4 x 7 = 28). Before this the
+# search saw only PoB's pair (an UNDERCOUNT where another suits the build). radius.with_variants can't write these
+# (it sets "Selected Variant", which PoB ignores on a grouped item: probe POE2T29314, every choice scored the same).
+GROUP_POOLS_10 = frozenset({ATZIRI})
+_GROUP_SELECTION = re.compile(r"^Selected Variant Group: (\d+)=(\d+)$")
+_TAG = re.compile(r"\{(variant|group):([\d,]+)\}")
 LABEL = "Pool lines"
 
 
@@ -231,10 +247,16 @@ def trial(gear, slot: str, target, deadline: float):
     if not enabled() or target is None:
         return target
     best = target
-    for plain in [o for o in gear.options(slot) if o.unique and is_pool_unique(o.name) and not o.version]:
+    for plain in [o for o in gear.options(slot) if o.unique and not o.version
+                  and (is_pool_unique(o.name) or o.name in SELECT_POOLS_10 or o.name in GROUP_POOLS_10)]:
         if clock.now() > deadline:
             break
-        best = _trial_one(gear, slot, best, plain, deadline)
+        if plain.name in SELECT_POOLS_10:
+            best = _trial_select(gear, slot, best, plain, deadline)
+        elif plain.name in GROUP_POOLS_10:
+            best = _trial_groups(gear, slot, best, plain, deadline)
+        else:
+            best = _trial_one(gear, slot, best, plain, deadline)
     return best
 
 
@@ -311,3 +333,129 @@ def _trial_one(gear, slot: str, target, plain, deadline: float):
     if gear.adjusted(score, option) > gear.adjusted(base, target) + EPSILON:
         return option
     return target
+
+
+def select_text(name: str, raw: str):
+    """(variants, writer) for a SELECT_POOLS_10 unique's text, or None when it isn't as expected (no duplicate switch,
+    another number of selections)."""
+    from builder.search.radius import with_variants
+
+    variants = variants_of(raw)
+    want = SELECT_POOLS_10.get(name)
+    if variants is None or want is None or len(variants.slots) != want or "Allow Duplicate Variants: true" not in raw:
+        return None
+    return variants, (lambda choice: with_variants(raw, variants, choice))
+
+
+def select_label(variants, choice: tuple[int, ...]) -> tuple[str, ...]:
+    """The chosen variants' names, a duplicate written once with its count ("Legacy of Ruby x2")."""
+    names = variants.label(tuple(sorted(choice)))
+    return tuple(f"{n} x{names.count(n)}" if names.count(n) > 1 else n for n in dict.fromkeys(names))
+
+
+def _trial_select(gear, slot: str, target, plain, deadline: float):
+    """(ITEMS20) A SELECT_POOLS_10 unique with the selections the build wants: the best "every selection the same
+    variant" start, then one-slot swaps while one gains (SELECT_ROUNDS), each round one what-if batch. A local search:
+    a far better mix reached only by changing two selections at once can be missed (an UNDERCOUNT, the cautious side)."""
+    from builder.search.gems import RETRY_MOVE
+    from builder.search.state import EPSILON
+
+    tried = gear.__dict__.setdefault("_pool_tried", {})
+    key = (slot, plain.name)
+    if key in tried and abs(gear.build.score - tried[key]) <= RETRY_MOVE:
+        return target
+    tried[key] = gear.build.score
+    found = select_text(plain.name, plain.raw)
+    if found is None or (plain.price or 0.0) > gear.left_for(slot) + 1e-9:
+        return target
+    variants, text = found
+    n = len(variants.slots)
+    starts = [(i,) * n for i in variants.usable]
+    scored = [s for s, _ in gear.deltas(slot, [target.raw] + [text(c) for c in starts])]
+    base = scored[0]
+    best_score, best = max(zip(scored[1:], starts))
+    for _ in range(SELECT_ROUNDS):
+        if clock.now() > deadline:
+            break
+        swaps = sorted({tuple(sorted(best[:at] + (j,) + best[at + 1:])) for at in range(n) for j in variants.usable
+                        if j != best[at]})
+        if not swaps:
+            break
+        top_score, top = max(zip((s for s, _ in gear.deltas(slot, [text(c) for c in swaps])), swaps))
+        if top_score <= best_score + EPSILON:
+            break
+        best_score, best = top_score, top
+    if tuple(sorted(best)) == tuple(sorted(variants.selected)):
+        return target if plain.raw == target.raw else _better(gear, target, base, plain, best_score)
+    names = select_label(variants, best)
+    option = rolled_price(gear.ctx, dataclasses.replace(plain, raw=text(best), version=f"{LABEL}: " + " / ".join(names),
+                                                        variants=names), plain.price)
+    return _better(gear, target, base, option, best_score)
+
+
+def _better(gear, target, base: float, option, score: float):
+    from builder.search.state import EPSILON
+
+    return option if gear.adjusted(score, option) > gear.adjusted(base, target) + EPSILON else target
+
+
+def group_choices(raw: str) -> tuple[dict[int, int], dict[int, tuple[int, ...]], tuple[str, ...]] | None:
+    """(the text's selection per group, each group's variants in line order, the variant names) for a grouped unique's
+    text, or None when it has no "Selected Variant Group" line or a group has fewer than two variants."""
+    lines = raw.split("\n")
+    selected = {int(m.group(1)): int(m.group(2)) for line in lines if (m := _GROUP_SELECTION.match(line))}
+    names = tuple(line[len("Variant: "):].strip() for line in lines if line.startswith("Variant: "))
+    groups: dict[int, list[int]] = {}
+    for line in lines:
+        tags = {}
+        for kind, ids in _TAG.findall(line):
+            tags[kind] = [int(i) for i in ids.split(",")]
+        for g in tags.get("group", []):
+            for v in tags.get("variant", []):
+                if v not in groups.setdefault(g, []):
+                    groups[g].append(v)
+    if not selected or set(selected) != set(groups) or any(len(v) < 2 for v in groups.values()):
+        return None
+    return selected, {g: tuple(v) for g, v in groups.items()}, names
+
+
+def with_groups(raw: str, choice: dict[int, int]) -> str:
+    """`raw` with each group's selection set to `choice`."""
+    out = []
+    for line in raw.split("\n"):
+        m = _GROUP_SELECTION.match(line)
+        out.append(f"Selected Variant Group: {m.group(1)}={choice[int(m.group(1))]}"
+                   if m and int(m.group(1)) in choice else line)
+    return "\n".join(out)
+
+
+def _trial_groups(gear, slot: str, target, plain, deadline: float):
+    """(ITEMS20) A GROUP_POOLS_10 unique with the pair of group selections the build wants: every combination scored in
+    one what-if batch, the best taken when it beats the slot's item after its price (rolled_price: LOW / UNKNOWN for
+    this pair unless a Trade search priced it)."""
+    from itertools import product
+
+    tried = gear.__dict__.setdefault("_pool_tried", {})
+    key = (slot, plain.name)
+    from builder.search.gems import RETRY_MOVE
+
+    if key in tried and abs(gear.build.score - tried[key]) <= RETRY_MOVE:
+        return target
+    tried[key] = gear.build.score
+    found = group_choices(plain.raw)
+    if found is None or (plain.price or 0.0) > gear.left_for(slot) + 1e-9 or clock.now() > deadline:
+        return target
+    selected, groups, names = found
+    order = sorted(groups)
+    combos = [dict(zip(order, c)) for c in product(*(groups[g] for g in order))]
+    scored = [s for s, _ in gear.deltas(slot, [target.raw] + [with_groups(plain.raw, c) for c in combos])]
+    base = scored[0]
+    best_score, at = max((s, i) for i, s in enumerate(scored[1:]))
+    best = combos[at]
+    if best == selected:
+        return target if plain.raw == target.raw else _better(gear, target, base, plain, best_score)
+    label = tuple(names[best[g] - 1] for g in order if 0 < best[g] <= len(names))
+    option = rolled_price(gear.ctx, dataclasses.replace(plain, raw=with_groups(plain.raw, best),
+                                                        version=f"{ONE_OF_LABEL}: " + " / ".join(label),
+                                                        variants=label), plain.price)
+    return _better(gear, target, base, option, best_score)
