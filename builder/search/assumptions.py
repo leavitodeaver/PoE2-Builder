@@ -13868,6 +13868,17 @@ class Assumptions:
             turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
             models.number(models.at_main_share(stats).get("Speed")))
         hand_mods, hand_notes = hand_mods + f10_mods, hand_notes + f10_notes
+        from builder.search import parse5_lines as p5_dance  # (PARSE5: Daresso's Dance from the build's own rates)
+
+        if any(p5_dance.DARESSO_GAIN.match(t.strip()) for t in turmoil_texts):
+            from builder.search import boss_hits as p5_hits
+
+            dance_flow = (getattr(build, "charge_flow", None) or {}).get("Frenzy") or (0.0, "no Frenzy Charge flow")
+            dance_seen = {**build.call("stats", fields=p5_dance.DIVINE_FIELDS),
+                          "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+            dance_mods, dance_notes = p5_dance.daresso_model(
+                turmoil_texts, models.number(dance_flow[0]), str(dance_flow[1]), *p5_hits.gain_hits(dance_seen))
+            hand_mods, hand_notes = hand_mods + dance_mods, hand_notes + dance_notes
         spell_ailment_mods, spell_ailment_notes = models.spell_ailment_magnitude_mods(turmoil_texts)  # (MECH93)
         hand_mods, hand_notes = hand_mods + spell_ailment_mods, hand_notes + spell_ailment_notes
         slow_mods, slow_notes = models.slow_magnitude_mods(turmoil_texts)  # (MECH94: PoB parses none)

@@ -126,3 +126,20 @@
   sources: ["builder/search/parse5_lines.py", "builder/search/models.py (minion_deaths, revive_seconds)"]
   test_in_game: "After a minion Revives, the Unholy Might buff shows for N seconds."
   status: proposed
+
+- id: parse5-model-daresso-dance
+  title: 'Daresso''s Dance (Daresso''s Defiance: gained per Frenzy Charge consumed, lost per damaging hit; parse5_lines.daresso_model)'
+  kind: pob_gap
+  model: daresso_dance
+  match: '^(?:Gain \d+ Daresso''s Dance whenever you Consume a Frenzy Charge|Lose \d+ Daresso''s Dance when you take damage from a Hit)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 Daresso's Defiance. No reader before (checked: git grep -i "daresso|dance" over parse-3 and the open lane tips
+    mech-r1 / gem-10 / items-17 / pbexport-8 / roles-1 / origin/main; POE2T29746's no-model screen moved nothing).
+    KeywordPopups DaressosDance: up to 10, each 2% increased Skill Speed and Deflection Rating equal to 10% of Evasion,
+    infinite duration. Mean stacks = the steady state of +1 per Frenzy Charge consumed (build.charge_flow) and -1 per
+    damaging boss hit (boss_hits.gain_hits), capped at 10; no Frenzy consumed: 0. MEDIUM: the build-up not counted.
+  sources: ["builder/search/parse5_lines.py", "data/game-27404403/tables/KeywordPopups.json (DaressosDance)"]
+  test_in_game: "Consuming Frenzy Charges stacks Daresso's Dance; each hit taken removes one."
+  status: proposed

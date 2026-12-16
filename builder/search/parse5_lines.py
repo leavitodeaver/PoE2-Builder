@@ -255,3 +255,60 @@ def unholy_on_revive_model(texts: list[str], deaths: float, count: float, revive
                           "play": (f"without it no Unholy Might on your minions; with it {share:.0%} of their time "
                                    "alive: keep them dying and reviving")})
     return mods, notes
+
+
+# (PARSE5) Daresso's Defiance (1.0 unique body armour): "Gain 1 Daresso's Dance whenever you Consume a Frenzy Charge" and
+# "Lose 1 Daresso's Dance when you take damage from a Hit". No reader (checked, the manager's 06:07 rule: git grep -i
+# "daresso|dance" over parse-3 and mech-r1 / gem-10 / items-17 / pbexport-8 / roles-1 / origin/main, builder engine
+# ledger: none; POE2T29746's no-model screen: neither line moves the score, a condition or a note; PoB's ModParser has
+# no form). Daresso's Dance (KeywordPopups DaressosDance, 27404403): "up to 10 ..., each of which grants Deflection Rating
+# equal to 10% of Evasion Rating and 2% increased Skill Speed. Daresso's Dance has infinite duration." Stacks from the
+# build's own rates: +1 per Frenzy Charge consumed (build.charge_flow["Frenzy"]), -1 per boss hit that damages you
+# (boss_hits.gain_hits) when the losing line is worn; the mean count is the steady state of that up / down walk capped at
+# 10 (pi_k ~ (gain / loss)^k; no loss: 10 once built). No Frenzy consumed: 0. Given as PoB's own lines x the mean:
+# "1% increased Skill Speed" x 2n, "Gain Deflection Rating equal to 1% of Evasion Rating" x 10n (ModParser 775 / 4238).
+# MEDIUM: the build-up at the fight's start not counted; the walk taken as random.
+DARESSO_GAIN = re.compile(r"^Gain (\d+) Daresso's Dance whenever you Consume a Frenzy Charge$", re.I)
+DARESSO_LOSE = re.compile(r"^Lose (\d+) Daresso's Dance when you take damage from a Hit$", re.I)
+DARESSO_MAX = 10
+DARESSO_SPEED, DARESSO_DEFLECT = 2.0, 10.0  # % increased Skill Speed / % of Evasion as Deflection, per stack
+
+
+def mean_stacks(gain: float, loss: float, cap: int) -> float:
+    """The steady-state mean of a count that rises by one at `gain` a second and falls by one at `loss` a second,
+    held to 0..cap."""
+    if gain <= 0:
+        return 0.0
+    if loss <= 0:
+        return float(cap)
+    r = gain / loss
+    weights = [r ** k for k in range(cap + 1)]
+    return sum(k * w for k, w in enumerate(weights)) / sum(weights)
+
+
+def daresso_model(texts: list[str], frenzy: float, frenzy_how: str, landed: float,
+                  landed_how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for DARESSO_GAIN / DARESSO_LOSE: `frenzy` Frenzy Charges you consume a second, `landed` boss hits
+    damaging you a second."""
+    from builder.search.models import line
+
+    per = _sum(DARESSO_GAIN, texts)
+    if per <= 0:
+        return [], []
+    label = "Daresso's Dance (Skill Speed and Deflection)*"
+    lose = _sum(DARESSO_LOSE, texts)
+    gain, loss = frenzy * per, landed * lose
+    n = mean_stacks(gain, loss, DARESSO_MAX)
+    if n <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"no Frenzy Charge consumed ({frenzy_how}): no Daresso's Dance, 0",
+                     "play": "Consume Frenzy Charges to stack Daresso's Dance"}]
+    return [line("1% increased Skill Speed", DARESSO_SPEED * n, tag="DaressoDance"),
+            line("Gain Deflection Rating equal to 1% of Evasion Rating", DARESSO_DEFLECT * n, tag="DaressoDance")], [{
+        "label": label, "value": f"{n:.1f} stacks: +{DARESSO_SPEED * n:.1f}% Skill Speed", "confidence": "MEDIUM",
+        "basis": (f"+{per:g} a Frenzy Charge consumed ({gain:.2f}/s: {frenzy_how}), -{lose:g} a damaging hit "
+                  f"({loss:.2f}/s: {landed_how}): a mean {n:.2f} of {DARESSO_MAX} (the steady state; the build-up at "
+                  f"the start not counted); each 2% increased Skill Speed and Deflection Rating equal to 10% of "
+                  "Evasion (KeywordPopups); PoB doesn't read the lines (0 before)"),
+        "play": (f"without Frenzy consumption 0 stacks; with it {n:.1f} (keep consuming Frenzy Charges faster than the "
+                 "boss hits you)")}]

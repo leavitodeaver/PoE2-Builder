@@ -82,6 +82,8 @@ def test_strike_types_hold_the_tools_name_for_strikes():
     ("Your Sand Disks deal 30% more Damage against Frozen enemies", "parse5-model-sand-disk-frozen", True),
     ("Gain Unholy Might for 10 seconds when your Minions Revive", "parse5-model-unholy-on-revive", True),
     ("Your Minions Gain Unholy Might for 10 seconds when they Revive", "parse5-model-unholy-on-revive", True),
+    ("Gain 1 Daresso's Dance whenever you Consume a Frenzy Charge", "parse5-model-daresso-dance", True),
+    ("Lose 1 Daresso's Dance when you take damage from a Hit", "parse5-model-daresso-dance", True),
 ])
 def test_parse5_ledger_entries(line, entry_id, model):
     from builder import ledger
@@ -165,3 +167,26 @@ def test_unholy_might_on_revive_zero_cases():
     assert mods == [] and "always have" in notes[0]["basis"]
     assert parse5_lines.unholy_on_revive_model(["Minions deal 10% increased Damage"], 1, 1, 1, "x") == ([], [])
     assert "p5_unholy.unholy_on_revive_model(" in inspect.getsource(assumptions.Assumptions.models)
+
+
+def test_daresso_mean_stacks_from_frenzy_consumed_and_hits_taken():
+    assert parse5_lines.mean_stacks(0.0, 1.0, 10) == 0.0
+    assert parse5_lines.mean_stacks(0.5, 0.0, 10) == 10.0
+    assert parse5_lines.mean_stacks(1.0, 1.0, 10) == pytest.approx(5.0)
+    gain = "Gain 1 Daresso's Dance whenever you Consume a Frenzy Charge"
+    lose = "Lose 1 Daresso's Dance when you take damage from a Hit"
+    mods, notes = parse5_lines.daresso_model([gain, lose], 0.5, "f", 0.5, "h")
+    speed, deflect = mods
+    assert speed["line"] == "1% increased Skill Speed" and speed["scale"] == pytest.approx(10.0)
+    assert deflect["line"] == "Gain Deflection Rating equal to 1% of Evasion Rating" and deflect["scale"] == pytest.approx(50.0)
+    assert notes[0]["confidence"] == "MEDIUM"
+    # without the losing line it builds to 10
+    assert parse5_lines.daresso_model([gain], 0.1, "f", 5.0, "h")[0][0]["scale"] == pytest.approx(20.0)
+
+
+def test_daresso_zero_without_frenzy_consumed():
+    gain = "Gain 1 Daresso's Dance whenever you Consume a Frenzy Charge"
+    mods, notes = parse5_lines.daresso_model([gain], 0.0, "no consumer", 0.5, "h")
+    assert mods == [] and "no Frenzy Charge consumed" in notes[0]["basis"]
+    assert parse5_lines.daresso_model(["Lose 1 Daresso's Dance when you take damage from a Hit"], 1, "", 1, "") == ([], [])
+    assert "p5_dance.daresso_model(" in inspect.getsource(assumptions.Assumptions.models)
