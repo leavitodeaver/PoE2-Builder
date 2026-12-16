@@ -1066,8 +1066,11 @@ def steady_rows(search, headline: float) -> list[dict]:
 # period (on = steady x P); buildup paused while immobilised (the user, 11 Nov) is in P already; buildup decay between
 # hits isn't modelled (the reader's own); Heavy Stun has its own threshold and model (models.heavy_stunned_share): not
 # here (a gap, small on the measured builds).
+# (R10 GEM12, AUDIT97 A67-325, an OVERCOUNT on short fights) "if you've Pinned an Enemy Recently" (conditions'
+# conditionPinnedEnemyRecently, COV82) reads the same Pinned share as the Pinned box, so it takes the same ramp: before,
+# a fight ending before the first Pin read Pinned 0% but Pinned-recently at the steady 10% (POE2T29407)
 IMMOBILISE_BOXES = {"conditionEnemyFrozen": "Freeze", "conditionEnemyElectrocuted": "Electrocute",
-                    "conditionEnemyPinned": "Pin"}
+                    "conditionEnemyPinned": "Pin", "conditionPinnedEnemyRecently": "Pin"}
 
 
 def first_fill(stats: dict, ailment: str) -> float:

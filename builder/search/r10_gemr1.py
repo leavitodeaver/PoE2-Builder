@@ -1,0 +1,1602 @@
+"""1.0 gem models of the GEM lane's GEMR1 (R10; PLAN_R10 rule 4: new 1.0 mechanics in a module of one's own).
+
+Each is on only under the 1.0 rules (builder.rules10.on()).
+"""
+from __future__ import annotations
+
+import math
+
+from builder import rules10
+from builder.search.models import number
+
+# Quench (1.0 support; the overlay game-27404403 sup_dex.lua SupportQuenchPlayer, gemFamily Quench): "Supports both
+# Buried Blade and skills which Trigger it, causing the Triggering Skill to consume a Frenzy Charge if possible to Gain
+# Cold damage, and causing Buried Blade to Gain Cold damage and create Chilled Ground if a Frenzy Charge was consumed by
+# the Triggering skill this way. Cannot Support Skills that already consume Frenzy Charges." requireSkillTypes
+# CreatesBuriedBlades / BuriedBlade; excludeSkillTypes SkillConsumesFrenzyChargesOnUse. Its stats (gem_stat_descriptions):
+# - support_consume_X_frenzy_charge_to_create_chilled_ground_around_buried_blades 1: "Supported Skills Consume a Frenzy
+#   Charge if able to cause Buried Blades they Trigger to create Chilled Ground";
+# - support_buried_blade_%_damage_to_gain_as_cold_when_consuming_frenzy_charges_for_chilled_ground 20: "Supported Skills
+#   Gain 20% of Damage as Extra Cold Damage if a Frenzy Charge was Consumed";
+# - support_chilly_blades_chilled_ground_radius 14 ("Chilled Ground radius is 1.4 metres": the stat in tenths, as poe2db's
+#   "1.4 m"), _duration_ms 6000, support_chilly_blade_ground_effect_radius_+%_per_second 50 up to _max 200 ("gains 50% More
+#   Radius per second, up to a maximum of 200%").
+# Second source: poe2db (GEMB1's catalog note, 8 Dec: "consumes a Frenzy Charge if able, then 'Gain 20% of Damage as Extra
+# Cold Damage if a Frenzy Charge was Consumed'; Chilled Ground 1.4 m, +50% radius a second up to 200%"): agrees.
+# PoB maps none of its six stats (checked: vendor SkillStatMap.lua and Modules grep support_chilly / quench /
+# frenzy_charge_to_create_chilled: none; the overlay has no SkillStatMap) and its addSkillTypes lacks
+# SkillConsumesFrenzyChargesOnUse, so before this nothing spent the Frenzy Charges (the held count read high for a build
+# with it: an OVERCOUNT of its Frenzy bonuses) and nothing gained the Cold (an UNDERCOUNT).
+# Model (no flat rate: the Charges come from the build's own Frenzy sources):
+# - the supported triggering skills join the build's Frenzy consumers (conditions' charge flow) at their uses: the main
+#   skill at PoB's Speed x its share of the fight, a side one at its group's rate; they spend one a use "if able"
+#   (every use taken to try, MEDIUM: the text ties the spend to the use, not to the Blade landing);
+# - the share of the main skill's uses that find a Charge (conditions.charges_reaching: its part of the flow by what it
+#   asks) gains 20% of Damage as Extra Cold: DamageGainAsCold BASE 20 x that share on the main skill (its Buried Blades
+#   are scored from its hit where the preview models them, so they follow);
+# - Chilled Ground: one ground (6 s, 1.4 m growing 50% a second to 3x: 3.27 m on average over its life, MEDIUM-LOW) at
+#   each Buried Blade a charged use Triggers, the Blade taken to land at the boss (the aimed fissure's end / the hit
+#   target; LOW, as the other grounds made at the boss), the boss walking out of it by conditions.ground_stay. Blades a
+#   use: 1 for a skill that creates them itself (several Blades of one use overlap: one ground, LOW), Blade Eruption's
+#   5% a Hit for a skill it gives them to (its 0.15 s interval not read: LOW).
+# Not counted (named): the Buried Blade skill's own Quench gain where it is scored apart from its trigger (Blade
+# Eruption's Blades are not scored yet), Frenzy-consumed lines of other kinds (models.frenzy_consumed_10_mods reads the
+# tree's), the ground's Chill magnitude (the default Chill, as every Chilled Ground source).
+QUENCH = "Quench"
+BLADE_ERUPTION = "Blade Eruption"
+QUENCH_GAIN_STAT = "support_buried_blade_%_damage_to_gain_as_cold_when_consuming_frenzy_charges_for_chilled_ground"
+QUENCH_GAIN_10 = 20.0
+QUENCH_SECONDS = 6.0
+QUENCH_RADIUS, QUENCH_GROWTH, QUENCH_GROWTH_MAX = 1.4, 0.5, 2.0  # (m; +50% a second; up to +200%)
+BLADE_ERUPTION_CHANCE = 0.05  # (support_trigger_buried_blade_on_hit_% 5)
+QUENCH_ENTRY = "model-gemr1-quench"
+
+
+def quench_mean_radius(seconds: float = QUENCH_SECONDS) -> float:
+    """The ground's radius averaged over its life: 1.4 m x (1 + 0.5 t), capped at 3x (t = 4 s), then flat."""
+    if seconds <= 0:
+        return QUENCH_RADIUS
+    grow = min(seconds, QUENCH_GROWTH_MAX / QUENCH_GROWTH)
+    area = QUENCH_RADIUS * (grow + QUENCH_GROWTH * grow * grow / 2) + QUENCH_RADIUS * (1 + QUENCH_GROWTH_MAX) * (
+        seconds - grow)
+    return area / seconds
+
+
+def eruption_supports(types) -> bool:
+    """Blade Eruption's 1.0 types: Melee AND Hit, not proxy / Triggered / Persistent / Aura / already making Blades."""
+    types = set(types or ())
+    return {"Melee", "Hit"} <= types and not types & {"UsedByProxy", "Triggered", "Persistent", "Aura",
+                                                       "CreatesBuriedBlades"}
+
+
+def quench_skills(groups: list[dict], gem_types: dict) -> dict[str, float]:
+    """{triggering skill an enabled Quench supports: Buried Blades a use} over the enabled groups (`gem_types`: name ->
+    its skill types). A skill making Blades itself: 1; one Blade Eruption gives them to: its 5% a Hit; a skill already
+    consuming Frenzy Charges is excluded (Quench's excludeSkillTypes)."""
+    found: dict[str, float] = {}
+    if not rules10.on():
+        return found
+    for g in groups or []:
+        if g.get("enabled") is False:
+            continue
+        names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+        if QUENCH not in names:
+            continue
+        eruption = BLADE_ERUPTION in names
+        for n in names:
+            types = set(gem_types.get(n) or ())
+            if "SkillConsumesFrenzyChargesOnUse" in types or n in (QUENCH, BLADE_ERUPTION):
+                continue
+            if "CreatesBuriedBlades" in types:
+                found[n] = max(found.get(n, 0.0), 1.0)
+            elif eruption and eruption_supports(types):
+                found[n] = max(found.get(n, 0.0), BLADE_ERUPTION_CHANCE)
+    return found
+
+
+def quench_ground_rate(charged: dict[str, tuple[float, str]], blades: dict[str, float]) -> tuple[float, str]:
+    """(Quench grounds made a second, how) from each supported skill's charged uses a second and its Blades a use."""
+    rate, parts = 0.0, []
+    for name, (uses, how) in charged.items():
+        made = uses * min(1.0, blades.get(name, 0.0))
+        if made > 0:
+            rate += made
+            parts.append(f"{name}: {uses:.2f} charged uses/s x {min(1.0, blades.get(name, 0.0)):g} Blades a use ({how})")
+    return rate, "; ".join(parts)
+
+
+def quench_10(main, found: float, asks: float, how: str, pct: float,
+              forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main skill's Quench Cold gain at the share of its uses that consume a Frenzy Charge."""
+    from builder.search import models
+    if main is None or QUENCH_ENTRY in forbidden:
+        return [], []
+    share = max(0.0, min(1.0, found / asks)) if asks > 0 else 0.0
+    gain = round(pct * share, 4)
+    mods = [models.raw_mod("DamageGainAsCold", "BASE", gain, skill=main.name, tag=QUENCH_ENTRY)] if gain > 0 else []
+    return mods, [{
+        "label": f"{main.name}: Quench's Cold on Frenzy-Charged uses*", "value": f"+{gain:.3g}% as Extra Cold",
+        "entry": QUENCH_ENTRY, "confidence": "MEDIUM (every use taken to try to consume one)",
+        "basis": (f"Quench (1.0): {main.name} consumes a Frenzy Charge if able on each use and then Gains {pct:g}% of "
+                  f"Damage as Extra Cold: {share:.0%} of its uses find one ({how or 'no Frenzy Charge source'}), so "
+                  f"+{gain:.3g}% on average. Its spends join the build's Frenzy consumers (fewer Frenzy Charges held)"),
+        "play": (f"Quench: feed {main.name} Frenzy Charges (a Frenzy source in the build): without one +0, with one on "
+                 f"every use +{pct:g}% as Cold")}]
+
+
+def quench_for(assumptions, main, group: dict | None, main_types: set[str],
+               forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: Quench in the main group supporting the main skill."""
+    from builder.search import conditions
+    if main is None or not rules10.on() or not group:
+        return [], []
+    build = assumptions.build
+    blades = quench_skills([group], {main.name: main_types, **{
+        n["name"]: set((build.ctx.gems.get(n["name"]) or {}).get("skillTypes") or []) for n in group.get("gems") or []
+        if n["name"] != main.name}})
+    if main.name not in blades:
+        return [], []
+    asks = number(((getattr(build, "charge_wanted", None) or {}).get("Frenzy") or {}).get(main.name))
+    found, how = conditions.charges_reaching(build, "Frenzy", main.name)
+    pct = QUENCH_GAIN_10
+    for r in build.call("activeSkills", supportStats=[QUENCH_GAIN_STAT])["skills"]:
+        if r.get("name") == main.name and r.get("group") == main.group:
+            pct = number((r.get("supportStats") or {}).get(QUENCH_GAIN_STAT)) or pct
+    return quench_10(main, found, asks, how, pct, forbidden)
+
+
+# Spectral Staggershot and Spectral Twinshot (1.0 supports of gemFamily SpectralVolley; the overlay game-27404403 sup_dex.lua
+# SupportSpectralStaggershotPlayer / SupportSpectralTwinshotPlayer; Bow or Spear Projectile Attacks you use yourself).
+# Same stats as Spectral Volley's (models.spectral_volley_model, MECHB51 / PBEXPORT7), other values:
+#   Staggershot: Spectral -30%, own 0, base_duration 2000 ms, 750 ms between shots, at most 10 stored;
+#   Twinshot:    Spectral -30%, own -30%, base_duration 350 ms, 100 ms between shots, at most 1 stored.
+# Texts: "Supported Skills generate Spectral Projectiles, which will linger and fire a short duration after no new
+# Spectral Projectiles have been created. Spectral Projectiles have a delay between each shot fired" (Staggershot);
+# "deal lower damage initially, but generate a Spectral Projectile which will linger and fire a short duration after no
+# new Spectral Projectiles have been created" (Twinshot). Before this the search counted only their -30% (the ledger's
+# stat-matched lines: supports-translated support-spectral-volley-own-projectiles on the own projectiles, supports-parts
+# support-spectral-volley-spectral-damage on the "spectral" part), never the Spectral Projectiles (spectral_volley_model
+# reads Spectral Volley only): Twinshot scored a pure 30% loss, Staggershot +0 (an UNDERCOUNT).
+# Model, as Spectral Volley's (one stored a use, fired in volleys every wait while attacking: RESEARCH41 R41-15 for Volley,
+# taken for the family, MEDIUM-LOW), with two caps Volley never meets: Spectral Projectiles a second = min(uses a second
+# (one stored a use), max / wait, 1 / delay between shots); each = one projectile of the attack (PoB's use over its
+# projectile count: the lower reading) x the Spectral part's scale / the own projectiles' scale; all reaching the boss
+# (aimed: MEDIUM). DPS MORE 1 + rate x that / (uses x projectiles x 1); hits a use 1 + rate / uses (HIT_CUT_PER_USE).
+SPECTRAL_FAMILY = {"Spectral Staggershot": (10.0, 2.0, 0.75), "Spectral Twinshot": (1.0, 0.35, 0.10)}
+SPECTRAL_FAMILY_STATS = ("support_spectral_arrows_maximum_spectral_arrows", "support_spectral_arrows_base_duration_ms",
+                         "support_spectral_arrows_delay_between_projectiles_ms")
+SPECTRAL_FAMILY_ENTRY = "model-gemr1-spectral-family"
+
+
+def spectral_family_rate(speed: float, most: float, wait: float, delay: float) -> tuple[float, str]:
+    """(Spectral Projectiles fired a second, which cap binds)."""
+    caps = {"one stored a use": speed, f"{most:g} stored every {wait:g} s": most / wait if wait > 0 else speed,
+            f"one every {delay:g} s when firing": 1.0 / delay if delay > 0 else speed}
+    which = min(caps, key=caps.get)
+    return max(0.0, caps[which]), which
+
+
+def spectral_family_model(main, supports: list[str], stats: dict,
+                          forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """The Spectral Projectiles of Spectral Staggershot / Twinshot on the main attack (see above). `stats` the main
+    skill's PoB output (Speed, TotalDPS, ProjectileCount)."""
+    from builder.search import models
+    name = next((s for s in supports if s in SPECTRAL_FAMILY), None)
+    if (main is None or name is None or not rules10.on() or SPECTRAL_FAMILY_ENTRY in forbidden
+            or not getattr(main, "attack", False) or models.SPECTRAL_VOLLEY in supports):
+        return [], []
+    speed, total = number(stats.get("Speed")), number(stats.get("TotalDPS"))
+    projectiles = max(number(stats.get("ProjectileCount")) or 1.0, 1.0)
+    if speed <= 0 or total <= 0:
+        return [], []
+    gem_stats = main.support_stats or {}
+    most, wait_s, delay_s = (number(gem_stats[k]) if gem_stats.get(k) is not None else None
+                             for k in SPECTRAL_FAMILY_STATS)
+    if most is None and wait_s is None and delay_s is None:  # (AUDIT97 A67-334) PoB doesn't support the main with it
+        return [], []
+    d_most, d_wait, d_delay = SPECTRAL_FAMILY[name]
+    most = most or d_most
+    wait = (wait_s / 1000) if wait_s else d_wait
+    delay = (delay_s / 1000) if delay_s else d_delay
+    own = number(gem_stats[models.SPECTRAL_OWN_STAT]) if gem_stats.get(models.SPECTRAL_OWN_STAT) is not None else 0.0
+    more_stat = (number(gem_stats[models.SPECTRAL_MORE_STAT]) if gem_stats.get(models.SPECTRAL_MORE_STAT) is not None
+                 else -30.0)
+    scale, part_notes = models.support_part_scale(main, "spectral")
+    more = scale.get("Damage", 1.0 + more_stat / 100.0)
+    strength = more / max(1.0 + own / 100.0, 1e-6)  # (a Spectral Projectile over one of the attack's, as PoB scores it)
+    rate, cap = spectral_family_rate(speed, most, wait, delay)
+    head = 1.0 + rate * strength / (speed * projectiles)
+    literal = most / (wait + most / speed + max(0.0, most - 1) * delay)  # (R41-15's other reading: fill, wait, fire)
+    row = 1.0 + min(rate, literal) * strength / (speed * projectiles)
+    return [models.with_per_use(models.raw_mod("DPS", "MORE", round(100 * (head - 1), 4), main.name,
+                                               tag=SPECTRAL_FAMILY_ENTRY), 1.0 + rate / speed)], [{
+        "label": f"{main.name}: {name}'s Spectral Projectiles*", "value": f"x{head:.3f}", "confidence": "MEDIUM-LOW",
+        "entry": SPECTRAL_FAMILY_ENTRY,
+        "basis": (f"PoB counts none of them (the attack's own projectiles at {100 + own:g}% are counted). {name} (1.0): "
+                  f"one stored a use, at most {most:g}, fired {wait:g} s after the last was made, {delay:g} s apart: "
+                  f"{rate:.2f} a second ({cap} binds; Spectral Volley's volley-every-wait reading, RESEARCH41 R41-15, "
+                  f"taken for the family), each {strength:.2f}x one of the attack's {projectiles:g} projectiles (PoB's "
+                  f"use split over them, the lower reading; all reaching the boss, MEDIUM): x{head:.3f}. Row: the store "
+                  f"filling, then the wait, then the shots ({literal:.2f} a second at most): x{row:.3f}"),
+        "play": f"Keep attacking with {main.name}: its Spectral Projectiles fire {wait:g} s after the last one made."
+    }] + part_notes
+
+
+# Stunforged (1.0 support; the overlay game-27404403 sup_str.lua SupportStunforgedPlayer, gemFamily Stunforged; Strikes):
+# "Supports Strikes you use yourself, causing enemies Heavily Stunned by those Strikes to grant Forged in Flame when
+# Struck"; support_stunforged_gain_X_forged_in_flame_on_striking_anvil_enemy 1 / _rare_ 2 / _unique_ 3, at most one gain
+# each support_stunforged_forged_in_flame_base_gain_cooldown_ms 500. KeywordPopups ForgedInFlame: "Each time you use a
+# Slam Skill, expend 1 Forged in Flame to Gain 25% of damage as Extra Fire Damage for that Slam. Maximum of 10 stacks."
+# PoB maps none of its stats (checked: vendor SkillStatMap.lua / Modules grep stunforged / forged_in_flame: none) and
+# nothing in builder/ read Forged in Flame before (checked: grep forged_in_flame / "Forged in Flame").
+# No skill is both a Strike and a Slam (checked: every 1.0 overlay act_*.lua skill whose skillTypes hold Strike: none
+# holds Slam), so the payoff is always another skill's: the main Slam with Stunforged on a side Strike is modelled; a
+# main Strike with it pays the side Slams (not scored by this model: an UNDERCOUNT there, named in the note).
+# Model (the build's own rates; no flat rate):
+# - the boss's Heavy Stuns a second R (models.heavy_stun_rate, as Overpowering Fury reads it), the supported Strike
+#   group's share of them by its share of the Stun fill (conditions.buildup_others' STUN_BY_GROUP against the main
+#   skill's own fill, Thorns and the other groups': as frost_nexus_share, MEDIUM);
+# - the "anvil" lasts while the boss is Heavily Stunned (taken: d = bosses.heavy_stun_seconds; UNVERIFIED how long it
+#   lasts, MEDIUM-LOW); the supported Strike's hits in it: min(hits a second x d, d / 0.5 s) (the hit that stuns not
+#   counted: the lower reading), each granting 3 on a Unique boss (the pinnacle presets are Unique);
+# - (AUDIT97 A67-333, an OVERCOUNT fixed) "Maximum of 10 stacks": a stun's gains are capped at 10 + the Slam's uses in the
+#   window (each spends one); the 0.5 s cooldown is the enemy's, so every Stunforged group's hits in the window share it
+#   (their hits summed, then capped); only Strikes you use yourself (the support's text): a triggered or totem-used
+#   Strike (activeSkills triggered / byTotem) gives none;
+# - the main Slam spends one a use: the share of its uses with one = min(1, gains a second / its uses a second);
+#   DamageGainAsFire BASE 25 x that share. Other Slams spending them not counted (an overcount where the build has
+#   several, LOW, said). Molten Forge's Forged in Flame (the Smith of Kitava's) not read here.
+STUNFORGED = "Stunforged"
+FORGED_GAIN_PCT = 25.0  # (KeywordPopups ForgedInFlame)
+STUNFORGED_UNIQUE, STUNFORGED_COOLDOWN = 3.0, 0.5
+STUNFORGED_ENTRY = "model-gemr1-stunforged"
+
+
+STUNFORGED_MAX = 10.0  # (KeywordPopups ForgedInFlame "Maximum of 10 stacks")
+
+
+def forged_gains(stuns: float, share: float, hits: float, seconds: float, per: float = STUNFORGED_UNIQUE,
+                 cooldown: float = STUNFORGED_COOLDOWN, spend: float = 0.0) -> float:
+    """Forged in Flame gained a second: the stuns the Strikes land x their hits in each (the enemy's cooldown-capped) x
+    per hit, a stun's gains capped at the 10 stacks + the Slam's uses in the window (`spend` a second)."""
+    if stuns <= 0 or share <= 0 or hits <= 0 or seconds <= 0:
+        return 0.0
+    in_window = min(hits * seconds, seconds / cooldown if cooldown > 0 else hits * seconds)
+    return stuns * min(1.0, share) * min(in_window * per, STUNFORGED_MAX + max(spend, 0.0) * seconds)
+
+
+def stunforged_10(main, gains: float, uses: float, how: str, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    from builder.search import models
+    if main is None or STUNFORGED_ENTRY in forbidden:
+        return [], []
+    share = max(0.0, min(1.0, gains / uses)) if uses > 0 else 0.0
+    gain = round(FORGED_GAIN_PCT * share, 4)
+    mods = [models.raw_mod("DamageGainAsFire", "BASE", gain, skill=main.name, tag=STUNFORGED_ENTRY)] if gain > 0 else []
+    return mods, [{
+        "label": f"{main.name}: Forged in Flame from Stunforged Strikes*", "value": f"+{gain:.3g}% as Extra Fire",
+        "entry": STUNFORGED_ENTRY, "confidence": "MEDIUM-LOW (the anvil's length UNVERIFIED: the Heavy Stun's)",
+        "basis": (f"Stunforged (1.0): the boss Heavily Stunned by the supported Strike grants Forged in Flame when "
+                  f"Struck ({STUNFORGED_UNIQUE:g} on a Unique, once each {STUNFORGED_COOLDOWN:g} s); each {main.name} use "
+                  f"expends one for {FORGED_GAIN_PCT:g}% of damage as Extra Fire (KeywordPopups ForgedInFlame): "
+                  f"{how or 'no supported Strike Heavy Stuns the boss'}: {gains:.2f} gained a second over {uses:.2f} "
+                  f"uses a second = {share:.0%} of uses. Other Slams spending them not counted (LOW)"),
+        "play": (f"Heavy Stun the boss with the Stunforged Strike, keep Striking it while it's stunned, then Slam with "
+                 f"{main.name}: without a stun +0, every use charged +{FORGED_GAIN_PCT:g}% as Fire")}]
+
+
+def main_time_stats(build, raw: dict, main) -> dict:
+    """(AUDIT98 A67-349) `raw` (PoB's plain stats) with "_main_share" (assumptions.main_time_share: the main's press
+    scale x (1 - busy) x the cost cut), so a reader through models.at_main_share takes the main's hits only for the time
+    the build spends on it, not through the time it spends on pressed side skills (whose hits side_rows counts). Without
+    an objective (a stand-in build in a unit test): models.at_paid, the cost cut alone."""
+    from builder.search import assumptions as _assumptions, models
+    shared = _assumptions.with_main_share(build, raw, main)
+    return shared if shared.get("_main_share") is not None else models.at_paid(build, raw)
+
+
+# (the manager 16 Dec 07:10, from FIXUP2) the 1.0 Strike type reaches us under PoB's name MeleeSingleTarget (the 1.0
+# overlay's Global.lua: Strike = 21, alias MeleeSingleTarget; FIXUP2's context.STRIKE_TYPES, fixup-2 5984a541f), so a
+# test for "Strike" alone was never true; and an item- / form-granted Strike sits in ctx.any_gems, not ctx.gems.
+STRIKE_TYPES = frozenset({"Strike", "MeleeSingleTarget"})
+
+
+def is_strike(build, name: str) -> bool:
+    """A Strike: the game's Strike type under either name (STRIKE_TYPES) or the gem tag "strike", read from ctx.gems,
+    then ctx.any_gems (preview.master_at_arms reads the tag the same way; FIXUP2's context.is_strike the same rule)."""
+    ctx = getattr(build, "ctx", None)
+    gem = (getattr(ctx, "gems", None) or {}).get(name) or (getattr(ctx, "any_gems", None) or {}).get(name) or {}
+    tags = gem.get("tags") or []
+    tags = {str(t).lower() for t in (tags if isinstance(tags, (list, tuple, set)) else list(tags))}
+    return bool(STRIKE_TYPES & set(gem.get("skillTypes") or [])) or "strike" in tags
+
+
+def stunforged_for(assumptions, main, main_types: set[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: a main Slam, Stunforged on a side Strike group."""
+    from builder.search import bosses, conditions, models
+    if main is None or not rules10.on() or "Slam" not in main_types:
+        return [], []
+    build = assumptions.build
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and g["index"] != main.group]
+    try:  # (A67-333) Strikes you use yourself: not triggered, not by a totem
+        rows = build.call("activeSkills")
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        rows = []
+    not_yours = {(r.get("group"), r.get("name")) for r in rows or [] if r.get("triggered") or r.get("byTotem")}
+    strikes = {}
+    for g in groups:
+        names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+        found = [n for n in names if is_strike(build, n) and (g["index"], n) not in not_yours] if STUNFORGED in names else []
+        if found:
+            strikes[g["index"]] = found[0]
+    if not strikes:
+        return [], []
+    st = {**main_time_stats(build, build.call("stats", fields=models.MODEL_FIELDS), main),  # (A67-349)
+          **models.dazed_stats(build)}
+    if "_buildup_others" not in st and getattr(build, "buildup_others", None):
+        st["_buildup_others"] = dict(build.buildup_others)
+    stuns, _ = models.heavy_stun_rate(st)
+    seconds, _ = bosses.heavy_stun_seconds(st)
+    main_st = models.at_main_share(st)
+    own = (number(main_st.get("HeavyStunBuildupAvg")) / 100 * models.stun_uncold(main_st)
+           * models.hits_per_second(main_st))
+    total = own + models.thorns_fill(st, "HeavyStun") + models.others_fill(st, "HeavyStun")
+    by_group = (st.get("_buildup_others") or {}).get(conditions.STUN_BY_GROUP) or {}
+    share, hits, parts = 0.0, 0.0, []
+    for index, name in strikes.items():
+        h, fill = (number(x) for x in (by_group.get(index) or by_group.get(str(index)) or (0.0, 0.0)))
+        s_ = fill / total if total > 0 else 0.0
+        share, hits = share + s_, hits + h
+        parts.append(f"{name} {s_:.0%} of the boss's Heavy Stun fill, {h:.2f} hits/s")
+    held = st.get("_main_share")  # (its share of the player's time, the cost cap in it: as Meginord's Pride reads it)
+    uses = number(st.get("Speed")) * (number(held) if held is not None else models.main_paid_cut(build))
+    gains = forged_gains(stuns, share, hits, seconds, spend=uses)
+    how = (f"{'; '.join(parts)}: {min(share, 1):.0%} of the boss's {stuns:.3f} Heavy Stuns/s ({seconds:.1f} s each), "
+           f"their hits in each sharing the enemy's {STUNFORGED_COOLDOWN:g} s cooldown, at most "
+           f"{STUNFORGED_MAX:g} + the Slam's uses in it a stun")
+    return stunforged_10(main, gains, uses, how, forbidden)
+
+
+# Viridi's Lead (1.0 Lineage support; the overlay game-27404403 sup_dex.lua SupportViridisLeadPlayer; Companion skills):
+# "causing the Companion to gain Critical Hit Chance and Critical damage Bonus when you Critically Hit with an attack":
+# minion_critical_strike_chance_+%_per_recent_attack_crit_up_to_cap 10 (cap 100) and
+# minion_critical_strike_multiplier_+_per_recent_attack_crit_up_to_cap 5 (cap 50); gem_stat_descriptions: "Companions from
+# Supported Skills have {0}% increased Critical Hit Chance for each time you've Critically Struck Recently with an
+# Attack, up to {1}%" (and the Critical Bonus line). PoB maps none of the four (checked: vendor SkillStatMap.lua /
+# Modules grep per_recent_attack_crit: none). Recently = 4 s (KeywordPopups Recently; models.RECENTLY).
+# Model (the build's own crits; no flat rate): YOUR Attack crits a second (the main skill's, at its share of the fight,
+# when it is your Attack; each other group's own Attack rows' crits, conditions.side_hit_rows; a minion's crits aren't
+# yours, CRIT_RECENTLY's note) x 4 s = the mean count Recently n; the Companion group's minions gain CritChance INC
+# min(100, 10 n) and CritMultiplier BASE min(50, 5 n) (the cap taken on the mean: a slight overcount where n is near the
+# cap, LOW). On the supported group's minions alone (the bridge's group tag).
+VIRIDI = "Viridi's Lead"
+VIRIDI_STATS = ("minion_critical_strike_chance_+%_per_recent_attack_crit_up_to_cap",
+                "minion_critical_strike_chance_+%_per_recent_attack_crit_cap",
+                "minion_critical_strike_multiplier_+_per_recent_attack_crit_up_to_cap",
+                "minion_critical_strike_multiplier_+_per_recent_attack_crit_cap")
+VIRIDI_10 = (10.0, 100.0, 5.0, 50.0)
+VIRIDI_ENTRY = "model-gemr1-viridis-lead"
+MINION_TYPES = {"Minion", "CreatesMinion", "Companion"}
+
+
+def attack_crits(main_attack_crits: float, side_rows, skill_types=None) -> tuple[float, str]:
+    """(your Attack crits a second, how): the main's (given) + each of your side Attack rows' crits. `skill_types`:
+    name -> the skill's types (a side row's own "types" are its damage types); None: the row's."""
+    total, parts = max(0.0, main_attack_crits), []
+    if main_attack_crits > 0:
+        parts.append(f"the main skill {main_attack_crits:.2f}/s")
+    for row in side_rows or ():
+        types = set(skill_types(str(row.get("name") or "")) if skill_types else row.get("types") or ())
+        if "Attack" not in types or types & MINION_TYPES or ":" in str(row.get("name") or ""):
+            continue
+        if (k := number(row.get("crits"))) > 0:
+            total += k
+            parts.append(f"{row.get('name')} {k:.2f}/s")
+    return total, ", ".join(parts)
+
+
+def viridi_10(name: str, group, crits: float, how: str, values=VIRIDI_10,
+              forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    from builder.search import models
+    if VIRIDI_ENTRY in forbidden:
+        return [], []
+    per_chance, cap_chance, per_bonus, cap_bonus = values
+    n = max(0.0, crits) * models.RECENTLY
+    chance, bonus = min(cap_chance, per_chance * n), min(cap_bonus, per_bonus * n)
+    mods = []
+    for stat, kind, value in (("CritChance", "INC", chance), ("CritMultiplier", "BASE", bonus)):
+        if value > 0:
+            mod = models.raw_mod(stat, kind, round(value, 4), tag=VIRIDI_ENTRY, minion=True)
+            if group is not None:
+                mod["group"] = group
+            mods.append(mod)
+    return mods, [{
+        "label": f"{name}: Viridi's Lead from your Attack crits*",
+        "value": f"+{chance:.3g}% increased Critical Hit Chance, +{bonus:.3g}% Critical Bonus", "entry": VIRIDI_ENTRY,
+        "confidence": "MEDIUM (the cap on the mean count, LOW)",
+        "basis": (f"Viridi's Lead (1.0): the Companion gains {per_chance:g}% increased Critical Hit Chance (up to "
+                  f"{cap_chance:g}%) and +{per_bonus:g}% Critical Bonus (up to {cap_bonus:g}%) for each time you've "
+                  f"Critically Hit with an Attack Recently (4 s): {crits:.2f} of your Attack crits a second "
+                  f"({how or 'no Attack of yours crits'}) = {n:.2f} Recently on average. A minion's crits aren't yours"),
+        "play": (f"Viridi's Lead: crit with your own Attacks beside {name}: without them +0; {cap_chance / per_chance:g} "
+                 "crits in any 4 s fill it")}]
+
+
+def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: every enabled group holding Viridi's Lead with a Companion skill."""
+    from builder.search import models
+    if not rules10.on():
+        return [], []
+    build = assumptions.build
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False
+              and any(n["name"] == VIRIDI and n.get("enabled", True) for n in g.get("gems") or [])]
+    if not groups:
+        return [], []
+    # (AUDIT97 A67-339 / AUDIT98 A67-349, OVERCOUNTS fixed) the main's uses at its share of the fight (main_time_stats:
+    # the press scale, busy share and cost cut), and a totem's hits aren't yours (activeSkills byTotem, the groups
+    # conditions' _own_side_hits leaves out)
+    st = models.at_main_share(main_time_stats(build, build.call("stats", fields=models.MODEL_FIELDS), main))
+    try:
+        rows = build.call("activeSkills")
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        rows = []
+    totems = {r.get("group") for r in rows or [] if not r.get("disabled") and r.get("byTotem")}
+    main_crits = (models.crits_per_second(st) if main is not None and getattr(main, "attack", False)
+                  and not getattr(main, "summon", None) and main.group not in totems else 0.0)
+    from builder.search.context import skill_types_of
+    side = [r for r in getattr(build, "side_rows", None) or [] if r.get("index") not in totems]
+    crits, how = attack_crits(main_crits, side, lambda name: skill_types_of(build.ctx, name))
+    mods, notes = [], []
+    for g in groups:
+        name = next((n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] != VIRIDI
+                     and not (build.ctx.gems.get(n["name"]) or {}).get("support")), VIRIDI)
+        m, n = viridi_10(name, g["index"], crits, how, VIRIDI_10, forbidden)
+        mods, notes = mods + m, notes + n
+    return mods, notes
+
+
+# Ancestral Advantage (1.0 support; the overlay game-27404403 sup_str.lua SupportAncestralAdvantagePlayer; requireSkillTypes
+# SkillConsumesParried): "Supports Skills which can Consume Parried, causing your next Strike or Slam after doing so to be
+# Ancestrally Boosted": ancestral_advantage_ancestrally_boost_next_X_attacks_on_consuming_parried 1, _cooldown_ms 2000,
+# _duration_ms 8000. PoB maps none (checked: vendor SkillStatMap.lua / Modules grep ancestral_advantage: none).
+# Model (the build's own Parries; no flat rate): the supported main skill's Parried consumes a second = its hits a second
+# x the share that find the boss Parried (models.parry_plan's box with consumes=True: the build's own Parry /
+# Refutation; none: 0), at most one boost each 2 s; the boost waits up to 8 s for the next Strike or Slam, taken to be
+# the main skill's next use when the main is a Strike or Slam (a Parry-consuming Strike: Fangs of Frost; MEDIUM: another
+# Strike / Slam of the build used first would take it), so its Boosted share b = min(1, boosts / its uses). The boost
+# (KeywordPopups AncestralBoost; models.ancestral_boost_model's 1.0 reading): a Strike gains two Ancestors at 50% less
+# (models.ANCESTOR_COUNT x ANCESTOR_HITS_BOSS x 50% = +100% Damage MORE at b); another skill 30% more Damage and 25%
+# increased Area at b. A main that is neither: 0, said.
+# (AUDIT97 A67-340, an OVERCOUNT fixed) a use already Ancestrally Boosted by another source can't be boosted again: the
+# Boosted share counts only the uses the build's other sources leave unboosted, b x (1 - a), a = the share they boost
+# (advantage_already: the Kaom embodiment and PoB's own Ancestral Empowerment / Fist of War uptimes for a Slam; the
+# Shapeshifted unique's every second Strike / Slam, taken as independent of the Parries: MEDIUM); (AUDIT98 A67-350) where
+# models.ancestral_boost_model ran, its own boosted share instead (share_out), so the two read one value (the unique
+# with Fist of War: 0.5 + 0.5 x Fist of War's share, not 0.5). And the gates
+# ancestral_boost_model holds: "Triggered Skills cannot be Ancestrally Boosted" (KeywordPopups), a totem's use isn't
+# yours, and a Strike with a usage condition gets no Ancestors (1.0.0 line 866): 0, said.
+ADVANTAGE = "Ancestral Advantage"
+ADVANTAGE_COOLDOWN = 2.0
+ADVANTAGE_ENTRY = "model-gemr1-ancestral-advantage"
+
+
+def advantage_already(stats: dict, texts, main_types: set[str], strike: bool, embodied: float = 0.0) -> float:
+    """(A67-340) The share of the main's uses another source already Ancestrally Boosts (see above)."""
+    from builder.search import models
+    pob = 0.0
+    if "Slam" in main_types:
+        pob = max(number(stats.get(k)) for k in ("AncestralEmpowermentUptimeRatio",
+                                                  "AncestralEmpowermentCombinedUptimeRatio", "FistOfWarUptimeRatio")) / 100
+    every_second = "Shapeshift" in main_types and any(
+        (models.SHAPESHIFT_EVERY_SECOND_STRIKE if strike else models.SHAPESHIFT_EVERY_SECOND_SLAM).search(t)
+        for t in texts or ())
+    other = max(min(1.0, pob), 0.5 if every_second else 0.0)
+    embodied = max(0.0, min(1.0, embodied))
+    return embodied + (1 - embodied) * other
+
+
+def advantage_10(main, strike: bool, slam: bool, consumes: float, uses: float, how: str,
+                 forbidden=frozenset(), already: float = 0.0, gate: str = "") -> tuple[list[dict], list[dict]]:
+    from builder.search import models
+    if main is None or ADVANTAGE_ENTRY in forbidden:
+        return [], []
+    boosts = min(max(consumes, 0.0), 1.0 / ADVANTAGE_COOLDOWN)
+    already = max(0.0, min(1.0, already))
+    b = min(1.0, boosts / uses) * (1 - already) if uses > 0 and (strike or slam) and not gate else 0.0
+    if strike:
+        more = models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100) * 100 * b
+        mods = [models.raw_mod("Damage", "MORE", round(more, 4), skill=main.name, tag=ADVANTAGE_ENTRY)] if more else []
+        value = f"x{1 + more / 100:.3f} (Ancestors' Echo)"
+    else:
+        more, area = models.ANCESTRAL_SPELL_MORE * b, 25.0 * b
+        mods = ([models.raw_mod("Damage", "MORE", round(more, 4), skill=main.name, tag=ADVANTAGE_ENTRY),
+                 models.raw_mod("AreaOfEffect", "INC", round(area, 4), skill=main.name, tag=ADVANTAGE_ENTRY)]
+                if more else [])
+        value = f"x{1 + more / 100:.3f} Damage"
+    return mods, [{
+        "label": f"{main.name}: Ancestral Advantage's Boost after consuming Parried*", "value": value,
+        "entry": ADVANTAGE_ENTRY, "confidence": "MEDIUM-LOW (the boost taken by the main skill's next use)",
+        "basis": (f"Ancestral Advantage (1.0): consuming Parried Ancestrally Boosts the next Strike or Slam (once each "
+                  f"{ADVANTAGE_COOLDOWN:g} s, waiting up to 8 s): {consumes:.3f} Parried consumed a second ({how or 'no Parry'}) "
+                  f"-> {boosts:.3f} boosts a second over {uses:.2f} uses a second"
+                  + (f", less the {already:.0%} other sources already Boost" if already > 0 else "")
+                  + f" = {b:.0%} Boosted"
+                  + ("" if strike or slam else f"; {main.name} is neither a Strike nor a Slam: 0")
+                  + (f"; {gate}: 0" if gate else "")),
+        "play": ("Ancestral Advantage: Parry the boss's telegraphed hits and consume Parried with the main skill: "
+                 "without a Parry +0")}]
+
+
+def advantage_payoff(build, main, group: dict | None) -> float:
+    """(Ancestral Advantage, for the parry plan's payoff) the Boost one Parried consume brings, as a share of one plain
+    use: +100% for a Strike (two Ancestors at 50% less), 30% for a Slam; 0 without the support in the main group, or a
+    main that is neither (the plan weighs it, so parrying is chosen only when the Boost pays for its time)."""
+    from builder.search import models
+    from builder.search.context import skill_types_of
+    if main is None or not rules10.on() or not group or not any(
+            g.get("name") == ADVANTAGE and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0
+    if is_strike(build, main.name):
+        return models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100)
+    return models.ANCESTRAL_SPELL_MORE / 100 if "Slam" in set(skill_types_of(build.ctx, main.name)) else 0.0
+
+
+# Imminent Doom (1.0 support; the overlay game-27404403 sup_int.lua SupportImpendingDoomTwoPlayer, gemFamily ImpendingDoom;
+# Gems.lua: additionalGrantedEffectId1 DoomBlastPlayerTwo, so PoB holds its Doom Blast skill): "Supports Curse Skills you
+# cast yourself, causing them to trigger Doom Blast shortly after their Curses are removed from targets"
+# (trigger_doom_blast_when_curse_is_removed; vicious_hex_explosion_delay_ms_maximum 400) and
+# support_impending_doom_curse_duration_+%_final -60. 1.0's Impending Doom triggers on cursed KILLS instead (1.0.0 line
+# 1273), and models.doom_blast_model under the 1.0 rules reads every Doom Blast that way, so an Imminent Doom blast read
+# 0 on a lone boss (an UNDERCOUNT). PoB maps neither stat (checked: vendor SkillStatMap.lua / Modules grep
+# impending_doom_curse_duration / trigger_doom_blast_when_curse: none), so PoB's curse duration lacks the 60% less.
+# Model (0.5's expiry reading, MECHB12, for these groups): a curse cast by hand expires once a duration as the next lands
+# (MEDIUM: a curse replaced as it ends counted as removed): one Doom Blast each 0.4 x D. The x 0.4 is applied ONCE, in
+# models.curse_uses (imminent_duration_scale; AUDIT98 A67-346, GEMR2), so curse_model charges the 2.5x as many casts
+# and the lapse / Hexblast / Repulsion cycles run at the shorter duration too; this model reads CurseUse.duration as
+# it comes. No cap from a cooldown: DoomBlastPlayerTwo has none (checked: the overlay's act_int.lua entry has no
+# cooldown / storedUses field; DoomBlastPlayer's 0.15 s is the kill path's). A curse not cast by hand: the support
+# excludes Triggered / Persistent / Aura / UsedByProxy curses (0). Not counted: Cursed Ground's overwrite path
+# (doom_blast_model's zone rows: the base expiry only here, the lower reading).
+IMMINENT_DOOM = "Imminent Doom"
+IMMINENT_DURATION_LESS = 60.0
+IMMINENT_ENTRY = "model-gemr1-imminent-doom"
+
+
+def holds_imminent(group: dict) -> bool:
+    return (rules10.on() and group.get("enabled") is not False
+            and any(n.get("name") == IMMINENT_DOOM and n.get("enabled", True) for n in group.get("gems") or []))
+
+
+def imminent_groups(groups: list[dict]) -> set:
+    return {g["index"] for g in groups or [] if holds_imminent(g)}
+
+
+def imminent_duration_scale(group: dict) -> float:
+    """(AUDIT98 A67-346) The factor on the durations of the curses this socket group applies: 0.4 with Imminent Doom
+    (support_impending_doom_curse_duration_+%_final -60, which PoB doesn't map), else 0 (no change)."""
+    return 1 - IMMINENT_DURATION_LESS / 100 if holds_imminent(group) else 0.0
+
+
+def imminent_doom_model(skills, curses, groups: set) -> tuple[list[dict], list[dict], set]:
+    """(mods, notes, Full DPS groups) for the Doom Blasts in Imminent Doom groups (see above)."""
+    from builder.search import models
+    mods, notes, out = [], [], set()
+    shares = {c.name: c for c in curses or []}
+    for blast in [s for s in skills if s.name == models.DOOM_BLAST and s.group in groups]:
+        curse = next((shares[s.name] for s in skills if s.group == blast.group and s.name in shares), None)
+        if curse is None:
+            rate, how = 0.0, "no curse in its group is applied (0)"
+        elif not curse.by_hand:
+            rate, how = 0.0, (f"{curse.name} is {curse.how.split(':')[0]}; Imminent Doom supports only curses you cast "
+                              "yourself (it excludes Triggered, Persistent, Aura and UsedByProxy curses) (0)")
+        else:
+            duration = max(number(curse.duration), 1e-6)  # (already x 0.4: models.curse_uses, A67-346)
+            rate = number(curse.share) / duration
+            how = (f"{curse.name} cast by hand, its duration {duration:.3g} s (Imminent Doom's {IMMINENT_DURATION_LESS:g}% "
+                   "less in it, which PoB doesn't apply), removed once a duration as the next lands (MEDIUM); the casts "
+                   "it takes are charged by the curse model")
+        mods += models.in_group(models.trigger_rate(models.DOOM_BLAST, rate), blast.group, {models.DOOM_BLAST})
+        if rate > 0:
+            out.add(blast.group)
+        notes.append({"label": "Doom Blast (Imminent Doom) per second*", "value": round(rate, 3), "entry": IMMINENT_ENTRY,
+                      "basis": f"one shortly after each removal of the curse from the boss: {how}",
+                      "play": "Imminent Doom: let the curse run out on the boss, then recast it: each removal triggers "
+                              "one Doom Blast", "confidence": "MEDIUM" if rate > 0 else "HIGH"})
+    return mods, notes, out
+
+
+# Blade Eruption (1.0 support; the overlay game-27404403 sup_dex.lua SupportBladeEruptionPlayer; Gems.lua
+# additionalGrantedEffectId1 TriggeredBladePillarOnHitPlayer, "Buried Blade"): "Supports Melee Attacks you use yourself
+# that Hit, causing them to Trigger Buried Blade on Hit": support_trigger_buried_blade_on_hit_% 5,
+# _base_minimum_interval_ms 150; it excludes UsedByProxy / Triggered / Persistent / Aura / CreatesBuriedBlades skills.
+# PoB maps neither stat (checked: vendor SkillStatMap.lua / Modules / engine grep support_trigger_buried_blade and
+# TriggeredBladePillarOnHit: none) and scores the granted Buried Blade at a rate of its own in Full DPS (real PoB
+# POE2T29465: Rolling Slam 39.53 + Buried Blade 14.04), while our weighed DPS read the main skill alone (the Blade 0).
+# Model (the build's own hits; no flat rate): Buried Blades a second = the supported skill's hits a second x 5% (the
+# main's at its paid share: models.at_paid_share; a side group's from its own side row), at most one per 0.15 s; that
+# rate on its group's Buried Blade only (models.in_group: other skills share the name), and the group counted in Full
+# DPS. A triggered or totem-used supported skill: 0 (the support's exclusions; "you use yourself").
+BLADE_ERUPTION_INTERVAL = 0.15
+BLADE_ERUPTION_ENTRY = "model-gemr1-blade-eruption"
+BURIED_BLADE = "Buried Blade"
+
+
+def blade_eruption_rate(hits: float, chance_pct: float = BLADE_ERUPTION_CHANCE * 100,
+                        interval: float = BLADE_ERUPTION_INTERVAL) -> float:
+    """Buried Blades triggered a second from `hits` a second (each `chance_pct`%), at most one per `interval` s."""
+    rate = max(hits, 0.0) * chance_pct / 100
+    return min(rate, 1 / interval) if interval > 0 else rate
+
+
+def blade_eruption_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict], set]:
+    """Assumptions' hook: (mods, notes, Full DPS groups) for every enabled group holding Blade Eruption."""
+    from builder.search import models
+    if not rules10.on() or BLADE_ERUPTION_ENTRY in forbidden:
+        return [], [], set()
+    build = assumptions.build
+    try:
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and any(
+            n.get("name") == BLADE_ERUPTION and n.get("enabled", True) for n in g.get("gems") or [])]
+        rows = build.call("activeSkills") if groups else []
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return [], [], set()
+    mods, notes, out = [], [], set()
+    side = {r.get("index"): r for r in getattr(build, "side_rows", None) or []}
+    for g in groups:
+        index = g["index"]
+        users = [r for r in rows or [] if r.get("group") == index and not r.get("disabled") and r.get("name") != BURIED_BLADE
+                 and r.get("melee")]
+        if not any(r.get("name") == BURIED_BLADE for r in rows or [] if r.get("group") == index):
+            continue
+        yours = [r for r in users if not r.get("triggered") and not r.get("byTotem")]
+        if main is not None and index == main.group:
+            st = models.at_main_share(stats if stats.get("_main_share") is not None
+                                      else main_time_stats(build, stats, main))  # (A67-349)
+            hits, who = (models.hits_per_second(st), main.name) if any(r.get("name") == main.name for r in yours) else (0.0, main.name)
+        else:
+            row = side.get(index) or {}
+            hits, who = (number(row.get("hits")) if yours else 0.0), (yours[0]["name"] if yours else "its skill")
+        rate = blade_eruption_rate(hits)
+        not_yours = "" if yours else ": triggered, a totem's or not a melee Hit: 0"  # (AUDIT98 A67-354 NIT)
+        mods += models.in_group(models.trigger_rate(BURIED_BLADE, rate), index, {BURIED_BLADE})
+        if rate > 0:
+            out.add(index)
+        notes.append({"label": f"Buried Blade (Blade Eruption on {who}) per second*", "value": round(rate, 4),
+                      "entry": BLADE_ERUPTION_ENTRY, "confidence": "MEDIUM",
+                      "basis": (f"Blade Eruption (1.0): {BLADE_ERUPTION_CHANCE:.0%} a Hit of {who} you use yourself "
+                                f"({hits:.2f} hits a second{not_yours}), at "
+                                f"most one each {BLADE_ERUPTION_INTERVAL:g} s; PoB scores the Blade at its own rate otherwise"),
+                      "play": f"Blade Eruption: hit with {who}: each hit has a {BLADE_ERUPTION_CHANCE:.0%} chance to erupt a Buried Blade"})
+    return mods, notes, out
+
+
+# Break Posture (1.0 support; the overlay game-27404403 sup_dex.lua SupportDazedBreakPlayer, requireSkillTypes Attack AND
+# Hit): "Supports Attacks that Hit, causing them to Daze targets when they fully Break Armour"
+# (support_apply_daze_on_armour_break; support_daze_break_duration_ms 8000, the KeywordPopups Daze's own 8 s). PoB maps
+# neither stat (checked: vendor SkillStatMap.lua / Modules and the overlay's Data grep support_apply_daze_on_armour_break
+# / support_daze_break_duration: only the gem's own entry), and conditions._dazed counted no Daze from it (its note:
+# "Break Posture ... aren't sources here"; an UNDERCOUNT for a build that Fully Breaks Armour). Other Stats ids holding
+# daze and break: these two only (checked: game-27404403 tables/Stats.json; second source not checked: UNVERIFIED there).
+# Model (the build's own Full Breaks; no flat rate): the boss's Full Breaks a second as the conditions pass reads them
+# (stats["_full_break_rate"]: the Armour Break cycle's Fully Broken share / its hold, or the Consume cycles' own rate,
+# as Uruk's Smelting reads it), the share the supported skill lands taken as its share of the Armour broken a second
+# (MEDIUM: the hit that completes a Break taken at random among the breaking hits; Mark for Death's lift on the main
+# skill's Breaks read on the whole rate, a small OVERCOUNT of the main skill's share where a side group also Breaks),
+# the main skill's own Full Break events (Devastate's Heavy Stuns) the main's whole. Each Daze lasts the Daze duration
+# (conditions._dazed: 8 s x the Daze Duration lines) and joins _dazed's other sources (Broken Stance's block included);
+# a supported main skill with cannot_daze applies none (as its other Daze). Not counted: a Full Break the boss is
+# already Dazed for (the sources combine as _dazed's, so no double count).
+POSTURE = "Break Posture"
+
+
+def posture_dazes(groups: list[dict], main_index, stats: dict) -> list[tuple[str, float, str, bool]]:
+    """[(who, Dazes a second, how, on the main skill)] for every enabled group holding Break Posture (see above)."""
+    if not rules10.on():
+        return []
+    held = [g for g in groups or [] if g.get("enabled") is not False and any(
+        n.get("name") == POSTURE and n.get("enabled", True) for n in g.get("gems") or [])]
+    if not held:
+        return []
+    breaks = max(number(stats.get("_full_break_rate")), 0.0)
+    total = max(number(stats.get("_break_rate_all")), 0.0)
+    others = stats.get("_break_others") or []
+    side_scale = number(stats.get("_break_side_scale")) or 1.0
+    events = max(number((stats.get("_break_cycle") or (0.0, 0.0, 0.0))[2]), 0.0)
+    side_total = sum(max(number(o[1]), 0.0) for o in others) * side_scale
+    out = []
+    for g in held:
+        names = {n.get("name") for n in g.get("gems") or [] if n.get("enabled", True) and n.get("name") != POSTURE}
+        main = main_index is not None and g.get("index") == main_index
+        if main:
+            share = max(0.0, total - side_total) / total if total > 0 else (1.0 if events > 0 else 0.0)
+            who = "the main skill"
+        else:
+            mine = sum(max(number(o[1]), 0.0) for o in others if o[0] in names) * side_scale
+            share = mine / total if total > 0 else 0.0
+            who = next((o[0] for o in others if o[0] in names), ", ".join(sorted(n for n in names if n)) or "its skill")
+        fill = max(0.0, breaks - events)  # (AUDIT98 NIT: the main's own Full Break events are no side group's fill)
+        rate = fill * min(1.0, share) + (events if main else 0.0)
+        how = (f"Break Posture on {who}: the boss Fully Broken {breaks:.3f} times a second, {min(1.0, share):.0%} of the "
+               f"Armour broken a second {who}'s" + (f", +{events:.3f}/s Full Break events of its own" if main and events else "")
+               + f": {rate:.3f} Dazes a second (MEDIUM)" if breaks > 0 else
+               f"Break Posture on {who}: the boss is never Fully Broken (no Full Break: 0)")
+        out.append((who, rate, how, main))
+    return out
+
+
+# Dark Torture (1.0 support; the overlay game-27404403 sup_dex.lua SupportDarkTorturePlayer, requireSkillTypes Melee AND
+# Attack): "Supported Skills spend {30} Darkness if possible to count as Attacking from Stealth"
+# (support_dark_torture_darkness_cost 30) and "Supported Skills have 30% less effect of Darkness"
+# (skill_count_as_consuming_darkness_amount_+%_final -30; gem_stat_descriptions). PoB maps neither (checked: vendor
+# SkillStatMap.lua / Modules grep support_dark_torture / skill_count_as_consuming_darkness: none) and builder/preview's
+# Ambush model (stealth.ambush_model) reads only Ambushes from Stealth entries (Shroud, Duplicity, the Assassin's), so a
+# Dark Torture use scored nothing (an UNDERCOUNT). KeywordPopups: Ambushing = an Attack used in Stealth that breaks it;
+# Darkness: "Ambushing Attacks expend all of your Darkness to deal 2% more damage per Darkness expended", 30 maximum.
+# Model (the build's own Darkness; no flat rate): Darkness gained a second from the build's sources the Ambush model
+# reads without Stealth: Grim Bargain (3 a second while the main skill has Crit Recently, from its crits at its time
+# share: stealth.grim_bargain_darkness) and Dark Fortune (3 a second: assassin.dark_fortune_regen); Engulf in
+# Darkness's Remnants (they need Duplicity's baits) and other sources not counted (an UNDERCOUNT, said). Every supported
+# use tries to spend, so the main skill's uses that find 30 a second = min(its uses, gain / 30), each an Ambush that
+# expends the 30 (READING, MEDIUM-LOW, RE-CHECK at 1.0: the 30 spent are the Darkness the Ambush expends; row: the
+# cost buys only the "Attacking from Stealth" and expends none, x1.000): 2% more a Darkness x the build's "count as
+# consuming" (Grim Bargain's, the tree's) x 0.7 (Dark Torture's 30% less), and the tree's "increased Damage with
+# Ambushing Skills" on those uses. A build that already Ambushes from Stealth (the Ambush model's note above 0): not
+# added (the Darkness is one pool both would spend; not counted together: an UNDERCOUNT there, said).
+DARK_TORTURE = "Dark Torture"
+DARK_TORTURE_COST = 30.0
+DARK_TORTURE_LESS = 30.0
+DARK_TORTURE_ENTRY = "model-gemr2-dark-torture"
+
+
+def dark_torture_10(uses: float, gain: float, consume: float, ambush_f: float = 1.0,
+                    cost: float = DARK_TORTURE_COST) -> tuple[float, float]:
+    """(Ambushing share of the main's uses, average DAMAGE MORE as a fraction) for Dark Torture (see above)."""
+    from builder.preview.stealth import DARKNESS_MORE
+    if uses <= 0 or gain <= 0 or cost <= 0:
+        return 0.0, 0.0
+    share = min(1.0, gain / cost / uses)
+    each = (1 + DARKNESS_MORE * cost * consume * (1 - DARK_TORTURE_LESS / 100)) * ambush_f
+    return share, share * (each - 1)
+
+
+def dark_torture_for(build, main, stats: dict, ambush_notes: list[dict],
+                     forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook (inside the preview layer's block): Dark Torture on the main skill's group."""
+    from builder.search import models
+    from builder.preview import stealth, assassin
+    if main is None or not rules10.on() or DARK_TORTURE_ENTRY in forbidden:
+        return [], []
+    group = next((g for g in build.call("groups")["groups"] if g.get("index") == main.group), None)
+    if not group or not any(n.get("name") == DARK_TORTURE and n.get("enabled", True) for n in group.get("gems") or []):
+        return [], []
+    label = f"{main.name}: Dark Torture's Ambushes from Darkness*"
+    if any(n.get("label") == stealth.LABEL and models.number(n.get("value")) > 0 for n in ambush_notes or []):
+        return [], [{"label": label, "value": 0, "confidence": "LOW", "entry": DARK_TORTURE_ENTRY,
+                     "basis": "the build already Ambushes from Stealth (the Ambush model's row): its Darkness is one "
+                              "pool both would spend, not counted together (an UNDERCOUNT here)"}]
+    st = models.at_main_share(stats if stats.get("_main_share") is not None
+                              else main_time_stats(build, stats, main))  # (AUDIT98 A67-365: as viridi_for)
+    uses = models.number(st.get("Speed"))
+    # (AUDIT98 A67-365, an OVERCOUNT) KeywordPopups (1.0): Valour "While you have Valour, you may not gain Rage or
+    # Darkness"; Darkness / Rage "Gaining Rage while you have Darkness will cause you to lose Darkness if there isn't space
+    # for both, and vice versa". With Valour held (valour.blocks_rage: the build holds Valour): no Darkness, 0. With Rage
+    # held (conditions' Rage box, multiplierRage: the build's average Rage), the room left for Darkness is taken as the
+    # share of the maximum Rage not held, 1 - R / max (LOW: the shared room isn't given; row: 0 whenever Rage is held).
+    from builder.search import valour as dt_valour
+    dt_texts = [x.get("text", "") for x in (build.call("sourceLines") or {}).get("lines") or []]
+    if dt_valour.blocks_rage(dt_texts):
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": DARK_TORTURE_ENTRY,
+                     "basis": "the build holds Valour, and while you have Valour you may not gain Darkness (KeywordPopups "
+                              "Valour): no use finds 30 Darkness, 0"}]
+    dt_config = build.call("getConfig") or {}
+    dt_config = dt_config.get("input", dt_config) if isinstance(dt_config, dict) else {}
+    rage = models.number(dt_config.get("multiplierRage"))
+    rage_max = models.number(build.call("stats", fields=["MaximumRage"]).get("MaximumRage")) or 30.0
+    room = max(0.0, 1.0 - rage / rage_max) if rage > 0 else 1.0
+    groups = build.call("groups")["groups"]
+    grim_group = stealth._stealth_group(groups, stealth.GRIM_BARGAIN)
+    grim = grim_group is not None
+    crits = models.crits_per_second(st) if grim else 0.0
+    grim_gain = stealth.grim_bargain_darkness(crits, 1.0) if grim else 0.0
+    fortune = assassin.dark_fortune_regen(build)
+    gain = (grim_gain + fortune) * room  # (A67-365: Rage's share of the room)
+    tree = stealth.ambush_inputs(build)
+    grim_more = stealth.grim_consume_more(next((float(g.get("level") or 0) for g in (grim_group or {}).get("gems") or []
+                                                if g.get("name") == stealth.GRIM_BARGAIN), None)) if grim else 0.0
+    consume = 1.0 + grim_more + tree["consume"] / 100
+    amb_f = stealth.ambush_damage_factor(tree["damage"], stealth.skill_damage_inc(build, stats)[0]) if tree["damage"] else 1.0
+    share, more = dark_torture_10(uses, gain, consume, amb_f)
+    sources = "; ".join(x for x in (f"Grim Bargain {grim_gain:.2f}/s from {crits:.2f} crits a second" if grim else "",
+                                     f"Dark Fortune {fortune:g}/s" if fortune else "",
+                                     f"x{room:.2f}: {rage:.1f} of {rage_max:g} Rage held, Rage and Darkness fight for "
+                                     f"room (LOW; row: 0 whenever Rage is held)" if room < 1 else "") if x)
+    if more <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": DARK_TORTURE_ENTRY,
+                     "basis": f"no Darkness gained ({sources or 'no Grim Bargain, no Dark Fortune'}; Engulf and other "
+                              "sources not counted): no use finds 30 Darkness, 0",
+                     "play": "Dark Torture needs a Darkness source (Grim Bargain with crits, Dark Fortune)"}]
+    return ([models.line("1% more Damage", 100 * more, skill=main.name)],
+            [{"label": label, "value": round(more, 4), "confidence": "MEDIUM-LOW", "entry": DARK_TORTURE_ENTRY,
+              "basis": (f"{sources}: {gain:.2f} Darkness a second over {main.name}'s {uses:.2f} uses a second: {share:.0%} "
+                        f"of its uses spend {DARK_TORTURE_COST:g} and count as Ambushing, each x"
+                        f"{1 + more / share if share else 1:.3f} (2% more a Darkness x {consume:.2f} counted x 0.7, "
+                        f"Dark Torture's 30% less" + (f", x{amb_f:.3f} the tree's Ambushing damage" if amb_f != 1 else "")
+                        + f"): {more:+.1%} DPS. Reading: the 30 spent are the Darkness the Ambush expends (MEDIUM-LOW, "
+                        "RE-CHECK at 1.0); row: the cost expends none, +0.0%. Engulf's Remnants and other Darkness "
+                        "sources aren't counted (an UNDERCOUNT)"),
+              "play": f"Keep Darkness coming ({sources}); each {main.name} that finds 30 Darkness Ambushes"}])
+
+
+# Hyrri's Draw (1.0 support; the overlay game-27404403 sup_dex.lua SupportHyrrisDrawPlayer): +2 projectiles and 20% less
+# skill speed (both mapped by PoB: number_of_additional_projectiles, the gem's own statMap), and "Supported Skills have
+# 20% less Projectile speed" (support_multiple_arrows_projectile_speed_+%_final -20), which PoB maps nowhere (checked:
+# the gem's statMap, vendor SkillStatMap.lua / Modules and the overlay grep support_multiple_arrows_projectile_speed: only
+# the gem's constantStats), so its ProjectileSpeedMod read too fast for every reader of it (Rain of Arrows' landing
+# rate, models' rain_landing; PoB's own speed-to-damage lines; MECHB61's travel readers): an OVERCOUNT where those
+# apply. Model: the stat as PoB's ProjectileSpeed MORE on each supported skill, from its own supportStats (the value
+# the game data gives; no rate involved).
+HYRRI_STAT = "support_multiple_arrows_projectile_speed_+%_final"
+HYRRI_ENTRY = "model-gemr2-hyrris-draw"
+
+
+def hyrri_for(build, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: Hyrri's Draw's 20% less Projectile speed on each skill it supports (see above)."""
+    from builder.search import models
+    if not rules10.on() or HYRRI_ENTRY in forbidden:
+        return [], []
+    try:
+        rows = build.call("activeSkills", supportStats=[HYRRI_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return [], []
+    mods, notes, seen = [], [], set()
+    for r in rows or []:
+        value = number((r.get("supportStats") or {}).get(HYRRI_STAT))
+        if r.get("disabled") or not value or r.get("group") is None or (r["group"], r["name"]) in seen:
+            continue
+        seen.add((r["group"], r["name"]))  # (AUDIT98 NIT: one mod per (group, skill))
+        mods += models.in_group([models.raw_mod("ProjectileSpeed", "MORE", value, r["name"], tag=HYRRI_ENTRY)],
+                                r["group"], {r["name"]})
+        notes.append({"label": f"{r['name']}: Hyrri's Draw's Projectile speed*", "value": f"{value:+g}% more",
+                      "entry": HYRRI_ENTRY, "confidence": "HIGH",
+                      "basis": f"Hyrri's Draw: \"{abs(value):g}% less Projectile speed\" (game data), which PoB doesn't map"})
+    return mods, notes
+
+
+# ---- R10 GEMR3 (16 Dec 2026): Enduring Legacy (an item-granted Banner meta gem; 1.0 stub, UNDER + OVER) ----
+# 1.0 other.lua EnduringLegacyReservationPlayer: "Applies the Auras of socketed Banner Skills around you, affecting you and
+# nearby allies constantly without placing the Banners." Its hidden SupportEnduringLegacyReservationPlayer (sup_int.lua
+# 10022; requires SkillType.Banner; excludes UsedByProxy / Triggered) carries enduring_legacy_aura_effect_+%_final
+# (-69 at L1 .. -50 at L20) and enduring_legacy_banner_area_of_effect_+%_final (-60 .. -41): "Socketed Banner Skills have
+# N% less Aura Magnitudes / Area" (meta_gem_stat_descriptions). PoB applies the hidden support to the socketed Banner
+# (real PoB POE2T29474: War Banner's supportStats read -50 / -41 at level 20) but maps neither stat (checked: vendor
+# SkillStatMap.lua / Modules grep of both ids; the overlay entry has no statMap), and our banner box read the socketed
+# Banner as a PLACED one at its Glory share (POE2T29474: 17% of the fight, full aura effect, the same 964.9 weighed as a
+# plain War Banner). Model:
+#   - conditions.Conditions.banner_placements: a Banner Enduring Legacy supports is never placed (0 placements a second:
+#     no Glory spent, no on-placement lines, no Knight's Standards) and stands the whole fight ("constant"), so
+#     _banner_share takes 1 for it; you stand in its area always (it is around you: the area's less moves no number of
+#     yours; allies' share not modelled);
+#   - enduring_legacy_for: AuraEffect MORE <the stat> on the Banner's group, the magnitudes' less.
+# PoB's one bannerPlanted box puts every banner's buff on together: with a placed Banner beside an Enduring Legacy one,
+# the box keeps the placed one's (lower) share (min over banners, as before): an UNDERCOUNT for the constant one, said.
+# 1.0's "Placed Banners also grant ...% increased Attack Damage" stat (placed_banner_attack_damage_+%) also reads PoB's box;
+# no 1.0 Mod or passive carries it (checked: game-27404403 Mods.json / PassiveSkills.json stat columns; second source
+# not checked: UNVERIFIED), so nothing is counted for a never-placed Banner through it today.
+ENDURING_LEGACY = "Enduring Legacy"
+ENDURING_LEGACY_ENTRY = "model-gemr3-enduring-legacy"
+EL_AURA_STAT = "enduring_legacy_aura_effect_+%_final"
+EL_AREA_STAT = "enduring_legacy_banner_area_of_effect_+%_final"
+# (AUDIT98 A67-366, an UNDERCOUNT of Spirit spent) its own reservation: other.lua 29200 EnduringLegacyReservationPlayer
+# constant enduring_legacy_base_spirit_reservation_per_socketed_banner 60 (at every level; its levels carry no
+# spiritReservationFlat), mapped nowhere (checked: vendor SkillStatMap / Modules, builder / engine / ledger grep). So PoB
+# reserved only the socketed Banner's own 30. Now: Enduring Legacy's base flat Spirit = 60 x the Banners it holds (PoB's
+# skillData spiritReservationFlat, so Reservation Efficiency still applies), ON TOP of the socketed Banners' own
+# reservations (AUDIT99 A67-381, RULE: no text says the Banners' own cost goes away, so it is kept: 60 + 30 a War Banner;
+# RE-CHECK at 1.0, r10/recheck/GEMR3.md; row: Enduring Legacy's 60 IN PLACE of their own, the lower Spirit reading).
+EL_SPIRIT_EACH = 60.0
+
+
+def enduring_legacy_banners(build) -> dict[str, dict]:
+    """{Banner skill name: {"aura": the aura magnitudes' more (e.g. -50), "area": the area's, "group": its group}} for
+    each enabled Banner skill Enduring Legacy's hidden support reaches (PoB's supportStats; the 1.0 rules only)."""
+    if not rules10.on():
+        return {}
+    try:
+        rows = build.call("activeSkills", supportStats=[EL_AURA_STAT, EL_AREA_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return {}
+    out: dict[str, dict] = {}
+    for r in rows or []:
+        held = r.get("supportStats") or {}
+        if r.get("disabled") or EL_AURA_STAT not in held or r.get("group") is None:
+            continue
+        out.setdefault(r["name"], {"aura": number(held.get(EL_AURA_STAT)), "area": number(held.get(EL_AREA_STAT)),
+                                   "group": r["group"]})
+    return out
+
+
+def enduring_legacy_for(build, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: each Banner in Enduring Legacy at its "less Aura Magnitudes" (see above); its uptime is the
+    banner box's (conditions.banner_placements: constant)."""
+    from builder.search import models
+    if ENDURING_LEGACY_ENTRY in forbidden:
+        return [], []
+    mods, notes = [], []
+    legacy = enduring_legacy_banners(build)
+    by_group: dict[int, list[str]] = {}
+    for name, got in legacy.items():
+        by_group.setdefault(got["group"], []).append(name)
+    for group, names in sorted(by_group.items()):  # (A67-366 / A67-381: its 60 Spirit a socketed Banner, theirs kept)
+        mods.append({"kind": "SkillData", "skill": ENDURING_LEGACY, "group": group, "key": "spiritReservationFlat",
+                     "value": EL_SPIRIT_EACH * len(names)})
+    for name, got in sorted(legacy.items()):
+        if got["aura"]:
+            mods += models.in_group([models.raw_mod("AuraEffect", "MORE", got["aura"], name,
+                                                    tag=ENDURING_LEGACY_ENTRY)], got["group"], {name})
+        notes.append({"label": f"{name} in Enduring Legacy: constant, at less effect*",
+                      "value": f"up the whole fight, {got['aura']:+g}% more Aura Magnitudes", "entry": ENDURING_LEGACY_ENTRY,
+                      "confidence": "HIGH",
+                      "basis": (f"Enduring Legacy (1.0): applies {name}'s Aura around you constantly, without placing it "
+                                f"(no Glory, no placements), at {abs(got['aura']):g}% less Aura Magnitudes and "
+                                f"{abs(got['area']):g}% less Area (game data; PoB maps neither stat). The area is around "
+                                f"you, so you never leave it; the banner box reads it as up the whole fight. Spirit: "
+                                f"Enduring Legacy reserves {EL_SPIRIT_EACH:g} a socketed Banner (base, before your "
+                                f"Reservation Efficiency) on top of {name}'s own (kept: no text removes it, UNVERIFIED; row: 60 in place of "
+                                f"{name}'s own)"),
+                      "play": (f"Socket {name} in Enduring Legacy: its Aura is always on around you, weaker; no Glory "
+                               f"to build, nothing to place")})
+    return mods, notes
+
+
+def enduring_legacy_any_scale(build, banners) -> float:
+    """(AUDIT98 A67-366, LOW) the "Banners also grant ..." lines' share of their magnitude: 1 when any of the build's
+    `banners` is placed by itself (that one grants it in full while it stands), else the largest Enduring Legacy scale
+    among them (every Banner applied through Enduring Legacy at its less Aura Magnitudes)."""
+    legacy = enduring_legacy_banners(build)
+    names = [b for b in banners or []]
+    if not names or any(b not in legacy for b in names):
+        return 1.0
+    return max(enduring_legacy_scale(build, b, legacy) for b in names)
+
+
+def enduring_legacy_constant(build, name: str, legacy: dict | None = None) -> bool:
+    """True when Banner `name` stands constantly through Enduring Legacy (conditions.banner_placements' reader)."""
+    return name in (legacy if legacy is not None else enduring_legacy_banners(build))
+
+
+def enduring_legacy_scale(build, name: str, legacy: dict | None = None) -> float:
+    """The share of Banner `name`'s aura magnitudes that applies: 1 + Enduring Legacy's "less Aura Magnitudes" / 100 when
+    it's socketed there (0.5 at level 20), else 1. For the hand models that add a Banner's aura lines outside PoB's aura
+    scaling (assumptions' War Banner Attack Speed, MECHC50; Dread Banner's lines, MECHD15): PoB's AuraEffect MORE
+    (enduring_legacy_for) reaches only the aura mods PoB itself builds."""
+    got = (legacy if legacy is not None else enduring_legacy_banners(build)).get(name)
+    return max(0.0, 1.0 + number(got["aura"]) / 100.0) if got else 1.0
+
+
+# ---- R10 GEMR3 (16 Dec 2026): Escalating Totems (1.0 stub support; UNDER) ----
+# 1.0 sup_str.lua SupportEscalatingTotemsPlayer (requires SummonsTotem): constant stats
+# totem_skill_skill_speed_+%_per_second_of_totem_current_lifetime_up_to_cap 5, ..._from_totem_current_lifetime_cap 20,
+# totem_duration_+% 30. gem_stat_descriptions: "Totems created by Supported Skills have 5% increased Skill Speed per second
+# they've existed, up to a maximum of 20%". PoB maps the duration (TotemDuration 16.0 -> 20.8 s on Shockwave Totem, real
+# PoB POE2T29477) but neither ramp stat (checked: vendor SkillStatMap.lua / Modules grep of both ids; the overlay entry has
+# no statMap); no reader of ours (checked: git grep builder / engine and the open lane tips; POE2T29477's screen: Speed and
+# every note unchanged). The stats sit on the SUMMONER's row; the totem's own skills (Shockwave Slam, a Spell Totem's
+# spell) are the group's other rows.
+# Rate from the build: a totem lives L s on average, models.totem_deaths' kept / deaths (its duration, the boss's hits
+# ending it early where TOTEM_BOSS_KILLS reads them, the re-placements when the boss walks out of reach, or the search's
+# chosen re-placement rate: each re-placement restarts the ramp). The ramp's time average over a life of L s:
+#   L <= cap / per: per x L / 2;  else: cap - cap^2 / (2 x per x L)   (20 - 40 / L at 5 / 20).
+# That is for lives all L s long (expiry, or the search's chosen periodic re-placement). Where the boss ends them early, the
+# death model's ends are random (models.totem_placings: rate k, capped at the duration D), and the time average is the
+# renewal one, E[integral of the ramp over a life] / E[life] = integral_0^D ramp(t) e^(-kt) dt / L, k solved from
+# L = (1 - e^(-kD)) / k (escalating_mean_random). Random lives give MORE than fixed ones of the same mean (the long ones
+# spend their time at the cap). PoB's Speed INC with KeywordFlag Totem (its own totem_skill_attack_speed_+% mapping's
+# shape) on the group's totem skills. No lifetime read: a life of the totem's own duration (useRates totemDuration);
+# no duration either: 0, said (AUDIT99 A67-372: before, the cap).
+ESCALATING_ENTRY = "model-gemr3-escalating-totems"
+ESCALATING_PER_STAT = "totem_skill_skill_speed_+%_per_second_of_totem_current_lifetime_up_to_cap"
+ESCALATING_CAP_STAT = "totem_skill_skill_speed_+%_from_totem_current_lifetime_cap"
+
+
+def escalating_mean(per: float, cap: float, life: float | None) -> float:
+    """The time-averaged Skill Speed increase (%) over one totem's life of `life` s (None: lives on: the cap)."""
+    if per <= 0 or cap <= 0:
+        return 0.0
+    if life is None:
+        return cap
+    if life <= 0:
+        return 0.0
+    if life <= cap / per:
+        return per * life / 2.0
+    return cap - cap * cap / (2.0 * per * life)
+
+
+def escalating_mean_random(per: float, cap: float, life: float, duration: float) -> float:
+    """escalating_mean for lives ending at random (rate k) or at `duration`, whichever first, with mean `life` (the
+    death model's totem_placings reading); a life at the duration itself: the fixed-life mean."""
+    if per <= 0 or cap <= 0 or life <= 0:
+        return 0.0
+    if duration <= 0 or life >= duration * (1.0 - 1e-6):
+        return escalating_mean(per, cap, life)
+    lo, hi = 1e-9, 1e4  # (L(k) = (1 - e^(-kD)) / k falls from D to 0 as k grows)
+    for _ in range(200):
+        k = (lo * hi) ** 0.5
+        if (1.0 - math.exp(-k * duration)) / k > life:
+            lo = k
+        else:
+            hi = k
+    k = (lo * hi) ** 0.5
+    mean = (1.0 - math.exp(-k * duration)) / k
+    t1 = min(cap / per, duration)
+    ramp = per * (1.0 - math.exp(-k * t1) * (1.0 + k * t1)) / (k * k)
+    flat = cap * (math.exp(-k * t1) - math.exp(-k * duration)) / k if duration > t1 else 0.0
+    return min(cap, (ramp + flat) / mean)
+
+
+def escalating_totems_for(build, deaths_of, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: Escalating Totems' Skill Speed ramp on each supported totem skill's totems (see above).
+    `deaths_of(out)` runs assumptions.totem_deaths with that out dict (its "lives": {summoner: mean lifetime s})."""
+    from builder.search import models
+    if not rules10.on() or ESCALATING_ENTRY in forbidden:
+        return [], []
+    try:
+        rows = build.call("activeSkills", supportStats=[ESCALATING_PER_STAT, ESCALATING_CAP_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return [], []
+    held = [r for r in rows or [] if not r.get("disabled") and r.get("group") is not None
+            and number((r.get("supportStats") or {}).get(ESCALATING_PER_STAT)) > 0]
+    if not held:
+        return [], []
+    out: dict = {}
+    try:
+        got = deaths_of(out)
+        deaths_how = str(got[1]) if isinstance(got, tuple) and len(got) > 1 else ""
+    except Exception:  # (no death model reading: lives unknown, the cap below, said)
+        out, deaths_how = {}, ""
+    lives = out.get("lives") or {}
+    mods, notes = [], []
+    for r in held:
+        group, summoner = r["group"], r["name"]
+        stats = r.get("supportStats") or {}
+        per, cap = number(stats.get(ESCALATING_PER_STAT)), number(stats.get(ESCALATING_CAP_STAT))
+        life = lives.get(summoner)
+        at = deaths_how.find(f"{summoner}: ")
+        part = deaths_how[at + len(summoner) + 2:].split(" (RESEARCH31")[0][:400] if at >= 0 else ""
+        lasts = number(((out.get("rows") or {}).get(summoner) or {}).get("totemDuration"))
+        periodic = "chosen rate" in part  # (the search's periodic re-placement: fixed lives)
+        if life is None:  # (AUDIT99 A67-372: no lifetime read: a life of its own duration, else 0; never the cap)
+            own = next((number(x.get("totemDuration")) for x in (out.get("rows") or {}).values()
+                        if x.get("name") == summoner), 0.0) or lasts
+            value = escalating_mean(per, cap, own) if own > 0 else 0.0
+        else:
+            value = (escalating_mean(per, cap, life) if periodic
+                     else escalating_mean_random(per, cap, life, lasts))
+        totem_skills = sorted({x["name"] for x in rows or [] if x.get("group") == group and not x.get("disabled")
+                               and x["name"] != summoner})
+        if value > 0:
+            for name in totem_skills:
+                mods += models.in_group([models.raw_mod("Speed", "INC", value, name, tag=ESCALATING_ENTRY,
+                                                        keywords=["Totem"])], group, {name})
+        life_how = (f"its totems live {life:.2f} s on average (totem_deaths: kept up / re-placed a second"
+                    + (f": {part}" if part else "") + ")"
+                    if life is not None else
+                    (f"no totem lifetime read from the death model: each taken to live its {own:.2f} s duration"
+                     if own > 0 else "no totem lifetime or duration read: 0 (no source)"))
+        notes.append({"label": f"{summoner}: Escalating Totems' Skill Speed over each totem's life*",
+                      "value": f"+{value:.1f}% Skill Speed on average" + (f" ({', '.join(totem_skills)})" if totem_skills
+                                                                         else ": no totem skill in its group"),
+                      "entry": ESCALATING_ENTRY, "confidence": "MEDIUM",
+                      "basis": (f"Escalating Totems (1.0): +{per:g}% Skill Speed a second a totem has existed, up to "
+                                f"{cap:g}% (game data; PoB maps its Totem Duration, not this); {life_how}; the ramp "
+                                f"averaged over the fight's lives ("
+                                + ("each as long as that" if life is None or periodic or life >= lasts * (1 - 1e-6) else
+                                   f"ending at random or at its {lasts:.2f} s duration, as the death model reads them; "
+                                   f"lives all {life:.2f} s long: +{escalating_mean(per, cap, life):.1f}%")
+                                + ")"),
+                      "play": (f"Escalating Totems: let {summoner}'s totems stand; every re-placement restarts their "
+                               f"ramp to +{cap:g}%")})
+    return mods, notes
+
+
+# ---- R10 GEMR3 (16 Dec 2026): Font of Anger (1.0 stub support; UNDER, minion builds) ----
+# 1.0 sup_str.lua SupportFontofAngerPlayer (requires SummonsTotem; excludes Minion AND Persistent): constant stats
+# allies_in_font_of_anger_radius_non_skill_base_all_damage_%_to_gain_as_fire_with_attacks 15, font_of_anger_radius 40.
+# gem_stat_descriptions: "Totems created by Supported Skills create an Anger Font with a radius of {1} metres / Allies in
+# Anger Fonts Gain {0}% of Damage as extra Fire Damage with Attacks" (4 m). KeywordPopups (1.0) Allies: "Your allies include
+# other players, Minions, and any other entity that fights alongside you and has its own stats. You do not count as your
+# own Ally." So it reaches your MINIONS only (MECHB111's reading for Font of Blood, the same family). PoB maps neither stat
+# (checked: vendor SkillStatMap.lua / Modules grep; the overlay entry has no statMap); no reader of ours (checked: git grep
+# builder / engine / the open lane tips: font_of_anger nowhere; the Font of Blood / Mana readers read their own stats).
+# Model (MECHB111's placement, one reader): the supported totem dropped at the boss (MEDIUM-LOW, as Font of Blood: a player
+# who takes it drops the totem where the minions fight), the Font up while it stands (a totem the boss destroys is re-placed
+# at once in the death model: up the whole fight); a minion copy is in the Font when models.in_font says so (melee minions
+# at their attack range, ranged ones apart less their pack offset; a copy without a row read: at the boss). Each such copy:
+# "Minions Gain 15% of Damage as Extra Fire Damage with Attacks" on its own group (PoB's own line parse; a minion's spells
+# untouched). Not counted: other players (none in the tool's fight).
+FONT_OF_ANGER = "Font of Anger"
+FONT_OF_ANGER_ENTRY = "model-gemr3-font-of-anger"
+FONT_OF_ANGER_STAT = "allies_in_font_of_anger_radius_non_skill_base_all_damage_%_to_gain_as_fire_with_attacks"
+FONT_OF_ANGER_RADIUS_STAT = "font_of_anger_radius"
+FONT_OF_ANGER_LINE = "Minions Gain 1% of Damage as Extra Fire Damage with Attacks"
+
+
+def font_of_anger_for(build, found, minion_rows, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: Font of Anger's extra Fire for the minion copies standing in its Font at the boss (see above).
+    `found`: the build's enabled skills (models.Skill); `minion_rows()`: Assumptions.minion_rows' table (or {})."""
+    from builder.search import models
+    if not rules10.on() or FONT_OF_ANGER_ENTRY in forbidden:
+        return [], []
+    try:
+        rows = build.call("activeSkills", supportStats=[FONT_OF_ANGER_STAT, FONT_OF_ANGER_RADIUS_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return [], []
+    fonts = [(r["name"], number((r.get("supportStats") or {}).get(FONT_OF_ANGER_STAT)),
+              number((r.get("supportStats") or {}).get(FONT_OF_ANGER_RADIUS_STAT)) / 10)
+             for r in rows or [] if not r.get("disabled") and number((r.get("supportStats") or {}).get(FONT_OF_ANGER_STAT)) > 0]
+    if not fonts:
+        return [], []
+    totem, pct, radius = max(fonts, key=lambda f: (f[1], f[2]))
+    radius = radius or 4.0
+    copies = sorted({(s.name, s.group) for s in found or [] if getattr(s, "summon", None) and s.group is not None},
+                    key=lambda c: (c[0], c[1]))
+    label = f"{totem}: Font of Anger's extra Fire for your minions*"
+    if not copies:
+        return [], [{"label": label, "value": "0 (no minion)", "entry": FONT_OF_ANGER_ENTRY, "confidence": "HIGH",
+                     "basis": ("Font of Anger (1.0) grants its Fire to Allies in its Font, and you are not your own Ally "
+                               "(KeywordPopups Allies): the build has no minion, so nothing")}]
+    try:
+        config = build.call("getConfig") or {}
+        config = config.get("input", config) if isinstance(config, dict) else {}
+        player = number(config.get("enemyDistance")) / 10
+    except Exception:
+        player = 0.0
+    apart = player if player > 0 else models.MINION_STANDOFF / 10
+    try:
+        table = minion_rows() or {}
+    except Exception:
+        table = {}
+    from builder.search.assumptions import copy_row
+    mods, inside, outside = [], [], []
+    for name, group in copies:
+        row = copy_row(table, (name, group))
+        place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+        if not models.in_font(place, name, apart, radius):
+            outside.append(name)
+            continue
+        inside.append(name)
+        mods += models.in_group([models.line(FONT_OF_ANGER_LINE, pct, skill=name, tag=FONT_OF_ANGER_ENTRY)], group, {name})
+    return mods, [{"label": label,
+                   "value": (f"+{pct:g}% of Damage as extra Fire with Attacks: {', '.join(sorted(set(inside)))}"
+                             if inside else "0 (no minion stands in its Font)"),
+                   "entry": FONT_OF_ANGER_ENTRY, "confidence": "MEDIUM-LOW",
+                   "basis": (f"Font of Anger (1.0): Allies in its {radius:g} m Font gain {pct:g}% of Damage as extra Fire "
+                             f"with Attacks; you are not your own Ally (KeywordPopups), so your minions only (UNVERIFIED for totems: totems are allied "
+                             f"constructs, so an attack totem in the Font may gain it too, not counted). The totem "
+                             f"dropped at the boss (as Font of Blood, MEDIUM-LOW), up while it stands (re-placed at once); "
+                             f"in its Font: {', '.join(sorted(set(inside))) or 'none'}"
+                             + (f"; outside it (ranged, apart from the boss): {', '.join(sorted(set(outside)))}"
+                                if outside else "") + "; PoB maps neither stat"),
+                   "play": f"Font of Anger: drop {totem} where your minions fight the boss"}]
+
+
+
+# ---- R10 GEMR3 (16 Dec 2026): Growing Storm (1.0 stub support; UNDER or OVER by reader) ----
+# 1.0 sup_int.lua SupportGrowingStormsPlayer (requires Area AND Storm): skill_area_of_effect_+%_per_second_of_storm_
+# current_lifetime_up_to_cap 10, ..._from_storm_current_lifetime_cap 100: "Supported Storm Skills gain 10% increased area
+# of effect per second, up to 100%" (gem_stat_descriptions). PoB maps neither stat (checked: vendor SkillStatMap.lua /
+# Modules grep of both ids; the overlay entry has no statMap); no reader of ours (checked: git grep builder / engine / lane
+# tips for growing / storm_current_lifetime: none). A storm's area moves numbers only where a reader ties its hits to its
+# radius; those readers (by meaning: every bosses.stay_share / firestorm_landing user over a storm's radius):
+#   - the placed-area rule (assumptions' PLACED_SKILLS loop: Tornado, Thunderstorm as a main): the boss STAYS in a larger
+#     area longer: the life's mean area (growing_storm_scale "mean");
+#   - Firestorm's main model (models.firestorm_infusion_model, GEM50): its bolts land evenly over its disc, so the same
+#     bolts over a larger disc hit the boss less, while each bolt's own impact area grows too (both radii scaled: "increased
+#     area" reaches every area of the skill): the life's harmonic mean area ("harmonic", the lower reading for that reader,
+#     which also reads the stay from the same radius);
+#   - NOT read (a GAP, said): conditions.lingering_hits (a SIDE storm's hits on the boss's ailment bars), storm_stay
+#     (Tempest Caller's Elemental Storm: not a Storm-type skill, so not supported).
+# "Increased" adds to the skill's other increases: the area factor at t s is (M + a(t) / 100) / M, M PoB's AreaOfEffectMod
+# for the main skill (its increases and mores together: taking it all as increases is the lower reading), 1 for a side
+# group. a(t) = min(per x t, cap) over the storm's life (its Duration, or the time between your uses if shorter); the radius
+# x sqrt(the factor).
+GROWING_STORM_ENTRY = "model-gemr3-growing-storm"
+GROWING_PER_STAT = "skill_area_of_effect_+%_per_second_of_storm_current_lifetime_up_to_cap"
+GROWING_CAP_STAT = "skill_area_of_effect_+%_from_storm_current_lifetime_cap"
+
+
+def growing_storm_stats(build, group: int | None) -> tuple[float, float] | None:
+    """(per second %, cap %) of the Growing Storm supporting socket group `group`, None without one (1.0 rules only)."""
+    if group is None or not rules10.on():
+        return None
+    try:
+        rows = build.call("activeSkills", supportStats=[GROWING_PER_STAT, GROWING_CAP_STAT])
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return None
+    for r in rows or []:
+        held = r.get("supportStats") or {}
+        if r.get("group") == group and not r.get("disabled") and number(held.get(GROWING_PER_STAT)) > 0:
+            return number(held.get(GROWING_PER_STAT)), number(held.get(GROWING_CAP_STAT))
+    return None
+
+
+def growing_storm_scale(per: float, cap: float, life: float, kind: str = "mean", area_mod: float = 1.0) -> float:
+    """The RADIUS multiplier for a storm living `life` s under Growing Storm (see above): sqrt of the life's mean area
+    factor ("mean": a stay reader) or its harmonic mean ("harmonic": an even-landing reader); `area_mod` PoB's
+    AreaOfEffectMod (the base the increases add to)."""
+    if per <= 0 or cap <= 0 or life <= 0:
+        return 1.0
+    m = max(number(area_mod), 1.0) * 100.0  # (the other increases, in %, plus 100)
+    t1 = cap / per
+    if kind == "mean":
+        return math.sqrt(1.0 + escalating_mean(per, cap, life) / m)
+    ramp = min(life, t1)
+    inverse = (m / per) * math.log(1.0 + per * ramp / m) + max(life - t1, 0.0) / (1.0 + cap / m)
+    return math.sqrt(life / inverse) if inverse > 0 else 1.0
+
+
+def growing_storm_note(name: str, per: float, cap: float, life: float, scale: float, kind: str) -> dict:
+    """The play note for a Growing Storm reader (one per reader that applied it)."""
+    return {"label": f"{name}: Growing Storm's area over each storm's life*",
+            "value": f"radius x{scale:.3f} ({'its mean' if kind == 'mean' else 'its harmonic mean'} area)",
+            "entry": GROWING_STORM_ENTRY, "confidence": "MEDIUM-LOW",
+            "basis": (f"Growing Storm (1.0): +{per:g}% increased area a second, up to {cap:g}% (game data; PoB maps "
+                      f"neither stat); each storm lives {life:.2f} s: "
+                      + ("the boss stays in the larger area longer (the life's mean area)" if kind == "mean" else
+                         "its bolts land evenly over a larger disc, so fewer on the boss (the life's harmonic mean area, "
+                         "the lower reading here)")
+                      + "; the other increases from PoB's AreaOfEffectMod (the main) or none (a side group)"),
+            "play": f"Growing Storm: let each {name} grow; recasting early resets its area"}
+
+
+# (R10 GEMR4, 16 Dec; PARSE6's FOR GEM: an UNDERCOUNT) Fangs of Agnar (1.0, granted by the unique Agnar: Gems.lua
+# SkillGemFangsOfAgnar, act_str.lua FangsOfAgnarDividePlayer): "Swing your Sword once to each side, creating two walls of
+# fang-like Ice Crystals before you. Then coat your blade in ice before Slamming it down, dealing damage and destroying
+# Crystals in the area." Three damaging sets (game data, checked against poe2db /us/Fangs_of_Agnar 16 Dec): Slam 612% at
+# 20 ("Impact radius is 5 metres", "Hits destroy Ice Crystals", 70% Physical to Cold), Crystal 102% ("Explosion radius
+# is 5 metres", "Wall is 8 metres long", 5 s, secondary radius 2 m undescribed, 100% to Cold), Swing 234% ("Radius is
+# 2.5 metres", 50% to Cold). PoB scores one set a use (POE2T29498: Slam 202.9 / Crystal 34.8 / Swing 100.2 DPS); none of
+# our multi-set or Ice Crystal readers names it (checked: git grep Agnar / FangsOfAgnar over builder, engine, ledger and
+# every lane branch: parse-3's parse5_lines reads Agnar's weapon lines only; MULTI_SET_SKILLS, CRYSTAL_WALLS and
+# ICE_CRYSTAL_SETS don't list it, so nothing else counts its crystals).
+# One use = the Slam + both Swings + one Crystal explosion per crystal the Slam destroys within reach of the boss.
+# - Both Swings on the boss (MEDIUM-LOW: a sweep to each side of a target in front; row: one swing).
+# - The crystals: 2 walls of wall length (8 m x (1 + wall_maximum_length_+%)) / models.CRYSTAL_SPACING (0.8 m, GEM75's)
+#   crystals. Where the walls stand is not in the data (LOW, RE-CHECK at 1.0, r10/recheck/GEMR4.md): taken as each wall
+#   running out from the player at 45 degrees off the facing ("to each side", "before you"), the Slam landing on the boss
+#   FANGS_STANDOFF m + the boss's hit radius ahead. A crystal counts when it is inside the Slam's radius (destroyed) and
+#   its explosion (the Crystal set's radius, PoB's, + the boss's hit radius) reaches the boss. At base: 8 of 10 a wall.
+#   Rows: the 2 m secondary radius as the explosion (the lower), every crystal (the walls through the Slam: the upper).
+FANGS_OF_AGNAR = "Fangs of Agnar"
+FANGS_ENTRY = "model-gemr4-fangs-of-agnar"
+FANGS_SETS = ("Slam", "Crystal", "Swing")
+FANGS_WALL_M = 8.0  # (wall_maximum_length 80, a constant stat on all three sets: game data, poe2db "Wall is 8 metres long")
+FANGS_WALLS = 2
+FANGS_SWINGS = 2
+FANGS_WALL_ANGLE = 45.0  # (degrees off the facing: LOW, see above)
+FANGS_STANDOFF = 1.6  # (m: the player's distance to the boss's edge, a Two Hand Sword's base Range 16 read as 1.6 m: LOW)
+FANGS_SECONDARY_M = 2.0  # (active_skill_base_secondary_area_of_effect_radius 20 on the Crystal set; undescribed)
+
+
+def fangs_crystals(per_wall: float, slam_r: float, reach: float, centre: float, angle: float = FANGS_WALL_ANGLE,
+                   spacing: float | None = None) -> int:
+    """Crystals of ONE wall of `per_wall` crystals (from the player, at `angle` degrees off the facing, one each
+    `spacing` m) inside the Slam's radius `slam_r` around the boss `centre` m ahead and within `reach` m of him."""
+    from builder.search import models
+    spacing = spacing or models.CRYSTAL_SPACING
+    a = math.radians(angle)
+    got = 0
+    for k in range(int(max(number(per_wall), 0.0) + 1e-9)):
+        s = (k + 0.5) * spacing
+        dist = math.hypot(s * math.cos(a) - centre, s * math.sin(a))
+        if dist <= slam_r and dist <= reach:
+            got += 1
+    return got
+
+
+def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict], wall_pct: float = 0.0,
+                         boss_r: float = 0.0, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(see above) One Fangs of Agnar use's sets on the boss: a DPS MORE of (Slam + 2 Swings + N Crystals) over the
+    scored set's DPS (`sets`: the bridge's setRates for its group), N + 3 hits a use for the hit readers."""
+    from builder.search import models
+    if main != FANGS_OF_AGNAR or not rules10.on() or FANGS_ENTRY in forbidden:
+        return [], []
+    by = {s.get("label"): s for s in sets or []}
+    dps = {k: number((by.get(k) or {}).get("TotalDPS")) for k in FANGS_SETS}
+    if scored not in FANGS_SETS or dps.get(scored, 0) <= 0 or any(v <= 0 for v in dps.values()):
+        return [], []
+    slam_r = number(by["Slam"].get("AreaOfEffectRadius")) / 10 or 5.0
+    blast_r = number(by["Crystal"].get("AreaOfEffectRadius")) / 10 or 5.0
+    boss_r = max(number(boss_r), 0.0)
+    per = FANGS_WALL_M * max(0.0, 1.0 + number(wall_pct) / 100.0) / models.CRYSTAL_SPACING
+    centre = FANGS_STANDOFF + boss_r
+    n = FANGS_WALLS * fangs_crystals(per, slam_r, blast_r + boss_r, centre)
+    low = FANGS_WALLS * fangs_crystals(per, slam_r, FANGS_SECONDARY_M + boss_r, centre)
+    high = FANGS_WALLS * int(per + 1e-9)
+    total = lambda swings, crystals: dps["Slam"] + swings * dps["Swing"] + crystals * dps["Crystal"]
+    more = total(FANGS_SWINGS, n) / dps[scored]
+    row = lambda swings, crystals: f"x{total(swings, crystals) / dps[scored]:.3f}"
+    mod = models.with_per_use(models.raw_mod("DPS", "MORE", 100 * (more - 1), main, tag=FANGS_ENTRY),
+                              1 + FANGS_SWINGS + n)
+    return [mod], [{
+        "label": f"{main}: one use performs its Slam, both Swings and the Ice Crystals' explosions*",
+        "value": f"x{more:.3f} ({n} crystal explosions on the boss a use)", "entry": FANGS_ENTRY,
+        "confidence": "LOW (the walls' placement; the sets' damage is PoB's own, per set)",
+        "basis": (f"PoB scores the {scored} alone ({dps[scored]:,.0f} DPS); a use does the Slam ({dps['Slam']:,.0f}), "
+                  f"{FANGS_SWINGS} Swings ({dps['Swing']:,.0f} each) and destroys the crystals of its {FANGS_WALLS} "
+                  f"walls of ~{per:.1f} (8 m x wall length {number(wall_pct):+g}%, one each "
+                  f"{models.CRYSTAL_SPACING:g} m) inside its {slam_r:.1f} m Slam, each exploding "
+                  f"({dps['Crystal']:,.0f} each, {blast_r:.1f} m + the boss's {boss_r:g} m): {n} on the boss, the walls "
+                  f"taken at {FANGS_WALL_ANGLE:g} degrees off your facing with the boss {centre:.1f} m ahead (LOW: the "
+                  f"game data doesn't place them; RE-CHECK at 1.0). Rows: the 2 m secondary radius as the explosion "
+                  f"({low} crystals) {row(FANGS_SWINGS, low)}; every crystal ({high}) {row(FANGS_SWINGS, high)}; one "
+                  f"Swing on the boss {row(1, n)}"),
+        "play": f"Fight {main} at melee range: both Swings, then the Slam on the boss to shatter the walls beside him"}]
+
+
+# (R10 GEMR4, 16 Dec; stub_damage_unread_10.tsv's next row: an UNDERCOUNT) Lundara's Gale (1.0 sup_int.lua
+# SupportLundarasGalePlayer, requires Storm): "Supports Storm Skills, causing them to Trigger Gale repeatedly for their
+# duration, firing twisters that deal spell damage and gain extra damage from Elemental Ground Surfaces";
+# support_lundaras_gale_base_repeat_interval_ms 2500 and ..._cooldown_recovery_modifiers_also_apply_to_repeat_interval.
+# Gale (act_int.lua TriggeredLundarasGalePlayer): 5 twisters (base_number_of_projectiles) novaed from the storm over
+# 2.2 s, each 2 s (base_skill_effect_duration), 0.5 m, hitting a target once each 0.66 s (twister_hit_interval_ms 660).
+# PoB gives Gale no trigger rate (POE2T31001: Firestorm + the support, Gale's useRates speed 0, TotalDPS 0), so the
+# support only cost Firestorm (27.35 -> 19.59 DPS) and was never worth it. Readers searched first: none (git grep
+# lundara / Gale / repeat_interval over builder, engine, ledger and the lane tips: recovery.twister_hits is Twister's own,
+# models.repeat_interval_model Tempest Bell's).
+# Model, per storm group the score counts (the main; a Full DPS group while the score reads it):
+# - each storm lives T = min(its Duration (PoB's), LIMIT / its uses a second) (a recast past its Limit replaces it;
+#   LG_LIMIT 1 is every storm's base limit (firestorm_max_number_of_storms 1, number_of_tornados_allowed 1, Thunderstorm's
+#   Limit 1); a limit-raising modifier isn't read: an UNDERCOUNT, said);
+# - it triggers a Gale each I = 2.5 s / Cooldown Recovery (the main's PoB value; a side group's not read: 1, the lower),
+#   the first ONE INTERVAL after it appears (MEDIUM-LOW, the usual "every N seconds" timing; RE-CHECK at 1.0; row: the
+#   first at once, one more a storm): floor(T / I) a storm, Gales a second = uses x floor(T / I). A storm recast faster
+#   than I triggers none: the play row says how often to recast instead;
+# - hits on the boss a Gale: recovery.twister_hits' reading at Gale's own numbers (one hit, plus the roaming twisters'
+#   passes through the boss over their life at the 0.66 s interval, x the boss's stay in their roam space; LOW, rows:
+#   every twister's launch on the boss, x5);
+# - each hit Gale's PoB average hit x its hit chance. Not counted: its 50% extra damage of a matching Elemental Ground
+#   ("twister_gain_%_elemental_damage_of_corresponding_type", Condition TwisterFire / Cold / Lightning, no box of ours
+#   sets it: an UNDERCOUNT for a build that makes Ground, said in the note).
+LUNDARAS_GALE = "Lundara's Gale"
+GALE_SKILL = "Gale"
+LG_ENTRY = "model-gemr4-lundaras-gale"
+LG_INTERVAL = 2.5  # (support_lundaras_gale_base_repeat_interval_ms 2500)
+LG_HIT_INTERVAL = 0.66  # (twister_hit_interval_ms 660)
+LG_LIMIT = 1.0
+LG_TWISTERS, LG_DURATION, LG_RADIUS = 5.0, 2.0, 0.5  # (game data: the base values when PoB gives none)
+
+
+def gale_hits(count: float, duration: float, radius: float, boss_r: float, stay: float = 1.0) -> tuple[float, float]:
+    """(hits on the boss a Gale: the headline, the every-launch row) for `count` twisters of `duration` s and `radius` m
+    (recovery.twister_hits' reading at Gale's 0.66 s interval, `stay` the boss's share in their roam space)."""
+    from builder.search import recovery
+    count, duration = max(number(count), 1.0), max(number(duration), 0.0)
+    k = math.floor(duration / LG_HIT_INTERVAL + 1e-9) + 1
+    rho = max(number(radius), 0.0) + max(number(boss_r), 0.0)
+    area = math.pi * recovery.TWISTER_ROAM ** 2
+    still = 1 + (k - 1) * (1 - math.exp(-count * 2 * rho * recovery.TWISTER_SPEED * LG_HIT_INTERVAL / area))
+    return 1 + (still - 1) * min(max(number(stay), 0.0), 1.0), count
+
+
+def lundaras_gale_model(storm: str, uses: float, duration: float, recovery: float, hit: float, hits: float,
+                        every_launch: float, limit: float = LG_LIMIT, pob: float = 0.0) -> tuple[float, dict | None]:
+    """(added DPS, note) for one storm group's Gales (see above)."""
+    uses, duration, hit = max(number(uses), 0.0), max(number(duration), 0.0), max(number(hit), 0.0)
+    if uses <= 0 or duration <= 0:
+        return 0.0, None
+    life = min(duration, max(number(limit), 1.0) / uses)
+    interval = LG_INTERVAL / max(number(recovery), 0.1)
+    per = math.floor(life / interval + 1e-9)
+    dps = uses * per * hits * hit
+    row = lambda p, h: uses * p * h * hit
+    let_live = math.floor(duration / interval + 1e-9) / duration * hits * hit  # (recast each Duration: its Gales only)
+    took = f"PoB rates Gale at {pob:,.1f} DPS, taken out. " if pob > 0 else ""
+    return dps, {
+        "label": f"{LUNDARAS_GALE}: Gales from your {storm}*", "value": f"{dps:,.1f} DPS",
+        "entry": LG_ENTRY, "confidence": "LOW (the first Gale's timing; the twisters' hits on the boss)",
+        "entry_cut": {GALE_SKILL: pob} if pob > 0 else {},
+        "basis": (took + f"Each {storm} lives {life:.2f} s (its {duration:.2f} s Duration, or replaced at its Limit "
+                  f"{max(number(limit), 1.0):g} by your {uses:.3f} casts a second) and triggers a Gale each {interval:.2f} s "
+                  f"(2.5 s / Cooldown Recovery x{max(number(recovery), 0.1):.2f}), the first one interval in: {per} a "
+                  f"storm; {hits:.2f} twister hits on the boss a Gale (5 twisters at a 0.66 s hit interval, "
+                  f"recovery.twister_hits' reading) at {hit:,.1f} each (PoB's). Rows: the first Gale at once "
+                  f"{row(per + 1, hits):,.1f} DPS; every twister's launch on the boss ({every_launch:g} a Gale) "
+                  f"{row(per, every_launch):,.1f} DPS. Not counted: its 50% extra damage of a matching Elemental "
+                  f"Ground (no box of ours sets it: an UNDERCOUNT for a build making Ground); a Limit-raising "
+                  f"modifier (not read)"),
+        "play": (f"Let each {storm} live: a Gale comes every {interval:.2f} s while it lasts ({per} a storm at your "
+                 f"recast rate; recasting only as it ends: {let_live:,.1f} DPS of Gales)")}
+
+
+def lundaras_gale(build, main, stats, cut=None) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Lundara's Gale in each enabled group the score counts (the main; a Full DPS group while
+    the score reads it): lundaras_gale_model at the storm's own uses, Duration and PoB's Gale hit."""
+    from builder.search import assumptions as asm, bosses, conditions as conditions_mod, models, recovery
+    if not rules10.on():
+        return 0.0, []
+    full = bool(getattr(build.objective, "full", False))
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group else None
+    boss_name = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    boss_r = bosses.hit_radius({"_boss": boss_name})[0]
+    total, notes = 0.0, []
+    for group in build.groups():
+        if not group.get("enabled"):
+            continue
+        gems = {x.get("name") for x in group.get("gems") or [] if x.get("enabled", True)}
+        skills = group.get("skills") or []
+        n = next((i for i, x in enumerate(skills, 1) if x.get("name") == GALE_SKILL), 0)
+        src = next((i for i, x in enumerate(skills, 1) if x.get("name") != GALE_SKILL and not x.get("disabled")), 0)
+        if LUNDARAS_GALE not in gems or not n or not src:
+            continue
+        in_full = bool(group.get("fullDPS"))
+        grow = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+        pob = number(grow.get("TotalDPS")) if in_full else 0.0
+        if pob > 0 and cut is not None:
+            cut({GALE_SKILL: pob})
+        own_main = group["index"] == main_index
+        if not own_main and not (in_full and full):
+            continue
+        storm = skills[src - 1]["name"]
+        srow = next(iter(build.call("useRates", indices=[group["index"]], actives=[src])["rates"]), None) or {}
+        if own_main:
+            uses = number(stats.get("Speed")) * asm.main_use_cut(build)
+            rec = (number(getattr(main, "cooldown_recovery", 1.0)) or 1.0) if main is not None else 1.0
+        else:
+            uses, _, _ = conditions_mod.skill_use_rate({**srow, "repeats": 1}, models.press_choices(build))
+            rec = 1.0
+        gsets = build.call("setRates", index=group["index"], active=n).get("sets") or [{}]
+        gs = gsets[0] if gsets else {}
+        count = number(gs.get("ProjectileCount")) or LG_TWISTERS
+        life = number(gs.get("Duration")) or number(grow.get("duration")) or LG_DURATION
+        radius = number(gs.get("AreaOfEffectRadius")) / 10 or LG_RADIUS
+        stay, _, _ = recovery.twister_stay({"_boss": boss_name}, life)
+        hits, launch = gale_hits(count, life, radius, boss_r, stay)
+        hit = number(grow.get("AverageHit")) * (number(grow.get("HitChance")) or 100.0) / 100.0
+        dps, note = lundaras_gale_model(storm, uses, number(srow.get("duration")), rec, hit, hits, launch, pob=pob)
+        if note is not None:
+            note.pop("entry_cut", None)  # (cut above)
+            total, notes = total + dps, notes + [note]
+    return total, notes
+
+
+# (R10 GEMR4, 16 Dec; stub_damage_unread_10.tsv's next row) Resilient Shades I / II (1.0 sup_int.lua
+# SupportResilientShadesPlayer / ...Two, requires CreatesShades): support_shade_maximum_life_+%_final 50 (both), II also
+# support_shade_all_elemental_resistance_% 30. PoB maps neither (no SkillStatMap entry: checked, the overlay's sup_int.lua
+# rows carry no statMap); no reader of ours (checked: git grep shade_maximum_life / Resilient Shades over builder,
+# engine and the 40 newest branches). Where a Shade's Life moves the score: Perfect Crime's soak (preview.infiltrator
+# .perfect_crime_soak: Shades die after ceil(Life / 20% of a landing Hit) Hits, so fewer Shades at an Ambush). There the
+# Life takes x(1 + 0.5 x the share of the build's Shade-making groups that carry the support) (each group's Shades alike:
+# the share by groups, not by Shades made, LOW). Not counted (said): II's +30% Elemental Resistances (the soak is the Hit
+# "after your mitigation" taken from the Shade's Life, so the Shade's own resistances are not read: UNVERIFIED); Void
+# Illusion's Shades, read as destroyed by any boss use (models.copies_destroyed), where Life isn't read.
+RESILIENT_SHADES = {"Resilient Shades I": 50.0, "Resilient Shades II": 50.0}  # (support_shade_maximum_life_+%_final)
+SHADE_MAKER_TYPE = "CreatesShades"
+
+
+def resilient_shades_life(build) -> tuple[float, str]:
+    """(the Shades' Life multiplier, how): 1 + more x the share of enabled Shade-making groups (a skill of type
+    CreatesShades, ctx.gems / any_gems) whose gems hold Resilient Shades I / II (see above)."""
+    if not rules10.on():
+        return 1.0, ""
+    ctx = getattr(build, "ctx", None)
+    gems_of = lambda n: (getattr(ctx, "gems", None) or {}).get(n) or (getattr(ctx, "any_gems", None) or {}).get(n) or {}
+    try:
+        groups = [g for g in build.groups() if g.get("enabled")]
+    except Exception:  # (a stand-in build in a unit test)
+        return 1.0, ""
+    makers, held = 0, []
+    for g in groups:
+        names = {x.get("name") for x in g.get("skills") or [] if not x.get("disabled")}
+        if not any(SHADE_MAKER_TYPE in (gems_of(n).get("skillTypes") or []) for n in names):
+            continue
+        makers += 1
+        got = [RESILIENT_SHADES[x["name"]] for x in g.get("gems") or []
+               if x.get("name") in RESILIENT_SHADES and x.get("enabled", True)]
+        if got:
+            held.append(max(got))
+    if not makers or not held:
+        return 1.0, ""
+    factor = 1.0 + sum(held) / 100.0 / makers
+    return factor, (f"x{factor:.2f} from Resilient Shades ({len(held)} of {makers} Shade-making group(s); 50% more "
+                    f"Life on their Shades, the share by groups: LOW)")
+
+
+# (R10 GEMR5, 16 Dec; stub_damage_unread_10.tsv row 34) See Red (1.0 sup_str.lua SupportSeeRedPlayer, Attack + Hit):
+# "Bleeding inflicted with Supported Skills lasts significantly longer, but targets you inflict Bleeding onto with
+# Supported Skills will move and Attack faster": base_bleed_duration_+% 50 (PoB maps it), bleeding_monsters_attack_speed_+%
+# 15 and bleeding_monsters_movement_velocity_+% 15 (PoB maps neither: the overlay's row carries no statMap, and no
+# SkillStatMap entry holds bleeding_monsters; no reader of ours: checked git grep bleeding_monsters / SeeRed / See Red
+# over builder, engine, ledger and the lane tips mech-r1 gem-10 items-17 pbexport-8 roles-1 parse-3 fixup-2 main). So
+# the support's +50% Bleed duration was counted and its drawback was not (an OVERCOUNT of the support).
+# Model: the boss attacks 15% faster while it Bleeds from a supported skill. PoB times the boss's hits by enemySkillTime =
+# 0.7 s / (1 + the enemy's Speed INC) (CalcDefence 3427-3429), which every "boss hit" model reads; a 15% faster attack
+# rate on the boss's attacks only, for the share of the fight it Bleeds from a supported skill, raises its hit rate by
+# 15% x its attack share x that Bleeding share (rate-weighted; exact as a mean rate): one enemy Speed INC of that size.
+# - Attack share: pobafix4.ATTACK_SHARE's first column (RESEARCH9's skill mix, LOW as a share of hits); a boss with no
+#   row (the worst-case pinnacle) the highest share of the table (a drawback at its worst, pobafix4's rule).
+# - Bleeding share: the main skill's own Bleeds where its group holds See Red (conditions.ailment_uptime on
+#   assumptions.snap_stats: its hits at its share of the fight); a side group holding it: its uses a second x HitChance,
+#   each taken to Bleed where PoB gives the group Bleed DPS (its chance per hit isn't published by the bridge: the upper
+#   reading, LOW), at 5 s x 1.5 (See Red's own +50%; the group's other duration lines not read). Sources independent.
+# Not counted (said): the boss moving 15% faster (no reader of the boss's movement speed: checked git grep boss movement
+# / EnemyMovement over builder / engine; the boss's walks are read as relocations, models.boss_moves, not speed).
+SEE_RED = "See Red"
+SEE_RED_ATTACK_SPEED = 15.0  # (bleeding_monsters_attack_speed_+%, the 1.0 overlay game-27404403)
+SEE_RED_MOVE_SPEED = 15.0  # (bleeding_monsters_movement_velocity_+%: not read, see above)
+SEE_RED_DURATION = 50.0  # (base_bleed_duration_+%: PoB's own)
+SEE_RED_TAG = "GEMR5SeeRed"
+SEE_RED_ENTRY = "model-gemr5-see-red"
+
+
+def see_red_attack_share(boss: str) -> tuple[float, str]:
+    """(the boss's attacks as a share of its hits, how): pobafix4.ATTACK_SHARE's, else the table's highest."""
+    from builder.search import pobafix4
+    if boss in pobafix4.ATTACK_SHARE:
+        return pobafix4.ATTACK_SHARE[boss][0], f"{boss}'s attacks {pobafix4.ATTACK_SHARE[boss][0]:.0%} of its hits"
+    top = max(v[0] for v in pobafix4.ATTACK_SHARE.values())
+    return top, f"no skill mix for {boss}: the presets' highest attack share {top:.0%} (a drawback at its worst)"
+
+
+def see_red_model(bleeding: float, attack_share: float, how: str, share_how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the enemy Speed INC of See Red's drawback (see above) at `bleeding` (0-1) and `attack_share`."""
+    from builder.search.models import raw_mod
+    bleeding, attack_share = max(0.0, min(1.0, bleeding)), max(0.0, min(1.0, attack_share))
+    inc = SEE_RED_ATTACK_SPEED * attack_share * bleeding
+    label = "See Red: the Bleeding boss attacks faster*"
+    basis = (f"See Red's drawback: targets Bleeding from supported skills Attack {SEE_RED_ATTACK_SPEED:g}% faster (the 1.0 "
+             f"gem; PoB counts its longer Bleeds, not this). The boss Bleeds from them {bleeding:.0%} of the fight ({how}); {share_how};"
+             f" so its hits come {inc:.1f}% faster (PoB's enemySkillTime: every boss-hit model reads it). Not counted: "
+             f"it also moves {SEE_RED_MOVE_SPEED:g}% faster (no model reads the boss's movement speed)")
+    if inc <= 0:
+        return [], [{"label": label, "value": "+0%", "confidence": "LOW", "entry": SEE_RED_ENTRY,
+                     "basis": basis + ": no Bleed from a supported skill, no drawback", "play": ""}]
+    return [raw_mod("Speed", "INC", inc, tag=SEE_RED_TAG, enemy=True)], [{
+        "label": label, "value": f"+{inc:.1f}% boss hit rate", "confidence": "LOW (the boss's attack share)",
+        "entry": SEE_RED_ENTRY, "basis": basis,
+        "play": (f"See Red trades {SEE_RED_DURATION:g}% longer Bleeds for a faster boss: without it the boss's hits come "
+                 f"{inc:.1f}% slower")}]
+
+
+def see_red(build, main: str | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for See Red in the build's enabled groups (see above); nothing without it or under 0.5."""
+    from builder.search import assumptions as asm, bosses, conditions as conditions_mod, models
+    if not rules10.on():
+        return [], []
+    try:
+        groups = [g for g in build.groups() if g.get("enabled")]
+    except Exception:  # (a stand-in build in a unit test)
+        return [], []
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group else None
+    held = [g for g in groups if any(x.get("name") == SEE_RED and x.get("enabled", True) for x in g.get("gems") or [])]
+    if not held:
+        return [], []
+    absent, parts = 1.0, []
+    for g in held:
+        if g["index"] == main_index:
+            stats = {k: v for k, v in asm.snap_stats(build).items() if k not in ("_ailment_others", "_ailment_ground")}
+            up = conditions_mod.ailment_uptime(stats, "Bleed")
+            parts.append(f"{main or 'the main skill'}'s own Bleeds {up:.0%}")
+        else:
+            row = next(iter(build.call("useRates", indices=[g["index"]])["rates"]), None) or {}
+            if models.number(row.get("BleedDPS")) <= 0:
+                continue
+            uses = (models.number(row.get("speed")) if row.get("triggered")
+                    else conditions_mod.skill_use_rate(row, models.press_choices(build))[0])
+            hits = uses * (models.number(row.get("HitChance")) or 100.0) / 100.0
+            seconds = conditions_mod.AILMENT_DURATION["Bleed"] * (1 + SEE_RED_DURATION / 100)
+            up = 1.0 - math.exp(-hits * seconds)
+            parts.append(f"{row.get('name') or 'a side group'} {up:.0%} ({hits:.2f} hits/s, each taken to Bleed: the "
+                         f"upper reading, LOW)")
+        absent *= 1.0 - max(0.0, min(1.0, up))
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    share, share_how = see_red_attack_share(boss)
+    return see_red_model(1.0 - absent, share, "; ".join(parts) or "no supported skill Bleeds", share_how)

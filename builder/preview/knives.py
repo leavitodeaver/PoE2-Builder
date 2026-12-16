@@ -25,10 +25,77 @@ and the boss preset's hit radius):
 
 from __future__ import annotations
 
+import functools
 import math
+import re
 from typing import Any
 
 from builder.preview import ASTERISK, gem_rows
+
+# (R10 GEM10, 13 Dec 2026; an OVERCOUNT away from the boss) 1.0's game data gives the fan: Ethereal Knives' "Standard"
+# set carries total_projectile_spread_angle_override 60 and its "Stealth" set 20 (the 1.0 overlay game-27353744's
+# act_dex.lua EtherealKnivesPlayer; poe2db's 1.0 page, read 13 Dec 2026: the same hidden stats, "Fires (10-12)
+# Projectiles", "Fires 35% more Projectiles while Dual Wielding, distributed between your weapons"; "a fan of daggers,
+# multiple of which can Hit the same target"). The unit isn't stated (no stat text): read as DEGREES, the game's unit for
+# its other spread angles (models.SHOTGUN_SPREAD_SD's note), MEDIUM-LOW. The knives are taken as EVENLY spaced across
+# that angle, centred on the aim (a total-spread override with no per-knife randomness stat in the set: the set's only
+# variation stat is active_skill_projectile_speed_+%_variation_final 110, their SPEED, which changes when each knife
+# arrives, not where it flies), MEDIUM-LOW. A knife reaches a boss of hit radius r from d metres when its angle off the
+# aim is within asin(r / d) (all of them when d <= r), as the shotgun spread (RESEARCH96 R95-21). The headline: the
+# expected count over an aim anywhere within half a gap of the boss's centre (the cursor on a moving boss, not a
+# pixel-exact aim); rows: the aim exactly centred, every knife (point-blank, the old reading), one knife (PoB's). The
+# distance is the build's own (models.shotgun_distance: PoB's enemyDistance, the search's choice), so the search can
+# stand close on purpose (the user's 9 Nov rule for conditions the player controls). Not counted (UNVERIFIED, RE-CHECK at
+# 1.0, scratch/manager/r10/recheck/GEM10.md): the Standard set's ballistic arc (projectile_ballistic_angle_override -8,
+# projectile_ballistic_gravity_override 650: the knives may fall short of a far boss: an OVERCOUNT past their reach, if
+# any), and the backflip before the throw (the skill's description: "Flip backwards and throw"; no distance in its data),
+# which puts the player a little further from the boss than the distance read here.
+FAN_STAT = "total_projectile_spread_angle_override"
+_FAN_ANGLE = re.compile(r'"' + FAN_STAT + r'",\s*(-?\d+(?:\.\d+)?)')
+
+
+@functools.lru_cache(maxsize=8)
+def _fan_angles_in(path: str, name: str) -> tuple[tuple[str, float], ...]:
+    from pathlib import Path
+
+    file = Path(path)
+    if not file.is_file():
+        return ()
+    for block in re.split(r'\n(?=skills\[")', file.read_text(encoding="utf-8", errors="replace")):
+        if f'\n\tname = "{name}"' not in block:
+            continue
+        rows = []
+        for part in re.split(r'\n\t\t\tlabel = "', block)[1:]:
+            angle = _FAN_ANGLE.search(part)
+            if angle:
+                rows.append((part.split('"', 1)[0], float(angle.group(1))))
+        return tuple(rows)
+    return ()
+
+
+def fan_angles(name: str) -> dict[str, float]:
+    """{stat set label: total fan angle in degrees} of a skill in the PoB data in use (the 1.0 overlay's act_dex.lua while
+    it is active); {} where none is given (the 0.5 data: the preview row's point-blank reading stands)."""
+    from builder.pob import data10
+
+    return dict(_fan_angles_in(str(data10.pob_data_file("Skills/act_dex.lua")), name))
+
+
+def fan_hits(count: int, angle: float, radius: float, metres: float, offset: float | None = None) -> float:
+    """Knives of an even fan (`count` across `angle` degrees, centred on the aim) that reach a boss of `radius` m at
+    `metres` m. `offset`: the aim's offset from the boss's centre in degrees (None: the expected count over an offset
+    uniform within half a gap either side)."""
+    if count <= 1 or angle <= 0:
+        return float(max(count, 0))
+    if metres <= radius:
+        return float(count)
+    half = math.degrees(math.asin(radius / metres))
+    gap = angle / (count - 1)
+    knives = [-angle / 2 + gap * i for i in range(count)]
+    if offset is not None:
+        return float(sum(1 for t in knives if abs(t + offset) <= half + 1e-9))
+    lo, hi = -gap / 2, gap / 2  # each knife's share of aims u in [lo, hi] with |t + u| <= half
+    return sum(max(0.0, min(hi, half - t) - max(lo, -half - t)) for t in knives) / gap
 
 FIELDS = ["ProjectileCount", "OffHand.AverageHit", "PhysicalHitAverage", "MainHand.PhysicalHitAverage",
           "LedgerImpaleEffect"]
@@ -73,6 +140,32 @@ def knife_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     k = max(1.0, hits["headline"])
     label = f"{main.name}: several knives of a use hit the boss{ASTERISK}"
     dw = f" (x1.35 dual wielding, rounded down)" if dual else ""
+    angles = fan_angles(main.name) if layout == "fan" else {}
+    if angles:  # (R10 GEM10: the 1.0 data's fan, at the build's own distance; the note on FAN_STAT above)
+        set_label = getattr(main, "stat_set", None)
+        angle = angles.get(set_label) if set_label in angles else next(iter(angles.values()))
+        if "_config" not in stats and hasattr(build, "call"):
+            stats = {**stats, "_config": build.call("getConfig")["input"]}
+        metres, where = models.shotgun_distance(stats, main)
+        expected = fan_hits(count, angle, radius, metres)
+        centred = fan_hits(count, angle, radius, metres, offset=0.0)
+        close = fan_hits(count, angle, radius, MELEE_DISTANCE)
+        k = max(1.0, expected)
+        how = (f"{count} knives a use{dw} spread evenly over a {angle:g}-degree fan (the 1.0 data's {FAN_STAT}, read as "
+               f"degrees; MEDIUM-LOW): {expected:.2f} reach a boss {radius:g} m in radius ({radius_how}) from {metres:g} "
+               f"m ({where}), the aim anywhere within half a gap of its centre. Rows: {centred:g} with the aim exactly "
+               f"centred; {close:.2f} from {MELEE_DISTANCE:g} m; all {count} point-blank (the reading before the 1.0 "
+               f"data); one knife (the projectile group rule, PoB's). Not counted: the knives' ballistic arc and the "
+               f"backflip (UNVERIFIED)")
+        play = (f"Throw close: from {metres:g} m about {expected:.1f} of the {count} knives hit the boss; closer, more "
+                f"of the fan lands (all of it once you stand inside its {radius:g} m).")
+        note = {"label": label, "value": f"x{k:.2f}", "confidence": "MEDIUM-LOW",
+                "basis": (f"the game's text: multiple knives can hit the same target, each its own hit (no Merging): "
+                          f"{how}. Each knife Impales (Impale's model counts the extra hits){ASTERISK}"),
+                "play": play + ASTERISK}
+        if k <= 1:
+            return [], [note]
+        return [models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), k)], [note]
     if layout == "spiral":
         how = (f"{count} knives a use{dw} in a spiral all round you: the boss's share of the circle at "
                f"{MELEE_DISTANCE:g} m ({radius_how}), {k:.2f} knives (LOW: the spiral's spacing is unpublished, taken as "

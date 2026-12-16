@@ -173,11 +173,13 @@ def perfect_crime_soak(build: Any, stats: dict) -> tuple[int, float, str] | None
     from builder.preview.stealth import ambush_inputs
 
     inc = ambush_inputs(build)["shade_life"]
-    life = SHADE_LIFE * (1 + inc / 100)
+    from builder.search import r10_gemr1 as gemr4_rs  # (R10 GEMR4: Resilient Shades' 50% more Shade Life)
+    rs_more, rs_how = gemr4_rs.resilient_shades_life(build)
+    life = SHADE_LIFE * (1 + inc / 100) * rs_more
     kill = max(1, math.ceil(life / soak - 1e-9))
     return kill, 1 / hits, (f"Perfect Crime: 20% of each landing boss Hit ({taken:,.0f} after your mitigation, the "
                             f"preset's average) is {soak:,.0f} off the nearest Shade's {life:,.0f} Life ({SHADE_LIFE:,.0f}"
-                            f" {inc:+g}% from the build's Shade Life lines): "
+                            f" {inc:+g}% from the build's Shade Life lines{', ' + rs_how if rs_how else ''}): "
                             f"{kill} Hit(s) kill one, a landing Hit every {1 / hits:.2f} s ({how})")
 
 

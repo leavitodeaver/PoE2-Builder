@@ -37,6 +37,12 @@ SWORD_COOLDOWNS = {"Impaling Blade III": 10.0}  # (the others: SWORD_COOLDOWN)
 SWORD_IMPALES = {"Impaling Blade III": 5}  # (Impales a sword; the others 1)
 VOLATILE = "Volatile Shades"
 GALVANISING, GALVANISING_MORE, GALVANISING_MAX = "Galvanising Blades", 3.0, 5.0
+# (R10 GEMR3) 1.0's two gems (game-27404403 sup_dex.lua SupportGalvanisingBladesPlayer / ...PlayerTwo, constant stats
+# support_buried_blade_fountain_melee_weapon_damage_+%_final 3 / 4, buried_blade_damage_font_radius 20 = 2 m; "You and
+# Allies deal N% more Melee damage with Melee Weapons per Supported Buried Blade within 2 metres, up to a maximum of 5
+# Blades"). The reader below matched only the preview's one name, so under 1.0 neither counted (real PoB POE2T29486: no note,
+# no change): {name: % more a Blade}.
+GALVANISING_10 = {GALVANISING: GALVANISING_MORE, "Galvanising Blades I": 3.0, "Galvanising Blades II": 4.0}
 BLADE_SECONDS, BLADE_LIMIT = 8.0, 10.0  # (Earthrend's Buried Blades)
 VOLATILE_PCT = 125.0
 SHADE_MAKERS = {"Shroud": 94.0}  # (the Shade makers whose Shades are modelled, by their own Attack Damage %)
@@ -230,23 +236,28 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
     # maker: Earthrend, Rain of Steel, Blade Plunge), 3% more melee weapon damage each within 2 m, up to 5
     from builder.preview import buried
 
+    galv_best = None  # (AUDIT99 NIT: Galvanising in two groups: only the best group's more counts, not their sum)
     for group in groups:
         names = supports(group)
-        if GALVANISING not in names:
+        galv = next((n for n in GALVANISING_10 if n in names), None)  # (R10 GEMR3: the 1.0 names I / II too)
+        if galv is None:
             continue
-        label = f"Galvanising Blades{ASTERISK}"
+        each = GALVANISING_10[galv]
+        label = f"{galv}{ASTERISK}"
         supply = buried.blade_supply(build, main, stats, only=set(names))
         blades = min(supply.alive, GALVANISING_MAX)
         melee = "Melee" in main_types and "Attack" in main_types
-        more = GALVANISING_MORE * blades if melee else 0.0
-        if more > 0:
-            mods.append(models.line("1% more Damage", more, skill=main.name))
+        more = each * blades if melee else 0.0
+        if more > 0 and (galv_best is None or more > galv_best[0]):
+            galv_best = (more, models.line("1% more Damage", more, skill=main.name))
         notes.append({"label": label, "value": round(more, 2), "confidence": "LOW",
                       "basis": (f"its skills' Buried Blades: {supply.how()}; {supply.alive:.2f} alive on average (8 s "
-                                f"each, Limit {supply.limit:g}), up to 5 counted, each 3% more damage with Melee weapons, "
+                                f"each, Limit {supply.limit:g}), up to 5 counted, each {each:g}% more damage with Melee weapons, "
                                 f"all taken within 2 m of you (LOW)"
                                 + ("" if melee else f"; {main.name} isn't a melee weapon attack: 0") + ASTERISK),
                       "play": f"Fight standing on your Buried Blades (within 2 m){ASTERISK}"})
+    if galv_best is not None:
+        mods.append(galv_best[1])
     for name, why in NOTE_ONLY.items():
         if any(name in supports(g) for g in groups):
             notes.append({"label": f"{name}{ASTERISK}", "value": 0, "confidence": "LOW", "basis": why + ASTERISK})

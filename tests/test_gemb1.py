@@ -159,7 +159,8 @@ def test_new_supports_join_the_preview_rows_and_the_catalog_covers_the_queue():
     assert gem["support"] and gem["preview"]
     cat = preview._gem2_file()["catalog"]
     assert len(cat) == 67 and len({c["line"] for c in cat}) == 67
-    assert all(c["status"] in {"INSTALLED (preview layer)", "LABELLED 0", "WAITS-1.0-DATA"} for c in cat)
+    assert all(c["status"] in {"INSTALLED (preview layer)", "LABELLED 0", "WAITS-1.0-DATA",
+                               "MODELLED (search layer)"} for c in cat)  # (R10 GEMR1: Meginord's Pride)
     amp = next(r for r in preview.gem_rows() if r["name"] == "Amplification")
     assert amp["model"]["constantStats"] == [["shock_effect_+%", 30]]
 

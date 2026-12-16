@@ -157,6 +157,9 @@ Cannot be cast if already active" (the_stars_answer.csd; poe2db the same,
   "Requires 20 Volatility on you to use" (R93-7). MECH140's models.catharsis_model holds the MAIN group's uses to the
   build's Volatility gains (0 uses with no source), so Usage.volatility_blocker allows it there; it stays barred while
   that model is absent from the code, and where a Full DPS group other than the main one holds it (no cap reaches it)
+- Meginord's Pride (R10 GEM13; Requirement kind "glory on hit"): its supported Melee Attack needs 30 Glory a use, built by
+  the player's Attack Hits on the boss. r10_gem13.meginord_for holds the MAIN group's uses to that Glory (0 uses with no
+  other Attack source), so Usage.glory_on_hit_blocker allows it there and bars it in any other group
 - everything else (Glory a skill builds from its own hits, standing still, recent blocks, ...): never, since the skill
   wouldn't be used at the rate PoB calculates
 
@@ -300,6 +303,7 @@ MANA_POOL = "mana_required_to_activate_skill"  # The Stars Answer: 10000
 WARD_SHARE = "rune_ward_requires_%_maximum_ward_to_perform"  # Runic Reprieve: 20
 FURY = "ailment_bearer_required_stacks_to_use"  # Unbound Avatar: 100 Unbound Fury
 ANGUISH = "rapidshot_requiem_base_buff_count_requirement"  # Compose Requiem: 100 anguish
+GLORY_ON_HIT_SUPPORT = "Meginord's Pride"  # (R10 GEM13: r10_gem13.MEGINORD; its Glory from Attack Hits)
 VOLATILITY = "skill_conditional_requires_X_volatility"  # (GEM71) Catharsis: 20 Volatility on you to use
 ANGUISH_PER_MINUTE = "rapidshot_requiem_number_of_stacks_per_minute"  # 200 a minute
 REQUIEM_MS = "rapidshot_requiem_active_duration_ms"  # 12000
@@ -341,6 +345,9 @@ def requirements(name: str, rule: dict) -> list[Requirement]:
             kind = m.group(1)
             found.append(Requirement("charges", f"{number(value):g} {kind.replace('_', ' or ')} charges per use",
                                      number(value), vars=CHARGE_VARS[kind]))
+        elif stat == GLORY and name == GLORY_ON_HIT_SUPPORT and rules10.on():  # (R10 GEM13: Meginord's Pride)
+            found.append(Requirement("glory on hit", f"{number(value):g} Glory per use, built by your Attack Hits",
+                                     number(value)))
         elif stat == GLORY and GLORY_FROM_LIFE in stats:
             rate = number(stats[GLORY_FROM_LIFE]) / 100
             found.append(Requirement("glory from life", f"{number(value):g} Glory per use, built from "
@@ -427,6 +434,10 @@ class Usage:
                 continue  # (the reserved banner is used at will, Unbound Avatar's buff isn't counted: module docstring)
             if need.kind == "anguish":
                 if reason := self.anguish_blocker(name):
+                    blocked.append(f"{name}: {need.label}, {reason}")
+                continue
+            if need.kind == "glory on hit":  # (R10 GEM13: r10_gem13.meginord_for holds the main group's uses)
+                if reason := self.glory_on_hit_blocker(name):
                     blocked.append(f"{name}: {need.label}, {reason}")
                 continue
             if need.kind == "volatility":
@@ -518,6 +529,18 @@ class Usage:
         if uncapped := self.uncapped_groups(name):
             return (f"and its group {uncapped[0]} counts in Full DPS without a press cap (neither the main skill nor a "
                     "pressed skill: PoB would count the Requiem shot fired at will)")
+        return ""
+
+    def glory_on_hit_blocker(self, name: str) -> str:
+        """(R10 GEM13) Why Meginord's Pride is barred, or "": r10_gem13.meginord_for holds the MAIN group's uses to the
+        Glory the build's Attack Hits build, so it is allowed there; barred in any other enabled group (nothing holds
+        that skill's uses to its Glory: PoB would count it at its full rate, an OVERCOUNT)."""
+        main = self.build.main_group() if hasattr(self.build, "main_group") else None
+        side = [g.get("label") or next((x["name"] for x in g["gems"] if not x.get("support")), "?")
+                for g in self.combo_groups(name) if not (main is not None and g.get("index") == main.get("index"))]
+        if side:
+            return (f"and its group {side[0]} isn't the main skill's (only the main skill's uses are held to its "
+                    "Glory: PoB would count it at its full rate)")
         return ""
 
     def volatility_blocker(self, name: str) -> str:

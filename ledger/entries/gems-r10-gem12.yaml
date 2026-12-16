@@ -1,0 +1,47 @@
+# R10 GEM12 (16 Dec 2026): 1.0 stub support gems PoB knows but doesn't read (GEM11's ranked list,
+# scratch/gem11/stub_damage_unread_10.tsv; live overlay game-27404403). Their stat ids exist only in the 1.0 data.
+
+- id: support-gem12-multitrap-less-damage
+  title: "Multitrap (1.0): 30% less Damage on the supported Trap skill (PoB counts its extra trap, never the less damage)"
+  kind: gem_stat
+  support: true
+  skill: [Multitrap]
+  support_stats: ['support_clustertrap_damage_+%_final']
+  match: '^support_clustertrap_damage_\+%_final$'
+  replace: ['1% more Damage']
+  confidence: datamined
+  notes: >-
+    Overlay game-27404403 sup_dex.lua SupportMultiTrapPlayer: "making them throw an additional Trap but deal less
+    damage. Each Trap thrown spends a Cooldown use"; base_number_of_additional_traps_to_attempt_to_throw 1 (PoB maps it:
+    SkillStatMap TrapThrowCount, and CalcOffence sets the count to 1 for a skill on a cooldown, so a cooldown-bound trap
+    throws no more traps a second: the game's "spends a Cooldown use") and support_clustertrap_damage_+%_final -30,
+    which PoB maps to nothing (checked: the overlay's and vendor PoB's SkillStatMap.lua / Modules; our builder, engine and
+    ledger): an OVERCOUNT of x1.43 a trap before. Counted here as 30% less Damage on the skill (the stat's value x "1% more
+    Damage", -30). Real PoB: scratch/gem12 (GEM12's report).
+  sources: ["data/pob-data-1_0/game-27404403/Data/Skills/sup_dex.lua (SupportMultiTrapPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1748-1755 (TrapThrowCount; 1 on a cooldown)"]
+  test_in_game: "A trap with and without Multitrap on a dummy: each trap's hit about 30% lower with it."
+  status: proposed
+
+- id: support-gem12-chain-reaction-less-damage
+  title: "Chain Reaction (1.0): 25% less Damage on the supported Trap skill; its more damage per Trap in an Ambush sequence not counted (no trap-Ambush model: an UNDERCOUNT for those builds)"
+  kind: gem_stat
+  support: true
+  skill: [Chain Reaction]
+  support_stats: ['support_chain_reaction_damage_+%_final']
+  match: '^support_chain_reaction_damage_\+%_final$'
+  replace: ['1% more Damage']
+  confidence: datamined
+  notes: >-
+    Overlay game-27404403 sup_dex.lua SupportChainReactionPlayer: "causing them to deal more damage for each Trap
+    Triggered in sequence when you Ambush"; support_chain_reaction_damage_+%_final -25 (always) and
+    support_chain_reaction_damage_+%_final_per_trap_in_stealth_trigger_sequence 10. PoB maps neither (checked: the
+    overlay's and vendor PoB's SkillStatMap.lua / Modules; our builder, engine and ledger), so it scored x1: an OVERCOUNT
+    of x1.33 for every build not Ambushing with a trap sequence. The -25% counted here. The +10% a trap in the sequence
+    (Detonate used from Stealth: "all of the detonations count as Ambushing", DetonatePlayer's text) needs a model of
+    the build's trap sequences (traps out at each Detonate from Stealth: Detonate's press rate, the trap Limit, the
+    Stealth sources of builder/preview/stealth.py): NOT counted, an UNDERCOUNT for such builds, named in GEM12's report
+    as the next design. How the two stats combine (one summed more, or two) is UNVERIFIED.
+  sources: ["data/pob-data-1_0/game-27404403/Data/Skills/sup_dex.lua (SupportChainReactionPlayer, DetonatePlayer)"]
+  test_in_game: "A trap with and without Chain Reaction, triggered outside Stealth: each hit about 25% lower with it."
+  status: proposed

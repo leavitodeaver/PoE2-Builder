@@ -1,0 +1,720 @@
+"""R10 GEMR1: Quench (1.0) — the Frenzy consumers it adds, its Cold gain share, its Chilled Ground (pure)."""
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from builder import rules10
+from builder.search import conditions, r10_gemr1
+
+
+@pytest.fixture(autouse=True)
+def _on(monkeypatch):
+    monkeypatch.setattr(rules10, "on", lambda: True)
+
+
+TYPES = {"Earthrend": {"Attack", "Melee", "Hit", "CreatesBuriedBlades"},
+         "Boneshatter": {"Attack", "Melee", "Hit"},
+         "Twister": {"Attack", "Hit", "SkillConsumesFrenzyChargesOnUse", "CreatesBuriedBlades"}}
+
+
+def _group(*names, enabled=True):
+    return {"enabled": enabled, "gems": [{"name": n} for n in names]}
+
+
+def test_quench_skills_makers_eruption_and_exclusions():
+    got = r10_gemr1.quench_skills([_group("Earthrend", "Quench"), _group("Boneshatter", "Quench"),
+                                   _group("Twister", "Quench")], TYPES)
+    assert got == {"Earthrend": 1.0}  # (Boneshatter makes no Blades alone; a Frenzy consumer is excluded)
+    got = r10_gemr1.quench_skills([_group("Boneshatter", "Quench", "Blade Eruption")], TYPES)
+    assert got == {"Boneshatter": pytest.approx(0.05)}
+    assert r10_gemr1.quench_skills([_group("Earthrend", "Quench", enabled=False)], TYPES) == {}
+    assert r10_gemr1.quench_skills([_group("Earthrend")], TYPES) == {}
+
+
+def test_quench_skills_off_under_05(monkeypatch):
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert r10_gemr1.quench_skills([_group("Earthrend", "Quench")], TYPES) == {}
+
+
+def test_mean_radius():
+    # 1.4 m x (1 + 0.5 t) to 4.2 m at 4 s, then 4.2 m: (4 x 2.8 + 2 x 4.2) / 6
+    assert r10_gemr1.quench_mean_radius(6.0) == pytest.approx((4 * 2.8 + 2 * 4.2) / 6)
+    assert r10_gemr1.quench_mean_radius(2.0) == pytest.approx(1.4 * 1.5)
+
+
+def test_quench_10_share():
+    main = SimpleNamespace(name="Earthrend")
+    mods, notes = r10_gemr1.quench_10(main, 0.5, 2.0, "x", 20.0)
+    assert len(mods) == 1 and mods[0]["value"] == pytest.approx(5.0)  # 25% of uses x 20%
+    mods, notes = r10_gemr1.quench_10(main, 0.0, 2.0, "", 20.0)
+    assert mods == [] and notes and "+0%" in notes[0]["value"]
+    mods, _ = r10_gemr1.quench_10(main, 3.0, 2.0, "", 20.0)  # (capped at every use)
+    assert mods[0]["value"] == pytest.approx(20.0)
+    assert r10_gemr1.quench_10(main, 1, 1, "", 20, forbidden={r10_gemr1.QUENCH_ENTRY}) == ([], [])
+
+
+def test_ground_rate():
+    rate, how = r10_gemr1.quench_ground_rate({"Earthrend": (0.4, "a"), "Boneshatter": (2.0, "b")},
+                                             {"Earthrend": 1.0, "Boneshatter": 0.05})
+    assert rate == pytest.approx(0.4 + 0.1) and "Earthrend" in how
+
+
+def test_chilled_ground_reads_quench(monkeypatch):
+    monkeypatch.setattr(conditions, "ground_stay", lambda stats, r, s, p, still=0.0: (1.0, 1.0, ""))
+    share, how = conditions.chilled_ground({}, [], set(), None, (), (0.1, "Earthrend"))
+    assert share == pytest.approx(0.6) and "Quench" in how  # 0.1 grounds/s x 6 s
+    assert conditions.chilled_ground({}, [], set(), None, (), (0.0, "none")) == (0.0, "")
+
+
+# --- Spectral Staggershot / Twinshot (R10 GEMR1) ---------------------------------------------------------------------
+def _attack(name="Lightning Arrow", **stats):
+    return SimpleNamespace(name=name, attack=True, support_stats=stats, group=1)
+
+
+def test_spectral_family_rate_caps():
+    assert r10_gemr1.spectral_family_rate(1.0, 10, 2.0, 0.75) == (1.0, "one stored a use")
+    rate, cap = r10_gemr1.spectral_family_rate(3.0, 10, 2.0, 0.75)
+    assert rate == pytest.approx(1 / 0.75) and "0.75" in cap
+    rate, cap = r10_gemr1.spectral_family_rate(4.0, 1, 0.35, 0.1)
+    assert rate == pytest.approx(1 / 0.35)
+
+
+def test_twinshot_and_staggershot_models(monkeypatch):
+    from builder.search import models
+    monkeypatch.setattr(models, "support_part_scale", lambda main, part: ({"Damage": 0.7}, []))
+    twin = _attack(**{models.SPECTRAL_OWN_STAT: -30, models.SPECTRAL_MORE_STAT: -30,
+                      r10_gemr1.SPECTRAL_FAMILY_STATS[0]: 1, r10_gemr1.SPECTRAL_FAMILY_STATS[1]: 350})
+    mods, notes = r10_gemr1.spectral_family_model(twin, ["Spectral Twinshot"],
+                                                  {"Speed": 2.0, "TotalDPS": 100, "ProjectileCount": 1})
+    # one Spectral a use at 0.7 / 0.7 of the (already cut) attack: x2
+    assert mods[0]["value"] == pytest.approx(100.0) and "Twinshot" in notes[0]["label"]
+    stag = _attack(**{models.SPECTRAL_OWN_STAT: 0, models.SPECTRAL_MORE_STAT: -30,
+                      r10_gemr1.SPECTRAL_FAMILY_STATS[0]: 10, r10_gemr1.SPECTRAL_FAMILY_STATS[1]: 2000,
+                      r10_gemr1.SPECTRAL_FAMILY_STATS[2]: 750})
+    mods, _ = r10_gemr1.spectral_family_model(stag, ["Spectral Staggershot"],
+                                              {"Speed": 2.0, "TotalDPS": 100, "ProjectileCount": 2})
+    assert mods[0]["value"] == pytest.approx(100 * (1 / 0.75) * 0.7 / (2.0 * 2), abs=1e-3)
+    assert r10_gemr1.spectral_family_model(stag, ["Spectral Staggershot", "Spectral Volley"], {"Speed": 1,
+                                           "TotalDPS": 1}) == ([], [])  # (Volley's own model counts that group)
+    # (A67-334) a main PoB doesn't support with it (none of its stats): nothing
+    assert r10_gemr1.spectral_family_model(_attack(), ["Spectral Staggershot"],
+                                           {"Speed": 2.0, "TotalDPS": 100}) == ([], [])
+
+
+# --- Stunforged (R10 GEMR1) -------------------------------------------------------------------------------------------
+def test_forged_gains_window_and_cooldown():
+    # 0.1 stuns/s, all by the Strike, 1.5 hits/s, 2 s stuns: min(3, 4) hits x 3 = 0.9/s
+    assert r10_gemr1.forged_gains(0.1, 1.0, 1.5, 2.0) == pytest.approx(0.9)
+    # 5 hits/s: the 0.5 s cooldown caps at 4 a stun, 12 gained capped at the 10 stacks (A67-333)
+    assert r10_gemr1.forged_gains(0.1, 0.5, 5.0, 2.0) == pytest.approx(0.1 * 0.5 * 10)
+    assert r10_gemr1.forged_gains(0.0, 1.0, 5.0, 2.0) == 0.0
+    # (A67-333) a long stun: 2 hits/s x 4 s = 8 hits x 3 = 24, capped at 10 stacks + the Slam's 0.5 uses/s x 4 s = 12
+    assert r10_gemr1.forged_gains(0.1, 1.0, 2.0, 4.0, spend=0.5) == pytest.approx(0.1 * 12)
+    assert r10_gemr1.forged_gains(0.1, 1.0, 2.0, 4.0) == pytest.approx(0.1 * 10)
+
+
+def test_stunforged_10_share():
+    main = SimpleNamespace(name="Rolling Slam")
+    mods, notes = r10_gemr1.stunforged_10(main, 0.25, 0.5, "x")
+    assert mods[0]["name"] == "DamageGainAsFire" and mods[0]["value"] == pytest.approx(12.5)
+    mods, notes = r10_gemr1.stunforged_10(main, 0.0, 0.5, "")
+    assert mods == [] and "+0" in notes[0]["value"]
+    mods, _ = r10_gemr1.stunforged_10(main, 2.0, 0.5, "")
+    assert mods[0]["value"] == pytest.approx(25.0)
+
+
+def test_is_strike_reads_type_or_tag():
+    ctx = SimpleNamespace(gems={"Armour Breaker": {"tags": {"strike": True}}, "Boneshatter": {"skillTypes": ["Strike"]},
+                                "Rolling Slam": {"skillTypes": ["Slam"], "tags": ["slam"]}})
+    build = SimpleNamespace(ctx=ctx)
+    assert r10_gemr1.is_strike(build, "Armour Breaker") and r10_gemr1.is_strike(build, "Boneshatter")
+    assert not r10_gemr1.is_strike(build, "Rolling Slam") and not r10_gemr1.is_strike(build, "Nothing")
+    # (the manager 16 Dec 07:10, FIXUP2) the 1.0 type under PoB's name, and an item-granted Strike in any_gems
+    ctx2 = SimpleNamespace(gems={"Cleave": {"skillTypes": ["Attack", "MeleeSingleTarget"]}},
+                           any_gems={"Rend": {"skillTypes": ["MeleeSingleTarget"]}})
+    build2 = SimpleNamespace(ctx=ctx2)
+    assert r10_gemr1.is_strike(build2, "Cleave") and r10_gemr1.is_strike(build2, "Rend")
+
+
+# --- Viridi's Lead (R10 GEMR1) -----------------------------------------------------------------------------------------
+def test_attack_crits_skip_minions_and_spells():
+    rows = [{"name": "Lightning Arrow", "types": ["Attack", "Projectile"], "crits": 0.5},
+            {"name": "Spark", "types": ["Spell"], "crits": 2.0},
+            {"name": "Wolf Pack: Wolf", "types": ["Attack"], "crits": 3.0},
+            {"name": "Raise Zombie", "types": ["Attack", "Minion"], "crits": 3.0}]
+    total, how = r10_gemr1.attack_crits(0.25, rows)
+    assert total == pytest.approx(0.75) and "Lightning Arrow" in how and "Spark" not in how
+
+
+def test_viridi_counts_and_caps():
+    mods, notes = r10_gemr1.viridi_10("Wolf Pack", 3, 0.5, "x")  # 2 Recently: +20% chance, +10 bonus
+    got = {m["name"]: m for m in mods}
+    assert got["CritChance"]["value"] == pytest.approx(20.0) and got["CritMultiplier"]["value"] == pytest.approx(10.0)
+    assert all(m["minion"] and m["group"] == 3 for m in mods)
+    mods, _ = r10_gemr1.viridi_10("Wolf Pack", 3, 10.0, "x")  # 40 Recently: capped
+    got = {m["name"]: m["value"] for m in mods}
+    assert got == {"CritChance": 100.0, "CritMultiplier": 50.0}
+    mods, notes = r10_gemr1.viridi_10("Wolf Pack", 3, 0.0, "")
+    assert mods == [] and notes
+
+
+def test_attack_crits_reads_skill_types_when_given():
+    rows = [{"name": "Lightning Arrow", "types": ["Lightning"], "crits": 0.5}, {"name": "Spark", "types": [], "crits": 1}]
+    kinds = {"Lightning Arrow": ["Attack", "Projectile"], "Spark": ["Spell"]}
+    assert r10_gemr1.attack_crits(0.0, rows, lambda n: kinds.get(n, []))[0] == pytest.approx(0.5)
+
+
+# --- Ancestral Advantage (R10 GEMR1) -----------------------------------------------------------------------------------
+def test_advantage_strike_slam_and_cooldown():
+    main = SimpleNamespace(name="Fangs of Frost")
+    mods, notes = r10_gemr1.advantage_10(main, True, False, 0.1, 1.0, "x")  # 10% boosted, +100% each
+    assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(10.0)
+    mods, _ = r10_gemr1.advantage_10(main, True, False, 5.0, 1.0, "x")  # the 2 s cooldown: 0.5 boosts/s
+    assert mods[0]["value"] == pytest.approx(50.0)
+    mods, _ = r10_gemr1.advantage_10(SimpleNamespace(name="Rolling Slam"), False, True, 0.2, 0.5, "x")
+    assert {m["name"]: m["value"] for m in mods} == {"Damage": pytest.approx(12.0), "AreaOfEffect": pytest.approx(10.0)}
+    mods, notes = r10_gemr1.advantage_10(main, False, False, 0.2, 0.5, "x")
+    assert mods == [] and "neither" in notes[0]["basis"]
+
+
+
+def test_advantage_already_boosted_and_gates():
+    main = SimpleNamespace(name="Rolling Slam")
+    # (A67-340) a Slam PoB's Fist of War already boosts 40% of: 0.2 / 0.5 = 40% x (1 - 0.4) = 24% Boosted
+    a = r10_gemr1.advantage_already({"FistOfWarUptimeRatio": 40}, [], {"Slam", "Attack"}, False)
+    assert a == pytest.approx(0.4)
+    mods, notes = r10_gemr1.advantage_10(main, False, True, 0.2, 0.5, "x", already=a)
+    assert {m["name"]: m["value"] for m in mods}["Damage"] == pytest.approx(30 * 0.24)
+    assert "already Boost" in notes[0]["basis"]
+    # the Kaom embodiment on top: 0.5 + 0.5 x 0.4 = 0.7
+    assert r10_gemr1.advantage_already({"FistOfWarUptimeRatio": 40}, [], {"Slam"}, False, 0.5) == pytest.approx(0.7)
+    # a Strike: PoB's Slam uptimes don't count; the Shapeshifted unique's every second Strike does (a Shapeshift Strike)
+    texts = ["Every second Strike Skill you use while Shapeshifted is Ancestrally Boosted"]
+    assert r10_gemr1.advantage_already({"FistOfWarUptimeRatio": 40}, texts, {"Strike"}, True) == 0.0
+    assert r10_gemr1.advantage_already({}, texts, {"Strike", "Shapeshift"}, True) == pytest.approx(0.5)
+    # gated: triggered (or a totem's, or a usage condition): 0, said
+    mods, notes = r10_gemr1.advantage_10(main, False, True, 0.2, 0.5, "x", gate="Triggered Skills cannot be Ancestrally Boosted")
+    assert mods == [] and "Triggered" in notes[0]["basis"]
+
+
+def test_imminent_doom_expiry_rate(monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_gemr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    groups = [{"index": 2, "gems": [{"name": "Despair"}, {"name": "Imminent Doom"}]},
+              {"index": 3, "gems": [{"name": "Imminent Doom", "enabled": False}]},
+              {"index": 4, "enabled": False, "gems": [{"name": "Imminent Doom"}]}]
+    assert r10_gemr1.imminent_groups(groups) == {2}
+    skills = [models.Skill("Despair", group=2, spell=True), models.Skill(models.DOOM_BLAST, group=2, triggered=True)]
+    # (A67-346) the duration comes already x 0.4 from models.curse_uses: the model reads it as it comes
+    curse = models.CurseUse("Despair", share=0.9, how="cast by hand", by_hand=True, duration=8.0 * 0.4)
+    mods, notes, out = r10_gemr1.imminent_doom_model(skills, [curse], {2})
+    rate = next(m["value"] for m in mods if m["key"] == "triggerRate")
+    assert rate == pytest.approx(0.9 / (8.0 * 0.4), abs=1e-3)
+    assert all(m.get("group") == 2 for m in mods)  # pinned to its own group's copy
+    assert out == {2} and notes[0]["confidence"] == "MEDIUM"
+    # a short curse: no cooldown cap (DoomBlastPlayerTwo has none; A67-346 NIT)
+    fast = models.CurseUse("Despair", share=1.0, how="cast by hand", by_hand=True, duration=0.1)
+    mods, _, _ = r10_gemr1.imminent_doom_model(skills, [fast], {2})
+    assert next(m["value"] for m in mods if m["key"] == "triggerRate") == pytest.approx(10.0, abs=1e-3)
+    # not cast by hand: 0
+    aura = models.CurseUse("Despair", share=1.0, how="Blasphemy: aura", by_hand=False)
+    mods, notes, out = r10_gemr1.imminent_doom_model(skills, [aura], {2})
+    assert out == set() and next(m["value"] for m in mods if m["key"] == "triggerRate") == 0
+
+
+def test_imminent_doom_shortens_the_curse_once_in_curse_uses(monkeypatch):
+    # (AUDIT98 A67-346, an OVERCOUNT) the x 0.4 sits in models.curse_uses, so the curse model charges a cast per 0.4 x D
+    from builder import rules10
+    from builder.search import models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    gems = {"Despair": {"skillTypes": ["AppliesCurse", "Spell"]}, "Imminent Doom": {"skillTypes": []}}
+    stats = {"_curse_durations": {"Despair": 9.0}}
+    plain = [{"index": 1, "gems": [{"name": "Despair"}]}]
+    doom = [{"index": 1, "gems": [{"name": "Despair"}, {"name": "Imminent Doom", "support": True}]}]
+    (a,) = models.curse_uses(plain, gems, stats, 5.0)
+    (b,) = models.curse_uses(doom, gems, stats, 5.0)
+    assert a.duration == pytest.approx(9.0) and b.duration == pytest.approx(3.6)
+    assert b.by_hand and "Imminent Doom" in b.how
+    monkeypatch.setattr(rules10, "on", lambda: False)  # 0.5: no Imminent Doom
+    (c,) = models.curse_uses(doom, gems, stats, 5.0)
+    assert c.duration == pytest.approx(9.0)
+
+
+def test_from_the_icy_brink_reads_the_real_1_0_ids():
+    # (R10 GEMR1) the overlay's SupportCrazedMinionsTwoPlayer ids, not only the preview's provisional gemb1_* ones
+    from builder.search import models
+    from builder.search.models import Skill
+    stats = {"support_crazed_minions_non_skill_base_all_damage_%_to_gain_as_cold_if_revived_recently": 40,
+             "support_crazed_minions_minion_non_skill_base_physical_damage_%_to_convert_to_cold_if_revived_recently": 100,
+             "support_crazed_minions_minion_hit_damage_freeze_multiplier_+%_final_if_revived_recently": 200}
+    zombies = Skill("Raise Zombie", group=1, support_stats=stats, summon={"persistent": True, "duration": 0, "limit": 4})
+    arsonist = Skill(models.ARSONIST, group=2, summon={"persistent": True, "duration": 0, "limit": 1})
+    mods, _ = models.gem_stat_model([zombies, arsonist], main=zombies, stats={})
+    got = {m["line"]: round(m["scale"], 6) for m in mods if m.get("skill") == "Raise Zombie"}
+    share = 8.0 / 30
+    assert got == {"Minions Gain 1% of Damage as Extra Cold Damage": pytest.approx(40 * share, rel=1e-3),
+                   "Minions Convert 1% of Physical Damage to Cold Damage": pytest.approx(100 * share, rel=1e-3)}
+    needed = models.gem_stat_support_stats()
+    assert "support_crazed_minions_non_skill_base_all_damage_%_to_gain_as_cold_if_revived_recently" in needed
+
+
+def test_blade_eruption_rate():
+    # 5% of the hits, at most one per 0.15 s
+    assert r10_gemr1.blade_eruption_rate(2.0) == pytest.approx(0.1)
+    assert r10_gemr1.blade_eruption_rate(400.0) == pytest.approx(1 / 0.15)
+    assert r10_gemr1.blade_eruption_rate(0.0) == 0.0
+
+
+def test_main_time_stats_takes_the_press_and_busy_share():
+    # (AUDIT98 A67-349) the main's hits only for the time spent on it: the press scale x (1 - busy) x the cost cut
+    from builder.search import models
+    main = SimpleNamespace(name="Rolling Slam")
+    build = SimpleNamespace(objective=SimpleNamespace(press_scales={"Rolling Slam": 0.6}, busy=lambda: 0.25),
+                            main_cost_cut=0.5)
+    raw = {"Speed": 2.0, "HitChance": 100}
+    st = r10_gemr1.main_time_stats(build, raw, main)
+    assert st["_main_share"] == pytest.approx(0.6 * 0.75 * 0.5)
+    assert models.at_main_share(st)["Speed"] == pytest.approx(2.0 * 0.225)
+    # a stand-in build without an objective: the cost cut alone (at_paid)
+    bare = SimpleNamespace(main_cost_cut=0.5)
+    assert models.at_main_share(r10_gemr1.main_time_stats(bare, raw, main))["Speed"] == pytest.approx(1.0)
+
+
+def test_ancestral_boost_model_shares_its_boosted_share():
+    # (AUDIT98 A67-350) the Shapeshift unique with Fist of War: the model's 0.5 + 0.5 x fist reaches Ancestral Advantage
+    from builder.search import models
+    main = models.Skill("Rolling Slam", group=1, attack=True)
+    texts = ["Every second Slam Skill you use while Shapeshifted is Ancestrally Boosted"]
+    stats = {"Speed": 0.5, "FistOfWarCooldown": 4.0}
+    out: dict = {}
+    models.ancestral_boost_model(texts, stats, [main], main, {"Slam", "Shapeshift", "Attack"}, share_out=out)
+    fist = 1 / (4.0 * 0.5 + 0.5)
+    assert out["share"] == pytest.approx(0.5 + 0.5 * fist)
+    assert r10_gemr1.advantage_already(stats, texts, {"Slam", "Shapeshift"}, False) == pytest.approx(0.5)  # the old reading
+
+
+def test_sharpened_for_gives_0_without_its_stats(monkeypatch):
+    # (AUDIT97 NIT A67-331 (b)) no Sharpened Blades stats on the main skill: nothing, not the default values
+    from builder.search import r10_gem13
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    main = SimpleNamespace(name="Whirling Slash", group=1)
+    group = {"gems": [{"name": "Whirling Slash"}, {"name": r10_gem13.SHARPENED}]}
+    build = SimpleNamespace(call=lambda *a, **k: {"skills": []}, kills=(1.0, 0.0, "adds"))
+    assert r10_gem13.sharpened_for(SimpleNamespace(build=build), main, group) == ([], [])
+
+
+def test_break_posture_dazes_on_the_supported_skills_full_breaks(monkeypatch):
+    # (R10 GEMR2) Break Posture: a Daze on each Full Break its skill lands, at its share of the Armour broken a second
+    from builder.search import conditions
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    groups = [{"index": 1, "gems": [{"name": "Sunder"}, {"name": "Break Posture"}]},
+              {"index": 2, "gems": [{"name": "Armour Breaker"}, {"name": "Break Posture"}]},
+              {"index": 3, "gems": [{"name": "Boneshatter"}]}]
+    stats = {"_full_break_rate": 0.05, "_break_rate_all": 1000.0, "_break_side_scale": 1.0,
+             "_break_cycle": (8.0, 12.0, 0.0), "_break_others": [("Armour Breaker", 250.0, "x"), ("Boneshatter", 0.0, "y")]}
+    out = {who: (rate, main) for who, rate, _, main in r10_gemr1.posture_dazes(groups, 1, stats)}
+    assert out["the main skill"][0] == pytest.approx(0.05 * 0.75) and out["the main skill"][1]
+    assert out["Armour Breaker"][0] == pytest.approx(0.05 * 0.25) and not out["Armour Breaker"][1]
+    assert r10_gemr1.posture_dazes([groups[2]], 1, stats) == []  # no Break Posture: nothing
+    none = r10_gemr1.posture_dazes(groups[:1], 1, {**stats, "_full_break_rate": 0.0})
+    assert none[0][1] == 0 and "never Fully Broken" in none[0][2]
+    # it joins _dazed's sources: 8 s per Daze
+    up, how = conditions._dazed([], {"Speed": 1.0, "HitChance": 100,
+                                      "_posture_dazes": [("the main skill", 0.05, "x", True)]})[:2]
+    assert "Break Posture" in how and "40%" in how
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert r10_gemr1.posture_dazes(groups, 1, stats) == []
+
+
+def test_dark_torture_share_and_more():
+    # (R10 GEMR2) Darkness a second / 30 of the main's uses Ambush, each 2% x 30 x consume x 0.7 more
+    share, more = r10_gemr1.dark_torture_10(uses=2.0, gain=3.0, consume=1.0)
+    assert share == pytest.approx(3.0 / 30 / 2.0)
+    assert more == pytest.approx(share * (0.02 * 30 * 0.7))
+    # Grim Bargain's 10% more counted, the tree's Ambushing damage on those uses
+    _, more2 = r10_gemr1.dark_torture_10(uses=2.0, gain=3.0, consume=1.1, ambush_f=1.2)
+    assert more2 == pytest.approx(0.05 * ((1 + 0.02 * 30 * 1.1 * 0.7) * 1.2 - 1))
+    # more Darkness than uses: every use; none: 0
+    assert r10_gemr1.dark_torture_10(uses=0.05, gain=3.0, consume=1.0)[0] == 1.0
+    assert r10_gemr1.dark_torture_10(uses=2.0, gain=0.0, consume=1.0) == (0.0, 0.0)
+
+
+def test_hyrri_projectile_speed_line(monkeypatch):
+    # (R10 GEMR2) Hyrri's Draw: its 20% less Projectile speed as PoB's ProjectileSpeed MORE on each supported skill
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    rows = {"skills": [{"name": "Lightning Arrow", "group": 3, "supportStats": {r10_gemr1.HYRRI_STAT: -20}},
+                       {"name": "Rain of Arrows", "group": 4, "supportStats": {}}]}
+    build = SimpleNamespace(call=lambda *a, **k: rows)
+    mods, notes = r10_gemr1.hyrri_for(build)
+    assert len(mods) == 1 and mods[0]["value"] == -20 and mods[0]["group"] == 3
+    assert mods[0]["name"] == "ProjectileSpeed" and mods[0]["type"] == "MORE" and mods[0]["skill"] == "Lightning Arrow"
+
+
+def test_blade_eruption_note_reads_a_totems_apostrophe():
+    """AUDIT98 A67-354 NIT: the f-string read "a totems" (two adjacent literals)."""
+    import inspect
+    src = inspect.getsource(r10_gemr1.blade_eruption_for)
+    assert "a totem's or not a melee Hit" in src and "totem''s" not in src
+
+
+def _el_rows():
+    return {"skills": [{"name": "War Banner", "group": 3, "supportStats": {r10_gemr1.EL_AURA_STAT: -50,
+                                                                          r10_gemr1.EL_AREA_STAT: -41}},
+                       {"name": "War Banner", "group": 3, "supportStats": {r10_gemr1.EL_AURA_STAT: -50,
+                                                                          r10_gemr1.EL_AREA_STAT: -41}},
+                       {"name": "Dread Banner", "group": 4, "supportStats": {}},
+                       {"name": "Defiance Banner", "group": 5, "disabled": True,
+                        "supportStats": {r10_gemr1.EL_AURA_STAT: -50}}]}
+
+
+def test_enduring_legacy_reads_its_banners_and_cuts_their_aura():
+    # (R10 GEMR3) Enduring Legacy: the Banner its hidden support reaches, once, at the stat's AuraEffect MORE
+    build = SimpleNamespace(call=lambda *a, **k: _el_rows())
+    got = r10_gemr1.enduring_legacy_banners(build)
+    assert got == {"War Banner": {"aura": -50, "area": -41, "group": 3}}
+    assert r10_gemr1.enduring_legacy_constant(build, "War Banner", got)
+    assert not r10_gemr1.enduring_legacy_constant(build, "Dread Banner", got)
+    mods, notes = r10_gemr1.enduring_legacy_for(build)
+    aura = [m for m in mods if m.get("name") == "AuraEffect"]
+    assert len(aura) == 1 and aura[0]["type"] == "MORE"
+    assert aura[0]["value"] == -50 and aura[0]["group"] == 3 and aura[0]["skill"] == "War Banner"
+    # (AUDIT98 A67-366) its own 60 Spirit a socketed Banner, the Banner's own reservation replaced
+    data = {(m["skill"], m["key"]): m["value"] for m in mods if m.get("kind") == "SkillData"}
+    assert data == {("Enduring Legacy", "spiritReservationFlat"): 60}  # (A67-381: the War Banner's own 30 is kept)
+    assert all(m["group"] == 3 for m in mods if m.get("kind") == "SkillData")
+    assert len(notes) == 1 and "constant" in notes[0]["label"]
+    assert r10_gemr1.enduring_legacy_for(build, {r10_gemr1.ENDURING_LEGACY_ENTRY}) == ([], [])
+
+
+def test_enduring_legacy_off_under_05(monkeypatch):
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    build = SimpleNamespace(call=lambda *a, **k: _el_rows())
+    assert r10_gemr1.enduring_legacy_banners(build) == {}
+    assert r10_gemr1.enduring_legacy_for(build) == ([], [])
+
+
+def test_banner_share_takes_a_constant_banner_as_always_up(monkeypatch):
+    # (R10 GEMR3) the banner box: an Enduring Legacy Banner stands the whole fight; beside a placed one, the box keeps
+    # the placed one's (lower) share, as before
+    constant = {"name": "War Banner", "uses": 0.0, "duration": 0.0, "stay": 1.0, "linger": 0.0, "constant": True,
+                "how": "War Banner in Enduring Legacy", "stay_how": "", "linger_how": ""}
+    placed = {"name": "Dread Banner", "uses": 0.02, "duration": 10.0, "stay": 1.0, "linger": 0.0, "how": "Glory",
+              "stay_how": "", "linger_how": ""}
+    monkeypatch.setattr(conditions, "banner_limit", lambda texts: (1.0, "1 per type"))
+    me = SimpleNamespace(banner_placements=lambda banners: ([constant], []))
+    up, how = conditions.Conditions._banner_share(me, ["War Banner"])
+    assert up == 1.0 and "Enduring Legacy" in how
+    me = SimpleNamespace(banner_placements=lambda banners: ([constant, placed], []))
+    monkeypatch.setattr(conditions, "banner_limit", lambda texts: (2.0, "1 per type"))
+    up, _ = conditions.Conditions._banner_share(me, ["War Banner", "Dread Banner"])
+    assert up == pytest.approx(0.2)
+
+
+def test_enduring_legacy_scale_for_the_hand_banner_models():
+    # (R10 GEMR3) War Banner's hand Attack Speed / Dread Banner's lines take Enduring Legacy's less Aura Magnitudes
+    build = SimpleNamespace(call=lambda *a, **k: _el_rows())
+    assert r10_gemr1.enduring_legacy_scale(build, "War Banner") == pytest.approx(0.5)
+    assert r10_gemr1.enduring_legacy_scale(build, "Dread Banner") == 1.0
+    assert r10_gemr1.enduring_legacy_scale(build, "War Banner", {"War Banner": {"aura": -69}}) == pytest.approx(0.31)
+
+
+def test_escalating_mean_ramp():
+    # (R10 GEMR3) +5% a second up to 20%: the time average over one life
+    assert r10_gemr1.escalating_mean(5, 20, 2.0) == pytest.approx(5.0)
+    assert r10_gemr1.escalating_mean(5, 20, 4.0) == pytest.approx(10.0)
+    assert r10_gemr1.escalating_mean(5, 20, 20.0) == pytest.approx(18.0)
+    assert r10_gemr1.escalating_mean(5, 20, None) == 20.0
+    assert r10_gemr1.escalating_mean(0, 20, 10.0) == 0.0
+
+
+def test_escalating_totems_on_the_totems_skills(monkeypatch):
+    # (R10 GEMR3) the stats on the summoner's row; the Speed INC (Totem keyword) on the group's totem skill, at the
+    # summoner's mean lifetime from totem_deaths
+    stats = {r10_gemr1.ESCALATING_PER_STAT: 5, r10_gemr1.ESCALATING_CAP_STAT: 20}
+    rows = {"skills": [{"name": "Shockwave Totem", "group": 1, "supportStats": stats},
+                       {"name": "Shockwave Slam", "group": 1, "supportStats": {}},
+                       {"name": "Raise Shield", "group": 2, "supportStats": {}}]}
+    build = SimpleNamespace(call=lambda *a, **k: rows)
+    mods, notes = r10_gemr1.escalating_totems_for(build, lambda out: out.update(lives={"Shockwave Totem": 20.0}))
+    assert len(mods) == 1 and mods[0]["skill"] == "Shockwave Slam" and mods[0]["group"] == 1
+    assert mods[0]["name"] == "Speed" and mods[0]["type"] == "INC" and mods[0]["value"] == pytest.approx(18.0)
+    assert mods[0]["keywordFlags"] == ["Totem"] and "20.00 s" in notes[0]["basis"]
+    mods, notes = r10_gemr1.escalating_totems_for(build, lambda out: None)  # (A67-372: no source: 0, never the cap)
+    assert mods == [] and "0 (no source)" in notes[0]["basis"]
+    mods, notes = r10_gemr1.escalating_totems_for(build, lambda out: out.update(
+        rows={"Shockwave Totem": {"name": "Shockwave Totem", "totemDuration": 20.0}}))
+    assert mods[0]["value"] == pytest.approx(18.0) and "20.00 s duration" in notes[0]["basis"]
+    assert r10_gemr1.escalating_totems_for(build, lambda out: None, {r10_gemr1.ESCALATING_ENTRY}) == ([], [])
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert r10_gemr1.escalating_totems_for(build, lambda out: None) == ([], [])
+
+
+def test_totem_deaths_gives_lives():
+    # (R10 GEMR3) models.totem_deaths' lives: kept up / deaths a second
+    from builder.search import models
+    skill = SimpleNamespace(name="Shockwave Totem", totem_limit=2, totem_limit_own=2, group=1)
+    lives: dict = {}
+    models.totem_deaths([skill], skill, {"Shockwave Totem": {"totemDuration": 20.0}}, lives=lives)
+    assert lives["Shockwave Totem"] == pytest.approx(20.0)
+
+
+def test_escalating_mean_random_lives():
+    # (R10 GEMR3) lives ending at random (k) or at the duration: the renewal average, above the fixed-life one
+    fixed = r10_gemr1.escalating_mean(5, 20, 2.59)
+    rand = r10_gemr1.escalating_mean_random(5, 20, (1 - math.exp(-0.385 * 15.61)) / 0.385, 15.61)
+    assert fixed == pytest.approx(6.475, abs=0.01) and rand == pytest.approx(10.2, abs=0.2) and rand > fixed
+    assert r10_gemr1.escalating_mean_random(5, 20, 15.61, 15.61) == pytest.approx(r10_gemr1.escalating_mean(5, 20, 15.61))
+    assert r10_gemr1.escalating_mean_random(5, 20, 15.0, 15.61) <= 20.0
+
+
+def test_font_of_anger_reaches_minions_in_its_font(monkeypatch):
+    # (R10 GEMR3) Font of Anger: Allies exclude you; a minion copy in the 4 m Font at the boss gains 15% as extra Fire
+    from builder.search import models
+    rows = {"skills": [{"name": "Shockwave Totem", "group": 1,
+                        "supportStats": {r10_gemr1.FONT_OF_ANGER_STAT: 15, r10_gemr1.FONT_OF_ANGER_RADIUS_STAT: 40}}]}
+    build = SimpleNamespace(call=lambda what, **k: {"input": {"enemyDistance": 80}} if what == "getConfig" else rows)
+    zombie = SimpleNamespace(name="Raise Zombie", group=3, summon={"limit": 3})
+    archer = SimpleNamespace(name="Skeletal Archer", group=4, summon={"limit": 2})
+    totem = SimpleNamespace(name="Shockwave Totem", group=1, summon=None)
+    table = {("Raise Zombie", 3): {"minionMelee": True, "minionRange": 15},
+             ("Skeletal Archer", 4): {"minionMelee": False, "minionRange": 400}}
+    monkeypatch.setattr(models, "copy_get", lambda rows, name, group=None: (rows or {}).get((name, group)))
+    monkeypatch.setattr(models, "minion_pack_offset", lambda name, apart: (0.0, ""))
+    mods, notes = r10_gemr1.font_of_anger_for(build, [zombie, archer, totem], lambda: table)
+    assert [(m["skill"], m["group"], m["scale"]) for m in mods] == [("Raise Zombie", 3, 15)]
+    assert mods[0]["line"] == r10_gemr1.FONT_OF_ANGER_LINE and "Skeletal Archer" in notes[0]["basis"]
+    mods, notes = r10_gemr1.font_of_anger_for(build, [totem], lambda: {})
+    assert mods == [] and "no minion" in notes[0]["value"]
+    assert r10_gemr1.font_of_anger_for(build, [zombie], lambda: table, {r10_gemr1.FONT_OF_ANGER_ENTRY}) == ([], [])
+
+
+def test_galvanising_reader_knows_the_1_0_names():
+    # (R10 GEMR3) the preview reader keyed on "Galvanising Blades" only: 1.0's I (3%) and II (4%) now read too
+    from builder.preview import supports
+    assert supports.GALVANISING_10["Galvanising Blades I"] == 3.0
+    assert supports.GALVANISING_10["Galvanising Blades II"] == 4.0
+    assert supports.GALVANISING_10[supports.GALVANISING] == supports.GALVANISING_MORE
+
+
+def test_growing_storm_radius_scales():
+    # (R10 GEMR3) +10% increased area a second up to 100%: the radius x sqrt(mean / harmonic mean area factor)
+    assert r10_gemr1.growing_storm_scale(10, 100, 10, "mean") == pytest.approx(math.sqrt(1.5))
+    assert r10_gemr1.growing_storm_scale(10, 100, 10, "harmonic") == pytest.approx(math.sqrt(10 / (10 * math.log(2))))
+    assert r10_gemr1.growing_storm_scale(10, 100, 20, "mean") == pytest.approx(math.sqrt(1.75))
+    assert r10_gemr1.growing_storm_scale(10, 100, 20, "harmonic") == pytest.approx(math.sqrt(20 / (10 * math.log(2) + 5)))
+    assert r10_gemr1.growing_storm_scale(10, 100, 10, "mean", 2.0) == pytest.approx(math.sqrt(1.25))  # (other increases)
+    assert r10_gemr1.growing_storm_scale(0, 100, 10) == 1.0
+
+
+def test_growing_storm_stats_by_group(monkeypatch):
+    rows = {"skills": [{"name": "Firestorm", "group": 2, "supportStats": {r10_gemr1.GROWING_PER_STAT: 10,
+                                                                         r10_gemr1.GROWING_CAP_STAT: 100}},
+                       {"name": "Tornado", "group": 3, "supportStats": {}}]}
+    build = SimpleNamespace(call=lambda *a, **k: rows)
+    assert r10_gemr1.growing_storm_stats(build, 2) == (10, 100)
+    assert r10_gemr1.growing_storm_stats(build, 3) is None
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert r10_gemr1.growing_storm_stats(build, 2) is None
+
+
+def test_enduring_legacy_any_scale_for_the_banners_also_grant_lines():
+    # (AUDIT98 A67-366, LOW) "Banners also grant ...": full while any Banner is placed by itself, else Enduring Legacy's
+    build = SimpleNamespace(call=lambda *a, **k: _el_rows())
+    assert r10_gemr1.enduring_legacy_any_scale(build, ["War Banner"]) == pytest.approx(0.5)
+    assert r10_gemr1.enduring_legacy_any_scale(build, ["War Banner", "Dread Banner"]) == 1.0
+    assert r10_gemr1.enduring_legacy_any_scale(build, []) == 1.0
+
+
+def test_break_posture_side_fill_skips_the_mains_own_events(monkeypatch):
+    """AUDIT98 NIT: a side group's fill counts the boss's Full Breaks less the main's own Full Break events."""
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    groups = [{"index": 1, "gems": [{"name": "Sunder"}, {"name": "Break Posture"}]},
+              {"index": 2, "gems": [{"name": "Armour Breaker"}, {"name": "Break Posture"}]}]
+    stats = {"_full_break_rate": 0.05, "_break_rate_all": 1000.0, "_break_side_scale": 1.0,
+             "_break_cycle": (8.0, 12.0, 0.02), "_break_others": [("Armour Breaker", 250.0, "x")]}
+    out = {who: rate for who, rate, _, _ in r10_gemr1.posture_dazes(groups, 1, stats)}
+    assert out["Armour Breaker"] == pytest.approx(0.03 * 0.25)
+    assert out["the main skill"] == pytest.approx(0.03 * 0.75 + 0.02)
+
+
+def test_hyrri_one_mod_per_group_and_skill(monkeypatch):
+    """AUDIT98 NIT: two rows of one skill in one group (two parts) give one mod."""
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    row = {"name": "Lightning Arrow", "group": 3, "supportStats": {r10_gemr1.HYRRI_STAT: -20}}
+    build = SimpleNamespace(call=lambda *a, **k: {"skills": [row, dict(row)]})
+    mods, notes = r10_gemr1.hyrri_for(build)
+    assert len(mods) == 1 and len(notes) == 1
+
+
+def _dt_build(lines, rage=None, max_rage=30.0):
+    from builder.preview import stealth
+    groups = {"groups": [{"index": 1, "gems": [{"name": "Twister"}, {"name": r10_gemr1.DARK_TORTURE}]},
+                         {"index": 2, "gems": [{"name": stealth.GRIM_BARGAIN, "level": 20}]}]}
+
+    def call(name, **k):
+        if name == "groups":
+            return groups
+        if name == "sourceLines":
+            return {"lines": [{"text": t} for t in lines]}
+        if name == "getConfig":
+            return {"input": {"multiplierRage": rage} if rage is not None else {}}
+        if name == "stats":
+            return {"MaximumRage": max_rage}
+        return {}
+    return SimpleNamespace(call=call)
+
+
+def test_dark_torture_valour_and_rage(monkeypatch):
+    """AUDIT98 A67-365 (an OVERCOUNT): no Darkness with Valour held; Rage held cuts the room for it."""
+    from builder.search import models, valour
+    from builder.preview import stealth, assassin
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(models, "crits_per_second", lambda st: 2.0)
+    monkeypatch.setattr(assassin, "dark_fortune_regen", lambda b: 0.0)
+    monkeypatch.setattr(stealth, "ambush_inputs", lambda b: {"consume": 0.0, "damage": 0.0})
+    main = SimpleNamespace(group=1, name="Twister")
+    stats = {"Speed": 2.0, "_main_share": 1.0}
+    monkeypatch.setattr(valour, "blocks_rage", lambda lines, *a, **k: "VALOUR" in lines)
+    mods, notes = r10_gemr1.dark_torture_for(_dt_build(["VALOUR"]), main, stats, [])
+    assert mods == [] and notes[0]["value"] == 0 and "Valour" in notes[0]["basis"]
+    _, free = r10_gemr1.dark_torture_for(_dt_build([]), main, stats, [])
+    _, half = r10_gemr1.dark_torture_for(_dt_build([], rage=15), main, stats, [])
+    _, full = r10_gemr1.dark_torture_for(_dt_build([], rage=30), main, stats, [])
+    assert free[0]["value"] > 0 and half[0]["value"] == pytest.approx(free[0]["value"] / 2, rel=1e-3)
+    assert "Rage held" in half[0]["basis"] and full[0]["value"] == 0
+
+
+def test_galvanising_two_groups_keep_the_best_not_the_sum():
+    """AUDIT99 NIT: Galvanising in two groups adds only the best group's more (the source keeps one mod)."""
+    import inspect
+    from builder.preview import supports
+    src = inspect.getsource(supports)
+    block = src.split("galv_best = None", 1)[1].split("NOTE_ONLY.items()", 1)[0]
+    assert "mods.append(galv_best[1])" in block and "mods.append(models.line" not in block
+
+
+def test_growing_storm_side_reads_its_own_area():
+    """AUDIT99 A67-380: a side storm reads its useRates row's AreaOfEffectMod, not M = 1."""
+    import inspect
+    from builder.search import assumptions
+    src = inspect.getsource(assumptions)
+    assert 'prow.get("AreaOfEffectMod")' in src
+    # with its own increases (M = 2) the same growth gives a smaller radius gain than at M = 1
+    assert r10_gemr1.growing_storm_scale(10, 100, 10, "mean", 2.0) < r10_gemr1.growing_storm_scale(10, 100, 10, "mean", 1.0)
+
+
+# (R10 GEMR4) Fangs of Agnar: Slam + 2 Swings + the crystals the Slam destroys within reach of the boss
+def _fangs_sets(slam=600.0, crystal=100.0, swing=230.0, slam_r=50, blast_r=50):
+    return [{"label": "Slam", "TotalDPS": slam, "AreaOfEffectRadius": slam_r},
+            {"label": "Crystal", "TotalDPS": crystal, "AreaOfEffectRadius": blast_r},
+            {"label": "Swing", "TotalDPS": swing, "AreaOfEffectRadius": 25}]
+
+
+def test_gemr4_fangs_crystals_geometry():
+    from builder.search import r10_gemr1 as g
+    # 10 crystals a wall at 45 degrees, the Slam's 5 m around a boss 1.6 m ahead: the first 8 (s <= ~6.0 m)
+    assert g.fangs_crystals(10, 5.0, 5.0, 1.6) == 8
+    assert g.fangs_crystals(10, 5.0, 2.0, 1.6) < 8  # (the 2 m secondary-radius row: fewer)
+    assert g.fangs_crystals(10, 50.0, 50.0, 1.6) == 10
+    assert g.fangs_crystals(0, 5.0, 5.0, 1.6) == 0
+
+
+def test_gemr4_fangs_of_agnar_model():
+    from builder.search import models, r10_gemr1 as g
+    mods, notes = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets())
+    assert len(mods) == 1 and mods[0]["tag"] == g.FANGS_ENTRY
+    # 16 crystals (8 a wall): (600 + 2 x 230 + 16 x 100) / 600
+    assert abs(mods[0]["value"] - 100 * ((600 + 460 + 1600) / 600 - 1)) < 0.05
+    assert mods[0][models.HIT_CUT_PER_USE] == 1 + 2 + 16
+    assert "16 crystal explosions" in notes[0]["value"]
+    # scored on the Swing set: the same use, over the Swing's DPS
+    mods2, _ = g.fangs_of_agnar_model("Fangs of Agnar", "Swing", _fangs_sets())
+    assert abs(mods2[0]["value"] - 100 * ((600 + 460 + 1600) / 230 - 1)) < 0.5
+    # a longer wall (+50%: 15 a wall) adds nothing while the Slam's 5 m is the limit; with a wider Slam it adds
+    longer, _ = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(), wall_pct=50)
+    assert longer[0]["value"] == mods[0]["value"]
+    wide, _ = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(slam_r=80, blast_r=80))
+    wide_long, _ = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(slam_r=80, blast_r=80), wall_pct=50)
+    assert wide_long[0]["value"] > wide[0]["value"] > mods[0]["value"]
+    # not Fangs, a set missing, forbidden: nothing
+    assert g.fangs_of_agnar_model("Rolling Slam", "Slam", _fangs_sets()) == ([], [])
+    assert g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets()[:2]) == ([], [])
+    assert g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(), forbidden={g.FANGS_ENTRY}) == ([], [])
+
+
+# (R10 GEMR4) Lundara's Gale: Gales a second from the storm's own uses, Duration and the 2.5 s repeat interval
+def test_gemr4_gale_hits():
+    from builder.search import r10_gemr1 as g
+    head, every = g.gale_hits(5, 2.0, 0.5, 0.3, 1.0)
+    assert 1.0 < head < 4.0 and every == 5
+    assert g.gale_hits(5, 2.0, 0.5, 0.3, 0.0)[0] == 1.0  # (the boss gone from their roam space: the first hit only)
+    assert g.gale_hits(5, 0.5, 0.5, 0.3, 1.0)[0] == 1.0  # (shorter than one interval: one hit)
+
+
+def test_gemr4_lundaras_gale_model():
+    from builder.search import r10_gemr1 as g
+    # a side storm cast once per its 6 s Duration: lives 6 s, a Gale at 2.5 and 5.0 s: 2 a storm, 1/6 storms a second
+    dps, note = g.lundaras_gale_model("Firestorm", 1 / 6, 6.0, 1.0, 100.0, 1.5, 5)
+    assert abs(dps - (1 / 6) * 2 * 1.5 * 100.0) < 1e-9 and note["entry"] == g.LG_ENTRY
+    # a main storm recast every 2.17 s (Limit 1): each lives 2.17 s, under one 2.5 s interval: no Gale
+    dps2, note2 = g.lundaras_gale_model("Firestorm", 0.46, 6.0, 1.0, 100.0, 1.5, 5)
+    assert dps2 == 0.0 and "first Gale at once" in note2["basis"]
+    # Cooldown Recovery +30%: the interval 1.92 s: one Gale a storm then
+    dps3, _ = g.lundaras_gale_model("Firestorm", 0.46, 6.0, 1.3, 100.0, 1.5, 5)
+    assert abs(dps3 - 0.46 * 1 * 1.5 * 100.0) < 1e-9
+    # a Limit of 2: each lives min(6, 2 / 0.46) = 4.35 s: one Gale each
+    dps4, _ = g.lundaras_gale_model("Firestorm", 0.46, 6.0, 1.0, 100.0, 1.5, 5, limit=2)
+    assert abs(dps4 - 0.46 * 1.5 * 100.0) < 1e-9
+    assert g.lundaras_gale_model("Firestorm", 0.0, 6.0, 1.0, 100.0, 1.5, 5) == (0.0, None)
+
+
+# (R10 GEMR4) Resilient Shades: 50% more Life on the supported groups' Shades, by the share of Shade-making groups
+def test_gemr4_resilient_shades_life():
+    from builder.search import r10_gemr1 as g
+    ctx = SimpleNamespace(gems={"Shroud": {"skillTypes": ["Spell", "CreatesShades"]},
+                                "Bloodstalker": {"skillTypes": ["CreatesShades"]}, "Spark": {"skillTypes": ["Spell"]}})
+    def build(groups):
+        return SimpleNamespace(ctx=ctx, groups=lambda: groups)
+    shroud = {"enabled": True, "skills": [{"name": "Shroud"}],
+              "gems": [{"name": "Shroud"}, {"name": "Resilient Shades II"}]}
+    stalker = {"enabled": True, "skills": [{"name": "Bloodstalker"}], "gems": [{"name": "Bloodstalker"}]}
+    spark = {"enabled": True, "skills": [{"name": "Spark"}], "gems": [{"name": "Spark"}, {"name": "Resilient Shades I"}]}
+    assert g.resilient_shades_life(build([shroud]))[0] == pytest.approx(1.5)
+    assert g.resilient_shades_life(build([shroud, stalker]))[0] == pytest.approx(1.25)
+    assert g.resilient_shades_life(build([stalker, spark]))[0] == 1.0  # (not on a Shade maker: nothing)
+    off = {**shroud, "gems": [{"name": "Shroud"}, {"name": "Resilient Shades II", "enabled": False}]}
+    assert g.resilient_shades_life(build([off]))[0] == 1.0
+
+
+# (R10 GEMR5) See Red: the boss Bleeding from a supported skill attacks 15% faster: an enemy Speed INC at its attack share
+def test_gemr5_see_red_model():
+    from builder.search import pobafix4, r10_gemr1 as g
+    mods, notes = g.see_red_model(0.8, 0.5, "x", "y")
+    assert len(mods) == 1 and mods[0]["name"] == "Speed" and mods[0]["type"] == "INC" and mods[0]["enemy"]
+    assert mods[0]["value"] == pytest.approx(15 * 0.5 * 0.8)
+    assert g.see_red_model(0.0, 0.5, "x", "y")[0] == []  # (no Bleed from a supported skill: no drawback)
+    assert g.see_red_model(1.5, 2.0, "x", "y")[0][0]["value"] == pytest.approx(15.0)  # (clamped)
+    share, _ = g.see_red_attack_share("Olroth, Origin of the Fall")
+    assert share == pytest.approx(pobafix4.ATTACK_SHARE["Olroth, Origin of the Fall"][0])
+    assert g.see_red_attack_share("Pinnacle")[0] == max(v[0] for v in pobafix4.ATTACK_SHARE.values())
+
+
+def test_gemr5_see_red_groups(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    main = {"index": 1, "enabled": True, "gems": [{"name": "Boneshatter"}]}
+    side = {"index": 2, "enabled": True, "gems": [{"name": "Rake"}, {"name": "See Red"}]}
+    row = {"name": "Rake", "speed": 2.0, "triggered": True, "HitChance": 50.0, "BleedDPS": 10.0}
+    build = SimpleNamespace(groups=lambda: [main, side], main_group=lambda: main,
+                            call=lambda *a, **k: {"rates": [row]}, ctx=None)
+    mods, notes = g.see_red(build, "Boneshatter")
+    up = 1 - math.exp(-1.0 * conditions.AILMENT_DURATION["Bleed"] * 1.5)
+    assert mods[0]["value"] == pytest.approx(round(15 * g.see_red_attack_share("x")[0] * up, 4), abs=1e-3)
+    no_bleed = SimpleNamespace(groups=lambda: [main, side], main_group=lambda: main,
+                               call=lambda *a, **k: {"rates": [{**row, "BleedDPS": 0}]}, ctx=None)
+    assert g.see_red(no_bleed, "Boneshatter")[0] == []
+    plain = SimpleNamespace(groups=lambda: [main], main_group=lambda: main, call=None, ctx=None)
+    assert g.see_red(plain, "Boneshatter") == ([], [])

@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
+from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.search import at its top: no cycle)
@@ -8304,6 +8305,9 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
                       (1.0, models.crits_per_second(stats) if physical and spell else 0.0,
                        "crits with Physical damage" if physical else "crits, and it deals no Physical damage")))
     others = _daze_others(lines, stats) + dazing_blocks(lines, stats)  # (COVP1: Dazing Blocks, not the main's hits)
+    for who, rate, how, on_main in stats.get("_posture_dazes") or ():  # (R10 GEMR2: Break Posture, r10_gemr1.posture_dazes)
+        (found if on_main else others).append((f"Break Posture ({who}): Daze on Full Armour Break",
+                                               (1.0, number(rate), "Full Breaks")))
     duration = DAZE_SECONDS * models.duration_scale(lines, "Daze")
     # (MECH142) Opening Move on the main skill (its hits) or on a side skill the build uses (opening_move_dazed's note)
     openers = ([stats.get("_main_skill") or "the main skill"] if own.get("opening") and models.hits_per_second(stats) > 0
@@ -10407,6 +10411,11 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
             group = index[0] if isinstance(index, tuple) else index
             by = out.setdefault(FREEZE_BY_GROUP, {})
             by[group] = by.get(group, 0.0) + hits * each["Freeze"]
+        if each.get("HeavyStun", 0.0) > 0:  # (R10 GEMR1: each socket group's hits and Stun fill, for Stunforged)
+            group = index[0] if isinstance(index, tuple) else index
+            got = out.setdefault(STUN_BY_GROUP, {}).setdefault(group, [0.0, 0.0])
+            got[0] += hits
+            got[1] += hits * each["HeavyStun"]
         parts.append(f"{name} {hits:.2f} hits/s at {why}" + (f" ({row.get('hitsPerUseHow')})" if row.get("hitsPerUseHow")
                                                              else "") + " x " + ", ".join(
             f"{a} {v:.2%}" for a, v in each.items() if v > 0) + " of the bar a hit")
@@ -12298,6 +12307,7 @@ FROST_NEXUS_RADIUS = 3.0
 # small); a Primed-Freeze skill carrying it (Arctic Howl / Wave of Frost / Shattering Concoction: its Primed Freezes are
 # all its own, GEM56's bhatair_primed_share; not read here: a GAP, an UNDERCOUNT for that rare pairing, labelled).
 FREEZE_BY_GROUP = "freeze_groups"  # (buildup_others' {socket group: Freeze bars a second}, MECH128)
+STUN_BY_GROUP = "stun_groups"  # (R10 GEMR1: buildup_others' {socket group: [hits a second, Heavy Stun bars a second]})
 
 
 def frost_nexus_share(stats: dict, main_has: bool, side_groups) -> tuple[float, str]:
@@ -12400,7 +12410,7 @@ def creeping_chill_reach(metres: float, seconds: float = CHILLED_GROUND_SECONDS)
 
 def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
                    creeping: list[tuple[str, float, str]] | None = None,
-                   nexus_groups: tuple = ()) -> tuple[float, str]:
+                   nexus_groups: tuple = (), quench: tuple[float, str] | None = None) -> tuple[float, str]:
     """(share of the fight the boss stands on your Chilled Ground, how); see the note above. (0.0, "") with no source.
     `creeping` (MECH93): [(crystal skill, Creeping Chill triggers a second, how)] (Conditions._creeping_chill).
     `nexus_groups` (MECH128): the socket groups other than the main one that hold an enabled Frost Nexus."""
@@ -12429,6 +12439,19 @@ def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
     if creeping_parts:
         creeping_parts.append("not counted: the ground's Chill magnitude (the crystal's Life against the boss's "
                               "threshold) and a ground per crystal of a wall (one per use taken: LOW)")
+    if quench and quench[0] > 0:  # (R10 GEMR1: Quench's grounds at its Buried Blades; r10_gemr1.QUENCH's note)
+        from builder.search import r10_gemr1
+        q_rate, q_how = quench
+        q_seconds, q_radius = r10_gemr1.QUENCH_SECONDS, r10_gemr1.quench_mean_radius()
+        stay, row, walk_how = ground_stay(stats, q_radius, q_seconds, q_rate)
+        if stay < 1.0:
+            walks.append(walk_how)
+        up0 = _covered(q_rate, 1.0, q_seconds)
+        still_off *= 1 - up0
+        fixed_off *= 1 - up0 * row
+        creeping_off *= 1 - up0 * stay
+        creeping_parts.append(f"Quench ({q_seconds:g} s, {q_radius:.2f} m on average) at the Buried Blades of Frenzy-"
+                              f"Charged uses, taken to land at the boss (LOW): {q_how}: {up0 * stay:.0%}")
     sources = []
     if FROST_NEXUS in main_gems or nexus_groups:  # (MECH126: its patch's own radius; MECH128: its skills' Freezes only)
         share, share_how = frost_nexus_share(stats, FROST_NEXUS in main_gems, nexus_groups)
@@ -14577,6 +14600,14 @@ CHARGE_BLOCKERS = {INHIBITOR: "group", "Mirage Archer": "group", "Mirage Deadeye
 CHARGE_BLOCKERS_10 = {"Charge Inhibitor": "group", "Projected Mirage": "group"}
 CHARGE_BLOCKERS.update(CHARGE_BLOCKERS_10)
 INFUSION_BLOCKERS = {INHIBITOR: "group"}
+# (R10 GEM12) 1.0's Infusion Inhibitors (overlay game-27404403 SupportInfusionInhibitionPlayer / SupportCold- / Fire- /
+# LightningInhibitionPlayer, gemFamily InfusionInhibitor): "prevents them from consuming Infusions" (Infusion Inhibitor:
+# every element) or "... from consuming Cold / Fire / Lightning Infusions" (one element each). The element ones block
+# only their own element: inhibited_skills(groups, <element>) reads them (r10_gem12's Inhibitor note).
+# (checked: every cannot_consume_* stat in the overlay's Data/Skills: cannot_consume_infusions on Infusion Inhibitor
+# alone, cannot_consume_cold / fire / lightning_infusions on the three; tests/test_gem12_inhibitors.py scans it)
+INFUSION_BLOCKERS_10 = {"Infusion Inhibitor": "group"}
+ELEMENT_INFUSION_BLOCKERS = {"Cold Inhibitor": "Cold", "Fire Inhibitor": "Fire", "Lightning Inhibitor": "Lightning"}
 # Steward of Kulemak (MECHC49; GEM29 via the manager's 03:40, a likely OVERCOUNT before): the Abyssal Lich notable's
 # "Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition" (PoB tree 0_5 29150-29157; GEM29's
 # the Abyssal Apparition model, GEM29 a921e7a6) spends a Power Charge on each cast of the main damaging Spell, but the
@@ -14589,12 +14620,15 @@ STEWARD_OF_KULEMAK = re.compile(r"^damaging spells consume a power charge if abl
 STEWARD_EXCLUDED = {"Channel", "Cooldown", "Triggered"}
 
 
-def inhibited_skills(groups: list[dict], infusions: bool = False) -> set[str]:
+def inhibited_skills(groups: list[dict], infusions: bool | str = False) -> set[str]:
     """The skills that can't consume Power, Frenzy or Endurance Charges (CHARGE_BLOCKERS: every other enabled gem in an
     enabled group holding a "group" blocker, and a "self" blocker itself), or with `infusions` the ones that can't
     consume Infusions (INFUSION_BLOCKERS: Inhibitor). (MECHC67) A skill some enabled group holds unblocked is not in it:
-    that copy still spends them."""
-    blockers = INFUSION_BLOCKERS if infusions else CHARGE_BLOCKERS
+    that copy still spends them. (R10 GEM12) `infusions` an element ("Fire" ...): also that element's own blockers
+    (ELEMENT_INFUSION_BLOCKERS: 1.0's Cold / Fire / Lightning Inhibitor); True: the every-element blockers only."""
+    blockers = {**INFUSION_BLOCKERS, **INFUSION_BLOCKERS_10} if infusions else CHARGE_BLOCKERS
+    if isinstance(infusions, str):
+        blockers = {**blockers, **{n: "group" for n, e in ELEMENT_INFUSION_BLOCKERS.items() if e == infusions}}
     blocked: set[str] = set()
     free: set[str] = set()
     for g in groups:
@@ -14605,6 +14639,19 @@ def inhibited_skills(groups: list[dict], infusions: bool = False) -> set[str]:
         for n in gems:
             (blocked if n != INHIBITOR and (blockers.get(n) == "self" or here - {n}) else free).add(n)
     return blocked - free
+
+
+def unblocked_consumers(groups: list[dict], names) -> dict[str, tuple[str, ...]]:
+    """(R10 GEM12) {consumer in `names`: the Infusion elements it may still consume} (infusion_consumers less what an
+    Inhibitor in its group blocks: every element, or one element for 1.0's Cold / Fire / Lightning Inhibitor); a
+    consumer left with none is dropped."""
+    out = {}
+    for n in names:
+        kept = tuple(e for e in infusion_consumers().get(n, ())
+                     if n not in inhibited_skills(groups, e if e in ("Fire", "Cold", "Lightning") else True))
+        if kept:
+            out[n] = kept
+    return out
 
 
 # Selfless Remnants (MECHC50; plans/kw-allies.md D; an OVERCOUNT for a build that sockets it on a Remnant source).
@@ -15687,9 +15734,18 @@ STAT_SET_NEEDS = [
 # Gas Arrow's does: MEDIUM.) The other 1.0 "Gas Cloud" sets (Poison Trap, Pestilent Volley, Release Toxins: the game's
 # display_statset_no_hit_damage; the manager 12 Dec 08:52 (3)) are blocked too: their cloud's Poison is added beside the
 # scored set and their Explosion counted at the share Detonated (models.DETONATED_SETS' note, NO_HIT_PLAIN).
+# (R10 GEM10, 13 Dec 2026; an OVERCOUNT of ~x3.9 a knife) 1.0's Ethereal Knives "Stealth" set: the game's
+# display_statset_no_hit_damage and "Does not Hit, but Impales targets as though Hitting" (the 1.0 overlay game-27353744
+# act_dex.lua EtherealKnivesPlayer and its ethereal_knives_statset_1 text; poe2db's 1.0 page, 13 Dec: "The spectral
+# knives do not Hit targets or deal damage, but inflict powerful Spectral Impales"), which PoB scores as Hits at its
+# 105-305% Attack Damage: real PoB POE2T28002, a level-20 Ethereal Knives with one dagger, 109.6 DPS on the Stealth set
+# vs 28.2 on Standard (the same 15 knives and Speed), and a fresh skeleton started on the Stealth set. Its Spectral
+# Impales are builder/preview/stealth.py's row (never the headline). "Stealth" labels no other 1.0 skill's set (checked:
+# every label in the overlay's act_*.lua / other.lua), so the label blocks this skill alone.
 NO_HIT_STAT_SETS = {"Ignited Ground": {"Incinerate", "Ball Lightning"}, "Oil Ground": {"Oil Grenade", "Oil Barrage"},
                     "Poison Cloud": {"Gas Arrow"},
-                    "Gas Cloud": {"Acidic Concoction", "Poison Trap", "Pestilent Volley", "Release Toxins"}}
+                    "Gas Cloud": {"Acidic Concoction", "Poison Trap", "Pestilent Volley", "Release Toxins"},
+                    "Stealth": {"Ethereal Knives"}}
 
 
 def stat_set_needs(label: str | None) -> list[str | None]:
@@ -17028,7 +17084,8 @@ class Conditions:
     def _banner_share(self, banners: list[str]) -> tuple[float, str]:
         """(share of the fight a placed banner stands, how): Glory uses (models.glory_uses) x PoB's duration (MECHC7)."""
         placed, texts = self.banner_placements(banners)
-        shares = [(min(1.0, p["uses"] * (p["duration"] * p["stay"] + p["linger"])),
+        shares = [(1.0, p["how"]) if p.get("constant") else  # (R10 GEMR3: Enduring Legacy, never placed, always up)
+                  (min(1.0, p["uses"] * (p["duration"] * p["stay"] + p["linger"])),
                    f"{p['how']}; it stands {p['duration']:.1f} s" + p["stay_how"] + p["linger_how"]) for p in placed]
         from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050)
         up, how = min(shares)
@@ -17063,7 +17120,14 @@ class Conditions:
         # Glory skill's readers share (glory_feed)
         stats.update(glory_feed(self.build, main, stats))
         boss_of = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)}
+        from builder.search import r10_gemr1  # (R10 GEMR3: a Banner in Enduring Legacy is never placed, always up)
+        legacy = r10_gemr1.enduring_legacy_banners(self.build)
         for name in banners:
+            if r10_gemr1.enduring_legacy_constant(self.build, name, legacy):
+                shares.append({"name": name, "uses": 0.0, "duration": 0.0, "stay": 1.0, "linger": 0.0, "constant": True,
+                               "how": f"{name} in Enduring Legacy: its Aura around you constantly, never placed",
+                               "stay_how": "", "linger_how": ""})
+                continue
             uses, how = models.glory_uses([name], stats, main, found, texts)
             from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, 10 s at every level)
             row_10 = rates.get(where.get(name)) or {}
@@ -17278,7 +17342,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if "Lightning" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if "Lightning" in infusion_consumers().get(n, ())} - inhibited_skills(groups, "Lightning")
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill  # (MECHC45: at its share)
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -17349,7 +17413,8 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if element in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if element in infusion_consumers().get(n, ())} - inhibited_skills(
+            groups, element if element in ("Fire", "Cold", "Lightning") else True)  # (R10 GEM12: an element's own Inhibitor)
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -17377,9 +17442,8 @@ class Conditions:
         """(Infusions consumed per second, how): the build's consumers (INFUSION_CONSUMERS) take what it makes."""
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
-        blocked = inhibited_skills(groups, True)  # (MECHC49: INHIBITOR)
-        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if n in infusion_consumers()
-                     and n not in blocked}
+        # (MECHC49: INHIBITOR; R10 GEM12: an element's own Inhibitor blocks that element only)
+        consumers = unblocked_consumers(groups, names | {self.main_skill})
         if not consumers:
             return 0.0, "no skill of the build consumes Infusions: 0"
         others = self._group_uses(groups, set(consumers) - {self.main_skill})
@@ -17423,9 +17487,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
-        blocked = inhibited_skills(groups, True)
-        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if infusion_consumers().get(n)
-                     and n not in blocked}
+        consumers = unblocked_consumers(groups, names | {self.main_skill})  # (R10 GEM12: per element)
         if not consumers:
             return 0.0, ""
         others = self._group_uses(groups, set(consumers) - {self.main_skill})
@@ -17497,7 +17559,7 @@ class Conditions:
             out[BURNING_INSCRIPTION] = self._inscriptions(groups, stats)
         if not names & set(INFUSED_MAKERS):
             return out
-        fire = {n for n in names if "Fire" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
+        fire = {n for n in names if "Fire" in infusion_consumers().get(n, ())} - inhibited_skills(groups, "Fire")
         rows: dict = {}
         others = self._group_uses(groups, fire - {self.main_skill}, rows)
         for row in rows.values():  # (MECH127: each other group's own area, _ground_areas)
@@ -17615,6 +17677,28 @@ class Conditions:
             return 0.0, "no Frenzy Charge reaches it (no source, or the spear's throws not rated)"
         rate = min(spear, flow[0] * spear / total)
         return rate, f"{rate:.2f} of its {spear:.2f} throws/s Frenzy-Charged ({flow[1]})"
+
+    def _quench_grounds(self, lines: list, stats: dict, gem_types: dict) -> tuple[float, str] | None:
+        """(R10 GEMR1) (Quench's Chilled Grounds made a second, how): each skill an enabled Quench supports, at its
+        Frenzy-Charged uses (this round's charge flow over the build's Frenzy consumers, as _frenzy_charged) x its Buried
+        Blades a use (r10_gemr1.quench_skills). None without one."""
+        from builder.search import r10_gemr1
+        blades = r10_gemr1.quench_skills(self.build.call("groups")["groups"], gem_types)
+        if not blades:
+            return None
+        texts = [line["text"] if isinstance(line, dict) else line for line in lines]
+        scratch = {**stats, "_charge_flow": {}}
+        _charges_held("Frenzy")(texts, scratch)
+        flow = scratch["_charge_flow"].get("Frenzy")
+        wanted = {n: number(u) for n, u in ((stats.get("_consumers") or {}).get("Frenzy") or {}).items()}
+        total = sum(wanted.values())
+        charged = {}
+        for name in blades:
+            asks = wanted.get(name, 0.0)
+            if flow and total > 0 and asks > 0:
+                charged[name] = (min(asks, flow[0] * asks / total), f"of {asks:.2f} uses/s")
+        rate, how = r10_gemr1.quench_ground_rate(charged, blades)
+        return (rate, how) if rate > 0 else (0.0, "no Frenzy Charge reaches its skills: 0")
 
     def _potential_skills(self, gem_types: dict) -> list[str]:
         """(R10 MODEL14) The skills an enabled Potential supports: those sharing its enabled group that are Hits and not
@@ -18351,6 +18435,12 @@ class Conditions:
             if name not in (consumers.get("Endurance") or {}):
                 consumers.setdefault("Endurance", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                                if name == self.main_skill else None)
+        from builder.search import r10_gemr1  # (R10 GEMR1: Quench makes its triggering skills spend a Frenzy Charge a
+        # use "if able"; PoB adds no SkillConsumesFrenzyChargesOnUse for it; r10_gemr1.QUENCH's note)
+        for name in r10_gemr1.quench_skills(self.build.call("groups")["groups"], gem_types):
+            if name not in (consumers.get("Frenzy") or {}):
+                consumers.setdefault("Frenzy", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                            if name == self.main_skill else None)
         from builder.search import r10_mechc2  # (R10 MECHCB1: Nebuloch's 1.0 extra Chaos line spends one too)
         if any(r10_mechc2.nebuloch_spends(line["text"], NEBULOCH_CRIT) for line in lines):  # (MECHC46: NEBULOCH_CRIT)
             every_gem = self.build.ctx.all_gems
@@ -18994,8 +19084,9 @@ class Conditions:
         nexus = tuple(g["index"] for g in self.build.groups() if g.get("enabled", True)  # (MECH128)
                       and g["index"] != (group or {}).get("index")
                       and any(n["name"] == FROST_NEXUS and n.get("enabled", True) for n in g.get("gems") or []))
+        quench = self._quench_grounds(lines, stats, gem_types)  # (R10 GEMR1)
         stats["_chilled_ground"] = chilled_ground(  # (MECH76, for COV-A's Desert's Scorn; MECH93: Creeping Chill)
-            stats, texts, main_gems, creeping, nexus)
+            stats, texts, main_gems, creeping, nexus, quench)
         if creeping:  # (MECH94, R36-4: only a ground past the 30% Chill floor Chills the boss)
             magnitudes = self._creeping_chill_magnitude([c[0] for c in creeping], stats)
             strong = [c for c in creeping if magnitudes[c[0]][0] is None or magnitudes[c[0]][0] >= CHILL_FLOOR]
@@ -19416,6 +19507,7 @@ class Conditions:
         stats["_electrocute_primed"] = models.electrocute_primer(
             self.build.groups(), main_group["index"] if main_group else None, self.main_skill)
         self.build.electrocute_primed = stats["_electrocute_primed"]
+        stats["_posture_dazes"] = list(getattr(self.build, "posture_dazes", None) or [])  # (GEMR2: last pass's, below)
         stats["_dazed_share"] = number((_dazed(texts, stats) + (0.0,))[2])
         stats["_dazed_box"] = "conditionEnemyDazed" in self.active  # (PoB's box as it is now: heavy_stun_rate)
         stats["_daze_magnitude"] = models.daze_magnitude(texts)  # (MECH95, R37-13: PoB reads none of it)
@@ -19454,7 +19546,8 @@ class Conditions:
                 armour_stats["_sunder_uses"] = (number(paid.get("Speed")) if self.main_skill == models.SUNDER else
                                                 self._group_uses(self.build.call("groups")["groups"], {models.SUNDER}).get(
                                                     models.SUNDER) or self._chosen_use(models.SUNDER))
-            elif (chance := sunder_on_hit(texts)) > 0:  # (R10 MECH146, 1.0.0 line 1500: SUNDER_ON_HIT's note)
+            elif (chance := 1 - (1 - sunder_on_hit(texts)) * (1 - r10_gem13.meginord_sunder(
+                    self.build, self.main_skill))) > 0:  # (R10 MECH146, 1.0.0 line 1500; R10 GEM13: Meginord's Pride)
                 hits = number(paid.get("Speed")) * models.hit_fraction(stats)
                 armour_stats["_sunder_uses"] = hits * chance
                 self.build.sunder_on_hit = (hits * chance, f"{chance:.0%} chance to Sunder on Hit x the main skill's "
@@ -19501,6 +19594,10 @@ class Conditions:
                 broken = _box(up, basis)
                 stats["_full_break_rate"] = (number(armour_stats.get("_battershout_breaks"))
                                              or up / models.full_break_duration(texts))
+        from builder.search import r10_gemr1 as _gemr2_bp  # (R10 GEMR2: Break Posture's Dazes on each Full Break)
+        stats["_posture_dazes"] = _gemr2_bp.posture_dazes(
+            self.build.groups(), (self.build.main_group() or {}).get("index"), stats)
+        self.build.posture_dazes = list(stats["_posture_dazes"])
         if URUK in main_gems and number(stats.get("_full_break_rate")) > 0:  # (MECH80, G2-4: models.uruk_mods)
             stats["_uruk"] = self._uruk_taken(number(stats["_full_break_rate"]))
         self.build.syzygy = None  # (MECH136: reset each pass, so a main without Syzygy never reads a stale share)
@@ -19711,6 +19808,12 @@ class Conditions:
         all_pin = own_pin + models.thorns_fill(stats, "Pin") + models.others_fill(stats, "Pin")
         self.build.pin_rate = ((models.buildup_rate(stats, "Pin") * own_pin / all_pin) if all_pin > 0 else 0.0,
                                "the main skill's own Pins of the boss")
+        # (R10 GEM12, for r10_gem11.sitting_duck_10: "targets Pinned by Supported Skills") the main skill's own share of
+        # the Pin bar's fill (its hits beside Thorns and the other groups), so a main-skill-only Pinned effect is
+        # credited only that share of the Pinned box (the Rusted Spikes reading above: models.saitha_aggravation)
+        self.build.pin_own_part = (own_pin / all_pin if all_pin > 0 else 0.0,
+                                   f"the main skill's hits fill {own_pin / all_pin:.0%} of the Pin bar" if all_pin > 0
+                                   else "nothing fills the boss's Pin bar")
         # (MECH90, for models.saitha_ignite_mods: the share of the fight the boss is Cursed / Pinned, from the boxes' own
         # models: a box found with no share is up all fight, one not found 0)
         self.build.enemy_shares = {

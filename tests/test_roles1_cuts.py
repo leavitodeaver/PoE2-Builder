@@ -40,12 +40,14 @@ class CutBuild:
             return {"skills": []}
         if method == "useRates":
             return {"rates": [{"TotalDPS": self.dps[kw["actives"][0]]}]}
+        if method == "groups":  # (TRAIN185 merge: gem-10's side-group cut asks which group is the main)
+            return {"mainSocketGroup": 1}
         raise KeyError(method)
 
 
 def cuts_for(scales, rated=None):
     got = {}
-    me = SimpleNamespace(build=CutBuild(scales), cut_entries=lambda c: got.update(c))
+    me = SimpleNamespace(build=CutBuild(scales), cut_entries=lambda c, side=False: got.update(c))
     notes = assumptions.Assumptions.child_entry_cuts(me, rated)
     return got, notes
 
@@ -86,7 +88,7 @@ class ScaledBuild(CutBuild):
 def resolve_cuts(scales, entry_scales, children, tally=None):
     build = ScaledBuild(scales, entry_scales, children)
     me = SimpleNamespace(build=build, entry_cuts=dict(tally or {}))
-    me.cut_entries = lambda c: assumptions.Assumptions.cut_entries(me, c)
+    me.cut_entries = lambda c, side=False: assumptions.Assumptions.cut_entries(me, c, side=side)
     notes = assumptions.Assumptions.child_entry_cuts(me, set())
     return build.objective.entry_scales, notes
 

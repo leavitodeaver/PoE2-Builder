@@ -5654,6 +5654,8 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
         types = {g["name"]: set((gems.get(g["name"]) or {}).get("skillTypes") or []) for g in present}
         meta = next((n for n, t in types.items() if "Meta" in t), None)
         zone = next((g["name"] for g in present if g.get("support") and g["name"] in CURSE_ZONE_SUPPORTS), "")
+        from builder.search import r10_gemr1 as _gemr1_id  # (R10 GEMR2, A67-346)
+        imminent = _gemr1_id.imminent_duration_scale(group)
         before = len(uses)
         for gem in present:
             name = gem["name"]
@@ -5665,6 +5667,10 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
             delay = max(number(delays[name]), 0.0) if delays.get(name) is not None else CURSE_DELAY  # (MECH86)
             lasts = f"{duration:.3g} s" + (" (PoB's, with the build's duration modifiers)" if read else
                                            " (the level-20 base; PoB gave none)")
+            if imminent:  # (R10 GEMR2, AUDIT98 A67-346: Imminent Doom's 60% less, which PoB doesn't apply, here once,
+                # so every cycle below (the recasts curse_model charges, a lapse, Hexblast's) runs at the shorter duration)
+                duration *= imminent
+                lasts += f" x {imminent:g} (Imminent Doom's 60% less curse duration; PoB doesn't apply it) = {duration:.3g} s"
             if "Blasphemy" in types:
                 own = (stats.get("_curse_radii") or {}).get(name)
                 if own is not None:
@@ -14308,14 +14314,17 @@ def broken_stance_window(vault_hits: float, dazed: float, hits: float,
 
 
 def broken_stance_model(vault_hit: float, vault_hits: float, dazed: float, hits: float, phys_taken: float,
-                        limit: int = STANCE_HITS, how: str = "") -> tuple[float, list[dict]]:
+                        limit: int = STANCE_HITS, how: str = "", magnitude_inc: tuple[float, str] = (0.0, "")
+                        ) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Broken Stance (see above). `vault_hit`: Vaulting Impact's pre-mitigation Physical hit
     (PoB's PhysicalStoredCombinedAvg); `vault_hits`: its hits a second on the boss; `dazed`: the share of the fight the
     boss is Dazed by the build's other sources (build.dazed_up); `hits`: the build's hits a second on the boss that
     gain the magnitude (the main skill's); `phys_taken`: the boss's x on Physical hit damage."""
     label, conf = "Broken Stance (Vaulting Impact)*", "LOW"
     percent = stance_percent()
-    magnitude = percent / 100 * max(vault_hit, 0.0)
+    # (R10 GEM12) "N% increased Broken Stance Magnitude" (r10_gem12.stance_magnitude_inc: the build's lines)
+    inc, inc_how = number(magnitude_inc[0]), magnitude_inc[1]
+    magnitude = percent / 100 * max(vault_hit, 0.0) * max(0.0, 1.0 + inc / 100)
     dazed = min(1.0, max(0.0, dazed))
     if magnitude <= 0 or vault_hits <= 0 or dazed <= 0 or hits <= 0:
         why = ("the boss is never Dazed by the build's other skills (the player's Vaulting Impact cannot Daze)"
@@ -14324,7 +14333,8 @@ def broken_stance_model(vault_hit: float, vault_hits: float, dazed: float, hits:
                       "confidence": conf}]
     up, over, gained, window, cycle = broken_stance_window(vault_hits, dazed, hits, limit)
     dps = magnitude * gained / cycle * max(phys_taken, 0.0)
-    basis = (f"{percent:g}% of {STANCE_SKILL}'s pre-mitigation Physical hit ({vault_hit:,.0f}) = {magnitude:,.0f} "
+    basis = (f"{percent:g}% of {STANCE_SKILL}'s pre-mitigation Physical hit ({vault_hit:,.0f})"
+             + (f" x{1 + inc / 100:.2f} ({inc_how})" if inc_how else "") + f" = {magnitude:,.0f} "
              f"on each of the next {gained:g} hits; a new one every {cycle:.1f} s (the wait for a {STANCE_SKILL} hit on "
              f"the boss while it's Dazed {dazed:.0%} of the fight, then {gained:g} hits at {hits:.2f}/s), x{phys_taken:.2f} "
              "the boss's Physical mitigation" + (f"; {how}" if how else ""))
@@ -18026,10 +18036,39 @@ def stun_set_model(main: Skill | None, scored: str | None, sets: list[dict], sta
 # Shockchain Arrow (KeywordPopups LightningAilment) but no other skill's Electrocute share is published yet (an UNDERCOUNT
 # where the build Electrocutes with other skills, labelled; MECH-A's item). Siphoning Strike's Power Charge on a consume
 # is not counted here (MECH-C's charges). MEDIUM.
+# (R10 GEM10, 13 Dec 2026; 1.0.0 line 916) 1.0 swapped the crossbow pair: 0.5's Shockburst Rounds is 1.0's Galvanic
+# Rounds (its sets "Projectile" / "Beam": no Pulse), and 0.5's Galvanic Shards became Shockburst Shards, which "Now causes
+# a pulse of damage when hitting shocked enemies, dealing more Damage and having higher Area of Effect based on the
+# number of fragments that hit. It can no longer Shock or build up Electrocution". The 1.0 data (overlay game-27353744
+# act_str.lua ShockburstShardsPlayer): "Rapidly fire charged bolts that fragment in flight, releasing damaging pulses
+# upon Hitting an enemy affected by a Lightning Ailment ... These fragments can Merge"; sets "Projectile" (54% at 20)
+# and "Pulse" (47% at 20, a 1.5 m area, +10% more Area of Effect per Merged fragment that generated the pulse); both
+# carry never_shock and active_skill_electrocutes_as_though_dealt_damage_+%_final -100. So it is Shockburst Rounds' row
+# again under its 1.0 name: the Pulse only on hits that find the boss Shocked or Electrocuted (the game's text names
+# any Lightning Ailment, the patch note "shocked": the wider data text taken), from the build's other sources, no
+# consume. The pulse's damage "based on the number of fragments that hit": read as Merging (KeywordPopups Merging,
+# "combine their damage into a single Hit"): the pulse scales with the Merged fragments as the bolt's hit does, which
+# the shotgun fragment model's DPS line gives both sets alike [WRONG: GEM11 below] (MEDIUM-LOW; RE-CHECK at 1.0,
+# r10/recheck/GEM10.md). Its growing area moves no lone-boss number beyond area readers (not claimed to move none).
+# (R10 GEM11, 16 Dec, AUDIT95 A67-308; real PoB POE2T29400 / 29401, live overlay game-27404403) CORRECTED: the shotgun
+# line is tagged to the Projectile set only (shotgun_table: the sets carrying projectiles_can_shotgun), so it never
+# reached the Pulse set: settled, the Projectile-kept build scored Projectile x the fragments that hit + ONE Pulse at its
+# own set's damage (2 m: 14.41 DPS; 5 m: 6.18). That stays the headline, the LOW reading: the 1.0 Pulse set's only
+# per-fragment stat is AREA (shockburst_shards_pulse_area_of_effect_+%_final_per_source_hit_count 10, "10% more Area of
+# Effect per Merged fragment that generated the pulse"; checked: the overlay's ShockburstShardsPlayer Pulse set, the
+# game's shockburst_shards.csd (its only text lines are the radius and that area line), and Stats.json's ids holding
+# "source_hit_count" (that one); second source poe2db's Shockburst Shards Pulse tab, read 16 Dec: the same lines and
+# no damage-per-fragment line). The patch note's "dealing more Damage ... based on the number of fragments that hit"
+# gives no size, so the Pulse x the fragments that hit (the pulses Merging as the bolts do) is the UPPER row, printed,
+# not counted (RE-CHECK at 1.0: a dummy test, r10/recheck/GEM11.md). And an UNDERCOUNT fixed: with the Pulse set
+# calculated the shotgun line isn't made (its share reads the Projectile set's output), so the Projectile part was
+# PoB's one fragment (2 m: 5.37 vs 14.41); shock_set_model's `fragments` puts it back (the fragments that hit from the
+# Projectile set's own ProjectileCount at the build's distance, _shotgun_count, as its line counts them).
 SHOCK_SETS = {
     "Siphoning Strike": ("Dash", "Shockwave", True, "model-gem19-siphoning-strike-shock"),
     "Shockburst Rounds": ("Projectile", "Pulse", False, "model-gem19-shockburst-rounds-lightning-ailment"),
     "Shockchain Arrow": ("Projectile", "Shockwave", True, "model-gem19-shockchain-arrow-lightning-ailment"),
+    "Shockburst Shards": ("Projectile", "Pulse", False, "model-gem10-shockburst-shards-pulse"),
 }
 
 
@@ -18070,10 +18109,13 @@ def parried_payoff(main_name: str | None, sets: list[dict]) -> float:
 
 
 def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], share: float, how: str,
-                    forbidden: set[str] = frozenset(), previous: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
+                    forbidden: set[str] = frozenset(), previous: list[dict] | None = None,
+                    fragments: float = 0.0) -> tuple[list[dict], list[dict]]:
     """A SHOCK_SETS skill's extra part only on a Shocked boss, or a PARRIED_SETS skill's only on a Parried one (see
     above): `sets` the bridge's setRates for its group, `share` the share of its hits that find the boss so, `how` its
-    basis."""
+    basis. `fragments` (R10 GEM11): a shotgun skill's fragments that hit a use (_shotgun_count; 0: not one), which the
+    shotgun line gives the plain set only while it is the calculated one: scored on the extra set, the plain part is
+    multiplied by it here; the extra part x fragments is printed as the upper row (Shockburst Shards' Pulse, above)."""
     if main is None or (main.name not in SHOCK_SETS and main.name not in PARRIED_SETS):
         return [], []
     parried = main.name in PARRIED_SETS
@@ -18088,6 +18130,9 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     second = (number((getattr(main, "level_stats", None) or {}).get(DISENGAGE_SECOND)) / 100
               if main.name == DISENGAGE else 0.0)  # (GEM67: Disengage's quality, a second Shockwave's chance)
     extra *= 1 + min(max(second, 0.0), 1.0)
+    fragments = fragments if fragments > 1 else 0.0
+    if fragments and scored == extra_label:  # (R10 GEM11: the shotgun line isn't made off its Projectile set)
+        plain *= fragments
     total = plain + extra * share
     factor = total / dps[scored]
     steer = scored == extra_label and share <= 0
@@ -18127,6 +18172,14 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
                   + ("" if main.name == "Siphoning Strike" else
                      "; other skills' Electrocutes not counted (not published yet: an UNDERCOUNT where the build "
                      "Electrocutes)")
+                  + (f"; {plain_label} x the {fragments:.2f} fragments that hit a use"
+                     + (f" (put back here: the shotgun line isn't made while the {extra_label} set is calculated)"
+                        if scored == extra_label else "")
+                     + f"; the {extra_label} once a use at its own set's damage (LOW: the data's only per-fragment "
+                     f"{extra_label} stat is area; the patch note's 'more Damage based on the number of fragments "
+                     f"that hit' gives no size). Upper row, not counted: the {extra_label} x the {fragments:.2f} "
+                     f"fragments too (Merging as the bolts do): {plain + extra * share * fragments:,.1f} DPS; "
+                     "RE-CHECK at 1.0" if fragments else "")
                   + (f"; with none, the {extra_label} set is kept 10% under the {plain_label} so the search keeps it"
                      if steer else "")),
         "play": (f"{main.name}'s {extra_label} comes only when it hits a Shocked boss, and it never Shocks by itself: "
@@ -21350,7 +21403,23 @@ EMPOWERED_SPARKS_SUPPORTS = ("Empowered Sparks I", "Empowered Sparks II", "Charg
 # then. builder/data/tool_gems.json's hand-added "Empowered Sparks II" (0.5 numbers) goes once the 1.0 export carries
 # Polar Sparks (a release-day item, GEM77's report).
 EMPOWERED_SPARKS_SKILLS = ("Empowered Sparks", "Charged Sparks", "Polar Sparks")
-EMPOWERED_SPARKS_ENTRY, EMPOWERED_A_CHARGE = "model-gem27-empowered-sparks", 3.0
+# (R10 GEM10, 13 Dec 2026; an UNDERCOUNT / OVERCOUNT at 1.0) The 1.0 data names the supports' triggered skill plain
+# "Spark" (overlay game-27353744: sup_int.lua TriggeredEmpoweredSparkPlayer, Charged Sparks', and act_int.lua
+# TriggeredEmpoweredSparkPlayerTwo, Polar Sparks'; PoB 0.5 named them "Empowered Sparks"), so a name match never found it
+# under 1.0: real PoB POE2T28008 (Spark main, side Power Siphon + Charged Sparks) had no Charged Sparks note and PoB's own
+# rate for the triggered Spark (45.6 DPS before the build's cuts) stayed in Full DPS. The triggered skill is now found by
+# its granted effect's id as well (the bridge's groups() skill rows carry `id`), never by the bare name "Spark" (that is
+# also the Spark skill gem's name). The shared cut (cut_entries) is by SkillDPS name: with a Spark main beside it, the
+# cut spreads over both "Spark" entries (the total is right; the split between them is not).
+EMPOWERED_SPARKS_IDS = ("TriggeredSparkEmpowerPlayer", "TriggeredEmpoweredSparkPlayer", "TriggeredEmpoweredSparkPlayerTwo")
+
+
+def empowered_spark_row(row: dict) -> bool:
+    """Whether a bridge groups() skill row is the Empowered / Charged / Polar Sparks support's triggered Spark."""
+    return row.get("id") in EMPOWERED_SPARKS_IDS or row.get("name") in EMPOWERED_SPARKS_SKILLS
+
+
+EMPOWERED_SPARKS_ENTRY, EMPOWERED_A_CHARGE = "model-gem27-empowered-sparks", 3.0  # (1.0 data: support_on_power_charge_gain_next_X_spells_trigger_charged_spark_on_use 3)
 WING_BLAST_POWER_CHANCE = 0.15  # (wing_blast_chance_to_gain_power_charge_on_stun_% 15, PoB act_str.lua, level 20)
 WING_BLAST_CHANCE_A_QUALITY = 0.0025  # (+0.25% a quality, PoB act_str.lua WingBlastPlayer qualityStats)
 UNIQUE_MONSTER_POWER = 20.0  # (KeywordPopups Power: "Unique monsters always have 20 Power", RESEARCH37 R37-6)
@@ -33990,10 +34059,13 @@ ANCESTOR_HITS_BOSS = 2.0  # (of ANCESTOR_COUNT; the manager's R101-55 ruling, RE
 
 def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None, main_types: set[str],
                           warcries: tuple[float, str] = (0.0, ""),
-                          embodiment: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
+                          embodiment: tuple[float, str] = (0.0, ""),
+                          share_out: dict | None = None) -> tuple[list[dict], list[dict]]:
     """The unparsed Ancestral Boost sources: the Shapeshifted unique's every second Slam, Kaom's Blessing's Fire Spell
     after a Warcry (`warcries`: the build's Warcry uses per second, and how) and Ancestral Cry's Kaom embodiment
-    (`embodiment`: the share of the fight it's up, and how; kaom_uptime, MECHB29). Mods on the main skill, and notes."""
+    (`embodiment`: the share of the fight it's up, and how; kaom_uptime, MECHB29). Mods on the main skill, and notes.
+    `share_out` (R10 GEMR2, AUDIT98 A67-350): given a dict, "share" is set to the share of the main Slam's / Strike's
+    uses this model counts boosted, so Ancestral Advantage (r10_gemr1) boosts only the rest by the same reading."""
     embodied, embodied_how = min(1.0, max(0.0, number(embodiment[0]))), embodiment[1]
     cooldown = number(stats.get("FistOfWarCooldown"))
     fist_only = cooldown > 0 and number(stats.get("AncestralEmpowermentCombinedUptimeRatio")) <= 0
@@ -34045,6 +34117,8 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
         # (MECHB29) while embodying Kaom every Slam is boosted; outside it, the other sources' share (one boost a use)
         other = 0.5 + 0.5 * fist if unique or both else fist if alone else pob
         share = embodied + (1 - embodied) * other
+        if share_out is not None:
+            share_out["share"] = share
         more = (number(stats.get("AncestralEmpowermentDamageMultiplier")) or number(stats.get("FistOfWarDamageMultiplier"))
                 or ANCESTRAL_SLAM_MORE / 100)
         if abs(share - pob) < 1e-9 and embodied <= 0:  # (MECHB75: the embodiment still converts)
@@ -34109,6 +34183,8 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
         # boosted Attacks count as Empowered, its "Empowered Attacks deal N% increased Damage" lines on the share above
         # PoB's own Empowered uptime
         share = embodied + (1 - embodied) * 0.5 if every_second else embodied
+        if share_out is not None:
+            share_out["share"] = share
         new = rules10.on()
         conditioned = new and "HasUsageCondition" in main_types  # (1.0.0 line 866: no Ancestors for these)
         how = "; ".join(x for x in (f"Ancestral Cry's Kaom embodiment boosts Melee Strikes: {embodied_how}"
@@ -43668,8 +43744,8 @@ DOOM_BLAST_COOLDOWN = 0.15  # DoomBlastPlayer Cooldown 150 ms (GrantedEffectsPer
 # 5.4 / ~10 m: LOW, one fight), and 0 for a row with no placement data (Atziri's acolytes: none seen in six clips,
 # R73-12 / R74-1; CLAUDE.md: no source, 0, said in the note). Rows: every add at the boss (1) and none (0). The curse-kind exclusions stay (the support takes
 # only curses you cast yourself); "infinite Duration" no longer stops it (a kill, not an expiry). The 0.5 path
-# (POE2_RULES=0.5) as before. Imminent Doom (1.0.0 line 1123, a new support) may carry an expiry trigger: UNVERIFIED,
-# not modelled here (new supports: the GEM lanes).
+# (POE2_RULES=0.5) as before. Imminent Doom (1.0.0 line 1123, a new support) triggers on curse REMOVAL instead: modelled
+# in r10_gemr1.imminent_doom_model (GEMR1 b4ce3a2fe), its groups' blasts left out of this kill path.
 DOOM_BLAST_REACH = 2.0  # m: DoomBlastPlayer active_skill_base_area_of_effect_radius 20 (around the dead add)
 DOOM_NEAR_SCALE_ERROR = 0.3  # R74-1: its on-screen distances are +-30% (camera tilt), so a row reads the reach 30% wider
 CASCADES_PER_SIDE = "support_spell_cascade_number_of_cascades_per_side"
@@ -44654,14 +44730,16 @@ def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict]
                  up: dict[str, float] | None = None, choices: dict[str, float] | None = None,
                  texts: Iterable[str] = (), each: dict[str, float] | None = None,
                  leave: dict[str, float] | None = None, away: dict[str, float] | None = None,
-                 killed: dict[str, tuple[float, str]] | None = None) -> tuple[float, str]:
+                 killed: dict[str, tuple[float, str]] | None = None,
+                 lives: dict[str, float] | None = None) -> tuple[float, str]:
     """(your totems dying a second, how) from each totem skill's totems kept up over its own duration (see above).
     `killed` (MECHB109, TOTEM_BOSS_KILLS): {skill name: (one of its totems' deaths a second to the boss's hits, how)}.
     `rates`: {skill name: its bridge useRates row}; `up`: {skill name: totems up} where a model knows better; `each`,
     if given, is filled with {skill name: its own totems' deaths a second} (MECHB40: Tawhoa's Vengeance reads one skill's).
     `leave` (MECHB99, A55-4: totem_reach_model): {skill name: the re-placements a second the boss walking out of its
     totems' reach adds}, added to its deaths; `away`, if given, gets them by name: those totems die out of the boss's
-    reach (a death blast there misses it: tawhoa_model's caller leaves them out)."""
+    reach (a death blast there misses it: tawhoa_model's caller leaves them out). `lives`, if given, gets {skill name:
+    one of its totems' mean lifetime in seconds, its totems kept up / its deaths a second} (R10 GEMR3: Escalating Totems)."""
     summoners = [s for s in skills if s.totem_limit > 0]
     if not summoners:
         return 0.0, "the build has no totem skill: no totem dies (0)"
@@ -44707,6 +44785,8 @@ def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict]
         total += deaths
         if each is not None:
             each[name] = deaths
+        if lives is not None and deaths > 0:  # (R10 GEMR3: a totem's mean lifetime, Escalating Totems' reader)
+            lives[name] = kept / deaths
         parts.append(f"{name}: {how}")
     return total, (f"{total:.3f} totems die a second: " + "; ".join(parts)
                    + " (RESEARCH31 R31-2: expiring or being replaced counts as dying, MEDIUM; "

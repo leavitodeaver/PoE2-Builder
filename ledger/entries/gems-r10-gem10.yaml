@@ -1,0 +1,31 @@
+# R10 GEM10 (13 Dec 2026): 1.0 skill / support gems our layer didn't model at 1.0 (the manager's GEM10 brief). No stat is
+# claimed (stats: []), so no other entry's stat is doubled; each entry describes its model as its code comment says.
+
+- id: model-gem10-shockburst-shards-pulse
+  title: "Shockburst Shards (1.0): the pulse only on a boss with a Lightning Ailment, which the skill never inflicts itself (PoB scores the Pulse set on every use)"
+  kind: model
+  model: shock_set
+  stats: []
+  skill: [Shockburst Shards]
+  confidence: "MEDIUM (the pulse's share); LOW (the pulse once a use, no per-fragment damage counted)"
+  notes: >-
+    models.shock_set_model (GEM19's) with 1.0's Shockburst Shards in SHOCK_SETS. 1.0.0 line 916: Galvanic Shards renamed
+    Shockburst Shards, "Now causes a pulse of damage when hitting shocked enemies, dealing more Damage and having higher
+    Area of Effect based on the number of fragments that hit. It can no longer Shock or build up Electrocution". 1.0 data
+    (overlay game-27353744 ShockburstShardsPlayer): "releasing damaging pulses upon Hitting an enemy affected by a
+    Lightning Ailment"; sets Projectile / Pulse, both never_shock and -100% Electrocute buildup. DPS = Projectile + Pulse
+    x the share of its hits that find the boss Shocked or Electrocuted (Assumptions.shock_set_share: the build's other
+    groups' Shocks, Shocked Ground, the resolver's Shocked share). None: the Projectile x 0.9 steer. (R10 GEM11, 16 Dec,
+    A67-308; real PoB POE2T29400-29402, live overlay game-27404403) The shotgun line is tagged to the Projectile set
+    only, so the Pulse counts ONCE a use at its own set's damage: the headline, LOW (the 1.0 Pulse set's only
+    per-fragment stat is area, shockburst_shards_pulse_area_of_effect_+%_final_per_source_hit_count; poe2db's Pulse tab,
+    16 Dec, the same). The patch note's "more Damage ... based on the number of fragments that hit" has no size: the
+    Pulse x the fragments that hit is the printed upper row. With the Pulse set calculated, the Projectile part now
+    keeps its fragments (shock_set_model's `fragments`; an UNDERCOUNT before: 2 m 5.37 -> 14.70 DPS, the Projectile-kept
+    reading 14.41). RE-CHECK at 1.0.
+  sources: ["builder/search/models.py (SHOCK_SETS, shock_set_model)",
+            "data/pob-data-1_0/game-27353744/Data/Skills/act_str.lua (ShockburstShardsPlayer)",
+            "data/game-27353744/tables/KeywordPopups.json (LightningAilment, Merging)",
+            "scratch/manager/research/patchnotes/1.0.0.md line 916"]
+  test_in_game: "Optional: Shockburst Shards on a boss with no Shock: no pulses."
+  status: proposed
