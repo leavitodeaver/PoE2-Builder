@@ -1836,8 +1836,9 @@ PIN_BREAK_STAT = "pinned_enemies_take_X_armour_break_when_hit"
 # Its amount by level (the overlay's sup_str.lua, levels 1-40). Gems.lua gives the gem naturalMaxLevel 1, so PoB reads
 # level 1: 1 Armour (real PoB POE2T31022: supportStats 1). Read here at the level of the skill it supports (the group's
 # first enabled active gem, clamped 1-40), the rule support-granted skills follow (bridge installGrantedLevel, MECHB16;
-# poe2db: such a skill "will copy the Level of the Gem it is Socketed in"): MEDIUM, UNVERIFIED for a support's own stats
-# (RESEARCH in the GEMR5 report). The larger of that and PoB's own value.
+# checked for this support's own stat: poe2db Breaking_Pin (AUDIT99 405x, 16 Dec): "Break (1-1639) Armour", "Level: (1-20)",
+# "This Skill will copy the Level of the Gem it is Socketed in"; HIGH). The larger of that and PoB's own value. FIXUP4 fixes
+# PoB's level-1 read for every such support in the bridge; when it merges, PoB's own value carries the level.
 BREAKING_PIN_10 = (1, 2, 4, 8, 13, 20, 29, 41, 61, 89, 127, 178, 264, 385, 557, 754, 906, 1085, 1373, 1639, 1748, 1864,
                    1987, 2117, 2256, 2403, 2559, 2726, 2903, 3090, 3288, 3499, 3723, 3960, 4212, 4480, 4763, 5064, 5368,
                    5685)
@@ -1856,7 +1857,7 @@ def breaking_pin_amount(group: dict | None, pob_amount: float) -> tuple[float, s
     level = supported_level(group)
     table = float(BREAKING_PIN_10[level - 1])
     if table >= pob_amount:
-        return table, f"{table:,.0f} at the supported skill's level {level} (PoB reads {pob_amount:g}: the gem's level 1; MEDIUM)"
+        return table, f"{table:,.0f} at the supported skill's level {level} (PoB reads {pob_amount:g}: the gem's level 1; poe2db: it copies the socketed gem's level)"
     return pob_amount, f"{pob_amount:,.0f} (PoB's)"
 
 
@@ -2040,3 +2041,4 @@ def darktongue(build, stats: dict) -> tuple[float, list[dict]]:
 # model's 8 s base: the events scaled by 4 / 8, so a source's uptime n x d holds).
 DAZING_CRY = "Dazing Cry"
 DAZING_CRY_SECONDS = 4.0
+
