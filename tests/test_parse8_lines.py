@@ -89,3 +89,27 @@ def test_opening_blow_freeze_reaches_every_frozen_share_reader():
     box = conditions._immobilised("Freeze", "Frozen")
     assert box([FREEZE], base)[2] == pytest.approx(0.2)
     assert box([FREEZE], {**base, key: conditions.opening_blow_frozen([FREEZE], base)})[2] == pytest.approx(0.2)
+
+
+def test_sorrowshroud_shades_unharmed_without_a_helmet():
+    # (the manager 08:27 item 2) "Shades cannot be damaged by enemies while you have no Equipped Helmet"
+    from builder.preview import infiltrator
+
+    line = "Shades cannot be damaged by enemies while you have no Equipped Helmet"
+
+    class _B(_Build):
+        def __init__(self, texts, helmet):
+            super().__init__(texts)
+            self.equipped = {"Helmet": object()} if helmet else {"Body Armour": object()}
+            self.slots = {"Helmet": "Rarity: Rare"} if helmet else {}
+
+        def call(self, name, **kw):
+            return {"slots": self.slots} if name == "equipped" else super().call(name, **kw)
+
+    assert infiltrator.unharmed_shades(_B([line], helmet=False))
+    assert not infiltrator.unharmed_shades(_B([line], helmet=True))
+    assert not infiltrator.unharmed_shades(_B(["+10 to Strength"], helmet=False))
+    # never killed: the Shades at an Ambush and the soaked share read them as living their duration
+    kill = infiltrator.SHADES_UNHARMED
+    assert stealth.shades_at_ambush(2, 0.5, 0.5, kill) == stealth.shades_at_ambush(2, 0.5, 0, 0)
+    assert infiltrator.perfect_crime_share(1.0, 5.0, kill, 6.0, 3) > infiltrator.perfect_crime_share(1.0, 5.0, 1, 6.0, 3)
