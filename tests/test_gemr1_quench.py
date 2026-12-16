@@ -163,3 +163,27 @@ def test_advantage_strike_slam_and_cooldown():
     assert {m["name"]: m["value"] for m in mods} == {"Damage": pytest.approx(12.0), "AreaOfEffect": pytest.approx(10.0)}
     mods, notes = r10_gemr1.advantage_10(main, False, False, 0.2, 0.5, "x")
     assert mods == [] and "neither" in notes[0]["basis"]
+
+
+def test_imminent_doom_expiry_rate(monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_gemr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    groups = [{"index": 2, "gems": [{"name": "Despair"}, {"name": "Imminent Doom"}]},
+              {"index": 3, "gems": [{"name": "Imminent Doom", "enabled": False}]},
+              {"index": 4, "enabled": False, "gems": [{"name": "Imminent Doom"}]}]
+    assert r10_gemr1.imminent_groups(groups) == {2}
+    skills = [models.Skill("Despair", group=2, spell=True), models.Skill(models.DOOM_BLAST, group=2, triggered=True)]
+    curse = models.CurseUse("Despair", share=0.9, how="cast by hand", by_hand=True, duration=8.0)
+    mods, notes, out = r10_gemr1.imminent_doom_model(skills, [curse], {2})
+    rate = next(m["value"] for m in mods if m["key"] == "triggerRate")
+    assert rate == pytest.approx(0.9 / (8.0 * 0.4), abs=1e-3)
+    assert out == {2} and notes[0]["confidence"] == "MEDIUM"
+    # a short curse: capped at Doom Blast's cooldown
+    fast = models.CurseUse("Despair", share=1.0, how="cast by hand", by_hand=True, duration=0.2)
+    mods, _, _ = r10_gemr1.imminent_doom_model(skills, [fast], {2})
+    assert next(m["value"] for m in mods if m["key"] == "triggerRate") == pytest.approx(1 / models.DOOM_BLAST_COOLDOWN, abs=1e-3)
+    # not cast by hand: 0
+    aura = models.CurseUse("Despair", share=1.0, how="Blasphemy: aura", by_hand=False)
+    mods, notes, out = r10_gemr1.imminent_doom_model(skills, [aura], {2})
+    assert out == set() and next(m["value"] for m in mods if m["key"] == "triggerRate") == 0
