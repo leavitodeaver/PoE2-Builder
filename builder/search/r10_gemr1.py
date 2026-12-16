@@ -190,6 +190,8 @@ def spectral_family_model(main, supports: list[str], stats: dict,
     gem_stats = main.support_stats or {}
     most, wait_s, delay_s = (number(gem_stats[k]) if gem_stats.get(k) is not None else None
                              for k in SPECTRAL_FAMILY_STATS)
+    if most is None and wait_s is None and delay_s is None:  # (AUDIT97 A67-334) PoB doesn't support the main with it
+        return [], []
     d_most, d_wait, d_delay = SPECTRAL_FAMILY[name]
     most = most or d_most
     wait = (wait_s / 1000) if wait_s else d_wait
@@ -235,6 +237,10 @@ def spectral_family_model(main, supports: list[str], stats: dict,
 # - the "anvil" lasts while the boss is Heavily Stunned (taken: d = bosses.heavy_stun_seconds; UNVERIFIED how long it
 #   lasts, MEDIUM-LOW); the supported Strike's hits in it: min(hits a second x d, d / 0.5 s) (the hit that stuns not
 #   counted: the lower reading), each granting 3 on a Unique boss (the pinnacle presets are Unique);
+# - (AUDIT97 A67-333, an OVERCOUNT fixed) "Maximum of 10 stacks": a stun's gains are capped at 10 + the Slam's uses in the
+#   window (each spends one); the 0.5 s cooldown is the enemy's, so every Stunforged group's hits in the window share it
+#   (their hits summed, then capped); only Strikes you use yourself (the support's text): a triggered or totem-used
+#   Strike (activeSkills triggered / byTotem) gives none;
 # - the main Slam spends one a use: the share of its uses with one = min(1, gains a second / its uses a second);
 #   DamageGainAsFire BASE 25 x that share. Other Slams spending them not counted (an overcount where the build has
 #   several, LOW, said). Molten Forge's Forged in Flame (the Smith of Kitava's) not read here.
@@ -244,13 +250,17 @@ STUNFORGED_UNIQUE, STUNFORGED_COOLDOWN = 3.0, 0.5
 STUNFORGED_ENTRY = "model-gemr1-stunforged"
 
 
+STUNFORGED_MAX = 10.0  # (KeywordPopups ForgedInFlame "Maximum of 10 stacks")
+
+
 def forged_gains(stuns: float, share: float, hits: float, seconds: float, per: float = STUNFORGED_UNIQUE,
-                 cooldown: float = STUNFORGED_COOLDOWN) -> float:
-    """Forged in Flame gained a second: the stuns the Strike lands x its hits in each (cooldown-capped) x per hit."""
+                 cooldown: float = STUNFORGED_COOLDOWN, spend: float = 0.0) -> float:
+    """Forged in Flame gained a second: the stuns the Strikes land x their hits in each (the enemy's cooldown-capped) x
+    per hit, a stun's gains capped at the 10 stacks + the Slam's uses in the window (`spend` a second)."""
     if stuns <= 0 or share <= 0 or hits <= 0 or seconds <= 0:
         return 0.0
     in_window = min(hits * seconds, seconds / cooldown if cooldown > 0 else hits * seconds)
-    return stuns * min(1.0, share) * in_window * per
+    return stuns * min(1.0, share) * min(in_window * per, STUNFORGED_MAX + max(spend, 0.0) * seconds)
 
 
 def stunforged_10(main, gains: float, uses: float, how: str, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
@@ -288,10 +298,16 @@ def stunforged_for(assumptions, main, main_types: set[str], forbidden=frozenset(
         return [], []
     build = assumptions.build
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and g["index"] != main.group]
+    try:  # (A67-333) Strikes you use yourself: not triggered, not by a totem
+        rows = build.call("activeSkills")
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        rows = []
+    not_yours = {(r.get("group"), r.get("name")) for r in rows or [] if r.get("triggered") or r.get("byTotem")}
     strikes = {}
     for g in groups:
         names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
-        found = [n for n in names if is_strike(build, n)] if STUNFORGED in names else []
+        found = [n for n in names if is_strike(build, n) and (g["index"], n) not in not_yours] if STUNFORGED in names else []
         if found:
             strikes[g["index"]] = found[0]
     if not strikes:
@@ -306,17 +322,19 @@ def stunforged_for(assumptions, main, main_types: set[str], forbidden=frozenset(
            * models.hits_per_second(main_st))
     total = own + models.thorns_fill(st, "HeavyStun") + models.others_fill(st, "HeavyStun")
     by_group = (st.get("_buildup_others") or {}).get(conditions.STUN_BY_GROUP) or {}
-    gains, parts = 0.0, []
+    share, hits, parts = 0.0, 0.0, []
     for index, name in strikes.items():
-        hits, fill = (number(x) for x in (by_group.get(index) or by_group.get(str(index)) or (0.0, 0.0)))
-        share = fill / total if total > 0 else 0.0
-        got = forged_gains(stuns, share, hits, seconds)
-        gains += got
-        parts.append(f"{name} {share:.0%} of the boss's {stuns:.3f} Heavy Stuns/s ({seconds:.1f} s each), "
-                     f"{hits:.2f} hits/s: {got:.2f}/s")
+        h, fill = (number(x) for x in (by_group.get(index) or by_group.get(str(index)) or (0.0, 0.0)))
+        s_ = fill / total if total > 0 else 0.0
+        share, hits = share + s_, hits + h
+        parts.append(f"{name} {s_:.0%} of the boss's Heavy Stun fill, {h:.2f} hits/s")
     held = st.get("_main_share")  # (its share of the player's time, the cost cap in it: as Meginord's Pride reads it)
     uses = number(st.get("Speed")) * (number(held) if held is not None else models.main_paid_cut(build))
-    return stunforged_10(main, gains, uses, "; ".join(parts), forbidden)
+    gains = forged_gains(stuns, share, hits, seconds, spend=uses)
+    how = (f"{'; '.join(parts)}: {min(share, 1):.0%} of the boss's {stuns:.3f} Heavy Stuns/s ({seconds:.1f} s each), "
+           f"their hits in each sharing the enemy's {STUNFORGED_COOLDOWN:g} s cooldown, at most "
+           f"{STUNFORGED_MAX:g} + the Slam's uses in it a stun")
+    return stunforged_10(main, gains, uses, how, forbidden)
 
 
 # Viridi's Lead (1.0 Lineage support; the overlay game-27404403 sup_dex.lua SupportViridisLeadPlayer; Companion skills):
@@ -394,12 +412,21 @@ def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], li
               and any(n["name"] == VIRIDI and n.get("enabled", True) for n in g.get("gems") or [])]
     if not groups:
         return [], []
-    st = models.at_main_share(build.call("stats", fields=models.MODEL_FIELDS))
+    # (AUDIT97 A67-339, an OVERCOUNT fixed) the main's uses at what its pools pay (raw bridge stats carry no
+    # _main_share: models.at_paid_share, as stunforged_for), and a totem's hits aren't yours (activeSkills byTotem, the
+    # groups conditions' _own_side_hits leaves out)
+    st = models.at_main_share(models.at_paid_share(build, build.call("stats", fields=models.MODEL_FIELDS)))
+    try:
+        rows = build.call("activeSkills")
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        rows = []
+    totems = {r.get("group") for r in rows or [] if not r.get("disabled") and r.get("byTotem")}
     main_crits = (models.crits_per_second(st) if main is not None and getattr(main, "attack", False)
-                  and not getattr(main, "summon", None) else 0.0)
+                  and not getattr(main, "summon", None) and main.group not in totems else 0.0)
     from builder.search.context import skill_types_of
-    crits, how = attack_crits(main_crits, getattr(build, "side_rows", None) or [],
-                              lambda name: skill_types_of(build.ctx, name))
+    side = [r for r in getattr(build, "side_rows", None) or [] if r.get("index") not in totems]
+    crits, how = attack_crits(main_crits, side, lambda name: skill_types_of(build.ctx, name))
     mods, notes = [], []
     for g in groups:
         name = next((n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] != VIRIDI
@@ -421,18 +448,40 @@ def viridi_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], li
 # (KeywordPopups AncestralBoost; models.ancestral_boost_model's 1.0 reading): a Strike gains two Ancestors at 50% less
 # (models.ANCESTOR_COUNT x ANCESTOR_HITS_BOSS x 50% = +100% Damage MORE at b); another skill 30% more Damage and 25%
 # increased Area at b. A main that is neither: 0, said.
+# (AUDIT97 A67-340, an OVERCOUNT fixed) a use already Ancestrally Boosted by another source can't be boosted again: the
+# Boosted share counts only the uses the build's other sources leave unboosted, b x (1 - a), a = the share they boost
+# (advantage_already: the Kaom embodiment and PoB's own Ancestral Empowerment / Fist of War uptimes for a Slam; the
+# Shapeshifted unique's every second Strike / Slam, taken as independent of the Parries: MEDIUM). And the gates
+# ancestral_boost_model holds: "Triggered Skills cannot be Ancestrally Boosted" (KeywordPopups), a totem's use isn't
+# yours, and a Strike with a usage condition gets no Ancestors (1.0.0 line 866): 0, said.
 ADVANTAGE = "Ancestral Advantage"
 ADVANTAGE_COOLDOWN = 2.0
 ADVANTAGE_ENTRY = "model-gemr1-ancestral-advantage"
 
 
+def advantage_already(stats: dict, texts, main_types: set[str], strike: bool, embodied: float = 0.0) -> float:
+    """(A67-340) The share of the main's uses another source already Ancestrally Boosts (see above)."""
+    from builder.search import models
+    pob = 0.0
+    if "Slam" in main_types:
+        pob = max(number(stats.get(k)) for k in ("AncestralEmpowermentUptimeRatio",
+                                                  "AncestralEmpowermentCombinedUptimeRatio", "FistOfWarUptimeRatio")) / 100
+    every_second = "Shapeshift" in main_types and any(
+        (models.SHAPESHIFT_EVERY_SECOND_STRIKE if strike else models.SHAPESHIFT_EVERY_SECOND_SLAM).search(t)
+        for t in texts or ())
+    other = max(min(1.0, pob), 0.5 if every_second else 0.0)
+    embodied = max(0.0, min(1.0, embodied))
+    return embodied + (1 - embodied) * other
+
+
 def advantage_10(main, strike: bool, slam: bool, consumes: float, uses: float, how: str,
-                 forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+                 forbidden=frozenset(), already: float = 0.0, gate: str = "") -> tuple[list[dict], list[dict]]:
     from builder.search import models
     if main is None or ADVANTAGE_ENTRY in forbidden:
         return [], []
     boosts = min(max(consumes, 0.0), 1.0 / ADVANTAGE_COOLDOWN)
-    b = min(1.0, boosts / uses) if uses > 0 and (strike or slam) else 0.0
+    already = max(0.0, min(1.0, already))
+    b = min(1.0, boosts / uses) * (1 - already) if uses > 0 and (strike or slam) and not gate else 0.0
     if strike:
         more = models.ANCESTOR_HITS_BOSS * (1 - models.ANCESTOR_LESS / 100) * 100 * b
         mods = [models.raw_mod("Damage", "MORE", round(more, 4), skill=main.name, tag=ADVANTAGE_ENTRY)] if more else []
@@ -448,8 +497,11 @@ def advantage_10(main, strike: bool, slam: bool, consumes: float, uses: float, h
         "entry": ADVANTAGE_ENTRY, "confidence": "MEDIUM-LOW (the boost taken by the main skill's next use)",
         "basis": (f"Ancestral Advantage (1.0): consuming Parried Ancestrally Boosts the next Strike or Slam (once each "
                   f"{ADVANTAGE_COOLDOWN:g} s, waiting up to 8 s): {consumes:.3f} Parried consumed a second ({how or 'no Parry'}) "
-                  f"-> {boosts:.3f} boosts a second over {uses:.2f} uses a second = {b:.0%} Boosted"
-                  + ("" if strike or slam else f"; {main.name} is neither a Strike nor a Slam: 0")),
+                  f"-> {boosts:.3f} boosts a second over {uses:.2f} uses a second"
+                  + (f", less the {already:.0%} other sources already Boost" if already > 0 else "")
+                  + f" = {b:.0%} Boosted"
+                  + ("" if strike or slam else f"; {main.name} is neither a Strike nor a Slam: 0")
+                  + (f"; {gate}: 0" if gate else "")),
         "play": ("Ancestral Advantage: Parry the boss's telegraphed hits and consume Parried with the main skill: "
                  "without a Parry +0")}]
 

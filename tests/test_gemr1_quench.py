@@ -84,26 +84,35 @@ def test_spectral_family_rate_caps():
 def test_twinshot_and_staggershot_models(monkeypatch):
     from builder.search import models
     monkeypatch.setattr(models, "support_part_scale", lambda main, part: ({"Damage": 0.7}, []))
-    twin = _attack(**{models.SPECTRAL_OWN_STAT: -30, models.SPECTRAL_MORE_STAT: -30})
+    twin = _attack(**{models.SPECTRAL_OWN_STAT: -30, models.SPECTRAL_MORE_STAT: -30,
+                      r10_gemr1.SPECTRAL_FAMILY_STATS[0]: 1, r10_gemr1.SPECTRAL_FAMILY_STATS[1]: 350})
     mods, notes = r10_gemr1.spectral_family_model(twin, ["Spectral Twinshot"],
                                                   {"Speed": 2.0, "TotalDPS": 100, "ProjectileCount": 1})
     # one Spectral a use at 0.7 / 0.7 of the (already cut) attack: x2
     assert mods[0]["value"] == pytest.approx(100.0) and "Twinshot" in notes[0]["label"]
-    stag = _attack(**{models.SPECTRAL_OWN_STAT: 0, models.SPECTRAL_MORE_STAT: -30})
+    stag = _attack(**{models.SPECTRAL_OWN_STAT: 0, models.SPECTRAL_MORE_STAT: -30,
+                      r10_gemr1.SPECTRAL_FAMILY_STATS[0]: 10, r10_gemr1.SPECTRAL_FAMILY_STATS[1]: 2000,
+                      r10_gemr1.SPECTRAL_FAMILY_STATS[2]: 750})
     mods, _ = r10_gemr1.spectral_family_model(stag, ["Spectral Staggershot"],
                                               {"Speed": 2.0, "TotalDPS": 100, "ProjectileCount": 2})
     assert mods[0]["value"] == pytest.approx(100 * (1 / 0.75) * 0.7 / (2.0 * 2), abs=1e-3)
     assert r10_gemr1.spectral_family_model(stag, ["Spectral Staggershot", "Spectral Volley"], {"Speed": 1,
                                            "TotalDPS": 1}) == ([], [])  # (Volley's own model counts that group)
+    # (A67-334) a main PoB doesn't support with it (none of its stats): nothing
+    assert r10_gemr1.spectral_family_model(_attack(), ["Spectral Staggershot"],
+                                           {"Speed": 2.0, "TotalDPS": 100}) == ([], [])
 
 
 # --- Stunforged (R10 GEMR1) -------------------------------------------------------------------------------------------
 def test_forged_gains_window_and_cooldown():
     # 0.1 stuns/s, all by the Strike, 1.5 hits/s, 2 s stuns: min(3, 4) hits x 3 = 0.9/s
     assert r10_gemr1.forged_gains(0.1, 1.0, 1.5, 2.0) == pytest.approx(0.9)
-    # 5 hits/s: the 0.5 s cooldown caps at 4 a stun
-    assert r10_gemr1.forged_gains(0.1, 0.5, 5.0, 2.0) == pytest.approx(0.1 * 0.5 * 4 * 3)
+    # 5 hits/s: the 0.5 s cooldown caps at 4 a stun, 12 gained capped at the 10 stacks (A67-333)
+    assert r10_gemr1.forged_gains(0.1, 0.5, 5.0, 2.0) == pytest.approx(0.1 * 0.5 * 10)
     assert r10_gemr1.forged_gains(0.0, 1.0, 5.0, 2.0) == 0.0
+    # (A67-333) a long stun: 2 hits/s x 4 s = 8 hits x 3 = 24, capped at 10 stacks + the Slam's 0.5 uses/s x 4 s = 12
+    assert r10_gemr1.forged_gains(0.1, 1.0, 2.0, 4.0, spend=0.5) == pytest.approx(0.1 * 12)
+    assert r10_gemr1.forged_gains(0.1, 1.0, 2.0, 4.0) == pytest.approx(0.1 * 10)
 
 
 def test_stunforged_10_share():
@@ -163,6 +172,26 @@ def test_advantage_strike_slam_and_cooldown():
     assert {m["name"]: m["value"] for m in mods} == {"Damage": pytest.approx(12.0), "AreaOfEffect": pytest.approx(10.0)}
     mods, notes = r10_gemr1.advantage_10(main, False, False, 0.2, 0.5, "x")
     assert mods == [] and "neither" in notes[0]["basis"]
+
+
+
+def test_advantage_already_boosted_and_gates():
+    main = SimpleNamespace(name="Rolling Slam")
+    # (A67-340) a Slam PoB's Fist of War already boosts 40% of: 0.2 / 0.5 = 40% x (1 - 0.4) = 24% Boosted
+    a = r10_gemr1.advantage_already({"FistOfWarUptimeRatio": 40}, [], {"Slam", "Attack"}, False)
+    assert a == pytest.approx(0.4)
+    mods, notes = r10_gemr1.advantage_10(main, False, True, 0.2, 0.5, "x", already=a)
+    assert {m["name"]: m["value"] for m in mods}["Damage"] == pytest.approx(30 * 0.24)
+    assert "already Boost" in notes[0]["basis"]
+    # the Kaom embodiment on top: 0.5 + 0.5 x 0.4 = 0.7
+    assert r10_gemr1.advantage_already({"FistOfWarUptimeRatio": 40}, [], {"Slam"}, False, 0.5) == pytest.approx(0.7)
+    # a Strike: PoB's Slam uptimes don't count; the Shapeshifted unique's every second Strike does (a Shapeshift Strike)
+    texts = ["Every second Strike Skill you use while Shapeshifted is Ancestrally Boosted"]
+    assert r10_gemr1.advantage_already({"FistOfWarUptimeRatio": 40}, texts, {"Strike"}, True) == 0.0
+    assert r10_gemr1.advantage_already({}, texts, {"Strike", "Shapeshift"}, True) == pytest.approx(0.5)
+    # gated: triggered (or a totem's, or a usage condition): 0, said
+    mods, notes = r10_gemr1.advantage_10(main, False, True, 0.2, 0.5, "x", gate="Triggered Skills cannot be Ancestrally Boosted")
+    assert mods == [] and "Triggered" in notes[0]["basis"]
 
 
 def test_imminent_doom_expiry_rate(monkeypatch):

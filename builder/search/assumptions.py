@@ -13084,12 +13084,20 @@ class Assumptions:
                                         models.parried_keep(build, main.name))
             aa_types = set(skill_types_of(build.ctx, main.name))
             aa_st = models.at_main_share(stats)
+            aa_strike = r10_gemr1.is_strike(build, main.name)
+            aa_gate = ("Triggered Skills cannot be Ancestrally Boosted" if main.triggered  # (A67-340: the gates)
+                       else "a totem uses it, not you" if models.cast_by_totem(found, main)
+                       else "a Strike with a usage condition gets no Ancestors (1.0.0 line 866)"
+                       if aa_strike and "HasUsageCondition" in aa_types else "")
+            aa_already = r10_gemr1.advantage_already(  # (A67-340: a use already Boosted can't be Boosted again)
+                {**stats, **build.call("stats", fields=models.ANCESTRAL_FIELDS)}, texts, aa_types, aa_strike,
+                embodiment[0])
             aa_mods, aa_notes = r10_gemr1.advantage_10(
-                main, r10_gemr1.is_strike(build, main.name), "Slam" in aa_types,
+                main, aa_strike, "Slam" in aa_types,
                 min(aa_plan.box * models.hits_per_second(aa_st),  # (at most one consume a Parried: a hit that keeps
                     aa_plan.parries) if aa_plan.parries > 0  # it on, parried_keep, consumes nothing, so boosts nothing)
                 else aa_plan.box * models.hits_per_second(aa_st), number(aa_st.get("Speed")),
-                aa_plan.how or "no Parry or Refutation in the build", forbidden)
+                aa_plan.how or "no Parry or Refutation in the build", forbidden, aa_already, aa_gate)
             hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes
         if main is not None and group and main.name == models.GAS_ARROW:  # (GEM20: clouds explode on Ignite / Detonation)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
