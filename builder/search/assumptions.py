@@ -8279,7 +8279,11 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
               or any(n.get("name") in models.IMPALE_GEMS for g in build.groups() if g["enabled"] for n in g.get("gems") or []))
     indices = [g["index"] for g in groups] if wanted else []
     graven_uses = 0.0  # (ITEMS12: a side Graven Stakes' uses a second, r10_models10.GRAVEN_STAKES' note)
+    screams_row = None  # (PARSE8, R116 C11: Eternal Screams' group row, its Impale chance for the 1.0 cap)
     for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+        if str(rate.get("name") or "").split(":")[0].strip() == "Eternal Screams":
+            screams_row = rate
+            continue  # (its hits come at the Pinned rate below, not its use rate)
         if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
             side = (number(rate.get("speed")) if rate.get("triggered")
                     else conditions_mod.skill_use_rate(rate, choices)[0])
@@ -8295,6 +8299,14 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         # hit, the breakers at their own rates (Assumptions.crystal_breakers); PoB reads neither of its stats, so no row
         # above carries these Impales: no double count. Before, defined and never called: an UNDERCOUNT)
         others += crystal_impale_sources(build, choices, breakers_of)
+        from builder.search import parse7_lines as _p7  # (PARSE8, R116 C11: Eternal Screams Extracts 1 + 2 Impales)
+
+        if (any(_p7.ETERNAL_SCREAMS.match(t.strip()) for t in texts)
+                and not (main is not None and main.name == _p7.SCREAMS_NAME)):
+            screams = _p7.screams_impale_source(
+                number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), screams_row)
+            if screams:
+                others.append(screams)
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
     # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
     stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
@@ -9525,6 +9537,14 @@ class Assumptions:
                         if main is not None else [])  # (R10 MODEL20: Ngamahu's Fire / Ancestral Inferno)
         if r10bs_shares:
             r10bs_mods, r10bs_notes = r10_models10.boost_support_mods(main.name, r10bs_shares, forbidden)
+            from builder.search import parse8_lines as p9_lines  # (PARSE9: Ashcaller's per-Spirit Boost effect)
+
+            if r10bs_mods and any(p9_lines.NGAMAHU_EFFECT.match(t.strip()) for t in line_texts):
+                p9_boosted = 1.0 - math.prod(1.0 - min(max(number(s), 0.0), 1.0) for s, _ in r10bs_shares)
+                p9_effect, _p9_held, p9_how = p9_lines.ngamahu_spirits(
+                    line_texts, {s.name for s in found}, p9_boosted * number(stats.get("Speed")))
+                r10bs_mods, r10bs_notes = p9_lines.scale_boost_mods(r10bs_mods, r10bs_notes, p9_effect, p9_how,
+                                                                    r10_models10.BOOST_SUPPORT_ENTRY)
             stat_mods, stat_notes = stat_mods + r10bs_mods, stat_notes + r10bs_notes
             build.boosted_share = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
         if main is not None and r10_models10.boosted_lines(line_texts):
@@ -10544,6 +10564,35 @@ class Assumptions:
                 texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
                 p7_rolling)
             doom_mods, doom_notes, doom_groups = doom_mods + p7_mods, doom_notes + p7_notes, doom_groups | p7_groups
+        from builder.search import parse8_lines  # (PARSE8: Oro's "Extra Fire per Sacrificial Flame", a round behind)
+
+        if parse8_lines.has_flame_lines(texts):
+            p8_mods, p8_notes = parse8_lines.flame_mods(texts, getattr(build, "sacrificial_flame", None))
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if main is not None and any(parse8_lines.SANDS.match(t.strip()) for t in texts):  # (PARSE8: Sand Mimics)
+            p8_casts = number(build.call("stats", fields=["Speed"]).get("Speed")) * main_time_share(build, main, hits=False)
+            p8_mods, p8_notes = parse8_lines.sands_mods(texts, main, skill_types_of(build.ctx, main.name), p8_casts)
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if any(parse8_lines.GRASP.match(t.strip()) for t in texts):  # (PARSE8: Grasp of Undeath's drain)
+            p8_mods, p8_notes = parse8_lines.grasp_mods(
+                texts, found, main, skill_types_of(build.ctx, main.name) if main is not None else ())
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if any(parse8_lines.PER_JEWEL.match(t.strip()) for t in texts):  # (PARSE9: Echo of Kalandra's per-jewel lines)
+            p8_mods, p8_notes = parse8_lines.per_jewel_mods(build.call("equipped").get("slots") or {})
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if any(parse8_lines.FULL_LIFE_IGNITE.match(t.strip()) for t in texts):  # (PARSE9: Oro's always-Ignite)
+            from builder.search import bosses as p9_bosses, conditions as p9_conditions
+
+            p9_boss = p9_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)
+                                    or p9_bosses.DEFAULT}).name
+            p9_read = build.call("stats", fields=[*parse8_lines.FULL_LIFE_IGNITE_FIELDS, *p9_conditions.PROBE_DPS_FIELDS])
+            p9_dps = p9_conditions.probe_dps(p9_read)
+            p9_window, p9_how = p9_conditions.enemy_full_life_up(build)  # (MECH97's window, a round behind)
+            p8_mods, p8_notes = parse8_lines.full_life_ignite_mods(
+                texts, skill_types_of(build.ctx, main.name) if main is not None else (), p9_read, p9_window,
+                p9_conditions.full_life_entries(p9_boss)[0],
+                p9_conditions.boss_pool(p9_boss) / p9_dps if p9_dps > 0 else 0.0, p9_how)
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
         # (MECHB37: Dusk Vigil's Embers in a pause from casting; Tempest Caller's storms at the main spell's crits)
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)
@@ -14804,10 +14853,12 @@ class Assumptions:
             dt_mods, dt_notes = gemr2_dt.dark_torture_for(build, main, ambush_stats, ambush_notes, forbidden)
             hand_mods, hand_notes = hand_mods + dt_mods, hand_notes + dt_notes
             from builder.preview.flames import flame_note  # (PREVIEW3, the same loan: Sacrificial Flame's table, 0)
+            from builder.search import parse8_lines  # (PARSE8: its model counts the Flames; this table note then goes)
             from builder.preview.rupture import rupture_model  # (PREVIEW3: Haemorrhage's Rupture, a labelled model)
 
             rupture_mods, rupture_notes = rupture_model(build, main)
-            hand_mods, hand_notes = hand_mods + rupture_mods, hand_notes + rupture_notes + flame_note(build)
+            hand_mods, hand_notes = hand_mods + rupture_mods, hand_notes + rupture_notes + (
+                [] if parse8_lines.has_flame_lines(texts) else flame_note(build))  # (PARSE8: the Flames are counted)
             from builder.preview import knives  # (PREVIEW4, the same loan: several knives of a use on the boss)
 
             knife_stats = {**build.call("stats", fields=knives.FIELDS),
@@ -15617,6 +15668,13 @@ class Assumptions:
             kept = (getattr(build, "totem_placements", None) or {}).get(placing_name)
             if kept is not None and 0 <= models.number(kept) < per:
                 per = models.number(kept)
+            from builder.search import parse8_lines as p9_place  # (PARSE9: Ancestral Arbalest places all Ballistae)
+
+            per, p9_how = p9_place.ballista_actions(
+                texts, skill_types_of(build.ctx, placing_name), per,
+                max((s.totem_limit for s in own if s.name == placing_name), default=1.0))
+            if p9_how:
+                placing_parts.append(p9_how)
             seconds, whence = models.number(placing_row.get("totemPlacementTime")), "its placement time"
             if seconds <= 0 and placing_used > 0:
                 seconds, whence = placing_used, "the placement time PoB reads on the skills it uses"

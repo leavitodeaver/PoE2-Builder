@@ -32048,7 +32048,16 @@ IMMOBILISE_DURATION = {"Freeze": 4.0, "Electrocute": 5.0, "Pin": 3.0}  # (Pin: K
 
 # (PARSE8, the manager 16 Dec 08:27) "Freezes targets with Opening Blows" (conditions.opening_blow_frozen): its share of
 # the fight, published by the resolver (stats / build.opening_freeze, carried by dazed_stats), added here to the
-# buildup's Frozen share as independent, so EVERY reader of the boss's Frozen share sees it, not the Frozen box only.
+# buildup's Frozen share, so EVERY reader of the boss's Frozen share sees it, not the Frozen box only.
+# (PARSE8, RESEARCH116 C3, the manager 08:51: an OVERCOUNT as independent) The Opening Blow Freeze is a Freeze, so it
+# starts the boss's 14 s x6 threshold window like any (GameConstants FreezeThresholdModifier / FreezeModifierDuration,
+# AILMENT_REPEAT; MEDIUM-LOW: no GGG text on a guaranteed Freeze, in-game look R116-5). Folded into ONE Freeze sequence:
+# the buildup's cycle (a Freeze of f s every period, the x6 refill after each: the steady share s) restarts from the
+# refill's start when each Opening Blow Freeze ends, not at a random point of it. Over the rest of the fight that start
+# costs f (1 - s) / 2 of Frozen time on average per entry (a segment from the refill's start, ending anywhere: f s / 2 in
+# its last cycle against a random start's f / 2), f the Opening Blow Freeze's own length as the build ends it (its
+# Consumes; MEDIUM: the buildup's Freezes last as long). So share = u + (1 - u) s - entries x f (1 - s) / 2 / fight, at
+# least u (before: u + (1 - u) s, which took the cycle's phase as random).
 OPENING_FREEZE_KEY = "_opening_freeze"
 
 
@@ -32057,6 +32066,24 @@ def opening_freeze_of(stats: dict) -> tuple[float, str]:
     raw = stats.get(OPENING_FREEZE_KEY) or (0.0, "")
     share = number(raw[0] if isinstance(raw, (tuple, list)) else raw)
     return min(1.0, max(0.0, share)), (str(raw[1]) if isinstance(raw, (tuple, list)) and len(raw) > 1 else "")
+
+
+def opening_freeze_restart(stats: dict) -> tuple[float, float, int]:
+    """(PARSE8, R116 C3) (the Opening Blow Freeze's own seconds, the fight's seconds, Full-Life entries) carried on
+    `stats` (opening_blow_frozen's tail); (0, 0, 1) without them (then nothing is taken off)."""
+    raw = stats.get(OPENING_FREEZE_KEY)
+    if not isinstance(raw, (tuple, list)) or len(raw) < 5:
+        return 0.0, 0.0, 1
+    return max(0.0, number(raw[2])), max(0.0, number(raw[3])), max(1, int(number(raw[4])))
+
+
+def fold_opening_freeze(extra: float, share: float, after: float, fight: float, entries: int) -> float:
+    """(PARSE8, R116 C3; the note above) The boss's Frozen share with the Opening Blow Freeze (`extra`) and the buildup's
+    steady share `share` in one Freeze sequence."""
+    folded = extra + (1 - extra) * share
+    if fight > 0 and after > 0 and 0 < share < 1:
+        folded -= entries * after * (1 - share) / 2 / fight
+    return min(1.0, max(extra, folded))
 
 
 def immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
@@ -32069,8 +32096,11 @@ def immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
     if ailment == "Freeze":
         extra, said = opening_freeze_of(stats)
         if extra > 0:
-            share = 1 - (1 - (share if how else 0.0)) * (1 - extra)
-            how = (how + "; " if how else "") + (said or f"Opening Blows Freeze it {extra:.1%} of the fight")
+            plain = 1 - (1 - (share if how else 0.0)) * (1 - extra)
+            share = fold_opening_freeze(extra, share if how else 0.0, *opening_freeze_restart(stats))
+            how = ((how + "; " if how else "") + (said or f"Opening Blows Freeze it {extra:.1%} of the fight")
+                   + (f"; it starts the x6 window like any Freeze, so the buildup's cycle restarts after it (R116 C3, "
+                      f"MEDIUM-LOW): {share:.1%} (as independent: {plain:.1%})" if share < plain - 1e-9 else ""))
     return share, how
 
 

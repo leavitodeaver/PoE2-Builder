@@ -25,6 +25,30 @@ import re
 ETERNAL_SCREAMS = re.compile(r"^Trigger Eternal Screams when you Pin an? (?:target|enemy)$", re.I)
 SCREAMS_NAME, SCREAMS_ID = "Eternal Screams", "EternalScreamsPlayer"
 SCREAMS_INTERVAL = 0.5  # active_skill_damage_tick_interval_ms 500
+# (PARSE8, RESEARCH116 C11, the manager 16 Dec 08:51: an UNDERCOUNT) The skill also carries spells_can_extract_impale and
+# extract_up_to_X_additional_impale_stacks_on_hit 2 (constantStats, every level; PoB 1.0 overlay Skills/other.lua
+# EternalScreamsPlayer; R116 C11 from the game files): "Extracts up to 2 additional Impales on Hit". Nothing read it:
+# the bridge's setImpale gives an Extracting share to Attacks only and reads the extra-Impale stat on supports only
+# (checked: engine/bridge.lua setImpale; models.impale_parts), so a Screamcatcher Impale build's screams Extracted
+# nothing. Now each scream hit (screams_rate: the Pinned share / 0.5 s) Extracts 1 + 2 Impales, a source of
+# Extractions in assumptions.impale beside the other groups' (models.impale_others: strongest Impales first, up to
+# the Impales there are); the 1.0 cap (a hit that can inflict Impale can't Extract) applies from its own row's Impale
+# chance where the build has its group (models.impale_extract_share). "Up to": no more than the boss holds (the flow
+# caps it). MEDIUM (the Spell Extracting at all: the stat's text, UNVERIFIED in game).
+SCREAMS_EXTRA_IMPALES = 2  # extract_up_to_X_additional_impale_stacks_on_hit
+
+
+def screams_impale_source(pinned: float, row: dict | None) -> tuple[str, float, dict] | None:
+    """(PARSE8, the note above) Eternal Screams as an Impale-Extracting source for models.impale_others:
+    (name, hits a second, row), its row the group's useRates row if the build has one (its Impale chance, crit), with
+    its Extracting share 1 and 1 + 2 Impales an Extraction; None when the boss isn't Pinned."""
+    rate, _how = screams_rate(pinned)
+    if rate <= 0:
+        return None
+    base = dict(row or {})
+    base.update({"LedgerImpaleExtract": 1.0, "LedgerImpaleExtractEach": 1.0 + SCREAMS_EXTRA_IMPALES, "speed": 0,
+                 "HitChance": 100, "TotalDPS": 0})
+    return f"{SCREAMS_NAME} (Screamcatcher, the Pinned boss)", rate, base
 
 # --- Kaom's Roots (1.0 unique boots), Mountain's Wake ------------------------------------------------------------------
 # Mod UniqueMountainsWake1: unique_kaoms_roots_gain_unyielding_stance_every_X_ms_while_not_moving 250 ("Gain 1 Crushing

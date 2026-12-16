@@ -74,3 +74,182 @@
   sources: ["builder/preview/infiltrator.py", "builder/data/tool_uniques.json (Sorrowshroud)"]
   test_in_game: "Wear Sorrowshroud with no Helmet and take boss hits beside your Shades: they don't die."
   status: proposed
+
+- id: parse8-model-full-life-entries
+  title: 'Full-Life entries per boss (conditions.full_life_entries): the Arbiter of Ash and The King in the Mists are on Full Life twice (RESEARCH116 C2)'
+  kind: model
+  model: full_life_entries
+  match: '^(?:Freezes (?:targets|enemies) with Opening Blows|Hits Daze (?:enemies|targets) that are on full life)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The Full-Life / Opening Blow window (MECH97, MECH146) is one bar's (its shield, its top 5% of Life) over that bar's
+    time; over a fight of `bars` bars (1 / bosses.GATES' bar) with `entries` Full-Life entries it is x entries / bars.
+    Arbiter of Ash: heals to full at 55% (0.4.0 notes, MEDIUM-HIGH): x2 / 1.45. The King in the Mists: the second form
+    starts at full Life (RESEARCH25 #147, MEDIUM): x2 / 1.75. Olroth revives at ~70%, below the 95% Opening Blow line: x1 /
+    1.7 (an OVERCOUNT before: the per-bar share counted a window in every bar). The worst case keeps one entry (each stat
+    at its worst for the player, THE USER 12 Nov; the heal's second window is its row): x1 / 1.45, a cut for the default
+    preset. The Freeze / Daze lasting past the window counts once per entry. Every reader of _enemy_full_life gets it
+    (it is applied inside Conditions._enemy_full_life). The boss's shield coming back with the heal: UNVERIFIED (the
+    pool convention, Energy Shield x bars).
+  sources: ["builder/search/conditions.py (FULL_LIFE_AGAIN)", "builder/search/bosses.py (GATES)", "scratch/research116/answers.txt (C2)"]
+  test_in_game: "Fight the Arbiter of Ash with an Opening Blows weapon: after his heal at 55%, the next hit Freezes him again."
+  status: proposed
+
+- id: parse8-model-opening-freeze-folded
+  title: 'The Opening Blow Freeze folded into the boss''s Freeze sequence (models.fold_opening_freeze, RESEARCH116 C3)'
+  kind: model
+  model: fold_opening_freeze
+  match: '^Freezes (?:targets|enemies) with Opening Blows$'
+  replace: []
+  confidence: theory
+  notes: >-
+    It is a Freeze, so it starts the boss's 14 s x6 Freeze-threshold window like any (MEDIUM-LOW; in-game look R116-5).
+    The buildup's cycle (a Freeze of f s every period, steady share s) restarts from the refill's start after each Opening
+    Blow Freeze rather than at a random point: f (1 - s) / 2 of Frozen time less per entry on average. Share = u + (1 - u) s
+    - entries x f (1 - s) / 2 / fight, at least u (before: u + (1 - u) s, an OVERCOUNT of at most half a Freeze per entry).
+  sources: ["builder/search/models.py (fold_opening_freeze)", "scratch/research116/answers.txt (C3)"]
+  test_in_game: "Not testable directly; R116-5: after an Opening Blow Freeze, does the next Freeze need the bigger bar?"
+  status: proposed
+
+- id: parse8-model-eternal-screams-extract
+  title: 'Screamcatcher: Eternal Screams'' hits Extract 1 + 2 Impales (parse7_lines.screams_impale_source, RESEARCH116 C11)'
+  kind: pob_gap
+  model: screams_impale_source
+  match: '^Trigger Eternal Screams when you Pin an? (?:target|enemy)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    EternalScreamsPlayer carries spells_can_extract_impale and extract_up_to_X_additional_impale_stacks_on_hit 2
+    (constantStats, every level). The bridge's setImpale gives an Extracting share to Attacks only and reads the
+    extra-Impale stat on supports only, so the screams Extracted nothing. Now each scream hit (the Pinned share / 0.5 s,
+    PARSE7's rate) Extracts up to 3 Impales, a source in assumptions.impale beside the other groups' (strongest first,
+    up to the Impales on the boss); the 1.0 cap applies from its own group row's Impale chance. MEDIUM.
+  sources: ["builder/search/parse7_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/other.lua (EternalScreamsPlayer)"]
+  test_in_game: "With Screamcatcher on an Impale build, Pin a boss: the screams' hits Extract the Impales."
+  status: proposed
+
+- id: parse8-model-sacrificial-flame
+  title: 'Oro''s Sacrifice: "Gain 12% of Damage as Extra Fire Damage per Sacrificial Flame" and "Gain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame" (parse8_lines)'
+  kind: pob_gap
+  model: sacrificial_flame
+  match: '^Gain \d+(?:\.\d+)?% of Damage as Extra Fire Damage per Sacrificial Flame$'
+  replace: []
+  confidence: theory
+  notes: >-
+    KeywordPopups SacrificialFlame (1.0): "Maximum 3 Sacrificial Flame. Sacrificial Flame expires if you do not gain any
+    for 12 seconds" (BuffDefinitions sacrificial_flame BuffLimit 3). One Flame per Infernal Step use
+    (gain_1_sacrificial_flame_on_skill_use). The build's own uses: the main skill's Speed at its share, else its group's
+    rate (the search's chosen press rate), else 0. Gap g < 12 s: 1, 2, then 3 Flames (average 3 - 3g / T over the fight,
+    at the maximum 1 - 2g / T); g >= 12 s: 12 / g, never the maximum. Extra Fire: DamageGainAsFire BASE 12 x the average.
+    Frenzy: the charge model's 1 a second x the share at the maximum (an OVERCOUNT before: 1 a second whatever the Flames).
+    PoB reads none of it. Real PoB POE2T29784 (Infernal Step main): 3.00 Flames, TotalDPS 115.5 -> 157.0, Frenzy 1.00
+    gains a second (3 held).
+  sources: ["builder/search/parse8_lines.py", "data/game-27404403/tables/BuffDefinitions.json (sacrificial_flame)", "scratch/research108/new_keywords_1_0.txt"]
+  test_in_game: "Use Infernal Step three times within 12 s: the buff shows 3 Sacrificial Flames and Frenzy Charges start."
+  status: proposed
+
+- id: parse8-model-grasp-of-undeath
+  title: 'Grasp of Undeath: "Spells you cast remove 100% of your maximum Life from a nearby Minion to deal (40-60)% more Damage" (parse8_lines.grasp_mods)'
+  kind: pob_gap
+  model: grasp_of_undeath
+  match: '^Spells you cast remove \d+(?:\.\d+)?% of your maximum Life from a nearby Minion to deal \d+(?:\.\d+)?% more Damage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB 1.0 reads neither line. The wand's "Trigger Raise Husk if a Minion is killed this way" (Raise Husk: no corpse,
+    limit 10, 20 s) refills what a drain kills, so a build with any minion skill (not the wand's own Husk, which needs a
+    kill first) finds a minion on every cast: Damage MORE (40-60)% on a Spell main skill the player casts. No minion
+    skill: 0, said. Whether the bonus needs the minion to survive the drain (Minion Pact's rule): UNVERIFIED, read as
+    every drain.
+  sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/act_int.lua (RaiseHuskPlayer)"]
+  test_in_game: "Cast a Spell with the wand and one zombie out: the zombie dies, a Husk rises, and the next cast drains it."
+  status: proposed
+
+- id: parse8-model-sands-of-time
+  title: 'The Sands of Time: "Trigger Suspend in Time on casting a Spell" (parse8_lines.sands_mods)'
+  kind: pob_gap
+  model: sands_of_time
+  match: '^Trigger Suspend in Time on casting a Spell$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Suspend in Time (SuspendInTimePlayer): a Sand Mimic per cast, limit 4, 5 s; at the Limit they all finish casting the
+    Spell at 50% less damage. PoB reads none of it. When 3 more casts follow within a Mimic's 5 s (the main Spell's casts a
+    second at its share of the fight, 3 / r <= 5), every cast is recast at half damage: Damage MORE 50% on the main Spell.
+    Slower: 0 (the text names only the Limit; row: x1.5 if an expiring Mimic still casts).
+  sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills (SuspendInTimePlayer)"]
+  test_in_game: "Cast a Spell 4 times within 5 s with the sceptre: 4 Sand Mimics appear and recast it."
+  status: proposed
+
+- id: parse9-model-full-life-ignite
+  title: 'Oro''s Sacrifice: "Hits with this Weapon always Ignite targets that are on Full Life" (parse8_lines.full_life_ignite_mods)'
+  kind: pob_gap
+  model: full_life_ignite
+  match: '^Hits with this Weapon always Ignite (?:targets|enemies) that are on Full Life$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Stat local_always_ignite_on_full_life (Mods UniqueLocalIgniteOnFullLife1, LOCAL). PoB 1.0 reads nothing (no ModParser
+    / ModCache rule; PARSE8's screen POE2T29772). The boss carries the always-Ignite through MECH97's Full-Life window w
+    (conditions.enemy_full_life_up: its shield at the build's DPS, cut by its first Bleed / Poison, x entries / bars) and
+    for one Ignite duration after each Full-Life entry (the hit that takes it off Full Life still Ignites, MEDIUM):
+    a = min(1 - w, entries x IgniteDuration / fight). Added DPS = PoB's per-Ignite DPS x (w x (Ignites up at 100% chance
+    - up) + a x (max(up, 1) - up)), capped at the Ignite limit, an added source following IgniteDPS. Attack main only
+    (weapon-local). No Ignite in PoB (no Fire, 0 chance): 0, said. Real PoB POE2T29789 (Guillotine, worst case, 5.4%
+    window): objective 88.24 -> 90.74 -> 88.24.
+  sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua (UniqueLocalIgniteOnFullLife1)"]
+  test_in_game: "Hit a full-Life boss once with Oro's Sacrifice: it is Ignited every time, whatever the Ignite chance shown."
+  status: proposed
+
+- id: parse9-model-ashcaller-spirit-boost-effect
+  title: 'Ashcaller: "Ancestral Boost has (15-25)% increased effect on your skills per summoned Spirit of Ngamahu" (parse8_lines.ngamahu_spirits)'
+  kind: pob_gap
+  model: ashcaller_spirit_boost
+  match: '^Ancestral Boost has \d+(?:\.\d+)?% increased effect on your skills per summoned Spirits? of Ngamahu$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Mods UniqueAncestralBoostEffectPerAncestralSpirit1. PoB 1.0 reads nothing. The wand's granted Spirits of Ngamahu
+    (SummonSpiritOfNgamahuPlayer) summons a Spirit per Hit with an Ancestrally Boosted Fire Spell, 12 s, at most your
+    maximum Fire Infusions (its stat_descriptions; poe2db the same, no other cap): Misc BaseMaximumInfusionCount 3 + the
+    build's "+N to maximum Fire / Elemental Infusions" lines. Spirits held = min(limit, Boosted Hits a second x 12 s)
+    (steady state). The Boost's own mods (boost_support_mods: 30% more Damage, 25% increased Area) x (1 + per Spirit x
+    Spirits). No Spirits skill enabled or no Boosted cast: 0, said. Real PoB POE2T29791 (Fireball + Ancestral Inferno,
+    0.17 Boosted casts/s): 2 Spirits, +40%, objective 40.16 -> 41.53 -> 40.16. POE2T29790: with the tool's grant text
+    "Spirits of Ngamahu" PoB grants no skill (its gem is "Spirit of Ngamahu"), so the line reads 0 there (FOR ITEMS).
+  sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/summon_spirit_of_ngamahu.lua", "https://poe2db.tw/us/Spirits_of_Ngamahu (16 Dec 2026)"]
+  test_in_game: "With Ashcaller and an Ancestrally Boosted Fire Spell, hit the boss: Spirits appear (up to your maximum Fire Infusions) and the Boost's damage rises with each."
+  status: proposed
+
+- id: parse9-model-per-jewel-socketed
+  title: '"Gain N% of Physical Damage as Extra <Element> Damage / as each Damage Types per <Ruby / Sapphire / Emerald / Diamond> Socketed" (Echo of Kalandra; parse8_lines.per_jewel_mods)'
+  kind: pob_gap
+  model: per_jewel_socketed
+  match: '^Gain \d+(?:\.\d+)?% of Physical Damage as (?:Extra (?:Fire|Cold|Lightning) Damage|each Damage Types?) per (?:Ruby|Sapphire|Emerald|Diamond) Socketed$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Stats local_physical_damage_%_to_gain_as_*_per_*_jewel (LOCAL). PoB 1.0 has no rule for "per <jewel> Socketed". The
+    count is the jewels of that base in the carrying item's own sockets (bridge.equipped's "<slot> Jewel Socket N"); mods
+    PhysicalDamageGainAs<Type> BASE x count, Attack-scoped. The Diamond's "each Damage Types" read as Fire / Cold /
+    Lightning / Chaos (row: Physical too, UNVERIFIED). A jewel what-if doesn't see it until the next resolve (named).
+  sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua (IterExsilium*, UniqueDamageGainedAs*PerSocketed*1)"]
+  test_in_game: "Socket a Ruby in Echo of Kalandra: its Attacks gain 10% of Physical as Fire."
+  status: proposed
+
+- id: parse9-model-place-all-ballistae
+  title: 'Ancestral Arbalest: "Place up to your Totem Limit when placing a Ballista Totem" (parse8_lines.ballista_actions)'
+  kind: pob_gap
+  model: place_all_ballistae
+  match: '^Place up to your Totem Limit when placing a Ballista Totem$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Mod UniquePlaceAllTotems1. PoB 1.0 reads nothing and already scores every Ballista up at its limit, so the line moves
+    the player's time only: main_totem_placing charges totems placed a second x placement time; a Ballista skill
+    (SkillType TotemsAreBallistae) is placed in actions of its Totem Limit (time / limit). A boss-killed totem re-placed
+    alone costs a whole action (not counted, MEDIUM).
+  sources: ["builder/search/parse8_lines.py", "builder/search/assumptions.py (main_totem_placing)"]
+  test_in_game: "Place Artillery Ballista once with Ancestral Arbalest: all your Ballistae appear."
+  status: proposed
