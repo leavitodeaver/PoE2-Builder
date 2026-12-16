@@ -26,8 +26,11 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
     rows = json.loads((ROOT / "data/game-26650308/tables/BaseItemTypes.json").read_text(encoding="utf-8"))
     rows = rows if isinstance(rows, list) else rows.get("rows", rows)
     game = {r.get("Name") for r in rows}
-    assert len(GONE_GEMS_10) == 52  # (+ the 1.0 files' names of Inexorable Critical I / II, THE USER 14 Dec)
-    new_10 = {"Frantic Rapid Attacks", "Inexorable Critical", "Avowed Inexorable Critical"}  # (1.0 names: not in the 0.5 data)
+    # (+ the 1.0 files' names of Inexorable Critical I / II, THE USER 14 Dec; + Ballistics and Armour Break, the 1.0 names
+    # of Projectile Acceleration III and Armour Break I, MAINFIX1 / A67-311 15 Dec)
+    assert len(GONE_GEMS_10) == 54
+    new_10 = {"Frantic Rapid Attacks", "Inexorable Critical", "Avowed Inexorable Critical", "Ballistics",
+              "Armour Break"}  # (1.0 names: not in the 0.5 data)
     assert not set(GONE_GEMS_10) - pob - new_10 and not set(GONE_GEMS_10) - game - new_10
     assert DELETED_GEMS_10 == {"Catharsis", "Volatility"}
     # (RECHECK1: the 1.0 export's SkillGems.CraftingTypes) Branching Fissures II is gone; Alignment I / II stay cuttable
@@ -47,6 +50,33 @@ def test_1_0_rules_keep_the_gone_gems_out_of_the_offers(monkeypatch):
     assert ctx.gem_price("Brutus' Brain") is None  # a lineage support 1.0 stops giving is never bought either
     assert {"Bounty I", "Pin I", "Alignment I", "Leylines"} <= set(ctx.gems)
     assert "Branching Fissures II" not in ctx.gems  # (RECHECK1: no crafting type in the 1.0 export)
+    # (MAINFIX1, A67-311) the 1.0 files' names of gone gems, offered by PoB's 1.0 data overlay when it's on
+    for name in ("Ballistics", "Armour Break", "Inexorable Critical", "Avowed Inexorable Critical"):
+        assert name not in ctx.gems and not ctx.allowed_gem(name)
+
+
+def test_every_gone_gem_is_kept_out_under_its_1_0_files_name_too():
+    """(MAINFIX1, AUDIT96 A67-311) A gem the 1.0 notes say "can no longer be obtained" keeps its game id in the 1.0 files,
+    sometimes under a new name (Inexorable Critical I -> Inexorable Critical, Projectile Acceleration III -> Ballistics,
+    Armour Break I -> Armour Break), and PoB's 1.0 data overlay offers it by that name. Every gone name's id is followed
+    from the 0.5 files (game-26650308) to the 1.0 files (game-27404403): its 1.0 name is gone too, unless the notes
+    converted the gem into a new one that is cut from an uncut gem (Elemental Penetration: lines 1213 / 1254 / 1285)."""
+    def table(build, name):
+        path = ROOT / f"data/game-{build}/tables/{name}.json"
+        if not path.exists():
+            pytest.skip(f"needs {path}")
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        return rows if isinstance(rows, list) else rows.get("rows", rows)
+
+    old = {r["Name"]: r["Id"] for r in table("26650308", "BaseItemTypes") if "/Gems/" in r["Id"]}
+    new_rows = table("27404403", "BaseItemTypes")
+    new = {r["Id"]: r["Name"] for r in new_rows}
+    converted = {"Elemental Penetration"}
+    cuttable = {new_rows[g["BaseItemType"]]["Name"] for g in table("27404403", "SkillGems") if g["CraftingTypes"]}
+    assert converted <= cuttable  # the converted gems' new gem is on offer through an uncut gem
+    missed = sorted(f"{name} -> {new[old[name]]}" for name in GONE_GEMS_10
+                    if old.get(name) in new and new[old[name]] not in GONE_GEMS_10 and new[old[name]] not in converted)
+    assert not missed, missed
 
 
 def test_0_5_rules_keep_0_5s_offers(monkeypatch):
