@@ -273,3 +273,18 @@ def test_ashcaller_spirits_scale_ancestral_boost():
     mods = [raw_mod("Damage", "MORE", 15, skill="Fireball", tag="T"), raw_mod("Life", "BASE", 5)]
     scaled, notes = p8.scale_boost_mods(mods, [], 60.0, "how", "T")
     assert math.isclose(scaled[0]["value"], 24.0) and scaled[1]["value"] == 5 and "x1.60" in notes[0]["value"]
+
+
+def test_heart_of_the_well_pierce_feeds_the_clear_model():
+    # (PARSE9, the manager 12:22) "+(30-50)% Surpassing chance to Pierce a target" (Heart of the Well's variant 4) is read
+    # through ITEMS14's ledger stand-in, PoB's "N% chance to Pierce an Enemy" (PierceChance; CalcOffence 1500: PierceCount
+    # += PierceChance / 100), and the mapping clear model counts each Pierce as PIERCE_VALUE of a target
+    from builder.ledger import item_lines, translate
+    from builder.search import objective
+
+    entry, lines = translate("+(30-50)% Surpassing chance to Pierce a target")
+    assert entry.id == "items14-surpassing-pierce" and item_lines(lines) == ["(30-50)% chance to Pierce an Enemy"]
+    base = {"ProjectileCount": 1, "PierceCount": 0.0, "Speed": 1.0}
+    plain = objective.clear_estimate(base, 10_000.0)
+    pierced = objective.clear_estimate({**base, "PierceCount": 0.4}, 10_000.0)
+    assert pierced["targets"] > plain["targets"] and pierced["score"] > plain["score"]
