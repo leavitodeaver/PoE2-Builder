@@ -1193,6 +1193,33 @@ def test_sand_stance_skill_with_eroding_sands_beside_the_main_gets_the_entries_l
     assert "build.sand_spent = (" in src and "mechr1.sand_left(" in src and "sand_left=getattr(self.build" in         inspect.getsource(conditions)
 
 
+@pytest.mark.usefixtures("arbiter_default")
+def test_guided_hand_gives_1_0_boost_effects(monkeypatch):
+    """MECHR5: 1.0 KeywordPopups 172: a boosted Strike's 2 Ancestors (50% less, ANCESTOR_HITS_BOSS reach the boss); any
+    other boosted attack 30% more; a usage-condition Strike no Ancestors; 0.5 keeps the Slam-only 30% more."""
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    passive = models.Inputs(flags={"GuidedHand"})
+    lines = [{"source": "passive:Guided Hand", "text": "Ancestrally Boosted Attacks deal 30% increased Damage"}]
+    stats = {"Speed": 2.0, "HitChance": 100, "PhysicalHitAverage": 1000, "HeavyStunBuildupAvg": 10.0}
+    strike = models.Skill("Sword Slash", attack=True, melee=True)
+    mods, notes = models.guided_hand_model(passive, lines, stats, strike, strike=True)
+    more = [m for m in mods if m.get("line") == "1% more Damage"]
+    assert len(more) == 1 and more[0]["per"] == "GuidedHand"
+    assert more[0]["scale"] == pytest.approx(models.ANCESTOR_HITS_BOSS * 50 / models.UNIT)
+    assert "Ancestors" in notes[0]["value"]
+    mods, notes = models.guided_hand_model(passive, lines, stats, strike, strike=True, conditioned=True)
+    assert not [m for m in mods if m.get("line") == "1% more Damage"] and "usage condition" in notes[0]["value"]
+    bow = models.Skill("Lightning Arrow", attack=True)
+    mods, _ = models.guided_hand_model(passive, lines, stats, bow)
+    more = [m for m in mods if m.get("line") == "1% more Damage"]
+    assert len(more) == 1 and more[0]["scale"] == pytest.approx(30 / models.UNIT)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    mods, _ = models.guided_hand_model(passive, lines, stats, bow)
+    assert not [m for m in mods if m.get("line") == "1% more Damage"]
+
+
 def test_blade_plunge_disks_count_the_other_makers_blades():
     assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (6.0 + 4.0))
     assert mechr1.plunge_disks(2.0, 0.0, 4.0)[0] == 0.0

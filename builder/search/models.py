@@ -33298,6 +33298,14 @@ def immobilise_rate(stats: dict, events: set[str]) -> tuple[float, str]:
 # area (it matters only where the damage depends on the area: UNDERCOUNT, small), and the Empowered-only lines on the
 # same share (MECH-C's kw-empowered model takes this share as one source; until then an UNDERCOUNT). The boosted hit's
 # 30% increased and 30% more are counted as (1 + 0.3 s / (1 + inc)) x (1 + 0.3 s), a little under the exact average.
+# (MECHR5, 1.0; an UNDERCOUNT before) Under 1.0 the Boost's own effect changed (KeywordPopups 172 AncestralBoost, game
+# 27404403: "Ancestrally Boosted Strikes summon two ancestral spirits that Echo the Strike. Other Ancestrally Boosted
+# Skills have 30% more damage and 25% increased area of effect"; 1.0.0 lines 863-866: the 2 Ancestors "deal 50% Less
+# Damage", none for a skill with a usage condition). This model still gave the 0.x effect (30% more for a Slam only):
+# now a Strike main gets ancestral_boost_model's Ancestors (ANCESTOR_HITS_BOSS x (1 - ANCESTOR_LESS) more on the share;
+# LOW, its R101-55 headline, RE-CHECK at 1.0; 0 with a usage condition) and any other attack main the 30% more (the 25%
+# area not counted, as before). The 1.0 Guided Hand (tree node 4331) keeps both lines. Not read: a use boosted by this
+# AND another source counted twice (the sources' mores multiply: a small OVERCOUNT where they overlap, LOW).
 
 ANCESTRAL_SLAM_MORE = 30  # AncestralBoost: "30% more damage" for a Slam (KeywordPopups; PoB's AncestralBoostMoreDamage 30)
 GUIDED_HAND = "GuidedHand"
@@ -33305,7 +33313,8 @@ BOOSTED_LINE = re.compile(r"^Ancestrally Boosted Attacks deal (\d+)% increased D
 
 
 def guided_hand_model(inputs: Inputs, lines: list[dict], stats: dict, main: Skill | None,
-                      slam: bool = False) -> tuple[list[dict], list[dict]]:
+                      slam: bool = False, strike: bool = False, conditioned: bool = False
+                      ) -> tuple[list[dict], list[dict]]:
     if not inputs.has(GUIDED_HAND) or main is None or not main.attack:
         return [], []
     if main.triggered:
@@ -33326,15 +33335,26 @@ def guided_hand_model(inputs: Inputs, lines: list[dict], stats: dict, main: Skil
             derived(GUIDED_HAND, "guidedHand", share * UNIT, boss=bosses.threshold_scale(stats),
                     physical=HEAVY_STUN_PHYSICAL, times=HEAVY_STUN_REPEAT[0], window=HEAVY_STUN_REPEAT[1],
                     stun=bosses.of(stats).heavy_stun_s)]  # (MECH80: no buildup during the stun)
-    if slam:
-        mods.append(line("1% more Damage", ANCESTRAL_SLAM_MORE / UNIT, when=when, per=GUIDED_HAND, skill=main.name))
+    effect = ""  # (MECHR5: the Boost's own effect, the comment above)
+    if rules10.on() and strike:
+        more = 0.0 if conditioned else ANCESTOR_HITS_BOSS * (100 - ANCESTOR_LESS)
+        effect = (f", and {more:g}% more: a Strike's {ANCESTOR_COUNT} Ancestors at {ANCESTOR_LESS:g}% less, "
+                  f"{ANCESTOR_HITS_BOSS:g} taken to reach the boss (LOW, RE-CHECK at 1.0)" if more > 0 else
+                  ", no Ancestors: a skill with a usage condition (1.0.0 line 866)")
+    elif rules10.on() or slam:
+        more = ANCESTRAL_SLAM_MORE
+        effect = f", and {more}% more: " + ("a Slam" if slam else "1.0's \"Other Ancestrally Boosted Skills\"")
+    else:
+        more = 0.0
+    if more > 0:
+        mods.append(line("1% more Damage", more / UNIT, when=when, per=GUIDED_HAND, skill=main.name))
     return mods, [{
         "label": "Guided Hand: Ancestrally Boosted attacks after a Heavy Stun",
-        "value": f"{share:.1%} of attacks boosted ({boost}% increased Damage on those"
-                 + (f", and {ANCESTRAL_SLAM_MORE}% more: a Slam" if slam else "") + ")",
+        "value": f"{share:.1%} of attacks boosted ({boost}% increased Damage on those" + effect + ")",
         "basis": f"{basis}; against {speed:.2f} attacks per second"
                  + ("; a boosted Slam's 25% increased area and the Empowered-only lines on those attacks aren't counted"
-                    if slam else "; the Empowered-only lines on those attacks aren't counted"),
+                    if slam or (rules10.on() and not strike) else "; the Empowered-only lines on those attacks aren't "
+                    "counted"),
         "play": "A build made to stun (more stun buildup, Physical melee slams) heavy-stuns more often and boosts more attacks.",
         "confidence": "theory", "entry": "guided-hand-boost"}]
 

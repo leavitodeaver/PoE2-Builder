@@ -990,7 +990,8 @@ def test_heavy_stuns_come_from_the_hits_buildup_less_cold_at_the_game_files_thre
 
 
 @pytest.mark.usefixtures("arbiter_default")  # (its numbers are the Arbiter of Ash's: MECHD5)
-def test_guided_hand_boosts_the_attacks_after_a_heavy_stun():
+def test_guided_hand_boosts_the_attacks_after_a_heavy_stun(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR5: 0.5's Boost; 1.0's in test_mechr1)
     passive = models.Inputs(flags={"GuidedHand"})
     lines = [{"source": "passive:Guided Hand", "text": "Ancestrally Boosted Attacks deal 30% increased Damage"}]
     slam = models.Skill("Boneshatter", attack=True, melee=True)
@@ -2526,9 +2527,10 @@ def test_cast_on_dodge_reads_the_builds_own_roll():
                               "Require 3 fewer enemies to be Surrounded"], {})["metres"] == pytest.approx(4.6)
 
 
-def test_guided_hand_gives_a_boosted_slam_30_percent_more_and_triggered_skills_nothing():
+def test_guided_hand_gives_a_boosted_slam_30_percent_more_and_triggered_skills_nothing(monkeypatch):
     """MECHB3 (RESEARCH11): KeywordPopups AncestralBoost: a boosted Slam has 30% more damage; Triggered Skills cannot be
     Ancestrally Boosted."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHR5: 0.5's Boost; 1.0's in test_mechr1)
     passive = models.Inputs(flags={"GuidedHand"})
     lines = [{"source": "passive:Guided Hand", "text": "Ancestrally Boosted Attacks deal 30% increased Damage"}]
     stats = {"Speed": 2.0, "HitChance": 100, "PhysicalHitAverage": 1000, "HeavyStunBuildupAvg": 10.0}
