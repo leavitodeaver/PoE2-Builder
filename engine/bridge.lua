@@ -2461,6 +2461,22 @@ local function pickStats(output, fields)
 				end
 				skills[#skills + 1] = { name = name, dps = jsonNumber(entry.dps or 0), count = entry.count or 1,
 					source = entry.source ~= "" and entry.source or nil }
+				if name == "" then  -- (FIXUP2 row 3, F41) an unnamed skill's entry: a label to show (bridge.skillLabel)
+					local labels, seen = { }, { }
+					local env = build.calcsTab.mainEnv
+					for _, skill in ipairs(env and env.player and env.player.activeSkillList or { }) do
+						local group = skill.socketGroup
+						local effect = skill.activeEffect and skill.activeEffect.grantedEffect
+						if effect and effect.name == "" and not effect.support and (not group or group.includeInFullDPS) then
+							local label = bridge.skillLabel(skill)
+							if label and not seen[label] then
+								seen[label] = true
+								labels[#labels + 1] = label
+							end
+						end
+					end
+					skills[#skills].label = #labels > 0 and table.concat(labels, " / ") or nil
+				end
 			end
 			picked[field] = skills
 		elseif type(value) == "table" and field:match("WarningList$") then
@@ -7138,14 +7154,40 @@ function bridge.rules10(args)
 	return { on = rules10_on(args and args.value) }
 end
 
+-- (FIXUP2 row 3, BUILDTEST11 F41) a name to SHOW for a skill whose game data has none: the 1.0 files leave some hidden
+-- helper skills unnamed (name = "": Gloomform's ShadowIllusionSpawnPlayer, LingeringIllusionSpawnPlayer,
+-- TriggeredOverchannelPlayer, TriggeredChargedMarkPlayer, ExplodeShadowIllusionPlayer, ExplodeVoidIllusionPlayer and
+-- three spectre skills; the game's ActiveSkills table has no row for them either), so the result showed a main skill ''
+-- and a Full DPS row ''. PoB's own fallback (SkillsTab.lua: the first stat set's label), else the effect id spelled out
+-- ("Shadow Illusion Spawn"). Only for SHOWING: PoB's names stay as they are, since readers find these parts by their
+-- empty name (assumptions.voltaic_beams) and key entries by PoB's names.
+function bridge.skillLabel(activeSkill)
+	local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+	if not effect then
+		return nil
+	end
+	local name = effect.name
+	if name and name ~= "" then
+		return name
+	end
+	local label = effect.statSets and effect.statSets[1] and effect.statSets[1].label
+	if label and label ~= "" then
+		return label
+	end
+	local id = tostring(effect.id or ""):gsub("Player$", "")
+	return (id:gsub("(%l)(%u)", "%1 %2"))
+end
+
 function bridge.summary()
 	local used, ascUsed = countAllocated()
+	local env = build.calcsTab.mainEnv
 	return {
 		className = build.spec.curClassName,
 		ascendClassName = build.spec.curAscendClassName,
 		level = build.characterLevel,
 		treeVersion = build.spec.treeVersion,
 		mainSkill = mainSkillName(),
+		mainSkillLabel = bridge.skillLabel(env and env.player and env.player.mainSkill),  -- (FIXUP2: F41)
 		allocated = used,
 		ascendancyAllocated = ascUsed,
 		outputRevision = build.outputRevision,

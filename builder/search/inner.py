@@ -8621,7 +8621,8 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
                 continue
             dps = number(e.get("dps")) * (e.get("count") or 1) * scales.get(name, 1.0) * presses.get(
                 press_key(name, e.get("source")), 1.0)
-            key = name if source == name else f"{name} ({source})"
+            shown = name or e.get("label") or "an unnamed skill"  # (FIXUP2 row 3, F41: the bridge's label, shown only)
+            key = shown if source == name else f"{shown} ({source})"
             rows[key] = rows.get(key, 0.0) + dps
     else:
         scale = objective.main_entry_scale() if hasattr(objective, "main_entry_scale") else 1.0  # (SEARCH73)
