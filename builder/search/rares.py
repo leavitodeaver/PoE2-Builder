@@ -638,6 +638,8 @@ def rare_text(slot: str, base: dict, item_level: int, affixes: list[Affix], rune
         very_large = any(a.id == RADIUS_CRAFT for a in affixes)
         lines.append(f"Radius: {radius_craft_label()}" if very_large else "Radius: Small")
     lines += socket_lines(runes)
+    if not runes and (jewels := bejewelled_sockets(base)):
+        lines.append("Sockets: " + " ".join("J" for _ in range(jewels)))  # (ITEMS21: filled by jewels.item_sockets)
     implicits = implicit_lines(base, item_level=item_level)
     lines += [f"Implicits: {len(implicits)}", *implicits]
     from builder.search import items10  # (RECHECK1, A80-20: one stat's "more" lines summed under 1.0, as the game)
@@ -1193,10 +1195,32 @@ def socket_count(base: dict, unique: bool, raw: str | None = None) -> int:
         # socket, which PoB's base data doesn't give (no socketLimit), so it counted 0: an UNDERCOUNT. Its augment counts
         # as a Helmet's / Gloves' / Boots' (augment_types)
         return 1
+    if bejewelled_sockets(base):
+        return 0  # (ITEMS21) "cannot gain Augment Sockets": its sockets hold jewels (bejewelled_sockets)
     limit = base.get("socketLimit")
     if not limit:
         return 0
     return max(limit - 2, 0)
+
+
+# (ITEMS21, 1.0) "Bejewelled" (KeywordPopups: "Bejewelled items have one or more Jewel Sockets and cannot gain Augment
+# Sockets"), the implicit of Twilight Longsword, Ornate Longsword, Montante and Primordial Blade (checked: 27404403
+# BaseItemTypes Implicit_Mods 1848 SwordImplicitBejewelledDummyStat1; poe2db's Bejewelled page lists the same four).
+# Neither PoB (no rule: it counts jewel sockets from a "Sockets: J" line only, Item.lua 824) nor the tool read it, so these
+# bases got socketLimit - 2 = 2 RUNE sockets (an OVERCOUNT: two runes the item can't hold) and no jewel socket (an
+# UNDERCOUNT). Live: 5 of 5 Oro's Sacrifice (Twilight Longsword) listings show exactly ONE jewel socket (trade 16 Dec,
+# scratch/items21/trade21.json). BaseItemTypes' unnamed field _unnamed34 reads 1 for Twilight / Ornate Longsword and 3 for
+# Montante / Primordial Blade: perhaps the count (one data point agrees), UNVERIFIED, so every Bejewelled base gets the
+# cautious ONE until a live Montante / Primordial Blade shows more (RE-CHECK: scratch/manager/r10/recheck/ITEMS21.md).
+BEJEWELLED = "Bejewelled"
+BEJEWELLED_SOCKETS_10 = 1
+
+
+def bejewelled_sockets(base: dict) -> int:
+    """(ITEMS21) The jewel sockets a Bejewelled base has under the 1.0 rules (BEJEWELLED_SOCKETS_10), else 0."""
+    if not rules10.on():
+        return 0
+    return BEJEWELLED_SOCKETS_10 if BEJEWELLED in (base.get("implicit") or "").splitlines() else 0
 
 
 # A unique's own socket rules (COV28; AUDIT33 A33-2's scan: PoB parses these lines into the flags SocketedRunesOnly,

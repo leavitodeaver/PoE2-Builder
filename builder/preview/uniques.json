@@ -336,7 +336,7 @@
    "base": "Twilight Longsword",
    "type": "Two Hand Sword",
    "key": "Oro's Sacrifice, Twilight Longsword",
-   "raw": "Oro's Sacrifice\nTwilight Longsword\nLevelReq: 54\nImplicits: 1\nBejewelled\nGrants Skill: Level (1-20) Infernal Step\nNo Physical Damage\nAdds (234-268) to (332-410) Fire Damage\n(14-22)% increased Attack Speed\nHits with this Weapon always Ignite targets that are on Full Life\nGain 12% of Damage as Extra Fire Damage per Sacrificial Flame\nGain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame\n",
+   "raw": "Oro's Sacrifice\nTwilight Longsword\nLevelReq: 54\nSockets: J\nImplicits: 1\nBejewelled\nGrants Skill: Level (1-20) Infernal Step\nNo Physical Damage\nAdds (234-268) to (332-410) Fire Damage\n(14-22)% increased Attack Speed\nHits with this Weapon always Ignite targets that are on Full Life\nGain 12% of Damage as Extra Fire Damage per Sacrificial Flame\nGain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame\n",
    "not_modelled": [
     "Infernal Step (a granted skill with no data yet)",
     "Hits with this Weapon always Ignite targets on Full Life: PoB reads nothing from it (probe, 23 Nov), an UNDERCOUNT on the opening hit",
@@ -346,7 +346,8 @@
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "https://poe2db.tw/us/Oros_Sacrifice (read 23 Nov 2026; top block; the '###' block shows Level 13, 250-343 and 4% per Flame)",
     "RESEARCH53 R53-1 E",
-    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 202 listings (13 Dec; a floor on the true range): '21% increased Attack Speed' -> '(14-22)% increased Attack Speed'"
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 202 listings (13 Dec; a floor on the true range): '21% increased Attack Speed' -> '(14-22)% increased Attack Speed'",
+    "ITEMS21 (16 Dec 2026): 'Bejewelled' (KeywordPopups: one or more Jewel Sockets, no Augment Sockets) is ONE jewel socket on Oro's: 5 of 5 live listings fetched (trade, Conquerors of Wraeclast, cheapest 5 of 6,063; scratch/items21/trade21.json) carry exactly one jewel socket (the game's BaseItemTypes field _unnamed34 reads 1 for Twilight Longsword too); written 'Sockets: J' as PoB reads it (Item.lua 824), so the jewel code fills it. Before: no socket (the tool read Bejewelled nowhere), an UNDERCOUNT of one jewel"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },

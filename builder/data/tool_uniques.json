@@ -2394,6 +2394,20 @@
     "PoB's 1.0 overlay (game-27353744 Data/Uniques/body.lua) still holds The Dancing Mirage's 0.5 text: live > the overlay > ours (ITEMS14's stand)"
    ],
    "replaces_1_0": "The Dancing Mirage"
+  },
+  {
+   "name": "Echo of Kalandra",
+   "base": "Primordial Blade",
+   "type": "Two Hand Sword",
+   "key": "Echo of Kalandra, Primordial Blade",
+   "only_1_0": true,
+   "raw": "Echo of Kalandra\nPrimordial Blade\nLevelReq: 90\nSockets: J\nImplicits: 1\nBejewelled\nGrants Skill: Level (1-20) Reflection\n(150-200)% increased Physical Damage\n15% increased Attack Speed\n+(5-10) to Level of all Sword Skill Gems\n+(10-15) to all Attributes\n(10-15)% increased Rarity of Items found\nGain 10% of Physical Damage as Extra Fire Damage per Ruby Socketed\nGain 10% of Physical Damage as Extra Cold Damage per Sapphire Socketed\nGain 10% of Physical Damage as Extra Lightning Damage per Emerald Socketed\nGain 10% of Physical Damage as each Damage Types per Diamond Socketed\nCan only be wielded in the Main Hand\n",
+   "sources": [
+    "ITEMS21 (16 Dec 2026): a 1.0 unique the tool lacked (PARSE8's not_offered.tsv). Lines: the game's IterExsilium* rows (27404403 Mods 18320-18330: physical (150-200), attack speed 15, Sword gem levels (5-10), all attributes (10-15), rarity (10-15), 10% per Ruby / Sapphire / Emerald / Diamond jewel, main hand only, level 90 override) and poe2db's card (https://poe2db.tw/us/Echo_of_Kalandra, read 16 Dec: the same lines, 10% each, 'New Unique item ... (previously Iter Exilium)', Grants Skill: Level 20 Reflection). The (10-15)% / (2-5)% per-socketed rows (UniqueDamageGainedAs*PerSocketed*1) are other rows, not Echo's.",
+    "No live listing (trade, Conquerors of Wraeclast, 16 Dec ~09:54: total 0) and no poe.ninja line: unpriced, so offered only where the search needs no price (no divine cap, or SSF), as every new 1.0 unique.",
+    "Sockets: J (one jewel socket) is the cautious best judgment (UNVERIFIED): 'Bejewelled' gives 'one or more Jewel Sockets'; the game's BaseItemTypes field _unnamed34 reads 3 for Primordial Blade (and Montante) and 1 for Twilight Longsword, where 5 of 5 live Oro's Sacrifice listings show exactly one jewel socket, so the field MAY be the socket count (one data point): 3 would triple the per-jewel lines. RE-CHECK on the first live listing (scratch/manager/r10/recheck/ITEMS21.md).",
+    "granted skill level written (1-20) (THE USER's rule, 8 Dec); poe2db shows Level 20. The per-jewel lines have no PoB parse (FOR PARSE, held_inbox/PARSE3.txt)."
+   ]
   }
  ]
 }
