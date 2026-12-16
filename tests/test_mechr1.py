@@ -1267,6 +1267,8 @@ def test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained()
     # Conditions publishes the gains; the boost supports' share function reads them (one Boost path: 30% more)
     assert "fire_infusion_boost" in inspect.getsource(conditions.Conditions.evidence)
     assert "ashcaller_share" in inspect.getsource(r10_models10.boost_support_shares)
+    # (MECHR6) Living Bomb, a Fire Infusion source (assumptions.INFUSION_SOURCES), is counted for the boost
+    assert "self._infusion_supply(lines, bomb=True)" in (src := inspect.getsource(conditions.Conditions.evidence))[src.index("ASHCALLER_BOOST"):][:1200]
 
 
 def test_blade_plunge_disks_count_the_other_makers_blades():

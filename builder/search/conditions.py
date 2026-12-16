@@ -19000,7 +19000,9 @@ class Conditions:
         ash_n = max((float(m.group(1)) for t in texts if (m := r10_models10.ASHCALLER_BOOST.match(t.strip()))),
                     default=0.0)  # (MECHR5: Ashcaller's Fire Infusion boost; r10_models10.ASHCALLER_BOOST's note)
         if ash_n > 0:
-            ash_supply, ash_made = self._infusion_supply(lines)
+            # (MECHR6: Living Bomb's Fire Infusion Remnants count too, as Arc's and Assumptions.infusion_share's do; the
+            # default leaves them out, which read a Living Bomb build as having no Fire Infusion source: an UNDERCOUNT)
+            ash_supply, ash_made = self._infusion_supply(lines, bomb=True)
             self.build.fire_infusion_boost = (ash_n, number(ash_supply.get("Fire")),
                                               "; ".join(ash_made) or "no Fire Infusion source")
         else:
