@@ -37718,9 +37718,11 @@ def retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: flo
 
 def raised_model(skills: list[Skill], texts: list[str], metres: float, main: Skill | None,
                  taps: bool = True, hps: float = 0.0, consumes: bool = False,
-                 keep: float = 0.0, held: str = "") -> tuple[list[dict], list[dict]]:
+                 keep: float = 0.0, held: str = "", parried: bool = False) -> tuple[list[dict], list[dict]]:
     """The main skill's time spent tapping the shield (raised_plan; the Blinded box itself is conditions'), and the
-    Parried its taps inflict (raised_parried)."""
+    Parried its taps inflict (raised_parried). `parried` (MECHR7, AUDIT100's NIT on f3528b9f2): the build has another
+    Parried source parry_plan reads (parry_sourced: the dual-sword Parry, Greentusk's Engage), whose own 50% line
+    (parried_without_pob_skill) already counts the one debuff."""
     if main is None or main.name == RAISE_SHIELD:
         return [], []
     plan = raised_plan(skills, texts, metres, taps, held)
@@ -37732,8 +37734,9 @@ def raised_model(skills: list[Skill], texts: list[str], metres: float, main: Ski
               "value": f"{max(plan.blind, plan.exposure):.0%} of the fight",
               "basis": plan.how, "confidence": "LOW" if plan.lost > 0 else "theory"}]
     mods = []
-    if any(s.name in PARRY_SKILLS for s in skills):
-        box, how = 0.0, ("Raise Shield inflicts Parried: the build's Parry / Refutation already Parries the boss (one "
+    if parried or any(s.name in PARRY_SKILLS for s in skills):
+        box, how = 0.0, ("Raise Shield inflicts Parried: the build's Parry / Refutation / dual-sword Parry / Greentusk "
+                         "Engage already Parries the boss (one "
                          "debuff), so its taps add none here (an undercount, LOW)") if any(
             RAISED_PARRIED.search(t.strip()) for t in texts) else ""
     else:

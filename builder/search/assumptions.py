@@ -11293,7 +11293,7 @@ class Assumptions:
             held = name if name in recovery_mod.ACTIVE_BLOCK_CHANNELS else ""
             raised_mods, raised_notes = models.raised_model(
                 found, raised_texts, metres, main, taps, models.hits_per_second(stats), parry_eats,
-                models.parried_keep(build, name) if parry_eats else 0.0, held)
+                models.parried_keep(build, name) if parry_eats else 0.0, held, parried=parry_src)  # (MECHR7)
             hand_mods, hand_notes = hand_mods + raised_mods, hand_notes + raised_notes
             plan = models.raised_plan(found, raised_texts, metres, taps, held)  # (its taps are presses: the button cap's)
             if plan.taps > 0:

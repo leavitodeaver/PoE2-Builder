@@ -1400,3 +1400,20 @@ def test_parried_magnitude_lines_scale_the_parried_more_without_a_pob_skill():
     mods, notes = models.parried_without_pob_skill(plan, [main], main, ["50% increased Parried Debuff Magnitude"])
     assert mods[0]["scale"] == pytest.approx(50 * 1.5 * 0.4) and "75% more (+50% Parried Debuff Magnitude" in notes[0]["basis"]
     assert models.parried_without_pob_skill(plan, [main], main)[0][0]["scale"] == pytest.approx(20.0)
+
+
+def test_bastion_raise_shield_parried_steps_aside_for_any_parried_source():
+    """(MECHR7, AUDIT100's NIT on f3528b9f2) Raise Shield's Parried and the dual-sword Parry / Greentusk Engage's own 50%
+    line would count one debuff twice: raised_model takes `parried` (parry_sourced) as it takes Parry / Refutation."""
+    import inspect
+
+    from builder.search import assumptions, models
+
+    main = models.Skill("Strike", attack=True)
+    shield = models.Skill(models.RAISE_SHIELD, attack=True)
+    texts = ["Blind Enemies 3 metres in front of you every 0.25 seconds while your Shield is raised",
+             "Raise Shield inflicts Parried on Hit"]
+    mods, notes = models.raised_model([shield, main], texts, 2.0, main, parried=True)
+    assert not any(m.get("line") == "1% more Attack Damage" for m in mods)
+    assert any("already Parries the boss" in n["basis"] for n in notes)
+    assert "parried=parry_src" in inspect.getsource(assumptions)
