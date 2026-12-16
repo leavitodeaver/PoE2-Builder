@@ -1616,6 +1616,9 @@ SIDE_PACT_STAT = "_side_pact"  # stats key: [(skill, group, uses a second, Life 
 # sets the stats key from the equipped items (build.minion_deathless); 0 without the line or a Life flask.
 MINION_DEATHLESS = re.compile(r"(?i)minions cannot die while affected by a life flask")
 MINION_DEATHLESS_STAT = "_minion_deathless"  # stats key: (share of the fight your minions can't die, how)
+# (PARSE6: Spinehail's "Bow Attacks Sacrifice a random Reviving Minion": the main Bow Attack's uses a second, how; set by
+# Assumptions.models when the line is worn and the main skill is a Bow Attack; parse6_lines.SPINEHAIL's note)
+BOW_SACRIFICE_STAT = "_bow_sacrifice"
 FORCED_REVIVES_STAT = "_forced_revives"  # stats key: (fallen minions brought back a second, parts): forced_revives (MECHB40)
 
 
@@ -1991,11 +1994,12 @@ def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:
 
 
 def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
-                  sacrifice_only: bool = False) -> tuple[float, str]:
+                  sacrifice_only: bool = False, out: dict | None = None) -> tuple[float, str]:
     """Your Persistent, Reviving minions Killed per second against a boss, from the build's own sources (see above), capped
     by their revival (N r / (N + revive r: revive_seconds)), and how. 0 with a note when nothing in the build kills them.
     `sacrifice_only` (MECHB33, R26-68): only the deaths that are the corpse skill's own uses with Sacrifice, their share
-    of the capped total (the other sources still take minions off the field)."""
+    of the capped total (the other sources still take minions off the field). `out` (PARSE6): given a dict, it receives
+    "found": the share of the kill attempts that find a living minion (the revival cap's factor)."""
     names = {s.name for s in skills}
     reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
     count = sum(number(s.summon.get("limit")) for s in reviving)
@@ -2047,6 +2051,11 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
         parts.append(f"Minion Pact with {side_name} (a side skill you press, {side_uses:.2f} uses/s, {side_how}; "
                      f"RESEARCH89 R89-11: a minion a skill you use Kills counts, MEDIUM-HIGH): {side_per_how}: "
                      f"{side_kills:.3f} Kills/s{side_guarded} (without it, the old reading: none from this skill)")
+    bow_uses, bow_how = stats.get(BOW_SACRIFICE_STAT) or (0.0, "")
+    if bow_uses > 0:  # (PARSE6: Spinehail; each Bow Attack use Sacrifices one if one is alive: KeywordPopups Sacrifice)
+        kills += bow_uses
+        parts.append(f"Spinehail: each use of {main.name if main is not None else 'your Bow Attack'} Sacrifices a random "
+                     f"Reviving Minion ({bow_uses:.2f} uses/s, {bow_how}; one that finds none Sacrifices nothing)")
     arsonist = next((s for s in skills if s.name == ARSONIST), None)
     held = ""
     if arsonist is not None and count > number(arsonist.summon.get("limit")):
@@ -2110,6 +2119,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     forced = max(0.0, number(forced) - excess)
     forced_parts = list(forced_parts) + ([excess_how] if excess_how else [])
     rate = min(kills, kills * (count + forced * revive) / (count + revive * kills))
+    if out is not None:  # (PARSE6: the share of attempts that find a living minion)
+        out["found"] = rate / kills
     if forced > 0:
         how += f"; forced revives {forced:.2f}/s ({'; '.join(forced_parts)}) bring fallen ones back sooner"
     defaults = [s.name for s in reviving if s.summon.get("limitFrom") == "default"]
@@ -24040,15 +24051,22 @@ TAILWIND_ON_CRIT = re.compile(r"gain tailwind on critical hit, no more than once
 
 
 def tailwind_model(texts: list[str], stats: dict, main: Skill | None, share: float = 1.0,
-                   others: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
+                   others: dict[str, tuple[float, str]] | None = None,
+                   gains: list[tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the mean Tailwind stacks over the fight, as PoB's Multiplier:Tailwind. `share`: the main skill's
-    share of the fight (assumptions.main_time_share); `others`: {side skill: (uses a second, how)} (see above)."""
+    share of the fight (assumptions.main_time_share); `others`: {side skill: (uses a second, how)} (see above).
+    `gains` (PARSE3): other Tailwind gains a second with their how (the quarterstaff's "Gain N Tailwind after expending a
+    total of M Combo": parse3_lines.tailwind_combo_gains), summed into the same one stack count (one buff, one cap)."""
     share = max(0.0, min(1.0, share))
     on_use = any(TAILWIND_ON_USE.search(t) for t in texts)
     on_crit = any(TAILWIND_ON_CRIT.search(t) for t in texts)
-    if not (on_use or on_crit):
+    gains = list(gains or [])  # (a 0 rate kept: its note says why, e.g. no Combo skill)
+    if not (on_use or on_crit or gains):
         return [], []
     parts, rate = [], 0.0
+    for each, how in gains:
+        rate += each
+        parts.append(how)
     if on_use and main is not None and not main.triggered:
         uses = number(stats.get("Speed")) * share
         rate += uses
@@ -24076,7 +24094,28 @@ def tailwind_model(texts: list[str], stats: dict, main: Skill | None, share: flo
              "triggered skills' uses and other skills' crits not counted)")
     note = {"label": "Tailwind stacks (mean over the fight)", "value": round(stacks, 2), "basis": basis,
             "confidence": "MEDIUM"}
-    return ([raw_mod("Multiplier:Tailwind", "BASE", stacks)] if stacks > 0 else []), [note]
+    return tailwind_stack_mods(stacks), [note]
+
+
+# PoB's per-stack Tailwind effects (CalcSetup 1013-1017, {Multiplier Tailwind, limit 10}): (stat, INC per stack, ModFlag).
+TAILWIND_PER_STACK = (("Speed", 2.0, "Attack"), ("Speed", 2.0, "Cast"), ("MovementSpeed", 1.0, None),
+                      ("DeflectEffect", 1.0, None), ("Evasion", 10.0, None))
+
+
+def tailwind_stack_mods(stacks: float) -> list[dict]:
+    """(PARSE3) The mean stacks as PoB mods. PoB's ModStore floors a Multiplier tag's value (ModStore.lua ~530:
+    m_floor(base / div + 0.0001)), so a fractional Multiplier:Tailwind read 0 of its fraction (0.4 stacks: nothing; 3.7:
+    3), an UNDERCOUNT. The whole stacks go in as Multiplier:Tailwind (every "per Tailwind" line reads them) and the
+    fraction's own share of each per-stack effect goes in directly (a "per Tailwind" item line still misses the
+    fraction: a small undercount, named)."""
+    stacks = max(0.0, min(float(TAILWIND_MAX), stacks))
+    whole = math.floor(stacks + 1e-9)
+    part = stacks - whole
+    mods = [raw_mod("Multiplier:Tailwind", "BASE", whole)] if whole > 0 else []
+    if part > 1e-6:
+        mods += [raw_mod(stat, "INC", each * part, tag="TailwindPart", mod_flags=[flag] if flag else None)
+                 for stat, each, flag in TAILWIND_PER_STACK]
+    return mods
 
 
 EMPOWERMENT_LINE = re.compile(r"sacrifice (\d+(?:\.\d+)?)% of maximum energy shield when you cast a spell", re.I)
@@ -25489,6 +25528,7 @@ def dazed_stats(build) -> dict:
             "_electrocute_primed": str(getattr(build, "electrocute_primed", "") or ""),  # (MECH100)
             "_primed_stun": getattr(build, "primed_stun", None),  # (MECH114: A40-1, a side Crushing Blow skill)
             "_syzygy": getattr(build, "syzygy", None),  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
+            OPENING_FREEZE_KEY: getattr(build, "opening_freeze", None) or (0.0, ""),  # (PARSE8: Opening Blow Freeze)
             **map_keys(build)}  # (R10 MAP3: a mapping request's level / juice / a map monster's life)
 
 
@@ -31951,13 +31991,32 @@ IMMOBILISE_DURATION = {"Freeze": 4.0, "Electrocute": 5.0, "Pin": 3.0}  # (Pin: K
 # Pin duration lines and Pin III, pin_duration_scale: PoB gives no Pin duration)
 
 
+# (PARSE8, the manager 16 Dec 08:27) "Freezes targets with Opening Blows" (conditions.opening_blow_frozen): its share of
+# the fight, published by the resolver (stats / build.opening_freeze, carried by dazed_stats), added here to the
+# buildup's Frozen share as independent, so EVERY reader of the boss's Frozen share sees it, not the Frozen box only.
+OPENING_FREEZE_KEY = "_opening_freeze"
+
+
+def opening_freeze_of(stats: dict) -> tuple[float, str]:
+    """(PARSE8) The Opening Blow Freeze's (share, how) carried on `stats`; (0.0, "") without it."""
+    raw = stats.get(OPENING_FREEZE_KEY) or (0.0, "")
+    share = number(raw[0] if isinstance(raw, (tuple, list)) else raw)
+    return min(1.0, max(0.0, share)), (str(raw[1]) if isinstance(raw, (tuple, list)) and len(raw) > 1 else "")
+
+
 def immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
     """Share of the fight the boss is Frozen / Electrocuted / Pinned (_immobilised_share), its how ending with the
-    'Poise x6 only' row (MECHD13; RESEARCH88 R88-10; bosses.POISE_X6_ONLY's note)."""
+    'Poise x6 only' row (MECHD13; RESEARCH88 R88-10; bosses.POISE_X6_ONLY's note); for Freeze, with the Opening Blow
+    Freeze (OPENING_FREEZE_KEY) added."""
     share, how = _immobilised_share(stats, ailment)
-    if not how:  # (no buildup: 0 under either reading)
-        return share, how
-    return share, how + bosses.poise_row(stats, lambda s: _immobilised_share(s, ailment)[0])
+    if how:
+        how = how + bosses.poise_row(stats, lambda s: _immobilised_share(s, ailment)[0])
+    if ailment == "Freeze":
+        extra, said = opening_freeze_of(stats)
+        if extra > 0:
+            share = 1 - (1 - (share if how else 0.0)) * (1 - extra)
+            how = (how + "; " if how else "") + (said or f"Opening Blows Freeze it {extra:.1%} of the fight")
+    return share, how
 
 
 def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:

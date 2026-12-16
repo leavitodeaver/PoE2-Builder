@@ -147,6 +147,30 @@ SHADE_LIFE_SMALL = 0.20  # (R10 NEWS4: no longer added here; read by meaning wit
 SHADE_SOAK = 0.20  # (Perfect Crime: "20% of Damage from Hits is taken from your nearest Shade's Life before you")
 
 
+# (PARSE8, 16 Dec) Sorrowshroud (1.0 unique body armour, offered): "Shades cannot be damaged by enemies while you have no
+# Equipped Helmet" (PoB parses nothing; still5.tsv). With no Helmet in the build's Helmet slot, Perfect Crime's soak (20%
+# of each landing Hit taken from the nearest Shade) never kills a Shade: perfect_crime_soak's Hits-to-kill becomes
+# SHADES_UNHARMED, so the Shades at an Ambush (stealth.shades_at_ambush) and the soaked share (perfect_crime_share) read
+# them as living their duration (Sorrowshroud's other line: forever, to the Shade Limit). With a Helmet: as before. The
+# Helmet slot is the search's choice: a build giving up its Helmet for this pays for it in its own defences (PoB's).
+SHADES_UNHARMED_LINE = re.compile(r"^Shades cannot be damaged by enemies while you have no Equipped Helmet$", re.I)
+SHADES_UNHARMED = 10 ** 9  # (Hits to kill a Shade: never)
+
+
+def unharmed_shades(build: Any) -> bool:
+    """(PARSE8) SHADES_UNHARMED_LINE is on the build and its Helmet slot is empty."""
+    try:
+        texts = [str(e.get("text") or "").strip() for e in build.call("sourceLines")["lines"]]
+    except Exception:  # noqa: BLE001 (a stand-in build)
+        return False
+    if not any(SHADES_UNHARMED_LINE.match(t) for t in texts):
+        return False
+    try:  # (PoB's own slots: the search's build.equipped cache can lag a direct equip; real PoB POE2T29778)
+        return not (build.call("equipped").get("slots") or {}).get("Helmet")
+    except Exception:  # noqa: BLE001 (a stand-in build without the read)
+        return not (getattr(build, "equipped", None) or {}).get("Helmet")
+
+
 def perfect_crime_soak(build: Any, stats: dict) -> tuple[int, float, str] | None:
     """(NEWS2, AUDIT69 A67-65) With Perfect Crime, every Shade (Shroud's, Bloodstalker's, Into The Shadows', Scapegoat's)
     takes 20% of each landing boss Hit: (landing Hits that kill one, seconds between landing Hits, how) from the boss
@@ -177,6 +201,10 @@ def perfect_crime_soak(build: Any, stats: dict) -> tuple[int, float, str] | None
     rs_more, rs_how = gemr4_rs.resilient_shades_life(build)
     life = SHADE_LIFE * (1 + inc / 100) * rs_more
     kill = max(1, math.ceil(life / soak - 1e-9))
+    if unharmed_shades(build):  # (PARSE8: Sorrowshroud with no Helmet: the soak never kills a Shade)
+        return SHADES_UNHARMED, 1 / hits, (f"Perfect Crime: 20% of each landing boss Hit ({soak:,.0f}) goes to the "
+                                           f"nearest Shade, which can't be damaged (Sorrowshroud, no Helmet equipped): "
+                                           f"none die of it, a landing Hit every {1 / hits:.2f} s ({how})")
     return kill, 1 / hits, (f"Perfect Crime: 20% of each landing boss Hit ({taken:,.0f} after your mitigation, the "
                             f"preset's average) is {soak:,.0f} off the nearest Shade's {life:,.0f} Life ({SHADE_LIFE:,.0f}"
                             f" {inc:+g}% from the build's Shade Life lines{', ' + rs_how if rs_how else ''}): "
@@ -234,10 +262,13 @@ def perfect_crime_model(build: Any, main: Any, stats: dict) -> tuple[list[dict],
     return ([models.line("1% less Damage taken from Hits", less, tag="PerfectCrime")] if less > 0 else []), [{
         "label": f"Perfect Crime's 20% to your Shades{ASTERISK}", "value": round(less / 100, 3), "confidence": "LOW",
         "basis": (f"{how}; Scapegoat makes a Shade on a landing Hit at most every {SCAPEGOAT_COOLDOWN / recovery:.2f} s, "
-                  f"each living {seconds:.1f} s: a Shade takes 20% of {share:.0%} of the boss's landing Hits, "
+                  f"each living {'until killed' if seconds == float('inf') else f'{seconds:.1f} s'}: a Shade takes 20% of {share:.0%} of the boss's landing Hits, "
                   f"{less:.1f}% less Damage taken from Hits (given to PoB). The build's other Shades (Shroud, "
                   f"Bloodstalker, Into The Shadows) aren't counted here (an UNDERCOUNT). Rows: every Hit soaked 20.0%, "
-                  f"none 0. 1.0 PREVIEW (GGG's tree export 73854d1, node 1226){ASTERISK}"),
+                  f"none 0"
+                  + (" (Sorrowshroud, no Helmet: read as the Shade still taking its 20% and never dying, UNVERIFIED; "
+                     "row: if a Shade that can't be damaged takes none of the Hit, 0)" if kill >= SHADES_UNHARMED else "")
+                  + f". 1.0 PREVIEW (GGG's tree export 73854d1, node 1226){ASTERISK}"),
         "play": f"Stay near your Shades: the nearest takes a fifth of each Hit{ASTERISK}"}]
 
 

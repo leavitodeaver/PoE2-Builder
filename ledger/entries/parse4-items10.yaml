@@ -1,0 +1,37 @@
+# PARSE4 / PARSE5 (16 Dec 2026): 1.0 item lines PoB can't read, read by builder/search/parse4_lines.py. Model entries so
+# an item carrying one gets a real trial in item comparisons (models.item_read_by_models), not a plain what-if that
+# scores the line 0.
+
+- id: parse4-model-ambush-break-armour
+  title: '"Ambushing Hits with this weapon Break N Armour" (parse4_lines.ambush_break_share, the Armour Break models)'
+  kind: pob_gap
+  model: ambush_break_armour
+  match: '^Ambushing Hits with this weapon Break (?:\(\d+-\d+\)|[\d,]+) Armour$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 DaggerImplicitBreakArmour1 (400-500) / 2 (1500-2000). Breaks N Armour on the build's Ambushing hits only (the
+    Ambush share from stealth.ambush_model, the dagger's hand weighed); conditions._armour_break_source read it on every
+    hit before (an OVERCOUNT). Real PoB POE2T29715.
+  sources: ["builder/search/parse4_lines.py", "builder/search/conditions.py (_armour_break_source)", "scratch/parse4/p29715.log"]
+  test_in_game: "The boss's Armour bar breaks after Ambushing hits with the dagger only."
+  status: proposed
+
+- id: parse4-model-impale-cold
+  title: '"Treat Cold Damage as though it was Physical for determining Impale Magnitude" (parse4_lines.impale_cold_row; DERIVED.impale a.cold)'
+  kind: pob_gap
+  model: impale
+  match: '^Treat Cold Damage as though it was Physical for determining Impale Magnitude$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 UniqueColdDamageCanImpale1 (base_cold_damage_can_impale). An Impale stores its Impaling hit's Cold damage beside
+    the Physical: the main skill's own Impales (DERIVED.impale a.cold) and the other groups' (their useRates rows). Real
+    PoB (scratch/parse5/probe_impale.py, probe_impale_own.py): POE2T29728, main Ice Strike Extracting + a side Glacial
+    Cascade with the Impale support at a chosen 0.2 uses/s: each Impale 2 -> 20, LedgerAddedDPS 0.18 -> 1.81 -> 0.18;
+    POE2T29729, Ice Strike with "Critical Hits inflict Impale" (non-crits Extract): each Impale 12 -> 120, LedgerAddedDPS
+    0.37 -> 3.64 -> 0.37 (x9.8 = (Physical + Cold) / Physical of the hit).
+  sources: ["builder/search/parse4_lines.py", "builder/search/assumptions.py (impale)", "engine/bridge.lua (DERIVED.impale)",
+            "scratch/parse5/p29728.log", "scratch/parse5/p29729.log"]
+  test_in_game: "Impale's stored damage on a Cold-converted attack rises with the unique equipped."
+  status: proposed

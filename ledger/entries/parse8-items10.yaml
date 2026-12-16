@@ -1,0 +1,76 @@
+# PARSE8 (16 Dec 2026): 1.0 unique lines (still5.tsv row 3). Readers searched first (scratch/parse6/readers2.sh over
+# parse-3 and 13 lane tips, builder engine ledger) and screened on real PoB with no model (POE2T29772): none read them.
+
+- id: parse8-model-shade-infinite
+  title: 'Sorrowshroud: "Shade duration is infinite" (preview/stealth.shade_inputs: the Shade Limit binds)'
+  kind: pob_gap
+  model: shade_infinite
+  match: '^Shade duration is infinite$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Sorrowshroud (1.0 unique body armour, offered: tool_uniques.json). PoB parses nothing (still5.tsv; no-model screen
+    POE2T29772 moved nothing). Shades never expire, so the Ambush model's Shades at an Ambush (stealth.shades_alive /
+    shades_at_ambush) are the Shade Limit (stealth.shade_limit), less those the boss's Hits kill (Perfect Crime's soak).
+    Real PoB POE2T29773 (Viper Strike + Shroud + Conceal, an Ambush every 16.4 s): 1 -> 3 Shades, Ambush x1.80 -> x3.00,
+    objective 43.42 -> 54.28 -> 43.42.
+  sources: ["builder/preview/stealth.py", "builder/data/tool_uniques.json (Sorrowshroud)"]
+  test_in_game: "Wear Sorrowshroud and make Shades: they stay until the Shade Limit or until killed."
+  status: proposed
+
+- id: parse8-model-daze-full-life
+  title: '"Hits Daze enemies that are on full life" (an item / Soul Core line; read as Opening Move, conditions._dazed)'
+  kind: pob_gap
+  model: daze_full_life
+  match: '^Hits Daze (?:enemies|targets) that are on full life$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Mods UniqueDazeOnHitAgainstFullLife1 and Seske's Spoon's Dagger Soul Core; stat daze_on_hit_vs_enemies_at_full_life,
+    the same stat as the Opening Move support (not local). PoB parses nothing (no-model screen POE2T29772 moved nothing).
+    Read by Opening Move's reader (conditions.opening_move_dazed): the boss's Full-Life window (MECH97,
+    Conditions._enemy_full_life: its shield phase at the build's own DPS, ended by its first Bleed / Poison), then one
+    Daze (8 s), over the build's own fight length; once a fight (each preset is one life bar: checked, bosses.PRESETS).
+    Real PoB POE2T29776 (Boneshatter, the worst-case pinnacle, 7.8% shield): Dazed 7.8% of the fight (0 before).
+  sources: ["builder/search/conditions.py (DAZE_FULL_LIFE_LINE)", "data/game-27404403/tables/Mods.json"]
+  test_in_game: "Hit a boss with Energy Shield: it is Dazed while its shield goes, and 8 s after."
+  status: proposed
+
+- id: parse8-model-opening-blow-freeze
+  title: '"Freezes targets with Opening Blows" (local; conditions.opening_blow_frozen in the Frozen box)'
+  kind: pob_gap
+  model: opening_blow_freeze
+  match: '^Freezes (?:targets|enemies) with Opening Blows$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Mods UniqueLocalFreezeOnFullLife1, stat local_always_freeze_on_opening_strike (LOCAL: this weapon's Hits). PoB
+    parses nothing (POE2T29772). KeywordPopups OpeningBlow: a Hit on a Unique above 95% of its Life; Freeze lasts 4 s on
+    non-players. Frozen through the Opening Blow window (its shield and the top 5% of its Life, MECH146's reading) and one
+    Freeze after it (the build's Freeze duration; cut short by the build's own consumer), over the build's own fight
+    length, added to the buildup share as independent; an Attack main skill only. Real PoB POE2T29776 (Boneshatter,
+    worst-case pinnacle): Frozen 12.4% of the fight (0 before); EHP 1024 -> 1033 (POE2T29775). Readers calling
+    models.immobilised_share see it too (the share rides on that reader, models.OPENING_FREEZE_KEY). Under 5% of the fight the box stays off
+    (MIN_UPTIME, the resolver's rule).
+  sources: ["builder/search/conditions.py (OPENING_FREEZE_LINE)", "data/game-27404403/tables/KeywordPopups.json"]
+  test_in_game: "Hit a Unique boss above 95% Life with this weapon: it is Frozen."
+  status: proposed
+
+- id: parse8-model-shades-unharmed-no-helmet
+  title: 'Sorrowshroud: "Shades cannot be damaged by enemies while you have no Equipped Helmet" (infiltrator.unharmed_shades)'
+  kind: pob_gap
+  model: shades_unharmed
+  match: '^Shades cannot be damaged by enemies while you have no Equipped Helmet$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB parses nothing. With no Helmet in PoB's Helmet slot (bridge equipped), Perfect Crime's soak (20% of each landing
+    Hit from the nearest Shade) never kills a Shade (perfect_crime_soak's Hits-to-kill: never), so the Shades at an
+    Ambush and the soaked share read them as living their duration. Read as the Shade still taking its 20% (UNVERIFIED);
+    row in the Perfect Crime note: a Shade that can't be damaged takes none, 0. The Helmet slot is the search's choice
+    (giving it up costs the build's own defences in PoB). Real PoB POE2T29779 (Viper Strike + Shroud + Conceal,
+    Perfect Crime forced on): Helmet -> Shades die in 2 Hits, none -> never; on that build the infinite duration and
+    Scapegoat's refills already hold 3 Shades and a 19.8% soak either way (without Sorrowshroud: 1.83 Shades).
+  sources: ["builder/preview/infiltrator.py", "builder/data/tool_uniques.json (Sorrowshroud)"]
+  test_in_game: "Wear Sorrowshroud with no Helmet and take boss hits beside your Shades: they don't die."
+  status: proposed

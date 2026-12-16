@@ -1,0 +1,101 @@
+# PARSE6 (16 Dec 2026): 1.0 unique lines ITEMS18 routed (builder/search/parse6_lines.py). Readers searched first
+# (scratch/parse6/readers2.sh over parse-3 and 13 lane tips; the no-model screens POE2T29751-29754): none read these.
+
+- id: parse6-model-redblade-ferocity
+  title: '"Gain Redblade Ferocity for N seconds when your Warcry counts at least 20 Power" (Redblade Banner; parse6_lines.redblade_uptime)'
+  kind: pob_gap
+  model: redblade_ferocity
+  match: '^Gain Redblade Ferocity for \d+(?:\.\d+)? seconds when your Warcry counts at least \d+ Power$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 Redblade Banner rework (1.0.0 patch notes line 1908: "a buff that causes your Shield attacks to always
+    Critically Hit, lasts 8 seconds, and cannot be refreshed while active"; KeywordPopups RedbladeFerocity: "your Shield
+    Skills always Critically Hit"). A Unique monster always has 20 Power (KeywordPopups Power), so each Warcry use that
+    reaches the boss (its area + the boss's hit radius against your distance, as models.warcry_range_mods) triggers it;
+    the rate is the build's own Warcry uses (conditions.skill_use_rate: cooldown, else a chosen press rate), none: 0.
+    Uptime with uses every T s: N / (T x ceil(N / T)). On a Shield Skill main (1.0 SkillType ShieldSkill; the tool's
+    0.5 RequiresShield type, or the 14 names the 1.0 overlay types so) a crit-chance blend up x 100 + (1 - up) x PoB's
+    own (CritChance OVERRIDE, merged with Nebuloch's / the Shrines'). MEDIUM: several Warcries taken as evenly spread.
+    Real PoB POE2T29756 (Shield Charge + Infernal Cry every 8.9 s): up 90%, crit 5% -> 90.4%, DPS 28.59 -> 58.12.
+  sources: ["builder/search/parse6_lines.py", "builder/search/assumptions.py (parse6_crit_lines, warcry_rates)"]
+  test_in_game: "After a Warcry near a boss, Shield Skills crit every hit for 8 s; a second Warcry inside those 8 s does not extend it."
+  status: proposed
+
+- id: parse6-model-deaths-chords
+  title: '"Projectile Attacks with this weapon advance Death''s Chords" (Death''s Harp; parse6_lines.chords_model)'
+  kind: pob_gap
+  model: deaths_chords
+  match: '^Projectile Attacks with this weapon advance Death''s Chords$'
+  replace: []
+  confidence: theory
+  notes: >-
+    KeywordPopups DeathsChords (27404403): 7 Chords, each use of a Projectile Attack advances one: 1st Bleeding, 2nd
+    Impale, 3rd always Critical, 4th Leech 100% of Hit Damage as Life, 5th Pierce all, 6th 2 Reaper's Touch, 7th all
+    previous. READING (UNVERIFIED): the cycle restarts after the 7th, so each effect is on 2 uses in 7. On a Projectile
+    Attack main: Bleed and Impale chance blends over PoB's own chance (BASE 2/7 x (100 - own)), crit merged into the
+    crit blend, DamageLifeLeech BASE 2/7 x 100. Pierce: one target, nothing to pass (a Chain / Fork interaction not
+    counted, LOW); Reaper's Touch: not spent on a Unique (PARSE5's check). Real PoB POE2T29755 (Lightning Arrow):
+    crit 8.13% -> 34.38%, DPS 54.71 -> 63.05. The line is live-only (1 listing; ITEMS18): Death's Harp's 1.0 entry
+    needs it for this to score (FOR ITEMS).
+  sources: ["builder/search/parse6_lines.py", "builder/search/assumptions.py (parse6_crit_lines)"]
+  test_in_game: "Seven Projectile Attack uses in a row: the 3rd and 7th always crit, the 1st and 7th Bleed."
+  status: proposed
+
+- id: parse6-model-honoured-dead-full-life
+  title: '"Targets you Fully Armour Break count as on Full Life" (The Honoured Dead; parse6_lines.honoured_full_life)'
+  kind: pob_gap
+  model: honoured_full_life
+  match: '^Targets you Fully Armour Break count as on Full Life$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The boss's Full Life box (MECH97: Conditions._enemy_full_life, its Energy Shield window) is widened by the share of
+    the fight it is Fully Armour Broken (the Armour Broken box's share from the build's own Breaks, a round behind):
+    1 - (1 - window)(1 - broken), the two taken as independent (MEDIUM). Only the build's Full Life readers gain (the box's
+    own on / off DPS probe weighs them); the line's text alone passes the box's gate and adds nothing. The search's
+    part-time weighing then counts both boxes as independent, a slight undercount where they overlap. Real PoB POE2T29757
+    (Shield Charge, "Break Armour equal to 100% of Physical Damage dealt" and "100% increased Critical Hit Chance against
+    Enemies that are on Full Life"; Fully Broken 42%): Full Life 7.6% -> 46.1%, weighted score 106.89 -> 108.39.
+  sources: ["builder/search/parse6_lines.py", "builder/search/conditions.py (Conditions.evidence, _enemy_full_life)"]
+  test_in_game: "On a Fully Armour Broken boss below Full Life, a 'against Enemies on Full Life' bonus applies."
+  status: proposed
+
+- id: parse6-model-spinehail-sacrifice
+  title: 'Spinehail: "Bow Attacks Sacrifice a random Reviving Minion to fire N additional Arrows" and its two "that Sacrifice a Minion" lines (parse6_lines.spinehail_model)'
+  kind: pob_gap
+  model: spinehail_sacrifice
+  match: '^(?:Bow Attacks Sacrifice a random Reviving Minion to fire \d+ additional Arrows|Bow Attacks that Sacrifice a Minion Gain \d+(?:\.\d+)?% of Damage as Extra Physical Damage|Bow Attacks that Sacrifice a Minion are Pinning)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Each use of the main Bow Attack Sacrifices a living Reviving minion if one is alive (KeywordPopups Sacrifice /
+    Reviving). The uses are a kill source in models.minion_deaths (BOW_SACRIFICE_STAT), so the minions' alive share
+    (minion_alive_model) and the Revive readers count them; the share of uses that find a minion is minion_deaths'
+    revival cap factor (all kill sources together). Those uses fire the extra Arrows (PoB's "Bow Attacks fire an
+    additional Arrow", ProjectileCount x count x share: a mean, MEDIUM) and gain the extra Physical (DamageGainAsPhysical
+    x share). "are Pinning": not scored (UNVERIFIED on a boss, LOW). No Reviving minion or no Bow Attack main: 0. Real PoB
+    POE2T29759 (Lightning Arrow + 2 Skeletal Warriors): 27% of 0.49 uses/s find one, projectiles 1 -> 1.55, DPS 54.71
+    -> 56.51; the Skeletons' alive share 55% -> 27%.
+  sources: ["builder/search/parse6_lines.py", "builder/search/models.py (minion_deaths BOW_SACRIFICE_STAT)", "builder/search/assumptions.py"]
+  test_in_game: "With Reviving minions out, a Bow Attack kills one and fires extra arrows; with none alive it fires the normal count."
+  status: proposed
+
+- id: parse6-model-weeping-black-zombies
+  title: 'Hand of Weeping Black: "Raise Zombie does not Consume a Corpse or Power Charge", "Raised Zombies are always empowered", "Raised Zombies have infinite Duration", the self damage per raise (parse6_lines.weeping_zombies)'
+  kind: pob_gap
+  model: weeping_black_zombies
+  match: '^(?:Raise Zombie does not Consume a Corpse or Power Charge|Raised Zombies are always empowered|Raised Zombies have infinite Duration|Take Physical Damage equal to \d+% of your maximum Life plus maximum Energy Shield when you Raise a Zombie)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    In Assumptions.zombies_alive: every raise free, one zombie each (READING: nothing consumed, so not the Power Charge's
+    extra two; UNVERIFIED), each Empowered (models.zombie_empowered_more; the boss's kill rate on an Empowered one,
+    MECHB109). Infinite Duration: a zombie stands until the boss kills it: alive = min(limit, raises x 1 / k); none
+    killed: the full limit. Raises: the build's own (the main's cast rate, else the press choice); none: 0 kept. The self
+    damage: the raises needed (min(raises, limit / life)) x N% of Life + ES, as PoB's PhysicalDegen (over the Physical
+    DoT taken multiplier, a round behind). MEDIUM. Real PoB POE2T29761 (Raise Zombie main): objective 0 -> 897.6 -> 0
+    (6.73 Empowered zombies, hits x4.16); NetLifeRegen -303/s with the line.
+  sources: ["builder/search/parse6_lines.py", "builder/search/assumptions.py (zombies_alive, models)"]
+  test_in_game: "With the sceptre, Raise Zombie works with no corpse or charge, each zombie is Empowered and never expires, and each cast hurts you."
+  status: proposed

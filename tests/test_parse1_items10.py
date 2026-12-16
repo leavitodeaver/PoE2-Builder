@@ -41,6 +41,11 @@ CASES = [
      "parse1-bow-surpassing-additional-projectile", ["+125% Surpassing chance to fire an additional Arrow"]),
     ("Enemies in your Presence Gain 10% of their Physical Damage as Extra Fire Damage",
      "parse1-molten-tenet-enemy-extra-fire", ["Enemies in your Presence Gain 10% of Physical Damage as Extra Fire Damage"]),
+    # 1.0's "Target" wording (1.0.0 line 587; R10 rule 5: Enemy|Target) meets the same entries (PARSE3)
+    ("Hits with this Weapon Penetrate 50% Cold Resistance against Frozen Targets", "parse1-local-cold-pen-vs-frozen",
+     ["Attacks with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies"]),
+    ("Targets in your Presence Gain 10% of their Physical Damage as Extra Fire Damage",
+     "parse1-molten-tenet-enemy-extra-fire", ["Enemies in your Presence Gain 10% of Physical Damage as Extra Fire Damage"]),
 ]
 
 

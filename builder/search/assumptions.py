@@ -41,6 +41,7 @@ from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
+from builder.search import parse6_lines as p6_lines  # (PARSE6: Redblade Ferocity, Death's Chords, The Honoured Dead)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, is_strike, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
@@ -690,7 +691,7 @@ OTHER_INFUSION = re.compile(r"(?:(\d+(?:\.\d+)?)% chance )?when collecting an El
 # Infusion ("any element") not counted toward it (RESEARCH37 R37-9, MEDIUM: Verisium and Elemental Infusions keep separate counters). An increase is
 # linear in damage, so its time-average is the value x that share.
 INFUSION_COLLECTED_DAMAGE = re.compile(r"^(\d+(?:\.\d+)?)% increased (Fire|Cold|Lightning) Damage if you've collected an? "
-                                       r"(Fire|Cold|Lightning) Infusion in the last (\d+(?:\.\d+)?) seconds$", re.I)
+                                       r"(Fire|Cold|Lightning) Infusion in the (?:last|past) (\d+(?:\.\d+)?) seconds$", re.I)
 KEEP_INFUSION = re.compile(r"^(?:Skills have )?(\d+(?:\.\d+)?)% chance to not remove (?:an Infusion|Elemental "
                            r"Infusions) but still count as consuming(?: them| it)?$", re.I)
 def infusion_keep(lines: list[str], losses: tuple[float, str] | None = None) -> tuple[float, str]:
@@ -1090,6 +1091,10 @@ def blazing_uptime(crits: float, seconds: float = BLAZING_SECONDS) -> float:
     import math
     return 1.0 - math.exp(-max(crits, 0.0) * seconds) if crits > 0 else 0.0
 SHRINE_TAG = "HammerShrine"  # (MECHC47: conditions.SHRINE_EVERY's note)
+PARSE6_CRIT_TAG = "Parse6Crit"  # (PARSE6: Redblade Ferocity / Death's Chords' crit blend, parse6_crit_lines)
+P6_CHANCE_FIELDS = ["PreEffectiveCritChance", "BleedChanceOnHit", "ImpaleChance", "MainHand.PreEffectiveCritChance",
+                    "MainHand.BleedChanceOnHit", "MainHand.ImpaleChance"]  # (PARSE6: parse6_crit_lines' own chances)
+CRIT_OVERRIDE_TAGS = ("NebulochCrit", SHRINE_TAG, PARSE6_CRIT_TAG)  # (each blend reads PoB's own chance without these)
 INFUSED_ELEMENT = re.compile(r"\b(fire|cold|lightning)-infused\b", re.I)
 
 
@@ -8247,7 +8252,14 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     leaves unparsed (models.impale_mods)."""
     mods = models.impale_mods(texts)
     row = build.call("stats", fields=models.IMPALE_FIELDS)
+    from builder.search import parse4_lines  # (PARSE4: "Treat Cold Damage as though it was Physical" for Impale)
+
+    impale_cold = any(parse4_lines.IMPALE_COLD.match(t.strip()) for t in texts)
+    if impale_cold:
+        row = parse4_lines.impale_cold_row(row, build.call("stats", fields=parse4_lines.IMPALE_COLD_FIELDS))
     own, how = models.impale_model(row)
+    if impale_cold and own > 0:
+        how = (how + "; " if how else "") + "its Cold hit damage stored too (Treat Cold Damage as though it was Physical)"
     main_index = (build.main_group() or {}).get("index")
     choices = models.press_choices(build)
     others = minion_impale_sources(build)  # (COV80: a minion's innate Impales, Extracted by your Attack hits)
@@ -8267,6 +8279,8 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
         others.append((str(rate.get("name") or "another skill"), uses, rate))
+    if impale_cold:  # (PARSE4: the other groups' Impales store their Cold hit too; their useRates rows carry it)
+        others = [(n, u, parse4_lines.impale_cold_row(r, r)) for n, u, r in others]
     if wanted:  # (R10 MECH149, GEM74's hook: GEM70's Crystalline Shards sources, each Ice Crystal explosion an Impaling
         # hit, the breakers at their own rates (Assumptions.crystal_breakers); PoB reads neither of its stats, so no row
         # above carries these Impales: no double count. Before, defined and never called: an UNDERCOUNT)
@@ -8309,7 +8323,8 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
                       "basis": "; ".join(part for part in (how, other_how) if part),
                       "confidence": "MEDIUM"})
     if own > 0:
-        mods.append(models.derived("AddedImpale", "impale", own * 100, base=models.IMPALE_STORED * blast))
+        mods.append(models.derived("AddedImpale", "impale", own * 100, base=models.IMPALE_STORED * blast,
+                                   **({"cold": True} if impale_cold else {})))  # (PARSE4: DERIVED.impale's a.cold)
     return own, other, mods, notes
 
 
@@ -9074,6 +9089,17 @@ class Assumptions:
                  models.MINION_BOSS_KILLS_STAT: build.minion_boss_kills,  # (MECHB87)
                  models.SIDE_PACT_STAT: build.side_pacts,  # (MECHB106)
                  models.FORCED_REVIVES_STAT: forced}
+        if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in line_texts) \
+                and {"Attack", "Bow"} <= set(skill_types_of(build.ctx, main.name)):  # (PARSE6: Spinehail's Sacrifices)
+            # (A67-368, AUDIT98 404z) the Bow uses at the main skill's share of the fight (main_time_share holds the cost
+            # cut: the paid key goes), not all fight; set here, before Unearth's / Cast on Minion Death's deaths read it
+            bow_shared = with_main_share(build, stats, main)
+            bow_stats = (models.at_main_share({**bow_shared, models.MAIN_PAID_KEY: None}, per_use=False)
+                         if bow_shared.get("_main_share") is not None else bow_shared)
+            bow_uses, bow_how = models.own_uses(main, bow_stats)
+            if bow_shared.get("_main_share") is not None:
+                bow_how += f" at the main skill's {number(bow_shared['_main_share']):.0%} share of the fight"
+            stats = {**stats, models.BOW_SACRIFICE_STAT: (bow_uses, bow_how)}
         if any(s.name == models.SACRIFICE for s in found):  # (MECH-B, MECHB19, A27-4: Sacrifice's corpses, the build's own
             # undead Reviving minion deaths, for models.corpse_supply's readers)
             stats = {**stats, models.SACRIFICE_CORPSES_STAT: models.sacrifice_corpses(found, main, stats)}
@@ -9702,7 +9728,7 @@ class Assumptions:
                 and any(conditions_mod.NEBULOCH_CRIT.match(t.strip()) for t in texts):
             share, how = nebuloch[:2]
             on_hits, hit = (nebuloch[2], nebuloch[3]) if len(nebuloch) > 3 else (share, 1.0)
-            own = [m for m in self.mods or [] if m.get("tag") not in (NEBULOCH_TAG, SHRINE_TAG)]  # (MECHC47: and Diamond's)
+            own = [m for m in self.mods or [] if m.get("tag") not in CRIT_OVERRIDE_TAGS]  # (MECHC47: and Diamond's; PARSE6)
             if len(own) != len(self.mods or []):  # (PoB's own chance, without the override set last pass)
                 pre = build.call("setAssumptions", mods=own, fields=["PreEffectiveCritChance"])["stats"]
                 build.call("setAssumptions", mods=self.mods, fields=[])
@@ -9735,7 +9761,7 @@ class Assumptions:
         if shrine_up > 0 and main is not None:
             row_up = conditions_mod.shrine_uptime(texts, conditions_mod.SHRINE_PICK_EVEN)[0]  # (R37-10's row)
             neb = next((m for m in hand_mods if m.get("tag") == NEBULOCH_TAG), None)
-            own = [m for m in self.mods or [] if m.get("tag") not in (NEBULOCH_TAG, SHRINE_TAG)]
+            own = [m for m in self.mods or [] if m.get("tag") not in CRIT_OVERRIDE_TAGS]
             if neb is not None:
                 crit_now = number(neb.get("value"))
             elif len(own) != len(self.mods or []):  # (PoB's own chance, without the overrides set last pass)
@@ -9765,6 +9791,14 @@ class Assumptions:
                 "value": f"Diamond and Acceleration each up {row_up:.0%} (headline {shrine_up:.0%})",
                 "basis": "if the roll ignored the Shrines table's weights (R26's equal-weight reading)",
                 "confidence": "LOW", "play": ""}]
+        if main is not None and (any(p6_lines.REDBLADE.match(t.strip()) for t in texts)
+                                 or p6_lines.chords_on(texts, main_types)):  # (PARSE6: Redblade Ferocity, Death's Chords)
+            p6_mods, p6_notes = self.parse6_crit_lines(texts, main, main_types, hand_mods, cries, distance, power, stats)
+            if any(m.get("tag") == PARSE6_CRIT_TAG for m in p6_mods):  # (its blend takes in Nebuloch's / the Shrines')
+                # (A67-363, AUDIT98 404x) only their CritChance overrides: the Shrines' Skill Speed INC mods stay
+                hand_mods = [m for m in hand_mods if not (m.get("tag") in (NEBULOCH_TAG, SHRINE_TAG)
+                                                          and m.get("name") == "CritChance")]
+            hand_mods, hand_notes = hand_mods + p6_mods, hand_notes + p6_notes
         infusion_mods, infusion_notes = self.infusion_collected_mods(texts)  # (MECHC47: INFUSION_COLLECTED_DAMAGE)
         hand_mods, hand_notes = hand_mods + infusion_mods, hand_notes + infusion_notes
         if any(s.get("name") == models.RITE and not s.get("disabled") for s in skills):  # (MECHC76: models.RITE)
@@ -10279,6 +10313,34 @@ class Assumptions:
             found, mark_stats, main, source_lines, metres, [models.Skill.of(s) for s in skills if s["disabled"]],
             rates=build.trigger_rates)
         hand_mods, hand_notes = hand_mods + mark_mods, hand_notes + mark_notes
+        from builder.search import parse7_lines as p7_lucky  # (PARSE7: Fidelio's Lucky Deflect after Stealth breaks)
+
+        if any(p7_lucky.LUCKY_DEFLECT_STEALTH.match(e["text"].strip()) for e in source_lines):
+            lucky_texts = [e["text"] for e in source_lines]
+            lucky_rate, lucky_how = 0.0, "no 'Trigger Curtain Call when your Marks Activate' line"
+            if any(p7_lucky.CURTAIN_CALL.match(t.strip()) for t in lucky_texts):
+                lucky_parts = [models.mark_activations(m, found, mark_stats, [models.Skill.of(s) for s in skills
+                                                                              if s["disabled"]], build.trigger_rates)
+                               for m in found if m.name in models.MARKS]
+                lucky_rate = sum(r for r, _ in lucky_parts)
+                lucky_how = ("Curtain Call at the Mark Activations: " + "; ".join(h for _, h in lucky_parts)
+                             if lucky_parts else "Curtain Call, but the build has no Mark")
+            lucky_seen = build.call("setAssumptions", mods=[m for m in self.mods or []
+                                                           if m.get("tag") != p7_lucky.LUCKY_DEFLECT_TAG],
+                                    fields=["DeflectChance", "DeflectionRating"])["stats"]
+            # (AUDIT99 A67-377) is PoB's own DeflectIsLucky flag on already (Glancing Blows; "Chance to Deflect is
+            # Lucky while on Low Life" while PoB holds Low Life)? Ask PoB: adding the flag once more moves its chance
+            # only when it was off (a flag is on or off). On: the line adds nothing (Lucky doesn't stack).
+            lucky_flag = build.call("setAssumptions", mods=[m for m in self.mods or []
+                                                           if m.get("tag") != p7_lucky.LUCKY_DEFLECT_TAG]
+                                    + [models.raw_mod("DeflectIsLucky", "FLAG", 1, tag=p7_lucky.LUCKY_DEFLECT_TAG)],
+                                    fields=["DeflectChance"])["stats"]
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held)
+            lucky_on = abs(number(lucky_flag.get("DeflectChance")) - number(lucky_seen.get("DeflectChance"))) < 1e-6
+            lucky_mods, lucky_notes = p7_lucky.lucky_deflect_stealth(
+                lucky_texts, number(lucky_seen.get("DeflectChance")), number(lucky_seen.get("DeflectionRating")),
+                lucky_rate, lucky_how, lucky_already=lucky_on and number(lucky_seen.get("DeflectChance")) > 0)
+            hand_mods, hand_notes = hand_mods + lucky_mods, hand_notes + lucky_notes
         if any(g.get("name") in SIPHONING for grp in build.groups() for g in grp.get("gems") or []):
             # (MECH-C, MECHC28: Mark of Siphoning's leech at the boss's Marked share)
             siphon_mods, siphon_notes = siphoning_model(
@@ -10419,6 +10481,17 @@ class Assumptions:
                 texts, dv_stats, found, main, dv_types, conditions_mod.surge_rate, forbidden)
             item_mods, item_notes, item_groups = item_mods + dv_mods, item_notes + dv_notes, item_groups | dv_groups
         doom_mods, doom_notes, doom_groups = doom_mods + item_mods, doom_notes + item_notes, doom_groups | item_groups
+        from builder.search import parse7_lines  # (PARSE7: Eternal Screams on Pin, Mountain's Wake while moving)
+
+        if any(p.match(t.strip()) for t in texts for p in (parse7_lines.ETERNAL_SCREAMS, parse7_lines.MOUNTAIN_SPEND)):
+            p7_moving = bool(build.call("getConfig")["input"].get("conditionMoving"))
+            p7_rolling = min(1.0, sum(float(m.group(1)) / 100 for n in self.active or []  # (Search.rolling_share's
+                                      if str(n.get("label", "")).startswith("Time spent dodge rolling")  # reading, a
+                                      and (m := re.match(r"([\d.]+)%", str(n.get("value"))))))  # round behind)
+            p7_mods, p7_notes, p7_groups = parse7_lines.item_trigger_lines(
+                texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
+                p7_rolling)
+            doom_mods, doom_notes, doom_groups = doom_mods + p7_mods, doom_notes + p7_notes, doom_groups | p7_groups
         # (MECHB37: Dusk Vigil's Embers in a pause from casting; Tempest Caller's storms at the main spell's crits)
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)
@@ -10456,6 +10529,34 @@ class Assumptions:
         defiler_mods, defiler_notes = defiler_mods + per_mods, defiler_notes + per_notes
         giant_mods, giant_notes = models.gigantic_revived_model(texts, found, main, stats)  # (MECHB39)
         squall_mods, squall_notes = models.lord_squall_model(texts, found, main, stats)  # (MECHB74, R70-4)
+        from builder.search import parse5_lines as p5_unholy  # (PARSE5: Unholy Might on a minion's Revive)
+
+        if any(p.match(t.strip()) for t in texts for p in (p5_unholy.UNHOLY_ON_REVIVE, p5_unholy.MINION_UNHOLY_ON_REVIVE)):
+            uh_reviving = [s for s in found if s.summon and s.summon.get("persistent")
+                           and not number(s.summon.get("duration"))]
+            uh_deaths, uh_how = models.minion_deaths(found, main, stats)
+            uh_mods, uh_notes = p5_unholy.unholy_on_revive_model(
+                texts, uh_deaths, sum(number(s.summon.get("limit")) for s in uh_reviving),
+                models.revive_seconds(uh_reviving)[0] if uh_reviving else 0.0, uh_how,
+                getattr(build, "unholy_might_boxes", None) or (0.0, 0.0))  # (A67-351: Kurgal's boxes, a round behind)
+            squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
+        weeping_hit = getattr(build, "weeping_selfhit", None)  # (PARSE6: Hand of Weeping Black's raises, a round behind)
+        build.weeping_selfhit = None
+        if weeping_hit and weeping_hit[0] > 0 and any(p6_lines.WEEPING_SELF_HIT.match(t.strip()) for t in texts):
+            w_dot = number(build.call("stats", fields=["PhysicalTakenDotMult"]).get("PhysicalTakenDotMult")) or 1.0
+            squall_mods = squall_mods + [models.raw_mod("PhysicalDegen", "BASE", weeping_hit[0] / w_dot,
+                                                        tag="WeepingSelfHit")]
+            squall_notes = squall_notes + [{
+                "label": "Hand of Weeping Black: the damage you take raising zombies*",
+                "value": f"{weeping_hit[0]:,.0f} Life / ES a second", "confidence": "MEDIUM",
+                "basis": weeping_hit[1] + " (PoB's PhysicalDegen, over its Physical damage-over-time taken)",
+                "play": "Each raise hurts you: raise only to replace the zombies the boss kills"}]
+        if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in texts):  # (PARSE6: Spinehail)
+            sh_out: dict = {}
+            sh_deaths, sh_how = models.minion_deaths(found, main, stats, out=sh_out)
+            sh_mods, sh_notes = p6_lines.spinehail_model(
+                texts, main.name, stats.get(models.BOW_SACRIFICE_STAT) or (0.0, ""), sh_out.get("found", 0.0), sh_how)
+            squall_mods, squall_notes = squall_mods + sh_mods, squall_notes + sh_notes
         natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)
         # (MECHB33: the Companion limit; BEAST5: computed before the beast lines, which skip a Tamed Companion it drops:
         # one past the limit can't be summoned, so its mods, grounds and breaks count for nothing either)
@@ -11511,7 +11612,10 @@ class Assumptions:
         agg_texts = texts + [agg_own] if agg_own else texts  # (its own name: `texts` is read below)
         agg_supports = set(supports.get(main.group) or ()) & {*models.RUPTURE_NAMES, models.RUSTED_SPIKES} if (
             main is not None and main.group is not None) else set()  # (MECH103: Rupture / Rusted Spikes on the main)
-        if agg_supports or any(p.match(t.strip()) for t in agg_texts for p in (
+        from builder.search import parse3_lines as agg_p3  # (PARSE3: "Aggravate Bleeding on targets you Freeze")
+
+        agg_freeze = any(agg_p3.AGGRAVATE_ON_FREEZE.match(t.strip()) for t in texts)
+        if agg_supports or agg_freeze or any(p.match(t.strip()) for t in agg_texts for p in (
                 models.AGGRAVATE_HIT, models.AGGRAVATE_CRIT, models.AGGRAVATE_OLDER, models.AGGRAVATE_EMPOWERED,
                 models.BEETLEBITE, models.PERFORATION)):
             # (MECH66: Aggravated Bleeding at the main skill's own hits, crits and Bleed duration)
@@ -11533,6 +11637,17 @@ class Assumptions:
                 if getattr(getattr(build.ctx, "request", None), "boss", None):
                     agg_stats["_boss"] = build.ctx.request.boss
                 agg_cycles = models.aggravate_cycles(agg_supports, agg_stats)
+            if agg_freeze:  # (PARSE3: each Freeze of the boss by the main skill's hits, as Rusted Spikes' Pins)
+                fz_stats = {**models.at_paid(build, build.call(
+                    "stats", fields=[*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS])), **models.dazed_stats(build)}
+                if getattr(getattr(build.ctx, "request", None), "boss", None):
+                    fz_stats["_boss"] = build.ctx.request.boss
+                fz_cycle = agg_p3.freeze_aggravate_cycle(*conditions_mod.own_freeze_rate(fz_stats))
+                agg_cycles = [*(agg_cycles or []), fz_cycle]
+                if fz_cycle[1] <= 0:
+                    hand_notes = hand_notes + [{
+                        "label": "Aggravate Bleeding on targets you Freeze*", "value": "+0", "confidence": "MEDIUM",
+                        "basis": f"{fz_cycle[5]}: 0", "play": "the line needs a main skill that Freezes the boss"}]
             agg_jagged = None  # (MECH104, R54-1: Perforation's per-Bleed roll at the build's own Jagged Ground share)
             if any(models.PERFORATION.match(t.strip()) for t in texts):
                 agg_jagged = self.jagged_ground_share(name, agg_types, build.main_group())
@@ -11624,6 +11739,97 @@ class Assumptions:
             merge_mods, merge_notes = models.merging_double_model(
                 texts, [(s.name, set(skill_types_of(build.ctx, s.name))) for s in found])
             hand_mods, hand_notes = hand_mods + merge_mods, hand_notes + merge_notes
+        from builder.search import parse5_lines  # (PARSE5: Divine Strikes on your Fully Broken Armour; minion Freeze)
+
+        if any(p.match(t.strip()) for t in texts for p in (parse5_lines.DIVINE_ARMOUR, parse5_lines.SELF_BREAK,
+                                                            parse5_lines.TAKEN_BREAK)):
+            from builder.search import boss_hits
+
+            p5_read = build.call("stats", fields=parse5_lines.DIVINE_FIELDS)
+            # (PARSE5) your Armour before this module's own cut (SELF_ARMOUR_TAG): the Break cycle is read from it
+            p5_read["Armour"] = number(build.call("setAssumptions", mods=[
+                m for m in self.mods or [] if m.get("tag") != parse5_lines.SELF_ARMOUR_TAG], fields=["Armour"])
+                ["stats"].get("Armour"))
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held)
+            p5_seen = {**p5_read, "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+            p5_avg = number(p5_read.get("AverageHit")) or number(p5_read.get("MainHand.AverageHit"))
+            p5_phys = number(p5_read.get("PhysicalHitAverage")) or number(p5_read.get("MainHand.PhysicalHitAverage"))
+            p5_dealt = (number(p5_read.get("TotalDPS")) / p5_avg * p5_phys * main_time_share(build, main)
+                        if p5_avg > 0 else 0.0)
+            p5_kind_share, p5_kind_size = boss_hits.kind_hit(p5_seen, "Physical")
+            p5_types = set(skill_types_of(build.ctx, main.name)) if main is not None else set()
+            p5_share, p5_how = parse5_lines.own_break(
+                texts, number(p5_read.get("Armour")), p5_dealt, boss_hits.gain_hits(p5_seen)[0] * p5_kind_share,
+                p5_kind_size)
+            p5_mods, p5_notes = parse5_lines.divine_strikes_model(
+                texts, main.name if main is not None else None,
+                main is not None and bool(parse5_lines.STRIKE_TYPES & p5_types) and ("Attack" in p5_types or main.attack),
+                p5_share, p5_how)
+            hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+            # (A67-357, AUDIT98 404v) the Armour cut is a cost: its own share, from the boss's hits at the cost cadence
+            # (parse5_lines.cost_hits), not the benefit pace Divine Strikes reads above
+            p5_cost, p5_cost_how = parse5_lines.own_break(
+                texts, number(p5_read.get("Armour")), p5_dealt,
+                parse5_lines.cost_hits(p5_seen)[0] * p5_kind_share, p5_kind_size)
+            p5_mods, p5_notes = parse5_lines.self_armour_model(texts, p5_cost, p5_cost_how)  # (your Armour 0 while Broken)
+            hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+        p5_mods, p5_notes = parse5_lines.minion_freeze_mods(texts)
+        hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+        if any(p.match(t.strip()) for t in texts  # (PARSE5: Leviathan Scales from the build's own rates)
+               for p in (parse5_lines.LEVIATHAN_TIMED, parse5_lines.LEVIATHAN_ENDURANCE)):
+            from builder.search import recovery as p5_recovery
+
+            lv_flow = (getattr(build, "charge_flow", None) or {}).get("Endurance") or (0.0, "no Endurance Charge flow")
+            lv_read = {**build.call("stats", fields=list(p5_recovery.LIGHT_STUN_FIELDS)),
+                       "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+            p5_mods, p5_notes = parse5_lines.leviathan_model(
+                texts, number(lv_flow[0]), str(lv_flow[1]),
+                *p5_recovery._light_stuns_raised(lv_read, "defence"))  # (A67-356: a loss: every hit of a combo)
+            hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+        if any(parse5_lines.SAND_DISK_FROZEN.match(t.strip()) for t in texts):  # (PARSE5: at the build's own Frozen share)
+            p5_mods, p5_notes = parse5_lines.sand_disk_frozen_model(texts, models.ailment_up_of(build)[0].get("Freeze", 0.0))
+            hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+        from builder.search import parse3_lines  # (PARSE3: 1.0 item lines with no ledger form)
+
+        if any(parse3_lines.EVASION_CHAOS.match(t.strip()) for t in texts):
+            p3_mods, p3_notes = parse3_lines.evasion_chaos_model(texts)
+            hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
+        if any(parse3_lines.CHAOS_RES_ZERO.match(t.strip()) for t in texts):  # (PARSE3: Original Sin)
+            p3_mods, p3_notes = parse3_lines.chaos_res_zero_model(texts, conditions_mod.boss_in_presence(build, None))
+            hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
+        if any(parse3_lines.FREEZE_BLEED.match(t.strip()) for t in texts):  # (PARSE3: the freezing hit always Bleeds)
+            fb_stats = {**models.at_paid(build, build.call(
+                "stats", fields=[*models.MODEL_FIELDS, *models.IMMOBILISE_FIELDS])), **models.dazed_stats(build)}
+            if getattr(getattr(build.ctx, "request", None), "boss", None):
+                fb_stats["_boss"] = build.ctx.request.boss
+            fb_rate, fb_how = conditions_mod.own_freeze_rate(fb_stats)
+            fb_read = build.call("setAssumptions", mods=[m for m in self.mods or []
+                                                         if m.get("tag") != parse3_lines.FREEZE_BLEED_TAG],
+                                 fields=parse3_lines.FREEZE_BLEED_FIELDS)["stats"]
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held: BLEED_REFRESH's note)
+            p3_mods, p3_notes = parse3_lines.freeze_bleed_model(
+                texts, fb_rate, fb_how, models.hits_per_second(models.at_main_share(fb_stats)),
+                models.number(fb_read.get("BleedChancePerHit")), models.number(fb_read.get("BleedDPS")),
+                main.name if main is not None else None)
+            hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
+        if any(parse3_lines.BLEED_REFRESH.match(t.strip()) for t in texts):  # (PARSE3: the 1.0 sword implicit)
+            p3_slots = build.call("equipped").get("slots") or {}
+            p3_kinds = {b["name"]: str(b.get("type") or "") for b in build.ctx.data.bases}
+            p3_weapons = {s for s in parse3_lines.WEAPON_SLOTS if any(
+                p3_kinds.get(x.strip(), "") not in ("", "Shield", "Focus", "Quiver", "Buckler")
+                for x in str(p3_slots.get(s) or "").split("\n")[:4])}
+            # (PoB's own readings on the previous pass's mods less this model's, as feasting_blade reads)
+            p3_read = build.call("setAssumptions", mods=[m for m in self.mods or []
+                                                         if m.get("tag") != parse3_lines.BLEED_REFRESH_TAG],
+                                 fields=parse3_lines.BLEED_REFRESH_FIELDS)["stats"]
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held: apply skips an
+            # unchanged list, so PoB must keep the last pass's mods, as feasting_blade restores them)
+            p3_attack = main is not None and "Attack" in set(skill_types_of(build.ctx, main.name))
+            p3_fight, p3_fight_how = flasks_mod.fight_length(build) if p3_attack else (0.0, "")
+            p3_mods, p3_notes = parse3_lines.bleed_refresh_model(
+                [(e.get("source") or "", e["text"]) for e in source_lines], p3_weapons, p3_read,
+                main.name if main is not None else None, p3_attack, p3_fight, p3_fight_how)
+            hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
         from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
 
         app_fired = False  # (AUDIT77 A67-132: the Apparition spends the main Spell's Power Charges: one shared supply)
@@ -14061,6 +14267,13 @@ class Assumptions:
             hc_dps, hc_notes = haemocrystals_crystals(build, stats, forbidden)
             hand_mods += [models.added_input("Haemocrystals", hc_dps)] if hc_dps > 0 else []
             hand_notes += hc_notes
+        from builder.search import parse7_lines as p7_moon  # (PARSE7: Shattered Moon)
+
+        if main is not None and any(p7_moon.BLOOD_MOON.match(e["text"].strip()) for e in source_lines):
+            # (PARSE7: Shattered Moon's Bloodmoon Crystals on the Bleeding and Frozen boss; PoB maps no damage to it)
+            bm_dps, bm_notes = p7_moon.blood_moon_crystals(build, stats, main)
+            hand_mods += [models.added_input("BloodmoonCrystals", bm_dps)] if bm_dps > 0 else []
+            hand_notes += bm_notes
         if main is not None and main.name == models.CONCOCTION:
             # (COV73: Explosive Concoction's Mini Flask at the Ignited boss; PoB has no Mini Flask set: 0)
             mf_dps, mf_notes, mf_factor = concoction_mini_flask(build)
@@ -14135,6 +14348,22 @@ class Assumptions:
             turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
             models.number(models.at_main_share(stats).get("Speed")))
         hand_mods, hand_notes = hand_mods + f10_mods, hand_notes + f10_notes
+        from builder.search import parse5_lines as p5_dance  # (PARSE5: Daresso's Dance from the build's own rates)
+
+        if any(p5_dance.DARESSO_GAIN.match(t.strip()) for t in turmoil_texts):
+            dance_flow = (getattr(build, "charge_flow", None) or {}).get("Frenzy") or (0.0, "no Frenzy Charge flow")
+            dance_seen = {**build.call("stats", fields=p5_dance.DIVINE_FIELDS),
+                          "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+            dance_mods, dance_notes = p5_dance.daresso_model(
+                turmoil_texts, models.number(dance_flow[0]), str(dance_flow[1]),
+                *p5_dance.cost_hits(dance_seen))  # (A67-355: losses at the cost cadence)
+            hand_mods, hand_notes = hand_mods + dance_mods, hand_notes + dance_notes
+        from builder.search import parse7_lines as p7_deflect  # (PARSE7: Armour against Elements per Deflect chance)
+
+        if any(p7_deflect.ARMOUR_PER_DEFLECT.match(t.strip()) for t in turmoil_texts):
+            deflect_mods, deflect_notes = p7_deflect.armour_per_deflect(
+                turmoil_texts, models.number(build.call("stats", fields=["DeflectChance"]).get("DeflectChance")))
+            hand_mods, hand_notes = hand_mods + deflect_mods, hand_notes + deflect_notes
         spell_ailment_mods, spell_ailment_notes = models.spell_ailment_magnitude_mods(turmoil_texts)  # (MECH93)
         hand_mods, hand_notes = hand_mods + spell_ailment_mods, hand_notes + spell_ailment_notes
         slow_mods, slow_notes = models.slow_magnitude_mods(turmoil_texts)  # (MECH94: PoB parses none)
@@ -14326,7 +14555,10 @@ class Assumptions:
         tail_mods, tail_notes = models.tailwind_model(  # (MECHB30, MB-3; MECHB45: at the main's share, side uses added)
             [e["text"] for e in source_lines], stats, main, main_time_share(build, main),
             self.tailwind_use_rates(main.name if main is not None else None)
-            if any(models.TAILWIND_ON_USE.search(e["text"]) for e in source_lines) else None)
+            if any(models.TAILWIND_ON_USE.search(e["text"]) for e in source_lines) else None,
+            # (PARSE3: the quarterstaff's "Gain N Tailwind after expending a total of M Combo", the build's Combo rate)
+            parse3_lines.tailwind_combo_gains([e["text"] for e in source_lines], lambda: combo_spends(build))
+            if any(parse3_lines.TAILWIND_COMBO.match(e["text"].strip()) for e in source_lines) else None)
         hand_mods, hand_notes = hand_mods + tail_mods, hand_notes + tail_notes
         area_mods, area_notes = models.unarmed_area_model([e["text"] for e in source_lines], stats, forbidden)  # (MECHB47)
         hand_mods, hand_notes = hand_mods + area_mods, hand_notes + area_notes
@@ -24968,6 +25200,15 @@ class Assumptions:
         level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[skill.name])["skills"]
                       if x["name"] == skill.name and x.get("group") == skill.group), {})
         killed, killed_how = self.zombie_boss_kills(skill, row or {}, level)  # (MECHB109: the boss kills zombies too)
+        z_texts = [e["text"] for e in build.call("sourceLines")["lines"]]  # (PARSE6: Hand of Weeping Black's lines)
+        if p6_lines.weeping_on(z_texts):
+            z_pool = sum(number(v) for v in build.call("stats", fields=["Life", "EnergyShield"]).values())
+            weeping = p6_lines.weeping_zombies(z_texts, presses, number(summon.get("limit")), number(summon.get("duration")),
+                                               models.zombie_empowered_more(level), killed, z_pool,
+                                               flasks_mod.fight_length(build)[0])  # (A67-369: the build-up raises' cost)
+            if weeping is not None:
+                build.weeping_selfhit = (weeping[2], weeping[1])  # (models() gives it to PoB as a Physical degen)
+                return weeping[0], f"{weeping[1]} [presses: {why}]", "MEDIUM"
         count, how, confidence = models.zombie_alive_count(presses, charges, supply / sharers,
                                                            number(summon.get("limit")), number(summon.get("duration")),
                                                            models.zombie_empowered_more(level),  # (MECHB82: quality)
@@ -26444,6 +26685,88 @@ class Assumptions:
         return rate * window, (f"{rate:.2f} Critical Hits a second (the main skill: {number(stats.get('Speed')):.2f} uses/s x "
                                f"{number(stats.get('HitChance')):.0f}% hit x {number(stats.get('CritChance')):.1f}% "
                                f"Critical Hit chance) x {window:g} s")
+
+    def parse6_crit_lines(self, texts: list[str], main: models.Skill, main_types: set[str], hand_mods: list[dict],
+                          cries: list[tuple[str, float]], distance: float | None, power: tuple[float, str],
+                          stats: dict) -> tuple[list[dict], list[dict]]:
+        """(PARSE6; parse6_lines) Redblade Ferocity's Shield Skill crits and Death's Chords on the main skill: one crit
+        blend over PoB's own chance (or Nebuloch's / the Shrines' blend set this pass), Death's Chords' Bleed / Impale /
+        Leech."""
+        build = self.build
+        mods: list[dict] = []
+        notes: list[dict] = []
+        own = [m for m in self.mods or [] if m.get("tag") not in CRIT_OVERRIDE_TAGS and m.get("tag") != "DeathsChords"]
+        if len(own) != len(self.mods or []):  # (PoB's own chances, without this pass's blends and Chords)
+            pre = build.call("setAssumptions", mods=own, fields=P6_CHANCE_FIELDS)["stats"]
+            build.call("setAssumptions", mods=self.mods, fields=[])
+        else:
+            pre = build.call("stats", fields=P6_CHANCE_FIELDS)
+        pre = {k: max(models.number(pre.get(k)), models.number(pre.get("MainHand." + k))) for k in
+               ("PreEffectiveCritChance", "BleedChanceOnHit", "ImpaleChance")}  # (an Attack's may sit under MainHand.)
+        held = next((m for m in hand_mods if m.get("tag") in ("NebulochCrit", SHRINE_TAG)), None)
+        crit_now = models.number(held.get("value")) if held is not None else models.number(pre.get("PreEffectiveCritChance"))
+        shares, how = [], []
+        if any(p6_lines.REDBLADE.match(t.strip()) for t in texts):
+            label = "Redblade Banner: Redblade Ferocity (Shield Skills always Critically Hit)*"
+            if not p6_lines.shield_skill(main.name, main_types):
+                notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
+                              "basis": f"{main.name} isn't a Shield Skill (1.0 SkillType ShieldSkill): nothing on it",
+                              "play": "Use a Shield Skill (Shield Charge, Shield Wall, ...) as the main skill to gain"})
+            else:
+                from builder.search import bosses as bosses_p6
+                metres = (distance or 0) / 10 or conditions_mod.natural_distance(set(main_types), main.name)
+                radius = bosses_p6.hit_radius(stats)[0]
+                reach = {n for n, r in cries if r + radius >= metres}
+                uses, parts = 0.0, []
+                rates = self.warcry_rates()
+                for name, (each, why) in sorted(rates.items()):
+                    if name in reach:
+                        uses += each
+                        parts.append(f"{name} {each:.3f}/s on {why}")
+                    else:
+                        parts.append(f"{name}: its area falls short of the boss at {metres:g} m (no Power counted)")
+                up, basis = p6_lines.redblade_uptime(texts, uses, power[0] or p6_lines.UNIQUE_POWER,
+                                                     "; ".join(parts) or "no Warcry in the build")
+                if up > 0:
+                    shares.append(up)
+                    how.append(f"Redblade Ferocity {up:.0%}")
+                notes.append({"label": label, "value": f"up {up:.0%} of the fight", "confidence": "MEDIUM",
+                              "basis": basis + "; PoB doesn't read the line (0 before)",
+                              "play": (f"without a Warcry no Ferocity; with one reaching the boss {up:.0%} of the fight "
+                                       "your Shield Skills always crit: cry near the boss")})
+        if p6_lines.chords_on(texts, main_types):
+            chord_mods, chord_notes = p6_lines.chords_model(main.name, models.number(pre.get("BleedChanceOnHit")),
+                                                            models.number(pre.get("ImpaleChance")))
+            mods, notes = mods + chord_mods, notes + chord_notes
+            shares.append(p6_lines.CHORD_SHARE)
+            how.append(f"Death's Chords {p6_lines.CHORD_SHARE:.0%}")
+        if shares:
+            crit = p6_lines.crit_blend(crit_now, *shares)
+            mods.append(models.raw_mod("CritChance", "OVERRIDE", round(crit, 3), skill=main.name, tag=PARSE6_CRIT_TAG))
+            notes.append({"label": "Always-Critical shares on the main skill (PARSE6)*",
+                          "value": f"{crit:.1f}% critical (was {crit_now:.1f}%)", "confidence": "MEDIUM",
+                          "basis": (f"{', '.join(how)} of {main.name}'s uses always Critically Hit, the rest at "
+                                    f"{crit_now:.1f}% (PoB's own, or Nebuloch's / the Shrines' blend); sources taken as "
+                                    "independent"), "play": ""})
+        return mods, notes
+
+    def warcry_rates(self) -> dict[str, tuple[float, str]]:
+        """(PARSE6) {Warcry: (uses a second, why)} for each Warcry in the build's enabled groups, as warcry_uses."""
+        ctx = self.build.ctx
+        found = {g["index"]: n["name"] for g in self.build.groups() if g.get("enabled") is not False
+                 for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")
+                 and "Warcry" in (gem_of(ctx, n["name"], n.get("skillId")).get("skillTypes") or [])}
+        out: dict[str, tuple[float, str]] = {}
+        if not found:
+            return out
+        for rate in self.build.call("useRates", indices=sorted(found))["rates"]:
+            name = found.get(rate.get("index"))
+            if name is None or rate.get("triggered"):  # (a triggered Warcry is not a use: KeywordPopups Trigger)
+                continue
+            each, why, low = conditions_mod.skill_use_rate(rate, models.press_choices(self.build))
+            prev = out.get(name, (0.0, ""))
+            out[name] = (prev[0] + each, why + (" (LOW)" if low else ""))
+        return out
 
     def warcry_uses(self) -> tuple[float, str]:
         """(Warcry uses per second, how): every Warcry in the build's enabled groups at its own use rate
@@ -28759,6 +29082,16 @@ class Assumptions:
         if self.demise.get("due"):  # (MECHB68: Explosive Demise's press rate, chosen by the build's DPS)
             self.choose_demise()
             mods, notes = self.wanted()
+        # (PARSE4: a model's fractional mean count PoB floors, ModStore.lua 530: each line read per whole stack gets
+        # its fraction back, floored_counts.fraction_twins' note)
+        from builder.search import floored_counts
+        if floored_vars := floored_counts.model_vars(mods):
+            try:
+                floored_read = self.build.call("multiplierLines", vars=sorted(floored_vars))
+            except Exception:  # noqa: BLE001 (an engine without the read: PoB's floor kept)
+                floored_read = None
+            floored_mods, floored_notes = floored_counts.fraction_twins(floored_read, mods, self.mods)
+            mods, notes = mods + floored_mods, notes + floored_notes
         self.active = notes + self.untick_notes + self.deleted_notes + self.damage_set_notes + self.monster_notes
         build = self.build
         flagged = unticked or monster_changed

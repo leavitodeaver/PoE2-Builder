@@ -1,0 +1,197 @@
+# PARSE3 (16 Dec 2026): 1.0 item lines PoB 0.5's parser can't read (scratch/parse2/still2.tsv, rank 3 damage).
+
+- id: parse3-curse-mana-cost-efficiency
+  title: '"N% increased Mana Cost Efficiency of Curses" (1.0 Dreamer''s Benediction): PoB''s "... of Curse Skills"'
+  kind: pob_gap
+  match: '^(\(\d+-\d+\)|\d+)% increased Mana Cost Efficiency of Curses$'
+  replace: ['{1}% increased Mana Cost Efficiency of Curse Skills']
+  confidence: datamined
+  notes: >-
+    1.0 stat base_mana_cost_efficiency_+%_of_curse_skills (Stats 22617) on UniqueManaCostEfficiencyOfCurses1 (40-60)
+    (checked: every stat id holding "curse_skills" and "cost" in game 27340507's Mods Stat1-6, PassiveSkills,
+    SoulCoreStats, GrantedEffectStatSets(PerLevel): this mod is its one carrier; HandWrapsUniqueManaCostEfficiencyOfCurses1
+    despite its id is "increased Damage per Curse on you"; poe2db not checked: second source UNVERIFIED). PoB 0.5 leaves "of Curses" over (the
+    1.0 still-unread list) but reads "mana cost efficiency" (ModParser 205, ManaCostEfficiency) with the tag "of curse
+    skills" (ModParser 1113, KeywordFlag.Curse), which CalcOffence 2310 divides the Mana cost by. Real PoB (probe
+    POE2T29700, Despair main, 1.0 overlay, a ring with 50%): ManaCost 178 plain, 178 with the raw line, 119 with the
+    stand-in (178 / 1.5).
+  sources: ["data/game-27340507/tables/Mods.json (UniqueManaCostEfficiencyOfCurses1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 205 / 1113", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 2310",
+            "scratch/parse3/probe1.py", "scratch/parse3/p29700.log (POE2T29700)"]
+  test_in_game: "A Curse's Mana cost on its tooltip drops by 1 / (1 + N%)."
+  status: proposed
+
+- id: parse3-model-evasion-chaos
+  title: '"N% of Evasion Rating also grants Chaos Damage reduction" (1.0 Duskblight; parse3_lines.evasion_chaos_model)'
+  kind: pob_gap
+  model: evasion_chaos
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% of Evasion Rating also grants Chaos Damage reduction$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    1.0 stat chaos_damage_reduction_%_from_evasion_rating (Stats 28080) on UniquePercentEvasionRatingAppliesToChaosDamage1
+    (40-50) (checked: as parse3_lines.EVASION_CHAOS's note). PoB 0.5 parses only the Elemental form (ModParser 3260);
+    no PoB text gives the Chaos one (checked: ModParser's every EvasionAppliesTo form, 3260 / 3435) and a ranged unique line has no `mod:` form, so the model reads the rolled line
+    (bridge.sourceLines) and gives PoB EvasionAppliesToChaosDamageTaken BASE N (CalcDefence 2565: N% of Evasion joins
+    the Armour Chaos hits meet), as PoB reads the Elemental line. Real PoB (probe POE2T29700, a real Search's
+    Assumptions.apply, an 837-Evasion coat with 50%): ChaosDamageReduction 0 -> 3, ChaosTakenHit 1705 -> 1654,
+    ChaosMaximumHitTaken 1166 -> 1206 (before, PoB read nothing of the line).
+  sources: ["builder/search/parse3_lines.py (EVASION_CHAOS)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3260",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 2565",
+            "scratch/parse3/probe1.py", "scratch/parse3/p29700.log (POE2T29700)"]
+  status: proposed
+
+- id: parse3-model-bleed-refresh
+  title: '"Hits have N% chance to refresh Bleeding Duration" (1.0 sword implicit; parse3_lines.bleed_refresh_model)'
+  kind: pob_gap
+  model: bleed_refresh
+  match: '^Hits have (\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to refresh Bleeding Duration$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stat local_refresh_bleeding_duration_on_hit_%_chance on SwordImplcitRefreshBleedOnHitChance1 / 2 (10-15; the
+    Rippled Longsword and Flamberge implicit) (checked: as parse3_lines.BLEED_REFRESH's note). PoB reads none of it
+    (checked: ModParser / ModCache hold no "refresh bleeding"). The model: refreshing hits at the build's own rate L (the
+    main Attack's hits a second with that weapon x the chance) keep a Bleed alive (e^(L D) - 1) / L on average (capped
+    at the fight's length), given to PoB as the main skill's EnemyBleedDuration MORE; PoB's uptime and strongest-Bleed
+    roll average read it. Real PoB (probe POE2T29702, Eviscerate, a Broadsword with 100% Bleed chance, 15%, 1.06 hits a
+    second): BleedDuration 8 -> 16.1, BleedRollAverage 58.2 -> 73.7, BleedDPS 9.05 -> 9.89, FullDPS 10.31 -> 11.15; back to
+    8 / 10.31 without the line.
+  sources: ["builder/search/parse3_lines.py (BLEED_REFRESH, bleed_refresh_model)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 5228-5308",
+            "scratch/parse3/probe2.py", "scratch/parse3/p29702.log (POE2T29702)"]
+  test_in_game: "On a boss, a sword Bleed build's Bleed debuff timer resets on some hits instead of running out."
+  status: proposed
+
+- id: parse3-model-tailwind-combo
+  title: '"Gain N Tailwind after expending a total of M Combo" (1.0 quarterstaff implicit; parse3_lines.tailwind_combo_gains)'
+  kind: pob_gap
+  model: tailwind_combo
+  match: '^Gain \d+ Tailwind after expending a total of \d+ Combo$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 quarterstaff implicit QuarterstaffImplicitTailwindPerCombo1 (1 per 10). PoB 0.5 leaves "after expending a total
+    of 10 Combo" over. The rate is the build's own: the Combo its Combo skills expend a second
+    (assumptions.combo_spends) x N / M, summed with the build's other Tailwind gains in MECH-B's models.tailwind_model
+    (one buff, lost at each boss hit that lands or is Blocked); no Combo skill: 0, with a note. The mean stacks reach PoB
+    as tailwind_stack_mods: the whole stacks as Multiplier:Tailwind and the fraction's share of each per-stack effect
+    directly, because PoB's ModStore floors a Multiplier tag's value (ModStore.lua ~530, m_floor), which read a
+    fractional mean as 0 before (an UNDERCOUNT for every Tailwind source). Real PoB (probe POE2T29705, Tempest Bell
+    with a Quarterstaff Strike, 0.72 Combo/s -> 0.072 Tailwind/s, boss 0.48 hits/s -> 0.075 stacks):
+    EffectiveMovementSpeedMod 0.866 -> 0.867 -> 0.866 without again (POE2T29704, Multiplier only: nothing moved);
+    Speed unchanged (+0.15% doesn't cross the attack's server tick).
+  sources: ["data/game-27340507/tables/Mods.json (QuarterstaffImplicitTailwindPerCombo1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 1013-1017", "vendor/PathOfBuilding-PoE2/src/Classes/ModStore.lua ~530",
+            "scratch/parse3/probe3.py", "scratch/parse3/p29704.log (POE2T29704)", "scratch/parse3/p29705.log (POE2T29705)"]
+  test_in_game: "With the quarterstaff, Tailwind stacks appear on the buff bar after using Combo skills."
+  status: proposed
+
+- id: parse3-local-weapon-pen-cold
+  title: '"Hits with this Weapon Penetrate N% Cold / Fire / Lightning Resistance" (1.0 Abyss weapon prefixes, Storm Blade)'
+  kind: pob_gap
+  match: '^Hits with this Weapon Penetrate (\(\d+-\d+\)|\d+)% Cold Resistance$'
+  replace: ['Attacks with this Weapon Penetrate {1}% Cold Resistance']
+  confidence: datamined
+  notes: >-
+    1.0 stats local_cold / fire / lightning_penetration_% ("[Hit|Hits] with this Weapon Penetrate {0}% <Element>
+    Resistance", stat_descriptions.csd) on AbyssModGenWeaponKurgalPrefixColdPenetration, AbyssModGenWeaponAmanamuPrefixFirePenetration,
+    AbyssModGenWeaponUlamanPrefixLightningPenetration and StormBladeEnchantmentLocalLightningPenetration (checked: Mods rows
+    carrying the five local_*_penetration_% stats in game 27404403, scratch/parse3/carriers.py; poe2db not checked: second
+    source UNVERIFIED); the Chaos and Elemental forms say "Attacks with this Weapon" and PoB reads them whole. Real PoB
+    (probe POE2T29708, parseLines): the Hits form gives <Element>Penetration BASE N with {Hand}Attack but leaves "Hits"
+    over, so the line is unsupported and dropped (0 before, an UNDERCOUNT); "Attacks with this Weapon Penetrate N% Chaos
+    Resistance" reads whole with the same {Hand}Attack tag, so the stand-in keeps it to this weapon's hits, as
+    parse1-local-cold-pen-vs-frozen does. Penetration stops at 0% resistance (PoB calcPenResist).
+  sources: ["data/game-27404403/files/data/statdescriptions/stat_descriptions.csd (local_*_penetration_%)",
+            "data/game-27404403/tables/Mods.json", "scratch/parse3/probe4.py", "scratch/parse3/p29708.log (POE2T29708)"]
+  test_in_game: "A Fire attack with the weapon deals more to a boss with Fire Resistance; the tooltip's Penetration rises by N."
+  status: proposed
+
+- id: parse3-local-weapon-pen-fire
+  title: '"Hits with this Weapon Penetrate N% Fire Resistance" (as parse3-local-weapon-pen-cold)'
+  kind: pob_gap
+  match: '^Hits with this Weapon Penetrate (\(\d+-\d+\)|\d+)% Fire Resistance$'
+  replace: ['Attacks with this Weapon Penetrate {1}% Fire Resistance']
+  confidence: datamined
+  notes: >-
+    As parse3-local-weapon-pen-cold (the same probe POE2T29708: FirePenetration BASE N with "Hits" left over, dropped).
+  sources: ["scratch/parse3/p29708.log (POE2T29708)"]
+  test_in_game: "A Fire attack with the weapon deals more to a boss with Fire Resistance."
+  status: proposed
+
+- id: parse3-local-weapon-pen-lightning
+  title: '"Hits with this Weapon Penetrate N% Lightning Resistance" (as parse3-local-weapon-pen-cold)'
+  kind: pob_gap
+  match: '^Hits with this Weapon Penetrate (\(\d+-\d+\)|\d+)% Lightning Resistance$'
+  replace: ['Attacks with this Weapon Penetrate {1}% Lightning Resistance']
+  confidence: datamined
+  notes: >-
+    As parse3-local-weapon-pen-cold (the same probe POE2T29708: LightningPenetration BASE N with "Hits" left over, dropped).
+  sources: ["scratch/parse3/p29708.log (POE2T29708)"]
+  test_in_game: "A Lightning attack with the weapon deals more to a boss with Lightning Resistance."
+  status: proposed
+
+- id: parse3-model-presence-chaos-res-zero
+  title: '"Chaos Resistance of Enemies in your Presence is 0" (1.0 Original Sin; parse3_lines.chaos_res_zero_model)'
+  kind: pob_gap
+  model: presence_chaos_res_zero
+  match: '^Chaos Resistance of Enemies in your Presence is 0$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stat enemies_in_presence_have_no_chaos_resistance on UniqueLoreweaveOriginalSin2 /
+    UniqueEnemiesInPresenceHaveNoChaosResistance1 (items10.UNIQUE_TEXT_10 adds the line to Original Sin). PoB 0.5 drops
+    it (probe POE2T29708: the player's ChaosResist OVERRIDE 0 with text left over, unsupported). The model sets the
+    enemy's ChaosResist OVERRIDE 0 while the boss stands in the build's Presence (conditions.boss_in_presence), else 0
+    with a note.
+  sources: ["builder/search/items10.py (Original Sin)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 687",
+            "scratch/parse3/probe4.py", "scratch/parse3/p29708.log (POE2T29708)"]
+  test_in_game: "A Chaos skill's damage against a boss with Chaos Resistance rises while it stands in your Presence."
+  status: proposed
+
+- id: parse3-model-freeze-bleed
+  title: '"Hits that Freeze targets always inflict Bleeding" (parse3_lines.freeze_bleed_model)'
+  kind: pob_gap
+  model: freeze_bleed
+  match: '^Hits that Freeze (?:targets|enemies) always inflict Bleeding$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueHitsThatFreezeAlwaysBleed1; PoB 0.5 parses nothing of it (the 1.0 overlay sweep). The main skill's Bleed chance
+    a hit rises by f x (1 - c), f its hits that Freeze the boss (conditions.own_freeze_rate over its hits a second), c
+    PoB's chance read without the mod. Real PoB (probe POE2T29711, Ice Strike, a ring with 10% Bleed and a few Freezes):
+    BleedChancePerHit 10 -> 10.0013 -> 10.
+  sources: ["scratch/parse3/probe7.py", "scratch/parse3/p29711.log (POE2T29711)"]
+  test_in_game: "Freezing the boss with a hit always shows a Bleed on it."
+  status: proposed
+
+- id: parse3-model-aggravate-on-freeze
+  title: '"Aggravate Bleeding on targets you Freeze" (parse3_lines.freeze_aggravate_cycle -> models.aggravate_model)'
+  kind: pob_gap
+  model: aggravate
+  match: '^Aggravate Bleeding on (?:targets|enemies) you Freeze$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueAggravateBleedOnFreezing1; PoB 0.5 parses nothing of it. Each Freeze of the boss by the main skill's hits
+    Aggravates every live Bleed (KeywordPopups Aggravate), handed to MECH's aggravate_model as a cycle (Rusted Spikes'
+    event form). Real PoB (probe POE2T29711): its "more Magnitude of Bleeding" line given, BleedDPS 9.67356 -> 9.67362
+    (that build's few Freezes), back without it.
+  sources: ["scratch/parse3/probe7.py", "scratch/parse3/p29711.log (POE2T29711)"]
+  test_in_game: "A Bleed on a boss you Freeze deals double damage afterwards."
+  status: proposed
+
+- id: parse3-model-ambush-lucky
+  title: '"Damage of Ambushing Hits with this weapon is Lucky" (dagger implicit; builder/preview/stealth.STEALTH_SIDE_LINES)'
+  kind: pob_gap
+  model: stealth_side
+  match: '^Damage of Ambushing Hits with this weapon is Lucky$'
+  replace: []
+  confidence: theory
+  notes: >-
+    DaggerImplicitLuckyDamageFromStealth1; PoB 0.5 parses nothing of it. PoB's LuckyHitsChance at the main skill's Ambush
+    share from the build's own Stealth source. Real PoB (probe POE2T29710, Viper Strike with Shroud + Conceal, 24% of
+    uses Ambush): TotalDPS 5.798 -> 5.987 -> 5.798.
+  sources: ["scratch/parse3/probe6.py", "scratch/parse3/p29710.log (POE2T29710)"]
+  test_in_game: "An Ambush's damage numbers sit near the top of the weapon's range."
+  status: proposed

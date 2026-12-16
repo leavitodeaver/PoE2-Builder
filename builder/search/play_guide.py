@@ -375,7 +375,7 @@ def sigil_row(search: Any, headline: float) -> dict | None:
     if not info or number(info.get("value")) <= 0:
         return None
     build, held = search.build, number(info["value"])
-    inside_stages = held / LEYLINE_UPTIME
+    inside_stages = number(info.get("mean", held)) / LEYLINE_UPTIME  # (PARSE4: the box's mean, not its ceil share)
     dps = {}
     try:
         for name, value in (("inside", inside_stages), ("outside", 0)):

@@ -294,9 +294,12 @@ def stealth_side(build: Any, read: dict, brk: dict, window: float, name: str, ba
 
 
 def shades_alive(cycle: float, seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT) -> int:
-    """Shades alive at an Ambush with one made per cycle: this cycle's and those younger than their duration."""
+    """Shades alive at an Ambush with one made per cycle: this cycle's and those younger than their duration (an
+    infinite duration, SHADE_INFINITE: the limit)."""
     if cycle <= 0:
         return 0
+    if math.isinf(seconds):
+        return limit
     return min(limit, 1 + math.floor(seconds / cycle - 1e-9))
 
 
@@ -311,7 +314,11 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
     if cycle <= 0:
         return 0.0
     if hit_every <= 0 or hits_to_kill <= 0:
+        if math.isinf(seconds):
+            return float(limit)
         return float(min(limit, 1 + math.floor(max(0.0, seconds - delay) / cycle - 1e-9))) if delay < seconds else 0.0
+    # (PARSE8: an infinite duration, SHADE_INFINITE) counted once the limit could first be full (limit makes + the delay)
+    start = seconds if not math.isinf(seconds) else limit * cycle + delay
     counts: list[int] = []
     for i in range(phases):
         events = [(n * cycle, 1) for n in range(int(span / cycle) + 1)]  # (1: a Shade made)
@@ -329,7 +336,7 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
                     alive.pop()
             elif kind == 1:
                 alive = (alive + [[t, 0]])[-limit:]
-            elif kind == 2 and t >= seconds:
+            elif kind == 2 and t >= start:
                 counts.append(len(alive))
     return sum(counts) / len(counts) if counts else 0.0
 
@@ -395,18 +402,28 @@ def _concealed(group: dict | None) -> bool:
 # damage with Shades" (5 nodes): the ledger's mult:ShadeDuration / mult:ShadeDamage (ledger/entries/tree10-c.yaml),
 # read from the build's lines (models.read_inputs). Duration scales SHADE_SECONDS (how long a Shade lives to repeat an
 # Ambush); damage scales a Shade's 50%-less part of the Ambush (each Shade's hit, not the player's: theory, RE-CHECK at 1.0).
+# (PARSE8, 16 Dec) Sorrowshroud (1.0 unique body armour, offered: tool_uniques.json), "Shade duration is infinite"
+# (PoB parses nothing; still5.tsv). Its Shades never expire: the Shade Limit (shade_limit) binds, and only the boss's
+# Hits (Perfect Crime's soak, shades_at_ambush) remove them. Real PoB POE2T29773.
+SHADE_INFINITE = re.compile(r"^Shade duration is infinite$", re.IGNORECASE)
+
+
 def shade_inputs(build: Any) -> tuple[float, float, str]:
-    """(Shade seconds, a Shade's part of the Ambush, how) from the build's tree / item lines."""
+    """(Shade seconds, a Shade's part of the Ambush, how) from the build's tree / item lines (math.inf with
+    SHADE_INFINITE)."""
     from builder.search import models
 
     try:
-        inputs = models.read_inputs(build.call("sourceLines")["lines"])
+        lines = build.call("sourceLines")["lines"]
+        inputs = models.read_inputs(lines)
     except Exception:  # noqa: BLE001 (a build without the bridge call: the defaults)
         return SHADE_SECONDS, SHADE_DAMAGE, ""
     duration, damage = inputs.total("ShadeDuration"), inputs.total("ShadeDamage")
-    seconds = SHADE_SECONDS * max(0.0, 1 + duration / 100)
+    infinite = any(SHADE_INFINITE.match(str(e.get("text") or "").strip()) for e in lines or [])
+    seconds = math.inf if infinite else SHADE_SECONDS * max(0.0, 1 + duration / 100)
     part = SHADE_DAMAGE * max(0.0, 1 + damage / 100)
-    how = ", ".join(s for s in ((f"Shade duration {duration:+g}%: {seconds:.2f} s" if duration else ""),
+    how = ", ".join(s for s in (("Shade duration infinite (Sorrowshroud): the Shade Limit binds" if infinite else
+                                 f"Shade duration {duration:+g}%: {seconds:.2f} s" if duration else ""),
                                 (f"damage with Shades {damage:+g}%: each Shade x{part:.3f}" if damage else "")) if s)
     return seconds, part, how
 
@@ -439,6 +456,13 @@ STEALTH_SIDE_LINES = (  # (pattern, PoB's line at a magnitude of 1, which share,
      "1% increased Immobilisation Buildup", "ambush", True),
     (re.compile(r"^Ambushing Hits with this weapon inflict Bleeding$", re.I),
      "1% chance to inflict Bleeding with Melee Weapons", "ambush", True, 100.0),  # (A67-227: weapon attacks only)
+    # (R10 PARSE3) the dagger implicit DaggerImplicitLuckyDamageFromStealth1 (local_damage_is_lucky_with_ambushing_skills:
+    # "Damage of Ambushing Hits with this weapon is Lucky"; PoB 0.5 parses nothing of it, the overlay sweep): Lucky on the
+    # Ambushing uses, as PoB's "N% chance for damage with hits to be lucky" (ModParser 4336: LuckyHitsChance BASE, which
+    # CalcOffence 4265 blends per damage type: (1 - c) x (min + max) / 2 + c x (min / 3 + 2 max / 3)) at the Ambush
+    # share. MEDIUM: the main skill taken to hit with the dagger (a skill using another weapon: an overcount, named).
+    (re.compile(r"^Damage of Ambushing Hits with this weapon is Lucky$", re.I),
+     "1% chance for damage with hits to be lucky", "ambush", True, 100.0),
 )
 
 
@@ -453,15 +477,19 @@ def stealth_side_shares(entries: float, speed: float, uses: float) -> dict[str, 
             "stealth": min(1.0, entries / speed)}
 
 
-def stealth_side_lines(texts: list[str], shares: dict[str, float], name: str) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for the build's STEALTH_SIDE_LINES at `shares` (stealth_side_shares)."""
+def stealth_side_lines(texts: list[str], shares: dict[str, float], name: str,
+                       weights: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the build's STEALTH_SIDE_LINES at `shares` (stealth_side_shares). (PARSE4, AUDIT97 A67-327)
+    `weights`: parse4_lines.hand_weights, a "with this weapon" line's weight by the hand the main skill hits with (0: a
+    hand it doesn't use; not listed: 1)."""
     from builder.search import models
 
     mods, notes = [], []
     for pattern, line, kind, own, *fixed in STEALTH_SIDE_LINES:
         # (PARSE1) a row with a 5th element is a line without a number: that fixed value, once however many lines say it
-        value = (fixed[0] if any(pattern.match(t.strip()) for t in texts) else 0.0) if fixed else \
-            sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip())))
+        weigh = (lambda t: (weights or {}).get(t.strip(), 1.0))  # (PARSE4: the hand's weight)
+        value = (fixed[0] * max([weigh(t) for t in texts if pattern.match(t.strip())], default=0.0)) if fixed else \
+            sum(float(m.group(1)) * weigh(t) for t in texts if (m := pattern.match(t.strip())))
         if value <= 0:
             continue
         share = shares.get(kind, 0.0)
@@ -486,6 +514,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.search import conditions, models
 
     name = main.name
+    build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
     gems = build.ctx.gems
     types = set((gems.get(name) or {}).get("skillTypes") or [])
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
@@ -596,10 +625,20 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
             shades = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, kill, limit=limit, seconds=shade_seconds)
             one_hit = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, 1, limit=limit, seconds=shade_seconds)
     try:  # (TREAD3: the High Alert / Ambushing / in-Stealth lines, STEALTH_SIDE_LINES)
-        side_texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        side_entries = build.call("sourceLines")["lines"]
+        side_texts = [e["text"] for e in side_entries]
     except Exception:  # noqa: BLE001
-        side_texts = []
-    side_mods, side_notes = stealth_side_lines(side_texts, stealth_side_shares(1 / cycle, speed, uses), name)
+        side_entries, side_texts = [], []
+    from builder.search import parse4_lines  # (PARSE4: the dagger's "with this weapon" Ambush lines, by the hand)
+
+    try:
+        side_hands = build.call("stats", fields=parse4_lines.HAND_FIELDS)
+    except Exception:  # noqa: BLE001
+        side_hands = {}
+    side_weights = parse4_lines.hand_weights(side_entries, side_hands)
+    side_shares = stealth_side_shares(1 / cycle, speed, uses)
+    build.ambush_side = {"share": side_shares["ambush"], "weights": side_weights}
+    side_mods, side_notes = stealth_side_lines(side_texts, side_shares, name, side_weights)
     side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
@@ -615,6 +654,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f}
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
+    # (PARSE5, AUDIT97 A67-332, the manager 16 Dec 05:43) parse-3's Ambush Corrupted Blood model removed: mech-r1's
+    # mechr1.ambush_corrupted_blood (18b3ca596, the one Corrupted Blood pool) reads the line; a second copy doubled it
     bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume, **kw)
     lived = shades_alive(cycle, limit=limit, seconds=shade_seconds) if melee and baited > 0 else shades
     living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume, **kw)

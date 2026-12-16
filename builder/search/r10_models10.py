@@ -1053,7 +1053,13 @@ def low_charge_rate(base: float, per_use: float, extra: float, below: float) -> 
 # Fragmentation Rounds, Shockburst Shards and Incendiary Shot are NOT typed Fragment. PoB 0.23.1 knows "Ice Fragments"
 # (EscapeShot / Shred / Ice-Tipped Arrows / Fragments of the Past / Freezing Salvo children: their rows read PoB's own
 # TotalDPS) and "Haemocrystals" (scored 0 by PoB, by models.haemocrystals_model instead); Bloodmoon Crystals and Flesh
-# Chunks aren't in PoB's skill data (no row: their lines move nothing, an UNDERCOUNT for builds using them, said).
+# Chunks aren't in PoB 0.23.1's skill data. (PARSE8, 16 Dec, on the 1.0 overlay game-27404403: both have rows now.
+# "Flesh Chunks" is three skills of one name, all typed Fragment with a 1.5 s fuse (base_skill_detonation_time 1500):
+# TriggeredSupportGougePlayer (the Gouge support: "carve Flesh Chunks from targets when inflicting Bleeding"),
+# TriggeredSupportDismemberPlayer (Dismember I / II: from targets they Dismember) and TriggeredFleshChunksOnKillPlayer
+# (attack_trigger_on_kill_%), so the lines are tagged to it like Ice Fragments (real PoB POE2T29771). "Bloodmoon
+# Crystals" (Shattered Moon) has a row but PoB maps no damage to it: parse7_lines.blood_moon_model scores it and reads
+# these lines itself (fragment_sums / fragment_area_inc with its 1.5 s fuse), so it isn't tagged here: no double read.)
 # PoB has no Fragment skill type or "Fragment Skills" text (checked: ModParser.lua, no "fragment"), so each line is
 # written as a PoB modifier tagged to each Fragment skill NAME (models.raw_mod's SkillName tag; "Ice Fragments" is a
 # hidden skill, so PoB's "<skill> has" text form can't name it). Stats (1.0 PassiveSkills; Mods JewelFragmentDamage):
@@ -1070,9 +1076,10 @@ def low_charge_rate(base: float, per_use: float, extra: float, below: float) -> 
 #     only, the text's reading (Haemocrystals too) a row (the two sources disagree; both written);
 #   fragment_skills_fire_X_additional_projectiles (Avalanche 1), ..._if_no_fragments_triggered_recently (Hoarfrost 3):
 #     "only one of them can damage a single enemy" (the Fragment popup): +0 on a single boss (said; adds only).
-FRAGMENT_SKILLS = ("Ice Fragments", "Haemocrystals")  # (the PoB-known Fragment skill names; the comment above)
-FRAGMENT_SKILLS_NO_POB = ("Bloodmoon Crystals", "Flesh Chunks")
-FRAGMENT_FUSE_S = {"Ice Fragments": 2.5, "Haemocrystals": 1.5}  # (1.0 GrantedEffectStatSets base_skill_detonation_time)
+FRAGMENT_SKILLS = ("Ice Fragments", "Haemocrystals", "Flesh Chunks")  # (the PoB-known Fragment skill names; above)
+FRAGMENT_SKILLS_OWN_MODEL = ("Bloodmoon Crystals",)  # (PoB row without damage: parse7_lines.blood_moon_model reads them)
+FRAGMENT_FUSE_S = {"Ice Fragments": 2.5, "Haemocrystals": 1.5, "Flesh Chunks": 1.5,
+                   "Bloodmoon Crystals": 1.5}  # (1.0 GrantedEffectStatSets base_skill_detonation_time)
 FRAG_DAMAGE = re.compile(r"^Fragment Skills deal (\d+(?:\.\d+)?)% (increased|reduced) Damage$", re.I)
 FRAG_AREA = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Area of Effect$", re.I)
 FRAG_FREEZE = re.compile(r"^Fragment Skills have (\d+(?:\.\d+)?)% (increased|reduced) Freeze Buildup$", re.I)
@@ -1154,7 +1161,8 @@ def fragment_mods(lines: Iterable[str], skills: Iterable[Any] = ()) -> tuple[lis
     note = {"label": "Fragment Skills (1.0 tree / jewel lines)*", "value": "; ".join(p for p in parts if p),
             "confidence": "MEDIUM",
             "basis": (f"PoB modifiers tagged to {' and '.join(FRAGMENT_SKILLS)} (the Fragment skills PoB knows; "
-                      f"{', '.join(FRAGMENT_SKILLS_NO_POB)} aren't in PoB: unscored). "
+                      f"{', '.join(FRAGMENT_SKILLS_OWN_MODEL)}: PoB scores no damage, its own model reads these "
+                      "lines). "
                       + (f"This build's Fragment rows: {', '.join(have)}. " if have else
                          "No Fragment skill among this build's active skills: these lines move nothing here. ")
                       + "Haemocrystals reads them in its own model. " + " | ".join(rows)

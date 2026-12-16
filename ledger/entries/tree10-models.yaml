@@ -390,8 +390,10 @@
     Fragment in 1.0) and "Haemocrystals" (its own model, haemocrystals_crystals, adds the Damage and Area lines). The
     Fragment skills are the ActiveSkills typed Fragment (checked: recheck_lookup.py type Fragment, 1.0 snapshot: Ice
     Fragments x9, Haemocrystals, Bloodmoon Crystals, Flesh Chunks x4; Fragmentation Rounds / Shockburst Shards /
-    Incendiary Shot are not); Bloodmoon Crystals and Flesh Chunks aren't in PoB 0.23.1's skill data (no row: an
-    UNDERCOUNT for builds using them, said). Detonation Time: Fragment skills are Triggered, their rate is the
+    Incendiary Shot are not); Bloodmoon Crystals and Flesh Chunks aren't in PoB 0.23.1's skill data. On the 1.0
+    overlay (PARSE8, 16 Dec) both have rows: "Flesh Chunks" (Gouge, Dismember I / II, on kill; a 1.5 s fuse) is tagged
+    like Ice Fragments (real PoB POE2T29771: Gouge's Flesh Chunks 14.47 -> 21.70 DPS at +50% Damage); Bloodmoon Crystals
+    has no damage in PoB, and parse7_lines.blood_moon_model reads the lines itself. Detonation Time: Fragment skills are Triggered, their rate is the
     trigger's, so the fuse only delays damage (0 DPS) except through the per-second Area line.
   sources: ["data/snapshot-27312575/tables KeywordPopups (Fragment), ActiveSkills, PassiveSkills, Mods (JewelFragmentDamage)",
             "builder/search/r10_models10.py (fragment_mods, fragment_sums)", "builder/search/assumptions.py (haemocrystals_crystals)"]

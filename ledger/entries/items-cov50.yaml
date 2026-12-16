@@ -105,7 +105,7 @@
   title: 'The Genesis Tree belts, "N% increased <E> Damage if you''ve collected a <E> Infusion in the last N seconds" (assumptions.INFUSION_COLLECTED_DAMAGE)'
   kind: pob_gap
   model: infusions
-  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% increased (Fire|Cold|Lightning) Damage if you''ve collected an? (Fire|Cold|Lightning) Infusion in the last (\d+(?:\.\d+)?) seconds$'
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% increased (Fire|Cold|Lightning) Damage if you''ve collected an? (Fire|Cold|Lightning) Infusion in the (?:last|past) (\d+(?:\.\d+)?) seconds$'
   replace: []
   confidence: theory
   notes: >-

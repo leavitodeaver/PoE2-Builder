@@ -1,0 +1,167 @@
+# PARSE5 (16 Dec 2026): 1.0 item lines PoB can't read (builder/search/parse5_lines.py), and two whose mechanic does
+# nothing against the lone boss.
+
+- id: parse5-model-divine-strikes-armour-broken
+  title: '"You have Divine Strikes while your Armour is Fully Broken" (Pledge of Absolution; parse5_lines.divine_strikes_model)'
+  kind: pob_gap
+  model: divine_strikes
+  match: '^You have Divine Strikes while your Armour is Fully Broken$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 UniqueDivineStrikesWhileArmourFullyBroken1. Divine Strikes (KeywordPopups DivineStrikes, 1.0; poe2db
+    Divine_Strikes the same, read 16 Dec 2026): Strikes deal Splash Damage converted to Lightning (other enemies only:
+    KeywordPopups MeleeSplash, poe2db Splash_Damage) and gain 15% of Damage as extra Lightning: on the boss, the main
+    Strike's DamageGainAsLightning 15 x the share of the fight your own Armour is Fully Broken. That share is the
+    build's own: your Armour Broken by "Break your Armour equal to N% of Physical Damage you deal with Hits" (the main
+    skill's Physical hit damage a second) and "Hits against you Break Armour equal to N% of Physical Damage" (the boss's
+    landed hits x their Physical part: boss_hits.gain_hits for Divine Strikes, a gain; A67-357: the Armour cut, a cost,
+    at the defence cadence, parse5_lines.cost_hits), x "Armour Break taken" lines, then Fully Broken 4 s (players,
+    KeywordPopups ArmourBreak; A67-343: your Armour Break Duration lines only as an UNVERIFIED variant in the note). "Your Armour cannot be
+    Broken": 0. MEDIUM: a partial Break taken not to fade; other Strike skills not counted.
+  sources: ["builder/search/parse5_lines.py", "https://poe2db.tw/us/Divine_Strikes"]
+  test_in_game: "With Pledge of Absolution, Strikes show extra Lightning damage while the Armour bar is empty."
+  status: proposed
+
+- id: parse5-model-minion-all-damage-freeze
+  title: '"All Damage dealt by Minions Contributes to Freeze Buildup" (Death''s Hand; parse5_lines.minion_freeze_mods)'
+  kind: pob_gap
+  model: minion_freeze
+  match: '^All Damage dealt by Minions Contributes to Freeze Buildup$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 UniqueAllMinionDamageCanFreeze1. Given to PoB as its own "all your damage can freeze" flags (ModParser 3897:
+    Physical / Lightning / Fire / ChaosCanFreeze) on the minions (MinionModifier), so each part of a minion's hit builds
+    Freeze; the boss's Frozen share comes from the build's Freeze models reading the minions' buildup.
+  sources: ["builder/search/parse5_lines.py", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3897"]
+  test_in_game: "Death's Hand's minions build the boss's Freeze bar with Physical hits."
+  status: proposed
+
+- id: no-effect-reapers-touch-gain
+  title: '"Gain N Reaper''s Touch when you Hit a Rare or Unique Enemy with Unarmed Attacks" / "... per Power of slain Rare or Unique Enemies" (nothing on the lone boss)'
+  kind: pob_gap
+  match: '^Gain (?:\d+|\(\d+-\d+\)) Reaper''s Touch (?:when you Hit a Rare or Unique Enemy with Unarmed Attacks|per Power of slain Rare or Unique Enemies)$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    Reaper's Touch is spent only on Hits against Normal or Magic targets, to Cull them (checked: KeywordPopups
+    ReapersTouch, game 27404403: "You lose 1 Reaper's Touch if able when Hitting a Normal or Magic target to give that Hit
+    Culling Strike ..."; every Stats id holding "reaper": the gain stats and Reaper minion stats, none scaling damage per
+    Reaper's Touch held; second source poe2db Reapers_Touch, read 16 Dec 2026: the same rule). The tool scores a lone
+    Unique boss, so the gain moves nothing there. The Assassin notable of the same name's own "15% more Damage against Rare
+    and Unique enemies" is a passive line, not this item line.
+  sources: ["data/game-27404403/tables/KeywordPopups.json (ReapersTouch)", "https://poe2db.tw/us/Reapers_Touch"]
+  test_in_game: "Not needed for the calculated numbers (a mapping Cull only)."
+  status: proposed
+
+- id: no-effect-reckoning-when-hit
+  title: '"Gain 1 Reckoning when Hit by an Enemy" (1.0 mace implicit; nothing on the lone boss)'
+  kind: pob_gap
+  match: '^Gain (?:\d+|\(\d+-\d+\)) Reckoning when Hit by an Enemy$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    MaceImplicitReckoning1. Reckoning grants Strikes Splash Damage with 20% more area a stack, lost on using a Strike
+    (checked: KeywordPopups Reckoning, game 27404403; poe2db Reckoning, read 16 Dec 2026, the same). Splash Damage is "an
+    additional Hit to other enemies around the one hit by the Strike" (KeywordPopups MeleeSplash; poe2db Splash_Damage):
+    it adds no Hit to the boss itself, so on a lone boss the line moves nothing. Stats ids holding "reckoning": the gain
+    stat, a granted Reckoning skill (local_display_grants_level_X_reckoning, a different skill, not this line) and
+    unused Reckoning damage / cooldown stats with no Mods row.
+  sources: ["data/game-27404403/tables/KeywordPopups.json (Reckoning, MeleeSplash)", "https://poe2db.tw/us/Reckoning",
+            "https://poe2db.tw/us/Splash_Damage"]
+  test_in_game: "Not needed for the calculated numbers (Splash on other enemies only)."
+  status: proposed
+
+- id: parse5-model-self-armour-break
+  title: 'Your own Armour Broken by "Break your Armour equal to N% of Physical Damage you deal with Hits" / "Hits against you Break Armour equal to N% of Physical Damage" (Pledge of Absolution; parse5_lines.self_armour_model)'
+  kind: pob_gap
+  model: self_armour_break
+  match: '^(?:Break your Armour equal to \d+(?:\.\d+)?% of Physical Damage you deal with Hits|Hits against you Break Armour equal to \d+(?:\.\d+)?% of Physical Damage)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 armour_break_physical_damage_%_dealt_as_armour_break_to_self and
+    hits_against_self_have_armour_break_physical_damage_%_dealt_as_armour_break (Pledge of Absolution). PoB doesn't
+    read them (not in its ModCache) and keeps your Armour whole: an OVERCOUNT of defence. Your Armour is 0 while Fully
+    Broken (KeywordPopups ArmourBreak), for the share of the fight parse5_lines.own_break reads from the build's own
+    Breaks (the same share Divine Strikes uses), given to PoB as your Armour MORE -share. "Your Armour cannot be
+    Broken": 0. MEDIUM: the partial Break while it builds not counted (the higher Armour; whether a player's partial
+    Break fades is UNVERIFIED); the mean Armour, not the mean reduction (a slight overcount of defence kept).
+  sources: ["builder/search/parse5_lines.py", "builder/search/assumptions.py (models: the PARSE5 Divine Strikes block)"]
+  test_in_game: "With Pledge of Absolution, the Armour bar empties and the Armour shown in the character panel reads 0 while Fully Broken."
+  status: proposed
+
+- id: parse5-model-sand-disk-frozen
+  title: '"Your Sand Disks deal N% more Damage against Frozen enemies" (1.0 sword implicit; parse5_lines.sand_disk_frozen_model)'
+  kind: pob_gap
+  model: sand_disk_frozen
+  match: '^Your Sand Disks deal \d+(?:\.\d+)?% more Damage against Frozen enemies$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 AgnarVerisiumImplicitSandDiskAgainstFrozen1 (25-35)%. PoB doesn't read it. Given to PoB as "1% more Damage" x N x
+    the boss's Frozen share (the build's own Freeze, models.ailment_up_of) on the skills' "Sand Disks" stat sets only
+    (models.line sets; A67-352: every set flagged is_sand_disk_stat_set, four labels: "Sand Disks" Blade Plunge, Sand
+    Scour, Perforate, Gladiator's Prowess; "Sand Disk" Sandblast, Sword Slash; "Sand of the Dunes"; "Sand-Enhanced"
+    Cyclone, Arctic Cyclone). No Freeze: 0. MEDIUM: the fight's Frozen share,
+    not the Sand Disk hits' own timing. On parse-3 no Sand Disks set is scored (POE2T29739: Perforate scores Drill,
+    Blade Plunge Blood Ground); mech-r1 3b124ddfe / b264944af score the stance variant sets (MECHR2 owns them), where
+    this line applies.
+  sources: ["builder/search/parse5_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua (AgnarVerisiumImplicitSandDiskAgainstFrozen1)"]
+  test_in_game: "Sand Disks hit a Frozen boss for N% more than an un-Frozen one."
+  status: proposed
+
+- id: parse5-model-unholy-on-revive
+  title: 'Unholy Might when your Minions Revive (you, or the reviving minion; parse5_lines.unholy_on_revive_model)'
+  kind: pob_gap
+  model: unholy_on_revive
+  match: '^(?:Gain Unholy Might for \d+(?:\.\d+)? seconds when your Minions Revive|Your Minions Gain Unholy Might for \d+(?:\.\d+)? seconds when they Revive)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 UniqueGainUnholyMightWhenYourMinionsRevive1 / UniqueMinionsGainUnholyMightOnRevive1; PoB reads neither. A minion
+    Revives only after it is Killed: the rate is the build's own minion deaths (models.minion_deaths, capped by the
+    revive timer), none: 0. Unholy Might = 30% of Damage as extra Chaos (KeywordPopups UnholyMight), given as
+    DamageGainAsChaos BASE 30 x the uptime (you: min(1, Revives a second x N s); a minion: N s of its time alive between
+    deaths). MEDIUM-LOW: Revives spread evenly; increased Unholy Might magnitude not applied to this part. A67-351: one
+    buff, so each line adds only the time no other source covers (x (1 - the existing share)): a line PoB itself reads
+    as a grant (You have / no Energy Shield / on Block / during Flask / Necromantic Conduit / Minions have) is read as on
+    all fight (LOW: adds nothing), Kurgal's Leash's boxes at their resolver share (build.unholy_might_boxes).
+  sources: ["builder/search/parse5_lines.py", "builder/search/models.py (minion_deaths, revive_seconds)"]
+  test_in_game: "After a minion Revives, the Unholy Might buff shows for N seconds."
+  status: proposed
+
+- id: parse5-model-daresso-dance
+  title: 'Daresso''s Dance (Daresso''s Defiance: gained per Frenzy Charge consumed, lost per damaging hit; parse5_lines.daresso_model)'
+  kind: pob_gap
+  model: daresso_dance
+  match: '^(?:Gain \d+ Daresso''s Dance whenever you Consume a Frenzy Charge|Lose \d+ Daresso''s Dance when you take damage from a Hit)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 Daresso's Defiance. No reader before (checked: git grep -i "daresso|dance" over parse-3 and the open lane tips
+    mech-r1 / gem-10 / items-17 / pbexport-8 / roles-1 / origin/main; POE2T29746's no-model screen moved nothing).
+    KeywordPopups DaressosDance: up to 10, each 2% increased Skill Speed and Deflection Rating equal to 10% of Evasion,
+    infinite duration. Mean stacks = the steady state of +1 per Frenzy Charge consumed (build.charge_flow) and -1 per
+    damaging boss hit (A67-355: at the defence cadence, parse5_lines.cost_hits, not the benefit pace), capped at 10; no Frenzy consumed: 0. MEDIUM: the build-up not counted.
+  sources: ["builder/search/parse5_lines.py", "data/game-27404403/tables/KeywordPopups.json (DaressosDance)"]
+  test_in_game: "Consuming Frenzy Charges stacks Daresso's Dance; each hit taken removes one."
+  status: proposed
+
+- id: parse5-model-leviathan-scales
+  title: 'Leviathan Scales (The Leviathan: timed and per Endurance Charge consumed, lost per Stun; parse5_lines.leviathan_model)'
+  kind: pob_gap
+  model: leviathan_scales
+  match: '^(?:Gain \d+ Leviathan Scales? every \d+(?:\.\d+)? seconds?|Gain \d+ Leviathan Scales? for each Endurance Charge you consume)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 The Leviathan. No reader before (checked: git grep -i "leviathan scale" over parse-3 and the open lane tips
+    mech-r1 / gem-10 / items-17 / pbexport-8 / roles-1 / origin/main; POE2T29746's screen). KeywordPopups
+    LeviathanScales: each 4% more Armour and +25% of Armour against Lightning, never expire, one lost per Stun, max 10.
+    Mean Scales = the steady state of the gains (the timed line, N per Endurance Charge consumed: build.charge_flow) and
+    the losses (Light Stuns on you: recovery._light_stuns_raised; Heavy Stuns not counted). MEDIUM.
+  sources: ["builder/search/parse5_lines.py", "data/game-27404403/tables/KeywordPopups.json (LeviathanScales)"]
+  test_in_game: "Wearing The Leviathan, Scales build every 4 s and one drops each time you are Stunned."
+  status: proposed
