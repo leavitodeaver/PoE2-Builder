@@ -19791,6 +19791,56 @@ def herald_of_blood_model(main: Skill | None, scored: str | None, sets: list[dic
                  f"with this fight's adds {kills * blast:,.0f}; without Blood Loss on them: 0.")}]
 
 
+
+# (PBEXPORT8, the manager 16 Dec 05:13 item 2; an OVERCOUNT ~x33 with a strong bow, wrong in kind) Herald of Chayula's
+# Explosion as the MAIN skill. 1.0 makes Herald of Chayula a gem (Gems.lua SkillGemHeraldOfChayula, Tier 4: anyone can
+# socket it). Its three sets: "Buff" and Dreamer's Wrath carry base_deal_no_damage (never a set choice: gems.active_options),
+# so the Explosion set (HeraldOfChayulaExplosionPlayer) is the one a Herald main is scored on, and PoB scores it as a
+# weapon hit at the weapon's attack rate: probe POE2T29507 (1.0 overlay, Ranger 90, Herald main, boss config) Explosion
+# 2.56 DPS on a Normal Crude Bow, 84.9 on a rare one (60-110 added, 150% increased Physical), Speed 1.2 both (x33 the
+# weapon's damage). The game: the Explosion "deals 1 Chaos damage per Decay consumed" (its stat
+# skill_deal_X_chaos_damage_per_decay_consumed 1; "explosions of Chaos damage which are not based on your weapon",
+# ActiveSkills / the overlay's description), set off by an Attack Killing Blow (none on a lone boss) or Dreamer's Wrath
+# (HeraldOfChayulaActivePlayer, a pressed 0.5 s action: "Consume Decay to cause an explosion on a living target").
+# So the Explosion's DPS is the Decay the boss gets a second from the build's own sources, consumed once each
+# (preview.soul.decay_sources, the Acolyte node's Dreamer's Wrath reading in preview/new_nodes.py: WRATH_PER_DECAY 1 a
+# Decay), through the boss's Chaos resistance; PoB's set is scaled to it, held at AILMENT_FLOOR without a source (a
+# DPS line, as Herald of Blood's). Not counted: Attack / Chaos modifiers on the explosion (base only, an UNDERCOUNT, as
+# the preview's), the presses' time (few, each consuming the pool: LOW). Full DPS never counts the Herald group
+# (POE2T29506: SkillDPS holds only the attack with it ticked or not), so a Herald beside another main is untouched.
+HERALD_OF_CHAYULA = "Herald of Chayula"
+HERALD_CHAYULA_ENTRY = "model-pbexport8-herald-of-chayula-explosion"
+HERALD_CHAYULA_PER_DECAY = 1.0  # skill_deal_X_chaos_damage_per_decay_consumed (HeraldOfChayulaExplosionPlayer, 1.0)
+
+
+def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[dict], decay: float, how: str,
+                            chaos_resist: float = 0.0,
+                            forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): a Herald of Chayula main's Explosion set scaled from PoB's weapon hit to the Decay it consumes
+    (see above): `decay` the build's Decay a second on the boss (its sources x their share), `how` their words."""
+    if (main is None or main.name != HERALD_OF_CHAYULA or scored != "Explosion" or HERALD_CHAYULA_ENTRY in forbidden
+            or not rules10.on()):
+        return [], []
+    pob = set_dps_unscaled(sets).get(scored, 0.0)
+    if pob <= 0:
+        return [], []
+    real = max(number(decay), 0.0) * HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
+    factor = max(real / pob, AILMENT_FLOOR)
+    floor = real <= 0
+    mods = [raw_mod("DPS", "MORE", 100 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
+    return mods, [{
+        "label": f"{main.name}: the Explosion consumes Decay, not weapon damage*", "value": f"x{factor:.4f}",
+        "confidence": "LOW", "entry": HERALD_CHAYULA_ENTRY,
+        "basis": (f"PoB scores the Explosion as a weapon hit, nonstop: {pob:,.1f} DPS (POE2T29507: x33 from a Normal to "
+                  f"a strong bow). The game: {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay consumed, not based on the "
+                  f"weapon, set off by Dreamer's Wrath presses (0.5 s; their time not charged, LOW) or an Attack Killing "
+                  f"Blow (none on a lone boss): {how}; through the boss's {number(chaos_resist):g}% Chaos resistance: "
+                  f"{real:,.1f} DPS" + ("; no Decay source on the boss: held at 1%" if floor else "")
+                  + ". Attack / Chaos modifiers on the explosion not read (an UNDERCOUNT)"),
+        "play": (f"Herald of Chayula explodes only on Decay: put Decay on the boss (your other attacks' hits with the "
+                 f"Herald up, Contagion, Profane Ritual, Essence Drain) and press Dreamer's Wrath to consume it: with "
+                 f"this build's {real:,.0f} DPS; without Decay: 0.")}]
+
 # Herald of Thunder's bolts (GEM23; an UNDERCOUNT: probe POE2T3534, PoB scores its Bolt set Speed 0, TotalDPS 0, and a
 # Lightning Arrow build's FullDPS is 63.24 with or without it). The game (26650308): ActiveSkills herald_of_thunder
 # "While active, killing [Shock|Shocked] enemies with a non-[Herald] [Attack] [Hit] will cause subsequent [Attack]

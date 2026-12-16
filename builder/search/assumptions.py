@@ -13184,6 +13184,21 @@ class Assumptions:
             hb_mods, hb_notes = models.herald_of_blood_model(main, main.stat_set, sets, kills, kills_how, forbidden)
             hand_mods, hand_notes = hand_mods + hb_mods, hand_notes + hb_notes
             hit_cut(build, hb_mods, main.name)  # (GEM33: an explosion a kill)
+        if main is not None and group and main.name == models.HERALD_OF_CHAYULA and rules10.on():  # (PBEXPORT8)
+            from builder.preview.soul import decay_sources as hc_decay_sources
+
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            try:
+                hc_sources, hc_how = hc_decay_sources(build)
+            except Exception:  # noqa: BLE001 (no source read: none, said)
+                hc_sources, hc_how = [], ["the build's Decay sources couldn't be read"]
+            hc_decay = sum(models.number(r) * min(max(models.number(u), 0.0), 1.0) for _n, r, u in hc_sources)
+            hc_resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
+            hc_mods, hc_notes = models.herald_of_chayula_model(
+                main, main.stat_set, sets, hc_decay, "; ".join(hc_how) or "no Decay source in the build", hc_resist,
+                forbidden)
+            hand_mods, hand_notes = hand_mods + hc_mods, hand_notes + hc_notes
+            hit_cut(build, hc_mods, main.name)
         mix = next((n for n in hand_notes if n.get("set_shares")), None) if main is not None and group else None
         if mix is not None:  # (GEM22: one Ignite / Bleed counts, the strongest, at its own set's uptime)
             got = build.call("stats", fields=["IgniteDPS", "BleedDPS", "Speed"])
