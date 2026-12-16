@@ -489,4 +489,19 @@ def sided_best(name: str, raw: str, score) -> tuple[int, ...] | None:
         return None
     singles = sides[0] + sides[1]
     scored = dict(zip(singles, score([compact(raw, (i,)) for i in singles])))
-    return tuple(i for ids, want in zip(sides, spec) for i in sorted(ids, key=lambda i: -scored[i])[:want])
+    # (ITEMS21, AUDIT99 A67-383, an OVERCOUNT) one line per stat across the sides: Cooldown Recovery and Skill Effect
+    # Duration are both a prefix and a suffix, each pair ONE ModFamily (checked: RESEARCH116 E3 over all 73
+    # UniqueHeartPrefix* / UniqueHeartSuffix* Mods, 27404403; 10 live listings, none with both), and the game never puts
+    # two mods of one family on an item. Best single first, each side up to its count, a wording already taken skipped.
+    taken: dict[int, list[int]] = {0: [], 1: []}
+    words: set[str] = set()
+    for i in sorted(singles, key=lambda i: -scored[i]):
+        side = 0 if i in sides[0] else 1
+        mine = _words(variants.lines[i - 1])
+        if len(taken[side]) >= spec[side] or mine & words:
+            continue
+        taken[side].append(i)
+        words |= mine
+    if any(len(taken[s]) < spec[s] for s in (0, 1)):
+        return None
+    return tuple(taken[0] + taken[1])

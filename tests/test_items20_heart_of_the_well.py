@@ -46,7 +46,9 @@ def test_the_best_two_of_each_side(rules10, monkeypatch):
     assert [n.split()[0] for n in names] == ["Prefix", "Prefix", "Suffix", "Suffix"] and len(set(choice)) == 4
     assert "Prefix Attack Speed Percent If Rare Or Unique Enemy Nearby" in names
     assert "Suffix Increased Attack Speed" in names
-    assert any("Cooldown Recovery" in n for n in names[:2]) and any("Cooldown Recovery" in n for n in names[2:])
+    # (ITEMS21, AUDIT99 A67-383) Cooldown Recovery is on both sides but ONE ModFamily: taken once, on the side its
+    # best single falls (the prefix: singles are scored prefixes first, ties keep that order)
+    assert sum("Cooldown Recovery" in n for n in names) == 1 and "Cooldown Recovery" in " ".join(names[:2])
     assert sided_best("Some Jewel", raw, worth) is None
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert sided_best(HEART, raw, worth) is None

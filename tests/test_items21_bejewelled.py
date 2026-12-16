@@ -105,3 +105,25 @@ def test_a_dropped_montante_is_the_area_one_not_bejewelled(monkeypatch):
     other = {"name": "Montante", "implicit": "Bejewelled"}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert live_implicit_10(other) is other  # (0.5: as it is)
+
+
+def test_heart_of_the_well_takes_one_line_per_stat_across_sides(monkeypatch):
+    """(AUDIT99 A67-383; RESEARCH116 E3) Cooldown Recovery and Skill Effect Duration are each a prefix AND a suffix of
+    one ModFamily: never both on one Heart, however well both score."""
+    from builder.search import items10
+    from builder.search.pool_uniques import HEART, sided_best
+    from builder.search.radius import variants_of
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.delenv("POE2_POOL_UNIQUES", raising=False)
+    u = next(u for u in GameData().uniques if u["name"] == HEART)
+    raw = (items10.unique_10(u) or u)["raw"]
+    v = variants_of(raw)
+
+    def worth(raws):  # only the two shared stats pay: both sides would take them without the rule
+        return [5.0 if "Cooldown Recovery" in r else 4.0 if "Skill Effect Duration" in r else 0.0 for r in raws]
+
+    names = [v.names[i - 1] for i in sided_best(HEART, raw, worth)]
+    assert [n.split()[0] for n in names] == ["Prefix", "Prefix", "Suffix", "Suffix"]
+    assert sum("Cooldown Recovery" in n for n in names) == 1
+    assert sum("Skill Effect Duration" in n for n in names) == 1

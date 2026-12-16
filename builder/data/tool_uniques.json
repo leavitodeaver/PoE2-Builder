@@ -1936,7 +1936,7 @@
     "poe2db https://poe2db.tw/us/Fidelio (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
-    "PoB 0.5 reads the defence and attribute lines; the Stealth / Surprise / Curtain Call lines it doesn't read (1.0 keywords: not counted, named).",
+    "PoB 0.5 reads the defence and attribute lines, not the Stealth / Surprise / Curtain Call lines; the tool reads Curtain Call as a Stealth source (mech-r1 18ee00b6a, MECHR3: one entry and a Shade per Mark Activation; ambush_model). This note said 'not counted' before it (ITEMS21, 16 Dec: the manager 09:33 via MECHR3)",
     "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules).",
     "A 'Grants Skill' line names a 1.0 skill with no data yet (no gem row in PoB 0.5 or the tool's gems): it grants nothing in the search, an UNDERCOUNT named here."
    ]
