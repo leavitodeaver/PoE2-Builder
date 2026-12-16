@@ -12471,11 +12471,14 @@ class Assumptions:
             mr1sv_sand, mr1sv_blood, mr1sv_show = r10_models10.stance_entries(mr1sv_st)
             mr1sv_r2, _, mr1sv_bhow = mechr1.blood_soaked_share(line_texts, main.name, mr1sv_r,
                                                                 number(getattr(build, "blood_harvest", 0.0)))
-            mr1sv_shares = mechr1.stance_shares(mr1sv_r2, mr1sv_u, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r)
+            mr1sv_window = mechr1.CHANNEL_WINDOW.get(main.name)  # (Cyclone: a 6 s window a channel, time shares)
+            mr1sv_shares = (mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r)
+                            if mr1sv_window else
+                            mechr1.stance_shares(mr1sv_r2, mr1sv_u, mr1sv_blood, mr1sv_sand, mr1sv_r2 - mr1sv_r))
             mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
-                "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x))
+                "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window))
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)

@@ -210,3 +210,32 @@ def test_stance_variant_sets_reach_setrates_and_the_more_lands(engine, monkeypat
     print("Perforate", before, "->", after, "x", mods[0]["value"])
     assert after == pytest.approx(before * (1 + mods[0]["value"] / 100), rel=2e-2)
     build.call("setAssumptions", mods=base, fields=[])
+
+
+def test_cyclone_window_shares_reach_pob(engine, monkeypatch):
+    """(MECHR1, the manager 16 Dec 05:35) Cyclone under the 1.0 rules: setRates lists Cyclone / Blood-Enhanced /
+    Sand-Enhanced with speed and the ailment fields; one Blood Stance entry every 20 s (6 s of 20 enhanced) gives a time
+    share whose hit MORE lands on TotalDPS as computed."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    search = search_for(engine, "Cyclone")
+    build = search.build
+    group = build.main_group()
+    sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+    print("Cyclone sets", [(s.get("label"), s.get("TotalDPS"), s.get("BleedDPS"), s.get("Speed")) for s in sets])
+    labels = {s.get("label") for s in sets}
+    assert {"Cyclone", "Blood-Enhanced", "Sand-Enhanced"} <= labels
+    shares = mechr1.channel_shares(mechr1.CHANNEL_WINDOW["Cyclone"], blood=0.05, sand=0.0)
+    before = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    scored = min((s for s in sets if s.get("label") in ("Cyclone", "Blood-Enhanced", "Sand-Enhanced")),
+                 key=lambda s: abs(float(s.get("TotalDPS") or 0) - before)).get("label")  # (the set PoB scores now)
+    mods, notes = mechr1.stance_variant_model("Cyclone", scored, sets, shares, by_time=True)
+    print("scored", scored, notes)
+    more = next((m for m in mods if m.get("name") == "DPS"), None)
+    if more is None:
+        pytest.skip("no hit change on this build (the sets equal)")
+    base = search.assumptions.mods
+    build.call("setAssumptions", mods=base + mods, fields=[])
+    after = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    print("Cyclone", before, "->", after, "MORE", more["value"])
+    assert after == pytest.approx(before * (1 + more["value"] / 100), rel=2e-2)
+    build.call("setAssumptions", mods=base, fields=[])

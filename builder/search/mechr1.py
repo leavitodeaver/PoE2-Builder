@@ -520,45 +520,94 @@ def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float =
     return {"plain": 1 - r, "ready": r - b - s, "blood": b, "sand": s}
 
 
+# (MECHR1, the manager 16 Dec 05:35) Cyclone / Arctic Cyclone: "Using this Skill from Blood or Sand Stances causes blood
+# waves or sand disks to fly out for the first few seconds of Channelling": the 1.0 data's cyclone_empower_duration_ms
+# 6000 on CyclonePlayer / ArcticCyclonePlayer (export 27404403; read as that window, MEDIUM: no text gives the number;
+# whether Skill Effect Duration stretches it is UNVERIFIED, taken as fixed). One stance entry enhances at most 6 s of
+# channelling, so the enhanced share is of TIME, not of uses: Blood min(1, Blood entries a second x 6 s + Blood-Soaked's
+# share), Sand min(the rest, Sand entries a second x 6 s); the channel before the next entry is plain (the build's own
+# channel length: 1 / entries a second). Worldcutter has no window (its text: "creates Blood Ground or a damaging wall
+# of wind" per use: the per-use share stays).
+CYCLONE_WINDOW_S = 6.0  # cyclone_empower_duration_ms
+CHANNEL_WINDOW = {"Cyclone": CYCLONE_WINDOW_S, "Arctic Cyclone": CYCLONE_WINDOW_S}
+# (MECHR1, the manager 16 Dec 05:35) each kind of use weighed by its TOTAL damage: the hit (TotalDPS) and the ailments /
+# DoT the set's own calculation gives (BleedDPS, IgniteDPS, PoisonDPS, TotalDot: setRates), each per use (/ Speed). The
+# hits go on as PoB's DPS MORE (a repeat-style multiplier: it moves the ailments only partly, POE2T30104: CombinedDPS
+# +6.7% for +17% hits); the ailments as their own Damage MORE on damage over time (ModFlag.Dot, which PoB's ailment cfg
+# carries, CalcOffence 5212; a Hit-flag Damage MORE would not do: PoB builds ailments from the stored hit,
+# calcMinMaxUnmitigatedAilmentSourceDamage), each at its own ratio, up or down (MEDIUM-LOW: the DPS MORE's partial
+# ailment push counted on top, small). (POE2T30106: folding an ailment fall into the hit MORE clamped Perforate's hits to
+# -100%: replaced by this split.)
+AILMENT_FIELDS = ("BleedDPS", "IgniteDPS", "PoisonDPS", "TotalDot")
+
+
+def channel_shares(window: float, blood: float, sand: float, soaked: float = 0.0) -> dict[str, float]:
+    """{'plain', 'blood', 'sand'} shares of a channelled main skill's TIME enhanced (see above)."""
+    b = min(1.0, max(blood, 0.0) * window + max(soaked, 0.0))
+    s = min(1.0 - b, max(sand, 0.0) * window)
+    return {"plain": 1.0 - b - s, "blood": b, "sand": s}
+
+
 def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
-                         how: str = "") -> tuple[list[dict], list[dict]]:
-    """(MECHR1) The main skill's average over its uses by stance (see above), as DPS MORE against the scored set."""
+                         how: str = "", by_time: bool = False) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) The main skill's average over its uses (or, `by_time`, its channel time) by stance (see above): DPS
+    MORE for the hits, an added input for a rise in its ailments, against the scored set."""
+    from builder.search.models import added_input
+
     variants = STANCE_VARIANTS.get(main or "")
     if not rules10.on() or not variants:
         return [], []
-    rows: dict[str, tuple[float, float]] = {}
+    rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, use time)
     for s in sets or ():
-        label, total, speed = s.get("label"), float(s.get("TotalDPS") or 0), float(s.get("Speed") or 0)
+        label, speed = s.get("label"), float(s.get("Speed") or 0)
         if label and label not in rows and speed > 0:
-            rows[label] = (total / speed, 1 / speed)
+            ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS)
+            rows[label] = (float(s.get("TotalDPS") or 0) / speed, ail / speed, 1 / speed)
     base = scored if scored in rows else STANCE_BASE.get(main or "")
     if base not in rows or scored not in rows:
         return [], [{"label": f"{main}: its Ready / Blood / Sand Stance sets*", "value": "not counted",
                      "confidence": "theory", "entry": STANCE_VARIANT_ENTRY,
                      "basis": "PoB gives the scored set no speed or damage: its one set kept"}]
     plain = STANCE_BASE.get(main or "") if STANCE_BASE.get(main or "") in rows else base
-    damage = seconds = 0.0
+    hit = ail = seconds = 0.0
     parts = []
     for kind, w in shares.items():
         if w <= 0:
             continue
         use, adds = variants.get(kind, (None, ())) if kind != "plain" else (None, ())
         use = use if use in rows else plain
-        d = rows[use][0] + sum(rows[a][0] for a in adds if a in rows)
-        damage += w * d
-        seconds += w * rows[use][1]
-        parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {a}" for a in adds if a in rows) + f": {d:,.0f} a use)")
+        h = rows[use][0] + sum(rows[a][0] for a in adds if a in rows)
+        a_ = rows[use][1] + sum(rows[a][1] for a in adds if a in rows)
+        t = rows[use][2]
+        weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
+        hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
+        parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {x}" for x in adds if x in rows)
+                     + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
     if seconds <= 0:
         return [], []
-    average = damage / seconds
-    factor = average / (rows[scored][0] / rows[scored][1]) if rows[scored][0] > 0 else 1.0
-    if abs(factor - 1) < 1e-9:
+    s_hit, s_ail = rows[scored][0] / rows[scored][2], rows[scored][1] / rows[scored][2]
+    avg_hit, avg_ail = hit / seconds, ail / seconds
+    if s_hit <= 0:
         return [], []
-    return [raw_mod("DPS", "MORE", 100 * (factor - 1), main, tag=STANCE_VARIANT_ENTRY)], [{
-        "label": f"{main}: its uses by stance (Ready / Blood / Sand sets)*", "value": f"x{factor:.3f}",
+    more = 100 * (avg_hit / s_hit - 1)
+    mods: list[dict] = []
+    if abs(more) > 1e-9:
+        mods.append(raw_mod("DPS", "MORE", more, main, tag=STANCE_VARIANT_ENTRY))
+    if s_ail > 0 and abs(avg_ail / s_ail - 1) > 1e-9:
+        mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (avg_ail / s_ail - 1)), main, tag=STANCE_VARIANT_ENTRY,
+                            mod_flags=["Dot"]))
+    elif s_ail <= 0 < avg_ail:  # (the scored set has no ailment for a MORE to scale: the variants' as an added input)
+        mods.append(added_input("StanceVariantAilments", avg_ail))
+    if not mods:
+        return [], []
+    total, s_total = avg_hit + avg_ail, s_hit + s_ail
+    return mods, [{
+        "label": f"{main}: its uses by stance (Ready / Blood / Sand sets)*",
+        "value": f"x{total / s_total:.3f} total (hits x{avg_hit / s_hit:.3f})" if s_total > 0 else "-",
         "confidence": "LOW", "entry": STANCE_VARIANT_ENTRY,
-        "basis": (f"{'; '.join(parts)}: {average:,.0f} DPS against PoB's {scored} set alone "
-                  f"({rows[scored][0] / rows[scored][1]:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each "
-                  "variant read from the skill's text (STANCE_VARIANTS)"),
+        "basis": (f"{'; '.join(parts)}" + (" (shares of the channel's time)" if by_time else "")
+                  + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
+                  f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
+                  "from the skill's text (STANCE_VARIANTS)"),
         "play": (f"Enter Ready / Blood / Sand Stance before {main} as the shares say; with no stance entry every use is "
                  f"plain ({plain})")}]

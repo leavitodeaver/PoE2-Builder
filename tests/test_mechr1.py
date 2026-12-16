@@ -361,3 +361,46 @@ def test_stance_variant_model_weights_the_sets(monkeypatch):
     # no stance use: nothing changes; not a stance skill: nothing
     assert mechr1.stance_variant_model("Sword Slash", "Strike", sets, {"plain": 1.0}) == ([], [])
     assert mechr1.stance_variant_model("Spark", "Spark", sets, shares) == ([], [])
+
+
+def test_cyclone_window_limits_the_enhanced_time():
+    from builder.search import mechr1
+    # one Blood Stance entry every 20 s: 6 s of 20 enhanced
+    sh = mechr1.channel_shares(6.0, blood=0.05, sand=0.0)
+    assert abs(sh["blood"] - 0.3) < 1e-9 and abs(sh["plain"] - 0.7) < 1e-9
+    # entries every 4 s: the window covers all of it; Sand gets what's left
+    sh2 = mechr1.channel_shares(6.0, blood=0.25, sand=0.25)
+    assert sh2["blood"] == 1.0 and sh2["sand"] == 0.0
+    assert mechr1.CHANNEL_WINDOW["Cyclone"] == 6.0 and "Worldcutter" not in mechr1.CHANNEL_WINDOW
+
+
+def test_stance_variant_model_by_time_and_with_ailments(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # Cyclone by time: 30% of the channel Blood-Enhanced (150 DPS) vs plain 100: 115
+    sets = [{"label": "Cyclone", "TotalDPS": 100.0, "Speed": 5.0},
+            {"label": "Blood-Enhanced", "TotalDPS": 150.0, "Speed": 5.0}]
+    mods, _ = mechr1.stance_variant_model("Cyclone", "Cyclone", sets, {"plain": 0.7, "blood": 0.3}, by_time=True)
+    assert abs(mods[0]["value"] - 15.0) < 1e-3
+    # the search scored Blood-Enhanced on all of it: cut down to 115 / 150
+    mods2, _ = mechr1.stance_variant_model("Cyclone", "Blood-Enhanced", sets, {"plain": 0.7, "blood": 0.3}, by_time=True)
+    assert abs(mods2[0]["value"] - 100 * (115 / 150 - 1)) < 1e-2
+    # Perforate's Drill: fewer hits, more Bleeding: hit MORE down, the Bleed rise as a Dot-flag Damage MORE
+    psets = [{"label": "Strikes", "TotalDPS": 100.0, "BleedDPS": 10.0, "Speed": 1.0},
+             {"label": "Drill", "TotalDPS": 40.0, "BleedDPS": 110.0, "Speed": 1.0}]
+    pm, notes = mechr1.stance_variant_model("Perforate", "Strikes", psets, {"plain": 0.5, "ready": 0.5})
+    assert pm[0]["name"] == "DPS" and abs(pm[0]["value"] - (-30.0)) < 1e-3  # hits 70 vs 100
+    assert pm[1]["name"] == "Damage" and pm[1]["modFlags"] == ["Dot"] and abs(pm[1]["value"] - 500.0) < 1e-3  # 60 vs 10
+    assert "x1.182" in notes[0]["value"]  # total 130 vs 110
+    # a FALL in ailments: its own Dot MORE down, the hits untouched by it (POE2T30106: no fold into the hit MORE)
+    psets2 = [{"label": "Strikes", "TotalDPS": 100.0, "BleedDPS": 50.0, "Speed": 1.0},
+              {"label": "Drill", "TotalDPS": 120.0, "BleedDPS": 0.0, "Speed": 1.0}]
+    pm2, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets2, {"plain": 0.5, "ready": 0.5})
+    assert len(pm2) == 2 and abs(pm2[0]["value"] - 10.0) < 1e-3  # hits 110 vs 100
+    assert pm2[1]["modFlags"] == ["Dot"] and abs(pm2[1]["value"] - (-50.0)) < 1e-3  # Bleed 25 vs 50
+    # no ailment on the scored set: the variants' as an added input
+    psets3 = [{"label": "Strikes", "TotalDPS": 100.0, "Speed": 1.0},
+              {"label": "Drill", "TotalDPS": 100.0, "BleedDPS": 40.0, "Speed": 1.0}]
+    pm3, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets3, {"plain": 0.5, "ready": 0.5})
+    assert len(pm3) == 1 and pm3[0]["kind"] == "Derived" and abs(pm3[0]["value"] - 2000) <= 1

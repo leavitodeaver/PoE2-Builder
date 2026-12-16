@@ -282,5 +282,12 @@
     Sand Disks (buried.py's combo: a row), Perforate's plain three-step combo. No double count with buried.py (its
     disk_supply scores no damage; no caller outside it). The Sword Slash default attacks are named in no other part of
     the tool (they may never be a main skill: harmless).
+    (the manager 16 Dec 05:35) Cyclone / Arctic Cyclone: the enhanced share is of the channel's TIME, at most the 1.0
+    data's cyclone_empower_duration_ms 6000 (6 s) a stance entry: min(1, entries a second x 6 s) (mechr1.channel_shares;
+    MEDIUM for the number, Skill Effect Duration's effect on it UNVERIFIED); buried.py's 8 s (poe2db) set to 6.
+    Worldcutter: per use (no window in its text). Each kind of use weighed by its TOTAL damage: hit (TotalDPS) + its
+    set's BleedDPS / IgniteDPS / PoisonDPS / TotalDot; the hit part as DPS MORE, the ailment part as its own Damage MORE
+    on ModFlag.Dot (up or down; the added input AddedStanceVariantAilments only where the scored set has no ailment).
+    (POE2T30106: folding an ailment fall into the hit MORE clamped Perforate's hits to -100%: replaced by the split.)
   sources: ["builder/search/mechr1.py (STANCE_VARIANTS, stance_shares, stance_variant_model)", "builder/search/assumptions.py (after the combo-sequence block)"]
   status: proposed
