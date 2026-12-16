@@ -893,3 +893,53 @@ def test_gemr5_dazing_cry():
     how = " ".join(str(x) for x in got)
     # (0.1 Warcries a second x 4 s Dazed each = 40% of the fight; _box gives the share, and the note names it)
     assert "Dazing Cry" in how and "40%" in how
+
+
+# (R10 GEMR6) Vampiric Boost's own 30% more Physical / 30% Leech from the timer, flask and Vampirism sources
+def test_gemr6_vampiric_extra_math():
+    from builder.search import r10_gemr1 as g
+    more, leech, v, _ = g.vampiric_extra([(0.25, "a")], 0.0, False, 0.0)
+    assert v == pytest.approx(0.25) and more == pytest.approx(7.5) and leech == pytest.approx(7.5)
+    more, leech, v, _ = g.vampiric_extra([(0.25, "a"), (0.5, "b")], 0.0, False, 0.0)
+    assert v == pytest.approx(1 - 0.75 * 0.5)  # (a use boosted twice counts once)
+    # Feasting's Harvest 40% already boosted: total (1 + .3h)(1 + x) = 1 + .3V, Leech only for V - h
+    more, leech, v, _ = g.vampiric_extra([(0.5, "a")], 0.4, False, 0.0)
+    assert v == pytest.approx(1 - 0.6 * 0.5)
+    assert (1 + 0.3 * 0.4) * (1 + more / 100) == pytest.approx(1 + 0.3 * v)
+    assert leech == pytest.approx(30 * (v - 0.4))
+    # Master at Arms' Determination: its MORE already counted, not its Leech
+    more, leech, v, _ = g.vampiric_extra([(0.5, "a")], 0.0, False, 0.2)
+    assert (1 + 0.3 * 0.2) * (1 + more / 100) == pytest.approx(1 + 0.3 * v) and leech == pytest.approx(30 * v)
+    assert g.vampiric_extra([(0.5, "a")], 0.0, True, 0.0)[:2] == (0.0, 0.0)  # (Silas' Hunger boosts every use)
+    assert g.vampiric_extra([], 0.0, False, 0.0)[:2] == (0.0, 0.0)
+
+
+def test_gemr6_vampiric_extra_mods(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    ctx = SimpleNamespace(gems={"Ice Strike": {"skillTypes": ["Attack", "MeleeSingleTarget"]},
+                                "Boneshatter": {"skillTypes": ["Attack", "Melee", "Slam"]}})
+
+    def build(skill, gems=()):
+        group = {"skills": [{"name": skill}], "mainActiveSkill": 1, "gems": [{"name": skill}, *gems]}
+        return SimpleNamespace(ctx=ctx, main_group=lambda: group, blood_harvest=0.0)
+    sword = ["Your Strikes are Vampirically Boosted once every 6 seconds"]
+    strike = SimpleNamespace(name="Ice Strike")
+    mods, notes = g.vampiric_extra_mods(build("Ice Strike"), strike, {"Speed": 2.0}, sword)
+    s = 1 / 12
+    got = {(m["name"], m["type"]): m["value"] for m in mods}
+    assert got[("PhysicalDamage", "MORE")] == pytest.approx(30 * s, abs=1e-3)
+    assert got[("PhysicalDamageLifeLeech", "BASE")] == pytest.approx(30 * s, abs=1e-3)
+    assert "x1.025" in notes[0]["value"]
+    # the Vampirism support alone, and stacked with the implicit (independent timers)
+    mods, _ = g.vampiric_extra_mods(build("Ice Strike", [{"name": "Vampirism"}]), strike, {"Speed": 2.0}, [])
+    assert mods[0]["value"] == pytest.approx(30 * s, abs=1e-3)
+    mods, _ = g.vampiric_extra_mods(build("Ice Strike", [{"name": "Vampirism"}]), strike, {"Speed": 2.0}, sword)
+    assert mods[0]["value"] == pytest.approx(30 * (1 - (1 - s) ** 2), abs=1e-3)
+    assert g.vampiric_extra_mods(build("Boneshatter"), SimpleNamespace(name="Boneshatter"), {"Speed": 2.0},
+                                 sword) == ([], [])  # (not a Strike)
+    assert g.vampiric_extra_mods(build("Ice Strike"), strike, {"Speed": 2.0}, ["Holyflame? no"]) == ([], [])
+    # Silas' Hunger already boosts every use: a note, no mods
+    mods, notes = g.vampiric_extra_mods(build("Ice Strike", [{"name": "Silas' Hunger"}]), strike, {"Speed": 2.0}, sword)
+    assert mods == [] and "Silas" in notes[0]["basis"]
+    assert g.vampirism_share(build("Ice Strike", [{"name": "Vampirism"}]), "Ice Strike", 0.1)[0][0] == 1.0
+    assert g.vampirism_share(build("Ice Strike"), "Ice Strike", 1.0) == []

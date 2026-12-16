@@ -9280,6 +9280,9 @@ class Assumptions:
         from builder.search import r10_gemr1 as gemr5_shm  # (R10 GEMR5: Silas' Hunger's Vampiric Boost, after Feasting's)
         gemr5_sh_mods, gemr5_sh_notes = gemr5_shm.silas_hunger_mods(build)
         stat_mods, stat_notes = stat_mods + gemr5_sh_mods, stat_notes + gemr5_sh_notes
+        gemr6_vb_mods, gemr6_vb_notes = gemr5_shm.vampiric_extra_mods(  # (R10 GEMR6: the other Vampiric sources' own
+            build, main, stats, line_texts, forbidden)  # 30% / 30%, after Feasting's and Silas')
+        stat_mods, stat_notes = stat_mods + gemr6_vb_mods, stat_notes + gemr6_vb_notes
         stat_mods = stat_mods + models.cry_stage_floor(stat_mods, forbidden)  # (GEM17: PoB's stages box reads 10)
         stat_notes = stat_notes + sacrifice_life(build, found, main, stats)[1]  # (GEM30: Life Sacrificed on use)
         rep_mods, rep_notes = models.repeat_interval_model(found, main, stats, build.call("getConfig")["input"], forbidden)

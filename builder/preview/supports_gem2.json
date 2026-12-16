@@ -602,8 +602,8 @@
   {
    "line": 1155,
    "name": "Vampirism",
-   "status": "LABELLED 0",
-   "note": "poe2db: 'Supported Skills are Vampirically Boosted once every 6 seconds' (Strikes you use yourself). 'Vampiric Boost' has no published definition yet (its keyword popup isn't on poe2db): WAITS-1.0-DATA (KeywordPopups VampiricBoost; GrantedEffectStatSets SupportVampirism*). 0 with this note."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR6; builder/search/r10_gemr1.py vampirism_share / vampiric_extra_mods): 1.0 sup_dex.lua SupportVampirismPlayer (support_vampiric_strikes_empower_after_x_ms 6000, 'Supported Skills are Vampirically Boosted once every 6 seconds'; PoB maps nothing). KeywordPopups VampiricBoost (1.0): 30% more Physical damage and Leech 30% of Physical damage as Life. One Strike use every 6 s at the main's uses a second, combined with the build's other Vampiric sources (a use boosted once); it counts toward the Boosted share too. Real PoB POE2T31032 (Armour Breaker 0.72 uses/s): x1.069 Physical, 6.9% Leech; PoB alone moved nothing. (Was LABELLED 0.)"
   },
   {
    "line": 1157,

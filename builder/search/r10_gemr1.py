@@ -2042,3 +2042,140 @@ def darktongue(build, stats: dict) -> tuple[float, list[dict]]:
 DAZING_CRY = "Dazing Cry"
 DAZING_CRY_SECONDS = 4.0
 
+
+# Vampiric Boost's own effect from its timer / flask / support sources (R10 GEMR6, 16 Dec; GEMR5's FOR-the-MODEL note: an
+# UNDERCOUNT). KeywordPopups VampiricBoost (1.0): "Vampirically Boosted Skills deal 30% more Physical damage and Leech 30%
+# of Physical damage as Life" (r10_models10.VAMPIRIC_*). The sources (checked: every stat id and stat text holding
+# "vampiric" in the 1.0 overlay's StatDescriptions, 16 Dec: the sword implicit local_weapon_implicit_strikes_are_
+# vampirically_boosted_once_every_x_ms, ascendancy_master_at_arms_..._once_every_x_ms, assassin_coin_mod_..._every_6_sec,
+# next_strike_is_vampirically_boosted_after_using_life_flask (Vial of Tainted Blood), support_vampiric_strikes_empower_
+# after_x_ms (the Vampirism support: "Supported Skills are Vampirically Boosted once every 6 seconds"),
+# your_strikes_are_vampirically_boosted (Silas' Hunger) and Blood Harvest (Feasting Blade); sand_disks_are_vampiric is a
+# separate Vampiric Sand Disk with no Sand Disk model: not read, an UNDERCOUNT said; Vampiric Link / Shrine Buffs are other
+# mechanics). PoB maps none of them (checked: no "vampiric" in the vendored PoB's Modules or ModCache; no SkillStatMap
+# entry for the two support stats). Before this, the timer / flask lines counted only toward the Boosted share
+# (r10_models10.boosted_share) and the Vampirism support toward nothing (supports_gem2.json "LABELLED 0").
+# Model, a Strike main at u uses a second (PoB Speed):
+#   each "Your Strikes are Vampirically Boosted once every T seconds" line and the Vampirism support in the main group:
+#   min(1, 1 / (T u)) (boosted_share's reading; separate timers taken as independent, UNVERIFIED: one shared timer is
+#   the row in the note); Vial of Tainted Blood: min(1, Life Flask uses / u) (passive_models.flask_uses);
+#   O = 1 - prod(1 - s_i) (a use boosted twice counts once);
+#   already applied elsewhere: Feasting Blade's Harvest share h (its MORE and its Leech window), Silas' Hunger (1 - h:
+#   everything, so nothing is added here), and Master at Arms' Determination d = min(1, 1 / (6 u)) (maa_model: its MORE
+#   only, no Leech; its own line, if PoB lists it, is not counted again here);
+#   the total V = 1 - (1 - h)(1 - d)(1 - O); one MORE so (1 + .3h)(1 + .3d)(1 + x) = 1 + .3V (exact for the average) and
+#   Leech 30 (V - h) % of Physical as Life (PhysicalDamageLifeLeech BASE, vampiric_boost_mods' mod).
+VAMPIRISM = "Vampirism"
+VAMPIRISM_EVERY = 6.0  # (support_vampiric_strikes_empower_after_x_ms 6000)
+VAMPIRIC_TAG = "GEMR6VampiricBoost"
+VAMPIRIC_ENTRY = "model-gemr6-vampiric-boost"
+
+
+def vampirism_share(build, main_name: str | None, uses: float) -> list[tuple[float, str]]:
+    """[(share, how)] for the Vampirism support in the main group on a Strike main (r10_models10.main_boosted_share's
+    supports and vampiric_extra_mods), else []."""
+    if not rules10.on() or not main_name:
+        return []
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if not group or not any(g.get("name") == VAMPIRISM and g.get("enabled", True) for g in group.get("gems") or []):
+        return []
+    if not is_strike(build, main_name):
+        return []
+    u = max(number(uses), 0.0)
+    s = min(1.0, 1 / (VAMPIRISM_EVERY * u)) if u > 0 else 0.0
+    return [(s, f"Vampirism: once every {VAMPIRISM_EVERY:g} s at {u:.2f} Strikes/s: {s:.0%}")]
+
+
+def vampiric_extra(others: list[tuple[float, str]], harvest: float, silas: bool,
+                   determination: float) -> tuple[float, float, float, str]:
+    """(MORE %, Leech %, total share V, how) to add for the other Vampiric sources (see above)."""
+    from builder.search import r10_models10
+
+    shares = [min(max(number(s), 0.0), 1.0) for s, _ in others]
+    o = 1.0 - math.prod(1.0 - s for s in shares) if shares else 0.0
+    h = min(max(number(harvest), 0.0), 1.0)
+    d = min(max(number(determination), 0.0), 1.0)
+    how = "; ".join(t for _, t in others)
+    if silas or o <= 0:
+        return 0.0, 0.0, (1.0 if silas else 1 - (1 - h) * (1 - d)), how
+    v = 1.0 - (1 - h) * (1 - d) * (1 - o)
+    k = r10_models10.VAMPIRIC_MORE_PHYS / 100
+    more = ((1 + k * v) / ((1 + k * h) * (1 + k * d)) - 1) * 100
+    leech = r10_models10.VAMPIRIC_LEECH_PHYS * max(v - h, 0.0)
+    return more, leech, v, how
+
+
+def _maa_determination(build, uses: float) -> float:
+    """Master at Arms' Determination share as maa_model applies it (0 when it doesn't)."""
+    try:
+        from builder.preview import master_at_arms as maa
+
+        if not maa.is_master(build):
+            return 0.0
+        alloc = maa.allocation(build)
+        if not (alloc.get("manifold") and alloc.get("mastery") == "Determination"
+                and maa.mastery_applies("Determination", maa.held_weapons(build))):
+            return 0.0
+        u = max(number(uses), 0.0)
+        return min(1.0, 1 / (maa.VAMPIRIC_EVERY * u)) if u > 0 else 0.0
+    except Exception:  # (a stand-in build in a unit test)
+        return 0.0
+
+
+def vampiric_extra_mods(build, main, stats: dict, lines: list[str],
+                        forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Vampiric Boost's 30% more Physical / 30% Physical Leech from the timer, flask and Vampirism
+    sources on a Strike main (see above); after Feasting Blade's and Silas' Hunger's own."""
+    from builder.search import r10_models10
+    from builder.search.models import raw_mod
+
+    if not rules10.on() or main is None or VAMPIRIC_ENTRY in set(forbidden or ()):
+        return [], []
+    name = main.name
+    if not is_strike(build, name):
+        return [], []
+    u = max(number(stats.get("Speed")), 0.0)
+    d = _maa_determination(build, u)
+    others, maa_line_left = [], d > 0
+    for t in (x.strip() for x in lines if x):
+        m = r10_models10.BOOST_EVERY.match(t)
+        if m and m.group(1).lower().startswith("vampiric"):
+            every = float(m.group(2))
+            if maa_line_left and every == 6.0:  # (Determination's own line: maa_model already counts it)
+                maa_line_left = False
+                continue
+            s = min(1.0, 1 / (every * u)) if every > 0 and u > 0 else 0.0
+            others.append((s, f"'{t}' at {u:.2f} Strikes/s: {s:.0%}"))
+        elif r10_models10.BOOST_FLASK.match(t):
+            try:
+                from builder.search import passive_models
+
+                f, f_how = passive_models.flask_uses(build).get("Life", (0.0, "no Life Flask equipped"))
+            except Exception as error:  # (a stand-in build without flasks)
+                f, f_how = 0.0, f"the Life Flask's uses not read ({type(error).__name__})"
+            s = min(1.0, max(number(f), 0.0) / u) if u > 0 else 0.0
+            others.append((s, f"Vial of Tainted Blood: {number(f):.3f} Life Flask uses/s ({f_how}): {s:.0%}"))
+    others += vampirism_share(build, name, u)
+    if not others:
+        return [], []
+    harvest = min(max(number(getattr(build, "blood_harvest", 0.0)), 0.0), 1.0)
+    silas = silas_hunger_main(build) == name
+    more, leech, v, how = vampiric_extra(others, harvest, silas, d)
+    label = f"{name}: Vampiric Boost from its timer / flask / support sources*"
+    if more == 0 and leech == 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": VAMPIRIC_ENTRY,
+                     "basis": (f"{how}: " + ("Silas' Hunger already boosts every use" if silas
+                                             else "no use Boosted (no source rate: 0)"))}]
+    mods = [raw_mod("PhysicalDamage", "MORE", more, skill=name, tag=VAMPIRIC_TAG),
+            raw_mod("PhysicalDamageLifeLeech", "BASE", leech, skill=name, tag=VAMPIRIC_TAG)]
+    k = r10_models10.VAMPIRIC_MORE_PHYS / 100
+    return mods, [{
+        "label": label, "value": f"x{1 + more / 100:.3f} Physical", "confidence": "MEDIUM", "entry": VAMPIRIC_ENTRY,
+        "basis": (f"{how} -> {v:.0%} of {name}'s uses Vampirically Boosted in all"
+                  + (f" (with Feasting Blade's Blood Harvest {harvest:.0%})" if harvest > 0 else "")
+                  + (f" (with Master at Arms' Determination {d:.0%}, its 30% already counted there)" if d > 0 else "")
+                  + f": x{1 + k * v:.3f} Physical overall, Leech {leech:.1f}% of Physical as Life added "
+                  "(KeywordPopups VampiricBoost, 1.0: 30% more Physical, Leech 30% of Physical as Life; PoB maps no "
+                  "source). Separate timers taken as independent (UNVERIFIED; one shared timer is the lower row)"),
+        "play": (f"Each source boosts a {name} use on its own timer: without them x1.000; with them "
+                 f"x{1 + k * v:.3f} Physical damage and the Leech")}]

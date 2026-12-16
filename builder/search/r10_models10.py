@@ -1382,7 +1382,8 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
                              # assumptions.feasting_blade sets it 0 for any other main)
                              [(harvest, f"Vampiric in Blood Harvest (Feasting Blade): {harvest:.0%}")]
                              if (harvest := _num(getattr(build, "blood_harvest", 0.0))) > 0 else [])
-                         + _silas_share(build, main_name))  # (R10 GEMR5: Silas' Hunger, every Strike use)
+                         + _silas_share(build, main_name)  # (R10 GEMR5: Silas' Hunger, every Strike use)
+                         + _vampirism_share(build, main_name, _num(seen.get("Speed"))))  # (R10 GEMR6: Vampirism)
 
 
 def _silas_share(build, main_name: str | None) -> list[tuple[float, str]]:
@@ -1391,6 +1392,16 @@ def _silas_share(build, main_name: str | None) -> list[tuple[float, str]]:
 
     try:
         return r10_gemr1.silas_hunger_share(build, main_name)
+    except Exception:  # (a stand-in build in a unit test)
+        return []
+
+
+def _vampirism_share(build, main_name: str | None, uses: float) -> list[tuple[float, str]]:
+    """(R10 GEMR6) r10_gemr1.vampirism_share: the Vampirism support's once-every-6-s share on a Strike main, else []."""
+    from builder.search import r10_gemr1
+
+    try:
+        return r10_gemr1.vampirism_share(build, main_name, uses)
     except Exception:  # (a stand-in build in a unit test)
         return []
 
