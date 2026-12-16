@@ -6231,6 +6231,41 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
     return total, notes
 
 
+
+def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
+                          forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(PBEXPORT8; added DPS, notes) for a socketed Herald of Chayula beside another main
+    (models.herald_of_chayula_gem_model): the gem's level, the main's attack hits on the boss (main_time_share), the
+    build's other Decay sources (preview.soul.decay_sources), the boss's Chaos resistance; none while the Acolyte's
+    Herald of the Dreamer node is held (preview/new_nodes.py counts it)."""
+    if not rules10.on() or main is None or main.name == models.HERALD_OF_CHAYULA:
+        return 0.0, []
+    group = next((g for g in build.groups() if g["enabled"] and not g.get("fromItem")
+                  and any(x["name"] == models.HERALD_OF_CHAYULA and not x.get("support") and x.get("enabled", True)
+                          for x in g.get("gems") or [])), None)
+    if group is None:
+        return 0.0, []
+    level = int(next(models.number(x.get("level")) for x in group["gems"] if x["name"] == models.HERALD_OF_CHAYULA)) or 20
+    node = False
+    try:
+        from builder.preview import new_nodes
+        asc, _held = new_nodes._facts(build)
+        node = "Herald of the Dreamer" in set(new_nodes.taken(build, asc))
+    except Exception:  # noqa: BLE001 (no facts: not held)
+        node = False
+    if main.attack:
+        got = build.call("stats", fields=["Speed", "HitChance"])
+        hits = models.number(got.get("Speed")) * models.hit_fraction(got) * main_time_share(build, main)
+    else:
+        hits = 0.0
+    try:
+        from builder.preview.soul import decay_sources
+        other, _how = decay_sources(build)
+    except Exception:  # noqa: BLE001
+        other = []
+    resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
+    return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden)
+
 def herald_of_thunder(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Herald of Thunder's bolts (GEM23's models.herald_of_thunder_model): the Herald in an enabled
     group (its Bolt set's AverageDamage from setRates, its storm hits from the gem's level stats), the main skill's
@@ -13442,6 +13477,9 @@ class Assumptions:
         for note in discharge_notes:  # (PBEXPORT7, F40: PoB's ungated 1.0 entry, MECHB45's tally)
             self.cut_entries(note.pop("entry_cut", None) or {})
         thunder, thunder_notes = herald_of_thunder(build, main)  # (GEM23: its bolts after Shocked kills)
+        chayula, chayula_notes = herald_of_chayula_gem(build, main, stats, forbidden)  # (PBEXPORT8: the GEM's explosions)
+        hand_mods += [models.added_input("HeraldOfChayulaGem", chayula)] if chayula > 0 else []
+        hand_notes += chayula_notes
         mech149_zero(models.HERALD_OF_THUNDER, thunder, thunder_notes)  # (R10 MECH149)
         hand_mods += [models.added_input("HeraldOfThunder", thunder)] if thunder > 0 else []
         hand_notes += thunder_notes

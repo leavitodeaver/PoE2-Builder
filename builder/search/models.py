@@ -19841,6 +19841,54 @@ def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[d
                  f"Herald up, Contagion, Profane Ritual, Essence Drain) and press Dreamer's Wrath to consume it: with "
                  f"this build's {real:,.0f} DPS; without Decay: 0.")}]
 
+
+# (PBEXPORT8, the manager 16 Dec 05:26 (a); an UNDERCOUNT) the Herald of Chayula GEM beside another main. 1.0 makes it a
+# socketable gem (Gems.lua SkillGemHeraldOfChayula), but its Decay a hit and its Dreamer's Wrath explosions were counted
+# only through the Acolyte's 1.0 node Herald of the Dreamer (preview/new_nodes.py, which alone filled
+# build.decay_sources) (checked: every reader of "decay" in builder/ and engine/ by meaning: per_decay_consumed,
+# decay_to_consume, decay_sources, Herald of Chayula, Dreamer's Wrath: preview new_nodes / soul, complements' Decay
+# state (a label only), models' Decay tables; PoB scores neither: POE2T29506, the Herald group adds nothing to Full DPS).
+# Same reading as the node's (one rule for both, so a build holding both is counted once: the node's wins): the gem's
+# Decay a non-Herald Attack hit (HERALD_CHAYULA_DECAY_10 at the GEM's level) x the main's attack hits on the boss, plus
+# the build's other Decay sources (preview.soul.decay_sources: Contagion, Essence Drain, Profane Ritual), each consumed
+# once by an explosion at HERALD_CHAYULA_PER_DECAY through the boss's Chaos resistance; no attack hits from the main:
+# 0 (AUDIT75 A67-120's rule: one Decay pool with Soul Extraction, which is scored only as a Spell main). Not counted:
+# the build's other attacks' hits (an UNDERCOUNT, as the node's), Attack / Chaos modifiers on the explosion (base
+# only), the Dreamer's Wrath presses' time (few, each consuming the pool: LOW). LOW.
+HERALD_CHAYULA_GEM_ENTRY = "model-pbexport8-herald-of-chayula-gem"
+
+
+def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, float, float]], chaos_resist: float,
+                                main_name: str, node_held: bool = False,
+                                forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(added DPS, notes) of a socketed Herald of Chayula beside another main (see above): `level` the gem's, `hits`
+    the main's non-Herald Attack hits a second on the boss, `other` the build's other Decay sources [(name, Decay a
+    second, share on the boss)]."""
+    if not rules10.on() or node_held or HERALD_CHAYULA_GEM_ENTRY in forbidden or main_name == HERALD_OF_CHAYULA:
+        return 0.0, []
+    label = "Herald of Chayula (gem): Dreamer's Wrath explosions on the boss's Decay*"
+    own = decay_from_hits(HERALD_OF_CHAYULA, hits, level)
+    if hits <= 0:
+        return 0.0, [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
+                      "basis": (f"{main_name or 'the main skill'} lands no non-Herald Attack hits on the boss: no "
+                                "explosion consumes the build's Decay (AUDIT75 A67-120's rule, as the Acolyte node's): 0"),
+                      "play": ""}]
+    sources = [(HERALD_OF_CHAYULA, own, 1.0)] + [s for s in other if s[0] != HERALD_OF_CHAYULA]
+    fed = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _n, r, u in sources)
+    dps = fed * HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
+    parts = ", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources if r * u > 0) or "none"
+    return dps, [{
+        "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
+        "basis": (f"the gem at level {level}: {decay_from_hits(HERALD_OF_CHAYULA, 1.0, level):g} Decay a non-Herald "
+                  f"Attack hit x {main_name}'s {hits:.2f} hits a second on the boss; the build's Decay: {parts}; "
+                  f"{fed:,.1f} a second, each consumed once by an explosion (Dreamer's Wrath, 0.5 s presses, their "
+                  f"time not charged) at {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay (not based on the weapon) "
+                  f"through the boss's {number(chaos_resist):g}% Chaos resistance. Not counted: the build's other "
+                  "attacks' hits, Attack / Chaos modifiers on the explosion (UNDERCOUNTS). PoB counts none of it "
+                  "(POE2T29506)"),
+        "play": (f"Keep Herald of Chayula up, hit the boss with {main_name} and press Dreamer's Wrath now and then to "
+                 f"explode its Decay: with it {dps:,.0f} DPS; without the Herald 0.")}]
+
 # Herald of Thunder's bolts (GEM23; an UNDERCOUNT: probe POE2T3534, PoB scores its Bolt set Speed 0, TotalDPS 0, and a
 # Lightning Arrow build's FullDPS is 63.24 with or without it). The game (26650308): ActiveSkills herald_of_thunder
 # "While active, killing [Shock|Shocked] enemies with a non-[Herald] [Attack] [Hit] will cause subsequent [Attack]
