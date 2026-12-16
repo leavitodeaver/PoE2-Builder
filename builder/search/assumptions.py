@@ -18515,7 +18515,13 @@ class Assumptions:
         hits = models.hits_per_second(stats) * main_share
         lowered = [t.lower() for t in texts]
         has = lambda pattern: any(pattern.search(t) for t in lowered)  # noqa: E731
-        recovery.on_kill(income, stats, texts, enemies)
+        crit_kill = (0.0, "")  # (PARSE11: recovery.CRIT_KILL_MANA, Seske's Spoon)
+        if enemies > 0 and any(recovery.CRIT_KILL_MANA.match(t.strip()) for t in texts):
+            ck_stats = {**stats, **build.call("stats", fields=["TotalDPS", "TotalDot", "BleedDPS", "IgniteDPS", "PoisonDPS"])}
+            ck_hit = 0.0 if (present.get(main) or {}).get("summon") else models.hit_kill_share(ck_stats, None)
+            ck_crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
+            crit_kill = (ck_crit * ck_hit, f"the main skill's {ck_crit:.0%} crit chance x {ck_hit:.0%} of kills by Hits")
+        recovery.on_kill(income, stats, texts, enemies, crit_kill)
         pickup = has(recovery.REMNANT_PICKUP) or has(recovery.REMNANT_RECENT_REGEN)  # (GAP4: 1.0 Remnants)
         if remnant_names or pickup:
             raw = build.call("activeSkills", levelStats=remnant_names)["skills"] if remnant_names else []

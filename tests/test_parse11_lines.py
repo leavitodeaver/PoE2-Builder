@@ -126,3 +126,20 @@ def test_the_soul_lines_are_model_read():
     assert ledger.model_entry(LOSS).id == "parse11-model-soul-life-loss"
     assert ledger.model_entry("Lose 1% of maximum Life per second while you have a Soul").id == "parse11-model-soul-life-loss"
     assert ledger.model_entry(REGEN).id == "parse11-model-soul-regen-per"
+
+
+# --- Seske's Spoon: Mana when you Kill with a Critical Hit (recovery.on_kill's crit_kill) -----------------------------
+def test_crit_kill_mana_from_the_builds_add_kills_and_crits():
+    from builder.search import recovery
+
+    line = "Recover 27 Mana when you Kill an Enemy with a Critical Hit"
+    income = recovery.Income()
+    recovery.on_kill(income, {"Life": 1000, "Mana": 500}, [line], 2.0, (0.25, "test"))
+    assert income.rates["ManaOnKillRecovery"] == 27 * 2.0 * 0.25
+    # a lone boss: no kills, 0; no crit read: 0
+    income = recovery.Income()
+    recovery.on_kill(income, {"Life": 1000, "Mana": 500}, [line], 0.0, (0.25, "test"))
+    assert income.rates["ManaOnKillRecovery"] == 0.0
+    income = recovery.Income()
+    recovery.on_kill(income, {"Life": 1000, "Mana": 500}, [line], 2.0)
+    assert income.rates["ManaOnKillRecovery"] == 0.0

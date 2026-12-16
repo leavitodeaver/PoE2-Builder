@@ -67,3 +67,18 @@
   sources: ["builder/search/parse11_lines.py", "builder/data/tool_uniques.json (Zerphi's Serape raw_1_0)"]
   test_in_game: "Wear Zerphi's Serape: the Life regeneration on the sheet rises with your Souls."
   status: proposed
+
+- id: parse11-model-crit-kill-mana
+  title: 'Seske''s Spoon: "Recover N Mana when you Kill an Enemy with a Critical Hit" (recovery.CRIT_KILL_MANA)'
+  kind: pob_gap
+  model: crit_kill_mana
+  match: '^Recover (?:\d+|\(\d+-\d+\)) Mana when you Kill an Enemy with a Critical Hit$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT of Mana while unread (PoB parses nothing, POE2T31119). Mod UniqueRecoverXManaOnCriticalKillingBlow1
+    (overlay ModItemExclusive 6384). The build's add kills a second (the boss preset's adds, or the map packs; a lone
+    boss: 0) x the main skill's crit chance x the Hit share of its kills (models.hit_kill_share), in recovery.on_kill.
+  sources: ["builder/search/recovery.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 6384"]
+  test_in_game: "With Seske's Spoon, crit-kill a monster: Mana rises by the line's amount."
+  status: proposed

@@ -650,8 +650,17 @@ def kill_loss_each(texts: list[str], pool: str, size: float) -> float:
     return pct / 100 * max(size, 0.0)
 
 
-def on_kill(income: Income, stats: dict, texts: list[str], enemies: float) -> None:
+# (PARSE11: Seske's Spoon, UniqueRecoverXManaOnCriticalKillingBlow1, overlay ModItemExclusive 6384; PoB parses nothing,
+# POE2T31119) "Recover N Mana when you Kill an Enemy with a Critical Hit": the build's add kills a second x the share of
+# them its own critical Hits land (on_kill's `crit_kill`: the main skill's crit chance x the Hit share of its kills,
+# models.hit_kill_share; MEDIUM-LOW: the killing blow taken as an ordinary hit of the main skill). A lone boss: no kill, 0.
+CRIT_KILL_MANA = re.compile(r"^Recover (\d+(?:\.\d+)?) Mana when you Kill an Enemy with a Critical Hit$", re.I)
+
+
+def on_kill(income: Income, stats: dict, texts: list[str], enemies: float,
+            crit_kill: tuple[float, str] = (0.0, "")) -> None:
     """PoB's LifeOnKill / ManaOnKill and the "enemy dies in your Presence" lines at `enemies` kills a second.
+    `crit_kill` (PARSE11): (share of those kills landed by your critical Hits, how) for CRIT_KILL_MANA.
     (POBAFIX4, POBA4 rank 449, an OVERCOUNT before) PoB parses "Lose N% of maximum Life on Kill" into a NEGATIVE
     LifeOnKill BASE (PercentStat; ModCache 8519 / 8524, CalcOffence 4553), so it nets a positive on-Kill gain down before
     the clamp at 0 here: the loss is added back to PoB's sum and taken off as its own NEGATIVE field, LifeLostOnKill, in
@@ -668,6 +677,12 @@ def on_kill(income: Income, stats: dict, texts: list[str], enemies: float) -> No
         income.add(name, pct / 100 * maximum * enemies,
                    f"{pct:g}% of maximum {pool} when an enemy dies in your Presence x {enemies:.3f}/s (every add taken "
                    "as dying in your Presence, LOW)")
+    crit_mana = sum(float(m.group(1)) for t in texts if (m := CRIT_KILL_MANA.match(t.strip())))
+    if crit_mana > 0:
+        share = min(max(crit_kill[0], 0.0), 1.0)
+        income.add("ManaOnKillRecovery", crit_mana * enemies * share,
+                   f"{crit_mana:g} Mana when you Kill with a Critical Hit x {enemies:.3f} enemy kills/s x {share:.0%} "
+                   f"of them critical Hits of yours ({crit_kill[1] or 'no crit read'}; MEDIUM-LOW)")
 
 
 def remnant_income(income: Income, skills: dict[str, dict], stats: dict, texts: list[str], *, hits: float,
