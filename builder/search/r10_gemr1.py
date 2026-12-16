@@ -661,3 +661,56 @@ def blade_eruption_for(assumptions, main, stats: dict, forbidden=frozenset()) ->
                       "play": f"Blade Eruption: hit with {who}: each hit has a {BLADE_ERUPTION_CHANCE:.0%} chance to erupt a Buried Blade"})
     return mods, notes, out
 
+
+# Break Posture (1.0 support; the overlay game-27404403 sup_dex.lua SupportDazedBreakPlayer, requireSkillTypes Attack AND
+# Hit): "Supports Attacks that Hit, causing them to Daze targets when they fully Break Armour"
+# (support_apply_daze_on_armour_break; support_daze_break_duration_ms 8000, the KeywordPopups Daze's own 8 s). PoB maps
+# neither stat (checked: vendor SkillStatMap.lua / Modules and the overlay's Data grep support_apply_daze_on_armour_break
+# / support_daze_break_duration: only the gem's own entry), and conditions._dazed counted no Daze from it (its note:
+# "Break Posture ... aren't sources here"; an UNDERCOUNT for a build that Fully Breaks Armour). Other Stats ids holding
+# daze and break: these two only (checked: game-27404403 tables/Stats.json; second source not checked: UNVERIFIED there).
+# Model (the build's own Full Breaks; no flat rate): the boss's Full Breaks a second as the conditions pass reads them
+# (stats["_full_break_rate"]: the Armour Break cycle's Fully Broken share / its hold, or the Consume cycles' own rate,
+# as Uruk's Smelting reads it), the share the supported skill lands taken as its share of the Armour broken a second
+# (MEDIUM: the hit that completes a Break taken at random among the breaking hits; Mark for Death's lift on the main
+# skill's Breaks read on the whole rate, a small OVERCOUNT of the main skill's share where a side group also Breaks),
+# the main skill's own Full Break events (Devastate's Heavy Stuns) the main's whole. Each Daze lasts the Daze duration
+# (conditions._dazed: 8 s x the Daze Duration lines) and joins _dazed's other sources (Broken Stance's block included);
+# a supported main skill with cannot_daze applies none (as its other Daze). Not counted: a Full Break the boss is
+# already Dazed for (the sources combine as _dazed's, so no double count).
+POSTURE = "Break Posture"
+
+
+def posture_dazes(groups: list[dict], main_index, stats: dict) -> list[tuple[str, float, str, bool]]:
+    """[(who, Dazes a second, how, on the main skill)] for every enabled group holding Break Posture (see above)."""
+    if not rules10.on():
+        return []
+    held = [g for g in groups or [] if g.get("enabled") is not False and any(
+        n.get("name") == POSTURE and n.get("enabled", True) for n in g.get("gems") or [])]
+    if not held:
+        return []
+    breaks = max(number(stats.get("_full_break_rate")), 0.0)
+    total = max(number(stats.get("_break_rate_all")), 0.0)
+    others = stats.get("_break_others") or []
+    side_scale = number(stats.get("_break_side_scale")) or 1.0
+    events = max(number((stats.get("_break_cycle") or (0.0, 0.0, 0.0))[2]), 0.0)
+    side_total = sum(max(number(o[1]), 0.0) for o in others) * side_scale
+    out = []
+    for g in held:
+        names = {n.get("name") for n in g.get("gems") or [] if n.get("enabled", True) and n.get("name") != POSTURE}
+        main = main_index is not None and g.get("index") == main_index
+        if main:
+            share = max(0.0, total - side_total) / total if total > 0 else (1.0 if events > 0 else 0.0)
+            who = "the main skill"
+        else:
+            mine = sum(max(number(o[1]), 0.0) for o in others if o[0] in names) * side_scale
+            share = mine / total if total > 0 else 0.0
+            who = next((o[0] for o in others if o[0] in names), ", ".join(sorted(n for n in names if n)) or "its skill")
+        fill = max(0.0, breaks - events) if main else breaks
+        rate = fill * min(1.0, share) + (events if main else 0.0)
+        how = (f"Break Posture on {who}: the boss Fully Broken {breaks:.3f} times a second, {min(1.0, share):.0%} of the "
+               f"Armour broken a second {who}'s" + (f", +{events:.3f}/s Full Break events of its own" if main and events else "")
+               + f": {rate:.3f} Dazes a second (MEDIUM)" if breaks > 0 else
+               f"Break Posture on {who}: the boss is never Fully Broken (no Full Break: 0)")
+        out.append((who, rate, how, main))
+    return out

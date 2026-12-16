@@ -299,3 +299,26 @@ def test_sharpened_for_gives_0_without_its_stats(monkeypatch):
     group = {"gems": [{"name": "Whirling Slash"}, {"name": r10_gem13.SHARPENED}]}
     build = SimpleNamespace(call=lambda *a, **k: {"skills": []}, kills=(1.0, 0.0, "adds"))
     assert r10_gem13.sharpened_for(SimpleNamespace(build=build), main, group) == ([], [])
+
+
+def test_break_posture_dazes_on_the_supported_skills_full_breaks(monkeypatch):
+    # (R10 GEMR2) Break Posture: a Daze on each Full Break its skill lands, at its share of the Armour broken a second
+    from builder.search import conditions
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    groups = [{"index": 1, "gems": [{"name": "Sunder"}, {"name": "Break Posture"}]},
+              {"index": 2, "gems": [{"name": "Armour Breaker"}, {"name": "Break Posture"}]},
+              {"index": 3, "gems": [{"name": "Boneshatter"}]}]
+    stats = {"_full_break_rate": 0.05, "_break_rate_all": 1000.0, "_break_side_scale": 1.0,
+             "_break_cycle": (8.0, 12.0, 0.0), "_break_others": [("Armour Breaker", 250.0, "x"), ("Boneshatter", 0.0, "y")]}
+    out = {who: (rate, main) for who, rate, _, main in r10_gemr1.posture_dazes(groups, 1, stats)}
+    assert out["the main skill"][0] == pytest.approx(0.05 * 0.75) and out["the main skill"][1]
+    assert out["Armour Breaker"][0] == pytest.approx(0.05 * 0.25) and not out["Armour Breaker"][1]
+    assert r10_gemr1.posture_dazes([groups[2]], 1, stats) == []  # no Break Posture: nothing
+    none = r10_gemr1.posture_dazes(groups[:1], 1, {**stats, "_full_break_rate": 0.0})
+    assert none[0][1] == 0 and "never Fully Broken" in none[0][2]
+    # it joins _dazed's sources: 8 s per Daze
+    up, how = conditions._dazed([], {"Speed": 1.0, "HitChance": 100,
+                                      "_posture_dazes": [("the main skill", 0.05, "x", True)]})[:2]
+    assert "Break Posture" in how and "40%" in how
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert r10_gemr1.posture_dazes(groups, 1, stats) == []

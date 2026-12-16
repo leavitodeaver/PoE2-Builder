@@ -8279,6 +8279,9 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
                       (1.0, models.crits_per_second(stats) if physical and spell else 0.0,
                        "crits with Physical damage" if physical else "crits, and it deals no Physical damage")))
     others = _daze_others(lines, stats) + dazing_blocks(lines, stats)  # (COVP1: Dazing Blocks, not the main's hits)
+    for who, rate, how, on_main in stats.get("_posture_dazes") or ():  # (R10 GEMR2: Break Posture, r10_gemr1.posture_dazes)
+        (found if on_main else others).append((f"Break Posture ({who}): Daze on Full Armour Break",
+                                               (1.0, number(rate), "Full Breaks")))
     duration = DAZE_SECONDS * models.duration_scale(lines, "Daze")
     # (MECH142) Opening Move on the main skill (its hits) or on a side skill the build uses (opening_move_dazed's note)
     openers = ([stats.get("_main_skill") or "the main skill"] if own.get("opening") and models.hits_per_second(stats) > 0
@@ -19462,6 +19465,7 @@ class Conditions:
         stats["_electrocute_primed"] = models.electrocute_primer(
             self.build.groups(), main_group["index"] if main_group else None, self.main_skill)
         self.build.electrocute_primed = stats["_electrocute_primed"]
+        stats["_posture_dazes"] = list(getattr(self.build, "posture_dazes", None) or [])  # (GEMR2: last pass's, below)
         stats["_dazed_share"] = number((_dazed(texts, stats) + (0.0,))[2])
         stats["_dazed_box"] = "conditionEnemyDazed" in self.active  # (PoB's box as it is now: heavy_stun_rate)
         stats["_daze_magnitude"] = models.daze_magnitude(texts)  # (MECH95, R37-13: PoB reads none of it)
@@ -19547,6 +19551,10 @@ class Conditions:
                 broken = _box(up, basis)
                 stats["_full_break_rate"] = (number(armour_stats.get("_battershout_breaks"))
                                              or up / models.full_break_duration(texts))
+        from builder.search import r10_gemr1 as _gemr2_bp  # (R10 GEMR2: Break Posture's Dazes on each Full Break)
+        stats["_posture_dazes"] = _gemr2_bp.posture_dazes(
+            self.build.groups(), (self.build.main_group() or {}).get("index"), stats)
+        self.build.posture_dazes = list(stats["_posture_dazes"])
         if URUK in main_gems and number(stats.get("_full_break_rate")) > 0:  # (MECH80, G2-4: models.uruk_mods)
             stats["_uruk"] = self._uruk_taken(number(stats["_full_break_rate"]))
         self.build.syzygy = None  # (MECH136: reset each pass, so a main without Syzygy never reads a stale share)
