@@ -1831,7 +1831,8 @@
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
     "The Geyser line's wording is PROVISIONAL (the note's) and PoB 0.5 doesn't read it; Geyser's damage is unpublished (an UNDERCOUNT, named). The charge and recovery lines are PoB's own forms (read).",
-    "ITEMS17 (16 Dec): KEPT. PoB's 1.0 overlay export (f8cdfed8, game-27404403) dropped this entry's old stale line but still lacks lines of this text that the live listings show (poe.ninja Conquerors 13 Dec; scratch/items17/ninja_flagged.txt), so 'stale' is now empty: test_gem59_uniques then fires only once PoB carries every line of raw_1_0."
+    "ITEMS17 (16 Dec): KEPT. PoB's 1.0 overlay export (f8cdfed8, game-27404403) dropped this entry's old stale line but still lacks lines of this text that the live listings show (poe.ninja Conquerors 13 Dec; scratch/items17/ninja_flagged.txt), so 'stale' is now empty: test_gem59_uniques then fires only once PoB carries every line of raw_1_0.",
+    "ITEMS19 (16 Dec; PARSE7's note): the Geyser grant line 'Grants Skill: Level (1-20) Geyser' is added to the 1.0 text by builder/search/unique_lines10.py (ITEMS9 bf7ccb1ad; checked: Context.item_options' Keelhaul under 1.0 carries it); PoB's 1.0 data has one gem named Geyser (SkillGemGeyser, GeyserPlayer; checked: grep of pob-data-1_0 Gems.lua), so the name resolves; that PoB builds its group: UNVERIFIED, not probed"
    ]
   },
   {
@@ -2362,7 +2363,7 @@
     "1.0 card (poe2db, read 11 Dec 2026 by RESEARCH111; game text, ranges as the card gives them; no live listing): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH111 turns 4-5, 12 Dec; the manager 12 Dec 10:18)",
     "ITEMS7 (12 Dec 2026): a 1.0 unique the tool lacked; CONFIRMED lines only. Re-read from PoB's own 1.0 uniques when it ships them.",
     "the Glory line is Gladiator Armour's own implicit (the 1.0 export)",
-    "Daresso's Dance: the card names the buff but not what it grants (no KeywordPopups text read): UNVERIFIED, no reader"
+    "Daresso's Dance and the Armour-per-Deflect line: read by the PARSE lane's models (cc8bc5b52: Daresso's Dance, its losses per hit as a cost, A67-355 in 25fd9f34a; ecfebcb72: the Armour per 5% Deflect line). This note said \"no reader\" before them (ITEMS19, 16 Dec: AUDIT98's NIT via PARSE7)"
    ]
   },
   {
