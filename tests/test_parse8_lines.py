@@ -198,3 +198,37 @@ def test_sacrificial_flames_from_infernal_step_uses():
     assert conditions._charge_rate(frenzy, "Frenzy", {p8.FLAME_KEY: (2.5, 0.9, "x")})[0] == pytest.approx(0.9)
     assert conditions._charge_rate(frenzy, "Frenzy", {})[0] == 0  # (before: 1 a second whatever the Flames)
     assert conditions._charge_rate(frenzy, "Power", {}) is None
+
+
+def test_grasp_of_undeath_drain():
+    # (ITEMS21) every cast of a Spell finds a minion once any minion skill starts the Husk chain; none: 0
+    from types import SimpleNamespace
+
+    from builder.search import parse8_lines as p8
+
+    line = "Spells you cast remove 100% of your maximum Life from a nearby Minion to deal 50% more Damage"
+    main = SimpleNamespace(name="Spark", group=1)
+    zombie = SimpleNamespace(name="Raise Zombie", summon={"limit": 3})
+    mods, notes = p8.grasp_mods([line], [main, zombie], main, {"Spell", "Projectile"})
+    assert mods[0]["name"] == "Damage" and mods[0]["type"] == "MORE" and mods[0]["value"] == 50
+    assert p8.grasp_mods([line], [main], main, {"Spell"})[0] == []  # (no minion skill: 0, said)
+    assert p8.grasp_mods([line], [main, zombie], main, {"Attack"})[0] == []
+    assert p8.grasp_mods([line], [main, zombie], main, {"Spell", "Triggered"})[0] == []
+    assert p8.grasp_mods(["x"], [main, zombie], main, {"Spell"}) == ([], [])
+    husk = SimpleNamespace(name="Raise Husk", summon={"limit": 10})
+    assert p8.grasp_mods([line], [main, husk], main, {"Spell"})[0] == []  # (the wand's Husk needs a kill first)
+
+
+def test_sands_of_time_mimics():
+    # (ITEMS21) a half-damage recast a cast when 3 more casts follow within the Mimic's 5 s; slower: 0 (row x1.5)
+    from types import SimpleNamespace
+
+    from builder.search import parse8_lines as p8
+
+    line = "Trigger Suspend in Time on casting a Spell"
+    main = SimpleNamespace(name="Spark", group=1)
+    mods, notes = p8.sands_mods([line], main, {"Spell"}, 1.0)
+    assert mods[0]["type"] == "MORE" and mods[0]["value"] == 50 and "x1.50" in notes[0]["value"]
+    assert p8.sands_mods([line], main, {"Spell"}, 0.5)[0] == []  # (3 casts take 6 s > 5 s)
+    assert p8.sands_mods([line], main, {"Spell"}, 0.6)[0] != []  # (exactly 5 s)
+    assert p8.sands_mods([line], main, {"Attack"}, 2.0)[0] == [] and p8.sands_mods(["x"], main, {"Spell"}, 2.0) == ([], [])

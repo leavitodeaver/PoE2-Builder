@@ -10308,6 +10308,14 @@ class Assumptions:
         if parse8_lines.has_flame_lines(texts):
             p8_mods, p8_notes = parse8_lines.flame_mods(texts, getattr(build, "sacrificial_flame", None))
             doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if main is not None and any(parse8_lines.SANDS.match(t.strip()) for t in texts):  # (PARSE8: Sand Mimics)
+            p8_casts = number(build.call("stats", fields=["Speed"]).get("Speed")) * main_time_share(build, main, hits=False)
+            p8_mods, p8_notes = parse8_lines.sands_mods(texts, main, skill_types_of(build.ctx, main.name), p8_casts)
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if any(parse8_lines.GRASP.match(t.strip()) for t in texts):  # (PARSE8: Grasp of Undeath's drain)
+            p8_mods, p8_notes = parse8_lines.grasp_mods(
+                texts, found, main, skill_types_of(build.ctx, main.name) if main is not None else ())
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
         # (MECHB37: Dusk Vigil's Embers in a pause from casting; Tempest Caller's storms at the main spell's crits)
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)

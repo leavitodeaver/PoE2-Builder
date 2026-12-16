@@ -148,3 +148,36 @@
   sources: ["builder/search/parse8_lines.py", "data/game-27404403/tables/BuffDefinitions.json (sacrificial_flame)", "scratch/research108/new_keywords_1_0.txt"]
   test_in_game: "Use Infernal Step three times within 12 s: the buff shows 3 Sacrificial Flames and Frenzy Charges start."
   status: proposed
+
+- id: parse8-model-grasp-of-undeath
+  title: 'Grasp of Undeath: "Spells you cast remove 100% of your maximum Life from a nearby Minion to deal (40-60)% more Damage" (parse8_lines.grasp_mods)'
+  kind: pob_gap
+  model: grasp_of_undeath
+  match: '^Spells you cast remove \d+(?:\.\d+)?% of your maximum Life from a nearby Minion to deal \d+(?:\.\d+)?% more Damage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    PoB 1.0 reads neither line. The wand's "Trigger Raise Husk if a Minion is killed this way" (Raise Husk: no corpse,
+    limit 10, 20 s) refills what a drain kills, so a build with any minion skill (not the wand's own Husk, which needs a
+    kill first) finds a minion on every cast: Damage MORE (40-60)% on a Spell main skill the player casts. No minion
+    skill: 0, said. Whether the bonus needs the minion to survive the drain (Minion Pact's rule): UNVERIFIED, read as
+    every drain.
+  sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/act_int.lua (RaiseHuskPlayer)"]
+  test_in_game: "Cast a Spell with the wand and one zombie out: the zombie dies, a Husk rises, and the next cast drains it."
+  status: proposed
+
+- id: parse8-model-sands-of-time
+  title: 'The Sands of Time: "Trigger Suspend in Time on casting a Spell" (parse8_lines.sands_mods)'
+  kind: pob_gap
+  model: sands_of_time
+  match: '^Trigger Suspend in Time on casting a Spell$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Suspend in Time (SuspendInTimePlayer): a Sand Mimic per cast, limit 4, 5 s; at the Limit they all finish casting the
+    Spell at 50% less damage. PoB reads none of it. When 3 more casts follow within a Mimic's 5 s (the main Spell's casts a
+    second at its share of the fight, 3 / r <= 5), every cast is recast at half damage: Damage MORE 50% on the main Spell.
+    Slower: 0 (the text names only the Limit; row: x1.5 if an expiring Mimic still casts).
+  sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills (SuspendInTimePlayer)"]
+  test_in_game: "Cast a Spell 4 times within 5 s with the sceptre: 4 Sand Mimics appear and recast it."
+  status: proposed

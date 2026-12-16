@@ -98,3 +98,93 @@ def flame_mods(lines, raw) -> tuple[list[dict], list[dict]]:
     if value <= 0:
         return [], [note]
     return [models.raw_mod("DamageGainAsFire", "BASE", value, tag=FLAME_TAG)], [note]
+
+
+# --- Grasp of Undeath (1.0 unique wand) ---------------------------------------------------------------------------------
+# "Spells you cast remove 100% of your maximum Life from a nearby Minion to deal (40-60)% more Damage" and "Trigger Raise
+# Husk if a Minion is killed this way" (PoB 1.0 reads neither: no ModCache / ModParser rule holds "from a nearby
+# Minion"; checked: vendor PathOfBuilding-PoE2 ModCache.lua and ModParser.lua). Raise Husk (RaiseHuskPlayer, 1.0 overlay
+# act_int.lua): no corpse named, limit 10, 20 s, skill_has_trigger_from_unique_item. So the supply feeds itself: a cast
+# drains a minion; one it kills raises a Husk beside you for the next cast; one it doesn't kill is still there. A build
+# with ANY minion skill (models.Skill.summon) starts the chain, and every cast then finds a minion (MEDIUM: the Husk
+# taken as raised in time for the next cast; whether the bonus needs the minion to survive the removal, as Minion Pact's
+# "enough life to drain the full amount" does, is UNVERIFIED: the line names no such rule, read as every drain). No
+# minion skill: 0, said (no flat supply). Only Spells the player casts: a Spell main skill that isn't triggered.
+GRASP = re.compile(r"^Spells you cast remove (\d+(?:\.\d+)?)% of your maximum Life from a nearby Minion to deal "
+                   r"(\d+(?:\.\d+)?)% more Damage$", re.I)
+GRASP_HUSK = "Raise Husk"  # (the wand's own grant: Triggered by a kill this way, so it can't start the chain)
+
+
+def grasp_mods(lines, skills, main, main_types) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Grasp of Undeath's drain line (the note above)."""
+    from builder.search import models
+
+    found = [m for t in lines if (m := GRASP.match((t or "").strip()))]
+    if not found or main is None:
+        return [], []
+    more = sum(float(m.group(2)) for m in found)
+    label = "Grasp of Undeath: a minion drained for more Spell Damage*"
+    types = set(main_types or ())
+    if "Spell" not in types or "Triggered" in types:
+        return [], [{"label": label, "value": 0, "confidence": "HIGH",
+                     "basis": f"{main.name} isn't a Spell you cast: the {more:g}% more doesn't apply"}]
+    minions = [s.name for s in skills if getattr(s, "summon", None) and s.name != GRASP_HUSK]  # (the Husk needs a kill)
+    if not minions:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": ("no minion skill in the build: no minion to drain, and Raise Husk only comes from a kill "
+                               "this way: 0"),
+                     "play": f"Summon any minion to start the chain: without one +0; with one {more:g}% more Damage"}]
+    mod = models.raw_mod("Damage", "MORE", more, main.name, tag="GraspOfUndeath10")
+    return models.main_group_only([mod], main), [{
+        "label": label, "value": f"{more:g}% more",
+        "basis": (f"each cast of {main.name} drains a nearby minion ({', '.join(sorted(set(minions))[:3])} to start; each "
+                  f"one it kills Triggers Raise Husk, limit 10, 20 s, so the next cast finds a Husk): every cast, "
+                  f"{more:g}% more (the bonus taken on every drain, not only where the minion survives it: UNVERIFIED)"),
+        "confidence": "MEDIUM",
+        "play": f"Keep a minion out to start the Husk chain: without one +0; with one {more:g}% more Damage"}]
+
+
+# --- The Sands of Time (1.0 unique sceptre) -----------------------------------------------------------------------------
+# "Trigger Suspend in Time on casting a Spell". Suspend in Time (SuspendInTimePlayer, 1.0 overlay; Triggered, Instant):
+# "Creates a Sand Mimic of yourself, suspended in time at the point of casting the Triggering Spell. If you reach the
+# Limit of Sand Mimics, they will all finish casting their Spells and disappear": sands_of_time_maximum_active_mimics 4,
+# base_skill_effect_duration 5000, skill_used_by_sand_mimic_spell_damage_+%_final -50. PoB reads none of it (no
+# SkillStatMap / Modules rule holds sand_mimic or sands_of_time). So each cast's Spell is cast again by its Mimic at 50%
+# less damage, when the 4th Mimic stands: every Mimic casts if 3 more casts follow within its 5 s, at the build's own
+# cast rate r (the main Spell's Speed at its share of the fight): 3 / r <= 5 s. Then Damage x1.5 on the main Spell (one
+# half-damage recast a cast; read as a MORE on its hits: per-hit buildups take one bigger hit for one extra half hit,
+# equal for linear buildup). Slower: the text names only the Limit, so a Mimic that expires first casts nothing (the
+# headline, 0; row: if an expiring Mimic finishes its Spell too, x1.5). The recast taken as landing on a lone boss that
+# stays put (cast "at the point of casting", MEDIUM). Only Spells the player casts (not triggered).
+SANDS = re.compile(r"^Trigger Suspend in Time on casting a Spell$", re.I)
+SANDS_LIMIT, SANDS_SECONDS, SANDS_LESS = 4, 5.0, 50.0
+
+
+def sands_mods(lines, main, main_types, casts: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for The Sands of Time's Suspend in Time (the note above); `casts` the main Spell's casts a second."""
+    from builder.search import models
+
+    if main is None or not any(SANDS.match((t or "").strip()) for t in lines):
+        return [], []
+    label = "The Sands of Time: Sand Mimics recast your Spell*"
+    types = set(main_types or ())
+    if "Spell" not in types or "Triggered" in types:
+        return [], [{"label": label, "value": 0, "confidence": "HIGH",
+                     "basis": f"{main.name} isn't a Spell you cast: no Mimic"}]
+    need = (SANDS_LIMIT - 1) / casts if casts > 0 else float("inf")
+    more = 100 - SANDS_LESS
+    if need > SANDS_SECONDS:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM-LOW",
+                     "basis": (f"{casts:.2f} casts a second: the {SANDS_LIMIT}th Mimic comes {need:.1f} s after the "
+                               f"first, past its {SANDS_SECONDS:g} s, so they expire without casting (the text names only "
+                               f"the Limit); row: if an expiring Mimic still casts, x{1 + more / 100:.1f}"),
+                     "play": (f"Cast at least {(SANDS_LIMIT - 1) / SANDS_SECONDS:.1f} times a second so the Mimics "
+                              f"reach their Limit: without it +0; with it x{1 + more / 100:.1f}")}]
+    mod = models.raw_mod("Damage", "MORE", more, main.name, tag="SandsOfTime10")
+    return models.main_group_only([mod], main), [{
+        "label": label, "value": f"x{1 + more / 100:.2f}",
+        "basis": (f"{casts:.2f} casts a second: every {SANDS_LIMIT}th cast falls {need:.1f} s after the first Mimic, inside "
+                  f"its {SANDS_SECONDS:g} s, so each Mimic recasts {main.name} at {SANDS_LESS:g}% less damage: one "
+                  f"half-damage recast a cast (PoB reads none of it; the recast taken as landing on the boss: MEDIUM)"),
+        "confidence": "MEDIUM",
+        "play": f"Keep casting {main.name}: the Mimics recast it at half damage"}]
