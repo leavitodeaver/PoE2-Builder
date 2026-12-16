@@ -270,3 +270,55 @@
   test_in_game: "Use Fangs of Agnar with Agnar on its Bleed base: every Hit Bleeds."
   status: proposed
 
+- id: parse9-model-less-freeze-duration
+  title: 'Winter''s Bite: "(40-50)% less Freeze Duration on Enemies" (models.freeze_less_scale in immobilise_duration)'
+  kind: pob_gap
+  model: less_freeze_duration
+  match: '^\d+(?:\.\d+)?% (?:less|more) Freeze Duration on Enemies$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueWintersBiteFreezeDuration1, stat unique_dagger_freeze_duration_+%_final. PoB parses nothing of it, and its
+    FreezeDurationMod sums INC only (CalcOffence 5712). Each line multiplies the tool's Freeze length
+    (models.immobilise_duration), which every Frozen-share reader uses. An OVERCOUNT of the Frozen share before.
+  sources: ["builder/search/models.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 1890", "data/pob-data-1_0/game-27404403/Data/StatDescriptions/stat_descriptions.lua 239845"]
+  test_in_game: "Freeze a boss with Winter's Bite: its Freeze lasts (40-50)% less."
+  status: proposed
+
+- id: parse9-non-channelling-spell-damage-per-100-life
+  title: 'Non-Channelling Skills deal N% increased Spell Damage per 100 maximum Life (1.0''s wording; Rathpith Globe and two Vaal / mutated mods)'
+  kind: pob_gap
+  match: '^Non-Channelling Skills deal (\(\d+-\d+\)|\d+)% increased Spell Damage per 100 maximum Life$'
+  replace: ['Non-Channelling Spells deal {1}% increased Damage per 100 maximum Life']
+  confidence: datamined
+  notes: >-
+    1.0 mods UniqueNonChannellingSpellDamage1 (Rathpith Globe, 6%; its pre-0.4.0 variant 10%),
+    UniqueNonChannellingSpellLifeCostCritAndDamagePerLife1 (7%) and UniqueMutatedVaalSpellDamagePerMana (6% per 100
+    Mana): 1.0 rewords 0.5's "Non-Channelling Spells deal N% increased Damage per 100 maximum Life / Mana", which PoB's
+    ModCache reads (8819-8821: Damage INC, Spell flag, not Channelling, PerStat Life / Mana div 100). PoB parses nothing
+    of the 1.0 wording (the 27404403 overlay sweep; Rathpith Globe's 1.0 text in the overlay's Uniques/focus.lua 70-71
+    is a gap row). The stand-in is the 0.5 line, the same stat. An UNDERCOUNT before (0).
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2734 / 5796 / 6417",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 8819-8821",
+            "scratch/parse9/unread_10.tsv (PARSE9's fresh 1.0 unread list)"]
+  test_in_game: "Equip Rathpith Globe: a Fireball's damage rises 6% per 100 maximum Life."
+  status: proposed
+
+- id: parse9-non-channelling-spell-damage-per-100-mana
+  title: 'Non-Channelling Skills deal N% increased Spell Damage per 100 maximum Mana (1.0''s wording; Rathpith Globe and two Vaal / mutated mods)'
+  kind: pob_gap
+  match: '^Non-Channelling Skills deal (\(\d+-\d+\)|\d+)% increased Spell Damage per 100 maximum Mana$'
+  replace: ['Non-Channelling Spells deal {1}% increased Damage per 100 maximum Mana']
+  confidence: datamined
+  notes: >-
+    1.0 mods UniqueNonChannellingSpellDamage1 (Rathpith Globe, 6%; its pre-0.4.0 variant 10%),
+    UniqueNonChannellingSpellLifeCostCritAndDamagePerLife1 (7%) and UniqueMutatedVaalSpellDamagePerMana (6% per 100
+    Mana): 1.0 rewords 0.5's "Non-Channelling Spells deal N% increased Damage per 100 maximum Life / Mana", which PoB's
+    ModCache reads (8819-8821: Damage INC, Spell flag, not Channelling, PerStat Life / Mana div 100). PoB parses nothing
+    of the 1.0 wording (the 27404403 overlay sweep; Rathpith Globe's 1.0 text in the overlay's Uniques/focus.lua 70-71
+    is a gap row). The stand-in is the 0.5 line, the same stat. An UNDERCOUNT before (0).
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2734 / 5796 / 6417",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 8819-8821",
+            "scratch/parse9/unread_10.tsv (PARSE9's fresh 1.0 unread list)"]
+  test_in_game: "Equip Rathpith Globe: a Fireball's damage rises 6% per 100 maximum Life."
+  status: proposed

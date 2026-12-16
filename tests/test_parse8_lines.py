@@ -329,3 +329,28 @@ def test_skill_inflicts_bleeding_is_that_skills_bleed_chance_only():
     mods, notes = p8.skill_bleeds_mods(["{variant:1}Fangs of Agnar inflicts Bleeding"], {"Slash"})
     assert mods == [] and notes[0]["value"] == "0"
     assert p8.skill_bleeds_mods(["Cold Damage also Contributes to Bleeding Magnitude"], {"Fangs of Agnar"}) == ([], [])
+
+
+def test_less_freeze_duration_on_enemies_shortens_the_freeze():
+    # (PARSE9) Winter's Bite's "(40-50)% less Freeze Duration on Enemies": PoB's FreezeDurationMod sums INC only
+    from builder.search import models
+
+    base = models.immobilise_duration({"FreezeDurationMod": 1.2}, "Freeze")
+    less = models.immobilise_duration({"FreezeDurationMod": 1.2, "_texts": ["{variant:1}45% less Freeze Duration on Enemies"]},
+                                      "Freeze")
+    assert math.isclose(base, 4.8) and math.isclose(less, 4.8 * 0.55)
+    assert math.isclose(models.freeze_less_scale(["20% more Freeze Duration on Enemies", "50% less Freeze Duration on Enemies"]),
+                        0.6)
+    assert models.immobilise_duration({"_texts": ["45% less Freeze Duration on Enemies"]}, "Electrocute") == 5.0
+
+
+def test_non_channelling_spell_damage_per_100_reads_as_the_05_wording():
+    # (PARSE9) 1.0's "Non-Channelling Skills deal N% increased Spell Damage per 100 maximum Life / Mana": PoB's 0.5 line
+    from builder.ledger import translate
+
+    for line, want in [("Non-Channelling Skills deal 6% increased Spell Damage per 100 maximum Life",
+                        "Non-Channelling Spells deal 6% increased Damage per 100 maximum Life"),
+                       ("Non-Channelling Skills deal (6-10)% increased Spell Damage per 100 maximum Mana",
+                        "Non-Channelling Spells deal (6-10)% increased Damage per 100 maximum Mana")]:
+        got = translate(line)
+        assert got and got[0].id.startswith("parse9-non-channelling-spell-damage-per-100-") and got[1] == [want]

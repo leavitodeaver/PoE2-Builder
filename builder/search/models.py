@@ -31530,10 +31530,31 @@ def immobilise_decay(stats: dict, ailment: str) -> tuple[float, str]:
     return bosses.poise_decay(main, thorns_fill(stats, ailment) > 0 or others_fill(stats, ailment) > 0, fill)
 
 
+# (PARSE9, 16 Dec; the fresh 1.0 unread list scratch/parse9/unread_10.tsv) Winter's Bite's "(40-50)% less Freeze Duration
+# on Enemies" (UniqueWintersBiteFreezeDuration1, stat unique_dagger_freeze_duration_+%_final, "{0}% less Freeze Duration on
+# Enemies": stat_descriptions 239845). PoB parses nothing of it (unique gap), and its FreezeDurationMod sums INC only
+# (CalcOffence 5712), so a MORE stand-in wouldn't reach it: each line multiplies the Freeze length here, which every
+# Frozen-share reader uses (immobilised_share, the Opening Blow Freeze, consumers). Before: an OVERCOUNT of the Frozen
+# share for the build carrying it.
+FREEZE_LESS = re.compile(r"^(\d+(?:\.\d+)?)% (less|more) Freeze Duration on Enemies$", re.I)
+
+
+def freeze_less_scale(texts) -> float:
+    """The product of (1 -/+ N/100) over the build's FREEZE_LESS lines (the stat's "less" / "more" wordings; variant
+    tags stripped); 1.0 without any."""
+    scale = 1.0
+    for text in texts or []:
+        if m := FREEZE_LESS.match(re.sub(r"^(?:\{[^}]*\})*", "", str(text)).strip()):
+            scale *= max(0.0, 1 + (1 if m.group(2).lower() == "more" else -1) * float(m.group(1)) / 100)
+    return scale
+
+
 def immobilise_duration(stats: dict, ailment: str) -> float:
     if ailment == "Pin":
         return IMMOBILISE_DURATION["Pin"] * pin_duration_scale(stats)[0]
     mod = (number(stats.get("FreezeDurationMod")) or 1.0) if ailment == "Freeze" else 1.0
+    if ailment == "Freeze":  # (PARSE9: "N% less Freeze Duration on Enemies", which PoB's FreezeDurationMod (INC only) skips)
+        mod *= freeze_less_scale(stats.get("_texts") or [])
     if ailment == "Electrocute":  # (POBAFIX2: the build's Ailment / Elemental / Lightning Ailment duration, the bridge's
         mod = electrocute_duration_mod(stats)  # ElectrocuteDurationMod; ranks 151 / 165 / 463)
     return IMMOBILISE_DURATION[ailment] * mod
