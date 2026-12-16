@@ -134,6 +134,9 @@ class RateLimiter:
         self.last_headers: dict[str, dict] = {}
         self.rules_at = 0.0
         self.batches: list[float] = []  # (SEARCHC9) when each batch started (and each 429 / 403: no batch after it)
+        # (R10 REL6) GGG's own count per window, as its last answer gave it: policy -> {period: [when, hits]}. Kept apart
+        # from `history` (OUR requests, each once): see update() and reported_hits()
+        self.reported: dict[str, dict[str, list[float]]] = {}
         self._lock_depth = 0
         self._lock_fd: int | None = None
         self.sync()
@@ -191,6 +194,11 @@ class RateLimiter:
         self.batches = sorted(set(self.batches) | set(saved.get("batches", [])))[-50:]
         for k, v in saved.get("blocked_until", {}).items():
             self.blocked_until[k] = max(self.blocked_until.get(k, 0.0), float(v))
+        for k, windows in (saved.get("reported") or {}).items():  # (REL6) the newest report per window wins
+            mine = self.reported.setdefault(k, {})
+            for period, (at, hits) in windows.items():
+                if period not in mine or float(at) > mine[period][0]:
+                    mine[period] = [float(at), int(hits)]
         seen = {(e.get("at"), e.get("policy")) for e in self.events}
         self.events = sorted(self.events + [e for e in saved.get("events", [])
                                             if (e.get("at"), e.get("policy")) not in seen],
@@ -216,7 +224,8 @@ class RateLimiter:
                 tmp = self.path.with_suffix(f".{os.getpid()}.tmp")
                 tmp.write_text(json.dumps({"rules": self.rules, "rules_at": self.rules_at, "history": self.history,
                                            "blocked_until": self.blocked_until, "events": self.events[-EVENTS:],
-                                           "last_headers": self.last_headers, "batches": self.batches}), encoding="utf-8")
+                                           "last_headers": self.last_headers, "batches": self.batches,
+                                           "reported": self.reported}), encoding="utf-8")
                 os.replace(tmp, self.path)
             finally:
                 self.unlock()
@@ -249,6 +258,10 @@ class RateLimiter:
             if len(recent) >= allowed:
                 # The window has room again once the oldest of the last `allowed` hits ages out
                 wait = max(wait, recent[len(recent) - allowed] + window - now)
+            # (REL6) GGG's count for the window (another tab on the IP counts too), with our hits since: the same rule
+            reported = self.reported_hits(policy, period, now)
+            if len(reported) >= allowed:
+                wait = max(wait, reported[len(reported) - allowed] + window - now)
         if policy in COUPLED:  # (SEARCHC9) both policies' hits under the search rules
             both = self._coupled(now)
             for count, period, _ in self.rules.get(SEARCH, []):
@@ -257,15 +270,45 @@ class RateLimiter:
                 recent = [t for t in both if now - t < window]
                 if len(recent) >= allowed:
                     wait = max(wait, recent[len(recent) - allowed] + window - now)
+                # (REL6) GGG's counts of both policies for this window, as the phantom hits used to carry them here
+                reported = sorted(self.reported_hits(SEARCH, period, now) + self.reported_hits(FETCH, period, now))
+                if len(reported) >= allowed:
+                    wait = max(wait, reported[len(reported) - allowed] + window - now)
         return wait
 
+    def reported_hits(self, policy: str, period: int, now: float) -> list[float]:
+        """(R10 REL6) GGG's last count for this window as hits stamped at its report (the latest they can have come),
+        plus our hits sent since (at its instant too: the stricter), sorted; [] once the report can have aged out
+        (its time + the padded window) or without one."""
+        report = self.reported.get(policy, {}).get(str(period))
+        if not report or now - report[0] >= period + age_out_pad(period):
+            return []
+        at, hits = report
+        return [at] * int(hits) + sorted(t for t in self.history.get(policy, []) if t >= at)
+
+    def _hour_floor(self, policy: str, now: float) -> tuple[int, float]:
+        """(REL6) The largest of GGG's current counts for this policy's windows of an hour or less (with our hits since),
+        and when that count can have aged out."""
+        best = (0, now)
+        for _, period, _ in self.rules.get(policy, []):
+            if period <= BATCH_EVERY:
+                hits = self.reported_hits(policy, period, now)
+                if len(hits) > best[0]:
+                    best = (len(hits), hits[-1] + period + age_out_pad(period))
+        return best
+
     def hour_used(self, now: float) -> int:
-        """(SEARCHC9) Searches + fetches in the rolling hour, every process's (HOUR_MAX)."""
-        return sum(1 for policy in COUPLED for t in self.history.get(policy, []) if now - t < BATCH_EVERY)
+        """(SEARCHC9) Searches + fetches in the rolling hour, every process's (HOUR_MAX). (R10 REL6) Each of our
+        requests once (history); per policy never below GGG's own current count of an hour or less (stricter)."""
+        return sum(max(sum(1 for t in self.history.get(policy, []) if now - t < BATCH_EVERY),
+                       self._hour_floor(policy, now)[0]) for policy in COUPLED)
 
     def hour_free_at(self, now: float) -> float:
         hits = sorted(t for policy in COUPLED for t in self.history.get(policy, []) if now - t < BATCH_EVERY)
-        return hits[len(hits) - HOUR_MAX] + BATCH_EVERY if len(hits) >= HOUR_MAX else now
+        free = hits[len(hits) - HOUR_MAX] + BATCH_EVERY if len(hits) >= HOUR_MAX else now
+        if self.hour_used(now) >= HOUR_MAX:  # (REL6) a reported count holds it too: until that count can have aged out
+            free = max([free] + [self._hour_floor(policy, now)[1] for policy in COUPLED])
+        return free
 
     def penalty(self, policy: str, now: float) -> float:
         """Seconds of a block GGG imposed (a 429 / 403, or an active -State) still to run, 0 if none."""
@@ -319,9 +362,10 @@ class RateLimiter:
                     if now + active > self.blocked_until.get(policy, 0.0) + 1:
                         self.note(policy, 200, headers, active)
                     self.blocked_until[policy] = max(self.blocked_until.get(policy, 0.0), now + active)
-                ours = sum(1 for t in self.history.get(policy, []) if now - t < period)
-                if hits > ours:
-                    self.history.setdefault(policy, []).extend([now] * (hits - ours))
+                # (R10 REL6) GGG's count is kept AS ITS OWN for the window (reported_hits), never added to our history:
+                # stamped `now` as extra hits, a 6-hour count above ours (16 Dec: 22 vs 13 searches) put a phantom hit
+                # into every window and THE USER's hourly cap on each answer, counting each request about twice
+                self.reported.setdefault(policy, {})[str(period)] = [now, hits]
         if rules:
             self.rules[policy] = rules
             self.rules_at = now
