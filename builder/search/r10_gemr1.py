@@ -1331,3 +1331,130 @@ def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict],
                   f"({low} crystals) {row(FANGS_SWINGS, low)}; every crystal ({high}) {row(FANGS_SWINGS, high)}; one "
                   f"Swing on the boss {row(1, n)}"),
         "play": f"Fight {main} at melee range: both Swings, then the Slam on the boss to shatter the walls beside him"}]
+
+
+# (R10 GEMR4, 16 Dec; stub_damage_unread_10.tsv's next row: an UNDERCOUNT) Lundara's Gale (1.0 sup_int.lua
+# SupportLundarasGalePlayer, requires Storm): "Supports Storm Skills, causing them to Trigger Gale repeatedly for their
+# duration, firing twisters that deal spell damage and gain extra damage from Elemental Ground Surfaces";
+# support_lundaras_gale_base_repeat_interval_ms 2500 and ..._cooldown_recovery_modifiers_also_apply_to_repeat_interval.
+# Gale (act_int.lua TriggeredLundarasGalePlayer): 5 twisters (base_number_of_projectiles) novaed from the storm over
+# 2.2 s, each 2 s (base_skill_effect_duration), 0.5 m, hitting a target once each 0.66 s (twister_hit_interval_ms 660).
+# PoB gives Gale no trigger rate (POE2T31001: Firestorm + the support, Gale's useRates speed 0, TotalDPS 0), so the
+# support only cost Firestorm (27.35 -> 19.59 DPS) and was never worth it. Readers searched first: none (git grep
+# lundara / Gale / repeat_interval over builder, engine, ledger and the lane tips: recovery.twister_hits is Twister's own,
+# models.repeat_interval_model Tempest Bell's).
+# Model, per storm group the score counts (the main; a Full DPS group while the score reads it):
+# - each storm lives T = min(its Duration (PoB's), LIMIT / its uses a second) (a recast past its Limit replaces it;
+#   LG_LIMIT 1 is every storm's base limit (firestorm_max_number_of_storms 1, number_of_tornados_allowed 1, Thunderstorm's
+#   Limit 1); a limit-raising modifier isn't read: an UNDERCOUNT, said);
+# - it triggers a Gale each I = 2.5 s / Cooldown Recovery (the main's PoB value; a side group's not read: 1, the lower),
+#   the first ONE INTERVAL after it appears (MEDIUM-LOW, the usual "every N seconds" timing; RE-CHECK at 1.0; row: the
+#   first at once, one more a storm): floor(T / I) a storm, Gales a second = uses x floor(T / I). A storm recast faster
+#   than I triggers none: the play row says how often to recast instead;
+# - hits on the boss a Gale: recovery.twister_hits' reading at Gale's own numbers (one hit, plus the roaming twisters'
+#   passes through the boss over their life at the 0.66 s interval, x the boss's stay in their roam space; LOW, rows:
+#   every twister's launch on the boss, x5);
+# - each hit Gale's PoB average hit x its hit chance. Not counted: its 50% extra damage of a matching Elemental Ground
+#   ("twister_gain_%_elemental_damage_of_corresponding_type", Condition TwisterFire / Cold / Lightning, no box of ours
+#   sets it: an UNDERCOUNT for a build that makes Ground, said in the note).
+LUNDARAS_GALE = "Lundara's Gale"
+GALE_SKILL = "Gale"
+LG_ENTRY = "model-gemr4-lundaras-gale"
+LG_INTERVAL = 2.5  # (support_lundaras_gale_base_repeat_interval_ms 2500)
+LG_HIT_INTERVAL = 0.66  # (twister_hit_interval_ms 660)
+LG_LIMIT = 1.0
+LG_TWISTERS, LG_DURATION, LG_RADIUS = 5.0, 2.0, 0.5  # (game data: the base values when PoB gives none)
+
+
+def gale_hits(count: float, duration: float, radius: float, boss_r: float, stay: float = 1.0) -> tuple[float, float]:
+    """(hits on the boss a Gale: the headline, the every-launch row) for `count` twisters of `duration` s and `radius` m
+    (recovery.twister_hits' reading at Gale's 0.66 s interval, `stay` the boss's share in their roam space)."""
+    from builder.search import recovery
+    count, duration = max(number(count), 1.0), max(number(duration), 0.0)
+    k = math.floor(duration / LG_HIT_INTERVAL + 1e-9) + 1
+    rho = max(number(radius), 0.0) + max(number(boss_r), 0.0)
+    area = math.pi * recovery.TWISTER_ROAM ** 2
+    still = 1 + (k - 1) * (1 - math.exp(-count * 2 * rho * recovery.TWISTER_SPEED * LG_HIT_INTERVAL / area))
+    return 1 + (still - 1) * min(max(number(stay), 0.0), 1.0), count
+
+
+def lundaras_gale_model(storm: str, uses: float, duration: float, recovery: float, hit: float, hits: float,
+                        every_launch: float, limit: float = LG_LIMIT, pob: float = 0.0) -> tuple[float, dict | None]:
+    """(added DPS, note) for one storm group's Gales (see above)."""
+    uses, duration, hit = max(number(uses), 0.0), max(number(duration), 0.0), max(number(hit), 0.0)
+    if uses <= 0 or duration <= 0:
+        return 0.0, None
+    life = min(duration, max(number(limit), 1.0) / uses)
+    interval = LG_INTERVAL / max(number(recovery), 0.1)
+    per = math.floor(life / interval + 1e-9)
+    dps = uses * per * hits * hit
+    row = lambda p, h: uses * p * h * hit
+    let_live = math.floor(duration / interval + 1e-9) / duration * hits * hit  # (recast each Duration: its Gales only)
+    took = f"PoB rates Gale at {pob:,.1f} DPS, taken out. " if pob > 0 else ""
+    return dps, {
+        "label": f"{LUNDARAS_GALE}: Gales from your {storm}*", "value": f"{dps:,.1f} DPS",
+        "entry": LG_ENTRY, "confidence": "LOW (the first Gale's timing; the twisters' hits on the boss)",
+        "entry_cut": {GALE_SKILL: pob} if pob > 0 else {},
+        "basis": (took + f"Each {storm} lives {life:.2f} s (its {duration:.2f} s Duration, or replaced at its Limit "
+                  f"{max(number(limit), 1.0):g} by your {uses:.3f} casts a second) and triggers a Gale each {interval:.2f} s "
+                  f"(2.5 s / Cooldown Recovery x{max(number(recovery), 0.1):.2f}), the first one interval in: {per} a "
+                  f"storm; {hits:.2f} twister hits on the boss a Gale (5 twisters at a 0.66 s hit interval, "
+                  f"recovery.twister_hits' reading) at {hit:,.1f} each (PoB's). Rows: the first Gale at once "
+                  f"{row(per + 1, hits):,.1f} DPS; every twister's launch on the boss ({every_launch:g} a Gale) "
+                  f"{row(per, every_launch):,.1f} DPS. Not counted: its 50% extra damage of a matching Elemental "
+                  f"Ground (no box of ours sets it: an UNDERCOUNT for a build making Ground); a Limit-raising "
+                  f"modifier (not read)"),
+        "play": (f"Let each {storm} live: a Gale comes every {interval:.2f} s while it lasts ({per} a storm at your "
+                 f"recast rate; recasting only as it ends: {let_live:,.1f} DPS of Gales)")}
+
+
+def lundaras_gale(build, main, stats, cut=None) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Lundara's Gale in each enabled group the score counts (the main; a Full DPS group while
+    the score reads it): lundaras_gale_model at the storm's own uses, Duration and PoB's Gale hit."""
+    from builder.search import assumptions as asm, bosses, conditions as conditions_mod, models, recovery
+    if not rules10.on():
+        return 0.0, []
+    full = bool(getattr(build.objective, "full", False))
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group else None
+    boss_name = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    boss_r = bosses.hit_radius({"_boss": boss_name})[0]
+    total, notes = 0.0, []
+    for group in build.groups():
+        if not group.get("enabled"):
+            continue
+        gems = {x.get("name") for x in group.get("gems") or [] if x.get("enabled", True)}
+        skills = group.get("skills") or []
+        n = next((i for i, x in enumerate(skills, 1) if x.get("name") == GALE_SKILL), 0)
+        src = next((i for i, x in enumerate(skills, 1) if x.get("name") != GALE_SKILL and not x.get("disabled")), 0)
+        if LUNDARAS_GALE not in gems or not n or not src:
+            continue
+        in_full = bool(group.get("fullDPS"))
+        grow = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+        pob = number(grow.get("TotalDPS")) if in_full else 0.0
+        if pob > 0 and cut is not None:
+            cut({GALE_SKILL: pob})
+        own_main = group["index"] == main_index
+        if not own_main and not (in_full and full):
+            continue
+        storm = skills[src - 1]["name"]
+        srow = next(iter(build.call("useRates", indices=[group["index"]], actives=[src])["rates"]), None) or {}
+        if own_main:
+            uses = number(stats.get("Speed")) * asm.main_use_cut(build)
+            rec = (number(getattr(main, "cooldown_recovery", 1.0)) or 1.0) if main is not None else 1.0
+        else:
+            uses, _, _ = conditions_mod.skill_use_rate({**srow, "repeats": 1}, models.press_choices(build))
+            rec = 1.0
+        gsets = build.call("setRates", index=group["index"], active=n).get("sets") or [{}]
+        gs = gsets[0] if gsets else {}
+        count = number(gs.get("ProjectileCount")) or LG_TWISTERS
+        life = number(gs.get("Duration")) or number(grow.get("duration")) or LG_DURATION
+        radius = number(gs.get("AreaOfEffectRadius")) / 10 or LG_RADIUS
+        stay, _, _ = recovery.twister_stay({"_boss": boss_name}, life)
+        hits, launch = gale_hits(count, life, radius, boss_r, stay)
+        hit = number(grow.get("AverageHit")) * (number(grow.get("HitChance")) or 100.0) / 100.0
+        dps, note = lundaras_gale_model(storm, uses, number(srow.get("duration")), rec, hit, hits, launch, pob=pob)
+        if note is not None:
+            note.pop("entry_cut", None)  # (cut above)
+            total, notes = total + dps, notes + [note]
+    return total, notes

@@ -236,8 +236,8 @@
   {
    "line": 1080,
    "name": "Lundara's Gale",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportLundarasGalePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR4; builder/search/r10_gemr1.py lundaras_gale*): 1.0 sup_int.lua SupportLundarasGalePlayer (a Gale each 2.5 s / Cooldown Recovery while a supported storm lives) and act_int.lua TriggeredLundarasGalePlayer (5 twisters, 2 s, a 0.66 s hit interval). PoB gives Gale no trigger rate; the model takes each storm's life from its own uses, Duration and Limit 1, its Gales from the interval (the first one interval in, LOW), the twisters' hits on the boss from recovery.twister_hits' reading, and PoB's Gale hit; an added damage source. Real PoB POE2T31002 (Firestorm, slowed casts): weighed 55.02 -> 55.74. Not counted: its extra damage from matching Elemental Ground. (Was WAITS-1.0-DATA / Not offered.)"
   },
   {
    "line": 1081,

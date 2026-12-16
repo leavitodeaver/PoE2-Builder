@@ -13657,6 +13657,10 @@ class Assumptions:
         stomps, stomp_notes = stomping_ground(build, self.cut_entries)  # (GEM28: R38-17's footsteps at the boss)
         hand_mods += [models.added_input("StompingGround", stomps)] if stomps > 0 else []
         hand_notes += stomp_notes
+        from builder.search import r10_gemr1 as gemr4_lg  # (R10 GEMR4: Lundara's Gale's Gales from each storm)
+        gemr4_gale, gemr4_gale_notes = gemr4_lg.lundaras_gale(build, main, stats, self.cut_entries)
+        hand_mods += [models.added_input("LundarasGale", gemr4_gale)] if gemr4_gale > 0 else []
+        hand_notes += gemr4_gale_notes
         caltrops, caltrops_notes = caltrops_support(build, stats, self.cut_entries)  # (GEM28: Caltrops under the boss)
         hand_mods += [models.added_input("CaltropsSupport", caltrops)] if caltrops > 0 else []
         hand_notes += caltrops_notes

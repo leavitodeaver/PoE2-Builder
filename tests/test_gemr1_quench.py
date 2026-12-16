@@ -639,3 +639,29 @@ def test_gemr4_fangs_of_agnar_model():
     assert g.fangs_of_agnar_model("Rolling Slam", "Slam", _fangs_sets()) == ([], [])
     assert g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets()[:2]) == ([], [])
     assert g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(), forbidden={g.FANGS_ENTRY}) == ([], [])
+
+
+# (R10 GEMR4) Lundara's Gale: Gales a second from the storm's own uses, Duration and the 2.5 s repeat interval
+def test_gemr4_gale_hits():
+    from builder.search import r10_gemr1 as g
+    head, every = g.gale_hits(5, 2.0, 0.5, 0.3, 1.0)
+    assert 1.0 < head < 4.0 and every == 5
+    assert g.gale_hits(5, 2.0, 0.5, 0.3, 0.0)[0] == 1.0  # (the boss gone from their roam space: the first hit only)
+    assert g.gale_hits(5, 0.5, 0.5, 0.3, 1.0)[0] == 1.0  # (shorter than one interval: one hit)
+
+
+def test_gemr4_lundaras_gale_model():
+    from builder.search import r10_gemr1 as g
+    # a side storm cast once per its 6 s Duration: lives 6 s, a Gale at 2.5 and 5.0 s: 2 a storm, 1/6 storms a second
+    dps, note = g.lundaras_gale_model("Firestorm", 1 / 6, 6.0, 1.0, 100.0, 1.5, 5)
+    assert abs(dps - (1 / 6) * 2 * 1.5 * 100.0) < 1e-9 and note["entry"] == g.LG_ENTRY
+    # a main storm recast every 2.17 s (Limit 1): each lives 2.17 s, under one 2.5 s interval: no Gale
+    dps2, note2 = g.lundaras_gale_model("Firestorm", 0.46, 6.0, 1.0, 100.0, 1.5, 5)
+    assert dps2 == 0.0 and "first Gale at once" in note2["basis"]
+    # Cooldown Recovery +30%: the interval 1.92 s: one Gale a storm then
+    dps3, _ = g.lundaras_gale_model("Firestorm", 0.46, 6.0, 1.3, 100.0, 1.5, 5)
+    assert abs(dps3 - 0.46 * 1 * 1.5 * 100.0) < 1e-9
+    # a Limit of 2: each lives min(6, 2 / 0.46) = 4.35 s: one Gale each
+    dps4, _ = g.lundaras_gale_model("Firestorm", 0.46, 6.0, 1.0, 100.0, 1.5, 5, limit=2)
+    assert abs(dps4 - 0.46 * 1.5 * 100.0) < 1e-9
+    assert g.lundaras_gale_model("Firestorm", 0.0, 6.0, 1.0, 100.0, 1.5, 5) == (0.0, None)
