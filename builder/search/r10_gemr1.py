@@ -141,3 +141,78 @@ def quench_for(assumptions, main, group: dict | None, main_types: set[str],
         if r.get("name") == main.name and r.get("group") == main.group:
             pct = number((r.get("supportStats") or {}).get(QUENCH_GAIN_STAT)) or pct
     return quench_10(main, found, asks, how, pct, forbidden)
+
+
+# Spectral Staggershot and Spectral Twinshot (1.0 supports of gemFamily SpectralVolley; the overlay game-27404403 sup_dex.lua
+# SupportSpectralStaggershotPlayer / SupportSpectralTwinshotPlayer; Bow or Spear Projectile Attacks you use yourself).
+# Same stats as Spectral Volley's (models.spectral_volley_model, MECHB51 / PBEXPORT7), other values:
+#   Staggershot: Spectral -30%, own 0, base_duration 2000 ms, 750 ms between shots, at most 10 stored;
+#   Twinshot:    Spectral -30%, own -30%, base_duration 350 ms, 100 ms between shots, at most 1 stored.
+# Texts: "Supported Skills generate Spectral Projectiles, which will linger and fire a short duration after no new
+# Spectral Projectiles have been created. Spectral Projectiles have a delay between each shot fired" (Staggershot);
+# "deal lower damage initially, but generate a Spectral Projectile which will linger and fire a short duration after no
+# new Spectral Projectiles have been created" (Twinshot). Before this the search counted only their -30% (the ledger's
+# stat-matched lines: supports-translated support-spectral-volley-own-projectiles on the own projectiles, supports-parts
+# support-spectral-volley-spectral-damage on the "spectral" part), never the Spectral Projectiles (spectral_volley_model
+# reads Spectral Volley only): Twinshot scored a pure 30% loss, Staggershot +0 (an UNDERCOUNT).
+# Model, as Spectral Volley's (one stored a use, fired in volleys every wait while attacking: RESEARCH41 R41-15 for Volley,
+# taken for the family, MEDIUM-LOW), with two caps Volley never meets: Spectral Projectiles a second = min(uses a second
+# (one stored a use), max / wait, 1 / delay between shots); each = one projectile of the attack (PoB's use over its
+# projectile count: the lower reading) x the Spectral part's scale / the own projectiles' scale; all reaching the boss
+# (aimed: MEDIUM). DPS MORE 1 + rate x that / (uses x projectiles x 1); hits a use 1 + rate / uses (HIT_CUT_PER_USE).
+SPECTRAL_FAMILY = {"Spectral Staggershot": (10.0, 2.0, 0.75), "Spectral Twinshot": (1.0, 0.35, 0.10)}
+SPECTRAL_FAMILY_STATS = ("support_spectral_arrows_maximum_spectral_arrows", "support_spectral_arrows_base_duration_ms",
+                         "support_spectral_arrows_delay_between_projectiles_ms")
+SPECTRAL_FAMILY_ENTRY = "model-gemr1-spectral-family"
+
+
+def spectral_family_rate(speed: float, most: float, wait: float, delay: float) -> tuple[float, str]:
+    """(Spectral Projectiles fired a second, which cap binds)."""
+    caps = {"one stored a use": speed, f"{most:g} stored every {wait:g} s": most / wait if wait > 0 else speed,
+            f"one every {delay:g} s when firing": 1.0 / delay if delay > 0 else speed}
+    which = min(caps, key=caps.get)
+    return max(0.0, caps[which]), which
+
+
+def spectral_family_model(main, supports: list[str], stats: dict,
+                          forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """The Spectral Projectiles of Spectral Staggershot / Twinshot on the main attack (see above). `stats` the main
+    skill's PoB output (Speed, TotalDPS, ProjectileCount)."""
+    from builder.search import models
+    name = next((s for s in supports if s in SPECTRAL_FAMILY), None)
+    if (main is None or name is None or not rules10.on() or SPECTRAL_FAMILY_ENTRY in forbidden
+            or not getattr(main, "attack", False) or models.SPECTRAL_VOLLEY in supports):
+        return [], []
+    speed, total = number(stats.get("Speed")), number(stats.get("TotalDPS"))
+    projectiles = max(number(stats.get("ProjectileCount")) or 1.0, 1.0)
+    if speed <= 0 or total <= 0:
+        return [], []
+    gem_stats = main.support_stats or {}
+    most, wait_s, delay_s = (number(gem_stats[k]) if gem_stats.get(k) is not None else None
+                             for k in SPECTRAL_FAMILY_STATS)
+    d_most, d_wait, d_delay = SPECTRAL_FAMILY[name]
+    most = most or d_most
+    wait = (wait_s / 1000) if wait_s else d_wait
+    delay = (delay_s / 1000) if delay_s else d_delay
+    own = number(gem_stats[models.SPECTRAL_OWN_STAT]) if gem_stats.get(models.SPECTRAL_OWN_STAT) is not None else 0.0
+    more_stat = (number(gem_stats[models.SPECTRAL_MORE_STAT]) if gem_stats.get(models.SPECTRAL_MORE_STAT) is not None
+                 else -30.0)
+    scale, part_notes = models.support_part_scale(main, "spectral")
+    more = scale.get("Damage", 1.0 + more_stat / 100.0)
+    strength = more / max(1.0 + own / 100.0, 1e-6)  # (a Spectral Projectile over one of the attack's, as PoB scores it)
+    rate, cap = spectral_family_rate(speed, most, wait, delay)
+    head = 1.0 + rate * strength / (speed * projectiles)
+    literal = most / (wait + most / speed + max(0.0, most - 1) * delay)  # (R41-15's other reading: fill, wait, fire)
+    row = 1.0 + min(rate, literal) * strength / (speed * projectiles)
+    return [models.with_per_use(models.raw_mod("DPS", "MORE", round(100 * (head - 1), 4), main.name,
+                                               tag=SPECTRAL_FAMILY_ENTRY), 1.0 + rate / speed)], [{
+        "label": f"{main.name}: {name}'s Spectral Projectiles*", "value": f"x{head:.3f}", "confidence": "MEDIUM-LOW",
+        "entry": SPECTRAL_FAMILY_ENTRY,
+        "basis": (f"PoB counts none of them (the attack's own projectiles at {100 + own:g}% are counted). {name} (1.0): "
+                  f"one stored a use, at most {most:g}, fired {wait:g} s after the last was made, {delay:g} s apart: "
+                  f"{rate:.2f} a second ({cap} binds; Spectral Volley's volley-every-wait reading, RESEARCH41 R41-15, "
+                  f"taken for the family), each {strength:.2f}x one of the attack's {projectiles:g} projectiles (PoB's "
+                  f"use split over them, the lower reading; all reaching the boss, MEDIUM): x{head:.3f}. Row: the store "
+                  f"filling, then the wait, then the shots ({literal:.2f} a second at most): x{row:.3f}"),
+        "play": f"Keep attacking with {main.name}: its Spectral Projectiles fire {wait:g} s after the last one made."
+    }] + part_notes

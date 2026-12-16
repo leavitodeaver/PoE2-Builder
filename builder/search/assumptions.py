@@ -11633,6 +11633,14 @@ class Assumptions:
                 main, supports.get(main.group, []), number(build.call("stats", fields=["Speed"]).get("Speed")), forbidden,
                 [e["text"] for e in source_lines])  # (MECHC98, A60-35: the Perfect Timing window lines)
             hand_mods, hand_notes = hand_mods + perfection_mods, hand_notes + perfection_notes
+        from builder.search import r10_gemr1 as gemr1_sf  # (R10 GEMR1: Spectral Staggershot / Twinshot's projectiles)
+        if main is not None and main.attack and main.group is not None and any(
+                s in gemr1_sf.SPECTRAL_FAMILY for s in supports.get(main.group, [])):
+            sf_mods, sf_notes = gemr1_sf.spectral_family_model(
+                main, supports.get(main.group, []), build.call("stats", fields=["Speed", "TotalDPS", "ProjectileCount"]),
+                forbidden)
+            hit_cut(build, sf_mods, main.name)  # (their hits, models.HIT_CUT_PER_USE, as Spectral Volley's)
+            hand_mods, hand_notes = hand_mods + sf_mods, hand_notes + sf_notes
         if main is not None and main.attack and main.group is not None and models.SPECTRAL_VOLLEY in supports.get(
                 main.group, []):  # (MECHB51: R41-15, its volleys every 3 s)
             sv_stats = build.call("stats", fields=["Speed", "TotalDPS", "ProjectileCount"])

@@ -66,3 +66,32 @@ def test_chilled_ground_reads_quench(monkeypatch):
     share, how = conditions.chilled_ground({}, [], set(), None, (), (0.1, "Earthrend"))
     assert share == pytest.approx(0.6) and "Quench" in how  # 0.1 grounds/s x 6 s
     assert conditions.chilled_ground({}, [], set(), None, (), (0.0, "none")) == (0.0, "")
+
+
+# --- Spectral Staggershot / Twinshot (R10 GEMR1) ---------------------------------------------------------------------
+def _attack(name="Lightning Arrow", **stats):
+    return SimpleNamespace(name=name, attack=True, support_stats=stats, group=1)
+
+
+def test_spectral_family_rate_caps():
+    assert r10_gemr1.spectral_family_rate(1.0, 10, 2.0, 0.75) == (1.0, "one stored a use")
+    rate, cap = r10_gemr1.spectral_family_rate(3.0, 10, 2.0, 0.75)
+    assert rate == pytest.approx(1 / 0.75) and "0.75" in cap
+    rate, cap = r10_gemr1.spectral_family_rate(4.0, 1, 0.35, 0.1)
+    assert rate == pytest.approx(1 / 0.35)
+
+
+def test_twinshot_and_staggershot_models(monkeypatch):
+    from builder.search import models
+    monkeypatch.setattr(models, "support_part_scale", lambda main, part: ({"Damage": 0.7}, []))
+    twin = _attack(**{models.SPECTRAL_OWN_STAT: -30, models.SPECTRAL_MORE_STAT: -30})
+    mods, notes = r10_gemr1.spectral_family_model(twin, ["Spectral Twinshot"],
+                                                  {"Speed": 2.0, "TotalDPS": 100, "ProjectileCount": 1})
+    # one Spectral a use at 0.7 / 0.7 of the (already cut) attack: x2
+    assert mods[0]["value"] == pytest.approx(100.0) and "Twinshot" in notes[0]["label"]
+    stag = _attack(**{models.SPECTRAL_OWN_STAT: 0, models.SPECTRAL_MORE_STAT: -30})
+    mods, _ = r10_gemr1.spectral_family_model(stag, ["Spectral Staggershot"],
+                                              {"Speed": 2.0, "TotalDPS": 100, "ProjectileCount": 2})
+    assert mods[0]["value"] == pytest.approx(100 * (1 / 0.75) * 0.7 / (2.0 * 2), abs=1e-3)
+    assert r10_gemr1.spectral_family_model(stag, ["Spectral Staggershot", "Spectral Volley"], {"Speed": 1,
+                                           "TotalDPS": 1}) == ([], [])  # (Volley's own model counts that group)
