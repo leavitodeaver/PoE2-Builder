@@ -633,7 +633,8 @@ end
 --     Impale, N Impales a hit (a SET, not +N): LedgerImpaleWeaponTimes BASE N on that weapon's attacks ({Hand}Attack,
 --     as PoB's own "with this weapon" tag, Item.lua resolving {Hand}; read through the skill's weapon1Cfg);
 --   "Hits with this Weapon Impale Frozen Enemies N times" / "Hits Impale Frozen Enemies N times" (the two Frozen
---     uniques): the same while the boss is Frozen (PoB's enemy Frozen condition: the box, MEDIUM-LOW, all or nothing);
+--     uniques): their own stats, LedgerImpale(Weapon)FrozenTimes, published as LedgerImpaleFrozenTimes and split by
+--     the build's own Freeze in models.impale_frozen (PARSE10; the box reading, all or nothing, gave 0 under 1.0);
 --   "Hits Impale N times": LedgerImpaleTimes BASE N on every hit;
 --   "Extract(s) an additional Impale on Hit" (the dagger implicit DaggerImplicitExtractAdditionalImpale1, and the plain
 --     stat): one more Impale an Extracting hit, LedgerImpaleExtraExtract BASE 100 (the Surpassing sum's %, r10_models10).
@@ -642,11 +643,14 @@ end
 do
 	local parseBefore = modLib.parseMod
 	local hand = { type = "Condition", var = "{Hand}Attack" }
-	local frozen = { type = "ActorCondition", actor = "enemy", var = "Frozen" }
 	local forms = {
 		{ "^hits with this weapon impale (%d+) times?$", "LedgerImpaleWeaponTimes", { hand } },
-		{ "^hits with this weapon impale frozen enemies (%d+) times?$", "LedgerImpaleWeaponTimes", { hand, frozen } },
-		{ "^hits impale frozen enemies (%d+) times?$", "LedgerImpaleTimes", { frozen } },
+		-- (PARSE10, an UNDERCOUNT: 0 before) the Frozen forms are their own stats, NOT tagged Frozen: under 1.0's cap (a
+		-- hit that can Impale can't Extract) one box state gave 0 either way (on: every hit Impales, none Extracts; off:
+		-- none Impales). setImpale publishes LedgerImpaleFrozenTimes; models.impale_frozen splits the hits by the build's
+		-- own Freeze (the Impales put on while it is Frozen, Extracted by the hits after)
+		{ "^hits with this weapon impale frozen enemies (%d+) times?$", "LedgerImpaleWeaponFrozenTimes", { hand } },
+		{ "^hits impale frozen enemies (%d+) times?$", "LedgerImpaleFrozenTimes", { } },
 		{ "^hits impale (%d+) times?$", "LedgerImpaleTimes", { } },
 	}
 	modLib.parseMod = function(line, ...)
@@ -4626,6 +4630,14 @@ local function setImpale(env)
 	if times > 0 then
 		chance, crit = 100, 100
 	end
+	-- (PARSE10) "Hits [with this Weapon] Impale Frozen Enemies N times": published apart, the chance and Extracting
+	-- share left as the unfrozen hits have them (models.impale_frozen reads the split)
+	local frozenTimes = math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleFrozenTimes"))
+	if attack and skill.weapon1Cfg then
+		frozenTimes = math.max(frozenTimes, mods:Sum("BASE", skill.weapon1Cfg, "LedgerImpaleWeaponFrozenTimes"))
+	end
+	output.LedgerImpaleFrozenTimes = frozenTimes > 0
+		and frozenTimes + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount")) or nil
 	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	local extract = attack and 1 or 0
 	output.LedgerImpaleNoExtractGem = nil
@@ -4677,7 +4689,7 @@ local function setImpale(env)
 	end
 	output.LedgerImpaleExtractEach = 1 + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract") + localExtra) / 100
 		+ extraWhole
-	if chance <= 0 and crit <= 0 then
+	if chance <= 0 and crit <= 0 and frozenTimes <= 0 then  -- (PARSE10: a Frozen-only Impale needs its magnitude)
 		output.LedgerImpaleEffect, output.LedgerImpaleCount = 0, 0
 		return
 	end

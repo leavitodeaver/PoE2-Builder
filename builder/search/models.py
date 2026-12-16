@@ -28994,7 +28994,8 @@ IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEf
                  "PhysicalCritAverage", "MainHand.CritChance", "MainHand.PhysicalHitAverage",
                  "MainHand.PhysicalCritAverage", "MainHand.AverageHit", "Speed", "LedgerImpaleNoExtractGem",
                  "LedgerImpaleExtractEach",  # (R10 MODEL10: Impales an Extracting hit takes, 1.0 Surpassing)
-                 "LedgerImpaleCountNotes"]  # (R10 MODEL24, A67-256: the 1.0.0 patch notes' count, the row)
+                 "LedgerImpaleCountNotes",  # (R10 MODEL24, A67-256: the 1.0.0 patch notes' count, the row)
+                 "LedgerImpaleFrozenTimes"]  # (PARSE10: models.impale_frozen)
 # (PARSE10, an UNDERCOUNT) 1.0 words Dreadfist's line "Critical Hits Impale" (the 27404403 overlay's Uniques/gloves.lua
 # 29; same mod UniqueImpaleOnCriticalHit1); only the 0.5 wording matched, so a 1.0 Dreadfist read no crit Impale
 IMPALE_ON_CRIT = re.compile(r"^Critical Hits (?:inflict )?Impale$", re.I)
@@ -29114,6 +29115,71 @@ def impale_model(row: dict) -> tuple[float, str]:
                  f"(30% x{number(row.get('LedgerImpaleEffect')):.2f} magnitude), at {part['hits']:.2f} hits/s: "
                  f"{dps:,.0f} DPS (never expiring on the boss; the strongest-first pick taken as the average where the "
                  "stack builds; Armour taken at the hit's own ratio: MEDIUM)" + impale_notes_row(row, part))
+
+
+# (PARSE10, the manager's OK 16 Dec 16:57; an UNDERCOUNT before: 0) "Hits [with this Weapon] Impale Frozen Enemies N
+# times" (Winter's Bite's weapon form; the bridge's parse hook also reads the global "Hits Impale Frozen Enemies N
+# times"), bridge setImpale's
+# LedgerImpaleFrozenTimes. Under 1.0 (1.0.0 line 565: a hit that can inflict Impale can't Extract) the hits on the Frozen
+# boss Impale N times and Extract none; the hits after the Freeze can't Impale (no other source) and Extract. Before,
+# PoB's Frozen box read all or nothing gave 0 either way. Impales never expire on a non-player (0.2.0g) and a target
+# holds at most IMPALE_LIMIT of them (1.0.0 line 563: 20; 0.5: 60), so each Freeze stores at most the limit. Two kinds of
+# Freeze, each from the build's own uptimes:
+#   - the Opening Blow Freeze (build.opening_freeze: one block per Full-Life entry, its share of the fight `up`): each
+#     entry stores min(limit, N x hits in its block);
+#   - the rest of the boss's Frozen share (build.ailment_uptimes "Frozen" less the Opening Blow block, repeated Freezes
+#     of the build's own Freeze length d): each stores min(limit, N x hits x d).
+# Extracted: each later hit takes the strongest one (KeywordPopups Impale) at its Extracting share x its Impales an
+# Extraction (LedgerImpaleExtract x Each), over the hits while the boss isn't Frozen. Extracted a second = the lesser of
+# the two rates (the Impales stay until taken). Stored: 30% x the Impale effect x the Frozen hit's Physical (crit-
+# weighted; its Cold too with "Treat Cold Damage as though it was Physical", parse4_lines.impale_cold_row), all of those
+# hits Impaling. MEDIUM-LOW: the Freeze kinds read as separate blocks; Extractions shared with other groups' Impales are
+# not split between them (a small OVERCOUNT at most where both are present).
+IMPALE_LIMIT_10, IMPALE_LIMIT_05 = 20, 60
+IMPALE_FROZEN_FIELD = "LedgerImpaleFrozenTimes"
+
+
+def impale_frozen(row: dict, frozen: float, opening, freeze_seconds: float) -> tuple[float, str]:
+    """(DPS, how) of IMPALE_FROZEN_FIELD's Impales (the note above). `frozen` the boss's Frozen share, `opening`
+    build.opening_freeze ((up, how, after, fight, entries) or None), `freeze_seconds` one Freeze's length."""
+    n = number(row.get(IMPALE_FROZEN_FIELD))
+    if n <= 0:
+        return 0.0, ""
+    label = f"Impale Frozen Enemies {n:g} times"
+    part = impale_parts(row)
+    hits, extract = part["hits"], part["extract"]
+    frozen = min(max(number(frozen), 0.0), 1.0)
+    if hits <= 0 or frozen <= 0:
+        return 0.0, f"{label}: the boss is never Frozen by the build (no Freeze read): 0"
+    if extract <= 0:
+        return 0.0, (f"{label}: the hits after the Freeze can't Extract (not an Attack, a 'cannot Extract' gem, or "
+                     "another Impale source on them, 1.0): 0")
+    limit = IMPALE_LIMIT_10 if rules10.on() else IMPALE_LIMIT_05
+    open_up, fight, entries = 0.0, 0.0, 1
+    if isinstance(opening, (tuple, list)) and len(opening) >= 5:
+        open_up, fight, entries = number(opening[0]), number(opening[3]), max(int(number(opening[4]) or 1), 1)
+    open_up = min(max(open_up, 0.0), frozen) if fight > 0 else 0.0
+    open_rate = entries * min(limit, n * hits * open_up * fight / entries) / fight if open_up > 0 else 0.0
+    rest = max(frozen - open_up, 0.0)
+    d = max(number(freeze_seconds), 0.0)
+    rest_rate = rest / d * min(limit, n * hits * d) if rest > 0 and d > 0 else 0.0
+    stored = open_rate + rest_rate
+    capacity = (1 - frozen) * hits * extract
+    taken = min(stored, capacity)
+    c = min(_impale_field(row, "CritChance"), 100.0) / 100
+    magnitude = IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * (
+        (1 - c) * _impale_field(row, "PhysicalHitAverage") + c * _impale_field(row, "PhysicalCritAverage"))
+    dps = taken * magnitude
+    parts = []
+    if open_up > 0:
+        parts.append(f"the Opening Blow Freeze {open_up:.1%} of a {fight:,.0f} s fight in {entries} block(s): "
+                     f"{open_rate:.3f}/s")
+    if rest > 0:
+        parts.append(f"the other Freezes {rest:.1%} of the fight, {d:.2f} s each: {rest_rate:.3f}/s")
+    return dps, (f"{label}: the boss Frozen {frozen:.1%} of the fight; Impales stored a second (at most {limit} a "
+                 f"Freeze) {stored:.3f} ({'; '.join(parts)}); Extracted by the {1 - frozen:.1%} of hits after it at "
+                 f"{extract:.2f} a hit: {capacity:.3f}/s; {taken:.3f} a second, each {magnitude:,.0f} Physical after "
+                 f"mitigation: {dps:,.1f} DPS (MEDIUM-LOW: models.impale_frozen's note)")
 
 
 def impale_notes_row(row: dict, part: dict) -> str:

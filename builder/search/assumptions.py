@@ -8156,6 +8156,14 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
             if screams:
                 others.append(screams)
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
+    if number(row.get(models.IMPALE_FROZEN_FIELD)) > 0:  # (PARSE10: "Impale Frozen Enemies N times", models.impale_frozen)
+        up, _ = models.ailment_up_of(build)
+        freeze_mod = number(build.call("stats", fields=["FreezeDurationMod"]).get("FreezeDurationMod")) or 1.0
+        frozen_dps, frozen_how = models.impale_frozen(
+            row, (up or {}).get("Freeze", 0.0), getattr(build, "opening_freeze", None),
+            models.IMMOBILISE_DURATION["Freeze"] * freeze_mod * models.freeze_less_scale(texts))
+        other += frozen_dps
+        other_how = "; ".join(p for p in (other_how, frozen_how) if p)
     # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
     stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
     pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)

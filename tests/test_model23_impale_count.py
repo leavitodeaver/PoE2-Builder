@@ -9,8 +9,9 @@ LUA = Path(__file__).resolve().parents[1].joinpath("engine", "bridge.lua").read_
 
 def test_the_parse_hook_reads_each_1_0_form():
     for form in ('"^hits with this weapon impale (%d+) times?$", "LedgerImpaleWeaponTimes", { hand }',
-                 '"^hits with this weapon impale frozen enemies (%d+) times?$", "LedgerImpaleWeaponTimes", { hand, frozen }',
-                 '"^hits impale frozen enemies (%d+) times?$", "LedgerImpaleTimes", { frozen }',
+                 # (PARSE10: the Frozen forms are their own stats, split by models.impale_frozen, not the Frozen box)
+                 '"^hits with this weapon impale frozen enemies (%d+) times?$", "LedgerImpaleWeaponFrozenTimes", { hand }',
+                 '"^hits impale frozen enemies (%d+) times?$", "LedgerImpaleFrozenTimes", { }',
                  '"^hits impale (%d+) times?$", "LedgerImpaleTimes", { }',
                  'text:match("^extracts? an additional impale on hit$") and 1',
                  'tonumber(text:match("^extracts? up to (%d+) additional impales on hit$"))'):
