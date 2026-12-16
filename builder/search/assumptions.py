@@ -6417,7 +6417,8 @@ def parry_retaliation(build: Build, found: list[models.Skill], main: models.Skil
     hit, sword_how = models.number(row.get("AverageHit")), ""
     if swords is not None:  # (MECHR5: a dual-wield row's per-hand hit and the gem's level, mechr1.sword_slash_row_hit)
         slash_hit, slash_level, slash_how = mechr1.sword_slash_row_hit(row, group.get("gems") or [])
-        hit, sword_how = mechr1.sword_parry_hit(slash_hit, slash_level)
+        hit, sword_how = mechr1.sword_parry_hit(slash_hit, slash_level, mechr1.sword_parry_level(
+            getattr(getattr(build, "ctx", None), "level", 0)))  # (MECHR7: its own level, the character's)
         sword_how = f"{sword_how}; {slash_how}"
     dps, notes = models.parry_retaliation(plan.parries, hit,
                                           100.0 * models.hit_fraction(row))  # (A66-58: a no-hit Parry row hits 0)

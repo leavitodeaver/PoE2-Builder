@@ -1328,3 +1328,19 @@ def conditions_mod():
     from builder.search import conditions
 
     return conditions
+
+
+def test_the_dual_sword_parry_sweep_has_its_own_level_from_the_character_level():
+    """(MECHR7, the manager 16 Dec 13:12 row 3; RESEARCH117 A8) ParrySwordPlayer is its own skill, levelled by PoB's rule
+    (the highest level the character level allows, up to 20); Sword Slash's own level only divides its multiplier out."""
+    import inspect
+
+    from builder.search import assumptions
+
+    assert mechr1.sword_parry_level(90) == 20 and mechr1.sword_parry_level(52) == 13 and mechr1.sword_parry_level(1) == 1
+    assert mechr1.sword_parry_level(0) == 20  # (unread: the project's level-20 rule)
+    # Sword Slash scored at level 1 (its gem's), the sweep at the character's 20: 1000 / 100% x 116%
+    hit, how = mechr1.sword_parry_hit(1000.0, 1, 20)
+    assert hit == pytest.approx(1160.0) and "the sweep at level 20, the character level's" in how
+    assert mechr1.sword_parry_hit(1000.0, 20, 20)[0] == pytest.approx(mechr1.sword_parry_hit(1000.0, 20)[0])
+    assert "sword_parry_level(" in inspect.getsource(assumptions.parry_retaliation)

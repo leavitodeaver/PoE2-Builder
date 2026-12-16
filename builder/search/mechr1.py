@@ -1408,13 +1408,33 @@ SWORD_SLASH_MULT = (1.0, 1.1, 1.21, 1.32, 1.42, 1.53, 1.64, 1.74, 1.82, 1.91, 2.
 SWORD_SLASH = "Sword Slash"
 
 
-def sword_parry_hit(slash_hit: float, level: float) -> tuple[float, str]:
-    """(the dual-sword Parry sweep's hit, how) from PoB's Sword Slash average hit at its level (see above)."""
-    lv = int(min(max(round(float(level or 1)), 1), len(SWORD_PARRY_MULT))) - 1
-    ratio = SWORD_PARRY_MULT[lv] / SWORD_SLASH_MULT[lv]
+# (MECHR7, the manager 16 Dec 13:12 row 3; RESEARCH117 A8) the sweep is its OWN skill, ParrySwordPlayer (CharacterMeleeSkills'
+# dual-sword pair; HIGH), and its level is no item's field: PoB levels such weapon skills ("Default Attack" source,
+# CalcSetup getGrantedSkillLevel 678-701) at the highest level whose levelRequirement <= the character level, up to its
+# natural max 20 (MEDIUM: the engine's rule, no game text; ParrySwordPlayer's GrantedEffectsPerLevel gives no player
+# level requirement, read as the standard gem table, which Sword Slash's MeleeSwordSwordPlayer levels also hold: the
+# overlay's other.lua 0, 3, 6 ... 90). So: granted_level.granted_skill_level(character level), the ONE shared rule.
+# Sword Slash's own level (its gem's, as PoB scored its hit) still divides its own multiplier out. Character level
+# unread: the project's level-20 rule (granted_level), said.
+def sword_parry_level(char_level) -> int:
+    """The dual-sword Parry's (ParrySwordPlayer's) level at `char_level` (see above)."""
+    from builder.search.granted_level import granted_skill_level
+
+    return granted_skill_level(int(char_level or 0))
+
+
+def sword_parry_hit(slash_hit: float, level: float, parry_level: float | None = None) -> tuple[float, str]:
+    """(the dual-sword Parry sweep's hit, how) from PoB's Sword Slash average hit at its level `level`, with the sweep's
+    own multiplier at `parry_level` (MECHR7: sword_parry_level, the character's; None: Sword Slash's level, the old
+    reading)."""
+    lv = int(min(max(round(float(level or 1)), 1), len(SWORD_SLASH_MULT))) - 1
+    pl = lv if parry_level is None else int(min(max(round(float(parry_level or 1)), 1), len(SWORD_PARRY_MULT))) - 1
+    ratio = SWORD_PARRY_MULT[pl] / SWORD_SLASH_MULT[lv]
     hit = max(float(slash_hit or 0.0), 0.0) * ratio
-    return hit, (f"the dual-sword Parry's sweep: Sword Slash's {float(slash_hit or 0):,.0f} average hit x "
-                 f"{SWORD_PARRY_MULT[lv]:.0%} / {SWORD_SLASH_MULT[lv]:.0%} (their level {lv + 1} multipliers, LOW)")
+    return hit, (f"the dual-sword Parry's sweep (ParrySwordPlayer, its own skill): Sword Slash's "
+                 f"{float(slash_hit or 0):,.0f} average hit x {SWORD_PARRY_MULT[pl]:.0%} (the sweep at level {pl + 1}"
+                 + (", the character level's: PoB's rule, MEDIUM" if parry_level is not None else "")
+                 + f") / {SWORD_SLASH_MULT[lv]:.0%} (Sword Slash at level {lv + 1}); LOW")
 
 
 def is_strike(ctx, name: str | None, types) -> bool:
