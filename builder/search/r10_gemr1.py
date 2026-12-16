@@ -216,3 +216,104 @@ def spectral_family_model(main, supports: list[str], stats: dict,
                   f"filling, then the wait, then the shots ({literal:.2f} a second at most): x{row:.3f}"),
         "play": f"Keep attacking with {main.name}: its Spectral Projectiles fire {wait:g} s after the last one made."
     }] + part_notes
+
+
+# Stunforged (1.0 support; the overlay game-27404403 sup_str.lua SupportStunforgedPlayer, gemFamily Stunforged; Strikes):
+# "Supports Strikes you use yourself, causing enemies Heavily Stunned by those Strikes to grant Forged in Flame when
+# Struck"; support_stunforged_gain_X_forged_in_flame_on_striking_anvil_enemy 1 / _rare_ 2 / _unique_ 3, at most one gain
+# each support_stunforged_forged_in_flame_base_gain_cooldown_ms 500. KeywordPopups ForgedInFlame: "Each time you use a
+# Slam Skill, expend 1 Forged in Flame to Gain 25% of damage as Extra Fire Damage for that Slam. Maximum of 10 stacks."
+# PoB maps none of its stats (checked: vendor SkillStatMap.lua / Modules grep stunforged / forged_in_flame: none) and
+# nothing in builder/ read Forged in Flame before (checked: grep forged_in_flame / "Forged in Flame").
+# No skill is both a Strike and a Slam (checked: every 1.0 overlay act_*.lua skill whose skillTypes hold Strike: none
+# holds Slam), so the payoff is always another skill's: the main Slam with Stunforged on a side Strike is modelled; a
+# main Strike with it pays the side Slams (not scored by this model: an UNDERCOUNT there, named in the note).
+# Model (the build's own rates; no flat rate):
+# - the boss's Heavy Stuns a second R (models.heavy_stun_rate, as Overpowering Fury reads it), the supported Strike
+#   group's share of them by its share of the Stun fill (conditions.buildup_others' STUN_BY_GROUP against the main
+#   skill's own fill, Thorns and the other groups': as frost_nexus_share, MEDIUM);
+# - the "anvil" lasts while the boss is Heavily Stunned (taken: d = bosses.heavy_stun_seconds; UNVERIFIED how long it
+#   lasts, MEDIUM-LOW); the supported Strike's hits in it: min(hits a second x d, d / 0.5 s) (the hit that stuns not
+#   counted: the lower reading), each granting 3 on a Unique boss (the pinnacle presets are Unique);
+# - the main Slam spends one a use: the share of its uses with one = min(1, gains a second / its uses a second);
+#   DamageGainAsFire BASE 25 x that share. Other Slams spending them not counted (an overcount where the build has
+#   several, LOW, said). Molten Forge's Forged in Flame (the Smith of Kitava's) not read here.
+STUNFORGED = "Stunforged"
+FORGED_GAIN_PCT = 25.0  # (KeywordPopups ForgedInFlame)
+STUNFORGED_UNIQUE, STUNFORGED_COOLDOWN = 3.0, 0.5
+STUNFORGED_ENTRY = "model-gemr1-stunforged"
+
+
+def forged_gains(stuns: float, share: float, hits: float, seconds: float, per: float = STUNFORGED_UNIQUE,
+                 cooldown: float = STUNFORGED_COOLDOWN) -> float:
+    """Forged in Flame gained a second: the stuns the Strike lands x its hits in each (cooldown-capped) x per hit."""
+    if stuns <= 0 or share <= 0 or hits <= 0 or seconds <= 0:
+        return 0.0
+    in_window = min(hits * seconds, seconds / cooldown if cooldown > 0 else hits * seconds)
+    return stuns * min(1.0, share) * in_window * per
+
+
+def stunforged_10(main, gains: float, uses: float, how: str, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    from builder.search import models
+    if main is None or STUNFORGED_ENTRY in forbidden:
+        return [], []
+    share = max(0.0, min(1.0, gains / uses)) if uses > 0 else 0.0
+    gain = round(FORGED_GAIN_PCT * share, 4)
+    mods = [models.raw_mod("DamageGainAsFire", "BASE", gain, skill=main.name, tag=STUNFORGED_ENTRY)] if gain > 0 else []
+    return mods, [{
+        "label": f"{main.name}: Forged in Flame from Stunforged Strikes*", "value": f"+{gain:.3g}% as Extra Fire",
+        "entry": STUNFORGED_ENTRY, "confidence": "MEDIUM-LOW (the anvil's length UNVERIFIED: the Heavy Stun's)",
+        "basis": (f"Stunforged (1.0): the boss Heavily Stunned by the supported Strike grants Forged in Flame when "
+                  f"Struck ({STUNFORGED_UNIQUE:g} on a Unique, once each {STUNFORGED_COOLDOWN:g} s); each {main.name} use "
+                  f"expends one for {FORGED_GAIN_PCT:g}% of damage as Extra Fire (KeywordPopups ForgedInFlame): "
+                  f"{how or 'no supported Strike Heavy Stuns the boss'}: {gains:.2f} gained a second over {uses:.2f} "
+                  f"uses a second = {share:.0%} of uses. Other Slams spending them not counted (LOW)"),
+        "play": (f"Heavy Stun the boss with the Stunforged Strike, keep Striking it while it's stunned, then Slam with "
+                 f"{main.name}: without a stun +0, every use charged +{FORGED_GAIN_PCT:g}% as Fire")}]
+
+
+def is_strike(build, name: str) -> bool:
+    """A Strike: a "Strike" skill type (1.0 data) or PoB's gem tag "strike" (PoB 0.23.1's context has no Strike type:
+    preview.master_at_arms reads the tag the same way)."""
+    gem = (getattr(getattr(build, "ctx", None), "gems", None) or {}).get(name) or {}
+    tags = gem.get("tags") or []
+    tags = {t.lower() for t in (tags if isinstance(tags, list) else tags.keys())}
+    return "Strike" in set(gem.get("skillTypes") or []) or "strike" in tags
+
+
+def stunforged_for(assumptions, main, main_types: set[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: a main Slam, Stunforged on a side Strike group."""
+    from builder.search import bosses, conditions, models
+    if main is None or not rules10.on() or "Slam" not in main_types:
+        return [], []
+    build = assumptions.build
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and g["index"] != main.group]
+    strikes = {}
+    for g in groups:
+        names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+        found = [n for n in names if is_strike(build, n)] if STUNFORGED in names else []
+        if found:
+            strikes[g["index"]] = found[0]
+    if not strikes:
+        return [], []
+    st = {**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)), **models.dazed_stats(build)}
+    if "_buildup_others" not in st and getattr(build, "buildup_others", None):
+        st["_buildup_others"] = dict(build.buildup_others)
+    stuns, _ = models.heavy_stun_rate(st)
+    seconds, _ = bosses.heavy_stun_seconds(st)
+    main_st = models.at_main_share(st)
+    own = (number(main_st.get("HeavyStunBuildupAvg")) / 100 * models.stun_uncold(main_st)
+           * models.hits_per_second(main_st))
+    total = own + models.thorns_fill(st, "HeavyStun") + models.others_fill(st, "HeavyStun")
+    by_group = (st.get("_buildup_others") or {}).get(conditions.STUN_BY_GROUP) or {}
+    gains, parts = 0.0, []
+    for index, name in strikes.items():
+        hits, fill = (number(x) for x in (by_group.get(index) or by_group.get(str(index)) or (0.0, 0.0)))
+        share = fill / total if total > 0 else 0.0
+        got = forged_gains(stuns, share, hits, seconds)
+        gains += got
+        parts.append(f"{name} {share:.0%} of the boss's {stuns:.3f} Heavy Stuns/s ({seconds:.1f} s each), "
+                     f"{hits:.2f} hits/s: {got:.2f}/s")
+    held = st.get("_main_share")  # (its share of the player's time, the cost cap in it: as Meginord's Pride reads it)
+    uses = number(st.get("Speed")) * (number(held) if held is not None else models.main_paid_cut(build))
+    return stunforged_10(main, gains, uses, "; ".join(parts), forbidden)

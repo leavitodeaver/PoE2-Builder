@@ -12687,6 +12687,9 @@ class Assumptions:
         gemr1_q_mods, gemr1_q_notes = r10_gemr1.quench_for(
             self, main, group, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_q_mods, hand_notes + gemr1_q_notes
+        gemr1_sf_mods, gemr1_sf_notes = r10_gemr1.stunforged_for(  # (R10 GEMR1: Stunforged's Forged in Flame)
+            self, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
+        hand_mods, hand_notes = hand_mods + gemr1_sf_mods, hand_notes + gemr1_sf_notes
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.CLUSTER_ENTRY))["sets"]

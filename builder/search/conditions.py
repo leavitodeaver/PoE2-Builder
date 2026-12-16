@@ -10382,6 +10382,11 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
             group = index[0] if isinstance(index, tuple) else index
             by = out.setdefault(FREEZE_BY_GROUP, {})
             by[group] = by.get(group, 0.0) + hits * each["Freeze"]
+        if each.get("HeavyStun", 0.0) > 0:  # (R10 GEMR1: each socket group's hits and Stun fill, for Stunforged)
+            group = index[0] if isinstance(index, tuple) else index
+            got = out.setdefault(STUN_BY_GROUP, {}).setdefault(group, [0.0, 0.0])
+            got[0] += hits
+            got[1] += hits * each["HeavyStun"]
         parts.append(f"{name} {hits:.2f} hits/s at {why}" + (f" ({row.get('hitsPerUseHow')})" if row.get("hitsPerUseHow")
                                                              else "") + " x " + ", ".join(
             f"{a} {v:.2%}" for a, v in each.items() if v > 0) + " of the bar a hit")
@@ -12273,6 +12278,7 @@ FROST_NEXUS_RADIUS = 3.0
 # small); a Primed-Freeze skill carrying it (Arctic Howl / Wave of Frost / Shattering Concoction: its Primed Freezes are
 # all its own, GEM56's bhatair_primed_share; not read here: a GAP, an UNDERCOUNT for that rare pairing, labelled).
 FREEZE_BY_GROUP = "freeze_groups"  # (buildup_others' {socket group: Freeze bars a second}, MECH128)
+STUN_BY_GROUP = "stun_groups"  # (R10 GEMR1: buildup_others' {socket group: [hits a second, Heavy Stun bars a second]})
 
 
 def frost_nexus_share(stats: dict, main_has: bool, side_groups) -> tuple[float, str]:

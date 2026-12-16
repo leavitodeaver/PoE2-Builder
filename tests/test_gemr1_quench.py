@@ -95,3 +95,30 @@ def test_twinshot_and_staggershot_models(monkeypatch):
     assert mods[0]["value"] == pytest.approx(100 * (1 / 0.75) * 0.7 / (2.0 * 2), abs=1e-3)
     assert r10_gemr1.spectral_family_model(stag, ["Spectral Staggershot", "Spectral Volley"], {"Speed": 1,
                                            "TotalDPS": 1}) == ([], [])  # (Volley's own model counts that group)
+
+
+# --- Stunforged (R10 GEMR1) -------------------------------------------------------------------------------------------
+def test_forged_gains_window_and_cooldown():
+    # 0.1 stuns/s, all by the Strike, 1.5 hits/s, 2 s stuns: min(3, 4) hits x 3 = 0.9/s
+    assert r10_gemr1.forged_gains(0.1, 1.0, 1.5, 2.0) == pytest.approx(0.9)
+    # 5 hits/s: the 0.5 s cooldown caps at 4 a stun
+    assert r10_gemr1.forged_gains(0.1, 0.5, 5.0, 2.0) == pytest.approx(0.1 * 0.5 * 4 * 3)
+    assert r10_gemr1.forged_gains(0.0, 1.0, 5.0, 2.0) == 0.0
+
+
+def test_stunforged_10_share():
+    main = SimpleNamespace(name="Rolling Slam")
+    mods, notes = r10_gemr1.stunforged_10(main, 0.25, 0.5, "x")
+    assert mods[0]["name"] == "DamageGainAsFire" and mods[0]["value"] == pytest.approx(12.5)
+    mods, notes = r10_gemr1.stunforged_10(main, 0.0, 0.5, "")
+    assert mods == [] and "+0" in notes[0]["value"]
+    mods, _ = r10_gemr1.stunforged_10(main, 2.0, 0.5, "")
+    assert mods[0]["value"] == pytest.approx(25.0)
+
+
+def test_is_strike_reads_type_or_tag():
+    ctx = SimpleNamespace(gems={"Armour Breaker": {"tags": {"strike": True}}, "Boneshatter": {"skillTypes": ["Strike"]},
+                                "Rolling Slam": {"skillTypes": ["Slam"], "tags": ["slam"]}})
+    build = SimpleNamespace(ctx=ctx)
+    assert r10_gemr1.is_strike(build, "Armour Breaker") and r10_gemr1.is_strike(build, "Boneshatter")
+    assert not r10_gemr1.is_strike(build, "Rolling Slam") and not r10_gemr1.is_strike(build, "Nothing")
