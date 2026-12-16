@@ -580,6 +580,8 @@ CHAIN_GRID = (0.25, 0.5, 1.0, 2.0)  # (SYNERGY4) the joint grid's rates a second
 # POE2T11173, Leap Slam's best alone beside a breaking main)
 # (SEARCH25, A36-14) a granted pressed skill tried in Full DPS on the finished build (Search.include_granted)
 GRANTED_PRESS = os.environ.get("POE2_SEARCH_GRANTED_PRESS", "1") != "0"
+# (ROLES1; Search.required_damage_group's note) a required damaging skill stays in Full DPS at its own use rate
+REQUIRED_DAMAGE_IN = os.environ.get("POE2_SEARCH_REQUIRED_DAMAGE_IN", "1") != "0"
 # (SEARCH40; MECHB60's 25971950, the manager's 24 Nov 17:01 item 6) Twister consumes the Whirlwinds of the build's own
 # Whirling Slash / Whirlwind Lance presses (models.twister_consume_model; no press, no gain), and nothing gave a Twister build
 # such a group: a player who takes Twister plays to feed it (CLAUDE.md's rate rule), so the finished build tries each legal
@@ -2091,7 +2093,7 @@ class Search:
                     "cost_cap_paid", "main_cost_share", "totem_placing_spend",
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
-                    "main_cost_cut", "main_cost_cut_of")
+                    "main_cost_cut", "main_cost_cut_of", "main_cost_cut_charged")  # (ROLES3, A67-358: the charged cut)
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
@@ -5734,6 +5736,32 @@ class Search:
             self.kick()
         return best, start
 
+    def required_damage_group(self, group: dict) -> bool:
+        """(ROLES1, REQUIRED_DAMAGE_IN) A non-main group holding a skill the request REQUIRES (request.require.skills)
+        whose skill deals damage (roles.DAMAGE / TRIGGER: its own types). THE USER (15 Dec ~23:15): "sandblast absolutely
+        adds to DPS"; run1 (data/results/20261214-143729-run1.json) delivered THE USER's required Sandblast with
+        fullDPS false, so its damage was 0 and every support trial in it read +0%. include_in_full_dps put it in and took
+        it out again because the score fell: probe POE2T28902 (POE2T28105's build) joined at its keep-up rate (once per
+        its 13 s duration, 0.08 uses/s) it charged 6.8% of the main's time and added its own ~60 DPS (objective 77,822 ->
+        74,895). Out of Full DPS that time was never charged, while the condition rows counted its hits (an
+        OVERCOUNT of a required skill used for free). A required skill is used (THE USER's request), so it is in Full DPS
+        at the build's own use rate (the press model: its cooldown, duration or chosen rate; no source: 0) and its time
+        is charged. POE2_SEARCH_REQUIRED_DAMAGE_IN=0: the old rule (only when the score rises)."""
+        if not REQUIRED_DAMAGE_IN or group.get("main") or not group.get("enabled", True):
+            return False
+        from builder.search import roles as roles_mod
+
+        request = getattr(getattr(self, "ctx", None), "request", None)
+        required = set(getattr(getattr(request, "require", None), "skills", None) or ())
+        if not required:
+            return False
+        names = {g["name"] for g in group.get("gems") or () if not g.get("support") and g.get("enabled", True)}
+        if not names & required:
+            return False
+        gems = {**(getattr(self.build.ctx, "all_gems", None) or {}), **(getattr(self.build.ctx, "gems", None) or {})}
+        found = roles_mod.group_roles({**group, "gems": [g for g in group["gems"] if g["name"] in required]}, gems)
+        return roles_mod.DAMAGE in found or roles_mod.TRIGGER in found
+
     def include_in_full_dps(self) -> None:
         """Damaging non-main groups join Full DPS where they raise the goal (PoB counts only groups flagged for it)."""
         build = self.build
@@ -5765,6 +5793,8 @@ class Search:
             # used nonstop beside a nonstop main skill)
             self.assumptions.rate_presses()
             self.press_sync()  # (a chosen press rate is charged by press_model now, not Objective.press_busy)
+            if self.required_damage_group(group):
+                continue  # (ROLES1, REQUIRED_DAMAGE_IN: kept in Full DPS whatever it does to the score)
             if build.objective.value(build.stats) <= before * (1 + 1e-9):
                 build.set_group(index=group["index"], fullDPS=False)
                 self.assumptions.rate_presses()
@@ -5820,6 +5850,9 @@ class Search:
             adds_own = rises(own, own_damage(build.call("stats", fields=["SkillDPS"]).get("SkillDPS")))
             if joined and adds_own and build.score > score + EPSILON and self.shortfall(build.stats) <= short + 1e-9:
                 kept = True
+                continue
+            if joined and self.required_damage_group(group):
+                kept = True  # (ROLES1, REQUIRED_DAMAGE_IN: a required skill's damage is never left out)
                 continue
             for g in build.groups():
                 if g["index"] in flags and (g["enabled"], g["fullDPS"]) != flags[g["index"]]:
@@ -7562,6 +7595,33 @@ def light_support_window(light: dict, tail: float) -> float | None:
     return min(gems_module.LIGHT_SUPPORT_MAX_SECONDS, reading * min(1.0, float(tail) / total))
 
 
+def charm_feed_step(search: "Search", hard, trace: list) -> None:
+    """(ROLES3, charm_feed's note) A build holding Cast on Charm Use whose charms spend 0 charges against the boss tries
+    charms that fire, the meta's spell chosen again at the Energy each gives; kept only when the build scores higher.
+    Stopped (Cancelled / PobError): the build as it was."""
+    from builder.search import charm_feed
+
+    if not charm_feed.charm_feed_on() or not charm_feed.feed_groups(search.build):
+        return
+    build = search.build
+    snap = build.snapshot()
+    armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+    build.stop_at, build.stopped = None, False
+    try:
+        rows = charm_feed.charm_feed_round(search, hard.clamp(clock.now() + charm_feed.CHARM_FEED_SECONDS))
+    except (Cancelled, PobError) as error:
+        build.restore(snap)
+        trace.append([f"charm feed (stopped: {type(error).__name__}; the build as it was)", round(build.score, 4)])
+        return
+    finally:
+        build.stop_at, build.stopped = armed, stopped
+    if rows:
+        kept = next((r for r in rows if r.get("kept")), None)
+        trace.append([f"charm feed ({len([r for r in rows if r.get('charm')])} tried; "
+                      f"{'kept ' + kept['charm'] + ' in ' + kept['slot'] if kept else 'none kept'})",
+                      round(build.score, 4)])
+
+
 def light_supports(search: "Search", trace: list, late: bool = False) -> dict[int, list[str]]:
     """(FINALIZE12, gems.LIGHT_SUPPORTS' note) Gems.light_fill on the build as it stands, run whatever the time left (the
     build's stop disarmed for it, as the light gear form runs; its seconds are the reserve's "light supports" reading),
@@ -7577,7 +7637,17 @@ def light_supports(search: "Search", trace: list, late: bool = False) -> dict[in
     build.stop_at, build.stopped = None, False
     try:
         window = getattr(search, "light_support_seconds", None)
-        done = search.gems.light_fill(clock.now() + (gems_module.LIGHT_SUPPORT_MAX_SECONDS if window is None else window))
+        start = clock.now()
+        end = start + (gems_module.LIGHT_SUPPORT_MAX_SECONDS if window is None else window)
+        if gems_module.ROLE_SEED_SPELL and getattr(search.gems, "granted_meta_groups", lambda: [])():
+            # (ROLES1: POE2T28906 delivered Bijouborne's Cast on Charm Use with no spell, though on that finished build
+            # granted_meta_round seeds Dominate and scores higher (probe POE2T28907): the round never ran on the
+            # finished build. An empty granted meta gets its spell here, before its sockets are filled with supports)
+            seeded = search.gems.granted_meta_round(start + (end - start) * gems_module.ROLE_SEED_SHARE, fill=False)
+            trace.append([f"granted metas before the light supports ({'a spell kept' if seeded else 'none kept'}; "
+                          f"unfed: {sorted(r['meta'] for r in search.gems.unfed_metas.values()) or 'none'})",
+                          round(build.score, 4)])
+        done = search.gems.light_fill(end)
     except (Cancelled, PobError) as error:
         build.restore(snap)
         trace.append([f"light supports{' (late)' if late else ''} (stopped: {type(error).__name__}; the build as it was)",
@@ -8258,6 +8328,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     except Cancelled:
         pass
     light_supports(search, trace)  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
+    charm_feed_step(search, hard, trace)  # (ROLES3: charms that fire, for Cast on Charm Use's spell)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
     search.choose_play()
@@ -8578,6 +8649,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "tree_check": tree_check, "radius_jewels": reloaded["radiusJewels"], "left_out": {**search.jewels.left_out, **search.gems.left_out},
         "open_sockets": open_sockets, "final_regrow": regrow_rows,
         "free_supports": search.gems.free_notes(),  # (SEARCH36: a Purity / Impurity group's free supports, a plain note)
+        "role_notes": search.gems.role_notes(),  # (ROLES1: unfed granted metas; groups no role reads, for THE USER)
         "corpse_pairs": list(getattr(search.gems, "corpse_pair_log", []))[-20:],  # (SEARCH72: the pair's trials)
         "gem_levels": search.gems.level_rows(),  # (GEM65: gems the relevel step left lower and curses short of the boss)
         "unfinished": unfinished.rows(build),  # (SEARCHD1 hook: the delivered build's rows, run.unfinished_rows)

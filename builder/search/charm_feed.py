@@ -1,0 +1,195 @@
+"""(ROLES3, ROLES2's design: the manager's 16 Dec ~07:05 row 2) Charms that feed Cast on Charm Use.
+
+Why: Bijouborne's Cast on Charm Use gains Energy per charm charge USED (cast_on_using_charm_gain_X_centienergy_per_charm_
+charge_used_on_using_charm; models.META_GEMS "charm"), and a charm is used only when its trigger fires (KeywordPopups 306
+Charm: "used automatically ... when a specific condition is met"). finalize chooses charms (Gear.flask_fill) BEFORE the meta
+holds a spell (light_supports seeds it), so a charm's what-if never sees the spell it would trigger, and run1's five charms
+all trigger on a damage type some worst-case boss doesn't deal (POE2T28923: 0 uses each), so the meta's spell triggered 0
+times. THE USER (15 Dec ~23:15): "cast on charm use can [add to DPS] as well, it entirely depends on what skill you socket
+into it"; the repo's no-flat-rates rule: a player who takes the mechanic plays to feed it, so the search may pick a source
+on purpose.
+
+The round (after the light supports, so the meta's group is filled): with a Cast on Charm Use group enabled and the
+equipped charms spending 0 charges a second (assumptions.charm_stats), each charm candidate whose OWN reading spends
+charges against the worst-case boss (flasks.charm_charges_used: its trigger fires from the boss preset's landed hits and
+what they bring, its charges pay for a use) is ranked by those charges; the best CHARM_FEED_TRIES are each tried for real
+in the slot PoB's what-if likes best (a slot the user locked, owns or requires is never touched): the charm on, the meta's
+spell taken out and chosen again by real trials at the Energy now read (Gems.granted_meta_round, only that group), and the
+whole build judged on the fillers' checks (the score higher, no game-limit shortfall added, no floor further, the budget
+held). The best is kept; else the build is restored. Rows say what each try gave (with / without). POE2_CHARM_FEED=0: off.
+"""
+from __future__ import annotations
+
+import os
+
+from builder import clock
+from builder.search.gems import EPSILON, LIGHT_SUPPORT_TRIES
+
+FEED_META = "Cast on Charm Use"
+CHARM_FEED_TRIES = LIGHT_SUPPORT_TRIES  # (LOW, search effort: each try is a put, settle, a spell round and a weigh)
+CHARM_FEED_SECONDS = 180.0  # (LOW, search effort: the round's own window, clamped by finalize's hard end)
+
+
+def charm_feed_on(env=os.environ) -> bool:
+    return env.get("POE2_CHARM_FEED", "1") != "0"
+
+
+def feed_groups(build) -> list[dict]:
+    """The enabled groups whose first gem is Cast on Charm Use (an item grants it: Bijouborne)."""
+    return [g for g in build.groups() if g.get("enabled") and g.get("gems") and g["gems"][0]["name"] == FEED_META]
+
+
+def kept_slot(build, slot: str, option, request) -> bool:
+    """True for a slot the fill must not change: locked, or holding the user's own or a required item."""
+    if slot in (getattr(build, "locked_slots", None) or ()):
+        return True
+    if option is None:
+        return False
+    from builder.search.gear import OWNED
+
+    required = set(getattr(getattr(request, "require", None), "uniques", None) or [])
+    return getattr(option, "confidence", None) == OWNED or getattr(option, "name", None) in required
+
+
+def firing(options: list, infos: list[dict], gain) -> list[tuple[float, str, object]]:
+    """[(charges a second the charm alone spends against the boss, how, option)] for the candidates that spend any,
+    the most first (flasks.charm_charges_used: its trigger, its charges, its duration)."""
+    from builder.search.flasks import charm_charges_used
+
+    out = []
+    for option, info in zip(options, infos):
+        if (info or {}).get("kind") != "Charm":
+            continue
+        spent, how = charm_charges_used([(info, option.raw)], gain)
+        if spent > 1e-9:
+            out.append((spent, how, option))
+    out.sort(key=lambda r: (-r[0], getattr(r[2], "price", 0.0) or 0.0, r[2].name))
+    return out
+
+
+def spell_of(group: dict) -> str | None:
+    return next((g["name"] for g in group["gems"][1:] if not g.get("support")), None)
+
+
+def spell_rate(build, spell: str | None) -> float:
+    if not spell:
+        return 0.0
+    try:
+        return float((getattr(build, "trigger_rates", None) or {}).get(spell) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def charm_feed_round(search, deadline: float) -> list[dict]:
+    """The round above. Returns its rows ({"slot", "charm", "was", "charges", "spell", "rate", "score", "kept", "why"})
+    and leaves the build with the best try kept, or as it was."""
+    from builder.search.assumptions import charm_stats
+    from builder.search.flasks import CHARM_SLOTS, Charges
+    from builder.search import wildwood10
+
+    build, gear, gems = search.build, search.gear, search.gems
+    rows: list[dict] = []
+    search.charm_feed_rows = gems.charm_feed_rows = rows  # (Gems.role_notes reads them)
+    if not charm_feed_on() or not feed_groups(build):
+        return rows
+    fed = float(charm_stats(build).get("_charm_charges") or 0.0)
+    if fed > 1e-9:  # (the build's charms already feed it: their choice stays the fill's)
+        return rows
+    gain = Charges.of(build)
+    slots = [s for s in CHARM_SLOTS[:wildwood10.charm_slots(build, gear.charges.charm_limit)]
+             if s in gear.slots and not kept_slot(build, s, build.equipped.get(s), search.ctx.request)]
+    if not slots:
+        return rows
+    # each firing charm once, in the slot PoB's what-if likes best for it (its base not worn in another charm slot)
+    best_of: dict[str, tuple[float, float, str, str, object]] = {}
+    for slot in slots:
+        if clock.now() > deadline:
+            break
+        worn = {getattr(o, "base", None) or getattr(o, "name", None) for s, o in build.equipped.items()
+                if o is not None and s != slot and s in CHARM_SLOTS}
+        options = [o for o in gear.candidates(slot) if gear.allowed(slot, o)
+                   and (getattr(o, "base", None) or o.name) not in worn]
+        fires = firing(options, gear.flask_info([o.raw for o in options]), gain)
+        if not fires:
+            continue
+        top = fires[:max(CHARM_FEED_TRIES * 2, 1)]
+        scores = gear.deltas(slot, [o.raw for _, _, o in top])
+        for (spent, how, option), (score, _) in zip(top, scores):
+            key = option.name
+            if key not in best_of or score > best_of[key][1]:
+                best_of[key] = (spent, gear.adjusted(score, option), slot, how, option)
+    ranked = sorted(best_of.values(), key=lambda r: (-r[0], -r[1], r[4].name))[:CHARM_FEED_TRIES]
+    if not ranked:
+        rows.append({"kept": False, "why": "no charm within the budget and the request fires against the worst-case "
+                                           "boss (its trigger's events, its charges)"})
+        return rows
+    objective = build.objective
+    from builder.search.gear import hard_count
+
+    before, base_stats, spent0 = build.score, dict(build.stats), build.spent()
+    hard = hard_count(objective.deficits(base_stats))
+    weight = objective._weight(objective.deficits(base_stats))
+    start = build.snapshot()
+    unfed0 = dict(getattr(gems, "unfed_metas", {}) or {})
+    best: tuple[float, dict, dict] | None = None
+    for spent, _, slot, how, option in ranked:
+        if clock.now() > deadline:
+            break
+        was = build.equipped.get(slot)
+        gear.put(slot, option)
+        gear.settle()
+        if getattr(gear, "reweigh", None) is not None:
+            gear.reweigh()
+        spells = []
+        for group in feed_groups(build):  # (the spell chosen again at the Energy the charm gives)
+            names = [g["name"] for g in group["gems"] if g.get("support") or g is group["gems"][0]]
+            if spell_of(group):
+                gems.set_meta_gems(group, names)
+            gems.unfed_metas.pop(group["index"], None)
+        gems.granted_meta_round(deadline, fill=False, only={g["index"] for g in feed_groups(build)})
+        for group in feed_groups(build):
+            spell = spell_of(group)
+            spells.append((spell, spell_rate(build, spell), group["index"]))
+        ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
+              and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
+              and build.spent() <= max(search.ctx.budget, spent0) + 1e-9)
+        row = {"slot": slot, "charm": option.name, "was": getattr(was, "name", None), "charges": round(spent, 4),
+               "trigger": how, "spells": [(s, round(r, 4)) for s, r, _ in spells], "score": round(build.score, 4),
+               "fed": [i for s, r, i in spells if s and r > 0],
+               "before": round(before, 4), "kept": False,
+               "why": "" if ok else ("the score not higher" if build.score <= before + EPSILON else
+                                     "a floor, a game limit or the budget")}
+        rows.append(row)
+        if ok and (best is None or build.score > best[0]):
+            best = (build.score, build.snapshot(), row)
+        build.restore(start)
+        gems.unfed_metas = dict(unfed0)
+    if best is None:
+        return rows
+    build.restore(best[1])
+    best[2]["kept"] = True
+    # (fed now: no "triggers 0 times" note; a spell still at 0 keeps its note. The rates as the kept try read them: the
+    # restore doesn't bring back build.trigger_rates, which hold the last try's, POE2T28926)
+    for index in best[2].get("fed") or []:
+        gems.unfed_metas.pop(index, None)
+    return rows
+
+
+def feed_notes(rows: list[dict]) -> list[str]:
+    """Plain result notes (with it / without it), for Gems.role_notes."""
+    notes = []
+    for row in rows or []:
+        if not row.get("charm"):
+            if row.get("why"):
+                notes.append(f"{FEED_META}: {row['why']}, so its spell triggers 0 times (ROLES3)")
+            continue
+        spells = ", ".join(f"{s} {r:.3f} times a second" for s, r in row.get("spells") or [] if s) or "no spell"
+        if row.get("kept"):
+            notes.append(f"{FEED_META}: {row['charm']} put in {row['slot']} (was {row['was'] or 'empty'}) so a charm "
+                         f"fires against the boss ({row['charges']:.3f} charges a second spent: {row['trigger']}); it "
+                         f"triggers {spells}. With it the build scores {row['score']}; without it (the charm it "
+                         f"replaced) {row['before']}, the spell triggered 0 times (ROLES3)")
+        else:
+            notes.append(f"{FEED_META}: tried {row['charm']} in {row['slot']} ({row['charges']:.3f} charges a second, "
+                         f"{spells}): not kept, {row['why']} ({row['score']} vs {row['before']}) (ROLES3)")
+    return notes

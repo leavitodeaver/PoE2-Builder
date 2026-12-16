@@ -723,6 +723,50 @@ PRESS_CAP_TAG = "PressCap"
 # one, min(press share, what the pools pay), not their product. (TRAIN177, AUDIT78 A67-143) the SAME string as
 # PRESS_CAP_TAG: both readers (main_press_share here, the bridge's setUseShare) must see main_cap's one line
 MAIN_PRESS_TAG = PRESS_CAP_TAG
+# (ROLES2 row 4; PARSE5's find, POE2T29727 / 29728, re-read on roles-1 as POE2T28916: an UNDERCOUNT of every build that
+# presses side skills while its Mana binds) mana_cap charged the main's own cost at PoB's full pace (x main_cap's share
+# only), while the press model gives the main only the time the presses leave it (objective.press_scales in Full DPS,
+# objective.busy() outside): the time cut and the Mana cut MULTIPLIED. A main whose pool pays 28% of its full pace,
+# pressed beside a side skill taking 30% of the fight, read 0.70 x 0.28 = 0.20 of its DPS where the binding cut is 0.28
+# (its Mana buys 28% of its full pace's uses whatever the presses leave it). Now its cost is charged at that time share
+# too (main_time_share, no cost / hit cut), as MODEL12 did for main_cap's share: the two cuts combine to the binding one,
+# min(time share, what the pools pay). The presses' own Mana is still a fixed spend first (press_mana): a chosen rate
+# whose Mana outruns the income leaves the main 0 (POE2T28916: Glacial Cascade 63 Mana x 0.5/s against 19.4/s income).
+# POE2_MANA_CAP_TIME_SHARE=0: before.
+MANA_CAP_TIME_SHARE = os.environ.get("POE2_MANA_CAP_TIME_SHARE", "1") != "0"
+# (ROLES3, AUDIT98 HOLD A67-358, an OVERCOUNT from MANA_CAP_TIME_SHARE) with the main's cost charged at its time share t,
+# the cap's line holds cut_t = min(1, paid / (t x full spend)): right for the headline (PoB's Full DPS has the main's
+# entry at t already) and for main_time_share (t x cut_t), but the readers that put the cut on PoB's FULL Speed
+# (main_use_cut / build.main_cost_cut, models.main_paid_cut, at_paid, at_cost_cut: placed mains, Sacrifice / Pact, the
+# Energy metas' triggers, Triskelion, corpses, conditions' readers) read paid / t uses, x1/t too many. The line now
+# carries "time": t (cap_line); held_cost_cut gives those readers the main's uses as a share of PoB's full pace, cut_t x
+# t = min(t, paid / full spend), and main_time_share the line's own cut_t (build.main_cost_cut_charged), so no reader
+# takes t twice or not at all. Also the main's own hit income and its part of the fight's full-pace damage at t
+# (mana_cap). POE2_MANA_CAP_READERS=0: before (POE2_MANA_CAP_TIME_SHARE=0: t = 1, both before).
+MANA_CAP_READERS = os.environ.get("POE2_MANA_CAP_READERS", "1") != "0"
+
+
+def cap_line(scale: float, name: str, tshare: float = 1.0) -> dict:
+    """The Mana cost cap's DPS MORE line on the main `name` (MANA_CAP_TAG), with the time share its cost was charged at
+    ("time", only below 1; MANA_CAP_READERS' note)."""
+    line = models.raw_mod("DPS", "MORE", 100 * (scale - 1), name, tag=MANA_CAP_TAG)
+    if MANA_CAP_READERS and tshare < 1.0 - 1e-12:
+        line["time"] = max(float(tshare), 0.0)
+    return line
+# (ROLES2, the manager 06:42 item 1, an OVERCOUNT) press_mana charges the side groups' presses as a fixed spend off the
+# Mana income first, so a press rate whose OWN Mana outran the income left the main 0 (POE2T28916: Glacial Cascade 63
+# Mana x 0.5/s = 31.5/s against 19.4/s) while the press itself still counted at its full rate in Full DPS. Now, when the
+# presses ask more than the income (before them), each charged side row is held to income / their spend (the same share
+# for all: the Mana runs out for each alike), on its Full DPS entry (build.press_mana_fit, applied after models()' entry
+# reset; mana_cap's reading of the same pass). Its ailments' "Best ..." rows aren't held (entry_scales is by name, the
+# main's share it: UNVERIFIED small OVERCOUNT where the press is their best source); the Commands' Mana (item_presses) is
+# in the total but their minions' entries aren't held. POE2_PRESS_MANA_FIT=0: before.
+PRESS_MANA_FIT = os.environ.get("POE2_PRESS_MANA_FIT", "1") != "0"
+# (ROLES3, AUDIT98 A67-359, a residual OVERCOUNT) the hold's fit read the income BEFORE the Mind over Matter drain, with
+# the main's own hit income in it (gone once the main gets 0), over every pressed spend though the Commands' item presses
+# aren't held: now Assumptions.press_fit after the drain, without the main's hits, the unheld spend paid first.
+# POE2_PRESS_FIT_AFTER_DRAIN=0: before.
+PRESS_FIT_AFTER_DRAIN = os.environ.get("POE2_PRESS_FIT_AFTER_DRAIN", "1") != "0"
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 # (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
 # held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
@@ -6088,6 +6132,7 @@ def publish_cost_cut(build, mods) -> None:
     of = getattr(build, "main_cost_cut_of", None) or (None, None)
     if of[0] is not None:
         build.main_cost_cut = Assumptions.held_cost_cut(mods, of[0])
+        build.main_cost_cut_charged = Assumptions.held_cost_cut(mods, of[0], charged=True)  # (A67-358)
 
 
 def main_use_cut(build, name: str | None = None, group=None) -> float:
@@ -6100,6 +6145,15 @@ def main_use_cut(build, name: str | None = None, group=None) -> float:
         if name != of[0] or (group is not None and of[1] is not None and group != of[1]):
             return 1.0
     return models.main_paid_cut(build)  # (R10 MODEL18: the one shared reading)
+
+
+def charged_use_cut(build) -> float:
+    """(ROLES3, A67-358: MANA_CAP_READERS' note) The cost cap's cut as its line charges it (cut_t, at the main's time
+    share): build.main_cost_cut_charged, else main_use_cut (no time-charged line: the same)."""
+    if getattr(build, "main_cost_cut", None) is None:
+        return 1.0
+    held = getattr(build, "main_cost_cut_charged", None)
+    return main_use_cut(build) if held is None else max(0.0, min(1.0, number(held)))
 
 
 def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, cost: bool = True) -> float:
@@ -6116,7 +6170,8 @@ def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, 
                     or str(k).startswith(f"{main.name}:")), 1.0)
     share = max(0.0, min(1.0, own * (1.0 - objective.busy())))
     if cost:  # (R10 MODEL17: COST_CUT_READERS' note, the main's uses at what its pools pay)
-        share *= main_use_cut(build)
+        # (ROLES3, A67-358) the cut as the line charges it, at this time share: not main_use_cut's x t again
+        share *= main_use_cut(build) if not MANA_CAP_READERS else charged_use_cut(build)
     # (MECHC51, the manager 18:28: its readers count the main skill's hits or uses, so the main-skill hit cut too;
     # `hits=False` for a time reader, and for Conditions.evidence, which applies the cut itself)
     return hit_cut_share(build, share) if hits else share
@@ -8724,6 +8779,17 @@ def companion_shares_needed(groups: int, kinds: int, limit: float, greust: bool)
     return not COMPANION_SHARE_SKIP or kinds < groups or groups > limit or greust
 
 
+# (ROLES1, AUDIT97 A67-319; Assumptions.child_entry_cuts' note) a part-pressed maker's triggered children at its press scale
+PARTIAL_CHILD_CUT = os.environ.get("POE2_PARTIAL_CHILD_CUT", "1") != "0"
+# (ROLES2, row 1: a possible UNDERCOUNT from A67-319) The group children whose own model (run before child_entry_cuts, in
+# Assumptions.models) sets their Full DPS scale FROM THEIR MAKER'S REAL USES, the press model's share already in it, so a
+# part-pressed maker's cut must not apply again (checked by code read, 16 Dec): Brambles (assumptions.brambles: the slam's
+# useRates speed x press_scales[slam]); Implosion (armour_implosion <- conditions' _implosion_rate <- runeforged_uses(...,
+# ARMOUR_IMPLOSION) <- _group_uses <- skill_use_rate(row, press_choices): the maker's CHOSEN presses). A child some other
+# model scaled keeps that scale AND takes the cut (composed: model x cut), never one overwriting the other.
+PRESS_RATED_CHILDREN = frozenset({models.BRAMBLES, conditions_mod.IMPLOSION})
+COMPOSE_CHILD_CUT = os.environ.get("POE2_COMPOSE_CHILD_CUT", "1") != "0"
+
 class Assumptions:
     def __init__(self, build: Build) -> None:
         self.build = build
@@ -8848,6 +8914,7 @@ class Assumptions:
         # (R10 MODEL17; FINALIZE7's POE2T20737-20740 via the manager 02:48, an OVERCOUNT) the cost cap's cut as PoB holds
         # it, the main's EFFECTIVE use rate = PoB's x this (COST_CUT_READERS' note); 1.0 with no cap line
         build.main_cost_cut = Assumptions.held_cost_cut(getattr(self, "mods", None), main)
+        build.main_cost_cut_charged = Assumptions.held_cost_cut(getattr(self, "mods", None), main, charged=True)
         build.main_cost_cut_of = (main.name, main.group) if main is not None else (None, None)
         main_gems = {g["name"] for g in group["gems"]} if group else set()
         stats = build.call("stats", fields=models.MODEL_FIELDS)
@@ -10112,6 +10179,10 @@ class Assumptions:
                 (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates))
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
+        for fit_name, fit in sorted((getattr(build, "press_mana_fit", None) or {}).items()):  # (ROLES2: PRESS_MANA_FIT)
+            if 0 <= fit < 1:
+                build.objective.entry_scales[fit_name] = build.objective.entry_scales.get(fit_name, 1.0) * fit
+        build.press_mana_fit = {}  # (read once: a pass whose mana_cap returns early leaves no stale hold)
         # (SEARCH73: the calculated main skill's SkillDPS name, Objective.main_entry_scale reads its cut)
         build.objective.main_entry = str(build.call("summary").get("mainSkill") or "") or None
         build.objective.involvement = self.involvement_weights(found)  # (SEARCH71: the named main's share, a floor)
@@ -10120,6 +10191,7 @@ class Assumptions:
         sky_mods, sky_notes = self.skyfall_minions(found)  # (MECHB62: R58-7)
         hand_mods, hand_notes = hand_mods + sky_mods, hand_notes + sky_notes
         self.entry_cuts = {}  # (MECHB45: DPS taken off same-named Full DPS entries, models.entry_cut_scale)
+        self.entry_bases = {}  # (ROLES2: a model's own scale kept under child_entry_cuts' cut, cut_entries)
         curses = curse_uses(build, stats, [e["text"] for e in source_lines])
         if rules10.on() and main is not None and main.name == models.HEXBLAST and any(c.hexblast for c in curses):
             curses = self.hexblast_other(curses)  # (MECHBB4, A65-121: the curse's effect in Hexblast's 1.0 pick)
@@ -16567,7 +16639,8 @@ class Assumptions:
         if boost_mods:  # (MECHB53: the boosted Slams are Empowered, models.kalguur_empowered_model)
             k_mods, k_notes = self.kalguur_empowered(boost_mods, main)
             mods, notes = mods + k_mods, notes + k_notes
-        notes += self.child_entry_cuts()  # (MECHB45, GEM26: a Ward-held or unpressed skill's granted children too)
+        notes += self.child_entry_cuts({m.get("skill") for m in mods if m.get("kind") == "SkillData"
+                                        and m.get("key") == "triggerRate"})  # (MECHB45, GEM26; ROLES1 A67-319)
         notes += self.side_trigger_cuts()  # (MECHB46, GEM26's sweep: Warcries' flat-rate triggered skills)
         texts = [e["text"] for e in self.build.call("sourceLines")["lines"]]
         if any(models.BODYGUARDS.search(t.strip()) for t in texts):  # (MECHB31: Warding Rune of Bodyguards, at the Low Ward share)
@@ -17331,8 +17404,11 @@ class Assumptions:
         for mod in mods:
             if mod.get("kind") == "SkillData" and mod.get("key") == "triggerRate"                     and any(u.kind == "triggered" and u.name == mod.get("skill") for u in uses):
                 mod = {**mod, "value": models._round(number(mod.get("value")) * share)}
-            elif models.is_wave_added(mod) and any(u.kind == "triggered" and u.name == models.RUNIC_SHOCKWAVE
-                                                   for u in uses):  # (MECHB79: the main group's shockwave, added)
+            elif models.is_wave_added(mod) and any(u.kind == "triggered" and u.name in (models.RUNIC_SHOCKWAVE,
+                                                                                         models.CONCUSSIVE_RUNES)
+                                                   for u in uses):  # (MECHB79: the main group's shockwave, added;
+                # A67-320: the 1.0 data's name too. A Ward-cost triggered use is an active skill, so the support gem of
+                # the same name isn't one of `uses`)
                 mod = models.scaled_added(mod, share)
             out.append(mod)
         for u in uses:
@@ -23007,6 +23083,14 @@ class Assumptions:
             self.build.totem_upkeep = (up, 1.0, how)
         # (MODEL12, BUILDTEST5 bt28 (b): MAIN_PRESS_TAG's note) the main's own cost a second at the pace main_cap holds
         press = main_press_share(getattr(self, "mods", None), main.name)
+        tshare = 1.0  # (ROLES3, A67-358: the time share the main's cost is charged at, stamped on the cap's line)
+        if MANA_CAP_TIME_SHARE and callable(getattr(getattr(self.build, "objective", None), "busy", None)):
+            tshare = main_time_share(self.build, main, hits=False, cost=False)
+            press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
+        try:
+            self.build.press_mana_fit = {}  # (ROLES2: PRESS_MANA_FIT, this pass's reading)
+        except AttributeError:
+            pass
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
         mom_spent_start = False  # (BLOCK178: recovery.mom_cost_drain's note: the hits outrun the Mana income)
         life_start = None  # (R10 MODEL24: the Life the boss's damage shares with the Life costs, below)
@@ -23029,6 +23113,8 @@ class Assumptions:
             pressed_mana, pressed_how = (Assumptions.press_mana(self, main, found, fed_groups) if pool == "Mana"
                                          else (0.0, ""))  # (stand-in selfs)
             if pressed_mana > 0:
+                if not PRESS_FIT_AFTER_DRAIN:
+                    how += Assumptions.press_fit(self, sum(got.values()) + extra, pressed_mana)  # (ROLES2: before A67-359)
                 extra -= pressed_mana
                 how += f", less {pressed_mana:,.1f} for presses PoB doesn't charge ({pressed_how})"
             # (R10 MODEL13: recovery.mom_mana_drain's note, an OVERCOUNT before) the boss's hits Mind over Matter takes
@@ -23151,6 +23237,12 @@ class Assumptions:
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             # (MODEL25: a pool with no income of its own begins `how` at a ", less ..." part: POE2T26057's
             # "income (, less 2,487.7/s ...")
+            if pool == "Mana" and pressed_mana > 0 and PRESS_FIT_AFTER_DRAIN:
+                # (ROLES3, AUDIT98 A67-359) the income the presses share: after the Mind over Matter drain (above),
+                # without the main's own hit income (the main gets 0 once they outrun it: its hits are gone)
+                main_hit = (sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])
+                            + models.main_hit_income(got, main_made))
+                how += Assumptions.press_fit(self, sum(got.values()) + extra + pressed_mana, pressed_mana, main_hit)
             how = how[2:] if how.startswith(", ") else how
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
@@ -23337,6 +23429,20 @@ class Assumptions:
                 main_share = (free_main + kids) / free_full
                 main_share_how = (f"{free_main + kids:,.0f} DPS at its full pace{child_how} of PoB's {free_full:,.0f} "
                                   "Full DPS, the cost cap's cut out")
+        if MANA_CAP_READERS and tshare < 1.0:
+            # (ROLES3, AUDIT98 A67-358's second part, an OVERCOUNT) the main is used only `tshare` of the fight, so the
+            # income its own hits make is tshare of PoB's full-pace figure, as its spend is (press above): the pool's
+            # income keeps its other parts whole and its hit part at tshare (models.cost_pace: s (spend - H') = income'
+            # - H' + ...). Its part of the fight's damage at the full pace is tshare of main_full too (main_share)
+            for pool, hit in list(hits.items()):
+                if pool in pools and number(hit) > 0:
+                    income, how, spend = pools[pool]
+                    pools[pool] = (income - (1.0 - tshare) * number(hit), how, spend)
+                    hits[pool] = number(hit) * tshare
+            if main_share < 1.0 or main_share_how:
+                kept = main_share * tshare
+                main_share = kept / (kept + (1.0 - main_share)) if kept + (1.0 - main_share) > 0 else 1.0
+                main_share_how += f"; the main used {tshare:.0%} of the fight (its press-model time share, A67-358)"
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
         if row is not None and mom_pool_how:  # (R10 MODEL21: the shared starting pool)
@@ -23378,7 +23484,7 @@ class Assumptions:
                              + (upkeep[2] if upkeep is not None else "no placement read") + "), the cut the headline"
                              + ("; on the totem's own attacks here, its Ancestral Spirits through their count"
                                 if self.totem_cut == "both" else ""))
-            return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name, tag=MANA_CAP_TAG)], [row]
+            return [cap_line(scale, main.name, tshare)], [row]
         if unclassified:  # (MECHD24's totem row, now only for a totem main no count / cap rule reads)
             row["value"] = f"x1 (a totem main: its spend read as placing nonstop, too high); row: x{scale:.3f}"
             row["basis"] += ("; a totem main no totem rule reads: a row, the headline unchanged (COV76 bt2 (c): a totem "
@@ -23387,15 +23493,51 @@ class Assumptions:
         if hand:
             row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
                              "the 10% sustain floor stays a feasibility check)")
-        return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name, tag=MANA_CAP_TAG)], [row]
+        return [cap_line(scale, main.name, tshare)], [row]
+
+    def press_fit(self, gross: float, pressed: float, main_hit: float = 0.0) -> str:
+        """(ROLES2: PRESS_MANA_FIT; ROLES3, A67-359: PRESS_FIT_AFTER_DRAIN) When the side presses ask more Mana a second
+        (`pressed`) than the income they share (`gross`), each press_mana_rows row is held to what is left for it:
+        build.press_mana_fit {row: fit}. With the switch: the main's own hit income `main_hit` is taken off first (the
+        main gets 0 there, so its hits make none), and the spend no hold reaches (the Commands' item presses: pressed
+        less the rows' own) is paid first, so fit = (gross - main_hit - unheld) / the rows' spend. Returns the `how` words."""
+        if not PRESS_MANA_FIT:
+            return ""
+        rows = [(n, s) for n, s in getattr(self.build, "press_mana_rows", None) or () if s > 0]
+        own = sum(s for _, s in rows)
+        if PRESS_FIT_AFTER_DRAIN:
+            unheld = max(pressed - own, 0.0)
+            left = gross - max(main_hit, 0.0)
+            if not rows or left >= pressed:
+                return ""
+            fit = min(max(left - unheld, 0.0) / own, 1.0)
+            words = (f"{left:,.1f}/s income left for them (after the Mind over Matter drain"
+                     + (f", less the main's own hit income {main_hit:,.1f}/s: it gets 0 here" if main_hit > 0 else "")
+                     + (f"; {unheld:,.1f}/s of presses no hold reaches paid first" if unheld > 0 else "") + ")")
+        else:
+            if not rows or gross >= pressed:
+                return ""
+            fit = max(gross, 0.0) / pressed
+            words = f"a {gross:,.1f}/s income"
+        held = {name: fit for name, _ in rows}
+        try:
+            self.build.press_mana_fit = held
+        except AttributeError:
+            pass
+        return (f", the presses asking {pressed:,.1f}/s of {words}: each held to x{fit:.3f} of its uses "
+                f"({', '.join(sorted(held))}; their Full DPS entries only: their press time, curses, buffs, children, "
+                f"Energy and charges still read the full rate, a possible OVERCOUNT (UNVERIFIED size); a same-named "
+                f"entry of an unpressed group is held too, A67-359's NIT)")
 
     @staticmethod
-    def held_cost_cut(mods, main) -> float:
+    def held_cost_cut(mods, main, charged: bool = False) -> float:
         """(R10 MODEL17, COST_CUT_READERS' note) The Mana cost cap's cut on the main skill as PoB holds it: its
         MANA_CAP_TAG DPS MORE line (mana_cap's, restored with the snapshot) as 1 + value / 100, in [0, 1]; 1.0 with no
         line or no main. A totem main's count cut has no such line: above 0 it slows PoB's Speed itself (its TotemCount
         "more Attack and Cast Speed" line), so PoB's use rate already holds it; at 0 totems up its line is "100% less
-        Damage", which leaves PoB's Speed at one totem's, so that reads 0 here (no totem up: no use)."""
+        Damage", which leaves PoB's Speed at one totem's, so that reads 0 here (no totem up: no use).
+        (ROLES3, A67-358: MANA_CAP_READERS' note) A Mana line charged at a time share t ("time") gives the main's uses as a
+        share of PoB's full pace, its cut x t; `charged`: the line's own cut (main_time_share's, which takes t itself)."""
         name = getattr(main, "name", main)
         if name is None:
             return 1.0
@@ -23411,6 +23553,8 @@ class Assumptions:
             line = next((m for m in mine if m.get("tag") == tag), None)
             if line is not None:
                 cut *= min(max(1 + number(line.get("value")) / 100, 0.0), 1.0)
+                if tag == MANA_CAP_TAG and not charged and line.get("time") is not None:  # (A67-358)
+                    cut *= min(max(number(line.get("time")), 0.0), 1.0)
         # (META2; AUDIT93 A67-292) Delayed Reaction's paced uses (models.DELAYED_PACE_TAG) cut the same use rate
         pace = next((m for m in mine if m.get("tag") == models.DELAYED_PACE_TAG), None)
         return cut if pace is None else cut * min(max(1 + number(pace.get("value")) / 100, 0.0), 1.0)
@@ -24833,8 +24977,10 @@ class Assumptions:
         for name, value in cuts.items():
             tally[name] = tally.get(name, 0.0) + max(number(value), 0.0)
         entries = self.build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        bases = getattr(self, "entry_bases", None) or {}  # (ROLES2: a model's own scale under the cut, child_entry_cuts)
         for name in cuts:
-            self.build.objective.entry_scales[name] = models.entry_cut_scale(entries, name, tally[name])
+            self.build.objective.entry_scales[name] = (models.entry_cut_scale(entries, name, tally[name])
+                                                       * number(bases.get(name, 1.0)))
 
     def fight_metres(self) -> tuple[float, str]:
         """(MECHB84, R76-4) (metres from the boss the build fights at, how): PoB's enemyDistance (the conditions' choice,
@@ -24948,7 +25094,7 @@ class Assumptions:
                      + "; on their 2.5 s timer x Short / Long Fuse (an early detonation by Freezing Salvo, Cross Slash, "
                        "Vruun's Aftermath or possibly any Detonator, R75-3 UNVERIFIED, moves the hit earlier, adds none)")
 
-    def child_entry_cuts(self) -> list[dict]:
+    def child_entry_cuts(self, rated: set | None = None) -> list[dict]:
         """(MECHB45; GEM26's routing, an OVERCOUNT) A Full DPS group's other active skills (the ones its gem grants and
         triggers: Fragments of the Past's and Escape Shot's Ice Fragments) score at PoB's own rate whatever the press
         model or the Runic Ward plan did to the skill that makes them, and objective.press_scales keys them by their own
@@ -24957,7 +25103,19 @@ class Assumptions:
         TotalDPS, as PoB's Full DPS calculates the group) is cut by (1 - the Ward share) when its group's first skill is
         Ward-paid (build.ward_sustain), and wholly when the press model doesn't use that skill (press scale 0). A press
         scale between 0 and 1 leaves the child at PoB's rate (how PoB rates the child against the parent's uses is
-        UNVERIFIED, said in the note)."""
+        UNVERIFIED, said in the note).
+        (ROLES1, AUDIT97 A67-319, the manager's OK 16 Dec 02:12; PARTIAL_CHILD_CUT) A press scale between 0 and 1 now cuts
+        the child too, to that scale: a child PoB triggers from its maker's hits or uses (Dismember's Flesh Chunks on
+        Sandblast) comes as often as the maker is used, and PoB's entry counts the maker used nonstop. POE2T28906: the
+        required Sandblast pressed 0.5 a second (x0.448) kept Flesh Chunks' 4,209 DPS at PoB's nonstop rate. Not cut: a
+        child a model already rates from the maker's real uses (`rated`: the names a model gave a triggerRate this pass,
+        e.g. Concussive Runes' shockwave from the hits the maker's presses land), so it isn't cut twice. PoB's Full
+        Culling entry isn't a group child (PoB's culling over all counted damage): untouched here.
+        POE2_PARTIAL_CHILD_CUT=0: the old reading (left at PoB's rate).
+        (ROLES2, row 1) cut_entries SETS a name's scale from the cut tally, so a scale a model set on the child earlier
+        this resolve was lost (POE2T28912: Brambles' own 1.2103 overwritten to 0.453). Now: a PRESS_RATED_CHILDREN child
+        whose model already read the part-pressed maker's real uses isn't cut again; any other child a model scaled keeps
+        that scale under the cut (entry_bases: model x cut, once each). POE2_COMPOSE_CHILD_CUT=0: before."""
         build = self.build
         if getattr(build, "objective", None) is None:
             return []
@@ -24965,6 +25123,13 @@ class Assumptions:
         ward = getattr(build, "ward_sustain", None) or {}
         share = number(ward.get("_share")) if "_share" in ward else 1.0
         cuts, parts, partial = {}, [], []
+        # (ROLES2, row 1) the scales the models set on entries this resolve before this cut (not an earlier cut's:
+        # those are in the entry_cuts tally): cut_entries SETS a name's scale from the tally, which overwrote them
+        # (Brambles' 1.2103 -> 0.453 in POE2T28912). Kept under the cut (entry_bases), or the cut skipped (PRESS_RATED)
+        tally = getattr(self, "entry_cuts", None) or {}
+        held = ({n: number(v) for n, v in (getattr(build.objective, "entry_scales", None) or {}).items()
+                 if n not in tally} if COMPOSE_CHILD_CUT else {})
+        bases = {}
         disabled = None
         for group in build.groups():
             if not group.get("enabled", True) or not group.get("fullDPS") or len(group["skills"]) < 2:
@@ -24981,6 +25146,9 @@ class Assumptions:
             elif parent in models.FRAGMENT_GROUPS:  # (MECHB83, item 2: its fragments at its real uses, one hit a group)
                 self.fragment_child_cut(group, parent, scales, cuts, parts)
                 continue
+            elif PARTIAL_CHILD_CUT and parent in scales and 0 < number(scales[parent]) < 1:
+                keep = number(scales[parent])
+                why = f"{parent} is used {keep:.1%} as often as PoB's Full DPS counts it (its press scale)"
             else:
                 if parent in scales and number(scales[parent]) < 1:
                     partial.append(parent)
@@ -24988,11 +25156,26 @@ class Assumptions:
             for position, child in enumerate(group["skills"][1:], start=2):
                 if child.get("disabled") or child["name"] == parent:
                     continue
+                if 0 < keep < 1 and child["name"] in (rated or ()):
+                    parts.append(f"{child['name']} from {parent}: its own model rates it from {parent}'s real uses "
+                                 "(not cut again)")
+                    continue
+                if (0 < keep < 1 and parent in scales and child["name"] in PRESS_RATED_CHILDREN
+                        and child["name"] in held):  # (ROLES2: its model read the maker's presses: not cut twice)
+                    parts.append(f"{child['name']} from {parent}: its own model rates it from {parent}'s real uses "
+                                 f"(x{held[child['name']]:.4g}, the press share in it; not cut again)")
+                    continue
                 rows = build.call("useRates", indices=[group["index"]], actives=[position])["rates"]
                 dps = number(rows[0].get("TotalDPS")) if rows else 0.0
                 if dps > 0:
                     cuts[child["name"]] = cuts.get(child["name"], 0.0) + dps * (1 - keep)
-                    parts.append(f"{child['name']} from {parent}: {dps:,.1f} x {keep:.0%} ({why})")
+                    own = ""
+                    if child["name"] in held and held[child["name"]] != 1.0:
+                        bases[child["name"]] = held[child["name"]]
+                        own = f"; x its own model's {held[child['name']]:.4g} kept under the cut"
+                    parts.append(f"{child['name']} from {parent}: {dps:,.1f} x {keep:.0%} ({why}{own})")
+        if bases:
+            self.entry_bases = {**(getattr(self, "entry_bases", None) or {}), **bases}
         self.cut_entries(cuts)
         if not parts and not partial:
             return []
@@ -25332,15 +25515,20 @@ class Assumptions:
           Judgment by the minute channelled (models.DJINN_CHANNEL_MANA_PER_MINUTE)."""
         build = self.build
         total, parts = 0.0, []
+        side_rows: list = []
         shares = getattr(build, "player_time_shares", None) or {}
         granted = shares.get("uses") if isinstance(shares, dict) else None
         # (MECHD33, POE2T18620: PoB lists a "Command" row in Kelari's Malediction's group; AUDIT73 A67-95: only the
         # Commands item_presses charges below are left out here, by skill id: one charge each, none charged nowhere)
         side, side_how = (side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
                                           granted=granted if isinstance(granted, dict) else None,
-                                          skip_ids=models.ITEM_CHARGED_COMMAND_IDS)
+                                          skip_ids=models.ITEM_CHARGED_COMMAND_IDS, rows=side_rows)
                           if callable(getattr(build, "groups", None)) and callable(getattr(build, "call", None))
                           else (0.0, ""))  # (a stand-in build with no groups: no side groups)
+        try:
+            build.press_mana_rows = side_rows  # (ROLES2: PRESS_MANA_FIT, mana_cap holds these rows' presses)
+        except AttributeError:
+            pass
         if side > 0:
             total += side
             parts.append(side_how)
@@ -27777,7 +27965,13 @@ class Assumptions:
         PoB's own cast-time rate never counts. `rated`: {skill: triggers a second} the models before it set this pass
         (Hollow Resonance's bell). The main skill's group: PoB's Full DPS counts its shockwave only when the objective
         reads Full DPS with that group in it; else its damage goes in as an added source (rate x its hit)."""
-        waves = sorted({s.group for s in found if s.name == models.RUNIC_SHOCKWAVE and s.group is not None})
+        # (ROLES1, AUDIT97 A67-320, the manager's OK 16 Dec ~03:08) under the 1.0 overlay PoB's data holds the shockwave
+        # itself, named "Concussive Runes" (the support gem's name too), so the bridge's own "Runic Shockwave" is skipped
+        # and this model, keyed on that name, never applied: PoB's nonstop rate counted (probe POE2T28907: SkillDPS
+        # "Concussive Runes" 11,229 with the boss's Heavy Stun rate 0). The shockwave is known by its skill id
+        # (models.is_wave), its rate written under its own name
+        wave_names = {s.group: s.name for s in found if models.is_wave(s) and s.group is not None}
+        waves = sorted(wave_names)
         if not waves:
             return [], []
         build = self.build
@@ -27786,12 +27980,12 @@ class Assumptions:
         scales = getattr(build.objective, "press_scales", None) or {}  # (press_model's, a round behind)
         rows = []
         for index in waves:
-            attacks = [s for s in found if s.group == index and s.name != models.RUNIC_SHOCKWAVE and s.attack]
+            attacks = [s for s in found if s.group == index and not models.is_wave(s) and s.attack]
             if main is not None and main.group == index and main.attack:
                 share = 1.0 - models.stun_landed_by_others(stats)
                 hit = 0.0
                 if not (getattr(build.objective, "full", False) and by_index.get(index, {}).get("fullDPS")):
-                    spot = self.skill_spot(index, models.RUNIC_SHOCKWAVE)
+                    spot = self.skill_spot(index, wave_names[index])
                     sets = build.call("setRates", index=spot[0], active=spot[1]).get("sets") or [] if spot else []
                     hit = max((number(x.get("AverageDamage")) for x in sets), default=0.0)
                 rows.append((index, main.name, share, "the main skill's own share of the boss's Heavy Stuns", hit))
@@ -27819,7 +28013,7 @@ class Assumptions:
             share = models.stun_fill_share(stats, hits * each)
             rows.append((index, skill.name, share, f"its share of the bar's fill: {hits:.2f} hits a second at {used} x "
                                                    f"{each:.1%} of the bar a hit; MEDIUM-LOW"))
-        return models.concussive_runes_model(stuns, stun_how, rows)
+        return models.concussive_runes_model(stuns, stun_how, rows, wave_names)
 
     def smash_smithereens(self, stats: dict, found: list[models.Skill], main: models.Skill | None
                           ) -> tuple[list[dict], list[dict], dict[int, None]]:
@@ -28743,7 +28937,7 @@ def model_press_rates(build) -> dict[str, float]:
 def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, ...] = (),
                     skip_groups: set | None = None, granted: dict | None = None,
                     skip_ids: frozenset | set = frozenset(), owned: dict | None = None,
-                    field: str = "manaCost") -> tuple[float, str]:
+                    field: str = "manaCost", rows: list | None = None) -> tuple[float, str]:
     """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note. `choices`: the search's chosen
     press rates (models.press_choices) for skill_use_rate; `skip`: groups holding an enabled gem of these names left out
     (MECHC81: a Sigil's own cast). (MECHD33, Assumptions.press_mana) `skip_groups`: group indices left out; `granted`:
@@ -28790,6 +28984,8 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
         if each <= 0:
             continue
         total += cost * each
+        if rows is not None:  # (ROLES2: PRESS_MANA_FIT's note, each row's spend)
+            rows.append((str(rate.get("name")), cost * each))
         parts.append(f"{rate.get('name')} {cost:,.1f} {pool} x {each:.3g}/s on {why}")
     return total, "; ".join(parts)
 

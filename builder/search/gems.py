@@ -567,6 +567,10 @@ LIGHT_SPIRIT_AWARE = os.environ.get("POE2_SEARCH_LIGHT_SPIRIT_AWARE", "1") != "0
 # order, that grows none (within the fill's window). A socket stays empty only when no legal support fits; its row
 # names the picks put in at a lower score with their numbers. POE2_SEARCH_LIGHT_FULL_SET=0: the score rule alone (before)
 LIGHT_FULL_SET = os.environ.get("POE2_SEARCH_LIGHT_FULL_SET", "1") != "0"
+# (ROLES2, AUDIT97 A67-316) LIGHT_FULL_SET's forced pick: a free support before a priced one (the score has no money
+# term), then the best score; the fallback past the ranked trials keeps the best fit of up to LIGHT_SUPPORT_TRIES more
+# trials after the first that fits, not the first. "0": before (the best score among the ranked fits; the first fit)
+LIGHT_FORCED_BEST = os.environ.get("POE2_SEARCH_LIGHT_FORCED_BEST", "1") != "0"
 # (FINALIZE12, A/B POE2T28103: the ON arm's finalize ran 50+ min on one core and was stopped (no result). light_fill's
 # per-group loop re-read the open count after each kept pick; a pick that doesn't take a socket (the group as set holds
 # the same gems: PoB or set_group drops it) left the count as it was, so the same pick was "kept" again without end, with
@@ -574,6 +578,21 @@ LIGHT_FULL_SET = os.environ.get("POE2_SEARCH_LIGHT_FULL_SET", "1") != "0"
 # most its open count of picks, and the whole fill has this cap of wall seconds (LOW, a safety bound, not a rate: what
 # it leaves open is said per group, as before)
 LIGHT_SUPPORT_MAX_SECONDS = float(os.environ.get("POE2_SEARCH_LIGHT_SUPPORT_MAX_SECONDS", "300"))
+# (ROLES1; THE USER via the manager, 15 Dec ~23:15: "sounds like you need to re-evaluate what's considered a damaging
+# skill"; builder/search/roles.py) A side / free group's light supports are ranked by the group's ROLE (Gems.light_role):
+# its damage (a what-if batch on the score while its damage or its triggered spell is in Full DPS), its defence (a what-if
+# batch on these fields, the summed relative rise; Block added to FREE_DEFENCE_FIELDS for a blocking skill), or its buff
+# (the supports whose text names the group's own keywords first). A batch covers at most ROLE_WHATIF_MAX options, the
+# most relevant first (~0.36 s an option in run1's fill; LOW, a search-effort cap). POE2_SEARCH_ROLES=0: FINALIZE12's order
+ROLE_WHATIF_MAX = 20  # (POE2T28909: 40 a socket took the light window; now 20 once a group)
+# (ROLES1; Gems.seed_unfed_spell's note) a granted meta whose Energy reads 0 still gets the best-fitting spell, so a later
+# round can see what feeding it is worth. POE2_SEARCH_ROLE_SEED_SPELL=0: left empty (before)
+ROLE_SEED_SPELL = os.environ.get("POE2_SEARCH_ROLE_SEED_SPELL", "1") != "0"
+# (ROLES1; POE2T28908) the share of the light supports' window the finished build's granted-meta round may take (no
+# support sweeps there: the light fill fills its sockets). Its full sweeps took the whole window and left 21 sockets of
+# four groups untried. LOW, a search-effort share
+ROLE_SEED_SHARE = 0.25
+ROLE_DEFENCE_FIELDS = FREE_DEFENCE_FIELDS + ("BlockChance", "SpellBlockChance")
 
 
 # (SEARCH70; MECHD24's mana-cap headline, mechd-r10 908f91395, via the manager 9 Dec 08:56) With the cost cut in the
@@ -859,6 +878,8 @@ class Gems:
         self.usage = None  # usage requirements (builder/search/usage.py), set by the search
         self.left_out: dict[str, str] = {}  # meta gem -> why the search doesn't propose it (said in the result)
         self.fill_log: dict[tuple, dict] = {}  # (SEARCH34) (group, its gems after the fill) -> what fill_open tried
+        self.role_log: dict[int, str] = {}  # (ROLES1) group index -> the role its light supports were ranked by
+        self.unfed_metas: dict[int, dict] = {}  # (ROLES1) group index -> a seeded spell its Energy doesn't trigger yet
         # (SPEED9, NO_REPEAT_SWITCH) group -> (its gems, {family lost: the score it lost at}); the main group's trial tally
         self.lost: dict[int, tuple[tuple, dict]] = {}
         self.no_repeat = dict(NO_REPEAT_TALLY)
@@ -1795,6 +1816,7 @@ class Gems:
             walls: dict[str, list[str]] = {}  # (each tried pick's grown shortfalls: why it didn't fit)
             stuck = None  # (a pick that didn't take a socket)
             cut = False  # (the deadline came first)
+            role_order = None  # (ROLES1: the group's role ranking, made once)
             for _ in range(open_):
                 if open_ <= 0:
                     break
@@ -1804,7 +1826,17 @@ class Gems:
                 options = self._fill_options(index, names, first, build.groups())
                 if not options:
                     break
-                if kind in ("side", "free"):  # (no what-if: a side group's all read 0, SIDE_GAP; models' supports first)
+                role = self.light_role(group) if kind in ("side", "free") else None
+                if role is not None:  # (ROLES1: the group's role's own ranking; roles.py)
+                    # (POE2T28909: a batch every socket took the light window, 313 s with 20 sockets untried; ranked
+                    # once a group, the order reused for its later sockets)
+                    if role_order is None:
+                        role_order = self.role_ranked(group, role, len(names) + 1, options)
+                    known = set(options)
+                    order = [c for c in role_order if c in known] + [c for c in options if c not in set(role_order)]
+                    ranked = order[:LIGHT_SUPPORT_TRIES]
+                    self.__dict__.setdefault("role_log", {})[index] = role
+                elif kind in ("side", "free"):  # (no what-if: a side group's all read 0, SIDE_GAP; models' supports first)
                     adds = self._reservation_adders(group, options) if LIGHT_SPIRIT_AWARE else set()
                     if LIGHT_FREE_FIRST or adds:  # (FINALIZE12: free before priced, then no added reservation first)
                         options = sorted(options, key=lambda c: (LIGHT_FREE_FIRST and self.gem_cost(c) > 0.0, c in adds))
@@ -1817,6 +1849,7 @@ class Gems:
                 before, snap, shorts = build.score, build.snapshot(), self._shorts()
                 dps_before = build.objective.dps(build.stats)
                 kept = None
+                was_forced = False  # (LIGHT_FULL_SET: the pick went in though it scored lower)
                 fits: list[tuple[float, str]] = []  # (FINALIZE12, LIGHT_FULL_SET: the tried picks that grow no shortfall)
 
                 def grows(c: str) -> bool:  # (and records which shortfalls the pick grew, for the row)
@@ -1840,8 +1873,14 @@ class Gems:
                     # socket empty while any support fits) the best tried pick that grows no shortfall, else the first
                     # of the rest, in the same order, that grows none
                     if not fits:
+                        # (ROLES2, AUDIT97 A67-316: the best fit of the rest, not the first: after the first that fits,
+                        # at most LIGHT_SUPPORT_TRIES more trials (the light window's budget), stopping at one scoring
+                        # no lower, as the ranked trials do)
+                        more = None
                         for c in order[len(ranked):]:
                             if deadline is not None and clock.now() > deadline:
+                                break
+                            if more is not None and (not LIGHT_FORCED_BEST or more >= LIGHT_SUPPORT_TRIES):
                                 break
                             self.commit(index, names + [c], group)
                             tried[c] = (round(build.objective.dps(build.stats) / dps_before - 1, 4)
@@ -1849,13 +1888,23 @@ class Gems:
                             scores[c] = round(build.score - before, 6)
                             fitted = not grows(c)
                             build.restore(snap)
+                            if more is not None:
+                                more += 1
                             if fitted:
                                 fits.append((before + scores[c], c))
-                                break
+                                more = more or 0
+                                if scores[c] >= -EPSILON:
+                                    break
                     if fits:
-                        kept = max(fits, key=lambda x: x[0])[1]  # (a tie: the earlier in the order)
+                        at = {c: n for n, (_, c) in enumerate(fits)}
+                        # (ROLES2, AUDIT97 A67-316: the score has no money term, so a priced pick over a free one that
+                        # scores a hair lower spends money spend_leftover could use: free first, then the best score;
+                        # a tie: the earlier in the order)
+                        key = ((lambda x: (LIGHT_FORCED_BEST and self.gem_cost(x[1]) > 0.0, -x[0], at[x[1]]))
+                               if LIGHT_FORCED_BEST else (lambda x: (-x[0], at[x[1]])))
+                        kept = min(fits, key=key)[1]
                         self.commit(index, names + [kept], group)
-                        forced[kept] = scores[kept]
+                        was_forced = build.score < before - EPSILON or not LIGHT_FORCED_BEST
                 if kept is None:
                     none = True
                     break
@@ -1865,6 +1914,8 @@ class Gems:
                     build.restore(snap)
                     stuck = kept
                     break
+                if was_forced:  # (ROLES2, AUDIT97 A67-317: named only once it took its socket, never when undone)
+                    forced[kept] = scores[kept]
                 picks.append(kept)
                 group, names, first, open_ = group_now, names_now, first_now, open_now
             if picks and self.checkpoint is not None:
@@ -2123,6 +2174,77 @@ class Gems:
         keyed = [(-round(score, 6), 0 if model is not None and model(c) else 1, n, c)
                  for n, ((score, _), c) in enumerate(zip(scored, options))]
         return [c for *_, c in sorted(keyed)][:trials]
+
+    def _role_gems(self) -> dict[str, dict]:
+        """Every gem's data, granted skills too (Context.all_gems; Context.gems leaves out item-granted Cast on Charm Use)."""
+        ctx = getattr(self, "ctx", None)
+        gems = dict(getattr(ctx, "gems", None) or {})
+        return {**(getattr(ctx, "all_gems", None) or {}), **gems}
+
+    def light_role(self, group: dict) -> str | None:
+        """(ROLES1; roles.py) The role a side / free group's light supports are ranked by, from the build as it stands:
+        "damage" when its own damage, or the spell it triggers, is counted in Full DPS (its supports' what-ifs read that
+        damage); else "defence" for a group whose skill defends (Raise Shield's Block); else "buff" (its effect shows only
+        after a resolve: a curse, a mark, an aura, a Remnant, a trigger meta with nothing counted yet, a damage skill the
+        build doesn't count). A group no role reads is NOT pure utility (THE USER, 15 Dec ~23:30: only THE USER's answer
+        makes it so): ranked like a buff, named in role_candidates for the hand-back. None: POE2_SEARCH_ROLES=0."""
+        from builder.search import roles as roles_mod
+
+        if not roles_mod.ROLES_ON:
+            return None
+        found = roles_mod.group_roles(group, self._role_gems())
+        # (POE2T28906: Sword Slash sat in Full DPS pressed 0 times, "no source, 0", so its what-ifs read 0: a group whose
+        # pressed skills the press model scales all to 0 isn't counted, and goes to its next role)
+        scales = getattr(getattr(self.build, "objective", None), "press_scales", None) or {}
+        actives = [g["name"] for g in group.get("gems") or () if not g.get("support")]
+        pressed = [scales[n] for n in actives if n in scales]
+        counted = not pressed or any(float(v or 0) > 0 for v in pressed)
+        if group.get("fullDPS") and counted and (roles_mod.DAMAGE in found or roles_mod.TRIGGER in found):
+            return roles_mod.DAMAGE
+        if roles_mod.DEFENCE in found:
+            return roles_mod.DEFENCE
+        return roles_mod.BUFF
+
+    def role_ranked(self, group: dict, role: str, slot: int, options: list[str]) -> list[str]:
+        """(ROLES1) `options` for group `group`'s next socket (`slot`), best first by its role:
+        - damage: one what-if batch on the build's score (the group's damage is in Full DPS, so it reads it);
+        - defence: one what-if batch on the defence fields (ROLE_DEFENCE_FIELDS), the summed relative rise;
+        - buff: the supports whose text names the group's own keywords first (roles.relevance; its what-ifs read 0).
+        The batches cover at most ROLE_WHATIF_MAX options, the most relevant first (a search-effort cap, LOW). Ties keep
+        FINALIZE12's order: no Spirit / attribute wall first, free before priced, a modelled support first, PoB's order."""
+        from builder.search import roles as roles_mod
+
+        gems = self._role_gems()
+        adds = self._reservation_adders(group, options) if LIGHT_SPIRIT_AWARE else set()
+        model = getattr(self.build, "model_gem", None)
+        rel = {c: roles_mod.relevance(group, gems, c) for c in options}
+        pre = sorted(options, key=lambda c: (c in adds, -rel[c], LIGHT_FREE_FIRST and self.gem_cost(c) > 0.0,
+                                             0 if model is not None and model(c) else 1))
+        value = {c: 0.0 for c in options}
+        batch = pre[:ROLE_WHATIF_MAX]
+        index = group["index"]
+        try:
+            if role == roles_mod.DAMAGE and batch:
+                scored = self.build.gem_deltas([{"group": index, "slot": slot, "gem": c} for c in batch])
+                value.update({c: s - self.build.score for (s, _), c in zip(scored, batch)})
+            elif role == roles_mod.DEFENCE and batch:
+                base = {k: float(v or 0) for k, v in self.build.call("stats", fields=list(ROLE_DEFENCE_FIELDS)).items()}
+                out = self.build.call("gemDeltas", cases=[{"group": index, "slot": slot, "gem": c} for c in batch],
+                                      fields=list(ROLE_DEFENCE_FIELDS), fullDPS=self.build.objective.full,
+                                      skipEHP=True)["results"]
+                for c, r in zip(batch, out):
+                    value[c] = sum((float(r.get(k) or 0) - b) / max(abs(b), 1.0) for k, b in base.items() if k in r)
+        except Exception:  # noqa: BLE001 (a stand-in build or an older bridge: the relevance order alone)
+            pass
+        pos = {c: n for n, c in enumerate(pre)}
+        return sorted(options, key=lambda c: (c in adds, -round(value[c], 9), pos[c]))
+
+    def role_candidates(self) -> list[dict]:
+        """(ROLES1) The enabled non-main groups no role reads (roles.candidates): THE USER's question-card candidates,
+        each with what was checked. Never marked pure utility here."""
+        from builder.search import roles as roles_mod
+
+        return roles_mod.candidates(self.build.groups(), self._role_gems())
 
     def _defence(self) -> dict[str, float]:
         stats = self.build.call("stats", fields=list(FREE_DEFENCE_FIELDS))
@@ -3976,7 +4098,7 @@ class Gems:
             improved, sweep = True, False
         return improved
 
-    def granted_meta_round(self, deadline: float) -> bool:
+    def granted_meta_round(self, deadline: float, fill: bool = True, only: set[int] | None = None) -> bool:
         """Slice 8: a spell in each empty meta group an item grants, the best of the META_TRIALS spells PoB's what-if
         ranks first, kept if the build scores better (the trigger rate, models.energy_model, shows only after a resolve).
         The group counts in Full DPS while it holds a spell. Spirit Vessel's group gets its shapeshift skills instead
@@ -3986,6 +4108,8 @@ class Gems:
         build = self.build
         improved = False
         for group in self.granted_meta_groups():
+            if only is not None and group["index"] not in only:  # (ROLES3: charm_feed's spell re-choice, its group)
+                continue
             if clock.now() > deadline:
                 break
             if group["gems"][0]["name"] in models.socket_companions():  # (META1: the 1.0 companions too)
@@ -4013,6 +4137,10 @@ class Gems:
                 if score is not None and score > before + EPSILON and (best is None or score > best[0]):
                     best = (score, gem)
             if best is None:
+                if ROLE_SEED_SPELL and self.seed_unfed_spell(group, names, ranked, before):
+                    if fill:  # (ROLES1: its supports chosen with the spell in; the light fill's call leaves them to it)
+                        self.fill_granted_supports(index, deadline)
+                    continue
                 build.set_group(index=index, fullDPS=group["fullDPS"])
                 continue
             self.set_meta_gems(group, names, 2, best[1])
@@ -4020,9 +4148,59 @@ class Gems:
                 self.set_meta_gems(group, names)
                 build.set_group(index=index, fullDPS=group["fullDPS"])
                 continue
-            self.fill_granted_supports(index, deadline)
+            if fill:
+                self.fill_granted_supports(index, deadline)
             improved = improved or build.score > before + EPSILON
         return improved
+
+    def seed_unfed_spell(self, group: dict, names: list[str], ranked: list[tuple[float, str]], before: float) -> str | None:
+        """(ROLES1, ROLE_SEED_SPELL) A granted meta group none of whose spell trials is triggered at META_MIN_RATE (its
+        Energy source reads 0 in this build) gets the spell PoB's what-if ranks first that fits: the build scores no lower
+        and no shortfall grows. Kept with a note (unfed_metas) naming its Energy reading and how the build could feed it.
+        Why: run1 / POE2T28105 delivered Bijouborne's Cast on Charm Use with no spell (probe POE2T28903: Detonate Living,
+        Lightning Warp, Firestorm, Snap each triggered at rate 0; POE2T28904: the five charms gain 0 charges a second
+        against a boss: no passive, charm mod, kill or Bounty source), and an empty meta can never show the gear or tree
+        round what a charge source would be worth, so none was ever taken (THE USER, 15 Dec ~23:15: "cast on charm use
+        can [add to DPS] as well, it entirely depends on what skill you socket into it"). The spell's damage counts at
+        the build's own trigger rate (0 until a source is there: no flat rate). None: nothing fits."""
+        from builder.search import models
+
+        build = self.build
+        shorts = self._shorts()
+        meta = group["gems"][0]["name"]
+        for _, spell in ranked[:META_TRIALS]:
+            level = self.usable_level(spell)
+            if level is None:
+                continue
+            snap = build.snapshot()
+            self.set_meta_gems(group, names, 2, {"name": spell, "level": level, "quality": GEM_QUALITY})
+            grown = [k for k, v in self._shorts().items() if v > shorts.get(k, 0.0) + 1e-9]
+            if build.score >= before - EPSILON and not grown:
+                try:
+                    _, how = models.energy_gain(meta, build.stats, getattr(self.ctx.request, "main_skill", None) or "")
+                except Exception as error:  # noqa: BLE001 (a stand-in: no Energy reading)
+                    how = f"its Energy reading failed ({type(error).__name__})"
+                self.unfed_metas[group["index"]] = {"meta": meta, "spell": spell, "energy": how}
+                return spell
+            build.restore(snap)
+        return None
+
+    def role_notes(self) -> list[str]:
+        """(ROLES1) Plain result notes: each granted meta holding a spell its Energy doesn't trigger yet (unfed_metas),
+        and each group no combat role reads (role_candidates: a question for THE USER, never marked utility)."""
+        from builder.search.charm_feed import feed_notes
+
+        notes = feed_notes(getattr(self, "charm_feed_rows", None))  # (ROLES3: the charm fill's with / without rows)
+        for row in getattr(self, "unfed_metas", {}).values():
+            notes.append(f"{row['meta']}: holds {row['spell']}, the spell that adds most once it triggers, but it triggers "
+                         f"0 times in this build ({row['energy']}). It counts at the build's own trigger rate; a source "
+                         f"of its Energy (for Cast on Charm Use: charm charges, from passives, charm mods, kills or "
+                         f"Bounty) makes it count (ROLES1)")
+        for row in self.role_candidates():
+            notes.append(f"{', '.join(row['skills'])}: no combat role read from its game data ({'; '.join(row['checked'])}); "
+                         "scored by the whole build with a full set of supports, never treated as utility (a question "
+                         "for THE USER)")
+        return notes
 
     def spirit_vessel_round(self, group: dict, deadline: float) -> bool:
         """Spirit Vessel (Forgotten Warden): its companion uses copies of the Bear, Werewolf and Wyvern skills socketed

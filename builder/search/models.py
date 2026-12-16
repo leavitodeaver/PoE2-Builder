@@ -40792,6 +40792,15 @@ def hollow_main_rate(sides: list[tuple[str, float, float]], cooldown: float | No
 RUNIC_SHOCKWAVE = "Runic Shockwave"
 CONCUSSIVE_RUNES = "Concussive Runes"
 WAVE_ADDED = "RunicShockwave"  # (added_input's name stem for the main group's shockwave: Added<stem><group>)
+# (ROLES1, AUDIT97 A67-320) the shockwave's granted effect id: PoB's 1.0 data names the skill "Concussive Runes" like the
+# support gem (SupportConcussiveRunesPlayer), so it is known by this id, or by the bridge's own 0.5 name
+WAVE_SKILL_ID = "ConcussiveRunesPlayer"
+
+
+def is_wave(skill) -> bool:
+    """(A67-320) whether an active skill (models.Skill) is Concussive Runes' shockwave: its skill id, or the bridge's
+    own "Runic Shockwave" (the 0.5 data, where PoB had no such skill)."""
+    return getattr(skill, "skill_id", None) == WAVE_SKILL_ID or getattr(skill, "name", None) == RUNIC_SHOCKWAVE
 
 
 def is_wave_added(mod: dict) -> bool:
@@ -40826,7 +40835,8 @@ def stun_fill_share(stats: dict, fill: float) -> float:
     return min(1.0, fill / total) if total > 0 else 0.0
 
 
-def concussive_runes_model(stuns: float, stun_how: str, groups: list[tuple]) -> tuple[list[dict], list[dict]]:
+def concussive_runes_model(stuns: float, stun_how: str, groups: list[tuple],
+                           names: dict[int, str] | None = None) -> tuple[list[dict], list[dict]]:
     """(MECHB79, the note above) Runic Shockwaves a second for each socket group holding Concussive Runes: `stuns` the
     boss's Heavy Stuns a second (heavy_stun_rate, `stun_how`), `groups` [(group index, the supported skill, the share of
     those Heavy Stuns its hits land, how[, hit])]: `hit`, the shockwave's hit where PoB's Full DPS won't count it (the
@@ -40836,7 +40846,8 @@ def concussive_runes_model(stuns: float, stun_how: str, groups: list[tuple]) -> 
     for index, skill, share, how, *rest in groups:
         rate = max(0.0, stuns) * min(max(share, 0.0), 1.0)
         hit = number(rest[0]) if rest else 0.0
-        mods += in_group(trigger_rate(RUNIC_SHOCKWAVE, rate), index, {RUNIC_SHOCKWAVE})
+        wave = (names or {}).get(index, RUNIC_SHOCKWAVE)  # (A67-320: the shockwave's own name in this PoB data)
+        mods += in_group(trigger_rate(wave, rate), index, {wave})
         if rate > 0 and hit > 0:
             mods.append(added_input(f"{WAVE_ADDED}{index}", rate * hit))
         label = f"Concussive Runes ({skill}): Runic Shockwaves a second*"

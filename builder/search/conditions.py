@@ -6643,6 +6643,20 @@ DEBUFF_NOT_SOURCE = re.compile(r"\b(?:increased|reduced|more|less)\b|\bagainst\b
                                r"\byou are (?!burning)|\ballies\b|minions|companions|summoned|grants skill|\bif you'?ve\b", re.I)
 
 
+# (ROLES3, an OVERCOUNT: POE2T28924) the curse model read its gems' skill types from Context.gems, which leaves out the
+# skills only items or passives grant (Context.all_gems has them). So a curse socketed in Bijouborne's item-granted Cast
+# on Charm Use found no "Meta" gem in its group and was read as "cast by hand every 9 s" (97% of the fight, its cast
+# time charged), though PoB marks it Triggered and its trigger rate was 0 (no charm fires on the worst-case boss): run1's
+# AFTER build read FullDPS 190,777 -> 250,851 with a Dominate that is never cast. With every gem read, the meta is found
+# and the curse takes the meta's trigger rate (models.curse_uses: 0 a second -> 0% of the fight). A real gem name wins
+# in all_gems, so a gem Context.gems held reads the same. POE2_CURSE_ALL_GEMS=0: before.
+def curse_gems(ctx) -> dict:
+    """The gem data the curse model reads: Context.all_gems (granted skills too), else Context.gems."""
+    if os.environ.get("POE2_CURSE_ALL_GEMS", "1") == "0":
+        return ctx.gems
+    return getattr(ctx, "all_gems", None) or ctx.gems
+
+
 def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None = None) -> list[models.CurseUse]:
     """The build's curses and how it applies each (models.curse_uses), the boss at `metres` or the config's distance."""
     if metres is None:
@@ -6658,15 +6672,16 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
     if any(n.get("name") == models.REPULSION for g in build.groups() for n in g.get("gems") or []):
         stats["_repulsion_minion_hits"] = repulsion_minion_hits(build, stats)  # (MECH94, R36-2)
     stats["_companion_casts"] = companion_curse_casts(build)  # (META1, A67-223: a Demon Magus' curse)
-    uses = models.curse_uses(build.groups(), build.ctx.gems, stats, metres, texts, getattr(build, "trigger_rates", None),
+    gems = curse_gems(build.ctx)  # (ROLES3: an item-granted meta, Bijouborne's Cast on Charm Use, is read as a meta)
+    uses = models.curse_uses(build.groups(), gems, stats, metres, texts, getattr(build, "trigger_rates", None),
                              getattr(build, "minion_death_triggers", None))  # (MECH116, A41-31)
     if fight_ramp.ON and uses:  # (RAMP2, family 7: each curse at its mean over the real fight)
         seconds = fight_ramp.real_fight(build)[0]
         rates = {**(getattr(build, "trigger_rates", None) or {}),
                  **{k: v[0] for k, v in (getattr(build, "minion_death_triggers", None) or {}).items()}}
         gap = fight_ramp.build_gap(fight_ramp.boss_name(build))  # (RAMP6: zones, A46-34; RAMP7: the shared budget)
-        uses = fight_ramp.curse_fight(uses, seconds, build.ctx.gems, rates, models.hits_per_second(stats), gap,
-                                      fight_ramp.zone_leads(build, uses, seconds, build.ctx.gems, gap[0]))
+        uses = fight_ramp.curse_fight(uses, seconds, gems, rates, models.hits_per_second(stats), gap,
+                                      fight_ramp.zone_leads(build, uses, seconds, gems, gap[0]))
     elif not uses:
         fight_ramp.gap_plays(build, "zones", ())
     return uses
