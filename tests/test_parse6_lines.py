@@ -95,7 +95,10 @@ def test_hand_of_weeping_black_zombies():
     assert p6.weeping_zombies(lines, 0.05, 10, 8, 50, None)[0] == pytest.approx(15)
     assert p6.weeping_zombies(lines, 0.0, 10, 8, 50, None)[0] == 0
     # (A67-369) none killed: the 10 build-up raises cost 20% of Life + ES each, over the fight
-    assert p6.weeping_zombies(lines, 0.05, 10, 8, 50, None, 1000, 100.0)[2] == pytest.approx(10 / 100 * 0.2 * 1000)
+    assert p6.weeping_zombies(lines, 0.5, 10, 8, 50, None, 1000, 100.0)[2] == pytest.approx(10 / 100 * 0.2 * 1000)
+    # (A67-369 residual, AUDIT99 405c) too few raises to reach the limit: min(limit, raises x fight), charged the same
+    count, _, lost = p6.weeping_zombies(lines, 0.05, 10, 8, 50, None, 1000, 100.0)
+    assert count == pytest.approx(5 * 1.5) and lost == pytest.approx(5 / 100 * 0.2 * 1000)
     assert p6.weeping_zombies(lines, 0.05, 10, 8, 50, None, 1000)[2] == 0.0  # (no fight length read: not charged)
     assert "flasks_mod.fight_length(build)[0]" in inspect.getsource(assumptions.Assumptions.zombies_alive)
     # killed but never raised again: 0 (no flat rate)
