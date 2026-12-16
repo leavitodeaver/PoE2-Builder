@@ -988,3 +988,37 @@ def test_gemr6_seviras_devotion(monkeypatch):
     assert "Extraction" in build.sacrifice_life[1] and "Sevira" in build.sacrifice_life[1]
     group["gems"] = group["gems"][:1]
     assert g.seviras_devotion(build, {}) == (0.0, [])
+
+
+# (R10 GEMR7) Grounding Rod: Lightning Bursts = min(1 / cooldown, direct beams x Electrocuted share x the main's fill part)
+def test_gemr7_grounding_rod(monkeypatch):
+    from builder.search import assumptions as a, models, r10_gemr1 as g
+    assert g.grounding_rod_rate(0.3, 2.0, 0.5) == pytest.approx(1.0)
+    assert g.grounding_rod_rate(0.3, 20.0, 1.0) == pytest.approx(1 / 0.3)
+    assert g.grounding_rod_rate(0.3, 0.0, 1.0) == 0.0 and g.grounding_rod_rate(0.3, 2.0, 0.0) == 0.0
+    group = {"index": 1, "enabled": True, "gems": [{"name": "Lightning Arrow"}, {"name": "Grounding Rod"}],
+             "skills": [{"name": "Lightning Arrow"}, {"name": "Lightning Burst", "id": "TriggeredLightningBurstPlayer"}]}
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [{"AverageHit": 100.0, "HitChance": 80, "cooldown": 0.3}]}
+        return {"ElectrocuteDurationMod": 1.0}
+    build = SimpleNamespace(main_group=lambda: group, call=call)
+    seen = {}
+
+    def detonator_rate(index, names, exact=frozenset()):
+        seen["names"] = set(names)
+        return 1.5, "Arc 1.50/s"
+    asm = SimpleNamespace(build=build, detonator_rate=detonator_rate)
+    monkeypatch.setattr(a, "with_main_share", lambda b, s, m: s)
+    monkeypatch.setattr(models, "immobilised_share", lambda s, ail: (0.4, "bar"))
+    monkeypatch.setattr(models, "hits_per_second", lambda s: 1.0)
+    monkeypatch.setattr(models, "at_main_share", lambda s, **k: s)
+    stats = {"ElectrocuteBuildupAvg": 30.0, "_buildup_others": {"Electrocute": 0.1}}
+    main = SimpleNamespace(name="Lightning Arrow", group=1)
+    dps, notes = g.grounding_rod(asm, main, stats)
+    own = 0.3 / (0.3 + 0.1)
+    assert dps == pytest.approx(1.5 * 0.4 * own * 80.0)
+    assert seen["names"] == {"Arc", "Ball Lightning", "Orb of Storms"} and "Lightning Burst" in notes[0]["label"]
+    group["gems"] = group["gems"][:1]
+    assert g.grounding_rod(asm, main, stats) == (0.0, [])

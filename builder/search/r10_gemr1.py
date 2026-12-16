@@ -2378,3 +2378,95 @@ def seviras_devotion(build, stats: dict) -> tuple[float, list[dict]]:
                             "Life, in the Life-sacrifice cost; its Blood Ground not read"),
                   "play": ("Each hit after the 4 s cooldown sets off a Blood Nova on the boss, paid with a quarter of "
                            "your current Life: without the support, no nova and no Life cost")}]
+
+
+# Grounding Rod (R10 GEMR7; an UNDERCOUNT: real PoB POE2T31040 (Lightning Arrow + Electrocute, +/- Grounding Rod, +/-
+# an Arc group) lists TriggeredLightningBurstPlayer in the main group at 0 a second: no score, condition or note moved).
+# 1.0 sup_int.lua SupportGroundingRodPlayer (Attacks which Hit): grounding_rod_create_rod_on_electrocuting_enemy;
+# "applying the Grounding Rod Debuff to enemies you Electrocute with Supported Skills. Hitting an enemy afflicted by
+# Grounding Rod with a Chaining Lightning beam Triggers Lightning Burst. Grounding Rod is removed when the enemy is no
+# longer Electrocuted." act_int.lua TriggeredLightningBurstPlayer: an Attack, 2 m area, baseMultiplier 0.94 at 20,
+# cooldown 0.3 s, 10 stored uses, castTime 0. Readers before: none (checked 16 Dec: grounding / Lightning Burst /
+# TriggeredLightningBurst over gem-10, mech-r1, items-17, roles-1, parse-3, fixup-2, pbexport-8, origin/main: only the
+# preview's supports_gem2.json name row).
+# Which beams reach the boss: the game marks a chaining Lightning source with is_source_of_chaining_lightning_damage
+# (checked: every 1.0 overlay Skills/*.lua: Lightning Arrow, Buried Blade (three), Blades of the Blackguard, Arc, Ball
+# Lightning, Ember Fusillade, Orb of Storms, the Living Bolts (four + Brinerot's), Galvanic Rounds, Valako's Charge,
+# Charged Slash, Charged Bolts, the Arc Skeleton Mage, Voltaic Beam, Conduit, Brinerot's Arcing Lightning). A beam fired
+# FROM a struck target goes to other targets, none back to it (R44-11 Lightning Arrow, R36-14 Voltaic Barrier; GEM32's
+# lone_boss_set_model, RAMP14's rods): Lightning Arrow's, Galvanic Rounds' and Voltaic Beam's beams leave the boss they
+# hit and reach it only off adds (0 here, as those models). A spell aimed at the boss lands its first beam on it:
+# COUNTED, one beam hit a use (the lower reading, as stormblast_1_0's arcing set: an Orb's / Ball's repeated bolts not
+# counted), from the build's other groups (Assumptions.detonator_rate with these exact names: the press model's uses):
+# Arc, Ball Lightning, Orb of Storms. NOT COUNTED (rates not read here: an UNDERCOUNT, labelled): Buried Blade /
+# Blades of the Blackguard charged by beams, Conduit, Living Bolts, Ember Fusillade (only on a consumed Infusion),
+# Charged Slash, Valako's Charge, Charged Bolts, the Arc Skeleton Mage (a minion's: whether its beam counts as yours,
+# UNVERIFIED), Brinerot's skills.
+# Model (headline, MEDIUM-LOW): Lightning Bursts a second = min(1 / cooldown, beam hits a second x the share of the fight
+# the boss carries Grounding Rod), that share = models.immobilised_share's Electrocuted share x the supported (main)
+# skill's part of the bar's fill (the hit that fills the bar is drawn in proportion to fill: RESEARCH116 B5's rule, as
+# GEM13's prolonged_for). Each burst is PoB's own Lightning Burst hit x its hit chance (2 m area around the struck boss:
+# always reaching it). Only Grounding Rod in the main group is read (a side attack's: not read, said).
+GROUNDING_ROD = "Grounding Rod"
+LIGHTNING_BURST_ID = "TriggeredLightningBurstPlayer"
+GROUNDING_BEAMS_DIRECT = frozenset({"Arc", "Ball Lightning", "Orb of Storms"})
+GROUNDING_BEAMS_NOT_COUNTED = (
+    "Lightning Arrow / Galvanic Rounds / Voltaic Beam (their beams leave the struck boss, R44-11 / R36-14: only off "
+    "adds), Buried Blade / Blades of the Blackguard charged by beams, Conduit, Living Bolts, Ember Fusillade, Charged "
+    "Slash, Valako's Charge, Charged Bolts, the Arc Skeleton Mage, Brinerot's skills (rates not read: an UNDERCOUNT); "
+    "an Orb's / Ball's repeated bolts (one beam a use)")
+
+
+def grounding_rod_rate(cooldown: float, beams: float, share: float) -> float:
+    """Lightning Bursts a second: the beams landing while the boss carries Grounding Rod, at most one a cooldown."""
+    if cooldown <= 0 or beams <= 0 or share <= 0:
+        return 0.0
+    return min(1 / cooldown, beams * min(share, 1.0))
+
+
+def grounding_rod(assumptions, main, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Grounding Rod in the main group (see above); `stats` the models() stats (dazed_stats
+    merged: the other groups' buildup)."""
+    if not rules10.on() or main is None:
+        return 0.0, []
+    from builder.search import models
+    from builder.search.assumptions import with_main_share
+
+    build = assumptions.build
+    group = build.main_group() or {}
+    if not group.get("enabled", True) or not any(
+            g.get("name") == GROUNDING_ROD and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    label = f"{GROUNDING_ROD}: Lightning Burst when a Chaining Lightning beam hits the Electrocuted boss*"
+    spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                 if (s.get("id") or s.get("skillId")) == LIGHTNING_BURST_ID), None)
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {LIGHTNING_BURST_ID} in the main group (0)"}]
+    if "ElectrocuteDurationMod" not in stats:  # (the Electrocute length field, as prolonged_for reads it)
+        stats = {**stats, **build.call("stats", fields=["ElectrocuteDurationMod"])}
+    shared = with_main_share(build, stats, main)
+    electro, electro_how = models.immobilised_share(shared, "Electrocute")
+    mine = models.hits_per_second(models.at_main_share(shared)) * number(stats.get("ElectrocuteBuildupAvg")) / 100
+    every = mine + models.thorns_fill(stats, "Electrocute") + models.others_fill(stats, "Electrocute")
+    own = mine / every if every > 0 else 0.0
+    beams, beams_how = assumptions.detonator_rate(group.get("index"), GROUNDING_BEAMS_DIRECT,
+                                                  exact=GROUNDING_BEAMS_DIRECT)
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    hit = number(row.get("AverageHit") or row.get("MainHand.AverageHit") or row.get("combinedDPS"))
+    hit *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+    cooldown = number(row.get("cooldown")) or 0.3
+    share = electro * own
+    rate = grounding_rod_rate(cooldown, beams, share)
+    dps = rate * hit
+    why = (f"the boss Electrocuted {electro:.0%} of the fight ({electro_how or 'no Electrocute buildup'}), "
+           f"{own:.0%} of the bar from {main.name}" if electro > 0 else
+           f"the boss never Electrocuted ({electro_how or 'no Electrocute buildup on the main skill'})")
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
+                  "basis": (f"PoB rates Lightning Burst 0 a second. Grounding Rod while {why}: {share:.1%} of beams "
+                            f"land on it; beams hitting the boss directly {beams:.2f}/s ({beams_how}; one a use); "
+                            f"{rate:.3f} bursts/s (at most one a {cooldown:g} s cooldown) x {hit:,.1f} a burst. Not "
+                            f"counted: {GROUNDING_BEAMS_NOT_COUNTED}"),
+                  "play": (f"Electrocute the boss with {main.name}, then hit it with Arc / Ball Lightning / Orb of "
+                           "Storms beams while it stays Electrocuted: each beam sets off a Lightning Burst (one a "
+                           f"{cooldown:g} s). Without a beam spell beside it: +0; with it: +{dps:,.1f} DPS")}]

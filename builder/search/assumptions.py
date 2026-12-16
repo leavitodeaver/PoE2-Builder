@@ -13619,6 +13619,9 @@ class Assumptions:
         gemr6_sd, gemr6_sd_notes = gemr5_cv.seviras_devotion(build, stats)  # (R10 GEMR6: Blood Nova, PoB rates it 0)
         hand_mods += [models.added_input("SevirasDevotion", gemr6_sd)] if gemr6_sd > 0 else []
         hand_notes += gemr6_sd_notes
+        gemr7_gr, gemr7_gr_notes = gemr5_cv.grounding_rod(self, main, stats)  # (R10 GEMR7: Lightning Burst, PoB 0/s)
+        hand_mods += [models.added_input("GroundingRod", gemr7_gr)] if gemr7_gr > 0 else []
+        hand_notes += gemr7_gr_notes
         spire, spire_notes = gemr5_cv.darktongue(build, stats)  # (R10 GEMR5: Bone Spire, PoB rates it 0 a second)
         hand_mods += [models.added_input("BoneSpire", spire)] if spire > 0 else []
         hand_notes += spire_notes
