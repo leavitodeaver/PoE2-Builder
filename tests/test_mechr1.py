@@ -197,3 +197,28 @@ def test_overgrown_totem_block_lines_are_not_the_players(monkeypatch):
     assert models.fissure_branch_extra(texts) == pytest.approx(0.3)
     weapon = lines + [{"source": "item:Weapon 1", "text": "Fissures Branch an additional time"}]
     assert models.fissure_branch_extra(mechr1.outside_overgrown(weapon)) == pytest.approx(1.3)
+
+
+def test_wind_blade_dps_slow_and_fast_hits():
+    from builder.search import mechr1
+    # one hit every 2.5 s: each hit's 1 blade goes off alone, 0.2 x 1000 a hit at 0.4 hits/s
+    assert abs(mechr1.wind_blade_dps(0.4, 1, 1000) - 80.0) < 1e-9
+    # 4 hits/s, 1 blade a hit: 10 blades in 2.5 s, +2 s delay: 10 x 200 / 4.5
+    assert abs(mechr1.wind_blade_dps(4.0, 1, 1000) - 2000 / 4.5) < 1e-9
+    assert mechr1.wind_blade_dps(4.0, 0, 1000) == 0.0
+
+
+def test_wind_blade_model_more_and_unique_line(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    row = {"TotalDPS": 4000.0, "AverageHit": 1000.0, "CritChance": 0.0, "PhysicalHitAverage": 1000.0,
+           "PhysicalCritAverage": 2000.0}
+    mods, notes = mechr1.wind_blade_model("Ice Strike", True, 1, [], row)
+    assert mods and abs(mods[0]["value"] - 100 * (2000 / 4.5) / 4000) < 1e-3
+    mods2, notes2 = mechr1.wind_blade_model(
+        "Ice Strike", True, 1, ["Hits which inflict Wind Blades on Unique targets inflict +1 Wind Blade"], row)
+    assert abs(mods2[0]["value"] - 100 * (2000 / (10 / 8 + 2)) / 4000) < 1e-3 and "+1" in notes2[0]["basis"]
+    assert mechr1.wind_blade_model("Spark", False, 1, [], row) == ([], [])
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert mechr1.wind_blade_model("Ice Strike", True, 1, [], row) == ([], [])

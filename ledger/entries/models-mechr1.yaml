@@ -127,3 +127,24 @@
   notes: The reduced form of model-mechr1-blocking-skill-attack-damage (ModScalability lists it; no 1.0 mod carries it).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1988"]
   status: proposed
+
+- id: model-mechr1-wind-blades
+  title: "Wind Blades (1.0: the Wind Blades support, +1 on Unique targets): each blade stores 20% of the Physical hit and goes off 2 s after the last added (10 max), as DPS MORE on the main skill"
+  kind: model
+  model: wind_blade_model
+  match: '^Hits which inflict Wind Blades on Unique (?:targets|enemies) inflict \+(\d+) Wind Blades?$'
+  stats: [apply_x_wind_blade_stacks_on_hit]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    1.0 KeywordPopups WindBlades (export 27404403). Blades a hit: the main group's Wind Blades support
+    (apply_x_wind_blade_stacks_on_hit, read through the bridge's supportStats), +N from the unique line on a boss.
+    Hits/s = PoB TotalDPS / AverageHit; stored 20% of PoB's Physical hit average taken after mitigation as Impale's
+    (MEDIUM). Faster than one hit per 2 s: a cycle of 10 / (k r) + 2 s for 10 blades; READING (RE-CHECK at 1.0): a hit
+    at the cap adds none and doesn't reset the delay. The other reading gives ~0 while hitting non-stop. Not read here
+    (UNDERCOUNTS, named): Slicing Winds' Sword buff, Sand Disks (Maraketh node, UniqueSandDisksApplyWindBlades1),
+    armour_and_evasion42_ (not on the 1.0 tree export), "Wind Blades ... to not expire", and the consumers' +250% final
+    (Siege of Sands / Time, Rending Dash). Inflicters checked: GrantedEffectStatSets / Mods / PassiveSkills users of
+    every wind_blade stat id, game 27404403, 16 Dec; poe2db not yet checked (UNVERIFIED second source).
+  sources: ["builder/search/mechr1.py (wind_blade_dps, wind_blade_model)", "builder/search/assumptions.py (after the totem-kind block)"]
+  status: proposed

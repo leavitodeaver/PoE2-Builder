@@ -9387,6 +9387,14 @@ class Assumptions:
         # (MECHR1: '+N to maximum number of Summoned Totems which cast Spells / use Attacks / use Melee Attacks')
         mr1t_mods, mr1t_notes = mechr1.totem_kind_limits(source_lines, found)
         stat_mods, stat_notes = stat_mods + mr1t_mods, stat_notes + mr1t_notes
+        if main is not None and main.attack and rules10.on():  # (MECHR1: Wind Blades from the main group's support)
+            mr1w_k = next((number((r.get("supportStats") or {}).get(mechr1.WIND_BLADE_STAT)) for r in build.call(
+                "activeSkills", supportStats=[mechr1.WIND_BLADE_STAT])["skills"] if r.get("name") == main.name
+                and r.get("group") == main.group and not r.get("disabled")), 0.0)
+            if mr1w_k > 0:
+                mr1w_mods, mr1w_notes = mechr1.wind_blade_model(
+                    main.name, True, mr1w_k, line_texts, build.call("stats", fields=mechr1.WIND_BLADE_FIELDS))
+                stat_mods, stat_notes = stat_mods + mr1w_mods, stat_notes + mr1w_notes
         if main is not None:  # (MECHR1: a Surpassing rearm chance past PoB's 100 cap; bridge hazardRearmRaw)
             mr1r_mods, mr1r_notes = mechr1.surpassing_rearm(main, next(
                 (r.get("hazardRearmRaw") for r in skills if r.get("name") == main.name

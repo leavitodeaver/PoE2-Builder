@@ -140,3 +140,21 @@ def test_blocking_skill_lines_parse_in_pobs_active_block_form(engine, monkeypatc
     print("parseLines", parsed)
     assert [r["parsed"][0]["name"] for r in parsed] == ["Damage", "BlockChanceMax"]
     assert all(r["supported"] and "Condition:ActiveBlockedRecently" in r["parsed"][0]["tags"] for r in parsed)
+
+
+def test_wind_blade_model_reads_pobs_physical_hit_and_raises_dps(engine, monkeypatch):
+    """wind_blade_model on a real Physical attack: PoB's stats row gives hits/s and the Physical hit, the DPS MORE
+    lands on the main skill. (Reading the support's stat from a socketed Wind Blades gem isn't covered here.)"""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    search = search_for(engine, "Rain of Arrows")
+    build = search.build
+    base = search.assumptions.mods
+    row = build.call("stats", fields=mechr1.WIND_BLADE_FIELDS + ["CombinedDPS"])
+    print("wind blade row", row)
+    mods, notes = mechr1.wind_blade_model("Rain of Arrows", True, 1, [], row)
+    print(notes)
+    assert mods and mods[0]["value"] > 0
+    build.call("setAssumptions", mods=base + mods, fields=[])
+    on = build.call("stats", fields=["CombinedDPS"])["CombinedDPS"]
+    assert on == pytest.approx(row["CombinedDPS"] * (1 + mods[0]["value"] / 100), rel=2e-2)
+    build.call("setAssumptions", mods=base, fields=[])

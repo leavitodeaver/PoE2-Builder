@@ -206,3 +206,86 @@ def outside_overgrown(source_lines: list[dict]) -> list[str]:
             continue
         out.append(text)
     return out
+
+
+# --- Wind Blades (1.0; nothing read them: an UNDERCOUNT for every build inflicting them) ------------------------------
+# 1.0 KeywordPopups WindBlades (export 27404403): "a Debuff inflicted by Hits, which stores 20% of the Pre-mitigation
+# Physical Hit damage of the Hit that inflicts it. A maximum of 10 Wind Blades can be on a target at once. Wind Blades on
+# a target activate after a default 2 second delay, which is reset if any new Wind Blades are added. When activating,
+# they deal unscalable Hit damage to the target equal to the stored damage, and are then removed."
+# Inflicters (checked: every GrantedEffectStatSets / Mods / PassiveSkills use of the 20 wind_blade stat ids in game
+# 27404403, 16 Dec): the Wind Blades support (apply_x_wind_blade_stacks_on_hit 1: read here on the main skill's group);
+# Slicing Winds' buff on Sword Attacks (the same stat on its sets; its buff uptime is not read here: an UNDERCOUNT for a
+# Slicing Winds build, named); Sand Disks (the Master at Arms' Maraketh node, UniqueSandDisksApplyWindBlades1: a separate
+# skill's hits, not read); armour_and_evasion42_ (main hand; not on the 1.0 tree export); UniqueAdditionalWindBladeAgainst
+# UniqueEnemies1 "+1 Wind Blade on Unique targets" (read: a boss is Unique). Consumers (Siege of Sands / Time, Rending
+# Dash: "activate ... as though they stored N% more damage") are not read here (named: FOR their skill models).
+# Model on the lone boss, the main skill's hits at r a second (PoB: TotalDPS / AverageHit), k blades a hit, each storing
+# 20% of the hit's Physical (taken after the boss's mitigation as Impale's is: PoB's PhysicalHitAverage / CritAverage,
+# MEDIUM; "unscalable": nothing of the build scales it again). Hits slower than one per 2 s: each hit's blades go off
+# alone, 0.2 k P a hit. Faster: the blades pile up to 10 and go off 2 s after the last one added; READING (MEDIUM-LOW,
+# RE-CHECK): at the cap a hit adds no blade, so it doesn't reset the delay: a cycle of 10 / (k r) + 2 s holds 10 blades.
+# The other reading (a hit at the cap still resets the delay, so continuous hitting never sets them off) gives ~0: a row.
+# Given to PoB as DPS MORE on the main skill (the blades' DPS over its hit DPS), a round's ratio.
+WIND_BLADE_STORED, WIND_BLADE_MAX, WIND_BLADE_DELAY = 0.20, 10, 2.0
+WIND_BLADE_STAT = "apply_x_wind_blade_stacks_on_hit"
+WIND_BLADE_UNIQUE = re.compile(r"^Hits which inflict Wind Blades on Unique (?:targets|enemies) inflict \+(\d+) Wind "
+                               r"Blades?$", re.I)
+WIND_BLADE_ENTRY = "model-mechr1-wind-blades"
+WIND_BLADE_FIELDS = ["TotalDPS", "AverageHit", "CritChance", "PhysicalHitAverage", "PhysicalCritAverage",
+                     "MainHand.AverageHit", "MainHand.CritChance", "MainHand.PhysicalHitAverage",
+                     "MainHand.PhysicalCritAverage"]
+
+
+def _field(row: dict, name: str) -> float:
+    value = row.get(name)
+    value = value if value is not None else row.get(f"MainHand.{name}")
+    try:
+        return float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def wind_blade_dps(rate: float, per_hit: float, physical: float) -> float:
+    """Wind Blade damage a second (see above): `rate` hits a second, `per_hit` blades a hit, `physical` a hit's
+    Physical damage after the boss's mitigation."""
+    if rate <= 0 or per_hit <= 0 or physical <= 0:
+        return 0.0
+    each = WIND_BLADE_STORED * physical
+    if 1 / rate >= WIND_BLADE_DELAY:
+        return rate * per_hit * each
+    cycle = WIND_BLADE_MAX / (per_hit * rate) + WIND_BLADE_DELAY
+    return WIND_BLADE_MAX * each / cycle
+
+
+def wind_blade_model(main_name: str | None, attack: bool, support_blades: float, texts: list[str],
+                     row: dict) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) The main skill's Wind Blades as DPS MORE (see above). `support_blades`: the main group's
+    apply_x_wind_blade_stacks_on_hit (the Wind Blades support); `row`: PoB stats (WIND_BLADE_FIELDS)."""
+    if not rules10.on() or not main_name or not attack or support_blades <= 0:
+        return [], []
+    extra = sum(float(m.group(1)) for t in texts or () if (m := WIND_BLADE_UNIQUE.match(str(t).strip())))
+    k = support_blades + extra
+    average = _field(row, "AverageHit")
+    rate = _field(row, "TotalDPS") / average if average > 0 else 0.0
+    c = min(_field(row, "CritChance"), 100.0) / 100
+    physical = (1 - c) * _field(row, "PhysicalHitAverage") + c * _field(row, "PhysicalCritAverage")
+    dps = wind_blade_dps(rate, k, physical)
+    total = _field(row, "TotalDPS")
+    if dps <= 0 or total <= 0:
+        return [], [{"label": f"{main_name}: Wind Blades*", "value": 0, "confidence": "MEDIUM", "entry": WIND_BLADE_ENTRY,
+                     "basis": "its hits deal no Physical damage (Wind Blades store 20% of the Physical hit): 0"}]
+    more = 100 * dps / total
+    return [raw_mod("DPS", "MORE", more, main_name, tag=WIND_BLADE_ENTRY)], [{
+        "label": f"{main_name}: Wind Blades on the boss*", "value": f"{dps:,.0f} DPS (x{1 + more / 100:.3f})",
+        "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY,
+        "basis": (f"{k:g} Wind Blade(s) a hit (the Wind Blades support" + (f", +{extra:g} on a Unique boss" if extra else "")
+                  + f") at {rate:.2f} hits/s, each storing 20% of the {physical:,.0f} Physical hit (after mitigation, "
+                  "as Impale): " + ("each hit's blades go off 2 s later" if rate and 1 / rate >= WIND_BLADE_DELAY else
+                                    f"10 pile up and go off 2 s after the last, a cycle of "
+                                    f"{WIND_BLADE_MAX / (k * rate) + WIND_BLADE_DELAY:.2f} s (READING: at the cap a hit "
+                                    "adds none, so it doesn't reset the delay; the other reading, a reset at the cap, "
+                                    "sets them off only when you pause: ~0, a row; RE-CHECK at 1.0)")
+                  + ". KeywordPopups WindBlades (1.0). Slicing Winds' buff, Sand Disks and the consumers (Siege of "
+                    "Sands / Time, Rending Dash) not read here"),
+        "play": f"Keep hitting with {main_name}: its Wind Blades go off between bursts."}]
