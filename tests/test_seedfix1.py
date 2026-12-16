@@ -4,6 +4,8 @@ GAP 1: a pasted code's items get the ledger's item corrections (builder/search/p
 do; a tool result pasted back gets no line twice. Pure tests (no PoB) here; the real-PoB ones in test_engine_seedfix1.py.
 """
 
+import pytest
+
 from builder.search import pasted_items
 from builder.search.pasted_items import corrected_pasted
 
@@ -167,3 +169,92 @@ def test_the_result_reads_the_gate_on_its_headline():
     source = inspect.getsource(run.Run.result)
     assert "dps_gate_on_headline(checks, self.request.dps_gate, unsettled_headline(final)[0]" in source
     assert source.index("dps_gate_on_headline(") < source.index("failing = [c for c in checks if c[\"ok\"] is False]")
+
+
+# (RESEARCH114 Q1: the game gains a skill's own extra damage first, then other sources convert it; PoB never converts
+# gained damage) the bridge's own block (bridge.skillGainShift) run in a bare LuaJIT state on a stub mod list: no PoB
+_GAIN_STUB = """
+local block, case = ...
+bridge = { }
+assert(loadstring(block, "=seedfix1_gain"))()
+local function newList(mods)
+    local l = { mods = mods }
+    function l:Tabulate(t, cfg, ...)
+        local out, n = { }, select("#", ...)
+        assert(n <= 8, "ModStore:Tabulate reads at most 8 names")
+        for _, m in ipairs(self.mods) do
+            for i = 1, n do
+                if m.name == select(i, ...) then out[#out + 1] = { value = m.value, mod = m } end
+            end
+        end
+        return out
+    end
+    function l:NewMod(name, t, value, source, flags, kw)
+        self.mods[#self.mods + 1] = { name = name, type = t, value = value, source = source, flags = flags, keywordFlags = kw }
+    end
+    return l
+end
+local own = "Skill:OwnSkill"
+local cases = {
+    full = { { "DamageGainAsFire", 100, own }, { "FireDamageConvertToChaos", 100, "Item:Benevolence" } },
+    part = { { "DamageGainAsFire", 100, own }, { "FireDamageConvertToChaos", 40, "Item:Ring" } },
+    chain = { { "DamageGainAsCold", 50, own }, { "ColdDamageConvertToFire", 50, "Tree:1" },
+              { "FireDamageConvertToChaos", 100, "Item:Benevolence" } },
+    support = { { "DamageGainAsFire", 30, "Skill:SomeSupport" }, { "FireDamageConvertToChaos", 100, "Item:Benevolence" } },
+    skillconv = { { "DamageGainAsFire", 100, own }, { "FireDamageConvertToChaos", 100, own } },
+}
+local mods = { }
+for _, m in ipairs(cases[case]) do
+    mods[#mods + 1] = { name = m[1], type = "BASE", value = m[2], source = m[3], flags = 0, keywordFlags = 0 }
+end
+local list = newList(mods)
+local skill = { skillModList = list, skillCfg = { }, activeEffect = { grantedEffect = { modSource = own } } }
+local first, second = bridge.skillGainShift(skill), bridge.skillGainShift(skill)
+local sums = { }
+for _, m in ipairs(list.mods) do
+    if m.name:match("GainAs") then sums[m.name] = (sums[m.name] or 0) + m.value end
+end
+local out = { "first=" .. first, "second=" .. second }
+for _, t in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+    out[#out + 1] = t .. "=" .. string.format("%.4f", sums["DamageGainAs" .. t] or 0)
+end
+return table.concat(out, ";")
+"""
+
+
+def _gain(case: str) -> dict:
+    from builder import ENGINE_DIR, POB_DIR
+    from builder.pob.lua import LuaState
+
+    runtime = POB_DIR / "runtime"
+    if not runtime.exists():
+        pytest.skip("no PoB runtime (LuaJIT) here")
+    source = (ENGINE_DIR / "bridge.lua").read_text(encoding="utf-8").replace("\r\n", "\n")
+    start = source.index("do  -- (SEEDFIX1, RESEARCH114 Q1")
+    end = source.index("\nlocal function installDerived()", start)
+    lua = LuaState(runtime)
+    try:
+        text = lua.run(_GAIN_STUB, "seedfix1_gain_probe", source[start:end], case)[0].decode("utf-8")
+    finally:
+        lua.close()
+    return {k: float(v) for k, v in (x.split("=") for x in text.split(";"))}
+
+
+def test_a_skills_own_gain_is_converted_by_another_sources_conversion():
+    got = _gain("full")  # (TTR's "Gains 100% of damage as Fire" under Chaos Incarnate: all of it Chaos)
+    assert got["Fire"] == pytest.approx(0) and got["Chaos"] == pytest.approx(100)
+    assert got["first"] == 1 and got["second"] == 0  # (once per skill mod list)
+    got = _gain("part")
+    assert got["Fire"] == pytest.approx(60) and got["Chaos"] == pytest.approx(40)
+
+
+def test_the_gained_damage_follows_the_whole_conversion_chain():
+    got = _gain("chain")  # (gained Cold: half to Fire, and all Fire on to Chaos)
+    assert got["Cold"] == pytest.approx(25) and got["Fire"] == pytest.approx(0) and got["Chaos"] == pytest.approx(25)
+
+
+def test_a_supports_gain_and_the_skills_own_conversion_are_left_as_pob_counts_them():
+    got = _gain("support")  # (a support's gain: UNVERIFIED whether the game calls it the skill's own; PoB's way kept)
+    assert got["Fire"] == pytest.approx(30) and got["Chaos"] == pytest.approx(0) and got["first"] == 0
+    got = _gain("skillconv")  # (the skill's own conversion is the same step as its gain: it doesn't convert the gain)
+    assert got["Fire"] == pytest.approx(100) and got["Chaos"] == pytest.approx(0)

@@ -5,6 +5,7 @@ result pasted back gets no line twice); GAP 2, a choose-one ascendancy pick save
 from __future__ import annotations
 
 import faulthandler
+import os
 import re
 
 import pytest
@@ -73,12 +74,14 @@ def test_a_pasted_benevolence_hits_with_chaos_and_its_ignite_reads_chaos_res(eng
     assert notes and "Benevolence" in notes[0]
     fixed_tear = _ttr(engine, 2)
     fixed = _ttr(engine)
-    # Chaos Incarnate's conversions: as pasted the ring's Fire stayed Fire; corrected the Tear hit is all Chaos. (The
-    # Dash part keeps Fire equal to half its Chaos: Fire Dash GAINS from its Chaos, after PoB's Fire -> Chaos step;
-    # POE2T28806. Whether the game converts that gained Fire too is a ledger question, routed in SEEDFIX1's report.)
+    # Chaos Incarnate's conversions: as pasted the ring's Fire stayed Fire; corrected the Tear hit is all Chaos, and so is
+    # the Dash's: the Fire the Dash GAINS (its own stat) is converted too, as the game orders it (RESEARCH114 Q1;
+    # bridge.skillGainShift; PoB alone left it Fire, POE2T28806), unless POE2_SKILL_GAIN_CONVERSION=0
     assert raw_tear.get("MainHand.FireHitAverage", 0) > 0
     assert fixed_tear.get("MainHand.PhysicalHitAverage", 0) == 0 and fixed_tear.get("MainHand.FireHitAverage", 0) == 0
     assert fixed_tear["MainHand.ChaosHitAverage"] > raw_tear.get("MainHand.ChaosHitAverage", 0)
+    if os.environ.get("POE2_SKILL_GAIN_CONVERSION") != "0":
+        assert fixed.get("MainHand.FireHitAverage", 0) == 0 and fixed["MainHand.ChaosHitAverage"] > 0
     assert fixed.get("IgniteDPS", 0) > raw.get("IgniteDPS", 0)  # (Chaos can Ignite; 240% Ignite magnitude)
     if fixed.get("IgniteDPS"):  # (Chaos can Ignite / Ignite as Chaos: the boss's Chaos res, not its Fire res)
         at = {}
