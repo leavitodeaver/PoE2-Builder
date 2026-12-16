@@ -103,3 +103,108 @@ def planned_fuse_for(assumptions, main, group: dict, stats: dict, named: tuple[s
                  if r.get("name") == main.name and r.get("group") == main.group), default=0.0) or PLANNED_FUSE_LIMIT_10
     mods, notes = planned_fuse_10(main, number(stats.get("Speed")), det, how, named_only, limit, forbidden)
     return mods, notes, det, how
+
+
+# The Infusion Inhibitors (1.0 supports, gemFamily InfusionInhibitor; the overlay game-27404403: SupportInfusionInhibition-
+# Player, SupportCold- / Fire- / LightningInhibitionPlayer; an UNDERCOUNT before: PoB maps none of their stats, checked:
+# the overlay's and vendor PoB's SkillStatMap.lua / Modules, our builder / engine / ledger). Each "Supports Infusible
+# Spells you use or Trigger yourself": Infusion Inhibitor "deal more Damage if you have an Infusion but prevents them from
+# consuming Infusions" (support_infusion_inhibitor_damage_+%_final_if_you_have_infusion 15); Cold Inhibitor "more Fire
+# and Lightning Damage if you have a Cold Infusion but prevents them from consuming Cold Infusions"
+# (support_cold_inhibitor_fire_and_lightning_damage_+%_final_if_you_have_a_cold_infusion 15), Fire / Lightning Inhibitor
+# the same for theirs. The blocking is conditions.inhibited_skills(groups, <element>) (ELEMENT_INFUSION_BLOCKERS): the
+# supported skill uses no Infused set of that element and isn't a consumer of it. The more damage at the share of the fight
+# an Infusion of the element is held, from the build's own supply and its other consumers (held_infusions: POBA1's
+# pobaudit1.inhibitor_held reading, which is 0.5-only, without its gate): the main skill only (a side skill: 0, named).
+# "An Infusion" for Infusion Inhibitor: any type held, 1 - the product of each type's not-held share (the types taken as
+# independent, MEDIUM-LOW), Verisium counted as a type.
+INHIBITOR_STATS_10 = {
+    "Infusion Inhibitor": ("support_infusion_inhibitor_damage_+%_final_if_you_have_infusion", None, ("Damage",)),
+    "Cold Inhibitor": ("support_cold_inhibitor_fire_and_lightning_damage_+%_final_if_you_have_a_cold_infusion", "Cold",
+                       ("FireDamage", "LightningDamage")),
+    "Fire Inhibitor": ("support_fire_inhibitor_cold_and_lightning_damage_+%_final_if_you_have_a_fire_infusion", "Fire",
+                       ("ColdDamage", "LightningDamage")),
+    "Lightning Inhibitor": ("support_lightning_inhibitor_fire_and_cold_damage_+%_final_if_you_have_a_lightning_infusion",
+                            "Lightning", ("FireDamage", "ColdDamage")),
+}
+INHIBITOR_ENTRY_10 = "model-gem12-infusion-inhibitors"
+
+
+def held_infusions(a, ailments) -> dict[str, tuple[float, str]]:
+    """{Infusion type: (share of the fight one is held, basis)} from the build's own supply (pobaudit1.inhibitor_held's
+    reading, without its 0.5-only gate). `a`: the Assumptions."""
+    from builder.search import assumptions as A, models, pobaudit1
+    build = a.build
+    raw = build.call("activeSkills", supportStats=[A.EXTRA_REMNANT_STAT], levelStats=["Snap"])["skills"]
+    selfless = A.selfless_of(build)
+    present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
+    lines = [line["text"] for line in build.call("sourceLines")["lines"]]
+    siphon = A.siphon_rates(build) if A.SIPHON in present else (0.0, "")
+    bomb = A.living_bomb_rate(build.call("stats", fields=list(A.LIVING_BOMB_FIELDS)),
+                              present[A.LIVING_BOMB].get("castTime") or 0.0) if A.LIVING_BOMB in present else (0.0, "")
+    orb = A.orb_remnants(build, present[A.ORB_OF_STORMS]) if A.ORB_OF_STORMS in present else (0.0, "")
+    supply, used = A.infusion_supply(A.with_snap_press(build, present), lines, ailments, siphon, bomb, orb,
+                                     far=A.still_far(build.call("getConfig")),
+                                     verisium=A.verisium_infusions(build) if A.VERISIUM in present else (0.0, ""),
+                                     delays=models.remnant_delays(build))
+    keep = A.infusion_keep(lines, getattr(build, "archon_losses", None))[0]
+    held, all_uses = {}, 0.0
+    for element in pobaudit1.ELEMENTS:
+        others, how = a.other_infusion_users(element)
+        all_uses += others
+        have = number(supply.get(element))
+        seconds = A.infusion_seconds(lines, element)
+        share = pobaudit1.held_share(have, others, keep, A.infusion_cap(lines, element), seconds, A.infusion_found)
+        held[element] = (share, f"{have:.2f}/s from {', '.join(used) or 'nothing'}"
+                         + (f", taken by {how} at {others:.2f}/s" if others > 0 else ", no other consumer")
+                         + (f", lasting {seconds:g} s" if seconds != float("inf") else ", never expiring"))
+    have = number(supply.get("Any"))
+    seconds = A.infusion_pool_seconds(lines, "", supply)
+    share = pobaudit1.held_share(have, all_uses, keep, A.infusion_cap(lines, "", False), seconds, A.infusion_found)
+    held["Verisium"] = (share, f"{have:.2f}/s" + (f", any consumer at {all_uses:.2f}/s" if all_uses > 0 else ""))
+    return held
+
+
+def inhibitor_shares(name: str, held: dict[str, tuple[float, str]]) -> tuple[float, str]:
+    """(the share of the fight `name`'s condition holds, how) from `held` (held_infusions)."""
+    element = INHIBITOR_STATS_10[name][1]
+    if element is not None:
+        share, how = held.get(element, (0.0, "not read"))
+        return share, f"a {element} Infusion held {share:.0%} of the fight ({how})"
+    none = 1.0
+    for share, _ in held.values():
+        none *= 1.0 - min(max(share, 0.0), 1.0)
+    return 1.0 - none, ("any Infusion held " + f"{1.0 - none:.0%} of the fight (each type: "
+                        + "; ".join(f"{t} {s:.0%}" for t, (s, _) in held.items()) + "; taken as independent)")
+
+
+def inhibitors_10(main, values: dict[str, float], held: dict[str, tuple[float, str]], side: tuple[str, ...] = (),
+                  forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): `values` {Inhibitor name: its stat on the main skill}; `held` (held_infusions); `side` the
+    Inhibitors found only beside other skills (0, named)."""
+    from builder.search import models
+    if main is None or INHIBITOR_ENTRY_10 in forbidden or not (values or side):
+        return [], []
+    mods, notes = [], []
+    for name, pct in sorted(values.items()):
+        if pct <= 0:
+            continue
+        share, how = inhibitor_shares(name, held)
+        kinds = INHIBITOR_STATS_10[name][2]
+        what = "Damage" if kinds == ("Damage",) else " and ".join(k[:-6] for k in kinds) + " Damage"
+        notes.append({"label": f"{name}: more {what} while you hold the Infusion*", "value": f"+{pct * share:.3g}% more",
+                      "confidence": "MEDIUM (the Infusions held: the build's supply model)", "entry": INHIBITOR_ENTRY_10,
+                      "basis": (f"{name} on {main.name}: {pct:g}% more {what} if you have "
+                                + (f"a {INHIBITOR_STATS_10[name][1]} Infusion" if INHIBITOR_STATS_10[name][1]
+                                   else "an Infusion")
+                                + f" (1.0 data; PoB maps nothing to it), at {how}; it consumes none of them, so it uses no "
+                                  "Infused set of that element"),
+                      "play": (f"{name}: collect Remnants to keep the Infusion on you; {main.name} won't spend it"
+                               if share > 0 else f"{name}: the build makes no such Infusion, so +0")})
+        if share > 0:
+            mods += [models.raw_mod(k, "MORE", round(pct * share, 4), main.name) for k in kinds]
+    for name in side:
+        notes.append({"label": f"{name}: on a skill other than the main one*", "value": "+0", "confidence": "MEDIUM",
+                      "entry": INHIBITOR_ENTRY_10, "basis": f"{name} supports no main skill: its more damage isn't counted "
+                                                           "(an UNDERCOUNT where that skill deals damage)"})
+    return models.main_group_only(mods, main), notes

@@ -12495,6 +12495,24 @@ class Assumptions:
                     poba1_mods, poba1_notes = pobaudit1.inhibitor_infusion_model(
                         poba1_pct, pobaudit1.inhibitor_held(self, poba1_ailments), main, forbidden)
                     hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
+        if main is not None and group and rules10.on():  # (R10 GEM12: 1.0's Infusion Inhibitors, r10_gem12's note)
+            gem12_inh_rows = [s for s in build.call("activeSkills", supportStats=[
+                v[0] for v in r10_gem12.INHIBITOR_STATS_10.values()])["skills"] if not s.get("disabled")]
+            gem12_inh_main = main_row(gem12_inh_rows, main.name, getattr(main, "group", None)) or {}
+            gem12_inh_values = {n: number((gem12_inh_main.get("supportStats") or {}).get(v[0]))
+                                for n, v in r10_gem12.INHIBITOR_STATS_10.items()}
+            gem12_inh_values = {n: v for n, v in gem12_inh_values.items() if v > 0}
+            gem12_inh_side = tuple(sorted({n for s in gem12_inh_rows if s is not gem12_inh_main
+                                           for n, v in r10_gem12.INHIBITOR_STATS_10.items()
+                                           if number((s.get("supportStats") or {}).get(v[0])) > 0} - set(gem12_inh_values)))
+            if gem12_inh_values or gem12_inh_side:
+                gem12_inh_up, _ = models.ailment_up_of(build)
+                gem12_inh_held = r10_gem12.held_infusions(self, {var: gem12_inh_up.get(name, 0.0) for var, name in (
+                    ("conditionEnemyIgnited", "Ignite"), ("conditionEnemyShocked", "Shock"),
+                    ("conditionEnemyFrozen", "Freeze"))}) if gem12_inh_values else {}
+                gem12_inh_mods, gem12_inh_notes = r10_gem12.inhibitors_10(main, gem12_inh_values, gem12_inh_held,
+                                                                          gem12_inh_side, forbidden)
+                hand_mods, hand_notes = hand_mods + gem12_inh_mods, hand_notes + gem12_inh_notes
         if main is not None and group and main.name in models.WHIRL_SKILLS:  # (GEM12: Whirlwind stages, then collapse)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             whirl_mods, whirl_notes = models.whirlwind_stage_model(main, sets, forbidden, previous=self.mods)
@@ -20543,9 +20561,10 @@ class Assumptions:
         main skill's casts per second when PoB's Speed isn't them (GEM16: Firestorm's one storm a Duration, models.
         firestorm_infusion_model); None reads PoB's Speed, net of the Remnant presses, as before."""
         build = self.build
-        if self.main_skill() in conditions_mod.inhibited_skills(build.call("groups")["groups"], True):
-            return 0.0, (f"Inhibitor supports {self.main_skill()}: it cannot consume Infusions, so none of its casts is "
-                         "Infused (R40-2, HIGH)")  # (MECHC49: conditions.INHIBITOR)
+        if self.main_skill() in conditions_mod.inhibited_skills(build.call("groups")["groups"], element):
+            return 0.0, (f"an Inhibitor supports {self.main_skill()}: it cannot consume {element} Infusions, so none of "
+                         f"its casts is {element}-Infused (R40-2, HIGH; R10 GEM12: 1.0's Infusion / {element} "
+                         "Inhibitor)")  # (MECHC49: conditions.INHIBITOR)
         raw = build.call("activeSkills", supportStats=[EXTRA_REMNANT_STAT], levelStats=["Snap"])["skills"]  # (MECHC60: Harmonic Remnants II; MECHC69: Snap's quality)
         selfless = selfless_of(build)  # (MECHC50: Selfless Remnants' Remnants go to allies)
         present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
@@ -20616,7 +20635,8 @@ class Assumptions:
         groups = build.call("groups")
         main = groups["mainSocketGroup"]
         want = re.compile(rf"\b{element}-infused\b", re.I)
-        blocked = conditions_mod.inhibited_skills(groups["groups"], True)  # (MECHC49: an Inhibitor-supported skill takes none)
+        blocked = conditions_mod.inhibited_skills(groups["groups"], element)  # (MECHC49: an Inhibitor-supported skill takes
+        # none; R10 GEM12: 1.0's element Inhibitors block their own element only)
         pressed = [g for g in groups["groups"]
                    if g["index"] != main and g["enabled"] and pressed_group({**g, "fullDPS": True}, build.ctx.gems)
                    and not any(n["name"] in blocked for n in g.get("gems") or [])]

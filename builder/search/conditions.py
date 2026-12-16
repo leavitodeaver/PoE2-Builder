@@ -14551,6 +14551,14 @@ CHARGE_BLOCKERS = {INHIBITOR: "group", "Mirage Archer": "group", "Mirage Deadeye
 CHARGE_BLOCKERS_10 = {"Charge Inhibitor": "group", "Projected Mirage": "group"}
 CHARGE_BLOCKERS.update(CHARGE_BLOCKERS_10)
 INFUSION_BLOCKERS = {INHIBITOR: "group"}
+# (R10 GEM12) 1.0's Infusion Inhibitors (overlay game-27404403 SupportInfusionInhibitionPlayer / SupportCold- / Fire- /
+# LightningInhibitionPlayer, gemFamily InfusionInhibitor): "prevents them from consuming Infusions" (Infusion Inhibitor:
+# every element) or "... from consuming Cold / Fire / Lightning Infusions" (one element each). The element ones block
+# only their own element: inhibited_skills(groups, <element>) reads them (r10_gem12's Inhibitor note).
+# (checked: every cannot_consume_* stat in the overlay's Data/Skills: cannot_consume_infusions on Infusion Inhibitor
+# alone, cannot_consume_cold / fire / lightning_infusions on the three; tests/test_gem12_inhibitors.py scans it)
+INFUSION_BLOCKERS_10 = {"Infusion Inhibitor": "group"}
+ELEMENT_INFUSION_BLOCKERS = {"Cold Inhibitor": "Cold", "Fire Inhibitor": "Fire", "Lightning Inhibitor": "Lightning"}
 # Steward of Kulemak (MECHC49; GEM29 via the manager's 03:40, a likely OVERCOUNT before): the Abyssal Lich notable's
 # "Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition" (PoB tree 0_5 29150-29157; GEM29's
 # the Abyssal Apparition model, GEM29 a921e7a6) spends a Power Charge on each cast of the main damaging Spell, but the
@@ -14563,12 +14571,15 @@ STEWARD_OF_KULEMAK = re.compile(r"^damaging spells consume a power charge if abl
 STEWARD_EXCLUDED = {"Channel", "Cooldown", "Triggered"}
 
 
-def inhibited_skills(groups: list[dict], infusions: bool = False) -> set[str]:
+def inhibited_skills(groups: list[dict], infusions: bool | str = False) -> set[str]:
     """The skills that can't consume Power, Frenzy or Endurance Charges (CHARGE_BLOCKERS: every other enabled gem in an
     enabled group holding a "group" blocker, and a "self" blocker itself), or with `infusions` the ones that can't
     consume Infusions (INFUSION_BLOCKERS: Inhibitor). (MECHC67) A skill some enabled group holds unblocked is not in it:
-    that copy still spends them."""
-    blockers = INFUSION_BLOCKERS if infusions else CHARGE_BLOCKERS
+    that copy still spends them. (R10 GEM12) `infusions` an element ("Fire" ...): also that element's own blockers
+    (ELEMENT_INFUSION_BLOCKERS: 1.0's Cold / Fire / Lightning Inhibitor); True: the every-element blockers only."""
+    blockers = {**INFUSION_BLOCKERS, **INFUSION_BLOCKERS_10} if infusions else CHARGE_BLOCKERS
+    if isinstance(infusions, str):
+        blockers = {**blockers, **{n: "group" for n, e in ELEMENT_INFUSION_BLOCKERS.items() if e == infusions}}
     blocked: set[str] = set()
     free: set[str] = set()
     for g in groups:
@@ -14579,6 +14590,19 @@ def inhibited_skills(groups: list[dict], infusions: bool = False) -> set[str]:
         for n in gems:
             (blocked if n != INHIBITOR and (blockers.get(n) == "self" or here - {n}) else free).add(n)
     return blocked - free
+
+
+def unblocked_consumers(groups: list[dict], names) -> dict[str, tuple[str, ...]]:
+    """(R10 GEM12) {consumer in `names`: the Infusion elements it may still consume} (infusion_consumers less what an
+    Inhibitor in its group blocks: every element, or one element for 1.0's Cold / Fire / Lightning Inhibitor); a
+    consumer left with none is dropped."""
+    out = {}
+    for n in names:
+        kept = tuple(e for e in infusion_consumers().get(n, ())
+                     if n not in inhibited_skills(groups, e if e in ("Fire", "Cold", "Lightning") else True))
+        if kept:
+            out[n] = kept
+    return out
 
 
 # Selfless Remnants (MECHC50; plans/kw-allies.md D; an OVERCOUNT for a build that sockets it on a Remnant source).
@@ -17253,7 +17277,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if "Lightning" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if "Lightning" in infusion_consumers().get(n, ())} - inhibited_skills(groups, "Lightning")
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill  # (MECHC45: at its share)
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -17324,7 +17348,8 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
-        users = {n for n in names if element in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
+        users = {n for n in names if element in infusion_consumers().get(n, ())} - inhibited_skills(
+            groups, element if element in ("Fire", "Cold", "Lightning") else True)  # (R10 GEM12: an element's own Inhibitor)
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill
                 else others.get(n, self._chosen_use(n)) for n in users}
@@ -17352,9 +17377,8 @@ class Conditions:
         """(Infusions consumed per second, how): the build's consumers (INFUSION_CONSUMERS) take what it makes."""
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
-        blocked = inhibited_skills(groups, True)  # (MECHC49: INHIBITOR)
-        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if n in infusion_consumers()
-                     and n not in blocked}
+        # (MECHC49: INHIBITOR; R10 GEM12: an element's own Inhibitor blocks that element only)
+        consumers = unblocked_consumers(groups, names | {self.main_skill})
         if not consumers:
             return 0.0, "no skill of the build consumes Infusions: 0"
         others = self._group_uses(groups, set(consumers) - {self.main_skill})
@@ -17398,9 +17422,7 @@ class Conditions:
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
-        blocked = inhibited_skills(groups, True)
-        consumers = {n: infusion_consumers()[n] for n in names | {self.main_skill} if infusion_consumers().get(n)
-                     and n not in blocked}
+        consumers = unblocked_consumers(groups, names | {self.main_skill})  # (R10 GEM12: per element)
         if not consumers:
             return 0.0, ""
         others = self._group_uses(groups, set(consumers) - {self.main_skill})
@@ -17472,7 +17494,7 @@ class Conditions:
             out[BURNING_INSCRIPTION] = self._inscriptions(groups, stats)
         if not names & set(INFUSED_MAKERS):
             return out
-        fire = {n for n in names if "Fire" in infusion_consumers().get(n, ())} - inhibited_skills(groups, True)
+        fire = {n for n in names if "Fire" in infusion_consumers().get(n, ())} - inhibited_skills(groups, "Fire")
         rows: dict = {}
         others = self._group_uses(groups, fire - {self.main_skill}, rows)
         for row in rows.values():  # (MECH127: each other group's own area, _ground_areas)
