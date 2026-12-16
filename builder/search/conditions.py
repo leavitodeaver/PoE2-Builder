@@ -15646,6 +15646,14 @@ STAT_SET_NEEDS = [
 # Arrow's "Poison Burst", which carry the same flags (UNVERIFIED whether PoB scores them as Hits). Tornado Shot's
 # "Tornado" and Vine Arrow's "Vines" score the arrow's own impact (the same Hit as their Impact set) plus their DoT:
 # the whole skill, left a choice
+# (PBEXPORT8, 1.0 overlay game 27404403; GEM10's list) Since checked: Gas Grenade's (0.5 Toxic Grenade's) "Poison Cloud"
+# is models.NO_HIT_PLAIN's (GEM73: the cloud's Hits out, its Poison in, whichever set PoB scores); Poisonburst Arrow's
+# "Poison Burst" PoB scores as the Arrow's own hit (17.01, identical) + the burst's Poison 14.63, the game's pair (GEM74's
+# POE2T12326 on 0.5; POE2T29500 on 1.0), so it stays a choice, as do Blazing Vortex's 1.0 "Tornado" (the Impact's hit +
+# the DoT, as Tornado Shot's) and Vine Arrow's "Vines" (POE2T29500). The single-set carriers (Mortar Cannon, Ancestral
+# Warrior Totem, Refutation, Ravenous Swarm, Empower Medallion, the Cries, Offerings and Blessings) score 0 in PoB 1.0
+# (POE2T29501) and the minions' "Minion Info" sets are never a set choice. tests/test_pbexport8_no_hit_sets_10.py
+# fails on a new overlay's unreviewed carrier (checked: every Data/Skills/*.lua set holding the stat, 55 sets).
 # (R10 MODEL20) Acidic Concoction's 1.0 "Gas Cloud" (AcidicConcoctionCloudPlayer, engine/data10_patch.lua's set): a gas
 # cloud's fake hit (display_fake_attack_hit_gas_poison; the game's text: "a cloud of flammable Poisonous gas"), which PoB
 # scores as a 6.53x Attack hit (1,782 DPS on POE2T21269 at level 20): never scored; its Poison is
