@@ -905,6 +905,11 @@ const choiceLine = vm.runInContext(`ascendancyNodesLine({ summary: { ascendClass
   { name: "Glorious Entrance", type: "Notable" }, { name: "Lead the Crusade", type: "Notable" },
   { name: "Crusade of Faith", type: "Normal", option_of: "Lead the Crusade" }, { name: "Knight", type: "Normal" },
   { name: "Lone Choice", type: "Normal", option_of: "Untaken Parent" }] }).textContent`, context);
+// (QUEST1; THE USER 14 Dec, "Offer them, labelled") a quest-locked passive is named, small or not, with its quest
+const questLine = vm.runInContext(`ascendancyNodesLine({ summary: { ascendClassName: "Acolyte of Chayula" }, ascendancy_nodes: [
+  { name: "Chaos Damage", type: "Normal", ascendancy: "Acolyte of Chayula", quest: "Chaos Damage: needs the quest Q first" },
+  { name: "Archon of Chayula", type: "Notable", ascendancy: "Acolyte of Chayula", quest: "Archon of Chayula: needs the quest Q first" },
+  { name: "Chaos Damage", type: "Normal" }] }).textContent`, context);
 // (UI10; UIBREAK3 F40) the status line follows the server's phase until a build is scored, then the progress line;
 // a run that ends with none scored says Finished (not "Starting…")
 const runLine = await (async () => {
@@ -947,6 +952,7 @@ const minutes = Object.fromEntries(['0', '1e', '', '2.5', '-5', '5', '240', '241
 console.log(JSON.stringify({
   runLine,
   choiceLine,
+  questLine,
   against,
   discard,
   nameClash,

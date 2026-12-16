@@ -198,6 +198,9 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert r["scored"].startswith("5 evaluations/s") and r["endedUnscored"] == "Finished.", r
     # (UI10; UIBREAK3 F42) the choose-one option taken, beside its parent; one whose parent isn't listed stays named
     assert page["choiceLine"] == "Knight: Glorious Entrance · Lead the Crusade (Crusade of Faith) · Lone Choice · 1 small passive", page["choiceLine"]
+    # (QUEST1; THE USER 14 Dec, "Offer them, labelled") a quest-locked passive is named with its quest, small ones too
+    assert page["questLine"] == ("Acolyte of Chayula: Chaos Damage (needs a quest: Q) · Archon of Chayula (needs a quest: Q)"
+                                 " · 1 small passive"), page["questLine"]
     a = page["against"]
     assert a["bodies"] == [None, "form"], a
     assert 'searched with ("Knight request")' in a["first"]["note"] and "Build form's request instead" in a["first"]["note"], a

@@ -728,7 +728,20 @@ def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[
     open_sockets = search.gems.open_sockets()  # (SEARCH34: each open support socket and why, a warning)
     play += search.gems.open_socket_rows(open_sockets)
     play += search.gems.dead_support_rows()  # (SEARCH70: a support worth nothing that stayed, a warning)
+    play += _quest_rows(search)  # (QUEST1: each quest-locked passive the build holds, labelled)
     return play, open_sockets
+
+
+def _quest_rows(search: "Search") -> list[dict]:
+    """(QUEST1; THE USER 14 Dec, "Offer them, labelled") the play guide's row for each passive the game hides until a
+    quest is done (builder/data/quest_nodes.py). A listing only: a failure never breaks the guide."""
+    from builder.data import quest_nodes
+
+    try:
+        passives = search.build.call("facts", fields=[]).get("passives") or []
+    except Exception:
+        return []
+    return quest_nodes.guide_rows(passives, _guide_dps(search.build))
 
 
 GUIDE_RERUN_SHARE = 0.005  # (FINALIZE7: SETTLE_NOTE_SHARE's 0.5%, the manager 12 Dec 02:48 (2))
@@ -8402,6 +8415,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     from builder.pob import tree10  # (GGG2, the manager 11 Dec 01:56: the 1.0-preview note in the PoB code too)
 
     if note := tree10.preview_note():
+        xml = codes.with_note(xml, note)
+    from builder.data import quest_nodes  # (QUEST1: a quest-locked passive is labelled in the PoB code's Notes too)
+
+    if note := quest_nodes.note(facts.get("passives") or []):
         xml = codes.with_note(xml, note)
     code = codes.encode(xml)
     groups = build.groups()
