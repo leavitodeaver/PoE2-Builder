@@ -3103,32 +3103,58 @@ def _summed(pattern: re.Pattern, texts: list[str], signed: bool = False) -> floa
     return total
 
 
+# (PBEXPORT8; PBEXPORT7's routed find, a possible UNDERCOUNT) 1.0 adds a source: the support gems Puppet Master I / II
+# ("Supports Persistent Buff Skills, granting you a chance to gain a Puppet Master stack when one of your Minions is
+# Revived while the Supported Skill is active": PUPPET_REVIVE_STAT 30 / 50, the overlay's sup_int.lua, game 27404403).
+# Revives a second = your Persistent minions Killed a second (minion_deaths: the build's own sources, capped by their
+# revival; a Killed Reviving minion comes back once a death in the steady state), each at the support's Surpassing
+# Chance; two supported buffs add their chances (MEDIUM: one roll each). No death source: 0 (never a flat rate).
+PUPPET_REVIVE_STAT = "support_puppet_master_surpassing_chance_%_to_gain_1_puppeteer_stack_when_one_of_your_minions_is_revived"
+
+
 def puppet_master_model(skills: list[Skill], texts: list[str],
-                        extra: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+                        extra: dict[str, float] | None = None, revive_chance: float = 0.0,
+                        revives: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Puppet Master: the minions' Skill Speed at the stacks the build's Commands keep up; `extra` as
-    command_uses' (MECHB114: Mad Flight's presses)."""
+    command_uses' (MECHB114: Mad Flight's presses). (PBEXPORT8, 1.0) `revive_chance` the supports' summed % a Revive,
+    `revives` (Revives a second, how): minion_deaths'."""
     chance = _summed(PUPPET_CHANCE, texts)
-    if chance <= 0:
+    if chance <= 0 and revive_chance <= 0:
         return [], []
-    uses, parts = command_uses(skills, extra)
-    label = "Puppet Master (stacks from your Commands)"
-    if uses <= 0:
-        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
-                     "basis": f"{chance:g}% Surpassing Chance a Command, but no minion here has a Command this model "
-                              "maps (djinns, Mad Flight (its Hits: mad_flight_model), Packleader, Corpse Beetle, a Companion's Command aren't mapped: "
-                              "a GAP): 0, not a flat guess"}]
+    uses, parts = command_uses(skills, extra) if chance > 0 else (0.0, [])
+    revive_rate, revive_how = (max(0.0, number(revives[0])), revives[1]) if revive_chance > 0 else (0.0, "")
+    label = "Puppet Master (stacks from your Commands)" if revive_chance <= 0 else "Puppet Master (stacks)"
+    gain = uses * chance / 100 + revive_rate * revive_chance / 100
+    if gain <= 0:
+        why = []
+        if chance > 0:
+            why.append(f"{chance:g}% Surpassing Chance a Command, but no minion here has a Command this model maps "
+                       "(djinns, Mad Flight (its Hits: mad_flight_model), Packleader, Corpse Beetle, a Companion's Command "
+                       "aren't mapped: a GAP)")
+        if revive_chance > 0:
+            why.append(f"{revive_chance:g}% a Revive (Puppet Master support, 1.0), but no minion of yours is Killed "
+                       f"({revive_how or 'no source'})")
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "basis": "; ".join(why) + ": 0, not a flat guess"}]
     most = PUPPET_STACKS + _summed(PUPPET_MAX, texts)
     duration = PUPPET_SECONDS * max(0.0, 1 + _summed(PUPPET_DURATION, texts, True) / 100)
     effect = max(0.0, 1 + _summed(PUPPET_EFFECT, texts, True) / 100)
-    stacks = min(most, uses * chance / 100 * duration)
+    stacks = min(most, gain * duration)
     speed = PUPPET_SKILL_SPEED * stacks * effect
-    basis = (f"{uses:.3f} Command uses/s ({', '.join(parts)}: each minion's cooldown over your Cooldown Recovery, a press "
-             f"going to a ready minion of the kind, R102-8, MEDIUM) x {chance:g}% Surpassing Chance x {duration:g} s a "
-             f"stack: {stacks:.2f} of {most:g} stacks held on average; x {PUPPET_SKILL_SPEED:g}% Skill Speed x "
-             f"{effect:.2f} effect = Minions have {speed:.1f}% increased Skill Speed. Not counted: the Commands' own 10% "
-             "Skill Speed and minion damage a stack, movement, presses lost while minions are fallen (labelled)")
+    sources = []
+    if uses > 0:
+        sources.append(f"{uses:.3f} Command uses/s ({', '.join(parts)}: each minion's cooldown over your Cooldown "
+                       f"Recovery, a press going to a ready minion of the kind, R102-8, MEDIUM) x {chance:g}% Surpassing "
+                       "Chance")
+    if revive_rate > 0:
+        sources.append(f"{revive_rate:.3f} Revives/s ({revive_how}) x {revive_chance:g}% (the Puppet Master support, 1.0)")
+    basis = (f"{' + '.join(sources)} = {gain:.3f} stacks/s x {duration:g} s a stack: {stacks:.2f} of {most:g} stacks "
+             f"held on average; x {PUPPET_SKILL_SPEED:g}% Skill Speed x {effect:.2f} effect = Minions have {speed:.1f}% "
+             "increased Skill Speed. Not counted: the Commands' own 10% Skill Speed and minion damage a stack, movement, "
+             "presses lost while minions are fallen (labelled)")
+    feeds = (["press your Commands on cooldown"] if uses > 0 else []) + (
+        ["let your minions be Killed and Revive (the build's death sources)"] if revive_rate > 0 else [])
     note = {"label": label, "value": round(speed, 2), "basis": basis, "confidence": "MEDIUM",
-            "play": (f"Press your Commands on cooldown to keep Puppet Master up: with it {stacks:.1f} stacks (+{speed:.1f}% "
+            "play": (f"To keep Puppet Master up, {' and '.join(feeds)}: with it {stacks:.1f} stacks (+{speed:.1f}% "
                      f"minion Skill Speed), without it 0")}
     return ([line("Minions have 1% increased Skill Speed", speed)] if speed > 0 else []), [note]
 
@@ -14094,7 +14120,16 @@ def elemental_discharge_model(element_hits: dict[str, float], spell_hits: float,
 # presets carry no add Life (MECH-D's bosses.py) and nothing publishes the adds' Pin share yet: until both exist the model
 # gives 0 with the reason, never a flat guess (CLAUDE.md). Not wired: no number moves.
 SHRAPNEL_SKILL = "Bone Shrapnel"
-SHRAPNEL_PERCENT = 25.0  # (TriggeredBoneShrapnelPlayer's constant stat)
+SHRAPNEL_PERCENT = 25.0  # (TriggeredBoneShrapnelPlayer's constant stat; 0.5)
+# (PBEXPORT8; PBEXPORT7's routed find) 1.0's files (game 27404403) dropped the stat: Stats holds no
+# support_bone_shrapnel_physical_damage_equal_to_%_monster_life any more, TriggeredBoneShrapnelPlayer keeps only its 2 m
+# radius and triggered_by_bone_shrapnel_support_% 100 (no per-level damage), while ActiveSkills' text still reads
+# "Deal Physical Area Damage based off of the maximum Life of the Pinned target slain" (checked: Stats ids holding
+# "shrapnel", every GrantedEffectStatSets / Mods user of them, the skill's .csd: radius only, in 0.5 too; the 1.0.0
+# notes name Bone Shrapnel only for costs (line 874) and a text fix (1165)). Under the 1.0 rules the percentage is
+# unknown: the model gives 0 with that reason (never 0.5's 25% as a stand-in; RESEARCH: the 1.0 % from poe2db or
+# a clip). Not wired past the reasons either way (add Life / Pin share), so no number moves.
+SHRAPNEL_PERCENT_10 = None
 
 
 def bone_shrapnel_model(kills: float, add_life: float | None, pinned: float | None, near: float | None,
@@ -14104,19 +14139,22 @@ def bone_shrapnel_model(kills: float, add_life: float | None, pinned: float | No
     `pinned`: the share of them Pinned when they die; `near`: the share within 2 m of the boss; `hit_scale`: the
     explosion's hit on the boss per point of base Physical damage."""
     label, conf = f"{SHRAPNEL_SKILL}*", "LOW"
+    percent = SHRAPNEL_PERCENT_10 if rules10.on() else SHRAPNEL_PERCENT  # (PBEXPORT8: None under 1.0)
     missing = [why for value, why in ((add_life, "the boss preset has no add Life (MECH-D's bosses.py)"),
                                       (pinned, "no Pin share on the adds is published (MECH-A)"),
-                                      (near, "how often a slain add is within 2 m of the boss isn't set (fight-decided)"))
+                                      (near, "how often a slain add is within 2 m of the boss isn't set (fight-decided)"),
+                                      (percent, "1.0's files carry no Life percentage for the explosion "
+                                                "(SHRAPNEL_PERCENT_10)"))
                if value is None]
     if kills <= 0 or missing:
         why = "; ".join(missing) if kills > 0 else "no killable adds in this fight (the boss itself dies once)"
         return 0.0, [{"label": label, "value": "0", "basis": f"{SHRAPNEL_SKILL}: {why}" + (f"; {how}" if how else ""),
                       "confidence": conf}]
-    hit = SHRAPNEL_PERCENT / 100 * max(add_life, 0.0) * max(hit_scale, 0.0)
+    hit = percent / 100 * max(add_life, 0.0) * max(hit_scale, 0.0)
     rate = kills * min(1.0, max(0.0, pinned)) * min(1.0, max(0.0, near))
     dps = rate * hit
     basis = (f"{kills:.3f} adds killed/s x {pinned:.0%} Pinned when they die x {near:.0%} within 2 m of the boss = "
-             f"{rate:.3f} explosions/s x {SHRAPNEL_PERCENT:g}% of an add's {add_life:,.0f} Life x{hit_scale:.2f} (the "
+             f"{rate:.3f} explosions/s x {percent:g}% of an add's {add_life:,.0f} Life x{hit_scale:.2f} (the "
              f"build's scaling and the boss's mitigation) = {hit:,.0f}" + (f"; {how}" if how else ""))
     play = (f"Pin the adds and kill them next to the boss (without it: 0; with it: {dps:,.0f} DPS)")
     return dps, [{"label": label, "value": f"{dps:,.0f} DPS", "basis": basis, "confidence": conf, "play": play}]
@@ -19768,6 +19806,215 @@ def herald_of_blood_model(main: Skill | None, scored: str | None, sets: list[dic
                  f"with this fight's adds {kills * blast:,.0f}; without Blood Loss on them: 0.")}]
 
 
+
+# (PBEXPORT8, the manager 16 Dec 05:13 item 2; an OVERCOUNT ~x33 with a strong bow, wrong in kind) Herald of Chayula's
+# Explosion as the MAIN skill. 1.0 makes Herald of Chayula a gem (Gems.lua SkillGemHeraldOfChayula, Tier 4: anyone can
+# socket it). Its three sets: "Buff" and Dreamer's Wrath carry base_deal_no_damage (never a set choice: gems.active_options),
+# so the Explosion set (HeraldOfChayulaExplosionPlayer) is the one a Herald main is scored on, and PoB scores it as a
+# weapon hit at the weapon's attack rate: probe POE2T29507 (1.0 overlay, Ranger 90, Herald main, boss config) Explosion
+# 2.56 DPS on a Normal Crude Bow, 84.9 on a rare one (60-110 added, 150% increased Physical), Speed 1.2 both (x33 the
+# weapon's damage). The game: the Explosion "deals 1 Chaos damage per Decay consumed" (its stat
+# skill_deal_X_chaos_damage_per_decay_consumed 1; "explosions of Chaos damage which are not based on your weapon",
+# ActiveSkills / the overlay's description), set off by an Attack Killing Blow (none on a lone boss) or Dreamer's Wrath
+# (HeraldOfChayulaActivePlayer, a pressed 0.5 s action: "Consume Decay to cause an explosion on a living target").
+# So the Explosion's DPS is the Decay the boss gets a second from the build's own sources, consumed once each
+# (preview.soul.decay_sources, the Acolyte node's Dreamer's Wrath reading in preview/new_nodes.py: WRATH_PER_DECAY 1 a
+# Decay), through the boss's Chaos resistance; PoB's set is scaled to it, held at AILMENT_FLOOR without a source (a
+# DPS line, as Herald of Blood's). Not counted: Attack / Chaos modifiers on the explosion (base only, an UNDERCOUNT, as
+# the preview's), the presses' time (few, each consuming the pool: LOW). Full DPS never counts the Herald group
+# (POE2T29506: SkillDPS holds only the attack with it ticked or not), so a Herald beside another main is untouched.
+HERALD_OF_CHAYULA = "Herald of Chayula"
+HERALD_CHAYULA_ENTRY = "model-pbexport8-herald-of-chayula-explosion"
+HERALD_CHAYULA_PER_DECAY = 1.0  # skill_deal_X_chaos_damage_per_decay_consumed (HeraldOfChayulaExplosionPlayer, 1.0)
+
+
+def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[dict], decay: float, how: str,
+                            chaos_resist: float = 0.0,
+                            forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): a Herald of Chayula main's Explosion set scaled from PoB's weapon hit to the Decay it consumes
+    (see above): `decay` the build's Decay a second on the boss (its sources x their share), `how` their words."""
+    if (main is None or main.name != HERALD_OF_CHAYULA or scored != "Explosion" or HERALD_CHAYULA_ENTRY in forbidden
+            or not rules10.on()):
+        return [], []
+    pob = set_dps_unscaled(sets).get(scored, 0.0)
+    if pob <= 0:
+        return [], []
+    real = max(number(decay), 0.0) * HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
+    factor = max(real / pob, AILMENT_FLOOR)
+    floor = real <= 0
+    mods = [raw_mod("DPS", "MORE", 100 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
+    return mods, [{
+        "label": f"{main.name}: the Explosion consumes Decay, not weapon damage*", "value": f"x{factor:.4f}",
+        "confidence": "LOW", "entry": HERALD_CHAYULA_ENTRY,
+        "basis": (f"PoB scores the Explosion as a weapon hit, nonstop: {pob:,.1f} DPS (POE2T29507: x33 from a Normal to "
+                  f"a strong bow). The game: {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay consumed, not based on the "
+                  f"weapon, set off by Dreamer's Wrath presses (0.5 s; their time not charged, LOW) or an Attack Killing "
+                  f"Blow (none on a lone boss): {how}; through the boss's {number(chaos_resist):g}% Chaos resistance: "
+                  f"{real:,.1f} DPS" + ("; no Decay source on the boss: held at 1%" if floor else "")
+                  + ". Attack / Chaos modifiers on the explosion not read (an UNDERCOUNT)"),
+        "play": (f"Herald of Chayula explodes only on Decay: put Decay on the boss (your other attacks' hits with the "
+                 f"Herald up, Contagion, Profane Ritual, Essence Drain) and press Dreamer's Wrath to consume it: with "
+                 f"this build's {real:,.0f} DPS; without Decay: 0.")}]
+
+
+# (PBEXPORT8, the manager 16 Dec 05:26 (a); an UNDERCOUNT) the Herald of Chayula GEM beside another main. 1.0 makes it a
+# socketable gem (Gems.lua SkillGemHeraldOfChayula), but its Decay a hit and its Dreamer's Wrath explosions were counted
+# only through the Acolyte's 1.0 node Herald of the Dreamer (preview/new_nodes.py, which alone filled
+# build.decay_sources) (checked: every reader of "decay" in builder/ and engine/ by meaning: per_decay_consumed,
+# decay_to_consume, decay_sources, Herald of Chayula, Dreamer's Wrath: preview new_nodes / soul, complements' Decay
+# state (a label only), models' Decay tables; PoB scores neither: POE2T29506, the Herald group adds nothing to Full DPS).
+# Same reading as the node's (one rule for both, so a build holding both is counted once: the node's wins): the gem's
+# Decay a non-Herald Attack hit (HERALD_CHAYULA_DECAY_10 at the GEM's level) x the main's attack hits on the boss, plus
+# the build's other Decay sources (preview.soul.decay_sources: Contagion, Essence Drain, Profane Ritual), each consumed
+# once by an explosion at HERALD_CHAYULA_PER_DECAY through the boss's Chaos resistance; no attack hits from the main:
+# 0 (AUDIT75 A67-120's rule: one Decay pool with Soul Extraction, which is scored only as a Spell main). Not counted:
+# the build's other attacks' hits (an UNDERCOUNT, as the node's), Attack / Chaos modifiers on the explosion (base
+# only), the Dreamer's Wrath presses' time (few, each consuming the pool: LOW). LOW.
+HERALD_CHAYULA_GEM_ENTRY = "model-pbexport8-herald-of-chayula-gem"
+
+
+# (AUDIT97 A67-338, an OVERCOUNT fixed) only NON-Herald Attack hits inflict the gem's Decay (the game:
+# skill_grants_apply_X_decay_on_hit_with_non_herald_attacks; the gem's text "Makes your non-Herald Attack Hits inflict
+# Decay"): a main skill of the Herald type is no fuel. The 1.0 overlay's Herald-typed skills (checked: SkillType.Herald
+# in game-27404403's Data/Skills, 16 Dec): Herald of Ash / Ice / Thunder / Blood / Plague / Chayula and Herald of the
+# Royal Queen, six of them Attacks; the caller reads the type from the gem data, with new_nodes' name rule ("herald" in
+# the name: the Lament Heralds) as the fallback.
+def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, float, float]], chaos_resist: float,
+                                main_name: str, node_held: bool = False,
+                                forbidden: set[str] = frozenset(), herald_main: bool = False) -> tuple[float, list[dict]]:
+    """(added DPS, notes) of a socketed Herald of Chayula beside another main (see above): `level` the gem's, `hits`
+    the main's non-Herald Attack hits a second on the boss, `other` the build's other Decay sources [(name, Decay a
+    second, share on the boss)]."""
+    if not rules10.on() or node_held or HERALD_CHAYULA_GEM_ENTRY in forbidden or main_name == HERALD_OF_CHAYULA:
+        return 0.0, []
+    label = "Herald of Chayula (gem): Dreamer's Wrath explosions on the boss's Decay*"
+    if herald_main:
+        hits = 0.0
+    own = decay_from_hits(HERALD_OF_CHAYULA, hits, level)
+    if hits <= 0 and herald_main:
+        return 0.0, [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": HERALD_CHAYULA_GEM_ENTRY,
+                      "basis": (f"{main_name} is a Herald: only non-Herald Attack hits inflict the gem's Decay (its "
+                                "stat ..._on_hit_with_non_herald_attacks), so no explosion: 0 (AUDIT97 A67-338)"),
+                      "play": ""}]
+    if hits <= 0:
+        return 0.0, [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
+                      "basis": (f"{main_name or 'the main skill'} lands no non-Herald Attack hits on the boss: no "
+                                "explosion consumes the build's Decay (AUDIT75 A67-120's rule, as the Acolyte node's): 0"),
+                      "play": ""}]
+    sources = [(HERALD_OF_CHAYULA, own, 1.0)] + [s for s in other if s[0] != HERALD_OF_CHAYULA]
+    fed = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _n, r, u in sources)
+    dps = fed * HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
+    parts = ", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources if r * u > 0) or "none"
+    return dps, [{
+        "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
+        "basis": (f"the gem at level {level}: {decay_from_hits(HERALD_OF_CHAYULA, 1.0, level):g} Decay a non-Herald "
+                  f"Attack hit x {main_name}'s {hits:.2f} hits a second on the boss; the build's Decay: {parts}; "
+                  f"{fed:,.1f} a second, each consumed once by an explosion (Dreamer's Wrath, 0.5 s presses, their "
+                  f"time not charged) at {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay (not based on the weapon) "
+                  f"through the boss's {number(chaos_resist):g}% Chaos resistance. Not counted: the build's other "
+                  "attacks' hits, Attack / Chaos modifiers on the explosion (UNDERCOUNTS). PoB counts none of it "
+                  "(POE2T29506)"),
+        "play": (f"Keep Herald of Chayula up, hit the boss with {main_name} and press Dreamer's Wrath now and then to "
+                 f"explode its Decay: with it {dps:,.0f} DPS; without the Herald 0.")}]
+
+
+# (PBEXPORT8, the manager 16 Dec 05:26 (b); an UNDERCOUNT against bosses with Energy Shield) Soulbreaker (1.0): the
+# support "Supports Skills you use yourself, causing them to Trigger a Chaos damage nova when breaking target Energy
+# Shield" (SupportSoulbreakerPlayer triggers_soulbreaker_on_breaking_enemy_energy_shield), the nova
+# (TriggeredSoulbreakerPlayer) "support_soulbreaker_%_enemy_energy_shield_dealt_as_chaos_damage" 10: 10% of the
+# target's Energy Shield as Chaos; PoB maps the stat nowhere (checked: the overlay's SkillStatMap, the vendor's
+# SkillStatMap / Modules, engine/*.lua: no reader), so it scored 0. The boss's Energy Shield is the preset's
+# (bosses.pool: EnergyShieldFromLife x the Unique rarity's +400%; 0 for Ash, the Bodach, Olroth, the Aberration), and no
+# preset regains ES in the fight (bosses' R39-9 note), so it breaks ONCE a fight: one nova (a Life bar's own ES per
+# bar is UNVERIFIED: one break, the smaller reading). That break comes from a supported skill at its share of the
+# build's damage (LOW: whichever hit lands as the ES runs out). The nova takes its damage off the pool the build must
+# clear, so the build's DPS gains x pool / (pool - nova): added = DPS x nova / (pool - nova). Chaos through the boss's
+# Chaos resistance; damage modifiers on the nova not read (base only, an UNDERCOUNT). LOW.
+SOULBREAKER = "Soulbreaker"
+SOULBREAKER_ES_SHARE = 0.10  # support_soulbreaker_%_enemy_energy_shield_dealt_as_chaos_damage 10 (1.0 overlay)
+SOULBREAKER_ENTRY = "model-pbexport8-soulbreaker"
+
+
+def soulbreaker_model(share: float, es: float, pool: float, chaos_resist: float, dps: float, how: str,
+                      forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(added DPS, notes) of Soulbreaker's one nova a fight (see above): `share` the supported skills' share of the
+    build's damage, `es` the boss's Energy Shield, `pool` the Life + ES the fight takes off, `dps` the build's."""
+    if not rules10.on() or SOULBREAKER_ENTRY in forbidden or share <= 0:
+        return 0.0, []
+    label = "Soulbreaker: a Chaos nova when the boss's Energy Shield breaks*"
+    if es <= 0 or pool <= 0 or dps <= 0:
+        return 0.0, [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": SOULBREAKER_ENTRY,
+                      "basis": f"the boss has no Energy Shield to break ({how}): no nova, 0", "play": ""}]
+    share = min(max(number(share), 0.0), 1.0)
+    nova = SOULBREAKER_ES_SHARE * es * (1 - number(chaos_resist) / 100) * share
+    nova = min(nova, 0.5 * pool)
+    added = number(dps) * nova / (pool - nova)
+    return added, [{
+        "label": label, "value": f"{added:,.1f} DPS", "confidence": "LOW", "entry": SOULBREAKER_ENTRY,
+        "basis": (f"{SOULBREAKER_ES_SHARE:.0%} of the boss's Energy Shield as Chaos when a supported skill breaks it: "
+                  f"{how}; once a fight (no preset regains ES), from a supported skill at its {share:.0%} share of the "
+                  f"damage (LOW), through the boss's {number(chaos_resist):g}% Chaos resistance: {nova:,.0f} off a "
+                  f"{pool:,.0f} pool, the build's {number(dps):,.0f} DPS x {pool / (pool - nova):.4f}. Damage "
+                  "modifiers on the nova not read (an UNDERCOUNT); a Life bar's own ES (more breaks) UNVERIFIED"),
+        "play": (f"Soulbreaker's nova fires once, when your supported skill breaks the boss's Energy Shield: with it "
+                 f"{added:,.1f} DPS over the fight; against a boss without Energy Shield 0.")}]
+
+
+# (PBEXPORT8, the manager 16 Dec 05:26 (c); an UNDERCOUNT) the Conqueror mod ConquerorsGrantsTriggerBoneShrapnelOnPin1
+# (Mods, domain 30, wands and staves: "[Trigger] Bone Shrapnel when [Pinned|Pinning] an enemy", stat
+# display_trigger_bone_shrapnel_on_pin; the only Mods row carrying it, checked: Mods.json by stat). Its skill
+# TriggeredBoneShrapnelOnPinPlayer (ActiveSkills triggered_bone_shrapnel_on_pin "Bone Shrapnel Explosion": "Deal
+# Physical Spell Area Damage when you Pin an enemy"; GrantedEffectStatSets 1077: radius 22, 100% more damage vs Unique
+# enemies, triggered_on_pin, cannot_pin; spell base Physical by level, 8-12 at 1, 376-563 at 20; no cooldown in its
+# GrantedEffectsPerLevel rows) is NOT in PoB's 1.0 overlay (checked: no skills["...OnPin..."] in Data/Skills), so PoB
+# scores nothing. Unlike the support (trigger_bone_shrapnel_explosion_on_killing_pinned_enemy: on a KILL, none on a lone
+# boss), the mod fires on each Pin, which the boss takes (conditionEnemyPinned). Rate: the build's own Pins of the boss a
+# second, every source (models.buildup_rate(stats, "Pin")); none: 0. The mod names no level: the highest whose
+# ActorLevel the character's level reaches (18 at 90; LOW, UNVERIFIED, the level-20 row said). Each hit is its base
+# Physical x2 vs a Unique through the boss's Physical reduction; Spell / Physical / Area modifiers and crit (13% base)
+# not read (base only, an UNDERCOUNT). LOW.
+SHRAPNEL_PIN_LINE = re.compile(r"^trigger bone shrapnel when pinning an enemy$", re.I)
+SHRAPNEL_PIN_ENTRY = "model-pbexport8-bone-shrapnel-on-pin"
+SHRAPNEL_PIN_UNIQUE_MORE = 1.0  # active_skill_damage_+%_final_vs_unique_enemies 100
+SHRAPNEL_PIN_LEVELS = (  # (gem level 1-40: ActorLevel, base min, base max), GrantedEffectStatSetsPerLevel StatSet 1077
+    (1.0, 8, 12), (3.5, 11, 17), (6.8, 16, 25), (10.3, 22, 33), (14.1, 29, 43), (18.1, 36, 54), (22.3, 45, 67),
+    (26.7, 55, 82), (31.4, 66, 99), (36.3, 79, 118), (41.4, 94, 141), (46.8, 111, 166), (52.3, 130, 195),
+    (58.1, 152, 228), (64.2, 178, 266), (70.4, 207, 310), (76.9, 241, 361), (83.6, 279, 419), (90.5, 324, 486),
+    (97.7, 376, 563))
+
+
+def shrapnel_pin_level(char_level: float) -> int:
+    """The Bone Shrapnel on Pin skill's level for a character level (see above; unknown: 20)."""
+    if number(char_level) <= 0:
+        return 20
+    return max([i + 1 for i, row in enumerate(SHRAPNEL_PIN_LEVELS) if row[0] <= number(char_level)] or [1])
+
+
+def bone_shrapnel_on_pin_model(texts: Iterable[str], pins: float, char_level: float, phys_reduction: float,
+                               forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(added DPS, notes) of the Conqueror mod's Bone Shrapnel on Pin (see above): `pins` the build's Pins of the boss a
+    second, `phys_reduction` the boss's Physical damage reduction %."""
+    if not rules10.on() or SHRAPNEL_PIN_ENTRY in forbidden or not any(
+            SHRAPNEL_PIN_LINE.match(str(x).strip()) for x in texts):
+        return 0.0, []
+    label = "Bone Shrapnel on Pin (the Conqueror mod): an explosion each time you Pin the boss*"
+    level = shrapnel_pin_level(char_level)
+    _actor, low, high = SHRAPNEL_PIN_LEVELS[level - 1]
+    hit = (low + high) / 2 * (1 + SHRAPNEL_PIN_UNIQUE_MORE) * (1 - number(phys_reduction) / 100)
+    pins = max(number(pins), 0.0)
+    dps = pins * hit
+    at20 = (376 + 563) / 2 * (1 + SHRAPNEL_PIN_UNIQUE_MORE) * (1 - number(phys_reduction) / 100)
+    return dps, [{
+        "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": SHRAPNEL_PIN_ENTRY,
+        "basis": (f"the build's Pins of the boss: {pins:.3f} a second (every source's buildup)" if pins > 0 else
+                  "the build doesn't Pin the boss: no explosion, 0")
+                 + (f"; each {low:g}-{high:g} Physical (level {level}, the highest the character's level reaches: "
+                    f"LOW, UNVERIFIED; the level-20 row {at20:,.0f} a hit) x2 vs a Unique, through the boss's "
+                    f"{number(phys_reduction):g}% Physical reduction = {hit:,.0f}. PoB doesn't know the skill. Spell / "
+                    "Physical / Area modifiers and crit not read (an UNDERCOUNT)"),
+        "play": (f"Pin the boss: each Pin sets off Bone Shrapnel (with this build's Pins {dps:,.0f} DPS; without Pin "
+                 f"0)." if dps > 0 else "")}]
+
 # Herald of Thunder's bolts (GEM23; an UNDERCOUNT: probe POE2T3534, PoB scores its Bolt set Speed 0, TotalDPS 0, and a
 # Lightning Arrow build's FullDPS is 63.24 with or without it). The game (26650308): ActiveSkills herald_of_thunder
 # "While active, killing [Shock|Shocked] enemies with a non-[Herald] [Attack] [Hit] will cause subsequent [Attack]
@@ -20862,6 +21109,15 @@ def lingering_chance(build) -> tuple[float, str]:
 #   most one a boss use; the share of those dodged uses that land on the copy's spot DODGED_ON_COPY is UNVERIFIED
 #   (labelled; the boss may track you instead): rows 0 (none reach it), 1 (every dodged use does) and the
 #   draws-attacks reading. Logged for Tuesday's auditor.
+# (PBEXPORT8, RESEARCH114 Q2, 16 Dec) the 1.0.0 notes confirm the Shade reading ("The illusion created by the Void
+#   Illusion skill ... is now a Shade"; ActiveSkills void_illusion "Shades created this way have 1 Life"). For Lingering
+#   Illusion and 0.5's Void Illusion the copy is MEANT to be hit (0.2.0b Hotfix 3 "Fixed a bug where Enemies were
+#   unable to hit Lingering Illusions"; the client's targetable = false above predates or contradicts it: both written
+#   down), but no source says enemies PREFER it (checked: KeywordPopups Shade / Taunt, the skill's stat sets, the
+#   0.1-1.0 notes, poe2db / web search 16 Dec: UNSETTLED). DODGED_ON_COPY is therefore a GAME-DECIDED flat rate, LOW
+#   (the no-flat-rates rule's last resort; the manager asks THE USER for one look in a boss fight). Its copy has 1% of
+#   your max Life (0.4.0), so it absorbs ONE hit: copies_destroyed counts at most one destruction a copy (and a boss
+#   use), never a share of every dodged use.
 DODGED_ON_COPY = 0.5
 DODGED_ON_COPY_ROWS = (0.0, 1.0)
 
@@ -20916,7 +21172,8 @@ def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
     return copies * per, (
         f"copies from the build's rolls, {roll_how}; the copy draws no attacks (no taunt or Shade in its game data; "
         f"poe2db unchecked), so only the boss use a dodging roll dodged reaches it ({where}: a use every {use:.2f} s; "
-        f"{DODGED_ON_COPY:.0%} of those land on it, UNVERIFIED): {copies:.3f} copies a second x "
+        f"{DODGED_ON_COPY:.0%} of those land on it, a game-decided rate, LOW: no source says enemies prefer the copy, "
+        f"RESEARCH114; one hit destroys it, 1% Life, so at most one a copy): {copies:.3f} copies a second x "
         f"{per:g} Power Charge Remnants ({chance[1]}) (THE USER's 13 Dec ruling, 'from the build'); rows: none "
         f"land on it {rows[0]:.3f}/s, every dodged use does {rows[1]:.3f}/s, every boss use while it stands "
         f"({LINGERING_COPY_SECONDS:g} s) {drawn:.3f}/s, no rolls 0"
@@ -20964,7 +21221,8 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
              + (f"a Shade draws the boss's uses (KeywordPopups Shade), so a boss use while it stands ({where}: a use "
                 f"every {use_every:.2f} s, {hit:.0%} of copies, at most one a use; LOW)" if draws else
                 f"it draws no attacks (0.5's copy), so only the use a dodging roll dodged ({where}: a use every "
-                f"{use_every:.2f} s; {DODGED_ON_COPY:.0%} of those land on it, UNVERIFIED)")
+                f"{use_every:.2f} s; {DODGED_ON_COPY:.0%} of those land on it, a game-decided rate, LOW, at most one a "
+                f"copy)")
              + ", THE USER's 13 Dec ruling 'from the build'; " + (f"rolling on purpose every {every:g} s" if busy > 0 else rolls)
              + f": {dps / blast:.3f} explosions a second at {blast:,.1f} each")
     if dps <= 0:
@@ -38494,7 +38752,8 @@ LL_LIMIT = ("base_number_of_living_lightning_allowed", 5.0)
 # is the level-1 row's 0.2 s, MEDIUM. No other player skill PoB scores has a level-1-only cooldown or limit (checked,
 # MECHB43: game 26650308 GrantedEffectsPerLevel, every field of every effect, level 1 against level 20 (or its top level):
 # only this one and a monster's, MDExpeditionHermitSpiderFireball; GrantedEffectStatSetsPerLevel, every additional,
-# float, implicit stat and flag, crit and multiplier: Soulbreaker's 11% crit (no PoB skill data: PoB scores it 0), Demon
+# float, implicit stat and flag, crit and multiplier: Soulbreaker's 11% crit (no PoB skill data in 0.5; 1.0's overlay has TriggeredSoulbreakerPlayer, whose one damage stat,
+# support_soulbreaker_%_enemy_energy_shield_dealt_as_chaos_damage 10, PoB maps nowhere: now soulbreaker_model's, PBEXPORT8), Demon
 # Magus's triggered_by_meta_minion flag and the unused "[DNT-UNUSED] Shadow Thief Slash" (neither in PoB), the curses' and
 # Thunderstorm's target-level caps (rising per level, none from 18: MECH33's and GEM15's notes); PoB's Data/Skills: MECHB42's
 # SingleLevelSkill scan, the same one. Second source: poe2db Living_Lightning_II "Cooldown Time: 0.20 s (8 Times)" and
@@ -53833,6 +54092,44 @@ CATALYSING_MORE_10 = 25.0  # (provisional lower bound: 1.0.0 line 1203's level-1
 # (GAP6, AUDIT83 A80-35 D5: an OVERCOUNT x1.25 over PoB's 1.0 data) Both stand-ins above are for PoB's 0.5 data only:
 # the overlay's TriggeredCatalysingDischargePlayer already holds 1.0's damage (baseEffectiveness 2.8 / growth 0.0096, 0.5:
 # 2.1 / 0.0089) and its 0.5 s cooldown, so they follow pob_data_05() (the cooldown is then PoB's own).
+# (PBEXPORT8, an UNDERCOUNT x1.3-1.43 fixed: PBEXPORT7's find, AUDIT96) "Already holds" was true of the overlay's sets
+# 2-4 ("Fire" / "Lightning" / "Cold"), not of set 1, which PoB scores and onto which the bridge wrote 0.5's table: the
+# bridge (installDerived) now copies sets 2-4's per-level damage onto set 1 where they exist (gem 20: Fire 298-446,
+# Lightning 37-707, Cold 250-375; POE2T29502: set 1 read 581 average beside sets 2-4's 217 / 223 / 191).
+# CATALYSING_KIND_10 (1.0; POE2T29502): 1.0 grants the supported group TWO Discharges, the spell one
+# (TriggeredCatalysingDischargePlayer, sup_int.lua) and an Attack one (TriggeredCatalysingDischargeAttackPlayer,
+# act_int.lua: the same per-level values as main_hand_weapon_<element> damage, so Attack modifiers scale it, not Spell
+# ones: x0.75 of the spell's for the same bare Monk). Their names are one ("Catalysing Discharge (<<support_context_
+# spell / attack>>)"), so the rate reaches both; which fires follows the supported skill (the names' support_context:
+# a supported Attack fires the Attack one, a Spell the spell one, MEDIUM: no text says so beyond the names). The other
+# takes Damage MORE -100 limited by PoB's ModFlag to its kind (catalysing_discharge_model's `kind`). The 1.0 overlay's
+# InteractsWithElementalGround skills are nine (checked: skillTypes in game-27404403's Data/Skills, 16 Dec; AUDIT97
+# A67-324 counted eight, without Perfect Squall): six Attacks (Twister, Whirling Slash, Whirlwind Lance, Cyclone, Arctic
+# Cyclone, Perfect Squall) and three Triggerable spells (Eye of Winter, Gale, Tornado). Exactly one Discharge counts a
+# group (catalysing_kind): the supported skills' one kind; with both kinds or neither, ONE is kept, labelled.
+CATALYSING_KIND_10 = True
+
+
+def catalysing_kind(supported: list, main=None) -> tuple[str, str]:
+    """(AUDIT97 A67-324) (the Discharge kind that counts for a group, why) from its supported skills (triggered ones
+    too): one kind present -> that kind; both -> the main skill's kind if it is in the group, else the first
+    non-triggered supported skill's (else the first's); none -> Spell (the support's own Discharge). Never None: the
+    other copy always counts 0, so both never fire."""
+    def kind_of(s):
+        return "Attack" if getattr(s, "attack", False) else "Spell" if getattr(s, "spell", False) else None
+    kinds = {k for k in map(kind_of, supported) if k}
+    if len(kinds) == 1:
+        k = next(iter(kinds))
+        return k, f"the supported skill is an {k}"
+    if not kinds:
+        return "Spell", "no supported skill reads as an Attack or a Spell: the spell Discharge kept, labelled (LOW)"
+    pick = next((s for s in supported if main is not None and s.name == getattr(main, "name", None)
+                 and s.group == getattr(main, "group", None)), None) or next(
+        (s for s in supported if not getattr(s, "triggered", False) and kind_of(s)), None) or next(
+        s for s in supported if kind_of(s))
+    k = kind_of(pick)
+    return k, (f"the group supports both an Attack and a Spell: one Discharge a use, so only the {k} one counts, as "
+               f"{getattr(pick, 'name', 'its skill')} uses it (a mixed group's split UNVERIFIED, LOW)")
 # element: (PoB damage name for the weighting MORE, the set's spell crit chance %, the ground's name)
 CATALYSING_ELEMENTS_DATA = {"Fire": ("FireDamage", 6.0, "Ignited Ground"),
                             "Lightning": ("LightningDamage", 9.0, "Shocked Ground"),
@@ -53841,14 +54138,18 @@ CATALYSING_ELEMENTS_DATA = {"Fire": ("FireDamage", 6.0, "Ignited Ground"),
 
 def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tuple[float, str]],
                                cooldown: float = CATALYSING_COOLDOWN, group: int | None = None,
-                               forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                               forbidden: set[str] = frozenset(), kind: str | None = None,
+                               kind_how: str = "") -> tuple[list[dict], list[dict]]:
     """(mods, notes): Catalysing Discharge's rate and element mix for one supported group (see above). `uses` the
     supported skill's uses a second (how `uses_how`); `grounds` {element: (share of the fight the boss is on your own
     ground of it, how)}; `cooldown` PoB's (with recovery). Always gives a rate (0 where nothing boosts it): with the
-    bridge's damage PoB would otherwise count it at its own speed."""
+    bridge's damage PoB would otherwise count it at its own speed. `kind` (1.0: CATALYSING_KIND_10's note) "Attack" or
+    "Spell": the group holds both of 1.0's Discharges, and only that one fires (the other's damage is taken out)."""
     if CATALYSING_ENTRY in forbidden:
         return in_group(trigger_rate(CATALYSING_DISCHARGE, 0.0) + [raw_mod("Damage", "MORE", -100.0, CATALYSING_DISCHARGE)],
                         group, {CATALYSING_DISCHARGE}), []
+    other = {"Attack": "Spell", "Spell": "Attack"}.get(kind or "")
+    kind_mods = ([raw_mod("Damage", "MORE", -100.0, CATALYSING_DISCHARGE, mod_flags=[other])] if other else [])
     cooldown = cooldown if cooldown and cooldown > 0 else CATALYSING_COOLDOWN
     shares = {e: max(0.0, min(1.0, number((grounds.get(e) or (0.0, ""))[0]))) for e in CATALYSING_ELEMENTS_DATA}
     total = sum(shares.values())
@@ -53883,11 +54184,13 @@ def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tu
                       f"game files): {rate:.3f} a second; element mix {mix} (each element's own base damage from the "
                       "game files, scaled by the build; which element fires when two grounds boost one use: "
                       "UNVERIFIED). PoB gave it no damage (0 before: an UNDERCOUNT)"
-                      + ("" if total > 0 else "; no own Elemental Ground at the boss: 0 (never a flat rate)")),
+                      + ("" if total > 0 else "; no own Elemental Ground at the boss: 0 (never a flat rate)")
+                      + (f"; 1.0: {kind_how or f'the supported skill is an {kind}'}, so the {kind} Discharge "
+                         f"fires and the {other} one counts 0 (CATALYSING_KIND_10)" if other else "")),
             "play": ("Cast the supported skill into your own Ignited, Shocked or Chilled Ground at the boss: each boost "
                      f"Triggers a Discharge of that element (without the ground 0; with this build's: {rate:.2f} a "
                      "second)")}
-    return in_group(mods, group, {CATALYSING_DISCHARGE}), [note]
+    return in_group(mods + kind_mods, group, {CATALYSING_DISCHARGE}), [note]
 
 
 # (GEM51; the manager 27 Nov 10:42; a small UNDERCOUNT, only with Lucky Lightning) Esh's Prowess (SupportEshsProwess, a
@@ -58428,6 +58731,74 @@ def haemocrystals_model(hits: float, duration: float, bleed_dps: float, boss_rad
                   "play": (f"Bleed the boss with another skill and hit it with the Haemocrystals skill: each hit Consumes "
                            f"the Bleeding into {HAEMO_PER_CONSUME:g} crystals around it. Without another Bleed +0; with "
                            f"this build's +{dps:,.1f} DPS (all crystals on the boss: +{every:,.1f})")}]
+
+
+# 1.0 (PBEXPORT8; PBEXPORT7's routed find; 1.0.0 line 1261: "No longer causes Supported Skills to consume Bleeding, and
+# Triggers the Skill which creates the crystals when hitting a bleeding enemy instead"). The 1.0 files (game 27404403):
+# SupportHaemocrystalsPlayer trigger_haemocrystals_on_hit_vs_bleeding_enemy (consume_bleed_to_create_X_haemocrystals and
+# the 20-crystal support cap gone); TriggeredHaemocrystalsPlayer: Cooldown 0.5 s, 1 stored use (GrantedEffectsPerLevel),
+# base_number_of_projectiles 4 (Fragments), active_skill_base_area_of_effect_radius 20 (2 m; 0.5: 1 m),
+# base_skill_detonation_time 1500, skill_fragment_min / max_firing_distance 2 / 25 (0.2-2.5 m),
+# active_skill_global_maximum_fragments_limit 20, support_haemocrystals_physical_damage_equal_to_%_of_remaining_bleed_
+# damage 8 (unchanged). So: triggers a second = the supported hits on the Bleeding boss through the 0.5 s Cooldown
+# (cooldown_trigger_rate; the build's Cooldown Recovery not read: lower), 4 Fragments each, those landing within 2 m x
+# your Area + the boss's radius of it inside the 2.5 m throw (uniform by area, as 0.5's), each 8% of the Bleed's
+# REMAINING damage. Nothing Consumes the Bleed now, so the remaining at a trigger is that of a Bleed another skill keeps
+# re-applying: HAEMO_REMAINING_SHARE_10 of its duration (half: a Bleed's age taken uniform over its duration, MEDIUM-LOW,
+# RE-CHECK at 1.0: r10/recheck/PBEXPORT8.md); a row gives the fresh-Bleed reading (the whole duration). The 20-Fragment
+# limit binds only past 13 triggers a second (x 4 x 1.5 s): not at the 0.5 s Cooldown. The 0.5 model above stays for
+# POE2_RULES=0.5.
+HAEMO_COOLDOWN_10 = 0.5
+HAEMO_PER_TRIGGER_10 = 4.0
+HAEMO_EXPLOSION_RADIUS_10 = 2.0
+HAEMO_SCATTER_RADIUS_10 = 2.5
+HAEMO_REMAINING_SHARE_10 = 0.5
+
+
+def haemocrystals_model_10(hits: float, duration: float, bleed_dps: float, boss_radius: float,
+                           forbidden: set[str] = frozenset(), *, scale: float = 1.0, area_inc: float = 0.0,
+                           area_more: float = 0.0, armour: float = 0.0, scale_how: str = "",
+                           cooldown_recovery: float = 1.0) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for 1.0's Haemocrystals (the note above); the arguments as haemocrystals_model's."""
+    if HAEMO_ENTRY in forbidden:
+        return 0.0, []
+    label = f"{HAEMOCRYSTALS}: crystals Triggered by hitting the Bleeding boss*"
+    if hits <= 0 or bleed_dps <= 0 or duration <= 0:
+        return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM", "entry": HAEMO_ENTRY,
+                      "basis": "1.0: the crystals Trigger on hitting a Bleeding enemy, and the supported skill can't "
+                               "Bleed it itself: another skill's Bleeding is needed (none counted here) and a hit"}]
+    cooldown = HAEMO_COOLDOWN_10 / max(cooldown_recovery, 1e-9)
+    triggers = cooldown_trigger_rate(hits, 1.0, cooldown)
+    area = max(1 + area_inc / 100, 0.0) * max(1 + area_more / 100, 0.0)
+    radius = HAEMO_EXPLOSION_RADIUS_10 * math.sqrt(area)
+    reach = min(1.0, ((radius + max(boss_radius, 0.0)) / HAEMO_SCATTER_RADIUS_10) ** 2)
+
+    def each_after_armour(raw: float) -> float:
+        cut = min(armour / (armour + 10 * raw), HAEMO_ARMOUR_CAP) if armour > 0 and raw > 0 else 0.0
+        return raw * (1 - cut)
+
+    remaining = duration * HAEMO_REMAINING_SHARE_10
+    raw = HAEMO_PCT / 100 * bleed_dps * remaining * max(scale, 0.0)
+    each = each_after_armour(raw)
+    dps = triggers * HAEMO_PER_TRIGGER_10 * reach * each
+    fresh = triggers * HAEMO_PER_TRIGGER_10 * reach * each_after_armour(HAEMO_PCT / 100 * bleed_dps * duration
+                                                                         * max(scale, 0.0))
+    unarmoured = triggers * HAEMO_PER_TRIGGER_10 * reach * raw
+    basis = (f"1.0: {triggers:.2f} Triggers a second ({hits:.2f} supported hits a second on the Bleeding boss, at most one "
+             f"per {cooldown:.2f} s Cooldown) x {HAEMO_PER_TRIGGER_10:g} Fragments x {reach:.0%} landing within reach of "
+             f"the boss ({radius:.2f} m: the {HAEMO_EXPLOSION_RADIUS_10:g} m radius x your Area of Effect, + its "
+             f"{boss_radius:.1f} m, inside the {HAEMO_SCATTER_RADIUS_10:g} m throw) x {HAEMO_PCT:g}% of the Bleed's "
+             f"remaining damage ({bleed_dps:,.0f} a second x {remaining:.2f} s: half its {duration:.2f} s, the Bleed "
+             f"kept up by another skill and its age taken uniform, MEDIUM-LOW, RE-CHECK) x{scale:.2f} from your "
+             f"modifiers ({scale_how or 'none read'}), less the boss's {armour:,.0f} Armour = {each:,.0f} each. Rows: a "
+             f"fresh Bleed at every Trigger (its whole duration) +{fresh:,.1f} DPS; without the boss's Armour "
+             f"+{unarmoured:,.1f}. Not counted: Aggravated Bleeding's +2; the build's Cooldown Recovery on the 0.5 s "
+             "(lower)")
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": HAEMO_ENTRY,
+                  "basis": basis,
+                  "play": (f"Bleed the boss with another skill and hit it with the Haemocrystals skill: a hit on the "
+                           f"Bleeding boss Triggers {HAEMO_PER_TRIGGER_10:g} crystals, once per {cooldown:.2f} s. "
+                           f"Without another Bleed +0; with this build's +{dps:,.1f} DPS")}]
 
 
 # A charge of ONE of several kinds (COV74; found re-reading COV12's uniques-charge-on-kill by meaning: an OVERCOUNT).

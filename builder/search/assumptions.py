@@ -6286,6 +6286,75 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
     return total, notes
 
 
+
+def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
+                          forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(PBEXPORT8; added DPS, notes) for a socketed Herald of Chayula beside another main
+    (models.herald_of_chayula_gem_model): the gem's level, the main's attack hits on the boss (main_time_share), the
+    build's other Decay sources (preview.soul.decay_sources), the boss's Chaos resistance; none while the Acolyte's
+    Herald of the Dreamer node is held (preview/new_nodes.py counts it)."""
+    if not rules10.on() or main is None or main.name == models.HERALD_OF_CHAYULA:
+        return 0.0, []
+    group = next((g for g in build.groups() if g["enabled"] and not g.get("fromItem")
+                  and any(x["name"] == models.HERALD_OF_CHAYULA and not x.get("support") and x.get("enabled", True)
+                          for x in g.get("gems") or [])), None)
+    if group is None:
+        return 0.0, []
+    level = int(next(models.number(x.get("level")) for x in group["gems"] if x["name"] == models.HERALD_OF_CHAYULA)) or 20
+    node = False
+    try:
+        from builder.preview import new_nodes
+        asc, _held = new_nodes._facts(build)
+        node = "Herald of the Dreamer" in set(new_nodes.taken(build, asc))
+    except Exception:  # noqa: BLE001 (no facts: not held)
+        node = False
+    if main.attack:
+        got = build.call("stats", fields=["Speed", "HitChance"])
+        hits = models.number(got.get("Speed")) * models.hit_fraction(got) * main_time_share(build, main)
+    else:
+        hits = 0.0
+    try:
+        from builder.preview.soul import decay_sources
+        other, _how = decay_sources(build)
+    except Exception:  # noqa: BLE001
+        other = []
+    resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
+    ctx = getattr(build, "ctx", None)
+    gem = (getattr(ctx, "all_gems", None) or {}).get(main.name) or (getattr(ctx, "gems", None) or {}).get(main.name) or {}
+    herald_main = "Herald" in (gem.get("skillTypes") or ()) or "herald" in main.name.lower()  # (AUDIT97 A67-338)
+    return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main)
+
+
+def soulbreaker(build: Build, main: models.Skill | None, stats: dict,
+                forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(PBEXPORT8; added DPS, notes) for Soulbreaker (models.soulbreaker_model): the share of the build's damage from
+    groups it supports (Full DPS rows by the groups' skill names; the main group alone outside Full DPS), the boss
+    preset's Energy Shield and pool (bosses.pool, conditions.boss_pool), its Chaos resistance."""
+    if not rules10.on() or main is None:
+        return 0.0, []
+    supported = [g for g in build.groups() if g["enabled"] and any(
+        x["name"] == models.SOULBREAKER and x.get("support") and x.get("enabled", True) for x in g.get("gems") or [])]
+    if not supported:
+        return 0.0, []
+    from builder.search import bosses
+    from builder.search import conditions as conditions_mod
+    got = build.call("stats", fields=["CombinedDPS", "FullDPS", "SkillDPS"])
+    full = models.number(got.get("FullDPS"))
+    main_group = (build.main_group() or {}).get("index")
+    if getattr(build.objective, "full", False) and full > 0:
+        names = {s["name"] for g in supported for s in g.get("skills") or []}
+        share = sum(models.number(e.get("dps")) * (e.get("count") or 1) for e in got.get("SkillDPS") or []
+                    if e.get("name") in names) / full
+        dps = full
+    else:
+        share = 1.0 if any(g["index"] == main_group for g in supported) else 0.0
+        dps = models.number(got.get("CombinedDPS"))
+    name = bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}).name
+    _life, es, how = bosses.pool(name)
+    pool = conditions_mod.boss_pool(name)
+    resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
+    return models.soulbreaker_model(share, es, pool, resist, dps, how, forbidden)
+
 def herald_of_thunder(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Herald of Thunder's bolts (GEM23's models.herald_of_thunder_model): the Herald in an enabled
     group (its Bolt set's AverageDamage from setRates, its storm hits from the gem's level stats), the main skill's
@@ -6349,7 +6418,8 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
     if hc_config.get("conditionEnemyArmourBroken"):
         hc_broken = models.number(hc_config.get("multiplierArmourBreak"))
         hc_armour = max(hc_armour - hc_broken, 0.0) if hc_broken >= 1 else 0.0
-    return models.haemocrystals_model(
+    # (PBEXPORT8, 1.0.0 line 1261: Triggered on hitting a Bleeding enemy, no Consume; models.haemocrystals_model_10)
+    return (models.haemocrystals_model_10 if rules10.on() else models.haemocrystals_model)(
         hits, duration, bleed, bosses.hit_radius(stats)[0], forbidden, scale=hc_scale,
         area_inc=models.number(got.get("ModSum:INC:AreaOfEffect")) + r10_models10.fragment_area_inc(models.HAEMOCRYSTALS,
                                                                                                    hc_frag), area_more=models.number(got.get("ModSum:MORE:AreaOfEffect")),
@@ -13256,6 +13326,21 @@ class Assumptions:
             hb_mods, hb_notes = models.herald_of_blood_model(main, main.stat_set, sets, kills, kills_how, forbidden)
             hand_mods, hand_notes = hand_mods + hb_mods, hand_notes + hb_notes
             hit_cut(build, hb_mods, main.name)  # (GEM33: an explosion a kill)
+        if main is not None and group and main.name == models.HERALD_OF_CHAYULA and rules10.on():  # (PBEXPORT8)
+            from builder.preview.soul import decay_sources as hc_decay_sources
+
+            sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            try:
+                hc_sources, hc_how = hc_decay_sources(build)
+            except Exception:  # noqa: BLE001 (no source read: none, said)
+                hc_sources, hc_how = [], ["the build's Decay sources couldn't be read"]
+            hc_decay = sum(models.number(r) * min(max(models.number(u), 0.0), 1.0) for _n, r, u in hc_sources)
+            hc_resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
+            hc_mods, hc_notes = models.herald_of_chayula_model(
+                main, main.stat_set, sets, hc_decay, "; ".join(hc_how) or "no Decay source in the build", hc_resist,
+                forbidden)
+            hand_mods, hand_notes = hand_mods + hc_mods, hand_notes + hc_notes
+            hit_cut(build, hc_mods, main.name)
         mix = next((n for n in hand_notes if n.get("set_shares")), None) if main is not None and group else None
         if mix is not None:  # (GEM22: one Ignite / Bleed counts, the strongest, at its own set's uptime)
             got = build.call("stats", fields=["IgniteDPS", "BleedDPS", "Speed"])
@@ -13509,6 +13594,18 @@ class Assumptions:
         for note in discharge_notes:  # (PBEXPORT7, F40: PoB's ungated 1.0 entry, MECHB45's tally)
             self.cut_entries(note.pop("entry_cut", None) or {})
         thunder, thunder_notes = herald_of_thunder(build, main)  # (GEM23: its bolts after Shocked kills)
+        chayula, chayula_notes = herald_of_chayula_gem(build, main, stats, forbidden)  # (PBEXPORT8: the GEM's explosions)
+        soul_nova, soul_notes = soulbreaker(build, main, stats, forbidden)  # (PBEXPORT8: the ES-break nova)
+        pin_boom, pin_notes = models.bone_shrapnel_on_pin_model(  # (PBEXPORT8: the Conqueror mod, each Pin)
+            [e["text"] for e in source_lines], models.buildup_rate(stats, "Pin"),
+            models.number(getattr(getattr(build, "ctx", None), "level", 0)),
+            models.number((build.call("getConfig")["input"] or {}).get("enemyPhysicalReduction")), forbidden)
+        hand_mods += [models.added_input("BoneShrapnelOnPin", pin_boom)] if pin_boom > 0 else []
+        hand_notes += pin_notes
+        hand_mods += [models.added_input("Soulbreaker", soul_nova)] if soul_nova > 0 else []
+        hand_notes += soul_notes
+        hand_mods += [models.added_input("HeraldOfChayulaGem", chayula)] if chayula > 0 else []
+        hand_notes += chayula_notes
         mech149_zero(models.HERALD_OF_THUNDER, thunder, thunder_notes)  # (R10 MECH149)
         hand_mods += [models.added_input("HeraldOfThunder", thunder)] if thunder > 0 else []
         hand_notes += thunder_notes
@@ -13643,8 +13740,14 @@ class Assumptions:
         hand_notes += spirit_notes
         for note in spirit_notes:  # (PoB's own one-spirit entry, where its group is in Full DPS, out)
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        puppet_revive = 0.0  # (PBEXPORT8, 1.0: the Puppet Master support's chance a Revive, models.PUPPET_REVIVE_STAT)
+        if any(name.startswith("Puppet Master") for names in supports.values() for name in names):
+            puppet_revive = sum(models.number((r.get("supportStats") or {}).get(models.PUPPET_REVIVE_STAT)) for r in (
+                build.call("activeSkills", supportStats=[models.PUPPET_REVIVE_STAT]) or {}).get("skills") or [])
         puppet_mods, puppet_notes = models.puppet_master_model(found, [e["text"] for e in source_lines],  # (MECHB30)
-                                                               command_extras(build))  # (MECHB114: Mad Flight)
+                                                               command_extras(build),  # (MECHB114: Mad Flight)
+                                                               puppet_revive, models.minion_deaths(found, main, stats)
+                                                               if puppet_revive > 0 else (0.0, ""))
         hand_mods, hand_notes = hand_mods + puppet_mods, hand_notes + puppet_notes
         # (MECHB39: the Genesis Tree belt's Minion Damage per different Command used in the past 15 s)
         command_mods, command_notes = models.different_commands_model(found, [e["text"] for e in source_lines],
@@ -22346,7 +22449,20 @@ class Assumptions:
         uses = {index: (rate, how) for index, rate, how in rows}
         mods, notes, live = [], [], set()
         copies = [s for s in found if s.name == models.CATALYSING_DISCHARGE and s.group is not None]
-        for skill in copies:
+        # (PBEXPORT8, models.CATALYSING_KIND_10) 1.0 grants a group TWO Discharges (spell and Attack) under one name: one
+        # model call per GROUP (two calls for one group gave it two rates and two notes), group-tagged only where two
+        # or more groups hold one (POE2T9813's Full DPS rule below), and the kind that fires is the supported skill's
+        groups = list(dict.fromkeys(s.group for s in copies))
+        by_group = {g: next(s for s in copies if s.group == g) for g in groups}
+        for g in groups:
+            skill = by_group[g]
+            kinds = {("Attack" if s.attack else "Spell" if s.spell else None) for s in copies if s.group == g}
+            # (AUDIT97 A67-324, an OVERCOUNT ~x1.75 when kind stayed None: both Discharges fired) the kind comes from
+            # EVERY supported skill, triggered ones too (Eye of Winter / Gale / Tornado are Triggerable spells), and
+            # never both: a group of both kinds, or of neither, keeps ONE, labelled (models.catalysing_kind)
+            supported = [s for s in found if s.group == g and s.name != models.CATALYSING_DISCHARGE]
+            kind, kind_how = (models.catalysing_kind(supported, main) if models.CATALYSING_KIND_10
+                              and {"Attack", "Spell"} <= kinds else (None, ""))
             rate, how = uses.get(skill.group, (0.0, "the supported skill isn't used"))
             cooldown = ((models.CATALYSING_COOLDOWN_10 if rules10.on() and models.pob_data_05()  # (R10 MECHBC1, 1.0.0
                          # line 1203: 0.5 s; GAP6 D5: over PoB's 1.0 data its own level data holds the 0.5 s)
@@ -22355,8 +22471,9 @@ class Assumptions:
             # (POE2T9813: a group-tagged SkillData (models.in_group) never reached PoB's Full DPS pass: the Discharge's
             # hit dropped out of Full DPS (146.08 against 209.74 name-wide). So the mods go name-wide for one copy; only
             # two or more copies, each with its own rate, are tagged by group)
-            group = skill.group if len(copies) > 1 else None
-            c_mods, c_notes = models.catalysing_discharge_model(rate, how, grounds, cooldown, group, forbidden)
+            group = skill.group if len(groups) > 1 else None
+            c_mods, c_notes = models.catalysing_discharge_model(rate, how, grounds, cooldown, group, forbidden, kind=kind,
+                                                                kind_how=kind_how)
             mods, notes = mods + c_mods, notes + c_notes
             if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in c_mods):
                 live.add(skill.group)
