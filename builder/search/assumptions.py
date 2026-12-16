@@ -36,6 +36,7 @@ from builder.search import conditions as conditions_mod, fight_ramp, flasks as f
 from builder.search import r10_mechb3
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
+from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
@@ -12633,6 +12634,12 @@ class Assumptions:
                 models.explosive_spear_fuse(jw16_spear_support), forbidden, jw17_spear_frenzy, jw17_spear_frenzy_how)
             hand_mods, hand_notes = hand_mods + jw16_spear_mods, hand_notes + jw16_spear_notes
             hit_cut(build, jw16_spear_mods, main.name)  # (an explosion for that share of throws)
+        # (R10 GEM12) Planned Fuse on any grenade main: its grenades burst only when a Detonator sets them off
+        gem12_pf_mods, gem12_pf_notes, gem12_pf_det, gem12_pf_how = (r10_gem12.planned_fuse_for(
+            self, main, group, stats, models.GRENADE_DETONATORS, conditions_mod.DETONATOR, forbidden)
+            if group else ([], [], 0.0, ""))
+        hand_mods, hand_notes = hand_mods + gem12_pf_mods, hand_notes + gem12_pf_notes
+        hit_cut(build, gem12_pf_mods, main.name if main is not None else None)
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.CLUSTER_ENTRY))["sets"]
@@ -12656,9 +12663,13 @@ class Assumptions:
             fz_det, fz_how = self.detonator_rate(group["index"], models.GRENADE_DETONATORS)
             fz_wait = any(n.get("name") in models.grenade_wait_only() and n.get("enabled", True)  # (MECH147: 1.0 line 1282)
                           for n in group.get("gems") or [])
+            fz_fuse = number(fz_rate.get("detonationTime"))
+            if r10_gem12.planned_fuse_in(group):  # (R10 GEM12: the burst waits for the next Detonation)
+                fz_det, fz_how = gem12_pf_det, gem12_pf_how
+                fz_fuse = r10_gem12.planned_fuse_wait(fz_fuse, gem12_pf_det)
             fz_mods, fz_notes = models.grenade_fuse_model(
                 main, main.stat_set, sets, {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)},
-                number(fz_rate.get("detonationTime")), fz_det, fz_how, fz_wait, forbidden)
+                fz_fuse, fz_det, fz_how, fz_wait, forbidden)
             hand_mods, hand_notes = hand_mods + fz_mods, hand_notes + fz_notes
             hit_cut(build, fz_mods, main.name)  # (MECH143: the bursts that still find the boss)
         vt_mods, vt_notes = models.valako_threshold_model(main, forbidden)  # (GEM35: from MECH100, LOW)
