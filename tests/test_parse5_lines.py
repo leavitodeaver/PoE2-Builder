@@ -3,6 +3,7 @@ workers/PARSE5.report.md."""
 from __future__ import annotations
 
 import inspect
+from pathlib import Path
 
 import pytest
 
@@ -28,11 +29,11 @@ def test_self_broken_share_is_the_build_s_own_break_cycle():
 def test_divine_strikes_gain_on_a_strike_main_at_the_broken_share():
     mods, notes = _ds(PLEDGE, "Ice Strike", True, 1000, 2000, 0.5, 400)
     rate = 0.01 * 2000 + 0.5 * 0.5 * 400  # 20 + 100 a second
-    held = 4 * 1.9
+    held = 4  # (A67-343: the plain 4 s; x1.9 Break Duration only as the VARIANT)
     share = held / (1000 / rate + held)
     assert len(mods) == 1 and mods[0]["name"] == "DamageGainAsLightning" and mods[0]["type"] == "BASE"
     assert mods[0]["value"] == pytest.approx(15 * share, abs=1e-3) and mods[0]["skill"] == "Ice Strike"
-    assert notes[0]["confidence"] == "MEDIUM" and "players' 4 s" in notes[0]["basis"]
+    assert notes[0]["confidence"] == "MEDIUM" and "players' 4 s" in notes[0]["basis"] and "VARIANT" in notes[0]["basis"]
 
 
 def test_divine_strikes_zero_cases():
@@ -78,7 +79,6 @@ def test_strike_types_hold_the_tools_name_for_strikes():
     ("Gain 1 Reckoning when Hit by an Enemy", "no-effect-reckoning-when-hit", False),
     ("Break your Armour equal to 1% of Physical Damage you deal with Hits", "parse5-model-self-armour-break", True),
     ("Hits against you Break Armour equal to 50% of Physical Damage", "parse5-model-self-armour-break", True),
-    ("Hits with this Weapon Impale Frozen Enemies 5 times", "parse5-model-impale-frozen", True),
     ("Your Sand Disks deal 30% more Damage against Frozen enemies", "parse5-model-sand-disk-frozen", True),
     ("Gain Unholy Might for 10 seconds when your Minions Revive", "parse5-model-unholy-on-revive", True),
     ("Your Minions Gain Unholy Might for 10 seconds when they Revive", "parse5-model-unholy-on-revive", True),
@@ -94,39 +94,17 @@ def test_parse5_ledger_entries(line, entry_id, model):
         assert ids == [entry_id]
 
 
-def test_impale_frozen_source_at_the_builds_frozen_share():
-    line = "Hits with this Weapon Impale Frozen Enemies 5 times"
-    row = {"Speed": 2.0, "TotalDPS": 200.0, "AverageHit": 100.0, "PhysicalHitAverage": 40.0, "CritChance": 0.0,
-           "LedgerImpaleEffect": 0.0}
-    sources, left, how = parse5_lines.impale_frozen_source([line], row, 0.25, 1.0, "Ice Strike")
-    (name, uses, src), = sources
-    assert uses == pytest.approx(0.5) and left == pytest.approx(0.75)
-    assert src["LedgerImpaleCount"] == 5 and src["LedgerImpaleChance"] == 100 and src["LedgerImpaleExtract"] == 0
-    assert src["LedgerImpaleEffect"] == 1.0 and "25%" in how
-    half, left2, _ = parse5_lines.impale_frozen_source([line], row, 0.25, 0.5, "Ice Strike")
-    assert half[0][1] == pytest.approx(0.25) and left2 == pytest.approx(0.875)
-    none, left3, why = parse5_lines.impale_frozen_source([line], row, 0.0, 1.0, "Ice Strike")
-    assert none == [] and left3 == 1.0 and "never Frozen" in why
-    assert parse5_lines.impale_frozen_source(["other"], row, 0.5, 1.0, "X") == ([], 1.0, "")
-
-
-def test_impale_frozen_feeds_impale_others_and_is_extracted_by_the_unfrozen_hits():
-    from builder.search import models
-
-    line = "Hits with this Weapon Impale Frozen Enemies 5 times"
-    row = {"Speed": 2.0, "TotalDPS": 200.0, "AverageHit": 100.0, "PhysicalHitAverage": 40.0, "CritChance": 0.0,
-           "LedgerImpaleChance": 0.0, "LedgerImpaleExtract": 1.0, "LedgerImpaleCount": 0.0, "LedgerImpaleEffect": 0.0}
-    sources, left, _ = parse5_lines.impale_frozen_source([line], row, 0.25, 1.0, "Ice Strike")
-    dps, how = models.impale_others({**row, "TotalDPS": 200.0 * left}, sources)
-    # 2 hits/s: 0.5 Frozen hits x 5 = 2.5 Impales/s, 1.5 Extractions/s, each 30% x 40 = 12
-    assert dps == pytest.approx(1.5 * 12.0)
-    assert "on the Frozen boss" in how
-    assert "parse5_lines.impale_frozen_source(" in inspect.getsource(assumptions.impale)
+def test_winters_bite_impale_frozen_is_read_once_by_the_bridge_not_parse5():
+    # (A67-342) the bridge's MODEL23 form reads it; parse-3's second model is gone
+    assert not hasattr(parse5_lines, "impale_frozen_source")
+    assert "impale_frozen_source" not in inspect.getsource(assumptions)
+    lua = (Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert "^hits with this weapon impale frozen enemies (%d+) times?$" in lua
 
 
 def test_self_break_lines_leave_your_armour_at_0_for_the_fully_broken_share():
     share, how = parse5_lines.own_break(PLEDGE, 1000, 2000, 0.5, 400)
-    assert share == pytest.approx(7.6 / (1000 / 120 + 7.6))
+    assert share == pytest.approx(4 / (1000 / 120 + 4))
     mods, notes = parse5_lines.self_armour_model(PLEDGE, share, how)
     (mod,) = mods
     assert mod["name"] == "Armour" and mod["type"] == "MORE" and mod["value"] == pytest.approx(-100 * share, abs=1e-3)

@@ -8106,7 +8106,6 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     mods = models.impale_mods(texts)
     row = build.call("stats", fields=models.IMPALE_FIELDS)
     from builder.search import parse4_lines  # (PARSE4: "Treat Cold Damage as though it was Physical" for Impale)
-    from builder.search import parse5_lines  # (PARSE5: "Impale Frozen Enemies 5 times")
 
     impale_cold = any(parse4_lines.IMPALE_COLD.match(t.strip()) for t in texts)
     if impale_cold:
@@ -8133,24 +8132,13 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
         others.append((str(rate.get("name") or "another skill"), uses, rate))
-    frozen_left, frozen_how = 1.0, ""  # (PARSE5: Winter's Bite's "Hits with this Weapon Impale Frozen Enemies 5 times")
-    if any(parse5_lines.IMPALE_FROZEN.match(t.strip()) for t in texts):
-        fz_entries = build.call("sourceLines")["lines"]
-        fz_weights = parse4_lines.hand_weights(fz_entries, build.call("stats", fields=parse4_lines.HAND_FIELDS))
-        fz_hand = max((w for t, w in fz_weights.items() if parse5_lines.IMPALE_FROZEN.match(t)), default=1.0)
-        fz_sources, frozen_left, frozen_how = parse5_lines.impale_frozen_source(
-            texts, row, models.ailment_up_of(build)[0].get("Freeze", 0.0), fz_hand, main.name if main else None)
-        others += fz_sources
     if impale_cold:  # (PARSE4: the other groups' Impales store their Cold hit too; their useRates rows carry it)
         others = [(n, u, parse4_lines.impale_cold_row(r, r)) for n, u, r in others]
     if wanted:  # (R10 MECH149, GEM74's hook: GEM70's Crystalline Shards sources, each Ice Crystal explosion an Impaling
         # hit, the breakers at their own rates (Assumptions.crystal_breakers); PoB reads neither of its stats, so no row
         # above carries these Impales: no double count. Before, defined and never called: an UNDERCOUNT)
         others += crystal_impale_sources(build, choices, breakers_of)
-    # (PARSE5: the main skill's hits on the Frozen boss can Impale, so can't Extract: its Extractions x frozen_left)
-    other_row = ({**row, "TotalDPS": number(row.get("TotalDPS")) * frozen_left} if frozen_left < 1.0 else row)
-    other, other_how = models.impale_others(other_row, others) if others else (0.0, "")
-    other_how = "; ".join(p for p in (frozen_how, other_how) if p)
+    other, other_how = models.impale_others(row, others) if others else (0.0, "")
     # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
     stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
     pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)

@@ -72,16 +72,18 @@ def own_break(texts: list[str], armour: float, phys_dealt: float, landed: float,
     scale = max(0.0, 1 + taken / 100)
     own = _sum(SELF_BREAK, texts) / 100 * phys_dealt * scale
     hit = _sum(TAKEN_BREAK, texts) / 100 * landed * phys_part * scale
+    # (A67-343, AUDIT98 404r) the plain 4 s: "increased Armour Break Duration" lines are for Breaks you inflict; whether
+    # they lengthen your own Full Break is UNVERIFIED, so that share is the variant, said in the note
     held_inc = duration_scale(texts, "Armour Break")
-    held = PLAYER_FULL_BREAK * held_inc
-    share = self_broken_share(armour, own + hit, held)
-    base_share = self_broken_share(armour, own + hit, PLAYER_FULL_BREAK)
+    share = self_broken_share(armour, own + hit, PLAYER_FULL_BREAK)
+    variant = self_broken_share(armour, own + hit, PLAYER_FULL_BREAK * held_inc)
     return share, (
         f"your {armour:,.0f} Armour Broken {own + hit:,.1f} a second ({own:,.1f} from {phys_dealt:,.0f} Physical hit "
         f"damage you deal a second, {hit:,.1f} from {landed:.2f} landed boss hits a second of {phys_part:,.0f} "
-        f"Physical" + (f", x{scale:g} Armour Break taken" if scale != 1 else "") + f"), then Fully Broken {held:g} s "
-        f"(the players' 4 s x{held_inc:g} your Armour Break Duration, READING: your own Break Duration lines lengthen "
-        f"your own Full Break; without them {base_share:.0%}): {share:.0%} of the fight")
+        f"Physical" + (f", x{scale:g} Armour Break taken" if scale != 1 else "") + f"), then Fully Broken "
+        f"{PLAYER_FULL_BREAK:g} s (the players' 4 s"
+        + (f"; VARIANT, if your Armour Break Duration lines (x{held_inc:g}) lengthen your own Full Break too, UNVERIFIED: "
+           f"{variant:.0%}" if held_inc != 1 else "") + f"): {share:.0%} of the fight")
 
 
 def self_armour_model(texts: list[str], share: float, how: str) -> tuple[list[dict], list[dict]]:
@@ -149,38 +151,10 @@ def minion_freeze_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
         "play": "your minions' hits of any type build Freeze on the boss"}]
 
 
-# Winter's Bite "Hits with this Weapon Impale Frozen Enemies 5 times" (the 1.0 dagger; tool_uniques: live listings carry it,
-# ITEMS16; read nowhere before: checked, a grep of builder/search and ledger/entries). Read as: a hit with the weapon on a
-# Frozen boss Impales it 5 times (KeywordPopups Impale: each stores 30% of the Impaling hit's Physical damage; the same
-# item's "Treat Cold Damage as though it was Physical" adds its Cold, assumptions.impale's impale_cold transform). 1.0: a
-# hit that CAN Impale can't Extract (1.0.0 line 565; models.impale_extract_share), so the weapon's hits on the Frozen boss
-# Impale and its hits on the un-Frozen boss Extract: the main skill's hits a second x the boss's Frozen share (the
-# resolver's, the build's own Freeze rate: models.ailment_up_of) x the dagger's hand (parse4_lines.hand_weights) as an
-# Impaling source, and the main skill's Extractions cut by the same share. No Freeze: 0. MEDIUM: "Frozen Enemies" read as
-# the boss while Frozen (READING); the count's "5 times" as 5 Impales a hit.
-IMPALE_FROZEN = re.compile(r"^Hits with this Weapon Impale Frozen (?:Enemies|Targets) (\d+) times?$", re.I)
-
-
-def impale_frozen_source(texts: list[str], main_row: dict, frozen: float, hand: float,
-                         name: str | None) -> tuple[list[tuple[str, float, dict]], float, str]:
-    """([(source name, uses a second, row)] for models.impale_others, the share of the main skill's hits left to Extract,
-    how) for IMPALE_FROZEN. `main_row`: assumptions.impale's stats row of the main skill (IMPALE_FIELDS + Speed),
-    `frozen` the boss's Frozen share, `hand` the line's hand weight (1 when not on a weapon slot)."""
-    count = sum(int(m.group(1)) for t in texts if (m := IMPALE_FROZEN.match(t.strip())))
-    if count <= 0:
-        return [], 1.0, ""
-    share = min(max(frozen, 0.0), 1.0) * min(max(hand, 0.0), 1.0)
-    speed = float(main_row.get("Speed") or 0.0)
-    if share <= 0 or speed <= 0 or name is None:
-        why = ("the boss is never Frozen (no Freeze source)" if frozen <= 0 else
-               "the main skill doesn't hit with this weapon" if hand <= 0 else "no main skill speed read")
-        return [], 1.0, f"Impale Frozen Enemies {count} times: {why}, 0"
-    row = {**main_row, "LedgerImpaleChance": 100.0, "LedgerImpaleChanceCrit": 100.0, "LedgerImpaleCount": float(count),
-           "LedgerImpaleExtract": 0.0, "speed": speed,
-           "LedgerImpaleEffect": float(main_row.get("LedgerImpaleEffect") or 0.0) or 1.0}
-    return ([(f"{name} on the Frozen boss", speed * share, row)], 1.0 - share,
-            f"{name}'s hits with the weapon Impale the Frozen boss {count} times ({share:.0%} of its hits: Frozen "
-            f"{frozen:.0%} x the weapon's hand {hand:g}; those hits can't Extract)")
+# (A67-342, AUDIT98 404r) Winter's Bite's "Hits with this Weapon Impale Frozen Enemies N times" is read by the bridge
+# (R10 MODEL23, engine/bridge.lua ~635-660: LedgerImpaleWeaponTimes on the weapon while the boss's Frozen box is on);
+# parse-3's a83cdb816 model here counted it a second time and is removed (PARSE5's earlier 'read nowhere' grep had
+# skipped engine/).
 
 
 # (PARSE5) "Your Sand Disks deal (25-35)% more Damage against Frozen enemies" (AgnarVerisiumImplicitSandDiskAgainstFrozen1,
