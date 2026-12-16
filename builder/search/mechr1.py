@@ -1639,3 +1639,34 @@ def coat_kill_gains(supported: dict[str, tuple[str, float]], others: set[str], t
         else:
             sand += gain
     return blood, sand, parts
+
+
+# --- "Buried Blades are Ancestrally Boosted" (MECHR7, the manager 16 Dec 13:12 row 2; an UNDERCOUNT before: no reader) --
+# The Ancestral Sword / Chieftain Sword implicit (1.0 ModItemExclusive SwordImplicitAncestralBoostedBuriedBlades1, stat
+# buried_blade_is_ancestrally_boosted; overlay Bases/sword.lua 386 / 514). PoB parses nothing for it (checked: vendor
+# ModCache / ModParser hold no "buried blade"; MECHR6: no reader on mech-r1 or 8 open tips, re-checked 16 Dec on 13 heads).
+# The effect: 1.0 KeywordPopups 172 AncestralBoost (game 27404403): "Ancestrally Boosted Strikes summon two ancestral
+# spirits that Echo the Strike. Other Ancestrally Boosted Skills have 30% more damage and 25% increased area of effect"
+# (the 0.x sentence "Triggered Skills cannot be Ancestrally Boosted" is gone in 1.0). The Buried Blades carry
+# SkillType.SpecialAncestralBoost and no Strike type (TriggeredBladePillarPlayer: Earthrend's and Blade Plunge's;
+# ...HighLimit: Rain of Steel's; WeaponmasterTriggeredBladePillarPlayer: Blades of the Blackguard), so the "other skills"
+# effect: 30% more damage on the Blades' OWN hits (the eruption). "Special" may mean a different effect that no table
+# states (MECHR6's RESEARCH; poe2db Buried_Blade, 16 Dec: no Boost text on the skill): LOW, the manager's approved
+# placeholder, RE-CHECK at 1.0 (an in-game look on THE USER's list). Read where a Blade's eruption is scored:
+# Earthrend's (preview/skills.py) and Blades of the Blackguard (preview/master_at_arms.py). NOT boosted: Blade Plunge's
+# explosions: they are Blade Plunge's OWN "Explosion" stat set (BladePlungePlayer statset 2: the primed / charged /
+# Blood Stance stats sit there; poe2db Blade_Plunge's Explosion tab), not the Blade's skill. Not read (UNDERCOUNTS, named):
+# the 25% increased area (moves only area-shaped damage), the Empowered lines on Boosted skills (KW 1094), "Ancestrally
+# Boosted Attacks deal N% increased Damage" on the Blades, and the eruptions of Blade Plunge's / Rain of Steel's Blades
+# (no reader scores them at all).
+BURIED_BOOST_LINE = re.compile(r"^Buried Blades are Ancestrally Boosted$", re.I)
+BURIED_BOOST_MORE = 30.0  # (KW 172's "30% more damage" for a Boosted non-Strike; LOW for the Blades' special type)
+
+
+def buried_boost(lines) -> tuple[float, str]:
+    """(the factor on a Buried Blade's own hit, how): 1.3 with the line (rules10 on), else 1."""
+    if not rules10.on() or not any(BURIED_BOOST_LINE.match(str(t or "").strip()) for t in lines or ()):
+        return 1.0, ""
+    return 1 + BURIED_BOOST_MORE / 100, ("Buried Blades are Ancestrally Boosted (Ancestral / Chieftain Sword): 30% more "
+                                         "damage on the Blades' own hits (1.0 KW 172's rule for a Boosted non-Strike; "
+                                         "LOW, RE-CHECK at 1.0)")

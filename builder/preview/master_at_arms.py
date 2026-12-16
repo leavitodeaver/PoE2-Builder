@@ -874,12 +874,17 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             radius = models.number(stats.get("AreaOfEffectRadius")) / 10
             dps, on_boss = blackguard_dps(uses, hit, own, radius, boss_radius,
                                           granted_pct("Blades of the Blackguard", granted_level_of(build)))
+            from builder.search import mechr1 as bb_mechr1, r10_models10 as bb_r10  # (MECHR7: Boosted Buried Blades)
+
+            bb_boost, bb_how = bb_mechr1.buried_boost(bb_r10.build_lines(build))
+            dps *= bb_boost
             added += dps
             notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                           "basis": (f"each {main.name} use ({uses:.2f}/s; a Trigger every 0.5 s at most) erupts a Blade per "
                                     f"2.5 m^2 of its {radius:.1f} m area (up to 5), {on_boss:.2f} of them within 1 m of the "
                                     f"{boss_radius:g} m boss, each {granted_pct('Blades of the Blackguard', granted_level_of(build)):g}% (gem level {granted_level_of(build)}, the granted level: PoB's rule, UNVERIFIED for 1.0) against {main.name}'s {own:.0f}%. Not "
-                                    f"counted: their Chain Lightning when charged by Lightning beams{ASTERISK}"),
+                                    f"counted: their Chain Lightning when charged by Lightning beams"
+                                    + (f"; x{bb_boost:.2f}: {bb_how}" if bb_boost != 1 else "") + f"{ASTERISK}"),
                           "play": f"Slam the boss: Blades of the Blackguard erupt around it{ASTERISK}"})
         else:
             notes.append({"label": label, "value": 0, "confidence": "MEDIUM",

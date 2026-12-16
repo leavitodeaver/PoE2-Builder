@@ -1330,6 +1330,34 @@ def conditions_mod():
     return conditions
 
 
+def test_buried_blades_ancestrally_boosted_raise_the_blades_own_eruptions_only(monkeypatch):
+    """(MECHR7, the manager 16 Dec 13:12 row 2; an UNDERCOUNT before: nothing read the sword implicit) 1.0 KW 172: a
+    Boosted non-Strike has 30% more damage; the Buried Blades' own eruptions (Earthrend's, the Blackguard's) get it, Blade
+    Plunge's explosions (its own "Explosion" set) don't."""
+    import inspect
+    from types import SimpleNamespace
+
+    from builder.preview import plunge, skills
+    from builder.search import r10_models10
+
+    line = "Buried Blades are Ancestrally Boosted"
+    assert mechr1.buried_boost([line])[0] == pytest.approx(1.3) and mechr1.buried_boost(["x"]) == (1.0, "")
+    main = SimpleNamespace(name="Earthrend")
+    stats = {"AverageHit": 100.0, "Speed": 1.0}
+    stub = SimpleNamespace(call=lambda what, **kw: {"groups": []})  # (no Duplicity group; the Blade lines monkeypatched)
+    monkeypatch.setattr(r10_models10, "build_lines", lambda build: [])
+    mods, notes, _ = skills.skill_model(stub, main, stats)
+    assert mods[0]["value"] == pytest.approx(100.0) and notes[0]["value"] == "x2.00"
+    monkeypatch.setattr(r10_models10, "build_lines", lambda build: [line])
+    mods, notes, _ = skills.skill_model(stub, main, stats)
+    assert mods[0]["value"] == pytest.approx(130.0) and notes[0]["value"] == "x2.30" and "KW 172" in notes[0]["basis"]
+    # the Blackguard's Blades read it; Blade Plunge's explosions don't
+    from builder.preview import master_at_arms
+
+    assert "buried_boost" in inspect.getsource(master_at_arms.maa_model)
+    assert "buried_boost" not in inspect.getsource(plunge)
+
+
 def test_the_dual_sword_parry_sweep_has_its_own_level_from_the_character_level():
     """(MECHR7, the manager 16 Dec 13:12 row 3; RESEARCH117 A8) ParrySwordPlayer is its own skill, levelled by PoB's rule
     (the highest level the character level allows, up to 20); Sword Slash's own level only divides its multiplier out."""
