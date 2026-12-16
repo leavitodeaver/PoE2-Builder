@@ -53,3 +53,60 @@ def test_parse6_crit_blend_drops_only_the_crit_overrides():
     assert 'm.get("tag") in (NEBULOCH_TAG, SHRINE_TAG)\n' in src
     assert 'and m.get("name") == "CritChance")]' in src
     assert 'hand_mods = [m for m in hand_mods if m.get("tag") not in (NEBULOCH_TAG, SHRINE_TAG)]' not in src
+
+
+# --- item-granted triggers (parse7_lines) ------------------------------------------------------------------------------
+from builder.search import models, parse7_lines  # noqa: E402
+
+SCREAM = "Trigger Eternal Screams when you Pin a target"
+KAOM = ["Gain 1 Crushing Pressure every 0.25 seconds while stationary, up to a maximum of 15",
+        "Consume 1 Crushing Pressure to Trigger Mountain's Wake every 0.2 seconds while moving"]
+
+
+def _skills():
+    return [models.Skill("Bone Cage", group=1, spell=True),
+            models.Skill("Eternal Screams", group=3, spell=True, skill_id="EternalScreamsPlayer"),
+            models.Skill("Mountain's Wake", group=4, attack=True, skill_id="TriggeredMountainsWakePlayer")]
+
+
+def test_eternal_screams_at_the_boss_pinned_share():
+    assert parse7_lines.screams_rate(0.5)[0] == pytest.approx(1.0)
+    assert parse7_lines.screams_rate(0.0)[0] == 0.0
+    skills = _skills()
+    mods, notes, groups = parse7_lines.item_trigger_lines([SCREAM], skills, skills[0], 0.25, False, 0.0)
+    assert groups == {3}
+    rate = next(m for m in mods if m["key"] == "triggerRate")
+    assert rate["value"] == pytest.approx(0.5) and rate["group"] == 3 and rate["skill"] == "Eternal Screams"
+    # no Pin: rate 0, no group counted
+    mods, notes, groups = parse7_lines.item_trigger_lines([SCREAM], skills, skills[0], 0.0, False, 0.0)
+    assert groups == set() and "doesn't Pin" in notes[0]["basis"]
+
+
+def test_mountains_wake_from_standing_and_moving_time():
+    rate, how, row = parse7_lines.mountain_rate(KAOM, False, 0.2)
+    assert rate == pytest.approx(min(4 * 0.8, 5 * 0.2))
+    assert row == pytest.approx(20 / 9)
+    assert parse7_lines.mountain_rate(KAOM, False, 0.0)[0] == 0.0  # never moves: the bank is never spent
+    assert parse7_lines.mountain_rate(KAOM, True, 0.2)[0] == 0.0  # walks all fight: never banks
+    assert parse7_lines.mountain_rate(KAOM, False, 0.9)[0] == pytest.approx(4 * 0.1)  # bank-limited
+    assert parse7_lines.mountain_rate(KAOM[1:], False, 0.2) == (0.0, "", 0.0)  # both lines needed
+    skills = _skills()
+    mods, notes, groups = parse7_lines.item_trigger_lines(KAOM, skills, skills[0], 0.0, False, 0.2)
+    assert groups == {4} and any("row" in n["label"] for n in notes)
+
+
+def test_item_triggers_skip_a_granted_main_and_a_missing_group():
+    skills = _skills()
+    assert parse7_lines.item_trigger_lines([SCREAM], skills, skills[1], 0.5, False, 0.0) == ([], [], set())
+    mods, notes, groups = parse7_lines.item_trigger_lines([SCREAM], skills[:1], skills[0], 0.5, False, 0.0)
+    assert mods == [] and groups == set() and "no Eternal Screams group" in notes[0]["basis"]
+
+
+def test_item_triggers_wired_and_ledger_entries():
+    from builder import ledger
+
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert "parse7_lines.item_trigger_lines(" in src and "doom_groups | p7_groups" in src
+    assert ledger.model_entry(SCREAM).id == "parse7-model-eternal-screams"
+    for line in KAOM:
+        assert ledger.model_entry(line).id == "parse7-model-mountains-wake"

@@ -1,0 +1,44 @@
+# PARSE7 (16 Dec 2026): 1.0 unique lines that trigger an item-granted skill (builder/search/parse7_lines.py). Readers
+# searched first (scratch/parse6/readers2.sh over parse-3 and 13 lane tips, builder engine ledger; PARSE6's no-model
+# screens POE2T29751-29754): none read these lines.
+
+- id: parse7-model-eternal-screams
+  title: '"Trigger Eternal Screams when you Pin a target" (Screamcatcher; parse7_lines.screams_rate)'
+  kind: pob_gap
+  model: eternal_screams
+  match: '^Trigger Eternal Screams when you Pin an? (?:target|enemy)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Mod UniqueTriggerEternalScreamsOnApplyingPin1; Screamcatcher also grants Eternal Screams (PoB reads "Grants Skill",
+    so the skill has a group, but never triggers it and the search never counts an item's group: 0 before). The skill
+    (EternalScreamsPlayer): "Targets you Pin become assailed by horrific screams taking Physical Hit damage on an
+    interval until they are no longer Pinned", tick interval 500 ms. Hits a second = the boss's Pinned share (the
+    Pinned box's own model, build.enemy_shares) / 0.5 s, on the granted group, counted in Full DPS; no Pin: 0. MEDIUM:
+    a re-Pin while Pinned not taken to stack a second scream; the interval taken as fixed (UNVERIFIED). Real PoB
+    POE2T29764 (Bone Cage, Pinned forced 0.5): 1.0 hit a second, Full DPS 48.6 -> 316.2 -> 48.6; at the build's own Pin
+    (POE2T29763, Pinned ~0 on the pinnacle): ~0.
+  sources: ["builder/search/parse7_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/other.lua (EternalScreamsPlayer)"]
+  test_in_game: "Pin a boss with Screamcatcher: it takes a Physical hit every 0.5 s until the Pin ends."
+  status: proposed
+
+- id: parse7-model-mountains-wake
+  title: 'Kaom''s Roots: "Gain 1 Crushing Pressure every 0.25 seconds while stationary ..." and "Consume 1 Crushing Pressure to Trigger Mountain''s Wake every 0.2 seconds while moving" (parse7_lines.mountain_rate)'
+  kind: pob_gap
+  model: mountains_wake
+  match: '^(?:Gain \d+ Crushing Pressure every \d+(?:\.\d+)? seconds? while stationary, up to a maximum of \d+|Consume \d+ Crushing Pressure to Trigger Mountain''s Wake every \d+(?:\.\d+)? seconds? while moving)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Mod UniqueMountainsWake1 (unique_kaoms_roots_gain_unyielding_stance_every_X_ms_while_not_moving 250,
+    unique_kaoms_roots_trigger_mountains_wake_every_X_ms_while_moving 200); the boots grant Mountain's Wake
+    (TriggeredMountainsWakePlayer, an Attack Slam usable while moving). Pressure is banked only standing (4 a second, at
+    most 15) and spent only moving (5 slams a second): slams a second = min(4 x standing share, 5 x moving share). The
+    build's own moving time: walking all fight (PoB's conditionMoving, the search's choice): never stationary, 0; else
+    the models' dodge-roll time (Search.rolling_share's reading), the rest standing; no rolls: 0. Row (LOW, not scored):
+    walking on purpose 4/9 of the fight, 2.22 slams a second, with the stationary lines then held 5/9 (FOR SEARCH).
+    Real PoB POE2T29763 (Bone Cage, staff, a 20% dodge-roll note injected): 1.0 slam a second, Full DPS 48.6 -> 631.7
+    -> 48.6; without rolls 0.
+  sources: ["builder/search/parse7_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/other.lua (TriggeredMountainsWakePlayer)"]
+  test_in_game: "Stand still for a few seconds in Kaom's Roots, then move: Mountain's Wake slams every 0.2 s until the Pressure runs out."
+  status: proposed

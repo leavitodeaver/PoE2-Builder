@@ -10244,6 +10244,17 @@ class Assumptions:
                 texts, dv_stats, found, main, dv_types, conditions_mod.surge_rate, forbidden)
             item_mods, item_notes, item_groups = item_mods + dv_mods, item_notes + dv_notes, item_groups | dv_groups
         doom_mods, doom_notes, doom_groups = doom_mods + item_mods, doom_notes + item_notes, doom_groups | item_groups
+        from builder.search import parse7_lines  # (PARSE7: Eternal Screams on Pin, Mountain's Wake while moving)
+
+        if any(p.match(t.strip()) for t in texts for p in (parse7_lines.ETERNAL_SCREAMS, parse7_lines.MOUNTAIN_SPEND)):
+            p7_moving = bool(build.call("getConfig")["input"].get("conditionMoving"))
+            p7_rolling = min(1.0, sum(float(m.group(1)) / 100 for n in self.active or []  # (Search.rolling_share's
+                                      if str(n.get("label", "")).startswith("Time spent dodge rolling")  # reading, a
+                                      and (m := re.match(r"([\d.]+)%", str(n.get("value"))))))  # round behind)
+            p7_mods, p7_notes, p7_groups = parse7_lines.item_trigger_lines(
+                texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
+                p7_rolling)
+            doom_mods, doom_notes, doom_groups = doom_mods + p7_mods, doom_notes + p7_notes, doom_groups | p7_groups
         # (MECHB37: Dusk Vigil's Embers in a pause from casting; Tempest Caller's storms at the main spell's crits)
         dusk_mods, dusk_notes, dusk_groups = self.dusk_vigil(texts, stats, found, main)
         storm_mods, storm_notes, storm_groups = self.tempest_caller(texts, stats, found, main)
