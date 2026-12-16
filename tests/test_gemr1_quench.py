@@ -688,3 +688,33 @@ def test_gemr4_resilient_shades_life():
     assert g.resilient_shades_life(build([stalker, spark]))[0] == 1.0  # (not on a Shade maker: nothing)
     off = {**shroud, "gems": [{"name": "Shroud"}, {"name": "Resilient Shades II", "enabled": False}]}
     assert g.resilient_shades_life(build([off]))[0] == 1.0
+
+
+# (R10 GEMR5) See Red: the boss Bleeding from a supported skill attacks 15% faster: an enemy Speed INC at its attack share
+def test_gemr5_see_red_model():
+    from builder.search import pobafix4, r10_gemr1 as g
+    mods, notes = g.see_red_model(0.8, 0.5, "x", "y")
+    assert len(mods) == 1 and mods[0]["name"] == "Speed" and mods[0]["type"] == "INC" and mods[0]["enemy"]
+    assert mods[0]["value"] == pytest.approx(15 * 0.5 * 0.8)
+    assert g.see_red_model(0.0, 0.5, "x", "y")[0] == []  # (no Bleed from a supported skill: no drawback)
+    assert g.see_red_model(1.5, 2.0, "x", "y")[0][0]["value"] == pytest.approx(15.0)  # (clamped)
+    share, _ = g.see_red_attack_share("Olroth, Origin of the Fall")
+    assert share == pytest.approx(pobafix4.ATTACK_SHARE["Olroth, Origin of the Fall"][0])
+    assert g.see_red_attack_share("Pinnacle")[0] == max(v[0] for v in pobafix4.ATTACK_SHARE.values())
+
+
+def test_gemr5_see_red_groups(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    main = {"index": 1, "enabled": True, "gems": [{"name": "Boneshatter"}]}
+    side = {"index": 2, "enabled": True, "gems": [{"name": "Rake"}, {"name": "See Red"}]}
+    row = {"name": "Rake", "speed": 2.0, "triggered": True, "HitChance": 50.0, "BleedDPS": 10.0}
+    build = SimpleNamespace(groups=lambda: [main, side], main_group=lambda: main,
+                            call=lambda *a, **k: {"rates": [row]}, ctx=None)
+    mods, notes = g.see_red(build, "Boneshatter")
+    up = 1 - math.exp(-1.0 * conditions.AILMENT_DURATION["Bleed"] * 1.5)
+    assert mods[0]["value"] == pytest.approx(round(15 * g.see_red_attack_share("x")[0] * up, 4), abs=1e-3)
+    no_bleed = SimpleNamespace(groups=lambda: [main, side], main_group=lambda: main,
+                               call=lambda *a, **k: {"rates": [{**row, "BleedDPS": 0}]}, ctx=None)
+    assert g.see_red(no_bleed, "Boneshatter")[0] == []
+    plain = SimpleNamespace(groups=lambda: [main], main_group=lambda: main, call=None, ctx=None)
+    assert g.see_red(plain, "Boneshatter") == ([], [])

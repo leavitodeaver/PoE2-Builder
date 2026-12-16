@@ -16777,6 +16777,9 @@ class Assumptions:
         self.cov79_extra_income(texts)  # (COV79: models.POISON_KILL_OWNER, Snakebite's Life per Poison on kill)
         bitter_mods, bitter_notes = self.bitter_rune_slow(main)  # (MECHD18: Bitter Dead's rune Slow on the boss)
         mods, notes = mods + bitter_mods, notes + bitter_notes
+        from builder.search import r10_gemr1 as gemr5_sr  # (R10 GEMR5: See Red's drawback, the Bleeding boss attacks faster)
+        gemr5_sr_mods, gemr5_sr_notes = gemr5_sr.see_red(self.build, main)
+        mods, notes = mods + gemr5_sr_mods, notes + gemr5_sr_notes
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)

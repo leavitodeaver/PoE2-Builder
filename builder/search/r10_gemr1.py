@@ -1507,3 +1507,96 @@ def resilient_shades_life(build) -> tuple[float, str]:
     factor = 1.0 + sum(held) / 100.0 / makers
     return factor, (f"x{factor:.2f} from Resilient Shades ({len(held)} of {makers} Shade-making group(s); 50% more "
                     f"Life on their Shades, the share by groups: LOW)")
+
+
+# (R10 GEMR5, 16 Dec; stub_damage_unread_10.tsv row 34) See Red (1.0 sup_str.lua SupportSeeRedPlayer, Attack + Hit):
+# "Bleeding inflicted with Supported Skills lasts significantly longer, but targets you inflict Bleeding onto with
+# Supported Skills will move and Attack faster": base_bleed_duration_+% 50 (PoB maps it), bleeding_monsters_attack_speed_+%
+# 15 and bleeding_monsters_movement_velocity_+% 15 (PoB maps neither: the overlay's row carries no statMap, and no
+# SkillStatMap entry holds bleeding_monsters; no reader of ours: checked git grep bleeding_monsters / SeeRed / See Red
+# over builder, engine, ledger and the lane tips mech-r1 gem-10 items-17 pbexport-8 roles-1 parse-3 fixup-2 main). So
+# the support's +50% Bleed duration was counted and its drawback was not (an OVERCOUNT of the support).
+# Model: the boss attacks 15% faster while it Bleeds from a supported skill. PoB times the boss's hits by enemySkillTime =
+# 0.7 s / (1 + the enemy's Speed INC) (CalcDefence 3427-3429), which every "boss hit" model reads; a 15% faster attack
+# rate on the boss's attacks only, for the share of the fight it Bleeds from a supported skill, raises its hit rate by
+# 15% x its attack share x that Bleeding share (rate-weighted; exact as a mean rate): one enemy Speed INC of that size.
+# - Attack share: pobafix4.ATTACK_SHARE's first column (RESEARCH9's skill mix, LOW as a share of hits); a boss with no
+#   row (the worst-case pinnacle) the highest share of the table (a drawback at its worst, pobafix4's rule).
+# - Bleeding share: the main skill's own Bleeds where its group holds See Red (conditions.ailment_uptime on
+#   assumptions.snap_stats: its hits at its share of the fight); a side group holding it: its uses a second x HitChance,
+#   each taken to Bleed where PoB gives the group Bleed DPS (its chance per hit isn't published by the bridge: the upper
+#   reading, LOW), at 5 s x 1.5 (See Red's own +50%; the group's other duration lines not read). Sources independent.
+# Not counted (said): the boss moving 15% faster (no reader of the boss's movement speed: checked git grep boss movement
+# / EnemyMovement over builder / engine; the boss's walks are read as relocations, models.boss_moves, not speed).
+SEE_RED = "See Red"
+SEE_RED_ATTACK_SPEED = 15.0  # (bleeding_monsters_attack_speed_+%, the 1.0 overlay game-27404403)
+SEE_RED_MOVE_SPEED = 15.0  # (bleeding_monsters_movement_velocity_+%: not read, see above)
+SEE_RED_DURATION = 50.0  # (base_bleed_duration_+%: PoB's own)
+SEE_RED_TAG = "GEMR5SeeRed"
+SEE_RED_ENTRY = "model-gemr5-see-red"
+
+
+def see_red_attack_share(boss: str) -> tuple[float, str]:
+    """(the boss's attacks as a share of its hits, how): pobafix4.ATTACK_SHARE's, else the table's highest."""
+    from builder.search import pobafix4
+    if boss in pobafix4.ATTACK_SHARE:
+        return pobafix4.ATTACK_SHARE[boss][0], f"{boss}'s attacks {pobafix4.ATTACK_SHARE[boss][0]:.0%} of its hits"
+    top = max(v[0] for v in pobafix4.ATTACK_SHARE.values())
+    return top, f"no skill mix for {boss}: the presets' highest attack share {top:.0%} (a drawback at its worst)"
+
+
+def see_red_model(bleeding: float, attack_share: float, how: str, share_how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the enemy Speed INC of See Red's drawback (see above) at `bleeding` (0-1) and `attack_share`."""
+    from builder.search.models import raw_mod
+    bleeding, attack_share = max(0.0, min(1.0, bleeding)), max(0.0, min(1.0, attack_share))
+    inc = SEE_RED_ATTACK_SPEED * attack_share * bleeding
+    label = "See Red: the Bleeding boss attacks faster*"
+    basis = (f"See Red's drawback: targets Bleeding from supported skills Attack {SEE_RED_ATTACK_SPEED:g}% faster (the 1.0 "
+             f"gem; PoB counts its longer Bleeds, not this). The boss Bleeds from them {bleeding:.0%} of the fight ({how}); {share_how};"
+             f" so its hits come {inc:.1f}% faster (PoB's enemySkillTime: every boss-hit model reads it). Not counted: "
+             f"it also moves {SEE_RED_MOVE_SPEED:g}% faster (no model reads the boss's movement speed)")
+    if inc <= 0:
+        return [], [{"label": label, "value": "+0%", "confidence": "LOW", "entry": SEE_RED_ENTRY,
+                     "basis": basis + ": no Bleed from a supported skill, no drawback", "play": ""}]
+    return [raw_mod("Speed", "INC", inc, tag=SEE_RED_TAG, enemy=True)], [{
+        "label": label, "value": f"+{inc:.1f}% boss hit rate", "confidence": "LOW (the boss's attack share)",
+        "entry": SEE_RED_ENTRY, "basis": basis,
+        "play": (f"See Red trades {SEE_RED_DURATION:g}% longer Bleeds for a faster boss: without it the boss's hits come "
+                 f"{inc:.1f}% slower")}]
+
+
+def see_red(build, main: str | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for See Red in the build's enabled groups (see above); nothing without it or under 0.5."""
+    from builder.search import assumptions as asm, bosses, conditions as conditions_mod, models
+    if not rules10.on():
+        return [], []
+    try:
+        groups = [g for g in build.groups() if g.get("enabled")]
+    except Exception:  # (a stand-in build in a unit test)
+        return [], []
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group else None
+    held = [g for g in groups if any(x.get("name") == SEE_RED and x.get("enabled", True) for x in g.get("gems") or [])]
+    if not held:
+        return [], []
+    absent, parts = 1.0, []
+    for g in held:
+        if g["index"] == main_index:
+            stats = {k: v for k, v in asm.snap_stats(build).items() if k not in ("_ailment_others", "_ailment_ground")}
+            up = conditions_mod.ailment_uptime(stats, "Bleed")
+            parts.append(f"{main or 'the main skill'}'s own Bleeds {up:.0%}")
+        else:
+            row = next(iter(build.call("useRates", indices=[g["index"]])["rates"]), None) or {}
+            if models.number(row.get("BleedDPS")) <= 0:
+                continue
+            uses = (models.number(row.get("speed")) if row.get("triggered")
+                    else conditions_mod.skill_use_rate(row, models.press_choices(build))[0])
+            hits = uses * (models.number(row.get("HitChance")) or 100.0) / 100.0
+            seconds = conditions_mod.AILMENT_DURATION["Bleed"] * (1 + SEE_RED_DURATION / 100)
+            up = 1.0 - math.exp(-hits * seconds)
+            parts.append(f"{row.get('name') or 'a side group'} {up:.0%} ({hits:.2f} hits/s, each taken to Bleed: the "
+                         f"upper reading, LOW)")
+        absent *= 1.0 - max(0.0, min(1.0, up))
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    share, share_how = see_red_attack_share(boss)
+    return see_red_model(1.0 - absent, share, "; ".join(parts) or "no supported skill Bleeds", share_how)
