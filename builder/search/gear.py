@@ -4563,6 +4563,15 @@ class Gear:
                    "before": round(before, 4), "after": None, "kept": False}
             rows.append(row)
             if option is None:
+                if was is None or is_normal(was):  # (FINALIZE12, the manager's ruling (3): the row says why it stays)
+                    left = self.left_for(slot)
+                    part = getattr(getattr(self.ctx, "request", None), "focus", None) is not None
+                    unfinished.note(self, "gear", slot, detail=(
+                        f"no {'magic item' if flasks else 'rare'} could be built within the {left:.2f} divine of the "
+                        "budget left for this slot, so it stays " + ("white" if was is not None else "empty") + (
+                            "; this one-part run keeps the items outside its part as they are, so only money left "
+                            "over can pay for it: a full run (which may rebuild a dearer item cheaper) or a bigger "
+                            "budget fills it" if part else "; a bigger budget fills it")))
                 continue
             score, stats = self.deltas(slot, [option.raw])[0]
             row["after"] = round(self.adjusted(score, option), 4)
@@ -4613,7 +4622,13 @@ class Gear:
         self.trade_rows = rows
         if not TRADE_DOWN or self.ctx.ssf or not math.isfinite(self.ctx.budget) or not hasattr(build, "snapshot"):
             return rows
-        for donor in self.trade_donors(self.white_slots()):
+        donors = self.trade_donors(self.white_slots())
+        if donors and reweigh is not None:
+            # (FINALIZE12; AUDIT96's NIT A67-313: `before` was read at whatever weighing light_gear left while `after` is
+            # read right after reweigh(), so a trade could be kept or refused partly on the reweigh's own move: one
+            # reweigh first, so both sides are read on the same weighing; each try's snapshot holds it)
+            reweigh()
+        for donor in donors:
             for share in TRADE_DOWN_SHARES:
                 whites = self.white_slots()
                 if not whites:

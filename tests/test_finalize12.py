@@ -143,7 +143,7 @@ def test_a_white_slot_with_no_money_left_is_funded_by_trading_the_dearest_rare_d
     eq = g.build.equipped
     assert all(eq[s].rare for s in ("Amulet", "Ring 1", "Ring 2", "Boots"))
     assert eq["Weapon 2"].price < 4.15 and g.build.spent() <= 5.0 + 1e-9
-    assert g.build.score > before and weighs == [1]
+    assert g.build.score > before and weighs == [1, 1]  # (A67-313: one before, one after)
     # (the donor rebuilt on its own base, at most half its price; each white slot an even share of the money left)
     assert g.calls[0] == ("Weapon 2", pytest.approx(4.15 * 0.5), "Tawhoan Tower Shield")
     left_after_donor = 5.0 - 0.6 - 2.0
@@ -268,8 +268,18 @@ def test_a_focus_run_leaves_white_gear_slots_unlocked_for_the_fill():
     search = SimpleNamespace(gear=SimpleNamespace(slots={"Ring 1": 1, "Helmet": 1, "Flask 2": 1, "Amulet": 1}),
                              build=SimpleNamespace(equipped=equipped))
     state = focus.lock_all({"locked": []}, search)
-    assert "Ring 1" not in state["locked"] and {"Helmet", "Flask 2", "Amulet"} <= set(state["locked"])
+    # (FINALIZE12 (c), the manager's ruling (2): a white flask is white too, so it stays unlocked as a white ring does;
+    # ruling (3): the Helmet, a rare outside the part, stays locked)
+    assert {"Ring 1", "Flask 2"}.isdisjoint(state["locked"]) and {"Helmet", "Amulet"} <= set(state["locked"])
     assert "Ring 1" in focus.lock_all({"locked": ["Ring 1"]}, search)["locked"]  # (a slot the state locked stays)
+    from builder.search import gear as gear_module
+
+    gear_module_flasks = gear_module.LIGHT_FLASKS
+    try:
+        gear_module.LIGHT_FLASKS = False  # (the switch off: the flask locked, as before)
+        assert "Flask 2" in focus.lock_all({"locked": []}, search)["locked"]
+    finally:
+        gear_module.LIGHT_FLASKS = gear_module_flasks
 
 
 # --- (2) the light support fill: every socket the full fill's time didn't reach gets one cheap pick ----------------------
@@ -592,3 +602,50 @@ def test_a_seeds_white_flask_or_charm_is_white_too(monkeypatch):
     assert gear_module.seed_item_label("Charm 2", "Amethyst Charm", "NORMAL", None) == (0.0, gear_module.SEED_WHITE)
     monkeypatch.setattr(gear_module, "LIGHT_FLASKS", False)  # (the switch off: as before, the user's own)
     assert gear_module.seed_item_label("Flask 1", "Ultimate Life Flask", "NORMAL", None)[1] == gear_module.SEED_YOURS
+
+
+def test_the_same_rare_costs_nothing_from_the_users_own_code_and_its_price_from_the_tools_earlier_result():
+    # (the manager's ruling (4), 15 Dec 21:40: "YES for items from the tool's own earlier result (THE USER hasn't bought
+    # them). THE USER's own items from their PoB code stay owned (cost 0). Pin that distinction with a test")
+    from builder.request import schema
+    from builder.search.gear import KEPT_PREFIX, SEED_YOURS, seed_item_label
+
+    result = {"gear": {"Gloves": {"name": "Rare Gloves", "base": "Runeforged Massive Mitts", "price": 0.32,
+                                  "confidence": "estimate (uncalibrated)", "rare": True, "unique": False}}}
+    yours = seed_item_label("Gloves", "Runeforged Massive Mitts", "RARE", None)
+    kept = seed_item_label("Gloves", "Runeforged Massive Mitts", "RARE", _origin(schema.origin_items(result)))
+    assert yours == (0.0, SEED_YOURS)
+    assert kept[0] == 0.32 and kept[1].startswith(KEPT_PREFIX)
+
+
+def test_a_white_slot_no_rare_fits_says_why_and_in_a_one_part_run_that_a_full_run_fills_it(monkeypatch):
+    # (the manager's ruling (3): a one-part run keeps the items outside its part; a white slot gets leftover money only)
+    g = _gear({"Ring 1": _item("Amethyst Ring", 0.0, rare=False), "Helmet": _item("Rare Helmet", 5.0)}, 5.0, {},
+              monkeypatch)
+    g.ctx.request = SimpleNamespace(focus=SimpleNamespace(kind="item", slot="Helmet"))
+    g.light_gear(None)
+    row = next(r for r in unfinished.rows(g) if r["part"] == "Ring 1")
+    assert "within the 0.00 divine" in row["detail"] and "stays white" in row["detail"]
+    assert "one-part run keeps the items outside its part" in row["detail"] and "a full run" in row["detail"]
+    g = _gear({"Ring 1": _item("Amethyst Ring", 0.0, rare=False), "Helmet": _item("Rare Helmet", 5.0)}, 5.0, {},
+              monkeypatch)
+    g.ctx.request = SimpleNamespace(focus=None)
+    g.light_gear(None)
+    row = next(r for r in unfinished.rows(g) if r["part"] == "Ring 1")
+    assert row["detail"].endswith("a bigger budget fills it") and "one-part" not in row["detail"]
+
+
+def test_the_trade_down_reads_both_sides_on_the_same_weighing(monkeypatch):
+    # (AUDIT96's NIT A67-313: `before` read at light_gear's weighing, `after` right after reweigh(): a weighing that adds
+    # 0.5 kept a trade that really loses 0.2: the shield 3.0 -> 2.6, four whites +0.05 each)
+    rares = {"Weapon 2": _shield, "Amulet": _jewel("Amulet", 0.05), "Ring 1": _jewel("Ring", 0.05),
+             "Ring 2": _jewel("Ring", 0.05), "Boots": _jewel("Boots", 0.05)}
+    g = _gear(_run1_like(), 5.0, rares, monkeypatch)
+
+    def reweigh():
+        g.build.rescore()
+        g.build.score += 0.5
+
+    rows = g.trade_down(reweigh)
+    assert rows and not any(r["kept"] for r in rows)
+    assert g.build.equipped["Weapon 2"].price == 4.15 and not g.build.equipped["Amulet"].rare

@@ -199,11 +199,13 @@ def lock_all(state: dict, search: Any) -> dict:
 
 
 def white_slots(equipped: dict) -> list[str]:
-    """(FINALIZE12) The gear slots (no flask / charm) holding a white (Normal) item."""
-    from builder.search.gear import CHARM_SLOTS, is_flask_slot, is_normal
+    """(FINALIZE12) The gear slots holding a white (Normal) item; with gear.LIGHT_FLASKS (the manager's ruling (2)) the
+    flask / charm slots too."""
+    from builder.search import gear as gear_module
 
     return sorted(s for s, o in equipped.items()
-                  if o is not None and not is_flask_slot(s) and s not in CHARM_SLOTS and is_normal(o))
+                  if o is not None and gear_module.is_normal(o)
+                  and (gear_module.LIGHT_FLASKS or (not gear_module.is_flask_slot(s) and s not in gear_module.CHARM_SLOTS)))
 
 
 def focus_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, focus: dict, seed: int = 0) -> dict:
