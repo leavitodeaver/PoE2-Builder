@@ -12672,6 +12672,9 @@ class Assumptions:
         gem13_ug_mods, gem13_ug_notes = r10_gem13.unstable_for(  # (R10 GEM13)
             self, main, group, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
         hand_mods, hand_notes = hand_mods + gem13_ug_mods, hand_notes + gem13_ug_notes
+        gem13_sb_mods, gem13_sb_notes = r10_gem13.sharpened_for(self, main, group, forbidden)  # (R10 GEM13)
+        gem13_cb_mods, gem13_cb_notes = r10_gem13.combustion_for(self, main, group, stats, forbidden)  # (R10 GEM13)
+        hand_mods, hand_notes = hand_mods + gem13_sb_mods + gem13_cb_mods, hand_notes + gem13_sb_notes + gem13_cb_notes
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.CLUSTER_ENTRY))["sets"]

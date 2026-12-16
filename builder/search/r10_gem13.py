@@ -394,3 +394,123 @@ def unstable_for(assumptions, main, group: dict | None, main_types: set[str],
             pct = max(pct, number((r.get("supportStats") or {}).get(UNSTABLE_STAT)))
     share, how = assumptions.jagged_ground_share(main.name, set(main_types), group)
     return unstable_10(main, share, how, pct or UNSTABLE_10, forbidden)
+
+
+# Sharpened Blades and Combustion (1.0 supports; the overlay game-27404403): both feed on KILLS, so their rate is the
+# build's own kills (build.kills: models.kill_rate, the boss preset's killable adds, or on a mapping request the build's
+# own clear, packs.kill_rate; a lone boss: 0, as before, with the note). PoB maps none of their stats (checked: vendor
+# SkillStatMap.lua: sharpened_blades_* and support_fiery_demise_* absent).
+# - Sharpened Blades (sup_dex.lua SupportSharpenedBladesPlayer; Bladed Melee Attacks): "Gain Honed Edge for {0} seconds
+#   when a Supported Skill Dismembers a target" (sharpened_blades_duration_ms 8000) and "Honed Edge grants {0}% of damage
+#   Gained as Physical damage" (sharpened_blades_gain_%_of_damage_as_physical_on_slicing 10), at most
+#   sharpened_blades_max_stacks 3 (taken as stacks of 10% each, MEDIUM). Dismember happens on a kill (KeywordPopups
+#   Dismember: "Some Hits will Dismember Monsters they kill"; Wind Blades always do). Which killing Hits Dismember isn't
+#   stated (UNVERIFIED): the support's premise is that its Bladed Melee Attacks do, so every enemy kill is taken as a
+#   Dismembering kill by the supported skill (the build plays to land them; LOW-MEDIUM; RESEARCH asked), stacks
+#   min(3, 8 s x kills a second) (each lasting 8 s), DamageGainAsPhysical BASE 10 x stacks on every skill.
+# - Combustion (sup_str.lua SupportCombustionPlayer; Attacks): "Adds {0} to {1} Fire damage to Attacks for {2} seconds on
+#   Killing Enemies Ignited by Supported Skills" (support_fiery_demise_buff_grant_minimum / maximum_added_fire_damage by
+#   gem level, support_fiery_demise_base_buff_duration 8000). An enemy killed is taken as Ignited by the supported skill
+#   at its chance to Ignite on Hit (PoB's IgniteChanceOnHit, capped at 1: one hit before death, the lower reading;
+#   MEDIUM-LOW), the buff refreshed by each such kill: up min(1, 8 s x those kills a second); FireMin / FireMax BASE on
+#   Attacks x that uptime.
+SHARPENED = "Sharpened Blades"
+SHARPENED_STATS = ("sharpened_blades_gain_%_of_damage_as_physical_on_slicing", "sharpened_blades_duration_ms",
+                   "sharpened_blades_max_stacks")
+SHARPENED_10 = (10.0, 8000.0, 3.0)
+SHARPENED_ENTRY = "model-gem13-sharpened-blades"
+COMBUSTION = "Combustion"
+COMBUSTION_STATS = ("support_fiery_demise_buff_grant_minimum_added_fire_damage",
+                    "support_fiery_demise_buff_grant_maximum_added_fire_damage", "support_fiery_demise_base_buff_duration")
+COMBUSTION_SECONDS_10 = 8.0
+COMBUSTION_ENTRY = "model-gem13-combustion"
+
+
+def _support_values(build, main, name: str, stats: tuple[str, ...]) -> dict[str, float]:
+    """{stat: value} of `name`'s support stats on the main skill (its group's activeSkills row)."""
+    got: dict[str, float] = {}
+    for r in build.call("activeSkills", supportStats=list(stats))["skills"]:
+        if r.get("name") == main.name and r.get("group") == main.group:
+            for k, v in (r.get("supportStats") or {}).items():
+                if k in stats and number(v) != 0:
+                    got[k] = number(v)
+    return got
+
+
+def _in_group(group: dict | None, name: str) -> bool:
+    return bool(rules10.on() and group and any(n.get("name") == name and n.get("enabled", True)
+                                                for n in group.get("gems") or []))
+
+
+def honed_edge_stacks(kills: float, seconds: float, cap: float) -> float:
+    """Average Honed Edge stacks from `kills` Dismembering kills a second, each stack `seconds` long, at most `cap`."""
+    return max(0.0, min(cap, kills * seconds))
+
+
+def sharpened_10(main, kills: float, how: str, values: tuple[float, float, float],
+                 forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    from builder.search import models
+    if main is None or SHARPENED_ENTRY in forbidden:
+        return [], []
+    pct, ms, cap = values
+    stacks = honed_edge_stacks(kills, ms / 1000, cap)
+    # (Bladed: "Swords, Axes, and Daggers have blades", KeywordPopups Bladed; PoB's UsingSword / UsingAxe / UsingDagger
+    # conditions from the wielded weapons, so another weapon reads 0; an Axe + Dagger pair would count twice, LOW)
+    mods = [models.raw_mod("DamageGainAsPhysical", "BASE", round(pct * stacks, 4), tag=SHARPENED_ENTRY, condition=c,
+                           not_condition=n) for c, n in (("UsingSword", None), ("UsingAxe", "UsingSword"),
+                                                         ("UsingDagger", "UsingSword"))] if stacks else []
+    return mods, [{
+        "label": f"{main.name}: Sharpened Blades' Honed Edge on Dismember*", "value": f"+{pct * stacks:.3g}% as Physical",
+        "entry": SHARPENED_ENTRY, "confidence": "LOW-MEDIUM (the kill rate LOW; every kill a Dismember UNVERIFIED)",
+        "basis": (f"Sharpened Blades (1.0): Honed Edge ({pct:g}% of damage as Physical, {ms / 1000:g} s, at most {cap:g} "
+                  f"stacks) when {main.name} Dismembers a target, which happens on a kill (KeywordPopups Dismember): "
+                  f"{kills:.3f} kills/s ({how or 'no kills'}), each taken as a Dismembering kill by {main.name} "
+                  f"(UNVERIFIED which killing Hits Dismember), so {stacks:.2f} stacks on average: +{pct * stacks:.3g}%"),
+        "play": (f"Sharpened Blades: kill with {main.name} (a Sword, Axe or Dagger) to keep Honed Edge up; against a "
+                 "lone boss (no kills) it adds nothing")}]
+
+
+def sharpened_for(assumptions, main, group: dict | None, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    if main is None or not _in_group(group, SHARPENED):
+        return [], []
+    build = assumptions.build
+    got = _support_values(build, main, SHARPENED, SHARPENED_STATS)
+    values = tuple(got.get(k) or d for k, d in zip(SHARPENED_STATS, SHARPENED_10))
+    kills = getattr(build, "kills", None) or (0.0, 0.0, "")
+    return sharpened_10(main, number(kills[0]), str(kills[2]), values, forbidden)  # type: ignore[arg-type]
+
+
+def combustion_10(main, kills: float, how: str, ignite: float, low: float, high: float, seconds: float,
+                  forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    from builder.search import models
+    if main is None or COMBUSTION_ENTRY in forbidden:
+        return [], []
+    chance = max(0.0, min(1.0, ignite))
+    up = max(0.0, min(1.0, seconds * kills * chance))
+    mods = ([models.raw_mod(n, "BASE", round(v * up, 4), tag=COMBUSTION_ENTRY, mod_flags=["Attack"])
+             for n, v in (("FireMin", low), ("FireMax", high))] if up > 0 and high > 0 else [])
+    return mods, [{
+        "label": f"{main.name}: Combustion's Fire on killing its Ignited enemies*",
+        "value": f"{low * up:.3g}-{high * up:.3g} Fire to Attacks", "entry": COMBUSTION_ENTRY,
+        "confidence": "LOW-MEDIUM (the kill rate LOW; Ignited at the chance of one Hit)",
+        "basis": (f"Combustion (1.0): Adds {low:g} to {high:g} Fire damage to Attacks for {seconds:g} s on killing an "
+                  f"enemy {main.name} Ignited: {kills:.3f} kills/s ({how or 'no kills'}) x {chance:.0%} Ignited (its "
+                  f"chance to Ignite on Hit, one Hit before death; PoB reads it against the boss's ailment threshold, an add's is lower: "
+                  f"the lower reading) = up {up:.0%} of the fight"),
+        "play": (f"Combustion: Ignite and kill enemies with {main.name}; against a lone boss (no kills) it adds nothing")}]
+
+
+def combustion_for(assumptions, main, group: dict | None, stats: dict,
+                   forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    if main is None or not _in_group(group, COMBUSTION):
+        return [], []
+    build = assumptions.build
+    got = _support_values(build, main, COMBUSTION, COMBUSTION_STATS)
+    low, high = got.get(COMBUSTION_STATS[0], 0.0), got.get(COMBUSTION_STATS[1], 0.0)
+    seconds = got.get(COMBUSTION_STATS[2], COMBUSTION_SECONDS_10 * 1000) / 1000
+    kills = getattr(build, "kills", None) or (0.0, 0.0, "")
+    # (an Attack's chance is kept per hand by PoB, as its HitAverage: models.glory_events' MECHC43 note; either hand)
+    fields = [f"{p}IgniteChanceOnHit" for p in ("", "MainHand.", "OffHand.")]
+    got_chance = build.call("stats", fields=fields)
+    ignite = max(number(got_chance.get(f)) for f in fields)
+    return combustion_10(main, number(kills[0]), str(kills[2]), ignite / 100, low, high, seconds, forbidden)
