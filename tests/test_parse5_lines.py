@@ -228,7 +228,7 @@ def test_leviathan_scales_from_the_timed_line_endurance_consumed_and_stuns_on_yo
     armour, lightning = mods
     assert armour["line"] == "1% more Armour" and armour["scale"] == pytest.approx(40.0)
     assert lightning["line"] == "+1% of Armour also applies to Lightning Damage" and lightning["scale"] == pytest.approx(250.0)
-    n = parse5_lines.mean_stacks(0.25 + 3 * 0.1, 0.5, 10)
+    n = parse5_lines.mean_stacks_jumps([(0.25, 1), (0.1, 3)], 0.5, 10)  # (A67-356: the 3 Scales at once)
     mods, _ = parse5_lines.leviathan_model([timed, endu], 0.1, "e", 0.5, "s")
     assert mods[0]["scale"] == pytest.approx(4 * n, abs=1e-3)
     none, why = parse5_lines.leviathan_model([endu], 0.0, "no consumer", 0.1, "s")

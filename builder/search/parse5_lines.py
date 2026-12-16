@@ -337,6 +337,41 @@ def mean_stacks(gain: float, loss: float, cap: int) -> float:
     return sum(k * w for k, w in enumerate(weights)) / sum(weights)
 
 
+def mean_stacks_jumps(gains: list[tuple[float, int]], loss: float, cap: int) -> float:
+    """(A67-356, AUDIT98 404v NIT) The steady-state mean of a count on 0..cap that jumps up by `size` (held to the cap)
+    at each `rate` of `gains` [(rate a second, size)] and falls by one at `loss` a second: the balance equations of that
+    chain solved exactly (Gaussian elimination, cap + 1 states). All sizes 1: mean_stacks."""
+    gains = [(r, max(int(k), 1)) for r, k in gains if r > 0]
+    if not gains:
+        return 0.0
+    if loss <= 0:
+        return float(cap)
+    n = cap + 1
+    q = [[0.0] * n for _ in range(n)]  # generator: q[i][j] the rate i -> j
+    for i in range(n):
+        for r, k in gains:
+            j = min(i + k, cap)
+            if j != i:
+                q[i][j] += r
+        if i > 0:
+            q[i][i - 1] += loss
+        q[i][i] = -sum(q[i][j] for j in range(n) if j != i)
+    # pi Q = 0, sum(pi) = 1: the transposed system with its last equation swapped for the normalisation
+    a = [[q[j][i] for j in range(n)] + [0.0] for i in range(n)]
+    a[-1] = [1.0] * n + [1.0]
+    for c in range(n):
+        piv = max(range(c, n), key=lambda r_: abs(a[r_][c]))
+        a[c], a[piv] = a[piv], a[c]
+        if abs(a[c][c]) < 1e-15:
+            continue
+        for r_ in range(n):
+            if r_ != c and a[r_][c] != 0.0:
+                f = a[r_][c] / a[c][c]
+                a[r_] = [x - f * y for x, y in zip(a[r_], a[c])]
+    pi = [a[i][n] / a[i][i] if abs(a[i][i]) > 1e-15 else 0.0 for i in range(n)]
+    return sum(i * max(p_, 0.0) for i, p_ in enumerate(pi))
+
+
 def daresso_model(texts: list[str], frenzy: float, frenzy_how: str, landed: float,
                   landed_how: str) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for DARESSO_GAIN / DARESSO_LOSE: `frenzy` Frenzy Charges you consume a second, `landed` boss hits
@@ -395,7 +430,9 @@ def leviathan_model(texts: list[str], endurance: float, endurance_how: str, stun
         return [], []
     label = "Leviathan Scales (more Armour, Armour against Lightning)*"
     gain = timed + per * max(endurance, 0.0)
-    n = mean_stacks(gain, max(stuns, 0.0), LEVIATHAN_MAX)
+    # (A67-356 NIT) the Endurance line's Scales come N at once: a jump of N, not N single steps
+    n = mean_stacks_jumps([(timed, 1), (max(endurance, 0.0), int(per) if per >= 1 else 1)] if per > 0 else [(timed, 1)],
+                          max(stuns, 0.0), LEVIATHAN_MAX)
     if n <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"no Scale gained (no timed line, no Endurance Charge consumed: {endurance_how}): 0"}]
@@ -403,7 +440,7 @@ def leviathan_model(texts: list[str], endurance: float, endurance_how: str, stun
             line("+1% of Armour also applies to Lightning Damage", LEVIATHAN_LIGHTNING * n, tag="LeviathanScales")], [{
         "label": label, "value": f"{n:.1f} Scales: {LEVIATHAN_ARMOUR * n:.0f}% more Armour", "confidence": "MEDIUM",
         "basis": (f"gained {gain:.2f}/s ({timed:.2f}/s timed, {per:g} per Endurance Charge consumed: {endurance_how}), "
-                  f"lost one a Stun on you ({stuns:.3f}/s: {stuns_how}; Heavy Stuns not counted): a mean {n:.2f} of "
+                  f"lost one a Stun on you ({stuns:.3f}/s: {stuns_how}; Heavy Stuns on you not counted: only while raising a shield, parrying or riding, RESEARCH115 A22, a small overcount of Scales for those builds; each hit of a boss combo counted, the defence cadence): a mean {n:.2f} of "
                   f"{LEVIATHAN_MAX} (the steady state); each 4% more Armour and +25% of Armour against Lightning "
                   "(KeywordPopups); PoB doesn't read the lines (0 before)"),
         "play": f"keep from being Stunned to hold your Scales: {n:.1f} on average (without the lines 0)"}]

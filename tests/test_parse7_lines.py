@@ -162,3 +162,19 @@ def test_spinehail_bow_uses_at_the_main_share_before_the_death_readers():
     assert "models.own_uses(main, stats)}" not in src
     shared = {"Speed": 2.0, "_main_share": 0.5, models.MAIN_PAID_KEY: None}
     assert models.own_uses(None, models.at_main_share(shared, per_use=False))[0] == pytest.approx(1.0)
+
+
+def test_leviathan_jumps_and_loss_cadence():
+    """A67-356 (AUDIT98 404v): the Endurance line's 3 Scales come at once; losses at the defence cadence."""
+    # all single steps: the same as mean_stacks
+    assert parse5_lines.mean_stacks_jumps([(0.5, 1)], 0.5, 10) == pytest.approx(parse5_lines.mean_stacks(0.5, 0.5, 10))
+    assert parse5_lines.mean_stacks_jumps([(0.7, 1)], 0.3, 10) == pytest.approx(parse5_lines.mean_stacks(0.7, 0.3, 10))
+    assert parse5_lines.mean_stacks_jumps([], 1.0, 10) == 0.0
+    assert parse5_lines.mean_stacks_jumps([(0.1, 3)], 0.0, 10) == 10.0
+    # +3 at 0.1/s against 0.3 losses/s: the same mean gain as +1 at 0.3/s, but a higher mean (jumps overshoot)
+    jump = parse5_lines.mean_stacks_jumps([(0.1, 3)], 0.3, 10)
+    assert 0 < jump and jump != pytest.approx(parse5_lines.mean_stacks(0.3, 0.3, 10))
+    endurance = "Gain 3 Leviathan Scales for each Endurance Charge you consume"
+    mods, notes = parse5_lines.leviathan_model([endurance], 0.1, "e", 0.3, "s")
+    assert mods[0]["scale"] == pytest.approx(4 * jump, abs=1e-3)
+    assert '_light_stuns_raised(lv_read, "defence")' in inspect.getsource(assumptions.Assumptions.models)
