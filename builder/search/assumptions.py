@@ -768,6 +768,7 @@ PRESS_MANA_FIT = os.environ.get("POE2_PRESS_MANA_FIT", "1") != "0"
 # POE2_PRESS_FIT_AFTER_DRAIN=0: before.
 PRESS_FIT_AFTER_DRAIN = os.environ.get("POE2_PRESS_FIT_AFTER_DRAIN", "1") != "0"
 MOM_BEFORE_PRESSES = os.environ.get("POE2_MOM_BEFORE_PRESSES", "1") != "0"  # (ROLES3, A67-376: mana_cap's note)
+TOTEM_TIME_NOW = os.environ.get("POE2_TOTEM_TIME_NOW", "1") != "0"  # (ROLES3, A67-358 point 3: mana_cap's note)
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 # (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
 # held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
@@ -23081,6 +23082,14 @@ class Assumptions:
         tshare = 1.0  # (ROLES3, A67-358: the time share the main's cost is charged at, stamped on the cap's line)
         if MANA_CAP_TIME_SHARE and callable(getattr(getattr(self.build, "objective", None), "busy", None)):
             tshare = main_time_share(self.build, main, hits=False, cost=False)
+            if (TOTEM_TIME_NOW and (bool(getattr(main, "by_totem", False))
+                                    or number(getattr(main, "totem_limit", 0)) > 0)):
+                # (ROLES3, AUDIT98 A67-358's third point) a totem main skips recap(), so the press model's scale this
+                # reads (set later in the pass) is the LAST pass's. A totem main keeps its whole rate (TIME5; TIME2's
+                # free main in models.press_model: its scale undoes objective.busy(), so its share is ~1; the totems
+                # use the skill on their own, placing them is the player's time): its cost at its whole rate, 1,
+                # which no pass leaves stale
+                tshare = 1.0
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
         try:
             self.build.press_mana_fit = {}  # (ROLES2: PRESS_MANA_FIT, this pass's reading)

@@ -124,3 +124,27 @@ def test_skill_hits_takes_t_once():
     hits, _ = a._skill_hits(build, group, 1, {"Ice Strike": 0.7})
     chance = _m.hit_fraction({"name": "Ice Strike", "speed": 2.0})
     assert hits == pytest.approx(2.0 * chance * 0.7 * 0.4)  # (t x cut_t = what the Mana pays; not 0.7 x 0.28)
+
+
+# ---- A67-358 point 3 (AUDIT98): a totem main's cost isn't charged at the press model's stale time share
+def _cap_spend(skill, press_scales, monkeypatch, on=True):
+    monkeypatch.setattr(a, "TOTEM_TIME_NOW", on)
+    seen = {}
+
+    def row(pools, *args, **kw):
+        seen.update({k: v[2] for k, v in pools.items()})
+        return 1.0, None
+    monkeypatch.setattr(_m, "mana_cap_row", row)
+    objective = SimpleNamespace(press_scales=press_scales, busy=lambda: 0.0)
+    build = SimpleNamespace(stats={"ManaPerSecondCost": 24.3, "ManaRegenRecovery": 19.4},
+                            call=lambda method, **kw: {"lines": []}, objective=objective)
+    a.Assumptions.mana_cap(SimpleNamespace(build=build, mods=[]), skill, {})
+    return seen.get("Mana")
+
+
+def test_a_totem_main_cost_at_its_whole_rate(monkeypatch):
+    totem = _m.Skill("Ice Strike", group=1, attack=True, by_totem=True)
+    assert _cap_spend(totem, {"Ice Strike": 0.5}, monkeypatch) == pytest.approx(24.3)  # (a stale 0.5 not read)
+    assert _cap_spend(totem, {"Ice Strike": 0.5}, monkeypatch, on=False) == pytest.approx(12.15)  # (before)
+    hand = _m.Skill("Ice Strike", group=1, attack=True)
+    assert _cap_spend(hand, {"Ice Strike": 0.5}, monkeypatch) == pytest.approx(12.15)  # (a hand-used main: unchanged)
