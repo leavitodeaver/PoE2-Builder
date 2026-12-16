@@ -1126,6 +1126,12 @@ def test_dual_sword_parry_sweep_scales_sword_slashs_hit_by_their_multipliers():
     assert mechr1.sword_parry_hit(1000.0, 99)[0] == pytest.approx(1000 * 2.64 / 8.28)  # (capped at the table's 40)
     src = inspect.getsource(assumptions.parry_retaliation)
     assert "sword_parry_hit" in src and "SWORD_PARRY_KEY" in src
+    # (MECHR5, POE2T30129) a dual-wield row has only per-hand hits; the level comes from the group's gem
+    row = {"MainHand.AverageHit": 28.3, "OffHand.AverageHit": 28.3, "HitChance": 76}
+    hit, level, how = mechr1.sword_slash_row_hit(row, [{"name": "Sword Slash", "level": 20}])
+    assert hit == pytest.approx(28.3) and level == 20 and "main hand" in how
+    assert mechr1.sword_slash_row_hit({"AverageHit": 50.0}, [])[:2] == (50.0, 1.0)
+    assert "sword_slash_row_hit" in src
 
 
 def test_sandblast_and_blade_plunge_disks_feed_eroding_sands():

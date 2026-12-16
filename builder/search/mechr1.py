@@ -1396,6 +1396,22 @@ def sword_parry_hit(slash_hit: float, level: float) -> tuple[float, str]:
                  f"{SWORD_PARRY_MULT[lv]:.0%} / {SWORD_SLASH_MULT[lv]:.0%} (their level {lv + 1} multipliers, LOW)")
 
 
+def sword_slash_row_hit(row: dict, gems: list[dict]) -> tuple[float, float, str]:
+    """(Sword Slash's average hit, its gem level, how) for sword_parry_hit from its useRates row and its group's gems.
+    (MECHR5, real PoB POE2T30128 / 30129: an UNDERCOUNT, the sweep was always 0) A dual-wield attack's useRates row
+    carries no top-level AverageHit, only MainHand.AverageHit / OffHand.AverageHit, so the sweep read 0; and
+    models.Skill has no level, so the level read 1. Now: AverageHit, else the main hand's (one sweep with the main-hand
+    sword, LOW; the off hand's alike on two equal swords, UNVERIFIED which the sweep uses), at the group's Sword Slash
+    gem level (1 when not given)."""
+    hit = float((row or {}).get("AverageHit") or 0.0)
+    how = "its average hit"
+    if hit <= 0:
+        hit = float((row or {}).get("MainHand.AverageHit") or 0.0)
+        how = "its main hand's average hit (a dual-wield row; one sweep with the main-hand sword, LOW)"
+    level = next((float(g.get("level") or 0.0) for g in gems or [] if g.get("name") == SWORD_SLASH), 0.0) or 1.0
+    return max(hit, 0.0), level, how
+
+
 # --- Sandblast's and Blade Plunge's Sand Disks for Eroding Sands (MECHR4, the manager 16 Dec 10:51; UNDER before) -----
 # - Sandblast (1.0 ActiveSkills sandblast: "When you have maximum Glory, whip up a deadly Sand Disk that remains centred
 #   on you for a duration, dealing damage to nearby enemies at an interval. Creating additional Sand Disks while the disk
