@@ -6879,7 +6879,19 @@ def reload_values(facts: dict, reloaded: dict) -> dict:
             if facts["stats"].get(k) != reloaded["stats"].get(k)}
 
 
-def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, list[str]]:
+# (FINALIZE12; FINALIZE11's open item, the manager 15 Dec 21:40 (a)) the reload check compared the reloaded stats BEFORE
+# restore_config put back the config inputs the reload dropped (PoB writes an input at its own default as a Placeholder,
+# which loads as unset: SEARCH33), so a model reading such an input (the boss distance, a curse's range) read its
+# fallback and the check flagged a difference the delivered build doesn't have: POE2T28104's FullDPS 175,952 delivered
+# vs 152,966 reloaded (x0.87) while the same reloaded build, config restored and settled again, read 138,359 vs 138,409
+# (reapply_drift, 0.04%). Now the inputs come back first (`config_before`), the reloaded stats are read on them, and the
+# stats read before the restore stay in the result as "verify_before_restore" (with the inputs restored) when they
+# differ. POE2_SEARCH_RELOAD_RESTORE_FIRST=0: compared before the restore (before)
+RELOAD_RESTORE_FIRST = os.environ.get("POE2_SEARCH_RELOAD_RESTORE_FIRST", "1") != "0"
+
+
+def reload_code(search: "Search", code: str, facts: dict,
+                config_before: dict | None = None) -> tuple[dict, dict, list[str]]:
     """(finalize_task's reload check) The exported code loaded again in this engine, the search's assumptions put back,
     and every RESULT_FIELDS stat compared. What PoB itself warns about in the code, without the search's assumptions (a
     skill on weapon set 2 can be flagged only on a fresh load), joins the live build's warnings for the checks, and the
@@ -6893,6 +6905,15 @@ def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, l
     plain = build.call("facts", fields=[])["warnings"]
     search.assumptions.reinstall()
     reloaded = build.call("facts", fields=RESULT_FIELDS)
+    if RELOAD_RESTORE_FIRST and config_before is not None:  # (FINALIZE12: the dropped inputs back before comparing)
+        unrestored = reloaded
+        restored = restore_config(build, config_before)
+        if restored:
+            reloaded = build.call("facts", fields=RESULT_FIELDS)
+            before = reload_values(facts, unrestored)
+            reloaded["restored_config"] = restored
+            if before:
+                reloaded["before_restore"] = before
     mismatched = [k for k in RESULT_FIELDS if not reload_same(facts["stats"].get(k), reloaded["stats"].get(k))]
     joined = {**facts, "warnings": list(dict.fromkeys([*facts["warnings"], *reloaded["warnings"], *plain]))}
     joined.pop("replaced_warnings", None)
@@ -8389,7 +8410,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions = list(search.assumptions.active)
     config_before = dict(build.call("getConfig")["input"])
     trace.append(["play guide + export", round(build.score, 4)])  # (SEARCH64)
-    facts, reloaded, mismatched = reload_code(search, code, facts)
+    facts, reloaded, mismatched = reload_code(search, code, facts, config_before)
     trace.append(["reload check", round(build.score, 4)])  # (SEARCH64)
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
@@ -8520,7 +8541,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # 2 m" (20, PoB's default) came back unset, the curse model read the 5 m fallback, Blasphemy's Despair left the boss,
     # and 8 of 9 combined-set gates were flagged UNSETTLED at exactly the play guide's "without" number (A0 22,607 ->
     # 18,722, its row "Boss at 2 m (at 5 m instead)")
-    result["reload_restored_config"] = restore_config(build, config_before)
+    result["reload_restored_config"] = sorted({*restore_config(build, config_before),
+                                               *(reloaded.get("restored_config") or ())})
+    if reloaded.get("before_restore"):  # (FINALIZE12: the reload's stats before the dropped inputs came back)
+        result["verify_before_restore"] = reloaded["before_restore"]
     # Last, after everything above has read the build: the same state applied again (SEARCH32, the manager's 09:35 ruling)
     # (SEARCH65: with FINALIZE_CLOCK on, the fresh score only when asked: reapply_fresh_on; SEARCHD14's tests-only
     # POE2_SEARCH_TEST_SKIP_FRESH=1 skips it too; R10 NEWS3: the delivered build's virtual ascendancy goes with it)

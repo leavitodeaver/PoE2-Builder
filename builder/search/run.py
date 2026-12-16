@@ -486,6 +486,30 @@ def _finalize_clock() -> bool:
     return bool(getattr(inner, "FINALIZE_CLOCK", False))
 
 
+# (FINALIZE12; the manager's Q5, 13 Dec 17:40, restated 15 Dec 21:40: "while delivered and fresh disagree by >5%, show the
+# LOWER as the headline, flagged 'unsettled', with both numbers") The rule was a note only: the UNSETTLED note named the
+# other readings, but the headline (result["dps"]["full"]) stayed the delivered one, also when a re-settle or the fresh
+# score of the same build read lower (an OVERCOUNT in what THE USER sees). Now the lowest of the delivered DPS, its
+# re-settles and its fresh score is the headline when it is more than UNSETTLED_HEADLINE_SHARE under the delivered one;
+# the delivered number stays in dps["delivered"] and the note. A higher reading leaves the headline as delivered (the
+# lower one already is it). POE2_SEARCH_UNSETTLED_HEADLINE=0: the delivered number (before)
+UNSETTLED_HEADLINE = os.environ.get("POE2_SEARCH_UNSETTLED_HEADLINE", "1") != "0"
+UNSETTLED_HEADLINE_SHARE = 0.05
+
+
+def unsettled_headline(final: dict) -> tuple[float, float | None]:
+    """(FINALIZE12, Q5) The headline DPS and, when it isn't the delivered number, the delivered number."""
+    delivered = final["dps"]
+    drift = final.get("reapply_drift") or {}
+    readings = [x for x in [*(drift.get("after") or []), drift.get("fresh")] if isinstance(x, (int, float))]
+    if not UNSETTLED_HEADLINE or not readings or not isinstance(delivered, (int, float)) or delivered <= 0:
+        return delivered, None
+    low = min(readings)
+    if low < delivered * (1.0 - UNSETTLED_HEADLINE_SHARE):
+        return low, delivered
+    return delivered, None
+
+
 def floors_at_full_uptime(checks: list[dict], penalties: list, stats: dict, floor_deltas: list[dict]) -> None:
     """The request's floors count an effect only at full uptime (the user's rule): finalize's facts are read with every
     part-time effect on (conditions, flasks, ledger shares), so each floor is checked on the worst of those stats and the
@@ -1468,7 +1492,9 @@ class Run:
                        " (its code's fresh score not run: cut by the time limit, or switched off)" if not _finalize_clock() else
                        " (its code not scored from scratch: POE2_SEARCH_FINALIZE_CLOCK, the fresh score only when asked)")
                     + ": a model reads its own last output or state the search "
-                    "carried, so this number depends on how the build was reached; treat it as uncertain")
+                    "carried, so this number depends on how the build was reached; treat it as uncertain"
+                    + (lambda h: f". The headline shows the LOWER reading, {h[0]:,.0f} (FINALIZE12, the manager's Q5)"
+                       if h[1] is not None else "")(unsettled_headline(final)))
             return self.result(final, problems)
 
     # Continue and optimize one part (SEARCHD1; the user, 24 Nov: "options to continue working on the overall build, or to
@@ -1846,7 +1872,9 @@ class Run:
             "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                "ascendancyAllocated")},
             "ascendancy_nodes": final.get("ascendancy_nodes") or [],  # (UI7; BUILDTEST4: the result view lists them)
-            "dps": {"full": final["dps"], "main": final["main_dps"], "pob_full": final.get("pob_full_dps"),
+            "dps": {**(lambda h: {"full": h[0], "delivered": h[1], "unsettled": True} if h[1] is not None
+                       else {"full": h[0]})(unsettled_headline(final)),  # (FINALIZE12, Q5: the lower headline)
+                    "main": final["main_dps"], "pob_full": final.get("pob_full_dps"),
                     "excluded": final.get("excluded_dps"), "excluded_from": final.get("excluded_from"),
                     "added": final.get("added_dps") or {}},  # (damage computed outside PoB, by source: SEARCH14)
             # What was maximized, and the clear estimate beside boss DPS (PLAN.md §5.5)
@@ -1855,6 +1883,10 @@ class Run:
                       "basis": f"monster life cleared per second in a map pack of {PACK_SIZE} (PLAN.md §5.5); "
                                "PoB doesn't model clear speed"},
             "stats": facts["stats"], "checks": checks, "code": final["code"], "verified": final["verified"],
+            # (FINALIZE12: the reload check's readings: what differed, the config inputs it restored first, and what
+            # differed before they came back)
+            "verify_values": final.get("verify_values") or {}, "reload_restored_config": final.get("reload_restored_config"),
+            "verify_before_restore": final.get("verify_before_restore"),
             # (THE USER 14 Dec) every item's lines, also for entries the finish / the user's code made without them
             "gear": fill_item_lines(final["gear"], final["code"]), "spent": spent, "owned": owned,
             "groups": final["groups"], "conditions": final["conditions"],

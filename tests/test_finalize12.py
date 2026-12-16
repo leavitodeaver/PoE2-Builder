@@ -321,6 +321,7 @@ def _light_gems(monkeypatch, values, groups_spec, log=None, kinds=("main", "side
     g.commit = commit
     g.fill_stamp = lambda: 0
     g.count_rule = lambda n: None
+    g.gem_cost = lambda n: 0.0
     return g, build, state, deltas
 
 
@@ -342,13 +343,15 @@ def test_every_open_socket_the_fill_did_not_reach_gets_a_light_pick(monkeypatch)
 def test_a_light_pick_that_lowers_the_score_is_not_kept_and_the_reason_says_so(monkeypatch):
     log = {(1, ("Raise Shield",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
                                     "untried_sockets": 5}}
-    values = {"Fizzle": -0.2, "Arms Length": 0.05}  # (PoB's order puts Fizzle first: one trial, it lowers the score)
+    values = {"Fizzle": -0.2, "Arms Length": 0.05}  # (PoB's order puts Fizzle first: it lowers the score)
     g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Raise Shield"])}, log)
-    assert g.light_fill() == {1: []}
-    assert len(state["groups"][1]["gems"]) == 1 and build.score == pytest.approx(1.0)
+    # (FINALIZE12, the manager's ruling (1): up to 3 trials a socket: Fizzle loses, Arms Length is kept; the next
+    # socket's only option, Fizzle, loses: the group stops there)
+    assert g.light_fill() == {1: ["Arms Length"]}
+    assert len(state["groups"][1]["gems"]) == 2 and build.score == pytest.approx(1.05)
     reasons = g.open_sockets()[0]["reasons"]
-    assert any("light fill" in r and "no further support that scores no lower" in r and "Fizzle -20.0%" in r
-               for r in reasons)
+    assert any("light fill" in r and "no further support that scores no lower" in r
+               and "Fizzle -19.1% DPS (score -0.2000)" in r for r in reasons)
     assert not any(r.startswith("the fill's time ran out: not tried") for r in reasons)
 
 
@@ -473,3 +476,83 @@ def test_a_group_the_light_fill_reached_has_its_not_finished_row_say_what_it_fou
     rows = {r["part"]: r["detail"] for r in run.unfinished_rows(final) if r["step"] == "supports"}
     assert rows["Sandblast's group"] == "5 support sockets left open: " + light
     assert rows["Sword Slash's group"].endswith("the fill's time ran out before it tried everything")
+
+
+# --- (a) the overcount check: the headline is the lower reading (Q5); the reload compares after the dropped config ---------
+
+def test_a_lower_resettle_or_fresh_reading_past_5_percent_is_the_headline():
+    from builder.search import run as run_module
+
+    final = {"dps": 138408.6, "reapply_drift": {"after": [138358.8, 138358.9], "fresh": None}}
+    assert run_module.unsettled_headline(final) == (138408.6, None)  # (0.04%: settled, delivered stays)
+    final = {"dps": 182309.0, "reapply_drift": {"after": [182000.0], "fresh": 101444.0}}  # (bt21's numbers)
+    assert run_module.unsettled_headline(final) == (101444.0, 182309.0)
+    final = {"dps": 13830.0, "reapply_drift": {"after": [19985.0, 20282.0], "fresh": 24608.0}}  # (bt23: higher readings)
+    assert run_module.unsettled_headline(final) == (13830.0, None)
+    final = {"dps": 100.0, "reapply_drift": {"after": [96.0], "fresh": None}}  # (4%: within the 5%)
+    assert run_module.unsettled_headline(final) == (100.0, None)
+    assert run_module.unsettled_headline({"dps": 100.0}) == (100.0, None)
+
+
+def test_the_result_headlines_the_lower_reading_and_keeps_the_delivered_one():
+    import inspect
+
+    from builder.search import run as run_module
+
+    src = inspect.getsource(run_module.Run.result)
+    assert "unsettled_headline(final)" in src and '"delivered": h[1], "unsettled": True' in src
+    assert '"verify_before_restore": final.get("verify_before_restore")' in src
+
+
+def test_the_reload_check_compares_after_the_dropped_config_inputs_come_back(monkeypatch):
+    from builder.search import inner
+
+    state = {"config": {"enemyDistance": 20}, "loaded": False}
+
+    def call(name, **kw):
+        if name == "loadXml":
+            state["loaded"] = True
+            state["config"] = {}  # (PoB's Placeholder: an input at its default loads as unset)
+            return {}
+        if name == "facts":
+            # a model reading the boss distance falls back to 5 m when it is unset: less damage
+            full = 175952.0 if state["config"].get("enemyDistance") == 20 else 152966.0
+            return {"stats": {"FullDPS": full}, "warnings": []}
+        if name == "getConfig":
+            return {"input": dict(state["config"])}
+        raise AssertionError(name)
+
+    build = SimpleNamespace(call=call, set_config=lambda values: state["config"].update(values))
+    search = SimpleNamespace(build=build, assumptions=SimpleNamespace(reinstall=lambda: None))
+    monkeypatch.setattr(inner, "_virtual_state", lambda b: None)
+    monkeypatch.setattr(inner, "_put_virtual_state", lambda b, v: None)
+    monkeypatch.setattr(inner, "codes", SimpleNamespace(decode=lambda c: c))
+    monkeypatch.setattr(inner, "replaced_cost_warnings", lambda facts, _pools: facts)
+    monkeypatch.setattr(inner, "RESULT_FIELDS", ["FullDPS"])
+    facts = {"stats": {"FullDPS": 175952.0}, "warnings": []}
+    _, reloaded, mismatched = inner.reload_code(search, "xml", facts, {"enemyDistance": 20})
+    assert mismatched == [] and reloaded["restored_config"] == ["enemyDistance"]
+    assert reloaded["before_restore"] == {"FullDPS": [175952.0, 152966.0]}
+    monkeypatch.setattr(inner, "RELOAD_RESTORE_FIRST", False)  # (the switch off: compared before the restore)
+    _, reloaded, mismatched = inner.reload_code(search, "xml", facts, {"enemyDistance": 20})
+    assert mismatched == ["FullDPS"]
+
+
+def test_a_light_side_pick_that_costs_nothing_comes_before_a_priced_lineage_one(monkeypatch):
+    # (POE2T28104: Sandblast's light trial was Amanamu's Tithe, a lineage support (priced), alphabetical first; -0.0% DPS
+    # and a lower score, so the socket stayed empty)
+    log = {(1, ("Sandblast",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
+                                 "untried_sockets": 5}}
+    values = {"Amanamu's Tithe": -0.001, "Arbiter's Reach": -0.001, "Armour Break": 0.0, "Behead I": 0.0}
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Sandblast"])}, log)
+    g.gem_cost = lambda n: 2.5 if n in ("Amanamu's Tithe", "Arbiter's Reach") else 0.0
+    done = g.light_fill()
+    assert done[1][:2] == ["Armour Break", "Behead I"]  # (the free ones first, PoB's order within)
+    reasons = g.open_sockets()[0]["reasons"]  # (3 sockets left: both priced picks score lower, said with numbers)
+    assert any("Amanamu's Tithe -0.1% DPS (score -0.0010, it costs 2.50 divine)" in r for r in reasons)
+    from builder.search import gems as gems_module
+
+    monkeypatch.setattr(gems_module, "LIGHT_FREE_FIRST", False)  # (the switch off: PoB's order)
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Sandblast"])}, log)
+    g.gem_cost = lambda n: 2.5 if n in ("Amanamu's Tithe", "Arbiter's Reach") else 0.0
+    assert g.light_fill()[1][0] == "Armour Break"  # (found on the 3rd trial)

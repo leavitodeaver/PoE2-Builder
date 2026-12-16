@@ -531,7 +531,17 @@ FILL_MAX_TRIALS = 12  # real trials one open socket may take in finalize's fill,
 # no lower: the brief's rule), and its real DPS change is said in the group's "Not finished" row. LOW: one trial a socket is
 # a search-effort setting. POE2_SEARCH_LIGHT_SUPPORTS=0: off (before)
 LIGHT_SUPPORTS = os.environ.get("POE2_SEARCH_LIGHT_SUPPORTS", "1") != "0"
-LIGHT_SUPPORT_TRIES = 1
+# (FINALIZE12; the manager's ruling 15 Dec 21:40 (1): "up to 3 real trials per open socket (side groups too) ... A socket
+# stays empty ONLY when every tried option scores lower, and its row says so with the numbers". POE2T28104 left 14 sockets
+# open on ONE trial each (Amanamu's Tithe / Arbiter's Reach, -0.0% DPS, scored lower))
+LIGHT_SUPPORT_TRIES = 3
+# (FINALIZE12, the same ruling: "find why Amanamu's Tithe ranks first ... prefer a pick that costs nothing extra") A side
+# group's what-ifs all read 0, so _side_ranked fell to PoB's order, which is alphabetical here: Amanamu's Tithe and
+# Arbiter's Reach first, both LINEAGE supports, the only supports with a real price (context.gem_price: an ordinary gem is
+# 0, "found"), so a pick that adds nothing scored lower by its price alone. Now, among equal what-ifs and equal model
+# flags, a light pick that costs nothing comes first (gem_cost, PoB's order kept within). POE2_SEARCH_LIGHT_FREE_FIRST=0:
+# PoB's order (before)
+LIGHT_FREE_FIRST = os.environ.get("POE2_SEARCH_LIGHT_FREE_FIRST", "1") != "0"
 # (FINALIZE12, A/B POE2T28103: the ON arm's finalize ran 50+ min on one core and was stopped (no result). light_fill's
 # per-group loop re-read the open count after each kept pick; a pick that doesn't take a socket (the group as set holds
 # the same gems: PoB or set_group drops it) left the count as it was, so the same pick was "kept" again without end, with
@@ -1747,6 +1757,7 @@ class Gems:
             picks: list[str] = []
             none = False  # (the last socket tried kept nothing: no pick scored no lower)
             tried: dict[str, float] = {}
+            scores: dict[str, float] = {}  # (FINALIZE12: each trial's score change, for the row's numbers)
             stuck = None  # (a pick that didn't take a socket)
             cut = False  # (the deadline came first)
             for _ in range(open_):
@@ -1759,6 +1770,8 @@ class Gems:
                 if not options:
                     break
                 if kind in ("side", "free"):  # (no what-if: a side group's all read 0, SIDE_GAP; models' supports first)
+                    if LIGHT_FREE_FIRST:  # (FINALIZE12: a free support before a priced one; stable: PoB's order within)
+                        options = sorted(options, key=lambda c: self.gem_cost(c) > 0.0)
                     ranked = self._side_ranked(options, [(0.0, {})] * len(options), LIGHT_SUPPORT_TRIES)
                 else:  # (the main / meta / granted groups' what-ifs rank: one batch)
                     scored = build.gem_deltas([{"group": index, "slot": len(names) + 1, "gem": c} for c in options])
@@ -1770,6 +1783,7 @@ class Gems:
                 for c in ranked:
                     self.commit(index, names + [c], group)
                     tried[c] = (round(build.objective.dps(build.stats) / dps_before - 1, 4) if dps_before > 0 else 0.0)
+                    scores[c] = round(build.score - before, 6)
                     if build.score >= before - EPSILON and not any(
                             v > shorts.get(k, 0.0) + 1e-9 for k, v in self._shorts().items()):
                         kept = c
@@ -1790,7 +1804,7 @@ class Gems:
                 self.checkpoint()
             new = dict(entry) if entry is not None else {"kind": kind, "tried": {}, "spirit": [], "dropped": {},
                                                           "cut": True, "untried": []}
-            new.update(light=picks, light_tried=tried, stamp=Gems.fill_stamp(self))
+            new.update(light=picks, light_tried=tried, light_scores=scores, stamp=Gems.fill_stamp(self))
             if none:
                 new["light_none"] = True  # (no pick scored no lower: said in open_sockets)
             if stuck is not None:
@@ -2198,9 +2212,13 @@ class Gems:
                     elif entry.get("light_cut"):
                         end = f"its {LIGHT_SUPPORT_MAX_SECONDS:.0f} s cap ran out before this socket"
                     elif entry.get("light_none") or not entry["light"]:
+                        scores = entry.get("light_scores") or {}
                         end = ("found no further support that scores no lower than empty"
-                               + (": tried " + ", ".join(f"{n} {v:+.1%}" for n, v in light_tried) + " DPS"
-                                  if light_tried else ""))
+                               + (": tried " + ", ".join(
+                                   f"{n} {v:+.1%} DPS" + (f" (score {scores[n]:+.4f}"
+                                                          + (f", it costs {self.gem_cost(n):.2f} divine" if
+                                                             self.gem_cost(n) > 0 else "") + ")" if n in scores else "")
+                                   for n, v in light_tried) if light_tried else ""))
                     else:
                         end = "found no legal support left to try"
                     reasons.append("the full fill's time ran out; the light fill (one ranking and up to "
