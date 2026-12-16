@@ -76,6 +76,7 @@ def test_the_trial_picks_the_three_lines_the_build_wants(rules10):
     held = ItemOption("Some Coat", "Grand Regalia", "Body Armour", None, "Some Coat\nGrand Regalia", True, 1.0, "high", 65)
     out = trial(FakeGear([held, plain]), "Body Armour", held, deadline=float("inf"))
     assert out.name == MORIOR and out.variants == ("Life", "Spirit", "Mana") and out.price == 7.0
+    assert out.confidence == "estimate (LOW)" and "UNKNOWN" in out.price_note  # (AUDIT99 A67-374: no "high")
     assert sum(PER_SOCKET in line for line in out.raw.splitlines()) == 3
     assert out.version.startswith(pool_uniques.LABEL)
 

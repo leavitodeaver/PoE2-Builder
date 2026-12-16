@@ -63,3 +63,27 @@ def test_the_search_offers_every_cursecarver(rules10, monkeypatch):
     wands = [o for o in ctx.item_options.get("Wand", []) if o.name == "Cursecarver"]
     assert len(wands) == 5 and len({o.raw for o in wands}) == 5 and {o.price for o in wands} == {5.0}
     assert sum(1 for o in wands if o.version.startswith(pool_uniques.ONE_OF_LABEL)) == 4
+    copies = [o for o in wands if o.version.startswith(pool_uniques.ONE_OF_LABEL)]  # (AUDIT99 A67-375)
+    assert all(o.confidence == "estimate (LOW)" and "UNKNOWN" in o.price_note and len(o.variants) == 1 for o in copies)
+
+
+def test_one_of_price_uses_a_recorded_price_and_holds_back_an_unseen_variant():
+    """(AUDIT99 A67-375) a copy's own trade price when recorded; else the feed's price labelled LOW / UNKNOWN; an unseen
+    variant (Darkness Enthroned's Helmet) only with a listing; SSF as it is."""
+    import time
+    from types import SimpleNamespace
+
+    from builder.data import unique_versions
+    from builder.search.context import ItemOption
+
+    held = ItemOption("Darkness Enthroned", "Fine Belt", "Belt", None, "Darkness Enthroned\nFine Belt", True, 2.0,
+                      "high", 65, version="Variant: Helmet", variants=("Helmet",))
+    empty = SimpleNamespace(ssf=False, unique_versions={})
+    assert pool_uniques.one_of_price(empty, held, unseen=True) is None
+    unknown = pool_uniques.one_of_price(empty, held)
+    assert unknown.price == 2.0 and unknown.confidence == "estimate (LOW)" and "Helmet" in unknown.price_note
+    listed = SimpleNamespace(ssf=False, unique_versions={unique_versions.key("Darkness Enthroned", ("Helmet",)): {
+        "name": "Darkness Enthroned", "variants": ["Helmet"], "priced_at": time.time(), "listed": 2, "price": 9.0}})
+    priced = pool_uniques.one_of_price(listed, held, unseen=True)
+    assert priced.price == 9.0 and priced.confidence.startswith("trade, this version (2 listed")
+    assert pool_uniques.one_of_price(SimpleNamespace(ssf=True), held, unseen=True) is held

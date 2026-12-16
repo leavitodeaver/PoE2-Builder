@@ -62,9 +62,10 @@ POOLS_10 = {
         "Stun Threshold", "Life Regeneration", "Reduced Crit Damage")),
 }
 # Uniques rolling ONE of a few variants, PoB's text selecting one (Selected Variant): the plain offer keeps PoB's choice,
-# one_of_copies offers each other variant (context.item_options), priced as the plain unique (one feed entry for all).
-# Each is a single selection (no overcount); before this the search saw PoB's default only (an UNDERCOUNT where another
-# variant suits the build). Live (poe.ninja Conquerors 13 Dec, optional lines): Cursecarver's five "+4 to Level of
+# one_of_copies offers each other variant (context.item_options), each priced by one_of_price (AUDIT99 A67-375: its own
+# recorded trade price, else the feed's any-variant price labelled "estimate (LOW)", UNKNOWN for this variant). One line
+# per item, as PoB's text has it (one Selected Variant line; UNVERIFIED on live items: no per-item trade fetch yet); before
+# this the search saw PoB's default only (an UNDERCOUNT where another variant suits the build). Live (poe.ninja Conquerors 13 Dec, optional lines): Cursecarver's five "+4 to Level of
 # <curse> Skills" (1,034 listings), Rite of Passage's nine Spirits (86), The Vertex's two "no Attribute Requirements"
 # lines (63), Darkness Enthroned's "as though it was" Shield / Gloves / Boots (1,385; the Helmet and Body Armour ones,
 # PoB's variants 1-2, are on no poe.ninja line: offered, UNVERIFIED, poe.ninja's lists are not complete pools: Grip above).
@@ -74,6 +75,8 @@ ONE_OF_10 = {
     "The Vertex": ("Equipment", "Skill Gems"),
     "Darkness Enthroned": ("Helmet", "Body Armour", "Gloves", "Boots", "Shield"),
 }
+# (AUDIT99 A67-375) variants no live listing was seen for: offered only once a Trade search has priced them as listed
+ONE_OF_UNSEEN_10 = {"Darkness Enthroned": frozenset({"Helmet", "Body Armour"})}
 ONE_OF_LABEL = "Variant"
 LABEL = "Pool lines"
 
@@ -117,7 +120,8 @@ def one_of_copies(name: str, raw: str) -> list[dict]:
     for label in ONE_OF_10[name]:
         index = variants.names.index(label) + 1
         if index != variants.selected[0]:
-            out.append({"version": f"{ONE_OF_LABEL}: {label}", "raw": with_variants(raw, variants, (index,))})
+            out.append({"version": f"{ONE_OF_LABEL}: {label}", "raw": with_variants(raw, variants, (index,)),
+                        "variants": (label,), "unseen": label in ONE_OF_UNSEEN_10.get(name, ())})
     return out
 
 
@@ -194,6 +198,19 @@ def rolled_price(ctx, option, feed: float | None):
     return dataclasses.replace(option, confidence="estimate (LOW)", price_note=(
         f"price UNKNOWN for this roll ({', '.join(option.variants)}): the price feed's {feed or 0.0:g} div is any "
         f"{option.name}'s floor, one with these lines may cost far more; the Trade button prices this roll"))
+
+
+def one_of_price(ctx, option, unseen: bool = False):
+    """(AUDIT99 A67-375) A one-of copy's price, as rolled_price; None (not offered) for a variant no live listing was
+    seen for (ONE_OF_UNSEEN_10) unless a Trade search recorded it as listed. SSF: as it is."""
+    from builder.data import unique_versions
+
+    if getattr(ctx, "ssf", False):
+        return option
+    priced = unique_versions.lookup(getattr(ctx, "unique_versions", None), option.name, option.variants)
+    if unseen and not (priced and priced.get("listed")):
+        return None
+    return rolled_price(ctx, option, option.price)
 
 
 def _trial_one(gear, slot: str, target, plain, deadline: float):

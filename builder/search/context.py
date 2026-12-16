@@ -925,11 +925,13 @@ class Context:
                     (base.get("req") or {}).get("level") or 0, version=copy["version"],
                     price_note=unique_line_variants.PRICE_NOTE)))
             for copy in pool_uniques.one_of_copies(unique["name"], unique["raw"]):  # (ITEMS19: its other variants)
-                options[base["type"]].extend(self.granted_versions(ItemOption(
+                held = pool_uniques.one_of_price(self, ItemOption(  # (AUDIT99 A67-375: priced per variant)
                     unique["name"], base["name"], base["type"], base.get("subType"),
                     self.corrected_raw(unique["name"], copy["raw"]), True, price, confidence,
                     (base.get("req") or {}).get("level") or 0, version=copy["version"],
-                    price_note=unique_line_variants.PRICE_NOTE)))
+                    variants=copy["variants"]), copy["unseen"])
+                if held is not None:
+                    options[base["type"]].extend(self.granted_versions(held))
         return options
 
     def copy_options(self, unique: dict, floors: set[str]) -> list[ItemOption]:
