@@ -63307,6 +63307,15 @@ def crit_on_you_mods(source_lines: Iterable[dict], equipped: dict, chilled: floa
 MUTABLE_STAR_ARMOUR = re.compile(r"^Defend against Hits as though you had (\d+(?:\.\d+)?)% more Armour per "
                                  r"(\d+(?:\.\d+)?)% current Energy Shield$", re.I)
 MUTABLE_STAR_TAG = "MutableStarArmour"
+# (R10 HOTMECH1; 1.0.0b Hotfix, 14 Dec, 1.0.0b.md line 56: "Fixed a bug where The Mutable Star unique body armour granted
+# a larger bonus to effective armour than intended"; a possible OVERCOUNT, defence only) No data row changed (REL5's
+# 27353744 -> 27404403 diff: no Mods / stat / description row of it), so the fix is code-side and HOW it was fixed is
+# UNVERIFIED (checked: the archived notes, patch-note aggregators and a web search, 15 Dec: no GGG explanation; the
+# GGG forum post renders client-side only). Under the 1.0 rules the LOWER reading leads (the manager's header, the
+# standing practice): PoB's MAX (the larger of the star and the largest "Defend with" line), no mod of ours; the
+# multiplied reading (R105-4) is a labelled row. 0.5 rules: unchanged. RE-CHECK: r10/recheck/HOTMECH1.md.
+MUTABLE_STAR_FIX_10 = ("1.0.0b Hotfix: the Mutable Star's effective-armour bonus was larger than intended and is fixed "
+                       "(how is UNVERIFIED: no data row changed), so the lower reading leads")
 MUTABLE_STAR_ENTRY = "model-pobafix3-mutable-star-armour"
 
 
@@ -63320,6 +63329,16 @@ def mutable_star_armour(texts: Iterable[str], parts: dict,
         return [], []
     both = (1 + others / 100) * (1 + star / 100)
     pob = 1 + max(others, star) / 100
+    if rules10.on():  # (HOTMECH1; 1.0.0b Hotfix line 56: see MUTABLE_STAR_FIX_10)
+        return [], [{
+            "label": "The Mutable Star's more Armour beside your largest \"Defend with\" line*",
+            "value": f"x1.000 (PoB's reading: the larger alone, x{pob:.3f})", "confidence": "LOW",
+            "entry": MUTABLE_STAR_ENTRY,
+            "basis": (f"{MUTABLE_STAR_FIX_10}: your largest \"Defend with N% of Armour\" ({100 + others:g}%) and the "
+                      f"Mutable Star's {star:g}% more Armour at your current Energy Shield: the larger alone "
+                      f"x{pob:.3f} (PoB). Row (UNVERIFIED, the pre-fix reading R105-4): they multiply, x{both:.3f} "
+                      f"(x{both / pob:.3f} over PoB)"),
+            "play": ""}]
     return [raw_mod("ArmourDefense", "MAX", 100 * (both - 1), tag=MUTABLE_STAR_TAG)], [{
         "label": "The Mutable Star's more Armour on top of your largest \"Defend with\" line*",
         "value": f"x{both / pob:.3f} Armour against hits", "confidence": "MEDIUM-LOW", "entry": MUTABLE_STAR_ENTRY,

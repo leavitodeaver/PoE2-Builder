@@ -85,3 +85,19 @@ def test_festering_wounds_last_8_seconds(monkeypatch):
     assert M.festering_wounds(3.0, 1.0) == (20.0, 40.0)  # the 20 cap now reached at 2.5 a second, not 5
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert M.festering_wounds(1.0, 1.0) == (0.0, 0.0)
+
+
+STAR = "Defend against Hits as though you had 1% more Armour per 1% current Energy Shield"
+
+
+def test_the_mutable_star_takes_pobs_max_under_1_0(monkeypatch):
+    """(1.0.0b Hotfix line 56; how GGG fixed it UNVERIFIED) the lower reading leads: no mod (PoB's MAX, x2.000 for a
+    200% Defend with line beside 80% more), the multiplied x3.600 a labelled row; 0.5 keeps R105-4's multiplied mod."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    parts = {"found": True, "others": 100.0, "star": 80.0}
+    mods, notes = M.mutable_star_armour([STAR], parts)
+    assert mods == [] and "x2.000" in notes[0]["value"] and "x3.600" in notes[0]["basis"]
+    assert "UNVERIFIED" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    mods, _ = M.mutable_star_armour([STAR], parts)
+    assert mods[0]["value"] == pytest.approx(260.0)

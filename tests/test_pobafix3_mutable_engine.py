@@ -15,7 +15,7 @@ def _amulet(*lines: str) -> str:
     return "\n".join(["Rarity: Rare", "Test Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0", *lines])
 
 
-def test_the_mutable_star_multiplies_defend_with(engine):
+def test_the_mutable_star_multiplies_defend_with(engine, monkeypatch):
     from builder.request.schema import BuildRequest
     from builder.search import models
     from builder.search.context import Context, make_payload
@@ -34,7 +34,10 @@ def test_the_mutable_star_multiplies_defend_with(engine):
     print("MUTABLE STAR parts", parts, "PoB ArmourDefense", before)
     assert parts["found"] and parts["others"] == pytest.approx(100) and parts["star"] == pytest.approx(80)
     assert before == pytest.approx(1.0)  # PoB: the larger alone (200% of Armour)
+    assert models.mutable_star_armour([DEFEND, STAR], parts)[0] == []  # (HOTMECH1: 1.0, PoB's MAX leads)
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the 0.5 rules' multiplied reading, R105-4)
     mods, _ = models.mutable_star_armour([DEFEND, STAR], parts)
+    monkeypatch.delenv("POE2_RULES")
     build.call("setAssumptions", mods=mods)
     after = models.number(build.call("stats", fields=["ArmourDefense"]).get("ArmourDefense"))
     print("MUTABLE STAR after", after)
