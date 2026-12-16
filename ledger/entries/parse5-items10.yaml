@@ -143,3 +143,20 @@
   sources: ["builder/search/parse5_lines.py", "data/game-27404403/tables/KeywordPopups.json (DaressosDance)"]
   test_in_game: "Consuming Frenzy Charges stacks Daresso's Dance; each hit taken removes one."
   status: proposed
+
+- id: parse5-model-leviathan-scales
+  title: 'Leviathan Scales (The Leviathan: timed and per Endurance Charge consumed, lost per Stun; parse5_lines.leviathan_model)'
+  kind: pob_gap
+  model: leviathan_scales
+  match: '^(?:Gain \d+ Leviathan Scales? every \d+(?:\.\d+)? seconds?|Gain \d+ Leviathan Scales? for each Endurance Charge you consume)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 The Leviathan. No reader before (checked: git grep -i "leviathan scale" over parse-3 and the open lane tips
+    mech-r1 / gem-10 / items-17 / pbexport-8 / roles-1 / origin/main; POE2T29746's screen). KeywordPopups
+    LeviathanScales: each 4% more Armour and +25% of Armour against Lightning, never expire, one lost per Stun, max 10.
+    Mean Scales = the steady state of the gains (the timed line, N per Endurance Charge consumed: build.charge_flow) and
+    the losses (Light Stuns on you: recovery._light_stuns_raised; Heavy Stuns not counted). MEDIUM.
+  sources: ["builder/search/parse5_lines.py", "data/game-27404403/tables/KeywordPopups.json (LeviathanScales)"]
+  test_in_game: "Wearing The Leviathan, Scales build every 4 s and one drops each time you are Stunned."
+  status: proposed

@@ -84,6 +84,8 @@ def test_strike_types_hold_the_tools_name_for_strikes():
     ("Your Minions Gain Unholy Might for 10 seconds when they Revive", "parse5-model-unholy-on-revive", True),
     ("Gain 1 Daresso's Dance whenever you Consume a Frenzy Charge", "parse5-model-daresso-dance", True),
     ("Lose 1 Daresso's Dance when you take damage from a Hit", "parse5-model-daresso-dance", True),
+    ("Gain 1 Leviathan Scale every 4 seconds", "parse5-model-leviathan-scales", True),
+    ("Gain 3 Leviathan Scales for each Endurance Charge you consume", "parse5-model-leviathan-scales", True),
 ])
 def test_parse5_ledger_entries(line, entry_id, model):
     from builder import ledger
@@ -190,3 +192,18 @@ def test_daresso_zero_without_frenzy_consumed():
     assert mods == [] and "no Frenzy Charge consumed" in notes[0]["basis"]
     assert parse5_lines.daresso_model(["Lose 1 Daresso's Dance when you take damage from a Hit"], 1, "", 1, "") == ([], [])
     assert "p5_dance.daresso_model(" in inspect.getsource(assumptions.Assumptions.models)
+
+
+def test_leviathan_scales_from_the_timed_line_endurance_consumed_and_stuns_on_you():
+    timed = "Gain 1 Leviathan Scale every 4 seconds"
+    endu = "Gain 3 Leviathan Scales for each Endurance Charge you consume"
+    mods, notes = parse5_lines.leviathan_model([timed, endu], 0.0, "none", 0.0, "no stuns")
+    armour, lightning = mods
+    assert armour["line"] == "1% more Armour" and armour["scale"] == pytest.approx(40.0)
+    assert lightning["line"] == "+1% of Armour also applies to Lightning Damage" and lightning["scale"] == pytest.approx(250.0)
+    n = parse5_lines.mean_stacks(0.25 + 3 * 0.1, 0.5, 10)
+    mods, _ = parse5_lines.leviathan_model([timed, endu], 0.1, "e", 0.5, "s")
+    assert mods[0]["scale"] == pytest.approx(4 * n, abs=1e-3)
+    none, why = parse5_lines.leviathan_model([endu], 0.0, "no consumer", 0.1, "s")
+    assert none == [] and "no Scale gained" in why[0]["basis"]
+    assert "parse5_lines.leviathan_model(" in inspect.getsource(assumptions.Assumptions.models)

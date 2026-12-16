@@ -312,3 +312,47 @@ def daresso_model(texts: list[str], frenzy: float, frenzy_how: str, landed: floa
                   "Evasion (KeywordPopups); PoB doesn't read the lines (0 before)"),
         "play": (f"without Frenzy consumption 0 stacks; with it {n:.1f} (keep consuming Frenzy Charges faster than the "
                  "boss hits you)")}]
+
+
+# (PARSE5) The Leviathan (1.0 unique body armour): "Gain 1 Leviathan Scale every 4 seconds" and "Gain 3 Leviathan Scales
+# for each Endurance Charge you consume". No reader (checked, the manager's 06:07 rule: git grep -i "leviathan scale" over
+# parse-3 and mech-r1 / gem-10 / items-17 / pbexport-8 / roles-1 / origin/main, builder engine ledger: none; POE2T29746's
+# no-model screen: the Endurance line moves nothing). Leviathan Scales (KeywordPopups LeviathanScales, 27404403): "Each
+# grants 4% more Armour, +25% of Armour also applies to Lightning Damage. Leviathan Scales never expire, but one Scale is
+# lost each time you are Stunned. Maximum 10 stacks." Mean Scales = the steady state (mean_stacks) of the gains (N / T a
+# second from the timed line + N per Endurance Charge consumed, build.charge_flow["Endurance"]) and the losses (Light
+# Stuns on you a second: recovery._light_stuns_raised, the build's own Stun threshold against the boss's hits; Heavy
+# Stuns on you not counted: a slight overcount of Scales). Given as PoB's own lines x the mean: "1% more Armour" x 4n
+# (a stack's more taken as one summed MORE, as PoB sums a per-stack more) and "+1% of Armour also applies to Lightning
+# Damage" x 25n (ModParser 2595). MEDIUM: the build-up at the start not counted.
+LEVIATHAN_TIMED = re.compile(r"^Gain (\d+) Leviathan Scales? every (\d+(?:\.\d+)?) seconds?$", re.I)
+LEVIATHAN_ENDURANCE = re.compile(r"^Gain (\d+) Leviathan Scales? for each Endurance Charge you consume$", re.I)
+LEVIATHAN_MAX = 10
+LEVIATHAN_ARMOUR, LEVIATHAN_LIGHTNING = 4.0, 25.0
+
+
+def leviathan_model(texts: list[str], endurance: float, endurance_how: str, stuns: float,
+                    stuns_how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for LEVIATHAN_TIMED / LEVIATHAN_ENDURANCE: `endurance` Endurance Charges you consume a second,
+    `stuns` Stuns on you a second."""
+    from builder.search.models import line
+
+    timed = sum(float(m.group(1)) / float(m.group(2)) for t in texts
+                if (m := LEVIATHAN_TIMED.match(t.strip())) and float(m.group(2)) > 0)
+    per = _sum(LEVIATHAN_ENDURANCE, texts)
+    if timed <= 0 and per <= 0:
+        return [], []
+    label = "Leviathan Scales (more Armour, Armour against Lightning)*"
+    gain = timed + per * max(endurance, 0.0)
+    n = mean_stacks(gain, max(stuns, 0.0), LEVIATHAN_MAX)
+    if n <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"no Scale gained (no timed line, no Endurance Charge consumed: {endurance_how}): 0"}]
+    return [line("1% more Armour", LEVIATHAN_ARMOUR * n, tag="LeviathanScales"),
+            line("+1% of Armour also applies to Lightning Damage", LEVIATHAN_LIGHTNING * n, tag="LeviathanScales")], [{
+        "label": label, "value": f"{n:.1f} Scales: {LEVIATHAN_ARMOUR * n:.0f}% more Armour", "confidence": "MEDIUM",
+        "basis": (f"gained {gain:.2f}/s ({timed:.2f}/s timed, {per:g} per Endurance Charge consumed: {endurance_how}), "
+                  f"lost one a Stun on you ({stuns:.3f}/s: {stuns_how}; Heavy Stuns not counted): a mean {n:.2f} of "
+                  f"{LEVIATHAN_MAX} (the steady state); each 4% more Armour and +25% of Armour against Lightning "
+                  "(KeywordPopups); PoB doesn't read the lines (0 before)"),
+        "play": f"keep from being Stunned to hold your Scales: {n:.1f} on average (without the lines 0)"}]

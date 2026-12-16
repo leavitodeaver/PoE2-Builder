@@ -11480,6 +11480,16 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
         p5_mods, p5_notes = parse5_lines.minion_freeze_mods(texts)
         hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
+        if any(p.match(t.strip()) for t in texts  # (PARSE5: Leviathan Scales from the build's own rates)
+               for p in (parse5_lines.LEVIATHAN_TIMED, parse5_lines.LEVIATHAN_ENDURANCE)):
+            from builder.search import recovery as p5_recovery
+
+            lv_flow = (getattr(build, "charge_flow", None) or {}).get("Endurance") or (0.0, "no Endurance Charge flow")
+            lv_read = {**build.call("stats", fields=list(p5_recovery.LIGHT_STUN_FIELDS)),
+                       "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+            p5_mods, p5_notes = parse5_lines.leviathan_model(
+                texts, number(lv_flow[0]), str(lv_flow[1]), *p5_recovery._light_stuns_raised(lv_read))
+            hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
         if any(parse5_lines.SAND_DISK_FROZEN.match(t.strip()) for t in texts):  # (PARSE5: at the build's own Frozen share)
             p5_mods, p5_notes = parse5_lines.sand_disk_frozen_model(texts, models.ailment_up_of(build)[0].get("Freeze", 0.0))
             hand_mods, hand_notes = hand_mods + p5_mods, hand_notes + p5_notes
