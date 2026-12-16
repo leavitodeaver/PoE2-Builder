@@ -28,7 +28,9 @@ def engine():
 
     enabled = faulthandler.is_enabled()
     faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
-    yield PobEngine()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("POE2_TREE", "1.0")  # (THE USER's codes are on the 1_0 tree; the engine reads it at boot)
+        yield PobEngine()
     if enabled:
         faulthandler.enable()
 
@@ -44,12 +46,23 @@ def _ttr(engine) -> dict:
     return engine.call("setGroup", index=index, main=True, skillPart=1, statSet=1, fields=F)["stats"]
 
 
+# a rare adding Fire to Attacks (nothing to correct on it): Chaos Incarnate's Fire -> Chaos conversion shows on its Fire
+FIRE_RING = "
+".join(["Rarity: RARE", "Probe Loop", "Ruby Ring", "Implicits: 0", "Adds 40 to 60 Fire damage to Attacks"])
+
+
 def _pasted_benevolence(engine) -> str:
     engine.call("newBuild")
     engine.call("setClass", className="Monk", ascendancy="Acolyte of Chayula")
     engine.call("setLevel", level=90)
     engine.call("equip", slot="Weapon 1", raw=BENEVOLENCE, fields=[])
+    engine.call("equip", slot="Ring 1", raw=FIRE_RING, fields=[])
     return _xml(engine)
+
+
+def _allocated(engine) -> set[int]:
+    # (bridge.allocatedNodes leaves ascendancy nodes out: facts' passives hold them)
+    return {p["id"] for p in engine.call("facts", fields=[])["passives"]}
 
 
 def test_a_pasted_benevolence_hits_with_chaos_and_its_ignite_reads_chaos_res(engine):
@@ -60,10 +73,11 @@ def test_a_pasted_benevolence_hits_with_chaos_and_its_ignite_reads_chaos_res(eng
     notes = pasted_items.correct_loaded(engine.call)
     assert notes and "Benevolence" in notes[0]
     fixed = _ttr(engine)
-    # Chaos Incarnate's conversions: as pasted the weapon's Physical stayed Physical; corrected it's all Chaos
-    assert raw.get("MainHand.PhysicalHitAverage", 0) > 0
+    # Chaos Incarnate's conversions: as pasted the ring's Fire stayed Fire; corrected the hit is all Chaos
+    assert raw.get("MainHand.FireHitAverage", 0) > 0
     assert fixed.get("MainHand.PhysicalHitAverage", 0) == 0 and fixed.get("MainHand.FireHitAverage", 0) == 0
     assert fixed["MainHand.ChaosHitAverage"] > raw.get("MainHand.ChaosHitAverage", 0)
+    assert fixed.get("IgniteDPS", 0) > raw.get("IgniteDPS", 0)  # (Chaos can Ignite; 240% Ignite magnitude)
     if fixed.get("IgniteDPS"):  # (Chaos can Ignite / Ignite as Chaos: the boss's Chaos res, not its Fire res)
         at = {}
         for fire, chaos in ((0, 0), (75, 0), (0, 40)):
@@ -90,8 +104,7 @@ def _chayula_with_choice_of_power(engine) -> str:
     engine.call("setClass", className="Monk", ascendancy="Acolyte of Chayula")
     engine.call("setLevel", level=90)
     engine.call("allocate", add=[LUCID_DREAMING, CHOICE_OF_POWER])
-    ids = {n["id"] for n in engine.call("allocatedNodes")["nodes"]}
-    assert {LUCID_DREAMING, CHOICE_OF_POWER} <= ids
+    assert {LUCID_DREAMING, CHOICE_OF_POWER} <= _allocated(engine)
     return _xml(engine)
 
 
@@ -109,7 +122,7 @@ def test_a_pick_saved_by_current_pob_survives_the_load_and_the_export(engine):
     left = re.search(r'\snodes="([^"]*)"', theirs).group(1).split(",")
     assert str(CHOICE_OF_POWER) not in left and str(LUCID_DREAMING) in left
     engine.call("loadXml", xml=theirs)
-    ids = {n["id"] for n in engine.call("allocatedNodes")["nodes"]}
+    ids = _allocated(engine)
     assert CHOICE_OF_POWER in ids and LUCID_DREAMING in ids
     again = _xml(engine)
     assert f'<VariantOverride effectId="{CHOICE_OF_POWER}" nodeId="{LUCID_DREAMING}"/>' in again
@@ -122,4 +135,4 @@ def test_a_variant_override_whose_parent_isnt_allocated_adds_nothing(engine):
     xml = _xml(engine).replace("<Overrides>", f'<Overrides>\n<VariantOverride effectId="{CHOICE_OF_POWER}" '
                                               f'nodeId="{LUCID_DREAMING}"/>', 1)
     engine.call("loadXml", xml=xml)
-    assert CHOICE_OF_POWER not in {n["id"] for n in engine.call("allocatedNodes")["nodes"]}
+    assert CHOICE_OF_POWER not in _allocated(engine)
