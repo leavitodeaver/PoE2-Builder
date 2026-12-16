@@ -69,3 +69,12 @@ def test_break_only_on_ambushing_hits():
     assert amb[0] == pytest.approx(full[0] * 0.25) and "Ambushing hits only" in amb[3]
     none = conditions._armour_break_source(BREAK, dict(stats, _ambush_side=None))
     assert none[0] == 0.0
+
+
+def test_impale_cold_row_adds_cold_to_physical():
+    assert parse4_lines.IMPALE_COLD.match("Treat Cold Damage as though it was Physical for determining Impale Magnitude")
+    row = {"PhysicalHitAverage": 100.0, "PhysicalCritAverage": 200.0, "TotalDPS": 5.0}
+    out = parse4_lines.impale_cold_row(row, {"ColdHitAverage": 50.0, "ColdCritAverage": 80.0,
+                                             "MainHand.ColdHitAverage": None})
+    assert out["PhysicalHitAverage"] == 150.0 and out["PhysicalCritAverage"] == 280.0 and out["TotalDPS"] == 5.0
+    assert "MainHand.PhysicalHitAverage" not in out and row["PhysicalHitAverage"] == 100.0

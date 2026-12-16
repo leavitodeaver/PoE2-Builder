@@ -8105,7 +8105,14 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     leaves unparsed (models.impale_mods)."""
     mods = models.impale_mods(texts)
     row = build.call("stats", fields=models.IMPALE_FIELDS)
+    from builder.search import parse4_lines  # (PARSE4: "Treat Cold Damage as though it was Physical" for Impale)
+
+    impale_cold = any(parse4_lines.IMPALE_COLD.match(t.strip()) for t in texts)
+    if impale_cold:
+        row = parse4_lines.impale_cold_row(row, build.call("stats", fields=parse4_lines.IMPALE_COLD_FIELDS))
     own, how = models.impale_model(row)
+    if impale_cold and own > 0:
+        how = (how + "; " if how else "") + "its Cold hit damage stored too (Treat Cold Damage as though it was Physical)"
     main_index = (build.main_group() or {}).get("index")
     choices = models.press_choices(build)
     others = minion_impale_sources(build)  # (COV80: a minion's innate Impales, Extracted by your Attack hits)
@@ -8125,6 +8132,8 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
         others.append((str(rate.get("name") or "another skill"), uses, rate))
+    if impale_cold:  # (PARSE4: the other groups' Impales store their Cold hit too; their useRates rows carry it)
+        others = [(n, u, parse4_lines.impale_cold_row(r, r)) for n, u, r in others]
     if wanted:  # (R10 MECH149, GEM74's hook: GEM70's Crystalline Shards sources, each Ice Crystal explosion an Impaling
         # hit, the breakers at their own rates (Assumptions.crystal_breakers); PoB reads neither of its stats, so no row
         # above carries these Impales: no double count. Before, defined and never called: an UNDERCOUNT)
@@ -8166,7 +8175,8 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
                       "basis": "; ".join(part for part in (how, other_how) if part),
                       "confidence": "MEDIUM"})
     if own > 0:
-        mods.append(models.derived("AddedImpale", "impale", own * 100, base=models.IMPALE_STORED * blast))
+        mods.append(models.derived("AddedImpale", "impale", own * 100, base=models.IMPALE_STORED * blast,
+                                   **({"cold": True} if impale_cold else {})))  # (PARSE4: DERIVED.impale's a.cold)
     return own, other, mods, notes
 
 

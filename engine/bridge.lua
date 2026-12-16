@@ -2896,6 +2896,9 @@ function DERIVED.impale(out, a)
 		return 0
 	end
 	local stored = (pn * (1 - c) * field("PhysicalHitAverage") + pc * c * field("PhysicalCritAverage")) / p
+	if a.cold then  -- (PARSE4: "Treat Cold Damage as though it was Physical for determining Impale Magnitude")
+		stored = stored + (pn * (1 - c) * field("ColdHitAverage") + pc * c * field("ColdCritAverage")) / p
+	end
 	local per = math.min(p * count, extract) * (a.base or 0.3) * num(out.LedgerImpaleEffect) * stored
 	return math.floor(num(out.TotalDPS) / average * per * 100 + 0.5)
 end

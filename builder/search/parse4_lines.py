@@ -105,3 +105,28 @@ def ambush_break_share(text: str, side: dict | None) -> tuple[float, str] | None
     return share, (f"{float(side['share']):.0%} of the main skill's uses Ambush" +
                    (f", x{w:g} for the dagger's hand" if w != 1 else "") if w > 0 else
                    "the main skill doesn't hit with this weapon, 0")
+
+
+# "Treat Cold Damage as though it was Physical for determining Impale Magnitude" (base_cold_damage_can_impale,
+# UniqueColdDamageCanImpale1; stat_descriptions.csd: "Treat [Cold] [Hit|Damage] as though it was [Physical] for
+# determining [Impale] [BuffMagnitude|Magnitude]"; checked: Stats ids holding "impale" with "cold" in 27404403: this one
+# on Mods; cold_damage_can_impale and ice_crystal_explosion_cold_damage_can_impale carry no Mods row; second source
+# UNVERIFIED). PoB has no form for it (ModParser: no "as though it was physical"). An Impale stores 30% of the Impaling
+# hit's Physical damage (KeywordPopups Impale; models.IMPALE_STORED): with the line its Cold damage counts too, so the
+# main skill's own Impales store (Physical + Cold) hit / crit averages (PoB's after the boss's mitigation, as the
+# Physical part is read), and so do the other groups' (their useRates rows carry the Cold averages; 1.0: a hit that
+# can Impale can't Extract, so most builds Impale with one skill and Extract with the main). Ice Crystal explosions
+# keep their own Cold rule (crystal_impale_sources, appended after).
+IMPALE_COLD = re.compile(r"^Treat Cold Damage as though it was Physical for determining Impale Magnitude$", re.I)
+IMPALE_COLD_FIELDS = ["ColdHitAverage", "ColdCritAverage", "MainHand.ColdHitAverage", "MainHand.ColdCritAverage"]
+
+
+def impale_cold_row(row: dict, cold: dict) -> dict:
+    """models.impale_model's row with the Cold hit / crit averages added to the Physical ones (main hand too)."""
+    out = dict(row)
+    for phys, col in (("PhysicalHitAverage", "ColdHitAverage"), ("PhysicalCritAverage", "ColdCritAverage"),
+                      ("MainHand.PhysicalHitAverage", "MainHand.ColdHitAverage"),
+                      ("MainHand.PhysicalCritAverage", "MainHand.ColdCritAverage")):
+        if cold.get(col) is not None:
+            out[phys] = float(out.get(phys) or 0.0) + float(cold.get(col) or 0.0)
+    return out
