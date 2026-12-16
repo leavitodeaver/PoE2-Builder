@@ -709,7 +709,7 @@ def posture_dazes(groups: list[dict], main_index, stats: dict) -> list[tuple[str
             mine = sum(max(number(o[1]), 0.0) for o in others if o[0] in names) * side_scale
             share = mine / total if total > 0 else 0.0
             who = next((o[0] for o in others if o[0] in names), ", ".join(sorted(n for n in names if n)) or "its skill")
-        fill = max(0.0, breaks - events) if main else breaks
+        fill = max(0.0, breaks - events)  # (AUDIT98 NIT: the main's own Full Break events are no side group's fill)
         rate = fill * min(1.0, share) + (events if main else 0.0)
         how = (f"Break Posture on {who}: the boss Fully Broken {breaks:.3f} times a second, {min(1.0, share):.0%} of the "
                f"Armour broken a second {who}'s" + (f", +{events:.3f}/s Full Break events of its own" if main and events else "")
@@ -769,15 +769,32 @@ def dark_torture_for(build, main, stats: dict, ambush_notes: list[dict],
         return [], [{"label": label, "value": 0, "confidence": "LOW", "entry": DARK_TORTURE_ENTRY,
                      "basis": "the build already Ambushes from Stealth (the Ambush model's row): its Darkness is one "
                               "pool both would spend, not counted together (an UNDERCOUNT here)"}]
-    st = models.at_main_share(stats)
+    st = models.at_main_share(stats if stats.get("_main_share") is not None
+                              else main_time_stats(build, stats, main))  # (AUDIT98 A67-365: as viridi_for)
     uses = models.number(st.get("Speed"))
+    # (AUDIT98 A67-365, an OVERCOUNT) KeywordPopups (1.0): Valour "While you have Valour, you may not gain Rage or
+    # Darkness"; Darkness / Rage "Gaining Rage while you have Darkness will cause you to lose Darkness if there isn't space
+    # for both, and vice versa". With Valour held (valour.blocks_rage: the build holds Valour): no Darkness, 0. With Rage
+    # held (conditions' Rage box, multiplierRage: the build's average Rage), the room left for Darkness is taken as the
+    # share of the maximum Rage not held, 1 - R / max (LOW: the shared room isn't given; row: 0 whenever Rage is held).
+    from builder.search import valour as dt_valour
+    dt_texts = [x.get("text", "") for x in (build.call("sourceLines") or {}).get("lines") or []]
+    if dt_valour.blocks_rage(dt_texts):
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": DARK_TORTURE_ENTRY,
+                     "basis": "the build holds Valour, and while you have Valour you may not gain Darkness (KeywordPopups "
+                              "Valour): no use finds 30 Darkness, 0"}]
+    dt_config = build.call("getConfig") or {}
+    dt_config = dt_config.get("input", dt_config) if isinstance(dt_config, dict) else {}
+    rage = models.number(dt_config.get("multiplierRage"))
+    rage_max = models.number(build.call("stats", fields=["MaximumRage"]).get("MaximumRage")) or 30.0
+    room = max(0.0, 1.0 - rage / rage_max) if rage > 0 else 1.0
     groups = build.call("groups")["groups"]
     grim_group = stealth._stealth_group(groups, stealth.GRIM_BARGAIN)
     grim = grim_group is not None
     crits = models.crits_per_second(st) if grim else 0.0
     grim_gain = stealth.grim_bargain_darkness(crits, 1.0) if grim else 0.0
     fortune = assassin.dark_fortune_regen(build)
-    gain = grim_gain + fortune
+    gain = (grim_gain + fortune) * room  # (A67-365: Rage's share of the room)
     tree = stealth.ambush_inputs(build)
     grim_more = stealth.grim_consume_more(next((float(g.get("level") or 0) for g in (grim_group or {}).get("gems") or []
                                                 if g.get("name") == stealth.GRIM_BARGAIN), None)) if grim else 0.0
@@ -785,7 +802,9 @@ def dark_torture_for(build, main, stats: dict, ambush_notes: list[dict],
     amb_f = stealth.ambush_damage_factor(tree["damage"], stealth.skill_damage_inc(build, stats)[0]) if tree["damage"] else 1.0
     share, more = dark_torture_10(uses, gain, consume, amb_f)
     sources = "; ".join(x for x in (f"Grim Bargain {grim_gain:.2f}/s from {crits:.2f} crits a second" if grim else "",
-                                     f"Dark Fortune {fortune:g}/s" if fortune else "") if x)
+                                     f"Dark Fortune {fortune:g}/s" if fortune else "",
+                                     f"x{room:.2f}: {rage:.1f} of {rage_max:g} Rage held, Rage and Darkness fight for "
+                                     f"room (LOW; row: 0 whenever Rage is held)" if room < 1 else "") if x)
     if more <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": DARK_TORTURE_ENTRY,
                      "basis": f"no Darkness gained ({sources or 'no Grim Bargain, no Dark Fortune'}; Engulf and other "
@@ -825,11 +844,12 @@ def hyrri_for(build, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
         rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
     except Exception:  # (a stand-in build in a unit test)
         return [], []
-    mods, notes = [], []
+    mods, notes, seen = [], [], set()
     for r in rows or []:
         value = number((r.get("supportStats") or {}).get(HYRRI_STAT))
-        if r.get("disabled") or not value or r.get("group") is None:
+        if r.get("disabled") or not value or r.get("group") is None or (r["group"], r["name"]) in seen:
             continue
+        seen.add((r["group"], r["name"]))  # (AUDIT98 NIT: one mod per (group, skill))
         mods += models.in_group([models.raw_mod("ProjectileSpeed", "MORE", value, r["name"], tag=HYRRI_ENTRY)],
                                 r["group"], {r["name"]})
         notes.append({"label": f"{r['name']}: Hyrri's Draw's Projectile speed*", "value": f"{value:+g}% more",

@@ -522,3 +522,62 @@ def test_enduring_legacy_any_scale_for_the_banners_also_grant_lines():
     assert r10_gemr1.enduring_legacy_any_scale(build, ["War Banner"]) == pytest.approx(0.5)
     assert r10_gemr1.enduring_legacy_any_scale(build, ["War Banner", "Dread Banner"]) == 1.0
     assert r10_gemr1.enduring_legacy_any_scale(build, []) == 1.0
+
+
+def test_break_posture_side_fill_skips_the_mains_own_events(monkeypatch):
+    """AUDIT98 NIT: a side group's fill counts the boss's Full Breaks less the main's own Full Break events."""
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    groups = [{"index": 1, "gems": [{"name": "Sunder"}, {"name": "Break Posture"}]},
+              {"index": 2, "gems": [{"name": "Armour Breaker"}, {"name": "Break Posture"}]}]
+    stats = {"_full_break_rate": 0.05, "_break_rate_all": 1000.0, "_break_side_scale": 1.0,
+             "_break_cycle": (8.0, 12.0, 0.02), "_break_others": [("Armour Breaker", 250.0, "x")]}
+    out = {who: rate for who, rate, _, _ in r10_gemr1.posture_dazes(groups, 1, stats)}
+    assert out["Armour Breaker"] == pytest.approx(0.03 * 0.25)
+    assert out["the main skill"] == pytest.approx(0.03 * 0.75 + 0.02)
+
+
+def test_hyrri_one_mod_per_group_and_skill(monkeypatch):
+    """AUDIT98 NIT: two rows of one skill in one group (two parts) give one mod."""
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    row = {"name": "Lightning Arrow", "group": 3, "supportStats": {r10_gemr1.HYRRI_STAT: -20}}
+    build = SimpleNamespace(call=lambda *a, **k: {"skills": [row, dict(row)]})
+    mods, notes = r10_gemr1.hyrri_for(build)
+    assert len(mods) == 1 and len(notes) == 1
+
+
+def _dt_build(lines, rage=None, max_rage=30.0):
+    from builder.preview import stealth
+    groups = {"groups": [{"index": 1, "gems": [{"name": "Twister"}, {"name": r10_gemr1.DARK_TORTURE}]},
+                         {"index": 2, "gems": [{"name": stealth.GRIM_BARGAIN, "level": 20}]}]}
+
+    def call(name, **k):
+        if name == "groups":
+            return groups
+        if name == "sourceLines":
+            return {"lines": [{"text": t} for t in lines]}
+        if name == "getConfig":
+            return {"input": {"multiplierRage": rage} if rage is not None else {}}
+        if name == "stats":
+            return {"MaximumRage": max_rage}
+        return {}
+    return SimpleNamespace(call=call)
+
+
+def test_dark_torture_valour_and_rage(monkeypatch):
+    """AUDIT98 A67-365 (an OVERCOUNT): no Darkness with Valour held; Rage held cuts the room for it."""
+    from builder.search import models, valour
+    from builder.preview import stealth, assassin
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(models, "crits_per_second", lambda st: 2.0)
+    monkeypatch.setattr(assassin, "dark_fortune_regen", lambda b: 0.0)
+    monkeypatch.setattr(stealth, "ambush_inputs", lambda b: {"consume": 0.0, "damage": 0.0})
+    main = SimpleNamespace(group=1, name="Twister")
+    stats = {"Speed": 2.0, "_main_share": 1.0}
+    monkeypatch.setattr(valour, "blocks_rage", lambda lines, *a, **k: "VALOUR" in lines)
+    mods, notes = r10_gemr1.dark_torture_for(_dt_build(["VALOUR"]), main, stats, [])
+    assert mods == [] and notes[0]["value"] == 0 and "Valour" in notes[0]["basis"]
+    _, free = r10_gemr1.dark_torture_for(_dt_build([]), main, stats, [])
+    _, half = r10_gemr1.dark_torture_for(_dt_build([], rage=15), main, stats, [])
+    _, full = r10_gemr1.dark_torture_for(_dt_build([], rage=30), main, stats, [])
+    assert free[0]["value"] > 0 and half[0]["value"] == pytest.approx(free[0]["value"] / 2, rel=1e-3)
+    assert "Rage held" in half[0]["basis"] and full[0]["value"] == 0
