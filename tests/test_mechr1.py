@@ -178,3 +178,22 @@ def test_active_blocked_recently_share_from_raised_shield_and_parries(monkeypatc
     assert conditions.active_blocked_recently_share({"_parry_plan": plan}) == pytest.approx(1 - 0.5 ** 2)
     both = conditions.active_blocked_recently_share({"_raised_share": 0.25, "_parry_plan": plan})
     assert both == pytest.approx(1 - (0.8 * 0.5) ** 2)
+
+
+def test_overgrown_totem_block_lines_are_not_the_players(monkeypatch):
+    """AUDIT97 A67-328: Tawhoa's Overgrowth's 'Fissures Branch an additional time' sits under 'Skills used by Overgrown
+    Totems have:' and must not reach the player's fissures; the quarterstaff's own line still does."""
+    from builder.search import models
+
+    lines = [{"source": "passive:Tawhoa's Overgrowth", "text": "Your Melee Totems can be Overgrown"},
+             {"source": "passive:Tawhoa's Overgrowth", "text": ""},
+             {"source": "passive:Tawhoa's Overgrowth", "text": "Skills used by Overgrown Totems have:"},
+             {"source": "passive:Tawhoa's Overgrowth", "text": "Fissures Branch an additional time"},
+             {"source": "passive:Tawhoa's Overgrowth", "text": "Strikes deal Splash Damage"},
+             {"source": "passive:Ruination", "text": "30% Surpassing Chance for Fissures to Branch an additional time"}]
+    texts = mechr1.outside_overgrown(lines)
+    assert "Fissures Branch an additional time" not in texts and "Strikes deal Splash Damage" not in texts
+    assert "Your Melee Totems can be Overgrown" in texts
+    assert models.fissure_branch_extra(texts) == pytest.approx(0.3)
+    weapon = lines + [{"source": "item:Weapon 1", "text": "Fissures Branch an additional time"}]
+    assert models.fissure_branch_extra(mechr1.outside_overgrown(weapon)) == pytest.approx(1.3)

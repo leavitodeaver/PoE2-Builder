@@ -184,3 +184,25 @@ def lunaris_ambush(texts: list[str], main_name: str | None, strike: bool, share:
                   f"conversion and {LUNARIS_FREEZE * s:.0f}% increased buildup over all uses; the extra Freeze "
                   "consumption isn't counted"),
         "play": "Without Stealth: no Lunaris Boost; with it: every Ambushing Strike converts to Cold."}]
+
+
+# --- (AUDIT97 A67-328) Tawhoa's Overgrowth's "Skills used by Overgrown Totems have:" block ----------------------------
+# bridge.sourceLines gives each of a node's description lines as its own passive line, so the block's "Fissures Branch an
+# additional time" (and its Splash / Aftershock lines) reached the player's own skills as bare lines. They belong to an
+# Overgrown Totem's skills only: for the readers of the player's lines, every line of a source AFTER that header is left
+# out (the header's own source only; other sources untouched).
+OVERGROWN_HEADER = re.compile(r"^Skills used by Overgrown Totems have:?$", re.I)
+
+
+def outside_overgrown(source_lines: list[dict]) -> list[str]:
+    """The build's line texts without the lines that follow an Overgrown-Totem header in the same source (see above)."""
+    out, held = [], set()
+    for e in source_lines or []:
+        text, source = str(e.get("text") or ""), e.get("source")
+        if OVERGROWN_HEADER.match(text.strip()):
+            held.add(source)
+            continue
+        if source in held:
+            continue
+        out.append(text)
+    return out

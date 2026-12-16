@@ -12851,7 +12851,8 @@ class Assumptions:
                 if x["name"] == main.name and x.get("group") == group["index"]), {})
             fis_mods, fis_notes = models.fissure_count_model(
                 main, main.stat_set, sets, got.get("levelStats") or {}, got.get("supportStats") or {},
-                [e["text"] for e in source_lines], bosses.hit_radius(stats)[0], det_split, forbidden,
+                # (MECHR1, AUDIT97 A67-328: an Overgrown Totem's block of lines isn't the player's)
+                mechr1.outside_overgrown(source_lines), bosses.hit_radius(stats)[0], det_split, forbidden,
                 star_moves=(tuple((what, *bosses.relocations(stats, gain=gain)[:2])
                                   for what, gain in (("the tally's low end", True), ("its high end", False)))
                             if main.name in models.STAR_FALL else ()),  # (MECHBB5: the boss's path through the ring)

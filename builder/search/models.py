@@ -47739,7 +47739,7 @@ def fissure_branches(layout: str, level_stats: dict, support_stats: dict) -> tup
 # branch {0} times": branches each Fissure makes, RESEARCH95 R95-18): + sum / 100 branches per Fissure (Surpassing:
 # one per 100%, the rest a chance; KeywordPopups Surpassing), on the skills fissure_branches counts branches for (line /
 # slam / nova layouts), at the same reach share. Tawhoa's Overgrowth's copy ("Skills used by Overgrown Totems have: ...")
-# sits inside the Overgrown block and isn't read here (an Overgrown Totem's own reading; named). LOW-MEDIUM: whether
+# is an Overgrown Totem's: the caller drops it (mechr1.outside_overgrown, AUDIT97 A67-328). LOW-MEDIUM: whether
 # "an additional time" adds one branch per Fissure or one more branching step isn't in the files (the wording matches
 # the support's "branch N times", read as its count).
 FISSURE_BRANCH_EXTRA = re.compile(r"^(?:Fissures Branch an additional time|(\d+(?:\.\d+)?)% Surpassing Chance for Fissures to "
