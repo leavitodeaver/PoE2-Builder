@@ -3290,3 +3290,96 @@ def crushing_play(stages: int, top: int, per: float, gain: float, top_gain: floa
     return line + "."
 
 
+# Explosive Retreat (R10 GEMR10; stub_damage_unread_10 row 90; an OVERCOUNT in PoB's Full DPS). 1.0 sup_dex.lua
+# SupportExplosiveRetreatPlayer (requires GrantsStealth): "Supports Skills which can put you into Stealth, causing them to
+# drop a Detonating bomb Projectile at your feet when they do" (support_trigger_destructive_escape_on_entering_stealth).
+# act_dex.lua TriggeredExplosiveRetreatPlayer "Escape Bomb" (hidden Attack, Area, Projectile, Detonator, DetonatesAfterTime,
+# DoesNotBreakStealth): baseMultiplier 1.81 at level 20, base_skill_detonation_time 2000, area radius 1.5 m (secondary
+# 3 m), 50% of Physical converted to Fire, projectile speed -50% (dropped, not thrown at the target). The skills that
+# GrantsStealth in the 1.0 data: Shroud, Duplicity (gems) and Bloodstalker, Shadowstep, Curtain Call, Into the Shadows
+# (other.lua, ascendancy-granted) (checked: grep "GrantsStealth] = true" over the overlay's Skills). No earlier reader of
+# the support or its bomb (checked: git grep -i "explosive.retreat|destructive_escape|escape.bomb|ExplosiveRetreat" over
+# gem-10 and the tips mech-r1 items-17 pbexport-8 roles-1 parse-3 fixup-2, 16 Dec: only preview/supports_gem2.json's
+# "WAITS-1.0-DATA" name row).
+# Model (no flat rate: the build's own Stealth entries): bombs a second = the supported skill's Stealth entries (Shroud at
+# its use rate, conditions.skill_use_rate; Duplicity at its triggers, preview/duplicity.duplicity_rate: pressed AND the
+# boss's next landing Hit); each bomb lands at your feet and detonates 2 s later: it hits the boss when the boss is
+# within its radius of you (PoB's enemyDistance against the bomb's radius + the boss's hit radius; LOW: you may have moved
+# off as you retreat, and the boss may close in) and is still there after the fuse (bosses.still_there). Its hit: PoB's
+# own row of Escape Bomb (AverageHit, else MainHand.AverageHit, x hit chance). Not read (labelled, an UNDERCOUNT where
+# used): the ascendancy Stealth skills (Bloodstalker, Shadowstep, Curtain Call, Into the Shadows) carrying the support;
+# the 3 m secondary radius (taken: the 1.5 m one, the cautious reading; the 3 m one is a row).
+# Real PoB (POE2T31085, Viper Strike + Shroud): PoB adds Escape Bomb to Full DPS at +35.2 (its own rate, not Shroud's
+# 0.099 entries a second): an OVERCOUNT, cut here (owned_entry_cuts; POE2T31086); at the 2 m melee distance the boss
+# (0.3 m hit radius) is outside the 1.5 m bomb: 0 (the 3 m row reaches it).
+EXPLOSIVE_RETREAT = "Explosive Retreat"
+ESCAPE_BOMB = "Escape Bomb"
+ESCAPE_BOMB_FUSE = 2.0  # (base_skill_detonation_time 2000)
+STEALTH_GRANTERS = ("Shroud", "Duplicity")
+
+
+def escape_bomb_reach(distance: float, radius: float, boss_radius: float) -> float:
+    """1 when the boss (its centre `distance` m away, `boss_radius` m wide) overlaps the bomb's `radius` m at your feet."""
+    return 1.0 if distance - boss_radius <= radius + 1e-9 else 0.0
+
+
+def explosive_retreat(build, stats: dict) -> tuple[float, list[dict], bool]:
+    """(added DPS, notes, held) for Explosive Retreat on the build's Stealth skills (see above)."""
+    if not rules10.on() or not callable(getattr(build, "groups", None)):
+        return 0.0, [], False
+    from builder.search import bosses, conditions, models
+    total, notes, held = 0.0, [], False
+    for group in build.groups():
+        if not group.get("enabled", True) or not any(
+                g.get("name") == EXPLOSIVE_RETREAT and g.get("enabled", True) for g in group.get("gems") or []):
+            continue
+        held = True
+        names = [s.get("name") for s in group.get("skills") or []]
+        label = f"{EXPLOSIVE_RETREAT}: Escape Bombs on entering Stealth*"
+        granter = next((n for n in names if n in STEALTH_GRANTERS), None)
+        spot = names.index(ESCAPE_BOMB) + 1 if ESCAPE_BOMB in names else None
+        if granter is None or spot is None:
+            notes.append({"label": label, "value": "0", "confidence": "LOW",
+                          "basis": (f"the group holds no Shroud / Duplicity ({', '.join(str(n) for n in names)}) or PoB "
+                                    "lists no Escape Bomb: no Stealth entry read (an ascendancy Stealth skill carrying "
+                                    "it isn't read: UNDERCOUNT)")})
+            continue
+        if granter == "Duplicity":
+            from builder.preview import duplicity as dup
+            read = {**build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *dup.FIELDS]))), **stats,
+                    "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+            entries, detail = dup.duplicity_rate(build, read)
+            how = f"Duplicity {entries:.3f}/s (pressed {detail.get('pressed', 0.0):.3f}/s, then the boss's next landing Hit)"
+        else:
+            rows = build.call("useRates", indices=[group["index"]])["rates"]
+            row = next((r for r in rows if r.get("name") == granter), None)
+            entries, why, _ = conditions.skill_use_rate(row, models.press_choices(build)) if row else (0.0, "no rate", True)
+            how = f"{granter} {entries:.3f}/s ({why})"
+        bomb = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+        hit = number(bomb.get("AverageHit") or bomb.get("MainHand.AverageHit") or bomb.get("combinedDPS"))
+        hit *= min(number(bomb.get("hitChanceUse") or bomb.get("HitChance") or 100.0), 100.0) / 100
+        radius = number(bomb.get("areaRadius") or bomb.get("AreaOfEffectRadius")) / 10 or 1.5
+        boss_r, boss_how = bosses.hit_radius(stats)
+        given = number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+        distance = given or conditions.RANGED_DISTANCE
+        reach = escape_bomb_reach(distance, radius, boss_r)
+        still, still_how = bosses.still_there(stats, radius, ESCAPE_BOMB_FUSE) if reach > 0 else (0.0, "")
+        dps = round(entries * hit * reach * still, 2)
+        wide = 2 * radius  # (active_skill_base_secondary_area_of_effect_radius 30: twice the 15)
+        wide_dps = (entries * hit * bosses.still_there(stats, wide, ESCAPE_BOMB_FUSE)[0]
+                    if escape_bomb_reach(distance, wide, boss_r) > 0 else 0.0)
+        total += dps
+        notes.append({
+            "label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW",
+            "basis": (f"one bomb a Stealth entry: {how} x {hit:,.1f} a bomb (PoB's {ESCAPE_BOMB}) x "
+                      + (f"the boss within its {radius:.1f} m at your feet (you {distance:g} m from it, its hit radius "
+                         f"{boss_r:g} m: {boss_how}) x still there after the {ESCAPE_BOMB_FUSE:g} s fuse {still:.0%} "
+                         f"({still_how})" if reach > 0 else
+                         f"0: the boss {distance:g} m away is outside its {radius:.1f} m at your feet (hit radius "
+                         f"{boss_r:g} m)")
+                      + f"; LOW: you may move off as you retreat. Row: its {wide:.1f} m secondary radius as the blast, "
+                      f"+{wide_dps:,.1f} DPS. Not read: an ascendancy Stealth skill carrying it; PoB's own entry (at its "
+                      "own rate) taken out of Full DPS"),
+            "play": (f"Enter Stealth with {granter} next to the boss: each entry drops an Escape Bomb that explodes 2 s "
+                     "later (without Stealth entries, or from range, no bomb lands)")})
+    return total, notes, held

@@ -1285,6 +1285,36 @@ def test_gemr10_crushing_earth_stages(monkeypatch):
     assert g.crushing_earth_for(asm, main, frozenset({g.CRUSHING_ENTRY})) == ([], [])
 
 
+def test_gemr10_explosive_retreat(monkeypatch):
+    from builder import rules10
+    from builder.search import bosses, conditions, models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.escape_bomb_reach(2.0, 1.5, 1.0) == 1.0 and g.escape_bomb_reach(5.0, 1.5, 1.0) == 0.0
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (1.0, "x"))
+    monkeypatch.setattr(bosses, "still_there", lambda stats, radius, delay, **kw: (0.8, "moves"))
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, choices=None: (0.25, "pressed", False))
+    monkeypatch.setattr(models, "press_choices", lambda build: {})
+    groups = [{"index": 2, "enabled": True, "gems": [{"name": "Shroud"}, {"name": "Explosive Retreat"}],
+               "skills": [{"name": "Shroud"}, {"name": "Escape Bomb"}]}]
+    dist = {"enemyDistance": 20}
+
+    def call(what, indices=(), actives=None, **kw):
+        if what == "getConfig":
+            return {"input": dist}
+        if actives:
+            return {"rates": [{"MainHand.AverageHit": 100.0, "HitChance": 90, "areaRadius": 15}]}
+        return {"rates": [{"name": "Shroud"}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    dps, notes, held = g.explosive_retreat(build, {})
+    assert held and dps == pytest.approx(0.25 * 90.0 * 0.8)
+    dist["enemyDistance"] = 60  # (6 m: out of the 1.5 m bomb + the boss's 1 m)
+    dps, notes, held = g.explosive_retreat(build, {})
+    assert held and dps == 0.0 and "outside" in notes[0]["basis"]
+    groups[0]["skills"] = [{"name": "Escape Bomb"}]
+    dps, notes, held = g.explosive_retreat(build, {})
+    assert held and dps == 0.0 and notes[0]["value"] == "0"
+
+
 def test_gemr10_nova_ice_share(monkeypatch):
     from builder.search import r10_gemr1 as g
     # the ice rides only the locked part; with the bracers' lock it rides every Ignite

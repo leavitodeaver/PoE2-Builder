@@ -13639,6 +13639,11 @@ class Assumptions:
         gemr9_bn, gemr9_bn_notes = gemr5_cv.blood_nova_flask(build)  # (R10 GEMR9: Blood Nova on Life Flask use)
         hand_mods += [models.added_input("BloodNovaFlask", gemr9_bn)] if gemr9_bn > 0 else []
         hand_notes += gemr9_bn_notes
+        gemr10_er, gemr10_er_notes, gemr10_er_held = gemr5_cv.explosive_retreat(build, stats)  # (R10 GEMR10)
+        hand_mods += [models.added_input("ExplosiveRetreat", gemr10_er)] if gemr10_er > 0 else []
+        hand_notes += gemr10_er_notes
+        if gemr10_er_held:  # (the model owns the bombs' number while the support is held, 0 included)
+            self.cut_entries(owned_entry_cuts(build, gemr5_cv.EXPLOSIVE_RETREAT, gemr5_cv.ESCAPE_BOMB))
         gemr7_gr, gemr7_gr_notes = gemr5_cv.grounding_rod(self, main, stats)  # (R10 GEMR7: Lightning Burst, PoB 0/s)
         hand_mods += [models.added_input("GroundingRod", gemr7_gr)] if gemr7_gr > 0 else []
         hand_notes += gemr7_gr_notes
