@@ -2213,13 +2213,17 @@ SOUL_BANK = _soul_bank()
 
 
 def soul_eater_average(fight: float, segments: list[tuple[float, float]] | None, inside: float, outside: float,
-                       cap: int = SOUL_MAX, dt: float = 0.05, start: int = 0) -> float:
+                       cap: int = SOUL_MAX, dt: float = 0.05, start: int = 0, out: dict | None = None) -> float:
     """Average eaten souls over a `fight` of that many seconds from `start` (BANK1: SOUL_BANK's note; 0 before):
     eating `inside` souls a second within `segments` (None: all fight) and `outside` a second elsewhere, at most `cap`;
-    one lost every 0.5 s after 4 s without eating."""
+    one lost every 0.5 s after 4 s without eating. `out` (PARSE11, Zerphi's "while you have a Soul") receives "held":
+    the share of the fight with at least one Soul."""
+    if out is not None:
+        out["held"] = 0.0
     if fight <= 0 or cap <= 0:
         return 0.0
     souls, eat, lose, last, total, t = min(start, cap), 0.0, 0.0, -SOUL_WAIT, 0.0, 0.0  # (carried in: the walk-in's pause long over)
+    held = 0.0
     while t < fight:
         rate = inside if segments is None or any(a <= t < b for a, b in segments) else outside
         eat += rate * dt
@@ -2230,7 +2234,10 @@ def soul_eater_average(fight: float, segments: list[tuple[float, float]] | None,
             while lose >= 1 and souls > 0:
                 souls, lose = souls - 1, lose - 1
         total += souls * dt
+        held += dt if souls > 0 else 0.0
         t += dt
+    if out is not None:
+        out["held"] = min(1.0, held / fight)
     return total / fight
 
 
@@ -18939,21 +18946,23 @@ class Assumptions:
                 how = "nothing reveals the boss's weaknesses"
             parts.append(f"each hit on an Open Weakness eats one ({hits:.2f} hits/s) while the boss has one, "
                          f"{share:.0%} of the fight ({how}), in 3 or 4 segments (poe2wiki; even spacing assumed)")
-        if weak and share > 0:
-            inside = max(hits, always)
-            souls = sum(soul_eater_average(fight, even_segments(fight, share, k), inside, always, cap)
-                        for k in SOUL_SEGMENTS) / len(SOUL_SEGMENTS)
-        else:
-            souls = soul_eater_average(fight, None, always, always, cap)
+        def averaged(start: int) -> tuple[float, float]:
+            """(average souls, share of the fight holding one: PARSE11) from `start` souls."""
+            runs = [(seg, {}) for seg in ([even_segments(fight, share, k) for k in SOUL_SEGMENTS]
+                                          if weak and share > 0 else [None])]
+            got = [soul_eater_average(fight, seg, max(hits, always) if seg is not None else always, always, cap,
+                                      start=start, out=o) for seg, o in runs]
+            return sum(got) / len(got), sum(o["held"] for _, o in runs) / len(runs)
+
+        souls, held = averaged(0)
         # (BANK1, AUDIT45 A45-33: SOUL_BANK's note) the souls carried in from the map, decayed over the walk-in: a row
         from builder.search import bank as soul_bank
 
         carried = int(soul_bank.fight_start(SOUL_BANK, float(cap), stats={"_boss": boss}).carried)  # (BANK2: the boss's gap)
-        row_souls = (sum(soul_eater_average(fight, even_segments(fight, share, k), max(hits, always), always, cap,
-                                            start=carried) for k in SOUL_SEGMENTS) / len(SOUL_SEGMENTS)
-                     if weak and share > 0 else soul_eater_average(fight, None, always, always, cap, start=carried))
+        row_souls, row_held = averaged(carried)
         if soul_bank.CARRY_IN:
             souls, row_souls = row_souls, souls
+            held, row_held = row_held, held
         note = {"label": "Soul Eater: souls eaten from your hits*", "value": f"{souls:.1f} souls (+{souls:.1f}% Skill Speed)",
                 "confidence": "MEDIUM",
                 "basis": ("; ".join(parts) + f"; at most {cap}, one lost every 0.5 s after 4 s without one; over a "
@@ -18962,9 +18971,13 @@ class Assumptions:
                           "only" + (f"; row, {carried} carried in from the map ({soul_bank.ZONE_WHY}): "
                                     f"{row_souls:.1f} on average" if not soul_bank.CARRY_IN else
                                     f"; carried in from the map: {carried} at the boss; row, from 0: {row_souls:.1f}"))}
+        # (PARSE11: Zerphi's Serape's "Lose 1% of Life per second while you have a Soul" (an OVERCOUNT unread) and
+        # "(2-4)% increased Life Regeneration Rate per Soul", parse11_lines.soul_life)
+        z_lines, z_notes = p11_lines.soul_life(texts, souls, held, row_souls, row_held)
+        z_mods = [models.line(text, scale) for text, scale in z_lines]
         if souls <= 0:
-            return [], [note]
-        return [models.line(SOUL_LINE, souls)], [note]
+            return z_mods, [note] + z_notes
+        return [models.line(SOUL_LINE, souls)] + z_mods, [note] + z_notes
 
     def consecrated_ground(self) -> tuple[list[dict], list[dict]]:
         """Your Consecrated Ground's Life regeneration and reduced Curse effect at the share of the fight you stand in it

@@ -48,3 +48,41 @@ def attack_self_hit(texts: list[str], uses: float, life: float, how: str) -> tup
                      else "")
                   + (". No Attack used: 0" if uses <= 0 else "")),
         "play": "Every Attack hurts you: keep Life recovery (regeneration, leech) above your Attack rate's cost."}]
+
+
+# --- Zerphi's Serape: "Lose 1% of Life per second while you have a Soul", "(2-4)% increased Life Regeneration Rate per Soul"
+# Mods UniqueLifeLossPercentWhileSoulEater1 "Lose 1% of maximum Life per second while you have a Soul" (overlay
+# ModItemExclusive 2378) and the per-Soul regeneration line (the tool's 1.0 text, from the 1.0.0 patch note line 365).
+# PoB parses neither ("while you have a Soul" / "per Soul" left over; POE2T31119 moved nothing). Carriers: Zerphi's Serape
+# (checked: the overlay's ModItemExclusive / ModItem texts for "while you have a Soul" / "per Soul": these mods only).
+# Read from the existing Soul Eater model (Assumptions.soul_eater: the build's own hits, add kills in its Presence and
+# the souls carried in from the map, simulated over the fight): the loss at the share of the fight holding at least one
+# Soul (soul_eater_average's `held`), the regeneration at the average souls (one "increased" line, linear in souls). Both
+# in the headline by the carried-in reading the souls themselves use (bank.CARRY_IN), the other reading a row.
+SOUL_LIFE_LOSS = re.compile(r"^Lose (\d+(?:\.\d+)?)% of (?:maximum )?Life per second while you have a Soul$", re.I)
+SOUL_REGEN_PER = re.compile(r"^(\d+(?:\.\d+)?)% increased Life Regeneration Rate per Soul$", re.I)
+SOUL_LIFE_LABEL = "Zerphi's Serape: Life lost / regenerated with your Souls*"
+
+
+def soul_life(texts: list[str], souls: float, held: float, row_souls: float = 0.0,
+              row_held: float = 0.0) -> tuple[list[tuple[str, float]], list[dict]]:
+    """([(line written at magnitude 1, scale)], notes) for the per-Soul Life lines among `texts`: `souls` the average
+    Souls over the fight and `held` the share of it with at least one (Assumptions.soul_eater, the headline's reading);
+    `row_souls` / `row_held` the other reading (a row)."""
+    loss = sum(float(m.group(1)) for t in texts if (m := SOUL_LIFE_LOSS.match(t.strip())))
+    regen = sum(float(m.group(1)) for t in texts if (m := SOUL_REGEN_PER.match(t.strip())))
+    if loss <= 0 and regen <= 0:
+        return [], []
+    lines = ([("Lose 1% of Life per second", loss * held)] if loss > 0 and held > 0 else []) \
+        + ([("1% increased Life Regeneration Rate", regen * souls)] if regen > 0 and souls > 0 else [])
+    parts = ([f"lose {loss:g}% of maximum Life a second while you hold a Soul, {held:.0%} of the fight: "
+              f"{loss * held:.2f}% a second"] if loss > 0 else []) \
+        + ([f"{regen:g}% increased Life Regeneration Rate per Soul x {souls:.1f} average Souls = {regen * souls:.1f}%"]
+           if regen > 0 else [])
+    return lines, [{
+        "label": SOUL_LIFE_LABEL, "value": "; ".join(parts), "confidence": "MEDIUM",
+        "basis": ("from the Soul Eater model's souls (your hits, the adds you kill in your Presence, the souls carried "
+                  "in from the map; its own note): " + "; ".join(parts)
+                  + f". Row, the other carry-in reading: {row_held:.0%} holding a Soul, {row_souls:.1f} average"
+                  + (". No Soul held: no loss" if held <= 0 else "")),
+        "play": "The Life loss runs while you hold any Soul: bring Life regeneration to cover it."}]

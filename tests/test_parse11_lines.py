@@ -89,3 +89,40 @@ def test_skill_uses_typed_counts_the_main_and_other_attacks(monkeypatch):
 
 def test_the_self_hit_line_is_model_read_so_items_are_rescored():
     assert ledger.model_entry(SELF_HIT).id == "parse11-model-attack-self-hit"
+
+
+# --- Zerphi's Serape's Soul lines (parse11_lines.soul_life; soul_eater_average's held share) --------------------------
+LOSS = "Lose 1% of Life per second while you have a Soul"
+REGEN = "3% increased Life Regeneration Rate per Soul"
+
+
+def test_soul_life_lines_from_the_souls_held():
+    lines, notes = parse11_lines.soul_life([LOSS, REGEN], 12.0, 0.6, 20.0, 0.9)
+    assert lines == [("Lose 1% of Life per second", 0.6), ("1% increased Life Regeneration Rate", 36.0)]
+    assert notes[0]["label"] == parse11_lines.SOUL_LIFE_LABEL and "90%" in notes[0]["basis"]
+    # the game's wording of the loss line too; no Soul held: no loss, said
+    lines, notes = parse11_lines.soul_life(["Lose 1% of maximum Life per second while you have a Soul"], 0.0, 0.0)
+    assert lines == [] and "No Soul held" in notes[0]["basis"]
+    assert parse11_lines.soul_life(["Soul Eater"], 5.0, 1.0) == ([], [])
+
+
+def test_soul_eater_average_reports_the_share_holding_a_soul():
+    from builder.search import assumptions
+
+    out: dict = {}
+    # one soul eaten every 2 s all fight: never 4 s without, so a soul is held from the first eat on (t = 2 s of 100 s)
+    avg = assumptions.soul_eater_average(100.0, None, 0.5, 0.5, out=out)
+    assert avg > 0 and 0.97 <= out["held"] <= 0.99
+    # nothing eaten, nothing carried: none held
+    out = {}
+    assert assumptions.soul_eater_average(100.0, None, 0.0, 0.0, out=out) == 0.0 and out["held"] == 0.0
+    # 10 carried in, none eaten: lost one every 0.5 s from the start (the walk-in's 4 s long over): held 5 s of 100
+    out = {}
+    assumptions.soul_eater_average(100.0, None, 0.0, 0.0, start=10, out=out)
+    assert 0.04 <= out["held"] <= 0.06
+
+
+def test_the_soul_lines_are_model_read():
+    assert ledger.model_entry(LOSS).id == "parse11-model-soul-life-loss"
+    assert ledger.model_entry("Lose 1% of maximum Life per second while you have a Soul").id == "parse11-model-soul-life-loss"
+    assert ledger.model_entry(REGEN).id == "parse11-model-soul-regen-per"

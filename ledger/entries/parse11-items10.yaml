@@ -38,3 +38,32 @@
   sources: ["builder/search/parse11_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2584"]
   test_in_game: "Wield Hiltless and attack a training dummy: each Attack takes 8% of your Life."
   status: proposed
+
+- id: parse11-model-soul-life-loss
+  title: 'Zerphi''s Serape: "Lose 1% of (maximum) Life per second while you have a Soul" (parse11_lines.soul_life)'
+  kind: pob_gap
+  model: soul_life
+  match: '^Lose \d+(?:\.\d+)?% of (?:maximum )?Life per second while you have a Soul$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An OVERCOUNT of sustain while unread: PoB leaves "while you have a Soul" over (POE2T31119 moved nothing). Mod
+    UniqueLifeLossPercentWhileSoulEater1 (overlay ModItemExclusive 2378). Read at the share of the fight holding at least
+    one Soul, from the Soul Eater model's own simulation (Assumptions.soul_eater, soul_eater_average's `held`).
+  sources: ["builder/search/parse11_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2378"]
+  test_in_game: "Wear Zerphi's Serape and eat a Soul: your Life falls 1% a second until the Souls are gone."
+  status: proposed
+
+- id: parse11-model-soul-regen-per
+  title: 'Zerphi''s Serape: "N% increased Life Regeneration Rate per Soul" (parse11_lines.soul_life)'
+  kind: pob_gap
+  model: soul_life
+  match: '^\d+(?:\.\d+)?% increased Life Regeneration Rate per Soul$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT while unread (POE2T31119: PoB leaves "per Soul" over). The tool's 1.0 text (1.0.0 patch note line 365).
+    Read at the Soul Eater model's average Souls (Assumptions.soul_eater).
+  sources: ["builder/search/parse11_lines.py", "builder/data/tool_uniques.json (Zerphi's Serape raw_1_0)"]
+  test_in_game: "Wear Zerphi's Serape: the Life regeneration on the sheet rises with your Souls."
+  status: proposed
