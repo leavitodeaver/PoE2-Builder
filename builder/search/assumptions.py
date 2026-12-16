@@ -13606,6 +13606,11 @@ class Assumptions:
         hand_notes += viper_notes
         if viper_notes:  # (the model owns the number while the support is held, 0 included)
             self.cut_entries(owned_entry_cuts(build, gemr5_cv.CLOUD_OF_VIPERS, gemr5_cv.CLOUD_OF_VIPERS_SKILL))
+        gemr6_go, gemr6_go_notes = gemr5_cv.gouge(build, stats)  # (R10 GEMR6: Gouge's Flesh Chunks, PoB's own entry out)
+        hand_mods += [models.added_input("GougeFleshChunks", gemr6_go)] if gemr6_go > 0 else []
+        hand_notes += gemr6_go_notes
+        if gemr6_go_notes:
+            self.cut_entries(owned_entry_cuts(build, gemr5_cv.GOUGE, gemr5_cv.FLESH_CHUNKS))
         spire, spire_notes = gemr5_cv.darktongue(build, stats)  # (R10 GEMR5: Bone Spire, PoB rates it 0 a second)
         hand_mods += [models.added_input("BoneSpire", spire)] if spire > 0 else []
         hand_notes += spire_notes

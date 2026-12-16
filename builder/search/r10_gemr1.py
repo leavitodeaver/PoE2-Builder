@@ -2179,3 +2179,75 @@ def vampiric_extra_mods(build, main, stats: dict, lines: list[str],
                   "source). Separate timers taken as independent (UNVERIFIED; one shared timer is the lower row)"),
         "play": (f"Each source boosts a {name} use on its own timer: without them x1.000; with them "
                  f"x{1 + k * v:.3f} Physical damage and the Leech")}]
+
+
+# Gouge (R10 GEMR6; stub_damage_unread_10 row 46; an UNDERCOUNT in the main score, PoB's own entry at a wrong rate). 1.0
+# sup_str.lua SupportGougePlayer (Attacks you use yourself that Hit; not Triggered / Persistent / by proxy):
+# support_%_chance_trigger_flesh_chunks_on_applying_bleed 100, "causing them to carve Flesh Chunks from targets when
+# inflicting Bleeding". The granted act_str.lua TriggeredSupportGougePlayer (Flesh Chunks: a Fragment Attack,
+# baseMultiplier 0.62 at 20, cooldown 0.2 s, 5 stored uses, a 1.5 m area detonating after 1.5 s, landing 0.1-2.5 m from
+# the target: skill_fragment_min / max_firing_distance 1 / 25). No reader of ours (checked: readers.sh "Gouge",
+# "flesh_chunk", "Flesh Chunk" over gem-10 and the lane tips, 16 Dec: only Cross Slash's "gouges" and the Fragment
+# lines' name list). Real PoB POE2T31033 (Boneshatter, 100% Bleed): PoB adds Flesh Chunks to the group at its CAST rate
+# (0.96/s, 11.0 DPS) into Full DPS only, while the trigger is one chunk per Bleed inflicted (~0.41/s there); the main score
+# counted none. Model: chunks a second = min(1 / cooldown, the main's landing hits at its share x its Bleed chance); each
+# PoB's chunk (TotalDPS / speed: its hit chance in) x the share of landings whose 1.5 m blast reaches the boss: landing
+# spread evenly over the 0.1-2.5 m disc around it, reached when within (boss hit radius + blast radius) (LOW: the landing
+# spread isn't published). Main group only; the chunk's own Bleed is not added (the main's Bleed already runs on the
+# boss: only the strongest Bleed deals damage, so it adds little, said). PoB's own entry comes out of Full DPS.
+GOUGE = "Gouge"
+FLESH_CHUNKS = "Flesh Chunks"
+GOUGE_ID = "TriggeredSupportGougePlayer"
+CHUNK_LAND_MIN, CHUNK_LAND_MAX = 0.1, 2.5  # (skill_fragment_min / max_firing_distance 1 / 25, in metres)
+
+
+def chunk_reach(boss_radius: float, blast_radius: float) -> float:
+    """The share of chunk landings whose blast reaches the boss (landing evenly over the 0.1-2.5 m disc)."""
+    r = max(number(boss_radius), 0.0) + max(number(blast_radius), 0.0)
+    if r >= CHUNK_LAND_MAX:
+        return 1.0
+    if r <= CHUNK_LAND_MIN:
+        return 0.0
+    return (r * r - CHUNK_LAND_MIN ** 2) / (CHUNK_LAND_MAX ** 2 - CHUNK_LAND_MIN ** 2)
+
+
+def gouge_model(hits: float, bleed_chance: float, cooldown: float, hit: float, reach: float) -> tuple[float, float]:
+    """(DPS, chunks a second): one chunk per Bleed inflicted, at most one each `cooldown` (the sustained rate)."""
+    chunks = max(number(hits), 0.0) * min(max(number(bleed_chance), 0.0), 1.0)
+    if cooldown > 0:
+        chunks = min(chunks, 1 / cooldown)
+    return chunks * max(number(hit), 0.0) * min(max(number(reach), 0.0), 1.0), chunks
+
+
+def gouge(build, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Gouge on the main skill (see the note above)."""
+    if not rules10.on():
+        return 0.0, []
+    from builder.search import bosses, models
+
+    group = build.main_group() or {}
+    if not group.get("enabled", True) or not any(
+            g.get("name") == GOUGE and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                 if (s.get("id") or s.get("skillId")) == GOUGE_ID), None)
+    label = f"{GOUGE}: Flesh Chunks carved on each Bleed*"
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {GOUGE_ID} in the main group (0)"}]
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    speed = number(row.get("speed"))
+    hit = number(row.get("TotalDPS")) / speed if speed > 0 else 0.0
+    cooldown = number(row.get("cooldown")) or 0.2
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    bleed = number(stats.get("BleedChancePerHit")) / 100
+    boss_r, boss_how = bosses.hit_radius(stats)
+    blast = number(row.get("areaRadius") or row.get("AreaOfEffectRadius")) / 10 or 1.5
+    reach = chunk_reach(boss_r, blast)
+    dps, chunks = gouge_model(hits, bleed, cooldown, hit, reach)
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW",
+                  "basis": (f"{chunks:.2f} chunks/s ({hits:.2f} main hits/s x {bleed:.0%} Bleed chance, at most one each "
+                            f"{cooldown:g} s) x {hit:,.1f} a chunk (PoB's Flesh Chunks: TotalDPS / speed) x {reach:.0%} "
+                            f"landing within reach ({boss_how}; a {blast:g} m blast, landings spread over 0.1-2.5 m, LOW); "
+                            "PoB's own entry (at its cast rate) taken out of Full DPS"),
+                  "play": "Inflict Bleeding with the supported attack: each Bleed carves a chunk (without Bleed: 0)"}]

@@ -943,3 +943,16 @@ def test_gemr6_vampiric_extra_mods(monkeypatch):
     assert mods == [] and "Silas" in notes[0]["basis"]
     assert g.vampirism_share(build("Ice Strike", [{"name": "Vampirism"}]), "Ice Strike", 0.1)[0][0] == 1.0
     assert g.vampirism_share(build("Ice Strike"), "Ice Strike", 1.0) == []
+
+
+# (R10 GEMR6) Gouge: one Flesh Chunk per Bleed inflicted, at most one each cooldown, x the landings within reach
+def test_gemr6_gouge_model():
+    from builder.search import r10_gemr1 as g
+    assert g.chunk_reach(1.0, 1.5) == 1.0  # (2.5 m: every landing reaches)
+    assert g.chunk_reach(0.0, 0.05) == 0.0
+    assert g.chunk_reach(0.5, 1.0) == pytest.approx((1.5 ** 2 - 0.01) / (6.25 - 0.01))
+    dps, chunks = g.gouge_model(0.41, 1.0, 0.2, 11.4, 1.0)
+    assert chunks == pytest.approx(0.41) and dps == pytest.approx(0.41 * 11.4)
+    assert g.gouge_model(10.0, 1.0, 0.2, 1.0, 1.0)[1] == pytest.approx(5.0)  # (the 0.2 s cooldown caps it)
+    assert g.gouge_model(2.0, 0.25, 0.2, 1.0, 1.0)[1] == pytest.approx(0.5)  # (only the Bleeding hits)
+    assert g.gouge_model(2.0, 0.0, 0.2, 1.0, 1.0) == (0.0, 0.0)  # (no Bleed: no chunk)
