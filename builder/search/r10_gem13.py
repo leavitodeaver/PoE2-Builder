@@ -223,7 +223,8 @@ def prolonged_10(main, share: float, length: float, own: float, how: str, values
     more, per = values
     stacks = jolt_stacks(share, length) * max(0.0, min(1.0, own))
     taken = per * stacks
-    mods = [models.raw_mod("EnemyElectrocuteDuration", "MORE", more, main.name, tag=PROLONGED_ENTRY)]
+    mods = models.main_group_only(
+        [models.raw_mod("EnemyElectrocuteDuration", "MORE", more, main.name, tag=PROLONGED_ENTRY)], main)
     if taken > 0:
         mods.append(models.raw_mod("LightningDamageTaken", "INC", round(taken, 4), tag=PROLONGED_ENTRY, enemy=True))
     basis = (f"Prolonged Electrocution (1.0): {more:g}% more Electrocution duration (PoB maps none of it: an Electrocute "
@@ -264,3 +265,82 @@ def prolonged_for(assumptions, main, group: dict | None, stats: dict,
     every = mine + models.thorns_fill(stats, "Electrocute") + models.others_fill(stats, "Electrocute")
     own = mine / every if every > 0 else 0.0
     return prolonged_10(main, share, length, own, how, values, forbidden)  # type: ignore[arg-type]
+
+
+# Overpowering Fury (1.0 support; the overlay game-27404403 sup_str.lua SupportOverpoweringFuryPlayer, gemFamily Fury):
+# "Supports damaging Skills and Warcries you use or Trigger yourself. Heavily Stunning a target with Supported Skills
+# infuses your damage with Physical damage for a short time." Stats and texts (gem_stat_descriptions):
+# support_fury_buff_grant_%_added_physical_damage 25 + support_fury_base_buff_duration 5000: "Gain 25% of Damage as
+# Physical Damage for 5 seconds on Heavy Stunning an enemy with Supported Skills"; support_fury_hit_damage_stun_
+# multiplier_+%_final -50: "Supported Skills have 50% less Stun buildup". PoB maps none of the three (checked: vendor
+# SkillStatMap.lua: support_fury_* absent; its active_skill_ / support_brink_hit_damage_stun_multiplier_+%_final map to
+# EnemyHeavyStunBuildup MORE, the name used here), so before it was +0 and its less Stun buildup missing (an OVERCOUNT of
+# the build's Heavy Stuns, and of every reader of them).
+# Model: the less Stun buildup as a skill-scoped EnemyHeavyStunBuildup MORE -50 (PoB's own reading of the sibling stats;
+# models.heavy_stun_rate reads the main skill's buildup from PoB, a round behind); the buff: "your damage" (every skill:
+# a DamageGainAsPhysical BASE with no skill tag) at its uptime from the build's Heavy Stuns the supported skill lands
+# (models.heavy_stun_rate x (1 - stun_landed_by_others): the stuns landed by the other sources' hits aren't "with
+# Supported Skills"), each refreshing a 5 s buff: min(1, 5 x stuns a second) (stuns spaced evenly, the upper reading;
+# the fight's first stun's wait not counted: steady state). No Heavy Stun: +0 with the note (still 50% less buildup).
+FURY = "Overpowering Fury"
+FURY_STATS = ("support_fury_buff_grant_%_added_physical_damage", "support_fury_base_buff_duration",
+              "support_fury_hit_damage_stun_multiplier_+%_final")
+FURY_10 = (25.0, 5000.0, -50.0)
+FURY_ENTRY = "model-gem13-overpowering-fury"
+
+
+def fury_uptime(stuns: float, seconds: float) -> float:
+    """The buff's share of the fight from `stuns` Heavy Stuns a second each refreshing `seconds` of it."""
+    return max(0.0, min(1.0, stuns * seconds))
+
+
+def fury_10(main, stuns: float, own: float, how: str, values: tuple[float, float, float],
+            forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a main skill supported by Overpowering Fury (the note above). `stuns`: the build's Heavy Stuns
+    a second on the boss; `own`: the share of them the supported skill lands."""
+    from builder.search import models
+    if main is None or FURY_ENTRY in forbidden:
+        return [], []
+    gain, ms, less = values
+    seconds = ms / 1000
+    mine = max(0.0, stuns) * max(0.0, min(1.0, own))
+    up = fury_uptime(mine, seconds)
+    mods = [models.raw_mod("EnemyHeavyStunBuildup", "MORE", less, main.name, tag=FURY_ENTRY)]
+    if up > 0:
+        mods.append(models.raw_mod("DamageGainAsPhysical", "BASE", round(gain * up, 4), tag=FURY_ENTRY))
+    basis = (f"Overpowering Fury (1.0): {main.name} has {-less:g}% less Stun buildup (an EnemyHeavyStunBuildup MORE; PoB "
+             f"maps none of the gem's stats); each Heavy Stun it lands gives {gain:g}% of Damage as Physical for "
+             f"{seconds:g} s: {stuns:.3f} Heavy Stuns/s" + (f" ({how})" if how else "")
+             + (f" x {own:.0%} landed by {main.name}" if own < 1 - 1e-9 else "")
+             + f" = {mine:.3f}/s, so up {up:.0%} of the fight (stuns evenly spaced; steady state): +{gain * up:.3g}% of "
+               f"Damage as extra Physical on every skill")
+    play = (f"Overpowering Fury: Heavy Stun the boss with {main.name} to keep {gain:g}% of Damage as Physical up "
+            f"({seconds:g} s a stun); without Heavy Stuns it only costs {-less:g}% of {main.name}'s Stun buildup")
+    return models.main_group_only(mods[:1], main) + mods[1:], [{
+        "label": f"{main.name}: Overpowering Fury's buff on Heavy Stun*", "value": f"+{gain * up:.3g}% as Physical",
+        "entry": FURY_ENTRY, "basis": basis, "play": play,
+        "confidence": "MEDIUM (1.0 data and text; the build's Heavy Stun rate, a round behind)"}]
+
+
+def fury_for(assumptions, main, group: dict | None, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of fury_10 for the main group (Overpowering Fury in it, 1.0): the Heavy Stun rate read as the
+    other models.models readers read it (at_paid + dazed_stats + the other groups' buildup); ([], []) otherwise."""
+    from builder.search import models
+    if main is None or not (rules10.on() and group and any(
+            n.get("name") == FURY and n.get("enabled", True) for n in group.get("gems") or [])):
+        return [], []
+    build = assumptions.build
+    got = {}
+    for r in build.call("activeSkills", supportStats=list(FURY_STATS))["skills"]:
+        if r.get("name") == main.name and r.get("group") == main.group:
+            for k, v in (r.get("supportStats") or {}).items():
+                if k in FURY_STATS and number(v) != 0:
+                    got[k] = number(v)
+    values = tuple(got.get(k) or d for k, d in zip(FURY_STATS, FURY_10))
+    st = {**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)), **models.dazed_stats(build)}
+    if "_buildup_others" not in st and getattr(build, "buildup_others", None):
+        st["_buildup_others"] = dict(build.buildup_others)
+    st = models.own_stun_cut(st, main.name)
+    stuns, how = models.heavy_stun_rate(st)
+    own = 1.0 - models.stun_landed_by_others(st) if stuns > 0 else 1.0
+    return fury_10(main, stuns, own, how, values, forbidden)  # type: ignore[arg-type]
