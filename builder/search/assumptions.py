@@ -13616,6 +13616,9 @@ class Assumptions:
         hand_notes += gemr6_ib_notes
         for gemr6_ib_name in gemr6_ib_held:
             self.cut_entries(owned_entry_cuts(build, gemr6_ib_name, gemr5_cv.IMPALING_BLADE_SKILL))
+        gemr6_sd, gemr6_sd_notes = gemr5_cv.seviras_devotion(build, stats)  # (R10 GEMR6: Blood Nova, PoB rates it 0)
+        hand_mods += [models.added_input("SevirasDevotion", gemr6_sd)] if gemr6_sd > 0 else []
+        hand_notes += gemr6_sd_notes
         spire, spire_notes = gemr5_cv.darktongue(build, stats)  # (R10 GEMR5: Bone Spire, PoB rates it 0 a second)
         hand_mods += [models.added_input("BoneSpire", spire)] if spire > 0 else []
         hand_notes += spire_notes

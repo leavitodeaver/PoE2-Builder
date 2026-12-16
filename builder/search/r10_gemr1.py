@@ -2321,3 +2321,60 @@ def impaling_blade(build, stats: dict) -> tuple[float, list[dict], list[str]]:
                                 + "; the blade taken to reach the boss (LOW); PoB's own entry taken out of Full DPS"),
                       "play": "Keep hitting the boss: the sword comes on the first hit after each 5 s cooldown"})
     return total, notes, held
+
+
+# Sevira's Devotion (R10 GEMR6; stub_damage_unread_10 row 52; an UNDERCOUNT of damage and of a cost). 1.0 sup_str.lua
+# SupportBloodNovaPlayer (Attacks that Hit; not support-granted skills): support_trigger_blood_nova_on_attack_hit,
+# "Supported Skills Trigger Blood Nova on Attack Hit" (gem_stat_descriptions), "triggering Blood Nova from the struck
+# enemy". act_str.lua TriggeredBloodNovaPlayer: "Consumes Life to deal Physical Attack damage that is not based on your
+# Weapon and leave a pool of Blood Ground"; baseMultiplier 2.64 at 20, cooldown 4 s, one stored use,
+# support_blood_nova_%_of_current_life_consumed 25, a 2 m area. No reader of ours (checked: "Blood Nova", blood_nova,
+# "Sevira's Devotion" over gem-10 and the lane tips, 16 Dec: only mech-r1's note on Perforate's own Blood Stance nova).
+# Real PoB POE2T31037 (Boneshatter): PoB lists Blood Nova (70.2 a hit, cooldown 4.03 s) but rates it 0 a second (Full DPS
+# unchanged) and reads no Life cost. Model: novas a second = one each cooldown, then the next landing hit
+# (impaling_blade_rate's reading) x PoB's AverageHit (centred on the struck boss: always reaching); its cost 25% of
+# current Life a nova, taken at full Life (the upper reading of the cost, as GEM30's Sacrifice: Life falls between
+# novas), added to build.sacrifice_life (the Ward / income floors read it). Blood Ground's effect: not read (said).
+SEVIRAS_DEVOTION = "Sevira's Devotion"
+BLOOD_NOVA_ID = "TriggeredBloodNovaPlayer"
+BLOOD_NOVA_LIFE_PCT = 25.0  # (support_blood_nova_%_of_current_life_consumed)
+
+
+def seviras_devotion(build, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Sevira's Devotion on the main skill (see above); adds the novas' Life to
+    build.sacrifice_life."""
+    if not rules10.on():
+        return 0.0, []
+    from builder.search import models
+
+    group = build.main_group() or {}
+    if not group.get("enabled", True) or not any(
+            g.get("name") == SEVIRAS_DEVOTION and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                 if (s.get("id") or s.get("skillId")) == BLOOD_NOVA_ID), None)
+    label = f"{SEVIRAS_DEVOTION}: Blood Nova on Attack Hit*"
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {BLOOD_NOVA_ID} in the main group (0)"}]
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    hit = number(row.get("AverageHit") or row.get("MainHand.AverageHit") or row.get("combinedDPS"))
+    hit *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+    cooldown = number(row.get("cooldown")) or 4.0
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    rate = impaling_blade_rate(1 / cooldown, hits)
+    dps = rate * hit
+    life = number(build.call("stats", fields=["Life"]).get("Life"))
+    lost = rate * BLOOD_NOVA_LIFE_PCT / 100 * life
+    if lost > 0:
+        old, old_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
+        part = (f"{SEVIRAS_DEVOTION}'s Blood Nova {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, taken at "
+                f"full Life ({life:,.0f}) = {lost:,.1f}/s")
+        build.sacrifice_life = (number(old) + lost, f"{old_how}; {part}" if old_how else part)
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
+                  "basis": (f"{rate:.3f} novas/s (one each {cooldown:g} s cooldown, then the next of {hits:.2f} main "
+                            f"hits/s) x {hit:,.1f} a nova (PoB's Blood Nova; PoB itself rates it 0 a second); it "
+                            f"consumes {BLOOD_NOVA_LIFE_PCT:g}% of current Life each: {lost:,.1f} Life a second at full "
+                            "Life, in the Life-sacrifice cost; its Blood Ground not read"),
+                  "play": ("Each hit after the 4 s cooldown sets off a Blood Nova on the boss, paid with a quarter of "
+                           "your current Life: without the support, no nova and no Life cost")}]

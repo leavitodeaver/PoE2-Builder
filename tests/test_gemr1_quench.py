@@ -966,3 +966,25 @@ def test_gemr6_impaling_blade_rate():
     assert g.impaling_blade_rate(0.2, 0.0) == 0.0 and g.impaling_blade_rate(0.0, 1.0) == 0.0
     assert {k: v[1] for k, v in g.IMPALING_BLADES_10.items()} == {
         "Impaling Blade I": 0, "Impaling Blade II": 1, "Impaling Blade III": 3}
+
+
+# (R10 GEMR6) Sevira's Devotion: a Blood Nova a cooldown on hit, its 25% Life cost into build.sacrifice_life
+def test_gemr6_seviras_devotion(monkeypatch):
+    from builder.search import models, r10_gemr1 as g
+    group = {"index": 1, "enabled": True, "gems": [{"name": "Boneshatter"}, {"name": "Sevira's Devotion"}],
+             "skills": [{"name": "Boneshatter"}, {"name": "Blood Nova", "id": "TriggeredBloodNovaPlayer"}]}
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [{"MainHand.AverageHit": 70.0, "hitChanceUse": 100, "cooldown": 4.0}]}
+        return {"Life": 1000.0}
+    build = SimpleNamespace(main_group=lambda: group, call=call, sacrifice_life=(10.0, "Extraction"))
+    monkeypatch.setattr(models, "hits_per_second", lambda s: 0.5)
+    monkeypatch.setattr(models, "at_main_share", lambda s, **k: s)
+    dps, notes = g.seviras_devotion(build, {})
+    rate = 1 / (4.0 + 0.5 / 0.5)
+    assert dps == pytest.approx(rate * 70.0) and "Blood Nova" in notes[0]["label"]
+    assert build.sacrifice_life[0] == pytest.approx(10.0 + rate * 0.25 * 1000.0)
+    assert "Extraction" in build.sacrifice_life[1] and "Sevira" in build.sacrifice_life[1]
+    group["gems"] = group["gems"][:1]
+    assert g.seviras_devotion(build, {}) == (0.0, [])
