@@ -538,9 +538,13 @@ LIGHT_SUPPORT_TRIES = 3
 # (FINALIZE12, the same ruling: "find why Amanamu's Tithe ranks first ... prefer a pick that costs nothing extra") A side
 # group's what-ifs all read 0, so _side_ranked fell to PoB's order, which is alphabetical here: Amanamu's Tithe and
 # Arbiter's Reach first, both LINEAGE supports, the only supports with a real price (context.gem_price: an ordinary gem is
-# 0, "found"), so a pick that adds nothing scored lower by its price alone. Now, among equal what-ifs and equal model
-# flags, a light pick that costs nothing comes first (gem_cost, PoB's order kept within). POE2_SEARCH_LIGHT_FREE_FIRST=0:
-# PoB's order (before)
+# 0, "found"). WHY they scored lower is UNVERIFIED: the score has no money term (build.spent() only gates the budget),
+# and PoB's entry for Amanamu's Tithe (vendor/PathOfBuilding-PoE2 sup_str.lua) has no cost multiplier, only
+# chance_%_to_gain_abyssal_modifier_on_minion_death, so neither price nor Mana / Spirit cost explains a -0.0% DPS loss
+# (a resolve's small move past EPSILON is one candidate); the open-socket reason now gives each trial's score change.
+# Still, a pick that adds nothing should spend nothing (the manager: "prefer a pick that costs nothing extra"): among
+# equal what-ifs and equal model flags, a light pick that costs nothing comes first (gem_cost, PoB's order kept within).
+# POE2_SEARCH_LIGHT_FREE_FIRST=0: PoB's order (before)
 LIGHT_FREE_FIRST = os.environ.get("POE2_SEARCH_LIGHT_FREE_FIRST", "1") != "0"
 # (FINALIZE12, A/B POE2T28103: the ON arm's finalize ran 50+ min on one core and was stopped (no result). light_fill's
 # per-group loop re-read the open count after each kept pick; a pick that doesn't take a socket (the group as set holds
