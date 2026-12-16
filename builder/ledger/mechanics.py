@@ -103,6 +103,21 @@ def _pattern(names: list[str]) -> re.Pattern:
 REPORT_FILE = "coverage-report.json"
 
 
+def inputs_stamp() -> str:
+    """(UI14) A hash of the hand-written catalog inputs (catalog.yaml, families.yaml, keywords_poe2db.json). A stored
+    mechanics.json made from other inputs is stale: /api/mechanics rebuilds it, so a catalog edit reaches the page
+    (before, the first stored copy was served for good)."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    for name in ("catalog.yaml", "families.yaml", "keywords_poe2db.json"):
+        path = MECH_DIR / name
+        digest.update(name.encode())
+        # line ends as git leaves them differ between checkouts sharing one data folder: the same catalog either way
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n") if path.exists() else b"")
+    return digest.hexdigest()[:16]
+
+
 def write_report(data_dir: Path, report: dict) -> None:
     (data_dir / REPORT_FILE).write_text(json.dumps(report, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
 
@@ -269,7 +284,7 @@ def build(data_dir: Path | None = None) -> dict:
         "with_lines": sum(1 for m in mechanics if m["lines"]["linked"] or m["gem_count"]),
         "with_lines_and_plan": sum(1 for m in mechanics if (m["lines"]["linked"] or m["gem_count"]) and m.get("plan")),
     }
-    return {"data_dir": str(data_dir), "summary": summary, "mechanics": mechanics}
+    return {"data_dir": str(data_dir), "inputs": inputs_stamp(), "summary": summary, "mechanics": mechanics}
 
 
 def markdown(cat: dict) -> str:

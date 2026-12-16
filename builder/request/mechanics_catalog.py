@@ -21,7 +21,8 @@ import re
 from functools import lru_cache
 
 GROUPS = ("Damage types", "Skill kinds", "Delivery", "Ailments & debuffs", "Minions & companions", "Totems",
-          "Charges & resources", "Movement", "Weapons", "Shapeshifting", "Gem kinds", "Other (the game's own names)")
+          "Charges & resources", "Movement", "Stealth & Shades", "Weapons", "Shapeshifting", "Gem kinds",
+          "Other (the game's own names)")
 
 # (id, name, group, KeywordPopups Id or None, raw tags / skillTypes, case-folded when matched)
 ENTRIES = (
@@ -61,7 +62,7 @@ ENTRIES = (
     ("conditional", "Conditional usage", "Skill kinds", "Conditional", ("conditional", "HasUsageCondition")),
     ("payoff", "Payoff skills", "Skill kinds", "Payoff", ("payoff",)),
     ("repeatable", "Repeating skills", "Skill kinds", "Repeat", ("repeatable",)),
-    ("cooldown", "Cooldown skills", "Skill kinds", "CooldownRecovery", ("Cooldown",)),
+    ("cooldown", "Cooldown skills", "Skill kinds", "CooldownRecovery", ("Cooldown", "DynamicCooldown")),
     ("cooldown_rate", "Affected by cooldown recovery", "Skill kinds", "CooldownRecovery", ("AffectedByCooldownRate",)),
     ("duration", "Duration skills", "Skill kinds", "DurationSkill", ("duration",)),
     ("instant", "Instant skills", "Skill kinds", None, ("Instant",)),
@@ -76,11 +77,18 @@ ENTRIES = (
     ("wind", "Wind skills", "Skill kinds", "Wind", ("wind",)),
     ("plant", "Plant skills", "Skill kinds", "Plant", ("plant", "Nature")),
     ("ancestral", "Ancestral boost", "Skill kinds", "AncestralBoost", ("SpecialAncestralBoost",)),
-    ("block", "Active block", "Skill kinds", "Block", ("ActiveBlock",)),
-    ("parry", "Parry", "Skill kinds", "Parry", ("SkillConsumesParried",)),
+    ("block", "Active block", "Skill kinds", "Block", ("ActiveBlock", "active_blocking")),  # (UI14: 1.0's tag)
+    ("parry", "Parry", "Skill kinds", "Parry", ("SkillConsumesParried", "AppliesParried")),
     ("guard", "Guard skills", "Skill kinds", "Guard", ("Guard",)),
     ("merging", "Merging bolts", "Skill kinds", "Merging", ("merging",)),
     ("corpses", "Uses corpses", "Skill kinds", "Corpse", ("TargetsDestructibleCorpses", "TargetsDestructibleRareCorpses")),
+    # (UI14) 1.0's skill kinds
+    ("bone", "Bone skills", "Skill kinds", "BoneSkill", ("bone",)),
+    ("ready_stance", "Ready Stance skills", "Skill kinds", "ReadyStance", ("EntersReadiedStance", "ReadiedSkill")),
+    ("link", "Link skills", "Skill kinds", "Link", ("link",)),
+    ("coating", "Consumes weapon coatings", "Skill kinds", None, ("ConsumesCoating",)),
+    ("slice", "Killing blows slice enemies", "Skill kinds", None, ("KillingBlowsSliceEnemies",)),
+    ("aegis", "Aegis skills", "Skill kinds", None, ("Aegis",)),
     # Delivery
     ("area", "Area of effect", "Delivery", "AoESkill", ("area",)),
     ("area_spell", "Area spells", "Delivery", "AoESkill", ("AreaSpell",)),
@@ -103,6 +111,11 @@ ENTRIES = (
     ("ice_crystal", "Ice crystals", "Delivery", "IceCrystals", ("IceCrystal",)),
     ("ground_rune", "Ground runes", "Delivery", None, ("CreatesGroundRune",)),
     ("seals", "Seals", "Delivery", None, ("HasSeals",)),
+    ("traps", "Traps", "Delivery", "Trap", ("trap", "Trapped")),  # (UI14) 1.0's traps
+    ("fragments", "Fragments", "Delivery", "Fragment", ("fragment", "IceFragment")),
+    ("buried_blades", "Buried Blades", "Delivery", "BuriedBlade", ("BuriedBlade", "CreatesBuriedBlades")),
+    ("sand_disks", "Sand Disks", "Delivery", None, ("CreatesSandDisk",)),
+    ("gas_cloud", "Gas clouds", "Delivery", None, ("CreatesGasCloud",)),
     # Ailments & debuffs
     ("burning", "Burning", "Ailments & debuffs", "Burning", ("CausesBurning",)),
     ("consumes_bleeding", "Consumes Bleeding", "Ailments & debuffs", "Bleeding", ("SkillConsumesBleeding",)),
@@ -110,17 +123,20 @@ ENTRIES = (
     ("consumes_freeze", "Consumes Freeze", "Ailments & debuffs", "Freeze", ("SkillConsumesFreeze",)),
     ("consumes_shock", "Consumes Shock", "Ailments & debuffs", "Shock", ("SkillConsumesShock",)),
     ("armour_break", "Consumes fully broken Armour", "Ailments & debuffs", "ArmourBreak", ("ConsumesFullyBrokenArmour",)),
+    ("decay", "Decay", "Ailments & debuffs", "Decay", ("AppliesDecay",)),  # (UI14) 1.0
+    ("wind_blades", "Wind Blades", "Ailments & debuffs", "WindBlades", ("AppliesWindBlades",)),
     # Minions & companions
     ("minion", "Minions", "Minions & companions", "Minion", ("minion", "CreatesMinion")),
     ("skeletons", "Minions: Skeletons", "Minions & companions", None, ("CreatesSkeletonMinion",)),
-    ("undead", "Minions: Undead", "Minions & companions", None, ("CreatesUndeadMinion",)),
+    ("undead", "Minions: Undead", "Minions & companions", "Undead", ("CreatesUndeadMinion", "undead")),
     ("demons", "Minions: Demons", "Minions & companions", None, ("CreatesDemonMinion",)),
     ("stone_elementals", "Minions: Stone elementals", "Minions & companions", None,
      ("CanCreateStoneElementals",)),
     # (UI6; A67-106) 'command' = skills that command a minion; 'CommandableMinion' = minions that can be commanded
-    ("command", "Minion commands", "Minions & companions", "Command", ("command",)),
+    ("command", "Minion commands", "Minions & companions", "Command", ("command", "CommandsMinions")),
     ("commandable", "Commandable minions", "Minions & companions", "Command", ("CommandableMinion",)),
     ("companion", "Companions", "Minions & companions", "Companion", ("companion", "CreatesCompanion")),
+    ("pack", "Companion packs", "Minions & companions", "PackCompanion", ("CreatesPackCompanion", "pack")),  # (UI14)
     # Totems
     ("totem", "Totems", "Totems", "Totem", ("totem", "SummonsTotem", "SummonsAttackTotem")),
     ("ballista", "Ballista totems", "Totems", "Ballista", ("TotemsAreBallistae",)),
@@ -132,11 +148,18 @@ ENTRIES = (
     ("power", "Consumes Power charges", "Charges & resources", "Charges", ("SkillConsumesPowerChargesOnUse",)),
     ("rage", "Consumes Rage", "Charges & resources", "Rage", ("ConsumesRage",)),
     ("infusion", "Elemental infusions", "Charges & resources", "ElementalInfusion", ("GeneratesInfusion",)),
+    ("consumes_infusion", "Consumes infusions", "Charges & resources", "ElementalInfusion", ("ConsumesInfusion",)),  # (UI14)
+    ("glory", "Glory skills", "Charges & resources", "Glory", ("CanGainGlory",)),
     # Movement
     ("travel", "Travel skills", "Movement", "Travel", ("travel",)),
     ("movement", "Movement skills", "Movement", None, ("Movement",)),
     ("jumping", "Leaps", "Movement", None, ("Jumping",)),
     ("dodge", "Dodge roll replacements", "Movement", None, ("DodgeReplacement",)),
+    # (UI14) 1.0's Stealth and Shades
+    ("grants_stealth", "Grants Stealth", "Stealth & Shades", "Stealth", ("GrantsStealth",)),
+    ("keeps_stealth", "Doesn't break Stealth", "Stealth & Shades", "Stealth", ("DoesNotBreakStealth",)),
+    ("stealth_cooldown", "Cooldown recovers in Stealth", "Stealth & Shades", "Stealth", ("TicksCooldownInStealth",)),
+    ("shades", "Creates Shades", "Stealth & Shades", "Shade", ("CreatesShades",)),
     # Weapons
     ("bow", "Bow skills", "Weapons", "Bow", ("Bow",)),
     ("crossbow", "Crossbow ammunition", "Weapons", "Ammunition", ("ammunition", "CrossbowAmmoSkill", "CrossbowSkill")),
@@ -145,6 +168,8 @@ ENTRIES = (
     ("dual_wield", "Dual wielding only", "Weapons", "DualWield", ("DualWieldOnly",)),
     ("palm", "Palm skills (unarmed)", "Weapons", "UnarmedAttack", ("Palm",)),
     ("non_weapon", "Attacks without a weapon's damage", "Weapons", None, ("NonWeaponAttack",)),
+    ("sword", "Sword skills", "Weapons", "Sword", ("sword",)),  # (UI14) 1.0
+    ("both_hands", "Uses both hands", "Weapons", None, ("RequiresBothHands",)),
     # Shapeshifting
     ("shapeshift", "Shapeshifting", "Shapeshifting", "Shapeshift", ("shapeshift",)),
     ("bear", "Bear form", "Shapeshifting", "Bear", ("bear",)),
@@ -187,6 +212,13 @@ DROPPED = {
         "marker: PoB's calcs read only MultipleReservation, IsBlasphemy (CalcDefence) and MinionsAreUndamagable "
         "(CalcPerform), as bookkeeping): the mechanic they belong to is its own entry (Curses for Blasphemy, "
         "Persistent skills, Minions)."),
+    "1.0 engine flags (UI14, 16 Dec)": (
+        ("ChannelSkillCanRequeue", "NotUsedByDuplicants", "IsTempestBell"),
+        "Declared in the 1.0 overlay's Data/Global.lua skill types; PoB's Modules and Classes read none of them (checked: "
+        "grep of vendor/PathOfBuilding-PoE2/src/Modules and src/Classes, 16 Dec). ChannelSkillCanRequeue (Parry, "
+        "Redirection): a held channel queues again, input handling; NotUsedByDuplicants (Parry, Raise Shield, Arcane Parry, "
+        "Kinetic Overload): Duplicity's Shades don't copy the skill; IsTempestBell: Tempest Bell's own marker, as "
+        "IsBlasphemy. The mechanics they touch have their own entries (Active block, Parry, Creates Shades)."),
     "on every gem of a kind": (
         ("grants_active_skill", "support", "Damage"),
         "'grants_active_skill' is on every skill gem (451) and 'support' on every support (568): requiring one is "
@@ -285,6 +317,13 @@ DESCRIPTIONS = {
     "jumping": "Skills in which the character leaps.",
     "dodge": "Skills that take the place of the dodge roll.",
     "non_weapon": "Attacks whose damage doesn't come from the weapon in hand.",
+    # (UI14) 1.0 skill types the game's KeywordPopups don't define
+    "coating": "Skills that use up a coating applied to your weapon.",
+    "slice": "Skills whose killing blows slice the enemy apart.",
+    "aegis": "Skills the game marks as Aegis skills (a protective ward).",
+    "sand_disks": "Skills that create Sand Disks.",
+    "gas_cloud": "Skills that create a cloud of gas.",
+    "both_hands": "Skills the game marks as needing both hands.",
 }
 
 

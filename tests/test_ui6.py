@@ -215,4 +215,5 @@ def test_a_raw_name_keeps_its_own_meaning():
         assert count(raw) == old(raw), raw
     # the split entries: triggers vs triggered, commands vs commandable minions
     assert mc.tags_for("Triggered skills") == {"triggered", "inbuilttrigger"} and mc.tags_for("Triggers other skills") == {"triggers"}
-    assert mc.tags_for("Minion commands") == {"command"} and mc.tags_for("Commandable minions") == {"commandableminion"}
+    # (UI14) 1.0's skill type CommandsMinions means what the command tag does (Bolstered Bulwark, Fervent Cry, ...)
+    assert mc.tags_for("Minion commands") == {"command", "commandsminions"} and mc.tags_for("Commandable minions") == {"commandableminion"}
