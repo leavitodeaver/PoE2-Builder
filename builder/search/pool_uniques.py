@@ -40,6 +40,16 @@ AbyssModFocus*: Gain % of Damage as Extra Chaos, Spell Projectiles, Archon, Pupp
 Converted to Life, ...). So PoB's fixed copy holds three pairs too many (an OVERCOUNT: e.g. both (100-160)% Chaos Damage
 and (100-160)% Elemental Damage, before the x1.6-1.8 magnitudes). Pool: one pair, chosen per build. The two Abyss staff
 mods are NOT offered (an UNDERCOUNT, named; FOR the desecrated owner: the Lich's rows are the bone pool's staff rows).
+(ITEMS20) Now offered: EXTRA_10 gives the Lich a second pool, the bone route's lord rows a Ravenous Staff rolls
+(ctx.data.mods["Desecrated"], PoB's ModVeiled under the 1.0 rules, route "bone", the first of the row's weightKey tags the
+base carries weighing > 0: 14 rows, Amanamu / Kurgal / Ulaman, 2 prefixes and 2-3 suffixes each), of which the trial
+keeps the best TWO that gain, beside the one pair. Every extra line of the 10 fetched listings is one of those 14 rows
+(checked: scratch/items19/tradepools2.json against scratch/items20/staffrows.py's list); 2 of the 10 carry two
+suffixes, so "one prefix + one suffix" is not the rule: any two. Each line is written "{desecrated}" so PoB's Item.lua
+raises it by the magnitudes line as it does the pair (modMagnitudeMods, Item.lua 1649 on a "Crafted: true" item; COV83's
+probe POE2T17414: ITEMS19's "PoB counts the pairs at x1" was wrong). Like the pair and Grip's lines, each is scored
+alone on the bare staff and the best two summed (no pair-and-extra interaction scored together). Price: the chosen
+roll's (rolled_price, LOW / UNKNOWN for this roll).
 """
 from __future__ import annotations
 
@@ -93,6 +103,9 @@ ONE_OF_10 = {
 # (AUDIT99 A67-375) variants no live listing was seen for: offered only once a Trade search has priced them as listed
 ONE_OF_UNSEEN_10 = {"Darkness Enthroned": frozenset({"Helmet", "Body Armour"})}
 ONE_OF_LABEL = "Variant"
+# (ITEMS20) a second pool: (the base whose Desecrated bone rows it rolls, lines per item), see the Lich above
+EXTRA_10 = {LICH: ("Ravenous Staff", 2)}
+EXTRA_LABEL = "Abyss"
 LABEL = "Pool lines"
 
 
@@ -160,6 +173,34 @@ def pool(name: str, raw: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
                  if n not in spec.keep and n not in spec.excluded and variants.lines[variants.names.index(n)])
 
 
+def extra_pool(ctx, name: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """(ITEMS20) EXTRA_10's second pool of `name`: ("Abyss <lord>: <group>", ("{desecrated}<line>", ...)) per bone-route
+    Desecrated row its base rolls; () when it has none, or the context lacks the base or the rows."""
+    spec = EXTRA_10.get(name)
+    if spec is None or not enabled():
+        return ()
+    cache = ctx.__dict__.setdefault("_pool_extra", {})
+    if name in cache:
+        return cache[name]
+    from builder.search import desecrated, items10
+    from builder.search.rares import pool_tags
+
+    base = (getattr(ctx, "bases_by_name", None) or {}).get(spec[0])
+    rows = (getattr(getattr(ctx, "data", None), "mods", None) or {}).get("Desecrated") or []
+    out = []
+    if base is not None:
+        tags = pool_tags(base)
+        for mod in items10.mods_10(rows):
+            if mod.get("type") not in ("Prefix", "Suffix") or desecrated.route_of(mod) != "bone":
+                continue
+            weight = next((v for t, v in zip(mod.get("weightKey") or [], mod.get("weightVal") or []) if t in tags), 0)
+            lines = tuple("{desecrated}" + str(mod[k]) for k in sorted((k for k in mod if str(k).isdigit()), key=int))
+            if weight > 0 and lines:
+                out.append((f"{EXTRA_LABEL} {desecrated.lord(mod)}: {mod.get('group')}", lines))
+    cache[name] = tuple(out)
+    return cache[name]
+
+
 def _words(lines: tuple[str, ...]) -> set[str]:
     return {wording(line) for line in lines if not line.startswith(" ")}
 
@@ -168,10 +209,12 @@ def with_lines(bare: str, chosen: list[tuple[str, tuple[str, ...]]]) -> str:
     return bare.rstrip("\n") + "\n" + "\n".join(line for _, lines in chosen for line in lines)
 
 
-def pick(gains: list[tuple[float, str, tuple[str, ...]]], count: int) -> list[tuple[str, tuple[str, ...]]]:
-    """The best `count` lines that gain, best first, none sharing a line's wording with one already taken."""
+def pick(gains: list[tuple[float, str, tuple[str, ...]]], count: int,
+         seen: set[str] | None = None) -> list[tuple[str, tuple[str, ...]]]:
+    """The best `count` lines that gain, best first, none sharing a line's wording with one already taken (or with
+    `seen`: the wordings another pool's lines took)."""
     taken: list[tuple[str, tuple[str, ...]]] = []
-    seen: set[str] = set()
+    seen = set(seen or ())
     for gain, name, lines in sorted(gains, key=lambda g: -g[0]):
         if len(taken) >= count or gain <= 0:
             break
@@ -248,9 +291,15 @@ def _trial_one(gear, slot: str, target, plain, deadline: float):
     if socketed is not None:
         plain = socketed(slot, plain, deadline)
     bare = plain.raw
-    scored = [s for s, _ in gear.deltas(slot, [target.raw, bare] + [with_lines(bare, [m]) for m in mods])]
+    extra = extra_pool(gear.ctx, plain.name)  # (ITEMS20: the Lich's two Abyss staff rows)
+    every = tuple(mods) + extra
+    scored = [s for s, _ in gear.deltas(slot, [target.raw, bare] + [with_lines(bare, [m]) for m in every])]
     base, empty = scored[0], scored[1]
-    chosen = pick([(s - empty, name, lines) for s, (name, lines) in zip(scored[2:], mods)], POOLS_10[plain.name].count)
+    gains = [(s - empty, name, lines) for s, (name, lines) in zip(scored[2:], every)]
+    chosen = pick(gains[:len(mods)], POOLS_10[plain.name].count)
+    if extra:
+        chosen += pick(gains[len(mods):], EXTRA_10[plain.name][1],
+                       seen={w for _, lines in chosen for w in _words(lines)})
     if not chosen or clock.now() > deadline:
         return target
     if (plain.price or 0.0) > gear.left_for(slot) + 1e-9:
