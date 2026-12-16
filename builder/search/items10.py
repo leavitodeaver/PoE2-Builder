@@ -1430,7 +1430,8 @@ UNIQUE_TEXT_10 = {
     "Idle Hands": ("264-265", [
         ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana"),
         # (ITEMS18) the live lines (poe.ninja Conquerors, 13 Dec, 2,210 listings: +(30-50) Evasion Rating, +(30-50)
-        # maximum Energy Shield, +(15-25) Intelligence; none shows "% increased Evasion Rating" or Accuracy), over both
+        # maximum Energy Shield, +(15-25) Intelligence; none shows "% increased Evasion Rating" or Accuracy (checked:
+        # every line of poe.ninja's 2,210-listing Idle Hands entry; 1.0.0 notes 264-266 name neither)), over both
         # PoB's 0.5 text and its 1.0 overlay (27404403), which keep the older two (R10 11 Dec 18:55: live outranks the
         # export). The notes (264-266) don't name them: an Accuracy OVERCOUNT on attack builds while it stood.
         ("(40-60)% increased Evasion Rating", "+(30-50) to Evasion Rating"),
