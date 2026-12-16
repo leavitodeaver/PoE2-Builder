@@ -10000,6 +10000,12 @@ local function installAssumptions()
 				if mod.condition then  -- (MECH75: models.raw_mod's condition, e.g. "Shocked": only while you are)
 					tags[#tags + 1] = { type = "Condition", var = mod.condition }
 				end
+				-- (MECHR2, AUDIT98 A67-331 (a): models.raw_mod's any_condition, ONE mod while ANY of the conditions holds,
+				-- PoB's own varList, as the ledger's {any = ...} above: Sharpened Blades on "UsingSword / UsingAxe /
+				-- UsingDagger" counted once for an Axe + Dagger pair, not once per hand's weapon)
+				if mod.anyCondition then
+					tags[#tags + 1] = { type = "Condition", varList = mod.anyCondition }
+				end
 				-- (MECHC32: models.raw_mod's not_condition, only while the condition is off, as PoB's "if you have not been
 				-- Hit Recently" lines; slots, only on those items' own defences, as PoB's SlotName lines, CalcDefence 1212-1301)
 				if mod.notCondition then

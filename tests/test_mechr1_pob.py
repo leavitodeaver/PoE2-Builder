@@ -273,3 +273,22 @@ def test_sand_ingrained_reaches_the_stance_row_end_to_end(engine, monkeypatch):
     print("ROWS", rows)
     assert rows and "Sand-Ingrained 100%" in rows[0]["basis"] and "100% sand" in rows[0]["basis"]
     assert any(m.get("tag") == mechr1.STANCE_VARIANT_ENTRY for m in search.assumptions.mods)
+
+
+def test_any_condition_applies_once_on_any_listed_weapon(engine, monkeypatch):
+    """(MECHR2, A67-331 (a)) the bridge's anyCondition (PoB's Condition varList): on a sword build a MORE under
+    "UsingSword or UsingAxe" lands once; under "UsingAxe or UsingDagger" it doesn't."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    search = search_for(engine, "Perforate")
+    build = search.build
+    base = search.assumptions.mods
+    plain = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    on = [raw_mod("Damage", "MORE", 50, tag="AnyTest", any_condition=["UsingSword", "UsingAxe"])]
+    build.call("setAssumptions", mods=base + on, fields=[])
+    hit = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    off = [raw_mod("Damage", "MORE", 50, tag="AnyTest", any_condition=["UsingAxe", "UsingDagger"])]
+    build.call("setAssumptions", mods=base + off, fields=[])
+    miss = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    build.call("setAssumptions", mods=base, fields=[])
+    print("any_condition", plain, hit, miss)
+    assert plain > 0 and hit == pytest.approx(plain * 1.5, rel=2e-2) and miss == pytest.approx(plain, rel=1e-6)

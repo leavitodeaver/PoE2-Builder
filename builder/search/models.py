@@ -131,7 +131,8 @@ def derived(name: str, fn: str, value: float, **args) -> dict:
 def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: str | None = None,
             condition: str | None = None, not_condition: str | None = None, slots: list[str] | None = None,
             keywords: list[str] | None = None, enemy: bool = False, minion: bool = False,
-            enemy_condition: str | None = None, hit_only: bool = False, mod_flags: list[str] | None = None) -> dict:
+            enemy_condition: str | None = None, hit_only: bool = False, mod_flags: list[str] | None = None,
+            any_condition: list[str] | None = None) -> dict:
     """A PoB modifier by its internal name (no text to parse): `kind` "INC" / "MORE" / "BASE" / "FLAG", tagged to
     `skill` if given (SkillName). For what PoB has no parseable line for, such as one skill's DebuffEffect MORE.
     `tag`: its source becomes "Assumption:<tag>", which a bridge read can leave out (TOTEM_ONE_TAG). `condition`: PoB
@@ -166,6 +167,8 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
         mod["condition"] = condition
     if not_condition:
         mod["notCondition"] = not_condition
+    if any_condition:  # (MECHR2, A67-331 (a): applies while ANY of these player conditions holds, PoB's varList)
+        mod["anyCondition"] = list(any_condition)
     if slots:
         mod["slots"] = list(slots)
     if skill:

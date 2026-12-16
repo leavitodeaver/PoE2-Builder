@@ -623,3 +623,11 @@ def test_spectral_volley_stores_one_a_attack():
     fast, _ = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 2.0, "TotalDPS": 800.0,
                                                                       "ProjectileCount": 1})
     assert fast[0]["value"] == pytest.approx(100 * 5 * (800.0 / 2.0 / 0.4 * 1.2) / 3.0 / 800.0, abs=0.01)
+
+
+def test_raw_mod_any_condition():
+    """(MECHR2, A67-331 (a)) one mod under ANY of several conditions (the bridge's varList)."""
+    from builder.search import models
+    m = models.raw_mod("DamageGainAsPhysical", "BASE", 10, any_condition=["UsingSword", "UsingAxe", "UsingDagger"])
+    assert m["anyCondition"] == ["UsingSword", "UsingAxe", "UsingDagger"] and "condition" not in m
+    assert "anyCondition" not in models.raw_mod("Damage", "MORE", 10)
