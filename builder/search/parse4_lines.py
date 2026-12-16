@@ -35,16 +35,44 @@ AMBUSH_CB = re.compile(r"^Ambushing Hits(?P<local> with this Weapon)? (?:inflict
                        r"(?P<n>\d+(?:\.\d+)?)% of Damage(?: dealt)?|are Corrupting)$", re.I)
 AMBUSH_BREAK = re.compile(r"^Ambushing Hits with this weapon Break ([\d,]+) Armour$", re.I)
 CB_TAG = "AmbushCorruptedBlood"
+# (PARSE5) the dagger base implicit is written over TWO item lines (1.0 PoB data Bases/dagger.lua 86 / 193 and
+# stat_descriptions: "... inflict Corrupted Blood on\nHit equal to (21-37)% of Damage dealt"), so a real dagger's
+# lines reach us split: joined back before matching (POE2T29717-29718's probes used the one-line form only)
+SPLIT_HEAD = re.compile(r"Corrupted Blood on$", re.I)
+SPLIT_TAIL = re.compile(r"^Hit equal to ", re.I)
+
+
+def joined_entries(entries: list[dict]) -> list[dict]:
+    """sourceLines entries with a split "... Corrupted Blood on" / "Hit equal to ..." pair (same source) joined."""
+    out: list[dict] = []
+    for e in entries or []:
+        text = str(e.get("text") or "").strip()
+        if (out and SPLIT_TAIL.match(text) and SPLIT_HEAD.search(str(out[-1].get("text") or "").strip())
+                and out[-1].get("source") == e.get("source")):
+            out[-1] = {**out[-1], "text": f"{str(out[-1]['text']).strip()} {text}"}
+            continue
+        out.append(e)
+    return out
+
+
+def joined_texts(texts: list[str]) -> list[str]:
+    """`texts` with a split "... Corrupted Blood on" / "Hit equal to ..." pair joined."""
+    return [e["text"] for e in joined_entries([{"text": t, "source": None} for t in texts or []])]
+
+
+def has_cb(texts: list[str]) -> bool:
+    return any(AMBUSH_CB.match(t.strip()) for t in joined_texts(texts))
 
 
 def hand_weights(entries: list[dict], read: dict) -> dict[str, float]:
     """{text: its weight} for "with this weapon" lines on a weapon: 1 where the main skill hits only with that hand or
     with both at once (DualWieldDoubleHits), 0.5 where two hands alternate, 0 where the main skill doesn't hit with it
-    (PoB's MainHand / OffHand HitChance: none read for that hand). Lines not on a weapon slot aren't listed."""
+    (PoB's MainHand / OffHand HitChance: none read for that hand). Lines not on a weapon slot aren't listed. A split
+    Corrupted Blood line is listed joined (joined_entries)."""
     used = [s for s in WEAPON_SLOTS if read.get(HAND_OF[s]) is not None]
     both = read.get("DualWieldDoubleHits") is True
     out: dict[str, float] = {}
-    for e in entries:
+    for e in joined_entries(entries):
         text, source = str(e.get("text") or "").strip(), str(e.get("source") or "")
         if not WEAPON_LOCAL.search(text) or not source.startswith("item:"):
             continue
@@ -64,7 +92,7 @@ def ambush_cb_model(texts: list[str], weights: dict[str, float], share: float, e
     an added damage source (models.added_input: the bridge's LedgerAddedDPS, TotalDPS x the factor in every what-if),
     not a PoB DPS MORE, which would also raise the stacking ailments' hit rate (POE2T29715: Viper Strike's Poison)."""
     total, parts = 0.0, []
-    for t in texts:
+    for t in joined_texts(texts):
         m = AMBUSH_CB.match(t.strip())
         if not m:
             continue
