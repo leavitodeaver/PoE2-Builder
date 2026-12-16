@@ -581,3 +581,22 @@ def test_dark_torture_valour_and_rage(monkeypatch):
     _, full = r10_gemr1.dark_torture_for(_dt_build([], rage=30), main, stats, [])
     assert free[0]["value"] > 0 and half[0]["value"] == pytest.approx(free[0]["value"] / 2, rel=1e-3)
     assert "Rage held" in half[0]["basis"] and full[0]["value"] == 0
+
+
+def test_galvanising_two_groups_keep_the_best_not_the_sum():
+    """AUDIT99 NIT: Galvanising in two groups adds only the best group's more (the source keeps one mod)."""
+    import inspect
+    from builder.preview import supports
+    src = inspect.getsource(supports)
+    block = src.split("galv_best = None", 1)[1].split("NOTE_ONLY.items()", 1)[0]
+    assert "mods.append(galv_best[1])" in block and "mods.append(models.line" not in block
+
+
+def test_growing_storm_side_reads_its_own_area():
+    """AUDIT99 A67-380: a side storm reads its useRates row's AreaOfEffectMod, not M = 1."""
+    import inspect
+    from builder.search import assumptions
+    src = inspect.getsource(assumptions)
+    assert 'prow.get("AreaOfEffectMod")' in src
+    # with its own increases (M = 2) the same growth gives a smaller radius gain than at M = 1
+    assert r10_gemr1.growing_storm_scale(10, 100, 10, "mean", 2.0) < r10_gemr1.growing_storm_scale(10, 100, 10, "mean", 1.0)

@@ -1170,7 +1170,8 @@ def font_of_anger_for(build, found, minion_rows, forbidden=frozenset()) -> tuple
                              if inside else "0 (no minion stands in its Font)"),
                    "entry": FONT_OF_ANGER_ENTRY, "confidence": "MEDIUM-LOW",
                    "basis": (f"Font of Anger (1.0): Allies in its {radius:g} m Font gain {pct:g}% of Damage as extra Fire "
-                             f"with Attacks; you are not your own Ally (KeywordPopups), so your minions only. The totem "
+                             f"with Attacks; you are not your own Ally (KeywordPopups), so your minions only (UNVERIFIED for totems: totems are allied "
+                             f"constructs, so an attack totem in the Font may gain it too, not counted). The totem "
                              f"dropped at the boss (as Font of Blood, MEDIUM-LOW), up while it stands (re-placed at once); "
                              f"in its Font: {', '.join(sorted(set(inside))) or 'none'}"
                              + (f"; outside it (ranged, apart from the boss): {', '.join(sorted(set(outside)))}"

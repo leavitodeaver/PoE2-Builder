@@ -6886,7 +6886,10 @@ def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple
             if (gs := gemr3_gs.growing_storm_stats(build, placed_group["index"])) is not None:
                 gs_life = models.number(prow.get("duration")) or models.PLACED_SKILLS[name][1]
                 gs_life = min(gs_life, 1.0 / uses) if uses > 0 else gs_life
-                gs_mod = models.number(build.call("stats", fields=["AreaOfEffectMod"]).get("AreaOfEffectMod")) if own_main else 1.0
+                # (AUDIT99 A67-380) a side storm's own Area multiplier: its useRates row's AreaOfEffectMod (the bridge's
+                # per-group field, MECH127), else 1 (the upper reading)
+                gs_mod = (models.number(build.call("stats", fields=["AreaOfEffectMod"]).get("AreaOfEffectMod")) if own_main
+                          else models.number(prow.get("AreaOfEffectMod")) or 1.0)
                 gs_scale = gemr3_gs.growing_storm_scale(*gs, gs_life, "mean", gs_mod)
                 radius = (radius or models.PLACED_SKILLS[name][0]) * gs_scale
                 placed_notes.append(gemr3_gs.growing_storm_note(name, *gs, gs_life, gs_scale, "mean"))

@@ -236,6 +236,7 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
     # maker: Earthrend, Rain of Steel, Blade Plunge), 3% more melee weapon damage each within 2 m, up to 5
     from builder.preview import buried
 
+    galv_best = None  # (AUDIT99 NIT: Galvanising in two groups: only the best group's more counts, not their sum)
     for group in groups:
         names = supports(group)
         galv = next((n for n in GALVANISING_10 if n in names), None)  # (R10 GEMR3: the 1.0 names I / II too)
@@ -247,14 +248,16 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
         blades = min(supply.alive, GALVANISING_MAX)
         melee = "Melee" in main_types and "Attack" in main_types
         more = each * blades if melee else 0.0
-        if more > 0:
-            mods.append(models.line("1% more Damage", more, skill=main.name))
+        if more > 0 and (galv_best is None or more > galv_best[0]):
+            galv_best = (more, models.line("1% more Damage", more, skill=main.name))
         notes.append({"label": label, "value": round(more, 2), "confidence": "LOW",
                       "basis": (f"its skills' Buried Blades: {supply.how()}; {supply.alive:.2f} alive on average (8 s "
                                 f"each, Limit {supply.limit:g}), up to 5 counted, each {each:g}% more damage with Melee weapons, "
                                 f"all taken within 2 m of you (LOW)"
                                 + ("" if melee else f"; {main.name} isn't a melee weapon attack: 0") + ASTERISK),
                       "play": f"Fight standing on your Buried Blades (within 2 m){ASTERISK}"})
+    if galv_best is not None:
+        mods.append(galv_best[1])
     for name, why in NOTE_ONLY.items():
         if any(name in supports(g) for g in groups):
             notes.append({"label": f"{name}{ASTERISK}", "value": 0, "confidence": "LOW", "basis": why + ASTERISK})
