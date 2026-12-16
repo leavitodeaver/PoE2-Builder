@@ -2970,3 +2970,64 @@ def ignite_latch_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dic
                  f"and {hit_name} hits the boss twice a second while it burns (without an Ignite source it deals "
                  "nothing)")})
     return mods, notes
+
+
+# Blood Nova on using a Life Flask (R10 GEMR9; stub_damage_unread_10 row 88; an UNDERCOUNT of damage and of a cost). 1.0
+# other.lua TriggeredBloodNovaFromLifeFlaskPlayer "Blood Nova" (Gems.lua SkillGemTriggeredBloodNovaFromLifeFlask; granted by
+# Mods ConquerorsBeltGrantsTriggerBloodNovaOnUsingLifeFlask1: the belt's name isn't in our tables: RESEARCH): "Send a nova
+# of Blood in all directions, dealing Physical Attack damage that is not based on your Weapon and leaves a pool of Blood
+# Ground"; triggered_on_using_life_flask, cooldown 4 s, one stored use, support_blood_nova_%_of_current_life_consumed 25,
+# inflict_%_of_damage_as_corrupted_blood_on_hit 100, a 2.5 m area centred on you. No reader of ours (checked: readers.sh
+# "BloodNovaFromLifeFlask|blood_nova_from|Blood Nova" over gem-10 and the lane tips, 16 Dec: only Sevira's Devotion's nova
+# above and mech-r1's Perforate note). Model (no flat rate: the build's own Life Flask uses, passive_models.flask_uses):
+# novas a second = min(Life Flask uses a second, 1 / cooldown) x PoB's hit (MainHand.AverageHit for this attack), the boss
+# taken within its 2.5 m (melee range, LOW for a ranged build); its cost, 25% of current Life a nova taken at full Life (the
+# upper reading, as Sevira's), into build.sacrifice_life. Not counted (labelled): its Corrupted Blood (100% of the hit's
+# damage; no Corrupted Blood DPS reader for a player hit: UNVERIFIED), its Blood Ground.
+BLOOD_NOVA_FLASK_ID = "TriggeredBloodNovaFromLifeFlaskPlayer"
+
+
+def blood_nova_flask(build, uses_of=None) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for a held Blood Nova on Life Flask use (see above); adds its Life to build.sacrifice_life.
+    `uses_of`: passive_models.flask_uses (a stand-in in tests)."""
+    if not rules10.on() or not callable(getattr(build, "groups", None)):
+        return 0.0, []
+    spot = None
+    for g in build.groups():
+        if not g.get("enabled", True):
+            continue
+        for i, s in enumerate(g.get("skills") or [], start=1):
+            if (s.get("id") or s.get("skillId")) == BLOOD_NOVA_FLASK_ID and not s.get("disabled"):
+                spot = (g, i)
+    if spot is None:
+        return 0.0, []
+    label = "Blood Nova on using a Life Flask*"
+    if uses_of is None:
+        from builder.search.passive_models import flask_uses as uses_of
+    life_uses, how = (uses_of(build) or {}).get("Life", (0.0, "no Life Flask read"))
+    row = next(iter(build.call("useRates", indices=[spot[0]["index"]], actives=[spot[1]])["rates"] or []), None) or {}
+    hit = number(row.get("AverageHit") or row.get("MainHand.AverageHit") or row.get("combinedDPS"))
+    hit *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+    cooldown = number(row.get("cooldown")) or 4.0
+    rate = min(number(life_uses), 1.0 / cooldown)
+    if rate <= 0 or hit <= 0:
+        return 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM",
+                      "basis": f"it fires on using a Life Flask: {how} ({life_uses:.3f} uses/s), PoB's nova hit "
+                               f"{hit:,.1f}: 0",
+                      "play": "Use your Life Flask on the boss to set off Blood Nova: without flask uses, no nova"}]
+    dps = round(rate * hit, 2)
+    life = number(build.call("stats", fields=["Life"]).get("Life"))
+    lost = rate * BLOOD_NOVA_LIFE_PCT / 100 * life
+    if lost > 0:
+        old, old_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
+        part = (f"Blood Nova on Life Flask use {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, taken at full "
+                f"Life ({life:,.0f}) = {lost:,.1f}/s")
+        build.sacrifice_life = (number(old) + lost, f"{old_how}; {part}" if old_how else part)
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
+                  "basis": (f"{rate:.3f} novas/s = min(Life Flask uses {life_uses:.3f}/s ({how}), one each {cooldown:g} s "
+                            f"cooldown) x {hit:,.1f} a nova (PoB's; PoB itself doesn't count it); the boss taken within its "
+                            f"2.5 m (LOW for a ranged build). It consumes {BLOOD_NOVA_LIFE_PCT:g}% of current Life each: "
+                            f"{lost:,.1f} Life a second at full Life, in the Life-sacrifice cost. Not counted: its "
+                            "Corrupted Blood (100% of the hit) and Blood Ground (UNDERCOUNT)"),
+                  "play": (f"Use your Life Flask next to the boss at least every {cooldown:g} s: each use sets off a "
+                           "Blood Nova, paid with a quarter of your current Life")}]

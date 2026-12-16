@@ -1184,3 +1184,24 @@ def test_gemr9_ignite_latch(monkeypatch):
     assert g.ignite_latch_for(asm, None, frozenset({g.IGNITE_LATCH_ENTRY})) == ([], [])
     groups[1]["skills"] = [{"name": "Frostflame Nova"}]
     assert g.ignite_latch_for(asm, SimpleNamespace(name="Fireball")) == ([], [])
+
+
+def test_gemr9_blood_nova_flask(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    groups = [{"index": 3, "enabled": True, "skills": [{"name": "Blood Nova", "skillId": g.BLOOD_NOVA_FLASK_ID}]}]
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [{"MainHand.AverageHit": 100.0, "cooldown": 4.0}]}
+        return {"Life": 1000.0}
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    dps, notes = g.blood_nova_flask(build, lambda b: {"Life": (0.1, "x")})
+    assert dps == pytest.approx(10.0) and build.sacrifice_life[0] == pytest.approx(0.1 * 0.25 * 1000)
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    dps, notes = g.blood_nova_flask(build, lambda b: {"Life": (2.0, "x")})
+    assert dps == pytest.approx(25.0)  # (held to one a 4 s cooldown)
+    dps, notes = g.blood_nova_flask(build, lambda b: {"Life": (0.0, "no Life Flask equipped")})
+    assert dps == 0.0 and notes[0]["value"] == "0"
+    assert g.blood_nova_flask(SimpleNamespace(call=call, groups=lambda: []), lambda b: {}) == (0.0, [])
