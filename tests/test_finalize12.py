@@ -649,3 +649,38 @@ def test_the_trade_down_reads_both_sides_on_the_same_weighing(monkeypatch):
     rows = g.trade_down(reweigh)
     assert rows and not any(r["kept"] for r in rows)
     assert g.build.equipped["Weapon 2"].price == 4.15 and not g.build.equipped["Amulet"].rare
+
+
+# --- (d) the manager's ruling (6): the money left upgrades the light items, the biggest gain per divine first -----------
+
+def test_the_money_left_upgrades_the_light_items_best_gain_per_divine_first(monkeypatch):
+    # (POE2T28104: 4.00 of 5 div spent; trade_down's light rares cost 1.36 of the 2.40 freed)
+    def upgrade(name, price, value):
+        def make(left):
+            if left < price:
+                return None
+            o = _item(f"Better {name}", price, raw=f"{name}-better")
+            o.value = value
+            return o
+        return make
+
+    helmet, amulet, ring = _item("Rare Helmet", 3.7), _item("Rare Amulet", 0.32), _item("Rare Ring", 0.08)
+    g = _gear({"Helmet": helmet, "Amulet": amulet, "Ring 1": ring}, 5.0,
+              {"Amulet": upgrade("Amulet", 1.12, 1.5), "Ring 1": upgrade("Ring", 0.48, 1.4)}, monkeypatch)
+    g.build.objective.deficits = lambda stats: []
+    g.light_rows = [{"slot": "Amulet", "kept": True}, {"slot": "Ring 1", "kept": True}]
+    unfinished.note(g, "gear", "Ring 1", detail="no money was left for this slot, so Weapon 2's rare was rebuilt cheaper")
+    rows = g.spend_leftover(None)
+    # the Ring (+0.4 for 0.40 more: 1.0 a divine) before the Amulet (+0.5 for 0.80: 0.625); then 0.52 left, short of 0.80
+    assert [r["slot"] for r in rows] == ["Ring 1", "Amulet"] and [r["kept"] for r in rows] == [True, False]
+    assert g.build.equipped["Ring 1"].name == "Better Ring" and g.build.equipped["Amulet"] is amulet
+    assert g.build.spent() <= 5.0 + 1e-9
+    detail = next(r["detail"] for r in unfinished.rows(g) if r["part"] == "Ring 1")
+    assert detail.startswith("no money was left") and "then upgraded with the budget left over (0.08 -> 0.48" in detail
+    monkeypatch.setattr(gear_module, "SPEND_LEFTOVER", False)  # (the switch off: nothing)
+    assert g.spend_leftover(None) == []
+
+
+def test_fill_empty_spends_the_leftover_last():
+    src = inspect.getsource(gear_module.Gear.fill_empty)
+    assert src.index("self.light_gear(reweigh, slots=whites)") < src.index("self.spend_leftover(reweigh)")

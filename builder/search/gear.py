@@ -612,6 +612,14 @@ SEED_ORIGIN = os.environ.get("POE2_SEARCH_SEED_ORIGIN", "1") != "0"
 # the flask fill each white flask / charm slot gets light_gear's one build (build_rare's magic form), put on when it scores
 # no lower and adds no game-limit shortfall, kept within the budget. POE2_SEARCH_LIGHT_FLASKS=0: off (before)
 LIGHT_FLASKS = os.environ.get("POE2_SEARCH_LIGHT_FLASKS", "1") != "0"
+# (FINALIZE12; the manager's ruling (6), 15 Dec 21:40: "spend leftover budget on upgrading the light rares (the biggest
+# gain per divine first). The budget number is the only limit") POE2T28104 spent 4.00 of 5 div: trade_down freed 2.40 and
+# its light rares cost 1.36. Gear.spend_leftover, last in fill_empty: each light rare / magic item the fill put in this
+# finalize (light_gear, trade_down, the white flasks' pass) is built again with all the money left plus its own price
+# (left_for), each upgrade's what-if gain per divine of its extra price ranked, and the best put on in that order while
+# the budget holds, each one kept when the build scores higher with no game limit added. POE2_SEARCH_SPEND_LEFTOVER=0:
+# off (before)
+SPEND_LEFTOVER = os.environ.get("POE2_SEARCH_SPEND_LEFTOVER", "1") != "0"
 SEED_YOURS = "yours (from your PoB code)"
 SEED_WHITE = "a white base from the starting build: not counted as yours, filled like an empty slot"
 KEPT_PREFIX = "kept from your earlier result"
@@ -4539,6 +4547,12 @@ class Gear:
             self.light_flask_rows = self.light_gear(reweigh, slots=whites)
             self.light_rows = gear_rows
             self.fill_seconds["light flasks"] = clock.now() - mark
+        self.leftover_rows = []
+        if SPEND_LEFTOVER and seconds is not None and self.light_slots():  # (FINALIZE12, ruling (6): the money left)
+            mark = clock.now()
+            self.spend_leftover(reweigh)
+            if self.leftover_rows:
+                self.fill_seconds["leftover"] = clock.now() - mark
         self.fillers = filled
         return filled
 
@@ -4592,6 +4606,61 @@ class Gear:
                 + ("" if flasks else " with no sockets or anoints")))
         if put_any and reweigh is not None:
             reweigh()
+        return rows
+
+    def light_slots(self) -> list[str]:
+        """(FINALIZE12, SPEND_LEFTOVER) The slots whose light item this finalize's fill put on and kept."""
+        out = [r["slot"] for r in (getattr(self, "light_rows", None) or []) if r.get("kept")]
+        out += [x for r in (getattr(self, "trade_rows", None) or []) if r.get("kept") for x in r.get("filled") or ()]
+        out += [r["slot"] for r in (getattr(self, "light_flask_rows", None) or []) if r.get("kept")]
+        return [x for x in dict.fromkeys(out) if x not in self.build.locked_slots]
+
+    def spend_leftover(self, reweigh: Callable[[], None] | None = None) -> list[dict]:
+        """(FINALIZE12, SPEND_LEFTOVER's note) Upgrade the light items with the money left, the biggest gain per divine
+        first. Rows in self.leftover_rows: {slot, was, was_price, to, price, gain, per_divine, kept}."""
+        build, objective = self.build, self.build.objective
+        rows: list[dict] = []
+        self.leftover_rows = rows
+        if (not SPEND_LEFTOVER or self.ctx.ssf or not math.isfinite(self.ctx.budget)
+                or self.ctx.budget - build.spent() <= 1e-6):
+            return rows
+        if reweigh is not None:
+            reweigh()  # (both sides of each upgrade read on the same weighing: A67-313's rule)
+        hard = hard_count(objective.deficits(build.stats))
+        offers = []
+        for slot in self.light_slots():
+            old = build.equipped.get(slot)
+            option = self.build_rare(slot, clock.now() + LIGHT_RARE_SECONDS)
+            extra = (option.price or 0.0) - ((old.price or 0.0) if old is not None else 0.0) if option else 0.0
+            if option is None or extra <= 1e-9:
+                continue
+            score, stats = self.deltas(slot, [option.raw])[0]
+            gain = self.adjusted(score, option) - build.score
+            if gain <= EPSILON or hard_count(objective.deficits(stats)) > hard:
+                continue
+            offers.append((gain / extra, slot, option, old, gain))
+        for per_divine, slot, option, old, gain in sorted(offers, key=lambda x: -x[0]):
+            row = {"slot": slot, "was": old.name if old else None, "was_price": round((old.price or 0.0) if old else 0.0, 4),
+                   "to": option.name, "price": round(option.price or 0.0, 4), "gain": round(gain, 6),
+                   "per_divine": round(per_divine, 6), "kept": False}
+            rows.append(row)
+            if build.spent() - ((old.price or 0.0) if old else 0.0) + (option.price or 0.0) > self.ctx.budget + 1e-9:
+                continue  # (an earlier upgrade took the money)
+            before, snap = build.score, build.snapshot()
+            self.put(slot, option)
+            self.settle()
+            if reweigh is not None:
+                reweigh()
+            if (build.score <= before + EPSILON or build.spent() > self.ctx.budget + 1e-9
+                    or hard_count(objective.deficits(build.stats)) > hard):
+                build.restore(snap)
+                continue
+            row["kept"] = True
+            prev = next((r["detail"] for r in unfinished.rows(self) if r["step"] == "gear" and r["part"] == slot), None)
+            upgrade = (f"upgraded with the budget left over ({row['was_price']:.2f} -> {row['price']:.2f} divine, the "
+                       "best gain per divine first)")
+            unfinished.note(self, "gear", slot, detail=(f"{prev}; then {upgrade}" if prev else
+                                                         f"a light item built late, {upgrade}"))
         return rows
 
     def white_flask_slots(self) -> list[str]:

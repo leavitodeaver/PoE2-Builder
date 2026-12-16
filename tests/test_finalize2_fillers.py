@@ -56,6 +56,8 @@ def make(clock, put_seconds=15.0):
     g.flask_fill = lambda reweigh=None, stop=None: []  # (SEARCHB29: gear.FLASK_FILL, its own tests in test_searchb29_flask_fill)
     g.light_gear = lambda reweigh=None, skip=frozenset(): []  # (FINALIZE11: gear.LIGHT_GEAR, its own test in test_finalize11)
     g.white_slots = lambda: []  # (FINALIZE12: gear.TRADE_DOWN, its own test in test_finalize12)
+    g.white_flask_slots = lambda: []  # (FINALIZE12: gear.LIGHT_FLASKS / SPEND_LEFTOVER, their own tests in test_finalize12)
+    g.light_slots = lambda: []
     return g, puts
 
 
