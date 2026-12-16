@@ -49,3 +49,18 @@
     (models.py hazards_on_boss and its kin) are their owners'.
   sources: ["builder/search/mechr1.py (surpassing_rearm)", "engine/bridge.lua (activeSkills hazardRearmRaw)", "builder/search/assumptions.py (after the totem-kind block)"]
   status: proposed
+
+- id: model-mechr1-fissure-branch-extra
+  title: "\"Fissures Branch an additional time\" / \"N% Surpassing Chance for Fissures to Branch an additional time\" (Slicing / Razor Quarterstaff, Consideration mastery, the 1.0 tree): + sum/100 branches per Fissure in fissure_count_model"
+  kind: model
+  model: fissure_count_model
+  match: '^(?:Fissures Branch an additional time|(\d+(?:\.\d+)?)% Surpassing Chance for Fissures to Branch an additional time)$'
+  stats: ["surpassing_chance_%_for_fissures_to_branch"]
+  skill: []
+  confidence: LOW
+  notes: >-
+    Read as number_of_branching_fissures is (branches each Fissure makes, R95-18), at fissure_branch_reach's share.
+    Whether "an additional time" is one more branch per Fissure or one more branching step isn't in the files (LOW).
+    Tawhoa's Overgrowth's Overgrown-Totem copy isn't read here.
+  sources: ["builder/search/models.py (FISSURE_BRANCH_EXTRA, fissure_branch_extra, fissure_count_model)"]
+  status: proposed

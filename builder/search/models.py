@@ -47708,6 +47708,29 @@ def fissure_branches(layout: str, level_stats: dict, support_stats: dict) -> tup
     return max(count, 0.0), max(0.0, 1.0 + number(support_stats.get(FISSURE_BRANCH_DAMAGE_STAT)) / 100.0)
 
 
+# (MECHR1, an UNDERCOUNT: nothing read it) 1.0's surpassing_chance_%_for_fissures_to_branch: "Fissures Branch an
+# additional time" (its 100% text: the Slicing / Razor Quarterstaff implicit QuarterstaffimplicitBranchingFissure1, the
+# Master at Arms' Consideration mastery) and "N% Surpassing Chance for Fissures to Branch an additional time" (the 1.0
+# tree's Chance for Branching Fissures smalls 12%, Ruination 30%). Read as number_of_branching_fissures is ("Fissures
+# branch {0} times": branches each Fissure makes, RESEARCH95 R95-18): + sum / 100 branches per Fissure (Surpassing:
+# one per 100%, the rest a chance; KeywordPopups Surpassing), on the skills fissure_branches counts branches for (line /
+# slam / nova layouts), at the same reach share. Tawhoa's Overgrowth's copy ("Skills used by Overgrown Totems have: ...")
+# sits inside the Overgrown block and isn't read here (an Overgrown Totem's own reading; named). LOW-MEDIUM: whether
+# "an additional time" adds one branch per Fissure or one more branching step isn't in the files (the wording matches
+# the support's "branch N times", read as its count).
+FISSURE_BRANCH_EXTRA = re.compile(r"^(?:Fissures Branch an additional time|(\d+(?:\.\d+)?)% Surpassing Chance for Fissures to "
+                                  r"Branch an additional time)$", re.I)
+
+
+def fissure_branch_extra(texts: Iterable[str]) -> float:
+    """(MECHR1, above) Extra branches per Fissure from the build's branch lines (1 per 'an additional time', N/100 per
+    'N% Surpassing Chance'); 0 under the 0.5 rules (no such lines)."""
+    if not rules10.on():
+        return 0.0
+    return sum((float(m.group(1)) if m.group(1) else 100.0) / 100.0
+               for t in texts if (m := FISSURE_BRANCH_EXTRA.match(str(t).strip())))
+
+
 def fissure_branch_reach(layout: str, boss_radius: float, distance: float | None, area: float = 0.0,
                          seen: bool = False, half_width: float = FISSURE_HALF_WIDTH) -> tuple[float, str]:
     """(MECHB114, above; shared with GEM's molten_branches) (the share of branches that reach the boss, how): a nova's
@@ -47766,6 +47789,8 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     count = min(cap, base + extra + rage + chance) + own_hit
     along, along_rows, along_what = FISSURE_ALONG.get(main.name, (1.0, (), ""))
     per_fissure, branch_hit = fissure_branches(layout, level_stats, support_stats)  # (MECHB113, R93-8)
+    if layout in ("line", "slam", "nova"):  # (MECHR1: 1.0's 'Fissures Branch an additional time' lines)
+        per_fissure += fissure_branch_extra(texts)
     # (MECHB114: R95-18 per Fissure, A61-7's reach; FISSURE_BRANCHES' rows)
     branch_area = number(support_stats.get(FISSURE_BRANCH_AREA_STAT))
     any_reach, any_how = fissure_branch_reach(layout, boss_radius, distance, branch_area)

@@ -78,3 +78,27 @@ def test_surpassing_rearm_adds_the_part_past_pobs_100_cap():
 def test_surpassing_rearm_is_off_under_the_0_5_rules(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert mechr1.surpassing_rearm(Skill("Explosive Trap", 1), 150.0) == ([], [])
+
+
+def test_fissure_branch_an_additional_time_adds_a_branch_per_fissure():
+    from builder.search import models
+
+    vf = Skill("Volcanic Fissure", 1, attack=True, melee=True)
+    level = {models.FISSURE_BASE_STAT: 1, "number_of_branching_fissures": 2}
+    sets = [{"label": "Volcanic Fissure", "DPS": 100.0, "TotalDPS": 100.0, "AverageDamage": 100.0}]
+    # a boss at melee range (1 m radius at 2 m): every branch reaches it (test_mechb113's setting): 1 + 2 + 1 = x4
+    mods, _ = models.fissure_count_model(vf, "Volcanic Fissure", sets, level, {}, ["Fissures Branch an additional time"], 1.0)
+    assert mods[0]["value"] == pytest.approx(300.0, abs=0.01)
+    # the tree's 12% + 30% Surpassing smalls / notable: + 0.42 branches
+    mods, _ = models.fissure_count_model(vf, "Volcanic Fissure", sets, level, {}, [
+        "12% Surpassing Chance for Fissures to Branch an additional time",
+        "30% Surpassing Chance for Fissures to Branch an additional time"], 1.0)
+    assert mods[0]["value"] == pytest.approx(242.0, abs=0.01)
+    assert models.fissure_branch_extra(["Fissures Branch an additional time", "Fissures branch"]) == 1.0
+
+
+def test_fissure_branch_lines_are_off_under_the_0_5_rules(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.fissure_branch_extra(["Fissures Branch an additional time"]) == 0.0

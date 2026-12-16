@@ -1,0 +1,99 @@
+"""MECHR1: the 1.0 readers of builder/search/mechr1.py through a real PoB engine (booked through the probe server / the
+queue, never locally)."""
+from __future__ import annotations
+
+import faulthandler
+
+import pytest
+
+from builder.data import GameData
+from builder.request.schema import BuildRequest
+from builder.search import mechr1
+from builder.search.context import Context, make_payload
+from builder.search.inner import Search
+from builder.search.models import Skill, raw_mod
+from builder.search.skeletons import enumerate_skeletons
+
+
+@pytest.fixture(scope="module")
+def engine():
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
+def search_for(engine, main: str) -> Search:
+    payload = make_payload(BuildRequest(main_skill=main))
+    skeleton = enumerate_skeletons(Context(payload), [main])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    return search
+
+
+def row_of(build, name: str) -> dict:
+    return next(r for r in build.call("activeSkills")["skills"] if r.get("name") == name and not r.get("disabled"))
+
+
+def test_bow_rain_more_projectiles_reach_rain_of_arrows(engine, monkeypatch):
+    """ProjectileCount MORE 50 on Rain of Arrows: PoB's projectile count x1.5 (and whatever its DPS does with it)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    search = search_for(engine, "Rain of Arrows")
+    build = search.build
+    fields = ["CombinedDPS", "ProjectileCount"]
+    plain = build.call("stats", fields=fields)
+    mods, _ = mechr1.bow_rain_projectiles(["Bow Rain Skills fire 50% increased number of Projectiles"],
+                                          Skill("Rain of Arrows", 1, attack=True), {"Rain", "Bow"})
+    build.call("setAssumptions", mods=search.assumptions.mods + mods, fields=[])
+    on = build.call("stats", fields=fields)
+    print("Rain of Arrows", plain, "->", on)
+    assert on["ProjectileCount"] == pytest.approx(plain["ProjectileCount"] * 1.5)
+    assert on["CombinedDPS"] >= plain["CombinedDPS"]
+    build.call("setAssumptions", mods=search.assumptions.mods, fields=[])
+
+
+def test_totem_kind_limit_reaches_shockwave_totems_limit(engine, monkeypatch):
+    """ActiveTotemLimit +1 tagged to Shockwave Totem raises the bridge's totemLimit by one."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    search = search_for(engine, "Shockwave Totem")
+    build = search.build
+    before = row_of(build, "Shockwave Totem")
+    group = before.get("group")
+    mods, _ = mechr1.totem_kind_limits(
+        [{"source": "item:Weapon 1", "text": "+1 to maximum number of Summoned Totems which use Melee Attacks"}],
+        [Skill("Shockwave Totem", group, totem_limit=1)])
+    build.call("setAssumptions", mods=search.assumptions.mods + mods, fields=[])
+    after = row_of(build, "Shockwave Totem")
+    print("Shockwave Totem totemLimit", before.get("totemLimit"), "->", after.get("totemLimit"))
+    assert after["totemLimit"] == pytest.approx(before["totemLimit"] + 1)
+    build.call("setAssumptions", mods=search.assumptions.mods, fields=[])
+
+
+def test_hazard_rearm_raw_passes_pobs_cap_and_surpassing_rearm_restores_it(engine, monkeypatch):
+    """A Hazard skill with 150% rearm: PoB gives x2 (capped); the bridge reports 150 uncapped and surpassing_rearm's
+    MORE makes it x2.5 against no rearm."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    search = search_for(engine, "Spark")
+    build = search.build
+    base = search.assumptions.mods
+    fields = ["CombinedDPS"]
+    none = build.call("stats", fields=fields)["CombinedDPS"]
+    hazard = [raw_mod("CanCreateHazards", "FLAG", 1, "Spark"), raw_mod("HazardRearmChance", "BASE", 150, "Spark")]
+    build.call("setAssumptions", mods=base + hazard, fields=[])
+    capped = build.call("stats", fields=fields)["CombinedDPS"]
+    raw = row_of(build, "Spark").get("hazardRearmRaw")
+    mods, _ = mechr1.surpassing_rearm(Skill("Spark", 1, spell=True), raw)
+    build.call("setAssumptions", mods=base + hazard + mods, fields=[])
+    full = build.call("stats", fields=fields)["CombinedDPS"]
+    print("Spark rearm: none", none, "capped", capped, "raw", raw, "full", full)
+    assert raw == pytest.approx(150)
+    assert capped == pytest.approx(none * 2, rel=1e-3)
+    assert full == pytest.approx(none * 2.5, rel=1e-3)
+    build.call("setAssumptions", mods=base, fields=[])
