@@ -570,6 +570,8 @@ class Build:
         # re-equips the gloves the other way. The item bought stays the plain one (self.equipped keeps it).
         if method in ("loadXml", "newBuild", "setClass"):
             self._stonefist = None
+        if method in ("loadXml", "newBuild"):  # (FIXUP4, AUDIT99 A67-384: the bridge's stash starts empty too)
+            self.__dict__["offhand_set_aside"] = {}
         if method in ("equip", "itemDeltas") and self._has_stonefist():
             from builder.search import stonefist
 

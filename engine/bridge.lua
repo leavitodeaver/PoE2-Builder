@@ -7292,6 +7292,7 @@ end
 -- weapon-set-2 Ice Shot's Mana cost, seen in gate 5). Every new or loaded build starts clean.
 function bridge.newBuild()
 	wipeGlobalCache()
+	bridge.offhandStash = { }  -- (FIXUP4, AUDIT99 A67-384: a set-aside off hand is the old build's item)
 	newBuild()
 	BRIDGE_STALE = nil  -- (PARSE2, A67-300: a new build isn't the failed one)
 	return bridge.summary()
@@ -7312,6 +7313,7 @@ end
 
 function bridge.loadXml(args)
 	wipeGlobalCache()
+	bridge.offhandStash = { }  -- (FIXUP4, AUDIT99 A67-384: PoB's item ids restart, so the old item's id is another item)
 	installDerived()  -- (the load calculates: a fresh engine's first load gets the derived outputs too, PassivePointsOver among them)
 	__mainObject__.promptMsg = nil  -- (PARSE2: an earlier call's kept error isn't this build's: recalc's note)
 	-- (SEEDFIX1 GAP 2, an UNDERCOUNT on paste) current PoB saves a choose-one ascendancy pick as
@@ -9410,12 +9412,32 @@ function bridge.offhandRule(args)
 		stash[name] = held
 		changes.cleared[name] = held.raw or true
 		changes.undo[#changes.undo + 1] = function() off:SetSelItemId(held.id); stash[name] = nil end
-	elseif not held and offName and stash[name] and valid(stash[name], name) then
+	elseif not held and offName and stash[name] and tab.items[stash[name].id] == stash[name]
+			and valid(stash[name], name) then  -- (FIXUP4, A67-384: only the very item, still in this build's list)
 		local back = stash[name]
 		off:SetSelItemId(back.id)
 		stash[name] = nil
 		changes.restored[name] = back.raw or true
 		changes.undo[#changes.undo + 1] = function() off:SetSelItemId(0); stash[name] = back end
+	end
+	return changes
+end
+
+-- (FIXUP4, AUDIT99 A67-385) every set-aside off hand whose slot is empty and that PoB's slot rule now allows comes back
+-- (offhandRule's restore, after a recalculation: bridge.equip)
+function bridge.offhandRestore()
+	local stash = bridge.offhandStash or { }
+	local tab = build.itemsTab
+	local changes = { restored = { }, undo = { } }
+	for name, back in pairs(stash) do
+		local off = tab.slots[name]
+		local empty = off and not (off.selItemId and off.selItemId ~= 0)
+		if empty and tab.items[back.id] == back and tab:IsItemValidForSlot(back, name, tab.activeItemSet) then
+			off:SetSelItemId(back.id)
+			stash[name] = nil
+			changes.restored[name] = back.raw or true
+			changes.undo[#changes.undo + 1] = function() off:SetSelItemId(0); stash[name] = back end
+		end
 	end
 	return changes
 end
@@ -9466,6 +9488,21 @@ function bridge.equip(args)
 	-- before the error is raised, so PoB is left as it was, with its good numbers (state.Build.call counts the error
 	-- and scores the candidate as invalid)
 	local ok, err = pcall(recalc)
+	if ok and next(bridge.offhandStash or { }) then
+		-- (FIXUP4, AUDIT99 A67-385, an UNDERCOUNT edge) the slot rule reads the flags of the last calculation, so an equip
+		-- that brings the flag (Giant's Blood on a unique glove, a node) couldn't restore before it: look again now, and
+		-- recalculate once more when an off hand came back
+		local again = bridge.offhandRestore()
+		if next(again.restored) then
+			for name, raw in pairs(again.restored) do
+				paired.restored[name] = raw
+			end
+			for _, undo in ipairs(again.undo) do
+				paired.undo[#paired.undo + 1] = undo
+			end
+			ok, err = pcall(recalc)
+		end
+	end
 	if not ok then
 		for i = #paired.undo, 1, -1 do
 			paired.undo[i]()  -- (FIXUP3: the off hand as it was)
