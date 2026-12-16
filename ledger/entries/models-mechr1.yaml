@@ -79,3 +79,17 @@
     The explosion's Electrocute and Electrocution Trap's textual Electrify (no stat in the data) are not counted.
   sources: ["engine/bridge.lua (parse forms, setImpale, DERIVED.impale)", "builder/search/models.py (ELECTRIFIED_IMPALE_EXPLOSION, impale_parts)"]
   status: proposed
+
+- id: model-mechr1-lunaris-ambush
+  title: "\"Ambushing Strikes are Lunaris Boosted\" (1.0 dagger implicit): 100% Physical -> Cold and 100% increased Freeze buildup on the main Strike's Ambush share; a Boost source for the Boosted lines"
+  kind: model
+  model: lunaris_ambush
+  match: '^Ambushing Strikes are Lunaris Boosted$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    KeywordPopups LunarisBoost (1.0). The Ambush share is stealth.ambush_model's (build.ambush_share; no Stealth source
+    = 0). Conversion given as a share-weighted PhysicalDamageConvertToCold; the extra Freeze consumption isn't counted.
+  sources: ["builder/search/mechr1.py (lunaris_ambush)", "builder/preview/stealth.py (ambush_model: build.ambush_share)", "builder/search/r10_models10.py (main_boosted_share)", "builder/search/assumptions.py (after ambush_model)"]
+  status: proposed

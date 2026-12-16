@@ -14017,10 +14017,17 @@ class Assumptions:
         if main is not None and preview_layer.on(getattr(getattr(build, "ctx", None), "request", None)):
             from builder.preview.stealth import ambush_model  # (PREVIEW2, on loan: only with the 1.0 switch on)
 
+            build.ambush_share = (0.0, "")  # (MECHR1: ambush_model sets the main skill's Ambush share)
             ambush_stats = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
             if getattr(build, "objective", None) is not None:
                 ambush_stats["_main_share"] = main_time_share(build, main)
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
+            # (MECHR1: "Ambushing Strikes are Lunaris Boosted" at that share, on a Strike main)
+            lunaris_tags = ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or []
+            lun_mods, lun_notes = mechr1.lunaris_ambush(
+                [e["text"] for e in source_lines], main.name,
+                bool(main.attack) and "strike" in {str(t).lower() for t in lunaris_tags}, *build.ambush_share)
+            ambush_mods, ambush_notes = ambush_mods + lun_mods, ambush_notes + lun_notes
             hand_mods, hand_notes = hand_mods + ambush_mods, hand_notes + ambush_notes
             from builder.preview.flames import flame_note  # (PREVIEW3, the same loan: Sacrificial Flame's table, 0)
             from builder.preview.rupture import rupture_model  # (PREVIEW3: Haemorrhage's Rupture, a labelled model)

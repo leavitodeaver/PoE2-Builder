@@ -133,3 +133,27 @@ def test_electrified_impales_are_off_under_the_0_5_rules(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     row = _impale_row(LedgerImpaleElectrified=1, LedgerImpaleLightningMult=0.5)
     assert models.impale_parts(row)["magnitude"] == pytest.approx(0.3 * 600)
+
+
+LUNARIS = ["Ambushing Strikes are Lunaris Boosted"]
+
+
+def test_lunaris_boost_converts_and_builds_freeze_on_the_ambush_share():
+    mods, notes = mechr1.lunaris_ambush(LUNARIS, "Viper Strike", True, 0.25, "Shroud")
+    got = {(m["name"], m["type"]): m["value"] for m in mods}
+    assert got == {("PhysicalDamageConvertToCold", "BASE"): 25.0, ("EnemyFreezeBuildup", "INC"): 25.0}
+    assert all(m["skill"] == "Viper Strike" for m in mods)
+    # not a Strike, or no Ambush: 0 notes, no mods
+    for strike, share in ((False, 0.5), (True, 0.0)):
+        mods, notes = mechr1.lunaris_ambush(LUNARIS, "Viper Strike", strike, share)
+        assert mods == [] and notes[0]["value"] == 0
+    assert mechr1.lunaris_ambush([], "Viper Strike", True, 0.5) == ([], [])
+
+
+def test_lunaris_ambush_counts_as_a_boost_source_and_is_off_under_0_5(monkeypatch):
+    from builder.search import r10_models10
+
+    # the line is no longer in the unread list
+    assert not r10_models10.BOOST_UNREAD.match(LUNARIS[0])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mechr1.lunaris_ambush(LUNARIS, "Viper Strike", True, 0.5) == ([], [])

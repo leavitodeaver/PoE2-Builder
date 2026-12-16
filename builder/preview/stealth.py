@@ -614,6 +614,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     ratio = knife["ratio"] if knife else 1.0
     kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f}
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
+    try:  # (MECHR1: the main skill's Ambush share, for mechr1.lunaris_ambush ("Ambushing Strikes are Lunaris Boosted"))
+        build.ambush_share = (share, f"{sources}: an Ambush every {cycle:.2f} s, {share:.0%} of {name}'s uses")
+    except AttributeError:  # (a stand-in build without attributes)
+        pass
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
     bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume, **kw)
     lived = shades_alive(cycle, limit=limit, seconds=shade_seconds) if melee and baited > 0 else shades

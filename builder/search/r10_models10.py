@@ -1182,7 +1182,8 @@ def fragment_mods(lines: Iterable[str], skills: Iterable[Any] = ()) -> tuple[lis
 #     CombinedUptimeRatio / FistOfWarUptimeRatio), PoB's reading (models.ancestral_boost_model's corrections, the Kaom
 #     embodiment and the Shapeshift unique, aren't read here: an UNDERCOUNT where they apply, said);
 #   Runic boosts: Assumptions.kalguur_boost's share for the main (build.kalguur_boosted, a round behind);
-#   "Ambushing Strikes are Lunaris Boosted" (Dagger implicit), Guided Hand, the totem / Fire Infusion / Kaom's Blessing
+#   (MECHR1) "Ambushing Strikes are Lunaris Boosted" (Dagger implicit): the Ambush share (main_boosted_share);
+#   Guided Hand, the totem / Fire Infusion / Kaom's Blessing
 #     boosts: not read (0 here, an UNDERCOUNT for builds using them, said in the note).
 # Sources combine as independent (a use with two boosts counts once): b = 1 - prod(1 - s_i) (MEDIUM).
 # Effects: "Boosted Skills deal N% increased Damage" / "have N% increased Area of Effect": Damage / AreaOfEffect INC b x N on
@@ -1195,7 +1196,7 @@ BOOST_EVERY = re.compile(r"^Your Strikes are (Vampirically|Holyflame) Boosted on
 BOOST_NO_MORE = re.compile(r"^Strikes are Ancestrally Boosted, no more than once every (\d+(?:\.\d+)?) seconds$", re.I)
 BOOST_FLASK = re.compile(r"^Your next Strike Skill is Vampirically Boosted after using a Life Flask$", re.I)
 BOOST_BELL = re.compile(r"^Strike skills which create Bells are Ancestrally Boosted$", re.I)
-BOOST_UNREAD = re.compile(r"^(Ambushing Strikes are Lunaris Boosted|The next Attack you use within \d+ seconds after Heavy "
+BOOST_UNREAD = re.compile(r"^(The next Attack you use within \d+ seconds after Heavy "
                           r"Stunning a Rare or Unique Enemy is Ancestrally Boosted|.*\bare Ancestrally Boosted when you "
                           r"Warcry|Your next \d+ Fire Spells are Ancestrally Boosted.*)$", re.I)
 BOOSTED_DAMAGE = re.compile(r"^Boosted Skills deal (\d+(?:\.\d+)?)% (increased|reduced) Damage$", re.I)
@@ -1381,7 +1382,13 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
                              # (ITEMS15: Feasting Blade played ON, its Blood Harvest share, a round behind; Strikes only:
                              # assumptions.feasting_blade sets it 0 for any other main)
                              [(harvest, f"Vampiric in Blood Harvest (Feasting Blade): {harvest:.0%}")]
-                             if (harvest := _num(getattr(build, "blood_harvest", 0.0))) > 0 else []))
+                             if (harvest := _num(getattr(build, "blood_harvest", 0.0))) > 0 else []) + (
+                             # (MECHR1: "Ambushing Strikes are Lunaris Boosted" at the Ambush share, stealth.ambush_model's,
+                             # a round behind; Strikes only)
+                             [(lunaris, f"Lunaris on Ambushing Strikes: {lunaris:.0%}")]
+                             if attack and "strike" in {str(t).lower() for t in tags}
+                             and any(t.strip() == "Ambushing Strikes are Lunaris Boosted" for t in lines)
+                             and (lunaris := _num((getattr(build, "ambush_share", None) or (0.0,))[0])) > 0 else []))
 
 
 def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str) -> tuple[list[dict], list[dict]]:

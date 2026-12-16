@@ -140,3 +140,47 @@ def surpassing_rearm(main: Skill | None, raw: float | None) -> tuple[list[dict],
         "confidence": "HIGH", "entry": REARM_ENTRY,
         "basis": (f"{raw:g}% Surpassing: each Hazard goes off {1 + raw / 100:.2f} times on average (KeywordPopups "
                   f"Surpassing); PoB caps the chance at 100 (x2), so x{factor:.3f} more on top")}]
+
+
+# --- "Ambushing Strikes are Lunaris Boosted" (the 1.0 dagger implicit; an UNDERCOUNT where a Stealth source feeds the
+# Ambushes) ---------------------------------------------------------------------------------------------------------
+# 1.0 KeywordPopups LunarisBoost (export 27404403): "Lunaris Boosted Strikes: Convert 100% of their Physical damage to
+# Cold damage; Inflict 100% increased Freeze buildup; Allow Freeze they inflict to be Consumed 1 additional time before
+# being removed." KeywordPopups Ambushing: an Attack used in Stealth that breaks it. The share of the main Strike's uses
+# that Ambush is stealth.ambush_model's (its Stealth sources at their own rates: Shroud, Duplicity, the Assassin's
+# entries; no source = 0), published as build.ambush_share. On that share s: PhysicalDamageConvertToCold BASE 100 s and
+# EnemyFreezeBuildup INC 100 s on the main skill (MEDIUM: PoB's conversion is linear in the share while the build's own
+# conversions stay under 100%; past 100 PoB scales them all down, as the game does, so the mix is close, not exact). The
+# extra Freeze consumption isn't counted (named: it feeds the consume models only). The Boost itself counts for the
+# "Boosted Skills ..." lines (r10_models10.main_boosted_share reads build.ambush_share for it).
+LUNARIS_AMBUSH = re.compile(r"^Ambushing Strikes are Lunaris Boosted$", re.I)
+LUNARIS_CONVERT, LUNARIS_FREEZE = 100.0, 100.0
+LUNARIS_ENTRY = "model-mechr1-lunaris-ambush"
+
+
+def lunaris_line(texts) -> bool:
+    return any(LUNARIS_AMBUSH.match(str(t or "").strip()) for t in texts or ())
+
+
+def lunaris_ambush(texts: list[str], main_name: str | None, strike: bool, share: float,
+                   how: str = "") -> tuple[list[dict], list[dict]]:
+    """(MECHR1) Lunaris Boost's conversion and Freeze buildup on the main Strike at its Ambush share (see above)."""
+    if not rules10.on() or not main_name or not lunaris_line(texts):
+        return [], []
+    s = min(max(float(share or 0.0), 0.0), 1.0) if strike else 0.0
+    if s <= 0:
+        return [], [{"label": f"{main_name}: Lunaris Boost on Ambushing Strikes*", "value": 0, "confidence": "MEDIUM",
+                     "entry": LUNARIS_ENTRY,
+                     "basis": ("the main skill isn't a Strike: 0" if not strike else
+                               "no Ambush from the build's Stealth sources (Shroud, Duplicity, the Assassin's entries): "
+                               "0, no flat rate"),
+                     "play": "Ambush with a Strike from Stealth (Shroud) to Lunaris Boost it."}]
+    return [raw_mod("PhysicalDamageConvertToCold", "BASE", LUNARIS_CONVERT * s, main_name, tag=LUNARIS_ENTRY),
+            raw_mod("EnemyFreezeBuildup", "INC", LUNARIS_FREEZE * s, main_name, tag=LUNARIS_ENTRY)], [{
+        "label": f"{main_name}: Lunaris Boost on Ambushing Strikes*", "value": f"{s:.0%} of uses",
+        "confidence": "MEDIUM", "entry": LUNARIS_ENTRY,
+        "basis": (f"{how or 'its Ambushes'}: those uses are Lunaris Boosted (KeywordPopups LunarisBoost, 1.0): 100% of "
+                  f"their Physical converted to Cold and 100% increased Freeze buildup, given as {LUNARIS_CONVERT * s:.0f}% "
+                  f"conversion and {LUNARIS_FREEZE * s:.0f}% increased buildup over all uses; the extra Freeze "
+                  "consumption isn't counted"),
+        "play": "Without Stealth: no Lunaris Boost; with it: every Ambushing Strike converts to Cold."}]
