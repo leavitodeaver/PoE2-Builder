@@ -113,7 +113,8 @@ def inputs_stamp() -> str:
     for name in ("catalog.yaml", "families.yaml", "keywords_poe2db.json"):
         path = MECH_DIR / name
         digest.update(name.encode())
-        digest.update(path.read_bytes() if path.exists() else b"")
+        # line ends as git leaves them differ between checkouts sharing one data folder: the same catalog either way
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n") if path.exists() else b"")
     return digest.hexdigest()[:16]
 
 

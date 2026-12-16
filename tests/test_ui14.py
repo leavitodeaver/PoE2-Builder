@@ -47,6 +47,20 @@ def test_the_inputs_stamp_follows_the_catalog_files(tmp_path, monkeypatch):
     assert mechanics.inputs_stamp() == before
 
 
+def test_the_inputs_stamp_ignores_line_ends(tmp_path, monkeypatch):
+    # checkouts sharing one data folder hold the catalog with LF or CRLF (git's autocrlf): one stamp for both, so they
+    # don't rebuild each other's stored copy
+    _copy_inputs(tmp_path, monkeypatch)
+    for name in ("catalog.yaml", "families.yaml", "keywords_poe2db.json"):
+        path = tmp_path / name
+        path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
+    lf = mechanics.inputs_stamp()
+    for name in ("catalog.yaml", "families.yaml", "keywords_poe2db.json"):
+        path = tmp_path / name
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    assert mechanics.inputs_stamp() == lf
+
+
 def _web_with(tmp_path, monkeypatch, stored):
     from builder.web import app as web
 
