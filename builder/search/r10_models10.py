@@ -1381,7 +1381,18 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
                              # (ITEMS15: Feasting Blade played ON, its Blood Harvest share, a round behind; Strikes only:
                              # assumptions.feasting_blade sets it 0 for any other main)
                              [(harvest, f"Vampiric in Blood Harvest (Feasting Blade): {harvest:.0%}")]
-                             if (harvest := _num(getattr(build, "blood_harvest", 0.0))) > 0 else []))
+                             if (harvest := _num(getattr(build, "blood_harvest", 0.0))) > 0 else [])
+                         + _silas_share(build, main_name))  # (R10 GEMR5: Silas' Hunger, every Strike use)
+
+
+def _silas_share(build, main_name: str | None) -> list[tuple[float, str]]:
+    """(R10 GEMR5) r10_gemr1.silas_hunger_share: [(1.0, how)] for a Silas' Hunger Strike main, else []."""
+    from builder.search import r10_gemr1
+
+    try:
+        return r10_gemr1.silas_hunger_share(build, main_name)
+    except Exception:  # (a stand-in build in a unit test)
+        return []
 
 
 def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str) -> tuple[list[dict], list[dict]]:

@@ -266,8 +266,8 @@
   {
    "line": 1085,
    "name": "Silas' Hunger",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSilasHungerPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR5; builder/search/r10_gemr1.py silas_hunger*): 1.0 sup_dex.lua SupportSevirasHungerPlayer (your_strikes_are_vampirically_boosted, gain_corrupted_blood_%_maximum_life_on_hit 10). A Strike main gets the Vampiric Boost on every use (KeywordPopups: 30% more Physical, Leech 30% of Physical as Life; less Feasting Blade's Harvest share) and counts as Boosted; each hit puts 10% of your maximum Life of Corrupted Blood on you, in the boss's one Corrupted Blood pool (boss_hits.corrupted_blood_loss_10). Real PoB POE2T31016 / 31017 (Armour Breaker): 17.23 -> 19.21 DPS, Leech 0 -> 5.8 Life/s, Corrupted Blood Life loss 88 -> 132 a second."
   },
   {
    "line": 1086,

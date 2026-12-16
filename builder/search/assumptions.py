@@ -9277,6 +9277,9 @@ class Assumptions:
         # (R10 ITEMS15: Sable Edge's Feasting Blade, ON or OFF by the objective)
         fb_mods, fb_notes = self.feasting_blade(found, main, [e["text"] for e in source_lines], forbidden)
         stat_mods, stat_notes = stat_mods + fb_mods, stat_notes + fb_notes
+        from builder.search import r10_gemr1 as gemr5_shm  # (R10 GEMR5: Silas' Hunger's Vampiric Boost, after Feasting's)
+        gemr5_sh_mods, gemr5_sh_notes = gemr5_shm.silas_hunger_mods(build)
+        stat_mods, stat_notes = stat_mods + gemr5_sh_mods, stat_notes + gemr5_sh_notes
         stat_mods = stat_mods + models.cry_stage_floor(stat_mods, forbidden)  # (GEM17: PoB's stages box reads 10)
         stat_notes = stat_notes + sacrifice_life(build, found, main, stats)[1]  # (GEM30: Life Sacrificed on use)
         rep_mods, rep_notes = models.repeat_interval_model(found, main, stats, build.call("getConfig")["input"], forbidden)
@@ -10564,6 +10567,9 @@ class Assumptions:
         build.afflicted_inc = boss_hits.afflicted_inc([e["text"] for e in source_lines])
         # (MECHD34: the Corrupted Blood lines, boss_hits.corrupted_blood_loss_10, through Build.added_stats)
         build.blood_lines = boss_hits.blood_lines([e["text"] for e in source_lines])
+        from builder.search import r10_gemr1 as gemr5_sh  # (R10 GEMR5: Silas' Hunger's Corrupted Blood on you, a second)
+        if (gemr5_sh_blood := gemr5_sh.silas_hunger_blood(build)) > 0:
+            build.blood_lines = {**build.blood_lines, boss_hits.SELF_CB_FIELD: gemr5_sh_blood}
         build.self_poison = 0.0
         build.boss_ignite = 0.0  # (MECHC37: the boss's Ignites on you, Build.added_stats' BossIgnitePerSecond)
         build.boss_ignited = 0.0  # (R10 MODEL21: the share of the fight you're Ignited, objective.BOSS_IGNITED_SHARE)

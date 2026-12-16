@@ -1697,3 +1697,83 @@ def seviras_malice(build, main, stats: dict, texts: list[str], other_inflict: fl
                                            own.get("FullDPS")), own_dps, pool * part, pool * (1 - part),
                                        other_inflict, k)
     return added, [note]
+
+
+# (R10 GEMR5, 16 Dec; stub_damage_unread_10.tsv row 36) Silas' Hunger (1.0 sup_dex.lua SupportSevirasHungerPlayer,
+# requires Strike; not Triggered / Persistent / used by proxy; gemFamily BoostedStrike): "Supports Strikes you use
+# yourself, providing them a powerful Vampiric Boost at the cost of inflicting Corrupted Blood on you." Stats:
+# your_strikes_are_vampirically_boosted, gain_corrupted_blood_%_maximum_life_on_hit 10. PoB maps neither (no SkillStatMap
+# entry; no reader of ours: checked readers.sh vampiric / gain_corrupted_blood / SevirasHunger / Silas over builder,
+# engine, ledger and the lane tips: the Vampiric readers are r10_models10's timer lines and Feasting Blade, not this gem).
+# KeywordPopups VampiricBoost (1.0, research108 new_keywords_1_0.txt): "Vampirically Boosted Skills deal 30% more Physical
+# damage and Leech 30% of Physical damage as Life" (r10_models10.VAMPIRIC_*; poe2db's earlier 1.0.0 page read 50% Leech,
+# RESEARCH104 R104-4: the game file's 30% taken). KeywordPopups Boosted: "Boosted skills are considered Empowered".
+# Model:
+# - every use of the supported Strike main is Vampirically Boosted: 30% more Physical and 30% Physical Leech as Life on
+#   it, at 1 - Feasting Blade's Blood Harvest share (that model already boosts the Harvest's share: one boost, not two);
+#   it joins r10_models10.main_boosted_share's supports (share 1) for the Boosted / Empowered readers;
+# - each of its hits gives you Corrupted Blood of 10% of your maximum Life: the hits a second (the main at its share of the
+#   fight) x 10% x Life, a second, into boss_hits.corrupted_blood_loss_10's ONE pool (beside the boss's own), which
+#   doubles your Life lost to damage up to what is inflicted (1.0.0 line 544; the half-Life cap per pool).
+# Not counted (said): Excess Life Recovery clearing it at full Life (as the boss's Corrupted Blood model: an overcount of
+# the cost); a side Strike group holding it (main only).
+SILAS_HUNGER = "Silas' Hunger"
+SILAS_BLOOD_PCT = 10.0  # (gain_corrupted_blood_%_maximum_life_on_hit)
+SILAS_TAG = "GEMR5SilasHunger"
+SILAS_ENTRY = "model-gemr5-silas-hunger"
+
+
+def silas_hunger_main(build) -> str | None:
+    """The main skill's name when its group holds Silas' Hunger and it is a Strike (under 1.0), else None."""
+    if not rules10.on():
+        return None
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if not group or not any(x.get("name") == SILAS_HUNGER and x.get("enabled", True) for x in group.get("gems") or []):
+        return None
+    skills = group.get("skills") or []
+    if not skills:
+        return None
+    name = skills[min(group.get("mainActiveSkill") or 1, len(skills)) - 1].get("name")
+    return name if name and is_strike(build, name) else None
+
+
+def silas_hunger_share(build, main_name: str | None) -> list[tuple[float, str]]:
+    """[(1.0, how)] for r10_models10.main_boosted_share's supports when the main is a Silas' Hunger Strike, else []."""
+    name = silas_hunger_main(build)
+    return [(1.0, f"Silas' Hunger: every {name} use Vampirically Boosted")] if name and name == main_name else []
+
+
+def silas_hunger_mods(build) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the Vampiric Boost on a Silas' Hunger Strike main (see above)."""
+    from builder.search import r10_models10
+    from builder.search.models import raw_mod
+    name = silas_hunger_main(build)
+    if not name:
+        return [], []
+    harvest = min(max(number(getattr(build, "blood_harvest", 0.0)), 0.0), 1.0)
+    s = 1.0 - harvest
+    mods = [raw_mod("PhysicalDamage", "MORE", r10_models10.VAMPIRIC_MORE_PHYS * s, skill=name, tag=SILAS_TAG),
+            raw_mod("PhysicalDamageLifeLeech", "BASE", r10_models10.VAMPIRIC_LEECH_PHYS * s, skill=name, tag=SILAS_TAG)]
+    return mods, [{
+        "label": f"{SILAS_HUNGER}: every {name} use Vampirically Boosted*",
+        "value": f"x{1 + r10_models10.VAMPIRIC_MORE_PHYS / 100 * s:.2f} Physical", "confidence": "MEDIUM-HIGH",
+        "entry": SILAS_ENTRY,
+        "basis": (f"KeywordPopups VampiricBoost (1.0): {r10_models10.VAMPIRIC_MORE_PHYS:g}% more Physical damage and Leech "
+                  f"{r10_models10.VAMPIRIC_LEECH_PHYS:g}% of Physical damage as Life (poe2db's earlier page: 50% Leech)"
+                  + (f"; at {s:.0%}: Feasting Blade's Blood Harvest already boosts {harvest:.0%} of uses" if harvest > 0
+                     else "") + ". Its cost, Corrupted Blood of 10% of your maximum Life on each hit, is in the Recovery "
+                  "row's Corrupted Blood Life loss"),
+        "play": (f"Every {name} use is boosted; each hit also puts Corrupted Blood on you, doubling the Life you lose "
+                 "to damage: without the support, no boost and no Corrupted Blood")}]
+
+
+def silas_hunger_blood(build) -> float:
+    """Corrupted Blood a second a Silas' Hunger Strike main inflicts on you: its landing hits a second (at its share of
+    the fight) x 10% of your maximum Life; 0 without it."""
+    from builder.search import assumptions as asm, models
+    if not silas_hunger_main(build):
+        return 0.0
+    stats = asm.snap_stats(build)
+    hits = models.hits_per_second(models.at_main_share(stats))
+    life = number(build.call("stats", fields=["Life"]).get("Life"))
+    return max(hits, 0.0) * SILAS_BLOOD_PCT / 100.0 * max(life, 0.0)

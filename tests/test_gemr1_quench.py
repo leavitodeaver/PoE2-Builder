@@ -739,3 +739,36 @@ def test_gemr5_seviras_malice_model():
     both, _ = g.seviras_malice_model(0.2, 2.0, 4.0, 1000.0, 5000.0, 3000.0, 1e6, 0.0, other_inflict=500.0)
     alone = models.corrupted_blood_extra(500.0, 2000.0, 1e6 * f, 0.0)[0]
     assert both == pytest.approx(models.corrupted_blood_extra(500.0 + inflict, 2000.0, 1e6 * f, 0.0)[0] - alone)
+
+
+# (R10 GEMR5) Silas' Hunger: every Strike use Vampirically Boosted; 10% of your Life as Corrupted Blood on you a hit
+def test_gemr5_silas_hunger(monkeypatch):
+    from builder.search import boss_hits, r10_gemr1 as g, r10_models10
+    ctx = SimpleNamespace(gems={"Ice Strike": {"skillTypes": ["Attack", "MeleeSingleTarget"]},
+                                "Boneshatter": {"skillTypes": ["Attack", "Melee", "Slam"]}})
+    def build(skill, gems, harvest=0.0):
+        group = {"skills": [{"name": skill}], "mainActiveSkill": 1, "gems": [{"name": skill}] + gems}
+        return SimpleNamespace(ctx=ctx, main_group=lambda: group, blood_harvest=harvest)
+    held = build("Ice Strike", [{"name": "Silas' Hunger"}])
+    assert g.silas_hunger_main(held) == "Ice Strike"
+    assert g.silas_hunger_main(build("Boneshatter", [{"name": "Silas' Hunger"}])) is None  # (not a Strike)
+    assert g.silas_hunger_main(build("Ice Strike", [{"name": "Silas' Hunger", "enabled": False}])) is None
+    assert g.silas_hunger_share(held, "Ice Strike")[0][0] == 1.0
+    assert g.silas_hunger_share(held, "Spark") == []
+    mods, notes = g.silas_hunger_mods(held)
+    assert {(m["name"], m["type"], m["value"]) for m in mods} == {
+        ("PhysicalDamage", "MORE", r10_models10.VAMPIRIC_MORE_PHYS), ("PhysicalDamageLifeLeech", "BASE", 30.0)}
+    half, _ = g.silas_hunger_mods(build("Ice Strike", [{"name": "Silas' Hunger"}], harvest=0.4))
+    assert half[0]["value"] == pytest.approx(30.0 * 0.6)  # (Feasting Blade's Harvest boosts 40% already: one boost)
+
+
+def test_gemr5_self_corrupted_blood_pool():
+    from builder.search import boss_hits
+    stats = {"_boss": "Arbiter of Ash", "Life": 1000.0, boss_hits.SELF_CB_FIELD: 300.0}
+    if boss_hits.corrupted_blood("Arbiter of Ash"):
+        pytest.skip("this preset carries the boss's own Corrupted Blood")
+    extra, how = boss_hits.corrupted_blood_loss_10(stats, 1.0, 200.0)
+    assert extra == pytest.approx(200.0) and "Silas" in how  # (more inflicted than Life lost: every loss doubled)
+    extra, _ = boss_hits.corrupted_blood_loss_10(stats, 1.0, 500.0)
+    assert extra == pytest.approx(300.0)  # (at most what is inflicted)
+    assert boss_hits.corrupted_blood_loss_10({**stats, boss_hits.SELF_CB_FIELD: 0.0}, 1.0, 200.0) == (0.0, "")

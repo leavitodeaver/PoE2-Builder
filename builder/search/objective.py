@@ -674,10 +674,12 @@ def corrupted_blood_taken(stats: dict, taken: dict[str, float], hits: float) -> 
     """(MECHD34) The extra Life lost a second to the boss's Corrupted Blood under 1.0 (boss_hits.corrupted_blood_loss_10),
     its Life damage the boss's damage after mitigation x each type's share reaching Life (boss_hits.life_reach's
     headline; all of it without Energy Shield)."""
-    if stats.get(NO_BLOOD) or not boss_hits.corrupted_blood(boss_hits.boss_name(stats)) or not boss_hits._rules10():
+    boss_on = not stats.get(NO_BLOOD) and bool(boss_hits.corrupted_blood(boss_hits.boss_name(stats)))
+    own = number(stats.get(boss_hits.SELF_CB_FIELD)) > 0  # (R10 GEMR5: Silas' Hunger's, kept in the NO_BLOOD row)
+    if not boss_hits._rules10() or not (boss_on or own):
         return 0.0, ""
     life_taken = sum(v * boss_hits.life_reach(stats, t)[0] for t, v in taken.items() if v > 0)
-    return boss_hits.corrupted_blood_loss_10(stats, hits, life_taken)
+    return boss_hits.corrupted_blood_loss_10(stats, hits, life_taken, boss=boss_on)
 
 
 def nonhit_split(stats: dict, own: float) -> tuple[float, float]:
