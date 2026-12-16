@@ -181,6 +181,13 @@ LAZY_BATCH = 8  # affixes re-scored first in a lazy greedy step (doubling while 
 # (Forbidden Rites, 23 Nov 2026, instant buyout; listings MEDIUM, the mirror rate LOW): Voices 2 sockets from 1,418 div,
 # 3 sockets from 3 mirrors (the cheapest divine-priced at 13,900), 4 sockets from 25 mirrors (at ~4,600 div a mirror)
 VERSION_FLOORS = {"Voices": {2: 1418.0, 3: 13900.0, 4: 115000.0}}
+# (REL6, RELEASE_DAY step 6 step 4) The 1.0 floors, Conquerors of Wraeclast trade, 16 Dec 2026 07:49 CST (instant buyout,
+# the cheapest ask; scratch/rel6/step4.json): Voices 2 sockets 158 div (5 listed). 3 and 4 sockets had NO listing, so
+# Forbidden Rites' floors stay for them, labelled (a version no one sells is priced high, not as the 2-socket copy)
+VERSION_FLOORS_10 = {"Voices": {2: 158.0, 3: 13900.0, 4: 115000.0}}
+VERSION_FLOOR_NOTES_10 = {"Voices": {2: "Conquerors trade floor, 16 Dec: 5 listed",
+                                     3: "no Conquerors listing on 16 Dec: Forbidden Rites' 23 Nov floor kept",
+                                     4: "no Conquerors listing on 16 Dec: Forbidden Rites' 23 Nov floor kept"}}
 ZAROKH = "Zarokh's Gift"  # (JEWEL1) the anoint that grants a Sinister Jewel Socket (zarokh_trial)
 # (JEWEL2; RESEARCH53 R-J4) Cadigan's Epiphany, a gloves augment: "Destroys all Augment Sockets on the item to create a Jewel
 # Socket" (ModRunes; limit 1, socket-bound, unique gloves allowed, never on Corrupted / Sanctified ones: rares.NOT_IN_SEALED).
@@ -343,10 +350,11 @@ RADIUS_JEWEL = os.environ.get("POE2_SEARCH_RADIUS_CRAFT", "0") == "1"  # (JEWEL3
 ADORNED = "The Adorned"
 ADORNED_ROLLS = {100: 20.0, 130: 60.0}
 # (R10 TREE1; 1.0.0 line 503, a WRONG-OFFER fix) 1.0: "13-127% Increased Effect of Jewel Socket Passive Skills Containing
-# Corrupted Magic Jewels (previously 0-150%)", so 130% can't roll: the top offer is the perfect 127%. Prices are the 0.5 trade
-# floors (100%+: 20 div; 130%+: 60 div for the top roll), PROVISIONAL until the 1.0 market (Conquerors trade, 11 Dec); a
-# 100% roll is a rarer roll in 1.0 (100 of 13-127, was of 0-150), so its floor may run higher (UNVERIFIED)
-ADORNED_ROLLS_10 = {100: 20.0, 127: 60.0}
+# Corrupted Magic Jewels (previously 0-150%)", so 130% can't roll: the top offer is the perfect 127%. (Until 16 Dec the
+# prices were 0.5's floors, 20 / 60 div, provisional.) (REL6, RELEASE_DAY step 6 step 4) Re-fitted on Conquerors of
+# Wraeclast trade, 16 Dec 2026 07:50 CST (instant buyout, the cheapest ask; scratch/rel6/step4.json): 100%+ from 4 div
+# (69 listed); 127% from 150 div (2 listed: 150 and 500, LOW)
+ADORNED_ROLLS_10 = {100: 4.0, 127: 150.0}
 
 
 def bench_name() -> str:
@@ -354,6 +362,11 @@ def bench_name() -> str:
     route uses. Whether its jewel recipes (three colours -> a Diamond) still stand in 1.0 isn't stated (UNVERIFIED: the
     1.0 notes' line 33 adds a new reforge material; no line removes a recipe; checked: 1.0.0.md grep Reforg / Forgemaster)."""
     return "Forgemaster's Bench" if rules10.on() else "Reforging Bench"
+
+
+def version_floors() -> dict[str, dict[int, float]]:
+    """(REL6) The Voices version floors (div) under the active rules: 1.0's Conquerors samples, or 0.5's (23 Nov)."""
+    return VERSION_FLOORS_10 if rules10.on() else VERSION_FLOORS
 
 
 def adorned_rolls() -> dict[int, float]:
@@ -1816,8 +1829,8 @@ class Jewels:
             price = None if self.ctx.ssf else max(found.price or 0.0, floor)
             out.append(dataclasses.replace(found, raw=text, price=price, price_note=(
                 f"rolled {roll}%: the trade floor for {roll}%+ ({floor:g} div, R52-4, 23 Nov 2026; MEDIUM-LOW)"
-                if not rules10.on() else f"rolled {roll}% (1.0: 13-127%): {floor:g} div, the 0.5 trade floor for "
-                f"{'130' if roll == 127 else roll}%+ (R52-4, 23 Nov 2026), provisional until the 1.0 market")))
+                if not rules10.on() else f"rolled {roll}% (1.0: 13-127%): {floor:g} div, the Conquerors trade floor "
+                f"for {roll}%+ (16 Dec 2026; {'LOW: 2 listed' if roll == 127 else 'MEDIUM-LOW'})")))
         return out
 
     def magic_jewel(self, slot: str, deadline: float) -> ItemOption | None:
@@ -2018,13 +2031,16 @@ class Jewels:
         """(JEWEL1) A version the price feed can't tell apart priced at its own trade floor where one is known: Voices'
         3- and 4-socket copies cost far more than the feed's one price (its cheapest, the 2-socket). VERSION_FLOORS,
         RESEARCH52 R52-4 (trade, Forbidden Rites, 23 Nov, LOW). A version the Price unique versions job priced keeps that."""
-        floors = VERSION_FLOORS.get(version.name)
+        floors = version_floors().get(version.name)
         if self.ctx.ssf or not floors or (version.confidence or "").startswith("trade, this version"):
             return version
-        floor = floors.get(granted_sockets(version.raw))
+        sockets = granted_sockets(version.raw)
+        floor = floors.get(sockets)
         if floor is None or (version.price or 0.0) >= floor:
             return version
-        return dataclasses.replace(version, price=floor, confidence="low (this version's trade floor, RESEARCH52 23 Nov)")
+        note = (VERSION_FLOOR_NOTES_10.get(version.name, {}).get(sockets, "Conquerors trade floor, 16 Dec")
+                if rules10.on() else "RESEARCH52 23 Nov")
+        return dataclasses.replace(version, price=floor, confidence=f"low (this version's trade floor, {note})")
 
     def weakest_socket(self) -> int | None:
         """(JEWEL1) The allocated socket that takes a unique and whose jewel gives least (an empty one first)."""
