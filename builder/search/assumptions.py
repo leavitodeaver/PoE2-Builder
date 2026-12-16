@@ -10311,6 +10311,21 @@ class Assumptions:
                 texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
                 p7_rolling)
             doom_mods, doom_notes, doom_groups = doom_mods + p7_mods, doom_notes + p7_notes, doom_groups | p7_groups
+        if any(parse7_lines.GEYSER_LINE.match(t.strip()) for t in texts):  # (PARSE10: Keelhaul's Geyser per Flask use)
+            from builder.search import conditions as p10_conditions, passive_models as p10_passive
+
+            try:
+                p10_flasks = p10_passive.flask_uses(build)
+            except Exception as error:  # noqa: BLE001 (a stand-in build without flasks)
+                p10_flasks = {"Life": (0.0, f"the Flasks' uses not read ({type(error).__name__})")}
+            p10_uses = sum(max(number(u), 0.0) for u, _ in p10_flasks.values())
+            p10_how = "; ".join(f"{pool} {number(u):.3f}/s ({how})" for pool, (u, how) in p10_flasks.items())
+            p10_stay = (p10_conditions.ground_stay(stats, parse7_lines.GEYSER_RADIUS, parse7_lines.GEYSER_SECONDS,
+                                                   p10_uses) if p10_uses > 0 else (0.0, 0.0, ""))
+            p10_notes, p10_groups = parse7_lines.geyser_model(texts, found, main, p10_uses, p10_how, p10_stay)
+            for note in p10_notes:
+                build.objective.entry_scales.update(note.get("full_dps") or {})
+            doom_notes, doom_groups = doom_notes + p10_notes, doom_groups | p10_groups
         from builder.search import parse8_lines  # (PARSE8: Oro's "Extra Fire per Sacrificial Flame", a round behind)
 
         if parse8_lines.has_flame_lines(texts):

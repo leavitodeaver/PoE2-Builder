@@ -152,6 +152,59 @@ def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, movi
     return mods, notes, groups
 
 
+# --- Keelhaul (1.0 unique belt), "Trigger Geyser Skill when you use a Flask" (PARSE10) --------------------------------
+# Mod UniqueGrantsTriggeredGeyserSkill1 (trigger_geyser_on_flask_use); 1.0.0 patch notes: "Trigger Geyser Skill on
+# nearby enemy when using a Flask" (RESEARCH116 C10: on the boss, MEDIUM-HIGH; level 1 by poe2db's "Grants Skill: Level 1
+# Geyser", MEDIUM). Geyser (GeyserPlayer, PoB 1.0 overlay Skills/act_int.lua 26650): a 6 s ground geyser, radius 1.2 m,
+# a hit every 0.15 s (hitTimeOverride, so PoB scores ONE geyser pulsing nonstop whatever its trigger rate: CalcOffence
+# 3247-3249), limit 15. So with u Flask uses a second (passive_models.flask_uses: the Life and the Mana Flask, each at
+# its own charges; no flat rate) the geysers up are min(15, u x its duration), each hitting while the boss stays in it
+# (conditions.ground_stay, the boss walking out: the one rule). Model: the Geyser group in Full DPS, its entry x geysers
+# up x the stay share. Charms read as not Flasks (KW 306 "Charms ... Similar to Flasks": a separate kind, MEDIUM; a row
+# if a Charm use counts, UNVERIFIED). No Flask equipped or no Geyser group (the 1.0 entry needs its "Grants Skill: Level
+# 1 Geyser" line: FOR ITEMS, R116 C10): 0, said. Geyser's own area mods aren't read (base 1.2 m: lower).
+GEYSER_LINE = re.compile(r"^Trigger Geyser Skill (?:on nearby enemy )?when (?:you use|using) a Flask$", re.I)
+GEYSER_NAME, GEYSER_ID = "Geyser", "GeyserPlayer"
+GEYSER_SECONDS, GEYSER_RADIUS, GEYSER_LIMIT = 6.0, 1.2, 15
+
+
+def geyser_up(uses: float, seconds: float = GEYSER_SECONDS, limit: int = GEYSER_LIMIT) -> float:
+    """Geysers up on average at `uses` Flask uses a second, each lasting `seconds`, at most `limit`."""
+    return min(float(limit), max(uses, 0.0) * max(seconds, 0.0))
+
+
+def geyser_model(texts: list[str], skills: list, main, uses: float, uses_how: str, stay: tuple[float, float, str],
+                 seconds: float = GEYSER_SECONDS) -> tuple[list[dict], set[int]]:
+    """(notes, groups to count in Full DPS) for GEYSER_LINE; the scale rides in the note's "full_dps" (the entry
+    scales, as models.verisium_model). `stay` conditions.ground_stay's (share, fixed-move row, how)."""
+    from builder.search import models
+
+    if not any(GEYSER_LINE.match(t.strip()) for t in texts):
+        return [], set()
+    label = "Keelhaul: Geyser on each Flask use*"
+    if main is not None and models.granted_copy(main, GEYSER_NAME, GEYSER_ID) and main.skill_id:
+        return [], set()  # (Geyser is the main skill: its own scoring stands)
+    copies = [s for s in skills if models.granted_copy(s, GEYSER_NAME, GEYSER_ID) and s.group is not None]
+    if not copies:
+        return [{"label": label, "value": 0, "confidence": "HIGH",
+                 "basis": "no Geyser group from the item in the build (the 1.0 entry lacks 'Grants Skill: Level 1 "
+                          "Geyser': FOR ITEMS): nothing to trigger, 0"}], set()
+    up = geyser_up(uses, seconds)
+    share = min(max(stay[0], 0.0), 1.0)
+    scale = up * share
+    if scale <= 0:
+        return [{"label": label, "value": 0, "confidence": "HIGH",
+                 "basis": f"{uses_how or 'no Flask use'}: no geyser, 0",
+                 "play": "Use a Flask to raise a Geyser under the boss"}], set()
+    return [{"label": label, "value": round(scale, 3), "confidence": "MEDIUM",
+             "basis": (f"{uses:.3f} Flask uses a second ({uses_how}) x {seconds:g} s = {up:.2f} geysers up (limit "
+                       f"{GEYSER_LIMIT}); the boss in a geyser {share:.0%} of its time ({stay[2] or 'it stands'}): "
+                       f"PoB's one-geyser entry x {scale:.2f}. Rows: the boss always inside x{up:.2f}; a Charm use "
+                       "counting as a Flask use (UNVERIFIED) would add its uses. Geyser's area mods not read (lower)"),
+             "play": f"Use your Flasks on cooldown with the boss in reach: without it +0; with it {up:.1f} geysers up",
+             "full_dps": {GEYSER_NAME: scale}}], {c.group for c in copies}
+
+
 # --- Daresso's Defiance (1.0 unique body armour), "+5% of Armour also applies to Elemental Damage per 5% Chance to
 # Deflect that Hit" -------------------------------------------------------------------------------------------------------
 # Mod UniqueArmourAppliesToElementalDamagePerXChanceToDeflect1. PoB reads the plain form "+N% of Armour also applies to
