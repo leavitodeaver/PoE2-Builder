@@ -19846,7 +19846,8 @@ class Conditions:
         elif (any(ARMOUR_BREAK_LINE.search(line["text"]) for line in lines) or stats.get("_break_others")
               or mecha2.molten_blast_break_lines(self.main_skill) or "Eroding Sands" in gem_types  # (MECHR4 row b)
               or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")
-              or stats.get("_parry_break") or stats.get("_pin_break")  # (FIXUP4: Shattering Parry 1.0; R10 GEMR5: Breaking Pin)
+              or stats.get("_parry_break")  # (FIXUP4: Shattering Parry 1.0)
+              or stats.get("_pin_break")  # (R10 GEMR5: Breaking Pin)
               # (FIXUP2, GEMR2 POE2T29469 / 29470; an UNDERCOUNT) or the main's own gem / support break stats: Armour
               # Breaker alone scored no Armour Broken (weighed 3,739; 4,966 once any line opened this step)
               or own_break_lines(self.build.call("activeSkills", levelStats=[self.main_skill],
