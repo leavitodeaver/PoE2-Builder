@@ -969,7 +969,8 @@ def enduring_legacy_scale(build, name: str, legacy: dict | None = None) -> float
 # renewal one, E[integral of the ramp over a life] / E[life] = integral_0^D ramp(t) e^(-kt) dt / L, k solved from
 # L = (1 - e^(-kD)) / k (escalating_mean_random). Random lives give MORE than fixed ones of the same mean (the long ones
 # spend their time at the cap). PoB's Speed INC with KeywordFlag Totem (its own totem_skill_attack_speed_+% mapping's
-# shape) on the group's totem skills. No lifetime read: the cap (the totems never die; said).
+# shape) on the group's totem skills. No lifetime read: a life of the totem's own duration (useRates totemDuration);
+# no duration either: 0, said (AUDIT99 A67-372: before, the cap).
 ESCALATING_ENTRY = "model-gemr3-escalating-totems"
 ESCALATING_PER_STAT = "totem_skill_skill_speed_+%_per_second_of_totem_current_lifetime_up_to_cap"
 ESCALATING_CAP_STAT = "totem_skill_skill_speed_+%_from_totem_current_lifetime_cap"
@@ -1042,8 +1043,13 @@ def escalating_totems_for(build, deaths_of, forbidden=frozenset()) -> tuple[list
         part = deaths_how[at + len(summoner) + 2:].split(" (RESEARCH31")[0][:400] if at >= 0 else ""
         lasts = number(((out.get("rows") or {}).get(summoner) or {}).get("totemDuration"))
         periodic = "chosen rate" in part  # (the search's periodic re-placement: fixed lives)
-        value = (escalating_mean(per, cap, life) if life is None or periodic
-                 else escalating_mean_random(per, cap, life, lasts))
+        if life is None:  # (AUDIT99 A67-372: no lifetime read: a life of its own duration, else 0; never the cap)
+            own = next((number(x.get("totemDuration")) for x in (out.get("rows") or {}).values()
+                        if x.get("name") == summoner), 0.0) or lasts
+            value = escalating_mean(per, cap, own) if own > 0 else 0.0
+        else:
+            value = (escalating_mean(per, cap, life) if periodic
+                     else escalating_mean_random(per, cap, life, lasts))
         totem_skills = sorted({x["name"] for x in rows or [] if x.get("group") == group and not x.get("disabled")
                                and x["name"] != summoner})
         if value > 0:
@@ -1052,7 +1058,9 @@ def escalating_totems_for(build, deaths_of, forbidden=frozenset()) -> tuple[list
                                                         keywords=["Totem"])], group, {name})
         life_how = (f"its totems live {life:.2f} s on average (totem_deaths: kept up / re-placed a second"
                     + (f": {part}" if part else "") + ")"
-                    if life is not None else "no totem lifetime read: taken to live on, so the cap (UNVERIFIED)")
+                    if life is not None else
+                    (f"no totem lifetime read from the death model: each taken to live its {own:.2f} s duration"
+                     if own > 0 else "no totem lifetime or duration read: 0 (no source)"))
         notes.append({"label": f"{summoner}: Escalating Totems' Skill Speed over each totem's life*",
                       "value": f"+{value:.1f}% Skill Speed on average" + (f" ({', '.join(totem_skills)})" if totem_skills
                                                                          else ": no totem skill in its group"),

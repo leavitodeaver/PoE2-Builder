@@ -438,8 +438,11 @@ def test_escalating_totems_on_the_totems_skills(monkeypatch):
     assert len(mods) == 1 and mods[0]["skill"] == "Shockwave Slam" and mods[0]["group"] == 1
     assert mods[0]["name"] == "Speed" and mods[0]["type"] == "INC" and mods[0]["value"] == pytest.approx(18.0)
     assert mods[0]["keywordFlags"] == ["Totem"] and "20.00 s" in notes[0]["basis"]
-    mods, notes = r10_gemr1.escalating_totems_for(build, lambda out: None)
-    assert mods[0]["value"] == pytest.approx(20.0) and "UNVERIFIED" in notes[0]["basis"]
+    mods, notes = r10_gemr1.escalating_totems_for(build, lambda out: None)  # (A67-372: no source: 0, never the cap)
+    assert mods == [] and "0 (no source)" in notes[0]["basis"]
+    mods, notes = r10_gemr1.escalating_totems_for(build, lambda out: out.update(
+        rows={"Shockwave Totem": {"name": "Shockwave Totem", "totemDuration": 20.0}}))
+    assert mods[0]["value"] == pytest.approx(18.0) and "20.00 s duration" in notes[0]["basis"]
     assert r10_gemr1.escalating_totems_for(build, lambda out: None, {r10_gemr1.ESCALATING_ENTRY}) == ([], [])
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert r10_gemr1.escalating_totems_for(build, lambda out: None) == ([], [])
