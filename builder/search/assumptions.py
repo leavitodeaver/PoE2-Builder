@@ -10327,6 +10327,9 @@ class Assumptions:
         if any(parse8_lines.PER_JEWEL.match(t.strip()) for t in texts):  # (PARSE9: Echo of Kalandra's per-jewel lines)
             p8_mods, p8_notes = parse8_lines.per_jewel_mods(build.call("equipped").get("slots") or {})
             doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if any(parse8_lines.SKILL_BLEEDS.match(t.strip()) for t in texts):  # (PARSE9: Agnar's "Fangs of Agnar inflicts Bleeding")
+            p8_mods, p8_notes = parse8_lines.skill_bleeds_mods(texts, {s.name for s in found})
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
         if any(parse8_lines.FULL_LIFE_IGNITE.match(t.strip()) for t in texts):  # (PARSE9: Oro's always-Ignite)
             from builder.search import bosses as p9_bosses, conditions as p9_conditions
 

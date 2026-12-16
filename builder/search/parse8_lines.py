@@ -380,3 +380,32 @@ def ballista_actions(lines, types, placed: float, limit: float) -> tuple[float, 
     n = max(number(limit), 1.0)
     return placed / n, (f"Ancestral Arbalest places all {n:g} Ballistae at once: {placed:.3f} totems a second in "
                         f"{placed / n:.3f} placements")
+
+
+# --- "Fangs of Agnar inflicts Bleeding" (PARSE9, manager 12:41's fresh list, scratch/parse9/unread_10.tsv) ---------------
+# AgnarVerisiumImplicitColdBleed1, an implicit of one of the 1.0 Runemastered Vampiric Longsword bases (Agnar's;
+# Data/Bases/sword.lua 608, with "Cold Damage also Contributes to Bleeding Magnitude", which PoB reads). PoB parses
+# nothing of "<skill> inflicts Bleeding" (the 27404403 overlay sweep: unread). Read as that skill's Hits always
+# inflicting Bleeding: BleedChance 100 BASE on the named skill (raw_mod's SkillName), so the weapon's other skills get
+# none. MEDIUM: "inflicts" read as every Hit (the game's stat is fangs_of_agnar_attacks_inflict_bleeding_on_hit, no
+# chance in it).
+SKILL_BLEEDS = re.compile(r"^(.+?) inflicts Bleeding$")
+SKILL_BLEEDS_TAG = "SkillInflictsBleed10"
+
+
+def skill_bleeds_mods(lines: list[str], skill_names: set[str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for SKILL_BLEEDS lines whose skill the build uses (the note above)."""
+    from builder.search import models
+
+    mods, notes = [], []
+    for name in dict.fromkeys(m.group(1) for t in lines if (m := SKILL_BLEEDS.match(_plain(t)))):
+        used = name in skill_names
+        notes.append({"label": f"{name}: inflicts Bleeding*", "confidence": "MEDIUM",
+                      "value": "100% Bleed chance" if used else "0",
+                      "basis": (f"the item's '{name} inflicts Bleeding': every Hit of {name} Bleeds (BleedChance 100 on "
+                                f"{name} only); PoB parses nothing of the line" if used else
+                                f"the build doesn't use {name}: 0"),
+                      "play": f"Use {name}: without the line it Bleeds only from your other sources; with it every Hit"})
+        if used:
+            mods.append(models.raw_mod("BleedChance", "BASE", 100, skill=name, tag=SKILL_BLEEDS_TAG))
+    return mods, notes

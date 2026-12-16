@@ -317,3 +317,15 @@ def test_ancestral_arbalest_places_all_ballistae_in_one_action():
     assert math.isclose(p8.ballista_actions(line, {"SummonsTotem", "TotemsAreBallistae"}, 0.6, 3)[0], 0.2)
     assert p8.ballista_actions(line, {"SummonsTotem"}, 0.6, 3) == (0.6, "")  # (not a Ballista)
     assert p8.ballista_actions(["x"], {"TotemsAreBallistae"}, 0.6, 3) == (0.6, "")
+
+
+def test_skill_inflicts_bleeding_is_that_skills_bleed_chance_only():
+    # (PARSE9) Agnar's "Fangs of Agnar inflicts Bleeding": BleedChance 100 on that skill only, 0 when it isn't used
+    from builder.search import parse8_lines as p8
+
+    mods, notes = p8.skill_bleeds_mods(["Fangs of Agnar inflicts Bleeding", "+5 to Strength"], {"Fangs of Agnar", "Slash"})
+    assert len(mods) == 1 and (mods[0]["name"], mods[0]["type"], mods[0]["value"]) == ("BleedChance", "BASE", 100)
+    assert "Fangs of Agnar" in str(mods[0]) and notes[0]["value"] == "100% Bleed chance"
+    mods, notes = p8.skill_bleeds_mods(["{variant:1}Fangs of Agnar inflicts Bleeding"], {"Slash"})
+    assert mods == [] and notes[0]["value"] == "0"
+    assert p8.skill_bleeds_mods(["Cold Damage also Contributes to Bleeding Magnitude"], {"Fangs of Agnar"}) == ([], [])
