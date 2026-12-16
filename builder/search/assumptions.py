@@ -7035,17 +7035,8 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
         own = models.number(row.get("TotalDPS")) * _child_left(build, group) if group.get("fullDPS") else 0.0
         name = skills[n - 1]["name"]
-        if own > 0 and cut is not None and main is not None and main.name == name and group["index"] != main_index:
-            # (R10 GEM10, POE2T28009) 1.0 names the triggered skill "Spark", the Spark gem's own name, and the shared cut
-            # is by SkillDPS name: its useRates rate (45.6) is over its Full DPS entry (13.5, after the build's lines),
-            # which alone cleared to 0 but beside a Spark main took the rest off the MAIN Spark (scale 0.36). So the cut
-            # is held to what the same-named entries hold beyond the main skill's own (PoB's TotalDPS).
-            got = build.call("stats", fields=["SkillDPS", "TotalDPS"])
-            same = sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0)
-                       for e in got.get("SkillDPS") or [] if e.get("name") == name)
-            own = min(own, max(same - models.number(got.get("TotalDPS")), 0.0))
-        if own > 0 and cut is not None:
-            cut({name: own})  # (R10 GEM77: its own name, Empowered / Charged / Polar Sparks)
+        if own > 0 and cut is not None:  # (R10 GEM77: its own name, Empowered / Charged / Polar Sparks)
+            cut({name: own}, side=group["index"] != main_index)  # (R10 GEM10: 1.0's "Spark" beside a Spark main)
         src = next((i for i, x in enumerate(skills, 1) if not models.empowered_spark_row(x)
                     and not x.get("disabled")), 0)
         if not src:
@@ -10129,6 +10120,7 @@ class Assumptions:
         sky_mods, sky_notes = self.skyfall_minions(found)  # (MECHB62: R58-7)
         hand_mods, hand_notes = hand_mods + sky_mods, hand_notes + sky_notes
         self.entry_cuts = {}  # (MECHB45: DPS taken off same-named Full DPS entries, models.entry_cut_scale)
+        self.entry_side_cuts = set()  # (R10 GEM10: the names cut from a side group, held off the main's entry)
         curses = curse_uses(build, stats, [e["text"] for e in source_lines])
         if rules10.on() and main is not None and main.name == models.HEXBLAST and any(c.hexblast for c in curses):
             curses = self.hexblast_other(curses)  # (MECHBB4, A65-121: the curse's effect in Hexblast's 1.0 pick)
@@ -24820,19 +24812,36 @@ class Assumptions:
                                     "x count as PoB scores it, else its count), not multiplied (MECHB97, A54-25)")})
         return notes
 
-    def cut_entries(self, cuts: dict[str, float]) -> None:
+    def cut_entries(self, cuts: dict[str, float], side: bool = False) -> None:
         """Add `cuts` ({SkillDPS name: DPS to take off}) to this resolve's tally and set each name's entry_scales from the
-        whole tally (models.entry_cut_scale: other entries of the same name keep their damage; MECHB45, GEM26)."""
+        whole tally (models.entry_cut_scale: other entries of the same name keep their damage; MECHB45, GEM26).
+
+        (R10 GEM10, POE2T28009-28012) `side`: the cut is of a skill in a group other than the main skill's. Its tally
+        for a name the main skill's entry shares is held to what that name's entries hold beyond the main's own (PoB's
+        TotalDPS), so it never reaches the main's entry. 1.0 names Charged / Polar Sparks' triggered skill "Spark", the
+        Spark gem's name; the cutters take its useRates TotalDPS (45.6 before the build's lines, 25.1 after), which is
+        above its own Full DPS entry (13.5), and the rest came off the main Spark (scale 0.36 of 25.8 + 13.5)."""
         if not cuts or getattr(self.build, "objective", None) is None:
             return
         tally = getattr(self, "entry_cuts", None)
         if tally is None:
             tally = self.entry_cuts = {}
+        sides = getattr(self, "entry_side_cuts", None)
+        if sides is None:
+            sides = self.entry_side_cuts = set()
         for name, value in cuts.items():
             tally[name] = tally.get(name, 0.0) + max(number(value), 0.0)
-        entries = self.build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+            if side:
+                sides.add(name)
+        got = self.build.call("stats", fields=["SkillDPS", "TotalDPS"])
+        entries = got.get("SkillDPS") or []
+        main_entry = getattr(self.build.objective, "main_entry", None)
         for name in cuts:
-            self.build.objective.entry_scales[name] = models.entry_cut_scale(entries, name, tally[name])
+            removed = tally[name]
+            if name in sides and main_entry and name == main_entry:
+                same = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries if e.get("name") == name)
+                removed = min(removed, max(same - number(got.get("TotalDPS")), 0.0))
+            self.build.objective.entry_scales[name] = models.entry_cut_scale(entries, name, removed)
 
     def fight_metres(self) -> tuple[float, str]:
         """(MECHB84, R76-4) (metres from the boss the build fights at, how): PoB's enemyDistance (the conditions' choice,
@@ -24962,7 +24971,8 @@ class Assumptions:
         scales = getattr(build.objective, "press_scales", None) or {}
         ward = getattr(build, "ward_sustain", None) or {}
         share = number(ward.get("_share")) if "_share" in ward else 1.0
-        cuts, parts, partial = {}, [], []
+        cuts, side_cuts, parts, partial = {}, {}, [], []
+        main_index = None
         disabled = None
         for group in build.groups():
             if not group.get("enabled", True) or not group.get("fullDPS") or len(group["skills"]) < 2:
@@ -24989,9 +24999,13 @@ class Assumptions:
                 rows = build.call("useRates", indices=[group["index"]], actives=[position])["rates"]
                 dps = number(rows[0].get("TotalDPS")) if rows else 0.0
                 if dps > 0:
-                    cuts[child["name"]] = cuts.get(child["name"], 0.0) + dps * (1 - keep)
+                    if main_index is None:
+                        main_index = build.call("groups")["mainSocketGroup"]
+                    into = side_cuts if group["index"] != main_index else cuts  # (R10 GEM10: a side child off the main)
+                    into[child["name"]] = into.get(child["name"], 0.0) + dps * (1 - keep)
                     parts.append(f"{child['name']} from {parent}: {dps:,.1f} x {keep:.0%} ({why})")
         self.cut_entries(cuts)
+        self.cut_entries(side_cuts, side=True)
         if not parts and not partial:
             return []
         return [{"label": "Granted skills follow the skill that makes them*", "value": "; ".join(parts) or "none cut",

@@ -62,3 +62,45 @@ def test_the_charged_sparks_trigger_is_found_by_its_id_not_the_spark_gem():
         text = (OVERLAY / "Data" / "Skills" / file).read_text(encoding="utf-8", errors="replace")
         block = text.split(f'skills["{sid}"]', 1)[1].split('\nskills["', 1)[0]
         assert '\tname = "Spark",' in block  # (why the name match missed it at 1.0)
+
+
+class _Objective:
+    def __init__(self, main_entry):
+        self.main_entry, self.entry_scales = main_entry, {}
+
+
+class _Build:
+    """POE2T28012's after-lines numbers: the main Spark 25.78, the triggered "Spark" 13.47 (PoB's TotalDPS the main's)."""
+
+    def __init__(self, main_entry="Spark"):
+        self.objective = _Objective(main_entry)
+
+    def call(self, what, **_):
+        assert what == "stats"
+        return {"SkillDPS": [{"name": "Power Siphon", "dps": 41.25, "count": 1}, {"name": "Spark", "dps": 25.78, "count": 1},
+                             {"name": "Spark", "dps": 13.47, "count": 1}], "TotalDPS": 25.78}
+
+
+def _cutter(build):
+    from builder.search.assumptions import Assumptions
+
+    cutter = object.__new__(Assumptions)
+    cutter.build = build
+    return cutter
+
+
+def test_a_side_cut_never_reaches_the_main_skills_entry():
+    """(R10 GEM10, POE2T28012) A side group's cut of 1.0's triggered "Spark" (its useRates 25.06, above its 13.47 entry)
+    leaves the main Spark's 25.78: scale 25.78 / 39.25; before, (39.25 - 25.06) / 39.25 = 0.36."""
+    build = _Build()
+    _cutter(build).cut_entries({"Spark": 25.06}, side=True)
+    assert build.objective.entry_scales["Spark"] == pytest.approx(25.78 / 39.25)
+
+
+def test_a_main_group_cut_and_other_names_are_as_before():
+    build = _Build()
+    _cutter(build).cut_entries({"Spark": 25.06})
+    assert build.objective.entry_scales["Spark"] == pytest.approx((39.25 - 25.06) / 39.25)
+    build = _Build(main_entry="Arc")
+    _cutter(build).cut_entries({"Spark": 25.06}, side=True)
+    assert build.objective.entry_scales["Spark"] == pytest.approx((39.25 - 25.06) / 39.25)
