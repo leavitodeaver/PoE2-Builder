@@ -39,6 +39,7 @@ from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
+from builder.search import parse11_lines as p11_lines  # (PARSE11: the unread 1.0 unique downsides)
 from builder.search import parse6_lines as p6_lines  # (PARSE6: Redblade Ferocity, Death's Chords, The Honoured Dead)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, skill_types_of
@@ -2438,9 +2439,15 @@ def chaos_skill_uses(build: Build, main: str | None, main_uses: float) -> tuple[
     """(your Chaos skill uses a second, how) for Event Horizon (recovery.CHAOS_USE_LOSS's note, MECHC83): the main skill
     at `main_uses` (its uses at its share of the fight) when it has the Chaos skill type, and every other enabled
     non-support Chaos skill at conditions.skill_use_rate; triggered ones excluded (not a use)."""
+    return skill_uses_typed(build, main, main_uses, "Chaos")
+
+
+def skill_uses_typed(build: Build, main: str | None, main_uses: float, kind: str) -> tuple[float, str]:
+    """(your uses a second of skills with the `kind` skill type, how): chaos_skill_uses' count for any type (PARSE11:
+    "Attack" for Hiltless's self hit, parse11_lines.attack_self_hit)."""
     gems = build.ctx.gems
     total, parts = 0.0, []
-    if main and "Chaos" in set(skill_types_of(build.ctx, main)):
+    if main and kind in set(skill_types_of(build.ctx, main)):
         total += max(main_uses, 0.0)
         parts.append(f"{main} (the main skill) {main_uses:.2f}/s")
     try:
@@ -2451,7 +2458,7 @@ def chaos_skill_uses(build: Build, main: str | None, main_uses: float) -> tuple[
     main_index = groups[index - 1]["index"] if isinstance(index, int) and 0 < index <= len(groups) else None
     side = {g["index"]: n["name"] for g in groups if g.get("enabled") is not False and g["index"] != main_index
             for n in g.get("gems") or [] if n.get("enabled", True) and not (gems.get(n["name"]) or {}).get("support")
-            and "Chaos" in skill_types_of(build.ctx, n["name"])}
+            and kind in skill_types_of(build.ctx, n["name"])}
     if side:
         choices = models.press_choices(build)
         for row in build.call("useRates", indices=sorted(side))["rates"]:
@@ -2461,7 +2468,7 @@ def chaos_skill_uses(build: Build, main: str | None, main_uses: float) -> tuple[
             each, why, low = conditions_mod.skill_use_rate(row, choices)
             total += each
             parts.append(f"{name} {each:.2f}/s ({why}{'; LOW' if low else ''})")
-    return total, ("; ".join(parts) + f" = {total:.2f} Chaos skill uses/s") if parts else "no Chaos skill used: 0"
+    return total, ("; ".join(parts) + f" = {total:.2f} {kind} skill uses/s") if parts else f"no {kind} skill used: 0"
 
 
 def resisted_leech(build: Build) -> dict[str, float]:
@@ -10428,6 +10435,19 @@ class Assumptions:
                 "value": f"{weeping_hit[0]:,.0f} Life / ES a second", "confidence": "MEDIUM",
                 "basis": weeping_hit[1] + " (PoB's PhysicalDegen, over its Physical damage-over-time taken)",
                 "play": "Each raise hurts you: raise only to replace the zombies the boss kills"}]
+        if any(p11_lines.ATTACK_SELF_HIT.match(t.strip()) for t in texts):  # (PARSE11: Hiltless's self hit, an OVERCOUNT)
+            sh11_main = main.name if main is not None else None
+            sh11_uses, sh11_how = skill_uses_typed(
+                build, sh11_main, number(stats.get("Speed")) * (main_time_share(build, main, hits=False)
+                                                                if main is not None and getattr(build, "objective", None)
+                                                                else 1.0), "Attack")
+            sh11_life = number(build.call("stats", fields=["Life"]).get("Life"))
+            sh11_lost, sh11_notes = p11_lines.attack_self_hit(texts, sh11_uses, sh11_life, sh11_how)
+            if sh11_lost > 0:
+                sh11_dot = number(build.call("stats", fields=["PhysicalTakenDotMult"]).get("PhysicalTakenDotMult")) or 1.0
+                squall_mods = squall_mods + [models.raw_mod("PhysicalDegen", "BASE", sh11_lost / sh11_dot,
+                                                            tag="AttackSelfHit")]
+            squall_notes = squall_notes + sh11_notes
         if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in texts):  # (PARSE6: Spinehail)
             sh_out: dict = {}
             sh_deaths, sh_how = models.minion_deaths(found, main, stats, out=sh_out)

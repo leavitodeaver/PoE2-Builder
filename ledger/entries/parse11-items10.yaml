@@ -20,3 +20,21 @@
             "builder/data/tool_uniques.json (Zerphi's Serape raw_1_0)", "scratch/parse11/p31119.json"]
   test_in_game: "Zerphi's Serape's tooltip shows 0-50% less Life Regeneration Rate, and the Life regeneration on the sheet falls."
   status: proposed
+
+- id: parse11-model-attack-self-hit
+  title: 'Hiltless: "Take Physical Damage equal to N% of your maximum Life when you use an Attack" (parse11_lines.attack_self_hit)'
+  kind: pob_gap
+  model: attack_self_hit
+  match: '^Take Physical Damage equal to \d+(?:\.\d+)?% of your maximum Life when you use an Attack$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An OVERCOUNT of sustain while unread: PoB parses nothing (no-model screen POE2T31119 moved nothing). Mod
+    UniqueTakeDamageEqualToPercentMaxLifeAsBloodLossOnAttack1 (overlay ModItemExclusive 2584; Hiltless). Every Attack use
+    takes N% of maximum Life: the build's own Attack uses a second (Assumptions.skill_uses_typed: the main skill at its
+    share of the fight, the other enabled Attack skills at conditions.skill_use_rate; none: 0) x N% x Life, given to PoB
+    as a Physical degen (Hand of Weeping Black's route), so the net recovery and the cost cap's Life pool pay it.
+    Taken whole (no Armour: no enemy Hit; UNVERIFIED); triggered Attacks not counted (UNVERIFIED).
+  sources: ["builder/search/parse11_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2584"]
+  test_in_game: "Wield Hiltless and attack a training dummy: each Attack takes 8% of your Life."
+  status: proposed
