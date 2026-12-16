@@ -221,3 +221,22 @@ def test_an_unfed_spell_that_lowers_the_score_is_not_seeded():
     group = {"index": 3, "gems": [{"name": "Cast on Charm Use", "support": False}]}
     assert g.seed_unfed_spell(group, ["Cast on Charm Use"], [(9.0, "Arc")], 10.0) is None
     assert g.unfed_metas == {}
+
+
+def test_light_supports_seeds_an_empty_granted_meta_first(monkeypatch):
+    from builder.search import inner
+
+    calls = []
+    gems = SimpleNamespace(granted_meta_groups=lambda: [{"index": 3}], unfed_metas={3: {"meta": "Cast on Charm Use"}},
+                           granted_meta_round=lambda end: calls.append("seed") or False,
+                           light_fill=lambda end: calls.append("light") or {})
+    build = SimpleNamespace(score=1.0, snapshot=lambda: "snap", restore=lambda s: None, stop_at=None, stopped=False)
+    search = SimpleNamespace(build=build, gems=gems, light_support_seconds=5.0)
+    trace = []
+    inner.light_supports(search, trace)
+    assert calls == ["seed", "light"]
+    assert "unfed: ['Cast on Charm Use']" in trace[0][0]
+    monkeypatch.setattr(gems_mod, "ROLE_SEED_SPELL", False)
+    calls.clear()
+    inner.light_supports(search, [])
+    assert calls == ["light"]
