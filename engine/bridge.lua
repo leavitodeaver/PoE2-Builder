@@ -9184,14 +9184,15 @@ function GRANTED.seed(slotName, item, carried)
 	skillSet.removedSocketGroupList = skillSet.removedSocketGroupList or { }
 	for _, c in ipairs(carried) do
 		local key = item.modSource .. "\0" .. slotName .. "\0" .. c.skillId  -- (CalcSetup's getGrantedSkillGroupKey)
-		if not skillSet.removedSocketGroupList[key] then
-			local state = copyTable(c.state)
-			state.gemList = { }
-			for i, support in ipairs(c.state.gemList) do
-				state.gemList[i] = copyTable(support, true)
-			end
-			skillSet.removedSocketGroupList[key] = state
+		-- (AUDIT100 A67-388, an OVERCOUNT risk) OVERWRITTEN, never kept: PoB leaves older saves under "Item:<id>:<name>"
+		-- keys, and with ids alternating a kept one restored an OLDER state over the search's later change (Full DPS
+		-- or enabled switched off on purpose came back on: POE2T30502). The carried state is the current one.
+		local state = copyTable(c.state)
+		state.gemList = { }
+		for i, support in ipairs(c.state.gemList) do
+			state.gemList[i] = copyTable(support, true)
 		end
+		skillSet.removedSocketGroupList[key] = state
 	end
 end
 
