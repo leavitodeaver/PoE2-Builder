@@ -9773,6 +9773,8 @@ class Assumptions:
         from builder.search import r10_gem11  # (R10 GEM11, A67-305: Sin's Lament at 1.0)
         gem11_sl_mods, gem11_sl_notes = r10_gem11.sins_lament_10(self.build)
         hand_mods, hand_notes = hand_mods + gem11_sl_mods, hand_notes + gem11_sl_notes
+        gem11_sd_mods, gem11_sd_notes = r10_gem11.sitting_duck_10(self.build)  # (R10 GEM11: a 1.0 stub gem)
+        hand_mods, hand_notes = hand_mods + gem11_sd_mods, hand_notes + gem11_sd_notes
         cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
         hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)

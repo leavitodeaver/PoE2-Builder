@@ -50,3 +50,56 @@ def sins_lament_10(build: object) -> tuple[list[dict], list[dict]]:
         "confidence": "MEDIUM-LOW (the reading is UNVERIFIED)",
         "play": ("Sin's Lament: counted at 0 on a lone boss; it pays where its projectiles fork off a Frozen enemy "
                  "into others")}]
+
+
+# Sitting Duck (1.0 new support, an overlay stub gem: GEMMAP1's list; an UNDERCOUNT: PoB knows the gem but maps its stat
+# to nothing). Overlay game-27404403 SupportSittingDuckPlayer: "causing targets Pinned by Supported Skills to
+# also take increased Physical damage while Pinned"; pinned_enemies_have_physical_damage_taken_+% 20 (its only stat).
+# Neither PoB's SkillStatMap nor our ledger read the stat (checked: grep of the overlay's SkillStatMap.lua / Modules,
+# vendor PoB's, ledger/entries; GEM11's classify_stubs run on the live overlay, scratch/gem11/classes10.tsv). Counted as
+# PoB's own enemy-side "PhysicalDamageTaken" INC under the enemy's Pinned condition (the line PoB's config box sets),
+# which the conditions resolver weighs at the boss's Pinned share (conditionEnemyPinned, from the main skill's Pin
+# buildup): so every Physical hit of the build on the boss while it is Pinned, as the text says "targets ... take". Only
+# where it supports the MAIN skill (the Pins the share is worked out from); on a side skill 0 with a note (its own Pins
+# aren't in the share: an UNDERCOUNT there).
+SITTING_DUCK_STAT = "pinned_enemies_have_physical_damage_taken_+%"
+SITTING_DUCK_TAG = "GEM11SittingDuck"
+
+
+def sitting_duck_10(build: object) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Sitting Duck (above); ([], []) without it."""
+    from builder.search.models import raw_mod
+
+    main_group = build.call("groups").get("mainSocketGroup")
+    on_main, on_side, value = set(), set(), 0.0
+    for row in build.call("activeSkills", supportStats=[SITTING_DUCK_STAT])["skills"]:
+        got = number((row.get("supportStats") or {}).get(SITTING_DUCK_STAT))
+        if row.get("disabled") or got <= 0:
+            continue
+        if row.get("group") == main_group:
+            on_main.add(row.get("name"))
+            value = max(value, got)
+        else:
+            on_side.add(row.get("name"))
+    if not on_main and not on_side:
+        return [], []
+    side = (f"; on {', '.join(sorted(on_side))} (not the main skill): 0, its Pins aren't in the boss's Pinned share "
+            "(an UNDERCOUNT there)") if on_side else ""
+    if not on_main:
+        return [], [{"label": "Sitting Duck: Pinned targets take increased Physical damage*", "value": "+0",
+                     "basis": "Supports no main skill" + side, "confidence": "MEDIUM"}]
+    return [raw_mod("PhysicalDamageTaken", "INC", value, tag=SITTING_DUCK_TAG, enemy=True,
+                    enemy_condition="Pinned")], [{
+        "label": "Sitting Duck: Pinned targets take increased Physical damage*",
+        "value": f"+{value:g}% Physical damage taken while the boss is Pinned",
+        "basis": (f"{', '.join(sorted(on_main))}: the boss takes {value:g}% increased Physical damage while Pinned "
+                  "(pinned_enemies_have_physical_damage_taken_+%, the 1.0 data; PoB maps nothing to it), every "
+                  "Physical hit of the build, at the share of the fight the boss is Pinned by the main skill's Pins "
+                  "(the conditions resolver's Pinned box)" + side + ". NOTE: this line also makes the resolver "
+                  "weigh the boss's Pinned box, whose PoB effects (it cannot Evade; Immobilised; Stunned "
+                  "recently) then count too; without a line naming Pinned they count nowhere (POE2T29405, Rapid "
+                  "Shot: x1.67 from the box alone): routed to the conditions' owner, so part of the gain seen with "
+                  "Sitting Duck is Pinning's"),
+        "confidence": "MEDIUM (the Pinned share is the main skill's buildup model's)",
+        "play": ("Sitting Duck: Pin the boss with the supported skill; while it is Pinned all your Physical damage "
+                 f"hits {value:g}% harder. Without Pins: +0")}]
