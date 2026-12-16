@@ -28276,6 +28276,16 @@ class Assumptions:
         if self.demise.get("due"):  # (MECHB68: Explosive Demise's press rate, chosen by the build's DPS)
             self.choose_demise()
             mods, notes = self.wanted()
+        # (PARSE4: a model's fractional mean count PoB floors, ModStore.lua 530: each line read per whole stack gets
+        # its fraction back, floored_counts.fraction_twins' note)
+        from builder.search import floored_counts
+        if floored_vars := floored_counts.model_vars(mods):
+            try:
+                floored_read = self.build.call("multiplierLines", vars=sorted(floored_vars))
+            except Exception:  # noqa: BLE001 (an engine without the read: PoB's floor kept)
+                floored_read = None
+            floored_mods, floored_notes = floored_counts.fraction_twins(floored_read, mods, self.mods)
+            mods, notes = mods + floored_mods, notes + floored_notes
         self.active = notes + self.untick_notes + self.deleted_notes + self.damage_set_notes + self.monster_notes
         build = self.build
         flagged = unticked or monster_changed

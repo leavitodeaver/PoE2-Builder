@@ -85,3 +85,49 @@ def test_every_box_reaches_a_floored_multiplier_in_pob():
             assert '"Multiplier:' in m.group(1), var
     store = (POB / "Classes" / "ModStore.lua").read_text(encoding="utf-8", errors="replace")
     assert "local mult = m_floor(base / (tag.div or 1) + 0.0001)" in store
+
+
+# ---- part 2: model-written fractional Multipliers (fraction_twins) ----
+from builder.search import models  # noqa: E402
+
+
+def test_model_vars_only_fractional_unskilled_base():
+    mods = [models.raw_mod("Multiplier:DemonFlameStacks", "BASE", -3.4), models.raw_mod("Multiplier:X", "BASE", 2),
+            models.raw_mod("Multiplier:FlameblastStage", "BASE", 1.5, "Flameblast"),
+            models.raw_mod("Multiplier:MistRavenCount", "BASE", 7.25)]
+    assert floored_counts.model_vars(mods) == {"DemonFlameStacks", "MistRavenCount"}
+
+
+def _read(lines):
+    return {"found": True, "lines": lines}
+
+
+def test_twin_inc_and_more_and_offset_moved():
+    mods = [models.raw_mod("Multiplier:DemonFlameStacks", "BASE", -3.4)]  # (this pass: 10 - 3.4 = 6.6)
+    previous = [models.raw_mod("Multiplier:DemonFlameStacks", "BASE", -3.0)]  # (PoB read with these: 7)
+    lines = [{"name": "Damage", "type": "MORE", "value": 3, "var": "DemonFlameStacks", "count": 7.0, "tags": []},
+             {"name": "LifeDegen", "type": "BASE", "value": 2, "var": "DemonFlameStacks", "count": 7.0, "tags": []}]
+    twins, notes = floored_counts.fraction_twins(_read(lines), mods, previous)
+    more, degen = twins
+    assert more["kind"] == "Twin" and more["tag"] == floored_counts.FRACTION_TAG
+    assert more["value"] == pytest.approx(100 * ((1 + 0.03 * 6.6) / (1 + 0.03 * 6) - 1), abs=1e-4)
+    assert degen["value"] == pytest.approx(2 * 0.6)
+    assert notes and "6.60, PoB 6" in notes[0]["basis"]
+
+
+def test_twin_limit_step_minion_skill():
+    lines = [{"name": "Damage", "type": "INC", "value": 5, "var": "V", "count": 9.5, "limit": 9, "tags": []},
+             {"name": "Damage", "type": "INC", "value": 5, "var": "V", "count": 2.5, "step": True, "tags": []},
+             {"name": "Damage", "type": "MORE", "value": 5, "var": "V", "count": 2.5, "minion": True, "tags": [],
+              "flags": 8},
+             {"name": "Damage", "type": "INC", "value": 4, "var": "V", "count": 2.5, "skill": "Spark", "tags": []}]
+    twins, notes = floored_counts.fraction_twins(_read(lines), [], [])
+    assert len(twins) == 2  # (capped at 9: nothing; the step line kept, in the note)
+    assert twins[0]["minion"] is True and twins[0]["flags"] == 8
+    assert twins[1]["tags"] == [{"type": "SkillName", "skillName": "Spark"}] and twins[1]["value"] == pytest.approx(2.0)
+    assert "a step line" in notes[0]["basis"]
+
+
+def test_twin_nothing_without_read():
+    assert floored_counts.fraction_twins(None, [], []) == ([], [])
+    assert floored_counts.fraction_twins({"found": False}, [], []) == ([], [])

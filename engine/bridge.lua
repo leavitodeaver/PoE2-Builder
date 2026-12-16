@@ -7184,6 +7184,72 @@ function bridge.rageFloor()
 	return out
 end
 
+-- (PARSE4: builder/search/floored_counts.model_fractions) For each Multiplier variable in args.vars: the count PoB's
+-- tags read (unfloored: GetMultiplier on the actor the tag names) and every numeric line read per that count, from the
+-- player's modDB, each player skill's own skillModList (lines that reach the player as buffs, GlobalEffect-tagged, are
+-- read from the modDB), and the minion's modDB / skills (minion = true). PoB floors the count (ModStore.lua 530), so a
+-- line's fraction is dropped; the Python side adds it back as a "Twin" (that kind's own lines, tag FlooredFraction,
+-- are left out here). A line whose tag has a div / divVar / varList is listed with step = true (not linear).
+function bridge.multiplierLines(args)
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not (env and env.player and env.player.modDB) then
+		return { found = false }
+	end
+	local want = { }
+	for _, var in ipairs(args.vars or { }) do
+		want[var] = true
+	end
+	local out = { found = true, lines = { }, counts = { } }
+	local function scan(db, owner, skillName, minion, ownerActor)
+		for name, list in pairs(db.mods or { }) do
+			for _, mod in ipairs(list) do
+				local source = tostring(mod.source or "")
+				if type(mod.value) == "number" and source ~= "Assumption:FlooredFraction" then
+					local hit, others, global = nil, { }, false
+					for _, tag in ipairs(mod) do
+						if type(tag) == "table" and tag.type == "Multiplier" and tag.var and want[tag.var] then
+							hit = tag
+						elseif type(tag) == "table" and tag.type == "GlobalEffect" then
+							global = true
+						elseif type(tag) == "table" then
+							others[#others + 1] = copyTable(tag)
+						end
+					end
+					if hit and not (skillName and global) then
+						local target = (hit.actor == "parent" and env.player.modDB) or owner
+						local count = target:GetMultiplier(hit.var, nil)
+						local limit = hit.limit or (hit.limitVar and target:GetMultiplier(hit.limitVar, nil)) or nil
+						out.counts[hit.var] = jsonNumber(count)
+						out.lines[#out.lines + 1] = { name = name, type = mod.type, value = jsonNumber(mod.value),
+							flags = mod.flags or 0, keywordFlags = mod.keywordFlags or 0, var = hit.var,
+							count = jsonNumber(count), limit = limit and jsonNumber(limit) or nil,
+							step = (hit.div or hit.divVar or hit.varList or hit.limitTotal or hit.limitNegTotal
+								or hit.base) and true or false, skill = skillName, minion = minion or nil,
+							tags = others, source = source }
+					end
+				end
+			end
+		end
+	end
+	scan(env.player.modDB, env.player.modDB, nil, false)
+	for _, activeSkill in ipairs(env.player.activeSkillList or { }) do
+		if activeSkill.skillModList then
+			scan(activeSkill.skillModList, env.player.modDB, activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+				and activeSkill.activeEffect.grantedEffect.name, false)
+		end
+	end
+	if env.minion and env.minion.modDB then
+		scan(env.minion.modDB, env.minion.modDB, nil, true)
+		for _, activeSkill in ipairs(env.minion.activeSkillList or { }) do
+			if activeSkill.skillModList then
+				scan(activeSkill.skillModList, env.minion.modDB, activeSkill.activeEffect
+					and activeSkill.activeEffect.grantedEffect and activeSkill.activeEffect.grantedEffect.name, true)
+			end
+		end
+	end
+	return out
+end
+
 -- (MECH104; COV54's probe POE2T8010) Whether PoB's own Aggravated / Moving bonus is on in the scored build (its
 -- AilmentMagnitude MORE 100, CalcSetup 1000: the enemy Moving or BleedAggravated, from the config boxes or a
 -- "Bleeding you inflict ... is Aggravated" line whose condition holds), and whether the build's Bleed can take no such
@@ -10018,8 +10084,14 @@ local function installAssumptions()
 				elseif mod.kind == "Twin" then  -- (MECHC92, R90-2: models.twin_mod) a copy of one of the build's own
 					-- modifiers (bridge.rageFloor's lines) at another value, with its own flags, keyword flags and tags
 					-- (the Rage tag it stood for left out), e.g. the fraction of a "per Rage" line PoB's floor drops
+					if mod.minion then  -- (PARSE4: a minion's line, floored_counts.model_fractions: as a MinionModifier)
+						self.modList:NewMod("MinionModifier", "LIST", { mod = modLib.createMod(mod.name, mod.type, mod.value,
+							"Assumption" .. (mod.tag and (":" .. mod.tag) or ""), mod.flags or 0, mod.keywordFlags or 0,
+							unpack(mod.tags or { })) }, "Assumption" .. (mod.tag and (":" .. mod.tag) or ""))
+					else
 					self.modList:NewMod(mod.name, mod.type, mod.value, "Assumption" .. (mod.tag and (":" .. mod.tag) or ""),
 						mod.flags or 0, mod.keywordFlags or 0, unpack(mod.tags or { }))
+					end
 				end
 			end
 			return unpack(results)

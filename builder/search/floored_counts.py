@@ -79,3 +79,78 @@ def split(found: dict, uptimes: dict, off_values: dict, switch_on: float) -> dic
             off_values[var] = zero
         means[var] = float(value)
     return means
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# (PARSE4 row 1, part 2) Model-written counts: a model's raw_mod("Multiplier:<X>", "BASE", fractional) (Mist Ravens'
+# mean flock, Demon Form's mean Demonflame, Virtuous's motes, a self-curse's kept share, the boss's Power with
+# Runefather's Challenge share) is floored the same way. Their per-stack lines are whatever the build holds (skills,
+# items, ledger stand-ins), so they are read from PoB (bridge.multiplierLines) and each one's dropped fraction goes back
+# as a "Twin" of the line (MECHC92's kind), one pass behind like Rage's (the count read from PoB, moved by this pass's
+# own offsets). Linear lines only: a step line (per N, a total limit) or a threshold keeps PoB's step, said in the note.
+FRACTION_TAG = "FlooredFraction"
+
+
+def model_vars(mods: list[dict]) -> set[str]:
+    """The Multiplier variables a model writes a fractional BASE value into this pass."""
+    return {m["name"][len("Multiplier:"):] for m in mods or []
+            if m.get("kind") == "Raw" and str(m.get("name", "")).startswith("Multiplier:") and m.get("type") == "BASE"
+            and not m.get("skill") and m.get("tag") != FRACTION_TAG
+            and abs(float(m.get("value") or 0) - round(float(m.get("value") or 0))) > WHOLE_TOL}
+
+
+def _own_sum(mods: list[dict] | None, var: str) -> float:
+    return sum(float(m.get("value") or 0) for m in mods or [] if m.get("kind") == "Raw" and m.get("type") == "BASE"
+               and m.get("name") == f"Multiplier:{var}" and not m.get("skill"))
+
+
+def fraction_twins(read: dict, mods: list[dict], previous: list[dict] | None) -> tuple[list[dict], list[dict]]:
+    """(twin mods, notes) from bridge.multiplierLines' `read`: each linear line at count n + f (PoB: n) gets a twin
+    worth its f (MORE: the ratio that makes PoB's n into n + f). The count is PoB's read moved from the previous pass's
+    own BASE offsets to this pass's."""
+    from builder.search.models import twin_mod  # (MECHC92's Twin)
+
+    if not read or not read.get("found"):
+        return [], []
+    twins: list[dict] = []
+    parts: list[str] = []
+    gaps: list[str] = []
+    for line in read.get("lines") or []:
+        var = line.get("var")
+        typ, value = line.get("type"), float(line.get("value") or 0)
+        if typ not in ("INC", "BASE", "MORE") or value == 0:
+            continue
+        count = float(line.get("count") or 0) - _own_sum(previous, var) + _own_sum(mods, var)
+        if line.get("limit") is not None:
+            count = min(count, float(line["limit"]))
+        pob = math.floor(count + 0.0001)
+        frac = count - pob
+        if frac < WHOLE_TOL or count <= 0:
+            continue
+        if line.get("step"):
+            gaps.append(f"{line.get('name')} {typ} per {var} (a step line: PoB's step at the mean)")
+            continue
+        if typ == "MORE":
+            low = 1 + value * pob / 100
+            twin = 100.0 * ((1 + value * count / 100) / low - 1) if low > 0 else 0.0
+        else:
+            twin = value * frac
+        if abs(twin) < 1e-9:
+            continue
+        mod = twin_mod(line, twin, FRACTION_TAG)
+        if line.get("skill"):
+            mod["tags"] = list(mod["tags"]) + [{"type": "SkillName", "skillName": line["skill"]}]
+        if line.get("minion"):
+            mod["minion"] = True
+        twins.append(mod)
+        parts.append(f"{line.get('name')} {typ} {value:g} per {var}{' (minion)' if line.get('minion') else ''}: "
+                     f"{count:.2f}, PoB {pob:g}")
+    if not twins and not gaps:
+        return [], []
+    note = {"label": "Mean counts PoB rounds down: the fraction put back*",
+            "value": f"{len(twins)} line(s)",
+            "basis": ("PoB floors a Multiplier count (ModStore.lua 530); the models' mean counts are fractional, so each "
+                      "line read per whole stack gets its fraction back (linear between the two whole counts): "
+                      + "; ".join(parts[:8]) + (f"; not put back: {'; '.join(gaps[:4])}" if gaps else "")),
+            "confidence": "HIGH (PoB's own lines, linear)", "entry": "parse4-floored-fraction"}
+    return twins, [note]
