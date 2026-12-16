@@ -6087,20 +6087,60 @@ def retaliate_taps_of(build: Build, found: list[models.Skill], main: models.Skil
     return taps
 
 
+def coat_kills(build: Build, main: models.Skill | None, stats: dict, found: list[models.Skill],
+               texts: list[str]) -> tuple:
+    """(MECHR4) mechr1.coat_kill_gains for the build: Blood Reave / Sand and Death in an enabled group with the skill
+    they support (its uses: the main's share, else its group's rate, buried._uses), the adds killed a second
+    (packs.kill_stats: the boss preset's adds, or a mapping request's packs at the build's clear), the build's other
+    skills and lines. (0, 0, ()) with neither support."""
+    groups = [g for g in build.groups() if g.get("enabled") is not False]
+    supported: dict[str, tuple[str, float]] = {}
+    for g in groups:
+        gems = [x for x in g.get("gems") or [] if x.get("enabled", True)]
+        names = {x.get("name") for x in gems}
+        for support in mechr1.COAT_KILL_SUPPORTS:
+            if support in names and support not in supported:
+                skill = next((s["name"] for s in g.get("skills") or [] if s.get("name") not in mechr1.COAT_KILL_SUPPORTS),
+                             None)
+                if skill:
+                    from builder.preview import buried as coat_buried
+
+                    supported[support] = (skill, coat_buried._uses(build, main, stats, skill)[0])
+    if not supported:
+        return 0.0, 0.0, ()
+    boss = getattr(getattr(build.ctx, "request", None), "boss", None)
+    try:
+        got = packs_mod.kill_stats(build, boss)
+    except Exception as error:  # (a test double without a bridge)
+        got = {"_map_kills_how": f"kills not read ({type(error).__name__})"}
+    from builder.search import bosses as coat_bosses
+
+    kills = number(got.get(coat_bosses.KILLS_STAT))
+    how = got.get("_map_kills_how") or (f"{boss or coat_bosses.DEFAULT}'s killable adds" if kills > 0 else
+                                        f"{boss or coat_bosses.DEFAULT}: a lone boss, no killable adds")
+    blood, sand, parts = mechr1.coat_kill_gains(supported, {s.name for s in found}, texts, kills, how)
+    return blood, sand, tuple(parts)
+
+
 def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | None) -> models.ParryPlan | None:
     """(MECHC98, AUDIT60 A60-74) the build's parry plan as Conditions' resolver makes it (models.parry_plan with the
     Heavy Stun reads; consumes when the main skill consumes Parried), for recovery.stun_bar_of's chosen-option gate;
     None with no Parry / Refutation or a stand-in build (then the old ungated reading); a real build whose reads fail
     gets a plan that chooses neither (MECHC99, A61-18)."""
-    from builder.search import bosses, recovery
+    from builder.search import bosses, mechr1, recovery
 
-    if not any(s.name in models.PARRY_SKILLS for s in found):
+    # (MECHR4, the manager 16 Dec 10:51: the dual-sword Parry and Greentusk's Engage are Parry sources here too, read
+    # from the Parried seconds Conditions set a round behind, as every other parry_plan caller passes them)
+    parried_s = (getattr(build, "parried_seconds", None) or ({}, ""))[0] or {}
+    if not models.parry_sourced(found, {"_parried_seconds": parried_s}):
         return None
     try:
         texts = [e["text"] for e in build.call("sourceLines")["lines"]]
         stats = {**build.call("stats", fields=["Speed", "HitChance", "Ward", "enemySkillTime"]),
-                 "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT, "_texts": texts}
-        stun = recovery.parry_stun_of(build) if any(s.name == "Parry" for s in found) else (0.0, "")
+                 "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT, "_texts": texts,
+                 "_parried_seconds": parried_s}
+        stun = (recovery.parry_stun_of(build) if any(s.name == "Parry" for s in found)
+                or mechr1.SWORD_PARRY_KEY in parried_s else (0.0, ""))
         refute = recovery.refutation_stun_of(build) if any(s.name == "Refutation" for s in found) else (0.0, "")
     except Exception as error:  # (a stand-in build in a unit test: the old ungated reading)
         if not isinstance(build, Build):
@@ -6202,6 +6242,16 @@ def with_main_share(build: Build, stats: dict, main: models.Skill | None) -> dic
     if main is None or not callable(getattr(getattr(build, "objective", None), "busy", None)):
         return stats
     return {**stats, "_main_share": main_time_share(build, main)}
+
+
+def minion_death_share(build: Build, main: models.Skill | None) -> dict:
+    """(MECHR4, the manager's row 1, an OVERCOUNT before) {models.SACRIFICE_SHARE_STAT: the main skill's share of the
+    fight} for a models.minion_deaths call: its own-use sources (Sacrifice, the main's Minion Pact) read the main's uses
+    at that share, as Assumptions.models' stats already do (MECHR3). Every other caller (Conditions' minion inputs,
+    gems' Cast on Minion Death ranking, Grim Feast's Remnants, the ES reform clock, the revive rates) passed none, so it
+    read the main's uses over the WHOLE fight. {} without a main skill or an objective (the whole fight, as before)."""
+    share = with_main_share(build, {}, main).get("_main_share")
+    return {} if share is None else {models.SACRIFICE_SHARE_STAT: share}
 
 
 def discharge_entry_cut(build: Build, group: dict, position: int) -> list[dict]:
@@ -6496,12 +6546,27 @@ def parry_retaliation(build: Build, found: list[models.Skill], main: models.Skil
         return 0.0, []
     group = next((g for g in build.groups() if g.get("enabled") is not False
                   and any(s["name"] == "Parry" for s in g.get("skills") or [])), None)
+    swords = None  # (MECHR4: 1.0's dual-sword Parry, no PoB skill: its sweep from Sword Slash's hit, mechr1.sword_parry_hit)
+    if group is None and mechr1.SWORD_PARRY_KEY in (stats.get("_parried_seconds") or {}):
+        group = next((g for g in build.groups() if g.get("enabled") is not False
+                      and any(s["name"] == mechr1.SWORD_SLASH for s in g.get("skills") or [])), None)
+        swords = next((s for s in found if s.name == mechr1.SWORD_SLASH), None)
     if group is None:
         return 0.0, []
-    position = next(i for i, s in enumerate(group["skills"], start=1) if s["name"] == "Parry")
+    name = mechr1.SWORD_SLASH if swords is not None else "Parry"
+    position = next(i for i, s in enumerate(group["skills"], start=1) if s["name"] == name)
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
-    dps, notes = models.parry_retaliation(plan.parries, models.number(row.get("AverageHit")),
+    hit, sword_how = models.number(row.get("AverageHit")), ""
+    if swords is not None:  # (MECHR5: a dual-wield row's per-hand hit and the gem's level, mechr1.sword_slash_row_hit)
+        slash_hit, slash_level, slash_how = mechr1.sword_slash_row_hit(row, group.get("gems") or [])
+        hit, sword_how = mechr1.sword_parry_hit(slash_hit, slash_level)
+        sword_how = f"{sword_how}; {slash_how}"
+    dps, notes = models.parry_retaliation(plan.parries, hit,
                                           100.0 * models.hit_fraction(row))  # (A66-58: a no-hit Parry row hits 0)
+    if swords is not None:
+        for note in notes:
+            note["basis"] = f"{note['basis']}; {sword_how}"
+        return dps, notes
     if dps > 0 and notes:
         entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         own = sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
@@ -6816,7 +6881,8 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
         use_every, where = models.boss_use_every(seen)
         return models.void_illusion_model(blast, models.number(row.get("cooldown")), main_dps, pob, roll, charged,
                                           main.name if main is not None else "", fight_gap, use_every, where,
-                                          rules10.on())  # (PBEXPORT7: 1.0's copies are Shades)
+                                          rules10.on(),  # (PBEXPORT7: 1.0's copies are Shades)
+                                          mechr1.void_shade_seconds(build, row))  # (MECHR4: the Shade's own seconds)
     return 0.0, [], []
 
 
@@ -9098,7 +9164,7 @@ class Assumptions:
         stats[models.CORPSE_KEEP_STAT] = models.corpse_keep_chance(line_texts)  # (GEM67: corpses not destroyed)
         build.empower_keep = models.empower_keep(line_texts)  # (MECHB41: Serle's Grit's line, for empowered_uses)
         # (MECHR3, A67-368's other half / A67-378) Sacrifice's and Minion Pact's deaths at the main skill's share
-        stats[models.SACRIFICE_SHARE_STAT] = with_main_share(build, {}, main).get("_main_share")
+        stats[models.SACRIFICE_SHARE_STAT] = with_main_share(build, {}, main).get("_main_share")  # (minion_death_share)
         # (MECHB40: the build's forced revives, for minion_deaths' revival cap and minion_alive_model)
         forced = models.forced_revives(found, line_texts, mana_flask_uses(build) if any(
             models.MANA_FLASK_REVIVE.match(t.strip()) for t in line_texts) else 0.0,
@@ -9552,7 +9618,8 @@ class Assumptions:
             build.boosted_share = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
             r10b_mods, r10b_notes = r10_models10.boosted_mods(line_texts, main.name, *build.boosted_share)
             stat_mods, stat_notes = stat_mods + r10b_mods, stat_notes + r10b_notes
-        if main is not None and r10_models10.readied_lines(line_texts):  # (R10 MODEL13: 1.0 Readied / Ready Stance lines)
+        mr4cs_sup = mechr1.cleaving_supported(build, r10_models10.READY_ENTERS)  # (MECHR4: the Cleaving Stance support)
+        if main is not None and (r10_models10.readied_lines(line_texts) or mr4cs_sup):  # (R10 MODEL13: Readied lines)
             from builder.preview import buried as r10rd_buried
 
             r10rd_enter = {n: r10rd_buried._uses(build, main, stats, n)[:2]
@@ -9561,10 +9628,14 @@ class Assumptions:
                 ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])}
             r10rd_u = number(models.at_main_share(stats).get("Speed"))
             r10rd_r, r10rd_used, r10rd_how = r10_models10.readied_share(main.name, r10rd_u, r10rd_enter)
+            # (MECHR4: Cleaving Stance on the uses from a supported skill's stance; Blood-/Sand-Ingrained uses aren't)
+            mr4cs_mods, mr4cs_notes = mechr1.cleaving_stance_mods(main.name, r10rd_u, r10rd_r, r10rd_enter, mr4cs_sup)
+            stat_mods, stat_notes = stat_mods + mr4cs_mods, stat_notes + mr4cs_notes
             # (MECHR1: Blood-Soaked uses count as from Blood Stance, so as from Ready Stance: mechr1.blood_soaked_share)
             mr1bs_r, _, mr1bs_how = mechr1.blood_soaked_share(  # (MECHR2: Sand-Ingrained too; Wind Blades a round behind)
                 line_texts, main.name, r10rd_r, number(getattr(build, "blood_harvest", 0.0)), r10rd_u,
-                number(getattr(build, "wind_blades_inflicted", 0.0)))
+                number(getattr(build, "wind_blades_inflicted", 0.0)),
+                coat_kills(build, main, stats, found, line_texts))  # (MECHR4: Blood Reave / Sand and Death)
             if mr1bs_how:
                 r10rd_used = mr1bs_r * r10rd_u if r10rd_r <= 0 else r10rd_used * mr1bs_r / r10rd_r
                 r10rd_r, r10rd_how = mr1bs_r, f"{r10rd_how}; {mr1bs_how}"
@@ -9656,7 +9727,10 @@ class Assumptions:
         ring_mods, ring_notes = models.resist_rings_model(source_lines) if models.RESIST_ENTRY not in forbidden else ([], [])
         main_types = set(skill_types_of(build.ctx, name)) if main is not None else set()  # (SEARCH40: skill_types)
         hand_mods, hand_notes = models.guided_hand_model(inputs, source_lines, models.at_paid_share(build, stats), main,
-                                                         slam="Slam" in main_types)  # (R10 MODEL18: COST_CUT_READERS)
+                                                         slam="Slam" in main_types,  # (R10 MODEL18: COST_CUT_READERS)
+                                                         strike=bool(main and main.melee) and mechr1.is_strike(
+                                                             build.ctx, name, main_types),
+                                                         conditioned="HasUsageCondition" in main_types)  # (MECHR5, 1.0)
         texts = [e["text"] for e in source_lines]
         # (COV76, COVU4's hook) Sine Aequo's Stonefist line comes as three fragments: joined for the Mountain readers only
         mountain_texts = models.join_split_lines(texts)
@@ -11520,12 +11594,14 @@ class Assumptions:
         echo_mods, echo_notes = models.repeat_echo_model([e["text"] for e in source_lines], main_types, forbidden, main)
         hand_mods, hand_notes = hand_mods + echo_mods, hand_notes + echo_notes
         parry_stun = (recovery_mod.parry_stun_of(build) if any(s.name == "Parry" for s in found)
-                      else (0.0, ""))  # (MECH-C: Heavy Stun from parrying, MECHC30)
+                      or mechr1.SWORD_PARRY_KEY in (getattr(build, "parried_seconds", None) or ({}, ""))[0]
+                      else (0.0, ""))  # (MECH-C: Heavy Stun from parrying, MECHC30; MECHR4: the dual-sword Parry too)
         refute_stun = (recovery_mod.refutation_stun_of(build) if any(s.name == "Refutation" for s in found)
                        else (0.0, ""))  # (MECH-C: Heavy Stun from Refutation's blocks, MECHC30)
         parried_s = (getattr(build, "parried_seconds", None) or ({}, ""))[0]  # (R10 MECHAB1, 1.0.0 line 1713)
         parried_payoff = 0.0  # (MECH87: a PARRIED_SETS main skill's own extra part, weighed by the plan)
-        if main is not None and group and main.name in models.PARRIED_SETS and any(s.name in models.PARRY_SKILLS for s in found):
+        parry_src = models.parry_sourced(found, {"_parried_seconds": parried_s})  # (MECHR4: or Greentusk's Engage)
+        if main is not None and group and main.name in models.PARRIED_SETS and parry_src:
             parried_payoff = models.parried_payoff(main.name, build.call(
                 "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"])
         from builder.search import r10_gemr1  # (R10 GEMR1: Ancestral Advantage's Boost weighed by the plan)
@@ -11535,15 +11611,16 @@ class Assumptions:
         parry_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                         or natural_distance(main_types, name or ""))  # (MECH88: Counterstancing's projectile parries)
         parry_eats = bool(({name} | main_gems) & models.PARRY_CONSUMERS)
-        parry_keep = (models.parried_keep(build, name) if parry_eats and any(s.name in models.PARRY_SKILLS for s in found)
+        parry_keep = (models.parried_keep(build, name) if parry_eats and parry_src
                       else 0.0)  # (MECH89: Fangs of Frost's chance not to consume Parried)
         parry_mods, parry_notes = models.parry_model(found, {**stats, "_texts": texts, "_main_types": main_types,
                                                              "_parried_seconds": parried_s,
                                                              "_distance": parry_metres}, main, parry_eats,
                                                      parry_stun, refute_stun, parried_payoff, parry_keep)
         hand_mods, hand_notes = hand_mods + parry_mods, hand_notes + parry_notes
-        if main is not None and any(s.name == "Parry" for s in found):  # (COV78: the retaliation's sweep, an UNDERCOUNT)
-            sweep, sweep_notes = parry_retaliation(build, found, main, {**stats, "_texts": texts}, parry_eats,
+        if main is not None and models.parries_made(found, {"_parried_seconds": parried_s}):  # (COV78; MECHR4 swords)
+            sweep, sweep_notes = parry_retaliation(build, found, main, {**stats, "_texts": texts,
+                                                                        "_parried_seconds": parried_s}, parry_eats,
                                                    parry_stun, refute_stun, parried_payoff, parry_keep)
             hand_mods += [models.added_input("ParryRetaliation", sweep)] if sweep > 0 else []
             hand_notes += sweep_notes
@@ -12980,27 +13057,92 @@ class Assumptions:
                     mr1sv_st[mr1sv_name] = (mr1sv_uses, mr1sv_f, mr1sv_h)
             mr1sv_sand, mr1sv_blood, mr1sv_show = r10_models10.stance_entries(mr1sv_st)
             # (MECHR2: Blood-Soaked / Sand-Ingrained as the chance a use finds each coat, over every stance kind)
+            mr1sv_kills = coat_kills(build, main, stats, found, line_texts)  # (MECHR4: Blood Reave / Sand and Death)
             mr1sv_pb, mr1sv_ps, mr1sv_parts = mechr1.coat_chances(
                 line_texts, main.name, mr1sv_r, number(getattr(build, "blood_harvest", 0.0)), mr1sv_u,
-                number(getattr(build, "wind_blades_inflicted", 0.0)))
+                number(getattr(build, "wind_blades_inflicted", 0.0)), mr1sv_kills)
             mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (a use finds Blood-Soaked {mr1sv_pb:.0%}, Sand-Ingrained "
                           f"{mr1sv_ps:.0%})") if mr1sv_parts else ""
             mr1sv_window = mechr1.CHANNEL_WINDOW.get(main.name)  # (Cyclone: a 6 s window a channel, time shares)
             if mr1sv_window:  # (MECHR2, A67-347: a coat enhances one channel start's window: time shares, not per use)
                 mr1sv_pb, mr1sv_ps, mr1sv_parts = mechr1.channel_coat_shares(
                     line_texts, main.name, mr1sv_window, mr1sv_used, number(getattr(build, "blood_harvest", 0.0)),
-                    number(getattr(build, "wind_blades_inflicted", 0.0)))
+                    number(getattr(build, "wind_blades_inflicted", 0.0)), mr1sv_kills)
                 mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (Blood-Soaked starts enhance {mr1sv_pb:.0%} of the "
                               f"channel, Sand-Ingrained {mr1sv_ps:.0%})") if mr1sv_parts else ""
             mr1sv_both = mechr1.both_entries(mr1sv_st)  # (MECHR2 A67-341: Prowess enters Blood AND Sand at once)
             mr1sv_shares = mechr1.coat_shares(
                 mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window else
                 mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both), mr1sv_pb, mr1sv_ps)
+            # (MECHR4 row b: the main's Sand Disks a second, for Eroding Sands in conditions, a round behind)
+            build.sand_disks = (*mechr1.variant_disks(main.name, mr1sv_u, mr1sv_shares, by_time=bool(mr1sv_window)),
+                                main.name)
+            # (MECHR5 row 2: the Sand Stance entries the main spends, before coats; a channel spends every entry, LOW)
+            mr5sp_raw = mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both)
+            build.sand_spent = (mr1sv_sand if mr1sv_window else mr1sv_u * (mr5sp_raw["sand"] + mr5sp_raw["both"]),
+                                main.name)
             mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
                 "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window))
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
+        if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on():
+            # (MECHR4: Blade Plunge's Sand Disks from its Sand Stance uses, for Eroding Sands in conditions, a round
+            # behind; the share from the stance model's own reads, as the STANCE_VARIANTS block above)
+            from builder.preview import buried as mr4bp_buried
+
+            mr4bp_u = number(models.at_main_share(stats).get("Speed"))
+            mr4bp_enter = {n: mr4bp_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS}
+            mr4bp_r = r10_models10.readied_share(main.name, mr4bp_u, mr4bp_enter)[0]
+            mr4bp_st = {}
+            for mr4bp_name in r10_models10.STANCE_ENTERS:
+                mr4bp_uses, mr4bp_h = mr4bp_enter.get(mr4bp_name, (0.0, ""))
+                if mr4bp_uses > 0:
+                    mr4bp_st[mr4bp_name] = (mr4bp_uses, conditions_mod.charges_reaching(build, "Frenzy", mr4bp_name)[0],
+                                            mr4bp_h)
+            mr4bp_sand, mr4bp_blood, _ = r10_models10.stance_entries(mr4bp_st)
+            mr4bp_shares = mechr1.stance_shares(mr4bp_r, mr4bp_u, mr4bp_blood, mr4bp_sand,
+                                                both=mechr1.both_entries(mr4bp_st))
+            mr4bp_others = mr4bp_buried.blade_supply(build, main, stats, only={mr4bp_buried.EARTHREND, mr4bp_buried.RAIN},
+                                                     reach=mr4bp_buried.EXPLODE_REACH).rate  # (MECHR4: others' Blades)
+            build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"], mr4bp_others),
+                                main.name)
+            build.sand_spent = (mr4bp_u * (mr4bp_shares["sand"] + mr4bp_shares["both"]), main.name)  # (MECHR5 row 2)
+        if main is not None and rules10.on():
+            # (MECHR5 row 2, mechr1.SIDE_STANCE_DISKS' note: the Sand Stance entries left for an Eroding Sands skill
+            # beside the main, for conditions.break_others, a round behind; only with such a group)
+            mr5sl_groups = [g for g in build.groups() if g.get("enabled") is not False and g.get("index") != (group or {}).get("index")
+                            and any(x.get("name") == mechr1.ERODING_SANDS and x.get("enabled", True)
+                                    for x in g.get("gems") or [])
+                            and any(x.get("name") in mechr1.SIDE_STANCE_DISKS and x.get("enabled", True)
+                                    for x in g.get("gems") or [])]
+            mr5sl_spent = getattr(build, "sand_spent", None) or (0.0, None)
+            build.sand_spent = None
+            build.sand_left = None
+            if mr5sl_groups:
+                from builder.preview import buried as mr5sl_buried
+
+                mr5sl_st = {}
+                for mr5sl_name in r10_models10.STANCE_ENTERS:
+                    mr5sl_uses, mr5sl_h = mr5sl_buried._uses(build, main, stats, mr5sl_name)[:2]
+                    if mr5sl_uses > 0:
+                        mr5sl_st[mr5sl_name] = (mr5sl_uses, conditions_mod.charges_reaching(build, "Frenzy", mr5sl_name)[0],
+                                                mr5sl_h)
+                mr5sl_sand, _mr5sl_blood, mr5sl_how = r10_models10.stance_entries(mr5sl_st)
+                mr5sl_took = number(mr5sl_spent[0]) if mr5sl_spent[1] == main.name else 0.0
+                mr5sl_left, mr5sl_lhow = mechr1.sand_left(mr5sl_sand, mr5sl_took, main.name)
+                build.sand_left = (mr5sl_left, f"{mr5sl_lhow} ({mr5sl_how})")
+        if main is not None and group and main.name in mechr1.FRENZY_VARIANTS and rules10.on():
+            # (MECHR4: Sand Scour's Sand Disks set only on its uses that Consume a Frenzy Charge, mechr1.FRENZY_VARIANTS)
+            mr4fv_u = number(models.at_main_share(stats).get("Speed"))
+            mr4fv_f, mr4fv_fh = conditions_mod.charges_reaching(build, "Frenzy", main.name)
+            mr4fv_shares = mechr1.frenzy_shares(mr4fv_u, mr4fv_f)
+            mr4fv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            mr4fv_mods, mr4fv_notes = mechr1.stance_variant_model(
+                main.name, main.stat_set, mr4fv_sets, mr4fv_shares,
+                f"Frenzy Charges reaching it {mr4fv_f:.3f}/s ({mr4fv_fh or 'none'}) for its {mr4fv_u:.2f} uses/s: "
+                f"{mr4fv_shares['frenzy']:.0%} of its uses fire 3 Sand Disks")
+            hand_mods, hand_notes = hand_mods + mr4fv_mods, hand_notes + mr4fv_notes
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)
             spots = {x["name"]: n for n, x in enumerate(group.get("skills") or [], start=1)}
@@ -13624,8 +13766,12 @@ class Assumptions:
             plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s}, main.attack, True,
                                      parry_stun, refute_stun, models.parried_payoff(main.name, sets),
                                      models.parried_keep(build, main.name))  # (as parry_model's)
-            pa_mods, pa_notes = models.shock_set_model(main, main.stat_set, sets, plan.box,
-                                                       plan.how or "no Parry or Refutation in the build", forbidden,
+            pa_share, pa_how = plan.box, plan.how or "no Parry or Refutation in the build"
+            if main.name in mechr1.FRENZY_EXPLOSION:  # (MECHR3: Bloodied Blade explodes on a spent Frenzy Charge too)
+                pa_share, pa_how = mechr1.explosion_share(
+                    main.name, plan.box, conditions_mod.charges_reaching(build, "Frenzy", main.name)[0],
+                    number(models.at_main_share(with_main_share(build, stats, main), per_use=False).get("Speed")), pa_how)
+            pa_mods, pa_notes = models.shock_set_model(main, main.stat_set, sets, pa_share, pa_how, forbidden,
                                                        previous=self.mods)
             consume_gains.update(conditions_mod.consume_gain(build, main.name, plan.box, "of its hits Consume the Parried Debuff"))
             hand_mods, hand_notes = hand_mods + pa_mods, hand_notes + pa_notes
@@ -14674,7 +14820,9 @@ class Assumptions:
                                    if not s.get("disabled")], main.name, getattr(main, "group", None)) or {}
                 cw_scale = models.crit_weakness_scale(cw_row, bool(main.summon or main.minion))  # (MECH147, A65-16)
             cw_mods, cw_notes = models.critical_weakness_mods(
-                models.critical_weakness_stacks(texts, found, models.at_paid_share(build, stats),  # (R10 MODEL18)
+                models.critical_weakness_stacks(texts, found, {  # (R10 MODEL18; MECHR4: the dual-sword Parry's parries)
+                    **models.at_paid_share(build, stats),
+                    "_parried_seconds": (getattr(build, "parried_seconds", None) or ({}, ""))[0] or {}},
                                                 main, cw_metres, cries, malice, cw_hits, cw_side),
                 cw_scale)
             hand_mods, hand_notes = hand_mods + cw_mods, hand_notes + cw_notes
@@ -16742,7 +16890,8 @@ class Assumptions:
                     "_minion_regens": getattr(self.build, "minion_regens", {}),
                     models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None),
                     models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None),  # (MECHB87)
-                    models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None)})  # (MECHB106)
+                    models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None),  # (MECHB106)
+                    **minion_death_share(self.build, main)})  # (MECHR4: the main's uses at its share)
                 if rate <= 0:
                     used.append(f"{name} 0/s ({condition})")
                     continue
@@ -19351,7 +19500,8 @@ class Assumptions:
                 **build.call("stats", fields=models.MODEL_FIELDS), "_minion_lives": getattr(build, "minion_lives", {}),
                 "_minion_regens": getattr(build, "minion_regens", {}),
                 models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
-                models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None)})
+                models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),
+                **minion_death_share(build, reform_main)})  # (MECHR4: the main's uses at its share)
             rate = max(number(rate), 0.0)
             income.parts.append(f"Energy Shield Recharge starts when your Minions are Reformed: {rate:.3f}/s (each death "
                                 f"reforms once: {how}; random in time, MEDIUM)")
@@ -20549,7 +20699,8 @@ class Assumptions:
                     "_minion_regens": getattr(build, "minion_regens", {}),
                     models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
                     models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),  # (MECHB87)
-                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None)})  # (MECHB106)
+                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None),  # (MECHB106)
+                    **minion_death_share(build, main_skill)})  # (MECHR4: Sacrifice's uses at the main's share)
                 stats = {**stats, models.SACRIFICE_CORPSES_STAT: corpses}
             if models.SACRIFICE in present:
                 value = stats.get(models.SACRIFICE_CORPSES_STAT)
@@ -20581,7 +20732,8 @@ class Assumptions:
                 "_minion_regens": getattr(build, "minion_regens", {}),
                 models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
                 models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),  # (MECHB87)
-                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None)})  # (MECHB106)
+                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None),  # (MECHB106)
+                    **minion_death_share(build, revive_main)})  # (MECHR4: the main's uses at its share)
             out["revived"] = (rate, f"each of your Reviving minions Killed is Revived once its revival ends: {how}"
                               if rate > 0 else how)
         if has(recovery.RAGE_SHIFT):  # (MECHC21: Rage consumed on each shift back to Human form, conditions.rage_held)

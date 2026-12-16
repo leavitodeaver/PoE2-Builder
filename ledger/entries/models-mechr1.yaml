@@ -417,3 +417,254 @@
     test_ambush_model_counts_curtain_call_and_publishes_every_stealth_entry.
   sources: ["builder/search/mechr1.py (curtain_call_entries)", "builder/preview/stealth.py (ambush_model: _curtain_call, build.stealth_entries)", "builder/search/assumptions.py (before ambush_model)"]
   status: proposed
+
+- id: model-mechr3-consumer-explosions
+  title: "Engage / Gladiator's Prowess / Bloodied Blade (1.0): the Explosion only when a hit Consumes Parried (Bloodied Blade: or a use spends a Frenzy Charge)"
+  kind: model
+  model: parried_set
+  stats: []
+  skill: [Engage, "Gladiator's Prowess", Bloodied Blade]
+  confidence: MEDIUM
+  notes: >-
+    models.shock_set_model's PARRIED_SETS (GEM19's machinery): PoB's 1.0 overlay gives each an "Explosion" stat set
+    (act_str.lua: EngagePlayer, GladiatorsProwessPlayer, ChannelledBloodiedBladePlayer), scored as if every hit made one
+    when the search picks it (a possible OVERCOUNT). The texts: "Hitting [a Parried target / an enemy that has been
+    Parried] Consumes the Debuff to cause an explosion". DPS = the plain set + the Explosion set x the share of hits that
+    consume Parried (the parry plan of the build's Parry / Refutation; none: the Explosion set steered 10% under the plain
+    one). Bloodied Blade: "expending a Frenzy Charge to use this Skill causes the explosion from every target Hit", so its
+    share is 1 - (1 - Parried share)(1 - Frenzy Charges reaching it a second / its uses a second) (mechr1.explosion_share;
+    conditions.charges_reaching, a round behind). Not read: Gladiator's Prowess's "Sand Disks" set and Bloodied Blade's
+    "Ready Stance" set (scored alone they're left as PoB's), the Explosion's own Bleeding beyond PoB's set. Tests:
+    test_mechr1 test_consumer_explosions_count_only_on_a_parried_boss_or_a_spent_frenzy_charge.
+  sources: ["builder/search/models.py (PARRIED_SETS)", "builder/search/mechr1.py (explosion_share)", "builder/search/assumptions.py (the PARRIED_SETS block)"]
+  status: proposed
+
+- id: model-mechr4-parried-added-seconds
+  title: "\"Parried (Debuff) lasts for an additional +N second(s)\": added to Parried's 2 s base before the Duration modifiers"
+  kind: model
+  model: parry_plan
+  match: '^Parried(?: Debuff)? lasts for an additional \+?(\d+(?:\.\d+)?) seconds?$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    The 1.0 sources (overlay game-27404403): Sanctuary / Mortuary Sword implicits (SwordImplicitBaseParryDuration1/2),
+    the Legacy of Greentusk rune, the Master at Arms' Determination (statOrder 9900), Greentusk's own +(1-2)
+    (UniqueAdditionalParryDebuffDurationSeconds1, statOrder 4517). PoB reads neither form (vendor ModParser / ModCache: no
+    such line; CalcOffence 6319: ParryDebuffDuration = base x INC / MORE). mechr1.with_parried_added scales every
+    Parried seconds PoB gave (bridge.parriedDuration) by (2 + added) / 2, added to the base before the build's Duration
+    modifiers (MEDIUM: the game's usual order); models.raised_parried_base (Raise Shield's Parried) adds it too. Nothing
+    read it before (checked: git grep on builder / engine / ledger and every open lane tip, 16 Dec). Test: test_mechr1
+    test_parried_added_seconds_join_the_base_before_the_duration_modifiers.
+  sources: ["builder/search/mechr1.py (with_parried_added)", "builder/search/conditions.py (parried_seconds)", "builder/search/models.py (raised_parried_base)"]
+  status: proposed
+
+- id: model-mechr4-greentusk-engage-parried
+  title: "Greentusk (1.0): \"Engage applies Parried on Hit while in Off-hand\": Engage as a Parried source in the parry plan"
+  kind: model
+  model: parry_plan
+  match: '^Engage applies Parried on Hit while in Off-?hand$'
+  stats: []
+  skill: [Engage]
+  confidence: MEDIUM-LOW
+  notes: >-
+    GreentuskUnique's off-hand line (off_hand_unique_greentusk; EngagePlayer carries base_cannot_apply_parried in 1.0).
+    With Greentusk as the Weapon 2 item and Engage enabled, mechr1.greentusk_engage puts the Parried seconds, Engage's use
+    seconds and whether it is the main into build.parried_seconds (which every parry_plan caller passes), and
+    models.parry_plan gains an "Engage (Greentusk)" option beside Parry / Refutation (mechr1.greentusk_engage_option):
+    an Engage MAIN applies on a use that finds no Parried and consumes on the next, then the 1 s Consume immunity (KW
+    176): 1 / (1 + ceil(1 s / use time)) of its uses on a Parried boss; pressed beside a non-consuming main, pressed as
+    Parried runs out (box 1, the press time lost); beside a consuming main, press / consume / 1 s immunity. UNSETTLED:
+    the order of Consume and apply inside one hit (RE-CHECK at 1.0). Not read: Engage's own pressed hits / Explosion, two
+    Greentusks, Parry combined with it. Nothing read the line before (checked: git grep "applies Parried" / "Engage
+    applies" / "apply_parr" on builder / engine / ledger / every open lane tip, 16 Dec; real PoB POE2T30117: PoB doesn't
+    parse it). Tests: test_mechr1 test_greentusk_off_hand_engage_is_a_parried_source,
+    test_greentusk_engage_reads_the_off_hand_item_only.
+  sources: ["builder/search/mechr1.py (greentusk_engage, greentusk_engage_option)", "builder/search/models.py (parry_plan, parry_sourced)", "builder/search/conditions.py (parried_seconds)"]
+  status: proposed
+
+- id: model-mechr4-void-illusion-shade-seconds
+  title: "Void Illusion (1.0): its Shade stands its own seconds (Skill Effect Duration, Shade duration lines, \"Shade duration is infinite\")"
+  kind: model
+  model: void_illusion
+  match: '^Shade duration is infinite$'
+  stats: []
+  skill: [Void Illusion]
+  confidence: MEDIUM
+  notes: >-
+    models.void_illusion_model read every copy at the 2 s base. 1.0's copy is a Shade (KW 1108: Shade duration "affected
+    by modifiers to Skill Effect Duration"): mechr1.void_shade_seconds takes PoB's own duration for the copy skill (its
+    useRates row), x the build's "N% increased Shade duration" (stealth.shade_inputs), and "Shade duration is infinite"
+    (UniqueShadesDoNotExpire1) stands until destroyed; longer standing, more Shades destroyed by the boss's uses, more
+    explosions. The manager's row (Shade Life, Resilient Shades) REJECTED: 1.0's text "Shades created this way have 1
+    Life" (ActiveSkills void_illusion; VoidIllusionSpawnPlayer has no skill_shade_base_maximum_life), so increased / more
+    Shade Life leaves a few Life, which any damaging boss Hit takes (checked: Stats ids holding "shade" and their users,
+    16 Dec; poe2db not fetched: UNVERIFIED there). Test: test_mechr1 test_void_illusion_shade_stands_its_own_seconds.
+  sources: ["builder/search/mechr1.py (void_shade_seconds)", "builder/search/models.py (void_illusion_model copy=)", "builder/search/assumptions.py (void_illusion)"]
+  status: proposed
+
+- id: model-mechr4-dual-sword-parry
+  title: "1.0: two One Hand Swords grant Parry (CharacterMeleeSkills; PoB's overlay has no sword Parry skill): read as the buckler Parry in the parry plan"
+  kind: model
+  model: parry_plan
+  stats: []
+  skill: [Parry]
+  confidence: MEDIUM
+  notes: >-
+    Overlay game-27404403 Data/CharacterMeleeSkills.lua: One Hand Sword + One Hand Sword grant SkillGemParrySword
+    (ParrySwordPlayer, ActiveSkills parry_sword: the buckler Parry's stats in GrantedEffectStatSets, cast time 1000);
+    KW 473: Parry is granted by "dual wielded Swords". PoB's overlay has no such skill, so the parry plan read 0%
+    Parried for every dual-sword build (Gladiator's Prowess is DualWieldOnly with swords; Engage / Bloodied Blade too).
+    mechr1.sword_parry (Weapon 1 and Weapon 2 both One Hand Swords, build.equipped) puts its Parried seconds
+    (models.raised_parried_base) into build.parried_seconds; models.parry_plan reads it as "Parry" when no Parry skill
+    is in the build, with the build's Heavy Stun from parrying (recovery.parry_stun_of). Not read: its retaliation's
+    damage (no PoB skill to rate: an UNDERCOUNT), the dagger / two-hand sword Parry skills (in GrantedEffects, granted
+    by nothing in CharacterMeleeSkills: UNVERIFIED), the weapon-swap set. Checked unread: git grep ParrySword /
+    parry_sword / "dual wielded Swords" on builder / engine / ledger / every open lane tip, 16 Dec; real PoB POE2T30121.
+    Test: test_mechr1 test_two_one_hand_swords_grant_parry_to_the_parry_plan.
+  sources: ["builder/search/mechr1.py (sword_parry)", "builder/search/models.py (parry_plan, parry_sourced)", "builder/search/conditions.py (parried_seconds)"]
+  status: proposed
+
+- id: model-mechr4-cleaving-stance
+  title: "1.0 Cleaving Stance (\"Skills used from Supported Ready Stance have 25% increased Area of Effect\"): the main skill's uses from a supported skill's Ready Stance"
+  kind: model
+  model: cleaving_stance_mods
+  stats: [support_next_skill_used_from_readied_gains_area_of_effect_+%]
+  skill: [Cleaving Stance]
+  confidence: MEDIUM
+  notes: >-
+    Overlay game-27404403 sup_dex.lua SupportWideStancePlayer: constant 25, requireSkillTypes ReadiedStance /
+    EntersReadiedStance. PoB maps the stat to nothing (checked: grep of the overlay outside Data/Skills and of builder /
+    engine / ledger, 16 Dec), so it counted 0 (an UNDERCOUNT). Ready Stance (ReadiedStancePlayer) is hidden and entered
+    by holding a skill typed EntersReadiedStance, so the support sits on Bloodied Blade, Sand Scour or Gladiator's
+    Prowess. Share = r10_models10.readied_share's r x (supported entries / all entries a second; the main's own uses
+    are its entries when it enters the stance itself); "N% increased Area of Effect" on the main at N x share.
+    Blood-Soaked / Sand-Ingrained uses (mechr1.blood_soaked_share) are not from a supported stance and are not read.
+    The Readied tree lines, Saw Blade's implicit (READIED_PLAIN area) and Elysium's "Gain Sand-Ingrained after using a
+    Skill from Ready Stance" (mechr1.SAND_AFTER_READY) were already read: not changed. Test: test_mechr1
+    test_cleaving_stance_reads_the_main_uses_from_a_supported_stance.
+  sources: ["builder/search/mechr1.py (cleaving_supported, cleaving_stance_mods)", "builder/search/assumptions.py (Readied block)"]
+  status: proposed
+
+- id: model-mechr4-eroding-sands
+  title: "1.0 Eroding Sands (\"Hits from Sand Disks created by Supported Skills Break N Armour\"): a Break per Sand Disk hit at the supported skill's own disks a second"
+  kind: model
+  model: eroding_break
+  stats: [support_sand_disk_break_X_armour_on_hit]
+  skill: [Eroding Sands, Sand Scour, Gladiator's Prowess, Sword Slash, Perforate, Cyclone, Arctic Cyclone]
+  confidence: LOW
+  notes: >-
+    Overlay game-27404403 sup_str.lua SupportErodingSandsPlayer (requireSkillTypes CreatesSandDisk), by gem level (1 at
+    1, 279 at 15, 820 at 20). PoB maps the stat to nothing (checked: grep of the overlay outside Data/Skills and of
+    builder / engine / ledger, 16 Dec), so it broke nothing (an UNDERCOUNT). Disks a second from the build's own rates:
+    Sand Scour / Gladiator's Prowess 3 a use that Consumes a Frenzy Charge (their 1.0 texts; conditions.charges_reaching;
+    main or beside it, break_others' frenzy=), the Sand Stance variant sets 1 a Sand (or Blood-and-Sand) use (Sword
+    Slash, Perforate), Cyclone / Arctic Cyclone one every 0.333 s of their Sand-Enhanced time (the stance model's shares,
+    build.sand_disks, a round behind). ONE hit a disk on the boss (LOW; a disk hits every 0.15 s for 0.4-1.4 s: up to
+    3-9, how many land UNVERIFIED, named). (MECHR4 row 5) Sandblast: its disk on you hits every 0.15 s while up, up =
+    min(1, its uses x 10 s) (LOW: you at the boss); Blade Plunge: a disk at each of its 3 Buried Blades a Sand Stance use
+    (the stance model's share, a round behind) plus (MECHR4, manager 11:09) a disk at each other maker's Buried Blade
+    near the boss (buried.blade_supply Earthrend / Rain of Steel, 1.7 m). (MECHR5 row 2) A Sword Slash / Perforate /
+    Blade Plunge group with Eroding Sands BESIDE the main: KeywordPopups 698 "Using a Skill normally breaks you out of
+    Ready Stance", so each Sand Stance entry goes to the next skill used: the main's own Sand uses (its stance shares,
+    before coats; a channelled main spends all, LOW) first, the entries left to the side skill used next on purpose
+    (min(its uses, left); mechr1.sand_left / side_stance_disks, build.sand_left a round behind, break_others
+    sand_left=). Not read beside the main: Cyclone / Arctic Cyclone (a time window), Blade Plunge's disks at other
+    makers' Blades, the side skill's Sand-Ingrained uses (UNDERCOUNTS, named). (MECHR5 row 3) Sand of the Dunes: NO
+    support through this type: its 1.0 ActiveSkillTypes (triggered_sand_disk: Attack, Hit, Area, Triggered,
+    Triggerable, InbuiltTrigger, Duration, Sustained) lack CreatesSandDisk, which Eroding Sands and Sandstorm require,
+    and no GrantedEffect adds it (checked: tables ActiveSkills / ActiveSkillType / GrantedEffects of 27404403,
+    AddedActiveSkillTypes 0 rows with type 291; overlay addSkillTypes grep 0; poe2db Eroding_Sands "Supported Gem /10"
+    lists Blade Plunge, the Sword Slashes, Sand Scour, Prowess, Cyclone, Arctic Cyclone, Perforate, Sandblast; poe2db
+    Sand_of_the_Dunes types the same as the table, 16 Dec). buried.disk_supply's "Sand Scour 3 disks a use from Sand Stance" (poe2db 8 Dec) differs from
+    the 1.0 text (a Frenzy Charge): both written; buried.py not changed (FOR its owner). Real PoB POE2T30123 / 30124
+    (scratch/mechr4/work p5.py / p6.py): the stat reaches the supported Sand Scour's supportStats and the Break reader
+    (1.09 disks/s at a probe-forced 1 Frenzy/s), but PoB gives it at the support's own level 1 (Tier 1, one gem level):
+    1 Armour a hit. Whether the game scales it with the supported skill's level (820 at 20, as installGrantedLevel does
+    for support-granted skills) is UNVERIFIED: read as PoB gives it; a possible large UNDERCOUNT (RESEARCH; Shattering
+    Parry's apply_X_armour_break_to_targets_when_applying_parry_with_supported_skills is the same case). Test:
+    test_mechr1 test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks,
+    test_sand_stance_skill_with_eroding_sands_beside_the_main_gets_the_entries_left.
+  sources: ["builder/search/mechr1.py (frenzy_disks, variant_disks, eroding_break)", "builder/search/conditions.py (BREAK_STATS, _armour_break_source, break_others, the main's _sand_disks)", "builder/search/assumptions.py (build.sand_disks)"]
+  status: proposed
+
+- id: model-mechr4-sand-scour-frenzy-disks
+  title: "1.0 Sand Scour's Sand Disks come from a use that Consumes a Frenzy Charge (one headline: buried.disk_supply; Sand Scour as the main skill split by that share)"
+  kind: model
+  model: stance_variant_model
+  stats: [sand_disk_base_number_of_disks_to_create, is_sand_disk_stat_set]
+  skill: [Sand Scour, Gladiator's Prowess]
+  confidence: LOW
+  notes: >-
+    Settled on the 1.0 data (game 27404403 ActiveSkills channelled_sand_scour "Consumes a Frenzy Charge if possible to
+    additionally fire Sand Disks"; gladiators_prowess the same on use): disks on a Frenzy use, in or out of Sand Stance.
+    buried.disk_supply read poe2db's "3 a use from Sand Stance" (counted Heavy-Stun-only entries, which fire none, and
+    halved the Frenzy uses); it now reads mechr1.frenzy_disks (no scoring reader read disk_supply: checked git grep,
+    16 Dec). Sand Scour as the main: PoB scored one set (Strike or Sand Disks) on every use; now the Strike plus, on the
+    Frenzy share min(1, Frenzy reaching it / its uses), its Sand Disks set x3 (PoB's set is one disk's hit; the overlay
+    maps no disk count), one hit a disk (LOW). Tests: test_mechr1 test_buried_disk_supply_reads_sand_scours_disks_from_its_frenzy_uses,
+    test_sand_scour_main_adds_its_three_disks_on_frenzy_uses_only; test_newd1.
+  sources: ["builder/preview/buried.py (disk_supply)", "builder/search/mechr1.py (FRENZY_VARIANTS, ADD_COUNT, frenzy_shares)", "builder/search/assumptions.py (Sand Scour block)"]
+  status: proposed
+
+- id: model-mechr4-parry-gates-swords
+  title: "The dual-sword Parry (and Greentusk's Engage as a Parried source) in every Parry gate: the Stun-bar plan, Critical Weakness per parry, Retaliate's buildup, the retaliation sweep"
+  kind: model
+  model: parries_made
+  stats: []
+  skill: [Parry]
+  confidence: MEDIUM
+  notes: >-
+    models.parries_made (a parry event: Parry, Refutation, mechr1.SWORD_PARRY_KEY) and parry_sourced (a Parried source,
+    with Greentusk's Engage). stun_bar_plan gates on parry_sourced with the build's Parried seconds (a round behind) and
+    reads the sword Parry's Heavy Stun; critical_weakness_stacks' "Parrying applies N Stacks" and support10's
+    Retaliate buildup on parries_made (support10's stats carry the Parried seconds only where its caller passes them:
+    UNVERIFIED on the ledger SHARES path, the Parry gem as before there). Not widened (no shield with two swords):
+    models' Raise Shield Parried line. The dual-sword Parry's retaliation sweep (UNDER): ParrySwordPlayer (1.0
+    GrantedEffectStatSetsPerLevel 604: 40% at 1 .. 264% at 40) from PoB's Sword Slash average hit x the multipliers'
+    ratio at Sword Slash's level (mechr1.sword_parry_hit, LOW: the level a character-granted Parry has is UNVERIFIED),
+    once a successful parry. Tests: test_mechr1 test_dual_sword_parry_and_greentusk_reach_every_parry_gate,
+    test_dual_sword_parry_sweep_scales_sword_slashs_hit_by_their_multipliers.
+  sources: ["builder/search/models.py (parries_made)", "builder/search/assumptions.py (stun_bar_plan, parry_retaliation)", "builder/search/support10.py", "builder/search/mechr1.py (sword_parry_hit)"]
+  status: proposed
+
+- id: model-mechr4-coat-kills
+  title: "1.0 Blood Reave / Sand and Death: Blood-Soaked / Sand-Ingrained from killing Bleeding / Blinded adds, at the build's own kills"
+  kind: model
+  model: coat_kill_gains
+  stats: [apply_coated_in_blood_on_killing_a_bleeding_enemy, apply_coated_in_sand_on_killing_a_blinded_enemy, cannot_cause_bleeding, cannot_inflict_blind]
+  skill: [Blood Reave, Sand and Death]
+  confidence: LOW
+  notes: >-
+    Was 0 "no kills on the lone boss" (an UNDERCOUNT where adds die; the manager 16 Dec 11:09, from GEMR5). Kills a
+    second = packs.kill_stats' KILLS_STAT (the boss preset's killable adds; a lone boss 0, said; a mapping request's
+    packs at the build's own clear). The supported skill can't Bleed / Blind itself, so another source must: another
+    enabled skill that always does (Perforate, Rake, Rapid Assault, Guillotine; Sand Scour, Black Powder Blitz:
+    checked the 1.0 overlay act_*.lua constant stats at 100, 16 Dec) or a build line that Bleeds / Blinds on Hit
+    (partial-chance skills not read: an UNDERCOUNT); none: 0. Coats a second = min(kills, the supported skill's uses)
+    (it taken as the killer, LOW), fed to coat_chances / channel_coat_shares / blood_soaked_share beside their other
+    sources. Test: test_mechr1 test_blood_reave_and_sand_and_death_coats_come_from_killing_affected_adds.
+  sources: ["builder/search/mechr1.py (coat_kill_gains, coat_chances kills=)", "builder/search/assumptions.py (coat_kills)"]
+  status: proposed
+
+- id: model-mechr5-ashcaller-fire-infusion-boost
+  title: "Ashcaller: \"The next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\", at the build's own Fire Infusion gains"
+  kind: model
+  model: ashcaller_share
+  stats: [next_X_fire_spells_are_ancestrally_boosted_after_gaining_a_fire_infusion]
+  skill: [Ashcaller]
+  confidence: LOW
+  notes: >-
+    Nothing read it (checked: git grep "Fire Infusion are" / "after gaining a Fire Infusion" / the stat id over builder,
+    engine, ledger and every open lane tip, 16 Dec; r10_models10.BOOST_UNREAD's "Your next N Fire Spells" wording
+    matches no 1.0 line; the 1.0 overlay's Uniques have no Ashcaller, so PoB doesn't read it either). Its only source in
+    game 27404403 Mods / PassiveSkills / GrantedEffectStatSets is UniqueBoostXFireSpellsOnCollectingFireInfusion1
+    (scan). Boosted share of the main Fire Spell's casts = min(1, N x Fire Infusions gained a second / casts a second)
+    (Conditions._infusion_supply's Fire gains, build.fire_infusion_boost, a round behind; none: 0), fed to
+    r10_models10.boost_support_shares, so the 1.0 Boost's 30% more / 25% area (KeywordPopups 172) and the Boosted lines
+    read it once with the supports' shares. LOW: gains taken as evenly spread (a gain before the N casts restarts the
+    count); Verisium "Any" Infusions not counted (the lower reading, UNVERIFIED). Not read (named): "Ancestral Boost has
+    (15-25)% increased effect on your skills per summoned Spirit of Ngamahu" (an UNDERCOUNT with Spirits up). Test:
+    test_mechr1 test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained.
+  sources: ["builder/search/r10_models10.py (ASHCALLER_BOOST, ashcaller_share, boost_support_shares)", "builder/search/conditions.py (evidence: build.fire_infusion_boost)"]
+  status: proposed

@@ -522,7 +522,7 @@ def surprise_on_break(texts: list[str], stats: dict, hit: dict | None, name: str
 #   non-Readied use: min(1, 2r) (READING, MEDIUM-LOW; if an "as if Blood Stance" use counts as a Ready Stance use again,
 #   it chains to 1 once r > 0: a row). (MECHR2, AUDIT97 NIT A67-335) A soak gained while Blood Harvest already keeps you
 #   Blood-Soaked adds nothing: r x (1 - h) of the uses gain one that counts;
-# - the Blood Coating support's "on killing a Bleeding target" (SupportBloodCoatingPlayer): no kills on the lone boss: 0.
+# - the Blood Coating support's "on killing a Bleeding target" (SupportBloodCoatingPlayer): coat_kill_gains (MECHR4: the adds killed a second, a lone boss 0).
 # Not read: "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you"
 # (UniqueBloodLossAppliesToBloodiedSkillsDamage1: needs the player's own Blood Loss; named).
 BLOOD_SOAKED_SKILLS = frozenset({"Cyclone", "Arctic Cyclone", "Blade Plunge", "Perforate", "Worldcutter", "Sword Slash"})
@@ -544,7 +544,7 @@ BLOOD_SOAKED_ENTRY = "model-mechr1-blood-soaked"
 # - "Gain Sand-Ingrained after inflicting a total of 50 Wind Blades" (UniqueSandIngrainedAfterApplyingWindBlades1): the
 #   main's Wind Blades a second (wind_blade_model's hits x blades a hit: the support's and the Unique +1; Slicing Winds'
 #   and Sand Disks' blades not counted, an undercount) / 50 (READING: a blade inflicted at the cap of 10 counts);
-# - the Sand Coating support's "on killing a Blinded enemy" (SupportSandCoatedPlayer): no kills on the lone boss: 0.
+# - the Sand Coating support's "on killing a Blinded enemy" (SupportSandCoatedPlayer): coat_kill_gains (MECHR4).
 # Consumers: the same skills as Blood-Soaked's (each 1.0 text gives a Sand Stance effect beside the Blood one).
 # (MECHR2) Both coats are read as a CHANCE a use finds one: a coat is consumed by the next consumer use not already in
 # that stance, which includes a plain Ready Stance use (the popup says "not in Blood / Sand Stance"; Ready Stance isn't),
@@ -559,9 +559,10 @@ SAND_WIND = re.compile(r"^Gain Sand-Ingrained after inflicting a total of (\d+) 
 
 
 def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0, uses: float = 0.0,
-                 blades: float = 0.0) -> tuple[float, float, list[str]]:
+                 blades: float = 0.0, kills: tuple = (0.0, 0.0, ())) -> tuple[float, float, list[str]]:
     """(pb, ps, parts): the chance a use of the main skill finds Blood-Soaked / Sand-Ingrained (see above); `uses` its
-    uses a second, `blades` the Wind Blades it inflicts a second."""
+    uses a second, `blades` the Wind Blades it inflicts a second; `kills` (MECHR4) coat_kill_gains' (Blood gains a
+    second, Sand gains a second, parts) from killing Bleeding / Blinded adds."""
     r = min(max(float(r or 0.0), 0.0), 1.0)
     if not rules10.on() or main_name not in BLOOD_SOAKED_SKILLS:
         return 0.0, 0.0, []
@@ -580,6 +581,10 @@ def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: flo
             parts.append(f"Blood-Soaked after each Readied use ({r:.0%} of uses" + (
                 f", {(1 - h) * r:.0%} outside Blood Harvest" if h > 0 else "") + ")")
     u = max(float(uses or 0.0), 0.0)
+    kb, ks, kparts = (tuple(kills or ()) + (0.0, 0.0, ()))[:3]
+    parts.extend(kparts or ())
+    if pb < 1.0 and float(kb or 0.0) > 0 and u > 0:  # (MECHR4: Blood Reave's coats from Bleeding adds' kills)
+        pb = pb + (1 - pb) * min(1.0, float(kb) / u)
     if any(SAND_ALWAYS.match(t) for t in texts):
         ps = 1.0
         parts.append("You are Sand-Ingrained: every use")
@@ -594,6 +599,7 @@ def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: flo
             gain += got
             parts.append(f"Sand-Ingrained every {need:g} Wind Blades ({float(blades or 0.0):.2f} a second: "
                          f"{got:.3f}/s" + ("; no Wind Blades source: 0" if got <= 0 else "") + ")")
+        gain += max(float(ks or 0.0), 0.0)  # (MECHR4: Sand and Death's coats from Blinded adds' kills)
         ps = min(1.0, gain / u) if u > 0 else 0.0
     return pb, ps, parts
 
@@ -606,7 +612,7 @@ def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: flo
 # r10_models10.readied_share's), Blood's outside Blood Harvest; Wind Blades: blades / 50 a second. Before, "You are
 # Blood-Soaked" made the whole channel enhanced with no restart, the long-channel overcount the window fixed.
 def channel_coat_shares(texts: list[str], main_name: str | None, window: float, used: float, harvest: float = 0.0,
-                        blades: float = 0.0) -> tuple[float, float, list[str]]:
+                        blades: float = 0.0, kills: tuple = (0.0, 0.0, ())) -> tuple[float, float, list[str]]:
     """(blood, sand, parts): the shares of a channelled main skill's time a Blood-Soaked / Sand-Ingrained start
     enhances (see above)."""
     if not rules10.on() or main_name not in BLOOD_SOAKED_SKILLS or window <= 0:
@@ -624,6 +630,10 @@ def channel_coat_shares(texts: list[str], main_name: str | None, window: float, 
         if any(SOAKED_AFTER_READY.match(t) for t in texts):
             tb = min(1.0, h + window * used * (1 - h))
             parts.append(f"Blood-Soaked after each Ready Stance use ({used:.3f}/s, {window:g} s each)")
+    kb, ks, kparts = (tuple(kills or ()) + (0.0, 0.0, ()))[:3]  # (MECHR4: coats from killing Bleeding / Blinded adds)
+    parts.extend(kparts or ())
+    if tb < 1.0 and float(kb or 0.0) > 0:
+        tb = min(1.0, tb + window * float(kb) * (1 - tb))
     if any(SAND_ALWAYS.match(t) for t in texts):
         ts = 1.0
         parts.append(f"You are Sand-Ingrained: restart the channel every {window:g} s")
@@ -635,6 +645,7 @@ def channel_coat_shares(texts: list[str], main_name: str | None, window: float, 
         if need > 0:
             starts += max(float(blades or 0.0), 0.0) / need
             parts.append(f"Sand-Ingrained every {need:g} Wind Blades ({float(blades or 0.0):.2f} a second)")
+        starts += max(float(ks or 0.0), 0.0)
         ts = min(1.0, window * starts)
     return tb, ts, parts
 
@@ -665,12 +676,13 @@ def coat_shares(shares: dict[str, float], pb: float, ps: float) -> dict[str, flo
 
 
 def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0,
-                       uses: float = 0.0, blades: float = 0.0) -> tuple[float, float, str]:
+                       uses: float = 0.0, blades: float = 0.0, kills: tuple = (0.0, 0.0, ())
+                       ) -> tuple[float, float, str]:
     """(r', chained r', how): the main skill's share of uses counting as from Ready Stance with Blood-Soaked and (MECHR2)
     Sand-Ingrained (coat_chances: r' = 1 - (1 - r)(1 - pb)(1 - ps)); r' == r with no source or a main that doesn't
     consume them. `chained` (a row): an 'as if' use granting the after-Ready coats again: 1 once r' > 0."""
     r = min(max(float(r or 0.0), 0.0), 1.0)
-    pb, ps, parts = coat_chances(texts, main_name, r, harvest, uses, blades)
+    pb, ps, parts = coat_chances(texts, main_name, r, harvest, uses, blades, kills)
     if not parts:
         return r, r, ""
     out = 1 - (1 - r) * (1 - pb) * (1 - ps)
@@ -750,7 +762,27 @@ STANCE_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
     "Arctic Cyclone": {"blood": (None, ("Blood-Enhanced",)), "sand": (None, ("Sand-Enhanced",))},
     "Worldcutter": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
 }
-STANCE_BASE = {"Sword Slash": "Strike", "Perforate": "Strikes", "Haemorrhage": "Normal Strikes", "Charged Slash": "Base",
+# (MECHR4, the manager 16 Dec 10:51; a possible OVER / UNDER before) Sand Scour as the main skill: PoB scores ONE of its
+# two sets ("Strike" or "Sand Disks") on every use, but its disks come only from a use that Consumes a Frenzy Charge (1.0
+# ActiveSkills channelled_sand_scour: "Consumes a Frenzy Charge if possible to additionally fire Sand Disks"; its Sand
+# Disks set: sand_disk_base_number_of_disks_to_create 3, a hit every 0.15 s for 1.4 s). Here each use is the Strike, and
+# a Frenzy use adds the Sand Disks set x3 (PoB's set is one disk's hit: nothing in the overlay maps the disk count,
+# checked grep outside Data/Skills, 16 Dec), at f = min(1, Frenzy Charges reaching it / its uses) (frenzy_shares); one
+# hit a disk on the boss (LOW, as Eroding Sands' reading). No Frenzy source: every use the Strike alone.
+FRENZY_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
+    "Sand Scour": {"frenzy": (None, ("Sand Disks",))},
+}
+ADD_COUNT = {"Sand Scour": {"Sand Disks": 3.0}}  # (sets a use adds more than once: the disks a Frenzy use fires)
+
+
+def frenzy_shares(uses: float, frenzy: float) -> dict[str, float]:
+    """{'plain', 'frenzy'}: the share of a FRENZY_VARIANTS main's uses that Consume a Frenzy Charge."""
+    u = max(float(uses or 0.0), 0.0)
+    f = min(1.0, max(float(frenzy or 0.0), 0.0) / u) if u > 0 else 0.0
+    return {"plain": 1.0 - f, "frenzy": f}
+
+
+STANCE_BASE = {"Sand Scour": "Strike", "Sword Slash": "Strike", "Perforate": "Strikes", "Haemorrhage": "Normal Strikes", "Charged Slash": "Base",
                "Cyclone": "Cyclone", "Arctic Cyclone": "Arctic Cyclone", "Worldcutter": "Strike"}
 STANCE_VARIANT_ENTRY = "model-mechr1-stance-variants"
 
@@ -858,7 +890,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     MORE for the hits, an added input for a rise in its ailments, against the scored set."""
     from builder.search.models import added_input
 
-    variants = STANCE_VARIANTS.get(main or "")
+    variants = STANCE_VARIANTS.get(main or "") or FRENZY_VARIANTS.get(main or "")
     if not rules10.on() or not variants:
         return [], []
     rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, use time)
@@ -881,7 +913,8 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
             continue
         use, adds, delta = _kind_sets(variants, kind, plain, rows)
         every = ADD_EVERY.get(main or "", {})  # (A67-345: an added set at its own spawn rate, per use of `use`)
-        k = {a: (rows[use][2] / every[a] if a in every else 1.0) for a in adds}
+        k = {a: (rows[use][2] / every[a] if a in every else 1.0) * ADD_COUNT.get(main or "", {}).get(a, 1.0)
+             for a in adds}
         h = rows[use][0] + sum(k[a] * rows[a][0] for a in adds) + sum(rows[d][0] - rows[plain][0] for d in delta)
         a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
@@ -917,7 +950,8 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         return [], []
     total, s_total = avg_hit + avg_ail, s_hit + s_ail
     return mods, [{
-        "label": f"{main}: its uses by stance (Ready / Blood / Sand sets)*",
+        "label": (f"{main}: its uses that Consume a Frenzy Charge fire Sand Disks*" if main in FRENZY_VARIANTS
+                  else f"{main}: its uses by stance (Ready / Blood / Sand sets)*"),
         "value": f"x{total / s_total:.3f} total (hits x{avg_hit / s_hit:.3f})" if s_total > 0 else "-",
         "confidence": "LOW", "entry": STANCE_VARIANT_ENTRY,
         "basis": (f"{'; '.join(parts)}" + (" (shares of the channel's time)" if by_time else "")
@@ -964,3 +998,571 @@ def curtain_call_entries(texts: list[str], activations: list[tuple[float, str]],
                      + "; ".join(h for _, h in activations if h) + ")"
                      + (f", capped by its {CURTAIN_CALL_COOLDOWN:g} s cooldown, which doesn't recover in Stealth: "
                         f"{entries:.3f}/s" if entries < rate else ""))
+
+
+# --- The 1.0 Parried consumers' Explosion sets (MECHR3; models.PARRIED_SETS' note) -------------------------------------
+# Bloodied Blade's Explosion also comes on every hit of a use that spends a Frenzy Charge (its 1.0 text; the skill is
+# SkillConsumesFrenzyChargesOnUse, so a use spends one whenever one is there: the share of its uses that find one = the
+# Frenzy Charges reaching it a second (conditions.charges_reaching, the charge model's, a round behind) over its uses a
+# second, capped at 1). Either route makes the explosion: 1 - (1 - Parried share)(1 - that share). No Frenzy source: the
+# Parried share alone; no Parry either: 0 (the plain set, shock_set_model's steer). MEDIUM.
+FRENZY_EXPLOSION = frozenset({"Bloodied Blade"})
+
+
+def explosion_share(name: str | None, parried: float, frenzy: float, uses: float, how: str = "") -> tuple[float, str]:
+    """(the share of `name`'s hits that make its Explosion, how): `parried` the parry plan's share, `frenzy` Frenzy
+    Charges reaching it a second, `uses` its uses a second."""
+    p = min(max(float(parried or 0.0), 0.0), 1.0)
+    if name not in FRENZY_EXPLOSION or not rules10.on() or uses <= 0 or frenzy <= 0:
+        return p, how
+    f = min(1.0, max(frenzy, 0.0) / uses)
+    share = 1 - (1 - p) * (1 - f)
+    return share, (f"{how}; or a spent Frenzy Charge: {frenzy:.3f} reach it a second over its {uses:.2f} uses, "
+                   f"{f:.0%} of uses explode on every hit (its text): {share:.1%} in all")
+
+
+# --- "Parried (Debuff) lasts for an additional +N second(s)" (MECHR4; an UNDERCOUNT before: nothing read it) ----------
+# The 1.0 sources (overlay game-27404403): the Sanctuary / Mortuary Sword implicits (SwordImplicitBaseParryDuration1/2,
+# Bases/sword.lua), the Legacy of Greentusk rune (ModRunes), the Master at Arms' Determination mastery, all statOrder
+# 9900 "Parried Debuff lasts for an additional +1 second"; Greentusk's own UniqueAdditionalParryDebuffDurationSeconds1
+# (statOrder 4517, "Parried lasts for an additional +(1-2) second"). PoB reads neither form (checked: vendor ModParser /
+# ModCache hold no "Parried ... lasts for an additional"; its ParryDebuffDuration is skillData.parryDebuffDuration x
+# calcLib.mod, INC / MORE only, CalcOffence 6319), and nothing in builder / engine / the ledger / the open lane tips
+# did (checked: git grep "lasts for an additional" / "Parried Debuff lasts" on every tip, 16 Dec; models' Raise Shield
+# note named it unread). Read as added to the base before the build's increased / more Duration (the game's usual
+# order, MEDIUM): each Parried seconds PoB gave (bridge.parriedDuration, base x modifiers) x (base + added) / base,
+# with models.PARRIED_SECONDS (2 s, ParryPlayer's base_parry_duration_ms; Refutation's parry_duration_ms_+ is 0) as base.
+PARRIED_ADDED = re.compile(r"^Parried(?: Debuff)? lasts for an additional \+?(\d+(?:\.\d+)?) seconds?$", re.I)
+
+
+def parried_added_seconds(texts) -> float:
+    """The build's "Parried (Debuff) lasts for an additional +N second(s)" lines summed (see above)."""
+    return sum(float(m.group(1)) for t in texts or () if (m := PARRIED_ADDED.match(str(t or "").strip())))
+
+
+def with_parried_added(got: tuple[dict, str], texts, names=("Parry", "Refutation")) -> tuple[dict, str]:
+    """mecha2.parried_seconds' ({skill: Parried seconds}, how) with the added seconds (see above); `names` without a
+    PoB value get the base + the added seconds."""
+    from builder.search.models import PARRIED_SECONDS, number
+
+    add = parried_added_seconds(texts)
+    seconds, how = got if isinstance(got, tuple) and len(got) == 2 else ({}, "")
+    if add <= 0:
+        return dict(seconds or {}), how
+    scale = (PARRIED_SECONDS + add) / PARRIED_SECONDS
+    out = {k: number(v) * scale if number(v) > 0 else PARRIED_SECONDS + add for k, v in (seconds or {}).items()}
+    for name in names:
+        out.setdefault(name, PARRIED_SECONDS + add)
+    return out, ((how + "; " if how else "") + f"+{add:g} s added to the {PARRIED_SECONDS:g} s base before the Duration "
+                 f"modifiers (\"Parried lasts for an additional\" lines, MEDIUM): x{scale:.2f}")
+
+
+# --- Greentusk in the off hand: "Engage applies Parried on Hit while in Off-hand" (MECHR4; an UNDERCOUNT before) -------
+# Greentusk's first line (GreentuskUnique, off_hand_unique_greentusk; Engage carries base_cannot_apply_parried in 1.0,
+# EngagePlayer's set, and the line lifts it). Nothing read it (checked: git grep "applies Parried" / "Engage applies" /
+# "apply_parr" on builder, engine, the ledger and every open lane tip, 16 Dec; real PoB, MECHR3's screen POE2T30117: PoB
+# doesn't parse the line and nothing moved). With Greentusk as the Weapon 2 item and Engage in the build, Engage is a
+# Parried source beside Parry / Refutation: models.parry_plan's "Engage (Greentusk)" option, fed through the Parried
+# seconds dict every parry_plan caller already passes (build.parried_seconds, a round behind like the rest):
+#   GREENTUSK_ENGAGE_KEY: the seconds Engage's Parried lasts (Parried's 2 s base + the added seconds, x the build's
+#     "increased Parried Debuff Duration": models.raised_parried_base's reading; PoB gives no value for Engage);
+#   GREENTUSK_ENGAGE_USE: Engage's seconds a use (1 / PoB's Speed for the main, its useRates speed when pressed);
+#   GREENTUSK_ENGAGE_MAIN: 1 when Engage is the main skill.
+# How it plays (MEDIUM-LOW; the order of Consume and apply inside one hit is UNSETTLED): Engage itself consumes Parried
+# (consume_parry_debuff_on_hit_to_gain_X_frenzy_charges), and a Consume leaves the boss immune to Parried for 1 s (KW 176
+# Consume). So an Engage MAIN alternates: a use on an unParried boss applies it, the next use consumes it (Explosion,
+# Frenzy Charge, the 50% more), the uses inside the 1 s immunity do neither: 1 / (1 + m) of its uses consume, m =
+# ceil(1 s / its use time) (0 if Parried runs out before the next use). Another main skill: Engage pressed each time
+# Parried runs out (a play strategy; the press's time is lost to the main skill): a non-consuming main attacks a Parried
+# boss all the time; a consuming main eats it on its next hit, then the 1 s immunity passes before the next press.
+# Not read (named): Engage's own hits / Explosion as a pressed side skill, two Greentusks, and Parry beside it (the plan
+# takes the best one source). 1.0 only (the item is 1.0's).
+GREENTUSK_ENGAGE = re.compile(r"^Engage applies Parried on Hit while in Off-?hand$", re.I)
+GREENTUSK_ENGAGE_KEY = "Engage (Greentusk)"
+GREENTUSK_ENGAGE_USE = "Engage (Greentusk) use"
+GREENTUSK_ENGAGE_MAIN = "Engage (Greentusk) main"
+PARRIED_IMMUNE_S = 1.0  # KW 176 Consume: "Consuming a Debuff on an enemy causes the enemy to be immune to that Debuff for 1 second"
+
+
+def greentusk_engage(build, main_name: str | None, texts) -> tuple[dict, str]:
+    """({GREENTUSK_ENGAGE_KEY: seconds, GREENTUSK_ENGAGE_USE: seconds, GREENTUSK_ENGAGE_MAIN: 0/1}, how) for a build with
+    Greentusk in the off hand and Engage enabled (see above); ({}, why) otherwise."""
+    from builder.search import models
+
+    if not rules10.on():
+        return {}, ""
+    try:
+        lines = build.call("sourceLines")["lines"]
+    except (KeyError, TypeError, AttributeError):
+        return {}, ""
+    if not any(GREENTUSK_ENGAGE.match(str(e.get("text") or "").strip()) and e.get("source") == "item:Weapon 2"
+               for e in lines):
+        return {}, ""
+    engage = next((s for s in build.call("activeSkills")["skills"] if s["name"] == "Engage" and not s.get("disabled")), None)
+    if engage is None:
+        return {}, "Greentusk in the off hand, but no Engage in the build: no Parried from it"
+    seconds = models.raised_parried_base(list(texts or ()))[0]
+    try:
+        if main_name == "Engage":
+            speed = models.number(build.call("stats", fields=["Speed"]).get("Speed"))
+        elif engage.get("group") is None:
+            speed = 0.0
+        else:
+            rows = build.call("useRates", indices=[engage["group"]])["rates"]
+            row = next((r for r in rows if str(r.get("name") or "").startswith("Engage")), None) or {}
+            speed = models.number(row.get("speed"))
+    except (KeyError, TypeError, AttributeError):  # (a stand-in build without the reads)
+        speed = 0.0
+    if speed <= 0:
+        return {}, "Greentusk in the off hand: PoB gave Engage no speed, so its Parried isn't counted"
+    return ({GREENTUSK_ENGAGE_KEY: seconds, GREENTUSK_ENGAGE_USE: 1 / speed,
+             GREENTUSK_ENGAGE_MAIN: 1.0 if main_name == "Engage" else 0.0},
+            f"Greentusk in the off hand: Engage's hits apply Parried for {seconds:g} s, {1 / speed:.2f} s a use")
+
+
+def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float, more: float):
+    """(gain, box, lost, how) of parry_plan's "Engage (Greentusk)" option (see above), or None without the source."""
+    import math
+
+    lasting, use = float(lasts.get(GREENTUSK_ENGAGE_KEY) or 0.0), float(lasts.get(GREENTUSK_ENGAGE_USE) or 0.0)
+    if lasting <= 0 or use <= 0:
+        return None
+    per = 1 / (1 - min(max(keep, 0.0), 0.99)) if consumes else 1.0
+    tail = ("; the order of Consume and apply inside one hit is UNSETTLED, MEDIUM-LOW (RE-CHECK at 1.0); Engage's own "
+            "pressed hits, a second Greentusk and Parry beside it aren't read")
+    if lasts.get(GREENTUSK_ENGAGE_MAIN):
+        if use >= lasting:
+            return 1.0, 0.0, 0.0, (f"Engage (Greentusk in the off hand): its uses come every {use:.2f} s, after the "
+                                   f"{lasting:g} s Parried ends, so none finds the boss Parried" + tail)
+        m = max(1, math.ceil(PARRIED_IMMUNE_S / use - 1e-9))
+        eaten = min(per, max(1.0, math.floor(lasting / use)))
+        box = eaten / (eaten + m)
+        return 1 + more * box, box, 0.0, (
+            f"Engage (Greentusk in the off hand) applies Parried on a use that finds the boss without it and consumes it "
+            f"on the next ({eaten:g} use(s) a Parried), then the boss is immune {PARRIED_IMMUNE_S:g} s (KW Consume): "
+            f"{m} use(s) of {use:.2f} s pass before it applies again, so {box:.0%} of its uses hit a Parried boss" + tail)
+    if not consumes:
+        period = lasting + use / 2  # (pressed again as the Parried from its mid-use hit runs out)
+        lost = use / period
+        return (1 + more) * (1 - lost), 1.0, lost, (
+            f"Engage pressed (Greentusk in the off hand) each time its {lasting:g} s Parried runs out: the main skill "
+            f"attacks a Parried boss all the time, each {use:.2f} s press takes {lost:.0%} of its time" + tail)
+    if hps <= 0:
+        return None
+    period = use + 1 / hps + PARRIED_IMMUNE_S  # (the press, the main's next hit consumes it, the 1 s immunity)
+    lost = use / period
+    box = min(1.0, per / (hps * (period - use)))
+    return (1 + more * box) * (1 - lost), box, lost, (
+        f"Engage pressed (Greentusk in the off hand): its Parried is consumed by the main skill's next hit ({per:.2f} "
+        f"hit(s) a Parried), then {PARRIED_IMMUNE_S:g} s of immunity (KW Consume) before the next press: {box:.0%} of "
+        f"the main skill's hits on a Parried boss, each {use:.2f} s press {lost:.0%} of its time" + tail)
+
+
+# --- Void Illusion's Shade: its own seconds (MECHR4, the manager's row 2 from GEMR4; an UNDERCOUNT before) -------------
+# Row 2 asked for the Shades' Life (and Resilient Shades'): REJECTED as moving no build. 1.0's text (ActiveSkills
+# void_illusion, game 27404403): "creates a short-lived Shade whenever you dodge roll. Shades created this way have 1
+# Life, and Trigger an explosion if destroyed by an enemy Hit"; VoidIllusionSpawnPlayer carries no
+# skill_shade_base_maximum_life (the Shade skills that do: Scapegoat and the act_dex Shade makers). So at most 1 Life x
+# every "Shades have N% increased maximum Life" (shade_maximum_life_+%: the 1.0 tree's Shade Life nodes, Substitution,
+# coins, jewels, the Kurgal dagger mod) x Resilient Shades' 50% more: a few Life, which any damaging boss Hit takes
+# (checked: Stats ids holding "shade" and their users, ActiveSkills void_illusion, the overlay's VoidIllusionSpawnPlayer,
+# 16 Dec; second source: the same 1.0 description on the skill; poe2db not fetched: UNVERIFIED there). What DID move it:
+# how long the Shade stands, read at the 2 s base before (models.void_illusion_model's "skill-duration mods aren't read"):
+# - PoB's own duration for the copy skill (its useRates row: base_skill_effect_duration 2000 x the build's Skill Effect
+#   Duration modifiers; KW 1108 Shade: "affected by modifiers to Skill Effect Duration"), else the 2 s base;
+# - x the build's "N% increased Shade duration" (stealth.shade_inputs' ShadeDuration total, which PoB can't read; summed
+#   apart from PoB's Duration increases, a small overcount against adding them, MEDIUM);
+# - "Shade duration is infinite" (UniqueShadesDoNotExpire1, shades_do_not_expire): the Shade stands until destroyed.
+# 1.0 only (0.5's copy isn't a Shade).
+SHADES_NEVER_EXPIRE = re.compile(r"^Shade duration is infinite$|^Shades do not expire$", re.I)
+
+
+def void_shade_seconds(build, row: dict | None) -> tuple[float, str]:
+    """(seconds a Void Illusion Shade stands, how) (see above); (2.0, "") under 0.5 or on a stand-in build."""
+    import math
+
+    from builder.search.models import VOID_COPY_SECONDS, number
+
+    if not rules10.on():
+        return VOID_COPY_SECONDS, ""
+    try:
+        lines = [str(e.get("text") or "").strip() for e in build.call("sourceLines")["lines"]]
+    except (KeyError, TypeError, AttributeError):
+        return VOID_COPY_SECONDS, ""
+    if any(SHADES_NEVER_EXPIRE.match(t) for t in lines):
+        return math.inf, "Shade duration is infinite: it stands until destroyed"
+    pob = number((row or {}).get("duration"))
+    base = pob if pob > 0 else VOID_COPY_SECONDS
+    from builder.preview import stealth
+
+    shade_s, _, how = stealth.shade_inputs(build)
+    scale = shade_s / stealth.SHADE_SECONDS if stealth.SHADE_SECONDS > 0 else 1.0
+    seconds = base * scale
+    parts = [f"PoB's {pob:.2f} s with the build's Skill Effect Duration" if pob > 0 and abs(pob - VOID_COPY_SECONDS) > 1e-6
+             else "", f"x{scale:.2f} from {how}" if abs(scale - 1) > 1e-9 else ""]
+    return seconds, ", ".join(p for p in parts if p)
+
+
+# --- Parry from two one-hand Swords (MECHR4; found on row 4, an UNDERCOUNT before: nothing read it) ----------------
+# 1.0 grants Parry to a character holding a One Hand Sword in each hand: CharacterMeleeSkills (overlay game-27404403,
+# Data/CharacterMeleeSkills.lua: One Hand Sword + One Hand Sword -> SkillGemPlayerDefaultSwordSword and
+# SkillGemParrySword); KW 473 Parry: "granted by Bucklers, Targes and dual wielded Swords". Its skill ParrySwordPlayer
+# (ActiveSkills parry_sword: "Ready your Sword to parry the next Hit ...") has the buckler Parry's stats (the same
+# GrantedEffectStatSets implicit / constant stats, base_skill_applies_parry, cast time 1000, game 27404403). PoB's 1.0
+# overlay has no such skill (no ParrySwordPlayer in Data/Skills or Gems), so the parry plan never saw a dual-sword
+# Parry: every Gladiator's Prowess build (DualWieldOnly, swords) and every dual-sword Engage / Bloodied Blade build read 0%
+# Parried (checked: git grep ParrySword / parry_sword / "dual wielded Swords" on builder, engine, ledger and every open
+# lane tip, 16 Dec; real PoB POE2T30121: Prowess with two swords and an added Parry group read "no Parry"). Read here as
+# the buckler Parry for the plan: SWORD_PARRY_KEY in build.parried_seconds (Parried's 2 s base with the build's added
+# seconds and increased Parried Debuff Duration, models.raised_parried_base), parry_plan treating it as "Parry" when no
+# Parry skill is in the build. Not read: its retaliation sweep's damage (PoB has no skill to rate; an UNDERCOUNT), the
+# dagger / two-hand sword Parry skills (ParryDaggerPlayer, ParrySwordTwoHandPlayer exist in GrantedEffects but nothing in
+# CharacterMeleeSkills grants them: UNVERIFIED how they're granted, not counted). 1.0 only; Weapon 1 / Weapon 2 (the
+# active set; the swap set not read).
+SWORD_PARRY_KEY = "Parry (dual Swords)"
+
+
+def sword_parry(build, texts) -> tuple[dict, str]:
+    """({SWORD_PARRY_KEY: Parried seconds}, how) with a One Hand Sword in both hands under 1.0; ({}, "") otherwise."""
+    from builder.search import models
+
+    if not rules10.on():
+        return {}, ""
+    equipped = getattr(build, "equipped", None) or {}
+    types = [str(getattr(equipped.get(slot), "type", "") or "") for slot in ("Weapon 1", "Weapon 2")]
+    if types != ["One Hand Sword", "One Hand Sword"]:
+        return {}, ""
+    seconds = models.raised_parried_base(list(texts or ()))[0]
+    return {SWORD_PARRY_KEY: seconds}, f"two One Hand Swords grant Parry (1.0 CharacterMeleeSkills): Parried {seconds:g} s"
+
+
+# --- Cleaving Stance (MECHR4 row a, from GEMR5; an UNDERCOUNT before: nothing read it) -------------------------------
+# 1.0 support SupportWideStancePlayer "Cleaving Stance" (overlay game-27404403 Data/Skills/sup_dex.lua; requireSkillTypes
+# ReadiedStance / EntersReadiedStance): constant stat support_next_skill_used_from_readied_gains_area_of_effect_+% 25,
+# "Skills used from Supported Ready Stance have 25% increased Area of Effect" (gem_stat_descriptions). PoB maps the stat
+# to nothing (checked: grep of the overlay outside Data/Skills and of builder / engine / ledger, 16 Dec: no reader), so
+# it counted 0. Ready Stance itself (ReadiedStancePlayer) is hidden: it is entered by holding a skill typed
+# EntersReadiedStance (r10_models10.READY_ENTERS), so the support sits on one of those. Read: the main skill's uses made
+# from a stance a SUPPORTED skill entered, r10_models10.readied_share's r split by the entries' sources:
+#   share = r x (supported entries a second / all entries a second), where the main's own uses count as its entries when
+#   it enters the stance itself (readied_share's "each use ends in it");
+#   then "N% increased Area of Effect" on the main skill at N x share (models.line, linear over its uses, as MODEL13's
+#   Readied area line). Area moves DPS where PoB's calc reads the skill's area; elsewhere x1.000 (said in the note).
+# One gem in the family, one value (checked: gemFamily CleavingStance on the 1.0 overlay has this one gem, constant 25).
+CLEAVING_STANCE = "Cleaving Stance"
+CLEAVING_STAT = "support_next_skill_used_from_readied_gains_area_of_effect_+%"
+CLEAVING_AREA = 25.0
+
+
+def cleaving_supported(build, enters) -> set[str]:
+    """The entering skills sharing an enabled group with an enabled Cleaving Stance."""
+    out: set[str] = set()
+    for g in (build.groups() if hasattr(build, "groups") else ()):
+        if g.get("enabled") is False:
+            continue
+        names = {x.get("name") for x in g.get("gems") or [] if x.get("enabled", True)}
+        if CLEAVING_STANCE in names:
+            out |= names & set(enters)
+    return out
+
+
+def cleaving_stance_mods(main_name: str | None, main_uses: float, r: float, entering: dict[str, tuple[float, str]],
+                         supported: set[str], area: float = CLEAVING_AREA) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Cleaving Stance's area on the main skill's uses made from a supported Ready Stance (comment above).
+    `entering` {other entering skill: (uses a second, how)}; `r` readied_share's share for the main skill."""
+    from builder.search import r10_models10
+    from builder.search.models import line
+
+    if not supported or not main_name:
+        return [], []
+    u = max(float(main_uses or 0.0), 0.0)
+    ent = {n: max(float(v or 0.0), 0.0) for n, (v, _) in (entering or {}).items()}
+    if main_name in r10_models10.READY_ENTERS:
+        ent[main_name] = u
+    total = sum(ent.values())
+    sup = sum(v for n, v in ent.items() if n in supported)
+    share = max(0.0, min(1.0, r)) * (sup / total if total > 0 else 0.0)
+    mods = [line("1% increased Area of Effect", area * share, skill=main_name)] if share > 0 else []
+    note = {"label": "Cleaving Stance (1.0 support)*",
+            "value": (f"{area * share:+.1f}% Area of Effect on {main_name} ({area:g}% x {share:.0%} of its uses from a "
+                      f"supported Ready Stance)"),
+            "confidence": "MEDIUM",
+            "basis": (f"supported: {', '.join(sorted(supported))}; {sup:.2f} of {total:.2f} Ready Stance entries/s; "
+                      f"{r:.0%} of the main's uses Readied (r10_models10.readied_share). 1.0 sup_dex.lua "
+                      f"SupportWideStancePlayer {CLEAVING_STAT} {area:g}; PoB maps it to nothing. Area moves DPS only "
+                      f"where PoB reads the skill's area"),
+            "play": (f"Hold {', '.join(sorted(supported))} after it ends, then use {main_name} from the stance. "
+                     f"Without it: +0%; with it: {area * share:+.1f}% Area of Effect.")}
+    return mods, [note]
+
+
+# --- Sand Disks a second and Eroding Sands (MECHR4 row b, from GEMR5; an UNDERCOUNT before: nothing read the support) --
+# 1.0 support SupportErodingSandsPlayer "Eroding Sands" (overlay game-27404403 Data/Skills/sup_str.lua; requireSkillTypes
+# CreatesSandDisk): support_sand_disk_break_X_armour_on_hit by gem level (1 at 1, 279 at 15, 820 at 20; PoB maps it to
+# nothing: checked grep of the overlay outside Data/Skills and of builder / engine / ledger, 16 Dec). Its Armour Break is
+# per Sand Disk HIT, so it needs the disks a second the supported skill makes, from the build's own rates (no flat rate):
+# - Sand Scour (ChannelledSandScourPlayer: "Consumes a Frenzy Charge if possible to additionally fire Sand Disks"; its
+#   Sand Disks set sand_disk_base_number_of_disks_to_create 3) and Gladiator's Prowess (GladiatorsProwessPlayer: "Consumes
+#   a Frenzy Charge if possible to ... send out Sand Disks on use"; 3): 3 x min(its uses, the Frenzy Charges reaching it)
+#   a second (conditions.charges_reaching; none: 0). (buried.disk_supply read Sand Scour's 3 as "a use from Sand
+#   Stance", poe2db 8 Dec; settled on the 1.0 text, buried.disk_supply now counts them here too: MECHR4.)
+# - the Sand Stance variant sets (STANCE_VARIANTS: Sword Slash "Sand Disk" 1, Perforate "Sand Disks" 1 a use from Sand
+#   Stance; Cyclone / Arctic Cyclone one every 0.333 s of the Sand-Enhanced window): the main's uses a second x its
+#   Sand (+ Blood-and-Sand) share, or the window's time share / 0.333 (stance_shares / channel_shares, the stance
+#   model's own), a round behind (assumptions sets build.sand_disks; conditions reads it).
+# Each disk hits every sand_disk_hit_frequency_ms 150 for its duration (1.4 s Sand Scour / Prowess / Sword Slash, 1.2 s
+# Cyclone, 0.4 s Perforate): how many of those hits land on the boss is UNVERIFIED (the disks fly; no travel speed in the
+# data): read as ONE hit a disk (as MECHR3's DISK_HITS_MAX headline, LOW), the max named in the note. Not read (named):
+# Blade Plunge's and Sandblast's disks (MECHR4: read since, below), a supported skill beside the main for the variant
+# sets (MECHR5: read since, SIDE_STANCE_DISKS). Sand of the Dunes (the Master at Arms' granted skill) can't take Eroding
+# Sands: its 1.0 ActiveSkillTypes lack CreatesSandDisk and nothing adds the type (checked: MECHR5 row 3, the ledger's
+# model-mechr4-eroding-sands; poe2db Eroding_Sands' supported list, 16 Dec).
+ERODING_SANDS = "Eroding Sands"
+ERODING_STAT = "support_sand_disk_break_X_armour_on_hit"
+ERODING_LINE = "Hits from Sand Disks created by Supported Skills Break {} Armour"  # (gem_stat_descriptions)
+ERODING_RE = re.compile(r"\bhits from sand disks created by supported skills break ([\d,.]+) armour\b", re.I)
+FRENZY_DISKS = {"Sand Scour": (3.0, 1.4), "Gladiator's Prowess": (3.0, 1.4)}  # (disks a Frenzy use, a disk's seconds)
+VARIANT_DISKS = {"Sword Slash": (1.0, 1.4), "Perforate": (1.0, 0.4)}  # (disks a Sand-Stance use, seconds)
+WINDOW_DISK_S = {"Cyclone": (0.333, 1.2), "Arctic Cyclone": (0.333, 1.2)}  # (a disk every N s, seconds)
+DISK_HIT_S = 0.15
+
+
+def frenzy_disks(name: str, uses: float, frenzy: float, how: str = "") -> tuple[float, float, str]:
+    """(disks a second, a disk's max hits, how) of Sand Scour / Gladiator's Prowess: 3 a use with a Frenzy Charge."""
+    per, secs = FRENZY_DISKS.get(name, (0.0, 0.0))
+    used = min(max(float(uses or 0.0), 0.0), max(float(frenzy or 0.0), 0.0))
+    if per <= 0:
+        return 0.0, 0.0, ""
+    return per * used, secs / DISK_HIT_S, (f"{name}: {per:g} disks a use that Consumes a Frenzy Charge x "
+                                           f"{used:.3f}/s (its {float(uses or 0):.2f} uses/s, Frenzy reaching it "
+                                           f"{float(frenzy or 0):.3f}/s{': ' + how if how else ''})")
+
+
+def variant_disks(main_name: str | None, uses: float, shares: dict[str, float], by_time: bool = False
+                  ) -> tuple[float, float, str]:
+    """(disks a second, a disk's max hits, how) of the main's Sand Stance variant set (STANCE_VARIANTS)."""
+    sand = max(float((shares or {}).get("sand", 0.0)), 0.0) + max(float((shares or {}).get("both", 0.0)), 0.0)
+    if main_name in WINDOW_DISK_S and by_time:
+        every, secs = WINDOW_DISK_S[main_name]
+        return sand / every, secs / DISK_HIT_S, (f"{main_name}: a disk every {every:g} s for {sand:.0%} of the "
+                                                 f"channel (Sand-Enhanced)")
+    if main_name in VARIANT_DISKS:
+        per, secs = VARIANT_DISKS[main_name]
+        rate = per * sand * max(float(uses or 0.0), 0.0)
+        return rate, secs / DISK_HIT_S, (f"{main_name}: {per:g} disk a use from Sand Stance x {sand:.0%} of its "
+                                         f"{float(uses or 0):.2f} uses/s")
+    return 0.0, 0.0, ""
+
+
+def eroding_break(text: str, stats: dict) -> tuple[float, float, float, str] | None:
+    """conditions._armour_break_source's reading of ERODING_LINE: Armour a disk hit x stats['_sand_disks'] (disks a
+    second, max hits, how) at one hit a disk; None for any other line."""
+    m = ERODING_RE.search(text or "")
+    if not m:
+        return None
+    per = float(m.group(1).replace(",", ""))
+    disks, most, how = (stats.get("_sand_disks") or (0.0, 0.0, ""))[:3]
+    if float(disks or 0.0) <= 0:
+        return 0.0, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit: the supported skill makes no Sand Disks here "
+                               f"({how or 'no Frenzy Charge reaching Sand Scour / Prowess, no use from Sand Stance'}): 0")
+    return per * disks, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit x {disks:.2f} disks/s ({how}), one hit a disk "
+                                   f"on the boss (LOW: up to {most:.0f} if it stays on the boss, UNVERIFIED)")
+
+
+# --- The dual-sword Parry's retaliation sweep (MECHR4, the manager 16 Dec 10:51; an UNDERCOUNT before) ----------------
+# ParrySwordPlayer (1.0 game 27404403: ActiveSkills parry_sword "retaliating with a quick sweep", GrantedEffectStatSets
+# 604: global_always_hit, is_area_damage; GrantedEffectStatSetsPerLevel BaseMultiplier -6000 at 1 .. +16400 at 40, i.e.
+# 40% .. 264% of the weapon's damage; the buckler Parry's is 65% .. at its own table). PoB's overlay has no such skill
+# (sword_parry's note), so nothing rates its hit. Read: PoB's dual-sword Sword Slash average hit with the same two
+# swords (MeleeSwordSwordPlayer, the overlay's other.lua: 100% at 1 .. 828% at 40), x the sweep's multiplier / Sword
+# Slash's at the same level (LOW: the Strike's own and the sweep's area / Parry tags' modifiers are taken alike; the
+# level a character-granted Parry has is taken as Sword Slash's, UNVERIFIED), x its hit chance, once a successful parry
+# (models.parry_retaliation, the plan's parries). Without a Sword Slash row: 0, said.
+SWORD_PARRY_MULT = (0.4, 0.44, 0.48, 0.53, 0.57, 0.61, 0.65, 0.69, 0.72, 0.75, 0.79, 0.82, 0.86, 0.9, 0.94, 0.98, 1.02,
+                    1.07, 1.11, 1.16, 1.21, 1.26, 1.31, 1.37, 1.43, 1.49, 1.55, 1.61, 1.68, 1.75, 1.82, 1.9, 1.98, 2.06,
+                    2.15, 2.24, 2.34, 2.43, 2.54, 2.64)
+SWORD_SLASH_MULT = (1.0, 1.1, 1.21, 1.32, 1.42, 1.53, 1.64, 1.74, 1.82, 1.91, 2.01, 2.11, 2.22, 2.33, 2.44, 2.57, 2.69,
+                    2.83, 2.97, 3.12, 3.27, 3.44, 3.61, 3.79, 3.98, 4.18, 4.39, 4.61, 4.84, 5.08, 5.33, 5.6, 5.88, 6.18,
+                    6.48, 6.81, 7.15, 7.51, 7.88, 8.28)
+SWORD_SLASH = "Sword Slash"
+
+
+def sword_parry_hit(slash_hit: float, level: float) -> tuple[float, str]:
+    """(the dual-sword Parry sweep's hit, how) from PoB's Sword Slash average hit at its level (see above)."""
+    lv = int(min(max(round(float(level or 1)), 1), len(SWORD_PARRY_MULT))) - 1
+    ratio = SWORD_PARRY_MULT[lv] / SWORD_SLASH_MULT[lv]
+    hit = max(float(slash_hit or 0.0), 0.0) * ratio
+    return hit, (f"the dual-sword Parry's sweep: Sword Slash's {float(slash_hit or 0):,.0f} average hit x "
+                 f"{SWORD_PARRY_MULT[lv]:.0%} / {SWORD_SLASH_MULT[lv]:.0%} (their level {lv + 1} multipliers, LOW)")
+
+
+def is_strike(ctx, name: str | None, types) -> bool:
+    """(MECHR5, real PoB POE2T30131 / 30132) Whether a skill is a Strike: its types, or its gem's "strike" tag. The tool's
+    gem data gives Sword Slash (the character's sword attack) no "Strike" type, though the 1.0 skill (overlay other.lua
+    MeleeSwordSwordPlayer) has SkillType.Strike and the gem the strike tag (r10_models10.main_boosted_share reads the
+    tag the same way).
+    (MECHR6) Root cause: the bridge names every skill type by PoB's name, and the 1.0 overlay's Global.lua has the game's
+    Strike as an alias of MeleeSingleTarget (Strike = 21, SkillTypeAlias), so the types say "MeleeSingleTarget" for every
+    Strike, never "Strike": both names count here. The gem is looked up in ctx.gems, then ctx.any_gems (a Strike a form,
+    item or weapon grants isn't in ctx.gems). FIXUP2's context.is_strike (fixup-2 5984a541f) is the same rule; once both
+    are on main this one may call it."""
+    if {"Strike", "MeleeSingleTarget"} & set(types or ()):
+        return True
+    gem = ((getattr(ctx, "gems", None) or {}).get(name or "")
+           or (getattr(ctx, "any_gems", None) or {}).get(name or "") or {})
+    if {"Strike", "MeleeSingleTarget"} & set(gem.get("skillTypes") or ()):
+        return True
+    tags = gem.get("tags") or []
+    return "strike" in {str(t).lower() for t in (tags if isinstance(tags, (list, tuple, set)) else list(tags))}
+
+
+def sword_slash_row_hit(row: dict, gems: list[dict]) -> tuple[float, float, str]:
+    """(Sword Slash's average hit, its gem level, how) for sword_parry_hit from its useRates row and its group's gems.
+    (MECHR5, real PoB POE2T30128 / 30129: an UNDERCOUNT, the sweep was always 0) A dual-wield attack's useRates row
+    carries no top-level AverageHit, only MainHand.AverageHit / OffHand.AverageHit, so the sweep read 0; and
+    models.Skill has no level, so the level read 1. Now: AverageHit, else the main hand's (one sweep with the main-hand
+    sword, LOW; the off hand's alike on two equal swords, UNVERIFIED which the sweep uses), at the group's Sword Slash
+    gem level (1 when not given)."""
+    hit = float((row or {}).get("AverageHit") or 0.0)
+    how = "its average hit"
+    if hit <= 0:
+        hit = float((row or {}).get("MainHand.AverageHit") or 0.0)
+        how = "its main hand's average hit (a dual-wield row; one sweep with the main-hand sword, LOW)"
+    level = next((float(g.get("level") or 0.0) for g in gems or [] if g.get("name") == SWORD_SLASH), 0.0) or 1.0
+    return max(hit, 0.0), level, how
+
+
+# --- Sandblast's and Blade Plunge's Sand Disks for Eroding Sands (MECHR4, the manager 16 Dec 10:51; UNDER before) -----
+# - Sandblast (1.0 ActiveSkills sandblast: "When you have maximum Glory, whip up a deadly Sand Disk that remains centred
+#   on you for a duration, dealing damage to nearby enemies at an interval. Creating additional Sand Disks while the disk
+#   is attached to you extends its duration"; its Sand Disk set: base_skill_effect_duration 10000, a hit every
+#   sand_disk_hit_frequency_ms 150, radius 3 m): the disk is on you, so on a boss you stand at, it hits every 0.15 s
+#   while up: up = min(1, its uses a second x 10 s) (a new disk extends the one up), hits a second = up / 0.15 (LOW: you
+#   at the boss, within 3 m; the extension cap and Skill Effect Duration not read). Its uses are the build's Glory-gated
+#   rate (PoB's / the press rate the caller reads).
+# - Blade Plunge (blade_plunge: "Using this Skill from ... Sand Stance creates ... sand disks around the Buried Blades,
+#   damaging nearby enemies for as long as you hold the Skill"; its Sand Disks set: 1 a Blade, sand_disks_do_not_move,
+#   a hit every 0.15 s): a disk at each of its own Buried Blades (buried.PLUNGE_BLADES, 3 a plunge) on a use from Sand
+#   Stance, ONE hit a disk on the boss (LOW, as the others; while held a disk at the boss hits every 0.15 s: named), the
+#   other makers' Blades not counted (an UNDERCOUNT, named).
+SANDBLAST = "Sandblast"
+SANDBLAST_SECONDS = 10.0
+BLADE_PLUNGE = "Blade Plunge"
+PLUNGE_DISKS = 3.0
+
+
+def sandblast_disks(uses: float) -> tuple[float, float, str]:
+    """(Sand Disk hits a second on the boss, 1, how) of Sandblast's disk on you (see above)."""
+    u = max(float(uses or 0.0), 0.0)
+    up = min(1.0, u * SANDBLAST_SECONDS)
+    return up / DISK_HIT_S, 1.0, (f"Sandblast's disk on you {up:.0%} of the fight ({u:.3f} uses/s x 10 s), a hit every "
+                                  f"0.15 s on the boss you stand at (LOW)")
+
+
+def plunge_disks(uses: float, sand: float, others: float = 0.0) -> tuple[float, float, str]:
+    """(disks a second, max hits, how) of Blade Plunge's Sand Stance uses (`sand` their share of its uses); `others`
+    (MECHR4, the manager 11:09) the other makers' Buried Blades a second near the boss (buried.blade_supply: Earthrend,
+    Rain of Steel; each lives until the next release, R101-52), each with a disk on a Sand Stance plunge."""
+    s = min(max(float(sand or 0.0), 0.0), 1.0)
+    own = PLUNGE_DISKS * max(float(uses or 0.0), 0.0)
+    more = max(float(others or 0.0), 0.0)
+    rate = s * (own + more)
+    return rate, 1.0, (f"Blade Plunge: a disk at each Buried Blade on a use from Sand Stance ({s:.0%} of its "
+                       f"{float(uses or 0):.2f} uses/s): its own {PLUNGE_DISKS:g} a use + the other makers' "
+                       f"{more:.2f} Blades/s near the boss (one hit a disk, LOW)")
+
+
+# --- A Sand Stance skill with Eroding Sands BESIDE the main (MECHR5, the manager 16 Dec 11:17 row 2; an UNDERCOUNT
+# before: break_others read 0 disks for it) -----------------------------------------------------------------------------
+# 1.0 KeywordPopups 698 Ready Stance (game 27404403): "Using a Skill normally breaks you out of Ready Stance, but
+# Warcries and Marks maintain Ready Stance when used"; Blood / Sand Stance "count as Ready Stance". So each Sand Stance
+# entry (r10_models10.stance_entries: Sand Scour / Gladiator's Prowess uses that spend a Frenzy Charge) is spent by the
+# NEXT skill used. The main's own Sand (and Blood-and-Sand) uses take theirs first (the main's stance_shares before any
+# coat: the manager's "the entries left after the main's own Sand uses"; a channelled main, Cyclone, is taken to spend
+# every entry, LOW); the rest go to the side skill, used next after an entry on purpose (a play strategy, said in the
+# note): its Sand Stance uses a second = min(its own uses, the entries left). Disks: Sword Slash / Perforate 1 a Sand
+# Stance use (VARIANT_DISKS), Blade Plunge its own 3 (PLUNGE_DISKS). One hit a disk (LOW, as the main's). Not read
+# (UNDERCOUNTS, named): Cyclone / Arctic Cyclone beside the main (a time window, not uses), Blade Plunge's disks at other
+# makers' Blades beside the main, Sand-Ingrained uses of the side skill.
+SIDE_STANCE_DISKS = {**{n: per for n, (per, _secs) in VARIANT_DISKS.items()}, BLADE_PLUNGE: PLUNGE_DISKS}
+
+
+def sand_left(sand: float, spent: float, main_name: str | None = None) -> tuple[float, str]:
+    """(Sand Stance entries a second left for a skill beside the main, how): the build's entries less the main's own
+    Sand Stance uses (see above)."""
+    total, took = max(float(sand or 0.0), 0.0), max(float(spent or 0.0), 0.0)
+    left = max(total - took, 0.0)
+    return left, (f"{total:.3f} Sand Stance entries/s, {min(took, total):.3f} spent by the main skill"
+                  f"{' (' + main_name + ')' if main_name and took > 0 else ''}: {left:.3f}/s left")
+
+
+def side_stance_disks(name: str, uses: float, left: float, how: str = "") -> tuple[float, float, str]:
+    """(disks a second, a disk's max hits, how) of a Sand Stance skill beside the main (see above)."""
+    per = SIDE_STANCE_DISKS.get(name, 0.0)
+    if per <= 0:
+        return 0.0, 0.0, ""
+    used = min(max(float(uses or 0.0), 0.0), max(float(left or 0.0), 0.0))
+    secs = VARIANT_DISKS.get(name, (0.0, DISK_HIT_S))[1]
+    return per * used, (secs / DISK_HIT_S if name in VARIANT_DISKS else 1.0), (
+        f"{name} beside the main: {per:g} disk{'s' if per != 1 else ''} a use from Sand Stance x {used:.3f}/s (its "
+        f"{float(uses or 0):.2f} uses/s, the entries left: {how or f'{float(left or 0):.3f}/s'}; play: use it next "
+        f"after a Sand Stance entry)")
+
+
+# --- Blood Reave / Sand and Death: coats from killing Bleeding / Blinded adds (MECHR4, from GEMR5; the manager 16 Dec
+# 11:09; an UNDERCOUNT before: read as 0 "no kills on the lone boss") ------------------------------------------------
+# 1.0 supports (overlay game-27404403): Blood Reave (SupportBloodCoatingPlayer: "gain Blood-Soaked when they kill a
+# Bleeding target but preventing them from inflicting Bleeding": cannot_cause_bleeding,
+# apply_coated_in_blood_on_killing_a_bleeding_enemy) and Sand and Death (SupportSandCoatedPlayer: "Grants Sand-Ingrained
+# on Killing a Blinded enemy with a Hit from supported Skills": cannot_inflict_blind,
+# apply_coated_in_sand_on_killing_a_blinded_enemy). The supported skill can't make the target Bleeding / Blinded
+# itself, so another source must. Read, from the build's own rates (no flat rate):
+#   kills = packs.kill_stats' KILLS_STAT: the boss preset's killable adds a second (bosses.kills_per_second; a lone
+#   boss: 0, said), or a mapping request's map packs at the build's own clear rate (packs.kill_rate);
+#   the supported skill makes the kills (LOW: taken as the build's killer; the player plays to feed it);
+#   the target is Bleeding / Blinded when the build has another source (a play strategy: Bleed / Blind the pack first):
+#   another enabled skill that always does it (checked 16 Dec, the overlay's 1.0 act_*.lua constant stats at 100:
+#   Bleeding: Perforate, Rake, Rapid Assault (base_chance_to_inflict_bleeding_% 100), Guillotine (global_bleed_on_hit);
+#   Blind: Sand Scour, Black Powder Blitz (global_chance_to_blind_on_hit_% 100)), or a build line that Bleeds / Blinds on
+#   Hit; partial-chance skills not read (an UNDERCOUNT, named); none: 0;
+#   coats a second = min(kills, the supported skill's uses a second) (one coat a use at most, LOW).
+# The coats feed coat_chances as gains a second beside its other sources.
+COAT_KILL_SUPPORTS = {"Blood Reave": "blood", "Sand and Death": "sand"}
+ALWAYS_BLEED = frozenset({"Perforate", "Rake", "Rapid Assault", "Guillotine"})
+ALWAYS_BLIND = frozenset({"Sand Scour", "Black Powder Blitz"})
+BLEED_LINE = re.compile(r"\b(?:chance to (?:inflict|cause) Bleeding|Bleeding on Hit|inflict Bleeding on Hit|"
+                        r"Attacks? (?:always )?(?:inflict|cause) Bleeding)\b", re.I)
+BLIND_LINE = re.compile(r"\b(?:chance to Blind|Blind(?:s)? (?:Enemies|targets|nearby Enemies)? ?on Hit|"
+                        r"Blind Enemies)\b", re.I)
+
+
+def coat_kill_gains(supported: dict[str, tuple[str, float]], others: set[str], texts: list[str], kills: float,
+                    kills_how: str = "") -> tuple[float, float, list[str]]:
+    """(Blood-Soaked gains a second, Sand-Ingrained gains a second, parts). `supported` {support: (the skill it
+    supports, that skill's uses a second)}; `others` the build's other enabled skills (see above)."""
+    blood = sand = 0.0
+    parts: list[str] = []
+    k = max(float(kills or 0.0), 0.0)
+    texts = [str(t).strip() for t in texts or ()]
+    for support, (skill, uses) in (supported or {}).items():
+        kind = COAT_KILL_SUPPORTS.get(support)
+        if not kind:
+            continue
+        pool, pat, what = ((ALWAYS_BLEED, BLEED_LINE, "Bleeding") if kind == "blood" else
+                           (ALWAYS_BLIND, BLIND_LINE, "Blinded"))
+        src = sorted(n for n in (others or ()) if n in pool and n != skill)
+        line = next((t for t in texts if pat.search(t)), None)
+        if k <= 0:
+            parts.append(f"{support}: no killable adds ({kills_how or 'a lone boss'}): 0")
+            continue
+        if not src and line is None:
+            parts.append(f"{support}: nothing else in the build makes the adds {what} (it stops {skill}'s own): 0")
+            continue
+        gain = min(k, max(float(uses or 0.0), 0.0))
+        parts.append(f"{support} on {skill}: {gain:.3f} coats/s (min of {k:.3f} add kills/s ({kills_how}) and its "
+                     f"{float(uses or 0):.2f} uses/s; {what} by {', '.join(src) or repr(line)[:60]}, LOW)")
+        if kind == "blood":
+            blood += gain
+        else:
+            sand += gain
+    return blood, sand, parts

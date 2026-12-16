@@ -1258,6 +1258,30 @@ ANCESTRAL_SPELL_MORE, ANCESTRAL_SPELL_AREA = 30.0, 25.0
 BOOST_SUPPORT_ENTRY = "model-model20-ancestral-boost-supports"
 
 
+# (MECHR5; an UNDERCOUNT before: no reader) Ashcaller (Searing Wand; 1.0 Mods UniqueBoostXFireSpellsOnCollectingFireInfusion1,
+# stat next_X_fire_spells_are_ancestrally_boosted_after_gaining_a_fire_infusion; its only source in Mods / PassiveSkills /
+# GrantedEffectStatSets of game 27404403, checked by scan 16 Dec): "The next (2-3) Fire Spells you cast after gaining a
+# Fire Infusion are Ancestrally Boosted". Read on the same main Fire Spells the two supports take (boost_support_skill:
+# the boost's 30% more / 25% area, boost_support_mods), at the build's own Fire Infusions gained a second
+# (Conditions.evidence publishes build.fire_infusion_boost from its _infusion_supply, a round behind; none: 0): boosted
+# casts = min(casts, N x gains); a gain before the N are cast is taken to restart the count (the remaining_ stat), so
+# clustered gains boost fewer (LOW: gains taken as evenly spread). Verisium "Any" Infusions not counted as Fire gains
+# (UNVERIFIED: the lower reading). Not read (named): its "Ancestral Boost has (15-25)% increased effect on your skills
+# per summoned Spirit of Ngamahu" (an UNDERCOUNT with Spirits up), its cast-by-yourself wording on totems (taken as the
+# main's own casts).
+ASHCALLER_BOOST = re.compile(r"^The next (\d+) Fire Spells? you cast after gaining a Fire Infusion (?:are|is) "
+                             r"Ancestrally Boosted$", re.I)
+
+
+def ashcaller_share(spells: float, gains: float, casts: float, how: str = "") -> tuple[float, str]:
+    """(share of the main Fire Spell's casts Boosted, how) of Ashcaller's line (ASHCALLER_BOOST's note)."""
+    n, g, u = max(_num(spells), 0.0), max(_num(gains), 0.0), max(_num(casts), 0.0)
+    s = min(1.0, n * g / u) if u > 0 else 0.0
+    return s, (f"Ashcaller: the next {n:g} Fire Spells after each Fire Infusion gained, {g:.3f} gains/s"
+               f"{' (' + how + ')' if how else ''} of {u:.2f} casts/s: {s:.0%}"
+               + ("" if g > 0 else " (no Fire Infusion source: 0, no flat rate)"))
+
+
 def boost_support_skill(types: Iterable[str]) -> bool:
     """Whether a skill of these types can take Ngamahu's Fire / Ancestral Inferno (their 1.0 require / exclude types)."""
     t = set(types or ())
@@ -1286,6 +1310,9 @@ def boost_support_shares(build, main_name: str | None, uses: float) -> list[tupl
         s = min(1.0, max(_num(got), 0.0) / u) if u > 0 else 0.0
         out.append((s, f"Ngamahu's Fire: an Endurance Charge a boosted cast, {_num(got):.3f}/s reaching it ({how}) of "
                        f"{u:.2f} casts/s: {s:.0%}"))
+    ash = getattr(build, "fire_infusion_boost", None)  # (MECHR5: Ashcaller, ASHCALLER_BOOST's note)
+    if ash and _num(ash[0]) > 0:
+        out.append(ashcaller_share(ash[0], ash[1], u, ash[2] if len(ash) > 2 else ""))
     return out
 
 

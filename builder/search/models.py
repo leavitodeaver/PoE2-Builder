@@ -1988,8 +1988,8 @@ def own_minion_kills(skills: list[Skill], main: Skill | None, stats: dict) -> tu
 # (assumptions.main_time_share: its press-model scale x the time other presses leave it, with the cost cut) for
 # minion_deaths' own-use sources, Sacrifice and the main's Minion Pact: a minion is sacrificed / drained per use only
 # while the main is the skill being used, so its uses are read at that share (as PARSE6's Spinehail Bow uses,
-# BOW_SACRIFICE_STAT). None / unset: the whole fight, as before (a reader without an objective: conditions' and gems'
-# own minion_deaths calls pass none yet); a stats dict's "_main_share" is read the same way.
+# BOW_SACRIFICE_STAT). None / unset: the whole fight, as before (a reader without an objective or a main skill; MECHR4:
+# every caller passes it through assumptions.minion_death_share); a stats dict's "_main_share" is read the same way.
 SACRIFICE_SHARE_STAT = "_sacrifice_main_share"
 
 
@@ -18129,6 +18129,16 @@ DISENGAGE, DISENGAGE_SECOND = "Disengage", "disengage_%_chance_for_additional_sh
 PARRIED_SETS = {
     "Fangs of Frost": ("Stab", "Explosion", True, "model-gem19-fangs-of-frost-parried"),
     "Disengage": ("Initial Strike", "Shockwave", True, "model-gem19-disengage-parried"),
+    # (MECHR3, the manager 16 Dec 09:33; a possible OVERCOUNT: PoB scores an "Explosion" set as if every hit made one)
+    # the 1.0 consumers' Explosion sets (overlay game-27404403 act_str.lua: EngagePlayer "Engage" / "Explosion",
+    # GladiatorsProwessPlayer "Strike" / "Explosion", ChannelledBloodiedBladePlayer "Strikes" / "Explosion"); their
+    # texts: Engage "Hitting an enemy that has been Parried Consumes the Debuff to cause an explosion around them";
+    # Gladiator's Prowess / Bloodied Blade "Hitting a Parried target Consumes the Debuff to cause an explosion of gore".
+    # Bloodied Blade also "expending a Frenzy Charge to use this Skill causes the explosion from every target Hit":
+    # its share is 1 - (1 - Parried share)(1 - the share of its uses that spend a Frenzy Charge), mechr1.explosion_share.
+    "Engage": ("Engage", "Explosion", True, "model-mechr3-consumer-explosions"),
+    "Gladiator's Prowess": ("Strike", "Explosion", True, "model-mechr3-consumer-explosions"),
+    "Bloodied Blade": ("Strikes", "Explosion", True, "model-mechr3-consumer-explosions"),
 }
 
 
@@ -21274,14 +21284,17 @@ def lingering_illusion_rate(stats: dict | None = None, reliant: bool = False,
 def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, pob: float = 0.0,
                         roll_seconds: float = DODGE_ROLL_SECONDS, charged: bool = False,
                         main: str = "", fight_gap: float = 0.0, use_every: float = 0.0,
-                        where: str = "", draws: bool = True) -> tuple[float, list[dict], list[dict]]:
+                        where: str = "", draws: bool = True,
+                        copy: tuple[float, str] = (VOID_COPY_SECONDS, "")) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Void Illusion (see above): `blast` one explosion's damage (PoB's), `cooldown` the
     copy's cooldown (PoB's, after recovery), `main_dps` the main skill's, `pob` PoB's Full DPS entry (taken out);
     `charged`: another model already has the build rolling every DODGE_EVERY s; `fight_gap`: seconds between the
     fight's own rolls (roll_cadence; 0 = none); `use_every`: seconds between the boss's uses (boss_use_every, at
     `where`; 0 = no rate); `draws`: its copies are Shades that draw the boss's uses (1.0), else only the dodged use
-    reaches one (DODGED_ON_COPY's note)."""
+    reaches one (DODGED_ON_COPY's note); `copy`: (the copy's seconds, how), mechr1.void_shade_seconds' (MECHR4: the
+    build's Skill Effect Duration and Shade duration lines, "Shade duration is infinite"), else the base 2 s."""
     blast, cooldown = max(number(blast), 0.0), max(number(cooldown), 0.0)
+    copy_s = copy[0] if copy[0] == math.inf else (number(copy[0]) or VOID_COPY_SECONDS)
     fight_gap, use_every = max(number(fight_gap), 0.0), max(number(use_every), 0.0)
     label = "Void Illusion: explosions when the boss destroys your dodge-roll copies*"
     out = {VOID_ILLUSION: pob} if pob > 0 else {}  # (MECHB45's tally: this group's own entry off the name's total)
@@ -21290,10 +21303,10 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
         return 0.0, [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
                           "entry_cut": out, "basis": took + ("PoB gives the explosion no damage here" if blast <= 0 else
                                                              f"no boss use rate ({where}): no copy destroyed, 0")}]
-    hit = 1 - math.exp(-VOID_COPY_SECONDS / use_every)
+    hit = 1 - math.exp(-copy_s / use_every)
     free_gap = (min(fight_gap, DODGE_EVERY) if fight_gap > 0 else DODGE_EVERY) if charged else fight_gap
     reach = dict(draws=draws, dodge_gap=fight_gap if fight_gap > 0 else math.inf)  # (no dodging rolls: none aimed)
-    free = copies_destroyed(free_gap, VOID_COPY_SECONDS, use_every, cooldown, **reach) * blast
+    free = copies_destroyed(free_gap, copy_s, use_every, cooldown, **reach) * blast
     purpose = max(DODGE_EVERY, cooldown)
     busy = lost = 0.0
     every, dps = free_gap, free
@@ -21301,13 +21314,14 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
         extra = 1 / purpose - (1 / fight_gap if fight_gap > 0 else 0.0)
         p_busy = min(roll_seconds * extra, 0.95)
         p_lost = p_busy * max(number(main_dps), 0.0)
-        p_dps = copies_destroyed(purpose, VOID_COPY_SECONDS, use_every, cooldown, **reach) * blast
+        p_dps = copies_destroyed(purpose, copy_s, use_every, cooldown, **reach) * blast
         if p_dps - p_lost > free:
             every, dps, busy, lost = purpose, p_dps, p_busy, p_lost
     rolls = (f"the fight's own rolls ({'none' if fight_gap <= 0 else f'one every {fight_gap:.2f} s'}"
              + (f"; another model already has the build rolling every {DODGE_EVERY:g} s" if charged else "") + ")")
     basis = (took + f"The game: a copy each dodge roll, at most one per {cooldown:g} s (its cooldown), 1 Life, "
-             f"{VOID_COPY_SECONDS:g} s; it explodes only when an enemy destroys it: "
+             + ("never expiring" if copy_s == math.inf else f"{copy_s:.2f} s") + (f" ({copy[1]})" if copy[1] else "")
+             + "; it explodes only when an enemy destroys it: "
              + (f"a Shade draws the boss's uses (KeywordPopups Shade), so a boss use while it stands ({where}: a use "
                 f"every {use_every:.2f} s, {hit:.0%} of copies, at most one a use; LOW)" if draws else
                 f"it draws no attacks (0.5's copy), so only the use a dodging roll dodged ({where}: a use every "
@@ -29116,7 +29130,7 @@ def critical_weakness_stacks(texts: list[str], skills: list[Skill], stats: dict,
                      + (" (with your other spells': " + ", ".join(f"{k} {v:.2f}/s" for k, v in side) + ")" if side
                         else ""))
     if n := total(CW_PARRY):
-        parry = 1 / PARRY_EVERY if any(s.name in PARRY_SKILLS for s in skills) else 0.0
+        parry = 1 / PARRY_EVERY if parries_made(skills, stats) else 0.0  # (MECHR4: the dual-sword Parry too)
         held += n * parry * seconds
         parts.append(f"{n:g} a parry x {parry:.2f} parries/s" + (f" (a telegraphed hit every {PARRY_EVERY:g} s, the "
                                                                  "user's cadence, MEDIUM)" if parry else
@@ -33190,8 +33204,16 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
     plan parries when that pays for its time. Whether the consuming hit's extra part also takes the 50% more isn't
     known: not counted (the lower reading, LOW)."""
     names = {s.name: s for s in skills if s.name in PARRY_SKILLS}
-    if not names:
+    from builder.search import mechr1 as gt_mechr1  # (MECHR4: Greentusk's off-hand Engage, a Parried source)
+
+    engage_src = (gt_mechr1.GREENTUSK_ENGAGE_KEY in (stats.get("_parried_seconds") or {})
+                  and any(s.name == "Engage" for s in skills))
+    sword_src = "Parry" not in names and gt_mechr1.SWORD_PARRY_KEY in (stats.get("_parried_seconds") or {})
+    if sword_src:  # (MECHR4: 1.0's dual-sword Parry, read as the buckler Parry; mechr1.sword_parry)
+        names = {**names, "Parry": None}
+    if not names and not engage_src:
         return ParryPlan(0.0, 0.0, "")
+    names = {**names, **({gt_mechr1.GREENTUSK_ENGAGE_KEY: None} if engage_src else {})}
     if any(PARRIED_SPELL_INSTEAD.match(str(t).strip()) for t in stats.get("_texts") or ()):  # (MECH86: Nocturne)
         return ParryPlan(0.0, 0.0, f"{', '.join(names)}: Parried enemies take more Spell Damage instead of more Attack "
                                    "Damage (Nocturne), so " + ("an Attack main skill gains nothing from it: not used" if attack
@@ -33215,6 +33237,8 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
     # (R10 MECHAB1, 1.0.0 line 1713: each skill's Parried seconds from PoB with its duration modifiers, mecha2.parried_seconds;
     # PARRIED_SECONDS where none was read)
     lasts = {k: number(v) for k, v in (stats.get("_parried_seconds") or {}).items() if number(v) > 0}
+    if sword_src and gt_mechr1.SWORD_PARRY_KEY in lasts:
+        lasts["Parry"] = lasts[gt_mechr1.SWORD_PARRY_KEY]
     if "Parry" in names:  # the user (11 Nov): attack as often as possible, parry only the boss's telegraphed hits
         lasting = lasts.get("Parry", PARRIED_SECONDS)
         stunned = min(max(stun[0], 0.0), 1.0)  # (MECHC30: Heavy Stun from parrying, recovery.parry_heavy_stun)
@@ -33263,6 +33287,10 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
                           + (f"; Heavy Stun from its blocks: {refute[1]}" + ("" if not stun_at else
                              f", so the boss is Parried {up:.0%} of the fight and the stun's {PLAYER_HEAVY_STUN_SECONDS:g} s "
                              "are lost too") if refute[1] else ""))))
+    if engage_src and (got := gt_mechr1.greentusk_engage_option(lasts, hps, consumes, keep, more)) is not None:
+        options.append((got[0], ParryPlan(got[1], got[2], got[3])))  # (MECHR4: Greentusk's off-hand Engage)
+    if not options:
+        return ParryPlan(0.0, 0.0, "Engage (Greentusk in the off hand): the main skill has no hits read, not used")
     gain, best = max(options, key=lambda o: o[0])
     if gain <= 1.0:
         return ParryPlan(0.0, 0.0, "; ".join(p.how for _, p in options) + f": x{gain:.2f} at best, not worth the time: not used")
@@ -33270,11 +33298,35 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
                      + (" and its own extra part" if payoff > 0 else "") + ")", best.parries, best.guarded)
 
 
+def parries_made(skills: list[Skill], stats: dict | None = None) -> bool:
+    """(MECHR4, the manager 16 Dec 10:51) whether the build PARRIES (a parry event: Parry, Refutation's parries, or 1.0's
+    dual-sword Parry, mechr1.SWORD_PARRY_KEY in stats["_parried_seconds"]). Greentusk's Engage applies Parried without
+    parrying: not a parry here (parry_sourced counts it as a Parried source)."""
+    if any(s.name in PARRY_SKILLS for s in skills):
+        return True
+    from builder.search import mechr1
+
+    return mechr1.SWORD_PARRY_KEY in ((stats or {}).get("_parried_seconds") or {})
+
+
+def parry_sourced(skills: list[Skill], stats: dict | None = None) -> bool:
+    """(MECHR4) whether the build has a Parried source parry_plan reads: Parry / Refutation, or Engage with Greentusk in
+    the off hand (mechr1.GREENTUSK_ENGAGE_KEY in stats["_parried_seconds"], the build's parried_seconds)."""
+    if any(s.name in PARRY_SKILLS for s in skills):
+        return True
+    from builder.search import mechr1
+
+    if mechr1.SWORD_PARRY_KEY in ((stats or {}).get("_parried_seconds") or {}):  # (MECHR4: 1.0's dual-sword Parry)
+        return True
+    return (mechr1.GREENTUSK_ENGAGE_KEY in ((stats or {}).get("_parried_seconds") or {})
+            and any(s.name == "Engage" for s in skills))
+
+
 def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: bool = False,
                 stun: tuple[float, str] = (0.0, ""), refute: tuple[float, str] = (0.0, ""),
                 payoff: float = 0.0, keep: float = 0.0) -> tuple[list[dict], list[dict]]:
     """The main skill's time spent parrying (parry_plan; the box itself is conditions' parryActive)."""
-    if main is None or not any(s.name in PARRY_SKILLS for s in skills):
+    if main is None or not parry_sourced(skills, stats):  # (MECHR4: or Greentusk's off-hand Engage)
         return [], []
     plan = parry_plan(skills, stats, main.attack, consumes, stun, refute, payoff, keep)
     notes = [{"label": "Parried (how the build parries the boss)", "value": f"{plan.box:.0%} of the main skill's hits",
@@ -33680,6 +33732,14 @@ def immobilise_rate(stats: dict, events: set[str]) -> tuple[float, str]:
 # area (it matters only where the damage depends on the area: UNDERCOUNT, small), and the Empowered-only lines on the
 # same share (MECH-C's kw-empowered model takes this share as one source; until then an UNDERCOUNT). The boosted hit's
 # 30% increased and 30% more are counted as (1 + 0.3 s / (1 + inc)) x (1 + 0.3 s), a little under the exact average.
+# (MECHR5, 1.0; an UNDERCOUNT before) Under 1.0 the Boost's own effect changed (KeywordPopups 172 AncestralBoost, game
+# 27404403: "Ancestrally Boosted Strikes summon two ancestral spirits that Echo the Strike. Other Ancestrally Boosted
+# Skills have 30% more damage and 25% increased area of effect"; 1.0.0 lines 863-866: the 2 Ancestors "deal 50% Less
+# Damage", none for a skill with a usage condition). This model still gave the 0.x effect (30% more for a Slam only):
+# now a Strike main gets ancestral_boost_model's Ancestors (ANCESTOR_HITS_BOSS x (1 - ANCESTOR_LESS) more on the share;
+# LOW, its R101-55 headline, RE-CHECK at 1.0; 0 with a usage condition) and any other attack main the 30% more (the 25%
+# area not counted, as before). The 1.0 Guided Hand (tree node 4331) keeps both lines. Not read: a use boosted by this
+# AND another source counted twice (the sources' mores multiply: a small OVERCOUNT where they overlap, LOW).
 
 ANCESTRAL_SLAM_MORE = 30  # AncestralBoost: "30% more damage" for a Slam (KeywordPopups; PoB's AncestralBoostMoreDamage 30)
 GUIDED_HAND = "GuidedHand"
@@ -33687,7 +33747,8 @@ BOOSTED_LINE = re.compile(r"^Ancestrally Boosted Attacks deal (\d+)% increased D
 
 
 def guided_hand_model(inputs: Inputs, lines: list[dict], stats: dict, main: Skill | None,
-                      slam: bool = False) -> tuple[list[dict], list[dict]]:
+                      slam: bool = False, strike: bool = False, conditioned: bool = False
+                      ) -> tuple[list[dict], list[dict]]:
     if not inputs.has(GUIDED_HAND) or main is None or not main.attack:
         return [], []
     if main.triggered:
@@ -33708,15 +33769,26 @@ def guided_hand_model(inputs: Inputs, lines: list[dict], stats: dict, main: Skil
             derived(GUIDED_HAND, "guidedHand", share * UNIT, boss=bosses.threshold_scale(stats),
                     physical=HEAVY_STUN_PHYSICAL, times=HEAVY_STUN_REPEAT[0], window=HEAVY_STUN_REPEAT[1],
                     stun=bosses.of(stats).heavy_stun_s)]  # (MECH80: no buildup during the stun)
-    if slam:
-        mods.append(line("1% more Damage", ANCESTRAL_SLAM_MORE / UNIT, when=when, per=GUIDED_HAND, skill=main.name))
+    effect = ""  # (MECHR5: the Boost's own effect, the comment above)
+    if rules10.on() and strike:
+        more = 0.0 if conditioned else ANCESTOR_HITS_BOSS * (100 - ANCESTOR_LESS)
+        effect = (f", and {more:g}% more: a Strike's {ANCESTOR_COUNT} Ancestors at {ANCESTOR_LESS:g}% less, "
+                  f"{ANCESTOR_HITS_BOSS:g} taken to reach the boss (LOW, RE-CHECK at 1.0)" if more > 0 else
+                  ", no Ancestors: a skill with a usage condition (1.0.0 line 866)")
+    elif rules10.on() or slam:
+        more = ANCESTRAL_SLAM_MORE
+        effect = f", and {more}% more: " + ("a Slam" if slam else "1.0's \"Other Ancestrally Boosted Skills\"")
+    else:
+        more = 0.0
+    if more > 0:
+        mods.append(line("1% more Damage", more / UNIT, when=when, per=GUIDED_HAND, skill=main.name))
     return mods, [{
         "label": "Guided Hand: Ancestrally Boosted attacks after a Heavy Stun",
-        "value": f"{share:.1%} of attacks boosted ({boost}% increased Damage on those"
-                 + (f", and {ANCESTRAL_SLAM_MORE}% more: a Slam" if slam else "") + ")",
+        "value": f"{share:.1%} of attacks boosted ({boost}% increased Damage on those" + effect + ")",
         "basis": f"{basis}; against {speed:.2f} attacks per second"
                  + ("; a boosted Slam's 25% increased area and the Empowered-only lines on those attacks aren't counted"
-                    if slam else "; the Empowered-only lines on those attacks aren't counted"),
+                    if slam or (rules10.on() and not strike) else "; the Empowered-only lines on those attacks aren't "
+                    "counted"),
         "play": "A build made to stun (more stun buildup, Physical melee slams) heavy-stuns more often and boosts more attacks.",
         "confidence": "theory", "entry": "guided-hand-boost"}]
 
@@ -37917,7 +37989,8 @@ RAISED_PARRIED_BASE_S = 2.0
 # (R10 MODEL10, AUDIT77's GAP2 nit) that base is Parried's own duration, so the build's "N% increased / reduced Parried
 # Debuff Duration" lines (PoB's ParryDebuffDuration INC, ModParser 517; GGG's 1.0 tree: 9 nodes of 8-30%) scale it:
 # base x (1 + their sum / 100). The 0.5 form's own "for N seconds" is left as written (unchanged before 1.0). Not read
-# here: the Master at Arms' "Parried Debuff lasts for an additional +1 second" (NEWD5's master_at_arms rows).
+# here: the Master at Arms' "Parried Debuff lasts for an additional +1 second" (NEWD5's master_at_arms rows). (MECHR4:
+# now read, mechr1.PARRIED_ADDED: the added seconds join the base before the increase, base (2 + added) x (1 + inc).)
 PARRIED_DURATION_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Parried Debuff Duration$", re.I)
 
 
@@ -37925,7 +37998,9 @@ def raised_parried_base(texts: list[str]) -> tuple[float, float]:
     """(the 1.0 Raise Shield Parried seconds, the summed Parried Debuff Duration increase %) (see the note above)."""
     inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for t in texts if (m := PARRIED_DURATION_LINE.match((t or "").strip())))
-    return RAISED_PARRIED_BASE_S * max(0.0, 1 + inc / 100), inc
+    from builder.search import mechr1  # (MECHR4: "Parried (Debuff) lasts for an additional +N second(s)")
+
+    return (RAISED_PARRIED_BASE_S + mechr1.parried_added_seconds(texts)) * max(0.0, 1 + inc / 100), inc
 
 
 def raised_parried(plan: RaisedPlan, texts: list[str], main: Skill, hps: float = 0.0,

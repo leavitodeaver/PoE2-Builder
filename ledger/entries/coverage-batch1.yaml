@@ -417,6 +417,11 @@
     builder/search/models.py guided_hand_model: share of attacks boosted = Heavy Stuns per second / attacks per second,
     the stuns from models.heavy_stun_rate (the main skill's own buildup: PoB's per-hit buildup less its Cold share, at the
     game files' Arbiter of Ash threshold, the boss the user chose on 9 Nov, +500% threshold for 16.5 s after each stun). The boost's own line ("Ancestrally Boosted Attacks deal 30% increased Damage") is counted at that share.
+    (MECHR5, 1.0; an UNDERCOUNT before) The Boost's own effect under 1.0 (KeywordPopups 172, game 27404403; 1.0.0 lines
+    863-866): a boosted Strike's 2 Ancestors at 50% less (ancestral_boost_model's ANCESTOR_HITS_BOSS headline, LOW,
+    RE-CHECK at 1.0; none with a usage condition), any other boosted attack 30% more (0.5: a Slam only). The 1.0
+    Guided Hand (tree node 4331) keeps both lines. Tests: test_mechr1 test_guided_hand_gives_1_0_boost_effects;
+    test_models' two Guided Hand tests pinned to 0.5.
   sources: ["https://poe2db.tw/us/Heavy_Stun", "PoE2 0.2.0 patch notes (Primed for Stun at 70% for Unique monsters)",
             "game files build 26476662: KeywordPopups HeavyStun/Stun/Cold, DefaultMonsterStats, MonsterVarieties, Mods MonsterUnique2"]
   test_in_game: "On a boss, count your Heavy Stuns over a minute of fighting; the result's share follows from that."

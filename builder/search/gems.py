@@ -3853,7 +3853,11 @@ class Gems:
             return False
         # (the minion inputs as the scorer reads them: minion_rank_stats)
         stats = minion_rank_stats(build)
-        stats["_minion_deaths"] = models.minion_deaths(skills, main, stats)  # (Cast on Minion Death)
+        # (Cast on Minion Death; MECHR4, an OVERCOUNT before: the main's Sacrifice / Minion Pact uses at its share of
+        # the fight, assumptions.minion_death_share, not over the whole fight)
+        from builder.search.assumptions import minion_death_share
+
+        stats["_minion_deaths"] = models.minion_deaths(skills, main, {**stats, **minion_death_share(build, main)})
         # (SEARCH18; MECH67's note: this ranking read a flat 20 Power, an UNDERCOUNT for a build with Power lines) the
         # boss's Power and the roll distance from the build's own lines, as Assumptions.models gives the Energy models
         texts = [e["text"] for e in build.call("sourceLines")["lines"]]

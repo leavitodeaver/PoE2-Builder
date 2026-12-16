@@ -836,3 +836,439 @@ def test_minion_pacts_deaths_read_the_mains_uses_at_its_share(monkeypatch):
     half, half_how = models.minion_deaths([zombies, main], main, {"Speed": 2.0, models.SACRIFICE_SHARE_STAT: 0.5,
                                                                   models.MAIN_PAID_KEY: 0.5})
     assert whole > half > 0 and "1.00 uses/s" in half_how and "2.00 uses/s" in how
+
+
+def test_consumer_explosions_count_only_on_a_parried_boss_or_a_spent_frenzy_charge(monkeypatch):
+    """(MECHR3) Engage / Gladiator's Prowess / Bloodied Blade's Explosion sets are PARRIED_SETS parts: plain + Explosion
+    x the share that consumes Parried; Bloodied Blade's also on every hit of a use spending a Frenzy Charge."""
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    for name, plain in (("Engage", "Engage"), ("Gladiator's Prowess", "Strike"), ("Bloodied Blade", "Strikes")):
+        assert models.PARRIED_SETS[name][:2] == (plain, "Explosion")
+        sets = [{"label": plain, "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Explosion", "TotalDPS": 300.0, "Speed": 1.0}]
+        mods, notes = models.shock_set_model(models.Skill(name, 1, attack=True), "Explosion", sets, 0.25, "plan")
+        assert notes[0]["value"] == f"x{(100 + 300 * 0.25) / 300:.3f}"  # (the plain set + the Explosion x share)
+    # Bloodied Blade: either route
+    share, how = mechr1.explosion_share("Bloodied Blade", 0.2, 0.5, 2.0, "plan")
+    assert share == pytest.approx(1 - 0.8 * 0.75) and "Frenzy" in how
+    assert mechr1.explosion_share("Bloodied Blade", 0.2, 0.0, 2.0)[0] == pytest.approx(0.2)  # (no Frenzy source)
+    assert mechr1.explosion_share("Bloodied Blade", 0.0, 5.0, 2.0)[0] == pytest.approx(1.0)  # (capped)
+    assert mechr1.explosion_share("Engage", 0.2, 5.0, 2.0)[0] == pytest.approx(0.2)  # (Engage: Parried only)
+
+
+def test_every_minion_deaths_caller_reads_the_mains_uses_at_its_share(monkeypatch):
+    """(MECHR4, the manager's row 1, an OVERCOUNT before) assumptions.minion_death_share gives minion_deaths the main's
+    share of the fight; Conditions' minion inputs, gems' Cast on Minion Death ranking and assumptions' own stats-dict
+    callers (Grim Feast, the ES reform clock, the revive rates, spent_rates' Sacrifice corpses) pass it, so the main's
+    Sacrifice / Minion Pact uses no longer count over the whole fight. Without an objective or a main: {} (whole fight)."""
+    import inspect
+    import re
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, conditions, gems, models
+    main = models.Skill("Frost Darts", 1)
+    assert assumptions.minion_death_share(SimpleNamespace(), main) == {}  # (no objective: as before)
+    monkeypatch.setattr(assumptions, "main_time_share", lambda build, skill, hits=True, cost=True: 0.4)
+    build = SimpleNamespace(objective=SimpleNamespace(busy=lambda: 0.0))
+    assert assumptions.minion_death_share(build, main) == {models.SACRIFICE_SHARE_STAT: 0.4}
+    assert assumptions.minion_death_share(build, None) == {}
+    # (every caller that builds its own stats dict passes the share: a source check, so a new caller is caught)
+    for module in (assumptions, conditions, gems):
+        source = inspect.getsource(module)
+        for call in re.finditer(r"models\.(minion_deaths|sacrifice_corpses)\(\w+, \w+, \{", source):
+            depth, end = 1, call.end()
+            while depth:  # (the dict literal's own closing brace)
+                depth += {"{": 1, "}": -1}.get(source[end], 0)
+                end += 1
+            if re.match(r"\s*\w+: \w+ for ", source[call.end():end]):
+                continue  # (a filtered copy of a stats dict that has it: eternal_march's, from Assumptions.models)
+            assert "minion_death_share" in source[call.end():end], (module.__name__, source[call.start():end][:160])
+    assert "minion_death_share" in inspect.getsource(conditions.Conditions._minion_inputs)
+
+
+def test_parried_added_seconds_join_the_base_before_the_duration_modifiers():
+    """(MECHR4, an UNDERCOUNT before) "Parried (Debuff) lasts for an additional +N second(s)" (sword implicits, the Legacy
+    of Greentusk rune, Greentusk, the Master at Arms): added to the 2 s base before PoB's Duration modifiers."""
+    from builder.search import mechr1, models
+    texts = ["Parried Debuff lasts for an additional +1 second", "Parried lasts for an additional +2 seconds",
+             "Parried lasts for an additional 2 seconds per Rage"]  # (the last isn't the line: not read)
+    assert mechr1.parried_added_seconds(texts) == 3.0
+    got, how = mechr1.with_parried_added(({"Parry": 3.0}, "Parry 2 s x1.50"), texts)
+    assert got["Parry"] == pytest.approx(3.0 * 5 / 2) and got["Refutation"] == pytest.approx(5.0) and "+3 s" in how
+    assert mechr1.with_parried_added(({"Parry": 3.0}, "x"), ["other"]) == ({"Parry": 3.0}, "x")  # (none: unchanged)
+    assert mechr1.with_parried_added(({}, ""), texts[:1])[0] == {"Parry": 3.0, "Refutation": 3.0}
+    base, inc = models.raised_parried_base(["Parried Debuff lasts for an additional +1 second",
+                                            "50% increased Parried Debuff Duration"])
+    assert base == pytest.approx(3.0 * 1.5) and inc == 50
+
+
+def test_greentusk_off_hand_engage_is_a_parried_source(monkeypatch):
+    """(MECHR4, an UNDERCOUNT before) "Engage applies Parried on Hit while in Off-hand": parry_plan's "Engage (Greentusk)"
+    option. An Engage main alternates apply / consume with the 1 s Consume immunity; a pressed Engage beside a
+    non-consuming main keeps the boss Parried while it attacks, at the presses' time; a consuming main eats it, then 1 s."""
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    key, use, main_key = mechr1.GREENTUSK_ENGAGE_KEY, mechr1.GREENTUSK_ENGAGE_USE, mechr1.GREENTUSK_ENGAGE_MAIN
+    # an Engage main at 0.4 s a use, Parried 3 s: consume, two uses in the 1 s immunity (0.4, 0.8), apply at 1.2: 1 in 4
+    gain, box, lost, how = mechr1.greentusk_engage_option({key: 3.0, use: 0.4, main_key: 1.0}, 2.5, True, 0.0, 0.5)
+    assert box == pytest.approx(1 / 4) and lost == 0 and gain == pytest.approx(1 + 0.5 / 4) and "UNSETTLED" in how
+    assert mechr1.greentusk_engage_option({key: 2.0, use: 2.5, main_key: 1.0}, 0.4, True, 0.0, 0.5)[1] == 0.0
+    # pressed beside a non-consuming main: Parried all the time it attacks, the press's time lost
+    gain, box, lost, _ = mechr1.greentusk_engage_option({key: 3.0, use: 0.6, main_key: 0.0}, 2.0, False, 0.0, 0.5)
+    assert box == 1.0 and lost == pytest.approx(0.6 / 3.3) and gain == pytest.approx(1.5 * (1 - 0.6 / 3.3))
+    # pressed beside a consuming main (2 hits/s): press 0.6 + next hit 0.5 + immunity 1 = 2.1 s, one hit of 3 attacked
+    gain, box, lost, _ = mechr1.greentusk_engage_option({key: 3.0, use: 0.6, main_key: 0.0}, 2.0, True, 0.0, 0.5)
+    assert box == pytest.approx(1 / (2 * 1.5)) and lost == pytest.approx(0.6 / 2.1)
+    assert mechr1.greentusk_engage_option({}, 2.0, False, 0.0, 0.5) is None
+    # parry_plan takes it with no Parry / Refutation, and only with Engage in the build
+    engage, strike = models.Skill("Engage", 2, attack=True), models.Skill("Test Strike", 1, attack=True)
+    stats = {"Speed": 2.0, "HitChance": 100, "_parried_seconds": {key: 3.0, use: 0.6, main_key: 0.0}}
+    plan = models.parry_plan([strike, engage], stats, True)
+    assert plan.box == 1.0 and plan.lost == pytest.approx(0.6 / 3.3) and "Greentusk" in plan.how
+    assert models.parry_plan([strike], stats, True).box == 0.0 and not models.parry_sourced([strike], stats)
+    assert models.parry_sourced([strike, engage], stats) and not models.parry_sourced([strike, engage], {})
+    # the line, from the off hand only
+    assert mechr1.GREENTUSK_ENGAGE.match("Engage applies Parried on Hit while in Off-hand")
+
+
+def test_greentusk_engage_reads_the_off_hand_item_only(monkeypatch):
+    """(MECHR4) greentusk_engage: Greentusk as Weapon 2 and an enabled Engage; Weapon 1 or no Engage: none."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+
+    class B:
+        def __init__(self, source, skills):
+            self.source, self.skills = source, skills
+
+        def call(self, what, **kw):
+            return {"sourceLines": {"lines": [{"text": "Engage applies Parried on Hit while in Off-hand", "source": self.source},
+                                              {"text": "Parried lasts for an additional +2 seconds", "source": self.source}]},
+                    "activeSkills": {"skills": self.skills},
+                    "useRates": {"rates": [{"name": "Other", "speed": 9.0}, {"name": "Engage", "speed": 2.0}]},
+                    "stats": {"Speed": 4.0}}[what]
+
+    engage = [{"name": "Engage", "group": 3}]
+    texts = ["Parried lasts for an additional +2 seconds"]
+    got, how = mechr1.greentusk_engage(B("item:Weapon 2", engage), "Test Strike", texts)
+    assert got == {mechr1.GREENTUSK_ENGAGE_KEY: 4.0, mechr1.GREENTUSK_ENGAGE_USE: 0.5, mechr1.GREENTUSK_ENGAGE_MAIN: 0.0}
+    assert mechr1.greentusk_engage(B("item:Weapon 2", engage), "Engage", texts)[0][mechr1.GREENTUSK_ENGAGE_USE] == 0.25
+    assert mechr1.greentusk_engage(B("item:Weapon 1", engage), "Test Strike", texts)[0] == {}
+    assert mechr1.greentusk_engage(B("item:Weapon 2", []), "Test Strike", texts)[0] == {}
+
+
+def test_void_illusion_shade_stands_its_own_seconds(monkeypatch):
+    """(MECHR4, row 2) 1.0 Void Illusion Shades have 1 Life (any boss Hit destroys one: Shade Life moves nothing); how
+    long one stands does: PoB's duration (Skill Effect Duration) x the Shade duration lines; "Shade duration is
+    infinite": until destroyed. More seconds standing: more destroyed by the boss's uses, more explosions."""
+    import math
+
+    from builder import rules10
+    from builder.preview import stealth
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+
+    class B:
+        def __init__(self, lines):
+            self.lines = lines
+
+        def call(self, what, **kw):
+            return {"lines": [{"text": t, "source": "tree"} for t in self.lines]}
+
+    monkeypatch.setattr(stealth, "shade_inputs", lambda build: (stealth.SHADE_SECONDS * 1.5, 0.5, "Shade duration +50%"))
+    seconds, how = mechr1.void_shade_seconds(B([]), {"duration": 2.4})
+    assert seconds == pytest.approx(2.4 * 1.5) and "2.40" in how and "+50%" in how
+    assert mechr1.void_shade_seconds(B([]), {})[0] == pytest.approx(3.0)
+    assert mechr1.void_shade_seconds(B(["Shade duration is infinite"]), {"duration": 2.0})[0] == math.inf
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert mechr1.void_shade_seconds(B(["Shade duration is infinite"]), {})[0] == models.VOID_COPY_SECONDS
+    # the model: longer-standing Shades are destroyed more often; never expiring: one a boss use at most
+    base = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True)[0]
+    longer = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True, copy=(4.0, "x"))[0]
+    never = models.void_illusion_model(100.0, 4.0, fight_gap=3.0, use_every=2.0, charged=True, copy=(math.inf, "inf"))
+    assert base < longer < never[0] and never[0] == pytest.approx(100.0 / 4.0) and "never expiring" in never[2][-1]["basis"]
+
+
+def test_two_one_hand_swords_grant_parry_to_the_parry_plan(monkeypatch):
+    """(MECHR4, found on row 4, an UNDERCOUNT before) 1.0's CharacterMeleeSkills grants Parry to two One Hand Swords;
+    PoB's overlay has no such skill, so the plan read none. mechr1.sword_parry puts it in the Parried seconds and
+    parry_plan reads it as the buckler Parry when no Parry skill is in the build."""
+    from types import SimpleNamespace
+
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    sword = SimpleNamespace(type="One Hand Sword")
+    two = SimpleNamespace(equipped={"Weapon 1": sword, "Weapon 2": sword})
+    got, how = mechr1.sword_parry(two, ["Parried Debuff lasts for an additional +1 second"])
+    assert got == {mechr1.SWORD_PARRY_KEY: 3.0} and "One Hand Swords" in how
+    assert mechr1.sword_parry(SimpleNamespace(equipped={"Weapon 1": sword}), [])[0] == {}
+    assert mechr1.sword_parry(SimpleNamespace(equipped={"Weapon 1": sword, "Weapon 2": SimpleNamespace(type="Dagger")}),
+                              [])[0] == {}
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert mechr1.sword_parry(two, [])[0] == {}
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    strike = models.Skill("Test Strike", 1, attack=True)
+    stats = {"Speed": 1.0, "HitChance": 100, "_parried_seconds": {mechr1.SWORD_PARRY_KEY: 3.0}}
+    plan = models.parry_plan([strike], stats, True)
+    assert plan.box > 0 and "Parry the boss's telegraphed hits" in plan.how and "Parried 3 s" in plan.how
+    assert models.parry_sourced([strike], stats) and not models.parry_sourced([strike], {})
+    assert models.parry_plan([strike], {"Speed": 1.0, "HitChance": 100}, True).box == 0.0
+
+
+def test_cleaving_stance_reads_the_main_uses_from_a_supported_stance():
+    class B:
+        def groups(self):
+            return [{"gems": [{"name": "Sand Scour"}, {"name": "Cleaving Stance"}]},
+                    {"gems": [{"name": "Bloodied Blade"}]},
+                    {"enabled": False, "gems": [{"name": "Gladiator's Prowess"}, {"name": "Cleaving Stance"}]}]
+
+    sup = mechr1.cleaving_supported(B(), ("Bloodied Blade", "Sand Scour", "Gladiator's Prowess"))
+    assert sup == {"Sand Scour"}
+    # another main: half its uses Readied, a quarter of the entries from the supported Sand Scour
+    mods, notes = mechr1.cleaving_stance_mods("Cleave", 2.0, 0.5, {"Sand Scour": (0.25, ""), "Bloodied Blade": (0.75, "")},
+                                              sup)
+    assert len(mods) == 1 and notes and "+3.1% Area" in notes[0]["value"]
+    # the supported entering skill as the main: each use from its own stance
+    _, notes = mechr1.cleaving_stance_mods("Sand Scour", 1.0, 1.0, {}, sup)
+    assert "+25.0% Area" in notes[0]["value"]
+    # the main enters it itself but unsupported, a supported other skill shares the entries
+    _, notes = mechr1.cleaving_stance_mods("Bloodied Blade", 1.0, 1.0, {"Sand Scour": (1.0, "")}, sup)
+    assert "+12.5% Area" in notes[0]["value"]
+    assert mechr1.cleaving_stance_mods("Cleave", 2.0, 0.5, {}, set()) == ([], [])
+    assert mechr1.cleaving_stance_mods("Cleave", 2.0, 0.0, {"Sand Scour": (1.0, "")}, sup)[0] == []
+
+
+def test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks():
+    from builder.search import conditions
+
+    # Sand Scour: 3 disks a use that Consumes a Frenzy Charge, capped at its uses
+    assert mechr1.frenzy_disks("Sand Scour", 2.0, 0.5)[0] == pytest.approx(1.5)
+    assert mechr1.frenzy_disks("Sand Scour", 0.2, 0.5)[0] == pytest.approx(0.6)
+    assert mechr1.frenzy_disks("Sand Scour", 2.0, 0.0)[0] == 0.0
+    # the Sand Stance variant sets: a disk a Sand(-and-Blood) use; Cyclone a disk every 0.333 s of its Sand time share
+    shares = {"plain": 0.5, "ready": 0.1, "both": 0.1, "blood": 0.1, "sand": 0.2}
+    assert mechr1.variant_disks("Sword Slash", 2.0, shares)[0] == pytest.approx(0.6)
+    assert mechr1.variant_disks("Cyclone", 2.0, {"sand": 0.5}, by_time=True)[0] == pytest.approx(0.5 / 0.333)
+    assert mechr1.variant_disks("Haemorrhage", 2.0, shares)[0] == 0.0
+    # the support's line, read per disk hit (one a disk), not per main-skill hit
+    line = conditions.BREAK_STATS[mechr1.ERODING_STAT].format("820")
+    got = conditions._armour_break_source(line, {"Speed": 5.0, "HitChance": 100.0, "_sand_disks": (1.5, 9.0, "x")})
+    assert got[0] == pytest.approx(820 * 1.5)
+    got = conditions._armour_break_source(line, {"Speed": 5.0, "HitChance": 100.0})
+    assert got[0] == 0.0 and "no Sand Disks" in got[3]
+    assert mechr1.eroding_break("Hits Break 50 Armour", {}) is None
+
+
+def test_buried_disk_supply_reads_sand_scours_disks_from_its_frenzy_uses(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.preview import buried
+    from builder.search import conditions
+
+    rates = {"Sand Scour": 2.0, "Gladiator's Prowess": 1.0}
+    monkeypatch.setattr(buried, "_uses", lambda build, main, stats, name: (rates.get(name, 0.0), "test", {}))
+    monkeypatch.setattr(buried, "sand_stance_rate", lambda build, main, stats: (0.0, "test"))
+    frenzy = {"Sand Scour": 0.5, "Gladiator's Prowess": 0.0}
+    monkeypatch.setattr(conditions, "charges_reaching", lambda build, kind, name: (frenzy.get(name, 0.0), "test"))
+    got = buried.disk_supply(SimpleNamespace(), SimpleNamespace(name="Sword Slash"), {}, only={"Sand Scour",
+                                                                                              "Gladiator's Prowess"})
+    assert got.rate == pytest.approx(1.5) and [m[0] for m in got.makers] == ["Sand Scour"]
+    frenzy["Gladiator's Prowess"] = 4.0  # (capped at its 1 use a second)
+    got = buried.disk_supply(SimpleNamespace(), SimpleNamespace(name="Sword Slash"), {}, only={"Sand Scour",
+                                                                                              "Gladiator's Prowess"})
+    assert got.rate == pytest.approx(1.5 + 3.0)
+
+
+def test_sand_scour_main_adds_its_three_disks_on_frenzy_uses_only():
+    sets = [{"label": "Strike", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Sand Disks", "TotalDPS": 40.0, "Speed": 1.0}]
+    assert mechr1.frenzy_shares(2.0, 0.5) == {"plain": 0.75, "frenzy": 0.25}
+    assert mechr1.frenzy_shares(2.0, 9.0)["frenzy"] == 1.0 and mechr1.frenzy_shares(0.0, 1.0)["frenzy"] == 0.0
+    # scored on the Strike: a quarter of the uses add 3 disks' hits -> (100 + 0.25 x 3 x 40) / 100
+    mods, notes = mechr1.stance_variant_model("Sand Scour", "Strike", sets, mechr1.frenzy_shares(2.0, 0.5))
+    assert mods[0]["value"] == pytest.approx(30.0) and "Frenzy" in notes[0]["label"]
+    # scored on the Sand Disks set (every use read as one disk): brought down to Strike + its Frenzy share's disks
+    mods, _ = mechr1.stance_variant_model("Sand Scour", "Sand Disks", sets, mechr1.frenzy_shares(2.0, 0.0))
+    assert mods[0]["value"] == pytest.approx(100 * (100 / 40 - 1))
+
+
+def test_dual_sword_parry_and_greentusk_reach_every_parry_gate():
+    import inspect
+
+    from builder.search import assumptions, models, support10
+
+    eng = [Skill("Engage", 1, attack=True)]
+    sword = {"_parried_seconds": {mechr1.SWORD_PARRY_KEY: 2.0}}
+    tusk = {"_parried_seconds": {mechr1.GREENTUSK_ENGAGE_KEY: 4.0}}
+    assert models.parries_made(eng, sword) and models.parry_sourced(eng, sword)
+    assert not models.parries_made(eng, tusk) and models.parry_sourced(eng, tusk)  # (Engage applies Parried, no parry)
+    assert not models.parries_made(eng, {}) and models.parries_made([Skill("Parry", 1)], {})
+    # the Stun-bar plan, the Critical Weakness per-parry line and Retaliate's buildup read the same sources
+    assert "parry_sourced" in inspect.getsource(assumptions.stun_bar_plan)
+    assert "parries_made" in inspect.getsource(models.critical_weakness_stacks)
+    assert "parries_made" in inspect.getsource(support10.stun_buildup_share)
+    got = models.critical_weakness_stacks(["Parrying applies 2 Stacks of Critical Weakness"], eng,
+                                          {"Speed": 1.0, **sword}, None, 0.0)
+    assert "parries/s" in str(got) and "no Parry / Refutation" not in str(got)
+
+
+def test_dual_sword_parry_sweep_scales_sword_slashs_hit_by_their_multipliers():
+    import inspect
+
+    from builder.search import assumptions
+
+    assert len(mechr1.SWORD_PARRY_MULT) == len(mechr1.SWORD_SLASH_MULT) == 40
+    hit, how = mechr1.sword_parry_hit(1000.0, 20)
+    assert hit == pytest.approx(1000 * 1.16 / 3.12) and "level 20" in how
+    assert mechr1.sword_parry_hit(1000.0, 1)[0] == pytest.approx(400.0)
+    assert mechr1.sword_parry_hit(1000.0, 99)[0] == pytest.approx(1000 * 2.64 / 8.28)  # (capped at the table's 40)
+    src = inspect.getsource(assumptions.parry_retaliation)
+    assert "sword_parry_hit" in src and "SWORD_PARRY_KEY" in src
+    # (MECHR5, POE2T30129) a dual-wield row has only per-hand hits; the level comes from the group's gem
+    row = {"MainHand.AverageHit": 28.3, "OffHand.AverageHit": 28.3, "HitChance": 76}
+    hit, level, how = mechr1.sword_slash_row_hit(row, [{"name": "Sword Slash", "level": 20}])
+    assert hit == pytest.approx(28.3) and level == 20 and "main hand" in how
+    assert mechr1.sword_slash_row_hit({"AverageHit": 50.0}, [])[:2] == (50.0, 1.0)
+    assert "sword_slash_row_hit" in src
+
+
+def test_sandblast_and_blade_plunge_disks_feed_eroding_sands():
+    import inspect
+
+    from builder.search import assumptions, conditions
+
+    # Sandblast's disk on you: up min(1, uses x 10 s), a hit every 0.15 s
+    assert mechr1.sandblast_disks(0.05)[0] == pytest.approx(0.5 / 0.15)
+    assert mechr1.sandblast_disks(1.0)[0] == pytest.approx(1 / 0.15)
+    assert mechr1.sandblast_disks(0.0)[0] == 0.0
+    # Blade Plunge: 3 disks (one a Buried Blade) a use from Sand Stance
+    assert mechr1.plunge_disks(2.0, 0.25)[0] == pytest.approx(1.5)
+    line = conditions.BREAK_STATS[mechr1.ERODING_STAT].format("100")
+    got = conditions._armour_break_source(line, {"Speed": 1.0, "_sand_disks": mechr1.sandblast_disks(0.05)})
+    assert got[0] == pytest.approx(100 * 0.5 / 0.15)
+    assert "sandblast_disks" in inspect.getsource(conditions.break_others)
+    assert "plunge_disks" in inspect.getsource(assumptions)
+
+
+def test_blood_reave_and_sand_and_death_coats_come_from_killing_affected_adds():
+    sup = {"Blood Reave": ("Sword Slash", 2.0), "Sand and Death": ("Sword Slash", 2.0)}
+    # a lone boss: 0, said
+    b, s, parts = mechr1.coat_kill_gains(sup, {"Sword Slash", "Perforate", "Sand Scour"}, [], 0.0, "lone boss")
+    assert b == s == 0 and all("no killable adds" in p for p in parts)
+    # adds, but nothing else Bleeds / Blinds them (the supports stop the skill's own): 0
+    b, s, parts = mechr1.coat_kill_gains(sup, {"Sword Slash"}, [], 0.5, "adds")
+    assert b == s == 0 and "nothing else" in parts[0]
+    # Perforate Bleeds them, Sand Scour Blinds them: min(kills, the supported skill's uses)
+    b, s, _ = mechr1.coat_kill_gains(sup, {"Sword Slash", "Perforate", "Sand Scour"}, [], 0.5, "adds")
+    assert b == pytest.approx(0.5) and s == pytest.approx(0.5)
+    b, _, _ = mechr1.coat_kill_gains({"Blood Reave": ("Sword Slash", 0.2)}, set(),
+                                     ["10% chance to inflict Bleeding on Hit"], 0.5, "adds")
+    assert b == pytest.approx(0.2)
+    # they feed the per-use coat chances beside the other sources
+    pb, ps, parts = mechr1.coat_chances([], "Sword Slash", 0.0, 0.0, 2.0, 0.0, (0.5, 0.5, ("k",)))
+    assert pb == pytest.approx(0.25) and ps == pytest.approx(0.25) and "k" in parts
+    tb, ts, _ = mechr1.channel_coat_shares([], "Cyclone", 6.0, 0.0, 0.0, 0.0, (0.05, 0.05, ()))
+    assert tb == pytest.approx(0.3) and ts == pytest.approx(0.3)
+
+
+def test_sand_stance_skill_with_eroding_sands_beside_the_main_gets_the_entries_left():
+    import inspect
+
+    from builder.search import assumptions, conditions
+
+    # the entries left after the main's own Sand Stance uses
+    assert mechr1.sand_left(1.0, 0.4)[0] == pytest.approx(0.6)
+    assert mechr1.sand_left(0.3, 0.9)[0] == 0.0
+    # the side skill's Sand Stance uses: min(its uses, the entries left); Sword Slash 1 disk, Blade Plunge 3
+    assert mechr1.side_stance_disks("Sword Slash", 2.0, 0.5)[0] == pytest.approx(0.5)
+    assert mechr1.side_stance_disks("Perforate", 0.2, 0.5)[0] == pytest.approx(0.2)
+    assert mechr1.side_stance_disks("Blade Plunge", 1.0, 0.5)[0] == pytest.approx(1.5)
+    assert mechr1.side_stance_disks("Cyclone", 1.0, 0.5)[0] == 0.0  # (a time window: not read beside the main)
+    # through break_others: a Sword Slash group with Eroding Sands beside the main
+    skills = [{"name": "Sword Slash", "group": 2, "supportStats": {mechr1.ERODING_STAT: 100}, "levelStats": {}}]
+    rows = {2: {"name": "Sword Slash", "speed": 2.0, "Speed": 2.0, "HitChance": 100.0, "AverageHit": 10.0}}
+    groups = [{"index": 2, "enabled": True, "gems": [{"name": "Sword Slash"}, {"name": "Eroding Sands"}]}]
+    args = (skills, rows, groups, {"Sword Slash"}, 1, [], {}, {"Sword Slash": 2.0})
+    assert conditions.break_others(*args)[0][1] == 0.0
+    got = conditions.break_others(*args, sand_left=(0.5, "test"))
+    assert got[0][1] == pytest.approx(50.0) and "beside the main" in got[0][2]
+    # the main's spend is published before coats, and read only for the same main
+    src = inspect.getsource(assumptions)
+    assert "build.sand_spent = (" in src and "mechr1.sand_left(" in src and "sand_left=getattr(self.build" in         inspect.getsource(conditions)
+
+
+@pytest.mark.usefixtures("arbiter_default")
+def test_guided_hand_gives_1_0_boost_effects(monkeypatch):
+    """MECHR5: 1.0 KeywordPopups 172: a boosted Strike's 2 Ancestors (50% less, ANCESTOR_HITS_BOSS reach the boss); any
+    other boosted attack 30% more; a usage-condition Strike no Ancestors; 0.5 keeps the Slam-only 30% more."""
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    passive = models.Inputs(flags={"GuidedHand"})
+    lines = [{"source": "passive:Guided Hand", "text": "Ancestrally Boosted Attacks deal 30% increased Damage"}]
+    stats = {"Speed": 2.0, "HitChance": 100, "PhysicalHitAverage": 1000, "HeavyStunBuildupAvg": 10.0}
+    strike = models.Skill("Sword Slash", attack=True, melee=True)
+    mods, notes = models.guided_hand_model(passive, lines, stats, strike, strike=True)
+    more = [m for m in mods if m.get("line") == "1% more Damage"]
+    assert len(more) == 1 and more[0]["per"] == "GuidedHand"
+    assert more[0]["scale"] == pytest.approx(models.ANCESTOR_HITS_BOSS * 50 / models.UNIT)
+    assert "Ancestors" in notes[0]["value"]
+    mods, notes = models.guided_hand_model(passive, lines, stats, strike, strike=True, conditioned=True)
+    assert not [m for m in mods if m.get("line") == "1% more Damage"] and "usage condition" in notes[0]["value"]
+    bow = models.Skill("Lightning Arrow", attack=True)
+    mods, _ = models.guided_hand_model(passive, lines, stats, bow)
+    more = [m for m in mods if m.get("line") == "1% more Damage"]
+    assert len(more) == 1 and more[0]["scale"] == pytest.approx(30 / models.UNIT)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    mods, _ = models.guided_hand_model(passive, lines, stats, bow)
+    assert not [m for m in mods if m.get("line") == "1% more Damage"]
+
+
+def test_is_strike_reads_the_gem_tag_when_the_types_miss_it():
+    from types import SimpleNamespace
+
+    # (POE2T30132) the tool's gem data gives Sword Slash no "Strike" type; its gem carries the strike tag
+    ctx = SimpleNamespace(gems={"Sword Slash": {"tags": {"strike": True, "attack": True}},
+                                "Sweep": {"tags": ["attack", "slam"]}})
+    assert mechr1.is_strike(ctx, "Sword Slash", ["Attack", "Melee"])
+    assert mechr1.is_strike(ctx, "Other", ["Strike"])
+    assert not mechr1.is_strike(ctx, "Sweep", ["Attack", "Slam"])
+
+
+def test_is_strike_reads_pobs_name_for_the_strike_type_and_granted_strikes():
+    from types import SimpleNamespace
+
+    # (MECHR6) the bridge's types name the game's Strike by PoB's name MeleeSingleTarget (1.0 Global.lua alias 21);
+    # a granted Strike (Maul, from a form) sits in ctx.any_gems, not ctx.gems
+    ctx = SimpleNamespace(gems={}, any_gems={"Maul": {"skillTypes": ["Attack", "Melee", "MeleeSingleTarget"],
+                                                       "tags": ["attack"]},
+                                             "Sweep": {"skillTypes": ["Attack", "Slam"], "tags": ["slam"]}})
+    assert mechr1.is_strike(ctx, "Rapid Assault", ["Attack", "Melee", "MeleeSingleTarget"])
+    assert mechr1.is_strike(ctx, "Maul", [])
+    assert not mechr1.is_strike(ctx, "Sweep", [])
+    assert not mechr1.is_strike(ctx, None, ["Attack"])
+
+
+def test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained():
+    import inspect
+
+    from builder.search import conditions, r10_models10
+
+    m = r10_models10.ASHCALLER_BOOST.match("The next 3 Fire Spells you cast after gaining a Fire Infusion are "
+                                           "Ancestrally Boosted")
+    assert m and m.group(1) == "3"
+    # min(1, N x gains / casts); no Fire Infusion source: 0, said
+    assert r10_models10.ashcaller_share(3, 0.2, 2.0)[0] == pytest.approx(0.3)
+    assert r10_models10.ashcaller_share(3, 2.0, 2.0)[0] == 1.0
+    s, how = r10_models10.ashcaller_share(3, 0.0, 2.0)
+    assert s == 0.0 and "no Fire Infusion source" in how
+    # Conditions publishes the gains; the boost supports' share function reads them (one Boost path: 30% more)
+    assert "fire_infusion_boost" in inspect.getsource(conditions.Conditions.evidence)
+    assert "ashcaller_share" in inspect.getsource(r10_models10.boost_support_shares)
+
+
+def test_blade_plunge_disks_count_the_other_makers_blades():
+    assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (6.0 + 4.0))
+    assert mechr1.plunge_disks(2.0, 0.0, 4.0)[0] == 0.0

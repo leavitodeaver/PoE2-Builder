@@ -455,7 +455,9 @@ def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatc
     assert disks.rate == 0 and disks.with_stance == 0  # (no Frenzy Charge and no Heavy Stun: 0)
     monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.4, "test"))
     scour = buried.disk_supply(None, SimpleNamespace(name="Sand Scour"), {})
-    assert scour.with_stance == pytest.approx(0.4) and scour.rate == pytest.approx(1.2)
+    # (MECHR4: the 1.0 text: Sand Scour's disks come from a use that Consumes a Frenzy Charge; a Heavy Stun enters Sand
+    # Stance but fires none)
+    assert scour.with_stance == pytest.approx(0.4) and scour.rate == 0
     monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (5.0, "test"))
     assert buried.disk_supply(None, SimpleNamespace(name="Sand Scour"), {}).with_stance == pytest.approx(1.0)  # (uses / 2)
 
