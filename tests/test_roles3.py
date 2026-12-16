@@ -2,6 +2,8 @@
 hand (conditions.curse_gems; POE2T28924)."""
 from types import SimpleNamespace
 
+import pytest
+
 from builder.search import conditions as c
 from builder.search import models
 
@@ -83,3 +85,29 @@ def test_press_fit_switch_off_reads_as_before(monkeypatch):
     me = _fit_self([("Glacial Cascade", 30.0)])
     a.Assumptions.press_fit(me, 25.0, 36.0, 5.0)
     assert abs(me.build.press_mana_fit["Glacial Cascade"] - 25 / 36) < 1e-9
+
+
+# ---- A67-376 (AUDIT99, residual OVER of A67-359): the Mind over Matter drain reads the income before the presses
+from builder.search import models as _m, objective as _obj, recovery as _rec
+
+
+def _mom_fit(monkeypatch, on):
+    monkeypatch.setattr(a, "MOM_BEFORE_PRESSES", on)
+    monkeypatch.setattr(a.Assumptions, "press_mana", lambda self, main, found=None, skip=None: (31.5, "p"))
+    monkeypatch.setattr(_rec, "mom_mana_drain", lambda stats: (6.0, "Mind over Matter 6.0/s"))
+    monkeypatch.setattr(_rec, "mom_hit_reading", lambda stats: (stats, 0.0, 0.0, "", None))
+    monkeypatch.setattr(_rec, "mom_drain_parts", lambda stats: (6.0, 0.0))
+    monkeypatch.setattr(_obj, "boss_taken", lambda stats, every=None: ({t: 0.0 for t in _obj.RECOVERY_DAMAGE_TYPES}, 1.0, 1.0))
+    objective = SimpleNamespace(press_scales={}, busy=lambda: 0.0)
+    build = SimpleNamespace(stats={"ManaPerSecondCost": 24.3, "ManaRegenRecovery": 19.4, "ManaCost": 10.0},
+                            call=lambda method, **kw: {"lines": []}, objective=objective,
+                            press_mana_rows=[("Glacial Cascade", 31.5)])
+    a.Assumptions.mana_cap(SimpleNamespace(build=build, mods=[]), _m.Skill("Ice Strike", group=1, attack=True), {})
+    return build.press_mana_fit["Glacial Cascade"]
+
+
+def test_the_mom_hits_take_their_mana_before_a_held_press(monkeypatch):
+    before = _mom_fit(monkeypatch, False)
+    after = _mom_fit(monkeypatch, True)
+    assert before == pytest.approx(19.4 / 31.5)  # (the drain read on <= 0 income: its hits' part dropped)
+    assert after < before - 1e-6  # (the hits take theirs first: less left for the presses)

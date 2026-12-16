@@ -767,6 +767,7 @@ PRESS_MANA_FIT = os.environ.get("POE2_PRESS_MANA_FIT", "1") != "0"
 # aren't held: now Assumptions.press_fit after the drain, without the main's hits, the unheld spend paid first.
 # POE2_PRESS_FIT_AFTER_DRAIN=0: before.
 PRESS_FIT_AFTER_DRAIN = os.environ.get("POE2_PRESS_FIT_AFTER_DRAIN", "1") != "0"
+MOM_BEFORE_PRESSES = os.environ.get("POE2_MOM_BEFORE_PRESSES", "1") != "0"  # (ROLES3, A67-376: mana_cap's note)
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 # (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
 # held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
@@ -23108,6 +23109,10 @@ class Assumptions:
             # (R10 MODEL13: recovery.mom_mana_drain's note, an OVERCOUNT before) the boss's hits Mind over Matter takes
             # from Mana come off the Mana that pays the costs
             mom_drain, mom_how = recovery_mod.mom_mana_drain(stats) if pool == "Mana" and stats else (0.0, "")
+            # (ROLES3, AUDIT99 A67-376, a residual OVERCOUNT) the boss's hits take Mana from the pool whatever the presses
+            # ask: the drain's per-hit bound reads the income BEFORE the presses come off (read after, a held press left
+            # it <= 0 and the hits' part dropped out, so the presses kept the Mana those hits take). POE2_MOM_BEFORE_PRESSES=0
+            mom_back = pressed_mana if MOM_BEFORE_PRESSES and pool == "Mana" else 0.0
             mom_read, mom_uses, mom_defence, mom_hits_how = stats, 0.0, 0.0, ""  # (R10 MODEL22)
             if mom_drain > 0:
                 # (R10 MODEL22: recovery.mom_hit_reading's note) the boss's HEADLINE landed hits, not the defence cadence
@@ -23147,7 +23152,7 @@ class Assumptions:
                 if mom_steady > 0 and ignite_dot > 0 and 0 < ignited < 1:
                     own_dot = objective.own_nonhit_loss(mom_read)
                     mom_burst = (mom_steady * ignite_dot / (ignite_dot + own_dot), ignited)
-                charged, mom_bound = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra, mom_cost,
+                charged, mom_bound = recovery_mod.mom_cost_drain(mom_hit_part, sum(got.values()) + extra + mom_back, mom_cost,
                                                                  mom_hits, mom_steady, burst=mom_burst)
                 if mom_hits_how:  # (R10 MODEL22) the defence cadence's reading, the row
                     d_hit, d_steady = recovery_mod.mom_drain_parts(stats)
@@ -23159,7 +23164,7 @@ class Assumptions:
                     if d_steady > 0 and d_ignite > 0 and 0 < d_ignited < 1:
                         d_own = objective.own_nonhit_loss(stats)
                         d_burst = (d_steady * d_ignite / (d_ignite + d_own), d_ignited)
-                    d_charged = recovery_mod.mom_cost_drain(d_hit, sum(got.values()) + d_extra, mom_cost, mom_defence,
+                    d_charged = recovery_mod.mom_cost_drain(d_hit, sum(got.values()) + d_extra + mom_back, mom_cost, mom_defence,
                                                             d_steady, burst=d_burst)[0]
                     mom_row = (sum(got.values()) + d_extra - d_charged, sum(got.values()) + extra - charged)
                 mom_start = (sum(got.values()) + extra, mom_hit_part, mom_steady)  # (R10 MODEL21: the starting pool)
