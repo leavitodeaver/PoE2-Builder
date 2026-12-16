@@ -8725,6 +8725,14 @@ def companion_shares_needed(groups: int, kinds: int, limit: float, greust: bool)
 
 # (ROLES1, AUDIT97 A67-319; Assumptions.child_entry_cuts' note) a part-pressed maker's triggered children at its press scale
 PARTIAL_CHILD_CUT = os.environ.get("POE2_PARTIAL_CHILD_CUT", "1") != "0"
+# (ROLES2, row 1: a possible UNDERCOUNT from A67-319) The group children whose own model (run before child_entry_cuts, in
+# Assumptions.models) sets their Full DPS scale FROM THEIR MAKER'S REAL USES, the press model's share already in it, so a
+# part-pressed maker's cut must not apply again (checked by code read, 16 Dec): Brambles (assumptions.brambles: the slam's
+# useRates speed x press_scales[slam]); Implosion (armour_implosion <- conditions' _implosion_rate <- runeforged_uses(...,
+# ARMOUR_IMPLOSION) <- _group_uses <- skill_use_rate(row, press_choices): the maker's CHOSEN presses). A child some other
+# model scaled keeps that scale AND takes the cut (composed: model x cut), never one overwriting the other.
+PRESS_RATED_CHILDREN = frozenset({models.BRAMBLES, conditions_mod.IMPLOSION})
+COMPOSE_CHILD_CUT = os.environ.get("POE2_COMPOSE_CHILD_CUT", "1") != "0"
 
 class Assumptions:
     def __init__(self, build: Build) -> None:
@@ -10122,6 +10130,7 @@ class Assumptions:
         sky_mods, sky_notes = self.skyfall_minions(found)  # (MECHB62: R58-7)
         hand_mods, hand_notes = hand_mods + sky_mods, hand_notes + sky_notes
         self.entry_cuts = {}  # (MECHB45: DPS taken off same-named Full DPS entries, models.entry_cut_scale)
+        self.entry_bases = {}  # (ROLES2: a model's own scale kept under child_entry_cuts' cut, cut_entries)
         curses = curse_uses(build, stats, [e["text"] for e in source_lines])
         if rules10.on() and main is not None and main.name == models.HEXBLAST and any(c.hexblast for c in curses):
             curses = self.hexblast_other(curses)  # (MECHBB4, A65-121: the curse's effect in Hexblast's 1.0 pick)
@@ -24828,8 +24837,10 @@ class Assumptions:
         for name, value in cuts.items():
             tally[name] = tally.get(name, 0.0) + max(number(value), 0.0)
         entries = self.build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        bases = getattr(self, "entry_bases", None) or {}  # (ROLES2: a model's own scale under the cut, child_entry_cuts)
         for name in cuts:
-            self.build.objective.entry_scales[name] = models.entry_cut_scale(entries, name, tally[name])
+            self.build.objective.entry_scales[name] = (models.entry_cut_scale(entries, name, tally[name])
+                                                       * number(bases.get(name, 1.0)))
 
     def fight_metres(self) -> tuple[float, str]:
         """(MECHB84, R76-4) (metres from the boss the build fights at, how): PoB's enemyDistance (the conditions' choice,
@@ -24960,7 +24971,11 @@ class Assumptions:
         child a model already rates from the maker's real uses (`rated`: the names a model gave a triggerRate this pass,
         e.g. Concussive Runes' shockwave from the hits the maker's presses land), so it isn't cut twice. PoB's Full
         Culling entry isn't a group child (PoB's culling over all counted damage): untouched here.
-        POE2_PARTIAL_CHILD_CUT=0: the old reading (left at PoB's rate)."""
+        POE2_PARTIAL_CHILD_CUT=0: the old reading (left at PoB's rate).
+        (ROLES2, row 1) cut_entries SETS a name's scale from the cut tally, so a scale a model set on the child earlier
+        this resolve was lost (POE2T28912: Brambles' own 1.2103 overwritten to 0.453). Now: a PRESS_RATED_CHILDREN child
+        whose model already read the part-pressed maker's real uses isn't cut again; any other child a model scaled keeps
+        that scale under the cut (entry_bases: model x cut, once each). POE2_COMPOSE_CHILD_CUT=0: before."""
         build = self.build
         if getattr(build, "objective", None) is None:
             return []
@@ -24968,6 +24983,13 @@ class Assumptions:
         ward = getattr(build, "ward_sustain", None) or {}
         share = number(ward.get("_share")) if "_share" in ward else 1.0
         cuts, parts, partial = {}, [], []
+        # (ROLES2, row 1) the scales the models set on entries this resolve before this cut (not an earlier cut's:
+        # those are in the entry_cuts tally): cut_entries SETS a name's scale from the tally, which overwrote them
+        # (Brambles' 1.2103 -> 0.453 in POE2T28912). Kept under the cut (entry_bases), or the cut skipped (PRESS_RATED)
+        tally = getattr(self, "entry_cuts", None) or {}
+        held = ({n: number(v) for n, v in (getattr(build.objective, "entry_scales", None) or {}).items()
+                 if n not in tally} if COMPOSE_CHILD_CUT else {})
+        bases = {}
         disabled = None
         for group in build.groups():
             if not group.get("enabled", True) or not group.get("fullDPS") or len(group["skills"]) < 2:
@@ -24998,11 +25020,22 @@ class Assumptions:
                     parts.append(f"{child['name']} from {parent}: its own model rates it from {parent}'s real uses "
                                  "(not cut again)")
                     continue
+                if (0 < keep < 1 and parent in scales and child["name"] in PRESS_RATED_CHILDREN
+                        and child["name"] in held):  # (ROLES2: its model read the maker's presses: not cut twice)
+                    parts.append(f"{child['name']} from {parent}: its own model rates it from {parent}'s real uses "
+                                 f"(x{held[child['name']]:.4g}, the press share in it; not cut again)")
+                    continue
                 rows = build.call("useRates", indices=[group["index"]], actives=[position])["rates"]
                 dps = number(rows[0].get("TotalDPS")) if rows else 0.0
                 if dps > 0:
                     cuts[child["name"]] = cuts.get(child["name"], 0.0) + dps * (1 - keep)
-                    parts.append(f"{child['name']} from {parent}: {dps:,.1f} x {keep:.0%} ({why})")
+                    own = ""
+                    if child["name"] in held and held[child["name"]] != 1.0:
+                        bases[child["name"]] = held[child["name"]]
+                        own = f"; x its own model's {held[child['name']]:.4g} kept under the cut"
+                    parts.append(f"{child['name']} from {parent}: {dps:,.1f} x {keep:.0%} ({why}{own})")
+        if bases:
+            self.entry_bases = {**(getattr(self, "entry_bases", None) or {}), **bases}
         self.cut_entries(cuts)
         if not parts and not partial:
             return []
