@@ -7066,7 +7066,34 @@ function bridge.loadXml(args)
 	wipeGlobalCache()
 	installDerived()  -- (the load calculates: a fresh engine's first load gets the derived outputs too, PassivePointsOver among them)
 	__mainObject__.promptMsg = nil  -- (PARSE2: an earlier call's kept error isn't this build's: recalc's note)
-	loadBuildFromXML(args.xml, args.name or "build")
+	-- (SEEDFIX1 GAP 2, an UNDERCOUNT on paste) current PoB saves a choose-one ascendancy pick as
+	-- <Overrides><VariantOverride effectId="<option>" nodeId="<parent>"/>, with only the parent in the Spec's nodes; the
+	-- pinned PoB reads only AttributeOverride (PassiveSpec.lua Load, "Unexpected element found in Overrides"), so the pick
+	-- was dropped (THE USER's Threads of Chaos -> Weaving Cold). Here the option goes into that Spec's nodes beside its
+	-- allocated parent, as the search's own picks are saved (tree.py ascendancy_choices), so the pinned PoB allocates it.
+	local xmlText = args.xml:gsub("(<Spec%s[^>]*>)(.-)(</Spec>)", function(head, body, tail)
+		local list = head:match('%snodes="([^"]*)"')
+		if not list then
+			return nil
+		end
+		local have, added = { }, { }
+		for id in list:gmatch("%d+") do
+			have[id] = true
+		end
+		for attrs in body:gmatch("<VariantOverride%s([^>]*)>") do
+			local effect, parent = attrs:match('effectId="(%d+)"'), attrs:match('nodeId="(%d+)"')
+			if effect and parent and have[parent] and not have[effect] then
+				have[effect] = true
+				added[#added + 1] = effect
+			end
+		end
+		if #added == 0 then
+			return nil
+		end
+		local joined = list .. (list ~= "" and "," or "") .. table.concat(added, ",")
+		return head:gsub('(%snodes=")[^"]*"', function(open) return open .. joined .. '"' end, 1) .. body .. tail
+	end)
+	loadBuildFromXML(xmlText, args.name or "build")
 	-- (PARSE2) An imported build's item whose base PoB's loaded data doesn't hold (a 1.0 base on the 0.5 data, a
 	-- misspelt base): PoB's load keeps an item only if it has a base (ItemsTab.lua 1276 'if item.base then'), so the
 	-- item was dropped SILENTLY and its slot points at an item id PoB doesn't hold (probe POE2T24325: no freeze here,
@@ -7123,6 +7150,48 @@ function bridge.exportXml()
 		xml = xml:gsub("</PathOfBuilding2>%s*$", '<BuilderTraveller choices="' .. table.concat(choices, ",")
 			.. '"/>\n</PathOfBuilding2>')
 	end
+	-- (SEEDFIX1 GAP 2) each Spec's choose-one picks also as current PoB saves them, <VariantOverride effectId="<option>"
+	-- nodeId="<parent>"/> in its <Overrides>, so THE USER's PoB reads them; the option stays in nodes too (the pinned PoB's
+	-- form, which loadXml reads; current PoB's ImportFromNodeList puts an id its tree doesn't hold aside, unallocated)
+	local specs = build.treeTab and build.treeTab.specList or { build.spec }
+	local index = 0
+	xml = xml:gsub("(<Spec%s[^>]*>)(.-)(</Spec>)", function(head, body, tail)
+		index = index + 1
+		local spec = specs[index]
+		local picks = { }
+		for id, node in pairs(spec and spec.allocNodes or { }) do
+			if node.isMultipleChoiceOption then
+				for _, parent in ipairs(node.linked or { }) do
+					if parent.isMultipleChoice and parent.alloc and parent ~= node then
+						picks[#picks + 1] = { effect = id, parent = parent.id }
+						break
+					end
+				end
+			end
+		end
+		if #picks == 0 then
+			return nil
+		end
+		table.sort(picks, function(a, b) return a.parent < b.parent end)
+		local elems = { }
+		for _, pick in ipairs(picks) do
+			if not body:find('<VariantOverride[^>]-nodeId="' .. pick.parent .. '"') then
+				elems[#elems + 1] = '<VariantOverride effectId="' .. pick.effect .. '" nodeId="' .. pick.parent .. '"/>'
+			end
+		end
+		if #elems == 0 then
+			return nil
+		end
+		local text = table.concat(elems, "\n")
+		local newBody, n = body:gsub("<Overrides>", function() return "<Overrides>\n" .. text end, 1)
+		if n == 0 then
+			newBody, n = body:gsub("<Overrides%s*/>", function() return "<Overrides>\n" .. text .. "\n</Overrides>" end, 1)
+		end
+		if n == 0 then
+			newBody = body .. "<Overrides>\n" .. text .. "\n</Overrides>\n"
+		end
+		return head .. newBody .. tail
+	end)
 	return { xml = xml }
 end
 
