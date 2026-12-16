@@ -132,6 +132,11 @@ def test_is_strike_reads_type_or_tag():
     build = SimpleNamespace(ctx=ctx)
     assert r10_gemr1.is_strike(build, "Armour Breaker") and r10_gemr1.is_strike(build, "Boneshatter")
     assert not r10_gemr1.is_strike(build, "Rolling Slam") and not r10_gemr1.is_strike(build, "Nothing")
+    # (the manager 16 Dec 07:10, FIXUP2) the 1.0 type under PoB's name, and an item-granted Strike in any_gems
+    ctx2 = SimpleNamespace(gems={"Cleave": {"skillTypes": ["Attack", "MeleeSingleTarget"]}},
+                           any_gems={"Rend": {"skillTypes": ["MeleeSingleTarget"]}})
+    build2 = SimpleNamespace(ctx=ctx2)
+    assert r10_gemr1.is_strike(build2, "Cleave") and r10_gemr1.is_strike(build2, "Rend")
 
 
 # --- Viridi's Lead (R10 GEMR1) -----------------------------------------------------------------------------------------

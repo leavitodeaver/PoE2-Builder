@@ -294,13 +294,20 @@ def main_time_stats(build, raw: dict, main) -> dict:
     return shared if shared.get("_main_share") is not None else models.at_paid(build, raw)
 
 
+# (the manager 16 Dec 07:10, from FIXUP2) the 1.0 Strike type reaches us under PoB's name MeleeSingleTarget (the 1.0
+# overlay's Global.lua: Strike = 21, alias MeleeSingleTarget; FIXUP2's context.STRIKE_TYPES, fixup-2 5984a541f), so a
+# test for "Strike" alone was never true; and an item- / form-granted Strike sits in ctx.any_gems, not ctx.gems.
+STRIKE_TYPES = frozenset({"Strike", "MeleeSingleTarget"})
+
+
 def is_strike(build, name: str) -> bool:
-    """A Strike: a "Strike" skill type (1.0 data) or PoB's gem tag "strike" (PoB 0.23.1's context has no Strike type:
-    preview.master_at_arms reads the tag the same way)."""
-    gem = (getattr(getattr(build, "ctx", None), "gems", None) or {}).get(name) or {}
+    """A Strike: the game's Strike type under either name (STRIKE_TYPES) or the gem tag "strike", read from ctx.gems,
+    then ctx.any_gems (preview.master_at_arms reads the tag the same way; FIXUP2's context.is_strike the same rule)."""
+    ctx = getattr(build, "ctx", None)
+    gem = (getattr(ctx, "gems", None) or {}).get(name) or (getattr(ctx, "any_gems", None) or {}).get(name) or {}
     tags = gem.get("tags") or []
-    tags = {t.lower() for t in (tags if isinstance(tags, list) else tags.keys())}
-    return "Strike" in set(gem.get("skillTypes") or []) or "strike" in tags
+    tags = {str(t).lower() for t in (tags if isinstance(tags, (list, tuple, set)) else list(tags))}
+    return bool(STRIKE_TYPES & set(gem.get("skillTypes") or [])) or "strike" in tags
 
 
 def stunforged_for(assumptions, main, main_types: set[str], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
