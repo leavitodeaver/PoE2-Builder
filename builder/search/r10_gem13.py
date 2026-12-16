@@ -344,3 +344,53 @@ def fury_for(assumptions, main, group: dict | None, forbidden=frozenset()) -> tu
     stuns, how = models.heavy_stun_rate(st)
     own = 1.0 - models.stun_landed_by_others(st) if stuns > 0 else 1.0
     return fury_10(main, stuns, own, how, values, forbidden)  # type: ignore[arg-type]
+
+
+# Unstable Ground (1.0 support; the overlay game-27404403 sup_str.lua SupportJaggedGroundThreePlayer, gemFamily
+# JaggedGround): "Supports Slams, causing Jagged Ground they create to increase the damage taken by enemies standing on
+# it"; jagged_ground_enemy_damage_taken_+% 20, "Enemies in Jagged Ground created by Supported Skills take {0}% increased
+# Damage" (gem_stat_descriptions). PoB's SkillStatMap maps it to nothing (checked: vendor SkillStatMap.lua). Its other
+# carrier is the passive Spike Pit (checked: Mods / BaseItemTypes / PassiveSkills / GrantedEffectStatSets(PerLevel) rows
+# holding the stat, game-27404403), whose line the ledger already counts at the same Jagged Ground share
+# (`share:JaggedGround`); the gem's is separate and adds to it. It creates no Jagged Ground itself, and it shares the JaggedGround family with
+# Jagged Ground and Tectonic Ground, so it can't sit beside them (Gems.families): the Slam's own Jagged Ground comes from
+# the skill (Earthquake, Stampede, Furious Slam) or a "chance for Slam Skills to create Jagged Ground" line, which
+# Assumptions.jagged_ground_share reads (the boss's share of the fight on the main skill's Jagged Ground; 0 without a
+# source). The boss takes 20% increased Damage (DamageTaken INC on the enemy, every source) x that share.
+UNSTABLE = "Unstable Ground"
+UNSTABLE_STAT = "jagged_ground_enemy_damage_taken_+%"
+UNSTABLE_10 = 20.0
+UNSTABLE_ENTRY = "model-gem13-unstable-ground"
+
+
+def unstable_10(main, share: float, how: str, pct: float, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a main Slam supported by Unstable Ground: the boss's DamageTaken INC pct x its Jagged Ground
+    share."""
+    from builder.search import models
+    if main is None or UNSTABLE_ENTRY in forbidden:
+        return [], []
+    share = max(0.0, min(1.0, share))
+    taken = pct * share
+    mods = [models.raw_mod("DamageTaken", "INC", round(taken, 4), tag=UNSTABLE_ENTRY, enemy=True)] if taken > 0 else []
+    return mods, [{
+        "label": f"{main.name}: Unstable Ground's damage taken on its Jagged Ground*", "value": f"+{taken:.3g}% taken",
+        "entry": UNSTABLE_ENTRY, "confidence": "MEDIUM (1.0 data; the Jagged Ground share: jagged_ground_share)",
+        "basis": (f"Unstable Ground (1.0): enemies in Jagged Ground {main.name} creates take {pct:g}% increased Damage; "
+                  f"the boss is on it {share:.0%} of the fight ({how or 'no Jagged Ground source'}); it makes no Jagged "
+                  "Ground itself and can't sit beside Jagged Ground / Tectonic Ground (one gem family)"),
+        "play": (f"Unstable Ground: keep the boss on {main.name}'s Jagged Ground; without a Jagged Ground source "
+                 "(Earthquake, Stampede, Furious Slam, a hammer's Slam line) it adds nothing")}]
+
+
+def unstable_for(assumptions, main, group: dict | None, main_types: set[str],
+                 forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of unstable_10 for the main group (Unstable Ground in it, 1.0); ([], []) otherwise."""
+    if main is None or not (rules10.on() and group and any(
+            n.get("name") == UNSTABLE and n.get("enabled", True) for n in group.get("gems") or [])):
+        return [], []
+    pct = 0.0
+    for r in assumptions.build.call("activeSkills", supportStats=[UNSTABLE_STAT])["skills"]:
+        if r.get("name") == main.name and r.get("group") == main.group:
+            pct = max(pct, number((r.get("supportStats") or {}).get(UNSTABLE_STAT)))
+    share, how = assumptions.jagged_ground_share(main.name, set(main_types), group)
+    return unstable_10(main, share, how, pct or UNSTABLE_10, forbidden)
