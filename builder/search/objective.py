@@ -616,7 +616,8 @@ def es_recharge(stats: dict, hits: float) -> tuple[float, float]:
         return 0.0, 0.0
     delay = max(number(stats.get("EnergyShieldRechargeDelay")) or 4.0, 0.0)
     starts = number(stats.get(flasks.ES_STARTS_FIELD))
-    share = recharge_share(stats, hits, delay, own_loss(stats)["EnergyShield"], starts=starts,
+    share = recharge_share(stats, hits, delay, own_loss(stats)["EnergyShield"] + regen_steady_loss(stats, "EnergyShield"),
+                           starts=starts,
                            period=number(stats.get(flasks.ES_PERIODIC_START_FIELD)),
                            random_rate=number(stats.get(flasks.ES_RANDOM_START_FIELD)))  # (COVU2: Jiquani's / Quipolatl's)
     if (window := number(stats.get(flasks.ES_UNBROKEN_FIELD))) > 0:  # (COVU2: Prayers for Rain, flasks.ES_UNBROKEN)
@@ -636,7 +637,8 @@ def life_recharge(stats: dict, hits: float) -> tuple[float, float]:
     if recharge <= 0:
         return 0.0, 0.0
     delay = max(number(stats.get("LifeRechargeDelay")) or 4.0, 0.0)
-    share = recharge_share(stats, hits, delay, own_loss(stats)["Life"], life_cost_events(stats))
+    share = recharge_share(stats, hits, delay, own_loss(stats)["Life"] + regen_steady_loss(stats, "Life"),
+                           life_cost_events(stats))  # (FIXUP4: regen_steady_loss)
     return recharge * share, share
 
 
@@ -708,11 +710,34 @@ def negative_regen(stats: dict) -> dict[str, float]:
 
 
 def without_negative_regen(stats: dict) -> dict:
-    """`stats` with each negative <pool>RegenRecovery at 0 (its loss read by negative_regen); the same dict if none."""
+    """`stats` with each negative <pool>RegenRecovery at 0 (its loss read by negative_regen); the same dict if none. The
+    loss is kept under NEGATIVE_REGEN_KEY, so Recharge still sees it (regen_steady_loss)."""
     if not any(number(stats.get(f"{pool}RegenRecovery")) < 0 for pool in NEGATIVE_REGEN_POOLS):
         return stats
-    return {**stats, **{f"{pool}RegenRecovery": 0.0 for pool in NEGATIVE_REGEN_POOLS
-                        if number(stats.get(f"{pool}RegenRecovery")) < 0}}
+    return {**stats, NEGATIVE_REGEN_KEY: negative_regen(stats),
+            **{f"{pool}RegenRecovery": 0.0 for pool in NEGATIVE_REGEN_POOLS
+               if number(stats.get(f"{pool}RegenRecovery")) < 0}}
+
+
+# (FIXUP4, AUDIT99 A67-382 widened; an OVERCOUNT) Recharge under a steady regeneration loss. KeywordPopups 253 (Energy
+# Shield Recharge, game 27404403) and LifeRecharge: "Further loss of Energy Shield [Life] resets this delay, interrupting
+# Recharge". A NET negative <pool>RegenRecovery (a "Lose N per second" line PoB nets with the pool's regeneration) is a
+# continual loss of that pool, so on the text Recharge never starts: a steady own loss for recharge_share (share 0), as
+# own_loss's degens already are. Before, own_loss held only the degens, so es_recharge / life_recharge ran Recharge
+# under such a line (boss_recovery, full_es_share, self_drain read them). MEDIUM-HIGH (RESEARCH116 E4, 16 Dec: YES, a
+# steady drain stops Recharge, spending included; the game's opt-out stats spending_ / sacrificing_energy_shield_does_
+# not_interrupt_recharge show that by default they do; ES Regeneration itself isn't interrupted). Not tested in game.
+# POE2_SEARCH_REGEN_STOPS_RECHARGE=0: the old reading.
+NEGATIVE_REGEN_KEY = "_negative_regen"
+
+
+def regen_steady_loss(stats: dict, pool: str) -> float:
+    """The pool's steady loss a second from a net negative regeneration (raw, or kept by without_negative_regen), for
+    Recharge (the note above); 0 under POE2_SEARCH_REGEN_STOPS_RECHARGE=0."""
+    if os.environ.get("POE2_SEARCH_REGEN_STOPS_RECHARGE", "1").strip() == "0":
+        return 0.0
+    kept = stats.get(NEGATIVE_REGEN_KEY)
+    return max(negative_regen(stats).get(pool, 0.0), number((kept or {}).get(pool)) if isinstance(kept, dict) else 0.0)
 
 
 def boss_recovery(stats: dict, rows: bool = True) -> dict:
