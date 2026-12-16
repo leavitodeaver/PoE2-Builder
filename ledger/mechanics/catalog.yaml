@@ -883,3 +883,395 @@
   guide_note: "Cast a Spell at least every 8 s to make Thorny Ground."
   impact: 1
   effort: S
+
+# --- 1.0 terms (UI14, 16 Dec 2026) ---------------------------------------------------------------------------------------
+# The 1.0 overlay's data (data/pob-bb52d6b368-d10-f8cdfed8) brought 47 capitalised terms and poe2db keywords with lines and
+# no plan (MAINFIX1's real gap 1). Each is planned here by meaning, or added to an existing entry's terms where that
+# entry's plan covers it. 'Not read' below means (checked: grep -ri of the term and its line wording over builder/,
+# engine/ and ledger/ on ui-14 from 04ff4a038, 16 Dec; second source: the overlay's coverage-report.json status of each
+# line) unless a narrower tag is given. A gap that moves damage names its lane: FOR <lane>.
+
+- id: stealth-ambush
+  name: Stealth, Ambushes and Shades (1.0)
+  terms: [Stealth, Ambushing Hits, Shade Limit]
+  category: your skills
+  game: "1.0: an Ambush is an Attack used in Stealth that breaks it; it spends all Darkness for 2% more damage a point (30 by default); each Shade in range repeats an Ambushing Melee Attack at 50% less (limit 3, 6 s). Cooldowns don't recover in Stealth."
+  game_source: "poe2db Stealth / Ambushing / Darkness / Shade pages (23 Nov 2026); GGG's Darkness popup (RESEARCH103 R103-1)"
+  pob: none
+  pob_check: "The overlay's coverage audit: 21 of 23 Stealth lines and the Stealth gem stats status none."
+  handling: "builder/preview/stealth.py (PREVIEW2 / PREVIEW5, through Assumptions on the 1.0 switch): ambush_model from the build's own Stealth sources (Shroud at its use rate, Duplicity at its triggers; no source 0, said), Darkness from Conceal, Engulf in Darkness and Grim Bargain up to 30, Shades from the build's Shade Limit (stealth.shade_limit reads every '+N to Shade Limit' line), 'Ambushing Hits with this weapon inflict Bleeding' read. Not read (each an UNDERCOUNT where taken): 'Ambushing Hits with this Weapon inflict Corrupted Blood', 'Damage of Ambushing Hits with this weapon is Lucky', 'Gain N Darkness / 1 Tailwind when you enter Stealth', the Lucky Evade / Deflect 'if Stealth has broken Recently' lines, 'Surprise enemies ... when you break Stealth', the Stealth gem stats of Shadowstep, Perfect Draw, Batwing Brume, Curtain Call, Chain Reaction, Deatheater, Explosive Retreat and Viper Strike, and Eclipse as a Stealth source."
+  plan: {approach: custom model, how: "Done for the cycle. FOR NEWS (stealth.py's owner): the unread lines above, each from the build's own Stealth entries a second (ambush_model's rate), never a flat rate.", inputs: [Stealth sources' use rates, Darkness sources, Shade Limit]}
+  what_if: invisible
+  guide_note: "Ambushes counted at your Stealth source's rate; Darkness and Shades from your build."
+  impact: 4
+  effort: M
+
+- id: buried-wind-blades
+  name: Buried Blades, Wind Blades and blade skills (1.0)
+  terms: [Blades, Buried Blade, Wind Blade]
+  category: your skills
+  game: "1.0: Earthrend, Rain of Steel and Blade Plunge leave Buried Blades (8 s, limit 10) that later skills trigger or consume (Seething Metal, Quench, Galvanising Blades); Wind Blades are a debuff Sand Disks and some uniques inflict."
+  game_source: "poe2db 1.0 Blade Plunge / Rain of Steel / Earthrend pages (8 Dec 2026, provisional); the overlay's gem stats"
+  pob: none
+  pob_check: "37 of 43 linked lines status none in the overlay's coverage audit."
+  handling: "builder/preview/buried.py blade_supply (R10 NEWD1): Blades from the build's own makers at their use rates (none: 0); r10_models10 reads 'while a Buried Blade is in your Presence' (R10 MODEL11) and Blade Plunge's explosions; the Blade Vortex blade variants are PoB's own stat sets. Not read: 'Buried Blades are Ancestrally Boosted' (the sword implicit), every Wind Blade line ('Hits which inflict Wind Blades on Unique targets inflict +1 Wind Blade', 'Wind Blades you inflict cause all Wind Blades ... to not expire', Sand-Ingrained after 50 Wind Blades; master_at_arms lists 'Hits from your Sand Disks inflict 1 Wind Blade' as not counted), Sharpened Blades' stacks, Rending Dash's cooldown charge per Wind Blades."
+  plan: {approach: custom model, how: "Buried Blades done (supply from makers). FOR NEWD (buried.py / master_at_arms.py): Wind Blades as a stack on the boss from the build's Sand Disks and inflicting hits a second, then their lines; the sword implicit's Ancestral Boost on the Blades' own hits.", inputs: [blade makers' use rates, Wind Blade sources]}
+  what_if: invisible
+  guide_note: "Buried Blades from your own skills at their use rate."
+  impact: 3
+  effort: M
+
+- id: ready-stance
+  name: Ready Stance and Readied skills (1.0)
+  terms: [Ready Stance]
+  category: your skills
+  game: "1.0: some sword and quarterstaff skills enter Ready Stance; a skill used from it is Readied and gets its stance bonus; Parry can maintain it."
+  game_source: "poe2db 1.0 skill pages; the overlay's gem stats (EntersReadiedStance)"
+  pob: none
+  pob_check: "The overlay's coverage audit: Ready Stance lines status none."
+  handling: "r10_models10 (R10 MODEL13): readied_lines / READIED_PLAIN / READIED_PHYS / READIED_ECHO read the 18 'while Readied' / 'from Ready Stance' tree lines on the main skill's Readied uses; stance_mods / stance_entries the Sand / Blood Stance champions. Not read (r10_models10 says Blood-Soaked is an UNDERCOUNT): 'Gain Blood-Soaked / Sand-Ingrained after using a Skill from Ready Stance', 'Maintain Ready Stance when you Parry'."
+  plan: {approach: custom model, how: "Done for the tree's lines. FOR MODEL (r10_models10's owner): Blood-Soaked and Sand-Ingrained from the build's Ready Stance uses a second, and Parry's upkeep from the Parry skill's use rate.", inputs: [Readied uses a second, Parry rate]}
+  what_if: invisible
+  guide_note: "Readied bonuses on the uses made from Ready Stance."
+  impact: 3
+  effort: M
+
+- id: strike-boosts-10
+  name: Vampiric, Lunaris and other Boosts (1.0)
+  terms: [Vampirically Boosted, Lunaris Boosted, Holyflame Boosted]
+  category: your skills
+  game: "1.0 KeywordPopups: Ancestral, Holyflame, Lunaris, Vampiric and Runic Boosts; a skill can carry several at once."
+  game_source: "data/game-27404403 KeywordPopups (1.0); poe2db 1.0"
+  pob: none
+  pob_check: "The overlay's coverage audit: the Vampirically / Lunaris Boosted lines status none."
+  handling: "r10_models10's boost readers: 'Your Strikes are Vampirically / Holyflame Boosted once every T seconds' (the sword / mace implicits) and 'Your next Strike Skill is Vampirically Boosted after using a Life Flask' at the build's Strike and flask rates. Its BOOST_UNREAD lists, unread: 'Ambushing Strikes are Lunaris Boosted' (the dagger implicit), the Heavy-Stun and Warcry Ancestral Boosts, 'Your next N Fire Spells are Ancestrally Boosted'; 'The next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted' matches neither list."
+  plan: {approach: custom model, how: "FOR MODEL (r10_models10's owner): Lunaris Boost on Ambushing Strikes at stealth.ambush_model's Ambush share; the other unread boosts from their events' rates (Fire Infusions gained a second for the Fire Spell one).", inputs: [Strikes a second, Ambush rate, flask uses, Infusions a second]}
+  what_if: invisible
+  guide_note: "Boosted Strikes counted at their share of your Strikes."
+  impact: 3
+  effort: S
+
+- id: dash
+  name: Dashes (melee travel, sword and locust dashes)
+  terms: [Dash]
+  category: your skills
+  game: "Many 1.0 melee skills dash to their target (base_melee_dash_range); some dashes are skills of their own (Rending Dash, Sand Dash, Queen's Procession's locusts, Cull the Weak's dashes)."
+  game_source: "the overlay's gem stats (base_melee_dash_range, locust_dash_*, sword_dash_*, skill_maximum_culling_dashes)"
+  pob: partial
+  pob_check: "PoB scores the hits; the dash distance and dash-only stats are status none in the overlay's coverage audit."
+  handling: "models.py RAKE (base_melee_dash_range: Rake's damage by distance) and usage.OWN_TRAVEL (a skill that travels to its target needs no other movement). Not read: Queen's Procession's locust_dash_damage_+%_final_per_stack, Rending Dash's Blood Loss consumption (sword_dash_*), Cull the Weak's dash count, Perfect Draw's minimum dash range."
+  plan: {approach: custom model, how: "Travel done. FOR GEM (the 1.0 gem lane): the dash-only damage stats above as each skill's own model (stacks from the build's own uses), or a ledger no-effect entry where a stat only moves the player.", inputs: [stacks, uses a second]}
+  what_if: invisible
+  impact: 2
+  effort: M
+
+- id: blocking-skills
+  name: Blocking skills and 'while Blocking' (1.0)
+  terms: [Blocking, Doubled]
+  category: recovery and flasks
+  game: "1.0: a Blocking Skill (Raise Shield, Parry and kin) actively blocks; lines count while Blocking or after a Hit Blocked with one Recently. 'Doubled' here: 'Stun Threshold is Doubled while Blocking', 'Evasion Rating is doubled while Sprinting'."
+  game_source: "1.0 KeywordPopups; ledger/entries/tree10-d.yaml (the preview tree's 'Blocking Skill' lines)"
+  pob: partial
+  pob_check: "8 of 15 Blocking lines status none; tree10-d's ledger entry turns '% increased Chance to Block if you've Blocked a Hit with a Blocking Skill Recently' into PoB's Active Block form."
+  handling: "tree10-d ledger entry; boss_hits.py's block rules. Not read: '50% increased Attack Damage if you've Blocked a Hit with a Blocking Skill Recently' (a damage line, an UNDERCOUNT where taken), '+5% to maximum Block chance if ... Blocking Skill Recently', 'Gain Fortified when you Block a Hit with a Quarterstaff Blocking Skill', '(30-40)% of Physical damage taken as Lightning damage while Blocking', 'Stun Threshold is Doubled while Blocking', 'Evasion Rating is doubled while Sprinting' (never-on: no Sprinting in a boss fight model)."
+  plan: {approach: condition resolver, how: "FOR MECH (parry-blind's owner): a 'Blocked with a Blocking Skill Recently' condition from the build's Blocking skill presses (Parry / Raise Shield use rate x the boss's hits that land in the window), so the damage line counts at that share; the defence lines as rows.", inputs: [Blocking skill use rate, boss hits]}
+  what_if: invisible
+  guide_note: "Counted while you Block with your Blocking skill as often as you press it."
+  impact: 2
+  effort: S
+
+- id: electrified-impales
+  name: Electrified Impales (1.0 dagger implicit)
+  terms: [Electrified]
+  category: damage sources
+  game: "'Impales inflicted with this Weapon are Electrified' (DaggerImplicitLightningDamageAndElectricImpales1: Charged Dirk, Storm Dagger)."
+  game_source: "the overlay's mods (Exclusive DaggerImplicitLightningDamageAndElectricImpales1)"
+  pob: none
+  pob_check: "Status none on all 3 lines in the overlay's coverage audit."
+  handling: "Not read. What Electrified does to an Impale: UNVERIFIED (not looked up in the 1.0 KeywordPopups yet)."
+  plan: {approach: custom model, how: "FOR MECH (Impale's owner, bridge setImpale): read the keyword's 1.0 meaning, then the Impale's Lightning part on the build's Impales a second.", inputs: [Impales a second, the keyword's rule]}
+  what_if: invisible
+  impact: 2
+  effort: S
+
+- id: weapon-penetration-local
+  name: "'Hits with this Weapon Penetrate' (1.0 desecrated mods)"
+  terms: [Weapon Penetrate]
+  category: damage sources
+  game: "Local penetration of one element by this weapon's hits (Kurgal / Amanamu / Ulaman desecrated prefixes: 15-25%)."
+  game_source: "the overlay's mods (AbyssModGenWeapon*PrefixColdPenetration / Fire / Lightning)"
+  pob: partial
+  pob_check: "PoB parses 'Attacks with this Weapon Penetrate' (status pob) but not the 1.0 'Hits with this Weapon Penetrate N% <Element> Resistance' (status none)."
+  handling: "ledger parse1-items10 covers the vs-Frozen / Chilled / Shocked variants (parse1-local-cold-pen-vs-frozen ...) by rewording them to 'Attacks with this Weapon'. The plain 'Hits with this Weapon Penetrate (15-25)% Cold / Fire / Lightning Resistance' has no entry: an UNDERCOUNT for any build rolling it (checked: grep 'Weapon Penetrate' over ledger/entries, 16 Dec: only those variants)."
+  plan: {approach: translation, how: "FOR PARSE (ledger parse1-items10's owner): the same reword for the plain line ('Attacks with this Weapon Penetrate N% <Element> Resistance'), with a real-PoB check as POE2T24300.", inputs: []}
+  what_if: visible
+  impact: 3
+  effort: S
+
+- id: main-hand-rules
+  name: Main-hand rules and main-hand-only lines
+  terms: [Main Hand]
+  category: item systems
+  game: "Lines that apply to the main hand only or restrict a weapon to it (Iter Exsilium, Greentusk, Fallen Formation)."
+  game_source: "the overlay's mods"
+  pob: partial
+  pob_check: "57 of 139 linked lines PoB counts; 38 status none."
+  handling: "builder/data/rules.py (game_rules.yaml) holds the hand rules; PoB reads the main hand's stats. Not read: Greentusk's 'All Hits count as Consuming the Parried Debuff while in your Main Hand' / 'Hits do not remove the Parried Debuff while in your Main Hand' (parry-blind's Parried uptime), 'Can only be wielded in the Main Hand' (an equip rule), 'Ignore Strength Requirements of main hand Weapon', 'Allies in your Presence gain added Attack Damage equal to N% of your main hand Weapon's damage' (minion damage)."
+  plan: {approach: translation, how: "FOR ITEMS (Greentusk / Fallen Formation's lines), FOR MECH (parry-blind: Parried kept up, consumed on every hit) and FOR SLOTS (the main-hand-only equip rule).", inputs: [Parried uptime, the main hand's damage]}
+  what_if: visible
+  impact: 2
+  effort: S
+
+- id: whispers-of-the-damned
+  name: Whispers of the Damned and Dark Whispers (1.0)
+  terms: [Dark Whispers, Whispers of the Damned]
+  category: your skills
+  game: "A Warcry that links targets: Chaos damage to one makes the other linked targets lose Life (dark_whispers_cry_share_%_damage); it Empowers following Attacks to gain damage as extra Chaos."
+  game_source: "the overlay's gem (WhispersOfTheDamnedPlayer); poe2db 1.0 (8 Dec 2026)"
+  pob: none
+  pob_check: "The four dark_whispers_cry_* stats status none."
+  handling: "builder/preview/whispers.py (NEWS1): the Empowered Attacks' extra Chaos at the build's own cries' rate x the Attacks each Empowers from the boss's Power. The shared Life loss needs a second linked target: counted 0 on a lone-boss preset (a labelled preset reading, as kill-and-consume's adds); a preset with adds beside the boss would make it count."
+  plan: {approach: custom model, how: "Done for the Empowered Attacks. FOR NEWS: the shared Life loss on presets whose adds stand beside the boss (bosses.kill_stats' adds).", inputs: [cries a second, the boss's Power, adds]}
+  what_if: invisible
+  guide_note: "Whispers of the Damned's Empowered Attacks at your cry's rate."
+  impact: 2
+  effort: S
+
+- id: honour-valour
+  name: Honour (Trial of the Sekhemas) and Honourbound (Valour)
+  terms: [Honour]
+  category: charges and resources
+  game: "Honour: the Trial of the Sekhemas' resource (KeywordPopups). Honourbound Blade: Valour from combat makes you Honourbound; Strikes then consume Valour for Waves of Justice."
+  game_source: "poe2db Keywords (Honour); the overlay's gem Honourbound Blade"
+  pob: none
+  pob_check: "Honourbound Blade's stats status none; 'PoB has no unique The Honoured Dead' (unique-missing)."
+  handling: "Honour itself acts inside the Trial only (outside the boss fight the tool scores). Honourbound: Assumptions' Valour model (valour.honourbound_held, the manager's 10 Dec grant: its Strikes a second and the boss in your Presence feed it). The Honoured Dead missing from PoB is ITEMS' (tool_uniques)."
+  plan: {approach: custom model, how: "Done for Honourbound. FOR ITEMS: The Honoured Dead as a tool unique.", inputs: [Strikes a second, Valour sources]}
+  what_if: invisible
+  impact: 2
+  effort: S
+
+- id: cultural-standards
+  name: Cultural Standards and their Whirlwinds (1.0 Banners)
+  terms: [Standard, Whirlwinds]
+  category: your skills
+  game: "Five Standards (Bannerlord): placed Banners periodically make an effect (Maraketh: Whirlwinds that Slow and Blind and collapse for damage; Karui: Earthen Protrusions; Vaal: Blood Fields; Ezomyte: curses; Kalguuran); cultural_standard_limit caps them."
+  game_source: "the overlay's gems CulturalBanner*Player; builder/preview/knight.py STANDARDS (RESEARCH103)"
+  pob: none
+  pob_check: "cultural_standard_limit and the granted Standards status none."
+  handling: "builder/preview/knight.py STANDARD_RATES (R10 NEWD2): each Standard's events a second from its own period, counted on the boss; Whirlwinds consumed by Twister: models.twister_consume_model with Assumptions.whirlwind_feeders (MECHB60 / 61)."
+  plan: {approach: custom model, how: "Done (knight.py); Kalguuran and Ezomyte's effects as knight.py says.", inputs: [Banner placements, each Standard's period]}
+  what_if: invisible
+  guide_note: "Your Standard's effect from its own period."
+  impact: 2
+  effort: S
+
+- id: ruzhan-fire-rune
+  name: Ruzhan's Fire Rune (djinn)
+  terms: [Fire Rune]
+  category: your skills
+  game: "Ruzhan's Gambit (FireRuneFireDjinn): the fire djinn's rune, placed at a minimum target distance. The poe2db keyword 'Fire Rune' is a monster modifier (Monsters gain Extra Fire Damage), not the player's damage."
+  game_source: "the overlay's gem stat djinn_fire_rune_minimum_target_distance; poe2db Keywords"
+  pob: none
+  pob_check: "The djinn stat status none."
+  handling: "Assumptions' djinn model: models.DJINNS['Ruzhan'], models.ruzhan_recent (RAMP13, MECH142's stay). The minimum distance is a placement rule, not damage."
+  plan: {approach: custom model, how: "Done (Ruzhan's model).", inputs: [Command uses]}
+  what_if: invisible
+  impact: 1
+  effort: S
+
+- id: fangs-of-agnar
+  name: Agnar and Fangs of Agnar (1.0 unique)
+  terms: [Agnar]
+  category: item systems
+  game: "The unique Agnar grants Fangs of Agnar (an Ice Crystal slam that inflicts Bleeding) and local Cold Penetration against Frozen enemies."
+  game_source: "the overlay's mods (AgnarVerisiumImplicitColdBleed1, UniqueFangsOfAgnarSkill1, UniqueColdPenetrationVsFrozen1)"
+  pob: none
+  pob_check: "'PoB has no unique Agnar' (unique-missing in the overlay's coverage audit)."
+  handling: "ledger parse1-local-cold-pen-vs-frozen reads the penetration line once the unique exists; the unique and its granted skill are not in PoB's overlay data."
+  plan: {approach: translation, how: "FOR ITEMS (tool_uniques): Agnar as a tool unique; its granted skill then scores through PoB's 'Grants Skill' (rolled to level 20, the user's rule).", inputs: []}
+  what_if: visible
+  impact: 2
+  effort: S
+
+- id: hobble
+  name: Hobble (1.0)
+  terms: [Hobble]
+  category: stun and ailments
+  game: "Lowers a target's Evasion; at 0 it is fully Hobbled for 12 s (KeywordPopups). The Hobble support Hobbles Bleeding targets from a share of Physical damage; Unsteady Tempo Hobbles you on its first Attack."
+  game_source: "poe2db Keywords; the overlay's gems Hobble, Unsteady Tempo"
+  pob: none
+  pob_check: "No Hobble line or stat links in the overlay's coverage audit (the two gems' descriptions do)."
+  handling: "Not read (checked: grep -ri hobble over builder/, engine/ and ledger/, 16 Dec: no reader). A Hobbled boss has less Evasion against your Accuracy (PoB's hit chance): an UNDERCOUNT for Attacks short of full hit chance. Unsteady Tempo's crit / damage cycle is whatever PoB's overlay makes of its stats (not checked here)."
+  plan: {approach: custom model, how: "FOR GEM (the 1.0 support lane): Hobble buildup on the boss from the supported skill's Physical hits on a Bleeding boss, the Hobbled uptime, and its Evasion cut in PoB's hit chance; Hobble on you from Unsteady Tempo as a defence row.", inputs: [Physical hit damage, Bleed uptime, the boss's Evasion]}
+  what_if: invisible
+  impact: 2
+  effort: M
+
+- id: verisium-sentry
+  name: Verisium Sentry (Cadigan's Masterwork)
+  terms: [Verisium Sentry]
+  category: outside the fight
+  game: "Cadigan's Masterwork: a Masterwork Verisium Sentry grants you random Runic Modifiers that change between areas."
+  game_source: "the overlay's gem Cadigan's Masterwork"
+  pob: none
+  pob_check: "Only the gem's description links."
+  handling: "Not counted: the modifiers are random per area, so the tool has no fixed value for them; the gem's Spirit reservation is PoB's."
+  plan: {approach: labelled assumption, how: "The Runic Modifier pool's average as a labelled row once RESEARCH lists the pool the Sentry draws from.", inputs: [the modifier pool]}
+  what_if: n/a
+  impact: 1
+  effort: S
+
+- id: holyflame-link
+  name: Link skills (Holyflame Link, 1.0)
+  terms: [Link Skills]
+  category: minions and totems
+  game: "Link skills tie you to an Ally for a buff while in range; Holyflame Link: the linked Ally deals additional Fire damage from your maximum Life, and a linked Minion takes much less damage (link_skills_can_target_minions)."
+  game_source: "poe2db Keywords; the overlay's gem HolyflameLinkPlayer"
+  pob: none
+  pob_check: "link_skills_can_target_minions status none."
+  handling: "Not read (checked: grep -ri 'Holyflame Link' and 'link_skills' over builder/, 16 Dec: no reader): a minion build's Fire damage from it is an UNDERCOUNT."
+  plan: {approach: custom model, how: "FOR GEM / MINIONS: the linked minion's added Fire damage from the player's maximum Life (one linked minion, the strongest), its damage taken as a defence row.", inputs: [maximum Life, the linked minion]}
+  what_if: invisible
+  impact: 2
+  effort: S
+
+- id: broken-stance-magnitude
+  name: Broken Stance Magnitude (quarterstaff implicit)
+  terms: [Broken Stance Magnitude]
+  category: stun and ailments
+  game: "'50% increased Broken Stance Magnitude' (QuarterstaffImplicitBrokenStanceEffect1: Dreaming / Smooth Quarterstaff)."
+  game_source: "the overlay's mods"
+  pob: none
+  pob_check: "Status none on its 3 lines."
+  handling: "Broken Stance itself: models.broken_stance_model (GEM5 / GEM6, Vaulting Impact). The magnitude line is not read there (checked: grep -i 'stance magnitude' over builder/, 16 Dec: only items10's base table)."
+  plan: {approach: custom model, how: "FOR GEM (broken_stance_model's owner): scale Broken Stance's effect by the build's increased Broken Stance Magnitude.", inputs: [Broken Stance uptime, magnitude]}
+  what_if: invisible
+  impact: 2
+  effort: S
+
+- id: fissure-branch
+  name: Fissures that Branch
+  terms: [Branch]
+  category: damage sources
+  game: "'Fissures Branch an additional time' (QuarterstaffimplicitBranchingFissure1); Branching Fissures I / II and Volcanic Fissure branch; Blade Plunge's branched fissures make no Blades."
+  game_source: "the overlay's mods and gems"
+  pob: partial
+  pob_check: "10 of 20 lines status none; the branching supports are PoB stat sets."
+  handling: "models.fissure_branch_reach (MECHB114): the share of a fissure's branches that reach the boss. 'Fissures Branch an additional time' is not read (checked: grep -i 'Branch an additional' over builder/, 16 Dec: no reader)."
+  plan: {approach: custom model, how: "FOR MECHB (fissure_branch_reach's owner): the implicit's extra branch as one more branch at that reach share.", inputs: [branches, reach share]}
+  what_if: invisible
+  impact: 2
+  effort: S
+
+- id: trap-rearm
+  name: Trap Rearm (1.0 traps)
+  terms: [Chance to Rearm]
+  category: damage sources
+  game: "'Traps have N% Surpassing Chance to Rearm': a trap detonates again (100% = exactly once more; KeywordPopups Surpassing)."
+  game_source: "the overlay's mods; builder/preview/traps.py"
+  pob: partial
+  pob_check: "PoB's HazardRearmChance (CalcOffence 1648-1649) where a line reaches it; the affix lines status none."
+  handling: "traps.py REARM_LINE ('Traps have 100% Surpassing Chance to Rearm', the Lead / Heavy implicit) -> HazardRearmChance; models.HAZARD_REARM_LINE reads 'Hazards have N% ... Surpassing Chance to Rearm'. Not read: the affix 'Traps have (15-25)% / 15% Surpassing Chance to Rearm' (an UNDERCOUNT for trap builds)."
+  plan: {approach: translation, how: "FOR NEWS (traps.py's owner): the affix into HazardRearmChance on trap skills as the implicit is.", inputs: []}
+  what_if: visible
+  impact: 2
+  effort: S
+
+- id: bleed-refresh
+  name: Bleeding refresh on Hit
+  terms: [Bleeding Duration]
+  category: stun and ailments
+  game: "'Hits have (10-15)% chance to refresh Bleeding Duration'."
+  game_source: "the overlay's mods"
+  pob: none
+  pob_check: "Status none on its lines."
+  handling: "Not read. Against a boss you keep hitting, a Bleed you keep reapplying is already counted as up (damaging-ailments' uptime), so the refresh moves DPS mainly for builds that Bleed rarely (LOW reading; 1.0's reapplication rule UNVERIFIED)."
+  plan: {approach: condition resolver, how: "FOR MECH (damaging-ailments' owner): Bleed uptime with the refresh in the uptime model (hits a second x chance extends the Bleed).", inputs: [hits a second, Bleed chance, duration]}
+  what_if: invisible
+  impact: 1
+  effort: S
+
+- id: armour-to-allies
+  name: Armour granted to Allies in your Presence
+  terms: [Armour to Allies]
+  category: minions and totems
+  game: "'Grants (10-15)% of this item's Armour to Allies in your Presence' (BodyArmourImplicitInspiring1: Champion Cuirass, The Brass Dome)."
+  game_source: "the overlay's mods"
+  pob: none
+  pob_check: "Status none."
+  handling: "Not read: a minion-defence line (minion survival, not the player's own damage)."
+  plan: {approach: translation, how: "FOR MINIONS: the share of the body armour's Armour as the minions' Armour, counted in their survival.", inputs: [the item's Armour]}
+  what_if: invisible
+  impact: 1
+  effort: S
+
+- id: presence-zero-chaos-res
+  name: "'Chaos Resistance of Enemies in your Presence is 0' (Original Sin, 1.0)"
+  terms: [Resistance of Enemies]
+  category: damage sources
+  game: "1.0 Original Sin (UniqueLoreweaveOriginalSin2): enemies in your Presence have 0% Chaos Resistance."
+  game_source: "the overlay's uniques; builder/search/items10.py's Original Sin note"
+  pob: none
+  pob_check: "PoB parses no form of the line (items10's note: vendor ModParser 'in your presence')."
+  handling: "items10 adds the line to Original Sin (11 Dec edit); its value is not counted: an UNDERCOUNT for Chaos damage against a boss with Chaos Resistance."
+  plan: {approach: translation, how: "FOR PARSE (the ledger lane, as items10's note asks): a ledger entry setting the enemy's Chaos Resistance to 0 while the boss is in your Presence (presence's distance rule).", inputs: [Presence radius]}
+  what_if: visible
+  impact: 3
+  effort: S
+
+- id: tamed-beast-mods
+  name: Tamed beasts' monster modifiers (Hinder Aura, Proximal Tangibility, Shroud Walker)
+  terms: [Hinder Aura, Proximal Tangibility, Shroud Walker]
+  category: minions and totems
+  game: "Monster modifiers a tamed beast keeps: Hinder Aura (Hinders enemies within 3.6 m), Proximal Tangibility (can't be damaged from beyond 3 m), Shroud Walker (teleports to an enemy, Smoke Clouds)."
+  game_source: "poe2db Keywords; builder/data/beast_mods.json"
+  pob: none
+  pob_check: "The overlay's coverage audit shows them as ledger beast lines."
+  handling: "models.py's beast models: Hinder Aura (MonsterHinderAura1, 30% Hinder within 3.0 m; the keyword says 3.6 m), Proximal Tangibility (Assumptions' beast choices, models.PROXIMAL_MOD: the beast's deaths to ranged hits), Shroud Walker (MECHC99 / COV77 / BEAST13: its catch-up speed)."
+  plan: {approach: custom model, how: "Done (the beast lane's models).", inputs: [the beast's kept mods]}
+  what_if: invisible
+  impact: 1
+  effort: S
+
+- id: umbral-souls
+  name: Umbral Souls (Umbral Well)
+  terms: [Umbral Souls]
+  category: minions and totems
+  game: "With Umbral Well, Skeletal Minions you would create instead grant Umbral Souls, each a buff by type (Warriors 15% Attack Damage, Snipers 15% Projectile Speed, ... Reavers 6% Skill Speed)."
+  game_source: "poe2db Keywords; the passive AscendancyAltWitch1Notable2"
+  pob: partial
+  pob_check: "PoB parses the line (status pob; ModParser flags UmbralWell, CalcPerform turns the Skeletons' damage off); whether PoB grants the Souls' buffs: UNVERIFIED."
+  handling: "models.umbral_well (MECHB112): no Persistent Skeleton stands, so Skeleton-targeting skills lose their Skeletons."
+  plan: {approach: custom model, how: "Check whether PoB's overlay grants the Souls' buffs; if not, FOR MINIONS: each Soul's buff from the Skeletal skills the build would summon, at their summon rate.", inputs: [Skeletal summons]}
+  what_if: invisible
+  impact: 2
+  effort: S
+
+- id: rain-skills-10
+  name: Rain skills' projectile count (1.0 bow and crossbow implicits)
+  terms: [Rain Skills]
+  category: damage sources
+  game: "1.0 implicits: 'Rain Skills fire an additional Projectile' (crossbows) and 'Bow Rain Skills fire 50% increased number of Projectiles' (bows)."
+  game_source: "1.0.0 line 1460; the overlay's mods"
+  pob: none
+  pob_check: "Status none on the bow line in the overlay's coverage audit."
+  handling: "r10_mechb3.rain_projectiles (R10 MECHBC1) reads 'Rain Skills fire an additional Projectile / N additional Projectiles' on a Rain main skill. Not read: 'Bow Rain Skills fire 50% increased number of Projectiles' (its RAIN_PROJECTILES regex wants 'additional'): an UNDERCOUNT for Bow Rain builds."
+  plan: {approach: custom model, how: "FOR MECHBC (r10_mechb3's owner): the increased-number form on a Bow Rain main skill, at the share of the extra projectiles that land on the boss as rain_projectiles counts them.", inputs: [projectile count, boss size]}
+  what_if: invisible
+  impact: 3
+  effort: S
+
+- id: totem-limit-by-kind
+  name: Totem limits by what the Totem uses (1.0)
+  terms: [Summoned Totems]
+  category: minions and totems
+  game: "'+1 to maximum number of Summoned Totems which cast Spells / use Attacks / use Melee Attacks' (1.0 tree and items)."
+  game_source: "the overlay's mods; ledger/entries/tree10-c.yaml"
+  pob: none
+  pob_check: "Status none on the three lines."
+  handling: "models.py reads 'Melee Attack Skills have +N to maximum number of Summoned Totems' (the totem count of a main totem skill). The 'which cast Spells / use Attacks / use Melee Attacks' wordings are not read (checked: grep 'Summoned Totems which' over builder/, 16 Dec: no reader): an UNDERCOUNT for a main totem skill of that kind."
+  plan: {approach: translation, how: "FOR MECH (the totem count's owner, models' Summoned Totems reader): each wording into PoB's ActiveTotemLimit for a main totem skill of that kind.", inputs: [the main skill's types]}
+  what_if: visible
+  impact: 3
+  effort: S
