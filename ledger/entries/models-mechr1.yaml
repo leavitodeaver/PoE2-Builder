@@ -16,3 +16,19 @@
     rounding UNVERIFIED (PoB's fractional count kept). A Rain side skill isn't read.
   sources: ["builder/search/mechr1.py (BOW_RAIN_INCREASED, bow_rain_projectiles)", "builder/search/assumptions.py (after the Rain Skills block)"]
   status: proposed
+
+- id: model-mechr1-totem-limit-by-kind
+  title: "\"+N to maximum number of Summoned Totems which cast Spells / use Attacks / use Melee Attacks\" (1.0 Ulaman's mace / focus prefixes): ActiveTotemLimit on the build's totems of that kind"
+  kind: model
+  model: totem_kind_limits
+  match: '^\+(\d+) to maximum number of Summoned Totems which (cast Spells|use Attacks|use Melee Attacks)$'
+  stats: [additional_spell_casting_totems_allowed, additional_attacking_totems_allowed, additional_melee_attacking_totems_allowed]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    Kinds from the 1.0 skill data's summon flags: spell-casting (Dark Effigy, Burning Effigy, Spell Totem),
+    melee-attacking (Shockwave Totem), ballista (Artillery / Siege Ballista, Mortar Cannon; counted for "use Attacks",
+    MEDIUM); Ancestral Warrior Totem has non_modifiable_totem_limit. The tree's Melee line (Ancestral Artifice) stays
+    tread3-melee-totem-limit's (passives only); this reads the item lines, and any Spells / Attacks line.
+  sources: ["builder/search/mechr1.py (TOTEM_KIND_LINE, TOTEM_KINDS, totem_kind_limits)", "builder/search/assumptions.py (after the Rain Skills block)"]
+  status: proposed

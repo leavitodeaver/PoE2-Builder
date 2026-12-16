@@ -33,3 +33,33 @@ def test_bow_rain_line_skips_other_main_skills_and_the_crossbow_line():
 def test_bow_rain_is_off_under_the_0_5_rules(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert mechr1.bow_rain_projectiles(BOW_LINE, Skill("Rain of Arrows", 1), {"Rain", "Bow"}) == ([], [])
+
+
+def _sk(name, group, **kw):
+    return Skill(name, group, **kw)
+
+
+def test_totem_kind_lines_raise_only_their_kind_of_totem():
+    skills = [_sk("Shockwave Totem", 1, totem_limit=1), _sk("Shockwave Slam", 1),
+              _sk("Fireball", 2, spell=True), _sk("Spell Totem", 2, totem_limit=1), _sk("Ancestral Warrior Totem", 3)]
+    lines = [{"source": "item:Weapon 1", "text": "+1 to maximum number of Summoned Totems which use Melee Attacks"},
+             {"source": "item:Weapon 2", "text": "+1 to maximum number of Summoned Totems which cast Spells"}]
+    mods, notes = mechr1.totem_kind_limits(lines, skills)
+    got = sorted((m["name"], m["type"], m["value"], m["skill"]) for m in mods)
+    assert got == sorted([("ActiveTotemLimit", "BASE", 1.0, n)
+                          for n in ("Shockwave Totem", "Shockwave Slam", "Fireball", "Spell Totem")])
+    assert all(n["value"] == "+1" for n in notes)
+
+
+def test_tree_melee_totem_line_is_left_to_the_ledger_and_no_totem_gives_a_zero_note():
+    tree = [{"source": "passive:Ancestral Artifice", "text": "+1 to maximum number of Summoned Totems which use Melee Attacks"}]
+    assert mechr1.totem_kind_limits(tree, [_sk("Shockwave Totem", 1, totem_limit=1)]) == ([], [])
+    mods, notes = mechr1.totem_kind_limits(
+        [{"source": "item:Weapon 1", "text": "+2 to maximum number of Summoned Totems which use Attacks"}],
+        [_sk("Fireball", 1, spell=True), _sk("Ancestral Warrior Totem", 2)])
+    assert mods == [] and notes[0]["value"] == 0
+    # ballistae count as totems which use Attacks
+    mods, _ = mechr1.totem_kind_limits(
+        [{"source": "item:Weapon 1", "text": "+2 to maximum number of Summoned Totems which use Attacks"}],
+        [_sk("Artillery Ballista", 1, totem_limit=2)])
+    assert [(m["skill"], m["value"]) for m in mods] == [("Artillery Ballista", 2.0)]

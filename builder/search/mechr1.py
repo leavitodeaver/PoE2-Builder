@@ -48,3 +48,68 @@ def bow_rain_projectiles(texts: list[str], main: Skill | None, main_types: set[s
         "basis": ("1.0 bow implicit (Artillery / Obliterator Bow, Fairgraves' Curse): PoB has no increased form of "
                   "ProjectileCount, given as MORE (no other increased-number stat to add with); whole-arrow rounding "
                   "UNVERIFIED, PoB's fractional count kept")}]
+
+
+# --- "+N to maximum number of Summoned Totems which cast Spells / use Attacks / use Melee Attacks" (1.0 stats
+# additional_spell_casting_totems_allowed / additional_attacking_totems_allowed / additional_melee_attacking_totems_
+# allowed; an UNDERCOUNT for a totem build of that kind) -------------------------------------------------------------
+# PoB ignores all three wordings (the overlay's coverage-report: status none; ModParser's "maximum number of summoned
+# totems" form has no "which ..." tag). Carriers in the 1.0 data: the Ulaman's prefixes (AbyssModAllMacesUlamanPrefix
+# MaximumMeleeAttackTotems on maces, AbyssModFocusUlamanPrefixMaximumSpellTotems on foci), the tree's Ancestral Artifice
+# (Melee), and AdditionalAttackTotemsUnique__1 (Attacks; no 1.0 unique text carries it: checked grep of the 1.0 PoB
+# Uniques, 16 Dec). The tree's Melee line is already read by TREAD3's ledger entry tread3-melee-totem-limit (a passive
+# replace on condition TreadMeleeTotem), so it is NOT read here (no double count); the item lines are (a ledger `if:`
+# line applies on passives only).
+# Which totems are of which kind: the game's own summon flags in the 1.0 skill data (data/pob-data-1_0/game-27404403,
+# 16 Dec): base_skill_summons_spell_casting_totems (Dark Effigy, Burning Effigy, Spell Totem), base_skill_summons_
+# melee_attacking_totems (Shockwave Totem; RECHECK2 11 Dec: its one carrier), base_skill_summons_ballista_totems
+# (Artillery Ballista, Siege Ballista, Mortar Cannon), base_skill_summons_ancestor_totems (Ancestral Warrior Totem:
+# non_modifiable_totem_limit, so no line raises it), base_skill_summons_generic_totems (Izaro's Prototype). "Use
+# Attacks" = the melee-attacking and ballista totems (MEDIUM: ballistae fire Attacks, and the game gives ballistae their
+# own additional_ballista_totems_allowed too; the generic Izaro's Prototype is left out, UNVERIFIED which kind it is).
+# Given to PoB as ActiveTotemLimit BASE +N tagged to each such totem skill in the build AND the skills in its group (a
+# Spell Totem's spell carries the limit PoB reads; SkillName tags match one skill each, so nothing doubles); the totem
+# count model (models.totem_count_model) then counts the totems the build keeps up from it.
+TOTEM_KIND_LINE = re.compile(r"^\+(\d+) to maximum number of Summoned Totems which "
+                             r"(cast Spells|use Attacks|use Melee Attacks)$", re.I)
+TOTEM_KINDS = {
+    "cast spells": ("Dark Effigy", "Burning Effigy", "Spell Totem"),
+    "use melee attacks": ("Shockwave Totem",),
+    "use attacks": ("Shockwave Totem", "Artillery Ballista", "Siege Ballista", "Mortar Cannon"),
+}
+TOTEM_KIND_ENTRY = "model-mechr1-totem-limit-by-kind"
+
+
+def totem_kind_limits(source_lines: list[dict], skills: list[Skill]) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) ActiveTotemLimit +N on the build's totem skills of the kind each "+N to maximum number of Summoned Totems
+    which ..." line names (see above). `source_lines`: bridge.sourceLines' {source, text}; the Melee wording is read
+    from items only (the tree's is the ledger's). Off under the 0.5 rules."""
+    if not rules10.on():
+        return [], []
+    added: dict[str, float] = {}
+    for e in source_lines or []:
+        m = TOTEM_KIND_LINE.match(str(e.get("text") or "").strip())
+        if not m:
+            continue
+        kind = m.group(2).lower()
+        if kind == "use melee attacks" and not str(e.get("source") or "").startswith("item:"):
+            continue  # (the tree's Ancestral Artifice: tread3-melee-totem-limit reads it)
+        added[kind] = added.get(kind, 0.0) + float(m.group(1))
+    mods: list[dict] = []
+    notes: list[dict] = []
+    for kind, n in added.items():
+        totems = [s for s in skills if s.name in TOTEM_KINDS[kind]]
+        if not totems:
+            notes.append({"label": f"+{n:g} Summoned Totems which {kind}: no such totem", "value": 0,
+                          "confidence": "HIGH", "entry": TOTEM_KIND_ENTRY,
+                          "basis": f"the build has none of {', '.join(TOTEM_KINDS[kind])}"})
+            continue
+        names = sorted({s.name for s in totems}
+                       | {o.name for t in totems if t.group is not None for o in skills if o.group == t.group})
+        mods += [raw_mod("ActiveTotemLimit", "BASE", n, name, tag=TOTEM_KIND_ENTRY) for name in names]
+        notes.append({"label": f"+{n:g} Totem Limit for Totems which {kind}", "value": f"+{n:g}",
+                      "confidence": "MEDIUM" if kind == "use attacks" else "HIGH", "entry": TOTEM_KIND_ENTRY,
+                      "basis": (f"{', '.join(sorted({s.name for s in totems}))}: the game's summon flag of that kind "
+                                "(1.0 skill data); PoB ignores the line, given as ActiveTotemLimit; the totems kept up "
+                                "are the totem count model's")})
+    return mods, notes
