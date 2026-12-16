@@ -2076,7 +2076,7 @@ class Search:
                     "cost_cap_paid", "main_cost_share", "totem_placing_spend",
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
-                    "main_cost_cut", "main_cost_cut_of")
+                    "main_cost_cut", "main_cost_cut_of", "main_cost_cut_charged")  # (ROLES3, A67-358: the charged cut)
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
@@ -7576,6 +7576,33 @@ def light_support_window(light: dict, tail: float) -> float | None:
     return min(gems_module.LIGHT_SUPPORT_MAX_SECONDS, reading * min(1.0, float(tail) / total))
 
 
+def charm_feed_step(search: "Search", hard, trace: list) -> None:
+    """(ROLES3, charm_feed's note) A build holding Cast on Charm Use whose charms spend 0 charges against the boss tries
+    charms that fire, the meta's spell chosen again at the Energy each gives; kept only when the build scores higher.
+    Stopped (Cancelled / PobError): the build as it was."""
+    from builder.search import charm_feed
+
+    if not charm_feed.charm_feed_on() or not charm_feed.feed_groups(search.build):
+        return
+    build = search.build
+    snap = build.snapshot()
+    armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+    build.stop_at, build.stopped = None, False
+    try:
+        rows = charm_feed.charm_feed_round(search, hard.clamp(clock.now() + charm_feed.CHARM_FEED_SECONDS))
+    except (Cancelled, PobError) as error:
+        build.restore(snap)
+        trace.append([f"charm feed (stopped: {type(error).__name__}; the build as it was)", round(build.score, 4)])
+        return
+    finally:
+        build.stop_at, build.stopped = armed, stopped
+    if rows:
+        kept = next((r for r in rows if r.get("kept")), None)
+        trace.append([f"charm feed ({len([r for r in rows if r.get('charm')])} tried; "
+                      f"{'kept ' + kept['charm'] + ' in ' + kept['slot'] if kept else 'none kept'})",
+                      round(build.score, 4)])
+
+
 def light_supports(search: "Search", trace: list, late: bool = False) -> dict[int, list[str]]:
     """(FINALIZE12, gems.LIGHT_SUPPORTS' note) Gems.light_fill on the build as it stands, run whatever the time left (the
     build's stop disarmed for it, as the light gear form runs; its seconds are the reserve's "light supports" reading),
@@ -8282,6 +8309,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     except Cancelled:
         pass
     light_supports(search, trace)  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
+    charm_feed_step(search, hard, trace)  # (ROLES3: charms that fire, for Cast on Charm Use's spell)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
     search.choose_play()

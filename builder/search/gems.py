@@ -4098,7 +4098,7 @@ class Gems:
             improved, sweep = True, False
         return improved
 
-    def granted_meta_round(self, deadline: float, fill: bool = True) -> bool:
+    def granted_meta_round(self, deadline: float, fill: bool = True, only: set[int] | None = None) -> bool:
         """Slice 8: a spell in each empty meta group an item grants, the best of the META_TRIALS spells PoB's what-if
         ranks first, kept if the build scores better (the trigger rate, models.energy_model, shows only after a resolve).
         The group counts in Full DPS while it holds a spell. Spirit Vessel's group gets its shapeshift skills instead
@@ -4108,6 +4108,8 @@ class Gems:
         build = self.build
         improved = False
         for group in self.granted_meta_groups():
+            if only is not None and group["index"] not in only:  # (ROLES3: charm_feed's spell re-choice, its group)
+                continue
             if clock.now() > deadline:
                 break
             if group["gems"][0]["name"] in models.socket_companions():  # (META1: the 1.0 companions too)
@@ -4186,7 +4188,9 @@ class Gems:
     def role_notes(self) -> list[str]:
         """(ROLES1) Plain result notes: each granted meta holding a spell its Energy doesn't trigger yet (unfed_metas),
         and each group no combat role reads (role_candidates: a question for THE USER, never marked utility)."""
-        notes = []
+        from builder.search.charm_feed import feed_notes
+
+        notes = feed_notes(getattr(self, "charm_feed_rows", None))  # (ROLES3: the charm fill's with / without rows)
         for row in getattr(self, "unfed_metas", {}).values():
             notes.append(f"{row['meta']}: holds {row['spell']}, the spell that adds most once it triggers, but it triggers "
                          f"0 times in this build ({row['energy']}). It counts at the build's own trigger rate; a source "
