@@ -9364,6 +9364,14 @@ class Assumptions:
                         if main is not None else [])  # (R10 MODEL20: Ngamahu's Fire / Ancestral Inferno)
         if r10bs_shares:
             r10bs_mods, r10bs_notes = r10_models10.boost_support_mods(main.name, r10bs_shares, forbidden)
+            from builder.search import parse8_lines as p9_lines  # (PARSE9: Ashcaller's per-Spirit Boost effect)
+
+            if r10bs_mods and any(p9_lines.NGAMAHU_EFFECT.match(t.strip()) for t in line_texts):
+                p9_boosted = 1.0 - math.prod(1.0 - min(max(number(s), 0.0), 1.0) for s, _ in r10bs_shares)
+                p9_effect, _p9_held, p9_how = p9_lines.ngamahu_spirits(
+                    line_texts, {s.name for s in found}, p9_boosted * number(stats.get("Speed")))
+                r10bs_mods, r10bs_notes = p9_lines.scale_boost_mods(r10bs_mods, r10bs_notes, p9_effect, p9_how,
+                                                                    r10_models10.BOOST_SUPPORT_ENTRY)
             stat_mods, stat_notes = stat_mods + r10bs_mods, stat_notes + r10bs_notes
             build.boosted_share = r10_models10.main_boosted_share(build, main.name, line_texts, attack=main.attack)
         if main is not None and r10_models10.boosted_lines(line_texts):

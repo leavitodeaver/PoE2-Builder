@@ -244,3 +244,52 @@ def full_life_ignite_mods(lines, main_types, read: dict, window: float, entries:
         return [], [{**note, "value": "+0 DPS", "basis": basis}]
     return ([models.added_input("FullLifeIgnite", added, field="IgniteDPS", factor=added / dps)],
             [{**note, "value": f"+{added:,.1f} Ignite DPS", "basis": basis}])
+
+
+# --- Ashcaller: "Ancestral Boost has (15-25)% increased effect on your skills per summoned Spirit of Ngamahu" (PARSE9) --
+# Mod UniqueAncestralBoostEffectPerAncestralSpirit1 (game-27404403; poe2db's stat "ancestral boost effect +% per summoned
+# raging ancestral spirit"). PoB 1.0 reads nothing (no ModParser / ModCache rule names a Spirit of Ngamahu; readers2 over
+# 13 lane tips: only MECHR5's comment naming it unread). Spirits come from the wand's granted Spirits of Ngamahu
+# (SummonSpiritOfNgamahuPlayer, Persistent): one Spirit when you Hit with an Ancestrally Boosted Fire Spell (100%, max 1
+# per action), lasting 12 s (base_skill_effect_duration), "Maximum number of Spirits of Ngamahu is equal to your maximum
+# Fire Infusions" (its stat_descriptions mode 1; poe2db Spirits_of_Ngamahu the same, no other cap; checked 16 Dec).
+# Maximum Fire Infusions: Misc BaseMaximumInfusionCount 3 + the build's "+N to maximum Fire Infusions" (Ashcaller's own
+# +1) and "+N to maximum number of Elemental Infusions" lines (the build's texts). The build's own Boosted Hits: the main
+# Fire Spell's casts a second x its Ancestrally Boosted share (r10_models10.boost_support_shares: Ngamahu's Fire,
+# Ancestral Inferno and, once mech-r1 is merged, Ashcaller's own Infusion line), so Spirits held = min(limit, Boosted
+# Hits a second x 12 s) (steady state: the build-up over the first limit / rate seconds not taken off, MEDIUM-LOW; the
+# Spirits skill's duration modifiers not read, the lower reading). Its effect scales the Boost's own 30% more Damage and
+# 25% increased Area (boost_support_mods) by (1 + per Spirit x Spirits). No Spirits skill enabled, or no Boosted cast:
+# 0, said. Not read (named): the Spirits' own Ancestral Flame casts (their damage), an Attack's Ancestral Boost.
+NGAMAHU_EFFECT = re.compile(r"^Ancestral Boost has (\d+(?:\.\d+)?)% increased effect on your skills per summoned Spirits? "
+                            r"of Ngamahu$", re.I)
+FIRE_INFUSION_MAX = re.compile(r"^\+?(\d+) to maximum (?:number of Elemental Infusions|Fire Infusions)$", re.I)
+INFUSION_BASE_MAX, NGAMAHU_SPIRIT_SECONDS, NGAMAHU_SPIRITS = 3, 12.0, "Spirits of Ngamahu"
+
+
+def ngamahu_spirits(lines, skill_names, boosted_hits: float) -> tuple[float, float, str]:
+    """(Ancestral Boost's increased effect in %, Spirits held, how) for Ashcaller's per-Spirit line (the note above)."""
+    per = sum(float(m.group(1)) for t in lines if (m := NGAMAHU_EFFECT.match((t or "").strip())))
+    if per <= 0:
+        return 0.0, 0.0, ""
+    if NGAMAHU_SPIRITS not in set(skill_names or ()):
+        return 0.0, 0.0, f"{NGAMAHU_SPIRITS} isn't an enabled skill of the build, so no Spirit is summoned: 0"
+    limit = INFUSION_BASE_MAX + sum(int(m.group(1)) for t in lines if (m := FIRE_INFUSION_MAX.match((t or "").strip())))
+    rate = max(number(boosted_hits), 0.0)
+    held = min(float(limit), rate * NGAMAHU_SPIRIT_SECONDS)
+    how = (f"{rate:.2f} Ancestrally Boosted Fire Spell Hits a second x {NGAMAHU_SPIRIT_SECONDS:g} s, at most your "
+           f"{limit} maximum Fire Infusions: {held:.2f} Spirits of Ngamahu x {per:g}% = +{per * held:.0f}% Ancestral "
+           "Boost effect" + ("" if rate > 0 else " (no Boosted cast: 0, no flat rate)"))
+    return per * held, held, how
+
+
+def scale_boost_mods(mods: list[dict], notes: list[dict], effect: float, how: str, tag: str) -> tuple[list, list]:
+    """The Boost's own mods (tagged `tag`) x (1 + effect / 100), and a note saying so."""
+    if not how:
+        return mods, notes
+    k = 1.0 + max(effect, 0.0) / 100.0
+    scaled = [{**m, "value": round(m["value"] * k, 4)} if m.get("tag") == tag and m.get("type") in ("MORE", "INC") else m
+              for m in mods]
+    return scaled, notes + [{"label": "Ashcaller: Ancestral Boost effect per Spirit of Ngamahu*", "value": f"x{k:.2f}",
+                             "basis": how + " (PoB reads none of it)", "confidence": "MEDIUM-LOW",
+                             "play": "Keep casting Boosted Fire Spells at the boss to hold the Spirits: without them x1.00"}]

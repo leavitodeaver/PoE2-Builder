@@ -201,3 +201,23 @@
   sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua (UniqueLocalIgniteOnFullLife1)"]
   test_in_game: "Hit a full-Life boss once with Oro's Sacrifice: it is Ignited every time, whatever the Ignite chance shown."
   status: proposed
+
+- id: parse9-model-ashcaller-spirit-boost-effect
+  title: 'Ashcaller: "Ancestral Boost has (15-25)% increased effect on your skills per summoned Spirit of Ngamahu" (parse8_lines.ngamahu_spirits)'
+  kind: pob_gap
+  model: ashcaller_spirit_boost
+  match: '^Ancestral Boost has \d+(?:\.\d+)?% increased effect on your skills per summoned Spirits? of Ngamahu$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Mods UniqueAncestralBoostEffectPerAncestralSpirit1. PoB 1.0 reads nothing. The wand's granted Spirits of Ngamahu
+    (SummonSpiritOfNgamahuPlayer) summons a Spirit per Hit with an Ancestrally Boosted Fire Spell, 12 s, at most your
+    maximum Fire Infusions (its stat_descriptions; poe2db the same, no other cap): Misc BaseMaximumInfusionCount 3 + the
+    build's "+N to maximum Fire / Elemental Infusions" lines. Spirits held = min(limit, Boosted Hits a second x 12 s)
+    (steady state). The Boost's own mods (boost_support_mods: 30% more Damage, 25% increased Area) x (1 + per Spirit x
+    Spirits). No Spirits skill enabled or no Boosted cast: 0, said. Real PoB POE2T29791 (Fireball + Ancestral Inferno,
+    0.17 Boosted casts/s): 2 Spirits, +40%, objective 40.16 -> 41.53 -> 40.16. POE2T29790: with the tool's grant text
+    "Spirits of Ngamahu" PoB grants no skill (its gem is "Spirit of Ngamahu"), so the line reads 0 there (FOR ITEMS).
+  sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/summon_spirit_of_ngamahu.lua", "https://poe2db.tw/us/Spirits_of_Ngamahu (16 Dec 2026)"]
+  test_in_game: "With Ashcaller and an Ancestrally Boosted Fire Spell, hit the boss: Spirits appear (up to your maximum Fire Infusions) and the Boost's damage rises with each."
+  status: proposed

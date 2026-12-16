@@ -253,3 +253,23 @@ def test_full_life_always_ignite():
     assert p8.full_life_ignite_mods([line], {"Spell"}, read, 0.1, 1, 100.0)[0] == []  # (weapon-local)
     assert p8.full_life_ignite_mods([line], {"Attack"}, {**read, "IgniteDPS": 0}, 0.1, 1, 100.0)[0] == []
     assert p8.full_life_ignite_mods(["x"], {"Attack"}, read, 0.1, 1, 100.0) == ([], [])
+
+
+def test_ashcaller_spirits_scale_ancestral_boost():
+    # (PARSE9) Spirits held = min(max Fire Infusions, Boosted Hits a second x 12 s); the Boost's mods x (1 + per x held)
+    from builder.search import parse8_lines as p8
+    from builder.search.models import raw_mod
+
+    lines = ["Ancestral Boost has 20% increased effect on your skills per summoned Spirit of Ngamahu",
+             "+1 to maximum Fire Infusions"]
+    spirits = {"Spirits of Ngamahu", "Fireball"}
+    effect, held, how = p8.ngamahu_spirits(lines, spirits, 0.25)  # 3 Spirits at 0.25 a second, limit 4
+    assert math.isclose(held, 3.0) and math.isclose(effect, 60.0)
+    effect, held, _ = p8.ngamahu_spirits(lines + ["+2 to maximum number of Elemental Infusions"], spirits, 1.0)
+    assert math.isclose(held, 6.0) and math.isclose(effect, 120.0)  # (the limit 3 + 1 + 2)
+    assert p8.ngamahu_spirits(lines, {"Fireball"}, 1.0)[0] == 0.0  # (no Spirits skill: 0, said)
+    assert p8.ngamahu_spirits(lines, spirits, 0.0)[0] == 0.0
+    assert p8.ngamahu_spirits(["x"], spirits, 1.0) == (0.0, 0.0, "")
+    mods = [raw_mod("Damage", "MORE", 15, skill="Fireball", tag="T"), raw_mod("Life", "BASE", 5)]
+    scaled, notes = p8.scale_boost_mods(mods, [], 60.0, "how", "T")
+    assert math.isclose(scaled[0]["value"], 24.0) and scaled[1]["value"] == 5 and "x1.60" in notes[0]["value"]
