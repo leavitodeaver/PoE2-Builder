@@ -1402,6 +1402,50 @@ def live_implicit_10(base: dict) -> dict:
     return {**base, "implicit": fix[1]}
 
 
+# (ITEMS22) Bases the game drops in several versions under ONE name, each with its own implicit: name -> every version's
+# implicit text (PoB's wording). PoB keys its bases by name, so the last row written wins (1.0 Bases/body.lua writes
+# Tournament / Shrouded Mail and their Runeforged copies three times each, Fire / Cold / Lightning; Runeforged Sacrificial
+# Regalia four times; the 0.5 ring.lua, which 1.0 still uses for rings, Two-Stone Ring three times) and the tool offered
+# only the last (Lightning Resistance; Cold and Lightning; Chaos Damage per Corrupted Item): an UNDERCOUNT where the build
+# wanted another version's resistance, Life or Resistances. The game's own rows (27404403 BaseItemTypes, every row
+# droppable, DropLevel 65-70): FourBodyStrDex12a / b / c (Tournament Mail: BodyArmourImplicitFire / Cold /
+# LightningResistance1), FourBodyStrDex4a / b / cEndgame (Shrouded Mail), the same with "Verisium" (the Runeforged
+# copies), FourRing13a / b / c (RingImplicitFireCold / FireLightning / ColdLightningResistance, 12-16),
+# FourBodyStrDexInt2Verisium1-4 (BodyArmourImplicitLevelOfAllCorruptedSkillGems1, alone or with
+# VerisiumSacrificialGarbImplicitLifePerCorruptedItem1 (1), ...AllResistancePerCorruptedItem1 (1),
+# ...ChaosDamagePerCorruptedItem1 (2-4)). gear._build_rare puts on the version that scores best for the build (PoB's own
+# row on a tie). Checked (scratch/items22/gamedups.py, 27404403 BaseItemTypes + Mods): every PoE2 ("Four...") base name the game holds more than once
+# with differing implicits; the others: Montante (LIVE_IMPLICITS_10), Golden Blade (the PoE2 row has no implicit, as PoB
+# keeps; the other row is OneHandSwordDemigods1, a PoE1 path), Runeforged Shortbow (no implicit, or Fork's extra
+# Projectile: PoB keeps the Fork row, a real drop; the bare row adds nothing a build could prefer, so not offered),
+# Runeforged Kalguuran Forgehammer (Has 3 Sockets, alone or with +(100-150) Runic Ward: PoB keeps the Ward row, a real
+# drop; the bare row likewise not offered), the Runemastered bases (hidden: unique
+# bases, each unique's own text carries its lines), Shrine Sceptre (PoB's own "(Purity of Fire / Cold / Lighting)" bases
+# offer all three; the plain row is hidden).
+_RES_3 = tuple(f"+(20-25)% to {e} Resistance" for e in ("Fire", "Cold", "Lightning"))
+_CORRUPTED_GEMS = "+1 to Level of all Corrupted Skill Gems"
+DROP_VARIANTS_10: dict[str, tuple[str, ...]] = {
+    "Tournament Mail": _RES_3, "Shrouded Mail": _RES_3,
+    "Runeforged Tournament Mail": _RES_3, "Runeforged Shrouded Mail": _RES_3,
+    "Two-Stone Ring": tuple(f"+(12-16)% to {pair} Resistances"
+                            for pair in ("Fire and Cold", "Fire and Lightning", "Cold and Lightning")),
+    "Runeforged Sacrificial Regalia": (
+        _CORRUPTED_GEMS,
+        _CORRUPTED_GEMS + "\n1% increased Maximum Life for each Corrupted Item Equipped",
+        _CORRUPTED_GEMS + "\n+1% to all Resistances for each Corrupted Item Equipped",
+        _CORRUPTED_GEMS + "\n(2-4)% increased Chaos Damage for each Corrupted Item Equipped"),
+}
+
+
+def drop_variants_10(base: dict) -> tuple[str, ...]:
+    """(ITEMS22) Every dropped version's implicit of `base` (DROP_VARIANTS_10) under the 1.0 rules, while the base's own
+    implicit is one of them (PoB's row); () otherwise (0.5, other bases, or data that has moved on)."""
+    texts = DROP_VARIANTS_10.get(base.get("name")) if rules10.on() else None
+    if not texts or (base.get("implicit") or "") not in texts:
+        return ()
+    return texts
+
+
 # (R10 ITEMS1) 1.0's unique reworks whose new text the notes give line by line: under 1.0 GameData.uniques carries the
 # changed text (a removed line is dropped with its variant / range tags; a changed line keeps its tags; an added line
 # goes at the end). What the notes don't give in full stays as 0.5 and is said here, never dropped:
