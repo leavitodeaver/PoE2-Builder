@@ -22273,12 +22273,12 @@ class Assumptions:
         for g in groups:
             skill = by_group[g]
             kinds = {("Attack" if s.attack else "Spell" if s.spell else None) for s in copies if s.group == g}
-            supported = [s for s in found if s.group == g and s.name != models.CATALYSING_DISCHARGE and not s.triggered]
-            kind = None
-            if models.CATALYSING_KIND_10 and {"Attack", "Spell"} <= kinds and supported:
-                attack = any(s.attack for s in supported)
-                spell = any(s.spell for s in supported)
-                kind = "Attack" if attack and not spell else "Spell" if spell and not attack else None
+            # (AUDIT97 A67-324, an OVERCOUNT ~x1.75 when kind stayed None: both Discharges fired) the kind comes from
+            # EVERY supported skill, triggered ones too (Eye of Winter / Gale / Tornado are Triggerable spells), and
+            # never both: a group of both kinds, or of neither, keeps ONE, labelled (models.catalysing_kind)
+            supported = [s for s in found if s.group == g and s.name != models.CATALYSING_DISCHARGE]
+            kind, kind_how = (models.catalysing_kind(supported, main) if models.CATALYSING_KIND_10
+                              and {"Attack", "Spell"} <= kinds else (None, ""))
             rate, how = uses.get(skill.group, (0.0, "the supported skill isn't used"))
             cooldown = ((models.CATALYSING_COOLDOWN_10 if rules10.on() and models.pob_data_05()  # (R10 MECHBC1, 1.0.0
                          # line 1203: 0.5 s; GAP6 D5: over PoB's 1.0 data its own level data holds the 0.5 s)
@@ -22288,7 +22288,8 @@ class Assumptions:
             # hit dropped out of Full DPS (146.08 against 209.74 name-wide). So the mods go name-wide for one copy; only
             # two or more copies, each with its own rate, are tagged by group)
             group = skill.group if len(groups) > 1 else None
-            c_mods, c_notes = models.catalysing_discharge_model(rate, how, grounds, cooldown, group, forbidden, kind=kind)
+            c_mods, c_notes = models.catalysing_discharge_model(rate, how, grounds, cooldown, group, forbidden, kind=kind,
+                                                                kind_how=kind_how)
             mods, notes = mods + c_mods, notes + c_notes
             if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in c_mods):
                 live.add(skill.group)

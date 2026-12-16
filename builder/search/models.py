@@ -53821,9 +53821,34 @@ CATALYSING_MORE_10 = 25.0  # (provisional lower bound: 1.0.0 line 1203's level-1
 # ones: x0.75 of the spell's for the same bare Monk). Their names are one ("Catalysing Discharge (<<support_context_
 # spell / attack>>)"), so the rate reaches both; which fires follows the supported skill (the names' support_context:
 # a supported Attack fires the Attack one, a Spell the spell one, MEDIUM: no text says so beyond the names). The other
-# takes Damage MORE -100 limited by PoB's ModFlag to its kind (catalysing_discharge_model's `kind`). Of the five
-# InteractsWithElementalGround skills only Eye of Winter is a spell (A42-20's list; RE-CHECK the 1.0 list).
+# takes Damage MORE -100 limited by PoB's ModFlag to its kind (catalysing_discharge_model's `kind`). The 1.0 overlay's
+# InteractsWithElementalGround skills are nine (checked: skillTypes in game-27404403's Data/Skills, 16 Dec; AUDIT97
+# A67-324 counted eight, without Perfect Squall): six Attacks (Twister, Whirling Slash, Whirlwind Lance, Cyclone, Arctic
+# Cyclone, Perfect Squall) and three Triggerable spells (Eye of Winter, Gale, Tornado). Exactly one Discharge counts a
+# group (catalysing_kind): the supported skills' one kind; with both kinds or neither, ONE is kept, labelled.
 CATALYSING_KIND_10 = True
+
+
+def catalysing_kind(supported: list, main=None) -> tuple[str, str]:
+    """(AUDIT97 A67-324) (the Discharge kind that counts for a group, why) from its supported skills (triggered ones
+    too): one kind present -> that kind; both -> the main skill's kind if it is in the group, else the first
+    non-triggered supported skill's (else the first's); none -> Spell (the support's own Discharge). Never None: the
+    other copy always counts 0, so both never fire."""
+    def kind_of(s):
+        return "Attack" if getattr(s, "attack", False) else "Spell" if getattr(s, "spell", False) else None
+    kinds = {k for k in map(kind_of, supported) if k}
+    if len(kinds) == 1:
+        k = next(iter(kinds))
+        return k, f"the supported skill is an {k}"
+    if not kinds:
+        return "Spell", "no supported skill reads as an Attack or a Spell: the spell Discharge kept, labelled (LOW)"
+    pick = next((s for s in supported if main is not None and s.name == getattr(main, "name", None)
+                 and s.group == getattr(main, "group", None)), None) or next(
+        (s for s in supported if not getattr(s, "triggered", False) and kind_of(s)), None) or next(
+        s for s in supported if kind_of(s))
+    k = kind_of(pick)
+    return k, (f"the group supports both an Attack and a Spell: one Discharge a use, so only the {k} one counts, as "
+               f"{getattr(pick, 'name', 'its skill')} uses it (a mixed group's split UNVERIFIED, LOW)")
 # element: (PoB damage name for the weighting MORE, the set's spell crit chance %, the ground's name)
 CATALYSING_ELEMENTS_DATA = {"Fire": ("FireDamage", 6.0, "Ignited Ground"),
                             "Lightning": ("LightningDamage", 9.0, "Shocked Ground"),
@@ -53832,7 +53857,8 @@ CATALYSING_ELEMENTS_DATA = {"Fire": ("FireDamage", 6.0, "Ignited Ground"),
 
 def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tuple[float, str]],
                                cooldown: float = CATALYSING_COOLDOWN, group: int | None = None,
-                               forbidden: set[str] = frozenset(), kind: str | None = None) -> tuple[list[dict], list[dict]]:
+                               forbidden: set[str] = frozenset(), kind: str | None = None,
+                               kind_how: str = "") -> tuple[list[dict], list[dict]]:
     """(mods, notes): Catalysing Discharge's rate and element mix for one supported group (see above). `uses` the
     supported skill's uses a second (how `uses_how`); `grounds` {element: (share of the fight the boss is on your own
     ground of it, how)}; `cooldown` PoB's (with recovery). Always gives a rate (0 where nothing boosts it): with the
@@ -53878,8 +53904,8 @@ def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tu
                       "game files, scaled by the build; which element fires when two grounds boost one use: "
                       "UNVERIFIED). PoB gave it no damage (0 before: an UNDERCOUNT)"
                       + ("" if total > 0 else "; no own Elemental Ground at the boss: 0 (never a flat rate)")
-                      + (f"; 1.0: the supported skill is an {kind}, so the {kind} Discharge fires and the "
-                         f"{other} one counts 0 (CATALYSING_KIND_10)" if other else "")),
+                      + (f"; 1.0: {kind_how or f'the supported skill is an {kind}'}, so the {kind} Discharge "
+                         f"fires and the {other} one counts 0 (CATALYSING_KIND_10)" if other else "")),
             "play": ("Cast the supported skill into your own Ignited, Shocked or Chilled Ground at the boss: each boost "
                      f"Triggers a Discharge of that element (without the ground 0; with this build's: {rate:.2f} a "
                      "second)")}

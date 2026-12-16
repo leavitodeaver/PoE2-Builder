@@ -92,3 +92,30 @@ def test_the_bridge_reads_both_1_0_discharges_own_sets():
     assert '"TriggeredCatalysingDischargePlayer"' in block and '"TriggeredCatalysingDischargeAttackPlayer"' in block
     assert 'spell_minimum_base_%s_damage' in block and 'main_hand_weapon_minimum_%s_damage' in block
     assert re.search(r"fallback = table05", block)
+
+
+# (AUDIT97 A67-324) a triggered supported skill, or both kinds / neither, never lets both Discharges fire (~x1.75 OVER)
+def test_a_triggered_supported_spell_still_names_the_kind():
+    found = [models.Skill("Eye of Winter", 1, spell=True, triggered=True), _cd(1, False), _cd(1, True)]
+    calls, *_ = _run(found, [(1, 1.0, "test")])
+    assert calls[0][1]["kind"] == "Spell"
+
+
+def test_a_group_of_both_kinds_or_neither_keeps_one_labelled():
+    found = [models.Skill("Tornado", 1, spell=True, triggered=True), models.Skill("Cyclone", 1, attack=True),
+             _cd(1, False), _cd(1, True)]
+    calls, *_ = _run(found, [(1, 1.0, "test")])
+    assert calls[0][1]["kind"] == "Attack" and "both an Attack and a Spell" in calls[0][1]["kind_how"]
+    found = [models.Skill("Mystery", 1), _cd(1, False), _cd(1, True)]
+    calls, *_ = _run(found, [(1, 1.0, "test")])
+    assert calls[0][1]["kind"] == "Spell" and "LOW" in calls[0][1]["kind_how"]
+
+
+def test_catalysing_kind_never_returns_none_and_the_main_decides_a_mixed_group():
+    tornado, cyclone = models.Skill("Tornado", 1, spell=True), models.Skill("Cyclone", 1, attack=True)
+    assert models.catalysing_kind([tornado, cyclone], tornado)[0] == "Spell"
+    assert models.catalysing_kind([tornado, cyclone], None)[0] == "Spell"  # (the first non-triggered)
+    assert models.catalysing_kind([], None)[0] == "Spell"
+    mods, notes = models.catalysing_discharge_model(2.0, "test", FIRE, 0.5, None, frozenset(), kind="Attack",
+                                                    kind_how="the group supports both")
+    assert "the group supports both" in notes[0]["basis"]
