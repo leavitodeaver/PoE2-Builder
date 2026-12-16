@@ -19866,6 +19866,11 @@ class Conditions:
     def resolve(self) -> bool:
         """Match the config to the evidence. Returns True if anything changed."""
         found = self._rage_edge_hold(self.evidence())  # (MECHC91: RAGE_EDGE's note)
+        # (PARSE4: PoB floors a Multiplier count, ModStore.lua 530: a fractional mean count goes in as ceil for its
+        # fractional share of the fight and floor the rest, weighed; floored_counts' note)
+        from builder.search import floored_counts
+        self.floored_means = floored_counts.split(found, self.__dict__.setdefault("found_uptimes", {}),
+                                                  self.__dict__.setdefault("off_values", {}), SWITCH_ON)
         # (MECH118; SEARCH45's POE2T9390 / my POE2T6783, 2b75e's finish cycling: the 5-7% hold-down below kept a box on for
         # a stat set that never reached 7% itself. Gems.choose_active_skill settles each of the main group's options in
         # turn on one Conditions: Ice Nova's Frozen box went on at >= 7% for one option and stayed on, at 5.5%, for the
@@ -19921,6 +19926,8 @@ class Conditions:
                 self.active[condition.var] = {"label": condition.label, "value": want[0], "evidence": want[1]}
                 if condition.var in getattr(self, "off_values", {}):
                     self.active[condition.var]["off"] = self.off_values[condition.var]
+                if condition.var in (getattr(self, "floored_means", None) or {}):  # (PARSE4: the mean the box splits)
+                    self.active[condition.var]["mean"] = self.floored_means[condition.var]
         # (MECH118) the hold-down's record: a box on at SWITCH_ON or more is held for this main skill / part / stat set
         for var in list(held):
             if var not in self.active:
