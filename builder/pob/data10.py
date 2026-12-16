@@ -216,6 +216,52 @@ def live_status(name: str, folder: Path | None = None) -> str:
     return entry.get("status", "?") if entry else f"not in game-{build}/live.json"
 
 
+# (FIXUP5, the manager's decision 16 Dec 16:34; an OVERCOUNT) A stub skill live only through an ascendancy node
+# ("passive: ...") or a unique ("unique: ...") is a real skill but no cut gem: it is offered as a main / secondary skill
+# through its source (Context.granted_by covers both), never as a gem. Before, every "live" stub was offered as a gem
+# (Kelari's Judgement socketed without its ascendancy), and a regeneration with the 1.0 tree would add 17 more
+# (Blades of the Blackguard, the Standards, the Covenants, Sand Blink: scratch/fixup5/live_diff_summary.md).
+# The gem sources (liveness.py 226-238): an uncut-gem tier, a lineage support, the support weight, a Runeshape recipe.
+# NOT narrowed (kept offered as gems, as before; an OVERCOUNT of the same kind, labelled): stubs whose only sources are a
+# base item, a weapon's basic skill, a rollable / essence mod or another skill. Context.granted_by has no entry for the
+# rollable-mod skills (Blood Nova, Impaling Blade's trigger, Moonbeams, ...), the weapon basics (Sword Slash, ...) or
+# Maligaro's Extraction, so dropping their gem offer would leave them unreachable (an UNDERCOUNT; checked:
+# scratch/fixup5/still_granted.py, 17 of 50 with no skeleton). FOR the search lane: give those a granted_by source first.
+GRANTED_ONLY = ("passive: ", "unique: ")
+GEM_SOURCES = ("drops (uncut gem tier", "lineage support", "support the game offers", "crafted from Expedition Remnants")
+
+
+def live_entry(name: str, folder: Path | None = None) -> dict | None:
+    """Our game data's live.json entry for gem <name> (status, sources, ...) for the overlay's game build, or None."""
+    build = manifest(folder).get("game_build") or "?"
+    path = live_json_path(build)
+    if not path.is_file():
+        return None
+    return _live_gems(str(path), path.stat().st_mtime_ns).get(name)
+
+
+_LIVE_CACHE: dict[tuple[str, int], dict] = {}
+
+
+def _live_gems(path: str, stamp: int) -> dict:
+    """live.json's "gems", read once per file version (the stub sweep asks once per stub)."""
+    key = (path, stamp)
+    if key not in _LIVE_CACHE:
+        _LIVE_CACHE.clear()
+        _LIVE_CACHE[key] = json.loads(Path(path).read_text(encoding="utf-8")).get("gems") or {}
+    return _LIVE_CACHE[key]
+
+
+def is_cut_gem(entry: dict | None) -> bool:
+    """False only when every live.json source of the entry is an ascendancy node or a unique (GRANTED_ONLY) and none is
+    a gem source (GEM_SOURCES): then the skill comes through its source, not as a gem. True when the entry or its
+    sources are unknown or empty (the status rule decides alone, as before)."""
+    sources = [str(s) for s in (entry or {}).get("sources") or [] if s]
+    if not sources or any(s.startswith(GEM_SOURCES) for s in sources):
+        return True
+    return not all(s.startswith(GRANTED_ONLY) for s in sources)
+
+
 def stub_gems_not_live(folder: Path | None = None) -> dict[str, str]:
     """{gem name: reason} of the gems the active overlay's stubs ADD (stubs.tsv kind "gem") that our game data does not
     mark live (status not "live..."): the search must never offer them (THE USER's rule: Standard-only / drop-disabled
@@ -240,6 +286,9 @@ def stub_gems_not_live(folder: Path | None = None) -> dict[str, str]:
         status = live_status(name, folder)
         if not status.startswith("live"):
             out[name] = f"added by PBEXPORT1's stub ({cols[1]}); our game data: {status}"
+        elif not is_cut_gem(entry := live_entry(name, folder)):
+            out[name] = (f"added by PBEXPORT1's stub ({cols[1]}); our game data: {status}, but only granted "
+                         f"({'; '.join(entry['sources'])[:160]}), no cut gem: offered through its source, not as a gem")
     return out
 
 
