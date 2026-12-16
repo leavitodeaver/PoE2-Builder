@@ -306,3 +306,24 @@ def test_pob_per_impale_on_enemy_lines_read_the_models_stack_not_pobs_flat_5(mon
                                              3.0, 2.0)  # inflow above the Extractions: the 1.0 limit, 20
     assert mods[0]["value"] == 20 and any(m["name"] == "AilmentMagnitude" for m in mods)
     assert r10_models10.impale_stack_mods(["10% increased Damage"], 1.0, 1.0) == ([], "")
+
+
+def test_blood_soaked_raises_the_readied_share_of_a_consumer(monkeypatch):
+    from builder import rules10
+    from builder.search import mechr1, r10_models10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # always Blood-Soaked: every Perforate use counts as from Ready Stance
+    assert mechr1.blood_soaked_share(["You are Blood-Soaked"], "Perforate", 0.2)[0] == 1.0
+    # Blood Harvest 25% of the fight: 0.2 + 0.8 x 0.25
+    assert abs(mechr1.blood_soaked_share([], "Perforate", 0.2, 0.25)[0] - 0.4) < 1e-9
+    # one after each Readied use: min(1, 2r); the chained row 1
+    r, chained, how = mechr1.blood_soaked_share(["Gain Blood-Soaked after using a Skill from Ready Stance"], "Cyclone", 0.3)
+    assert abs(r - 0.6) < 1e-9 and chained == 1.0 and "Blood Stance" in how
+    # not a consumer, or no source: unchanged
+    assert mechr1.blood_soaked_share(["You are Blood-Soaked"], "Rain of Arrows", 0.2) == (0.2, 0.2, "")
+    assert mechr1.blood_soaked_share([], "Perforate", 0.2) == (0.2, 0.2, "")
+    # it carries into the Readied lines: 15% Recently at the raised share
+    lines = ["15% increased Damage if you have used a skill from Ready Stance Recently"]
+    plain, _ = r10_models10.readied_mods(lines, "Perforate", 0.0, 0.0, "x")
+    soaked, _ = r10_models10.readied_mods(lines, "Perforate", 1.0, 1.0, "x")
+    assert plain == [] and soaked and soaked[0]["scale"] == 15.0

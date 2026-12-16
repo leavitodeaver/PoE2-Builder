@@ -9341,9 +9341,16 @@ class Assumptions:
                            for n in r10_models10.READY_ENTERS if n != main.name}
             r10rd_tags = {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
                 ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])}
+            r10rd_u = number(models.at_main_share(stats).get("Speed"))
+            r10rd_r, r10rd_used, r10rd_how = r10_models10.readied_share(main.name, r10rd_u, r10rd_enter)
+            # (MECHR1: Blood-Soaked uses count as from Blood Stance, so as from Ready Stance: mechr1.blood_soaked_share)
+            mr1bs_r, _, mr1bs_how = mechr1.blood_soaked_share(line_texts, main.name, r10rd_r,
+                                                             number(getattr(build, "blood_harvest", 0.0)))
+            if mr1bs_how:
+                r10rd_used = mr1bs_r * r10rd_u if r10rd_r <= 0 else r10rd_used * mr1bs_r / r10rd_r
+                r10rd_r, r10rd_how = mr1bs_r, f"{r10rd_how}; {mr1bs_how}"
             r10rd_mods, r10rd_notes = r10_models10.readied_mods(
-                line_texts, main.name, *r10_models10.readied_share(
-                    main.name, number(models.at_main_share(stats).get("Speed")), r10rd_enter), sword="sword" in r10rd_tags)
+                line_texts, main.name, r10rd_r, r10rd_used, r10rd_how, sword="sword" in r10rd_tags)
             stat_mods, stat_notes = stat_mods + r10rd_mods, stat_notes + r10rd_notes
         r10_groups = [g for g in build.groups() if g.get("enabled") is not False]
         r10_has = lambda gem, groups=r10_groups: [g for g in groups if any(  # noqa: E731

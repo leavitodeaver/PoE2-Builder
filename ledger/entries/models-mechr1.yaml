@@ -244,3 +244,21 @@
     inflow passes the Extractions with mixed strengths; a RESEARCH row).
   sources: ["builder/search/r10_models10.py (POB_PER_IMPALE, impale_stack_mods)", "tests/test_mechr1_pob.py (test_pob_per_impale_on_enemy_line_reads_five_unless_overridden)"]
   status: proposed
+
+- id: model-mechr1-blood-soaked
+  title: "Blood-Soaked (1.0: \"You are Blood-Soaked\", Blood Harvest, \"Gain Blood-Soaked after using a Skill from Ready Stance\"): a consumer's uses count as from Blood Stance = Ready Stance, raising the Readied share"
+  kind: model
+  model: blood_soaked_share
+  match: '^(?:You are Blood-Soaked|Gain Blood-Soaked after using a Skill from Ready Stance)$'
+  stats: [always_coated_in_blood, gain_coated_in_blood_after_readied_skill_use]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    KeywordPopups BloodSoaked / ReadyStance / BloodHarvest (27404403). Consumers: Cyclone, Arctic Cyclone, Blade Plunge,
+    Perforate, Worldcutter, Sword Slash (their 1.0 texts give a Blood Stance effect). The raised share feeds
+    r10_models10.readied_mods (the Readied lines, "used a skill from Ready Stance Recently", the Echo). The skills' own
+    Blood Stance payoffs are scored nowhere (an UNDERCOUNT, the manager's Ready Stance payoff row). Not read: the Blood
+    Coating support's on-kill grant (no kills on the lone boss: 0), "Attacks that consume Blood-Soaked deal 3 to 6 Added
+    Physical Damage per 10 Blood Loss on you" (the player's own Blood Loss). poe2db not checked (UNVERIFIED second source).
+  sources: ["builder/search/mechr1.py (blood_soaked_share)", "builder/search/assumptions.py (the R10 MODEL13 Readied hook)"]
+  status: proposed

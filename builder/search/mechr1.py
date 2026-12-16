@@ -413,3 +413,59 @@ def surprise_on_break(texts: list[str], stats: dict, hit: dict | None, name: str
                   f"on that hit, at {ambushes:.3f} Ambushes a second ({(hit or {}).get('how')}). READING: the break "
                   "comes before the hit lands; the boss within your Presence"),
         "play": "Break Stealth next to the boss: your Ambush's first hit is Lucky to crit."}]
+
+
+# --- Blood-Soaked (1.0) on top of the Ready Stance share (r10_models10.readied_share, R10 MODEL13) ------------------
+# KeywordPopups BloodSoaked (27404403): "If you are not in Blood Stance, Skills that have extra effects when used in Blood
+# Stance will Consume Blood-Soaked to behave as if you were." ReadyStance: Blood / Sand Stance "count as Ready Stance".
+# So a consumed Blood-Soaked turns a use that wasn't from Ready Stance into one that counts as from it: the readied share
+# r of the main skill's uses rises, and with it the Readied lines and "used a skill from Ready Stance Recently". The
+# skills' own Blood Stance payoffs (blood waves, Perforate's Blood Nova, Worldcutter's Blood Ground ...) are NOT scored
+# anywhere (PoB's 1.0 stat sets "Blood Waves" etc. aren't read as the main skill's; checked: grep of builder / engine,
+# 16 Dec): an UNDERCOUNT for those skills, named; a Ready Stance payoff row for the manager.
+# Consumers: the 1.0 skills whose text gives a Blood Stance effect (checked: the 1.0 overlay's Skills descriptions for
+# "Blood Stance" / "blood wave", 16 Dec): Cyclone, Arctic Cyclone, Blade Plunge, Perforate, Worldcutter, the Sword Slash
+# default attacks; Bloodied Blade and Gladiator's Prowess enter the stance themselves (r = 1 already).
+# Sources (checked: Mods / stat sets / PassiveSkills / BuffDefinitions users of always_coated_in_blood,
+# gain_coated_in_blood_after_readied_skill_use, apply_coated_in_blood_on_killing_a_bleeding_enemy, game 27404403):
+# - "You are Blood-Soaked" (UniqueAlwaysCoatedInBlood1): always: every use counts (r = 1);
+# - Blood Harvest's buff (blood_harvest: "makes you Blood-Soaked", KeywordPopups BloodHarvest): r + (1 - r) h, h its
+#   share of the fight (build.blood_harvest, r10_models10.blood_harvest_share, a round behind);
+# - "Gain Blood-Soaked after using a Skill from Ready Stance" (UniqueDomhanSevira5): one per Readied use, spent on a later
+#   non-Readied use: min(1, 2r) (READING, MEDIUM-LOW; if an "as if Blood Stance" use counts as a Ready Stance use again,
+#   it chains to 1 once r > 0: a row);
+# - the Blood Coating support's "on killing a Bleeding target" (SupportBloodCoatingPlayer): no kills on the lone boss: 0.
+# Not read: "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you"
+# (UniqueBloodLossAppliesToBloodiedSkillsDamage1: needs the player's own Blood Loss; named).
+BLOOD_SOAKED_SKILLS = frozenset({"Cyclone", "Arctic Cyclone", "Blade Plunge", "Perforate", "Worldcutter", "Sword Slash"})
+SOAKED_ALWAYS = re.compile(r"^You are Blood-Soaked$", re.I)
+SOAKED_AFTER_READY = re.compile(r"^Gain Blood-Soaked after using a Skill from Ready Stance$", re.I)
+BLOOD_SOAKED_ENTRY = "model-mechr1-blood-soaked"
+
+
+def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harvest: float = 0.0
+                       ) -> tuple[float, float, str]:
+    """(r', chained r', how): the main skill's share of uses counting as from Ready Stance with Blood-Soaked (see
+    above); r' == r with no source or a main that doesn't consume it."""
+    r = min(max(float(r or 0.0), 0.0), 1.0)
+    if not rules10.on() or main_name not in BLOOD_SOAKED_SKILLS:
+        return r, r, ""
+    texts = [str(t).strip() for t in texts or ()]
+    parts, out = [], r
+    if any(SOAKED_ALWAYS.match(t) for t in texts):
+        out = 1.0
+        parts.append("You are Blood-Soaked: every use")
+    h = min(max(float(harvest or 0.0), 0.0), 1.0)
+    if h > 0 and out < 1:
+        out = out + (1 - out) * h
+        parts.append(f"Blood Harvest {h:.0%} of the fight")
+    chained = out
+    if any(SOAKED_AFTER_READY.match(t) for t in texts):
+        chained = 1.0 if out > 0 else 0.0
+        out = min(1.0, out + min(r, 1 - out))
+        parts.append(f"one after each Readied use ({r:.0%} of uses)")
+    if not parts:
+        return r, r, ""
+    return out, chained, (f"Blood-Soaked ({'; '.join(parts)}) makes {main_name} act as from Blood Stance, which counts "
+                          f"as Ready Stance: {r:.0%} -> {out:.0%} of its uses Readied (row: an 'as if' use granting it "
+                          f"again: {chained:.0%}). Its own Blood Stance effects not scored (an undercount)")
