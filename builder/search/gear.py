@@ -4557,6 +4557,13 @@ class Gear:
             self.fill_seconds["light flasks"] = clock.now() - mark
         self.leftover_rows = []
         if SPEND_LEFTOVER and seconds is not None and self.light_slots():  # (FINALIZE12, ruling (6): the money left)
+            if stop is not None and clock.now() > stop and self.ctx.budget - self.build.spent() > 1e-6:
+                # (FINALIZE12 round 3 (4): an optional polish; it shrinks with the run: past the fillers' window, said)
+                unfinished.note(self, "gear", "the money left", detail=(
+                    f"{self.ctx.budget - self.build.spent():.2f} divine of the budget is unspent: the run's time for "
+                    "the fill ran out before the light items were upgraded with it; a longer run spends it"))
+                self.fillers = filled
+                return filled
             mark = clock.now()
             self.spend_leftover(reweigh)
             if self.leftover_rows:

@@ -9718,6 +9718,22 @@ function bridge.getConfig()
 	return { input = input }
 end
 
+-- (FINALIZE12 round 3 (2)) What each named support adds to a reserving skill's reservation, from PoB's gem data at
+-- its natural max level: the Cost & Reservation multiplier (manaMultiplier, %) and a flat Spirit reservation
+-- (spiritReservationFlat; Mysticism I 15). Unknown names are left out.
+function bridge.supportReservation(args)
+	local out = { }
+	for _, name in ipairs(args.names or { }) do
+		local gemData = gemByName(name)
+		local effect = gemData and gemData.grantedEffect
+		if effect and effect.support and effect.levels then
+			local level = effect.levels[gemData.naturalMaxLevel or 1] or effect.levels[1] or { }
+			out[name] = { multiplier = level.manaMultiplier or 0, spiritFlat = level.spiritReservationFlat or 0 }
+		end
+	end
+	return { supports = out }
+end
+
 -- (FINALIZE12; AUDIT96's NIT A67-314) The config inputs the loaded code carried as Placeholders (PoB writes an input at
 -- its own default that way, and it loads as unset: SEARCH33): their names, so the reload check restores those and names
 -- any other input the code lost as a real difference.

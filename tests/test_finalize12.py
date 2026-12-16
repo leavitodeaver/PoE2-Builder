@@ -730,3 +730,46 @@ def test_a_side_groups_commit_keeps_its_held_skills_own_granted_effect():
     g.commit(8, ["Sword Slash", "Armour Explosion"], group, resolve=False)
     assert seen["gems"][0] == {"name": "Sword Slash", "level": 20, "quality": 0, "skillId": "MeleeSwordSwordPlayer"}
     assert seen["gems"][1] == {"name": "Armour Explosion"}
+
+
+# --- round 3 (4): the light forms shrink with the run ----------------------------------------------------------------
+
+def test_the_light_support_window_is_its_share_of_the_runs_reserve():
+    from builder.search import gems as gems_module
+    from builder.search import inner, tail_costs
+
+    light = {s: 0.0 for s in tail_costs.STEPS}
+    light.update({"light supports": 114.7, "fillers": 57.4, "finish pass": 77.4, "export": 17.2})
+    total = sum(light[s] for s in tail_costs.STEPS)
+    assert inner.light_support_window(light, 150.0) == pytest.approx(114.7 * 150.0 / total)  # (a 300 s run)
+    assert inner.light_support_window(light, total) == pytest.approx(114.7)  # (the whole tail held)
+    light["light supports"] = 900.0
+    assert inner.light_support_window(light, 10_000.0) == gems_module.LIGHT_SUPPORT_MAX_SECONDS  # (the cap)
+    assert inner.light_support_window({}, 150.0) is None  # (no reading: the fixed cap)
+    src = inspect.getsource(inner.finalize_task)
+    assert "search.light_support_seconds = light_support_window(light, tail)" in src
+
+
+def test_the_leftover_upgrade_waits_for_a_run_with_time_left():
+    src = inspect.getsource(gear_module.Gear.fill_empty)
+    at = src.index("self.spend_leftover(reweigh)")
+    assert src.index("clock.now() > stop and self.ctx.budget - self.build.spent() > 1e-6") < at
+
+
+def test_a_spirit_reserving_side_group_tries_supports_that_add_no_reservation_first(monkeypatch):
+    # (round 3 (2), POE2T28105: Cast on Charm Use's 3 trials all added reservation and scored -8.75)
+    log = {(1, ("Cast on Charm Use",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
+                                         "untried_sockets": 5}}
+    values = {"Boundless Energy I": -8.75, "Biting Frost II": -8.75, "Energy Retention": -8.75, "Bloodthirst": 0.0}
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Cast on Charm Use"])}, log)
+    state["groups"][1]["skills"] = [{"name": "Cast on Charm Use", "spiritReserved": 10}]
+    build.call = lambda name, **kw: {"supports": {n: {"multiplier": 0 if n == "Bloodthirst" else 15, "spiritFlat": 0}
+                                                  for n in kw["names"]}}
+    assert g.light_fill()[1][0] == "Bloodthirst"  # (the one that adds no reservation, tried first)
+    from builder.search import gems as gems_module
+
+    monkeypatch.setattr(gems_module, "LIGHT_SPIRIT_AWARE", False)  # (off: PoB's order, the three walls first)
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Cast on Charm Use"])}, log)
+    state["groups"][1]["skills"] = [{"name": "Cast on Charm Use", "spiritReserved": 10}]
+    build.call = lambda name, **kw: {"supports": {}}
+    assert g.light_fill() == {1: []}

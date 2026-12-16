@@ -7526,6 +7526,22 @@ def kept_settles_back(search: "Search", base: tuple[float, float], armed: Any, s
     return score >= base[0] - EPSILON and shortfall_of(build) <= base[1] + 1e-9
 
 
+def light_support_window(light: dict, tail: float) -> float | None:
+    """(FINALIZE12 round 3 (4); the manager 15 Dec 23:10: "the light forms should shrink with the run, never starve the
+    search"; THE USER's rule: the search uses its full time) The light support fill's seconds: its measured reading
+    ("light supports") times the share of the required tail this run's reserve holds (run.required_tail_seconds, at
+    most tail_costs.RESERVE_SHARE of the asked time, over the steps' full sum), at most LIGHT_SUPPORT_MAX_SECONDS. A
+    300 s run at 3 workers reserves 150 of the 714 s tail (POE2T28105's readings): the fill gets 0.21 of its 115 s, 24 s,
+    where the fixed cap let it run up to 300 s past the hard end. None without a reading (the fixed cap)."""
+    from builder.search import tail_costs as costs_module
+
+    reading = float(light.get("light supports", 0.0) or 0.0)
+    total = sum(float(light.get(step, 0.0) or 0.0) for step in costs_module.STEPS)
+    if reading <= 0.0 or total <= 0.0 or not tail:
+        return None
+    return min(gems_module.LIGHT_SUPPORT_MAX_SECONDS, reading * min(1.0, float(tail) / total))
+
+
 def light_supports(search: "Search", trace: list, late: bool = False) -> dict[int, list[str]]:
     """(FINALIZE12, gems.LIGHT_SUPPORTS' note) Gems.light_fill on the build as it stands, run whatever the time left (the
     build's stop disarmed for it, as the light gear form runs; its seconds are the reserve's "light supports" reading),
@@ -7540,7 +7556,8 @@ def light_supports(search: "Search", trace: list, late: bool = False) -> dict[in
     armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
     build.stop_at, build.stopped = None, False
     try:
-        done = search.gems.light_fill(clock.now() + gems_module.LIGHT_SUPPORT_MAX_SECONDS)
+        window = getattr(search, "light_support_seconds", None)
+        done = search.gems.light_fill(clock.now() + (gems_module.LIGHT_SUPPORT_MAX_SECONDS if window is None else window))
     except (Cancelled, PobError) as error:
         build.restore(snap)
         trace.append([f"light supports{' (late)' if late else ''} (stopped: {type(error).__name__}; the build as it was)",
@@ -8091,6 +8108,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
     # required steps' light forms' measured seconds, the manager 00:44)
     light = dict(light or {})
+    search.light_support_seconds = light_support_window(light, tail)  # (FINALIZE12 round 3 (4))
     # (FINALIZE9: FINISH_CONFIRM) the steps before the finish leave it one pass (its slowest reading) and the confirm pass
     # (tail_costs.confirm_cost: the median); the finish's own look-ahead reads one pass
     one_pass = float(light.get("finish pass", 0.0) or 0.0)

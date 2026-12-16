@@ -546,6 +546,14 @@ LIGHT_SUPPORT_TRIES = 3
 # equal what-ifs and equal model flags, a light pick that costs nothing comes first (gem_cost, PoB's order kept within).
 # POE2_SEARCH_LIGHT_FREE_FIRST=0: PoB's order (before)
 LIGHT_FREE_FIRST = os.environ.get("POE2_SEARCH_LIGHT_FREE_FIRST", "1") != "0"
+# (FINALIZE12 round 3 (2); the manager 15 Dec 23:10: "when Spirit is short, try supports that reserve no Spirit first,
+# so the 3 trials don't all hit the same wall") POE2T28105: Cast on Charm Use (10 Spirit reserved, 2 spare) and Tamed
+# Companion's light trials (Boundless Energy I / II, Energy Retention, Biting Frost II: PoB manaMultiplier 15-20) all
+# scored -8.75 at +0.0% DPS (Spirit the likely wall: UNVERIFIED until POE2T28107's per-support trace). In a group whose
+# skill reserves Spirit, the light fill now tries the supports that add no
+# reservation (no Cost & Reservation multiplier, no flat Spirit: bridge.supportReservation) first. It reorders only; a
+# support that adds some is still tried after them. POE2_SEARCH_LIGHT_SPIRIT_AWARE=0: off (before)
+LIGHT_SPIRIT_AWARE = os.environ.get("POE2_SEARCH_LIGHT_SPIRIT_AWARE", "1") != "0"
 # (FINALIZE12, A/B POE2T28103: the ON arm's finalize ran 50+ min on one core and was stopped (no result). light_fill's
 # per-group loop re-read the open count after each kept pick; a pick that doesn't take a socket (the group as set holds
 # the same gems: PoB or set_group drops it) left the count as it was, so the same pick was "kept" again without end, with
@@ -1779,8 +1787,9 @@ class Gems:
                 if not options:
                     break
                 if kind in ("side", "free"):  # (no what-if: a side group's all read 0, SIDE_GAP; models' supports first)
-                    if LIGHT_FREE_FIRST:  # (FINALIZE12: a free support before a priced one; stable: PoB's order within)
-                        options = sorted(options, key=lambda c: self.gem_cost(c) > 0.0)
+                    adds = self._reservation_adders(group, options) if LIGHT_SPIRIT_AWARE else set()
+                    if LIGHT_FREE_FIRST or adds:  # (FINALIZE12: free before priced, then no added reservation first)
+                        options = sorted(options, key=lambda c: (LIGHT_FREE_FIRST and self.gem_cost(c) > 0.0, c in adds))
                     ranked = self._side_ranked(options, [(0.0, {})] * len(options), LIGHT_SUPPORT_TRIES)
                 else:  # (the main / meta / granted groups' what-ifs rank: one batch)
                     scored = build.gem_deltas([{"group": index, "slot": len(names) + 1, "gem": c} for c in options])
@@ -2027,6 +2036,18 @@ class Gems:
                              # with a dead support crashed at the result, POE2T16947 KeyError 'dps_without')
                              "dps_with": dps, "dps_without": dps, "change": 0.0, "confidence": "theory"})
         return rows
+
+    def _reservation_adders(self, group: dict, options: list[str]) -> set[str]:
+        """(FINALIZE12 round 3 (2), LIGHT_SPIRIT_AWARE) For a group whose skill reserves Spirit, the options that would
+        add to its reservation (a Cost & Reservation multiplier or a flat Spirit cost: bridge.supportReservation); an
+        empty set for a group that reserves none, or when PoB can't say."""
+        if not any(float(x.get("spiritReserved") or 0) > 0 for x in group.get("skills") or ()):
+            return set()
+        try:
+            costs = self.build.call("supportReservation", names=list(options)).get("supports") or {}
+        except Exception:  # noqa: BLE001 (an older bridge, or a stand-in: no reordering)
+            return set()
+        return {c for c, v in costs.items() if float(v.get("multiplier") or 0) > 0 or float(v.get("spiritFlat") or 0) > 0}
 
     def _side_ranked(self, options: list[str], scored: list[tuple[float, dict]], trials: int) -> list[str]:
         """(SEARCH40; SIDE_FILL_SWITCH) A side group's real trials: its what-ifs mostly read 0 (probe POE2T7507 on 2b75d:
