@@ -278,8 +278,8 @@
   {
    "line": 1087,
    "name": "Viridi's Lead",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportViridisLeadPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 26831276a (R10 GEMR1; builder/search/r10_gemr1.py viridi_for): 1.0 SupportViridisLeadPlayer. The supported Companion gains 10% increased Critical Hit Chance (to 100%) and +5% Critical Bonus (to 50%) per time you've Critically Hit with an Attack Recently, from your own Attack crits. The Recently count is held to the main skill's paid share (AUDIT97 A67-333..340 fix a702c04f2). PoB maps none of its stats (checked by GEM13 / GEMR1: vendor SkillStatMap.lua and a Modules grep of each stat; the overlay has no SkillStatMap). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1090,
@@ -290,8 +290,8 @@
   {
    "line": 1091,
    "name": "Ancestral Advantage",
-   "status": "LABELLED 0",
-   "note": "poe2db: 'Consuming Parried with a Supported Skill causes your next Strike or Slam to be Ancestrally Boosted, no more than once every 2 seconds' (supports skills that can Consume Parried). NOT installed: Ancestral Boost on a boss is MECH-B's 1.0 rework (1.0.0 line 864, TOP 25 #21); the boost a Parry consume gives waits on it: FOR MECHBB1/MECHB118. 0 with this note."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 2c5b27648 (R10 GEMR1; builder/search/r10_gemr1.py, ADVANTAGE): consuming Parried with a supported skill Ancestrally Boosts the next Strike or Slam, no more than once every 2 s, at the build's own Parries (models.parry_plan). The parry plan weighs the Boost when it decides whether parrying pays. It overlaps the other Boost sources as ONE boosted share (AUDIT98 A67-349 / A67-350, 37e1c8768). PoB maps none of its stats (checked by GEM13 / GEMR1: vendor SkillStatMap.lua and a Modules grep of each stat; the overlay has no SkillStatMap). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: LABELLED 0)"
   },
   {
    "line": 1092,
@@ -350,8 +350,8 @@
   {
    "line": 1102,
    "name": "Combustion",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportCombustionPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 8e68f7cab (R10 GEM13; builder/search/r10_gem13.py combustion_for), from the build's own kills (build.kills: the boss preset's adds, or a mapping request's own clear). A lone boss gives 0, with the note. PoB maps none of its stats (checked by GEM13 / GEMR1: vendor SkillStatMap.lua and a Modules grep of each stat; the overlay has no SkillStatMap). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1104,
@@ -452,8 +452,8 @@
   {
    "line": 1123,
    "name": "Imminent Doom",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportImminentDoomPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 b4ce3a2fe (R10 GEMR1; builder/search/r10_gemr1.py imminent_doom_model): a Doom Blast each time the supported curse is removed, at the build's own curse uses (before, it was read as kills: 0 on a lone boss). Its x0.4 curse duration is applied once, in curse_uses (AUDIT98 A67-346, 254617ddc). Open: casting time is still counted at PoB's duration (LOW); whether recasting a curse as it runs out counts as 'removed' is UNSETTLED (RESEARCH115 A14). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1127,
@@ -500,8 +500,8 @@
   {
    "line": 1135,
    "name": "Overpowering Fury",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportOverpoweringFuryPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 a8caa34a8 (R10 GEM13; builder/search/r10_gem13.py fury_for): 50% less Stun buildup on the supported skill, and 25% of Damage as Physical for 5 s after each Heavy Stun it lands, at its uptime from the build's own Heavy Stun rate. PoB maps none of its stats (checked by GEM13 / GEMR1: vendor SkillStatMap.lua and a Modules grep of each stat; the overlay has no SkillStatMap). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1136,
@@ -518,8 +518,8 @@
   {
    "line": 1138,
    "name": "Prolonged Electrocution",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportProlongedElectrocutionPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 792b4bf12 (R10 GEM13; builder/search/r10_gem13.py prolonged_for / jolt_stacks): 25% more Electrocution duration on the supported skill. Jolt (1 a second while Electrocuted, at most 6, lasting the Electrocution's length after it) counts as +5% Lightning Damage taken per stack on the boss, averaged over its Electrocute cycle. PoB maps none of its stats (checked by GEM13 / GEMR1: vendor SkillStatMap.lua and a Modules grep of each stat; the overlay has no SkillStatMap). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1139,
@@ -536,8 +536,8 @@
   {
    "line": 1141,
    "name": "Quench",
-   "status": "LABELLED 0",
-   "note": "poe2db: supports skills that create Buried Blades: consumes a Frenzy Charge if able, then 'Gain 20% of Damage as Extra Cold Damage if a Frenzy Charge was Consumed'; Chilled Ground 1.4 m, +50% radius a second up to 200%. NOT installed: Buried Blades have one carrier (Earthrend, a preview skill) and the Frenzy consume needs MECH-C's charge model's rate; 0 with this note (an UNDERCOUNT for Earthrend + Frenzy builds)."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 62fe6584d (R10 GEMR1; builder/search/r10_gemr1.py quench_for). Its Buried Blade skills spend a Frenzy Charge a use 'if able', from the build's own Frenzy flow. The uses that find one gain 20% of Damage as Extra Cold and leave Chilled Ground at their Blades. Before, nothing spent the Charges (an OVERCOUNT of Frenzy bonuses) and nothing gained the Cold (an UNDERCOUNT). Open: whether a use without a Blade spends a Charge is UNSETTLED (RESEARCH115 A13); every use is taken to try (MEDIUM). PoB maps none of its stats (checked by GEM13 / GEMR1: vendor SkillStatMap.lua and a Modules grep of each stat; the overlay has no SkillStatMap). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: LABELLED 0)"
   },
   {
    "line": 1142,
@@ -554,8 +554,8 @@
   {
    "line": 1147,
    "name": "Sharpened Blades",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSharpenedBladesPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 8e68f7cab (R10 GEM13; builder/search/r10_gem13.py sharpened_for / honed_edge_stacks), from the build's own kills (build.kills). A lone boss gives 0, with the note. PoB maps none of its stats (checked by GEM13 / GEMR1: vendor SkillStatMap.lua and a Modules grep of each stat; the overlay has no SkillStatMap). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1148,
@@ -578,14 +578,14 @@
   {
    "line": 1151,
    "name": "Spectral Staggershot",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSpectralStaggershotPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 709daf6eb (R10 GEMR1; builder/search/r10_gemr1.py spectral_family_model): its Spectral Projectiles are counted, gated as AUDIT97 asked (A67-333..340, a702c04f2). Before, it scored +0. Open FOR MECH-B: spectral_volley_model's rate isn't capped at one projectile stored per use (an OVERCOUNT). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1152,
    "name": "Spectral Twinshot",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSpectralTwinshotPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 709daf6eb (R10 GEMR1; builder/search/r10_gemr1.py spectral_family_model): its Spectral Projectiles are counted, gated as AUDIT97 asked (A67-333..340, a702c04f2). Before, it scored a pure 30% loss. (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1153,
@@ -596,8 +596,8 @@
   {
    "line": 1154,
    "name": "Unstable Ground",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportUnstableGroundPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Offered and counted since gem-10 3b988dfe3 (R10 GEM13; builder/search/r10_gem13.py unstable_for): the boss takes 20% increased Damage while on the supported Slam's Jagged Ground, at the build's Jagged Ground share. PoB maps nothing of it (checked by GEM13 / GEMR1: vendor SkillStatMap.lua and a Modules grep of each stat; the overlay has no SkillStatMap). (FIXUP2 row 4, 16 Dec: this note was stale; it now follows gem-10's model. Was: WAITS-1.0-DATA)"
   },
   {
    "line": 1155,
