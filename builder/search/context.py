@@ -560,10 +560,26 @@ def skill_types_of(ctx, name: str | None) -> list[str]:
 # gems whose Strike is a granted skill (Nightmare -> Shade Whip); supports carry the tag as "supports Strikes")
 STRIKE_TYPES = frozenset({"Strike", "MeleeSingleTarget"})
 
+# (FIXUP2, the manager 16 Dec 07:10: every skill type the 1.0 game renamed) The 1.0 overlay's Global.lua SkillTypeAlias:
+# the game's new name -> PoB's name at the same value. The bridge names every value by PoB's name, so a reader testing
+# the NEW name never matches (Potential's "Hit" skills, a Trap's "ThrowsTrap"). has_type reads both. (checked: the
+# overlay's whole SkillType table, game-27404403 Global.lua 626-630: these five are the renames PBEXPORT2's diff of the
+# game's ActiveSkillType ids against PoB's enum found, the other 1.0 additions are new values with no PoB twin; no second
+# source lists renames (UNVERIFIED beyond that diff); test_fixup2_types keeps this dict equal to the file's SkillTypeAlias)
+SKILL_TYPE_ALIASES_10 = {"Hit": "Damage", "ShieldSkill": "RequiresShield", "Strike": "MeleeSingleTarget",
+                         "ThrowsTrap": "Trapped", "TriggersOtherSkill": "Triggers"}
+_POB_TO_10 = {pob: new for new, pob in SKILL_TYPE_ALIASES_10.items()}
+
+
+def has_type(types, name: str) -> bool:
+    """Whether a skill-type list holds the type `name` under its 1.0 name or PoB's (SKILL_TYPE_ALIASES_10)."""
+    have = set(types or ())
+    return name in have or SKILL_TYPE_ALIASES_10.get(name, _POB_TO_10.get(name, name)) in have
+
 
 def has_strike_type(types) -> bool:
     """Whether a skill-type list holds the game's Strike type under either name (STRIKE_TYPES)."""
-    return bool(STRIKE_TYPES & set(types or ()))
+    return has_type(types, "Strike")
 
 
 def is_strike(ctx, name: str | None) -> bool:

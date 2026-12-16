@@ -27,7 +27,7 @@ from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.search import at its top: no cycle)
-from builder.search.context import gem_of
+from builder.search.context import gem_of, has_type
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
 from builder.search.state import EPSILON, Build
 
@@ -17608,7 +17608,7 @@ class Conditions:
                 continue
             for n in names:
                 types = set(gem_types.get(n) or ())
-                if ("Hit" in types and not types & {"Triggered", "Persistent", "UsedByProxy",
+                if (has_type(types, "Hit") and not types & {"Triggered", "Persistent", "UsedByProxy",
                                                     "SkillConsumesPowerChargesOnUse"} and n not in found):
                     found.append(n)
         return found

@@ -533,14 +533,18 @@ def allocation(build: Any) -> dict:
 # The model ------------------------------------------------------------------------------------------------------
 
 def _tags(build: Any, name: str) -> set[str]:
-    from builder.search.context import is_strike  # (lazy: context imports search modules)
+    from builder.search.context import is_strike, skill_types_of  # (lazy: context imports search modules)
 
     gem = (getattr(getattr(build, "ctx", None), "gems", None) or {}).get(name) or {}
     tags = gem.get("tags") or []
     out = {t.lower() for t in (tags if isinstance(tags, list) else tags.keys())}
-    # (FIXUP2 row 1) a Strike a form, an item or a weapon grants isn't in ctx.gems: its Strike type counts (is_strike)
-    if "strike" not in out and getattr(build, "ctx", None) is not None and is_strike(build.ctx, name):
+    # (FIXUP2 row 1) a Strike a form, an item or a weapon grants isn't in ctx.gems: its Strike type counts (is_strike);
+    # (FIXUP2) and a Slam's, the same way (its Slam type, skill_types_of: gems then every gem)
+    ctx = getattr(build, "ctx", None)
+    if "strike" not in out and ctx is not None and is_strike(ctx, name):
         out.add("strike")
+    if "slam" not in out and ctx is not None and "Slam" in skill_types_of(ctx, name):
+        out.add("slam")
     return out
 
 
