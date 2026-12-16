@@ -5499,6 +5499,32 @@ local function installGrantedLevel()
 		return
 	end
 	grantedLevelInstalled = true
+	-- (FIXUP4, GEMR5's find via the manager 16 Dec ~10:12; an UNDERCOUNT) A support's OWN levelled stats. Gems.lua gives
+	-- every 1.0 support naturalMaxLevel 1 and one `levels` row, but 12 carry stat sets with 3-40 rows keyed by level
+	-- (FIXUP4's sweep scratch/fixup4/multilevel2.py over every support, hidden or not, in the overlay's Skills/*.lua):
+	-- Breaking Pin (1 at level 1 / 1,639 at 20), Shattering Parry (3 / 5,361), Rending Apex (2 / 2,459), Splintering
+	-- Ice (10 / 3,302), Eroding Sands (1 / 820), Vanguard I and II (10 / 66), Combustion (2 / 27 added Fire), Defensive
+	-- Stance (5 / 100), and three short tables on Tier 0 gems: Chance to Freeze (3 rows), Spreading Frost (3) and
+	-- Enervation (10, "DNT-UNUSED"). PoB reads each at the support's level 1 (GEMR5's POE2T31022: Breaking Pin's
+	-- supportStats 1). Read here at the level of the skill it supports: the group's first enabled active gem, as PoB
+	-- calculated it, clamped to the table, the rule support-GRANTED skills follow above. MEDIUM (UNVERIFIED for a
+	-- support's own stats: RESEARCH116 is asked). Only a stat set with more rows than the support's `levels` table is
+	-- read so; every other support is untouched. POE2_SUPPORT_STAT_LEVEL=0: the old reading (level 1).
+	if calcLib and calcLib.buildSkillInstanceStats and not bridge.supportStatLevelInstalled then
+		bridge.supportStatLevelInstalled = true
+		local originalStats = calcLib.buildSkillInstanceStats
+		calcLib.buildSkillInstanceStats = function(skillInstance, grantedEffect, statSet, ...)
+			local level = skillInstance and skillInstance.supportedLevel10
+			if level and grantedEffect and grantedEffect.support and statSet and statSet.levels
+					and #statSet.levels > #(grantedEffect.levels or { }) then
+				level = math.max(1, math.min(level, #statSet.levels))
+				if level ~= skillInstance.level then
+					skillInstance = setmetatable({ level = level }, { __index = skillInstance })
+				end
+			end
+			return originalStats(skillInstance, grantedEffect, statSet, ...)
+		end
+	end
 	calcs.createActiveSkill = function(activeEffect, supportList, env, actor, socketGroup, ...)
 		local src = activeEffect and activeEffect.srcInstance
 		local gemData = src and src.gemData
@@ -5530,7 +5556,68 @@ local function installGrantedLevel()
 				end
 			end
 		end
+		bridge.markSupportedLevel(activeEffect, supportList, socketGroup, env)
 		return original(activeEffect, supportList, env, actor, socketGroup, ...)
+	end
+end
+
+-- (FIXUP4) Does this support carry a stat set with more level rows than its own `levels` table (installGrantedLevel's
+-- note: the 12 1.0 supports whose own stats grow with level)? Cached per granted effect.
+bridge.levelledSupportCache = setmetatable({ }, { __mode = "k" })
+function bridge.supportHasLevelledStats(granted)
+	local known = bridge.levelledSupportCache[granted]
+	if known == nil then
+		known = false
+		local own = #(granted.levels or { })
+		for _, set in ipairs(granted.statSets or { }) do
+			if set.levels and #set.levels > own then
+				known = true
+				break
+			end
+		end
+		bridge.levelledSupportCache[granted] = known
+	end
+	return known
+end
+
+-- (FIXUP4) Mark each such support in `supportList` with the level of the skill it supports (supportedLevel10, read by
+-- installGrantedLevel's buildSkillInstanceStats wrapper): the group's first enabled active gem as PoB calculated it
+-- (groupActiveLevel, with its +level mods), else that gem's own level, else 1. POE2_SUPPORT_STAT_LEVEL=0 clears the mark.
+function bridge.markSupportedLevel(activeEffect, supportList, socketGroup, env)
+	if type(supportList) ~= "table" then
+		return
+	end
+	local level, off
+	for _, support in ipairs(supportList) do
+		local granted = type(support) == "table" and support.grantedEffect
+		if granted and granted.support and bridge.supportHasLevelledStats(granted) then
+			if off == nil then
+				off = bridge_env("POE2_SUPPORT_STAT_LEVEL") == "0"
+			end
+			if off then
+				support.supportedLevel10 = nil
+			else
+				if not level then
+					local levels = env and groupActiveLevel[env]
+					level = socketGroup and levels and levels[socketGroup]
+					if not level and socketGroup then
+						for _, gem in ipairs(socketGroup.gemList or { }) do
+							if gem.enabled and gem.gemData and gem.gemData.grantedEffect
+									and not gem.gemData.grantedEffect.support then
+								level = gem.level
+								break
+							end
+						end
+					end
+					if not level and activeEffect and activeEffect.grantedEffect
+							and not activeEffect.grantedEffect.support then
+						level = activeEffect.level
+					end
+					level = tonumber(level) or 1
+				end
+				support.supportedLevel10 = level
+			end
+		end
 	end
 end
 
