@@ -32,3 +32,20 @@
     tread3-melee-totem-limit's (passives only); this reads the item lines, and any Spells / Attacks line.
   sources: ["builder/search/mechr1.py (TOTEM_KIND_LINE, TOTEM_KINDS, totem_kind_limits)", "builder/search/assumptions.py (after the Rain Skills block)"]
   status: proposed
+
+- id: model-mechr1-surpassing-rearm
+  title: "Surpassing Chance to Rearm past 100% (Lead / Heavy Trap's 100% + the Ulaman's 15-25% prefix / Ancient Rune of Mechanism / Rearm supports / jewels): DPS MORE for the part PoB's 100 cap drops"
+  kind: model
+  model: surpassing_rearm
+  match: '^(?:Traps|Hazards) have (\d+(?:\.\d+)?)% Surpassing Chance to Rearm$'
+  stats: [trap_rearm_surpassing_%_chance, hazard_rearm_surpassing_%_chance]
+  skill: []
+  confidence: HIGH
+  notes: >-
+    The lines reach PoB (builder/preview/traps.py's parse hook; the Rearm supports' stat map), but CalcOffence 1648 caps
+    HazardRearmChance at 100. Every 1.0 rearm stat is Surpassing (checked: the 1.0 StatDescriptions' rearm texts,
+    16 Dec); KeywordPopups Surpassing: 1 + sum/100 go-offs. bridge.activeSkills hazardRearmRaw (uncapped, past 100);
+    the factor (1 + raw/100) / 2 on the main skill. Other models that read a capped HazardRearmChance
+    (models.py hazards_on_boss and its kin) are their owners'.
+  sources: ["builder/search/mechr1.py (surpassing_rearm)", "engine/bridge.lua (activeSkills hazardRearmRaw)", "builder/search/assumptions.py (after the totem-kind block)"]
+  status: proposed

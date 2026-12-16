@@ -63,3 +63,18 @@ def test_tree_melee_totem_line_is_left_to_the_ledger_and_no_totem_gives_a_zero_n
         [{"source": "item:Weapon 1", "text": "+2 to maximum number of Summoned Totems which use Attacks"}],
         [_sk("Artillery Ballista", 1, totem_limit=2)])
     assert [(m["skill"], m["value"]) for m in mods] == [("Artillery Ballista", 2.0)]
+
+
+def test_surpassing_rearm_adds_the_part_past_pobs_100_cap():
+    trap = Skill("Explosive Trap", 1)
+    mods, notes = mechr1.surpassing_rearm(trap, 120.0)  # Lead Trap's 100% + a 20% Ulaman's prefix
+    assert [(m["name"], m["type"], m["skill"]) for m in mods] == [("DPS", "MORE", "Explosive Trap")]
+    assert mods[0]["value"] == pytest.approx(10.0)  # 2.2 go-offs vs PoB's 2.0
+    assert notes[0]["value"] == "x1.100"
+    assert mechr1.surpassing_rearm(trap, 100.0) == ([], [])  # PoB's x2 is right at 100
+    assert mechr1.surpassing_rearm(trap, None) == ([], [])
+
+
+def test_surpassing_rearm_is_off_under_the_0_5_rules(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mechr1.surpassing_rearm(Skill("Explosive Trap", 1), 150.0) == ([], [])

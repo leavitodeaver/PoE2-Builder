@@ -9387,6 +9387,11 @@ class Assumptions:
         # (MECHR1: '+N to maximum number of Summoned Totems which cast Spells / use Attacks / use Melee Attacks')
         mr1t_mods, mr1t_notes = mechr1.totem_kind_limits(source_lines, found)
         stat_mods, stat_notes = stat_mods + mr1t_mods, stat_notes + mr1t_notes
+        if main is not None:  # (MECHR1: a Surpassing rearm chance past PoB's 100 cap; bridge hazardRearmRaw)
+            mr1r_mods, mr1r_notes = mechr1.surpassing_rearm(main, next(
+                (r.get("hazardRearmRaw") for r in skills if r.get("name") == main.name
+                 and r.get("group") == main.group and not r.get("disabled")), None))
+            stat_mods, stat_notes = stat_mods + mr1r_mods, stat_notes + mr1r_notes
         # (R10 MECHBC1, 1.0.0 line 220: Blood Price's added Physical from the Attack's Life Cost; r10_mechb3)
         if (r10l_percent := r10_mechb3.life_cost_percent(line_texts)) > 0 and main is not None and main.attack:
             r10l_mods, r10l_notes = r10_mechb3.life_cost_physical(

@@ -113,3 +113,30 @@ def totem_kind_limits(source_lines: list[dict], skills: list[Skill]) -> tuple[li
                                 "(1.0 skill data); PoB ignores the line, given as ActiveTotemLimit; the totems kept up "
                                 "are the totem count model's")})
     return mods, notes
+
+
+# --- Surpassing Chance to Rearm past 100% (traps' "Traps have (15-25)% Surpassing Chance to Rearm" Ulaman's prefix and
+# the Ancient Rune of Mechanism's 15% on top of the Lead / Heavy Trap implicit's 100%, Rearm I / II's 25 / 35%, the
+# jewels' "Hazards have N%"; an UNDERCOUNT past 100%) -------------------------------------------------------------------
+# The lines reach PoB already (traps.py's parse hook reads any "Traps have N% Surpassing Chance to Rearm" while a trap
+# weapon is held; the overlay's coverage audit, which runs without that hook, calls the affix status none). But PoB caps
+# the sum at 100 (CalcOffence 1648: DPS MORE min(sum, 100)), and every 1.0 rearm stat is a SURPASSING chance (checked:
+# every rearm text in the 1.0 StatDescriptions, 16 Dec: all "Surpassing Chance to Rearm" save "Trap Rearm time");
+# KeywordPopups Surpassing: one event per 100%, then the rest as a chance, so a Hazard goes off 1 + sum/100 times on
+# average. bridge.activeSkills reports PoB's uncapped sum (hazardRearmRaw, only past 100); the missing factor is
+# (1 + raw/100) / 2 on the main skill. The 4 s trap re-arm time stays traps.py's reading (the boss stays on the trap).
+REARM_ENTRY = "model-mechr1-surpassing-rearm"
+
+
+def surpassing_rearm(main: Skill | None, raw: float | None) -> tuple[list[dict], list[dict]]:
+    """(MECHR1) DPS MORE on the main skill for its Hazards' rearm chance past PoB's 100 cap (see above). `raw`: the
+    bridge's hazardRearmRaw for the main skill (None or <= 100: nothing). Off under the 0.5 rules (0.5's rearm was a
+    plain chance, which PoB's cap fits)."""
+    if not rules10.on() or main is None or not raw or raw <= 100:
+        return [], []
+    factor = (1 + raw / 100) / 2
+    return [raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=REARM_ENTRY)], [{
+        "label": f"{main.name}: {raw:g}% Surpassing Chance to Rearm (past PoB's 100% cap)", "value": f"x{factor:.3f}",
+        "confidence": "HIGH", "entry": REARM_ENTRY,
+        "basis": (f"{raw:g}% Surpassing: each Hazard goes off {1 + raw / 100:.2f} times on average (KeywordPopups "
+                  f"Surpassing); PoB caps the chance at 100 (x2), so x{factor:.3f} more on top")}]

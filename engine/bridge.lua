@@ -12185,6 +12185,16 @@ function bridge.activeSkills(args)
 				skills[#skills].ailmentTotems = ok and count or nil
 			end
 		end
+		-- (MECHR1) PoB's UNCAPPED HazardRearmChance sum for a skill that creates Hazards: CalcOffence 1648 caps it at 100
+		-- (DPS MORE x2 at most), but every 1.0 rearm stat is a Surpassing chance (215% = two rearms + 15%), so
+		-- mechr1.surpassing_rearm adds the part past 100 (nil: not a Hazard skill, or 100 or less)
+		do
+			local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+			local ok, raw = pcall(function()
+				return list and list:Flag(cfg, "CanCreateHazards") and list:Sum("BASE", cfg, "HazardRearmChance") or 0
+			end)
+			skills[#skills].hazardRearmRaw = (ok and raw and raw > 100) and raw or nil
+		end
 		-- Every minion skill's minions (models.minion_deaths): how many, how long they last (0: until killed), Persistent
 		if activeSkill.minion and activeSkill.minion.minionData then
 			local ok, summon = pcall(function()
