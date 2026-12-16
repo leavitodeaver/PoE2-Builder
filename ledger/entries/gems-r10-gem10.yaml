@@ -7,7 +7,7 @@
   model: shock_set
   stats: []
   skill: [Shockburst Shards]
-  confidence: "MEDIUM (the pulse's share); MEDIUM-LOW (its damage scaling with the Merged fragments)"
+  confidence: "MEDIUM (the pulse's share); LOW (the pulse once a use, no per-fragment damage counted)"
   notes: >-
     models.shock_set_model (GEM19's) with 1.0's Shockburst Shards in SHOCK_SETS. 1.0.0 line 916: Galvanic Shards renamed
     Shockburst Shards, "Now causes a pulse of damage when hitting shocked enemies, dealing more Damage and having higher
@@ -15,8 +15,14 @@
     (overlay game-27353744 ShockburstShardsPlayer): "releasing damaging pulses upon Hitting an enemy affected by a
     Lightning Ailment"; sets Projectile / Pulse, both never_shock and -100% Electrocute buildup. DPS = Projectile + Pulse
     x the share of its hits that find the boss Shocked or Electrocuted (Assumptions.shock_set_share: the build's other
-    groups' Shocks, Shocked Ground, the resolver's Shocked share). None: the Projectile x 0.9 steer. The pulse's growth
-    with fragments read as Merging (both sets take the shotgun fragment line alike). RE-CHECK at 1.0.
+    groups' Shocks, Shocked Ground, the resolver's Shocked share). None: the Projectile x 0.9 steer. (R10 GEM11, 16 Dec,
+    A67-308; real PoB POE2T29400-29402, live overlay game-27404403) The shotgun line is tagged to the Projectile set
+    only, so the Pulse counts ONCE a use at its own set's damage: the headline, LOW (the 1.0 Pulse set's only
+    per-fragment stat is area, shockburst_shards_pulse_area_of_effect_+%_final_per_source_hit_count; poe2db's Pulse tab,
+    16 Dec, the same). The patch note's "more Damage ... based on the number of fragments that hit" has no size: the
+    Pulse x the fragments that hit is the printed upper row. With the Pulse set calculated, the Projectile part now
+    keeps its fragments (shock_set_model's `fragments`; an UNDERCOUNT before: 2 m 5.37 -> 14.70 DPS, the Projectile-kept
+    reading 14.41). RE-CHECK at 1.0.
   sources: ["builder/search/models.py (SHOCK_SETS, shock_set_model)",
             "data/pob-data-1_0/game-27353744/Data/Skills/act_str.lua (ShockburstShardsPlayer)",
             "data/game-27353744/tables/KeywordPopups.json (LightningAilment, Merging)",

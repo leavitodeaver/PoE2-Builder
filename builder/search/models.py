@@ -17985,8 +17985,22 @@ def stun_set_model(main: Skill | None, scored: str | None, sets: list[dict], sta
 # any Lightning Ailment, the patch note "shocked": the wider data text taken), from the build's other sources, no
 # consume. The pulse's damage "based on the number of fragments that hit": read as Merging (KeywordPopups Merging,
 # "combine their damage into a single Hit"): the pulse scales with the Merged fragments as the bolt's hit does, which
-# the shotgun fragment model's skill-wide DPS line gives both sets alike (MEDIUM-LOW; RE-CHECK at 1.0,
+# the shotgun fragment model's DPS line gives both sets alike [WRONG: GEM11 below] (MEDIUM-LOW; RE-CHECK at 1.0,
 # r10/recheck/GEM10.md). Its growing area moves no lone-boss number beyond area readers (not claimed to move none).
+# (R10 GEM11, 16 Dec, AUDIT95 A67-308; real PoB POE2T29400 / 29401, live overlay game-27404403) CORRECTED: the shotgun
+# line is tagged to the Projectile set only (shotgun_table: the sets carrying projectiles_can_shotgun), so it never
+# reached the Pulse set: settled, the Projectile-kept build scored Projectile x the fragments that hit + ONE Pulse at its
+# own set's damage (2 m: 14.41 DPS; 5 m: 6.18). That stays the headline, the LOW reading: the 1.0 Pulse set's only
+# per-fragment stat is AREA (shockburst_shards_pulse_area_of_effect_+%_final_per_source_hit_count 10, "10% more Area of
+# Effect per Merged fragment that generated the pulse"; checked: the overlay's ShockburstShardsPlayer Pulse set, the
+# game's shockburst_shards.csd (its only text lines are the radius and that area line), and Stats.json's ids holding
+# "source_hit_count" (that one); second source poe2db's Shockburst Shards Pulse tab, read 16 Dec: the same lines and
+# no damage-per-fragment line). The patch note's "dealing more Damage ... based on the number of fragments that hit"
+# gives no size, so the Pulse x the fragments that hit (the pulses Merging as the bolts do) is the UPPER row, printed,
+# not counted (RE-CHECK at 1.0: a dummy test, r10/recheck/GEM11.md). And an UNDERCOUNT fixed: with the Pulse set
+# calculated the shotgun line isn't made (its share reads the Projectile set's output), so the Projectile part was
+# PoB's one fragment (2 m: 5.37 vs 14.41); shock_set_model's `fragments` puts it back (the fragments that hit from the
+# Projectile set's own ProjectileCount at the build's distance, _shotgun_count, as its line counts them).
 SHOCK_SETS = {
     "Siphoning Strike": ("Dash", "Shockwave", True, "model-gem19-siphoning-strike-shock"),
     "Shockburst Rounds": ("Projectile", "Pulse", False, "model-gem19-shockburst-rounds-lightning-ailment"),
@@ -18032,10 +18046,13 @@ def parried_payoff(main_name: str | None, sets: list[dict]) -> float:
 
 
 def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], share: float, how: str,
-                    forbidden: set[str] = frozenset(), previous: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
+                    forbidden: set[str] = frozenset(), previous: list[dict] | None = None,
+                    fragments: float = 0.0) -> tuple[list[dict], list[dict]]:
     """A SHOCK_SETS skill's extra part only on a Shocked boss, or a PARRIED_SETS skill's only on a Parried one (see
     above): `sets` the bridge's setRates for its group, `share` the share of its hits that find the boss so, `how` its
-    basis."""
+    basis. `fragments` (R10 GEM11): a shotgun skill's fragments that hit a use (_shotgun_count; 0: not one), which the
+    shotgun line gives the plain set only while it is the calculated one: scored on the extra set, the plain part is
+    multiplied by it here; the extra part x fragments is printed as the upper row (Shockburst Shards' Pulse, above)."""
     if main is None or (main.name not in SHOCK_SETS and main.name not in PARRIED_SETS):
         return [], []
     parried = main.name in PARRIED_SETS
@@ -18050,6 +18067,9 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     second = (number((getattr(main, "level_stats", None) or {}).get(DISENGAGE_SECOND)) / 100
               if main.name == DISENGAGE else 0.0)  # (GEM67: Disengage's quality, a second Shockwave's chance)
     extra *= 1 + min(max(second, 0.0), 1.0)
+    fragments = fragments if fragments > 1 else 0.0
+    if fragments and scored == extra_label:  # (R10 GEM11: the shotgun line isn't made off its Projectile set)
+        plain *= fragments
     total = plain + extra * share
     factor = total / dps[scored]
     steer = scored == extra_label and share <= 0
@@ -18089,6 +18109,14 @@ def shock_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
                   + ("" if main.name == "Siphoning Strike" else
                      "; other skills' Electrocutes not counted (not published yet: an UNDERCOUNT where the build "
                      "Electrocutes)")
+                  + (f"; {plain_label} x the {fragments:.2f} fragments that hit a use"
+                     + (f" (put back here: the shotgun line isn't made while the {extra_label} set is calculated)"
+                        if scored == extra_label else "")
+                     + f"; the {extra_label} once a use at its own set's damage (LOW: the data's only per-fragment "
+                     f"{extra_label} stat is area; the patch note's 'more Damage based on the number of fragments "
+                     f"that hit' gives no size). Upper row, not counted: the {extra_label} x the {fragments:.2f} "
+                     f"fragments too (Merging as the bolts do): {plain + extra * share * fragments:,.1f} DPS; "
+                     "RE-CHECK at 1.0" if fragments else "")
                   + (f"; with none, the {extra_label} set is kept 10% under the {plain_label} so the search keeps it"
                      if steer else "")),
         "play": (f"{main.name}'s {extra_label} comes only when it hits a Shocked boss, and it never Shocks by itself: "

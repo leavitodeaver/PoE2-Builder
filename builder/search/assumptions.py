@@ -12938,8 +12938,14 @@ class Assumptions:
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.SHOCK_SETS[main.name][3]))["sets"]
             shock, shock_how = self.shock_set_share(group["index"], main.name, models.SHOCK_SETS[main.name][2])
+            sh_frags = 0.0  # (R10 GEM11, A67-308: a shotgun main's fragments that hit, from its plain set's own count)
+            if main.name in models.SHOTGUN_SKILLS:
+                sh_row = next((x for x in sets if x.get("label") == models.SHOCK_SETS[main.name][0]), None) or {}
+                sh_shot = {"ProjectileCount": sh_row.get("ProjectileCount"), "_config": build.call("getConfig")["input"],
+                           "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+                sh_frags = models._shotgun_count(main, sh_shot, main)[0]
             sh_mods, sh_notes = models.shock_set_model(main, main.stat_set, sets, shock, shock_how, forbidden,
-                                                       previous=self.mods)
+                                                       previous=self.mods, fragments=sh_frags)
             consume_gains.update(conditions_mod.consume_gain(build, main.name, shock, "of its hits Consume a Shock"))
             hand_mods, hand_notes = hand_mods + sh_mods, hand_notes + sh_notes
             if main.name == models.SHOCKCHAIN_ROD:  # (COV77, R101-74: its later arrows' chains to its own lodged rods)
