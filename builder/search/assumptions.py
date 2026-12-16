@@ -16792,6 +16792,7 @@ class Assumptions:
         from builder.search import r10_gemr1 as gemr5_sr  # (R10 GEMR5: See Red's drawback, the Bleeding boss attacks faster)
         gemr5_sr_mods, gemr5_sr_notes = gemr5_sr.see_red(self.build, main)
         mods, notes = mods + gemr5_sr_mods, notes + gemr5_sr_notes
+        mods = mods + gemr5_sr.bloodthirst_mods(self.build)  # (R10 GEMR5: Bloodthirst's Rage reaches PoB's damage)
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)

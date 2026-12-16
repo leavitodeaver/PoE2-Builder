@@ -5254,6 +5254,12 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
             gain, events = gain + uses * outside * kept, events + uses * outside
             how.append(f"{name}'s Hateful Remnants ({kept:g} Rage each, {uses * outside:.3f} collected/s"
                        + (f" outside the channel's {1 - outside:.0%} of the fight" if outside < 1 else "") + f": {said})")
+    for name, uses, amount, said in stats.get("_bloodthirst_rage") or ():  # (R10 GEMR5: r10_gemr1.bloodthirst_rage)
+        if uses > 0 and own_hits:  # (gains on the main's own hits: one a hit with the other own-hit lines, below)
+            gain, events = gain + uses * amount, events + uses
+            own_lines, own_sum = own_lines + 1, own_sum + uses
+            stats["_rage_own_events"] = min(1 / RAGE_HIT_EVERY, max(number(stats.get("_rage_own_events")), uses))
+            how.append(f"{name} ({said}; {uses:.3f} gains/s)")
     for name, kept, amount, said in stats.get("_helbrym_rage") or ():  # (MECHC44: recovery.HELBRYMS_HIDE's note)
         if kept > 0 and amount > 0:
             gain, events = gain + kept * amount, events + kept
@@ -19024,6 +19030,11 @@ class Conditions:
             stats[r10_models10.BOOSTED_KEY] = getattr(self.build, "boosted_share", None) or (0.0, "not read yet")
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
+            if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
+                stats["MaximumRage"] = models.RAGE_MAXIMUM
+        from builder.search import r10_gemr1 as gemr5_bt  # (R10 GEMR5: Bloodthirst's Rage on hits vs the Bleeding boss)
+        if gemr5_bt_rage := gemr5_bt.bloodthirst_rage(self.build, self.main_skill, stats):
+            stats["_bloodthirst_rage"] = gemr5_bt_rage
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
                 stats["MaximumRage"] = models.RAGE_MAXIMUM
         if (sanguine := getattr(self.build, "sanguine_pickups", None)) and number(sanguine[1]) > 0:

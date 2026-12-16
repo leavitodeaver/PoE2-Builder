@@ -1777,3 +1777,47 @@ def silas_hunger_blood(build) -> float:
     hits = models.hits_per_second(models.at_main_share(stats))
     life = number(build.call("stats", fields=["Life"]).get("Life"))
     return max(hits, 0.0) * SILAS_BLOOD_PCT / 100.0 * max(life, 0.0)
+
+
+# (R10 GEMR5, 16 Dec; stub_damage_unread_10.tsv row 38) Bloodthirst (1.0 sup_str.lua SupportBloodRagePlayer, Melee + Hit):
+# "Supports Melee Attacks that Hit, causing them to generate Rage on Hitting a Bleeding target":
+# gain_x_rage_on_hit_bleeding_enemy 6. PoB maps it to nothing (no SkillStatMap entry), so PoB never sets CanGainRage for
+# it; no reader of ours (checked: readers.sh gain_x_rage_on_hit / rage_on_hit_bleeding / Bloodthirst / SupportBloodRage over
+# builder, engine, ledger and the lane tips; a real-PoB screen, POE2T31018, Boneshatter with 100% Bleed chance, moved no
+# Rage note and no number). Model, in the Rage model's own sources (conditions._rage_held, as Raging Cry / Ferocious
+# Roar): the main skill's landing hits a second (at its share of the fight) x the share of the fight the boss Bleeds
+# (conditions.ailment_uptime: the main's own Bleeds and the others it reads), 6 Rage a gain, at most one Rage-gaining Hit
+# every 0.5 s (KeywordPopups Rage) and one gain a hit with the build's other own-hit Rage lines (the union rule). PoB's
+# Condition:CanGainRage set so its Rage (Multiplier:RageStack, the resolver's Rage held) reaches the damage. Main skill only
+# (a side Melee group holding it: not read, said).
+BLOODTHIRST = "Bloodthirst"
+BLOODTHIRST_RAGE = 6.0  # (gain_x_rage_on_hit_bleeding_enemy)
+BLOODTHIRST_TAG = "GEMR5Bloodthirst"
+RAGE_HIT_EVERY = 0.5  # (KeywordPopups Rage: one Rage-gaining Hit every 0.5 s; conditions.RAGE_HIT_EVERY)
+
+
+def bloodthirst_held(build) -> bool:
+    """Whether the main skill's group holds an enabled Bloodthirst (under 1.0)."""
+    if not rules10.on():
+        return False
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    return bool(group) and any(x.get("name") == BLOODTHIRST and x.get("enabled", True) for x in group.get("gems") or [])
+
+
+def bloodthirst_rage(build, main_name: str | None, stats: dict) -> list[tuple[str, float, float, str]]:
+    """[(name, Rage-gaining hits a second, Rage a gain, how)] for conditions._rage_held (see above); [] without it."""
+    from builder.search import conditions, models
+    if not main_name or not bloodthirst_held(build):
+        return []
+    hits = models.hits_per_second(models.at_main_share(stats))
+    bleeding = conditions.ailment_uptime(stats, "Bleed")
+    gains = min(max(hits, 0.0) * bleeding, 1 / RAGE_HIT_EVERY)
+    return [(f"{main_name} with {BLOODTHIRST}", gains, BLOODTHIRST_RAGE,
+             f"{BLOODTHIRST_RAGE:g} Rage a hit on the Bleeding boss: {hits:.2f} hits/s x Bleeding {bleeding:.0%}"
+             + (", at most one Rage-gaining Hit every 0.5 s" if gains >= 1 / RAGE_HIT_EVERY else ""))]
+
+
+def bloodthirst_mods(build) -> list[dict]:
+    """[PoB's Condition:CanGainRage] for a Bloodthirst main (its Rage reaches PoB's damage), else []."""
+    from builder.search.models import raw_mod
+    return [raw_mod("Condition:CanGainRage", "FLAG", 1, tag=BLOODTHIRST_TAG)] if bloodthirst_held(build) else []

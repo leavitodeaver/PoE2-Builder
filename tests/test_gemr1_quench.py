@@ -772,3 +772,24 @@ def test_gemr5_self_corrupted_blood_pool():
     extra, _ = boss_hits.corrupted_blood_loss_10(stats, 1.0, 500.0)
     assert extra == pytest.approx(300.0)  # (at most what is inflicted)
     assert boss_hits.corrupted_blood_loss_10({**stats, boss_hits.SELF_CB_FIELD: 0.0}, 1.0, 200.0) == (0.0, "")
+
+
+# (R10 GEMR5) Bloodthirst: 6 Rage on the main's hits against the Bleeding boss, in the Rage model's own sources
+def test_gemr5_bloodthirst():
+    from builder.search import r10_gemr1 as g
+    group = {"gems": [{"name": "Boneshatter"}, {"name": "Bloodthirst"}]}
+    build = SimpleNamespace(main_group=lambda: group)
+    stats = {"Speed": 1.0, "HitChance": 100.0, "BleedChancePerHit": 100.0, "BleedDuration": 5.0}
+    got = g.bloodthirst_rage(build, "Boneshatter", stats)
+    assert len(got) == 1 and got[0][2] == 6.0
+    bleeding = conditions.ailment_uptime(stats, "Bleed")
+    assert got[0][1] == pytest.approx(1.0 * bleeding)
+    fast = g.bloodthirst_rage(build, "Boneshatter", {**stats, "Speed": 9.0})
+    assert fast[0][1] == pytest.approx(2.0)  # (one Rage-gaining Hit every 0.5 s)
+    assert g.bloodthirst_rage(build, "Boneshatter", {**stats, "BleedChancePerHit": 0.0})[0][1] == 0.0
+    assert g.bloodthirst_rage(SimpleNamespace(main_group=lambda: {"gems": [{"name": "Boneshatter"}]}),
+                              "Boneshatter", stats) == []
+    assert g.bloodthirst_mods(build)[0]["name"] == "Condition:CanGainRage"
+    held, how = conditions.rage_held([], {**stats, "MaximumRage": 30.0, "_bloodthirst_rage": got})
+    assert held > 0 and "Bloodthirst" in how
+    assert conditions.rage_held([], {**stats, "MaximumRage": 30.0})[0] == 0.0
