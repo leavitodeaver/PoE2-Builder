@@ -131,3 +131,25 @@ def test_twin_limit_step_minion_skill():
 def test_twin_nothing_without_read():
     assert floored_counts.fraction_twins(None, [], []) == ([], [])
     assert floored_counts.fraction_twins({"found": False}, [], []) == ([], [])
+
+
+def test_twin_of_a_skill_copys_line_reaches_that_group_only():
+    """AUDIT97 A67-330: a skillModList line's twin is tagged to its socket group (BridgeGroup<index>), so a same-named
+    copy in another group without the line doesn't get it; a group-less copy beside same-named ones is left out."""
+    line = {"name": "Damage", "type": "INC", "value": 4, "var": "V", "count": 2.5, "skill": "Spark", "tags": []}
+    read = {"found": True, "named": {"Spark": 2}, "lines": [{**line, "group": 3}, dict(line)]}
+    twins, notes = floored_counts.fraction_twins(read, [], [])
+    assert len(twins) == 1
+    assert twins[0]["tags"] == [{"type": "SkillName", "skillName": "Spark"}, {"type": "Condition", "var": "BridgeGroup3"}]
+    assert "no socket group" in notes[0]["basis"]
+    lone, _ = floored_counts.fraction_twins({"found": True, "named": {"Spark": 1}, "lines": [dict(line)]}, [], [])
+    assert lone[0]["tags"] == [{"type": "SkillName", "skillName": "Spark"}]
+
+
+def test_bridge_multiplier_lines_returns_the_group_index():
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    body = src[src.index("function bridge.multiplierLines"):]
+    body = body[:body.index("\nend\n") if "\nend\n" in body else body.index("\r\nend\r\n")]
+    assert "group = group" in body and "out.named" in body and "socketGroupList" in body

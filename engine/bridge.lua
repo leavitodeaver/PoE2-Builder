@@ -7203,7 +7203,7 @@ function bridge.multiplierLines(args)
 		want[var] = true
 	end
 	local out = { found = true, lines = { }, counts = { } }
-	local function scan(db, owner, skillName, minion, ownerActor)
+	local function scan(db, owner, skillName, minion, group)
 		for name, list in pairs(db.mods or { }) do
 			for _, mod in ipairs(list) do
 				local source = tostring(mod.source or "")
@@ -7227,7 +7227,7 @@ function bridge.multiplierLines(args)
 							flags = mod.flags or 0, keywordFlags = mod.keywordFlags or 0, var = hit.var,
 							count = jsonNumber(count), limit = limit and jsonNumber(limit) or nil,
 							step = (hit.div or hit.divVar or hit.varList or hit.limitTotal or hit.limitNegTotal
-								or hit.base) and true or false, skill = skillName, minion = minion or nil,
+								or hit.base) and true or false, skill = skillName, minion = minion or nil, group = group,
 							tags = others, source = source }
 					end
 				end
@@ -7235,10 +7235,23 @@ function bridge.multiplierLines(args)
 		end
 	end
 	scan(env.player.modDB, env.player.modDB, nil, false)
+	-- (PARSE5, AUDIT97 A67-330) a skill copy's line goes back to that copy alone: its socket group's index (the
+	-- BridgeGroup<index> condition installGroupAssumptions sets on each copy), and how many copies share the name
+	out.named = { }
 	for _, activeSkill in ipairs(env.player.activeSkillList or { }) do
+		local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+		if effect and effect.name then
+			out.named[effect.name] = (out.named[effect.name] or 0) + 1
+		end
 		if activeSkill.skillModList then
-			scan(activeSkill.skillModList, env.player.modDB, activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
-				and activeSkill.activeEffect.grantedEffect.name, false)
+			local index
+			for i, candidate in ipairs((build.skillsTab and build.skillsTab.socketGroupList) or { }) do
+				if candidate == activeSkill.socketGroup then
+					index = i
+					break
+				end
+			end
+			scan(activeSkill.skillModList, env.player.modDB, effect and effect.name, false, index)
 		end
 	end
 	if env.minion and env.minion.modDB then

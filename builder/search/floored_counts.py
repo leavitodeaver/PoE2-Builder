@@ -137,9 +137,21 @@ def fraction_twins(read: dict, mods: list[dict], previous: list[dict] | None) ->
             twin = value * frac
         if abs(twin) < 1e-9:
             continue
+        # (PARSE5, AUDIT97 A67-330: a SkillName tag alone also reached a same-named copy of the skill in another group,
+        # one without the line, when that copy was scored: an OVERCOUNT) a skill copy's line is tagged to its own
+        # socket group too (BridgeGroup<index>, as models.in_group's mods); a copy with no group whose name another
+        # copy shares is left out (named in the note), a lone name keeps the SkillName tag
+        group = line.get("group") if line.get("skill") and not line.get("minion") else None
+        if line.get("skill") and not line.get("minion") and group is None \
+                and int((read.get("named") or {}).get(line["skill"]) or 0) > 1:
+            gaps.append(f"{line.get('name')} {typ} per {var} on {line['skill']} (a copy with no socket group beside "
+                        "same-named ones)")
+            continue
         mod = twin_mod(line, twin, FRACTION_TAG)
         if line.get("skill"):
             mod["tags"] = list(mod["tags"]) + [{"type": "SkillName", "skillName": line["skill"]}]
+        if group is not None:
+            mod["tags"] = list(mod["tags"]) + [{"type": "Condition", "var": f"BridgeGroup{int(group)}"}]
         if line.get("minion"):
             mod["minion"] = True
         twins.append(mod)
