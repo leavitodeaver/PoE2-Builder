@@ -5613,6 +5613,8 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
         types = {g["name"]: set((gems.get(g["name"]) or {}).get("skillTypes") or []) for g in present}
         meta = next((n for n, t in types.items() if "Meta" in t), None)
         zone = next((g["name"] for g in present if g.get("support") and g["name"] in CURSE_ZONE_SUPPORTS), "")
+        from builder.search import r10_gemr1 as _gemr1_id  # (R10 GEMR2, A67-346)
+        imminent = _gemr1_id.imminent_duration_scale(group)
         before = len(uses)
         for gem in present:
             name = gem["name"]
@@ -5624,6 +5626,10 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
             delay = max(number(delays[name]), 0.0) if delays.get(name) is not None else CURSE_DELAY  # (MECH86)
             lasts = f"{duration:.3g} s" + (" (PoB's, with the build's duration modifiers)" if read else
                                            " (the level-20 base; PoB gave none)")
+            if imminent:  # (R10 GEMR2, AUDIT98 A67-346: Imminent Doom's 60% less, which PoB doesn't apply, here once,
+                # so every cycle below (the recasts curse_model charges, a lapse, Hexblast's) runs at the shorter duration)
+                duration *= imminent
+                lasts += f" x {imminent:g} (Imminent Doom's 60% less curse duration; PoB doesn't apply it) = {duration:.3g} s"
             if "Blasphemy" in types:
                 own = (stats.get("_curse_radii") or {}).get(name)
                 if own is not None:
@@ -43441,8 +43447,8 @@ DOOM_BLAST_COOLDOWN = 0.15  # DoomBlastPlayer Cooldown 150 ms (GrantedEffectsPer
 # 5.4 / ~10 m: LOW, one fight), and 0 for a row with no placement data (Atziri's acolytes: none seen in six clips,
 # R73-12 / R74-1; CLAUDE.md: no source, 0, said in the note). Rows: every add at the boss (1) and none (0). The curse-kind exclusions stay (the support takes
 # only curses you cast yourself); "infinite Duration" no longer stops it (a kill, not an expiry). The 0.5 path
-# (POE2_RULES=0.5) as before. Imminent Doom (1.0.0 line 1123, a new support) may carry an expiry trigger: UNVERIFIED,
-# not modelled here (new supports: the GEM lanes).
+# (POE2_RULES=0.5) as before. Imminent Doom (1.0.0 line 1123, a new support) triggers on curse REMOVAL instead: modelled
+# in r10_gemr1.imminent_doom_model (GEMR1 b4ce3a2fe), its groups' blasts left out of this kill path.
 DOOM_BLAST_REACH = 2.0  # m: DoomBlastPlayer active_skill_base_area_of_effect_radius 20 (around the dead add)
 DOOM_NEAR_SCALE_ERROR = 0.3  # R74-1: its on-screen distances are +-30% (camera tilt), so a row reads the reach 30% wider
 CASCADES_PER_SIDE = "support_spell_cascade_number_of_cascades_per_side"

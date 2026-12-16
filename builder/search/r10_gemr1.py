@@ -529,19 +529,31 @@ def advantage_payoff(build, main, group: dict | None) -> float:
 # 0 on a lone boss (an UNDERCOUNT). PoB maps neither stat (checked: vendor SkillStatMap.lua / Modules grep
 # impending_doom_curse_duration / trigger_doom_blast_when_curse: none), so PoB's curse duration lacks the 60% less.
 # Model (0.5's expiry reading, MECHB12, for these groups): a curse cast by hand expires once a duration as the next lands
-# (MEDIUM: a curse replaced as it ends counted as removed), its duration PoB's x 0.4: one Doom Blast each 0.4 x D
-# (at most one per DOOM_BLAST_COOLDOWN); a curse not cast by hand: the support excludes Triggered / Persistent / Aura /
-# UsedByProxy curses (0). Not counted: the 2.5x as many curse casts the shorter duration asks of the player's time
-# (the casting cost read at PoB's duration: an OVERCOUNT of the time left, LOW, FOR the curse model's owner), Cursed
-# Ground's overwrite path (doom_blast_model's zone rows: the base expiry only here, the lower reading).
+# (MEDIUM: a curse replaced as it ends counted as removed): one Doom Blast each 0.4 x D. The x 0.4 is applied ONCE, in
+# models.curse_uses (imminent_duration_scale; AUDIT98 A67-346, GEMR2), so curse_model charges the 2.5x as many casts
+# and the lapse / Hexblast / Repulsion cycles run at the shorter duration too; this model reads CurseUse.duration as
+# it comes. No cap from a cooldown: DoomBlastPlayerTwo has none (checked: the overlay's act_int.lua entry has no
+# cooldown / storedUses field; DoomBlastPlayer's 0.15 s is the kill path's). A curse not cast by hand: the support
+# excludes Triggered / Persistent / Aura / UsedByProxy curses (0). Not counted: Cursed Ground's overwrite path
+# (doom_blast_model's zone rows: the base expiry only here, the lower reading).
 IMMINENT_DOOM = "Imminent Doom"
 IMMINENT_DURATION_LESS = 60.0
 IMMINENT_ENTRY = "model-gemr1-imminent-doom"
 
 
+def holds_imminent(group: dict) -> bool:
+    return (rules10.on() and group.get("enabled") is not False
+            and any(n.get("name") == IMMINENT_DOOM and n.get("enabled", True) for n in group.get("gems") or []))
+
+
 def imminent_groups(groups: list[dict]) -> set:
-    return {g["index"] for g in groups or [] if g.get("enabled") is not False and rules10.on()
-            and any(n.get("name") == IMMINENT_DOOM and n.get("enabled", True) for n in g.get("gems") or [])}
+    return {g["index"] for g in groups or [] if holds_imminent(g)}
+
+
+def imminent_duration_scale(group: dict) -> float:
+    """(AUDIT98 A67-346) The factor on the durations of the curses this socket group applies: 0.4 with Imminent Doom
+    (support_impending_doom_curse_duration_+%_final -60, which PoB doesn't map), else 0 (no change)."""
+    return 1 - IMMINENT_DURATION_LESS / 100 if holds_imminent(group) else 0.0
 
 
 def imminent_doom_model(skills, curses, groups: set) -> tuple[list[dict], list[dict], set]:
@@ -557,12 +569,12 @@ def imminent_doom_model(skills, curses, groups: set) -> tuple[list[dict], list[d
             rate, how = 0.0, (f"{curse.name} is {curse.how.split(':')[0]}; Imminent Doom supports only curses you cast "
                               "yourself (it excludes Triggered, Persistent, Aura and UsedByProxy curses) (0)")
         else:
-            duration = max(number(curse.duration), 1e-6) * (1 - IMMINENT_DURATION_LESS / 100)
-            rate = min(number(curse.share) / duration, 1 / models.DOOM_BLAST_COOLDOWN)
-            how = (f"{curse.name} cast by hand, its duration {number(curse.duration):.3g} s x {1 - IMMINENT_DURATION_LESS / 100:g} "
-                   f"(Imminent Doom's {IMMINENT_DURATION_LESS:g}% less, which PoB doesn't apply) = {duration:.3g} s, "
-                   "removed once a duration as the next lands (MEDIUM); the extra casts' time not counted (LOW)")
-        mods += models.trigger_rate(models.DOOM_BLAST, rate)
+            duration = max(number(curse.duration), 1e-6)  # (already x 0.4: models.curse_uses, A67-346)
+            rate = number(curse.share) / duration
+            how = (f"{curse.name} cast by hand, its duration {duration:.3g} s (Imminent Doom's {IMMINENT_DURATION_LESS:g}% "
+                   "less in it, which PoB doesn't apply), removed once a duration as the next lands (MEDIUM); the casts "
+                   "it takes are charged by the curse model")
+        mods += models.in_group(models.trigger_rate(models.DOOM_BLAST, rate), blast.group, {models.DOOM_BLAST})
         if rate > 0:
             out.add(blast.group)
         notes.append({"label": "Doom Blast (Imminent Doom) per second*", "value": round(rate, 3), "entry": IMMINENT_ENTRY,

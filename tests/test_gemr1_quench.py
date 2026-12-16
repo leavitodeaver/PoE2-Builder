@@ -203,19 +203,39 @@ def test_imminent_doom_expiry_rate(monkeypatch):
               {"index": 4, "enabled": False, "gems": [{"name": "Imminent Doom"}]}]
     assert r10_gemr1.imminent_groups(groups) == {2}
     skills = [models.Skill("Despair", group=2, spell=True), models.Skill(models.DOOM_BLAST, group=2, triggered=True)]
-    curse = models.CurseUse("Despair", share=0.9, how="cast by hand", by_hand=True, duration=8.0)
+    # (A67-346) the duration comes already x 0.4 from models.curse_uses: the model reads it as it comes
+    curse = models.CurseUse("Despair", share=0.9, how="cast by hand", by_hand=True, duration=8.0 * 0.4)
     mods, notes, out = r10_gemr1.imminent_doom_model(skills, [curse], {2})
     rate = next(m["value"] for m in mods if m["key"] == "triggerRate")
     assert rate == pytest.approx(0.9 / (8.0 * 0.4), abs=1e-3)
+    assert all(m.get("group") == 2 for m in mods)  # pinned to its own group's copy
     assert out == {2} and notes[0]["confidence"] == "MEDIUM"
-    # a short curse: capped at Doom Blast's cooldown
-    fast = models.CurseUse("Despair", share=1.0, how="cast by hand", by_hand=True, duration=0.2)
+    # a short curse: no cooldown cap (DoomBlastPlayerTwo has none; A67-346 NIT)
+    fast = models.CurseUse("Despair", share=1.0, how="cast by hand", by_hand=True, duration=0.1)
     mods, _, _ = r10_gemr1.imminent_doom_model(skills, [fast], {2})
-    assert next(m["value"] for m in mods if m["key"] == "triggerRate") == pytest.approx(1 / models.DOOM_BLAST_COOLDOWN, abs=1e-3)
+    assert next(m["value"] for m in mods if m["key"] == "triggerRate") == pytest.approx(10.0, abs=1e-3)
     # not cast by hand: 0
     aura = models.CurseUse("Despair", share=1.0, how="Blasphemy: aura", by_hand=False)
     mods, notes, out = r10_gemr1.imminent_doom_model(skills, [aura], {2})
     assert out == set() and next(m["value"] for m in mods if m["key"] == "triggerRate") == 0
+
+
+def test_imminent_doom_shortens_the_curse_once_in_curse_uses(monkeypatch):
+    # (AUDIT98 A67-346, an OVERCOUNT) the x 0.4 sits in models.curse_uses, so the curse model charges a cast per 0.4 x D
+    from builder import rules10
+    from builder.search import models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    gems = {"Despair": {"skillTypes": ["AppliesCurse", "Spell"]}, "Imminent Doom": {"skillTypes": []}}
+    stats = {"_curse_durations": {"Despair": 9.0}}
+    plain = [{"index": 1, "gems": [{"name": "Despair"}]}]
+    doom = [{"index": 1, "gems": [{"name": "Despair"}, {"name": "Imminent Doom", "support": True}]}]
+    (a,) = models.curse_uses(plain, gems, stats, 5.0)
+    (b,) = models.curse_uses(doom, gems, stats, 5.0)
+    assert a.duration == pytest.approx(9.0) and b.duration == pytest.approx(3.6)
+    assert b.by_hand and "Imminent Doom" in b.how
+    monkeypatch.setattr(rules10, "on", lambda: False)  # 0.5: no Imminent Doom
+    (c,) = models.curse_uses(doom, gems, stats, 5.0)
+    assert c.duration == pytest.approx(9.0)
 
 
 def test_from_the_icy_brink_reads_the_real_1_0_ids():

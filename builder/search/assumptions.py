@@ -10209,23 +10209,28 @@ class Assumptions:
             d_on = bool(build.call("getConfig")["input"].get("conditionStationary"))
             d_mods, d_notes = models.dauntless_model(main, d_moves, number(d_roll.get("seconds")), d_on, d_how)
             hand_mods, hand_notes = hand_mods + d_mods, hand_notes + d_notes
-        doom_mods, doom_notes, doom_groups = models.doom_blast_model(found, curses, models.press_choices(build),
-                                                                    stats)  # (MECHB12: Impending Doom's expiries; R10: kills)
         from builder.search import r10_gemr1 as gemr1_id  # (R10 GEMR1: Imminent Doom's blasts on curse removal)
         try:
             id_groups = gemr1_id.imminent_groups(build.call("groups")["groups"])
         except Exception:  # (a stand-in build in a unit test)
             id_groups = set()
-        if id_groups and any(s.name == models.DOOM_BLAST and s.group in id_groups for s in found):
+        id_blasts = {s.group for s in found if s.name == models.DOOM_BLAST and s.group in id_groups}
+        # (GEMR2, AUDIT98 A67-346 NIT) the kill path reads only the other Doom Blast groups, its rows pinned to them, so
+        # rates_by_name doesn't add an ungrouped kill row to an Imminent Doom group's own rate
+        doom_mods, doom_notes, doom_groups = models.doom_blast_model(
+            [s for s in found if not (s.name == models.DOOM_BLAST and s.group in id_blasts)], curses,
+            models.press_choices(build), stats)  # (MECHB12: Impending Doom's expiries; R10: kills)
+        if id_blasts:
+            kill_others = sorted({s.group for s in found if s.name == models.DOOM_BLAST and s.group is not None
+                                  and s.group not in id_blasts})
+            kill_rows = [m for m in doom_mods if m.get("skill") == models.DOOM_BLAST and "group" not in m]
+            doom_mods = [m for m in doom_mods if not (m.get("skill") == models.DOOM_BLAST and "group" not in m)]
+            for g_ in kill_others:
+                doom_mods = doom_mods + models.in_group([dict(m) for m in kill_rows], g_, {models.DOOM_BLAST})
             id_mods, id_notes, id_out = gemr1_id.imminent_doom_model(found, curses, id_groups)
-            # the kill path's rows stay for the other Doom Blast groups; Imminent Doom's rate reaches its own group's
-            # copy only (models.in_group: one name, two groups)
-            for g_ in sorted(id_groups):
-                doom_mods = doom_mods + models.in_group([dict(m) for m in id_mods], g_, {models.DOOM_BLAST})
-            if not set(doom_groups) - id_groups:  # (every Doom Blast is Imminent Doom's: the kill notes go)
-                doom_notes = [n for n in doom_notes if "Doom Blast" not in str(n.get("label"))]
+            doom_mods = doom_mods + id_mods  # (each pinned to its own group's copy: models.in_group, one name, two groups)
             doom_notes = doom_notes + id_notes
-            doom_groups = (set(doom_groups) - id_groups) | id_out
+            doom_groups = set(doom_groups) | id_out
         doom_mods = doom_mods + models.whatif_standing(
             models.DOOM_BLAST, found, cursing, lambda s_: models.doom_blast_model(s_, curses, models.press_choices(build))[0],
             spell=True)
