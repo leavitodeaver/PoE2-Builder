@@ -465,7 +465,8 @@ def test_ambush_blood_by_hand_and_split_per_source(monkeypatch):
     assert mechr1.ambush_blood_parts(dagger + glob, {"MainHandHitChance": 100.0})[0] == 50.0
     both = {"MainHandHitChance": 100.0, "OffHandHitChance": 100.0, "DualWieldDoubleHits": False}
     assert mechr1.ambush_blood_parts(dagger + glob, both)[0] == 35.0
-    assert mechr1.ambush_blood_parts(dagger + glob, {**both, "DualWieldDoubleHits": True})[0] == 50.0
+    # both hands at once (A67-353): the dagger line rides half of each use's damage: 15 + 20
+    assert mechr1.ambush_blood_parts(dagger + glob, {**both, "DualWieldDoubleHits": True})[0] == 35.0
     assert mechr1.ambush_blood_parts(dagger + glob, {"OffHandHitChance": 100.0})[0] == 20.0
     # two such daggers, alternating: each its own hand's half (summed, not one line's max)
     off = [{"text": head, "source": "item:Weapon 2"}, {"text": tail, "source": "item:Weapon 2"}]
@@ -631,3 +632,21 @@ def test_raw_mod_any_condition():
     m = models.raw_mod("DamageGainAsPhysical", "BASE", 10, any_condition=["UsingSword", "UsingAxe", "UsingDagger"])
     assert m["anyCondition"] == ["UsingSword", "UsingAxe", "UsingDagger"] and "condition" not in m
     assert "anyCondition" not in models.raw_mod("Damage", "MORE", 10)
+
+
+def test_channel_coats_are_time_shares_of_channel_starts(monkeypatch):
+    """(MECHR2, AUDIT98 A67-347) on a channel a coat enhances one start's 6 s window."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    after = ["Gain Blood-Soaked after using a Skill from Ready Stance"]
+    tb, ts, parts = mechr1.channel_coat_shares(after, "Cyclone", 6.0, 0.05)  # a Ready use every 20 s: 30%
+    assert abs(tb - 0.3) < 1e-9 and ts == 0.0
+    tb2, _, _ = mechr1.channel_coat_shares(after, "Cyclone", 6.0, 0.05, harvest=0.5)  # 0.5 + 6 x 0.05 x 0.5
+    assert abs(tb2 - 0.65) < 1e-9
+    tb3, ts3, parts3 = mechr1.channel_coat_shares(["You are Blood-Soaked"], "Cyclone", 6.0, 0.0)
+    assert tb3 == 1.0 and "restart the channel every 6 s" in parts3[0]
+    _, ts4, _ = mechr1.channel_coat_shares(["Gain Sand-Ingrained after inflicting a total of 50 Wind Blades"], "Cyclone",
+                                            6.0, 0.0, blades=2.5)  # a coat every 20 s
+    assert abs(ts4 - 0.3) < 1e-9
+    assert mechr1.channel_coat_shares(after, "Perforate", 0.0, 0.05) == (0.0, 0.0, [])

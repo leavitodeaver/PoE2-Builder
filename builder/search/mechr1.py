@@ -354,7 +354,10 @@ def hand_weight(source: str | None, hands: dict | None) -> float:
     used = [s for s in HAND_OF if hands.get(HAND_OF[s]) is not None]
     if slot not in used:
         return 0.0
-    return 1.0 if len(used) < 2 or hands.get("DualWieldDoubleHits") is True else 0.5
+    # (AUDIT98 A67-353, an OVERCOUNT up to x2) both hands at once: per_use holds BOTH weapons' damage, and a local line
+    # rides only its own weapon's hits: its share of a use's damage, taken as half (LOW: the hands' damage split not
+    # read); alternating: half the uses
+    return 1.0 if len(used) < 2 else 0.5
 
 
 def ambush_blood_parts(entries: list[dict], hands: dict | None = None) -> tuple[float, list[str]]:
@@ -477,7 +480,8 @@ def surprise_on_break(texts: list[str], stats: dict, hit: dict | None, name: str
 # Stance will Consume Blood-Soaked to behave as if you were." ReadyStance: Blood / Sand Stance "count as Ready Stance".
 # So a consumed Blood-Soaked turns a use that wasn't from Ready Stance into one that counts as from it: the readied share
 # r of the main skill's uses rises, and with it the Readied lines and "used a skill from Ready Stance Recently". The
-# skills' own Blood Stance payoffs (blood waves, Perforate's Blood Nova, Worldcutter's Blood Ground ...) are NOT scored
+# skills' own Blood Stance payoffs (blood waves, Perforate's Blood Nova, Worldcutter's Blood Ground ...) are scored by
+# the stance-variant model below (AUDIT98's NIT: this said NOT scored, stale since 3b124ddfe); before it, NOT scored
 # anywhere (PoB's 1.0 stat sets "Blood Waves" etc. aren't read as the main skill's; checked: grep of builder / engine,
 # 16 Dec): an UNDERCOUNT for those skills, named; a Ready Stance payoff row for the manager.
 # Consumers: the 1.0 skills whose text gives a Blood Stance effect (checked: the 1.0 overlay's Skills descriptions for
@@ -566,6 +570,47 @@ def coat_chances(texts: list[str], main_name: str | None, r: float, harvest: flo
                          f"{got:.3f}/s" + ("; no Wind Blades source: 0" if got <= 0 else "") + ")")
         ps = min(1.0, gain / u) if u > 0 else 0.0
     return pb, ps, parts
+
+
+# (MECHR2, AUDIT98 A67-347, an OVERCOUNT) a CHANNEL (Cyclone): a coat is consumed at a channel's START and enhances its
+# window (CHANNEL_WINDOW, 6 s), so a coat's share of the channel's TIME is min(1, coated starts a second x 6 s), not the
+# per-use chance (the spin rate isn't channel starts). Coated starts a second: "You are Blood-Soaked / Sand-Ingrained":
+# one every 6 s, the player restarting the channel each window (a play strategy, said in the play guide: time 1);
+# Blood Harvest h: its share h the same way; the after-Ready lines: one coat per Ready Stance use a second (`used`,
+# r10_models10.readied_share's), Blood's outside Blood Harvest; Wind Blades: blades / 50 a second. Before, "You are
+# Blood-Soaked" made the whole channel enhanced with no restart, the long-channel overcount the window fixed.
+def channel_coat_shares(texts: list[str], main_name: str | None, window: float, used: float, harvest: float = 0.0,
+                        blades: float = 0.0) -> tuple[float, float, list[str]]:
+    """(blood, sand, parts): the shares of a channelled main skill's time a Blood-Soaked / Sand-Ingrained start
+    enhances (see above)."""
+    if not rules10.on() or main_name not in BLOOD_SOAKED_SKILLS or window <= 0:
+        return 0.0, 0.0, []
+    texts = [str(t).strip() for t in texts or ()]
+    used, h = max(float(used or 0.0), 0.0), min(max(float(harvest or 0.0), 0.0), 1.0)
+    parts: list[str] = []
+    if any(SOAKED_ALWAYS.match(t) for t in texts):
+        tb = 1.0
+        parts.append(f"You are Blood-Soaked: restart the channel every {window:g} s")
+    else:
+        tb = h
+        if h > 0:
+            parts.append(f"Blood Harvest {h:.0%} of the fight (restarting each {window:g} s in it)")
+        if any(SOAKED_AFTER_READY.match(t) for t in texts):
+            tb = min(1.0, h + window * used * (1 - h))
+            parts.append(f"Blood-Soaked after each Ready Stance use ({used:.3f}/s, {window:g} s each)")
+    if any(SAND_ALWAYS.match(t) for t in texts):
+        ts = 1.0
+        parts.append(f"You are Sand-Ingrained: restart the channel every {window:g} s")
+    else:
+        starts = used if any(SAND_AFTER_READY.match(t) for t in texts) else 0.0
+        if starts > 0:
+            parts.append(f"Sand-Ingrained after each Ready Stance use ({used:.3f}/s)")
+        need = min((float(m.group(1)) for t in texts if (m := SAND_WIND.match(t))), default=0.0)
+        if need > 0:
+            starts += max(float(blades or 0.0), 0.0) / need
+            parts.append(f"Sand-Ingrained every {need:g} Wind Blades ({float(blades or 0.0):.2f} a second)")
+        ts = min(1.0, window * starts)
+    return tb, ts, parts
 
 
 def coat_shares(shares: dict[str, float], pb: float, ps: float) -> dict[str, float]:
@@ -837,5 +882,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                   + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
                   f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
                   "from the skill's text (STANCE_VARIANTS)"),
-        "play": (f"Enter Ready / Blood / Sand Stance before {main} as the shares say; with no stance entry every use is "
+        "play": ((f"Restart the {main} channel every {CHANNEL_WINDOW.get(main or '', 0):g} s to spend each stance "
+                  "entry / coat on a fresh window; " if by_time else "")
+                 + f"Enter Ready / Blood / Sand Stance before {main} as the shares say; with no stance entry every use is "
                  f"plain ({plain})")}]

@@ -12466,7 +12466,7 @@ class Assumptions:
 
             mr1sv_u = number(models.at_main_share(stats).get("Speed"))
             mr1sv_enter = {n: mr1sv_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS}
-            mr1sv_r, _, mr1sv_how = r10_models10.readied_share(main.name, mr1sv_u, mr1sv_enter)
+            mr1sv_r, mr1sv_used, mr1sv_how = r10_models10.readied_share(main.name, mr1sv_u, mr1sv_enter)
             mr1sv_st = {}
             for mr1sv_name in r10_models10.STANCE_ENTERS:
                 mr1sv_uses, mr1sv_h = mr1sv_enter.get(mr1sv_name, (0.0, ""))
@@ -12481,6 +12481,12 @@ class Assumptions:
             mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (a use finds Blood-Soaked {mr1sv_pb:.0%}, Sand-Ingrained "
                           f"{mr1sv_ps:.0%})") if mr1sv_parts else ""
             mr1sv_window = mechr1.CHANNEL_WINDOW.get(main.name)  # (Cyclone: a 6 s window a channel, time shares)
+            if mr1sv_window:  # (MECHR2, A67-347: a coat enhances one channel start's window: time shares, not per use)
+                mr1sv_pb, mr1sv_ps, mr1sv_parts = mechr1.channel_coat_shares(
+                    line_texts, main.name, mr1sv_window, mr1sv_used, number(getattr(build, "blood_harvest", 0.0)),
+                    number(getattr(build, "wind_blades_inflicted", 0.0)))
+                mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (Blood-Soaked starts enhance {mr1sv_pb:.0%} of the "
+                              f"channel, Sand-Ingrained {mr1sv_ps:.0%})") if mr1sv_parts else ""
             mr1sv_both = mechr1.both_entries(mr1sv_st)  # (MECHR2 A67-341: Prowess enters Blood AND Sand at once)
             mr1sv_shares = mechr1.coat_shares(
                 mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window else
@@ -14069,6 +14075,7 @@ class Assumptions:
             from builder.preview.stealth import ambush_model  # (PREVIEW2, on loan: only with the 1.0 switch on)
 
             build.ambush_share = (0.0, "")  # (MECHR1: ambush_model sets the main skill's Ambush share)
+            build.ambush_hit = None  # (MECHR2, AUDIT98 404u NIT: not last pass's on ambush_model's early returns)
             ambush_stats = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
             if getattr(build, "objective", None) is not None:
                 ambush_stats["_main_share"] = main_time_share(build, main)

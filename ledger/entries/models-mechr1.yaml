@@ -176,6 +176,9 @@
     TotalDPS / Speed / (1 + more), before it was taken with that more inside (an OVERCOUNT by x(1 + more)).
     Tests: test_mechr1 test_ambush_blood_by_hand_and_split_per_source, ..._takes_out_the_installed_ambush_more,
     test_ambush_corrupted_blood_line_is_read_once (one ledger entry matches the line; parse4_lines has no reader).
+    (MECHR2, AUDIT98 A67-353, OVER up to x2) under DualWieldDoubleHits a weapon's local line rides only that weapon's
+    part of each use's damage: weight 0.5 (LOW: the hands' damage split not read), not 1. build.ambush_hit is reset
+    each pass (404u NIT).
   sources: ["builder/search/mechr1.py (ambush_corrupted_blood)", "builder/preview/stealth.py (ambush_model: build.ambush_hit)", "builder/search/assumptions.py (after the Lunaris read)"]
   status: proposed
 
@@ -278,6 +281,11 @@
     Blood use into Blood and Sand; the Readied share for r10_models10.readied_mods is 1 - (1 - r)(1 - pb)(1 - ps)
     (blood_soaked_share). A channel (Cyclone): the chances taken on its time shares (MEDIUM-LOW). Tests:
     test_mechr1 test_sand_ingrained_and_the_coats_over_the_stance_kinds, test_sand_ingrained_line_has_one_ledger_entry.
+    (MECHR2, AUDIT98 A67-347, OVER) on a channel (Cyclone) a coat enhances one channel start's 6 s window:
+    mechr1.channel_coat_shares gives each coat's share of the channel's time, min(1, coated starts a second x 6 s)
+    ("always": the player restarts the channel every 6 s, said in the play guide; after-Ready: the Ready Stance uses a
+    second; Wind Blades: blades / 50), not the per-use chance (which made "You are Blood-Soaked" enhance 100% of a
+    channel with no restart).
   sources: ["builder/search/mechr1.py (coat_chances, coat_shares, blood_soaked_share)", "builder/search/assumptions.py (the R10 MODEL13 Readied hook; the MECHR1 stance-variant hook; the Wind Blades hook: build.wind_blades_inflicted)"]
   status: proposed
 
