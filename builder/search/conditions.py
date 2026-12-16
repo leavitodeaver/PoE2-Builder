@@ -10951,13 +10951,22 @@ def final_strike_break(main: str, pct: float, sets: list[dict]) -> tuple[float, 
 SIDE_BREAK_SKIP = re.compile(r"heavy stun|stunning|when (?:freezing|electrocuting)", re.I)
 
 
+def _mechr1_side_disks() -> dict:
+    """mechr1.SIDE_STANCE_DISKS (MECHR5 row 2), imported late as break_others' other mechr1 reads."""
+    from builder.search import mechr1
+
+    return mechr1.SIDE_STANCE_DISKS
+
+
 def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: set[str], main_index,
                  build_lines: list[str], every: dict, choices: dict[str, float] | None = None,
                  marked: tuple | None = None, frozen: tuple | None = None,
-                 frenzy: dict[str, tuple[float, str]] | None = None) -> list[tuple]:
+                 frenzy: dict[str, tuple[float, str]] | None = None,
+                 sand_left: tuple[float, str] | None = None) -> list[tuple]:
     """[(name, Armour broken a second, how)] for the build's other hitting groups (see the note above). `frenzy`:
     {Sand Scour / Gladiator's Prowess: (Frenzy Charges reaching it a second, how)}, its Sand Disks for Eroding Sands
-    (MECHR4 row b, mechr1.frenzy_disks). `skills`: the
+    (MECHR4 row b, mechr1.frenzy_disks). `sand_left`: (Sand Stance entries a second left after the main's, how) for
+    a Sword Slash / Perforate / Blade Plunge group beside the main (MECHR5 row 2, mechr1.side_stance_disks). `skills`: the
     bridge's activeSkills entries with levelStats and supportStats (BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK) for the
     hitters; `rows`: {group index: useRates row}; `build_lines`: the build's lines that aren't gem lines; `marked`:
     (Mark for Death's %, the Marked share, how) or None (MARK_BREAK_STAT); `frozen`: Brittle Armour's, the same."""
@@ -11006,6 +11015,10 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
             from builder.search import mechr1 as eroding_mechr1
 
             side["_sand_disks"] = eroding_mechr1.sandblast_disks(uses)
+        elif sand_left is not None and names[index][0] in _mechr1_side_disks():  # (MECHR5 row 2: the entries left)
+            from builder.search import mechr1 as eroding_mechr1
+
+            side["_sand_disks"] = eroding_mechr1.side_stance_disks(names[index][0], uses, *sand_left)
         if (own := number(row.get("speed"))) > 0:  # (its Poison as PoB scores it at its own speed, to its use rate)
             side["PoisonDPS"] = number(row.get("PoisonDPS")) * min(uses / own, 1.0)
             side["IgniteDPS"] = number(row.get("IgniteDPS")) * min(uses / own, 1.0)  # (R10 MECHAB1: Molten Blast's)
@@ -19307,7 +19320,8 @@ class Conditions:
                                               every, models.press_choices(self.build),
                                               stats.get("_mark_break"), stats.get("_brittle_break"),
                                               frenzy={n: charges_reaching(self.build, "Frenzy", n)
-                                                      for n in ("Sand Scour", "Gladiator's Prowess") if n in hitters}
+                                                      for n in ("Sand Scour", "Gladiator's Prowess") if n in hitters},
+                                              sand_left=getattr(self.build, "sand_left", None)  # (MECHR5 row 2)
                                               ) if hitters else []
         if beast_breaks := self.beast_break_others(stats):  # (BEAST3: a tamed beast's Armour Break, models.beast_breaks)
             stats["_break_others"] = list(stats["_break_others"]) + beast_breaks

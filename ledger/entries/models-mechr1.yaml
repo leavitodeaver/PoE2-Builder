@@ -564,16 +564,27 @@
     3-9, how many land UNVERIFIED, named). (MECHR4 row 5) Sandblast: its disk on you hits every 0.15 s while up, up =
     min(1, its uses x 10 s) (LOW: you at the boss); Blade Plunge: a disk at each of its 3 Buried Blades a Sand Stance use
     (the stance model's share, a round behind) plus (MECHR4, manager 11:09) a disk at each other maker's Buried Blade
-    near the boss (buried.blade_supply Earthrend / Rain of Steel, 1.7 m). Not read: Sand of the Dunes (whether a support
-    can be socketed with it is UNVERIFIED: its ActiveSkills row triggered_sand_disk IsGem false, no PoB group), a
-    variant-set skill beside the main. buried.disk_supply's "Sand Scour 3 disks a use from Sand Stance" (poe2db 8 Dec) differs from
+    near the boss (buried.blade_supply Earthrend / Rain of Steel, 1.7 m). (MECHR5 row 2) A Sword Slash / Perforate /
+    Blade Plunge group with Eroding Sands BESIDE the main: KeywordPopups 698 "Using a Skill normally breaks you out of
+    Ready Stance", so each Sand Stance entry goes to the next skill used: the main's own Sand uses (its stance shares,
+    before coats; a channelled main spends all, LOW) first, the entries left to the side skill used next on purpose
+    (min(its uses, left); mechr1.sand_left / side_stance_disks, build.sand_left a round behind, break_others
+    sand_left=). Not read beside the main: Cyclone / Arctic Cyclone (a time window), Blade Plunge's disks at other
+    makers' Blades, the side skill's Sand-Ingrained uses (UNDERCOUNTS, named). (MECHR5 row 3) Sand of the Dunes: NO
+    support through this type: its 1.0 ActiveSkillTypes (triggered_sand_disk: Attack, Hit, Area, Triggered,
+    Triggerable, InbuiltTrigger, Duration, Sustained) lack CreatesSandDisk, which Eroding Sands and Sandstorm require,
+    and no GrantedEffect adds it (checked: tables ActiveSkills / ActiveSkillType / GrantedEffects of 27404403,
+    AddedActiveSkillTypes 0 rows with type 291; overlay addSkillTypes grep 0; poe2db Eroding_Sands "Supported Gem /10"
+    lists Blade Plunge, the Sword Slashes, Sand Scour, Prowess, Cyclone, Arctic Cyclone, Perforate, Sandblast; poe2db
+    Sand_of_the_Dunes types the same as the table, 16 Dec). buried.disk_supply's "Sand Scour 3 disks a use from Sand Stance" (poe2db 8 Dec) differs from
     the 1.0 text (a Frenzy Charge): both written; buried.py not changed (FOR its owner). Real PoB POE2T30123 / 30124
     (scratch/mechr4/work p5.py / p6.py): the stat reaches the supported Sand Scour's supportStats and the Break reader
     (1.09 disks/s at a probe-forced 1 Frenzy/s), but PoB gives it at the support's own level 1 (Tier 1, one gem level):
     1 Armour a hit. Whether the game scales it with the supported skill's level (820 at 20, as installGrantedLevel does
     for support-granted skills) is UNVERIFIED: read as PoB gives it; a possible large UNDERCOUNT (RESEARCH; Shattering
     Parry's apply_X_armour_break_to_targets_when_applying_parry_with_supported_skills is the same case). Test:
-    test_mechr1 test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks.
+    test_mechr1 test_eroding_sands_breaks_per_sand_disk_from_the_builds_own_disks,
+    test_sand_stance_skill_with_eroding_sands_beside_the_main_gets_the_entries_left.
   sources: ["builder/search/mechr1.py (frenzy_disks, variant_disks, eroding_break)", "builder/search/conditions.py (BREAK_STATS, _armour_break_source, break_others, the main's _sand_disks)", "builder/search/assumptions.py (build.sand_disks)"]
   status: proposed
 

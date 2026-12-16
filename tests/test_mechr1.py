@@ -1167,6 +1167,32 @@ def test_blood_reave_and_sand_and_death_coats_come_from_killing_affected_adds():
     assert tb == pytest.approx(0.3) and ts == pytest.approx(0.3)
 
 
+def test_sand_stance_skill_with_eroding_sands_beside_the_main_gets_the_entries_left():
+    import inspect
+
+    from builder.search import assumptions, conditions
+
+    # the entries left after the main's own Sand Stance uses
+    assert mechr1.sand_left(1.0, 0.4)[0] == pytest.approx(0.6)
+    assert mechr1.sand_left(0.3, 0.9)[0] == 0.0
+    # the side skill's Sand Stance uses: min(its uses, the entries left); Sword Slash 1 disk, Blade Plunge 3
+    assert mechr1.side_stance_disks("Sword Slash", 2.0, 0.5)[0] == pytest.approx(0.5)
+    assert mechr1.side_stance_disks("Perforate", 0.2, 0.5)[0] == pytest.approx(0.2)
+    assert mechr1.side_stance_disks("Blade Plunge", 1.0, 0.5)[0] == pytest.approx(1.5)
+    assert mechr1.side_stance_disks("Cyclone", 1.0, 0.5)[0] == 0.0  # (a time window: not read beside the main)
+    # through break_others: a Sword Slash group with Eroding Sands beside the main
+    skills = [{"name": "Sword Slash", "group": 2, "supportStats": {mechr1.ERODING_STAT: 100}, "levelStats": {}}]
+    rows = {2: {"name": "Sword Slash", "speed": 2.0, "Speed": 2.0, "HitChance": 100.0, "AverageHit": 10.0}}
+    groups = [{"index": 2, "enabled": True, "gems": [{"name": "Sword Slash"}, {"name": "Eroding Sands"}]}]
+    args = (skills, rows, groups, {"Sword Slash"}, 1, [], {}, {"Sword Slash": 2.0})
+    assert conditions.break_others(*args)[0][1] == 0.0
+    got = conditions.break_others(*args, sand_left=(0.5, "test"))
+    assert got[0][1] == pytest.approx(50.0) and "beside the main" in got[0][2]
+    # the main's spend is published before coats, and read only for the same main
+    src = inspect.getsource(assumptions)
+    assert "build.sand_spent = (" in src and "mechr1.sand_left(" in src and "sand_left=getattr(self.build" in         inspect.getsource(conditions)
+
+
 def test_blade_plunge_disks_count_the_other_makers_blades():
     assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (6.0 + 4.0))
     assert mechr1.plunge_disks(2.0, 0.0, 4.0)[0] == 0.0

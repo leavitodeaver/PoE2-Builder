@@ -1313,8 +1313,10 @@ def cleaving_stance_mods(main_name: str | None, main_uses: float, r: float, ente
 # Each disk hits every sand_disk_hit_frequency_ms 150 for its duration (1.4 s Sand Scour / Prowess / Sword Slash, 1.2 s
 # Cyclone, 0.4 s Perforate): how many of those hits land on the boss is UNVERIFIED (the disks fly; no travel speed in the
 # data): read as ONE hit a disk (as MECHR3's DISK_HITS_MAX headline, LOW), the max named in the note. Not read (named):
-# Blade Plunge's and Sandblast's disks, the Master at Arms' Sand of the Dunes disks (a granted skill), a supported skill
-# beside the main for the variant sets (only Sand Scour / Prowess are read beside the main).
+# Blade Plunge's and Sandblast's disks (MECHR4: read since, below), a supported skill beside the main for the variant
+# sets (MECHR5: read since, SIDE_STANCE_DISKS). Sand of the Dunes (the Master at Arms' granted skill) can't take Eroding
+# Sands: its 1.0 ActiveSkillTypes lack CreatesSandDisk and nothing adds the type (checked: MECHR5 row 3, the ledger's
+# model-mechr4-eroding-sands; poe2db Eroding_Sands' supported list, 16 Dec).
 ERODING_SANDS = "Eroding Sands"
 ERODING_STAT = "support_sand_disk_break_X_armour_on_hit"
 ERODING_LINE = "Hits from Sand Disks created by Supported Skills Break {} Armour"  # (gem_stat_descriptions)
@@ -1432,6 +1434,43 @@ def plunge_disks(uses: float, sand: float, others: float = 0.0) -> tuple[float, 
     return rate, 1.0, (f"Blade Plunge: a disk at each Buried Blade on a use from Sand Stance ({s:.0%} of its "
                        f"{float(uses or 0):.2f} uses/s): its own {PLUNGE_DISKS:g} a use + the other makers' "
                        f"{more:.2f} Blades/s near the boss (one hit a disk, LOW)")
+
+
+# --- A Sand Stance skill with Eroding Sands BESIDE the main (MECHR5, the manager 16 Dec 11:17 row 2; an UNDERCOUNT
+# before: break_others read 0 disks for it) -----------------------------------------------------------------------------
+# 1.0 KeywordPopups 698 Ready Stance (game 27404403): "Using a Skill normally breaks you out of Ready Stance, but
+# Warcries and Marks maintain Ready Stance when used"; Blood / Sand Stance "count as Ready Stance". So each Sand Stance
+# entry (r10_models10.stance_entries: Sand Scour / Gladiator's Prowess uses that spend a Frenzy Charge) is spent by the
+# NEXT skill used. The main's own Sand (and Blood-and-Sand) uses take theirs first (the main's stance_shares before any
+# coat: the manager's "the entries left after the main's own Sand uses"; a channelled main, Cyclone, is taken to spend
+# every entry, LOW); the rest go to the side skill, used next after an entry on purpose (a play strategy, said in the
+# note): its Sand Stance uses a second = min(its own uses, the entries left). Disks: Sword Slash / Perforate 1 a Sand
+# Stance use (VARIANT_DISKS), Blade Plunge its own 3 (PLUNGE_DISKS). One hit a disk (LOW, as the main's). Not read
+# (UNDERCOUNTS, named): Cyclone / Arctic Cyclone beside the main (a time window, not uses), Blade Plunge's disks at other
+# makers' Blades beside the main, Sand-Ingrained uses of the side skill.
+SIDE_STANCE_DISKS = {**{n: per for n, (per, _secs) in VARIANT_DISKS.items()}, BLADE_PLUNGE: PLUNGE_DISKS}
+
+
+def sand_left(sand: float, spent: float, main_name: str | None = None) -> tuple[float, str]:
+    """(Sand Stance entries a second left for a skill beside the main, how): the build's entries less the main's own
+    Sand Stance uses (see above)."""
+    total, took = max(float(sand or 0.0), 0.0), max(float(spent or 0.0), 0.0)
+    left = max(total - took, 0.0)
+    return left, (f"{total:.3f} Sand Stance entries/s, {min(took, total):.3f} spent by the main skill"
+                  f"{' (' + main_name + ')' if main_name and took > 0 else ''}: {left:.3f}/s left")
+
+
+def side_stance_disks(name: str, uses: float, left: float, how: str = "") -> tuple[float, float, str]:
+    """(disks a second, a disk's max hits, how) of a Sand Stance skill beside the main (see above)."""
+    per = SIDE_STANCE_DISKS.get(name, 0.0)
+    if per <= 0:
+        return 0.0, 0.0, ""
+    used = min(max(float(uses or 0.0), 0.0), max(float(left or 0.0), 0.0))
+    secs = VARIANT_DISKS.get(name, (0.0, DISK_HIT_S))[1]
+    return per * used, (secs / DISK_HIT_S if name in VARIANT_DISKS else 1.0), (
+        f"{name} beside the main: {per:g} disk{'s' if per != 1 else ''} a use from Sand Stance x {used:.3f}/s (its "
+        f"{float(uses or 0):.2f} uses/s, the entries left: {how or f'{float(left or 0):.3f}/s'}; play: use it next "
+        f"after a Sand Stance entry)")
 
 
 # --- Blood Reave / Sand and Death: coats from killing Bleeding / Blinded adds (MECHR4, from GEMR5; the manager 16 Dec
