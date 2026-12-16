@@ -1966,6 +1966,14 @@ def own_minion_kills(skills: list[Skill], main: Skill | None, stats: dict) -> tu
                                f"yours (without that split {rate:.3f}/s)")
 
 
+# (MECHR3, AUDIT98 A67-368's other half; PARSE7's FOR MECH-B) the main skill's share of the fight (assumptions.
+# main_time_share: its press-model scale x the time other presses leave it, with the cost cut) for minion_deaths'
+# Sacrifice source: a corpse skill sacrifices a minion per use only while it is the skill being used, so its uses are
+# read at that share (as PARSE6's Spinehail Bow uses, BOW_SACRIFICE_STAT). None / unset: the whole fight, as before (a
+# reader without an objective); a stats dict's "_main_share" is read the same way.
+SACRIFICE_SHARE_STAT = "_sacrifice_main_share"
+
+
 def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:
     """(uses per second, how) the main skill feeds minion_deaths' sources. For a corpse-using main skill, PoB's Speed is
     corpse_model's own triggerRate (the corpse supply), so reading it back would shrink Sacrifice's supply to 0 at every
@@ -1993,6 +2001,13 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     if SACRIFICE in names and main is not None and main.corpses:
         undead = sum(number(s.summon.get("limit")) for s in reviving if s.summon.get("undead"))
         uses, source = own_uses(main, stats)
+        share = stats.get(SACRIFICE_SHARE_STAT)
+        share = stats.get("_main_share") if share is None else share
+        if share is not None:  # (MECHR3, AUDIT98 A67-368's other half, an OVERCOUNT: the main's uses over the WHOLE fight)
+            share = max(0.0, min(1.0, number(share)))
+            uses, source = own_uses(main, {**stats, MAIN_PAID_KEY: None})  # (the share holds the cost cut: one cut)
+            uses *= share
+            source += f" at the main skill's {share:.0%} share of the fight"
         if undead > 0 and uses > 0:
             kills += uses
             sacrificed = uses

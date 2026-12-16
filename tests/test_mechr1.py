@@ -747,3 +747,22 @@ def test_the_1_0_parried_consumers_are_read_as_consumers():
             if re.search(r'"consume_parr\w*"|"consume_parry_debuff\w*"', line) and name:
                 found.add(name)
     assert found and found <= models.PARRY_CONSUMERS, found - models.PARRY_CONSUMERS
+
+
+def test_sacrifices_deaths_read_the_mains_uses_at_its_share_of_the_fight():
+    """(MECHR3, AUDIT98 A67-368's other half; PARSE7's FOR MECH-B) Sacrifice sacrifices a minion per corpse-skill use only
+    while that skill is used: its uses at the main skill's share (SACRIFICE_SHARE_STAT or "_main_share"), the cost cut
+    taken once (the share holds it); unset: the whole fight, as before."""
+    from builder.search import models
+    skills = [models.Skill("Sacrifice", group=5),
+              models.Skill("Raise Zombie", group=2, summon={"limit": 10, "persistent": True, "duration": 0,
+                                                            "undead": True})]
+    main = models.Skill("Detonate Dead", group=1, spell=True, corpses=True, cast_time=0.5)
+    whole, how = models.minion_deaths(skills, main, {"Speed": 2.0})
+    half, half_how = models.minion_deaths(skills, main, {"Speed": 2.0, models.SACRIFICE_SHARE_STAT: 0.5})
+    assert whole > 0 and "share of the fight" not in how
+    assert half < whole and "50% share of the fight" in half_how
+    # the cost cut isn't taken twice: the share holds it
+    paid = models.minion_deaths(skills, main, {"Speed": 2.0, models.SACRIFICE_SHARE_STAT: 0.5, models.MAIN_PAID_KEY: 0.5})
+    assert paid[0] == pytest.approx(half)
+    assert models.minion_deaths(skills, main, {"Speed": 2.0, "_main_share": 0.5})[0] == pytest.approx(half)
