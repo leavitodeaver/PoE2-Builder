@@ -1,0 +1,59 @@
+"""(PARSE6) parse6_lines: Redblade Ferocity, Death's Chords, The Honoured Dead's Full Life while Fully Broken."""
+import inspect
+
+import pytest
+
+from builder.search import assumptions, conditions, parse6_lines as p6
+
+REDBLADE = "Gain Redblade Ferocity for 8 seconds when your Warcry counts at least 20 Power"
+
+
+def test_redblade_uptime_from_the_builds_own_warcry_uses():
+    # a Warcry every 10 s: each use after the 8 s buff ends starts a new one: 8 / 10
+    up, how = p6.redblade_uptime([REDBLADE], 0.1, 20, "Infernal Cry 0.100/s")
+    assert up == pytest.approx(0.8) and "not refreshed" in how
+    # every 3 s: the buff ends at 8 s, the next use at 9 s: 8 / 9 (it can't be refreshed while active)
+    assert p6.redblade_uptime([REDBLADE], 1 / 3, 20, "x")[0] == pytest.approx(8 / 9)
+    # every 4 s: the use at 8 s lands as it ends: 8 / 8
+    assert p6.redblade_uptime([REDBLADE], 0.25, 20, "x")[0] == pytest.approx(1.0)
+    # no Warcry, or one short of the boss: 0; a boss counted under 20 Power: 0
+    assert p6.redblade_uptime([REDBLADE], 0.0, 20, "no Warcry")[0] == 0
+    assert p6.redblade_uptime([REDBLADE], 0.5, 10, "x")[0] == 0
+    assert p6.redblade_uptime(["Enemies in your Presence have double Power"], 0.5, 40, "x") == (0.0, "")
+    assert p6.UNIQUE_POWER == 20
+
+
+def test_crit_blend_is_independent_shares():
+    assert p6.crit_blend(10, 0.5) == pytest.approx(55)
+    assert p6.crit_blend(10, 0.5, 2 / 7) == pytest.approx(100 * (1 - 0.9 * 0.5 * 5 / 7))
+    assert p6.crit_blend(100, 0.3) == pytest.approx(100)
+
+
+def test_deaths_chords_two_uses_in_seven():
+    line = "Projectile Attacks with this weapon advance Death's Chords"
+    assert p6.chords_on([line], {"Attack", "Projectile"})
+    assert not p6.chords_on([line], {"Attack", "Melee"}) and not p6.chords_on([], {"Attack", "Projectile"})
+    mods, notes = p6.chords_model("Lightning Arrow", 20.0, 0.0)
+    by = {m["name"]: m for m in mods}
+    assert by["BleedChance"]["value"] == pytest.approx(2 / 7 * 80, abs=1e-3)  # 20% -> 1 - 0.8 x 5/7
+    assert by["ImpaleChance"]["value"] == pytest.approx(200 / 7, abs=1e-3)
+    assert by["DamageLifeLeech"]["value"] == pytest.approx(200 / 7, abs=1e-3)
+    assert all(m["skill"] == "Lightning Arrow" for m in mods) and notes[0]["confidence"] == "MEDIUM-LOW"
+
+
+def test_honoured_dead_widens_the_full_life_window():
+    line = "Targets you Fully Armour Break count as on Full Life"
+    assert p6.honoured_full_life((0.1, "w"), [line], 0.5)[0] == pytest.approx(1 - 0.9 * 0.5)
+    assert p6.honoured_full_life((0.0, "no shield"), [line], 0.4)[0] == pytest.approx(0.4)
+    assert p6.honoured_full_life((0.1, "w"), [line], 0.0)[0] == pytest.approx(0.1)
+    assert p6.honoured_full_life((0.1, "w"), [], 0.9) == (0.1, "w")
+    # the line itself passes the Full Life box's text gate (its readers are probed with the box on and off)
+    assert conditions.ENEMY_FULL_LIFE_TEXT.search(line)
+
+
+def test_hooks_are_wired():
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert "self.parse6_crit_lines(" in src
+    assert "parse6_lines.honoured_full_life(" in inspect.getsource(conditions)
+    # each crit blend reads PoB's own chance without the others' overrides (no feedback between passes)
+    assert set(assumptions.CRIT_OVERRIDE_TAGS) == {"NebulochCrit", "HammerShrine", "Parse6Crit"}

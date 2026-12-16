@@ -39,6 +39,7 @@ from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
+from builder.search import parse6_lines as p6_lines  # (PARSE6: Redblade Ferocity, Death's Chords, The Honoured Dead)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
@@ -1044,6 +1045,10 @@ def blazing_uptime(crits: float, seconds: float = BLAZING_SECONDS) -> float:
     import math
     return 1.0 - math.exp(-max(crits, 0.0) * seconds) if crits > 0 else 0.0
 SHRINE_TAG = "HammerShrine"  # (MECHC47: conditions.SHRINE_EVERY's note)
+PARSE6_CRIT_TAG = "Parse6Crit"  # (PARSE6: Redblade Ferocity / Death's Chords' crit blend, parse6_crit_lines)
+P6_CHANCE_FIELDS = ["PreEffectiveCritChance", "BleedChanceOnHit", "ImpaleChance", "MainHand.PreEffectiveCritChance",
+                    "MainHand.BleedChanceOnHit", "MainHand.ImpaleChance"]  # (PARSE6: parse6_crit_lines' own chances)
+CRIT_OVERRIDE_TAGS = ("NebulochCrit", SHRINE_TAG, PARSE6_CRIT_TAG)  # (each blend reads PoB's own chance without these)
 INFUSED_ELEMENT = re.compile(r"\b(fire|cold|lightning)-infused\b", re.I)
 
 
@@ -9550,7 +9555,7 @@ class Assumptions:
                 and any(conditions_mod.NEBULOCH_CRIT.match(t.strip()) for t in texts):
             share, how = nebuloch[:2]
             on_hits, hit = (nebuloch[2], nebuloch[3]) if len(nebuloch) > 3 else (share, 1.0)
-            own = [m for m in self.mods or [] if m.get("tag") not in (NEBULOCH_TAG, SHRINE_TAG)]  # (MECHC47: and Diamond's)
+            own = [m for m in self.mods or [] if m.get("tag") not in CRIT_OVERRIDE_TAGS]  # (MECHC47: and Diamond's; PARSE6)
             if len(own) != len(self.mods or []):  # (PoB's own chance, without the override set last pass)
                 pre = build.call("setAssumptions", mods=own, fields=["PreEffectiveCritChance"])["stats"]
                 build.call("setAssumptions", mods=self.mods, fields=[])
@@ -9583,7 +9588,7 @@ class Assumptions:
         if shrine_up > 0 and main is not None:
             row_up = conditions_mod.shrine_uptime(texts, conditions_mod.SHRINE_PICK_EVEN)[0]  # (R37-10's row)
             neb = next((m for m in hand_mods if m.get("tag") == NEBULOCH_TAG), None)
-            own = [m for m in self.mods or [] if m.get("tag") not in (NEBULOCH_TAG, SHRINE_TAG)]
+            own = [m for m in self.mods or [] if m.get("tag") not in CRIT_OVERRIDE_TAGS]
             if neb is not None:
                 crit_now = number(neb.get("value"))
             elif len(own) != len(self.mods or []):  # (PoB's own chance, without the overrides set last pass)
@@ -9613,6 +9618,12 @@ class Assumptions:
                 "value": f"Diamond and Acceleration each up {row_up:.0%} (headline {shrine_up:.0%})",
                 "basis": "if the roll ignored the Shrines table's weights (R26's equal-weight reading)",
                 "confidence": "LOW", "play": ""}]
+        if main is not None and (any(p6_lines.REDBLADE.match(t.strip()) for t in texts)
+                                 or p6_lines.chords_on(texts, main_types)):  # (PARSE6: Redblade Ferocity, Death's Chords)
+            p6_mods, p6_notes = self.parse6_crit_lines(texts, main, main_types, hand_mods, cries, distance, power, stats)
+            if any(m.get("tag") == PARSE6_CRIT_TAG for m in p6_mods):  # (its blend takes in Nebuloch's / the Shrines')
+                hand_mods = [m for m in hand_mods if m.get("tag") not in (NEBULOCH_TAG, SHRINE_TAG)]
+            hand_mods, hand_notes = hand_mods + p6_mods, hand_notes + p6_notes
         infusion_mods, infusion_notes = self.infusion_collected_mods(texts)  # (MECHC47: INFUSION_COLLECTED_DAMAGE)
         hand_mods, hand_notes = hand_mods + infusion_mods, hand_notes + infusion_notes
         if any(s.get("name") == models.RITE and not s.get("disabled") for s in skills):  # (MECHC76: models.RITE)
@@ -26040,6 +26051,88 @@ class Assumptions:
         return rate * window, (f"{rate:.2f} Critical Hits a second (the main skill: {number(stats.get('Speed')):.2f} uses/s x "
                                f"{number(stats.get('HitChance')):.0f}% hit x {number(stats.get('CritChance')):.1f}% "
                                f"Critical Hit chance) x {window:g} s")
+
+    def parse6_crit_lines(self, texts: list[str], main: models.Skill, main_types: set[str], hand_mods: list[dict],
+                          cries: list[tuple[str, float]], distance: float | None, power: tuple[float, str],
+                          stats: dict) -> tuple[list[dict], list[dict]]:
+        """(PARSE6; parse6_lines) Redblade Ferocity's Shield Skill crits and Death's Chords on the main skill: one crit
+        blend over PoB's own chance (or Nebuloch's / the Shrines' blend set this pass), Death's Chords' Bleed / Impale /
+        Leech."""
+        build = self.build
+        mods: list[dict] = []
+        notes: list[dict] = []
+        own = [m for m in self.mods or [] if m.get("tag") not in CRIT_OVERRIDE_TAGS and m.get("tag") != "DeathsChords"]
+        if len(own) != len(self.mods or []):  # (PoB's own chances, without this pass's blends and Chords)
+            pre = build.call("setAssumptions", mods=own, fields=P6_CHANCE_FIELDS)["stats"]
+            build.call("setAssumptions", mods=self.mods, fields=[])
+        else:
+            pre = build.call("stats", fields=P6_CHANCE_FIELDS)
+        pre = {k: max(models.number(pre.get(k)), models.number(pre.get("MainHand." + k))) for k in
+               ("PreEffectiveCritChance", "BleedChanceOnHit", "ImpaleChance")}  # (an Attack's may sit under MainHand.)
+        held = next((m for m in hand_mods if m.get("tag") in ("NebulochCrit", SHRINE_TAG)), None)
+        crit_now = models.number(held.get("value")) if held is not None else models.number(pre.get("PreEffectiveCritChance"))
+        shares, how = [], []
+        if any(p6_lines.REDBLADE.match(t.strip()) for t in texts):
+            label = "Redblade Banner: Redblade Ferocity (Shield Skills always Critically Hit)*"
+            if not p6_lines.shield_skill(main.name, main_types):
+                notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
+                              "basis": f"{main.name} isn't a Shield Skill (1.0 SkillType ShieldSkill): nothing on it",
+                              "play": "Use a Shield Skill (Shield Charge, Shield Wall, ...) as the main skill to gain"})
+            else:
+                from builder.search import bosses as bosses_p6
+                metres = (distance or 0) / 10 or conditions_mod.natural_distance(set(main_types), main.name)
+                radius = bosses_p6.hit_radius(stats)[0]
+                reach = {n for n, r in cries if r + radius >= metres}
+                uses, parts = 0.0, []
+                rates = self.warcry_rates()
+                for name, (each, why) in sorted(rates.items()):
+                    if name in reach:
+                        uses += each
+                        parts.append(f"{name} {each:.3f}/s on {why}")
+                    else:
+                        parts.append(f"{name}: its area falls short of the boss at {metres:g} m (no Power counted)")
+                up, basis = p6_lines.redblade_uptime(texts, uses, power[0] or p6_lines.UNIQUE_POWER,
+                                                     "; ".join(parts) or "no Warcry in the build")
+                if up > 0:
+                    shares.append(up)
+                    how.append(f"Redblade Ferocity {up:.0%}")
+                notes.append({"label": label, "value": f"up {up:.0%} of the fight", "confidence": "MEDIUM",
+                              "basis": basis + "; PoB doesn't read the line (0 before)",
+                              "play": (f"without a Warcry no Ferocity; with one reaching the boss {up:.0%} of the fight "
+                                       "your Shield Skills always crit: cry near the boss")})
+        if p6_lines.chords_on(texts, main_types):
+            chord_mods, chord_notes = p6_lines.chords_model(main.name, models.number(pre.get("BleedChanceOnHit")),
+                                                            models.number(pre.get("ImpaleChance")))
+            mods, notes = mods + chord_mods, notes + chord_notes
+            shares.append(p6_lines.CHORD_SHARE)
+            how.append(f"Death's Chords {p6_lines.CHORD_SHARE:.0%}")
+        if shares:
+            crit = p6_lines.crit_blend(crit_now, *shares)
+            mods.append(models.raw_mod("CritChance", "OVERRIDE", round(crit, 3), skill=main.name, tag=PARSE6_CRIT_TAG))
+            notes.append({"label": "Always-Critical shares on the main skill (PARSE6)*",
+                          "value": f"{crit:.1f}% critical (was {crit_now:.1f}%)", "confidence": "MEDIUM",
+                          "basis": (f"{', '.join(how)} of {main.name}'s uses always Critically Hit, the rest at "
+                                    f"{crit_now:.1f}% (PoB's own, or Nebuloch's / the Shrines' blend); sources taken as "
+                                    "independent"), "play": ""})
+        return mods, notes
+
+    def warcry_rates(self) -> dict[str, tuple[float, str]]:
+        """(PARSE6) {Warcry: (uses a second, why)} for each Warcry in the build's enabled groups, as warcry_uses."""
+        ctx = self.build.ctx
+        found = {g["index"]: n["name"] for g in self.build.groups() if g.get("enabled") is not False
+                 for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")
+                 and "Warcry" in (gem_of(ctx, n["name"], n.get("skillId")).get("skillTypes") or [])}
+        out: dict[str, tuple[float, str]] = {}
+        if not found:
+            return out
+        for rate in self.build.call("useRates", indices=sorted(found))["rates"]:
+            name = found.get(rate.get("index"))
+            if name is None or rate.get("triggered"):  # (a triggered Warcry is not a use: KeywordPopups Trigger)
+                continue
+            each, why, low = conditions_mod.skill_use_rate(rate, models.press_choices(self.build))
+            prev = out.get(name, (0.0, ""))
+            out[name] = (prev[0] + each, why + (" (LOW)" if low else ""))
+        return out
 
     def warcry_uses(self) -> tuple[float, str]:
         """(Warcry uses per second, how): every Warcry in the build's enabled groups at its own use rate

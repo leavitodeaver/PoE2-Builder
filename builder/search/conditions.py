@@ -19012,6 +19012,10 @@ class Conditions:
             stats["_open_weakness"] = self._open_weakness(texts)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
             stats["_enemy_full_life"] = self._enemy_full_life(texts)
+            from builder.search import parse6_lines  # (PARSE6: The Honoured Dead, Fully Broken targets on Full Life)
+            stats["_enemy_full_life"] = parse6_lines.honoured_full_life(
+                stats["_enemy_full_life"], texts,
+                number((getattr(self, "found_uptimes", None) or {}).get("conditionEnemyArmourBroken")))
         if _ground_shocked(stats)[0] >= MIN_UPTIME:  # its Shock's magnitude (ground_shock_magnitude)
             stats["_sg_magnitude"] = self.build.call("shockMagnitude")
             # (MECH102: the main skill's own Shock magnitude, for the strongest-Shock box, _shock_effect)
