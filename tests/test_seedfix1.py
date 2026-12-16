@@ -200,6 +200,8 @@ local cases = {
     part = { { "DamageGainAsFire", 100, own }, { "FireDamageConvertToChaos", 40, "Item:Ring" } },
     chain = { { "DamageGainAsCold", 50, own }, { "ColdDamageConvertToFire", 50, "Tree:1" },
               { "FireDamageConvertToChaos", 100, "Item:Benevolence" } },
+    back = { { "DamageGainAsLightning", 100, own }, { "LightningDamageConvertToPhysical", 50, "Item:Ring" },
+             { "PhysicalDamageConvertToChaos", 100, "Tree:2" } },
     support = { { "DamageGainAsFire", 30, "Skill:SomeSupport" }, { "FireDamageConvertToChaos", 100, "Item:Benevolence" } },
     skillconv = { { "DamageGainAsFire", 100, own }, { "FireDamageConvertToChaos", 100, own } },
 }
@@ -248,9 +250,15 @@ def test_a_skills_own_gain_is_converted_by_another_sources_conversion():
     assert got["Fire"] == pytest.approx(60) and got["Chaos"] == pytest.approx(40)
 
 
-def test_the_gained_damage_follows_the_whole_conversion_chain():
-    got = _gain("chain")  # (gained Cold: half to Fire, and all Fire on to Chaos)
-    assert got["Cold"] == pytest.approx(25) and got["Fire"] == pytest.approx(0) and got["Chaos"] == pytest.approx(25)
+def test_the_gained_damage_converts_once_as_pob_converts_the_base():
+    """(FIXUP2, AUDIT97 NIT A67-321) PoB's second step converts a type's base ONCE (CalcOffence processDamageConversion,
+    'Second step': no chain), to any type: the gained part moves the same way (before: chained Cold -> Fire -> Chaos,
+    and a chain could follow a conversion back to an earlier type)."""
+    got = _gain("chain")  # (gained Cold: half to Fire, which stays Fire, as Cold's own base does in PoB)
+    assert got["Cold"] == pytest.approx(25) and got["Fire"] == pytest.approx(25) and got["Chaos"] == pytest.approx(0)
+    got = _gain("back")  # (gained Lightning: half to Physical, not walked on to Chaos)
+    assert got["Lightning"] == pytest.approx(50) and got["Physical"] == pytest.approx(50)
+    assert got["Chaos"] == pytest.approx(0)
 
 
 def test_a_supports_gain_and_the_skills_own_conversion_are_left_as_pob_counts_them():

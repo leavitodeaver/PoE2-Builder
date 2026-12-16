@@ -6750,19 +6750,18 @@ do  -- (SEEDFIX1, RESEARCH114 Q1; an UNDERCOUNT. One block: the main chunk is at
 		end
 		local added = 0
 		for i, x in ipairs(types) do
-			-- where one unit of gained X ends after the non-skill conversion chain (PoB's order: Physical .. Chaos)
+			-- where one unit of gained X ends after the non-skill conversion: ONE conversion, as PoB's second step converts
+			-- X's own base (CalcOffence processDamageConversion / "Second step": each type's unconverted part converted once,
+			-- to any type, normalised past 100%, never chained). (FIXUP2, AUDIT97 NIT A67-321: SEEDFIX1's walk chained
+			-- the conversions (Physical -> Fire -> Chaos) and could follow one to an earlier type, where PoB moves the base
+			-- once; whether the game chains inside its second step is UNVERIFIED (KeywordPopups 273 says only "a two step
+			-- process"; poe2wiki refused an automated read, 16 Dec): the gained part now moves exactly as PoB moves the base)
 			local dist = { [x] = 1 }
-			for j = i, #types do
-				local t = types[j]
-				local have = dist[t] or 0
-				if have > 0 then
-					for _, u in ipairs(types) do
-						local share = u ~= t and conv[t][u] or 0
-						if share > 0 then
-							dist[u] = (dist[u] or 0) + have * share
-							dist[t] = (dist[t] or 0) - have * share
-						end
-					end
+			for _, u in ipairs(types) do
+				local share = u ~= x and conv[x][u] or 0
+				if share > 0 then
+					dist[u] = (dist[u] or 0) + share
+					dist[x] = dist[x] - share
 				end
 			end
 			if (dist[x] or 0) < 1 - 1e-9 then
