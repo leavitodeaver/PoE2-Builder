@@ -12711,6 +12711,9 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr1_sf_mods, hand_notes + gemr1_sf_notes
         gemr1_vl_mods, gemr1_vl_notes = r10_gemr1.viridi_for(self, main, forbidden)  # (R10 GEMR1: Viridi's Lead)
         hand_mods, hand_notes = hand_mods + gemr1_vl_mods, hand_notes + gemr1_vl_notes
+        gemr1_be_mods, gemr1_be_notes, gemr1_be_groups = r10_gemr1.blade_eruption_for(  # (R10 GEMR1: Blade Eruption)
+            self, main, stats, forbidden)
+        hand_mods, hand_notes = hand_mods + gemr1_be_mods, hand_notes + gemr1_be_notes
         if main is not None and group and main.name == models.CLUSTER_GRENADE:  # (GEM33: its minis, R44-9 / R45-1, LOW)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.CLUSTER_ENTRY))["sets"]
@@ -14321,6 +14324,7 @@ class Assumptions:
         notes += fight_ramp.gap_plan_note(build)  # (RAMP7: the arrival gap's one budget, each play's share)
         vessel_groups = models.spirit_vessel_groups(skills)  # (its companion's damage is in Full DPS only)
         return mods, notes, {**{g: None for g in energy_groups | mirage_groups | vessel_groups | toad_groups | doom_groups
+                                                    | gemr1_be_groups  # (R10 GEMR1: Blade Eruption's Blade)
                                                     | annihilation_groups | tawhoa_groups | chayula_groups
                                                     | verisium_groups | stampede_groups | shockwave_groups
                                                     | arctic_groups | catalysing_groups},

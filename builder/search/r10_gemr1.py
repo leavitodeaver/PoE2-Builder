@@ -570,3 +570,67 @@ def imminent_doom_model(skills, curses, groups: set) -> tuple[list[dict], list[d
                       "play": "Imminent Doom: let the curse run out on the boss, then recast it: each removal triggers "
                               "one Doom Blast", "confidence": "MEDIUM" if rate > 0 else "HIGH"})
     return mods, notes, out
+
+
+# Blade Eruption (1.0 support; the overlay game-27404403 sup_dex.lua SupportBladeEruptionPlayer; Gems.lua
+# additionalGrantedEffectId1 TriggeredBladePillarOnHitPlayer, "Buried Blade"): "Supports Melee Attacks you use yourself
+# that Hit, causing them to Trigger Buried Blade on Hit": support_trigger_buried_blade_on_hit_% 5,
+# _base_minimum_interval_ms 150; it excludes UsedByProxy / Triggered / Persistent / Aura / CreatesBuriedBlades skills.
+# PoB maps neither stat (checked: vendor SkillStatMap.lua / Modules / engine grep support_trigger_buried_blade and
+# TriggeredBladePillarOnHit: none) and scores the granted Buried Blade at a rate of its own in Full DPS (real PoB
+# POE2T29465: Rolling Slam 39.53 + Buried Blade 14.04), while our weighed DPS read the main skill alone (the Blade 0).
+# Model (the build's own hits; no flat rate): Buried Blades a second = the supported skill's hits a second x 5% (the
+# main's at its paid share: models.at_paid_share; a side group's from its own side row), at most one per 0.15 s; that
+# rate on its group's Buried Blade only (models.in_group: other skills share the name), and the group counted in Full
+# DPS. A triggered or totem-used supported skill: 0 (the support's exclusions; "you use yourself").
+BLADE_ERUPTION_INTERVAL = 0.15
+BLADE_ERUPTION_ENTRY = "model-gemr1-blade-eruption"
+BURIED_BLADE = "Buried Blade"
+
+
+def blade_eruption_rate(hits: float, chance_pct: float = BLADE_ERUPTION_CHANCE * 100,
+                        interval: float = BLADE_ERUPTION_INTERVAL) -> float:
+    """Buried Blades triggered a second from `hits` a second (each `chance_pct`%), at most one per `interval` s."""
+    rate = max(hits, 0.0) * chance_pct / 100
+    return min(rate, 1 / interval) if interval > 0 else rate
+
+
+def blade_eruption_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict], set]:
+    """Assumptions' hook: (mods, notes, Full DPS groups) for every enabled group holding Blade Eruption."""
+    from builder.search import models
+    if not rules10.on() or BLADE_ERUPTION_ENTRY in forbidden:
+        return [], [], set()
+    build = assumptions.build
+    try:
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and any(
+            n.get("name") == BLADE_ERUPTION and n.get("enabled", True) for n in g.get("gems") or [])]
+        rows = build.call("activeSkills") if groups else []
+        rows = rows.get("skills", rows) if isinstance(rows, dict) else rows
+    except Exception:  # (a stand-in build in a unit test)
+        return [], [], set()
+    mods, notes, out = [], [], set()
+    side = {r.get("index"): r for r in getattr(build, "side_rows", None) or []}
+    for g in groups:
+        index = g["index"]
+        users = [r for r in rows or [] if r.get("group") == index and not r.get("disabled") and r.get("name") != BURIED_BLADE
+                 and r.get("melee")]
+        if not any(r.get("name") == BURIED_BLADE for r in rows or [] if r.get("group") == index):
+            continue
+        yours = [r for r in users if not r.get("triggered") and not r.get("byTotem")]
+        if main is not None and index == main.group:
+            st = models.at_main_share(models.at_paid_share(build, stats))
+            hits, who = (models.hits_per_second(st), main.name) if any(r.get("name") == main.name for r in yours) else (0.0, main.name)
+        else:
+            row = side.get(index) or {}
+            hits, who = (number(row.get("hits")) if yours else 0.0), (yours[0]["name"] if yours else "its skill")
+        rate = blade_eruption_rate(hits)
+        mods += models.in_group(models.trigger_rate(BURIED_BLADE, rate), index, {BURIED_BLADE})
+        if rate > 0:
+            out.add(index)
+        notes.append({"label": f"Buried Blade (Blade Eruption on {who}) per second*", "value": round(rate, 4),
+                      "entry": BLADE_ERUPTION_ENTRY, "confidence": "MEDIUM",
+                      "basis": (f"Blade Eruption (1.0): {BLADE_ERUPTION_CHANCE:.0%} a Hit of {who} you use yourself "
+                                f"({hits:.2f} hits a second{'' if yours else ': triggered, a totem''s or not a melee Hit: 0'}), at "
+                                f"most one each {BLADE_ERUPTION_INTERVAL:g} s; PoB scores the Blade at its own rate otherwise"),
+                      "play": f"Blade Eruption: hit with {who}: each hit has a {BLADE_ERUPTION_CHANCE:.0%} chance to erupt a Buried Blade"})
+    return mods, notes, out

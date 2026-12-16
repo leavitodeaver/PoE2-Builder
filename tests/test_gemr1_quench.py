@@ -234,3 +234,10 @@ def test_from_the_icy_brink_reads_the_real_1_0_ids():
                    "Minions Convert 1% of Physical Damage to Cold Damage": pytest.approx(100 * share, rel=1e-3)}
     needed = models.gem_stat_support_stats()
     assert "support_crazed_minions_non_skill_base_all_damage_%_to_gain_as_cold_if_revived_recently" in needed
+
+
+def test_blade_eruption_rate():
+    # 5% of the hits, at most one per 0.15 s
+    assert r10_gemr1.blade_eruption_rate(2.0) == pytest.approx(0.1)
+    assert r10_gemr1.blade_eruption_rate(400.0) == pytest.approx(1 / 0.15)
+    assert r10_gemr1.blade_eruption_rate(0.0) == 0.0
