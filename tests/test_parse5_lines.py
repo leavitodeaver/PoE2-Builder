@@ -71,6 +71,7 @@ def test_strike_types_hold_the_tools_name_for_strikes():
     ("Gain 1 Reaper's Touch when you Hit a Rare or Unique Enemy with Unarmed Attacks", "no-effect-reapers-touch-gain", False),
     ("Gain 1 Reaper's Touch per Power of slain Rare or Unique Enemies", "no-effect-reapers-touch-gain", False),
     ("Gain 1 Reckoning when Hit by an Enemy", "no-effect-reckoning-when-hit", False),
+    ("Hits with this Weapon Impale Frozen Enemies 5 times", "parse5-model-impale-frozen", True),
 ])
 def test_parse5_ledger_entries(line, entry_id, model):
     from builder import ledger
@@ -81,3 +82,33 @@ def test_parse5_ledger_entries(line, entry_id, model):
     else:
         ids = [e.id for e in ledger.entries() if e.matches(line) and e.raw.get("match") != ".*"]  # (a gem entry's catch-all)
         assert ids == [entry_id]
+
+
+def test_impale_frozen_source_at_the_builds_frozen_share():
+    line = "Hits with this Weapon Impale Frozen Enemies 5 times"
+    row = {"Speed": 2.0, "TotalDPS": 200.0, "AverageHit": 100.0, "PhysicalHitAverage": 40.0, "CritChance": 0.0,
+           "LedgerImpaleEffect": 0.0}
+    sources, left, how = parse5_lines.impale_frozen_source([line], row, 0.25, 1.0, "Ice Strike")
+    (name, uses, src), = sources
+    assert uses == pytest.approx(0.5) and left == pytest.approx(0.75)
+    assert src["LedgerImpaleCount"] == 5 and src["LedgerImpaleChance"] == 100 and src["LedgerImpaleExtract"] == 0
+    assert src["LedgerImpaleEffect"] == 1.0 and "25%" in how
+    half, left2, _ = parse5_lines.impale_frozen_source([line], row, 0.25, 0.5, "Ice Strike")
+    assert half[0][1] == pytest.approx(0.25) and left2 == pytest.approx(0.875)
+    none, left3, why = parse5_lines.impale_frozen_source([line], row, 0.0, 1.0, "Ice Strike")
+    assert none == [] and left3 == 1.0 and "never Frozen" in why
+    assert parse5_lines.impale_frozen_source(["other"], row, 0.5, 1.0, "X") == ([], 1.0, "")
+
+
+def test_impale_frozen_feeds_impale_others_and_is_extracted_by_the_unfrozen_hits():
+    from builder.search import models
+
+    line = "Hits with this Weapon Impale Frozen Enemies 5 times"
+    row = {"Speed": 2.0, "TotalDPS": 200.0, "AverageHit": 100.0, "PhysicalHitAverage": 40.0, "CritChance": 0.0,
+           "LedgerImpaleChance": 0.0, "LedgerImpaleExtract": 1.0, "LedgerImpaleCount": 0.0, "LedgerImpaleEffect": 0.0}
+    sources, left, _ = parse5_lines.impale_frozen_source([line], row, 0.25, 1.0, "Ice Strike")
+    dps, how = models.impale_others({**row, "TotalDPS": 200.0 * left}, sources)
+    # 2 hits/s: 0.5 Frozen hits x 5 = 2.5 Impales/s, 1.5 Extractions/s, each 30% x 40 = 12
+    assert dps == pytest.approx(1.5 * 12.0)
+    assert "on the Frozen boss" in how
+    assert "parse5_lines.impale_frozen_source(" in inspect.getsource(assumptions.impale)

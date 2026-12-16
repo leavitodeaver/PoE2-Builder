@@ -71,3 +71,21 @@
             "https://poe2db.tw/us/Splash_Damage"]
   test_in_game: "Not needed for the calculated numbers (Splash on other enemies only)."
   status: proposed
+
+- id: parse5-model-impale-frozen
+  title: '"Hits with this Weapon Impale Frozen Enemies N times" (Winter''s Bite; parse5_lines.impale_frozen_source)'
+  kind: pob_gap
+  model: impale
+  match: '^Hits with this Weapon Impale Frozen (?:Enemies|Targets) \d+ times?$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 Winter's Bite (live listings, ITEMS16). The weapon's hits on the Frozen boss Impale it N times (the boss's
+    Frozen share: the resolver's, from the build's own Freeze; the dagger's hand weighed); 1.0's "a hit that can Impale
+    can't Extract" (1.0.0 line 565) leaves the main skill's hits on the un-Frozen boss to Extract them
+    (models.impale_others, strongest first). The same item's "Treat Cold Damage as though it was Physical" adds the
+    Cold hit to each stored Impale. No Freeze: 0. MEDIUM: "Frozen Enemies" read as the boss while Frozen; the build's
+    Impale effect taken as 1 where PoB reads none (the main skill has no Impale of its own: the lower reading).
+  sources: ["builder/search/parse5_lines.py", "builder/search/assumptions.py (impale)", "builder/data/tool_uniques.json (Winter's Bite)"]
+  test_in_game: "Winter's Bite on a Frozen boss shows Impale stacks; un-Frozen hits Extract them."
+  status: proposed
