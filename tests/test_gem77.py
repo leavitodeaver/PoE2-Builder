@@ -26,8 +26,11 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
     rows = json.loads((ROOT / "data/game-26650308/tables/BaseItemTypes.json").read_text(encoding="utf-8"))
     rows = rows if isinstance(rows, list) else rows.get("rows", rows)
     game = {r.get("Name") for r in rows}
-    assert len(GONE_GEMS_10) == 52  # (+ the 1.0 files' names of Inexorable Critical I / II, THE USER 14 Dec)
-    new_10 = {"Frantic Rapid Attacks", "Inexorable Critical", "Avowed Inexorable Critical"}  # (1.0 names: not in the 0.5 data)
+    # (+ the 1.0 files' names of Inexorable Critical I / II, THE USER 14 Dec; + Ballistics and Armour Break, the 1.0 names
+    # of Projectile Acceleration III and Armour Break I, MAINFIX1 / A67-311 15 Dec)
+    assert len(GONE_GEMS_10) == 54
+    new_10 = {"Frantic Rapid Attacks", "Inexorable Critical", "Avowed Inexorable Critical", "Ballistics",
+              "Armour Break"}  # (1.0 names: not in the 0.5 data)
     assert not set(GONE_GEMS_10) - pob - new_10 and not set(GONE_GEMS_10) - game - new_10
     assert DELETED_GEMS_10 == {"Catharsis", "Volatility"}
     # (RECHECK1: the 1.0 export's SkillGems.CraftingTypes) Branching Fissures II is gone; Alignment I / II stay cuttable
@@ -39,14 +42,54 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
 def test_1_0_rules_keep_the_gone_gems_out_of_the_offers(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     from builder.search.context import BACK_IN_1_0  # (GAP6: Freezefork / Flamepierce, 1.0 Lineage Supports again)
-    assert set(gone_gems()) == (set(GONE_GEMS) - set(BACK_IN_1_0)) | set(GONE_GEMS_10)
+    from builder.pob import data10
+
+    # (MAINFIX1, AUDIT96 403p) plus, with PoB's 1.0 data overlay on (the default since 14 Dec), the gems its stubs add
+    # that our game data doesn't mark live (data10.stub_gems_not_live: Hypothermia, Shield Throw, ...; {} with it off)
+    assert set(gone_gems()) == (set(GONE_GEMS) - set(BACK_IN_1_0)) | set(GONE_GEMS_10) | set(data10.stub_gems_not_live())
     ctx = _ctx()
     for name in ("Volatility", "Catharsis", "Bleed IV", "Fire Penetration I", "Refutation", "Bounty II", "Syzygy"):
         assert name not in ctx.gems and not ctx.allowed_gem(name)
+        if name == "Fire Penetration I" and data10.active():
+            # (MAINFIX1, AUDIT96 403p) 1.0.0 line 1254: "existing items have been converted into the new Elemental
+            # Penetration Support". PoB's 1.0 data overlay names that gem id (SupportGemFirePenetration) Elemental
+            # Penetration, so the old name isn't in its data, and the converted gem is.
+            assert "Elemental Penetration" in ctx.any_gems
+            continue
         assert name in ctx.any_gems  # an imported copy is still read
     assert ctx.gem_price("Brutus' Brain") is None  # a lineage support 1.0 stops giving is never bought either
-    assert {"Bounty I", "Pin I", "Alignment I", "Leylines"} <= set(ctx.gems)
+    # (MAINFIX1) PoB's 1.0 data overlay names Bounty I / Pin I by their 1.0 names (game-27404403 BaseItemTypes:
+    # SupportGemBounty "Bounty", SupportGemPin "Pin"; 1.0.0 line 1303: "Pin I: Has been renamed to Pin")
+    kept = {"Bounty", "Pin"} if data10.active() else {"Bounty I", "Pin I"}
+    assert kept | {"Alignment I", "Leylines"} <= set(ctx.gems)
     assert "Branching Fissures II" not in ctx.gems  # (RECHECK1: no crafting type in the 1.0 export)
+    # (MAINFIX1, A67-311) the 1.0 files' names of gone gems, offered by PoB's 1.0 data overlay when it's on
+    for name in ("Ballistics", "Armour Break", "Inexorable Critical", "Avowed Inexorable Critical"):
+        assert name not in ctx.gems and not ctx.allowed_gem(name)
+
+
+def test_every_gone_gem_is_kept_out_under_its_1_0_files_name_too():
+    """(MAINFIX1, AUDIT96 A67-311) A gem the 1.0 notes say "can no longer be obtained" keeps its game id in the 1.0 files,
+    sometimes under a new name (Inexorable Critical I -> Inexorable Critical, Projectile Acceleration III -> Ballistics,
+    Armour Break I -> Armour Break), and PoB's 1.0 data overlay offers it by that name. Every gone name's id is followed
+    from the 0.5 files (game-26650308) to the 1.0 files (game-27404403): its 1.0 name is gone too, unless the notes
+    converted the gem into a new one that is cut from an uncut gem (Elemental Penetration: lines 1213 / 1254 / 1285)."""
+    def table(build, name):
+        path = ROOT / f"data/game-{build}/tables/{name}.json"
+        if not path.exists():
+            pytest.skip(f"needs {path}")
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        return rows if isinstance(rows, list) else rows.get("rows", rows)
+
+    old = {r["Name"]: r["Id"] for r in table("26650308", "BaseItemTypes") if "/Gems/" in r["Id"]}
+    new_rows = table("27404403", "BaseItemTypes")
+    new = {r["Id"]: r["Name"] for r in new_rows}
+    converted = {"Elemental Penetration"}
+    cuttable = {new_rows[g["BaseItemType"]]["Name"] for g in table("27404403", "SkillGems") if g["CraftingTypes"]}
+    assert converted <= cuttable  # the converted gems' new gem is on offer through an uncut gem
+    missed = sorted(f"{name} -> {new[old[name]]}" for name in GONE_GEMS_10
+                    if old.get(name) in new and new[old[name]] not in GONE_GEMS_10 and new[old[name]] not in converted)
+    assert not missed, missed
 
 
 def test_0_5_rules_keep_0_5s_offers(monkeypatch):
@@ -403,7 +446,11 @@ def test_inferno_has_its_own_family_in_1_0(monkeypatch):
     one-a-family check lets it beside Eternal Flame I / II; 0.5 keeps the shared family."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     gems = _ctx().gems
-    assert gems["Eternal Flame III"]["families"] == ["Inferno"] and gems["Eternal Flame I"]["families"] == ["EternalFlame"]
+    # (MAINFIX1, AUDIT96 403p) PoB's 0.5 data names the gem "Eternal Flame III"; PoB's 1.0 data overlay (on by default
+    # since 14 Dec) names it "Inferno", the 1.0 name. Under either, the gem has its own family.
+    third = [name for name in ("Eternal Flame III", "Inferno") if name in gems]
+    assert third and all(gems[name]["families"] == ["Inferno"] for name in third)
+    assert gems["Eternal Flame I"]["families"] == ["EternalFlame"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert _ctx().gems["Eternal Flame III"]["families"] == ["EternalFlame"]
 

@@ -178,11 +178,30 @@ GONE_GEMS_10: dict[str, str] = {
     # (THE USER 14 Dec, the search recommended it: "inexorable crit ... which I don't think exists anymore") The 1.0.0
     # notes, lines 1277 / 1278: "Inexorable Critical I / II: Can no longer be obtained". The 1.0 files keep the same gems
     # (SupportGemInevitableCritical / ...Two) under new names (renames_1_0.yaml, GAP3), and PoB's 1.0 data overlay offers
-    # them by those names, so the old names above missed them. Not a blanket rule for renamed gone gems: Projectile
-    # Acceleration III's id became Ballistics, which poe2db lists as a current support (checked 14 Dec), so it stays.
-    # UNVERIFIED against poe2db for these two (no page found): a re-check line belongs in r10/recheck.
-    "Inexorable Critical": _GONE_10.format(1277) + " (the 1.0 files' name for Inexorable Critical I)",
-    "Avowed Inexorable Critical": _GONE_10.format(1278) + " (the 1.0 files' name for Inexorable Critical II)",
+    # them by those names, so the old names above missed them.
+    # (MAINFIX1, AUDIT96 A67-311, 15 Dec) The same holds for every gone gem the 1.0 files renamed, so these are listed
+    # too. The 14 Dec note here said Ballistics "stays" because poe2db lists it as a current support. That was wrong:
+    # poe2db keeps a page for a deprecated gem, and its CURRENT Support Gems list (642 gems, read 15 Dec) has neither
+    # Ballistics nor either Inexorable. Sweep (scratch/mainfix1/leak.py): every GONE_GEMS_10 name -> its 0.5 id
+    # (game-26650308 BaseItemTypes) -> its 1.0 name (game-27404403). Four ids have a 1.0 name missing from this list:
+    # - Ballistics = SupportGemAccelerationThree = Projectile Acceleration III (renames_1_0.yaml; 1.0.0 line 1316 in the
+    #   15 Dec archive, 1312 before REL5's re-read: "Projectile Acceleration III: Can no longer be obtained").
+    # - "Armour Break" = SupportGemSplinter = Armour Break I (line 1178: "Armour Break I, II, III: Can no longer be
+    #   obtained").
+    # - The other two ids (Cold / Fire / Lightning Penetration -> Elemental Penetration) are converted gems. A new
+    #   Elemental Penetration (SupportGemElementalPenetration) cuts from uncut tier 2, so it stays on offer.
+    # (checked: game-27404403 SkillGems: Ballistics, Inexorable Critical, Avowed Inexorable Critical and Armour Break
+    # all have CraftingTypes [] / CraftingLevel 0, so no uncut gem cuts into them, where Projectile Acceleration and
+    # Phasing have [2] / 1 and 4. live.json calls all four "live (inferred)" from SupportGems' weight alone, which
+    # isn't decisive: lineage supports have the same flags and drop as items. No other exported table holds a vendor,
+    # recipe or reward row for any of the four. poe2db 15 Dec: Inexorable_Critical's 1.0.0 row "Inexorable Critical
+    # I / II: Can no longer be obtained"; Armour_Break (SupportGemSplinter)'s 1.0.0 row "Armour Break I, II, III: Can no
+    # longer be obtained"; the Ballistics page has no acquisition line or version row (Phasing's shows "From Uncut
+    # Support Gem (Level 4)"). Nothing in 1.0.0b.md or the hotfixes to 15 Dec names any of them.)
+    "Inexorable Critical": _GONE_10.format(1279) + " (the 1.0 files' name for Inexorable Critical I)",
+    "Avowed Inexorable Critical": _GONE_10.format(1280) + " (the 1.0 files' name for Inexorable Critical II)",
+    "Ballistics": _GONE_10.format(1316) + " (the 1.0 files' name for Projectile Acceleration III)",
+    "Armour Break": _GONE_10.format(1178) + " (the 1.0 files' name for Armour Break I)",
 }
 # Deleted outright in 1.0 (no imported copy survives): lines 1205, 1371 (A65-101 checked: every "deleted ... logging in"
 # line in 1.0.0.md is 555, 1205 or 1371). AUDIT66 A66-40 (the manager's ruling, 8 Dec): GONE_GEMS_10 is THE removed-gems

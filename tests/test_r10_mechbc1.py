@@ -7,6 +7,16 @@ from builder.search import models
 from builder.search.models import Skill
 
 
+@pytest.fixture
+def pob05(monkeypatch):
+    """(MAINFIX1, AUDIT96 403p) The tests taking this pin MECHBC1's 1.0 corrections over PoB's 0.5 numbers
+    (models.pob_data_05()). Since 14 Dec PoB's approved 1.0 data overlay is on by default, and the corrections step aside
+    over it by design: the overlay carries the 1.0 numbers itself (checked by AUDIT96: Comet / Lightning Conduit /
+    Skyfall 2.4 s, Eye of Winter 2, Snap 0.75, Grim Pillars 1 in game-27404403 Skills/*.lua). So these tests set the 0.5
+    data explicitly. test_the_corrections_step_aside_over_the_1_0_overlay pins the overlay side."""
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+
+
 def _mirror_case():
     mirror = Skill(name="Mirror of Refraction", cooldown_recovery=1.0,
                    level_stats={models.REPEAT_STAT: 2000, models.MIRROR_COPIES_STAT: 9})
@@ -222,7 +232,7 @@ def test_shock_supports_also_trigger_on_electrocute_in_1_0(monkeypatch):
     assert r10_mechb3.electrocute_source("Lightning Spear", spear, {}) is None
 
 
-def test_catalysing_discharge_1_0_damage_more(monkeypatch):
+def test_catalysing_discharge_1_0_damage_more(pob05, monkeypatch):
     """1.0.0 line 1203: 25% more damage (the level-1 figure, a lower bound) and a 0.5 s base cooldown (read by
     Assumptions.catalysing_discharges: CATALYSING_COOLDOWN_10); 0.5 rules: neither."""
     monkeypatch.delenv("POE2_RULES", raising=False)
@@ -237,7 +247,7 @@ def test_catalysing_discharge_1_0_damage_more(monkeypatch):
     assert not any(m.get("name") == "Damage" for m in old)
 
 
-def test_burst_nova_halves_nova_projectiles_ii_cooldown_in_1_0(monkeypatch):
+def test_burst_nova_halves_nova_projectiles_ii_cooldown_in_1_0(pob05, monkeypatch):
     """1.0.0 line 1291: Nova Projectiles II renamed Burst Nova with a 4 s cooldown (was 8): PoB 0.5 data's name gets a
     100% MORE CooldownRecovery on the main skill; the 1.0 data name (its 4 s already in) and 0.5 rules get nothing."""
     from builder.search import r10_mechb3
@@ -275,7 +285,7 @@ def test_behead_i_steals_a_modifier_for_30_s_in_1_0(monkeypatch):
     assert "one Modifier for 20 s" in models.behead_note(strike, ["Behead I"])[0]["basis"]
 
 
-def test_elemental_discharge_keeps_its_0_5_hit_as_a_labelled_low_stand_in_in_1_0(monkeypatch):
+def test_elemental_discharge_keeps_its_0_5_hit_as_a_labelled_low_stand_in_in_1_0(pob05, monkeypatch):
     """1.0.0 line 1234: Elemental Discharge's damage scales with the supported gem's level, not Intelligence; no 1.0
     numbers yet, so PoB 0.5's hit stays as a LOW stand-in (same DPS, labelled), never 0."""
     hits = {"Fire": 0.0, "Cold": 0.0, "Lightning": 1500.0}
@@ -288,7 +298,7 @@ def test_elemental_discharge_keeps_its_0_5_hit_as_a_labelled_low_stand_in_in_1_0
     assert "1.0.0 line 1234" in notes[0]["basis"] and "1.0.0" not in old_notes[0]["basis"]
 
 
-def test_elemental_discharge_1_0_hit_follows_the_gem_level_not_intelligence(monkeypatch):
+def test_elemental_discharge_1_0_hit_follows_the_gem_level_not_intelligence(pob05, monkeypatch):
     """AUDIT65 A65-56 / RECHECK3B: 1.0 drops the hit's Intelligence scaling; PoB 0.5's hit (linear in Int) is rescaled per
     element to the 1.0 export's base at the supported gem's level (TriggeredElementalDischargePlayer: level 20 Fire
     301-451, Cold 751-1127, Lightning 38-714): more Int buys nothing; 0.5 and an unread Int leave it as PoB has it."""
@@ -309,7 +319,7 @@ def test_elemental_discharge_1_0_hit_follows_the_gem_level_not_intelligence(monk
     assert models.discharge_hits_10(hits, 100.0) == (hits, "")
 
 
-def test_his_foul_emergence_casts_in_2_4_s_with_no_added_time_in_1_0(monkeypatch):
+def test_his_foul_emergence_casts_in_2_4_s_with_no_added_time_in_1_0(pob05, monkeypatch):
     """1.0.0 line 524: His Foul Emergence: 2.4 s base cast, no +1 s to Total Cast Time (PoB 0.5 data: 1 s + 1 s). Our
     models read the 1.0 times (Energy 240, was 300) and PoB gets castTimeOverride 2.4 and TotalCastTime -1; data
     already at 2.4 s and the 0.5 rules: unchanged."""
@@ -443,7 +453,7 @@ def test_unstable_bond_gives_nothing_in_1_0(monkeypatch):
 @pytest.mark.parametrize("name, old, added, new", [
     ("Comet", 1.0, 1.0, 2.4), ("Lightning Conduit", 1.0, 1.0, 2.4), ("Skyfall", 1.0, 1.0, 2.4),
     ("Eye of Winter", 1.4, 0.0, 2.0), ("Snap", 0.5, 0.0, 0.75), ("Grim Pillars", 0.7, 0.0, 1.0)])
-def test_the_1_0_base_cast_time_table(monkeypatch, name, old, added, new):
+def test_the_1_0_base_cast_time_table(pob05, monkeypatch, name, old, added, new):
     """1.0.0 lines 933 / 940 / 1047 (2.4 s, no +1 s), 935 (Eye of Winter 2 s), 944 (Snap 0.75 s), 1042 (Grim Pillars
     1 s): models.CAST_TIME_10 from PoB 0.5 data's times; a TotalCastTime mod only where the 0.5 data had a +s."""
     from builder.search import r10_mechb3
@@ -461,7 +471,7 @@ def test_the_1_0_base_cast_time_table(monkeypatch, name, old, added, new):
     assert Skill.of(raw).cast_time == old and r10_mechb3.cast_time_10_mods([Skill.of(raw)]) == ([], [])
 
 
-def test_lightning_conduit_and_snap_1_0_damage_ride_the_cast_time_tell(monkeypatch):
+def test_lightning_conduit_and_snap_1_0_damage_ride_the_cast_time_tell(pob05, monkeypatch):
     """AUDIT66 A66-20 (1.0.0 lines 940 / 944 whole): Lightning Conduit's damage x531/757 and Snap's lost 50% more vs a
     Unique (x1/1.5, its Cold set only) under the same 0.5-data tell as their cast times; nothing on 1.0 data or 0.5."""
     from builder.search import r10_mechb3
@@ -499,7 +509,7 @@ def test_primal_bounty_with_olroth_and_mhacha_tracks_each_feather_in_1_0(monkeyp
     assert models.primal_empowerment(mhacha, 2.0)[:5] == (3.0, 3.0, 6.0, 6.0, 6.0)
 
 
-def test_unique_granted_skills_take_their_1_0_numbers(monkeypatch):
+def test_unique_granted_skills_take_their_1_0_numbers(pob05, monkeypatch):
     """COV75's routed lines (1.0.0 447, 451, 493): Coiling Bolts +2 base crit; Starfall's two sets each their own
     crit / damage / area; Compose Requiem no mana; Embrace The Fall (466) left to MECHBB2's base attack-time table;
     nothing under 0.5."""
@@ -523,4 +533,21 @@ def test_unique_granted_skills_take_their_1_0_numbers(monkeypatch):
     assert not any(m["skill"] == "Spark" for m in mods) and len(notes) == 3
     assert all("PROVISIONAL" in n["label"] for n in notes)
     monkeypatch.setenv("POE2_RULES", "0.5")
+    assert r10_mechb3.granted_skills_10(skills) == ([], [])
+
+
+def test_the_corrections_step_aside_over_the_1_0_overlay(monkeypatch):
+    """(MAINFIX1, AUDIT96 403p) Over PoB's 1.0 data overlay (models.pob_data_05() False, the default since 14 Dec) the
+    0.5-data corrections pinned above add nothing: the overlay's own numbers are 1.0's, so a correction on top would
+    count the change twice (an OVERCOUNT)."""
+    from builder.search import r10_mechb3
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    comet = Skill.of({"name": "Comet", "spell": True, "castTime": 2.4, "totalTimeAdded": 0.0})
+    assert (comet.cast_time, comet.cast_time_10_from) == (2.4, None)
+    assert r10_mechb3.cast_time_10_mods([comet]) == ([], [])
+    spark = Skill(name="Spark", spell=True)
+    assert r10_mechb3.burst_nova_model(spark, [{"name": "Spark"}, {"name": "Burst Nova"}]) == ([], [])
+    skills = [Skill("Coiling Bolts", 1, spell=True), Skill("Starfall", 2, spell=True), Skill("Compose Requiem", 4)]
     assert r10_mechb3.granted_skills_10(skills) == ([], [])

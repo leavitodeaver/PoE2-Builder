@@ -63,7 +63,22 @@ function render() {
 }
 
 async function load() {
-  const response = await fetch("/api/mechanics");
+  // (MAINFIX1, A67-312) the search box takes the shared matcher before the catalog arrives, and a failed catalog says so
+  // on the page instead of leaving it blank (a data folder's first catalog builds its coverage audit: ~2 min)
+  Match.adopt(document.getElementById("q")); // (UI9) the shared matcher; its tooltip says how
+  const summary = document.getElementById("summary");
+  summary.textContent = "Loading the mechanics catalog (a new game-data folder's first load audits it: about 2 minutes)…";
+  let response;
+  try {
+    response = await fetch("/api/mechanics");
+  } catch (err) {
+    summary.textContent = `The mechanics catalog didn't load: ${err}`;
+    return;
+  }
+  if (!response.ok) {
+    summary.textContent = `The mechanics catalog didn't load (server error ${response.status}); the server's log says why.`;
+    return;
+  }
   catalog = await response.json();
   const s = catalog.summary;
   document.getElementById("summary").textContent = `${s.mechanics} mechanics (${s.reviewed} reviewed with a plan). `
@@ -72,7 +87,6 @@ async function load() {
     + `(${s.config_options_on} turned on by the optimizer), systemic rules.`;
   const cats = [...new Set(catalog.mechanics.map((m) => m.category))].sort();
   document.getElementById("cat").append(...cats.map((c) => el("option", {}, c)));
-  Match.adopt(document.getElementById("q")); // (UI9) the shared matcher; its tooltip says how
   for (const id of ["q", "pob", "cat", "prio", "planned"]) {
     document.getElementById(id).addEventListener("input", render);
   }

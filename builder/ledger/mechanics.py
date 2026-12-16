@@ -100,12 +100,38 @@ def _pattern(names: list[str]) -> re.Pattern:
     return re.compile(r"\b(?:%s)\w*" % "|".join(alts), re.I)
 
 
+REPORT_FILE = "coverage-report.json"
+
+
+def write_report(data_dir: Path, report: dict) -> None:
+    (data_dir / REPORT_FILE).write_text(json.dumps(report, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
+
+
+def stored_report(data_dir: Path) -> dict:
+    """The coverage audit of THIS data folder (data/pob-<commit>[-d10-<stamp>]/coverage-report.json), made and stored on
+    first use when the folder has none. (MAINFIX1, AUDIT96 A67-312) A PoB 1.0 overlay's dump folder
+    (builder.data.data_dir with builder.pob.data10 active) is made without one (only `python -m builder.ledger.coverage`
+    or this module's main writes it), so /api/mechanics raised FileNotFoundError and the Mechanics page drew nothing
+    once the approved overlay went live (14 Dec). The 0.5 folder's report is not borrowed: it audits PoB's 0.5 lines
+    (its gaps.json / coverage.json), not the overlay's. The audit reads the folder's own gaps.json and coverage.json
+    (about 2 min, once per folder)."""
+    path = data_dir / REPORT_FILE
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    from builder.ledger import coverage
+
+    report = coverage.audit(data_dir)
+    write_report(data_dir, report)
+    # read back as stored, so a first build and a later one see the same JSON (sets written as lists)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def build(data_dir: Path | None = None) -> dict:
     from builder.data import data_dir as default_dir
     from builder.search.conditions import CONDITIONS
 
     data_dir = data_dir or default_dir()
-    report = json.loads((data_dir / "coverage-report.json").read_text(encoding="utf-8"))
+    report = stored_report(data_dir)
     raw = json.loads((data_dir / "coverage.json").read_text(encoding="utf-8"))
     gems = json.loads((data_dir / "gems.json").read_text(encoding="utf-8"))["gems"]
     records = report["records"]
@@ -324,8 +350,7 @@ def main(argv: list[str]) -> None:
         from builder.ledger import coverage
 
         report = coverage.audit()
-        (data_dir() / "coverage-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=list),
-                                                         encoding="utf-8")
+        write_report(data_dir(), report)
     cat = build()
     out = data_dir() / "mechanics.json"
     out.write_text(json.dumps(cat, ensure_ascii=False, indent=1), encoding="utf-8")

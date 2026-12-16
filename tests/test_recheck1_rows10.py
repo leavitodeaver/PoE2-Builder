@@ -36,7 +36,13 @@ def test_belt_flask_charge_prefix_is_offered_under_1_0(item_pool, monkeypatch):
 
 
 def test_caster_more_rows_replace_the_increased_ones(item_pool, monkeypatch):
+    from builder.search import models
+
     monkeypatch.delenv("POE2_RULES", raising=False)
+    # (MAINFIX1, AUDIT96 403p) RECHECK1's rows over PoB's 0.5 pool (mods_10 steps aside over the 1.0 data overlay, whose
+    # rows are the export's own: there MoreSpellDamageOnWeapon1's PoB group is WandMoreSpellDamage, and the increased
+    # rows it shares the game's WeaponCasterDamagePrefix family with have weight 0 on wands / staves / foci)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
     item = _by_id(items10.mods_10(item_pool))
     assert item["MoreSpellDamageOnWeapon8"]["1"] == "(52-57)% more Spell Damage" and _w(item["MoreSpellDamageOnWeapon8"])["wand"] == 1
     assert item["MoreSpellDamageOnTwoHandWeapon8"]["1"] == "(88-99)% more Spell Damage"
@@ -49,9 +55,14 @@ def test_caster_more_rows_replace_the_increased_ones(item_pool, monkeypatch):
 
 
 def test_0_5_pool_untouched(item_pool, monkeypatch):
+    from builder.pob import data10
+
+    overlay = data10.active()  # (as the module's pool was read: before the 0.5 rules, which turn the overlay off)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert items10.mods_10(item_pool) is item_pool
-    assert "BeltFlaskChargeGeneration1" not in _by_id(item_pool)
+    # (MAINFIX1, AUDIT96 403p) the pool is PoB's 0.5 rows (no 1.0 belt prefix), or, with PoB's 1.0 data overlay on (the
+    # default since 14 Dec), the 1.0 export's own rows, which hold it
+    assert ("BeltFlaskChargeGeneration1" in _by_id(item_pool)) == overlay
 
 
 def test_overlay_is_idempotent_and_leaves_other_pools(item_pool, monkeypatch):
