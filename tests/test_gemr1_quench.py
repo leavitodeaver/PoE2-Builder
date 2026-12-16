@@ -379,7 +379,7 @@ def test_enduring_legacy_reads_its_banners_and_cuts_their_aura():
     assert aura[0]["value"] == -50 and aura[0]["group"] == 3 and aura[0]["skill"] == "War Banner"
     # (AUDIT98 A67-366) its own 60 Spirit a socketed Banner, the Banner's own reservation replaced
     data = {(m["skill"], m["key"]): m["value"] for m in mods if m.get("kind") == "SkillData"}
-    assert data == {("Enduring Legacy", "spiritReservationFlat"): 60, ("War Banner", "SpiritReservationFlatForced"): 0}
+    assert data == {("Enduring Legacy", "spiritReservationFlat"): 60}  # (A67-381: the War Banner's own 30 is kept)
     assert all(m["group"] == 3 for m in mods if m.get("kind") == "SkillData")
     assert len(notes) == 1 and "constant" in notes[0]["label"]
     assert r10_gemr1.enduring_legacy_for(build, {r10_gemr1.ENDURING_LEGACY_ENTRY}) == ([], [])

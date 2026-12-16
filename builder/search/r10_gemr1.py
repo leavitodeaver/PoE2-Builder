@@ -886,9 +886,9 @@ EL_AREA_STAT = "enduring_legacy_banner_area_of_effect_+%_final"
 # constant enduring_legacy_base_spirit_reservation_per_socketed_banner 60 (at every level; its levels carry no
 # spiritReservationFlat), mapped nowhere (checked: vendor SkillStatMap / Modules, builder / engine / ledger grep). So PoB
 # reserved only the socketed Banner's own 30. Now: Enduring Legacy's base flat Spirit = 60 x the Banners it holds (PoB's
-# skillData spiritReservationFlat, so Reservation Efficiency still applies), and the socketed Banners' own reservation
-# forced to 0 (their Auras applied by Enduring Legacy, not placed or kept by themselves: MEDIUM-LOW, RE-CHECK at 1.0,
-# r10/recheck/GEMR3.md; row: + each Banner's own 30, which the stat's "base ... per socketed banner" reads against).
+# skillData spiritReservationFlat, so Reservation Efficiency still applies), ON TOP of the socketed Banners' own
+# reservations (AUDIT99 A67-381, RULE: no text says the Banners' own cost goes away, so it is kept: 60 + 30 a War Banner;
+# RE-CHECK at 1.0, r10/recheck/GEMR3.md; row: Enduring Legacy's 60 IN PLACE of their own, the lower Spirit reading).
 EL_SPIRIT_EACH = 60.0
 
 
@@ -923,11 +923,9 @@ def enduring_legacy_for(build, forbidden=frozenset()) -> tuple[list[dict], list[
     by_group: dict[int, list[str]] = {}
     for name, got in legacy.items():
         by_group.setdefault(got["group"], []).append(name)
-    for group, names in sorted(by_group.items()):  # (A67-366: its 60 Spirit a socketed Banner, theirs replaced)
+    for group, names in sorted(by_group.items()):  # (A67-366 / A67-381: its 60 Spirit a socketed Banner, theirs kept)
         mods.append({"kind": "SkillData", "skill": ENDURING_LEGACY, "group": group, "key": "spiritReservationFlat",
                      "value": EL_SPIRIT_EACH * len(names)})
-        mods += [{"kind": "SkillData", "skill": n, "group": group, "key": "SpiritReservationFlatForced", "value": 0}
-                 for n in sorted(names)]
     for name, got in sorted(legacy.items()):
         if got["aura"]:
             mods += models.in_group([models.raw_mod("AuraEffect", "MORE", got["aura"], name,
@@ -940,7 +938,8 @@ def enduring_legacy_for(build, forbidden=frozenset()) -> tuple[list[dict], list[
                                 f"{abs(got['area']):g}% less Area (game data; PoB maps neither stat). The area is around "
                                 f"you, so you never leave it; the banner box reads it as up the whole fight. Spirit: "
                                 f"Enduring Legacy reserves {EL_SPIRIT_EACH:g} a socketed Banner (base, before your "
-                                f"Reservation Efficiency) in place of {name}'s own (MEDIUM-LOW; row: + {name}'s own)"),
+                                f"Reservation Efficiency) on top of {name}'s own (kept: no text removes it, UNVERIFIED; row: 60 in place of "
+                                f"{name}'s own)"),
                       "play": (f"Socket {name} in Enduring Legacy: its Aura is always on around you, weaker; no Glory "
                                f"to build, nothing to place")})
     return mods, notes
