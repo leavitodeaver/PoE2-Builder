@@ -232,7 +232,7 @@ def perfect_crime_model(build: Any, main: Any, stats: dict) -> tuple[list[dict],
     return ([models.line("1% less Damage taken from Hits", less, tag="PerfectCrime")] if less > 0 else []), [{
         "label": f"Perfect Crime's 20% to your Shades{ASTERISK}", "value": round(less / 100, 3), "confidence": "LOW",
         "basis": (f"{how}; Scapegoat makes a Shade on a landing Hit at most every {SCAPEGOAT_COOLDOWN / recovery:.2f} s, "
-                  f"each living {seconds:.1f} s: a Shade takes 20% of {share:.0%} of the boss's landing Hits, "
+                  f"each living {'until killed' if seconds == float('inf') else f'{seconds:.1f} s'}: a Shade takes 20% of {share:.0%} of the boss's landing Hits, "
                   f"{less:.1f}% less Damage taken from Hits (given to PoB). The build's other Shades (Shroud, "
                   f"Bloodstalker, Into The Shadows) aren't counted here (an UNDERCOUNT). Rows: every Hit soaked 20.0%, "
                   f"none 0. 1.0 PREVIEW (GGG's tree export 73854d1, node 1226){ASTERISK}"),

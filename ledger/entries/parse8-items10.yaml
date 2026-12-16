@@ -1,0 +1,20 @@
+# PARSE8 (16 Dec 2026): 1.0 unique lines (still5.tsv row 3). Readers searched first (scratch/parse6/readers2.sh over
+# parse-3 and 13 lane tips, builder engine ledger) and screened on real PoB with no model (POE2T29772): none read them.
+
+- id: parse8-model-shade-infinite
+  title: 'Sorrowshroud: "Shade duration is infinite" (preview/stealth.shade_inputs: the Shade Limit binds)'
+  kind: pob_gap
+  model: shade_infinite
+  match: '^Shade duration is infinite$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Sorrowshroud (1.0 unique body armour, offered: tool_uniques.json). PoB parses nothing (still5.tsv; no-model screen
+    POE2T29772 moved nothing). Shades never expire, so the Ambush model's Shades at an Ambush (stealth.shades_alive /
+    shades_at_ambush) are the Shade Limit (stealth.shade_limit), less those the boss's Hits kill (Perfect Crime's soak).
+    Real PoB POE2T29773 (Viper Strike + Shroud + Conceal, an Ambush every 16.4 s): 1 -> 3 Shades, Ambush x1.80 -> x3.00,
+    objective 43.42 -> 54.28 -> 43.42. Not read: its "Shades cannot be damaged by enemies while you have no Equipped
+    Helmet" (Perfect Crime's Shades would then never die: lower).
+  sources: ["builder/preview/stealth.py", "builder/data/tool_uniques.json (Sorrowshroud)"]
+  test_in_game: "Wear Sorrowshroud and make Shades: they stay until the Shade Limit or until killed."
+  status: proposed

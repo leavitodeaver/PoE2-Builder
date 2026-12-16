@@ -294,9 +294,12 @@ def stealth_side(build: Any, read: dict, brk: dict, window: float, name: str, ba
 
 
 def shades_alive(cycle: float, seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT) -> int:
-    """Shades alive at an Ambush with one made per cycle: this cycle's and those younger than their duration."""
+    """Shades alive at an Ambush with one made per cycle: this cycle's and those younger than their duration (an
+    infinite duration, SHADE_INFINITE: the limit)."""
     if cycle <= 0:
         return 0
+    if math.isinf(seconds):
+        return limit
     return min(limit, 1 + math.floor(seconds / cycle - 1e-9))
 
 
@@ -311,7 +314,11 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
     if cycle <= 0:
         return 0.0
     if hit_every <= 0 or hits_to_kill <= 0:
+        if math.isinf(seconds):
+            return float(limit)
         return float(min(limit, 1 + math.floor(max(0.0, seconds - delay) / cycle - 1e-9))) if delay < seconds else 0.0
+    # (PARSE8: an infinite duration, SHADE_INFINITE) counted once the limit could first be full (limit makes + the delay)
+    start = seconds if not math.isinf(seconds) else limit * cycle + delay
     counts: list[int] = []
     for i in range(phases):
         events = [(n * cycle, 1) for n in range(int(span / cycle) + 1)]  # (1: a Shade made)
@@ -329,7 +336,7 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
                     alive.pop()
             elif kind == 1:
                 alive = (alive + [[t, 0]])[-limit:]
-            elif kind == 2 and t >= seconds:
+            elif kind == 2 and t >= start:
                 counts.append(len(alive))
     return sum(counts) / len(counts) if counts else 0.0
 
@@ -395,18 +402,28 @@ def _concealed(group: dict | None) -> bool:
 # damage with Shades" (5 nodes): the ledger's mult:ShadeDuration / mult:ShadeDamage (ledger/entries/tree10-c.yaml),
 # read from the build's lines (models.read_inputs). Duration scales SHADE_SECONDS (how long a Shade lives to repeat an
 # Ambush); damage scales a Shade's 50%-less part of the Ambush (each Shade's hit, not the player's: theory, RE-CHECK at 1.0).
+# (PARSE8, 16 Dec) Sorrowshroud (1.0 unique body armour, offered: tool_uniques.json), "Shade duration is infinite"
+# (PoB parses nothing; still5.tsv). Its Shades never expire: the Shade Limit (shade_limit) binds, and only the boss's
+# Hits (Perfect Crime's soak, shades_at_ambush) remove them. Real PoB POE2T29773.
+SHADE_INFINITE = re.compile(r"^Shade duration is infinite$", re.IGNORECASE)
+
+
 def shade_inputs(build: Any) -> tuple[float, float, str]:
-    """(Shade seconds, a Shade's part of the Ambush, how) from the build's tree / item lines."""
+    """(Shade seconds, a Shade's part of the Ambush, how) from the build's tree / item lines (math.inf with
+    SHADE_INFINITE)."""
     from builder.search import models
 
     try:
-        inputs = models.read_inputs(build.call("sourceLines")["lines"])
+        lines = build.call("sourceLines")["lines"]
+        inputs = models.read_inputs(lines)
     except Exception:  # noqa: BLE001 (a build without the bridge call: the defaults)
         return SHADE_SECONDS, SHADE_DAMAGE, ""
     duration, damage = inputs.total("ShadeDuration"), inputs.total("ShadeDamage")
-    seconds = SHADE_SECONDS * max(0.0, 1 + duration / 100)
+    infinite = any(SHADE_INFINITE.match(str(e.get("text") or "").strip()) for e in lines or [])
+    seconds = math.inf if infinite else SHADE_SECONDS * max(0.0, 1 + duration / 100)
     part = SHADE_DAMAGE * max(0.0, 1 + damage / 100)
-    how = ", ".join(s for s in ((f"Shade duration {duration:+g}%: {seconds:.2f} s" if duration else ""),
+    how = ", ".join(s for s in (("Shade duration infinite (Sorrowshroud): the Shade Limit binds" if infinite else
+                                 f"Shade duration {duration:+g}%: {seconds:.2f} s" if duration else ""),
                                 (f"damage with Shades {damage:+g}%: each Shade x{part:.3f}" if damage else "")) if s)
     return seconds, part, how
 
