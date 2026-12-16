@@ -762,6 +762,11 @@ def cap_line(scale: float, name: str, tshare: float = 1.0) -> dict:
 # main's share it: UNVERIFIED small OVERCOUNT where the press is their best source); the Commands' Mana (item_presses) is
 # in the total but their minions' entries aren't held. POE2_PRESS_MANA_FIT=0: before.
 PRESS_MANA_FIT = os.environ.get("POE2_PRESS_MANA_FIT", "1") != "0"
+# (ROLES3, AUDIT98 A67-359, a residual OVERCOUNT) the hold's fit read the income BEFORE the Mind over Matter drain, with
+# the main's own hit income in it (gone once the main gets 0), over every pressed spend though the Commands' item presses
+# aren't held: now Assumptions.press_fit after the drain, without the main's hits, the unheld spend paid first.
+# POE2_PRESS_FIT_AFTER_DRAIN=0: before.
+PRESS_FIT_AFTER_DRAIN = os.environ.get("POE2_PRESS_FIT_AFTER_DRAIN", "1") != "0"
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 # (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
 # held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
@@ -23096,20 +23101,8 @@ class Assumptions:
             pressed_mana, pressed_how = (Assumptions.press_mana(self, main, found, fed_groups) if pool == "Mana"
                                          else (0.0, ""))  # (stand-in selfs)
             if pressed_mana > 0:
-                gross = sum(got.values()) + extra  # (the income before the presses' fixed spend)
-                if pool == "Mana" and PRESS_MANA_FIT and gross < pressed_mana:  # (ROLES2: PRESS_MANA_FIT's note)
-                    fit = max(gross, 0.0) / pressed_mana
-                    held = {}
-                    for name, spend in getattr(self.build, "press_mana_rows", None) or ():
-                        if spend > 0:
-                            held[name] = fit
-                    try:
-                        self.build.press_mana_fit = held
-                    except AttributeError:
-                        pass
-                    if held:
-                        how += (f", the presses asking {pressed_mana:,.1f}/s of a {gross:,.1f}/s income: each held to "
-                                f"x{fit:.3f} of its uses ({', '.join(sorted(held))}; their Full DPS entries)")
+                if not PRESS_FIT_AFTER_DRAIN:
+                    how += Assumptions.press_fit(self, sum(got.values()) + extra, pressed_mana)  # (ROLES2: before A67-359)
                 extra -= pressed_mana
                 how += f", less {pressed_mana:,.1f} for presses PoB doesn't charge ({pressed_how})"
             # (R10 MODEL13: recovery.mom_mana_drain's note, an OVERCOUNT before) the boss's hits Mind over Matter takes
@@ -23232,6 +23225,12 @@ class Assumptions:
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             # (MODEL25: a pool with no income of its own begins `how` at a ", less ..." part: POE2T26057's
             # "income (, less 2,487.7/s ...")
+            if pool == "Mana" and pressed_mana > 0 and PRESS_FIT_AFTER_DRAIN:
+                # (ROLES3, AUDIT98 A67-359) the income the presses share: after the Mind over Matter drain (above),
+                # without the main's own hit income (the main gets 0 once they outrun it: its hits are gone)
+                main_hit = (sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])
+                            + models.main_hit_income(got, main_made))
+                how += Assumptions.press_fit(self, sum(got.values()) + extra + pressed_mana, pressed_mana, main_hit)
             how = how[2:] if how.startswith(", ") else how
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
@@ -23483,6 +23482,40 @@ class Assumptions:
             row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
                              "the 10% sustain floor stays a feasibility check)")
         return [cap_line(scale, main.name, tshare)], [row]
+
+    def press_fit(self, gross: float, pressed: float, main_hit: float = 0.0) -> str:
+        """(ROLES2: PRESS_MANA_FIT; ROLES3, A67-359: PRESS_FIT_AFTER_DRAIN) When the side presses ask more Mana a second
+        (`pressed`) than the income they share (`gross`), each press_mana_rows row is held to what is left for it:
+        build.press_mana_fit {row: fit}. With the switch: the main's own hit income `main_hit` is taken off first (the
+        main gets 0 there, so its hits make none), and the spend no hold reaches (the Commands' item presses: pressed
+        less the rows' own) is paid first, so fit = (gross - main_hit - unheld) / the rows' spend. Returns the `how` words."""
+        if not PRESS_MANA_FIT:
+            return ""
+        rows = [(n, s) for n, s in getattr(self.build, "press_mana_rows", None) or () if s > 0]
+        own = sum(s for _, s in rows)
+        if PRESS_FIT_AFTER_DRAIN:
+            unheld = max(pressed - own, 0.0)
+            left = gross - max(main_hit, 0.0)
+            if not rows or left >= pressed:
+                return ""
+            fit = min(max(left - unheld, 0.0) / own, 1.0)
+            words = (f"{left:,.1f}/s income left for them (after the Mind over Matter drain"
+                     + (f", less the main's own hit income {main_hit:,.1f}/s: it gets 0 here" if main_hit > 0 else "")
+                     + (f"; {unheld:,.1f}/s of presses no hold reaches paid first" if unheld > 0 else "") + ")")
+        else:
+            if not rows or gross >= pressed:
+                return ""
+            fit = max(gross, 0.0) / pressed
+            words = f"a {gross:,.1f}/s income"
+        held = {name: fit for name, _ in rows}
+        try:
+            self.build.press_mana_fit = held
+        except AttributeError:
+            pass
+        return (f", the presses asking {pressed:,.1f}/s of {words}: each held to x{fit:.3f} of its uses "
+                f"({', '.join(sorted(held))}; their Full DPS entries only: their press time, curses, buffs, children, "
+                f"Energy and charges still read the full rate, a possible OVERCOUNT (UNVERIFIED size); a same-named "
+                f"entry of an unpressed group is held too, A67-359's NIT)")
 
     @staticmethod
     def held_cost_cut(mods, main, charged: bool = False) -> float:

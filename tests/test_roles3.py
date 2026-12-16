@@ -59,3 +59,27 @@ def test_main_time_share_takes_t_once():
 def test_readers_switch_off(monkeypatch):
     monkeypatch.setattr(a, "MANA_CAP_READERS", False)
     assert "time" not in a.cap_line(0.4, "Ice Strike", 0.7)
+
+
+# ---- A67-359 (AUDIT98, residual OVER on 23437f420): the press hold's fit
+def _fit_self(rows):
+    return SimpleNamespace(build=SimpleNamespace(press_mana_rows=rows, press_mana_fit={}))
+
+
+def test_press_fit_takes_the_main_hits_and_unheld_spend_off_first():
+    me = _fit_self([("Glacial Cascade", 30.0)])
+    # income after the drain 25 (5 of it the main's own hits), presses 36 of which 6 are a Command's (unheld)
+    words = a.Assumptions.press_fit(me, 25.0, 36.0, 5.0)
+    assert abs(me.build.press_mana_fit["Glacial Cascade"] - (25 - 5 - 6) / 30) < 1e-9 and "Mind over Matter" in words
+
+
+def test_press_fit_none_when_the_income_pays():
+    me = _fit_self([("Glacial Cascade", 20.0)])
+    assert a.Assumptions.press_fit(me, 25.0, 20.0, 3.0) == "" and me.build.press_mana_fit == {}
+
+
+def test_press_fit_switch_off_reads_as_before(monkeypatch):
+    monkeypatch.setattr(a, "PRESS_FIT_AFTER_DRAIN", False)
+    me = _fit_self([("Glacial Cascade", 30.0)])
+    a.Assumptions.press_fit(me, 25.0, 36.0, 5.0)
+    assert abs(me.build.press_mana_fit["Glacial Cascade"] - 25 / 36) < 1e-9
