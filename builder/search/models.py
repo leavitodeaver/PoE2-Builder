@@ -33825,7 +33825,9 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
             "confidence": "MEDIUM" if alone and not unique else "LOW" if cooldown > 0 else "MEDIUM" if embodied > 0 else "theory",
             "entry": "ancestral-boost"}]
     every_second = strikes and "Shapeshift" in main_types  # (MECHB45: the unique's Strike line)
-    if (embodied > 0 or every_second) and "Strike" in main_types and main.attack and main.melee:
+    from builder.search.context import has_strike_type  # (FIXUP2; a lazy import: context imports search modules)
+
+    if (embodied > 0 or every_second) and has_strike_type(main_types) and main.attack and main.melee:  # (FIXUP2: MeleeSingleTarget)
         # (MECHB29) a boosted Strike targets 2 more enemies (nothing on one boss); its "Ancestrally Boosted Attacks deal
         # N% increased Damage" lines count at the boosted share (PoB counts no boost for a Strike); (MECHB45) and, as
         # boosted Attacks count as Empowered, its "Empowered Attacks deal N% increased Damage" lines on the share above

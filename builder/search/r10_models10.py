@@ -1301,10 +1301,13 @@ def boosted_share(lines: Iterable[str], main_name: str | None, main_types: Itera
     """(b, how): the share of the main skill's uses that are Boosted (the comment above). `uses` the main's uses a
     second (PoB Speed), `flask_uses` the Life Flask's uses a second, `ancestral_ratio` PoB's Ancestral Boost uptime (0-1),
     `runic` the main's Runic share, `strike` whether the main is a Strike (PoB's gem tag "strike", as
-    preview.master_at_arms reads it: PoB 0.23.1 has no Strike skill type; None: a "Strike" type in `main_types`)."""
+    preview.master_at_arms reads it; None: the Strike type in `main_types`, under PoB's name MeleeSingleTarget or the
+    game's Strike: context.STRIKE_TYPES, FIXUP2)."""
+    from builder.search.context import has_strike_type
+
     lines = [(t or "").strip() for t in lines if t]
     types = set(main_types or ())
-    strike = ("Strike" in types) if strike is None else bool(strike)
+    strike = has_strike_type(types) if strike is None else bool(strike)  # (FIXUP2: the Strike type is PoB's MeleeSingleTarget)
     u = max(_num(uses), 0.0)
     parts, shares, unread = [], [], []
     for t in lines:
@@ -1357,7 +1360,7 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
     six: Ancestral Call and PoB's BoostedAttackUptimeRatio too; before, MODEL13 read three), and Kalguur's Runic share.
     `attack`: whether the main is an Attack (None: its skill types); a Strike is an Attack with PoB's gem tag "strike"."""
     from builder.search import conditions, passive_models
-    from builder.search.context import skill_types_of
+    from builder.search.context import is_strike, skill_types_of
 
     if not main_name:
         return 0.0, "no main skill: 0"
@@ -1371,12 +1374,10 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
             flask = passive_models.flask_uses(build).get("Life", (0.0, "no Life Flask equipped"))
         except Exception as error:  # (a stand-in build without flasks)
             flask = (0.0, f"the Life Flask's uses not read ({type(error).__name__})")
-    tags = ((getattr(build.ctx, "gems", None) or {}).get(main_name) or {}).get("tags") or []
-    tags = tags if isinstance(tags, list) else list(tags)
     ratio = max(min(max(_num(seen.get(k)), 0.0), 100.0) for k in conditions.BOOSTED_FIELDS) / 100
     return boosted_share(lines, main_name, types, _num(seen.get("Speed")), _num(flask[0]), ratio,
                          _num((getattr(build, "kalguur_boosted", None) or {}).get(main_name)), flask[1],
-                         strike=attack and "strike" in {str(t).lower() for t in tags},
+                         strike=attack and is_strike(build.ctx, main_name),  # (FIXUP2: tag or type, granted Strikes too)
                          supports=boost_support_shares(build, main_name, _num(seen.get("Speed"))) + (
                              # (ITEMS15: Feasting Blade played ON, its Blood Harvest share, a round behind; Strikes only:
                              # assumptions.feasting_blade sets it 0 for any other main)

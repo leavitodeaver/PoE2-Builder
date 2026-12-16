@@ -549,6 +549,37 @@ def skill_types_of(ctx, name: str | None) -> list[str]:
     return list(gem.get("skillTypes") or [])
 
 
+# (FIXUP2 row 1, PARSE5's find, an UNDERCOUNT) The game's own Strike skill type (game 27404403 ActiveSkillType row 17
+# "Strike"; KeywordPopups 75: "A Strike is a [Melee] attack that directly hits with weapons or body parts. [Slam]
+# attacks do not count as Strikes") is PoB's MeleeSingleTarget: the 1.0 overlay's Global.lua gives both names one value
+# (Strike = 21, SkillTypeAlias Strike -> MeleeSingleTarget) and the bridge names a value by PoB's name (skillTypeList),
+# so a skill's types say "MeleeSingleTarget" and NEVER "Strike" (checked: every skillTypes of the tool's gems.json,
+# 1.0 data f8cdfed8; Ice Strike POE2T29733). Readers that tested "Strike" never fired for any Strike. Both names count.
+# (checked: the 1.0 overlay's 70 player skills with SkillType.Strike are all MeleeSingleTarget-named in gems.json, no
+# Slam among them; every active gem's "strike" GemTag matches the type both in 1.0 and in PoB 0.5's own data except
+# gems whose Strike is a granted skill (Nightmare -> Shade Whip); supports carry the tag as "supports Strikes")
+STRIKE_TYPES = frozenset({"Strike", "MeleeSingleTarget"})
+
+
+def has_strike_type(types) -> bool:
+    """Whether a skill-type list holds the game's Strike type under either name (STRIKE_TYPES)."""
+    return bool(STRIKE_TYPES & set(types or ()))
+
+
+def is_strike(ctx, name: str | None) -> bool:
+    """(FIXUP2) Whether skill `name` is a Strike: its types hold the Strike type (STRIKE_TYPES) or its gem carries the
+    game's "strike" GemTag (GemTags row 32). Read from ctx.gems, then ctx.any_gems, as skill_types_of: a Strike a form,
+    an item or a weapon grants (Maul, Rend, Shred, Stormhunt, Tasalio's Charge, Infernal Step, Crushing Fear) is not in
+    ctx.gems, so a reader of ctx.gems' tags alone missed it."""
+    if not name:
+        return False
+    if has_strike_type(skill_types_of(ctx, name)):
+        return True
+    gem = (getattr(ctx, "gems", None) or {}).get(name) or (getattr(ctx, "any_gems", None) or {}).get(name) or {}
+    tags = gem.get("tags") or []
+    return "strike" in {str(t).lower() for t in (tags if isinstance(tags, (list, tuple, set)) else list(tags))}
+
+
 class Context:
     def __init__(self, payload: dict) -> None:
         self.payload = payload
