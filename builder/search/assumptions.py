@@ -12604,8 +12604,9 @@ class Assumptions:
                                                 both=mechr1.both_entries(mr4bp_st))
             mr4bp_others = mr4bp_buried.blade_supply(build, main, stats, only={mr4bp_buried.EARTHREND, mr4bp_buried.RAIN},
                                                      reach=mr4bp_buried.EXPLODE_REACH).rate  # (MECHR4: others' Blades)
-            build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"], mr4bp_others),
-                                main.name)
+            mr7bp_limit = 10 + r10_models10.blade_limit_bonus(r10_models10.build_lines(build))  # (MECHR7: plunge.py's)
+            build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"], mr4bp_others,
+                                                     mr7bp_limit), main.name)
             build.sand_spent = (mr4bp_u * (mr4bp_shares["sand"] + mr4bp_shares["both"]), main.name)  # (MECHR5 row 2)
         if main is not None and rules10.on():
             # (MECHR5 row 2, mechr1.SIDE_STANCE_DISKS' note: the Sand Stance entries left for an Eroding Sands skill

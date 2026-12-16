@@ -1143,8 +1143,8 @@ def test_sandblast_and_blade_plunge_disks_feed_eroding_sands():
     assert mechr1.sandblast_disks(0.05)[0] == pytest.approx(0.5 / 0.15)
     assert mechr1.sandblast_disks(1.0)[0] == pytest.approx(1 / 0.15)
     assert mechr1.sandblast_disks(0.0)[0] == 0.0
-    # Blade Plunge: 3 disks (one a Buried Blade) a use from Sand Stance
-    assert mechr1.plunge_disks(2.0, 0.25)[0] == pytest.approx(1.5)
+    # Blade Plunge: a disk a Buried Blade from Sand Stance, hitting while held (MECHR7: see the test below)
+    assert mechr1.plunge_disks(2.0, 0.25)[0] == pytest.approx(0.25 * 20 / 3)
     line = conditions.BREAK_STATS[mechr1.ERODING_STAT].format("100")
     got = conditions._armour_break_source(line, {"Speed": 1.0, "_sand_disks": mechr1.sandblast_disks(0.05)})
     assert got[0] == pytest.approx(100 * 0.5 / 0.15)
@@ -1272,7 +1272,8 @@ def test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained()
 
 
 def test_blade_plunge_disks_count_the_other_makers_blades():
-    assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (6.0 + 4.0))
+    # (MECHR7: hits while held: the aimed Blade's 20 / 3 hits/s, the others' 5 hits each)
+    assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (20 / 3 + 4.0 * 5))
     assert mechr1.plunge_disks(2.0, 0.0, 4.0)[0] == 0.0
 
 
@@ -1293,3 +1294,37 @@ def test_parried_more_is_added_only_where_no_pob_skill_applies_the_debuff():
     # no share, no main: nothing
     assert models.parried_without_pob_skill(models.ParryPlan(0.0, 0.0, "x"), [main], main) == ([], [])
     assert models.parried_without_pob_skill(plan, [main], None) == ([], [])
+
+
+def test_sitting_sand_disks_hit_while_held_and_moving_disks_get_an_every_hit_row():
+    """(MECHR7, the manager 16 Dec 13:12 row 1; an UNDERCOUNT before) Blade Plunge's disks don't move and hit every 0.15 s
+    while the channel is held (its 150 ms disk = its 150 ms hit interval, the text "for as long as you hold the Skill").
+    2 plunges/s, Limit 10: plunge.best_channel takes 3 plunges (0.5 s each); Blades from plunges 1 / 2 / 3 are held
+    1.0 / 0.5 / 0 s: 6 / 3 / 1 hits (at least one); 3 Blades each: 30 hits a channel, 20 a second; the aimed Blade's
+    (1 of 3) on the boss: 6.67 hits/s x the Sand share. The other makers' Blades: held half the 1.5 s channel, 5 hits."""
+    rate, most, how = mechr1.plunge_disks(2.0, 1.0)
+    assert rate == pytest.approx(20 / 3) and most == 7.0 and "6/3/1 hits" in how and "all 3: 20.00 hits/s" in how
+    assert mechr1.plunge_disks(2.0, 0.5, 1.0)[0] == pytest.approx(0.5 * (20 / 3 + 1.0 * 5))
+    # no Sand Stance use / no plunges: no disks
+    assert mechr1.plunge_disks(2.0, 0.0)[0] == 0.0 and mechr1.plunge_disks(0.0, 1.0)[0] == 0.0
+    # a bigger Limit lets the channel run longer: more hits a plunge
+    assert mechr1.plunge_disks(2.0, 1.0, 0.0, 20)[0] > rate
+    # Eroding Sands reads hits a second
+    line = conditions_mod().BREAK_STATS[mechr1.ERODING_STAT].format("100")
+    got = conditions_mod()._armour_break_source(line, {"Speed": 1.0, "_sand_disks": (rate, most, how)})
+    assert got[0] == pytest.approx(100 * rate) and "disk hits/s on the boss" in got[3]
+    # a moving disk's most hits: a hit at 0, 150, 300 ... ms before it ends (Perforate's 0.4 s mini disk: at most 3)
+    assert mechr1.disk_max_hits(0.4) == 3 and mechr1.disk_max_hits(1.2) == 8 and mechr1.disk_max_hits(1.4) == 10
+    assert mechr1.variant_disks("Perforate", 2.0, {"sand": 0.5})[1] == 3
+    # the every-hit row now covers Perforate's and Sword Slash's added disks too (the headline stays one hit)
+    sets = [{"label": "Strikes", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Drill", "TotalDPS": 120.0, "Speed": 1.0},
+            {"label": "Sand Disks", "TotalDPS": 10.0, "Speed": 1.0}]
+    mods, notes = mechr1.stance_variant_model("Perforate", "Strikes", sets, {"plain": 0.0, "sand": 1.0})
+    assert mods[0]["value"] == pytest.approx(30.0)  # (the headline: Drill 120 + one disk hit 10, against 100)
+    assert "row, every disk's hits landing: x1.500" in notes[0]["basis"]  # (120 + 3 x 10)
+
+
+def conditions_mod():
+    from builder.search import conditions
+
+    return conditions

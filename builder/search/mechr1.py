@@ -815,7 +815,16 @@ ADD_EVERY = {m: {"Blood-Enhanced": 0.62, "Sand-Enhanced": 0.333} for m in ("Cycl
 # every sand_disk_hit_frequency_ms 150 (the Sand-Enhanced set's constantStats): up to 8 hits on a target it stays on.
 # The headline reads ONE hit a disk (PoB's set is one hit): how long a disk flying out stays on the boss is UNVERIFIED
 # (no travel speed in the data); a row gives the 8-hit reading. Recheck: r10/recheck/MECHR3.md.
-DISK_HITS_MAX = {"Sand-Enhanced": 1200 // 150}
+# (MECHR7, the manager 16 Dec 13:12 row 1; RESEARCH117 A7) the row for EVERY moving disk a stance / Frenzy use adds, by
+# main skill: the most hits a disk can land = its hits at 0, 150, 300 ... ms before it ends = ceil(duration / 150)
+# (a hit at 0 ms counted here, UNVERIFIED; the headline stays ONE hit a moving disk). 1.0 GrantedEffectStatSets
+# (game 27404403; MECHR6's scan, poe2db agrees on the 150 ms): MeleeReadiedSlashSandPlayer (Sword Slash's "Sand Disk")
+# 1400 ms -> 10; PerforateFinalStrikeMiniSandPlayer (Perforate's "Sand Disks") 400 ms -> 3; ChannelledSandScourSandSlash
+# (Sand Scour's "Sand Disks") 1400 ms -> 10; Cyclone / Arctic Cyclone's Sand-Enhanced 1200 ms -> 8. None of these sets
+# carries sand_disks_do_not_move (they fly), so no headline above 1 without a travel speed the data doesn't give.
+DISK_MAX_HITS = {"Sword Slash": {"Sand Disk": 10}, "Perforate": {"Sand Disks": 3}, "Sand Scour": {"Sand Disks": 10},
+                 "Cyclone": {"Sand-Enhanced": 8}, "Arctic Cyclone": {"Sand-Enhanced": 8}}
+DISK_HITS_MAX = {"Sand-Enhanced": 1200 // 150}  # (MECHR3's name, kept for its readers: Cyclone's row)
 
 
 def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
@@ -920,7 +929,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         t = rows[use][2]
         weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
         hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
-        extra_n = {a: DISK_HITS_MAX.get(a, 1) - 1 for a in adds if a in every}  # (A67-371)
+        extra_n = {a: DISK_MAX_HITS.get(main or "", {}).get(a, 1) - 1 for a in adds}  # (A67-371; MECHR7: every disk)
         hit_max += weight * (h + sum(n * k[a] * rows[a][0] for a, n in extra_n.items()))
         ail_max += weight * (a_ + sum(n * k[a] * rows[a][1] for a, n in extra_n.items()))
         parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {x}" for x in adds)
@@ -958,9 +967,10 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                   + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
                   f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
                   "from the skill's text (STANCE_VARIANTS)"
-                  + (f". A sand disk read as ONE hit on the boss (it hits every 0.15 s for 1.2 s: up to 8 while it stays "
-                     f"on a target; how long a flying disk stays on the boss is UNVERIFIED); row, every disk's 8 hits "
-                     f"landing: x{(hit_max + ail_max) / seconds / s_total:.3f} total"
+                  + (f". A sand disk read as ONE hit on the boss (it hits every 0.15 s for its duration: up to "
+                     f"{max(DISK_MAX_HITS.get(main or '', {}).values(), default=1)} while it stays on a target; how long "
+                     f"a flying disk stays on the boss is UNVERIFIED, no travel speed in the data); row, every disk's "
+                     f"hits landing: x{(hit_max + ail_max) / seconds / s_total:.3f} total"
                      if hit_max > hit + 1e-9 and seconds > 0 and s_total > 0 else "")),
         "play": ((f"Restart the {main} channel every {CHANNEL_WINDOW.get(main or '', 0):g} s to spend each stance "
                   "entry / coat on a fresh window; " if by_time else "")
@@ -1327,13 +1337,21 @@ WINDOW_DISK_S = {"Cyclone": (0.333, 1.2), "Arctic Cyclone": (0.333, 1.2)}  # (a 
 DISK_HIT_S = 0.15
 
 
+def disk_max_hits(seconds: float) -> float:
+    """(MECHR7) The most hits one disk of `seconds` duration can land: at 0, 150, 300 ... ms before it ends (a 0 ms hit
+    counted, UNVERIFIED): ceil(seconds / 0.15) (Perforate's 0.4 s mini disk: 3; a 1.4 s disk: 10; 1.2 s: 8)."""
+    import math
+
+    return float(math.ceil(max(float(seconds or 0.0), 0.0) / DISK_HIT_S - 1e-9))
+
+
 def frenzy_disks(name: str, uses: float, frenzy: float, how: str = "") -> tuple[float, float, str]:
     """(disks a second, a disk's max hits, how) of Sand Scour / Gladiator's Prowess: 3 a use with a Frenzy Charge."""
     per, secs = FRENZY_DISKS.get(name, (0.0, 0.0))
     used = min(max(float(uses or 0.0), 0.0), max(float(frenzy or 0.0), 0.0))
     if per <= 0:
         return 0.0, 0.0, ""
-    return per * used, secs / DISK_HIT_S, (f"{name}: {per:g} disks a use that Consumes a Frenzy Charge x "
+    return per * used, disk_max_hits(secs), (f"{name}: {per:g} disks a use that Consumes a Frenzy Charge x "
                                            f"{used:.3f}/s (its {float(uses or 0):.2f} uses/s, Frenzy reaching it "
                                            f"{float(frenzy or 0):.3f}/s{': ' + how if how else ''})")
 
@@ -1344,19 +1362,19 @@ def variant_disks(main_name: str | None, uses: float, shares: dict[str, float], 
     sand = max(float((shares or {}).get("sand", 0.0)), 0.0) + max(float((shares or {}).get("both", 0.0)), 0.0)
     if main_name in WINDOW_DISK_S and by_time:
         every, secs = WINDOW_DISK_S[main_name]
-        return sand / every, secs / DISK_HIT_S, (f"{main_name}: a disk every {every:g} s for {sand:.0%} of the "
+        return sand / every, disk_max_hits(secs), (f"{main_name}: a disk every {every:g} s for {sand:.0%} of the "
                                                  f"channel (Sand-Enhanced)")
     if main_name in VARIANT_DISKS:
         per, secs = VARIANT_DISKS[main_name]
         rate = per * sand * max(float(uses or 0.0), 0.0)
-        return rate, secs / DISK_HIT_S, (f"{main_name}: {per:g} disk a use from Sand Stance x {sand:.0%} of its "
+        return rate, disk_max_hits(secs), (f"{main_name}: {per:g} disk a use from Sand Stance x {sand:.0%} of its "
                                          f"{float(uses or 0):.2f} uses/s")
     return 0.0, 0.0, ""
 
 
 def eroding_break(text: str, stats: dict) -> tuple[float, float, float, str] | None:
-    """conditions._armour_break_source's reading of ERODING_LINE: Armour a disk hit x stats['_sand_disks'] (disks a
-    second, max hits, how) at one hit a disk; None for any other line."""
+    """conditions._armour_break_source's reading of ERODING_LINE: Armour a disk hit x stats['_sand_disks'] (disk hits a
+    second on the boss, a disk's max hits, how); None for any other line."""
     m = ERODING_RE.search(text or "")
     if not m:
         return None
@@ -1365,8 +1383,11 @@ def eroding_break(text: str, stats: dict) -> tuple[float, float, float, str] | N
     if float(disks or 0.0) <= 0:
         return 0.0, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit: the supported skill makes no Sand Disks here "
                                f"({how or 'no Frenzy Charge reaching Sand Scour / Prowess, no use from Sand Stance'}): 0")
-    return per * disks, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit x {disks:.2f} disks/s ({how}), one hit a disk "
-                                   f"on the boss (LOW: up to {most:.0f} if it stays on the boss, UNVERIFIED)")
+    # (MECHR7) the first number is Sand Disk HITS a second on the boss: one a moving disk (the cautious headline), a
+    # sitting disk's own hits (Sandblast, Blade Plunge: their readers count them)
+    return per * disks, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit x {disks:.2f} disk hits/s on the boss ({how}); "
+                                   f"a moving disk read as one hit (LOW: up to {most:.0f} if it stays on the boss, "
+                                   f"UNVERIFIED)")
 
 
 # --- The dual-sword Parry's retaliation sweep (MECHR4, the manager 16 Dec 10:51; an UNDERCOUNT before) ----------------
@@ -1445,6 +1466,17 @@ def sword_slash_row_hit(row: dict, gems: list[dict]) -> tuple[float, float, str]
 #   a hit every 0.15 s): a disk at each of its own Buried Blades (buried.PLUNGE_BLADES, 3 a plunge) on a use from Sand
 #   Stance, ONE hit a disk on the boss (LOW, as the others; while held a disk at the boss hits every 0.15 s: named), the
 #   other makers' Blades not counted (an UNDERCOUNT, named).
+#   (MECHR7, the manager 16 Dec 13:12 row 1; an UNDERCOUNT before, and an OVERCOUNT of 3 disks a plunge all on the boss)
+#   Its disks DON'T MOVE and hit while the Skill is HELD: the set's base_skill_effect_duration is 150 ms, the same as its
+#   sand_disk_hit_frequency_ms 150 (poe2db Blade_Plunge's Sand Disks tab, 16 Dec: "Disks Hit every 0.15 seconds", "Disk
+#   duration is 0.15 seconds", "sand disks do not move"), while its text says the disks damage "for as long as you hold
+#   the Skill" (the Blood Ground set's own 4000 ms equals base_maximum_channel_time_ms). So a disk is kept (or re-made)
+#   every 0.15 s while the channel goes on (READING, MEDIUM: "re-made" vs "refreshed" give the same hits; no data says
+#   which). Hits = the time each Blade's disk is held / 0.15 s, in the channel plunge.best_channel picks (n plunges, each
+#   an attack time; Blades up to the Limit): a Blade from plunge k is held (n - k) attack times, so max(1, floor((n - k)
+#   x attack time / 0.15)) hits (no 0 ms hit: cautious; the row adds it). On the boss: the aimed fissure's Blade only
+#   (plunge.AIMED_SHARE, 1 of 3, as the explosions' headline; was all 3); the row: all 3. The other makers' Blades near
+#   the boss: made through the channel, held half of it on average: max(1, floor(n x attack time / 2 / 0.15)) hits.
 SANDBLAST = "Sandblast"
 SANDBLAST_SECONDS = 10.0
 BLADE_PLUNGE = "Blade Plunge"
@@ -1459,17 +1491,38 @@ def sandblast_disks(uses: float) -> tuple[float, float, str]:
                                   f"0.15 s on the boss you stand at (LOW)")
 
 
-def plunge_disks(uses: float, sand: float, others: float = 0.0) -> tuple[float, float, str]:
-    """(disks a second, max hits, how) of Blade Plunge's Sand Stance uses (`sand` their share of its uses); `others`
-    (MECHR4, the manager 11:09) the other makers' Buried Blades a second near the boss (buried.blade_supply: Earthrend,
-    Rain of Steel; each lives until the next release, R101-52), each with a disk on a Sand Stance plunge."""
+def plunge_disks(uses: float, sand: float, others: float = 0.0, limit: int = 10) -> tuple[float, float, str]:
+    """(Sand Disk hits a second on the boss, a disk's max hits, how) of Blade Plunge's Sand Stance uses (`sand` their
+    share of its uses; `uses` its plunge attacks a second); `others` (MECHR4, the manager 11:09) the other makers' Buried
+    Blades a second near the boss (buried.blade_supply: Earthrend, Rain of Steel; each lives until the next release,
+    R101-52), each with a disk on a Sand Stance plunge; `limit` the Buried Blade Limit. (MECHR7) Each disk hits every
+    0.15 s while the channel is held (see above)."""
+    import math
+
+    from builder.preview import plunge as plunge_preview
+
     s = min(max(float(sand or 0.0), 0.0), 1.0)
-    own = PLUNGE_DISKS * max(float(uses or 0.0), 0.0)
+    u = max(float(uses or 0.0), 0.0)
     more = max(float(others or 0.0), 0.0)
-    rate = s * (own + more)
-    return rate, 1.0, (f"Blade Plunge: a disk at each Buried Blade on a use from Sand Stance ({s:.0%} of its "
-                       f"{float(uses or 0):.2f} uses/s): its own {PLUNGE_DISKS:g} a use + the other makers' "
-                       f"{more:.2f} Blades/s near the boss (one hit a disk, LOW)")
+    n, _ = plunge_preview.best_channel(u, int(limit))
+    if s <= 0 or u <= 0 or n <= 0:
+        return 0.0, 1.0, (f"Blade Plunge: no use from Sand Stance ({s:.0%} of its {u:.2f} uses/s): no disks")
+    t = 1.0 / u
+    fis = plunge_preview.FISSURES
+    made = [min(fis, max(0, int(limit) - fis * (k - 1))) for k in range(1, n + 1)]
+    held = [max(1, math.floor((n - k) * t / DISK_HIT_S + 1e-9)) for k in range(1, n + 1)]
+    own_every = sum(m * h for m, h in zip(made, held)) / n * u  # (every Blade's disk on the boss: the row)
+    own = own_every * plunge_preview.AIMED_SHARE
+    other_hits = max(1, math.floor(n * t / 2 / DISK_HIT_S + 1e-9))
+    rate = s * (own + more * other_hits)
+    most = math.floor((n - 1) * t / DISK_HIT_S + 1e-9) + 1
+    row = s * (own_every + more * other_hits)
+    return rate, float(most), (
+        f"Blade Plunge: a disk at each Buried Blade on a use from Sand Stance ({s:.0%} of its {u:.2f} plunges/s), "
+        f"hitting every 0.15 s while held (disks don't move): a channel of {n} plunge(s) ({t:.2f} s each), "
+        f"{'/'.join(str(h) for h in held)} hits for plunge 1..{n}'s Blades, the aimed Blade's disk on the boss (1 of "
+        f"{fis}; row, all {fis}: {row:.2f} hits/s) + the other makers' {more:.2f} Blades/s near the boss, "
+        f"{other_hits} hits each (held half the channel on average); MEDIUM-LOW")
 
 
 # --- A Sand Stance skill with Eroding Sands BESIDE the main (MECHR5, the manager 16 Dec 11:17 row 2; an UNDERCOUNT
@@ -1503,7 +1556,7 @@ def side_stance_disks(name: str, uses: float, left: float, how: str = "") -> tup
         return 0.0, 0.0, ""
     used = min(max(float(uses or 0.0), 0.0), max(float(left or 0.0), 0.0))
     secs = VARIANT_DISKS.get(name, (0.0, DISK_HIT_S))[1]
-    return per * used, (secs / DISK_HIT_S if name in VARIANT_DISKS else 1.0), (
+    return per * used, (disk_max_hits(secs) if name in VARIANT_DISKS else 1.0), (
         f"{name} beside the main: {per:g} disk{'s' if per != 1 else ''} a use from Sand Stance x {used:.3f}/s (its "
         f"{float(uses or 0):.2f} uses/s, the entries left: {how or f'{float(left or 0):.3f}/s'}; play: use it next "
         f"after a Sand Stance entry)")
