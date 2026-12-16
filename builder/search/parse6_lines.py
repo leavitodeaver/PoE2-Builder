@@ -219,10 +219,17 @@ def weeping_zombies(texts: list[str], raises: float, limit: float, duration: flo
     if raises <= 0:  # (A67-369, AUDIT98 404z: no raise, no zombie, even when none would die)
         count, made = 0.0, "no raise rate: no zombie raised, 0 (no flat rate)"
     elif span == _m.inf:
-        # (A67-369 residual, AUDIT99 405c) none killed: as many as the fight's raises make, at most the limit
-        count = min(limit, raises * fight) if fight > 0 else limit
-        made = (f"none killed and none expire: {count:g} stand once raised ({raises:.3f} raises/s over a {fight:.0f} s "
-                f"fight, at most {limit:g}; MEDIUM)" if fight > 0 else
+        # (A67-369 residual, AUDIT99 405c / 405g NIT) none killed: they build up at the raise rate to the limit; the
+        # fight's average count (made = min(limit, raises x fight) raises, each charged once below)
+        made_n = min(limit, raises * fight) if fight > 0 else limit
+        if fight <= 0:
+            count = limit
+        elif raises * fight <= limit:
+            count = raises * fight / 2
+        else:
+            count = limit - limit * limit / (2 * raises * fight)
+        made = (f"none killed and none expire: {count:.2f} on average over a {fight:.0f} s fight ({raises:.3f} "
+                f"raises/s, {made_n:g} raised, at most {limit:g}; MEDIUM)" if fight > 0 else
                 f"none killed and none expire: all {limit:g} stand once raised (no fight length read; MEDIUM)")
     else:
         count = min(limit, raises * span)
@@ -232,8 +239,8 @@ def weeping_zombies(texts: list[str], raises: float, limit: float, duration: flo
     cost, lost = "", 0.0
     if selfhit and raises > 0 and pool > 0 and span == _m.inf and fight > 0:
         # (A67-369) none killed: the `limit` raises that build them up, once a fight, still cost their self damage
-        lost = count / fight * selfhit / 100 * pool
-        cost = (f"; each raise costs {selfhit:g}% of Life + ES as Physical damage ({count:g} raises to build them up over "
+        lost = made_n / fight * selfhit / 100 * pool
+        cost = (f"; each raise costs {selfhit:g}% of Life + ES as Physical damage ({made_n:g} raises to build them up over "
                 f"a {fight:.0f} s fight: {lost:,.0f} a second, taken as a Physical degen in the defences)")
     elif selfhit and raises > 0 and pool > 0 and span != _m.inf:
         needed = min(raises, limit / span)  # (at the limit a raise makes nothing: the player raises only to replace)
