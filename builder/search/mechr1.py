@@ -317,8 +317,16 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
 # Corrupted Blood (KeywordPopups CorruptedBlood): a pool on the boss, up to half its Life, each point removed by Life
 # lost doubling that loss: models.corrupted_blood_extra over the ONE pool (the other sources' cb_inflict beside it, as
 # models.bloodbarrier_10). Inflicted a second: N% x the main skill's damage a use (PoB TotalDPS / Speed) x the player's
-# Ambush multiplier (Darkness etc., stealth.ambush_more without the Shades: whether a Shade's repeat inflicts it is
-# UNVERIFIED, not counted) x the build's Ambushes a second (stealth.ambush_model's cycle). Summed over lines (MEDIUM).
+# Ambush multiplier (Darkness etc., stealth.ambush_more without the Shades) x the build's Ambushes a second
+# (stealth.ambush_model's cycle). Summed over lines (MEDIUM).
+# (MECHR3, RESEARCH115 A5, MEDIUM-HIGH; an UNDERCOUNT before) each Shade's Echo of a Melee Ambush is an Ambushing Hit
+# dealt by you (KeywordPopups 1108 Shade: "Ambushing with a Melee Attack will cause your Shades to Echo that Attack";
+# 1147 Echo: "deals 50% less damage, but is otherwise identical ... part of the same Skill use. Any damage dealt is dealt
+# by you"; 1099: "Any Hit from an Ambushing Attack is an Ambushing Hit"), so it inflicts N% of ITS damage: the Echoes'
+# part of an Ambush, stealth's build.ambush_hit "shade_each" (the Shades alive and in range at an Ambush from the build's
+# own Shade makers, 50% less each, with its Darkness / Ambushing damage), adds to "each". A "with this Weapon" line rides
+# the Echo with the same hand weight (Shades use your active Weapon Set, KW 1108; MEDIUM: "with this weapon" on an
+# Echo is not spelled out).
 AMBUSH_BLOOD = re.compile(r"^Ambushing Hits(?: with this Weapon)? inflict Corrupted Blood (?:on Hit )?equal to "
                           r"(\d+(?:\.\d+)?)% of Damage(?: dealt)?$", re.I)
 AMBUSH_CORRUPTING = re.compile(r"^Ambushing Hits(?: with this Weapon)? are Corrupting$", re.I)
@@ -425,8 +433,10 @@ def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name
     installed = max(float(hit.get("more") or 0.0), 0.0)
     per_use = models.number(stats.get("TotalDPS")) / speed / (1 + installed)
     each = float(hit.get("each") or 1.0)
+    echoes = max(float(hit.get("shade_each") or 0.0), 0.0)  # (MECHR3: the Shades' Echoes, RESEARCH115 A5)
     ambushes = min(rate, speed)
-    inflict = pct / 100 * per_use * each * ambushes
+    inflict = pct / 100 * per_use * (each + echoes) * ambushes
+    no_echo = pct / 100 * per_use * each * ambushes
     boss = bosses.of(stats)
     pool = conditions_mod.boss_pool(boss.name)
     part = bosses.life_share_of_pool(boss.name)
@@ -441,8 +451,11 @@ def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name
         "confidence": "MEDIUM", "entry": AMBUSH_BLOOD_ENTRY, "cb_inflict": inflict,
         "basis": (f"{' + '.join(pct_parts)} = {pct:g}% of an Ambushing use's damage ({per_use:,.0f} a plain use, PoB's "
                   f"TotalDPS / Speed without the installed Ambush more x{1 + installed:.3f}, x {each:.2f}, the Ambush's "
-                  f"Darkness / Ambushing damage, Shades' repeats not counted) at {ambushes:.3f} Ambushes a second ({hit.get('how')}): "
-                  f"{inflict:,.0f} Corrupted Blood a second"
+                  f"Darkness / Ambushing damage"
+                  + (f", + {echoes:.2f} the Shades' Echoes ({float(hit.get('shades') or 0):.3g} Shade(s) in range, 50% "
+                     "less each: Ambushing Hits by you, RESEARCH115 A5)" if echoes > 0 else ", no Shade Echoes")
+                  + f") at {ambushes:.3f} Ambushes a second ({hit.get('how')}): {inflict:,.0f} Corrupted Blood a second"
+                  + (f" (without the Echoes {no_echo:,.0f})" if echoes > 0 else "")
                   + (f" beside the build's other {other_inflict:,.0f} in one pool" if other_inflict > 0 else "")
                   + f"; {how}"),
         "play": "Ambush the boss as the Ambush row says: each Ambush fills its Corrupted Blood pool; without Stealth 0."}]

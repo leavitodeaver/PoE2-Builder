@@ -626,7 +626,11 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                   "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra
                 + side_notes)
     ratio = knife["ratio"] if knife else 1.0
-    kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f}
+    # (MECHR3, RESEARCH115 A5, MEDIUM-HIGH: an UNDERCOUNT before) a Shade's Echo IS an Ambushing Hit: KeywordPopups 1147
+    # Echo "is part of the same Skill use. Any damage dealt is dealt by you", 1099 "Any Hit from an Ambushing Attack is an
+    # Ambushing Hit": "increased Damage with Ambushing Skills" scales the Echoes too (was 1 there; that reading kept as
+    # a row below)
+    kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f, "shade_ambush": amb_f}
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
     try:  # (MECHR1: the main skill's Ambush share, for mechr1.lunaris_ambush ("Ambushing Strikes are Lunaris Boosted"))
         build.ambush_share = (share, f"{sources}: an Ambush every {cycle:.2f} s, {share:.0%} of {name}'s uses")
@@ -635,7 +639,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         own_each = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)[1]
         # (MECHR2, AUDIT97 404p: "more", the average Ambush more this model installs, so a reader of PoB's TotalDPS
         # can take it back out: mechr1.ambush_corrupted_blood)
+        # (MECHR3, RESEARCH115 A5) "shade_each": the Shades' Echoes of one Ambush over a plain use (each Shade in
+        # range 50% less x its Darkness / Ambushing damage), each an Ambushing Hit by you: mechr1's Corrupted Blood
         build.ambush_hit = {"rate": 1 / cycle, "each": own_each, "more": max(more, 0.0), "entries": unbroken_total,
+                            "shade_each": max(each - own_each, 0.0), "shades": shades,
                             "tailwind": tree.get("tailwind", 0), "how": f"{sources}: an Ambush every {cycle:.2f} s"}
     except AttributeError:  # (a stand-in build without attributes)
         pass
@@ -647,11 +654,11 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                       1 + tree["consume"] / 100, **kw)
     survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume, **kw)
     one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume, **kw)
-    # (R10 NEWS4) rows for the tree's lines: without them; Ambushing damage on the Shades' repeats too (UNVERIFIED:
-    # poe2db's Ambushing page calls any Hit of an Ambushing Attack an Ambushing Hit and is silent on a Shade's repeat)
+    # (R10 NEWS4) rows for the tree's lines: without them; (MECHR3) the Ambushing damage NOT on the Shades' Echoes (the
+    # old reading, before RESEARCH115 A5)
     bare_tree, _, _ = ambush_more(1 / cycle, uses, min(DARKNESS_MAX, darkness), shades, ratio,
                                   (1 + grim_more if grim else 1.0), shade_damage=shade_part)
-    shade_amb, _, _ = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, shade_ambush=amb_f, **kw)
+    shade_amb, _, _ = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **{**kw, "shade_ambush": 1.0})
     tree_on = bool(tree["how"])
     whole, _, _ = ambush_more(1 / (1 / unbroken_total + 1 / speed), uses, darkness, shades, ratio, consume, **kw)
     if more <= 0:
@@ -673,7 +680,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                 if knife and ratio != 1.0 else "")
              + (f" ({shade_how})" if shade_how else "")
              + (f", {tree['damage']:+g}% increased Damage with Ambushing Skills beside {inc_how}: x{amb_f:.3f} on "
-                f"your Ambushing hit (not on the Shades' repeats)" if tree["damage"] else "")
+                f"your Ambushing hit and the Shades' Echoes (Ambushing Hits too: RESEARCH115 A5, MEDIUM-HIGH)"
+                if tree["damage"] else "")
              + f", x{each:.2f} in all. Shades are taken to be in range (LOW: no range is published)"
              + (", Duplicity's Shade taken to die to the Hit it takes (327 Life)" if baited > 0 else "")
              + f". Rows: with them {more:+.1%} DPS on average, with none in range {plain:+.1%}"
@@ -683,7 +691,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f", Shades survive their 6 s ({survive}) {survived:+.1%}, one Hit kills one ({one_hit:.3g}) "
                 f"{one_hit_more:+.1%}" if soak_how else "")
              + (f", without the 1.0 tree's Ambush / Darkness lines ({tree['how']}) {bare_tree:+.1%}" if tree_on else "")
-             + (f", the Ambushing damage on the Shades' repeats too {shade_amb:+.1%}" if tree["damage"] and shades
+             + (f", the Ambushing damage on your hit only (not the Echoes) {shade_amb:+.1%}" if tree["damage"] and shades
                 else "")
              + (f". Stealth broken by Hits: {brk['how']}; row: the boss can't find you in Stealth (no entry lost) "
                 f"{whole:+.1%}" if brk["lost"] > 0 else "")

@@ -658,3 +658,56 @@ def test_wind_blades_activated_a_second():
     assert mechr1.wind_blades_activated(0.4, 2.0) == 0.8
     assert abs(mechr1.wind_blades_activated(2.0, 1.0) - 10 / (10 / 2.0 + 2.0)) < 1e-12
     assert mechr1.wind_blades_activated(0.0, 2.0) == 0.0
+
+
+def test_ambush_blood_counts_the_shades_echoes(monkeypatch):
+    """(MECHR3, RESEARCH115 A5) a Shade's Echo of a Melee Ambush is an Ambushing Hit by you: it inflicts N% of its own
+    (50% less) damage, stealth's ambush_hit "shade_each" beside "each"; none without Shades."""
+    from builder import rules10
+    from builder.search import bosses, mechr1
+    from builder.search import conditions as conditions_mod
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(conditions_mod, "boss_pool", lambda name, reading=None: 1_000_000.0)
+    monkeypatch.setattr(bosses, "life_share_of_pool", lambda name=None: 1.0)
+    stats = {"TotalDPS": 10_000.0, "Speed": 2.0, "FullDPS": 10_000.0, "Life": 1000}
+    line = ["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"]
+    hit = {"rate": 0.25, "each": 1.6, "more": 0.0, "how": "t"}
+    _, alone = mechr1.ambush_corrupted_blood(line, stats, hit, "T")
+    _, echoed = mechr1.ambush_corrupted_blood(line, stats, {**hit, "shade_each": 1.6 * 0.5 * 2, "shades": 2}, "T")
+    assert alone[0]["cb_inflict"] == pytest.approx(0.30 * 5000 * 1.6 * 0.25)
+    assert echoed[0]["cb_inflict"] == pytest.approx(0.30 * 5000 * (1.6 + 1.6) * 0.25)
+    assert "Echoes" in echoed[0]["basis"] and "without the Echoes" in echoed[0]["basis"]
+    assert "no Shade Echoes" in alone[0]["basis"]
+
+
+def test_stealth_publishes_the_shades_echo_part_with_ambushing_damage_on_echoes():
+    """(MECHR3, RESEARCH115 A5) ambush_more's Shade part takes the Ambushing damage factor on the Echoes too (the model's
+    kw); shade_each = the whole Ambush minus the player's own hit."""
+    from builder.preview import stealth
+
+    own = stealth.ambush_more(1.0, 2.0, 10, 0, ambush=1.2, shade_ambush=1.2)[1]
+    full = stealth.ambush_more(1.0, 2.0, 10, 2, ambush=1.2, shade_ambush=1.2)[1]
+    dark = 1 + stealth.DARKNESS_MORE * 10
+    assert full - own == pytest.approx(dark * 0.5 * 2 * 1.2)
+
+
+def test_ambush_model_publishes_the_echoes_beside_the_players_hit(monkeypatch):
+    """(MECHR3) stealth.ambush_model's build.ambush_hit: "each" the player's own Ambushing hit, "shade_each" the Shades'
+    Echoes (0 with no Shade maker / a non-Melee main); each + shade_each = the whole Ambush the DPS row installs."""
+    from types import SimpleNamespace
+
+    from builder.preview import duplicity, infiltrator, stealth
+    from tests.test_news1_shadow import _assassin_build
+
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.0, 0.0, "none"))
+    blood = [{"index": 1, "gems": [{"name": "Bloodstalker"}]}]
+    stats = {"Speed": 1.0}
+    melee = _assassin_build(["First Blood"], blood, stats=stats, gems={"Test Strike": {"skillTypes": ["Attack", "Melee"]}})
+    stealth.ambush_model(melee, SimpleNamespace(name="Test Strike"), stats)
+    hit = melee.ambush_hit
+    monkeypatch.setattr(infiltrator, "scapegoat_shades", lambda build, stats: (1 / 3, "Scapegoat's Shades 0.333/s"))
+    stealth.ambush_model(melee, SimpleNamespace(name="Test Strike"), stats)
+    assert melee.ambush_hit["shade_each"] > hit["shade_each"] >= 0 and melee.ambush_hit["shades"] > 0
+    ranged = _assassin_build(["First Blood"], blood, stats=stats, gems={"Test Shot": {"skillTypes": ["Attack"]}})
+    stealth.ambush_model(ranged, SimpleNamespace(name="Test Shot"), stats)
+    assert ranged.ambush_hit["shade_each"] == 0  # (Echoes are of Melee Ambushes only, KW 1108)

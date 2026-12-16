@@ -164,8 +164,13 @@
     item text split over two lines: joined). 100% is worded "are Corrupting" (KeywordPopups Corrupting). Inflicted a
     second = N% x PoB's damage a use (TotalDPS / Speed) x the player's Ambush multiplier (stealth.ambush_more without
     Shades) x the Ambushes a second of stealth.ambush_model's cycle; its gain is the pool's marginal beside the build's
-    other Corrupted Blood (models.corrupted_blood_extra, as bloodbarrier_10). Not counted: the Shades' repeats
-    (UNVERIFIED whether they inflict it). poe2db (16 Dec, MECHR1's fetch of the current pages) agrees and lists more
+    other Corrupted Blood (models.corrupted_blood_extra, as bloodbarrier_10). (MECHR3, RESEARCH115 A5, MEDIUM-HIGH: was
+    "not counted", an UNDERCOUNT) each Shade's Echo of a Melee Ambush is an Ambushing Hit dealt by you (KeywordPopups 1108
+    Shade, 1147 Echo "part of the same Skill use ... dealt by you", 1099 Ambushing) and inflicts N% of its own 50%-less
+    damage: stealth's build.ambush_hit "shade_each" (the Shades alive at an Ambush from the build's own Shade makers)
+    added to "each"; stealth.ambush_model now also gives the Echoes the "increased Damage with Ambushing Skills" factor
+    (its old reading a row). Test: test_mechr1 test_ambush_blood_counts_the_shades_echoes,
+    test_ambush_model_publishes_the_echoes_beside_the_players_hit. poe2db (16 Dec, MECHR1's fetch of the current pages) agrees and lists more
     carriers of the same wording, read by the same pattern: the "of Blood" dagger suffix, the AssassinCoin Malice suffix,
     Viper's Pledge, the Ritual / Bloodletting Dagger bases.
     (MECHR2, the manager's A67-332: parse-3's copy removed in 20576320c, its two improvements adopted) the split pair is
