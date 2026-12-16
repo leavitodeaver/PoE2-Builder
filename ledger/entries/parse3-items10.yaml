@@ -61,3 +61,47 @@
             "scratch/parse3/probe2.py", "scratch/parse3/p29702.log (POE2T29702)"]
   test_in_game: "On a boss, a sword Bleed build's Bleed debuff timer resets on some hits instead of running out."
   status: proposed
+
+- id: parse3-model-bow-rain-arrows
+  title: '"Bow Rain Skills fire N% increased number of Projectiles" (1.0 bow implicit; parse3_lines.bow_rain_model)'
+  kind: pob_gap
+  model: bow_rain
+  match: '^Bow Rain Skills fire (\(\d+-\d+\)|\d+(?:\.\d+)?)% increased number of Projectiles$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 bow implicit BowImplicitRainSkillArrows1 (50). PoB 0.5 parses nothing of it (the 1.0 still-unread sweep,
+    scratch/parse3/still3.tsv). The model gives a Bow Rain main skill (its types hold Bow and Rain) ProjectileCount MORE
+    N, which PoB multiplies its arrow count by (sum(BASE) x More, CalcOffence); a Rain side skill isn't read by this
+    model (an undercount, named). Real PoB (probe POE2T29703, Rain of Arrows): ProjectileCount 39 -> 58.5, back to 39
+    without the line; DPS unchanged there because that build's rains already overlap on the boss (0.55 uses/s x 39 x
+    0.08 >= 1, models.rain_landing_share), so the arrows move DPS only where rains don't cover the fight. The game's
+    rounding of the count UNVERIFIED.
+  sources: ["data/game-27340507/tables/Mods.json (BowImplicitRainSkillArrows1)", "scratch/parse3/probe3.py",
+            "scratch/parse3/p29703.log (POE2T29703)"]
+  test_in_game: "A Rain of Arrows' arrow count on its tooltip rises by N%."
+  status: proposed
+
+- id: parse3-model-tailwind-combo
+  title: '"Gain N Tailwind after expending a total of M Combo" (1.0 quarterstaff implicit; parse3_lines.tailwind_combo_gains)'
+  kind: pob_gap
+  model: tailwind_combo
+  match: '^Gain \d+ Tailwind after expending a total of \d+ Combo$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 quarterstaff implicit QuarterstaffImplicitTailwindPerCombo1 (1 per 10). PoB 0.5 leaves "after expending a total
+    of 10 Combo" over. The rate is the build's own: the Combo its Combo skills expend a second
+    (assumptions.combo_spends) x N / M, summed with the build's other Tailwind gains in MECH-B's models.tailwind_model
+    (one buff, lost at each boss hit that lands or is Blocked); no Combo skill: 0, with a note. The mean stacks reach PoB
+    as tailwind_stack_mods: the whole stacks as Multiplier:Tailwind and the fraction's share of each per-stack effect
+    directly, because PoB's ModStore floors a Multiplier tag's value (ModStore.lua ~530, m_floor), which read a
+    fractional mean as 0 before (an UNDERCOUNT for every Tailwind source). Real PoB (probe POE2T29705, Tempest Bell
+    with a Quarterstaff Strike, 0.72 Combo/s -> 0.072 Tailwind/s, boss 0.48 hits/s -> 0.075 stacks):
+    EffectiveMovementSpeedMod 0.866 -> 0.867 -> 0.866 without again (POE2T29704, Multiplier only: nothing moved);
+    Speed unchanged (+0.15% doesn't cross the attack's server tick).
+  sources: ["data/game-27340507/tables/Mods.json (QuarterstaffImplicitTailwindPerCombo1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua 1013-1017", "vendor/PathOfBuilding-PoE2/src/Classes/ModStore.lua ~530",
+            "scratch/parse3/probe3.py", "scratch/parse3/p29704.log (POE2T29704)", "scratch/parse3/p29705.log (POE2T29705)"]
+  test_in_game: "With the quarterstaff, Tailwind stacks appear on the buff bar after using Combo skills."
+  status: proposed

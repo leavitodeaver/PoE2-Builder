@@ -92,3 +92,57 @@ def test_the_assumptions_hook_puts_pobs_mods_back_after_its_read():
     src = inspect.getsource(assumptions.Assumptions.models)
     at = src.index("parse3_lines.BLEED_REFRESH_TAG")
     assert 'build.call("setAssumptions", mods=self.mods or [], fields=[])' in src[at:at + 600]
+
+
+def test_bow_rain_arrows_reach_a_bow_rain_main_only():
+    from builder.search import parse3_lines
+
+    line = "Bow Rain Skills fire 50% increased number of Projectiles"
+    mods, notes = parse3_lines.bow_rain_model([line], "Rain of Arrows", {"Bow", "Rain", "Attack"})
+    assert mods == [{"kind": "Raw", "name": "ProjectileCount", "type": "MORE", "value": 50.0, "skill": "Rain of Arrows",
+                     "tag": "BowRainArrows"}] or (mods[0]["name"], mods[0]["type"], mods[0]["value"]) == ("ProjectileCount", "MORE", 50.0)
+    assert notes[0]["value"] == "x1.5 arrows"
+    none, why = parse3_lines.bow_rain_model([line], "Lightning Arrow", {"Bow", "Attack"})
+    assert none == [] and why[0]["value"] == "+0"
+    assert parse3_lines.bow_rain_model([], "Rain of Arrows", {"Bow", "Rain"}) == ([], [])
+    entry = ledger.model_entry(line)
+    assert entry is not None and entry.id == "parse3-model-bow-rain-arrows"
+
+
+def test_tailwind_from_combo_is_the_builds_combo_rate():
+    from builder.search import parse3_lines
+
+    line = "Gain 1 Tailwind after expending a total of 10 Combo"
+    got = parse3_lines.tailwind_combo_gains([line], lambda: ([(0.18, 4, "Tempest Bell")], ["Tempest Bell 0.180 uses/s"]))
+    assert len(got) == 1 and got[0][0] == pytest.approx(0.072)
+    zero = parse3_lines.tailwind_combo_gains([line], lambda: ([], []))
+    assert zero[0][0] == 0 and "no Combo skill" in zero[0][1]
+    assert parse3_lines.tailwind_combo_gains(["Gain Tailwind on Skill use"], lambda: 1 / 0) == []
+    entry = ledger.model_entry(line)
+    assert entry is not None and entry.id == "parse3-model-tailwind-combo"
+
+
+def test_tailwind_model_sums_the_combo_gains():
+    from builder.search import models
+
+    stats = {"Speed": 1.0, "CritChance": 0.0}
+    mods, notes = models.tailwind_model([], stats, None, gains=[(0.5, "from Combo")])
+    assert notes and notes[0]["value"] > 0 and "from Combo" in notes[0]["basis"]
+    assert models.tailwind_model([], stats, None, gains=[(0.0, "no Combo")])[0] == []
+
+
+def test_fractional_tailwind_stacks_reach_pob_past_its_multiplier_floor():
+    """PoB's ModStore floors a Multiplier tag's value: 0.4 stacks as Multiplier:Tailwind read 0 (POE2T29704); the whole
+    stacks go as the Multiplier, the fraction as its per-stack effects (POE2T29705: movement 0.866 -> 0.867)."""
+    from builder.search import models
+
+    assert models.tailwind_stack_mods(0.0) == []
+    part = {(m["name"], tuple(m.get("modFlags") or ())): m["value"] for m in models.tailwind_stack_mods(0.4)}
+    assert "Multiplier:Tailwind" not in {k[0] for k in part}
+    assert part[("Speed", ("Attack",))] == pytest.approx(0.8) and part[("Speed", ("Cast",))] == pytest.approx(0.8)
+    assert part[("Evasion", ())] == pytest.approx(4.0) and part[("MovementSpeed", ())] == pytest.approx(0.4)
+    assert part[("DeflectEffect", ())] == pytest.approx(0.4)
+    both = models.tailwind_stack_mods(3.5)
+    assert both[0]["name"] == "Multiplier:Tailwind" and both[0]["value"] == 3 and len(both) == 6
+    whole = models.tailwind_stack_mods(10.0)
+    assert len(whole) == 1 and whole[0]["value"] == 10

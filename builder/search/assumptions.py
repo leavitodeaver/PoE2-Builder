@@ -11420,6 +11420,9 @@ class Assumptions:
         if any(parse3_lines.EVASION_CHAOS.match(t.strip()) for t in texts):
             p3_mods, p3_notes = parse3_lines.evasion_chaos_model(texts)
             hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
+        if main is not None and any(parse3_lines.BOW_RAIN_MORE.match(t.strip()) for t in texts):
+            p3_mods, p3_notes = parse3_lines.bow_rain_model(texts, main.name, set(skill_types_of(build.ctx, main.name)))
+            hand_mods, hand_notes = hand_mods + p3_mods, hand_notes + p3_notes
         if any(parse3_lines.BLEED_REFRESH.match(t.strip()) for t in texts):  # (PARSE3: the 1.0 sword implicit)
             p3_slots = build.call("equipped").get("slots") or {}
             p3_kinds = {b["name"]: str(b.get("type") or "") for b in build.ctx.data.bases}
@@ -13973,7 +13976,10 @@ class Assumptions:
         tail_mods, tail_notes = models.tailwind_model(  # (MECHB30, MB-3; MECHB45: at the main's share, side uses added)
             [e["text"] for e in source_lines], stats, main, main_time_share(build, main),
             self.tailwind_use_rates(main.name if main is not None else None)
-            if any(models.TAILWIND_ON_USE.search(e["text"]) for e in source_lines) else None)
+            if any(models.TAILWIND_ON_USE.search(e["text"]) for e in source_lines) else None,
+            # (PARSE3: the quarterstaff's "Gain N Tailwind after expending a total of M Combo", the build's Combo rate)
+            parse3_lines.tailwind_combo_gains([e["text"] for e in source_lines], lambda: combo_spends(build))
+            if any(parse3_lines.TAILWIND_COMBO.match(e["text"].strip()) for e in source_lines) else None)
         hand_mods, hand_notes = hand_mods + tail_mods, hand_notes + tail_notes
         area_mods, area_notes = models.unarmed_area_model([e["text"] for e in source_lines], stats, forbidden)  # (MECHB47)
         hand_mods, hand_notes = hand_mods + area_mods, hand_notes + area_notes

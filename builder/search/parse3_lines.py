@@ -107,3 +107,64 @@ def bleed_refresh_model(lines: list[tuple[str, str]], weapons: set[str], read: d
                   + ", given to PoB as Bleed Duration, so its uptime and the strongest-Bleed average read it (refreshes "
                     "taken as random; Bleeds of other skills not counted); PoB doesn't read the line (0 before)"),
         "play": f"without it a Bleed lasts {duration:.1f} s; with it about {factor * duration:.1f} s while you keep hitting"}]
+
+
+# "Bow Rain Skills fire N% increased number of Projectiles": 1.0 stat bow_rain_skills_number_of_arrows_+% (Stats 30081),
+# BowImplicitRainSkillArrows1 (50; a bow base implicit, items10's base table) (checked: every stat id holding "rain" with
+# "projectile" / "arrow" in game 27340507's Stats; Mods rows holding 30081: this one). PoB 0.5 has no "increased number of
+# Projectiles" form (checked: ModParser "number of projectiles" keys 4986 / 4990, both other mechanics); its projectile
+# count is sum(BASE) x More(ProjectileCount) (CalcOffence 1120 / 1451). Given as ProjectileCount MORE N on the main skill
+# when it is a Bow Rain skill (SkillType Bow and Rain: Rain of Arrows and the other Rain-typed bow skills; a Spear Rain
+# skill isn't a Bow one); MECH-B's crossbow "+1 Rain projectile" is the BASE twin (r10_mechb3.rain_projectiles). Rain of
+# Arrows' boss model (models.rain_landing_share) reads the arrow count as how long a rain lasts. MEDIUM: an "increased
+# number" taken as x(1 + N%) of the whole count (no other increase of the count exists to add to: the same Stats search),
+# rounding UNVERIFIED; a Rain side skill isn't read (named).
+BOW_RAIN_MORE = re.compile(r"^Bow Rain Skills fire (\d+(?:\.\d+)?)% increased number of Projectiles$", re.I)
+
+
+def bow_rain_model(texts: list[str], main_name: str | None, main_types: set[str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for BOW_RAIN_MORE (summed)."""
+    pct = sum(float(m.group(1)) for t in texts if (m := BOW_RAIN_MORE.match(t.strip())))
+    if pct <= 0 or main_name is None:
+        return [], []
+    label = f"Bow Rain Skills fire {pct:g}% increased number of Projectiles*"
+    if not {"Bow", "Rain"} <= set(main_types):
+        return [], [{"label": label, "value": "+0", "confidence": "HIGH",
+                     "basis": f"{main_name} isn't a Bow Rain skill (a Rain side skill isn't read)",
+                     "play": "the line needs a Bow Rain skill such as Rain of Arrows"}]
+    return [raw_mod("ProjectileCount", "MORE", pct, main_name, tag="BowRainArrows")], [{
+        "label": label, "value": f"x{1 + pct / 100:g} arrows", "confidence": "MEDIUM",
+        "basis": (f"{main_name}: x{1 + pct / 100:g} the arrows a use, given to PoB as its projectile count (a rain then "
+                  "lasts longer on the boss: models.rain_landing_share); PoB doesn't read the line (0 before); the "
+                  "game's rounding of the count UNVERIFIED"),
+        "play": f"without it {main_name}'s own arrow count; with it x{1 + pct / 100:g}"}]
+
+
+# "Gain N Tailwind after expending a total of M Combo": 1.0 stat on QuarterstaffImplicitTailwindPerCombo1 (1 per 10; a
+# quarterstaff base implicit) (checked: every stat id holding "tailwind" in game 27340507's Stats, and the Mods rows
+# holding them: this one carries the Combo form; poe2db not checked). PoB 0.5 reads nothing of it (its Tailwind keys,
+# ModParser 697 / 973 / 1583 / 1851 / 6518: none is a gain line). Tailwind (KeywordPopups): a stacking Buff, 2% increased
+# Skill Speed a stack (and movement, Evasion, Deflection), at most 10, all lost when Hit. Its gain rate is the build's
+# own: the Combo its Combo skills expend a second (assumptions.combo_spends: each skill with a Combo requirement at
+# usage.combo_rate's rotation x the Combo a use) x N / M; summed with the build's other Tailwind gains into MECH-B's
+# models.tailwind_model (one buff, one stack count, lost at each boss hit that lands or is Blocked). No Combo skill: 0.
+# MEDIUM: a use taken to expend its required Combo (a skill expending more than its requirement: an undercount);
+# Vruun's Inevitability's Combo not summed (as combo_spends).
+TAILWIND_COMBO = re.compile(r"^Gain (\d+) Tailwind after expending a total of (\d+) Combo$", re.I)
+
+
+def tailwind_combo_gains(texts: list[str], spends_of) -> list[tuple[float, str]]:
+    """[(Tailwind gained a second, how)] for TAILWIND_COMBO's lines; `spends_of()`: assumptions.combo_spends(build)."""
+    found = [(int(m.group(1)), int(m.group(2))) for t in texts if (m := TAILWIND_COMBO.match(t.strip()))]
+    if not found:
+        return []
+    spends, parts = spends_of()
+    combo = sum(uses * each for uses, each, _ in spends)
+    out = []
+    for gain, every in found:
+        if every <= 0:
+            continue
+        rate = combo * gain / every
+        out.append((rate, f"{rate:.3f}/s from expending Combo ({combo:.2f} Combo/s: "
+                          + ("; ".join(parts) or "no Combo skill in the build") + f"; {gain} a {every} Combo)"))
+    return out

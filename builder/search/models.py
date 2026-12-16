@@ -23698,15 +23698,22 @@ TAILWIND_ON_CRIT = re.compile(r"gain tailwind on critical hit, no more than once
 
 
 def tailwind_model(texts: list[str], stats: dict, main: Skill | None, share: float = 1.0,
-                   others: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
+                   others: dict[str, tuple[float, str]] | None = None,
+                   gains: list[tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the mean Tailwind stacks over the fight, as PoB's Multiplier:Tailwind. `share`: the main skill's
-    share of the fight (assumptions.main_time_share); `others`: {side skill: (uses a second, how)} (see above)."""
+    share of the fight (assumptions.main_time_share); `others`: {side skill: (uses a second, how)} (see above).
+    `gains` (PARSE3): other Tailwind gains a second with their how (the quarterstaff's "Gain N Tailwind after expending a
+    total of M Combo": parse3_lines.tailwind_combo_gains), summed into the same one stack count (one buff, one cap)."""
     share = max(0.0, min(1.0, share))
     on_use = any(TAILWIND_ON_USE.search(t) for t in texts)
     on_crit = any(TAILWIND_ON_CRIT.search(t) for t in texts)
-    if not (on_use or on_crit):
+    gains = list(gains or [])  # (a 0 rate kept: its note says why, e.g. no Combo skill)
+    if not (on_use or on_crit or gains):
         return [], []
     parts, rate = [], 0.0
+    for each, how in gains:
+        rate += each
+        parts.append(how)
     if on_use and main is not None and not main.triggered:
         uses = number(stats.get("Speed")) * share
         rate += uses
@@ -23734,7 +23741,28 @@ def tailwind_model(texts: list[str], stats: dict, main: Skill | None, share: flo
              "triggered skills' uses and other skills' crits not counted)")
     note = {"label": "Tailwind stacks (mean over the fight)", "value": round(stacks, 2), "basis": basis,
             "confidence": "MEDIUM"}
-    return ([raw_mod("Multiplier:Tailwind", "BASE", stacks)] if stacks > 0 else []), [note]
+    return tailwind_stack_mods(stacks), [note]
+
+
+# PoB's per-stack Tailwind effects (CalcSetup 1013-1017, {Multiplier Tailwind, limit 10}): (stat, INC per stack, ModFlag).
+TAILWIND_PER_STACK = (("Speed", 2.0, "Attack"), ("Speed", 2.0, "Cast"), ("MovementSpeed", 1.0, None),
+                      ("DeflectEffect", 1.0, None), ("Evasion", 10.0, None))
+
+
+def tailwind_stack_mods(stacks: float) -> list[dict]:
+    """(PARSE3) The mean stacks as PoB mods. PoB's ModStore floors a Multiplier tag's value (ModStore.lua ~530:
+    m_floor(base / div + 0.0001)), so a fractional Multiplier:Tailwind read 0 of its fraction (0.4 stacks: nothing; 3.7:
+    3), an UNDERCOUNT. The whole stacks go in as Multiplier:Tailwind (every "per Tailwind" line reads them) and the
+    fraction's own share of each per-stack effect goes in directly (a "per Tailwind" item line still misses the
+    fraction: a small undercount, named)."""
+    stacks = max(0.0, min(float(TAILWIND_MAX), stacks))
+    whole = math.floor(stacks + 1e-9)
+    part = stacks - whole
+    mods = [raw_mod("Multiplier:Tailwind", "BASE", whole)] if whole > 0 else []
+    if part > 1e-6:
+        mods += [raw_mod(stat, "INC", each * part, tag="TailwindPart", mod_flags=[flag] if flag else None)
+                 for stat, each, flag in TAILWIND_PER_STACK]
+    return mods
 
 
 EMPOWERMENT_LINE = re.compile(r"sacrifice (\d+(?:\.\d+)?)% of maximum energy shield when you cast a spell", re.I)
