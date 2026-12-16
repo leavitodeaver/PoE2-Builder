@@ -25,3 +25,9 @@ def test_no_attack_hits_or_the_node_or_a_herald_main_count_nothing_here(monkeypa
                                               forbidden={models.HERALD_CHAYULA_GEM_ENTRY}) == (0.0, [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.herald_of_chayula_gem_model(20, 3.0, [], 0.0, "Lightning Arrow") == (0.0, [])
+
+
+def test_a_herald_main_s_own_hits_are_no_fuel():  # (AUDIT97 A67-338)
+    for name in ("Herald of Blood", "Herald of the Royal Queen"):
+        dps, notes = models.herald_of_chayula_gem_model(20, 3.0, [("Contagion", 47.0, 1.0)], 0.0, name, herald_main=True)
+        assert dps == 0.0 and "is a Herald" in notes[0]["basis"]

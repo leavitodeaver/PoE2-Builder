@@ -6264,7 +6264,10 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
     except Exception:  # noqa: BLE001
         other = []
     resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
-    return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden)
+    ctx = getattr(build, "ctx", None)
+    gem = (getattr(ctx, "all_gems", None) or {}).get(main.name) or (getattr(ctx, "gems", None) or {}).get(main.name) or {}
+    herald_main = "Herald" in (gem.get("skillTypes") or ()) or "herald" in main.name.lower()  # (AUDIT97 A67-338)
+    return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden, herald_main)
 
 
 def soulbreaker(build: Build, main: models.Skill | None, stats: dict,

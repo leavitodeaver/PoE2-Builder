@@ -19858,16 +19858,29 @@ def herald_of_chayula_model(main: Skill | None, scored: str | None, sets: list[d
 HERALD_CHAYULA_GEM_ENTRY = "model-pbexport8-herald-of-chayula-gem"
 
 
+# (AUDIT97 A67-338, an OVERCOUNT fixed) only NON-Herald Attack hits inflict the gem's Decay (the game:
+# skill_grants_apply_X_decay_on_hit_with_non_herald_attacks; the gem's text "Makes your non-Herald Attack Hits inflict
+# Decay"): a main skill of the Herald type is no fuel. The 1.0 overlay's Herald-typed skills (checked: SkillType.Herald
+# in game-27404403's Data/Skills, 16 Dec): Herald of Ash / Ice / Thunder / Blood / Plague / Chayula and Herald of the
+# Royal Queen, six of them Attacks; the caller reads the type from the gem data, with new_nodes' name rule ("herald" in
+# the name: the Lament Heralds) as the fallback.
 def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, float, float]], chaos_resist: float,
                                 main_name: str, node_held: bool = False,
-                                forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+                                forbidden: set[str] = frozenset(), herald_main: bool = False) -> tuple[float, list[dict]]:
     """(added DPS, notes) of a socketed Herald of Chayula beside another main (see above): `level` the gem's, `hits`
     the main's non-Herald Attack hits a second on the boss, `other` the build's other Decay sources [(name, Decay a
     second, share on the boss)]."""
     if not rules10.on() or node_held or HERALD_CHAYULA_GEM_ENTRY in forbidden or main_name == HERALD_OF_CHAYULA:
         return 0.0, []
     label = "Herald of Chayula (gem): Dreamer's Wrath explosions on the boss's Decay*"
+    if herald_main:
+        hits = 0.0
     own = decay_from_hits(HERALD_OF_CHAYULA, hits, level)
+    if hits <= 0 and herald_main:
+        return 0.0, [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": HERALD_CHAYULA_GEM_ENTRY,
+                      "basis": (f"{main_name} is a Herald: only non-Herald Attack hits inflict the gem's Decay (its "
+                                "stat ..._on_hit_with_non_herald_attacks), so no explosion: 0 (AUDIT97 A67-338)"),
+                      "play": ""}]
     if hits <= 0:
         return 0.0, [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
                       "basis": (f"{main_name or 'the main skill'} lands no non-Herald Attack hits on the boss: no "
