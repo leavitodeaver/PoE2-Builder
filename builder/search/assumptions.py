@@ -10273,7 +10273,8 @@ class Assumptions:
             uh_deaths, uh_how = models.minion_deaths(found, main, stats)
             uh_mods, uh_notes = p5_unholy.unholy_on_revive_model(
                 texts, uh_deaths, sum(number(s.summon.get("limit")) for s in uh_reviving),
-                models.revive_seconds(uh_reviving)[0] if uh_reviving else 0.0, uh_how)
+                models.revive_seconds(uh_reviving)[0] if uh_reviving else 0.0, uh_how,
+                getattr(build, "unholy_might_boxes", None) or (0.0, 0.0))  # (A67-351: Kurgal's boxes, a round behind)
             squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
         natural_mods, natural_notes = models.natural_order_model(self.natural_order_beasts(texts))  # (MECHB75, R70-11)
         # (MECHB33: the Companion limit; BEAST5: computed before the beast lines, which skip a Tamed Companion it drops:

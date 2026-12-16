@@ -165,7 +165,11 @@ def minion_freeze_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # boss's Frozen share (the resolver's, from the build's own Freeze: models.ailment_up_of), as a mean MORE (damage is
 # linear in a MORE). No Freeze: 0. MEDIUM: the share is the fight's, not the Sand Disk hits' own timing.
 SAND_DISK_FROZEN = re.compile(r"^Your Sand Disks deal (\d+(?:\.\d+)?)% more Damage against Frozen enemies$", re.I)
-SAND_DISK_SET = "Sand Disks"
+# (A67-352, AUDIT98 404t) Sand Disks are every stat set the game flags is_sand_disk_stat_set, under four labels in the
+# 1.0 data (checked: scratch/parse6/sandlabels.py over data/pob-data-1_0/game-27404403/Data/Skills, all 12 flags):
+# "Sand Disks" (Blade Plunge, Sand Scour, Perforate, Gladiator's Prowess), "Sand Disk" (Sandblast, Sword Slash x4),
+# "Sand of the Dunes" (its own skill) and "Sand-Enhanced" (Cyclone, Arctic Cyclone).
+SAND_DISK_SETS = ("Sand Disks", "Sand Disk", "Sand of the Dunes", "Sand-Enhanced")
 
 
 def sand_disk_frozen_model(texts: list[str], frozen: float) -> tuple[list[dict], list[dict]]:
@@ -181,10 +185,11 @@ def sand_disk_frozen_model(texts: list[str], frozen: float) -> tuple[list[dict],
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{more:g}% more while the boss is Frozen, and the build never Freezes it: 0",
                      "play": "Freeze the boss for your Sand Disks' more Damage"}]
-    return [line("1% more Damage", more * share, sets=[SAND_DISK_SET], tag="SandDiskFrozen")], [{
+    return [line("1% more Damage", more * share, sets=list(SAND_DISK_SETS), tag="SandDiskFrozen")], [{
         "label": label, "value": f"+{more * share:.2f}% more", "confidence": "MEDIUM",
         "basis": (f"{more:g}% more while the boss is Frozen, {share:.0%} of the fight (the build's own Freeze): a mean "
-                  f"{more * share:.2f}% more on the skills' 'Sand Disks' stat sets; PoB doesn't read the line (0 before). It "
+                  f"{more * share:.2f}% more on the skills' Sand Disk stat sets (labels {', '.join(SAND_DISK_SETS)}); PoB "
+                  "doesn't read the line (0 before). It "
                   "moves a score only where a Sand Disks set is calculated or scored (setRates): on parse-3 none is "
                   "(POE2T29739: Perforate scores Drill, Blade Plunge Blood Ground; builder/preview/buried.py counts "
                   "Disks for other lines); mech-r1 3b124ddfe / b264944af score the stance variant sets (MECHR2)"),
@@ -207,51 +212,86 @@ MINION_UNHOLY_ON_REVIVE = re.compile(r"^Your Minions Gain Unholy Might for (\d+(
 UNHOLY_GAIN = 30.0  # % of Damage gained as Chaos (KeywordPopups UnholyMight)
 
 
+# (A67-351, AUDIT98 404t) Unholy Might is one buff: a second source never stacks a second 30%. So each line adds only
+# the time no other source already covers: mine x (1 - the existing uptime). The existing uptime: (a) a line PoB itself
+# reads as a grant (ModParser 3182 / 4274 / 4692 / 4872 / 5505: "You have Unholy Might", "... while you have no Energy
+# Shield", "on Block", "during Flask Effect", Necromantic Conduit's "you and Allies in your Presence have Unholy Might",
+# "Minions have Unholy Might"): PoB turns it on through its own condition, read here as on all fight (a READING: where
+# PoB's condition is off this undercounts the line; LOW, named in the note); (b) Kurgal's Leash's boxes buffUnholyMight /
+# minionbuffUnholyMight at their resolver share (conditions.py, build.unholy_might_boxes).
+_POB_GRANT = re.compile(r"\b(?:have|gain|grants?)\s+Unholy Might\b|^Unholy Might during\b", re.I)
+_MINION_GRANT = re.compile(r"^(?:Your )?Minions have Unholy Might|Allies in your Presence have Unholy Might", re.I)
+_PLAYER_GRANT_EXCEPT = re.compile(r"^(?:Your )?Minions\b", re.I)
+
+
+def existing_unholy(texts: list[str], boxes: tuple[float, float] = (0.0, 0.0)) -> tuple[float, float, str, str]:
+    """(your existing Unholy Might share, your minions', how, how) from PoB's own grants and Kurgal's boxes."""
+    others = [t.strip() for t in texts
+              if not UNHOLY_ON_REVIVE.match(t.strip()) and not MINION_UNHOLY_ON_REVIVE.match(t.strip())]
+    mine = next((t for t in others if _POB_GRANT.search(t) and not _PLAYER_GRANT_EXCEPT.match(t)), None)
+    theirs = next((t for t in others if _MINION_GRANT.search(t)), None)
+    you_box, minion_box = (min(1.0, max(0.0, float(b or 0.0))) for b in boxes)
+    you = (1.0, f"PoB already gives you Unholy Might ('{mine}', read as on all fight: LOW)") if mine else (
+        (you_box, f"Kurgal's Leash already gives you Unholy Might {you_box:.0%} of the fight") if you_box > 0
+        else (0.0, "no other source of Unholy Might on you"))
+    them = (1.0, f"PoB already gives your minions Unholy Might ('{theirs}', read as on all fight: LOW)") if theirs else (
+        (minion_box, f"Kurgal's Leash already gives your minions Unholy Might {minion_box:.0%} of the fight")
+        if minion_box > 0 else (0.0, "no other source of Unholy Might on your minions"))
+    return you[0], them[0], you[1], them[1]
+
+
 def unholy_on_revive_model(texts: list[str], deaths: float, count: float, revive: float,
-                           how: str) -> tuple[list[dict], list[dict]]:
+                           how: str, boxes: tuple[float, float] = (0.0, 0.0)) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for UNHOLY_ON_REVIVE / MINION_UNHOLY_ON_REVIVE: `deaths` your Reviving minions Killed a second
-    (models.minion_deaths, each followed by a Revive), `count` how many there are, `revive` the seconds one is down."""
+    (models.minion_deaths, each followed by a Revive), `count` how many there are, `revive` the seconds one is down,
+    `boxes` Kurgal's Leash's (you, minions) Unholy Might shares (A67-351: one buff, the lines add only the uncovered time)."""
     own, theirs = _sum(UNHOLY_ON_REVIVE, texts), _sum(MINION_UNHOLY_ON_REVIVE, texts)
     if own <= 0 and theirs <= 0:
         return [], []
     mods: list[dict] = []
     notes: list[dict] = []
+    you_had, them_had, you_how, them_how = existing_unholy(texts, boxes)
     if own > 0:
         label = "Unholy Might when your Minions Revive*"
-        if any(re.match(r"^You have Unholy Might$", t.strip(), re.I) for t in texts):
-            notes.append({"label": label, "value": 0, "confidence": "HIGH",
-                          "basis": "you always have Unholy Might ('You have Unholy Might'): nothing added"})
+        if you_had >= 1.0:
+            notes.append({"label": label, "value": 0, "confidence": "LOW",
+                          "basis": f"{you_how}: one buff, so nothing added (A67-351)"})
         elif deaths <= 0:
             notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                           "basis": f"your minions Revive only after being Killed, and {how}: 0",
                           "play": "Kill your own Reviving minions (Sacrifice, Explosive Demise) to gain Unholy Might"})
         else:
-            up = min(1.0, deaths * own)
+            line_up = min(1.0, deaths * own)
+            up = line_up * (1.0 - you_had)
             mods.append(raw_mod("DamageGainAsChaos", "BASE", UNHOLY_GAIN * up, tag="UnholyOnRevive"))
             notes.append({"label": label, "value": f"+{UNHOLY_GAIN * up:.1f}% of Damage as Chaos",
                           "confidence": "MEDIUM-LOW",
                           "basis": (f"{deaths:.3g} Revives a second ({how}), each {own:g} s of Unholy Might (30% of "
-                                    f"Damage as extra Chaos), spread evenly: up {up:.0%} of the fight; PoB doesn't read "
-                                    "the line (0 before); increased Unholy Might magnitude not applied to this part"),
+                                    f"Damage as extra Chaos), spread evenly: up {line_up:.0%} of the fight; {you_how}, "
+                                    f"so it adds {up:.0%} (one buff, A67-351); PoB doesn't read the line (0 before); "
+                                    "increased Unholy Might magnitude not applied to this part"),
                           "play": (f"without it no Unholy Might; with it {up:.0%} of the fight: keep your Reviving "
                                    "minions dying and reviving")})
     if theirs > 0:
         label = "Your Minions' Unholy Might when they Revive*"
-        if deaths <= 0 or count <= 0:
+        if them_had >= 1.0:
+            notes.append({"label": label, "value": 0, "confidence": "LOW",
+                          "basis": f"{them_how}: one buff, so nothing added (A67-351)"})
+        elif deaths <= 0 or count <= 0:
             notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                           "basis": f"your minions Revive only after being Killed, and {how}: 0",
                           "play": "Kill your own Reviving minions so they Revive with Unholy Might"})
         else:
             alive = count / deaths - revive
-            share = 1.0 if alive <= theirs else theirs / alive
+            share = (1.0 if alive <= theirs else theirs / alive) * (1.0 - them_had)
             mods.append(raw_mod("DamageGainAsChaos", "BASE", UNHOLY_GAIN * share, tag="MinionUnholyOnRevive",
                                 minion=True))
             notes.append({"label": label, "value": f"+{UNHOLY_GAIN * share:.1f}% of Damage as Chaos",
                           "confidence": "MEDIUM-LOW",
                           "basis": (f"each of the {count:g} dies every {count / deaths:.3g} s ({how}), is down "
                                     f"{revive:.3g} s, alive {max(alive, 0):.3g} s, the first {theirs:g} s with Unholy "
-                                    f"Might (30% of Damage as extra Chaos): {share:.0%} of its time alive; PoB doesn't "
-                                    "read the line (0 before)"),
+                                    f"Might (30% of Damage as extra Chaos); {them_how}, so it adds {share:.0%} of its "
+                                    "time alive (one buff, A67-351); PoB doesn't read the line (0 before)"),
                           "play": (f"without it no Unholy Might on your minions; with it {share:.0%} of their time "
                                    "alive: keep them dying and reviving")})
     return mods, notes

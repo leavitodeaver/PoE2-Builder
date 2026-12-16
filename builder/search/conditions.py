@@ -19677,6 +19677,12 @@ class Conditions:
         self.build.froze_recently_box = number(uptimes.get("conditionFrozenEnemyRecently"))
         # (R10 MECH147, for models.find_weakness_10: the boss's Full Life share of the fight, the box's own)
         self.build.full_life_share = number(uptimes.get(ENEMY_FULL_LIFE_VAR))
+        # (PARSE6, A67-351, for parse5_lines.unholy_on_revive_model: Kurgal's Leash's Unholy Might boxes' own shares;
+        # a box found with no share is up all fight, one not found 0)
+        self.build.unholy_might_boxes = tuple(
+            min(max(number(uptimes[var]), 0.0), 1.0) if var in uptimes
+            else 1.0 if var in found and found[var][0] not in (False, 0, 0.0) else 0.0
+            for var in ("buffUnholyMight", "minionbuffUnholyMight"))
         # (MECH124, A45-20: Rusted Spikes' "when Pinning them" on the main skill, models.saitha_aggravation) the boss's
         # Pins a second that the main skill's own hits make: the Pin rate x the main skill's share of the bar's fill
         own_pin = models.hits_per_second(stats) * number(stats.get("PinBuildupAvg")) / 100

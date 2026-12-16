@@ -140,7 +140,9 @@ def test_sand_disks_more_against_frozen_at_the_builds_frozen_share():
     mods, notes = parse5_lines.sand_disk_frozen_model([line], 0.4)
     (mod,) = mods
     assert mod["kind"] == "Line" and mod["line"] == "1% more Damage" and mod["scale"] == pytest.approx(12.0)
-    assert mod["statSets"] == ["Sand Disks"] and notes[0]["confidence"] == "MEDIUM"
+    # (A67-352) every label the 1.0 data gives a set flagged is_sand_disk_stat_set
+    assert set(mod["statSets"]) == {"Sand Disks", "Sand Disk", "Sand of the Dunes", "Sand-Enhanced"}
+    assert notes[0]["confidence"] == "MEDIUM"
     none, why = parse5_lines.sand_disk_frozen_model([line], 0.0)
     assert none == [] and "never Freezes" in why[0]["basis"]
     assert parse5_lines.sand_disk_frozen_model(["30% more Damage"], 0.4) == ([], [])
@@ -166,9 +168,34 @@ def test_unholy_might_on_revive_zero_cases():
     mods, notes = parse5_lines.unholy_on_revive_model([own, theirs], 0.0, 4, 7.5, "nothing kills them")
     assert mods == [] and all("Killed" in n["basis"] for n in notes)
     mods, notes = parse5_lines.unholy_on_revive_model([own, "You have Unholy Might"], 0.05, 4, 7.5, "x")
-    assert mods == [] and "always have" in notes[0]["basis"]
+    assert mods == [] and "already gives you" in notes[0]["basis"] and "A67-351" in notes[0]["basis"]
     assert parse5_lines.unholy_on_revive_model(["Minions deal 10% increased Damage"], 1, 1, 1, "x") == ([], [])
     assert "p5_unholy.unholy_on_revive_model(" in inspect.getsource(assumptions.Assumptions.models)
+
+
+def test_unholy_on_revive_is_one_buff_with_other_sources_a67_351():
+    """(A67-351) Unholy Might never stacks: a PoB-read grant leaves nothing to add; Kurgal's box leaves 1 - its share."""
+    own = "Gain Unholy Might for 10 seconds when your Minions Revive"
+    theirs = "Your Minions Gain Unholy Might for 10 seconds when they Revive"
+    for grant in ("You have Unholy Might while you have no Energy Shield",
+                  "While you are not on Low Mana, you and Allies in your Presence have Unholy Might",
+                  "Gain Unholy Might on Block for 4 seconds", "Unholy Might during Flask Effect"):
+        mods, notes = parse5_lines.unholy_on_revive_model([own, grant], 0.05, 4, 7.5, "x")
+        assert mods == [] and notes[0]["value"] == 0, grant
+    # Necromantic Conduit reaches the minions as Allies in your Presence; "Minions have Unholy Might" only the minions
+    mods, _ = parse5_lines.unholy_on_revive_model(
+        [own, theirs, "While you are not on Low Mana, you and Allies in your Presence have Unholy Might"], 0.05, 4, 7.5, "x")
+    assert mods == []
+    mods, _ = parse5_lines.unholy_on_revive_model([own, theirs, "Minions have Unholy Might"], 0.05, 4, 7.5, "x")
+    assert len(mods) == 1 and "minion" not in mods[0] and mods[0]["value"] == pytest.approx(15)
+    # Kurgal's Leash's boxes at 40% / 100%: you get 50% x 0.6, your minions nothing more
+    mods, notes = parse5_lines.unholy_on_revive_model([own, theirs], 0.05, 4, 7.5, "x", boxes=(0.4, 1.0))
+    assert len(mods) == 1 and mods[0]["value"] == pytest.approx(30 * 0.5 * 0.6)
+    assert "Kurgal" in notes[0]["basis"] and "Kurgal" in notes[1]["basis"]
+    # the resolver publishes the boxes; the model reads them
+    assert "unholy_might_boxes" in inspect.getsource(assumptions.Assumptions.models)
+    from builder.search import conditions
+    assert "self.build.unholy_might_boxes" in inspect.getsource(conditions)
 
 
 def test_daresso_mean_stacks_from_frenzy_consumed_and_hits_taken():

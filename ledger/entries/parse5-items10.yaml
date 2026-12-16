@@ -101,7 +101,9 @@
   notes: >-
     1.0 AgnarVerisiumImplicitSandDiskAgainstFrozen1 (25-35)%. PoB doesn't read it. Given to PoB as "1% more Damage" x N x
     the boss's Frozen share (the build's own Freeze, models.ailment_up_of) on the skills' "Sand Disks" stat sets only
-    (models.line sets: Blade Plunge, Sand Scour, Perforate, Sandblast). No Freeze: 0. MEDIUM: the fight's Frozen share,
+    (models.line sets; A67-352: every set flagged is_sand_disk_stat_set, four labels: "Sand Disks" Blade Plunge, Sand
+    Scour, Perforate, Gladiator's Prowess; "Sand Disk" Sandblast, Sword Slash; "Sand of the Dunes"; "Sand-Enhanced"
+    Cyclone, Arctic Cyclone). No Freeze: 0. MEDIUM: the fight's Frozen share,
     not the Sand Disk hits' own timing. On parse-3 no Sand Disks set is scored (POE2T29739: Perforate scores Drill,
     Blade Plunge Blood Ground); mech-r1 3b124ddfe / b264944af score the stance variant sets (MECHR2 owns them), where
     this line applies.
@@ -121,8 +123,10 @@
     Revives only after it is Killed: the rate is the build's own minion deaths (models.minion_deaths, capped by the
     revive timer), none: 0. Unholy Might = 30% of Damage as extra Chaos (KeywordPopups UnholyMight), given as
     DamageGainAsChaos BASE 30 x the uptime (you: min(1, Revives a second x N s); a minion: N s of its time alive between
-    deaths). MEDIUM-LOW: Revives spread evenly; increased Unholy Might magnitude not applied to this part; "You have
-    Unholy Might" (always on) makes the player line add nothing.
+    deaths). MEDIUM-LOW: Revives spread evenly; increased Unholy Might magnitude not applied to this part. A67-351: one
+    buff, so each line adds only the time no other source covers (x (1 - the existing share)): a line PoB itself reads
+    as a grant (You have / no Energy Shield / on Block / during Flask / Necromantic Conduit / Minions have) is read as on
+    all fight (LOW: adds nothing), Kurgal's Leash's boxes at their resolver share (build.unholy_might_boxes).
   sources: ["builder/search/parse5_lines.py", "builder/search/models.py (minion_deaths, revive_seconds)"]
   test_in_game: "After a minion Revives, the Unholy Might buff shows for N seconds."
   status: proposed
