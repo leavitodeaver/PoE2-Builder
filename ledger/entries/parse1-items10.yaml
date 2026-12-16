@@ -263,7 +263,8 @@
     uses that Ambush, from the build's own Stealth entries: stealth_side_shares), as TREAD3's "Critical Damage Bonus
     with Ambushing Skills" row. The three PoB lines apply on real PoB (POE2T24307: each moves the probe build's outputs). The lines are read from PoB's sourceLines, which lists every equipped item's lines,
     unparsed ones too (bridge.sourceLines). No Stealth source: share 0, nothing counted. The dagger's local "with this
-    weapon" is read as the main skill's (an OVERCOUNT only for an off-hand dagger's Ambushes, LOW).
+    weapon" is weighed by the hand the main skill hits with (parse4_lines.hand_weights: PoB's MainHand / OffHand
+    HitChance; 0.5 when two hands alternate, 0 for a hand it doesn't hit with; AUDIT97 A67-327, parse-3 fc1278fa1).
   sources: ["data/game-27340507/tables/Mods.json (AbyssModTrapUlamanSuffixAmbushingSkillCriticalHitChance, AbyssModTrapAmanamuSuffixAmbushingSkillImmobilisationBuildup, DaggerImplicitBleedFromStealth1, UniqueIncreasedCriticalStrikeChanceForAmbushingHits1/2)",
             "builder/preview/stealth.py (STEALTH_SIDE_LINES, stealth_side_lines)"]
   status: proposed
