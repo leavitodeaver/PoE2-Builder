@@ -12,15 +12,18 @@ from builder import ENGINE_DIR, POB_DIR
 _DRIVER = """
 local chunk = ...
 bridge = { }
-calcLib = { buildSkillInstanceStats = function(effect, granted, set) return set.built end }
 local f = assert(loadstring(chunk, "=rico"))
 f()
 local function skill(supportStats, built, more)
 	local list = { { grantedEffect = { support = true, statSets = { { stats = supportStats } } } } }
-	local effect = { grantedEffect = { statSets = { { built = built } } } }
+	local effect = { grantedEffect = { id = "SparkPlayer" } }
 	list[#list + 1] = effect
+	local rows = { { mod = { source = "Skill:SupportFoo" }, value = 2 }, { mod = { source = "Item:1" }, value = 2 } }
+	if built.base_number_of_projectiles then
+		rows[#rows + 1] = { mod = { source = "Skill:SparkPlayer" }, value = built.base_number_of_projectiles }
+	end
 	return { effectList = list, activeEffect = effect, skillCfg = { },
-		skillModList = { More = function() return more or 1 end } }
+		skillModList = { More = function() return more or 1 end, Tabulate = function() return rows end } }
 end
 local r3 = { bridge.RICOCHET_TERRAIN_STAT, "always_pierce" }
 local a = bridge.ricochetTerrainCount(skill(r3, { base_number_of_projectiles = 9 }))

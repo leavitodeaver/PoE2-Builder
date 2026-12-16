@@ -6822,7 +6822,7 @@ end
 -- always_pierce, so the skill's ProjectileCount kept every added projectile (real PoB POE2T31039: Spark with "+2
 -- Projectiles" read 11 under Ricochet III, 9 its own). A terrain-only chain redirects off walls and brings no boss hit
 -- (catalog.yaml's terrain-chain reading), so after PoB's offence the count of a skill this support supports is its OWN
--- base number of projectiles (its active stat set's base_number_of_projectiles, else 1), x PoB's ProjectileCount MORE
+-- base number of projectiles (PoB's ProjectileCount BASE from its own granted effect, else 1), x PoB's ProjectileCount MORE
 -- (a "more projectiles" isn't a "number of projectiles" modifier: UNVERIFIED, kept). Every reader of ProjectileCount
 -- (stats, setRates, useRates rows) reads the output, so one place. PoB's own DPS uses the projectile count only for
 -- Barrage-style repeats (CalcOffence 1115-1127), which this doesn't change (LOW, said).
@@ -6845,17 +6845,21 @@ function bridge.ricochetTerrainCount(activeSkill)
 	if not carries then
 		return nil
 	end
-	local base = 1
+	-- the skill's own: the ProjectileCount BASE mods PoB merged from its granted effect (source "Skill:<id>", CalcActiveSkill
+	-- mergeStatSet; Spark's per-level base_number_of_projectiles), else 1
+	local base = 0
 	local effect = activeSkill.activeEffect
-	local granted = effect and effect.grantedEffect
-	local set = granted and (effect.statSet or (granted.statSets and granted.statSets[1]))
-	if set then
-		local ok, built = pcall(calcLib.buildSkillInstanceStats, effect, granted, set)
-		if ok and built and type(built.base_number_of_projectiles) == "number" and built.base_number_of_projectiles > 0 then
-			base = built.base_number_of_projectiles
+	local own = effect and effect.grantedEffect and ("Skill:" .. tostring(effect.grantedEffect.id))
+	local list = activeSkill.skillModList
+	for _, row in ipairs(list and own and list:Tabulate("BASE", activeSkill.skillCfg, "ProjectileCount") or { }) do
+		if row.mod and row.mod.source == own and type(row.value) == "number" then
+			base = base + row.value
 		end
 	end
-	local more = activeSkill.skillModList and activeSkill.skillModList:More(activeSkill.skillCfg, "ProjectileCount") or 1
+	if base <= 0 then
+		base = 1
+	end
+	local more = list and list:More(activeSkill.skillCfg, "ProjectileCount") or 1
 	return base * more
 end
 
