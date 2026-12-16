@@ -6698,6 +6698,119 @@ do  -- (one block: the bridge's main chunk is at Lua's 200-locals limit)
 	end
 end
 
+do  -- (SEEDFIX1, RESEARCH114 Q1; an UNDERCOUNT. One block: the main chunk is at Lua's 200-locals limit)
+	-- The game converts and gains damage in TWO steps (KeywordPopups 273 Conversion: "Conversion inherent to Skills
+	-- occurs first, then Conversion from all other sources"; 274 Gain: "Damage Gain occurs in the same two step process";
+	-- patch 0.2.0: Detonating Arrow's skill gain now applies "before" non-skill conversion / gain). So what a SKILL'S OWN
+	-- stats gain as extra damage is then converted by the other sources' conversion. PoB adds every gain after all
+	-- conversion and never converts it (CalcOffence calcGainedDamage / gainTable), so Tear Through Reality's "Gains 100%
+	-- of damage as Fire" stayed Fire under Benevolence's Chaos Incarnate (THE USER's Dash: ~19k Fire of a ~197k hit).
+	-- Here, before PoB's offence runs, each of the active skill's own gain mods (source = its granted effect's modSource,
+	-- or a Skill...GainAs name) into a type X is split by the non-skill conversion chain of X: the share converted onward
+	-- goes to the gain into the destination types instead. Supports' gains are left as PoB counts them (whether the game
+	-- calls a support's gain "inherent to the skill" is UNVERIFIED). PoB still gains on the damage after ALL conversion,
+	-- where the game gains on the damage after the skill's own step: the same total for an all-damage gain (TTR's), not
+	-- for a gain from one type (left as PoB has it, UNVERIFIED size). Switch: POE2_SKILL_GAIN_CONVERSION=0 (PoB's way).
+	local done = setmetatable({ }, { __mode = "k" })  -- skillModList -> true once its gains are split
+	local wrappedGain
+	function bridge.skillGainShift(activeSkill)
+		local list, cfg = activeSkill and activeSkill.skillModList, activeSkill and activeSkill.skillCfg
+		local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+		if not (list and effect and effect.modSource) or done[list] then
+			return 0
+		end
+		done[list] = true
+		local types = { "Physical", "Lightning", "Cold", "Fire", "Chaos" }
+		local elemental = { Lightning = true, Cold = true, Fire = true }
+		local own = effect.modSource
+		local function convOf(from)  -- the non-skill conversion of `from` (PoB's names), the skill's own mods left out
+			local out, total = { }, 0
+			for _, to in ipairs(types) do
+				local sum = 0
+				for _, row in ipairs(list:Tabulate("BASE", cfg, "DamageConvertTo" .. to, from .. "DamageConvertTo" .. to,
+						elemental[from] and ("ElementalDamageConvertTo" .. to) or nil,
+						from ~= "Chaos" and ("NonChaosDamageConvertTo" .. to) or nil)) do
+					if row.mod.source ~= own then
+						sum = sum + row.value
+					end
+				end
+				out[to] = math.max(sum, 0) / 100
+				total = total + out[to]
+			end
+			if total > 1 then
+				for to, v in pairs(out) do
+					out[to] = v / total
+				end
+			end
+			return out
+		end
+		local conv = { }
+		for _, t in ipairs(types) do
+			conv[t] = convOf(t)
+		end
+		local added = 0
+		for i, x in ipairs(types) do
+			-- where one unit of gained X ends after the non-skill conversion chain (PoB's order: Physical .. Chaos)
+			local dist = { [x] = 1 }
+			for j = i, #types do
+				local t = types[j]
+				local have = dist[t] or 0
+				if have > 0 then
+					for _, u in ipairs(types) do
+						local share = u ~= t and conv[t][u] or 0
+						if share > 0 then
+							dist[u] = (dist[u] or 0) + have * share
+							dist[t] = (dist[t] or 0) - have * share
+						end
+					end
+				end
+			end
+			if (dist[x] or 0) < 1 - 1e-9 then
+				local names = { "DamageGainAs" .. x, "SkillDamageGainAs" .. x, "ElementalDamageGainAs" .. x,
+					"NonChaosDamageGainAs" .. x, "SkillElementalDamageGainAs" .. x, "SkillNonChaosDamageGainAs" .. x }
+				for _, d in ipairs(types) do
+					names[#names + 1] = d .. "DamageGainAs" .. x
+					names[#names + 1] = "Skill" .. d .. "DamageGainAs" .. x
+				end
+				local rows = { }
+				for _, name in ipairs(names) do  -- (one name a call: ModStore:Tabulate reads at most 8)
+					for _, row in ipairs(list:Tabulate("BASE", cfg, name)) do
+						rows[#rows + 1] = row
+					end
+				end
+				for _, row in ipairs(rows) do
+					local mod = row.mod
+					if (mod.source == own or mod.name:match("^Skill")) and mod.source ~= "LedgerSkillGainConversion"
+							and row.value ~= 0 then
+						local base = mod.name:sub(1, #mod.name - #x)
+						list:NewMod(mod.name, "BASE", -row.value * (1 - (dist[x] or 0)), "LedgerSkillGainConversion",
+							mod.flags, mod.keywordFlags, unpack(mod))
+						for _, y in ipairs(types) do
+							if y ~= x and (dist[y] or 0) > 0 then
+								list:NewMod(base .. y, "BASE", row.value * dist[y], "LedgerSkillGainConversion",
+									mod.flags, mod.keywordFlags, unpack(mod))
+							end
+						end
+						added = added + 1
+					end
+				end
+			end
+		end
+		return added
+	end
+	function bridge.installSkillGainConversion(calcs)
+		if os.getenv("POE2_SKILL_GAIN_CONVERSION") == "0" or not calcs.offence or calcs.offence == wrappedGain then
+			return
+		end
+		local offence = calcs.offence
+		wrappedGain = function(env, actor, activeSkill, ...)
+			bridge.skillGainShift(activeSkill)
+			return offence(env, actor, activeSkill, ...)
+		end
+		calcs.offence = wrappedGain
+	end
+end
+
 local function installDerived()
 	-- (GEM51, the manager 27 Nov 10:42; an UNDERCOUNT) Catalysing Discharge, the skill Catalysing Elements grants
 	-- (TriggeredCatalysingDischargePlayer), has in PoB one stat set and NO damage, so it scored 0. The game gives it three
@@ -6872,6 +6985,7 @@ local function installDerived()
 	end
 	local calcs = require("Modules.CalcBase")
 	bridge.installCrossbowShotCost(calcs)  -- (PBEXPORT3: over the 1.0 overlay only)
+	bridge.installSkillGainConversion(calcs)  -- (SEEDFIX1: a skill's own gain, then the other sources' conversion)
 	if calcs.perform == wrappedPerform or not calcs.perform then
 		return
 	end
@@ -7066,7 +7180,34 @@ function bridge.loadXml(args)
 	wipeGlobalCache()
 	installDerived()  -- (the load calculates: a fresh engine's first load gets the derived outputs too, PassivePointsOver among them)
 	__mainObject__.promptMsg = nil  -- (PARSE2: an earlier call's kept error isn't this build's: recalc's note)
-	loadBuildFromXML(args.xml, args.name or "build")
+	-- (SEEDFIX1 GAP 2, an UNDERCOUNT on paste) current PoB saves a choose-one ascendancy pick as
+	-- <Overrides><VariantOverride effectId="<option>" nodeId="<parent>"/>, with only the parent in the Spec's nodes; the
+	-- pinned PoB reads only AttributeOverride (PassiveSpec.lua Load, "Unexpected element found in Overrides"), so the pick
+	-- was dropped (THE USER's Threads of Chaos -> Weaving Cold). Here the option goes into that Spec's nodes beside its
+	-- allocated parent, as the search's own picks are saved (tree.py ascendancy_choices), so the pinned PoB allocates it.
+	local xmlText = args.xml:gsub("(<Spec%s[^>]*>)(.-)(</Spec>)", function(head, body, tail)
+		local list = head:match('%snodes="([^"]*)"')
+		if not list then
+			return nil
+		end
+		local have, added = { }, { }
+		for id in list:gmatch("%d+") do
+			have[id] = true
+		end
+		for attrs in body:gmatch("<VariantOverride%s([^>]*)>") do
+			local effect, parent = attrs:match('effectId="(%d+)"'), attrs:match('nodeId="(%d+)"')
+			if effect and parent and have[parent] and not have[effect] then
+				have[effect] = true
+				added[#added + 1] = effect
+			end
+		end
+		if #added == 0 then
+			return nil
+		end
+		local joined = list .. (list ~= "" and "," or "") .. table.concat(added, ",")
+		return head:gsub('(%snodes=")[^"]*"', function(open) return open .. joined .. '"' end, 1) .. body .. tail
+	end)
+	loadBuildFromXML(xmlText, args.name or "build")
 	-- (PARSE2) An imported build's item whose base PoB's loaded data doesn't hold (a 1.0 base on the 0.5 data, a
 	-- misspelt base): PoB's load keeps an item only if it has a base (ItemsTab.lua 1276 'if item.base then'), so the
 	-- item was dropped SILENTLY and its slot points at an item id PoB doesn't hold (probe POE2T24325: no freeze here,
@@ -7123,6 +7264,48 @@ function bridge.exportXml()
 		xml = xml:gsub("</PathOfBuilding2>%s*$", '<BuilderTraveller choices="' .. table.concat(choices, ",")
 			.. '"/>\n</PathOfBuilding2>')
 	end
+	-- (SEEDFIX1 GAP 2) each Spec's choose-one picks also as current PoB saves them, <VariantOverride effectId="<option>"
+	-- nodeId="<parent>"/> in its <Overrides>, so THE USER's PoB reads them; the option stays in nodes too (the pinned PoB's
+	-- form, which loadXml reads; current PoB's ImportFromNodeList puts an id its tree doesn't hold aside, unallocated)
+	local specs = build.treeTab and build.treeTab.specList or { build.spec }
+	local index = 0
+	xml = xml:gsub("(<Spec%s[^>]*>)(.-)(</Spec>)", function(head, body, tail)
+		index = index + 1
+		local spec = specs[index]
+		local picks = { }
+		for id, node in pairs(spec and spec.allocNodes or { }) do
+			if node.isMultipleChoiceOption then
+				for _, parent in ipairs(node.linked or { }) do
+					if parent.isMultipleChoice and parent.alloc and parent ~= node then
+						picks[#picks + 1] = { effect = id, parent = parent.id }
+						break
+					end
+				end
+			end
+		end
+		if #picks == 0 then
+			return nil
+		end
+		table.sort(picks, function(a, b) return a.parent < b.parent end)
+		local elems = { }
+		for _, pick in ipairs(picks) do
+			if not body:find('<VariantOverride[^>]-nodeId="' .. pick.parent .. '"') then
+				elems[#elems + 1] = '<VariantOverride effectId="' .. pick.effect .. '" nodeId="' .. pick.parent .. '"/>'
+			end
+		end
+		if #elems == 0 then
+			return nil
+		end
+		local text = table.concat(elems, "\n")
+		local newBody, n = body:gsub("<Overrides>", function() return "<Overrides>\n" .. text end, 1)
+		if n == 0 then
+			newBody, n = body:gsub("<Overrides%s*/>", function() return "<Overrides>\n" .. text .. "\n</Overrides>" end, 1)
+		end
+		if n == 0 then
+			newBody = body .. "<Overrides>\n" .. text .. "\n</Overrides>\n"
+		end
+		return head .. newBody .. tail
+	end)
 	return { xml = xml }
 end
 

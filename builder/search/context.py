@@ -439,6 +439,66 @@ class ItemOption:
 VARIANT_LINE = re.compile(r"^\{variant:([\d,]+)\}(.*)$")
 
 
+def unique_gaps_of(gaps: dict) -> dict[str, set[str]]:
+    """Unique name -> its lines PoB ignores: PoB's gap rows (`gaps`: GameData.gaps / ledger.gap_list), the tool's own
+    uniques' and the 1.0 preview uniques' (Context.unique_gaps; SEEDFIX1: shared with the pasted-code path, which has no
+    Context on the page's inspect)."""
+    found: dict[str, set[str]] = {}
+    for gap in gaps.get("uniques", []):
+        found.setdefault(gap["unique"], set()).add(gap["line"])
+    # (COVU3) the uniques the tool adds (tool_uniques.json) have no rows in PoB's gaps: their ignored lines from PoB's
+    # ModCache (coverage.tool_unique_gaps), so their ledger stand-ins apply (The Master's Reach's Open Weakness recoup)
+    from builder.ledger.coverage import tool_unique_gaps
+    for name, lines in tool_unique_gaps().items():
+        found.setdefault(name, set()).update(lines)
+    # (COV81) and the 1.0 preview uniques' 1.0 text (coverage.preview_unique_gaps: Blueflame Bracers' Cold to Ignite)
+    from builder.ledger.coverage import preview_unique_gaps
+    for name, lines in preview_unique_gaps().items():
+        found.setdefault(name, set()).update(lines)
+    return found
+
+
+_TAGS = re.compile(r"^(?:\{[^}]*\})*")
+
+
+def unique_ledger_lines(name: str, raw: str, ignored: set[str], rolled: bool = False) -> tuple[list[str], list[str]]:
+    """Context.corrected_raw's ledger pass on a unique's text: (its lines with `pob_wrong` lines replaced in place, the
+    stand-ins for the lines PoB ignores, to go at the end). `ignored`: the unique's gap lines, as the data's unique text
+    words them, with ranges ("(200-300)% increased Magnitude of Ignite inflicted with this weapon").
+    (SEEDFIX1) `rolled`: the text is a PASTED item (PoB's export, its rolls fixed: "240% increased ..."), so a line
+    matches a gap line by its template (numbers as #), and a stand-in whose template the text already carries isn't added
+    again (a tool result pasted back holds its earlier stand-ins, perhaps rolled differently from the range: no line
+    twice)."""
+    from builder.ledger.items import template
+
+    lines, added = [], []
+    # (ITEMS14, AUDIT93 HOLD A67-290) a stand-in the text already carries isn't added again: items10's 1.0 implicit
+    # rebuild writes PoB's wording after a line PoB can't read (IMPLICIT_LEDGER_10), and Spinehail's Pierce line, a gap
+    # row too, read 2 Pierces for 1
+    have = {_TAGS.sub("", x).strip() for x in raw.split("\n")}
+    if rolled:
+        ignored_templates = {template(x) for x in ignored}
+        have_templates = {template(x) for x in have}
+    for line in raw.split("\n"):
+        prefix, text = re.match(r"^((?:\{[^}]*\})*)(.*)$", line).groups()
+        gap = text in ignored or (rolled and text.strip() and template(text) in ignored_templates)
+        if gap and (translated := translate(text)) and translated[0].on_items:
+            # (`share:` lines as their item stand-ins since COV17: ledger.item_lines)
+            for extra in item_lines(translated[1]):
+                bare = _TAGS.sub("", extra).strip()
+                if bare in have or (rolled and template(bare) in have_templates):
+                    continue
+                added.append(prefix + extra)  # (two gap lines with one stand-in each count, as for the data's text)
+        elif rolled and "{disabled}" in prefix:
+            pass  # (a pasted result's line the ledger switched off already)
+        elif fixed := wrong(text, name):
+            # (COV83: an `all_lines` entry's several lines each keep the variant tags)
+            line = ("\n".join(prefix + part for part in fixed[1].split("\n")) if fixed[1] is not None
+                    else prefix + "{disabled}" + text)
+        lines.append(line)
+    return lines, added
+
+
 def implicit_variants(implicit: str | None) -> list[tuple[int, str]]:
     """A base's implicit variants (Absent Amulet: one of 7 granted skills, Cast on Critical, Archmage, ...), each with its
     line untagged."""
@@ -768,19 +828,7 @@ class Context:
     @cached_property
     def unique_gaps(self) -> dict[str, set[str]]:
         """Unique name -> its lines PoB ignores."""
-        found: dict[str, set[str]] = {}
-        for gap in self.gaps.get("uniques", []):
-            found.setdefault(gap["unique"], set()).add(gap["line"])
-        # (COVU3) the uniques the tool adds (tool_uniques.json) have no rows in PoB's gaps: their ignored lines from PoB's
-        # ModCache (coverage.tool_unique_gaps), so their ledger stand-ins apply (The Master's Reach's Open Weakness recoup)
-        from builder.ledger.coverage import tool_unique_gaps
-        for name, lines in tool_unique_gaps().items():
-            found.setdefault(name, set()).update(lines)
-        # (COV81) and the 1.0 preview uniques' 1.0 text (coverage.preview_unique_gaps: Blueflame Bracers' Cold to Ignite)
-        from builder.ledger.coverage import preview_unique_gaps
-        for name, lines in preview_unique_gaps().items():
-            found.setdefault(name, set()).update(lines)
-        return found
+        return unique_gaps_of(self.gaps)
 
     def corrected_raw(self, name: str, raw: str) -> str:
         """A unique's text with ledger corrections: lines standing in for the ones PoB ignores are
@@ -789,23 +837,7 @@ class Context:
         from builder.search import loreweave  # (the plain Loreweave the generic price buys: SEARCH24, RESEARCH27)
 
         raw = loreweave.offered(name, raw)
-        ignored = self.unique_gaps.get(name, set())
-        lines, added = [], []
-        # (ITEMS14, AUDIT93 HOLD A67-290) a stand-in the text already carries isn't added again: items10's 1.0 implicit
-        # rebuild writes PoB's wording after a line PoB can't read (IMPLICIT_LEDGER_10), and Spinehail's Pierce line, a gap
-        # row too, read 2 Pierces for 1
-        have = {re.sub(r"^(?:\{[^}]*\})*", "", x).strip() for x in raw.split("\n")}
-        for line in raw.split("\n"):
-            prefix, text = re.match(r"^((?:\{[^}]*\})*)(.*)$", line).groups()
-            if text in ignored and (translated := translate(text)) and translated[0].on_items:
-                # (`share:` lines as their item stand-ins since COV17: ledger.item_lines)
-                added += [prefix + extra for extra in item_lines(translated[1])
-                          if re.sub(r"^(?:\{[^}]*\})*", "", extra).strip() not in have]
-            elif fixed := wrong(text, name):
-                # (COV83: an `all_lines` entry's several lines each keep the variant tags)
-                line = ("\n".join(prefix + part for part in fixed[1].split("\n")) if fixed[1] is not None
-                        else prefix + "{disabled}" + text)
-            lines.append(line)
+        lines, added = unique_ledger_lines(name, raw, self.unique_gaps.get(name, set()))
         return "\n".join(self._with_quality(name, lines) + added)
 
     @cached_property

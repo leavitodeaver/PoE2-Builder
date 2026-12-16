@@ -206,6 +206,11 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     build.objective.groups_enforced = False  # (a reference is scored as it stands: SEARCH38)
     build.objective.slots_hard = False  # (SEARCH51: and never hard-failed on the skill-slot count; its count is in `out`)
     build.call("loadXml", xml=xml)
+    # (SEEDFIX1, an UNDERCOUNT of the gate's targets) the reference's items with the ledger's item corrections, as the
+    # search's own items and a pasted seed's (inner.setup_seed) get them
+    from builder.search import pasted_items
+
+    pasted_items.correct_loaded(build.call, search.ctx.unique_gaps)
     # (SEARCH63; MECHB106's find via the manager 5 Dec 12:24) the ledger's passive corrections, as setup / setup_seed /
     # load give every searched build: without them a reference read none of the corrected tree lines the models count
     search.correct_passives()
