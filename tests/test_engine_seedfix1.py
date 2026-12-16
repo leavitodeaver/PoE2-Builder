@@ -47,8 +47,7 @@ def _ttr(engine) -> dict:
 
 
 # a rare adding Fire to Attacks (nothing to correct on it): Chaos Incarnate's Fire -> Chaos conversion shows on its Fire
-FIRE_RING = "
-".join(["Rarity: RARE", "Probe Loop", "Ruby Ring", "Implicits: 0", "Adds 40 to 60 Fire damage to Attacks"])
+FIRE_RING = "\n".join(["Rarity: RARE", "Probe Loop", "Ruby Ring", "Implicits: 0", "Adds 40 to 60 Fire damage to Attacks"])
 
 
 def _pasted_benevolence(engine) -> str:
