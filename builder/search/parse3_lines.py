@@ -12,7 +12,7 @@ from builder.search.models import raw_mod
 # "N% of Evasion Rating also grants Chaos Damage reduction": 1.0 stat chaos_damage_reduction_%_from_evasion_rating
 # (Stats 28080), on UniquePercentEvasionRatingAppliesToChaosDamage1 (40-50; Duskblight) (checked: every stat id holding
 # "from_evasion" in game 27340507's Mods (Stat1-6), PassiveSkills, SoulCoreStats, GrantedEffectStatSets(PerLevel): this
-# mod is the Chaos stat's one carrier; the 1.0 overlay's texts "also grants Chaos" the same; poe2db not checked). PoB 0.5 parses only the Elemental form, "N% of Evasion Rating also grants
+# mod is the Chaos stat's one carrier; the 1.0 overlay's texts "also grants Chaos" the same; poe2db not checked: second source UNVERIFIED). PoB 0.5 parses only the Elemental form, "N% of Evasion Rating also grants
 # Elemental Damage reduction" (ModParser 3260: EvasionAppliesTo<Fire|Cold|Lightning>DamageTaken BASE N); CalcDefence
 # 2565 reads EvasionAppliesTo<type>DamageTaken for every type of its dmgTypeList, Chaos included, adding N% of Evasion to
 # the Armour that type's hits meet. So the Chaos line is EvasionAppliesToChaosDamageTaken BASE N, the same reading PoB
@@ -39,7 +39,7 @@ def evasion_chaos_model(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # 27820, a weapon-LOCAL stat: hits with that weapon), the implicit of SwordImplcitRefreshBleedOnHitChance1 / 2 (10-15)
 # (checked: every stat id holding "refresh_bleeding" in game 27340507's Mods Stat1-6, PassiveSkills, SoulCoreStats,
 # GrantedEffectStatSets(PerLevel): these two mods only; the global / main_hand_ / off_hand_ / virtual_ forms have no
-# carrier; poe2db not checked). PoB reads nothing of it (ModParser has no "refresh bleeding" form: checked by grep).
+# carrier; poe2db not checked: second source UNVERIFIED). PoB reads nothing of it (ModParser has no "refresh bleeding" form: checked by grep).
 # PoB holds one Bleed at a time (maxStacks 1, CalcOffence 5228) and counts it by applications x Duration (ailmentStacks,
 # 5257-5261): the uptime below one, and past it the "strongest one applies" roll average (5306-5308). A refresh resets
 # the Bleeds already on the target to their full Duration D, so a Bleed lives on while refreshing hits come less than D
@@ -52,7 +52,12 @@ def evasion_chaos_model(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # re-applies the Bleed's damage (taken as the duration only, as the line says).
 BLEED_REFRESH = re.compile(r"^Hits have (\d+(?:\.\d+)?)% chance to refresh Bleeding Duration$", re.I)
 BLEED_REFRESH_TAG = "BleedRefresh"
-BLEED_REFRESH_FIELDS = ["HitSpeed", "Speed", "HitChance", "BleedDuration", "BleedDPS", "DualWieldDoubleHits"]
+BLEED_REFRESH_FIELDS = ["HitSpeed", "Speed", "HitChance", "BleedDuration", "BleedDPS", "DualWieldDoubleHits",
+                        "MainHandHitChance", "OffHandHitChance"]
+# (AUDIT97 A67-323a) the hands the main skill hits with: PoB fills output.MainHand / OffHand only for the hands its pass
+# uses (CalcOffence 2517-2555; the bridge reads them as MainHand<field>, bridge.lua 2219), so a held weapon the skill
+# can't hit with (a two-hander beside another weapon) gets none of the hits.
+HAND_OF = {"Weapon 1": "MainHandHitChance", "Weapon 2": "OffHandHitChance"}
 WEAPON_SLOTS = ("Weapon 1", "Weapon 2")
 
 
@@ -93,6 +98,8 @@ def bleed_refresh_model(lines: list[tuple[str, str]], weapons: set[str], read: d
     hits = float(read.get("HitSpeed") or read.get("Speed") or 0) * float(read.get("HitChance") or 0) / 100
     both = read.get("DualWieldDoubleHits") is True
     held = [s for s in WEAPON_SLOTS if s in weapons]
+    if any(read.get(HAND_OF[s]) is not None for s in held):
+        held = [s for s in held if read.get(HAND_OF[s]) is not None]
     rate = sum(hits * (1.0 if (len(held) < 2 or both) else 0.5) * c for s, c in chances.items() if s in held)
     factor = bleed_life_factor(rate, duration, fight)
     if factor <= 1.0:
@@ -142,7 +149,7 @@ def bow_rain_model(texts: list[str], main_name: str | None, main_types: set[str]
 
 # "Gain N Tailwind after expending a total of M Combo": 1.0 stat on QuarterstaffImplicitTailwindPerCombo1 (1 per 10; a
 # quarterstaff base implicit) (checked: every stat id holding "tailwind" in game 27340507's Stats, and the Mods rows
-# holding them: this one carries the Combo form; poe2db not checked). PoB 0.5 reads nothing of it (its Tailwind keys,
+# holding them: this one carries the Combo form; poe2db not checked: second source UNVERIFIED). PoB 0.5 reads nothing of it (its Tailwind keys,
 # ModParser 697 / 973 / 1583 / 1851 / 6518: none is a gain line). Tailwind (KeywordPopups): a stacking Buff, 2% increased
 # Skill Speed a stack (and movement, Evasion, Deflection), at most 10, all lost when Hit. Its gain rate is the build's
 # own: the Combo its Combo skills expend a second (assumptions.combo_spends: each skill with a Combo requirement at

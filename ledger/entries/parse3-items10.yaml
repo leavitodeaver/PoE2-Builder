@@ -10,7 +10,7 @@
     1.0 stat base_mana_cost_efficiency_+%_of_curse_skills (Stats 22617) on UniqueManaCostEfficiencyOfCurses1 (40-60)
     (checked: every stat id holding "curse_skills" and "cost" in game 27340507's Mods Stat1-6, PassiveSkills,
     SoulCoreStats, GrantedEffectStatSets(PerLevel): this mod is its one carrier; HandWrapsUniqueManaCostEfficiencyOfCurses1
-    despite its id is "increased Damage per Curse on you"; poe2db not checked). PoB 0.5 leaves "of Curses" over (the
+    despite its id is "increased Damage per Curse on you"; poe2db not checked: second source UNVERIFIED). PoB 0.5 leaves "of Curses" over (the
     1.0 still-unread list) but reads "mana cost efficiency" (ModParser 205, ManaCostEfficiency) with the tag "of curse
     skills" (ModParser 1113, KeywordFlag.Curse), which CalcOffence 2310 divides the Mana cost by. Real PoB (probe
     POE2T29700, Despair main, 1.0 overlay, a ring with 50%): ManaCost 178 plain, 178 with the raw line, 119 with the

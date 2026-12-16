@@ -146,3 +146,24 @@ def test_fractional_tailwind_stacks_reach_pob_past_its_multiplier_floor():
     assert both[0]["name"] == "Multiplier:Tailwind" and both[0]["value"] == 3 and len(both) == 6
     whole = models.tailwind_stack_mods(10.0)
     assert len(whole) == 1 and whole[0]["value"] == 10
+
+
+def test_bleed_refresh_counts_only_the_hands_the_main_skill_hits_with():
+    """AUDIT97 A67-323a: two weapons held, but the skill hits with the main hand only (PoB's OffHand pass empty): the
+    sword in the main hand gets all the hits, one in the off hand none."""
+    from builder.search import parse3_lines
+
+    line = "Hits have 15% chance to refresh Bleeding Duration"
+    read = {"Speed": 1.389784074, "HitChance": 76, "BleedDuration": 8, "BleedDPS": 9.05, "DualWieldDoubleHits": False,
+            "MainHandHitChance": 76}
+    alone, _ = parse3_lines.bleed_refresh_model([("item:Weapon 1", line)], {"Weapon 1"}, read, "Eviscerate", True, 600.0)
+    main, _ = parse3_lines.bleed_refresh_model([("item:Weapon 1", line)], {"Weapon 1", "Weapon 2"}, read, "Eviscerate",
+                                               True, 600.0)
+    assert main[0]["value"] == alone[0]["value"]
+    off, why = parse3_lines.bleed_refresh_model([("item:Weapon 2", line)], {"Weapon 1", "Weapon 2"}, read, "Eviscerate",
+                                                True, 600.0)
+    assert off == [] and why[0]["value"] == "+0"
+    both = {**read, "OffHandHitChance": 70}
+    half, _ = parse3_lines.bleed_refresh_model([("item:Weapon 1", line)], {"Weapon 1", "Weapon 2"}, both, "Eviscerate",
+                                               True, 600.0)
+    assert 0 < half[0]["value"] < alone[0]["value"]
