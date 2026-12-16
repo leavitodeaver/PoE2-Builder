@@ -19889,6 +19889,48 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
         "play": (f"Keep Herald of Chayula up, hit the boss with {main_name} and press Dreamer's Wrath now and then to "
                  f"explode its Decay: with it {dps:,.0f} DPS; without the Herald 0.")}]
 
+
+# (PBEXPORT8, the manager 16 Dec 05:26 (b); an UNDERCOUNT against bosses with Energy Shield) Soulbreaker (1.0): the
+# support "Supports Skills you use yourself, causing them to Trigger a Chaos damage nova when breaking target Energy
+# Shield" (SupportSoulbreakerPlayer triggers_soulbreaker_on_breaking_enemy_energy_shield), the nova
+# (TriggeredSoulbreakerPlayer) "support_soulbreaker_%_enemy_energy_shield_dealt_as_chaos_damage" 10: 10% of the
+# target's Energy Shield as Chaos; PoB maps the stat nowhere (checked: the overlay's SkillStatMap, the vendor's
+# SkillStatMap / Modules, engine/*.lua: no reader), so it scored 0. The boss's Energy Shield is the preset's
+# (bosses.pool: EnergyShieldFromLife x the Unique rarity's +400%; 0 for Ash, the Bodach, Olroth, the Aberration), and no
+# preset regains ES in the fight (bosses' R39-9 note), so it breaks ONCE a fight: one nova (a Life bar's own ES per
+# bar is UNVERIFIED: one break, the smaller reading). That break comes from a supported skill at its share of the
+# build's damage (LOW: whichever hit lands as the ES runs out). The nova takes its damage off the pool the build must
+# clear, so the build's DPS gains x pool / (pool - nova): added = DPS x nova / (pool - nova). Chaos through the boss's
+# Chaos resistance; damage modifiers on the nova not read (base only, an UNDERCOUNT). LOW.
+SOULBREAKER = "Soulbreaker"
+SOULBREAKER_ES_SHARE = 0.10  # support_soulbreaker_%_enemy_energy_shield_dealt_as_chaos_damage 10 (1.0 overlay)
+SOULBREAKER_ENTRY = "model-pbexport8-soulbreaker"
+
+
+def soulbreaker_model(share: float, es: float, pool: float, chaos_resist: float, dps: float, how: str,
+                      forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(added DPS, notes) of Soulbreaker's one nova a fight (see above): `share` the supported skills' share of the
+    build's damage, `es` the boss's Energy Shield, `pool` the Life + ES the fight takes off, `dps` the build's."""
+    if not rules10.on() or SOULBREAKER_ENTRY in forbidden or share <= 0:
+        return 0.0, []
+    label = "Soulbreaker: a Chaos nova when the boss's Energy Shield breaks*"
+    if es <= 0 or pool <= 0 or dps <= 0:
+        return 0.0, [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": SOULBREAKER_ENTRY,
+                      "basis": f"the boss has no Energy Shield to break ({how}): no nova, 0", "play": ""}]
+    share = min(max(number(share), 0.0), 1.0)
+    nova = SOULBREAKER_ES_SHARE * es * (1 - number(chaos_resist) / 100) * share
+    nova = min(nova, 0.5 * pool)
+    added = number(dps) * nova / (pool - nova)
+    return added, [{
+        "label": label, "value": f"{added:,.1f} DPS", "confidence": "LOW", "entry": SOULBREAKER_ENTRY,
+        "basis": (f"{SOULBREAKER_ES_SHARE:.0%} of the boss's Energy Shield as Chaos when a supported skill breaks it: "
+                  f"{how}; once a fight (no preset regains ES), from a supported skill at its {share:.0%} share of the "
+                  f"damage (LOW), through the boss's {number(chaos_resist):g}% Chaos resistance: {nova:,.0f} off a "
+                  f"{pool:,.0f} pool, the build's {number(dps):,.0f} DPS x {pool / (pool - nova):.4f}. Damage "
+                  "modifiers on the nova not read (an UNDERCOUNT); a Life bar's own ES (more breaks) UNVERIFIED"),
+        "play": (f"Soulbreaker's nova fires once, when your supported skill breaks the boss's Energy Shield: with it "
+                 f"{added:,.1f} DPS over the fight; against a boss without Energy Shield 0.")}]
+
 # Herald of Thunder's bolts (GEM23; an UNDERCOUNT: probe POE2T3534, PoB scores its Bolt set Speed 0, TotalDPS 0, and a
 # Lightning Arrow build's FullDPS is 63.24 with or without it). The game (26650308): ActiveSkills herald_of_thunder
 # "While active, killing [Shock|Shocked] enemies with a non-[Herald] [Attack] [Hit] will cause subsequent [Attack]
@@ -38622,7 +38664,7 @@ LL_LIMIT = ("base_number_of_living_lightning_allowed", 5.0)
 # MECHB43: game 26650308 GrantedEffectsPerLevel, every field of every effect, level 1 against level 20 (or its top level):
 # only this one and a monster's, MDExpeditionHermitSpiderFireball; GrantedEffectStatSetsPerLevel, every additional,
 # float, implicit stat and flag, crit and multiplier: Soulbreaker's 11% crit (no PoB skill data in 0.5; 1.0's overlay has TriggeredSoulbreakerPlayer, whose one damage stat,
-# support_soulbreaker_%_enemy_energy_shield_dealt_as_chaos_damage 10, PoB maps nowhere: still 0, PBEXPORT8), Demon
+# support_soulbreaker_%_enemy_energy_shield_dealt_as_chaos_damage 10, PoB maps nowhere: now soulbreaker_model's, PBEXPORT8), Demon
 # Magus's triggered_by_meta_minion flag and the unused "[DNT-UNUSED] Shadow Thief Slash" (neither in PoB), the curses' and
 # Thunderstorm's target-level caps (rising per level, none from 18: MECH33's and GEM15's notes); PoB's Data/Skills: MECHB42's
 # SingleLevelSkill scan, the same one. Second source: poe2db Living_Lightning_II "Cooldown Time: 0.20 s (8 Times)" and

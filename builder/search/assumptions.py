@@ -6266,6 +6266,37 @@ def herald_of_chayula_gem(build: Build, main: models.Skill | None, stats: dict,
     resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
     return models.herald_of_chayula_gem_model(level, hits, other, resist, main.name, node, forbidden)
 
+
+def soulbreaker(build: Build, main: models.Skill | None, stats: dict,
+                forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(PBEXPORT8; added DPS, notes) for Soulbreaker (models.soulbreaker_model): the share of the build's damage from
+    groups it supports (Full DPS rows by the groups' skill names; the main group alone outside Full DPS), the boss
+    preset's Energy Shield and pool (bosses.pool, conditions.boss_pool), its Chaos resistance."""
+    if not rules10.on() or main is None:
+        return 0.0, []
+    supported = [g for g in build.groups() if g["enabled"] and any(
+        x["name"] == models.SOULBREAKER and x.get("support") and x.get("enabled", True) for x in g.get("gems") or [])]
+    if not supported:
+        return 0.0, []
+    from builder.search import bosses
+    from builder.search import conditions as conditions_mod
+    got = build.call("stats", fields=["CombinedDPS", "FullDPS", "SkillDPS"])
+    full = models.number(got.get("FullDPS"))
+    main_group = (build.main_group() or {}).get("index")
+    if getattr(build.objective, "full", False) and full > 0:
+        names = {s["name"] for g in supported for s in g.get("skills") or []}
+        share = sum(models.number(e.get("dps")) * (e.get("count") or 1) for e in got.get("SkillDPS") or []
+                    if e.get("name") in names) / full
+        dps = full
+    else:
+        share = 1.0 if any(g["index"] == main_group for g in supported) else 0.0
+        dps = models.number(got.get("CombinedDPS"))
+    name = bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}).name
+    _life, es, how = bosses.pool(name)
+    pool = conditions_mod.boss_pool(name)
+    resist = models.number((build.call("getConfig")["input"] or {}).get("enemyChaosResist"))
+    return models.soulbreaker_model(share, es, pool, resist, dps, how, forbidden)
+
 def herald_of_thunder(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Herald of Thunder's bolts (GEM23's models.herald_of_thunder_model): the Herald in an enabled
     group (its Bolt set's AverageDamage from setRates, its storm hits from the gem's level stats), the main skill's
@@ -13478,6 +13509,9 @@ class Assumptions:
             self.cut_entries(note.pop("entry_cut", None) or {})
         thunder, thunder_notes = herald_of_thunder(build, main)  # (GEM23: its bolts after Shocked kills)
         chayula, chayula_notes = herald_of_chayula_gem(build, main, stats, forbidden)  # (PBEXPORT8: the GEM's explosions)
+        soul_nova, soul_notes = soulbreaker(build, main, stats, forbidden)  # (PBEXPORT8: the ES-break nova)
+        hand_mods += [models.added_input("Soulbreaker", soul_nova)] if soul_nova > 0 else []
+        hand_notes += soul_notes
         hand_mods += [models.added_input("HeraldOfChayulaGem", chayula)] if chayula > 0 else []
         hand_notes += chayula_notes
         mech149_zero(models.HERALD_OF_THUNDER, thunder, thunder_notes)  # (R10 MECH149)
