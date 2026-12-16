@@ -6846,13 +6846,15 @@ function bridge.ricochetTerrainCount(activeSkill)
 		return nil
 	end
 	-- the skill's own: the ProjectileCount BASE mods PoB merged from its granted effect (source "Skill:<id>", CalcActiveSkill
-	-- mergeStatSet; Spark's per-level base_number_of_projectiles), else 1
+	-- mergeStatSet; Spark's per-level base_number_of_projectiles), plus PoB's one "Base" projectile (CalcSetup 997:
+	-- SkillStatMap maps base_number_of_projectiles with base = -1, so Spark's 9 at level 20 is 8 from the skill + that 1;
+	-- FIXUP5: without it Spark read 8 + 3 chains, POE2T30338, an UNDERCOUNT of 1 projectile), else 1
 	local base = 0
 	local effect = activeSkill.activeEffect
 	local own = effect and effect.grantedEffect and ("Skill:" .. tostring(effect.grantedEffect.id))
 	local list = activeSkill.skillModList
 	for _, row in ipairs(list and own and list:Tabulate("BASE", activeSkill.skillCfg, "ProjectileCount") or { }) do
-		if row.mod and row.mod.source == own and type(row.value) == "number" then
+		if row.mod and (row.mod.source == own or row.mod.source == "Base") and type(row.value) == "number" then
 			base = base + row.value
 		end
 	end

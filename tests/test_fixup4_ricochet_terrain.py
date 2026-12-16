@@ -20,7 +20,8 @@ local function skill(supportStats, built, more)
 	list[#list + 1] = effect
 	local rows = { { mod = { source = "Skill:SupportFoo" }, value = 2 }, { mod = { source = "Item:1" }, value = 2 } }
 	if built.base_number_of_projectiles then
-		rows[#rows + 1] = { mod = { source = "Skill:SparkPlayer" }, value = built.base_number_of_projectiles }
+		rows[#rows + 1] = { mod = { source = "Skill:SparkPlayer" }, value = built.base_number_of_projectiles - 1 }
+		rows[#rows + 1] = { mod = { source = "Base" }, value = 1 }  -- (FIXUP5: PoB's CalcSetup "Base" 1; the stat maps base = -1)
 	end
 	return { effectList = list, activeEffect = effect, skillCfg = { },
 		skillModList = { More = function() return more or 1 end, Tabulate = function() return rows end } }
