@@ -734,6 +734,25 @@ MAIN_PRESS_TAG = PRESS_CAP_TAG
 # whose Mana outruns the income leaves the main 0 (POE2T28916: Glacial Cascade 63 Mana x 0.5/s against 19.4/s income).
 # POE2_MANA_CAP_TIME_SHARE=0: before.
 MANA_CAP_TIME_SHARE = os.environ.get("POE2_MANA_CAP_TIME_SHARE", "1") != "0"
+# (ROLES3, AUDIT98 HOLD A67-358, an OVERCOUNT from MANA_CAP_TIME_SHARE) with the main's cost charged at its time share t,
+# the cap's line holds cut_t = min(1, paid / (t x full spend)): right for the headline (PoB's Full DPS has the main's
+# entry at t already) and for main_time_share (t x cut_t), but the readers that put the cut on PoB's FULL Speed
+# (main_use_cut / build.main_cost_cut, models.main_paid_cut, at_paid, at_cost_cut: placed mains, Sacrifice / Pact, the
+# Energy metas' triggers, Triskelion, corpses, conditions' readers) read paid / t uses, x1/t too many. The line now
+# carries "time": t (cap_line); held_cost_cut gives those readers the main's uses as a share of PoB's full pace, cut_t x
+# t = min(t, paid / full spend), and main_time_share the line's own cut_t (build.main_cost_cut_charged), so no reader
+# takes t twice or not at all. Also the main's own hit income and its part of the fight's full-pace damage at t
+# (mana_cap). POE2_MANA_CAP_READERS=0: before (POE2_MANA_CAP_TIME_SHARE=0: t = 1, both before).
+MANA_CAP_READERS = os.environ.get("POE2_MANA_CAP_READERS", "1") != "0"
+
+
+def cap_line(scale: float, name: str, tshare: float = 1.0) -> dict:
+    """The Mana cost cap's DPS MORE line on the main `name` (MANA_CAP_TAG), with the time share its cost was charged at
+    ("time", only below 1; MANA_CAP_READERS' note)."""
+    line = models.raw_mod("DPS", "MORE", 100 * (scale - 1), name, tag=MANA_CAP_TAG)
+    if MANA_CAP_READERS and tshare < 1.0 - 1e-12:
+        line["time"] = max(float(tshare), 0.0)
+    return line
 # (ROLES2, the manager 06:42 item 1, an OVERCOUNT) press_mana charges the side groups' presses as a fixed spend off the
 # Mana income first, so a press rate whose OWN Mana outran the income left the main 0 (POE2T28916: Glacial Cascade 63
 # Mana x 0.5/s = 31.5/s against 19.4/s) while the press itself still counted at its full rate in Full DPS. Now, when the
@@ -6108,6 +6127,7 @@ def publish_cost_cut(build, mods) -> None:
     of = getattr(build, "main_cost_cut_of", None) or (None, None)
     if of[0] is not None:
         build.main_cost_cut = Assumptions.held_cost_cut(mods, of[0])
+        build.main_cost_cut_charged = Assumptions.held_cost_cut(mods, of[0], charged=True)  # (A67-358)
 
 
 def main_use_cut(build, name: str | None = None, group=None) -> float:
@@ -6120,6 +6140,15 @@ def main_use_cut(build, name: str | None = None, group=None) -> float:
         if name != of[0] or (group is not None and of[1] is not None and group != of[1]):
             return 1.0
     return models.main_paid_cut(build)  # (R10 MODEL18: the one shared reading)
+
+
+def charged_use_cut(build) -> float:
+    """(ROLES3, A67-358: MANA_CAP_READERS' note) The cost cap's cut as its line charges it (cut_t, at the main's time
+    share): build.main_cost_cut_charged, else main_use_cut (no time-charged line: the same)."""
+    if getattr(build, "main_cost_cut", None) is None:
+        return 1.0
+    held = getattr(build, "main_cost_cut_charged", None)
+    return main_use_cut(build) if held is None else max(0.0, min(1.0, number(held)))
 
 
 def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, cost: bool = True) -> float:
@@ -6136,7 +6165,8 @@ def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, 
                     or str(k).startswith(f"{main.name}:")), 1.0)
     share = max(0.0, min(1.0, own * (1.0 - objective.busy())))
     if cost:  # (R10 MODEL17: COST_CUT_READERS' note, the main's uses at what its pools pay)
-        share *= main_use_cut(build)
+        # (ROLES3, A67-358) the cut as the line charges it, at this time share: not main_use_cut's x t again
+        share *= main_use_cut(build) if not MANA_CAP_READERS else charged_use_cut(build)
     # (MECHC51, the manager 18:28: its readers count the main skill's hits or uses, so the main-skill hit cut too;
     # `hits=False` for a time reader, and for Conditions.evidence, which applies the cut itself)
     return hit_cut_share(build, share) if hits else share
@@ -8878,6 +8908,7 @@ class Assumptions:
         # (R10 MODEL17; FINALIZE7's POE2T20737-20740 via the manager 02:48, an OVERCOUNT) the cost cap's cut as PoB holds
         # it, the main's EFFECTIVE use rate = PoB's x this (COST_CUT_READERS' note); 1.0 with no cap line
         build.main_cost_cut = Assumptions.held_cost_cut(getattr(self, "mods", None), main)
+        build.main_cost_cut_charged = Assumptions.held_cost_cut(getattr(self, "mods", None), main, charged=True)
         build.main_cost_cut_of = (main.name, main.group) if main is not None else (None, None)
         main_gems = {g["name"] for g in group["gems"]} if group else set()
         stats = build.call("stats", fields=models.MODEL_FIELDS)
@@ -23035,8 +23066,10 @@ class Assumptions:
             self.build.totem_upkeep = (up, 1.0, how)
         # (MODEL12, BUILDTEST5 bt28 (b): MAIN_PRESS_TAG's note) the main's own cost a second at the pace main_cap holds
         press = main_press_share(getattr(self, "mods", None), main.name)
+        tshare = 1.0  # (ROLES3, A67-358: the time share the main's cost is charged at, stamped on the cap's line)
         if MANA_CAP_TIME_SHARE and callable(getattr(getattr(self.build, "objective", None), "busy", None)):
-            press *= main_time_share(self.build, main, hits=False, cost=False)  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
+            tshare = main_time_share(self.build, main, hits=False, cost=False)
+            press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
         try:
             self.build.press_mana_fit = {}  # (ROLES2: PRESS_MANA_FIT, this pass's reading)
         except AttributeError:
@@ -23385,6 +23418,20 @@ class Assumptions:
                 main_share = (free_main + kids) / free_full
                 main_share_how = (f"{free_main + kids:,.0f} DPS at its full pace{child_how} of PoB's {free_full:,.0f} "
                                   "Full DPS, the cost cap's cut out")
+        if MANA_CAP_READERS and tshare < 1.0:
+            # (ROLES3, AUDIT98 A67-358's second part, an OVERCOUNT) the main is used only `tshare` of the fight, so the
+            # income its own hits make is tshare of PoB's full-pace figure, as its spend is (press above): the pool's
+            # income keeps its other parts whole and its hit part at tshare (models.cost_pace: s (spend - H') = income'
+            # - H' + ...). Its part of the fight's damage at the full pace is tshare of main_full too (main_share)
+            for pool, hit in list(hits.items()):
+                if pool in pools and number(hit) > 0:
+                    income, how, spend = pools[pool]
+                    pools[pool] = (income - (1.0 - tshare) * number(hit), how, spend)
+                    hits[pool] = number(hit) * tshare
+            if main_share < 1.0 or main_share_how:
+                kept = main_share * tshare
+                main_share = kept / (kept + (1.0 - main_share)) if kept + (1.0 - main_share) > 0 else 1.0
+                main_share_how += f"; the main used {tshare:.0%} of the fight (its press-model time share, A67-358)"
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
         if row is not None and mom_pool_how:  # (R10 MODEL21: the shared starting pool)
@@ -23426,7 +23473,7 @@ class Assumptions:
                              + (upkeep[2] if upkeep is not None else "no placement read") + "), the cut the headline"
                              + ("; on the totem's own attacks here, its Ancestral Spirits through their count"
                                 if self.totem_cut == "both" else ""))
-            return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name, tag=MANA_CAP_TAG)], [row]
+            return [cap_line(scale, main.name, tshare)], [row]
         if unclassified:  # (MECHD24's totem row, now only for a totem main no count / cap rule reads)
             row["value"] = f"x1 (a totem main: its spend read as placing nonstop, too high); row: x{scale:.3f}"
             row["basis"] += ("; a totem main no totem rule reads: a row, the headline unchanged (COV76 bt2 (c): a totem "
@@ -23435,15 +23482,17 @@ class Assumptions:
         if hand:
             row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
                              "the 10% sustain floor stays a feasibility check)")
-        return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name, tag=MANA_CAP_TAG)], [row]
+        return [cap_line(scale, main.name, tshare)], [row]
 
     @staticmethod
-    def held_cost_cut(mods, main) -> float:
+    def held_cost_cut(mods, main, charged: bool = False) -> float:
         """(R10 MODEL17, COST_CUT_READERS' note) The Mana cost cap's cut on the main skill as PoB holds it: its
         MANA_CAP_TAG DPS MORE line (mana_cap's, restored with the snapshot) as 1 + value / 100, in [0, 1]; 1.0 with no
         line or no main. A totem main's count cut has no such line: above 0 it slows PoB's Speed itself (its TotemCount
         "more Attack and Cast Speed" line), so PoB's use rate already holds it; at 0 totems up its line is "100% less
-        Damage", which leaves PoB's Speed at one totem's, so that reads 0 here (no totem up: no use)."""
+        Damage", which leaves PoB's Speed at one totem's, so that reads 0 here (no totem up: no use).
+        (ROLES3, A67-358: MANA_CAP_READERS' note) A Mana line charged at a time share t ("time") gives the main's uses as a
+        share of PoB's full pace, its cut x t; `charged`: the line's own cut (main_time_share's, which takes t itself)."""
         name = getattr(main, "name", main)
         if name is None:
             return 1.0
@@ -23459,6 +23508,8 @@ class Assumptions:
             line = next((m for m in mine if m.get("tag") == tag), None)
             if line is not None:
                 cut *= min(max(1 + number(line.get("value")) / 100, 0.0), 1.0)
+                if tag == MANA_CAP_TAG and not charged and line.get("time") is not None:  # (A67-358)
+                    cut *= min(max(number(line.get("time")), 0.0), 1.0)
         # (META2; AUDIT93 A67-292) Delayed Reaction's paced uses (models.DELAYED_PACE_TAG) cut the same use rate
         pace = next((m for m in mine if m.get("tag") == models.DELAYED_PACE_TAG), None)
         return cut if pace is None else cut * min(max(1 + number(pace.get("value")) / 100, 0.0), 1.0)

@@ -31,3 +31,31 @@ def test_curse_gems_reads_all_gems(monkeypatch):
     assert c.curse_gems(SimpleNamespace(gems={"Dominate": DOMINATE})) == {"Dominate": DOMINATE}
     monkeypatch.setenv("POE2_CURSE_ALL_GEMS", "0")
     assert "Cast on Charm Use" not in c.curse_gems(ctx)
+
+
+# ---- A67-358 (AUDIT98 HOLD on dfcb55db7): the Mana cap's line charged at the main's time share t
+from builder.search import assumptions as a
+
+
+def test_cap_line_carries_the_time_share_and_readers_get_uses_of_the_full_pace():
+    line = a.cap_line(0.5, "Ice Strike", 0.7)  # (cut_t = paid / (t x spend) = 0.5: paid = 0.35 of the full spend)
+    assert line["time"] == 0.7 and "time" not in a.cap_line(0.5, "X")
+    mods = [line]
+    assert abs(a.Assumptions.held_cost_cut(mods, "Ice Strike") - 0.35) < 1e-9  # (uses / PoB's full pace)
+    assert abs(a.Assumptions.held_cost_cut(mods, "Ice Strike", charged=True) - 0.5) < 1e-9  # (the line's own)
+
+
+def test_main_time_share_takes_t_once():
+    line = a.cap_line(0.4, "Ice Strike", 0.7)
+    build = SimpleNamespace(objective=SimpleNamespace(press_scales={"Ice Strike": 0.7}, busy=lambda: 0.0))
+    a.publish_cost_cut(SimpleNamespace(), [])  # (no main named: nothing published)
+    build.main_cost_cut_of = ("Ice Strike", 1)
+    a.publish_cost_cut(build, [line])
+    assert abs(build.main_cost_cut - 0.28) < 1e-9 and abs(build.main_cost_cut_charged - 0.4) < 1e-9
+    share = a.main_time_share(build, SimpleNamespace(name="Ice Strike"), hits=False)
+    assert abs(share - 0.28) < 1e-9  # (0.7 x 0.4: what the Mana pays, the binding one; not 0.7 x 0.28)
+
+
+def test_readers_switch_off(monkeypatch):
+    monkeypatch.setattr(a, "MANA_CAP_READERS", False)
+    assert "time" not in a.cap_line(0.4, "Ice Strike", 0.7)
