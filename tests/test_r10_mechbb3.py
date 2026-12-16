@@ -7,6 +7,20 @@ from builder.search import models
 from builder.search.models import Skill
 
 
+@pytest.fixture(autouse=True)
+def _pob_data_05(monkeypatch):
+    """(MAINFIX1, AUDIT96 403p) This file pins its 1.0 corrections over PoB's 0.5 numbers: models.pob_data_05() and
+    data10.active() say which PoB data is in force, and the corrections step aside over PoB's approved 1.0 data overlay
+    (on by default since 14 Dec), whose numbers are 1.0's already. So every test here sets the 0.5 data; a test that
+    sets models.POB_DATA_05 itself still wins. (checked for Earthshatter: the overlay's act_str.lua spike_slam_max_spikes
+    by level, 5 / 6 / 7 / ... / 9 at 20, equals models.EARTHSHATTER_SPIKES_1_0; AUDIT96 checked the cast times. The
+    overlay side of the other corrections here is pinned by no test: UNVERIFIED per model.)"""
+    from builder.pob import data10
+
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    monkeypatch.setattr(data10, "active", lambda *a, **k: False)
+
+
 @pytest.fixture
 def rules05(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
