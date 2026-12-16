@@ -1360,7 +1360,7 @@ def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict],
 #   than I triggers none: the play row says how often to recast instead;
 # - hits on the boss a Gale: recovery.twister_hits' reading at Gale's own numbers (one hit, plus the roaming twisters'
 #   passes through the boss over their life at the 0.66 s interval, x the boss's stay in their roam space; LOW, rows:
-#   every twister's launch on the boss, x5);
+#   every twister's launch on the boss, x5, capped at the Gale's 0.66 s lock: 4 in 2 s, GEMR5 C14);
 # - each hit Gale's PoB average hit x its hit chance. Not counted: its 50% extra damage of a matching Elemental Ground
 #   ("twister_gain_%_elemental_damage_of_corresponding_type", Condition TwisterFire / Cold / Lightning, no box of ours
 #   sets it: an UNDERCOUNT for a build that makes Ground, said in the note).
@@ -1382,7 +1382,10 @@ def gale_hits(count: float, duration: float, radius: float, boss_r: float, stay:
     rho = max(number(radius), 0.0) + max(number(boss_r), 0.0)
     area = math.pi * recovery.TWISTER_ROAM ** 2
     still = 1 + (k - 1) * (1 - math.exp(-count * 2 * rho * recovery.TWISTER_SPEED * LG_HIT_INTERVAL / area))
-    return 1 + (still - 1) * min(max(number(stay), 0.0), 1.0), count
+    # (GEMR5, RESEARCH116 C14: "Twisters fired from the same Trigger can Hit the same target no more than once every
+    # 0.66 seconds": the lock is the Gale's, so its twisters together hit the boss at most k times; the every-launch
+    # row was `count`, 5, above that)
+    return 1 + (still - 1) * min(max(number(stay), 0.0), 1.0), min(count, float(k))
 
 
 def lundaras_gale_model(storm: str, uses: float, duration: float, recovery: float, hit: float, hits: float,
@@ -1600,3 +1603,1248 @@ def see_red(build, main: str | None) -> tuple[list[dict], list[dict]]:
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
     share, share_how = see_red_attack_share(boss)
     return see_red_model(1.0 - absent, share, "; ".join(parts) or "no supported skill Bleeds", share_how)
+
+
+# (R10 GEMR5, 16 Dec; stub_damage_unread_10.tsv row 35) Sevira's Malice (1.0 sup_int.lua SupportSevirasMalicePlayer,
+# requires Hit; gemFamily BitingFrost; adds SkillConsumesFreeze, so the consumer readers already cut the boss's Freeze):
+# "Supports any Skill that Hits, causing it to Consume Freeze on the target to inflict Corrupted Blood. Cannot Support
+# Skills that already Consume Freeze." Stats: consume_freeze_on_hit_to_inflict_corrupted_blood_%_damage_dealt 60,
+# never_freeze (PoB: CannotFreeze), hits_cannot_consume_corrupted_blood. PoB maps the first and the last to nothing (no
+# SkillStatMap entry; no reader of ours: checked readers.sh consume_freeze_on_hit / Sevira / SupportSevirasMalice over
+# builder, engine, ledger and the lane tips: only supports_gem2.json's catalog note). An UNDERCOUNT before.
+# Model (the rate is the build's own: no Freeze source, nothing):
+# - Freezes consumed a second = the build's Freezes a second (build.freeze_rate: every group's buildup; the supported
+#   skill itself never Freezes) x the chance a supported hit lands within the Freeze, 1 - e^(-hits x its duration)
+#   (hits random in time; models.immobilise_duration at the main's Freeze duration lines, LOW for another group's).
+# - Each consuming Hit inflicts 60% of its damage as Corrupted Blood: PoB's AverageHit (after the boss's mitigation).
+# - The boss's ONE pool (models.corrupted_blood_extra, with the build's other sources beside it, as bloodbarrier_10),
+#   drained only by damage the supported skill's Hits don't deal (hits_cannot_consume_corrupted_blood): FullDPS less the
+#   main's hit DPS (PoB's TotalDPS). The drain removes its share of the boss (drain / FullDPS of its Life and Energy
+#   Shield) in the same fight time, so the pool runs over that share (LOW: the pool's half-Life cap read on the share).
+#   With no other damage the pool never drains: 0, said.
+# Main skill only (a side group's consumes not read: said). Not corrected (said): the build's other Corrupted Blood
+# sources read the main's hits as draining the pool too (their own models); the 1.0 stat is "of damage dealt" (MEDIUM).
+SEVIRAS_MALICE = "Sevira's Malice"
+SEVIRAS_MALICE_PCT = 60.0  # (consume_freeze_on_hit_to_inflict_corrupted_blood_%_damage_dealt, the 1.0 overlay)
+SEVIRAS_MALICE_ENTRY = "model-gemr5-seviras-malice"
+
+
+def seviras_malice_model(freezes: float, hits: float, freeze_seconds: float, hit: float, full: float, own: float,
+                         life: float, shield: float, other_inflict: float = 0.0, boost: float = 1.0,
+                         pct: float = SEVIRAS_MALICE_PCT) -> tuple[float, dict]:
+    """(added DPS, note) for Sevira's Malice on the main skill (see above): `freezes` the boss's Freezes a second, `hits`
+    the main's landing hits a second, `hit` one hit's damage, `full` FullDPS, `own` the main's hit DPS (no drain),
+    `life` / `shield` the boss's pool, `other_inflict` the build's other Corrupted Blood a second."""
+    from builder.search import models
+    freezes, hits, hit = max(number(freezes), 0.0), max(number(hits), 0.0), max(number(hit), 0.0)
+    catch = 1.0 - math.exp(-hits * max(number(freeze_seconds), 0.0))
+    consumed = freezes * catch
+    inflict = consumed * pct / 100.0 * hit
+    drain = max(number(full) - number(own), 0.0)
+    label = f"{SEVIRAS_MALICE}: Corrupted Blood from consumed Freezes*"
+    basis = (f"Supported hits Consume the boss's Freeze to inflict Corrupted Blood of {pct:g}% of their damage; they never "
+             f"Freeze themselves. The build Freezes the boss {freezes:.3f} times a second; a supported hit ({hits:.2f} a "
+             f"second) lands within a {number(freeze_seconds):.2f} s Freeze {catch:.0%} of the time: {consumed:.3f} "
+             f"consumes a second x {pct:g}% x {hit:,.0f} = {inflict:,.3g} Corrupted Blood a second")
+    if inflict <= 0:
+        return 0.0, {"label": label, "value": "0", "confidence": "MEDIUM", "entry": SEVIRAS_MALICE_ENTRY,
+                     "basis": basis + (": no Freeze from another source, nothing consumed" if freezes <= 0 else
+                                       ": the supported skill doesn't hit in the fight, nothing consumed"), "play": (
+                         "Pair it with a skill that Freezes the boss: the supported skill can't Freeze")}
+    if drain <= 0 or number(full) <= 0 or life <= 0:
+        return 0.0, {"label": label, "value": "0", "confidence": "MEDIUM", "entry": SEVIRAS_MALICE_ENTRY,
+                     "basis": basis + ("; the supported skill's hits can't remove Corrupted Blood and the build deals "
+                                       "no other damage, so the pool never turns into Life lost: 0"),
+                     "play": "Other damage (another skill, ailments) is what turns the Corrupted Blood into Life lost"}
+    f = min(drain / number(full), 1.0)
+    both, how = models.corrupted_blood_extra(other_inflict + inflict, drain, life * f, shield * f, boost)
+    alone = (models.corrupted_blood_extra(other_inflict, drain, life * f, shield * f, boost)[0]
+             if other_inflict > 0 else 0.0)
+    added = max(both - alone, 0.0)
+    return added, {
+        "label": label, "value": f"+{added:,.1f} DPS", "confidence": "MEDIUM-LOW (the drain's share; the Freeze timing)",
+        "entry": SEVIRAS_MALICE_ENTRY, "cb_inflict": inflict,
+        "basis": (basis + f"; only the damage its hits don't deal removes it ({drain:,.0f} of {number(full):,.0f} DPS, "
+                  f"over that {f:.0%} share of the boss)" + (f", beside the build's other {other_inflict:,.0f} a second"
+                                                             if other_inflict > 0 else "") + f": {how}"),
+        "play": (f"Freeze the boss with another skill and keep hitting with the supported one; damage from other skills "
+                 f"turns the Corrupted Blood into Life lost (without Sevira's Malice: {added:,.1f} DPS less)")}
+
+
+def seviras_malice(build, main, stats: dict, texts: list[str], other_inflict: float = 0.0) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Sevira's Malice on the main skill's group (see above); 0 elsewhere or under 0.5."""
+    from builder.search import assumptions as asm, bosses, conditions as conditions_mod, models
+    if not rules10.on() or main is None:
+        return 0.0, []
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if not group or not any(x.get("name") == SEVIRAS_MALICE and x.get("enabled", True) for x in group.get("gems") or []):
+        return 0.0, []
+    own = asm.with_main_share(build, build.call("stats", fields=[
+        "AverageHit", "TotalDPS", "FullDPS", "Speed", "HitChance", *models.IMMOBILISE_FIELDS]), main)
+    hits = models.hits_per_second(models.at_main_share(own))
+    freezes = models.number((getattr(build, "freeze_rate", None) or (0.0,))[0])
+    boss = bosses.of(stats)
+    pool = conditions_mod.boss_pool(boss.name)
+    part = bosses.life_share_of_pool(boss.name)
+    k = 1 + models.anaemia_10(texts, stats)[0] / 100
+    own_dps = number(own.get("TotalDPS"))  # (as FullDPS holds it: PoB's own, not at the main's share)
+    hit = number(own.get("AverageHit"))
+    if hit <= 0 and number(own.get("Speed")) > 0:  # (an attack's top-level AverageHit can be absent, its hands hold it:
+        # a use's damage that lands, PoB's TotalDPS / Speed / HitChance; a use of several hits counts as one: LOW)
+        hit = number(own.get("TotalDPS")) / number(own.get("Speed")) / ((number(own.get("HitChance")) or 100.0) / 100)
+    added, note = seviras_malice_model(freezes, hits, models.immobilise_duration(own, "Freeze"),
+                                       hit, number(stats.get("FullDPS")) or number(
+                                           own.get("FullDPS")), own_dps, pool * part, pool * (1 - part),
+                                       other_inflict, k)
+    return added, [note]
+
+
+# (R10 GEMR5, 16 Dec; stub_damage_unread_10.tsv row 36) Silas' Hunger (1.0 sup_dex.lua SupportSevirasHungerPlayer,
+# requires Strike; not Triggered / Persistent / used by proxy; gemFamily BoostedStrike): "Supports Strikes you use
+# yourself, providing them a powerful Vampiric Boost at the cost of inflicting Corrupted Blood on you." Stats:
+# your_strikes_are_vampirically_boosted, gain_corrupted_blood_%_maximum_life_on_hit 10. PoB maps neither (no SkillStatMap
+# entry; no reader of ours: checked readers.sh vampiric / gain_corrupted_blood / SevirasHunger / Silas over builder,
+# engine, ledger and the lane tips: the Vampiric readers are r10_models10's timer lines and Feasting Blade, not this gem).
+# KeywordPopups VampiricBoost (1.0, research108 new_keywords_1_0.txt): "Vampirically Boosted Skills deal 30% more Physical
+# damage and Leech 30% of Physical damage as Life" (r10_models10.VAMPIRIC_*; poe2db's earlier 1.0.0 page read 50% Leech,
+# RESEARCH104 R104-4: the game file's 30% taken). KeywordPopups Boosted: "Boosted skills are considered Empowered".
+# Model:
+# - every use of the supported Strike main is Vampirically Boosted: 30% more Physical and 30% Physical Leech as Life on
+#   it, at 1 - Feasting Blade's Blood Harvest share (that model already boosts the Harvest's share: one boost, not two);
+#   it joins r10_models10.main_boosted_share's supports (share 1) for the Boosted / Empowered readers;
+# - each of its hits gives you Corrupted Blood of 10% of your maximum Life: the hits a second (the main at its share of the
+#   fight) x 10% x Life, a second, into boss_hits.corrupted_blood_loss_10's ONE pool (beside the boss's own), which
+#   doubles your Life lost to damage up to what is inflicted (1.0.0 line 544; the half-Life cap per pool).
+# Not counted (said): Excess Life Recovery clearing it at full Life (as the boss's Corrupted Blood model: an overcount of
+# the cost); a side Strike group holding it (main only).
+SILAS_HUNGER = "Silas' Hunger"
+SILAS_BLOOD_PCT = 10.0  # (gain_corrupted_blood_%_maximum_life_on_hit)
+SILAS_TAG = "GEMR5SilasHunger"
+SILAS_ENTRY = "model-gemr5-silas-hunger"
+
+
+def silas_hunger_main(build) -> str | None:
+    """The main skill's name when its group holds Silas' Hunger and it is a Strike (under 1.0), else None."""
+    if not rules10.on():
+        return None
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if not group or not any(x.get("name") == SILAS_HUNGER and x.get("enabled", True) for x in group.get("gems") or []):
+        return None
+    skills = group.get("skills") or []
+    if not skills:
+        return None
+    name = skills[min(group.get("mainActiveSkill") or 1, len(skills)) - 1].get("name")
+    return name if name and is_strike(build, name) else None
+
+
+def silas_hunger_share(build, main_name: str | None) -> list[tuple[float, str]]:
+    """[(1.0, how)] for r10_models10.main_boosted_share's supports when the main is a Silas' Hunger Strike, else []."""
+    name = silas_hunger_main(build)
+    return [(1.0, f"Silas' Hunger: every {name} use Vampirically Boosted")] if name and name == main_name else []
+
+
+def silas_hunger_mods(build) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the Vampiric Boost on a Silas' Hunger Strike main (see above)."""
+    from builder.search import r10_models10
+    from builder.search.models import raw_mod
+    name = silas_hunger_main(build)
+    if not name:
+        return [], []
+    harvest = min(max(number(getattr(build, "blood_harvest", 0.0)), 0.0), 1.0)
+    s = 1.0 - harvest
+    mods = [raw_mod("PhysicalDamage", "MORE", r10_models10.VAMPIRIC_MORE_PHYS * s, skill=name, tag=SILAS_TAG),
+            raw_mod("PhysicalDamageLifeLeech", "BASE", r10_models10.VAMPIRIC_LEECH_PHYS * s, skill=name, tag=SILAS_TAG)]
+    return mods, [{
+        "label": f"{SILAS_HUNGER}: every {name} use Vampirically Boosted*",
+        "value": f"x{1 + r10_models10.VAMPIRIC_MORE_PHYS / 100 * s:.2f} Physical", "confidence": "MEDIUM-HIGH",
+        "entry": SILAS_ENTRY,
+        "basis": (f"KeywordPopups VampiricBoost (1.0): {r10_models10.VAMPIRIC_MORE_PHYS:g}% more Physical damage and Leech "
+                  f"{r10_models10.VAMPIRIC_LEECH_PHYS:g}% of Physical damage as Life (poe2db's earlier page: 50% Leech)"
+                  + (f"; at {s:.0%}: Feasting Blade's Blood Harvest already boosts {harvest:.0%} of uses" if harvest > 0
+                     else "") + ". Its cost, Corrupted Blood of 10% of your maximum Life on each hit, is in the Recovery "
+                  "row's Corrupted Blood Life loss"),
+        "play": (f"Every {name} use is boosted; each hit also puts Corrupted Blood on you, doubling the Life you lose "
+                 "to damage: without the support, no boost and no Corrupted Blood")}]
+
+
+def silas_hunger_blood(build) -> float:
+    """Corrupted Blood a second a Silas' Hunger Strike main inflicts on you: its landing hits a second (at its share of
+    the fight) x 10% of your maximum Life; 0 without it."""
+    from builder.search import assumptions as asm, models
+    if not silas_hunger_main(build):
+        return 0.0
+    stats = asm.snap_stats(build)
+    hits = models.hits_per_second(models.at_main_share(stats))
+    life = number(build.call("stats", fields=["Life"]).get("Life"))
+    return max(hits, 0.0) * SILAS_BLOOD_PCT / 100.0 * max(life, 0.0)
+
+
+# (R10 GEMR5, 16 Dec; stub_damage_unread_10.tsv row 38) Bloodthirst (1.0 sup_str.lua SupportBloodRagePlayer, Melee + Hit):
+# "Supports Melee Attacks that Hit, causing them to generate Rage on Hitting a Bleeding target":
+# gain_x_rage_on_hit_bleeding_enemy 6. PoB maps it to nothing (no SkillStatMap entry), so PoB never sets CanGainRage for
+# it; no reader of ours (checked: readers.sh gain_x_rage_on_hit / rage_on_hit_bleeding / Bloodthirst / SupportBloodRage over
+# builder, engine, ledger and the lane tips; a real-PoB screen, POE2T31018, Boneshatter with 100% Bleed chance, moved no
+# Rage note and no number). Model, in the Rage model's own sources (conditions._rage_held, as Raging Cry / Ferocious
+# Roar): the main skill's landing hits a second (at its share of the fight) x the share of the fight the boss Bleeds
+# (conditions.ailment_uptime: the main's own Bleeds and the others it reads), 6 Rage a gain, at most one Rage-gaining Hit
+# every 0.5 s (KeywordPopups Rage) and one gain a hit with the build's other own-hit Rage lines (the union rule). PoB's
+# Condition:CanGainRage set so its Rage (Multiplier:RageStack, the resolver's Rage held) reaches the damage. Main skill only
+# (a side Melee group holding it: not read, said).
+BLOODTHIRST = "Bloodthirst"
+BLOODTHIRST_RAGE = 6.0  # (gain_x_rage_on_hit_bleeding_enemy)
+BLOODTHIRST_TAG = "GEMR5Bloodthirst"
+RAGE_HIT_EVERY = 0.5  # (KeywordPopups Rage: one Rage-gaining Hit every 0.5 s; conditions.RAGE_HIT_EVERY)
+
+
+def bloodthirst_held(build) -> bool:
+    """Whether the main skill's group holds an enabled Bloodthirst (under 1.0)."""
+    if not rules10.on():
+        return False
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    return bool(group) and any(x.get("name") == BLOODTHIRST and x.get("enabled", True) for x in group.get("gems") or [])
+
+
+def bloodthirst_rage(build, main_name: str | None, stats: dict) -> list[tuple[str, float, float, str]]:
+    """[(name, Rage-gaining hits a second, Rage a gain, how)] for conditions._rage_held (see above); [] without it."""
+    from builder.search import conditions, models
+    if not main_name or not bloodthirst_held(build):
+        return []
+    hits = models.hits_per_second(models.at_main_share(stats))
+    bleeding = conditions.ailment_uptime(stats, "Bleed")
+    gains = min(max(hits, 0.0) * bleeding, 1 / RAGE_HIT_EVERY)
+    return [(f"{main_name} with {BLOODTHIRST}", gains, BLOODTHIRST_RAGE,
+             f"{BLOODTHIRST_RAGE:g} Rage a hit on the Bleeding boss: {hits:.2f} hits/s x Bleeding {bleeding:.0%}"
+             + (", at most one Rage-gaining Hit every 0.5 s" if gains >= 1 / RAGE_HIT_EVERY else ""))]
+
+
+def bloodthirst_mods(build) -> list[dict]:
+    """[PoB's Condition:CanGainRage] for a Bloodthirst main (its Rage reaches PoB's damage), else []."""
+    from builder.search.models import raw_mod
+    return [raw_mod("Condition:CanGainRage", "FLAG", 1, tag=BLOODTHIRST_TAG)] if bloodthirst_held(build) else []
+
+
+# Breaking Pin (R10 GEMR5; stub_damage_unread_10 row; an UNDERCOUNT before: no reader, PoB maps the stat to nothing:
+# checked git grep of builder/, engine/, tools/ and the lane tips for the stat id and the name, 16 Dec 2026). 1.0
+# sup_str.lua SupportBreakingPinPlayer (requires Hit; pinned_enemies_take_X_armour_break_when_hit, 1639 at level 20,
+# 1748 at 21), gem_stat_descriptions 771: "Pinned inflicted by Supported Skills also causes Hits against enemies to Break
+# {0} Armour". While the boss is Pinned, each of your hits on it Breaks that flat Armour: the main skill's landing hits
+# (at its share of the fight, raise_hits, as _armour_break_source) and the other hitting groups' (stats["_side_hits"]),
+# x the share of the fight the boss is Pinned (models.immobilised_share "Pin": the main skill's Pin with the other
+# groups' buildup on the one bar, taken as the supported skill's, MEDIUM, as Brittle Armour). On a side group only: 0,
+# labelled (its own Pin share isn't modelled apart from the bar). Minions' and totems' hits aren't counted (LOW).
+PIN_BREAK_STAT = "pinned_enemies_take_X_armour_break_when_hit"
+# Its amount by level (the overlay's sup_str.lua, levels 1-40). Gems.lua gives the gem naturalMaxLevel 1, so PoB reads
+# level 1: 1 Armour (real PoB POE2T31022: supportStats 1). Read here at the level of the skill it supports (the group's
+# first enabled active gem, clamped 1-40), the rule support-granted skills follow (bridge installGrantedLevel, MECHB16;
+# checked for this support's own stat: poe2db Breaking_Pin (AUDIT99 405x, 16 Dec): "Break (1-1639) Armour", "Level: (1-20)",
+# "This Skill will copy the Level of the Gem it is Socketed in"; HIGH). The larger of that and PoB's own value. FIXUP4 fixes
+# PoB's level-1 read for every such support in the bridge; when it merges, PoB's own value carries the level.
+BREAKING_PIN_10 = (1, 2, 4, 8, 13, 20, 29, 41, 61, 89, 127, 178, 264, 385, 557, 754, 906, 1085, 1373, 1639, 1748, 1864,
+                   1987, 2117, 2256, 2403, 2559, 2726, 2903, 3090, 3288, 3499, 3723, 3960, 4212, 4480, 4763, 5064, 5368,
+                   5685)
+
+
+def supported_level(group: dict | None) -> int:
+    """The level of the group's first enabled active gem, clamped 1-40 (installGrantedLevel's rule); 1 with none."""
+    for gem in (group or {}).get("gems") or []:
+        if gem.get("enabled", True) and not gem.get("support"):  # (the group's gem rows say which are supports)
+            return max(1, min(40, int(number(gem.get("level")) or 1)))
+    return 1
+
+
+def breaking_pin_amount(group: dict | None, pob_amount: float) -> tuple[float, str]:
+    """(Armour a hit, how): Breaking Pin's amount at the supported skill's level (the note above)."""
+    level = supported_level(group)
+    table = float(BREAKING_PIN_10[level - 1])
+    if table >= pob_amount:
+        return table, f"{table:,.0f} at the supported skill's level {level} (PoB reads {pob_amount:g}: the gem's level 1; poe2db: it copies the socketed gem's level)"
+    return pob_amount, f"{pob_amount:,.0f} (PoB's)"
+
+
+def breaking_pin_model(amount: float, main_hits: float, side_hits: float, pinned: float,
+                       pinned_how: str) -> tuple[float, str]:
+    """(Armour broken a second, how): `amount` a hit x (main + side hits a second) x the Pinned share."""
+    if amount <= 0 or pinned <= 0:
+        return 0.0, ""
+    rate = amount * (main_hits + side_hits) * pinned
+    return rate, (f"Breaking Pin: {amount:,.0f} Armour per hit on the Pinned boss x ({main_hits:.2f} main"
+                  + (f" + {side_hits:.2f} other groups'" if side_hits > 0 else "")
+                  + f" hits/s) x {pinned:.0%} Pinned ({pinned_how})")
+
+
+def breaking_pin(stats: dict, amount: float, group: dict | None = None) -> tuple[float, str]:
+    """Breaking Pin on the main skill (see the note above), for conditions._armour_broken; `amount` PoB's value, `group`
+    the main group (its level: breaking_pin_amount)."""
+    if not rules10.on() or amount <= 0:
+        return 0.0, ""
+    from builder.search import models
+
+    amount, level_how = breaking_pin_amount(group, amount)
+    pinned, how = models.immobilised_share(stats, "Pin")
+    main_hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    side = stats.get("_side_hits") or (0.0, 0.0, "")
+    rate, said = breaking_pin_model(amount, main_hits, number(side[0]), pinned,
+                                    how or "the main skill doesn't Pin the boss")
+    return rate, (f"{said}; the amount {level_how}" if said else "")
+
+
+# Cloud Of Vipers (R10 GEMR5; stub_damage_unread_10 row 41). 1.0 sup_dex.lua SupportCloudOfVipersPlayer (requires
+# CreatesGasCloud: Gas Arrow, Poison Trap, Pestilent Volley, Decompose, Gas Grenade): "Supported Skill Triggers Cloud of
+# Vipers on creating a gas cloud" (gem_stat_descriptions). It grants two triggered skills, CloudOfVipersAttackPlayer
+# (<<support_context_attack>>, a weapon hit x baseMultiplier, 0.61 at 20) and CloudOfVipersSpellPlayer (spell Physical 51-77
+# at 20); the game's context template picks the one matching the supported skill (an Attack: the attack one; else the
+# spell one: MEDIUM, the template's reading). Both: cloud_of_vipers_apply_vipers_every_X_ms 330, _maximum_number_of_vipers
+# _allowed 2, _vine_duration_ms 1000 (cloud_of_vipers.csd: "Vipers attach every 0.33 seconds", "Can attach up to 2 Vipers
+# to each enemy", "Vipers remain attached for up to 1 second"; each attached Viper Slows by 15%, not read).
+# PoB (real PoB POE2T31024, Gas Arrow L20): adds BOTH skills to the group at their own cast / attack rate (0.864 + 0.72
+# uses/s, 17.7 + 11.5 DPS in Full DPS), not the attach rate, while our main-skill score counted neither.
+# Model: one bite a Viper attach (MEDIUM-LOW: the text says "bite enemies" periodically; taken as one hit each attach),
+# at min(1 / 0.33 s, 2 Vipers / 1 s) = 2 a second while the boss stands in a cloud; each bite the context skill's PoB hit
+# (its useRates TotalDPS / speed: the average hit x hit chance); the boss in a cloud min(1, the supported skill's uses
+# a second at its share x its cloud's seconds), the cloud taken to land on the boss (as the Gas Arrow model). The supported
+# skill must be the main skill (a side group's clouds: 0, labelled: its use rate isn't read here). PoB's own two entries
+# come out of Full DPS (assumptions.owned_entry_cuts), so the vipers count once.
+CLOUD_OF_VIPERS = "Cloud Of Vipers"
+CLOUD_OF_VIPERS_SKILL = "Cloud of Vipers"
+VIPER_IDS = {"attack": "CloudOfVipersAttackPlayer", "spell": "CloudOfVipersSpellPlayer"}
+VIPER_ATTACH_EVERY = 0.33
+VIPER_MAX = 2
+VIPER_SECONDS = 1.0
+
+
+def viper_bites() -> float:
+    """Viper attaches a second on one target: min(1 / interval, the cap / each one's seconds)."""
+    return min(1.0 / VIPER_ATTACH_EVERY, VIPER_MAX / VIPER_SECONDS)
+
+
+def cloud_of_vipers_model(hit: float, uses: float, cloud_seconds: float) -> tuple[float, float]:
+    """(DPS, the boss's share in a cloud) for a viper `hit`, the supported skill's `uses` a second and its cloud's life."""
+    inside = min(1.0, max(0.0, uses * cloud_seconds))
+    return hit * viper_bites() * inside, inside
+
+
+def cloud_seconds(skill: str, row: dict) -> tuple[float, str]:
+    """(Seconds one cloud lasts, how): Gas Arrow's / Gas Grenade's from the models' tables, else PoB's Duration of the
+    main skill (`row`: its stats; MEDIUM: the skill's first duration taken as its cloud's)."""
+    from builder.search import models
+
+    if skill == models.GAS_ARROW:
+        return models.GAS_CLOUD_SECONDS, "Gas Arrow's cloud, 4 s (models.GAS_CLOUD_SECONDS)"
+    if skill in models.GAS_GRENADE_CLOUD:
+        return float(models.GAS_GRENADE_CLOUD[skill][1]), f"{skill}'s cloud (models.GAS_GRENADE_CLOUD)"
+    seconds = number(row.get("Duration"))
+    return seconds, (f"PoB's duration {seconds:.2f} s" if seconds > 0 else "no cloud duration from PoB (0)")
+
+
+def cloud_of_vipers(build, stats: dict, main=None) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Cloud Of Vipers on the main skill (see the note above); `main` the main models.Skill (its
+    attack flag picks the context)."""
+    if not rules10.on():
+        return 0.0, []
+    from builder.search import models
+
+    group = build.main_group() or {}
+    if not group.get("enabled", True) or not any(
+            g.get("name") == CLOUD_OF_VIPERS and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    skills = group.get("skills") or []
+    first = skills[0] if skills else {}
+    kind = "attack" if getattr(main, "attack", False) else "spell"
+    spot = next((i for i, s in enumerate(skills, start=1)
+                 if (s.get("id") or s.get("skillId")) == VIPER_IDS[kind]), None)  # (bridge describeGroup: "id")
+    label = f"{CLOUD_OF_VIPERS}: Vipers bite the boss in the clouds*"
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {VIPER_IDS[kind]} in the group (0)"}]
+    viper = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    speed = number(viper.get("speed"))
+    hit = number(viper.get("TotalDPS")) / speed if speed > 0 else 0.0
+    uses = number(models.at_main_share(stats, per_use=False).get("Speed"))
+    seconds, how_s = cloud_seconds(first.get("name") or "", stats)
+    dps, inside = cloud_of_vipers_model(hit, uses, seconds)
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
+                  "basis": (f"{viper_bites():g} bites/s (a Viper every {VIPER_ATTACH_EVERY:g} s, {VIPER_MAX} at once, "
+                            f"{VIPER_SECONDS:g} s each; one hit a bite, MEDIUM-LOW) x {hit:,.1f} a bite (PoB's {kind} "
+                            f"Cloud of Vipers: TotalDPS / speed) x the boss in a cloud {inside:.0%} ({uses:.2f} uses/s x "
+                            f"{how_s}); PoB's own two entries (both contexts, at their cast rate) taken out of Full DPS")}]
+
+
+# Darktongue's Reproach (R10 GEMR5; stub_damage_unread_10 row 42; an UNDERCOUNT: PoB rates its Bone Spire 0 a second,
+# castTime 0 / NoAttackOrCastTime: real PoB POE2T31027 useRates speed 0, TotalDPS 0; no reader in our tool: checked
+# readers.sh "Darktongue|bone_spire|Bone Spire" over gem-10 and the lane tips, 16 Dec). 1.0 sup_int.lua
+# SupportBoneSpirePlayer (a Lineage support, requires Hit): support_bone_spire_trigger_on_hit, cannot_pin; "Supported
+# Skills cannot cause Pin buildup, but trigger Bone Spire when hitting Pinned enemies, Consuming their Pin and dealing
+# heavy Physical Spell Damage". PoB honours cannot_pin (POE2T31027: the main's PinBuildupAvg 288.6 -> 0), so the boss's
+# Pins come from the build's other sources (the other groups' buildup on the one bar, Thorns: models.buildup_rate).
+# The main skill Consumes the Pin (Conditions' evidence adds "Pin" to stats["_consumes"], so the Pinned share and the
+# refill read it as the other consumers'), and a unique boss's Pin takes models.consumes_to_remove consuming hits (1.0:
+# 3), each a Bone Spire. Bone Spires a second = Pins a second x min(consumes to remove, the main's landing hits during
+# one Pin); each PoB's Bone Spire AverageHit (288 at the probe's level: spell Physical, its own 15% crit). The main's
+# hits during a Pin: its hits a second at its share x the Pin's duration (models.immobilise_duration).
+DARKTONGUE = "Darktongue's Reproach"
+BONE_SPIRE = "Bone Spire"
+BONE_SPIRE_ID = "TriggeredBoneSpirePlayer"
+
+
+def bone_spire_rate(pins: float, hits: float, pin_seconds: float, consumes: float) -> float:
+    """Bone Spires a second: `pins` a second x min(`consumes` a Pin, `hits` a second x `pin_seconds`)."""
+    if pins <= 0 or hits <= 0 or pin_seconds <= 0:
+        return 0.0
+    return pins * min(max(consumes, 1.0), hits * pin_seconds)
+
+
+def bone_spires(stats: dict) -> tuple[float, str]:
+    """(Bone Spires a second, how) for Darktongue's Reproach on the main skill, from the evidence's stats."""
+    from builder.search import models
+
+    pins = models.buildup_rate(stats, "Pin")
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    seconds = models.immobilise_duration(stats, "Pin")
+    many = models.consumes_to_remove("Pin", stats)
+    rate = bone_spire_rate(pins, hits, seconds, many)
+    if pins <= 0:
+        return 0.0, ("nothing else Pins the boss (the supported skill cannot Pin; no other group's or Thorns' Pin "
+                     "buildup): 0 Bone Spires")
+    return rate, (f"{pins:.3f} Pins of the boss a second (the other sources' buildup) x min({many:g} consumes a Pin, "
+                  f"{hits:.2f} hits/s x {seconds:.1f} s Pinned) = {rate:.3f} Bone Spires/s")
+
+
+def darktongue(build, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Darktongue's Reproach: Conditions' build.bone_spires x PoB's Bone Spire AverageHit."""
+    if not rules10.on():
+        return 0.0, []
+    group = build.main_group() or {}
+    if not any(g.get("name") == DARKTONGUE and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                 if (s.get("id") or s.get("skillId")) == BONE_SPIRE_ID), None)
+    label = f"{DARKTONGUE}: Bone Spire on hitting the Pinned boss*"
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {BONE_SPIRE} in the main group (0)"}]
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    speed = number(row.get("speed"))
+    hit = number(row.get("TotalDPS")) / speed if speed > 0 else number(row.get("AverageHit"))
+    rate, how = getattr(build, "bone_spires", None) or (0.0, "the Pin evidence hasn't run (0)")
+    dps = hit * rate
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM",
+                  "basis": f"{how} x {hit:,.1f} a Bone Spire (PoB's AverageHit; PoB itself rates it 0 a second)"}]
+
+
+# Dazing Cry (R10 GEMR5; stub_damage_unread_10 row 43; an UNDERCOUNT: no reader, PoB maps neither stat: checked
+# readers.sh "Dazing Cry|dazing_cry|dazed_cry|apply_daze_on_warcry" over gem-10 and the lane tips, 16 Dec). 1.0 sup_str.lua
+# SupportDazingCryPlayer (requires Warcry): support_apply_daze_on_warcry, support_dazed_cry_duration_ms 4000, "causing them
+# to Daze targets on use". Each use of a supported Warcry Dazes the boss for 4 s (x the build's Daze duration lines), the
+# boss taken to stand in the Warcry's area (as Battershout's, MEDIUM). Its uses a second are Battershout's reading
+# (Conditions.battershout_uses: the main skill's Speed if it is the Warcry, else the group's rate or the search's press
+# choice, else 0); conditions._dazed adds them as a Daze source beside the other skills' (Dazes of 4 s against the
+# model's 8 s base: the events scaled by 4 / 8, so a source's uptime n x d holds).
+DAZING_CRY = "Dazing Cry"
+DAZING_CRY_SECONDS = 4.0
+
+
+# Vampiric Boost's own effect from its timer / flask / support sources (R10 GEMR6, 16 Dec; GEMR5's FOR-the-MODEL note: an
+# UNDERCOUNT). KeywordPopups VampiricBoost (1.0): "Vampirically Boosted Skills deal 30% more Physical damage and Leech 30%
+# of Physical damage as Life" (r10_models10.VAMPIRIC_*). The sources (checked: every stat id and stat text holding
+# "vampiric" in the 1.0 overlay's StatDescriptions, 16 Dec: the sword implicit local_weapon_implicit_strikes_are_
+# vampirically_boosted_once_every_x_ms, ascendancy_master_at_arms_..._once_every_x_ms, assassin_coin_mod_..._every_6_sec,
+# next_strike_is_vampirically_boosted_after_using_life_flask (Vial of Tainted Blood), support_vampiric_strikes_empower_
+# after_x_ms (the Vampirism support: "Supported Skills are Vampirically Boosted once every 6 seconds"),
+# your_strikes_are_vampirically_boosted (Silas' Hunger) and Blood Harvest (Feasting Blade); sand_disks_are_vampiric is a
+# separate Vampiric Sand Disk with no Sand Disk model: not read, an UNDERCOUNT said; Vampiric Link / Shrine Buffs are other
+# mechanics). PoB maps none of them (checked: no "vampiric" in the vendored PoB's Modules or ModCache; no SkillStatMap
+# entry for the two support stats). Before this, the timer / flask lines counted only toward the Boosted share
+# (r10_models10.boosted_share) and the Vampirism support toward nothing (supports_gem2.json "LABELLED 0").
+# Model, a Strike main at u uses a second (PoB Speed):
+#   each "Your Strikes are Vampirically Boosted once every T seconds" line and the Vampirism support in the main group:
+#   min(1, 1 / (T u)) (boosted_share's reading; separate timers taken as independent, UNVERIFIED: one shared timer is
+#   the row in the note); Vial of Tainted Blood: min(1, Life Flask uses / u) (passive_models.flask_uses);
+#   O = 1 - prod(1 - s_i) (a use boosted twice counts once);
+#   already applied elsewhere: Feasting Blade's Harvest share h (its MORE and its Leech window), Silas' Hunger (1 - h:
+#   everything, so nothing is added here), and Master at Arms' Determination d = min(1, 1 / (6 u)) (maa_model: its MORE
+#   only, no Leech; its own line, if PoB lists it, is not counted again here);
+#   the total V = 1 - (1 - h)(1 - d)(1 - O); one MORE so (1 + .3h)(1 + .3d)(1 + x) = 1 + .3V (exact for the average) and
+#   Leech 30 (V - h) % of Physical as Life (PhysicalDamageLifeLeech BASE, vampiric_boost_mods' mod).
+VAMPIRISM = "Vampirism"
+VAMPIRISM_EVERY = 6.0  # (support_vampiric_strikes_empower_after_x_ms 6000)
+VAMPIRIC_TAG = "GEMR6VampiricBoost"
+VAMPIRIC_ENTRY = "model-gemr6-vampiric-boost"
+
+
+def vampirism_share(build, main_name: str | None, uses: float) -> list[tuple[float, str]]:
+    """[(share, how)] for the Vampirism support in the main group on a Strike main (r10_models10.main_boosted_share's
+    supports and vampiric_extra_mods), else []."""
+    if not rules10.on() or not main_name:
+        return []
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if not group or not any(g.get("name") == VAMPIRISM and g.get("enabled", True) for g in group.get("gems") or []):
+        return []
+    if not is_strike(build, main_name):
+        return []
+    u = max(number(uses), 0.0)
+    s = min(1.0, 1 / (VAMPIRISM_EVERY * u)) if u > 0 else 0.0
+    return [(s, f"Vampirism: once every {VAMPIRISM_EVERY:g} s at {u:.2f} Strikes/s: {s:.0%}")]
+
+
+def vampiric_extra(others: list[tuple[float, str]], harvest: float, silas: bool,
+                   determination: float) -> tuple[float, float, float, str]:
+    """(MORE %, Leech %, total share V, how) to add for the other Vampiric sources (see above)."""
+    from builder.search import r10_models10
+
+    shares = [min(max(number(s), 0.0), 1.0) for s, _ in others]
+    o = 1.0 - math.prod(1.0 - s for s in shares) if shares else 0.0
+    h = min(max(number(harvest), 0.0), 1.0)
+    d = min(max(number(determination), 0.0), 1.0)
+    how = "; ".join(t for _, t in others)
+    if silas or o <= 0:
+        return 0.0, 0.0, (1.0 if silas else 1 - (1 - h) * (1 - d)), how
+    v = 1.0 - (1 - h) * (1 - d) * (1 - o)
+    k = r10_models10.VAMPIRIC_MORE_PHYS / 100
+    more = ((1 + k * v) / ((1 + k * h) * (1 + k * d)) - 1) * 100
+    leech = r10_models10.VAMPIRIC_LEECH_PHYS * max(v - h, 0.0)
+    return more, leech, v, how
+
+
+def _maa_determination(build, uses: float) -> float:
+    """Master at Arms' Determination share as maa_model applies it (0 when it doesn't)."""
+    try:
+        from builder.preview import master_at_arms as maa
+
+        if not maa.is_master(build):
+            return 0.0
+        alloc = maa.allocation(build)
+        if not (alloc.get("manifold") and alloc.get("mastery") == "Determination"
+                and maa.mastery_applies("Determination", maa.held_weapons(build))):
+            return 0.0
+        u = max(number(uses), 0.0)
+        return min(1.0, 1 / (maa.VAMPIRIC_EVERY * u)) if u > 0 else 0.0
+    except Exception:  # (a stand-in build in a unit test)
+        return 0.0
+
+
+def vampiric_extra_mods(build, main, stats: dict, lines: list[str],
+                        forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Vampiric Boost's 30% more Physical / 30% Physical Leech from the timer, flask and Vampirism
+    sources on a Strike main (see above); after Feasting Blade's and Silas' Hunger's own."""
+    from builder.search import r10_models10
+    from builder.search.models import raw_mod
+
+    if not rules10.on() or main is None or VAMPIRIC_ENTRY in set(forbidden or ()):
+        return [], []
+    name = main.name
+    if not is_strike(build, name):
+        return [], []
+    u = max(number(stats.get("Speed")), 0.0)
+    d = _maa_determination(build, u)
+    others, maa_line_left = [], d > 0
+    for t in (x.strip() for x in lines if x):
+        m = r10_models10.BOOST_EVERY.match(t)
+        if m and m.group(1).lower().startswith("vampiric"):
+            every = float(m.group(2))
+            if maa_line_left and every == 6.0:  # (Determination's own line: maa_model already counts it)
+                maa_line_left = False
+                continue
+            s = min(1.0, 1 / (every * u)) if every > 0 and u > 0 else 0.0
+            others.append((s, f"'{t}' at {u:.2f} Strikes/s: {s:.0%}"))
+        elif r10_models10.BOOST_FLASK.match(t):
+            try:
+                from builder.search import passive_models
+
+                f, f_how = passive_models.flask_uses(build).get("Life", (0.0, "no Life Flask equipped"))
+            except Exception as error:  # (a stand-in build without flasks)
+                f, f_how = 0.0, f"the Life Flask's uses not read ({type(error).__name__})"
+            s = min(1.0, max(number(f), 0.0) / u) if u > 0 else 0.0
+            others.append((s, f"Vial of Tainted Blood: {number(f):.3f} Life Flask uses/s ({f_how}): {s:.0%}"))
+    others += vampirism_share(build, name, u)
+    if not others:
+        return [], []
+    harvest = min(max(number(getattr(build, "blood_harvest", 0.0)), 0.0), 1.0)
+    silas = silas_hunger_main(build) == name
+    more, leech, v, how = vampiric_extra(others, harvest, silas, d)
+    label = f"{name}: Vampiric Boost from its timer / flask / support sources*"
+    if more == 0 and leech == 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": VAMPIRIC_ENTRY,
+                     "basis": (f"{how}: " + ("Silas' Hunger already boosts every use" if silas
+                                             else "no use Boosted (no source rate: 0)"))}]
+    mods = [raw_mod("PhysicalDamage", "MORE", more, skill=name, tag=VAMPIRIC_TAG),
+            raw_mod("PhysicalDamageLifeLeech", "BASE", leech, skill=name, tag=VAMPIRIC_TAG)]
+    k = r10_models10.VAMPIRIC_MORE_PHYS / 100
+    return mods, [{
+        "label": label, "value": f"x{1 + more / 100:.3f} Physical", "confidence": "MEDIUM", "entry": VAMPIRIC_ENTRY,
+        "basis": (f"{how} -> {v:.0%} of {name}'s uses Vampirically Boosted in all"
+                  + (f" (with Feasting Blade's Blood Harvest {harvest:.0%})" if harvest > 0 else "")
+                  + (f" (with Master at Arms' Determination {d:.0%}, its 30% already counted there)" if d > 0 else "")
+                  + f": x{1 + k * v:.3f} Physical overall, Leech {leech:.1f}% of Physical as Life added "
+                  "(KeywordPopups VampiricBoost, 1.0: 30% more Physical, Leech 30% of Physical as Life; PoB maps no "
+                  "source). Separate timers taken as independent (UNVERIFIED; one shared timer is the lower row)"),
+        "play": (f"Each source boosts a {name} use on its own timer: without them x1.000; with them "
+                 f"x{1 + k * v:.3f} Physical damage and the Leech")}]
+
+
+# Gouge (R10 GEMR6; stub_damage_unread_10 row 46; an UNDERCOUNT in the main score, PoB's own entry at a wrong rate). 1.0
+# sup_str.lua SupportGougePlayer (Attacks you use yourself that Hit; not Triggered / Persistent / by proxy):
+# support_%_chance_trigger_flesh_chunks_on_applying_bleed 100, "causing them to carve Flesh Chunks from targets when
+# inflicting Bleeding". The granted act_str.lua TriggeredSupportGougePlayer (Flesh Chunks: a Fragment Attack,
+# baseMultiplier 0.62 at 20, cooldown 0.2 s, 5 stored uses, a 1.5 m area detonating after 1.5 s, landing 0.1-2.5 m from
+# the target: skill_fragment_min / max_firing_distance 1 / 25). No reader of ours (checked: readers.sh "Gouge",
+# "flesh_chunk", "Flesh Chunk" over gem-10 and the lane tips, 16 Dec: only Cross Slash's "gouges" and the Fragment
+# lines' name list). Real PoB POE2T31033 (Boneshatter, 100% Bleed): PoB adds Flesh Chunks to the group at its CAST rate
+# (0.96/s, 11.0 DPS) into Full DPS only, while the trigger is one chunk per Bleed inflicted (~0.41/s there); the main score
+# counted none. Model: chunks a second = min(1 / cooldown, the main's landing hits at its share x its Bleed chance); each
+# PoB's chunk (TotalDPS / speed: its hit chance in) x the share of landings whose 1.5 m blast reaches the boss: landing
+# spread evenly over the 0.1-2.5 m disc around it, reached when within (boss hit radius + blast radius) (LOW: the landing
+# spread isn't published). Main group only; the chunk's own Bleed is not added (the main's Bleed already runs on the
+# boss: only the strongest Bleed deals damage, so it adds little, said). PoB's own entry comes out of Full DPS.
+GOUGE = "Gouge"
+FLESH_CHUNKS = "Flesh Chunks"
+GOUGE_ID = "TriggeredSupportGougePlayer"
+CHUNK_LAND_MIN, CHUNK_LAND_MAX = 0.1, 2.5  # (skill_fragment_min / max_firing_distance 1 / 25, in metres)
+
+
+def chunk_reach(boss_radius: float, blast_radius: float) -> float:
+    """The share of chunk landings whose blast reaches the boss (landing evenly over the 0.1-2.5 m disc)."""
+    r = max(number(boss_radius), 0.0) + max(number(blast_radius), 0.0)
+    if r >= CHUNK_LAND_MAX:
+        return 1.0
+    if r <= CHUNK_LAND_MIN:
+        return 0.0
+    return (r * r - CHUNK_LAND_MIN ** 2) / (CHUNK_LAND_MAX ** 2 - CHUNK_LAND_MIN ** 2)
+
+
+def gouge_model(hits: float, bleed_chance: float, cooldown: float, hit: float, reach: float) -> tuple[float, float]:
+    """(DPS, chunks a second): one chunk per Bleed inflicted, at most one each `cooldown` (the sustained rate)."""
+    chunks = max(number(hits), 0.0) * min(max(number(bleed_chance), 0.0), 1.0)
+    if cooldown > 0:
+        chunks = min(chunks, 1 / cooldown)
+    return chunks * max(number(hit), 0.0) * min(max(number(reach), 0.0), 1.0), chunks
+
+
+def gouge(build, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Gouge on the main skill (see the note above)."""
+    if not rules10.on():
+        return 0.0, []
+    from builder.search import bosses, models
+
+    group = build.main_group() or {}
+    if not group.get("enabled", True) or not any(
+            g.get("name") == GOUGE and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                 if (s.get("id") or s.get("skillId")) == GOUGE_ID), None)
+    label = f"{GOUGE}: Flesh Chunks carved on each Bleed*"
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {GOUGE_ID} in the main group (0)"}]
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    speed = number(row.get("speed"))
+    hit = number(row.get("TotalDPS")) / speed if speed > 0 else 0.0
+    cooldown = number(row.get("cooldown")) or 0.2
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    bleed = number(stats.get("BleedChancePerHit")) / 100
+    boss_r, boss_how = bosses.hit_radius(stats)
+    blast = number(row.get("areaRadius") or row.get("AreaOfEffectRadius")) / 10 or 1.5
+    reach = chunk_reach(boss_r, blast)
+    dps, chunks = gouge_model(hits, bleed, cooldown, hit, reach)
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW",
+                  "basis": (f"{chunks:.2f} chunks/s ({hits:.2f} main hits/s x {bleed:.0%} Bleed chance, at most one each "
+                            f"{cooldown:g} s) x {hit:,.1f} a chunk (PoB's Flesh Chunks: TotalDPS / speed) x {reach:.0%} "
+                            f"landing within reach ({boss_how}; a {blast:g} m blast, landings spread over 0.1-2.5 m, LOW); "
+                            "PoB's own entry (at its cast rate) taken out of Full DPS"),
+                  "play": "Inflict Bleeding with the supported attack: each Bleed carves a chunk (without Bleed: 0)"}]
+
+
+# Impaling Blade I / II / III (R10 GEMR6; stub_damage_unread_10 row 49; UNDER for I, stale numbers for III). 1.0
+# sup_dex.lua SupportImpalingBladePlayer / Two / Three (Strikes you use yourself; support_%_chance_to_trigger_forward_
+# sword_on_attack_hit 100) grant act_dex.lua TriggeredImpalingBladePlayer / Two / Three: all three baseMultiplier 3.43 at
+# level 20, cooldown 5 s, one stored use; II inflict_impale_X_times_on_hit 1, III 3 (radius 4.5 m). builder/preview/
+# supports.py modelled the preview: "Rending Blade" 143% (the preview name of I, so I read 0 under 1.0) and III at
+# poe2db's provisional 256% / 10 s / 5 Impales. Real PoB POE2T31035 (Armour Breaker): PoB rates the sword at its cooldown
+# (0.199/s, 13.1 DPS, 66 a hit) into Full DPS only; the main score had I at 0 and III at the preview's 15 DPS.
+# Model (1.0; the preview's block is skipped under rules10): swords a second = 1 / (cooldown + half the gap between the
+# main's landing hits) (the next hit after the cooldown, hits evenly spaced; 0 with no hits), from PoB's own row (its
+# cooldown with the build's Cooldown Recovery: 1 / speed); each PoB's sword hit (TotalDPS / speed); for II / III, the
+# preview's Impale reading: its Impales (1 / 3) Extracted by the main's next hits when the main doesn't Impale itself,
+# each 30% of the sword's landed hit (PoB's TotalDPS / speed: after the boss's mitigation and hit chance; its whole hit
+# taken as Physical, the upper reading for a mixed hit, LOW; PoB's pre-mitigation PhysicalStoredCombinedAvg read 5x the
+# landed hit on POE2T31036, an OVERCOUNT, so not used; the main Extracting one a hit not modelled). The blade is taken to reach the boss in front of you (LOW). PoB's own entry comes out of Full DPS.
+IMPALING_BLADES_10 = {"Impaling Blade I": ("TriggeredImpalingBladePlayer", 0),
+                      "Impaling Blade II": ("TriggeredImpalingBladePlayerTwo", 1),
+                      "Impaling Blade III": ("TriggeredImpalingBladePlayerThree", 3)}
+IMPALING_BLADE_SKILL = "Impaling Blade"
+
+
+def impaling_blade_rate(cooldown_rate: float, hits: float) -> float:
+    """Swords a second: one each cooldown, then the next landing hit (hits evenly spaced: half a gap on average)."""
+    if cooldown_rate <= 0 or hits <= 0:
+        return 0.0
+    return 1 / (1 / cooldown_rate + 0.5 / hits)
+
+
+def impaling_blade(build, stats: dict) -> tuple[float, list[dict], list[str]]:
+    """(added DPS, notes, the held gems' names) for Impaling Blade I / II / III on the main Strike (see above)."""
+    if not rules10.on():
+        return 0.0, [], []
+    from builder.search import models
+
+    group = build.main_group() or {}
+    held = [g.get("name") for g in group.get("gems") or []
+            if g.get("enabled", True) and g.get("name") in IMPALING_BLADES_10]
+    if not group.get("enabled", True) or not held:
+        return 0.0, [], []
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    own_impale = number(stats.get("LedgerImpaleChance")) > 0
+    total, notes = 0.0, []
+    for name in held:
+        skill_id, impales = IMPALING_BLADES_10[name]
+        label = f"{name}'s giant sword*"
+        spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                     if (s.get("id") or s.get("skillId")) == skill_id), None)
+        if spot is None:
+            notes.append({"label": label, "value": "0", "confidence": "LOW",
+                          "basis": f"PoB lists no {skill_id} in the main group (0)"})
+            continue
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+        speed = number(row.get("speed"))
+        hit = number(row.get("TotalDPS")) / speed if speed > 0 else 0.0
+        rate = impaling_blade_rate(speed, hits)
+        impale = 0.0
+        if impales and not own_impale:  # (30% of the sword's landed hit an Impale: see the note above)
+            impale = rate * models.IMPALE_STORED * hit * impales
+        total += rate * hit + impale
+        notes.append({"label": label, "value": f"+{rate * hit + impale:,.1f} DPS", "confidence": "LOW",
+                      "basis": (f"{rate:.3f} swords/s (PoB's cooldown rate {speed:.3f}/s, then the next of {hits:.2f} main "
+                                f"hits/s) x {hit:,.1f} a sword (PoB's {IMPALING_BLADE_SKILL}: TotalDPS / speed; 1.0 data: "
+                                "343% at level 20, 5 s)"
+                                + (f"; its {impales} Impale{'s' if impales > 1 else ''} Extracted by the main's later hits, "
+                                   f"+{impale:,.1f} DPS (30% of its landed hit each, LOW)" if impale else
+                                   ("; its Impales not counted beside the main's own" if impales else ""))
+                                + "; the blade taken to reach the boss (LOW); PoB's own entry taken out of Full DPS"),
+                      "play": "Keep hitting the boss: the sword comes on the first hit after each 5 s cooldown"})
+    return total, notes, held
+
+
+# Sevira's Devotion (R10 GEMR6; stub_damage_unread_10 row 52; an UNDERCOUNT of damage and of a cost). 1.0 sup_str.lua
+# SupportBloodNovaPlayer (Attacks that Hit; not support-granted skills): support_trigger_blood_nova_on_attack_hit,
+# "Supported Skills Trigger Blood Nova on Attack Hit" (gem_stat_descriptions), "triggering Blood Nova from the struck
+# enemy". act_str.lua TriggeredBloodNovaPlayer: "Consumes Life to deal Physical Attack damage that is not based on your
+# Weapon and leave a pool of Blood Ground"; baseMultiplier 2.64 at 20, cooldown 4 s, one stored use,
+# support_blood_nova_%_of_current_life_consumed 25, a 2 m area. No reader of ours (checked: "Blood Nova", blood_nova,
+# "Sevira's Devotion" over gem-10 and the lane tips, 16 Dec: only mech-r1's note on Perforate's own Blood Stance nova).
+# Real PoB POE2T31037 (Boneshatter): PoB lists Blood Nova (70.2 a hit, cooldown 4.03 s) but rates it 0 a second (Full DPS
+# unchanged) and reads no Life cost. Model: novas a second = one each cooldown, then the next landing hit
+# (impaling_blade_rate's reading) x PoB's AverageHit (centred on the struck boss: always reaching); its cost 25% of
+# current Life a nova, taken at full Life (the upper reading of the cost, as GEM30's Sacrifice: Life falls between
+# novas), added to build.sacrifice_life (the Ward / income floors read it). Blood Ground's effect: not read (said).
+SEVIRAS_DEVOTION = "Sevira's Devotion"
+BLOOD_NOVA_ID = "TriggeredBloodNovaPlayer"
+BLOOD_NOVA_LIFE_PCT = 25.0  # (support_blood_nova_%_of_current_life_consumed)
+
+
+def seviras_devotion(build, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Sevira's Devotion on the main skill (see above); adds the novas' Life to
+    build.sacrifice_life."""
+    if not rules10.on():
+        return 0.0, []
+    from builder.search import models
+
+    group = build.main_group() or {}
+    if not group.get("enabled", True) or not any(
+            g.get("name") == SEVIRAS_DEVOTION and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                 if (s.get("id") or s.get("skillId")) == BLOOD_NOVA_ID), None)
+    label = f"{SEVIRAS_DEVOTION}: Blood Nova on Attack Hit*"
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {BLOOD_NOVA_ID} in the main group (0)"}]
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    hit = number(row.get("AverageHit") or row.get("MainHand.AverageHit") or row.get("combinedDPS"))
+    hit *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+    cooldown = number(row.get("cooldown")) or 4.0
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    rate = impaling_blade_rate(1 / cooldown, hits)
+    dps = rate * hit
+    life = number(build.call("stats", fields=["Life"]).get("Life"))
+    lost = rate * BLOOD_NOVA_LIFE_PCT / 100 * life
+    if lost > 0:
+        old, old_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
+        part = (f"{SEVIRAS_DEVOTION}'s Blood Nova {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, taken at "
+                f"full Life ({life:,.0f}) = {lost:,.1f}/s")
+        build.sacrifice_life = (number(old) + lost, f"{old_how}; {part}" if old_how else part)
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
+                  "basis": (f"{rate:.3f} novas/s (one each {cooldown:g} s cooldown, then the next of {hits:.2f} main "
+                            f"hits/s) x {hit:,.1f} a nova (PoB's Blood Nova; PoB itself rates it 0 a second); it "
+                            f"consumes {BLOOD_NOVA_LIFE_PCT:g}% of current Life each: {lost:,.1f} Life a second at full "
+                            "Life, in the Life-sacrifice cost; its Blood Ground not read"),
+                  "play": ("Each hit after the 4 s cooldown sets off a Blood Nova on the boss, paid with a quarter of "
+                           "your current Life: without the support, no nova and no Life cost")}]
+
+
+# Grounding Rod (R10 GEMR7; an UNDERCOUNT: real PoB POE2T31040 (Lightning Arrow + Electrocute, +/- Grounding Rod, +/-
+# an Arc group) lists TriggeredLightningBurstPlayer in the main group at 0 a second: no score, condition or note moved).
+# 1.0 sup_int.lua SupportGroundingRodPlayer (Attacks which Hit): grounding_rod_create_rod_on_electrocuting_enemy;
+# "applying the Grounding Rod Debuff to enemies you Electrocute with Supported Skills. Hitting an enemy afflicted by
+# Grounding Rod with a Chaining Lightning beam Triggers Lightning Burst. Grounding Rod is removed when the enemy is no
+# longer Electrocuted." act_int.lua TriggeredLightningBurstPlayer: an Attack, 2 m area, baseMultiplier 0.94 at 20,
+# cooldown 0.3 s, 10 stored uses, castTime 0. Readers before: none (checked 16 Dec: grounding / Lightning Burst /
+# TriggeredLightningBurst over gem-10, mech-r1, items-17, roles-1, parse-3, fixup-2, pbexport-8, origin/main: only the
+# preview's supports_gem2.json name row).
+# Which beams reach the boss: the game marks a chaining Lightning source with is_source_of_chaining_lightning_damage
+# (checked: every 1.0 overlay Skills/*.lua: Lightning Arrow, Buried Blade (three), Blades of the Blackguard, Arc, Ball
+# Lightning, Ember Fusillade, Orb of Storms, the Living Bolts (four + Brinerot's), Galvanic Rounds, Valako's Charge,
+# Charged Slash, Charged Bolts, the Arc Skeleton Mage, Voltaic Beam, Conduit, Brinerot's Arcing Lightning). A beam fired
+# FROM a struck target goes to other targets, none back to it (R44-11 Lightning Arrow, R36-14 Voltaic Barrier; GEM32's
+# lone_boss_set_model, RAMP14's rods): Lightning Arrow's, Galvanic Rounds' and Voltaic Beam's beams leave the boss they
+# hit and reach it only off adds (0 here, as those models). A spell aimed at the boss lands its first beam on it:
+# COUNTED, one beam hit a use (the lower reading, as stormblast_1_0's arcing set: an Orb's / Ball's repeated bolts not
+# counted), from the build's other groups (Assumptions.detonator_rate with these exact names: the press model's uses):
+# Arc, Ball Lightning, Orb of Storms. NOT COUNTED (rates not read here: an UNDERCOUNT, labelled): Buried Blade /
+# Blades of the Blackguard charged by beams, Conduit, Living Bolts, Ember Fusillade (only on a consumed Infusion),
+# Charged Slash, Valako's Charge, Charged Bolts, the Arc Skeleton Mage (a minion's: whether its beam counts as yours,
+# UNVERIFIED), Brinerot's skills.
+# Model (headline, MEDIUM-LOW): Lightning Bursts a second = min(1 / cooldown, beam hits a second x the share of the fight
+# the boss carries Grounding Rod), that share = models.immobilised_share's Electrocuted share x the supported (main)
+# skill's part of the bar's fill (the hit that fills the bar is drawn in proportion to fill: RESEARCH116 B5's rule, as
+# GEM13's prolonged_for). Each burst is PoB's own Lightning Burst hit x its hit chance (2 m area around the struck boss:
+# always reaching it). Only Grounding Rod in the main group is read (a side attack's: not read, said).
+GROUNDING_ROD = "Grounding Rod"
+LIGHTNING_BURST_ID = "TriggeredLightningBurstPlayer"
+GROUNDING_BEAMS_DIRECT = frozenset({"Arc", "Ball Lightning", "Orb of Storms"})
+GROUNDING_BEAMS_NOT_COUNTED = (
+    "Lightning Arrow / Galvanic Rounds / Voltaic Beam (their beams leave the struck boss, R44-11 / R36-14: only off "
+    "adds), Buried Blade / Blades of the Blackguard charged by beams, Conduit, Living Bolts, Ember Fusillade, Charged "
+    "Slash, Valako's Charge, Charged Bolts, the Arc Skeleton Mage, Brinerot's skills (rates not read: an UNDERCOUNT); "
+    "an Orb's / Ball's repeated bolts (one beam a use)")
+
+
+def grounding_rod_rate(cooldown: float, beams: float, share: float) -> float:
+    """Lightning Bursts a second: the beams landing while the boss carries Grounding Rod, at most one a cooldown."""
+    if cooldown <= 0 or beams <= 0 or share <= 0:
+        return 0.0
+    return min(1 / cooldown, beams * min(share, 1.0))
+
+
+def grounding_rod(assumptions, main, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Grounding Rod in the main group (see above); `stats` the models() stats (dazed_stats
+    merged: the other groups' buildup)."""
+    if not rules10.on() or main is None:
+        return 0.0, []
+    from builder.search import models
+    from builder.search.assumptions import with_main_share
+
+    build = assumptions.build
+    group = build.main_group() or {}
+    if not group.get("enabled", True) or not any(
+            g.get("name") == GROUNDING_ROD and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    label = f"{GROUNDING_ROD}: Lightning Burst when a Chaining Lightning beam hits the Electrocuted boss*"
+    spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                 if (s.get("id") or s.get("skillId")) == LIGHTNING_BURST_ID), None)
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {LIGHTNING_BURST_ID} in the main group (0)"}]
+    if "ElectrocuteDurationMod" not in stats:  # (the Electrocute length field, as prolonged_for reads it)
+        stats = {**stats, **build.call("stats", fields=["ElectrocuteDurationMod"])}
+    shared = with_main_share(build, stats, main)
+    electro, electro_how = models.immobilised_share(shared, "Electrocute")
+    mine = models.hits_per_second(models.at_main_share(shared)) * number(stats.get("ElectrocuteBuildupAvg")) / 100
+    every = mine + models.thorns_fill(stats, "Electrocute") + models.others_fill(stats, "Electrocute")
+    own = mine / every if every > 0 else 0.0
+    beams, beams_how = assumptions.detonator_rate(group.get("index"), GROUNDING_BEAMS_DIRECT,
+                                                  exact=GROUNDING_BEAMS_DIRECT)
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    hit = number(row.get("AverageHit") or row.get("MainHand.AverageHit") or row.get("combinedDPS"))
+    hit *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+    cooldown = number(row.get("cooldown")) or 0.3
+    share = electro * own
+    rate = grounding_rod_rate(cooldown, beams, share)
+    dps = rate * hit
+    why = (f"the boss Electrocuted {electro:.0%} of the fight ({electro_how or 'no Electrocute buildup'}), "
+           f"{own:.0%} of the bar from {main.name}" if electro > 0 else
+           f"the boss never Electrocuted ({electro_how or 'no Electrocute buildup on the main skill'})")
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
+                  "basis": (f"PoB rates Lightning Burst 0 a second. Grounding Rod while {why}: {share:.1%} of beams "
+                            f"land on it; beams hitting the boss directly {beams:.2f}/s ({beams_how}; one a use); "
+                            f"{rate:.3f} bursts/s (at most one a {cooldown:g} s cooldown) x {hit:,.1f} a burst. Not "
+                            f"counted: {GROUNDING_BEAMS_NOT_COUNTED}"),
+                  "play": (f"Electrocute the boss with {main.name}, then hit it with Arc / Ball Lightning / Orb of "
+                           "Storms beams while it stays Electrocuted: each beam sets off a Lightning Burst (one a "
+                           f"{cooldown:g} s). Without a beam spell beside it: +0; with it: +{dps:,.1f} DPS")}]
+
+
+# Eviscerate (R10 GEMR7; stub_damage_unread_10 row 62). 1.0 act_str.lua EvisceratePlayer (a Strike; ConsumesCharges,
+# SkillConsumesFrenzyChargesOnUse, HasUsageCondition): "Consumes your Frenzy Charges to teleport to enemies around you
+# and Strike them"; eviscerate statset texts (and poe2db Eviscerate, 16 Dec, the same lines): "Requires 1 Frenzy Charge
+# to use this Skill", "Strikes 3 times per Frenzy Charge Consumed, with 480% more Attack Speed"
+# (eviscerate_number_of_flickers_per_frenzy_charges_consumed 3, +0.05 a quality: 4 at 20%;
+# eviscerate_attack_speed_+%_final_while_flickering 480), "Deals 5% more damage per previous Strike during Skill use"
+# (skill_kill_zone_damage_+%_final_per_flicker 5); kills add Strikes (Rare / Unique 3) and widen the zone: none on a
+# lone boss (not counted). poe2db also: "You cannot gain Frenzy Charges while using this Skill": its own Strikes
+# feeding an on-Hit Frenzy line (counted by the charge model at the main's hits) is an OVERCOUNT there, labelled, not cut. Readers before: none
+# (checked: Eviscerate and the three stat ids over gem-10 and the lane tips); the charge model already lists it as a
+# Frenzy consumer by its type (one charge a use). Real PoB POE2T31049 (the skeleton, no Frenzy source): PoB scores it as
+# one hit a use at 1.34 uses/s, 15.7 DPS, and our score kept that.
+# Model (MEDIUM-LOW): the player lets Frenzy Charges reach their maximum M before a use (the ramp rewards it): each use
+# Strikes S = n M times, each at PoB's hit, the k-th x (1 + 5% k): average x (1 + 0.05 (S - 1) / 2). Strikes a second =
+# min(n x the Frenzy Charges a second reaching it (conditions.charges_reaching: capped at its own asks, the lower
+# reading), the flicker pace (1 + 480%) x PoB's use rate). DPS MORE = Strikes a second x that average / PoB's use rate.
+# No Frenzy Charge reaching it: 0 (it can't be used; no flat rate).
+EVISCERATE = "Eviscerate"
+EVISCERATE_STATS = ("eviscerate_number_of_flickers_per_frenzy_charges_consumed",
+                    "eviscerate_attack_speed_+%_final_while_flickering", "skill_kill_zone_damage_+%_final_per_flicker")
+EVISCERATE_DEFAULTS = (3.0, 480.0, 5.0)
+EVISCERATE_ENTRY = "model-gemr7-eviscerate-strikes"
+
+
+def eviscerate_factor(speed: float, frenzy: float, most: float, per_charge: float, flicker_more: float,
+                      ramp: float) -> tuple[float, float, float]:
+    """(DPS factor on PoB's one-hit-a-use, Strikes a second, Strikes a use) (see above)."""
+    if speed <= 0 or frenzy <= 0 or per_charge <= 0:
+        return 0.0, 0.0, 0.0
+    strikes = per_charge * max(most, 1.0)
+    average = 1 + ramp / 100 * (strikes - 1) / 2
+    rate = min(per_charge * frenzy, (1 + flicker_more / 100) * speed)
+    return rate * average / speed, rate, strikes
+
+
+def eviscerate_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Eviscerate as the main skill (see above); `stats` the models() stats (Speed, FrenzyChargesMax)."""
+    from builder.search import conditions, models
+    if main is None or main.name != EVISCERATE or not rules10.on() or EVISCERATE_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    speed = number(stats.get("Speed"))
+    if speed <= 0:
+        return [], []
+    raw = build.call("activeSkills", levelStats=[main.name])["skills"]
+    own = next((s.get("levelStats") or {} for s in raw if s.get("name") == main.name
+                and s.get("group") == main.group and not s.get("disabled")), {})
+    per_charge, flicker, ramp = (number(own.get(k)) or d for k, d in zip(EVISCERATE_STATS, EVISCERATE_DEFAULTS))
+    most = number(stats.get("FrenzyChargesMax")) or number(build.call("stats", fields=["FrenzyChargesMax"]).get(
+        "FrenzyChargesMax"))
+    frenzy, how = conditions.charges_reaching(build, "Frenzy", main.name)
+    factor, rate, strikes = eviscerate_factor(speed, frenzy, most, per_charge, flicker, ramp)
+    label = f"{main.name}: Strikes per Frenzy Charge consumed*"
+    mods = [models.raw_mod("Damage", "MORE", (factor - 1) * 100, skill=main.name, tag=EVISCERATE_ENTRY)]
+    if factor <= 0:
+        return mods, [{"label": label, "value": "x0", "confidence": "MEDIUM", "entry": EVISCERATE_ENTRY,
+                       "basis": (f"It requires a Frenzy Charge a use and none reaches it ({how}): it can't be used "
+                                 f"(PoB scores {speed:.2f} uses/s regardless)"),
+                       "play": f"{main.name} needs a Frenzy Charge source: without one it can't be used"}]
+    average = 1 + ramp / 100 * (strikes - 1) / 2
+    return mods, [{"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": EVISCERATE_ENTRY,
+                   "basis": (f"PoB scores one hit a use at {speed:.2f}/s. Each use spends all {max(most, 1.0):g} "
+                             f"Frenzy Charges (waiting for the maximum): {strikes:g} Strikes ({per_charge:g} a charge), "
+                             f"{ramp:g}% more per previous Strike, x{average:.3f} on average; {rate:.2f} Strikes/s "
+                             f"(the charges reaching it, {how}, or the flicker pace {1 + flicker / 100:g} x "
+                             f"{speed:.2f}, the lower): x{factor:.3f}. Kills' extra Strikes (adds) not counted; the Mana cost still read at PoB's use pace (fewer real uses: a cost OVERCOUNT, labelled)"),
+                   "play": (f"Build Frenzy Charges to the maximum, then {main.name}: each spends them all for "
+                            f"{strikes:g} ramping Strikes")}]
+
+
+# Kinetic Overload (R10 GEMR7; stub_damage_unread_10 row 77). 1.0 act_dex / crossbow KineticOverloadPlayer: "Raise your
+# Crossbow to Block all incoming Blockable hits. Releasing creates a kinetic blast ... Deals more damage based on your
+# Heavy Stun Buildup. While your Crossbow is raised Blocking too much damage may Heavy Stun you";
+# damage_+%_final_per_5%_heavy_stun_threshold_buildup 10 ("Deals 10% more Damage per 5% Heavy Stun buildup on you",
+# kinetic_overload.csd); active_skill_heavy_stun_decay_after_action_delay_ms 2000. No reader before (checked: Kinetic
+# Overload and the stat over gem-10 and the lane tips). Model (MEDIUM-LOW), the Resonating Shield reading
+# (recovery.channel_heavy_stun: held raised, the bar never decays between back-to-back uses, each blocked boss hit adds
+# its buildup, a full bar Heavy Stuns you 3 s): the bar climbs one blocked hit at a time, B_j = j x the mean buildup a
+# hit, j = 0 .. n - 1 (n the hits to fill it), each step lasting one blocked-hit gap, releases spread evenly over the
+# climb: MORE = mean_j (1 + 10% x floor(B_j / 5%)), x (1 - the share of the fight Heavily Stunned). The raised
+# crossbow's Block of every Blockable hit and its lost Evasion are NOT applied to the defences (recovery's raised-shield
+# set holds shields; whether "while your Shield is raised" lines reach a crossbow is UNVERIFIED): a labelled gap.
+KINETIC_OVERLOAD = "Kinetic Overload"
+KINETIC_STAT = "damage_+%_final_per_5%_heavy_stun_threshold_buildup"
+KINETIC_ENTRY = "model-gemr7-kinetic-overload-buildup"
+
+
+def kinetic_factor(mean: float, per5: float) -> tuple[float, int]:
+    """(the average MORE over the bar's climb, blocked hits to fill it) for a mean buildup a hit (bars)."""
+    if mean <= 0:
+        return 1.0, 0
+    hits = max(1, math.ceil(1 / mean - 1e-9))
+    steps = [min(j * mean, 0.9999) for j in range(hits)]
+    return sum(1 + per5 / 100 * math.floor(b * 100 / 5 + 1e-9) for b in steps) / hits, hits
+
+
+def kinetic_overload_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Kinetic Overload as the main skill (see above)."""
+    from builder.search import models, recovery
+    if main is None or main.name != KINETIC_OVERLOAD or not rules10.on() or KINETIC_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    raw = build.call("activeSkills", levelStats=[main.name])["skills"]
+    own = next((s.get("levelStats") or {} for s in raw if s.get("name") == main.name and not s.get("disabled")), {})
+    per5 = number(own.get(KINETIC_STAT)) or 10.0
+    stats, support, texts = recovery._heavy_stun_reads(build, main.name)
+    scale, what = recovery.heavy_stun_scale(texts, support, channel=True)
+    buildups, how = recovery.heavy_buildups(stats, scale)
+    mean = sum(w * b for w, b in buildups)
+    more, hits = kinetic_factor(mean, per5)
+    share, _rate, stun_how = recovery.channel_heavy_stun(stats, scale)
+    factor = more * (1 - share)
+    label = f"{main.name}: more damage per 5% Heavy Stun buildup on you*"
+    note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": KINETIC_ENTRY,
+            "basis": (f"{per5:g}% more per 5% of your Heavy Stun bar at release; the bar climbs {mean:.0%} a blocked "
+                      f"boss hit ({how}), a Heavy Stun every {hits} blocked hits: x{more:.3f} averaged over the climb; "
+                      f"{stun_how}: x{1 - share:.3f} for the time stunned. Not applied: the raised crossbow's Block of "
+                      "every Blockable hit and no Evasion (a defence gap, labelled)"
+                      + (f" (threshold: {', '.join(what)})" if what else "")),
+            "play": (f"Hold {main.name} raised through the boss's hits and release often: the fuller your Heavy Stun "
+                     f"bar the harder it hits (x{more:.2f} on average), but a full bar stuns you")}
+    if abs(factor - 1) < 1e-9:
+        return [], [note]
+    return [models.raw_mod("Damage", "MORE", (factor - 1) * 100, skill=main.name, tag=KINETIC_ENTRY)], [note]
+
+
+# Maligaro's Extraction (R10 GEMR8; stub row 60; the item Maligaro's Perfection, The Grand Heist, Infiltrator). 1.0
+# overlay other.lua MaligarosPerfectionPlayer: "Channel Maligaro's Power, extend your arm and rip the Impales from targets
+# in front of you, pulling the shards into your grasp. Releasing the Skill fires the shards." Two sets:
+# - "Extraction" (Attack Area, 6 m): blade_vortex_number_of_extractions_per_use_time 4 (skill_stat_descriptions: at 1
+#   "Hits one Impaled target per Attack time to create a blade / Removes an Impale from a Corpse instead if no target was
+#   Hit"; at 2+ "Hits up to {0} targets per Attack time / Removes Impales from Corpses instead if no target was Hit"),
+#   number_of_allowed_maligaros_perfection_stacks 50 ("Can Extract up to 50 Impales per use"), cannot_impale;
+# - "Blades" (the projectiles fired on release): cannot_impale + cannot_extract_impale,
+#   blade_vortex_damage_+%_final_per_additional_impale_extracted 100 ("Blades deal 100% more damage for each additional
+#   Impale Extracted to create them"), Poisoned / Spectral / Electrified variants.
+# Second source: poe2db Maligaros_Extraction (16 Dec): the same lines ("Hits up to 4 targets per Attack time", "Removes
+# Impales from Corpses instead if no target was Hit", "Cannot Impale", "Can Extract up to 50 Impales per use", "Cannot
+# inflict or Extract Impale", "Blades deal 100% more damage for each additional Impale Extracted ..."); Maligaro's
+# Perfection: "Extract up to 1 additional Impales on Hit".
+# Reading (MEDIUM): a blade is made by an Extracting hit on an Impaled target; with no Impale on the lone boss there is no
+# such hit and no blade. (Its fallback, "Removes Impales from Corpses instead if no target was Hit", needs Impaled add
+# corpses: not read, an UNDERCOUNT on a fight with adds; the lone-boss convention.) PoB scores the Blades set at every
+# Attack time regardless
+# (21.3 DPS on the skeleton with no Impale source, POE2T31048): an OVERCOUNT. Real PoB with this model: no source
+# 21.3 -> 0 (POE2T31053 / 31055); a side Bonestorm pressed 0.5/s x0.991, 2/s x1.0 (POE2T31057). On a lone boss one hit an Attack time ("up
+# to 4 targets": one target). The skill can't Impale, so the Impales come from the build's other sources (the same
+# sources as assumptions.impale: other groups' Impaling hits, minions' innate Impales, Crystalline Shards' explosions),
+# shared among every Extracting Attack of the build in proportion to its Extractions (r10_models10.impale_flow; MEDIUM).
+# Impales taken a Maligaro hit k = E x min(1, inflow / capacity) (E = Impales an Extracting hit takes,
+# LedgerImpaleExtractEach). Below 1, k of the hits make a one-Impale blade; from 1 to E, every hit makes a blade of k
+# Impales at 1 + 100% x (k - 1): the DPS factor on PoB's one-blade-a-hit is k either way. The Extracted Impales' own stored
+# damage is counted already by assumptions.impale (the main row's LedgerImpaleExtract): not added here. Not counted
+# (UNDERCOUNT, labelled): the Extraction set's own hit (on an Impaled boss) and the variants' Poison / Chaos / Lightning.
+MALIGARO = "Maligaro's Extraction"
+MALIGARO_ENTRY = "model-gemr8-maligaro-blades"
+
+
+def maligaro_factor(extract_each: float, inflow: float, capacity: float) -> float:
+    """Impales a Maligaro hit takes (= the DPS factor on PoB's one blade a hit) (see above)."""
+    if inflow <= 0 or capacity <= 0:
+        return 0.0
+    return max(extract_each, 1.0) * min(1.0, inflow / capacity)
+
+
+def maligaro_sources(build, breakers_of=None) -> list:
+    """impale_others rows for the build's other groups, as assumptions.impale builds them (minions' innate Impales, each
+    enabled non-main group with an Impale chance or an Extraction at its use rate, Crystalline Shards' explosions)."""
+    from builder.search import assumptions as assumptions_mod, conditions as conditions_mod, models
+
+    choices = models.press_choices(build)
+    others = assumptions_mod.minion_impale_sources(build)
+    main_index = (build.main_group() or {}).get("index")
+    indices = [g["index"] for g in build.groups() if g["enabled"] and g["index"] != main_index]
+    for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+        if (number(rate.get("LedgerImpaleChance")) <= 0 and number(rate.get("LedgerImpaleChanceCrit")) <= 0
+                and number(rate.get("LedgerImpaleExtract")) <= 0):
+            continue
+        uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
+        others.append((str(rate.get("name") or "another skill"), uses, rate))
+    return others + assumptions_mod.crystal_impale_sources(build, choices, breakers_of)
+
+
+def maligaro_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Maligaro's Extraction as the main skill, its blades held to the Impales reaching the boss."""
+    from builder.search import models, r10_models10
+    if main is None or main.name != MALIGARO or not rules10.on() or MALIGARO_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    # (its own Extractions from Speed x hit chance, not PoB's TotalDPS / AverageHit: the MORE below zeroes those, and a
+    # read of them would undo it the next settle round)
+    # (at the main's share of the fight: its press scale, busy share and cost cut, assumptions.with_main_share)
+    from builder.search import assumptions as assumptions_mod
+    row = build.call("stats", fields=["Speed", "HitChance", "LedgerImpaleExtract", "LedgerImpaleExtractEach"])
+    paced = models.at_main_share(assumptions_mod.with_main_share(build, row, main), per_use=False)
+    hits = number(paced.get("Speed")) * min(number(row.get("HitChance") or 100.0), 100.0) / 100
+    if hits <= 0:
+        return [], []
+    others = maligaro_sources(build, getattr(assumptions, "crystal_breakers", None))
+    inflow, capacity = r10_models10.impale_flow(None, others)
+    each = number(row.get("LedgerImpaleExtractEach")) or 1.0
+    mine = hits * (number(row.get("LedgerImpaleExtract")) or 1.0) * each
+    capacity += mine
+    factor = maligaro_factor(each, inflow, capacity)
+    label = f"{main.name}: blades from the Impales reaching the boss*"
+    sources = [f"{name} {uses:.2f}/s" for name, uses, r in others
+               if models.impale_parts(r)["inflict"] > 0] or ["none"]
+    mod = models.raw_mod("Damage", "MORE", (factor - 1) * 100, skill=main.name, tag=MALIGARO_ENTRY)
+    if factor <= 0:
+        return [mod], [{"label": label, "value": "x0", "confidence": "MEDIUM", "entry": MALIGARO_ENTRY,
+                        "basis": ("It can't Impale (cannot_impale) and its Extraction hits only Impaled targets "
+                                  "(\"Hits one Impaled target per Attack time to create a blade\"); nothing else in the "
+                                  "build Impales the boss: no blade (PoB scores one a hit regardless)"),
+                        "play": (f"{main.name} needs another skill (or the Impale support on one) that Impales the "
+                                 "boss: without one it makes no blades")}]
+    note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": MALIGARO_ENTRY,
+            "basis": (f"Impales on the boss {inflow:.2f}/s (sources: {', '.join(sources)}) against every Attack's "
+                      f"Extractions {capacity:.2f}/s ({main.name}'s {mine:.2f}/s), shared by "
+                      f"Extractions; it takes up to {max(each, 1.0):g} an Extracting hit: {factor:.3f} Impales a hit, "
+                      "one blade a hit with 100% more damage for each Impale past the first (PoB scores one "
+                      "one-Impale blade a hit). The Extraction hit's own damage and the Poisoned / Spectral / "
+                      "Electrified blade variants not counted (UNDERCOUNT)"),
+            "play": (f"Impale the boss with another skill, then channel {main.name}: one blade an Impale Extracted")}
+    if abs(factor - 1) < 1e-9:
+        return [], [note]
+    return [mod], [note]
+
+
+# Cluster Trap's bombs (R10 GEMR8; stub row 72). 1.0 overlay act_dex.lua: ClusterTrapThrowPlayer (cooldown 8 s) throws a
+# Trap; its triggered ClusterTrapPlayer has two sets. ActiveSkills cluster_trap_throw: "Throw a Trap that fires a mass of
+# small bomb Projectiles when Triggered. The bombs explode after a delay, or when Detonated. Both the Trap and the bombs
+# Impale enemies with shrapnel when they explode." The Trap set: a 2.4 m explosion, inflict_impale_X_times_on_hit 3. The
+# Projectiles set: base_number_of_projectiles 15 with number_of_projectiles_cannot_be_modified, projectiles_nova,
+# ballistic_projectiles_always_bounce, projectile_ballistic_angle_override 70, active_skill_projectile_speed_+%_variation_
+# final 90, a 1.2 m explosion each, base_skill_detonation_time 3000 with cluster_trap_bomblet_minimum_detonation_time_ms
+# 1500, area_of_effect_radius_modifiers_apply_to_projectile_speed, inflict_impale_X_times_on_hit 1. Second source: poe2db
+# Cluster_Trap (16 Dec): "Fires 15 Projectiles", "Number of Projectiles cannot be modified", "Fires Projectiles in a
+# circle", "Explosion radius is 1.2 metres", "Detonation Time is 3 seconds", the Trap "Impales 3 times on Hit" and "2.4
+# metres". Real PoB (POE2T31058, the level-20 skeleton): it scores the Trap set alone (2.55 DPS at one use / 8 s); one
+# bomb is 0.87 DPS in the Projectiles set, and the other bombs count nothing: an UNDERCOUNT.
+# Model (LOW): bombs on the boss = 15 x the share landing within 1.2 m x sqrt(A) + the boss's hit radius, over Cluster
+# Grenade's mini-grenade landing band (models.CLUSTER_NEAR..CLUSTER_FAR x sqrt(A), a filled disc, RESEARCH45 R45-1;
+# BORROWED: the same family of bouncing ballistic bomblets in a ring whose speed takes Area modifiers, no clip of Cluster
+# Trap's own spread; RE-CHECK), the Trap triggered models.CLUSTER_OFFSET 1 m from the boss's centre (LOW; rows at 0 and
+# 2.5 m), each bomb x the chance the boss is still there (bosses.still_there) at its mean fuse, (1.5 + 3) / 2 s x the
+# build's Detonation Time multiplier. Added as its own damage source (models.added_input, scaled by the scored set's
+# TotalDPS in a what-if), not as a MORE on the skill, so the Trap's Impale reading isn't inflated. Not counted: the
+# bombs' own Impales (1 each: an UNDERCOUNT of the Impales the build's Extracting attacks can take), the fuse cut
+# by flight (no bomb speed in the data).
+CLUSTER_TRAP = "Cluster Trap"
+CLUSTER_TRAP_SETS = ("Trap", "Projectiles")
+CLUSTER_TRAP_BOMBS = 15  # base_number_of_projectiles, number_of_projectiles_cannot_be_modified
+CLUSTER_TRAP_BLAST = 1.2  # metres: the Projectiles set's active_skill_base_area_of_effect_radius 12
+CLUSTER_TRAP_FUSE = (1.5 + 3.0) / 2  # s: the bombs' mean fuse (minimum 1500 ms, base 3000 ms), LOW
+CLUSTER_TRAP_ENTRY = "model-gemr8-cluster-trap-bombs"
+
+
+def cluster_trap_bombs(radius: float, area_mod: float, offset: float) -> float:
+    """Bombs of one Cluster Trap that land within reach of a boss of hit radius `radius` m, the Trap `offset` m from it."""
+    from builder.search import models
+    scale = math.sqrt(max(number(area_mod) or 1.0, 0.0))
+    near, far = models.CLUSTER_NEAR * scale, models.CLUSTER_FAR * scale
+    reach = CLUSTER_TRAP_BLAST * scale + max(number(radius), 0.0)
+    if far <= near:
+        return 0.0
+    steps, share = 400, 0.0
+    for i in range(steps):
+        r = near + (far - near) * (i + 0.5) / steps
+        share += (1.0 if offset <= 0 and r <= reach else models.ring_share(r, reach, offset)) / steps
+    return CLUSTER_TRAP_BOMBS * share
+
+
+def cluster_trap_for(assumptions, main, group, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Cluster Trap as the main skill, its bombs on the boss (see above)."""
+    from builder.search import bosses, models
+    if (main is None or main.name != CLUSTER_TRAP or not rules10.on() or CLUSTER_TRAP_ENTRY in forbidden
+            or not group):
+        return [], []
+    build = assumptions.build
+    sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+    dps = {x.get("label"): number(x.get("TotalDPS")) for x in sets}
+    trap, bomb = dps.get(CLUSTER_TRAP_SETS[0], 0.0), dps.get(CLUSTER_TRAP_SETS[1], 0.0)
+    scored = main.stat_set if main.stat_set in CLUSTER_TRAP_SETS else CLUSTER_TRAP_SETS[0]
+    if bomb <= 0 or dps.get(scored, 0.0) <= 0:
+        return [], []
+    radius, radius_how = bosses.hit_radius(stats)
+    area = number(stats.get("AreaOfEffectMod")) or 1.0
+    rate = (build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0]
+    mult = number(rate.get("detonationTimeMod")) or 1.0
+    blast = CLUSTER_TRAP_BLAST * math.sqrt(area)
+    there, there_how = bosses.still_there(stats, blast, CLUSTER_TRAP_FUSE * mult)
+    head = cluster_trap_bombs(radius, area, models.CLUSTER_OFFSET)
+    # (the scored set counts as one: the Trap set scored -> every bomb added; the Projectiles set scored -> the Trap
+    # and the other bombs added)
+    added = head * bomb * there if scored == CLUSTER_TRAP_SETS[0] else trap + max(head * there - 1.0, -1.0) * bomb
+    if added <= 0:
+        return [], []
+    factor = added / dps[scored]
+    rows = []
+    for label, offset in (("triggered on the boss's centre", 0.0), ("2.5 m off", 2.5)):
+        n = cluster_trap_bombs(radius, area, offset)
+        rows.append(f"{label}: {n:.1f} bombs, +{n * bomb * there:,.1f} DPS")
+    note = {"label": f"{CLUSTER_TRAP}: its bombs on the boss*", "value": f"+{added:,.1f} DPS", "confidence": "LOW",
+            "entry": CLUSTER_TRAP_ENTRY,
+            "basis": (f"PoB scores the {scored} set alone (Trap {trap:,.2f}, one bomb {bomb:,.2f} DPS). Each Trap fires "
+                      f"{CLUSTER_TRAP_BOMBS} bombs in a circle, each a {blast:.2f} m blast; landing "
+                      f"{models.CLUSTER_NEAR * math.sqrt(area):.2f}-{models.CLUSTER_FAR * math.sqrt(area):.2f} m out "
+                      f"(Cluster Grenade's minis' band, BORROWED, LOW); {radius_how}; the Trap {models.CLUSTER_OFFSET:g} m "
+                      f"from the boss (LOW): {head:.1f} bombs reach it; {there:.0%} of them still find it after their "
+                      f"{CLUSTER_TRAP_FUSE * mult:.2f} s fuse ({there_how}). Rows: " + "; ".join(rows)
+                      + ". Not counted: the bombs' own Impales (UNDERCOUNT)"),
+            "play": f"Throw {CLUSTER_TRAP} under the boss: its bombs land around the Trap, and the closer the more hit"}
+    return [models.added_input("ClusterTrapBombs", added, field="TotalDPS", factor=factor)], [note]
+
+
+# Freezing Trap's Ice Fragments (R10 GEMR8; stub row 76). ActiveSkills freezing_trap_throw (1.0): "Throw a Trap that
+# emits an icy burst followed by a series of smaller explosions when Triggered, with very high potential to Freeze
+# targets. Extracting Impale from a target Triggers Ice Fragments." The gem (Gems.lua) grants FreezingTrapThrowPlayer,
+# FreezingTrapPlayer (Primary Explosion 2.0 m with extract_up_to_X_additional_impale_stacks_on_hit 1; Small Explosions
+# 1.0 m, freezing_trap_number_of_secondary_explosions 8 at level 20, 150 ms apart) and IceFragmentsFreezingTrapPlayer
+# (one fragment, 1.8 m, 2.5 s fuse, fired 0.1-3 m in a 100 degree cone). KeywordPopups Fragment: "If multiple Fragments
+# are fired at the same time, only one of them can damage a single enemy." Real PoB (POE2T31060, the skeleton, no Impale
+# anywhere): TotalDPS 7.48 (the Primary Explosion), Full DPS 13.26 with Ice Fragments' own entry 5.78 at the Trap's rate:
+# fragments with no Impale to Extract, an OVERCOUNT wherever Full DPS is read; the main-skill score counts none of them,
+# an UNDERCOUNT once the build Impales. Model (MEDIUM-LOW): PoB's Ice Fragments entry for this group is cut
+# (entry_cut) and the fragments added back as their own source at p x PoB's fragment DPS, p = the share of the Primary
+# Explosion's boss hits that Extract an Impale, min(1, E x min(1, inflow / capacity)) over the build's Impale flow
+# (maligaro_sources + r10_models10.impale_flow, the Trap's own Extractions added; E = 2, the Primary set's one additional
+# Impale), one fragment hit a trigger (the Ice-Tipped Arrows convention: one of a burst damages the boss). Not counted
+# (UNDERCOUNT): the Small Explosions' own Extractions and their hits (where they land isn't in the data: RESEARCH).
+FREEZING_TRAP = "Freezing Trap"
+ICE_FRAGMENTS = "Ice Fragments"
+FREEZING_TRAP_EXTRACT = 2.0  # (the Primary Explosion: 1 + extract_up_to_X_additional_impale_stacks_on_hit 1)
+FREEZING_TRAP_ENTRY = "model-gemr8-freezing-trap-fragments"
+
+
+def freezing_trap_share(extract_each: float, inflow: float, capacity: float) -> float:
+    """The share of the Trap's Extracting hits on the boss that find an Impale (each Triggers Ice Fragments)."""
+    if inflow <= 0 or capacity <= 0:
+        return 0.0
+    return min(1.0, max(extract_each, 1.0) * min(1.0, inflow / capacity))
+
+
+def freezing_trap_for(assumptions, main, group, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Freezing Trap as the main skill, its Ice Fragments held to the Impales it Extracts (see above)."""
+    from builder.search import models, r10_models10
+    if main is None or main.name != FREEZING_TRAP or not rules10.on() or FREEZING_TRAP_ENTRY in forbidden or not group:
+        return [], []
+    build = assumptions.build
+    active = next((i for i, x in enumerate(group.get("skills") or [], start=1) if x.get("name") == ICE_FRAGMENTS), 0)
+    rows = build.call("useRates", indices=[group["index"]], actives=[active])["rates"] if active else []
+    fragment = number(rows[0].get("TotalDPS")) if rows else 0.0
+    if fragment <= 0:
+        return [], []
+    row = build.call("stats", fields=["Speed", "HitChance"])
+    hits = number(row.get("Speed")) * min(number(row.get("HitChance") or 100.0), 100.0) / 100
+    others = maligaro_sources(build, getattr(assumptions, "crystal_breakers", None))
+    inflow, capacity = r10_models10.impale_flow(None, others)
+    capacity += hits * FREEZING_TRAP_EXTRACT
+    p = freezing_trap_share(FREEZING_TRAP_EXTRACT, inflow, capacity)
+    added = p * fragment
+    cut = {ICE_FRAGMENTS: fragment} if group.get("fullDPS") else {}
+    note = {"label": f"{FREEZING_TRAP}: Ice Fragments from Extracted Impales*", "value": f"+{added:,.1f} DPS",
+            "confidence": "MEDIUM-LOW", "entry": FREEZING_TRAP_ENTRY,
+            "basis": (f"\"Extracting Impale from a target Triggers Ice Fragments\"; the Trap can't Impale itself. Impales "
+                      f"on the boss {inflow:.2f}/s against every Attack's Extractions {capacity:.2f}/s (the Trap's "
+                      f"Primary Explosion {hits:.2f} hits/s taking up to {FREEZING_TRAP_EXTRACT:g}): {p:.0%} of its "
+                      f"blasts Extract one, each one fragment hit ({fragment:,.2f} DPS at the Trap's rate, PoB's): "
+                      f"+{added:,.2f} DPS"
+                      + (f"; PoB's flat Ice Fragments entry ({fragment:,.2f}) cut from Full DPS" if cut else "")
+                      + ". Not counted: the Small Explosions' Extractions and hits (UNDERCOUNT; their placement: RESEARCH)"),
+            "play": (f"Impale the boss with another skill before {FREEZING_TRAP} triggers: each Impale it Extracts fires "
+                     "Ice Fragments (none without one)")}
+    if cut:
+        note["entry_cut"] = cut
+    return ([models.added_input("FreezingTrapFragments", added)] if added > 0 else []), [note]

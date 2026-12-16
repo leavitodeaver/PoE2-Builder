@@ -148,8 +148,11 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
                               "play": f"Channel {rate.get('name')} for 1.5 s, then use {main.name} at once{ASTERISK}"})
                 break
 
-    # Impaling Blade II / Rending Blade on the main Strike
-    for sword, (pct, impales) in SWORDS.items():
+    # Impaling Blade II / Rending Blade on the main Strike (0.5 / preview only: under 1.0, r10_gemr1.impaling_blade reads
+    # the three 1.0 gems from PoB's own sword rows, R10 GEMR6)
+    from builder import rules10
+
+    for sword, (pct, impales) in ({} if rules10.on() else SWORDS).items():
         if main_group is None or sword not in supports(main_group) or "MeleeSingleTarget" not in main_types:
             continue
         label = f"{sword}'s giant sword{ASTERISK}"

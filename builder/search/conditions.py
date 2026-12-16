@@ -5291,6 +5291,12 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
             gain, events = gain + uses * outside * kept, events + uses * outside
             how.append(f"{name}'s Hateful Remnants ({kept:g} Rage each, {uses * outside:.3f} collected/s"
                        + (f" outside the channel's {1 - outside:.0%} of the fight" if outside < 1 else "") + f": {said})")
+    for name, uses, amount, said in stats.get("_bloodthirst_rage") or ():  # (R10 GEMR5: r10_gemr1.bloodthirst_rage)
+        if uses > 0 and own_hits:  # (gains on the main's own hits: one a hit with the other own-hit lines, below)
+            gain, events = gain + uses * amount, events + uses
+            own_lines, own_sum = own_lines + 1, own_sum + uses
+            stats["_rage_own_events"] = min(1 / RAGE_HIT_EVERY, max(number(stats.get("_rage_own_events")), uses))
+            how.append(f"{name} ({said}; {uses:.3f} gains/s)")
     for name, kept, amount, said in stats.get("_helbrym_rage") or ():  # (MECHC44: recovery.HELBRYMS_HIDE's note)
         if kept > 0 and amount > 0:
             gain, events = gain + kept * amount, events + kept
@@ -8374,6 +8380,13 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         (found if on_main else others).append((f"Break Posture ({who}): Daze on Full Armour Break",
                                                (1.0, number(rate), "Full Breaks")))
     duration = DAZE_SECONDS * models.duration_scale(lines, "Daze")
+    if (cry := number(stats.get("_dazing_cry"))) > 0:  # (R10 GEMR5: r10_gemr1.DAZING_CRY's note)
+        from builder.search import r10_gemr1 as gemr5_dc
+
+        each = gemr5_dc.DAZING_CRY_SECONDS * duration / DAZE_SECONDS  # (its 4 s, x the build's Daze duration lines)
+        others.append((f"Dazing Cry: each supported Warcry Dazes the boss {each:g} s",
+                       (1.0, cry * each / duration, f"Warcries ({cry:.3f} a second; x{each / duration:.2f} for the "
+                                                    f"{each:g} s Daze against {duration:g} s)")))
     # (MECH142) Opening Move on the main skill (its hits) or on a side skill the build uses (opening_move_dazed's note)
     openers = ([stats.get("_main_skill") or "the main skill"] if own.get("opening") and models.hits_per_second(stats) > 0
                else []) + [o["name"] for o in stats.get("_daze_others") or []
@@ -8641,6 +8654,9 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
             rate += r[0] * got[1]
             how.append(f"{name}: {got[0]:g}% of the main skill's Physical hit on the {state} boss ({r[3]}) x "
                        f"{got[1]:.0%} {state} ({got[2]})")
+    if (pin := stats.get("_pin_break")) and pin[0] > 0 and not stats.get("_main_cannot_break"):  # (R10 GEMR5)
+        rate += pin[0]
+        how.append(pin[1])
     others = stats.get("_break_others") or []  # (MECH89: the other hitting groups' Breaks, break_others)
     if not how and not others:
         return 0.0, ""
@@ -11011,6 +11027,8 @@ CONDITIONAL_BREAKS = {"_mark_break": ("Mark for Death", "Marked"), "_brittle_bre
 # combo's time (the sum of each step's 1 / Speed). On a side skill: 0, labelled (its combo isn't read). PoB maps the
 # stat to nothing (no statMap).
 FINAL_BREAK_STAT = "final_strike_attack_damage_%_dealt_as_armour_break"
+# (R10 GEMR5) Breaking Pin's flat Break on the Pinned boss: r10_gemr1.PIN_BREAK_STAT's note
+PIN_BREAK_STAT = "pinned_enemies_take_X_armour_break_when_hit"
 
 
 def final_strike_break(main: str, pct: float, sets: list[dict]) -> tuple[float, str]:
@@ -16239,12 +16257,13 @@ class Conditions:
                    and any(n.get("enabled", True) and n["name"] == self.main_skill for n in g.get("gems") or [])
                    for g in groups)
 
-    def battershout_uses(self, gems: dict) -> float:
+    def battershout_uses(self, gems: dict, support: str = BATTERSHOUT) -> float:
         """Uses per second of the Warcries Battershout supports (MECH72): the main skill's Speed if it is one, else each
-        enabled group's rate (_group_uses; else the search's chosen press rate, else 0), summed."""
+        enabled group's rate (_group_uses; else the search's chosen press rate, else 0), summed. (R10 GEMR5) `support`:
+        another Warcry support's name (Dazing Cry), read the same way."""
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         shouts = {n["name"] for g in groups
-                  if any(n.get("enabled", True) and n["name"] == BATTERSHOUT and (gems.get(n["name"]) or {}).get("support")
+                  if any(n.get("enabled", True) and n["name"] == support and (gems.get(n["name"]) or {}).get("support")
                          for n in g.get("gems") or [])
                   for n in g.get("gems") or []
                   if n.get("enabled", True) and "Warcry" in ((gems.get(n["name"]) or {}).get("skillTypes") or ())
@@ -19082,6 +19101,10 @@ class Conditions:
                 stats["_consume_all"] = {"Freeze"}
             if "Freeze" in consumes and freeze_consume_chills(self.build, self.main_skill):  # (MECH108: Biting Frost II)
                 stats[FREEZE_CONSUME_CHILL] = True
+        from builder.search import r10_gemr1 as gemr5_dt  # (R10 GEMR5: Darktongue's Reproach Consumes the Pin)
+
+        if rules10.on() and gemr5_dt.DARKTONGUE in main_gems:
+            stats["_consumes"] = {**(stats.get("_consumes") or {}), "Pin": gemr5_dt.DARKTONGUE}
         if side := side_consumes(self.build, self.main_skill):  # (MECH53: skills beside the main one)
             stats["_side_consumes"] = side
         if reapply := consume_reapply_chances(texts):  # (MECH85: Endless Circuit)
@@ -19175,6 +19198,11 @@ class Conditions:
             stats[r10_models10.BOOSTED_KEY] = getattr(self.build, "boosted_share", None) or (0.0, "not read yet")
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
+            if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
+                stats["MaximumRage"] = models.RAGE_MAXIMUM
+        from builder.search import r10_gemr1 as gemr5_bt  # (R10 GEMR5: Bloodthirst's Rage on hits vs the Bleeding boss)
+        if gemr5_bt_rage := gemr5_bt.bloodthirst_rage(self.build, self.main_skill, stats):
+            stats["_bloodthirst_rage"] = gemr5_bt_rage
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
                 stats["MaximumRage"] = models.RAGE_MAXIMUM
         if (sanguine := getattr(self.build, "sanguine_pickups", None)) and number(sanguine[1]) > 0:
@@ -19324,6 +19352,7 @@ class Conditions:
                               supportStats=[*DAZE_SKILL_STATS, *BREAK_STATS, BREAK_MORE_STAT, CANNOT_BREAK,
                                             MARK_BREAK_STAT, BRITTLE_BREAK_STAT, FINAL_BREAK_STAT,
                                             FINAL_BREAK_FLAT_10, PARRY_BREAK_10,  # (FIXUP4)
+                                            PIN_BREAK_STAT,  # (R10 GEMR5: Breaking Pin, r10_gemr1.breaking_pin)
                                             MULTI_CHARGE_STAT,  # (MECHC46: the side skills' flag, GENERIC_HIT's note)
                                             models.CASCADES_PER_SIDE])  # (MECH124, A48-17: side_hits_a_use)
         gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174: the Armour Break supports Break no Armour)
@@ -19498,6 +19527,14 @@ class Conditions:
         if brittle > 0:
             frozen_up, frozen_how = models.immobilised_share(stats, "Freeze")
             stats["_brittle_break"] = (brittle, frozen_up, frozen_how or "the main skill doesn't Freeze the boss")
+        # (R10 GEMR5) Breaking Pin on the main skill: a flat Break per hit on the Pinned boss (r10_gemr1.breaking_pin)
+        pin_amount = max((number((s.get("supportStats") or {}).get(PIN_BREAK_STAT)) for s in raw["skills"]
+                          if not s.get("disabled") and s["name"] == self.main_skill), default=0.0)
+        if pin_amount > 0:
+            from builder.search import r10_gemr1 as gemr5_bp
+
+            if (pin_break := gemr5_bp.breaking_pin(stats, pin_amount, self.build.main_group()))[0] > 0:
+                stats["_pin_break"] = pin_break
         # (MECH89) the other groups' Armour Break, for _armour_broken (break_others): the same rows and hitters
         stats["_break_others"] = break_others(raw["skills"], own_rows, own_groups, hitters,
                                               groups_all.get("mainSocketGroup"),
@@ -19650,6 +19687,10 @@ class Conditions:
             self.build.groups(), main_group["index"] if main_group else None, self.main_skill)
         self.build.electrocute_primed = stats["_electrocute_primed"]
         stats["_posture_dazes"] = list(getattr(self.build, "posture_dazes", None) or [])  # (GEMR2: last pass's, below)
+        from builder.search import r10_gemr1 as gemr5_dc  # (R10 GEMR5: Dazing Cry's Warcries Daze on use)
+
+        if rules10.on() and (cry_uses := self.battershout_uses(gems, gemr5_dc.DAZING_CRY)) > 0:
+            stats["_dazing_cry"] = cry_uses
         stats["_dazed_share"] = number((_dazed(texts, stats) + (0.0,))[2])
         stats["_dazed_box"] = "conditionEnemyDazed" in self.active  # (PoB's box as it is now: heavy_stun_rate)
         stats["_daze_magnitude"] = models.daze_magnitude(texts)  # (MECH95, R37-13: PoB reads none of it)
@@ -19668,7 +19709,7 @@ class Conditions:
         elif (any(ARMOUR_BREAK_LINE.search(line["text"]) for line in lines) or stats.get("_break_others")
               or mecha2.molten_blast_break_lines(self.main_skill)
               or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")
-              or stats.get("_parry_break")  # (FIXUP4: Shattering Parry 1.0)
+              or stats.get("_parry_break") or stats.get("_pin_break")  # (FIXUP4: Shattering Parry 1.0; R10 GEMR5: Breaking Pin)
               # (FIXUP2, GEMR2 POE2T29469 / 29470; an UNDERCOUNT) or the main's own gem / support break stats: Armour
               # Breaker alone scored no Armour Broken (weighed 3,739; 4,966 once any line opened this step)
               or own_break_lines(self.build.call("activeSkills", levelStats=[self.main_skill],
@@ -19957,6 +19998,9 @@ class Conditions:
         all_pin = own_pin + models.thorns_fill(stats, "Pin") + models.others_fill(stats, "Pin")
         self.build.pin_rate = ((models.buildup_rate(stats, "Pin") * own_pin / all_pin) if all_pin > 0 else 0.0,
                                "the main skill's own Pins of the boss")
+        self.build.bone_spires = None  # (R10 GEMR5: Darktongue's Reproach, r10_gemr1.bone_spires; reset each pass)
+        if rules10.on() and gemr5_dt.DARKTONGUE in main_gems:
+            self.build.bone_spires = gemr5_dt.bone_spires(stats)
         # (R10 GEM12, for r10_gem11.sitting_duck_10: "targets Pinned by Supported Skills") the main skill's own share of
         # the Pin bar's fill (its hits beside Thorns and the other groups), so a main-skill-only Pinned effect is
         # credited only that share of the Pinned box (the Rusted Spikes reading above: models.saitha_aggravation)

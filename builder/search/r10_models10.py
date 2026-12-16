@@ -1409,9 +1409,31 @@ def main_boosted_share(build, main_name: str | None, lines: Iterable[str], attac
                              # (MECHR1: "Ambushing Strikes are Lunaris Boosted" at the Ambush share, stealth.ambush_model's,
                              # a round behind; Strikes only)
                              [(lunaris, f"Lunaris on Ambushing Strikes: {lunaris:.0%}")]
-                             if attack and "strike" in {str(t).lower() for t in tags}
+                             if attack and is_strike(build.ctx, main_name)  # (TRAIN185: FIXUP2 took `tags` out; tag or type)
                              and any(t.strip() == "Ambushing Strikes are Lunaris Boosted" for t in lines)
-                             and (lunaris := _num((getattr(build, "ambush_share", None) or (0.0,))[0])) > 0 else []))
+                             and (lunaris := _num((getattr(build, "ambush_share", None) or (0.0,))[0])) > 0 else [])
+                         + _silas_share(build, main_name)  # (R10 GEMR5: Silas' Hunger, every Strike use)
+                         + _vampirism_share(build, main_name, _num(seen.get("Speed"))))  # (R10 GEMR6: Vampirism)
+
+
+def _silas_share(build, main_name: str | None) -> list[tuple[float, str]]:
+    """(R10 GEMR5) r10_gemr1.silas_hunger_share: [(1.0, how)] for a Silas' Hunger Strike main, else []."""
+    from builder.search import r10_gemr1
+
+    try:
+        return r10_gemr1.silas_hunger_share(build, main_name)
+    except Exception:  # (a stand-in build in a unit test)
+        return []
+
+
+def _vampirism_share(build, main_name: str | None, uses: float) -> list[tuple[float, str]]:
+    """(R10 GEMR6) r10_gemr1.vampirism_share: the Vampirism support's once-every-6-s share on a Strike main, else []."""
+    from builder.search import r10_gemr1
+
+    try:
+        return r10_gemr1.vampirism_share(build, main_name, uses)
+    except Exception:  # (a stand-in build in a unit test)
+        return []
 
 
 def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str) -> tuple[list[dict], list[dict]]:

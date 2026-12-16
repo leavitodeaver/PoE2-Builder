@@ -9453,6 +9453,12 @@ class Assumptions:
         # (R10 ITEMS15: Sable Edge's Feasting Blade, ON or OFF by the objective)
         fb_mods, fb_notes = self.feasting_blade(found, main, [e["text"] for e in source_lines], forbidden)
         stat_mods, stat_notes = stat_mods + fb_mods, stat_notes + fb_notes
+        from builder.search import r10_gemr1 as gemr5_shm  # (R10 GEMR5: Silas' Hunger's Vampiric Boost, after Feasting's)
+        gemr5_sh_mods, gemr5_sh_notes = gemr5_shm.silas_hunger_mods(build)
+        stat_mods, stat_notes = stat_mods + gemr5_sh_mods, stat_notes + gemr5_sh_notes
+        gemr6_vb_mods, gemr6_vb_notes = gemr5_shm.vampiric_extra_mods(  # (R10 GEMR6: the other Vampiric sources' own
+            build, main, stats, line_texts, forbidden)  # 30% / 30%, after Feasting's and Silas')
+        stat_mods, stat_notes = stat_mods + gemr6_vb_mods, stat_notes + gemr6_vb_notes
         stat_mods = stat_mods + models.cry_stage_floor(stat_mods, forbidden)  # (GEM17: PoB's stages box reads 10)
         stat_notes = stat_notes + sacrifice_life(build, found, main, stats)[1]  # (GEM30: Life Sacrificed on use)
         rep_mods, rep_notes = models.repeat_interval_model(found, main, stats, build.call("getConfig")["input"], forbidden)
@@ -10854,6 +10860,9 @@ class Assumptions:
         build.afflicted_inc = boss_hits.afflicted_inc([e["text"] for e in source_lines])
         # (MECHD34: the Corrupted Blood lines, boss_hits.corrupted_blood_loss_10, through Build.added_stats)
         build.blood_lines = boss_hits.blood_lines([e["text"] for e in source_lines])
+        from builder.search import r10_gemr1 as gemr5_sh  # (R10 GEMR5: Silas' Hunger's Corrupted Blood on you, a second)
+        if (gemr5_sh_blood := gemr5_sh.silas_hunger_blood(build)) > 0:
+            build.blood_lines = {**build.blood_lines, boss_hits.SELF_CB_FIELD: gemr5_sh_blood}
         build.self_poison = 0.0
         build.boss_ignite = 0.0  # (MECHC37: the boss's Ignites on you, Build.added_stats' BossIgnitePerSecond)
         build.boss_ignited = 0.0  # (R10 MODEL21: the share of the fight you're Ignited, objective.BOSS_IGNITED_SHARE)
@@ -13191,6 +13200,18 @@ class Assumptions:
         gemr1_q_mods, gemr1_q_notes = r10_gemr1.quench_for(
             self, main, group, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_q_mods, hand_notes + gemr1_q_notes
+        gemr7_ev_mods, gemr7_ev_notes = r10_gemr1.eviscerate_for(self, main, stats, forbidden)  # (R10 GEMR7)
+        hand_mods, hand_notes = hand_mods + gemr7_ev_mods, hand_notes + gemr7_ev_notes
+        gemr7_ko_mods, gemr7_ko_notes = r10_gemr1.kinetic_overload_for(self, main, forbidden)  # (R10 GEMR7)
+        hand_mods, hand_notes = hand_mods + gemr7_ko_mods, hand_notes + gemr7_ko_notes
+        gemr8_mx_mods, gemr8_mx_notes = r10_gemr1.maligaro_for(self, main, forbidden)  # (R10 GEMR8: Maligaro's blades)
+        hand_mods, hand_notes = hand_mods + gemr8_mx_mods, hand_notes + gemr8_mx_notes
+        gemr8_ct_mods, gemr8_ct_notes = r10_gemr1.cluster_trap_for(self, main, group, stats, forbidden)  # (R10 GEMR8)
+        hand_mods, hand_notes = hand_mods + gemr8_ct_mods, hand_notes + gemr8_ct_notes
+        gemr8_ft_mods, gemr8_ft_notes = r10_gemr1.freezing_trap_for(self, main, group, forbidden)  # (R10 GEMR8)
+        hand_mods, hand_notes = hand_mods + gemr8_ft_mods, hand_notes + gemr8_ft_notes
+        for gemr8_ft_note in gemr8_ft_notes:  # (PoB's flat Ice Fragments entry for this group, where in Full DPS, out)
+            self.cut_entries(gemr8_ft_note.get("entry_cut") or {})
         gemr1_sf_mods, gemr1_sf_notes = r10_gemr1.stunforged_for(  # (R10 GEMR1: Stunforged's Forged in Flame)
             self, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_sf_mods, hand_notes + gemr1_sf_notes
@@ -14047,6 +14068,32 @@ class Assumptions:
             build.objective.entry_scales.update(note.get("full_dps") or {})
         if lightning > 0:  # (PBEXPORT7, F40 sweep: 1.0's Living Bolts are the gem's own granted skills, scored by PoB)
             self.cut_entries(owned_entry_cuts(build, models.LIVING_LIGHTNING, "Living Bolt"))
+        from builder.search import r10_gemr1 as gemr5_cv  # (R10 GEMR5: Cloud Of Vipers' bites, PoB's own entries out)
+
+        vipers, viper_notes = gemr5_cv.cloud_of_vipers(build, stats, main)
+        hand_mods += [models.added_input("CloudOfVipers", vipers)] if vipers > 0 else []
+        hand_notes += viper_notes
+        if viper_notes:  # (the model owns the number while the support is held, 0 included)
+            self.cut_entries(owned_entry_cuts(build, gemr5_cv.CLOUD_OF_VIPERS, gemr5_cv.CLOUD_OF_VIPERS_SKILL))
+        gemr6_go, gemr6_go_notes = gemr5_cv.gouge(build, stats)  # (R10 GEMR6: Gouge's Flesh Chunks, PoB's own entry out)
+        hand_mods += [models.added_input("GougeFleshChunks", gemr6_go)] if gemr6_go > 0 else []
+        hand_notes += gemr6_go_notes
+        if gemr6_go_notes:
+            self.cut_entries(owned_entry_cuts(build, gemr5_cv.GOUGE, gemr5_cv.FLESH_CHUNKS))
+        gemr6_ib, gemr6_ib_notes, gemr6_ib_held = gemr5_cv.impaling_blade(build, stats)  # (R10 GEMR6: 1.0's swords)
+        hand_mods += [models.added_input("ImpalingBlade10", gemr6_ib)] if gemr6_ib > 0 else []
+        hand_notes += gemr6_ib_notes
+        for gemr6_ib_name in gemr6_ib_held:
+            self.cut_entries(owned_entry_cuts(build, gemr6_ib_name, gemr5_cv.IMPALING_BLADE_SKILL))
+        gemr6_sd, gemr6_sd_notes = gemr5_cv.seviras_devotion(build, stats)  # (R10 GEMR6: Blood Nova, PoB rates it 0)
+        hand_mods += [models.added_input("SevirasDevotion", gemr6_sd)] if gemr6_sd > 0 else []
+        hand_notes += gemr6_sd_notes
+        gemr7_gr, gemr7_gr_notes = gemr5_cv.grounding_rod(self, main, stats)  # (R10 GEMR7: Lightning Burst, PoB 0/s)
+        hand_mods += [models.added_input("GroundingRod", gemr7_gr)] if gemr7_gr > 0 else []
+        hand_notes += gemr7_gr_notes
+        spire, spire_notes = gemr5_cv.darktongue(build, stats)  # (R10 GEMR5: Bone Spire, PoB rates it 0 a second)
+        hand_mods += [models.added_input("BoneSpire", spire)] if spire > 0 else []
+        hand_notes += spire_notes
         creeping_dps, creeping_notes = creeping_chill_dot(build)  # (MODEL15: Creeping Chill's 1.0 ground damage)
         hand_mods += [models.added_input("CreepingChillDot", creeping_dps)] if creeping_dps > 0 else []
         hand_notes += creeping_notes
@@ -14387,6 +14434,12 @@ class Assumptions:
             sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes))
         hand_mods += [models.added_input("Bloodbarrier", bb_gain)] if bb_gain > 0 else []
         hand_notes += bb_notes
+        from builder.search import r10_gemr1 as gemr5_sm  # (R10 GEMR5: Sevira's Malice, into the one Corrupted Blood pool)
+        gemr5_sm_gain, gemr5_sm_notes = gemr5_sm.seviras_malice(
+            build, main, stats, [e["text"] for e in source_lines],
+            sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + bb_notes))
+        hand_mods += [models.added_input("SevirasMalice", gemr5_sm_gain)] if gemr5_sm_gain > 0 else []
+        hand_notes += gemr5_sm_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
@@ -17331,6 +17384,7 @@ class Assumptions:
         from builder.search import r10_gemr1 as gemr5_sr  # (R10 GEMR5: See Red's drawback, the Bleeding boss attacks faster)
         gemr5_sr_mods, gemr5_sr_notes = gemr5_sr.see_red(self.build, main)
         mods, notes = mods + gemr5_sr_mods, notes + gemr5_sr_notes
+        mods = mods + gemr5_sr.bloodthirst_mods(self.build)  # (R10 GEMR5: Bloodthirst's Rage reaches PoB's damage)
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)

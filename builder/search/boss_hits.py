@@ -1309,15 +1309,34 @@ def reins_extra_loss(stats: dict, damage_loss: float, hit_loss: float, boss_extr
                    + " (without the item: 0)")
 
 
-def corrupted_blood_loss_10(stats: dict, land: float, life_taken: float) -> tuple[float, str]:
+# (R10 GEMR5) Corrupted Blood you inflict on yourself a second (Silas' Hunger: 10% of your maximum Life on each hit of its
+# Strike, r10_gemr1.silas_hunger_blood, through Build.added_stats' blood_lines) joins the boss's in the ONE pool here.
+SELF_CB_FIELD = "SelfCorruptedBloodPerSecond"
+
+
+def corrupted_blood_loss_10(stats: dict, land: float, life_taken: float, boss: bool = True) -> tuple[float, str]:
     """(MECHD34) (extra Life lost a second to the boss's Corrupted Blood under 1.0, how); (0.0, "") under 0.5, against a
     boss without it, or with no landed hit or Life damage. `land`: its landed hits a second; `life_taken`: its damage to
-    your Life a second (the note above)."""
-    blood = corrupted_blood(boss_name(stats)) if _rules10() else None
+    your Life a second (the note above). (R10 GEMR5) Plus your own Corrupted Blood a second (SELF_CB_FIELD) in the same
+    pool; `boss` False leaves the boss's part out (objective.NO_BLOOD's row)."""
+    blood = corrupted_blood(boss_name(stats)) if _rules10() and boss else None
+    own = max(number(stats.get(SELF_CB_FIELD)), 0.0) if _rules10() else 0.0
     life = number(stats.get("Life"))
-    if not blood or land <= 0 or life_taken <= 0 or life <= 0:
+    if blood and land <= 0:
+        blood = None
+    if (not blood and own <= 0) or life_taken <= 0 or life <= 0:
         return 0.0, ""
-    inflicted = blood[0] * land * CB_CAP_10 * life
+    if not blood:
+        removed = min(max(number(stats.get(CB_REMOVE_FIELD)), 0.0), 100.0) / 100 * life
+        less = min(max(number(stats.get(CB_LESS_FIELD)), 0.0), 100.0) / 100
+        extra = min(max(own - removed, 0.0), life_taken) * (1 - less)
+        return extra, (f"Corrupted Blood (1.0) you inflict on yourself: {own:,.0f} a second (Silas' Hunger: 10% of your "
+                       f"{life:,.0f} Life on each hit)" + (f", less {removed:,.0f} a second your lines remove"
+                                                          if removed > 0 else "")
+                       + f"; it doubles Life lost up to the boss's {life_taken:,.0f} Life damage a second"
+                       + (f", x {1 - less:.0%} (reduced additional Life Loss)" if less > 0 else "")
+                       + f": +{extra:,.0f} Life lost a second (without it: 0)")
+    inflicted = blood[0] * land * CB_CAP_10 * life + own
     removed = min(max(number(stats.get(CB_REMOVE_FIELD)), 0.0), 100.0) / 100 * life
     less = min(max(number(stats.get(CB_LESS_FIELD)), 0.0), 100.0) / 100
     extra = min(max(inflicted - removed, 0.0), life_taken) * (1 - less)
@@ -1326,6 +1345,7 @@ def corrupted_blood_loss_10(stats: dict, land: float, life_taken: float) -> tupl
                    f"UNVERIFIED); "
                    f"{blood[0]:.0%} of {land:.2f} landed hits a second inflict it, each taken as "
                    f"the cap, half your {life:,.0f} Life (the 1.0 amount unknown: LOW, the upper reading)"
+                   + (f", plus {own:,.0f} a second you inflict on yourself (Silas' Hunger)" if own > 0 else "")
                    + (f", less {removed:,.0f} a second your lines remove" if removed > 0 else "")
                    + f"; it doubles Life lost up to the boss's {life_taken:,.0f} Life damage a second"
                    + (f", x {1 - less:.0%} (reduced additional Life Loss)" if less > 0 else "")

@@ -650,7 +650,8 @@ def test_gemr4_fangs_of_agnar_model():
 def test_gemr4_gale_hits():
     from builder.search import r10_gemr1 as g
     head, every = g.gale_hits(5, 2.0, 0.5, 0.3, 1.0)
-    assert 1.0 < head < 4.0 and every == 5
+    assert 1.0 < head < 4.0 and every == 4  # (GEMR5, RESEARCH116 C14: one 0.66 s lock a Gale: at most 4 in 2 s)
+    assert g.gale_hits(2, 2.0, 0.5, 0.3, 1.0)[1] == 2  # (fewer twisters than the lock's slots: each once)
     assert g.gale_hits(5, 2.0, 0.5, 0.3, 0.0)[0] == 1.0  # (the boss gone from their roam space: the first hit only)
     assert g.gale_hits(5, 0.5, 0.5, 0.3, 1.0)[0] == 1.0  # (shorter than one interval: one hit)
 
@@ -718,3 +719,435 @@ def test_gemr5_see_red_groups(monkeypatch):
     assert g.see_red(no_bleed, "Boneshatter")[0] == []
     plain = SimpleNamespace(groups=lambda: [main], main_group=lambda: main, call=None, ctx=None)
     assert g.see_red(plain, "Boneshatter") == ([], [])
+
+
+# (R10 GEMR5) Sevira's Malice: consumed Freezes inflict 60% of the hit as Corrupted Blood, drained by other damage only
+def test_gemr5_seviras_malice_model():
+    from builder.search import models, r10_gemr1 as g
+    # no Freeze from another source: nothing
+    assert g.seviras_malice_model(0.0, 2.0, 4.0, 1000.0, 5000.0, 3000.0, 1e6, 0.0)[0] == 0.0
+    # no other damage: the pool never drains
+    added, note = g.seviras_malice_model(0.2, 2.0, 4.0, 1000.0, 3000.0, 3000.0, 1e6, 0.0)
+    assert added == 0.0 and "never" in note["basis"]
+    added, note = g.seviras_malice_model(0.2, 2.0, 4.0, 1000.0, 5000.0, 3000.0, 1e6, 0.0)
+    inflict = 0.2 * (1 - math.exp(-8.0)) * 0.6 * 1000.0
+    assert note["cb_inflict"] == pytest.approx(inflict)
+    f = 2000.0 / 5000.0
+    expect = models.corrupted_blood_extra(inflict, 2000.0, 1e6 * f, 0.0)[0]
+    assert added == pytest.approx(expect) and added > 0
+    # beside another source in the one pool: only the gain over it
+    both, _ = g.seviras_malice_model(0.2, 2.0, 4.0, 1000.0, 5000.0, 3000.0, 1e6, 0.0, other_inflict=500.0)
+    alone = models.corrupted_blood_extra(500.0, 2000.0, 1e6 * f, 0.0)[0]
+    assert both == pytest.approx(models.corrupted_blood_extra(500.0 + inflict, 2000.0, 1e6 * f, 0.0)[0] - alone)
+
+
+# (R10 GEMR5) Silas' Hunger: every Strike use Vampirically Boosted; 10% of your Life as Corrupted Blood on you a hit
+def test_gemr5_silas_hunger(monkeypatch):
+    from builder.search import boss_hits, r10_gemr1 as g, r10_models10
+    ctx = SimpleNamespace(gems={"Ice Strike": {"skillTypes": ["Attack", "MeleeSingleTarget"]},
+                                "Boneshatter": {"skillTypes": ["Attack", "Melee", "Slam"]}})
+    def build(skill, gems, harvest=0.0):
+        group = {"skills": [{"name": skill}], "mainActiveSkill": 1, "gems": [{"name": skill}] + gems}
+        return SimpleNamespace(ctx=ctx, main_group=lambda: group, blood_harvest=harvest)
+    held = build("Ice Strike", [{"name": "Silas' Hunger"}])
+    assert g.silas_hunger_main(held) == "Ice Strike"
+    assert g.silas_hunger_main(build("Boneshatter", [{"name": "Silas' Hunger"}])) is None  # (not a Strike)
+    assert g.silas_hunger_main(build("Ice Strike", [{"name": "Silas' Hunger", "enabled": False}])) is None
+    assert g.silas_hunger_share(held, "Ice Strike")[0][0] == 1.0
+    assert g.silas_hunger_share(held, "Spark") == []
+    mods, notes = g.silas_hunger_mods(held)
+    assert {(m["name"], m["type"], m["value"]) for m in mods} == {
+        ("PhysicalDamage", "MORE", r10_models10.VAMPIRIC_MORE_PHYS), ("PhysicalDamageLifeLeech", "BASE", 30.0)}
+    half, _ = g.silas_hunger_mods(build("Ice Strike", [{"name": "Silas' Hunger"}], harvest=0.4))
+    assert half[0]["value"] == pytest.approx(30.0 * 0.6)  # (Feasting Blade's Harvest boosts 40% already: one boost)
+
+
+def test_gemr5_self_corrupted_blood_pool():
+    from builder.search import boss_hits
+    stats = {"_boss": "Arbiter of Ash", "Life": 1000.0, boss_hits.SELF_CB_FIELD: 300.0}
+    if boss_hits.corrupted_blood("Arbiter of Ash"):
+        pytest.skip("this preset carries the boss's own Corrupted Blood")
+    extra, how = boss_hits.corrupted_blood_loss_10(stats, 1.0, 200.0)
+    assert extra == pytest.approx(200.0) and "Silas" in how  # (more inflicted than Life lost: every loss doubled)
+    extra, _ = boss_hits.corrupted_blood_loss_10(stats, 1.0, 500.0)
+    assert extra == pytest.approx(300.0)  # (at most what is inflicted)
+    assert boss_hits.corrupted_blood_loss_10({**stats, boss_hits.SELF_CB_FIELD: 0.0}, 1.0, 200.0) == (0.0, "")
+
+
+# (R10 GEMR5) Bloodthirst: 6 Rage on the main's hits against the Bleeding boss, in the Rage model's own sources
+def test_gemr5_bloodthirst():
+    from builder.search import r10_gemr1 as g
+    group = {"gems": [{"name": "Boneshatter"}, {"name": "Bloodthirst"}]}
+    build = SimpleNamespace(main_group=lambda: group)
+    stats = {"Speed": 1.0, "HitChance": 100.0, "BleedChancePerHit": 100.0, "BleedDuration": 5.0}
+    got = g.bloodthirst_rage(build, "Boneshatter", stats)
+    assert len(got) == 1 and got[0][2] == 6.0
+    bleeding = conditions.ailment_uptime(stats, "Bleed")
+    assert got[0][1] == pytest.approx(1.0 * bleeding)
+    fast = g.bloodthirst_rage(build, "Boneshatter", {**stats, "Speed": 9.0})
+    assert fast[0][1] == pytest.approx(2.0)  # (one Rage-gaining Hit every 0.5 s)
+    assert g.bloodthirst_rage(build, "Boneshatter", {**stats, "BleedChancePerHit": 0.0})[0][1] == 0.0
+    assert g.bloodthirst_rage(SimpleNamespace(main_group=lambda: {"gems": [{"name": "Boneshatter"}]}),
+                              "Boneshatter", stats) == []
+    assert g.bloodthirst_mods(build)[0]["name"] == "Condition:CanGainRage"
+    held, how = conditions.rage_held([], {**stats, "MaximumRage": 30.0, "_bloodthirst_rage": got})
+    assert held > 0 and "Bloodthirst" in how
+    assert conditions.rage_held([], {**stats, "MaximumRage": 30.0})[0] == 0.0
+
+
+def test_gemr5_breaking_pin(monkeypatch):
+    from builder.search import models
+    rate, how = r10_gemr1.breaking_pin_model(1639.0, 2.0, 1.0, 0.25, "x")
+    assert rate == pytest.approx(1639 * 3 * 0.25) and "Breaking Pin" in how
+    assert r10_gemr1.breaking_pin_model(1639.0, 2.0, 0.0, 0.0, "")[0] == 0.0
+    monkeypatch.setattr(models, "immobilised_share", lambda stats, ailment: (0.5, "pinned") if ailment == "Pin" else (0, ""))
+    stats = {"Speed": 2.0, "HitChance": 100.0, "_side_hits": (1.0, 0.0, "")}
+    got = r10_gemr1.breaking_pin(stats, 1000.0)
+    assert got[0] == pytest.approx(1000 * models.hits_per_second(models.at_main_share(stats, raise_hits=True)) * 0.5
+                                   + 1000 * 1.0 * 0.5)
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert r10_gemr1.breaking_pin(stats, 1000.0) == (0.0, "")
+    # it joins the Armour Break model: the boss gets Fully Broken part of the fight
+    up, basis = conditions._armour_broken([], {"_enemy_armour": 10000.0, "_pin_break": (2000.0, "Breaking Pin: t")})
+    assert up > 0 and "Breaking Pin" in basis
+    assert conditions._armour_broken([], {"_enemy_armour": 10000.0}) == (0.0, "")
+
+
+def test_gemr5_breaking_pin_level(monkeypatch):
+    from builder.search import models
+    group = {"gems": [{"name": "Boneshatter", "level": 20, "support": False, "enabled": True},
+                      {"name": "Breaking Pin", "level": 1, "support": True, "enabled": True}]}
+    assert r10_gemr1.supported_level(group) == 20
+    assert r10_gemr1.breaking_pin_amount(group, 1.0)[0] == 1639.0  # (PoB reads level 1: 1)
+    assert r10_gemr1.breaking_pin_amount({"gems": [{"name": "X", "level": 21, "support": False}]}, 1.0)[0] == 1748.0
+    assert r10_gemr1.breaking_pin_amount(None, 1.0)[0] == 1.0
+    monkeypatch.setattr(models, "immobilised_share", lambda stats, ailment: (0.5, "pinned"))
+    rate, how = r10_gemr1.breaking_pin({"Speed": 1.0, "HitChance": 100.0}, 1.0, group)
+    assert rate == pytest.approx(1639 * models.hits_per_second(
+        models.at_main_share({"Speed": 1.0, "HitChance": 100.0}, raise_hits=True)) * 0.5)
+    assert "level 20" in how
+
+
+def test_gemr5_cloud_of_vipers():
+    g = r10_gemr1
+    assert g.viper_bites() == pytest.approx(2.0)  # (min(1 / 0.33, 2 Vipers / 1 s))
+    dps, inside = g.cloud_of_vipers_model(10.0, 0.5, 4.0)
+    assert inside == 1.0 and dps == pytest.approx(20.0)
+    dps, inside = g.cloud_of_vipers_model(10.0, 0.1, 4.0)
+    assert inside == pytest.approx(0.4) and dps == pytest.approx(8.0)
+    assert g.cloud_seconds("Gas Arrow", {})[0] == 4.0
+    assert g.cloud_seconds("Poison Trap", {"Duration": 3.0})[0] == 3.0
+
+    class B:
+        def __init__(self, gems, skills):
+            self.g = {"index": 1, "enabled": True, "gems": gems, "skills": skills}
+
+        def main_group(self):
+            return self.g
+
+        def call(self, what, **kw):
+            assert what == "useRates" and kw["actives"] == [2]
+            return {"rates": [{"speed": 0.5, "TotalDPS": 5.0}]}
+
+    skills = [{"name": "Gas Arrow", "attack": True, "projectileAttack": True},
+              {"name": "Cloud of Vipers", "id": "CloudOfVipersAttackPlayer"},
+              {"name": "Cloud of Vipers", "id": "CloudOfVipersSpellPlayer"}]
+    build = B([{"name": "Gas Arrow"}, {"name": "Cloud Of Vipers"}], skills)
+    dps, notes = g.cloud_of_vipers(build, {"Speed": 1.0}, SimpleNamespace(attack=True))
+    assert dps == pytest.approx(10.0 * 2.0) and "attack" in notes[0]["basis"]
+    assert g.cloud_of_vipers(B([{"name": "Gas Arrow"}], skills), {"Speed": 1.0}) == (0.0, [])
+    spell = B([{"name": "Gas Arrow"}, {"name": "Cloud Of Vipers"}], skills)
+    spell.call = lambda what, **kw: {"rates": [{"speed": 1.0, "TotalDPS": 3.0}]} if kw["actives"] == [3] else {}
+    assert g.cloud_of_vipers(spell, {"Speed": 1.0}, SimpleNamespace(attack=False))[0] == pytest.approx(6.0)
+
+
+def test_gemr5_darktongue():
+    g = r10_gemr1
+    assert g.bone_spire_rate(0.1, 2.0, 3.0, 3.0) == pytest.approx(0.3)  # (3 consumes a Pin, 6 hits in it)
+    assert g.bone_spire_rate(0.1, 0.5, 3.0, 3.0) == pytest.approx(0.15)  # (1.5 hits during the Pin)
+    assert g.bone_spire_rate(0.0, 2.0, 3.0, 3.0) == 0.0
+    rate, how = g.bone_spires({"Speed": 1.0, "HitChance": 100.0})
+    assert rate == 0.0 and "nothing else Pins" in how
+
+    class B:
+        bone_spires = (0.5, "pins")
+
+        def main_group(self):
+            return {"index": 1, "gems": [{"name": "Spark"}, {"name": g.DARKTONGUE}],
+                    "skills": [{"name": "Spark"}, {"name": "Bone Spire", "id": g.BONE_SPIRE_ID}]}
+
+        def call(self, what, **kw):
+            return {"rates": [{"speed": 0, "TotalDPS": 0, "AverageHit": 288.0}]}
+
+    dps, notes = g.darktongue(B(), {})
+    assert dps == pytest.approx(144.0) and "PoB itself rates it 0" in notes[0]["basis"]
+    plain = B()
+    plain.main_group = lambda: {"index": 1, "gems": [{"name": "Spark"}], "skills": []}
+    assert g.darktongue(plain, {}) == (0.0, [])
+
+
+def test_gemr5_dazing_cry():
+    base = conditions._dazed([], {"Speed": 1.0, "HitChance": 100.0})
+    assert base == (0.0, "")
+    got = conditions._dazed([], {"Speed": 1.0, "HitChance": 100.0, "_dazing_cry": 0.1})
+    how = " ".join(str(x) for x in got)
+    # (0.1 Warcries a second x 4 s Dazed each = 40% of the fight; _box gives the share, and the note names it)
+    assert "Dazing Cry" in how and "40%" in how
+
+
+# (R10 GEMR6) Vampiric Boost's own 30% more Physical / 30% Leech from the timer, flask and Vampirism sources
+def test_gemr6_vampiric_extra_math():
+    from builder.search import r10_gemr1 as g
+    more, leech, v, _ = g.vampiric_extra([(0.25, "a")], 0.0, False, 0.0)
+    assert v == pytest.approx(0.25) and more == pytest.approx(7.5) and leech == pytest.approx(7.5)
+    more, leech, v, _ = g.vampiric_extra([(0.25, "a"), (0.5, "b")], 0.0, False, 0.0)
+    assert v == pytest.approx(1 - 0.75 * 0.5)  # (a use boosted twice counts once)
+    # Feasting's Harvest 40% already boosted: total (1 + .3h)(1 + x) = 1 + .3V, Leech only for V - h
+    more, leech, v, _ = g.vampiric_extra([(0.5, "a")], 0.4, False, 0.0)
+    assert v == pytest.approx(1 - 0.6 * 0.5)
+    assert (1 + 0.3 * 0.4) * (1 + more / 100) == pytest.approx(1 + 0.3 * v)
+    assert leech == pytest.approx(30 * (v - 0.4))
+    # Master at Arms' Determination: its MORE already counted, not its Leech
+    more, leech, v, _ = g.vampiric_extra([(0.5, "a")], 0.0, False, 0.2)
+    assert (1 + 0.3 * 0.2) * (1 + more / 100) == pytest.approx(1 + 0.3 * v) and leech == pytest.approx(30 * v)
+    assert g.vampiric_extra([(0.5, "a")], 0.0, True, 0.0)[:2] == (0.0, 0.0)  # (Silas' Hunger boosts every use)
+    assert g.vampiric_extra([], 0.0, False, 0.0)[:2] == (0.0, 0.0)
+
+
+def test_gemr6_vampiric_extra_mods(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    ctx = SimpleNamespace(gems={"Ice Strike": {"skillTypes": ["Attack", "MeleeSingleTarget"]},
+                                "Boneshatter": {"skillTypes": ["Attack", "Melee", "Slam"]}})
+
+    def build(skill, gems=()):
+        group = {"skills": [{"name": skill}], "mainActiveSkill": 1, "gems": [{"name": skill}, *gems]}
+        return SimpleNamespace(ctx=ctx, main_group=lambda: group, blood_harvest=0.0)
+    sword = ["Your Strikes are Vampirically Boosted once every 6 seconds"]
+    strike = SimpleNamespace(name="Ice Strike")
+    mods, notes = g.vampiric_extra_mods(build("Ice Strike"), strike, {"Speed": 2.0}, sword)
+    s = 1 / 12
+    got = {(m["name"], m["type"]): m["value"] for m in mods}
+    assert got[("PhysicalDamage", "MORE")] == pytest.approx(30 * s, abs=1e-3)
+    assert got[("PhysicalDamageLifeLeech", "BASE")] == pytest.approx(30 * s, abs=1e-3)
+    assert "x1.025" in notes[0]["value"]
+    # the Vampirism support alone, and stacked with the implicit (independent timers)
+    mods, _ = g.vampiric_extra_mods(build("Ice Strike", [{"name": "Vampirism"}]), strike, {"Speed": 2.0}, [])
+    assert mods[0]["value"] == pytest.approx(30 * s, abs=1e-3)
+    mods, _ = g.vampiric_extra_mods(build("Ice Strike", [{"name": "Vampirism"}]), strike, {"Speed": 2.0}, sword)
+    assert mods[0]["value"] == pytest.approx(30 * (1 - (1 - s) ** 2), abs=1e-3)
+    assert g.vampiric_extra_mods(build("Boneshatter"), SimpleNamespace(name="Boneshatter"), {"Speed": 2.0},
+                                 sword) == ([], [])  # (not a Strike)
+    assert g.vampiric_extra_mods(build("Ice Strike"), strike, {"Speed": 2.0}, ["Holyflame? no"]) == ([], [])
+    # Silas' Hunger already boosts every use: a note, no mods
+    mods, notes = g.vampiric_extra_mods(build("Ice Strike", [{"name": "Silas' Hunger"}]), strike, {"Speed": 2.0}, sword)
+    assert mods == [] and "Silas" in notes[0]["basis"]
+    assert g.vampirism_share(build("Ice Strike", [{"name": "Vampirism"}]), "Ice Strike", 0.1)[0][0] == 1.0
+    assert g.vampirism_share(build("Ice Strike"), "Ice Strike", 1.0) == []
+
+
+# (R10 GEMR6) Gouge: one Flesh Chunk per Bleed inflicted, at most one each cooldown, x the landings within reach
+def test_gemr6_gouge_model():
+    from builder.search import r10_gemr1 as g
+    assert g.chunk_reach(1.0, 1.5) == 1.0  # (2.5 m: every landing reaches)
+    assert g.chunk_reach(0.0, 0.05) == 0.0
+    assert g.chunk_reach(0.5, 1.0) == pytest.approx((1.5 ** 2 - 0.01) / (6.25 - 0.01))
+    dps, chunks = g.gouge_model(0.41, 1.0, 0.2, 11.4, 1.0)
+    assert chunks == pytest.approx(0.41) and dps == pytest.approx(0.41 * 11.4)
+    assert g.gouge_model(10.0, 1.0, 0.2, 1.0, 1.0)[1] == pytest.approx(5.0)  # (the 0.2 s cooldown caps it)
+    assert g.gouge_model(2.0, 0.25, 0.2, 1.0, 1.0)[1] == pytest.approx(0.5)  # (only the Bleeding hits)
+    assert g.gouge_model(2.0, 0.0, 0.2, 1.0, 1.0) == (0.0, 0.0)  # (no Bleed: no chunk)
+
+
+# (R10 GEMR6) Impaling Blade I / II / III under 1.0: PoB's sword row at its cooldown, then the next landing hit
+def test_gemr6_impaling_blade_rate():
+    from builder.search import r10_gemr1 as g
+    assert g.impaling_blade_rate(0.2, 0.36) == pytest.approx(1 / (5 + 0.5 / 0.36))
+    assert g.impaling_blade_rate(0.2, 100.0) == pytest.approx(0.2, rel=1e-3)
+    assert g.impaling_blade_rate(0.2, 0.0) == 0.0 and g.impaling_blade_rate(0.0, 1.0) == 0.0
+    assert {k: v[1] for k, v in g.IMPALING_BLADES_10.items()} == {
+        "Impaling Blade I": 0, "Impaling Blade II": 1, "Impaling Blade III": 3}
+
+
+# (R10 GEMR6) Sevira's Devotion: a Blood Nova a cooldown on hit, its 25% Life cost into build.sacrifice_life
+def test_gemr6_seviras_devotion(monkeypatch):
+    from builder.search import models, r10_gemr1 as g
+    group = {"index": 1, "enabled": True, "gems": [{"name": "Boneshatter"}, {"name": "Sevira's Devotion"}],
+             "skills": [{"name": "Boneshatter"}, {"name": "Blood Nova", "id": "TriggeredBloodNovaPlayer"}]}
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [{"MainHand.AverageHit": 70.0, "hitChanceUse": 100, "cooldown": 4.0}]}
+        return {"Life": 1000.0}
+    build = SimpleNamespace(main_group=lambda: group, call=call, sacrifice_life=(10.0, "Extraction"))
+    monkeypatch.setattr(models, "hits_per_second", lambda s: 0.5)
+    monkeypatch.setattr(models, "at_main_share", lambda s, **k: s)
+    dps, notes = g.seviras_devotion(build, {})
+    rate = 1 / (4.0 + 0.5 / 0.5)
+    assert dps == pytest.approx(rate * 70.0) and "Blood Nova" in notes[0]["label"]
+    assert build.sacrifice_life[0] == pytest.approx(10.0 + rate * 0.25 * 1000.0)
+    assert "Extraction" in build.sacrifice_life[1] and "Sevira" in build.sacrifice_life[1]
+    group["gems"] = group["gems"][:1]
+    assert g.seviras_devotion(build, {}) == (0.0, [])
+
+
+# (R10 GEMR7) Grounding Rod: Lightning Bursts = min(1 / cooldown, direct beams x Electrocuted share x the main's fill part)
+def test_gemr7_grounding_rod(monkeypatch):
+    from builder.search import assumptions as a, models, r10_gemr1 as g
+    assert g.grounding_rod_rate(0.3, 2.0, 0.5) == pytest.approx(1.0)
+    assert g.grounding_rod_rate(0.3, 20.0, 1.0) == pytest.approx(1 / 0.3)
+    assert g.grounding_rod_rate(0.3, 0.0, 1.0) == 0.0 and g.grounding_rod_rate(0.3, 2.0, 0.0) == 0.0
+    group = {"index": 1, "enabled": True, "gems": [{"name": "Lightning Arrow"}, {"name": "Grounding Rod"}],
+             "skills": [{"name": "Lightning Arrow"}, {"name": "Lightning Burst", "id": "TriggeredLightningBurstPlayer"}]}
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [{"AverageHit": 100.0, "HitChance": 80, "cooldown": 0.3}]}
+        return {"ElectrocuteDurationMod": 1.0}
+    build = SimpleNamespace(main_group=lambda: group, call=call)
+    seen = {}
+
+    def detonator_rate(index, names, exact=frozenset()):
+        seen["names"] = set(names)
+        return 1.5, "Arc 1.50/s"
+    asm = SimpleNamespace(build=build, detonator_rate=detonator_rate)
+    monkeypatch.setattr(a, "with_main_share", lambda b, s, m: s)
+    monkeypatch.setattr(models, "immobilised_share", lambda s, ail: (0.4, "bar"))
+    monkeypatch.setattr(models, "hits_per_second", lambda s: 1.0)
+    monkeypatch.setattr(models, "at_main_share", lambda s, **k: s)
+    stats = {"ElectrocuteBuildupAvg": 30.0, "_buildup_others": {"Electrocute": 0.1}}
+    main = SimpleNamespace(name="Lightning Arrow", group=1)
+    dps, notes = g.grounding_rod(asm, main, stats)
+    own = 0.3 / (0.3 + 0.1)
+    assert dps == pytest.approx(1.5 * 0.4 * own * 80.0)
+    assert seen["names"] == {"Arc", "Ball Lightning", "Orb of Storms"} and "Lightning Burst" in notes[0]["label"]
+    group["gems"] = group["gems"][:1]
+    assert g.grounding_rod(asm, main, stats) == (0.0, [])
+
+
+# (R10 GEMR7) Eviscerate: Strikes per Frenzy Charge with its ramp, held to the charges reaching it or the flicker pace
+def test_gemr7_eviscerate(monkeypatch):
+    from builder.search import conditions, r10_gemr1 as g
+    f, rate, s = g.eviscerate_factor(1.0, 0.5, 3, 3, 480, 5)
+    assert s == 9 and rate == pytest.approx(1.5) and f == pytest.approx(1.5 * (1 + 0.05 * 8 / 2))
+    f, rate, s = g.eviscerate_factor(1.0, 10.0, 3, 4, 480, 5)
+    assert rate == pytest.approx(5.8) and f == pytest.approx(5.8 * (1 + 0.05 * 11 / 2))
+    assert g.eviscerate_factor(1.0, 0.0, 3, 3, 480, 5)[0] == 0.0
+
+    def call(what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Eviscerate", "group": 1, "levelStats": {
+                "eviscerate_number_of_flickers_per_frenzy_charges_consumed": 4}}]}
+        return {"FrenzyChargesMax": 3}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    main = SimpleNamespace(name="Eviscerate", group=1)
+    monkeypatch.setattr(conditions, "charges_reaching", lambda b, k, n: (0.5, "flow"))
+    mods, notes = g.eviscerate_for(asm, main, {"Speed": 1.0, "FrenzyChargesMax": 3})
+    assert mods[0]["value"] == pytest.approx((2.0 * (1 + 0.05 * 11 / 2) - 1) * 100, rel=1e-3)
+    monkeypatch.setattr(conditions, "charges_reaching", lambda b, k, n: (0.0, "none"))
+    mods, notes = g.eviscerate_for(asm, main, {"Speed": 1.0, "FrenzyChargesMax": 3})
+    assert mods[0]["value"] == pytest.approx(-100) and notes[0]["value"] == "x0"
+    assert g.eviscerate_for(asm, SimpleNamespace(name="Sword Slash", group=1), {"Speed": 1.0}) == ([], [])
+
+
+# (R10 GEMR7) Kinetic Overload: 10% more per 5% of your Heavy Stun bar, averaged over the bar's climb, less stunned time
+def test_gemr7_kinetic_overload(monkeypatch):
+    from builder.search import recovery, r10_gemr1 as g
+    more, hits = g.kinetic_factor(0.25, 10)
+    assert hits == 4 and more == pytest.approx((1 + 1 + 0.1 * 5 + 1 + 0.1 * 10 + 1 + 0.1 * 15) / 4)
+    assert g.kinetic_factor(0.0, 10) == (1.0, 0)
+
+    def call(what, **kw):
+        return {"skills": [{"name": "Kinetic Overload", "levelStats": {g.KINETIC_STAT: 10}}]}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    monkeypatch.setattr(recovery, "_heavy_stun_reads", lambda b, n: ({}, {}, []))
+    monkeypatch.setattr(recovery, "heavy_stun_scale", lambda t, s, **k: (1.0, []))
+    monkeypatch.setattr(recovery, "heavy_buildups", lambda s, sc: ([(1.0, 0.25)], "hits"))
+    monkeypatch.setattr(recovery, "channel_heavy_stun", lambda s, sc: (0.2, 0.1, "stuns"))
+    mods, notes = g.kinetic_overload_for(asm, SimpleNamespace(name="Kinetic Overload", group=1))
+    assert mods[0]["value"] == pytest.approx((more * 0.8 - 1) * 100, rel=1e-3)
+    assert g.kinetic_overload_for(asm, SimpleNamespace(name="Galvanic Rounds", group=1)) == ([], [])
+
+
+# (R10 GEMR8) Maligaro's Extraction: a blade only from an Impale Extracted off the boss; the Impales come from the build
+def test_gemr8_maligaro(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    assert g.maligaro_factor(1.0, 0.0, 1.0) == 0.0 and g.maligaro_factor(1.0, 1.0, 0.0) == 0.0
+    assert g.maligaro_factor(1.0, 0.5, 1.0) == pytest.approx(0.5)
+    assert g.maligaro_factor(1.0, 5.0, 1.0) == pytest.approx(1.0)  # (one Impale a hit at most)
+    assert g.maligaro_factor(2.0, 5.0, 2.0) == pytest.approx(2.0)  # (Perfection: two a hit, 100% more for the second)
+    assert g.maligaro_factor(2.0, 1.0, 2.0) == pytest.approx(1.0)
+    main_row = {"Speed": 1.25, "HitChance": 80, "LedgerImpaleExtract": 1, "LedgerImpaleExtractEach": 1,
+                "TotalDPS": 0}  # (one Extracting hit a second; TotalDPS 0 as after its own x0: not read)
+    side = {"name": "Spearfield", "speed": 1.0, "TotalDPS": 50.0, "AverageHit": 100.0, "LedgerImpaleChance": 100,
+            "LedgerImpaleChanceCrit": 100, "LedgerImpaleCount": 1, "LedgerImpaleExtract": 0, "CritChance": 0,
+            "PhysicalHitAverage": 100.0}  # (0.5 Impaling hits a second)
+    found = {"others": []}
+    build = SimpleNamespace(call=lambda what, **kw: main_row)
+    monkeypatch.setattr(g, "maligaro_sources", lambda b, br=None: found["others"])
+    asm = SimpleNamespace(build=build)
+    main = SimpleNamespace(name="Maligaro's Extraction", group=1)
+    mods, notes = g.maligaro_for(asm, main)
+    assert mods[0]["value"] == pytest.approx(-100) and notes[0]["value"] == "x0"  # (no Impale source: no blade)
+    found["others"] = [("Spearfield", 1.0, side)]
+    mods, notes = g.maligaro_for(asm, main)
+    assert mods[0]["value"] == pytest.approx(-50) and notes[0]["value"] == "x0.500"
+    assert g.maligaro_for(asm, SimpleNamespace(name="Sword Slash", group=1)) == ([], [])
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert g.maligaro_for(asm, main) == ([], [])
+
+
+# (R10 GEMR8) Cluster Trap: its 15 bombs on the boss (PoB scores the Trap set alone), added as their own source
+def test_gemr8_cluster_trap(monkeypatch):
+    from builder.search import bosses, models, r10_gemr1 as g
+    assert g.cluster_trap_bombs(0.3, 1.0, 0.0) == pytest.approx(15 * (1.5 - 1.0) / 3.5, rel=1e-2)
+    assert g.cluster_trap_bombs(10.0, 1.0, 0.0) == pytest.approx(15.0)  # (a huge boss: every bomb)
+    assert g.cluster_trap_bombs(0.3, 1.0, 1.0) > 0
+    sets = [{"label": "Trap", "TotalDPS": 2.5}, {"label": "Projectiles", "TotalDPS": 0.9}]
+
+    def call(what, **kw):
+        if what == "setRates":
+            return {"sets": sets}
+        return {"rates": [{"detonationTimeMod": 1.0}]}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    monkeypatch.setattr(bosses, "hit_radius", lambda s: (0.3, "r"))
+    monkeypatch.setattr(bosses, "still_there", lambda s, r, d: (0.8, "there"))
+    main = SimpleNamespace(name="Cluster Trap", stat_set="Trap")
+    group = {"index": 1}
+    mods, notes = g.cluster_trap_for(asm, main, group, {"AreaOfEffectMod": 1.0})
+    n = g.cluster_trap_bombs(0.3, 1.0, models.CLUSTER_OFFSET)
+    assert mods[0]["value"] == pytest.approx(n * 0.9 * 0.8 * 100, abs=1)
+    assert mods[0]["args"]["factor"] == pytest.approx(n * 0.9 * 0.8 / 2.5)
+    main.stat_set = "Projectiles"
+    mods, _ = g.cluster_trap_for(asm, main, group, {"AreaOfEffectMod": 1.0})
+    assert mods[0]["value"] == pytest.approx((2.5 + (n * 0.8 - 1) * 0.9) * 100, abs=1)
+    assert g.cluster_trap_for(asm, SimpleNamespace(name="Cluster Grenade", stat_set=None), group, {}) == ([], [])
+
+
+# (R10 GEMR8) Freezing Trap: Ice Fragments only from Impales its blasts Extract; PoB's flat entry cut from Full DPS
+def test_gemr8_freezing_trap(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    assert g.freezing_trap_share(2.0, 0.0, 1.0) == 0.0
+    assert g.freezing_trap_share(2.0, 0.25, 1.0) == pytest.approx(0.5)
+    assert g.freezing_trap_share(2.0, 5.0, 1.0) == pytest.approx(1.0)
+    side = {"name": "Spearfield", "speed": 1.0, "TotalDPS": 50.0, "AverageHit": 100.0, "LedgerImpaleChance": 100,
+            "LedgerImpaleChanceCrit": 100, "LedgerImpaleCount": 1, "LedgerImpaleExtract": 0, "CritChance": 0,
+            "PhysicalHitAverage": 100.0}  # (0.5 Impaling hits a second)
+    found = {"others": []}
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [{"TotalDPS": 6.0}]}
+        return {"Speed": 0.25, "HitChance": 100}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    monkeypatch.setattr(g, "maligaro_sources", lambda b, br=None: found["others"])
+    main = SimpleNamespace(name="Freezing Trap")
+    group = {"index": 1, "fullDPS": True, "skills": [{"name": "Freezing Trap"}, {"name": "Ice Fragments"}]}
+    mods, notes = g.freezing_trap_for(asm, main, group)
+    assert mods == [] and notes[0]["entry_cut"] == {"Ice Fragments": 6.0}  # (no Impale: no fragment, PoB's entry out)
+    found["others"] = [("Spearfield", 1.0, side)]
+    mods, notes = g.freezing_trap_for(asm, main, group)
+    p = min(1.0, 2.0 * 0.5 / (0.25 * 2.0))
+    assert mods[0]["value"] == pytest.approx(p * 6.0 * 100, abs=1)
+    group["fullDPS"] = False
+    assert "entry_cut" not in g.freezing_trap_for(asm, main, group)[1][0]
+    assert g.freezing_trap_for(asm, SimpleNamespace(name="Cluster Trap"), group) == ([], [])

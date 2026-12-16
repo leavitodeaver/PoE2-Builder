@@ -38168,6 +38168,13 @@ def return_share(texts: list[str], main: Skill | None, main_types: set[str], gro
 # GrantedEffectStatSets row, Mods and PassiveSkills stat columns, game 26650308; no stat text; PoB reads it nowhere).
 # Both are Cold / Lightning projectile skills Breachlord's Amalgam would otherwise make return (an OVERCOUNT before).
 CANNOT_RETURN = frozenset({"Lightning Spear", "Glacial Lance"})
+# (R10 GEMR7, stub_damage_unread_10 row 68) Shield Throw's own return: its 1.0 stat set carries projectiles_return
+# ("Projectiles Return to you"; "Throw your Shield to Chain to nearby enemies ... before returning to you", act_str.lua
+# ShieldThrowPlayer; read by nothing before: checked, Shield Throw / projectiles_return over gem-10 and the lane tips).
+# Under the rule above its returned hit lands on the boss only at the outgoing pierce chance. Its terrain chains
+# (projectile_chain_from_terrain_chance_% 100) stay a row as everywhere (models' chain note); its Daze is read by
+# conditions.DAZE_SKILL_STATS.
+SHIELD_THROW = "Shield Throw"
 
 
 def return_model(texts: list[str], stats: dict, main: Skill | None, main_types: set[str], group_gems: list[dict],
@@ -38189,6 +38196,8 @@ def return_model(texts: list[str], stats: dict, main: Skill | None, main_types: 
     always, why = 0.0, ""
     if main.name == SOARING_MIDNIGHT:
         always, why = 1.0, "Soaring Midnight returns at the end of its flight"
+    elif rules10.on() and main.name == SHIELD_THROW:
+        always, why = 1.0, "Shield Throw's shield returns to you (its 1.0 projectiles_return)"
     elif (BREACHLORDS_AMALGAM in names and {"Cold", "Lightning"} & main_types
           and not {"Triggered", "Persistent"} & main_types):
         always, why = 1.0, "Breachlord's Amalgam makes its projectiles return"

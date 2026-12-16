@@ -296,10 +296,15 @@ def test_the_installer_and_the_bases_call_news1s_traps_when_present(monkeypatch)
     assert calls == ["install", "bases"]
 
 
-def test_impaling_blade_iii_one_sword_a_10_s_cooldown_impaling_five_times():
+def test_impaling_blade_iii_one_sword_a_10_s_cooldown_impaling_five_times(monkeypatch):
     from types import SimpleNamespace
 
+    from builder import rules10
     from builder.preview import supports
+
+    # (R10 GEMR6: the preview's provisional sword numbers stay on the 0.5 / preview path; under 1.0
+    # r10_gemr1.impaling_blade reads PoB's own 1.0 sword rows, test_gemr1_quench)
+    monkeypatch.setattr(rules10, "on", lambda: False)
     from builder.search import models
 
     def build_with(support):

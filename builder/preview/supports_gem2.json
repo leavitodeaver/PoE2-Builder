@@ -212,8 +212,8 @@
   {
    "line": 1076,
    "name": "Darktongue's Reproach",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportDarktonguesReproachPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR5; builder/search/r10_gemr1.py bone_spire* / darktongue): 1.0 sup_int.lua SupportBoneSpirePlayer (support_bone_spire_trigger_on_hit, cannot_pin; PoB rates its Bone Spire 0 a second, castTime 0). The supported skill Consumes the boss's Pin (a unique's Pin takes 3 consumes in 1.0), each a Bone Spire: Pins a second from the build's other sources x min(3, the main's hits during the Pin) x PoB's Bone Spire AverageHit. Real PoB POE2T31030 (Lightning Arrow + Spiral Volley side group pressed 0.1/s with a strong Pin line): +17.0 DPS, weighed 61.39 -> 69.57."
   },
   {
    "line": 1077,
@@ -260,14 +260,14 @@
   {
    "line": 1084,
    "name": "Sevira's Malice",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSevirasMalicePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR5; builder/search/r10_gemr1.py seviras_malice*): 1.0 sup_int.lua SupportSevirasMalicePlayer (consume_freeze_on_hit_to_inflict_corrupted_blood_%_damage_dealt 60, never_freeze, hits_cannot_consume_corrupted_blood). The main skill's hits consume the Freezes the build's other skills make (build.freeze_rate) and inflict 60% of the hit as Corrupted Blood into the boss's one pool (models.corrupted_blood_extra), drained only by damage those hits don't deal. Real PoB POE2T31015 (Boneshatter, a pressed Frostbolt Freezing): weighed 5.274 -> 5.383."
   },
   {
    "line": 1085,
    "name": "Silas' Hunger",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSilasHungerPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR5; builder/search/r10_gemr1.py silas_hunger*): 1.0 sup_dex.lua SupportSevirasHungerPlayer (your_strikes_are_vampirically_boosted, gain_corrupted_blood_%_maximum_life_on_hit 10). A Strike main gets the Vampiric Boost on every use (KeywordPopups: 30% more Physical, Leech 30% of Physical as Life; less Feasting Blade's Harvest share) and counts as Boosted; each hit puts 10% of your maximum Life of Corrupted Blood on you, in the boss's one Corrupted Blood pool (boss_hits.corrupted_blood_loss_10). Real PoB POE2T31016 / 31017 (Armour Breaker): 17.23 -> 19.21 DPS, Leech 0 -> 5.8 Life/s, Corrupted Blood Life loss 88 -> 132 a second."
   },
   {
    "line": 1086,
@@ -326,20 +326,20 @@
   {
    "line": 1098,
    "name": "Bloodthirst",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportBloodthirstPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR5; builder/search/r10_gemr1.py bloodthirst*): 1.0 sup_str.lua SupportBloodRagePlayer (gain_x_rage_on_hit_bleeding_enemy 6; PoB maps nothing). The main skill's hits on the Bleeding boss (its hits x the boss's Bleeding share, one Rage-gaining Hit every 0.5 s) join the Rage model's sources, 6 Rage a gain; PoB's CanGainRage set so the Rage reaches its damage. Real PoB POE2T31019 (Boneshatter, 100% Bleed): 6 Rage held, TotalDPS 24.93 -> 27.54."
   },
   {
    "line": 1099,
    "name": "Breaking Pin",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportBreakingPinPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR5; builder/search/r10_gemr1.py breaking_pin*): 1.0 sup_str.lua SupportBreakingPinPlayer (pinned_enemies_take_X_armour_break_when_hit, 1639 at level 20; PoB maps nothing and reads the gem at level 1: 1). While the boss is Pinned, each hit of yours (main at its share + other hitting groups) Breaks that Armour, read at the supported skill's level (MEDIUM), into conditions._armour_broken. Real PoB POE2T31023 (Boneshatter + Pin, strong Pin line): 396 Armour broken/s, Armour Broken box on, weighed 43.06 -> 110.55."
   },
   {
    "line": 1100,
    "name": "Cleaving Stance",
-   "status": "WAITS-1.0-DATA",
-   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportCleavingStancePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+   "status": "LABELLED 0",
+   "note": "1.0 sup_dex.lua SupportWideStancePlayer (supports ReadiedStance / EntersReadiedStance: Ready Stance, Bloodied Blade, Sand Scour, Gladiator's Prowess): 'Skills used from Supported Ready Stance have 25% increased Area of Effect' (support_next_skill_used_from_readied_gains_area_of_effect_+%). NOT installed: no model says which uses come from Ready Stance (no reader of Ready Stance / Readied anywhere: the tree's 'Skills used while Readied' notables, Saw Blade's implicit and Elysium are unmatched too; checked readers.sh over gem-10 and the lane tips, 16 Dec). FOR the MECH lane: a Ready Stance model. 0 with this note (a missing model, not a claim it moves nothing)."
   },
   {
    "line": 1101,
@@ -602,8 +602,8 @@
   {
    "line": 1155,
    "name": "Vampirism",
-   "status": "LABELLED 0",
-   "note": "poe2db: 'Supported Skills are Vampirically Boosted once every 6 seconds' (Strikes you use yourself). 'Vampiric Boost' has no published definition yet (its keyword popup isn't on poe2db): WAITS-1.0-DATA (KeywordPopups VampiricBoost; GrantedEffectStatSets SupportVampirism*). 0 with this note."
+   "status": "MODELLED (search layer)",
+   "note": "Counted since gem-10 (R10 GEMR6; builder/search/r10_gemr1.py vampirism_share / vampiric_extra_mods): 1.0 sup_dex.lua SupportVampirismPlayer (support_vampiric_strikes_empower_after_x_ms 6000, 'Supported Skills are Vampirically Boosted once every 6 seconds'; PoB maps nothing). KeywordPopups VampiricBoost (1.0): 30% more Physical damage and Leech 30% of Physical damage as Life. One Strike use every 6 s at the main's uses a second, combined with the build's other Vampiric sources (a use boosted once); it counts toward the Boosted share too. Real PoB POE2T31032 (Armour Breaker 0.72 uses/s): x1.069 Physical, 6.9% Leech; PoB alone moved nothing. (Was LABELLED 0.)"
   },
   {
    "line": 1157,
