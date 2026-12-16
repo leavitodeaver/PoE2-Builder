@@ -1,0 +1,18 @@
+# MECHR1 (16 Dec 2026): 1.0 mechanics that move damage and nothing read (UI14's catalog sweep, catalog.yaml "1.0 terms").
+
+- id: model-mechr1-bow-rain-projectiles
+  title: "\"Bow Rain Skills fire N% increased number of Projectiles\" (1.0 Artillery / Obliterator Bow implicit, Fairgraves' Curse): ProjectileCount MORE N on a Bow Rain main skill"
+  kind: model
+  model: bow_rain_projectiles
+  match: '^Bow Rain Skills fire (\d+(?:\.\d+)?)% (increased|reduced) number of Projectiles$'
+  stats: [bow_rain_skills_number_of_arrows_+%]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    1.0 mod BowImplicitRainSkillArrows1 (ModItemExclusive; bases Artillery Bow, Obliterator Bow; the unique Fairgraves'
+    Curse). PoB has no increased form of ProjectileCount (CalcOffence: BASE sum x MORE product), so MORE N on a main
+    skill with SkillType Rain and Bow; equal to increased since no other increased-number-of-Projectiles stat exists
+    (checked: grep of the 1.0 PoB data for "(increased|reduced|more|less) number of Projectiles", 16 Dec). Whole-arrow
+    rounding UNVERIFIED (PoB's fractional count kept). A Rain side skill isn't read.
+  sources: ["builder/search/mechr1.py (BOW_RAIN_INCREASED, bow_rain_projectiles)", "builder/search/assumptions.py (after the Rain Skills block)"]
+  status: proposed

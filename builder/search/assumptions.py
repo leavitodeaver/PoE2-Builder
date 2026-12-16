@@ -34,6 +34,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
+from builder.search import mechr1  # (MECHR1: 1.0 lines nothing read, UI14's sweep)
 from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consumed-charge lines)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import cov81  # (R10 COV81's coverage models)
@@ -9379,6 +9380,10 @@ class Assumptions:
         if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
             r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
             stat_mods, stat_notes = stat_mods + r10r_mods, stat_notes + r10r_notes
+            # (MECHR1: the bows' 'Bow Rain Skills fire 50% increased number of Projectiles')
+            mr1b_mods, mr1b_notes = mechr1.bow_rain_projectiles(line_texts, main,
+                                                                set(skill_types_of(build.ctx, main.name)))
+            stat_mods, stat_notes = stat_mods + mr1b_mods, stat_notes + mr1b_notes
         # (R10 MECHBC1, 1.0.0 line 220: Blood Price's added Physical from the Attack's Life Cost; r10_mechb3)
         if (r10l_percent := r10_mechb3.life_cost_percent(line_texts)) > 0 and main is not None and main.attack:
             r10l_mods, r10l_notes = r10_mechb3.life_cost_physical(
