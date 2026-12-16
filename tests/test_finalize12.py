@@ -392,7 +392,8 @@ def test_light_supports_runs_with_the_stop_disarmed_and_puts_the_build_back_on_a
     build = SimpleNamespace(score=1.0, stop_at=5.0, stopped=True, snapshot=lambda: "snap",
                             restore=lambda s: seen.setdefault("restored", s))
 
-    def light_fill():
+    def light_fill(deadline=None):
+        seen["deadline"] = deadline
         seen["stop"] = (build.stop_at, build.stopped)
         return {3: ["Arms Length"]}
 
@@ -402,9 +403,55 @@ def test_light_supports_runs_with_the_stop_disarmed_and_puts_the_build_back_on_a
     assert seen["stop"] == (None, False) and (build.stop_at, build.stopped) == (5.0, True)
     assert trace[0][0] == "light supports (1 group(s), 1 socket(s) filled)"
 
-    def refused():
+    def refused(deadline=None):
         raise PobError("bridge: boom")
 
     search.gems.light_fill = refused
     assert inner.light_supports(search, trace, late=True) == {} and seen["restored"] == "snap"
     assert trace[-1][0].startswith("light supports (late) (stopped: PobError")
+
+
+def test_a_light_pick_that_does_not_take_a_socket_is_undone_and_the_group_stops(monkeypatch):
+    # (FINALIZE12, A/B POE2T28103: the ON arm's finalize ran 50+ min on one core: a pick the group didn't take left the
+    # open count as it was, and the same pick was "kept" again without end)
+    log = {(1, ("Tamed Companion",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
+                                       "untried_sockets": 5}}
+    values = {"Ghost": 0.0, "Arms Length": 0.05}
+    g, build, state, _ = _light_gems(monkeypatch, values, {1: ("side", ["Tamed Companion"])}, log)
+    kept_commit = g.commit
+
+    def dropping_commit(index, names, group=None, resolve=True):  # (set_group drops "Ghost": the group as it was)
+        kept_commit(index, [n for n in names if n != "Ghost"], group, resolve)
+
+    g.commit = dropping_commit
+    assert g.light_fill() == {1: []}  # (ends at once, no endless loop)
+    assert len(state["groups"][1]["gems"]) == 1
+    entry = g.fill_log[(1, ("Tamed Companion",))]
+    assert entry["light_stuck"] == "Ghost"
+    assert any("Ghost didn't take a socket" in r for r in g.open_sockets()[0]["reasons"])
+
+
+def test_the_light_fill_stops_at_its_cap_and_says_so(monkeypatch):
+    from builder.search import gems as gems_module
+
+    log = {(1, ("Sandblast",)): {"kind": "side", "tried": {}, "spirit": [], "dropped": {}, "cut": True,
+                                 "untried_sockets": 5}}
+    g, build, state, _ = _light_gems(monkeypatch, {"Arms Length": 0.05}, {1: ("side", ["Sandblast"])}, log)
+    monkeypatch.setattr(gems_module.clock, "now", lambda: 100.0)
+    assert g.light_fill(deadline=50.0) == {1: []}
+    assert g.fill_log[(1, ("Sandblast",))]["light_cut"] is True
+    assert any("cap ran out" in r for r in g.open_sockets()[0]["reasons"])
+
+
+def test_light_supports_gives_the_fill_its_cap():
+    from builder.search import gems as gems_module
+    from builder.search import inner
+
+    seen = {}
+    build = SimpleNamespace(score=1.0, stop_at=None, stopped=False, snapshot=lambda: "s", restore=lambda s: None)
+    search = SimpleNamespace(build=build, gems=SimpleNamespace(light_fill=lambda deadline=None: seen.setdefault(
+        "deadline", deadline) and {}))
+    before = inner.clock.now()
+    inner.light_supports(search, [])
+    assert before + gems_module.LIGHT_SUPPORT_MAX_SECONDS - 1 <= seen["deadline"] <= inner.clock.now() + \
+        gems_module.LIGHT_SUPPORT_MAX_SECONDS

@@ -532,6 +532,13 @@ FILL_MAX_TRIALS = 12  # real trials one open socket may take in finalize's fill,
 # a search-effort setting. POE2_SEARCH_LIGHT_SUPPORTS=0: off (before)
 LIGHT_SUPPORTS = os.environ.get("POE2_SEARCH_LIGHT_SUPPORTS", "1") != "0"
 LIGHT_SUPPORT_TRIES = 1
+# (FINALIZE12, A/B POE2T28103: the ON arm's finalize ran 50+ min on one core and was stopped (no result). light_fill's
+# per-group loop re-read the open count after each kept pick; a pick that doesn't take a socket (the group as set holds
+# the same gems: PoB or set_group drops it) left the count as it was, so the same pick was "kept" again without end, with
+# the build's stop disarmed. Now a pick must take a socket (else it is undone, named, and the group stops), a group gets at
+# most its open count of picks, and the whole fill has this cap of wall seconds (LOW, a safety bound, not a rate: what
+# it leaves open is said per group, as before)
+LIGHT_SUPPORT_MAX_SECONDS = float(os.environ.get("POE2_SEARCH_LIGHT_SUPPORT_MAX_SECONDS", "300"))
 
 
 # (SEARCH70; MECHD24's mana-cap headline, mechd-r10 908f91395, via the manager 9 Dec 08:56) With the cost cut in the
@@ -1712,12 +1719,15 @@ class Gems:
             self.fill_log[(index, tuple(g["name"] for g in group["gems"]))] = entry
         return improved
 
-    def light_fill(self) -> dict[int, list[str]]:
+    def light_fill(self, deadline: float | None = None) -> dict[int, list[str]]:
         """(FINALIZE12, LIGHT_SUPPORTS' note) Every open socket of a fillable group the full fill didn't decide (its
         fill_log entry cut by the time, stale, or none for the group as it stands) gets the best pick by a cheap ranking:
         ONE what-if batch over its legal supports (a side group's _side_ranked order), its top LIGHT_SUPPORT_TRIES
         committed for real, the first kept when the build scores no lower and no shortfall grows (Spirit included). The
-        group's fill_log entry is carried to its new gems with "light" = the picks. Returns {group index: picks}."""
+        group's fill_log entry is carried to its new gems with "light" = the picks. Returns {group index: picks}.
+        (FINALIZE12, LIGHT_SUPPORT_MAX_SECONDS' note) A kept pick must take a socket (else it is undone and named:
+        "light_stuck"); a group gets at most its open count of picks; past `deadline` no further socket is tried
+        ("light_cut")."""
         build = self.build
         done: dict[int, list[str]] = {}
         if not LIGHT_SUPPORTS:
@@ -1737,7 +1747,14 @@ class Gems:
             picks: list[str] = []
             none = False  # (the last socket tried kept nothing: no pick scored no lower)
             tried: dict[str, float] = {}
-            while open_ > 0:
+            stuck = None  # (a pick that didn't take a socket)
+            cut = False  # (the deadline came first)
+            for _ in range(open_):
+                if open_ <= 0:
+                    break
+                if deadline is not None and clock.now() > deadline:
+                    cut = True
+                    break
                 options = self._fill_options(index, names, first, build.groups())
                 if not options:
                     break
@@ -1761,9 +1778,14 @@ class Gems:
                 if kept is None:
                     none = True
                     break
+                group_now = next(g for g in build.groups() if g["index"] == index)
+                names_now, first_now, open_now = self.socket_use(group_now, meta)
+                if open_now >= open_ or kept not in names_now:  # (the pick didn't take a socket: undone, the group ends)
+                    build.restore(snap)
+                    stuck = kept
+                    break
                 picks.append(kept)
-                group = next(g for g in build.groups() if g["index"] == index)
-                names, first, open_ = self.socket_use(group, meta)
+                group, names, first, open_ = group_now, names_now, first_now, open_now
             if picks and self.checkpoint is not None:
                 self.checkpoint()
             new = dict(entry) if entry is not None else {"kind": kind, "tried": {}, "spirit": [], "dropped": {},
@@ -1771,6 +1793,10 @@ class Gems:
             new.update(light=picks, light_tried=tried, stamp=Gems.fill_stamp(self))
             if none:
                 new["light_none"] = True  # (no pick scored no lower: said in open_sockets)
+            if stuck is not None:
+                new["light_stuck"] = stuck  # (FINALIZE12: the pick the group didn't take, undone)
+            if cut:
+                new["light_cut"] = True
             self.fill_log[(index, tuple(names))] = new
             done[index] = picks
             if picks:
@@ -2166,13 +2192,20 @@ class Gems:
                     reasons.append("no legal support left to try (offered, allowed, priced, usable, affordable, no clash)")
                 if "light" in entry:  # (FINALIZE12: the light fill reached the group after the full fill's time ran out)
                     light_tried = sorted((entry.get("light_tried") or {}).items(), key=lambda x: -x[1])
+                    if entry.get("light_stuck"):  # (FINALIZE12: a pick the group didn't take, undone)
+                        end = (f"its pick {entry['light_stuck']} didn't take a socket when set in the group (undone), "
+                               "so the light fill stopped there")
+                    elif entry.get("light_cut"):
+                        end = f"its {LIGHT_SUPPORT_MAX_SECONDS:.0f} s cap ran out before this socket"
+                    elif entry.get("light_none") or not entry["light"]:
+                        end = ("found no further support that scores no lower than empty"
+                               + (": tried " + ", ".join(f"{n} {v:+.1%}" for n, v in light_tried) + " DPS"
+                                  if light_tried else ""))
+                    else:
+                        end = "found no legal support left to try"
                     reasons.append("the full fill's time ran out; the light fill (one ranking and up to "
                                    f"{LIGHT_SUPPORT_TRIES} real trials a socket) "
-                                   + (f"put in {', '.join(entry['light'])} and " if entry["light"] else "")
-                                   + ("found no further support that scores no lower than empty"
-                                      + (": tried " + ", ".join(f"{n} {v:+.1%}" for n, v in light_tried) + " DPS"
-                                         if light_tried else "") if entry.get("light_none") or not entry["light"]
-                                      else "found no legal support left to try"))
+                                   + (f"put in {', '.join(entry['light'])} and " if entry["light"] else "") + end)
                 elif entry["cut"]:
                     reasons.append("the fill's time ran out: not tried "  # (FINALIZE9: its window scales now)
                                    + "; ".join(x for x in (

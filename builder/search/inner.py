@@ -7509,7 +7509,7 @@ def light_supports(search: "Search", trace: list, late: bool = False) -> dict[in
     armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
     build.stop_at, build.stopped = None, False
     try:
-        done = search.gems.light_fill()
+        done = search.gems.light_fill(clock.now() + gems_module.LIGHT_SUPPORT_MAX_SECONDS)
     except (Cancelled, PobError) as error:
         build.restore(snap)
         trace.append([f"light supports{' (late)' if late else ''} (stopped: {type(error).__name__}; the build as it was)",
