@@ -6076,7 +6076,10 @@ def mysticism_cycle(stats: dict, cost: float, uses: float) -> tuple[float, str]:
     if cost <= 0 or uses <= 0:
         return 1.0, "Mysticism (1.0): no Mana cost a cast, nothing taken off Energy Shield"
     delay = _num(stats.get("EnergyShieldRechargeDelay")) or ES_RECHARGE_DELAY
-    recharge, regen = max(_num(stats.get("EnergyShieldRecharge")), 0.0), max(_num(stats.get("EnergyShieldRegenRecovery")), 0.0)
+    recharge, regen = max(_num(stats.get("EnergyShieldRecharge")), 0.0), _num(stats.get("EnergyShieldRegenRecovery"))
+    # (FIXUP3, the manager 16 Dec 08:52: an OVERCOUNT) a NEGATIVE Energy Shield regeneration (a "Lose N Energy Shield per
+    # second" line, PoB's EnergyShieldRegenRecovery < 0: objective.negative_regen) drains while Recharge refills, so it
+    # comes off Recharge's rate; it was rounded up to 0 here, refilling faster than the build does
     refill = min(cost / regen if regen > 0 else float("inf"),
                  delay + cost / (recharge + regen) if recharge + regen > 0 else float("inf"))
     if refill == float("inf"):
