@@ -374,14 +374,14 @@
    "base": "Searing Wand",
    "type": "Wand",
    "key": "Ashcaller, Searing Wand",
-   "raw": "Ashcaller\nSearing Wand\nLevelReq: 45\nImplicits: 1\nGrants Skill: Level (1-20) Burning Effigy\nGrants Skill: Level (1-20) Spirits of Ngamahu\nGain 50% of Damage as Extra Fire Damage\n(49-58)% more Spell Fire Damage\nThe next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\nAncestral Boost has (15-25)% increased effect on your skills per summoned Spirit of Ngamahu\n+1 to maximum Fire Infusions\n",
+   "raw": "Ashcaller\nSearing Wand\nLevelReq: 45\nImplicits: 1\nGrants Skill: Level (1-20) Burning Effigy\nGrants Skill: Level (1-20) Spirit of Ngamahu\nGain 50% of Damage as Extra Fire Damage\n(49-58)% more Spell Fire Damage\nThe next (2-3) Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\nAncestral Boost has (15-25)% increased effect on your skills per summoned Spirit of Ngamahu\n+1 to maximum Fire Infusions\n",
    "not_modelled": [
-    "Burning Effigy and Spirits of Ngamahu (granted skills with no data yet)",
     "the Fire Infusion Ancestral Boost lines: an UNDERCOUNT until the build's Infusion cadence feeds them"
    ],
    "sources": [
     "ITEMS3 (11 Dec 2026): 1.0 card (poe2db, read 11 Dec 2026); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "https://poe2db.tw/us/Ashcaller (read 23 Nov 2026; top block; the '###' block shows Level 12 grants)",
+    "ITEMS22 (16 Dec 2026; PARSE9 POE2T29790 / 29791, ITEMS22 POE2T29325 / 29326): the grant names the GEM, 'Spirit of Ngamahu' (1.0 Gems.lua SkillGemSummonSpiritOfNgamahu; 'Spirits of Ngamahu' is its baseTypeName, no fromItem), the key PoB's ModParser gemIdLookup reads; written 'Spirits', PoB granted nothing (no Spirits, no Ancestral Flame). poe2db's card reads 'Grants Skill: Level 11 Spirit of Ngamahu'. Burning Effigy matches its gem (granted, POE2T29326)",
     "RESEARCH53 R53-1 E",
     "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 208 listings (13 Dec; a floor on the true range): '118% increased Fire Damage' -> '(49-58)% more Spell Fire Damage'"
    ],
