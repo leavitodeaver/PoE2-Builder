@@ -230,8 +230,8 @@ def lucky_deflect_stealth(texts: list[str], chance: float, rating: float, entrie
 # cooldown 0.33 s (3 stored uses, which only buffer bursts); its damage stat triggered_blood_moon_crystals_physical_
 # damage_equal_to_x_permilliage_of_remaining_bleed_damage, 71 at level 1 + 1 a level (90 at 20; items roll to level 20,
 # the user's 8 Dec rule). PoB maps no damage to that stat (checked: no use in PoB's SkillStatMap / Modules or the
-# overlay), so the group scores 0 (r10_models10's FRAGMENT_SKILLS_NO_POB note, from PoB 0.23.1, says it has no row; the
-# 1.0 overlay has one, still without damage). Modelled as Haemocrystals (models.haemocrystals_model, COV72 / COV74), whose
+# overlay), so the group scores 0 (PoB 0.23.1 had no row; the 1.0 overlay has one, still without damage: r10_models10's
+# FRAGMENT_SKILLS_OWN_MODEL). Modelled as Haemocrystals (models.haemocrystals_model, COV72 / COV74), whose
 # crystals deal "8% of the remaining Bleed damage" the same way:
 # - uses a second: the main skill's hits (at its share of the fight) on the boss while it is Bleeding AND Frozen (the
 #   Bleeding box's model, conditions.ailment_uptime; the Frozen box's, build.ailment_uptimes; taken as independent,
@@ -315,8 +315,7 @@ def blood_moon_crystals(build, stats: dict, main) -> tuple[float, list[dict]]:
            + models.haemo_flagged_inc(texts)[0] + frag["damage"])
     more = models.number(got.get("ModSum:MORE:Damage")) + models.number(got.get("ModSum:MORE:PhysicalDamage"))
     scale = max(1 + inc / 100, 0.0) * max(1 + more / 100, 0.0)
-    area = (models.number(got.get("ModSum:INC:AreaOfEffect")) + frag["area"]
-            + frag["area_per_s"] * BLOOD_MOON_FUSE * max(1 + frag["fuse"] / 100, 0.0))
+    area = models.number(got.get("ModSum:INC:AreaOfEffect")) + r10_models10.fragment_area_inc("Bloodmoon Crystals", frag)
     config = build.call("getConfig")["input"]
     armour = (models.number(config.get("enemyArmour"))
               or models.number(bosses.defence_vars(bosses.of(stats).name)["enemyArmour"]))

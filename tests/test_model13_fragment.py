@@ -40,7 +40,10 @@ def test_each_fragment_skill_gets_the_lines_and_its_own_fuse_for_the_per_second_
 def test_no_fragment_line_no_mods_and_whole_seconds_row():
     assert r.fragment_mods(["10% increased Damage"], []) == ([], [])
     assert r.fragment_area_inc("Ice Fragments", {"area_per_s": 10, "fuse": 0}, whole=True) == 20  # (2.5 s -> 2)
-    assert r.fragment_area_inc("Bloodmoon Crystals", {"area_per_s": 10, "fuse": 0}) == 0  # (no PoB row: no fuse)
+    # (PARSE8: the 1.0 base_skill_detonation_time 1500 of Bloodmoon Crystals and Flesh Chunks)
+    assert r.fragment_area_inc("Bloodmoon Crystals", {"area_per_s": 10, "fuse": 0}) == 15
+    assert r.fragment_area_inc("Flesh Chunks", {"area_per_s": 10, "fuse": 0}) == 15
+    assert r.fragment_area_inc("Nothing", {"area_per_s": 10, "fuse": 0}) == 0  # (no fuse known: 0)
 
 
 def test_the_ledger_hands_every_1_0_fragment_line_to_the_model():
@@ -49,3 +52,12 @@ def test_the_ledger_hands_every_1_0_fragment_line_to_the_model():
     for text in LINES:
         entry = model_entry(text)
         assert entry is not None and entry.id.startswith("tree10-models-fragment"), text
+
+
+def test_flesh_chunks_gets_the_lines_bloodmoon_crystals_reads_them_itself():
+    # (PARSE8: PoB 1.0 scores Gouge's / Dismember's Flesh Chunks: real PoB POE2T29771, +50% Damage 14.47 -> 21.70 DPS;
+    # Bloodmoon Crystals has no PoB damage: parse7_lines.blood_moon_model reads the lines, not tagged twice)
+    mods, notes = r.fragment_mods(["Fragment Skills deal 50% increased Damage"], ["Flesh Chunks"])
+    assert _mods(mods, "Flesh Chunks")[("Damage", "INC")] == 50
+    assert not _mods(mods, "Bloodmoon Crystals")
+    assert "This build's Fragment rows: Flesh Chunks" in notes[0]["basis"]
