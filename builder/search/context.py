@@ -899,6 +899,9 @@ class Context:
         for unique in self.data.uniques:
             if unique["name"] in forbidden or gone_unique(unique["name"], unique.get("raw")):
                 continue
+            # (ITEMS19) a pool unique (Grip of Kulemak, Morior Invictus) is offered with no pool line, its base-variant
+            # copies too: its lines are pool_uniques.trial's choice
+            unique = {**unique, "raw": pool_uniques.plain_raw(unique["name"], unique["raw"])}
             for option in self.copy_options(unique, floors):  # (SEARCH25: Runeforged / Runemastered copies)
                 options.setdefault(option.type, []).append(option)
             base = self.bases_by_name.get(unique["base"])
@@ -912,8 +915,7 @@ class Context:
             price, confidence = priced
             options.setdefault(base["type"], []).extend(self.granted_versions(ItemOption(
                 unique["name"], base["name"], base["type"], base.get("subType"),
-                # (ITEMS19) a pool unique (Grip of Kulemak) is offered bare: its lines are pool_uniques.trial's choice
-                self.corrected_raw(unique["name"], pool_uniques.plain_raw(unique["name"], unique["raw"])), True,
+                self.corrected_raw(unique["name"], unique["raw"]), True,
                 price, confidence, (base.get("req") or {}).get("level") or 0)))
             # (ITEMS17) a unique rolling ONE of several optional lines (Serpent's Egg): one copy per line, priced as it
             for copy in unique_line_variants.line_variant_copies(unique["name"], unique["raw"]):

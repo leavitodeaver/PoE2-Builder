@@ -42,7 +42,7 @@ def test_the_1_0_text_carries_the_downsides_and_the_whole_pool(rules10):
 def test_the_pool_is_the_games_passage_mods(rules10):
     mods = json.loads((TABLES / "Mods.json").read_text(encoding="utf-8"))
     passage = [m["Id"] for m in mods if m["Id"].startswith("PassageUnique")]
-    assert len(passage) == 92 == len(pool(GRIP, grip_raw())) + len(pool_uniques.POOL_EXCLUDED[GRIP])
+    assert len(passage) == 92 == len(pool(GRIP, grip_raw())) + len(pool_uniques.POOLS_10[GRIP].excluded)
 
 
 def test_the_plain_offer_is_bare_under_1_0_only(rules10, monkeypatch):

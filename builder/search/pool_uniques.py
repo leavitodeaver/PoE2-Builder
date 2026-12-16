@@ -1,42 +1,67 @@
-"""(ITEMS19) Uniques that roll a few lines from a large pool: the search chooses the lines for the build.
+"""(ITEMS19) Uniques that roll a few lines from a pool: the search chooses the lines for the build.
 
-Grip of Kulemak (Abyssal Signet). PoB writes it (Data/Uniques/Special/Generated.lua) as one variant per game mod named
-PassageUnique* with four selections, fixed at variants 1-4 (double Power, Hindered, Abyssal Wasting magnitude,
-Infinite Duration), so every build was offered that one copy. 1.0's game data (27404403 Mods) has the same 92
-PassageUnique* rows (Amanamu / Kurgal / Ulaman; 11 hybrids of two lines), no spawn weights. Live (trade, Conquerors
-of Wraeclast, 16 Dec ~08:00, scratch/items19/tradegrip*.py, 6 requests): 20 listings fetched (the 10 dearest + 10 from
-the middle): 17 carry EXACTLY FOUR pool mods (a hybrid counts once; lords mixed on one ring), 3 carry none (checked:
-scratch/items19/gripcount.py maps every live line onto the 92 mods, all matched); every listing carries the two
-downsides "(20-30)% reduced Presence Area of Effect" / "(20-30)% reduced Light Radius", which PoB's text lacks (they are
-items10.UNIQUE_TEXT_10's added lines). So:
-- the plain offer is the bare ring (implicit + downsides, no pool line: a real item, 3 of 20), and
-- trial() (gear.GearSearch.gear_round's hook, full rounds, after the Cultivation trial) scores every pool mod alone on
-  the bare ring for the slot in ONE what-if batch, keeps the best LINES_PER_ITEM that gain (two mods sharing a line's
-  wording never together: an UNVERIFIED rule, the cautious side; no live listing shows one), and offers that copy when it
-  beats the slot's item after its price.
-Pool: every PassageUnique mod but POOL_EXCLUDED: "Amanamu Reduced Movement Penalty" (0.4.0 notes line 619 "can no longer
-roll reduced Movement Speed Penalty"; live trade: 0 Grips with the stat). "Abyssal Wasting you inflict has Infinite
-Duration" IS in the pool: 1,795 live Grips carry it (trade count search, 16 Dec; 3 fetched show the line), although
-poe.ninja's line list omits it (that list is incomplete: it also lacks the live Rage and Blinded lines).
-Price: the plain unique's (the feed has one price for every Grip; a ring with these four lines may cost far more: LOW;
-the Trade button prices the roll). Under POE2_RULES=0.5: nothing changes (PoB's fixed copy).
-POE2_POOL_UNIQUES=0 switches the trial and the bare plain offer off (PoB's fixed copy, as before).
+PoB writes such a unique as one variant per pool line with a few selections fixed (Selected Variant + Alt Variants), so
+every build was offered that one copy. Here (POOLS_10) the plain offer is the item with its kept variants only (no pool
+line) and trial() (gear.GearSearch.gear_round's hook, full rounds, after the Cultivation trial) scores every pool line
+alone on that bare item in ONE what-if batch, keeps the best `count` that gain (two lines sharing a wording never
+together: an UNVERIFIED rule, the cautious side; no live listing fetched shows one), and offers that copy when it beats
+the slot's item after its price. Price: the plain unique's (the feed has one price for every copy; a copy with chosen
+lines may cost far more: LOW; the Trade button prices the roll), as the jewel lane's Against the Darkness (two of 23).
+Under POE2_RULES=0.5, or POE2_POOL_UNIQUES=0: nothing changes (PoB's fixed copy).
+
+Grip of Kulemak (Abyssal Signet). PoB (Data/Uniques/Special/Generated.lua) fixes variants 1-4 (double Power, Hindered,
+Abyssal Wasting magnitude, Infinite Duration). 1.0's game data (27404403 Mods) has the same 92 PassageUnique* rows
+(Amanamu / Kurgal / Ulaman; 11 hybrids of two lines), no spawn weights. Live (trade, Conquerors of Wraeclast, 16 Dec
+~06:15, scratch/items19/tradegrip*.py): 20 listings fetched (the 10 dearest + 10 from the middle): 17 carry EXACTLY FOUR
+pool mods (a hybrid counts once; lords mixed on one ring), 3 carry none (checked: scratch/items19/gripcount.py maps
+every live line onto the 92 mods, all matched); every listing carries "(20-30)% reduced Presence Area of Effect" /
+"(20-30)% reduced Light Radius", which PoB's text lacks (items10.UNIQUE_TEXT_10's added lines). Pool: every
+PassageUnique mod but "Amanamu Reduced Movement Penalty" (0.4.0 notes line 619 "can no longer roll reduced Movement Speed
+Penalty"; live trade: 0 Grips with the stat). "Abyssal Wasting you inflict has Infinite Duration" IS in the pool: 1,795
+live Grips carry it (trade count search; 3 fetched show it), although poe.ninja's line list omits it (that list is
+incomplete: it also lacks the live Rage and Blinded lines).
+
+Morior Invictus (Grand Regalia). PoB fixes Spirit, Life and Mana per Socket filled (Selected Alt Variant 3 / 6 / 9) with
+the current defences line (variant "Current"). Live (trade, 16 Dec ~07:30, scratch/items19/tradepools.py): 10 listings
+fetched (5 dearest + 5 middle), each with EXACTLY THREE per-socket lines; 1,581 of 2,403 listings have no Spirit line
+(trade count search), so Spirit is a pool line, not a fixed one. Its 14 per-socket game mods share ONE family (3981)
+although three stand on one item: a unique's lines don't follow the one-per-family rule here (checked: the 10 fetched
+listings). Pool: the ten current lines poe.ninja lists as optional (Conquerors 13 Dec, 54 listings), PoB's
+non-"(Pre ...)" variants; the four older game rows (% Life / % Mana / Rarity / % Attributes, PoB's "Pre 0.2.0") are on no
+live listing. Its Runemastered copy (base_variants) is offered bare (no per-socket line: an UNDERCOUNT, the cautious side;
+the trial upgrades the plain copy only).
 """
 from __future__ import annotations
 
 import dataclasses
 import os
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 
 from builder import clock, rules10
 from builder.search.radius import compact, variants_of
 
 GRIP = "Grip of Kulemak"
-LINES_PER_ITEM = {GRIP: 4}  # (checked: 17 of 20 live listings carry exactly four pool mods, 3 none; see above)
-POOL_EXCLUDED = {GRIP: frozenset({"Amanamu Reduced Movement Penalty"})}
+MORIOR = "Morior Invictus"
+
+
+@dataclass(frozen=True)
+class Pool:
+    count: int  # pool lines one item carries
+    keep: tuple[str, ...] = ()  # variants every copy keeps (PoB's names)
+    only: tuple[str, ...] = ()  # the pool's variants (PoB's names); empty: every usable variant not kept or excluded
+    excluded: frozenset = frozenset()
+
+
+POOLS_10 = {
+    GRIP: Pool(4, excluded=frozenset({"Amanamu Reduced Movement Penalty"})),  # (17 of 20 live: four; 3 none)
+    MORIOR: Pool(3, keep=("Current",), only=(  # (10 of 10 live: three)
+        "Spirit", "Life", "Mana", "Global Defences", "All Resistances", "Attributes", "Chaos Resistance",
+        "Stun Threshold", "Life Regeneration", "Reduced Crit Damage")),
+}
 LABEL = "Pool lines"
-PRICE_NOTE = ("priced as the plain unique: the feed has one price for every copy, a ring with these lines may cost far "
+PRICE_NOTE = ("priced as the plain unique: the feed has one price for every copy, one with these lines may cost far "
               "more (LOW); the Trade button prices this roll")
 
 
@@ -45,14 +70,24 @@ def enabled() -> bool:
 
 
 def is_pool_unique(name: str) -> bool:
-    return name in LINES_PER_ITEM
+    return name in POOLS_10
+
+
+def _kept(name: str, raw: str) -> tuple[int, ...] | None:
+    """The kept variants' indices, or None when the text isn't as expected (not a variant text, a name missing)."""
+    variants = variants_of(raw)
+    spec = POOLS_10.get(name)
+    if variants is None or spec is None or any(n not in variants.names for n in spec.keep + spec.only):
+        return None
+    return tuple(variants.names.index(n) + 1 for n in spec.keep)
 
 
 def plain_raw(name: str, raw: str) -> str:
-    """The unique as the plain offer: for a pool unique under 1.0, the bare item (no pool line); else `raw`."""
-    if not enabled() or not is_pool_unique(name) or variants_of(raw) is None:
+    """The unique as the plain offer: for a pool unique under 1.0, its kept variants only (no pool line); else `raw`."""
+    if not enabled() or not is_pool_unique(name):
         return raw
-    return compact(raw, ())
+    keep = _kept(name, raw)
+    return raw if keep is None else compact(raw, keep)
 
 
 _NUMBER = re.compile(r"[+-]?\(?[\d.]+(?:-[\d.]+)?\)?")
@@ -64,14 +99,15 @@ def wording(line: str) -> str:
 
 @lru_cache(maxsize=8)
 def pool(name: str, raw: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """(variant name, its lines) per pool mod a real item can roll (POOL_EXCLUDED out); a line PoB writes over two rows
-    (the second starting with a space) is kept as its two rows, as PoB's text has them."""
-    variants = variants_of(raw)
-    if variants is None:
+    """(variant name, its lines) per pool line a real item can roll; a line PoB writes over two rows (the second starting
+    with a space) is kept as its two rows, as PoB's text has them."""
+    keep = _kept(name, raw)
+    if keep is None:
         return ()
-    gone = POOL_EXCLUDED.get(name, frozenset())
-    return tuple((variants.names[i - 1], variants.lines[i - 1]) for i in variants.usable
-                 if variants.names[i - 1] not in gone and variants.lines[i - 1])
+    variants, spec = variants_of(raw), POOLS_10[name]
+    names = spec.only or tuple(variants.names[i - 1] for i in variants.usable)
+    return tuple((n, variants.lines[variants.names.index(n)]) for n in names
+                 if n not in spec.keep and n not in spec.excluded and variants.lines[variants.names.index(n)])
 
 
 def _words(lines: tuple[str, ...]) -> set[str]:
@@ -83,7 +119,7 @@ def with_lines(bare: str, chosen: list[tuple[str, tuple[str, ...]]]) -> str:
 
 
 def pick(gains: list[tuple[float, str, tuple[str, ...]]], count: int) -> list[tuple[str, tuple[str, ...]]]:
-    """The best `count` mods that gain, best first, none sharing a line's wording with one already taken."""
+    """The best `count` lines that gain, best first, none sharing a line's wording with one already taken."""
     taken: list[tuple[str, tuple[str, ...]]] = []
     seen: set[str] = set()
     for gain, name, lines in sorted(gains, key=lambda g: -g[0]):
@@ -99,14 +135,20 @@ def pick(gains: list[tuple[float, str, tuple[str, ...]]], count: int) -> list[tu
 
 def trial(gear, slot: str, target, deadline: float):
     """A pool unique with the lines the build wants, in place of the slot's item when it beats it after its price."""
+    if not enabled() or target is None:
+        return target
+    best = target
+    for plain in [o for o in gear.options(slot) if o.unique and is_pool_unique(o.name) and not o.version]:
+        if clock.now() > deadline:
+            break
+        best = _trial_one(gear, slot, best, plain, deadline)
+    return best
+
+
+def _trial_one(gear, slot: str, target, plain, deadline: float):
     from builder.search.gems import RETRY_MOVE
     from builder.search.state import EPSILON
 
-    if not enabled() or target is None or clock.now() > deadline:
-        return target
-    plain = next((o for o in gear.options(slot) if o.unique and is_pool_unique(o.name) and not o.version), None)
-    if plain is None:
-        return target
     tried = gear.__dict__.setdefault("_pool_tried", {})
     key = (slot, plain.name)
     if key in tried and abs(gear.build.score - tried[key]) <= RETRY_MOVE:
@@ -116,14 +158,18 @@ def trial(gear, slot: str, target, deadline: float):
     mods = pool(plain.name, original) if original else ()
     if not mods:
         return target
+    # Its sockets filled first (Morior's lines count per Socket filled: PoB's RunesSocketedIn<slot>), the runes' cost in
+    # its price; an item with no socket (Grip) comes back as it was
+    socketed = getattr(gear, "socketed", None)
+    if socketed is not None:
+        plain = socketed(slot, plain, deadline)
     bare = plain.raw
     scored = [s for s, _ in gear.deltas(slot, [target.raw, bare] + [with_lines(bare, [m]) for m in mods])]
     base, empty = scored[0], scored[1]
-    chosen = pick([(s - empty, name, lines) for s, (name, lines) in zip(scored[2:], mods)], LINES_PER_ITEM[plain.name])
+    chosen = pick([(s - empty, name, lines) for s, (name, lines) in zip(scored[2:], mods)], POOLS_10[plain.name].count)
     if not chosen or clock.now() > deadline:
         return target
-    left = gear.left_for(slot)
-    if (plain.price or 0.0) > left + 1e-9:
+    if (plain.price or 0.0) > gear.left_for(slot) + 1e-9:
         return target
     option = dataclasses.replace(
         plain, raw=with_lines(bare, chosen), version=f"{LABEL}: " + " / ".join(name for name, _ in chosen),
