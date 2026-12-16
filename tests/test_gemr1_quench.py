@@ -1094,3 +1094,30 @@ def test_gemr8_maligaro(monkeypatch):
     assert g.maligaro_for(asm, SimpleNamespace(name="Sword Slash", group=1)) == ([], [])
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert g.maligaro_for(asm, main) == ([], [])
+
+
+# (R10 GEMR8) Cluster Trap: its 15 bombs on the boss (PoB scores the Trap set alone), added as their own source
+def test_gemr8_cluster_trap(monkeypatch):
+    from builder.search import bosses, models, r10_gemr1 as g
+    assert g.cluster_trap_bombs(0.3, 1.0, 0.0) == pytest.approx(15 * (1.5 - 1.0) / 3.5, rel=1e-2)
+    assert g.cluster_trap_bombs(10.0, 1.0, 0.0) == pytest.approx(15.0)  # (a huge boss: every bomb)
+    assert g.cluster_trap_bombs(0.3, 1.0, 1.0) > 0
+    sets = [{"label": "Trap", "TotalDPS": 2.5}, {"label": "Projectiles", "TotalDPS": 0.9}]
+
+    def call(what, **kw):
+        if what == "setRates":
+            return {"sets": sets}
+        return {"rates": [{"detonationTimeMod": 1.0}]}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    monkeypatch.setattr(bosses, "hit_radius", lambda s: (0.3, "r"))
+    monkeypatch.setattr(bosses, "still_there", lambda s, r, d: (0.8, "there"))
+    main = SimpleNamespace(name="Cluster Trap", stat_set="Trap")
+    group = {"index": 1}
+    mods, notes = g.cluster_trap_for(asm, main, group, {"AreaOfEffectMod": 1.0})
+    n = g.cluster_trap_bombs(0.3, 1.0, models.CLUSTER_OFFSET)
+    assert mods[0]["value"] == pytest.approx(n * 0.9 * 0.8 * 100, abs=1)
+    assert mods[0]["args"]["factor"] == pytest.approx(n * 0.9 * 0.8 / 2.5)
+    main.stat_set = "Projectiles"
+    mods, _ = g.cluster_trap_for(asm, main, group, {"AreaOfEffectMod": 1.0})
+    assert mods[0]["value"] == pytest.approx((2.5 + (n * 0.8 - 1) * 0.9) * 100, abs=1)
+    assert g.cluster_trap_for(asm, SimpleNamespace(name="Cluster Grenade", stat_set=None), group, {}) == ([], [])

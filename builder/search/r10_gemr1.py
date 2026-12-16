@@ -2698,3 +2698,90 @@ def maligaro_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
     if abs(factor - 1) < 1e-9:
         return [], [note]
     return [mod], [note]
+
+
+# Cluster Trap's bombs (R10 GEMR8; stub row 72). 1.0 overlay act_dex.lua: ClusterTrapThrowPlayer (cooldown 8 s) throws a
+# Trap; its triggered ClusterTrapPlayer has two sets. ActiveSkills cluster_trap_throw: "Throw a Trap that fires a mass of
+# small bomb Projectiles when Triggered. The bombs explode after a delay, or when Detonated. Both the Trap and the bombs
+# Impale enemies with shrapnel when they explode." The Trap set: a 2.4 m explosion, inflict_impale_X_times_on_hit 3. The
+# Projectiles set: base_number_of_projectiles 15 with number_of_projectiles_cannot_be_modified, projectiles_nova,
+# ballistic_projectiles_always_bounce, projectile_ballistic_angle_override 70, active_skill_projectile_speed_+%_variation_
+# final 90, a 1.2 m explosion each, base_skill_detonation_time 3000 with cluster_trap_bomblet_minimum_detonation_time_ms
+# 1500, area_of_effect_radius_modifiers_apply_to_projectile_speed, inflict_impale_X_times_on_hit 1. Second source: poe2db
+# Cluster_Trap (16 Dec): "Fires 15 Projectiles", "Number of Projectiles cannot be modified", "Fires Projectiles in a
+# circle", "Explosion radius is 1.2 metres", "Detonation Time is 3 seconds", the Trap "Impales 3 times on Hit" and "2.4
+# metres". Real PoB (POE2T31058, the level-20 skeleton): it scores the Trap set alone (2.55 DPS at one use / 8 s); one
+# bomb is 0.87 DPS in the Projectiles set, and the other bombs count nothing: an UNDERCOUNT.
+# Model (LOW): bombs on the boss = 15 x the share landing within 1.2 m x sqrt(A) + the boss's hit radius, over Cluster
+# Grenade's mini-grenade landing band (models.CLUSTER_NEAR..CLUSTER_FAR x sqrt(A), a filled disc, RESEARCH45 R45-1;
+# BORROWED: the same family of bouncing ballistic bomblets in a ring whose speed takes Area modifiers, no clip of Cluster
+# Trap's own spread; RE-CHECK), the Trap triggered models.CLUSTER_OFFSET 1 m from the boss's centre (LOW; rows at 0 and
+# 2.5 m), each bomb x the chance the boss is still there (bosses.still_there) at its mean fuse, (1.5 + 3) / 2 s x the
+# build's Detonation Time multiplier. Added as its own damage source (models.added_input, scaled by the scored set's
+# TotalDPS in a what-if), not as a MORE on the skill, so the Trap's Impale reading isn't inflated. Not counted: the
+# bombs' own Impales (1 each: an UNDERCOUNT of the Impales the build's Extracting attacks can take), the fuse cut
+# by flight (no bomb speed in the data).
+CLUSTER_TRAP = "Cluster Trap"
+CLUSTER_TRAP_SETS = ("Trap", "Projectiles")
+CLUSTER_TRAP_BOMBS = 15  # base_number_of_projectiles, number_of_projectiles_cannot_be_modified
+CLUSTER_TRAP_BLAST = 1.2  # metres: the Projectiles set's active_skill_base_area_of_effect_radius 12
+CLUSTER_TRAP_FUSE = (1.5 + 3.0) / 2  # s: the bombs' mean fuse (minimum 1500 ms, base 3000 ms), LOW
+CLUSTER_TRAP_ENTRY = "model-gemr8-cluster-trap-bombs"
+
+
+def cluster_trap_bombs(radius: float, area_mod: float, offset: float) -> float:
+    """Bombs of one Cluster Trap that land within reach of a boss of hit radius `radius` m, the Trap `offset` m from it."""
+    from builder.search import models
+    scale = math.sqrt(max(number(area_mod) or 1.0, 0.0))
+    near, far = models.CLUSTER_NEAR * scale, models.CLUSTER_FAR * scale
+    reach = CLUSTER_TRAP_BLAST * scale + max(number(radius), 0.0)
+    if far <= near:
+        return 0.0
+    steps, share = 400, 0.0
+    for i in range(steps):
+        r = near + (far - near) * (i + 0.5) / steps
+        share += (1.0 if offset <= 0 and r <= reach else models.ring_share(r, reach, offset)) / steps
+    return CLUSTER_TRAP_BOMBS * share
+
+
+def cluster_trap_for(assumptions, main, group, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Cluster Trap as the main skill, its bombs on the boss (see above)."""
+    from builder.search import bosses, models
+    if (main is None or main.name != CLUSTER_TRAP or not rules10.on() or CLUSTER_TRAP_ENTRY in forbidden
+            or not group):
+        return [], []
+    build = assumptions.build
+    sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+    dps = {x.get("label"): number(x.get("TotalDPS")) for x in sets}
+    trap, bomb = dps.get(CLUSTER_TRAP_SETS[0], 0.0), dps.get(CLUSTER_TRAP_SETS[1], 0.0)
+    scored = main.stat_set if main.stat_set in CLUSTER_TRAP_SETS else CLUSTER_TRAP_SETS[0]
+    if bomb <= 0 or dps.get(scored, 0.0) <= 0:
+        return [], []
+    radius, radius_how = bosses.hit_radius(stats)
+    area = number(stats.get("AreaOfEffectMod")) or 1.0
+    rate = (build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0]
+    mult = number(rate.get("detonationTimeMod")) or 1.0
+    blast = CLUSTER_TRAP_BLAST * math.sqrt(area)
+    there, there_how = bosses.still_there(stats, blast, CLUSTER_TRAP_FUSE * mult)
+    head = cluster_trap_bombs(radius, area, models.CLUSTER_OFFSET)
+    # (the scored set counts as one: the Trap set scored -> every bomb added; the Projectiles set scored -> the Trap
+    # and the other bombs added)
+    added = head * bomb * there if scored == CLUSTER_TRAP_SETS[0] else trap + max(head * there - 1.0, -1.0) * bomb
+    if added <= 0:
+        return [], []
+    factor = added / dps[scored]
+    rows = []
+    for label, offset in (("triggered on the boss's centre", 0.0), ("2.5 m off", 2.5)):
+        n = cluster_trap_bombs(radius, area, offset)
+        rows.append(f"{label}: {n:.1f} bombs, +{n * bomb * there:,.1f} DPS")
+    note = {"label": f"{CLUSTER_TRAP}: its bombs on the boss*", "value": f"+{added:,.1f} DPS", "confidence": "LOW",
+            "entry": CLUSTER_TRAP_ENTRY,
+            "basis": (f"PoB scores the {scored} set alone (Trap {trap:,.2f}, one bomb {bomb:,.2f} DPS). Each Trap fires "
+                      f"{CLUSTER_TRAP_BOMBS} bombs in a circle, each a {blast:.2f} m blast; landing "
+                      f"{models.CLUSTER_NEAR * math.sqrt(area):.2f}-{models.CLUSTER_FAR * math.sqrt(area):.2f} m out "
+                      f"(Cluster Grenade's minis' band, BORROWED, LOW); {radius_how}; the Trap {models.CLUSTER_OFFSET:g} m "
+                      f"from the boss (LOW): {head:.1f} bombs reach it; {there:.0%} of them still find it after their "
+                      f"{CLUSTER_TRAP_FUSE * mult:.2f} s fuse ({there_how}). Rows: " + "; ".join(rows)
+                      + ". Not counted: the bombs' own Impales (UNDERCOUNT)"),
+            "play": f"Throw {CLUSTER_TRAP} under the boss: its bombs land around the Trap, and the closer the more hit"}
+    return [models.added_input("ClusterTrapBombs", added, field="TotalDPS", factor=factor)], [note]
