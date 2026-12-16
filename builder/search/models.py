@@ -32766,8 +32766,13 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
     plan parries when that pays for its time. Whether the consuming hit's extra part also takes the 50% more isn't
     known: not counted (the lower reading, LOW)."""
     names = {s.name: s for s in skills if s.name in PARRY_SKILLS}
-    if not names:
+    from builder.search import mechr1 as gt_mechr1  # (MECHR4: Greentusk's off-hand Engage, a Parried source)
+
+    engage_src = (gt_mechr1.GREENTUSK_ENGAGE_KEY in (stats.get("_parried_seconds") or {})
+                  and any(s.name == "Engage" for s in skills))
+    if not names and not engage_src:
         return ParryPlan(0.0, 0.0, "")
+    names = {**names, **({gt_mechr1.GREENTUSK_ENGAGE_KEY: None} if engage_src else {})}
     if any(PARRIED_SPELL_INSTEAD.match(str(t).strip()) for t in stats.get("_texts") or ()):  # (MECH86: Nocturne)
         return ParryPlan(0.0, 0.0, f"{', '.join(names)}: Parried enemies take more Spell Damage instead of more Attack "
                                    "Damage (Nocturne), so " + ("an Attack main skill gains nothing from it: not used" if attack
@@ -32839,6 +32844,10 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
                           + (f"; Heavy Stun from its blocks: {refute[1]}" + ("" if not stun_at else
                              f", so the boss is Parried {up:.0%} of the fight and the stun's {PLAYER_HEAVY_STUN_SECONDS:g} s "
                              "are lost too") if refute[1] else ""))))
+    if engage_src and (got := gt_mechr1.greentusk_engage_option(lasts, hps, consumes, keep, more)) is not None:
+        options.append((got[0], ParryPlan(got[1], got[2], got[3])))  # (MECHR4: Greentusk's off-hand Engage)
+    if not options:
+        return ParryPlan(0.0, 0.0, "Engage (Greentusk in the off hand): the main skill has no hits read, not used")
     gain, best = max(options, key=lambda o: o[0])
     if gain <= 1.0:
         return ParryPlan(0.0, 0.0, "; ".join(p.how for _, p in options) + f": x{gain:.2f} at best, not worth the time: not used")
@@ -32846,11 +32855,22 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
                      + (" and its own extra part" if payoff > 0 else "") + ")", best.parries, best.guarded)
 
 
+def parry_sourced(skills: list[Skill], stats: dict | None = None) -> bool:
+    """(MECHR4) whether the build has a Parried source parry_plan reads: Parry / Refutation, or Engage with Greentusk in
+    the off hand (mechr1.GREENTUSK_ENGAGE_KEY in stats["_parried_seconds"], the build's parried_seconds)."""
+    if any(s.name in PARRY_SKILLS for s in skills):
+        return True
+    from builder.search import mechr1
+
+    return (mechr1.GREENTUSK_ENGAGE_KEY in ((stats or {}).get("_parried_seconds") or {})
+            and any(s.name == "Engage" for s in skills))
+
+
 def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: bool = False,
                 stun: tuple[float, str] = (0.0, ""), refute: tuple[float, str] = (0.0, ""),
                 payoff: float = 0.0, keep: float = 0.0) -> tuple[list[dict], list[dict]]:
     """The main skill's time spent parrying (parry_plan; the box itself is conditions' parryActive)."""
-    if main is None or not any(s.name in PARRY_SKILLS for s in skills):
+    if main is None or not parry_sourced(skills, stats):  # (MECHR4: or Greentusk's off-hand Engage)
         return [], []
     plan = parry_plan(skills, stats, main.attack, consumes, stun, refute, payoff, keep)
     notes = [{"label": "Parried (how the build parries the boss)", "value": f"{plan.box:.0%} of the main skill's hits",
@@ -37468,7 +37488,8 @@ RAISED_PARRIED_BASE_S = 2.0
 # (R10 MODEL10, AUDIT77's GAP2 nit) that base is Parried's own duration, so the build's "N% increased / reduced Parried
 # Debuff Duration" lines (PoB's ParryDebuffDuration INC, ModParser 517; GGG's 1.0 tree: 9 nodes of 8-30%) scale it:
 # base x (1 + their sum / 100). The 0.5 form's own "for N seconds" is left as written (unchanged before 1.0). Not read
-# here: the Master at Arms' "Parried Debuff lasts for an additional +1 second" (NEWD5's master_at_arms rows).
+# here: the Master at Arms' "Parried Debuff lasts for an additional +1 second" (NEWD5's master_at_arms rows). (MECHR4:
+# now read, mechr1.PARRIED_ADDED: the added seconds join the base before the increase, base (2 + added) x (1 + inc).)
 PARRIED_DURATION_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Parried Debuff Duration$", re.I)
 
 
@@ -37476,7 +37497,9 @@ def raised_parried_base(texts: list[str]) -> tuple[float, float]:
     """(the 1.0 Raise Shield Parried seconds, the summed Parried Debuff Duration increase %) (see the note above)."""
     inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for t in texts if (m := PARRIED_DURATION_LINE.match((t or "").strip())))
-    return RAISED_PARRIED_BASE_S * max(0.0, 1 + inc / 100), inc
+    from builder.search import mechr1  # (MECHR4: "Parried (Debuff) lasts for an additional +N second(s)")
+
+    return (RAISED_PARRIED_BASE_S + mechr1.parried_added_seconds(texts)) * max(0.0, 1 + inc / 100), inc
 
 
 def raised_parried(plan: RaisedPlan, texts: list[str], main: Skill, hps: float = 0.0,

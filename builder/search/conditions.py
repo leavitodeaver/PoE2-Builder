@@ -19048,7 +19048,11 @@ class Conditions:
             stats["_main_shock_effect"] = self.build.call("stats", fields=["ShockEffectMod"]).get("ShockEffectMod")
         self.parry_plan = None
         self.build.parried_seconds = ({}, "")  # (R10 MECHAB1: set below for a build with Parry / Refutation)
-        if any(n in gem_types for n in models.PARRY_SKILLS) or any(PARRY_GRANT.search(t) for t in texts):  # (Parried)
+        from builder.search import mechr1 as parry_mechr1  # (MECHR4: Greentusk's off-hand Engage, a Parried source)
+
+        greentusk = (parry_mechr1.greentusk_engage(self.build, self.main_skill, texts)
+                     if any(parry_mechr1.GREENTUSK_ENGAGE.match(t.strip()) for t in texts) else ({}, ""))
+        if any(n in gem_types for n in models.PARRY_SKILLS) or any(PARRY_GRANT.search(t) for t in texts) or greentusk[0]:
             raw = self.build.call("activeSkills")
             found = [models.Skill.of(s) for s in raw["skills"] if not s.get("disabled")]
             from builder.search import recovery  # (MECH-C: Heavy Stun from parrying, MECHC30)
@@ -19061,6 +19065,11 @@ class Conditions:
                     "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"])
             eats = bool(({self.main_skill} | main_gems) & models.PARRY_CONSUMERS)
             self.build.parried_seconds = mecha2.parried_seconds(self.build)  # (R10 MECHAB1, 1.0.0 line 1713)
+            # (MECHR4, an UNDERCOUNT before: the swords' / runes' / Greentusk's / Master at Arms' added Parried seconds)
+            self.build.parried_seconds = parry_mechr1.with_parried_added(self.build.parried_seconds, texts)
+            if greentusk[0]:  # (MECHR4: its entries ride the Parried seconds every parry_plan caller passes)
+                self.build.parried_seconds = ({**self.build.parried_seconds[0], **greentusk[0]},
+                                              "; ".join(h for h in (self.build.parried_seconds[1], greentusk[1]) if h))
             stats["_parried_seconds"] = self.build.parried_seconds[0]
             stats["_parry_plan"] = self.parry_plan = models.parry_plan(
                 found, stats, "Attack" in main_types, eats, stun, refute, payoff,

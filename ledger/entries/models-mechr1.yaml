@@ -438,3 +438,47 @@
     test_mechr1 test_consumer_explosions_count_only_on_a_parried_boss_or_a_spent_frenzy_charge.
   sources: ["builder/search/models.py (PARRIED_SETS)", "builder/search/mechr1.py (explosion_share)", "builder/search/assumptions.py (the PARRIED_SETS block)"]
   status: proposed
+
+- id: model-mechr4-parried-added-seconds
+  title: "\"Parried (Debuff) lasts for an additional +N second(s)\": added to Parried's 2 s base before the Duration modifiers"
+  kind: model
+  model: parry_plan
+  match: '^Parried(?: Debuff)? lasts for an additional \+?(\d+(?:\.\d+)?) seconds?$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    The 1.0 sources (overlay game-27404403): Sanctuary / Mortuary Sword implicits (SwordImplicitBaseParryDuration1/2),
+    the Legacy of Greentusk rune, the Master at Arms' Determination (statOrder 9900), Greentusk's own +(1-2)
+    (UniqueAdditionalParryDebuffDurationSeconds1, statOrder 4517). PoB reads neither form (vendor ModParser / ModCache: no
+    such line; CalcOffence 6319: ParryDebuffDuration = base x INC / MORE). mechr1.with_parried_added scales every
+    Parried seconds PoB gave (bridge.parriedDuration) by (2 + added) / 2, added to the base before the build's Duration
+    modifiers (MEDIUM: the game's usual order); models.raised_parried_base (Raise Shield's Parried) adds it too. Nothing
+    read it before (checked: git grep on builder / engine / ledger and every open lane tip, 16 Dec). Test: test_mechr1
+    test_parried_added_seconds_join_the_base_before_the_duration_modifiers.
+  sources: ["builder/search/mechr1.py (with_parried_added)", "builder/search/conditions.py (parried_seconds)", "builder/search/models.py (raised_parried_base)"]
+  status: proposed
+
+- id: model-mechr4-greentusk-engage-parried
+  title: "Greentusk (1.0): \"Engage applies Parried on Hit while in Off-hand\": Engage as a Parried source in the parry plan"
+  kind: model
+  model: parry_plan
+  match: '^Engage applies Parried on Hit while in Off-?hand$'
+  stats: []
+  skill: [Engage]
+  confidence: MEDIUM-LOW
+  notes: >-
+    GreentuskUnique's off-hand line (off_hand_unique_greentusk; EngagePlayer carries base_cannot_apply_parried in 1.0).
+    With Greentusk as the Weapon 2 item and Engage enabled, mechr1.greentusk_engage puts the Parried seconds, Engage's use
+    seconds and whether it is the main into build.parried_seconds (which every parry_plan caller passes), and
+    models.parry_plan gains an "Engage (Greentusk)" option beside Parry / Refutation (mechr1.greentusk_engage_option):
+    an Engage MAIN applies on a use that finds no Parried and consumes on the next, then the 1 s Consume immunity (KW
+    176): 1 / (1 + ceil(1 s / use time)) of its uses on a Parried boss; pressed beside a non-consuming main, pressed as
+    Parried runs out (box 1, the press time lost); beside a consuming main, press / consume / 1 s immunity. UNSETTLED:
+    the order of Consume and apply inside one hit (RE-CHECK at 1.0). Not read: Engage's own pressed hits / Explosion, two
+    Greentusks, Parry combined with it. Nothing read the line before (checked: git grep "applies Parried" / "Engage
+    applies" / "apply_parr" on builder / engine / ledger / every open lane tip, 16 Dec; real PoB POE2T30117: PoB doesn't
+    parse it). Tests: test_mechr1 test_greentusk_off_hand_engage_is_a_parried_source,
+    test_greentusk_engage_reads_the_off_hand_item_only.
+  sources: ["builder/search/mechr1.py (greentusk_engage, greentusk_engage_option)", "builder/search/models.py (parry_plan, parry_sourced)", "builder/search/conditions.py (parried_seconds)"]
+  status: proposed

@@ -11162,13 +11162,14 @@ class Assumptions:
                        else (0.0, ""))  # (MECH-C: Heavy Stun from Refutation's blocks, MECHC30)
         parried_s = (getattr(build, "parried_seconds", None) or ({}, ""))[0]  # (R10 MECHAB1, 1.0.0 line 1713)
         parried_payoff = 0.0  # (MECH87: a PARRIED_SETS main skill's own extra part, weighed by the plan)
-        if main is not None and group and main.name in models.PARRIED_SETS and any(s.name in models.PARRY_SKILLS for s in found):
+        parry_src = models.parry_sourced(found, {"_parried_seconds": parried_s})  # (MECHR4: or Greentusk's Engage)
+        if main is not None and group and main.name in models.PARRIED_SETS and parry_src:
             parried_payoff = models.parried_payoff(main.name, build.call(
                 "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"])
         parry_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                         or natural_distance(main_types, name or ""))  # (MECH88: Counterstancing's projectile parries)
         parry_eats = bool(({name} | main_gems) & models.PARRY_CONSUMERS)
-        parry_keep = (models.parried_keep(build, name) if parry_eats and any(s.name in models.PARRY_SKILLS for s in found)
+        parry_keep = (models.parried_keep(build, name) if parry_eats and parry_src
                       else 0.0)  # (MECH89: Fangs of Frost's chance not to consume Parried)
         parry_mods, parry_notes = models.parry_model(found, {**stats, "_texts": texts, "_main_types": main_types,
                                                              "_parried_seconds": parried_s,

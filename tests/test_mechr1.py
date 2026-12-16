@@ -856,6 +856,7 @@ def test_consumer_explosions_count_only_on_a_parried_boss_or_a_spent_frenzy_char
     assert mechr1.explosion_share("Bloodied Blade", 0.0, 5.0, 2.0)[0] == pytest.approx(1.0)  # (capped)
     assert mechr1.explosion_share("Engage", 0.2, 5.0, 2.0)[0] == pytest.approx(0.2)  # (Engage: Parried only)
 
+
 def test_every_minion_deaths_caller_reads_the_mains_uses_at_its_share(monkeypatch):
     """(MECHR4, the manager's row 1, an OVERCOUNT before) assumptions.minion_death_share gives minion_deaths the main's
     share of the fight; Conditions' minion inputs, gems' Cast on Minion Death ranking and assumptions' own stats-dict
@@ -885,3 +886,74 @@ def test_every_minion_deaths_caller_reads_the_mains_uses_at_its_share(monkeypatc
             assert "minion_death_share" in source[call.end():end], (module.__name__, source[call.start():end][:160])
     assert "minion_death_share" in inspect.getsource(conditions.Conditions._minion_inputs)
 
+
+def test_parried_added_seconds_join_the_base_before_the_duration_modifiers():
+    """(MECHR4, an UNDERCOUNT before) "Parried (Debuff) lasts for an additional +N second(s)" (sword implicits, the Legacy
+    of Greentusk rune, Greentusk, the Master at Arms): added to the 2 s base before PoB's Duration modifiers."""
+    from builder.search import mechr1, models
+    texts = ["Parried Debuff lasts for an additional +1 second", "Parried lasts for an additional +2 seconds",
+             "Parried lasts for an additional 2 seconds per Rage"]  # (the last isn't the line: not read)
+    assert mechr1.parried_added_seconds(texts) == 3.0
+    got, how = mechr1.with_parried_added(({"Parry": 3.0}, "Parry 2 s x1.50"), texts)
+    assert got["Parry"] == pytest.approx(3.0 * 5 / 2) and got["Refutation"] == pytest.approx(5.0) and "+3 s" in how
+    assert mechr1.with_parried_added(({"Parry": 3.0}, "x"), ["other"]) == ({"Parry": 3.0}, "x")  # (none: unchanged)
+    assert mechr1.with_parried_added(({}, ""), texts[:1])[0] == {"Parry": 3.0, "Refutation": 3.0}
+    base, inc = models.raised_parried_base(["Parried Debuff lasts for an additional +1 second",
+                                            "50% increased Parried Debuff Duration"])
+    assert base == pytest.approx(3.0 * 1.5) and inc == 50
+
+
+def test_greentusk_off_hand_engage_is_a_parried_source(monkeypatch):
+    """(MECHR4, an UNDERCOUNT before) "Engage applies Parried on Hit while in Off-hand": parry_plan's "Engage (Greentusk)"
+    option. An Engage main alternates apply / consume with the 1 s Consume immunity; a pressed Engage beside a
+    non-consuming main keeps the boss Parried while it attacks, at the presses' time; a consuming main eats it, then 1 s."""
+    from builder import rules10
+    from builder.search import mechr1, models
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    key, use, main_key = mechr1.GREENTUSK_ENGAGE_KEY, mechr1.GREENTUSK_ENGAGE_USE, mechr1.GREENTUSK_ENGAGE_MAIN
+    # an Engage main at 0.4 s a use, Parried 3 s: consume, two uses in the 1 s immunity (0.4, 0.8), apply at 1.2: 1 in 4
+    gain, box, lost, how = mechr1.greentusk_engage_option({key: 3.0, use: 0.4, main_key: 1.0}, 2.5, True, 0.0, 0.5)
+    assert box == pytest.approx(1 / 4) and lost == 0 and gain == pytest.approx(1 + 0.5 / 4) and "UNSETTLED" in how
+    assert mechr1.greentusk_engage_option({key: 2.0, use: 2.5, main_key: 1.0}, 0.4, True, 0.0, 0.5)[1] == 0.0
+    # pressed beside a non-consuming main: Parried all the time it attacks, the press's time lost
+    gain, box, lost, _ = mechr1.greentusk_engage_option({key: 3.0, use: 0.6, main_key: 0.0}, 2.0, False, 0.0, 0.5)
+    assert box == 1.0 and lost == pytest.approx(0.6 / 3.3) and gain == pytest.approx(1.5 * (1 - 0.6 / 3.3))
+    # pressed beside a consuming main (2 hits/s): press 0.6 + next hit 0.5 + immunity 1 = 2.1 s, one hit of 3 attacked
+    gain, box, lost, _ = mechr1.greentusk_engage_option({key: 3.0, use: 0.6, main_key: 0.0}, 2.0, True, 0.0, 0.5)
+    assert box == pytest.approx(1 / (2 * 1.5)) and lost == pytest.approx(0.6 / 2.1)
+    assert mechr1.greentusk_engage_option({}, 2.0, False, 0.0, 0.5) is None
+    # parry_plan takes it with no Parry / Refutation, and only with Engage in the build
+    engage, strike = models.Skill("Engage", 2, attack=True), models.Skill("Test Strike", 1, attack=True)
+    stats = {"Speed": 2.0, "HitChance": 100, "_parried_seconds": {key: 3.0, use: 0.6, main_key: 0.0}}
+    plan = models.parry_plan([strike, engage], stats, True)
+    assert plan.box == 1.0 and plan.lost == pytest.approx(0.6 / 3.3) and "Greentusk" in plan.how
+    assert models.parry_plan([strike], stats, True).box == 0.0 and not models.parry_sourced([strike], stats)
+    assert models.parry_sourced([strike, engage], stats) and not models.parry_sourced([strike, engage], {})
+    # the line, from the off hand only
+    assert mechr1.GREENTUSK_ENGAGE.match("Engage applies Parried on Hit while in Off-hand")
+
+
+def test_greentusk_engage_reads_the_off_hand_item_only(monkeypatch):
+    """(MECHR4) greentusk_engage: Greentusk as Weapon 2 and an enabled Engage; Weapon 1 or no Engage: none."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+
+    class B:
+        def __init__(self, source, skills):
+            self.source, self.skills = source, skills
+
+        def call(self, what, **kw):
+            return {"sourceLines": {"lines": [{"text": "Engage applies Parried on Hit while in Off-hand", "source": self.source},
+                                              {"text": "Parried lasts for an additional +2 seconds", "source": self.source}]},
+                    "activeSkills": {"skills": self.skills},
+                    "useRates": {"rates": [{"name": "Other", "speed": 9.0}, {"name": "Engage", "speed": 2.0}]},
+                    "stats": {"Speed": 4.0}}[what]
+
+    engage = [{"name": "Engage", "group": 3}]
+    texts = ["Parried lasts for an additional +2 seconds"]
+    got, how = mechr1.greentusk_engage(B("item:Weapon 2", engage), "Test Strike", texts)
+    assert got == {mechr1.GREENTUSK_ENGAGE_KEY: 4.0, mechr1.GREENTUSK_ENGAGE_USE: 0.5, mechr1.GREENTUSK_ENGAGE_MAIN: 0.0}
+    assert mechr1.greentusk_engage(B("item:Weapon 2", engage), "Engage", texts)[0][mechr1.GREENTUSK_ENGAGE_USE] == 0.25
+    assert mechr1.greentusk_engage(B("item:Weapon 1", engage), "Test Strike", texts)[0] == {}
+    assert mechr1.greentusk_engage(B("item:Weapon 2", []), "Test Strike", texts)[0] == {}

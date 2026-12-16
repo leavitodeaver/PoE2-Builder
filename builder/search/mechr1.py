@@ -985,3 +985,135 @@ def explosion_share(name: str | None, parried: float, frenzy: float, uses: float
     share = 1 - (1 - p) * (1 - f)
     return share, (f"{how}; or a spent Frenzy Charge: {frenzy:.3f} reach it a second over its {uses:.2f} uses, "
                    f"{f:.0%} of uses explode on every hit (its text): {share:.1%} in all")
+
+
+# --- "Parried (Debuff) lasts for an additional +N second(s)" (MECHR4; an UNDERCOUNT before: nothing read it) ----------
+# The 1.0 sources (overlay game-27404403): the Sanctuary / Mortuary Sword implicits (SwordImplicitBaseParryDuration1/2,
+# Bases/sword.lua), the Legacy of Greentusk rune (ModRunes), the Master at Arms' Determination mastery, all statOrder
+# 9900 "Parried Debuff lasts for an additional +1 second"; Greentusk's own UniqueAdditionalParryDebuffDurationSeconds1
+# (statOrder 4517, "Parried lasts for an additional +(1-2) second"). PoB reads neither form (checked: vendor ModParser /
+# ModCache hold no "Parried ... lasts for an additional"; its ParryDebuffDuration is skillData.parryDebuffDuration x
+# calcLib.mod, INC / MORE only, CalcOffence 6319), and nothing in builder / engine / the ledger / the open lane tips
+# did (checked: git grep "lasts for an additional" / "Parried Debuff lasts" on every tip, 16 Dec; models' Raise Shield
+# note named it unread). Read as added to the base before the build's increased / more Duration (the game's usual
+# order, MEDIUM): each Parried seconds PoB gave (bridge.parriedDuration, base x modifiers) x (base + added) / base,
+# with models.PARRIED_SECONDS (2 s, ParryPlayer's base_parry_duration_ms; Refutation's parry_duration_ms_+ is 0) as base.
+PARRIED_ADDED = re.compile(r"^Parried(?: Debuff)? lasts for an additional \+?(\d+(?:\.\d+)?) seconds?$", re.I)
+
+
+def parried_added_seconds(texts) -> float:
+    """The build's "Parried (Debuff) lasts for an additional +N second(s)" lines summed (see above)."""
+    return sum(float(m.group(1)) for t in texts or () if (m := PARRIED_ADDED.match(str(t or "").strip())))
+
+
+def with_parried_added(got: tuple[dict, str], texts, names=("Parry", "Refutation")) -> tuple[dict, str]:
+    """mecha2.parried_seconds' ({skill: Parried seconds}, how) with the added seconds (see above); `names` without a
+    PoB value get the base + the added seconds."""
+    from builder.search.models import PARRIED_SECONDS, number
+
+    add = parried_added_seconds(texts)
+    seconds, how = got if isinstance(got, tuple) and len(got) == 2 else ({}, "")
+    if add <= 0:
+        return dict(seconds or {}), how
+    scale = (PARRIED_SECONDS + add) / PARRIED_SECONDS
+    out = {k: number(v) * scale if number(v) > 0 else PARRIED_SECONDS + add for k, v in (seconds or {}).items()}
+    for name in names:
+        out.setdefault(name, PARRIED_SECONDS + add)
+    return out, ((how + "; " if how else "") + f"+{add:g} s added to the {PARRIED_SECONDS:g} s base before the Duration "
+                 f"modifiers (\"Parried lasts for an additional\" lines, MEDIUM): x{scale:.2f}")
+
+
+# --- Greentusk in the off hand: "Engage applies Parried on Hit while in Off-hand" (MECHR4; an UNDERCOUNT before) -------
+# Greentusk's first line (GreentuskUnique, off_hand_unique_greentusk; Engage carries base_cannot_apply_parried in 1.0,
+# EngagePlayer's set, and the line lifts it). Nothing read it (checked: git grep "applies Parried" / "Engage applies" /
+# "apply_parr" on builder, engine, the ledger and every open lane tip, 16 Dec; real PoB, MECHR3's screen POE2T30117: PoB
+# doesn't parse the line and nothing moved). With Greentusk as the Weapon 2 item and Engage in the build, Engage is a
+# Parried source beside Parry / Refutation: models.parry_plan's "Engage (Greentusk)" option, fed through the Parried
+# seconds dict every parry_plan caller already passes (build.parried_seconds, a round behind like the rest):
+#   GREENTUSK_ENGAGE_KEY: the seconds Engage's Parried lasts (Parried's 2 s base + the added seconds, x the build's
+#     "increased Parried Debuff Duration": models.raised_parried_base's reading; PoB gives no value for Engage);
+#   GREENTUSK_ENGAGE_USE: Engage's seconds a use (1 / PoB's Speed for the main, its useRates speed when pressed);
+#   GREENTUSK_ENGAGE_MAIN: 1 when Engage is the main skill.
+# How it plays (MEDIUM-LOW; the order of Consume and apply inside one hit is UNSETTLED): Engage itself consumes Parried
+# (consume_parry_debuff_on_hit_to_gain_X_frenzy_charges), and a Consume leaves the boss immune to Parried for 1 s (KW 176
+# Consume). So an Engage MAIN alternates: a use on an unParried boss applies it, the next use consumes it (Explosion,
+# Frenzy Charge, the 50% more), the uses inside the 1 s immunity do neither: 1 / (1 + m) of its uses consume, m =
+# ceil(1 s / its use time) (0 if Parried runs out before the next use). Another main skill: Engage pressed each time
+# Parried runs out (a play strategy; the press's time is lost to the main skill): a non-consuming main attacks a Parried
+# boss all the time; a consuming main eats it on its next hit, then the 1 s immunity passes before the next press.
+# Not read (named): Engage's own hits / Explosion as a pressed side skill, two Greentusks, and Parry beside it (the plan
+# takes the best one source). 1.0 only (the item is 1.0's).
+GREENTUSK_ENGAGE = re.compile(r"^Engage applies Parried on Hit while in Off-?hand$", re.I)
+GREENTUSK_ENGAGE_KEY = "Engage (Greentusk)"
+GREENTUSK_ENGAGE_USE = "Engage (Greentusk) use"
+GREENTUSK_ENGAGE_MAIN = "Engage (Greentusk) main"
+PARRIED_IMMUNE_S = 1.0  # KW 176 Consume: "Consuming a Debuff on an enemy causes the enemy to be immune to that Debuff for 1 second"
+
+
+def greentusk_engage(build, main_name: str | None, texts) -> tuple[dict, str]:
+    """({GREENTUSK_ENGAGE_KEY: seconds, GREENTUSK_ENGAGE_USE: seconds, GREENTUSK_ENGAGE_MAIN: 0/1}, how) for a build with
+    Greentusk in the off hand and Engage enabled (see above); ({}, why) otherwise."""
+    from builder.search import models
+
+    if not rules10.on():
+        return {}, ""
+    try:
+        lines = build.call("sourceLines")["lines"]
+    except (KeyError, TypeError, AttributeError):
+        return {}, ""
+    if not any(GREENTUSK_ENGAGE.match(str(e.get("text") or "").strip()) and e.get("source") == "item:Weapon 2"
+               for e in lines):
+        return {}, ""
+    engage = next((s for s in build.call("activeSkills")["skills"] if s["name"] == "Engage" and not s.get("disabled")), None)
+    if engage is None:
+        return {}, "Greentusk in the off hand, but no Engage in the build: no Parried from it"
+    seconds = models.raised_parried_base(list(texts or ()))[0]
+    if main_name == "Engage":
+        speed = models.number(build.call("stats", fields=["Speed"]).get("Speed"))
+    else:
+        rows = build.call("useRates", indices=[engage["group"]])["rates"]
+        row = next((r for r in rows if str(r.get("name") or "").startswith("Engage")), None) or {}
+        speed = models.number(row.get("speed"))
+    if speed <= 0:
+        return {}, "Greentusk in the off hand: PoB gave Engage no speed, so its Parried isn't counted"
+    return ({GREENTUSK_ENGAGE_KEY: seconds, GREENTUSK_ENGAGE_USE: 1 / speed,
+             GREENTUSK_ENGAGE_MAIN: 1.0 if main_name == "Engage" else 0.0},
+            f"Greentusk in the off hand: Engage's hits apply Parried for {seconds:g} s, {1 / speed:.2f} s a use")
+
+
+def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float, more: float):
+    """(gain, box, lost, how) of parry_plan's "Engage (Greentusk)" option (see above), or None without the source."""
+    import math
+
+    lasting, use = float(lasts.get(GREENTUSK_ENGAGE_KEY) or 0.0), float(lasts.get(GREENTUSK_ENGAGE_USE) or 0.0)
+    if lasting <= 0 or use <= 0:
+        return None
+    per = 1 / (1 - min(max(keep, 0.0), 0.99)) if consumes else 1.0
+    tail = ("; the order of Consume and apply inside one hit is UNSETTLED, MEDIUM-LOW (RE-CHECK at 1.0); Engage's own "
+            "pressed hits, a second Greentusk and Parry beside it aren't read")
+    if lasts.get(GREENTUSK_ENGAGE_MAIN):
+        if use >= lasting:
+            return 1.0, 0.0, 0.0, (f"Engage (Greentusk in the off hand): its uses come every {use:.2f} s, after the "
+                                   f"{lasting:g} s Parried ends, so none finds the boss Parried" + tail)
+        m = max(1, math.ceil(PARRIED_IMMUNE_S / use - 1e-9))
+        eaten = min(per, max(1.0, math.floor(lasting / use)))
+        box = eaten / (eaten + m)
+        return 1 + more * box, box, 0.0, (
+            f"Engage (Greentusk in the off hand) applies Parried on a use that finds the boss without it and consumes it "
+            f"on the next ({eaten:g} use(s) a Parried), then the boss is immune {PARRIED_IMMUNE_S:g} s (KW Consume): "
+            f"{m} use(s) of {use:.2f} s pass before it applies again, so {box:.0%} of its uses hit a Parried boss" + tail)
+    if not consumes:
+        period = lasting + use / 2  # (pressed again as the Parried from its mid-use hit runs out)
+        lost = use / period
+        return (1 + more) * (1 - lost), 1.0, lost, (
+            f"Engage pressed (Greentusk in the off hand) each time its {lasting:g} s Parried runs out: the main skill "
+            f"attacks a Parried boss all the time, each {use:.2f} s press takes {lost:.0%} of its time" + tail)
+    if hps <= 0:
+        return None
+    period = use + 1 / hps + PARRIED_IMMUNE_S  # (the press, the main's next hit consumes it, the 1 s immunity)
+    lost = use / period
+    box = min(1.0, per / (hps * (period - use)))
+    return (1 + more * box) * (1 - lost), box, lost, (
+        f"Engage pressed (Greentusk in the off hand): its Parried is consumed by the main skill's next hit ({per:.2f} "
+        f"hit(s) a Parried), then {PARRIED_IMMUNE_S:g} s of immunity (KW Consume) before the next press: {box:.0%} of "
+        f"the main skill's hits on a Parried boss, each {use:.2f} s press {lost:.0%} of its time" + tail)
