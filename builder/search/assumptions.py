@@ -12777,6 +12777,10 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr8_mx_mods, hand_notes + gemr8_mx_notes
         gemr8_ct_mods, gemr8_ct_notes = r10_gemr1.cluster_trap_for(self, main, group, stats, forbidden)  # (R10 GEMR8)
         hand_mods, hand_notes = hand_mods + gemr8_ct_mods, hand_notes + gemr8_ct_notes
+        gemr8_ft_mods, gemr8_ft_notes = r10_gemr1.freezing_trap_for(self, main, group, forbidden)  # (R10 GEMR8)
+        hand_mods, hand_notes = hand_mods + gemr8_ft_mods, hand_notes + gemr8_ft_notes
+        for gemr8_ft_note in gemr8_ft_notes:  # (PoB's flat Ice Fragments entry for this group, where in Full DPS, out)
+            self.cut_entries(gemr8_ft_note.get("entry_cut") or {})
         gemr1_sf_mods, gemr1_sf_notes = r10_gemr1.stunforged_for(  # (R10 GEMR1: Stunforged's Forged in Flame)
             self, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_sf_mods, hand_notes + gemr1_sf_notes

@@ -2785,3 +2785,66 @@ def cluster_trap_for(assumptions, main, group, stats: dict, forbidden=frozenset(
                       + ". Not counted: the bombs' own Impales (UNDERCOUNT)"),
             "play": f"Throw {CLUSTER_TRAP} under the boss: its bombs land around the Trap, and the closer the more hit"}
     return [models.added_input("ClusterTrapBombs", added, field="TotalDPS", factor=factor)], [note]
+
+
+# Freezing Trap's Ice Fragments (R10 GEMR8; stub row 76). ActiveSkills freezing_trap_throw (1.0): "Throw a Trap that
+# emits an icy burst followed by a series of smaller explosions when Triggered, with very high potential to Freeze
+# targets. Extracting Impale from a target Triggers Ice Fragments." The gem (Gems.lua) grants FreezingTrapThrowPlayer,
+# FreezingTrapPlayer (Primary Explosion 2.0 m with extract_up_to_X_additional_impale_stacks_on_hit 1; Small Explosions
+# 1.0 m, freezing_trap_number_of_secondary_explosions 8 at level 20, 150 ms apart) and IceFragmentsFreezingTrapPlayer
+# (one fragment, 1.8 m, 2.5 s fuse, fired 0.1-3 m in a 100 degree cone). KeywordPopups Fragment: "If multiple Fragments
+# are fired at the same time, only one of them can damage a single enemy." Real PoB (POE2T31060, the skeleton, no Impale
+# anywhere): TotalDPS 7.48 (the Primary Explosion), Full DPS 13.26 with Ice Fragments' own entry 5.78 at the Trap's rate:
+# fragments with no Impale to Extract, an OVERCOUNT wherever Full DPS is read; the main-skill score counts none of them,
+# an UNDERCOUNT once the build Impales. Model (MEDIUM-LOW): PoB's Ice Fragments entry for this group is cut
+# (entry_cut) and the fragments added back as their own source at p x PoB's fragment DPS, p = the share of the Primary
+# Explosion's boss hits that Extract an Impale, min(1, E x min(1, inflow / capacity)) over the build's Impale flow
+# (maligaro_sources + r10_models10.impale_flow, the Trap's own Extractions added; E = 2, the Primary set's one additional
+# Impale), one fragment hit a trigger (the Ice-Tipped Arrows convention: one of a burst damages the boss). Not counted
+# (UNDERCOUNT): the Small Explosions' own Extractions and their hits (where they land isn't in the data: RESEARCH).
+FREEZING_TRAP = "Freezing Trap"
+ICE_FRAGMENTS = "Ice Fragments"
+FREEZING_TRAP_EXTRACT = 2.0  # (the Primary Explosion: 1 + extract_up_to_X_additional_impale_stacks_on_hit 1)
+FREEZING_TRAP_ENTRY = "model-gemr8-freezing-trap-fragments"
+
+
+def freezing_trap_share(extract_each: float, inflow: float, capacity: float) -> float:
+    """The share of the Trap's Extracting hits on the boss that find an Impale (each Triggers Ice Fragments)."""
+    if inflow <= 0 or capacity <= 0:
+        return 0.0
+    return min(1.0, max(extract_each, 1.0) * min(1.0, inflow / capacity))
+
+
+def freezing_trap_for(assumptions, main, group, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Freezing Trap as the main skill, its Ice Fragments held to the Impales it Extracts (see above)."""
+    from builder.search import models, r10_models10
+    if main is None or main.name != FREEZING_TRAP or not rules10.on() or FREEZING_TRAP_ENTRY in forbidden or not group:
+        return [], []
+    build = assumptions.build
+    active = next((i for i, x in enumerate(group.get("skills") or [], start=1) if x.get("name") == ICE_FRAGMENTS), 0)
+    rows = build.call("useRates", indices=[group["index"]], actives=[active])["rates"] if active else []
+    fragment = number(rows[0].get("TotalDPS")) if rows else 0.0
+    if fragment <= 0:
+        return [], []
+    row = build.call("stats", fields=["Speed", "HitChance"])
+    hits = number(row.get("Speed")) * min(number(row.get("HitChance") or 100.0), 100.0) / 100
+    others = maligaro_sources(build, getattr(assumptions, "crystal_breakers", None))
+    inflow, capacity = r10_models10.impale_flow(None, others)
+    capacity += hits * FREEZING_TRAP_EXTRACT
+    p = freezing_trap_share(FREEZING_TRAP_EXTRACT, inflow, capacity)
+    added = p * fragment
+    cut = {ICE_FRAGMENTS: fragment} if group.get("fullDPS") else {}
+    note = {"label": f"{FREEZING_TRAP}: Ice Fragments from Extracted Impales*", "value": f"+{added:,.1f} DPS",
+            "confidence": "MEDIUM-LOW", "entry": FREEZING_TRAP_ENTRY,
+            "basis": (f"\"Extracting Impale from a target Triggers Ice Fragments\"; the Trap can't Impale itself. Impales "
+                      f"on the boss {inflow:.2f}/s against every Attack's Extractions {capacity:.2f}/s (the Trap's "
+                      f"Primary Explosion {hits:.2f} hits/s taking up to {FREEZING_TRAP_EXTRACT:g}): {p:.0%} of its "
+                      f"blasts Extract one, each one fragment hit ({fragment:,.2f} DPS at the Trap's rate, PoB's): "
+                      f"+{added:,.2f} DPS"
+                      + (f"; PoB's flat Ice Fragments entry ({fragment:,.2f}) cut from Full DPS" if cut else "")
+                      + ". Not counted: the Small Explosions' Extractions and hits (UNDERCOUNT; their placement: RESEARCH)"),
+            "play": (f"Impale the boss with another skill before {FREEZING_TRAP} triggers: each Impale it Extracts fires "
+                     "Ice Fragments (none without one)")}
+    if cut:
+        note["entry_cut"] = cut
+    return ([models.added_input("FreezingTrapFragments", added)] if added > 0 else []), [note]

@@ -1121,3 +1121,33 @@ def test_gemr8_cluster_trap(monkeypatch):
     mods, _ = g.cluster_trap_for(asm, main, group, {"AreaOfEffectMod": 1.0})
     assert mods[0]["value"] == pytest.approx((2.5 + (n * 0.8 - 1) * 0.9) * 100, abs=1)
     assert g.cluster_trap_for(asm, SimpleNamespace(name="Cluster Grenade", stat_set=None), group, {}) == ([], [])
+
+
+# (R10 GEMR8) Freezing Trap: Ice Fragments only from Impales its blasts Extract; PoB's flat entry cut from Full DPS
+def test_gemr8_freezing_trap(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    assert g.freezing_trap_share(2.0, 0.0, 1.0) == 0.0
+    assert g.freezing_trap_share(2.0, 0.25, 1.0) == pytest.approx(0.5)
+    assert g.freezing_trap_share(2.0, 5.0, 1.0) == pytest.approx(1.0)
+    side = {"name": "Spearfield", "speed": 1.0, "TotalDPS": 50.0, "AverageHit": 100.0, "LedgerImpaleChance": 100,
+            "LedgerImpaleChanceCrit": 100, "LedgerImpaleCount": 1, "LedgerImpaleExtract": 0, "CritChance": 0,
+            "PhysicalHitAverage": 100.0}  # (0.5 Impaling hits a second)
+    found = {"others": []}
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [{"TotalDPS": 6.0}]}
+        return {"Speed": 0.25, "HitChance": 100}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    monkeypatch.setattr(g, "maligaro_sources", lambda b, br=None: found["others"])
+    main = SimpleNamespace(name="Freezing Trap")
+    group = {"index": 1, "fullDPS": True, "skills": [{"name": "Freezing Trap"}, {"name": "Ice Fragments"}]}
+    mods, notes = g.freezing_trap_for(asm, main, group)
+    assert mods == [] and notes[0]["entry_cut"] == {"Ice Fragments": 6.0}  # (no Impale: no fragment, PoB's entry out)
+    found["others"] = [("Spearfield", 1.0, side)]
+    mods, notes = g.freezing_trap_for(asm, main, group)
+    p = min(1.0, 2.0 * 0.5 / (0.25 * 2.0))
+    assert mods[0]["value"] == pytest.approx(p * 6.0 * 100, abs=1)
+    group["fullDPS"] = False
+    assert "entry_cut" not in g.freezing_trap_for(asm, main, group)[1][0]
+    assert g.freezing_trap_for(asm, SimpleNamespace(name="Cluster Trap"), group) == ([], [])
