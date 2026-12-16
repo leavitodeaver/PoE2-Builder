@@ -105,3 +105,66 @@
             "scratch/parse3/probe3.py", "scratch/parse3/p29704.log (POE2T29704)", "scratch/parse3/p29705.log (POE2T29705)"]
   test_in_game: "With the quarterstaff, Tailwind stacks appear on the buff bar after using Combo skills."
   status: proposed
+
+- id: parse3-local-weapon-pen-cold
+  title: '"Hits with this Weapon Penetrate N% Cold / Fire / Lightning Resistance" (1.0 Abyss weapon prefixes, Storm Blade)'
+  kind: pob_gap
+  match: '^Hits with this Weapon Penetrate (\(\d+-\d+\)|\d+)% Cold Resistance$'
+  replace: ['Attacks with this Weapon Penetrate {1}% Cold Resistance']
+  confidence: datamined
+  notes: >-
+    1.0 stats local_cold / fire / lightning_penetration_% ("[Hit|Hits] with this Weapon Penetrate {0}% <Element>
+    Resistance", stat_descriptions.csd) on AbyssModGenWeaponKurgalPrefixColdPenetration, AbyssModGenWeaponAmanamuPrefixFirePenetration,
+    AbyssModGenWeaponUlamanPrefixLightningPenetration and StormBladeEnchantmentLocalLightningPenetration (checked: Mods rows
+    carrying the five local_*_penetration_% stats in game 27404403, scratch/parse3/carriers.py; poe2db not checked: second
+    source UNVERIFIED); the Chaos and Elemental forms say "Attacks with this Weapon" and PoB reads them whole. Real PoB
+    (probe POE2T29708, parseLines): the Hits form gives <Element>Penetration BASE N with {Hand}Attack but leaves "Hits"
+    over, so the line is unsupported and dropped (0 before, an UNDERCOUNT); "Attacks with this Weapon Penetrate N% Chaos
+    Resistance" reads whole with the same {Hand}Attack tag, so the stand-in keeps it to this weapon's hits, as
+    parse1-local-cold-pen-vs-frozen does. Penetration stops at 0% resistance (PoB calcPenResist).
+  sources: ["data/game-27404403/files/data/statdescriptions/stat_descriptions.csd (local_*_penetration_%)",
+            "data/game-27404403/tables/Mods.json", "scratch/parse3/probe4.py", "scratch/parse3/p29708.log (POE2T29708)"]
+  test_in_game: "A Fire attack with the weapon deals more to a boss with Fire Resistance; the tooltip's Penetration rises by N."
+  status: proposed
+
+- id: parse3-local-weapon-pen-fire
+  title: '"Hits with this Weapon Penetrate N% Fire Resistance" (as parse3-local-weapon-pen-cold)'
+  kind: pob_gap
+  match: '^Hits with this Weapon Penetrate (\(\d+-\d+\)|\d+)% Fire Resistance$'
+  replace: ['Attacks with this Weapon Penetrate {1}% Fire Resistance']
+  confidence: datamined
+  notes: >-
+    As parse3-local-weapon-pen-cold (the same probe POE2T29708: FirePenetration BASE N with "Hits" left over, dropped).
+  sources: ["scratch/parse3/p29708.log (POE2T29708)"]
+  test_in_game: "A Fire attack with the weapon deals more to a boss with Fire Resistance."
+  status: proposed
+
+- id: parse3-local-weapon-pen-lightning
+  title: '"Hits with this Weapon Penetrate N% Lightning Resistance" (as parse3-local-weapon-pen-cold)'
+  kind: pob_gap
+  match: '^Hits with this Weapon Penetrate (\(\d+-\d+\)|\d+)% Lightning Resistance$'
+  replace: ['Attacks with this Weapon Penetrate {1}% Lightning Resistance']
+  confidence: datamined
+  notes: >-
+    As parse3-local-weapon-pen-cold (the same probe POE2T29708: LightningPenetration BASE N with "Hits" left over, dropped).
+  sources: ["scratch/parse3/p29708.log (POE2T29708)"]
+  test_in_game: "A Lightning attack with the weapon deals more to a boss with Lightning Resistance."
+  status: proposed
+
+- id: parse3-model-presence-chaos-res-zero
+  title: '"Chaos Resistance of Enemies in your Presence is 0" (1.0 Original Sin; parse3_lines.chaos_res_zero_model)'
+  kind: pob_gap
+  model: presence_chaos_res_zero
+  match: '^Chaos Resistance of Enemies in your Presence is 0$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 stat enemies_in_presence_have_no_chaos_resistance on UniqueLoreweaveOriginalSin2 /
+    UniqueEnemiesInPresenceHaveNoChaosResistance1 (items10.UNIQUE_TEXT_10 adds the line to Original Sin). PoB 0.5 drops
+    it (probe POE2T29708: the player's ChaosResist OVERRIDE 0 with text left over, unsupported). The model sets the
+    enemy's ChaosResist OVERRIDE 0 while the boss stands in the build's Presence (conditions.boss_in_presence), else 0
+    with a note.
+  sources: ["builder/search/items10.py (Original Sin)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 687",
+            "scratch/parse3/probe4.py", "scratch/parse3/p29708.log (POE2T29708)"]
+  test_in_game: "A Chaos skill's damage against a boss with Chaos Resistance rises while it stands in your Presence."
+  status: proposed

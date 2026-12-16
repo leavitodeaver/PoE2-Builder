@@ -175,3 +175,34 @@ def tailwind_combo_gains(texts: list[str], spends_of) -> list[tuple[float, str]]
         out.append((rate, f"{rate:.3f}/s from expending Combo ({combo:.2f} Combo/s: "
                           + ("; ".join(parts) or "no Combo skill in the build") + f"; {gain} a {every} Combo)"))
     return out
+
+
+# "Chaos Resistance of Enemies in your Presence is 0": 1.0 stat enemies_in_presence_have_no_chaos_resistance on
+# UniqueLoreweaveOriginalSin2 / UniqueEnemiesInPresenceHaveNoChaosResistance1 (Original Sin; items10.UNIQUE_TEXT_10 adds
+# the line) (checked: the 1.0 overlay sweep's sources for the line, scratch/manager/r10/gaps10/sweep-overlay-27404403;
+# poe2db not checked: second source UNVERIFIED). PoB 0.5 drops it (probe POE2T29708, parseLines: the PLAYER's ChaosResist
+# OVERRIDE 0 with " of Enemies in your Presence " left over, unsupported; no "enemies in your presence have N% chaos
+# resistance" form reads it either). The model: while the boss stands in the build's Presence (conditions.boss_in_presence:
+# its distance against PoB's PresenceRadius), the enemy's ChaosResist OVERRIDE 0, which PoB's calcResistForType reads
+# for hits and damage over time (CalcOffence 687, enemyDB:Override). Outside it: 0, with a note. MEDIUM: "is 0" taken as
+# PoB's Override (a Curse or Exposure lowering the boss's Chaos Resistance under 0 is then lost too, as the line says;
+# the game's ordering UNVERIFIED).
+CHAOS_RES_ZERO = re.compile(r"^Chaos Resistance of Enemies in your Presence is 0$", re.I)
+CHAOS_RES_ZERO_TAG = "PresenceChaosResZero"
+
+
+def chaos_res_zero_model(texts: list[str], presence: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for CHAOS_RES_ZERO; `presence`: conditions.boss_in_presence(build, None)."""
+    if not any(CHAOS_RES_ZERO.match(t.strip()) for t in texts):
+        return [], []
+    label = "Chaos Resistance of Enemies in your Presence is 0*"
+    how = presence.get("_boss_presence_how", "")
+    if not presence.get("_boss_in_presence"):
+        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM",
+                     "basis": f"the boss isn't in your Presence ({how}): 0",
+                     "play": "stand within your Presence radius of the boss to strip its Chaos Resistance"}]
+    return [raw_mod("ChaosResist", "OVERRIDE", 0, tag=CHAOS_RES_ZERO_TAG, enemy=True)], [{
+        "label": label, "value": "boss Chaos Resistance 0", "confidence": "MEDIUM",
+        "basis": (f"{how}: the boss's Chaos Resistance set to 0 (PoB's enemy ChaosResist Override, read for hits and "
+                  "damage over time); PoB doesn't read the line (0 before)"),
+        "play": "without it the boss's own Chaos Resistance; with it 0 while it stands in your Presence"}]

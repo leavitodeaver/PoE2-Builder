@@ -167,3 +167,30 @@ def test_bleed_refresh_counts_only_the_hands_the_main_skill_hits_with():
     half, _ = parse3_lines.bleed_refresh_model([("item:Weapon 1", line)], {"Weapon 1", "Weapon 2"}, both, "Eviscerate",
                                                True, 600.0)
     assert 0 < half[0]["value"] < alone[0]["value"]
+
+
+@pytest.mark.parametrize("element", ["Cold", "Fire", "Lightning"])
+def test_plain_weapon_penetration_becomes_the_attacks_with_this_weapon_form(element):
+    """POE2T29708 / 29709: PoB leaves "Hits" over and drops the line; the Attacks form reads whole ({Hand}Attack):
+    Rain of Arrows with a Fire bow 118.5 -> 118.5 raw, 154.7 with the stand-in."""
+    for value in ("20", "(15-25)"):
+        found = ledger.translate(f"Hits with this Weapon Penetrate {value}% {element} Resistance")
+        assert found is not None and found[0].id == f"parse3-local-weapon-pen-{element.lower()}"
+        assert found[1] == [f"Attacks with this Weapon Penetrate {value}% {element} Resistance"]
+    frozen = ledger.translate("Hits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies")
+    assert frozen[0].id == "parse1-local-cold-pen-vs-frozen"
+
+
+def test_original_sin_zeroes_the_bosss_chaos_resistance_only_in_your_presence():
+    """POE2T29709: Essence Drain 341.1 -> 454.8 with the boss at 1 m (Presence 4 m), +0 at 5 m and 90 m."""
+    from builder.search import parse3_lines
+
+    line = "Chaos Resistance of Enemies in your Presence is 0"
+    mods, notes = parse3_lines.chaos_res_zero_model([line], {"_boss_in_presence": True, "_boss_presence_how": "at 1 m"})
+    assert mods and mods[0]["name"] == "ChaosResist" and mods[0]["type"] == "OVERRIDE" and mods[0]["value"] == 0
+    assert mods[0]["enemy"] is True and mods[0]["tag"] == parse3_lines.CHAOS_RES_ZERO_TAG
+    out, why = parse3_lines.chaos_res_zero_model([line], {"_boss_in_presence": False, "_boss_presence_how": "at 5 m"})
+    assert out == [] and why[0]["value"] == "+0" and "5 m" in why[0]["basis"]
+    assert parse3_lines.chaos_res_zero_model(["Chaos Resistance is zero"], {"_boss_in_presence": True}) == ([], [])
+    entry = ledger.model_entry(line)
+    assert entry is not None and entry.id == "parse3-model-presence-chaos-res-zero"
