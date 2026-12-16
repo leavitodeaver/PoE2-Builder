@@ -44,21 +44,24 @@ PRICE_NOTE = "priced as the plain unique (its optional line isn't priced apart: 
 
 
 # name -> ((version, ((text in a line, its replacement), ...)), ...): each a copy with every swap made in every line
-# (AUDIT98 A67-362) The Cold copy's "Grants Skill: ... Storm Caster" is DROPPED: the 1.0 overlay has two gems named
-# "Storm Caster" (SkillGemByrnabasTornadoCold / ...Lightning, Data/Gems.lua 22264 / 22291) and PoB's item-grant lookup
-# (ModParser gemIdLookup, filled in sorted gem-id order) always lands on the Lightning one, so no item text reaches the
-# Cold tornado. Kept, the Cold copy would score a Lightning tornado with the build's Lightning modifiers (an OVERCOUNT
-# for a Lightning build); dropped, its Cold tornado is uncounted (an UNDERCOUNT, named in the copy's label): the
-# cautious side. FOR MECH / the bridge: a way to grant ByrnabasTornadoCold by id would close it.
-STORM_CASTER_COLD_GAP = "its Cold Storm Caster tornado NOT counted (PoB resolves the grant to the Lightning one: a GAP)"
+# (AUDIT98 A67-362; ITEMS20) The 1.0 overlay has two gems named "Storm Caster" (SkillGemByrnabasTornadoCold /
+# ...Lightning, Data/Gems.lua 22264 / 22291) and PoB's item-grant lookup (ModParser gemIdLookup, filled in sorted gem-id
+# order) always lands on the Lightning one, so the plain text can't reach the Cold tornado. ITEMS19 dropped the grant
+# from the Cold copy (an UNDERCOUNT, labelled). ITEMS20: the Cold copy's grant line carries
+# "{tags:LedgerSkill_ByrnabasTornadoColdPlayer}", which the bridge's installLedgerSkill (COV30 / ITEMS7, the Unleash fix)
+# reads after PoB's parse: the item grants the Cold gem's tornado (its additional effect ByrnabasColdPlayer comes with
+# the gem), by id, at the line's level. The model reading it (models.storm_caster_model) goes by the name "Storm
+# Caster", the same on both gems (Data/Skills/other.lua 27887 / 28021).
+STORM_CASTER_COLD_ID = "ByrnabasTornadoColdPlayer"
+STORM_CASTER_COLD_TAG = "{tags:LedgerSkill_" + STORM_CASTER_COLD_ID + "}"
 # name -> ((version, ((text in a line, its replacement or None to drop the line), ...)), ...): each a copy with every
 # swap made in every line holding it (a dropping swap is optional: a text without the line is fine)
 LINE_SWAPS_10: dict[str, tuple[tuple[str, tuple[tuple[str, str | None], ...]], ...]] = {
     "Byrnabas": (
-        (f"Cold variant: Cold Resistance, Cannot be Chilled; {STORM_CASTER_COLD_GAP}", (
+        ("Cold variant: Cold Resistance, Cannot be Chilled, the Cold Storm Caster", (
             ("% to Lightning Resistance", "% to Cold Resistance"),
             ("Cannot be Shocked", "Cannot be Chilled"),
-            ("Storm Caster", None))),
+            ("Grants Skill:", STORM_CASTER_COLD_TAG + "Grants Skill:"))),
     ),
 }
 

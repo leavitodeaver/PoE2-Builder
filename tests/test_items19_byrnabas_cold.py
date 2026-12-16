@@ -40,8 +40,11 @@ def test_the_cold_copy_swaps_both_lines_under_1_0_only(monkeypatch):
     # every other line as it was (the Storm limit line is the same on both)
     assert [l for l in lines if "Cold" not in l and "Chilled" not in l] == \
         [l for l in RAW.splitlines() if "Lightning Resistance" not in l and "Shocked" not in l and "Storm Caster" not in l]
-    # (AUDIT98 A67-362) PoB resolves "Storm Caster" to the Lightning tornado: the Cold copy drops the grant, says so
-    assert not any("Storm Caster" in l for l in lines) and "NOT counted" in copies[0]["version"]
+    # (AUDIT98 A67-362; ITEMS20) PoB resolves the name "Storm Caster" to the Lightning tornado: the Cold copy's grant
+    # names the Cold tornado by id through the bridge's LedgerSkill tag (installLedgerSkill)
+    grant = [l for l in lines if "Storm Caster" in l]
+    assert grant == ["{tags:LedgerSkill_ByrnabasTornadoColdPlayer}Grants Skill: Level (1-20) Storm Caster"]
+    assert "NOT counted" not in copies[0]["version"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert line_variant_copies(NAME, RAW) == []
 
@@ -69,7 +72,7 @@ def test_the_search_offers_the_plain_belt_and_the_cold_copy_at_its_price(monkeyp
 
 
 def test_pob_has_two_storm_casters_and_its_lookup_takes_the_lightning_one():
-    """(AUDIT98 A67-362) why the Cold copy drops the grant: both 1.0 gems are named Storm Caster; PoB's name lookup is
+    """(AUDIT98 A67-362) why the Cold copy needs its grant by id: both 1.0 gems are named Storm Caster; PoB's name lookup is
     filled in sorted gem-id order, so ...Lightning (after ...Cold) wins."""
     gems = Path(__file__).resolve().parent.parent / "data" / "pob-data-1_0" / "game-27404403" / "Data" / "Gems.lua"
     if not gems.exists():
@@ -80,3 +83,20 @@ def test_pob_has_two_storm_casters_and_its_lookup_takes_the_lightning_one():
         at = text.index(f'["{gem_id}"]')
         assert 'name = "Storm Caster"' in text[at:at + 200]
     assert sorted(ids)[-1].endswith("Lightning")
+
+
+def test_the_cold_tag_names_a_skill_the_overlay_has_and_the_bridge_reads():
+    """(ITEMS20) the tag's id is the Cold gem's granted effect; the bridge's hook reads 'LedgerSkill_<word chars>'."""
+    import re
+    root = Path(__file__).resolve().parent.parent
+    other = root / "data" / "pob-data-1_0" / "game-27404403" / "Data" / "Skills" / "other.lua"
+    gems = root / "data" / "pob-data-1_0" / "game-27404403" / "Data" / "Gems.lua"
+    if not other.exists() or not gems.exists():
+        pytest.skip("1.0 overlay not extracted")
+    sid = unique_line_variants.STORM_CASTER_COLD_ID
+    assert f'skills["{sid}"]' in other.read_text(encoding="utf-8")
+    text = gems.read_text(encoding="utf-8")
+    at = text.index('["Metadata/Items/Gems/SkillGemByrnabasTornadoCold"]')
+    assert f'grantedEffectId = "{sid}"' in text[at:at + 400]
+    bridge = (root / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert 'tag:match("^LedgerSkill_(%w+)$")' in bridge and re.fullmatch(r"\w+", sid)
