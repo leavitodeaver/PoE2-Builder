@@ -164,7 +164,7 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
     # Unique texts (PoB's export): which skills each unique grants
     unique_grants: dict[str, list[str]] = {}
     if pob is not None and (pob / "uniques.json").exists():
-        for u in json.loads((pob / "uniques.json").read_text(encoding="utf-8"))["uniques"]:
+        for u in unique_texts(pob):
             if plain(u["name"]) not in live_uniques:
                 continue
             for skill in re.findall(r"Grants Skill: (?:Level \S+ )?([^\n{]+)", u.get("raw", "")):
@@ -285,6 +285,21 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
     if pob is not None:
         result["crosscheck"] = crosscheck(result, pob, nodes, tree_ids if tree_path else None, options)
     return result
+
+
+def unique_texts(pob: Path) -> list[dict]:
+    """(FIXUP5, the manager 16 Dec 16:34; a LABEL gap) The unique texts the engine itself reads: GameData(pob).uniques
+    (PoB's export with the 1.0 lines builder.data applies under the 1.0 rules, plus the tool's own uniques), so a 1.0
+    "Grants Skill:" line PoB's text lacks counts (Icetomb's Arctic Tomb, Obern's Bastion's Bastion of Light: their
+    unique mods UniqueArcticTombSkill1 / UniqueGrantsBastionOfLight1 are in ModGrantedSkills and both uniques in
+    UniqueStashLayout, but PoB's dump has no grant line, so both read "dead in files"). PoB's raw export when GameData
+    can't read the folder."""
+    try:
+        from builder.data import GameData
+
+        return [{"name": u["name"], "raw": u.get("raw") or ""} for u in GameData(pob).uniques]
+    except Exception:  # (a dump GameData can't read: the export as it is, the old reading)
+        return json.loads((pob / "uniques.json").read_text(encoding="utf-8"))["uniques"]
 
 
 def dead_text(gem: dict, effects: list[dict], granted: list[dict]) -> dict[str, str]:

@@ -52,3 +52,26 @@ def test_the_search_never_offers_them(monkeypatch):
     gone = data10.stub_gems_not_live(stubs)
     for name in THREE:
         assert name in gone
+
+
+def test_unique_texts_read_the_engines_1_0_lines_else_the_raw_export(tmp_path, monkeypatch):
+    """(FIXUP5) liveness reads unique grants from GameData's uniques (the 1.0 lines builder.data applies: Icetomb's
+    "Grants Skill: Level (1-20) Arctic Tomb"), and from PoB's raw export when GameData can't read the folder."""
+    import builder.data as data_mod
+
+    (tmp_path / "uniques.json").write_text(json.dumps({"uniques": [{"name": "Icetomb", "raw": "Icetomb\nMail Vestments"}]}),
+                                           encoding="utf-8")
+
+    class Engine:
+        def __init__(self, folder):
+            self.uniques = [{"name": "Icetomb", "raw": "Icetomb\nGrants Skill: Level (1-20) Arctic Tomb", "base": "x"}]
+
+    monkeypatch.setattr(data_mod, "GameData", Engine)
+    assert liveness.unique_texts(tmp_path) == [{"name": "Icetomb", "raw": "Icetomb\nGrants Skill: Level (1-20) Arctic Tomb"}]
+
+    class Broken:
+        def __init__(self, folder):
+            raise FileNotFoundError(folder)
+
+    monkeypatch.setattr(data_mod, "GameData", Broken)
+    assert liveness.unique_texts(tmp_path)[0]["raw"] == "Icetomb\nMail Vestments"
