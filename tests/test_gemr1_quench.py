@@ -477,3 +477,11 @@ def test_font_of_anger_reaches_minions_in_its_font(monkeypatch):
     mods, notes = r10_gemr1.font_of_anger_for(build, [totem], lambda: {})
     assert mods == [] and "no minion" in notes[0]["value"]
     assert r10_gemr1.font_of_anger_for(build, [zombie], lambda: table, {r10_gemr1.FONT_OF_ANGER_ENTRY}) == ([], [])
+
+
+def test_galvanising_reader_knows_the_1_0_names():
+    # (R10 GEMR3) the preview reader keyed on "Galvanising Blades" only: 1.0's I (3%) and II (4%) now read too
+    from builder.preview import supports
+    assert supports.GALVANISING_10["Galvanising Blades I"] == 3.0
+    assert supports.GALVANISING_10["Galvanising Blades II"] == 4.0
+    assert supports.GALVANISING_10[supports.GALVANISING] == supports.GALVANISING_MORE
