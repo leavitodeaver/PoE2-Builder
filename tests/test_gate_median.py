@@ -97,6 +97,9 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
                                                call=lambda name, **kw: calls.append(name),
                                                refresh=lambda: calls.append("refresh"))
             self.conditions = types.SimpleNamespace(active={"EnemyFrozen"})
+            # (SEEDFIX1 8fe1c4eb9: the reference's items get the ledger's item corrections from the Context's unique
+            # gaps; the real Search has ctx, inner.Search.__init__)
+            self.ctx = types.SimpleNamespace(unique_gaps={"Some Unique": {"a line"}})
             # (SEARCH28: the Infused factor read again in the finished state, as finalize_task does)
             self.gems = types.SimpleNamespace(refresh_infused=lambda: calls.append("infused") and False)
 
@@ -146,6 +149,10 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
     monkeypatch.setattr(gate4, "Context", lambda payload: None)
     monkeypatch.setattr(gate4, "credit_extra_points", lambda search, request: 0)  # (SEARCH46: its own tests)
     monkeypatch.setattr(gate4, "tick_reference_main", lambda build: calls.append("tick main") or True)  # (SEARCH58)
+    from builder.search import pasted_items  # (SEEDFIX1: right after loadXml, with the Context's unique gaps)
+    monkeypatch.setattr(pasted_items, "correct_loaded",
+                        lambda call, gaps: calls.append("item corrections" if gaps == {"Some Unique": {"a line"}}
+                                                        else "item corrections WITHOUT the gaps") or [])
     request = types.SimpleNamespace(main_skill="Explosive Spear", boss=None)
     fair = gate4.fair_reference(None, "<xml/>", request)
     floor_stats = fair.pop("floor_stats")
@@ -157,7 +164,7 @@ def test_gate4_fair_scores_the_reference_with_the_searchs_own_steps_and_a_reset_
     assert fair.pop("uptime_drift")["flagged"] is False  # (SEARCH55: inner.uptime_drift; a stand-in with no snapshot)
     assert fair == {"dps": 621.0, "short": ["Spirit"], "conditions": ["EnemyFrozen"]}
     assert set(floor_stats) == set(gate4.FLOOR_STATS)
-    assert calls == ["loadXml", "corrections", "tick main", "resetConfig", "refresh", "adopt", "gem counts", "settle", "settle", "full dps", "press", "settle", "settle", "settle", "conditions", "play",
+    assert calls == ["loadXml", "item corrections", "corrections", "tick main", "resetConfig", "refresh", "adopt", "gem counts", "settle", "settle", "full dps", "press", "settle", "settle", "settle", "conditions", "play",
                      "resolve", "press", "life", "uptimes", "choices", "infused", "stats"]
 
 
