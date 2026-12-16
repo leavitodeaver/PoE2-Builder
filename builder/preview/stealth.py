@@ -633,7 +633,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         # (MECHR1: the player's own Ambushing use (no Shades) over a plain use, the Ambushes and Stealth entries a
         # second, for mechr1's Corrupted Blood / Surprise / Tailwind reads)
         own_each = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)[1]
-        build.ambush_hit = {"rate": 1 / cycle, "each": own_each, "entries": unbroken_total,
+        # (MECHR2, AUDIT97 404p: "more", the average Ambush more this model installs, so a reader of PoB's TotalDPS
+        # can take it back out: mechr1.ambush_corrupted_blood)
+        build.ambush_hit = {"rate": 1 / cycle, "each": own_each, "more": max(more, 0.0), "entries": unbroken_total,
                             "tailwind": tree.get("tailwind", 0), "how": f"{sources}: an Ambush every {cycle:.2f} s"}
     except AttributeError:  # (a stand-in build without attributes)
         pass

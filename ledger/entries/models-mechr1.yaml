@@ -165,7 +165,17 @@
     second = N% x PoB's damage a use (TotalDPS / Speed) x the player's Ambush multiplier (stealth.ambush_more without
     Shades) x the Ambushes a second of stealth.ambush_model's cycle; its gain is the pool's marginal beside the build's
     other Corrupted Blood (models.corrupted_blood_extra, as bloodbarrier_10). Not counted: the Shades' repeats
-    (UNVERIFIED whether they inflict it). poe2db not yet checked (UNVERIFIED second source).
+    (UNVERIFIED whether they inflict it). poe2db (16 Dec, MECHR1's fetch of the current pages) agrees and lists more
+    carriers of the same wording, read by the same pattern: the "of Blood" dagger suffix, the AssassinCoin Malice suffix,
+    Viper's Pledge, the Ritual / Bloodletting Dagger bases.
+    (MECHR2, the manager's A67-332: parse-3's copy removed in 20576320c, its two improvements adopted) the split pair is
+    joined only within one source (mechr1.joined_entries, as parse-3's e83ca2a43); a "with this Weapon" line counts for
+    its hand's hits only (mechr1.hand_weight, as parse-3's hand_weights: 1 that hand alone or both at once, 0.5 hands
+    alternating, 0 a hand the main doesn't hit with; two daggers each their own half, summed). (AUDIT97 404p) PoB's
+    TotalDPS holds the Ambush more stealth.ambush_model installed the last pass (build.ambush_hit "more"): a plain use is
+    TotalDPS / Speed / (1 + more), before it was taken with that more inside (an OVERCOUNT by x(1 + more)).
+    Tests: test_mechr1 test_ambush_blood_by_hand_and_split_per_source, ..._takes_out_the_installed_ambush_more,
+    test_ambush_corrupted_blood_line_is_read_once (one ledger entry matches the line; parse4_lines has no reader).
   sources: ["builder/search/mechr1.py (ambush_corrupted_blood)", "builder/preview/stealth.py (ambush_model: build.ambush_hit)", "builder/search/assumptions.py (after the Lunaris read)"]
   status: proposed
 

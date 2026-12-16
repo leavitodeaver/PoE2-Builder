@@ -312,46 +312,102 @@ AMBUSH_CORRUPTING = re.compile(r"^Ambushing Hits(?: with this Weapon)? are Corru
 AMBUSH_BLOOD_ENTRY = "model-mechr1-ambush-corrupted-blood"
 
 
-def joined_lines(texts: list[str]) -> list[str]:
-    """`texts` with an item line split after "... Corrupted Blood on" joined to its next line ("Hit equal to ...")."""
-    out: list[str] = []
-    for t in (str(x).strip() for x in texts or ()):
-        if out and out[-1].lower().endswith("corrupted blood on") and t.lower().startswith("hit equal to"):
-            out[-1] = f"{out[-1]} {t}"
+# (MECHR2, the manager's A67-332: parse-3's two improvements adopted; parse-3 removed its copy, 20576320c)
+# - The two-line join is made per SOURCE (as parse-3's parse4_lines.joined_entries, e83ca2a43): the dagger's "...
+#   Corrupted Blood on" / "Hit equal to N% ..." pair is joined only when both lines come from the same item.
+# - A "with this Weapon" line counts for the hits of ITS hand only (parse-3's hand_weights): 1 where the main skill hits
+#   with that weapon alone or with both at once (PoB's DualWieldDoubleHits), 0.5 where the two hands alternate (each its
+#   own line: two such daggers give 0.5 x each, summed), 0 where the main skill doesn't hit with it (PoB reads no
+#   MainHand / OffHandHitChance for that hand). Global lines (the mastery, the tree, the Conquerors' suffix) count 1.
+# - PoB's TotalDPS already holds the Ambush DPS MORE the last pass installed (stealth.ambush_model's "1% more Damage" x
+#   its average more, Assumptions.apply: each pass reads PoB under the last pass's mods; AUDIT97 404p): a plain use is
+#   TotalDPS / Speed / (1 + that more), the Ambushing use that x the player's own Ambush multiplier (a round behind).
+HAND_FIELDS = ["MainHandHitChance", "OffHandHitChance", "DualWieldDoubleHits"]
+HAND_OF = {"Weapon 1": "MainHandHitChance", "Weapon 2": "OffHandHitChance"}
+WEAPON_LOCAL = re.compile(r"\bwith this weapon\b", re.I)
+
+
+def joined_entries(entries: list[dict]) -> list[dict]:
+    """sourceLines entries ({'text', 'source'}) with a split "... Corrupted Blood on" / "Hit equal to ..." pair from the
+    same source joined."""
+    out: list[dict] = []
+    for e in entries or ():
+        t = str(e.get("text") or "").strip()
+        if (out and out[-1]["text"].lower().endswith("corrupted blood on") and t.lower().startswith("hit equal to")
+                and out[-1].get("source") == e.get("source")):
+            out[-1] = {**out[-1], "text": f"{out[-1]['text']} {t}"}
         else:
-            out.append(t)
+            out.append({**e, "text": t})
     return out
 
 
-def ambush_blood_pct(texts: list[str]) -> float:
-    """The build's summed "Ambushing Hits inflict Corrupted Blood equal to N% of Damage" (Corrupting: 100)."""
-    total = 0.0
-    for t in joined_lines(texts):
+def joined_lines(texts: list[str]) -> list[str]:
+    """`texts` with an item line split after "... Corrupted Blood on" joined to its next line ("Hit equal to ...")."""
+    return [e["text"] for e in joined_entries([{"text": t, "source": None} for t in texts or ()])]
+
+
+def hand_weight(source: str | None, hands: dict | None) -> float:
+    """A "with this Weapon" line's weight by the hand the main skill hits with (see above); 1 with no hand read."""
+    slot = str(source or "")[5:] if str(source or "").startswith("item:") else ""
+    if hands is None or slot not in HAND_OF:
+        return 1.0
+    used = [s for s in HAND_OF if hands.get(HAND_OF[s]) is not None]
+    if slot not in used:
+        return 0.0
+    return 1.0 if len(used) < 2 or hands.get("DualWieldDoubleHits") is True else 0.5
+
+
+def ambush_blood_parts(entries: list[dict], hands: dict | None = None) -> tuple[float, list[str]]:
+    """(the summed N% weighted by hand, a part per line) of "Ambushing Hits (with this Weapon) inflict Corrupted Blood
+    equal to N% of Damage" (Corrupting: 100) over sourceLines entries."""
+    total, parts = 0.0, []
+    for e in joined_entries(entries):
+        t = e["text"]
         if m := AMBUSH_BLOOD.match(t):
-            total += float(m.group(1))
+            n = float(m.group(1))
         elif AMBUSH_CORRUPTING.match(t):
-            total += 100.0
-    return total
+            n = 100.0
+        else:
+            continue
+        w = hand_weight(e.get("source"), hands) if WEAPON_LOCAL.search(t) else 1.0
+        total += n * w
+        parts.append(f"{n:g}%" + (f" (this weapon, {e.get('source')}: x{w:g} by its hand)" if WEAPON_LOCAL.search(t)
+                                  else ""))
+    return total, parts
+
+
+def ambush_blood_pct(texts: list[str]) -> float:
+    """The build's summed "Ambushing Hits inflict Corrupted Blood equal to N% of Damage" (Corrupting: 100), unweighted."""
+    return ambush_blood_parts([{"text": t, "source": None} for t in texts or ()])[0]
 
 
 def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name: str | None,
-                           other_inflict: float = 0.0) -> tuple[list[dict], list[dict]]:
+                           other_inflict: float = 0.0, entries: list[dict] | None = None,
+                           hands: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(MECHR1) Corrupted Blood from the main skill's Ambushing Hits (see above) as added DPS over the boss's pool.
-    `hit`: stealth.ambush_model's build.ambush_hit ({'rate', 'each', 'how'}); `stats`: FullDPS, TotalDPS, Speed, Life
-    and the boss; `other_inflict`: the build's other Corrupted Blood a second (one pool)."""
+    `hit`: stealth.ambush_model's build.ambush_hit ({'rate', 'each', 'more', 'how'}); `stats`: FullDPS, TotalDPS, Speed,
+    Life and the boss; `other_inflict`: the build's other Corrupted Blood a second (one pool); (MECHR2) `entries` the
+    sourceLines entries (for the hand of a "with this Weapon" line; else `texts`), `hands` PoB's HAND_FIELDS."""
     from builder.search import bosses, models
     from builder.search import conditions as conditions_mod
 
-    pct = ambush_blood_pct(texts)
-    if not rules10.on() or pct <= 0 or not name:
+    pct, pct_parts = ambush_blood_parts(entries if entries is not None else
+                                        [{"text": t, "source": None} for t in texts or ()], hands)
+    if not rules10.on() or not pct_parts or not name:
         return [], []
     rate = float((hit or {}).get("rate") or 0.0)
     speed = models.number(stats.get("Speed"))
+    if pct <= 0:
+        return [], [{"label": f"{name}: Corrupted Blood on Ambushing Hits*", "value": 0, "confidence": "MEDIUM",
+                     "entry": AMBUSH_BLOOD_ENTRY, "basis": f"{' + '.join(pct_parts)}: {name} doesn't hit with that "
+                                                           "weapon (PoB reads no hit chance for its hand): 0",
+                     "play": "Ambush with an Attack that hits with the weapon that carries the line."}]
     if rate <= 0 or speed <= 0:
         return [], [{"label": f"{name}: Corrupted Blood on Ambushing Hits*", "value": 0, "confidence": "MEDIUM",
                      "entry": AMBUSH_BLOOD_ENTRY, "basis": f"{pct:g}% of an Ambushing Hit's damage, but the build has "
                                                            "no Stealth source to Ambush from: 0"}]
-    per_use = models.number(stats.get("TotalDPS")) / speed
+    installed = max(float(hit.get("more") or 0.0), 0.0)
+    per_use = models.number(stats.get("TotalDPS")) / speed / (1 + installed)
     each = float(hit.get("each") or 1.0)
     ambushes = min(rate, speed)
     inflict = pct / 100 * per_use * each * ambushes
@@ -367,8 +423,9 @@ def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name
     return ([models.added_input("AmbushCorruptedBlood", added)] if added > 0 else []), [{
         "label": f"{name}: Corrupted Blood on Ambushing Hits (1.0)*", "value": f"+{added:,.0f} DPS",
         "confidence": "MEDIUM", "entry": AMBUSH_BLOOD_ENTRY, "cb_inflict": inflict,
-        "basis": (f"{pct:g}% of an Ambushing use's damage ({per_use:,.0f} a use x {each:.2f}, the Ambush's Darkness / "
-                  f"Ambushing damage, Shades' repeats not counted) at {ambushes:.3f} Ambushes a second ({hit.get('how')}): "
+        "basis": (f"{' + '.join(pct_parts)} = {pct:g}% of an Ambushing use's damage ({per_use:,.0f} a plain use, PoB's "
+                  f"TotalDPS / Speed without the installed Ambush more x{1 + installed:.3f}, x {each:.2f}, the Ambush's "
+                  f"Darkness / Ambushing damage, Shades' repeats not counted) at {ambushes:.3f} Ambushes a second ({hit.get('how')}): "
                   f"{inflict:,.0f} Corrupted Blood a second"
                   + (f" beside the build's other {other_inflict:,.0f} in one pool" if other_inflict > 0 else "")
                   + f"; {how}"),

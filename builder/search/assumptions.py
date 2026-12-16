@@ -14077,10 +14077,11 @@ class Assumptions:
             mr1_texts = [e["text"] for e in source_lines]
             if mechr1.ambush_blood_pct(mr1_texts) > 0 or any(mechr1.SURPRISE_ON_BREAK.match(t.strip()) for t in mr1_texts):
                 mr1_stats = {**stats, **build.call("stats", fields=["TotalDPS", "Speed", "AverageHit", "CritChance",
-                                                                   "CritMultiplier"])}
+                                                                   "CritMultiplier", *mechr1.HAND_FIELDS])}
                 mr1_mods, mr1_notes = mechr1.ambush_corrupted_blood(
                     mr1_texts, mr1_stats, mr1_hit, main.name,
-                    sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + hand_notes))
+                    sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + hand_notes),
+                    entries=source_lines, hands={k: mr1_stats.get(k) for k in mechr1.HAND_FIELDS})  # (MECHR2 A67-332)
                 mr1s_mods, mr1s_notes = mechr1.surprise_on_break(mr1_texts, mr1_stats, mr1_hit, main.name)
                 ambush_mods, ambush_notes = ambush_mods + mr1_mods + mr1s_mods, ambush_notes + mr1_notes + mr1s_notes
             mr1_tail = float(mr1_hit.get("tailwind") or 0) * float(mr1_hit.get("entries") or 0)

@@ -450,3 +450,77 @@ def test_both_stance_use_gets_both_payoffs(monkeypatch):
              {"label": "Blood Waves", "TotalDPS": 30.0, "Speed": 1.0}, {"label": "Sand Disks", "TotalDPS": 20.0, "Speed": 1.0}]
     pm, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets, {"plain": 0.0, "both": 1.0})
     assert abs(pm[0]["value"] - (-10.0)) < 1e-6  # 90 vs 100
+
+
+def test_ambush_blood_by_hand_and_split_per_source(monkeypatch):
+    """(MECHR2, A67-332) parse-3's hand weighting and two-line join, adopted."""
+    from builder.search import mechr1
+    head, tail = "Ambushing Hits with this Weapon inflict Corrupted Blood on", "Hit equal to 30% of Damage dealt"
+    dagger = [{"text": head, "source": "item:Weapon 1"}, {"text": tail, "source": "item:Weapon 1"}]
+    glob = [{"text": "Ambushing Hits inflict Corrupted Blood equal to 20% of Damage", "source": "tree:1"}]
+    # main hand only: 30 + 20; alternating hands: 15 + 20; hits with the off hand only: 0 + 20
+    assert mechr1.ambush_blood_parts(dagger + glob, {"MainHandHitChance": 100.0})[0] == 50.0
+    both = {"MainHandHitChance": 100.0, "OffHandHitChance": 100.0, "DualWieldDoubleHits": False}
+    assert mechr1.ambush_blood_parts(dagger + glob, both)[0] == 35.0
+    assert mechr1.ambush_blood_parts(dagger + glob, {**both, "DualWieldDoubleHits": True})[0] == 50.0
+    assert mechr1.ambush_blood_parts(dagger + glob, {"OffHandHitChance": 100.0})[0] == 20.0
+    # two such daggers, alternating: each its own hand's half (summed, not one line's max)
+    off = [{"text": head, "source": "item:Weapon 2"}, {"text": tail, "source": "item:Weapon 2"}]
+    assert mechr1.ambush_blood_parts(dagger + off, both)[0] == 30.0
+    # the split pair is joined only within one source
+    mixed = [{"text": head, "source": "item:Weapon 1"}, {"text": tail, "source": "item:Weapon 2"}]
+    assert mechr1.ambush_blood_parts(mixed)[0] == 0.0
+    # off hand only: a note, no mod
+    from builder import rules10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    mods, notes = mechr1.ambush_corrupted_blood([], {"TotalDPS": 1.0, "Speed": 1.0}, {"rate": 1.0}, "Twister",
+                                                entries=dagger, hands={"OffHandHitChance": 100.0})
+    assert mods == [] and notes[0]["value"] == 0 and "doesn't hit with that weapon" in notes[0]["basis"]
+
+
+def test_ambush_blood_takes_out_the_installed_ambush_more(monkeypatch):
+    """(MECHR2, AUDIT97 404p) PoB's TotalDPS holds the Ambush more the last pass installed: taken back out."""
+    from builder import rules10
+    from builder.search import bosses, mechr1
+    from builder.search import conditions as conditions_mod
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    monkeypatch.setattr(conditions_mod, "boss_pool", lambda name, reading=None: 1_000_000.0)
+    monkeypatch.setattr(bosses, "life_share_of_pool", lambda name=None: 1.0)
+    stats = {"TotalDPS": 10_000.0, "Speed": 2.0, "FullDPS": 10_000.0, "Life": 1000}
+    line = ["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"]
+    _, notes = mechr1.ambush_corrupted_blood(line, stats, {"rate": 0.25, "each": 1.6, "more": 0.25, "how": "t"}, "T")
+    assert abs(notes[0]["cb_inflict"] - 0.30 * 5000 / 1.25 * 1.6 * 0.25) < 1e-9
+
+
+def test_ambush_corrupted_blood_line_is_read_once():
+    """(MECHR2, A67-332) once parse-3 and mech-r1 merge, ONE reader of the line: one ledger entry matches it, the dagger's
+    split pair counts once, and parse-3's removed reader (20576320c) isn't back."""
+    import importlib
+    import inspect
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    from builder.preview import stealth
+    from builder.search import mechr1
+    lines = ["Ambushing Hits with this Weapon inflict Corrupted Blood on Hit equal to 30% of Damage dealt",
+             "Ambushing Hits inflict Corrupted Blood equal to 30% of Damage", "Ambushing Hits are Corrupting"]
+    root = Path(__file__).resolve().parents[1] / "ledger" / "entries"
+    for text in lines:
+        hits = []
+        for f in sorted(root.glob("*.yaml")):
+            for e in yaml.safe_load(f.read_text(encoding="utf-8")) or []:
+                pat = isinstance(e, dict) and e.get("match")
+                # (gem_stat entries match a gem's stats, not item / tree lines)
+                if pat and pat != "^$" and e.get("kind") != "gem_stat" and re.search(pat, text, re.I):
+                    hits.append(e["id"])
+        assert hits == [mechr1.AMBUSH_BLOOD_ENTRY], (text, hits)
+    split = ["Ambushing Hits with this Weapon inflict Corrupted Blood on", "Hit equal to 30% of Damage dealt"]
+    assert mechr1.ambush_blood_pct(split) == 30.0
+    try:
+        p4 = importlib.import_module("builder.search.parse4_lines")
+    except ImportError:
+        p4 = None
+    assert p4 is None or not any(hasattr(p4, n) for n in ("AMBUSH_CB", "ambush_cb_model", "has_cb"))
+    assert "ambush_cb_model" not in inspect.getsource(stealth)
