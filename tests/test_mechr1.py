@@ -1237,6 +1237,20 @@ def test_is_strike_reads_the_gem_tag_when_the_types_miss_it():
     assert not mechr1.is_strike(ctx, "Sweep", ["Attack", "Slam"])
 
 
+def test_is_strike_reads_pobs_name_for_the_strike_type_and_granted_strikes():
+    from types import SimpleNamespace
+
+    # (MECHR6) the bridge's types name the game's Strike by PoB's name MeleeSingleTarget (1.0 Global.lua alias 21);
+    # a granted Strike (Maul, from a form) sits in ctx.any_gems, not ctx.gems
+    ctx = SimpleNamespace(gems={}, any_gems={"Maul": {"skillTypes": ["Attack", "Melee", "MeleeSingleTarget"],
+                                                       "tags": ["attack"]},
+                                             "Sweep": {"skillTypes": ["Attack", "Slam"], "tags": ["slam"]}})
+    assert mechr1.is_strike(ctx, "Rapid Assault", ["Attack", "Melee", "MeleeSingleTarget"])
+    assert mechr1.is_strike(ctx, "Maul", [])
+    assert not mechr1.is_strike(ctx, "Sweep", [])
+    assert not mechr1.is_strike(ctx, None, ["Attack"])
+
+
 def test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained():
     import inspect
 

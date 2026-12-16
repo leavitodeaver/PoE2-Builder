@@ -1400,10 +1400,19 @@ def is_strike(ctx, name: str | None, types) -> bool:
     """(MECHR5, real PoB POE2T30131 / 30132) Whether a skill is a Strike: its types, or its gem's "strike" tag. The tool's
     gem data gives Sword Slash (the character's sword attack) no "Strike" type, though the 1.0 skill (overlay other.lua
     MeleeSwordSwordPlayer) has SkillType.Strike and the gem the strike tag (r10_models10.main_boosted_share reads the
-    tag the same way)."""
-    if "Strike" in set(types or ()):
+    tag the same way).
+    (MECHR6) Root cause: the bridge names every skill type by PoB's name, and the 1.0 overlay's Global.lua has the game's
+    Strike as an alias of MeleeSingleTarget (Strike = 21, SkillTypeAlias), so the types say "MeleeSingleTarget" for every
+    Strike, never "Strike": both names count here. The gem is looked up in ctx.gems, then ctx.any_gems (a Strike a form,
+    item or weapon grants isn't in ctx.gems). FIXUP2's context.is_strike (fixup-2 5984a541f) is the same rule; once both
+    are on main this one may call it."""
+    if {"Strike", "MeleeSingleTarget"} & set(types or ()):
         return True
-    tags = ((getattr(ctx, "gems", None) or {}).get(name or "") or {}).get("tags") or []
+    gem = ((getattr(ctx, "gems", None) or {}).get(name or "")
+           or (getattr(ctx, "any_gems", None) or {}).get(name or "") or {})
+    if {"Strike", "MeleeSingleTarget"} & set(gem.get("skillTypes") or ()):
+        return True
+    tags = gem.get("tags") or []
     return "strike" in {str(t).lower() for t in (tags if isinstance(tags, (list, tuple, set)) else list(tags))}
 
 
