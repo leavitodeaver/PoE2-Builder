@@ -1275,6 +1275,16 @@ def _thaumaturgy_rate(kind: str, stats: dict) -> tuple[float, str]:
 # chance to gain ..." is the ENEMY's gain (models.enemy_gains_charge), not yours at your hits. The helpers are COV-A's
 # (cov72-dev 00a6d083): read through getattr, so this tree without them reads as before (the train carries both).
 
+# (MECHR10, for gem-10's per-skill charge readers) the build attribute holding Conditions.evidence's stats, the charge
+# model's full inputs (kills, Mark uses, buildups, consume gains ...): a read-only view, None before the first resolve
+CHARGE_STATS = "charge_stats"
+
+
+def charge_stats(build) -> dict:
+    """(MECHR10) The charge model's last full inputs on `build` (CHARGE_STATS), as a plain dict; {} before any resolve."""
+    got = getattr(build, CHARGE_STATS, None)
+    return dict(got) if got is not None else {}
+
 
 def _charge_rate(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """(charges per second, how) from one line, or None if it isn't a source of that charge (COV74's share: above)."""
@@ -19611,6 +19621,11 @@ class Conditions:
         from types import MappingProxyType
 
         self._share_stats = MappingProxyType(stats)
+        # (MECHR10; GEMR13 via the manager 19:34, an UNDERCOUNT on gem-10: its per-skill Frenzy helper
+        # r10_gemr1.skill_frenzy_gains ran _charge_rate on lighter stats, so a gain line needing the kills, Mark uses or
+        # buildups read 0) the charge model's full inputs, published on the build (CHARGE_STATS; read-only, a round
+        # behind like build.consume_gains): a per-skill reader passes them to _charge_rate as the charge model does
+        setattr(self.build, CHARGE_STATS, self._share_stats)
         stats["_found_so_far"] = (found, uptimes)  # (MECH90: _blinded_maimed_bleeding reads the boxes found before it)
         self.off_values: dict[str, object] = {}  # var -> its box with the effect off, if not False (Withered's base stacks)
         self.alt_uptimes: dict[str, tuple[float, str]] = {}  # var -> (uptime, when) under another reading of the rule
