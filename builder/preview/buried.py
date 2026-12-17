@@ -229,16 +229,52 @@ def disk_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None
     return out
 
 
+SEETHING_SWORD = "Floating Sword Projectile"  # (1.0: SeethingMetalProjectilePlayer, hidden)
+
+
+def seething_sword_rate(build: Any, group: dict) -> tuple[float, float] | None:
+    """(PoB's attacks a second, average hit) of Seething Metal's hidden sword skill in its group, or None where PoB has
+    no such skill (0.5 data)."""
+    from builder.search import models
+
+    names = [s.get("name") for s in group.get("skills") or []]
+    if SEETHING_SWORD not in names:
+        return None
+    rows = build.call("setRates", index=group["index"], active=names.index(SEETHING_SWORD) + 1).get("sets") or []
+    row = rows[0] if rows else {}
+    return models.number(row.get("Speed")), models.number(row.get("AverageDamage"))
+
+
 def seething_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """Seething Metal (1.0.0 line 72; poe2db 8 Dec: 30 Spirit; liquefies a Buried Blade in your Presence every 2 s, up
     to 6 floating swords, fired by using a skill from Ready Stance). Its swords' damage isn't published (no Attack Damage
     on its page): 0 DPS, with the swords it would make from the build's own Blades shown."""
     from builder.preview.duplicity import _group
 
-    if main is None or _group(build, SEETHING) is None:
+    group = _group(build, SEETHING) if main is not None else None
+    if group is None:
         return [], [], 0.0
     blades = blade_supply(build, main, stats)
     swords = min(1 / LIQUEFY_S, blades.rate)
+    sword = seething_sword_rate(build, group)
+    if sword is not None:
+        # (MECHR15, the manager 17 Dec 02:56 item 1; an OVERCOUNT: real PoB POE2T31233, a bare Seething Metal skeleton
+        # with no Buried Blade maker: Full DPS 2,651, all of it the hidden Floating Sword Projectile at its own attack
+        # rate, while this note said 0) 1.0's data now gives the sword's hit (act_str SeethingMetalProjectilePlayer, hidden,
+        # granted only by the gem), so the swords the build's Blades make are an added source (0 with no Blades) and PoB's own
+        # entry goes to 0 (as Shadow Assault's Shade Dash, preview.skills.HELPER_SKILLS). Each fired sword taken to hit the boss once, and fired as made (a skill used from
+        # Ready Stance each time: the play, LOW). Row: 0 (no skill used from Ready Stance).
+        speed, hit = sword
+        dps = swords * hit
+        return [], [{"label": f"Seething Metal's floating swords{ASTERISK}", "value": f"{dps:,.0f} DPS",
+                     "confidence": "LOW", "full_dps": {SEETHING_SWORD: 0.0},
+                     "basis": (f"{swords:.2f} swords a second (one Buried Blade liquefied every 2 s, at most the build's "
+                               f"{blades.rate:.2f} Blades a second: {blades.how()}), up to 6 held, fired when a skill "
+                               f"is used from Ready Stance, each {hit:,.0f} (PoB's {SEETHING_SWORD} hit, 1.0 data): "
+                               f"{dps:,.0f} DPS, in place of PoB's own entry ({speed:.2f} a second, no Blade needed). "
+                               f"Each sword taken to hit the boss once and fired as made (LOW). Row: no skill used from "
+                               f"Ready Stance, 0{ASTERISK}"),
+                     "play": f"Keep making Buried Blades near you, then use a skill from Ready Stance{ASTERISK}"}], dps
     return [], [{"label": f"Seething Metal's floating swords{ASTERISK}", "value": 0, "confidence": "LOW",
                  "basis": (f"{swords:.2f} swords a second (one Buried Blade liquefied every 2 s, at most the build's "
                            f"{blades.rate:.2f} Blades a second: {blades.how()}), up to 6 held, fired when a skill is "

@@ -42,7 +42,11 @@ DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 # this module's Shadow Extraction branch counts (backstab_share); POE2T31227: FullDPS 3,204 = Backstab 3,039 (scored as
 # your own attack, no Engulf needed) + Shadow Extraction 165 (~x9.7).
 HELPER_SKILLS = {"Shade Dash": "Shadow Assault",  # (a hidden helper skill: the skill whose model counts it)
-                 "Backstab": "Shadow Extraction"}
+                 "Backstab": "Shadow Extraction",
+                 "Floating Sword Projectile": "Seething Metal",  # (preview.buried.seething_model, POE2T31233)
+                 "Grasp of Darkness": "Blade of Night"}  # (its Engulf note, POE2T31233; Duplicity / Null Trap: see GRASP_MAKERS)
+GRASP = "Grasp of Darkness"  # (1.0 EngulfedInDarknessPlayer, hidden; granted by these gems)
+GRASP_MAKERS = ("Blade of Night", "Duplicity", "Null Trap")
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
 # (RECHECK2 P3, 11 Dec: installed 1.0 build 27312575) GrantedEffectStatSetsPerLevel ShadowExtractionPlayer's damage
 # multiplier: L1 60%, L10 115%, L11 121%, L20 187%; ShadowExtractionBackstabPlayer: L1 90%, L10 172%, L11 181%, L20 281%.
@@ -117,7 +121,15 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         each = hit * ENGULF_PCT / BLADE_OF_NIGHT_PCT
         dps = rate * each
         added += dps
+        from builder.preview import duplicity as dup
+
+        # (MECHR15; real PoB POE2T31233: PoB's hidden Grasp of Darkness, the Engulf's explosion, 26.9 of a Blade of Night
+        # skeleton's 213.6 Full DPS at its own rate with NO Immobilise; this note counts the explosions from the build's
+        # Immobilises) PoB's entry goes to 0 where Blade of Night is its only maker; with Duplicity or Null Trap also in
+        # the build (both grant it: EngulfedInDarknessPlayer) the entry is left as it is (one name for all makers).
+        alone = all(dup._group(build, other) is None for other in GRASP_MAKERS if other != "Blade of Night")
         notes.append({"label": f"Blade of Night's Engulf in Darkness explosions{ASTERISK}", "value": f"{dps:,.0f} DPS",
+                      **({"full_dps": {GRASP: 0.0}} if alone else {}),
                       "confidence": "LOW",
                       "basis": (f"every hit Engulfs the boss (6 s), which explodes when Immobilised: the build's own "
                                 f"Immobilises, {rate:.3f}/s ({how or 'none'}), each {ENGULF_PCT:g}% against Blade of "
@@ -275,8 +287,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     notes += rain_notes
     from builder.preview.buried import seething_model  # (R10 NEWD1: Seething Metal's swords from the build's Blades)
 
-    _seething_mods, seething_notes, _seething_added = seething_model(build, main, stats)
+    _seething_mods, seething_notes, seething_added = seething_model(build, main, stats)
     notes += seething_notes
+    added += seething_added  # (MECHR15: 1.0's swords, in place of PoB's entry)
     from builder.search.r10_models10 import blade_presence_model  # (R10 MODEL11: 1.0's Buried Blades in your Presence)
 
     blade_mods, blade_notes, _blade_added = blade_presence_model(build, main, stats)

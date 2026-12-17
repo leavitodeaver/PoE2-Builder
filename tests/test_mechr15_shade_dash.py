@@ -28,7 +28,7 @@ def test_shade_dash_alone_stays_a_choice():
 
 class _Build:
     def call(self, what, **_):
-        return {"groups": []} if what == "groups" else {}
+        return {"groups": [], "rates": [], "sets": [], "skills": [], "lines": []} if what else {}
 
 
 def test_shadow_assault_note_zeroes_pob_shade_dash_entry(monkeypatch):
@@ -47,3 +47,39 @@ def test_backstab_never_the_calculated_skill():
     group = {"mainActiveSkill": 1, "skills": [{"name": "Shadow Extraction", "statSets": ["Shadow Extraction"], "parts": []},
                                               {"name": "Backstab", "statSets": ["Backstab"], "parts": []}]}
     assert Gems.never_sets(stub, group) == {(2, "Backstab")}
+
+
+def test_seething_swords_replace_pobs_entry(monkeypatch):
+    # (POE2T31233: PoB scored the hidden sword 2,651 at its own rate with no Buried Blade; the model makes the swords from
+    # the build's Blades)
+    from builder.preview import buried
+
+    group = {"index": 2, "skills": [{"name": "Seething Metal"}, {"name": "Floating Sword Projectile"}]}
+    monkeypatch.setattr("builder.preview.duplicity._group", lambda build, name: group if name == "Seething Metal" else None)
+
+    class B:
+        def call(self, what, **kw):
+            assert what == "setRates" and kw == {"index": 2, "active": 2}
+            return {"sets": [{"Speed": 3.0, "AverageDamage": 1000.0}]}
+
+    monkeypatch.setattr(buried, "blade_supply", lambda *a, **k: buried.Supply(rate=0.2, makers=[("Rain of Steel", 0.2, "t")]))
+    _, notes, added = buried.seething_model(B(), SimpleNamespace(name="Slicing Winds"), {})
+    assert added == 0.2 * 1000.0 and notes[0]["full_dps"] == {"Floating Sword Projectile": 0.0}
+    monkeypatch.setattr(buried, "blade_supply", lambda *a, **k: buried.Supply(rate=0.0, makers=[]))
+    _, notes, added = buried.seething_model(B(), SimpleNamespace(name="Slicing Winds"), {})
+    assert added == 0.0 and notes[0]["full_dps"] == {"Floating Sword Projectile": 0.0}
+
+
+def test_grasp_entry_zeroed_only_when_blade_of_night_is_its_only_maker(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setattr(models, "immobilise_rate", lambda stats, kinds: (0.0, ""))
+    main = SimpleNamespace(name="Blade of Night")
+    monkeypatch.setattr("builder.preview.duplicity._group", lambda build, name: None)
+    _, notes, _ = preview_skills.skill_model(_Build(), main, {"AverageHit": 100.0, "Speed": 2.0})
+    note = next(n for n in notes if n["label"].startswith("Blade of Night's Engulf"))
+    assert note["full_dps"] == {"Grasp of Darkness": 0.0}
+    monkeypatch.setattr("builder.preview.duplicity._group", lambda build, name: {"index": 3} if name == "Duplicity" else None)
+    _, notes, _ = preview_skills.skill_model(_Build(), main, {"AverageHit": 100.0, "Speed": 2.0})
+    note = next(n for n in notes if n["label"].startswith("Blade of Night's Engulf"))
+    assert "full_dps" not in note
