@@ -12989,6 +12989,14 @@ class Assumptions:
         if main is not None and group and main.name == models.FALLING_THUNDER:  # (GEM16: projectiles need Power Charges)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             charges = number(build.call("stats", fields=["RemovablePowerCharges"]).get("RemovablePowerCharges"))
+            # (MECHR27 item 3: it consumes ALL its Power Charges a use, CONSUMES_ALL: a use finds what it spends a
+            # second / its uses, not PoB's held count, which the charge model counts after the spend)
+            ft_per = conditions_mod.consume_all_per_use(
+                build, "Power", main.name,
+                number(build.call("stats", fields=["PowerChargesMax"]).get("PowerChargesMax")) or charges)
+            if ft_per is not None:
+                charges = ft_per[0]
+                hand_notes = hand_notes + [f"{main.name}: {ft_per[1]}"]
             if main.name in self.inhibited():  # (GEM31: the manager 09:10, MECHC49's INHIBITOR; a DPS OVERCOUNT before)
                 charges = 0.0
                 hand_notes = hand_notes + [self.inhibited_note(main.name, "its uses fire no Power-Charge projectiles",

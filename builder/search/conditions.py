@@ -3451,11 +3451,33 @@ def vile_sawtooth(rate: float, most: float, every: float) -> float:
 # 20% chance to not remove Charges on use", 0.3.0 "per Power Charge Consumed"; PoB reads its flickers per
 # RemovablePowerCharge, every charge held (MEDIUM-HIGH: no source says "all" in words). It was read as one charge a use
 # like every SkillConsumesPowerChargesOnUse skill, so the charges it spends stayed counted as held (an OVERCOUNT of the
-# held charges' bonuses beside it). Rows, the same per-charge wording, not moved here (their own readers, MECHC82's
-# Bonestorm, unchecked against a consume-all count): Falling Thunder ("Consumes your Power Charges", 3 projectiles per
-# Power Charge, none without) and Bonestorm ("Consumes your Power Charges", area per additional Power Charge).
+# held charges' bonuses beside it).
+# (MECHR27, the manager 17 Dec 11:31 item 3) Falling Thunder and Bonestorm the same: "Consumes your Power Charges to
+# fire Lightning Projectiles" / "to cause much larger explosions" (overlay act_int.lua FallingThunderPlayer:
+# lightning_strike_base_number_of_projectiles_per_power_charge 3, zero_projectiles_if_no_power_charges; BonestormPlayer:
+# bone_spear_power_charged_aoe_+%_final_per_additional_power_charge 40), no fixed-count consume stat; poe2db's 1.0.0
+# notes "Falling Thunder: Now has 20% increased Magnitude of Shocks inflicted (previously 20% chance to not consume a
+# charge)" and "Bonestorm: Now has 60% more Impale Magnitude (previously 20% chance to not remove Charges on use)", and
+# their stat lines "per Power Charge Consumed" (MEDIUM-HIGH, as Flicker: no source says "all" in words). Falling
+# Thunder's charges a use are then its spend / its presses (assumptions' GEM16 block, consume_all_per_use), not PoB's
+# held count. Bonestorm's charges move only its explosion's area: no DPS reader to change.
 FLICKER_STRIKE = "Flicker Strike"
-CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], FLICKER_STRIKE)
+FALLING_THUNDER_ALL, BONESTORM_ALL = "Falling Thunder", "Bonestorm"
+CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], FLICKER_STRIKE, FALLING_THUNDER_ALL, BONESTORM_ALL)
+
+
+def consume_all_per_use(build, kind: str, name: str, most: float) -> tuple[float, str] | None:
+    """(MECHR27) (charges a use, how) of a CONSUMES_ALL skill from the last round's build.consume_all (its spend a second
+    / its presses a second, at most `most`), or None where the round has no entry or no press rate for it (the caller
+    keeps PoB's held count then)."""
+    got = ((getattr(build, "consume_all", None) or {}).get(kind) or {}).get(name)
+    if not got:
+        return None
+    spent, presses, how = got
+    if number(presses) <= 0:
+        return None
+    per = min(number(spent) / number(presses), max(number(most), 0.0))
+    return per, f"{per:.2f} {kind} Charges a use ({how})"
 
 
 # (MECHR11; GEMR16's note via the manager 21:06, an OVERCOUNT of held charges: their bonuses counted while the skills
