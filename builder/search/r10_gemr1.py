@@ -3160,30 +3160,57 @@ def swift_affliction_magnitude_for(assumptions, main, forbidden=frozenset()) -> 
 # overlay SkillStatMap.lua and the gems' statMap; every lane tip's builder / engine / ledger: only renames_1_0.yaml).
 # Counted as PoB's own reading of the same wording elsewhere (active_skill_projectile_damage_+%_final: Damage MORE on
 # ModFlag.Projectile), so only the supported skill's projectile hits (and the ailments PoB builds from them) take it.
-# The main skill only: a supported side group is not raised here (an UNDERCOUNT left, named in the note).
+# (GEMR26: was the main skill only, an UNDERCOUNT) a supported SIDE group takes it too, on that group's own copy
+# (the mod's group tag: bridge installGroupAssumptions), so its hits in Full DPS and its readers see it.
 HEAVY_PROJECTILES_STAT = "support_deceleration_projectile_damage_+%_final"
 HEAVY_PROJECTILES_ENTRY = "model-gemr25-heavy-projectiles-damage"
 
 
 def heavy_projectiles_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): Heavy Projectiles I / II's more Projectile Damage on the main skill (see above)."""
+    """(mods, notes): Heavy Projectiles I / II's more Projectile Damage on the main skill and (GEMR26) on each supported
+    side group's own copy (see above)."""
     from builder.search import conditions, models
     if main is None or not rules10.on() or HEAVY_PROJECTILES_ENTRY in forbidden:
         return [], []
     raw = assumptions.build.call("activeSkills", levelStats=[main.name], supportStats=[HEAVY_PROJECTILES_STAT])
-    row = conditions.main_entry(assumptions.build, main.name, raw["skills"])
+    rows = raw.get("skills") or []
+    row = conditions.main_entry(assumptions.build, main.name, rows)
     value = number((row.get("supportStats") or {}).get(HEAVY_PROJECTILES_STAT))
-    if not value:
-        return [], []
-    return [models.raw_mod("Damage", "MORE", value, main.name, tag=HEAVY_PROJECTILES_ENTRY,
-                           mod_flags=["Projectile"])], [{
-        "label": f"Heavy Projectiles: {value:g}% more Projectile Damage on {main.name} (1.0)*",
-        "value": f"x{1 + value / 100:.2f} on its Projectile hits", "confidence": "MEDIUM",
-        "entry": HEAVY_PROJECTILES_ENTRY,
-        "basis": (f"{HEAVY_PROJECTILES_STAT} {value:g} (1.0.0 notes lines 1317-1318), which PoB maps nowhere; counted "
-                  "as PoB's Damage MORE on Projectiles (its active_skill_projectile_damage_+%_final reading). Its less "
-                  "Projectile Speed stays PoB's. A supported side skill is not raised (UNDERCOUNT)"),
-        "play": None}]
+    mods, notes = [], []
+    if value:
+        mods.append(models.raw_mod("Damage", "MORE", value, main.name, tag=HEAVY_PROJECTILES_ENTRY,
+                                   mod_flags=["Projectile"]))
+        notes.append({
+            "label": f"Heavy Projectiles: {value:g}% more Projectile Damage on {main.name} (1.0)*",
+            "value": f"x{1 + value / 100:.2f} on its Projectile hits", "confidence": "MEDIUM",
+            "entry": HEAVY_PROJECTILES_ENTRY,
+            "basis": (f"{HEAVY_PROJECTILES_STAT} {value:g} (1.0.0 notes lines 1317-1318), which PoB maps nowhere; counted "
+                      "as PoB's Damage MORE on Projectiles (its active_skill_projectile_damage_+%_final reading). Its less "
+                      "Projectile Speed stays PoB's"),
+            "play": None})
+    sides = []
+    for other in rows:
+        if other is row or other.get("disabled"):
+            continue
+        more = number((other.get("supportStats") or {}).get(HEAVY_PROJECTILES_STAT))
+        group = other.get("group")
+        if not more or (group is None and other.get("name") == main.name):  # (untagged, it would raise the main too)
+            continue
+        mod = models.raw_mod("Damage", "MORE", more, str(other.get("name") or ""), tag=HEAVY_PROJECTILES_ENTRY,
+                             mod_flags=["Projectile"])
+        if group is not None:
+            mod["group"] = group
+        mods.append(mod)
+        sides.append(f"{other.get('name')} {more:g}%")
+    if sides:
+        notes.append({
+            "label": f"Heavy Projectiles on side skills: more Projectile Damage ({', '.join(sides)}) (1.0)*",
+            "value": "on their own Projectile hits", "confidence": "MEDIUM", "entry": HEAVY_PROJECTILES_ENTRY,
+            "basis": (f"{HEAVY_PROJECTILES_STAT} on each supported side group's own copy (1.0.0 notes lines 1317-1318; "
+                      "PoB maps it nowhere), as PoB's Damage MORE on Projectiles: their Full DPS part and the readers of "
+                      "their hits (Impales, ailments) see it"),
+            "play": None})
+    return mods, notes
 
 
 # (GEMR22, MECHR18's rank 197 skeletal_chains_no_minions_targets_self, flagged OVER?; an UNDERCOUNT in fact) Dark Pact
