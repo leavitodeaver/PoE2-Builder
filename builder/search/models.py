@@ -36213,6 +36213,18 @@ class PressChoices(dict):
 LEDGER_GRANTED_READS = os.environ.get("POE2_LEDGER_GRANTED_READS", "1") != "0"
 
 
+# (MECHR23, the manager 17 Dec 08:31 row 1; an OVERCOUNT on t185, checked there) A pressed side row NO chosen rate names
+# (a cooldown- or duration-paced skill) whose Mana the build can't pay is held only on its Full DPS entry (ROLES2/3's
+# build.press_mana_fit {useRates row name: fit}, Assumptions.press_rate_fit's `held`; read once and cleared by the entry
+# scales), while its uses as conditions.skill_use_rate reads them (its buffs, charges, curses, on-use effects) stayed at
+# the full cooldown rate. build.press_mana_held is the same {row: fit}, kept for the pass (FOR roles-1: set it beside
+# press_mana_fit, never cleared mid-pass); press_choices folds it into the PressChoices fits skill_use_rate already
+# applies (the lower of it and the ledger's fit for a row in both). No double cut: the held fit is the Mana left over the
+# row's spend at the ledger-GRANTED uses (press_mana's side rows), so asked x ledger fit x held fit = the uses the Mana
+# pays; chosen rates are cut through press_rate_fit instead and never held. Absent attribute: no change.
+PRESS_MANA_HELD = "press_mana_held"
+
+
 def press_choices(build) -> dict[str, float]:
     """The search's chosen press rates for the build ({} when it chose none); a PressChoices carrying the ledger's fits
     below 1 (MECHR11: LEDGER_GRANTED_READS's note)."""
@@ -36222,6 +36234,9 @@ def press_choices(build) -> dict[str, float]:
     scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
     fits = {k[len(PRESS_FIT):]: min(max(number(v), 0.0), 1.0) for k, v in scales.items()
             if isinstance(k, str) and k.startswith(PRESS_FIT) and number(v) < 1.0 - 1e-9}
+    for name, fit in (getattr(build, PRESS_MANA_HELD, None) or {}).items():  # (MECHR23: PRESS_MANA_HELD's note)
+        if isinstance(name, str) and 0.0 <= number(fit) < 1.0 - 1e-9:
+            fits[name] = min(fits.get(name, 1.0), number(fit))
     return PressChoices(chosen, fits=fits)
 
 
