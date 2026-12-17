@@ -223,3 +223,94 @@ def feed_notes(rows: list[dict]) -> list[str]:
             notes.append(f"{FEED_META}: tried {row['charm']} in {row['slot']} ({row['charges']:.3f} charges a second, "
                          f"{spells}): not kept, {row['why']} ({row['score']} vs {row['before']}) (ROLES3)")
     return notes
+
+
+# (ROLES5; THE USER 17 Dec, Q-17-1: "the tool should definitely count charms into its calculations, and offer charms that
+# give the player the most use in their build and shore up any weaknesses (thawing charm if there is no freeze
+# protection, dousing if there is no ignite protection, rite of passage if extra damage is needed, etc.)") The fill
+# (Gear.flask_fill) already picks a charm for an EMPTY slot by its whole-build score: the charm's uses against the boss
+# (flasks.uses_per_second: its trigger after your "taken as", its charges, its effect), the ailments on you its effect
+# covers (boss_hits.ailments_on_you reads the build's lines), its damage. A slot holding the player's OWN charm (an
+# import, a slot pick), a required one or a locked slot is never changed: there, the same trials run as ADVICE. Each such
+# slot's candidates are ranked by PoB's what-if, the best CHARM_ADVICE_TRIES put on for real (settle, the uptime weigh,
+# the whole score, the fillers' checks), and the build restored. A row per slot whose best try scores higher: with it /
+# without it (your charm). One slot at a time, the others as they are (two swaps together aren't tried: LOW).
+# POE2_CHARM_ADVICE=0: off.
+CHARM_ADVICE_TRIES = LIGHT_SUPPORT_TRIES  # (LOW, search effort, as CHARM_FEED_TRIES)
+CHARM_ADVICE_SECONDS = 180.0  # (LOW, search effort: its own window, clamped by finalize's hard end)
+
+
+def charm_advice_on(env=os.environ) -> bool:
+    return env.get("POE2_CHARM_ADVICE", "1") != "0"
+
+
+def charm_advice_round(search, deadline: float) -> list[dict]:
+    """The advice above. Returns rows ({"slot", "charm", "was", "score", "before", "why"}); the build is left as it was."""
+    from builder.search.flasks import CHARM_SLOTS
+    from builder.search.gear import hard_count
+    from builder.search import wildwood10
+
+    build, gear = search.build, search.gear
+    rows: list[dict] = []
+    search.charm_advice_rows = search.gems.charm_advice_rows = rows  # (Gems.role_notes reads them)
+    if not charm_advice_on():
+        return rows
+    slots = [s for s in CHARM_SLOTS[:wildwood10.charm_slots(build, gear.charges.charm_limit)]
+             if s in gear.slots and build.equipped.get(s) is not None
+             and kept_slot(build, s, build.equipped.get(s), search.ctx.request)]
+    objective = build.objective
+    for slot in slots:
+        if clock.now() > deadline:
+            rows.append({"slot": slot, "why": "the advice's time ran out before this slot"})
+            break
+        was = build.equipped.get(slot)
+        worn = {getattr(o, "base", None) or getattr(o, "name", None) for s, o in build.equipped.items()
+                if o is not None and s != slot and s in CHARM_SLOTS}
+        options = [o for o in gear.candidates(slot) if gear.allowed(slot, o)
+                   and (getattr(o, "base", None) or o.name) not in worn
+                   and (getattr(o, "base", None) or o.name) != (getattr(was, "base", None) or getattr(was, "name", None))]
+        if not options:
+            continue
+        ranked = sorted(zip(gear.deltas(slot, [o.raw for o in options]), options),
+                        key=lambda r: (-r[0][0], getattr(r[1], "price", 0.0) or 0.0, r[1].name))[:CHARM_ADVICE_TRIES]
+        before, base_stats, spent0 = build.score, dict(build.stats), build.spent()
+        hard = hard_count(objective.deficits(base_stats))
+        weight = objective._weight(objective.deficits(base_stats))
+        start = build.snapshot()
+        rates0 = dict(getattr(build, "trigger_rates", None) or {})  # (restore doesn't bring them back: POE2T28926)
+        best = None
+        for _, option in ranked:
+            if clock.now() > deadline:
+                break
+            gear.put(slot, option)
+            gear.settle()
+            if getattr(gear, "reweigh", None) is not None:
+                gear.reweigh()
+            ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
+                  and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
+                  and build.spent() <= max(search.ctx.budget, spent0) + 1e-9)
+            if ok and (best is None or build.score > best[0]):
+                best = (build.score, option)
+            build.restore(start)
+            build.trigger_rates = dict(rates0)
+        if best is not None:
+            rows.append({"slot": slot, "charm": best[1].name, "was": getattr(was, "name", None),
+                         "price": getattr(best[1], "price", None), "score": round(best[0], 4),
+                         "before": round(before, 4), "why": ""})
+    return rows
+
+
+def advice_notes(rows: list[dict]) -> list[str]:
+    """Plain result notes (with it / without it), for Gems.role_notes."""
+    notes = []
+    for row in rows or []:
+        if not row.get("charm"):
+            if row.get("why"):
+                notes.append(f"Charm advice ({row['slot']}): {row['why']} (ROLES5)")
+            continue
+        gain = (row["score"] / row["before"] - 1) if row.get("before") else 0.0
+        price = f", {row['price']:.2f} divine" if isinstance(row.get("price"), (int, float)) and row["price"] else ""
+        notes.append(f"Charm advice: {row['charm']}{price} in {row['slot']} in place of your {row['was'] or 'charm'}: "
+                     f"with it the build scores {row['score']}; without it (your charm) {row['before']} "
+                     f"({gain:+.1%}). Your charm is kept in the code; the swap is yours to make (ROLES5)")
+    return notes

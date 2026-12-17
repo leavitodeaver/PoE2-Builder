@@ -7713,6 +7713,35 @@ def charm_feed_step(search: "Search", hard, trace: list) -> None:
                       round(build.score, 4)])
 
 
+def charm_advice_step(search: "Search", hard, trace: list) -> None:
+    """(ROLES5, charm_feed.charm_advice_round's note) For each charm slot holding your own, a required or a locked charm:
+    the best charm on offer tried there for real and the build restored; a with it / without it row. Stopped
+    (Cancelled / PobError): the build as it was, no rows."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+    from builder.search import charm_feed
+
+    if not charm_feed.charm_advice_on():
+        return
+    build = search.build
+    snap = build.snapshot()
+    armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+    build.stop_at, build.stopped = None, False
+    try:
+        rows = charm_feed.charm_advice_round(search, hard.clamp(clock.now() + charm_feed.CHARM_ADVICE_SECONDS))
+    except (Cancelled, PobError) as error:
+        build.restore(snap)
+        search.gems.charm_advice_rows = []
+        trace.append([f"charm advice (stopped: {type(error).__name__}; the build as it was)", round(build.score, 4)])
+        return
+    finally:
+        build.stop_at, build.stopped = armed, stopped
+    build.restore(snap)  # (advice only: whatever a try left, the build goes back as it was)
+    if rows:
+        trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm)",
+                      round(build.score, 4)])
+
+
 def light_supports(search: "Search", trace: list, late: bool = False) -> dict[int, list[str]]:
     """(FINALIZE12, gems.LIGHT_SUPPORTS' note) Gems.light_fill on the build as it stands, run whatever the time left (the
     build's stop disarmed for it, as the light gear form runs; its seconds are the reserve's "light supports" reading),
@@ -8420,6 +8449,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         pass
     light_supports(search, trace)  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
     charm_feed_step(search, hard, trace)  # (ROLES3: charms that fire, for Cast on Charm Use's spell)
+    charm_advice_step(search, hard, trace)  # (ROLES5: a better charm for a slot holding your own, as advice)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
     search.choose_play()
