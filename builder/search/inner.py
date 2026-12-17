@@ -605,6 +605,14 @@ STARVED_EARLY = os.environ.get("POE2_SEARCH_STARVED_EARLY", "1") != "0"
 WAITING_SUPPORTS = os.environ.get("POE2_SEARCH_WAITING_SUPPORTS", "1") != "0"
 WAITING_TRIALS = 2  # (a search-effort setting, LOW: the waiting supports tried a finish)
 WAITING_SECONDS = 90.0  # (its time box past finalize's plan, as STARVED_SECONDS; LOW, not measured)
+# (GEMR26, GEMR25's Eviscerate design step 3; MECHR26's steps 1-2 on mech-r1 fbe883923: models.PARRY_PLAY) a starved
+# main whose off hand holds a Shield that grants no Parry: the best Parry-granting Buckler / Targe base put in it (the
+# skill in its implicit: Context.granting_bases), "parry anyway" set where the branch has it, the starved feeder trials
+# run again on it; kept only if the build scores above where it started, else everything goes back (parry_gear_finish)
+PARRY_GEAR_TRIAL = os.environ.get("POE2_SEARCH_PARRY_GEAR", "1") != "0"
+PARRY_GEAR_OPTIONS = 2  # (a search-effort setting, LOW: the Parry bases tried, best by its own put score first)
+PARRY_GEAR_RANKED = 8  # (a search-effort setting, LOW: the Parry bases put in to rank them, in the slot's own order)
+PARRY_SLOT = "Weapon 2"
 CHAIN_FIRST = 2  # (a search-effort setting, LOW)
 CHAIN_SECOND = 2  # (a search-effort setting, LOW)
 CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
@@ -3968,6 +3976,77 @@ class Search:
                 raise
         for row in self.waiting_rows:
             row.update(start_score=start_score, start_dps=start_dps)
+        if best is None:
+            return False
+        build.restore(best[1])
+        return True
+
+    def parry_gear_finish(self, deadline: float) -> bool:
+        """(GEMR26, PARRY_GEAR_TRIAL) For a main still starved after the starved step (starved_reads) whose off hand
+        (PARRY_SLOT) holds a Shield and whose build has no Parry: up to PARRY_GEAR_OPTIONS Parry-granting Shield bases
+        (Context.granting_bases("Parry", "Shield"), ranked by the build's score with each put in), each put in, the
+        press choice models.PARRY_PLAY set where this branch has it (mech-r1's 'parry anyway'), and the starved feeder
+        trials (persistent, then the complement ranking on the starved states) run again; the best kept only if the
+        build scores above where it started, else everything goes back. Rows in self.parry_gear_rows. True if kept."""
+        self.parry_gear_rows = []
+        gear = getattr(self, "gear", None)
+        if not PARRY_GEAR_TRIAL or gear is None or clock.now() > deadline:
+            return False
+        states = Search.starved_reads(self)
+        build = self.build
+        held = (getattr(build, "equipped", None) or {}).get(PARRY_SLOT)
+        if not states or held is None or str(getattr(held, "type", "")) != "Shield":
+            return False
+        names = {x.get("name") for g in build.groups() if g.get("enabled") is not False for x in g.get("gems") or []}
+        if "Parry" in names:  # (the build already parries: the trial adds nothing)
+            return False
+        bases = set(self.ctx.granting_bases("Parry", "Shield"))
+        if not bases or getattr(held, "base", None) in bases:
+            return False
+        options = [o for o in gear.options(PARRY_SLOT) if o.base in bases and not o.unique][:PARRY_GEAR_RANKED]
+        if not options:
+            return False
+        from builder.pob.pool import Cancelled
+        from builder.search import models
+        play = getattr(models, "PARRY_PLAY", None)
+        start_score, start_dps, snap = build.score, build.objective.dps(build.stats), build.snapshot()
+        best: tuple[float, dict] | None = None
+        try:
+            ranked = []
+            for option in options:
+                if clock.now() > deadline:
+                    break
+                gear.put(PARRY_SLOT, option)
+                ranked.append((build.score, option))
+            build.restore(snap)
+            for put_score, option in sorted(ranked, key=lambda r: -r[0])[:PARRY_GEAR_OPTIONS]:
+                if clock.now() > deadline:
+                    break
+                gear.put(PARRY_SLOT, option)
+                if play is not None:
+                    setattr(build.objective, models.PRESS_CHOICES, {**models.press_choices(build), play: 1.0})
+                self.complement_rows, self.side_press_rows, self.chain_rows = [], [], []
+                self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
+                persistent = Search.starved_persistent(self, states, deadline)
+                self.complement_only = set(states)
+                try:
+                    with _starved_rankings():
+                        Search._side_press_trials(self, deadline)
+                finally:
+                    self.complement_only = None
+                self.parry_gear_rows.append({
+                    "base": option.base, "put_score": put_score, "score": build.score,
+                    "dps": build.objective.dps(build.stats), "parry_play": play is not None,
+                    "persistent": persistent.get("kept"),
+                    "feeders": [g["gems"][0]["name"] for g in build.groups()
+                                if g.get("label") in (COMPLEMENT_LABEL, PERSISTENT_LABEL) and g["gems"]],
+                    "start_score": start_score, "start_dps": start_dps})
+                if build.score > start_score + EPSILON and (best is None or build.score > best[0]):
+                    best = (build.score, build.snapshot())
+                build.restore(snap)
+        except Cancelled:
+            build.restore(best[1] if best else snap)
+            raise
         if best is None:
             return False
         build.restore(best[1])
@@ -8487,6 +8566,17 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                     for tried in [(row.get("persistent") or {}).get("tried") or {}] if tried)
                           + f"; from {number(row['before_dps']):,.0f} to {number(row['dps']):,.0f}; ranked: "
                           + (ranked or "no maker the build can use") + ")", round(build.score, 4)])
+    if PARRY_GEAR_TRIAL and not (getattr(search, "starved_row", None) or {}).get("kept"):
+        # (GEMR26: a starved main beside a Shield: a Parry-granting Buckler / Targe and its feeders, kept only if it wins)
+        try:
+            kept = search.parry_gear_finish(min(clock.now() + STARVED_SECONDS, hard.before(owed(light, "play"))))
+        except Cancelled:
+            kept = None
+        if rows := getattr(search, "parry_gear_rows", None) or []:
+            trace.append(["parry gear: " + "; ".join(
+                f"{r['base']} with {', '.join(r.get('feeders') or []) or 'no feeder'}: {number(r.get('start_dps')):,.0f}"
+                f" -> {number(r.get('dps')):,.0f} DPS" for r in rows) + ("; kept the best" if kept else "; kept nothing"),
+                round(build.score, 4)])
     if WAITING_SUPPORTS:
         # (GEMR23: a support that waits for a feeder, tried together with its best feeder; kept only if the pair wins)
         try:
