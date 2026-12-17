@@ -16726,6 +16726,12 @@ def gated_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     return mods, [{
         "label": f"{main.name}: its {gated_label} part needs {resource}*", "value": f"x{factor:.3f}",
         "confidence": "LOW" if main.name in INFUSED_GATED else "MEDIUM", "entry": entry,
+        # (MECHR15, the manager 17 Dec 02:56 item 2; real PoB POE2T31230) no resource: the gated set is no choice
+        # (gems.never_sets), whichever set is scored. Before, only a MIXED note carried a 0 share, and with a plain set
+        # scored and no Infusion there is no mix, so the chooser (balanced value: boss + clear) kept Ember Fusillade's
+        # Beam (value 98.1, boss DPS 48.8) over the Projectile / Explosion (73.4 / 85.3, boss DPS 73.4 / 73.6) on its
+        # chains' clear: a set the build never makes
+        **({"set_never": [gated_label]} if share <= 0 else {}),
         **({"set_damage": set_damage(mods, main.name), "set_shares": ({base_label: 1.0, gated_label: share} if adds
                            else {base_label: 1 - share, gated_label: share})} if mix else {}),  # (GEM22: strongest_ailment_model)
         "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; {base_label} {base:,.0f}, {gated_label} "

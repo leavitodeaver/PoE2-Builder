@@ -46,3 +46,18 @@ def test_other_gated_skills_unchanged():
     sets = [{"label": "Spear", "TotalDPS": 100.0}, {"label": "Explosion", "TotalDPS": 50.0}]
     mods, _ = models.gated_set_model(gl, "Explosion", sets, 0.5, "test")
     assert _factor(mods) == pytest.approx((100 + 25) / 50, abs=1e-3)
+
+
+def test_gated_set_never_a_choice_without_its_resource():
+    # (POE2T31230: the chooser's balanced value kept the Beam on its chains' clear with no Infusion)
+    ef = Skill("Ember Fusillade", 1, stat_set="Explosion")
+    sets = [{"label": "Projectile", "TotalDPS": 73.3}, {"label": "Explosion", "TotalDPS": 73.6},
+            {"label": "Beam", "TotalDPS": 48.8}]
+    _, notes = models.gated_set_model(ef, "Explosion", sets, 0.0, "test")
+    assert notes[0]["set_never"] == ["Beam"]
+    _, notes = models.gated_set_model(ef, "Explosion", sets, 0.3, "test")
+    assert "set_never" not in notes[0]
+    fs = Skill("Furious Slam", 1, stat_set="Base")
+    _, notes = models.gated_set_model(fs, "Base", [{"label": "Base", "TotalDPS": 10.0},
+                                                   {"label": "Enraged", "TotalDPS": 20.0}], 0.0, "test")
+    assert notes[0]["set_never"] == ["Enraged"]
