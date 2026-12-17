@@ -12843,13 +12843,15 @@ class Assumptions:
                     mr27ss_rows = build.call("useRates", indices=[mr27ss_i], actives=[mr27ss_act])["rates"]
                     mr27ss_u = conditions_mod.skill_use_rate(mr27ss_rows[0], mr27ss_choices)[0] if mr27ss_rows else 0.0
                     mr27ss_kind = "blood" if "blood" in mr27ss_kinds else "sand"
-                    mr27ss_share = min(1.0, mr27ss_left[mr27ss_kind] / mr27ss_u) if mr27ss_u > 0 else 0.0
+                    mr27ss_had = mr27ss_left[mr27ss_kind]
+                    # (MECHR28 row 2: each side group spends the entries it takes; the next one shares what is left)
+                    mr27ss_share = mechr1.take_stance_share(mr27ss_left, mr27ss_kind, mr27ss_u)
                     mr27ss_mods, mr27ss_note = mechr1.side_stance_more(
                         mr27ss_skill, mr27ss_label,
                         build.call("setRates", index=mr27ss_i, active=mr27ss_act,
                                    without=[mechr1.SIDE_STANCE_ENTRY])["sets"], mr27ss_share, mr27ss_u,
-                        f"{mr27ss_left[mr27ss_kind]:.3f} {mr27ss_kind.capitalize()} Stance entries/s left by the main "
-                        f"skill over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})")
+                        f"{mr27ss_had:.3f} {mr27ss_kind.capitalize()} Stance entries/s left by the main skill and the "
+                        f"side skills before it over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})")
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]

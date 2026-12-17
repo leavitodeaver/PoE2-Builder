@@ -11757,6 +11757,8 @@ function bridge.setRates(args)
 			local skillData = env.player.mainSkill.skillData or { }
 			entry.BaseMultiplier = jsonNumber((level and level.baseMultiplier) or skillData.baseMultiplier or 1)
 			entry.GemLevel = effect and effect.level and jsonNumber(effect.level) or nil
+			-- (MECHR28, A67-433: a stacking DoT is scaled by the DPS multiplier, mechr1.side_stance_more)
+			entry.DotCanStack = (env.player.mainSkill.skillFlags or { }).DotCanStack and true or nil
 		end
 		-- (MECHB67, RESEARCH63 R63-3: models.bell_ailment_bonus) args.gainAs = { label, percent, types }: the named set's
 		-- AverageDamage once more per type with "percent% of Physical as extra <type>" (PoB's SkillPhysicalDamageGainAs,

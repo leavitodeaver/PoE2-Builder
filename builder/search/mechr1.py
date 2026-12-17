@@ -995,7 +995,8 @@ def greentusk_keep(entries: list[dict], hands: dict | None, keep: float) -> floa
 #   the first few seconds of Channelling": the Blood- / Sand-Enhanced set for the use (LOW: the whole channel taken as
 #   enhanced; "the first few seconds" of a long channel would be less: an OVERCOUNT there, named). Plain Ready: no effect.
 # - Worldcutter: "Using this Skill from Blood or Sand Stances creates Blood Ground or a damaging wall of wind": the
-#   Blood- / Sand-Enhanced set (LOW: read as the set the use performs).
+#   Blood-Enhanced set (the Strike + its ground) / the Strike + the Sand-Enhanced wall (MECHR28: PoB's Sand-Enhanced set
+#   is the wall alone).
 # Not read here: Blade Plunge's Blood Ground / Sand Disks (its channel / Buried Blade combo; MECHR14:
 # plunge_blood_ground scores its Blood Ground, plunge_disks counts its disks), Gladiator's
 # Prowess's and Bloodied Blade's sets (they enter the stance). No double count with buried.py: its disk_supply counts
@@ -1010,7 +1011,11 @@ STANCE_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
     # the spin's Speed (POE2T30112 printed Speed 2.60 for all three sets)
     "Cyclone": {"blood": (None, ("Blood-Enhanced",)), "sand": (None, ("Sand-Enhanced",))},
     "Arctic Cyclone": {"blood": (None, ("Blood-Enhanced",)), "sand": (None, ("Sand-Enhanced",))},
-    "Worldcutter": {"blood": ("Blood-Enhanced", ()), "sand": ("Sand-Enhanced", ())},
+    # (MECHR28 row 4; an UNDERCOUNT before) a Sand Stance use is the Strike PLUS the wall: PoB's Sand-Enhanced set is the
+    # wall's one hit alone (POE2T32019: AverageDamage 9.5 against the Strike's 86.2; its levels' "Attack Damage" 24-37%,
+    # poe2db Worldcutter, 17 Dec), so reading it as the set the use performs dropped the Strike. Blood-Enhanced is the
+    # Strike's hit + the Blood Ground (POE2T32019: TotalDPS equal to the Strike's, TotalDot 126): it stays the use's set.
+    "Worldcutter": {"blood": ("Blood-Enhanced", ()), "sand": (None, ("Sand-Enhanced",))},
 }
 # (MECHR4, the manager 16 Dec 10:51; a possible OVER / UNDER before) Sand Scour as the main skill: PoB scores ONE of its
 # two sets ("Strike" or "Sand Disks") on every use, but its disks come only from a use that Consumes a Frenzy Charge (1.0
@@ -1073,7 +1078,14 @@ ADD_EVERY = {m: {"Blood-Enhanced": 0.62, "Sand-Enhanced": 0.333} for m in ("Cycl
 # (Sand Scour's "Sand Disks") 1400 ms -> 10; Cyclone / Arctic Cyclone's Sand-Enhanced 1200 ms -> 8. None of these sets
 # carries sand_disks_do_not_move (they fly), so no headline above 1 without a travel speed the data doesn't give.
 DISK_MAX_HITS = {"Sword Slash": {"Sand Disk": 10}, "Perforate": {"Sand Disks": 3}, "Sand Scour": {"Sand Disks": 10},
-                 "Cyclone": {"Sand-Enhanced": 8}, "Arctic Cyclone": {"Sand-Enhanced": 8}}
+                 "Cyclone": {"Sand-Enhanced": 8}, "Arctic Cyclone": {"Sand-Enhanced": 8},
+                 # (MECHR28 row 4, GEMR28's note) Worldcutter's sandstorm ("a damaging wall of wind"): WorldcutterPlayer
+                 # set 3 base_skill_effect_duration 1200, world_cutter_sand_hit_frequency_ms 150 (its own stat, not
+                 # sand_disk_hit_frequency_ms; the 1.0 overlay act_str.lua; poe2db: "Sandstorm duration is 1.2 seconds",
+                 # "Sandstorm hits every 0.15 seconds"). Whether it moves: UNVERIFIED (neither source says), so the
+                 # headline stays ONE hit as a flying disk's, the row every hit. Its duration line reads
+                 # skill_effect_duration (worldcutter_statset_2), so Skill Effect Duration may add hits (not read: LOW).
+                 "Worldcutter": {"Sand-Enhanced": 8}}
 DISK_HITS_MAX = {"Sand-Enhanced": 1200 // 150}  # (MECHR3's name, kept for its readers: Cyclone's row)
 # (MECHR7; the manager's RULING 16 Dec 15:35; RESEARCH118 V1, scratch/research118/answers.txt) THE HEADLINE for a
 # moving disk: its hits on the boss from its path. LOW-MEDIUM: measured from 2 clips. A disk decelerates evenly to a stop
@@ -3191,22 +3203,49 @@ def side_stance_groups(groups: list[dict], main_index, copies=()) -> list[tuple[
     return out
 
 
+def take_stance_share(left: dict[str, float], kind: str, uses: float) -> float:
+    """(MECHR28 row 2; an OVERCOUNT before) The share of a side group's `uses` a second in `kind` ("blood" / "sand")
+    Stance: min(1, left[kind] / uses); its stance uses a second are taken out of `left` (changed in place), so the next
+    side group shares only what is left (before, each side group read the whole of what the main left: two side
+    groups on stance-only sets each claimed every entry). One entry is spent by one use (as stance_shares; KeywordPopups
+    ReadyStance, game 27404403: "Using a Skill normally breaks you out of Ready Stance, but Warcries and Marks maintain
+    Ready Stance"; Blood / Sand Stance "count as" Ready Stance; a side skill on a PLAIN set that is used inside a stance
+    also spends an entry, not read here: the higher reading for these groups, named); the groups
+    take the entries in the build's group order (a play order; LOW: the search doesn't pick it by gain). A Blood-and-Sand
+    entry (BOTH_STANCES) taken by a Blood use stays counted in the Sand total too, as the main's spend is subtracted
+    (the higher reading for the other kind, named)."""
+    u = max(float(uses or 0.0), 0.0)
+    have = max(float(left.get(kind) or 0.0), 0.0)
+    share = min(1.0, have / u) if u > 0 else 0.0
+    left[kind] = max(have - share * u, 0.0)
+    return share
+
+
 def side_stance_more(name: str, scored: str, sets: list[dict], share: float, uses: float = 0.0, how: str = ""
                      ) -> tuple[list[dict], dict | None]:
     """(mods for the side skill's PoB entry, its note) for a side `name` scored on the stance-only set `scored`, `share`
     of its `uses` a second in that set's stance (see above). `sets`: its setRates read WITHOUT these mods
     (SIDE_STANCE_ENTRY; probe POE2T32019: read with them, the plain set came back scaled to ~0 and the cut fed on itself).
-    The hit part (TotalDPS + its ailments) a DPS MORE; the set's own DoT (TotalDot: a ground, which PoB's DPS MORE doesn't
-    scale, CalcOffence 6170-6180) a Damage MORE on damage over time, at the ground's uptime under the boss:
+    The hit part (TotalDPS + its ailments) a DPS MORE; the set's own non-stacking DoT (TotalDot: a ground, which PoB's DPS
+    MORE doesn't scale, CalcOffence 6175-6180) a Damage MORE on damage over time, at the ground's uptime under the boss:
     min(1, the uses in the stance a second x the set's Duration) where PoB gives one, else the per-use share (lower).
+    (MECHR28, AUDIT104 A67-433) A set whose DoT STACKS (setRates' DotCanStack: PoB's TotalDot = instance x speed x
+    duration x DpsMultiplier, CalcOffence 6139) is per use like a hit: its TotalDot joins the hit part's DPS MORE and gets
+    no Dot MORE (both would cut it twice). No STANCE_ONLY_SETS set stacks today (checked: no data in vendor PoB src, its
+    ModCache / SkillStatMap, or the 1.0 overlay sets the DotCanStack flag, grep 17 Dec; bridge.lua's owndot note says
+    the same): a guard for a later PoB.
     ([], None) where PoB gives the sets no speed or damage."""
-    rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, DoT, duration)
+    rows: dict[str, tuple[float, float, float, float]] = {}  # label: (hit a use, DoT, duration, ailments a use)
+    speeds: dict[str, float] = {}
     for s in sets or ():
         label, speed = s.get("label"), float(s.get("Speed") or 0)
         if label and label not in rows and speed > 0:
-            hit = (float(s.get("TotalDPS") or 0) + sum(float(s.get(f) or 0) for f in AILMENT_FIELDS if f != "TotalDot")
-                   ) / speed
-            rows[label] = (hit, float(s.get("TotalDot") or 0), float(s.get("Duration") or 0))
+            speeds[label] = speed
+            stacks = bool(s.get("DotCanStack"))
+            ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS if f != "TotalDot") / speed
+            hit = (float(s.get("TotalDPS") or 0) + sum(float(s.get(f) or 0) for f in AILMENT_FIELDS
+                                                       if f != "TotalDot" or stacks)) / speed
+            rows[label] = (hit, 0.0 if stacks else float(s.get("TotalDot") or 0), float(s.get("Duration") or 0), ail)
     gated = STANCE_ONLY_SETS.get(name) or {}
     plain = STANCE_BASE.get(name)
     if plain not in rows:
@@ -3214,18 +3253,48 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
     if scored not in rows or rows[scored][0] + rows[scored][1] <= 0:
         return [], None
     share = min(max(float(share or 0.0), 0.0), 1.0)
-    s_hit, s_dot, lasts = rows[scored]
-    p_hit, p_dot, _ = rows.get(plain, (0.0, 0.0, 0.0)) if plain else (0.0, 0.0, 0.0)
+    s_hit, s_dot, lasts, s_ail = rows[scored]
+    p_hit, p_dot, _, _ = rows.get(plain, (0.0, 0.0, 0.0, 0.0)) if plain else (0.0, 0.0, 0.0, 0.0)
     mods: list[dict] = []
     parts = []
-    if s_hit > 0:
-        avg = share * s_hit + (1 - share) * p_hit
-        if abs(avg / s_hit - 1) > 1e-9:
-            mods.append(raw_mod("DPS", "MORE", 100 * (avg / s_hit - 1), name, tag=SIDE_STANCE_ENTRY))
-        parts.append(f"hits x{avg / s_hit:.3f} ({s_hit:,.0f} a use in the stance, {p_hit:,.0f} plain)")
+    dot = 1.0
     if s_dot > 0:
         up = min(1.0, share * max(float(uses or 0.0), 0.0) * lasts) if lasts > 0 else share
         dot = up + (1 - up) * min(p_dot / s_dot, 1.0)
+    if s_hit > 0:
+        # (MECHR28 row 4; an UNDERCOUNT before) an ADDED set (STANCE_VARIANTS' adds: Worldcutter's wall, Sword Slash's
+        # wave / disk, Perforate's Blood Waves / Sand Disks, Cyclone's enhanced sets) is PoB's add alone, so a stance use
+        # is the kind's use set (else the plain one) PLUS the add (x its spawns a use, ADD_EVERY / ADD_COUNT; one hit a
+        # disk, the main's cautious headline); a replacing set (Worldcutter's Blood-Enhanced ...) is the use itself.
+        in_hit, add_note = s_hit, ""
+        kinds = gated.get(scored) or ()
+        use_set, adds = (STANCE_VARIANTS.get(name) or {}).get(kinds[0] if kinds else "", (None, ()))
+        if scored in adds:
+            use_set = use_set if use_set in rows else plain
+            u_hit = rows[use_set][0] if use_set in rows else 0.0
+            every = ADD_EVERY.get(name, {}).get(scored)
+            k = ((1 / speeds[use_set]) / every if every and use_set in speeds else 1.0) * ADD_COUNT.get(name, {}).get(
+                scored, 1.0)
+            in_hit = u_hit + k * s_hit
+            add_note = f"; a stance use = {use_set or 'no use set'} ({u_hit:,.0f}) + {k:g} x {scored} ({s_hit:,.0f})"
+        avg = share * in_hit + (1 - share) * p_hit
+        # (MECHR28 row 3) the Dot MORE below also reaches the set's ailments (PoB's ailment cfg carries ModFlag.Dot,
+        # CalcOffence 5211), which the DPS MORE already weighs per use: they'd be cut twice. The DPS MORE is lifted so
+        # hits + ailments come out at the per-use weight once: x m (T + A) / (T + dot x A), T the hit, A the ailments a use
+        more = avg / s_hit
+        ail_note = ""
+        if dot < 1 and s_ail > 0:
+            t = s_hit - s_ail
+            if t + dot * s_ail > 0:
+                more = more * s_hit / (t + dot * s_ail)
+                ail_note = f"; lifted x{s_hit / (t + dot * s_ail):.3f} so its ailments aren't cut by the ground's share too"
+            else:
+                ail_note = "; its ailments are cut with the ground too (no hit to lift: an UNDER, named)"
+        if abs(more - 1) > 1e-9:
+            mods.append(raw_mod("DPS", "MORE", 100 * (more - 1), name, tag=SIDE_STANCE_ENTRY))
+        parts.append(f"hits x{avg / s_hit:.3f} ({in_hit:,.0f} a use in the stance, {p_hit:,.0f} plain){add_note}"
+                     f"{ail_note}")
+    if s_dot > 0:
         if abs(dot - 1) > 1e-9:
             mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (dot - 1)), name, tag=SIDE_STANCE_ENTRY,
                                 mod_flags=["Dot"]))
@@ -3239,6 +3308,6 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
                   "basis": (f"PoB scores {name}'s {scored} set at every use; it happens only on a use from Blood / Sand "
                             f"Stance: {share:.0%} of its uses ({how or 'no entry left for it'}), the rest its "
                             f"{plain or 'plain use (no plain set read: 0)'}; coats not read for a side use (the lower "
-                            "reading); a DoT Damage MORE also reaches the set's ailments (none on these sets read; LOW "
-                            "where they have one). Without a stance entry: every use plain"),
+                            "reading); the DoT Damage MORE also reaches the set's ailments, so the DPS MORE is lifted to "
+                            "weigh them once. Without a stance entry: every use plain"),
                   "play": f"Use {name} right after a Blood / Sand Stance entry to get its {scored} set"}
