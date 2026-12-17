@@ -6311,6 +6311,18 @@ def herald_of_thunder(build: Build, main: models.Skill | None) -> tuple[float, l
     return models.herald_of_thunder_model(bolt, hits, kills, up.get("Shock", 0.0), storm, how)
 
 
+def full_dps_entry(build: Build, name: str) -> float:
+    """(MECHR8; the manager 16 Dec 18:40, an UNDERCOUNT) PoB's Full DPS entry `name` ("Best Bleed DPS", ...): from
+    build.stats when it holds the SkillDPS list, else asked of PoB. build.stats carries SkillDPS only under a Full DPS
+    objective (Objective.fields), so the readers that took it from build.stats alone read 0 otherwise: POE2T30166, a Blood
+    Hunt main beside a Bleeding Rapid Assault in Full DPS, build.stats had no SkillDPS while PoB's own list held Best
+    Bleed DPS 23.0, and Blood Hunt's explosions read 0."""
+    entries = (build.stats or {}).get("SkillDPS")
+    if entries is None:
+        entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+    return max((models.number(e.get("dps")) for e in entries or [] if e.get("name") == name), default=0.0)
+
+
 def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
     """(COV72) (added DPS, notes) for the main skill's Haemocrystals (models.haemocrystals_model): its hits a second
     (PoB Speed x HitChance), the Bleed's duration, the strongest Bleed PoB counts (Best Bleed DPS: another skill's, the
@@ -6321,8 +6333,7 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
                "ModSum:INC:AreaOfEffect", "ModSum:MORE:AreaOfEffect"]
     got = build.call("stats", fields=["Speed", "HitChance", "BleedDuration"] + hc_sums)
     hits = models.number(got.get("Speed")) * (models.number(got.get("HitChance")) or 100.0) / 100.0
-    bleed = max((models.number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS") or []
-                 if e.get("name") == "Best Bleed DPS"), default=0.0)
+    bleed = full_dps_entry(build, "Best Bleed DPS")  # (MECHR8: build.stats alone read 0 off a Full DPS objective)
     duration = models.number(got.get("BleedDuration")) or conditions_mod.AILMENT_DURATION["Bleed"]
     # (COV74, R95-4) the crystals are your own Physical Area Hit: your unflagged generic Damage / Physical Damage and
     # Area of Effect modifiers (the bridge's ModSum: the committed build's player modDB, no skill config, so Attack /
@@ -8121,10 +8132,12 @@ def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tup
         return 0.0, []
     # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's hits at what its pools pay)
     stats = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage",
-                                                             "MainHand.PhysicalHitAverage"]))
+                                                             "MainHand.PhysicalHitAverage", "BleedDPS"]))
     hits = models.number(stats.get("Speed")) * models.hit_fraction(stats)
-    bleed = max((models.number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS") or []
-                 if e.get("name") == "Best Bleed DPS"), default=0.0)
+    # (MECHR8, the manager 16 Dec 18:40; POE2T30166, an UNDERCOUNT: build.stats has no SkillDPS off a Full DPS objective,
+    # so this read 0) PoB's Best Bleed DPS asked of PoB when build.stats lacks it, or the main's own Bleed: the larger
+    # (Blood Hunt can't Bleed itself, so its own is 0 today; the larger, never both)
+    bleed = max(full_dps_entry(build, "Best Bleed DPS"), models.number(stats.get("BleedDPS")))
     scale, _ = conditions_mod.consumed_ignite_scale(1.0, hits, 0.0, conditions_mod.AILMENT_DURATION["Bleed"], False)
     raw = build.call("activeSkills", levelStats=[models.BLOOD_HUNT])
     got = next((s.get("levelStats") or {} for s in raw["skills"] if s["name"] == models.BLOOD_HUNT
@@ -13797,8 +13810,7 @@ class Assumptions:
                 # skills when build.stats holds it (POE2T30162: it often doesn't): the larger, never both)
                 mr8d_dps, mr8d_notes = mechr1.dash_blood_loss(
                     main.name, mr8d,
-                    max([number(mr8d_hit.get("BleedDPS"))] + [number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS")
-                                                             or [] if e.get("name") == "Best Bleed DPS"]),
+                    max(number(mr8d_hit.get("BleedDPS")), full_dps_entry(build, "Best Bleed DPS")),
                     (number(mr8d_hit.get("PhysicalHitAverage")) or number(mr8d_hit.get("MainHand.PhysicalHitAverage")))
                     * number(mr8d_hit.get("Speed")) * models.hit_fraction(mr8d_hit),
                     sum(float(m.group(1)) / 100 for e in source_lines

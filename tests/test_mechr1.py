@@ -1592,3 +1592,22 @@ def test_slicing_winds_buff_adds_wind_blades_on_sword_attacks(monkeypatch):
     attack = Skill("Sword Slash", 1, attack=True)
     assert mechr1.is_sword_attack(sword, attack) and not mechr1.is_sword_attack(axe, attack)
     assert not mechr1.is_sword_attack(sword, Skill("Spark", 1)) and not mechr1.is_sword_attack(SimpleNamespace(), attack)
+
+
+def test_full_dps_entry_asks_pob_when_build_stats_has_no_skill_dps():
+    """(MECHR8; POE2T30166) build.stats holds SkillDPS only under a Full DPS objective: ask PoB otherwise."""
+    from builder.search.assumptions import full_dps_entry
+
+    class Fake:
+        def __init__(self, stats):
+            self.stats, self.calls = stats, 0
+
+        def call(self, what, fields=()):
+            self.calls += 1
+            return {"SkillDPS": [{"name": "Best Bleed DPS", "dps": 23.0}, {"name": "Blood Hunt", "dps": 54.0}]}
+
+    off = Fake({"FullDPS": 82.0})
+    assert full_dps_entry(off, "Best Bleed DPS") == pytest.approx(23.0) and off.calls == 1
+    on = Fake({"SkillDPS": [{"name": "Best Bleed DPS", "dps": 40.0}]})
+    assert full_dps_entry(on, "Best Bleed DPS") == pytest.approx(40.0) and on.calls == 0
+    assert full_dps_entry(on, "Best Poison DPS") == 0.0
