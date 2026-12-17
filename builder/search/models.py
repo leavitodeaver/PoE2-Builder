@@ -31622,7 +31622,9 @@ def primed_refill(refill: float, rate: float, primed: float = PRIMED_FREEZE_UNIQ
 # Thorns' buildup and Arctic Howl's Primed Freeze included, as the Frozen box). Adds aren't modelled (an UNDERCOUNT in a
 # fight with adds: up to 40% there). No Freeze source: 0, named.
 FROZEN_COUNT_DURATION = re.compile(r"^(\d+(?:\.\d+)?)% increased skill effect duration per (?:enemy|target) you've frozen in the "
-                                   r"last (\d+(?:\.\d+)?) seconds, up to (\d+(?:\.\d+)?)%$", re.I)
+                                   r"(?:last|past) (\d+(?:\.\d+)?) seconds, up to (\d+(?:\.\d+)?)%$", re.I)
+# (MECHR23: 1.0 says "in the past 8 seconds" (the overlay game-27464856 stat_descriptions); the "last"-only pattern
+# missed the 1.0 line, an UNDERCOUNT)
 
 
 def frozen_count_duration_mods(texts: list[str], freezes: tuple[float, str] | None) -> tuple[list[dict], list[dict]]:

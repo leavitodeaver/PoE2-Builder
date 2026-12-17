@@ -690,7 +690,9 @@ OTHER_INFUSION = re.compile(r"(?:(\d+(?:\.\d+)?)% chance )?when collecting an El
 # Infusion ("any element") not counted toward it (RESEARCH37 R37-9, MEDIUM: Verisium and Elemental Infusions keep separate counters). An increase is
 # linear in damage, so its time-average is the value x that share.
 INFUSION_COLLECTED_DAMAGE = re.compile(r"^(\d+(?:\.\d+)?)% increased (Fire|Cold|Lightning) Damage if you've collected an? "
-                                       r"(Fire|Cold|Lightning) Infusion in the last (\d+(?:\.\d+)?) seconds$", re.I)
+                                       r"(Fire|Cold|Lightning) Infusion in the (?:last|past) (\d+(?:\.\d+)?) seconds$", re.I)
+# (MECHR23: the 1.0 text says "in the past 8 seconds" (the overlay game-27464856 ModItem.lua / stat_descriptions; 0.5
+# PoB's ModCache "in the last 8 seconds"): the "last"-only pattern missed every 1.0 belt line, an UNDERCOUNT)
 KEEP_INFUSION = re.compile(r"^(?:Skills have )?(\d+(?:\.\d+)?)% chance to not remove (?:an Infusion|Elemental "
                            r"Infusions) but still count as consuming(?: them| it)?$", re.I)
 def infusion_keep(lines: list[str], losses: tuple[float, str] | None = None) -> tuple[float, str]:
