@@ -6722,8 +6722,9 @@ def unpaid_press_copies(rates: list[dict], choices: dict | None, groups: list[di
 # the headline. The level: PoB's minion level for the gem level (data.minionLevelTable, as Bone Offering's spike);
 # your minion modifiers through the bridge's minionHitMore (the skill's MinionModifier lines on a Physical area spell
 # hit; the Watcher's "Minions deal (80-120)% increased Damage" among them). Through the boss's Armour and Physical
-# reduction. NOT read (each an UNDERCOUNT, named rows): the beam's 11% crit; the Lightless Stalker's own hits' damage
-# (PoB has no minion for it either); the Watcher's "Minions explode on death" on the eyes' deaths; minion Cast Speed.
+# reduction. NOT in the headline (each an UNDERCOUNT, rows with their DPS since GEMR29): the beam's 11% crit; the
+# Lightless Stalker's own spells' damage (PoB has no minion for it either; STALKER_BOLT / STALKER_BLAST); the Watcher's
+# "Minions explode on death" on the eyes' deaths (WATCHER_EXPLODE). Named only: minion Cast Speed.
 FOUL_EYE = "Foul Eye"
 FOUL_EYE_STALKER = "Lightless Stalker"
 FOUL_EYE_ENTRY = "model-gemr28-foul-eye-beam"
@@ -6739,13 +6740,30 @@ FOUL_EYE_EMERGE = 1.5  # s (emerge_01)
 FOUL_EYE_CRIT = 0.11  # (SpellCritChance 1100: a row, not the headline)
 FOUL_EYE_STALKER_HITS = 1 / 1.5  # the Stalker's hits a second (its slower attack, Eye Blast 1.5 s)
 FOUL_EYE_GAZE = 6.0  # s
+# (GEMR29 row 3: rows only, the headline unchanged) The Stalker's own spells (game 27464856, GrantedEffectStatSets 9333 /
+# 9334: spell_minimum / maximum_base_physical_damage, 0.8-1.2 x the effectiveness, 11% crit; MonsterVarieties 2635
+# LightlessStalker DamageMultiplier 100): Haunting Bolt (LightlessStalkerArc: BaseEffectiveness 3.25, incremental 0.25,
+# damage incremental 0.0345; 0.666 s) and Eye Blast (LightlessStalkerEyeBlast: 5, 0.25, 0.038; 1.5 s). Which it casts
+# when is its AI's (not in the data): two rows, Eye Blast alone each 1.5 s (the hit rate the headline already uses)
+# and Haunting Bolt alone each 0.666 s (close to each other at minion level 32).
+STALKER_BOLT = ((3.25, 0.25, 0.03449999913573265), 0.666)
+STALKER_BLAST = ((5.0, 0.25, 0.03799999877810478), 1.5)
+STALKER_DAMAGE_MULT = 1.0  # (MonsterVarieties LightlessStalker DamageMultiplier 100)
+# The Watcher in the Dark: "Minions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies
+# within 2 metres" (UniqueMinionsExplodeAsPercentPhysicalOnDeath1; builder/preview/uniques.json). An eye's Life: PoB's
+# monsterAllyLifeTable at its minion level x the Foul Eye's LifeMultiplier 70 (MonsterVarieties 2634), your minion Life
+# modifiers not read (the lower reading). Whether an eye that EXPIRES (10 s) or is replaced at the Limit "dies" for it is
+# UNVERIFIED, as is the eye being within 2 m of the boss: a row, one blast an eye born.
+FOUL_EYE_LIFE_MULT = 0.70
+WATCHER_EXPLODE = 0.10  # (8-12)%: the mean
 
 
-def foul_eye_hit(level: float) -> float:
-    """One Foul Eye beam's mean base Physical hit at minion `level`, before the monster's damage multiplier."""
+def foul_eye_hit(level: float, effectiveness: tuple = FOUL_EYE_EFFECTIVENESS) -> float:
+    """One Foul Eye beam's (or, with the Stalker's `effectiveness`, its spell's) mean base Physical hit at minion
+    `level`, before the monster's damage multiplier."""
     from builder.search.models import SKILL_BASE_EFFECTIVENESS
     lv = max(int(number(level) or 1), 1)
-    base, inc, dmg = FOUL_EYE_EFFECTIVENESS
+    base, inc, dmg = effectiveness
     eff = SKILL_BASE_EFFECTIVENESS * base * (1 + inc * (lv - 1)) * (1 + dmg) ** (lv - 1)
     low, high = (round(eff * r) for r in FOUL_EYE_ROLL)
     return (low + high) / 2
@@ -6834,7 +6852,9 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
     armour = number(bosses.defence_vars(bosses.of(stats).name)["enemyArmour"])
     phys = min(max(number(((build.call("getConfig") or {}).get("input") or {}).get("enemyPhysicalReduction")), 0.0),
                100.0)
-    taken = hit * (1 - (armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 0.0)) * (1 - phys / 100)
+    def through(h: float) -> float:
+        return h * (1 - (armour / (armour + 10 * h) if armour > 0 and h > 0 else 0.0)) * (1 - phys / 100)
+    taken = through(hit)
     own = models.hits_per_second(models.at_main_share(stats)) if main is not None and stats else 0.0
     others = own + FOUL_EYE_STALKER_HITS
     gaze = min(1.0, FOUL_EYE_STALKER_HITS * FOUL_EYE_GAZE)
@@ -6845,6 +6865,14 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
     if dps <= 0:
         return [], []
     steady, steady_eyes = foul_eye_fight(others, 0.0, gaze)
+    # (GEMR29 row 3) the rows for the parts left out of the headline
+    s_more_raw = stalker.get("minionHitMore")
+    s_more = number(s_more_raw) if s_more_raw is not None and number(s_more_raw) > 0 else more
+    stalker_dps = [through(foul_eye_hit(level, eff) * STALKER_DAMAGE_MULT * s_more) / every
+                   for eff, every in (STALKER_BLAST, STALKER_BOLT)]
+    eye_life = models.table_at("monsterAllyLifeTable", int(level)) * FOUL_EYE_LIFE_MULT
+    births = FOUL_EYE_CHANCE * gaze * others
+    blast_dps = births * through(WATCHER_EXPLODE * eye_life) if eye_life > 0 else 0.0
     fed, fed_eyes = foul_eye_fight(others, seconds, gaze, self_feed=True)
     fed_fail, _ = foul_eye_fight(others, seconds, gaze, replace=False, self_feed=True)
     ramp = (f"over the fight ({fight_how}), the eyes followed from none at the start: {beams:.2f} beams a second on "
@@ -6868,8 +6896,15 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
                  f"no ramp (the steady state): +{steady * taken:,.1f} DPS",
                  f"with the beam's {FOUL_EYE_CRIT:.0%} crit (+100% crit damage, UNVERIFIED for a monster): "
                  f"+{dps * (1 + FOUL_EYE_CRIT):,.1f} DPS",
-                 "not counted (each an UNDERCOUNT): the Lightless Stalker's own Hits' damage, the Watcher's minion "
-                 "explosions on the eyes' deaths, minion Cast Speed on the beam"],
+                 f"with the Lightless Stalker's own spells (PoB has no Stalker minion either; which it casts is its AI's): "
+                 f"Eye Blast alone each {STALKER_BLAST[1]:g} s +{stalker_dps[0]:,.1f} DPS more, Haunting Bolt alone each "
+                 f"{STALKER_BOLT[1]:g} s +{stalker_dps[1]:,.1f} DPS more (x{s_more:.2f} minion modifiers, through "
+                 "the Armour; its 11% crit not read)",
+                 f"with the Watcher's minion explosions, one an eye born ({births:.2f}/s; UNVERIFIED whether an eye "
+                 f"expiring or replaced at the Limit 'dies', and whether it's within 2 m of the boss): "
+                 f"{WATCHER_EXPLODE:.0%} of an eye's {eye_life:,.0f} Life (PoB's ally Life at level {level:g} x"
+                 f"{FOUL_EYE_LIFE_MULT:.2f}; your minion Life modifiers not read) +{blast_dps:,.1f} DPS more",
+                 "not counted (an UNDERCOUNT): minion Cast Speed on the beam"],
         "play": ("Keep Lightless Stalker summoned and keep hitting the boss: each Hit you or the Stalker land has a 20% "
                  f"chance to summon a Foul Eye: about {eyes:.1f} eyes up, +{dps:,.1f} DPS. Without the Stalker: none.")}
     return [models.added_input(FOUL_EYE_INPUT, dps)], [note]
