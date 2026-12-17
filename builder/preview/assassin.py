@@ -152,7 +152,7 @@ def deaths_dagger_entry(build: Any) -> list[dict]:
     if pob <= 0:
         return []
     entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-    pob = min(pob, sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+    pob = min(pob, sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                        if e.get("name") == DEATHS_DAGGER))
     if pob <= 0:
         return []

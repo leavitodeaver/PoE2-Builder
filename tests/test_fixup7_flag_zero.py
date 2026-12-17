@@ -87,3 +87,22 @@ def test_no_reader_turns_a_zero_mana_cap_into_one():
     root = pathlib.Path(__file__).resolve().parents[1] / "builder"
     hits = [str(p) for p in root.rglob("*.py") if '"mana_cap_scale", 1.0) or 1.0' in p.read_text(encoding="utf-8")]
     assert hits == []
+
+
+def test_a_skill_dps_entry_with_count_zero_adds_nothing():
+    """(FIXUP7) PoB reads a gem's Count as written ("0" is 0: SkillsTab.lua 348 / 1081) and adds dps x count (Calcs.lua
+    178); `e.get("count") or 1` counted a 0-count entry once."""
+    from builder.search import models
+
+    assert models.entry_count(0) == 0.0 and models.entry_count(None) == 1.0 and models.entry_count(3) == 3.0
+
+
+def test_no_count_or_one_left_on_skill_dps_entries():
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[1] / "builder"
+    pat = re.compile(r'(?:number\()?\b(?:e|entry)\.get\("count"\)\)? or 1\b')  # (PoB SkillDPS entries only)
+    hits = [f"{p.name}:{i}" for p in root.rglob("*.py") for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+            if pat.search(line) and "dps" in line]
+    assert hits == []

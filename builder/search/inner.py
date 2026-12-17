@@ -54,7 +54,7 @@ from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
 from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
                                    press_use_rate)
-from builder.search.models import DEMISE_TIE, press_action
+from builder.search.models import DEMISE_TIE, entry_count, press_action
 from builder.search.objective import (
     CLEAR_FIELDS, COST_WARNINGS, DARKNESS_FIELDS, GEM_GROUPS_POB, NEGATED_BOX_LINES, RECOVERY_INPUTS, SKILL_SLOTS,
     SKILL_SLOTS_POB, SUSTAIN_FIELDS,
@@ -1681,13 +1681,13 @@ class Search:
         if undeath == before:
             return []
         on = {g["index"] for g in self.build.groups() if g.get("enabled", True)}
-        live = {(r["group"], r["gem"]): int(number(r.get("count")) or 1) for r in self.build.call("gemCounts")["rows"]}
+        live = {(r["group"], r["gem"]): int(entry_count(r.get("count"))) for r in self.build.call("gemCounts")["rows"]}
         said: list[str] = []
         for key, (row, cap, why) in gems.items():
             if not row.get("temporary") or key[0] not in on or key not in live:
                 continue
             new_cap, new_why = gem_count_cap(row, bond, undeath, True)
-            target = min(int(number(row.get("count")) or 1), new_cap)
+            target = min(int(entry_count(row.get("count"))), new_cap)
             if target == live[key]:
                 continue
             self.build.call("setGemCount", group=key[0], gem=key[1], count=target, fields=[])
@@ -6583,7 +6583,7 @@ def gem_count_cap(row: dict, bond: bool = False, undeath: tuple[float, float] | 
     minion skill (KeywordPopups UndeadArchon: "Temporary Minion Skills have 100% more Limit of Minions summoned"; a
     Temporary minion "does not revive after it dies"): its limit mixed over the fight, (1 - up) x limit + up x limit x
     factor, rounded to the nearest whole minion (a count is whole)."""
-    count = int(number(row.get("count")) or 1)
+    count = int(entry_count(row.get("count")))
     own = list(row.get("own") or [])
     if own:
         base = max(int(number(o["value"])) for o in own)
@@ -8619,7 +8619,7 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
             name, source = e.get("name"), e.get("source") or e.get("name")
             if name in on_death or source in on_death:
                 continue
-            dps = number(e.get("dps")) * (e.get("count") or 1) * scales.get(name, 1.0) * presses.get(
+            dps = number(e.get("dps")) * entry_count(e.get("count")) * scales.get(name, 1.0) * presses.get(
                 press_key(name, e.get("source")), 1.0)
             shown = name or e.get("label") or "an unnamed skill"  # (FIXUP2 row 3, F41: the bridge's label, shown only)
             key = shown if source == name else f"{shown} ({source})"

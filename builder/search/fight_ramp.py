@@ -2267,7 +2267,7 @@ def press_fight(build, rates: list[dict], main: int | None, pressed: set[int]) -
     # the ready fuse presses (Q2 of 1 Dec 17:08: a grenade or Orb thrown where the boss appears, so its first one goes
     # off at t = 0, or as much sooner as the gap holds)
     staged = bool((getattr(build, "gap_plays", None) or {}).get("sigil"))
-    entries = {str(e.get("name")): number(e.get("dps")) * (number(e.get("count")) or 1.0)
+    entries = {str(e.get("name")): number(e.get("dps")) * models_mod.entry_count(e.get("count"))
                for e in (getattr(build, "stats", None) or {}).get("SkillDPS") or [] if isinstance(e, dict)}
     total, s_main = sum(entries.values()), gap_main_share(build)
     plays, fused = [], []

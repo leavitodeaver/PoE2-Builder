@@ -26,7 +26,7 @@ from builder.search import advice, boss_hits, flasks, involvement, recovery
 from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
-from builder.search.models import DAMAGE_TYPES, MAIN_TIME, press_key, with_darkness
+from builder.search.models import DAMAGE_TYPES, MAIN_TIME, entry_count, press_key, with_darkness
 
 FLOOR_WEIGHT = 6.0
 HARD_WEIGHT = 15.0
@@ -1452,7 +1452,7 @@ class Objective:
             name, press = e.get("name"), press_key(e.get("name"), e.get("source"))
             own = max(cull, 0.0) if name == CULL_ENTRY else 1.0
             if name in self.entry_scales or press in self.press_scales or own != 1.0:
-                total += number(e.get("dps")) * (e.get("count") or 1) * (
+                total += number(e.get("dps")) * entry_count(e.get("count")) * (
                     self.entry_scales.get(name, 1.0) * self.press_scales.get(press, 1.0) * own - 1)
         return total
 
@@ -1495,7 +1495,7 @@ class Objective:
         for entry in stats.get("SkillDPS") or []:
             source = entry.get("source") or entry.get("name")
             if entry.get("name") in self.on_death or source in self.on_death:
-                amount += number(entry.get("dps")) * (entry.get("count") or 1)
+                amount += number(entry.get("dps")) * entry_count(entry.get("count"))
                 names.append(entry["name"] if source == entry.get("name") else f"{entry['name']} from {source}")
         return amount, names
 
