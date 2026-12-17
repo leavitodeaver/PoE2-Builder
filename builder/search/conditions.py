@@ -12026,6 +12026,30 @@ ENEMY_FULL_LIFE_VAR = "conditionEnemyFullLife"
 # A Bleed / Poison bypassing the shield takes Life from its first one: then the Full Life window's cut is kept (lower).
 OPENING_BLOW_TEXT = re.compile(r"\bOpening Blows?\b", re.I)
 OPENING_BLOW_UNIQUE_10 = 0.05  # (the Life above 95%)
+# (PARSE15, from MECHR19) "N% increased / reduced Opening Blow Threshold" (stat base_opening_strike_threshold_+%,
+# Mods UniqueDomhanMonk4: 50%, a Domhan soul line; game 27434897 stat_descriptions: "{0}% increased [OpeningBlow|Opening
+# Blow] Threshold"). Sources (checked: every game table holding an opening_strike threshold stat, 27434897 (Mods,
+# ModType, PassiveSkills, stat sets, BuffDefinitions): Mods UniqueDomhanMonk4 alone; opening_strike_threshold_+%_against_
+# rare_or_unique and combined_opening_strike_threshold_+% sit on no row; the Killstreak 800 milestone's "50% increased
+# Opening Blow Threshold" is KeywordPopups text (an area's kills, mapping; not read here, named); PoB 1.0's ModParser has no
+# rule: no parse; poe2db: /us/Opening_Blow is a 404 and its search lists nothing, so no second source (UNVERIFIED)). READING (MEDIUM-LOW): the threshold is the Life a Hit
+# may have taken from full (a Unique's 5%), so +50% opens the window to the top 7.5% (above 92.5%). The Thai text reads
+# "increased ease of Opening Blow", so it widens; the other reading (the 95% raised to 142.5%) would make a unique's
+# upside close the window entirely. Capped to the whole bar; reduced narrows it, at least 0.
+OPENING_BLOW_THRESHOLD = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Opening Blow Threshold$", re.I)
+
+
+def opening_blow_top(texts) -> tuple[float, str]:
+    """(PARSE15) The top of a Unique's Life its Opening Blows land in: OPENING_BLOW_UNIQUE_10 x (1 + the build's
+    "Opening Blow Threshold" lines / 100), held to [0, 1] (OPENING_BLOW_THRESHOLD's note), and how."""
+    inc = 0.0
+    for t in texts or ():
+        m = OPENING_BLOW_THRESHOLD.match(str(t).strip())
+        if m:
+            inc += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+    top = min(max(OPENING_BLOW_UNIQUE_10 * (1 + inc / 100), 0.0), 1.0)
+    return top, (f"{inc:+g}% Opening Blow Threshold: the top {OPENING_BLOW_UNIQUE_10:.0%} x {1 + inc / 100:.2f}"
+                 if inc else "")
 
 
 # (PARSE8, RESEARCH116 C2, the manager 16 Dec 08:51) FULL-LIFE ENTRIES. A boss that heals back to full mid-fight is on
@@ -17337,9 +17361,10 @@ class Conditions:
         ailments = inflict * models.hits_per_second(read)
         share, cut = enemy_full_life_window(shield, off / on, chaos, ailments, bosses.PRESETS[boss].life, on)
         if opening and ailments <= 0:  # (R10 MECH146, 1.0.0 line 546: Opening Blows above 95% of a Unique's Life)
-            share = opening_blow_share(shield, off / on / (1.0 + chaos))
-            cut = (f"Opening Blows land while it is above {1 - OPENING_BLOW_UNIQUE_10:.0%} of its Life (a Unique; 1.0.0 "
-                   f"line 546): its shield and the top {OPENING_BLOW_UNIQUE_10:.0%} of its Life"
+            top, widened = opening_blow_top(texts)  # (PARSE15: Domhan's "Opening Blow Threshold")
+            share = opening_blow_share(shield, off / on / (1.0 + chaos), top)
+            cut = (f"Opening Blows land while it is above {1 - top:.1%} of its Life (a Unique; 1.0.0 "
+                   f"line 546): its shield and the top {top:.1%} of its Life" + (f" ({widened})" if widened else "")
                    + (f"; {cut}" if cut else ""))
         return per_entries(share, (f"{boss}'s Energy Shield is {shield:.1%} of its pool and is taken before its Life, so its "
                        f"Life stays full while you strip it; Full DPS {on:,.0f} then, {off:,.0f} after"

@@ -1,4 +1,5 @@
 """PARSE15: the 1.0 item lines lane (successor of PARSE14)."""
+import pytest
 from builder.search import models
 
 CHILL = ["Enemies Chilled by your Hits can be Shattered as though Frozen"]
@@ -17,3 +18,19 @@ def test_shatter_chill_respects_cold_cannot_chill():
     # (an old caller without the bridge's fields: the Cold hit as before)
     assert models.shatter_kill_chance(CHILL, {"ChillChanceOnHit": 0, "ColdHitAverage": 120}) == 1.0
     assert "ChillHitDamage" in models.SHATTER_FIELDS and "ChillCritDamage" in models.SHATTER_FIELDS
+
+
+# --- Domhan's "Opening Blow Threshold" widens the boss's Opening Blow window (MECHR19) ----------------------------------
+def test_opening_blow_threshold_widens_the_window():
+    from builder.search import conditions as c
+    assert c.opening_blow_top([]) == (0.05, "")
+    top, how = c.opening_blow_top(["50% increased Opening Blow Threshold"])
+    assert top == pytest.approx(0.075) and "+50%" in how
+    assert c.opening_blow_top(["50% increased Opening Blow Threshold", "20% reduced Opening Blow Threshold"])[0] \
+        == pytest.approx(0.065)
+    assert c.opening_blow_top(["200% reduced Opening Blow Threshold"])[0] == 0.0
+    # (the window: no shield, the box doubling the DPS: the top 7.5% at half the time per Life)
+    assert c.opening_blow_share(0.0, 1.0, top) == pytest.approx(0.075)
+    assert c.opening_blow_share(0.0, 0.5, top) > c.opening_blow_share(0.0, 0.5)
+    # (the line alone names Opening Blows, so the window is read for it)
+    assert c.OPENING_BLOW_TEXT.search("50% increased Opening Blow Threshold")
