@@ -15508,6 +15508,8 @@ class Assumptions:
             for note in skill_notes:  # (FIXUP6: a preview model's cut of PoB's own entry, e.g. Death's Dagger)
                 self.cut_entries(note.pop("entry_cut", None) or {})
             hand_mods, hand_notes = hand_mods + skill_mods, hand_notes + skill_notes
+            for note in skill_notes:  # (MECHR15: a hidden helper's own Full DPS entry, counted by the note instead)
+                build.objective.entry_scales.update(note.get("full_dps") or {})
             preview_added += skill_added
         if agony_rate > 0:  # (a press: the button cap counts it, as Bastion of Light's taps: models.ITEM_PRESSES)
             presses = getattr(build, models.ITEM_PRESSES, None)

@@ -2529,6 +2529,13 @@ class Gems:
             return set()
         labels = set(skills[index - 1].get("statSets") or [])
         never: set[tuple[int, str]] = set()
+        from builder.preview.skills import HELPER_SKILLS  # (MECHR15: Shadow Assault's hidden Shade Dash, POE2T31225)
+
+        names = {s.get("name") for s in skills}
+        for i, skill in enumerate(skills, start=1):
+            parent = HELPER_SKILLS.get(skill.get("name") or "")
+            if parent and parent in names:
+                never |= {(i, label) for label in skill.get("statSets") or [None]}
         for note in getattr(self.assumptions, "active", None) or []:
             shares = note.get("set_shares") if isinstance(note, dict) else None
             if not shares or not set(shares) <= labels:
