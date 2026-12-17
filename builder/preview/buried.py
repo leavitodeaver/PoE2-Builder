@@ -55,9 +55,11 @@ class Supply:
     limit: float = BLADE_LIMIT
     makers: list[tuple[str, float, str]] = field(default_factory=list)
     with_stance: float = 0.0  # (Sand Disks only: uses from Sand Stance a second)
+    taken: str = ""  # (MECHR15, A67-402: the Blades Seething Metal liquefies, off every maker's rate)
 
     def how(self) -> str:
-        return "; ".join(f"{name} {rate:.2f}/s ({how})" for name, rate, how in self.makers) or "no maker in the build: 0"
+        made = "; ".join(f"{name} {rate:.2f}/s ({how})" for name, rate, how in self.makers) or "no maker in the build: 0"
+        return made + (f"; {self.taken}" if self.taken else "")
 
 
 def _uses(build: Any, main: Any, stats: dict, name: str) -> tuple[float, str, dict]:
@@ -103,9 +105,11 @@ def _boss_radius(stats: dict) -> float:
     return bosses.hit_radius(stats)[0]
 
 
-def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None, reach: float = NEAR_YOU) -> Supply:
+def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None, reach: float = NEAR_YOU,
+                 liquefy: bool = True) -> Supply:
     """The build's Buried Blades within `reach` of the boss (only: the makers to count, e.g. a support's own group;
-    None: all). With Blade Plunge in the build, each lives until its next release (R101-52)."""
+    None: all). With Blade Plunge in the build, each lives until its next release (R101-52). liquefy: take off the
+    Blades Seething Metal turns into swords (its own model reads the whole supply: False)."""
     from builder.preview import plunge, rain
 
     from builder.search import r10_models10  # (R10 MODEL10: 1.0's '+N to Buried Blade Limit', on both limits)
@@ -137,6 +141,22 @@ def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = Non
         alive += made * min(BLADE_SECONDS, channel_s / 2)
     out.rate = sum(rate for _, rate, _ in out.makers)
     out.alive = min(out.limit, alive)
+    if liquefy and out.rate > 0:
+        # (MECHR15, A67-402 AUDIT102 pass 406x; a small OVERCOUNT) Seething Metal liquefies a Buried Blade in your
+        # Presence every 2 s into a floating sword (seething_model counts the swords), so that Blade is gone: every
+        # other reader of the supply (the Blades in your Presence lines, Buried Blade supports, Blade Plunge's combo)
+        # counted it too. The swords' share comes off every maker alike (which maker's Blade it takes: LOW).
+        from builder.preview.duplicity import _group
+
+        if build is not None and _group(build, SEETHING) is not None:
+            full = out if only is None else blade_supply(build, main, stats, reach=reach, liquefy=False)
+            swords = min(1 / LIQUEFY_S, full.rate)
+            keep = max(0.0, 1 - swords / full.rate) if full.rate > 0 else 1.0
+            out.makers = [(name, rate * keep, how) for name, rate, how in out.makers]
+            out.rate *= keep
+            out.alive *= keep
+            out.taken = (f"Seething Metal liquefies {swords:.2f}/s of the {full.rate:.2f}/s into swords: "
+                         f"x{keep:.2f} left")
     return out
 
 
@@ -254,7 +274,7 @@ def seething_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     group = _group(build, SEETHING) if main is not None else None
     if group is None:
         return [], [], 0.0
-    blades = blade_supply(build, main, stats)
+    blades = blade_supply(build, main, stats, liquefy=False)  # (its swords take from the whole supply)
     swords = min(1 / LIQUEFY_S, blades.rate)
     sword = seething_sword_rate(build, group)
     if sword is not None:
