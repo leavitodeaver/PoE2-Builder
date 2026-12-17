@@ -13809,6 +13809,11 @@ class Assumptions:
         hand_notes += beam_notes
         for note in beam_notes:  # (its own group's entry, MECHB45's tally)
             self.cut_entries(note.pop("entry_cut", None) or {})
+        from builder.search import r10_gemr1 as gemr23_r1  # (GEMR23: Blessing of Lunaris' Cold gain and Moonbeams)
+        gemr23_lb_mods, gemr23_lb_notes = gemr23_r1.lunaris_for(self, main, stats, forbidden)
+        hand_mods, hand_notes = hand_mods + gemr23_lb_mods, hand_notes + gemr23_lb_notes
+        for note in gemr23_lb_notes:  # (PoB's own entry for the beam, if its group is in Full DPS)
+            self.cut_entries(note.pop("entry_cut", None) or {})
         rolling = any(str(n.get("label", "")).startswith("Time spent dodge rolling") for n in hand_notes)
         trail, trail_mods, trail_notes = trail_of_caltrops(build, stats, main, rolling)  # (GEM26, R35-23)
         hand_mods += trail_mods + ([models.added_input("TrailOfCaltrops", trail)] if trail > 0 else [])

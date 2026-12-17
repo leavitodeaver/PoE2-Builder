@@ -5841,3 +5841,130 @@ def worldcutter_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict
         "play": (f"Channel {WORLDCUTTER} to {stages} Stage{'s' if stages != 1 else ''} and release"
                  + (" (its maximum)" if stages == top else "")
                  + (f". Released at 1 Stage: x{one / gain:.2f} as much a second." if stages != 1 else "."))}]
+
+
+# Blessing of Lunaris (GEMR23; MECHR18's rank 571, GEMR22: an UNDERCOUNT, PoB counts neither part). The 1.0 data
+# (overlay act_str.lua BlessingOfLunarisPlayer / BlessingOfLunarisBeamSpellPlayer; game 27464856): "Offer your Energy
+# Shield to Lunaris to receive a blessing, gaining bonus Cold damage for yourself. While the Buff is active, your Cold
+# Spells call down Moonbeams on Hit". The Buff: base_skill_effect_duration 10000, cooldown 20 s (1 use), cost in Energy
+# Shield, blessing_of_lunaris_spell_damage_%_to_gain_as_cold_damage (53 at level 20, +0.5 a quality point: "{0}% of
+# Spell Damage Gained as extra Cold Damage"). Its Moonbeam: a Cold Area Spell, cooldown 2.5 s (1 use), 313-470 Cold at
+# level 20, 0.95 s after the Hit, "up to {0} other targets" (the extra beams go to OTHER targets: none on a lone boss, as
+# Lunar Blessing's beam, the same wolf_lunar_blessing_beam_attack text). PoB maps neither stat and has no trigger for the
+# beam (checked: vendor PoB src SkillStatMap / Modules and the 1.0 overlay's Data: no blessing_of_lunaris reader). No
+# earlier reader (checked, 17 Dec: git grep -i "blessing.of.lunaris|BlessingOfLunaris|blessing_of_lunaris" over gem-10,
+# mech-r1, items-17, pbexport-8, roles-1, parse-3, fixup-2, rel-6, seedfix-1: fixup-2's assumptions.moonbeam names it
+# only to leave it OUT of Lunar Blessing's beams). Sources: the gem (Tier 0 in the 1.0 data: whether it drops is
+# UNVERIFIED) and The Everlasting Gaze ("Grants Skill: Level (1-20) Blessing of Lunaris", 1.0.0 lines 243-246).
+# Model (no flat rate: the gem's own duration and cooldown, the main's own hits): the Buff used off cooldown, up
+# duration / max(cooldown, duration) of the fight (its base duration; increased Skill Effect Duration not read: an
+# UNDERCOUNT where a build has it; Buffs-expire-slower read as Lunar Blessing's, _buff_expiry). (1) The gain as a
+# DamageGainAsCold BASE on Spells (PoB's ModFlag.Spell), x the uptime: every Spell of yours, the main and the rest.
+# (2) Beams a second = min(the beam's cooldown rate (PoB's Speed for it), the main Cold Spell's Hits a second x its
+# share of the fight) x the uptime, each PoB's Moonbeam use, x the share of beams that find the boss still in their spot
+# 0.95 s later (bosses.still_there, as Lunar Blessing's). "Cold Spells": the main skill's types hold Spell and Cold
+# (the Buff's gained Cold doesn't make a Spell a Cold Spell: MEDIUM); a beam's own hit calling another beam is not
+# counted (UNVERIFIED; the cooldown caps it anyway). The ES cost (263 at level 20 each use) is not counted. MEDIUM.
+LUNARIS = "Blessing of Lunaris"
+LUNARIS_ENTRY = "model-gemr23-blessing-of-lunaris"
+LUNARIS_BEAM_ID = "BlessingOfLunarisBeamSpellPlayer"
+LUNARIS_GAIN_STAT = "blessing_of_lunaris_spell_damage_%_to_gain_as_cold_damage"
+LUNARIS_DURATION, LUNARIS_COOLDOWN = 10.0, 20.0  # s (the 1.0 data's, as fallbacks)
+LUNARIS_DELAY, LUNARIS_RADIUS = 0.95, 2.4  # s (wolf_lunar_blessing_beam_attack_delay_ms 950); m (radius 24)
+LUNARIS_COLD_SPELL = frozenset({"Spell", "Cold"})
+LUNARIS_BEAM_COOLDOWN = 2.5  # s (BlessingOfLunarisBeamSpellPlayer's cooldown, the fallback where the bridge gives none)
+
+
+def lunaris_uptime(duration: float, cooldown: float) -> float:
+    """The Buff's share of the fight, used off cooldown (its cooldown runs while it lasts)."""
+    return min(1.0, duration / max(cooldown, duration)) if duration > 0 else 0.0
+
+
+def lunaris_beams(cap: float, hits: float, uptime: float, share: float = 1.0) -> float:
+    """Moonbeams a second on the boss (see above)."""
+    return min(max(cap, 0.0), max(hits, 0.0)) * min(max(uptime, 0.0), 1.0) * min(max(share, 0.0), 1.0)
+
+
+def lunaris_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Blessing of Lunaris' gained Cold on Spells and its Moonbeams (see above). The beams come as an
+    added_input mod; a note's entry_cut takes PoB's own entry for the beam out."""
+    from builder.search import bosses, models
+    from builder.search.assumptions import _child_left, main_time_share, skill_types_of
+    if not rules10.on() or LUNARIS_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    group = next((g for g in build.groups() if g.get("enabled", True)
+                  and any(x.get("name") == LUNARIS and x.get("enabled", True) for x in g.get("gems") or [])), None)
+    if group is None:
+        return [], []
+    info = next((s for s in (build.call("activeSkills", levelStats=[LUNARIS]) or {}).get("skills") or []
+                 if s.get("name") == LUNARIS and not s.get("disabled")), None)
+    if info is None:
+        return [], []
+    skill = models.Skill.of(info)
+    gain = number((skill.level_stats or {}).get(LUNARIS_GAIN_STAT))
+    duration = number((skill.level_stats or {}).get("base_skill_effect_duration")) / 1000 or LUNARIS_DURATION
+    expiry, expiry_how = (stats or {}).get("_buff_expiry") or (1.0, "")
+    duration *= expiry
+    cooldown = (skill.cooldown or LUNARIS_COOLDOWN) / (skill.cooldown_recovery or 1.0)
+    up = lunaris_uptime(duration, cooldown)
+    up_how = (f"lasts {duration:.1f} s" + (f" (x{expiry:.3f}: {expiry_how})" if expiry != 1.0 else "")
+              + f", its cooldown {cooldown:.1f} s, used off cooldown: up {up:.0%} of the fight")
+    mods, notes = [], []
+    if gain > 0 and up > 0:
+        mods.append(models.raw_mod("DamageGainAsCold", "BASE", gain * up, tag="BlessingOfLunaris", mod_flags=["Spell"]))
+        notes.append({
+            "label": f"{LUNARIS}: {gain:g}% of Spell Damage gained as extra Cold while the Buff lasts*",
+            "value": f"+{gain * up:.1f}% as Cold on Spells", "confidence": "MEDIUM", "entry": LUNARIS_ENTRY,
+            "basis": (f"PoB maps no reader for it. {gain:g}% x the Buff's uptime ({up_how}). Increased Skill Effect "
+                      "Duration on it not read (an UNDERCOUNT where the build has it); its Energy Shield cost not counted"),
+            "play": (f"Use {LUNARIS} whenever it is off cooldown: up {up:.0%} of the fight; your Spells gain {gain:g}% of "
+                     "their damage as Cold while it lasts. Without it: none.")})
+    n = next((i for i, s in enumerate(group.get("skills") or [], 1) if s.get("id") == LUNARIS_BEAM_ID), 0)
+    if not n or main is None:
+        return mods, notes
+    types = set(skill_types_of(build.ctx, main.name))
+    sets = build.call("setRates", index=group["index"], active=n)["sets"] or [{}]
+    row = max(sets, key=lambda x: number(x.get("TotalDPS")))
+    # (POE2T31357: PoB gives the triggered beam no rate, Speed 0: its hit from the set, its rate from its own cooldown)
+    own = next((r for r in (build.call("activeSkills") or {}).get("skills") or [] if r.get("skillId") == LUNARIS_BEAM_ID),
+               {})
+    cooldown_beam = (number(own.get("cooldown")) or LUNARIS_BEAM_COOLDOWN) / (number(own.get("cooldownRecovery")) or 1.0)
+    cap = number(row.get("Speed")) or 1 / cooldown_beam
+    beam = (number(row.get("TotalDPS")) / number(row.get("Speed")) if number(row.get("Speed")) > 0
+            else number(row.get("AverageHit")) or number(row.get("AverageDamage")))
+    pob = 0.0
+    if group.get("fullDPS"):
+        full = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+        pob = number(full.get("TotalDPS")) * _child_left(build, group)
+    cut = {"Moonbeam": pob} if pob > 0 else {}
+    if not LUNARIS_COLD_SPELL <= types:
+        notes.append({"label": f"{LUNARIS}: Moonbeams*", "value": "0 DPS", "confidence": "MEDIUM",
+                      "entry": LUNARIS_ENTRY, "entry_cut": cut,
+                      "basis": f"{main.name} isn't a Cold Spell, so it calls down no Moonbeams"
+                               + (f"; PoB's own {pob:,.1f} DPS entry for the beam taken out" if pob > 0 else "")})
+        return mods, notes
+    got = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
+    hits = number(got.get("Speed")) * models.hit_fraction(got) * main_time_share(build, main)
+    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    radius = number(row.get("AreaOfEffectRadius")) / 10 or LUNARIS_RADIUS
+    there, there_how = bosses.still_there(boss, radius, LUNARIS_DELAY)
+    there_fixed, _ = bosses.still_there(boss, radius, LUNARIS_DELAY, moves="fixed")
+    rate = lunaris_beams(cap, hits, up, there)
+    dps = rate * beam
+    if dps > 0:
+        mods.append(models.added_input("BlessingOfLunaris", dps))
+    standing = lunaris_beams(cap, hits, up) * beam
+    notes.append({
+        "label": f"{LUNARIS}: a Moonbeam on your Cold Spell Hits while the Buff lasts*", "value": f"{dps:,.1f} DPS",
+        "confidence": "MEDIUM", "entry": LUNARIS_ENTRY, "entry_cut": cut,
+        "basis": (f"one beam on the boss per Hit ({hits:.2f} Hits a second from {main.name}), at most {cap:.2f} a second "
+                  f"(the beam's cooldown), while the Buff is up ({up_how}): {rate:.3f} beams a second at {beam:,.1f} "
+                  f"each (PoB's Moonbeam). Its extra beams go to other targets: none on a lone boss. The beam strikes "
+                  f"0.95 s after the Hit: {there_how}, x{there:.2f} (rows: the boss standing still {standing:,.1f} DPS; "
+                  f"every move its mean length {lunaris_beams(cap, hits, up, there_fixed) * beam:,.1f})"
+                  + (f"; PoB's own {pob:,.1f} DPS entry (the cooldown rate all fight) taken out" if pob > 0 else "")),
+        "play": (f"Keep {LUNARIS} up and keep hitting with {main.name}: a Moonbeam follows a Hit, one each "
+                 f"{1 / cap if cap > 0 else 0:.1f} s at most: {dps:,.1f} DPS here; without the Buff: 0.")})
+    return mods, notes
