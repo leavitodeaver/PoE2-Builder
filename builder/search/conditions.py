@@ -14052,7 +14052,33 @@ def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], s
 
 def shock_share(stats: dict) -> float:
     """The boss Shocked: by hits (ailment_uptime) or by standing in your Shocked Ground (or a Whirlwind carrying its
-    debuff: _ground_shocked), taken as independent."""
+    debuff: _ground_shocked), taken as independent; (MECHR18) and while Electrocuted where the build holds "Targets you
+    Electrocute are Shocked" (electrocute_shocks)."""
+    share = _shock_share_hits(stats)
+    if electrocute_shocks(stats.get("_texts") or []):
+        share = 1.0 - (1.0 - share) * (1.0 - min(max(models.immobilised_share(stats, "Electrocute")[0], 0.0), 1.0))
+    return share
+
+
+# (MECHR18, 1.0 Master at Arms "The Storm Lord", node 9029 on data/pob-tree-1_0: "Lightning damage from Hits does not
+# Contribute to Shock Chance" (ledger mechr18-lightning-no-shock-chance: PoB's LightningCannotShock, so ShockChancePerHit
+# loses the Lightning part for every reader) + "Targets you Electrocute are Shocked" (here: the boss is Shocked for the
+# share of the fight it is Electrocuted, models.immobilised_share, the build's own Electrocutes; none: 0), taken as
+# independent of the Shocks by hits. Without this the first line alone would drop the node's Shock (an UNDERCOUNT); before
+# MECHR18 neither line was read, so Lightning hits Shocked at PoB's chance (an OVERCOUNT where Electrocute is rarer).
+# Readers searched by meaning on every lane tip ("Electrocute are Shocked", "shocked when electrocuted", "contribute to
+# Shock"): only builder/preview/master_at_arms.py's listing, marked unparsed (checked: MECHR18, 17 Dec). The 1.0 stat
+# enemies_are_shocked_when_electrocuted sits on that node only among player sources (checked: data/game-27434897
+# PassiveSkills / Mods / SoulCoreStats / skill stat sets, scratch/mechr18/sweep.py; poe2db not consulted: UNVERIFIED there).
+ELECTROCUTE_SHOCKS = re.compile(r"^(?:Targets|Enemies) you Electrocute are Shocked$", re.I)
+
+
+def electrocute_shocks(texts: list[str]) -> bool:
+    return any(ELECTROCUTE_SHOCKS.match(str(t).strip()) for t in texts)
+
+
+def _shock_share_hits(stats: dict) -> float:
+    """shock_share without the Electrocute line (by hits and grounds)."""
     # (MECH120, an UNDERCOUNT: at_main_share clears "_hits_per_use", so MECH99's hits that land together never raised the
     # Shock chance a use here (ailment_uptime read it as 1); kept first, each branch takes the use's chance 1 - (1 - c)^k
     # and ailment_uptime gets the raise alone (>= 1: the per-use cut is in Speed already, never twice))

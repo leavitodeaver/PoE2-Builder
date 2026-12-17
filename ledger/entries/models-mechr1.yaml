@@ -770,3 +770,29 @@
             "data/pob-tree-1_0/tree.json (node 60964)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 512",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 789-797"]
   status: proposed
+
+- id: mechr18-lightning-no-shock-chance
+  title: 'The Storm Lord (Master at Arms, 1.0), "Lightning damage from Hits does not Contribute to Shock Chance"'
+  kind: pob_gap
+  match: '^Lightning damage from Hits does not Contribute to Shock Chance$'
+  replace: ['mod:LightningCannotShock FLAG 1']
+  confidence: datamined
+  notes: >-
+    MECHR18 (1.0 unread sweep, an OVERCOUNT): node 9029 The Storm Lord (data/pob-tree-1_0 tree.json; its other lines:
+    "Lightning damage from Hits Contributes to Electrocution Buildup", read by wrong-lightning-hits-electrocution-buildup,
+    and "Targets you Electrocute are Shocked", read by conditions.shock_share / electrocute_shocks). PoB dropped the line,
+    so Lightning hits kept Shocking at PoB's chance. The stand-in is PoB's own flag LightningCannotShock (CalcOffence
+    canDoAilment: <type>Cannot<ailment>; ModParser's "lightning damage from hits contributes to freeze buildup instead of
+    shock chance" sets the same flag), so ShockChancePerHit loses its Lightning part for every reader. Readers searched
+    by meaning on every lane tip ("contribute to Shock", "Storm Lord", "LightningCannotShock"): only
+    builder/preview/master_at_arms.py's listing, marked unparsed (checked: MECHR18, 17 Dec). Real PoB (scratch/mechr18
+    screen18.py, Lightning Arrow + Bow, ring lines): POE2T31413 (weak Lightning: Shock chance 0.55%) the raw line is
+    unsupported and moves nothing, the stand-in takes ShockChancePerHit 0.55 -> 0; POE2T31414 (Adds 1000-4000 Lightning,
+    300% increased Shock chance) raw 1358.24 = without (the OVERCOUNT), stand-in 1131.86 (x0.833, the boss no longer
+    Shocked: conditionEnemyShocked off), all three Storm Lord lines 1131.86 (Electrocute buildup 0.19% a hit: the boss is
+    never Electrocuted, so no Shock from it); POE2T31415 (5000% increased Electrocute Buildup, 2.4% a hit) 1131.85: the
+    Electrocuted share stays under the condition's minimum there (the x6 threshold after each), so the "Electrocuted are
+    Shocked" path is shown by the pure tests only (tests/test_mechr18_storm_lord.py), not on a real skeleton.
+  sources: ["data/pob-tree-1_0/tree.json (node 9029)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 4999-5017",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3068-3071"]
+  status: proposed
