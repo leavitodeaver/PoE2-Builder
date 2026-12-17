@@ -103,3 +103,37 @@ def test_packleader_factor_and_model():
     mods, notes = models.packleader_model(["Packleader"], [(3, ["Werewolf Pack"])], [], 0.0, "")
     assert mods and "x0.00" in notes[0]["value"]
     assert models.packleader_model(["Presence Radius is doubled"], [(3, ["Wolf Pack"])], [], 1.0, "") == ([], [])
+
+
+# --- (5) Stalwart Ode's Magic Barrier (row 800) ------------------------------------------------------------------------
+STALWART = ["Gain 1 Magic Barrier when you inflict Parried",
+            "Prevent +10% of Damage from Deflected Hits while you have a Magic Barrier"]
+
+
+def test_magic_barrier_uptime():
+    assert models.magic_barrier_uptime(0.0, 1.0) == 0.0 and models.magic_barrier_uptime(1.0, 0.0) == 1.0
+    # (gains equal losses: none held 1/6 of the time; few gains: about gains / losses)
+    assert models.magic_barrier_uptime(1.0, 1.0) == pytest.approx(5 / 6)
+    assert models.magic_barrier_uptime(0.2, 2.0) == pytest.approx(1 - 0.9 / (1 - 0.1 ** 6))
+    assert models.magic_barrier_uptime(10.0, 1.0) > 0.9999
+
+
+def test_magic_barrier_model():
+    # (0.2 Parries/s, 2 landed hits/s: held 10% of the time; PoB 20% Deflect at 1,000 rating, 40% effect)
+    mods, notes = models.magic_barrier_model(STALWART, 0.2, 2.0, 20.0, 1000.0, 40.0)
+    up = models.magic_barrier_uptime(0.2, 2.0)
+    target = up * 100 + (1 - up) * 20 * 40 / 50
+    rating = [m for m in mods if m["name"] == "DeflectionRating"][0]["value"]
+    from builder.search import parse7_lines
+    assert rating == pytest.approx(parse7_lines.rating_for(1000.0, 20.0, target) - 1000.0, abs=0.01)
+    assert [m["value"] for m in mods if m["name"] == "DeflectEffect"] == [10]
+    assert f"-> {target:.1f}%" in notes[0]["value"]
+    # (no Parry in the plan: 0, the parry-every-telegraphed-hit row named)
+    mods, notes = models.magic_barrier_model(STALWART, 0.0, 2.0, 20.0, 1000.0, 40.0, parry_row=0.2)
+    assert mods == [] and "Row" in notes[0]["basis"]
+    # (no Deflection of its own: PoB's formula from a probe pair, the whole rating added)
+    mods, _ = models.magic_barrier_model(STALWART[:1], 2.0, 1.0, 0.0, 0.0, 40.0, ref=(30.0, 1000.0))
+    assert mods and mods[0]["value"] == pytest.approx(parse7_lines.rating_for(1000.0, 30.0, 95.0 if
+                                                      models.magic_barrier_uptime(2.0, 1.0) * 100 > 95 else
+                                                      models.magic_barrier_uptime(2.0, 1.0) * 100), abs=0.01)
+    assert models.magic_barrier_model(["+5 to Strength"], 1.0, 1.0, 20.0, 1000.0, 40.0) == ([], [])

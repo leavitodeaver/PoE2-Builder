@@ -10269,6 +10269,30 @@ class Assumptions:
                 lucky_texts, number(lucky_seen.get("DeflectChance")), number(lucky_seen.get("DeflectionRating")),
                 lucky_rate, lucky_how, lucky_already=lucky_on and number(lucky_seen.get("DeflectChance")) > 0)
             hand_mods, hand_notes = hand_mods + lucky_mods, hand_notes + lucky_notes
+        if any(models.MAGIC_BARRIER_GAIN.match(e["text"].strip()) or models.MAGIC_BARRIER_DEFLECT.match(e["text"].strip())
+               for e in source_lines):  # (PARSE16: Stalwart Ode's Magic Barrier)
+            from builder.search import boss_hits as mb_hits, objective as mb_obj
+
+            mb_texts = [e["text"] for e in source_lines]
+            mb_plan = stun_bar_plan(build, found, main)
+            mb_parries = number(getattr(mb_plan, "parries", 0.0)) if mb_plan is not None else 0.0
+            mb_row = (1 / models.PARRY_EVERY if any(s.name == "Parry" for s in found) else 0.0)
+            mb_base = [m for m in self.mods or [] if m.get("tag") != models.MAGIC_BARRIER_TAG]
+            mb_fields = ["DeflectChance", "DeflectionRating", "DeflectEffect"]
+            mb_seen = build.call("setAssumptions", mods=mb_base, fields=mb_fields + list(mb_obj.RECOVERY_INPUTS))["stats"]
+            mb_ref = None
+            if number(mb_seen.get("DeflectChance")) <= 0 or number(mb_seen.get("DeflectionRating")) <= 0:
+                # (no Deflection of its own: PoB's chance at a probe rating, for its formula)
+                mb_probe = build.call("setAssumptions", mods=mb_base + [models.raw_mod("DeflectionRating", "BASE", 1000.0,
+                                                                                       tag=models.MAGIC_BARRIER_TAG)],
+                                      fields=mb_fields)["stats"]
+                mb_ref = (number(mb_probe.get("DeflectChance")), number(mb_probe.get("DeflectionRating")))
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held)
+            mb_landed = mb_hits.landing_hits({**stats, **mb_seen})
+            mb_mods, mb_notes = models.magic_barrier_model(
+                mb_texts, mb_parries, mb_landed, number(mb_seen.get("DeflectChance")),
+                number(mb_seen.get("DeflectionRating")), number(mb_seen.get("DeflectEffect")), mb_row, mb_ref)
+            hand_mods, hand_notes = hand_mods + mb_mods, hand_notes + mb_notes
         if any(g.get("name") in SIPHONING for grp in build.groups() for g in grp.get("gems") or []):
             # (MECH-C, MECHC28: Mark of Siphoning's leech at the boss's Marked share)
             siphon_mods, siphon_notes = siphoning_model(

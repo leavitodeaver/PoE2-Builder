@@ -682,3 +682,22 @@
             "data/game-27434897/tables/KeywordPopups.json (Packleader, PackCompanion)", "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2148",
             "tests/test_parse16_lines.py"]
   status: proposed
+- id: parse16-model-magic-barrier
+  title: 'Stalwart Ode (1.0): "Gain 1 Magic Barrier when you inflict Parried" / "Prevent +N% of Damage from Deflected Hits while you have a Magic Barrier" (models.magic_barrier_model)'
+  kind: pob_gap
+  model: magic_barrier_model
+  match: '^(Gain \d+ Magic Barriers? when you inflict Parried|Prevent \+?(\(\d+-\d+\)|\d+(\.\d+)?)% of Damage from Deflected Hits while you have a Magic Barrier)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueMagicBarrierWhenInflictingParried1 / UniqueDeflectDamagePreventionWhileYouHaveMagicBarriers1 (overlay
+    ModItemExclusive 2200-2201; MECHR18 row 800). PoB 1.0 reads no Magic Barrier. KeywordPopups MagicBarrier: every hit
+    you receive Deflected; up to 5; one lost whenever you take damage from a Deflected Hit. The only Magic Barrier source
+    in the 27434897 tables (checked: every table's stat columns for the 7 magic_barrier stats). Uptime: Barriers at the
+    parry plan's Parries a second, lost one per landed hit (both random), capped at 5: 1 - (1 - r) / (1 - r^6), r =
+    gains / losses. While held: PoB's Deflect chance blended toward 100% (held to its 95% cap) as BASE Deflection Rating
+    (PoB's formula, parse7_lines.rating_for), the +N% as DeflectEffect BASE (the blend keeps 1 - D x E in expectation).
+  sources: ["builder/search/models.py (MAGIC_BARRIER_GAIN, magic_barrier_model)", "builder/search/assumptions.py (models: PARSE16 Magic Barrier)",
+            "data/game-27434897/tables/KeywordPopups.json (MagicBarrier)", "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2200-2201",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 49-55 / 1565-1571", "tests/test_parse16_lines.py"]
+  status: proposed

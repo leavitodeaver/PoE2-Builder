@@ -61134,6 +61134,89 @@ def es_block_over_model(texts: list[str], armour: float, hits: float, gap: float
         "play": "Block often: the ES of each Block lands over 4 s, so it tops you up between the boss's hits"}]
 
 
+# (PARSE16; the manager 17 Dec 07:50 (5), MECHR18 row 800) Stalwart Ode (1.0 Laminate Buckler): "Gain 1 Magic Barrier
+# when you inflict Parried" (UniqueMagicBarrierWhenInflictingParried1) and "Prevent +(5-10)% of Damage from Deflected Hits
+# while you have a Magic Barrier" (UniqueDeflectDamagePreventionWhileYouHaveMagicBarriers1). PoB 1.0 reads neither (no
+# Magic Barrier anywhere in it; the second line's tail "while you have a Magic Barrier" left over). KeywordPopups
+# MagicBarrier (27434897): "a Buff that causes Hits you receive to be Deflected. You can have up to 5 Magic Barriers, but
+# lose 1 whenever you take damage from a Deflected Hit". Its only source in the game files is that line (checked: every
+# 27434897 table's stat columns for the 7 magic_barrier stats: Mods UniqueMagicBarrierWhenInflictingParried1 and
+# UniqueDeflectDamagePrevention... alone; unique_mageguard_gain_X_magic_barrier_on_block / _+_deflection_rating_... sit
+# on no row and have no description; the passive tree none; poe2db not checked: UNVERIFIED second source).
+# THE UPTIME (the build's own rates, no flat rate): Barriers come at the build's Parries a second p (models.parry_plan's
+# successful Parries, as the Parried box reads them; a plan that doesn't parry: 0, with the parry-every-telegraphed-hit
+# play a row) and go one per landed hit h (boss_hits.landing_hits: a hit evaded or blocked deals no damage). Both taken
+# as random (Poisson), the stack a birth-death chain capped at MAGIC_BARRIER_MAX: the share of time holding none is
+# (1 - r) / (1 - r^6), r = p / h (1/6 at r = 1). MEDIUM.
+# WHILE HELD: every hit Deflected, and the second line's +N% prevented. Given to PoB as BASE Deflection Rating for the
+# blended chance (parse7_lines.rating_for: PoB's own formula, as Fidelio's) and DeflectEffect BASE N: the blend keeps
+# PoB's per-hit multiplier 1 - D x E in expectation: D' = u x 100 + (1 - u) x D0 x E0 / (E0 + N), held to PoB's 95%
+# DeflectionChanceCap (all hits Deflected reads 95% at full uptime: slightly lower). PoB's Lucky Deflect not re-read.
+MAGIC_BARRIER_GAIN = re.compile(r"^Gain (\d+) Magic Barriers? when you inflict Parried$", re.I)
+MAGIC_BARRIER_DEFLECT = re.compile(r"^Prevent \+?(\d+(?:\.\d+)?)% of Damage from Deflected Hits while you have a Magic "
+                                   r"Barrier$", re.I)
+MAGIC_BARRIER_ENTRY = "parse16-model-magic-barrier"
+MAGIC_BARRIER_TAG = "MagicBarrier"
+MAGIC_BARRIER_MAX = 5
+DEFLECT_CAP = 95.0  # (PoB Modules/Data.lua data.misc.DeflectionChanceCap)
+
+
+def magic_barrier_uptime(gains: float, losses: float, most: int = MAGIC_BARRIER_MAX) -> float:
+    """(MAGIC_BARRIER_GAIN's note) The share of time holding at least one Magic Barrier: gains and losses a second."""
+    if gains <= 0:
+        return 0.0
+    if losses <= 0:
+        return 1.0
+    r = gains / losses
+    none = 1 / (most + 1) if abs(r - 1) < 1e-9 else (1 - r) / (1 - r ** (most + 1))
+    return min(max(1 - none, 0.0), 1.0)
+
+
+def magic_barrier_model(texts: list[str], parries: float, landed: float, chance: float, rating: float,
+                        effect: float, parry_row: float = 0.0, ref: tuple[float, float] | None = None,
+                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(PARSE16, MAGIC_BARRIER_GAIN's note) (mods, notes). `parries` successful Parries a second (the plan's), `landed`
+    the boss's landed hits a second, `chance` / `rating` / `effect` PoB's DeflectChance / DeflectionRating / DeflectEffect
+    without this model, `parry_row` the Parries a second if every telegraphed hit is parried (the row), `ref` a
+    (DeflectChance, DeflectionRating) pair PoB gave at a probe rating, for its formula where the build has no Deflection
+    of its own (PoB adds BASE rating unscaled, CalcDefence 1565)."""
+    gain = sum(float(m.group(1)) for t in texts or [] if (m := MAGIC_BARRIER_GAIN.match(str(t).strip())))
+    extra = sum(float(m.group(1)) for t in texts or [] if (m := MAGIC_BARRIER_DEFLECT.match(str(t).strip())))
+    if (gain <= 0 and extra <= 0) or MAGIC_BARRIER_ENTRY in forbidden:
+        return [], []
+    up = magic_barrier_uptime(gain * max(parries, 0.0), landed)
+    row = magic_barrier_uptime(gain * max(parry_row, 0.0), landed)
+    label = "Magic Barrier: every hit Deflected while you hold one (Stalwart Ode)*"
+    if up <= 0:
+        return [], [{"label": label, "value": "0", "entry": MAGIC_BARRIER_ENTRY, "confidence": "MEDIUM",
+                     "basis": ("no Magic Barrier: " + ("no source line" if gain <= 0 else "the build's plan makes no "
+                               "Parry against the boss") + (f". Row: parrying every telegraphed hit ({parry_row:.2f}/s) "
+                                                             f"holds one {row:.0%} of the fight" if row > 0 else "")),
+                     "play": "Parry to gain Magic Barriers (each makes the next hits Deflected)"}]
+    e1 = min(max(effect + extra, 0.0), 100.0)
+    target = up * 100 + (1 - up) * max(chance, 0.0) * (effect / e1 if e1 > 0 else 1.0)
+    target = min(target, DEFLECT_CAP)
+    from builder.search import parse7_lines
+
+    at_chance, at_rating = ref if ref else (chance, rating)
+    added = (parse7_lines.rating_for(at_rating, at_chance, target) - rating
+             if at_chance > 0 and at_rating > 0 and target > chance else 0.0)
+    mods = ([raw_mod("DeflectionRating", "BASE", added, tag=MAGIC_BARRIER_TAG)] if added > 0 else [])
+    mods += [raw_mod("DeflectEffect", "BASE", extra, tag=MAGIC_BARRIER_TAG)] if extra > 0 else []
+    return mods, [{"label": label, "value": f"Deflect {chance:.1f}% -> {target:.1f}%" + (f", +{extra:g}% prevented"
+                                                                                         if extra else ""),
+                   "entry": MAGIC_BARRIER_ENTRY, "confidence": "MEDIUM",
+                   "basis": (f"PoB reads no Magic Barrier. {gain:g} a Parry at {parries:.3f} Parries a second, one lost per "
+                             f"landed hit ({landed:.3f}/s): at least one held {up:.0%} of the fight (random arrivals, "
+                             f"up to {MAGIC_BARRIER_MAX}); then every hit Deflected" + (f" and +{extra:g}% prevented" if extra
+                                                                                        else "")
+                             + f": PoB's {chance:.1f}% blended to {target:.1f}% (held to its {DEFLECT_CAP:g}% cap), given as "
+                             f"+{added:,.0f} Deflection Rating" + (f". Row: parrying every telegraphed hit, {row:.0%}"
+                                                                   if row > up else "")),
+                   "play": (f"Parry the boss's telegraphed hits: each Parry gives a Magic Barrier (with it {up:.0%} of the "
+                            "fight every hit Deflected; without it 0)")}]
+
+
 # (PARSE15; the manager 17 Dec 07:05 (4)) The Champion Cuirass implicit (the Brass Dome's too): "Grants (10-15)% of
 # this item's Armour to Allies in your Presence" (MECHR18 row 1301). PoB 1.0 parses it as nothing (POE2T31162: supported
 # false, nothing moved) and no tip reads it (checked: git grep "Armour to Allies" / "item's Armour" over builder / engine /
