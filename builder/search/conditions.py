@@ -13479,12 +13479,35 @@ def _covered(uses: float, chance: float, duration: float) -> float:
 # older ground isn't taken to walk back into it (the lower reading, stay_share's). `still`: seconds at the start of each
 # ground the boss can't move (a ground made by Freezing it: it stays in the patch while Frozen). Random-chance sources
 # (chance < 1) read their mean gap (LOW, as _covered).
+# (MECHR20; the half-parse sweep, scratch/mechr19/halfparse_triage.tsv, an UNDERCOUNT) 1.0 tree notable Coagulation
+# (node 9290): "20% more Area of Effect of Ground Surfaces you create". PoB half-parses and drops it (nothing read it:
+# checked "Coagulation", "Ground Surfaces you create", "area of effect of ground" on the lane tips; poe2db not consulted:
+# UNVERIFIED there). Damage on one boss moves only through how long the boss stays inside a ground the build makes:
+# every such reader goes through ground_stay, so the radius there is x sqrt(1 + N/100) (area scales a radius by its
+# square root). Grounds read without ground_stay (bosses.stay_share called directly) don't take it (UNDERCOUNT, small).
+# The tamed beast's grounds (~13779) take it too: they come from the player twin's own daemon skill (RESEARCH80 R80-3),
+# read as "you create" (MEDIUM; UNVERIFIED that the game counts them as yours).
+GROUND_SURFACE_MORE = re.compile(r"^(\d+(?:\.\d+)?)% (more|less) Area of Effect of Ground Surfaces you create$", re.I)
+
+
+def ground_surface_scale(stats: dict) -> float:
+    """(MECHR20) The radius factor of the build's own Ground Surfaces from its "N% more Area of Effect of Ground Surfaces
+    you create" lines (stats["_texts"]); 1.0 without one."""
+    area = 1.0
+    for text in stats.get("_texts") or ():
+        m = GROUND_SURFACE_MORE.match(str(text).strip())
+        if m:
+            area *= 1 + (1 if m.group(2).lower() == "more" else -1) * float(m.group(1)) / 100
+    return math.sqrt(max(area, 0.0))
+
+
 def ground_stay(stats: dict, radius: float, seconds: float, per_second: float,
                 still: float = 0.0) -> tuple[float, float, str]:
     """(the share of a ground's covered time the boss is still inside it, the fixed-move row's, how): see above.
     `per_second` the grounds made a second (uses x chance), `seconds` a ground's duration, `radius` its metres."""
     if seconds <= 0 or radius <= 0:
         return 1.0, 1.0, ""
+    radius *= ground_surface_scale(stats)  # (MECHR20: Coagulation's more Area of Ground Surfaces)
     window = min(seconds, 1.0 / per_second) if per_second > 0 else seconds
     held = min(max(still, 0.0), window)
     rest = window - held
