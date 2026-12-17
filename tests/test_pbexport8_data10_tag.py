@@ -84,3 +84,13 @@ def test_recording_the_sweep_leaves_the_cached_manifest_alone_until_the_file_mov
     assert not data10.checks_passed()
     assert data10.main(["sweep", "game-1", "scratch/x/READINESS.md"]) == 0
     assert data10.checks_passed() and data10.manifest(over)["checks"]["sweep"]["report"] == "scratch/x/READINESS.md"
+
+
+def test_a_patched_active_or_stamp_still_moves_the_tag(monkeypatch):  # (PBEXPORT9: PERF185's memo test found it)
+    from builder.pob import data10
+
+    monkeypatch.setattr(data10, "active", lambda: False)
+    assert data10.tag() == ""
+    monkeypatch.setattr(data10, "active", lambda: True)
+    monkeypatch.setattr(data10, "stamp", lambda: "abcd1234")
+    assert data10.tag() == "-d10-abcd1234"

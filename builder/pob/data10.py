@@ -159,6 +159,10 @@ def tag() -> str:
     times (21 file-system calls a bridge call before; a test test_pbexport8_data10_tag.py holds them equal)."""
     from builder import rules10
 
+    # (PBEXPORT9, found by PERF185's memo test) the inlined path reads neither active() nor stamp(): where a test (or
+    # anything) has replaced either (16 test sites patch data10.active), the plain expression, so the tag follows it
+    if active is not _ACTIVE or stamp is not _STAMP:
+        return ("-d10-" + stamp()) if active() else ""
     if not rules10.on():
         return ""
     setting = os.environ.get(VARIABLE, "").strip().lower()
@@ -203,6 +207,9 @@ def stamp_of(folder: Path) -> str:
     if entry is not None:
         entry[2] = value
     return value
+
+
+_ACTIVE, _STAMP = active, stamp  # (PBEXPORT9) the module's own two, for tag()'s "replaced?" check
 
 
 def publish(regenerated_src: Path, label: str, info: dict, pob_dir: Path = POB_DIR, make_current: bool = True) -> Path:
