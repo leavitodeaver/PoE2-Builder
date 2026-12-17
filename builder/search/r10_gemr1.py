@@ -4890,3 +4890,31 @@ def blood_pool_model(dot: float, seconds: float, events: float, events_how: str,
                   "the Glory disk) would add to it (an UNDERCOUNT where the build has them)"),
         "play": ("Make Sand Disks near the boss: each one that expires leaves Blood Ground for 4 s. Without Sand Disks: "
                  f"0; as built: {have:,.1f} DPS")}]
+
+
+# Electrocution Trap's "secondary explosions" (GEMR16; the manager 16 Dec 21:19, row 3's trap item). ElectrocutionTrapPlayer
+# (1.0 overlay act_dex.lua; the game's GrantedEffectStatSetsPerLevel for its one stat set, game 27434897) carries
+# freezing_trap_number_of_secondary_explosions (4 at level 1, 5 from 9, 6 from 17): Freezing Trap's stat, and only
+# Freezing Trap's stat description scope (freezing_trap.lua "Creates {0} small explosions") gives it text; the
+# electrocution_trap scope has none, so the card shows no line for it (poe2db Electrocution_Trap, read 16 Dec, lists only
+# the raw key "freezing trap number of secondary explosions [5,6]"; its description names no explosions). Freezing Trap
+# deals its small explosions through its own "Small Explosions" stat set; Electrocution Trap has no such set, so the
+# explosions would have no damage of their own. Headline: PoB's one blast a Trigger, as it is (UNVERIFIED that the
+# explosions happen; RESEARCH). Row, not counted: each explosion a full blast on the boss (an upper bound).
+# Not read here: "Any Impale on targets Hit is Electrified" (no stat in the files; MECHR1's Electrified Impale model on
+# mech-r1 names it as an UNDERCOUNT; to read after TRAIN185 brings that bridge field in).
+ELECTROCUTION_TRAP = "Electrocution Trap"
+ELECTROCUTION_TRAP_EXPLOSIONS_STAT = "freezing_trap_number_of_secondary_explosions"
+
+
+def electrocution_trap_rows(blast_dps: float, explosions: float) -> list[dict]:
+    """Notes (no mod): Electrocution Trap's unexplained secondary explosions as a not-counted row (see above)."""
+    n = max(number(explosions), 0.0)
+    if blast_dps <= 0 or n <= 0:
+        return []
+    return [{"label": f"{ELECTROCUTION_TRAP}: {n:g} secondary explosions (not counted)*", "value": f"{blast_dps:,.1f} DPS",
+             "confidence": "LOW", "entry": "model-gemr16-electrocution-trap-explosions",
+             "basis": (f"Its blast carries Freezing Trap's stat for {n:g} small explosions, but no text and no damage set "
+                       f"for them (the card shows none): counted as PoB's one blast, {blast_dps:,.1f} DPS (UNVERIFIED that "
+                       f"they happen). If each were a full blast on the boss: up to {blast_dps * (1 + n):,.1f} DPS (not "
+                       f"counted). Its Electrified Impales aren't read yet (an UNDERCOUNT where the build Impales).")}]

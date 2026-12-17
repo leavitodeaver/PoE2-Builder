@@ -16757,7 +16757,25 @@ def rend_buff_model(main: Skill | None, scored: str | None, sets: list[dict], sh
 #   feeds them, labelled).
 # A set scored that the boss can't feed (Icy Blast with no Freeze) gets the result x FIRESTORM_BOLTS_MARGIN so the search
 # keeps a fed set. MEDIUM.
-AILMENT_SETS = {"Snipe": "model-gem17-snipe-icy-blast-freeze", "Elemental Sundering": "model-gem17-elemental-sundering-ailments"}
+# - Concussive Trap (GEMR16, an OVERCOUNT ~x10): "Throw a Trap that emits a forceful blast wave when Triggered, causing
+#   significant Heavy Stun buildup. Frozen targets Hit have their icy coating shattered into an explosion, Ignited targets
+#   release a cone of embers that Spread the Ignite as Ignited Ground" (1.0 overlay act_dex.lua ConcussiveTrapThrowPlayer;
+#   ConcussiveTrapPlayer has SkillConsumesFreeze; the game's GrantedEffectStatSets ConcussiveTrapPlayer /
+#   ConcussiveTrapFrozenExplosionPlayer / ConcussiveTrapFireExplosionPlayer, game 27434897). PoB's sets "Shockwave",
+#   "Icy Blast", "Embers": real PoB (POE2T31314, the level-20 skeleton on a trap weapon, no Freeze or Ignite source)
+#   scored the Icy Blast alone, 50.16 DPS, against the Shockwave's 4.80 and the Embers' 11.95. A Trigger is the
+#   Shockwave, plus the Icy Blast while the boss is Frozen and the Embers while it is Ignited, both consumed (poe2db
+#   Concussive_Trap, read 16 Dec, the Shockwave: "Consumes Freeze on Hit to cause an icy blast", "Consumes Ignite on Hit
+#   to create a burst of embers"; conditions.TEXTLESS_CONSUMES makes both consumes read):
+#   DPS = Shockwave + Icy Blast x f_freeze + Embers x f_ignite (the uptimes after the consume cut). The Embers' cone
+#   starts at the Ignited target; counted as hitting the boss that releases it (LOW, CONCUSSIVE_EMBERS_ON_SOURCE; the
+#   reading where the cone only reaches others is the note's "without it"). Not counted: the Embers' Ignited Ground
+#   (spreads the boss's own Ignite: no new damage on a lone boss), the gas-cloud expansion (no gas skill read here).
+CONCUSSIVE_TRAP = "Concussive Trap"
+CONCUSSIVE_TRAP_SETS = ("Shockwave", "Icy Blast", "Embers")
+CONCUSSIVE_EMBERS_ON_SOURCE = 1.0  # (LOW: the cone from the Ignited boss hits it too)
+AILMENT_SETS = {"Snipe": "model-gem17-snipe-icy-blast-freeze", "Elemental Sundering": "model-gem17-elemental-sundering-ailments",
+                CONCUSSIVE_TRAP: "model-gemr16-concussive-trap-ailments"}
 SUNDERING_SETS = {"Cold": "Freeze", "Fire": "Ignite", "Lightning": "Shock"}
 AILMENT_FLOOR = 0.01  # (a use with nothing to consume: 1% of PoB's set, see ailment_set_model)
 # (TIME9; AUDIT63 A63-18, an OVERCOUNT) The gate above ran only for the MAIN skill (Assumptions.models: `main.name in
@@ -16793,6 +16811,19 @@ def ailment_set_model(main: Skill | None, scored: str | None, sets: list[dict], 
                 f"while the boss is Frozen ({f:.0%})")
         play = (f"Release Snipe with Perfect Timing: the arrow explodes. Freeze the boss with another skill first and the "
                 f"explosion becomes the Icy Blast. Without a Freeze: {arrow + blast:,.0f}; with this build's: {total:,.0f}.")
+    elif main.name == CONCUSSIVE_TRAP:  # (GEMR16: see CONCUSSIVE_TRAP_SETS)
+        wave, icy, embers = (dps.get(k, 0.0) for k in CONCUSSIVE_TRAP_SETS)
+        f, g = share["Freeze"], share["Ignite"] * CONCUSSIVE_EMBERS_ON_SOURCE
+        total = wave + icy * f + embers * g
+        mix = {"Shockwave": 1.0, "Icy Blast": f, "Embers": g}
+        steer = (scored == "Icy Blast" and f <= 0) or (scored == "Embers" and g <= 0)
+        what = (f"the Shockwave ({wave:,.0f}) on every Trigger, plus the Icy Blast ({icy:,.0f}) while the boss is Frozen "
+                f"({f:.0%}; it Consumes the Freeze) and the Embers ({embers:,.0f}) while it is Ignited "
+                f"({share['Ignite']:.0%}; the cone counted on the boss that releases it, LOW: without it "
+                f"{wave + icy * f:,.0f})")
+        play = (f"Throw Concussive Trap at the boss after Freezing or Igniting it with another skill: a Frozen boss "
+                f"shatters into the Icy Blast, an Ignited one releases Embers. Without either: {wave:,.0f} (the Shockwave "
+                f"alone, mostly Heavy Stun); with this build's: {total:,.0f}.")
     else:
         parts = [(label, dps.get(label, 0.0), share[ailment], ailment) for label, ailment in SUNDERING_SETS.items()]
         total = sum(d * s for _, d, s, _ in parts)
@@ -16810,7 +16841,8 @@ def ailment_set_model(main: Skill | None, scored: str | None, sets: list[dict], 
     # 1%, not less: PoB rounds a MORE product to two decimals (ModDB.lua MoreInternal, round(modResult, 2)), so x0.001
     # read as x0.00: probe POE2T2193)
     factor = max(factor, AILMENT_FLOOR)
-    hits = 1.0 if main.name == "Snipe" else max(sum(mix.values()), AILMENT_FLOOR)  # (Sundering: one blast an ailment)
+    hits = 1.0 if main.name == "Snipe" else max(sum(mix.values()), AILMENT_FLOOR)  # (Sundering: one blast an ailment;
+    # Concussive Trap: the Shockwave plus its fed blasts)
     mods = ([(with_hit_cut if main.name == "Snipe" else with_per_use)(  # (Sundering: blasts a use)
         raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=entry), hits)]
             if abs(factor - 1) > 1e-9 else [])

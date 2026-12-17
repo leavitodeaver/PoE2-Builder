@@ -82,3 +82,37 @@ def test_blood_pool_at_sand_disk_expiries():
     assert abs(added + 536.9) < 1e-9 and "0%" in notes[0]["basis"]
     added, _ = g.blood_pool_model(536.9, 4.0, 0.125, "Sand Scour", 536.9)  # up 50%
     assert abs(added + 536.9 / 2) < 1e-9
+
+
+# (GEMR16, POE2T31314) Concussive Trap: PoB scored the Icy Blast alone with no Freeze on the boss
+CT_SETS = [{"label": "Shockwave", "TotalDPS": 4.80}, {"label": "Icy Blast", "TotalDPS": 50.16},
+           {"label": "Embers", "TotalDPS": 11.95}]
+
+
+def test_concussive_trap_blasts_need_freeze_and_ignite_on_the_boss():
+    import pytest
+    from builder.search import models
+    from builder.search.models import Skill
+    ct = Skill(models.CONCUSSIVE_TRAP, 1)
+    # no ailment: the Shockwave alone, kept 10% under (steered off the unfed Icy Blast)
+    mods, notes = models.ailment_set_model(ct, "Icy Blast", CT_SETS, {}, "test")
+    more = [m["value"] for m in mods if m["name"] == "DPS"][0]
+    assert 1 + more / 100 == pytest.approx(4.80 / 50.16 * models.FIRESTORM_BOLTS_MARGIN, rel=1e-4)
+    assert notes[0]["entry"] == models.AILMENT_SETS[models.CONCUSSIVE_TRAP] and "Without either: 5" in notes[0]["play"]
+    # Frozen 40%, Ignited 50%: Shockwave + Icy Blast x 0.4 + Embers x 0.5
+    mods, notes = models.ailment_set_model(ct, "Icy Blast", CT_SETS, {"Freeze": 0.4, "Ignite": 0.5}, "test")
+    more = [m["value"] for m in mods if m["name"] == "DPS"][0]
+    assert 1 + more / 100 == pytest.approx((4.80 + 50.16 * 0.4 + 11.95 * 0.5) / 50.16, rel=1e-4)
+    assert notes[0]["set_shares"] == {"Shockwave": 1.0, "Icy Blast": 0.4, "Embers": 0.5}
+
+
+def test_concussive_trap_consumes_freeze_and_ignite():
+    from builder.search import conditions
+    assert conditions._type_consumes({"name": "Concussive Trap", "consumes": {}}, minion=False) == {"Freeze", "Ignite"}
+    assert conditions._type_consumes({"name": "Snap", "consumes": {"Shock": True}}, minion=False) == {"Shock"}
+
+
+def test_electrocution_trap_explosions_a_row_not_counted():
+    rows = g.electrocution_trap_rows(11.64, 6)
+    assert len(rows) == 1 and "not counted" in rows[0]["label"] and "81.5" in rows[0]["basis"]
+    assert g.electrocution_trap_rows(0.0, 6) == [] and g.electrocution_trap_rows(11.64, 0) == []

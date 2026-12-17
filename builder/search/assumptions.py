@@ -11273,6 +11273,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + aw_mods, hand_notes + aw_notes
         sos_mods, sos_notes = self.spirits_of_solerai(found, main, stats)  # (GEMR16: Spiritfire at the Spirits made)
         hand_mods, hand_notes = hand_mods + sos_mods, hand_notes + sos_notes
+        hand_notes = hand_notes + self.electrocution_trap_rows(found)  # (GEMR16: its secondary explosions, a row)
         # (MECHB37: Lioneye's Glare's Repeats out of Presence; PARSE2: the "chance to Repeat an additional time" lines)
         repeats_added = 0.0  # (AUDIT93 A67-297: Barrage adds these to its own, below)
         if any(models.LIONEYE.search(t.strip()) or models.REPEAT_CHANCE.search(t.strip()) for t in texts):
@@ -26133,6 +26134,23 @@ class Assumptions:
         cut, added, notes = r10_gemr1.spirits_of_solerai_model(entry, spirits, how)
         self.cut_entries(cut, side=True)
         return ([models.added_input("Spiritfire", added)] if added > 0 else []), notes
+
+    def electrocution_trap_rows(self, found: list) -> list[dict]:
+        """(GEMR16) Notes: Electrocution Trap's secondary explosions, not counted (r10_gemr1.electrocution_trap_rows)."""
+        from builder.search import r10_gemr1
+
+        if not any(s.name == r10_gemr1.ELECTROCUTION_TRAP for s in found):
+            return []
+        build = self.build
+        entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        blast = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries
+                    if e.get("name") == r10_gemr1.ELECTROCUTION_TRAP)
+        if blast <= 0:
+            return []
+        raw = build.call("activeSkills", levelStats=[r10_gemr1.ELECTROCUTION_TRAP])["skills"]
+        n = max((number((s.get("levelStats") or {}).get(r10_gemr1.ELECTROCUTION_TRAP_EXPLOSIONS_STAT))
+                 for s in raw if s.get("name") == r10_gemr1.ELECTROCUTION_TRAP and not s.get("disabled")), default=0.0)
+        return r10_gemr1.electrocution_trap_rows(blast, n)
 
     def side_trigger_cuts(self) -> list[dict]:
         """(MECHB46; GEM26's sweep, the manager 10:50) Infernal Cry's Combust and Ancestral Cry's Volcanic Eruption /

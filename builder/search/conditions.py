@@ -9849,8 +9849,16 @@ CONSUME_TEXT = re.compile(r"\bconsum\w*\b[^.]*\b(?:freez|frozen|shock|ignit|chil
 # the supports that add the types (Frostfire, Biting Frost ...) reach the bridge through the active skill's types.
 # poe2db's Skeletal Brute page, current, 12 Nov: the same Warcry text, a Command Skill since 0.3.0, no other minion
 # skill there consuming Freeze / Shock / Ignite.)
+# (GEMR16, an OVERCOUNT of the boss's Freeze / Ignite uptime) Consumers whose gem description names no Consume, so
+# CONSUME_TEXT never made them candidates: Concussive Trap ("Frozen targets Hit have their icy coating shattered into an
+# explosion, Ignited targets release a cone of embers", 1.0 act_dex.lua; its triggered ConcussiveTrapPlayer carries
+# SkillConsumesFreeze; poe2db Concussive_Trap, read 16 Dec, Shockwave: "Consumes Freeze on Hit to cause an icy blast",
+# "Consumes Ignite on Hit to create a burst of embers": the Ignite one has no type in the files, poe2db's line is read).
+TEXTLESS_CONSUMES = {"Concussive Trap": ("Freeze", "Ignite")}
+
+
 def _type_consumes(skill: dict, minion: bool = True) -> set[str]:
-    own = {a for a, on in (skill.get("consumes") or {}).items() if on}
+    own = {a for a, on in (skill.get("consumes") or {}).items() if on} | set(TEXTLESS_CONSUMES.get(skill.get("name"), ()))
     if minion:
         own |= _minion_consumes(skill)
     return own
@@ -9879,7 +9887,7 @@ def main_consumes(build, main_skill: str, main_gems: set[str]) -> dict[str, str]
     or its supports'); looked up only when a gem of its group says it consumes."""
     drain = DRAIN_AILMENTS in main_gems  # (MECH77: its text names no ailment CONSUME_TEXT knows; DRAIN_CONSUMES)
     if not drain and not any(CONSUME_TEXT.search((build.ctx.all_gems.get(n) or {}).get("description") or "")
-                             for n in main_gems):
+                             or n in TEXTLESS_CONSUMES for n in main_gems):
         return {}
     every = [stat for ids in CONSUME_STATS.values() for stat in ids]
     raw = build.call("activeSkills", levelStats=[main_skill], supportStats=every)
@@ -9956,7 +9964,8 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
     ctx = build.ctx
     candidates = {g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")]
                   for g in groups["groups"] if g.get("enabled") is not False and g["index"] != main_index
-                  and any(n.get("enabled", True) and CONSUME_TEXT.search(gem_of(ctx, n["name"], n.get("skillId")).get("description") or "")
+                  and any(n.get("enabled", True) and (CONSUME_TEXT.search(gem_of(ctx, n["name"], n.get("skillId")).get("description") or "")
+                                                      or n["name"] in TEXTLESS_CONSUMES)
                           for n in g.get("gems") or [])}
     names = sorted({n for found in candidates.values() for n in found if n != main_skill})
     if not names:
