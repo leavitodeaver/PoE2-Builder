@@ -3532,8 +3532,9 @@ def explosive_retreat(build, stats: dict) -> tuple[float, list[dict], bool]:
         spot = names.index(ESCAPE_BOMB) + 1 if ESCAPE_BOMB in names else None
         if granter is None or spot is None:
             notes.append({"label": label, "value": "0", "confidence": "LOW",
-                          "basis": (f"the group holds no Shroud / Duplicity ({', '.join(str(n) for n in names)}) or PoB "
-                                    "lists no Escape Bomb: no Stealth entry read")})
+                          "basis": (f"the group holds no Stealth skill ({', '.join(STEALTH_GRANTERS[:6])}; its names: "
+                                    f"{', '.join(str(n) for n in names)}) or PoB lists no Escape Bomb: no Stealth entry "
+                                    "read (the support fires only from the skill it is socketed in: RESEARCH120 B15)")})
             continue
         entries, how = stealth_entry_rate(build, group, granter, stats)
         bomb = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
