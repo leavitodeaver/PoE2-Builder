@@ -561,6 +561,19 @@ STARVED_STATES = ("Corpse", "Power Charges", "Frenzy Charges", "Endurance Charge
 # its time box (a search-effort setting, LOW, not measured): past finalize's plan, so a starved build's run ends up to
 # this much late (a build at ~0 for want of a resource is worth it; the trace names it)
 STARVED_SECONDS = 90.0
+# (GEMR24's row 1, GEMR23's FOR SEARCH: the free-main feeder gap) a main that scores ~0 until ANOTHER skill feeds it
+# (Eviscerate's Frenzy Charges after mech-r1 b08a0e513; any main whose own game data reads a STARVED_STATES state:
+# complements.main_reads) was screened with its greedy supports alone, so the open screen ranked it ~0 and it never
+# made the shortlist; and once in, starved_reads fired only for a NAMED main. With this on: a request that names no
+# main treats the setup's own main (Search.skeleton.main_skill) as the main whose feed is checked (starved_reads,
+# reads_a_resource, so the run's "starved makers" step and finalize's starved_finish both fire for it), and the screen
+# (screen_task) tries a starved setup with its best feeder (starved_finish: the persistent makers, then the side-press
+# trials for its starved states alone), kept only if the score rises, so the setup ranks with its feeder.
+# POE2_SEARCH_FREE_MAIN_FEEDERS=0: as before (a named main only; the screen ranks greedy supports alone)
+FREE_MAIN_FEEDERS = os.environ.get("POE2_SEARCH_FREE_MAIN_FEEDERS", "1") != "0"
+# the screen's time box for that feeder trial, per starved setup (a search-effort setting, LOW, not measured; only
+# setups whose main reads a starved state pay it)
+FREE_MAIN_FEEDER_SECONDS = 20.0
 # (SYNERGY8, the manager 12 Dec 07:11 item 2; probe POE2T20406 on bt7: the supports were picked while the starved Raise
 # Zombie counted 0 zombies, serving a 1.3 DPS Ignite; Sacrifice kept at finalize gave 21.0, then ONE supports pass 56.9,
 # PoB's per-zombie 87.6 -> 314) the persistent makers of a starved named main's resource (starved_persistent) also tried
@@ -3710,9 +3723,8 @@ class Search:
         misses the named main's involvement floor (Objective.involved_short) or deals nothing; {} otherwise (no main
         named, the main involved, or it reads no such resource)."""
         build = self.build
-        request = getattr(self.ctx, "request", None)
         main = build.main_group()
-        if not STARVED_SOURCES or main is None or not getattr(request, "main_skill", None):
+        if not STARVED_SOURCES or main is None or not Search.fed_main_name(self):
             return {}
         known = self.ctx.any_gems
         main_gems = [known[g["name"]] for g in main["gems"] if g.get("enabled", True) and g["name"] in known]
@@ -3876,11 +3888,22 @@ class Search:
         build.restore(best[1])
         return True
 
-    def reads_a_resource(self) -> bool:
-        """(SYNERGY8, STARVED_EARLY) The request names a main skill that reads one of STARVED_STATES (its gem's own game
-        data, complements.main_reads; no PoB call)."""
+    def fed_main_name(self) -> str | None:
+        """(GEMR24, FREE_MAIN_FEEDERS) The main skill whose feed starved_reads checks: the request's named main, else
+        (switch on) the setup's own main (Search.skeleton.main_skill); None when neither."""
         ctx = getattr(self, "ctx", None)  # (a stand-in search without one: no named main)
         named = getattr(getattr(ctx, "request", None), "main_skill", None)
+        if named:
+            return named
+        if not FREE_MAIN_FEEDERS:
+            return None
+        return getattr(getattr(self, "skeleton", None), "main_skill", None) or None
+
+    def reads_a_resource(self) -> bool:
+        """(SYNERGY8, STARVED_EARLY) The request names a main skill (GEMR24: or, with FREE_MAIN_FEEDERS, the setup's own
+        main) that reads one of STARVED_STATES (its gem's own game data, complements.main_reads; no PoB call)."""
+        ctx = getattr(self, "ctx", None)
+        named = Search.fed_main_name(self)
         gem = (getattr(ctx, "any_gems", None) or {}).get(named) if named else None
         return bool(gem) and any(s in STARVED_STATES for s in complements.main_reads([gem]))
 
@@ -6813,6 +6836,42 @@ def warm_task(engine: Any, report: Any, payload: dict) -> float:
     return clock.now() - started
 
 
+def charge_blocked_only(blocked: list[str]) -> bool:
+    """(GEMR24, FREE_MAIN_FEEDERS) Every usage blocker is a charge the skill consumes (usage.Requirement "charges":
+    "<n> <kind> charges per use"), so a feeder could lift it; off with the switch."""
+    return bool(FREE_MAIN_FEEDERS and STARVED_SOURCES and blocked) and all(
+        str(b).rstrip().endswith("charges per use") for b in blocked)
+
+
+def screen_feeder(search: "Search", seconds: float = None) -> dict:
+    """(GEMR24, FREE_MAIN_FEEDERS) A screened setup whose main reads a state nothing in it makes (starved_reads: the
+    setup's own main when the request names none) tries its best feeder (starved_finish, kept only if the score rises,
+    up to FREE_MAIN_FEEDER_SECONDS), so it ranks fed rather than at ~0. {"fed": {states, kept, before_dps, dps}} when
+    it fired, {} otherwise."""
+    if not FREE_MAIN_FEEDERS or not STARVED_SOURCES:
+        return {}
+    try:
+        if not Search.starved_reads(search):
+            return {}
+        search.starved_finish(clock.now() + (FREE_MAIN_FEEDER_SECONDS if seconds is None else seconds))
+    except Exception as error:  # (Cancelled goes up: the screen keeps its partial reading)
+        from builder.pob.pool import Cancelled
+
+        if isinstance(error, Cancelled):
+            raise
+        return {"fed": {"error": str(error)[:200]}}
+    row = getattr(search, "starved_row", None) or {}
+    if not row:
+        return {}
+    kept = [*filter(None, [(row.get("persistent") or {}).get("kept")]),
+            *(g["gems"][0]["name"] for g in search.build.groups()
+              if g.get("label") == COMPLEMENT_LABEL and g.get("gems"))] if row.get("kept") else []
+    return {"fed": {"states": sorted(row.get("states") or {}), "kept": kept,
+                    "before_dps": row.get("before_dps"), "dps": row.get("dps"), "cut": row.get("cut"),
+                    "tried": dict((row.get("persistent") or {}).get("tried") or {}),
+                    "ranked": [{k: r.get(k) for k in ("name", "ranked_dps", "skipped")} for r in row.get("ranked") or []]}}
+
+
 def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0) -> list[dict]:
     """Main-skill DPS with a starting weapon and greedy supports, no tree: a cheap shortlist."""
     use_cpu_clock(payload, engine)
@@ -6835,11 +6894,26 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
             if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
                 blocked = [b for b in blocked if "glory" not in b.lower()]
+            fed, supported = {}, False
+            if blocked and charge_blocked_only(blocked):
+                # (GEMR24, FREE_MAIN_FEEDERS: POE2T31361, Eviscerate stopped here, "1 frenzy charges per use", before
+                # any feeder was tried) a main barred only for want of a charge it consumes tries its best feeder
+                # first, then the check runs again on the fed build
+                search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+                supported = True
+                fed = screen_feeder(search)
+                if fed:
+                    blocked = search.usage.blockers(main)
+                    if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:
+                        blocked = [b for b in blocked if "glory" not in b.lower()]
             if blocked:  # PoB would calculate it at will; only a request that names it gets it anyway
                 results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"),
-                                "error": "can't be used at will: " + "; ".join(blocked), "work": clock.now() - started})
+                                "error": "can't be used at will: " + "; ".join(blocked), "work": clock.now() - started,
+                                **fed})
                 continue
-            search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+            if not supported:
+                search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+                fed = screen_feeder(search)
             build = search.build
             # (SEARCHD12) "rank": what the shortlist ranks by: the value without the added sources that don't follow the
             # main skill (screen_rank.MAIN_FREE: Guiding Palm's shrines ...), so a weapon's fixed damage can't out-rank
@@ -6849,7 +6923,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             results.append({"skeleton": skeleton, "dps": main_dps(build.stats), "value": build.objective.value(build.stats),
                             "rank": screen_rank.rank_value(build.objective, build.stats,
                                                            getattr(search.assumptions, "mods", None)),
-                            "score": build.score, "work": clock.now() - started,
+                            "score": build.score, "work": clock.now() - started, **fed,
                             # (SEARCHD12: a minion-damage request ranks by the minions' share: screen_rank.minion_rank)
                             "minion": per_second(build.stats, "Minion."), "player": per_second(build.stats)})
         except Cancelled:
