@@ -1051,7 +1051,21 @@ class Tree:
         from builder.preview import shadow  # (R10 NEWS2: the 1.0 Assassin / Infiltrator's nodes and choices)
 
         changed = shadow.choose(self) or changed
-        return self.unravelling_choice() or changed
+        changed = self.unravelling_choice() or changed
+        return self.coins_for_held_node(deadline) or changed
+
+    def coins_for_held_node(self, deadline: float | None = None) -> bool:
+        """(ITEMS25) With a coin node held (COIN_SLOTS_LINE: a required Prospero's Blade, or one the round kept) and no
+        coins on, the coin round runs now: before, only a whole Gear pass's tail ran it, and a 240 s search ended with
+        the node and no coins (POE2T31660). True when coins went on."""
+        build = self.build
+        if self.coin_round is None or getattr(build, "coins", None) or not hasattr(build, "coins"):
+            return False
+        held = {p.get("id") for p in build.call("facts", fields=[]).get("passives") or []}
+        nodes = self.ctx.nodes
+        if not any(COIN_SLOTS_LINE.search(line or "") for i in held for line in (nodes.get(i) or {}).get("stats") or []):
+            return False
+        return bool(self.coin_round(deadline if deadline is not None else clock.now() + COIN_TRIAL_SECONDS))
 
     def ascendancy_spent(self, ids) -> int:
         """(RECHECK2, AUDIT83 A80-29) The ascendancy points `ids` cost: a choose-one OPTION node (isMultipleChoiceOption)

@@ -159,3 +159,16 @@ def test_a_required_ascendancy_notable_is_taken_even_when_it_scores_lower():
     tree.ctx.nodes[9]["name"] = "Prospero's Blade"
     assert tree.ascendancy_round(None)
     assert build.alloc == {9}
+
+
+def test_a_held_coin_node_gets_its_coins_after_the_round():
+    """POE2T31660: the round kept a required Prospero's Blade, but only a whole Gear pass's tail ran the coin round and
+    a 240 s search ended without coins: the ascendancy round now runs it when the node is held and no coins are on."""
+    build = _Build({9}, {5: 4.0, 9: 0.5}, {5: 4.0, 9: 0.5})
+    tree = _tree(build, [[9]], coin_gain=6.0)
+    assert tree.coins_for_held_node(None)
+    assert len(build.coins) == 1 and len(tree.calls) == 1
+    assert not tree.coins_for_held_node(None) and len(tree.calls) == 1  # (coins on: not again)
+    build = _Build({5}, {5: 4.0, 9: 0.5}, {5: 4.0, 9: 0.5})
+    tree = _tree(build, [[5]], coin_gain=6.0)
+    assert not tree.coins_for_held_node(None) and tree.calls == []  # (node not held)
