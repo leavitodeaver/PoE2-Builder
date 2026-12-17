@@ -12709,8 +12709,13 @@ class Assumptions:
             # (MECHR14 row 1, RESEARCH120 B33: its Blood Ground from Blood Stance, scored at its uptime and published as
             # (DoT, uptime, PoB's counted) for the strongest-ground readers, gem-10's blood_ground_dps, a round behind)
             mr14bg_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            mr21cg_texts = [e["text"] for e in source_lines]  # (MECHR21: Coagulation's Bleeding Magnitude on it)
+            mr21cg_scale = mechr1.coagulation_scale(mr21cg_texts, number(build.call(
+                "stats", fields=[mechr1.BLEED_MAGNITUDE_INC_FIELD]).get(mechr1.BLEED_MAGNITUDE_INC_FIELD))
+                if any(mechr1.COAGULATION_LINE.match(str(x).strip()) for x in mr21cg_texts) else 0.0)
             mr14bg_added, mr14bg_pair, mr14bg_notes = mechr1.plunge_blood_ground(
-                mr14bg_sets, mr4bp_u, mr4bp_shares["blood"] + mr4bp_shares["both"], main.stat_set, mr7bp_limit)
+                mr14bg_sets, mr4bp_u, mr4bp_shares["blood"] + mr4bp_shares["both"], main.stat_set, mr7bp_limit,
+                mr21cg_scale)
             build.plunge_blood_ground = mr14bg_pair
             if abs(mr14bg_added) > 1e-9:
                 hand_mods = hand_mods + [models.added_input("PlungeBloodGround", mr14bg_added)]
@@ -14074,6 +14079,34 @@ class Assumptions:
             sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes))
         hand_mods += [models.added_input("Bloodbarrier", bb_gain)] if bb_gain > 0 else []
         hand_notes += bb_notes
+        mr21bf_texts = [e["text"] for e in source_lines]
+        if mechr1.blood_fever_pct(mr21bf_texts) > 0 and rules10.on():
+            # (MECHR21: Sanguinic Corruption's Blood Fever from the build's Blood Ground under the boss, one pool)
+            mr21bf_stats = {**stats, **build.call("stats", fields=["TotalDPS", "CombinedDPS", "Speed", "HitChance"])}
+            mr21bf_grounds, mr21bf_rows = [], []
+            mr21bf_main = {g.get("name") for g in (group or {}).get("gems") or [] if g.get("enabled", True)}
+            mr21bf_all = {g.get("name") for grp in build.groups() or [] for g in grp.get("gems") or []
+                          if g.get("enabled", True)}
+            if main is not None and mechr1.SEVIRA in mr21bf_main:
+                mr21bf_hits = number(mr21bf_stats.get("Speed")) * (number(mr21bf_stats.get("HitChance")) or 100.0) / 100
+                mr21bf_up, mr21bf_how = mechr1.sevira_ground_up(mr21bf_stats, mr21bf_hits)
+                mr21bf_grounds.append((mechr1.SEVIRA, mr21bf_up, mr21bf_how))
+            elif mechr1.SEVIRA in mr21bf_all:
+                mr21bf_rows.append("Sevira's Devotion in a side group (an UNDERCOUNT)")
+            for mr21bf_name, mr21bf_attr in (("Blade Plunge", "plunge_blood_ground"),
+                                             ("Vaal Standard's Blood Fields", "vaal_blood_ground")):
+                mr21bf_pair = getattr(build, mr21bf_attr, None)
+                if mr21bf_pair and number(mr21bf_pair[1]) > 0:
+                    mr21bf_grounds.append((mr21bf_name, number(mr21bf_pair[1]), f"build.{mr21bf_attr}'s uptime"))
+            for mr21bf_name, mr21bf_why in (("Blood Pool", "its uptime is only in gem-10's note"),
+                                            ("Worldcutter", "ahead of you"), ("Perforate", "its Blood-Stance Nova")):
+                if mr21bf_name in mr21bf_all:
+                    mr21bf_rows.append(f"{mr21bf_name} ({mr21bf_why})")
+            mr21bf_gain, mr21bf_notes = mechr1.blood_fever_model(
+                mr21bf_texts, mr21bf_stats, mr21bf_grounds, mr21bf_rows,
+                sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + hand_notes))
+            hand_mods += [models.added_input("BloodFever", mr21bf_gain)] if mr21bf_gain > 0 else []
+            hand_notes += mr21bf_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})

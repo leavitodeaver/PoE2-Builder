@@ -2477,8 +2477,13 @@ local function pickStats(output, fields)
 			-- (COV49) "ModSum:<TYPE>:<Name>": the COMMITTED build's player modDB total of that mod with no skill config
 			-- (unflagged mods only; a what-if's stats still read the committed build here), for checks such as the radius damage transforms moving increases between types
 			local modType, name = field:match("^ModSum:(%u+):(.+)$")
+			-- (MECHR21) "ModSum:<TYPE>:<Name>:<KeywordFlag>" sums with that keyword flag in the config, so keyword mods
+			-- (AilmentMagnitude with KeywordFlag.Bleed, ModParser 795) count too, beside the unflagged ones
+			local kwName = name and name:match(":(%a+)$")
+			local kwCfg = kwName and KeywordFlag[kwName] and { keywordFlags = KeywordFlag[kwName] } or nil
+			if kwCfg then name = name:gsub(":%a+$", "") end
 			local env = build.calcsTab and build.calcsTab.mainEnv
-			value = modType and env and env.player and env.player.modDB and env.player.modDB:Sum(modType, nil, name) or 0
+			value = modType and env and env.player and env.player.modDB and env.player.modDB:Sum(modType, kwCfg, name) or 0
 		end
 		if value == nil and (field == "EnemySelfBleedChance:Incision" or field == "EnemySelfBleedChance:Other") then
 			-- (POBA2B) the committed build's enemy "chance to be inflicted with Bleeding when Hit" (BASE SelfBleedChance),

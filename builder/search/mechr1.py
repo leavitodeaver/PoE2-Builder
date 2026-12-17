@@ -1864,23 +1864,25 @@ PLUNGE_BLOOD_SET = "Blood Ground"
 PLUNGE_BLOOD_ENTRY = "model-mechr14-plunge-blood-ground"
 
 
-def plunge_blood_ground(sets: list[dict], uses: float, blood: float, scored: str | None = None, limit: int = 10
-                        ) -> tuple[float, tuple[float, float, float] | None, list[dict]]:
+def plunge_blood_ground(sets: list[dict], uses: float, blood: float, scored: str | None = None, limit: int = 10,
+                        scale: tuple[float, str] = (1.0, "")) -> tuple[float, tuple[float, float, float] | None, list[dict]]:
     """(added DPS, (DoT a second, uptime 0..1, PoB's counted DPS) or None, notes) of Blade Plunge's Blood Ground on the
     boss: `sets` the main group's setRates sets, `uses` its plunges a second, `blood` the share of them from Blood Stance
     (blood + both), `scored` the main's scored set label (PoB counts the DoT at full uptime when it is this set), `limit`
-    the Buried Blade Limit. Added = DoT x uptime - PoB's counted (see above)."""
+    the Buried Blade Limit, (MECHR21) `scale` (factor, how) on the DoT PoB doesn't apply (Coagulation: coagulation_scale).
+    Added = DoT x factor x uptime - PoB's counted (see above)."""
     from builder.preview import plunge as plunge_preview
 
     row = next((s for s in sets or [] if s.get("label") == PLUNGE_BLOOD_SET), None)
     if row is None:
         return 0.0, None, []
-    dot = max(float(row.get("TotalDot") or 0.0), 0.0)
+    raw = max(float(row.get("TotalDot") or 0.0), 0.0)
+    dot = raw * max(float(scale[0]), 0.0)  # (MECHR21: Coagulation; PoB scores the raw DoT)
     s = min(max(float(blood or 0.0), 0.0), 1.0)
     u = max(float(uses or 0.0), 0.0)
     n, _ = plunge_preview.best_channel(u, int(limit))
     up = s * (n - 1) / n if n > 0 else 0.0
-    counted = dot if scored == PLUNGE_BLOOD_SET else 0.0
+    counted = raw if scored == PLUNGE_BLOOD_SET else 0.0
     added = dot * up - counted
     if dot <= 0 or (s <= 0 and counted <= 0):
         return 0.0, (dot, 0.0, counted), []
@@ -1891,6 +1893,7 @@ def plunge_blood_ground(sets: list[dict], uses: float, blood: float, scored: str
                   f"plunges/s from Blood Stance, the pool round the aimed fissure's Blade at the boss (LOW) from the first "
                   f"plunge to the release of a {n}-plunge channel ({max(n - 1, 0)}/{n}); row, the whole channel: "
                   f"{dot * s:,.1f}. "
+                  + (f"{scale[1]}. " if scale[1] else "")
                   + (f"PoB scores this set at full uptime ({counted:,.1f}), so {added:+,.1f} is added. " if counted else "")
                   + "Only the strongest Blood Ground applies on the boss (RESEARCH120 B33): other makers (Blood Pool, "
                   "Vaal Standard's Blood Fields) add only beyond it (build.plunge_blood_ground)"),
@@ -2414,3 +2417,123 @@ def satiated_inputs(build, texts) -> tuple[list, list]:
         if name in names:
             rows.append((name, BLOOD_NOVA_COOLDOWN, BLOOD_GROUND_SECONDS, "placed away from you; a pool every 4 s"))
     return sources, rows
+
+
+# --- Blood Fever (MECHR21; the manager 17 Dec ~07:20 row 2; scratch/mechr18/unread_stats.tsv 1294, an UNDERCOUNT) -------
+# 1.0 notable Sanguinic Corruption (PassiveSkills vampire18_, stat blood_ground_applies_%_target_max_life_as_corrupted_
+# blood_per_minute 120 = 2% a second): "Your Blood Ground applies Blood Fever on enemies, causing them to gain 2% of their
+# maximum Life as Corrupted Blood per second". KeywordPopups (game 27434897): Blood Fever "a Debuff that causes the target
+# to gain Corrupted Blood ... 2% of their maximum Life per second. It also prevents Damage over time from removing
+# Corrupted Blood"; Corrupted Blood "Losing Life due to taking damage removes an equal amount of Corrupted Blood to double
+# the amount of Life lost ... up to half their maximum Life". It is the only player source of Blood Fever (checked: every
+# stat id holding blood_fever / blood_ground_applies over PassiveSkills, Mods, GrantedEffectStatSets, SoulCoreStats,
+# BuffDefinitions, UtilityFlaskBuffs of 27434897, scratch/mechr21/uses.py; the other Blood Fever rows are monster skills
+# and an unused Karui buff; poe2db not consulted: UNVERIFIED there). Nothing read it (checked: "Blood Fever",
+# "Sanguinic", the stat id on the nine lane tips' builder / engine / ledger; PoB has no Blood Fever).
+# Model: the boss gains 2% of its Life a second while it stands on the build's own Blood Ground (share `up`, the union
+# of the makers below, taken independent: MEDIUM), into the boss's ONE Corrupted Blood pool (models.corrupted_blood_extra,
+# beside the build's other sources); only HITS remove it while Blood Fever is on (the keyword), so the removing DPS is
+# FullDPS x the main skill's hit share (passive_models.hit_share: MEDIUM, the main's split for the whole build).
+# The makers under the BOSS (from the build; none: 0 with a note):
+#   - Sevira's Devotion (gem BloodNovaSupport -> TriggeredBloodNovaPlayer: "triggering Blood Nova from the struck enemy",
+#     cooldown 4000 ms; its ground TriggeredBloodNovaGroundPlayer 4000 ms, radius 16 = 1.6 m): in the MAIN group, at
+#     the main's hits; a new pool every 4 s + half a hit interval; the boss's stay in a 1.6 m pool by conditions.ground_
+#     stay. In a side group: a row (an UNDERCOUNT, named);
+#   - Blade Plunge's Blood Ground (build.plunge_blood_ground's uptime, MECHR14: round the Blade at the boss);
+#   - Vaal Standard's Blood Fields (gem-10's build.vaal_blood_ground (DoT, uptime), read when present).
+# Rows, not counted: a Life Flask's Blood Nova (centred on YOU), Perforate's Blood-Stance Blood Nova, Blood Pool (gem-10
+# publishes its uptime only in its note), Worldcutter. Blood Fever's stay after the boss leaves the ground isn't in the
+# files: read as while on it (the cautious side). The other pool sources' own figures assume damage over time removes
+# Corrupted Blood too (a small OVERCOUNT on them while Blood Fever is up, named in the note).
+BLOOD_FEVER_LINE = re.compile(r"^Your Blood Ground applies Blood Fever on (?:enemies|targets), causing them to gain "
+                              r"(\d+(?:\.\d+)?)% of their maximum Life as Corrupted Blood per second$", re.I)
+BLOOD_FEVER_ENTRY = "model-mechr21-blood-fever"
+SEVIRA_COOLDOWN, SEVIRA_GROUND_SECONDS, SEVIRA_GROUND_METRES = 4.0, 4.0, 1.6  # (TriggeredBloodNova(Ground)Player)
+
+
+def blood_fever_pct(texts) -> float:
+    """Blood Fever's % of the boss's maximum Life a second from the build's lines (0 without one)."""
+    return sum(float(m.group(1)) for t in texts or () if (m := BLOOD_FEVER_LINE.match(str(t).strip())))
+
+
+def sevira_ground_up(stats: dict, hits: float) -> tuple[float, str]:
+    """(the share of the fight the boss stands in Sevira's Devotion's Blood Nova pool, how) at `hits` a second."""
+    from builder.search import conditions as conditions_mod
+
+    if hits <= 0:
+        return 0.0, "the supported skill doesn't hit: no Blood Nova"
+    period = SEVIRA_COOLDOWN + 0.5 / hits
+    covered = min(1.0, SEVIRA_GROUND_SECONDS / period)
+    stay, _, how = conditions_mod.ground_stay(stats, SEVIRA_GROUND_METRES, SEVIRA_GROUND_SECONDS, 1.0 / period)
+    return covered * stay, (f"a pool at the boss every {period:.2f} s (cooldown 4 s + half of a {1 / hits:.2f} s hit "
+                            f"interval), {SEVIRA_GROUND_SECONDS:g} s each: {covered:.0%} covered"
+                            + (f", {how}" if how else ""))
+
+
+def blood_fever_model(texts, stats: dict, grounds: list[tuple[str, float, str]], rows: list[str],
+                      other_inflict: float = 0.0) -> tuple[float, list[dict]]:
+    """(added DPS, notes) of Blood Fever (see above). `grounds`: (maker, share of the fight the boss stands in its Blood
+    Ground, how); `rows`: makers named but not counted; `stats`: FullDPS, TotalDPS, CombinedDPS and the boss;
+    `other_inflict`: the build's other Corrupted Blood a second into the same pool."""
+    from builder.search import bosses, models
+    from builder.search import conditions as conditions_mod
+    from builder.search.passive_models import hit_share
+
+    pct = blood_fever_pct(texts)
+    if pct <= 0 or not rules10.on():
+        return 0.0, []
+    label = "Blood Fever (Sanguinic Corruption: your Blood Ground)*"
+    tail = (" Not counted: " + "; ".join(rows) + ".") if rows else ""
+    ups = [(n, min(max(number(u), 0.0), 1.0), h) for n, u, h in grounds or () if number(u) > 0]
+    if not ups:
+        return 0.0, [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": BLOOD_FEVER_ENTRY,
+                      "basis": "no Blood Ground the build puts under the boss (Sevira's Devotion in the main group, "
+                               "Blade Plunge's Blood Stance pools, Vaal Standard's Blood Fields): 0." + tail,
+                      "play": "Put Blood Ground under the boss (Sevira's Devotion on your main attack) to feed it"}]
+    up = 1.0 - math.prod(1.0 - u for _, u, _ in ups)
+    boss = bosses.of(stats)
+    pool = conditions_mod.boss_pool(boss.name)
+    part = bosses.life_share_of_pool(boss.name)
+    life, shield = pool * part, pool * (1 - part)
+    inflict = pct / 100 * life * up
+    hits = number(stats.get("FullDPS")) * hit_share(stats)
+    both, how = models.corrupted_blood_extra(other_inflict + inflict, hits, life, shield)
+    alone = models.corrupted_blood_extra(other_inflict, hits, life, shield)[0] if other_inflict > 0 else 0.0
+    added = max(both - alone, 0.0)
+    makers = "; ".join(f"{n}: up {u:.0%} ({h})" for n, u, h in ups)
+    return added, [{
+        "label": label, "value": f"+{added:,.0f} DPS", "confidence": "MEDIUM", "entry": BLOOD_FEVER_ENTRY,
+        "cb_inflict": inflict,
+        "basis": (f"{pct:g}% of the boss's {life:,.0f} Life a second while on your Blood Ground, up {up:.0%} ({makers}): "
+                  f"{inflict:,.0f} Corrupted Blood a second; only Hits remove it under Blood Fever ({hits:,.0f} hit DPS, "
+                  f"the main skill's hit share)"
+                  + (f", beside the build's other {other_inflict:,.0f} a second in one pool (their own figures still "
+                     "let damage over time remove it: a small OVERCOUNT there)" if other_inflict > 0 else "")
+                  + f"; {how}.{tail} Blood Fever after the boss leaves the ground: not counted (not in the files)"),
+        "play": (f"Keep Blood Ground under the boss: without it x1.00; as built +{added:,.0f} DPS (your hits' Life loss "
+                 "doubled while the pool lasts)")}]
+
+
+# --- Coagulation's first line (MECHR21; the manager 17 Dec ~07:20 row 2; unread_stats.tsv 633, an UNDERCOUNT) ----------
+# 1.0 notable Coagulation (stat bleeding_effect_+%_also_applies_to_blood_ground_physical_damage_over_time): "Increases and
+# reductions to Magnitude of Bleeding also apply to Blood Ground damage over time". PoB parses no such line (the half-parse
+# sweep; statmap_tree10_special "unmatched") and its Blood Ground sets are Physical damage over time, not Bleeding, so its
+# Bleed AilmentMagnitude never reaches them. Nothing read it (checked: "Coagulation", "also apply to Blood Ground",
+# the stat id on the nine lane tips' builder / engine / ledger). Read: the build's INC AilmentMagnitude under the Bleed
+# keyword (the bridge's "ModSum:INC:AilmentMagnitude:Bleed": generic and Bleed-keyword increases and reductions, not MORE)
+# multiplies a Blood Ground's DoT by (1 + it / 100), as Magnitude scales an ailment's damage (MEDIUM: whether it adds to
+# the ground's own damage increases instead isn't in the text). Readers: Blade Plunge's Blood Ground (plunge_blood_ground);
+# gem-10's blood_ground_dps (Blood Pool, Vaal Blood Fields) is that lane's (FOR GEM13 in MECHR21's report).
+COAGULATION_LINE = re.compile(r"^Increases and reductions to Magnitude of Bleeding also apply to Blood Ground damage over "
+                              r"time$", re.I)
+BLEED_MAGNITUDE_INC_FIELD = "ModSum:INC:AilmentMagnitude:Bleed"
+
+
+def coagulation_scale(texts, inc: float) -> tuple[float, str]:
+    """(the factor on the build's Blood Ground DoT, how) from Coagulation's line and the build's `inc` % increased
+    Magnitude of Bleeding (BLEED_MAGNITUDE_INC_FIELD); (1.0, "") without the line."""
+    if not any(COAGULATION_LINE.match(str(t).strip()) for t in texts or ()):
+        return 1.0, ""
+    f = max(1.0 + number(inc) / 100.0, 0.0)
+    return f, (f"Coagulation: your {number(inc):+g}% Magnitude of Bleeding applies to it (x{f:.2f}; PoB leaves it out, "
+               "MEDIUM)")
