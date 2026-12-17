@@ -6539,8 +6539,12 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
     """(added DPS, notes) for Lunar Blessing's Moonbeam (GEM31's models.moonbeam_model): in the first enabled group
     holding it, Moonbeam's setRates row (its cooldown rate as Speed, TotalDPS / Speed a beam) and PoB's Full DPS entry;
     the main skill's Hits a second (a Werewolf Melee Attack only) at its share of the fight; Lunar Blessing's uptime."""
+    # (FIXUP6, GEMR11's find) by the granted effect's id, never the name: four 1.0 skills are named "Moonbeam" (Lunar
+    # Blessing's, Lunar Bombardment's, Blessing of Lunaris', the Conquerors affix's), and a Lunar Bombardment or Lunaris
+    # group was read with Lunar Blessing's uptime / Werewolf rule (checked: every 'name = "Moonbeam"' in the 27404403
+    # overlay's Skills and PoB 0.5's: these four ids; 0.5 has Lunar Blessing's only)
     group = next((g for g in build.groups() if g["enabled"]
-                  and any(s["name"] == models.MOONBEAM for s in g.get("skills") or [])), None)
+                  and any(models.is_lunar_moonbeam(s) for s in g.get("skills") or [])), None)
     if group is None or main is None:
         return 0.0, []
     types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
@@ -6548,7 +6552,7 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
         return 0.0, [{"label": "Lunar Blessing: Moonbeams*", "value": "0 DPS", "confidence": "MEDIUM-LOW",
                       "entry": models.MOONBEAM_ENTRY,
                       "basis": f"{main.name} isn't a Werewolf Melee Attack, so it calls down no Moonbeams"}]
-    n = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == models.MOONBEAM)
+    n = next(i for i, s in enumerate(group["skills"], 1) if models.is_lunar_moonbeam(s))
     sets = build.call("setRates", index=group["index"], active=n)["sets"] or [{}]
     row = max(sets, key=lambda x: models.number(x.get("TotalDPS")))
     cap = models.number(row.get("Speed"))
@@ -14037,6 +14041,8 @@ class Assumptions:
             if getattr(build, "objective", None) is not None:
                 skill_stats["_main_share"] = main_time_share(build, main)
             skill_mods, skill_notes, skill_added = preview_skills.skill_model(build, main, skill_stats)
+            for note in skill_notes:  # (FIXUP6: a preview model's cut of PoB's own entry, e.g. Death's Dagger)
+                self.cut_entries(note.pop("entry_cut", None) or {})
             hand_mods, hand_notes = hand_mods + skill_mods, hand_notes + skill_notes
             preview_added += skill_added
         if agony_rate > 0:  # (a press: the button cap counts it, as Bastion of Light's taps: models.ITEM_PRESSES)

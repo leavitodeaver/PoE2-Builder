@@ -337,7 +337,14 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     from builder.preview.assassin import assassin_model
 
     asn_mods, asn_notes = assassin_model(build, main, stats)
-    mods, notes = mods + asn_mods, notes + asn_notes
+    # (FIXUP6) PoB's own Death's Dagger entry, kept only at the build's Prey-kill rate (an entry_cut the caller tallies);
+    # its note replaces the card-only one assassin_model leaves
+    from builder.preview.assassin import DEATHS_DAGGER, deaths_dagger_entry
+
+    dagger_notes = deaths_dagger_entry(build)
+    if dagger_notes:
+        asn_notes = [n for n in asn_notes if not str(n.get("label", "")).startswith(DEATHS_DAGGER)]
+    mods, notes = mods + asn_mods, notes + asn_notes + dagger_notes
     # (R10 NEWS2) the Shadow's virtual ascendancy: the node lines PoB parses, Stolen Sight's buff, the allocation's note
     from builder.preview.shadow import shadow_model
 

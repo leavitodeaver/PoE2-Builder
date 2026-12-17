@@ -20589,8 +20589,16 @@ def magma_spray_model(rate: float, blast: float, how: str, pob: float = 0.0) -> 
 # hit radius). Rows: the boss standing still (before), and every move its mean length. LOW (the relocation tallies).
 MOONBEAM, LUNAR_BLESSING = "Moonbeam", "Lunar Blessing"
 MOONBEAM_ENTRY = "model-gem31-moonbeam"
+MOONBEAM_ID = "WolfLunarBlessingBeamAttackPlayer"  # (FIXUP6: Lunar Blessing's own Moonbeam; three other skills share the name)
 MOONBEAM_RADIUS, MOONBEAM_DELAY = 1.6, 0.95  # (metres: R44-3; seconds: wolf_lunar_blessing_beam_attack_delay_ms 950)
 WEREWOLF_MELEE_TYPES = frozenset({"Attack", "Melee", "Wolf", "Shapeshift"})
+
+
+def is_lunar_moonbeam(skill: dict) -> bool:
+    """(FIXUP6) A group's skill entry (the bridge's describeGroup: name, id) is Lunar Blessing's Moonbeam: by its granted
+    effect id; by name only when the bridge gives no id (an old engine)."""
+    sid = skill.get("id")
+    return sid == MOONBEAM_ID if sid else skill.get("name") == MOONBEAM
 
 
 def moonbeam_model(cap: float, beam: float, hits: float, uptime: float, uptime_how: str, pob: float = 0.0,

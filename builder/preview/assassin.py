@@ -107,6 +107,78 @@ def bloodstalker_use(build: Any) -> tuple[float, float, str] | None:
     return rate, models.number((row or {}).get("castTime")) or BLOODSTALKER_CAST, how
 
 
+DEATHS_DAGGER = "Death's Dagger"  # (BloodstalkerProjectilePlayer, the Bloodstalker gem's hidden second skill)
+
+
+def deaths_dagger_rate(uses: float, kills: float) -> tuple[float, str]:
+    """(FIXUP6, GEMR11's find) (Death's Daggers a second, how): the card's "Killing your Prey ... Triggers a bloodsoaked
+    dagger", one Prey a Bloodstalker use, so at most one Dagger a use, and only when an enemy dies: min(the build's
+    Bloodstalker uses a second, the enemies it kills a second: build.kills, the map packs' clear or the boss preset's
+    adds). A lone boss: no kill before the fight ends, 0. LOW where kills come from a boss's adds: the Prey is a random
+    nearby enemy and may be the boss itself (row: the boss chosen, 0)."""
+    uses, kills = max(float(uses or 0.0), 0.0), max(float(kills or 0.0), 0.0)
+    if uses <= 0:
+        return 0.0, "Bloodstalker isn't used: no Prey, no Dagger"
+    if kills <= 0:
+        return 0.0, ("no enemy dies before the boss (a lone boss): the Prey is never killed mid-fight, so no Dagger "
+                     "(the boss's own death ends the fight)")
+    rate = min(uses, kills)
+    return rate, (f"min(Bloodstalker {uses:.3f} uses/s, one Prey each; {kills:.3f} enemies killed/s) = {rate:.3f}/s, "
+                  "each Prey taken as killed while marked (LOW; row: the Prey is the boss, 0)")
+
+
+def deaths_dagger_entry(build: Any) -> list[dict]:
+    """(FIXUP6; GEMR11's POE2T31088: a Bloodstalker group added ~790 to PoB's Full DPS, an OVERCOUNT on a lone boss) PoB
+    scores Death's Dagger as a skill of its own at its own attack rate, with no Prey kill to trigger it. In each enabled
+    Full DPS group holding it: PoB's useRates TotalDPS (x assumptions._child_left: a group whose Bloodstalker isn't used
+    is cut whole elsewhere) is kept only at deaths_dagger_rate over PoB's own rate (its row's speed); the rest is an
+    entry_cut (MECHB45's tally, capped at PoB's own SkillDPS rows). Nothing when no group holds it or PoB scores it 0."""
+    from builder.search import models
+    from builder.search.assumptions import _child_left
+
+    pob, pob_rate = 0.0, 0.0
+    groups = getattr(build, "groups", None)
+    if not callable(groups):  # (a test's stand-in build without PoB's groups)
+        return []
+    for group in groups():
+        if not group.get("enabled") or not group.get("fullDPS"):
+            continue
+        spots = [i for i, s in enumerate(group.get("skills") or (), start=1) if s.get("name") == DEATHS_DAGGER]
+        if not spots:
+            continue
+        rows = build.call("useRates", indices=[group["index"]] * len(spots), actives=spots)["rates"] or []
+        pob += sum(models.number(r.get("TotalDPS")) for r in rows) * _child_left(build, group)
+        pob_rate = max([pob_rate, *(models.number(r.get("speed")) for r in rows)])
+    if pob <= 0:
+        return []
+    entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+    pob = min(pob, sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+                       if e.get("name") == DEATHS_DAGGER))
+    if pob <= 0:
+        return []
+    use = bloodstalker_use(build)
+    kills = models.number((getattr(build, "kills", None) or (0.0,))[0])
+    rate, how = deaths_dagger_rate(use[0] if use else 0.0, kills)
+    if rate <= 0:
+        keep = 0.0
+    elif pob_rate > 0:
+        keep = min(rate / pob_rate, 1.0)
+    else:  # (PoB gave no rate: its whole entry kept only while Daggers fire at all; LOW)
+        keep, how = 1.0, how + "; PoB gave no rate for its entry: kept whole (LOW)"
+    cut = pob * (1.0 - keep)
+    note = {"label": f"{DEATHS_DAGGER} (Bloodstalker){ASTERISK}", "value": f"+{pob - cut:,.1f} DPS",
+            "confidence": "LOW" if rate > 0 else "MEDIUM",
+            "basis": (f"Triggered by killing your Prey (the card): {how}. PoB scores it as a skill of its own at "
+                      f"{pob_rate:.3f}/s ({pob:,.1f} DPS in Full DPS): kept at {keep:.1%}"
+                      + (f", {cut:,.1f} taken out" if cut > 0 else "") + f"{ASTERISK}")}
+    if cut > 0:
+        note["entry_cut"] = {DEATHS_DAGGER: cut}
+    if rate > 0:
+        note["play"] = (f"Press Bloodstalker among packs and kill the Prey: each kill fires a Death's Dagger (with it "
+                        f"{rate:.3f}/s, without it 0){ASTERISK}")
+    return [note]
+
+
 def into_shadows_rate(build: Any, stats: dict) -> tuple[float, str, float]:
     """(R10 NEWS4, split out of stealth_entries) (Into The Shadows' Stealth entries a second, the boss cadence's how, the
     build's Cooldown Recovery): each landing boss Hit, at most once per its 8 s cooldown over the build's global Cooldown
