@@ -15760,7 +15760,10 @@ STAT_SET_NEEDS = [
     (re.compile(r"\bfrenzy-charged\b", re.I), "useFrenzyCharges"),
     (re.compile(r"\bpower-charged\b", re.I), "usePowerCharges"),
     (re.compile(r"\bendurance-charged\b", re.I), "useEnduranceCharges"),
-    (re.compile(r"\bvs frozen\b", re.I), None),
+    # (MECHR14, the manager 17 Dec 02:06: was None, "a boss fight never sustains it", an unverified "never" against
+    # CLAUDE.md; the search models the boss's Freeze from the build's own buildup) a choice only while the Frozen box has
+    # evidence; its share of uses is mechr1.vs_frozen_model's (the Freezes the build lands a second over its uses)
+    (re.compile(r"\bvs frozen\b", re.I), "conditionEnemyFrozen"),
     # An Infused cast (Ball Lightning's, Comet's, Frost Wall's, Ice Nova's, Spark's Fire-, Cold- or Lightning-Infused set)
     # consumes an Elemental Infusion of its element, which comes from collecting a Remnant. It's never a choice here:
     # Gems.choose_active_skill offers it only while the build makes that element's Infusions, at the share of casts they

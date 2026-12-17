@@ -1994,6 +1994,51 @@ def charged_set_note(main_name: str | None, makers: list[str], scored: str | Non
                      "the Blades"}]
 
 
+# --- Fragmentation Rounds' "Vs Frozen" use (MECHR14, the manager 17 Dec 02:06 row 1; an UNDERCOUNT where the build
+# Freezes, an OVERCOUNT where it is scored on every use) ---------------------------------------------------------------
+# 1.0 text (FragmentationRoundsPlayer): "Bolts that hit a Frozen enemy Consume the Freeze and cause an explosion of ice
+# shards". So a use finds the "Vs Frozen" set only while the boss is Frozen, and that use Consumes the Freeze: at most one
+# such use per Freeze the build lands. f = min(1, Freezes a second / uses a second), the Freezes from the build's own
+# buildup (Conditions' build.freeze_rate, models.buildup_rate; 0 without a Freeze source -> f 0). A use is then
+# (1 - f) x the plain set + f x the Vs Frozen set (PoB's setRates per-use damage, TotalDPS / Speed), against the scored
+# set's, as DPS MORE on the main (READING, MEDIUM-LOW: the Vs Frozen set taken as the whole use against a Frozen boss).
+# Not read (named): the Consume shortening the Frozen share other readers use.
+VS_FROZEN_SETS = {"Fragmentation Rounds": ("Projectile", "Vs Frozen")}
+VS_FROZEN_ENTRY = "model-mechr14-vs-frozen"
+
+
+def vs_frozen_model(main_name: str | None, scored: str | None, sets: list[dict], freezes: float, uses: float
+                    ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): a VS_FROZEN_SETS main's uses mixed by the share that finds a Freeze to Consume (see above)."""
+    pair = VS_FROZEN_SETS.get(main_name or "")
+    if not pair or scored not in pair:
+        return [], []
+    rows = {s.get("label"): s for s in sets or []}
+
+    def per_use(label: str) -> float:
+        r = rows.get(label) or {}
+        speed = float(r.get("Speed") or 0.0)
+        return float(r.get("TotalDPS") or 0.0) / speed if speed > 0 else 0.0
+
+    plain, frozen, have = per_use(pair[0]), per_use(pair[1]), per_use(scored)
+    u = max(float(uses or 0.0), 0.0)
+    f = min(1.0, max(float(freezes or 0.0), 0.0) / u) if u > 0 else 0.0
+    if have <= 0:
+        return [], []
+    mix = (1 - f) * plain + f * frozen
+    more = mix / have
+    mods = [raw_mod("DPS", "MORE", 100 * (more - 1), main_name, tag=VS_FROZEN_ENTRY)] if abs(more - 1) > 1e-9 else []
+    return mods, [{
+        "label": f"{main_name}: bolts on a Frozen boss*", "value": f"{f:.0%} of uses, x{more:.3f}",
+        "confidence": "MEDIUM-LOW", "entry": VS_FROZEN_ENTRY,
+        "basis": (f"a bolt hitting a Frozen boss Consumes the Freeze for the '{pair[1]}' use: {freezes:.3f} Freezes a "
+                  f"second from the build's own buildup over {u:.2f} uses a second = {f:.0%} of uses "
+                  f"({frozen:,.1f} a use) and the rest '{pair[0]}' ({plain:,.1f}), against the scored '{scored}' "
+                  f"({have:,.1f}): x{more:.3f}"),
+        "play": "Freeze the boss, then fire: the first bolt into the Freeze explodes. Without a Freeze source: the plain "
+                "bolts"}]
+
+
 # --- An Ambush-only stat set (MECHR14, the manager 17 Dec 01:47 row 2; POE2T31216) --------------------------------------
 # Blade of Night (1.0 BladeOfNightPlayer): "When Ambushing, dash to your target and Hit all enemies within a wide swathe":
 # its "Ambushing" set (1,047 vs the Normal Strikes' 748 on the skeleton) is the Ambush use only. With no Ambush in the

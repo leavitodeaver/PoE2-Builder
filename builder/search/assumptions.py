@@ -14056,6 +14056,12 @@ class Assumptions:
                                                    models.number(getattr(build, "froze_recently_box", 0.0)), main.name,
                                                    forbidden)
             hand_mods, hand_notes = hand_mods + ib_mods, hand_notes + ib_notes
+        if main is not None and group and main.name in mechr1.VS_FROZEN_SETS:  # (MECHR14: Fragmentation Rounds)
+            vf_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            vf_mods, vf_notes = mechr1.vs_frozen_model(
+                main.name, main.stat_set, vf_sets, models.number((getattr(build, "freeze_rate", None) or (0.0,))[0]),
+                models.number(models.at_main_share(stats).get("Speed")))
+            hand_mods, hand_notes = hand_mods + vf_mods, hand_notes + vf_notes
         pan_mods, pan_notes = conditions_mod.frozen_invert_mods(  # (R10 MECH147, 1.0.0 line 303: The Pandemonius)
             [e["text"] for e in source_lines],
             models.number((getattr(build, "ailment_uptimes", None) or {}).get("Frozen")))
