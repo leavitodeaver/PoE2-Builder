@@ -4467,8 +4467,10 @@ def ambush_dual(build, name: str, stats: dict) -> tuple[float, str]:
 # 1 - exp(-vortices a second x 3 s). Row: stacking, vortices a second x the vortex's whole damage.
 # Proof (real PoB, Ice Nova + Frozen Vortex against The King in the Mists, 5000% increased Freeze Buildup):
 # POE2T31289 0.034 add kills a second x 3% Frozen, +0.1 DPS (199.76 -> 199.86); POE2T31288 (200%): the boss never
-# Frozen, +0. Not ours: PoB itself scores Ice Nova's hit 183.12 -> 219.52 with the support supported (its only stat
-# the trigger; addSkillTypes DamageOverTime / Area / Duration): cause UNVERIFIED, routed in GEMR15's report.
+# Frozen, +0. PoB itself scored Ice Nova's hit 183.12 -> 219.52 with the support (an OVERCOUNT): the granted vortex
+# is typed ChillingArea and CalcPerform's chill loop marks the enemy Chilled for any such active skill, so Ice Nova's
+# quality "more vs Chilled" fired. engine/bridge.lua's initEnv hook now drops TriggeredFrozenVortexPlayer from the
+# active-skill list (it never runs as a skill; this model scores it): POE2T31291 183.12 / 161.15 with and without.
 FROZEN_VORTEX = "Frozen Vortex"
 FV_PCT, FV_SECONDS, FV_ENTRY = 30.0, 3.0, "model-gemr15-frozen-vortex"
 
