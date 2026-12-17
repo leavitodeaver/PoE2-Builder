@@ -58681,6 +58681,10 @@ HAEMO_PER_TRIGGER_10 = 4.0
 HAEMO_EXPLOSION_RADIUS_10 = 2.0
 HAEMO_SCATTER_RADIUS_10 = 2.5
 HAEMO_REMAINING_SHARE_10 = 0.5
+# (PBEXPORT9) the two sources disagree on the radius: the game data's active_skill_base_area_of_effect_radius 20 (2 m;
+# PBEXPORT8, game 27404403) vs the 1.0.0 notes' line 1265 "Now have a base radius of 1.5 metres (previously 1.0)". The
+# data's 2 m is used; the notes' 1.5 m is a row.
+HAEMO_EXPLOSION_RADIUS_PATCH_10 = 1.5
 
 
 def haemocrystals_model_10(hits: float, duration: float, bleed_dps: float, boss_radius: float,
@@ -58698,35 +58702,63 @@ def haemocrystals_model_10(hits: float, duration: float, bleed_dps: float, boss_
     cooldown = HAEMO_COOLDOWN_10 / max(cooldown_recovery, 1e-9)
     triggers = cooldown_trigger_rate(hits, 1.0, cooldown)
     area = max(1 + area_inc / 100, 0.0) * max(1 + area_more / 100, 0.0)
+
+    def reach_of(base_radius: float) -> float:
+        return min(1.0, ((base_radius * math.sqrt(area) + max(boss_radius, 0.0)) / HAEMO_SCATTER_RADIUS_10) ** 2)
+
+    def landed(r: float) -> float:
+        # (PBEXPORT9, MECHR24 (a)) a Trigger fires its Fragments at once, and "If multiple Fragments are fired at the
+        # same time, only one of them can damage a single enemy" (KeywordPopups "Fragment", game 27464856; 1.0.0 line
+        # 1265: "triggered Haemocrystals now behave as a Fragment"): the boss takes ONE crystal a Trigger when any of
+        # the 4 lands within reach (each independently, uniform over the throw), never 4 x reach (an OVERCOUNT up to x4).
+        # The sources disagree: 1.0 also ADDED the text-less flag projectiles_can_shotgun to TriggeredHaemocrystalsPlayer
+        # (game 27464856 GrantedEffectStatSets; absent in 26650308; also on Ice Fragments / Fragmentation Rounds ...).
+        # Fragments are ProjectileNoCollision and damage by Detonation, so the flag is read as the projectiles' own
+        # hits (none here), and the keyword as the explosions' rule (MEDIUM): a row counts every crystal landing.
+        return 1.0 - (1.0 - r) ** HAEMO_PER_TRIGGER_10
+
     radius = HAEMO_EXPLOSION_RADIUS_10 * math.sqrt(area)
-    reach = min(1.0, ((radius + max(boss_radius, 0.0)) / HAEMO_SCATTER_RADIUS_10) ** 2)
+    reach = reach_of(HAEMO_EXPLOSION_RADIUS_10)
+    hit_share = landed(reach)
 
     def each_after_armour(raw: float) -> float:
         cut = min(armour / (armour + 10 * raw), HAEMO_ARMOUR_CAP) if armour > 0 and raw > 0 else 0.0
         return raw * (1 - cut)
 
+    # (PBEXPORT9, MECHR24 (b)) 1.0's crystal "Deals unscalable Physical Damage equal to {0}% of the highest expected
+    # remaining Damage of Bleeding on target" (the overlay's Specific_Skill_Stat_Descriptions/triggered_haemocrystals;
+    # 0.5's text had no "unscalable"); 1.0.0 line 1678 fixed Critical Damage Bonus scaling "unscalable" damage. So your
+    # Damage / Physical / Area Damage / Fragment Damage modifiers don't reach it (`scale` is shown in a row, not
+    # applied). The boss's Armour is kept (KeywordPopups Impale: unscalable damage joins the PRE-mitigation hit;
+    # MEDIUM; a row without it). Your Area of Effect still widens the radius (an area, not damage).
     remaining = duration * HAEMO_REMAINING_SHARE_10
-    raw = HAEMO_PCT / 100 * bleed_dps * remaining * max(scale, 0.0)
+    raw = HAEMO_PCT / 100 * bleed_dps * remaining
     each = each_after_armour(raw)
-    dps = triggers * HAEMO_PER_TRIGGER_10 * reach * each
-    fresh = triggers * HAEMO_PER_TRIGGER_10 * reach * each_after_armour(HAEMO_PCT / 100 * bleed_dps * duration
-                                                                         * max(scale, 0.0))
-    unarmoured = triggers * HAEMO_PER_TRIGGER_10 * reach * raw
+    dps = triggers * hit_share * each
+    fresh = triggers * hit_share * each_after_armour(HAEMO_PCT / 100 * bleed_dps * duration)
+    unarmoured = triggers * hit_share * raw
+    small = triggers * landed(reach_of(HAEMO_EXPLOSION_RADIUS_PATCH_10)) * each
+    scaled_05 = triggers * hit_share * each_after_armour(raw * max(scale, 0.0))
+    every_crystal = triggers * HAEMO_PER_TRIGGER_10 * reach * each
     basis = (f"1.0: {triggers:.2f} Triggers a second ({hits:.2f} supported hits a second on the Bleeding boss, at most one "
-             f"per {cooldown:.2f} s Cooldown) x {HAEMO_PER_TRIGGER_10:g} Fragments x {reach:.0%} landing within reach of "
-             f"the boss ({radius:.2f} m: the {HAEMO_EXPLOSION_RADIUS_10:g} m radius x your Area of Effect, + its "
+             f"per {cooldown:.2f} s Cooldown) x {hit_share:.0%} that one of its {HAEMO_PER_TRIGGER_10:g} Fragments lands "
+             f"within reach of the boss (only one Fragment fired at once can damage an enemy: KeywordPopups 'Fragment'; "
+             f"each {reach:.0%}: {radius:.2f} m, the {HAEMO_EXPLOSION_RADIUS_10:g} m radius x your Area of Effect, + its "
              f"{boss_radius:.1f} m, inside the {HAEMO_SCATTER_RADIUS_10:g} m throw) x {HAEMO_PCT:g}% of the Bleed's "
              f"remaining damage ({bleed_dps:,.0f} a second x {remaining:.2f} s: half its {duration:.2f} s, the Bleed "
-             f"kept up by another skill and its age taken uniform, MEDIUM-LOW, RE-CHECK) x{scale:.2f} from your "
-             f"modifiers ({scale_how or 'none read'}), less the boss's {armour:,.0f} Armour = {each:,.0f} each. Rows: a "
-             f"fresh Bleed at every Trigger (its whole duration) +{fresh:,.1f} DPS; without the boss's Armour "
-             f"+{unarmoured:,.1f}. Not counted: Aggravated Bleeding's +2; the build's Cooldown Recovery on the 0.5 s "
-             "(lower)")
+             f"kept up by another skill and its age taken uniform, MEDIUM-LOW, RE-CHECK), unscalable in 1.0 (your "
+             f"modifiers' x{scale:.2f} not applied: {scale_how or 'none read'}), less the boss's {armour:,.0f} Armour = "
+             f"{each:,.0f} each. Rows: a fresh Bleed at every Trigger (its whole duration) +{fresh:,.1f} DPS; without the "
+             f"boss's Armour +{unarmoured:,.1f}; at the 1.0.0 notes' {HAEMO_EXPLOSION_RADIUS_PATCH_10:g} m radius (the "
+             f"game data's is {HAEMO_EXPLOSION_RADIUS_10:g} m) +{small:,.1f}; scaled by your modifiers (0.5's reading) "
+             f"+{scaled_05:,.1f}; every landing crystal hitting (the skill's 1.0 flag projectiles_can_shotgun read "
+             f"against the Fragment rule) +{every_crystal:,.1f}. Not counted: Aggravated Bleeding's +2; the build's Cooldown Recovery on the 0.5 s "
+             "(lower); gaps in the other skill's Bleed (its uptime taken as full while PoB counts a Bleed: higher)")
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": HAEMO_ENTRY,
                   "basis": basis,
                   "play": (f"Bleed the boss with another skill and hit it with the Haemocrystals skill: a hit on the "
-                           f"Bleeding boss Triggers {HAEMO_PER_TRIGGER_10:g} crystals, once per {cooldown:.2f} s. "
-                           f"Without another Bleed +0; with this build's +{dps:,.1f} DPS")}]
+                           f"Bleeding boss Triggers {HAEMO_PER_TRIGGER_10:g} crystals (one of them can hit the boss), "
+                           f"once per {cooldown:.2f} s. Without another Bleed +0; with this build's +{dps:,.1f} DPS")}]
 
 
 # A charge of ONE of several kinds (COV74; found re-reading COV12's uniques-charge-on-kill by meaning: an OVERCOUNT).
