@@ -58,6 +58,7 @@ def test_a_gear_round_on_some_slots_keeps_the_cut_round_and_skips_the_round_tria
         deltas=lambda slot, raws: [], adjusted=lambda score, item: score,
         assumption_trials=lambda deadline: trials.append("sources") or False,
         character_rune_round=lambda deadline: trials.append("runes") or False,
+        squire_gear_round=lambda deadline: False,  # (ITEMS22 gear.py 4040: the round after the runes; TRAIN185 t185fix)
         granted_meta_trials=lambda deadline: trials.append("metas") or False, fill_granted=None,
         update_lambda=lambda: trials.append("lambda"), _anoint_screen="kept")
     Gear.gear_round(gear, 100.0, True, ["Gloves", "Belt"])

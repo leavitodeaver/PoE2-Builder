@@ -49,6 +49,7 @@ class Reached(Exception):
 def fresh_build() -> Build:
     build = Build.__new__(Build)  # (only Build.call's wrapper is under test: no ctx, no objective)
     build.engine, build._stonefist = FakeEngine(), None
+    build.squire_gear = {}  # (ITEMS22: Build.__init__ sets it; snapshot reads it. TRAIN185 t185fix)
     return build
 
 
