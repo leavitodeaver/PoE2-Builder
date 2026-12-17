@@ -7704,7 +7704,9 @@ def charm_feed_step(search: "Search", hard, trace: list) -> None:
         return
     finally:
         build.stop_at, build.stopped = armed, stopped
-    if rows:
+    if rows and not any(r.get("charm") for r in rows):  # (ROLES5: none tried, why)
+        trace.append([f"charm feed (none tried: {rows[0].get('why') or 'no reason given'})", round(build.score, 4)])
+    elif rows:
         kept = next((r for r in rows if r.get("kept")), None)
         trace.append([f"charm feed ({len([r for r in rows if r.get('charm')])} tried; "
                       f"{'kept ' + kept['charm'] + ' in ' + kept['slot'] if kept else 'none kept'})",

@@ -94,16 +94,26 @@ def charm_feed_round(search, deadline: float) -> list[dict]:
         return rows
     fed = float(charm_stats(build).get("_charm_charges") or 0.0)
     if fed > 1e-9:  # (the build's charms already feed it: their choice stays the fill's)
+        # (ROLES5: every way out leaves a row, so the result says what the round did: THE USER's run1, POE2T28929)
+        rows.append({"kept": False, "zero": False,
+                     "why": f"the build's charms already spend {fed:.3f} charges a second against the boss, so the "
+                            "charm feed left them as they are"})
         return rows
     gain = Charges.of(build)
-    slots = [s for s in CHARM_SLOTS[:wildwood10.charm_slots(build, gear.charges.charm_limit)]
-             if s in gear.slots and not kept_slot(build, s, build.equipped.get(s), search.ctx.request)]
+    open_slots = [s for s in CHARM_SLOTS[:wildwood10.charm_slots(build, gear.charges.charm_limit)] if s in gear.slots]
+    slots = [s for s in open_slots if not kept_slot(build, s, build.equipped.get(s), search.ctx.request)]
     if not slots:
+        rows.append({"kept": False, "why": (
+            f"every charm slot ({', '.join(open_slots) or 'none'}) holds a charm you own, one you required or a locked "
+            "slot, and the charm feed never replaces those; they spend 0 charges against the worst-case boss (the tool's reading)"
+            + fire_hint(gear, open_slots, gain, deadline))})
         return rows
     # each firing charm once, in the slot PoB's what-if likes best for it (its base not worn in another charm slot)
     best_of: dict[str, tuple[float, float, str, str, object]] = {}
+    timed_out = False
     for slot in slots:
         if clock.now() > deadline:
+            timed_out = True
             break
         worn = {getattr(o, "base", None) or getattr(o, "name", None) for s, o in build.equipped.items()
                 if o is not None and s != slot and s in CHARM_SLOTS}
@@ -120,8 +130,10 @@ def charm_feed_round(search, deadline: float) -> list[dict]:
                 best_of[key] = (spent, gear.adjusted(score, option), slot, how, option)
     ranked = sorted(best_of.values(), key=lambda r: (-r[0], -r[1], r[4].name))[:CHARM_FEED_TRIES]
     if not ranked:
-        rows.append({"kept": False, "why": "no charm within the budget and the request fires against the worst-case "
-                                           "boss (its trigger's events, its charges)"})
+        rows.append({"kept": False, "why": (
+            "the charm feed's time ran out before it found a charm to try" if timed_out else
+            "no charm within the budget and the request fires against the worst-case boss (its trigger's events, its "
+            "charges)")})
         return rows
     objective = build.objective
     from builder.search.gear import hard_count
@@ -175,13 +187,31 @@ def charm_feed_round(search, deadline: float) -> list[dict]:
     return rows
 
 
+def fire_hint(gear, slots: list[str], gain, deadline: float, most: int = 3) -> str:
+    """(ROLES5) For a round that may not change any charm slot: the charms on offer that would spend charges against
+    the boss there ("" with none, past the deadline, or on a reading error), the most first: the player's own choice."""
+    if not slots or clock.now() > deadline:
+        return ""
+    try:
+        slot = slots[0]
+        options = [o for o in gear.candidates(slot) if gear.allowed(slot, o)]
+        fires = firing(options, gear.flask_info([o.raw for o in options]), gain)[:most]
+    except Exception:  # (a hint only: no reading, no hint)
+        return ""
+    if not fires:
+        return ""
+    return ("; charms that would fire there and feed its spell: "
+            + ", ".join(f"{o.name} ({spent:.3f} charges a second: {how})" for spent, how, o in fires))
+
+
 def feed_notes(rows: list[dict]) -> list[str]:
     """Plain result notes (with it / without it), for Gems.role_notes."""
     notes = []
     for row in rows or []:
         if not row.get("charm"):
             if row.get("why"):
-                notes.append(f"{FEED_META}: {row['why']}, so its spell triggers 0 times (ROLES3)")
+                notes.append(f"{FEED_META}: {row['why']}"
+                             + (", so its spell triggers 0 times" if row.get("zero", True) else "") + " (ROLES3)")
             continue
         spells = ", ".join(f"{s} {r:.3f} times a second" for s, r in row.get("spells") or [] if s) or "no spell"
         if row.get("kept"):
