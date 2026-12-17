@@ -7646,12 +7646,26 @@ do
 	local source = debug.getinfo(1, "S").source:gsub("^[@=]", "")
 	local root = source:match("^(.*)[/\\]engine[/\\][^/\\]+$")
 
+	-- (MECHR24, FIXUP9 row 2) under the 1.0 rules the 1.0 tables' file (builder/data/timeless10.json: Calloused Marrow and
+	-- Diabolical Opportunity changed), else 0.5's timeless.json; one cached table a file (builder.search.timeless.data_file)
+	state.cache = { }
 	local function load()
-		if state.data ~= nil then
+		local name = rules10_on() and "timeless10.json" or "timeless.json"
+		if state.cache[name] == nil and name == "timeless10.json" then
+			local probe = root and io.open(root .. "/builder/data/" .. name, "r")
+			if probe then
+				probe:close()
+			else
+				name = "timeless.json"
+			end
+		end
+		if state.cache[name] ~= nil then
+			state.data = state.cache[name]
 			return state.data
 		end
 		state.data = false
-		local file = root and io.open(root .. "/builder/data/timeless.json", "r")
+		state.cache[name] = false
+		local file = root and io.open(root .. "/builder/data/" .. name, "r")
 		if not file then
 			return false
 		end
@@ -7682,6 +7696,7 @@ do
 			out.overrides[row.name:lower()] = row
 		end
 		state.data = out
+		state.cache[name] = out
 		return out
 	end
 

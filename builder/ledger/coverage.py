@@ -2565,7 +2565,9 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
     # (HistoricAbyssJewelNotableOverride1 / 2) swaps a conquered notable for one of 25 PassiveSkills rows
     # AbyssJewelHistoricOverrideNotable_T_T_*, whose lines no audit source held (builder/data/timeless.json
     # historic_overrides, which the Timeless search already uses). Weighed as Timeless (legion) notables.
-    timeless_path = ROOT / "builder" / "data" / "timeless.json"
+    from builder.search import timeless as timeless_data  # (MECHR24: the rules in force' file, timeless10.json under 1.0)
+
+    timeless_path = timeless_data.data_file()
     if timeless_path.exists():
         for row in json.loads(timeless_path.read_text(encoding="utf-8")).get("historic_overrides") or []:
             for line in row.get("lines") or []:
