@@ -925,6 +925,28 @@ ALDUR_ADDS = (  # rows 46-65: "Adds (a-b) to (c-d) <E> Damage" (one-hand 46-55, 
     (_R(102, 130, 155, 198), _R(84, 107, 126, 161), _R(1, 16, 239, 300), _R(101, 131, 151, 197)),
     (_R(135, 156, 205, 236), _R(112, 124, 168, 189), _R(1, 19, 310, 358), _R(137, 157, 199, 239)),
 )
+# ITEMS26 (FIXUP9, an UNDERCOUNT): 1.0 changed the TWO-HAND added Fire / Cold / Lightning tiers (Mods.json under the
+# 1.0 data: LocalAddedFireDamageTwoHand2 "Adds (5-9) to (9-15)", LocalAddedLightningDamageTwoHand10 "Adds (1-18) to
+# (283-328)" ...), so under 1.0 the 0.5 rows above match none of them and a two-hand weapon's elemental adds were never
+# offered under an Aldur rune. These are poe2db's CURRENT "Mod Equivalencies /87" rows 11-20 (poe2db.tw/us/Ire_of_Aldur,
+# read 17 Dec 2026), every Fire / Cold / Lightning cell equal to a 1.0 two-hand mod's text; the Chaos column and the
+# one-hand rows 1-10 are unchanged from 0.5. The game's own ModEquivalencies table holds only the 8 resistance rows
+# (Void Flux), so poe2db is the one source for the numbers (checked: data/game-27464856 raw ModEquivalencies.datc64,
+# 8 rows Resist1-8; no other exported table names an equivalence). Under 1.0 these rows are read FIRST: two-hand tier 1
+# Fire / Chaos keep 0.5's numbers but its Cold / Lightning differ, so the version decides which row a Fire line meets.
+_R = lambda a, b, c, d: ((a, b), (c, d))  # noqa: E731
+ALDUR_ADDS_TWO_HAND_10 = (
+    (_R(2, 4, 5, 7), _R(2, 3, 4, 6), _R(1, 1, 6, 10), _R(2, 3, 5, 7)),
+    (_R(5, 9, 9, 15), _R(5, 8, 8, 13), _R(1, 2, 17, 25), _R(5, 9, 11, 17)),
+    (_R(10, 16, 17, 26), _R(9, 13, 14, 22), _R(1, 3, 28, 40), _R(11, 17, 19, 29)),
+    (_R(17, 25, 27, 39), _R(15, 22, 23, 32), _R(1, 4, 48, 70), _R(19, 29, 31, 41)),
+    (_R(27, 34, 41, 52), _R(23, 28, 35, 43), _R(1, 4, 73, 81), _R(31, 37, 43, 53)),
+    (_R(36, 49, 54, 74), _R(29, 40, 45, 61), _R(1, 6, 85, 112), _R(41, 53, 59, 79)),
+    (_R(51, 64, 77, 98), _R(42, 53, 64, 81), _R(1, 8, 117, 149), _R(59, 71, 83, 107)),
+    (_R(67, 89, 102, 137), _R(55, 74, 84, 111), _R(1, 12, 154, 212), _R(73, 97, 113, 149)),
+    (_R(93, 119, 142, 182), _R(77, 98, 115, 148), _R(1, 15, 219, 275), _R(101, 131, 151, 197)),
+    (_R(123, 143, 187, 216), _R(102, 114, 154, 173), _R(1, 18, 283, 328), _R(137, 157, 199, 239)),
+)
 ALDUR_ALLIES = (  # rows 66-74: "Allies in your Presence deal (a-b) to (c-d) added Attack <E> Damage"
     (_R(1, 2, 3, 4), _R(1, 2, 3, 4), _R(1, 1, 5, 7), _R(1, 2, 3, 5)),
     (_R(3, 5, 6, 9), _R(3, 4, 5, 8), _R(1, 1, 10, 15), _R(3, 5, 6, 7)),
@@ -970,6 +992,11 @@ def _aldur_token(span: tuple[int, int]) -> str:
     return str(span[0]) if span[0] == span[1] else f"({span[0]}-{span[1]})"
 
 
+def aldur_adds_rows() -> tuple:
+    """The "Adds" rows under the rules in force: 1.0's two-hand rows first (ITEMS26), then 0.5's; 0.5: 0.5's only."""
+    return ALDUR_ADDS_TWO_HAND_10 + ALDUR_ADDS if rules10.on() else ALDUR_ADDS
+
+
 def aldur_line(line: str, target: str) -> str | None:
     """The line in its RANGE form (the mod's "(a-b)" text) after the Aldur rune of `target` (Fire / Cold / Lightning /
     Chaos), the line itself where the rune leaves it (no element word, the target's own element, resistances), or None
@@ -988,7 +1015,7 @@ def aldur_line(line: str, target: str) -> str | None:
     if found is None or found.group(1) == target:
         return line
     if m := _ALDUR_ADDS.match(line) or _ALDUR_ALLIES.match(line):
-        source, rows = m.group(3), ALDUR_ADDS if line.startswith("Adds") else ALDUR_ALLIES
+        source, rows = m.group(3), aldur_adds_rows() if line.startswith("Adds") else ALDUR_ALLIES
         spans = (_aldur_span(m.group(1)), _aldur_span(m.group(2)))
         col, out = ALDUR_ELEMENTS.index(source), ALDUR_ELEMENTS.index(target)
         row = next((r for r in rows if r[col] == spans), None)

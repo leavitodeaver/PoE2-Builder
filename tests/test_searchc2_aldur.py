@@ -254,3 +254,60 @@ def test_the_elemental_fluxes_change_only_the_element_word(monkeypatch):
     out = fluxed(res, "Cold")
     assert [a.lines for a in out] == [("+44% to Cold Resistance",), ("+43% to Cold Resistance",)]
     assert out[0].id.endswith("+ChillingFlux") and out[1] is res[1]
+
+
+def test_1_0_two_hand_adds_follow_poe2dbs_current_table(monkeypatch):
+    """ITEMS26 (FIXUP9, an UNDERCOUNT): 1.0's two-hand added Fire / Cold / Lightning tiers convert row for row (poe2db
+    'Mod Equivalencies /87' rows 11-20); tier 1 Fire keeps 0.5's numbers but meets 1.0's Lightning cell under 1.0."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert aldur_line("Adds (123-143) to (187-216) Fire Damage", "Lightning") == \
+        "Adds (1-18) to (283-328) Lightning Damage"
+    assert aldur_line("Adds (1-18) to (283-328) Lightning Damage", "Chaos") == "Adds (137-157) to (199-239) Chaos Damage"
+    assert aldur_line("Adds (5-8) to (8-13) Cold Damage", "Fire") == "Adds (5-9) to (9-15) Fire Damage"
+    assert aldur_line("Adds 1 to (6-10) Lightning Damage", "Cold") == "Adds (2-3) to (4-6) Cold Damage"
+    assert aldur_line("Adds (2-4) to (5-7) Fire Damage", "Lightning") == "Adds 1 to (6-10) Lightning Damage"
+    # one-hand rows are 0.5's in both versions
+    assert aldur_line("Adds (1-2) to (3-5) Fire Damage", "Lightning") == "Adds 1 to (4-6) Lightning Damage"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert aldur_line("Adds (2-4) to (5-7) Fire Damage", "Lightning") == "Adds 1 to (7-10) Lightning Damage"
+    assert aldur_line("Adds (123-143) to (187-216) Fire Damage", "Lightning") is None
+
+
+def test_each_source_cell_meets_one_row_per_version():
+    """No source span sits in two rows of one column (the first match would hide the other)."""
+    from builder.search.rares import ALDUR_ADDS, ALDUR_ADDS_TWO_HAND_10
+    for rows in (ALDUR_ADDS, ALDUR_ADDS_TWO_HAND_10 + ALDUR_ADDS[:10]):
+        for col in range(4):
+            cells = [r[col] for r in rows]
+            assert len(cells) == len(set(cells)), col
+
+
+def test_pob_scores_a_1_0_two_hand_weapons_converted_adds(engine, monkeypatch):
+    """ITEMS26's probe (FIXUP9, an UNDERCOUNT): under 1.0 a two-hand mace's added Fire tiers now convert under Ire of
+    Aldur (they matched no row before), and PoB scores the rewritten Lightning weapon (not 0, not the Fire one's
+    number) while it ignores the rune line on the unconverted one."""
+    from builder.search.gear import Gear, SlotSpec
+    from builder.search.objective import Objective
+    from builder.search.state import Build
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    ctx = Context(make_payload(BuildRequest(main_skill="Boneshatter")))
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Boneshatter 20/0  1", main=True, fullDPS=True)
+    build = Build(engine, ctx, Objective(ctx))
+    gear = Gear(build, SlotSpec("Two Hand Mace"), None, random.Random(0))
+    base = next(b for b in ctx.data.bases if b["type"] == "Two Hand Mace" and socket_count(b, False) >= 1)
+    level = gear.pools.item_level
+    fire = sorted((a for a in gear.pools.pool(base["name"]) if a.id.startswith("LocalAddedFireDamageTwoHand")),
+                  key=lambda a: a.tier)
+    assert fire, "a two-hand mace rolls added Fire damage"
+    pick = [fire[0]]
+    converted = AldurConverter(ctx, gear.pools.roll).convert(pick[0], "Lightning")
+    assert converted is not None and converted is not pick[0] and "Lightning" in converted.lines[0]
+    plain, with_rune, rewritten = (s for s, _ in gear.deltas("Weapon 1", [
+        rare_text("Weapon 1", base, level, pick), rare_text("Weapon 1", base, level, pick, runes=["Ire of Aldur"]),
+        rare_text("Weapon 1", base, level, [converted], runes=["Ire of Aldur"])]))
+    print("PROBE aldur2h", base["name"], pick[0].id, pick[0].lines, converted.lines, plain, with_rune, rewritten)
+    assert abs(plain - with_rune) < 1e-6, "PoB ignores the transform line"
+    assert rewritten > 0 and abs(rewritten - plain) > 1e-6, "the rewritten Lightning adds score on their own numbers"
