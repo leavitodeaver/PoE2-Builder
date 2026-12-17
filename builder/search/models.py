@@ -60950,18 +60950,51 @@ BLOOD_NOVA_FLASK = re.compile(r"^Trigger Blood Nova when you use a Life Flask$",
 BLOOD_NOVA_FLASK_SECONDS, BLOOD_NOVA_COOLDOWN = 8.0, 4.0
 
 
+# (PARSE18 row 1; RESEARCH124 U7; an OVERCOUNT up to x4 before) One use's Blood Ground does not cover a pack: the
+# grounds are small next to the tool's pack (objective.PACK_RADIUS, 4 m: the circle a pack's members stand in). Each
+# ground covers (its radius / the pack's)^2 of the pack's disc (the members spread evenly over it, LOW-MEDIUM), at most
+# all of it; the sources' covered pack-seconds are summed (overlaps not removed: the upper side) and capped at 1. Radii
+# (metres; the 1.0 overlay game-27464856, each "Blood Ground" / "Blood-Enhanced" set's active_skill_base_area_of_effect
+# _radius, tenths): Blade Plunge 2.0 (act_str 22208), Worldcutter 1.0 (act_str 27157, its Blood-Enhanced set; the ground
+# taken as one 1 m circle, MEDIUM-LOW: a line of ground would cover more), Blood Nova 1.6 (act_str 29136) and the Life
+# Flask's 1.6 (other.lua 42250). Blood Pool from Sand Disks: its set carries no radius ("matching the size of the Sand
+# Disk", poe2db Blood_Pool; no disk base radius in the data: checked Stats ids holding sand_disk and the overlay's
+# sand-disk sets) -> taken as Blade Plunge's 2 m Blood Pool (UNVERIFIED, MEDIUM-LOW). Each radius grows with the
+# making skill's Area of Effect (PoB's AreaOfEffectMod on its useRates row, conditions.area_radius) where that row is
+# read; else the base (the lower reading). Row: every ground over the whole pack (the old reading).
+BLOOD_GROUND_RADIUS = {"Blade Plunge": 2.0, "Worldcutter": 1.0, "TriggeredBloodNovaPlayer": 1.6,
+                       "TriggeredBloodNovaFromLifeFlaskPlayer": 1.6, "TriggeredSandDiskBloodGroundPlayer": 2.0}
+
+
+def ground_pack_cover(radius_m: float) -> float:
+    """(PARSE18 row 1) The share of a map pack's disc (objective.PACK_RADIUS) one ground of `radius_m` metres covers."""
+    from builder.search import objective
+
+    pack = objective.PACK_RADIUS / 10.0
+    return min(1.0, (max(number(radius_m), 0.0) / pack) ** 2) if pack > 0 else 1.0
+
+
 def blood_ground_share(uses: dict[str, tuple]) -> tuple[float, str]:
-    """(RIVERS_LINE's note) (the share of the pack's time on your Blood Ground, how) from {source: (uses a second, how)
-    or (uses a second, how, seconds)}: each source's uses x its ground's seconds (given, else BLOOD_GROUND_SKILLS' base),
-    summed, capped at 1."""
-    total, parts = 0.0, []
+    """(RIVERS_LINE's note) (the share of the pack's kills on your Blood Ground, how) from {source: (uses a second, how)
+    or (uses a second, how, seconds) or (uses a second, how, seconds, radius m)}: each source's uses x its ground's
+    seconds (given, else BLOOD_GROUND_SKILLS' base) x the share of the pack its ground covers (ground_pack_cover; the
+    radius given, else BLOOD_GROUND_RADIUS by name, else the whole pack: say so), summed, capped at 1 (PARSE18 row 1)."""
+    total, whole, parts = 0.0, 0.0, []
     for name, item in uses.items():
         rate, how = item[0], item[1]
         last = float(item[2]) if len(item) > 2 else BLOOD_GROUND_SKILLS.get(name, 0.0)
+        radius = float(item[3]) if len(item) > 3 and item[3] else BLOOD_GROUND_RADIUS.get(name)
         if last > 0 and rate >= 0:  # (PARSE17: a source at 0 a second still says why)
-            total += rate * last
-            parts.append(f"{name} {rate:.2f}/s x {last:g} s ({how})")
-    return min(1.0, total), "; ".join(parts) or "no Blood Ground source used"
+            cover = ground_pack_cover(radius) if radius else 1.0
+            total += rate * last * cover
+            whole += rate * last
+            parts.append(f"{name} {rate:.2f}/s x {last:g} s x {cover:.0%} of the pack "
+                         + (f"({radius:.2f} m ground)" if radius else "(radius not read: the whole pack)")
+                         + f" ({how})")
+    how = "; ".join(parts) or "no Blood Ground source used"
+    if whole > total:
+        how += f"; row, every ground over the whole pack (the old reading): {min(1.0, whole):.0%}"
+    return min(1.0, total), how
 
 
 def rivers_explode_model(texts: list[str], armour: float, phys_reduction: float, kills: list | None,
@@ -60991,8 +61024,9 @@ def rivers_explode_model(texts: list[str], armour: float, phys_reduction: float,
                      f"{dps:,.1f} DPS")
     note = {"label": label, "value": f"{total:,.1f} DPS", "confidence": "LOW", "entry": RIVERS_ENTRY,
             "basis": (f"PoB scores none of it (0 before). Your Blood Ground under the pack {share:.0%} of the time ({how}; "
-                      "each use's ground on the pack while it lasts, LOW-MEDIUM; each source's duration with the "
-                      "build's modifiers on it). " + "; ".join(parts) + f". Rows: all kills on Blood Ground "
+                      "each use's ground dropped on the pack while it lasts, covering (its radius / the pack's 4 m)^2 of "
+                      "the pack's members (PARSE18; RESEARCH124 U7), LOW-MEDIUM; each source's duration and radius with "
+                      "the build's modifiers on it). " + "; ".join(parts) + f". Rows: all kills on Blood Ground "
                       f"{beside:,.1f} DPS; no Blood Ground 0. Not read (an UNDERCOUNT): Vaal "
                       "Standard's fields (no field duration in the data), Slams destroying Corpses, Blood Stance entries "
                       "by Heavy Stun / Parry, the explosion hitting "
@@ -64766,17 +64800,26 @@ SAND_DISK_BLOOD_POOL = re.compile(r"^Trigger Blood Pool when your Sand Disks exp
 BLOOD_POOL_SECONDS = 4.0
 
 
-def blood_stance_ground(blood_entries: float, entries_how: str, payoffs: dict[str, tuple[float, float]]
+def blood_stance_ground(blood_entries: float, entries_how: str, payoffs: dict[str, tuple]
                         ) -> tuple[dict[str, tuple], str]:
-    """(blood_ground_share's {source: (uses a second, how, seconds)}, the every-use row's how) from Blood Stance entries a
-    second and {BLOOD_STANCE_GROUND skill: (its uses a second, its duration multiplier)} (the note above)."""
-    found = {n: (u, m or 1.0) for n, (u, m) in (payoffs or {}).items() if n in BLOOD_STANCE_GROUND and u > 0}
+    """(blood_ground_share's {source: (uses a second, how, seconds, radius m)}, the every-use row's how) from Blood Stance
+    entries a second and {BLOOD_STANCE_GROUND skill: (its uses a second, its duration multiplier[, its Area of Effect
+    multiplier])} (the note above). (PARSE18 row 1) The payoff is the skill whose one ground covers the most pack-seconds
+    (its seconds x ground_pack_cover of its radius, BLOOD_GROUND_RADIUS grown by its Area of Effect)."""
+    from builder.search import conditions
+
+    found = {}
+    for n, item in (payoffs or {}).items():
+        u, m = item[0], item[1]
+        if n in BLOOD_STANCE_GROUND and u > 0:
+            area = item[2] if len(item) > 2 else None
+            found[n] = (u, m or 1.0, conditions.area_radius(BLOOD_GROUND_RADIUS[n], area))
     if not found:
         return {}, ""
-    every = "; ".join(f"{n} {u:.2f}/s x {BLOOD_STANCE_GROUND[n] * m:g} s" for n, (u, m) in found.items())
-    name = max(found, key=lambda n: BLOOD_STANCE_GROUND[n] * found[n][1])
-    uses, mod = found[name]
+    every = "; ".join(f"{n} {u:.2f}/s x {BLOOD_STANCE_GROUND[n] * m:g} s ({r:.2f} m)" for n, (u, m, r) in found.items())
+    name = max(found, key=lambda n: BLOOD_STANCE_GROUND[n] * found[n][1] * ground_pack_cover(found[n][2]))
+    uses, mod, radius = found[name]
     rate = min(max(blood_entries, 0.0), uses)
     how = (f"its uses from Blood Stance: {rate:.3f}/s of its {uses:.2f} uses/s ({entries_how}); the ground only from "
            "Blood Stance (its 1.0 text)")
-    return {f"{name} (from Blood Stance)": (rate, how, BLOOD_STANCE_GROUND[name] * mod)}, every
+    return {f"{name} (from Blood Stance)": (rate, how, BLOOD_STANCE_GROUND[name] * mod, radius)}, every

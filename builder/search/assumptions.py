@@ -14696,33 +14696,38 @@ class Assumptions:
                     rb_u, _, rb_row = rb_buried._uses(build, main, stats, rb_name)
                     if rb_u > 0:
                         rb_mod = models.number((rb_row or {}).get("durationMod")) or 1.0
+                        rb_area = (rb_row or {}).get("AreaOfEffectMod")  # (PARSE18 row 1: its ground's radius)
                         if main is not None and main.name == rb_name and main_index is not None:
-                            rb_mod = next((models.number(r.get("durationMod")) for r in build.call(
-                                "useRates", indices=[main_index])["rates"] if r.get("name") == rb_name
-                                and r.get("durationMod") is not None), 1.0) or 1.0
-                        rb_payoffs[rb_name] = (rb_u, rb_mod)
+                            rb_main_row = next((r for r in build.call("useRates", indices=[main_index])["rates"]
+                                                if r.get("name") == rb_name), {})
+                            rb_mod = models.number(rb_main_row.get("durationMod")) or 1.0
+                            rb_area = rb_main_row.get("AreaOfEffectMod")
+                        rb_payoffs[rb_name] = (rb_u, rb_mod, rb_area)
                 rb_stance, rb_every = models.blood_stance_ground(rb_blood, rb_enter_how, rb_payoffs)
-                for rb_key, (rb_r, rb_h, rb_s) in rb_stance.items():
+                for rb_key, (rb_r, rb_h, rb_s, rb_rad) in rb_stance.items():
                     rb_uses[rb_key] = (rb_r, rb_h + (f"; row, every use from Blood Stance: {rb_every}" if rb_every else ""),
-                                       rb_s)
+                                       rb_s, rb_rad)
                 if any(models.SAND_DISK_BLOOD_POOL.match(e["text"].strip()) for e in source_lines):
                     rb_disks = rb_buried.disk_supply(build, main, stats)  # (its own Sand Stance reading, R101-54)
-                    rb_uses["Blood Pool (Sand Disks expiring)"] = (rb_disks.rate, f"one a disk: {rb_disks.how()}",
-                                                                   models.BLOOD_POOL_SECONDS)
+                    rb_uses["Blood Pool (Sand Disks expiring)"] = (
+                        rb_disks.rate, f"one a disk: {rb_disks.how()}", models.BLOOD_POOL_SECONDS,
+                        models.BLOOD_GROUND_RADIUS["TriggeredSandDiskBloodGroundPlayer"])
                 # (PARSE17; POE2T31182) Sevira's Devotion supports the main Attack: PoB grants its Blood Nova in the main
                 # group (activeSkills: TriggeredBloodNovaPlayer), which neither _side_rows nor useRates (one row a group)
                 # lists: one per supported use's Hit (the main skill's uses x HitChance), held to its 4 s cooldown
                 # (cooldown recovery not read: the lower reading); the base duration
                 rb_nova_rows = []
                 if main is not None and main_index is not None:
-                    rb_main = build.call("stats", fields=["Speed", "HitChance", rb_obj.USE_SHARE])
+                    rb_main = build.call("stats", fields=["Speed", "HitChance", rb_obj.USE_SHARE, "AreaOfEffectMod"])
                     rb_hits = (models.number(rb_main.get("Speed")) * rb_obj.use_share(rb_main)
                                * min(models.number(rb_main.get("HitChance") or 100) / 100, 1.0))
                     for rb_s in build.call("activeSkills")["skills"]:
                         if (not rb_s.get("disabled") and rb_s.get("group") == main_index
                                 and str(rb_s.get("skillId") or "") in models.BLOOD_GROUND_IDS
                                 and rb_s.get("name") != main.name):
-                            rb_nova_rows.append(({"name": rb_s.get("name"), "skillId": rb_s.get("skillId")},
+                            rb_nova_rows.append(({"name": rb_s.get("name"), "skillId": rb_s.get("skillId"),
+                                                  "AreaOfEffectMod": rb_main.get("AreaOfEffectMod")},  # (PARSE18: the
+                                                 # main group's Area of Effect, its supports reaching the Nova, MEDIUM)
                                             min(rb_hits, 1.0 / models.BLOOD_NOVA_COOLDOWN),
                                             f"one per the main skill's {rb_hits:.2f} Hits/s, held to its "
                                             f"{models.BLOOD_NOVA_COOLDOWN:g} s cooldown"))
@@ -14735,7 +14740,9 @@ class Assumptions:
                     if rb_base and rb_key not in rb_uses:
                         rb_mod = models.number(rb_row.get("durationMod")) or 1.0
                         rb_uses[rb_key] = (rb_rate, rb_why + (f", its duration x{rb_mod:.2f}" if rb_mod != 1 else ""),
-                                           rb_base * rb_mod)
+                                           rb_base * rb_mod, conditions_mod.area_radius(
+                                               models.BLOOD_GROUND_RADIUS[str(rb_row.get("skillId"))],
+                                               rb_row.get("AreaOfEffectMod")))  # (PARSE18 row 1)
                 if (any(models.BLOOD_NOVA_FLASK.match(e["text"].strip()) for e in source_lines)
                         and not any(str(r.get("skillId") or "") == "TriggeredBloodNovaFromLifeFlaskPlayer"
                                     for r in build.call("useRates")["rates"])):  # (PARSE17: the belt suffix's own text)
@@ -14744,7 +14751,8 @@ class Assumptions:
                     rb_nova = min(models.number(rb_flask), 1.0 / models.BLOOD_NOVA_COOLDOWN)
                     rb_uses["Blood Nova (on Life Flask use)"] = (
                         rb_nova, f"the Life Flask's {models.number(rb_flask):.3f} uses/s ({rb_flask_how}), held to its "
-                        f"{models.BLOOD_NOVA_COOLDOWN:g} s cooldown", models.BLOOD_NOVA_FLASK_SECONDS)
+                        f"{models.BLOOD_NOVA_COOLDOWN:g} s cooldown", models.BLOOD_NOVA_FLASK_SECONDS,
+                        models.BLOOD_GROUND_RADIUS["TriggeredBloodNovaFromLifeFlaskPlayer"])  # (PARSE18: base radius)
             rb_config = build.call("getConfig")["input"]
             rb_mods, rb_notes = models.rivers_explode_model(
                 [e["text"] for e in source_lines], models.number(rb_config.get("enemyArmour")),

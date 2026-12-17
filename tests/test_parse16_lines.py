@@ -173,7 +173,8 @@ def test_rivers_of_blood_on_the_map_packs():
     line = ("Enemies you kill on Blood Ground have a 10% chance to explode, dealing a tenth of their maximum Life as "
             "Physical Damage")
     share, how = models.blood_ground_share({"Blade Plunge": (0.1, "main"), "Cleave": (2.0, "side")})
-    assert share == pytest.approx(0.4) and "Blade Plunge" in how and "Cleave" not in how
+    # (PARSE18 row 1: Blade Plunge's 2 m ground covers a quarter of the 4 m pack; was 0.4, the whole pack)
+    assert share == pytest.approx(0.1) and "Blade Plunge" in how and "Cleave" not in how
     assert models.blood_ground_share({"Blade Plunge": (1.0, "main")})[0] == 1.0
     rows = [SimpleNamespace(what="map pack", wave=1, share=1.0, every=0.5, life=1000.0, near=[(0.0, 0.8)],
                             near_how="test")]

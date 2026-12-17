@@ -132,7 +132,8 @@ def test_blood_ground_share_takes_each_sources_own_seconds():
         "Blade Plunge": (0.10, "the main skill's uses"),  # (base 4 s, the old two-item form)
         "Blood Nova": (0.05, "PoB's trigger rate, its duration x1.50", 6.0),
         "Blood Nova (on Life Flask use)": (0.02, "the Life Flask's uses", models.BLOOD_NOVA_FLASK_SECONDS)})
-    assert share == pytest.approx(0.10 * 4 + 0.05 * 6 + 0.02 * 8)
+    # (PARSE18 row 1: Blade Plunge's 2 m ground a quarter of the pack; the unnamed sources' radius not read: whole)
+    assert share == pytest.approx(0.10 * 4 * 0.25 + 0.05 * 6 + 0.02 * 8)
     assert "Blood Nova 0.05/s x 6 s" in how
     assert models.blood_ground_share({"Blade Plunge": (1.0, "x")})[0] == 1.0  # (capped)
 
@@ -209,17 +210,24 @@ def test_the_clear_estimate_reads_the_bleed_chains_for_a_player_main_only():
 # --- the manager 09:26 (3): Blade Plunge / Worldcutter ground only from Blood Stance; Blood Pool on Sand Disks ------
 def test_blood_stance_ground_is_held_to_the_blood_stance_entries():
     got, every = models.blood_stance_ground(0.05, "Bloodied Blade 0.05/s", {"Blade Plunge": (0.4, 1.0)})
-    (key, (rate, how, seconds)), = got.items()
+    (key, (rate, how, seconds, radius)), = got.items()
     assert key == "Blade Plunge (from Blood Stance)" and rate == pytest.approx(0.05) and seconds == 4.0
+    assert radius == pytest.approx(2.0)  # (PARSE18 row 1: its ground's base radius)
     assert "Blade Plunge 0.40/s x 4 s" in every  # (the every-use row)
     assert models.blood_stance_ground(0.0, "none", {"Blade Plunge": (0.4, 1.0)})[0][
         "Blade Plunge (from Blood Stance)"][0] == 0.0  # (no Blood Stance entry: no ground, no flat rate)
 
 
-def test_blood_stance_payoff_is_the_longest_ground_at_most_its_own_uses():
+def test_blood_stance_payoff_is_the_most_pack_seconds_at_most_its_own_uses():
+    # (PARSE18 row 1) Worldcutter's 12 s x its 1 m ground (1/16 of the pack) = 0.75 < Blade Plunge's 4 s x 2 m (1/4) = 1.0
     got, _ = models.blood_stance_ground(1.0, "x", {"Blade Plunge": (0.4, 1.0), "Worldcutter": (0.2, 1.5)})
-    (key, (rate, _, seconds)), = got.items()
+    (key, (rate, _, seconds, radius)), = got.items()
+    assert key == "Blade Plunge (from Blood Stance)" and rate == pytest.approx(0.4) and radius == pytest.approx(2.0)
+    # with 300% more area on Worldcutter (radius x2): 12 s x 1/4 = 3.0 wins
+    got, _ = models.blood_stance_ground(1.0, "x", {"Blade Plunge": (0.4, 1.0), "Worldcutter": (0.2, 1.5, 4.0)})
+    (key, (rate, _, seconds, radius)), = got.items()
     assert key == "Worldcutter (from Blood Stance)" and rate == pytest.approx(0.2) and seconds == pytest.approx(12.0)
+    assert radius == pytest.approx(2.0)
     assert models.blood_stance_ground(1.0, "x", {}) == ({}, "")
 
 
@@ -245,3 +253,49 @@ def test_bleed_chains_extend_each_run_of_the_skills_own_chains():
     assert models.bleed_chain_extra([CHAIN], 0.5, True, 8.0, chains=2.0)[0] == pytest.approx(3.0)
     assert models.bleed_chain_extra([CHAIN], 0.9, True, 8.0, chains=2.0)[0] == pytest.approx(5.0)  # (8 - 1 - 2)
     assert models.bleed_chain_extra([CHAIN], 0.5, True, 8.0, chains=9.0)[0] == 0.0
+
+
+# --- PARSE18 row 1 (RESEARCH124 U7): one ground covers its share of the pack, not the whole pack ------------------
+def test_ground_pack_cover_is_the_radius_share_of_the_pack_disc():
+    from builder.search import objective
+
+    assert objective.PACK_RADIUS == 40.0  # (the 4 m pack the shares below are read against)
+    assert models.ground_pack_cover(2.0) == pytest.approx(0.25)
+    assert models.ground_pack_cover(1.6) == pytest.approx(0.16)
+    assert models.ground_pack_cover(6.0) == 1.0  # (a ground wider than the pack covers all of it)
+    assert models.ground_pack_cover(0.0) == 0.0
+
+
+def test_blood_ground_share_reads_each_grounds_radius_and_keeps_the_whole_pack_row():
+    share, how = models.blood_ground_share({
+        "Blood Nova (TriggeredBloodNovaPlayer)": (0.25, "Sevira's", 4.0, 1.6),
+        "Blood Pool (Sand Disks expiring)": (0.5, "disks", 4.0, models.BLOOD_GROUND_RADIUS[
+            "TriggeredSandDiskBloodGroundPlayer"])})
+    assert share == pytest.approx(0.25 * 4 * 0.16 + 0.5 * 4 * 0.25)  # (was 1.0: every ground over the whole pack)
+    assert "16% of the pack (1.60 m ground)" in how and "row, every ground over the whole pack (the old reading): 100%" in how
+    # an OVERCOUNT up to x4 closed: the cap is reached only with four times the ground
+    assert models.blood_ground_share({"Blade Plunge": (0.25, "x")})[0] == pytest.approx(0.25)
+
+
+def test_blood_ground_radii_are_the_overlays():
+    import re as re_
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0"
+    current = (root / "current.txt").read_text().strip()
+    skills = root / current / "Data" / "Skills"
+    if not skills.is_dir():
+        pytest.skip("no 1.0 overlay data here")
+    text = (skills / "act_str.lua").read_text(encoding="utf-8") + (skills / "other.lua").read_text(encoding="utf-8")
+
+    def radius(skill_id: str, label: str) -> float:
+        body = text[text.index(f'skills["{skill_id}"]'):]
+        body = body[body.index(f'label = "{label}"'):]
+        body = body[:body.index("levels = {")]
+        return float(re_.search(r'"active_skill_base_area_of_effect_radius", (\d+)', body).group(1)) / 10
+
+    assert radius("BladePlungePlayer", "Blood Ground") == models.BLOOD_GROUND_RADIUS["Blade Plunge"]
+    assert radius("WorldcutterPlayer", "Blood-Enhanced") == models.BLOOD_GROUND_RADIUS["Worldcutter"]
+    assert radius("TriggeredBloodNovaPlayer", "Blood Ground") == models.BLOOD_GROUND_RADIUS["TriggeredBloodNovaPlayer"]
+    assert radius("TriggeredBloodNovaFromLifeFlaskPlayer", "Blood Ground") == models.BLOOD_GROUND_RADIUS[
+        "TriggeredBloodNovaFromLifeFlaskPlayer"]
