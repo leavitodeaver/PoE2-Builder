@@ -2151,6 +2151,12 @@ class Gems:
         labels = set(skills[index - 1].get("statSets") or [])
         never: set[tuple[int, str]] = set()
         for note in getattr(self.assumptions, "active", None) or []:
+            # (MECHR14) a note's "set_never": labels of the calculated skill's sets whose condition the build can't meet
+            # (mechr1.charged_set_note: charged Blades with no beam maker); a list, not set_shares, so GEM22's
+            # strongest_ailment_model (which takes the first set_shares note) doesn't read it
+            gone = note.get("set_never") if isinstance(note, dict) else None
+            if gone and set(gone) <= labels:
+                never |= {(index, label) for label in gone}
             shares = note.get("set_shares") if isinstance(note, dict) else None
             if not shares or not set(shares) <= labels:
                 continue

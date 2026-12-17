@@ -1898,6 +1898,102 @@ def plunge_blood_ground(sets: list[dict], uses: float, blood: float, scored: str
                  f"stand round the Blades while held. Without Blood Stance: 0; as built: {dot * up:,.1f} DPS")}]
 
 
+# --- Charged Buried Blades need Chaining Lightning beams (MECHR14, the manager 17 Dec 01:47 row 1; an OVERCOUNT before) -
+# The game (ActiveSkills triggered_blade_pillar / _on_hit / _from_frenzy_charge and KeywordPopups BuriedBlade, 27434897):
+# "Blades can be charged by Chaining Lightning beams, causing them to fire their own Chain Lightning at nearby targets";
+# weaponmaster_triggered_blade_pillar (Blades of the Blackguard) the same. Blade Plunge's "Lightning Bolts" set is its
+# charged Blades' explosions (blade_plunge_statset_1: "Charged Blade explosions Convert {0}% of Physical damage to
+# Lightning damage and fire lightning bolts at nearby enemies"). PoB scores such a set on EVERY use when the search picks
+# it (POE2T31214: Blade Plunge's Lightning Bolts 177.1 vs its plunge 133.1), with no beam in the build.
+# The beam makers: every 1.0 skill one of whose sets carries is_source_of_chaining_lightning_damage (the overlay's
+# Skills/*.lua, read here, so a new one counts by itself; 17 Dec: Lightning Arrow, Arc, Ball Lightning, Ember Fusillade's
+# Beam, Orb of Storms, Living Lightning's bolts, Galvanic Rounds, Valako's Charge, Charged Slash, Charged Arc Bolts, Voltaic
+# Beam, Voltaic Trap Conduit's beam, Brinerot's two, the Skeletal Storm Mage's Arc (a minion's, through Minions.lua), and
+# the charged Blades' own sets, which need a charge first, so not a maker). Second source: ActiveSkills' texts naming
+# Chaining Lightning beams (Lightning Arrow, Galvanic Rounds, Voltaic Beam; Stormblast Bolts' "if a Lightning beam has
+# chained to it") are all in that set (checked 17 Dec, scratch/mechr14/q_beams.py); whether the stat is exactly what
+# charges a Blade is a READING (MEDIUM: the stat names the damage as a chaining-lightning source, and the texts' makers
+# all carry it). Not read (named): a Spectre's chaining lightning (spectre.lua), a Companion's.
+# So: no maker in the build: the set is never a choice (set_never, gems.never_sets) and the note says why (0, labelled).
+# With one: the set stays PoB's (LOW: every use taken as from charged Blades, an OVERCOUNT where the beams don't reach
+# the Blades; a row for the manager).
+CHARGED_SETS = {"Blade Plunge": "Lightning Bolts", "Buried Blade": "Charged Blades",
+                "Blades of the Blackguard": "Charged Blades"}
+CHAIN_SOURCE_STAT = "is_source_of_chaining_lightning_damage"
+CHARGED_ONLY = re.compile(r"^(Weaponmaster)?TriggeredBladePillar")  # (a charged Blade's own sets: need a charge first)
+CHARGED_ENTRY = "model-mechr14-charged-blades"
+_CHAIN_SOURCES: dict[str, frozenset[str]] = {}  # (by the data folder read)
+
+
+def chain_sources(texts: dict[str, str] | None = None) -> frozenset[str]:
+    """PoB skill ids that make Chaining Lightning (see above): a set with CHAIN_SOURCE_STAT, or a minion with such a skill
+    (`texts`: {file: lua text} for a test; None: the active data's Skills/*.lua and Minions.lua, cached)."""
+    default, folder = texts is None, None
+    if default:
+        from builder.pob import data10
+
+        folder = data10.pob_data_file("Skills/act_str.lua").parent
+        if str(folder) in _CHAIN_SOURCES:
+            return _CHAIN_SOURCES[str(folder)]
+        texts = {p.name: p.read_text(encoding="utf-8") for p in sorted(folder.glob("*.lua"))}
+        minions = data10.pob_data_file("Minions.lua")
+        texts["Minions.lua"] = minions.read_text(encoding="utf-8") if minions.is_file() else ""
+    own, summons = set(), {}
+    for name, text in texts.items():
+        if name == "Minions.lua":
+            continue
+        for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+            if f'"{CHAIN_SOURCE_STAT}"' in body and not CHARGED_ONLY.match(sid):
+                own.add(sid)
+            listed = re.search(r"\bminionList = \{(.*?)\}", body, re.S)
+            if listed:
+                summons[sid] = re.findall(r'"([^"]+)"', listed.group(1))
+    minion_skills = {mid: re.findall(r'"([^"]+)"', m.group(1)) for mid, body in re.findall(
+        r'^minions\["([^"]+)"\] = \{\n(.*?)^\}', texts.get("Minions.lua", ""), re.S | re.M)
+        if (m := re.search(r"\bskillList = \{(.*?)\}", body, re.S))}
+    via = {sid for sid, mids in summons.items() if any(s in own for m in mids for s in minion_skills.get(m, ()))}
+    found = frozenset(own | via)
+    if default:
+        _CHAIN_SOURCES[str(folder)] = found
+    return found
+
+
+def beam_makers(groups: list[dict], sources: frozenset[str] | None = None) -> list[str]:
+    """The build's enabled skills (in enabled groups) that make Chaining Lightning (chain_sources)."""
+    sources = chain_sources() if sources is None else sources
+    found = []
+    for g in groups or []:
+        if g.get("enabled") is False:
+            continue
+        ids = [(x.get("name"), x.get("skillId")) for x in g.get("gems") or [] if x.get("enabled", True)]
+        ids += [(x.get("name"), x.get("id")) for x in g.get("skills") or []]
+        for n, sid in ids:
+            if sid in sources and n and n not in found:
+                found.append(n)
+    return found
+
+
+def charged_set_note(main_name: str | None, makers: list[str], scored: str | None = None) -> list[dict]:
+    """The note for a CHARGED_SETS main: with no beam maker, set_never (gems.never_sets drops the set as a choice)."""
+    label = CHARGED_SETS.get(main_name or "")
+    if not label:
+        return []
+    if makers:
+        return [{"label": f"{main_name}: '{label}' needs charged Blades*", "value": ", ".join(makers),
+                 "confidence": "LOW", "entry": CHARGED_ENTRY,
+                 "basis": (f"Blades are charged by Chaining Lightning beams; the build makes them ({', '.join(makers)}). "
+                           f"{'PoB scores the set on every use (LOW: every Blade taken as charged, an OVERCOUNT where the beams do not reach the Blades)' if scored == label else 'not the scored set'}"),
+                 "play": f"Hit near your Buried Blades with {makers[0]} so its beams charge them"}]
+    return [{"label": f"{main_name}: '{label}' needs charged Blades*", "value": "0 (no beam maker)",
+             "confidence": "MEDIUM", "entry": CHARGED_ENTRY, "set_never": [label],
+             "basis": ("Buried Blades are charged only by Chaining Lightning beams (the game's Buried Blade text); the "
+                       "build has no skill that makes them (every 1.0 skill with is_source_of_chaining_lightning_damage, "
+                       "incl. minions' and item skills'; a Spectre's or Companion's not read), so this set never happens "
+                       "and is not a choice. Without beams: 0"),
+             "play": "Add a Chaining Lightning skill (Lightning Arrow, Arc, Orb of Storms, Charged Slash ...) to charge "
+                     "the Blades"}]
+
+
 # --- A Sand Stance skill with Eroding Sands BESIDE the main (MECHR5, the manager 16 Dec 11:17 row 2; an UNDERCOUNT
 # before: break_others read 0 disks for it) -----------------------------------------------------------------------------
 # 1.0 KeywordPopups 698 Ready Stance (game 27404403): "Using a Skill normally breaks you out of Ready Stance, but

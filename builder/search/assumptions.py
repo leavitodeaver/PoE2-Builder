@@ -12652,6 +12652,10 @@ class Assumptions:
                 "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window),
                 path=mr7dp_path)
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
+        if main is not None and group and main.name in mechr1.CHARGED_SETS and rules10.on():
+            # (MECHR14, the manager 01:47 row 1: a charged Blades set needs the build's own Chaining Lightning beams)
+            hand_notes = hand_notes + mechr1.charged_set_note(main.name, mechr1.beam_makers(build.groups()),
+                                                              main.stat_set)
         build.plunge_blood_ground = None  # (MECHR14: reset each call; set below for a Blade Plunge main)
         if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on():
             # (MECHR4: Blade Plunge's Sand Disks from its Sand Stance uses, for Eroding Sands in conditions, a round
