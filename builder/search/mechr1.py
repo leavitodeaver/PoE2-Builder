@@ -2031,6 +2031,7 @@ def vs_frozen_model(main_name: str | None, scored: str | None, sets: list[dict],
     return mods, [{
         "label": f"{main_name}: bolts on a Frozen boss*", "value": f"{f:.0%} of uses, x{more:.3f}",
         "confidence": "MEDIUM-LOW", "entry": VS_FROZEN_ENTRY,
+        **({"set_never": [pair[1]]} if f <= 0 else {}),  # (MECHR15: no source, no choice: gems.never_sets; the chooser's clear value kept such sets, POE2T31230)
         "basis": (f"a bolt hitting a Frozen boss Consumes the Freeze for the '{pair[1]}' use: {freezes:.3f} Freezes a "
                   f"second from the build's own buildup over {u:.2f} uses a second = {f:.0%} of uses "
                   f"({frozen:,.1f} a use) and the rest '{pair[0]}' ({plain:,.1f}), against the scored '{scored}' "

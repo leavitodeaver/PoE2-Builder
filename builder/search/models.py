@@ -16809,6 +16809,7 @@ def rend_buff_model(main: Skill | None, scored: str | None, sets: list[dict], sh
         "label": f"{main.name}: its Lightning-Charged strikes need its Power Charge buff ({REND_GAIN:g}% of damage gained "
                  "as Lightning)*",
         "value": f"up {s:.0%}", "confidence": "MEDIUM-LOW", "entry": REND_ENTRY,
+        **({"set_never": [REND_SETS[1]]} if s <= 0 else {}),  # (MECHR15: no source, no choice: gems.never_sets; the chooser's clear value kept such sets, POE2T31230)
         "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; Normal Strikes {normal:,.0f}, "
                   f"Lightning-Charged {charged:,.0f}) and reads no buff. Each Rend consumes a Power Charge if there is "
                   f"one for a {REND_SECONDS:g} s buff ({how}): up {s:.0%} of the fight (consumes random in time{even}); "
@@ -21631,6 +21632,7 @@ def totem_slam_model(main: str | None, scored: str | None, sets: list[dict], sha
     return [raw_mod("DPS", "MORE", 100 * (more - 1), main)], [{
         "label": f"{main}: the Slam every time, the Jagged Ground Eruption only on your Jagged Ground*",
         "value": f"x{more:.3f}",
+        **({"set_never": [erupt_label]} if share <= 0 else {}),  # (MECHR15: no source, no choice: gems.never_sets; the chooser's clear value kept such sets, POE2T31230)
         "basis": (f"PoB scores the {scored} alone. Each slam deals the Slam ({slam / erupt if erupt > 0 else 0:.2f} of "
                   f"an Eruption's damage); the Eruption only where Jagged Ground already lies, which the totem can't "
                   f"make (RESEARCH60 R60-11, HIGH: the skill's text): the boss on it {share:.0%} of the fight ({how}). "
