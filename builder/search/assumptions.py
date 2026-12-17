@@ -9507,7 +9507,7 @@ class Assumptions:
                     r10st_f, r10st_fhow = conditions_mod.charges_reaching(build, "Frenzy", r10st_name)
                     r10st_enter[r10st_name] = (r10st_uses, r10st_f, f"{r10st_how}; {r10st_fhow}")
             r10st_mods, r10st_notes = r10_models10.stance_mods(line_texts,
-                                                               *r10_models10.stance_entries(r10st_enter))
+                                                               *r10_models10.stance_entries(mechr1.with_parried_consumes(build, r10st_enter)))
             stat_mods, stat_notes = stat_mods + r10st_mods, stat_notes + r10st_notes
         if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
             r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
@@ -12672,7 +12672,7 @@ class Assumptions:
                 if mr1sv_uses > 0:
                     mr1sv_f, _ = conditions_mod.charges_reaching(build, "Frenzy", mr1sv_name)
                     mr1sv_st[mr1sv_name] = (mr1sv_uses, mr1sv_f, mr1sv_h)
-            mr1sv_sand, mr1sv_blood, mr1sv_show = r10_models10.stance_entries(mr1sv_st)
+            mr1sv_sand, mr1sv_blood, mr1sv_show = r10_models10.stance_entries(mechr1.with_parried_consumes(build, mr1sv_st))
             # (MECHR2: Blood-Soaked / Sand-Ingrained as the chance a use finds each coat, over every stance kind)
             mr1sv_kills = coat_kills(build, main, stats, found, line_texts)  # (MECHR4: Blood Reave / Sand and Death)
             mr1sv_pb, mr1sv_ps, mr1sv_parts = mechr1.coat_chances(
@@ -12761,7 +12761,7 @@ class Assumptions:
                 if mr4bp_uses > 0:
                     mr4bp_st[mr4bp_name] = (mr4bp_uses, conditions_mod.charges_reaching(build, "Frenzy", mr4bp_name)[0],
                                             mr4bp_h)
-            mr4bp_sand, mr4bp_blood, _ = r10_models10.stance_entries(mr4bp_st)
+            mr4bp_sand, mr4bp_blood, _ = r10_models10.stance_entries(mechr1.with_parried_consumes(build, mr4bp_st))
             mr4bp_shares = mechr1.stance_shares(mr4bp_r, mr4bp_u, mr4bp_blood, mr4bp_sand,
                                                 both=mechr1.both_entries(mr4bp_st))
             # (MECHR25: Blood-Soaked / Sand-Ingrained coats make a plunge act as from that stance (mechr1.BLOOD_SOAKED_
@@ -12814,7 +12814,7 @@ class Assumptions:
                     if mr5sl_uses > 0:
                         mr5sl_st[mr5sl_name] = (mr5sl_uses, conditions_mod.charges_reaching(build, "Frenzy", mr5sl_name)[0],
                                                 mr5sl_h)
-                mr5sl_sand, _mr5sl_blood, mr5sl_how = r10_models10.stance_entries(mr5sl_st)
+                mr5sl_sand, _mr5sl_blood, mr5sl_how = r10_models10.stance_entries(mechr1.with_parried_consumes(build, mr5sl_st))
                 mr5sl_took = number(mr5sl_spent[0]) if mr5sl_spent[1] == main.name else 0.0
                 mr5sl_left, mr5sl_lhow = mechr1.sand_left(mr5sl_sand, mr5sl_took, main.name)
                 build.sand_left = (mr5sl_left, f"{mr5sl_lhow} ({mr5sl_how})")

@@ -1051,7 +1051,7 @@ def both_entries(entering: dict[str, tuple[float, float, str]]) -> float:
     """Blood-and-Sand Stance entries a second among r10_models10.stance_entries' `entering` (BOTH_STANCES' skills: the
     Frenzy Charges reaching them, capped at their uses); stance_entries counts each in its Sand AND its Blood total."""
     out = 0.0
-    for name, (uses, frenzy, _) in (entering or {}).items():
+    for name, (uses, frenzy, *_) in (entering or {}).items():  # (MECHR26: a 4th, its Parried consumes, not a both-stance entry)
         if name in BOTH_STANCES and float(uses or 0) > 0:
             out += min(max(float(frenzy or 0), 0.0), float(uses))
     return out
@@ -3106,6 +3106,22 @@ def name_copy_groups(groups: list[dict]) -> set[int]:
 # aren't read here (the plan gives parries for Parry only): an UNDERCOUNT kept, said.
 PARRIED_CHARGE_SKILLS = ("Engage", "Disengage")
 
+
+def with_parried_consumes(build, entering: dict[str, tuple]) -> dict[str, tuple]:
+    """(MECHR26 row 3: r10_models10.STANCE_PARRIED's note) the stance model's {skill: (uses, frenzy, how)} with each
+    Parried-route skill's Parried consumes a second appended (its description's Build.consume_gains: the main skill's,
+    from the parry plan, a round behind; 0 for one with none: a side Bloodied Blade / Gladiator's Prowess isn't read)."""
+    from builder.search import r10_models10  # noqa: PLC0415
+
+    gains = getattr(build, "consume_gains", None) or {}
+    gems = getattr(getattr(build, "ctx", None), "all_gems", None) or {}
+    out = dict(entering or {})
+    for name in r10_models10.STANCE_PARRIED:
+        if name in out:
+            text = (gems.get(name) or {}).get("description") or ""
+            got = gains.get(text) if text else None
+            out[name] = (*tuple(out[name])[:3], number(got[0]) if got else 0.0)
+    return out
 
 
 def side_parried_consumes(parries: float, main_eaten: float, side: list[tuple[str, str, float]]

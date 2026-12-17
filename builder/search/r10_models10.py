@@ -1677,12 +1677,23 @@ def stance_lines(lines: Iterable[str]) -> bool:
     return any(p.match((t or "").strip()) for t in lines for p in (STANCE_SARN, STANCE_THEOPOLIS))
 
 
-def stance_entries(entering: dict[str, tuple[float, float, str]]) -> tuple[float, float, str]:
+# (MECHR26, row 3; MECHR25's named UNDERCOUNT) the Parried route into Blood Stance: Bloodied Blade "Holding down the Skill
+# places you in ... Blood Stance if it Consumed Parried or expended a Frenzy Charge"; Gladiator's Prowess "Hitting a
+# Parried target Consumes the Debuff to cause an explosion of gore ... Gain Blood Stance if you caused a blood explosion"
+# (the 1.0 overlay game-27464856 act_str.lua descriptions; RESEARCH124 Z1's ways into Blood Stance). An entering tuple's
+# optional 4th element is the skill's Parried consumes a second (mechr1.with_parried_consumes: the parry plan's share of
+# its hits, Build.consume_gains, a round behind): the uses that spend NO Frenzy Charge enter Blood Stance at the share of
+# its uses that consume Parried (independent of the charge, MEDIUM). Sand Scour has no Parried route.
+STANCE_PARRIED = ("Bloodied Blade", "Gladiator's Prowess")
+
+
+def stance_entries(entering: dict[str, tuple]) -> tuple[float, float, str]:
     """(Sand Stance entries a second, Blood Stance entries a second, how) from {entering skill: (uses a second, Frenzy
-    Charges reaching it a second, how)} (STANCE_ENTERS' skills; the comment above)."""
+    Charges reaching it a second, how[, its Parried consumes a second])} (STANCE_ENTERS' skills; the comments above)."""
     sand = blood = 0.0
     parts = []
-    for name, (uses, frenzy, how) in (entering or {}).items():
+    parried_read = False
+    for name, (uses, frenzy, how, *more) in (entering or {}).items():
         if name not in STANCE_ENTERS or _num(uses) <= 0:
             continue
         n = min(max(_num(frenzy), 0.0), _num(uses))
@@ -1691,8 +1702,17 @@ def stance_entries(entering: dict[str, tuple[float, float, str]]) -> tuple[float
         if "Blood" in STANCE_ENTERS[name]:
             blood += n
         parts.append(f"{name}: {n:.3f} of its {_num(uses):.2f} uses/s spend a Frenzy Charge ({how})")
+        consumed = _num(more[0]) if more and name in STANCE_PARRIED else 0.0
+        if name in STANCE_PARRIED and more:
+            parried_read = True
+        if consumed > 0:
+            extra = (_num(uses) - n) * min(consumed / _num(uses), 1.0)
+            blood += extra
+            parts.append(f"{name}: {extra:.3f}/s more Blood Stance from Consuming Parried on the uses with no Frenzy "
+                         f"Charge ({consumed:.3f} Parried consumed a second: the parry plan's share of its hits)")
     return sand, blood, ("; ".join(parts) or "no skill that enters Sand / Blood Stance (Sand Scour, Bloodied Blade, "
                                               "Gladiator's Prowess) in the build") + (
+        "; not read: the Heavy Stun entries and a SIDE skill's Parried route (an undercount)" if parried_read else
         "; not read: the Heavy Stun / Parried / blood-explosion entries (an undercount)")
 
 
