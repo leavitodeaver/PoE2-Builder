@@ -14091,8 +14091,10 @@ class Assumptions:
                 mr21bf_hits = number(mr21bf_stats.get("Speed")) * (number(mr21bf_stats.get("HitChance")) or 100.0) / 100
                 mr21bf_up, mr21bf_how = mechr1.sevira_ground_up(mr21bf_stats, mr21bf_hits)
                 mr21bf_grounds.append((mechr1.SEVIRA, mr21bf_up, mr21bf_how))
-            elif mechr1.SEVIRA in mr21bf_all:
-                mr21bf_rows.append("Sevira's Devotion in a side group (an UNDERCOUNT)")
+            # (MECHR21, the manager 07:18 row 3) Sevira's Devotion in a SIDE group: mechr1.sevira_side_grounds
+            mr21bf_sg, mr21bf_sr = mechr1.sevira_side_grounds(build.groups() or [], getattr(build, "side_rows", None),
+                                                              main.group if main is not None else None, mr21bf_stats)
+            mr21bf_grounds, mr21bf_rows = mr21bf_grounds + mr21bf_sg, mr21bf_rows + mr21bf_sr
             for mr21bf_name, mr21bf_attr in (("Blade Plunge", "plunge_blood_ground"),
                                              ("Vaal Standard's Blood Fields", "vaal_blood_ground")):
                 mr21bf_pair = getattr(build, mr21bf_attr, None)

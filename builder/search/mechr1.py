@@ -2473,6 +2473,25 @@ def sevira_ground_up(stats: dict, hits: float) -> tuple[float, str]:
                             + (f", {how}" if how else ""))
 
 
+def sevira_side_grounds(groups: list[dict], side_rows, main_group, stats: dict) -> tuple[list, list[str]]:
+    """(MECHR21; the manager 07:18 row 3) (grounds, rows) for blood_fever_model from Sevira's Devotion in groups other
+    than the main one: each at its own group's hits a second (conditions' build.side_rows: its pressed or trigger rate
+    x hit chance, a round behind); a group with no hits a second: a row (it isn't used)."""
+    hits_of = {r.get("index"): number(r.get("hits")) for r in side_rows or []}
+    grounds, rows = [], []
+    for grp in groups or []:
+        if grp.get("index") == main_group or SEVIRA not in {g.get("name") for g in grp.get("gems") or []
+                                                             if g.get("enabled", True)}:
+            continue
+        hits = hits_of.get(grp.get("index"), 0.0)
+        if hits > 0:
+            up, how = sevira_ground_up(stats, hits)
+            grounds.append((f"{SEVIRA} (side group {grp.get('index')}, {hits:.2f} hits/s)", up, how))
+        else:
+            rows.append(f"{SEVIRA} in side group {grp.get('index')} (not used: no hits a second)")
+    return grounds, rows
+
+
 def blood_fever_model(texts, stats: dict, grounds: list[tuple[str, float, str]], rows: list[str],
                       other_inflict: float = 0.0) -> tuple[float, list[dict]]:
     """(added DPS, notes) of Blood Fever (see above). `grounds`: (maker, share of the fight the boss stands in its Blood

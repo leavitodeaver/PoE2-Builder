@@ -65,3 +65,20 @@ def test_sevira_pool_from_the_build_hits(monkeypatch):
     assert mechr1.sevira_ground_up({}, 0.0)[0] == 0.0
     up, _ = mechr1.sevira_ground_up({}, 2.0)  # a pool every 4 + 0.25 s, 4 s each
     assert abs(up - 4 / 4.25) < 1e-9
+
+
+def test_sevira_in_a_side_group_at_its_own_hits(monkeypatch):
+    """(the manager 07:18 row 3) A side group's Sevira's Devotion lays its pool at that group's hits a second
+    (build.side_rows); the main group is the main's branch; a side group with no hits is a row."""
+    monkeypatch.setattr(conditions_mod, "ground_stay", lambda stats, r, s, p, still=0.0: (1.0, 1.0, ""))
+    sev = {"name": "Sevira's Devotion", "enabled": True}
+    groups = [{"index": 1, "gems": [{"name": "Viper Strike"}, sev]},
+              {"index": 2, "gems": [{"name": "Side Attack"}, sev]},
+              {"index": 3, "gems": [{"name": "Unused Attack"}, sev]},
+              {"index": 4, "gems": [{"name": "Other"}]}]
+    rows = [{"index": 2, "hits": 2.0}, {"index": 4, "hits": 5.0}]
+    grounds, named = mechr1.sevira_side_grounds(groups, rows, 1, {})
+    assert len(grounds) == 1 and "side group 2" in grounds[0][0]
+    assert abs(grounds[0][1] - 4 / 4.25) < 1e-9
+    assert len(named) == 1 and "side group 3" in named[0]
+    assert mechr1.sevira_side_grounds(groups, None, 1, {})[0] == []
