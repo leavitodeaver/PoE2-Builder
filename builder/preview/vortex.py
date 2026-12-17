@@ -103,8 +103,11 @@ def impale_inflow(build: Any) -> tuple[float, list[str]]:
         return 0.0, []
     choices = models.press_choices(build)
     total, parts = 0.0, []
-    for rate in build.call("useRates", indices=[g["index"] for g in groups])["rates"]:
-        if str(rate.get("name") or "") == BLADE_VORTEX:
+    from builder.search import r10_gemr1  # (GEMR25: PoB's Default Attack copy of a pressed skill counts once, its note)
+    rates = build.call("useRates", indices=[g["index"] for g in groups])["rates"]
+    unpaid = r10_gemr1.unpaid_press_copies(rates, choices, groups)
+    for rate in rates:
+        if str(rate.get("name") or "") == BLADE_VORTEX or rate.get("index") in unpaid:
             continue
         o = models.impale_parts(rate)
         if o["inflict"] <= 0:

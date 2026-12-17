@@ -2798,8 +2798,13 @@ def maligaro_sources(build, breakers_of=None) -> list:
     choices = models.press_choices(build)
     others = assumptions_mod.minion_impale_sources(build)
     main_index = (build.main_group() or {}).get("index")
-    indices = [g["index"] for g in build.groups() if g["enabled"] and g["index"] != main_index]
-    for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+    groups = [g for g in build.groups() if g["enabled"] and g["index"] != main_index]
+    indices = [g["index"] for g in groups]
+    rates = build.call("useRates", indices=indices)["rates"] if indices else []
+    unpaid = unpaid_press_copies(rates, choices, groups)  # (GEMR25: its note)
+    for rate in rates:
+        if rate.get("index") in unpaid:
+            continue
         if (number(rate.get("LedgerImpaleChance")) <= 0 and number(rate.get("LedgerImpaleChanceCrit")) <= 0
                 and number(rate.get("LedgerImpaleExtract")) <= 0):
             continue
@@ -6253,3 +6258,57 @@ def rending_dash_for(build, main, texts: list[str]) -> tuple[list[dict], list[di
                      f"without dashing: 0).")}
     mods = [models.added_input("RendingDashBloodLoss", dps)] if dps > 0 else []
     return mods, [note]
+
+
+# (GEMR25 row 1; GEMR24's POE2T31387 finding, checked on real PoB POE2T31388, an OVERCOUNT x2) With two daggers, PoB adds
+# its own "Default Attack" group (CalcSetup's characterMeleeSkills[main hand][off hand]: Dagger Stab for Dagger +
+# Dagger; none for Dagger + Shield), a skill of the SAME NAME as the search's Dagger Stab group. The press choice is keyed
+# by name (models.press_choice), so the Impale readers (vortex.impale_inflow, assumptions.impale, maligaro_sources) rated
+# BOTH groups at the one press rate: Blade Vortex read 0.61 Impales/s from a 0.5/s Dagger Stab press (0.30 each). It was
+# not "one row per hand", as first thought: useRates gives one row a group, and the second row was that other group.
+# press_model charges press time only for pressed groups in Full DPS (assumptions.pressed_group), and the default copy is
+# out of Full DPS, so its uses were never paid for. Now: a Default Attack group out of Full DPS whose row would take a
+# press rate that another (the search's own) group of the same name also takes counts 0 (the player presses ONE Dagger
+# Stab, the search's). A Default Attack group alone with its name keeps the press (it is the only button of that name);
+# one in Full DPS is charged by press_model, so it keeps its rate too. Cooldown and triggered rows keep their own rate.
+DEFAULT_ATTACK_SOURCE = "Default Attack"
+
+
+def _press_key(rate: dict, choices: dict | None) -> str | None:
+    """The choices key models.press_choice matches for a useRates row (the first in order), or None."""
+    name = str(rate.get("name") or "")
+    for skill in choices or {}:
+        if name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:"):
+            return skill
+    return None
+
+
+def unpaid_press_copies(rates: list[dict], choices: dict | None, groups: list[dict]) -> dict[int, str]:
+    """{group index: why} for the rows that count 0 Impales / uses (see above): a Default Attack group out of Full DPS
+    whose press-rated row shares its press key with a row of a group that isn't a Default Attack copy."""
+    from builder.search import conditions as conditions_mod
+
+    by_index = {g.get("index"): g for g in groups or []}
+
+    def pressed(rate: dict) -> str | None:
+        if rate.get("triggered") or conditions_mod.cooldown_cycle_10(rate) > 0:
+            return None
+        key = _press_key(rate, choices)
+        return key if key is not None and number((choices or {}).get(key)) > 0 else None
+
+    keyed: dict[str, list[dict]] = {}
+    for rate in rates:
+        if (key := pressed(rate)) is not None:
+            keyed.setdefault(key, []).append(rate)
+    out: dict[int, str] = {}
+    for key, rows in keyed.items():
+        default = [r for r in rows if (by_index.get(r.get("index")) or {}).get("source") == DEFAULT_ATTACK_SOURCE]
+        own = [r for r in rows if r not in default]
+        if not own:
+            continue
+        for r in default:
+            if (by_index.get(r.get("index")) or {}).get("fullDPS"):
+                continue
+            out[r["index"]] = (f"PoB's {DEFAULT_ATTACK_SOURCE} copy of {key} (out of Full DPS, its uses unpaid): the "
+                               f"{number(choices[key]):.3g}/s press is the search's own {key} group's, counted once")
+    return out

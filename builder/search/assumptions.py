@@ -8212,7 +8212,12 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     from builder.search import r10_gemr1 as gemr19_im  # (GEMR19: a Bloodforged Impaling Blade at its Heavy Stuns, not
     # PoB's cooldown rate: POE2T31330 counted its Impales with no Heavy Stun; bloodforged_triggers' rate, a round behind)
     gemr19_over = {gemr19_im.BF_IMPALING_ID: number((getattr(build, "bf_rates", None) or {}).get(gemr19_im.BF_IMPALING_ID))}
-    for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+    impale_rates = build.call("useRates", indices=indices)["rates"] if indices else []
+    # (GEMR25: r10_gemr1.unpaid_press_copies' note; PoB's Default Attack copy of a pressed skill was counted at the press)
+    unpaid = gemr19_im.unpaid_press_copies(impale_rates, choices, groups)
+    for rate in impale_rates:
+        if rate.get("index") in unpaid:
+            continue
         if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
             side = (number(rate.get("speed")) if rate.get("triggered")
                     else conditions_mod.skill_use_rate(rate, choices)[0])
