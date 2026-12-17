@@ -3,6 +3,8 @@ search must justify by score (Uhtred's Augury and Spirit kept for the other Spir
 every open socket gets real trials, and each one left open is a warning with its reason."""
 from __future__ import annotations
 
+import re
+
 import faulthandler
 
 import pytest
@@ -47,7 +49,8 @@ def test_count_rule_reads_uhtreds_augury_from_its_game_text(ctx):
 
     gems = Gems.__new__(Gems)
     gems.ctx = ctx
-    assert "exactly two other supports" in (gems.count_rule("Uhtred's Augury") or "")
+    # (FIXUP9: 0.5 "provided exactly two other supports"; the 1.0 overlay "as long as exactly two other Support Gems")
+    assert re.search(r"exactly two other support(s| gems)", gems.count_rule("Uhtred's Augury") or "", re.I)
     assert gems.count_rule("Controlled Destruction") is None
 
 
