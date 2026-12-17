@@ -1179,7 +1179,13 @@ def archon_model(inputs: Inputs, stats: dict, main: Skill | None, main_gems: set
         better = sources[:i]
         if any(b.flag is None or b.flag in inputs.item_flags for b in better):
             break  # a better source is always there: this one never decides
-        when = [{"var": source.flag}] if source.flag else []
+        # (MECHR19, A67-411: an item line's flag only reaches inputs.item_flags, never PoB's Condition:Ledger<flag>, so a
+        # bare var gate left an item-sourced Archon scoring nothing while its note showed it. inputs.condition treats an
+        # item source as always on.)
+        gate = inputs.condition(source.flag, True) if source.flag else []
+        if gate is None:
+            continue
+        when = list(gate)
         if better:
             when.append({"any": [b.flag for b in better], "neg": True})
         for no_recovery in (False, True):
