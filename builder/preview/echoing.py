@@ -116,6 +116,24 @@ def echo_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
     frenzy = min(most, flow / used) if used > 0 else 0.0
     dps = echo_dps(used, hit, frenzy, base, per, more)
     upper = echo_dps(min(cooldown_uses, main_uses), hit, most, base, per, more)
+    # (GEMR24 row 5, the manager's: is MECHC51's order, the one-a-use consumers spending first, the game's?) No: the 1.0
+    # texts set no order between two spenders (KeywordPopups Charges: "can be consumed to fuel many skills"; its
+    # "Consume" priority rule is for Debuffs on enemies; game 27464856); each skill consumes at its own use, so which gets
+    # a charge is the player's press order. MECHC51's order stays the headline (the charge model's, a lane decision);
+    # the other order is a labelled row: Echoing Strikes pressed first takes the whole Frenzy flow the build makes (at
+    # most its uses x the maximum held), and the one-a-use spenders then get what it leaves (their loss isn't computed
+    # here: the row is Echoing's side only)
+    total_flow = models.number(((getattr(build, "charge_flow", None) or {}).get("Frenzy") or (0.0,))[0])
+    first_row = ""
+    if total_flow > flow + 1e-9 and cooldown_uses > 0:
+        first_flow = min(total_flow, cooldown_uses * most) if most > 0 else total_flow
+        first_used = echo_uses(cooldown_uses, main_uses, first_flow)
+        first_frenzy = min(most, first_flow / first_used) if first_used > 0 else 0.0
+        first_dps = echo_dps(first_used, hit, first_frenzy, base, per, more)
+        first_row = (f" Row (the other press order, UNVERIFIED which the player keeps: the 1.0 texts set none): Echoing "
+                     f"Strikes spending first takes {first_flow:.3f} of the {total_flow:.3f} Frenzy Charges a second, "
+                     f"{first_used:.3f} uses with {first_frenzy:.1f} charges each: {first_dps:,.0f} DPS, and the "
+                     f"one-a-use spenders get what's left (their loss not computed here).")
     note = {"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
             "basis": (f"{used:.3f} uses a second ({how}; at most {main.name}'s own uses and the {flow:.3f} Frenzy "
                       f"Charges a second reaching it, one needed a use: {flow_how}), each Empowering the next "
@@ -125,7 +143,7 @@ def echo_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
                       f"modifiers, LOW). Row: the build's maximum {most:g} Frenzy Charges consumed each use, at its "
                       f"cooldown, {upper:,.0f} DPS. It consumes ALL Frenzy Charges a use (GEMR24: the charge model's "
                       f"consume-all split, what the other consumers leave; what it spends isn't held for the "
-                      f"charges' own bonus){ASTERISK}"),
+                      f"charges' own bonus).{first_row}{ASTERISK}"),
             "play": (f"Cast Echoing Strikes with Frenzy Charges up (it needs one; each adds an afterimage), then use "
                      f"{main.name} within 10 s{ASTERISK}")}
     mods = [models.added_input("PreviewEchoingStrikes", dps)] if dps > 0 else []

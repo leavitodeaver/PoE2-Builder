@@ -45,3 +45,50 @@ def test_three_charges_a_use_make_four_afterimages():
     assert echoing.echo_dps(used, 1000.0, frenzy, 1.0, 1.0, 0.0) == pytest.approx(uses * 4 * 1000.0)
     # the old one-a-use reading: 1 + 1 afterimages
     assert echoing.echo_dps(uses, 1000.0, 1.0, 1.0, 1.0, 0.0) == pytest.approx(uses * 2 * 1000.0)
+
+
+class _EchoBuild:
+    """A stand-in for echo_model: Echoing Strikes in group 2, the charge model's last round given."""
+
+    def __init__(self, consume_all, total):
+        self.consume_all = {"Frenzy": consume_all}
+        self.charge_flow = {"Frenzy": (total, "the build's Frenzy sources")}
+
+    def call(self, name, **kw):
+        if name == "stats":
+            return {"FrenzyChargesMax": 3.0}
+        if name == "useRates":
+            return {"rates": [{"name": "Echoing Strikes", "index": 2}]}
+        if name == "activeSkills":
+            return {"skills": [{"name": "Echoing Strikes", "levelStats": {
+                echoing.STAT_BASE: 1.0, echoing.STAT_PER: 1.0, echoing.STAT_DAMAGE: 0.0}}]}
+        raise AssertionError(name)
+
+
+def _echo(monkeypatch, build):
+    from builder.preview import duplicity
+    from builder.search import models
+    monkeypatch.setattr(duplicity, "_group", lambda b, name: {"index": 2})
+    monkeypatch.setattr(echoing, "is_strike", lambda b, name: True)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda rate, choices: (0.1, "its cooldown", False))
+    monkeypatch.setattr(models, "press_choices", lambda b: {})
+    main = SimpleNamespace(name="Bloodied Blade")
+    return echoing.echo_model(build, main, {"Speed": 1.0, "AverageHit": 1000.0, "HitChance": 100.0})
+
+
+def test_the_other_press_order_is_a_labelled_row(monkeypatch):
+    """(GEMR24 row 5) MECHC51's order (one-a-use spenders first) leaves Echoing Strikes 0 beside Bloodied Blade
+    (POE2T31365); the 1.0 texts set no order, so the row gives Echoing Strikes pressed first: the whole 0.07/s flow."""
+    build = _EchoBuild({"Echoing Strikes": (0.0, 0.1, "the others spend first")}, 0.07)
+    mods, notes, dps = _echo(monkeypatch, build)
+    assert dps == 0.0 and not mods
+    basis = notes[0]["basis"]
+    assert "the other press order" in basis and "takes 0.070 of the 0.070 Frenzy Charges a second" in basis
+    # 0.07 uses a second (one charge needed a use), 1 charge each: 2 afterimages x 1,000 = 140 DPS
+    assert "140 DPS" in basis
+
+
+def test_no_row_when_it_already_takes_the_whole_flow(monkeypatch):
+    build = _EchoBuild({"Echoing Strikes": (0.07, 0.1, "all of it")}, 0.07)
+    _, notes, dps = _echo(monkeypatch, build)
+    assert dps > 0 and "the other press order" not in notes[0]["basis"]
