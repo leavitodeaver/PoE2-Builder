@@ -76,3 +76,14 @@ def test_a_beam_pob_gives_no_rate_takes_its_hit_and_its_own_cooldown(monkeypatch
     # (POE2T31357: PoB's Speed 0 for the triggered beam) 1 / 2.5 s x 0.5 uptime x 400 a hit
     notes = _run(monkeypatch, beam_set={"TotalDPS": 0.0, "Speed": 0.0, "AverageHit": 400.0})[1]
     assert notes[-1]["value"] == "80.0 DPS"
+
+
+@pytest.mark.parametrize("row, up", [({"name": "Blessing of Lunaris", "duration": 15.0}, 0.75),
+                                     ({"name": "Blessing of Lunaris", "durationMod": 1.2}, 0.6),
+                                     ({"name": "Blessing of Lunaris"}, 0.5)])
+def test_the_builds_skill_effect_duration_lengthens_the_buff(row, up):
+    """(GEMR24 row 4) PoB's own Duration for the skill (the base with the build's modifiers), else base x DurationMod."""
+    group = {"index": 3, "skills": [{"name": "Blessing of Lunaris"}, {"name": "Moonbeam"}]}
+    build = SimpleNamespace(call=lambda what, **kw: {"rates": [row]})
+    duration, how = g.lunaris_duration(build, group, 10.0)
+    assert g.lunaris_uptime(duration, 20.0) == pytest.approx(up)

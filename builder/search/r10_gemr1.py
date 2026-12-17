@@ -6032,6 +6032,26 @@ def lunaris_beams(cap: float, hits: float, uptime: float, share: float = 1.0) ->
     return min(max(cap, 0.0), max(hits, 0.0)) * min(max(uptime, 0.0), 1.0) * min(max(share, 0.0), 1.0)
 
 
+def lunaris_duration(build, group: dict, base: float) -> tuple[float, str]:
+    """(GEMR24 row 4; GEMR23's open UNDERCOUNT: lunaris_for read the base 10 s, not the build's Skill Effect Duration)
+    (the Buff's duration in seconds, how): PoB's own Duration for the Blessing of Lunaris skill of its group (useRates:
+    output.Duration, the base with the build's duration modifiers), else the base x its DurationMod, else the base."""
+    n = next((i for i, x in enumerate(group.get("skills") or [], 1) if x.get("name") == LUNARIS), 0)
+    try:
+        rows = build.call("useRates", indices=[group["index"]], actives=[n])["rates"] if n else []
+    except Exception:  # (a stand-in build without the read)
+        rows = []
+    row = next((r for r in rows if r.get("name") == LUNARIS), rows[0] if rows else {})
+    if row.get("name") not in (None, LUNARIS):
+        row = {}
+    if number(row.get("duration")) > 0:
+        return number(row["duration"]), f"PoB's duration with the build's Skill Effect Duration, base {base:g} s"
+    mod = number(row.get("durationMod"))
+    if mod > 0 and abs(mod - 1) > 1e-9:
+        return base * mod, f"base {base:g} s x{mod:.3f} Skill Effect Duration"
+    return base, f"base {base:g} s, no duration modifier read"
+
+
 def lunaris_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Blessing of Lunaris' gained Cold on Spells and its Moonbeams (see above). The beams come as an
     added_input mod; a note's entry_cut takes PoB's own entry for the beam out."""
@@ -6050,12 +6070,13 @@ def lunaris_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
         return [], []
     skill = models.Skill.of(info)
     gain = number((skill.level_stats or {}).get(LUNARIS_GAIN_STAT))
-    duration = number((skill.level_stats or {}).get("base_skill_effect_duration")) / 1000 or LUNARIS_DURATION
+    base_duration = number((skill.level_stats or {}).get("base_skill_effect_duration")) / 1000 or LUNARIS_DURATION
+    duration, dur_how = lunaris_duration(build, group, base_duration)
     expiry, expiry_how = (stats or {}).get("_buff_expiry") or (1.0, "")
     duration *= expiry
     cooldown = (skill.cooldown or LUNARIS_COOLDOWN) / (skill.cooldown_recovery or 1.0)
     up = lunaris_uptime(duration, cooldown)
-    up_how = (f"lasts {duration:.1f} s" + (f" (x{expiry:.3f}: {expiry_how})" if expiry != 1.0 else "")
+    up_how = (f"lasts {duration:.1f} s ({dur_how})" + (f" (x{expiry:.3f}: {expiry_how})" if expiry != 1.0 else "")
               + f", its cooldown {cooldown:.1f} s, used off cooldown: up {up:.0%} of the fight")
     mods, notes = [], []
     if gain > 0 and up > 0:
@@ -6063,8 +6084,8 @@ def lunaris_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
         notes.append({
             "label": f"{LUNARIS}: {gain:g}% of Spell Damage gained as extra Cold while the Buff lasts*",
             "value": f"+{gain * up:.1f}% as Cold on Spells", "confidence": "MEDIUM", "entry": LUNARIS_ENTRY,
-            "basis": (f"PoB maps no reader for it. {gain:g}% x the Buff's uptime ({up_how}). Increased Skill Effect "
-                      "Duration on it not read (an UNDERCOUNT where the build has it); its Energy Shield cost not counted"),
+            "basis": (f"PoB maps no reader for it. {gain:g}% x the Buff's uptime ({up_how}). Its Energy Shield cost "
+                      "not counted"),
             "play": (f"Use {LUNARIS} whenever it is off cooldown: up {up:.0%} of the fight; your Spells gain {gain:g}% of "
                      "their damage as Cold while it lasts. Without it: none.")})
     n = next((i for i, s in enumerate(group.get("skills") or [], 1) if s.get("id") == LUNARIS_BEAM_ID), 0)
