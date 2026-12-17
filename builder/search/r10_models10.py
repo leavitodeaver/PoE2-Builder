@@ -1563,9 +1563,9 @@ def readied_mods(lines: Iterable[str], main_name: str | None, r: float, used: fl
 #   they do"): the supported skill joins the build's Power Charge consumers (conditions: PoB adds
 #   SkillConsumesPowerChargesOnUse at run time, the gem data lacks it, as Creeping Chill's), and the share s of its uses
 #   that find a charge is the charge model's flow to it (conditions.charges_reaching, a round behind): Critical Hit
-#   chance x (1 + 40% x s), on the main skill. No Power Charge source: 0 (no flat rate). NOT read: "Supported Skills
-#   cannot generate Power Charges" (an OVERCOUNT where the supported skill's own hits are the build's Power Charge
-#   source, e.g. "on Critical Hit" lines: the charge model doesn't split gains by skill; said in the note).
+#   chance x (1 + 40% x s), on the main skill. No Power Charge source: 0 (no flat rate). "Supported Skills cannot
+#   generate Power Charges": read by conditions' NO_GEN_STATS (GEMR21) for a Potential-supported MAIN skill (its hits
+#   feed no Power Charge line); a supported side skill's hits aren't split out by the charge model (unchanged).
 PREMEDITATION = "Premeditation"
 PREMEDITATION_STAT = "support_empowered_damage_+%_final"
 PREMEDITATION_MORE = 15.0  # (the 1.0 gem's constant; read from PoB's supportStats when it gives it)
@@ -1606,8 +1606,8 @@ def potential_mods(main_name: str | None, reached: float, asks: float, more: flo
     return mods, [{"label": "Potential: more Critical Hit chance on uses that consume a Power Charge (1.0 gem)*",
                    "value": f"x{1 + value / 100:.3f} Critical Hit chance ({more:g}% x {share:.0%} of uses)",
                    "confidence": "MEDIUM" if share > 0 else "LOW",
-                   "basis": (how + "; not read: 'Supported Skills cannot generate Power Charges' (an overcount where "
-                             "this skill's own hits make the build's Power Charges). 1.0 data 27312575 "
+                   "basis": (how + "; 'Supported Skills cannot generate Power Charges': the supported main skill's own hits feed no Power "
+                             "Charge line (the charge model's NO_GEN_STATS). 1.0 data 27312575 "
                              "(SupportPotentialPlayer; PoB maps no stat for it)"),
                    "play": ("Potential spends a Power Charge each use: the build needs a Power Charge source other than "
                             "the supported skill. Without charges: x1.000.")}]

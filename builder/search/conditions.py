@@ -1017,6 +1017,20 @@ def _hit_restriction(when: str, stats: dict) -> str | None:
 # PoB's sup_dex.lua Ferocity); read from the main skill's own stats and its supports' in the build, so any other carrier
 # counts too
 NO_FRENZY_STAT = "skill_cannot_generate_frenzy_charges"
+# (GEMR21, MECHR18's unread rows; OVERCOUNTS where the main skill's own hits feed a charge line) the rest of the family,
+# each read as Ferocity's: the main skill's hits feed no line of that charge. "Supported Skills cannot generate Power
+# Charges" (Potential) and "... Endurance Charges" (Rally): gem_stat_descriptions. The family (checked: Stats.json
+# 27434897 ids holding cannot_gain / cannot_generate + charge: the per-skill ones are these three, Flicker's
+# cannot_gain_power_charges_during_skill (NO_POWER_STAT) and Eviscerate's cannot_gain_frenzy_charges_during_skill; the
+# character-wide cannot_gain_*_charges / map_players_* are other mechanics; carriers in the 1.0 overlay's Skills/*.lua:
+# Ferocity, Potential, Rally, Eviscerate, Flicker Strike, Hollow Form and two act_int / other skills with Flicker's
+# stat). NOT here: Eviscerate's (r10_gemr1's labelled OVERCOUNT stays): cut, an Eviscerate whose only Frenzy source is
+# an on-Hit line reads 0 (real PoB POE2T31341), because the charge model counts no other skill's hits, which is how a
+# player feeds it (a builder skill between uses): that needs a side-skill hit source first (FOR the charge model).
+# Kind -> (stats, stats key).
+NO_GEN_STATS = {"Frenzy": ((NO_FRENZY_STAT,), "_main_no_frenzy"),
+                "Power": (("skill_cannot_generate_power_charges",), "_main_no_power_gen"),
+                "Endurance": (("skill_cannot_generate_endurance_charges",), "_main_no_endurance")}
 # (MECHC33) "You cannot gain Power Charges while using this Skill" (skill_stat_descriptions; Flicker Strike's stat set,
 # PoB act_int.lua FlickerStrikePlayer: Display Only); read from the main skill's own stats and its supports', so any
 # other carrier counts too
@@ -1596,10 +1610,12 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
     if re.search(r"\bkill", when):  # (MECHC38: "kill" inside "This skill ..." read as on-kill before)
         rate, how = kill_events(when, stats)
         return chance * rate, f"{chance:.0%} x {how}"
-    if kind == "Frenzy" and stats.get("_main_no_frenzy") and re.search(r"\bhit|critical|freeze|electrocute|\bpin|stun|immobilise",
-                                                                    when) and "take" not in when and "block" not in when:
-        # (MECHC3, FIX_QUEUE: Ferocity's skill_cannot_generate_frenzy_charges on the main skill: its hits make none)
-        return 0.0, f"the main skill can't generate Frenzy Charges ({stats['_main_no_frenzy']}): its hits make none"
+    no_gen = stats.get(NO_GEN_STATS[kind][1]) if kind in NO_GEN_STATS else None
+    if no_gen and re.search(r"\bhit|critical|freeze|electrocute|\bpin|stun|immobilise",
+                            when) and "take" not in when and "block" not in when:
+        # (MECHC3, FIX_QUEUE: Ferocity's skill_cannot_generate_frenzy_charges on the main skill: its hits make none;
+        # GEMR21: NO_GEN_STATS' family, every charge kind)
+        return 0.0, f"the main skill can't generate {kind} Charges ({no_gen}): its hits make none"
     if re.search(r"when you (freeze|electrocute|pin|stun|immobilise|heavy stun)|freeze, electrocute or pin", when):
         events = ({"freeze", "electrocute", "pin", "stun"} if "immobilise" in when
                   else {e for e in ("freeze", "electrocute", "pin", "stun") if e in when})
@@ -3061,7 +3077,7 @@ def _side_orb_gains(found: list[tuple[str, str, tuple[float, str]]], stats: dict
         if not SIDE_ORB_HIT.search(text) or SIDE_ORB_NOT.search(text):
             continue
         bare = {**stats, "_hits_per_use": None, "_charge_hits_a_use": None, "_main_no_power": None,
-                "_main_no_frenzy": None, "_uses_raise": None}  # (MECH100: the main skill's uses raise isn't the orb's)
+                "_main_no_frenzy": None, "_main_no_power_gen": None, "_main_no_endurance": None, "_uses_raise": None}  # (MECH100: the main skill's uses raise isn't the orb's)
         at = _charge_rate(text, source, {**bare, "Speed": number(bolts), "HitChance": 100})
         none = _charge_rate(text, source, {**bare, "Speed": 0.0})
         if at is None or none is None or at[0] - none[0] <= 0:
@@ -18863,14 +18879,17 @@ class Conditions:
                 power_supports[GUATELITZI] = f"supporting {', '.join(offerings)}"
         if power_supports:
             stats["_power_supports"] = power_supports
-        if any(re.search(r"Frenzy Charge", t, re.I) for t in texts):
-            # a main skill that "cannot generate Frenzy Charges" (Ferocity's skill_cannot_generate_frenzy_charges, on the
-            # skill or a support of it; MECHC3): its hits feed no Frenzy Charge line (_charge_rate)
-            raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[NO_FRENZY_STAT])
+        for kind, (ids, key) in NO_GEN_STATS.items():
+            # a main skill that "cannot generate <kind> Charges" (Ferocity's skill_cannot_generate_frenzy_charges, on the
+            # skill or a support of it; MECHC3; GEMR21: NO_GEN_STATS' family): its hits feed no line of it (_charge_rate)
+            if not any(re.search(rf"{kind} Charge", t, re.I) for t in texts):
+                continue
+            raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=list(ids))
             main = main_entry(self.build, self.main_skill, raw["skills"])
-            if number((main.get("supportStats") or {}).get(NO_FRENZY_STAT)) or number(
-                    (main.get("levelStats") or {}).get(NO_FRENZY_STAT)):
-                stats["_main_no_frenzy"] = NO_FRENZY_STAT
+            for stat in ids:
+                if number((main.get("supportStats") or {}).get(stat)) or number((main.get("levelStats") or {}).get(stat)):
+                    stats[key] = stat
+                    break
         if any(re.search(r"Power Charge", t, re.I) for t in texts):
             # (MECHC33) a main skill that can't gain Power Charges while used (Flicker Strike's NO_POWER_STAT): only the
             # time away from it feeds Power Charge lines (_charge_rate)
