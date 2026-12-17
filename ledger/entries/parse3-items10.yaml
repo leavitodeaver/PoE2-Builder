@@ -303,8 +303,9 @@
     UniqueBlindedEnemiesCannotInflictDamagingAilments1 (overlay ModItemExclusive 6329). Damaging Ailments = Bleeding,
     Ignite, Poison (KeywordPopups DamagingAilments; poe2db keywords 101). The boss's Ignite (ignite_chance) and Bleed /
     Poison (deflect_kept) on you x (1 - the conditions' Blinded share), via Build.added_stats BlindKeptDamagingAilments and
-    flasks.Charges (charm triggers), a resolve behind. Hits spread evenly over the fight (LOW). Pure tests only (no Blind
-    source + Fire / Bleed boss probe yet).
-  sources: ["tests/test_parse13_lines.py"]
+    flasks.Charges (charm triggers), a resolve behind. Hits spread evenly over the fight (LOW). Real PoB POE2T31147
+    (Lightning Arrow vs the Arbiter of Ash, "50% chance to Blind Enemies on Hit": Blinded 65%): the boss's Ignites on you
+    60.7 -> 21.1 a minute, BossIgnitePerSecond 255 -> 212 (Ignited 99% -> 83%); without the line again 255.
+  sources: ["tests/test_parse13_lines.py", "scratch/parse13/probe_solerai.py", "scratch/parse13/p31147.log"]
   test_in_game: "With the boss Blinded by you, do its hits still Ignite / Bleed you?"
   status: proposed
