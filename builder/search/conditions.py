@@ -7585,6 +7585,8 @@ def target_ailment_share(stats: dict, participle: str) -> float:
 # are ignited" -> Condition:Ignited, ModParser 1899-1900; Condition:Burning follows it, CalcSetup 83).
 SELF_IGNITE_LINE = re.compile(r"become ignited when you deal a critical hit", re.I)
 SELF_IGNITED_USE = re.compile(r"\bwhile (?:you are )?(?:ignited|burning)\b", re.I)
+# (MECHR14 row 2) parse-3's boss_hits.BLIND_KEPT (Solerai's Blind line), the same literal before the merge
+BLIND_KEPT_STAT = getattr(boss_hits, "BLIND_KEPT", "BlindKeptDamagingAilments")
 
 
 def grinning_ignited(stats: dict) -> tuple[float, str]:
@@ -18435,6 +18437,14 @@ class Conditions:
             stats["_channelling_share"] = self.build.channelling_share[0]
         else:
             self.build.channelling_share = (0.0, "no line of the build names channelling: not read")
+        # (MECHR14 row 2, PARSE13's named small OVERCOUNT) Solerai's "Targets Blinded by you cannot inflict Damaging
+        # Ailments": parse-3 0401e8100 cuts the boss's Ignite inside boss_hits.ignite_chance by stats[BLIND_KEPT], which
+        # Build.added_stats passes to the scoring readers but not to these stats, so the Rage-pause es_dot (_rage_held)
+        # and bosses.self_ignite_uptime ("while Ignited" lines, _self_ignited) read the boss's Ignite uncut. Both go
+        # through ignite_chance, so the key is enough. build.blind_kept is parse-3's (the share not Blinded; None
+        # without the line); on mech-r1 before the merge it doesn't exist: no change
+        if (blind := getattr(self.build, "blind_kept", None)) is not None:
+            stats[BLIND_KEPT_STAT] = blind
         stats["_you_bleeding"] = getattr(self.build, "you_bleeding", None)  # (MECHC46: CHARGE_WHILE_BLEEDING's note)
         stats["_bell_charges"] = getattr(self.build, "bell_charges", None)  # (MECHC54: assumptions.BELL_EATERS' note)
         stats["_vivid"] = getattr(self.build, "vivid_note", None)  # (MECH139: Vivid Stampede's landings, vivid_reach)
