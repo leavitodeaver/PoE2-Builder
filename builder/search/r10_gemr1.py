@@ -5,6 +5,7 @@ Each is on only under the 1.0 rules (builder.rules10.on()).
 from __future__ import annotations
 
 import math
+import re
 
 from builder import rules10
 from builder.search.models import number
@@ -5175,3 +5176,212 @@ def ambush_set_for(build, main, ambush_notes: list[dict], forbidden=frozenset())
                      if main.stat_set == AMBUSH_SETS[main.name][1] and share <= 0 else "")),
         "play": (f"Enter Stealth (Shroud, Duplicity) and open with {main.name} to Ambush: the dash and wide swathe; "
                  f"without Stealth every use is a Normal Strike")}]
+
+
+# --- The Bloodforged suffixes' granted triggered skills (GEMR19, 17 Dec; the manager's row 3; an UNDERCOUNT: 0 before) --
+# items-17 (ITEMS22 422ad6f17 / d4de41d1e, bloodforged.UNSCORED) offers the Conquerors league's Bloodforged suffixes with
+# a "Grants Skill: Level 20 <gem>" stand-in so PoB builds the skill; six of them are triggered skills no model read. The
+# 1.0 data (overlay game-27434897 other.lua; Mods Domain 30 rows, bloodforged_10.json):
+# - Toxic Pustules (TriggeredToxicPustuleOnPoisonPlayer, set "Poison Pustule"; "Trigger Toxic Pustule when you Poison an
+#   enemy"): cooldown 1 s, base_skill_detonation_time 15 s, one Pustule per enemy (RESEARCH117 A28, HIGH), its burst
+#   stores the Poison the boss takes (toxic_pustule_max_burst_damage_+%_final_from_stored_poison 300: models.
+#   pustule_stored, the reading Poison Spores' Pustule takes, MEDIUM under 1.0);
+# - Moonbeams (TriggeredMoonbeamFromPowerChargePlayer, named "Moonbeam"; "Spend a Power Charge if able when you Hit an
+#   enemy to Trigger Moonbeams"): cooldown 2 s, 1 use, 950 ms delay, +8 beams on other targets (0 on a lone boss);
+# - Flesh Chunks (TriggeredFleshChunksOnKillPlayer; "Trigger Flesh Chunks on kill"): cooldown 0.1 s x 5 uses, one chunk a
+#   trigger (base_number_of_projectiles 1), landing 0.1-2.5 m off (Gouge's chunk_reach), 1.5 m blast;
+# - Impaling Blade (TriggeredImpalingBladeOnStunPlayer; "Trigger Impaling Blade when you Heavy Stun an enemy"): cooldown
+#   5 s, 343% at 20, inflict_impale_X_times_on_hit 1;
+# - Skittering Stone (TriggeredSkitteringStoneOnSlamPlayer; "Trigger Skittering Stone on Slam"): minions, 20 s, limit 12,
+#   cooldown 0.4 s x 3 uses;
+# - Buried Blade (TriggeredBuriedBladeFromFrenzyChargePlayer; "Spend a Frenzy Charge if able when Hitting"): no spawn tag
+#   in the data, so items-17 doesn't offer it (UNVERIFIED how it reaches an item): a note only.
+# Readers searched first (git grep of the six names and ids over gem-10, mech-r1, items-17, fixup-2, parse-3, roles-1,
+# 17 Dec): gem-10's Impaling Blade I-III / Gouge / Lunar Bombardment / Skittering Stone I-II models read the SUPPORT-
+# granted twins only; Lunar Blessing's moonbeam() takes the first group holding a skill named "Moonbeam" (fixup-2
+# 877475088 splits it by id); pustule_cap reads the set "Poison Pustule" by name; impale() reads every side group's
+# Impales at PoB's use rate. Real PoB (POE2T31330, Viper Strike + a ring holding each suffix and its stand-in): PoB adds
+# none of the six to Full DPS (65.75 in every arm); our score moved only where the generic readers caught a copy by name
+# (Impaling Blade's Impales at PoB's cooldown rate with no Heavy Stun: +2.8 weighed, an OVERCOUNT; the Pustule cap's
+# x0.068 on an entry PoB doesn't count).
+# Model (the trigger's own rate from the build; no source: 0, said), keyed on the skill ids (never the names):
+# - Pustules: bursts = 1 / (fuse + half the gap between the build's Poisons) (one on the boss at a time; the next Poison
+#   after a burst attaches the next: impaling_blade_rate's reading), the main's hits x its Poison chance; x the stored-
+#   Poison "more" from PoB's PoisonDPS (models.pustule_stored; the sooner burst not sized, as Poison Spores');
+# - Moonbeams: the Power Charges that reach it (conditions.charges_reaching: it joins the charge model's Power consumers
+#   at min(the main's hits, one a 2 s cooldown) a second, bf_moonbeam_asks); one beam on a lone boss;
+# - Flesh Chunks: the preset's add kills a second (bosses.kills_per_second), at most 5 a 0.1 s; a chunk lands 0.1-2.5 m
+#   from the add: the add taken to die beside the boss (LOW), chunk_reach of them reach it; row: adds die away, 0;
+# - Impaling Blade: 1 / (its cooldown + half the gap between the boss's Heavy Stuns) (models.heavy_stun_rate on the
+#   build's own buildup; a STUN_SETS main through the build's Primes, as Greatwolf's Bane); its Impale goes through
+#   impale() at THIS rate (build.bf_rates, a round behind), not PoB's;
+# - Skittering Stone: the stones alive from the build's Slam uses (the main's uses when it is a Slam: min(12, uses x 20 s)),
+#   NOT scored: gem-10 has no Skittering Stone damage model (the supports' is a note too): an UNDERCOUNT, said.
+# Each hit: PoB's own row of the granted skill (AverageHit, else TotalDPS / speed, x hit chance). PoB's own Full DPS entry
+# for these groups is cut where the group is in Full DPS (bf_entry_cuts in assumptions).
+BF_PUSTULE_ID = "TriggeredToxicPustuleOnPoisonPlayer"
+BF_MOONBEAM_ID = "TriggeredMoonbeamFromPowerChargePlayer"
+BF_CHUNKS_ID = "TriggeredFleshChunksOnKillPlayer"
+BF_IMPALING_ID = "TriggeredImpalingBladeOnStunPlayer"
+BF_SKITTER_ID = "TriggeredSkitteringStoneOnSlamPlayer"
+BF_BURIED_ID = "TriggeredBuriedBladeFromFrenzyChargePlayer"
+BF_IDS = (BF_PUSTULE_ID, BF_MOONBEAM_ID, BF_CHUNKS_ID, BF_IMPALING_ID, BF_SKITTER_ID, BF_BURIED_ID)
+BF_MOONBEAM_CONSUMER = "Moonbeams (Bloodforged)"
+BF_MOONBEAM_COOLDOWN = 2.0  # (TriggeredMoonbeamFromPowerChargePlayer: cooldown 2 at every level)
+BF_MOONBEAM_LINE = re.compile(r"^Spend a Power Charge if able when you Hit an? (?:Enemy|Target) to Trigger Moonbeams?$", re.I)
+BF_PUSTULE_FUSE = 15.0  # (base_skill_detonation_time 15000)
+BF_CHUNKS_COOLDOWN, BF_CHUNKS_USES = 0.1, 5.0
+BF_SKITTER_SECONDS, BF_SKITTER_LIMIT = 20.0, 12.0  # (base_skill_effect_duration 20000; maximum_hatching_elementals_allowed)
+
+
+def bf_moonbeam_asks(texts, stats: dict) -> float:
+    """Power Charges a second the Bloodforged Moonbeam line asks (min(the main's landing hits, one a 2 s cooldown)), 0
+    without the line or under 0.5; for conditions' Power consumers."""
+    from builder.search import models
+    if not rules10.on() or not any(BF_MOONBEAM_LINE.match(str(t).strip()) for t in texts or ()):
+        return 0.0
+    return min(models.hits_per_second(models.at_main_share(stats, raise_hits=True)), 1 / BF_MOONBEAM_COOLDOWN)
+
+
+def bf_spots(build) -> list[tuple[dict, int, str]]:
+    """[(group, active position, skill id)] for each enabled group holding one of the BF_IDS skills."""
+    out = []
+    if not callable(getattr(build, "groups", None)):
+        return out
+    for group in build.groups():
+        if group.get("enabled") is False:
+            continue
+        for i, s in enumerate(group.get("skills") or [], start=1):
+            sid = s.get("id") or s.get("skillId")
+            if sid in BF_IDS:
+                out.append((group, i, sid))
+    return out
+
+
+def bf_groups(build, skill_id: str) -> set[int]:
+    """The indices of the groups holding the Bloodforged skill `skill_id` (pustule_cap leaves them to this model)."""
+    return {g["index"] for g, _, sid in bf_spots(build) if sid == skill_id}
+
+
+def bf_trigger_rate(skill_id: str, cooldown_rate: float, events: float, fuse: float = 0.0) -> float:
+    """Triggers a second of a skill fired on `events` a second, at most one a cooldown (PoB's `cooldown_rate`), the next
+    event after it (half the gap between events, impaling_blade_rate); a Pustule waits out its `fuse` first."""
+    if events <= 0:
+        return 0.0
+    if fuse > 0:
+        return impaling_blade_rate(1 / fuse, events)
+    return impaling_blade_rate(cooldown_rate, events) if cooldown_rate > 0 else events
+
+
+def bf_heavy_stuns(build, main, stats: dict, primers=None) -> tuple[float, str]:
+    """(the boss's Heavy Stuns a second, how): Greatwolf's Bane's reading (a STUN_SETS main through `primers`)."""
+    from builder.search import models
+    if main is not None and main.name in models.STUN_SETS and primers is not None and build is not None:
+        index = (build.main_group() or {}).get("index")
+        primed, primed_how = primers(index)
+        stuns, how = stun_set_heavy_rate(stats, primed)
+        return stuns, f"{primed_how}; {how}"
+    try:
+        return models.heavy_stun_rate({**stats, **models.dazed_stats(build)})
+    except Exception:  # (a bare test build without getConfig)
+        return models.heavy_stun_rate(stats)
+
+
+def bloodforged_triggers(build, main, stats: dict, primers=None) -> tuple[float, list[dict], list[tuple[int, int]]]:
+    """(added DPS, notes, [(group index, active position)] whose PoB entry this model owns) for the Bloodforged
+    suffixes' granted triggered skills (see above)."""
+    if build is not None:
+        try:  # (impale() reads the Impaling Blade's rate from here, a round behind; reset first: idempotent)
+            build.bf_rates = {}
+        except Exception:  # (a frozen test double)
+            pass
+    if not rules10.on() or build is None:
+        return 0.0, [], []
+    from builder.search import bosses, conditions, models
+    spots = bf_spots(build)
+    if not spots:
+        return 0.0, [], []
+    total, notes, owned = 0.0, [], []
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    for group, spot, sid in spots:
+        owned.append((group["index"], spot))
+        name = next((s.get("name") for s in (group.get("skills") or [])[spot - 1:spot]), sid)
+        if sid in (BF_SKITTER_ID, BF_BURIED_ID):
+            if sid == BF_BURIED_ID:
+                notes.append({"label": f"{name} (Bloodforged suffix): not scored*", "value": "0", "confidence": "LOW",
+                              "basis": ("its suffix (Spend a Frenzy Charge when Hitting) has no spawn tag in the 1.0 "
+                                        "data, so the search doesn't offer it (UNVERIFIED how it reaches an item); no "
+                                        "model of this copy: 0, an UNDERCOUNT where a build holds it")})
+                continue
+            gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+            slam = main is not None and "Slam" in set((gems.get(main.name) or {}).get("skillTypes") or ())
+            slams = number(stats.get("Speed")) * number(stats.get("_main_share") or 1.0) if slam else 0.0
+            alive = min(BF_SKITTER_LIMIT, slams * BF_SKITTER_SECONDS)
+            notes.append({"label": f"{name} (Bloodforged suffix): {alive:.1f} stones alive, not scored*", "value": "0",
+                          "confidence": "LOW",
+                          "basis": (f"one stone a Slam ({slams:.2f} Slams/s from the main skill"
+                                    + ("" if slams else ": not a Slam, or its types not read") + f"), "
+                                    f"{BF_SKITTER_SECONDS:g} s each, at most {BF_SKITTER_LIMIT:g}: {alive:.1f} alive; no "
+                                    "Skittering Stone damage model exists (the supports' is a note too): 0, an "
+                                    "UNDERCOUNT"),
+                          "play": "Slam to make Skittering Stones (their damage isn't scored here)"})
+            continue
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+        # (POE2T31332: a granted group outside Full DPS has no speed / TotalDPS; its row carries the cooldown and
+        # MainHand.AverageHit, combinedDPS = that x the hit chance)
+        cooldown = number(row.get("cooldown"))
+        speed = number(row.get("speed")) or (1 / cooldown if cooldown > 0 else 0.0)
+        hit = number(row.get("AverageHit")) or number(row.get("MainHand.AverageHit"))
+        if hit > 0:
+            hit *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+        else:
+            hit = number(row.get("combinedDPS")) or (number(row.get("TotalDPS")) / speed if speed > 0 else 0.0)
+        label = f"{name} (Bloodforged suffix)*"
+        if sid == BF_PUSTULE_ID:
+            poisons = hits * min(max(number(stats.get("PoisonChancePerHit")) / 100, 0.0), 1.0)
+            fuse = number(row.get("detonationTime")) or BF_PUSTULE_FUSE
+            rate = bf_trigger_rate(sid, speed, poisons, fuse)
+            poison_dps = number(stats.get("PoisonDPS"))
+            more, more_how = models.pustule_stored([row], poison_dps, fuse)
+            dps = rate * hit * (1 + more / 100)
+            basis = (f"one Pustule on the boss at a time: {rate:.3f} bursts/s (its {fuse:g} s fuse, then the next of "
+                     f"{poisons:.2f} Poisons/s: {hits:.2f} hits/s x {number(stats.get('PoisonChancePerHit')):.0f}% Poison "
+                     f"chance) x {hit:,.1f} a burst (PoB's)"
+                     + (f" x{1 + more / 100:.2f} stored Poison ({more_how}; MEDIUM, as Poison Spores')" if more else "")
+                     + "; the sooner burst from stored Poison not sized")
+            play = "Poison the boss: each Poison attaches a Pustule when none is on it (without Poison: no Pustule)"
+        elif sid == BF_MOONBEAM_ID:
+            beams, beam_how = conditions.charges_reaching(build, "Power", BF_MOONBEAM_CONSUMER)
+            beams = min(beams, 1 / BF_MOONBEAM_COOLDOWN, hits)
+            dps = beams * hit
+            basis = (f"{beams:.3f} beams/s: each Hit spends a Power Charge if one is held ({beam_how}), at most one a "
+                     f"{BF_MOONBEAM_COOLDOWN:g} s cooldown and one a Hit ({hits:.2f}/s) x {hit:,.1f} a beam (PoB's); one "
+                     "beam on a lone boss (the other 8 go to other targets); Cooldown Recovery not read (the lower side)")
+            play = "Gain Power Charges: each Hit spends one for a Moonbeam (at most one every 2 s; without Power Charges: none)"
+        elif sid == BF_CHUNKS_ID:
+            boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+            kills, kill_how = bosses.kills_per_second(boss)
+            rate = min(kills, BF_CHUNKS_USES / max(BF_CHUNKS_COOLDOWN, 1e-9))
+            boss_r, _ = bosses.hit_radius(stats)
+            blast = number(row.get("areaRadius") or row.get("AreaOfEffectRadius")) / 10 or 1.5
+            reach = chunk_reach(boss_r, blast)
+            dps = rate * hit * reach
+            basis = (f"one chunk a kill: {rate:.3f} kills/s ({kill_how}) x {reach:.0%} landing within reach of the boss "
+                     f"(0.1-2.5 m from the add, a {blast:g} m blast; the add taken to die beside the boss, LOW) x "
+                     f"{hit:,.1f} a chunk (PoB's). Row: adds dying away from the boss, 0")
+            play = "Kill the boss's adds next to it: each kill throws a Flesh Chunk (no adds: none)"
+        else:  # BF_IMPALING_ID
+            stuns, stun_how = bf_heavy_stuns(build, main, stats, primers)
+            rate = bf_trigger_rate(sid, speed, stuns)
+            dps = rate * hit
+            rates = getattr(build, "bf_rates", None)
+            if isinstance(rates, dict):
+                rates[sid] = rates.get(sid, 0.0) + rate
+            basis = (f"{rate:.3f} blades/s (one a Heavy Stun: {stuns:.3f}/s, {stun_how}; at most one a 5 s cooldown, "
+                     f"PoB's {speed:.3f}/s) x {hit:,.1f} a blade (PoB's); its Impale counted by the Impale model at this "
+                     "rate; the blade taken to reach the boss (LOW)")
+            play = "Heavy Stun the boss: each Heavy Stun sends an Impaling Blade (at most one every 5 s; without: none)"
+        total += dps
+        notes.append({"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW" if dps else "MEDIUM",
+                      "basis": basis + ". PoB's own entry for it taken out of Full DPS", "play": play})
+    return total, notes, owned

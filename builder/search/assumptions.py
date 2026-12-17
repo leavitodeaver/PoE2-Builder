@@ -6160,6 +6160,29 @@ def discharge_entry_cut(build: Build, group: dict, position: int) -> list[dict]:
                       "Full DPS): taken out, the trigger-rate reading kept (F40)."}]
 
 
+def bf_entry_cuts(build: Build, owned: list[tuple[int, int]]) -> dict[str, float]:
+    """(GEMR19) {entry: DPS to cut} for the Bloodforged granted skills r10_gemr1.bloodforged_triggers scores itself:
+    each owned (group index, active position) in an enabled Full DPS group at its useRates TotalDPS x _child_left,
+    capped at PoB's own SkillDPS rows of that name (as owned_entry_cuts, by group and position, never by name alone)."""
+    if models.pob_data_05() or not owned:
+        return {}
+    by_index = {g["index"]: g for g in build.groups()}
+    cut: dict[str, float] = {}
+    for index, spot in owned:
+        group = by_index.get(index) or {}
+        if not group.get("enabled") or not group.get("fullDPS"):
+            continue
+        row = next(iter(build.call("useRates", indices=[index], actives=[spot])["rates"] or []), None) or {}
+        name = str(row.get("name") or "")
+        if name and models.number(row.get("TotalDPS")) > 0:
+            cut[name] = cut.get(name, 0.0) + models.number(row.get("TotalDPS")) * _child_left(build, group)
+    if not cut:
+        return {}
+    entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+    return {n: c for n, v in cut.items() if (c := min(v, sum(models.number(e.get("dps")) * (models.number(
+        e.get("count")) or 1.0) for e in entries if e.get("name") == n))) > 0}
+
+
 def owned_entry_cuts(build: Build, owner: str, entry: str) -> dict[str, float]:
     """({entry: DPS to cut} or {}) PoB's own Full DPS for a support-granted skill that one of our models scores itself,
     over the 1.0 overlay only (PBEXPORT7's F40 sweep): in each enabled Full DPS group holding `owner` (a skill or gem of
@@ -6548,7 +6571,8 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
     holding it, Moonbeam's setRates row (its cooldown rate as Speed, TotalDPS / Speed a beam) and PoB's Full DPS entry;
     the main skill's Hits a second (a Werewolf Melee Attack only) at its share of the fight; Lunar Blessing's uptime."""
     group = next((g for g in build.groups() if g["enabled"]
-                  and any(s["name"] == models.MOONBEAM for s in g.get("skills") or [])), None)
+                  and any(s["name"] == models.MOONBEAM and s.get("id") != "TriggeredMoonbeamFromPowerChargePlayer"
+                          for s in g.get("skills") or [])), None)  # (GEMR19: not the Bloodforged suffix's)
     if group is None or main is None:
         return 0.0, []
     types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
@@ -8169,6 +8193,9 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
               or any(n.get("name") in models.IMPALE_GEMS for g in build.groups() if g["enabled"] for n in g.get("gems") or []))
     indices = [g["index"] for g in groups] if wanted else []
     graven_uses = 0.0  # (ITEMS12: a side Graven Stakes' uses a second, r10_models10.GRAVEN_STAKES' note)
+    from builder.search import r10_gemr1 as gemr19_im  # (GEMR19: a Bloodforged Impaling Blade at its Heavy Stuns, not
+    # PoB's cooldown rate: POE2T31330 counted its Impales with no Heavy Stun; bloodforged_triggers' rate, a round behind)
+    gemr19_over = {gemr19_im.BF_IMPALING_ID: number((getattr(build, "bf_rates", None) or {}).get(gemr19_im.BF_IMPALING_ID))}
     for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
         if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
             side = (number(rate.get("speed")) if rate.get("triggered")
@@ -8178,6 +8205,7 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         if number(rate.get("LedgerImpaleChance")) <= 0 and number(rate.get("LedgerImpaleChanceCrit")) <= 0                 and number(rate.get("LedgerImpaleExtract")) <= 0:
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
+        uses = gemr19_over.get(rate.get("skillId"), uses)  # (GEMR19)
         others.append((str(rate.get("name") or "another skill"), uses, rate))
     if wanted:  # (R10 MECH149, GEM74's hook: GEM70's Crystalline Shards sources, each Ice Crystal explosion an Impaling
         # hit, the breakers at their own rates (Assumptions.crystal_breakers); PoB reads neither of its stats, so no row
@@ -14063,6 +14091,11 @@ class Assumptions:
         gemr11_sw_mods, gemr11_sw, gemr11_sw_notes = gemr5_sm.slicing_winds(build, main, stats)  # (R10 GEMR11)
         hand_mods += gemr11_sw_mods + ([models.added_input("SlicingWindsWaves", gemr11_sw)] if gemr11_sw > 0 else [])
         hand_notes += gemr11_sw_notes
+        gemr19_bf, gemr19_bf_notes, gemr19_bf_owned = gemr5_sm.bloodforged_triggers(  # (GEMR19: the Bloodforged
+            build, main, stats, self.stun_primers)  # suffixes' granted triggered skills)
+        hand_mods += [models.added_input("BloodforgedTriggers", gemr19_bf)] if gemr19_bf > 0 else []
+        hand_notes += gemr19_bf_notes
+        self.cut_entries(bf_entry_cuts(build, gemr19_bf_owned))
         setattr(build, gemr5_sm.VB_LIFT, False)  # (R10 GEMR13: set again below for a Viper's Bite main)
         if main is not None and group and main.name == gemr5_sm.VIPERS_BITE and rules10.on():  # (R10 GEMR12: Viper's Bite)
             gemr12_vb_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
@@ -16038,8 +16071,10 @@ class Assumptions:
         """Poison Spores' Pustule Explosion at one a fuse on the boss (models.pustule_cap): PoB's rate for each group's
         Spores skill (useRates with that active skill), and its Detonation Time."""
         mods, notes, by_index, poison = [], [], None, None
+        from builder.search import r10_gemr1 as gemr19_pc  # (GEMR19: the Bloodforged Toxic Pustule is its own model's)
+        gemr19_bf_pustules = gemr19_pc.bf_groups(self.build, gemr19_pc.BF_PUSTULE_ID)
         for name in models.PUSTULE_SKILLS:  # (Poison Spores, Toxic Domain: AUDIT23 A23-1; Toxic Growth: MECHB14)
-            indices = models.pustule_groups(found, name)
+            indices = [i for i in models.pustule_groups(found, name) if i not in gemr19_bf_pustules]
             if not indices:
                 continue
             by_index = by_index or {g["index"]: g for g in self.build.groups()}

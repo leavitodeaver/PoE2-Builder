@@ -18482,8 +18482,13 @@ class Conditions:
         from builder.search.flasks import VILE_POWER  # (ITEMS12: VILE_COMMUNION's note, one tick every N s)
         if (vile := next((m for line in lines if (m := VILE_POWER.match(str(line["text"]).strip()))), None))                 and float(vile.group(1)) > 0:
             consumers.setdefault("Power", {})[VILE_COMMUNION] = 1 / float(vile.group(1))
+        from builder.search import r10_gemr1 as gemr19_bf  # (GEMR19: the Bloodforged Moonbeam suffix spends a Power
+        # Charge a Hit "if able", at most one a 2 s cooldown; r10_gemr1.bloodforged_triggers' note)
+        if (gemr19_asks := gemr19_bf.bf_moonbeam_asks([line["text"] for line in lines], stats)) > 0:
+            consumers.setdefault("Power", {})[gemr19_bf.BF_MOONBEAM_CONSUMER] = gemr19_asks
         own_kept: dict[str, dict[str, float]] = {}  # (MECHC58: each consumer's own chance not to remove; OWN_KEPT)
-        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION})
+        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION,
+                                                                            "Moonbeams (Bloodforged)"})  # (GEMR19)
         if spenders:
             for row in self.build.call("activeSkills", levelStats=spenders, supportStats=list(OWN_KEPT_STATS))["skills"]:
                 if row.get("name") in spenders and not row.get("disabled"):
