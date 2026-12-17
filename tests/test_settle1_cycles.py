@@ -231,3 +231,20 @@ def test_the_cycle_log_does_not_collide_with_search58s_count(monkeypatch):
     search.settle_cycles = 1  # (SEARCH58's _note_cycle count, set earlier in the same search)
     Search.settle_still(search)
     assert search.settle_cycles == 1 and search.settle_cycle_log[-1]["period"] == 2
+
+
+def test_the_incumbent_put_back_keeps_the_resolvers_own_state_over_the_reload_hook():
+    """(POE2T31917, Shield Charge bt3) Build.restore's after_load hook (Conditions.sync) rebuilds the active set from PoB's
+    config and drops a condition held at 0 (multiplierRage 0.0): the saved resolver state must win, or the next resolve
+    writes it again and every round 'moves'."""
+    conditions = SimpleNamespace(active={"multiplierRage": {"value": 0.0}}, switched_off={"inDemonForm"})
+
+    class Build:
+        def restore(self, snap):
+            conditions.active = {}  # (what Conditions.sync leaves: a 0 is not "on" in PoB's config)
+            conditions.switched_off = set()
+
+    gems = SimpleNamespace(build=Build(), conditions=conditions, assumptions=None)
+    saved = {"snap": {}, "conditions": Gems.owner_state(conditions), "assumptions": None}
+    Gems.put_incumbent(gems, saved)
+    assert conditions.active == {"multiplierRage": {"value": 0.0}} and conditions.switched_off == {"inDemonForm"}

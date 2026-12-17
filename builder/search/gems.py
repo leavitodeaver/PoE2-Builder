@@ -2683,12 +2683,14 @@ class Gems:
                 "conditions": self.owner_state(self.conditions), "assumptions": self.owner_state(assumptions)}
 
     def put_incumbent(self, incumbent: dict) -> None:
-        """(SETTLED_INCUMBENT) Put settled_incumbent's saved state back: the build (Build.restore) and the conditions' and
-        assumptions' own attributes."""
+        """(SETTLED_INCUMBENT) Put settled_incumbent's saved state back: the build (Build.restore), THEN the conditions'
+        and assumptions' own attributes. (SETTLE1, POE2T31917 on Shield Charge bt3: the other order let Build.restore's
+        after_load hook Conditions.sync rebuild the active set from PoB's config, which drops a condition held at 0, here
+        multiplierRage 0.0; the next resolve wrote it again, so every round 'moved' and ended on the same state.)"""
+        self.build.restore(incumbent["snap"])
         for owner, saved in ((self.conditions, incumbent["conditions"]), (self.assumptions, incumbent["assumptions"])):
             for k, v in (saved or {}).items():
                 setattr(owner, k, copy.deepcopy(v))
-        self.build.restore(incumbent["snap"])
 
     @staticmethod
     def owner_state(owner) -> dict | None:
