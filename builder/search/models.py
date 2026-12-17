@@ -64700,3 +64700,42 @@ OLROTH_TAG = "REWORK1OlrothsConviction"
 # aliases base_skill_effect_duration -> base_osm_duration for the bridge's reads (Emergency Reload's reader reads its
 # BASE seconds). PoB's own Duration for these skills is not mapped: whether 1.0's Skill Effect Duration scales it is
 # still UNVERIFIED (r10/recheck/REWORK1.md).
+
+
+# (PARSE17, row 1090; PARSE16 Row 6's design) "Projectiles from Dagger Skills can Chain from any number of Bleeding
+# targets" (UniqueDaggerProjectilesChainFromBleedingEnemies1, stat dagger_skill_projectiles_always_chain_from_bleeding_
+# enemies: the only mod carrying it, no skill stat set carries it (checked: Mods.json / GrantedEffectStatSets.json by the
+# stat's row, 17 Dec); PoB reads none of it (checked: grep of vendor PoB ModCache.lua and the 1.0 overlay for the text)).
+# A lone boss: nothing to chain to, 0. Mapping: a projectile that hits a Bleeding target chains again whatever its chain
+# count, so from each hit it goes on while the next target Bleeds: p / (1 - p) more chains on average at the main's
+# Bleed chance per Hit p (the Hit that inflicts the Bleed taken as letting it chain at once: UNVERIFIED; targets already
+# Bleeding from earlier uses not read: the lower side), at most the pack less the first target. Published as
+# BLEED_CHAIN_FIELD (Build.added_stats), which objective.clear_estimate adds to the main's ChainMax (a player main only).
+DAGGER_BLEED_CHAIN = re.compile(r"^Projectiles from Dagger Skills can Chain from any number of Bleeding targets$", re.I)
+BLEED_CHAIN_FIELD = "LedgerBleedChains"
+BLEED_CHAIN_ENTRY = "parse17-dagger-chain-from-bleeding"
+
+
+def bleed_chain_extra(texts: list[str], bleed_chance: float, dagger_projectile: bool, pack: float | None,
+                      forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(DAGGER_BLEED_CHAIN's note) (extra chains on mapping, notes) from the main's Bleed chance per Hit (0-1), whether
+    the main is a Dagger skill firing Projectiles, and the pack's size (None: a boss fight)."""
+    if not any(DAGGER_BLEED_CHAIN.match(str(t).strip()) for t in texts or []) or BLEED_CHAIN_ENTRY in forbidden:
+        return 0.0, []
+    label = "Dagger Projectiles chaining from Bleeding targets (mapping)*"
+    if not dagger_projectile:
+        return 0.0, [{"label": label, "value": "0 chains", "confidence": "MEDIUM", "entry": BLEED_CHAIN_ENTRY,
+                      "basis": "the main skill isn't a Dagger skill firing Projectiles", "play": ""}]
+    if not pack or pack <= 1:
+        return 0.0, [{"label": label, "value": "0 chains", "confidence": "MEDIUM", "entry": BLEED_CHAIN_ENTRY,
+                      "basis": "a boss fight: no other target to chain to", "play": ""}]
+    p = min(max(bleed_chance, 0.0), 0.999)
+    extra = min(p / (1 - p), pack - 1)
+    return extra, [{"label": label, "value": f"+{extra:.2f} chains", "confidence": "LOW-MEDIUM",
+                    "entry": BLEED_CHAIN_ENTRY,
+                    "basis": (f"PoB scores none of it. Each Hit Bleeds at {p:.0%}, so a projectile goes on chaining "
+                              f"{p:.2f} / (1 - {p:.2f}) = {p / (1 - p):.2f} more times on average, at most the pack less "
+                              f"the first ({pack - 1:.1f}): +{extra:.2f} to the clear's chains. The Bleed from the "
+                              "chaining Hit itself taken as counting at once (UNVERIFIED); targets already Bleeding from "
+                              "earlier uses not read (the lower side). A boss fight: 0"),
+                    "play": "Raise your Bleed chance: each Bleeding target your Dagger projectile hits chains it on"}]

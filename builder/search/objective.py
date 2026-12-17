@@ -1099,7 +1099,9 @@ def clear_estimate(stats: dict, damage: float) -> dict:
     def part(field: str) -> float:
         return max(number(stats.get(prefix + field)), 0.0)
 
-    per_projectile = (1.0 + part("ChainMax") + PIERCE_VALUE * min(part("PierceCount"), PACK_SIZE)
+    # (PARSE17 row 1090: Dagger projectiles chaining from Bleeding targets, models.BLEED_CHAIN_FIELD; a player main only)
+    bleed_chains = 0.0 if prefix else max(number(stats.get("LedgerBleedChains")), 0.0)
+    per_projectile = (1.0 + part("ChainMax") + bleed_chains + PIERCE_VALUE * min(part("PierceCount"), PACK_SIZE)
                       + FORK_VALUE * part("ForkCountMax"))
     area = 1.0 + (PACK_SIZE - 1) * (part("AreaOfEffectRadius") / PACK_RADIUS) ** 2
     reach = max(part("ProjectileCount"), 1.0) * per_projectile * area

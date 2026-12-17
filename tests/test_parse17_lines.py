@@ -175,3 +175,32 @@ def test_the_weapon_spread_needs_an_attack_and_row_1049_shortens_the_stay():
     sped = models.added_total(models.ignite_spread_model(
         [BOW, FASTER, "Ignites you inflict deal Damage 100% faster"], 100.0, 1.0, 6.0, 2.0, 2.0, True)[0])
     assert plain == pytest.approx(200 * (1 - 0.5 / 2)) and sped == pytest.approx(200 * (1 - 0.25 / 2))
+
+
+# --- row 1090: Dagger projectiles chaining from Bleeding targets (the clear's chains) ---------------------------------
+CHAIN = "Projectiles from Dagger Skills can Chain from any number of Bleeding targets"
+
+
+def test_bleed_chains_follow_the_bleed_chance_and_stop_at_the_pack():
+    extra, notes = models.bleed_chain_extra([CHAIN], 0.5, True, 8.0)
+    assert extra == pytest.approx(1.0) and notes[0]["entry"] == models.BLEED_CHAIN_ENTRY
+    assert models.bleed_chain_extra([CHAIN], 1.0, True, 8.0)[0] == pytest.approx(7.0)
+
+
+def test_bleed_chains_need_a_dagger_projectile_main_and_other_targets():
+    assert models.bleed_chain_extra([CHAIN], 0.5, False, 8.0)[0] == 0.0
+    assert models.bleed_chain_extra([CHAIN], 0.5, True, None)[0] == 0.0
+    assert models.bleed_chain_extra(["+5 to Strength"], 0.5, True, 8.0) == (0.0, [])
+
+
+def test_the_clear_estimate_reads_the_bleed_chains_for_a_player_main_only():
+    from builder.search import objective
+
+    base = {"Speed": 1.0, "ProjectileCount": 1, "ChainMax": 0}
+    plain = objective.clear_estimate(base, 1000.0)["targets"]
+    more = objective.clear_estimate({**base, models.BLEED_CHAIN_FIELD: 2.0}, 1000.0)["targets"]
+    assert more > plain
+    minion = {"Minion.CombinedDPS": 500.0, "Minion.Speed": 2.0, "Minion.ProjectileCount": 1,
+              models.BLEED_CHAIN_FIELD: 2.0}
+    assert objective.clear_estimate(minion, 1000.0)["targets"] == objective.clear_estimate(
+        {k: v for k, v in minion.items() if k != models.BLEED_CHAIN_FIELD}, 1000.0)["targets"]

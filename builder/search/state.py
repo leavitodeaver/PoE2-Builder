@@ -1333,6 +1333,8 @@ class Build:
         # (SEARCH29: the equipped Alloy rares' mean-outcome DPS factor, alloys.py; none: no field)
         if (scale := alloy_product(getattr(self, "equipped", None))) != 1.0:
             own[ALLOY_FIELD] = scale
+        if (chains := getattr(self, "bleed_chains", 0.0) or 0.0) > 0:  # (PARSE17 row 1090: models.BLEED_CHAIN_FIELD)
+            own["LedgerBleedChains"] = float(chains)
         # (SEARCH48: a pool that pays no Skill cost, MECHC51's build.cost_pools_replaced: objective.COST_REPLACED)
         for pool in getattr(self, "cost_pools_replaced", None) or {}:
             own[COST_REPLACED + pool] = 1

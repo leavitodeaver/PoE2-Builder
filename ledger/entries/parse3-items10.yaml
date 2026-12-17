@@ -728,3 +728,21 @@
   sources: ["builder/search/models.py (RIVERS_LINE, rivers_explode_model, blood_ground_share)", "builder/search/assumptions.py (models: PARSE16 Rivers of Blood)",
             "data/pob-data-1_0/game-27434897/Data/Skills/act_str.lua 22208 (BladePlungePlayer Blood Ground)", "tests/test_parse16_lines.py"]
   status: proposed
+- id: parse17-dagger-chain-from-bleeding
+  title: 'Projectiles from Dagger Skills can Chain from any number of Bleeding targets (models.bleed_chain_extra: the clear''s chains on mapping)'
+  kind: pob_gap
+  model: bleed_chain_extra
+  match: '^Projectiles from Dagger Skills can Chain from any number of Bleeding targets$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    PARSE17 row 1090 (PARSE16 Row 6's design). UniqueDaggerProjectilesChainFromBleedingEnemies1, stat
+    dagger_skill_projectiles_always_chain_from_bleeding_enemies: the only mod with it, on no skill stat set (checked:
+    Mods.json and GrantedEffectStatSets.json by the stat's row, 17 Dec 2026); PoB reads none of it (checked: grep of
+    vendor PoB ModCache.lua and the 1.0 overlay for the text). A lone boss: no other target, 0 to boss DPS. Mapping: a
+    Dagger skill's projectile chains on while the next target Bleeds, p / (1 - p) more chains at the main's Bleed chance
+    per Hit, at most the pack less the first, added to objective.clear_estimate's ChainMax (Build.added_stats
+    LedgerBleedChains). The chaining Hit's own Bleed taken as counting at once (UNVERIFIED); targets already Bleeding from
+    earlier uses not read (the lower side). LOW-MEDIUM.
+  sources: ["https://poe2db.tw/us/Viper%27s_Pledge", "tests/test_parse17_lines.py"]
+  status: proposed

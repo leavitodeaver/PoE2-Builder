@@ -14759,6 +14759,19 @@ class Assumptions:
                 is_kills.get("_map_size"), is_kills.get("_map_targets"), is_kills.get("_map_fight"),
                 bool(main is not None and getattr(main, "attack", False)), forbidden)
             mods, notes = mods + is_mods, notes + is_notes
+        build.bleed_chains = 0.0  # (PARSE17 row 1090: Build.added_stats -> objective.clear_estimate's chains)
+        if any(models.DAGGER_BLEED_CHAIN.match(e["text"].strip()) for e in source_lines):
+            from builder.search import objective as bc_obj
+
+            bc_gem = (build.ctx.gems.get(main.name) or {}) if main is not None else {}
+            bc_dagger = ("Dagger" in set(bc_gem.get("weaponTypes") or [])
+                         and "Projectile" in set(bc_gem.get("skillTypes") or []))
+            bc_seen = build.call("stats", fields=["BleedChancePerHit"]) if bc_dagger else {}  # (as hit_remnant reads it)
+            bc_extra, bc_notes = models.bleed_chain_extra(
+                [e["text"] for e in source_lines], models.number(bc_seen.get("BleedChancePerHit")) / 100, bc_dagger,
+                float(bc_obj.PACK_SIZE), forbidden)  # (the clear estimate's own pack: a clear read, boss DPS untouched)
+            build.bleed_chains = bc_extra
+            notes = notes + bc_notes
         if any(models.BOAR_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE17: Spirit of the Boar's boars)
             sb_config = build.call("getConfig")["input"]
             sb_armour = (sb_config.get("enemyArmour") if packs_mod.is_mapping_build(build)
