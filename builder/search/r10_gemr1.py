@@ -3235,7 +3235,8 @@ def heavy_projectiles_for(assumptions, main, forbidden=frozenset()) -> tuple[lis
 # 1 + 2c strikes a use (a DPS MORE with its hits a use). c = the share of its uses the charge model's Power Charges reach
 # (conditions.charges_reaching over what Flicker asks; one a use there, so c <= 1: if a use consumes ALL held charges,
 # as PoB's RemovablePowerCharge multiplier reads it, c is higher: UNVERIFIED, the game text says only "Consumes Power
-# Charges"; the low side kept). No Power Charge source: c = 0, Speed x0.26, one strike a use. Not read: Heightened
+# Charges"; the low side kept where the charge model has no consume-all entry; GEMR28: with mech-r1's
+# CONSUMES_ALL entry, c = the charges a use from build.consume_all, RESEARCH125 A1 MEDIUM-HIGH). No Power Charge source: c = 0, Speed x0.26, one strike a use. Not read: Heightened
 # Charges' doubled effect on the extra flickers (an UNDERCOUNT where a build has it); the repeats' 35% reduced target
 # distance (1.0.0 line 1019) moves no single-boss strike. A side Flicker group: not corrected (PoB's x3.85, named).
 FLICKER = "Flicker Strike"
@@ -3258,9 +3259,17 @@ def flicker_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], l
     if main is None or main.name != FLICKER or not rules10.on() or FLICKER_ENTRY in forbidden:
         return [], []
     build = assumptions.build
-    asks = number(((getattr(build, "charge_wanted", None) or {}).get("Power") or {}).get(FLICKER))
-    reach, reach_how = conditions.charges_reaching(build, "Power", FLICKER)
-    c = min(1.0, reach / asks) if asks > 0 else 0.0
+    # (GEMR28 row 2; RESEARCH125 A1, MEDIUM-HIGH: a use consumes ALL Power Charges held; mech-r1 b44522457 lists Flicker
+    # in conditions.CONSUMES_ALL["Power"], so build.consume_all["Power"][FLICKER] = (charges spent a second, uses a
+    # second, how) after the merge): c = the charges a use = spent / uses (at most the held maximum, consume_all_split's
+    # cap). Without that entry (before the merge, or a build whose charge model lists none): one a use, as before.
+    all_in = ((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(FLICKER)
+    if all_in and number(all_in[1]) > 0:
+        c, reach_how = max(number(all_in[0]), 0.0) / number(all_in[1]), str(all_in[2])
+    else:
+        asks = number(((getattr(build, "charge_wanted", None) or {}).get("Power") or {}).get(FLICKER))
+        reach, reach_how = conditions.charges_reaching(build, "Power", FLICKER)
+        c = min(1.0, reach / asks) if asks > 0 else 0.0
     rate, strikes = flicker_factors(c)
     mods = [models.raw_mod("Speed", "MORE", 100 * (rate - 1), FLICKER, tag=FLICKER_ENTRY, mod_flags=["Attack"]),
             models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (strikes - 1), FLICKER, tag=FLICKER_ENTRY),
@@ -3271,8 +3280,10 @@ def flicker_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], l
         "basis": (f"PoB gives every strike 285% more Attack Speed and scores one strike a use; 1.0 (notes line 1725): only "
                   f"the {FLICKER_PER_CHARGE:g} strikes per Power Charge consumed have 185% more. {c:.2f} Power Charges a "
                   f"use ({reach_how}): a use is the first strike at its own speed + {FLICKER_PER_CHARGE * c:.2f} repeats, "
-                  f"x{rate:.3f} PoB's use rate, {strikes:.2f} strikes a use. Whether a use consumes every held charge "
-                  "(more repeats) is UNVERIFIED: one a use kept"),
+                  f"x{rate:.3f} PoB's use rate, {strikes:.2f} strikes a use. "
+                  + ("A use consumes every held charge (RESEARCH125 A1, MEDIUM-HIGH: the charge model's consume-all "
+                     "split)" if all_in else "Read at one charge a use (no consume-all entry for it in the charge "
+                     "model; RESEARCH125 A1 leans all held: an UNDERCOUNT here)")),
         "play": ("Feed Flicker Strike Power Charges: each one it consumes adds two fast strikes. Without them it is one "
                  "slow strike a use")}]
 

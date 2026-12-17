@@ -45,3 +45,25 @@ def test_flicker_for_other_skills_and_gates(monkeypatch):
     assert g.flicker_for(asm, SimpleNamespace(name="Flicker Strike"), {g.FLICKER_ENTRY}) == ([], [])
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert g.flicker_for(asm, SimpleNamespace(name="Flicker Strike")) == ([], [])
+
+
+def test_flicker_reads_the_consume_all_charges_a_use(monkeypatch):
+    """GEMR28 row 2 (RESEARCH125 A1; mech-r1 b44522457): with build.consume_all["Power"]["Flicker Strike"] = (spent / s,
+    uses / s, how), c = spent / uses (2.5 charges a use here: 1 + 5 strikes), not the one-a-use reading."""
+    from types import SimpleNamespace
+
+    from builder.search import conditions
+    from builder.search import r10_gemr1 as g
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(conditions, "charges_reaching", lambda b, k, n: (99.0, "one a use"))
+    build = SimpleNamespace(charge_wanted={"Power": {g.FLICKER: 1.0}},
+                            consume_all={"Power": {g.FLICKER: (1.0, 0.4, "all held")}})
+    mods, notes = g.flicker_for(SimpleNamespace(build=build), SimpleNamespace(name=g.FLICKER))
+    rate, strikes = g.flicker_factors(2.5)
+    assert strikes == 6.0
+    assert notes[0]["value"] == f"x{rate:.2f} uses, {strikes:.2f} strikes a use"
+    assert "consumes every held charge" in notes[0]["basis"]
+    build.consume_all = {}
+    _, notes = g.flicker_for(SimpleNamespace(build=build), SimpleNamespace(name=g.FLICKER))
+    assert "1.00 Power Charges a use" in notes[0]["basis"] and "UNDERCOUNT" in notes[0]["basis"]
