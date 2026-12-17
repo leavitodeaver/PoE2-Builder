@@ -3389,10 +3389,48 @@ def vile_sawtooth(rate: float, most: float, every: float) -> float:
     return rate * every / 2
 
 
-def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0) -> dict:
+# (MECHR11; GEMR16's note via the manager 21:06, an OVERCOUNT of held charges: their bonuses counted while the skills
+# spend them) The charge model's consumers came from the tool's STATIC gem types (SkillConsumes<Kind>ChargesOnUse) plus
+# named supports (Creeping Chill, Potential, Ngamahu's Fire). Seven 1.0 supports add that type to the skill they
+# support (checked: every addSkillTypes in the overlay game-27434897 Skills/sup_*.lua and other.lua): Ferocity, Tumult
+# (Frenzy), Abiding Hex, Creeping Chill, Potential (Power), Jagged Ground, Rally (Endurance). Rally and Jagged Ground
+# were read nowhere, and Potential's named reader tests "Hit", which the static types of Attacks lack (Sword Slash:
+# Attack, Damage, Melee; PoB's data gives it SkillType.Hit). PoB merges a support's addSkillTypes only where the support
+# fits (CalcActiveSkill 184-209), so the bridge's activeSkills rows now carry its RUN-TIME chargeConsumes and the
+# consumer scan adds those skills: one reading of the 1.0 rules, no names. Rally "Consume[s] all Endurance Charges on
+# use" (the one support saying "Consume all", same check): a consume-all skill (consume_all_split's `extra`). Jagged
+# Ground spends 1 a use (support_consume_X_endurance_charges_on_use 1). Their payoffs are read elsewhere (Jagged Ground:
+# Assumptions.jagged_ground_share; Rally's 10% Life per charge is recovery, not read here). POE2_RUNTIME_CONSUMERS=0: off.
+RUNTIME_CONSUMERS = os.environ.get("POE2_RUNTIME_CONSUMERS", "1") != "0"
+
+
+def runtime_charge_consumers(build) -> list[tuple[str, list[str], list[str]]]:
+    """(MECHR11: RUNTIME_CONSUMERS' note) [(skill, the charge kinds it spends a use, the kinds it spends ALL of a use)]
+    from the bridge's activeSkills rows (PoB's run-time types), enabled skills only; [] where the call fails."""
+    try:
+        rows = build.call("activeSkills")["skills"]
+    except Exception:  # (a test double without the call)
+        return []
+    out, seen = [], set()
+    for row in rows or []:
+        flags = row.get("chargeConsumes") or {}
+        name = row.get("name")
+        if not flags or not name or row.get("disabled") or name in seen:
+            continue
+        seen.add(name)
+        kinds = [k for k in ("Power", "Frenzy", "Endurance") if flags.get(k)]
+        every = ["Endurance"] if flags.get("allEndurance") and "Endurance" in kinds else []
+        if kinds:
+            out.append((name, kinds, every))
+    return out
+
+
+def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0,
+                      extra: tuple | list | set = ()) -> dict:
     """{name: (charges it spends a second, its presses a second, how)} for the CONSUMES_ALL skills of `kind` in
-    `wanted` ({consumer: uses a second}, the others spending first, one charge a use)."""
-    names = [n for n in CONSUMES_ALL.get(kind, ()) if n in wanted]
+    `wanted` ({consumer: uses a second}, the others spending first, one charge a use). `extra` (MECHR11): this build's
+    own consume-all skills of `kind` (a Rally-supported attack: RUNTIME_CONSUMERS' note)."""
+    names = [n for n in dict.fromkeys([*CONSUMES_ALL.get(kind, ()), *extra]) if n in wanted]
     if not names:
         return {}
     others = sum(number(u) for n, u in wanted.items() if n not in names)
@@ -3946,7 +3984,8 @@ def _charges_held(kind: str):
         # a consumer the count stays the older rate left x duration, at most the maximum: how consumption and the shared
         # refresh interact isn't modelled.)
         wanted = dict((stats.get("_consumers") or {}).get(kind, {}))
-        all_in = consume_all_split(wanted, kind, rate, most, charges_kept_chance(lines))  # (MECHC51: CONSUMES_ALL)
+        all_in = consume_all_split(wanted, kind, rate, most, charges_kept_chance(lines),  # (MECHC51: CONSUMES_ALL)
+                                   (stats.get("_consumes_all_names") or {}).get(kind, ()))  # (MECHR11: Rally)
         if all_in:
             wanted.update({n: c for n, (c, _p, _h) in all_in.items()})
             stats.setdefault("_consume_all", {})[kind] = all_in
@@ -17667,7 +17706,10 @@ class Conditions:
     def _potential_skills(self, gem_types: dict) -> list[str]:
         """(R10 MODEL14) The skills an enabled Potential supports: those sharing its enabled group that are Hits and not
         Triggered, Persistent, used by proxy or already Power Charge consumers (its 1.0 requireSkillTypes /
-        excludeSkillTypes, data/pob-data-1_0 sup_int.lua SupportPotentialPlayer)."""
+        excludeSkillTypes, data/pob-data-1_0 sup_int.lua SupportPotentialPlayer). (MECHR11, GEMR16's note) The tool's static
+        gem types lack PoB's "Hit" type on Attacks such as Sword Slash, so an Attack fails here; evidence() then adds the
+        skills PoB's own run-time types make spend charges (runtime_charge_consumers: Potential's added
+        SkillConsumesPowerChargesOnUse on any skill it supports, Attacks included)."""
         from builder.search import r10_models10
 
         found = []
@@ -18401,6 +18443,19 @@ class Conditions:
             if name not in (consumers.get("Power") or {}):
                 consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                            if name == self.main_skill else None)
+        # (MECHR11: RUNTIME_CONSUMERS' note) the skills PoB itself makes spend charges at run time (a support's
+        # addSkillTypes: Potential on any Hit Attack, Rally, Jagged Ground ...), which the static gem types above miss
+        stats["_consumes_all_names"] = {}
+        if RUNTIME_CONSUMERS:
+            for name, kinds, every in runtime_charge_consumers(self.build):
+                if hollow and name == self.main_skill and name != HOLLOW_FORM:
+                    continue
+                for kind in kinds:
+                    if name not in (consumers.get(kind) or {}):
+                        consumers.setdefault(kind, {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                                if name == self.main_skill else None)
+                for kind in every:
+                    stats["_consumes_all_names"].setdefault(kind, []).append(name)
         for name in self._ngamahu_skills(gem_types):  # (R10 MODEL20: Ngamahu's Fire spends an Endurance Charge a
             # boosted cast "if possible"; r10_models10.NGAMAHUS_FIRE's note: its supported spell joins the consumers)
             if name not in (consumers.get("Endurance") or {}):

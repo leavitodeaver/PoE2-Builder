@@ -11954,6 +11954,25 @@ function bridge.activeSkills(args)
 			-- skill types: the Skeletal Brute's Shattering Roar consumes Freeze (MECH57, AUDIT25's small overcount;
 			-- conditions.main_consumes / side_consumes read it at PoB's minion Speed, useRates' minionSpeed)
 			minionConsumes = minionConsumes(activeSkill),
+			-- (MECHR11; GEMR16's note) the charges it spends on use by PoB's RUN-TIME types: the supports' addSkillTypes
+			-- are merged in only where PoB finds them compatible (CalcActiveSkill 184-209), so Potential (Power, any Hit),
+			-- Creeping Chill / Abiding Hex (Power), Ferocity / Tumult (Frenzy), Jagged Ground / Rally (Endurance) show
+			-- here as the 1.0 rules give them (checked: every addSkillTypes in the overlay's Skills/sup_*.lua and
+			-- other.lua). allEndurance: Rally's "Consume all Endurance Charges on use" (SupportedByRally; the one support
+			-- whose description says "Consume all", same check)
+			chargeConsumes = (function()
+				local t = { }
+				for _, kind in ipairs({ "Power", "Frenzy", "Endurance" }) do
+					local id = SkillType["SkillConsumes" .. kind .. "ChargesOnUse"]
+					if id and types[id] then
+						t[kind] = true
+					end
+				end
+				if SkillType.SupportedByRally and types[SkillType.SupportedByRally] then
+					t.allEndurance = true
+				end
+				return next(t) and t or nil
+			end)(),
 			-- it summons minions (assumptions.NEEDS_MINIONS: Grim Feast's Remnants come from their deaths)
 			minions = types[SkillType.CreatesMinion] and true or nil,
 			-- (MECHB33) a Companion skill (the game's Companion / CreatesCompanion types): models.companion_plan's limit
