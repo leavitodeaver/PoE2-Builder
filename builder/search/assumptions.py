@@ -770,6 +770,9 @@ def cap_line(scale: float, name: str, tshare: float = 1.0) -> dict:
 # main's share it: UNVERIFIED small OVERCOUNT where the press is their best source); the Commands' Mana (item_presses) is
 # in the total but their minions' entries aren't held. POE2_PRESS_MANA_FIT=0: before.
 PRESS_MANA_FIT = os.environ.get("POE2_PRESS_MANA_FIT", "1") != "0"
+# (ROLES6, THE USER 17 Dec: "when you take / are Hit with <Type>" reads the type you TAKE after "taken as"): the Hit with
+# <Type> Recently share (boss_hit_recently_share). POE2_HIT_WITH_TAKEN_AS=0: the boss's own types (before)
+HIT_WITH_TAKEN_AS = os.environ.get("POE2_HIT_WITH_TAKEN_AS", "1") != "0"
 # (ROLES3, AUDIT98 A67-359, a residual OVERCOUNT) the hold's fit read the income BEFORE the Mind over Matter drain, with
 # the main's own hit income in it (gone once the main gets 0), over every pressed spend though the Commands' item presses
 # aren't held: now Assumptions.press_fit after the drain, without the main's hits, the unheld spend paid first.
@@ -22313,15 +22316,28 @@ class Assumptions:
                     # committed build's stats, no extra bridge call; a stand-in build without them reads none)
                     seen = getattr(self.build, "stats", None)
                     hit_stats = dict(seen) if isinstance(seen, dict) else {}
-                share, how = (self.boss_hit_recently_share(boss, kind, hit_stats) if kind in dealt
-                              else (0.0, f"{boss} deals no {kind} hits"))
+                    if HIT_WITH_TAKEN_AS and not any(k.startswith("DamageShift") for k in hit_stats)                             and hasattr(self.build, "call"):
+                        # (ROLES6: the bridge adds the DamageShift fields to a {Type}TakenHit reading, bridge.shiftFields)
+                        try:
+                            hit_stats.update({k: v for k, v in self.build.call(
+                                "stats", fields=[f"{t}TakenHit" for t in boss_hits.TYPES]).items()
+                                if k.startswith("DamageShift")})
+                        except Exception:  # (a stand-in build without the bridge: no shift read, as before)
+                            pass
+                # (ROLES6, THE USER 17 Dec: a "Hit with <Type>" effect reads the type you TAKE, after your "taken as"
+                # lines; an UNDERCOUNT where your Physical is taken as an element, an OVERCOUNT where it all moves away)
+                carried = boss_hits.carried_by(
+                    dealt, boss_hits.shift_table(hit_stats) if HIT_WITH_TAKEN_AS else None, kind)
+                share, how = (self.boss_hit_recently_share(boss, kind, hit_stats) if carried
+                              else (0.0, f"{boss} deals no {kind} hits" + (
+                                  "" if kind not in dealt else f" that reach you as {kind}")))
                 share = min(max(share, 0.0), 1.0)
                 if share >= conditions_mod.FULL_UPTIME:
                     self.ledger_shares[condition["id"]] = 100
                     found.append(condition["id"])
                 elif share > 0:
                     self.ledger_part_time[condition["id"]] = share
-                if kind in dealt and self.has_line(r"Damage Type you have been Hit with Recently"):
+                if carried and self.has_line(r"Damage Type you have been Hit with Recently"):
                     counted = ("counted whole" if share >= conditions_mod.FULL_UPTIME else
                                "counted 0: under 99.5% of the fight, so not in the defence floors (an undercount in "
                                "damage taken, where its share would count; not weighed yet)")
@@ -28196,24 +28212,36 @@ class Assumptions:
         uses = getattr(bosses, "USE_EVERY", None) or {}
         every = (bosses.HITS_EVERY.get(boss) if reading == "every strike" else uses.get(boss) or bosses.HIT_EVERY.get(boss))
         damaging = (boss_hits.RED_FLASH.get(boss) or (0, 0, 0, ""))[2]
-        if not counts.get(kind):
-            return 0.0, f"{boss} deals no {kind} hits"
+        # (ROLES6, THE USER 17 Dec: the type you TAKE, after your "taken as" lines) the boss's skills whose hits reach
+        # you as `kind`: its own `kind` skills, or through a shift the most numerous of the types moved into `kind` (a
+        # skill can deal two types, so the union of the sources' counts isn't in the tables: the largest one, a lower
+        # bound as a gain reads, LOW; the sum is the upper end). No shift: counts[kind] as before.
+        table = boss_hits.shift_table(stats) if HIT_WITH_TAKEN_AS else None
+        moved = boss_hits.carried_by(counts, table, kind)
+        if not moved:
+            return 0.0, (f"{boss} deals no {kind} hits" + ("" if not counts.get(kind) else
+                                                           f" that reach you as {kind} (your 'taken as' lines)"))
+        source = max(moved, key=lambda t: counts[t])  # (no shift: `kind` itself)
+        count = counts[source]
+        via = "" if moved == [kind] else (" (taken as " + kind + " from its " + ", ".join(moved) + " hits: the most "
+                                         "numerous source's skills, a lower bound)")
         if not every or not damaging:
             # (MECHC12: the worst-case default has both since boss_hits._worst; this is for a preset without them)
             return 0.0, (f"{boss}: no use cadence or damaging-skill count in the tables (bosses.HIT_EVERY / "
                          f"boss_hits.RED_FLASH), so 0 (no flat guess; an undercount if it hits with {kind} often)")
         scored = number(stats.get("enemySkillTime"))
         slowed = scored / bosses.defence_hit_every(boss) if scored > 0 else 1.0
-        red, rest = boss_hits.kind_land_parts({**stats, "_boss": boss}, kind, per_use=reading != "every strike")
+        # (ROLES6: the landing share of the skills counted, the source type's: its red-flash rows)
+        red, rest = boss_hits.kind_land_parts({**stats, "_boss": boss}, source, per_use=reading != "every strike")
         dodge = 0.0 if reading != "headline" else boss_hits.ON_YOU_DODGE
         land = (red * boss_hits.hit_avoid_kept(stats) if reading == "every strike" else 0.0) + rest * (1 - dodge)
-        interval = every * slowed / min(1.0, counts[kind] / damaging)
+        interval = every * slowed / min(1.0, count / damaging)
         rate = land / interval if interval > 0 else 0.0
         share = 1.0 - math.exp(-4.0 * rate)
         cadence = ("one strike every" if reading == "every strike" else
                    "one use every" + ("" if boss in uses else " (HIT_EVERY: USE_EVERY not in the tables)"))
-        return share, (f"{boss} uses {kind} about every {interval:.1f} s ({counts[kind]} of its {damaging} damaging "
-                       f"skills, {cadence} {every:g} s" + (f" x{slowed:.2f} your Slows" if abs(slowed - 1) > 1e-9 else "")
+        return share, (f"{boss} uses {kind} about every {interval:.1f} s ({count} of its {damaging} damaging "
+                       f"skills{via}, {cadence} {every:g} s" + (f" x{slowed:.2f} your Slows" if abs(slowed - 1) > 1e-9 else "")
                        + f"), {land:.0%} of them landing ("
                        + ("red-flash landing, none dodged: the every-strike row" if reading == "every strike" else
                           f"red-flash avoided, {rest:.0%} past your evade / block, {dodge:.0%} dodged"

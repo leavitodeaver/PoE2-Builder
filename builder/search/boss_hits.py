@@ -707,6 +707,16 @@ def shift_table(stats: dict) -> dict[str, dict[str, float]] | None:
     return table
 
 
+def carried_by(dealt, table: dict[str, dict[str, float]] | None, kind: str) -> list[str]:
+    """(ROLES6, THE USER 17 Dec: a "when you take / are Hit with <Type> damage" effect reads the type you TAKE, after your
+    "taken as" lines) the boss's own types (`dealt`: type -> count, or a collection of type names) that reach you as
+    `kind` through `table` (shift_table; None: no shift, `kind` itself when the boss deals it)."""
+    has = (lambda t: bool(dealt.get(t))) if isinstance(dealt, dict) else (lambda t: t in dealt)
+    if table is None:
+        return [kind] if has(kind) else []
+    return [s for s in TYPES if has(s) and table[s][kind] > 0]
+
+
 def taken_weights(stats: dict) -> dict[str, float]:
     """Each {Type}TakenHit's weight in one average landed boss hit (the comment above): type_shares, with a moved part
     weighted by its source type's share, x the share of that type's damage not avoided (type_avoid_kept)."""
