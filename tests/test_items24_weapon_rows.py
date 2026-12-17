@@ -84,3 +84,31 @@ def test_the_bridge_reads_the_lines():
     assert "function bridge.installLedgerWeaponBase()" in lua
     assert "bridge.installLedgerWeaponBase()  --" in lua
     assert '"^LedgerWeaponBase:(%u%a+)%s+(%-?[%d%.]+)$"' in lua
+
+
+def test_master_at_arms_reads_the_rows_own_rate():
+    from types import SimpleNamespace
+
+    from builder.preview import master_at_arms
+
+    item = SimpleNamespace(base="Runemastered Aberrant Sledge", raw="x\nLedgerWeaponBase:AttackRateBase 1\nfoo")
+    assert master_at_arms.weapon_base_rate(SimpleNamespace(equipped={"Weapon 1": item})) == 1.0
+
+
+def test_item_text_shows_the_rows_numbers(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    from builder.data import GameData
+    from builder.request.itemtext import parse
+
+    try:
+        data = GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    raw = ("Rarity: UNIQUE\nMjolner\nRunemastered Torment Club\nImplicits: 1\n(40-60)% increased Lightning Damage\n"
+           "(10-20)% increased Attack Speed\nLedgerWeaponBase:LightningMin 85\nLedgerWeaponBase:LightningMax 403\n"
+           "LedgerWeaponBase:CritChanceBase 5\nLedgerWeaponBase:AttackRateBase 1.45\nLedgerWeaponBase:Range 13")
+    item = parse(raw, data)
+    props = {p["name"]: p["value"] for p in item.properties}
+    assert props.get("Lightning Damage (base)") == "85-403" and "Physical Damage" not in props
+    assert props.get("Attacks per Second") == "1.45"
+    assert not any("LedgerWeaponBase" in m.text for m in item.mods if hasattr(m, "text"))

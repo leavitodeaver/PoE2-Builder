@@ -602,6 +602,9 @@ def weapon_base_rate(build: Any) -> float | None:
     name = getattr(item, "base", None) if item is not None else None
     if not name:
         return None
+    row = re.search(r"^LedgerWeaponBase:AttackRateBase (-?[\d.]+)$", getattr(item, "raw", None) or "", re.M)
+    if row:  # (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies: its own rate, not the base name's)
+        return float(row.group(1))
     try:
         base = _bases_by_name().get(name)
     except Exception:
