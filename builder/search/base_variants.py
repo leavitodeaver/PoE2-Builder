@@ -186,8 +186,12 @@ def row_copies(unique_name: str, copy: dict) -> list[dict]:
 
 
 def offered_copies(unique: dict, base_names: set[str]) -> list[dict]:
-    """Every copy the search may offer: base_variant_copies, split per base row where the rows differ (ROWS)."""
-    return [r for c in base_variant_copies(unique, base_names) for r in row_copies(unique["name"], c)]
+    """Every copy the search may offer: base_variant_copies, split per base row where the rows differ (ROWS). (ITEMS23)
+    A copy PoB would score on another unique's weapon row is left out (items10.kept_row_is_its_own_10: Olrovasara)."""
+    from builder.search.items10 import kept_row_is_its_own_10
+
+    return [r for c in base_variant_copies(unique, base_names) for r in row_copies(unique["name"], c)
+            if kept_row_is_its_own_10(unique["name"], c["base"])]
 
 
 # --- What a copy costs (COV33; the manager, 15 Nov: "no price, no offer") -------------------------------------------

@@ -985,6 +985,51 @@ def weapon_bases_10() -> dict[str, dict[str, float]]:
     return json.loads(WEAPON_BASES_10_FILE.read_text(encoding="utf-8"))["bases"]
 
 
+# (ITEMS23, 17 Dec 2026; PARSE14's note) weapon base NAMES the 1.0 game holds as several rows with different damage / crit /
+# speed / implicit (weapon_bases_10.json "variants", by BaseItemTypes id). PoB keeps one row per name (the last Lua block)
+# and scores every item of that name on it; weapon_bases_10() keeps that same row. The offered uniques whose upgraded copy
+# (base_variants: Verisium Anvil recipes, runeforging.json) sits on such a base are scored on PoB's kept row whichever row
+# their recipe makes. Which rows each recipe makes: poe2db 17 Dec (weapon_bases_10.json "recipe_unique"; the game data
+# has no link, checked: BaseItemTypes ids "...VerisiumUnique1-6", no upgrade table in game-27434897). Each recipe offers
+# the player a choice of its unique's rows; PoB's kept (last) row is: Olrovasara: Mjolner's row (not offered,
+# kept_row_is_its_own_10: an OVERCOUNT before); Mjolner: its plain Physical 54-91 row (its Lightning 85-403 + (40-60)%
+# increased Lightning and its chain rows unoffered: an UNDERCOUNT for Lightning builds); Twisted Empyrean: its Cold 80% row
+# (its 138-288 Physical row unoffered); Serle's Grit: its Runic Ward row (its 98-163 Physical row unoffered); Duality: its
+# 78-129 Physical row (its 15% crit row unoffered); Quill Rain: its 44-81 / forking row (the better one). Modelling every
+# row per recipe (base_variants.ROWS-style, with weapon damage / crit / speed) is the next step. Named here so a new one
+# is seen (tests/test_items23_weapon_rows.py).
+WEAPON_ROW_COPIES_10 = {
+    "Duality": "Runemastered Warding Quarterstaff",
+    "Mjolner": "Runemastered Torment Club",
+    "Olrovasara": "Runemastered Torment Club",
+    "Quill Rain": "Runeforged Shortbow",
+    "Serle's Grit": "Runeforged Kalguuran Forgehammer",
+    "Twisted Empyrean": "Runemastered Aberrant Sledge",
+}
+
+
+@functools.cache
+def weapon_rows_10(name: str) -> dict[str, dict]:
+    """{BaseItemTypes id: its row} for a weapon base name the 1.0 game holds as several rows; {} for a one-row name."""
+    return json.loads(WEAPON_BASES_10_FILE.read_text(encoding="utf-8")).get("variants", {}).get(name, {})
+
+
+def kept_row_is_its_own_10(unique: str, base: str) -> bool:
+    """(ITEMS23) False when PoB would score `unique`'s upgraded copy on `base` with a row another unique's recipe makes
+    (PoB keeps the LAST row of a name; each row's recipe unique: weapon_bases_10.json "recipe_unique", poe2db 17 Dec).
+    Olrovasara's Runemastered Torment Club is the one case: PoB's kept row (Physical 54-91, FourOneHandMace13VerisiumUnique6)
+    is Mjolner's, Olrovasara's own rows are Cold 44-209 / Physical 44-73 x2, so the copy was scored on a row the game can't
+    make for it (an OVERCOUNT of ~24% base damage over its Physical rows): not offered until weapon rows are modelled per
+    recipe (ROWS-style, as base_variants does for armour). True for a one-row base, an unowned row, or under 0.5."""
+    from builder import rules10
+
+    rows = weapon_rows_10(base)
+    if not rules10.on() or not rows:
+        return True
+    owner = list(rows.values())[-1].get("recipe_unique")
+    return owner is None or owner == unique
+
+
 def base_overrides_10() -> dict[str, dict[str, float]]:
     """{base name: {weapon field: 1.0 value}} under 1.0 (empty under 0.5): the one table both our base code and the
     engine's base reads use. A base in the 1.0 export takes its whole 1.0 weapon row (weapon_bases_10), which carries

@@ -2697,5 +2697,266 @@
 "AttackRateBase": 1.05,
 "Range": 15
 }
+},
+"variants": {
+"Golden Blade": {
+"OneHandSwordDemigods1": {
+"implicit": "+(16-24) to all Attributes",
+"PhysicalMin": 3,
+"PhysicalMax": 28,
+"CritChanceBase": 5,
+"AttackRateBase": 1.1,
+"Range": 13
+},
+"FourOneHandSwordDemigod": {
+"implicit": "",
+"PhysicalMin": 6,
+"PhysicalMax": 9,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 13
 }
+},
+"Montante": {
+"FourTwoHandSword13": {
+"implicit": "(15-20)% increased Area of Effect for Attacks",
+"PhysicalMin": 67,
+"PhysicalMax": 100,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.15,
+"Range": 16
+},
+"FourTwoHandSword17": {
+"implicit": "Bejewelled",
+"PhysicalMin": 67,
+"PhysicalMax": 100,
+"CritChanceBase": 6.5,
+"AttackRateBase": 1.15,
+"Range": 16
+}
+},
+"Runeforged Kalguuran Forgehammer": {
+"FourOneHandMace14Verisium1": {
+"implicit": "Has 3 Sockets",
+"PhysicalMin": 59,
+"PhysicalMax": 99,
+"CritChanceBase": 5,
+"AttackRateBase": 1.75,
+"Range": 13,
+"recipe_unique": "Serle's Grit"
+},
+"FourOneHandMace14Verisium2": {
+"implicit": "Has 3 Sockets",
+"PhysicalMin": 98,
+"PhysicalMax": 163,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13,
+"recipe_unique": "Serle's Grit"
+},
+"FourOneHandMace14Verisium3": {
+"implicit": "Has 3 Sockets",
+"PhysicalMin": 59,
+"PhysicalMax": 99,
+"CritChanceBase": 10,
+"AttackRateBase": 1.45,
+"Range": 13,
+"recipe_unique": "Serle's Grit"
+},
+"FourOneHandMace14Verisium4": {
+"implicit": "Has 3 Sockets\\n+(100-150) to maximum Runic Ward",
+"PhysicalMin": 59,
+"PhysicalMax": 99,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13,
+"recipe_unique": "Serle's Grit"
+}
+},
+"Runeforged Shortbow": {
+"FourBowVerisium2a": {
+"implicit": "",
+"PhysicalMin": 30,
+"PhysicalMax": 56,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 120,
+"recipe_unique": "Quill Rain"
+},
+"FourBowVerisium2b": {
+"implicit": "Projectiles have 50% chance for an additional Projectile when Forking",
+"PhysicalMin": 44,
+"PhysicalMax": 81,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 120,
+"recipe_unique": "Quill Rain"
+}
+},
+"Runemastered Aberrant Sledge": {
+"FourTwoHandMaceUnique1VerisiumUnique1": {
+"implicit": "",
+"PhysicalMin": 138,
+"PhysicalMax": 288,
+"CritChanceBase": 5,
+"AttackRateBase": 1,
+"Range": 15,
+"recipe_unique": "Twisted Empyrean"
+},
+"FourTwoHandMaceUnique1VerisiumUnique2": {
+"implicit": "Skills which create Fissures have a 50% chance to create an additional Fissure",
+"PhysicalMin": 68,
+"PhysicalMax": 141,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15,
+"recipe_unique": "Twisted Empyrean"
+},
+"FourTwoHandMaceUnique1VerisiumUnique3": {
+"implicit": "(200-300)% increased Freeze Buildup",
+"PhysicalMin": 68,
+"PhysicalMax": 141,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15,
+"recipe_unique": "Twisted Empyrean"
+},
+"FourTwoHandMaceUnique1VerisiumUnique4": {
+"implicit": "",
+"PhysicalMin": 27,
+"PhysicalMax": 56,
+"ColdMin": 108,
+"ColdMax": 225,
+"CritChanceBase": 5,
+"AttackRateBase": 1.2,
+"Range": 15,
+"recipe_unique": "Twisted Empyrean"
+}
+},
+"Runemastered Torment Club": {
+"FourOneHandMace13VerisiumUnique1": {
+"implicit": "100% of Lightning Damage Converted to Cold Damage",
+"ColdMin": 44,
+"ColdMax": 209,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13,
+"recipe_unique": "Olrovasara"
+},
+"FourOneHandMace13VerisiumUnique2": {
+"implicit": "Skills Gain (4-6)% of damage as Extra Lightning damage per 50 Runic Ward Cost",
+"PhysicalMin": 44,
+"PhysicalMax": 73,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13,
+"recipe_unique": "Olrovasara"
+},
+"FourOneHandMace13VerisiumUnique3": {
+"implicit": "+(1.5-2) metres to Melee Strike Range",
+"PhysicalMin": 44,
+"PhysicalMax": 73,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13,
+"recipe_unique": "Olrovasara"
+},
+"FourOneHandMace13VerisiumUnique4": {
+"implicit": "(40-60)% increased Lightning Damage",
+"LightningMin": 85,
+"LightningMax": 403,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13,
+"recipe_unique": "Mjolner"
+},
+"FourOneHandMace13VerisiumUnique5": {
+"implicit": "(50-100)% chance for Lightning Skills to Chain an additional time",
+"PhysicalMin": 44,
+"PhysicalMax": 73,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13,
+"recipe_unique": "Mjolner"
+},
+"FourOneHandMace13VerisiumUnique6": {
+"implicit": "",
+"PhysicalMin": 54,
+"PhysicalMax": 91,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 13,
+"recipe_unique": "Mjolner"
+}
+},
+"Runemastered Vampiric Longsword": {
+"FourTwoHandSwordVerisium3a": {
+"implicit": "Leeches (8-12)% of Physical Damage as Life",
+"ColdMin": 91,
+"ColdMax": 152,
+"CritChanceBase": 7.5,
+"AttackRateBase": 1.25,
+"Range": 16,
+"recipe_unique": "Agnar"
+},
+"FourTwoHandSwordVerisium3b": {
+"implicit": "Leeches (8-12)% of Physical Damage as Life\\nCold Damage also Contributes to Bleeding Magnitude\\nFangs of Agnar inflicts Bleeding",
+"PhysicalMin": 45,
+"PhysicalMax": 75,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16,
+"recipe_unique": "Agnar"
+},
+"FourTwoHandSwordVerisium3c": {
+"implicit": "Leeches (8-12)% of Physical Damage as Life\\nYour Sand Disks deal (25-35)% more Damage against Frozen enemies",
+"PhysicalMin": 55,
+"PhysicalMax": 92,
+"CritChanceBase": 5,
+"AttackRateBase": 1.25,
+"Range": 16,
+"recipe_unique": "Agnar"
+},
+"FourTwoHandSwordVerisium3d": {
+"implicit": "Leeches (8-12)% of Physical Damage as Life",
+"PhysicalMin": 28,
+"PhysicalMax": 47,
+"CritChanceBase": 5,
+"AttackRateBase": 1.45,
+"Range": 16,
+"recipe_unique": "Agnar"
+}
+},
+"Runemastered Warding Quarterstaff": {
+"FourQuarterstaffUnique1VerisiumUnique1": {
+"implicit": "+(30-50) to maximum Runic Ward",
+"PhysicalMin": 47,
+"PhysicalMax": 78,
+"CritChanceBase": 10,
+"AttackRateBase": 1.6,
+"Range": 14,
+"recipe_unique": "Duality"
+},
+"FourQuarterstaffUnique1VerisiumUnique2": {
+"implicit": "+(30-50) to maximum Runic Ward",
+"PhysicalMin": 47,
+"PhysicalMax": 78,
+"CritChanceBase": 15,
+"AttackRateBase": 1.4,
+"Range": 14,
+"recipe_unique": "Duality"
+},
+"FourQuarterstaffUnique1VerisiumUnique3": {
+"implicit": "+(30-50) to maximum Runic Ward",
+"PhysicalMin": 78,
+"PhysicalMax": 129,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 14,
+"recipe_unique": "Duality"
+}
+}
+},
+"variants_source": "(ITEMS23, 17 Dec 2026; PARSE14's note) every row of a weapon base NAME the 1.0 overlay (data/pob-data-1_0/game-27434897/Data/Bases) defines more than once with different numbers, keyed by its BaseItemTypes id (game-27434897; the export walks that table in order, so the n-th block is the n-th id of that name). 'bases' keeps ONE row per name, PoB's kept one (Lua keeps the last block), as PoB scores it: a unique's upgraded copy on such a base is scored on that row whichever row its recipe makes (items10.WEAPON_ROW_COPIES_10 names them).",
+"variants_owners_source": "'recipe_unique': the unique whose Verisium Anvil recipe makes that row (poe2db.tw/us, fetched 17 Dec 2026: each unique's 'Unique Runeforging' rows and each base's page, e.g. /us/Mj%C3%B6lner rows FourOneHandMace13VerisiumUnique4-6, /us/Olrovasara 1-3; 'Agnar' for the Vampiric Longsword rows, from its base page only, UNVERIFIED on the unique's own page). The game files hold no such link (checked: BaseItemTypes, no upgrade table in game-27434897)."
 }
