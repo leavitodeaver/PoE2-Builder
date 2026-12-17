@@ -5068,3 +5068,73 @@ def electrocution_trap_rows(blast_dps: float, explosions: float) -> list[dict]:
                        f"for them (the card shows none): counted as PoB's one blast, {blast_dps:,.1f} DPS (UNVERIFIED that "
                        f"they happen). If each were a full blast on the boss: up to {blast_dps * (1 + n):,.1f} DPS (not "
                        f"counted). Its Electrified Impales aren't read yet (an UNDERCOUNT where the build Impales).")}]
+
+
+# Blade of Night's Ambushing set (GEMR17, row 4; an OVERCOUNT x1.4 on a build with no Stealth): the 1.0 overlay act_dex
+# BladeOfNightPlayer: "Cleave with your dagger ... When Ambushing, dash to your target and Hit all enemies within a wide
+# swathe"; its sets "Normal Strikes", "Ambushing" (40% more Attack Speed) and "Hidden" (poe2db Blade_of_Night, read 16 Dec:
+# the same lines). Real PoB (POE2T31323, its dagger skeleton, no Stealth source) calculated the Ambushing set (33.5 DPS)
+# over Normal Strikes (24.0): every use as an Ambush. An Ambush is an Attack used from Stealth (preview.stealth, poe2db
+# Ambushing), so a share a of the uses Ambush: preview.stealth's own rate (ambush_model's AMBUSH_SHARE on its note; no
+# Stealth source: 0). Each kind of use scored from its set (setRates: damage a use = TotalDPS / Speed, time a use =
+# 1 / Speed): DPS = ((1 - a) D_n + a D_a) / ((1 - a) / S_n + a / S_a), against the scored set's, as DPS MORE (the
+# stance-variant way). With a = 0 and the Ambushing set scored, held 10% under Normal Strikes so the search keeps it
+# (FIRESTORM_BOLTS_MARGIN). Its other readers: preview.stealth's Darkness / Shade more on the Ambushing uses (applies on
+# top, a separate effect, no double count: it reads no set). Shadow Assault's Ambush (skips to the Final Strike, "Hidden"
+# set) scored the same as its Strikes on POE2T31323 (15.0 / 15.0): nothing to cut, not modelled (its Shade from the
+# Final Strike is preview.skills' row).
+AMBUSH_SETS = {"Blade of Night": ("Normal Strikes", "Ambushing")}
+AMBUSH_SET_ENTRY = "model-gemr17-ambush-sets"
+
+
+def ambush_set_model(name: str, scored: str | None, sets: list[dict], share: float) -> tuple[float, dict, str]:
+    """(DPS factor on the scored set, set shares, how) for AMBUSH_SETS' skill: a share of its uses Ambushing."""
+    from builder.search import models
+    plain_label, amb_label = AMBUSH_SETS[name]
+    by = {x.get("label"): x for x in sets}
+    plain, amb, now = by.get(plain_label) or {}, by.get(amb_label) or {}, by.get(scored) or {}
+    sn, sa = number(plain.get("Speed")), number(amb.get("Speed"))
+    dn = number(plain.get("TotalDPS")) / sn if sn > 0 else 0.0
+    da = number(amb.get("TotalDPS")) / sa if sa > 0 else 0.0
+    dps_now = number(now.get("TotalDPS"))
+    a = max(0.0, min(1.0, number(share)))
+    if dps_now <= 0 or sn <= 0 or (a > 0 and sa <= 0):
+        return 1.0, {}, ""
+    time = (1 - a) / sn + (a / sa if a > 0 else 0.0)
+    mix = ((1 - a) * dn + a * da) / time
+    factor = mix / dps_now
+    if scored == amb_label and a <= 0:
+        factor *= models.FIRESTORM_BOLTS_MARGIN
+    how = (f"{a:.0%} of uses Ambush ({amb_label}: {da:,.1f} a use at {sa:.2f}/s), the rest {plain_label} ({dn:,.1f} a "
+           f"use at {sn:.2f}/s): {mix:,.1f} DPS against the {scored} set's {dps_now:,.1f}")
+    return factor, {plain_label: 1 - a, amb_label: a}, how
+
+
+def ambush_set_for(build, main, ambush_notes: list[dict], forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook (after preview.stealth.ambush_model): AMBUSH_SETS' main at the build's Ambush share."""
+    from builder.preview import stealth
+    from builder.search import models
+    if main is None or main.name not in AMBUSH_SETS or AMBUSH_SET_ENTRY in forbidden or main.group is None:
+        return [], []
+    if main.stat_set not in AMBUSH_SETS[main.name]:
+        return [], []
+    share = max((number(n.get(stealth.AMBUSH_SHARE)) for n in ambush_notes or [] if n.get("label") == stealth.LABEL),
+                default=0.0)
+    group = next((g for g in build.groups() if g["index"] == main.group), None)
+    if group is None:
+        return [], []
+    sets = build.call("setRates", index=main.group, active=group.get("mainActiveSkill") or 1,
+                      without=models.clean_rows(AMBUSH_SET_ENTRY))["sets"] or []
+    factor, mix, how = ambush_set_model(main.name, main.stat_set, sets, share)
+    if not how:
+        return [], []
+    mods = ([models.raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=AMBUSH_SET_ENTRY)]
+            if abs(factor - 1) > 1e-9 else [])
+    return mods, [{
+        "label": f"{main.name}: its Ambushing set only on uses from Stealth*", "value": f"x{factor:.3f}",
+        "confidence": "MEDIUM", "entry": AMBUSH_SET_ENTRY, "set_shares": mix,
+        "basis": (f"PoB scores one set on every use. The game: an Ambush is an Attack used from Stealth; {how}"
+                  + ("; with no Stealth source the Ambushing set is held 10% under so the search keeps Normal Strikes"
+                     if main.stat_set == AMBUSH_SETS[main.name][1] and share <= 0 else "")),
+        "play": (f"Enter Stealth (Shroud, Duplicity) and open with {main.name} to Ambush: the dash and wide swathe; "
+                 f"without Stealth every use is a Normal Strike")}]
