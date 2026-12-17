@@ -19873,27 +19873,32 @@ def herald_of_chayula_gem_model(level: int, hits: float, other: list[tuple[str, 
     if not rules10.on() or node_held or HERALD_CHAYULA_GEM_ENTRY in forbidden or main_name == HERALD_OF_CHAYULA:
         return 0.0, []
     label = "Herald of Chayula (gem): Dreamer's Wrath explosions on the boss's Decay*"
-    if herald_main:
-        hits = 0.0
-    own = decay_from_hits(HERALD_OF_CHAYULA, hits, level)
-    if hits <= 0 and herald_main:
+    # (AUDIT97 A67-338) a Herald main's hits inflict none of the gem's Decay (..._on_hit_with_non_herald_attacks);
+    # (PBEXPORT9, AUDIT98 404u's NIT, an UNDERCOUNT) they still land, so the build's OTHER Decay is still exploded
+    own = 0.0 if herald_main else decay_from_hits(HERALD_OF_CHAYULA, hits, level)
+    others = [s for s in other if s[0] != HERALD_OF_CHAYULA and number(s[1]) * number(s[2]) > 0]
+    if herald_main and (hits <= 0 or not others):
         return 0.0, [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": HERALD_CHAYULA_GEM_ENTRY,
                       "basis": (f"{main_name} is a Herald: only non-Herald Attack hits inflict the gem's Decay (its "
-                                "stat ..._on_hit_with_non_herald_attacks), so no explosion: 0 (AUDIT97 A67-338)"),
+                                "stat ..._on_hit_with_non_herald_attacks), and the build has no other Decay on the "
+                                "boss to explode: 0 (AUDIT97 A67-338)"),
                       "play": ""}]
     if hits <= 0:
         return 0.0, [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
                       "basis": (f"{main_name or 'the main skill'} lands no non-Herald Attack hits on the boss: no "
                                 "explosion consumes the build's Decay (AUDIT75 A67-120's rule, as the Acolyte node's): 0"),
                       "play": ""}]
-    sources = [(HERALD_OF_CHAYULA, own, 1.0)] + [s for s in other if s[0] != HERALD_OF_CHAYULA]
+    sources = [(HERALD_OF_CHAYULA, own, 1.0)] + others
     fed = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _n, r, u in sources)
     dps = fed * HERALD_CHAYULA_PER_DECAY * (1 - number(chaos_resist) / 100)
     parts = ", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources if r * u > 0) or "none"
     return dps, [{
         "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": HERALD_CHAYULA_GEM_ENTRY,
-        "basis": (f"the gem at level {level}: {decay_from_hits(HERALD_OF_CHAYULA, 1.0, level):g} Decay a non-Herald "
-                  f"Attack hit x {main_name}'s {hits:.2f} hits a second on the boss; the build's Decay: {parts}; "
+        "basis": ((f"{main_name} is a Herald: none of the gem's Decay from its hits (AUDIT97 A67-338); "
+                   if herald_main else
+                   f"the gem at level {level}: {decay_from_hits(HERALD_OF_CHAYULA, 1.0, level):g} Decay a non-Herald "
+                   f"Attack hit x {main_name}'s {hits:.2f} hits a second on the boss; ") +
+                  f"the build's Decay: {parts}; "
                   f"{fed:,.1f} a second, each consumed once by an explosion (Dreamer's Wrath, 0.5 s presses, their "
                   f"time not charged) at {HERALD_CHAYULA_PER_DECAY:g} Chaos per Decay (not based on the weapon) "
                   f"through the boss's {number(chaos_resist):g}% Chaos resistance. Not counted: the build's other "
@@ -19947,7 +19952,9 @@ def soulbreaker_model(share: float, es: float, pool: float, chaos_resist: float,
 
 # (PBEXPORT8, the manager 16 Dec 05:26 (c); an UNDERCOUNT) the Conqueror mod ConquerorsGrantsTriggerBoneShrapnelOnPin1
 # (Mods, domain 30, wands and staves: "[Trigger] Bone Shrapnel when [Pinned|Pinning] an enemy", stat
-# display_trigger_bone_shrapnel_on_pin; the only Mods row carrying it, checked: Mods.json by stat). Its skill
+# display_trigger_bone_shrapnel_on_pin; the only Mods row carrying it (checked: Mods.json by stat, 27404403; RESEARCH115
+# A19 reached the same one row through ModGrantedSkills 154; poe2db's modifier lists not searched: a second source for
+# "only" is UNVERIFIED, AUDIT98 404t; nothing is zeroed on it, a second carrier would just be uncounted)). Its skill
 # TriggeredBoneShrapnelOnPinPlayer (ActiveSkills triggered_bone_shrapnel_on_pin "Bone Shrapnel Explosion": "Deal
 # Physical Spell Area Damage when you Pin an enemy"; GrantedEffectStatSets 1077: radius 22, 100% more damage vs Unique
 # enemies, triggered_on_pin, cannot_pin; spell base Physical by level, 8-12 at 1, 376-563 at 20; no cooldown in its
