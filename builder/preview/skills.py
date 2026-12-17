@@ -99,10 +99,9 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
     them and count the real dashes / backstabs / explosions) run only for the main skill. Every enabled group holding a
     parent (the gem enabled) and its helper gets the helper's entry at 0; `done` holds the entries the main's notes
     already set. A side group's real dashes / backstabs / explosions are not counted (an UNDERCOUNT, named in the note).
-    Grasp of Darkness: as skill_model, left as it is where Duplicity or Null Trap also makes it. Seething Metal's swords
+    Grasp of Darkness: any of GRASP_MAKERS in the group (POE2T31237: one entry per maker, each at its own rate with no
+    Immobilise; the explosion needs a kill, Immobilise or Consume, counted by the makers' notes). Seething Metal's swords
     are not here: preview.buried.seething_model reads its group wherever it sits."""
-    from builder.preview import duplicity as dup
-
     out: list[dict] = []
     seen = set(done)
     for group in build.call("groups")["groups"]:
@@ -111,9 +110,9 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
         gems = {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)}
         skills = {s.get("name") for s in group.get("skills") or []}
         for helper, parent in HELPER_SKILLS.items():
+            if helper == GRASP:
+                parent = next((m for m in GRASP_MAKERS if m in gems), parent)
             if helper == SEETHING_HELPER or helper in seen or parent not in gems or helper not in skills:
-                continue
-            if helper == GRASP and any(dup._group(build, o) is not None for o in GRASP_MAKERS if o != parent):
                 continue
             seen.add(helper)
             out.append({"label": f"{helper}: {parent}'s hidden helper, not your attack{ASTERISK}", "value": "x0",
@@ -121,7 +120,11 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
                         "basis": (f"PoB scores {parent}'s hidden {helper} in Full DPS at its own rate as if you used "
                                   f"it; it only happens through {parent} (its 1.0 description), so its entry is 0. "
                                   f"In a side group its real {helper} hits are not counted (an UNDERCOUNT: the "
-                                  f"{parent} model runs for the main skill){ASTERISK}"),
+                                  f"{parent} model runs for the main skill)"
+                                  + (". Its explosion needs a kill, an Immobilise or a Consume (1.0 text), counted by "
+                                     "Blade of Night's, Duplicity's and Shadow Extraction's notes; Null Trap's own "
+                                     "Engulf explosions are no model's (an UNDERCOUNT where the build Immobilises)"
+                                     if helper == GRASP else "") + ASTERISK),
                         "play": f"Make {parent} the main skill to have its {helper} counted{ASTERISK}"})
     return out
 
@@ -156,15 +159,18 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         each = hit * ENGULF_PCT / BLADE_OF_NIGHT_PCT
         dps = rate * each
         added += dps
-        from builder.preview import duplicity as dup
-
         # (MECHR15; real PoB POE2T31233: PoB's hidden Grasp of Darkness, the Engulf's explosion, 26.9 of a Blade of Night
         # skeleton's 213.6 Full DPS at its own rate with NO Immobilise; this note counts the explosions from the build's
-        # Immobilises) PoB's entry goes to 0 where Blade of Night is its only maker; with Duplicity or Null Trap also in
-        # the build (both grant it: EngulfedInDarknessPlayer) the entry is left as it is (one name for all makers).
-        alone = all(dup._group(build, other) is None for other in GRASP_MAKERS if other != "Blade of Night")
+        # Immobilises) PoB's entry goes to 0. (MECHR15, the manager 17 Dec 03:23: with Duplicity / Null Trap too) POE2T31237
+        # (Blade of Night main + Duplicity and Null Trap side groups): PoB scores one Grasp of Darkness entry per maker,
+        # 26.9 each at its own rate; the side copies' press cut left the main group's copy (26.9 of 215.1, +14%) beside
+        # this note. The explosion needs a kill, an Immobilise or a Consume (checked: 1.0 ActiveSkills
+        # engulfed_in_darkness 27434897, "explode if they are killed or Immobilised, or if the Debuff is Consumed";
+        # poe2db Engulf_in_Darkness, duplicity.py's header), which this note, Duplicity's note and Shadow Extraction's
+        # Consume note count, so the entry is 0 whichever makers are present. Null Trap's own Engulf explosions are no
+        # model's: an UNDERCOUNT where the build Immobilises, named in helper_side_notes' note.
         notes.append({"label": f"Blade of Night's Engulf in Darkness explosions{ASTERISK}", "value": f"{dps:,.0f} DPS",
-                      **({"full_dps": {GRASP: 0.0}} if alone else {}),
+                      "full_dps": {GRASP: 0.0},
                       "confidence": "LOW",
                       "basis": (f"every hit Engulfs the boss (6 s), which explodes when Immobilised: the build's own "
                                 f"Immobilises, {rate:.3f}/s ({how or 'none'}), each {ENGULF_PCT:g}% against Blade of "

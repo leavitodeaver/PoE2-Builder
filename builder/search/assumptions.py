@@ -25333,6 +25333,11 @@ class Assumptions:
             tally[name] = tally.get(name, 0.0) + max(number(value), 0.0)
         entries = self.build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         for name in cuts:
+            if self.build.objective.entry_scales.get(name) == 0.0:
+                # (MECHR15, POE2T31238) a model already took the whole name off (a hidden helper's entry: preview.skills'
+                # full_dps notes); a cut only takes more off, and rebuilding from the tally gave it back (x1/3 of
+                # Grasp of Darkness's three copies with Duplicity and Null Trap pressed out)
+                continue
             self.build.objective.entry_scales[name] = models.entry_cut_scale(entries, name, tally[name])
 
     def fight_metres(self) -> tuple[float, str]:

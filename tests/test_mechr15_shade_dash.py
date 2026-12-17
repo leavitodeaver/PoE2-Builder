@@ -70,7 +70,7 @@ def test_seething_swords_replace_pobs_entry(monkeypatch):
     assert added == 0.0 and notes[0]["full_dps"] == {"Floating Sword Projectile": 0.0}
 
 
-def test_grasp_entry_zeroed_only_when_blade_of_night_is_its_only_maker(monkeypatch):
+def test_grasp_entry_zeroed_whichever_makers(monkeypatch):
     from builder.search import models
 
     monkeypatch.setattr(models, "immobilise_rate", lambda stats, kinds: (0.0, ""))
@@ -82,4 +82,4 @@ def test_grasp_entry_zeroed_only_when_blade_of_night_is_its_only_maker(monkeypat
     monkeypatch.setattr("builder.preview.duplicity._group", lambda build, name: {"index": 3} if name == "Duplicity" else None)
     _, notes, _ = preview_skills.skill_model(_Build(), main, {"AverageHit": 100.0, "Speed": 2.0})
     note = next(n for n in notes if n["label"].startswith("Blade of Night's Engulf"))
-    assert "full_dps" not in note
+    assert note["full_dps"] == {"Grasp of Darkness": 0.0}  # (POE2T31237: one entry per maker, none Immobilise-gated)
