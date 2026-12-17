@@ -25,6 +25,8 @@ class _Build:
         self.asked.append(what)
         if what == "useRates":
             return {"rates": [{"duration": 8.0, "useRate": 0.125}]}
+        if what == "activeSkills":  # (gem-10 GEMR3 growing_storm_stats asks it; TRAIN185: no Growing Storm here)
+            return {"skills": []}
         return {"sets": [{"AreaOfEffectRadius": 25}]}
 
 
