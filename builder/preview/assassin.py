@@ -303,7 +303,11 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
                       "basis": (f"{worn} of 2 coins worn: the search picks each coin's modifier from the 1.0 coin "
                                 "modifiers (Mods Domain 40) and scores it in PoB, with no budget cap only (a coin's "
                                 "price is unknown); each coin's row in the play guide names its odds. Soul Contracts "
-                                "(the node's other unlock): not modelled, a GAP, not a zero" + ASTERISK)})
+                                "(the node's other unlock): no effect of their own found: most likely the name of the "
+                                "coin system itself (skycoach's 1.0 guide: 'identify and equip up to two Coins through "
+                                "the Soul Contracts system'); the 1.0 tables, PoB's overlay and poe2db hold nothing "
+                                "else under the name (ITEMS25, 17 Dec). UNVERIFIED in game: a GAP, not a zero"
+                                + ASTERISK)})
     if FIRST_BLOOD in have:
         use = bloodstalker_use(build)
         if use is None:
