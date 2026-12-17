@@ -2618,3 +2618,56 @@ def coagulation_scale(texts, inc: float) -> tuple[float, str]:
     f = max(1.0 + number(inc) / 100.0, 0.0)
     return f, (f"Coagulation: your {number(inc):+g}% Magnitude of Bleeding applies to it (x{f:.2f}; PoB leaves it out, "
                "MEDIUM)")
+
+
+# --- "N% chance to Crush on Hit" (MECHR22; scratch/mechr18/unread_stats.tsv rank 106, chance_to_crush_on_hit_%; an
+# UNDERCOUNT on Physical hits) ---------------------------------------------------------------------------------------
+# Carriers (game 27434897, scratch/mechr21/uses.py "crush"): the Essence suffix CrushOnHitChanceEssence1 (15-25%) and
+# Anchor Drop's own set (100%, its own hits only: a row, not read here); poe2db not consulted (a full carrier list is
+# UNVERIFIED; the model reads the TEXT, so any carrier counts). KeywordPopups Crushed: "lowers Physical Damage
+# Reduction by 15%. This can result in Physical Damage Reduction being negative ... It lasts for 4 seconds by default".
+# PoB parses no such line (ModParser holds only "crushes enemies on hit", "nearby enemies are crushed", the Mace line and
+# the Rage line; POE2T31858: the line moved nothing on Viper Strike) and nothing of ours read it (checked: "chance to
+# Crush", "Crush on Hit", the stat id on mech-r1 / gem-10 / parse-3 / fixup-2 / items-17 / roles-1 builder / engine /
+# ledger: only conditions.OTHER_CRUSH's always-on lines and Styrn's Ferocity).
+# Model: the boss is Crushed 1 - e^(-4 s x chance x hits a second) of the fight (each hit's Crush 4 s, hits random in
+# time: Styrn's R30-1 reading, MEDIUM), hits = the main's landing hits (PoB's Speed x HitChance at the main's share) +
+# the other pressed groups' (build.side_rows); handed to PoB as EnemyPhysicalDamageReduction BASE -15 x that share
+# (PoB adds it to the boss's own: CalcOffence, the same field Styrn's model uses). With Styrn's Ferocity on a side group
+# (PoB Crushes all fight, Styrn's hands back +15 x (1 - a)) the two join as independent: -15 x b x (1 - a); an always-on
+# Crush (Styrn's on the main group, conditions.OTHER_CRUSH lines): nothing to add. No hits: 0, said.
+CRUSH_CHANCE = re.compile(r"^(\d+(?:\.\d+)?)% chance to Crush on Hit$", re.I)
+CRUSH_SECONDS = 4.0  # (KeywordPopups Crushed: "4 seconds by default")
+CRUSH_ENTRY = "model-mechr22-crush-chance"
+
+
+def crush_chance(texts) -> float:
+    """The build's summed "N% chance to Crush on Hit" (capped at 100%), 0 without one."""
+    return min(sum(float(m.group(1)) for t in texts or () if (m := CRUSH_CHANCE.match(str(t).strip()))), 100.0)
+
+
+def crush_chance_model(texts, hits: float, hits_how: str, other_up: float = 0.0,
+                       always: str = "") -> tuple[float, list[dict]]:
+    """(EnemyPhysicalDamageReduction BASE to hand PoB (<= 0), notes) for the build's chance to Crush on Hit (above):
+    `hits` landing hits a second on the boss, `other_up` the share another partial Crush (Styrn's on a side group) holds,
+    `always` the reason the boss is already Crushed all fight ("" if not)."""
+    from builder.search import conditions as conditions_mod
+    chance = crush_chance(texts)
+    if chance <= 0 or not rules10.on():
+        return 0.0, []
+    label = "Chance to Crush on Hit: the boss Crushed*"
+    if always:
+        return 0.0, [{"label": label, "value": "100% already", "confidence": "MEDIUM", "entry": CRUSH_ENTRY,
+                      "basis": f"{chance:g}% chance to Crush on Hit adds nothing: {always}"}]
+    h = max(number(hits), 0.0)
+    up = 1.0 - math.exp(-CRUSH_SECONDS * chance / 100.0 * h) if h > 0 else 0.0
+    a = min(max(number(other_up), 0.0), 1.0)
+    pdr = -conditions_mod.CRUSH_PDR * up * (1.0 - a)
+    return pdr, [{
+        "label": label, "value": f"{up:.0%}", "confidence": "MEDIUM", "entry": CRUSH_ENTRY,
+        "basis": (f"{chance:g}% of {h:.2f} hits a second ({hits_how}) Crush the boss for {CRUSH_SECONDS:g} s (KeywordPopups "
+                  f"Crushed): Crushed {up:.0%} of the fight (hits random in time, MEDIUM), -{conditions_mod.CRUSH_PDR:g}% "
+                  f"Physical Damage Reduction while Crushed: {pdr:+.1f}% on average"
+                  + (f" (beside Styrn's Ferocity's {a:.0%}, joined as independent)" if a > 0 else "")
+                  + ("" if h > 0 else ": no hits, nothing Crushed") + ". PoB parses no such line"),
+        "play": (f"Hit the boss often: Crushed {up:.0%} as built (without the line: 0); Physical hits take more")}]

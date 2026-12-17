@@ -11349,6 +11349,25 @@ class Assumptions:
             if crush_how:
                 hand_notes = hand_notes + [{"label": "Styrn's Ferocity: the boss Crushed*", "value": f"{crushed:.0%}",
                                             "basis": crush_how, "confidence": "MEDIUM"}]
+        if mechr1.crush_chance(texts) > 0 and rules10.on():
+            # (MECHR22: "N% chance to Crush on Hit", PoB parses none: the boss Crushed at the build's own hits)
+            mr22cr_always = ""
+            if styrn and crushed >= 1.0:
+                mr22cr_always = "Styrn's Ferocity on the main skill keeps it Crushed"
+            elif mr22cr_other := next((t for t in texts if conditions_mod.OTHER_CRUSH.search(t)), None):
+                mr22cr_always = f"\"{mr22cr_other}\" Crushes it all fight (PoB)"
+            mr22cr_own = models.at_main_share(build.call("stats", fields=["Speed", "HitChance", "LedgerNoHit"]))
+            mr22cr_main = models.hits_per_second(mr22cr_own) if main is not None else 0.0
+            mr22cr_side = sum(number(r.get("hits")) for r in getattr(build, "side_rows", None) or []
+                              if number(r.get("hits")) > 0)
+            mr22cr_pdr, mr22cr_notes = mechr1.crush_chance_model(
+                texts, mr22cr_main + mr22cr_side,
+                f"the main skill {mr22cr_main:.2f}" + (f" + the other pressed skills {mr22cr_side:.2f}" if mr22cr_side
+                                                       else ""),
+                crushed if styrn else 0.0, mr22cr_always)
+            if mr22cr_pdr < 0:
+                hand_mods = hand_mods + [models.raw_mod("EnemyPhysicalDamageReduction", "BASE", mr22cr_pdr)]
+            hand_notes = hand_notes + mr22cr_notes
         presses: dict[str, tuple[float, str]] = {}  # (item-granted skills the build presses: models.ITEM_PRESSES)
         presses.update(navira_presses)  # (COV80: Navira's Well / Oasis pressed on cooldown, models.navira_model)
         # (MECHR9; POE2T30175, an UNDERCOUNT: models.MARK_PRESSES_KEY's note) a side Mark's Mana at the uses mark_model
