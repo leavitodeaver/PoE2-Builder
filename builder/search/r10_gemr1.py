@@ -6022,8 +6022,13 @@ def rending_dash_for(build, main, texts: list[str]) -> tuple[list[dict], list[di
         uses, how = models.number(models.at_main_share(stats).get("Speed")), "the main skill's own uses"
     else:
         rates = build.call("useRates", indices=[group["index"]])["rates"]
-        rate = next((r for r in rates if r.get("name") == RENDING_DASH), rates[0] if rates else {})
-        uses, how, _low = conditions.skill_use_rate(rate, models.press_choices(build))
+        # (POE2T31368: where PoB doesn't resolve the skill its group's row is another skill's, Punch: never read that)
+        rate = next((r for r in rates if r.get("name") == RENDING_DASH), None)
+        if rate is None:
+            uses, how = 0.0, ("PoB gives Rending Dash no use row in this build (its weapon / its requirements: "
+                              f"{', '.join(str(r.get('name')) for r in rates) or 'none'} instead), so no dash: 0")
+        else:
+            uses, how, _low = conditions.skill_use_rate(rate, models.press_choices(build))
     raw = build.call("activeSkills", levelStats=[RENDING_DASH])
     level = next((s.get("levelStats") or {} for s in raw.get("skills") or [] if s.get("name") == RENDING_DASH
                   and RENDING_PCT_STAT in (s.get("levelStats") or {})), {})

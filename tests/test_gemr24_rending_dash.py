@@ -82,3 +82,18 @@ def test_as_the_main_it_reads_other_skills_bleed_only():
     assert mods == [] and notes[0]["value"] == "0 DPS"
     mods, notes = r10_gemr1.rending_dash_for(FakeBuild(best=200.0), main, [])
     assert notes[0]["value"] == "750 DPS"
+
+
+def test_another_skills_row_is_never_read_as_the_dash():
+    main = SimpleNamespace(name="Main Strike")
+    build = FakeBuild()
+    real = build.call
+
+    def call(what, **kw):
+        if what == "useRates":  # (POE2T31368: PoB resolved the group as Punch)
+            return {"rates": [{"name": "Punch", "speed": 0.97}]}
+        return real(what, **kw)
+
+    build.call = call
+    mods, notes = r10_gemr1.rending_dash_for(build, main, [])
+    assert mods == [] and "no use row" in notes[0]["basis"] and "Punch" in notes[0]["basis"]
