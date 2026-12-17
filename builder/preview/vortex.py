@@ -116,6 +116,7 @@ def impale_inflow_rows(build: Any) -> list[tuple[str, float, float]]:
         return []
     choices = models.press_choices(build)
     out: list[tuple[str, float, float]] = []
+    from builder.preview import knives
     from builder.search import r10_gemr1  # (GEMR25: PoB's Default Attack copy of a pressed skill counts once, its note)
     rates = build.call("useRates", indices=[g["index"] for g in groups])["rates"]
     unpaid = r10_gemr1.unpaid_press_copies(rates, choices, groups)
@@ -129,6 +130,7 @@ def impale_inflow_rows(build: Any) -> list[tuple[str, float, float]]:
         speed = models.number(rate.get("speed"))
         hits = uses * (o["hits"] / speed if speed > 0 and o["hits"] > 0
                        else min(models.number(rate.get("HitChance")) or 100.0, 100.0) / 100)
+        hits *= knives.side_knives(build, rate)[0]  # (GEMR25: a side knife skill's knives a throw, not PoB's one)
         if hits * o["inflict"] > 0:
             out.append((str(rate.get("name") or ""), uses, hits * o["inflict"]))
     return out

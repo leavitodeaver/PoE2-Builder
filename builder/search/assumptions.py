@@ -8227,6 +8227,8 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
         uses = gemr19_over.get(rate.get("skillId"), uses)  # (GEMR19)
+        from builder.preview import knives as gemr25_knives  # (GEMR25: a side knife skill's knives a throw, each a hit;
+        uses *= gemr25_knives.side_knives(build, rate)[0]  # its uses scaled so impale_others counts every knife's hit)
         others.append((str(rate.get("name") or "another skill"), uses, rate))
     if wanted:  # (R10 MECH149, GEM74's hook: GEM70's Crystalline Shards sources, each Ice Crystal explosion an Impaling
         # hit, the breakers at their own rates (Assumptions.crystal_breakers); PoB reads neither of its stats, so no row
