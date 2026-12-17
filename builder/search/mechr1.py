@@ -1466,7 +1466,8 @@ def greentusk_engage(build, main_name: str | None, texts) -> tuple[dict, str]:
 
 
 def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float, more: float):
-    """(gain, box, lost, how) of parry_plan's "Engage (Greentusk)" option (see above), or None without the source."""
+    """(gain, box, lost, how, Parried applications a second) of parry_plan's "Engage (Greentusk)" option (see above),
+    or None without the source (MECHR27: the applications, for a Parried consumer beside the main skill)."""
     import math
 
     lasting, use = float(lasts.get(GREENTUSK_ENGAGE_KEY) or 0.0), float(lasts.get(GREENTUSK_ENGAGE_USE) or 0.0)
@@ -1478,20 +1479,21 @@ def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float
     if lasts.get(GREENTUSK_ENGAGE_MAIN):
         if use >= lasting:
             return 1.0, 0.0, 0.0, (f"Engage (Greentusk in the off hand): its uses come every {use:.2f} s, after the "
-                                   f"{lasting:g} s Parried ends, so none finds the boss Parried" + tail)
+                                   f"{lasting:g} s Parried ends, so none finds the boss Parried" + tail), 1.0 / use
         m = max(1, math.ceil(PARRIED_IMMUNE_S / use - 1e-9))
         eaten = min(per, max(1.0, math.floor(lasting / use)))
         box = eaten / (eaten + m)
         return 1 + more * box, box, 0.0, (
             f"Engage (Greentusk in the off hand) applies Parried on a use that finds the boss without it and consumes it "
             f"on the next ({eaten:g} use(s) a Parried), then the boss is immune {PARRIED_IMMUNE_S:g} s (KW Consume): "
-            f"{m} use(s) of {use:.2f} s pass before it applies again, so {box:.0%} of its uses hit a Parried boss" + tail)
+            f"{m} use(s) of {use:.2f} s pass before it applies again, so {box:.0%} of its uses hit a Parried boss" + tail
+        ), 1.0 / ((eaten + m) * use)
     if not consumes:
         period = lasting + use / 2  # (pressed again as the Parried from its mid-use hit runs out)
         lost = use / period
         return (1 + more) * (1 - lost), 1.0, lost, (
             f"Engage pressed (Greentusk in the off hand) each time its {lasting:g} s Parried runs out: the main skill "
-            f"attacks a Parried boss all the time, each {use:.2f} s press takes {lost:.0%} of its time" + tail)
+            f"attacks a Parried boss all the time, each {use:.2f} s press takes {lost:.0%} of its time" + tail), 1.0 / period
     if hps <= 0:
         return None
     period = use + 1 / hps + PARRIED_IMMUNE_S  # (the press, the main's next hit consumes it, the 1 s immunity)
@@ -1500,7 +1502,7 @@ def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float
     return (1 + more * box) * (1 - lost), box, lost, (
         f"Engage pressed (Greentusk in the off hand): its Parried is consumed by the main skill's next hit ({per:.2f} "
         f"hit(s) a Parried), then {PARRIED_IMMUNE_S:g} s of immunity (KW Consume) before the next press: {box:.0%} of "
-        f"the main skill's hits on a Parried boss, each {use:.2f} s press {lost:.0%} of its time" + tail)
+        f"the main skill's hits on a Parried boss, each {use:.2f} s press {lost:.0%} of its time" + tail), 1.0 / period
 
 
 # --- Void Illusion's Shade: its own seconds (MECHR4, the manager's row 2 from GEMR4; an UNDERCOUNT before) -------------

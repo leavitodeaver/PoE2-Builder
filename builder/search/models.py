@@ -32943,6 +32943,16 @@ class ParryPlan:
     # (MECHD34) the share of the fight under Refutation's buff when the plan casts it ("While this Buff is active, you
     # cannot be Light Stunned": ActiveSkills refutation, game 26650308): recovery.light_stun_lost reads no Light Stun there
     guarded: float = 0.0
+    # (MECHR27, the manager's row 4) Parried APPLICATIONS a second on the boss, for a Parried consumer beside the main
+    # skill (mechr1.side_parried_consumes): a Parry's (= parries), each blocked boss hit in Refutation's buff, each
+    # Greentusk Engage use that applies it. 0: read as `parries` (parried_applied). `parries` stays the Parry events only
+    # (the retaliation sweep, the on-Parry readers: Refutation isn't a Parry, R30-8)
+    applied: float = 0.0
+
+
+def parried_applied(plan) -> float:
+    """(MECHR27) Parried applications a second of a parry plan: its `applied`, else its parries."""
+    return max(number(getattr(plan, "applied", 0.0)) or number(getattr(plan, "parries", 0.0)), 0.0)
 
 
 # "Parried enemies take more Spell Damage instead of more Attack Damage" (MECH86; the catalog's parry-blind entry, an
@@ -33047,8 +33057,11 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
                          / (hps * period))
             cast = ref.cast_time or 0.65
             lost = min((cast + (PLAYER_HEAVY_STUN_SECONDS if stun_at else 0.0)) / period, 1.0)
+            # (MECHR27) its Parried applications: the first blocked hit and one each boss hit after it in the buff (the
+            # same count as the consuming main skill's above, at the boss's pace; a stunning block's runs out in the stun)
+            applied = max((max(buff_up - wait, 0.0) / every if every > 0 else 0.0) + (0 if stun_at else 1), 0.0) / period
             options.append(((1 + more * up) * (1 - lost), ParryPlan(
-                up, lost, guarded=min(1.0, buff_up / period), how=f"Refutation cast on its cooldown ({cooldown:.2f} s, not recovering during its {REFUTATION_BUFF:g} s "
+                up, lost, applied=applied, guarded=min(1.0, buff_up / period), how=f"Refutation cast on its cooldown ({cooldown:.2f} s, not recovering during its {REFUTATION_BUFF:g} s "
                           f"buff): the boss Parried from its first blocked hit ({wait:.2f} s in, one every {every:g} s) until "
                           f"{lasting:g} s after the buff, {up:.0%} of the fight; the {cast:.2f} s cast takes {lost:.0%} of "
                           "the main skill's time (Runic Ward assumed back by each cast, LOW; duration modifiers not read)"
@@ -33056,20 +33069,21 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
                              f", so the boss is Parried {up:.0%} of the fight and the stun's {PLAYER_HEAVY_STUN_SECONDS:g} s "
                              "are lost too") if refute[1] else ""))))
     if engage_src and (got := gt_mechr1.greentusk_engage_option(lasts, hps, consumes, keep, more)) is not None:
-        options.append((got[0], ParryPlan(got[1], got[2], got[3])))  # (MECHR4: Greentusk's off-hand Engage)
+        options.append((got[0], ParryPlan(got[1], got[2], got[3], applied=got[4] if len(got) > 4 else 0.0)))  # (MECHR4)
     if not options:
         return ParryPlan(0.0, 0.0, "Engage (Greentusk in the off hand): the main skill has no hits read, not used")
     gain, best = max(options, key=lambda o: o[0])
     if gain <= 1.0:
-        live = [o for o in options if o[1].box > 0 or o[1].parries > 0]
+        live = [o for o in options if o[1].box > 0 or o[1].parries > 0 or o[1].applied > 0]
         if stats.get(PARRY_PLAY) and live:  # (MECHR26: the search's "parry anyway" play, PARRY_PLAY's note)
             gain, best = max(live, key=lambda o: o[0])
             return ParryPlan(best.box, best.lost, best.how + eaten + f" (PARRY ANYWAY, the search's play choice: x{gain:.2f} "
                              "the main skill's Attack damage alone, so it parries for what its Parried feeds beside it, "
-                             "a side consumer's charges; the time and stuns charged as above)", best.parries, best.guarded)
+                             "a side consumer's charges; the time and stuns charged as above)", best.parries, best.guarded,
+                             best.applied)
         return ParryPlan(0.0, 0.0, "; ".join(p.how for _, p in options) + f": x{gain:.2f} at best, not worth the time: not used")
     return ParryPlan(best.box, best.lost, best.how + eaten + f" (x{gain:.2f} the main skill's Attack damage, 50% more taken"
-                     + (" and its own extra part" if payoff > 0 else "") + ")", best.parries, best.guarded)
+                     + (" and its own extra part" if payoff > 0 else "") + ")", best.parries, best.guarded, best.applied)
 
 
 def parries_made(skills: list[Skill], stats: dict | None = None) -> bool:

@@ -13431,14 +13431,15 @@ class Assumptions:
                     spc_text = ((getattr(build, "ctx", None) and build.ctx.all_gems.get(spc_key)) or {}).get("description") or ""
                     spc_side.append((f"{spc_name} (group {spc_i}{', Frenzied Riposte' if spc_key == FRENZIED_RIPOSTE else ''})",
                                      spc_text, spc_hits))
-                spc_gains, spc_rows_how = mechr1.side_parried_consumes(spc_plan.parries, spc_eaten, spc_side)
+                spc_applied = models.parried_applied(spc_plan)  # (MECHR27: Refutation's / Greentusk's too)
+                spc_gains, spc_rows_how = mechr1.side_parried_consumes(spc_applied, spc_eaten, spc_side)
                 for spc_text, spc_gain in spc_gains.items():
                     spc_prev = consume_gains.get(spc_text)
                     consume_gains[spc_text] = ((spc_prev[0] + spc_gain[0], f"{spc_prev[1]}; {spc_gain[1]}") if spc_prev else spc_gain)
                 hand_notes = hand_notes + [{
                     "label": "Parried consumed beside the main skill (Frenzy Charges / Blood Stance)*",
                     "value": ", ".join(spc_rows_how),
-                    "basis": (f"the parry plan's {spc_plan.parries:.3f} parries/s ({spc_plan.how or 'no parries'}); the main "
+                    "basis": (f"the parry plan's {spc_applied:.3f} Parried applications/s ({spc_plan.how or 'no parries'}); the main "
                               f"skill eats {spc_eaten:.3f}/s first; each side consumer at most its own hits a second "
                               "(its use rate x hit chance); one consumer a Parried (mechr1.side_parried_consumes)"),
                     "confidence": "MEDIUM-LOW"}]
