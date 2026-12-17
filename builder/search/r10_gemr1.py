@@ -3277,6 +3277,160 @@ def flicker_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], l
                  "slow strike a use")}]
 
 
+# (GEMR27; GEMR26's gap, an UNDERCOUNT of the mirages and an OVERCOUNT of PoB's own "Sand Dash" entry) Siege of Sands
+# (SiegeOfSandsPlayer: Elysium's granted skill) and Siege of Time (SiegeOfTimePlayer), new in 1.0 (the overlay's
+# other.lua; game 27464856): "Channel to gather ancient sand within your Sword before dashing through an enemy ... After
+# arriving, for each stage reached, a Sand Mirage appears and uses the Sand Dash skill to slash through your target".
+# sandstorm_waltz_max_stages 5-9 by level (9 at gem level 20, +0.1 a quality point); "Gains a Stage every 1 second",
+# "Gain Stages 100% faster per Stage / Modifiers to Attack Speed also apply to Stage gain frequency"
+# (sandstorm_waltz_stage_gain_delay_ms 1000, sandstorm_waltz_attack_speed_+%_final_per_stage 100); cooldown 5 s (Sands) /
+# 10 s (Time), 1 stored use; channel_start / end_duration_as_%_of_use_time 81 / 161 (Sands), 85 / 170 (Time). The Sand
+# Dash (CloneSiegeOfSandsDashPlayer / CloneSiegeOfTimeDashPlayer, "used by the Sand Mirages, you cannot use it yourself",
+# skill_disabled_unless_cloned) is its own Attack: 390% of base at gem level 20 against the dash's 714%. Second source:
+# poe2db Siege_of_Sands / Siege_of_Time (17 Dec): the same lines, "Maximum (5-9) Stages", Sand Dash "Attack Damage:
+# (125-390)% of base"; no text says the mirages deal less (or more) than your own Sand Dash would.
+# Real PoB (POE2T32055, Elysium's Siege of Sands, no model): one dash each 5.02 s (its cooldown caps PoB's Speed, 0.199)
+# and NO mirage; but PoB builds the Sand Dash as a second skill of the group (Data.lua additionalGrantedEffectId1) and,
+# the group being in Full DPS, counts it as if YOU used it at your attack speed (Full DPS 88.7 against the dash's 29.9).
+# No earlier reader (checked: git grep -i "siege of (sands|time)|sand mirage|sand dash|sandstorm_waltz|time.infused|
+# SiegeOf" over builder / engine of gem-10, mech-r1, items-17, fixup-2, parse-3, roles-1, pbexport-8, seedfix-1, main,
+# 17 Dec: only Elysium's text and mech-r1's Wind Blade consumers (mechr1.WIND_BLADE_CONSUMERS: the 250% Wind Blade pop,
+# not the mirages); vendor PoB's src has no sandstorm / skill_disabled_unless_cloned reader).
+# Model (the main skill only):
+# - Each use: the dash + one Sand Dash a Stage reached, each the PoB Sand Dash's own hit (its useRates TotalDPS / Speed,
+#   the group's supports and the build's lines as PoB applies them to it) over the dash's (PoB's AverageDamage): r.
+#   A DPS MORE of n r with 1 + n hits a use. MEDIUM: the mirage is read as using your Sand Dash as PoB builds it.
+# - The time a use: the channel to n Stages takes sum_{k=1..n} 1 / k s (Stage k comes k times as fast; the build's
+#   Attack Speed also speeds it: NOT read, the cautious side) plus the start / end parts of an attack time (the Sand
+#   Dash's own PoB rate, the same weapon and lines, is the attack time). READING (MEDIUM-LOW): the cooldown runs from
+#   the use's start, so a use comes every max(cooldown, its time); the row, the cooldown after the release, every
+#   cooldown + its time. n: the count dealing the most a second (the player releases early only when the channel
+#   outlasts the cooldown).
+# - PoB's own Sand Dash entry in Full DPS: taken out (you can't use it; its hits are the mirages' above).
+# - Siege of Time: "Deals 100% more Damage if Time-Infused Sand was Consumed" on the dash and the mirages
+#   (damage_+%_final_if_this_skill_consumed_time_infused_sand 100 on both sets), consuming 30 Sand. The ONLY Sand source
+#   (checked: every stat id holding time_infused / time_sand in the 1.0 Stats table and every Mods / GrantedEffectStatSets
+#   / PassiveSkills row using them, game 27464856, scratch/gemr27/stats_q.py; poe2db Time-Infused_Sand lists no source)
+#   is the unique mod UniqueGainXTimeSandPerActivatedWindBlade1, "Gain 1 Time-Infused Sand per Wind Blade you cause to
+#   activate, up to a maximum of 30" (which unique carries it: UNVERIFIED, no builder item has it yet). So the x2 needs
+#   that line in the build AND the build's own Wind Blade activations (mech-r1's build.wind_blades_activated, the main's
+#   blades; absent: 0): the share of uses that find 30 Sand = min(1, activations a cycle x gain / 30). No source: x1.
+#   Not counted: Halt the Flow's 4 s time freeze (no damage), Wind Blades the mirages inflict.
+# The search never offers Siege of Time as a gem (context.gone_gems: the overlay's stub, "dead in files"): the model is
+# ready for it if its source turns up.
+SIEGES = frozenset({"Siege of Sands", "Siege of Time"})
+SIEGE_DASH = "Sand Dash"
+SIEGE_ENTRY = "model-gemr27-siege-mirages"
+SIEGE_STAGES_STAT = "sandstorm_waltz_max_stages"
+SIEGE_START_STAT, SIEGE_END_STAT = "channel_start_duration_as_%_of_use_time", "channel_end_duration_as_%_of_use_time"
+SIEGE_DEFAULTS = {"Siege of Sands": (9.0, 81.0, 161.0, 5.0), "Siege of Time": (9.0, 85.0, 170.0, 10.0)}  # (level 20)
+SIEGE_TIME_MORE = 100.0  # (damage_+%_final_if_this_skill_consumed_time_infused_sand)
+SIEGE_SAND_COST = 30.0  # (consume_x_time_infused_sand_to_trigger_sand_siege_time_freeze_on_use)
+SIEGE_COOLDOWN_FROM_START = True  # (the headline READING above; False: the cooldown after the release)
+SIEGE_SAND_LINE = re.compile(r"^Gain (\d+) Time-Infused Sand per Wind Blade you cause to activate", re.I)
+
+
+def siege_use_time(stages: int, attack_time: float, start: float, end: float) -> float:
+    """Seconds one Siege use takes: the channel to `stages` (Stage k after 1 / k s more) and the start / end parts."""
+    return sum(1.0 / k for k in range(1, max(0, stages) + 1)) + (start + end) * max(attack_time, 0.0)
+
+
+def siege_plan(top: int, ratio: float, cooldown: float, attack_time: float, start: float, end: float,
+               from_start: bool = True, held: int | None = None) -> tuple[int, float, float]:
+    """(Stages, hits' worth a use in dash hits (1 + n r), seconds a cycle) at `held` Stages, else the best count."""
+    def cycle(n: int) -> float:
+        use = siege_use_time(n, attack_time, start, end)
+        return max(cooldown, use) if from_start else cooldown + use
+
+    def value(n: int) -> float:
+        return (1 + n * ratio) / cycle(n)
+    n = held if held is not None else max(range(0, max(0, top) + 1), key=lambda s: (value(s), s))
+    return n, 1 + n * ratio, cycle(n)
+
+
+def siege_sand_share(gain: float, activations: float, cycle: float) -> float:
+    """The share of Siege of Time's uses that find 30 Time-Infused Sand (see above)."""
+    if gain <= 0 or activations <= 0 or cycle <= 0:
+        return 0.0
+    return min(1.0, gain * activations * cycle / SIEGE_SAND_COST)
+
+
+def siege_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Siege of Sands / Time's Sand Mirages, its use time and Siege of Time's Sand (see above). A note
+    carries "entry_cut" ({"Sand Dash": PoB's own entry}) for the caller to take out of Full DPS."""
+    from builder.search import models
+    if (main is None or main.name not in SIEGES or not rules10.on() or SIEGE_ENTRY in forbidden
+            or getattr(main, "triggered", False) or main.group is None):
+        return [], []
+    build = assumptions.build
+    rows = build.call("activeSkills", levelStats=[main.name])["skills"]
+    own = next((r for r in rows if r.get("name") == main.name and r.get("group") == main.group), None)
+    group = next((g for g in build.groups() if g.get("index") == main.group), None) or {}
+    dash_at = next((i for i, r in enumerate(group.get("skills") or []) if str(r.get("id") or "").startswith("CloneSiege")
+                    or r.get("name") == SIEGE_DASH), None)
+    if own is None or dash_at is None:
+        return [], []
+    level = own.get("levelStats") or {}
+    d_top, d_start, d_end, d_cd = SIEGE_DEFAULTS[main.name]
+    top = int(number(level.get(SIEGE_STAGES_STAT)) or d_top)
+    start = (number(level.get(SIEGE_START_STAT)) or d_start) / 100
+    end = (number(level.get(SIEGE_END_STAT)) or d_end) / 100
+    stats = build.call("stats", fields=["AverageDamage", "Speed", "SkillDPS"])
+    pob_rate, per_use = number(stats.get("Speed")), number(stats.get("AverageDamage"))
+    if pob_rate <= 0 or per_use <= 0:
+        return [], []
+    dash = (build.call("useRates", indices=[main.group], actives=[dash_at + 1])["rates"] or [{}])[0]
+    dash_speed, dash_dps = number(dash.get("speed")), number(dash.get("totalDPS"))
+    ratio = dash_dps / dash_speed / per_use if dash_speed > 0 else 0.0
+    cooldown = number(own.get("computedCooldown")) or 1 / pob_rate
+    attack_time = 1 / dash_speed if dash_speed > 0 else 0.0
+    head = SIEGE_COOLDOWN_FROM_START
+    stages, hits, cycle = siege_plan(top, ratio, cooldown, attack_time, start, end, head)
+    time_part = 1 / (cycle * pob_rate)
+    sand, sand_how = 0.0, ""
+    if main.name == "Siege of Time":
+        lines = [x.get("text", "") for x in (build.call("sourceLines") or {}).get("lines") or []]
+        gain = sum(float(m.group(1)) for m in (SIEGE_SAND_LINE.match((t or "").strip()) for t in lines) if m)
+        acts = number(getattr(build, "wind_blades_activated", 0.0))
+        sand = siege_sand_share(gain, acts, cycle)
+        sand_how = (f"; Siege of Time's 100% more on {sand:.0%} of its uses: " + (
+            "no 'Gain N Time-Infused Sand per Wind Blade you cause to activate' line in the build (the only Sand "
+            "source): x1" if gain <= 0 else
+            f"{gain:g} Sand per Wind Blade activated, {acts:.2f} activated a second (the main's blades), "
+            f"{gain * acts * cycle:.1f} a {cycle:.1f} s cycle against 30"))
+    gain_total = hits * (1 + sand * SIEGE_TIME_MORE / 100) * time_part
+    mods = []
+    if abs(hits * (1 + sand * SIEGE_TIME_MORE / 100) - 1) > 1e-9:
+        mods.append(models.with_hits_per_use(models.raw_mod(
+            "DPS", "MORE", 100 * (hits * (1 + sand * SIEGE_TIME_MORE / 100) - 1), main.name, tag=SIEGE_ENTRY),
+            1 + stages))
+    if abs(time_part - 1) > 1e-9:
+        mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (time_part - 1), main.name,
+                                                       tag=SIEGE_ENTRY), time_part))
+    entries = [e for e in stats.get("SkillDPS") or [] if e.get("name") == SIEGE_DASH]
+    cut = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries)
+    o_n, o_hits, o_cycle = siege_plan(top, ratio, cooldown, attack_time, start, end, not head)
+    reading = "from the use's start" if head else "after the release"
+    other = "after the release" if head else "from the use's start"
+    note = {
+        "label": f"{main.name}: {stages} Sand Mirage{'s' if stages != 1 else ''} a use (1.0)*",
+        "value": f"x{gain_total:.2f}", "confidence": "MEDIUM-LOW", "entry": SIEGE_ENTRY,
+        "basis": (f"PoB scores one dash each {1 / pob_rate:.2f} s and no Sand Mirage. The game: a Sand Mirage a Stage "
+                  f"reached (up to {top}) slashes with Sand Dash, PoB's own Sand Dash hit {ratio:.3f} of the dash's; "
+                  f"{stages} Stage{'s' if stages != 1 else ''}: {hits:.2f} dash hits a use; the channel "
+                  f"{siege_use_time(stages, 0, 0, 0):.2f} s (Attack Speed not read: cautious) + {start + end:.2f} attack "
+                  f"times of {attack_time:.2f} s, the {cooldown:.2f} s cooldown read {reading} (READING, MEDIUM-LOW): a "
+                  f"use each {cycle:.2f} s, x{time_part:.3f} PoB's rate (row: the cooldown read {other}, {o_n} Stages, "
+                  f"x{o_hits / (o_cycle * pob_rate):.2f})" + sand_how
+                  + (f". PoB's own Sand Dash entry ({cut:,.1f} DPS, as if you used it) taken out of Full DPS: you "
+                     "can't use it" if cut > 0 else "")),
+        "play": (f"Channel {main.name} to {stages} Stage{'s' if stages != 1 else ''} before dashing: each Stage sends "
+                 f"a Sand Mirage (without them: x{time_part:.2f}; with them: x{gain_total:.2f})")}
+    if cut > 0:
+        note["entry_cut"] = {SIEGE_DASH: cut}
+    return mods, [note]
+
+
 # (GEMR22, MECHR18's rank 197 skeletal_chains_no_minions_targets_self, flagged OVER?; an UNDERCOUNT in fact) Dark Pact
 # (DarkPactPlayer, the 1.0 overlay act_int.lua): "Sacrifice the life of a Minion to deal Chaos damage in an area around
 # it. If you have no Minions, your own life is sacrificed instead"; skeletal_chains_aoe_%_health_dealt_as_chaos_damage 13
