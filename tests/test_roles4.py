@@ -164,3 +164,21 @@ def test_the_fed_rate_joins_the_trials():
     assert inner.press_trial_rates({"speed": 0.89}, 0.0, 3.0)[-1] == 2.0 and 0.89 in inner.press_trial_rates(
         {"speed": 0.89}, 0.0, 3.0)  # (at most its use speed)
     assert inner.press_trial_rates({"duration": 5.0, "speed": 1.0}, 0.0, 0.1) == (0.2, 0.25, 0.5, 1.0, 2.0)  # (floor)
+
+
+# ---- POE2T28929 (THE USER's run1): a flat Spirit support is a wall on a group that reserves no Spirit too
+def _spirit_gems(spare, monkeypatch, on=True):
+    from builder.search import gems as gm
+
+    monkeypatch.setattr(gm, "LIGHT_SPIRIT_ANY", on)
+    calls = {"supportReservation": {"supports": {"Mysticism I": {"spiritFlat": 15}, "Remnant Resonance": {}}},
+             "stats": {"Str": 100, "Dex": 100, "Int": 100, "SpiritUnreserved": spare}}
+    me = SimpleNamespace(build=SimpleNamespace(call=lambda method, **kw: calls[method]))
+    group = {"skills": [{"name": "Into the Breach", "spiritReserved": 0}]}
+    return gm.Gems._reservation_adders(me, group, ["Mysticism I", "Remnant Resonance"])
+
+
+def test_a_flat_spirit_support_past_the_spare_spirit_is_a_wall(monkeypatch):
+    assert _spirit_gems(2, monkeypatch) == {"Mysticism I"}
+    assert _spirit_gems(40, monkeypatch) == set()  # (the Spirit is there: no wall)
+    assert _spirit_gems(2, monkeypatch, on=False) == set()  # (before: only a reserving group)
