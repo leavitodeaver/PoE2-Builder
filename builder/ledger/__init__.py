@@ -85,7 +85,8 @@ RANGE = re.compile(r"^\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)$")
 SYNTAX = re.compile(r"^(flag|if|mult|share):(\w+)\s*(.*)$")
 ROLLED = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")  # a roll range inside a line
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
-RAW_MOD = re.compile(r"^mod:([\w:]+)\s+(BASE|INC|MORE|FLAG)\s+(-?\d+(?:\.\d+)?)$")  # a raw PoB modifier (COV25)
+RAW_MOD = re.compile(r"^mod:([\w:]+)\s+(BASE|INC|MORE|FLAG|OVERRIDE)\s+(-?\d+(?:\.\d+)?)$")  # a raw PoB modifier (COV25;
+# OVERRIDE: PARSE11, The Leviathan's "You have no Lightning Resistance" as PoB's own "chaos resistance is zero" form)
 
 
 def merge_ends(low: str, high: str) -> str:

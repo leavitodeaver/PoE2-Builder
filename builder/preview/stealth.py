@@ -477,6 +477,12 @@ STEALTH_SIDE_LINES = (  # (pattern, PoB's line at a magnitude of 1, which share,
     # share. MEDIUM: the main skill taken to hit with the dagger (a skill using another weapon: an overcount, named).
     (re.compile(r"^Damage of Ambushing Hits with this weapon is Lucky$", re.I),
      "1% chance for damage with hits to be lucky", "ambush", True, 100.0),
+    # (R10 PARSE12, hotfix 1.0.0c, game 27434897) Atsak's Sight's UniquePoisonOnCrit1 is now poison_on_ambushing_hit
+    # ("Ambushing Hits inflict Poison", 1.0.0c line 68; was "Critical Hits Poison the enemy"): not weapon-local, so on
+    # every Ambushing Hit of the main skill: 100% Poison chance at the Ambush share (PoB's "N% chance to Poison on Hit",
+    # ModParser 857). PoB 1.0 parses nothing of the line (POE2T31130); no Stealth source: share 0, nothing.
+    (re.compile(r"^Ambushing Hits inflict Poison$", re.I),
+     "1% chance to Poison on Hit", "ambush", True, 100.0),
 )
 
 

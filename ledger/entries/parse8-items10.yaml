@@ -64,15 +64,16 @@
   replace: []
   confidence: theory
   notes: >-
-    PoB parses nothing. With no Helmet in PoB's Helmet slot (bridge equipped), Perfect Crime's soak (20% of each landing
-    Hit from the nearest Shade) never kills a Shade (perfect_crime_soak's Hits-to-kill: never), so the Shades at an
-    Ambush and the soaked share read them as living their duration. Read as the Shade still taking its 20% (UNVERIFIED);
-    row in the Perfect Crime note: a Shade that can't be damaged takes none, 0. The Helmet slot is the search's choice
+    PoB parses nothing. PARSE10 (RESEARCH117 A22, UNSETTLED, leans LOW-MEDIUM): "taken from your nearest Shade's Life
+    before you" is a pool move and "cannot be damaged by enemies" is about enemy damage, so in the HEADLINE the soak
+    still drains the Shade (the same Hits-to-kill as without the line). Rows in the Perfect Crime note: the endless
+    soak (PARSE8's first reading: the Shade never dies; kept out of the headline, an OVERCOUNT risk) with its number,
+    and none soaked (0). In-game R116-13 settles it. The Helmet slot is the search's choice
     (giving it up costs the build's own defences in PoB). Real PoB POE2T29779 (Viper Strike + Shroud + Conceal,
     Perfect Crime forced on): Helmet -> Shades die in 2 Hits, none -> never; on that build the infinite duration and
     Scapegoat's refills already hold 3 Shades and a 19.8% soak either way (without Sorrowshroud: 1.83 Shades).
   sources: ["builder/preview/infiltrator.py", "builder/data/tool_uniques.json (Sorrowshroud)"]
-  test_in_game: "Wear Sorrowshroud with no Helmet and take boss hits beside your Shades: they don't die."
+  test_in_game: "Wear Sorrowshroud with no Helmet and take boss hits beside your Shades: does a Shade's Life bar move (R116-13)?"
   status: proposed
 
 - id: parse8-model-full-life-entries
@@ -232,8 +233,9 @@
   notes: >-
     Stats local_physical_damage_%_to_gain_as_*_per_*_jewel (LOCAL). PoB 1.0 has no rule for "per <jewel> Socketed". The
     count is the jewels of that base in the carrying item's own sockets (bridge.equipped's "<slot> Jewel Socket N"); mods
-    PhysicalDamageGainAs<Type> BASE x count, Attack-scoped. The Diamond's "each Damage Types" read as Fire / Cold /
-    Lightning / Chaos (row: Physical too, UNVERIFIED). A jewel what-if doesn't see it until the next resolve (named).
+    PhysicalDamageGainAs<Type> BASE x count, Attack-scoped. The Diamond's "each Damage Types" read as all five,
+    Physical, Fire, Cold, Lightning, Chaos (PARSE10, RESEARCH117 A13 MEDIUM-HIGH: KW 18's list; PoB's gain table takes
+    Physical-as-extra-Physical, CalcOffence 4102-4123). A jewel what-if doesn't see it until the next resolve (named).
   sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua (IterExsilium*, UniqueDamageGainedAs*PerSocketed*1)"]
   test_in_game: "Socket a Ruby in Echo of Kalandra: its Attacks gain 10% of Physical as Fire."
   status: proposed
@@ -252,4 +254,91 @@
     alone costs a whole action (not counted, MEDIUM).
   sources: ["builder/search/parse8_lines.py", "builder/search/assumptions.py (main_totem_placing)"]
   test_in_game: "Place Artillery Ballista once with Ancestral Arbalest: all your Ballistae appear."
+  status: proposed
+
+- id: parse9-model-skill-inflicts-bleeding
+  title: '"<skill> inflicts Bleeding" (Agnar: "Fangs of Agnar inflicts Bleeding"; parse8_lines.skill_bleeds_mods)'
+  kind: pob_gap
+  model: skill_inflicts_bleeding
+  match: '^.+ inflicts Bleeding$'
+  replace: []
+  confidence: theory
+  notes: >-
+    AgnarVerisiumImplicitColdBleed1 (a 1.0 Runemastered Vampiric Longsword implicit, Data/Bases/sword.lua 608), stat
+    fangs_of_agnar_attacks_inflict_bleeding_on_hit (no chance in it). PoB parses nothing of it (the 27404403 overlay
+    sweep). Read as BleedChance 100 BASE on the named skill only (SkillName); 0 when the build doesn't use it. MEDIUM:
+    every Hit of it.
+  sources: ["builder/search/parse8_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua (AgnarVerisiumImplicitColdBleed1)", "data/pob-data-1_0/game-27404403/Data/StatDescriptions/stat_descriptions.lua 152629"]
+  test_in_game: "Use Fangs of Agnar with Agnar on its Bleed base: every Hit Bleeds."
+  status: proposed
+
+- id: parse9-model-less-freeze-duration
+  title: 'Winter''s Bite: "(40-50)% less Freeze Duration on Enemies" (models.freeze_less_scale in immobilise_duration)'
+  kind: pob_gap
+  model: less_freeze_duration
+  match: '^\d+(?:\.\d+)?% (?:less|more) Freeze Duration on Enemies$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueWintersBiteFreezeDuration1, stat unique_dagger_freeze_duration_+%_final. PoB parses nothing of it, and its
+    FreezeDurationMod sums INC only (CalcOffence 5712). Each line multiplies the tool's Freeze length
+    (models.immobilise_duration), which every Frozen-share reader uses. An OVERCOUNT of the Frozen share before.
+  sources: ["builder/search/models.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 1890", "data/pob-data-1_0/game-27404403/Data/StatDescriptions/stat_descriptions.lua 239845"]
+  test_in_game: "Freeze a boss with Winter's Bite: its Freeze lasts (40-50)% less."
+  status: proposed
+
+- id: parse9-non-channelling-spell-damage-per-100-life
+  title: 'Non-Channelling Skills deal N% increased Spell Damage per 100 maximum Life (1.0''s wording; Rathpith Globe and two Vaal / mutated mods)'
+  kind: pob_gap
+  match: '^Non-Channelling Skills deal (\(\d+-\d+\)|\d+)% increased Spell Damage per 100 maximum Life$'
+  replace: ['Non-Channelling Spells deal {1}% increased Damage per 100 maximum Life']
+  confidence: datamined
+  notes: >-
+    1.0 mods UniqueNonChannellingSpellDamage1 (Rathpith Globe, 6%; its pre-0.4.0 variant 10%),
+    UniqueNonChannellingSpellLifeCostCritAndDamagePerLife1 (7%) and UniqueMutatedVaalSpellDamagePerMana (6% per 100
+    Mana): 1.0 rewords 0.5's "Non-Channelling Spells deal N% increased Damage per 100 maximum Life / Mana", which PoB's
+    ModCache reads (8819-8821: Damage INC, Spell flag, not Channelling, PerStat Life / Mana div 100). PoB parses nothing
+    of the 1.0 wording (the 27404403 overlay sweep; Rathpith Globe's 1.0 text in the overlay's Uniques/focus.lua 70-71
+    is a gap row). The stand-in is the 0.5 line, the same stat. An UNDERCOUNT before (0).
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2734 / 5796 / 6417",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 8819-8821",
+            "scratch/parse9/unread_10.tsv (PARSE9's fresh 1.0 unread list)"]
+  test_in_game: "Equip Rathpith Globe: a Fireball's damage rises 6% per 100 maximum Life."
+  status: proposed
+
+- id: parse9-non-channelling-spell-damage-per-100-mana
+  title: 'Non-Channelling Skills deal N% increased Spell Damage per 100 maximum Mana (1.0''s wording; Rathpith Globe and two Vaal / mutated mods)'
+  kind: pob_gap
+  match: '^Non-Channelling Skills deal (\(\d+-\d+\)|\d+)% increased Spell Damage per 100 maximum Mana$'
+  replace: ['Non-Channelling Spells deal {1}% increased Damage per 100 maximum Mana']
+  confidence: datamined
+  notes: >-
+    1.0 mods UniqueNonChannellingSpellDamage1 (Rathpith Globe, 6%; its pre-0.4.0 variant 10%),
+    UniqueNonChannellingSpellLifeCostCritAndDamagePerLife1 (7%) and UniqueMutatedVaalSpellDamagePerMana (6% per 100
+    Mana): 1.0 rewords 0.5's "Non-Channelling Spells deal N% increased Damage per 100 maximum Life / Mana", which PoB's
+    ModCache reads (8819-8821: Damage INC, Spell flag, not Channelling, PerStat Life / Mana div 100). PoB parses nothing
+    of the 1.0 wording (the 27404403 overlay sweep; Rathpith Globe's 1.0 text in the overlay's Uniques/focus.lua 70-71
+    is a gap row). The stand-in is the 0.5 line, the same stat. An UNDERCOUNT before (0).
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2734 / 5796 / 6417",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 8819-8821",
+            "scratch/parse9/unread_10.tsv (PARSE9's fresh 1.0 unread list)"]
+  test_in_game: "Equip Rathpith Globe: a Fireball's damage rises 6% per 100 maximum Life."
+  status: proposed
+
+- id: parse10-model-keelhaul-geyser
+  title: 'Keelhaul: "Trigger Geyser Skill when you use a Flask" (parse7_lines.geyser_model)'
+  kind: pob_gap
+  model: keelhaul_geyser
+  match: '^Trigger Geyser Skill (?:on nearby enemy )?when (?:you use|using) a Flask$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Mod UniqueGrantsTriggeredGeyserSkill1 (trigger_geyser_on_flask_use). PoB parses nothing of it (the 27404403 overlay
+    sweep). Geyser (GeyserPlayer, level 1 per poe2db, RESEARCH116 C10): 6 s, 1.2 m, a hit every 0.15 s
+    (hitTimeOverride: PoB scores one geyser pulsing nonstop), limit 15, put on the boss. Its group joins Full DPS and its
+    entry is scaled by min(15, the build's Flask uses a second x 6 s) x the share the boss stays in it
+    (conditions.ground_stay). Flask uses from passive_models.flask_uses (Life + Mana); Charms read as not Flasks (KW 306,
+    MEDIUM). Needs the item's "Grants Skill: Level 1 Geyser" line (FOR ITEMS: the 1.0 entry lacks it), else 0, said.
+  sources: ["builder/search/parse7_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/act_int.lua (GeyserPlayer)"]
+  test_in_game: "Wear Keelhaul and drink a Flask beside a boss: a geyser rises under it and hits for 6 s."
   status: proposed

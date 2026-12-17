@@ -295,7 +295,8 @@ class Charges:
         emp_inc = sum(float(m.group(1)) for t in texts or () if (m := EMPOWERED_THRESHOLD.match(str(t).strip())))
         emp_share = float(getattr(build, "empowered_threshold_share", 0.0) or 0.0) if emp_inc > 0 else 0.0
         gain = cls.from_bridge(data, kills, boss, deflect_stops=stops, light_immune=immune,
-                               empowered=(emp_inc, emp_share))
+                               empowered=(emp_inc, emp_share),
+                               blind_kept=getattr(build, "blind_kept", None))  # (PARSE13: Solerai, a resolve behind)
         worn = getattr(build, "equipped", None) or {}
         charm_texts = texts if texts is not None else (_texts(build) if any(worn.get(s) is not None for s in CHARM_SLOTS)
                                                        else [])
@@ -430,7 +431,7 @@ class Charges:
     @classmethod
     def from_bridge(cls, data: dict, add_kills: float = 0.0, boss: str | None = None,
                     deflect_stops: tuple = (), light_immune: bool = False,
-                    empowered: tuple[float, float] = (0.0, 0.0)) -> Charges:
+                    empowered: tuple[float, float] = (0.0, 0.0), blind_kept: float | None = None) -> Charges:
         every = float(data.get("enemySkillTime") or 0.0)
         # (red-flash hits land whatever the evade and block: builder/search/boss_hits.py, MECHC5). `boss`: the request's
         # (MECHC13, an over- or undercount for a named boss: before, the shares and the per-type weights in taken_per_hit
@@ -450,6 +451,10 @@ class Charges:
                "DeflectEffect": float(data.get("deflectEffect") or 0.0)}
         if deflect_stops:  # (MECHC27) "Deflected Hits cannot inflict Bleeding / Maim on you": boss_hits.deflect_kept
             hit["_deflect_stops"] = tuple(deflect_stops)
+        if blind_kept is not None:  # (PARSE13: Solerai's "Targets Blinded by you cannot inflict Damaging Ailments")
+            from builder.search.boss_hits import BLIND_KEPT
+
+            hit[BLIND_KEPT] = float(blind_kept)
         if light_immune:  # (MECHD22: recovery.LIGHT_IMMUNE_RECENT, the charms' "when you become Stunned")
             hit["_light_immune_recent"] = True
         if empowered[0] > 0 and empowered[1] > 0:  # (MECHD30, A66-64: recovery.EMPOWERED_THRESHOLD, (N, q))

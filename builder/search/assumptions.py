@@ -42,6 +42,9 @@ from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
+from builder.search import parse11_lines as p11_lines  # (PARSE11: the unread 1.0 unique downsides)
+from builder.search import parse12_lines as p12_lines  # (PARSE12: Stone of Lazhwar's Block / Mana pair)
+from builder.search import parse13_lines as p13_lines  # (PARSE13)
 from builder.search import parse6_lines as p6_lines  # (PARSE6: Redblade Ferocity, Death's Chords, The Honoured Dead)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, is_strike, skill_types_of
@@ -2281,13 +2284,17 @@ SOUL_BANK = _soul_bank()
 
 
 def soul_eater_average(fight: float, segments: list[tuple[float, float]] | None, inside: float, outside: float,
-                       cap: int = SOUL_MAX, dt: float = 0.05, start: int = 0) -> float:
+                       cap: int = SOUL_MAX, dt: float = 0.05, start: int = 0, out: dict | None = None) -> float:
     """Average eaten souls over a `fight` of that many seconds from `start` (BANK1: SOUL_BANK's note; 0 before):
     eating `inside` souls a second within `segments` (None: all fight) and `outside` a second elsewhere, at most `cap`;
-    one lost every 0.5 s after 4 s without eating."""
+    one lost every 0.5 s after 4 s without eating. `out` (PARSE11, Zerphi's "while you have a Soul") receives "held":
+    the share of the fight with at least one Soul."""
+    if out is not None:
+        out["held"] = 0.0
     if fight <= 0 or cap <= 0:
         return 0.0
     souls, eat, lose, last, total, t = min(start, cap), 0.0, 0.0, -SOUL_WAIT, 0.0, 0.0  # (carried in: the walk-in's pause long over)
+    held = 0.0
     while t < fight:
         rate = inside if segments is None or any(a <= t < b for a, b in segments) else outside
         eat += rate * dt
@@ -2298,7 +2305,10 @@ def soul_eater_average(fight: float, segments: list[tuple[float, float]] | None,
             while lose >= 1 and souls > 0:
                 souls, lose = souls - 1, lose - 1
         total += souls * dt
+        held += dt if souls > 0 else 0.0
         t += dt
+    if out is not None:
+        out["held"] = min(1.0, held / fight)
     return total / fight
 
 
@@ -2507,9 +2517,15 @@ def chaos_skill_uses(build: Build, main: str | None, main_uses: float) -> tuple[
     """(your Chaos skill uses a second, how) for Event Horizon (recovery.CHAOS_USE_LOSS's note, MECHC83): the main skill
     at `main_uses` (its uses at its share of the fight) when it has the Chaos skill type, and every other enabled
     non-support Chaos skill at conditions.skill_use_rate; triggered ones excluded (not a use)."""
+    return skill_uses_typed(build, main, main_uses, "Chaos")
+
+
+def skill_uses_typed(build: Build, main: str | None, main_uses: float, kind: str) -> tuple[float, str]:
+    """(your uses a second of skills with the `kind` skill type, how): chaos_skill_uses' count for any type (PARSE11:
+    "Attack" for Hiltless's self hit, parse11_lines.attack_self_hit)."""
     gems = build.ctx.gems
     total, parts = 0.0, []
-    if main and "Chaos" in set(skill_types_of(build.ctx, main)):
+    if main and kind in set(skill_types_of(build.ctx, main)):
         total += max(main_uses, 0.0)
         parts.append(f"{main} (the main skill) {main_uses:.2f}/s")
     try:
@@ -2520,7 +2536,7 @@ def chaos_skill_uses(build: Build, main: str | None, main_uses: float) -> tuple[
     main_index = groups[index - 1]["index"] if isinstance(index, int) and 0 < index <= len(groups) else None
     side = {g["index"]: n["name"] for g in groups if g.get("enabled") is not False and g["index"] != main_index
             for n in g.get("gems") or [] if n.get("enabled", True) and not (gems.get(n["name"]) or {}).get("support")
-            and "Chaos" in skill_types_of(build.ctx, n["name"])}
+            and kind in skill_types_of(build.ctx, n["name"])}
     if side:
         choices = models.press_choices(build)
         for row in build.call("useRates", indices=sorted(side))["rates"]:
@@ -2530,7 +2546,7 @@ def chaos_skill_uses(build: Build, main: str | None, main_uses: float) -> tuple[
             each, why, low = conditions_mod.skill_use_rate(row, choices)
             total += each
             parts.append(f"{name} {each:.2f}/s ({why}{'; LOW' if low else ''})")
-    return total, ("; ".join(parts) + f" = {total:.2f} Chaos skill uses/s") if parts else "no Chaos skill used: 0"
+    return total, ("; ".join(parts) + f" = {total:.2f} {kind} skill uses/s") if parts else f"no {kind} skill used: 0"
 
 
 def resisted_leech(build: Build) -> dict[str, float]:
@@ -2941,6 +2957,41 @@ def side_pacts(build: Build, found: list[models.Skill], main: "models.Skill | No
     return out
 
 
+def bunker_casts(build: Build, found: list[models.Skill], main: "models.Skill | None", stats: dict,
+                 texts: list[str]) -> tuple[float, float, str] | None:
+    """(PARSE13: parse13_lines' note) (Bunkerbuster casts a second, seconds cut off the Minion Revival timer a cast, how)
+    for models.minion_deaths: the main skill's own Speed (x the cost cap's cut) when Bunkerbuster is the main skill,
+    else each enabled, untriggered Bunkerbuster group at the player-time ledger's presses x its useRates speed (a round
+    behind, as side_pacts). None without an enabled Bunkerbuster; a triggered one isn't read (UNVERIFIED rate: none
+    counted, said)."""
+    from builder.search import parse13_lines
+
+    bunkers = [s for s in found if s.name == parse13_lines.BUNKERBUSTER and s.group is not None]
+    if not bunkers:
+        return None
+    cut = parse13_lines.revival_cut(texts)
+    if main is not None and main.name == parse13_lines.BUNKERBUSTER:
+        paid = models.main_paid_of(stats)
+        casts = models.number(stats.get("Speed")) * paid
+        return casts, cut, f"the main skill, PoB's Speed{f' x the cost cap x{paid:.3f}' if paid < 1.0 else ''}"
+    side = [s for s in bunkers if not s.triggered and (main is None or s.group != main.group)]
+    if not side:
+        return 0.0, cut, "Bunkerbuster is triggered here: its casts not read (UNVERIFIED rate, none counted)"
+    rows = {r.get("index"): r for r in rated_rows(build, sorted({s.group for s in side}))}
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    casts, parts = 0.0, []
+    for s in side:
+        row = rows.get(s.group) or {}
+        if not str(row.get("name") or "").startswith(s.name) or row.get("triggered"):
+            continue
+        share = max(models.number(press.get(row.get("name"), 0.0)), 0.0)
+        speed = models.number(row.get("speed"))
+        casts += share * speed
+        parts.append(f"pressed x{share:.3f} of its {speed:.2f}/s (the player-time ledger's grant)" if share > 0
+                     else "not pressed by the player-time ledger")
+    return casts, cut, "; ".join(parts) or "no rated row"
+
+
 def minion_lives(build: Build, found: list[models.Skill], rows: dict | None = None) -> dict[str, float]:
     """{Reviving minion skill: its minion's maximum Life} when a skill in the build has Minion Pact (models.pact_uses_per_kill;
     PoB calculates a minion's Life only as the main skill, so the bridge's useRates sets each minion group as main).
@@ -3050,6 +3101,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     # Companion / Spectre name) each with their own Life, defences, melee / ranged stance and regeneration (before, the
     # first copy's for all: a56658fa's seven Crag Leapers at 8,552 Life and RANGED for 7,331-46,400, six MELEE)
     build.bone_explosions = []  # (R10 MODEL20: each shielded copy's explosions, models.bone_offering_explosion_model)
+    build.minion_places = []  # (PARSE13: each copy's count, Life and stance, parse13_lines.watcher_explosion)
     copies = list(dict.fromkeys((s.name, s.group) for s in found if s.summon and s.summon.get("persistent")
                                 and not models.number(s.summon.get("duration"))
                                 and s.name != models.RAISE_ZOMBIE and s.name not in models.MINION_OWN_COUNT))
@@ -3093,6 +3145,11 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         row = copy_row(rows, copy)
         place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
         heal, heal_how = heals.get(copy, (0.0, ""))
+        build.minion_places.append({  # (PARSE13: parse13_lines.watcher_explosion)
+            "name": models.copy_label(copy), "life": models.number(row.get("minionLife")),
+            "count": next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy and s.summon),
+                          1.0) or 1.0,
+            "melee": row.get("minionMelee"), "range": models.number(row.get("minionRange")) / 10})
         font, font_how, font_all = fonts.get(copy, (0.0, "", 0.0))  # (MECHB111: Font of Blood's Leech, with the heals)
         args = (row.get("minionDefence") or {}, lives[copy], regens[copy] + heal + font, place, skill, name, slow)
         routed = routed_at.get(copy)
@@ -7300,7 +7357,7 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
                         and not models.number(x.summon.get("duration"))]
             sacrifice = any(x.name == models.SACRIFICE for x in found)
             undead = sum(models.number(x.summon.get("limit")) for x in reviving if x.summon.get("undead")) if sacrifice else 0.0
-            revive, revive_how = models.revive_seconds(reviving) if undead > 0 else (0.0, "")
+            revive, revive_how = models.revive_seconds(reviving, stats) if undead > 0 else (0.0, "")
             gains, minions = models.corpse_charges(uses, a_use, kills, undead, revive)
             how = (f"a Power Charge a corpse, up to {a_use:g} a use ({uses:.2f} uses"
                    + ("; Devour takes 1 + 2 nearby corpses: RESEARCH37 R37-5" if source == "Devour" else "")
@@ -8404,6 +8461,14 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
             if screams:
                 others.append(screams)
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
+    if number(row.get(models.IMPALE_FROZEN_FIELD)) > 0:  # (PARSE10: "Impale Frozen Enemies N times", models.impale_frozen)
+        up, _ = models.ailment_up_of(build)
+        freeze_mod = number(build.call("stats", fields=["FreezeDurationMod"]).get("FreezeDurationMod")) or 1.0
+        frozen_dps, frozen_how = models.impale_frozen(
+            row, (up or {}).get("Freeze", 0.0), getattr(build, "opening_freeze", None),
+            models.IMMOBILISE_DURATION["Freeze"] * freeze_mod * models.freeze_less_scale(texts))
+        other += frozen_dps
+        other_how = "; ".join(p for p in (other_how, frozen_how) if p)
     # (R10 MODEL10: 1.0's per-Impale and per-Extraction tree lines at the build's own Impale flow)
     stack_mods, stack_how = r10_models10.impale_stack_mods(texts, *r10_models10.impale_flow(row, others))
     pinned_mods, pinned_how = r10_models10.impale_pinned_mods(texts, build)  # (R10 MODEL11: on Pinned targets)
@@ -9019,6 +9084,9 @@ class Assumptions:
         self.cooldown_fallback: set[str] = set()  # triggered main skills PoB gave no rate
         self.extra_groups: dict[int, int | None] = {}  # groups whose triggered skills count through Full DPS
         self.stat_sets: dict[int, int] = {}  # stat sets chosen for them
+        # (PARSE10) groups apply() switched INTO Full DPS itself: {index: its gems' names}, so it switches them back out
+        # once no model wants them (Assumptions.full_signature's note)
+        self.full_set: dict[int, tuple] = {}
         # (MECHB51, Spectre step 3) Spectre / Tamed Companion choices: {group index: (key, id, skill, note)}, the ids the
         # tool chose, the shortlist per (kind, The Natural Order), the notes of the last choose_monsters(), and whether a
         # monster gem was seen (so a removed one's monster is taken off PoB's lists)
@@ -9183,6 +9251,7 @@ class Assumptions:
             pass
         build.minion_deathless = minion_deathless(build)  # (MECHB39: Umbilicus Immortalis, for models.minion_deaths)
         line_texts = [e["text"] for e in source_lines]
+        build.bunker_casts = bunker_casts(build, found, main, stats, line_texts)  # (PARSE13: Bunkerbuster, Siegebreaker)
         found, lifelong_notes = models.lifelong_friend(found, line_texts, skills,  # (MECHB84: Lifelong Friend)
                                                        lifelong_rates(build, skills, line_texts))  # (MECHB87)
         found, umbral_gone_notes = models.umbral_gone(found, line_texts, main)  # (MECHB114: Umbral Well makes no Skeleton)
@@ -9207,7 +9276,7 @@ class Assumptions:
                  "_curse_level_caps": build.curse_level_caps, "_boss_level": build.curse_boss_level,
                  models.MINION_DEATHLESS_STAT: build.minion_deathless,
                  models.MINION_BOSS_KILLS_STAT: build.minion_boss_kills,  # (MECHB87)
-                 models.SIDE_PACT_STAT: build.side_pacts,  # (MECHB106)
+                 models.SIDE_PACT_STAT: build.side_pacts, models.BUNKER_STAT: getattr(build, "bunker_casts", None),  # (MECHB106)
                  models.FORCED_REVIVES_STAT: forced}
         if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in line_texts) \
                 and {"Attack", "Bow"} <= set(skill_types_of(build.ctx, main.name)):  # (PARSE6: Spinehail's Sacrifices)
@@ -10668,6 +10737,21 @@ class Assumptions:
                 texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
                 p7_rolling)
             doom_mods, doom_notes, doom_groups = doom_mods + p7_mods, doom_notes + p7_notes, doom_groups | p7_groups
+        if any(parse7_lines.GEYSER_LINE.match(t.strip()) for t in texts):  # (PARSE10: Keelhaul's Geyser per Flask use)
+            from builder.search import conditions as p10_conditions, passive_models as p10_passive
+
+            try:
+                p10_flasks = p10_passive.flask_uses(build)
+            except Exception as error:  # noqa: BLE001 (a stand-in build without flasks)
+                p10_flasks = {"Life": (0.0, f"the Flasks' uses not read ({type(error).__name__})")}
+            p10_uses = sum(max(number(u), 0.0) for u, _ in p10_flasks.values())
+            p10_how = "; ".join(f"{pool} {number(u):.3f}/s ({how})" for pool, (u, how) in p10_flasks.items())
+            p10_stay = (p10_conditions.ground_stay(stats, parse7_lines.GEYSER_RADIUS, parse7_lines.GEYSER_SECONDS,
+                                                   p10_uses) if p10_uses > 0 else (0.0, 0.0, ""))
+            p10_notes, p10_groups = parse7_lines.geyser_model(texts, found, main, p10_uses, p10_how, p10_stay)
+            for note in p10_notes:
+                build.objective.entry_scales.update(note.get("full_dps") or {})
+            doom_notes, doom_groups = doom_notes + p10_notes, doom_groups | p10_groups
         from builder.search import parse8_lines  # (PARSE8: Oro's "Extra Fire per Sacrificial Flame", a round behind)
 
         if parse8_lines.has_flame_lines(texts):
@@ -10683,6 +10767,9 @@ class Assumptions:
             doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
         if any(parse8_lines.PER_JEWEL.match(t.strip()) for t in texts):  # (PARSE9: Echo of Kalandra's per-jewel lines)
             p8_mods, p8_notes = parse8_lines.per_jewel_mods(build.call("equipped").get("slots") or {})
+            doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
+        if any(parse8_lines.SKILL_BLEEDS.match(t.strip()) for t in texts):  # (PARSE9: Agnar's "Fangs of Agnar inflicts Bleeding")
+            p8_mods, p8_notes = parse8_lines.skill_bleeds_mods(texts, {s.name for s in found})
             doom_mods, doom_notes = doom_mods + p8_mods, doom_notes + p8_notes
         if any(parse8_lines.FULL_LIFE_IGNITE.match(t.strip()) for t in texts):  # (PARSE9: Oro's always-Ignite)
             from builder.search import bosses as p9_bosses, conditions as p9_conditions
@@ -10742,7 +10829,7 @@ class Assumptions:
             uh_deaths, uh_how = models.minion_deaths(found, main, stats)
             uh_mods, uh_notes = p5_unholy.unholy_on_revive_model(
                 texts, uh_deaths, sum(number(s.summon.get("limit")) for s in uh_reviving),
-                models.revive_seconds(uh_reviving)[0] if uh_reviving else 0.0, uh_how,
+                models.revive_seconds(uh_reviving, stats)[0] if uh_reviving else 0.0, uh_how,
                 getattr(build, "unholy_might_boxes", None) or (0.0, 0.0))  # (A67-351: Kurgal's boxes, a round behind)
             squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
         weeping_hit = getattr(build, "weeping_selfhit", None)  # (PARSE6: Hand of Weeping Black's raises, a round behind)
@@ -10756,6 +10843,53 @@ class Assumptions:
                 "value": f"{weeping_hit[0]:,.0f} Life / ES a second", "confidence": "MEDIUM",
                 "basis": weeping_hit[1] + " (PoB's PhysicalDegen, over its Physical damage-over-time taken)",
                 "play": "Each raise hurts you: raise only to replace the zombies the boss kills"}]
+        if any(p11_lines.ATTACK_SELF_HIT.match(t.strip()) for t in texts):  # (PARSE11: Hiltless's self hit, an OVERCOUNT)
+            sh11_main = main.name if main is not None else None
+            sh11_uses, sh11_how = skill_uses_typed(
+                build, sh11_main, number(stats.get("Speed")) * (main_time_share(build, main, hits=False)
+                                                                if main is not None and getattr(build, "objective", None)
+                                                                else 1.0), "Attack")
+            sh11_life = number(build.call("stats", fields=["Life"]).get("Life"))
+            sh11_lost, sh11_notes = p11_lines.attack_self_hit(texts, sh11_uses, sh11_life, sh11_how)
+            if sh11_lost > 0:
+                sh11_dot = number(build.call("stats", fields=["PhysicalTakenDotMult"]).get("PhysicalTakenDotMult")) or 1.0
+                squall_mods = squall_mods + [models.raw_mod("PhysicalDegen", "BASE", sh11_lost / sh11_dot,
+                                                            tag="AttackSelfHit")]
+            squall_notes = squall_notes + sh11_notes
+        lz12_prev = number(getattr(build, "lazhwar_add", 0.0))  # (PARSE12: Stone of Lazhwar's pair, p12_lines)
+        build.lazhwar_add, build.lazhwar_mana_lost = 0.0, 0.0
+        if any(p12_lines.LAZHWAR_BLOCK.match(t.strip()) for t in texts):
+            from builder.search import boss_hits as lz12_hits, objective as lz12_obj
+
+            lz12_stats = {**build.call("stats", fields=list(dict.fromkeys([
+                *lz12_obj.RECOVERY_INPUTS, "ManaPerSecondCost", "ManaCost", "ManaRegenRecovery", "ManaUnreserved",
+                "Mana", "BlockChance", "BlockChanceOverCap", "BlockChanceMax", "EffectiveBlockChance", "EvadeChance",
+                "enemySkillTime"]))), "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+            lz12_spends: list[tuple[float, float]] = []
+            lz12_cost, lz12_ps = number(lz12_stats.get("ManaCost")), number(lz12_stats.get("ManaPerSecondCost"))
+            if lz12_cost > 0 and lz12_ps > 0:
+                lz12_spends.append((lz12_ps / lz12_cost, lz12_cost))
+            lz12_mom = sum(float(m.group(1)) for t in texts if (m := MANA_BEFORE_LIFE.match(t.strip())))
+            if lz12_mom > 0:
+                lz12_taken, lz12_landed, _ = lz12_obj.boss_taken(lz12_stats)
+                if lz12_landed > 0 and sum(lz12_taken.values()) > 0:
+                    lz12_spends.append((lz12_landed, sum(lz12_taken.values()) / lz12_landed * lz12_mom / 100))
+            lz12_block = number(lz12_stats.get("BlockChance"))
+            lz12_u, lz12_e = lz12_hits.shares(lz12_stats)
+            lz12_evade = lz12_hits.evade_block(lz12_stats)[0]
+            lz12 = p12_lines.lazhwar_block(
+                texts, number(lz12_stats.get("Mana")),
+                number(lz12_stats.get("ManaUnreserved")) or number(lz12_stats.get("Mana")),
+                number(lz12_stats.get("ManaRegenRecovery")), lz12_spends,
+                max(lz12_block + number(lz12_stats.get("BlockChanceOverCap")) - lz12_prev, 0.0),
+                number(lz12_stats.get("BlockChanceMax")) or 75.0,
+                number(lz12_stats.get("EffectiveBlockChance")) / lz12_block if lz12_block > 0 else 1.0,
+                (1 - lz12_u - lz12_e) * (1 - lz12_evade) / (number(lz12_stats.get("enemySkillTime")) or 0.7))
+            if lz12 is not None:
+                build.lazhwar_add, build.lazhwar_mana_lost = lz12["add"], lz12["lost"]
+                if lz12["add"] > 0:
+                    squall_mods = squall_mods + [models.line("+1% to Block chance", lz12["add"])]
+                squall_notes = squall_notes + lz12["notes"]
         if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in texts):  # (PARSE6: Spinehail)
             sh_out: dict = {}
             sh_deaths, sh_how = models.minion_deaths(found, main, stats, out=sh_out)
@@ -10835,6 +10969,17 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + annihilation_mods, hand_notes + annihilation_notes
         build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates,
                                                     line_texts)  # (MECHB114: Umbral Well's Skeletal gems, R95-2)
+        if (watcher := p13_lines.watcher_line(line_texts)) is not None:  # (PARSE13: The Watcher in the Dark)
+            w_deaths, w_how = models.minion_deaths(found, main, stats)
+            w_reviving = sum(number(s.summon.get("limit")) for s in found if s.summon and s.summon.get("persistent")
+                             and not number(s.summon.get("duration")))
+            w_boss = bosses.of(stats).name
+            w_dps, w_notes = p13_lines.watcher_explosion(
+                watcher, w_deaths, w_how, w_reviving, getattr(build, "minion_places", None) or [],
+                number(bosses.defence_vars(w_boss)["enemyArmour"]),
+                number(build.call("getConfig")["input"].get("enemyPhysicalReduction")))
+            hand_mods = hand_mods + ([models.added_input(p13_lines.WATCHER_INPUT, w_dps)] if w_dps > 0 else [])
+            hand_notes = hand_notes + w_notes
         # (MECHD27) the deaths beyond the Killed ones (expired / replaced temporary minions, Offerings' skeletons,
         # Witchtoads): KeywordPopups MinionDeath counts them as died, so conditions' "when a Minion Dies" lines read them
         died_killed = models.minion_deaths(found, main, stats)[0]
@@ -14484,6 +14629,27 @@ class Assumptions:
                                                                             self.crystal_breakers)  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
         hand_notes += impale_notes
+        el12_texts = [e["text"] for e in source_lines]  # (PARSE12: Belmund's Bane's Life from Extracted Impales)
+        el12_kept = [x for x in getattr(build, "extra_income", None) or ()
+                     if (x.get("owner") if isinstance(x, dict) else None) not in (p12_lines.EXTRACT_LIFE_OWNER,
+                                                                                 p12_lines.DREADROAR_LIFE_OWNER)]
+        el12_added: list[dict] = []
+        if any(p12_lines.EXTRACT_LIFE.match(t.strip()) or p12_lines.NO_RECOVER_EXTRACTED.match(t.strip())
+               for t in el12_texts):
+            el12_blast = (models.impale_explosion_factor(impale_poisoned_share(build)[0])
+                          if (impaled > 0 or impaled_others > 0) and rules10.on() else 1.0)
+            el12_added, el12_notes = p12_lines.extract_life_income(
+                el12_texts, (impaled + impaled_others) / max(el12_blast, 1.0),
+                "the Impale model's Extractions" + (f", without the Poisoned eruption (x{el12_blast:.2f})"
+                                                    if el12_blast > 1.0 else ""))
+            hand_notes += el12_notes
+        if any(p12_lines.DREADROAR_LIFE.match(t.strip()) for t in el12_texts):  # (PARSE12: Dreadroar's Life)
+            el12_dr = build.call("stats", fields=["MaximumRage", "Life"])
+            el12_dr_add, el12_dr_notes = p12_lines.dreadroar_life_income(
+                el12_texts, getattr(build, "dreadroar", None), number(el12_dr.get("MaximumRage")),
+                number(el12_dr.get("Life")))
+            el12_added, hand_notes = el12_added + el12_dr_add, hand_notes + el12_dr_notes
+        build.extra_income = el12_kept + el12_added
         # (R10 MECHCB1 block, Blood Reservoir, 1.0.0 line 749: moved by MECHCB2 after life_mana_income in apply's pass,
         # so it reads this pass's Remnant Life and kept Leech; r10_mechc2.blood_reservoir_10)
         spirits, spirit_notes = ancestral_spirits(build, main)  # (MECHB29: Warbringer's Ancestral Spirits, PoB 0 / one)
@@ -16923,6 +17089,7 @@ class Assumptions:
                     models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None),
                     models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None),  # (MECHB87)
                     models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None),  # (MECHB106)
+                    models.BUNKER_STAT: getattr(self.build, "bunker_casts", None),  # (PARSE13: Bunkerbuster casts)
                     **minion_death_share(self.build, main)})  # (MECHR4: the main's uses at its share)
                 if rate <= 0:
                     used.append(f"{name} 0/s ({condition})")
@@ -19213,7 +19380,13 @@ class Assumptions:
         hits = models.hits_per_second(stats) * main_share
         lowered = [t.lower() for t in texts]
         has = lambda pattern: any(pattern.search(t) for t in lowered)  # noqa: E731
-        recovery.on_kill(income, stats, texts, enemies)
+        crit_kill = (0.0, "")  # (PARSE11: recovery.CRIT_KILL_MANA, Seske's Spoon)
+        if enemies > 0 and any(recovery.CRIT_KILL_MANA.match(t.strip()) for t in texts):
+            ck_stats = {**stats, **build.call("stats", fields=["TotalDPS", "TotalDot", "BleedDPS", "IgniteDPS", "PoisonDPS"])}
+            ck_hit = 0.0 if (present.get(main) or {}).get("summon") else models.hit_kill_share(ck_stats, None)
+            ck_crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
+            crit_kill = (ck_crit * ck_hit, f"the main skill's {ck_crit:.0%} crit chance x {ck_hit:.0%} of kills by Hits")
+        recovery.on_kill(income, stats, texts, enemies, crit_kill)
         pickup = has(recovery.REMNANT_PICKUP) or has(recovery.REMNANT_RECENT_REGEN)  # (GAP4: 1.0 Remnants)
         if remnant_names or pickup:
             raw = build.call("activeSkills", levelStats=remnant_names)["skills"] if remnant_names else []
@@ -19346,6 +19519,9 @@ class Assumptions:
                                                 getattr(build, "kills_full", None) or kills,  # (R10 MODEL18)
                                                 life=number(stats.get("Life")),  # (POBAFIX4, rank 449)
                                                 main_kills=number(getattr(build, "kills_main", 0.0)))
+        if (lz12_lost := number(getattr(build, "lazhwar_mana_lost", 0.0))) > 0:  # (PARSE12: Stone of Lazhwar, p12_lines)
+            income.rates["ManaLostOnBlock"] -= lz12_lost
+            income.parts.append(f"Mana lost on Block (Stone of Lazhwar): -{lz12_lost:,.1f}/s")
         if immaterial := recovery.recharge_started_row(texts, stats):  # (MECHC42: Immaterial, a row)
             guard_rows.append(immaterial)
         if any(recovery.NAVIRA_LINE.match(t.strip()) for t in texts):  # (MECHC98: Navira's Embrace, a row)
@@ -19645,21 +19821,23 @@ class Assumptions:
                 how = "nothing reveals the boss's weaknesses"
             parts.append(f"each hit on an Open Weakness eats one ({hits:.2f} hits/s) while the boss has one, "
                          f"{share:.0%} of the fight ({how}), in 3 or 4 segments (poe2wiki; even spacing assumed)")
-        if weak and share > 0:
-            inside = max(hits, always)
-            souls = sum(soul_eater_average(fight, even_segments(fight, share, k), inside, always, cap)
-                        for k in SOUL_SEGMENTS) / len(SOUL_SEGMENTS)
-        else:
-            souls = soul_eater_average(fight, None, always, always, cap)
+        def averaged(start: int) -> tuple[float, float]:
+            """(average souls, share of the fight holding one: PARSE11) from `start` souls."""
+            runs = [(seg, {}) for seg in ([even_segments(fight, share, k) for k in SOUL_SEGMENTS]
+                                          if weak and share > 0 else [None])]
+            got = [soul_eater_average(fight, seg, max(hits, always) if seg is not None else always, always, cap,
+                                      start=start, out=o) for seg, o in runs]
+            return sum(got) / len(got), sum(o["held"] for _, o in runs) / len(runs)
+
+        souls, held = averaged(0)
         # (BANK1, AUDIT45 A45-33: SOUL_BANK's note) the souls carried in from the map, decayed over the walk-in: a row
         from builder.search import bank as soul_bank
 
         carried = int(soul_bank.fight_start(SOUL_BANK, float(cap), stats={"_boss": boss}).carried)  # (BANK2: the boss's gap)
-        row_souls = (sum(soul_eater_average(fight, even_segments(fight, share, k), max(hits, always), always, cap,
-                                            start=carried) for k in SOUL_SEGMENTS) / len(SOUL_SEGMENTS)
-                     if weak and share > 0 else soul_eater_average(fight, None, always, always, cap, start=carried))
+        row_souls, row_held = averaged(carried)
         if soul_bank.CARRY_IN:
             souls, row_souls = row_souls, souls
+            held, row_held = row_held, held
         note = {"label": "Soul Eater: souls eaten from your hits*", "value": f"{souls:.1f} souls (+{souls:.1f}% Skill Speed)",
                 "confidence": "MEDIUM",
                 "basis": ("; ".join(parts) + f"; at most {cap}, one lost every 0.5 s after 4 s without one; over a "
@@ -19668,9 +19846,13 @@ class Assumptions:
                           "only" + (f"; row, {carried} carried in from the map ({soul_bank.ZONE_WHY}): "
                                     f"{row_souls:.1f} on average" if not soul_bank.CARRY_IN else
                                     f"; carried in from the map: {carried} at the boss; row, from 0: {row_souls:.1f}"))}
+        # (PARSE11: Zerphi's Serape's "Lose 1% of Life per second while you have a Soul" (an OVERCOUNT unread) and
+        # "(2-4)% increased Life Regeneration Rate per Soul", parse11_lines.soul_life)
+        z_lines, z_notes = p11_lines.soul_life(texts, souls, held, row_souls, row_held)
+        z_mods = [models.line(text, scale) for text, scale in z_lines]
         if souls <= 0:
-            return [], [note]
-        return [models.line(SOUL_LINE, souls)], [note]
+            return z_mods, [note] + z_notes
+        return [models.line(SOUL_LINE, souls)] + z_mods, [note] + z_notes
 
     def consecrated_ground(self) -> tuple[list[dict], list[dict]]:
         """Your Consecrated Ground's Life regeneration and reduced Curse effect at the share of the fight you stand in it
@@ -20732,6 +20914,7 @@ class Assumptions:
                     models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
                     models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),  # (MECHB87)
                     models.SIDE_PACT_STAT: getattr(build, "side_pacts", None),  # (MECHB106)
+                    models.BUNKER_STAT: getattr(build, "bunker_casts", None),  # (PARSE13: Bunkerbuster casts)
                     **minion_death_share(build, main_skill)})  # (MECHR4: Sacrifice's uses at the main's share)
                 stats = {**stats, models.SACRIFICE_CORPSES_STAT: corpses}
             if models.SACRIFICE in present:
@@ -20765,6 +20948,7 @@ class Assumptions:
                 models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
                 models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),  # (MECHB87)
                     models.SIDE_PACT_STAT: getattr(build, "side_pacts", None),  # (MECHB106)
+                    models.BUNKER_STAT: getattr(build, "bunker_casts", None),  # (PARSE13: Bunkerbuster casts)
                     **minion_death_share(build, revive_main)})  # (MECHR4: the main's uses at its share)
             out["revived"] = (rate, f"each of your Reviving minions Killed is Revived once its revival ends: {how}"
                               if rate > 0 else how)
@@ -27560,6 +27744,7 @@ class Assumptions:
             # (R10 MECH146, 1.0.0 line 1501: a hammer's "chance for Slam Skills to create Jagged Ground" line; the lines
             # read only for a Slam with no named source)
             if "Slam" not in main_types or not any(conditions_mod.JAGGED_SLAM_LINE.search(line["text"])
+                                                   or conditions_mod.JAGGED_AFTERSHOCK_LINE.search(line["text"])
                                                    for line in self.build.call("sourceLines")["lines"]):
                 return 0.0, "no source of Jagged Ground on the main skill"
         stats = {**self.build.call("stats", fields=models.MODEL_FIELDS + ["enemySkillTime", "EvadeChance",
@@ -27573,7 +27758,8 @@ class Assumptions:
         if conditions_mod.has_gem(main_gems, conditions_mod.JAGGED_I_NAMES):
             gains = sum(r[0] for t in texts if (r := conditions_mod._charge_rate(t, "Endurance", stats)) is not None)
         aftershock = 0.0
-        if conditions_mod.has_gem(main_gems, conditions_mod.JAGGED_II_NAMES):
+        if conditions_mod.has_gem(main_gems, conditions_mod.JAGGED_II_NAMES) or any(
+                conditions_mod.JAGGED_AFTERSHOCK_LINE.search(t) for t in texts):  # (PARSE12: Caged Mammoth too)
             aftershock = models.aftershock_chance(texts, (main_group or {}).get("gems") or [], True, True,
                                                   any("Shapeshift" in t for t in main_types))[0]
         rage = conditions_mod.rage_held(texts, stats)[0] if main == "Furious Slam" else 0.0
@@ -29667,10 +29853,13 @@ class Assumptions:
                 continue
             stat_set = wanted[index]
             if not group["fullDPS"] or (stat_set is not None and self.stat_sets.get(index) != stat_set):
+                if not group["fullDPS"]:
+                    self.__dict__.setdefault("full_set", {})[index] = self.full_signature(group)
                 build.set_group(index=index, fullDPS=True, **({"statSet": stat_set} if stat_set else {}))
                 if stat_set:
                     self.stat_sets[index] = stat_set
                 flagged = True
+        flagged = self.unset_unwanted_full(wanted) or flagged
         extra = bool(self.extra_groups)
         switched = build.objective.extra != extra
         build.objective.extra = extra
@@ -29816,6 +30005,40 @@ class Assumptions:
             build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
             self.cap_pass = (main, feeders, found, new_notes)
             old_notes = new_notes
+
+    @staticmethod
+    def full_signature(group: dict) -> tuple:
+        """A group's gems' names: the check that an index apply() flagged still holds the same group."""
+        return tuple(str(g.get("name")) for g in group.get("gems") or [])
+
+    def unset_unwanted_full(self, wanted: dict) -> bool:
+        """(PARSE10; a stale Full DPS flag, an OVERCOUNT risk) apply() switches groups INTO Full DPS for the models'
+        triggered damage (extra_groups) but never switched them back out, so a group no model wanted any more (its
+        trigger line taken off, its feeding item swapped) kept counting PoB's whole entry under a Full DPS objective
+        (objective.dps reads FullDPS less only the on-death entries), unscaled. Gem groups always did; since
+        bridge.equip keeps a re-equipped item's granted groups' settings (c95777c6f), an item-granted group does too
+        (before, a re-equip dropped the flag by accident on about every other equip). Here a group apply() itself
+        flagged (full_set) and no model wants now is switched back out; never the main group, never a group whose gems
+        changed at that index (another group took the index: left alone), never a flag the loaded build set. True if
+        one was switched."""
+        if not getattr(self, "full_set", None):
+            return False
+        main = self.build.main_group() if hasattr(self.build, "main_group") else None
+        main_index = main["index"] if main else None
+        by_index = {g["index"]: g for g in self.build.groups()}
+        switched = False
+        for index, signature in list(self.full_set.items()):
+            group = by_index.get(index)
+            if group is None or self.full_signature(group) != signature:
+                del self.full_set[index]  # (the group is gone or another took its index: not ours to switch)
+                continue
+            if index in wanted or index == main_index:
+                continue
+            del self.full_set[index]
+            if group.get("fullDPS"):
+                self.build.set_group(index=index, fullDPS=False)
+                switched = True
+        return switched
 
     def reinstall(self) -> None:
         """After a build was (re)loaded, which drops engine-side assumptions (and may not keep a

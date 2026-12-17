@@ -633,7 +633,8 @@ end
 --     Impale, N Impales a hit (a SET, not +N): LedgerImpaleWeaponTimes BASE N on that weapon's attacks ({Hand}Attack,
 --     as PoB's own "with this weapon" tag, Item.lua resolving {Hand}; read through the skill's weapon1Cfg);
 --   "Hits with this Weapon Impale Frozen Enemies N times" / "Hits Impale Frozen Enemies N times" (the two Frozen
---     uniques): the same while the boss is Frozen (PoB's enemy Frozen condition: the box, MEDIUM-LOW, all or nothing);
+--     uniques): their own stats, LedgerImpale(Weapon)FrozenTimes, published as LedgerImpaleFrozenTimes and split by
+--     the build's own Freeze in models.impale_frozen (PARSE10; the box reading, all or nothing, gave 0 under 1.0);
 --   "Hits Impale N times": LedgerImpaleTimes BASE N on every hit;
 --   "Extract(s) an additional Impale on Hit" (the dagger implicit DaggerImplicitExtractAdditionalImpale1, and the plain
 --     stat): one more Impale an Extracting hit, LedgerImpaleExtraExtract BASE 100 (the Surpassing sum's %, r10_models10).
@@ -643,11 +644,14 @@ end
 do
 	local parseBefore = modLib.parseMod
 	local hand = { type = "Condition", var = "{Hand}Attack" }
-	local frozen = { type = "ActorCondition", actor = "enemy", var = "Frozen" }
 	local forms = {
 		{ "^hits with this weapon impale (%d+) times?$", "LedgerImpaleWeaponTimes", { hand } },
-		{ "^hits with this weapon impale frozen enemies (%d+) times?$", "LedgerImpaleWeaponTimes", { hand, frozen } },
-		{ "^hits impale frozen enemies (%d+) times?$", "LedgerImpaleTimes", { frozen } },
+		-- (PARSE10, an UNDERCOUNT: 0 before) the Frozen forms are their own stats, NOT tagged Frozen: under 1.0's cap (a
+		-- hit that can Impale can't Extract) one box state gave 0 either way (on: every hit Impales, none Extracts; off:
+		-- none Impales). setImpale publishes LedgerImpaleFrozenTimes; models.impale_frozen splits the hits by the build's
+		-- own Freeze (the Impales put on while it is Frozen, Extracted by the hits after)
+		{ "^hits with this weapon impale frozen enemies (%d+) times?$", "LedgerImpaleWeaponFrozenTimes", { hand } },
+		{ "^hits impale frozen enemies (%d+) times?$", "LedgerImpaleFrozenTimes", { } },
 		{ "^hits impale (%d+) times?$", "LedgerImpaleTimes", { } },
 		-- (MECHR1) 1.0 Electrified Impales (KeywordPopups ElectrifiedImpale): the dagger implicit's local line (its
 		-- weapon's hits) and the global stat; a flag (BASE 1) setImpale reads as the Impaling hits' Electrified share
@@ -700,7 +704,9 @@ do
 			if not name then
 				name, kind, value = line:match("^mod:([%w:]+)%s+(%u+)%s+(%-?[%d%.]+)$")
 			end
-			if name and (kind == "BASE" or kind == "INC" or kind == "MORE" or kind == "FLAG") and tonumber(value) then
+			-- (PARSE11: OVERRIDE too, e.g. LightningResist OVERRIDE 0 as ModParser's "chaos resistance is zero")
+			if name and (kind == "BASE" or kind == "INC" or kind == "MORE" or kind == "FLAG" or kind == "OVERRIDE")
+					and tonumber(value) then
 				local v = tonumber(value)
 				if kind == "FLAG" then
 					v = v ~= 0
@@ -4669,6 +4675,14 @@ local function setImpale(env)
 	if times > 0 then
 		chance, crit = 100, 100
 	end
+	-- (PARSE10) "Hits [with this Weapon] Impale Frozen Enemies N times": published apart, the chance and Extracting
+	-- share left as the unfrozen hits have them (models.impale_frozen reads the split)
+	local frozenTimes = math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleFrozenTimes"))
+	if attack and skill.weapon1Cfg then
+		frozenTimes = math.max(frozenTimes, mods:Sum("BASE", skill.weapon1Cfg, "LedgerImpaleWeaponFrozenTimes"))
+	end
+	output.LedgerImpaleFrozenTimes = frozenTimes > 0
+		and frozenTimes + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount")) or nil
 	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	local extract = attack and 1 or 0
 	output.LedgerImpaleNoExtractGem = nil
@@ -4720,7 +4734,7 @@ local function setImpale(env)
 	end
 	output.LedgerImpaleExtractEach = 1 + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraExtract") + localExtra) / 100
 		+ extraWhole
-	if chance <= 0 and crit <= 0 then
+	if chance <= 0 and crit <= 0 and frozenTimes <= 0 then  -- (PARSE10: a Frozen-only Impale needs its magnitude)
 		output.LedgerImpaleEffect, output.LedgerImpaleCount = 0, 0
 		return
 	end
@@ -9715,6 +9729,86 @@ local function setSlotActive(slotName, active)
 	end
 end
 
+-- (PARSE10, 16 Dec 2026; real PoB POE2T31105) A re-equipped slot's ITEM-GRANTED skill groups keep their settings.
+-- Every equip gives the item a new PoB id (ItemsTab:AddItem: the lowest unused), and a granted skill's group is keyed by
+-- its source "Item:<id>:<name>" (Item.lua 2759, set in AddItem's BuildModList) + slot + skill: CalcSetup (MAIN mode,
+-- 1880-1935) restores a removed group's saved state (Full DPS ticked, supports, label, count) only under the SAME key
+-- (removedSocketGroupList; saved at 2083-2090). So with a fresh id the group came back with PoB's defaults: Full DPS off
+-- and its supports gone. POE2T31105 (Fangs of Agnar main, 5 equips alternating ids 1 / 2): FullDPS 200.70 / 0 / 532.55 /
+-- 0 / 200.70, its group "Item:2" fullDPS false; the zero followed the id, not the item's lines. In Full DPS scoring
+-- (every real search) a granted main then dropped out of FullDPS (its damage lost while another group stays in, an
+-- UNDERCOUNT; else objective.main_dps's fallback), and a granted group's supports were lost. Fix: the old item's granted
+-- groups' state is seeded under the new item's key before the recalculation (PoB's own restore path), and the main
+-- group follows its skill. A no-recalc equip (a trial's chain) keeps its carry for the slot's next equip.
+local GRANTED = { }  -- (PARSE10: one local, the bridge is near LuaJIT's 200-local limit)
+GRANTED.fields = { "label", "enabled", "includeInFullDPS", "groupCount", "set1", "set2", "mainActiveSkill",
+	"mainActiveSkillCalcs" }
+GRANTED.pending = { }  -- (slot name -> the carried states of an equip whose recalculation hasn't run yet)
+
+function GRANTED.carry(slotName, old)
+	local carried = { }
+	if old then
+		for index, group in ipairs(build.skillsTab.socketGroupList) do
+			local first = group.gemList and group.gemList[1]
+			if group.sourceItem == old and group.slot == slotName and first and first.skillId then
+				local state = { gemList = { } }
+				for _, field in ipairs(GRANTED.fields) do
+					state[field] = group[field]
+				end
+				for i = 2, #group.gemList do  -- (the supports, as CalcSetup's cacheGrantedSkillGroupState copies them)
+					local support = copyTable(group.gemList[i], true)
+					support.displayEffect, support.supportEffect = nil, nil
+					table.insert(state.gemList, support)
+				end
+				carried[#carried + 1] = { skillId = first.skillId, state = state, main = build.mainSocketGroup == index }
+			end
+		end
+	end
+	if #carried == 0 and GRANTED.pending[slotName] then
+		carried = GRANTED.pending[slotName]  -- (the old item came in by a no-recalc equip: its groups aren't built)
+	end
+	return carried
+end
+
+function GRANTED.seed(slotName, item, carried)
+	local skillSet = build.skillsTab.skillSets and build.skillsTab.skillSets[build.skillsTab.activeSkillSetId]
+	if not skillSet or not item or #carried == 0 then
+		return
+	end
+	skillSet.removedSocketGroupList = skillSet.removedSocketGroupList or { }
+	for _, c in ipairs(carried) do
+		local key = item.modSource .. "\0" .. slotName .. "\0" .. c.skillId  -- (CalcSetup's getGrantedSkillGroupKey)
+		-- (AUDIT100 A67-388, an OVERCOUNT risk) OVERWRITTEN, never kept: PoB leaves older saves under "Item:<id>:<name>"
+		-- keys, and with ids alternating a kept one restored an OLDER state over the search's later change (Full DPS
+		-- or enabled switched off on purpose came back on: POE2T30502). The carried state is the current one.
+		local state = copyTable(c.state)
+		state.gemList = { }
+		for i, support in ipairs(c.state.gemList) do
+			state.gemList[i] = copyTable(support, true)
+		end
+		skillSet.removedSocketGroupList[key] = state
+	end
+end
+
+-- After the recalculation: the main group follows its granted skill to the new item's group; true if it moved
+function GRANTED.followMain(slotName, item, carried)
+	for _, c in ipairs(carried) do
+		if c.main then
+			for index, group in ipairs(build.skillsTab.socketGroupList) do
+				local first = group.gemList and group.gemList[1]
+				if group.sourceItem == item and group.slot == slotName and first and first.skillId == c.skillId then
+					if build.mainSocketGroup ~= index then
+						build.mainSocketGroup = index
+						return true
+					end
+					return false
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- Commit an item into a specific slot (or empty it when `raw` is absent), then recalculate fully.
 -- `active` switches a flask or charm slot on or off. `recalc = false` leaves the recalculation to the next equip.
 -- (FIXUP3; ITEMS20's find via the manager 16 Dec 08:58: an OVERCOUNT in delivered builds) PoB's calculation counts every
@@ -9787,11 +9881,14 @@ end
 
 function bridge.equip(args)
 	local slot, old = slotItem(args.slot)
+	local carried = { }
 	if args.raw then
 		-- (PARSE2) an unknown base raises here, before the slot changes: the old item stays (makeItem's note)
 		local item = makeItem(args.raw, "equip " .. tostring(args.slot))
+		carried = GRANTED.carry(args.slot, old)  -- (PARSE10: the note above)
 		build.itemsTab:AddItem(item, true)
 		slot:SetSelItemId(item.id)
+		GRANTED.seed(args.slot, item, carried)
 	else
 		slot:SetSelItemId(0)
 	end
@@ -9822,10 +9919,12 @@ function bridge.equip(args)
 	end
 	if args.recalc == false then
 		forgetItem(old)
+		GRANTED.pending[args.slot] = #carried > 0 and carried or nil  -- (PARSE10: for the slot's next equip)
 		-- (PERF23) The caller's next call is another equip, whose recalculation covers this change too: Build's
 		-- real trials of item candidates put the old item back between two trials (builder/search/state.py)
 		return pairedReply({ seconds = 0, stats = setmetatable({ }, { __jsontype = "object" }) })
 	end
+	GRANTED.pending[args.slot] = nil
 	local start = os.clock()
 	-- (PARSE2, the manager 13 Dec 16:37: a failed recalculation is THAT CANDIDATE failing) the old item goes back
 	-- before the error is raised, so PoB is left as it was, with its good numbers (state.Build.call counts the error
@@ -9858,6 +9957,9 @@ function bridge.equip(args)
 		forgetItem(equipped or nil)
 		recalc()
 		error(err, 0)
+	end
+	if equipped and GRANTED.followMain(args.slot, equipped, carried) then  -- (PARSE10: the main group followed its skill)
+		recalc()
 	end
 	forgetItem(old)
 	return pairedReply({ seconds = os.clock() - start, stats = pickStats(build.calcsTab.mainOutput, args.fields) })

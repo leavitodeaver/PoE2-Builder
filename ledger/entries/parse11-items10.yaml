@@ -1,0 +1,134 @@
+# PARSE11 (16 Dec 2026): the unread 1.0 unique DOWNSIDES (scratch/parse9/unread_10.tsv). Readers searched first
+# (git grep over builder / engine / ledger on parse-3 and the mech-r1 gem-10 items-17 roles-1 pbexport-8 origin/main
+# tips) and screened on real PoB 1.0 with no model of mine (scratch/parse11/probe_down.py, POE2T31119).
+
+- id: parse11-wrong-zerphi-less-regen
+  title: 'Zerphi''s Serape: "(-50-0)% less Life Regeneration Rate" (the tool''s 1.0 text) is the game''s "(0-50)% less"'
+  kind: pob_wrong
+  match: '^\(-(\d+)-0\)% less Life Regeneration Rate$'
+  replace: ['(0-{1})% less Life Regeneration Rate']
+  confidence: datamined
+  notes: >-
+    An OVERCOUNT, a downside read as an upside. The tool's provisional 1.0 Zerphi's Serape (tool_uniques raw_1_0, from
+    the 1.0.0 patch note's wording "-50 to 0% less Life Regeneration Rate") writes "(-50-0)% less"; PoB takes the
+    mid roll -25 and reads "-25% less" as 25% MORE (real PoB POE2T31119: Regenerate 50 Life per second -> 62.5; the
+    game's "25% less" -> 37.5). The game's 1.0 mod is UniqueZerphisSerapeFinalLifeRegen1 "(0-50)% less Life
+    Regeneration Rate" (overlay game-27404403 ModItemExclusive.lua 2376; ModScalability "#% less Life Regeneration
+    Rate" formats negate: the stat runs -50..0 and shows as 0-50% less). The replacement keeps the line's range tag
+    (context.corrected_raw), so the mid roll is 25% less. Dormant once ITEMS writes the game's text.
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2376",
+            "builder/data/tool_uniques.json (Zerphi's Serape raw_1_0)", "scratch/parse11/p31119.json"]
+  test_in_game: "Zerphi's Serape's tooltip shows 0-50% less Life Regeneration Rate, and the Life regeneration on the sheet falls."
+  status: proposed
+
+- id: parse11-model-attack-self-hit
+  title: 'Hiltless: "Take Physical Damage equal to N% of your maximum Life when you use an Attack" (parse11_lines.attack_self_hit)'
+  kind: pob_gap
+  model: attack_self_hit
+  match: '^Take Physical Damage equal to \d+(?:\.\d+)?% of your maximum Life when you use an Attack$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An OVERCOUNT of sustain while unread: PoB parses nothing (no-model screen POE2T31119 moved nothing). Mod
+    UniqueTakeDamageEqualToPercentMaxLifeAsBloodLossOnAttack1 (overlay ModItemExclusive 2584; Hiltless). Every Attack use
+    takes N% of maximum Life: the build's own Attack uses a second (Assumptions.skill_uses_typed: the main skill at its
+    share of the fight, the other enabled Attack skills at conditions.skill_use_rate; none: 0) x N% x Life, given to PoB
+    as a Physical degen (Hand of Weeping Black's route), so the net recovery and the cost cap's Life pool pay it.
+    Taken whole (no Armour: no enemy Hit; UNVERIFIED); triggered Attacks not counted (UNVERIFIED).
+  sources: ["builder/search/parse11_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2584"]
+  test_in_game: "Wield Hiltless and attack a training dummy: each Attack takes 8% of your Life."
+  status: proposed
+
+- id: parse11-model-soul-life-loss
+  title: 'Zerphi''s Serape: "Lose 1% of (maximum) Life per second while you have a Soul" (parse11_lines.soul_life)'
+  kind: pob_gap
+  model: soul_life
+  match: '^Lose \d+(?:\.\d+)?% of (?:maximum )?Life per second while you have a Soul$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An OVERCOUNT of sustain while unread: PoB leaves "while you have a Soul" over (POE2T31119 moved nothing). Mod
+    UniqueLifeLossPercentWhileSoulEater1 (overlay ModItemExclusive 2378). Read at the share of the fight holding at least
+    one Soul, from the Soul Eater model's own simulation (Assumptions.soul_eater, soul_eater_average's `held`).
+  sources: ["builder/search/parse11_lines.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2378"]
+  test_in_game: "Wear Zerphi's Serape and eat a Soul: your Life falls 1% a second until the Souls are gone."
+  status: proposed
+
+- id: parse11-model-soul-regen-per
+  title: 'Zerphi''s Serape: "N% increased Life Regeneration Rate per Soul" (parse11_lines.soul_life)'
+  kind: pob_gap
+  model: soul_life
+  match: '^\d+(?:\.\d+)?% increased Life Regeneration Rate per Soul$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT while unread (POE2T31119: PoB leaves "per Soul" over). The tool's 1.0 text (1.0.0 patch note line 365).
+    Read at the Soul Eater model's average Souls (Assumptions.soul_eater).
+  sources: ["builder/search/parse11_lines.py", "builder/data/tool_uniques.json (Zerphi's Serape raw_1_0)"]
+  test_in_game: "Wear Zerphi's Serape: the Life regeneration on the sheet rises with your Souls."
+  status: proposed
+
+- id: parse11-model-crit-kill-mana
+  title: 'Seske''s Spoon: "Recover N Mana when you Kill an Enemy with a Critical Hit" (recovery.CRIT_KILL_MANA)'
+  kind: pob_gap
+  model: crit_kill_mana
+  match: '^Recover (?:\d+|\(\d+-\d+\)) Mana when you Kill an Enemy with a Critical Hit$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT of Mana while unread (PoB parses nothing, POE2T31119). Mod UniqueRecoverXManaOnCriticalKillingBlow1
+    (overlay ModItemExclusive 6384). The build's add kills a second (the boss preset's adds, or the map packs; a lone
+    boss: 0) x the main skill's crit chance x the Hit share of its kills (models.hit_kill_share), in recovery.on_kill.
+  sources: ["builder/search/recovery.py", "data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 6384"]
+  test_in_game: "With Seske's Spoon, crit-kill a monster: Mana rises by the line's amount."
+  status: proposed
+
+- id: parse11-gap-no-local-spirit
+  title: 'Hand of Weeping Black: "Has No Spirit" (the sceptre''s own Spirit is 0: "100% reduced Spirit", local)'
+  kind: pob_gap
+  match: '^Has No Spirit$'
+  replace: ['100% reduced Spirit']
+  confidence: datamined
+  notes: >-
+    An OVERCOUNT of Spirit while unread: PoB parses nothing for it (ModParser has "you have no spirit", a player
+    OVERRIDE, not this), so the Rattling Sceptre's base 100 Spirit (overlay Bases/sceptre.lua 8) still counted. The game's
+    mod UniqueNoLocalSpirit1 "Has No Spirit" (overlay ModItemExclusive 3564, group LocalNoSpirit: a local stat). PoB
+    folds an item's untagged Spirit BASE / INC lines into the item's own Spirit (Classes/Item.lua 2493-2496, calcLocal),
+    so "100% reduced Spirit" on the sceptre makes it 0, as the game shows. Carriers: Hand of Weeping Black (checked: the
+    overlay's ModItemExclusive / ModItem texts for "Has No Spirit": that one mod; poe2db not checked: UNVERIFIED second source).
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 3564", "vendor PoB Classes/Item.lua 2493-2496"]
+  test_in_game: "Equip Hand of Weeping Black: the character sheet's Spirit doesn't rise."
+  status: proposed
+
+- id: parse11-gap-no-lightning-resistance
+  title: 'The Leviathan: "You have no Lightning Resistance" (LightningResist OVERRIDE 0)'
+  kind: pob_gap
+  match: '^You have no Lightning Resistance$'
+  replace: ['mod:LightningResist OVERRIDE 0']
+  confidence: theory
+  notes: >-
+    An OVERCOUNT of defence while unread: PoB parses nothing, so the build's Lightning Resistance from gear and tree still
+    counted. The game's mod UniqueLightningResistanceDoesNotExist1 (overlay ModItemExclusive 2115). Read as Lightning
+    Resistance fixed at 0, PoB's own form for "chaos resistance is zero" (ModParser 5213: ChaosResist OVERRIDE 0) and
+    "elemental resistances are zero" (5200). READING (MEDIUM): "no Lightning Resistance" taken as 0%, neither a
+    penalty nor raisable; whether a negative resistance (the act penalties) would still apply is UNVERIFIED (0 is the
+    larger reading than a negative one: an OVERCOUNT of that size if the penalty stays).
+  sources: ["data/pob-data-1_0/game-27404403/Data/ModItemExclusive.lua 2115", "vendor PoB Modules/ModParser.lua 5200-5214"]
+  test_in_game: "Equip The Leviathan: the sheet's Lightning Resistance shows 0% whatever else you wear."
+  status: proposed
+
+- id: parse11-model-bell-weapon-uncounted
+  title: 'Ako''s Answer: "Hits with this weapon do not count towards the number of Hits Bells take to destroy" (models.tempest_bell_model)'
+  kind: pob_gap
+  model: tempest_bell_model
+  match: '^Hits with this weapon do not count towards the number of Hits Bells take to destroy$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT while unread (PoB parses nothing; no-model screen of the list, PARSE9 / POE2T31119 family). Mod
+    UniqueHitsWithThisWeaponDoNotDecreaseBellCount1. The Combo builder's Strikes taken as with this weapon (READING,
+    MEDIUM), so a Tempest Bell makes shockwaves for its whole duration (models.BELL_WEAPON_UNCOUNTED); the 10-Hit cap
+    reading is the row.
+  sources: ["builder/search/models.py (BELL_WEAPON_UNCOUNTED, tempest_bell_model)"]
+  test_in_game: "With Ako's Answer, Strike a Tempest Bell more than 10 times: it keeps making shockwaves until it expires."
+  status: proposed

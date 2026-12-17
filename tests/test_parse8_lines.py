@@ -303,8 +303,9 @@ def test_per_jewel_socketed_lines_count_the_items_own_jewels():
     mods, notes = p8.per_jewel_mods(slots)
     got = {(m["name"], m["value"]) for m in mods}
     assert got == {("PhysicalDamageGainAsFire", 10), ("PhysicalDamageGainAsFire", 10), ("PhysicalDamageGainAsCold", 10),
-                   ("PhysicalDamageGainAsLightning", 10), ("PhysicalDamageGainAsChaos", 10)}
-    assert len(mods) == 5 and all(m.get("modFlags") == ["Attack"] for m in mods)
+                   ("PhysicalDamageGainAsLightning", 10), ("PhysicalDamageGainAsChaos", 10),
+                   ("PhysicalDamageGainAsPhysical", 10)}  # (PARSE10: RESEARCH117 A13, the Diamond includes Physical)
+    assert len(mods) == 6 and all(m.get("modFlags") == ["Attack"] for m in mods)
     assert len(notes) == 3 and notes[1]["value"] == "0"  # (the Helmet's Sapphire isn't in Echo's sockets)
     assert p8.per_jewel_mods({"Weapon 1": "Rarity: RARE\nX\nY\n+5 to Strength"}) == ([], [])
 
@@ -317,3 +318,40 @@ def test_ancestral_arbalest_places_all_ballistae_in_one_action():
     assert math.isclose(p8.ballista_actions(line, {"SummonsTotem", "TotemsAreBallistae"}, 0.6, 3)[0], 0.2)
     assert p8.ballista_actions(line, {"SummonsTotem"}, 0.6, 3) == (0.6, "")  # (not a Ballista)
     assert p8.ballista_actions(["x"], {"TotemsAreBallistae"}, 0.6, 3) == (0.6, "")
+
+
+def test_skill_inflicts_bleeding_is_that_skills_bleed_chance_only():
+    # (PARSE9) Agnar's "Fangs of Agnar inflicts Bleeding": BleedChance 100 on that skill only, 0 when it isn't used
+    from builder.search import parse8_lines as p8
+
+    mods, notes = p8.skill_bleeds_mods(["Fangs of Agnar inflicts Bleeding", "+5 to Strength"], {"Fangs of Agnar", "Slash"})
+    assert len(mods) == 1 and (mods[0]["name"], mods[0]["type"], mods[0]["value"]) == ("BleedChance", "BASE", 100)
+    assert "Fangs of Agnar" in str(mods[0]) and notes[0]["value"] == "100% Bleed chance"
+    mods, notes = p8.skill_bleeds_mods(["{variant:1}Fangs of Agnar inflicts Bleeding"], {"Slash"})
+    assert mods == [] and notes[0]["value"] == "0"
+    assert p8.skill_bleeds_mods(["Cold Damage also Contributes to Bleeding Magnitude"], {"Fangs of Agnar"}) == ([], [])
+
+
+def test_less_freeze_duration_on_enemies_shortens_the_freeze():
+    # (PARSE9) Winter's Bite's "(40-50)% less Freeze Duration on Enemies": PoB's FreezeDurationMod sums INC only
+    from builder.search import models
+
+    base = models.immobilise_duration({"FreezeDurationMod": 1.2}, "Freeze")
+    less = models.immobilise_duration({"FreezeDurationMod": 1.2, "_texts": ["{variant:1}45% less Freeze Duration on Enemies"]},
+                                      "Freeze")
+    assert math.isclose(base, 4.8) and math.isclose(less, 4.8 * 0.55)
+    assert math.isclose(models.freeze_less_scale(["20% more Freeze Duration on Enemies", "50% less Freeze Duration on Enemies"]),
+                        0.6)
+    assert models.immobilise_duration({"_texts": ["45% less Freeze Duration on Enemies"]}, "Electrocute") == 5.0
+
+
+def test_non_channelling_spell_damage_per_100_reads_as_the_05_wording():
+    # (PARSE9) 1.0's "Non-Channelling Skills deal N% increased Spell Damage per 100 maximum Life / Mana": PoB's 0.5 line
+    from builder.ledger import translate
+
+    for line, want in [("Non-Channelling Skills deal 6% increased Spell Damage per 100 maximum Life",
+                        "Non-Channelling Spells deal 6% increased Damage per 100 maximum Life"),
+                       ("Non-Channelling Skills deal (6-10)% increased Spell Damage per 100 maximum Mana",
+                        "Non-Channelling Spells deal (6-10)% increased Damage per 100 maximum Mana")]:
+        got = translate(line)
+        assert got and got[0].id.startswith("parse9-non-channelling-spell-damage-per-100-") and got[1] == [want]

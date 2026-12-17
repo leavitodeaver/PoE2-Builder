@@ -1616,6 +1616,7 @@ MINION_PACT_STAT = "support_minion_pact_user_life_%_removed_from_nearby_minion"
 # only (a GAP for the side skill's own damage). POE2_SIDE_PACT=0: the old reading (main only).
 SIDE_PACT = os.environ.get("POE2_SIDE_PACT", "1") != "0"
 SIDE_PACT_STAT = "_side_pact"  # stats key: [(skill, group, uses a second, Life removed %, how)] (Assumptions.side_pacts)
+BUNKER_STAT = "_bunker_casts"  # stats key: (Bunkerbuster casts a second, s cut a cast, how): parse13_lines
 
 # Umbilicus Immortalis (MECHB39; an OVERCOUNT before: the build's own minion Kills counted while its minions couldn't
 # die). The belt's lines: "Your Life Flask also applies to your Minions" (your_life_flasks_also_apply_to_your_minions,
@@ -1966,7 +1967,7 @@ def minion_death_boss_share(skills: list[Skill], main: Skill | None, stats: dict
         return 0.0
     reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
     count = sum(number(s.summon.get("limit")) for s in reviving)
-    revive = revive_seconds(reviving)[0] if count > 0 else 0.0
+    revive = revive_seconds(reviving, stats)[0] if count > 0 else 0.0
     plain = {k: v for k, v in stats.items() if k != FORCED_REVIVES_STAT}
 
     def kills(at: dict) -> float:
@@ -2096,6 +2097,13 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
         kills += bow_uses
         parts.append(f"Spinehail: each use of {main.name if main is not None else 'your Bow Attack'} Sacrifices a random "
                      f"Reviving Minion ({bow_uses:.2f} uses/s, {bow_how}; one that finds none Sacrifices nothing)")
+    from builder.search import parse13_lines  # (PARSE13: Bunkerbuster consumes a Reviving minion a cast)
+
+    bunker_casts, bunker_cut, bunker_how = stats.get(parse13_lines.BUNKER_STAT) or (0.0, 0.0, "")
+    if bunker_casts > 0:
+        kills += bunker_casts
+        parts.append(f"Bunkerbuster: each cast sends your closest reviving minion off and consumes it in the explosion "
+                     f"({bunker_casts:.2f} casts/s, {bunker_how}; one that finds none consumes nothing)")
     arsonist = next((s for s in skills if s.name == ARSONIST), None)
     held = ""
     if arsonist is not None and count > number(arsonist.summon.get("limit")):
@@ -2151,7 +2159,7 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                         f"{1 - guard:.2f}")
     if kills <= 0:
         return 0.0, f"nothing in this build kills its minions ({'; '.join(parts + [not_counted])})"
-    revive, how = revive_seconds(reviving)
+    revive, how = revive_seconds(reviving, stats)  # (PARSE13: with Siegebreaker's timer cut)
     # (MECHB40: forced revives bring fallen minions back at once, so more are alive to be killed: the alive share
     # 1 - (deaths - forced) T / N, deaths = kills x that share, at most kills)
     forced, forced_parts = stats.get(FORCED_REVIVES_STAT) or (0.0, [])
@@ -2299,9 +2307,23 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
 # 14 of them; the other three, DemonMagusPlayer, SoulCrystalPlayer and SummonMercenaryCompanionPlayer, aren't PoB 0.5
 # skills. META1: DemonMagusPlayer is a 1.0 overlay stub with a bridge-made minion; whether its 12 s reaches
 # revive_seconds there is UNVERIFIED, AUDIT90 A67-220's NIT)
-def revive_seconds(reviving: list[Skill]) -> tuple[float, str]:
+def revive_seconds(reviving: list[Skill], stats: dict | None = None) -> tuple[float, str]:
     """Seconds a Reviving minion takes to revive: the count-weighted mean over the build's Reviving minion skills of their
-    own base (reviveBase, else RESUMMON_SECONDS) over PoB's MinionRevivalSpeed, and how."""
+    own base (reviveBase, else RESUMMON_SECONDS) over PoB's MinionRevivalSpeed, and how. (PARSE13) Given `stats` with
+    BUNKER_STAT, Siegebreaker's cut a Bunkerbuster cast too (parse13_lines.cut_revive); callers without stats read the
+    uncut timer (a longer revival: fewer deaths, more fallen; labelled in parse13_lines)."""
+    seconds, how = _revive_seconds(reviving)
+    casts, cut, _ = (stats or {}).get(BUNKER_STAT) or (0.0, 0.0, "")
+    if casts > 0 and cut > 0:
+        from builder.search import parse13_lines
+
+        seconds, cut_how = parse13_lines.cut_revive(seconds, casts, cut)
+        how += cut_how
+    return seconds, how
+
+
+def _revive_seconds(reviving: list[Skill]) -> tuple[float, str]:
+    """revive_seconds without Siegebreaker's cut."""
     # (MECHB118, 1.0.0 line 589: a Companion's timer is 15 s, its constant and its own base alike)
     consts = [COMPANION_REVIVE_SECONDS if companion_revive(s) else RESUMMON_SECONDS for s in reviving]
     rows = [(number(s.summon.get("limit")),
@@ -2381,7 +2403,7 @@ def fallen_skeletons(skills: list[Skill], main: Skill | None, stats: dict) -> tu
     killed, how = minion_deaths(skills, main, stats)
     if killed <= 0:
         return 0.0, 0.0, f"no Skeleton falls: {how}"
-    revive, _ = revive_seconds(reviving)
+    revive, _ = revive_seconds(reviving, stats)
     rate = killed * bones / count
     fallen = min(rate * revive, bones)
     return fallen, rate, (f"{rate:.3f} of your {bones:g} Reviving Skeletons Killed per second ({bones:g} of {count:g} "
@@ -3073,7 +3095,7 @@ def lord_squall_model(texts: list[str], skills: list[Skill], main: Skill | None,
     mods, parts = [], []
     share = 0.0
     if reviving and deaths > 0 and count > 0:
-        revive, _ = revive_seconds(reviving)
+        revive, _ = revive_seconds(reviving, stats)
         period = count / deaths
         alive = max(period - revive, 0.0)
         share = archon_on_revive_share(seconds, period, alive)
@@ -8880,7 +8902,7 @@ def revived_recently_share(skill: Skill, stats: dict, main: Skill | None = None,
             "last 4 s; without it the minions never Revive and the bonus is 0.")
     if deaths <= 0 or count <= 0:
         return 0.0, f"0: the minions Revive only after being Killed, and {how}", play
-    revive, _ = revive_seconds(reviving)
+    revive, _ = revive_seconds(reviving, stats)
     alive = count / deaths - revive
     share = 1.0 if alive <= RECENTLY_SECONDS else RECENTLY_SECONDS / alive
     return share, (f"Revived Recently {share:.0%} of their time alive: {how}; each of the {count:g} dies every "
@@ -11417,6 +11439,13 @@ BELL_WAVE_EVERY = 0.3  # s (bell_shockwave_cooldown_ms 300)
 BELL_WAVE_RADIUS = 2.6  # m (the helper's read of the Shockwave set, MECHB116; PoB's radius first)
 BELL_RAMP_STAT = "tempest_bell_damage_+%_final_per_time_hit"  # (MECHB61: the quality's per-Hit ramp)
 BELL_EXTRA_HITS = re.compile(r"^Tempest Bells are destroyed after an additional (\d+) Hits?$", re.I)
+# (PARSE11, an UNDERCOUNT unread: PoB parses nothing, POE2T31119's list) Ako's Answer (1.0 quarterstaff, tool_uniques;
+# mod UniqueHitsWithThisWeaponDoNotDecreaseBellCount1): "Hits with this weapon do not count towards the number of Hits
+# Bells take to destroy". The Combo builder's Strikes are taken as with this weapon (a two-handed quarterstaff: the
+# Strikes it makes; READING, MEDIUM, a weapon swap not read), so the Bell's Hit cap no longer ends it: a Bell makes
+# shockwaves for its whole duration (one every BELL_WAVE_EVERY), not min(cap, that). The capped reading is the row.
+BELL_WEAPON_UNCOUNTED = re.compile(r"^Hits with this weapon do not count towards the number of Hits Bells take to "
+                                   r"destroy$", re.I)
 # (MECHB67; RESEARCH63 R63-3, MEDIUM-HIGH, the manager 20:43, GEM44's question on example build 20) The Ailments on the
 # Bell, "Not counted" above until now: the Shockwave set's tempest_bell_physical_damage_%_as_elemental_per_ailment 30
 # ("Gains 30% of Physical Damage as Extra Damage of each Type matching an Elemental Ailment on the Bell"; PoB maps it to
@@ -11500,7 +11529,9 @@ def tempest_bell_model(bells: float, at_will: float, builder: tuple[str, float, 
     landed = strikes * min(max(chance, 0.0), 100.0) / 100.0
     extra = sum(float(m.group(1)) for t in texts if (m := BELL_EXTRA_HITS.match(t.strip())))
     cap = (limit or BELL_LIMIT_BASE) + extra
-    per_bell = min(cap, duration / BELL_WAVE_EVERY) if duration > 0 else cap
+    capped_bell = min(cap, duration / BELL_WAVE_EVERY) if duration > 0 else cap
+    uncounted = duration > 0 and any(BELL_WEAPON_UNCOUNTED.match(t.strip()) for t in texts)  # (PARSE11: Ako's Answer)
+    per_bell = duration / BELL_WAVE_EVERY if uncounted else capped_bell
     fed = landed if area else 0.0
     waves = min(fed, bells * per_bell)
     aimed = min(landed, bells * per_bell)  # (the row: Strikes aimed at the Bell; what they'd cost in Combo not read)
@@ -11529,9 +11560,13 @@ def tempest_bell_model(bells: float, at_will: float, builder: tuple[str, float, 
              f"({landed:.2f} landing), aimed at the boss: "
              + (f"an Area Strike, taken to hit the Bell lying at the boss too (LOW-MEDIUM, R55-2)" if area else
                 f"not an Area Strike, so the Bell isn't hit (the lower reading)")
-             + f"; a Bell makes at most min({cap:g} Hits"
-             + (f" (10 + {extra:g} from your 'destroyed after an additional' lines)" if extra else "")
-             + f", {duration:.2f} s / {BELL_WAVE_EVERY:g} s) = {per_bell:.3g} shockwaves: {waves:.2f} shockwaves a "
+             + (f"; your weapon's Hits don't count towards the Bell's Hits (Ako's Answer; the Strikes taken as with "
+                f"it, MEDIUM): a Bell lasts its {duration:.2f} s / {BELL_WAVE_EVERY:g} s = {per_bell:.3g} shockwaves "
+                f"(row, the {cap:g}-Hit cap: {capped_bell:.3g})" if uncounted else
+                f"; a Bell makes at most min({cap:g} Hits"
+                + (f" (10 + {extra:g} from your 'destroyed after an additional' lines)" if extra else "")
+                + f", {duration:.2f} s / {BELL_WAVE_EVERY:g} s) = {per_bell:.3g} shockwaves")
+             + f": {waves:.2f} shockwaves a "
              f"second x {wave:.1f} (PoB's Shockwave set's {plain:.1f}"
              + (f", plus {add:.1f} from {ail_words}; the applying Hit's own shockwave counted too (UNVERIFIED) "
                 f"+{add_row:.1f}, x{1 + waves * (plain + add_row) * lift / (bells * impact):.3f}" if ail_words else "")
@@ -29405,7 +29440,8 @@ IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEf
                  "PhysicalCritAverage", "MainHand.CritChance", "MainHand.PhysicalHitAverage",
                  "MainHand.PhysicalCritAverage", "MainHand.AverageHit", "Speed", "LedgerImpaleNoExtractGem",
                  "LedgerImpaleExtractEach",  # (R10 MODEL10: Impales an Extracting hit takes, 1.0 Surpassing)
-                 "LedgerImpaleCountNotes"]  # (R10 MODEL24, A67-256: the 1.0.0 patch notes' count, the row)
+                 "LedgerImpaleCountNotes",  # (R10 MODEL24, A67-256: the 1.0.0 patch notes' count, the row)
+                 "LedgerImpaleFrozenTimes"]  # (PARSE10: models.impale_frozen)
 # (MECHR1) 1.0 Electrified Impales (KeywordPopups ElectrifiedImpale, export 27404403: "Electrified Impales behave
 # identically to Impale, except that when Extracted they add unscalable Lightning damage instead of Physical damage, and
 # cause an explosion that deals unscalable Lightning damage equal to 40% of the stored damage to the target and all other
@@ -29424,7 +29460,9 @@ IMPALE_FIELDS = ["LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEf
 ELECTRIFIED_IMPALE_EXPLOSION = 0.40
 IMPALE_FIELDS += ["LedgerImpaleElectrified", "LedgerImpaleLightningMult", "PhysicalStoredHitAvg", "PhysicalStoredCritAvg",
                   "MainHand.PhysicalStoredHitAvg", "MainHand.PhysicalStoredCritAvg"]
-IMPALE_ON_CRIT = re.compile(r"^Critical Hits inflict Impale$", re.I)
+# (PARSE10, an UNDERCOUNT) 1.0 words Dreadfist's line "Critical Hits Impale" (the 27404403 overlay's Uniques/gloves.lua
+# 29; same mod UniqueImpaleOnCriticalHit1); only the 0.5 wording matched, so a 1.0 Dreadfist read no crit Impale
+IMPALE_ON_CRIT = re.compile(r"^Critical Hits (?:inflict )?Impale$", re.I)
 IMPALE_NO_CRIT_EXTRACT = re.compile(r"^Critical Hits cannot Extract Impale$", re.I)
 IMPALE_NO_CRIT_FLAG = "LedgerImpaleNoCritExtract"
 # (the gems that Impale, from the carriers above: a build without one of them or a line naming Impale skips the other
@@ -29550,6 +29588,71 @@ def impale_model(row: dict) -> tuple[float, str]:
                  f"(30% x{number(row.get('LedgerImpaleEffect')):.2f} magnitude), at {part['hits']:.2f} hits/s: "
                  f"{dps:,.0f} DPS (never expiring on the boss; the strongest-first pick taken as the average where the "
                  "stack builds; Armour taken at the hit's own ratio: MEDIUM)" + impale_notes_row(row, part))
+
+
+# (PARSE10, the manager's OK 16 Dec 16:57; an UNDERCOUNT before: 0) "Hits [with this Weapon] Impale Frozen Enemies N
+# times" (Winter's Bite's weapon form; the bridge's parse hook also reads the global "Hits Impale Frozen Enemies N
+# times"), bridge setImpale's
+# LedgerImpaleFrozenTimes. Under 1.0 (1.0.0 line 565: a hit that can inflict Impale can't Extract) the hits on the Frozen
+# boss Impale N times and Extract none; the hits after the Freeze can't Impale (no other source) and Extract. Before,
+# PoB's Frozen box read all or nothing gave 0 either way. Impales never expire on a non-player (0.2.0g) and a target
+# holds at most IMPALE_LIMIT of them (1.0.0 line 563: 20; 0.5: 60), so each Freeze stores at most the limit. Two kinds of
+# Freeze, each from the build's own uptimes:
+#   - the Opening Blow Freeze (build.opening_freeze: one block per Full-Life entry, its share of the fight `up`): each
+#     entry stores min(limit, N x hits in its block);
+#   - the rest of the boss's Frozen share (build.ailment_uptimes "Frozen" less the Opening Blow block, repeated Freezes
+#     of the build's own Freeze length d): each stores min(limit, N x hits x d).
+# Extracted: each later hit takes the strongest one (KeywordPopups Impale) at its Extracting share x its Impales an
+# Extraction (LedgerImpaleExtract x Each), over the hits while the boss isn't Frozen. Extracted a second = the lesser of
+# the two rates (the Impales stay until taken). Stored: 30% x the Impale effect x the Frozen hit's Physical (crit-
+# weighted; its Cold too with "Treat Cold Damage as though it was Physical", parse4_lines.impale_cold_row), all of those
+# hits Impaling. MEDIUM-LOW: the Freeze kinds read as separate blocks; Extractions shared with other groups' Impales are
+# not split between them (a small OVERCOUNT at most where both are present).
+IMPALE_LIMIT_10, IMPALE_LIMIT_05 = 20, 60
+IMPALE_FROZEN_FIELD = "LedgerImpaleFrozenTimes"
+
+
+def impale_frozen(row: dict, frozen: float, opening, freeze_seconds: float) -> tuple[float, str]:
+    """(DPS, how) of IMPALE_FROZEN_FIELD's Impales (the note above). `frozen` the boss's Frozen share, `opening`
+    build.opening_freeze ((up, how, after, fight, entries) or None), `freeze_seconds` one Freeze's length."""
+    n = number(row.get(IMPALE_FROZEN_FIELD))
+    if n <= 0:
+        return 0.0, ""
+    label = f"Impale Frozen Enemies {n:g} times"
+    part = impale_parts(row)
+    hits, extract = part["hits"], part["extract"]
+    frozen = min(max(number(frozen), 0.0), 1.0)
+    if hits <= 0 or frozen <= 0:
+        return 0.0, f"{label}: the boss is never Frozen by the build (no Freeze read): 0"
+    if extract <= 0:
+        return 0.0, (f"{label}: the hits after the Freeze can't Extract (not an Attack, a 'cannot Extract' gem, or "
+                     "another Impale source on them, 1.0): 0")
+    limit = IMPALE_LIMIT_10 if rules10.on() else IMPALE_LIMIT_05
+    open_up, fight, entries = 0.0, 0.0, 1
+    if isinstance(opening, (tuple, list)) and len(opening) >= 5:
+        open_up, fight, entries = number(opening[0]), number(opening[3]), max(int(number(opening[4]) or 1), 1)
+    open_up = min(max(open_up, 0.0), frozen) if fight > 0 else 0.0
+    open_rate = entries * min(limit, n * hits * open_up * fight / entries) / fight if open_up > 0 else 0.0
+    rest = max(frozen - open_up, 0.0)
+    d = max(number(freeze_seconds), 0.0)
+    rest_rate = rest / d * min(limit, n * hits * d) if rest > 0 and d > 0 else 0.0
+    stored = open_rate + rest_rate
+    capacity = (1 - frozen) * hits * extract
+    taken = min(stored, capacity)
+    c = min(_impale_field(row, "CritChance"), 100.0) / 100
+    magnitude = IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * (
+        (1 - c) * _impale_field(row, "PhysicalHitAverage") + c * _impale_field(row, "PhysicalCritAverage"))
+    dps = taken * magnitude
+    parts = []
+    if open_up > 0:
+        parts.append(f"the Opening Blow Freeze {open_up:.1%} of a {fight:,.0f} s fight in {entries} block(s): "
+                     f"{open_rate:.3f}/s")
+    if rest > 0:
+        parts.append(f"the other Freezes {rest:.1%} of the fight, {d:.2f} s each: {rest_rate:.3f}/s")
+    return dps, (f"{label}: the boss Frozen {frozen:.1%} of the fight; Impales stored a second (at most {limit} a "
+                 f"Freeze) {stored:.3f} ({'; '.join(parts)}); Extracted by the {1 - frozen:.1%} of hits after it at "
+                 f"{extract:.2f} a hit: {capacity:.3f}/s; {taken:.3f} a second, each {magnitude:,.0f} Physical after "
+                 f"mitigation: {dps:,.1f} DPS (MEDIUM-LOW: models.impale_frozen's note)")
 
 
 def impale_notes_row(row: dict, part: dict) -> str:
@@ -31968,10 +32071,31 @@ def immobilise_decay(stats: dict, ailment: str) -> tuple[float, str]:
     return bosses.poise_decay(main, thorns_fill(stats, ailment) > 0 or others_fill(stats, ailment) > 0, fill)
 
 
+# (PARSE9, 16 Dec; the fresh 1.0 unread list scratch/parse9/unread_10.tsv) Winter's Bite's "(40-50)% less Freeze Duration
+# on Enemies" (UniqueWintersBiteFreezeDuration1, stat unique_dagger_freeze_duration_+%_final, "{0}% less Freeze Duration on
+# Enemies": stat_descriptions 239845). PoB parses nothing of it (unique gap), and its FreezeDurationMod sums INC only
+# (CalcOffence 5712), so a MORE stand-in wouldn't reach it: each line multiplies the Freeze length here, which every
+# Frozen-share reader uses (immobilised_share, the Opening Blow Freeze, consumers). Before: an OVERCOUNT of the Frozen
+# share for the build carrying it.
+FREEZE_LESS = re.compile(r"^(\d+(?:\.\d+)?)% (less|more) Freeze Duration on Enemies$", re.I)
+
+
+def freeze_less_scale(texts) -> float:
+    """The product of (1 -/+ N/100) over the build's FREEZE_LESS lines (the stat's "less" / "more" wordings; variant
+    tags stripped); 1.0 without any."""
+    scale = 1.0
+    for text in texts or []:
+        if m := FREEZE_LESS.match(re.sub(r"^(?:\{[^}]*\})*", "", str(text)).strip()):
+            scale *= max(0.0, 1 + (1 if m.group(2).lower() == "more" else -1) * float(m.group(1)) / 100)
+    return scale
+
+
 def immobilise_duration(stats: dict, ailment: str) -> float:
     if ailment == "Pin":
         return IMMOBILISE_DURATION["Pin"] * pin_duration_scale(stats)[0]
     mod = (number(stats.get("FreezeDurationMod")) or 1.0) if ailment == "Freeze" else 1.0
+    if ailment == "Freeze":  # (PARSE9: "N% less Freeze Duration on Enemies", which PoB's FreezeDurationMod (INC only) skips)
+        mod *= freeze_less_scale(stats.get("_texts") or [])
     if ailment == "Electrocute":  # (POBAFIX2: the build's Ailment / Elemental / Lightning Ailment duration, the bridge's
         mod = electrocute_duration_mod(stats)  # ElectrocuteDurationMod; ranks 151 / 165 / 463)
     return IMMOBILISE_DURATION[ailment] * mod
@@ -42245,7 +42369,7 @@ def dark_defiler_model(texts: list[str], skills: list[Skill], main: Skill | None
     if count > 0:
         deaths, death_how = minion_deaths(skills, main, stats)
         if deaths > 0:
-            revive, _ = revive_seconds(reviving)
+            revive, _ = revive_seconds(reviving, stats)
             dead = min(count, deaths * count / total * revive)
             how = f"{dead:.2f} down on average ({death_how}; {revive:.3g} s to revive)"
     alive = max(count - dead, 0.0)
@@ -44361,7 +44485,7 @@ def minion_died_rate(skills: list[Skill], main: Skill | None, stats: dict, suppo
         if casts <= 0:
             parts.append(f"{offering.name}: no skeleton to impale (0)")
             continue
-        revive, _ = revive_seconds(skeletons)
+        revive, _ = revive_seconds(skeletons, stats)
         cycle = max(casts * every, (casts - 1) * every + revive)
         used = casts * n / cycle
         total += used
@@ -45515,7 +45639,7 @@ def minion_alive_copies(skills: list[Skill], main: Skill | None, stats: dict, re
         return {}
     plain = {k: v for k, v in stats.items() if k not in (FORCED_REVIVES_STAT, MINION_BOSS_KILLS_STAT)}
     own_rate = max(number(minion_deaths(skills, main, plain)[0]), 0.0)
-    pool_t = revive_seconds(reviving)[0]
+    pool_t = revive_seconds(reviving, stats)[0]
     room = total - pool_t * own_rate
     own = own_rate if pool_t <= 0 else (total * own_rate / room if room > 1e-9 else math.inf)
     guard = number((stats.get(MINION_DEATHLESS_STAT) or (0.0, ""))[0])
@@ -45528,7 +45652,7 @@ def minion_alive_copies(skills: list[Skill], main: Skill | None, stats: dict, re
     out = {}
     for k in keys:
         count, tried = attempts[k]
-        seconds = revive_seconds(members[k])[0]
+        seconds = revive_seconds(members[k], stats)[0]
         if count <= 0:
             continue
         if tried == math.inf:
@@ -45552,7 +45676,7 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
     rate, how = minion_deaths(skills, main, stats)
     if rate <= 0:
         return [], []
-    revive, revive_how = revive_seconds(reviving)
+    revive, revive_how = revive_seconds(reviving, stats)
     forced, forced_parts = stats.get(FORCED_REVIVES_STAT) or forced_revives(skills, texts, mana_uses)
     excess, excess_how = cleric_excess(skills, reviving, rate)  # (MECHB42, R33-15: Clerics revive Skeletons only)
     forced = max(0.0, number(forced) - excess)
@@ -45761,7 +45885,7 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
             "play": "Minion Pact needs a living minion: without one it adds nothing"}]
     if count <= 0 or any(s.summon and s not in reviving for s in skills):
         return [], []  # (none: PoB's Presence count is 0 too; temporary minions also feed it: their supply isn't modelled)
-    revive, _ = revive_seconds(reviving)
+    revive, _ = revive_seconds(reviving, stats)
     kills = count * rate / max(count - revive * rate, 1e-9)  # (minion_deaths' rate solved back for its kills)
     share = count / (count + revive * kills)
     why = (f"{count:g} Reviving minions, each back {revive:.3g} s after the last death, against {kills:.2f} "
@@ -61562,7 +61686,7 @@ def undead_alive(skills: list[Skill], main: Skill | None, stats: dict,
     if count > 0:
         deaths, death_how = minion_deaths(skills, main, stats)
         if deaths > 0:
-            revive, _ = revive_seconds(reviving)
+            revive, _ = revive_seconds(reviving, stats)
             dead = min(count, deaths * count / total * revive)
             how = f"{dead:.2f} down on average ({death_how}; {revive:.3g} s to revive)"
     names = ", ".join(f"{s.name} {number(s.summon.get('limit')):g}" for s in undead) or "none"

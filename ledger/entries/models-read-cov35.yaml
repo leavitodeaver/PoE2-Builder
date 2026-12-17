@@ -160,10 +160,10 @@
   title: models.IMPALE_ON_CRIT reads it
   kind: pob_gap
   model: impale
-  match: ^Critical Hits inflict Impale$
+  match: ^Critical Hits (?:inflict )?Impale$
   replace: []
   confidence: theory
-  notes: 'models.IMPALE_ON_CRIT (MECH-B): Impale from the build''s crits in the Impale model (Dreadfist). This entry only
+  notes: 'models.IMPALE_ON_CRIT (MECH-B; PARSE10: the 1.0 wording "Critical Hits Impale" too): Impale from the build''s crits in the Impale model (Dreadfist). This entry only
     says a model reads the line; it adds nothing to PoB (no second count).'
   sources:
   - builder/search/models.py (IMPALE_ON_CRIT)

@@ -195,3 +195,134 @@
   sources: ["scratch/parse3/probe6.py", "scratch/parse3/p29710.log (POE2T29710)"]
   test_in_game: "An Ambush's damage numbers sit near the top of the weapon's range."
   status: proposed
+
+- id: parse12-model-atsak-ambush-poison
+  title: '"Ambushing Hits inflict Poison" (Atsak''s Sight, hotfix 1.0.0c; builder/preview/stealth.STEALTH_SIDE_LINES)'
+  kind: pob_gap
+  model: stealth_side
+  match: '^Ambushing Hits inflict Poison$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniquePoisonOnCrit1 is poison_on_ambushing_hit in game 27434897 (1.0.0c line 68; was "Critical Hits Poison the
+    enemy"). Not weapon-local: 100% Poison chance on the main skill's Ambushing uses, at the Ambush share from the build's
+    own Stealth sources (none: 0). Real PoB: probe POE2T31130.
+  sources: ["scratch/parse12/probe_atsak.py", "scratch/parse12/p31130.log (POE2T31130)"]
+  test_in_game: "With Atsak's Sight, an Ambush from Stealth Poisons the target; other Hits do not."
+  status: proposed
+
+- id: parse12-model-lazhwar-block-mana
+  title: 'Stone of Lazhwar: "+5% to Block chance per 10% of maximum Mana you have" + "Lose 10% of your maximum Mana when you Block" (parse12_lines.lazhwar_block)'
+  kind: pob_gap
+  model: lazhwar_block
+  match: '^(?:\+\d+(?:\.\d+)?% to Block chance per 10% of maximum Mana you have|Lose \d+(?:\.\d+)?% of your maximum Mana when you Block)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueBlockPerMaximumMana1 (stat additional_block_%_per_10%_current_mana: CURRENT Mana) and UniqueManaPercentOnBlock1
+    (mana_%_gained_on_block -10); PoB 1.0 reads neither (POE2T31129). Block += 5 x the average whole tens of current Mana
+    from the build's own Mana drain against its regeneration; each Block drains 10% of maximum Mana at the boss's blocked
+    hits a second (recovery ManaLostOnBlock, NEGATIVE); solved as a fixed point. Real PoB: POE2T31131 / POE2T31132.
+  sources: ["scratch/parse12/probe_lazhwar.py", "scratch/parse12/p31131.log", "scratch/parse12/p31132.log"]
+  test_in_game: "With Stone of Lazhwar and full Mana, the character sheet's Block chance is 50 points higher; spending Mana lowers it."
+  status: proposed
+
+- id: parse12-model-belmund-extract-life
+  title: 'Belmund''s Bane: "Extracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds" (parse12_lines.extract_life_income)'
+  kind: pob_gap
+  model: extract_life_income
+  match: '^(?:Extracting Impales causes you to recover \d+(?:\.\d+)?% of Extracted damage as Life over \d+(?:\.\d+)? seconds|Targets you have Extracted Impale from cannot ever recover Life)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueRecoverPercentOfExtractedDamageAsLife1 / UniqueExtractingImpalePreventsTargetLifeRecovery1. Life a second = 1%
+    of the Impale model's Extracted damage a second (Assumptions.impale, without the 1.0 Poisoned eruption), into
+    build.extra_income. The boss-heal line is a note only (whether a phase heal is "recovering Life": UNSETTLED). Real
+    PoB: POE2T31134 (Boneshatter, crits Impale, 11 Impale DPS: LifeExtraIncome 0.108/s).
+  sources: ["scratch/parse12/probe_belmund.py", "scratch/parse12/p31134.log"]
+  test_in_game: "With Belmund's Bane, Life rises a little for 4 s after each Extraction."
+  status: proposed
+
+- id: parse12-model-dreadroar-life
+  title: 'Dreadroar: "Recover 1% of maximum Life per maximum Rage over 4 seconds when you Warcry while at maximum Rage" (parse12_lines.dreadroar_life_income)'
+  kind: pob_gap
+  model: dreadroar_life_income
+  match: '^Recover \d+(?:\.\d+)?% of maximum Life per maximum Rage over \d+(?:\.\d+)? seconds when you Warcry while at maximum Rage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueRecoverXPercentMaxLifePerRageWarcryMaxRage1. From ITEMS8's Dreadroar model (build.dreadroar): a Warcry is at
+    maximum Rage when the Rage it loses is the maximum; then N% x maximum Rage of maximum Life a cry, into
+    build.extra_income. Real PoB: POE2T31139 (Boneshatter + Infernal Cry, 30 Rage a hit: 0.112 cries/s at 30 Rage, 48.0 Life a second; 5 Rage a hit, POE2T31137: never at maximum, 0).
+  sources: ["scratch/parse12/probe_dread.py", "scratch/parse12/p31137.log", "scratch/parse12/p31139.log"]
+  test_in_game: "With Dreadroar at full Rage, a Warcry refills a large share of Life over 4 s."
+  status: proposed
+
+
+- id: parse12-gap-rage-life-on-kill
+  title: 'Abyssus: "Every Rage also grants 1 Life gained per enemy killed" (PoB''s own "Every Rage also grants N Life per Enemy Killed")'
+  kind: pob_gap
+  match: '^Every Rage also grants (\d+) Life gained per enemy killed$'
+  replace: ['Every Rage also grants {1} Life per Enemy Killed']
+  confidence: datamined
+  notes: >-
+    UniqueRageAlsoGrantsLifeOnKill1 (overlay game-27434897 ModItemExclusive 2065). PoB 1.0 parses "Every Rage also grants"
+    (Multiplier:RageEffect, ModParser 1422) but its Life on Kill names are "life gained on kill" / "life per enemy killed"
+    (ModParser 549-550), not the 1.0 wording "Life gained per enemy killed", so the line was dropped (POE2T31135: extra
+    "gained per enemy killed"). The stand-in parses to LifeOnKill BASE 1 x Multiplier:RageEffect (POE2T31140), so PoB's
+    Rage (and our rage_fraction) and the recovery's on-kill income at the build's Kills carry it (a lone boss: 0). Real PoB
+    on Abyssus through Context.corrected_raw (POE2T31141, Boneshatter, 30 Rage a hit): LifeOnKill 0 -> 29 at 29.5 Rage.
+  sources: ["scratch/parse12/probe_parse.py", "scratch/parse12/p31140.log", "scratch/parse12/probe_abyssus.py", "scratch/parse12/p31141.log"]
+  test_in_game: "With Abyssus at 30 Rage, killing an enemy gives 30 Life."
+  status: proposed
+- id: parse13-model-siegebreaker-revival-cut
+  title: 'Siegebreaker: "-1.5 seconds to Minion Revival timer when you cast Bunkerbuster" (parse13_lines.cut_revive, models.revive_seconds)'
+  kind: pob_gap
+  model: cut_revive
+  match: '^-\d+(?:\.\d+)? seconds? to Minion Revival timer when you cast Bunkerbuster$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueMinionResummonTimeBunkerbuster1 (minion_resummon_time_ms_removed_on_bunkerbuster_use; overlay ModItemExclusive
+    6361). Bunkerbuster (granted by the belt) consumes a reviving minion each cast: now a models.minion_deaths source at
+    the build's own casts (assumptions.bunker_casts; an OVERCOUNT of minion uptime before). The line: a waiting minion's
+    revival R -> R / (1 + 1.5 x casts/s), every waiting minion read as cut (MEDIUM-LOW; row: only the consumed one).
+    Real PoB POE2T31146 (Bunkerbuster pressed at its 0.25/s): Skeletal Brute FullDPS 18.48 -> 23.43 with the line,
+    Skeletal Sniper 9.01 -> 11.73; Bunkerbuster pressed without the line: 32.99 -> 18.48 (its consumption).
+  sources: ["scratch/parse13/probe_siege.py", "scratch/parse13/p31143.log", "scratch/parse13/p31145.log", "scratch/parse13/p31146.log"]
+  test_in_game: "With Siegebreaker, a skeleton waiting to revive comes back 1.5 s sooner on each Bunkerbuster cast; does the cut reach every waiting minion or only the consumed one?"
+  status: proposed
+- id: parse13-model-solerai-blind-ailments
+  title: 'Solerai: "Targets Blinded by you cannot inflict Damaging Ailments" (boss_hits.blind_kept)'
+  kind: pob_gap
+  model: blind_kept
+  match: '^Targets Blinded by you cannot inflict Damaging Ailments$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueBlindedEnemiesCannotInflictDamagingAilments1 (overlay ModItemExclusive 6329). Damaging Ailments = Bleeding,
+    Ignite, Poison (KeywordPopups DamagingAilments; poe2db keywords 101). The boss's Ignite (ignite_chance) and Bleed /
+    Poison (deflect_kept) on you x (1 - the conditions' Blinded share), via Build.added_stats BlindKeptDamagingAilments and
+    flasks.Charges (charm triggers), a resolve behind. Hits spread evenly over the fight (LOW). Real PoB POE2T31147
+    (Lightning Arrow vs the Arbiter of Ash, "50% chance to Blind Enemies on Hit": Blinded 65%): the boss's Ignites on you
+    60.7 -> 21.1 a minute, BossIgnitePerSecond 255 -> 212 (Ignited 99% -> 83%); without the line again 255.
+  sources: ["tests/test_parse13_lines.py", "scratch/parse13/probe_solerai.py", "scratch/parse13/p31147.log"]
+  test_in_game: "With the boss Blinded by you, do its hits still Ignite / Bleed you?"
+  status: proposed
+- id: parse13-model-watcher-minion-explosion
+  title: 'The Watcher in the Dark: "Minions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres" (parse13_lines.watcher_explosion)'
+  kind: pob_gap
+  model: watcher_explosion
+  match: '^Minions explode on death, dealing (?:\d+(?:\.\d+)?|\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\))% of their maximum life as Physical Damage to enemies within \d+(?:\.\d+)? metres$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueMinionsExplodeAsPercentPhysicalOnDeath1 (overlay ModItemExclusive 5321). The Reviving minions' deaths
+    (models.minion_deaths, the build's own sources; 0 without) shared over the copies by count, each N% of that minion's
+    Life (PoB minionLife) as one Physical hit through the boss's Armour and Physical reduction (as Bone Offering's
+    explosion), x0 for a minion standing beyond the 2 m; unscaled by minion modifiers (the lower reading); added DPS
+    (MinionDeathExplosion). Real PoB POE2T31148 (Skeletal Brute, Bunkerbuster pressed: 0.103 deaths/s): +10.7 DPS (374
+    Physical a death, 104 after the Arbiter's 9,675 Armour); without the line: none.
+  sources: ["scratch/parse13/probe_watcher.py", "scratch/parse13/p31148.log", "tests/test_parse13_lines.py"]
+  test_in_game: "With The Watcher in the Dark, does a minion dying next to the boss deal ~10% of its Life as Physical damage to it, and do your minion damage modifiers scale it?"
+  status: proposed
