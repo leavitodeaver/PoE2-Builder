@@ -16807,12 +16807,15 @@ CONCUSSIVE_EMBERS_ON_SOURCE = 1.0  # (LOW: the cone from the Ignited boss hits i
 #   the Explosion alone, 1,679 DPS, against the Dash's 187 and the Implosion's 178. A use is the Dash, plus the Implosion
 #   and the Explosion while the boss is Frozen (one Freeze consumed): DPS = Dash + Explosion x f_freeze. poe2db
 #   (Tasalios_Charge, read 16 Dec) agrees on the Freeze gate, but its Implosion card has no Attack Damage line (only the
-#   pull and a 3 m radius) where the overlay's set gives PoB damage: the Implosion is counted 0 (TASALIOS_IMPLOSION_HITS,
-#   the cautious reading; UNVERIFIED that it deals damage), the note's row gives it at its PoB damage. Its skill_riptide_explosion_damage_+%_final_per_target_monster_power (3% more a point of the targets' monster
+#   pull and a 3 m radius) where the overlay's set gives PoB damage. (R10 GEMR18, AUDIT100 A67-390: it was counted 0 on that
+#   UNVERIFIED claim, against CLAUDE.md rule 5) The overlay's Implosion set is a damaging one (is_area_damage, the Dash's
+#   base_additional_damage_from_distance, the skill's per-level baseMultiplier; other.lua TasaliosChargePlayer, game
+#   27434897), so PoB's reading is the headline: one Implosion hit a Frozen use at PoB's damage (TASALIOS_IMPLOSION_HITS
+#   1, a labelled assumption, LOW: poe2db's card disagrees), the row without it (poe2db's reading). Its skill_riptide_explosion_damage_+%_final_per_target_monster_power (3% more a point of the targets' monster
 #   power) isn't read (PoB maps none: an UNDERCOUNT on a fed boss, named).
 TASALIOS_CHARGE = "Tasalio's Charge"
 TASALIOS_CHARGE_SETS = ("Dash", "Implosion", "Explosion")
-TASALIOS_IMPLOSION_HITS = 0.0  # (UNVERIFIED that the Implosion deals damage: poe2db shows none; the note's row has it)
+TASALIOS_IMPLOSION_HITS = 1.0  # (R10 GEMR18, A67-390: PoB's / the overlay's damaging set, LOW; poe2db's card shows no damage: the row)
 AILMENT_SETS = {"Snipe": "model-gem17-snipe-icy-blast-freeze", "Elemental Sundering": "model-gem17-elemental-sundering-ailments",
                 CONCUSSIVE_TRAP: "model-gemr16-concussive-trap-ailments",
                 TASALIOS_CHARGE: "model-gemr17-tasalios-charge-freeze"}
@@ -16871,8 +16874,9 @@ def ailment_set_model(main: Skill | None, scored: str | None, sets: list[dict], 
         mix = {"Dash": 1.0, "Implosion": f * TASALIOS_IMPLOSION_HITS, "Explosion": f}
         steer = scored in ("Implosion", "Explosion") and f <= 0
         what = (f"the Dash ({dash:,.0f}) on every use, plus the Explosion ({blast:,.0f}) while the boss is Frozen "
-                f"({f:.0%}; it Consumes the Freeze). The Implosion counted 0 (poe2db's card gives it no damage, "
-                f"UNVERIFIED); row with it at PoB's {implode:,.0f}: {total + implode * (1 - TASALIOS_IMPLOSION_HITS) * f:,.0f}")
+                f"({f:.0%}; it Consumes the Freeze), with the Implosion before it ({implode:,.0f}, the overlay's damaging set "
+                f"as PoB calculates it, LOW: poe2db's card gives it no damage line, UNVERIFIED either way); row "
+                f"without the Implosion: {total - implode * TASALIOS_IMPLOSION_HITS * f:,.0f}")
         play = (f"Freeze the boss with another skill, then lance it with Tasalio's Charge: the Freeze implodes and "
                 f"explodes. Without a Freeze: {dash:,.0f} (the Dash alone); with this build's: {total:,.0f}.")
     else:
