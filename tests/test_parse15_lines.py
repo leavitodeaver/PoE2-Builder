@@ -34,3 +34,24 @@ def test_opening_blow_threshold_widens_the_window():
     assert c.opening_blow_share(0.0, 0.5, top) > c.opening_blow_share(0.0, 0.5)
     # (the line alone names Opening Blows, so the window is read for it)
     assert c.OPENING_BLOW_TEXT.search("50% increased Opening Blow Threshold")
+
+
+# --- The 1.0 maces' "chance for Empowered Slams to cause an Aftershock" takes every Warcry's Empowered slams ----------
+def test_mace_implicit_takes_every_empowered_slam(monkeypatch):
+    from builder.search.models import Skill
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    sunder = Skill("Sunder", group=1, attack=True)
+    slam = {"Attack", "Slam", "Melee", "Area"}
+    line = ["22% Surpassing chance for Empowered Slams to cause an Aftershock"]  # (Seeing Stars / Crown Mace)
+
+    def run(**kw):
+        return models.aftershock_model(line, {}, sunder, slam, [], {"Two Hand Mace"}, translate=lambda t: None, **kw)
+    # (Infernal Cry Empowers 50% of the slams, no Seismic Cry: 0.5 x 0.22 = +0.11 hits a slam)
+    mods, notes = run(empowered_any=(0.5, "Infernal Cry test"))
+    assert mods[0]["value"] == pytest.approx(11.0) and "Infernal Cry test" in notes[0]["basis"]
+    # (Seismic Cry's own extra Aftershock stays on its share; the implicit on every Empowered slam: 0.4 + 0.6 x 0.22)
+    mods, _ = run(empowered=(0.4, "Seismic"), empowered_any=(0.6, "all"))
+    assert mods[0]["value"] == pytest.approx(40.0 + 13.2)
+    # (no caller share: Seismic Cry's, as before; nothing Empowered: nothing)
+    assert run(empowered=(0.4, "Seismic"))[0][0]["value"] == pytest.approx(40.0 + 8.8)
+    assert run(empowered_any=(0.0, "none")) == ([], [])

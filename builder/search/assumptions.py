@@ -12783,6 +12783,13 @@ class Assumptions:
                 seis_paid = models.at_paid(build, stats)  # (R10 MODEL18: COST_CUT_READERS, the main's paid uses)
                 seis_uses, seis_how = self.empowered_uses(seis_paid, None, only=models.SEISMIC_CRY)
                 seismic = models.seismic_aftershocks(seis_uses, number(seis_paid.get("Speed")), seis_how)
+            # (PARSE15: the 1.0 maces' "chance for Empowered Slams" implicit (Seeing Stars, Crown Mace ...) takes the
+            # slams Empowered by every Warcry / Empowering skill of the build, not Seismic Cry's alone)
+            any_empowered = None
+            if rules10.on() and main.attack and any(models.EMPOWERED_AFTERSHOCK.match(t.strip()) for t in texts):
+                any_paid = models.at_paid(build, stats)
+                any_uses, any_how = self.empowered_uses(any_paid, None)
+                any_empowered = models.seismic_aftershocks(any_uses, number(any_paid.get("Speed")), any_how)
             # (MECHB71: Seismic Cry's quality, its Empowered slams' Aftershocks x (1 + 0.5% a point))
             seis_quality = max((number(x.get("quality")) for g_ in build.groups() if g_.get("enabled") is not False
                                 for x in g_.get("gems") or [] if x.get("name") == models.SEISMIC_CRY
@@ -12790,7 +12797,7 @@ class Assumptions:
             shock_mods, shock_notes = models.aftershock_model(
                 texts, stats, main, set(gem.get("skillTypes") or []), group["gems"] if group else [],
                 set(gem.get("weaponTypes") or []), models.cast_by_totem(found, main), forbidden, empowered=seismic,
-                empowered_more=seis_quality * models.SEISMIC_QUALITY_PER_POINT)
+                empowered_more=seis_quality * models.SEISMIC_QUALITY_PER_POINT, empowered_any=any_empowered)
             hand_mods, hand_notes = hand_mods + shock_mods, hand_notes + shock_notes
             hit_cut(build, shock_mods, main.name)  # (MECHB57: the Aftershocks' hits a slam, models.HIT_CUT_PER_USE)
             slam_hits = next((number(m.get(models.HIT_CUT_PER_USE)) for m in shock_mods

@@ -42413,10 +42413,12 @@ def ledger_slam_mores(texts: list[str], forbidden: set[str], mace: bool, shapesh
 def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_types: set[str], group_gems: list[dict],
                      weapon_types: set[str], totem: bool = False, forbidden: set[str] = frozenset(),
                      translate: Callable[[str], tuple | None] | None = None,
-                     empowered: tuple[float, str] = (0.0, ""), empowered_more: float = 0.0
-                     ) -> tuple[list[dict], list[dict]]:
+                     empowered: tuple[float, str] = (0.0, ""), empowered_more: float = 0.0,
+                     empowered_any: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """The main slam's Aftershocks (see above): a DPS "more" bringing its hits to 1 + A against the ledger's, and each
-    one-slot ailment's duration "more" bringing its applications to p (1 + A - A p). ([], []) for a non-slam."""
+    one-slot ailment's duration "more" bringing its applications to p (1 + A - A p). ([], []) for a non-slam.
+    `empowered_any` (PARSE15): the share of the slams Empowered by ANY of the build's skills, for the 1.0 maces'
+    "chance for Empowered Slams" implicit (EMPOWERED_AFTERSHOCK); None: Seismic Cry's `empowered` share, as before."""
     if main is None or "Slam" not in main_types or not main.attack:
         return [], []
     if translate is None:
@@ -42438,16 +42440,21 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
         why.append(f"Seismic Cry Empowers {seismic:.0%} of the slams to perform an additional Aftershock ({empowered[1]}; "
                    "GEM44, MEDIUM-LOW: on top of the chance roll)")
     extra += seismic
+    # (PARSE15) KeywordPopups Warcry (27434897): Warcries "[Empower] your subsequent Melee [Attack|Attacks]", so a slam
+    # is Empowered by every Warcry of the build (and the other Empowering skills), not by Seismic Cry alone: the
+    # implicit's share is every Empowering source's (Assumptions.empowered_uses with no support filter), Seismic Cry's
+    # own extra Aftershock still Seismic's (an UNDERCOUNT for a slam with another Warcry before: the line read 0)
+    implicit = empowered if empowered_any is None else empowered_any
     if total <= 0 and damage == 1.0 and dps == 1.0 and not extra and not (
-            rules10.on() and number(empowered[0]) > 0 and any(EMPOWERED_AFTERSHOCK.match(t.strip()) for t in texts)):
+            rules10.on() and number(implicit[0]) > 0 and any(EMPOWERED_AFTERSHOCK.match(t.strip()) for t in texts)):
         return [], []
     a = total / 100 if rules10.on() else min(1.0, total / 100)  # (R10: Surpassing in 1.0, 1.0.0 line 838)
     empowered_c = sum(float(m.group(1)) for t in texts if (m := EMPOWERED_AFTERSHOCK.match(t.strip())))
     if rules10.on() and empowered_c > 0:  # (R10: the 1.0 maces' implicit, EMPOWERED_AFTERSHOCK's note)
-        share_e = min(1.0, max(0.0, number(empowered[0])))
+        share_e = min(1.0, max(0.0, number(implicit[0])))
         a += share_e * empowered_c / 100
         why.append(f"{empowered_c:g}% chance for Empowered Slams (the 1.0 mace implicit) on the {share_e:.0%} of slams "
-                   f"Empowered" + (f" ({empowered[1]})" if share_e > 0 else ": no Empowered source in the build, 0")
+                   f"Empowered" + (f" ({implicit[1]})" if share_e > 0 else ": no Empowered source in the build, 0")
                    + f": +{share_e * empowered_c / 100:.2f} (1.0.0 line 1497)")
     delay = AFTERSHOCK_DELAY.get(main.name, 0.0)
     radius = number(stats.get("AreaOfEffectRadius")) / 10
