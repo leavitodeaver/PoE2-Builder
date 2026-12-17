@@ -101,7 +101,7 @@
    "kind": "notable",
    "lines": [
     "Select one option to allocate: Grants Item: Maligaro's Perfection | Grants Skill: Izaro's Prototype | Grants Skill: Cadigan's Masterwork",
-    "Maligaro's Perfection (item): Grants Skill: Maligaro's Extraction (its level: no source gives one; poe2db shows none; the base's inherent skill, ItemInherentSkills row 57, game 27464856: UNVERIFIED, not modelled); Extract an additional Impale on Hit",
+    "Maligaro's Perfection (item): Grants Skill: Level 1 Maligaro's Extraction (GGG's 1.0 screenshot, RESEARCH103 R103; poe2db's page shows no level; the game grants it as the base's inherent skill, ItemInherentSkills row 57, which on other bases follows item level: whether this one rises is UNVERIFIED); Extract an additional Impale on Hit",
     "Izaro's Prototype (Totem; AoE, Duration, Nova; level 18; 78 Mana): holds your Hazards in stasis, preventing them from being Triggered by enemies; periodically releases a Pulse, detonating and Rearming the Hazards; Totem duration 10 seconds; Limit 1 Totem; Pulse radius 4 metres; Pulses every 2.5 seconds; Modifiers to Cooldown Recovery Rate also apply to Pulse frequency; Detonated Hazards deal 30% less Damage (GGG tree export 73854d1 node 42151 option 42117, level 1, 1.0 PREVIEW: subject to change; the screenshots read every 2 seconds and had no 30% less)",
     "Cadigan's Masterwork (Buff; Persistent; level 18): a Masterwork Verisium Sentry grants random Runic Modifiers, changing between areas: 52% one, 35% two, 13% three"
    ],
