@@ -10398,6 +10398,9 @@ function bridge.useRates(args)
 			end
 			rates[#rates + 1] = {
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
+				-- (MECHR25; GEMR25 b52758093) PoB's own weapon "Default Attack" group (CalcSetup 1853: dual daggers' Dagger
+				-- Stab) out of Full DPS: models.press_choice gives it no name-keyed press (its uses are never paid)
+				defaultCopy = (group and group.source == "Default Attack" and not group.includeInFullDPS) or nil,
 				-- (MECHD33, A67-95) the row's granted effect id: Assumptions.press_mana leaves a Command row out of the
 				-- side groups' Mana only where item_presses charges that same Command (models.COMMAND_SKILL_IDS)
 				skillId = skill.activeEffect and skill.activeEffect.grantedEffect and skill.activeEffect.grantedEffect.id or nil,

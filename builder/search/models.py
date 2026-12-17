@@ -36251,8 +36251,19 @@ def press_fit_of(rate: dict, choices: dict | None) -> float:
     return 1.0
 
 
+# (MECHR25, the manager 17 Dec 09:58 / 10:07, from GEMR25 b52758093; an OVERCOUNT class) presses are keyed by skill
+# NAME, and with two daggers PoB adds its own weapon "Default Attack" group (CalcSetup 1853) also named Dagger Stab, out of
+# Full DPS: every reader walking useRates (conditions.skill_use_rate and the duration / fit paths, ~89 call sites) rated
+# that copy at the search's Dagger Stab press too, a second set of uses whose time press_model never charges (it charges
+# Full DPS groups only). The bridge's useRates now marks such a row (defaultCopy: source "Default Attack", out of Full
+# DPS), and press_choice / press_fit_of give it no press, here, once for every reader. A Default Attack group the player
+# put in Full DPS keeps its press (its time is charged). Its cooldown / duration rates are untouched (a weapon's default
+# attack has neither).
 def press_choice(rate: dict, choices: dict[str, float] | None) -> float | None:
-    """The chosen uses per second for a useRates row (its name, or its name before a stat set's label), or None."""
+    """The chosen uses per second for a useRates row (its name, or its name before a stat set's label), or None (also for
+    PoB's own Default Attack copy out of Full DPS, MECHR25)."""
+    if rate.get("defaultCopy"):
+        return None
     name = str(rate.get("name") or "")
     for skill, uses in (choices or {}).items():
         if name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:"):
