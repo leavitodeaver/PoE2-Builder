@@ -612,6 +612,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                   "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra
                 + side_notes)
     ratio = knife["ratio"] if knife else 1.0
+    from builder.search import r10_gemr1  # (R10 GEMR15: r10_gemr1.DUAL_AMBUSH_STAT's note, Dagger Stab)
+    dual_amb, dual_how = r10_gemr1.ambush_dual(build, name, stats)
+    ratio *= dual_amb
     kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f}
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
@@ -646,6 +649,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f" ({soak_how})" if soak_how else "")
              + (f", +{darkness:.0f} knives for the Darkness spent (x{ratio:.2f} the knives on the boss)"
                 if knife and ratio != 1.0 else "")
+             + (f"; {dual_how}" if dual_how else "")
              + (f" ({shade_how})" if shade_how else "")
              + (f", {tree['damage']:+g}% increased Damage with Ambushing Skills beside {inc_how}: x{amb_f:.3f} on "
                 f"your Ambushing hit (not on the Shades' repeats)" if tree["damage"] else "")

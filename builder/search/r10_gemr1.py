@@ -4394,3 +4394,53 @@ def blood_rage_gains(build) -> dict[str, tuple[float, str]]:
     return {text: (rate, (f"{BLOOD_RAGE}: {number(uses):.3f} uses/s ({how}) x {number(each):.1f} Rage consumed a use x "
                           f"{BLOOD_RAGE_PER_RAGE:.0%} Surpassing a Rage = {rate:.3f} Frenzy Charges/s (one per 100%, "
                           "the rest a chance; its Rage builds from 0 after each use, MEDIUM)"))}
+
+
+# Dagger Stab's Ambush (R10 GEMR15; GEMR14's screen row 209). 1.0 MeleeDaggerDaggerPlayer ("Strike quickly with your
+# Daggers, alternating between them. When Ambushing, dash to your target to Strike."; DualWieldOnly): constant
+# active_skill_damage_+%_final_while_dual_wielding_when_ambushing -30; skill_stat_descriptions.csd: "When [Ambushing],
+# both weapons [Hit] separately with {0}% less damage" (game 27434897). So an Ambushing use hits with BOTH daggers at
+# 70% each, where a plain use hits with one (PoB's dual-wield average of the two): x2 x 0.7 = x1.4 a use. PoB maps no
+# *_when_ambushing stat (checked: overlay 27434897 / vendor SkillStatMap and CalcOffence: no 'ambush'), and
+# preview/stealth.ambush_model's per-use multiplier read none (checked: git grep of 'dual_wielding_when_ambushing' /
+# 'both weapons hit separately' / 'Dagger Stab' over builder + engine of the nine lane tips + main: only
+# master_at_arms' thrown-skill note, another skill; the stat's carriers in the game tables: the sets of
+# MeleeDaggerDaggerPlayer and its Rogue Exile copy, no Mod or passive (q_stat.py); poe2db not fetched: UNVERIFIED
+# second source). Read from the skill's levelStats first (a per-level carrier), else DUAL_AMBUSH_CONSTANT: PoB's
+# calcLib.buildSkillInstanceStats (the bridge's levelStats) leaves constantStats out, so a constant reads only there
+# (POE2T31286: Dagger Stab's levelStats held no ambush stat).
+# Model: ambush_model's Ambush multiplier x (2 x (1 + v / 100)) when the build dual wields (PoB's OffHand.AverageHit
+# above 0); the Shades' repeats of an Ambush take it too (their repeat of the use, LOW: as the knives' ratio). Not read:
+# the dash (no time cost counted, LOW). Proof (real PoB, Dagger Stab with a Shroud group, a copy of its dagger in
+# Weapon 2): POE2T31286 (the factor unread) Ambush +2.4%, 31.76; POE2T31287 x1.40 a use, Ambush +5.3%, 32.57.
+DUAL_AMBUSH_STAT = "active_skill_damage_+%_final_while_dual_wielding_when_ambushing"
+DUAL_AMBUSH_CONSTANT = {"Dagger Stab": -30.0}  # (MeleeDaggerDaggerPlayer constantStats, game 27434897; every level)
+
+
+def ambush_dual_factor(pct: float, dual: bool) -> float:
+    """An Ambushing use's damage over a plain one's: both weapons hit at (1 + `pct` / 100) each when dual wielding."""
+    if not dual or not pct:
+        return 1.0
+    return 2.0 * max(1.0 + number(pct) / 100.0, 0.0)
+
+
+def ambush_dual(build, name: str, stats: dict) -> tuple[float, str]:
+    """(ambush_dual_factor for the main skill `name`, how); (1.0, "") when it carries no DUAL_AMBUSH_STAT."""
+    if not rules10.on():
+        return 1.0, ""
+    try:
+        row = next((s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[name])["skills"]
+                    if s.get("name") == name), {})
+    except Exception:  # noqa: BLE001
+        return 1.0, ""
+    pct = number(row.get(DUAL_AMBUSH_STAT)) or number(DUAL_AMBUSH_CONSTANT.get(name))
+    if not pct:
+        return 1.0, ""
+    if "OffHand.AverageHit" not in stats:
+        stats = {**stats, **build.call("stats", fields=["OffHand.AverageHit"])}
+    dual = number(stats.get("OffHand.AverageHit")) > 0
+    factor = ambush_dual_factor(pct, dual)
+    if not dual:
+        return 1.0, f"{name}: both weapons hit separately when Ambushing, but the build doesn't dual wield: x1"
+    return factor, (f"{name} Ambushing: both weapons hit separately with {-pct:g}% less damage (x2 x "
+                    f"{1 + pct / 100:.2f} = x{factor:.2f} a use over the plain use's one hit; the Shades' repeats too, LOW)")
