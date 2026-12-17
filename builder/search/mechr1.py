@@ -3151,3 +3151,94 @@ def side_parried_consumes(parries: float, main_eaten: float, side: list[tuple[st
                                    f"the plan's {float(parries or 0.0):.3f} parries/s, {max(float(main_eaten or 0.0), 0.0):.3f} "
                                    "eaten by the main skill first; one consumer a Parried, MECHR26, MEDIUM-LOW)"))
     return out, rows
+
+
+# --- A SIDE skill scored on a stance-only set (MECHR27, the manager 17 Dec 11:31 item 1; MECHR25's row; an OVERCOUNT) --
+# PoB scores a group beside the main on its chosen stat set at every use. For STANCE_ONLY_SETS' sets (Worldcutter's /
+# Cyclone's Blood- / Sand-Enhanced, Blade Plunge's Blood Ground / Sand Disks, Sword Slash's Blood Wave / Sand Disk,
+# Perforate's Blood Waves / Sand Disks) a use performs that set only from Blood / Sand Stance (each skill's 1.0 text,
+# STANCE_VARIANTS' note); the main skill's own uses are averaged by stance (stance_variant_model / plunge_blood_ground),
+# a side group's were not (only from an import or a kept side set: the search doesn't give a side group such a set).
+# Now its share of uses in the set's stance = the entries a second the main leaves (stance_entries less the main's own
+# uses in that stance, as sand_left) / its uses a second, at most 1 (one entry a use, as stance_shares); the rest of its
+# uses perform its plain set (STANCE_BASE, else its first set that isn't stance-only). Its PoB entry gets a DPS MORE of
+# share + (1 - share) x plain / scored, each per use (TotalDPS + its ailments / Speed, as stance_variant_model). Coats
+# (Blood-Soaked / Sand-Ingrained) aren't read for a side use: the lower reading (a possible UNDER, named). A channel's
+# window (Cyclone) is read per use here (LOW). No entry: every use plain.
+SIDE_STANCE_ENTRY = "model-mechr27-side-stance-sets"
+
+
+def side_stance_groups(groups: list[dict], main_index, copies=()) -> list[tuple[int, str, str, tuple[str, ...], int]]:
+    """[(group index, skill, its scored set's label, the stance kinds it needs, its active skill number)] for enabled
+    groups beside the main whose active skill is scored on a STANCE_ONLY_SETS set (see above)."""
+    out = []
+    for g in groups or ():
+        if g.get("enabled") is False or g.get("index") == main_index or g.get("index") in set(copies or ()):
+            continue
+        active = int(g.get("mainActiveSkill") or 1)
+        skills = g.get("skills") or []
+        if not 0 < active <= len(skills):
+            continue
+        skill = skills[active - 1] or {}
+        labels, at = skill.get("statSets") or [], skill.get("statSet")
+        name = skill.get("name")
+        gated = STANCE_ONLY_SETS.get(name or "") or {}
+        if not gated or not isinstance(at, int) or not 0 < at <= len(labels):
+            continue
+        label = labels[at - 1]
+        if label in gated:
+            out.append((g["index"], name, label, gated[label], active))
+    return out
+
+
+def side_stance_more(name: str, scored: str, sets: list[dict], share: float, uses: float = 0.0, how: str = ""
+                     ) -> tuple[list[dict], dict | None]:
+    """(mods for the side skill's PoB entry, its note) for a side `name` scored on the stance-only set `scored`, `share`
+    of its `uses` a second in that set's stance (see above). `sets`: its setRates read WITHOUT these mods
+    (SIDE_STANCE_ENTRY; probe POE2T32019: read with them, the plain set came back scaled to ~0 and the cut fed on itself).
+    The hit part (TotalDPS + its ailments) a DPS MORE; the set's own DoT (TotalDot: a ground, which PoB's DPS MORE doesn't
+    scale, CalcOffence 6170-6180) a Damage MORE on damage over time, at the ground's uptime under the boss:
+    min(1, the uses in the stance a second x the set's Duration) where PoB gives one, else the per-use share (lower).
+    ([], None) where PoB gives the sets no speed or damage."""
+    rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, DoT, duration)
+    for s in sets or ():
+        label, speed = s.get("label"), float(s.get("Speed") or 0)
+        if label and label not in rows and speed > 0:
+            hit = (float(s.get("TotalDPS") or 0) + sum(float(s.get(f) or 0) for f in AILMENT_FIELDS if f != "TotalDot")
+                   ) / speed
+            rows[label] = (hit, float(s.get("TotalDot") or 0), float(s.get("Duration") or 0))
+    gated = STANCE_ONLY_SETS.get(name) or {}
+    plain = STANCE_BASE.get(name)
+    if plain not in rows:
+        plain = next((label for label in rows if label not in gated), None)
+    if scored not in rows or rows[scored][0] + rows[scored][1] <= 0:
+        return [], None
+    share = min(max(float(share or 0.0), 0.0), 1.0)
+    s_hit, s_dot, lasts = rows[scored]
+    p_hit, p_dot, _ = rows.get(plain, (0.0, 0.0, 0.0)) if plain else (0.0, 0.0, 0.0)
+    mods: list[dict] = []
+    parts = []
+    if s_hit > 0:
+        avg = share * s_hit + (1 - share) * p_hit
+        if abs(avg / s_hit - 1) > 1e-9:
+            mods.append(raw_mod("DPS", "MORE", 100 * (avg / s_hit - 1), name, tag=SIDE_STANCE_ENTRY))
+        parts.append(f"hits x{avg / s_hit:.3f} ({s_hit:,.0f} a use in the stance, {p_hit:,.0f} plain)")
+    if s_dot > 0:
+        up = min(1.0, share * max(float(uses or 0.0), 0.0) * lasts) if lasts > 0 else share
+        dot = up + (1 - up) * min(p_dot / s_dot, 1.0)
+        if abs(dot - 1) > 1e-9:
+            mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (dot - 1)), name, tag=SIDE_STANCE_ENTRY,
+                                mod_flags=["Dot"]))
+        parts.append(f"its DoT ({s_dot:,.0f} DPS) x{dot:.3f}: up {up:.0%} of the fight"
+                     + (f" ({share * float(uses or 0):.3f} stance uses/s x {lasts:g} s)" if lasts > 0 else
+                        " (no duration read: the per-use share, the lower reading)"))
+    if not mods:
+        return [], None
+    return mods, {"label": f"{name} beside the main: its {scored} set only from its stance*",
+                  "value": "; ".join(parts), "confidence": "MEDIUM-LOW", "entry": SIDE_STANCE_ENTRY,
+                  "basis": (f"PoB scores {name}'s {scored} set at every use; it happens only on a use from Blood / Sand "
+                            f"Stance: {share:.0%} of its uses ({how or 'no entry left for it'}), the rest its "
+                            f"{plain or 'plain use (no plain set read: 0)'}; coats not read for a side use (the lower "
+                            "reading); a DoT Damage MORE also reaches the set's ailments (none on these sets read; LOW "
+                            "where they have one). Without a stance entry: every use plain"),
+                  "play": f"Use {name} right after a Blood / Sand Stance entry to get its {scored} set"}

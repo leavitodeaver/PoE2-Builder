@@ -12659,6 +12659,7 @@ class Assumptions:
                                                             forbidden)
                 hand_mods, hand_notes = hand_mods + fin_mods, hand_notes + fin_notes
                 hit_cut(build, fin_mods, main.name)
+        mr27ss_spent: dict[str, float] = {}  # (MECHR27: the main's own Blood / Sand Stance uses a second, below)
         if main is not None and group and main.name in mechr1.STANCE_VARIANTS and rules10.on():
             # (MECHR1: the Sword skills' Ready / Blood / Sand Stance stat sets at the main's uses by stance)
             from builder.preview import buried as mr1sv_buried
@@ -12708,6 +12709,8 @@ class Assumptions:
             mr5sp_raw = mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both)
             build.sand_spent = (mr1sv_sand if mr1sv_window else mr1sv_u * (mr5sp_raw["sand"] + mr5sp_raw["both"]),
                                 main.name)
+            mr27ss_spent = {"sand": build.sand_spent[0],
+                            "blood": mr1sv_blood if mr1sv_window else mr1sv_u * (mr5sp_raw["blood"] + mr5sp_raw["both"])}
             mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
@@ -12780,6 +12783,7 @@ class Assumptions:
             build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"], mr4bp_others,
                                                      mr7bp_limit), main.name)
             build.sand_spent = (mr4bp_u * (mr4bp_shares["sand"] + mr4bp_shares["both"]), main.name)  # (MECHR5 row 2)
+            mr27ss_spent = {"sand": build.sand_spent[0], "blood": mr4bp_u * (mr4bp_shares["blood"] + mr4bp_shares["both"])}
             # (MECHR14 row 1, RESEARCH120 B33: its Blood Ground from Blood Stance, scored at its uptime and published as
             # (DoT, uptime, PoB's counted) for the strongest-ground readers, gem-10's blood_ground_dps, a round behind)
             mr14bg_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
@@ -12818,6 +12822,37 @@ class Assumptions:
                 mr5sl_took = number(mr5sl_spent[0]) if mr5sl_spent[1] == main.name else 0.0
                 mr5sl_left, mr5sl_lhow = mechr1.sand_left(mr5sl_sand, mr5sl_took, main.name)
                 build.sand_left = (mr5sl_left, f"{mr5sl_lhow} ({mr5sl_how})")
+            # (MECHR27, mechr1.side_stance_more's note: a SIDE skill scored on a stance-only set, at its stance share)
+            mr27ss_groups = mechr1.side_stance_groups(build.groups(), (group or {}).get("index"),
+                                                      mechr1.name_copy_groups(build.groups()))
+            if mr27ss_groups:
+                from builder.preview import buried as mr27ss_buried
+
+                mr27ss_st = {}
+                for mr27ss_name in r10_models10.STANCE_ENTERS:
+                    mr27ss_uses, mr27ss_h = mr27ss_buried._uses(build, main, stats, mr27ss_name)[:2]
+                    if mr27ss_uses > 0:
+                        mr27ss_st[mr27ss_name] = (mr27ss_uses, conditions_mod.charges_reaching(
+                            build, "Frenzy", mr27ss_name)[0], mr27ss_h)
+                mr27ss_sand, mr27ss_blood, mr27ss_how = r10_models10.stance_entries(
+                    mechr1.with_parried_consumes(build, mr27ss_st))
+                mr27ss_left = {"blood": max(mr27ss_blood - number(mr27ss_spent.get("blood")), 0.0),
+                               "sand": max(mr27ss_sand - number(mr27ss_spent.get("sand")), 0.0)}
+                mr27ss_choices = models.press_choices(build)
+                for mr27ss_i, mr27ss_skill, mr27ss_label, mr27ss_kinds, mr27ss_act in mr27ss_groups:
+                    mr27ss_rows = build.call("useRates", indices=[mr27ss_i], actives=[mr27ss_act])["rates"]
+                    mr27ss_u = conditions_mod.skill_use_rate(mr27ss_rows[0], mr27ss_choices)[0] if mr27ss_rows else 0.0
+                    mr27ss_kind = "blood" if "blood" in mr27ss_kinds else "sand"
+                    mr27ss_share = min(1.0, mr27ss_left[mr27ss_kind] / mr27ss_u) if mr27ss_u > 0 else 0.0
+                    mr27ss_mods, mr27ss_note = mechr1.side_stance_more(
+                        mr27ss_skill, mr27ss_label,
+                        build.call("setRates", index=mr27ss_i, active=mr27ss_act,
+                                   without=[mechr1.SIDE_STANCE_ENTRY])["sets"], mr27ss_share, mr27ss_u,
+                        f"{mr27ss_left[mr27ss_kind]:.3f} {mr27ss_kind.capitalize()} Stance entries/s left by the main "
+                        f"skill over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})")
+                    if mr27ss_note:
+                        hand_mods = hand_mods + mr27ss_mods
+                        hand_notes = hand_notes + [mr27ss_note]
         if main is not None and group and main.name in mechr1.FRENZY_VARIANTS and rules10.on():
             # (MECHR4: Sand Scour's Sand Disks set only on its uses that Consume a Frenzy Charge, mechr1.FRENZY_VARIANTS)
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))
