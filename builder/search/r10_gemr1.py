@@ -7362,3 +7362,73 @@ def soulrend_repeats(main, forbidden=frozenset()) -> tuple[list[dict], list[dict
                   f"5% longer each): uses x{1 / longer:.3f} (PoB's rate was too high), hits x{hits / longer:.3f}; its "
                   "debuff re-applied, not stacked"),
         "play": f"Soulrend: each cast fires {hits} projectiles in {longer:.2f}x the cast time"}]
+
+
+# (GEMR31; RESEARCH125 B6(b) / B7(b), HIGH; MECHR26 row 209, an UNDERCOUNT: 0 before) Sulphite Grenade's
+# "sulphite_grenade_spire_mined_buff_*" stats ARE the Sulphite Intoxication buff (BuffDefinitions sulphite_spire_mined_buff,
+# Name 'Sulphite Intoxication'; nothing is mined: a leftover id). The 1.0 skill text: "You and Allies in the blast area
+# are granted the Sulphite Intoxication Buff"; on the grenade 10% movement speed, 30% of Damage gained as extra Lightning
+# (non_skill_base_all_damage_%_to_gain_as_lightning: every skill), +15% all Elemental Resistances (KeywordPopups 1134
+# says +20%: the grenade's own 15 is used, the keyword's a row); "By default it lasts for 6 seconds" (KeywordPopups
+# 1134; the set's base_secondary_skill_effect_duration is 0, so no duration modifier read). No reader (checked: git grep
+# -i sulphite over builder / engine of gem-10, mech-r1, parse-3, items-17, roles-1: none; PoB maps none of the three
+# stats: the 1.0 overlay SkillStatMap). MODEL (the build's own rate, no flat number): uptime = min(1, the grenade's uses a
+# second x 6 s) while YOU stand in the blast. The grenade bounces to the boss: you are in its blast when the boss
+# distance (the config's enemyDistance) is within its radius (PoB's areaRadius, ~2-2.4 m), else, for a side Sulphite
+# group, the play is to fire it at your own feet (its blast then misses the boss: a side group's hits aren't in the
+# main score); a MAIN Sulphite Grenade beyond its radius gets none (its blasts must hit the boss), the at-your-feet use a
+# row. Allies in the blast (minions) not counted (an UNDERCOUNT for minion builds, named).
+SULPHITE = "Sulphite Grenade"
+SULPHITE_ENTRY = "model-gemr31-sulphite-intoxication"
+SULPHITE_SECONDS = 6.0  # (KeywordPopups 1134 "By default it lasts for 6 seconds")
+SULPHITE_BUFF = (10.0, 30.0, 15.0)  # (movement speed %, gain as Lightning %, all elemental resistances %)
+SULPHITE_KW_RES = 20.0  # (KeywordPopups 1134's +20%: a row)
+
+
+def sulphite_uptime(uses: float, seconds: float = SULPHITE_SECONDS) -> float:
+    """(GEMR31) Sulphite Intoxication's uptime from `uses` grenades a second whose blast you stand in."""
+    return min(1.0, max(number(uses), 0.0) * seconds)
+
+
+def sulphite_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Sulphite Intoxication on you from your own Sulphite Grenades (see above)."""
+    from builder.search import conditions as conditions_mod, models
+    if not rules10.on() or SULPHITE_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    group = next((g for g in build.groups() or [] if g.get("enabled", True)
+                  and any(x.get("name") == SULPHITE and x.get("enabled", True) for x in g.get("gems") or [])), None)
+    if group is None:
+        return [], []
+    row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"] or []
+                if r.get("name") == SULPHITE), None) or {}
+    is_main = main is not None and main.name == SULPHITE and getattr(main, "group", None) == group["index"]
+    if is_main:
+        uses, use_how = number(row.get("speed")), "the main skill's own uses (PoB's Speed, its cooldown in it)"
+    else:
+        uses, use_how, _ = conditions_mod.skill_use_rate(row, models.press_choices(build))
+    radius = number(row.get("areaRadius") or row.get("AreaOfEffectRadius")) / 10 or 2.0
+    metres = number(((build.call("getConfig") or {}).get("input") or {}).get("enemyDistance")) / 10
+    in_blast = metres <= radius
+    up = sulphite_uptime(uses)
+    counted = up if (in_blast or not is_main) else 0.0
+    ms, gain, res = SULPHITE_BUFF
+    label = "Sulphite Intoxication (your Sulphite Grenades' blast)*"
+    where = (f"you stand within its {radius:g} m blast at the boss ({metres:g} m away)" if in_blast else
+             (f"fire it at your own feet ({metres:g} m from the boss, beyond its {radius:g} m blast; its blasts then miss "
+              "the boss)" if not is_main else
+              f"you stand {metres:g} m from the boss, beyond the {radius:g} m blast of your main grenades: 0 (firing some "
+              f"at your feet instead would give {up:.0%} uptime and lose those blasts' damage)"))
+    mods = ([models.raw_mod("DamageGainAsLightning", "BASE", round(gain * counted, 4), tag=SULPHITE_ENTRY),
+             models.raw_mod("ElementalResist", "BASE", round(res * counted, 4), tag=SULPHITE_ENTRY),
+             models.raw_mod("MovementSpeed", "INC", round(ms * counted, 4), tag=SULPHITE_ENTRY)] if counted > 0 else [])
+    return mods, [{
+        "label": label, "value": f"{counted:.0%} uptime: +{gain * counted:.3g}% of Damage as Lightning",
+        "confidence": "MEDIUM", "entry": SULPHITE_ENTRY,
+        "basis": (f"{uses:.3g} grenades a second ({use_how}) x {SULPHITE_SECONDS:g} s = {up:.0%} uptime; {where}. "
+                  f"The buff: {gain:g}% of Damage gained as Lightning, +{res:g}% all Elemental Resistances, {ms:g}% "
+                  "movement speed (the grenade's stats; PoB reads none: 0 before)"),
+        "rows": [f"with the keyword's +{SULPHITE_KW_RES:g}% resistances instead of the grenade's {res:g}%",
+                 "not counted (an UNDERCOUNT for minion builds): Allies (your minions) in the blast get it too"],
+        "play": (f"Stand in your Sulphite Grenade's blast ({where}): with it {counted:.0%} uptime of +{gain:g}% "
+                 "Damage as Lightning; without it none")}]
