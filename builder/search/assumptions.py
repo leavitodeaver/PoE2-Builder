@@ -14789,6 +14789,52 @@ class Assumptions:
                 is_kills.get("_map_size"), is_kills.get("_map_targets"), is_kills.get("_map_fight"),
                 bool(main is not None and getattr(main, "attack", False)), forbidden)
             mods, notes = mods + is_mods, notes + is_notes
+        build.cond_chains = 0.0  # (PARSE18 row 2: Build.added_stats -> objective.clear_estimate's chains)
+        cc_extra = 0.0
+        if main is not None and main.group is not None and main.name in models.COND_CHAIN_SKILLS:  # (one PoB call less
+            # for every other main: only these carry the stats, a test scans the overlay)
+            cc_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
+                             if r.get("name") == main.name and r.get("group") == main.group and r.get("levelStats")), {})
+            if any(models.number(cc_level.get(cc_s)) > 0 for cc_s in (
+                    models.AMBUSH_CHAINS_STAT, models.POISONED_CHAINS_STAT, models.SHOCKED_CHAINS_STAT)):
+                from builder.search import objective as cc_obj
+
+                cc_seen = build.call("stats", fields=["Speed", cc_obj.USE_SHARE, "ChainMax", "ShockChancePerHit",
+                                                      "ShockDuration", "PoisonChancePerHit", "PoisonDuration"])
+                cc_uses = models.number(cc_seen.get("Speed")) * cc_obj.use_share(cc_seen)
+                cc_pack, cc_shares = None, {}
+                if packs_mod.is_mapping_build(build):
+                    cc_kills = packs_mod.kill_stats(build)
+                    cc_pack = models.number(cc_kills.get("_map_size")) or None
+                    cc_choices = models.press_choices(build)
+                    for cc_what, cc_dur in (("Shock", conditions_mod.AILMENT_DURATION.get("Shock", 4.0)),
+                                            ("Poison", conditions_mod.AILMENT_DURATION.get("Poison", 4.0))):
+                        cc_others, cc_names = 0.0, []  # (the build's other groups' Hits inflicting it on the pack)
+                        for cc_g in build.groups():
+                            if cc_g.get("enabled") is False or cc_g.get("index") == main.group:
+                                continue
+                            for cc_r in build.call("useRates", indices=[cc_g["index"]])["rates"][:1]:
+                                cc_u = (models.number(cc_r.get("speed")) if cc_r.get("triggered")
+                                        else conditions_mod.skill_use_rate(cc_r, cc_choices)[0])
+                                cc_c = min(models.number(cc_r.get(f"{cc_what}ChancePerHit")
+                                                         or cc_r.get(f"{cc_what}ChanceOnHit")), 100.0) / 100  # (a
+                                # useRates row holds PoisonChanceOnHit, not PerHit)
+                                cc_t = models.number(cc_r.get(f"{cc_what}Duration")) or cc_dur
+                                if cc_u * cc_c > 0:
+                                    cc_others += cc_u * min(models.number(cc_r.get("HitChance")) or 100.0, 100.0) / 100                                         * cc_c * cc_t
+                                    cc_names.append(f"{cc_r.get('name')} {cc_u:.2f}/s x {cc_c:.0%} x {cc_t:.1f} s")
+                        cc_shares[cc_what] = models.ailing_share(
+                            models.number(cc_seen.get(f"{cc_what}ChancePerHit")) / 100,
+                            models.number(cc_seen.get(f"{cc_what}Duration")) or cc_dur, cc_uses,
+                            cc_kills.get("_map_size"), cc_kills.get("_map_targets"), cc_kills.get("_map_fight"),
+                            cc_others, ", ".join(cc_names))
+                cc_ambush = (getattr(build, "ambush_side", None) or {}).get("share")
+                cc_extra, cc_notes = models.conditional_chain_extra(
+                    main.name, cc_level, cc_ambush, cc_shares.get("Poison", (0.0, "not read")),
+                    cc_shares.get("Shock", (0.0, "not read")), cc_pack,
+                    chains=models.number(cc_seen.get("ChainMax")), forbidden=forbidden)
+                build.cond_chains = cc_extra
+                notes = notes + cc_notes
         build.bleed_chains = 0.0  # (PARSE17 row 1090: Build.added_stats -> objective.clear_estimate's chains)
         if any(models.DAGGER_BLEED_CHAIN.match(e["text"].strip()) for e in source_lines):
             from builder.search import objective as bc_obj
@@ -14801,7 +14847,8 @@ class Assumptions:
             bc_extra, bc_notes = models.bleed_chain_extra(
                 [e["text"] for e in source_lines], models.number(bc_seen.get("BleedChancePerHit")) / 100, bc_dagger,
                 float(bc_obj.PACK_SIZE), forbidden,  # (the clear estimate's own pack: a clear read, boss DPS untouched)
-                chains=models.number(bc_seen.get("ChainMax")))  # (A67-424: its own chains' runs)
+                chains=models.number(bc_seen.get("ChainMax")) + cc_extra)  # (A67-424: its own chains' runs; PARSE18
+                # row 2: its conditional chains too)
             build.bleed_chains = bc_extra
             notes = notes + bc_notes
         if any(models.BOAR_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE17: Spirit of the Boar's boars)

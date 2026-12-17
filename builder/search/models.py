@@ -64823,3 +64823,110 @@ def blood_stance_ground(blood_entries: float, entries_how: str, payoffs: dict[st
     how = (f"its uses from Blood Stance: {rate:.3f}/s of its {uses:.2f} uses/s ({entries_how}); the ground only from "
            "Blood Stance (its 1.0 text)")
     return {f"{name} (from Blood Stance)": (rate, how, BLOOD_STANCE_GROUND[name] * mod, radius)}, every
+
+
+# (PARSE18 row 2; PARSE17's FOR MAP: an UNDERCOUNT of the mapping clear) Skills whose Chains only come under a condition,
+# which PoB reads none of (checked: the 1.0 overlay game-27464856 Data/Skills statMaps and PoB's vendor src: the three
+# stat ids appear only in the skills' stat lists and stat descriptions; gem-10 a441dea1b names Cobra Lash's on a lone
+# boss as adding no hit, KeywordPopups Chain: "Enemies cannot be targeted more than once in the same Chain"), so the
+# clear estimate counted them as 0 chains (POE2T31187: Cobra Lash / Shockchain Arrow ChainMax 0). Read from the main's
+# own built stats (the bridge's activeSkills levelStats: its level, quality and alt quality):
+# - Cobra Lash "Chains when used from Stealth": number_of_additional_chains_when_ambushing (4 at levels 1-8, 5 at 9-16,
+#   6 at 17-24 ... 8 at 33-40, the overlay's levels; gem-10's "4 at every level" note is off: FOR GEM13), on the share of
+#   its uses that Ambush: the Stealth model's (builder/preview/stealth.py ambush_model, build.ambush_side["share"]: the
+#   build's own Stealth entries, a pass behind; no Stealth source: 0, no flat rate).
+# - Cobra Lash's alternate quality "chains after hitting the first Poisoned target"
+#   (number_of_additional_chains_to_add_after_hitting_the_first_poisoned_target, 0.2 a quality: a Gemling Legionnaire's
+#   Advanced Thaumaturgy, PoB's altGemQuality) and Shockchain Arrow's 3 chains "on first hitting a Shocked or
+#   Electrocuted enemy" (shockchain_arrow_X_additional_chains_on_first_hitting_shocked_or_electrocuted_enemy; it "homes
+#   in on enemies afflicted by Lightning Ailments", so ANY afflicted pack member in reach starts them): on the share of
+#   uses that find an afflicted pack member, from the main's own Hits on the pack (ailing_share: each member hit every
+#   size / (targets x uses/s) s, afflicted at the main's chance per Hit while the ailment lasts; the members alive taken
+#   as half the pack on average, LOW-MEDIUM; the first use on a fresh pack finds none) and from the build's OTHER
+#   skills' Shocks / Poisons (their hits a second x chance per Hit x the ailment's seconds, each on one member).
+#   Shockchain Arrow itself never Shocks (its sets' never_shock): its chains come from other skills' Shocks, or its
+#   own Electrocutes (not read: an UNDERCOUNT, named). Mapping requests only (a lone boss: no chain target).
+# Published as COND_CHAIN_FIELD (Build.added_stats), added to the main's ChainMax by objective.clear_estimate (as row
+# 1090's), held to the pack less the first target and the skill's own chains. Not read: Shockchain's Shockwave on each
+# chain hit (an area: an UNDERCOUNT).
+COND_CHAIN_FIELD = "LedgerCondChains"
+COND_CHAIN_ENTRY = "parse18-conditional-chains"
+AMBUSH_CHAINS_STAT = "number_of_additional_chains_when_ambushing"
+POISONED_CHAINS_STAT = "number_of_additional_chains_to_add_after_hitting_the_first_poisoned_target"
+SHOCKED_CHAINS_STAT = "shockchain_arrow_X_additional_chains_on_first_hitting_shocked_or_electrocuted_enemy"
+# the skills carrying any of the three (checked: every Data/Skills file of the 1.0 overlay game-27464856, skill and
+# support, level / constant / quality / alt-quality stats; Mods / passives carry none: Stats ids holding
+# "chains_when_ambushing" / "first_poisoned_target" / "shocked_or_electrocuted" in Mods.json and PassiveSkills.json
+# give no rows; test_parse17_lines pins the overlay scan)
+COND_CHAIN_SKILLS = frozenset({"Cobra Lash", "Shockchain Arrow"})
+
+
+def ailing_share(chance: float, duration: float, uses: float, size: float, targets: float, fight: float,
+                 others: float = 0.0, others_how: str = "") -> tuple[float, str]:
+    """(PARSE18 row 2) (the share of the main's uses on a map pack that find a pack member under its ailment, how) from
+    its own chance per Hit (0-1), the ailment's seconds, its uses a second, the pack (size, members reached a use,
+    seconds a pack takes) and `others`: the ailment-seconds a second the build's other skills put on the pack (each
+    landing on one member)."""
+    c, d, u = min(max(number(chance), 0.0), 1.0), max(number(duration), 0.0), max(number(uses), 0.0)
+    size, targets = max(number(size), 0.0), min(max(number(targets), 0.0), max(number(size), 0.0))
+    if u <= 0 or size <= 1 or targets <= 0:
+        return 0.0, "no use or pack"
+    alive = max(1.0, size / 2)
+    every = size / (targets * u)
+    one = c * min(1.0, d / every) if d > 0 else 0.0
+    per_pack = max(1.0, max(number(fight), 0.0) * u)
+    own = (1 - (1 - one) ** alive) * (1 - 1 / per_pack)
+    other_one = min(1.0, max(number(others), 0.0) / size)
+    other = 1 - (1 - other_one) ** alive
+    share = 1 - (1 - own) * (1 - other)
+    if share <= 0:
+        return 0.0, "no Hit of the build's inflicts it on the pack (its own chance 0, no other skill's)"
+    parts = []
+    if one > 0:
+        parts.append(f"its own Hits: each member hit every {every:.2f} s, afflicted {one:.0%} of the time ({c:.0%} a "
+                     f"Hit, {d:.1f} s); any of ~{alive:.1f} living members {1 - (1 - one) ** alive:.0%}; the first of "
+                     f"{per_pack:.1f} uses a pack finds none")
+    if other_one > 0:
+        parts.append(f"other skills: {number(others):.2f} ailment-seconds a second over {size:.1f} members, each "
+                     f"afflicted {other_one:.0%}, any of ~{alive:.1f} {other:.0%} ({others_how})")
+    return share, "; ".join(parts)
+
+
+def conditional_chain_extra(name: str, level_stats: dict, ambush: float | None, poisoned: tuple[float, str],
+                            shocked: tuple[float, str], pack: float | None, chains: float = 0.0,
+                            forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(PARSE18 row 2, the note above) (extra chains on mapping, notes) for the main skill `name` from its built stats,
+    the Stealth model's Ambush share of its uses (None: not read), the (share, how) of its uses finding a Poisoned /
+    a Shocked pack member, the pack's size (None: a boss fight) and its own chains."""
+    level_stats = level_stats or {}
+    n_amb, n_poi, n_sho = (max(number(level_stats.get(s)), 0.0) for s in
+                           (AMBUSH_CHAINS_STAT, POISONED_CHAINS_STAT, SHOCKED_CHAINS_STAT))
+    if (n_amb <= 0 and n_poi <= 0 and n_sho <= 0) or COND_CHAIN_ENTRY in forbidden:
+        return 0.0, []
+    label = f"{name}: its conditional Chains on the map packs*"
+    if not pack or pack <= 1:
+        return 0.0, [{"label": label, "value": "0 chains", "confidence": "MEDIUM", "entry": COND_CHAIN_ENTRY,
+                      "basis": ("a boss fight: an enemy can't be targeted twice in one Chain (KeywordPopups Chain), so "
+                                "its conditional Chains add no hit; read on mapping requests"), "play": ""}]
+    parts, rows, total = [], [], 0.0
+    if n_amb > 0:
+        share = min(max(number(ambush), 0.0), 1.0) if ambush is not None else 0.0
+        total += n_amb * share
+        parts.append(f"{n_amb:g} chains when Ambushing x {share:.0%} of its uses Ambushing ("
+                     + ("the Stealth model's share" if ambush is not None else "no Stealth source read: 0") + ")")
+        rows.append(f"every use from Stealth +{n_amb:g}")
+    for n, (share, how), what in ((n_poi, poisoned, "Poisoned"), (n_sho, shocked, "Shocked")):
+        if n > 0:
+            share = min(max(number(share), 0.0), 1.0)
+            total += n * share
+            parts.append(f"{n:g} chains after hitting a {what} target x {share:.0%} of its uses ({how})")
+            rows.append(f"every use finding a {what} target +{n:g}")
+    extra = max(min(total, pack - 1 - max(number(chains), 0.0)), 0.0)
+    return extra, [{"label": label, "value": f"+{extra:.2f} chains", "confidence": "LOW-MEDIUM",
+                    "entry": COND_CHAIN_ENTRY,
+                    "basis": ("PoB scores none of them (ChainMax 0 from them). " + "; ".join(parts)
+                              + f": +{extra:.2f} to the clear's chains (at most the pack less the first and its own "
+                              f"{max(number(chains), 0.0):g}). Rows: " + "; ".join(rows) + ". Not read (an UNDERCOUNT): "
+                              "Electrocutes (Shockchain's own buildup included), Shockchain's Shockwave on each chain "
+                              "hit. A boss fight: 0"),
+                    "play": ("Feed the condition: " + "; ".join(rows) + " on the map packs")}]
