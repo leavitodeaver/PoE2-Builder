@@ -1682,6 +1682,37 @@ do
 				row[2] = 6000
 			end
 		end
+		-- (GEMR30; MECHR26 rows 384 / 419) two 1.0 support stats PoB maps nowhere (checked: the 1.0 overlay's
+		-- SkillStatMap.lua and vendor src: no key, no "acrimony" / "support_decay_" anywhere; git grep over gem-10, mech-r1,
+		-- parse-3, items-17, roles-1, fixup-2, pbexport-8, main: no reader): Acrimony (sup_int.lua SupportAcrimonyPlayer,
+		-- support_acrimony_damage_over_time_+%_final 20: "Non-Ailment damage over time from Supported Skills deals more
+		-- damage", an UNDERCOUNT) and Decay (SupportDecayPlayer, support_decay_damage_+%_final -25: "causing the Skill to
+		-- apply more Decay but deal less damage", an OVERCOUNT of the supported skill's damage). Acrimony's MORE is PoB's Dot
+		-- MORE with a counter MORE on Dot + Ailment taking it back out of the skill's ailments (a mod can't say "not an
+		-- ailment": 1.2 x 1/1.2 = 1). Decay's "less damage" is all the skill's damage. Mapped only where nothing maps it yet
+		-- and the set carries it. Decay's other stat (support_decay_decay_inflicted_+%_final 100, more Decay inflicted) feeds
+		-- Decay-consuming skills: not read here (the report's FOR item).
+		for _, spec in ipairs({ { id = "SupportAcrimonyPlayer", stat = "support_acrimony_damage_over_time_+%_final" },
+				{ id = "SupportDecayPlayer", stat = "support_decay_damage_+%_final" } }) do
+			local gem = data.skills[spec.id]
+			local gset = gem and gem.statSets and gem.statSets[1]
+			local value
+			for _, row in ipairs(gset and gset.constantStats or { }) do
+				if row[1] == spec.stat then
+					value = row[2]
+				end
+			end
+			if value and gset.statMap and not gset.statMap[spec.stat] then
+				if spec.id == "SupportAcrimonyPlayer" then
+					rawset(gset.statMap, spec.stat, {
+						{ name = "Damage", type = "MORE", flags = ModFlag.Dot, keywordFlags = 0 },
+						{ { name = "Damage", type = "MORE", flags = bit.bor(ModFlag.Dot, ModFlag.Ailment), keywordFlags = 0 },
+							value = -100 * value / (100 + value) } })
+				else
+					rawset(gset.statMap, spec.stat, { { name = "Damage", type = "MORE", flags = 0, keywordFlags = 0 } })
+				end
+			end
+		end
 		local inferno = data.skills.SupportIgniteDurationPlayerThree
 		if inferno then
 			inferno.gemFamily = { "Inferno" }
