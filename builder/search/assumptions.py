@@ -11368,6 +11368,18 @@ class Assumptions:
             if mr22cr_pdr < 0:
                 hand_mods = hand_mods + [models.raw_mod("EnemyPhysicalDamageReduction", "BASE", mr22cr_pdr)]
             hand_notes = hand_notes + mr22cr_notes
+        if main is not None and group and rules10.on() and any(mechr1.COURSING_ENERGY.match(t.strip()) for t in texts):
+            # (MECHR23 row 2: Coursing Energy, the main's Lightning builds Electrocute on the build's Shocked Ground;
+            # "already" read without this model's own mods, setRates' without)
+            mr23ce_rows = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                                     without=[mechr1.COURSING_ENTRY])["sets"]
+            mr23ce_row = next((r for r in mr23ce_rows if r.get("label") == main.stat_set), None) or (
+                mr23ce_rows[0] if mr23ce_rows else {})
+            mr23ce_light = number(build.call("stats", fields=["LightningHitAverage"]).get("LightningHitAverage"))
+            mr23ce_mods, mr23ce_notes = mechr1.coursing_energy_model(
+                texts, main.name, getattr(build, "shocked_ground_up", None),
+                number(mr23ce_row.get("ElectrocuteLightningMax")) > 0, mr23ce_light)
+            hand_mods, hand_notes = hand_mods + mr23ce_mods, hand_notes + mr23ce_notes
         presses: dict[str, tuple[float, str]] = {}  # (item-granted skills the build presses: models.ITEM_PRESSES)
         presses.update(navira_presses)  # (COV80: Navira's Well / Oasis pressed on cooldown, models.navira_model)
         # (MECHR9; POE2T30175, an UNDERCOUNT: models.MARK_PRESSES_KEY's note) a side Mark's Mana at the uses mark_model

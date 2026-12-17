@@ -11612,7 +11612,10 @@ function bridge.setRates(args)
 					-- Midnight Zenith's Crystal set, models.midnight_zenith_model)
 					"IceCrystalLife",
 					-- (MECHR23: a charged Buried Blade's charge length, mechr1.blade_zap_model)
-					"DurationSecondary" }) do
+					"DurationSecondary",
+					-- (MECHR23: whether the set's Lightning already builds Electrocute, mechr1.coursing_energy_model;
+					-- CalcOffence 5085-5087 sets it only for a type that can Electrocute)
+					"ElectrocuteBuildupAvg", "ElectrocuteLightningMax" }) do
 				if type(output[field]) == "number" then
 					entry[field] = jsonNumber(output[field])
 				end

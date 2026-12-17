@@ -2098,6 +2098,61 @@ def blade_zap_model(main_name: str | None, scored: str | None, row: dict | None,
                  f"{zaps:.1f} times. Without a charge: 0 zaps; with it: x{zaps:.2f} on the set")}]
 
 
+# --- Coursing Energy: Lightning Hits on a boss on Shocked Ground build Electrocute (MECHR23, the manager 17 Dec 08:15
+# row 2; an UNDERCOUNT for Lightning builds that make Shocked Ground) ---------------------------------------------------
+# The notable Coursing Energy (shock_mitigation8_, 1.0 tree; stat all_lightning_damage_to_enemies_on_shocked_ground_can_
+# electrocute): "Lightning Damage from Hits against enemies on Shocked Ground Contributes to Electrocution Buildup". Its
+# only carrier in 27434897's PassiveSkills / Mods / stat sets / SoulCoreStats / BuffDefinitions / UtilityFlaskBuffs
+# (checked by MECHR22: scratch/mechr21/uses.py; poe2db not consulted: UNVERIFIED there); the TEXT is read here, so a new
+# carrier with the same words is read too. Unread before (checked 17 Dec: not in PoB's ModCache (vendor) nor ModParser,
+# which has no Electrocute-buildup line; the statmap marks it "unmatched"; no reader by text or stat on any lane tip's
+# builder / engine / ledger).
+# PoB's Electrocute buildup (CalcOffence 5068-5099, 5571-5585): the sum over the damage types that can Electrocute
+# (canDoAilment: LightningCanElectrocute, SkillStatMap's base_lightning_damage_can_electrocute) of each type's hit x
+# MORE "<Type>ElectrocuteBuildup", linear in each type. So the line, on the share g of the fight the boss stands on the
+# build's Shocked Ground (build.shocked_ground_up: the build's own Shocked Ground sources, 0 without one), gives the main
+# skill's Lightning damage that ability with its contribution x g: PoB's own flag LightningCanElectrocute + a
+# LightningElectrocuteBuildup MORE of (g - 1) x 100%, both on the main skill (hits taken as spread evenly over the fight:
+# the average buildup, MEDIUM). Where the main's Lightning already builds Electrocute (its own stat or another line;
+# PoB's ElectrocuteLightningMax on the scored set without this model's own mods), the line adds nothing. Not read
+# (named, an UNDERCOUNT): other skills' Lightning hits (only the main's).
+COURSING_ENERGY = re.compile(r"^Lightning Damage from Hits against (?:Enemies|Targets) on Shocked Ground Contributes to "
+                             r"Electrocution Buildup$", re.I)
+COURSING_ENTRY = "model-mechr23-coursing-energy"
+
+
+def coursing_energy_model(texts, main_name: str | None, ground: tuple | None, already: bool,
+                          lightning: float = 1.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for COURSING_ENERGY (above): `ground` = build.shocked_ground_up (share, how); `already`: the main's
+    Lightning builds Electrocute without the line; `lightning`: the main's Lightning hit average (0: nothing to add)."""
+    if not main_name or not any(COURSING_ENERGY.match(str(t).strip()) for t in texts or ()):
+        return [], []
+    share, how = (ground or (0.0, ""))[:2]
+    g = min(max(number(share), 0.0), 1.0)
+    label = "Coursing Energy: Lightning builds Electrocute on Shocked Ground*"
+    if already:
+        return [], [{"label": label, "value": "already", "confidence": "MEDIUM", "entry": COURSING_ENTRY,
+                     "basis": f"{main_name}'s Lightning damage already builds Electrocute (PoB), so the line adds nothing"}]
+    if g <= 0 or number(lightning) <= 0:
+        why = ("the main skill deals no Lightning damage" if number(lightning) <= 0 else
+               "the build makes no Shocked Ground under the boss (no source: 0)")
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": COURSING_ENTRY,
+                     "basis": f"{why}. Without Shocked Ground: 0; with it: the main's Lightning hits build Electrocute "
+                              "for the share of the fight the boss stands on it",
+                     "play": "Make Shocked Ground under the boss to have your Lightning hits build Electrocute"}]
+    mods = [raw_mod("LightningCanElectrocute", "FLAG", 1, main_name, tag=COURSING_ENTRY)]
+    if g < 1:
+        mods.append(raw_mod("LightningElectrocuteBuildup", "MORE", 100 * (g - 1), main_name, tag=COURSING_ENTRY))
+    return mods, [{
+        "label": label, "value": f"{g:.0%} of the fight", "confidence": "MEDIUM", "entry": COURSING_ENTRY,
+        "basis": (f"the boss stands on the build's Shocked Ground {g:.0%} of the fight ({how or 'build.shocked_ground_up'}): "
+                  f"{main_name}'s Lightning hit damage builds Electrocute then, so PoB's Electrocute buildup counts its "
+                  f"Lightning part x{g:.2f} (PoB's LightningCanElectrocute + LightningElectrocuteBuildup; hits spread "
+                  "evenly, MEDIUM). Other skills' Lightning hits not read (an UNDERCOUNT)"),
+        "play": (f"Keep the boss on your Shocked Ground: your Lightning hits then build Electrocute. Without the ground: "
+                 f"none from Lightning; as built: {g:.0%} of it")}]
+
+
 # --- Fragmentation Rounds' "Vs Frozen" use (MECHR14, the manager 17 Dec 02:06 row 1; an UNDERCOUNT where the build
 # Freezes, an OVERCOUNT where it is scored on every use) ---------------------------------------------------------------
 # 1.0 text (FragmentationRoundsPlayer): "Bolts that hit a Frozen enemy Consume the Freeze and cause an explosion of ice
