@@ -3198,6 +3198,29 @@ def pact_added(minion_lives: list[float], own_life: float, pct: float, self_more
 PACT_SUPPLY_ENTRY = "model-gemr24-pact-supply"
 
 
+# (GEMR25 row 5; the manager 17 Dec 09:10) Dark Pact's own-Life branch reads your MAXIMUM Life, but its 1.0 texts
+# ("Sacrifices {0}% of Minion's life", "Uses your life if no Minion in range", skill_stat_descriptions.lua, game 27434897)
+# take the share of the life you HAVE: casting on yourself drains it. The row: each cast takes p of your current Life and
+# your Life recovery R a second refills it between casts, so the Life you cast at settles where the two meet,
+# min(maximum, R / (casts a second x p)) (no recovery read: it falls toward 0). A row, not the headline: the build's
+# leech / flask recovery while it casts aren't all in R (stats' LifeRegenRecovery or LifeRegen), MEDIUM-LOW.
+def pact_current_life(maximum: float, share: float, rate: float, recovery: float) -> float:
+    """(GEMR25) The current Life a self-cast Pact settles at: min(maximum, recovery / (rate x share))."""
+    if maximum <= 0 or share <= 0 or rate <= 0:
+        return max(maximum, 0.0)
+    return min(maximum, max(recovery, 0.0) / (rate * share))
+
+
+def pact_current_row(stats: dict, own: float, share: float, rate: float) -> str:
+    """(GEMR25) The current-Life row's words for the own-Life branch (pact_current_life)."""
+    recovery = number(stats.get("LifeRegenRecovery")) or number(stats.get("LifeRegen"))
+    current = pact_current_life(own, share, rate, recovery)
+    return (f" Row (current Life, GEMR25: the texts take the share of the Life you have, so self-casts drain it): "
+            f"{recovery:,.1f} Life a second recovered against {rate:.2f} casts x {share:.0%} settles at "
+            f"{current:,.0f} of your {own:,.0f} Life, {share * current:,.0f} added a self-cast instead of "
+            f"{share * own:,.0f} (MEDIUM-LOW: leech and flasks not all read).")
+
+
 def pact_supply(rate: float, share: float, life: float, regen: float, count: float, revive: float
                 ) -> tuple[float, float, float]:
     """(the share of `rate` casts a second that can sacrifice this minion, casts a Kill, supply casts a second)."""
@@ -3342,7 +3365,8 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
                     "up (not counted here).")
         return mods, [{"label": label, "value": f"+{added:,.0f}" + (f", x{1 + more_pct / 100:g} Hits" if more_pct else ""),
                        "confidence": "MEDIUM" if not temporary else "MEDIUM-LOW", "entry": PACT_ENTRY,
-                       "basis": basis + "PoB maps none of the Pact stats; maximum Life taken (MEDIUM)." + temp_text,
+                       "basis": basis + "PoB maps none of the Pact stats; maximum Life taken (MEDIUM)." + temp_text
+                       + (pact_current_row(stats, own, share, rate) if own > 0 and self_more > 0 else ""),
                        "play": play}]
     net, skill, life, count, revive, regen, f, k, supply, added, more_pct, lost, expected = best
     mods = [models.raw_mod(f"{kind}Min", "BASE", added, main.name), models.raw_mod(f"{kind}Max", "BASE", added, main.name)]
@@ -3365,7 +3389,8 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
                 f"weighed in the pick: without sacrificing, +{lost:,.1f} DPS of minions and {plain_expected:,.0f} a hit "
                 "instead: an UNDERCOUNT where that pays more). " if lost > 0 else "")
              + "PoB maps none of the Pact stats; maximum Life taken (MEDIUM); Temporary minions as a supply not read "
-               "(an UNDERCOUNT); flat added damage shifts the base the mix's MORE assumes (MEDIUM-LOW)")
+               "(an UNDERCOUNT); flat added damage shifts the base the mix's MORE assumes (MEDIUM-LOW)."
+             + (pact_current_row(stats, own, share, rate) if own > 0 and self_more > 0 and f < 1 else ""))
     play = (f"Aim {main.name} at your {skill} while one is up ({f:.0%} of casts here); "
             + (f"between, it uses your own Life at {self_more:g}% more Hit damage" if self_more > 0
                else "between, it deals its base damage only") + ".")

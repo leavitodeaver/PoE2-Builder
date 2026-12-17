@@ -11492,8 +11492,12 @@ MIRROR_ENTRY = "model-gem31-mirror-of-refraction-copies"
 # appear and shatter) is UNVERIFIED until the 1.0 skill text (11 Dec export); nothing else of it is counted either way.
 MIRROR_GONE_10 = ("1.0 (patch 1.0.0, Atziri's Rule): \"The Mirror of Refraction skill can no longer create additional "
                   "Projectiles from shattering Mirrors\": no copies, so no copy hits, loop or copy returns on the boss "
-                  "(the 0.5 reading under POE2_RULES=0.5); what the mirror still does in 1.0 is UNVERIFIED until the 1.0 "
-                  "skill text")
+                  "(the 0.5 reading under POE2_RULES=0.5): the cautious headline.")
+# (GEMR25 row 5; the manager 17 Dec 09:10: "cautious 0 copies + the files' 7 as a row") the 1.0 export (game 27434897
+# act_int.lua MirrorOfRefractionPlayer) still gives the skill base_number_of_projectiles 7 and the copying text, so the
+# patch note and the game files disagree: the headline keeps the patch note's 0 (MIRROR_GONE_10), and the files'
+# reading (this model with files=True: the copies as in 0.5, at the 1.0 numbers) is a labelled row, never applied.
+MIRROR_FILES_ROW = "the 1.0 game files' 7 copies"
 
 
 # (GEM35; RESEARCH47 R47-2, research/infinite-builds-r47.md item 5, the manager 12:00: the Witchhunter / Ritualist
@@ -11559,8 +11563,10 @@ def mirror_out_share(radius: float, metres: float, presence: float = 0.0, copies
 
 def mirror_of_refraction_model(skills: list[Skill], main: Skill | None, stats: dict, config: dict | None = None,
                                forbidden: set[str] = frozenset(), loop: str = "",
-                               moves: tuple[float, str] = (0.0, ""), dodges: float = 0.0) -> tuple[list[dict], list[dict]]:
+                               moves: tuple[float, str] = (0.0, ""), dodges: float = 0.0,
+                               files: bool = False) -> tuple[list[dict], list[dict]]:
     """Mirror of Refraction's copies on the boss from the main Spell's projectiles, which pierce the mirror (see above).
+    (GEMR25) `files`: read the copies as the 1.0 game files give them even under the 1.0 rules (MIRROR_FILES_ROW).
     `loop`: mirror_loop_source's words (the copies return and shatter every mirror). `moves`: (the boss's forced moves a
     second, how) that break the loop (GEM44, R60-9); `dodges`: the player's dodge rolls a second (a row only). (GEM50)
     stats["PresenceRadius"] (tenths of a metre): the mirrors' disc."""
@@ -11570,8 +11576,14 @@ def mirror_of_refraction_model(skills: list[Skill], main: Skill | None, stats: d
     if mirror is None or MIRROR_ENTRY in forbidden:
         return [], []
     label = f"{MIRROR_OF_REFRACTION}: copied projectiles on the boss*"
-    if rules10.on():  # (R10 MECHBC1; 1.0.0 line 379, see MIRROR_GONE_10)
-        return [], [{"label": label, "value": "x1", "confidence": "HIGH", "entry": MIRROR_ENTRY, "basis": MIRROR_GONE_10}]
+    if rules10.on() and not files:  # (R10 MECHBC1; 1.0.0 line 379, see MIRROR_GONE_10)
+        _mods, row = mirror_of_refraction_model(skills, main, stats, config, forbidden, loop, moves, dodges, files=True)
+        row_text = (f" Row (MIRROR_FILES_ROW, GEMR25: the 1.0 game files, game 27434897 act_int.lua "
+                    f"MirrorOfRefractionPlayer, still carry base_number_of_projectiles 7 and the text 'copying the "
+                    f"projectiles in a nova around the destroyed mirror'; the patch note and the files disagree, both "
+                    f"written down): {row[0]['value']}, {row[0]['basis']}" if row else "")
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": MIRROR_ENTRY,
+                     "basis": MIRROR_GONE_10 + row_text}]
     base = number(mirror.level_stats.get(REPEAT_STAT)) / 1000
     copies = number(mirror.level_stats.get(MIRROR_COPIES_STAT))
     if main is None or not main.spell or base <= 0 or copies <= 0:
