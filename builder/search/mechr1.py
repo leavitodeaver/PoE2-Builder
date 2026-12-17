@@ -2035,6 +2035,69 @@ def charged_set_note(main_name: str | None, makers: list[str], scored: str | Non
                      "the Blades"}]
 
 
+# --- Charged Blades zap for the whole charge (MECHR23, the manager 17 Dec 08:15 row 1; RESEARCH122 X13; an UNDERCOUNT) --
+# The 1.0 sets (the overlay game-27464856: TriggeredBladePillarPlayer / OnHit / HighLimit and Weaponmaster
+# TriggeredBladePillarPlayer, set "Charged Blades"): base_secondary_skill_effect_duration 4000 (the charge; poe2db
+# Earthrend: "Blades charge for 4 s when Hit by Lightning Beams"), blade_pillar_beam_frequency_ms 800 ("Zaps every 0.8
+# seconds"), blade_pillar_number_of_beams_to_create 3 ("Zaps 3 targets"), radius 35 (3.5 m), base_skill_effect_duration
+# 8000 (the Blade), base_maximum_number_of_blade_pillars_allowed 10 (15 for Rain of Steel's HighLimit Blades). PoB reads
+# neither the frequency nor the beams (checked: no blade_pillar_* reader in PoB's Modules, the overlay's Data, nor any
+# lane tip's builder / engine / ledger, 17 Dec): it scores the set as ONE hit a Blade at the set's own Speed (POE2T31866:
+# Earthrend's Buried Blade, Charged Blades 24.1 a hit x 0.864 a second = 20.8 DPS).
+# So a charged Blade zaps the boss charge / 0.8 s times (5 at base; RESEARCH122 X13: "~5 zap hits per charge on a lone
+# boss within 3.5 m"), one hit a zap: the 3 targets / the chains find no second target on a lone boss (MEDIUM). The
+# charge scales with the Blade's duration modifiers (PoB's DurationSecondary, POE2T31869: 4.026 s;
+# without it 4 s x PoB's Duration / 8 s, MEDIUM); the 0.8 s is taken as fixed (no speed stat names it, MEDIUM). Blades past the
+# limit replace the oldest: a Blade lives min(its duration, limit / Blades a second) and zaps only while it lives. Each
+# Blade taken as charged once (the beam makers gate it: charged_set_note above); a beam build that re-charges a Blade gets
+# more (up to its whole life: a row, not counted). The boss taken within the 3.5 m (the Blades erupt at the target;
+# MEDIUM; row: 0 if they stand away from it). PoB's Blade rate stays (LOW, as above: the set's own Speed, not the
+# parent's uses; a row).
+ZAP_SETS = {"Buried Blade": "Charged Blades", "Blades of the Blackguard": "Charged Blades"}
+ZAP_CHARGE = 4.0  # s, base_secondary_skill_effect_duration 4000 (the overlay's Charged Blades sets)
+ZAP_BLADE = 8.0  # s, base_skill_effect_duration 8000 (the same sets)
+ZAP_EVERY = 0.8  # s, blade_pillar_beam_frequency_ms 800
+ZAP_LIMIT = 10  # base_maximum_number_of_blade_pillars_allowed (Rain of Steel's HighLimit Blades: ZAP_LIMIT_HIGH)
+ZAP_LIMIT_HIGH = 15
+ZAP_HIGH_LIMIT_PARENTS = ("Rain of Steel",)  # (its Blades are TriggeredBladePillarPlayerHighLimit, Gems.lua)
+ZAP_ENTRY = "model-mechr23-blade-zaps"
+
+
+def blade_zap_limit(gem_names: list[str]) -> int:
+    """The Blade limit of a group holding these gems (ZAP_LIMIT_HIGH with Rain of Steel)."""
+    return ZAP_LIMIT_HIGH if any(n in ZAP_HIGH_LIMIT_PARENTS for n in gem_names or []) else ZAP_LIMIT
+
+
+def blade_zap_model(main_name: str | None, scored: str | None, row: dict | None, makers: list[str],
+                    limit: float = ZAP_LIMIT) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): a ZAP_SETS main on its charged set zaps charge / 0.8 s times a Blade (see above); `row` is the set's
+    setRates entry (Speed: Blades a second; Duration: the Blade's, with the build's modifiers)."""
+    label = ZAP_SETS.get(main_name or "")
+    if not label or scored != label or not makers:
+        return [], []
+    row = row or {}
+    rate = max(number(row.get("Speed")), 0.0)
+    if rate <= 0:
+        return [], []
+    blade = number(row.get("Duration")) or ZAP_BLADE
+    charge = number(row.get("DurationSecondary")) or ZAP_CHARGE * blade / ZAP_BLADE  # (PoB's own charge length if read)
+    life = min(blade, limit / rate) if limit > 0 else blade
+    zaps = min(charge, life) / ZAP_EVERY
+    mods = [raw_mod("DPS", "MORE", 100 * (zaps - 1), main_name, tag=ZAP_ENTRY)] if abs(zaps - 1) > 1e-9 else []
+    capped = f"; past the limit of {limit:g} a Blade lives {life:.2f} s" if life < charge else ""
+    return mods, [{
+        "label": f"{main_name}: charged Blades zap for the charge*", "value": f"{zaps:.2f} zaps a Blade, x{zaps:.2f}",
+        "confidence": "MEDIUM", "entry": ZAP_ENTRY,
+        "basis": (f"a charged Blade zaps every {ZAP_EVERY:g} s for its {charge:.2f} s charge (PoB's secondary "
+                  f"duration, else {ZAP_CHARGE:g} s x the Blade's {blade:.2f} s / {ZAP_BLADE:g} s){capped}: "
+                  f"{zaps:.2f} zaps, one hit each on a lone boss (3 "
+                  f"targets, no second one), where PoB scores one hit a Blade ({rate:.3f} Blades a second, PoB's own "
+                  "rate: LOW). The boss taken within the zaps' 3.5 m (the Blades erupt at it; MEDIUM). Each Blade "
+                  f"charged once by {', '.join(makers)}: re-charging one in its life adds more (not counted)"),
+        "play": (f"Hit the Blades with {makers[0]}'s beams as they erupt next to the boss: each charged Blade zaps it "
+                 f"{zaps:.1f} times. Without a charge: 0 zaps; with it: x{zaps:.2f} on the set")}]
+
+
 # --- Fragmentation Rounds' "Vs Frozen" use (MECHR14, the manager 17 Dec 02:06 row 1; an UNDERCOUNT where the build
 # Freezes, an OVERCOUNT where it is scored on every use) ---------------------------------------------------------------
 # 1.0 text (FragmentationRoundsPlayer): "Bolts that hit a Frozen enemy Consume the Freeze and cause an explosion of ice

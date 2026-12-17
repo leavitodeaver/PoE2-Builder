@@ -12699,8 +12699,17 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
         if main is not None and group and main.name in mechr1.CHARGED_SETS and rules10.on():
             # (MECHR14, the manager 01:47 row 1: a charged Blades set needs the build's own Chaining Lightning beams)
-            hand_notes = hand_notes + mechr1.charged_set_note(main.name, mechr1.beam_makers(build.groups()),
-                                                              main.stat_set)
+            mr23zp_makers = mechr1.beam_makers(build.groups())
+            hand_notes = hand_notes + mechr1.charged_set_note(main.name, mr23zp_makers, main.stat_set)
+            if main.name in mechr1.ZAP_SETS and main.stat_set == mechr1.ZAP_SETS[main.name] and mr23zp_makers:
+                # (MECHR23 row 1, RESEARCH122 X13: a charged Blade zaps every 0.8 s for its charge, PoB one hit)
+                mr23zp_rows = build.call("setRates", index=group["index"],
+                                         active=group.get("mainActiveSkill") or 1)["sets"]
+                mr23zp_row = next((r for r in mr23zp_rows if r.get("label") == main.stat_set), None)
+                mr23zp_limit = mechr1.blade_zap_limit([g.get("name") for g in group.get("gems") or []])
+                mr23zp_mods, mr23zp_notes = mechr1.blade_zap_model(main.name, main.stat_set, mr23zp_row,
+                                                                   mr23zp_makers, mr23zp_limit)
+                hand_mods, hand_notes = hand_mods + mr23zp_mods, hand_notes + mr23zp_notes
         build.plunge_blood_ground = None  # (MECHR14: reset each call; set below for a Blade Plunge main)
         if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on():
             # (MECHR4: Blade Plunge's Sand Disks from its Sand Stance uses, for Eroding Sands in conditions, a round

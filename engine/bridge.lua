@@ -11610,7 +11610,9 @@ function bridge.setRates(args)
 					"PoisonDuration",
 					-- (MECHB56, RESEARCH48 R48-1: an Ice Crystal set's Life with the build's modifiers, CalcOffence 1724-1726:
 					-- Midnight Zenith's Crystal set, models.midnight_zenith_model)
-					"IceCrystalLife" }) do
+					"IceCrystalLife",
+					-- (MECHR23: a charged Buried Blade's charge length, mechr1.blade_zap_model)
+					"DurationSecondary" }) do
 				if type(output[field]) == "number" then
 					entry[field] = jsonNumber(output[field])
 				end
