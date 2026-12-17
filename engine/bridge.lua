@@ -10692,6 +10692,17 @@ function bridge.useRates(args)
 			if type(coldShare) == "number" then
 				entry.HeavyStunColdShare = jsonNumber(coldShare)
 			end
+			-- (GEMR29, MECHR26 row 27) the scored set carries cannot_heavy_stun, which PoB maps nowhere (1.0 overlay
+			-- SkillStatMap: no key; Boneshatter's / Wing Blast's / Hollow Focus's Shockwave sets): its HeavyStunBuildupAvg
+			-- is a buildup the game never makes: zeroed here for every row reader (conditions.buildup_others also checks)
+			if set and type(set.stats) == "table" then
+				for _, statId in ipairs(set.stats) do
+					if statId == "cannot_heavy_stun" then
+						entry.cannotHeavyStun = true
+						entry.HeavyStunBuildupAvg = 0
+					end
+				end
+			end
 			-- (MECHC56: the damage types an Attack's hit carries, for Glory fed by Elemental or Chaos hits, conditions.
 			-- side_hit_rows' "types": PoB keeps an Attack's <Type>HitAverage per hand and leaves the top level empty, as
 			-- MECHB44's AverageHit below; given under their own keys, so the top-level readers are unchanged)

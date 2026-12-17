@@ -10468,6 +10468,8 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
             continue
         each = {a: number(row.get(f"{a}BuildupAvg")) / 100 for a in BUILDUP_SHARED}
         each["HeavyStun"] = number(row.get("HeavyStunBuildupAvg")) / 100 * models.stun_uncold(row)  # (MECH95)
+        if row.get("cannotHeavyStun"):  # (GEMR29, MECHR26 row 27: its set's cannot_heavy_stun, unmapped by PoB)
+            each["HeavyStun"] = 0.0
         if not any(v > 0 for v in each.values()):
             continue
         if row.get("triggered"):
