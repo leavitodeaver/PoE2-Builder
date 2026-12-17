@@ -69,6 +69,13 @@ GRANTS_POINTS = re.compile(r"^Grants (\d+) Passive Skill Points?$")
 # Evasion and Energy Shield / Cost Efficiency" (bridge attribute options 4-6). It is worth nothing
 # until the attribute nodes choose, so the ascendancy round tries it for real.
 TRAVELLERS_WISDOM = "Traveller's Wisdom"
+# (ITEMS25, the manager 17 Dec 08:20) an ascendancy notable whose worth is the Prospero's Coins it lets the build wear
+# (the Assassin's Prospero's Blade: "You can equip up to 2 Prospero's Coins"; its own lines score ~nothing). A what-if
+# can't see coins: they are chosen by the Gear tail (builder/search/coins.py), so the round tries the best allocation
+# holding the node for real with the coin round run (coin_trial), and, while coins are worn, an allocation without the
+# node is charged the coins' gain (they come off with it; before, its what-if kept them on: an OVERCOUNT of dropping it)
+COIN_TRIAL_SECONDS = 120.0  # (a coin trial with no round deadline: the coin round's own limit; its first screen is ~321 recalcs)
+COIN_SLOTS_LINE = re.compile(r"You can equip up to \d+ Prospero's Coins")
 # (SEARCH37; THE USER, 23 Nov, on the Oracle build: "ascendancies are very powerful ... it should either do that or figure
 # out a way to use the nodes it chooses to take") Ascendancy notables whose whole worth is the main-tree passives they let
 # the tree take: they score 0 alone, so the round never chose them. Which (checked: every ascendancy node's lines in PoB's
@@ -222,6 +229,9 @@ class Tree:
     socket_value: Callable[[], float] | None = None  # (JEWEL2: class defaults, for a Tree made without __init__)
     fill_socket: Callable[[int, float], bool] | None = None
     anchored: dict[int, set[int]] = {}  # (SEARCHB8: the same; only ever replaced, never changed in place)
+    # (ITEMS25) deadline -> True when the coins changed: the search's coin round (coins.coin_round on its Gear; set by the
+    # search only when coins may be offered, no budget cap); None: no coin trial
+    coin_round: Callable[[float], bool] | None = None
 
     def restricting(self, adjacency: dict[int, list[int]]) -> dict[int, str]:
         """The nodes here whose lines restrict an equipment slot (gear.SLOT_RESTRICTIONS), with that slot."""
@@ -1147,6 +1157,11 @@ class Tree:
         # can't see it (the point isn't spent until the tree grows), so it scored 0 and a full allocation never beat the held
         # 7-point one; and on a tie the allocation spending more points wins ("every ascendancy node used")
         extra = self.granted_points_bonus(current, nodes)
+        coin_nodes = {i for i in adjacency if any(COIN_SLOTS_LINE.search(line or "") for line in nodes[i].get("stats") or [])}
+        worn = sum(max(0.0, float(c.get("gain") or 0.0)) for c in getattr(build, "coins", None) or []) if coin_nodes else 0.0
+        if worn > 0:  # (ITEMS25: COIN_SLOTS_LINE's note: the coins come off with the node)
+            points_extra = extra
+            extra = lambda ids: points_extra(ids) - (0.0 if coin_nodes & set(ids) else worn)
         scored = [(s + extra(ids), x) for (s, x), ids in zip(scored, allocations)]
         free_ids = self.free_nodes(core)[0]
         spent = lambda ids: sum(1 for i in ids if not nodes[i].get("isMultipleChoiceOption") and i not in free_ids)
@@ -1196,6 +1211,12 @@ class Tree:
             with_traveller = [(s, ids) for (s, _), ids in zip(scored, allocations) if traveller in ids]
             if with_traveller and not missing_required and self.traveller_trial(
                     max(with_traveller, key=lambda x: x[0])[1], current):
+                return True
+        # (ITEMS25: COIN_SLOTS_LINE's note) the best allocation holding a coin node, for real with the coin round
+        if (coin_nodes and self.coin_round is not None and not missing_required and not over
+                and not coin_nodes & (set(current) | set(best_ids))):
+            holding = [(s, ids) for (s, _), ids in zip(scored, allocations) if coin_nodes & set(ids)]
+            if holding and self.coin_trial(max(holding, key=lambda x: x[0])[1], current, best_score, deadline):
                 return True
         # (SEARCH37: notables whose worth is what they unlock; behind its switch, the manager 23 Nov 15:45)
         if deadline is not None and not missing_required and self.unlock_enabled():
@@ -1462,6 +1483,23 @@ class Tree:
         self.grow(stop)
         while clock.now() < stop and self.swap_round(stop):
             pass
+
+    def coin_trial(self, ids: list[int], current: list[int], beat: float, deadline: float | None) -> bool:
+        """(ITEMS25) Take the ascendancy allocation `ids` (it holds a coin node, COIN_SLOTS_LINE), resolve, run the coin
+        round (the coins chosen and worn on it), and keep it only if the build ends above both `beat` (the round's best
+        allocation without it, by the what-if) and the build as it was; else everything goes back (the snapshot carries
+        the coins too)."""
+        build = self.build
+        snap, before = build.snapshot(), build.score
+        self.swap(current, ids)
+        if self.resolve is not None:
+            self.resolve()
+        self.coin_round(deadline if deadline is not None else clock.now() + COIN_TRIAL_SECONDS)
+        self.round += 1
+        if build.score > max(beat, before) + EPSILON:
+            return True
+        build.restore(snap)
+        return False
 
     def traveller_trial(self, ids: list[int], current: list[int]) -> bool:
         """Take an ascendancy allocation with Traveller's Wisdom, let the attribute passives choose,

@@ -1034,6 +1034,10 @@ class Search:
         self.tree.relevant_skill = self.assumptions.relevant
         self.tree.enforce = self.gear.enforce_restrictions
         self.tree.fill_granted = self.gems.fill_granted
+        if math.isinf(self.ctx.budget):  # (ITEMS25: the ascendancy round's coin trial; coins only with no budget cap)
+            from builder.search import coins
+
+            self.tree.coin_round = functools.partial(coins.coin_round, self.gear)
         self.tree.buttons = self.gems.buttons  # (R10 NEWS2: the Shadow's choice round keeps to the button cap)
         self.gear.fill_granted = self.gems.granted_meta_round
         self.gear.refill_main = self.gems.refill_main_supports

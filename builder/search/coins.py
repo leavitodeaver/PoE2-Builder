@@ -118,12 +118,15 @@ SCREEN_KEEP = 12  # (candidates kept after the first full screen; later rounds c
 
 
 def allocated_names(build) -> set[str]:
-    """The allocated passives' names: PoB's tree, and the virtual Assassin's nodes (preview/shadow.py: the 1.0 Shadow's
-    ascendancies are VIRTUAL, their nodes allocated by the tool, not in PoB's tree; POE2T31655 found Prospero's Blade
-    only there)."""
+    """The allocated passives' names: PoB's tree WITH its ascendancy nodes, and the virtual Assassin's nodes
+    (preview/shadow.py: the 1.0 Shadow's ascendancies are VIRTUAL on the 0.5 tree, their nodes allocated by the tool).
+    (ITEMS25) Read from the facts' passives (every allocated node, bridge.facts): the bridge's allocatedNodes leaves
+    ascendancy nodes out on purpose (the tree search's removable list, bridge.lua allocatedNodes), so on the 1.0 tree a
+    held Prospero's Blade read as missing and no search ever wore coins (POE2T31655-31657; POE2T31659: the delivered
+    build held it all along)."""
     from builder.preview import shadow
 
-    names = {str(n.get("name")) for n in build.call("allocatedNodes")["nodes"]}
+    names = {str(p.get("name")) for p in build.call("facts", fields=[]).get("passives") or [] if p.get("name")}
     return names | set(shadow.nodes_of(build, "Assassin") or ())
 
 

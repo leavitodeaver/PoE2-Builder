@@ -752,7 +752,10 @@ def test_the_assassins_unscored_parts_each_carry_a_note():
     have = ["Soul Collector", "Marked for Death", "Prospero's Blade", "Dark Fortune"]
     mods, notes = assassin.assassin_model(_assassin_build(have), SimpleNamespace(name="Test Strike"), {})
     labels = " | ".join(n["label"] for n in notes)
-    assert mods == [] and "Killstreak" in labels and "Assassin's Mark" in labels and "GAP" in labels
+    assert mods == [] and "Killstreak" in labels and "Assassin's Mark" in labels
+    # (ITEMS25: the coins are worn by the search now, coins.py; Soul Contracts stay a GAP, named in the note)
+    coin_note = next(n for n in notes if n["label"].startswith("Prospero's Coins"))
+    assert coin_note["value"] == 0 and "Soul Contracts" in coin_note["basis"] and "GAP" in coin_note["basis"]
     assert "Dark Fortune" in labels  # (no Stealth entry: 0 with a play line, never silent)
     # (NEWD4) Death's Dagger: its level-1 265% from GGG's tree export 73854d1 (node 19530); 0 on a lone boss, no GAP
     _, dagger_notes = assassin.assassin_model(_assassin_build(["First Blood"]), SimpleNamespace(name="Test Strike"), {})
