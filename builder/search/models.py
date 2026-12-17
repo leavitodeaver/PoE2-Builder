@@ -13056,8 +13056,27 @@ MODEL_FIELDS.extend(f for f in ("Devotion",) if f not in MODEL_FIELDS)  # (MECH9
 # rate, as Ember Fusillade's in POE2T2102: UNVERIFIED for it; GEM13's probe POE2T2111 scored it 0 as a main skill: the
 # search doesn't set up the staff that grants it). Its 3 chains don't change a lone boss's count.
 # skill -> (entry, the defaults used when the gem's own aren't read: wait s, more % per previous, cap)
+# (GEMR23; MECHR18's Winter Fusillade row, winter_fusillade_maximum_number_of_stages, an OVERCOUNT) Shard of Winter (the
+# gem; Frigid Wand) and Arohongui's Bloodmoon (Shattered Moon): 1.0 overlay act_int.lua ShardOfWinterPlayer /
+# ArohonguiBloodMoonPlayer, game 27464856 shard_of_winter.csd / arohongui_blood_moon.csd: "Conjure a Frozen Shard that
+# hovers above you and grows each time you recast this spell. After a short duration, the Shard launches at an enemy
+# ... The area of the impact grows the larger the Shard becomes"; "Ice Shard can accumulate up to {0} Stage / Modifiers to
+# number of Projectiles instead apply to number of Stage accumulated"; "+0.1 m to Explosion radius per Stage";
+# blazing_cluster_maximum_number_of_projectiles_allowed 1 at every level (ONE shard at a time), base_skill_effect_duration
+# 1300 (its hover), cast time 0.4 s; no damage-per-Stage stat (checked: both skills' constant and per-level stats, both
+# .csd files; poe2db's Shard of Winter page, 17 Dec: no damage per Stage or recast, nothing on the hover restarting).
+# Arohongui's adds Bleed chance and Freeze buildup per Stage (not damage). PoB reads none of these (checked: SkillStatMap
+# / Modules for "blazing_cluster|winter_fusillade": none; no earlier reader on any open lane tip, 17 Dec) and scores one
+# impact a cast at the cast rate. So the Fusillade model with a cap of 1 and no per-shard more: one impact a cast + the
+# hover, recasts during the hover growing only its area (MEDIUM: the data names no damage per Stage; RE-CHECK at 1.0,
+# r10/recheck/GEMR23.md). Row: PoB's one impact a cast (the upper bound, were a Stage to carry a cast's damage).
 EMBER_SKILLS = {EMBER_SKILL: (EMBER_ENTRY, EMBER_DURATION, EMBER_MORE, EMBER_CAP),
-                "His Scattering Calamity": ("model-gem13-scattering-calamity-fusillade", 0.7, 10.0, 8)}
+                "His Scattering Calamity": ("model-gem13-scattering-calamity-fusillade", 0.7, 10.0, 8),
+                "Shard of Winter": ("model-gemr23-shard-of-winter", 1.3, 0.0, 1),
+                "Arohongui's Bloodmoon": ("model-gemr23-arohongui-bloodmoon", 1.3, 0.0, 1)}
+EMBER_GROWS = frozenset({"Shard of Winter", "Arohongui's Bloodmoon"})  # (GEMR23: one conjured thing that grows)
+EMBER_UNITS = {EMBER_SKILL: "Ember", "His Scattering Calamity": "Wellsprite", "Shard of Winter": "Shard",
+               "Arohongui's Bloodmoon": "Bloodmoon"}  # (GEMR23: what each one conjures, for the note)
 # (GEM71; RESEARCH95 R95-1, research/ember-fusillade-recast-mid-sequence-r95.md, MEDIUM: an OVERCOUNT closed) A recast
 # STOPS the launch sequence (the unfired Embers are kept with their timer reset, not lost: patch 0.3.0b's Wildshards fix,
 # forum 3634115, a 0.4 clip), so a full Fusillade of n needs (n - 1) launch gaps with no recast after the wait: the cycle
@@ -13186,7 +13205,7 @@ def ember_fusillade_model(main: Skill | None, stats: dict,
     if speed <= 0:
         return [], []
     entry, base_wait, base_more, base_cap = EMBER_SKILLS[main.name]
-    skill, unit = main.name, ("Wellsprite" if main.name != EMBER_SKILL else "Ember")
+    skill, unit = main.name, EMBER_UNITS.get(main.name, "Wellsprite")
     cap = int(number(main.level_stats.get(EMBER_CAP_STAT)) or base_cap)
     more = number(main.level_stats.get(EMBER_MORE_STAT)) or base_more
     wait = number(stats.get("Duration")) or base_wait
@@ -13220,6 +13239,16 @@ def ember_fusillade_model(main: Skill | None, stats: dict,
                         if launch > 0 else "")
                      + f" so the Fusillade fires (recasting resets the wait). Casting without pause: no {unit}s fire; "
                      f"this rhythm: x{factor:.3f} of PoB's number.")}
+    if main.name in EMBER_GROWS:  # (GEMR23: one shard that grows; its text says nothing of a recast resetting it)
+        note["confidence"] = "MEDIUM"
+        note["label"] = f"{skill}: one {unit} at a time, an impact a cast + its hover*"
+        note["basis"] = (f"one {unit} at a time (cap {cap}): a cast, then its {wait:.2f} s hover, then one impact: "
+                         f"{rate:.2f} impacts a second against PoB's {speed:.2f} (one impact a cast). A recast during the "
+                         f"hover adds a Stage: +0.1 m of impact radius (Arohongui's: Bleed chance and Freeze buildup), "
+                         f"no damage (no damage-per-Stage stat in the 1.0 data; RE-CHECK at 1.0). Row: PoB's one impact a "
+                         f"cast, x1.000 (were each Stage to carry a cast's damage)")
+        note["play"] = (f"Cast {skill} and let the {unit} launch ({wait:.1f} s); casting again while it hovers only grows "
+                        f"its area: x{factor:.3f} of PoB's number (one impact a cast).")
     hits = n / ember_cycle(casts, speed, wait, n, gap) / speed  # (the Embers a second over PoB's one a cast)
     return hit_and_damage_mods(skill, factor, hits, n / casts), [note]  # (each Ember's more: hit and Ignite)
 
