@@ -495,6 +495,49 @@ def stealth_side_lines(texts: list[str], shares: dict[str, float], name: str) ->
     return mods, notes
 
 
+# (MECHR20; the half-parse sweep, scratch/mechr19/halfparse_triage.tsv, an UNDERCOUNT) 1.0 tree notable Commandments of
+# Silence (node 49819): "1% Increased Chaos Damage per Darkness spent in the last 8 seconds up to 30%" (and the same for
+# Blind Effect: no damage on the boss here, not read). PoB half-parses and drops it; nothing read it (checked:
+# "Commandments", "Darkness spent", "spend Darkness", "Darkness cost" on the lane tips' builder / engine / ledger; poe2db
+# not consulted: UNVERIFIED there). Darkness is spent by Ambushes ("Ambushing Attacks expend all of your Darkness", GGG's
+# popup above): the build's own Ambushes, each spending the Darkness ambush_model gives it, one every `cycle` s. With
+# q = 8 / cycle, the Ambushes in the last 8 s are floor(q) + 1 for frac(q) of the time and floor(q) otherwise, so the
+# fight's average is exact from those two counts (each capped at the line's cap). No Ambush or no Darkness: 0 (the note
+# says so). A player buff: every Chaos hit of the build, not the main skill alone.
+DARKNESS_SPENT_LINE = re.compile(
+    r"^(\d+(?:\.\d+)?)% Increased Chaos Damage per Darkness spent in the last (\d+) seconds up to (\d+)%$", re.I)
+
+
+def darkness_spent_lines(texts: list[str], darkness: float, cycle: float) -> tuple[list[dict], list[dict]]:
+    """(MECHR20) "N% increased Chaos Damage per Darkness spent in the last S seconds up to C%" at the build's Ambushes:
+    `darkness` spent by each, one every `cycle` s."""
+    from builder.search import models
+
+    found = [m for t in texts if (m := DARKNESS_SPENT_LINE.match(t.strip()))]
+    if not found:
+        return [], []
+    mods, notes = [], []
+    for m in found:
+        per, window, cap = float(m.group(1)), float(m.group(2)), float(m.group(3))
+        if darkness <= 0 or cycle <= 0:
+            value, how = 0.0, "no Darkness spent (no Ambush with Darkness in this build): 0"
+        else:
+            q = window / cycle
+            low = math.floor(q + 1e-9)
+            frac = q - low
+            value = (1 - frac) * min(cap, per * darkness * low) + frac * min(cap, per * darkness * (low + 1))
+            how = (f"an Ambush every {cycle:.2f} s spending {darkness:.3g} Darkness: {low} to {low + 1} Ambushes in "
+                   f"the last {window:g} s ({frac:.0%} of the time {low + 1}), up to {cap:g}%: {value:.1f}% on average")
+        if value > 0:
+            mods.append(models.line("1% increased Chaos Damage", value))
+        notes.append({"label": f"Chaos Damage per Darkness spent (Commandments of Silence){ASTERISK}",
+                      "value": f"{value:.1f}%", "confidence": "LOW (the Ambush cycle's own confidence)",
+                      "basis": f"{per:g}% a Darkness spent in the last {window:g} s: {how}{ASTERISK}",
+                      "play": f"Ambush with Darkness at least every {window:g} s: without it 0; with it up to {cap:g}% "
+                              f"increased Chaos Damage{ASTERISK}"})
+    return mods, notes
+
+
 def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """The main skill's average more damage from the build's own Ambushes, and its labelled notes. Stealth sources:
     Shroud at its use rate; Duplicity at its triggers (PREVIEW5: pressed AND the boss's next landing Hit,
@@ -643,6 +686,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         side_texts = []
     side_mods, side_notes = stealth_side_lines(side_texts, stealth_side_shares(1 / cycle, speed, uses), name)
     side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
+    spent_mods, spent_notes = darkness_spent_lines(side_texts, darkness, cycle)  # (MECHR20: Commandments of Silence)
+    side_mods, side_notes = side_mods + spent_mods, side_notes + spent_notes
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
         share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
