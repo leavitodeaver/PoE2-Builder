@@ -10846,6 +10846,22 @@ function bridge.useRates(args)
 			-- set's maximum hits (with quality, and the second quality stat when PoB's GemlingQuality flag is on:
 			-- CalcSetup 1142) and bolt frequency
 			local types = skill.skillTypes or { }
+			-- (MECHR28, models.duration_press_rate) a damaging skill whose Duration is no effect kept up (none of the kinds
+			-- below, no damage over time PoB counts as always up): a chosen press rate below once per its duration counts
+			if (types[SkillType.Attack] or types[SkillType.Damage]) and not (type(output.TotalDot) == "number" and output.TotalDot > 0) then
+				local kept = false
+				for _, name in ipairs({ "Buff", "Minion", "CreatesMinion", "SummonsTotem", "SummonsAttackTotem", "Aura", "Herald",
+						"Warcry", "Banner", "Mark", "AppliesCurse", "Hex", "Persistent", "Orb", "Wall", "CreatesGroundEffect",
+						"CreatesGroundRune", "Limit", "Trapped", "RemoteMined", "Stance", "Guard", "Offering", "Invocation",
+						"Companion", "Shapeshift", "Blessing", "Link", "ModifiesNextSkill", "EmpowersOtherSkill", "OngoingSkill",
+						"Sustained", "Brand", "DamageOverTime", "CausesBurning", "IceCrystal", "CreatesFissure" }) do
+					if SkillType[name] and types[SkillType[name]] then
+						kept = true
+						break
+					end
+				end
+				entry.hitOnly = (not kept) and true or nil
+			end
 			if types[SkillType.Spell] then
 				entry.spell = true
 				entry.triggered = (types[SkillType.Triggered] or (skill.skillFlags and skill.skillFlags.triggered)) and true or nil

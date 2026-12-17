@@ -36356,6 +36356,15 @@ def duration_press_rate(rate: dict, chosen: float | None) -> tuple[float, str]:
     duration = number(rate.get("duration"))
     once = 1.0 / duration
     limit = number(rate.get("instanceLimit"))
+    if chosen is not None and 0 < chosen < once and rate.get("hitOnly"):
+        # (MECHR28, POE2T32024: a side Worldcutter scored on its Sand-Enhanced set, the sandstorm's 1.22 s, was pressed
+        # 0.75/s "to keep it up" (the whole fight) over the search's 0.3) a damaging skill whose Duration is no effect kept
+        # up (the bridge's hitOnly: no buff / minion / totem / aura / mark / curse / wall / ground / limit kind, no DoT PoB
+        # counts as always up) pays per use, so the search's lower rate counts; its time is charged at that rate as well
+        # (press_model reads this same rate). Not an OVER before (time and damage at the same rate), a lost play option.
+        return chosen, (f"{chosen:.3g} presses a second*, the rate the search chose (a way to play the build: its "
+                        f"{duration:.2f} s duration is a damaging effect's, not a thing kept up; without it, once per "
+                        f"that duration: {once:.3g} a second)")
     if chosen is None or chosen <= once:
         return once, f"once per its {duration:.2f} s duration, to keep it up"
     if limit <= 1 and rate.get("projectile"):  # (MECHB39: its Duration is its projectiles' life; each press adds more)
