@@ -38,3 +38,21 @@ def test_few_casts_spend_few_stacks():
     gain, _, _ = covenant.beidat_sacrifice(30.0, [("Skeletal Warrior", 6, 7.5, 0.0)], 24.0, 0.1)
     found = 6 + 5 + 0.4 * 4
     assert gain == pytest.approx(2.0 * found / (0.1 * 30.0))
+
+
+def test_tribute_cast_share():
+    # 2 stacks, 2 casts a second over a 24 s Tribute every 30 s: 2 of 60 casts find a stack
+    assert covenant.tribute_cast_share(30.0, [("Skeletal Warrior", 2, 7.5, 0.0)], 24.0, 2.0) == pytest.approx(2 / 60)
+    # a slow main spends fewer than it has
+    assert covenant.tribute_cast_share(30.0, [("Skeletal Warrior", 9, 7.5, 0.0)], 24.0, 0.1) == pytest.approx(2.4 / 3)
+    assert covenant.tribute_cast_share(30.0, [], 24.0, 2.0) == 0.0
+
+
+def test_native_pin_guard():
+    from types import SimpleNamespace
+    spark = SimpleNamespace(name="Spark")
+    assert covenant.native_pin(spark, ["Grants Skill: Covenant of Beidat"], ["Arcane Tempo"]) == ""
+    assert "Bone Cage" in covenant.native_pin(SimpleNamespace(name="Bone Cage"), [], [])
+    assert covenant.native_pin(spark, [], ["Pin II"]) == "a Pin support"
+    assert "Projectile Damage builds Pin" in covenant.native_pin(spark, ["Projectile Damage builds Pin"], [])
+    assert covenant.native_pin(spark, ["20% increased Damage against Pinned Enemies"], []) == ""

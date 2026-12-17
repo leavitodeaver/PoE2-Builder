@@ -179,6 +179,44 @@ def beidat_sacrifice(interval: float, minions: list[tuple], tribute: float, spel
     return (total / main_casts if main_casts > 0 else 0.0), lost, stacks / period
 
 
+def tribute_cast_share(interval: float, minions: list[tuple], tribute: float, spell_rate: float) -> float:
+    """(MECHR30 turn 2) The share of the main Spell's casts that find a Tribute stack (so "All Spell Damage can Pin"
+    holds for them): min(stacks, casts in the Tribute's window) of the casts of each recast, as beidat_sacrifice."""
+    interval = max(float(interval), 1e-9)
+    ks = [(max(1, math.ceil(max(float(r), 0.0) / interval - 1e-9)), float(c)) for _n, c, r, _d in minions if c > 0]
+    rate = max(float(spell_rate), 0.0)
+    if not ks or rate <= 0:
+        return 0.0
+    period = 1
+    for k, _ in ks:
+        period = period * k // math.gcd(period, k)
+    period = min(period, 60)
+    casts = rate * min(float(tribute), interval)
+    found = sum(min(sum(c for k, c in ks if t % k == 0), casts) for t in range(period))
+    return min(1.0, found / (rate * interval * period))
+
+
+# (MECHR30 turn 2, the manager 13:58 item 2; an UNDERCOUNT of the Pinned share) "All Spell Damage can Pin" while stacks
+# last: PoB's own form is CanPin on Spell (its SkillStatMap base_all_damage_can_pin -> flag CanPin; ModParser "projectile
+# damage builds pin" -> CanPin on Projectile; CalcOffence canDoAilment then lets every damage type build Pin), scaled to
+# the share of the main Spell's casts that find a stack (tribute_cast_share) by a MORE on its EnemyPinBuildup. Where the
+# main already builds Pin of its own (Bone Cage's base_all_damage_can_pin, the Pin supports' support_pin_physical_damage_
+# can_pin, "X Damage is Pinning" / "builds Pin" lines: checked, the 1.0 overlay's Skills/*.lua and ModParser), that MORE
+# would cut its own Pin, so the Tribute's Pin is left out there (an UNDERCOUNT, named).
+NATIVE_PIN_SKILLS = ("Bone Cage",)
+NATIVE_PIN_LINE = re.compile(r"damage is pinning|builds? pin|can pin|contributes? to pin", re.I)
+
+
+def native_pin(main: Any, texts: list[str], supports: list[str]) -> str:
+    """Why the main skill already builds Pin of its own, or "" (see above)."""
+    if getattr(main, "name", "") in NATIVE_PIN_SKILLS:
+        return f"{main.name} Pins of its own"
+    if any("Pin" in str(name).split() for name in supports or ()):
+        return "a Pin support"
+    line = next((t for t in texts or () if NATIVE_PIN_LINE.search(str(t))), None)
+    return f"the line '{line}'" if line else ""
+
+
 def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[list[dict], str]:
     """(mods, how) for Beidat's sacrifice (above) in a build whose main Spell presses it `recasts` times a second."""
     from builder.search import models
@@ -213,6 +251,21 @@ def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[lis
         mods.append(models.raw_mod("DamageGainAsPhysical", "BASE", gain * pinned, main.name))
     if lost > 0:
         mods.append(models.added_input("BeidatSacrifice", -lost))
+    pin_share = tribute_cast_share(1 / recasts, minions, tribute, rate)
+    try:
+        texts = [str(e.get("text")) for e in build.call("sourceLines")["lines"]]
+    except Exception:
+        texts = []
+    main_group = next((g for g in groups if g.get("main")), {}) or {}
+    own_pin = native_pin(main, texts, [x.get("name") for x in main_group.get("gems") or [] if x.get("support")])
+    if pin_share > 0 and not own_pin:
+        mods += [models.raw_mod("CanPin", "FLAG", 1, main.name, mod_flags=["Spell"]),
+                 models.raw_mod("EnemyPinBuildup", "MORE", 100 * (pin_share - 1), main.name)]
+    pin_how = (f"'All Spell Damage can Pin' on the {pin_share:.0%} of your {main.name}'s casts that find a stack "
+               "(PoB's CanPin, its Pin buildup x that share; it feeds the Pinned share above, a round behind)"
+               if pin_share > 0 and not own_pin else
+               f"'All Spell Damage can Pin' not added: {own_pin} already builds Pin (scaling it would cut that: an "
+               "UNDERCOUNT, named)" if own_pin and pin_share > 0 else "'All Spell Damage can Pin': no stacks, 0")
     if not minions:
         return mods, ("Tribute of Beidat: no Reviving Undead minion to sacrifice: 0 stacks (temporary Undead minions "
                       "not read)")
@@ -222,9 +275,8 @@ def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[lis
                   f"{rate:.2f} casts a second spend one a cast for {TRIBUTE_PER_STACK:g}% per stack: {gain:.2f}% of "
                   f"Damage gained as extra Physical a cast on average (row, the removed stack not counted: "
                   f"{lower:.2f}%; RE-CHECK at 1.0), against Pinned only: the boss Pinned {pinned:.0%} of the fight "
-                  f"(models.immobilised_share) = {gain * pinned:.2f}%; their damage lost while dead: -{lost:,.1f} DPS. "
-                  "Not read: 'All Spell Damage can Pin' while stacks last (an UNDERCOUNT of the Pinned share), "
-                  "temporary Undead minions")
+                  f"(models.immobilised_share) = {gain * pinned:.2f}%; their damage lost while dead: -{lost:,.1f} DPS; "
+                  f"{pin_how}. Not read: temporary Undead minions")
 
 
 def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
@@ -278,7 +330,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         tribute_mods, tribute_how = beidat_rows(build, main, stats, recasts)
         mods += tribute_mods
         tribute_how = f" {tribute_how}."
-    extra = {"Covenant of Beidat": "the Tribute's 'All Spell Damage can Pin'",
+    extra = {"Covenant of Beidat": "temporary Undead minions' stacks",
              "Covenant of Ghorr": "the Withering Bloatfly Swarms (every 2 s; damage and Wither not on the card: a GAP, "
                                   "an UNDERCOUNT)",
              "Covenant of K'Tash": "Energy Shield Recharge is interrupted while it is active (not taken: an OVERCOUNT "
