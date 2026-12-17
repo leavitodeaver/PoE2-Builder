@@ -100,7 +100,8 @@ def test_the_headline_is_the_cautious_reading_and_the_ramp_is_taken_off(rules10,
     stats = {"Speed": 2.0, "HitChance": 100}
     monkeypatch.setattr(fight_ramp, "real_fight", lambda b: (0.0, "none"))
     steady_mods, notes = g.foul_eye_for(_Assumptions(_Build(rows)), _Main(), stats)
-    assert "summoning none" in notes[0]["basis"] and "summon eyes too" in notes[0]["rows"][0]
+    # (GEMR31: the headline now has the eyes feeding eyes under the Gaze; the old cautious reading is the first row)
+    assert "eyes' own beams under the Gaze" in notes[0]["basis"] and "summoning none" in notes[0]["rows"][0]
     monkeypatch.setattr(fight_ramp, "real_fight", lambda b: (12.0, "a 12 s fight"))
     short_mods, notes = g.foul_eye_for(_Assumptions(_Build(rows)), _Main(), stats)
     assert 0 < short_mods[0]["value"] < steady_mods[0]["value"]

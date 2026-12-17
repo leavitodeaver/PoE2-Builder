@@ -6948,7 +6948,7 @@ def unpaid_press_copies(rates: list[dict], choices: dict | None, groups: list[di
 # scores them 0.
 # MODEL (no flat rate; CAUTIOUS, the manager's 11:56 ruling on GEMR28): eyes are born at 0.2 x the Hits on the boss a
 # second from you (the main's hits at its share) and the Stalker (1 / 1.5 s, its slower attack: the lower reading).
-# HEADLINE: the eyes' own beams summon NO eyes (UNVERIFIED either way, OPEN_QUESTIONS; the lower reading): about 2 eyes
+# (GEMR28's HEADLINE, now a ROW since GEMR31 below) the eyes' own beams summon NO eyes: about 2 eyes
 # a hit a second. ROW: they do (the text's "you or your Minions"; a 10 s eye beams (10 - 1.5) / 1.25 = 6.8 times, so it
 # calls 1.36 new eyes and the chain fills the Limit 12). At the Limit a new eye replaces the oldest (the usual
 # minion-limit rule; shorter lives, more of each spent emerging: the lower reading); row: it fails (each lives 10 s).
@@ -6976,6 +6976,21 @@ FOUL_EYE_EMERGE = 1.5  # s (emerge_01)
 FOUL_EYE_CRIT = 0.11  # (SpellCritChance 1100: a row, not the headline)
 FOUL_EYE_STALKER_HITS = 1 / 1.5  # the Stalker's hits a second (its slower attack, Eye Blast 1.5 s)
 FOUL_EYE_GAZE = 6.0  # s
+# (GEMR31, RESEARCH125 B1 / B3(b); the manager 14:05) The HEADLINE now has the eyes' own beams summoning eyes
+# (MEDIUM-HIGH: "when you or your Minions Hit ... under the Watcher's Gaze", and an eye is one of your Minions), but only
+# while the boss is under the Gaze, which only the Stalker's own Hits apply (apply_lightless_stalker_gaze_on_hit on its
+# Gaze cone, Haunting Bolt and Eye Blast, not on the eye's beam), 6 s a hit: the Gaze share = min(1, 6 s x the Stalker's
+# Hits a second) (foul_eye_gaze_share), multiplying every eye birth, the eyes' own included. At the Limit the OLDEST eye
+# disappears (KeywordPopups 416 Limit: "the oldest effect will disappear", HIGH): replace=True, the 'fails at the
+# Limit' row dropped. The Stalker's hit rate: the rig's slower attack, Eye Blast 1.5 s (the lower reading of the rig);
+# poe2db's cast times (Haunting Bolt 2.0 s, Eye Blast 1.0 s) as a row (the Gaze still whole at 2.0 s: 6 x 0.5 >= 1).
+# Its minion Speed: PoB has no Stalker minion (not read, named). Row: the old cautious reading, no self-feed.
+FOUL_EYE_STALKER_SLOW_POE2DB = 2.0  # s (poe2db Haunting Bolt cast time: a row)
+
+
+def foul_eye_gaze_share(stalker_hits: float) -> float:
+    """(GEMR31) The share of the fight the boss is under the Watcher's Gaze from the Stalker's own Hits a second."""
+    return min(1.0, max(number(stalker_hits), 0.0) * FOUL_EYE_GAZE)
 # (GEMR29 row 3: rows only, the headline unchanged) The Stalker's own spells (game 27464856, GrantedEffectStatSets 9333 /
 # 9334: spell_minimum / maximum_base_physical_damage, 0.8-1.2 x the effectiveness, 11% crit; MonsterVarieties 2635
 # LightlessStalker DamageMultiplier 100): Haunting Bolt (LightlessStalkerArc: BaseEffectiveness 3.25, incremental 0.25,
@@ -7093,14 +7108,14 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
     taken = through(hit)
     own = models.hits_per_second(models.at_main_share(stats)) if main is not None and stats else 0.0
     others = own + FOUL_EYE_STALKER_HITS
-    gaze = min(1.0, FOUL_EYE_STALKER_HITS * FOUL_EYE_GAZE)
+    gaze = foul_eye_gaze_share(FOUL_EYE_STALKER_HITS)
     from builder.search import fight_ramp
     seconds, fight_how = fight_ramp.real_fight(build) if fight_ramp.ON else (0.0, "the fight's ramp is off")
-    beams, eyes = foul_eye_fight(others, seconds, gaze)
+    beams, eyes = foul_eye_fight(others, seconds, gaze, self_feed=True)
     dps = beams * taken
     if dps <= 0:
         return [], []
-    steady, steady_eyes = foul_eye_fight(others, 0.0, gaze)
+    steady, steady_eyes = foul_eye_fight(others, 0.0, gaze, self_feed=True)
     # (GEMR29 row 3) the rows for the parts left out of the headline
     s_more_raw = stalker.get("minionHitMore")
     s_more = number(s_more_raw) if s_more_raw is not None and number(s_more_raw) > 0 else more
@@ -7109,8 +7124,9 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
     eye_life = models.table_at("monsterAllyLifeTable", int(level)) * FOUL_EYE_LIFE_MULT
     births = FOUL_EYE_CHANCE * gaze * others
     blast_dps = births * through(WATCHER_EXPLODE * eye_life) if eye_life > 0 else 0.0
-    fed, fed_eyes = foul_eye_fight(others, seconds, gaze, self_feed=True)
-    fed_fail, _ = foul_eye_fight(others, seconds, gaze, replace=False, self_feed=True)
+    lone, lone_eyes = foul_eye_fight(others, seconds, gaze, self_feed=False)
+    slow_hits = 1 / FOUL_EYE_STALKER_SLOW_POE2DB
+    slow, _ = foul_eye_fight(own + slow_hits, seconds, foul_eye_gaze_share(slow_hits), self_feed=True)
     ramp = (f"over the fight ({fight_how}), the eyes followed from none at the start: {beams:.2f} beams a second on "
             f"average, {steady:.2f} once settled ({steady_eyes:.1f} eyes)" if seconds > 0
             else f"the steady state ({fight_how}): {beams:.2f} beams a second")
@@ -7119,16 +7135,18 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
         "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": FOUL_EYE_ENTRY,
         "basis": (f"PoB has no Foul Eye minion (0 before). Eyes come at 20% a Hit on the boss under the Watcher's Gaze "
                   f"(the Stalker's Hits keep it up: {gaze:.0%}) from your {own:.2f} Hits a second and the Stalker's "
-                  f"{FOUL_EYE_STALKER_HITS:.2f}; the eyes' own beams read as summoning none (UNVERIFIED, the lower "
-                  f"reading). Limit 12, 10 s each ({FOUL_EYE_EMERGE:g} s emerging), a beam each {FOUL_EYE_BEAM_TIME:g} s "
+                  f"{FOUL_EYE_STALKER_HITS:.2f} (the Gaze, 6 s a Stalker Hit, only from its Hits), and from the "
+                  "eyes' own beams under the Gaze (they are your Minions: MEDIUM-HIGH). Limit 12, the oldest eye going "
+                  f"at the Limit (HIGH), 10 s each ({FOUL_EYE_EMERGE:g} s emerging), a beam each {FOUL_EYE_BEAM_TIME:g} s "
                   f"(the animation's mean): {ramp}. A beam: {base:,.0f} Physical at minion level {level:g} (gem level "
                   f"{gem_level}; x{FOUL_EYE_DAMAGE_MULT:.2f} the Foul Eye's damage multiplier) x{more:.2f} your minion "
                   "modifiers" + ("" if more_raw is not None else " (none read)")
                   + f" = {hit:,.0f}, {taken:,.0f} after the boss's Armour {armour:,.0f}"
                   + (f" and {phys:g}% Physical reduction" if phys else "")),
-        "rows": [f"the eyes' own beams summon eyes too (UNVERIFIED; the chain fills the Limit, {fed_eyes:.1f} eyes at the "
-                 f"fight's end): +{fed * taken:,.1f} DPS",
-                 f"that, with a new eye failing at the Limit: +{fed_fail * taken:,.1f} DPS",
+        "rows": [f"the eyes' own beams summoning none (the old cautious reading; {lone_eyes:.1f} eyes at the fight's "
+                 f"end): +{lone * taken:,.1f} DPS",
+                 f"the Stalker at poe2db's slowest cast (Haunting Bolt {FOUL_EYE_STALKER_SLOW_POE2DB:g} s, Gaze "
+                 f"{foul_eye_gaze_share(slow_hits):.0%}): +{slow * taken:,.1f} DPS",
                  f"no ramp (the steady state): +{steady * taken:,.1f} DPS",
                  f"with the beam's {FOUL_EYE_CRIT:.0%} crit (+100% crit damage, UNVERIFIED for a monster): "
                  f"+{dps * (1 + FOUL_EYE_CRIT):,.1f} DPS",
