@@ -4895,7 +4895,7 @@ def support_consumers(groups: list[dict], gem_types: dict) -> dict[str, list[str
             kind, need, out = SUPPORT_CONSUMES[support]
             for n in names:
                 types = set(gem_types.get(n) or ())
-                fits = types & (HIT_LIKE if "Hit" in need else need)
+                fits = types & (HIT_LIKE if "Hit" in need else need)  # (HIT_LIKE holds PoB's "Damage", the 1.0 Hit)
                 if (n in SUPPORT_CONSUMES or not fits or types & (SUPPORT_CONSUMES_EXCLUDED | out)
                         or f"SkillConsumes{kind}ChargesOnUse" in types):
                     continue

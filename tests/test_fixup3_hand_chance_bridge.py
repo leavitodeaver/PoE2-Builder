@@ -23,7 +23,7 @@ def test_pick_stats_falls_back_to_the_hands_for_every_chance_field():
 
 def test_use_rate_rows_read_the_hands_too():
     text = BRIDGE.read_text(encoding="utf-8")
-    i = text.index('"AreaOfEffectMod", "AreaOfEffectRadius", "SealCooldown", "SealMax" }) do')
+    i = text.index('"AreaOfEffectMod", "AreaOfEffectRadius", "SealCooldown", "SealMax",')  # (FIXUP4 ccdc37eb6 added fields after it)
     assert 'field:match("ChanceOn%u%l+$")' in text[i:i + 600] and "pickStats(output, { field })" in text[i:i + 600]
 
 
