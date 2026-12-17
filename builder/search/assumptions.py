@@ -14006,6 +14006,12 @@ class Assumptions:
                 number(build.call("getConfig")["input"].get("enemyChaosResist")))
             hand_mods += gemr13_cl_mods + ([models.added_input("CobraLashNecrotic", gemr13_cl)] if gemr13_cl > 0 else [])
             hand_notes += gemr13_cl_notes
+        gemr13_lb, gemr13_lb_notes, gemr13_lb_held = gemr5_sm.lunar_bombardment(  # (R10 GEMR13: Lunar Bombardment)
+            build, main, stats, source_lines)
+        hand_mods += [models.added_input("LunarBombardment", gemr13_lb)] if gemr13_lb > 0 else []
+        hand_notes += gemr13_lb_notes
+        if gemr13_lb_held:  # (the model owns the beams' number while the support is held, 0 included)
+            self.cut_entries(owned_entry_cuts(build, gemr5_sm.LUNAR_BOMBARDMENT, "Moonbeam"))
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})

@@ -1563,3 +1563,34 @@ def test_gemr13_cobra_lash(monkeypatch):
     mods, added, _ = g.cobra_lash(None, main, stats, bare, [("Toxic Strike", 10.0, 2.0)])
     assert not mods and added == pytest.approx(max(models.necrotic_poison_dps(1.0, 100.0)[0] - 15.0, 0.0))
     assert g.cobra_lash(None, SimpleNamespace(name="Viper's Bite", group=1), stats, row, []) == ([], 0.0, [])
+
+
+def test_gemr13_lunar_bombardment(monkeypatch):
+    from builder import rules10
+    from builder.search import conditions, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.lunar_bombardment_model(0.3, 0.5, 100.0) == pytest.approx(30.0)  # (gains under the cooldown: each a beam)
+    assert g.lunar_bombardment_model(2.0, 0.5, 100.0) == pytest.approx(50.0)  # (capped at one beam each 2 s)
+    rates = {"Gain a Frenzy Charge when you Parry": (0.3, "0.3 Parries/s")}
+    monkeypatch.setattr(conditions, "_charge_rate", lambda text, kind, stats: rates.get(text) if kind == "Frenzy" else None)
+    lines = [{"source": "gem:Disengage", "text": "Gain a Frenzy Charge when you Parry"},
+             {"source": "gem:Arc", "text": "Gain a Frenzy Charge when you Parry"}]  # (another skill's line: not counted)
+    assert g.skill_frenzy_gains(lines, "Disengage", {})[0] == pytest.approx(0.3)
+
+    class B:
+        consume_gains = {}
+
+        def groups(self):
+            return [{"index": 2, "enabled": True, "gems": [{"name": "Disengage"}, {"name": "Lunar Bombardment"}],
+                     "skills": [{"name": "Disengage", "id": "DisengagePlayer"},
+                                {"name": "Moonbeam", "id": "TriggeredLunarBombardmentPlayer"}]}]
+
+        def call(self, what, **kw):
+            assert what == "useRates" and kw["actives"] == [2]
+            return {"rates": [{"AverageHit": 200.0, "HitChance": 50, "speed": 1.0}]}
+
+    main = SimpleNamespace(name="Whirling Blades", attack=True)
+    dps, notes, held = g.lunar_bombardment(B(), main, {"Speed": 1.0}, lines)
+    assert held and dps == pytest.approx(0.3 * 100.0)  # (0.3 gains/s under the 0.5/s cooldown; a beam 200 x 50%)
+    dps, notes, held = g.lunar_bombardment(B(), SimpleNamespace(name="Arc", attack=False), {"Speed": 1.0}, lines)
+    assert held and dps == 0.0  # (no Attack fires the beams)

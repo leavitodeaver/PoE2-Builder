@@ -3964,3 +3964,97 @@ def cobra_lash(build, main, stats: dict, row: dict, others: list[tuple[str, floa
         "Poison main not counted",
         "play": ("Poison the boss with another skill, then Lash it: each Lash turns those Poisons into Necrotic ones from "
                  "Cobra Lash's damage. Without another Poison source Cobra Lash inflicts no Poison.")}]
+
+
+# Lunar Bombardment (R10 GEMR13; stub row 123, gemmap1_classes.tsv). 1.0 sup_int.lua SupportLunarBombardmentPlayer
+# (requires GeneratesCharges): support_on_frenzy_charge_gain_next_X_attacks_trigger_empowered_moonbeam_on_use 1
+# ("Generating a Frenzy Charge with Supported Skills provides a Buff that causes your next Attacks to Trigger
+# Moonbeams"); its Moonbeam (act_int.lua TriggeredLunarBombardmentPlayer, named "Moonbeam"): cooldown 2 s, 1 stored use,
+# Physical -> Cold, a beam on the target and up to N on OTHER targets (none on a lone boss), landing 0.95 s after.
+# PoB maps the support stat to nothing (checked: overlay SkillStatMap; no reader on any lane tip: git grep of gem-10,
+# mech-r1, parse-3, fixup-2 (only FIXUP6's id split of Lunar Blessing's Moonbeam), items-17, roles-1, rel-6, pbexport-8,
+# seedfix-1, finalize-1..3, 16 Dec), and lists the Moonbeam at its own cooldown rate when the group is in Full DPS.
+# Model (from the build's own rates): beams a second = min(the Frenzy Charges the SUPPORTED skills gain a second, the
+# Moonbeam's 2 s cooldown (PoB's useRates speed where lower; Cooldown Recovery not read: the lower side)), each beam the
+# Moonbeam's average hit x its hit chance; it needs an Attack to fire it ("your next Attacks"): the main skill, when it is
+# an Attack (another Attack the build presses isn't read: 0 without an Attack main, said). PoB's own Moonbeam entry comes
+# out of Full DPS (assumptions.owned_entry_cuts), so it counts once. The gains per skill (skill_frenzy_gains): the
+# charge model's own per-line reader (conditions._charge_rate) over that skill's description only (the bridge's
+# sourceLines source "gem:<name>"), with the build's consume gains; a line whose event this lighter stats dict can't rate
+# reads 0 (the lower side, said). An on-hit line reads the MAIN skill's hits (the charge model's rule): an upper side
+# when the supported skill is a slower side skill (MEDIUM-LOW). Not counted: the beam's 0.95 s delay against a moving boss.
+LUNAR_BOMBARDMENT = "Lunar Bombardment"
+LB_MOONBEAM_ID = "TriggeredLunarBombardmentPlayer"
+LB_COOLDOWN = 2.0
+LB_ENTRY = "model-gemr13-lunar-bombardment"
+
+
+def skill_frenzy_gains(lines: list[dict], skill: str, stats: dict, kind: str = "Frenzy") -> tuple[float, list[str]]:
+    """(charges of `kind` a second, how) that `skill`'s own description lines make (see above)."""
+    from builder.search import conditions as conditions_mod
+    total, how = 0.0, []
+    for line in lines or []:
+        if line.get("source") != f"gem:{skill}":
+            continue
+        try:
+            got = conditions_mod._charge_rate(str(line.get("text") or ""), kind, stats)
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            got = None
+        if got is not None:
+            total += max(number(got[0]), 0.0)
+            how.append(f"{skill}: {got[1]}")
+    return total, how
+
+
+def lunar_bombardment_model(gains: float, cap: float, beam: float) -> float:
+    """Moonbeam DPS: min(gains, cap) beams a second x `beam` damage each."""
+    return min(max(number(gains), 0.0), max(number(cap), 0.0)) * max(number(beam), 0.0)
+
+
+def lunar_bombardment(build, main, stats: dict, lines: list[dict]) -> tuple[float, list[dict], bool]:
+    """(added DPS, notes, held) for Lunar Bombardment (see above); held: a group carries the support (PoB's entry cut)."""
+    if not rules10.on() or main is None:
+        return 0.0, [], False
+    groups = [g for g in build.groups() if g.get("enabled", True)
+              and any(x.get("name") == LUNAR_BOMBARDMENT and x.get("enabled", True) for x in g.get("gems") or [])]
+    if not groups:
+        return 0.0, [], False
+    st = {**(stats if stats.get("_main_share") is not None else main_time_stats(build, stats, main)),
+          "_consume_gains": dict(getattr(build, "consume_gains", None) or {}),
+          "_texts": [str(x.get("text") or "") for x in lines or []]}
+    if any(x.get("name") == "Combat Frenzy" for g in groups for x in g.get("gems") or []):
+        # (the charge model's cap for it, read as Conditions.evidence does: COMBAT_FRENZY_LINE's note; without it the
+        # line would read uncapped, an OVERCOUNT)
+        from builder.search import conditions as conditions_mod
+        frenzy = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=["Combat Frenzy"])["skills"]
+                       if r.get("name") == "Combat Frenzy"), {})
+        st["_combat_frenzy_every"] = number(frenzy.get(conditions_mod.COMBAT_FRENZY_STAT)) / 1000
+    total, how, beam, cap = 0.0, [], 0.0, 0.0
+    for g in groups:
+        skills = g.get("skills") or []
+        spot = next((i for i, s in enumerate(skills, 1) if (s.get("id") or s.get("skillId")) == LB_MOONBEAM_ID), None)
+        for s in skills:
+            if (s.get("id") or s.get("skillId")) != LB_MOONBEAM_ID and s.get("name"):
+                got, got_how = skill_frenzy_gains(lines, s["name"], st)
+                total += got
+                how += got_how
+        if spot is not None and beam <= 0:
+            row = next(iter(build.call("useRates", indices=[g["index"]], actives=[spot])["rates"] or []), None) or {}
+            beam = number(row.get("AverageHit") or row.get("MainHand.AverageHit"))
+            beam *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+            cap = number(row.get("speed") or row.get("Speed"))
+    # (PoB's row may give the triggered beam its cast rate, not its cooldown: the lower of the two; the build's
+    # Cooldown Recovery isn't read here, the lower side)
+    cap = min(cap, 1.0 / LB_COOLDOWN) if cap > 0 else 1.0 / LB_COOLDOWN
+    attack = bool(getattr(main, "attack", None))
+    dps = lunar_bombardment_model(total, cap, beam) if attack else 0.0
+    label = f"{LUNAR_BOMBARDMENT}: Moonbeams on Frenzy Charge gain*"
+    basis = (f"each Frenzy Charge the supported skill gains makes your next Attack call a Moonbeam: {total:.3f} gains a "
+             f"second ({'; '.join(how) or 'no Frenzy Charge line of the supported skill rated'}), at most its cooldown "
+             f"rate {cap:.3f}/s, each beam {beam:,.1f} (its average hit x hit chance)"
+             + ("" if attack else f"; {main.name} isn't an Attack, so nothing fires the beams (other Attacks not read): 0")
+             + ". PoB's own Moonbeam entry taken out; one beam on a lone boss (the others go to other targets)")
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": LB_ENTRY,
+                  "basis": basis,
+                  "play": ("Use the supported skill to gain Frenzy Charges and Attack right after: each gain calls one "
+                           "Moonbeam (at most one every 2 s). Without Frenzy Charge gains: no Moonbeams.")}], True
