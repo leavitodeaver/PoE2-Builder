@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from builder import clock, rules10
 from builder.search import alloys, anoints, cultivated, desecrated, essences, influence, rares
 from builder.search import bloodforged  # (ITEMS22: the Conquerors league's Bloodforged suffixes)
+from builder.search import coins  # (ITEMS24: Prospero's Coins)
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: why a required unique has no slot)
 from builder.search import wildwood10  # (R10 UNIQ10: the charm slots Pragmatism's Wildwood Empowerment fills)
@@ -4030,6 +4031,8 @@ class Gear:
             improved = self.character_rune_round(tail_deadline) or improved
         if whole:
             improved = self.squire_gear_round(tail_deadline) or improved  # (ITEMS22: the Squire's own gloves)
+        if whole:
+            improved = coins.coin_round(self, tail_deadline) or improved  # (ITEMS24: Prospero's Coins)
         if whole and os.environ.get(SWITCH_RESIST_SWAP, "0") == "1":
             self.resist_swap_rows = self.resist_swap_round(swap_deadline)  # (kept for probes: one row per pair tried)
             improved = any(row["kept"] for row in self.resist_swap_rows) or improved

@@ -30,6 +30,7 @@ POE2_SEARCH_COINS=0 switches the offer off.
 from __future__ import annotations
 
 import json
+import math
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -111,3 +112,64 @@ def choose(score: Callable[[list[str]], float], fraction: float = 0.5, slots: in
 def custom_text(chosen: list[dict]) -> str:
     """The chosen coins' lines as PoB custom modifier text (Configuration customMods)."""
     return "\n".join(line for c in chosen for line in c["lines"])
+
+
+SCREEN_KEEP = 12  # (candidates kept after the first full screen; later rounds choose among them)
+
+
+def allocated_names(build) -> set[str]:
+    """The allocated passives' names: PoB's tree, and the virtual Assassin's nodes (preview/shadow.py: the 1.0 Shadow's
+    ascendancies are VIRTUAL, their nodes allocated by the tool, not in PoB's tree; POE2T31655 found Prospero's Blade
+    only there)."""
+    from builder.preview import shadow
+
+    names = {str(n.get("name")) for n in build.call("allocatedNodes")["nodes"]}
+    return names | set(shadow.nodes_of(build, "Assassin") or ())
+
+
+def coin_round(gear, deadline: float) -> bool:
+    """(ITEMS24; the manager 17 Dec 07:57) The Gear tail's coin step: with Prospero's Blade allocated (enabled), choose
+    the coins (choose: each candidate scored by the committed objective with its lines as PoB custom modifier lines) and
+    wear them (Build.set_coins); without it, coins come off. Offered only where price doesn't decide (no budget cap:
+    the coins' price is unknown, as the Bloodforged suffixes'), and not on a build carrying custom lines of its own.
+    The first call screens every rollable modifier PoB reads whole or a model may read (all of them); later calls
+    choose among the SCREEN_KEEP best of that screen. Returns True when the coins changed."""
+    from builder import clock
+
+    build = gear.build
+    if not hasattr(build, "coins") or clock.now() > deadline:
+        return False
+    on = enabled(allocated_names(build)) and math.isinf(gear.ctx.budget)
+    own = build.call("getConfig")["input"].get("customMods")
+    if own and not build.coins:  # (a pasted build's own custom lines: left alone)
+        on = False
+    if not on:
+        if build.coins:
+            build.set_coins([])
+            return True
+        return False
+    before = [c["mod"]["id"] for c in build.coins]
+    fraction = getattr(getattr(gear, "pools", None), "roll", 0.5)
+    shortlist = getattr(gear, "_coin_shortlist", None)
+    if not shortlist:
+        base = build.set_coins([])
+        gains = []
+        for mod in pool():
+            if clock.now() > deadline:
+                break
+            gains.append((build.set_coins([{"mod": mod, "lines": rolled(mod, fraction)}]) - base, mod["id"]))
+        gains.sort(reverse=True)
+        shortlist = [i for g, i in gains[:SCREEN_KEEP] if g > 1e-9]
+        gear._coin_shortlist = shortlist
+    by_id = {m["id"]: m for m in pool()}
+    candidates = [by_id[i] for i in shortlist if i in by_id]
+    chosen = choose(lambda lines: build.set_coins([{"mod": {"id": "?"}, "lines": lines}] if lines else []),
+                    fraction, candidates=candidates)
+    build.set_coins(chosen)
+    return [c["mod"]["id"] for c in chosen] != before
+
+
+def guide_rows(build) -> list[dict]:
+    """(ITEMS24) One results / play-guide row per coin worn."""
+    return [{"label": f"Prospero's Coin {i}: {' / '.join(c['lines'])}", "value": f"+{c.get('gain', 0):.4g} objective",
+             "confidence": "MEDIUM", "basis": c["note"]} for i, c in enumerate(getattr(build, "coins", None) or [], 1)]
