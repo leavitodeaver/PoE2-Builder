@@ -76,8 +76,12 @@ def test_the_kaom_conversion_line_turns_the_main_attacks_physical_to_fire_in_pob
     mods, how = models.kaom_conversion(skill, 0.5)
     build.call("setAssumptions", mods=list(search.assumptions.mods) + mods, fields=[])
     after = row()
-    phys = before.get("MainHand.PhysicalHitAverage") or 0  # (an attack: its main hand's averages)
-    assert phys > 0 and after.get("MainHand.PhysicalHitAverage", 0) == pytest.approx(phys * 0.5, rel=0.05), (before, after)
+    # (MECHR29, FIXUP10 item 5, POE2T32043: over the 1.0 data 92.98 -> 43.75 after mitigation, x0.47: the boss's Armour
+    # takes a larger share of a smaller hit) the hit BEFORE mitigation halves (PhysicalStoredHitAvg, MECHB107's hand field);
+    # the after-mitigation one falls at least that far
+    phys = before.get("MainHand.PhysicalStoredHitAvg") or 0  # (an attack: its main hand's averages)
+    assert phys > 0 and after.get("MainHand.PhysicalStoredHitAvg", 0) == pytest.approx(phys * 0.5, rel=0.05), (before, after)
+    assert after.get("MainHand.PhysicalHitAverage", 0) <= (before.get("MainHand.PhysicalHitAverage") or 0) * 0.5 * 1.05
     assert (after.get("MainHand.FireHitAverage") or 0) > (before.get("MainHand.FireHitAverage") or 0) and "50.0% converted" in how
 
 
