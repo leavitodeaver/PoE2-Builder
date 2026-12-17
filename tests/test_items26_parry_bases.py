@@ -149,3 +149,45 @@ def test_pob_wears_the_watcher_and_grants_lightless_stalker(engine, monkeypatch)
     names = {s.get("name") for s in engine.call("activeSkills")["skills"]}
     print("PROBE watcher", sorted(n for n in names if n))
     assert "Lightless Stalker" in names
+
+
+def test_a_copy_on_runeforged_sturdy_crossbow_takes_the_games_row(monkeypatch):
+    """ITEMS26 (MECHR26's hidden-lightning rows): PoB's 1.0 overlay writes the base's LightningMax twice (230, then 67:
+    Lua keeps 67); a copy on it (Gatecrasher's anvil base) carries weapon_bases_10's whole row (Lightning 25-297)."""
+    from builder.pob import data10
+    from builder.search import base_variants
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(data10, "active", lambda: True)
+    copy = {"name": "Gatecrasher", "base": "Runeforged Sturdy Crossbow",
+            "raw": "Gatecrasher\nRuneforged Sturdy Crossbow\nImplicits: 0\n+10 to Strength"}
+    out = base_variants.weapon_row_copies("Gatecrasher", copy)
+    assert out and len(out) == 1
+    lines = out[0]["raw"].split("\n")
+    assert "LedgerWeaponBase:LightningMin 25" in lines and "LedgerWeaponBase:LightningMax 297" in lines
+    assert "+10 to Strength" in lines
+    monkeypatch.setattr(data10, "active", lambda: False)  # (off the overlay base_10 already applies the row)
+    assert base_variants.weapon_row_copies("Gatecrasher", copy) is None
+
+
+def test_pob_reads_the_crossbows_fixed_row(engine, monkeypatch):
+    """The probe: on the overlay, PoB's own Runeforged Sturdy Crossbow row hits for less Lightning than the game's row
+    the copy carries (25-67 vs 25-297)."""
+    from builder.search.items10 import weapon_bases_10
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    row = weapon_bases_10()["Runeforged Sturdy Crossbow"]
+    plain = "Rarity: Rare\nTest Crossbow\nRuneforged Sturdy Crossbow\nItem Level: 82\nImplicits: 0"
+    fixed = plain + "\n" + "\n".join(f"LedgerWeaponBase:{k} {v:g}" if isinstance(v, float) else f"LedgerWeaponBase:{k} {v}"
+                                     for k, v in row.items() if k.endswith(("Min", "Max")) or k in (
+                                         "AttackRateBase", "CritChanceBase", "Range"))
+    hits = []
+    for raw in (plain, fixed):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("equip", slot="Weapon 1", raw=raw, fields=[])
+        engine.call("addSkillGroup", text="Rapid Shot 20/0 1", main=True)
+        hits.append(engine.call("stats", fields=["MainHand.LightningHitAverage", "MainHand.PhysicalHitAverage"]))
+    print("PROBE xbow", hits)
+    lightning = [float(h.get("MainHand.LightningHitAverage") or 0) for h in hits]
+    assert lightning[1] > 2 * lightning[0] > 0

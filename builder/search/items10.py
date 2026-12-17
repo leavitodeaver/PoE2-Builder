@@ -1059,6 +1059,27 @@ def weapon_rows_10(name: str) -> dict[str, dict]:
     return json.loads(WEAPON_BASES_10_FILE.read_text(encoding="utf-8")).get("variants", {}).get(name, {})
 
 
+# (ITEMS26, from MECHR26's unread list: its local_weapon_implicit_hidden_added_*_lightning_damage rows) One-row weapon bases
+# whose row in PoB's 1.0 overlay is WRONG, so the overlay path (base_10 returns PoB's row as it is) scored them on it:
+# Runeforged Sturdy Crossbow (Gatecrasher's anvil base, FourCrossbowVerisium3) is written "LightningMin = 25,
+# LightningMax = 230, LightningMax = 67" (overlay Bases/crossbow.lua: the converted row's 230 and the hidden implicit
+# CrossbowImplicitLightningDamageUnique1's added maximum 67 written as two keys; Lua keeps the last, so 25-67 where the
+# game gives 25-297: weapon_bases_10.json, from WeaponTypes DamageMin 30 / DamageMax 271 + the hidden 0-67). The only
+# duplicated damage key in the overlay's Bases (checked: every Bases/*.lua for "<Type>Max = N, <Type>Max"). A copy on one
+# of these takes weapon_bases_10's whole row as LedgerWeaponBase lines (base_variants.weapon_row_copies). FOR pbexport-8:
+# the regen's duplicate key.
+OVERLAY_ROW_WRONG_10 = frozenset({"Runeforged Sturdy Crossbow"})
+
+
+def overlay_row_fix_10(name: str) -> dict | None:
+    """The game's whole weapon row for an OVERLAY_ROW_WRONG_10 base while PoB's 1.0 overlay is the data in use; else None."""
+    from builder.pob import data10
+
+    if name not in OVERLAY_ROW_WRONG_10 or not rules10.on() or not data10.active():
+        return None
+    return weapon_bases_10().get(name)
+
+
 def kept_row_is_its_own_10(unique: str, base: str) -> bool:
     """(ITEMS23) False when PoB would score `unique`'s upgraded copy on `base` with a row another unique's recipe makes
     (PoB keeps the LAST row of a name; each row's recipe unique: weapon_bases_10.json "recipe_unique", poe2db 17 Dec).

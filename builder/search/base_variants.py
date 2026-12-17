@@ -254,11 +254,14 @@ def weapon_row_copies(unique_name: str, copy: dict) -> list[dict] | None:
     """(ITEMS24) The copy once per weapon row its unique's recipes make (weapon_bases_10.json "variants"), each with
     "row", "row_id", "anvil" True and "price_note"; None when the copy's base is a one-row name (or under 0.5)."""
     from builder import rules10
-    from builder.search.items10 import weapon_rows_10
+    from builder.search.items10 import overlay_row_fix_10, weapon_rows_10
 
     rows = weapon_rows_10(copy["base"]) if rules10.on() else {}
     if not rows:
-        return None
+        fix = overlay_row_fix_10(copy["base"])  # (ITEMS26: PoB's overlay row is wrong: the game's row on the copy)
+        if fix is None:
+            return None
+        return [dict(copy, raw=_weapon_row_raw(copy["raw"], fix, fix), row=weapon_row_label(fix))]
     kept_id, kept = list(rows.items())[-1]
     if not any(r.get("recipe_unique") for r in rows.values()):
         return None  # (no row names its recipe's unique: the copy as it is, on PoB's kept row)
