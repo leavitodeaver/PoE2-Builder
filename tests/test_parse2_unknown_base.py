@@ -55,8 +55,11 @@ def test_every_tool_unique_base_is_one_pob_holds(pob_bases):
     missing = []
     for row in uniques:
         if row.get("raw"):
+            # (TRAIN185, ITEMS25 / AUDIT104 407y) an only_1_0 row's raw IS its 1.0 text, offered under the 1.0 rules
+            # only: PoB's 1.0 bases (with the overlay) are the ones it must hold; without them the search skips it
+            rules = "1.0" if row.get("only_1_0") else "0.5"
             for base in {row.get("base"), _raw_base(row["raw"])} - {None}:
-                if base not in pob_bases["0.5"]:
+                if base not in pob_bases[rules]:
                     missing.append((row["name"], "raw", base))
         if row.get("raw_1_0") and OVERLAY_BASES:
             for base in {row.get("base"), _raw_base(row["raw_1_0"])} - {None}:
