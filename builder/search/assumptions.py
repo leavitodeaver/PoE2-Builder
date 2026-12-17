@@ -13986,11 +13986,15 @@ class Assumptions:
         gemr11_sw_mods, gemr11_sw, gemr11_sw_notes = gemr5_sm.slicing_winds(build, main, stats)  # (R10 GEMR11)
         hand_mods += gemr11_sw_mods + ([models.added_input("SlicingWindsWaves", gemr11_sw)] if gemr11_sw > 0 else [])
         hand_notes += gemr11_sw_notes
+        setattr(build, gemr5_sm.VB_LIFT, False)  # (R10 GEMR13: set again below for a Viper's Bite main)
         if main is not None and group and main.name == gemr5_sm.VIPERS_BITE and rules10.on():  # (R10 GEMR12: Viper's Bite)
             gemr12_vb_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                                         without=models.clean_rows(gemr5_sm.VB_ENTRY, "GEMR12VipersBite"))["sets"]
+            # (R10 GEMR13: the other Full DPS groups' Poisons on the boss, for 'heavily Poisoned')
+            gemr13_vb_others = sum(number(n["poison_pool"][1]) * number(n["poison_pool"][2])
+                                   for n in self.poison_other_groups(stats, forbidden, 2.0)[1] if n.get("poison_pool"))
             gemr12_vb_mods, gemr12_vb, gemr12_vb_notes = gemr5_sm.vipers_bite(build, main, stats, main.stat_set,
-                                                                              gemr12_vb_sets)
+                                                                              gemr12_vb_sets, gemr13_vb_others)
             hand_mods += gemr12_vb_mods + ([models.added_input("VipersBiteSerpent", gemr12_vb)] if gemr12_vb > 0 else [])
             hand_notes += gemr12_vb_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
@@ -14329,7 +14333,9 @@ class Assumptions:
         # limit the Full DPS groups PoB's "max" drops fill the slots left, MECHB71's find)
         # (MECH116, GEM50's find: the build's limit, not the main skill's, which a main that can't Poison lacks)
         limit, _how = models.build_poison_limit(number(stats.get("PoisonStacksMax")), hand_notes)
-        group_mods, group_notes = self.poison_other_groups(stats, forbidden, limit)
+        if getattr(build, "vb_necrotic_lift", False):  # (R10 GEMR13: Viper's Bite turns every Poison Necrotic: the
+            limit = max(number(limit), 2.0)  # groups are read at limit 1 too; each row keeps its own cap, and the pool
+        group_mods, group_notes = self.poison_other_groups(stats, forbidden, limit)  # model's limit is lifted below)
         hand_mods, hand_notes = hand_mods + group_mods, hand_notes + group_notes
         limit, limit_how = models.build_poison_limit(number(stats.get("PoisonStacksMax")), hand_notes)
         hand_mods, necro_notes, necro_limit = models.necrotic_poison_model(  # (R10 MECH147, 1.0.0 lines 538 / 548)
@@ -14337,6 +14343,8 @@ class Assumptions:
             main_attack=getattr(main, "attack", None))  # (RECHECK4: Splinter's 1.0 line is weapon-local)
         if necro_limit is not None:
             limit, limit_how = necro_limit, "none: every Poison you inflict is Necrotic (Splinter of Lorrata, 1.0)"
+        if getattr(build, "vb_necrotic_lift", False):  # (R10 GEMR13: r10_gemr1.VB_LIFT's note)
+            limit, limit_how = math.inf, "none: Viper's Bite's stabs turn the regular Poisons on the boss Necrotic"
         hand_notes += necro_notes
         hand_mods, pool_notes = models.poison_pool_model(hand_mods, hand_notes, self.poison_base(main, stats),
                                                          limit, forbidden, limit_how)

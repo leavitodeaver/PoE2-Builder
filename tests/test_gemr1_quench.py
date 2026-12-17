@@ -1496,3 +1496,47 @@ def test_gemr12_vipers_bite(monkeypatch):
     assert added == 0.0 and mods[0]["name"] == "Damage"
     assert mods[0]["value"] == pytest.approx(100 * ((300 + 125 + 1840) / 830 - 1), abs=0.01)
     assert g.vipers_bite(None, SimpleNamespace(name="Sword Slash"), stats, "Strike", sets) == ([], 0.0, [])
+
+
+def test_gemr13_vipers_bite_time_share(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # half the fight on the stabs: 1 hit/s; PoB's uncapped 2 -> 1, each waits 1 s then 2 s Necrotic: 1.5 on the boss
+    assert g.vb_necrotic_stacks(2.0, 1.0, 2.0, 2.0, 0.5) == pytest.approx((1.5, 1.0))
+    # a stab every 4 s with 2 s Poisons: a Poison runs out before the next stab, not refreshed (waits at most 2 s)
+    assert g.vb_necrotic_stacks(2.0, 1.0, 2.0, 0.25) == pytest.approx((4.0, 1.0))
+    main = SimpleNamespace(name="Viper's Bite")
+    sets = [{"label": "Strike", "Speed": 2.0, "TotalDPS": 300.0, "PoisonDPS": 50.0, "PoisonStackPotential": 2.0,
+             "PoisonStacksMax": 1, "PoisonDuration": 2.0},
+            {"label": "Serpent", "Speed": 2.0, "TotalDPS": 800.0, "AverageDamage": 400.0, "PoisonDPS": 30.0,
+             "PoisonStackPotential": 2.0, "PoisonStacksMax": 1, "PoisonDuration": 2.0}]
+    stats = {"Speed": 2.0, "HitChance": 100, "EnemyAilmentThreshold": 1000.0, "_main_share": 0.5}
+    mods, added, notes = g.vipers_bite(None, main, stats, "Strike", sets)
+    # true 1.5 Poisons over PoB's 1 x 0.5 (the share objective.dps applies): x3.0
+    assert mods[0]["value"] == pytest.approx(200.0)
+    assert added == 0.0  # (on the boss 50 x 3 x 0.5 = 75 Poison DPS < 100: no serpent; it read 125 at the full pace)
+    _, added, _ = g.vipers_bite(None, main, {**stats, "EnemyAilmentThreshold": 700.0}, "Strike", sets)
+    assert added == pytest.approx(1.0 * 2 * (400.0 + 30.0 * 2.0))  # (serpents at the main's 1 use/s, not PoB's 2)
+
+
+def test_gemr13_vipers_bite_other_poisons(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    main = SimpleNamespace(name="Viper's Bite")
+    sets = [{"label": "Strike", "Speed": 2.0, "TotalDPS": 300.0, "PoisonDPS": 50.0, "PoisonStackPotential": 2.0,
+             "PoisonStacksMax": 1, "PoisonDuration": 2.0},
+            {"label": "Serpent", "Speed": 2.0, "TotalDPS": 800.0, "AverageDamage": 400.0, "PoisonDPS": 30.0,
+             "PoisonStackPotential": 2.0, "PoisonStacksMax": 1, "PoisonDuration": 2.0}]
+    stats = {"Speed": 2.0, "HitChance": 100, "EnemyAilmentThreshold": 2000.0}
+    build = SimpleNamespace()
+    _, added, _ = g.vipers_bite(build, main, stats, "Strike", sets)
+    assert added == 0.0 and build.vb_necrotic_lift is True  # (125 < 200: no serpent; a stab every 0.5 s < 2 s)
+    _, added, _ = g.vipers_bite(build, main, stats, "Strike", sets, others=80.0)
+    assert added > 0  # (125 + 80 other Poison DPS >= 200: heavily Poisoned)
+    slow = [{**sets[0], "Speed": 0.25}, sets[1]]  # (a stab every 4 s, Poisons last 2 s: no other Poison is reached)
+    g.vipers_bite(build, main, {**stats, "Speed": 0.25}, "Strike", slow)
+    assert build.vb_necrotic_lift is False
+    g.vipers_bite(build, SimpleNamespace(name="Sword Slash"), stats, "Strike", sets)
+    assert build.vb_necrotic_lift is False
