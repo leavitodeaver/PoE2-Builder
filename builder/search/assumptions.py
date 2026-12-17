@@ -14133,6 +14133,11 @@ class Assumptions:
                 mr21bf_stats.get("SkillDPS") or [])
             mr22_cbhits = sum(models.number(n.get("cb_hit_dps")) for n in stat_notes + dot_notes + hand_notes)
             mr22_blocked += [("hits that inflict Corrupted Blood", mr22_cbhits)] if mr22_cbhits > 0 else []
+            # (MECHR22, the manager 08:03: an OVERCOUNT) the Ambushing hits that inflict Corrupted Blood (the Ambush
+            # model runs later in the pass: its build.ambush_hit a round behind)
+            mr22_amb = (mechr1.ambush_cb_hit_dps(mr21bf_stats, getattr(build, "ambush_hit", None))
+                        if mechr1.ambush_blood_pct(mr21bf_texts) > 0 else 0.0)
+            mr22_blocked += [("Ambushing hits (they inflict Corrupted Blood)", mr22_amb)] if mr22_amb > 0 else []
             mr21bf_gain, mr21bf_notes = mechr1.blood_fever_model(
                 mr21bf_texts, mr21bf_stats, mr21bf_grounds, mr21bf_rows,
                 sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + hand_notes), mr22_blocked)
@@ -14464,7 +14469,8 @@ class Assumptions:
             mr1_texts = [e["text"] for e in source_lines]
             if mechr1.ambush_blood_pct(mr1_texts) > 0 or any(mechr1.SURPRISE_ON_BREAK.match(t.strip()) for t in mr1_texts):
                 mr1_stats = {**stats, **build.call("stats", fields=["TotalDPS", "Speed", "AverageHit", "CritChance",
-                                                                   "CritMultiplier", *mechr1.HAND_FIELDS])}
+                                                                   "CritMultiplier", "CombinedDPS", "SkillDPS",
+                                                                   *mechr1.HAND_FIELDS])}  # (MECHR22: hit_dps)
                 mr1_mods, mr1_notes = mechr1.ambush_corrupted_blood(
                     mr1_texts, mr1_stats, mr1_hit, main.name,
                     sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + hand_notes),

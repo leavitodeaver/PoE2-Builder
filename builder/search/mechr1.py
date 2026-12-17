@@ -611,6 +611,35 @@ def ambush_blood_parts(entries: list[dict], hands: dict | None = None) -> tuple[
     return total, parts
 
 
+def ambush_cb_hit_dps(stats: dict, hit: dict | None) -> float:
+    """(MECHR22, the manager 08:03) The damage a second of the main skill's Ambushing uses (their own hits inflict the
+    Corrupted Blood, so can't remove it: KeywordPopups CorruptedBlood): a plain use (PoB's TotalDPS / Speed without the
+    installed Ambush more) x (its Ambush factor + the Shades' Echoes) x Ambushes a second (at most one a use); 0 without
+    an Ambush."""
+    from builder.search import models
+    rate = float((hit or {}).get("rate") or 0.0)
+    speed = models.number(stats.get("Speed"))
+    if rate <= 0 or speed <= 0:
+        return 0.0
+    per_use = models.number(stats.get("TotalDPS")) / speed / (1 + max(float(hit.get("more") or 0.0), 0.0))
+    each = float(hit.get("each") or 1.0) + max(float(hit.get("shade_each") or 0.0), 0.0)
+    return per_use * each * min(rate, speed)
+
+
+def hit_dps(stats: dict) -> tuple[float, str]:
+    """(MECHR22) (the hit part of the build's Full DPS, how): FullDPS x the main skill's hit share (TotalDPS /
+    CombinedDPS), capped at PoB's own SkillDPS entries with no ailment source when `stats` holds them (POE2T31852: the
+    share alone counted half of Viper Strike's Poison as hits)."""
+    from builder.search.passive_models import hit_share
+    share = number(stats.get("FullDPS")) * hit_share(stats)
+    entries = stats.get("SkillDPS")
+    if isinstance(entries, list) and entries:
+        own = sum(number(e.get("dps")) for e in entries if not e.get("source"))
+        if own < share:
+            return own, "PoB's own skill entries"
+    return share, "the main skill's hit share"
+
+
 def ambush_blood_pct(texts: list[str]) -> float:
     """The build's summed "Ambushing Hits inflict Corrupted Blood equal to N% of Damage" (Corrupting: 100), unweighted."""
     return ambush_blood_parts([{"text": t, "source": None} for t in texts or ()])[0]
@@ -654,11 +683,10 @@ def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name
     # (MECHR22, A67-415) the Ambushing hits inflict the Corrupted Blood, so their own damage can't remove it (KeywordPopups
     # CorruptedBlood): the drain is FullDPS less those hits; under Blood Fever (blood_fever_pct) damage over time can't
     # remove it either, so only the hit part (passive_models.hit_share, MEDIUM: the main's split) less those hits
-    from builder.search.passive_models import hit_share
     own_hits = inflict * 100.0 / pct
     full = models.number(stats.get("FullDPS"))
     fever = blood_fever_pct(texts) > 0
-    dps = max((full * hit_share(stats) if fever else full) - own_hits, 0.0)
+    dps = max((hit_dps(stats)[0] if fever else full) - own_hits, 0.0)  # (MECHR22: PoB's own hit entries under Fever)
     k = 1 + models.anaemia_10(texts, stats)[0] / 100
     both, how = models.corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
     alone = (models.corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
@@ -2559,14 +2587,7 @@ def blood_fever_model(texts, stats: dict, grounds: list[tuple[str, float, str]],
     part = bosses.life_share_of_pool(boss.name)
     life, shield = pool * part, pool * (1 - part)
     inflict = pct / 100 * life * up
-    all_hits = number(stats.get("FullDPS")) * hit_share(stats)
-    # (MECHR22, POE2T31852) PoB's SkillDPS list, when given: its entries with no ailment source are the skills' own
-    # damage, an ailment's ("Best Poison DPS") carries its source; the main's hit share spread over FullDPS counted
-    # part of the Poison as hits (Viper Strike: 32 where the hits are 18.5). The smaller of the two is the hits.
-    entries = stats.get("SkillDPS")
-    if isinstance(entries, list) and entries:
-        own = sum(number(e.get("dps")) for e in entries if not e.get("source"))
-        all_hits = min(all_hits, own)
+    all_hits = hit_dps(stats)[0]  # (MECHR22, POE2T31852: capped at PoB's own hit entries, not the Poison)
     cut = sum(max(number(d), 0.0) for _, d in blocked or ())
     hits = max(all_hits - cut, 0.0)
     cut_how = (f"; less {cut:,.0f} of hits that can't remove it ("

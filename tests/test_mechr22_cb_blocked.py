@@ -83,3 +83,32 @@ def test_pobs_skill_entries_cap_the_hits(monkeypatch):
     # no list: the hit-share reading as before
     plain = {k: v for k, v in stats.items() if k != "SkillDPS"}
     assert abs(mechr1.blood_fever_model([LINE], plain, [("A", 1.0, "")], [])[0] - 65.75 * 9.61 / 19.68) < 0.01
+
+
+def test_ambush_hits_helper_matches_the_ambush_model(monkeypatch):
+    _boss(monkeypatch, life=1e6)
+    stats = {"TotalDPS": 10_000.0, "Speed": 2.0, "FullDPS": 10_000.0}
+    hit = {"rate": 0.25, "each": 1.6, "more": 0.0, "shade_each": 0.4, "how": "t"}
+    _, notes = mechr1.ambush_corrupted_blood(["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"],
+                                             stats, hit, "T")
+    assert abs(mechr1.ambush_cb_hit_dps(stats, hit) - notes[0]["cb_hit_dps"]) < 1e-6
+    assert mechr1.ambush_cb_hit_dps(stats, None) == 0.0
+
+
+def test_hit_dps_takes_the_smaller(monkeypatch):
+    stats = {"FullDPS": 100.0, "TotalDPS": 50.0, "CombinedDPS": 100.0}
+    assert mechr1.hit_dps(stats)[0] == 50.0
+    assert mechr1.hit_dps({**stats, "SkillDPS": [{"name": "A", "dps": 30.0}, {"name": "P", "dps": 70.0, "source": "A"}]}
+                          ) == (30.0, "PoB's own skill entries")
+
+
+def test_ambush_drain_under_fever_reads_pobs_entries(monkeypatch):
+    _boss(monkeypatch, life=1e6)
+    stats = {"TotalDPS": 10_000.0, "Speed": 2.0, "FullDPS": 10_000.0, "CombinedDPS": 20_000.0,
+             "SkillDPS": [{"name": "T", "dps": 3_000.0}, {"name": "Best Poison DPS", "dps": 7_000.0, "source": "T"}]}
+    hit = {"rate": 0.25, "each": 1.6, "how": "t"}
+    line = ["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage", LINE]
+    _, notes = mechr1.ambush_corrupted_blood(line, stats, hit, "T")
+    inflict = 0.30 * 5000 * 1.6 * 0.25
+    want = models.corrupted_blood_extra(inflict, 3_000.0 - 2000.0, 1e6, 0.0)[0]  # (min(5,000, 3,000) less its own)
+    assert abs(_value(notes[0]) - want) <= 1
