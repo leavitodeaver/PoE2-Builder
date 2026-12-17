@@ -53014,7 +53014,10 @@ UNIQUE_KNOCKBACK = 0.25
 KNOCKBACK_ENTRY = "model-cov78-knockback-walk-back"
 KNOCKBACK_CHANCE_LINES = (  # (pattern, what it needs: "" always, "bleed" the boss Bleeding, "crit" a Critical Hit)
     (re.compile(r"^(\d+(?:\.\d+)?)% chance to knock enemies back on hit$", re.I), ""),
-    (re.compile(r"^(\d+(?:\.\d+)?)% chance to Knock Enemies Back with Hits at Close Range$", re.I), ""),
+    # (MECHR24, the inline wording sweep: 1.0 renders knockback_chance_%_at_close_range "... with Hits on targets
+    # within 2 metres"; the 0.5 "at Close Range" form kept; missing it left a harm out: an OVERCOUNT)
+    (re.compile(r"^(\d+(?:\.\d+)?)% chance to Knock Enemies Back with Hits (?:at Close Range|on (?:enemies|targets) "
+                r"within 2 metres)$", re.I), ""),
     (re.compile(r"^(\d+(?:\.\d+)?)% chance to Knock Back Bleeding Enemies with Hits$", re.I), "bleed"),
     (re.compile(r"^Area Skills have (\d+(?:\.\d+)?)% chance to Knock Enemies Back on Hit$", re.I), "area"),
 )
