@@ -123,3 +123,39 @@ def test_penance_impales_and_explosion(monkeypatch):
     mods, notes = models.penance_explode_model(line, king, 0.0, 0.0, row, 30, True)
     impales = models.penance_impales(1318.0, row, 30)
     assert mods and mods[0]["value"] == pytest.approx(100 * 2 * 0.43 / 25 * 0.25 * 0.01 * 1318 * impales, abs=1)
+
+
+# --- The Hallowed Monarch: a Linked minion with a slain Rare's Modifiers, mapping only -----------------------------------
+def test_hallowed_monarch_mapping_only():
+    line = ["On Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds"]
+    catalog = models.beast_catalog()
+    assert models.hallowed_monarch_model([], True, 0.1, 1, "", catalog) == ([], [])
+    mods, notes = models.hallowed_monarch_model(line, False, 0.1, 1, "", catalog)
+    assert mods == [] and "Normal" in notes[0]["basis"]
+    assert models.hallowed_monarch_model(line, True, 0.1, 0, "", catalog)[0] == []
+    one, notes = models.hallowed_monarch_model(line, True, 0.05, 1, "test", catalog)
+    assert one and all(m.get("minion") for m in one) and "95%" in notes[0]["value"]  # (1 - e^-3)
+    four, _ = models.hallowed_monarch_model(line, True, 0.05, 4, "test", catalog)
+    big = max(one, key=lambda m: abs(m["value"]))
+    same = next(m for m in four if m["name"] == big["name"] and m["type"] == big["type"])
+    assert same["value"] == pytest.approx(big["value"] / 4, rel=0.02, abs=0.02)
+    assert models.hallowed_monarch_model(line, True, 0.05, 1, "", catalog, {models.MONARCH_ENTRY}) == ([], [])
+
+
+# --- Sculpted Suffering: "Fully Armour Broken enemies you kill with Hits Shatter" -------------------------------------
+def test_full_break_shatter_share():
+    # (40% Break x3 against Normal: the King's totem (1,318 Life) stays below 5,375 Armour; Atziri's acolyte breaks)
+    totem, acolyte = (0.0688, 1318.0, 5375.0, "Normal"), (0.0222, 32956.0, 5375.0, "Normal")
+    assert models.add_full_break_share(0.4, [totem]) == 0.0
+    assert models.add_full_break_share(0.4, [acolyte]) == 1.0
+    assert models.add_full_break_share(0.4, [totem, acolyte]) == pytest.approx(0.0222 / (0.0688 + 0.0222))
+    assert models.add_full_break_share(0.0, [acolyte]) == 0.0
+    # (a Rare breaks x1, a Magic x2)
+    assert models.add_full_break_share(0.4, [(1.0, 10000.0, 5000.0, "Rare")]) == 0.0
+    assert models.add_full_break_share(0.4, [(1.0, 10000.0, 5000.0, "Magic")]) == 1.0
+    line = ["Fully Armour Broken enemies you kill with Hits Shatter"]
+    assert models.shatter_kill_chance(line, {models.ADD_FULL_BREAK_KEY: 0.25}) == pytest.approx(0.25)
+    assert models.shatter_kill_chance(line, {}) == 0.0
+    chill = ["Enemies Chilled by your Hits can be Shattered as though Frozen"]
+    both = models.shatter_kill_chance(line + chill, {models.ADD_FULL_BREAK_KEY: 0.5, "ChillChanceOnHit": 50})
+    assert both == pytest.approx(0.75)

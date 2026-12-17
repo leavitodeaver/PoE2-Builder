@@ -542,3 +542,36 @@
   sources: ["builder/search/models.py (PENANCE_LINE, penance_impales, penance_explode_model)",
             "builder/search/assumptions.py (the PARSE15 hook beside COVU8's)", "tests/test_parse15_lines.py"]
   status: proposed
+- id: parse15-model-hallowed-monarch
+  title: 'The Hallowed Monarch: "On Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds" (models.hallowed_monarch_model, mapping only)'
+  kind: pob_gap
+  model: hallowed_monarch_model
+  match: '^On Killing a Rare monster, a random Linked Minion gains its Modifiers for (\d+(?:\.\d+)?) seconds$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueLinkedMinionsGainRareMonsterModsOnKill1 (MECHR18 row 1794). Boss requests: 0 (the presets' adds are Normal).
+    Mapping requests: Rare kills a second = the map packs' kills at the build's clear speed x the juice's Rare share
+    (packs.kill_stats, packs.mix; LOW); a Linked minion holds a Rare's Modifiers 1 - e^(-rate x 60) of the time; the
+    ordinary Rare pool's mean (COVU8's whispers_average, LOW) on the minions x the uptime / the main minion skill's alive
+    count (one Linked minion). No minion main skill: 0.
+  sources: ["builder/search/models.py (MONARCH_LINE, hallowed_monarch_model)", "builder/search/assumptions.py (the PARSE15 hook)",
+            "scratch/parse15/p31159.log", "scratch/parse15/p31160.log", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-model-full-break-shatter
+  title: 'Sculpted Suffering: "Fully Armour Broken enemies you kill with Hits Shatter" (models.add_full_break_share into shatter_kill_chance)'
+  kind: pob_gap
+  model: shatter_kill_corpses
+  match: '^Fully Armour Broken (?:Enemies|Targets) you kill with Hits Shatter$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueFullyArmourBrokenShatterOnKill1. An add killed by Hits took about its Life in damage, so the build's
+    Break-from-damage fraction x the rarity multiplier (KeywordPopups ArmourBreak: x3 Normal, x2 Magic) x its Life against
+    its Armour decides a Full Break at death (the killing hit's Break counted: MEDIUM-LOW). Armour: PoB's
+    monsterArmourTable x (1 + MonsterTypes.Armour %): the presets' adds at level 82 5,375 x1 (VoodooKingDeathEffigy and
+    VaalZealotDaggerBlood Armour 0; 27434897); map packs map_enemy_config's. With the weapon's 40%: the King's totems
+    (1,318 Life) don't break, Atziri's acolytes do. Flat Break and other Break sources not added (lower).
+  sources: ["builder/search/models.py (SHATTER_FULL_BREAK, add_full_break_share)", "builder/search/assumptions.py (add_full_break)",
+            "data/game-27434897/tables/MonsterTypes.json", "tests/test_parse15_lines.py"]
+  status: proposed

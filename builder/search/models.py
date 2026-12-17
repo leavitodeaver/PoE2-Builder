@@ -4108,12 +4108,45 @@ SHATTER_FIELDS = ["CritChance", "BleedChanceOnHit", "BleedChanceOnCrit", "ChillC
                   "MainHand.ColdHitAverage", "ChillHitDamage", "ChillCritDamage"]
 
 
+# (PARSE15; the manager 17 Dec 07:05 (3)) Sculpted Suffering's "Fully Armour Broken enemies you kill with Hits Shatter"
+# (UniqueFullyArmourBrokenShatterOnKill1; its weapon's "Breaks Armour equal to 40% of damage from Hits with this weapon").
+# KeywordPopups ArmourBreak (27434897): Break lowers Armour; at 0 it is Fully Broken; "Players Break 3 times Armour against
+# Normal Monsters and 2 times Armour against Magic Monsters" (Rare and Unique x1). An add killed by Hits has taken about
+# its Life in damage (overkill not counted: the lower side), so its Armour is Fully Broken at death when the build's
+# Break-from-damage fraction f (the "Breaks Armour equal to N% of <type> damage" lines, each at its type's share of the
+# hit) x the rarity multiplier x its Life >= its Armour (READING, MEDIUM-LOW: the killing hit's own Break counts, as the
+# Bleed / Chill lines'; flat Break, Sunder and the other Break sources not added: the lower side, more corpses kept).
+# The adds' Armour (labelled MEDIUM): PoB's monsterArmourTable at their level x (1 + MonsterTypes.Armour %) (PoB
+# CalcPerform 1069's formula): the boss presets' adds, level 82, 5,375 (bosses.MONSTER_ARMOUR_82) x 1: the King's
+# Affliction Totem (MonsterTypes VoodooKingDeathEffigy Armour 0) and Atziri's Royal Acolyte (VaalZealotDaggerBlood
+# Armour 0) (checked: MonsterVarieties -> MonsterTypes, 27434897); an add of another type at x1 too (UNVERIFIED). Map
+# monsters: map_enemy_config's Armour (the table x 1.175, the members' Life-weighted ratio) at each rarity's Life share.
+# ADD_FULL_BREAK_KEY carries the share of the Hit kills Fully Broken at death (add_full_break_share), set by the caller.
+SHATTER_FULL_BREAK = re.compile(r"^Fully Armour Broken (?:Enemies|Targets) you kill with Hits Shatter$", re.I)
+ADD_FULL_BREAK_KEY = "_add_full_break"
+BREAK_MULT = {"Normal": 3.0, "Magic": 2.0, "Rare": 1.0, "Unique": 1.0}
+
+
+def add_full_break_share(fraction: float, adds: Iterable[tuple[float, float, float, str]]) -> float:
+    """(PARSE15, SHATTER_FULL_BREAK's note) the share (by `weight`) of the adds `(weight, Life, Armour, rarity)` whose
+    Armour the build's Break-from-damage `fraction` Fully Breaks over the damage that kills them."""
+    total = hit = 0.0
+    for weight, life, armour, rarity in adds:
+        if weight <= 0:
+            continue
+        total += weight
+        if fraction > 0 and fraction * BREAK_MULT.get(rarity, 1.0) * max(life, 0.0) >= max(armour, 0.0):
+            hit += weight
+    return hit / total if total > 0 else 0.0
+
+
 def shatter_kill_chance(texts: Iterable[str], stats: dict) -> float:
     """(PARSE14) The chance one of the build's Hit kills Shatters through its item lines (see above): 0 without one."""
     lines = [str(t).strip() for t in texts or ()]
     bleed_line = any(SHATTER_BLEEDING.match(t) for t in lines)
     chill_line = any(SHATTER_CHILLED.match(t) for t in lines)
-    if not bleed_line and not chill_line:
+    break_line = any(SHATTER_FULL_BREAK.match(t) for t in lines)  # (PARSE15: Sculpted Suffering)
+    if not bleed_line and not chill_line and not break_line:
         return 0.0
 
     def field(name: str) -> float:
@@ -4141,6 +4174,8 @@ def shatter_kill_chance(texts: Iterable[str], stats: dict) -> float:
         else:
             chillable = field("ColdHitAverage")
         chances.append(1.0 if chillable > 0 else min(field("ChillChanceOnHit") / 100, 1.0))
+    if break_line:
+        chances.append(min(max(number(stats.get(ADD_FULL_BREAK_KEY)), 0.0), 1.0))
     keep = 1.0
     for p in chances:
         keep *= 1 - p
@@ -60939,6 +60974,56 @@ def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fig
                   "mods, the armour / evasion ratio and leech stats. Defence and movement lines are applied, not scored"),
         "play": (f"Self-stab with Ritual Sacrifice just before the boss (it costs 20% of Life, {cast:g} s): with it the "
                  f"expected {show(mean)}; without it 0")}]
+
+# (PARSE15; the manager 17 Dec 07:05 (2)) The Hallowed Monarch (tool_uniques, Lavish Crown, Grants Holyflame Link): "On
+# Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds" (UniqueLinkedMinionsGainRareMonster
+# ModsOnKill1, stat link_skills_grant_random_linked_minion_rare_monster_mods_on_kill_centiseconds; MECHR18 row 1794;
+# checked: no reader on parse-3 / mech-r1 / items-17 for "Linked Minion gains"; PoB 1.0 has no rule). On every boss
+# preset 0: their adds are Normal (bosses.Kills; COVU8's Ritual Sacrifice note), so no Rare dies. On a MAPPING request
+# (THE USER 12 Dec: the map packs at the build's clear speed): Rare kills a second = packs.kill_stats' kills x the juice's
+# Rare share (packs.mix, LOW); a Linked minion holds a Rare's Modifiers 1 - e^(-rate x 60) of the time (Poisson arrivals,
+# each refreshing the 60 s: MEDIUM-LOW; a new kill's Modifiers replace the old: same mean). The Modifiers: the ordinary
+# Rare pool's mean (whispers_average, COVU8's R99-1 reading: each equally likely, the twins' stats, LOW), given to the
+# minions (MinionModifier) x the uptime / the main minion skill's alive count (only the ONE Linked minion holds them:
+# Link skills link one ally; the build is read as linking its main minion, the play). No minion main skill: 0 (no
+# Linked Minion to hold them). Linear in the stats (a mean of lines, not of DPS: MEDIUM-LOW).
+MONARCH_LINE = re.compile(r"^On Killing a Rare monster, a random Linked Minion gains its Modifiers for (\d+(?:\.\d+)?) "
+                          r"seconds$", re.I)
+MONARCH_ENTRY = "parse15-model-hallowed-monarch"
+
+
+def hallowed_monarch_model(texts: list[str], mapping: bool, rare_rate: float, count: float, how: str,
+                           catalog: dict | None = None, forbidden: set[str] = frozenset()
+                           ) -> tuple[list[dict], list[dict]]:
+    """(PARSE15, MONARCH_LINE's note) (mods, notes). `rare_rate` Rare kills a second on the map, `count` the main
+    minion skill's minions alive (0: no minion main skill), `how` the kill reading."""
+    seconds = max((float(m.group(1)) for t in texts or [] if (m := MONARCH_LINE.match(str(t).strip()))), default=0.0)
+    if seconds <= 0 or MONARCH_ENTRY in forbidden:
+        return [], []
+    label = "The Hallowed Monarch: a Linked minion with a slain Rare's Modifiers*"
+    if not mapping:
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": MONARCH_ENTRY,
+                     "basis": "a boss fight: the preset's adds are Normal, so no Rare dies (bosses.Kills): 0",
+                     "play": ""}]
+    if count <= 0:
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": MONARCH_ENTRY,
+                     "basis": "the main skill makes no minions, so no Linked Minion holds the Modifiers: 0", "play": ""}]
+    up = 1 - math.exp(-max(rare_rate, 0.0) * seconds)
+    catalog = catalog or beast_catalog()
+    mean = whispers_average(whispers_pool(catalog), {"stat", "ally_aura"}, catalog)
+    scale = up / count
+    mods = [raw_mod(name, kind, v * scale, tag=MONARCH_ENTRY, minion=True) for (name, kind), v in sorted(mean.items())
+            if abs(v * scale) > 1e-9]
+    shown = ", ".join(f"{n} {k} {v * up:+.2f}" for (n, k), v in sorted(mean.items())) or "none"
+    return mods, [{"label": label, "value": f"held {up:.0%} of the time by one of {count:g} minions",
+                   "entry": MONARCH_ENTRY, "confidence": "LOW",
+                   "basis": (f"PoB reads none of it (0 before). {rare_rate:.3f} Rare kills/s on the map ({how}): a Linked "
+                             f"minion holds a Rare's Modifiers {up:.0%} of the time ({seconds:g} s each, Poisson); the "
+                             f"ordinary Rare pool's mean on that one minion ({shown}), so x1/{count:g} over the "
+                             f"{count:g} counted (only the Linked one; LOW)"),
+                   "play": (f"Link your minion with the crown's Holyflame Link and kill Rares: with it {up:.0%} uptime "
+                            "of a random Rare's Modifiers on it; without it 0")}]
+
 
 # Removing a Curse from YOURSELF (RAMP17, 6 Dec; reopens COVP1's d492bdd5 "no effect" close, whose evidence was "no boss
 # preset curses you" (RESEARCH39 R39-1, HIGH; the King in the Mists' Hex is a debuff, not a Curse: R65-19). That still

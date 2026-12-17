@@ -9002,11 +9002,13 @@ class Assumptions:
             main is not None and any(models.PURIFY_ON_KILL.match(t.strip()) for t in line_texts)
             and "Attack" in set(skill_types_of(build.ctx, main.name)))
         shatter_lines = [t for t in line_texts if models.SHATTER_BLEEDING.match(t.strip())
-                         or models.SHATTER_CHILLED.match(t.strip())]
+                         or models.SHATTER_CHILLED.match(t.strip()) or models.SHATTER_FULL_BREAK.match(t.strip())]
         kill_view = ({**stats, **build.call("stats", fields=["TotalDPS", "TotalDot", "BleedDPS", "IgniteDPS", "PoisonDPS",
                                                             *(models.SHATTER_FIELDS if shatter_lines else [])])}
                      if destroy_all or shatter_lines else stats)
         hit_share = models.hit_kill_share(kill_view, main) if destroy_all or shatter_lines else 0.0
+        if any(models.SHATTER_FULL_BREAK.match(t.strip()) for t in shatter_lines):  # (PARSE15: Sculpted Suffering)
+            kill_view = {**kill_view, models.ADD_FULL_BREAK_KEY: self.add_full_break(line_texts, kill_view)}
         # (PARSE14: the Shatter-on-kill lines cut the same Hit kills' corpses at the chance the dying add Shatters)
         stats[models.KILLS_DESTROYED_STAT] = (hit_share if destroy_all  # (MECHD29, R102-27: only the Hit kills' share)
                                               else hit_share * models.shatter_kill_chance(shatter_lines, kill_view))
@@ -14629,6 +14631,21 @@ class Assumptions:
                 models.number(bosses.defence_vars(zi_boss)["enemyArmour"]),
                 models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
             mods, notes = mods + zi_mods, notes + zi_notes
+        if any(models.MONARCH_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE15: The Hallowed Monarch)
+            from builder.search import packs as hm_packs
+
+            hm_map = hm_packs.is_mapping_build(build)
+            hm_rate, hm_how, hm_count = 0.0, "", 0.0
+            if hm_map:
+                hm_kills = hm_packs.kill_stats(build)
+                hm_rare = hm_packs.mix(build.boss_stats)[0]["Rare"]
+                hm_rate = models.number(hm_kills.get(bosses.KILLS_STAT)) * hm_rare
+                hm_how = f"{hm_rare:.0%} of {models.number(hm_kills.get(bosses.KILLS_STAT)):.2f} kills/s Rare"
+            if main is not None and main.summon:
+                hm_count = models.minion_alive_count(main)[0]
+            hm_mods, hm_notes = models.hallowed_monarch_model([e["text"] for e in source_lines], hm_map, hm_rate,
+                                                              hm_count, hm_how, forbidden=forbidden)
+            mods, notes = mods + hm_mods, notes + hm_notes
         if any(models.PENANCE_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE15: Penance's explosion)
             from builder.search import r10_models10 as pn_r10
 
@@ -17551,6 +17568,37 @@ class Assumptions:
                                        stay=(vine_stay[0], vine_fixed, vine_stay[1]),
                                        archon=(number(getattr(build, "natures_archon_up", 0.0)), NATURES_ARCHON_LIMIT,
                                                NATURES_ARCHON_DURATION))  # (MECHD29: Nature's Archon's Limit / Duration)
+
+    def add_full_break(self, texts: list[str], stats: dict) -> float:
+        """(PARSE15, models.SHATTER_FULL_BREAK's note) the share of the build's Hit kills Fully Armour Broken at death:
+        the build's Break-from-damage fraction against the boss preset's adds (level 82, bosses.MONSTER_ARMOUR_82, Normal)
+        or, mapping, the map packs' rarity mix (packs.mix, monster_life, map_enemy_config's Armour)."""
+        from builder.search import bosses, conditions as cmod, packs, recovery
+
+        build = self.build
+        total = cmod._hit_average(stats, models.DAMAGE_TYPES)
+        if total <= 0:
+            return 0.0
+        fraction = 0.0
+        for t in texts:
+            m = re.search(r"equal to (?:\(?[\d.]+-)?([\d.]+)\)?% of (physical|fire|chaos|hit|damage from hits)",
+                          t.strip().lower())
+            if m and "break" in t.lower() and not re.search(r"parried|poison|frenzy|critical", t.lower()):
+                fraction += float(m.group(1)) / 100 * cmod._hit_average(stats, cmod.BREAK_DAMAGE[m.group(2)]) / total
+        if fraction <= 0:
+            return 0.0
+        if packs.is_mapping_build(build):
+            level = models.number(build.boss_stats.get(recovery.MAPPING_KEY))
+            armour = models.number(packs.map_enemy_config(level, build.boss_stats.get(packs.JUICE_KEY)).get("enemyArmour"))
+            shares = packs.mix(build.boss_stats)[0]
+            base = packs.monster_life(level, None) / sum(packs.mix(None)[0][r] * packs.RARITY_LIFE[r]
+                                                         for r in packs.RARITY_LIFE)
+            adds = [(shares[r], base * packs.RARITY_LIFE[r], armour, r) for r in shares]
+        else:
+            preset = bosses.PRESETS.get(bosses.of(stats).name)
+            adds = [(max(k.wave, 1) * k.share / k.every if k.every > 0 else 0.0, k.life, bosses.MONSTER_ARMOUR_82,
+                     "Normal") for k in (preset.kills if preset is not None else ())]
+        return models.add_full_break_share(fraction, adds)
 
     def molten_aftershock(self, main: str | None, texts: list[str]) -> tuple[list[dict], list[dict]]:
         """(GEM68) Molten Fissure Aftershocks (models.molten_aftershock_model): each Molten Fissure maker's uses (its
