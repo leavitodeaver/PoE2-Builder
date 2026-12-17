@@ -22,7 +22,7 @@ from typing import Any
 from builder import clock
 from builder.search import unfinished
 from builder.search.jewels import jewel_slot, round_change
-from builder.search.state import EPSILON, OutOfTime
+from builder.search.state import EPSILON, OutOfTime, held_passive_ids
 
 SLOT, GROUP, TREE = "slot", "group", "tree"
 JEWELS = "jewels"  # (JEWEL9, on loan from SEARCH-D) one more full jewel round (jewels.FOCUS_JEWELS)
@@ -42,7 +42,7 @@ def fingerprint(search: Any) -> dict:
     # (the player's own groups: one an item or passive grants comes and goes with that item or passive, the focused part)
     groups = {g["index"]: (tuple((x.get("name"), x.get("level"), x.get("quality")) for x in g["gems"]), g["enabled"])
               for g in build.groups() if not g.get("fromItem")}
-    tree = frozenset(n["id"] for n in build.call("allocatedNodes")["nodes"])
+    tree = frozenset(held_passive_ids(build))  # (FIXUP10: with the ascendancy passives, which allocatedNodes leaves out)
     return {"items": items, "groups": groups, "tree": tree}
 
 

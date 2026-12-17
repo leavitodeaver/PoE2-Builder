@@ -66,7 +66,7 @@ from builder.search.objective import (
 )
 from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, offhand_types, seed_skeletons, slot_bases, free_main_skills, swap_skills, usable_with, weapon_archetypes  # (SYNERGY3: SWAP_COMPLEMENTS)
 from builder.search.sources import Sources
-from builder.search.state import EPSILON, Build, OutOfTime, model_valued_supports
+from builder.search.state import EPSILON, Build, OutOfTime, held_passive_ids, model_valued_supports
 from builder.search.tree import Tree
 from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
@@ -1613,7 +1613,8 @@ class Search:
         self.problems += pins.place(self.gems)
 
         # Passives: banned ones out, required ones in, then within the request level's points
-        allocated = {n["id"] for n in build.call("allocatedNodes")["nodes"]}
+        # (FIXUP10: ascendancy passives too; allocatedNodes leaves them out, so a pasted build kept a banned one)
+        allocated = held_passive_ids(build)
         if banned := sorted(allocated & self.tree.forbidden):
             build.allocate(remove=banned)
             notes.append(f"removed {len(banned)} banned passive(s)")
@@ -6175,7 +6176,7 @@ def granted_state(search: Any) -> tuple:
     groups = tuple((g["index"], g["enabled"], g["fullDPS"],
                     tuple((x.get("name"), x.get("level"), x.get("quality"), x.get("enabled")) for x in g["gems"]))
                    for g in build.groups())
-    tree = tuple(sorted(n["id"] for n in build.call("allocatedNodes")["nodes"]))
+    tree = tuple(sorted(held_passive_ids(build)))  # (FIXUP10: an ascendancy change that grants a skill counts too)
     return items, groups, tree
 
 

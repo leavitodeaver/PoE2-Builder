@@ -330,6 +330,23 @@ class OutOfTime(Exception):
     and keeps the best build it holds, so a task ends on time with what it has."""
 
 
+def ascendancy_passive_ids(build: Any) -> set[int]:
+    """(FIXUP10; ITEMS25's allocatedNodes class) The allocated ASCENDANCY passives' ids. bridge.allocatedNodes is the tree
+    search's removable list and leaves them out on purpose (`not node.ascendancyName`), so a reader that means "every
+    passive the build holds" adds these from the facts' passives (every allocNodes entry, each with its ascendancy).
+    The ascendancy's start node is no passive anyone picks or bans: left out like allocatedNodes leaves the class start."""
+    return {p["id"] for p in build.call("facts", fields=[]).get("passives") or []
+            if p.get("ascendancy") and p.get("type") != "AscendClassStart"}
+
+
+def held_passive_ids(build: Any) -> set[int]:
+    """(FIXUP10) Every passive the build holds that a point or an ascendancy point bought: the tree search's removable list
+    (bridge.allocatedNodes: no class start, no item-granted passive) plus the ascendancy passives. For a ban check and for
+    the 'did the structure change' snapshots (focus.fingerprint, inner.granted_state), which were blind to an ascendancy
+    change."""
+    return {n["id"] for n in build.call("allocatedNodes")["nodes"]} | ascendancy_passive_ids(build)
+
+
 OVER_TRACES = 5
 
 # (SEARCH56) Build.snapshot / restore carry the values the models set on the build object (Build.carried): ON by default;
