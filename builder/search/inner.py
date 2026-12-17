@@ -7590,6 +7590,8 @@ def charm_feed_step(search: "Search", hard, trace: list) -> None:
     """(ROLES3, charm_feed's note) A build holding Cast on Charm Use whose charms spend 0 charges against the boss tries
     charms that fire, the meta's spell chosen again at the Energy each gives; kept only when the build scores higher.
     Stopped (Cancelled / PobError): the build as it was."""
+    from builder.pob.engine import PobError  # (TRAIN185A: the except clause below names both)
+    from builder.pob.pool import Cancelled
     from builder.search import charm_feed
 
     if not charm_feed.charm_feed_on() or not charm_feed.feed_groups(search.build):

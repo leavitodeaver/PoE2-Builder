@@ -110,3 +110,21 @@ def test_the_life_pool_reads_the_rate_the_readers_used(monkeypatch):
     a.Assumptions.press_rate_fit(me, [("Glacial Cascade", 20.0)], 50.0, 20.0)  # (Mana clears its fit this pass)
     a.Assumptions.press_rate_fit(me, [("Glacial Cascade", 15.0)], 12.0, 15.0, pool="Life")
     assert me.build.press_rate_fit["Glacial Cascade"] == pytest.approx(12.0 / 30.0)  # (full 15 / 0.5, not 15 / 1)
+
+
+# ---- TRAIN185A: charm_feed_step's stop path names Cancelled / PobError (a NameError before)
+def test_charm_feed_step_restores_on_a_stop(monkeypatch):
+    from builder.pob.pool import Cancelled
+    from builder.search import charm_feed, inner
+
+    monkeypatch.setattr(charm_feed, "charm_feed_on", lambda: True)
+    monkeypatch.setattr(charm_feed, "feed_groups", lambda build: [1])
+
+    def stop(search, until):
+        raise Cancelled("stopped")
+    monkeypatch.setattr(charm_feed, "charm_feed_round", stop)
+    restored = []
+    build = SimpleNamespace(snapshot=lambda: "snap", restore=restored.append, score=1.5)
+    trace = []
+    inner.charm_feed_step(SimpleNamespace(build=build), SimpleNamespace(clamp=lambda t: t), trace)
+    assert restored == ["snap"] and "stopped: Cancelled" in trace[0][0]
