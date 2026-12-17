@@ -642,18 +642,21 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         # only; on the real 1.0 gem's sets, models.detonated_set_model reads its knives, their explosion and the
         # Detonated cloud blast: models.PLAIN_SUM's note)
         k = 1 + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT
+        # (MECHR20, AUDIT103 NIT on a05bd939e) the row's knives: PoB's ProjectileCount (the build's extra and doubled
+        # projectiles: mechr1.dagger_double_model's MORE), 6 when PoB gives none
+        knives = models.number(stats.get("ProjectileCount")) or VOLLEY_KNIVES
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), 2))
         notes.append({"label": f"Pestilent Volley's projectile and explosion{ASTERISK}", "value": f"x{k:.2f}",
                       "confidence": "LOW",
-                      "basis": (f"6 projectiles a use, but only one in a group can hit one target unless the skill says "
+                      "basis": (f"{knives:g} projectiles a use, but only one in a group can hit one target unless the skill says "
                                 f"otherwise (the game's Projectile keyword; its card doesn't): one {VOLLEY_HIT_PCT:g}% hit, "
                                 f"which lodges and explodes after 0.6 s for {VOLLEY_EXPLOSION_PCT:g}% Fire (PoB scores the "
                                 f"explosion; the projectile's hit is this x{k:.2f}, taken at the explosion's damage per "
-                                f"point, LOW: it is Physical and projectile-scaled). The other 5 land around the boss and "
+                                f"point, LOW: it is Physical and projectile-scaled). The other {knives - 1:g} land around the boss and "
                                 f"explode within 0.6 m (one explosion per knife, R101-18 MEDIUM-HIGH; 1.6 m in a Poisoned "
                                 f"target): how many catch it depends on an unpublished spread, UNVERIFIED, 0 (an "
-                                f"UNDERCOUNT; row: all {VOLLEY_KNIVES} knives' explosions would be "
-                                f"x{VOLLEY_KNIVES + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT:.2f}). "
+                                f"UNDERCOUNT; row: all {knives:g} knives' explosions (PoB's projectile count) would "
+                                f"be x{knives + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT:.2f}). "
                                 f"Its gas cloud and the +1 m explosion in a Poisoned target: not counted{ASTERISK}"),
                       "play": f"Fire Pestilent Volley point-blank so its volley lodges in the boss{ASTERISK}"})
     # (PREVIEW5) Duplicity's Engulf on the boss explodes on the build's own Immobilises (Blade of Night's own counted above)
