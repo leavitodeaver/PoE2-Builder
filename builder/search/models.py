@@ -49127,7 +49127,47 @@ def rampage_slam_model(main: Skill | None, rate: dict | None, movement: float,
 # (PoB act_int / act_str stat sets) get the note here. A miss share would scale with the window (PoB's PerfectTiming
 # output): a human rate, never guessed (a question for the user, the plan's).
 PERFECT_SETS = {"Gathering Storm": (("Perfect Dash", "Tempest Shockwave"), ("Normal Dash", "Shockwave")),
-                "Perfect Strike": (("Perfect Strike",), ("Normal Strikes",))}
+                "Perfect Strike": (("Perfect Strike",), ("Normal Strikes",)),
+                "Perfect Squall": (("Large Squall", "Small Squall"), ("Arrow",))}  # (GEMR17: Windripper's granted skill)
+
+# Perfect Squall's small squalls (GEMR17 round 2, the manager 16 Dec: "the cautious reading as headline where research is
+# open, the other as a row"; an UNDERCOUNT at most). poe2db (read 16 Dec): "Releasing with Perfect Timing causes the arrow to
+# transform into a roaring squall Projectile. On impact or reaching the end of its duration the Squall Projectile bursts
+# into a set of smaller erratic squalls"; Large Squall "Pierces all Targets", "Squall duration is 3 seconds", "can Hit each
+# target no more than once every 0.66 seconds"; Small Squall "Fires 5 Squalls", "Fires Projectiles in a circle",
+# "Pierces all Targets", 3 s, "Squalls fired at the same time can Hit the same target no more than once every 0.66
+# seconds". PoB scores one set (screen POE2T31320: Large Squall 172.8, Small Squall 67.6, Arrow 73.9 DPS). Open
+# (RESEARCH): the Large Squall pierces all targets, so whether the boss is an "impact" that bursts it is UNVERIFIED. The
+# headline (cautious): the burst lands beyond the boss, no small squall counted (PoB's score unchanged). Rows: the burst on
+# the boss: the 5 squalls fired together share one hit a target every 0.66 s, so one small-squall hit a release; and, if
+# they linger on the boss for their 3 s (erratic: LOW), int(3 / 0.66) + 1 = 5 hits. Not counted either way: the Large
+# Squall's own repeat hits as it passes through the boss (every 0.66 s, 60% less Projectile Speed); squalls fed by
+# Whirlwinds or Elemental Ground (the build's other skills).
+SQUALL_SKILL, SQUALL_LARGE, SQUALL_SMALL = "Perfect Squall", "Large Squall", "Small Squall"
+SQUALL_GATE, SQUALL_LIFE = 0.66, 3.0
+
+
+def squall_burst_note(main: Skill | None, scored: str | None, sets: list[dict]) -> list[dict]:
+    """Perfect Squall's small squalls as rows, the headline left at PoB's Large Squall (see above)."""
+    if main is None or main.name != SQUALL_SKILL or scored != SQUALL_LARGE:
+        return []
+    dps = {x.get("label"): number(x.get("TotalDPS")) for x in sets}
+    large, small = dps.get(SQUALL_LARGE, 0.0), dps.get(SQUALL_SMALL, 0.0)
+    if large <= 0 or small <= 0:
+        return []
+    most = int(SQUALL_LIFE / SQUALL_GATE) + 1
+    one, linger = 1 + small / large, 1 + most * small / large
+    return [{"label": f"{main.name}: its small squalls on the boss*", "value": "x1.000 (not counted)",
+             "confidence": "LOW",
+             "basis": (f"PoB scores the {SQUALL_LARGE} ({large:,.1f} DPS) alone. The squall bursts \"on impact or reaching "
+                       f"the end of its duration\" into 5 small squalls ({small:,.1f} DPS a hit, PoB's {SQUALL_SMALL} "
+                       f"set); it Pierces all Targets, so whether the boss bursts it is UNVERIFIED (RESEARCH): the "
+                       f"headline counts none (cautious). Rows: the burst on the boss, the 5 fired together sharing one "
+                       f"hit every {SQUALL_GATE:g} s: one hit a release, x{one:.3f}; lingering on the boss for their "
+                       f"{SQUALL_LIFE:g} s: {most} hits, x{linger:.3f} (LOW). Not counted: the {SQUALL_LARGE}'s repeat "
+                       f"hits as it passes through the boss; squalls from Whirlwinds or Elemental Ground"),
+             "play": (f"Release {main.name} with Perfect Timing at the boss; if the squall bursts on it, its small "
+                      f"squalls add x{one:.3f} to x{linger:.3f} (not counted).")}]
 
 
 def perfect_timing_note(main: Skill | None, scored: str | None, sets: list[dict]) -> list[dict]:

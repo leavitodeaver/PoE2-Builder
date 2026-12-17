@@ -64,3 +64,18 @@ def test_shield_charge_text_unchanged():
     mods, notes = models.both_parts_model(sc, "Collision", _parts(**{"Area of Effect": 20.0, "Collision": 100.0}))
     assert notes[0]["confidence"] == "MEDIUM-HIGH" and "RESEARCH44 R44-10" in notes[0]["basis"]
     assert mods[0]["value"] == pytest.approx(20.0, abs=0.01)
+
+
+def test_perfect_squall_small_squalls_are_rows_not_the_headline():
+    ps = Skill("Perfect Squall", 1, attack=True)
+    sets = _parts(Arrow=73.9, **{"Large Squall": 172.8, "Small Squall": 67.6})
+    notes = models.squall_burst_note(ps, "Large Squall", sets)
+    assert notes[0]["value"] == "x1.000 (not counted)" and notes[0]["confidence"] == "LOW"
+    assert "one hit a release, x1.391" in notes[0]["basis"]  # 1 + 67.6 / 172.8
+    assert "5 hits, x2.956" in notes[0]["basis"]  # 1 + 5 x 67.6 / 172.8 (int(3 / 0.66) + 1)
+    assert "UNVERIFIED (RESEARCH)" in notes[0]["basis"]
+    # no row unless the Large Squall is scored
+    assert models.squall_burst_note(ps, "Arrow", sets) == []
+    # the perfect-timing play note names the plain Arrow as the "without it" row
+    pt = models.perfect_timing_note(ps, "Large Squall", sets)
+    assert "every release imperfect (Arrow): 73.9 DPS, x0.428" in pt[0]["basis"]

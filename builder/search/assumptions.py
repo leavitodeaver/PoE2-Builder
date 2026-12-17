@@ -11661,6 +11661,7 @@ class Assumptions:
         if main is not None and group and main.name in models.PERFECT_SETS:  # (MECHB50: the perfect set, labelled)
             perfect_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             hand_notes = hand_notes + models.perfect_timing_note(main, main.stat_set, perfect_sets)
+            hand_notes = hand_notes + models.squall_burst_note(main, main.stat_set, perfect_sets)  # (GEMR17: rows)
             if main.stat_set == models.TEMPEST_SHOCKWAVE:  # (MECHB59, AUDIT37 W3: one shockwave per Bell exploded)
                 storm_mods, storm_notes = models.gathering_shockwave_model(
                     main, main.stat_set, number(build.call("stats", fields=["Speed"]).get("Speed")),
