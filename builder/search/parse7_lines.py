@@ -154,8 +154,9 @@ def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, movi
 
 # --- Keelhaul (1.0 unique belt), "Trigger Geyser Skill when you use a Flask" (PARSE10) --------------------------------
 # Mod UniqueGrantsTriggeredGeyserSkill1 (trigger_geyser_on_flask_use); 1.0.0 patch notes: "Trigger Geyser Skill on
-# nearby enemy when using a Flask" (RESEARCH116 C10: on the boss, MEDIUM-HIGH; level 1 by poe2db's "Grants Skill: Level 1
-# Geyser", MEDIUM). Geyser (GeyserPlayer, PoB 1.0 overlay Skills/act_int.lua 26650): a 6 s ground geyser, radius 1.2 m,
+# nearby enemy when using a Flask" (RESEARCH116 C10: on the boss, MEDIUM-HIGH). Its level is the item's ROLL, "Grants
+# Skill: Level (1-20) Geyser" (THE USER 8 / 17 Dec: poe2db shows one copy's roll, never a fixed level; items-17 58c38f850
+# writes the grant so; PoB runs the Geyser group at the rolled level, capped by the character's attributes; ROLLCHECK1). Geyser (GeyserPlayer, PoB 1.0 overlay Skills/act_int.lua 26650): a 6 s ground geyser, radius 1.2 m,
 # a hit every 0.15 s (hitTimeOverride, so PoB scores ONE geyser pulsing nonstop whatever its trigger rate: CalcOffence
 # 3247-3249), limit 15. So with u Flask uses a second (passive_models.flask_uses: the Life and the Mana Flask, each at
 # its own charges; no flat rate) the geysers up are min(15, u x its duration), each hitting while the boss stays in it
@@ -163,8 +164,8 @@ def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, movi
 # nearby enemies, all on the boss only while it is alone, LOW-MEDIUM, labelled in the note)
 # (conditions.ground_stay, the boss walking out: the one rule). Model: the Geyser group in Full DPS, its entry x geysers
 # up x the stay share. Charms read as not Flasks (KW 306 "Charms ... Similar to Flasks": a separate kind; RESEARCH120 B16:
-# the text links Flask, MEDIUM-HIGH). No Flask equipped or no Geyser group (the 1.0 entry needs its "Grants Skill: Level
-# 1 Geyser" line: FOR ITEMS, R116 C10): 0, said. Geyser's own area mods aren't read (base 1.2 m: lower).
+# the text links Flask, MEDIUM-HIGH). No Flask equipped or no Geyser group (the item's "Grants Skill: Level (1-20)
+# Geyser" line makes it: items-17 58c38f850): 0, said. Geyser's own area mods aren't read (base 1.2 m: lower).
 GEYSER_LINE = re.compile(r"^Trigger Geyser Skill (?:on nearby enemy )?when (?:you use|using) a Flask$", re.I)
 GEYSER_NAME, GEYSER_ID = "Geyser", "GeyserPlayer"
 GEYSER_SECONDS, GEYSER_RADIUS, GEYSER_LIMIT = 6.0, 1.2, 15
@@ -189,8 +190,8 @@ def geyser_model(texts: list[str], skills: list, main, uses: float, uses_how: st
     copies = [s for s in skills if models.granted_copy(s, GEYSER_NAME, GEYSER_ID) and s.group is not None]
     if not copies:
         return [{"label": label, "value": 0, "confidence": "HIGH",
-                 "basis": "no Geyser group from the item in the build (the 1.0 entry lacks 'Grants Skill: Level 1 "
-                          "Geyser': FOR ITEMS): nothing to trigger, 0"}], set()
+                 "basis": "no Geyser group from the item in the build (its 'Grants Skill: Level (1-20) Geyser' line, "
+                          "the item's rolled level): nothing to trigger, 0"}], set()
     up = geyser_up(uses, seconds)
     share = min(max(stay[0], 0.0), 1.0)
     scale = up * share

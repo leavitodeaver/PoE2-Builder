@@ -235,7 +235,7 @@ def test_keelhaul_geyser_per_flask_use():
     notes, groups = parse7_lines.geyser_model(line, skills, skills[0], 0.0, "no Flask equipped", (0.0, 0.0, ""))
     assert groups == set() and notes[0]["value"] == 0 and "full_dps" not in notes[0]
     notes, groups = parse7_lines.geyser_model(line, skills[:1], skills[0], 0.25, "", (1.0, 1.0, ""))
-    assert groups == set() and "FOR ITEMS" in notes[0]["basis"]
+    assert groups == set() and "Level (1-20) Geyser" in notes[0]["basis"]  # (ROLLCHECK1: a rolled level)
     assert parse7_lines.geyser_model(["+10 to Strength"], skills, skills[0], 1.0, "", (1.0, 1.0, "")) == ([], set())
     # (the 1.0.0 patch notes' wording too)
     assert parse7_lines.GEYSER_LINE.match("Trigger Geyser Skill on nearby enemy when using a Flask")
