@@ -3687,10 +3687,15 @@ def flicker_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], l
 # Model (the main skill only):
 # - Each use: the dash + one Sand Dash a Stage reached, each the PoB Sand Dash's own hit (its useRates TotalDPS / Speed,
 #   the group's supports and the build's lines as PoB applies them to it) over the dash's (PoB's AverageDamage): r.
-#   A DPS MORE of n r with 1 + n hits a use. MEDIUM: the mirage is read as using your Sand Dash as PoB builds it
-#   (your weapon, its local lines included), so its hits are also read as yours for on-hit effects (the hits a use
-#   go to the hit readers): POE2T32059, Elysium's 'Breaks (100-150) Armour on Hit' then keeps the boss's Armour
-#   Broken, the dash's hit 150 -> 502 (UNVERIFIED whether a Sand Mirage's hit counts as yours for on-hit effects).
+#   A DPS MORE of n r. MEDIUM: the mirage is read as using your Sand Dash as PoB builds it (your weapon, its local
+#   lines included) for its damage. (GEMR32, the manager's A67-430 decision, 17 Dec 15:11) Whether a Sand Mirage's
+#   hit counts as YOURS for on-hit effects leans yes on RESEARCH125 A4 (MEDIUM-LOW: Sand Dash is a player effect with
+#   no Minion / Totem type, skill_disabled_unless_cloned like Mirage Archer; KW Echo's 'dealt by you' is not restated
+#   for clone-performed skills; a video check queued), so the HEADLINE is the LOW side: the mirages' hits trigger no
+#   on-hit effect and feed no hit reader (the DPS MORE carries hit_cut 1: the dash's hits a second as PoB has them,
+#   one a use). The row (SIEGE_MIRAGE_ON_HIT): 1 + n hits a use go to the hit readers (HIT_CUT_PER_USE), e.g.
+#   POE2T32059, Elysium's 'Breaks (100-150) Armour on Hit' then keeps the boss's Armour Broken, the dash's hit
+#   150 -> 502 (x3.3).
 # - The time a use: the channel to n Stages takes sum_{k=1..n} 1 / k s (Stage k comes k times as fast; the build's
 #   Attack Speed also speeds it: NOT read, the cautious side) plus the start / end parts of an attack time (the Sand
 #   Dash's own PoB rate, the same weapon and lines, is the attack time). READING (MEDIUM-LOW; GEMR28 swapped it per
@@ -3719,6 +3724,7 @@ SIEGE_DEFAULTS = {"Siege of Sands": (9.0, 81.0, 161.0, 5.0), "Siege of Time": (9
 SIEGE_TIME_MORE = 100.0  # (damage_+%_final_if_this_skill_consumed_time_infused_sand)
 SIEGE_SAND_COST = 30.0  # (consume_x_time_infused_sand_to_trigger_sand_siege_time_freeze_on_use)
 SIEGE_COOLDOWN_FROM_START = False  # (the headline READING above, GEMR28 / RESEARCH125 A5; True: from the use's start)
+SIEGE_MIRAGE_ON_HIT = False  # (GEMR32, A67-430: the headline, mirage hits trigger no on-hit effect; True: the row)
 SIEGE_SAND_LINE = re.compile(r"^Gain (\d+) Time-Infused Sand per Wind Blade you cause to activate", re.I)
 
 
@@ -3793,9 +3799,13 @@ def siege_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], lis
     gain_total = hits * (1 + sand * SIEGE_TIME_MORE / 100) * time_part
     mods = []
     if abs(hits * (1 + sand * SIEGE_TIME_MORE / 100) - 1) > 1e-9:
-        mods.append(models.with_hits_per_use(models.raw_mod(
-            "DPS", "MORE", 100 * (hits * (1 + sand * SIEGE_TIME_MORE / 100) - 1), main.name, tag=SIEGE_ENTRY),
-            1 + stages))
+        more = models.raw_mod("DPS", "MORE", 100 * (hits * (1 + sand * SIEGE_TIME_MORE / 100) - 1), main.name,
+                              tag=SIEGE_ENTRY)
+        if SIEGE_MIRAGE_ON_HIT:  # (the row: the mirages' hits go to the hit readers as yours)
+            mods.append(models.with_hits_per_use(more, 1 + stages))
+        else:  # (GEMR32, A67-430, the headline: damage a hit only; hits a second and a use as PoB has them)
+            more["hit_cut"] = 1.0
+            mods.append(more)
     if abs(time_part - 1) > 1e-9:
         mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (time_part - 1), main.name,
                                                        tag=SIEGE_ENTRY), time_part))
@@ -3809,8 +3819,15 @@ def siege_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], lis
         "value": f"x{gain_total:.2f}", "confidence": "MEDIUM-LOW", "entry": SIEGE_ENTRY,
         "basis": (f"PoB scores one dash each {1 / pob_rate:.2f} s and no Sand Mirage. The game: a Sand Mirage a Stage "
                   f"reached (up to {top}) slashes with Sand Dash, PoB's own Sand Dash hit {ratio:.3f} of the dash's; "
-                  f"{stages} Stage{'s' if stages != 1 else ''}: {hits:.2f} dash hits a use (the mirages read as using your "
-                  f"weapon: their hits count for your on-hit effects too, UNVERIFIED); the channel "
+                  f"{stages} Stage{'s' if stages != 1 else ''}: {hits:.2f} dash hits' damage a use (the mirages read as "
+                  f"using your weapon for damage; "
+                  + ("their hits counted as yours for on-hit effects: 1 + n hits a use to the hit readers, the high "
+                     "side, MEDIUM-LOW" if SIEGE_MIRAGE_ON_HIT else
+                     "headline: their hits trigger NO on-hit effect, one hit a use to the hit readers (the low side, "
+                     f"A67-430). Row, their hits as yours for on-hit effects (MEDIUM-LOW, RESEARCH125 A4): {1 + stages} "
+                     "hits a use to the hit readers, e.g. Elysium's Armour Break on Hit kept the boss Broken on "
+                     "POE2T32059, the dash's hit x3.3")
+                  + f"); the channel "
                   f"{siege_use_time(stages, 0, 0, 0):.2f} s (Attack Speed not read: cautious) + {start + end:.2f} attack "
                   f"times of {attack_time:.2f} s, the {cooldown:.2f} s cooldown read {reading} (READING, MEDIUM-LOW): a "
                   f"use each {cycle:.2f} s, x{time_part:.3f} PoB's rate (row: the cooldown read {other}, {o_n} Stages, "
