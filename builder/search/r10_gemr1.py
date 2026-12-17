@@ -5968,3 +5968,90 @@ def lunaris_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
         "play": (f"Keep {LUNARIS} up and keep hitting with {main.name}: a Moonbeam follows a Hit, one each "
                  f"{1 / cap if cap > 0 else 0:.1f} s at most: {dps:,.1f} DPS here; without the Buff: 0.")})
     return mods, notes
+
+
+# (GEMR24 row 3; GEMR23's row 5 screen of MECHR18 rank 82: an UNDERCOUNT, nothing read it) Rending Dash's Blood Loss
+# consumption. 1.0 act_str.lua RendingDashPlayer (game 27434897): "enemies suffering from Blood Loss lose extra life";
+# its constant stats sword_dash_consume_%_of_blood_loss 100, sword_dash_blood_loss_percent_of_max_life_consumed_to_apply_
+# 1_sec_life_loss 10, and level stat sword_dash_%_consumed_blood_loss_to_deal_as_life_loss (300 at level 1, 375 at 20);
+# the game's text (skill_stat_descriptions.csd, the three stats together): "Consumes {0}% of Blood Loss on the target to
+# cause it to Lose Life equal to {1}% of consumed Blood Loss at a rate of {2}% of maximum Life per second". KeywordPopups
+# BloodLoss: "All Physical damage over time taken by a target (including Bleeding) is accumulated as Blood Loss. A target
+# can never have more Blood Loss than the amount of Life it's missing." Life Loss isn't mitigated (blood_hunt_model's
+# note). Nothing read it (checked: git grep -i "sword_dash|blood.loss|BloodLoss" over builder: Blood Hunt's explosions,
+# the Bleed state, Conviction / Atziri's Acuity lines only).
+# The model: each dash consumes ALL the Blood Loss since the last one, so over the fight the life lost is the % of all the
+# Blood Loss the boss accumulates (the rate a dash comes at decides only how it's spread), whenever the build dashes at
+# all: its uses from the build (the main's own Speed, else its group's rate: conditions.skill_use_rate, its cooldown or
+# the search's chosen press rate; no use: 0, said). The Blood Loss: the Bleed PoB counts (Best Bleed DPS among the Full
+# DPS skills, else the main's BleedDPS: Rending Dash "cannot cause bleeding" itself) + the build's "causes Blood Loss"
+# lines on the main's Physical hits (models.HIT_BLOOD_LOSS, as Blood Hunt reads them). Not read: other Physical damage
+# over time (an UNDERCOUNT, labelled); the 10% of maximum Life a second delivery (a boss's Life over 10 s: far above any
+# Bleed's rate, not binding); Blood Hunt reading the same Blood Loss as the main (whether its explosions consume it is
+# UNVERIFIED: a possible OVERCOUNT for that pair, labelled).
+RENDING_DASH = "Rending Dash"
+RENDING_ENTRY = "model-gemr24-rending-dash-blood-loss"
+RENDING_PCT_STAT = "sword_dash_%_consumed_blood_loss_to_deal_as_life_loss"
+RENDING_CONSUME_STAT = "sword_dash_consume_%_of_blood_loss"
+RENDING_PCT = 375.0  # (level 20, when the level stats aren't read)
+RENDING_CONSUME = 100.0
+
+
+def rending_dash_loss(pct: float, consume: float, blood_loss: float, uses: float) -> float:
+    """Life Loss a second: pct% of the consumed share of all the Blood Loss the boss accumulates, when the build dashes."""
+    if uses <= 0 or blood_loss <= 0:
+        return 0.0
+    return max(pct, 0.0) / 100 * min(max(consume, 0.0), 100.0) / 100 * blood_loss
+
+
+def rending_dash_for(build, main, texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Rending Dash's Blood Loss consumption (the note above); nothing without a Rending Dash."""
+    from builder.search import conditions, models
+
+    groups = build.call("groups")["groups"]
+    group = next((g for g in groups if g.get("enabled") is not False and any(
+        x.get("name") == RENDING_DASH and x.get("enabled", True) and not x.get("support") for x in g.get("gems") or [])),
+        None)
+    is_main = main is not None and main.name == RENDING_DASH
+    if group is None and not is_main:
+        return [], []
+    label = "Rending Dash: Blood Loss consumed as Life Loss*"
+    stats = build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage", "MainHand.PhysicalHitAverage",
+                                        "BleedDPS"])
+    if is_main:
+        uses, how = models.number(models.at_main_share(stats).get("Speed")), "the main skill's own uses"
+    else:
+        rates = build.call("useRates", indices=[group["index"]])["rates"]
+        rate = next((r for r in rates if r.get("name") == RENDING_DASH), rates[0] if rates else {})
+        uses, how, _low = conditions.skill_use_rate(rate, models.press_choices(build))
+    raw = build.call("activeSkills", levelStats=[RENDING_DASH])
+    level = next((s.get("levelStats") or {} for s in raw.get("skills") or [] if s.get("name") == RENDING_DASH
+                  and RENDING_PCT_STAT in (s.get("levelStats") or {})), {})
+    pct = number(level.get(RENDING_PCT_STAT)) or RENDING_PCT
+    consume = number(level.get(RENDING_CONSUME_STAT)) if RENDING_CONSUME_STAT in level else RENDING_CONSUME
+    best = max((number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS") or []
+                if e.get("name") == "Best Bleed DPS"), default=0.0)
+    bleed = best or (0.0 if is_main else number(stats.get("BleedDPS")))
+    share = sum(float(m.group(1)) / 100 for t in texts if (m := models.HIT_BLOOD_LOSS.match(t.strip())))
+    hits = 0.0 if is_main else number(stats.get("Speed")) * models.hit_fraction(stats)
+    physical = number(stats.get("PhysicalHitAverage")) or number(stats.get("MainHand.PhysicalHitAverage"))
+    blood_loss = bleed + share * physical * hits
+    dps = rending_dash_loss(pct, consume, blood_loss, uses)
+    overlap = (" With Blood Hunt as the main, both read this Blood Loss (whether its explosions consume it is "
+               "UNVERIFIED: a possible OVERCOUNT for that pair)." if main is not None and main.name == models.BLOOD_HUNT
+               else "")
+    note = {"label": label, "value": f"{dps:,.0f} DPS", "confidence": "MEDIUM", "entry": RENDING_ENTRY,
+            "basis": (f"{uses:.3f} dashes a second ({how}); each consumes {consume:g}% of the boss's Blood Loss (all "
+                      f"Physical damage over time it takes: Bleeding {bleed:,.0f}/s"
+                      + (f", + {share:.0%} of {physical * hits:,.0f} Physical hit DPS (the 'causes Blood Loss' lines)"
+                         if share and hits else "")
+                      + f") as Life Loss at {pct:g}% of it (the 1.0 game files: RendingDashPlayer), delivered at 10% of "
+                      f"the boss's maximum Life a second (not binding), unmitigated: {dps:,.0f} DPS. "
+                      + ("No dash: 0. " if uses <= 0 else "") + ("No Bleed or Blood Loss line: 0. " if blood_loss <= 0
+                                                                   else "")
+                      + "Not read: other Physical damage over time (an UNDERCOUNT)." + overlap),
+            "play": (f"Bleed the boss, then dash through it with {RENDING_DASH} as its cooldown allows: it takes "
+                     f"{pct:g}% of the Blood Loss gathered since the last dash as Life Loss ({dps:,.0f} DPS here; "
+                     f"without dashing: 0).")}
+    mods = [models.added_input("RendingDashBloodLoss", dps)] if dps > 0 else []
+    return mods, [note]
