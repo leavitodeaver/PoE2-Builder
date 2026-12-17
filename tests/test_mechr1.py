@@ -1692,3 +1692,40 @@ def test_hit_blood_loss_share_reads_lines_and_arena():
     assert models.hit_blood_loss_share(lines, []) == pytest.approx(0.15)
     assert models.hit_blood_loss_share(lines, [Skill("Blood of the Arena", 5)]) == pytest.approx(0.35)
     assert models.hit_blood_loss_share([], [Skill("Sand of the Dunes", 5)]) == 0.0
+
+
+def test_mark_model_publishes_the_marks_cast_rate():
+    """(MECHR9, POE2T30175) mark_model's Mark note carries the uses it casts the Mark at (MARK_PRESSES_KEY), 1 / its
+    application period, so the Mana cost cap charges the Mark at them, not at its cooldown (0.797/s there vs 1 / 8 s)."""
+    from builder.search import models
+
+    main = Skill("Boneshatter", group=1, attack=True, melee=True, cast_time=1.0)
+    mark = Skill("Bloodhound's Mark", group=2, cast_time=0.5, cooldown=0.5)
+    stats = {"BleedDPS": 0.0, "HeavyStunBuildupAvg": 5.0, "CritChance": 0, "PhysicalHitAverage": 2000.0,
+             "Speed": 2.0, "HitChance": 100}
+    _, notes = models.mark_model([main, mark], stats, main)
+    cast = next(n[models.MARK_PRESSES_KEY] for n in notes if models.MARK_PRESSES_KEY in n)
+    assert set(cast) == {"Bloodhound's Mark"}
+    assert 0 < cast["Bloodhound's Mark"] < 1 / 0.5  # (once an application, never at its 0.5 s cooldown)
+
+
+def test_side_mana_spend_charges_a_mark_at_its_models_rate():
+    """(MECHR9) side_mana_spend reads build.item_presses' rate for the Mark (model_press_rates), not its cooldown."""
+    from builder.search import assumptions, models
+
+    class B:
+        def __init__(self):
+            setattr(self, models.ITEM_PRESSES, {"Bloodhound's Mark": (0.125, "cast as mark_model applies it")})
+
+        def main_group(self):
+            return {"index": 1}
+
+        def groups(self):
+            return [{"index": 1, "gems": [{"name": "Blood Hunt"}]}, {"index": 2, "gems": [{"name": "Bloodhound's Mark"}]}]
+
+        def call(self, what, **kw):
+            return {"rates": [{"index": 2, "name": "Bloodhound's Mark", "manaCost": 79.0, "speed": 0.797,
+                               "cooldown": 1.25}]}
+
+    spend, how = assumptions.side_mana_spend(B())
+    assert spend == pytest.approx(79.0 * 0.125) and "its own model" in how

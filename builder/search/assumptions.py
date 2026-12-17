@@ -11316,6 +11316,10 @@ class Assumptions:
                                             "basis": crush_how, "confidence": "MEDIUM"}]
         presses: dict[str, tuple[float, str]] = {}  # (item-granted skills the build presses: models.ITEM_PRESSES)
         presses.update(navira_presses)  # (COV80: Navira's Well / Oasis pressed on cooldown, models.navira_model)
+        # (MECHR9; POE2T30175, an UNDERCOUNT: models.MARK_PRESSES_KEY's note) a side Mark's Mana at the uses mark_model
+        # casts it at, not its cooldown
+        presses.update({name: (rate, "cast as mark_model applies it") for n in mark_notes
+                        for name, rate in (n.get(models.MARK_PRESSES_KEY) or {}).items()})
         # (Bastion of Light's shield taps, MECHC21; Window to Paradise's Exposure too, MECH98)
         if models.raised_lines([e["text"] for e in source_lines]):
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or "")

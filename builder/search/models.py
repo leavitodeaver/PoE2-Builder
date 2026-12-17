@@ -5095,8 +5095,15 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                            PLAYER_TIME_KEY: "Marks"})
             basis += f"; using {use.pressed.name} ({took:.2f} s every {period:.1f} s) takes {lost:.0%} of {main.name}'s time"
         value = round(game, 1) if mark.name == PREDATORS_MARK else round(share, 2)
+        # (MECHR9, the manager 19:30; POE2T30175, an UNDERCOUNT: the Mana cost cap charged a side Mark at its COOLDOWN
+        # (side_mana_spend's skill_use_rate: Bloodhound's Mark 0.797/s x 79 Mana = 63/s against 18.6 of income, the main
+        # paid x0.000 and left Full DPS) while this model casts it once a period (every 8 s there). The uses this model
+        # makes, for build.item_presses (Assumptions: model_press_rates), so the cost is charged at them: one use rate)
+        cast = ({use.pressed.name: (1 / period if period and period != math.inf else 0.0)}
+                if use.pressed is not None and use.pressed is not main else {})
         notes.append({"label": label, "value": value, "basis": basis, "confidence": "theory",
-                      **({"play": play} if play else {}), **({"full_dps": scales} if scales else {})})
+                      **({"play": play} if play else {}), **({"full_dps": scales} if scales else {}),
+                      **({MARK_PRESSES_KEY: cast} if cast else {})})
         marked = min(1.0, held / period) if period else 1.0
         found = []
         for pattern, text in MARKED_LINES:
@@ -5158,6 +5165,7 @@ BLOOD_EXPLOSION_FULL_BAR = 2.0  # up to 100% more damage when Blood Loss built t
 # skills; mark_activations' other callers (Charged Mark, Curtain Call, Glory) pass no lines: Blood of the Arena only.
 HIT_BLOOD_KEY = "_hit_blood_loss_share"
 ARENA_SKILL = "Blood of the Arena"  # (mechr1.ARENA; its constant: mechr1.ARENA_PCT)
+MARK_PRESSES_KEY = "mark_presses"  # (MECHR9: a mark_model note's {pressed skill: uses a second} it casts the Mark at)
 
 
 def hit_blood_loss_share(texts: Iterable[str], skills: Iterable[Skill]) -> float:
