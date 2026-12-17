@@ -4260,6 +4260,13 @@ DIVINITY_REGEN_PATCH_10 = 0.08  # (1.0.0 line 437's "8% of Base Divinity": text 
 DIVINITY_TAG = "Divinity"
 DIVINITY_COST_FIELDS = ("ManaPerSecondCost", "LifePerSecondCost")
 DIVINITY_FIELDS = ("MaximumEnergyShield",)
+# (MECHR17, the same USER-CONFIRMED fact, memory user-confirmed-game-facts: "max Divinity = (item ES + flat ES) x (1 + the
+# amulet's roll) (global % ES doesn't count: the Stat Conversion rule)"; THE USER's panel: 68 = (30 ES boots + ~5 other ES)
+# x 1.95) PoB's MaximumEnergyShield holds the global increases (CalcDefence: each slot's and the global base x (1 + INC
+# "EnergyShield" + "Defences") x MORE; an item's local % is already in its own Energy Shield). So the converted Energy
+# Shield is PoB's maximum / (1 + those global INC / 100): before, a build with global % Energy Shield got that much more
+# Divinity and regeneration (an OVERCOUNT). MORE kept (no player "more Energy Shield" reading taken off: UNVERIFIED).
+DIVINITY_INC_FIELDS = ("ModSum:INC:EnergyShield", "ModSum:INC:Defences")
 
 
 def has_divinity(texts: list[str]) -> bool:
@@ -4283,15 +4290,19 @@ def _signed(m: re.Match) -> float:
 
 
 def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, life_cost: float,
-             main: str | None) -> tuple[list[dict], list[dict], float]:
+             main: str | None, es_inc: float = 0.0) -> tuple[list[dict], list[dict], float]:
     """(PoB mods, rows, maximum Divinity) for "Skills Cost Divinity instead of Mana or Life" (the note above); ([], [], 0)
     without it. `max_es`: PoB's MaximumEnergyShield; `mana_cost` / `life_cost`: the main skill's costs a second without
-    this model's own mods; `main`: the main skill, held to the share Divinity pays."""
+    this model's own mods; `main`: the main skill, held to the share Divinity pays; `es_inc`: PoB's global increased
+    Energy Shield (DIVINITY_INC_FIELDS' sum, percent), taken off: global % Energy Shield doesn't convert (THE USER)."""
     from builder.search import models
 
     lines = [t.strip() for t in texts]
     if not any(DIVINITY_COST.match(t) for t in lines):
         return [], [], 0.0
+    pob_es = max(max_es, 0.0)
+    es_inc = float(es_inc or 0.0)
+    max_es = pob_es / (1 + es_inc / 100) if es_inc > -100 else pob_es  # (MECHR17: global % ES doesn't convert)
     convert = sum(float(m.group(1)) for t in lines if (m := DIVINITY_CONVERT.match(t)))
     inc = sum(_signed(m) for t in lines if (m := DIVINITY_INC.match(t)))
     from builder import rules10
@@ -4319,7 +4330,9 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
     if total_inc:
         scale = (f" x (1 {'+' if total_inc >= 0 else '-'} {abs(total_inc):g}%: {inc:+g}% increased"
                  + (f", {per:+g}% x {corrupted} Corrupted item(s)" if per and corrupted else "") + ")")
-    pool_how = (f"PoB's {max_es:,.0f} maximum Energy Shield x {convert:g}% converted{scale} = {pool:,.0f} maximum "
+    es_how = (f"PoB's {pob_es:,.0f} maximum Energy Shield without its {es_inc:+g}% global increases (they don't "
+              f"convert, THE USER's measurement) = {max_es:,.0f}" if es_inc else f"PoB's {max_es:,.0f} maximum Energy Shield")
+    pool_how = (f"{es_how} x {convert:g}% converted{scale} = {pool:,.0f} maximum "
                 f"Divinity, regenerating {rate:.2%} of {of} Divinity ({pool:,.0f}) a second "
                 f"= {regen:,.0f}/s")
     if rules10.on():

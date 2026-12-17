@@ -11003,10 +11003,12 @@ class Assumptions:
                 build.call("setAssumptions", mods=self.mods, fields=[])
             else:
                 costs = build.call("stats", fields=cost_fields)
-            pool_es = number(build.call("stats", fields=list(recovery_mod.DIVINITY_FIELDS)).get("MaximumEnergyShield"))
+            es_got = build.call("stats", fields=list(recovery_mod.DIVINITY_FIELDS + recovery_mod.DIVINITY_INC_FIELDS))
+            pool_es = number(es_got.get("MaximumEnergyShield"))
             div_mods, div_rows, _ = recovery_mod.divinity(
                 texts, pool_es, recovery_mod.corrupted_items(build.call("equipped").get("slots") or {}),
-                number(costs.get("ManaPerSecondCost")), number(costs.get("LifePerSecondCost")), name)
+                number(costs.get("ManaPerSecondCost")), number(costs.get("LifePerSecondCost")), name,
+                es_inc=sum(number(es_got.get(f)) for f in recovery_mod.DIVINITY_INC_FIELDS))  # (MECHR17)
             hand_mods, hand_notes = hand_mods + div_mods, hand_notes + div_rows
             # (MECHC51, the manager 18:15: a HIT-CUT: uses held to what Divinity pays)
             hit_cut(build, div_mods, name)

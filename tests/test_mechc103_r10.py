@@ -930,3 +930,17 @@ def test_granted_skill_level_is_pobs_rule_and_sets_the_pacts_cost(monkeypatch):
     mods, rows = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball", 90)
     assert next(m["value"] for m in mods if m["name"] == "ManaCost") == pytest.approx(122.0)  # (6.1% x 1000 x 2)
     assert "gem level 20 at character level 90" in rows[0]["basis"] and "UNVERIFIED" in rows[0]["basis"]
+
+
+def test_divinity_converts_energy_shield_before_its_global_increases(monkeypatch):
+    """(MECHR17, THE USER's fact: max Divinity = (item ES + flat ES) x (1 + the amulet's roll); global % ES doesn't
+    convert) PoB's maximum Energy Shield with +100% global increases is taken back to its base: an OVERCOUNT before."""
+    from builder.search import assumptions  # noqa: F401  (the caller reads DIVINITY_INC_FIELDS)
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    lines = ["Convert 100% of maximum Energy Shield to maximum Divinity", "Skills Cost Divinity instead of Mana or Life"]
+    _, rows, pool = recovery.divinity(lines, 2000.0, 0, 1000.0, 0.0, "Spark", es_inc=100.0)
+    assert pool == pytest.approx(1000.0)
+    assert "without its +100% global increases" in rows[0]["basis"] and "= 133/s" in rows[0]["basis"]
+    assert recovery.divinity(lines, 2000.0, 0, 1000.0, 0.0, "Spark")[2] == pytest.approx(2000.0)
+    assert recovery.DIVINITY_INC_FIELDS == ("ModSum:INC:EnergyShield", "ModSum:INC:Defences")
