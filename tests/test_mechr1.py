@@ -1510,3 +1510,63 @@ def test_eroding_sands_with_sand_scour_as_main_counts_each_disks_path_hits():
     text = mechr1.eroding_break("Hits from Sand Disks created by Supported Skills Break 100 Armour",
                                 {"_sand_disks": big})
     assert text[0] == 100 * 15 and "read as one hit" not in text[3]
+
+
+def test_wind_blade_consumer_dash_pops_the_waiting_blades():
+    """(MECHR8) Rending Dash / Siege of Sands / Time set the main's Wind Blades off as though they stored m% more."""
+    f = mechr1.wind_blade_dash_dps
+    # fast hits: 4 hits/s x 1 blade, 200 stored each: F 2.5 s, C 4.5 s. A dash every 4 s (<= C): 10 popped at x4.75
+    dps, act, row = f(4.0, 1, 1000, 0.25, 375)
+    assert dps == pytest.approx(10 * 200 * 4.75 / 4) and act == pytest.approx(2.5) and row == pytest.approx(dps)
+    # a dash every 10 s (> C): the natural cycles go on, one cycle a dash popped at +375%
+    dps, act, row = f(4.0, 1, 1000, 0.1, 375)
+    assert dps == pytest.approx(2000 / 4.5 + 0.1 * 10 * 200 * 3.75)
+    assert row == pytest.approx(2000 / 4.5 + 0.1 * (5 * 2.5 + 20) / 4.5 * 200 * 3.75) and row < dps
+    # continuous where the dash gap equals the cycle
+    a = f(4.0, 1, 1000, 1 / 4.5 + 1e-9, 375)[0]
+    b = f(4.0, 1, 1000, 1 / 4.5 - 1e-9, 375)[0]
+    assert a == pytest.approx(b, rel=1e-6)
+    # slow hits (2.5 s apart): a dash right after a hit pops its blade at +375%; the row: a random moment
+    dps, act, row = f(0.4, 1, 1000, 0.25, 375)
+    assert dps == pytest.approx(80 + 0.25 * 200 * 3.75) and row == pytest.approx(80 + 0.25 * 0.8 * 200 * 3.75)
+    # no consumer use: the plain blades
+    assert f(4.0, 1, 1000, 0.0, 375)[0] == pytest.approx(2000 / 4.5)
+    assert f(0.0, 1, 1000, 0.25, 375) == (0.0, 0.0, 0.0)
+
+
+def test_wind_blade_model_reads_the_side_consumers(monkeypatch):
+    from builder import rules10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    row = {"TotalDPS": 4000.0, "AverageHit": 1000.0, "CritChance": 0.0, "PhysicalHitAverage": 1000.0,
+           "PhysicalCritAverage": 2000.0}
+    plain = mechr1.wind_blade_model("Ice Strike", True, 1, [], row)[0][0]["value"]
+    mods, notes = mechr1.wind_blade_model("Ice Strike", True, 1, [], row, [("Rending Dash", 0.25, 375.0)])
+    assert mods[0]["value"] == pytest.approx(100 * 2375 / 4000, abs=1e-3) and mods[0]["value"] > plain
+    assert "Rending Dash" in notes[0]["basis"] and "without it" in notes[0]["play"]
+    # an unused consumer adds nothing and says so; the main itself is never its own consumer
+    mods, notes = mechr1.wind_blade_model("Ice Strike", True, 1, [], row, [("Rending Dash", 0.0, 375.0)])
+    assert mods[0]["value"] == pytest.approx(plain) and "isn't used" in notes[0]["basis"]
+    mods, _ = mechr1.wind_blade_model("Siege of Sands", True, 1, [], row, [("Siege of Sands", 0.5, 250.0)])
+    assert mods[0]["value"] == pytest.approx(plain)
+    # two consumers: one stream, uses summed, magnitude weighted by uses
+    mods, _ = mechr1.wind_blade_model("Ice Strike", True, 1, [], row,
+                                      [("Rending Dash", 0.125, 375.0), ("Siege of Sands", 0.125, 250.0)])
+    assert mods[0]["value"] == pytest.approx(100 * mechr1.wind_blade_dash_dps(4.0, 1, 1000, 0.25, 312.5)[0] / 4000,
+                                             abs=1e-3)
+
+
+def test_rending_dash_consumes_the_boss_blood_loss_as_life_loss():
+    """(MECHR8) Rending Dash: 100% of the boss's Blood Loss Consumed a dash, 50% of it lost as Life."""
+    dash = [("Rending Dash", 0.2, {mechr1.DASH_CONSUME_STAT: 100, mechr1.DASH_LOSS_STAT: 50})]
+    dps, notes = mechr1.dash_blood_loss("Sword Slash", dash, 1000.0, 0.0, 0.0)
+    assert dps == pytest.approx(500.0) and "Bleed DPS" in notes[0]["basis"] and "without it" in notes[0]["play"]
+    # the "causes Blood Loss" hit lines add their share of the main's Physical hit DPS
+    dps, _ = mechr1.dash_blood_loss("Sword Slash", dash, 1000.0, 2000.0, 0.1)
+    assert dps == pytest.approx(0.5 * (1000 + 200))
+    # any rate above 0 takes it all (READING: no decay); levelStats missing: the 1.0 constants
+    assert mechr1.dash_blood_loss("Sword Slash", [("Rending Dash", 0.01, {})], 1000.0, 0.0, 0.0)[0] == pytest.approx(500)
+    # not used, no Bleed, a Blood Hunt main, no dash: 0
+    assert mechr1.dash_blood_loss("Sword Slash", [("Rending Dash", 0.0, {})], 1000.0, 0.0, 0.0)[0] == 0.0
+    assert mechr1.dash_blood_loss("Sword Slash", dash, 0.0, 2000.0, 0.0)[0] == 0.0
+    assert mechr1.dash_blood_loss("Blood Hunt", dash, 1000.0, 0.0, 0.0)[0] == 0.0
+    assert mechr1.dash_blood_loss("Sword Slash", [], 1000.0, 0.0, 0.0) == (0.0, [])

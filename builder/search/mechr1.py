@@ -11,7 +11,7 @@ import math
 import re
 
 from builder import rules10
-from builder.search.models import Skill, raw_mod
+from builder.search.models import Skill, number, raw_mod
 
 # --- Bow Rain Skills fire N% increased number of Projectiles (the 1.0 Artillery Bow / Obliterator Bow implicit, and
 # Fairgraves' Curse; mod BowImplicitRainSkillArrows1, stat bow_rain_skills_number_of_arrows_+%; an UNDERCOUNT) ---------
@@ -270,10 +270,127 @@ def wind_blades_activated(rate: float, per_hit: float) -> float:
     return WIND_BLADE_MAX / (WIND_BLADE_MAX / (per_hit * rate) + WIND_BLADE_DELAY)
 
 
+# (MECHR8; UI14's catalog 'dash-only damage stats', Rending Dash's half; an UNDERCOUNT: nothing read it) The Wind Blade
+# CONSUMERS. 1.0 skill_stat_descriptions (27404403) active_skill_consume_wind_blade_with_magnitude_+%_final_on_hit: "Hits
+# immediately activate Wind Blades on targets, as though they stored {0}% more damage". Its users (checked: every 1.0
+# act_*.lua / other.lua skill holding the stat, 16 Dec): RendingDashPlayer (375 at gem level 20, levelStats),
+# UniqueRendingDashPlayer (400, a constant; the same name "Rending Dash"), SiegeOfSandsPlayer / SiegeOfTimePlayer (250) and
+# their Sand Mirages' "Sand Dash" (250: they come after your own dash, which has already set the blades off: not counted
+# again). Rending Dash itself carries cannot_apply_wind_blade (a main Rending Dash pops nothing of its own: not read).
+# Second source: poe2db Rending_Dash (UNVERIFIED: not fetched this turn; the game text above is the 1.0 export's).
+# The model (the build's own rates): the main skill's blades (wind_blade_dps: B = k x r a second, 10 at most, 2 s delay)
+# and a consumer used u times a second (its cooldown, else the search's press: conditions.skill_use_rate). THE PLAY (the
+# player who takes the consumer feeds it; CLAUDE.md): dash while the blades wait, so a dash pops the blades piled since
+# the last one:
+#   fast hits (under 2 s apart): F = 10 / B s to fill, C = F + 2 s a natural cycle, T = 1 / u. T <= C: no natural
+#   activation, each dash pops min(10, B T) at x(1 + m); T > C: the natural cycles go on, and one of them per dash is
+#   popped by the dash at x(1 + m) (10 blades) instead of going off at x1 (MEDIUM-LOW).
+#   slow hits (2 s or more apart): each hit's k blades wait 2 s; a dash right after a hit pops them: min(u, r) x k a
+#   second at x(1 + m) instead of x1.
+# Row (cautious, timing not played): a dash at a random moment pops the blades on the boss on average ((5 F + 20) / C
+# when T > C; k r 2 for slow hits). Several consumers: one stream, uses summed, magnitude weighted by uses.
+WIND_BLADE_CONSUME_STAT = "active_skill_consume_wind_blade_with_magnitude_+%_final_on_hit"
+WIND_BLADE_CONSUMERS = {"Rending Dash": 375.0, "Siege of Sands": 250.0, "Siege of Time": 250.0}  # (gem level 20)
+
+
+def wind_blade_dash_dps(rate: float, per_hit: float, physical: float, uses: float,
+                        magnitude: float) -> tuple[float, float, float]:
+    """(Wind Blade DPS with the consumer played, blades activated a second, the cautious random-timing row's DPS) for
+    the main's hits (wind_blade_dps's `rate`, `per_hit`, `physical`) and a consumer used `uses` a second whose hits set
+    them off as though they stored `magnitude`% more (see above)."""
+    plain = wind_blade_dps(rate, per_hit, physical)
+    if rate <= 0 or per_hit <= 0 or physical <= 0:
+        return 0.0, 0.0, 0.0
+    if uses <= 0 or magnitude <= 0:
+        return plain, wind_blades_activated(rate, per_hit), plain
+    each, m = WIND_BLADE_STORED * physical, magnitude / 100
+    if 1 / rate >= WIND_BLADE_DELAY:
+        k = min(per_hit, WIND_BLADE_MAX)
+        played = plain + min(uses, rate) * k * each * m
+        row = plain + uses * min(WIND_BLADE_MAX, per_hit * rate * WIND_BLADE_DELAY) * each * m
+        return played, rate * k, row
+    blades = per_hit * rate
+    fill = WIND_BLADE_MAX / blades
+    cycle = fill + WIND_BLADE_DELAY
+    gap = 1 / uses
+    if gap <= cycle:
+        n = min(WIND_BLADE_MAX, blades * gap)
+        return n * each * (1 + m) / gap, n / gap, n * each * (1 + m) / gap
+    played = WIND_BLADE_MAX * each / cycle + uses * WIND_BLADE_MAX * each * m
+    waiting = (WIND_BLADE_MAX / 2 * fill + WIND_BLADE_MAX * WIND_BLADE_DELAY) / cycle
+    return played, WIND_BLADE_MAX / cycle, WIND_BLADE_MAX * each / cycle + uses * waiting * each * m
+
+
+# (MECHR8; UI14's 'dash-only damage stats', Rending Dash's other half; an UNDERCOUNT: nothing read it) Rending Dash
+# Consumes the boss's Blood Loss. 1.0 KeywordPopups BloodLoss (27404403): "All Physical damage over time taken by a target
+# (including Bleeding) is accumulated as Blood Loss. A target can never have more Blood Loss than the amount of Life it's
+# missing." Rending Dash (RendingDashPlayer and UniqueRendingDashPlayer, act_str.lua / other.lua): sword_dash_consume_%_of_
+# blood_loss 100, sword_dash_%_consumed_blood_loss_to_deal_as_life_loss 50, sword_dash_blood_loss_percent_of_max_life_
+# consumed_to_apply_1_sec_life_loss 10; skill_stat_descriptions 1724: "Consumes {0}% of Blood Loss on the target to cause
+# it to Lose Life equal to {1}% of consumed Blood Loss at a rate of {2}% of maximum Life per second" (10% of a boss's
+# Life a second: the loss is dealt long before the next dash). Its own hit can't Bleed (cannot_cause_bleeding).
+# Model: the Blood Loss piles up between dashes and each dash Consumes it, so at any use rate above 0 the boss loses
+# consume% x as_loss% of its Blood Loss inflow (the inflow as models.blood_hunt_model reads it: PoB's Best Bleed DPS, whole
+# here (Rending Dash doesn't Consume the Bleed), + the "causes Blood Loss" lines' share of the main's Physical hit DPS).
+# READING (MEDIUM-LOW, RE-CHECK at 1.0): Blood Loss stays on the boss until Consumed (no decay is written anywhere:
+# checked KeywordPopups BloodLoss, BuffDefinitions blood_loss_tracker / track_enemy_blood_loss, which carry no duration
+# stat). If it decays, a dash every few seconds catches less: the use rate would then matter. Life Loss bypasses
+# mitigation (KeywordPopups LifeLoss, as Blood Hunt's model). Not read (named): a Blood Hunt main (it Consumes the same
+# Blood Loss on every hit first: 0 here, cautious), a main Rending Dash, other Physical DoT than Bleeding that PoB
+# doesn't put in Best Bleed DPS (Corrupted Blood), Blood of the Arena's "% of Physical Hit damage ... additional Blood
+# Loss" (a skill stat, not a line). Second source: poe2db Rending_Dash (UNVERIFIED: not fetched).
+RENDING_DASH = "Rending Dash"
+DASH_CONSUME_STAT = "sword_dash_consume_%_of_blood_loss"
+DASH_LOSS_STAT = "sword_dash_%_consumed_blood_loss_to_deal_as_life_loss"
+DASH_CONSUME, DASH_LOSS = 100.0, 50.0  # (both Rending Dash skills' constants, 1.0)
+DASH_BLOOD_ENTRY = "model-mechr8-rending-dash-blood-loss"
+
+
+def dash_blood_loss(main_name: str, dashes: list[tuple[str, float, dict]], bleed_dps: float, phys_hit_dps: float,
+                    hit_share: float) -> tuple[float, list[dict]]:
+    """(Life Loss a second, notes) from Rending Dash Consuming the boss's Blood Loss (see above). `dashes`: [(name,
+    uses a second, levelStats)] of the side Rending Dash groups."""
+    if not dashes:
+        return 0.0, []
+    label = f"{RENDING_DASH}: the boss's Blood Loss as Life Loss*"
+    used = [(n, u, lv) for n, u, lv in dashes if number(u) > 0]
+    if main_name == "Blood Hunt":
+        return 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": DASH_BLOOD_ENTRY,
+                      "basis": "Blood Hunt, the main skill, Consumes the boss's Blood Loss on every hit first: 0 here "
+                               "(cautious)"}]
+    if not used:
+        return 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": DASH_BLOOD_ENTRY,
+                      "basis": f"{RENDING_DASH} isn't used (no cooldown or press rate): 0",
+                      "play": f"Dash with {RENDING_DASH} now and then: it turns the boss's Blood Loss into Life Loss"}]
+    level = used[0][2] or {}
+    consume = number(level.get(DASH_CONSUME_STAT)) or DASH_CONSUME
+    as_loss = number(level.get(DASH_LOSS_STAT)) or DASH_LOSS
+    bleed = max(bleed_dps, 0.0)
+    hits = max(phys_hit_dps, 0.0) * max(hit_share, 0.0)
+    inflow = bleed + hits
+    if inflow <= 0:
+        return 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": DASH_BLOOD_ENTRY,
+                      "basis": "no Blood Loss on the boss (no Bleeding in PoB's Best Bleed DPS, no line making Blood "
+                               "Loss from hits): 0"}]
+    dps = inflow * consume / 100 * as_loss / 100
+    uses = sum(number(u) for _n, u, _l in used)
+    return dps, [{
+        "label": label, "value": f"{dps:,.0f} DPS", "confidence": "MEDIUM-LOW", "entry": DASH_BLOOD_ENTRY,
+        "basis": (f"Blood Loss {inflow:,.0f}/s (" + "; ".join(
+            ([f"Bleeding {bleed:,.0f}/s, PoB's Bleed DPS (the main's, or the Best among Full DPS)"] if bleed else [])
+            + ([f"{hit_share:.0%} of {phys_hit_dps:,.0f} Physical hit DPS"] if hits else []))
+                  + f"), Consumed {consume:g}% at each dash ({uses:.2f}/s) and lost as Life at {as_loss:g}%: "
+                  f"{dps:,.0f}/s (READING, RE-CHECK at 1.0: Blood Loss stays until Consumed, so any dash rate takes it "
+                  "all; Life Loss bypasses mitigation). 1.0 KeywordPopups BloodLoss; Rending Dash's sword_dash stats"),
+        "play": (f"Dash with {RENDING_DASH} on cooldown while the boss Bleeds (without it: 0; with it: {dps:,.0f} "
+                 "DPS of Life Loss)")}]
+
+
 def wind_blade_model(main_name: str | None, attack: bool, support_blades: float, texts: list[str],
-                     row: dict) -> tuple[list[dict], list[dict]]:
+                     row: dict, consumers: list[tuple[str, float, float]] = ()) -> tuple[list[dict], list[dict]]:
     """(MECHR1) The main skill's Wind Blades as DPS MORE (see above). `support_blades`: the main group's
-    apply_x_wind_blade_stacks_on_hit (the Wind Blades support); `row`: PoB stats (WIND_BLADE_FIELDS)."""
+    apply_x_wind_blade_stacks_on_hit (the Wind Blades support); `row`: PoB stats (WIND_BLADE_FIELDS); `consumers`
+    (MECHR8): [(name, uses a second, magnitude %)] of the side Wind Blade consumers (WIND_BLADE_CONSUMERS)."""
     if not rules10.on() or not main_name or not attack or support_blades <= 0:
         return [], []
     extra = sum(float(m.group(1)) for t in texts or () if (m := WIND_BLADE_UNIQUE.match(str(t).strip())))
@@ -283,16 +400,24 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
     c = min(_field(row, "CritChance"), 100.0) / 100
     physical = (1 - c) * _field(row, "PhysicalHitAverage") + c * _field(row, "PhysicalCritAverage")
     dps = wind_blade_dps(rate, k, physical)
+    activated = wind_blades_activated(rate, k)
+    eaten = [(n, u, mg) for n, u, mg in consumers or () if n != main_name and number(u) > 0 and number(mg) > 0]
+    uses = sum(number(u) for _n, u, _m in eaten)
+    magnitude = sum(number(u) * number(mg) for _n, u, mg in eaten) / uses if uses > 0 else 0.0
+    plain, eaten_row = dps, dps
+    if eaten:
+        dps, activated, eaten_row = wind_blade_dash_dps(rate, k, physical, uses, magnitude)
+    idle = [n for n, u, _m in consumers or () if n != main_name and number(u) <= 0]
     total = _field(row, "TotalDPS")
     if dps <= 0 or total <= 0:
         return [], [{"label": f"{main_name}: Wind Blades*", "value": 0, "confidence": "MEDIUM", "entry": WIND_BLADE_ENTRY,
-                     "inflicted": rate * k, "activated": wind_blades_activated(rate, k),
+                     "inflicted": rate * k, "activated": activated,
                      "basis": "its hits deal no Physical damage (Wind Blades store 20% of the Physical hit): 0"}]
     more = 100 * dps / total
     return [raw_mod("DPS", "MORE", more, main_name, tag=WIND_BLADE_ENTRY)], [{
         "label": f"{main_name}: Wind Blades on the boss*", "value": f"{dps:,.0f} DPS (x{1 + more / 100:.3f})",
         "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY, "inflicted": rate * k,  # (MECHR2: for Sand-Ingrained)
-        "activated": wind_blades_activated(rate, k),  # (MECHR2: for GEMR3's Dismember II)
+        "activated": activated,  # (MECHR2: for GEMR3's Dismember II; MECHR8: the consumers' pops in it)
         "basis": (f"{k:g} Wind Blade(s) a hit (the Wind Blades support" + (f", +{extra:g} on a Unique boss" if extra else "")
                   + f") at {rate:.2f} hits/s, each storing 20% of the {physical:,.0f} Physical hit (after mitigation, "
                   "as Impale): " + ("each hit's blades go off 2 s later" if rate and 1 / rate >= WIND_BLADE_DELAY else
@@ -300,9 +425,16 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
                                     f"{WIND_BLADE_MAX / (k * rate) + WIND_BLADE_DELAY:.2f} s (READING: at the cap a hit "
                                     "adds none, so it doesn't reset the delay; the other reading, a reset at the cap, "
                                     "sets them off only when you pause: ~0, a row; RE-CHECK at 1.0)")
-                  + ". KeywordPopups WindBlades (1.0). Slicing Winds' buff, Sand Disks and the consumers (Siege of "
-                    "Sands / Time, Rending Dash) not read here"),
-        "play": f"Keep hitting with {main_name}: its Wind Blades go off between bursts."}]
+                  + ". KeywordPopups WindBlades (1.0)"
+                  + (f". Set off by {', '.join(n for n, _u, _m in eaten)} ({uses:.2f} uses/s, as though they stored "
+                     f"{magnitude:g}% more; MECHR8, MEDIUM-LOW): {plain:,.0f} -> {dps:,.0f} DPS played (the dash while "
+                     f"the blades wait); a dash at a random moment: {eaten_row:,.0f}" if eaten else "")
+                  + (f". {', '.join(idle)} would set them off as though they stored more damage, but it isn't used "
+                     "(no cooldown or press rate): 0" if idle else "")
+                  + ". Slicing Winds' buff and Sand Disks not read here"),
+        "play": f"Keep hitting with {main_name}: its Wind Blades go off between bursts."
+                + (f" Use {' / '.join(n for n, _u, _m in eaten)} while blades wait on the boss (without it: "
+                   f"{plain:,.0f} DPS of blades; with it: {dps:,.0f})" if eaten else "")}]
 
 
 # --- Stealth extras: Corrupted Blood on Ambushing Hits, Surprise on breaking Stealth (1.0) ----------------------------

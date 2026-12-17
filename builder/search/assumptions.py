@@ -9475,7 +9475,8 @@ class Assumptions:
                 and r.get("group") == main.group and not r.get("disabled")), 0.0)
             if mr1w_k > 0:
                 mr1w_mods, mr1w_notes = mechr1.wind_blade_model(
-                    main.name, True, mr1w_k, line_texts, build.call("stats", fields=mechr1.WIND_BLADE_FIELDS))
+                    main.name, True, mr1w_k, line_texts, build.call("stats", fields=mechr1.WIND_BLADE_FIELDS),
+                    self.wind_blade_consumers(main))  # (MECHR8: Rending Dash / Siege of Sands / Time set them off)
                 stat_mods, stat_notes = stat_mods + mr1w_mods, stat_notes + mr1w_notes
             build.wind_blades_inflicted = sum(  # (MECHR2: "Gain Sand-Ingrained after inflicting a total of N Wind Blades")
                 number(n.get("inflicted")) for n in mr1w_notes) if mr1w_k > 0 else 0.0
@@ -13781,6 +13782,24 @@ class Assumptions:
         blood, blood_notes = blood_hunt(build, main, [e["text"] for e in source_lines])  # (MECH75: Blood Loss explosions)
         hand_mods += [models.added_input("BloodHunt", blood)] if blood > 0 else []
         hand_notes += blood_notes
+        if main is not None and rules10.on():  # (MECHR8: Rending Dash Consumes the boss's Blood Loss as Life Loss)
+            mr8d = self.side_uses(main, (mechr1.RENDING_DASH,))
+            mr8d_dps, mr8d_notes = (0.0, [])
+            if mr8d:
+                mr8d_hit = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage",
+                                                                             "MainHand.PhysicalHitAverage", "BleedDPS"]))
+                # (the main's own Bleed, PoB's BleedDPS at what its pools pay; or PoB's Best Bleed DPS among the Full DPS
+                # skills when build.stats holds it (POE2T30162: it often doesn't): the larger, never both)
+                mr8d_dps, mr8d_notes = mechr1.dash_blood_loss(
+                    main.name, mr8d,
+                    max([number(mr8d_hit.get("BleedDPS"))] + [number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS")
+                                                             or [] if e.get("name") == "Best Bleed DPS"]),
+                    (number(mr8d_hit.get("PhysicalHitAverage")) or number(mr8d_hit.get("MainHand.PhysicalHitAverage")))
+                    * number(mr8d_hit.get("Speed")) * models.hit_fraction(mr8d_hit),
+                    sum(float(m.group(1)) / 100 for e in source_lines
+                        if (m := models.HIT_BLOOD_LOSS.match(str(e["text"]).strip()))))
+            hand_mods += [models.added_input("RendingDashBloodLoss", mr8d_dps)] if mr8d_dps > 0 else []
+            hand_notes += mr8d_notes
         impaled, impaled_others, impale_mods, impale_notes = impale(build, main, [e["text"] for e in source_lines],
                                                                             self.crystal_breakers)  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
@@ -21686,6 +21705,31 @@ class Assumptions:
                 "; from the weapon swap (it needs a weapon in neither hand): the swap's time not taken off the main "
                 "skill, a small OVERCOUNT" if row.get("name") in swap else ""))
         return rate, ("Detonators: " if names is None else "") + "; ".join(parts)
+
+    def side_uses(self, main, names) -> list[tuple[str, float, dict]]:
+        """(MECHR8) [(name, uses a second, levelStats)] for the enabled side groups (not the main's) holding a skill named
+        in `names`: each at its own rate (conditions.skill_use_rate: its cooldown, else the search's press choice, else
+        0) and its levelStats (the gem level's, constants included)."""
+        build = self.build
+        if not callable(getattr(build, "groups", None)):  # (a test double may hold no groups)
+            return []
+        indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main.group
+                   and any(n.get("name") in names and n.get("enabled", True) for n in g.get("gems") or [])]
+        if not indices:
+            return []
+        rows = [r for r in build.call("useRates", indices=indices)["rates"] if r.get("name") in names]
+        wanted = sorted({r.get("name") for r in rows})
+        level = {r.get("name"): r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=wanted)["skills"]
+                 if r.get("name") in wanted and not r.get("disabled") and r.get("levelStats")} if wanted else {}
+        choices = models.press_choices(build)
+        return [(r.get("name"), conditions_mod.skill_use_rate(r, choices)[0], level.get(r.get("name")) or {})
+                for r in rows]
+
+    def wind_blade_consumers(self, main) -> list[tuple[str, float, float]]:
+        """(MECHR8; mechr1.WIND_BLADE_CONSUMERS' note) [(name, uses a second, magnitude %)] for the side groups whose
+        skill sets the boss's Wind Blades off (side_uses), the magnitude from its levelStats, else the level-20 value."""
+        return [(name, uses, number(level.get(mechr1.WIND_BLADE_CONSUME_STAT)) or mechr1.WIND_BLADE_CONSUMERS[name])
+                for name, uses, level in self.side_uses(main, mechr1.WIND_BLADE_CONSUMERS)]
 
     def stun_primers(self, main_index: int) -> tuple[float, str]:
         """(% of the boss's Heavy Stun bar a second, how) built by the build's enabled groups outside the main one (GEM18,
