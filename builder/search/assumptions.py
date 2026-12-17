@@ -8123,6 +8123,14 @@ def banner_place_rate(build, main_name: str | None) -> tuple[float, str]:
     total = sum(max(0.0, number(p["uses"])) for p in placed)
     return total, "; ".join(f"{p['name']} {number(p['uses']):.3f}/s ({p['how']})" for p in placed)
 
+def arena_share(build: Build, texts: list[str]) -> tuple[float, str]:
+    """(MECHR9) mechr1.arena_blood_loss on the build's own skills: Blood of the Arena's share of Physical hit damage as
+    Blood Loss (0, "" off the 1.0 rules or without it)."""
+    if not rules10.on():
+        return 0.0, ""
+    return mechr1.arena_blood_loss(build.call("activeSkills", levelStats=[mechr1.ARENA]).get("skills") or [], texts)
+
+
 def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Blood Hunt's explosions as the main skill (MECH75; models.blood_hunt_model's note): its
     level stats' explosion %, the other skills' Bleed PoB counts (Best Bleed DPS among the Full DPS skills: Blood Hunt
@@ -8144,8 +8152,11 @@ def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tup
                 and models.BLOOD_HUNT_STAT in (s.get("levelStats") or {})), {})
     pct = models.number(got.get(models.BLOOD_HUNT_STAT)) or models.BLOOD_HUNT_PCT
     share = sum(float(m.group(1)) / 100 for t in texts if (m := models.HIT_BLOOD_LOSS.match(t.strip())))
+    arena, arena_how = arena_share(build, texts)  # (MECHR9: Blood of the Arena's skill stat, an UNDERCOUNT before)
+    share += arena
     physical = models.number(stats.get("PhysicalHitAverage")) or models.number(stats.get("MainHand.PhysicalHitAverage"))
     dps, how = models.blood_hunt_model(pct, bleed, scale, physical * hits, share)
+    how += f"; {arena_how}" if arena_how else ""
     return dps, [{"label": "Blood Hunt's explosions (Blood Loss as Life Loss)*", "value": f"{dps:,.0f} DPS",
                   "basis": how, "confidence": "MEDIUM"}]
 
@@ -13814,7 +13825,8 @@ class Assumptions:
                     (number(mr8d_hit.get("PhysicalHitAverage")) or number(mr8d_hit.get("MainHand.PhysicalHitAverage")))
                     * number(mr8d_hit.get("Speed")) * models.hit_fraction(mr8d_hit),
                     sum(float(m.group(1)) / 100 for e in source_lines
-                        if (m := models.HIT_BLOOD_LOSS.match(str(e["text"]).strip()))))
+                        if (m := models.HIT_BLOOD_LOSS.match(str(e["text"]).strip())))
+                    + arena_share(build, [str(e["text"]) for e in source_lines])[0])  # (MECHR9: Blood of the Arena)
             hand_mods += [models.added_input("RendingDashBloodLoss", mr8d_dps)] if mr8d_dps > 0 else []
             hand_notes += mr8d_notes
         impaled, impaled_others, impale_mods, impale_notes = impale(build, main, [e["text"] for e in source_lines],

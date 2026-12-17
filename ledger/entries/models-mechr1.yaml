@@ -172,6 +172,24 @@
   sources: ["builder/search/mechr1.py (dash_blood_loss)", "builder/search/assumptions.py (after Blood Hunt)"]
   status: proposed
 
+- id: model-mechr9-arena-blood-loss
+  title: "Blood of the Arena (1.0 Master at Arms, Pit Fighter): 20% of Physical hit damage causes Blood Loss, for Blood Hunt's and Rending Dash's Blood Loss readers"
+  kind: model
+  model: arena_blood_loss
+  match: '^Grants Skill: (?:Level \d+ )?Blood of the Arena$'
+  stats: ["skill_grants_%_of_physical_hit_damage_you_deal_causes_additional_blood_loss"]
+  skill: [Blood of the Arena]
+  confidence: MEDIUM
+  notes: >-
+    WeaponmasterBloodLossReservationPlayer's constant 20 (+0.25 a quality) reads "{0}% of Physical damage dealt by your
+    Hits causes Blood Loss" (skill_stat_descriptions), the text models.HIT_BLOOD_LOSS reads on items; as a skill stat it
+    never reached the line texts, so Blood Hunt's explosions and Rending Dash's Consume left it out (an UNDERCOUNT).
+    Read from PoB's built skill (its level stats), else from the grant line at the constant (a Persistent buff kept up).
+    Not read: Bloodhound's Mark's Blood Loss buildup (bloodhound_fill reads Bleeding only: named); the missing-Life cap
+    on Blood Loss (as the other readers).
+  sources: ["builder/search/mechr1.py (arena_blood_loss)", "builder/search/assumptions.py (arena_share, blood_hunt, the Rending Dash block)"]
+  status: proposed
+
 - id: model-mechr1-ambush-corrupted-blood
   title: "\"Ambushing Hits (with this Weapon) inflict Corrupted Blood equal to N% of Damage\" / \"Ambushing Hits are Corrupting\" (1.0): the boss's one Corrupted Blood pool filled at the build's Ambushes"
   kind: model

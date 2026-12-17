@@ -337,8 +337,8 @@ def wind_blade_dash_dps(rate: float, per_hit: float, physical: float, uses: floa
 # stat). If it decays, a dash every few seconds catches less: the use rate would then matter. Life Loss bypasses
 # mitigation (KeywordPopups LifeLoss, as Blood Hunt's model). Not read (named): a Blood Hunt main (it Consumes the same
 # Blood Loss on every hit first: 0 here, cautious), a main Rending Dash, other Physical DoT than Bleeding that PoB
-# doesn't put in Best Bleed DPS (Corrupted Blood), Blood of the Arena's "% of Physical Hit damage ... additional Blood
-# Loss" (a skill stat, not a line). Second source: poe2db Rending_Dash (UNVERIFIED: not fetched).
+# doesn't put in Best Bleed DPS (Corrupted Blood), (Blood of the Arena: read since MECHR9, arena_blood_loss
+# below). Second source: poe2db Rending_Dash (UNVERIFIED: not fetched).
 RENDING_DASH = "Rending Dash"
 DASH_CONSUME_STAT = "sword_dash_consume_%_of_blood_loss"
 DASH_LOSS_STAT = "sword_dash_%_consumed_blood_loss_to_deal_as_life_loss"
@@ -384,6 +384,41 @@ def dash_blood_loss(main_name: str, dashes: list[tuple[str, float, dict]], bleed
                   "all; Life Loss bypasses mitigation). 1.0 KeywordPopups BloodLoss; Rending Dash's sword_dash stats"),
         "play": (f"Dash with {RENDING_DASH} on cooldown while the boss Bleeds (without it: 0; with it: {dps:,.0f} "
                  "DPS of Life Loss)")}]
+
+
+# (MECHR9; an UNDERCOUNT: dash_blood_loss's note named it) Blood of the Arena, the 1.0 Master at Arms' "Pit Fighter"
+# ("Grants Skill: Blood of the Arena"; WeaponmasterBloodLossReservationPlayer, other.lua): a Persistent buff whose
+# constant skill_grants_%_of_physical_hit_damage_you_deal_causes_additional_blood_loss 20 (+0.25 a quality) reads
+# "{0}% of Physical damage dealt by your Hits causes Blood Loss" (skill_stat_descriptions 33003): the very text
+# models.HIT_BLOOD_LOSS reads on items, but as a SKILL stat it never reaches the build's line texts, so both Blood Loss
+# consumers (Blood Hunt's explosions, Rending Dash's Consume) left it out. Read here: an enabled Blood of the Arena that
+# PoB built, at its own level stats (its constant where they don't show); or, where PoB didn't build it, the grant line
+# among the build's texts at the constant (a Persistent buff is kept up: the player who takes the node runs it). Its
+# Spirit reservation is PoB's where built. (checked: nothing read the skill stat: git grep of the stat id, "Blood of the
+# Arena" and WeaponmasterBloodLoss over builder / engine / ledger on main and 9 lane tips, 16 Dec; the item twin
+# %_of_physical_hit_damage_you_deal_causes_additional_blood_loss reaches HIT_BLOOD_LOSS as text.)
+ARENA = "Blood of the Arena"
+ARENA_STAT = "skill_grants_%_of_physical_hit_damage_you_deal_causes_additional_blood_loss"
+ARENA_PCT = 20.0
+ARENA_GRANT = re.compile(r"^Grants Skill: (?:Level \d+ )?Blood of the Arena$", re.I)
+
+
+def arena_blood_loss(skills: list[dict], texts: list[str]) -> tuple[float, str]:
+    """(MECHR9) (the share of Physical hit damage Blood of the Arena turns into Blood Loss, 0-1, how): `skills` the
+    bridge's activeSkills rows (levelStats asked for ARENA), `texts` the build's line texts (see above)."""
+    if not rules10.on():
+        return 0.0, ""
+    built = [s for s in skills or [] if s.get("name") == ARENA]
+    if built:
+        live = [s for s in built if not s.get("disabled")]
+        if not live:
+            return 0.0, f"{ARENA} is in the build but disabled: 0"
+        pct = number((live[0].get("levelStats") or {}).get(ARENA_STAT)) or ARENA_PCT
+        return pct / 100, f"{ARENA} (PoB's skill): {pct:g}% of Physical hit damage as Blood Loss"
+    if any(ARENA_GRANT.match((t or "").strip()) for t in texts or ()):
+        return ARENA_PCT / 100, (f"{ARENA} (granted by Pit Fighter; PoB built no skill for it, kept up): {ARENA_PCT:g}% "
+                                 "of Physical hit damage as Blood Loss")
+    return 0.0, ""
 
 
 # (MECHR8; an UNDERCOUNT: mechr1's own note named it) Slicing Winds' buff: "causing your Sword Attacks to apply Wind

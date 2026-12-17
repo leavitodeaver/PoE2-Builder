@@ -1645,3 +1645,27 @@ def test_qp_level_ratio_matches_pob_built_row():
 
     ratio = (1 + models.QP_10[23][2] / 10000) / (1 + models.QP_10[20][2] / 10000)
     assert abs(ratio - 12.364550289 / 10.726861509) < 0.002
+
+
+def test_arena_blood_loss_reads_the_skill_stat_or_the_grant():
+    """(MECHR9) Blood of the Arena's 20% of Physical hit damage as Blood Loss: from PoB's built skill (its level stats),
+    else from the grant line; disabled or absent: 0."""
+    stat = mechr1.ARENA_STAT
+    got, how = mechr1.arena_blood_loss([{"name": "Blood of the Arena", "levelStats": {stat: 25}}], [])
+    assert got == pytest.approx(0.25) and "PoB's skill" in how
+    assert mechr1.arena_blood_loss([{"name": "Blood of the Arena", "levelStats": {}}], [])[0] == pytest.approx(0.20)
+    assert mechr1.arena_blood_loss([{"name": "Blood of the Arena", "disabled": True}],
+                                   ["Grants Skill: Blood of the Arena"])[0] == 0.0
+    assert mechr1.arena_blood_loss([], ["Grants Skill: Blood of the Arena"])[0] == pytest.approx(0.20)
+    assert mechr1.arena_blood_loss([{"name": "Sand of the Dunes"}], ["20% increased Damage"]) == (0.0, "")
+
+
+def test_arena_blood_loss_is_off_under_the_0_5_rules(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mechr1.arena_blood_loss([], ["Grants Skill: Blood of the Arena"]) == (0.0, "")
+
+
+def test_arena_share_feeds_the_dash_blood_loss():
+    """(MECHR9) the share adds to the hit share Rending Dash's Consume reads: 20% of 100 Physical hit DPS x 50%."""
+    dps, _ = mechr1.dash_blood_loss("Sword Slash", [("Rending Dash", 0.2, {})], 0.0, 100.0, 0.20)
+    assert dps == pytest.approx(10.0)

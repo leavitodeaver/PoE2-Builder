@@ -903,9 +903,10 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                       "basis": ("20% of Physical Hit damage causes Blood Loss, leeched on a killing blow or when "
                                 "consumed: Life recovery. Blood Loss is a tally, no damage by itself (KeywordPopups "
                                 "BloodLoss; R104-6, checked: every blood_loss stat's users and poe2db's list): on a boss "
-                                "alone 0; it pays only through Blood Hunt (Life Loss = 25% of Consumed Blood Loss) or "
-                                "Bloodhound's Mark (Heavy Stun buildup), which their own models read, and Herald of Blood "
-                                f"on kills{ASTERISK}")})
+                                "alone 0; it pays only through Blood Hunt (Life Loss = 25% of Consumed Blood Loss) and "
+                                "Rending Dash (50%), whose models read it (MECHR9: mechr1.arena_blood_loss), "
+                                "Bloodhound's Mark (Heavy Stun buildup; its model reads Bleeding only, not this: an "
+                                f"UNDERCOUNT, named) and Herald of Blood on kills{ASTERISK}")})
     # Traditions of Combat: Karui's added Physical from the Life Cost
     # (R10 NEWD5, an OVERCOUNT fixed) its line "Attacks gain added Physical damage equal to 15% of their Life Cost" is
     # in the build's sourceLines (after_call on tree 0_5, PoB's own node on 1_0), where the shared reader
