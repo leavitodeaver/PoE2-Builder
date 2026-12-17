@@ -8218,6 +8218,10 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                                          skill=name if own else None, sets=on_sets if own else None))
                         if at is not None and own:
                             mods[-1]["group"] = at
+                        from builder.search import parse14_lines  # (PARSE14: The Thaumic Draw's Mana Tempest on Attacks)
+                        for twin in parse14_lines.attack_twins(entry.raw.get("uptime"), m.group(3) if when else text,
+                                                               texts):
+                            mods.append(line(twin, value / UNIT, when=when, per=uptime))
                 if value * factor == 0:
                     if why:  # an uptime of 0 from the build's own numbers: the guide says why
                         shared_ = entry.raw.get("share") in SHARES

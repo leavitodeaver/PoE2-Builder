@@ -449,3 +449,31 @@
             "tests/test_parse14_lines.py", "scratch/parse14/probe_ervig.py"]
   test_in_game: "Heavy Stun a boss with Ervig's Cane: does it show Crushed for the rest of the fight?"
   status: proposed
+- id: parse14-model-thaumic-draw
+  title: 'The Thaumic Draw: "Benefits granted by Archmage / Mana Tempest also apply to Attacks" (parse14_lines)'
+  kind: pob_gap
+  model: thaumic_draw
+  match: '^Benefits granted by (?:Archmage|Mana Tempest) also apply to Attacks$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Stats archmage_affects_attacks / mana_tempest_affects_attacks (MECHR18's unread sweep rows 1536 / 1173), The Thaumic
+    Draw (1.0 Volant Quiver, which grants both skills). PoB 1.0's Archmage gives DamageGainAsLightning (4% per 100
+    maximum Mana) to non-Channelling Spells only (Data/Skills/act_int.lua ArchmagePlayer); the tool's Mana Tempest line
+    (coverage-batch1, uptime mana_tempest) is "with Spells". Archmage: the same line on Attacks while Archmage is active
+    (its added Mana cost read as not paid by Attacks: a cost, not a benefit, UNVERIFIED). Mana Tempest: an "with
+    Attacks" twin at the storm's own uptime (models.mana_tempest_uptime, from the build's Mana, regeneration and spend).
+    Not read: Mana Tempest's Empowered flag on Attacks (lines that ask for an Empowered Attack; an UNDERCOUNT left).
+    Nothing read either line before (checked: git grep of the text and the stat ids over every lane tip; PoB ModCache).
+- id: parse14-model-bell-limit
+  title: 'Ako''s Answer: "Skills which create Bells have +2 to Limit" (parse14_lines.bell_limit_plus)'
+  kind: pob_gap
+  model: bell_limit_plus
+  match: '^Skills which create Bells have \+(\d+) to Limit$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Stat bell_limit_+ (MECHR18's unread sweep row 1044), Ako's Answer (1.0 Barrier Quarterstaff). PoB 1.0 parses
+    nothing of it. Added to the Tempest Bell model's Bell limit (the gem's base_number_of_tempest_bells_allowed): the
+    all-Bells play row (one Strike hitting every Bell alive) can count up to 3 Bells; the headline counts one Bell,
+    unchanged. Bells from a support (the Ancestral Bell skill) have no model reading their limit (an UNDERCOUNT left).

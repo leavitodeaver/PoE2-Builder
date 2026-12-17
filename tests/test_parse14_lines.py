@@ -131,3 +131,47 @@ def test_dionadair_1_0_wording_doubles_the_raised_threshold():
     for line in ("Stun Threshold is Doubled while Blocking", "Double Stun Threshold while Shield is Raised"):
         assert recovery.RAISED_DOUBLE.match(line)
         assert model_entry(line).id == "model-read-raised-shield-stun-threshold"
+
+
+# --- The Thaumic Draw: "Benefits granted by Archmage / Mana Tempest also apply to Attacks" ---------------------------
+THAUMIC = ["Benefits granted by Archmage also apply to Attacks", "Benefits granted by Mana Tempest also apply to Attacks"]
+
+
+def test_thaumic_mana_tempest_twin_only_with_the_line():
+    from builder.search import parse14_lines
+
+    spell = "Gain 1% of Damage as Extra Lightning Damage with Spells"
+    assert parse14_lines.attack_twins("mana_tempest", spell, THAUMIC) == [
+        "Gain 1% of Damage as Extra Lightning Damage with Attacks"]
+    assert parse14_lines.attack_twins("mana_tempest", spell, THAUMIC[:1]) == []  # (Archmage's line only)
+    assert parse14_lines.attack_twins("lunar_blessing", spell, THAUMIC) == []
+    assert parse14_lines.attack_twins(None, spell, THAUMIC) == []
+
+
+def test_thaumic_archmage_on_attacks_while_active():
+    from builder.search import parse14_lines
+
+    archmage = models.Skill("Archmage")
+    mods, notes = parse14_lines.archmage_attack_lines(THAUMIC, [models.Skill("Lightning Arrow", attack=True), archmage])
+    assert [m["line"] for m in mods] == ["Gain 1% of Damage as Extra Lightning Damage with Attacks per 100 maximum Mana"]
+    assert mods[0]["scale"] == 4.0 and notes[0]["entry"] == parse14_lines.ENTRY
+    assert parse14_lines.archmage_attack_lines(THAUMIC, [models.Skill("Lightning Arrow")])[0] == []  # (not active: 0)
+    assert parse14_lines.archmage_attack_lines(THAUMIC[1:], [archmage]) == ([], [])  # (no Archmage line)
+    archmage.level_stats[parse14_lines.ARCHMAGE_STAT] = 5.0
+    assert parse14_lines.archmage_attack_lines(THAUMIC, [archmage])[0][0]["scale"] == 5.0
+
+
+def test_thaumic_ledger_entry():
+    from builder.ledger import model_entry
+
+    for line in THAUMIC:
+        assert model_entry(line).id == "parse14-model-thaumic-draw"
+
+
+def test_ako_bell_limit_reaches_the_all_bells_row():
+    from builder.search import parse14_lines
+
+    assert parse14_lines.bell_limit_plus(["Skills which create Bells have +2 to Limit", "+5 to Strength"]) == 2.0
+    assert parse14_lines.bell_limit_plus([]) == 0.0
+    from builder.ledger import model_entry
+    assert model_entry("Skills which create Bells have +2 to Limit").id == "parse14-model-bell-limit"

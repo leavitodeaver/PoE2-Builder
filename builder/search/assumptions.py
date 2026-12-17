@@ -42,6 +42,7 @@ from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import parse11_lines as p11_lines  # (PARSE11: the unread 1.0 unique downsides)
 from builder.search import parse12_lines as p12_lines  # (PARSE12: Stone of Lazhwar's Block / Mana pair)
 from builder.search import parse13_lines as p13_lines  # (PARSE13)
+from builder.search import parse14_lines as p14_lines  # (PARSE14)
 from builder.search import parse6_lines as p6_lines  # (PARSE6: Redblade Ferocity, Death's Chords, The Honoured Dead)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, skill_types_of
@@ -10634,6 +10635,9 @@ class Assumptions:
                 number(build.call("getConfig")["input"].get("enemyPhysicalReduction")))
             hand_mods = hand_mods + ([models.added_input(p13_lines.WATCHER_INPUT, w_dps)] if w_dps > 0 else [])
             hand_notes = hand_notes + w_notes
+        # (PARSE14: The Thaumic Draw's "Benefits granted by Archmage also apply to Attacks", parse14_lines)
+        thaumic_mods, thaumic_notes = p14_lines.archmage_attack_lines(line_texts, found)
+        hand_mods, hand_notes = hand_mods + thaumic_mods, hand_notes + thaumic_notes
         # (MECHD27) the deaths beyond the Killed ones (expired / replaced temporary minions, Offerings' skeletons,
         # Witchtoads): KeywordPopups MinionDeath counts them as died, so conditions' "when a Minion Dies" lines read them
         died_killed = models.minion_deaths(found, main, stats)[0]
@@ -16316,7 +16320,8 @@ class Assumptions:
         return models.tempest_bell_model(bells, at_will, builder, impact, wave, duration, texts,
                                          limit=(number(level.get(models.BELL_LIMIT_STAT)) or models.BELL_LIMIT_BASE)
                                          + bell_lasts,
-                                         allowed=number(level.get("base_number_of_tempest_bells_allowed")) or 1.0,
+                                         allowed=(number(level.get("base_number_of_tempest_bells_allowed")) or 1.0)
+                                         + p14_lines.bell_limit_plus(texts),  # (PARSE14: Ako's Answer)
                                          ramp=number(level.get(models.BELL_RAMP_STAT)),  # (MECHB61: quality's ramp)
                                          ailments=ailments,
                                          boss={"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)
