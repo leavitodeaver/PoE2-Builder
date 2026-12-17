@@ -246,6 +246,9 @@ UPKEEP_REST = 0.001
 # (TIME4; AUDIT53 A53-15) the press round keeps no rate that leaves the player's time paid first (the main skill's own
 # lines + the objective's busy, uncapped) past the whole fight: Search.time_over. POE2_SEARCH_PRESS_FIT=0: as before.
 PRESS_FIT = os.environ.get("POE2_SEARCH_PRESS_FIT", "1") != "0"
+# (MECHR11: Search.press_sync) outside Full DPS a pressed Full DPS group's time is the ledger's alone, not press_busy's
+# too. POE2_SEARCH_PRESS_ONCE=0: charged in both, as before.
+PRESS_ONCE = os.environ.get("POE2_SEARCH_PRESS_ONCE", "1") != "0"
 BYPASS_REST_PASSES = 8
 # (TIME4; AUDIT53 A53-15, dfb6d407a3 on time1 3547b54d) the settles a bypass cut needs before its DPS moves: it changes
 # the bypass uses (conditions), then the Warcries' rate and time line (assumptions), then the presses, a settle behind
@@ -2284,10 +2287,12 @@ class Search:
 
     def press_sync(self) -> bool:
         """Keep the chosen press rates to skills still pressed in the build, and set the main skill's time they take that
-        press_scales doesn't charge (Objective.press_busy: every choice outside Full DPS; in Full DPS, a chosen skill that
-        isn't a pressed Full DPS group, e.g. one pressed for a side effect). Each press takes 1 / its speed, as press_model
+        press_scales doesn't charge (Objective.press_busy: a chosen skill that isn't a pressed Full DPS group, e.g. one
+        pressed for a side effect; with the player-time ledger off, every choice outside Full DPS: MECHR11). Each press takes 1 / its speed, as press_model
         counts it (Cadence's pace and the build's feed caps aren't applied here: the time is overcounted a little for a
         skill they hold). True if either changed."""
+        from builder.search import models as models_module  # noqa: PLC0415 (MECHR11: PLAYER_TIME)
+
         objective = self.build.objective
         choices = press_choices(self.build)
         if not choices and not getattr(objective, "press_busy", 0.0):
@@ -2317,8 +2322,14 @@ class Search:
             if name == BYPASS_CUT:
                 continue
             row = self.press_rows[name]["row"]
-            if objective.full and any(pressed_group(g, self.build.ctx.gems, getattr(self.build.ctx, "all_gems", None))
-                                      for g in present[name]):  # (SEARCH25: A36-14)
+            # (MECHR11; real PoB POE2T30194, an UNDERCOUNT outside Full DPS: Contagion main, Fireball pressed 0.1/s in a
+            # Full DPS group, the main's share 0.6284 = 1 - 2 x 0.1858) the player-time ledger (TIME1) charges a pressed
+            # Full DPS group's time in Assumptions.rate_presses whether or not the objective is on Full DPS, so outside
+            # it this busy charged the same presses a second time. Only with the ledger off (POE2_PLAYER_TIME=0) does
+            # the main skill's score outside Full DPS still need it here.
+            if ((objective.full or (models_module.PLAYER_TIME and PRESS_ONCE))
+                    and any(pressed_group(g, self.build.ctx.gems, getattr(self.build.ctx, "all_gems", None))
+                            for g in present[name])):  # (SEARCH25: A36-14)
                 continue  # (press_model charges it: Assumptions.rate_presses)
             uses, _, _ = press_use_rate(row, rate)
             busy += uses / number(row.get("speed"))
