@@ -40,6 +40,7 @@ from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import parse11_lines as p11_lines  # (PARSE11: the unread 1.0 unique downsides)
+from builder.search import parse12_lines as p12_lines  # (PARSE12: Stone of Lazhwar's Block / Mana pair)
 from builder.search import parse6_lines as p6_lines  # (PARSE6: Redblade Ferocity, Death's Chords, The Honoured Dead)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, skill_types_of
@@ -10455,6 +10456,40 @@ class Assumptions:
                 squall_mods = squall_mods + [models.raw_mod("PhysicalDegen", "BASE", sh11_lost / sh11_dot,
                                                             tag="AttackSelfHit")]
             squall_notes = squall_notes + sh11_notes
+        lz12_prev = number(getattr(build, "lazhwar_add", 0.0))  # (PARSE12: Stone of Lazhwar's pair, p12_lines)
+        build.lazhwar_add, build.lazhwar_mana_lost = 0.0, 0.0
+        if any(p12_lines.LAZHWAR_BLOCK.match(t.strip()) for t in texts):
+            from builder.search import boss_hits as lz12_hits, objective as lz12_obj
+
+            lz12_stats = {**build.call("stats", fields=list(dict.fromkeys([
+                *lz12_obj.RECOVERY_INPUTS, "ManaPerSecondCost", "ManaCost", "ManaRegenRecovery", "ManaUnreserved",
+                "Mana", "BlockChance", "BlockChanceOverCap", "BlockChanceMax", "EffectiveBlockChance", "EvadeChance",
+                "enemySkillTime"]))), "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}
+            lz12_spends: list[tuple[float, float]] = []
+            lz12_cost, lz12_ps = number(lz12_stats.get("ManaCost")), number(lz12_stats.get("ManaPerSecondCost"))
+            if lz12_cost > 0 and lz12_ps > 0:
+                lz12_spends.append((lz12_ps / lz12_cost, lz12_cost))
+            lz12_mom = sum(float(m.group(1)) for t in texts if (m := MANA_BEFORE_LIFE.match(t.strip())))
+            if lz12_mom > 0:
+                lz12_taken, lz12_landed, _ = lz12_obj.boss_taken(lz12_stats)
+                if lz12_landed > 0 and sum(lz12_taken.values()) > 0:
+                    lz12_spends.append((lz12_landed, sum(lz12_taken.values()) / lz12_landed * lz12_mom / 100))
+            lz12_block = number(lz12_stats.get("BlockChance"))
+            lz12_u, lz12_e = lz12_hits.shares(lz12_stats)
+            lz12_evade = lz12_hits.evade_block(lz12_stats)[0]
+            lz12 = p12_lines.lazhwar_block(
+                texts, number(lz12_stats.get("Mana")),
+                number(lz12_stats.get("ManaUnreserved")) or number(lz12_stats.get("Mana")),
+                number(lz12_stats.get("ManaRegenRecovery")), lz12_spends,
+                max(lz12_block + number(lz12_stats.get("BlockChanceOverCap")) - lz12_prev, 0.0),
+                number(lz12_stats.get("BlockChanceMax")) or 75.0,
+                number(lz12_stats.get("EffectiveBlockChance")) / lz12_block if lz12_block > 0 else 1.0,
+                (1 - lz12_u - lz12_e) * (1 - lz12_evade) / (number(lz12_stats.get("enemySkillTime")) or 0.7))
+            if lz12 is not None:
+                build.lazhwar_add, build.lazhwar_mana_lost = lz12["add"], lz12["lost"]
+                if lz12["add"] > 0:
+                    squall_mods = squall_mods + [models.line("+1% to Block chance", lz12["add"])]
+                squall_notes = squall_notes + lz12["notes"]
         if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in texts):  # (PARSE6: Spinehail)
             sh_out: dict = {}
             sh_deaths, sh_how = models.minion_deaths(found, main, stats, out=sh_out)
@@ -18654,6 +18689,9 @@ class Assumptions:
                                                 getattr(build, "kills_full", None) or kills,  # (R10 MODEL18)
                                                 life=number(stats.get("Life")),  # (POBAFIX4, rank 449)
                                                 main_kills=number(getattr(build, "kills_main", 0.0)))
+        if (lz12_lost := number(getattr(build, "lazhwar_mana_lost", 0.0))) > 0:  # (PARSE12: Stone of Lazhwar, p12_lines)
+            income.rates["ManaLostOnBlock"] -= lz12_lost
+            income.parts.append(f"Mana lost on Block (Stone of Lazhwar): -{lz12_lost:,.1f}/s")
         if immaterial := recovery.recharge_started_row(texts, stats):  # (MECHC42: Immaterial, a row)
             guard_rows.append(immaterial)
         if any(recovery.NAVIRA_LINE.match(t.strip()) for t in texts):  # (MECHC98: Navira's Embrace, a row)

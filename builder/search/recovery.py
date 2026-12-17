@@ -80,6 +80,7 @@ FIELDS = {
              "ManaOnConsumeRecovery", "ManaFlameLeechRecovery", "ManaRiftRecovery",
              "ManaFlaskDrain",  # (MECHC38: a Life flask's "Removes N% of Life Recovered from Mana", NEGATIVE)
              "ManaLostOnKill",  # (MECHC42: Arvil's Wheel's "Lose 1% of maximum Mana on Kill", NEGATIVE: kill_loss_income)
+             "ManaLostOnBlock",  # (PARSE12: Stone of Lazhwar's "Lose 10% of your maximum Mana when you Block", NEGATIVE)
              "ManaExtraIncome",  # (MECHC94: build.extra_income, extra_income below)
              "ManaSacrificeCapped"),  # (POBAFIX3, rank 940: The Black Doubt's drain PoB takes past the Mana there is)
     # (MECHC17) Energy Shield on events: "Regenerate N% of maximum Energy Shield over 1 second when Stunned" (hit_income).
@@ -99,7 +100,7 @@ FIELDS = {
 # sustain and recovery floors (objective's ADDED_RECOVERY) take it off once; Income.pool leaves it out (its sums are the
 # event sources, and PoB's leech isn't one of them).
 NEGATIVE_FIELDS = {"LifeFlaskDrain", "ManaFlaskDrain", "EnergyShieldSacrificed", "LifeSacrificed", "ManaLostOnKill",
-                   "LifeLostOnKill",
+                   "LifeLostOnKill", "ManaLostOnBlock",
                    # (POBAFIX3) corrections to PoB's own regeneration, not event income (ManaSacrificeCapped is >= 0)
                    "LifeSacrificeCapped", "ManaSacrificeCapped"}  # (losses, not event income: Income.pool leaves them out)
 LEECH_RESISTED = {"Life": "LifeLeechResisted", "Mana": "ManaLeechResisted", "EnergyShield": "EnergyShieldLeechResisted"}
