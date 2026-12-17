@@ -18956,7 +18956,10 @@ class Assumptions:
                 **build.call("stats", fields=models.MODEL_FIELDS), "_minion_lives": getattr(build, "minion_lives", {}),
                 "_minion_regens": getattr(build, "minion_regens", {}),
                 models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
-                models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None)})
+                models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),
+                # (PARSE14, PARSE13's left-over: the side pacts' and Bunkerbuster's deaths, as every other caller)
+                models.SIDE_PACT_STAT: getattr(build, "side_pacts", None),
+                models.BUNKER_STAT: getattr(build, "bunker_casts", None)})
             rate = max(number(rate), 0.0)
             income.parts.append(f"Energy Shield Recharge starts when your Minions are Reformed: {rate:.3f}/s (each death "
                                 f"reforms once: {how}; random in time, MEDIUM)")
