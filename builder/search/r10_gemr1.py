@@ -3054,6 +3054,65 @@ def chain_reaction_factor(uses: float, entries: float, limit: float, stored: flo
     return 1 + bonus, n, share
 
 
+# (GEMR21, MECHR18's unread support_planned_trap_cannot_be_triggered_by_enemies; an OVERCOUNT) Calculated Traps
+# (SupportCalculatedTrapsPlayer, the 1.0 overlay sup_int.lua): "Supports Trap Skills, preventing them from being
+# Triggered when enemies approach them, but instead allow them to be Detonated by Detonators, dealing more Damage";
+# support_trap_damage_+%_final 15 (PoB maps it), support_planned_trap_cannot_be_triggered_by_enemies and
+# hazard_can_be_detonated_by_detonator_skills (PoB maps neither; nothing read them: checked, every lane tip's builder /
+# engine / ledger for calculated traps / planned_trap / hazard_can_be_detonated). PoB sets the trap off at its throw rate
+# u. In the game it lies until a Detonator goes off (KeywordPopups Detonator; Trap: "Your Trap Limit is 5", no duration:
+# a trap waits). So traps set off a second = min(u, d x L): d the build's Detonator uses a second (PoB's Detonator type
+# on every other enabled gem, at its own rate: infiltrator._detonators), L the Trap Limit (PoB's ActiveTrapLimit). DPS
+# x min(1, d L / u). No Detonator: 0 (no flat rate; the play line names one). Taken (MEDIUM): each detonation reaches the
+# lying traps (thrown at the boss, the Detonator used on him); its later timing doesn't change the steady rate. Not read:
+# Leave No Trace's extra Detonators (its own model, infiltrator.py).
+CALCULATED_TRAPS = "Calculated Traps"
+CALCULATED_TRAPS_ENTRY = "model-gemr21-calculated-traps"
+
+
+def calculated_traps_factor(uses: float, detonations: float, limit: float) -> float:
+    """The share of the main's traps that go off: min(1, detonations x limit / uses) (see above)."""
+    if uses <= 0:
+        return 1.0
+    return min(1.0, max(detonations, 0.0) * max(limit, 1.0) / uses)
+
+
+def calculated_traps_for(assumptions, main, group, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Calculated Traps on a Trap main skill: its traps go off only when a Detonator goes off (above)."""
+    from builder.preview import infiltrator
+    from builder.search import models
+    from builder.search.context import skill_types_of
+    if main is None or not rules10.on() or CALCULATED_TRAPS_ENTRY in forbidden or not group:
+        return [], []
+    if not any(g.get("name") == CALCULATED_TRAPS and g.get("enabled", True) for g in group.get("gems") or []):
+        return [], []
+    build = assumptions.build
+    types = set(skill_types_of(build.ctx, main.name))
+    if types and not TRAP_TYPES & types and "Trap" not in main.name:
+        return [], []
+    uses = number(models.at_main_share(stats).get("Speed"))
+    if uses <= 0:
+        return [], []
+    detonations, _, parts = infiltrator._detonators(build, main)
+    try:
+        limit = number(build.call("stats", fields=["ActiveTrapLimit"]).get("ActiveTrapLimit")) or TRAP_LIMIT
+    except Exception:  # (a stand-in build without the read)
+        limit = TRAP_LIMIT
+    factor = calculated_traps_factor(uses, detonations, limit)
+    mods = [models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), factor)] if factor < 1 else []
+    detonators = [x for x in parts if x.endswith("(a Detonator)")]
+    return mods, [{
+        "label": f"{CALCULATED_TRAPS}: {main.name}'s traps go off only when a Detonator goes off*",
+        "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": CALCULATED_TRAPS_ENTRY,
+        "basis": (f"{main.name} {uses:.3f} throws/s; the build's Detonators {detonations:.3f} uses/s "
+                  f"({'; '.join(detonators) or 'none'}), each setting off up to the Trap Limit {limit:g} lying traps: "
+                  f"min(1, {detonations:.3f} x {limit:g} / {uses:.3f}) = x{factor:.3f}. Enemies approaching never set "
+                  "them off (support_planned_trap_cannot_be_triggered_by_enemies; PoB sets them off at the throw rate)"),
+        "play": (f"Calculated Traps' traps wait for a Detonator: use one (Detonate, Fire Trap, Explosive Grenade ...) "
+                 f"on the boss after throwing. Without a Detonator x0; with one every {limit:g} throws or faster x1"
+                 + ("" if factor >= 1 else f"; now x{factor:.3f}") + ".")}]
+
+
 def stealth_entries_all(build, stats: dict) -> tuple[float, list[str]]:
     """(Stealth entries a second from every granter in the build's enabled groups, how)."""
     total, how, seen = 0.0, [], set()
