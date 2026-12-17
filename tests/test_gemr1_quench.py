@@ -1540,3 +1540,26 @@ def test_gemr13_vipers_bite_other_poisons(monkeypatch):
     assert build.vb_necrotic_lift is False
     g.vipers_bite(build, SimpleNamespace(name="Sword Slash"), stats, "Strike", sets)
     assert build.vb_necrotic_lift is False
+
+
+def test_gemr13_cobra_lash(monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # 2 other Poisons held (2 s), a Lash a second: each finds 1 (applied 1 a second), makes 1 Necrotic for 2 s: 2 on the
+    # boss; the regular ones live ~0.5 s of their 2 s: a quarter kept
+    assert g.cl_necrotic(2.0, 1.0, 2.0, 2.0, 5) == pytest.approx((2.0, 0.25))
+    assert g.cl_necrotic(0.0, 1.0, 2.0, 2.0, 5) == (0.0, 1.0)
+    assert g.cl_necrotic(20.0, 1.0, 2.0, 2.0, 3)[0] == pytest.approx(6.0)  # (at most the limit found a hit)
+    main = SimpleNamespace(name="Cobra Lash", group=1)
+    row = {"Speed": 1.0, "PoisonDPS": 30.0, "PoisonStackPotential": 1.0, "PoisonStacksMax": 1, "PoisonDuration": 2.0}
+    stats = {"Speed": 1.0, "HitChance": 100}
+    mods, added, notes = g.cobra_lash(None, main, stats, row, [("Toxic Strike", 10.0, 2.0)])
+    assert mods[0]["name"] == "CannotPoison" and mods[0]["type"] == "FLAG"  # (1.0: no Poison of its own)
+    assert added == pytest.approx(2.0 * 30.0 - 20.0 * 0.75)
+    mods, added, _ = g.cobra_lash(None, main, stats, row, [])
+    assert added == 0.0 and mods  # (no other Poison source: nothing to turn, and its own Poison is gone)
+    bare = {"Speed": 1.0, "PhysicalHitAverage": 100.0, "PoisonDuration": 2.0}  # (no Poison chance: PoB has no Poison)
+    mods, added, _ = g.cobra_lash(None, main, stats, bare, [("Toxic Strike", 10.0, 2.0)])
+    assert not mods and added == pytest.approx(max(models.necrotic_poison_dps(1.0, 100.0)[0] - 15.0, 0.0))
+    assert g.cobra_lash(None, SimpleNamespace(name="Viper's Bite", group=1), stats, row, []) == ([], 0.0, [])

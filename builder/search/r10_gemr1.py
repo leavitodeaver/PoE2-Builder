@@ -3855,3 +3855,112 @@ def vipers_bite(build, main, stats: dict, scored: str | None, sets: list[dict],
         + ". 'Heavily Poisoned' is open (RESEARCH, 16 Dec): the cautious reading is the headline",
         "play": ("Stab the boss repeatedly: each stab keeps your Poisons as Necrotic (no limit); once the Poison on it is "
                  "heavy, each stab lures the serpent. Without Poison: no Necrotic stacks, no serpent.")}]
+
+
+# Cobra Lash (R10 GEMR13; stub row 111, gemmap1_classes.tsv). 1.0 data: the 1.0 overlay act_dex.lua CobraLashPlayer
+# ("Throw a serpentine Projectile ... If the Projectile Hits a Poisoned target, it replaces their regular Poison with
+# Necrotic Poison based off Cobra Lash's damage"); its set carries poisons_you_inflict_can_stack_infintely with
+# skill_specific_stat_description_mode 1, whose text (cobra_lash.lua stat descriptions) is "Each Projectile's first Hit
+# against a target affected by non-Necrotic Poison removes that Poison to inflict that many Necrotic Poisons on that
+# target and subsequent targets" and "Cannot otherwise inflict Poison". PoB maps neither (checked: overlay SkillStatMap
+# and vendor Modules: no poisons_you_inflict_can_stack_infintely / cobra_lash; no lane tip reads it: git grep of gem-10,
+# mech-r1, parse-3, fixup-2, items-17, roles-1, pbexport-8, rel-6, seedfix-1, 16 Dec), so:
+# (a) OVERCOUNT: with a chance to Poison PoB scores Cobra Lash's own Poisons: CannotPoison (CalcOffence canDoAilment's
+#     flag) on the skill takes them out;
+# (b) its hits turn the OTHER groups' regular Poisons into as many Necrotic Poisons from its own damage: the others'
+#     Poisons on the boss R (each Full DPS group's held count at its press scale, from useRates, as MECH115's
+#     poison_other_groups reads them, PoB's best group included), applied at R / D a second (D: their duration, taken
+#     as Cobra Lash's own Poison duration, the build's same modifiers: MEDIUM-LOW); a hit every 1 / r s (r = Cobra
+#     Lash's hits a second x the main's share) finds n = min(R x min(1, 1 / (r D)), limit) regular Poisons and makes n
+#     Necrotic Poisons lasting Cobra Lash's Poison duration, outside the limit: r x n x D_cl Necrotic Poisons, each at
+#     Cobra Lash's one-Poison DPS (PoB's, read without the flag; with no Poison chance PoB has none: the base magnitude,
+#     20% of the hit's Physical + Chaos a second, MECH147's necrotic_poison_dps, the lower reading). The removed regular
+#     Poisons lose the rest of their life: they live about 1 / (2 r) s instead of D (an applied Poison waits half a gap
+#     on average), so the others' Poison DPS x (1 - min(1, 1 / (2 r D))) comes off. Net added DPS, never below 0 (a
+#     build loses Poison DPS only by using Cobra Lash, which the search can drop). Not counted: Cobra Lash as a side
+#     skill beside a Poison main (the main's PoisonDPS would then be the one turned: a row for the next worker).
+COBRA_LASH = "Cobra Lash"
+CL_ENTRY = "model-gemr13-cobra-lash"
+CL_TAG = "GEMR13CobraLash"
+
+
+def cl_necrotic(others: float, rate: float, duration: float, own_duration: float, limit: float) -> tuple[float, float]:
+    """(Necrotic Poisons on the boss, share of the others' regular Poison DPS kept) for Cobra Lash (see (b))."""
+    others, rate, d = max(number(others), 0.0), max(number(rate), 0.0), max(number(duration), 0.0)
+    if others <= 0 or rate <= 0 or d <= 0:
+        return 0.0, 1.0
+    found = min(others * min(1.0, 1.0 / (rate * d)), max(number(limit), 1.0))
+    return rate * found * max(number(own_duration), 0.0), min(1.0, 1.0 / (2 * rate * d))
+
+
+def other_poison_rows(build, main) -> list[tuple[str, float, float]]:
+    """[(name, one Poison's DPS, Poisons held on the boss)] of every Full DPS group but the main's (useRates; press
+    scales as poison_other_groups reads them)."""
+    from builder.search import models
+    objective = getattr(build, "objective", None)
+    press = getattr(objective, "press_scales", None) or {}
+    out = []
+    for g in build.groups():
+        if g.get("enabled") is False or not g.get("fullDPS") or (main is not None and g.get("index") == main.group):
+            continue
+        n = len(g.get("skills") or [])
+        if not n:
+            continue
+        for row in build.call("useRates", indices=[g["index"]] * n, actives=list(range(1, n + 1)))["rates"]:
+            dps, name = number(row.get("PoisonDPS")), str(row.get("name") or "")
+            if dps <= 0:
+                continue
+            cap = number(row.get("PoisonStacksMax")) or 1.0
+            potential = number(row.get("PoisonStackPotential"))
+            held = min(potential * cap, cap) if potential > 0 else 1.0
+            scale = number(next((v for k, v in press.items() if models.named(str(k), {name})), 1.0))
+            out.append((name, dps / held, held * max(scale, 0.0)))
+    return out
+
+
+def cobra_lash(build, main, stats: dict, row: dict, others: list[tuple[str, float, float]],
+               chaos_resist: float = 0.0) -> tuple[list[dict], float, list[dict]]:
+    """(mods, added DPS, notes) for a Cobra Lash main (see above). `row`: PoB's Cobra Lash set row without this model's
+    flag (PoisonDPS, PoisonStackPotential, PoisonStacksMax, PoisonDuration, Speed, PhysicalHitAverage, ChaosHitAverage)."""
+    from builder.search import models
+    if not rules10.on() or main is None or main.name != COBRA_LASH:
+        return [], 0.0, []
+    hit_chance = min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+    st = stats if stats.get("_main_share") is not None else main_time_stats(build, stats, main)
+    pace = number(models.at_main_share(st).get("Speed"))
+    s = max(0.0, min(1.0, pace / number(stats.get("Speed")))) if number(stats.get("Speed")) > 0 else 1.0
+    rate = number(row.get("Speed") or stats.get("Speed")) * s * hit_chance
+    own_pdps = number(row.get("PoisonDPS"))
+    limit = max(number(row.get("PoisonStacksMax")) or number(stats.get("PoisonStacksMax")), 1.0)
+    capped = min(max(number(row.get("PoisonStackPotential")), 0.0) * limit, limit)
+    d_cl = number(row.get("PoisonDuration"))
+    held = sum(h for _, _, h in others)
+    other_dps = sum(o * h for _, o, h in others)
+    d = d_cl
+    if d <= 0:
+        from builder.search import conditions as conditions_mod
+        d = conditions_mod.AILMENT_DURATION["Poison"]
+    nec, kept = cl_necrotic(held, rate, d, d, limit)
+    if own_pdps > 0 and capped > 0:
+        one, one_how = own_pdps / capped, f"PoB's one Poison of Cobra Lash {own_pdps / capped:,.1f} DPS"
+        necrotic = nec * one
+    else:
+        hit = number(row.get("PhysicalHitAverage")) + number(row.get("ChaosHitAverage"))
+        necrotic, one_how = models.necrotic_poison_dps(nec / d, hit, chaos_resist)  # (nec / d inflicted a second)
+        one = 0.0
+    loss = other_dps * (1 - kept)
+    added = max(necrotic - loss, 0.0)
+    mods = [models.raw_mod("CannotPoison", "FLAG", 1, main.name, tag=CL_TAG)] if own_pdps > 0 else []
+    names = ", ".join(n for n, _, _ in others) or "none"
+    how = (f"1.0: Cobra Lash 'Cannot otherwise inflict Poison' (PoB's {own_pdps:,.1f} Poison DPS of its own taken out); "
+           f"its hits ({rate:.2f} a second at the main's {s:.0%} share) turn the regular Poisons on the boss into as many "
+           f"Necrotic Poisons from its own damage: the other groups' Poisons ({names}) {held:.2f} held, {other_dps:,.1f} "
+           f"DPS -> {nec:.2f} Necrotic Poisons ({one_how}) = {necrotic:,.1f} DPS, less the regular Poisons' lost life "
+           f"{loss:,.1f} (they live ~{min(1 / (2 * rate), d) if rate > 0 else d:.2f} s of {d:.1f}): +{added:,.1f} DPS")
+    return mods, added, [{
+        "label": f"{COBRA_LASH}: Necrotic Poison from other skills' Poisons only*", "value": f"+{added:,.1f} DPS"
+        + (f", its own Poison -{own_pdps:,.1f}" if own_pdps > 0 else ""), "confidence": "MEDIUM-LOW", "entry": CL_ENTRY,
+        "basis": how + ". The others' Poison duration read as Cobra Lash's own (MEDIUM-LOW); Cobra Lash beside a "
+        "Poison main not counted",
+        "play": ("Poison the boss with another skill, then Lash it: each Lash turns those Poisons into Necrotic ones from "
+                 "Cobra Lash's damage. Without another Poison source Cobra Lash inflicts no Poison.")}]

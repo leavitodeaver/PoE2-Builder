@@ -13997,6 +13997,15 @@ class Assumptions:
                                                                               gemr12_vb_sets, gemr13_vb_others)
             hand_mods += gemr12_vb_mods + ([models.added_input("VipersBiteSerpent", gemr12_vb)] if gemr12_vb > 0 else [])
             hand_notes += gemr12_vb_notes
+        if main is not None and group and main.name == gemr5_sm.COBRA_LASH and rules10.on():  # (R10 GEMR13: Cobra Lash)
+            gemr13_cl_row = next(iter(build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                                                 without=models.clean_rows(gemr5_sm.CL_ENTRY, gemr5_sm.CL_TAG))["sets"]),
+                                 {})
+            gemr13_cl_mods, gemr13_cl, gemr13_cl_notes = gemr5_sm.cobra_lash(
+                build, main, stats, gemr13_cl_row, gemr5_sm.other_poison_rows(build, main),
+                number(build.call("getConfig")["input"].get("enemyChaosResist")))
+            hand_mods += gemr13_cl_mods + ([models.added_input("CobraLashNecrotic", gemr13_cl)] if gemr13_cl > 0 else [])
+            hand_notes += gemr13_cl_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
