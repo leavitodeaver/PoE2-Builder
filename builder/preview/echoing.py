@@ -16,6 +16,17 @@ The model (no flat rates; each number from the build):
 Gaps, labelled: the Frenzy Charges the cast removes from their own buff aren't taken away in the charge model (an
 OVERCOUNT for a build that keeps Frenzy Charges for their bonus and also casts this; FOR MECHCB1); afterimages "in
 additional locations" taken to reach the boss (LOW).
+
+(GEMR22, MECHR18's unread skill_echoing_strikes_duplicant_damage_+%_final / _spawn_x_duplicants_per_frenzy_charge_consumed;
+the 1.0 game files replace poe2db's preview numbers) EchoingStrikesPlayer (the 1.0 overlay act_str.lua, game 27434897):
+skill_echoing_strikes_spawn_x_duplicants 1 ("Creates {1} afterimage"), _per_frenzy_charge_consumed 1 ("plus {0} additional
+afterimage per Frenzy Charge Consumed"), skill_echoing_strikes_duplicant_damage_+%_final 0 (its text "{0}% less / more
+damage with Afterimages"; 0 at every level, +0.5 a point of its alternate quality), active_skill_requires_X_frenzy_charges
+1 ("Requires at least one Frenzy Charge to use"). So: afterimages a use = 1 + the charges consumed, each at the Strike's
+full hit (x(1 + the stat / 100), read from the gem's level stats); uses a second at most the Frenzy Charges reaching it
+(one is needed a use: with none, 0, no flat rate). Before, 2 + charges at 50% less: an OVERCOUNT with no Frenzy Charge
+(it can't be used), an UNDERCOUNT with them (x(1 + F) vs (2 + F) / 2). Echoing Strikes IS a Frenzy consumer of the charge
+model (its SkillConsumesFrenzyChargesOnUse type, conditions' type loop), so charges_reaching reads its share.
 """
 
 from __future__ import annotations
@@ -25,8 +36,13 @@ from typing import Any
 from builder.preview import ASTERISK
 
 ECHOING = "Echoing Strikes"
-BASE_AFTERIMAGES = 2.0
-AFTERIMAGE_LESS = 0.5  # "50% less damage with Afterimages"
+BASE_AFTERIMAGES = 1.0  # (GEMR22) skill_echoing_strikes_spawn_x_duplicants, when the level stats aren't read
+PER_CHARGE_AFTERIMAGES = 1.0  # skill_echoing_strikes_spawn_x_duplicants_per_frenzy_charge_consumed
+AFTERIMAGE_LESS = 0.0  # 1.0: skill_echoing_strikes_duplicant_damage_+%_final 0 (poe2db's preview read 50% less)
+REQUIRED_FRENZY = 1.0  # active_skill_requires_X_frenzy_charges
+STAT_BASE = "skill_echoing_strikes_spawn_x_duplicants"
+STAT_PER = "skill_echoing_strikes_spawn_x_duplicants_per_frenzy_charge_consumed"
+STAT_DAMAGE = "skill_echoing_strikes_duplicant_damage_+%_final"
 FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "FrenzyChargesMax"]
 
 
@@ -35,13 +51,19 @@ def is_strike(build: Any, name: str) -> bool:
     return "strike" in (gem.get("tags") or [])
 
 
-def afterimages(frenzy: float) -> float:
-    return BASE_AFTERIMAGES + max(0.0, frenzy)
+def afterimages(frenzy: float, base: float = BASE_AFTERIMAGES, per: float = PER_CHARGE_AFTERIMAGES) -> float:
+    return base + per * max(0.0, frenzy)
 
 
-def echo_dps(uses: float, hit: float, frenzy: float) -> float:
-    """Added DPS: Echoing Strikes uses a second x afterimages a use x the Strike's hit at 50% less."""
-    return max(0.0, uses) * afterimages(frenzy) * (1 - AFTERIMAGE_LESS) * max(0.0, hit)
+def echo_dps(uses: float, hit: float, frenzy: float, base: float = BASE_AFTERIMAGES,
+             per: float = PER_CHARGE_AFTERIMAGES, more: float = -100 * AFTERIMAGE_LESS) -> float:
+    """Added DPS: Echoing Strikes uses a second x afterimages a use x the Strike's hit x (1 + more / 100)."""
+    return max(0.0, uses) * afterimages(frenzy, base, per) * max(0.0, 1 + more / 100) * max(0.0, hit)
+
+
+def echo_uses(cooldown_uses: float, main_uses: float, flow: float) -> float:
+    """(GEMR22) uses a second: its own rate, at most the Strike's uses and the Frenzy Charges reaching it (one a use)."""
+    return max(0.0, min(cooldown_uses, main_uses, flow / REQUIRED_FRENZY))
 
 
 def echo_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -61,22 +83,30 @@ def echo_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
     rate = next((r for r in rates if r.get("name") == ECHOING), rates[0] if rates else {})
     used, how, _low = conditions.skill_use_rate(rate, models.press_choices(build))
     main_uses = models.number(models.at_main_share(stats).get("Speed"))
-    used = min(used, main_uses)
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
     flow, flow_how = conditions.charges_reaching(build, "Frenzy", ECHOING)
     most = models.number(stats.get("FrenzyChargesMax"))
+    level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[ECHOING])["skills"]
+                  if r.get("name") == ECHOING and r.get("levelStats")), {})  # (GEMR22: the 1.0 game numbers)
+    base = models.number(level.get(STAT_BASE)) if STAT_BASE in level else BASE_AFTERIMAGES
+    per = models.number(level.get(STAT_PER)) if STAT_PER in level else PER_CHARGE_AFTERIMAGES
+    more = models.number(level.get(STAT_DAMAGE)) if STAT_DAMAGE in level else -100 * AFTERIMAGE_LESS
+    cooldown_uses = used
+    used = echo_uses(used, main_uses, flow)
     frenzy = min(most, flow / used) if used > 0 else 0.0
-    dps = echo_dps(used, hit, frenzy)
-    upper = echo_dps(used, hit, most)
+    dps = echo_dps(used, hit, frenzy, base, per, more)
+    upper = echo_dps(min(cooldown_uses, main_uses), hit, most, base, per, more)
     note = {"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
-            "basis": (f"{used:.3f} uses a second ({how}; at most {main.name}'s own uses), each Empowering the next "
-                      f"{main.name} with {afterimages(frenzy):g} afterimages (2 + {frenzy:.1f} Frenzy Charges consumed: "
-                      f"{flow_how}), each the Strike's hit {hit:,.0f} at 50% less (poe2db 1.0, 8 Dec 2026, provisional; "
-                      f"the afterimages taken to reach the boss and carry the Strike's modifiers, LOW). Row: the build's "
-                      f"maximum {most:g} Frenzy Charges consumed each use, {upper:,.0f} DPS. Gap: the charges it "
-                      f"consumes still count for their own buff (an OVERCOUNT where the build keeps Frenzy Charges for "
-                      f"their bonus){ASTERISK}"),
-            "play": f"Cast Echoing Strikes on cooldown, then use {main.name} within 10 s{ASTERISK}"}
+            "basis": (f"{used:.3f} uses a second ({how}; at most {main.name}'s own uses and the {flow:.3f} Frenzy "
+                      f"Charges a second reaching it, one needed a use: {flow_how}), each Empowering the next "
+                      f"{main.name} with {afterimages(frenzy, base, per):g} afterimages ({base:g} + {per:g} x "
+                      f"{frenzy:.1f} Frenzy Charges consumed), each the Strike's hit {hit:,.0f} x{1 + more / 100:g} "
+                      f"(the 1.0 game files, GEMR22; the afterimages taken to reach the boss and carry the Strike's "
+                      f"modifiers, LOW). Row: the build's maximum {most:g} Frenzy Charges consumed each use, at its "
+                      f"cooldown, {upper:,.0f} DPS. Gap: the charges it consumes still count for their own buff (an "
+                      f"OVERCOUNT where the build keeps Frenzy Charges for their bonus){ASTERISK}"),
+            "play": (f"Cast Echoing Strikes with Frenzy Charges up (it needs one; each adds an afterimage), then use "
+                     f"{main.name} within 10 s{ASTERISK}")}
     mods = [models.added_input("PreviewEchoingStrikes", dps)] if dps > 0 else []
     return mods, [note], dps
