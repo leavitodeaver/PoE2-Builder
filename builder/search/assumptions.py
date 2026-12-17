@@ -6083,13 +6083,13 @@ def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | 
     # (MECHR4, the manager 16 Dec 10:51: the dual-sword Parry and Greentusk's Engage are Parry sources here too, read
     # from the Parried seconds Conditions set a round behind, as every other parry_plan caller passes them)
     parried_s = (getattr(build, "parried_seconds", None) or ({}, ""))[0] or {}
-    if not models.parry_sourced(found, {"_parried_seconds": parried_s}):
+    if not models.parry_sourced(found, {"_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build)}):
         return None
     try:
         texts = [e["text"] for e in build.call("sourceLines")["lines"]]
         stats = {**build.call("stats", fields=["Speed", "HitChance", "Ward", "enemySkillTime"]),
                  "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT, "_texts": texts,
-                 "_parried_seconds": parried_s}
+                 "_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build)}
         stun = (recovery.parry_stun_of(build) if any(s.name == "Parry" for s in found)
                 or mechr1.SWORD_PARRY_KEY in parried_s else (0.0, ""))
         refute = recovery.refutation_stun_of(build) if any(s.name == "Refutation" for s in found) else (0.0, "")
@@ -11295,7 +11295,7 @@ class Assumptions:
                        else (0.0, ""))  # (MECH-C: Heavy Stun from Refutation's blocks, MECHC30)
         parried_s = (getattr(build, "parried_seconds", None) or ({}, ""))[0]  # (R10 MECHAB1, 1.0.0 line 1713)
         parried_payoff = 0.0  # (MECH87: a PARRIED_SETS main skill's own extra part, weighed by the plan)
-        parry_src = models.parry_sourced(found, {"_parried_seconds": parried_s})  # (MECHR4: or Greentusk's Engage)
+        parry_src = models.parry_sourced(found, {"_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build)})  # (MECHR4: or Greentusk's Engage)
         if main is not None and group and main.name in models.PARRIED_SETS and parry_src:
             parried_payoff = models.parried_payoff(main.name, build.call(
                 "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"])
@@ -11305,13 +11305,13 @@ class Assumptions:
         parry_keep = (models.parried_keep(build, name) if parry_eats and parry_src
                       else 0.0)  # (MECH89: Fangs of Frost's chance not to consume Parried)
         parry_mods, parry_notes = models.parry_model(found, {**stats, "_texts": texts, "_main_types": main_types,
-                                                             "_parried_seconds": parried_s,
+                                                             "_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build),
                                                              "_distance": parry_metres}, main, parry_eats,
                                                      parry_stun, refute_stun, parried_payoff, parry_keep)
         hand_mods, hand_notes = hand_mods + parry_mods, hand_notes + parry_notes
-        if main is not None and models.parries_made(found, {"_parried_seconds": parried_s}):  # (COV78; MECHR4 swords)
+        if main is not None and models.parries_made(found, {"_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build)}):  # (COV78; MECHR4 swords)
             sweep, sweep_notes = parry_retaliation(build, found, main, {**stats, "_texts": texts,
-                                                                        "_parried_seconds": parried_s}, parry_eats,
+                                                                        "_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build)}, parry_eats,
                                                    parry_stun, refute_stun, parried_payoff, parry_keep)
             hand_mods += [models.added_input("ParryRetaliation", sweep)] if sweep > 0 else []
             hand_notes += sweep_notes
@@ -13362,7 +13362,7 @@ class Assumptions:
         if main is not None and group and main.name in models.PARRIED_SETS:  # (GEM19: a part only on a Parried boss)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.PARRIED_SETS[main.name][3]))["sets"]
-            plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s}, main.attack, True,
+            plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build)}, main.attack, True,
                                      parry_stun, refute_stun, models.parried_payoff(main.name, sets),
                                      models.parried_keep(build, main.name))  # (as parry_model's)
             pa_share, pa_how = plan.box, plan.how or "no Parry or Refutation in the build"
@@ -13385,12 +13385,63 @@ class Assumptions:
             # hit a Parried, or 1 / (1 - keep)); no Parry / Refutation (or the plan doesn't parry): 0. Before, the charge
             # reader scored its gain 0 (conditions' EVENT_GAIN: "a consume ... not modelled"). The plan doesn't weigh
             # the Frenzy Charges in whether parrying pays (payoff 0: an UNDERCOUNT where they'd tip it, said)
-            riposte_plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s},
+            riposte_plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build)},
                                              main.attack, True, parry_stun,
                                              refute_stun, 0.0, models.parried_keep(build, main.name))
             consume_gains.update(conditions_mod.consume_gain(
                 build, FRENZIED_RIPOSTE, riposte_plan.box,
                 "of its hits Consume the Parried Debuff (Frenzied Riposte; the parry plan of the build's Parry / Refutation)"))
+        if main is not None and group and models.parry_sourced(found, {"_parried_seconds": parried_s}):
+            # (MECHR26, GEMR25's Eviscerate design step 2: mechr1.side_parried_consumes' note) a SIDE Engage / Disengage /
+            # Frenzied Riposte-supported Attack's Frenzy Charge on a consumed Parried, from the parry plan's parries
+            spc_choices = models.press_choices(build)
+            spc_copies = mechr1.name_copy_groups(build.groups())
+            spc_where: list[tuple[int, str, str]] = []  # (group, skill, the consumer whose description keys the gain)
+            for spc_g in build.groups():
+                if (spc_g.get("enabled") is False or spc_g["index"] == group["index"]
+                        or spc_g["index"] in spc_copies):
+                    continue
+                spc_gems = [x for x in spc_g.get("gems") or [] if x.get("enabled", True)]
+                spc_riposte = any(x["name"] == FRENZIED_RIPOSTE for x in spc_gems)
+                for x in spc_gems:
+                    if x.get("support"):
+                        continue
+                    if x["name"] in mechr1.PARRIED_CHARGE_SKILLS:
+                        spc_where.append((spc_g["index"], x["name"], x["name"]))
+                    elif spc_riposte and x["name"] not in models.PARRY_CONSUMERS:
+                        spc_where.append((spc_g["index"], x["name"], FRENZIED_RIPOSTE))
+            if spc_where:
+                spc_rows = {(r["index"], r.get("name")): r for r in build.call(
+                    "useRates", indices=sorted({w[0] for w in spc_where}))["rates"]}
+                spc_eats = main.name in models.PARRY_CONSUMERS or riposte_on
+                spc_keep = models.parried_keep(build, main.name) if spc_eats else 0.0
+                spc_plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s,
+                                                     models.PARRY_PLAY: models.parry_play_on(build)},
+                                             main.attack, spc_eats, parry_stun, refute_stun, 0.0, spc_keep)
+                spc_eaten = (number(stats.get("Speed")) * models.hit_fraction(stats) * spc_plan.box * (1 - spc_keep)
+                             if spc_eats else 0.0)
+                spc_side = []
+                for spc_i, spc_name, spc_key in spc_where:
+                    spc_row = spc_rows.get((spc_i, spc_name)) or next(
+                        (r for (i, n), r in spc_rows.items() if i == spc_i and str(n).startswith(spc_name)), None)
+                    spc_hits = 0.0
+                    if spc_row is not None:
+                        spc_hits = (conditions_mod.skill_use_rate(spc_row, spc_choices)[0]
+                                    * models.hit_fraction({"HitChance": spc_row.get("hitChanceUse")}))
+                    spc_text = ((getattr(build, "ctx", None) and build.ctx.all_gems.get(spc_key)) or {}).get("description") or ""
+                    spc_side.append((f"{spc_name} (group {spc_i}{', Frenzied Riposte' if spc_key == FRENZIED_RIPOSTE else ''})",
+                                     spc_text, spc_hits))
+                spc_gains, spc_rows_how = mechr1.side_parried_consumes(spc_plan.parries, spc_eaten, spc_side)
+                for spc_text, spc_gain in spc_gains.items():
+                    spc_prev = consume_gains.get(spc_text)
+                    consume_gains[spc_text] = ((spc_prev[0] + spc_gain[0], f"{spc_prev[1]}; {spc_gain[1]}") if spc_prev else spc_gain)
+                hand_notes = hand_notes + [{
+                    "label": "Parried consumed beside the main skill (Frenzy Charges)*",
+                    "value": ", ".join(spc_rows_how),
+                    "basis": (f"the parry plan's {spc_plan.parries:.3f} parries/s ({spc_plan.how or 'no parries'}); the main "
+                              f"skill eats {spc_eaten:.3f}/s first; each side consumer at most its own hits a second "
+                              "(its use rate x hit chance); one consumer a Parried (mechr1.side_parried_consumes)"),
+                    "confidence": "MEDIUM-LOW"}]
         if main is not None and group and main.name == models.GAS_ARROW:  # (GEM20: clouds explode on Ignite / Detonation)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             cloud = self.set_limit_and_duration(group, sets, models.LIMIT_SET[models.GAS_ARROW], models.GAS_CLOUD_LIMIT,

@@ -3087,3 +3087,43 @@ def name_copy_groups(groups: list[dict]) -> set[int]:
                 out.add(g["index"])
                 break
     return out
+
+
+# (MECHR26, GEMR25's 3-step Eviscerate design, step 2; an UNDERCOUNT before: a SIDE consumer's charge read 0, conditions'
+# EVENT_GAIN "a consume by a skill that isn't the main one") the side skills that Consume Parried to grant a Frenzy Charge:
+# Engage ("Hitting an enemy that has been Parried Consumes the Debuff to cause an explosion around them and grant you a
+# Frenzy Charge"), Disengage ("Consumes the Parried Debuff on Hitting enemies to release a shockwave and grant you a Frenzy
+# Charge") and the Frenzied Riposte support on a side Attack ("Consume the Parried Debuff on Hit to grant you a Frenzy
+# Charge") (checked: every 1.0 skill / support description holding "Parried" in the overlay game-27464856 Skills, the
+# other consumers, Fangs of Frost, Bloodied Blade, Gladiator's Prowess, grant no charge; every 1.0 Stats id (game
+# 27464856) holding parr / parry with charge, frenzy or consum: consume_parry_debuff_on_hit_to_gain_X_frenzy_charges is
+# the one granting a charge; the 1.0 tree's Parried lines (pob-tree-1_0 3a82c1dcabdd) grant none; poe2db not consulted:
+# UNVERIFIED there). ONE consumer a Parried (each consume removes the debuff): the main skill's own consumes
+# first (a consuming main eats the Parried at its hits x the plan's box x (1 - its keep chance)), then the side consumers
+# in group order, each at most its own hits a second (its use rate, the search's press, x its hit chance), from the
+# plan's successful Parries a second. A main that doesn't consume keeps its whole Parried window: the side hit is read
+# as spent at the window's end (MEDIUM-LOW, a play the player times). Refutation's and Greentusk's Parried applications
+# aren't read here (the plan gives parries for Parry only): an UNDERCOUNT kept, said.
+PARRIED_CHARGE_SKILLS = ("Engage", "Disengage")
+
+
+
+def side_parried_consumes(parries: float, main_eaten: float, side: list[tuple[str, str, float]]
+                          ) -> tuple[dict[str, tuple[float, str]], list[str]]:
+    """({consumer description: (consumes a second, how)}, rows) for the side Parried consumers `side` ([(label, its
+    description, its hits a second)], in order) from `parries` successful Parries a second, `main_eaten` of them a second
+    eaten by the main skill first."""
+    left = max(float(parries or 0.0) - max(float(main_eaten or 0.0), 0.0), 0.0)
+    out: dict[str, tuple[float, str]] = {}
+    rows: list[str] = []
+    for label, text, hits in side:
+        took = min(max(float(hits or 0.0), 0.0), left)
+        left -= took
+        rows.append(f"{label} {took:.3f}/s")
+        if not text or took <= 0:
+            continue
+        prev = out.get(text, (0.0, ""))[0]
+        out[text] = (prev + took, (f"{took:.3f} Parried a second consumed by {label} (its {float(hits or 0.0):.2f} hits/s; "
+                                   f"the plan's {float(parries or 0.0):.3f} parries/s, {max(float(main_eaten or 0.0), 0.0):.3f} "
+                                   "eaten by the main skill first; one consumer a Parried, MECHR26, MEDIUM-LOW)"))
+    return out, rows

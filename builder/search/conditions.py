@@ -19371,6 +19371,7 @@ class Conditions:
                     self.build.parried_seconds = ({**self.build.parried_seconds[0], **extra[0]},
                                                   "; ".join(h for h in (self.build.parried_seconds[1], extra[1]) if h))
             stats["_parried_seconds"] = self.build.parried_seconds[0]
+            stats[models.PARRY_PLAY] = models.parry_play_on(self.build)  # (MECHR26: the search's "parry anyway" play)
             stats["_parry_plan"] = self.parry_plan = models.parry_plan(
                 found, stats, "Attack" in main_types, eats, stun, refute, payoff,
                 models.parried_keep(self.build, self.main_skill) if eats else 0.0)  # (MECH89: parried_keep)

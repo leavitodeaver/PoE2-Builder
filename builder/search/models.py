@@ -32919,6 +32919,19 @@ REFUTATION_BUFF = 4.0  # base_skill_effect_duration; duration modifiers aren't r
 # called fair (11 Nov 2026, ~17:45): MEDIUM.
 PARRY_EVERY = 5.0
 PLAYER_HEAVY_STUN_SECONDS = 3.0  # (MECHC30: recovery.PLAYER_HEAVY_STUN_SECONDS, its sources there)
+# (MECHR26, GEMR25's 3-step Eviscerate design, step 1; an UNDERCOUNT before, circular) parry_plan parries only when the
+# MAIN skill's Attack gain pays for the time, so a build whose parries feed something else (a SIDE Engage / Disengage /
+# Frenzied Riposte consuming Parried for a Frenzy Charge that the main skill spends) never parried: no Parried, so no
+# charge, so no gain. PARRY_PLAY is a play choice the search makes (Search.parry_play_round: with and without, each
+# scored for real, the better kept), a key in the press choices with no button of its own (as BYPASS_CUT): set, the plan
+# parries with its best option even when the main skill's own gain doesn't pay, its time (the retaliation) and Heavy
+# Stuns charged as always. Every parry_plan caller passes it in its stats (parry_play_on).
+PARRY_PLAY = "_parry_play"
+
+
+def parry_play_on(build) -> bool:
+    """Whether the search chose to parry anyway (PARRY_PLAY in the press choices)."""
+    return number(press_choices(build).get(PARRY_PLAY)) > 0
 
 
 @dataclass(frozen=True)
@@ -33048,6 +33061,12 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
         return ParryPlan(0.0, 0.0, "Engage (Greentusk in the off hand): the main skill has no hits read, not used")
     gain, best = max(options, key=lambda o: o[0])
     if gain <= 1.0:
+        live = [o for o in options if o[1].box > 0 or o[1].parries > 0]
+        if stats.get(PARRY_PLAY) and live:  # (MECHR26: the search's "parry anyway" play, PARRY_PLAY's note)
+            gain, best = max(live, key=lambda o: o[0])
+            return ParryPlan(best.box, best.lost, best.how + eaten + f" (PARRY ANYWAY, the search's play choice: x{gain:.2f} "
+                             "the main skill's Attack damage alone, so it parries for what its Parried feeds beside it, "
+                             "a side consumer's charges; the time and stuns charged as above)", best.parries, best.guarded)
         return ParryPlan(0.0, 0.0, "; ".join(p.how for _, p in options) + f": x{gain:.2f} at best, not worth the time: not used")
     return ParryPlan(best.box, best.lost, best.how + eaten + f" (x{gain:.2f} the main skill's Attack damage, 50% more taken"
                      + (" and its own extra part" if payoff > 0 else "") + ")", best.parries, best.guarded)
