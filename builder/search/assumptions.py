@@ -14438,6 +14438,12 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + skill_mods, hand_notes + skill_notes
             for note in skill_notes:  # (MECHR15: a hidden helper's own Full DPS entry, counted by the note instead)
                 build.objective.entry_scales.update(note.get("full_dps") or {})
+            if any(s.get("name") == mechr1.EFFUSION for g in build.call("groups")["groups"]
+                   for s in g.get("skills") or []):  # (MECHR15: Molten Effusion only at an Ignited boss)
+                eff_up, eff_how = models.ailment_up_of(build)
+                eff_note = mechr1.effusion_note(eff_up.get("Ignite", 0.0), eff_how)
+                build.objective.entry_scales.update(eff_note["full_dps"])
+                hand_notes = hand_notes + [eff_note]
             preview_added += skill_added
         if agony_rate > 0:  # (a press: the button cap counts it, as Bastion of Light's taps: models.ITEM_PRESSES)
             presses = getattr(build, models.ITEM_PRESSES, None)

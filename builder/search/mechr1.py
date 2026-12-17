@@ -2211,3 +2211,24 @@ def buried_boost(lines) -> tuple[float, str]:
 def buried_boost_radius(lines) -> float:
     """The factor on a Buried Blade's eruption RADIUS: sqrt(1.25) with the line (25% increased area), else 1."""
     return math.sqrt(1 + BURIED_BOOST_AREA / 100) if buried_boosted(lines) else 1.0
+
+
+# --- Burning Effigy's Molten Effusion needs an Ignited boss (MECHR15, the manager 17 Dec 02:56 item 1; an OVERCOUNT) ---
+# 1.0 (act_int FlameEffigyProjectilePlayer "Molten Effusion", hidden, granted by Burning Effigy only): "Fires one
+# Projectile at each nearby Ignited enemy"; Burning Effigy: "Raise a Totem that bombards Ignited enemies with Molten
+# Effusion". PoB scores it at its own rate whatever the boss's Ignite: real PoB POE2T31233, a bare Burning Effigy
+# skeleton with no Ignite source: Full DPS 56.5, all Molten Effusion. Its entry is held to the boss's Ignited share
+# (models.ailment_up_of: the build's own Ignites after the consume cut, a round behind; 0 with none), through
+# objective.entry_scales (Full DPS) and main_entry_scale (when it is the calculated skill).
+EFFUSION = "Molten Effusion"
+EFFUSION_ENTRY = "model-mechr15-molten-effusion-ignited"
+
+
+def effusion_note(ignited: float, how: str) -> dict:
+    """The note (with its full_dps scale) for Molten Effusion at the boss's Ignited share `ignited`."""
+    s = min(1.0, max(float(ignited or 0.0), 0.0))
+    return {"label": f"{EFFUSION}: fires only at an Ignited boss*", "value": f"x{s:.3f}", "confidence": "MEDIUM",
+            "entry": EFFUSION_ENTRY, "full_dps": {EFFUSION: s},
+            "basis": (f"Burning Effigy bombards only Ignited enemies (1.0 text); the boss is Ignited {s:.0%} of the fight "
+                      f"({how or 'no Ignite source in the build'}): PoB's {EFFUSION} entry x{s:.3f}"),
+            "play": "Ignite the boss with another skill: the Effigy fires only at an Ignited target"}

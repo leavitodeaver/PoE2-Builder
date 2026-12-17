@@ -27,3 +27,9 @@ def test_vs_frozen_needs_a_freeze():
     assert notes[0]["set_never"] == ["Vs Frozen"]
     _, notes = mechr1.vs_frozen_model("Fragmentation Rounds", "Projectile", sets, 0.5, 2.0)
     assert "set_never" not in notes[0]
+
+
+def test_molten_effusion_needs_an_ignited_boss():
+    assert mechr1.effusion_note(0.0, "")["full_dps"] == {"Molten Effusion": 0.0}
+    assert mechr1.effusion_note(0.4, "x")["full_dps"] == {"Molten Effusion": 0.4}
+    assert mechr1.effusion_note(1.7, "x")["full_dps"] == {"Molten Effusion": 1.0}
