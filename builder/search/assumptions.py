@@ -6101,7 +6101,8 @@ def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | 
     try:
         texts = [e["text"] for e in build.call("sourceLines")["lines"]]
         stats = {**build.call("stats", fields=["Speed", "HitChance", "Ward", "enemySkillTime"]),
-                 "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT, "_texts": texts}
+                 "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT, "_texts": texts,
+                 models.BARRIER_PARRY_KEY: models.barrier_parry(build)}  # (PARSE16)
         stun = recovery.parry_stun_of(build) if any(s.name == "Parry" for s in found) else (0.0, "")
         refute = recovery.refutation_stun_of(build) if any(s.name == "Refutation" for s in found) else (0.0, "")
     except Exception as error:  # (a stand-in build in a unit test: the old ungated reading)
@@ -8954,6 +8955,7 @@ class Assumptions:
         from builder.search import bosses  # (MECH-D: the request's boss, its add kills / Culls per second, for the models)
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         stats = {**stats, **packs_mod.kill_stats(self.build, boss, fresh=True)}  # (R10 MAP1: read fresh each resolve)
+        stats[models.BARRIER_PARRY_KEY] = models.barrier_parry(build)  # (PARSE16: the search's parry-for-Barriers play)
         build.on_kill_twice = on_kill_twice(build, main)  # (MECHB110: Tear / Killjoy, models.ON_KILL_TWICE_STAT)
         stats[models.ON_KILL_TWICE_STAT] = build.on_kill_twice
         build.minion_lives = minion_lives(build, found, rows)  # (MECHB12, A25-2: Minion Pact's Kills read the minions'
@@ -10291,7 +10293,8 @@ class Assumptions:
             mb_landed = mb_hits.landing_hits({**stats, **mb_seen})
             mb_mods, mb_notes = models.magic_barrier_model(
                 mb_texts, mb_parries, mb_landed, number(mb_seen.get("DeflectChance")),
-                number(mb_seen.get("DeflectionRating")), number(mb_seen.get("DeflectEffect")), mb_row, mb_ref)
+                number(mb_seen.get("DeflectionRating")), number(mb_seen.get("DeflectEffect")), mb_row, mb_ref,
+                trials=getattr(build.objective, models.BARRIER_TRIALS, None))
             hand_mods, hand_notes = hand_mods + mb_mods, hand_notes + mb_notes
         if any(g.get("name") in SIPHONING for grp in build.groups() for g in grp.get("gems") or []):
             # (MECH-C, MECHC28: Mark of Siphoning's leech at the boss's Marked share)
@@ -14669,6 +14672,28 @@ class Assumptions:
                 models.number(zi_config.get("enemyArmour") if zi_rows else bosses.defence_vars(zi_boss)["enemyArmour"]),
                 models.number(zi_config.get("enemyPhysicalReduction")), forbidden, kills=zi_rows)
             mods, notes = mods + zi_mods, notes + zi_notes
+        if any(models.RIVERS_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE16: Rivers of Blood)
+            rb_rows = packs_mod.map_kill_rows(build)
+            rb_uses: dict[str, tuple[float, str]] = {}
+            if rb_rows:
+                from builder.search import objective as rb_obj
+
+                if main is not None and main.name in models.BLOOD_GROUND_SKILLS:
+                    rb_seen = build.call("stats", fields=["Speed", rb_obj.USE_SHARE])
+                    rb_uses[main.name] = (models.number(rb_seen.get("Speed")) * rb_obj.use_share(rb_seen),
+                                          "the main skill's uses")
+                main_index = getattr(main, "group", None) if main is not None else None
+                for rb_row, rb_rate, rb_why in self._side_rows(main_index if main_index is not None else -1,
+                                                               lambda g: True):
+                    rb_name = str(rb_row.get("name") or "")
+                    if rb_name in models.BLOOD_GROUND_SKILLS and rb_name not in rb_uses:
+                        rb_uses[rb_name] = (rb_rate, rb_why)
+            rb_config = build.call("getConfig")["input"]
+            rb_mods, rb_notes = models.rivers_explode_model(
+                [e["text"] for e in source_lines], models.number(rb_config.get("enemyArmour")),
+                models.number(rb_config.get("enemyPhysicalReduction")), rb_rows,
+                models.blood_ground_share(rb_uses), forbidden)
+            mods, notes = mods + rb_mods, notes + rb_notes
         eb_kept = [x for x in getattr(build, "extra_income", None) or ()
                    if (x.get("owner") if isinstance(x, dict) else None) != models.ES_BLOCK_OVER_OWNER]
         eb_added: list[dict] = []

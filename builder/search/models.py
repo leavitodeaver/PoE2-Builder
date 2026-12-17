@@ -33158,7 +33158,8 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
         return ParryPlan(0.0, 0.0, f"{', '.join(names)}: Parried enemies take more Spell Damage instead of more Attack "
                                    "Damage (Nocturne), so " + ("an Attack main skill gains nothing from it: not used" if attack
                                    else "a Spell main skill would gain, but that isn't modelled (an UNDERCOUNT): not used"))
-    if not attack:
+    force = bool(stats.get(BARRIER_PARRY_KEY)) and "Parry" in names  # (PARSE16: the parry-for-Barriers play)
+    if not attack and not force:
         return ParryPlan(0.0, 0.0, f"{', '.join(names)}: Parried raises only Attack damage taken, and the main skill isn't an "
                                    "Attack: not used")
     every = bosses.benefit_skill_time(stats)  # (a "when hit" benefit: one hit per boss skill use, MECHD4 / MECHC11)
@@ -33185,6 +33186,8 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
         attacking = max(PARRY_EVERY - PARRY_ACTION - stun_lost, 1e-9)
         share = min(1.0, (1 - stunned) * (lasting - PARRY_ACTION / 2) / attacking)
         box = min(share, (1 - stunned) * per / (hps * attacking)) if consumes and hps > 0 else share
+        if not attack:  # (PARSE16: parried for Magic Barriers only: the Parried box can't raise a Spell's damage)
+            box = 0.0
         options.append(((1 + more * box) * (1 - lost), ParryPlan(
             box, lost, parries=(1 - stunned) / PARRY_EVERY, how=f"Parry the boss's telegraphed hits (one every {PARRY_EVERY:g} s, assumed; the user called it fair, MEDIUM) and attack the rest "
                        f"of the time: each parry costs its {PARRY_ACTION:g} s retaliation ({lost:.0%} of the main skill's "
@@ -33226,6 +33229,12 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
                              f", so the boss is Parried {up:.0%} of the fight and the stun's {PLAYER_HEAVY_STUN_SECONDS:g} s "
                              "are lost too") if refute[1] else ""))))
     gain, best = max(options, key=lambda o: o[0])
+    if force and gain <= 1.0:  # (PARSE16: the search chose to parry the telegraphed hits for Magic Barriers)
+        best = next(p for _, p in options if p.parries > 0) if any(p.parries > 0 for _, p in options) else best
+        if best.parries > 0:
+            return ParryPlan(best.box, best.lost, "for Magic Barriers (the search's play choice): " + best.how + eaten
+                             + f" (x{gain:.2f} the main skill's damage: the time is paid for the Barriers)", best.parries,
+                             best.guarded)
     if gain <= 1.0:
         return ParryPlan(0.0, 0.0, "; ".join(p.how for _, p in options) + f": x{gain:.2f} at best, not worth the time: not used")
     return ParryPlan(best.box, best.lost, best.how + eaten + f" (x{gain:.2f} the main skill's Attack damage, 50% more taken"
@@ -60862,6 +60871,77 @@ def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
     return ([added_input("ZealousExplode", total)] if total > 0 else []), [note]
 
 
+# (PARSE16 round 2; the manager 17 Dec 08:14 (2)) Rivers of Blood (the Duelist tree's notable, 1.0 PREVIEW, statmap
+# node:duelist47; stat enemies_you_kill_affected_by_blood_ground_explode_for_..., ModScalability 9366): "Enemies you kill
+# on Blood Ground have a 10% chance to explode, dealing a tenth of their maximum Life as Physical Damage". No reader
+# before (checked: git grep "kill on Blood Ground" / "Blood Ground" in builder/, engine/, ledger/ on parse-3: only the
+# tree tables; PoB 1.0's ModCache has no parse). MAPPING: the packs' kills beside a living pack member
+# (packs.map_kill_rows), each with the chance x the share of kills on your Blood Ground, its blast a tenth of an average
+# map monster's Life on that neighbour (as Zealous Inquisition's map row). The share is the build's own ground under the
+# pack: each Blood Ground source's uses a second x its duration, capped at 1 (the ground dropped where you fight, so on
+# the pack while it lasts: LOW-MEDIUM, the upper side, as near_kills' spacing). Sources read (BLOOD_GROUND_SKILLS, the
+# 1.0 overlay's stat sets labelled "Blood Ground" on a skill the player uses): Blade Plunge (Data/Skills/act_str.lua
+# 22208, base_skill_effect_duration 4000) at the main skill's uses or its group's use rate (Assumptions._side_rows).
+# NOT read (named, an UNDERCOUNT; PARSE17): Blood Nova's ground (TriggeredBloodNovaPlayer act_str 29136 and the Life
+# Flask one other.lua 42263, 8 s: their trigger rates), Blood Pool on Sand Disks' expiry (other.lua 41307, 4 s:
+# buried.disk_supply), Slams destroying Corpses (the weapon implicit and Master at Arms' stat, Misc
+# SlamsDestroyCorpsesBloodGround 4 s / radius 15: the corpses beside a pack); the build's duration modifiers (base
+# duration: the lower reading). A boss fight: the boss dies once, at the end; the preset's adds dying on your ground
+# not read (UNVERIFIED, an UNDERCOUNT there, named in the note).
+RIVERS_LINE = re.compile(r"^Enemies you kill on Blood Ground have a (\d+(?:\.\d+)?)% chance to explode, dealing a tenth "
+                         r"of their maximum Life as Physical Damage$", re.I)
+RIVERS_ENTRY = "parse16-model-rivers-of-blood"
+BLOOD_GROUND_SKILLS = {"Blade Plunge": 4.0}  # s, the "Blood Ground" stat set's base duration (above)
+
+
+def blood_ground_share(uses: dict[str, tuple[float, str]]) -> tuple[float, str]:
+    """(RIVERS_LINE's note) (the share of the pack's time on your Blood Ground, how) from {skill: (uses a second, how)}:
+    each BLOOD_GROUND_SKILLS source's uses x its duration, summed, capped at 1."""
+    total, parts = 0.0, []
+    for name, (rate, how) in uses.items():
+        last = BLOOD_GROUND_SKILLS.get(name, 0.0)
+        if last > 0 and rate > 0:
+            total += rate * last
+            parts.append(f"{name} {rate:.2f}/s x {last:g} s ({how})")
+    return min(1.0, total), "; ".join(parts) or "no Blood Ground source used"
+
+
+def rivers_explode_model(texts: list[str], armour: float, phys_reduction: float, kills: list | None,
+                         ground: tuple[float, str], forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(RIVERS_LINE's note) (mods, notes): map pack monsters killed on your Blood Ground exploding on their pack."""
+    found = [float(m.group(1)) for t in texts or [] if (m := RIVERS_LINE.match(str(t).strip()))]
+    if not found or RIVERS_ENTRY in forbidden:
+        return [], []
+    chance, (share, how) = min(1.0, sum(found) / 100), ground
+    label = "Rivers of Blood: enemies killed on your Blood Ground exploding*"
+    if not kills:
+        return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": RIVERS_ENTRY,
+                     "basis": ("a boss fight: the boss dies once, at the end, so its explosion hits nothing; the preset's "
+                               "adds dying on your Blood Ground not read (UNVERIFIED, an UNDERCOUNT). Mapping requests read "
+                               "the packs"), "play": ""}]
+    total, beside, parts = 0.0, 0.0, []
+    for k in kills:
+        rate = max(k.wave, 1) * k.share / k.every if k.every > 0 else 0.0
+        raw = max(k.life, 0.0) / 10
+        cut = armour / (armour + 10 * raw) if armour > 0 and raw > 0 else 0.0
+        hit = raw * (1 - cut) * (1 - min(max(phys_reduction, 0.0), 100.0) / 100)
+        near = max((s for m, s in k.near), default=0.0)
+        dps, every = rate * near * chance * share * hit, rate * chance * hit
+        total, beside = total + dps, beside + every
+        parts.append(f"{k.what}: {rate:.3f} killed/s ({k.near_how}); {chance:.0%} x {share:.0%} on your Blood Ground x "
+                     f"{raw:,.0f} (a tenth of {k.life:,.0f} Life) less Armour {cut:.0%} = {hit:,.0f} a blast -> "
+                     f"{dps:,.1f} DPS")
+    note = {"label": label, "value": f"{total:,.1f} DPS", "confidence": "LOW", "entry": RIVERS_ENTRY,
+            "basis": (f"PoB scores none of it (0 before). Your Blood Ground under the pack {share:.0%} of the time ({how}; "
+                      "each use's ground on the pack while it lasts, LOW-MEDIUM; base durations, the build's duration "
+                      "modifiers not read). " + "; ".join(parts) + f". Rows: all kills on Blood Ground {beside:,.1f} "
+                      "DPS; no Blood Ground 0. Not read (an UNDERCOUNT): Blood Nova's and Blood Pool's ground, Slams "
+                      "destroying Corpses, the explosion hitting more than one pack member"),
+            "play": (f"Fight the packs on your Blood Ground: {total:,.1f} DPS at {share:.0%} of kills on it, all on it "
+                     f"{beside:,.1f}, without it 0")}
+    return ([added_input("RiversExplode", total)] if total > 0 else []), [note]
+
+
 # (PARSE15) Penance (1.0 Crossbow, builder/preview/uniques.json): "Enemies killed with this Weapon explode, dealing 1% of
 # their maximum Life as Physical Damage per Impale on them to targets within 2 metres" (no PoB parse; checked: no reader
 # on parse-3 or the open tips for "per Impale on them"; PoB 1.0's ModParser has no rule). As Zealous Inquisition above:
@@ -61156,6 +61236,21 @@ MAGIC_BARRIER_GAIN = re.compile(r"^Gain (\d+) Magic Barriers? when you inflict P
 MAGIC_BARRIER_DEFLECT = re.compile(r"^Prevent \+?(\d+(?:\.\d+)?)% of Damage from Deflected Hits while you have a Magic "
                                    r"Barrier$", re.I)
 MAGIC_BARRIER_ENTRY = "parse16-model-magic-barrier"
+# (PARSE16 round 2; the manager 17 Dec 08:14, the repo's no-flat-rates rule: a player who takes the mechanic plays to feed
+# it, so the search picks it on purpose) THE PARRY-FOR-BARRIERS PLAY: parry_plan parries only when the 50% more Attack
+# damage pays for the parry's time; a Barrier build may parry the telegraphed hits anyway for the Barriers (and their
+# Deflect). The search tries it both ways for real (inner.Search.barrier_round: each settled, the parries' time charged to
+# the main skill as parry_plan charges it) and keeps the better score, ties to not parrying. The flag rides on the
+# objective (BARRIER_PARRY), the models read it through stats[BARRIER_PARRY_KEY]; the trials (score, DPS) go to the
+# Magic Barrier note's without / with rows (BARRIER_TRIALS).
+BARRIER_PARRY = "barrier_parry"
+BARRIER_PARRY_KEY = "_barrier_parry"
+BARRIER_TRIALS = "barrier_trials"
+
+
+def barrier_parry(build) -> bool:
+    """(BARRIER_PARRY's note) Whether the search chose to parry for Magic Barriers on this build."""
+    return bool(getattr(getattr(build, "objective", None), BARRIER_PARRY, False))
 MAGIC_BARRIER_TAG = "MagicBarrier"
 MAGIC_BARRIER_MAX = 5
 DEFLECT_CAP = 95.0  # (PoB Modules/Data.lua data.misc.DeflectionChanceCap)
@@ -61172,9 +61267,18 @@ def magic_barrier_uptime(gains: float, losses: float, most: int = MAGIC_BARRIER_
     return min(max(1 - none, 0.0), 1.0)
 
 
+def barrier_trial_rows(trials: dict | None) -> str:
+    """(BARRIER_PARRY's note) The play guide's without / with rows from the search's trials {False / True: (score, DPS)}."""
+    if not trials or False not in trials or True not in trials:
+        return ""
+    (s0, d0), (s1, d1) = trials[False], trials[True]
+    return (f". The search tried parrying for Barriers: without it score {s0:.4f} / DPS {d0:,.1f}; with it score {s1:.4f} / "
+            f"DPS {d1:,.1f} (kept: {'with' if s1 > s0 else 'without'})")
+
+
 def magic_barrier_model(texts: list[str], parries: float, landed: float, chance: float, rating: float,
                         effect: float, parry_row: float = 0.0, ref: tuple[float, float] | None = None,
-                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                        forbidden: set[str] = frozenset(), trials: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(PARSE16, MAGIC_BARRIER_GAIN's note) (mods, notes). `parries` successful Parries a second (the plan's), `landed`
     the boss's landed hits a second, `chance` / `rating` / `effect` PoB's DeflectChance / DeflectionRating / DeflectEffect
     without this model, `parry_row` the Parries a second if every telegraphed hit is parried (the row), `ref` a
@@ -61191,7 +61295,8 @@ def magic_barrier_model(texts: list[str], parries: float, landed: float, chance:
         return [], [{"label": label, "value": "0", "entry": MAGIC_BARRIER_ENTRY, "confidence": "MEDIUM",
                      "basis": ("no Magic Barrier: " + ("no source line" if gain <= 0 else "the build's plan makes no "
                                "Parry against the boss") + (f". Row: parrying every telegraphed hit ({parry_row:.2f}/s) "
-                                                             f"holds one {row:.0%} of the fight" if row > 0 else "")),
+                                                             f"holds one {row:.0%} of the fight" if row > 0 else "")
+                               + barrier_trial_rows(trials)),
                      "play": "Parry to gain Magic Barriers (each makes the next hits Deflected)"}]
     e1 = min(max(effect + extra, 0.0), 100.0)
     target = up * 100 + (1 - up) * max(chance, 0.0) * (effect / e1 if e1 > 0 else 1.0)
@@ -61212,7 +61317,7 @@ def magic_barrier_model(texts: list[str], parries: float, landed: float, chance:
                                                                                         else "")
                              + f": PoB's {chance:.1f}% blended to {target:.1f}% (held to its {DEFLECT_CAP:g}% cap), given as "
                              f"+{added:,.0f} Deflection Rating" + (f". Row: parrying every telegraphed hit, {row:.0%}"
-                                                                   if row > up else "")),
+                                                                   if row > up else "") + barrier_trial_rows(trials)),
                    "play": (f"Parry the boss's telegraphed hits: each Parry gives a Magic Barrier (with it {up:.0%} of the "
                             "fight every hit Deflected; without it 0)")}]
 

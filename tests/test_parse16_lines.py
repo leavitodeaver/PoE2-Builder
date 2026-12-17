@@ -137,3 +137,49 @@ def test_magic_barrier_model():
                                                       models.magic_barrier_uptime(2.0, 1.0) * 100 > 95 else
                                                       models.magic_barrier_uptime(2.0, 1.0) * 100), abs=0.01)
     assert models.magic_barrier_model(["+5 to Strength"], 1.0, 1.0, 20.0, 1000.0, 40.0) == ([], [])
+
+
+def test_the_parry_plan_parries_for_magic_barriers_when_the_search_chose_it():
+    # (PARSE16 round 2: the search's parry-for-Barriers play; the time still charged, the 50% more only on an Attack)
+    parry = models.Skill("Parry", attack=True, cast_time=1.0)
+    stats = {"enemySkillTime": 0.7, "Speed": 2.0, "HitChance": 100}
+    assert models.parry_plan([parry], stats, True, True).parries == 0  # (the 50% more alone doesn't pay)
+    on = {**stats, models.BARRIER_PARRY_KEY: True}
+    plan = models.parry_plan([parry], on, True, True)
+    assert plan.parries == pytest.approx(1 / models.PARRY_EVERY) and plan.lost > 0 and "Magic Barriers" in plan.how
+    spell = models.parry_plan([parry], on, False)
+    assert spell.parries > 0 and spell.box == 0 and spell.lost == pytest.approx(plan.lost)
+    assert models.parry_plan([parry], stats, False).parries == 0  # (a Spell main, not chosen: no parry)
+
+
+def test_barrier_parry_flag_and_the_play_guide_rows():
+    from types import SimpleNamespace
+
+    build = SimpleNamespace(objective=SimpleNamespace())
+    assert models.barrier_parry(build) is False
+    setattr(build.objective, models.BARRIER_PARRY, True)
+    assert models.barrier_parry(build) is True
+    trials = {False: (1.0, 100.0), True: (1.02, 90.0)}
+    row = models.barrier_trial_rows(trials)
+    assert "without it score 1.0000 / DPS 100.0" in row and "with it score 1.0200 / DPS 90.0" in row
+    assert "kept: with" in row and models.barrier_trial_rows(None) == ""
+    _, notes = models.magic_barrier_model(STALWART, 0.0, 2.0, 20.0, 1000.0, 40.0, parry_row=0.2, trials=trials)
+    assert "kept: with" in notes[0]["basis"]
+
+
+def test_rivers_of_blood_on_the_map_packs():
+    from types import SimpleNamespace
+
+    line = ("Enemies you kill on Blood Ground have a 10% chance to explode, dealing a tenth of their maximum Life as "
+            "Physical Damage")
+    share, how = models.blood_ground_share({"Blade Plunge": (0.1, "main"), "Cleave": (2.0, "side")})
+    assert share == pytest.approx(0.4) and "Blade Plunge" in how and "Cleave" not in how
+    assert models.blood_ground_share({"Blade Plunge": (1.0, "main")})[0] == 1.0
+    rows = [SimpleNamespace(what="map pack", wave=1, share=1.0, every=0.5, life=1000.0, near=[(0.0, 0.8)],
+                            near_how="test")]
+    mods, notes = models.rivers_explode_model([line], 0.0, 0.0, rows, (0.4, how))
+    assert mods and notes[0]["value"] == f"{2 * 0.8 * 0.1 * 0.4 * 100:,.1f} DPS"
+    assert models.rivers_explode_model([line], 0.0, 0.0, rows, (0.0, "none"))[0] == []
+    mods, notes = models.rivers_explode_model([line], 0.0, 0.0, None, (1.0, how))
+    assert mods == [] and "UNDERCOUNT" in notes[0]["basis"]
+    assert models.rivers_explode_model(["+5 to Strength"], 0.0, 0.0, rows, (1.0, how)) == ([], [])

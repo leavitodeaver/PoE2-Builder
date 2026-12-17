@@ -701,3 +701,20 @@
             "data/game-27434897/tables/KeywordPopups.json (MagicBarrier)", "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2200-2201",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 49-55 / 1565-1571", "tests/test_parse16_lines.py"]
   status: proposed
+- id: parse16-model-rivers-of-blood
+  title: 'Rivers of Blood (1.0 tree): "Enemies you kill on Blood Ground have a N% chance to explode, dealing a tenth of their maximum Life as Physical Damage" (models.rivers_explode_model)'
+  kind: pob_gap
+  model: rivers_explode_model
+  match: '^Enemies you kill on Blood Ground have a \d+(\.\d+)?% chance to explode, dealing a tenth of their maximum Life as Physical Damage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The Duelist notable (1.0 PREVIEW, statmap node:duelist47). No reader before (checked: git grep "Blood Ground" in
+    builder/, engine/, ledger/ on parse-3; PoB 1.0 has no parse). Mapping only: the packs' kills beside a living member
+    (packs.map_kill_rows) x the chance x the share of the pack's time on your Blood Ground (each source's uses a second x
+    its base duration, capped at 1: Blade Plunge's "Blood Ground" set, 4 s), a tenth of an average map monster's Life
+    less its Armour, on one neighbour. Not read (an UNDERCOUNT, named in the note): Blood Nova's / Blood Pool's ground,
+    Slams destroying Corpses, duration modifiers, the boss preset's adds.
+  sources: ["builder/search/models.py (RIVERS_LINE, rivers_explode_model, blood_ground_share)", "builder/search/assumptions.py (models: PARSE16 Rivers of Blood)",
+            "data/pob-data-1_0/game-27434897/Data/Skills/act_str.lua 22208 (BladePlungePlayer Blood Ground)", "tests/test_parse16_lines.py"]
+  status: proposed

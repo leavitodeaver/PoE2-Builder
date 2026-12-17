@@ -19234,6 +19234,7 @@ class Conditions:
             eats = bool(({self.main_skill} | main_gems) & models.PARRY_CONSUMERS)
             self.build.parried_seconds = mecha2.parried_seconds(self.build)  # (R10 MECHAB1, 1.0.0 line 1713)
             stats["_parried_seconds"] = self.build.parried_seconds[0]
+            stats[models.BARRIER_PARRY_KEY] = models.barrier_parry(self.build)  # (PARSE16: parry for Magic Barriers)
             stats["_parry_plan"] = self.parry_plan = models.parry_plan(
                 found, stats, "Attack" in main_types, eats, stun, refute, payoff,
                 models.parried_keep(self.build, self.main_skill) if eats else 0.0)  # (MECH89: parried_keep)

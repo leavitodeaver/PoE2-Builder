@@ -324,6 +324,8 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
 # (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown
 COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
+# (PARSE16) POE2_SEARCH_BARRIER_PARRY=0: no parry-for-Magic-Barriers round (Search.barrier_round)
+BARRIER_ROUND = os.environ.get("POE2_SEARCH_BARRIER_PARRY", "1") != "0"
 # (MECHD31, the manager 23:25; MECHD32: every build, the conditions follow a try a settle behind) each press-rate try settled
 # to rest first (Search._guarded_rest), at most this many settles; 0 = one settle (the reading before)
 COMMAND_REST = os.environ.get("POE2_SEARCH_COMMAND_REST", "1") != "0"
@@ -2708,6 +2710,7 @@ class Search:
                 break
         if only is None:
             self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
+            self.barrier_round(deadline)  # (PARSE16: parry the telegraphed hits for Magic Barriers, for real)
         self.bypass_round(deadline)  # (TIME1 Stage 2: again, against the rates just chosen)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         if self.press_fit_trim():  # (TIME4: the kept-up casts can push the chosen rates past the fight)
@@ -2716,6 +2719,39 @@ class Search:
             # (SEARCH70) the round lost: its start comes back (the press / upkeep / bypass rows with it: snapshot_state)
             build.restore(round_snap)
             self.press_restored = getattr(self, "press_restored", 0) + 1
+        return build.score > before + EPSILON
+
+    def barrier_round(self, deadline: float) -> bool:
+        """(PARSE16; models.BARRIER_PARRY's note) A build with a Magic Barrier gain line and the Parry skill: parrying the
+        boss's telegraphed hits for Barriers, tried for real both ways (each settled to rest as the command round's), the
+        better score kept, ties (models.DEMISE_TIE) to not parrying. The (score, DPS) of both go to the Magic Barrier
+        note's rows (models.BARRIER_TRIALS). True if the score rose."""
+        from builder.search.models import BARRIER_PARRY, BARRIER_TRIALS, MAGIC_BARRIER_GAIN
+
+        build = self.build
+        if not BARRIER_ROUND or clock.now() > deadline:
+            return False
+        try:
+            texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+            parry = any(g.get("enabled") is not False and any(
+                (s.get("name") if isinstance(s, dict) else s) == "Parry" for s in g.get("skills") or [])
+                for g in build.call("groups")["groups"])
+        except Exception:  # (a stand-in build: no round)
+            return False
+        if not parry or not any(MAGIC_BARRIER_GAIN.match(str(t).strip()) for t in texts):
+            setattr(build.objective, BARRIER_PARRY, False)
+            return False
+        before = build.score
+        scored: dict[bool, tuple[float, float]] = {}
+        for on in (False, True):
+            setattr(build.objective, BARRIER_PARRY, on)
+            score, dps = self._guarded_rest(f"barrier parry {on}", passes=COMMAND_REST_PASSES)
+            scored[on] = (score, number(dps))
+        keep = scored[True][0] > scored[False][0] + math.log1p(DEMISE_TIE)
+        setattr(build.objective, BARRIER_PARRY, keep)
+        setattr(build.objective, BARRIER_TRIALS, scored)
+        if not keep:
+            self._guarded_rest("barrier parry kept off", passes=COMMAND_REST_PASSES)
         return build.score > before + EPSILON
 
     def command_round(self, deadline: float) -> bool:
