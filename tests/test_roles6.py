@@ -77,3 +77,38 @@ def test_no_shift_reads_as_before(monkeypatch):
     monkeypatch.setattr(a, "HIT_WITH_TAKEN_AS", False)
     off = a.Assumptions.boss_hit_recently_share(boss, "Lightning", stats)
     assert on == off
+
+
+# ---- (ROLES6, POE2T31958) the worst case's per-boss readings keep a type you take through "taken as"
+def _worst_stats():
+    worst = boss_hits._worst()
+    sizes = boss_hits.mean_hits(worst)
+    stats = {"_boss": worst, "enemySkillTime": 1.5, "EvadeChance": 0.0, "EffectiveBlockChance": 0.0, **COIL}
+    for t in boss_hits.TYPES:  # (PoB's TakenHit: Lightning holds 40% of the Physical hit, Physical 60%)
+        stats[f"{t}TakenHit"] = sizes[t]
+    stats["LightningTakenHit"] = sizes["Lightning"] + 0.4 * sizes["Physical"]
+    stats["PhysicalTakenHit"] = 0.6 * sizes["Physical"]
+    return stats
+
+
+def test_a_real_boss_with_no_lightning_still_reads_lightning_taken_through_the_shift(monkeypatch):
+    if boss_hits._worst() is None:
+        pytest.skip("no worst-case preset")
+    stats = _worst_stats()
+    monkeypatch.setattr(boss_hits, "REAL_READ_SHIFT", True)
+    reads = dict(boss_hits.real_readings(stats))
+    own = boss_hits.mean_hits(ZAROKH)
+    assert reads[ZAROKH]["LightningTakenHit"] == pytest.approx(0.4 * own["Physical"], rel=1e-6)
+    assert boss_hits.kind_hit(reads[ZAROKH], "Lightning")[0] > 0
+    monkeypatch.setattr(boss_hits, "REAL_READ_SHIFT", False)
+    assert dict(boss_hits.real_readings(stats))[ZAROKH]["LightningTakenHit"] == 0.0
+
+
+def test_the_real_rescale_without_a_shift_is_as_before(monkeypatch):
+    if boss_hits._worst() is None:
+        pytest.skip("no worst-case preset")
+    stats = {k: v for k, v in _worst_stats().items() if not k.startswith("DamageShift")}
+    monkeypatch.setattr(boss_hits, "REAL_READ_SHIFT", True)
+    on = boss_hits.real_readings(stats)
+    monkeypatch.setattr(boss_hits, "REAL_READ_SHIFT", False)
+    assert on == boss_hits.real_readings(stats)

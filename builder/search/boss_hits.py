@@ -21,6 +21,7 @@ blocked or dodge-rolled) when they're there, and its own table below otherwise.
 """
 from __future__ import annotations
 
+import os
 import math
 import re
 
@@ -760,7 +761,7 @@ def type_avoid_kept(stats: dict) -> dict[str, float]:
 # rate x size kept (the expected d damage unchanged); the mean part stands in for the mix of parts (LOW where a
 # threshold binds). With no shift fields it is (type_shares[d], TakenHit_d) exactly, as before. Not changed: which of
 # the boss's SKILLS a red-flash share reads (kind_land_parts, by the destination type's skills: LOW, named), Bleed's
-# chance (its skill's own), the worst case's per-preset rescale of TakenHit (real_readings: by each type's own ratio).
+# chance (its skill's own), the worst case's per-preset rescale of TakenHit (real_readings: through the shift since ROLES6; before, by each type's own ratio).
 # Avoidance in the per-hit readers (MECHD33 turn 4; the manager 10 Dec 11:44 (2)). The game: Stun "depending on the
 # damage dealt", Light Stun's chance and Heavy Stun's buildup "based on the damage dealt", each ailment by the damage of
 # its type the Hit deals (KeywordPopups Stun / LightStun / HeavyStun / Shock / Freeze / Chill / Ignite / Flammability,
@@ -2698,6 +2699,9 @@ def slow_rate(stats: dict, land: float) -> tuple[float | None, str]:
 # - each {Type}TakenHit scaled by that preset's hit of the type over the worst case's (0 for a type it doesn't deal):
 #   linear, so Armour against a smaller Physical hit is understated (LOW-MEDIUM; only Stun and nothing ailment-related
 #   reads Physical taken).
+REAL_READ_SHIFT = os.environ.get("POE2_REAL_READ_SHIFT", "1") != "0"  # (ROLES6: real_readings' shift rescale)
+
+
 def real_readings(stats: dict) -> list[tuple[str, dict]]:
     from builder.search import bosses
 
@@ -2709,9 +2713,21 @@ def real_readings(stats: dict) -> list[tuple[str, dict]]:
         own = mean_hits(name)
         read = {**stats, "_boss": name,
                 "enemySkillTime": scored * bosses.defence_hit_every(name) / bosses.defence_hit_every(worst)}
+        # (ROLES6, POE2T31958 on THE USER's run1 + Lightning Coil; an UNDERCOUNT, the gap the "taken as" note above
+        # named) a destination type's TakenHit rescales by what flows INTO it from each source through your "taken as"
+        # lines, sum_s own[s] x shift[s][d] over sum_s sizes[s] x shift[s][d]: by d's own ratio alone, a boss with no
+        # Lightning of its own gave 0 Lightning taken though 40% of its Physical reaches you as Lightning, so the
+        # worst case read no Shock on you and no "Used when you become Shocked" charm. No shift: own[d] / sizes[d], as
+        # before. POE2_REAL_READ_SHIFT=0: before.
+        table = shift_table(stats) if REAL_READ_SHIFT else None
         for t in TYPES:
             if f"{t}TakenHit" in stats:
-                read[f"{t}TakenHit"] = number(stats[f"{t}TakenHit"]) * own[t] / sizes[t] if sizes[t] > 0 else 0.0
+                if table is None:
+                    ratio = own[t] / sizes[t] if sizes[t] > 0 else 0.0
+                else:
+                    into = sum(max(sizes[s], 0.0) * max(table[s][t], 0.0) for s in TYPES)
+                    ratio = (sum(max(own[s], 0.0) * max(table[s][t], 0.0) for s in TYPES) / into if into > 0 else 0.0)
+                read[f"{t}TakenHit"] = number(stats[f"{t}TakenHit"]) * ratio
         out.append((name, read))
     return out
 
