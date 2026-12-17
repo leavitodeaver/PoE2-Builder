@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 from builder import clock, rules10
 from builder.search import alloys, anoints, cultivated, desecrated, essences, influence, rares
+from builder.search import bloodforged  # (ITEMS22: the Conquerors league's Bloodforged suffixes)
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: why a required unique has no slot)
 from builder.search import wildwood10  # (R10 UNIQ10: the charm slots Pragmatism's Wildwood Empowerment fills)
@@ -2037,6 +2038,10 @@ class Gear:
                                                       left, deadline)
             if desecrated_option is not None:
                 return desecrated_option
+        if not magic and bloodforged.enabled() and math.isinf(self.ctx.budget):  # (ITEMS22: one Bloodforged suffix)
+            blooded = self.bloodforged_trial(slot, base, base_option, level, limits, chosen, current, deadline)
+            if blooded is not None:
+                return blooded
         augmented = []  # (one augment an item: the Alloys' lower reading, kept for the Perfect Essences too)
         if not magic and alloys.enabled():  # (SEARCH29: an Alloy in place of a random modifier, builder/search/alloys.py)
             alloyed = self.alloy_trial(slot, base, base_option, level, pools, limits, chosen, current, left, deadline)
@@ -3128,6 +3133,55 @@ class Gear:
                           rare_text(slot, base, level, affixes), False, None if ssf else price,
                           "ssf" if ssf else "estimate (craft route: Desecration)", base_option.level, rare=True,
                           affixes=tuple(line for a in affixes for line in a.lines), craft_route=(note, *steps))
+
+    BLOODFORGED_KEEP = 3  # Bloodforged rows (by a screen what-if) fully tried (ITEMS22; a search budget)
+
+    def bloodforged_trial(self, slot: str, base: dict, base_option: ItemOption, level: int, limits: dict,
+                          chosen: list, current: float, deadline: float) -> ItemOption | None:
+        """(ITEMS22) The rare with one Bloodforged suffix (bloodforged.py: a Bloodvial's Bloodmark in place of a suffix,
+        Reforged), in place of each suffix or where the suffixes have room, if it beats the plain rare `chosen` (score
+        `current`). Only without a budget cap or in SSF (the caller): no Bloodvial / Reforge price exists, so the item is
+        priced at the plain rare's market price, a lower bound, labelled "price unknown"."""
+        rows = bloodforged.pool(rares.pool_tags(base), level)
+        vial = bloodforged.vial(base["type"], desecrated.family(base["type"]))
+        if not rows or vial is None or "Suffix" not in limits or clock.now() > deadline:
+            return None
+        fresh = [Affix(r["id"], r["group"], "Suffix", 1, tuple(roll(line, self.pools.roll) for line in bloodforged.lines(r)),
+                       level=bloodforged.LEVEL) for r in rows if bloodforged.lines(r)]
+        if not fresh:
+            return None
+        screen = self.deltas(slot, [rare_text(slot, base, level, chosen + [a]) for a in fresh])
+        top = [a for s, a in sorted(((s, a) for (s, _), a in zip(screen, fresh)), key=lambda x: -x[0])
+               if s > current + EPSILON][:self.BLOODFORGED_KEEP]
+        trials = []
+        for a in top:
+            if sum(1 for x in chosen if x.type == "Suffix") < limits["Suffix"]:
+                variants = [list(chosen)]
+            else:
+                variants = [[x for x in chosen if x is not out] for out in chosen if out.type == "Suffix"]
+            trials += [kept + [a] for kept in variants if a.group not in held_keys(kept)]
+        if not trials or clock.now() > deadline:
+            return None
+        scored = self.deltas(slot, [rare_text(slot, base, level, t) for t in trials])
+        value, i = max(((s, i) for i, (s, _) in enumerate(scored)), key=lambda x: x[0])
+        if value <= current + EPSILON:
+            return None
+        affixes = trials[i]
+        affix = affixes[-1]
+        ssf = self.ctx.ssf
+        stand_in = (f"; \"Grants Skill: Level {bloodforged.GRANT_LEVEL} ...\" is a stand-in so PoB builds the skill (the "
+                    f"game gives no level; assumed {bloodforged.GRANT_LEVEL})" if any(
+                        line.startswith("Grants Skill: Level") for line in affix.lines) else "")
+        note = (f"one Bloodforged suffix ({affix.lines[0]}): a {vial} Bloodmarks a suffix, then Reforging turns it into one "
+                f"of this base's {len(rows)} Bloodforged suffixes at random (fractured, one per item); a miss can't be "
+                f"marked again, so 1 in {len(rows)} rares hits{stand_in}")
+        steps = (f"buy or craft the rare without this suffix (its other affixes as listed), {len(rows)} copies on average",
+                 f"apply a {vial} on a suffix, then Reforge the item; repeat on a fresh rare until it rolls this one")
+        return ItemOption(f"Rare {base['type']}", base["name"], base["type"], base.get("subType"),
+                          rare_text(slot, base, level, affixes), False, None if ssf else rare_price(slot, affixes[:-1]),
+                          "ssf" if ssf else f"price unknown (the plain rare's market price only: {len(rows)} tries of "
+                          f"the rare + a {vial} + the Reforge aren't priced; Bloodforged craft)", base_option.level,
+                          rare=True, affixes=tuple(line for a in affixes for line in a.lines), craft_route=(note, *steps))
 
     def socketed(self, slot: str, option: ItemOption, deadline: float, trial: bool = False) -> ItemOption:
         """The option with its sockets filled by the runes that score best (its socket-bound runes stay: SEARCH30).
