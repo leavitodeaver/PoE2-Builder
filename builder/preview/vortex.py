@@ -36,6 +36,20 @@ damage_by_level carries it; the card's 25% was an OVERCOUNT x1.56 at L13 (x1.19 
 RECHECK2B (the manager's ruling, 11 Dec: the game files win, both readings written): attack speed 200% of base (the files'
 AttackSpeedMultiplier 100 is a delta, PoB x (1 + 100 / 100); poe2db 11 Dec agrees), was the 8 Dec card's 160% (an
 UNDERCOUNT x1.25); dual wielding 30% more (the files' constant), was the card's 40%.
+GEMR24 (row 4; RESEARCH122 Y7, an UNDERCOUNT: nothing read it, PoB maps neither stat): the 1.0 Blades set carries
+blade_vortex_electified_blades_gain_damage_%_as_lightning 50 and blade_vortex_spectral_blades_gain_damage_%_as_chaos 50
+(act_dex.lua BladeVortexPlayer); a blade takes the Extracted Impale's type (RESEARCH122 Y7, MEDIUM). The types' sources
+(checked: every 1.0 Mods / PassiveSkills / AlternatePassiveSkills / GrantedEffectStatSets row carrying
+local_ / main_hand_ / off_hand_ / impales_are_electrified or impales_are_spectral, game 27464856; RESEARCH122 Y7 as the
+second source): Electrified from the dagger implicit "Impales inflicted with this Weapon are Electrified"
+(DaggerImplicitLightningDamageAndElectricImpales1); Spectral from the Assassin's Target: Maligaro's Workshop ("Impales
+inflicted are Spectral") and Ethereal Knives' Stealth set (EtherealKnivesStealthPlayer). PoB's ModCache parses all of
+them to nothing. Counted (blade_types): the share of the Extracted Impales of each type as a DamageGainAs<type> BASE of
+the stat's 50% x that share on the main skill (whose hits here are the blades): Spectral = 1 with the line from any source;
+Electrified = 1 from a global line or both hands, from one weapon hand its hits' share (1 if the other hand holds no
+weapon, else 1/2: dual wielding alternates hands, LOW). An Impale both Spectral and Electrified: counted once, as Spectral
+(whether its blade gains both is UNVERIFIED: the cautious reading). Not counted: Ethereal Knives' Stealth-use Impales (its
+Stealth share not read: an UNDERCOUNT, labelled).
 """
 
 from __future__ import annotations
@@ -105,6 +119,63 @@ def impale_inflow(build: Any) -> tuple[float, list[str]]:
     return total, parts
 
 
+ELECTRIFIED_STAT = "blade_vortex_electified_blades_gain_damage_%_as_lightning"
+SPECTRAL_STAT = "blade_vortex_spectral_blades_gain_damage_%_as_chaos"
+BLADE_TYPE_GAIN = 50.0  # (both stats' 1.0 value at every level, act_dex.lua BladeVortexPlayer / other.lua)
+WEAPON_ELECTRIFIED = "impales inflicted with this weapon are electrified"
+GLOBAL_ELECTRIFIED = "impales you inflict are electrified"
+GLOBAL_SPECTRAL = "impales inflicted are spectral"
+WEAPON_SLOTS = ("Weapon 1", "Weapon 2")
+
+
+def blade_types(build: Any) -> tuple[float, float, str]:
+    """(GEMR24, see the module note) (Electrified share, Spectral share, how) of the Impales the blades Extract."""
+    try:
+        lines = build.call("sourceLines")["lines"]
+    except Exception:
+        return 0.0, 0.0, ""
+    texts = [(str(e.get("source") or ""), str(e.get("text") or "").lower()) for e in lines]
+    spectral = [src for src, t in texts if GLOBAL_SPECTRAL in t]
+    electric_all = [src for src, t in texts if GLOBAL_ELECTRIFIED in t]
+    hands = {slot for slot in WEAPON_SLOTS for src, t in texts if src == f"item:{slot}" and WEAPON_ELECTRIFIED in t}
+    s_share = 1.0 if spectral else 0.0
+    if electric_all or hands == set(WEAPON_SLOTS):
+        e_share, e_how = 1.0, ("every Impale (" + ", ".join(electric_all or sorted(hands)) + ")")
+    elif hands:
+        other = "Weapon 2" if "Weapon 1" in hands else "Weapon 1"
+        held = (getattr(build, "equipped", None) or {}).get(other)
+        weapon = held is not None and "weapon" in str(getattr(held, "category", "") or getattr(held, "type", "")).lower()
+        e_share = 0.5 if weapon or other == "Weapon 1" else 1.0
+        e_how = (f"the {next(iter(hands))} hand's Impales ({e_share:.0%}: "
+                 + ("dual wielding alternates hands, LOW" if e_share < 1 else "its other hand holds no weapon") + ")")
+    else:
+        e_share, e_how = 0.0, ""
+    how = "; ".join(x for x in (f"Spectral: every Impale ({', '.join(spectral)})" if spectral else "",
+                                f"Electrified: {e_how}" if e_share else "") if x)
+    if s_share and e_share:  # (an Impale both types: counted once, as Spectral; UNVERIFIED)
+        e_share = max(0.0, e_share - s_share)
+        how += "; an Impale both Spectral and Electrified counted once, as Spectral (UNVERIFIED)"
+    return e_share, s_share, how
+
+
+def blade_type_mods(build: Any, main: Any) -> tuple[list[dict], str]:
+    """(GEMR24) The blades' gained Lightning / Chaos (DamageGainAs<type> BASE on the main skill), how."""
+    from builder.search import models
+
+    e_share, s_share, how = blade_types(build)
+    mods = []
+    if e_share > 0:
+        mods.append(models.raw_mod("DamageGainAsLightning", "BASE", BLADE_TYPE_GAIN * e_share, main.name))
+    if s_share > 0:
+        mods.append(models.raw_mod("DamageGainAsChaos", "BASE", BLADE_TYPE_GAIN * s_share, main.name))
+    if not mods:
+        return [], ("its Electrified / Spectral blades' 50% gained as Lightning / Chaos: none (no Impale of those types: "
+                    "the dagger implicit, Target: Maligaro's Workshop)")
+    gained = ", ".join(f"{BLADE_TYPE_GAIN * x:g}% as {t}" for x, t in ((e_share, "Lightning"), (s_share, "Chaos")) if x)
+    return mods, (f"its blades gain {gained} of their damage ({how}; {ELECTRIFIED_STAT} / {SPECTRAL_STAT} 50, the "
+                  "1.0 files; PoB maps neither; Ethereal Knives' Stealth Impales not read: an UNDERCOUNT)")
+
+
 def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     from builder.search import models
 
@@ -116,13 +187,14 @@ def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     hits = blade_hits(level)
     k = blade_hits_per_use(impales, uses, hits)
     mod = models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), k)
+    type_mods, type_how = blade_type_mods(build, main) if k > 0 else ([], "")
     basis = (f"each use Extracts one Impale from the boss into a blade of {hits} Hits (gem level "
              f"{level or VORTEX_CARD_LEVEL:g}) at the skill's level damage ({damage_pct(level):g}%; the 1.0 game files: one Extraction a use, one Impale an "
              f"Extracting Hit): the build's other skills Impale {impales:.2f}/s "
              f"({'; '.join(parts) or 'no Impale source: no blade, 0'}) over {uses:.2f} uses/s = {k:.2f} blade Hits' "
              f"worth a use. Not counted (UNDERCOUNTS): the channel's own hit on the Impaled target, extra Impales an "
              f"Extraction (and their 100% more); the Extraction's stored "
-             f"damage is the Impale model's{ASTERISK}")
-    return [mod], [{"label": LABEL, "value": f"x{k:.2f}", "confidence": "LOW", "basis": basis,
+             f"damage is the Impale model's" + (f". {type_how}" if type_how else "") + f"{ASTERISK}")
+    return [mod, *type_mods], [{"label": LABEL, "value": f"x{k:.2f}", "confidence": "LOW", "basis": basis,
                     "play": (f"Impale the boss with your other skills, then channel {main.name} beside it: every Impale "
                              f"it Extracts makes its blades stronger. Without Impales: no blades, 0{ASTERISK}")}]
