@@ -19549,6 +19549,12 @@ class Conditions:
                                                   models.press_choices(self.build))  # (MECH124: the side minions too)
         # (MECH121: Repulsion Wave's buildup at its waves a second, REPULSION_FRAGILITY's note)
         stats["_buildup_others"] = self._repulsion_wave_fill(stats, stats["_buildup_others"])
+        if rules10.on():  # (MECHR24: Coursing Energy on the side skills' Lightning hits, mechr1.coursing_energy_others)
+            from builder.search import mechr1 as mr24ce_mechr1
+
+            stats["_buildup_others"] = mr24ce_mechr1.coursing_energy_others(
+                texts, stats["_buildup_others"], hit_rows, groups_all.get("mainSocketGroup"),
+                getattr(self.build, "shocked_ground_up", None), models.press_choices(self.build))
         self.build.buildup_others = dict(stats["_buildup_others"])
         # (MECH89) Mark for Death on the build's Mark, at the Marked share (MARK_BREAK_STAT)
         mark_pct = max((number((s.get("supportStats") or {}).get(MARK_BREAK_STAT)) for s in raw["skills"]

@@ -2255,9 +2255,52 @@ def coursing_energy_model(texts, main_name: str | None, ground: tuple | None, al
         "basis": (f"the boss stands on the build's Shocked Ground {g:.0%} of the fight ({how or 'build.shocked_ground_up'}): "
                   f"{main_name}'s Lightning hit damage builds Electrocute then, so PoB's Electrocute buildup counts its "
                   f"Lightning part x{g:.2f} (PoB's LightningCanElectrocute + LightningElectrocuteBuildup; hits spread "
-                  "evenly, MEDIUM). Other skills' Lightning hits not read (an UNDERCOUNT)"),
+                  "evenly, MEDIUM). Other skills' Lightning hits: coursing_energy_others, on the boss's one bar"),
         "play": (f"Keep the boss on your Shocked Ground: your Lightning hits then build Electrocute. Without the ground: "
                  f"none from Lightning; as built: {g:.0%} of it")}]
+
+
+# (MECHR24, the manager 17 Dec 09:15 row 4; MECHR23's named UNDERCOUNT) Coursing Energy on the OTHER skills' Lightning
+# hits: the line is the character's ("Lightning Damage from Hits against enemies on Shocked Ground ..."), so every
+# skill's Lightning hit builds Electrocute while the boss is on Shocked Ground, not the main's only. The side groups'
+# buildup is conditions.buildup_others' (each useRates row's ElectrocuteBuildupAvg x its hits a second, on the boss's one
+# bar); a row whose Lightning can't Electrocute gets its Lightning part from the bridge's ElectrocuteFromLightning (PoB's
+# own buildup formula for that group's Lightning hit, CalcOffence 5068-5099 / 5568-5585) x g, the boss's share on the
+# build's Shocked Ground (build.shocked_ground_up; 0 without a source). A row already Electrocuting with Lightning
+# (ElectrocuteLightningMax > 0) gets nothing (PoB counts it). Hits a second as buildup_others (trigger rate, else
+# skill_use_rate at the press choices, x hit_fraction x hitsPerUse). MEDIUM (hits spread evenly over the ground share).
+def coursing_energy_others(texts, others: dict, rows: dict, main_index, ground: tuple | None,
+                           choices: dict | None = None) -> dict:
+    """`others` (conditions.buildup_others' dict) with the side rows' Lightning Electrocute under COURSING_ENERGY added
+    to "Electrocute" (bars a second) and a "how" part; unchanged without the line, the ground or such a row."""
+    if not any(COURSING_ENERGY.match(str(t).strip()) for t in texts or ()):
+        return others
+    from builder.search import conditions as conditions_mod
+    from builder.search import models as models_mod
+
+    g = min(max(number((ground or (0.0, ""))[0]), 0.0), 1.0)
+    if g <= 0:
+        return others
+    out, parts = dict(others or {}), []
+    for index, row in sorted((rows or {}).items(), key=lambda kv: str(kv[0])):
+        if index == main_index or number(row.get("ElectrocuteLightningMax")) > 0:
+            continue
+        per = number(row.get("ElectrocuteFromLightning")) / 100
+        if per <= 0:
+            continue
+        if row.get("triggered"):
+            uses, why = number(row.get("speed")), "PoB's trigger rate"
+        else:
+            uses, why, _ = conditions_mod.skill_use_rate(row, choices)
+        hits = uses * models_mod.hit_fraction(row) * max(number(row.get("hitsPerUse")) or 1.0, 1.0)
+        if hits <= 0:
+            continue
+        out["Electrocute"] = number(out.get("Electrocute")) + hits * per * g
+        parts.append(f"{row.get('name') or 'a skill'} {hits:.2f} hits/s ({why}) x {per:.2%} of the bar from its Lightning "
+                     f"x {g:.0%} on Shocked Ground (Coursing Energy)")
+    if parts:
+        out["how"] = "; ".join(x for x in (str(out.get("how") or ""), *parts) if x)
+    return out
 
 
 # --- Fragmentation Rounds' "Vs Frozen" use (MECHR14, the manager 17 Dec 02:06 row 1; an UNDERCOUNT where the build

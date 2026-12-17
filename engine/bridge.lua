@@ -10819,7 +10819,7 @@ function bridge.useRates(args)
 			-- (MECH84: Freeze / Electrocute / Pin BuildupAvg, the Thorns group's buildup, models.thorns_fills)
 			-- (R10 MECH148: LedgerNoHit, a group whose damage is all "as though dealing": its uses aren't hits, models.hit_fraction)
 			-- (MECHR24: ChainMax, a beam maker's Chains: the Buried Blades its beams reach, mechr1.blade_beam_rate)
-			for _, field in ipairs({ "ChainMax", "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
+			for _, field in ipairs({ "ChainMax", "ElectrocuteLightningMax", "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
 					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit",
 					"PhysicalStoredCombinedAvg", "PhysicalStoredHitAvg", "IgniteDPS", "IgniteChancePerHit",
 					"ShockChancePerHit", "LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect",
@@ -10866,6 +10866,41 @@ function bridge.useRates(args)
 			local coldShare = pickStats(output, { "HeavyStunColdShare" }).HeavyStunColdShare
 			if type(coldShare) == "number" then
 				entry.HeavyStunColdShare = jsonNumber(coldShare)
+			end
+			-- (MECHR24, Coursing Energy on side skills: mechr1.coursing_energy_others) ElectrocuteFromLightning: the
+			-- Electrocute buildup a hit's Lightning WOULD add (% of the boss's bar) if Lightning could Electrocute, as
+			-- CalcOffence 5068-5099 / 5568-5585 build it for this group: (Lightning hit x (1 - crit) + crit x crit chance)
+			-- x LightningElectrocuteBuildup MORE x ElectrocuteDamageScale / the boss's poise threshold x the group's
+			-- Enemy(Electrocute / Immobilisation)Buildup INC and MORE x the boss's own ElectrocuteBuildup. An Attack's hit per
+			-- hand is read from MainHand where the top level is empty. 0 for a group that can't hit or Electrocute
+			do
+				local smods = skill and skill.skillModList
+				local base = smods and env and env.enemyDB and env.enemyLevel and data.monsterPoiseThresholdTable[env.enemyLevel]
+				local scaleConst = data.gameConstants and data.gameConstants.ElectrocuteDamageScale
+				-- (current PoB keeps the flags on the stat set; activeSkill.skillFlags is v0.23's, as the bridge's 2471)
+				local flags = skill and (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags) or { }
+				if base and scaleConst and flags.hit then
+					local cfg = skill.skillCfg
+					local src = output
+					if type(output.LightningHitAverage) ~= "number" and type(output.MainHand) == "table" then
+						src = output.MainHand
+					end
+					local hitAvg = tonumber(src.LightningHitAverage) or 0
+					local critAvg = tonumber(src.LightningCritAverage) or 0
+					local crit = (tonumber(src.CritChance) or tonumber(output.CritChance) or 0) / 100
+					if smods:Flag(cfg, "AilmentsAreNeverFromCrit") then
+						critAvg, crit = 0, 0
+					end
+					local poise = math.floor(base * calcLib.mod(env.enemyDB, nil, "PoiseThreshold", "ElectrocuteThreshold",
+						"EnemyAilmentThreshold"))
+					if poise > 0 and hitAvg + critAvg > 0 and not smods:Flag(cfg, "CannotElectrocute") then
+						local inc = smods:Sum("INC", cfg, "EnemyElectrocuteBuildup", "EnemyImmobilisationBuildup")
+						local more = smods:More(cfg, "EnemyElectrocuteBuildup", "EnemyImmobilisationBuildup")
+							* calcLib.mod(env.enemyDB, nil, "ElectrocuteBuildup", "ImmobilisationBuildup")
+						local avg = (hitAvg * (1 - crit) + critAvg * crit) * smods:More(cfg, "LightningElectrocuteBuildup")
+						entry.ElectrocuteFromLightning = jsonNumber(avg * scaleConst / poise * (1 + inc / 100) * more * 100)
+					end
+				end
 			end
 			-- (MECHC56: the damage types an Attack's hit carries, for Glory fed by Elemental or Chaos hits, conditions.
 			-- side_hit_rows' "types": PoB keeps an Attack's <Type>HitAverage per hand and leaves the top level empty, as
