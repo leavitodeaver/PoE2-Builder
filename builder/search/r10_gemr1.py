@@ -4444,3 +4444,74 @@ def ambush_dual(build, name: str, stats: dict) -> tuple[float, str]:
         return 1.0, f"{name}: both weapons hit separately when Ambushing, but the build doesn't dual wield: x1"
     return factor, (f"{name} Ambushing: both weapons hit separately with {-pct:g}% less damage (x2 x "
                     f"{1 + pct / 100:.2f} = x{factor:.2f} a use over the plain use's one hit; the Shades' repeats too, LOW)")
+
+
+# Frozen Vortex (R10 GEMR15; GEMR14's screen row 258). 1.0 SupportFrozenVortexPlayer ("Supports any Skill that Hits,
+# causing it to create an icy vortex on Shattering a target"; trigger_frozen_vortex_on_shattering_enemy) and its
+# TriggeredFrozenVortexPlayer (overlay 27434897 act_int.lua 26074; constantStats base_skill_effect_duration 3000,
+# active_skill_base_area_of_effect_radius 16, frozen_overkill_damage_%_dealt_per_second_as_icy_vortex 30;
+# triggered_frozen_vortex.csd "Vortex deals {0}% of Overkill Damage from the Hit which Triggered it as Cold Damage over
+# time"). PoB maps none (checked: overlay / vendor SkillStatMap: no icy_vortex / frozen_overkill; no reader on any lane
+# tip: git grep of 'frozen vortex' / icy_vortex / frozen_overkill over builder + engine of gem-10, mech-r1, fixup-2,
+# parse-3, main; poe2db not fetched: UNVERIFIED second source).
+# Model (the build's own kills; no adds: 0): a Shatter is a kill of a Frozen enemy (KeywordPopups Shatter), and the
+# boss's own death ends the fight, so only the preset's killable adds give vortices (bosses.kill_stats:
+# AddKillsPerSecond, AddLife; a lone boss: 0, said). Kills by the main skill when the support is in its group (another
+# group's kills not read: lower). Share Frozen at death: the boss's Frozen share (models.ailment_up_of) as the add's
+# stand-in (LOW: an add's lower threshold freezes more easily, the lower reading). Overkill: herald-of-ash's hoa_overkill
+# with no threshold (one hit H >= the add's Life L: H - L; else uniform on (0, H): H / 2), the main hit on the boss
+# standing in for its hit on an add (LOW). Each vortex: 30% of the Overkill a second as Cold for 3 s, through the boss's
+# Cold resistance, no damage-over-time modifiers applied (the lower reading); it hits the boss when the add dies within
+# its 1.6 m (taken as yes, LOW, as Herald of Ash's). Vortices of one skill taken not to stack (only one deals damage:
+# PoE's rule for a skill's own damage over time, MEDIUM): one vortex's DPS x the share of the fight one is up,
+# 1 - exp(-vortices a second x 3 s). Row: stacking, vortices a second x the vortex's whole damage.
+# Proof (real PoB, Ice Nova + Frozen Vortex against The King in the Mists, 5000% increased Freeze Buildup):
+# POE2T31289 0.034 add kills a second x 3% Frozen, +0.1 DPS (199.76 -> 199.86); POE2T31288 (200%): the boss never
+# Frozen, +0. Not ours: PoB itself scores Ice Nova's hit 183.12 -> 219.52 with the support supported (its only stat
+# the trigger; addSkillTypes DamageOverTime / Area / Duration): cause UNVERIFIED, routed in GEMR15's report.
+FROZEN_VORTEX = "Frozen Vortex"
+FV_PCT, FV_SECONDS, FV_ENTRY = 30.0, 3.0, "model-gemr15-frozen-vortex"
+
+
+def frozen_vortex_model(kills: float, frozen: float, hit: float, life: float, cold_resist: float,
+                        pct: float = FV_PCT, seconds: float = FV_SECONDS) -> tuple[float, float, str]:
+    """(DPS on the boss, the stacking row's DPS, how) for Frozen Vortex (the note above)."""
+    from builder.search import models
+    if kills <= 0 or frozen <= 0 or hit <= 0 or life <= 0:
+        return 0.0, 0.0, ""
+    _, over, how = models.hoa_overkill(hit, life, 0.0)
+    rate = kills * min(max(frozen, 0.0), 1.0)
+    each = over * pct / 100 * (1 - cold_resist / 100)
+    up = 1 - math.exp(-rate * seconds)
+    return each * up, rate * each * seconds, (f"{rate:.3f} Shatters a second ({kills:.3f} add kills x {frozen:.0%} "
+                                              f"Frozen); {how}; a vortex {each:,.0f} Cold DPS for {seconds:g} s, up "
+                                              f"{up:.0%} of the fight")
+
+
+def frozen_vortex(build, main, stats: dict, forbidden=frozenset()) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for a main group holding Frozen Vortex; (0.0, []) without it or before 1.0."""
+    if not rules10.on() or main is None or FV_ENTRY in forbidden:
+        return 0.0, []
+    group = (build.main_group() or {}) if callable(getattr(build, "main_group", None)) else {}
+    if not any(g.get("name") == FROZEN_VORTEX and g.get("enabled", True) for g in group.get("gems") or []):
+        return 0.0, []
+    from builder.search import bosses, models
+    label = f"{FROZEN_VORTEX}: icy vortices from Shattered adds*"
+    kills = number(stats.get(bosses.KILLS_STAT))
+    if kills <= 0:
+        return 0.0, [{"label": label, "value": "+0", "confidence": "MEDIUM", "entry": FV_ENTRY,
+                      "basis": "a Shatter needs a kill: this boss has no killable adds (AddKillsPerSecond 0), and its own "
+                               "death ends the fight"}]
+    up, _ = models.ailment_up_of(build)
+    frozen = number(up.get("Freeze"))
+    got = build.call("stats", fields=["AverageHit", "MainHand.AverageHit"])
+    hit = number(got.get("AverageHit")) or number(got.get("MainHand.AverageHit"))
+    resist = number(build.call("getConfig")["input"].get("enemyColdResist"))
+    dps, stacked, how = frozen_vortex_model(kills, frozen, hit, number(stats.get(bosses.ADD_LIFE_STAT)), resist)
+    basis = (f"{how or 'no Frozen kill (the boss Frozen 0% of the fight, the adds read alike)'}; through the boss's "
+             f"{resist:g}% Cold resistance, no damage-over-time modifiers (the lower reading). LOW: the add's Frozen "
+             "share read as the boss's, the main hit on the boss as its hit on an add, the add dying within the "
+             f"vortex's 1.6 m. Rows: vortices stacking +{stacked:,.1f} DPS; adds dying away from the boss +0")
+    return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW", "entry": FV_ENTRY, "basis": basis,
+                  "play": (f"Freeze and kill the boss's adds beside it with {main.name}: each Shatter leaves a vortex on "
+                           f"the boss. Without adds +0; with this fight's adds +{dps:,.1f} DPS.")}]

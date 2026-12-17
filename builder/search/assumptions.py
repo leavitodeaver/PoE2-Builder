@@ -13912,6 +13912,10 @@ class Assumptions:
                 hoa_notes = [{**n, "basis": f"{n['basis']}. {hoa_how}"} for n in hoa_notes]
             hand_mods += [models.added_input("HeraldOfAsh", hoa_dps)] if hoa_dps > 0 else []
             hand_notes += hoa_notes
+        from builder.search import r10_gemr1 as gemr15_fv  # (R10 GEMR15: Frozen Vortex, r10_gemr1.FROZEN_VORTEX's note)
+        fv_dps, fv_notes = gemr15_fv.frozen_vortex(build, main, stats, forbidden)
+        hand_mods += [models.added_input("FrozenVortex", fv_dps)] if fv_dps > 0 else []
+        hand_notes += fv_notes
         if main is not None:  # (COV76 bt1: the main skill's own DoT at its uptime; models.OWN_DOT_ENTRY's note)
             own_dot_out = build.call("stats", fields=["TotalDot", "Duration", "Speed", "TrapThrowingSpeed",
                                                       "MineLayingSpeed", "LedgerUseShare", "LedgerNoUse"])
