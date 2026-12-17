@@ -2425,10 +2425,12 @@ IMPALING_BLADE_SKILL = "Impaling Blade"
 
 
 def impaling_blade_rate(cooldown_rate: float, hits: float) -> float:
-    """Swords a second: one each cooldown, then the next landing hit (hits evenly spaced: half a gap on average)."""
+    """Swords a second: one each cooldown, then the next landing hit (hits evenly spaced: half a gap on average), never
+    more than the events themselves (AUDIT101 A67-399, an OVERCOUNT before: events further apart than two cooldowns,
+    e.g. 0.02 Heavy Stuns/s against a 5 s cooldown, read 0.033 triggers/s, x1.67; each event fires at most one)."""
     if cooldown_rate <= 0 or hits <= 0:
         return 0.0
-    return 1 / (1 / cooldown_rate + 0.5 / hits)
+    return min(hits, 1 / (1 / cooldown_rate + 0.5 / hits))
 
 
 def impaling_blade(build, stats: dict) -> tuple[float, list[dict], list[str]]:

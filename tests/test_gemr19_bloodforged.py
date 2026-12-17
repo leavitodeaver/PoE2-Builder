@@ -103,3 +103,16 @@ def test_blood_ground_strongest_only():
     assert added == pytest.approx(0.0)  # (a weaker pool under an always-up stronger field adds nothing)
     added, _ = g.blood_pool_model(100.0, 4.0, 0.125, "disks", 10.0)  # (alone: as before, less PoB's always-up count)
     assert added == pytest.approx(100 * 0.5 - 10.0)
+
+
+def test_trigger_rate_never_above_the_events():
+    """(AUDIT101 A67-399) Sparse events: each fires at most one trigger, for every caller of impaling_blade_rate."""
+    from builder.search import r10_gemr1 as g
+    from builder.search.inner import Search
+    assert g.impaling_blade_rate(0.2, 0.02) == pytest.approx(0.02)  # (Impaling Blade: 0.02 Heavy Stuns/s, was 0.033)
+    assert g.impaling_blade_rate(0.25, 0.01) == pytest.approx(0.01)  # (Sevira's Devotion: 4 s cooldown, sparse hits)
+    assert g.impaling_blade_rate(0.2, 2.0) == pytest.approx(1 / (5 + 0.25))  # (dense hits: unchanged)
+    assert g.bf_trigger_rate("x", 0.2, 0.02) == pytest.approx(0.02)  # (Bloodforged Impaling Blade)
+    assert g.bf_trigger_rate("x", 1.0, 0.03, fuse=15.0) == pytest.approx(0.03)  # (Toxic Pustules: was x1.54)
+    assert g.bf_moonbeams(0.05, 3.0) == pytest.approx(0.05)  # (Moonbeams: 0.05 charges/s, was 0.083)
+    assert {"vaal_blood_ground", "bf_rates"} <= set(Search.BUILD_FIELDS)
