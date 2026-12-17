@@ -19476,7 +19476,9 @@ class Conditions:
                                               stats.get("_mark_break"), stats.get("_brittle_break")) if hitters else []
         if beast_breaks := self.beast_break_others(stats):  # (BEAST3: a tamed beast's Armour Break, models.beast_breaks)
             stats["_break_others"] = list(stats["_break_others"]) + beast_breaks
-        if beetle_breaks := getattr(self.build, "beetle_breaks", None):  # (GEMR28: r10_gemr1.beetle_swarm_for's blasts)
+        from builder.search import r10_gemr1  # (GEMR28's Beetle Swarm blasts; AUDIT105 A67-435: read live, not last step's)
+
+        if beetle_breaks := r10_gemr1.beetle_breaks_live(self.build):
             stats["_break_others"] = list(stats["_break_others"]) + list(beetle_breaks)
         if others:
             stats["_ailment_others"] = {"Ignite": others}

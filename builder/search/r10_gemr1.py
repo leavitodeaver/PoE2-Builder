@@ -6956,16 +6956,48 @@ def beetle_blast(gem_level: int) -> tuple[float, float]:
     return (low + high) / 2, float(brk)
 
 
+def beetle_row(build) -> dict | None:
+    """The build's enabled Beetle Swarm row as it is NOW (activeSkills), or None."""
+    rows = (build.call("activeSkills", levelStats=[BEETLE_SWARM]) or {}).get("skills") or []
+    return next((r for r in rows if r.get("name") == BEETLE_SWARM and not r.get("disabled")), None)
+
+
+def beetle_breaks_of(row: dict | None) -> list[tuple[str, float, str]]:
+    """[(Beetle Swarm, Armour Broken a second, how)] for a Beetle Swarm `row` (beetle_row), [] for None."""
+    if row is None:
+        return []
+    gem_level = int(number(row.get("gemLevel")) or 1)
+    recovery = number(row.get("cooldownRecovery")) or 1.0
+    rate = recovery / BEETLE_EVERY
+    breaks = rate * beetle_blast(gem_level)[1]
+    how = (f"{BEETLE_SWARM}: {rate:.2f} beetles a second (one each {BEETLE_EVERY:g} s / x{recovery:.2f} Cooldown "
+           f"Recovery), each Breaking {beetle_blast(gem_level)[1]:,.0f} Armour (gem level {gem_level})")
+    return [(BEETLE_SWARM, breaks, how)] if breaks > 0 else []
+
+
+def beetle_breaks_live(build) -> list[tuple[str, float, str]]:
+    """(AUDIT105 A67-435) The Armour Break box's Beetle Swarm source, read from the build as it is NOW: conditions runs
+    (resolve) BEFORE Assumptions.models (apply) in a settle step, so build.beetle_breaks, written there, was the LAST
+    build's for one step (Beetlebite taken off: the boss stayed Broken, an OVERCOUNT; put on: no Break, an UNDERCOUNT).
+    The ban (BEETLE_ENTRY forbidden) is the request's, carried on build.beetle_forbidden."""
+    if not rules10.on() or getattr(build, "beetle_forbidden", False):
+        return []
+    try:
+        return beetle_breaks_of(beetle_row(build))
+    except Exception:  # (a stand-in build in a unit test)
+        return []
+
+
 def beetle_swarm_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): Beetle Swarm's beetle blasts on the boss (an added_input mod); sets build.beetle_breaks for the
-    Armour Break box (see above)."""
+    """(mods, notes): Beetle Swarm's beetle blasts on the boss (an added_input mod); sets build.beetle_breaks (this
+    step's, for the record) and build.beetle_forbidden (read by beetle_breaks_live, the Armour Break box's source)."""
     from builder.search import bosses, models
     build = assumptions.build
+    build.beetle_forbidden = BEETLE_ENTRY in forbidden
     if not rules10.on() or BEETLE_ENTRY in forbidden:
         build.beetle_breaks = []
         return [], []
-    rows = (build.call("activeSkills", levelStats=[BEETLE_SWARM]) or {}).get("skills") or []
-    row = next((r for r in rows if r.get("name") == BEETLE_SWARM and not r.get("disabled")), None)
+    row = beetle_row(build)
     if row is None:
         build.beetle_breaks = []
         return [], []
@@ -6981,10 +7013,9 @@ def beetle_swarm_for(assumptions, main, stats: dict, forbidden=frozenset()) -> t
                100.0)
     taken = hit * (1 - (armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 0.0)) * (1 - phys / 100)
     dps = rate * taken
+    build.beetle_breaks = beetle_breaks_of(row)
     breaks = rate * armour_each
-    how = (f"{BEETLE_SWARM}: {rate:.2f} beetles a second (one each {BEETLE_EVERY:g} s / x{recovery:.2f} Cooldown "
-           f"Recovery), each Breaking {armour_each:,.0f} Armour (gem level {gem_level})")
-    build.beetle_breaks = [(BEETLE_SWARM, breaks, how)] if breaks > 0 else []
+    how = build.beetle_breaks[0][2] if build.beetle_breaks else f"{BEETLE_SWARM}: {rate:.2f} beetles a second"
     if dps <= 0:
         return [], []
     note = {
