@@ -1,0 +1,40 @@
+"""MECHR30: Covenant of Beidat's sacrifice (KeywordPopups BeidatBuff): Tribute stacks from the Undead minions sacrificed,
+spent one a main Spell cast at 2% per stack against Pinned; the minions' damage lost while dead (an OVERCOUNT before)."""
+import pytest
+
+from builder.preview import covenant
+
+
+def test_tribute_seconds_from_the_data():
+    assert covenant.tribute_seconds(1) == pytest.approx(20.2)
+    assert covenant.tribute_seconds(20) == pytest.approx(24.0)
+
+
+def test_no_undead_minions_nothing():
+    assert covenant.beidat_sacrifice(30.0, [], 24.0, 2.0) == (0.0, 0.0, 0.0)
+
+
+def test_stacks_spent_one_a_cast():
+    # 2 skeletons revive in 7.5 s, Beidat every 30 s, the main casts 2 a second: casts find 2 then 1 stacks
+    gain, lost, stacks = covenant.beidat_sacrifice(30.0, [("Skeletal Warrior", 2, 7.5, 100.0)], 24.0, 2.0)
+    assert stacks == 2
+    assert gain == pytest.approx(2.0 * (2 + 1) / (2.0 * 30.0))
+    assert lost == pytest.approx(100.0 * 7.5 / 30.0)
+    lower, _, _ = covenant.beidat_sacrifice(30.0, [("Skeletal Warrior", 2, 7.5, 100.0)], 24.0, 2.0,
+                                            consumed_counts=False)
+    assert lower == pytest.approx(2.0 * (1 + 0) / (2.0 * 30.0))
+
+
+def test_slow_revive_misses_casts():
+    # revive 25 s against a 10 s recast: sacrificed every 3rd cast, dead 25 of every 30 s
+    gain, lost, stacks = covenant.beidat_sacrifice(10.0, [("Skeletal Warrior", 3, 25.0, 90.0)], 24.0, 1.0)
+    assert stacks == pytest.approx(1.0)
+    assert lost == pytest.approx(90.0 * 25.0 / 30.0)
+    assert gain == pytest.approx(2.0 * (3 + 2 + 1) / (1.0 * 10.0 * 3))
+
+
+def test_few_casts_spend_few_stacks():
+    # a slow main: 0.1 casts a second over the 24 s Tribute = 2.4 casts for 6 stacks
+    gain, _, _ = covenant.beidat_sacrifice(30.0, [("Skeletal Warrior", 6, 7.5, 0.0)], 24.0, 0.1)
+    found = 6 + 5 + 0.4 * 4
+    assert gain == pytest.approx(2.0 * found / (0.1 * 30.0))

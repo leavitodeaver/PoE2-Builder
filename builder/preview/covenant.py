@@ -34,6 +34,7 @@ moving ceiling (bosses.moving_ceiling: you follow it out while it moves). The bo
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, NamedTuple
 
@@ -115,6 +116,117 @@ def reaches(covenant: Covenant, main: Any, stats: dict, distance: float | None) 
                                                                             if distance is not None else ""))
 
 
+# (MECHR30, the manager's row from MECHR29's Pin finding) Covenant of Beidat's sacrifice, from the 1.0 data:
+# - CovenantOfBeidatPlayer (data/pob-data-1_0/game-27464856 Skills/other.lua 24488): "sacrificing all your Undead Minions
+#   on Cast to grant you Tribute of Beidat"; base_secondary_skill_effect_duration 20200 ms at level 1, +200 a level
+#   (24.0 s at 20); skill_buff_grants_non_skill_base_all_damage_%_to_gain_as_physical_against_pinned_enemies_per_undead_
+#   minion_sacrificed 2. PoB maps that stat nowhere (checked: the overlay's and vendor's SkillStatMap; builder / engine and
+#   the open lane tips: no other reader of Tribute of Beidat or the stat).
+# - The buff (snapshot-27464856 KeywordPopups BeidatBuff): "Tribute of Beidat is a stacking Buff that grants: All Spell
+#   Damage can Pin; Spells remove a stack when Cast to Gain 2% of Damage as Extra Physical Damage against Pinned Enemies
+#   per stack" (BuffDefinitions covenant_of_beidat_sacrifice_buff, "Tribute to Beidat"). So the stacks are the Undead
+#   minions sacrificed, and the main Spell's casts spend them one a cast, each cast gaining 2% per stack it finds. Best
+#   judgment (RE-CHECK at 1.0, scratch/manager/r10/recheck/MECHR30.md): the stack a cast removes counts in its own gain
+#   (n, n-1, ..., 1); the lower reading (n-1, ..., 0) is the row. Against Pinned only: at the boss's Pinned share
+#   (build.enemy_shares["Pinned"], models.immobilised_share's, as r10_models10.impale_pinned_mods reads it).
+# - The minions die on each cast (an OVERCOUNT before: their damage kept counting): a Reviving one is back after its
+#   revive (models.revive_seconds); if that is longer than the recast, it misses casts (sacrificed every k-th one).
+#   Its damage is lost while dead, its share of PoB's Full DPS (the Pact model's convention, pact_press_model).
+# Not read (named): "All Spell Damage can Pin" while stacks last (an UNDERCOUNT of the Pinned share); temporary Undead
+# minions (Raging Spirits, Unearth's) sacrificed too (an UNDERCOUNT of the stacks, an OVERCOUNT of their damage while
+# they are re-summoned); a non-Spell main pressing Beidat for the Tribute alone (not pressed: as before).
+TRIBUTE_PER_STACK = 2.0
+TRIBUTE_SECONDS_L1, TRIBUTE_SECONDS_PER_LEVEL = 20.0, 0.2  # (20.2 s at level 1 ... 24.0 s at 20)
+
+
+def tribute_seconds(level: int) -> float:
+    return TRIBUTE_SECONDS_L1 + TRIBUTE_SECONDS_PER_LEVEL * max(1, int(level or 1))
+
+
+def beidat_sacrifice(interval: float, minions: list[tuple], tribute: float, spell_rate: float,
+                     consumed_counts: bool = True) -> tuple[float, float, float]:
+    """(gain %: the Tribute's mean Damage gained as extra Physical a main cast against Pinned, minions' damage lost a
+    second, stacks a Beidat cast on average) for Beidat recast every `interval` s; `minions` [(name, count, revive s,
+    their Full DPS)] of the build's Reviving Undead minions; `tribute` its seconds; `spell_rate` the main Spell's casts a
+    second. `consumed_counts`: the stack a cast removes counts in its gain (the headline)."""
+    interval = max(float(interval), 1e-9)
+    ks, lost = [], 0.0
+    for _name, count, revive, dps in minions:
+        if count <= 0:
+            continue
+        k = max(1, math.ceil(max(float(revive), 0.0) / interval - 1e-9))
+        ks.append((k, float(count)))
+        lost += max(float(dps), 0.0) * min(1.0, max(float(revive), 0.0) / (k * interval))
+    if not ks:
+        return 0.0, 0.0, 0.0
+    period = 1
+    for k, _ in ks:
+        period = period * k // math.gcd(period, k)
+    period = min(period, 60)
+    window = min(float(tribute), interval)
+    casts = max(float(spell_rate), 0.0) * window
+    total, stacks = 0.0, 0.0
+    for t in range(period):
+        n = sum(c for k, c in ks if t % k == 0)
+        stacks += n
+        m = min(n, casts)
+        whole = math.floor(m)
+        # casts j = 0 .. m-1 find n - j stacks (the removed one counted) or n - j - 1
+        top = n if consumed_counts else n - 1
+        found = whole * top - whole * (whole - 1) / 2 + (m - whole) * max(top - whole, 0.0)
+        total += TRIBUTE_PER_STACK * max(found, 0.0)
+    main_casts = max(float(spell_rate), 0.0) * interval * period
+    return (total / main_casts if main_casts > 0 else 0.0), lost, stacks / period
+
+
+def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[list[dict], str]:
+    """(mods, how) for Beidat's sacrifice (above) in a build whose main Spell presses it `recasts` times a second."""
+    from builder.search import models
+
+    try:
+        skills = build.call("activeSkills")["skills"]
+        groups = build.groups() if callable(getattr(build, "groups", None)) else build.call("groups")["groups"]
+        entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+    except Exception as error:
+        return [], f"the sacrifice not read ({type(error).__name__}): 0"
+    reviving = [models.Skill.of(x) for x in skills if (x.get("summon") or {}).get("persistent")
+                and not models.number((x.get("summon") or {}).get("duration")) and not x.get("disabled")]
+    undead = [r for r in reviving if models.undead_minion(r)]
+    from builder.search.assumptions import copy_full_dps
+
+    full = {g["index"] for g in groups if g.get("enabled") and g.get("fullDPS")}
+    copy_dps = copy_full_dps(entries, undead, (getattr(build, "minion_cache", None) or (None, {}))[1], full)
+    minions = [(r.name, models.number(r.summon.get("limit")), models.revive_seconds([r])[0],
+                copy_dps.get((r.name, r.group), 0.0)) for r in undead]
+    level = next((int(models.number(g2.get("level"))) for g in groups for g2 in g.get("gems") or []
+                  if g2.get("name") == "Covenant of Beidat" and models.number(g2.get("level")) > 0), 0)
+    if not level:
+        char = models.number(getattr(getattr(build, "ctx", None), "level", 0))
+        level = models.granted_level_10(char)
+    tribute = tribute_seconds(level)
+    rate = models.number((stats or {}).get("Speed"))
+    gain, lost, stacks = beidat_sacrifice(1 / recasts, minions, tribute, rate)
+    lower, _, _ = beidat_sacrifice(1 / recasts, minions, tribute, rate, consumed_counts=False)
+    pinned = min(max(models.number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), 0.0), 1.0)
+    mods = []
+    if gain * pinned > 0:
+        mods.append(models.raw_mod("DamageGainAsPhysical", "BASE", gain * pinned, main.name))
+    if lost > 0:
+        mods.append(models.added_input("BeidatSacrifice", -lost))
+    if not minions:
+        return mods, ("Tribute of Beidat: no Reviving Undead minion to sacrifice: 0 stacks (temporary Undead minions "
+                      "not read)")
+    who = ", ".join(f"{n} x{c:g} (revive {r:.3g} s, {d:,.0f} DPS)" for n, c, r, d in minions)
+    return mods, (f"Tribute of Beidat (KeywordPopups BeidatBuff): each cast sacrifices your Undead minions ({who}): "
+                  f"{stacks:.3g} stacks a cast on average, lasting {tribute:.1f} s (level {level}); your {main.name}'s "
+                  f"{rate:.2f} casts a second spend one a cast for {TRIBUTE_PER_STACK:g}% per stack: {gain:.2f}% of "
+                  f"Damage gained as extra Physical a cast on average (row, the removed stack not counted: "
+                  f"{lower:.2f}%; RE-CHECK at 1.0), against Pinned only: the boss Pinned {pinned:.0%} of the fight "
+                  f"(models.immobilised_share) = {gain * pinned:.2f}%; their damage lost while dead: -{lost:,.1f} DPS. "
+                  "Not read: 'All Spell Damage can Pin' while stacks last (an UNDERCOUNT of the Pinned share), "
+                  "temporary Undead minions")
+
+
 def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for the Covenant the build's Infernalist holds (none under the 0.5 rules)."""
     from builder import rules10
@@ -161,8 +273,12 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
             {**models.raw_mod("DPS", "MORE", -100 * recasts * CAST, main.name),
              models.PLAYER_TIME_KEY: f"{covenant.name} presses"},
             models.raw_mod(f"{covenant.drain}DegenPercent", "BASE", drain)]
-    extra = {"Covenant of Beidat": "Tribute of Beidat from sacrificed Undead Minions (effect not on the card: a GAP; a "
-                                   "build keeping Undead Minions loses them on each cast: not taken, an OVERCOUNT there)",
+    tribute_how = ""
+    if covenant.name == "Covenant of Beidat":  # (MECHR30: the sacrifice and its Tribute, beidat_rows)
+        tribute_mods, tribute_how = beidat_rows(build, main, stats, recasts)
+        mods += tribute_mods
+        tribute_how = f" {tribute_how}."
+    extra = {"Covenant of Beidat": "the Tribute's 'All Spell Damage can Pin'",
              "Covenant of Ghorr": "the Withering Bloatfly Swarms (every 2 s; damage and Wither not on the card: a GAP, "
                                   "an UNDERCOUNT)",
              "Covenant of K'Tash": "Energy Shield Recharge is interrupted while it is active (not taken: an OVERCOUNT "
@@ -174,7 +290,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
                         f"({100 * recasts * CAST:.1f}% of the main skill's time); drains {drain:.2f}% of maximum "
                         f"{covenant.drain} a second on average ({covenant.drain_per_second:g}% a second while active"
                         + (f", {covenant.drain_on_cast:g}% on cast" if covenant.drain_on_cast else "")
-                        + f"). Recovery on Kill: 0 against a lone boss (no kill source). Not counted: {extra}. "
+                        + f").{tribute_how} Recovery on Kill: 0 against a lone boss (no kill source). Not counted: {extra}. "
                           f"{LABEL}, the level-1 card{ASTERISK}"),
               "play": (f"Cast {covenant.name} where you stand to fight the boss and stay inside its 4 m; recast it "
                        f"as soon as it's ready{ASTERISK}")}]
