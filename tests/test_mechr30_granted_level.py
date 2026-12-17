@@ -70,3 +70,20 @@ def test_fit_added_scales_the_steps():
     finally:
         mm.time_fit = orig
     assert got[1][0]["args"]["steps"] == [[0, 0, 10, 25.0], [0, 0, 300, 50.0]]
+
+
+def test_life_part_skips_the_added_flat_a67_438():
+    """(AUDIT105 A67-438) PoB's 200 a cast = (74.5 base + 25.5 added flat) x 2: the Life part takes x2, not x200/74.5."""
+    assert models.pact_life_scale(200.0, 100.0) == 2.0
+    assert models.pact_life_scale(200.0, None) == 0.0
+    flat = models.pact_added_hit("Dark Pact", 20, 200.0, 100.0)
+    assert abs(flat - 51.0) < 1e-9
+    minions = [("Skeletal Warrior", 1000.0, 2.0, 7.5, 0.0)]
+    got = models.pact_press_model("Dark Pact", 20, minions, 0.0, 200.0 / 74.5, 2.0, flat)
+    assert f"= {(74.5 + 130.0) * 2 + 51.0:,.0f}" in got[2][0]["basis"]
+    old = models.pact_press_model("Dark Pact", 20, minions, 0.0, 200.0 / 74.5)
+    assert got[0] < old[0]  # (the overcount gone)
+    # another level keeps the flat as it is: level 1's base x2 + 51
+    lo, hi = models.PACT_DAMAGE["Dark Pact"][1]
+    one = models.pact_press_model("Dark Pact", 1, minions, 0.0, 200.0 / 74.5, 2.0, flat)
+    assert f"= {((lo + hi) / 2 + 130.0) * 2 + 51.0:,.0f}" in one[2][0]["basis"]

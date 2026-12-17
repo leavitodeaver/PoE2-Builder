@@ -33643,6 +33643,22 @@ def pact_scale(name: str, level: int, average_damage: float) -> float:
     return number(average_damage) / ((lo + hi) / 2) if number(average_damage) > 0 else 0.0
 
 
+def pact_life_scale(average_damage: float, base_hit: float) -> float:
+    """(MECHR30, AUDIT105 A67-438) PoB's multiplier on the built Pact's hit WITHOUT its added flat damage: AverageDamage
+    over setRates' BaseHitAvg (every type's skill base + added flat, CalcOffence 4135-4138). One multiplier for all types
+    (the Life part is Chaos: a build with other-type added damage under different modifiers reads it a little off, LOW).
+    0 when PoB gives either none."""
+    return number(average_damage) / number(base_hit) if number(average_damage) > 0 and number(base_hit) > 0 else 0.0
+
+
+def pact_added_hit(name: str, level: int, average_damage: float, base_hit: float) -> float:
+    """(MECHR30, A67-438) the built Pact's added flat damage as PoB hits with it: AverageDamage less its base at `level`
+    x pact_life_scale; 0 without both."""
+    k = pact_life_scale(average_damage, base_hit)
+    lo, hi = PACT_DAMAGE[name][max(1, min(20, int(level or 20)))]
+    return max(0.0, number(average_damage) - (lo + hi) / 2 * k) if k > 0 else 0.0
+
+
 def pact_model(name: str, level: int, minion_lives: dict, own_life: float, main_dps: float) -> list[dict]:
     """The rows for a granted Dark Pact / Abyssal Pact (see above): one cast's unscaled damage on the boss against the
     main skill's damage in the cast's 0.7 s; 0 unless it beats it."""
@@ -48391,8 +48407,8 @@ def pact_casts_per_kill(share: float, life: float, regen: float, rate: float) ->
     return float(math.ceil((life - removed) / net - 1e-9) + 1)
 
 
-def pact_press_model(name: str, level: int, minions: list[tuple], main_dps: float, scale: float = 0.0
-                     ) -> tuple[float, list[dict], list[dict]]:
+def pact_press_model(name: str, level: int, minions: list[tuple], main_dps: float, scale: float = 0.0,
+                     life_scale: float | None = None, added_hit: float = 0.0) -> tuple[float, list[dict], list[dict]]:
     """(MECHB70, above) (added DPS, mods, notes) for a granted Pact: `minions` [(skill, maximum Life, count, revive s,
     the skill's Full DPS[, Life regenerated a second])] of the build's Reviving minions; `main_dps` the main skill's.
     (MECHB82) The regeneration between casts raises the casts a Kill (pact_casts_per_kill) at the cast rate, which the
@@ -48401,7 +48417,12 @@ def pact_press_model(name: str, level: int, minions: list[tuple], main_dps: floa
     (MECHR30, an UNDERCOUNT / OVERCOUNT by the build) `scale`: PoB's own hit for the Pact it built over the base's mean
     (pact_scale: the build's Spell / Chaos modifiers, crit and the boss's resistance); the Life part, which PoB maps
     nowhere (skeletal_chains_aoe_%_health_dealt_as_chaos_damage: no SkillStatMap entry, checked overlay + vendor), is
-    the same Chaos hit and is scaled alike (as Arsonist's Life part, R65-1). 0: unscaled, x(1 + PACT_CRIT), as before."""
+    the same Chaos hit and is scaled alike (as Arsonist's Life part, R65-1). 0: unscaled, x(1 + PACT_CRIT), as before.
+    (MECHR30, AUDIT105 A67-438, an OVERCOUNT) `scale` holds the build's FLAT added spell damage too (AverageDamage over
+    the skill's base alone). With `life_scale` (pact_life_scale: AverageDamage over setRates' BaseHitAvg, PoB's
+    multiplier without the flat) a cast = (base + Life part) x life_scale + `added_hit` (the flat as PoB hits with it,
+    pact_added_hit: the same at every level, so granted_steps' other levels don't scale it); None: x `scale`, as before
+    (an older bridge without BaseHitAvg)."""
     level = max(1, min(20, int(level or 20)))
     lo, hi = PACT_DAMAGE[name][level]
     share = PACT_DARK_SHARE if name == "Dark Pact" else level / 100
@@ -48427,7 +48448,12 @@ def pact_press_model(name: str, level: int, minions: list[tuple], main_dps: floa
             rate = lo_r
         k = pact_casts_per_kill(share, life, regen, rate)
         supply = supply_at(rate)
-        hit = ((lo + hi) / 2 + share * life) * (scale if scale > 0 else 1 + PACT_CRIT)
+        if life_scale is not None and life_scale > 0:
+            hit = ((lo + hi) / 2 + share * life) * life_scale + max(float(added_hit or 0.0), 0.0)
+        elif scale > 0:
+            hit = ((lo + hi) / 2 + share * life) * scale
+        else:
+            hit = ((lo + hi) / 2 + share * life) * (1 + PACT_CRIT)
         dead = dps / count * revive / k if k != math.inf else 0.0  # (its damage lost while dead, a cast)
         gain = hit - lost_main - dead
         if best is None or gain > best[0]:
@@ -48445,8 +48471,11 @@ def pact_press_model(name: str, level: int, minions: list[tuple], main_dps: floa
              f"Life each): {share:.0%} of its Life a cast, {kills}, and revives in {revive:.3g} s "
              f"(revive_seconds): at most {supply_text} casts a second ({1 / PACT_CAST:.2f} by the {PACT_CAST:g} s cast). A "
              f"cast: level {level}'s {lo}-{hi} {PACTS[name]} + {share:.0%} of {life:,.0f}, "
-             + (f"x{scale:.3g} by PoB's own hit of it (its modifiers, crit and the boss's resistance) = {hit:,.0f} (row, unscaled: "
-                  f"{hit / scale * (1 + PACT_CRIT):,.0f})"
+             + ((f"x{life_scale:.3g} by PoB's own hit of it (its modifiers, crit and the boss's resistance) + "
+                   f"{max(float(added_hit or 0.0), 0.0):,.0f} of its added flat damage as PoB hits with it" if life_scale
+                   and life_scale > 0 else f"x{scale:.3g} by PoB's own hit of it (its modifiers, crit and the boss's "
+                   f"resistance)") + f" = {hit:,.0f} (row, unscaled: "
+                  f"{((lo + hi) / 2 + share * life) * (1 + PACT_CRIT):,.0f})"
                 if scale > 0 else f"{hit:,.0f} UNSCALED (no PoB skill: an undercount)")
              + f", less {lost_main:,.0f} of the main skill's damage in its {PACT_CAST:g} s and "
              f"{dead:,.0f} of the minion's own while dead (PoB's Full DPS entry): {gain:+,.0f} a cast; "

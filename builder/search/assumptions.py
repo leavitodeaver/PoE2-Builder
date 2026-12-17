@@ -20669,7 +20669,7 @@ class Assumptions:
                 pact_level = models.item_skill_level(line_level, models.item_skill_built_level(
                     self.build.groups() if callable(getattr(self.build, "groups", None)) else [], m.group(1)))
                 # (MECHR30) the cast scaled by PoB's own hit of the Pact it built (models.pact_scale; 0: unscaled)
-                pact_scale = 0.0
+                pact_scale, pact_life, pact_flat = 0.0, None, 0.0
                 for g in (self.build.groups() if callable(getattr(self.build, "groups", None)) else []):
                     if str(g.get("source") or "").startswith("Item") and m.group(1) in [
                             x.get("name") for x in (g.get("gems") or [])[:1]]:
@@ -20677,9 +20677,15 @@ class Assumptions:
                             sets = self.build.call("setRates", index=g["index"], active=1).get("sets") or []
                         except Exception:  # (an older bridge: unscaled, as before)
                             sets = []
-                        pact_scale = max(pact_scale, models.pact_scale(
-                            m.group(1), pact_level, (sets[0] if sets else {}).get("AverageDamage")))
-                pact_got = models.pact_press_model(m.group(1), pact_level, minions, main, pact_scale)
+                        pact_set = sets[0] if sets else {}
+                        if models.pact_scale(m.group(1), pact_level, pact_set.get("AverageDamage")) > pact_scale:
+                            pact_scale = models.pact_scale(m.group(1), pact_level, pact_set.get("AverageDamage"))
+                            # (AUDIT105 A67-438: the Life part at PoB's multiplier without the added flat)
+                            pact_life = models.pact_life_scale(pact_set.get("AverageDamage"),
+                                                               pact_set.get("BaseHitAvg")) or None
+                            pact_flat = models.pact_added_hit(m.group(1), pact_level, pact_set.get("AverageDamage"),
+                                                              pact_set.get("BaseHitAvg"))
+                pact_got = models.pact_press_model(m.group(1), pact_level, minions, main, pact_scale, pact_life, pact_flat)
                 # (MECHR30, the manager 13:58 item 1: a search UNDERCOUNT) the added DPS by level, so a tree / gear
                 # trial that adds Int raises it as PoB raises the built level (POE2T32210: PoB's own trial does; a
                 # fixed value didn't move): models.granted_steps on the bridge's gemRequirements
@@ -20691,7 +20697,8 @@ class Assumptions:
                         pact_reqs = []
                     pact_steps = models.granted_steps(
                         pact_reqs, line_level, number(getattr(getattr(self.build, "ctx", None), "level", 0)),
-                        lambda lv: models.pact_press_model(m.group(1), lv, minions, main, pact_scale)[0])
+                        lambda lv: models.pact_press_model(m.group(1), lv, minions, main, pact_scale, pact_life,
+                                                            pact_flat)[0])
                     if len(pact_steps) > 1:
                         pact_got[1][0]["args"] = {**pact_got[1][0]["args"], "steps": pact_steps}
                 added, pact_mods, pact_notes = models.fit_added(*pact_got, time_scales(self.build))  # (TIME2)
