@@ -34838,6 +34838,7 @@ GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
     "Archon of Chayula": (100, {"chaos hit": 20}), "Hammer of the Gods": (20, {"heavy stun": 20}),
     "Walking Calamity": (50, {}), "Skyfall": (270, {}),
     "Shock and Awe": (50, {"shock": 5}),  # (R10 GEMR14: r10_gemr1.SHOCK_AND_AWE's note; flat, GLORY_FLAT_EVENTS)
+    "Nightmare": (100, {}),  # (R10 GEMR14: GLORY_FROM_SHADES; r10_gemr1.NIGHTMARE's note)
 }
 # (MECHB52; GEM32's find via the manager 17:20: Molten Blast scored 0, PoB alone 60 DPS) Molten Blast is NOT a Glory skill:
 # the player gem's sets carry no Glory stat (checked: MoltenBlastPlayer / MoltenBlastSecondaryPlayer constant, implicit and
@@ -34881,6 +34882,12 @@ GLORY_FROM_WARD = {"Skyfall": 1.0}
 # 5 Rage/s regeneration doesn't count (no Glory while its instance is up, which `every` already waits out). Rows: per gain
 # event (R58-5's low row: Glory a second = Rage gain events a second at maximum). No Rage at maximum: 0, said.
 GLORY_FROM_RAGE = {"Walking Calamity": 1.0}
+# (R10 GEMR14; r10_gemr1.NIGHTMARE's note) Nightmare "Build Glory by creating Shades": gain_X_glory_when_a_shade_is_created
+# 10 (NightmarePlayer's set, game 27404403), 100 a use. Glory a second = 10 x stats["_shades_made"]'s Shades a second
+# (r10_gemr1.shades_made: the build's own Shade makers, a round behind, as the Rage and Ward ones). Creating a Shade
+# isn't an event against a monster: the 0.5 s per-monster rule doesn't apply (as Life / Ward spent; MEDIUM). Its own
+# new Shade comes while its instance is up: no Glory for it.
+GLORY_FROM_SHADES = {"Nightmare": 10.0}
 # KeywordPopups Glory (build 26476662): "each Skill can only generate Glory once every 0.5 seconds per monster" (MECHC2,
 # RESEARCH4 glory-warcry-flat-rates.md, HIGH for the text; before, every event counted: a Banner at 6 hits/s got a use
 # every 1.7 s). On one boss: a gain, then 0.5 s, then the wait for the skill's next event, so gains/s = E / (1 + 0.5 E)
@@ -34964,7 +34971,7 @@ def glory_gains(events: float, uses: float) -> float:
 GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 10.0, "Skyfall": 20.0,
                   "Starborn Onslaught": 8.0, "Hammer of the Gods": 2.5, "Archon of Chayula": 10.0,
                   "Spear of Solaris": SOLARIS_PULSE_SECONDS,
-                  "Shock and Awe": 10.0}  # (R10 GEMR14: its buff, base_skill_effect_duration 10000; MEDIUM: the buff read as its instance)
+                  "Shock and Awe": 10.0, "Nightmare": 15.0}  # (R10 GEMR14: its buff, base_skill_effect_duration 10000; MEDIUM: the buff read as its instance)
 # (REWORK1, AUDIT87 pass 32's base_skill_effect_duration readers) 1.0.0 line 959: "Hammer of the Gods: Hammerfall duration
 # is now unscalable". The 1.0 export moves its 2500 from base_skill_effect_duration to skill_unscalable_fall_time_ms
 # ("Hammerfall delay is {0} second", hammer_of_the_gods.csd 27335028). So under the 1.0 rules its instance is the base
@@ -34972,7 +34979,7 @@ GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 
 # skipped it already, the same answer; over PoB's 0.5 data under the 1.0 rules it had read PoB's scaled duration).
 GLORY_UNSCALABLE_10 = frozenset({"Hammer of the Gods"})
 GLORY_OWN_DURATION = frozenset({"Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught", "Hammer of the Gods",
-                                "Shock and Awe"})
+                                "Shock and Awe", "Nightmare"})
 
 
 def glory_instance(name: str, stats: dict | None = None) -> float:
@@ -35486,6 +35493,12 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                        "(R58-5, MEDIUM-LOW, UNVERIFIED)" + (
                            f"; row, 1 Glory a gain event: {low:.2f} Glory/s, one use per "
                            f"{glory_instance(name, stats) + cost / low:.1f} s" if 0 < low < number(at_max) else ""))
+            if name in GLORY_FROM_SHADES:  # (R10 GEMR14: GLORY_FROM_SHADES' note)
+                made, made_how = stats.get("_shades_made") or (0.0, "no Shade-making skill read")
+                glory += GLORY_FROM_SHADES[name] * number(made)
+                gain_events += number(made)
+                how = (f"{number(made):.3f} Shades made a second ({made_how}) x {GLORY_FROM_SHADES[name]:g} Glory "
+                       "(gain_X_glory_when_a_shade_is_created)")
             inc = lines["inc"] + (lines["banner_inc"] if banner else 0.0)
             if inc and glory > 0:
                 glory *= max(0.0, 1 + inc / 100)
@@ -41782,7 +41795,9 @@ DIFFERENT_WINDOW = 8.0
 # (R10 GEMR14) skills the game triggers that PoB's data types only Triggerable (no Triggered type, so the bridge's
 # triggered flag is false): Shock and Awe's Charged Bolts ("Triggering Charged Bolts on Melee Hit" while its buff lasts;
 # r10_gemr1.SHOCK_AND_AWE's note). Read as triggered here and by assumptions.PRESS_TRIGGERED_NAMES.
-TRIGGERED_BY_NAME = frozenset({"Charged Bolts"})
+TRIGGERED_BY_NAME = frozenset({"Charged Bolts", "Shade Whip"})
+# (R10 GEMR14) Shade Whip (NightmareStrikePlayer: UsedByDemonShade, skill_disabled_unless_cloned) is Nightmare's demons'
+# attack, never the player's: the same reading (r10_gemr1.NIGHTMARE's note)
 
 
 # (RAMP5, RAMP4's (5) 2: an OVERCOUNT on short fights) a cooldown skill counted per 8 s was held as used within 8 s from

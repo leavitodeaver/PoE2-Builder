@@ -4165,3 +4165,119 @@ def shock_and_awe(build, main, stats: dict, assume) -> tuple[list[dict], float, 
         "play": ("Shock the boss to fill Shock and Awe's Glory (5 a Shock, 50 a use), cast it at 50, then hit in melee "
                  "while the buff lasts: added Lightning on every Attack and a Charged Bolt each Melee Hit. Without "
                  "Shocks: no Glory, no buff.")}], True
+
+
+# Nightmare (R10 GEMR14; stub row 127). 1.0 act_dex.lua NightmarePlayer (Attack, Glory, Daggers): "Build Glory by creating
+# Shades. When you have maximum Glory, invoke unspeakable powers to create a new Shade, then transform all of your Shades
+# into invulnerable creatures of nightmare. These demonic shades act on their own and no longer copy your Skills or deal
+# your damage, but can move and Attack freely until the energy animating them expires." Its set (game 27404403):
+# gain_X_glory_when_a_shade_is_created 10, active_skill_requires_X_glory 100, base_skill_effect_duration 15000,
+# demon_shade_buff_damage_+%_per_darkness_consumed 3, demon_shade_infusion_duration_ms 5000, base_deal_no_damage,
+# summons_demon_shade. The demons' attack is Shade Whip (NightmareStrikePlayer: Melee Strike, UsedByDemonShade,
+# skill_disabled_unless_cloned, 156% at 20, attack speed -70%).
+# No reader (checked: git grep of Nightmare / NightmarePlayer / glory_when_a_shade / demon_shade / 'Shade Whip' over
+# builder + engine of gem-10, mech-r1, parse-3, fixup-2, items-17, roles-1, rel-6, pbexport-8, seedfix-1, main: only
+# fixup-2's context.py comment naming Shade Whip as Nightmare's granted Strike; poe2db not fetched: UNVERIFIED second
+# source). Real PoB (POE2T31269, Viper's Bite + Shroud with Mana lines): PoB scores Shade Whip at its own rate, +5.18 Full
+# DPS, whatever the Glory (OVER as PoB's number); our score read the group by Shade Whip (GEM46's fallback: Nightmare's
+# set deals no damage) as a press with no rate: 0, and nothing for the demons (22.593 both arms: an UNDERCOUNT).
+# Model (the build's own rates; none: 0):
+# - Shades made a second (shades_made): the Shade makers the Ambush model counts (preview.stealth.ambush_model's
+#   `makers`): Shroud at its use rate, the Assassin's Stealth entries (Bloodstalker, Into The Shadows), Perfect Crime's
+#   Scapegoat; plus Duplicity's triggers (each leaves a Shade). Not read (UNDERCOUNT, labelled): Shadow Assault, Shadow
+#   Extraction, Curtain Call, Shadowstep, the illusion spawns and the Infiltrator's other Shade lines.
+# - Uses a second: the generic Glory plan (models.GLORY_FROM_SHADES: 10 a Shade, 100 a use; the 15 s demons read as its
+#   instance, MEDIUM).
+# - Demons at a use: the Shades alive (made a second x their seconds, at most the limit; preview.stealth's limit and
+#   duration lines) + its own new one, at most the limit. Each attacks with Shade Whip at PoB's rate (its useRates row
+#   TotalDPS: PoB scores it with the player's weapon and stats; the text says the demons "no longer ... deal your
+#   damage": how they are scaled is UNVERIFIED, MEDIUM-LOW, RESEARCH) for the instance: DPS = min(1, uses x seconds) x
+#   demons x Shade Whip's DPS. Not read (labelled, the lower side): the +3% damage per Darkness consumed (5 s infusion);
+#   the Ambush repeats the transformed Shades no longer give (the upper side, small).
+NIGHTMARE = "Nightmare"
+SHADE_WHIP = "Shade Whip"
+NM_ENTRY = "model-gemr14-nightmare"
+
+
+def shades_made(build, main, stats: dict) -> tuple[float, str]:
+    """(Shades the build makes a second, how) from its Shade makers (see above); 0 with none."""
+    from builder.preview import assassin as asn, duplicity as dup, stealth
+    from builder.preview.infiltrator import scapegoat_shades
+    from builder.search import conditions, models
+    try:
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    except Exception:  # (a stand-in build)
+        return 0.0, "the build's groups not read"
+    request = getattr(getattr(build, "ctx", None), "request", None)
+    read = {**build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *dup.FIELDS]))), **stats,
+            "_boss": getattr(request, "boss", None)}
+    parts = []
+    group = stealth._stealth_group(groups, stealth.STEALTH_SKILL)
+    if group is not None:
+        rows = build.call("useRates", indices=[group["index"]])["rates"]
+        row = next((r for r in rows if r.get("name") == stealth.STEALTH_SKILL), None)
+        used, why, _ = conditions.skill_use_rate(row, models.press_choices(build)) if row else (0.0, "", True)
+        parts.append((used, f"Shroud {used:.3f}/s ({why})"))
+    if asn.allocated(build) & {asn.FIRST_BLOOD, asn.VEIL_OF_NIGHT, asn.ELUSIVE_SHADE}:
+        entered, entered_how, _ = asn.stealth_entries(build, read)
+        parts.append((entered, "; ".join(entered_how) or "the Assassin's Stealth entries"))
+    goat, goat_how = scapegoat_shades(build, read)
+    parts.append((goat, goat_how or "Scapegoat"))
+    if stealth._stealth_group(groups, dup.DUPLICITY) is not None:
+        baited, _ = dup.duplicity_rate(build, read)
+        parts.append((baited, f"Duplicity {baited:.3f}/s"))
+    total = sum(max(number(r), 0.0) for r, _ in parts)
+    return total, "; ".join(h for r, h in parts if r > 0) or "no Shade maker used"
+
+
+def nightmare_shape(uses: float, seconds: float, made: float, shade_seconds: float, limit: int) -> tuple[float, float]:
+    """(uptime, demons a use) from `uses` a second, the demons' `seconds`, Shades `made` a second, a Shade's
+    `shade_seconds` and the Shade `limit`."""
+    up = min(1.0, max(number(uses), 0.0) * max(number(seconds), 0.0))
+    alive = min(float(limit), max(number(made), 0.0) * max(number(shade_seconds), 0.0))
+    return up, min(float(limit), alive + 1.0) if up > 0 else 0.0
+
+
+def nightmare(build, main, stats: dict, assume) -> tuple[float, list[dict], bool]:
+    """(demons' DPS, notes, held) for Nightmare (see above). Publishes build.shades_made = (Shades a second, how) for
+    models.GLORY_FROM_SHADES (glory_stats, a round behind); held: an enabled group holds it (PoB's Shade Whip entry cut)."""
+    if not rules10.on() or main is None or not callable(getattr(build, "groups", None)):
+        return 0.0, [], False
+    group = next((g for g in build.groups() if g.get("enabled", True)
+                  and any(x.get("name") == NIGHTMARE and x.get("enabled", True) for x in g.get("gems") or [])), None)
+    if group is None:
+        build.shades_made = None
+        return 0.0, [], False
+    from builder.preview import stealth
+    from builder.search import models
+    made, made_how = shades_made(build, main, stats)
+    build.shades_made = (made, made_how)
+    uses, uses_how = (assume.glory_caps() or {}).get(NIGHTMARE, (0.0, "its Glory wasn't read"))
+    try:
+        instances = assume.glory_instances()
+    except Exception:  # (a stand-in in a unit test)
+        instances = {}
+    seconds = models.glory_instance(NIGHTMARE, {"_glory_instances": instances})
+    limit, limit_how = stealth.shade_limit(build)
+    shade_seconds, _, _ = stealth.shade_inputs(build)
+    up, demons = nightmare_shape(number(uses), seconds, made, shade_seconds, limit)
+    names = [s.get("name") for s in group.get("skills") or []]
+    whip = 0.0
+    if SHADE_WHIP in names and up > 0:
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[names.index(SHADE_WHIP) + 1])["rates"]
+                        or []), None) or {}
+        whip = number(row.get("TotalDPS"))
+    dps = round(up * demons * whip, 2)
+    basis = (f"{made:.3f} Shades made a second ({made_how}) x 10 Glory: {number(uses):.4f} uses a second ({uses_how}); "
+             f"each use turns the Shades alive ({min(limit, made * shade_seconds):.2f}, {limit_how}, {shade_seconds:g} s "
+             f"each) and its own new one into {demons:.2f} demons for {seconds:.1f} s: up {up:.0%} x {demons:.2f} x Shade "
+             f"Whip {whip:,.1f} DPS (PoB's row, with the player's weapon and stats: how the demons are scaled is "
+             "UNVERIFIED, MEDIUM-LOW). PoB's own Shade Whip entry (its own rate whatever the Glory) taken out; Shade Whip "
+             "isn't the player's press. Not read: +3% damage per Darkness consumed (lower side); the Ambush repeats the "
+             "transformed Shades no longer give; Shades from Shadow Assault, Shadow Extraction, Curtain Call, Shadowstep "
+             "and the illusions (UNDERCOUNT)")
+    return dps, [{"label": f"{NIGHTMARE}: demon Shades from Shade-built Glory*", "value": f"+{dps:,.1f} DPS",
+                  "confidence": "MEDIUM-LOW", "entry": NM_ENTRY, "basis": basis,
+                  "play": ("Make Shades (Shroud, Duplicity, the Assassin's Stealth) to fill Nightmare's Glory (10 a "
+                           "Shade, 100 a use), then cast it with Shades out: each becomes a demon attacking for 15 s. "
+                           "Without Shade makers: no Glory, no demons.")}], True

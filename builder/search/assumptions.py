@@ -14023,6 +14023,11 @@ class Assumptions:
         hand_notes += gemr14_sa_notes
         if gemr14_sa_held:  # (the model owns the bolts' number while the gem is held, 0 included)
             self.cut_entries(owned_entry_cuts(build, gemr5_sm.SHOCK_AND_AWE, gemr5_sm.CHARGED_BOLTS))
+        gemr14_nm, gemr14_nm_notes, gemr14_nm_held = gemr5_sm.nightmare(build, main, stats, self)  # (R10 GEMR14: Nightmare)
+        hand_mods += [models.added_input("NightmareDemons", gemr14_nm)] if gemr14_nm > 0 else []
+        hand_notes += gemr14_nm_notes
+        if gemr14_nm_held:  # (the model owns the demons' number while the gem is held, 0 included)
+            self.cut_entries(owned_entry_cuts(build, gemr5_sm.NIGHTMARE, gemr5_sm.SHADE_WHIP))
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
@@ -21361,6 +21366,9 @@ class Assumptions:
         if paid:
             out = {**out, "_ward_spent": (sum(w for _, w in paid),
                                           ", ".join(f"{n} {w:.1f}/s" for n, w in paid if w > 0) or "none paid")}
+        made = getattr(self.build, "shades_made", None)  # (R10 GEMR14: models.GLORY_FROM_SHADES, a round behind)
+        if isinstance(made, tuple) and len(made) == 2:
+            out = {**out, "_shades_made": made}
         at_max = getattr(self.build, "rage_at_max", None)  # (MECHC59: models.GLORY_FROM_RAGE, a round behind)
         if isinstance(at_max, tuple) and len(at_max) == 3:
             out = {**out, "_rage_at_max": at_max}

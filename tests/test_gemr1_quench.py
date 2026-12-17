@@ -1630,3 +1630,40 @@ def test_gemr14_shock_and_awe(monkeypatch):
     assert held and not mods and dps == 0.0
     groups.clear()
     assert g.shock_and_awe(build, main, stats, assume) == ([], 0.0, [], False)
+
+
+def test_gemr14_nightmare(monkeypatch):
+    from builder import rules10
+    from builder.preview import stealth
+    from builder.search import models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert models.GLORY_SKILLS["Nightmare"] == (100, {}) and models.GLORY_FROM_SHADES["Nightmare"] == 10.0
+    assert models.glory_instance("Nightmare") == 15.0 and "Shade Whip" in models.TRIGGERED_BY_NAME
+    # (the Glory plan: 0.1 Shades a second x 10 = 1 Glory a second; a use per 15 s instance + 100 s)
+    plan, how = models.glory_plan(["Nightmare"], {"_shades_made": (0.1, "Shroud")}, None)
+    assert plan["Nightmare"][0] == pytest.approx(1 / 115.0, rel=0.02) and "Shades made" in how
+    plan, _ = models.glory_plan(["Nightmare"], {}, None)
+    assert plan.get("Nightmare", (0.0,))[0] == 0.0  # (no Shade maker: no Glory)
+    # (shape: 0.6 Shades alive + its own new one; capped at the limit)
+    assert g.nightmare_shape(0.01, 15.0, 0.1, 6.0, 3) == pytest.approx((0.15, 1.6))
+    assert g.nightmare_shape(0.1, 15.0, 2.0, 6.0, 3) == pytest.approx((1.0, 3.0))
+    assert g.nightmare_shape(0.0, 15.0, 2.0, 6.0, 3) == (0.0, 0.0)
+    groups = [{"index": 5, "enabled": True, "gems": [{"name": "Nightmare"}],
+               "skills": [{"name": "Nightmare"}, {"name": "Shade Whip"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        assert what == "useRates" and actives == [2]
+        return {"rates": [{"TotalDPS": 10.0}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    monkeypatch.setattr(g, "shades_made", lambda b, m, s: (0.1, "Shroud 0.100/s"))
+    monkeypatch.setattr(stealth, "shade_limit", lambda b: (3, "limit 3"))
+    monkeypatch.setattr(stealth, "shade_inputs", lambda b: (6.0, 0.5, ""))
+    assume = SimpleNamespace(glory_caps=lambda: {"Nightmare": (0.01, "x")}, glory_instances=lambda: {})
+    main = SimpleNamespace(name="Viper's Bite", attack=True, melee=True)
+    dps, notes, held = g.nightmare(build, main, {}, assume)
+    assert held and dps == pytest.approx(0.15 * 1.6 * 10.0) and build.shades_made == (0.1, "Shroud 0.100/s")
+    assume.glory_caps = lambda: {}
+    dps, notes, held = g.nightmare(build, main, {}, assume)  # (no Glory: no demons)
+    assert held and dps == 0.0
+    groups.clear()
+    assert g.nightmare(build, main, {}, assume) == (0.0, [], False) and build.shades_made is None
