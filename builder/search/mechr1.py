@@ -958,7 +958,8 @@ def greentusk_keep(entries: list[dict], hands: dict | None, keep: float) -> floa
 #   enhanced; "the first few seconds" of a long channel would be less: an OVERCOUNT there, named). Plain Ready: no effect.
 # - Worldcutter: "Using this Skill from Blood or Sand Stances creates Blood Ground or a damaging wall of wind": the
 #   Blood- / Sand-Enhanced set (LOW: read as the set the use performs).
-# Not read: Blade Plunge's Blood Ground / Sand Disks (its channel / Buried Blade combo, buried.py: a row), Gladiator's
+# Not read here: Blade Plunge's Blood Ground / Sand Disks (its channel / Buried Blade combo; MECHR14:
+# plunge_blood_ground scores its Blood Ground, plunge_disks counts its disks), Gladiator's
 # Prowess's and Bloodied Blade's sets (they enter the stance). No double count with buried.py: its disk_supply counts
 # disks and scores none (checked: no caller outside buried.py, 16 Dec).
 STANCE_VARIANTS: dict[str, dict[str, tuple[str | None, tuple[str, ...]]]] = {
@@ -1840,6 +1841,61 @@ def plunge_disks(uses: float, sand: float, others: float = 0.0, limit: int = 10)
         f"{'/'.join(str(h) for h in held)} hits for plunge 1..{n}'s Blades, the aimed Blade's disk on the boss (1 of "
         f"{fis}; row, all {fis}: {row:.2f} hits/s) + the other makers' {more:.2f} Blades/s near the boss, "
         f"{other_hits} hits each (held half the channel on average); MEDIUM-LOW")
+
+
+# --- Blade Plunge's Blood Ground from Blood Stance (MECHR14, the manager 17 Dec 01:41 row 1, from GEMR19; RESEARCH120 B33,
+# MEDIUM: Blood Ground from several makers doesn't stack, only the strongest applies) ------------------------------------
+# 1.0 text (overlay 27434897 BladePlungePlayer): "Using this Skill from Blood Stance ... creates Blood Pools ... around the
+# Buried Blades, damaging nearby enemies for as long as you hold the Skill". Its "Blood Ground" stat set (set 4:
+# base_physical_damage_to_deal_per_minute, radius 2 m, base_skill_effect_duration 4000 = base_maximum_channel_time_ms,
+# so read as lasting while held, as the Sand Disks set's, MEDIUM) is PoB's own: the search scores it only when it picks
+# that set as the main's, and then at full uptime on every use (PoB's DoT, no stance gate). Before this nothing scored it
+# from the Blood Stance uses (the STANCE_VARIANTS note: "Not read: Blade Plunge's Blood Ground"), and nothing published
+# it, so gem-10's blood_ground_dps (the strongest ground, never the sum) couldn't see it beside Blood Pool / Vaal
+# Standard's Blood Fields (an OVERCOUNT after the merge where both are under the boss).
+# Uptime on the boss: the share s of its plunges from Blood Stance (stance_shares' blood + both, the same share
+# plunge_disks reads for Sand), and within such a channel of n plunges (plunge.best_channel) the pool round the aimed
+# fissure's Blade (plunge.AIMED_SHARE's headline: the aimed Blade at the boss, LOW) stands from the first plunge's Blade to
+# the release: (n - 1) / n of the channel (pools of later Blades overlap it: one ground). Headline s x (n - 1) / n; the
+# row: s (a pool at the boss from the channel's start, or the set's 4 s lingering past the release). Not read (named):
+# Blood-Soaked uses (coat_shares; an UNDERCOUNT), a Blade Plunge BESIDE the main on that set (its Full DoT entry at full
+# uptime: an OVERCOUNT where Full DPS adds it).
+PLUNGE_BLOOD_SET = "Blood Ground"
+PLUNGE_BLOOD_ENTRY = "model-mechr14-plunge-blood-ground"
+
+
+def plunge_blood_ground(sets: list[dict], uses: float, blood: float, scored: str | None = None, limit: int = 10
+                        ) -> tuple[float, tuple[float, float, float] | None, list[dict]]:
+    """(added DPS, (DoT a second, uptime 0..1, PoB's counted DPS) or None, notes) of Blade Plunge's Blood Ground on the
+    boss: `sets` the main group's setRates sets, `uses` its plunges a second, `blood` the share of them from Blood Stance
+    (blood + both), `scored` the main's scored set label (PoB counts the DoT at full uptime when it is this set), `limit`
+    the Buried Blade Limit. Added = DoT x uptime - PoB's counted (see above)."""
+    from builder.preview import plunge as plunge_preview
+
+    row = next((s for s in sets or [] if s.get("label") == PLUNGE_BLOOD_SET), None)
+    if row is None:
+        return 0.0, None, []
+    dot = max(float(row.get("TotalDot") or 0.0), 0.0)
+    s = min(max(float(blood or 0.0), 0.0), 1.0)
+    u = max(float(uses or 0.0), 0.0)
+    n, _ = plunge_preview.best_channel(u, int(limit))
+    up = s * (n - 1) / n if n > 0 else 0.0
+    counted = dot if scored == PLUNGE_BLOOD_SET else 0.0
+    added = dot * up - counted
+    if dot <= 0 or (s <= 0 and counted <= 0):
+        return 0.0, (dot, 0.0, counted), []
+    return added, (dot, up, counted), [{
+        "label": "Blade Plunge: Blood Pools from Blood Stance*", "value": f"{dot * up:,.1f} DPS",
+        "confidence": "LOW", "entry": PLUNGE_BLOOD_ENTRY,
+        "basis": (f"{dot:,.1f} Physical a second (PoB's Blood Ground set) x up {up:.0%}: {s:.0%} of its {u:.2f} "
+                  f"plunges/s from Blood Stance, the pool round the aimed fissure's Blade at the boss (LOW) from the first "
+                  f"plunge to the release of a {n}-plunge channel ({max(n - 1, 0)}/{n}); row, the whole channel: "
+                  f"{dot * s:,.1f}. "
+                  + (f"PoB scores this set at full uptime ({counted:,.1f}), so {added:+,.1f} is added. " if counted else "")
+                  + "Only the strongest Blood Ground applies on the boss (RESEARCH120 B33): other makers (Blood Pool, "
+                  "Vaal Standard's Blood Fields) add only beyond it (build.plunge_blood_ground)"),
+        "play": (f"Enter Blood Stance before you channel Blade Plunge, aim a fissure at the boss and hold: Blood Pools "
+                 f"stand round the Blades while held. Without Blood Stance: 0; as built: {dot * up:,.1f} DPS")}]
 
 
 # --- A Sand Stance skill with Eroding Sands BESIDE the main (MECHR5, the manager 16 Dec 11:17 row 2; an UNDERCOUNT

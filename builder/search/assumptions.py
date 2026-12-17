@@ -12652,6 +12652,7 @@ class Assumptions:
                 "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window),
                 path=mr7dp_path)
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
+        build.plunge_blood_ground = None  # (MECHR14: reset each call; set below for a Blade Plunge main)
         if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on():
             # (MECHR4: Blade Plunge's Sand Disks from its Sand Stance uses, for Eroding Sands in conditions, a round
             # behind; the share from the stance model's own reads, as the STANCE_VARIANTS block above)
@@ -12675,6 +12676,15 @@ class Assumptions:
             build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"], mr4bp_others,
                                                      mr7bp_limit), main.name)
             build.sand_spent = (mr4bp_u * (mr4bp_shares["sand"] + mr4bp_shares["both"]), main.name)  # (MECHR5 row 2)
+            # (MECHR14 row 1, RESEARCH120 B33: its Blood Ground from Blood Stance, scored at its uptime and published as
+            # (DoT, uptime, PoB's counted) for the strongest-ground readers, gem-10's blood_ground_dps, a round behind)
+            mr14bg_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            mr14bg_added, mr14bg_pair, mr14bg_notes = mechr1.plunge_blood_ground(
+                mr14bg_sets, mr4bp_u, mr4bp_shares["blood"] + mr4bp_shares["both"], main.stat_set, mr7bp_limit)
+            build.plunge_blood_ground = mr14bg_pair
+            if abs(mr14bg_added) > 1e-9:
+                hand_mods = hand_mods + [models.added_input("PlungeBloodGround", mr14bg_added)]
+            hand_notes = hand_notes + mr14bg_notes
         if main is not None and rules10.on():
             # (MECHR5 row 2, mechr1.SIDE_STANCE_DISKS' note: the Sand Stance entries left for an Eroding Sands skill
             # beside the main, for conditions.break_others, a round behind; only with such a group)
