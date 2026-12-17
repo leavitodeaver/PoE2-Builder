@@ -11334,7 +11334,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + lion_mods, hand_notes + lion_notes
             repeats_added = models.repeats_added(lion_mods)
             hit_cut(build, lion_mods, main.name if main else None)  # (MECHB54: its hits a use, models.with_hits_per_use)
-        gemr31_sr_mods, gemr31_sr_notes = r10_gemr1.soulrend_repeats(main, forbidden)  # (GEMR31: Soulrend's 2 Repeats)
+        gemr31_sr_mods, gemr31_sr_notes = r10_gemr1.soulrend_repeats(main, forbidden, texts)  # (GEMR31: Soulrend's 2 Repeats; GEMR32: + chance)
         if gemr31_sr_mods:
             hand_mods, hand_notes = hand_mods + gemr31_sr_mods, hand_notes + gemr31_sr_notes
             hit_cut(build, gemr31_sr_mods, main.name)

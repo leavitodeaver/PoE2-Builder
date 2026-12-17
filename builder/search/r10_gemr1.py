@@ -7423,13 +7423,39 @@ def beetle_swarm_for(assumptions, main, stats: dict, forbidden=frozenset()) -> t
 # Barrage (barrage_model), Freezing Salvo / Unleash / Zarokh's Revolt Seals (the Seal model), Lioneye / 'chance to
 # Repeat' lines (lioneye_model), all with the 5%; the tamed beast's ArchnemesisAddBuffEchoistPlayer skill_repeat_count:
 # no reader (FOR the beast lane, named in the report). Spell Echo / Zarokh's Refrain are Echo cascades, not Repeats.
+# (GEMR32, GEMR31's named small OVERCOUNT) A 'Repeatable Spells have N% chance to Repeat (an additional time)' line
+# (Now and Again; models.REPEAT_LINE, lines summed, at most 100%) is read by the ledger (now-and-again-repeat /
+# tree10a-repeat-additional-spells: x(1 + 0.95 r) more Spell Damage under RepeatableSpell, which Soulrend, Spell +
+# Multicastable, meets when not Triggered). Times Soulrend's x3 that MULTIPLIED: 3 (1 + 0.95 r). The game: one more
+# Repeat at chance r on top of its 2 ('an additional time'), so 3 + r projectiles a use in 1 + 0.05 (2 + r) the time.
+# Soulrend's own MORE is now (3 + r) / (1 + 0.95 r) on its hits (cancelling the ledger's on the hit, its 3 + r hits a
+# use to the hit readers) and its Speed 1 / (1 + 0.05 (2 + r)). The ledger's more Spell Damage still reaches its
+# debuff's damage over time (re-applied, not stacked: the ledger's own reading for every Repeatable spell, not changed
+# here). With both ledger entries forbidden: r 0 (the ledger adds nothing either).
+SOULREND_REPEAT_ENTRIES = {"now-and-again-repeat": False, "tree10a-repeat-additional-spells": True}  # (id: 1.0 wording)
 SOULREND = "Soulrend"
 SOULREND_REPEATS = 2  # (active_skill_base_number_of_rapid_fire_repeats)
 SOULREND_ENTRY = "model-gemr31-soulrend-repeats"
 
 
-def soulrend_repeats(main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): Soulrend's 2 Repeats a use (3 projectiles) at 5% longer use time each (see above)."""
+def soulrend_chance(texts, forbidden=frozenset()) -> float:
+    """(GEMR32) The summed 'Repeatable Spells have N% chance to Repeat' chance (0..1) the ledger reads (see above)."""
+    from builder.search import models
+    total = 0.0
+    for t in texts or ():
+        m = models.REPEAT_LINE.search((t or "").strip())
+        if not m:
+            continue
+        extra = "additional time" in m.group(0).lower()
+        entry = next(k for k, v in SOULREND_REPEAT_ENTRIES.items() if v == extra)
+        if entry not in forbidden:
+            total += float(m.group(1))
+    return min(1.0, total / 100)
+
+
+def soulrend_repeats(main, forbidden=frozenset(), texts=()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Soulrend's 2 Repeats a use (3 projectiles) at 5% longer use time each (see above); with a spell
+    'chance to Repeat' line (`texts`), one more Repeat at that chance, added, not multiplied (GEMR32)."""
     from builder.search import models
     if not rules10.on() or main is None or getattr(main, "name", None) != SOULREND or SOULREND_ENTRY in forbidden:
         return [], []
@@ -7437,16 +7463,23 @@ def soulrend_repeats(main, forbidden=frozenset()) -> tuple[list[dict], list[dict
     if getattr(main, "triggered", False):
         return [], [{"label": label, "value": "x1", "confidence": "HIGH", "entry": SOULREND_ENTRY,
                      "basis": "a Triggered Soulrend doesn't Repeat (KeywordPopups Repeat)"}]
-    hits = 1 + SOULREND_REPEATS
-    longer = 1 + models.REPEAT_TIME * SOULREND_REPEATS
-    mods = [models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (hits - 1), main.name), hits),
+    r = soulrend_chance(texts, forbidden)
+    hits = 1 + SOULREND_REPEATS + r
+    longer = 1 + models.REPEAT_TIME * (SOULREND_REPEATS + r)
+    ledger = 1 + 0.95 * r  # (the ledger's more Spell Damage for the line, on the hit too: divided back out)
+    mods = [models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (hits / ledger - 1), main.name), hits),
             models.raw_mod("Speed", "MORE", 100 * (1 / longer - 1), main.name)]
+    chance_how = (f"; with the build's {r:.0%} chance to Repeat an additional time: {hits:g} projectiles on average, "
+                  f"one Repeat more at that chance, ADDED (not x3 times the ledger's x{ledger:.3f}: that would be "
+                  f"x{3 * ledger / (1 + models.REPEAT_TIME * SOULREND_REPEATS):.3f}, here x{hits / longer:.3f})"
+                  if r > 0 else "")
     return mods, [{
         "label": label, "value": f"x{hits / longer:.3f} hit DPS", "confidence": "MEDIUM", "entry": SOULREND_ENTRY,
-        "basis": (f"Soulrend Repeats {SOULREND_REPEATS} times (1.0 stat; PoB reads none): {hits} projectiles a use, "
-                  f"each taken to hit the boss (it seeks: MEDIUM), in x{longer:.2f} the use time (KeywordPopups Repeat: "
-                  f"5% longer each): uses x{1 / longer:.3f} (PoB's rate was too high), hits x{hits / longer:.3f}; its "
-                  "debuff re-applied, not stacked"),
+        "basis": (f"Soulrend Repeats {SOULREND_REPEATS} times (1.0 stat; PoB reads none): {1 + SOULREND_REPEATS} "
+                  f"projectiles a use, each taken to hit the boss (it seeks: MEDIUM), in x"
+                  f"{1 + models.REPEAT_TIME * SOULREND_REPEATS:.2f} the use time (KeywordPopups Repeat: 5% longer "
+                  f"each): uses x{1 / longer:.3f} (PoB's rate was too high), hits x{hits / longer:.3f}; its debuff "
+                  "re-applied, not stacked" + chance_how),
         "play": f"Soulrend: each cast fires {hits} projectiles in {longer:.2f}x the cast time"}]
 
 
