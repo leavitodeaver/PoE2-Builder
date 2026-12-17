@@ -13785,6 +13785,11 @@ class Assumptions:
         hand_notes += gemr6_go_notes
         if gemr6_go_notes:
             self.cut_entries(owned_entry_cuts(build, gemr5_cv.GOUGE, gemr5_cv.FLESH_CHUNKS))
+        gemr29_dm, gemr29_dm_notes, gemr29_dm_held = gemr5_cv.dismember(build, stats)  # (GEMR29: Dismember's chunks)
+        hand_mods += [models.added_input("DismemberFleshChunks", gemr29_dm)] if gemr29_dm > 0 else []
+        hand_notes += gemr29_dm_notes
+        for gemr29_dm_name in gemr29_dm_held:  # (PoB's own entry, at its cast rate with no kill, out of Full DPS)
+            self.cut_entries(owned_entry_cuts(build, gemr29_dm_name, gemr5_cv.FLESH_CHUNKS))
         gemr6_ib, gemr6_ib_notes, gemr6_ib_held = gemr5_cv.impaling_blade(build, stats)  # (R10 GEMR6: 1.0's swords)
         hand_mods += [models.added_input("ImpalingBlade10", gemr6_ib)] if gemr6_ib > 0 else []
         hand_notes += gemr6_ib_notes

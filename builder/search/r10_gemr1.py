@@ -2404,6 +2404,91 @@ def gouge(build, stats: dict) -> tuple[float, list[dict]]:
                   "play": "Inflict Bleeding with the supported attack: each Bleed carves a chunk (without Bleed: 0)"}]
 
 
+# Dismember I / II (GEMR29; MECHR26 row 86; an OVERCOUNT in Full DPS, an UNDERCOUNT for II's Wind Blades). 1.0
+# sup_dex.lua SupportDismemberPlayer / Two (Attacks you use yourself that Hit): "Supported Skills Trigger Flesh Chunks
+# when they Dismember a target" (support_%_chance_trigger_flesh_chunks_on_slice 100); II also "10% chance to Trigger
+# Flesh Chunks when a Wind Blade it creates is activated" (support_%_chance_trigger_flesh_chunks_on_windblade_stack_hit
+# 10; gem_stat_descriptions). Dismember happens on a KILL (KeywordPopups Dismember: "Some Hits will Dismember Monsters
+# they kill"). The granted act_dex.lua TriggeredSupportDismemberPlayer (Flesh Chunks: baseMultiplier 1.68 at 20, NO
+# cooldown, a 1.5 m blast after 1.5 s, landing 0.1-3.5 m from the target: skill_fragment_min / max_firing_distance 1 / 35)
+# makes unique_monster_additional_flesh_chunk_projectiles 3 more against a Unique (rare 2, magic 1).
+# Real PoB POE2T32067 (Boneshatter + Dismember I or II, 1.0 overlay): PoB adds Flesh Chunks to the group at its cast rate
+# (0.962/s, 29.8 DPS) into Full DPS (54.7, the main's own 24.9), with no kill and no Wind Blade: an OVERCOUNT x2.2 of Full
+# DPS on a lone boss. No reader of ours (checked: git grep "Dismember|TriggeredSupportDismember|flesh_chunks_on_slice|
+# windblade_stack_hit" over gem-10 / mech-r1 / main builder + engine, 17 Dec: only Sharpened Blades' Dismember-on-kill
+# note and mech-r1's build.wind_blades_activated, published "for GEMR3's Dismember II" and read by nothing).
+# Model, main group only (as Gouge): PoB's own entry comes out of Full DPS; added: II's chunks from the build's own Wind
+# Blade activations on the boss (build.wind_blades_activated, mech-r1's; absent: 0, no flat rate) x 10% x (1 + 3) chunks
+# (the boss a Unique) x each PoB's chunk (TotalDPS / speed) x the share landing within reach (chunk_reach over 0.1-3.5 m,
+# LOW: the landing spread isn't published). Kill chunks (the preset's adds, build.kills) land at the dead add, not at
+# the boss: 0 in the headline (UNVERIFIED where adds die), a row with every kill's one chunk at the boss's reach.
+DISMEMBERS = ("Dismember I", "Dismember II")
+DISMEMBER_ID = "TriggeredSupportDismemberPlayer"
+DISMEMBER_WIND_STAT = "support_%_chance_trigger_flesh_chunks_on_windblade_stack_hit"
+DISMEMBER_WIND_10 = {"Dismember I": 0.0, "Dismember II": 10.0}
+DISMEMBER_UNIQUE_EXTRA = 3  # (unique_monster_additional_flesh_chunk_projectiles)
+DISMEMBER_LAND_MAX = 3.5  # m (skill_fragment_max_firing_distance 35)
+
+
+def dismember_reach(boss_radius: float, blast_radius: float) -> float:
+    """The share of Dismember's chunk landings (evenly over the 0.1-3.5 m disc) whose blast reaches the boss."""
+    r = max(number(boss_radius), 0.0) + max(number(blast_radius), 0.0)
+    if r >= DISMEMBER_LAND_MAX:
+        return 1.0
+    if r <= CHUNK_LAND_MIN:
+        return 0.0
+    return (r * r - CHUNK_LAND_MIN ** 2) / (DISMEMBER_LAND_MAX ** 2 - CHUNK_LAND_MIN ** 2)
+
+
+def dismember_model(activations: float, chance_pct: float, hit: float, reach: float) -> tuple[float, float]:
+    """(DPS, chunks a second on the boss) from `activations` Wind Blade activations a second at `chance_pct`."""
+    chunks = max(number(activations), 0.0) * max(number(chance_pct), 0.0) / 100 * (1 + DISMEMBER_UNIQUE_EXTRA)
+    return chunks * max(number(hit), 0.0) * min(max(number(reach), 0.0), 1.0), chunks
+
+
+def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
+    """(added DPS, notes, the held Dismember gems' names) for Dismember I / II on the main skill (see above)."""
+    if not rules10.on():
+        return 0.0, [], []
+    from builder.search import bosses
+
+    group = build.main_group() or {}
+    held = [g.get("name") for g in group.get("gems") or [] if g.get("enabled", True) and g.get("name") in DISMEMBERS]
+    if not group.get("enabled", True) or not held:
+        return 0.0, [], []
+    name = "Dismember II" if "Dismember II" in held else held[0]
+    label = f"{name}: Flesh Chunks*"
+    spot = next((i for i, s in enumerate(group.get("skills") or [], start=1)
+                 if (s.get("id") or s.get("skillId")) == DISMEMBER_ID), None)
+    if spot is None:
+        return 0.0, [{"label": label, "value": "0", "confidence": "LOW",
+                      "basis": f"PoB lists no {DISMEMBER_ID} in the main group (0)"}], held
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[spot])["rates"] or []), None) or {}
+    speed = number(row.get("speed"))
+    hit = number(row.get("TotalDPS")) / speed if speed > 0 else 0.0
+    boss_r, boss_how = bosses.hit_radius(stats)
+    blast = number(row.get("areaRadius") or row.get("AreaOfEffectRadius")) / 10 or 1.5
+    reach = dismember_reach(boss_r, blast)
+    acts = number(getattr(build, "wind_blades_activated", 0.0))
+    dps, chunks = dismember_model(acts, DISMEMBER_WIND_10.get(name, 0.0), hit, reach)
+    kills = getattr(build, "kills", None) or (0.0, 0.0, "")
+    kill_rate = number(kills[0])
+    row_dps = dps + kill_rate * hit * reach
+    wind = (f"{acts:.3f} Wind Blade activations/s on the boss (build.wind_blades_activated"
+            + ("" if acts > 0 else ": none in this build, 0") + f") x {DISMEMBER_WIND_10.get(name, 0.0):g}% x "
+            f"{1 + DISMEMBER_UNIQUE_EXTRA} chunks (a Unique) = {chunks:.3f} chunks/s" if name == "Dismember II"
+            else "Dismember I makes chunks only on a Dismember, which needs a kill")
+    return dps, [{
+        "label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW",
+        "basis": (f"{wind}; each {hit:,.1f} (PoB's Flesh Chunks: TotalDPS / speed) x {reach:.0%} landing within reach "
+                  f"({boss_how}; a {blast:g} m blast, landings over 0.1-{DISMEMBER_LAND_MAX:g} m, LOW). PoB's own entry "
+                  f"({number(row.get('TotalDPS')):,.1f} DPS at its cast rate, no kill needed) taken out of Full DPS. "
+                  f"Row: the kills' chunks at the boss too ({kill_rate:.3f} kills/s, {kills[2] or 'no kills'}): "
+                  f"+{row_dps:,.1f} DPS"),
+        "play": ("Dismember needs kills (Dismember II also Wind Blades): against a lone boss without Wind Blades it adds "
+                 f"nothing; with them +{dps:,.1f} DPS")}], held
+
+
 # Impaling Blade I / II / III (R10 GEMR6; stub_damage_unread_10 row 49; UNDER for I, stale numbers for III). 1.0
 # sup_dex.lua SupportImpalingBladePlayer / Two / Three (Strikes you use yourself; support_%_chance_to_trigger_forward_
 # sword_on_attack_hit 100) grant act_dex.lua TriggeredImpalingBladePlayer / Two / Three: all three baseMultiplier 3.43 at
