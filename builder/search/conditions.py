@@ -19476,6 +19476,8 @@ class Conditions:
                                               stats.get("_mark_break"), stats.get("_brittle_break")) if hitters else []
         if beast_breaks := self.beast_break_others(stats):  # (BEAST3: a tamed beast's Armour Break, models.beast_breaks)
             stats["_break_others"] = list(stats["_break_others"]) + beast_breaks
+        if beetle_breaks := getattr(self.build, "beetle_breaks", None):  # (GEMR28: r10_gemr1.beetle_swarm_for's blasts)
+            stats["_break_others"] = list(stats["_break_others"]) + list(beetle_breaks)
         if others:
             stats["_ailment_others"] = {"Ignite": others}
             said = stats.setdefault("_ailment_others_how", {})  # (Radiant Grief's aura may be said already)

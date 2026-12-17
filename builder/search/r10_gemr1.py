@@ -6801,3 +6801,99 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
         "play": ("Keep Lightless Stalker summoned and keep hitting the boss: each Hit you or the Stalker land has a 20% "
                  f"chance to summon a Foul Eye: about {eyes:.1f} eyes up, +{dps:,.1f} DPS. Without the Stalker: none.")}
     return [models.added_input(FOUL_EYE_INPUT, dps)], [note]
+
+
+# (GEMR28 row 4; MECHR26 unread_now.tsv row 58, base_secondary_cooldown_modifiable_repeat_interval_ms, 0 readers: an
+# UNDERCOUNT) Beetle Swarm, Beetlebite's granted skill (1.0.0 lines 208-214: "It also now grants the Beetle Swarm Skill,
+# which passively spawns beetles around you and even more from nearby corpses. The beetles run towards your enemies
+# exploding and breaking significant amounts of Armour"). Game 27464856: ActiveSkills beetle_swarm "Harness Kelari's
+# power to passively summon Beetle Minions to your aid and Consume Corpses in your Presence to cause even more to burst
+# forth. The Beetles rush towards enemies and explode, Breaking their Armour"; beetle_swarm.csd: "2 second duration
+# between summoning Beetles" (base_secondary_cooldown_modifiable_repeat_interval_ms 2000), "Modifiers to Cooldown
+# Recovery Rate also apply to Beetle summoning and Corpse Consumption frequency", Maximum 6-15 Beetles, 2 Beetles per
+# Corpse (1.2 s between Corpse consumptions). The explosion BeetleSwarmExplode (stat set 8732, "Sandblast"): an area
+# Physical spell, 1.5 m, 15% crit, active_skill_damage_+%_final_vs_unique_enemies 50, and apply_X_armour_break_on_hit by
+# level (BEETLE_LEVELS: the table's BaseResolvedValues and AdditionalStatsValues, gem levels 1-40).
+# PoB 1.0's BeetleSwarmPlayer has no minionList and no explosion skill (checked: the overlay's other.lua BeetleSwarmPlayer
+# and Minions.lua; its stat set carries base_deal_no_damage), so it scores 0. No earlier reader (checked: git grep -i
+# "beetle.swarm|BeetleSwarm|repeat_interval" over builder / engine of gem-10, mech-r1, parse-3: only Beetlebite's item
+# text and the ledger; Kelari's Malediction's model, models.kelari_beetles_share, is a different skill with a PoB minion).
+# MODEL (no flat rate): passive beetles, one each 2 s / the skill's Cooldown Recovery (PoB's cooldownRecovery on its
+# row); each rushes the boss and explodes once (its 1.5 m blast on the boss: MEDIUM; the run's few tenths of a second
+# not taken off). A blast: the table's mean hit at the gem level x1.5 vs the Unique boss x your minion modifiers (the
+# bridge's minionHitMore; the beetle's own damage multiplier read as 1, as PoB's BeetleMinion: UNVERIFIED), through the
+# boss's Armour and Physical reduction. Its Armour Break: the table's amount a blast x blasts a second, handed to the
+# Armour Break box as a source beside the main skill (build.beetle_breaks, read by conditions with the other groups'
+# breaks). Rows / not counted: the corpse-born beetles (a lone boss leaves none; the build's own corpse sources not
+# read here: an UNDERCOUNT where it has them); the 15% crit.
+BEETLE_SWARM = "Beetle Swarm"
+BEETLE_ENTRY = "model-gemr28-beetle-swarm"
+BEETLE_INPUT = "BeetleSwarmBlast"
+BEETLE_EVERY = 2.0  # s (base_secondary_cooldown_modifiable_repeat_interval_ms 2000)
+BEETLE_VS_UNIQUE = 50.0  # (active_skill_damage_+%_final_vs_unique_enemies)
+BEETLE_CRIT = 0.15  # (SpellCritChance 1500: a row)
+# (low, high, Armour broken) at gem levels 1-40 (GrantedEffectStatSetsPerLevel, stat set 8732)
+BEETLE_LEVELS = (
+    (6, 12, 2), (9, 18, 3), (13, 26, 5), (17, 34, 12), (22, 44, 20), (27, 55, 30), (34, 67, 44), (41, 82, 61),
+    (49, 98, 91), (58, 116, 133), (68, 137, 190), (80, 160, 267), (93, 187, 395), (108, 217, 578), (125, 250, 836),
+    (144, 288, 1131), (165, 330, 1358), (189, 377, 1627), (215, 430, 2060), (245, 489, 2459), (278, 556, 2622),
+    (315, 630, 2795), (356, 712, 2980), (402, 804, 3175), (453, 906, 3384), (510, 1020, 3605), (573, 1147, 3839),
+    (644, 1287, 4088), (722, 1444, 4354), (809, 1617, 4634), (905, 1810, 4932), (1012, 2024, 5249), (1130, 2261, 5584),
+    (1262, 2523, 5940), (1407, 2814, 6318), (1568, 3136, 6720), (1746, 3493, 7145), (1944, 3887, 7596),
+    (2162, 4323, 8051), (2403, 4805, 8527))
+
+
+def beetle_blast(gem_level: int) -> tuple[float, float]:
+    """(a blast's mean Physical hit before modifiers, Armour it Breaks) at `gem_level` (1-40, clamped)."""
+    low, high, brk = BEETLE_LEVELS[min(max(int(gem_level), 1), len(BEETLE_LEVELS)) - 1]
+    return (low + high) / 2, float(brk)
+
+
+def beetle_swarm_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Beetle Swarm's beetle blasts on the boss (an added_input mod); sets build.beetle_breaks for the
+    Armour Break box (see above)."""
+    from builder.search import bosses, models
+    build = assumptions.build
+    if not rules10.on() or BEETLE_ENTRY in forbidden:
+        build.beetle_breaks = []
+        return [], []
+    rows = (build.call("activeSkills", levelStats=[BEETLE_SWARM]) or {}).get("skills") or []
+    row = next((r for r in rows if r.get("name") == BEETLE_SWARM and not r.get("disabled")), None)
+    if row is None:
+        build.beetle_breaks = []
+        return [], []
+    gem_level = int(number(row.get("gemLevel")) or 1)
+    recovery = number(row.get("cooldownRecovery")) or 1.0
+    rate = recovery / BEETLE_EVERY
+    base, armour_each = beetle_blast(gem_level)
+    more_raw = row.get("minionHitMore")
+    more = number(more_raw) if more_raw is not None and number(more_raw) > 0 else 1.0
+    hit = base * (1 + BEETLE_VS_UNIQUE / 100) * more
+    armour = number(bosses.defence_vars(bosses.of(stats).name)["enemyArmour"])
+    phys = min(max(number(((build.call("getConfig") or {}).get("input") or {}).get("enemyPhysicalReduction")), 0.0),
+               100.0)
+    taken = hit * (1 - (armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 0.0)) * (1 - phys / 100)
+    dps = rate * taken
+    breaks = rate * armour_each
+    how = (f"{BEETLE_SWARM}: {rate:.2f} beetles a second (one each {BEETLE_EVERY:g} s / x{recovery:.2f} Cooldown "
+           f"Recovery), each Breaking {armour_each:,.0f} Armour (gem level {gem_level})")
+    build.beetle_breaks = [(BEETLE_SWARM, breaks, how)] if breaks > 0 else []
+    if dps <= 0:
+        return [], []
+    note = {
+        "label": f"{BEETLE_SWARM} (Beetlebite): its beetles exploding on the boss (added to the boss DPS)*",
+        "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW", "entry": BEETLE_ENTRY,
+        "basis": (f"PoB has no beetle for it (0 before). {how}. A blast: {base:,.0f} Physical (the game's table at gem "
+                  f"level {gem_level}) x{1 + BEETLE_VS_UNIQUE / 100:g} against the Unique boss x{more:.2f} your minion "
+                  "modifiers" + ("" if more_raw is not None else " (none read)")
+                  + f" = {hit:,.0f}, {taken:,.0f} after the boss's Armour {armour:,.0f}"
+                  + (f" and {phys:g}% Physical reduction" if phys else "")
+                  + f". Its Armour Break ({breaks:,.0f} a second) goes to the Armour Break box beside the main skill"),
+        "rows": [f"with the blast's {BEETLE_CRIT:.0%} crit (+100% crit damage, UNVERIFIED for a minion's): "
+                 f"+{dps * (1 + BEETLE_CRIT):,.1f} DPS",
+                 "not counted (an UNDERCOUNT where the build has corpses): 2 beetles per Corpse consumed, one each "
+                 "1.2 s / Cooldown Recovery; a lone boss leaves none",
+                 "the beetle's own damage multiplier read as 1 (PoB's BeetleMinion; UNVERIFIED for the swarm's)"],
+        "play": (f"Wear Beetlebite: a beetle comes every {BEETLE_EVERY / recovery:.1f} s and bursts on the boss, Breaking "
+                 f"its Armour. Without it: none.")}
+    return [models.added_input(BEETLE_INPUT, dps)], [note]
