@@ -3388,9 +3388,11 @@ def vile_sawtooth(rate: float, most: float, every: float) -> float:
     return rate * every / 2
 
 
-def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0) -> dict:
+def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0,
+                      lefts: dict | None = None) -> dict:
     """{name: (charges it spends a second, its presses a second, how)} for the CONSUMES_ALL skills of `kind` in
-    `wanted` ({consumer: uses a second}, the others spending first, one charge a use)."""
+    `wanted` ({consumer: uses a second}, the others spending first, one charge a use). (ROLES4) `lefts`: filled with
+    {name: the charges a second left for it}, whatever its presses (the press round's "press at the maximum" rate)."""
     names = [n for n in CONSUMES_ALL.get(kind, ()) if n in wanted]
     if not names:
         return {}
@@ -3398,6 +3400,8 @@ def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: f
     left = max(rate - others * (1 - kept), 0.0)
     out = {}
     for name in names:
+        if lefts is not None:  # (ROLES4: CONSUME_ALL_PRESS's note in inner.py)
+            lefts[name] = left
         presses = number(wanted[name])
         cap = presses * max(most, 1.0)
         take = min(left, cap)
@@ -3945,7 +3949,10 @@ def _charges_held(kind: str):
         # a consumer the count stays the older rate left x duration, at most the maximum: how consumption and the shared
         # refresh interact isn't modelled.)
         wanted = dict((stats.get("_consumers") or {}).get(kind, {}))
-        all_in = consume_all_split(wanted, kind, rate, most, charges_kept_chance(lines))  # (MECHC51: CONSUMES_ALL)
+        lefts: dict = {}  # (ROLES4: the charges left for each consume-all skill, for the press round)
+        all_in = consume_all_split(wanted, kind, rate, most, charges_kept_chance(lines), lefts)  # (MECHC51: CONSUMES_ALL)
+        if lefts:
+            stats["_consume_all_left"] = {**(stats.get("_consume_all_left") or {}), kind: lefts}
         if all_in:
             wanted.update({n: c for n, (c, _p, _h) in all_in.items()})
             stats.setdefault("_consume_all", {})[kind] = all_in
@@ -20079,6 +20086,8 @@ class Conditions:
         # (MECHC51) {kind: {skill: (charges spent a second, presses a second, how)}} for CONSUMES_ALL's skills
         # (Assumptions.charged_staff reads Charged Staff's)
         self.build.consume_all = dict(stats.get("_consume_all") or {})
+        # (ROLES4) {kind: {consume-all skill: the charges a second left for it}} (inner.CONSUME_ALL_PRESS)
+        self.build.consume_all_left = dict(stats.get("_consume_all_left") or {})
         # (MECHC51, for MECH-B's Raise Zombie: charges_reaching) {kind: {consumer: charges it asks a second}}
         self.build.charge_wanted = dict(stats.get("_charge_wanted") or {})
         # (MECHC47) the Rage the build really spends a second, for Druidic Prowess (DRUIDIC_PROWESS's note)

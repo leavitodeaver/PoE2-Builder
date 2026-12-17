@@ -207,7 +207,7 @@ def _press_search(monkeypatch, named):
     search.ctx = SimpleNamespace(request=SimpleNamespace(main_skill="Plague Bearer" if named else None))
     search.press_rows = {"Poisonburst Arrow": {}}
     search.last_press_over = 0.0
-    monkeypatch.setattr(inner, "press_trial_rates", lambda row, start: (0.0, 1.0, 2.0))
+    monkeypatch.setattr(inner, "press_trial_rates", lambda row, start, fed=0.0: (0.0, 1.0, 2.0))  # (ROLES4: fed)
     monkeypatch.setattr(inner, "duration_press_floor", lambda row: 0.0)
 
     def press(self, name, rate):

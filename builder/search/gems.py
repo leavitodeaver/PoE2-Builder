@@ -560,6 +560,9 @@ LIGHT_FREE_FIRST = os.environ.get("POE2_SEARCH_LIGHT_FREE_FIRST", "1") != "0"
 # Spirit-reserving group, and its colour's support total with it (bridge.supportReservation) within the build's
 # attribute. It reorders only; the others are still tried after them. POE2_SEARCH_LIGHT_SPIRIT_AWARE=0: off (before)
 LIGHT_SPIRIT_AWARE = os.environ.get("POE2_SEARCH_LIGHT_SPIRIT_AWARE", "1") != "0"
+# (ROLES4, POE2T28929, THE USER's run1: an UNDERFILL) a support's flat Spirit cost is a wall wherever it passes the build's
+# spare Spirit, not only on a group that already reserves Spirit. POE2_LIGHT_SPIRIT_ANY=0: before.
+LIGHT_SPIRIT_ANY = os.environ.get("POE2_LIGHT_SPIRIT_ANY", "1") != "0"
 # (FINALIZE12; THE USER via the manager, 15 Dec 23:25: no skill is pure utility, "it still needs a full set of supports":
 # every group ends with every socket filled, never one left empty while any support fits) When none of a socket's
 # LIGHT_SUPPORT_TRIES trials scores no lower, the light fill puts in the best-scoring tried pick that grows no shortfall
@@ -2153,13 +2156,18 @@ class Gems:
         # colour, this one added: bridge.supportReservation's reqStr / reqDex / reqInt) above the build's attribute)
         try:
             costs = self.build.call("supportReservation", names=list(options)).get("supports") or {}
-            have = self.build.call("stats", fields=["Str", "Dex", "Int"])
+            have = self.build.call("stats", fields=["Str", "Dex", "Int", "SpiritUnreserved"])
         except Exception:  # noqa: BLE001 (an older bridge, or a stand-in: no reordering)
             return set()
         reserving = any(float(x.get("spiritReserved") or 0) > 0 for x in group.get("skills") or ())
         walls = set()
         for c, v in costs.items():
-            if reserving and float(v.get("spiritFlat") or 0) > 0:
+            flat = float(v.get("spiritFlat") or 0)
+            if reserving and flat > 0:
+                walls.add(c)
+            elif LIGHT_SPIRIT_ANY and flat > float(have.get("SpiritUnreserved") or 0):
+                # (ROLES4, POE2T28929: Into the Breach reserves no Spirit, so Mysticism I / II, Atmospheric Mana and
+                # Clarity I, each a flat Spirit cost, were ranked first, every trial short of Spirit: 5 sockets empty)
                 walls.add(c)
             elif any(float(v.get("req" + a) or 0) > float(have.get(a) or 0) for a in ("Str", "Dex", "Int")):
                 walls.add(c)
