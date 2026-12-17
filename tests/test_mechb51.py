@@ -130,8 +130,20 @@ def test_the_monsters_offered_follow_the_research():
 def test_pobs_monster_list_gives_the_researchs_counts():
     """R38-9: 451 placed + 63 from core mechanics offered, 105 held out (PoB's Data/Spectres.lua: 619 entries, two ids
     twice (CenobiteBloater, GoreCharger), so 617 monsters and 449 placed)."""
+    from builder.pob import data10
+
     cat = models.monster_catalog()
     sources = [m["source"] for m in cat.values()]
+    if data10.active():
+        # (FIXUP9: STALE: R38-9 counted PoB 0.5's Spectres.lua; monster_catalog reads the 1.0 overlay's copy when it is
+        # active (data/pob-data-1_0/game-27464856/Data/Spectres.lua, 611 entries: 609 monsters, 458 placed, 48 from core
+        # mechanics, 103 held out). Two of UNIQUE_BEASTS (FireBeastBossMinion1, IcyQuadrillaBossMinion1) are not in it)
+        assert len(cat) == 609 and sources.count("placed") == 458 and sources.count("unknown") == 103
+        assert len(sources) - sources.count("placed") - sources.count("unknown") == 48
+        assert len([m for m in cat.values() if m["unique"]]) == len(models.UNIQUE_BEASTS) - 2 == 29
+        assert len(models.monster_candidates("spectreList")) == 504
+        assert len(models.monster_candidates("beastList")) == 137 and len(models.monster_candidates("beastList", True)) == 166
+        return
     assert len(cat) == 617 and sources.count("placed") == 449 and sources.count("unknown") == 105
     assert len(sources) - sources.count("placed") - sources.count("unknown") == 63
     assert len([m for m in cat.values() if m["unique"]]) == len(models.UNIQUE_BEASTS) == 31

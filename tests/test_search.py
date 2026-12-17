@@ -3281,9 +3281,15 @@ def test_gems_no_new_league_character_can_get_are_not_offered_and_league_gems_ar
     back = set(BACK_IN_1_0) if rules10.on() else set()
     assert set(BACK_IN_1_0) <= set(supports) and not back & set(gone_gems())
     assert not any(ctx.allowed_gem(n) for n in supports if n not in back)
-    assert all(ctx.allowed_gem(n) for n in back)
-    assert all(n in ctx.any_gems for n in supports)
-    assert {"Bounty I", "Rend"} <= set(ctx.gems)  # (Bounty II: offered under 0.5 only, 1.0.0 line 1192: test_gem77)
+    # (FIXUP9: STALE: over PoB's 1.0 data the two carry their 1.0 names only (data/pob-data-1_0/game-27464856/Data/Gems.lua
+    # 16070 Innocence's Ambition / 16091 Sin's Lament; context.BACK_IN_1_0's note), so they are offered under those)
+    from builder.pob import data10
+
+    named = {n: BACK_IN_1_0[n] if data10.active() and n in BACK_IN_1_0 else n for n in supports}
+    assert all(ctx.allowed_gem(named[n]) for n in back)
+    assert all(named[n] in ctx.any_gems for n in supports)
+    # (FIXUP9: STALE: PoB's 1.0 data names 0.5's "Bounty I" plain "Bounty" (game-27464856/Data/Gems.lua 8717))
+    assert {"Bounty" if data10.active() else "Bounty I", "Rend"} <= set(ctx.gems)  # (Bounty II: offered under 0.5 only, 1.0.0 line 1192: test_gem77)
     assert not {"Coiling Bolts", "Cackling Companions", "Detonate Minion"} & set(ctx.gems)
     assert ctx.skill_source("Coiling Bolts")[1] == "Liminal Coil"
     assert ctx.skill_source("Cackling Companions")[1] == "Hysseg's Claw"

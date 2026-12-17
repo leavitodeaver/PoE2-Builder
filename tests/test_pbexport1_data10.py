@@ -257,7 +257,11 @@ def test_stub_gems_are_not_filtered_when_the_overlay_is_off_or_under_the_05_rule
 def test_the_overlay_data_dump_has_its_own_folder(env, monkeypatch, tmp_path):
     from builder.data import data_dir
 
+    # (FIXUP9: STALE: since the real overlay is approved (data/pob-data-1_0/APPROVED: game-27464856 2331fa03) it is on by
+    # default, so data_dir() already carried its -d10-2331fa03; the plain folder is read with the overlay off)
+    env.setenv("POE2_POB_DATA", "off")
     plain = data_dir()
+    env.delenv("POE2_POB_DATA")
     _stub_overlay(tmp_path, monkeypatch, {})
     assert data_dir() == plain.with_name(plain.name + "-d10-" + data10.stamp())
 
