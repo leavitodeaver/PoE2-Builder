@@ -53725,10 +53725,17 @@ CHANNELLING_LINES = [
     (re.compile(r"^(\d+(?:\.\d+)?)% increased Stun Threshold while Channelling$", re.I), (("StunThreshold", "INC"),)),
     (re.compile(r"^(\d+(?:\.\d+)?)% increased Armour, Evasion and Energy Shield while Channelling$", re.I),
      (("Armour", "INC"), ("Evasion", "INC"), ("EnergyShield", "INC"))),
-    (re.compile(r"^Unaffected by (Chill) while Channelling$", re.I), (("SelfChillEffect", "MORE"),)),
-    (re.compile(r"^Unaffected by (Shock) while Channelling$", re.I), (("SelfShockEffect", "MORE"),)),
+    (re.compile(r"^(?:You are )?Unaffected by (Chill) while Channelling$", re.I), (("SelfChillEffect", "MORE"),)),
+    (re.compile(r"^(?:You are )?Unaffected by (Shock) while Channelling$", re.I), (("SelfShockEffect", "MORE"),)),
 ]
 CHANNELLING_LINES_ENTRY = "model-mechb53-channelling-lines"
+# (MECHR25, MECHR24's open row; an UNDERCOUNT of a defence) 1.0 renders the immunities "You are Unaffected by Chill / Shock
+# while Channelling" (MECHR24's wording sweep of the 1.0 stat descriptions). PoB parses only the old form: real PoB
+# POE2T31892 (the 1.0 overlay's ModParser): "Unaffected by Chill while Channelling" -> SelfChillEffect MORE -100 under
+# Condition:Channelling, while "You are Unaffected by Chill while Channelling" is unsupported (left over "Unaffected by
+# Chill"; the same for Shock and for the bare "You are Unaffected by Chill"). So a line in the "You are" form counts
+# nothing in PoB whatever its channelling: it is added at the share, as for a main that doesn't channel.
+CHANNELLING_POB_SKIPS = re.compile(r"^You are ", re.I)
 
 
 def channelling_lines_model(texts: list[str], share: float, pob_on: bool, how: str,
@@ -53739,19 +53746,23 @@ def channelling_lines_model(texts: list[str], share: float, pob_on: bool, how: s
         return [], []
     share = max(0.0, min(1.0, number(share)))
     factor = share - (1.0 if pob_on else 0.0)
-    mods, found, kept = [], [], []
+    mods, found, kept, unread = [], [], [], []
     for text in texts:
         for pattern, targets in CHANNELLING_LINES:
             m = pattern.match(text.strip())
             if not m:
                 continue
             value = -100.0 if m.group(1).isalpha() else float(m.group(1))
-            if pob_on and any(kind == "MORE" for _, kind in targets):  # (a MORE -100 can't be undone by a MORE)
+            line_on = pob_on and not CHANNELLING_POB_SKIPS.match(text.strip())  # (MECHR25: PoB skips the "You are" form)
+            if line_on and any(kind == "MORE" for _, kind in targets):  # (a MORE -100 can't be undone by a MORE)
                 kept.append(text.strip())
                 break
             found.append(text.strip())
-            if abs(factor) > 1e-9:
-                mods += [raw_mod(name, kind, value * factor, tag=CHANNELLING_LINES_ENTRY) for name, kind in targets]
+            line_factor = factor if line_on == pob_on else share
+            if line_on != pob_on:
+                unread.append(text.strip())
+            if abs(line_factor) > 1e-9:
+                mods += [raw_mod(name, kind, value * line_factor, tag=CHANNELLING_LINES_ENTRY) for name, kind in targets]
             break
     if not found and not kept:
         return [], []
@@ -53764,6 +53775,8 @@ def channelling_lines_model(texts: list[str], share: float, pob_on: bool, how: s
                      "too" if pob_on else "never: its main skill doesn't channel")
                   + f". Counted at {share:.0%}: {how}"
                   + (f"; kept at PoB's all fight (a 100% less can't be scaled back): {'; '.join(kept)}" if kept else "")
+                  + (f"; PoB doesn't parse the 1.0 'You are ...' wording, so these count only here: {'; '.join(unread)}"
+                     if unread else "")
                   + ". Defences only: no DPS moves")}]
 
 # Crackling Barrier's Thorns at the share of the fight its skill channels (MECHB99; GEM63's find, the manager 4 Dec 04:51).
