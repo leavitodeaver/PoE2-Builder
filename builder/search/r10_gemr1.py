@@ -3153,6 +3153,39 @@ def swift_affliction_magnitude_for(assumptions, main, forbidden=frozenset()) -> 
         "play": None}]
 
 
+# (GEMR25, MECHR18's unread support_deceleration_projectile_damage_+%_final; an UNDERCOUNT) Heavy Projectiles I / II
+# (the 1.0 overlay sup_dex.lua 4374 / 4410: 10 / 15, beside their -25 / -30% less Projectile Speed): "Projectiles from
+# Supported Skills deal {0}% more Damage" (gem_stat_descriptions 1005; 1.0.0 notes lines 1317-1318: Projectile
+# Deceleration renamed, "now additionally grants ..."). PoB maps only the speed stat (checked: vendor and the newest
+# overlay SkillStatMap.lua and the gems' statMap; every lane tip's builder / engine / ledger: only renames_1_0.yaml).
+# Counted as PoB's own reading of the same wording elsewhere (active_skill_projectile_damage_+%_final: Damage MORE on
+# ModFlag.Projectile), so only the supported skill's projectile hits (and the ailments PoB builds from them) take it.
+# The main skill only: a supported side group is not raised here (an UNDERCOUNT left, named in the note).
+HEAVY_PROJECTILES_STAT = "support_deceleration_projectile_damage_+%_final"
+HEAVY_PROJECTILES_ENTRY = "model-gemr25-heavy-projectiles-damage"
+
+
+def heavy_projectiles_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Heavy Projectiles I / II's more Projectile Damage on the main skill (see above)."""
+    from builder.search import conditions, models
+    if main is None or not rules10.on() or HEAVY_PROJECTILES_ENTRY in forbidden:
+        return [], []
+    raw = assumptions.build.call("activeSkills", levelStats=[main.name], supportStats=[HEAVY_PROJECTILES_STAT])
+    row = conditions.main_entry(assumptions.build, main.name, raw["skills"])
+    value = number((row.get("supportStats") or {}).get(HEAVY_PROJECTILES_STAT))
+    if not value:
+        return [], []
+    return [models.raw_mod("Damage", "MORE", value, main.name, tag=HEAVY_PROJECTILES_ENTRY,
+                           mod_flags=["Projectile"])], [{
+        "label": f"Heavy Projectiles: {value:g}% more Projectile Damage on {main.name} (1.0)*",
+        "value": f"x{1 + value / 100:.2f} on its Projectile hits", "confidence": "MEDIUM",
+        "entry": HEAVY_PROJECTILES_ENTRY,
+        "basis": (f"{HEAVY_PROJECTILES_STAT} {value:g} (1.0.0 notes lines 1317-1318), which PoB maps nowhere; counted "
+                  "as PoB's Damage MORE on Projectiles (its active_skill_projectile_damage_+%_final reading). Its less "
+                  "Projectile Speed stays PoB's. A supported side skill is not raised (UNDERCOUNT)"),
+        "play": None}]
+
+
 # (GEMR22, MECHR18's rank 197 skeletal_chains_no_minions_targets_self, flagged OVER?; an UNDERCOUNT in fact) Dark Pact
 # (DarkPactPlayer, the 1.0 overlay act_int.lua): "Sacrifice the life of a Minion to deal Chaos damage in an area around
 # it. If you have no Minions, your own life is sacrificed instead"; skeletal_chains_aoe_%_health_dealt_as_chaos_damage 13
