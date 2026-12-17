@@ -4561,7 +4561,12 @@ REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.2)
 # numbers, with REGEN_BURST_10's remap above). The line comes from one mod only, UniqueRecoverLifeBasedOnRegen1
 # (checked: every 27335028 table row whose stat columns name the stat, PassiveSkills included: Mods only; Mods.json of
 # 27312575; PoB's ModItemExclusive / Uniques, 0.5 and the 1.0 overlay: Igniferis only; second source: GGG's notes).
-REGEN_BURST_LIVE_10: tuple[float, float] | None = (1.0, 0.2)
+# (ITEMS22, 16 Dec; the manager 22:42) 1.0.0c ships the corrected values: game-27434897 Mods UniqueRecoverLifeBasedOnRegen1
+# now carries recover_4_life_per_30_life_regeneration_per_minute_every_4_seconds (4 Life per 30 a minute = 0.5 a second;
+# second source: PoB's 1.0.0c overlay b11e678f, Uniques/amulet.lua and ModItemExclusive, "4 ... for every 0.5"). Every
+# copy reads them (the stat changed under existing items, as the hotfix said "until we can correct both values"):
+# x1.6 the hotfix's 1 per 0.2 (an UNDERCOUNT before), x0.4 the 1.0.0 export's 4 per 0.2.
+REGEN_BURST_LIVE_10: tuple[float, float] | None = (4.0, 0.5)
 
 
 def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None:
