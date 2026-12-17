@@ -4549,3 +4549,85 @@ def infernal_empowerment_keep(close: float, adds: float, share: float, melee: bo
                             f"{f' ({near_how})' if near_how else ''} x {share:.0%} of the main skill's uses Empowered"
                             f"{f' ({share_how})' if share_how else ''} = {rate:.3f}/s (LOW: the add's killing blow read "
                             "as the main skill's)")
+
+
+# (GEMR16, GEMR15's row 5 / the manager's row 191; an OVERCOUNT found, the UNDERCOUNTs named) Arcane Parry
+# (ArcaneParryPlayer, 1.0, act_str; game 27434897): a Persistent Buff (30 Spirit): "While active, imbues your Parry with
+# Arcane Force over time. When fully imbued, your next successful Parry will Trigger Arcane Wave, applying the Parried
+# Debuff to all enemies Hit and enhancing your weapons with Mana Leech for a short duration"
+# (base_cooldown_modifiable_repeat_interval_ms 4000 with cooldown_recovery_modifiers_also_apply_to_repeat_interval; poe2db
+# Arcane_Parry: "Fully imbues your Parry in 4 seconds", "Modifiers to Cooldown Recovery Rate also apply to Imbuement
+# rate"). Arcane Wave (ArcaneParryExplosionPlayer, an InbuiltTrigger Attack, castTime 1) grants Arcane Enhancement for
+# base_skill_effect_duration 4000: "Leech {0}% of Physical Attack damage as Mana"
+# (skill_grants_mana_leech_from_physical_main_hand_attack_damage_permyriad 900 at level 20, +10 a quality point).
+# Before: PoB scores Arcane Wave at its castTime, one a second, in Full DPS whether anything parries (real PoB POE2T31299,
+# Sword Slash + Arcane Parry 20/20: Full DPS 232.27 -> 571.54, our score the same, +339.3 DPS, x2.46; with Parry beside it
+# the same). (GEMR15's POE2T31296 read 232.27 for our score: its harness kept build.stats from before the side group was
+# added (0 settle rounds), so no rule zeroed it; checked: POE2T31297 / 31298 printed no entry or press scale on it.)
+# Now (the cautious reading of "successful Parry": the Parry skill's parries only, RESEARCH below): its Full DPS entry is
+# cut to the waves the build's parries make. Parries a second are models.parry_plan's (Parry chosen as play when it pays;
+# a parry each telegraphed boss hit, one every PARRY_EVERY s, MEDIUM; Refutation isn't a Parry, R30-8). Parries come
+# evenly spaced, so a wave fires at the first parry after each full imbue: every ceil(imbue / gap) x gap s (exact for
+# even spacing). The imbue is 4 s / Arcane Parry's Cooldown Recovery (bridge activeSkills cooldownRecovery). No Parry
+# skill, or a plan that doesn't parry: 0, said. Arcane Enhancement: its Mana Leech at the share of the fight it is up,
+# min(1, waves x its duration), as a line PoB reads ("Leech N% of Physical Attack Damage as Mana", ModCache
+# PhysicalDamageManaLeech: all Physical Attack damage, where the game's stat names the main hand: an overcount with an
+# off-hand weapon, LOW; a Shield user's off hand deals none).
+# Not counted (named): the waves' value in whether parrying pays (parry_plan doesn't weigh them: an UNDERCOUNT where
+# they'd tip it); the other reading of "successful Parry" (any active block, e.g. Raise Shield; the skill adds
+# skill_grants_maximum_active_block_distance_+ 40), given as a row; the Parried the wave applies (the parry that
+# triggers it already applies it).
+ARCANE_WAVE_ID = "ArcaneParryExplosionPlayer"
+ARCANE_PARRY = "Arcane Parry"
+ARCANE_WAVE = "Arcane Wave"
+ARCANE_IMBUE = 4.0  # base_cooldown_modifiable_repeat_interval_ms 4000
+ARCANE_ENHANCEMENT = 4.0  # Arcane Wave's base_skill_effect_duration 4000
+ARCANE_LEECH_STAT = "skill_grants_mana_leech_from_physical_main_hand_attack_damage_permyriad"
+
+
+def arcane_wave_rate(parries: float, recovery: float = 1.0) -> tuple[float, float]:
+    """(Arcane Waves a second, the imbue seconds) from `parries` successful Parries a second (evenly spaced) and Arcane
+    Parry's Cooldown Recovery multiplier."""
+    imbue = ARCANE_IMBUE / max(number(recovery) or 1.0, 0.1)
+    if number(parries) <= 0:
+        return 0.0, imbue
+    gap = 1.0 / number(parries)
+    return 1.0 / (math.ceil(imbue / gap - 1e-9) * gap), imbue
+
+
+def arcane_wave_model(parries: float, recovery: float, pob_rate: float, entry: float, leech_pct: float,
+                      duration: float, plan_how: str) -> tuple[dict, list[dict], list[dict]]:
+    """({"Arcane Wave": DPS to cut}, mods, notes). `pob_rate`: PoB's waves a second (its useRates speed), `entry`: its
+    Full DPS entry, `leech_pct`: Arcane Enhancement's Mana Leech %, `duration`: its seconds."""
+    waves, imbue = arcane_wave_rate(parries, recovery)
+    keep = min(1.0, waves / pob_rate) if pob_rate > 0 else 0.0
+    cuts = {ARCANE_WAVE: entry * (1 - keep)} if entry > 0 and keep < 1 else {}
+    duration = number(duration) or ARCANE_ENHANCEMENT
+    up = min(1.0, waves * duration)
+    mods = [models_line("Leech 1% of Physical Attack Damage as Mana", leech_pct * up)] if up > 0 and leech_pct > 0 else []
+    every = (f"{waves:.3f}/s (a parry every {1 / number(parries):.2f} s, the imbue {imbue:.2f} s: the first parry after "
+             f"each full imbue)") if waves > 0 else "0"
+    alt = entry / pob_rate / imbue if pob_rate > 0 else 0.0
+    note = {
+        "label": "Arcane Parry's Arcane Wave at the build's parries*", "entry": "model-gemr16-arcane-wave",
+        "value": f"{entry * keep:,.1f} DPS (PoB's {entry:,.1f} at {pob_rate:g}/s x {keep:.0%})",
+        "confidence": "MEDIUM (the parry plan's cadence)",
+        "basis": (f"a wave at the next successful Parry after each full imbue ({ARCANE_IMBUE:g} s / its Cooldown Recovery "
+                  f"x{number(recovery) or 1.0:.2f} = {imbue:.2f} s): {every}. Parries: "
+                  + (plan_how or "no Parry skill in the build (Arcane Parry imbues your Parry; it parries nothing itself)")
+                  + ". Read as the Parry skill's parries only (the cautious reading: whether any active block, e.g. Raise "
+                  f"Shield, counts as a 'successful Parry' is UNVERIFIED; at one wave each imbue it would be {alt:,.1f} "
+                  "DPS: not counted). The waves aren't weighed in whether to parry (an UNDERCOUNT where they'd tip it). "
+                  f"Arcane Enhancement: Leech {leech_pct:g}% of Physical Attack damage as Mana for {duration:g} s a wave, "
+                  f"up {up:.0%} of the fight (given as {leech_pct * up:.2f}% all fight; the game's line names the main "
+                  "hand, PoB's all Physical Attack damage: LOW)"),
+        "play": ("Parry the boss's telegraphed hits with Arcane Parry up: each parry after a full imbue sends an Arcane "
+                 f"Wave. Without parrying: 0; as built: {entry * keep:,.1f} DPS" if waves > 0 else
+                 "Arcane Wave needs a successful Parry: with no Parry in use it never fires (0 DPS, no Mana Leech)")}
+    return cuts, mods, [note]
+
+
+def models_line(text: str, scale: float) -> dict:
+    from builder.search import models
+
+    return models.line(text, scale)

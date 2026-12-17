@@ -11222,6 +11222,11 @@ class Assumptions:
             hand_notes += sweep_notes
             for note in sweep_notes:
                 self.cut_entries(note.pop("entry_cut", None) or {})
+        if main is not None:  # (GEMR16: Arcane Parry's Arcane Wave at the build's parries, r10_gemr1's note; an OVERCOUNT)
+            aw_mods, aw_notes = self.arcane_wave(found, main, {**stats, "_texts": texts, "_main_types": main_types,
+                                                               "_parried_seconds": parried_s, "_distance": parry_metres},
+                                                 parry_eats, parry_stun, refute_stun, parried_payoff, parry_keep)
+            hand_mods, hand_notes = hand_mods + aw_mods, hand_notes + aw_notes
         # (MECHB37: Lioneye's Glare's Repeats out of Presence; PARSE2: the "chance to Repeat an additional time" lines)
         repeats_added = 0.0  # (AUDIT93 A67-297: Barrage adds these to its own, below)
         if any(models.LIONEYE.search(t.strip()) or models.REPEAT_CHANCE.search(t.strip()) for t in texts):
@@ -26008,6 +26013,38 @@ class Assumptions:
                                f"Full DPS entry. Row: {low:g} a landing (a wide fan on a small boss), x{lands * low / pob:.3f}"),
                      "play": f"Land {leap[1]} on the boss: Crater's 3 Fissures start under it."}]
         return []
+
+    def arcane_wave(self, found: list, main, stats: dict, eats: bool, stun: tuple, refute: tuple, payoff: float,
+                    keep: float) -> tuple[list[dict], list[dict]]:
+        """(GEMR16) (mods, notes) for Arcane Parry's Arcane Wave (r10_gemr1.arcane_wave_model): its Full DPS entry cut
+        to the waves the parry plan's successful Parries make; Arcane Enhancement's Mana Leech at its uptime."""
+        from builder.search import r10_gemr1
+
+        build = self.build
+        group = next((g for g in build.groups() if g.get("enabled") is not False and g.get("fullDPS")
+                      and any(s.get("id") == r10_gemr1.ARCANE_WAVE_ID for s in g.get("skills") or [])), None)
+        if group is None:
+            return [], []
+        position = next(i for i, s in enumerate(group["skills"], start=1) if s.get("id") == r10_gemr1.ARCANE_WAVE_ID)
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
+        raw = build.call("activeSkills", levelStats=[r10_gemr1.ARCANE_WAVE, r10_gemr1.ARCANE_PARRY])["skills"]
+        wave = next((s for s in raw if s.get("skillId") == r10_gemr1.ARCANE_WAVE_ID and not s.get("disabled")), {})
+        parry = next((s for s in raw if s.get("name") == r10_gemr1.ARCANE_PARRY and not s.get("disabled")), {})
+        # the wave's own 900 permyriad plus the gem's quality (10 a point on ArcaneParryPlayer's qualityStats)
+        leech = (number((wave.get("levelStats") or {}).get(r10_gemr1.ARCANE_LEECH_STAT))
+                 + number((parry.get("levelStats") or {}).get(r10_gemr1.ARCANE_LEECH_STAT))) / 100
+        entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        entry = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries
+                    if e.get("name") == r10_gemr1.ARCANE_WAVE)
+        parries, how = 0.0, ""
+        if any(s.name == "Parry" for s in found):
+            plan = models.parry_plan(found, stats, main.attack, eats, stun, refute, payoff, keep)
+            parries, how = plan.parries, (plan.how or "the parry plan doesn't parry")
+        cuts, mods, notes = r10_gemr1.arcane_wave_model(parries, number(parry.get("cooldownRecovery")) or 1.0,
+                                                        number(row.get("speed")), entry, leech,
+                                                        number(row.get("duration")), how)
+        self.cut_entries(cuts, side=True)
+        return mods, notes
 
     def side_trigger_cuts(self) -> list[dict]:
         """(MECHB46; GEM26's sweep, the manager 10:50) Infernal Cry's Combust and Ancestral Cry's Volcanic Eruption /
