@@ -12691,6 +12691,9 @@ class Assumptions:
             mr1sv_shares = mechr1.coat_shares(
                 mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window else
                 mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both), mr1sv_pb, mr1sv_ps)
+            hand_notes = hand_notes + mechr1.stance_set_never(  # (MECHR25: a stance-only set with no use in its stance)
+                main.name, mr1sv_shares, (group.get("skills") or [{}])[(group.get("mainActiveSkill") or 1) - 1]
+                .get("statSets") if 0 < (group.get("mainActiveSkill") or 1) <= len(group.get("skills") or []) else None)
             # (MECHR4 row b: the main's Sand Disks a second, for Eroding Sands in conditions, a round behind; MECHR7:
             # disk HITS on the boss a second, each moving disk at its path's hits, mechr1.disk_path_model)
             mr7dp_lines = r10_models10.build_lines(build)
@@ -12761,6 +12764,16 @@ class Assumptions:
             mr4bp_sand, mr4bp_blood, _ = r10_models10.stance_entries(mr4bp_st)
             mr4bp_shares = mechr1.stance_shares(mr4bp_r, mr4bp_u, mr4bp_blood, mr4bp_sand,
                                                 both=mechr1.both_entries(mr4bp_st))
+            # (MECHR25: Blood-Soaked / Sand-Ingrained coats make a plunge act as from that stance (mechr1.BLOOD_SOAKED_
+            # SKILLS holds Blade Plunge): its Blood Ground share and its stance-only sets read the coated shares; MECHR14
+            # left the coats out, an UNDERCOUNT. The Sand Disks / Sand spend for Eroding Sands keep the raw shares)
+            mr25bp_pb, mr25bp_ps, _ = mechr1.coat_chances(
+                line_texts, main.name, mr4bp_r, number(getattr(build, "blood_harvest", 0.0)), mr4bp_u,
+                number(getattr(build, "wind_blades_inflicted", 0.0)), coat_kills(build, main, stats, found, line_texts))
+            mr25bp_coated = mechr1.coat_shares(mr4bp_shares, mr25bp_pb, mr25bp_ps)
+            hand_notes = hand_notes + mechr1.stance_set_never(main.name, mr25bp_coated, (
+                (group.get("skills") or [{}])[(group.get("mainActiveSkill") or 1) - 1].get("statSets")
+                if 0 < (group.get("mainActiveSkill") or 1) <= len(group.get("skills") or []) else None))
             mr4bp_others = mr4bp_buried.blade_supply(build, main, stats, only={mr4bp_buried.EARTHREND, mr4bp_buried.RAIN},
                                                      reach=mr4bp_buried.EXPLODE_REACH).rate  # (MECHR4: others' Blades)
             mr7bp_limit = 10 + r10_models10.blade_limit_bonus(r10_models10.build_lines(build))  # (MECHR7: plunge.py's)
@@ -12775,7 +12788,7 @@ class Assumptions:
                 "stats", fields=[mechr1.BLEED_MAGNITUDE_INC_FIELD]).get(mechr1.BLEED_MAGNITUDE_INC_FIELD))
                 if any(mechr1.COAGULATION_LINE.match(str(x).strip()) for x in mr21cg_texts) else 0.0)
             mr14bg_added, mr14bg_pair, mr14bg_notes = mechr1.plunge_blood_ground(
-                mr14bg_sets, mr4bp_u, mr4bp_shares["blood"] + mr4bp_shares["both"], main.stat_set, mr7bp_limit,
+                mr14bg_sets, mr4bp_u, mr25bp_coated["blood"] + mr25bp_coated["both"], main.stat_set, mr7bp_limit,
                 mr21cg_scale)
             build.plunge_blood_ground = mr14bg_pair
             if abs(mr14bg_added) > 1e-9:

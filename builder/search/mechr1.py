@@ -1896,7 +1896,7 @@ def plunge_disks(uses: float, sand: float, others: float = 0.0, limit: int = 10)
 # fissure's Blade (plunge.AIMED_SHARE's headline: the aimed Blade at the boss, LOW) stands from the first plunge's Blade to
 # the release: (n - 1) / n of the channel (pools of later Blades overlap it: one ground). Headline s x (n - 1) / n; the
 # row: s (a pool at the boss from the channel's start, or the set's 4 s lingering past the release). Not read (named):
-# Blood-Soaked uses (coat_shares; an UNDERCOUNT), a Blade Plunge BESIDE the main on that set (its Full DoT entry at full
+# (MECHR25: Blood-Soaked uses now counted, coat_shares in the caller), a Blade Plunge BESIDE the main on that set (its Full DoT entry at full
 # uptime: an OVERCOUNT where Full DPS adds it).
 PLUNGE_BLOOD_SET = "Blood Ground"
 PLUNGE_BLOOD_ENTRY = "model-mechr14-plunge-blood-ground"
@@ -1937,6 +1937,47 @@ def plunge_blood_ground(sets: list[dict], uses: float, blood: float, scored: str
                   "Vaal Standard's Blood Fields) add only beyond it (build.plunge_blood_ground)"),
         "play": (f"Enter Blood Stance before you channel Blade Plunge, aim a fissure at the boss and hold: Blood Pools "
                  f"stand round the Blades while held. Without Blood Stance: 0; as built: {dot * up:,.1f} DPS")}]
+
+
+# --- A stance-only set is no choice with no use in that stance (MECHR25, the manager's CROSS-LANE CHECK 17 Dec 09:43 from
+# PARSE17; an OVERCOUNT of the clear half) ---------------------------------------------------------------------------
+# The 1.0 texts (overlay 27464856 act_str.lua descriptions): Blade Plunge "Using this Skill from Blood Stance ... Blood
+# Pools ... from Sand Stance ... sand disks"; Worldcutter "Using this Skill from Blood or Sand Stances creates Blood
+# Ground or a damaging wall of wind"; Cyclone / Arctic Cyclone "from Blood or Sand Stances causes blood waves or sand
+# disks"; Sword Slash "a blood wave from Blood Stance, or a sand disk from Sand Stance"; Perforate "a Blood Nova if you
+# are in Blood Stance" (+ its Sand Disks from Sand Stance). Each such set happens only on a use in that stance (or one
+# that finds Blood-Soaked / Sand-Ingrained: coat_shares, counted in the shares). The boss DPS of such a set is already
+# gated (plunge_blood_ground; stance_variant_model averages the uses by stance), but with NO use in its stance the set
+# stayed a choice, and the chooser's clear value counted its area at every use (GEM60's finding; MECHR15 POE2T31230 the
+# same for an Ambush set): an OVERCOUNT. Now its share 0 makes it set_never (gems.never_sets), with a note.
+STANCE_ONLY_SETS: dict[str, dict[str, tuple[str, ...]]] = {
+    "Blade Plunge": {"Blood Ground": ("blood", "both"), "Sand Disks": ("sand", "both")},
+    "Worldcutter": {"Blood-Enhanced": ("blood", "both"), "Sand-Enhanced": ("sand", "both")},
+    "Cyclone": {"Blood-Enhanced": ("blood", "both"), "Sand-Enhanced": ("sand", "both")},
+    "Arctic Cyclone": {"Blood-Enhanced": ("blood", "both"), "Sand-Enhanced": ("sand", "both")},
+    "Sword Slash": {"Blood Wave": ("blood", "both"), "Sand Disk": ("sand", "both")},
+    "Perforate": {"Blood Waves": ("blood", "both"), "Sand Disks": ("sand", "both")},
+}
+STANCE_SET_ENTRY = "model-mechr25-stance-only-sets"
+
+
+def stance_set_never(main_name: str | None, shares: dict[str, float], labels=None) -> list[dict]:
+    """The note making each STANCE_ONLY_SETS set of the main no choice when its stance kinds' `shares` (stance_shares /
+    channel_shares after coat_shares) sum to 0; `labels` the skill's set labels (None: all listed). [] otherwise."""
+    gated = STANCE_ONLY_SETS.get(main_name or "") or {}
+    have = set(labels) if labels is not None else set(gated)
+    gone = [label for label, kinds in gated.items()
+            if label in have and sum(max(float(shares.get(k) or 0.0), 0.0) for k in kinds) <= 0]
+    if not gone:
+        return []
+    return [{"label": f"{main_name}: its stance-only sets*", "value": f"no choice: {', '.join(gone)}",
+             "confidence": "MEDIUM", "entry": STANCE_SET_ENTRY, "set_never": gone,
+             "basis": (f"{', '.join(gone)} happen{'s' if len(gone) == 1 else ''} only on a use from Blood / Sand Stance "
+                       f"(the skill's 1.0 text); the build has no such use (its stance entries and Blood-Soaked / "
+                       f"Sand-Ingrained coats give a share of 0), so the set is not a way to play (its clear area was "
+                       f"counted on every use before: an OVERCOUNT). Without a stance entry: 0"),
+             "play": (f"Enter the stance before {main_name} (Bloodied Blade / Gladiator's Prowess spending a Frenzy "
+                      "Charge, a Sand Stance entry) to use these sets")}]
 
 
 # --- Charged Buried Blades need Chaining Lightning beams (MECHR14, the manager 17 Dec 01:47 row 1; an OVERCOUNT before) -
