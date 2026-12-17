@@ -126,24 +126,34 @@ def calibrate(client, league: str, rates: dict[str, float], targets=TARGETS, wai
 # (SEARCHC9; the manager 28 Nov 01:50: "the package-matched premium is the next step, as a small fixed job") The same
 # enchant priced on rares that carry the slot's usual affix package, with and without it, so the premium is read on
 # comparable items rather than junk at the cheap end. The package per trade category: calibrate.GENERIC's first package
-# for that slot (gloves, ring, amulet), and for wands / staves (GENERIC has none) spell damage + cast speed; each affix
+# for that slot (gloves, ring, amulet), and for wands / staves (GENERIC has none) spell damage + cast speed (FIXUP10: the
+# 1.0 data rolls the class's own spell damage group, WandMoreSpellDamage / StaffMoreSpellDamage, and weighs
+# WeaponSpellDamage 0 on them: game-27464856 ModItem.lua, FIXUP9's known_failures row; so each class lists its candidates
+# and the first whose groups all roll on a base is used, 0.5's group still first for 0.5 data); each affix
 # at the floor of its PACKAGE_TIER-th best tier, any roll within it (a mid-good package: MEDIUM-LOW, a search setting).
 # Both arms are Corrupted rares of the class; one plain search per class (shared). At most 2 x len(TARGETS) requests
 # again, paced and cached by TradeClient. Stored as rows "package|<category>|<mod id>" beside the cheap-end rows.
 PACKAGE_TIER = 3
 SPELL_PACKAGE = ["WeaponSpellDamage", "IncreasedCastSpeed"]
+SPELL_PACKAGES = {"weapon.wand": [SPELL_PACKAGE, ["WandMoreSpellDamage", "IncreasedCastSpeed"]],
+                  "weapon.staff": [SPELL_PACKAGE, ["StaffMoreSpellDamage", "IncreasedCastSpeed"]]}
 PACKAGE_SLOTS = {"armour.gloves": "Gloves", "accessory.ring": "Ring 1", "accessory.amulet": "Amulet"}
 PACKAGE_KEY = "package"
 
 
-def package_groups(category: str) -> list[str] | None:
-    """The affix groups of the category's usual package (the note above), or None."""
+def package_candidates(category: str) -> list[list[str]]:
+    """The category's usual package as candidate group lists, in order (the note above); [] when it has none."""
     from builder.report.calibrate import GENERIC
 
-    if category in ("weapon.wand", "weapon.staff"):
-        return SPELL_PACKAGE
+    if category in SPELL_PACKAGES:
+        return SPELL_PACKAGES[category]
     slot = PACKAGE_SLOTS.get(category)
-    return next((groups[0] for s, _, groups in GENERIC if s == slot), None)
+    return next(([groups[0]] for s, _, groups in GENERIC if s == slot), [])
+
+
+def package_groups(category: str) -> list[str] | None:
+    """The affix groups of the category's first candidate package, or None."""
+    return next(iter(package_candidates(category)), None)
 
 
 def package_filters(data, category: str, stats: dict) -> tuple[list[dict], list[str]] | None:
@@ -153,8 +163,8 @@ def package_filters(data, category: str, stats: dict) -> tuple[list[dict], list[
     from builder.report.calibrate import mod_text
     from builder.report.shopping import ranked_affixes, trade_category, trade_filters
 
-    groups = package_groups(category)
-    if not groups:
+    candidates = [g for g in package_candidates(category) if g]
+    if not candidates:
         return None
     bases = sorted((b for b in data.bases if trade_category(b) == category and rules().normal_base_ok(b)),
                    key=lambda b: -((b.get("req") or {}).get("level") or 0))
@@ -162,7 +172,8 @@ def package_filters(data, category: str, stats: dict) -> tuple[list[dict], list[
         by_group: dict[str, list[tuple[dict, int]]] = {}
         for mod, tier in ranked_affixes(data, base["name"], "Item"):
             by_group.setdefault(mod["group"], []).append((mod, tier))
-        if not all(by_group.get(g) for g in groups):
+        groups = next((c for c in candidates if all(by_group.get(g) for g in c)), None)
+        if groups is None:
             continue
         filters, texts = [], []
         for group in groups:
