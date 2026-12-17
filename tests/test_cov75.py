@@ -348,9 +348,20 @@ def test_new_1_0_uniques_have_bases_pob_knows():
         data = GameData()
     except FileNotFoundError:
         pytest.skip("no game-data dump")
-    bases = {b["name"]: b for b in data.bases}
+    bases = {b["name"]: b["type"] for b in data.bases}
+    # (ITEMS25, TRAIN185B: Echo of Kalandra's 'Primordial Blade' is a 1.0-only base: PoB holds it only with the 1.0
+    # overlay, the data an only_1_0 unique is offered under; the search skips a unique whose base the loaded data lacks)
+    import re
+
+    from builder.pob import data10
+
+    overlay = data10.overlay_dir()
+    if overlay is not None:
+        for path in sorted((overlay / "Data" / "Bases").glob("*.lua")):
+            for name, kind in re.findall(r'itemBases\["([^"]+)"\] = \{\s*type = "([^"]+)"', path.read_text(encoding="utf-8")):
+                bases.setdefault(name, kind)
     for row in (r for r in tool_uniques() if r.get("only_1_0")):
-        assert row["base"] in bases and bases[row["base"]]["type"] == row["type"], row["name"]
+        assert row["base"] in bases and bases[row["base"]] == row["type"], row["name"]
 
 
 # --- The ledger's own match texts take the 1.0 "Target" wording (1.0.0 line 587) ---------------------------------------
