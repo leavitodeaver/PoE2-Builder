@@ -238,6 +238,9 @@ def feed_notes(rows: list[dict]) -> list[str]:
 # POE2_CHARM_ADVICE=0: off.
 CHARM_ADVICE_TRIES = LIGHT_SUPPORT_TRIES  # (LOW, search effort, as CHARM_FEED_TRIES)
 CHARM_ADVICE_SECONDS = 180.0  # (LOW, search effort: its own window, clamped by finalize's hard end)
+# (LOW, display only: POE2T31956 on run1 advised swaps worth +0.0% / +0.1%, noise beside the score's own settle) a row is
+# shown only for a gain of at least this share of the score
+CHARM_ADVICE_MIN_GAIN = 0.005
 
 
 def charm_advice_on(env=os.environ) -> bool:
@@ -259,13 +262,14 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
              if s in gear.slots and build.equipped.get(s) is not None
              and kept_slot(build, s, build.equipped.get(s), search.ctx.request)]
     objective = build.objective
+    advised: set = set()  # (POE2T31956: every slot advised the same base; one of each base can be worn)
     for slot in slots:
         if clock.now() > deadline:
             rows.append({"slot": slot, "why": "the advice's time ran out before this slot"})
             break
         was = build.equipped.get(slot)
         worn = {getattr(o, "base", None) or getattr(o, "name", None) for s, o in build.equipped.items()
-                if o is not None and s != slot and s in CHARM_SLOTS}
+                if o is not None and s != slot and s in CHARM_SLOTS} | advised
         options = [o for o in gear.candidates(slot) if gear.allowed(slot, o)
                    and (getattr(o, "base", None) or o.name) not in worn
                    and (getattr(o, "base", None) or o.name) != (getattr(was, "base", None) or getattr(was, "name", None))]
@@ -293,7 +297,8 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
                 best = (build.score, option)
             build.restore(start)
             build.trigger_rates = dict(rates0)
-        if best is not None:
+        if best is not None and best[0] >= before + abs(before) * CHARM_ADVICE_MIN_GAIN:
+            advised.add(getattr(best[1], "base", None) or best[1].name)
             rows.append({"slot": slot, "charm": best[1].name, "was": getattr(was, "name", None),
                          "price": getattr(best[1], "price", None), "score": round(best[0], 4),
                          "before": round(before, 4), "why": ""})

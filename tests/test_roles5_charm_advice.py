@@ -34,8 +34,8 @@ def test_a_better_charm_for_your_own_slot_is_advice_only(stubs):
     search.gear.settle = Scored(search)
     search.build.trigger_rates = {"Dominate": 0.1}
     rows = charm_feed.charm_advice_round(search, deadline=1e18)
-    assert [r["charm"] for r in rows] == ["Stun Charm", "Stun Charm"]
-    assert all(r["score"] == pytest.approx(12.0) and r["before"] == pytest.approx(10.0) for r in rows)
+    assert [r["charm"] for r in rows] == ["Stun Charm", "Freeze Charm"]  # (one of each base)
+    assert rows[0]["score"] == pytest.approx(12.0) and rows[0]["before"] == pytest.approx(10.0)
     assert search.build.equipped["Charm 1"].name == "Ruby Charm" and search.build.equipped["Charm 2"].name == "Topaz Charm"
     assert search.build.score == 10.0 and search.build.trigger_rates == {"Dominate": 0.1}
     notes = charm_feed.advice_notes(rows)
@@ -68,5 +68,18 @@ def test_the_step_restores_and_traces(stubs):
     search.gear.settle = Scored(search)
     trace = []
     inner.charm_advice_step(search, SimpleNamespace(clamp=lambda t: t), trace)
-    assert trace and trace[0][0].startswith("charm advice (2 slot(s)")
+    assert trace and trace[0][0].startswith("charm advice (1 slot(s)")  # (one Stun Charm: one slot)
     assert search.build.equipped["Charm 1"].name == "Ruby Charm"
+
+
+def test_one_base_is_advised_once_and_noise_is_not_advice(stubs, monkeypatch):
+    search = stubs([opt("Stun Charm", "stun", "Stun"), opt("Freeze Charm", "freeze", "Freeze")])
+    _own(search)
+    search.gear.settle = Scored(search)
+    rows = charm_feed.charm_advice_round(search, deadline=1e18)
+    assert [r["charm"] for r in rows] == ["Stun Charm", "Freeze Charm"]  # (POE2T31956: not Stun twice)
+    monkeypatch.setattr(charm_feed, "CHARM_ADVICE_MIN_GAIN", 0.5)  # (+20% / +10%: under it, no row)
+    search = stubs([opt("Stun Charm", "stun", "Stun")])
+    _own(search)
+    search.gear.settle = Scored(search)
+    assert charm_feed.charm_advice_round(search, deadline=1e18) == []
