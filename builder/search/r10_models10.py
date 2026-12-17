@@ -1708,22 +1708,37 @@ def stance_lines(lines: Iterable[str]) -> bool:
     return any(p.match((t or "").strip()) for t in lines for p in (STANCE_SARN, STANCE_THEOPOLIS))
 
 
-def stance_entries(entering: dict[str, tuple[float, float, str]]) -> tuple[float, float, str]:
+def stance_entries(entering: dict[str, tuple]) -> tuple[float, float, str]:
     """(Sand Stance entries a second, Blood Stance entries a second, how) from {entering skill: (uses a second, Frenzy
-    Charges reaching it a second, how)} (STANCE_ENTERS' skills; the comment above)."""
+    Charges reaching it a second, how[, Heavy Stuns it lands a second])} (STANCE_ENTERS' skills; the comment above).
+    (GEMR12, 16 Dec; an UNDERCOUNT before) The fourth value, the Heavy Stun route: Sand Scour enters Sand Stance "if an
+    enemy was Heavy Stunned or a Frenzy Charge was Consumed"; Gladiator's Prowess gains "Sand Stance if you Heavy Stunned an
+    enemy with this Skill" (Blood and Sand on a Frenzy Charge) (the 1.0 overlay's act_str.lua descriptions; both skills'
+    hits are Crushing Blows, models.crushing_blow_skills). A use enters when it spends a charge OR Heavy Stuns, the two
+    taken as independent over its uses (MEDIUM): u x (1 - (1 - f / u)(1 - h / u)); the Heavy Stun route gives Sand only
+    (r10_gemr1.stance_heavy_stuns rates it from the build's own Heavy Stuns). A 3-tuple: no Heavy Stun route read."""
     sand = blood = 0.0
     parts = []
-    for name, (uses, frenzy, how) in (entering or {}).items():
+    heavy_read = False
+    for name, entry in (entering or {}).items():
+        uses, frenzy, how = entry[:3]
+        heavy = _num(entry[3]) if len(entry) > 3 else 0.0
+        heavy_read = heavy_read or len(entry) > 3
         if name not in STANCE_ENTERS or _num(uses) <= 0:
             continue
-        n = min(max(_num(frenzy), 0.0), _num(uses))
+        u = _num(uses)
+        n = min(max(_num(frenzy), 0.0), u)
+        h = min(max(heavy, 0.0), u)
         if "Sand" in STANCE_ENTERS[name]:
-            sand += n
+            sand += u * (1 - (1 - n / u) * (1 - h / u))
         if "Blood" in STANCE_ENTERS[name]:
             blood += n
-        parts.append(f"{name}: {n:.3f} of its {_num(uses):.2f} uses/s spend a Frenzy Charge ({how})")
+        parts.append(f"{name}: {n:.3f} of its {u:.2f} uses/s spend a Frenzy Charge ({how})"
+                     + (f", {h:.3f}/s Heavy Stun the boss (Sand Stance)" if len(entry) > 3 and "Sand" in STANCE_ENTERS[name]
+                        else ""))
     return sand, blood, ("; ".join(parts) or "no skill that enters Sand / Blood Stance (Sand Scour, Bloodied Blade, "
                                               "Gladiator's Prowess) in the build") + (
+        "; not read: the Parried / blood-explosion entries (an undercount)" if heavy_read else
         "; not read: the Heavy Stun / Parried / blood-explosion entries (an undercount)")
 
 

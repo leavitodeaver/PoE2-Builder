@@ -1151,3 +1151,541 @@ def test_gemr8_freezing_trap(monkeypatch):
     group["fullDPS"] = False
     assert "entry_cut" not in g.freezing_trap_for(asm, main, group)[1][0]
     assert g.freezing_trap_for(asm, SimpleNamespace(name="Cluster Trap"), group) == ([], [])
+
+
+def test_gemr9_ignite_latch(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.ignite_lock_factor(0.0, 0.0) == 1.0
+    assert g.ignite_lock_factor(1.0, 1.0) == pytest.approx(0.5)  # (PoB 1.0 uptime; locked 1 / 2)
+    assert g.ignite_lock_factor(0.2, 0.2) == pytest.approx(1 / 1.2)
+    assert g.ignite_lock_factor(3.0, 3.0) == pytest.approx(0.75)
+    groups = [{"index": 1, "enabled": True, "fullDPS": True, "skills": [{"name": "Fireball"}]},
+              {"index": 4, "enabled": True, "fullDPS": True, "skills": [{"name": "Chargedflame"},
+                                                                         {"name": "Volatile Sparks"}]}]
+    assert g.ignite_latch_groups(groups) == [(groups[1], "Chargedflame", 2)]
+    assert g.ignite_latch_groups([{"index": 2, "skills": [{"name": "Frostflame Nova"}]}]) == []
+
+    def call(what, indices=(), actives=None, **kw):
+        if actives:
+            return {"rates": [{"MainHand.AverageHit": 50.0, "HitChance": 100}]}  # (an attack row: MainHand only)
+        return {"rates": [{"index": 1, "name": "Fireball", "stackPotential": {"Ignite": 0.5}},
+                          {"index": 4, "name": "Chargedflame", "stackPotential": {}}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups, main_group=lambda: groups[0],
+                            objective=SimpleNamespace(press_scales={}), flammability_scale=(2.0, "x"))
+    asm = SimpleNamespace(build=build)
+    mods, notes = g.ignite_latch_for(asm, SimpleNamespace(name="Fireball"))
+    p = 0.5 * 2.0  # (PoB's potential x the stacked-Flammability scale)
+    share = p / (1 + p)
+    assert mods[0]["value"] == pytest.approx(2.0 * share * 50.0 * 100, abs=1)
+    assert mods[1]["name"] == "AilmentMagnitude" and mods[1]["value"] == pytest.approx(-50.0, abs=0.01)
+    assert notes[0]["entry"] == g.IGNITE_LATCH_ENTRY
+    assert g.ignite_latch_for(asm, None, frozenset({g.IGNITE_LATCH_ENTRY})) == ([], [])
+    groups[1]["skills"] = [{"name": "Frostflame Nova"}]
+    assert g.ignite_latch_for(asm, SimpleNamespace(name="Fireball"))[1][0]["entry"] == g.NOVA_LOCK_ENTRY  # (GEMR10)
+    groups[1]["fullDPS"] = False
+    assert g.ignite_latch_for(asm, SimpleNamespace(name="Fireball")) == ([], [])  # (a Nova outside the score: no lock)
+
+
+def test_gemr10_frostflame_nova_lock(monkeypatch):
+    import math
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # no cast: the unlocked process (1 - e^-P); the bracers' lock from landing with no cast: GEMR9's P / (1 + P)
+    up, free = g.nova_lock_uptime(1.0, 0.0, 4.0)
+    assert up == pytest.approx(free) and free == pytest.approx(1 - math.exp(-1))
+    assert g.nova_lock_uptime(1.0, 0.0, 4.0, from_landing=True)[0] == pytest.approx(0.5)
+    # rare casts block more than they refresh: a cut; casts within the duration keep it burning: near full
+    rare, free2 = g.nova_lock_uptime(2.0, 0.1, 4.0)
+    assert rare < free2 and g.nova_lock_factor(rare, free2, 1.0) == pytest.approx(rare / free2)
+    often, _ = g.nova_lock_uptime(1.0, 1.0, 4.0)
+    assert often > 0.9 > free
+    assert g.nova_lock_factor(often, free, 1.0) == 1.0  # (PoB already counts one full Ignite)
+    assert g.nova_lock_factor(often, free, 0.5) == pytest.approx(min(often / free, 2.0))
+    assert g.nova_lock_factor(0.5, 0.0, 1.0) == 1.0
+    groups = [{"index": 1, "enabled": True, "skills": [{"name": "Fireball"}]},
+              {"index": 2, "enabled": True, "fullDPS": True, "skills": [{"name": "Frostflame Nova"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        if actives:
+            return {"rates": [{"AverageHit": 40.0}]}
+        return {"rates": [{"index": 1, "name": "Fireball", "stackPotential": {"Ignite": 2.0}, "IgniteDuration": 4.0},
+                          {"index": 2, "name": "Frostflame Nova", "speed": 0.1, "stackPotential": {}}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups, main_group=lambda: groups[0],
+                            objective=SimpleNamespace(press_scales={"Frostflame Nova": 1.0}), flammability_scale=None)
+    asm = SimpleNamespace(build=build)
+    mods, notes = g.ignite_latch_for(asm, SimpleNamespace(name="Fireball"))
+    assert mods[0]["name"] == "AilmentMagnitude" and mods[0]["value"] == pytest.approx(100 * (round(rare / free2, 3) - 1))
+    assert notes[0]["entry"] == g.NOVA_LOCK_ENTRY and "Ignited" in notes[0]["value"]
+    # with the bracers' Frostflame too: the lock from landing, the Nova refreshing; its ice hits not added twice
+    groups.append({"index": 3, "enabled": True, "fullDPS": True, "skills": [{"name": "Frostflame"},
+                                                                            {"name": "Volatile Ice"}]})
+    mods, notes = g.ignite_latch_for(asm, SimpleNamespace(name="Fireball"))
+    both, _ = g.nova_lock_uptime(2.0, 0.1, 4.0, from_landing=True)
+    assert [m["name"] for m in mods] == ["AilmentMagnitude"]
+    assert mods[0]["value"] == pytest.approx(100 * (round(both * 1.0 / 1.0, 3) - 1))
+    assert "not added" in notes[0]["basis"]
+
+
+def test_gemr9_blood_nova_flask(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    groups = [{"index": 3, "enabled": True, "skills": [{"name": "Blood Nova", "skillId": g.BLOOD_NOVA_FLASK_ID}]}]
+
+    def call(what, **kw):
+        if what == "useRates":
+            return {"rates": [{"MainHand.AverageHit": 100.0, "cooldown": 4.0}]}
+        return {"Life": 1000.0}
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    dps, notes = g.blood_nova_flask(build, lambda b: {"Life": (0.1, "x")})
+    assert dps == pytest.approx(10.0) and build.sacrifice_life[0] == pytest.approx(0.1 * 0.25 * 1000)
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    dps, notes = g.blood_nova_flask(build, lambda b: {"Life": (2.0, "x")})
+    assert dps == pytest.approx(25.0)  # (held to one a 4 s cooldown)
+    dps, notes = g.blood_nova_flask(build, lambda b: {"Life": (0.0, "no Life Flask equipped")})
+    assert dps == 0.0 and notes[0]["value"] == "0"
+    assert g.blood_nova_flask(SimpleNamespace(call=call, groups=lambda: []), lambda b: {}) == (0.0, [])
+
+
+def test_gemr10_crushing_earth_stages(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # RESEARCH117 A1: Stage s at (s + 0.25) T, at least 1.5 s, + 0.337 s at the maximum
+    assert g.crushing_hold(0, 1.0, 4, 1.5, 0.337, 1.25) == pytest.approx(1.5)
+    assert g.crushing_hold(1, 1.0, 4, 1.5, 0.337, 1.25) == pytest.approx(1.5)
+    assert g.crushing_hold(2, 1.0, 4, 1.5, 0.337, 1.25) == pytest.approx(2.25)
+    assert g.crushing_hold(4, 1.0, 4, 1.5, 0.337, 1.25) == pytest.approx(4.25 + 0.337)
+    assert g.crushing_hold(1, 1.0, 4, 1.5, 0.337, 1.25, windup=True) == pytest.approx(2.25)
+    # a 1.548 s use time (POE2T31062): one Stage deals the most a second, x(1.8 / 1.935) x 1.548
+    stages, gain = g.crushing_earth_plan(1.548, 0.8, 4, 1.5, 0.337, 1.25)
+    assert stages == 1 and gain == pytest.approx(1.8 / (1.25 * 1.548) * 1.548)
+    # a fast caster: more Stages pay (the 1.5 s floor holds the early ones)
+    assert g.crushing_earth_plan(0.3, 0.8, 4, 1.5, 0.337, 1.25)[0] == 4
+    assert g.crushing_earth_plan(0.4, 0.8, 4, 1.5, 0.337, 1.25)[0] == 3  # (the 0.337 s at the maximum outweighs one Stage)
+
+    def call(what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Crushing Earth", "levelStats": {g.CRUSHING_MAX_STAT: 6}}]}
+        return {"Time": 1.548, "Speed": 1 / 1.548}
+    asm = SimpleNamespace(build=SimpleNamespace(call=call))
+    main = SimpleNamespace(name="Crushing Earth", triggered=False)
+    mods, notes = g.crushing_earth_for(asm, main)
+    hold = 1.25 * 1.548  # (the best a second: 1 Stage, the manager's ruling 16 Dec 14:17)
+    assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(80.0)
+    assert mods[1]["name"] == "DPS" and mods[1]["hit_cut"] == pytest.approx(1.548 / hold)
+    assert notes[0]["entry"] == g.CRUSHING_ENTRY and "to 1 Stage" in notes[0]["play"] and "maximum 6" in notes[0]["play"]
+    assert notes[0]["value"] == f"x{1.8 / hold * 1.548:.3f}" and "held to the maximum 6" in notes[0]["basis"]
+    assert "its maximum" in g.crushing_play(4, 4, 0.3, 1.0, 1.0, 0.5)
+    assert g.crushing_earth_plan(1.548, 0.8, 4, 1.5, 0.337, 1.25, held=4)[0] == 4
+    assert g.crushing_earth_for(asm, SimpleNamespace(name="Crushing Earth", triggered=True)) == ([], [])
+    assert g.crushing_earth_for(asm, main, frozenset({g.CRUSHING_ENTRY})) == ([], [])
+
+
+def test_gemr10_explosive_retreat(monkeypatch):
+    from builder import rules10
+    from builder.search import bosses, conditions, models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.escape_bomb_reach(2.0, 1.5, 1.0) == 1.0 and g.escape_bomb_reach(5.0, 1.5, 1.0) == 0.0
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (1.0, "x"))
+    monkeypatch.setattr(bosses, "still_there", lambda stats, radius, delay, **kw: (0.8, "moves"))
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, choices=None: (0.25, "pressed", False))
+    monkeypatch.setattr(models, "press_choices", lambda build: {})
+    groups = [{"index": 2, "enabled": True, "gems": [{"name": "Shroud"}, {"name": "Explosive Retreat"}],
+               "skills": [{"name": "Shroud"}, {"name": "Escape Bomb"}]}]
+    dist = {"enemyDistance": 20}
+
+    def call(what, indices=(), actives=None, **kw):
+        if what == "getConfig":
+            return {"input": dist}
+        if actives:
+            return {"rates": [{"MainHand.AverageHit": 100.0, "HitChance": 90, "areaRadius": 15}]}
+        return {"rates": [{"name": groups[0]["skills"][0]["name"]}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    dps, notes, held = g.explosive_retreat(build, {})
+    assert held and dps == pytest.approx(0.25 * 90.0 * 0.8)
+    dist["enemyDistance"] = 60  # (6 m: out of the 1.5 m bomb + the boss's 1 m)
+    dps, notes, held = g.explosive_retreat(build, {})
+    assert held and dps == 0.0 and "outside" in notes[0]["basis"]
+    groups[0]["skills"] = [{"name": "Escape Bomb"}]
+    dps, notes, held = g.explosive_retreat(build, {})
+    assert held and dps == 0.0 and notes[0]["value"] == "0"
+    # (GEMR11) the granted Stealth skills carrying it: each at its own entries
+    from builder.preview import assassin, infiltrator
+    dist["enemyDistance"] = 20
+    groups[0]["skills"] = [{"name": "Bloodstalker"}, {"name": "Escape Bomb"}]
+    groups[0]["gems"][0] = {"name": "Bloodstalker"}
+    assert g.explosive_retreat(build, {})[0] == pytest.approx(0.25 * 90.0 * 0.8)  # (its PoB use rate)
+    monkeypatch.setattr(assassin, "into_shadows_rate", lambda build, stats: (0.1, "boss hits", 1.0))
+    groups[0]["skills"][0] = {"name": "Into the Shadows"}
+    dps, notes, _ = g.explosive_retreat(build, {})
+    assert dps == pytest.approx(0.1 * 90.0 * 0.8) and "Into the Shadows 0.100/s" in notes[0]["basis"]
+    monkeypatch.setattr(models, "glory_mark_rate", lambda skills, stats: (3.0, "Sniper's Mark"))
+    monkeypatch.setattr(models, "at_paid_share", lambda build, stats: stats)
+    monkeypatch.setattr(infiltrator, "recovery_ratio", lambda build, groups: (1.0, "x"))
+    build.groups = lambda: groups
+    orig = call
+
+    def call2(what, **kw):
+        return {"skills": []} if what == "activeSkills" else orig(what, **kw)
+    build.call = call2
+    groups[0]["skills"][0] = {"name": "Curtain Call"}
+    dps, notes, _ = g.explosive_retreat(build, {})
+    assert dps == pytest.approx(2.0 * 90.0 * 0.8)  # (3 Activations/s capped by its 0.5 s cooldown)
+    assert "Curtain Call 2.000/s" in notes[0]["basis"]
+
+
+def test_gemr10_nova_ice_share(monkeypatch):
+    from builder.search import r10_gemr1 as g
+    # the ice rides only the locked part; with the bracers' lock it rides every Ignite
+    up, free, iced = g.nova_lock_parts(1.0, 0.5, 4.0)
+    assert 0 < iced < up and (up, free) == g.nova_lock_uptime(1.0, 0.5, 4.0)
+    up2, _, iced2 = g.nova_lock_parts(1.0, 0.5, 4.0, from_landing=True)
+    assert iced2 == pytest.approx(up2)
+    assert g.nova_lock_parts(0.0, 0.5, 4.0) == (0.0, 0.0, 0.0)
+    rates = [{"index": 1, "name": "Fireball", "stackPotential": {"Ignite": 1.0}},
+             {"index": 2, "name": "Frostflame Nova", "stackPotential": {}}]
+    build = SimpleNamespace(groups=lambda: [], flammability_scale=None)
+    share, how = g.nova_ice_share(build, rates, {}, 1, 0.5, 4.0)
+    assert share == pytest.approx(iced) and "nova_lock_parts" in how
+    assert g.nova_ice_share(build, rates[1:], {}, 1, 0.5, 4.0)[0] == 0.0
+
+
+def test_gemr11_greatwolfs_bane(monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.bloodmoon_triggers(0.2, 2.0, 1.5) == pytest.approx(0.2)
+    assert g.bloodmoon_triggers(3.0, 2.0, 1.5) == pytest.approx(0.5)  # (the 2 s cooldown)
+    assert g.bloodmoon_triggers(3.0, 2.0, 0.0) == 0.0  # (no Attack uses the buff)
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.1, "stuns"))
+    groups = [{"index": 1, "enabled": True, "gems": [{"name": "Boneshatter"}, {"name": "Greatwolf's Bane"}],
+               "skills": [{"name": "Boneshatter"}, {"name": "Bloodmoon Beam"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        assert actives == [2]
+        return {"rates": [{"AverageHit": 200.0, "HitChance": 50, "cooldown": 2}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups, main_group=lambda: groups[0])
+    main = SimpleNamespace(name="Boneshatter", attack=True)
+    dps, notes, held = g.greatwolfs_bane(build, main, {"Speed": 1.2})
+    assert held and notes[0]["cb_inflict"] == pytest.approx(0.1 * 100.0)
+    assert dps >= 0.1 * 100.0 and "one beam on a lone boss" in notes[0]["basis"]
+    # a side group's gains aren't read: 0, said; no gain source: 0
+    groups[0]["skills"][1] = {"name": "Bloodmoon Beam"}
+    build.call = lambda what, **kw: {"rates": [{"TotalDPS": 30.0, "cooldown": 2.0}]}  # (no AverageHit: TotalDPS x cooldown)
+    dps, notes, held = g.greatwolfs_bane(build, main, {"Speed": 1.2})
+    assert notes[0]["cb_inflict"] == pytest.approx(0.1 * 60.0)
+    build.call = call
+    build.main_group = lambda: {"index": 9}
+    dps, notes, held = g.greatwolfs_bane(build, main, {"Speed": 1.2})
+    assert held and dps == 0.0 and "side group" in notes[0]["basis"]
+    build.main_group = lambda: groups[0]
+    dps, notes, _ = g.greatwolfs_bane(build, SimpleNamespace(name="Sniper's Mark", attack=False), {"Speed": 1.2})
+    assert dps == 0.0 and notes[0]["value"] == "0"
+    # (POE2T31093) a STUN_SETS main: the Heavy Stuns from the other skills' buildup (stun_primers), not its own hits
+    assert g.stun_set_heavy_rate({}, 0.0)[0] == 0.0
+    seen = []
+    monkeypatch.setattr(g, "stun_set_heavy_rate", lambda stats, primed: (seen.append(primed) or 0.2, "primed"))
+    dps, notes, _ = g.greatwolfs_bane(build, main, {"Speed": 1.2}, primers=lambda index: (35.0, "Rolling Slam"))
+    assert seen == [35.0] and notes[0]["cb_inflict"] == pytest.approx(0.2 * 100.0)
+
+
+def test_gemr11_slicing_winds(monkeypatch):
+    from builder import rules10
+    from builder.search import conditions, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert "Slicing Winds" in conditions.CONSUMES_ALL["Frenzy"]
+    # (GEMR19, RESEARCH120 B2) ONE buff: (uptime, stacks on average, the old own-6-s row)
+    assert g.slicing_winds_shape(0.1, 6.0, 3) == pytest.approx((0.6, 0.6, 0.6))  # (one charge a use: no change)
+    assert g.slicing_winds_shape(1.0, 6.0, 3) == pytest.approx((1.0, 3.0, 3.0))
+    assert g.slicing_winds_shape(0.1, 6.0, 3, 0.02) == pytest.approx((0.6, 1.8, 0.6))  # (5 a use, capped at 3)
+    assert g.slicing_winds_shape(0.25, 6.0, 5, 0.25) == pytest.approx((1.0, 5.0, 1.5))  # (never ends: the maximum)
+    assert g.slicing_winds_shape(0.0, 6.0, 3) == (0.0, 0.0, 0.0)
+    groups = [{"index": 4, "enabled": True, "gems": [{"name": "Slicing Winds"}],
+               "skills": [{"name": "Slicing Winds"}, {"name": "Wind Wave"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Slicing Winds", "levelStats": {g.SW_MIN_STAT: 2, g.SW_MAX_STAT: 4}}]}
+        if actives:
+            return {"rates": [{"TotalDPS": 20.0, "Speed": 1.0, "HitChance": 50}]}
+        return {"rates": [{"name": "Slicing Winds", "durationMod": 1.0}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups, consume_all={"Frenzy": {"Slicing Winds": (0.1, 0.05, "x")}},
+                            equipped={"Weapon 1": SimpleNamespace(type="One Hand Sword")})
+    main = SimpleNamespace(name="Sword Slash", attack=True)
+    mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0, "FrenzyChargesMax": 3})
+    assert wave == pytest.approx(2.0 * 0.6 * 10.0)  # (uses x uptime x the wave's hit at 50% hit chance)
+    assert [m["value"] for m in mods] == [pytest.approx(2.4), pytest.approx(4.8)]  # (0.6 up x 2 a use = 1.2 stacks)
+    assert "ONE buff" in notes[0]["basis"] and "0.60 stacks: +1.2-2.4" in notes[0]["basis"]  # (the old reading's row)
+    assert build.slicing_winds_up == pytest.approx(0.6)  # (GEMR12: published for mech-r1's Wind Blades)
+    build.equipped = {"Weapon 1": SimpleNamespace(type="Dagger")}  # (GEMR12: "your Sword Attacks" only)
+    mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0, "FrenzyChargesMax": 3})
+    assert not mods and wave == 0.0 and "Sword Attack" in notes[0]["basis"] and build.slicing_winds_up == 0.0
+    build.equipped = {"Weapon 1": SimpleNamespace(type="Two Hand Sword")}
+    build.consume_all = {}
+    mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0})
+    assert not mods and wave == 0.0 and notes[0]["value"] == "0" and build.slicing_winds_up == 0.0
+
+
+def test_gemr12_sand_stance_heavy_stun_route(monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_gemr1 as g, r10_models10 as m10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert {"Sand Scour", "Gladiator's Prowess"} <= set(models.crushing_blow_skills())
+    assert models.crushing_source([], "Sand Scour")[0]
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert "Sand Scour" not in models.crushing_blow_skills()
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # stance_entries: a 3-tuple as before; a 4-tuple adds the Heavy Stun route (Sand only), independent of the Frenzy one
+    sand, blood, how = m10.stance_entries({"Sand Scour": (1.0, 0.5, "x")})
+    assert (sand, blood) == pytest.approx((0.5, 0.0)) and "Heavy Stun / Parried" in how
+    sand, blood, how = m10.stance_entries({"Sand Scour": (1.0, 0.5, "x", 0.2)})
+    assert sand == pytest.approx(1 - 0.5 * 0.8) and blood == 0.0 and "Heavy Stun the boss" in how
+    sand, blood, _ = m10.stance_entries({"Gladiator's Prowess": (1.0, 0.0, "x", 0.1)})
+    assert (sand, blood) == pytest.approx((0.1, 0.0))
+    sand, blood, _ = m10.stance_entries({"Bloodied Blade": (1.0, 0.3, "x", 0.5)})  # (no Heavy Stun route for Blood)
+    assert (sand, blood) == pytest.approx((0.0, 0.3))
+    # stance_heavy_stuns: the main lands all; a side skill its share of the side Crushing Blow uses; none under a
+    # Crushing main; 0 for a non-stunner or under 0.5
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda st: (0.08, "bar"))
+    main = SimpleNamespace(name="Sand Scour")
+    assert g.stance_heavy_stuns(None, main, {}, "Sand Scour", 1.5)[0] == pytest.approx(0.08)
+    side = SimpleNamespace(name="Sword Slash")
+    st = {"_crushing": (False, ""), "_primed_stun": (2.0, "Sand Scour 0.5 + Seismic Cry 1.5")}
+    assert g.stance_heavy_stuns(None, side, st, "Sand Scour", 0.5)[0] == pytest.approx(0.08 * 0.25)
+    assert g.stance_heavy_stuns(None, side, {**st, "_crushing": (True, "x")}, "Sand Scour", 0.5)[0] == 0.0
+    assert g.stance_heavy_stuns(None, side, {"_crushing": (False, "")}, "Sand Scour", 0.5)[0] == 0.0
+    assert g.stance_heavy_stuns(None, side, st, "Bloodied Blade", 0.5)[0] == 0.0
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert g.stance_heavy_stuns(None, main, {}, "Sand Scour", 1.5)[0] == 0.0
+
+
+def test_gemr12_crystal_impale_hit_stores_only_the_impaling_parts():
+    from builder.search import models
+    # POE2T31098's shape: CALCULATOR mode writes no ColdEffMult; AverageDamage 600 holds a Fire part that can't Impale
+    row = {"AverageDamage": 600.0, "CritChance": 10.0, "ColdHitAverage": 250.0, "ColdCritAverage": 500.0,
+           "ColdEffMult": None, "PhysicalHitAverage": 0.0, "PhysicalCritAverage": 0.0}
+    hit, how = models.crystal_impale_hit(row, True)
+    assert hit == pytest.approx(250 * 0.9 + 500 * 0.1) and "after the boss's Cold resistance" in how and "0.000" not in how
+    assert models.crystal_impale_hit({**row, "ColdEffMult": 0.5}, True)[0] == pytest.approx(275.0 / 0.5)
+    assert models.crystal_impale_hit({**row, "PhysicalHitAverage": 100.0, "PhysicalCritAverage": 100.0}, True)[0] ==         pytest.approx(275.0 + 100.0)
+    assert models.crystal_impale_hit(row, False)[0] == 0.0  # (no Cold line: only a Physical part could Impale)
+    assert models.crystal_impale_hit({"AverageDamage": 600.0}, True)[0] == 600.0  # (an older bridge's row)
+
+
+def test_gemr12_vipers_bite(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # PoB: 2 Poisons' worth uncapped (potential 2 x limit 1), capped at 1; 2 hits/s, 2 s Poisons -> each lives 2.5 s
+    assert g.vb_necrotic_stacks(2.0, 1.0, 2.0, 2.0) == pytest.approx((2.5, 1.0))
+    assert g.vb_necrotic_stacks(0.0, 1.0, 2.0, 2.0) == (0.0, 0.0)
+    assert g.vb_serpent_share(100.0, 2.5, 1000.0) == 1.0 and g.vb_serpent_share(99.0, 2.5, 1000.0) == 0.0
+    assert g.vb_serpent_share(90.0, 2.5, 1000.0, "remaining") == 1.0  # (90 x 1.25 s >= 100)
+    main = SimpleNamespace(name="Viper's Bite")
+    sets = [{"label": "Strike", "Speed": 2.0, "TotalDPS": 300.0, "PoisonDPS": 50.0, "PoisonStackPotential": 2.0,
+             "PoisonStacksMax": 1, "PoisonDuration": 2.0},
+            {"label": "Serpent", "Speed": 2.0, "TotalDPS": 800.0, "AverageDamage": 400.0, "PoisonDPS": 30.0,
+             "PoisonStackPotential": 2.0, "PoisonStacksMax": 1, "PoisonDuration": 2.0}]
+    stats = {"Speed": 2.0, "HitChance": 100, "EnemyAilmentThreshold": 1000.0}
+    mods, added, notes = g.vipers_bite(None, main, stats, "Strike", sets)
+    assert mods[0]["name"] == "AilmentMagnitude" and mods[0]["value"] == pytest.approx(150.0)  # (x2.5)
+    assert added == pytest.approx(2.0 * 2 * (400.0 + 30.0 * 2.0))  # (Poison 125 DPS >= 100: a serpent every use)
+    _, added, _ = g.vipers_bite(None, main, {**stats, "EnemyAilmentThreshold": 5000.0}, "Strike", sets)
+    assert added == 0.0  # (not heavily Poisoned: no serpent)
+    mods, added, _ = g.vipers_bite(None, main, stats, "Serpent", sets)  # (scored on the Serpent set: mixed down)
+    assert added == 0.0 and mods[0]["name"] == "Damage"
+    assert mods[0]["value"] == pytest.approx(100 * ((300 + 125 + 1840) / 830 - 1), abs=0.01)
+    assert g.vipers_bite(None, SimpleNamespace(name="Sword Slash"), stats, "Strike", sets) == ([], 0.0, [])
+
+
+def test_gemr13_vipers_bite_time_share(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # half the fight on the stabs: 1 hit/s; PoB's uncapped 2 -> 1, each waits 1 s then 2 s Necrotic: 1.5 on the boss
+    assert g.vb_necrotic_stacks(2.0, 1.0, 2.0, 2.0, 0.5) == pytest.approx((1.5, 1.0))
+    # a stab every 4 s with 2 s Poisons: a Poison runs out before the next stab, not refreshed (waits at most 2 s)
+    assert g.vb_necrotic_stacks(2.0, 1.0, 2.0, 0.25) == pytest.approx((4.0, 1.0))
+    main = SimpleNamespace(name="Viper's Bite")
+    sets = [{"label": "Strike", "Speed": 2.0, "TotalDPS": 300.0, "PoisonDPS": 50.0, "PoisonStackPotential": 2.0,
+             "PoisonStacksMax": 1, "PoisonDuration": 2.0},
+            {"label": "Serpent", "Speed": 2.0, "TotalDPS": 800.0, "AverageDamage": 400.0, "PoisonDPS": 30.0,
+             "PoisonStackPotential": 2.0, "PoisonStacksMax": 1, "PoisonDuration": 2.0}]
+    stats = {"Speed": 2.0, "HitChance": 100, "EnemyAilmentThreshold": 1000.0, "_main_share": 0.5}
+    mods, added, notes = g.vipers_bite(None, main, stats, "Strike", sets)
+    # true 1.5 Poisons over PoB's 1 x 0.5 (the share objective.dps applies): x3.0
+    assert mods[0]["value"] == pytest.approx(200.0)
+    assert added == 0.0  # (on the boss 50 x 3 x 0.5 = 75 Poison DPS < 100: no serpent; it read 125 at the full pace)
+    _, added, _ = g.vipers_bite(None, main, {**stats, "EnemyAilmentThreshold": 700.0}, "Strike", sets)
+    assert added == pytest.approx(1.0 * 2 * (400.0 + 30.0 * 2.0))  # (serpents at the main's 1 use/s, not PoB's 2)
+
+
+def test_gemr13_vipers_bite_other_poisons(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    main = SimpleNamespace(name="Viper's Bite")
+    sets = [{"label": "Strike", "Speed": 2.0, "TotalDPS": 300.0, "PoisonDPS": 50.0, "PoisonStackPotential": 2.0,
+             "PoisonStacksMax": 1, "PoisonDuration": 2.0},
+            {"label": "Serpent", "Speed": 2.0, "TotalDPS": 800.0, "AverageDamage": 400.0, "PoisonDPS": 30.0,
+             "PoisonStackPotential": 2.0, "PoisonStacksMax": 1, "PoisonDuration": 2.0}]
+    stats = {"Speed": 2.0, "HitChance": 100, "EnemyAilmentThreshold": 2000.0}
+    build = SimpleNamespace()
+    _, added, _ = g.vipers_bite(build, main, stats, "Strike", sets)
+    assert added == 0.0 and build.vb_necrotic_lift is True  # (125 < 200: no serpent; a stab every 0.5 s < 2 s)
+    _, added, _ = g.vipers_bite(build, main, stats, "Strike", sets, others=80.0)
+    assert added > 0  # (125 + 80 other Poison DPS >= 200: heavily Poisoned)
+    slow = [{**sets[0], "Speed": 0.25}, sets[1]]  # (a stab every 4 s, Poisons last 2 s: no other Poison is reached)
+    g.vipers_bite(build, main, {**stats, "Speed": 0.25}, "Strike", slow)
+    assert build.vb_necrotic_lift is False
+    g.vipers_bite(build, SimpleNamespace(name="Sword Slash"), stats, "Strike", sets)
+    assert build.vb_necrotic_lift is False
+
+
+def test_gemr13_cobra_lash(monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # 2 other Poisons held (2 s), a Lash a second: each finds 1 (applied 1 a second), makes 1 Necrotic for 2 s: 2 on the
+    # boss; the regular ones live ~0.5 s of their 2 s: a quarter kept
+    assert g.cl_necrotic(2.0, 1.0, 2.0, 2.0, 5) == pytest.approx((2.0, 0.25))
+    assert g.cl_necrotic(0.0, 1.0, 2.0, 2.0, 5) == (0.0, 1.0)
+    assert g.cl_necrotic(20.0, 1.0, 2.0, 2.0, 3)[0] == pytest.approx(6.0)  # (at most the limit found a hit)
+    main = SimpleNamespace(name="Cobra Lash", group=1)
+    row = {"Speed": 1.0, "PoisonDPS": 30.0, "PoisonStackPotential": 1.0, "PoisonStacksMax": 1, "PoisonDuration": 2.0}
+    stats = {"Speed": 1.0, "HitChance": 100}
+    mods, added, notes = g.cobra_lash(None, main, stats, row, [("Toxic Strike", 10.0, 2.0)])
+    assert mods[0]["name"] == "CannotPoison" and mods[0]["type"] == "FLAG"  # (1.0: no Poison of its own)
+    assert added == pytest.approx(2.0 * 30.0 - 20.0 * 0.75)
+    mods, added, _ = g.cobra_lash(None, main, stats, row, [])
+    assert added == 0.0 and mods  # (no other Poison source: nothing to turn, and its own Poison is gone)
+    bare = {"Speed": 1.0, "PhysicalHitAverage": 100.0, "PoisonDuration": 2.0}  # (no Poison chance: PoB has no Poison)
+    mods, added, _ = g.cobra_lash(None, main, stats, bare, [("Toxic Strike", 10.0, 2.0)])
+    assert not mods and added == pytest.approx(max(models.necrotic_poison_dps(1.0, 100.0)[0] - 15.0, 0.0))
+    assert g.cobra_lash(None, SimpleNamespace(name="Viper's Bite", group=1), stats, row, []) == ([], 0.0, [])
+
+
+def test_gemr13_lunar_bombardment(monkeypatch):
+    from builder import rules10
+    from builder.search import conditions, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.lunar_bombardment_model(0.3, 0.5, 100.0) == pytest.approx(30.0)  # (gains under the cooldown: each a beam)
+    assert g.lunar_bombardment_model(2.0, 0.5, 100.0) == pytest.approx(50.0)  # (capped at one beam each 2 s)
+    rates = {"Gain a Frenzy Charge when you Parry": (0.3, "0.3 Parries/s")}
+    monkeypatch.setattr(conditions, "_charge_rate", lambda text, kind, stats: rates.get(text) if kind == "Frenzy" else None)
+    lines = [{"source": "gem:Disengage", "text": "Gain a Frenzy Charge when you Parry"},
+             {"source": "gem:Arc", "text": "Gain a Frenzy Charge when you Parry"}]  # (another skill's line: not counted)
+    assert g.skill_frenzy_gains(lines, "Disengage", {})[0] == pytest.approx(0.3)
+
+    class B:
+        consume_gains = {}
+
+        def groups(self):
+            return [{"index": 2, "enabled": True, "gems": [{"name": "Disengage"}, {"name": "Lunar Bombardment"}],
+                     "skills": [{"name": "Disengage", "id": "DisengagePlayer"},
+                                {"name": "Moonbeam", "id": "TriggeredLunarBombardmentPlayer"}]}]
+
+        def call(self, what, **kw):
+            assert what == "useRates" and kw["actives"] == [2]
+            return {"rates": [{"AverageHit": 200.0, "HitChance": 50, "speed": 1.0}]}
+
+    main = SimpleNamespace(name="Whirling Blades", attack=True)
+    dps, notes, held = g.lunar_bombardment(B(), main, {"Speed": 1.0}, lines)
+    assert held and dps == pytest.approx(0.3 * 100.0)  # (0.3 gains/s under the 0.5/s cooldown; a beam 200 x 50%)
+    dps, notes, held = g.lunar_bombardment(B(), SimpleNamespace(name="Arc", attack=False), {"Speed": 1.0}, lines)
+    assert held and dps == 0.0  # (no Attack fires the beams)
+
+
+def test_gemr14_shock_and_awe(monkeypatch):
+    from builder import rules10
+    from builder.search import assumptions, models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # (the Glory tables: 50 a use, 5 a Shock, flat; the 10 s buff read as its instance, from the build's duration)
+    assert models.GLORY_SKILLS["Shock and Awe"] == (50, {"shock": 5})
+    assert ("Shock and Awe", "shock") in models.GLORY_FLAT_EVENTS
+    assert models.glory_instance("Shock and Awe", {"_glory_instances": {"Shock and Awe": 13.0}}) == 13.0
+    # (Charged Bolts: triggered by the buff, never a press or a 'used' Attack)
+    assert "Charged Bolts" in assumptions.PRESS_TRIGGERED_NAMES and "Charged Bolts" in models.TRIGGERED_BY_NAME
+    assert g.shock_and_awe_shape(0.05, 10.0, 3.0, 10.0) == pytest.approx((0.5, 1.5))
+    assert g.shock_and_awe_shape(0.2, 10.0, 30.0, 10.0) == pytest.approx((1.0, 10.0))  # (uptime 1; the 0.1 s cooldown)
+    assert g.shock_and_awe_shape(0.0, 10.0, 3.0, 10.0) == (0.0, 0.0)
+    assert g.SA_ADDED[20] == (2, 47) and len(g.SA_ADDED) == 40  # (the game's resolved values, StatSet 1055)
+    groups = [{"index": 4, "enabled": True, "gems": [{"name": "Shock and Awe", "level": 20}],
+               "skills": [{"name": "Shock and Awe"}, {"name": "Charged Bolts"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        assert what == "useRates" and actives == [2]
+        return {"rates": [{"AverageHit": 40.0, "HitChance": 50}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    assume = SimpleNamespace(glory_caps=lambda: {"Shock and Awe": (0.05, "x")}, glory_instances=lambda: {})
+    main = SimpleNamespace(name="Sword Slash", attack=True, melee=True)
+    stats = {"Speed": 2.0, "HitChance": 100, "_main_share": 1.0}
+    mods, dps, notes, held = g.shock_and_awe(build, main, stats, assume)
+    assert held and [m["value"] for m in mods] == [pytest.approx(1.0), pytest.approx(23.5)]  # (2-47 x up 50%)
+    assert dps == pytest.approx(0.5 * 2.0 * 20.0)  # (up 50% x 2 hits/s x a bolt 40 at 50%)
+    mods, dps, notes, held = g.shock_and_awe(build, SimpleNamespace(name="Spark", attack=False, melee=False), stats, assume)
+    assert held and dps == 0.0 and "isn't a Melee skill" in notes[0]["basis"]
+    assume.glory_caps = lambda: {}
+    mods, dps, notes, held = g.shock_and_awe(build, main, stats, assume)  # (no Shock: no Glory, no buff)
+    assert held and not mods and dps == 0.0
+    groups.clear()
+    assert g.shock_and_awe(build, main, stats, assume) == ([], 0.0, [], False)
+
+
+def test_gemr14_nightmare(monkeypatch):
+    from builder import rules10
+    from builder.preview import stealth
+    from builder.search import models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert models.GLORY_SKILLS["Nightmare"] == (100, {}) and models.GLORY_FROM_SHADES["Nightmare"] == 10.0
+    assert models.glory_instance("Nightmare") == 15.0 and "Shade Whip" in models.TRIGGERED_BY_NAME
+    # (the Glory plan: 0.1 Shades a second x 10 = 1 Glory a second; a use per 15 s instance + 100 s)
+    plan, how = models.glory_plan(["Nightmare"], {"_shades_made": (0.1, "Shroud")}, None)
+    assert plan["Nightmare"][0] == pytest.approx(1 / 115.0, rel=0.02) and "Shades made" in how
+    plan, _ = models.glory_plan(["Nightmare"], {}, None)
+    assert plan.get("Nightmare", (0.0,))[0] == 0.0  # (no Shade maker: no Glory)
+    # (shape: 0.6 Shades alive + its own new one; capped at the limit)
+    assert g.nightmare_shape(0.01, 15.0, 0.1, 6.0, 3) == pytest.approx((0.15, 1.6))
+    assert g.nightmare_shape(0.1, 15.0, 2.0, 6.0, 3) == pytest.approx((1.0, 3.0))
+    assert g.nightmare_shape(0.0, 15.0, 2.0, 6.0, 3) == (0.0, 0.0)
+    groups = [{"index": 5, "enabled": True, "gems": [{"name": "Nightmare"}],
+               "skills": [{"name": "Nightmare"}, {"name": "Shade Whip"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        assert what == "useRates" and actives == [2]
+        return {"rates": [{"TotalDPS": 10.0}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    monkeypatch.setattr(g, "shades_made", lambda b, m, s: (0.1, "Shroud 0.100/s"))
+    monkeypatch.setattr(stealth, "shade_limit", lambda b: (3, "limit 3"))
+    monkeypatch.setattr(stealth, "shade_inputs", lambda b: (6.0, 0.5, ""))
+    assume = SimpleNamespace(glory_caps=lambda: {"Nightmare": (0.01, "x")}, glory_instances=lambda: {})
+    main = SimpleNamespace(name="Viper's Bite", attack=True, melee=True)
+    dps, notes, held = g.nightmare(build, main, {}, assume)
+    assert held and dps == pytest.approx(0.15 * 1.6 * 10.0) and build.shades_made == (0.1, "Shroud 0.100/s")
+    assume.glory_caps = lambda: {}
+    dps, notes, held = g.nightmare(build, main, {}, assume)  # (no Glory: no demons)
+    assert held and dps == 0.0
+    groups.clear()
+    assert g.nightmare(build, main, {}, assume) == (0.0, [], False) and build.shades_made is None
+
+
+def test_gemr14_jagged_edge(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.JE_LEVELS[20] == (21, 3, 4) and len(g.JE_LEVELS) == 40  # (game StatSet 1007)
+    assert g.jagged_edge_shards(0.5, 8.0, 21) == pytest.approx(4.0)
+    assert g.jagged_edge_shards(5.0, 8.0, 21) == pytest.approx(21.0)  # (at most the maximum)
+    groups = [{"index": 3, "enabled": True, "gems": [{"name": "Jagged Edge", "level": 20, "quality": 0}]}]
+    build = SimpleNamespace(groups=lambda: groups,
+                            call=lambda what, **kw: {"rates": [{"name": "Jagged Edge", "durationMod": 1.5}]})
+    mods, how = g.jagged_edge(build, 0.5)  # (0.5 x 12 s = 6 shards: 18-24 added Physical to Melee Attacks)
+    assert [m["value"] for m in mods] == [pytest.approx(18.0), pytest.approx(24.0)]
+    assert all(m["modFlags"] == ["Melee"] and m["tag"] == g.JE_TAG for m in mods)
+    assert g.jagged_edge(build, 0.0)[0] == [] and "no shard" in g.jagged_edge(build, 0.0)[1]
+    groups.clear()
+    assert g.jagged_edge(build, 1.0) == ([], "")

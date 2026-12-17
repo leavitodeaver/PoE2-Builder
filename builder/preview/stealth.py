@@ -47,6 +47,9 @@ SHADE_SECONDS = 6.0
 SHADE_DAMAGE = 0.5
 AMBUSH_SKILLS = frozenset({"Shadow Assault", "Viper Strike"})  # (poe2db's Ambushing page lists them among 1.0's gems here)
 LABEL = f"Ambush (Stealth, Darkness, Shades){ASTERISK}"
+# (R10 GEMR17) the share of the main skill's uses that Ambush, on LABEL's note where Ambushes land (absent / no note: 0),
+# for r10_gemr1.ambush_set_for (a skill's own Ambushing stat set at that share)
+AMBUSH_SHARE = "ambush_share"
 # (NEWS1, 8 Dec) Grim Bargain, a 60-Spirit Persistent buff (1.0.0 line 99): "Gain 5 Darkness on Critical Hit"; "Skills
 # that consume Darkness count as consuming 10% increased amount of Darkness" (poe2db 1.0, 8 Dec 2026, provisional:
 # https://poe2db.tw/us/Grim_Bargain, level 8). Read from the build: the main skill's own crits a second (models.
@@ -692,6 +695,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # Echo "is part of the same Skill use. Any damage dealt is dealt by you", 1099 "Any Hit from an Ambushing Attack is an
     # Ambushing Hit": "increased Damage with Ambushing Skills" scales the Echoes too (was 1 there; that reading kept as
     # a row below)
+    from builder.search import r10_gemr1  # (R10 GEMR15: r10_gemr1.DUAL_AMBUSH_STAT's note, Dagger Stab)
+    dual_amb, dual_how = r10_gemr1.ambush_dual(build, name, stats)
+    ratio *= dual_amb
     kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f, "shade_ambush": amb_f}
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
     try:  # (MECHR1: the main skill's Ambush share, for mechr1.lunaris_ambush ("Ambushing Strikes are Lunaris Boosted"))
@@ -726,7 +732,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     tree_on = bool(tree["how"])
     whole, _, _ = ambush_more(1 / (1 / unbroken_total + 1 / speed), uses, darkness, shades, ratio, consume, **kw)
     if more <= 0:
-        return side_mods, [{"label": LABEL, "value": 0, "confidence": "LOW",
+        return side_mods, [{"label": LABEL, "value": 0, "confidence": "LOW", AMBUSH_SHARE: share,
                      "basis": f"{sources}: an Ambush every {cycle:.2f} s, but no Darkness (no Conceal, no Engulf, no "
                               f"Grim Bargain crits) and no "
                               "Shade repeats this skill: 0"}] + extra + side_notes
@@ -742,6 +748,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f" ({soak_how})" if soak_how else "")
              + (f", +{darkness:.0f} knives for the Darkness spent (x{ratio:.2f} the knives on the boss)"
                 if knife and ratio != 1.0 else "")
+             + (f"; {dual_how}" if dual_how else "")
              + (f" ({shade_how})" if shade_how else "")
              + (f", {tree['damage']:+g}% increased Damage with Ambushing Skills beside {inc_how}: x{amb_f:.3f} on "
                 f"your Ambushing hit and the Shades' Echoes (Ambushing Hits too: RESEARCH115 A5, MEDIUM-HIGH)"
@@ -773,7 +780,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     if grim and grim_gain > 0:
         plays.append(f"keep Grim Bargain up: {name}'s Critical Hits keep its Darkness coming (3 a second while you have Crit Recently)")
     play = "; ".join(plays)
-    note = {"label": LABEL, "value": round(more, 3), "confidence": "LOW", "basis": basis,
+    note = {"label": LABEL, "value": round(more, 3), "confidence": "LOW", "basis": basis, AMBUSH_SHARE: share,
             "play": play[:1].upper() + play[1:] + f". Stay close so your Shades can reach the boss. Without a Stealth source: no "
                                        f"Ambush{ASTERISK}"}
     if _stealth_group(groups, CLOAK_OF_DARKNESS) is not None and name != CLOAK_OF_DARKNESS:

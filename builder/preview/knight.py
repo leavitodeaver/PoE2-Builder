@@ -84,6 +84,7 @@ STANDARD_RATES = {"Maraketh Standard": (3, 2.2, "Whirlwinds"), "Karui Standard":
 # Liberator's Chariot, level 15 (GGG's card, R103-3 (4); poe2db's L13 474% / 800% / 50% is older)
 CHARIOT_PCT = 558.0
 CHARIOT_GLORY = 100.0  # "Requires 100 Glory to use"
+CHARIOT_NAME = "Liberator's Chariot"  # (R10 GEMR18: chariot_spend's main-skill exclusion)
 CHARIOT_POWER_SHARE = 1.0 * 0.5  # "100% of Monster Power as Glory when you Hit with an Attack", "50% less ... Unique"
 CHARIOT_ADDED_TIME = 0.10  # "Added Attack Time +0.10s" (the preview card; the old reading, kept for the record)
 # (RECHECK2, 11 Dec: the installed 1.0, 27312575) a charge takes a FIXED 0.5 s: GrantedEffectsPerLevel MountedChargePlayer
@@ -431,6 +432,10 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
         up = standard_uptime(sources)
         dot = spec["dot"] * vaal_growth(lvl)
         added = up * dot
+        try:  # (GEMR19, B33: read by assumptions' Blood Pool block, a round behind)
+            build.vaal_blood_ground = (dot, up)
+        except Exception:
+            pass
         basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) taken to stand while the Banner does, the boss "
                  f"in one (LOW): {up:.0%} of the fight x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
                  f"{vaal_growth(lvl):.1f}, the Blood Field's own 1.0 row to level {lvl}, LOW; one field at a time, as "
@@ -589,6 +594,12 @@ def chariot_spend(build: Any, main_name: str | None, stats: dict, texts: list[st
     out = {"uses": 0.0, "per_s": 0.0, "use_time": 0.0, "hits": 0.0, "glory": None}
     if not main_name or not is_knight(build) or "Glorious Entrance" not in (allocation(build).get("nodes") or []):
         return out
+    if main_name == CHARIOT_NAME:
+        # (R10 GEMR18, AUDIT100 A67-389) the Chariot IS the main skill: its uses are the main's, rated from the build's
+        # Glory by Assumptions.glory_main (models.GLORY_MAIN_ONLY), and its hits are the main's DPS. A side Chariot from
+        # the same main's hits would count it twice: none here (one Chariot, main OR side, never both). Valour from the
+        # Glory a Chariot main consumes isn't read here (an UNDERCOUNT of Honourbound's Valour, said in the row).
+        return {**out, "main": True}
     texts = build_texts(build, allocation(build)) if texts is None else texts
     glory = models.glory_lines(texts)
     chance = min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
@@ -624,6 +635,10 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.preview.master_at_arms import points_text
     from builder.search import conditions, models, valour
 
+    try:  # (GEMR19, RESEARCH120 B33: the Vaal Blood Fields' (DoT, uptime) for Blood Pool's strongest-ground reading)
+        build.vaal_blood_ground = None
+    except Exception:  # (a frozen test double)
+        pass
     if main is None or not is_knight(build):
         return [], [], 0.0
     lvl = knight_level(build)
@@ -694,7 +709,13 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                     f"{'applied' if inside else 'not'} ({where}){ASTERISK}")})
     # Liberator's Chariot
     chariot_uses = 0.0
-    if "Glorious Entrance" in have:
+    if "Glorious Entrance" in have and spend.get("main"):  # (R10 GEMR18, A67-389: the Chariot is the main skill)
+        notes.append({"label": f"Liberator's Chariot (side){ASTERISK}", "value": 0, "confidence": "HIGH",
+                      "basis": ("the Chariot is the main skill: its uses come from the build's Glory (the main skill's "
+                                "Glory row) and its hits are the main DPS, so no side Chariot is added from the same "
+                                "hits (one Chariot, never twice). Not read: Honourbound's Valour from the Glory a Chariot "
+                                f"main consumes (an UNDERCOUNT){ASTERISK}")})
+    elif "Glorious Entrance" in have:
         label = f"Liberator's Chariot{ASTERISK}"
         hits, use_time, glory = spend["hits"], spend["use_time"], spend["glory"]
         chariot_uses, per_s = spend["uses"], spend["per_s"]

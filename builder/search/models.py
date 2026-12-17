@@ -16042,7 +16042,24 @@ def hit_and_damage_mods(skill: str, factor: float, hits: float, per_use: float |
 # Collision). On the boss one use does both: a "DPS" MORE of (AoE + Collision) / scored, as MECHB15's multi_set_model for
 # Rolling Slam (a hit more a use, not a bigger hit: ailments stay the scored set's, the strongest Ignite / Bleed counting
 # alone). Not counted (labelled): the second hit's own ailment and stun chances. The main skill only.
-BOTH_PARTS_SETS = {"Shield Charge": (("Area of Effect", "Collision"), "model-gem33-shield-charge-both-parts")}
+BOTH_PARTS_SETS = {"Shield Charge": (("Area of Effect", "Collision"), "model-gem33-shield-charge-both-parts"),
+                   "Liberator's Chariot": (("Charge", "Explosion"), "model-gemr17-liberators-chariot-charge")}
+# Liberator's Chariot as the main skill (GEMR17 round 2, the manager 16 Dec; an UNDERCOUNT, MEDIUM-LOW): MountedChargePlayer
+# has three sets: Charge (the charge's hit on enemies in its path), Explosion (MountedChargeExplosionPlayer: "Explodes when
+# Charge ends near Enemies or Terrain", poe2db read 16 Dec) and Banners (no damage, unread). PoB scores one set (screen
+# POE2T31318: Explosion 478.9 alone). A charge at the boss passes into it and ends near it: the cautious reading, ONE
+# Charge hit + the Explosion a use (the Knight's side model, preview/knight.py, counts a granted charge the same way:
+# "each one hit" + the crash Explosion). Whether the charge hits a boss more than once on its path, and whether the boss
+# counts for "ends near Enemies", are UNVERIFIED (RESEARCH, the GEMR17 report); the row "Explosion only" is PoB's own
+# score (the old reading).
+BOTH_PARTS_TEXT = {"Liberator's Chariot": (
+    "MEDIUM-LOW",
+    "PoB scores the {scored} set alone ({own:,.1f} DPS); a charge at the boss hits it on its path and explodes where "
+    "it ends, near the boss (poe2db: \"Explodes when Charge ends near Enemies or Terrain\"), so a use deals both "
+    "({parts} DPS, each set calculated by PoB). The cautious reading (UNVERIFIED, RESEARCH): ONE Charge hit a use, as the "
+    "Knight's granted charge is counted. Rows: the Explosion only (PoB's score) x{only:.3f}; more Charge hits a use not "
+    "counted. Not counted: the second hit's own ailment / stun chances; the Banner (no damage)",
+    "{name} into the boss: its charge hits it and the charge's end explodes beside it ({parts} DPS).")}
 PART_STEER = 0.99  # (a weaker part scored: the use's total x this, so the search keeps the strongest part's set)
 
 
@@ -16061,7 +16078,16 @@ def both_parts_model(main: Skill | None, scored: str | None, sets: list[dict],
     if dps[scored] < max(dps[label] for label in labels):
         factor *= PART_STEER  # (the search keeps the strongest part, whose hits set the ailments: probe POE2T5845)
     parts = " + ".join(f"{label} {dps[label]:,.1f}" for label in labels)
-    return [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=entry), len(labels))], [{
+    mods = [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=entry), len(labels))]
+    if main.name in BOTH_PARTS_TEXT:  # (GEMR17: a skill with its own reading and confidence)
+        confidence, basis, play = BOTH_PARTS_TEXT[main.name]
+        only = dps[labels[-1]] / dps[scored]
+        return mods, [{
+            "label": f"{main.name}: one use hits the boss with {' and '.join(labels)}*", "value": f"x{factor:.3f}",
+            "confidence": confidence, "entry": entry,
+            "basis": basis.format(scored=scored, own=dps[scored], parts=parts, only=only),
+            "play": play.format(name=main.name, parts=parts)}]
+    return mods, [{
         "label": f"{main.name}: one use hits the boss with {' and '.join(labels)}*", "value": f"x{factor:.3f}",
         "confidence": "MEDIUM-HIGH", "entry": entry,
         "basis": (f"PoB scores the {scored} set alone ({dps[scored]:,.1f} DPS); the crash deals area damage and extra "
@@ -16898,7 +16924,42 @@ def rend_buff_model(main: Skill | None, scored: str | None, sets: list[dict], sh
 #   feeds them, labelled).
 # A set scored that the boss can't feed (Icy Blast with no Freeze) gets the result x FIRESTORM_BOLTS_MARGIN so the search
 # keeps a fed set. MEDIUM.
-AILMENT_SETS = {"Snipe": "model-gem17-snipe-icy-blast-freeze", "Elemental Sundering": "model-gem17-elemental-sundering-ailments"}
+# - Concussive Trap (GEMR16, an OVERCOUNT ~x10): "Throw a Trap that emits a forceful blast wave when Triggered, causing
+#   significant Heavy Stun buildup. Frozen targets Hit have their icy coating shattered into an explosion, Ignited targets
+#   release a cone of embers that Spread the Ignite as Ignited Ground" (1.0 overlay act_dex.lua ConcussiveTrapThrowPlayer;
+#   ConcussiveTrapPlayer has SkillConsumesFreeze; the game's GrantedEffectStatSets ConcussiveTrapPlayer /
+#   ConcussiveTrapFrozenExplosionPlayer / ConcussiveTrapFireExplosionPlayer, game 27434897). PoB's sets "Shockwave",
+#   "Icy Blast", "Embers": real PoB (POE2T31314, the level-20 skeleton on a trap weapon, no Freeze or Ignite source)
+#   scored the Icy Blast alone, 50.16 DPS, against the Shockwave's 4.80 and the Embers' 11.95. A Trigger is the
+#   Shockwave, plus the Icy Blast while the boss is Frozen and the Embers while it is Ignited, both consumed (poe2db
+#   Concussive_Trap, read 16 Dec, the Shockwave: "Consumes Freeze on Hit to cause an icy blast", "Consumes Ignite on Hit
+#   to create a burst of embers"; conditions.TEXTLESS_CONSUMES makes both consumes read):
+#   DPS = Shockwave + Icy Blast x f_freeze + Embers x f_ignite (the uptimes after the consume cut). The Embers' cone
+#   starts at the Ignited target; counted as hitting the boss that releases it (LOW, CONCUSSIVE_EMBERS_ON_SOURCE; the
+#   reading where the cone only reaches others is the note's "without it"). Not counted: the Embers' Ignited Ground
+#   (spreads the boss's own Ignite: no new damage on a lone boss), the gas-cloud expansion (no gas skill read here).
+CONCUSSIVE_TRAP = "Concussive Trap"
+CONCUSSIVE_TRAP_SETS = ("Shockwave", "Icy Blast", "Embers")
+CONCUSSIVE_EMBERS_ON_SOURCE = 1.0  # (LOW: the cone from the Ignited boss hits it too)
+# - Tasalio's Charge (GEMR17, an OVERCOUNT ~x9; the unique spear Riptide's skill): "Lunge towards an enemy to lance them.
+#   Hitting an enemy that is Frozen Consumes the Freeze causing an implosion that pulls nearby enemies followed by a
+#   secondary Cold damage explosion" (1.0 overlay other.lua TasaliosChargePlayer, SkillConsumesFreeze; game 27434897).
+#   PoB's sets "Dash", "Implosion", "Explosion": real PoB (POE2T31320, its Riptide skeleton, no Freeze source) calculated
+#   the Explosion alone, 1,679 DPS, against the Dash's 187 and the Implosion's 178. A use is the Dash, plus the Implosion
+#   and the Explosion while the boss is Frozen (one Freeze consumed): DPS = Dash + Explosion x f_freeze. poe2db
+#   (Tasalios_Charge, read 16 Dec) agrees on the Freeze gate, but its Implosion card has no Attack Damage line (only the
+#   pull and a 3 m radius) where the overlay's set gives PoB damage. (R10 GEMR18, AUDIT100 A67-390: it was counted 0 on that
+#   UNVERIFIED claim, against CLAUDE.md rule 5) The overlay's Implosion set is a damaging one (is_area_damage, the Dash's
+#   base_additional_damage_from_distance, the skill's per-level baseMultiplier; other.lua TasaliosChargePlayer, game
+#   27434897), so PoB's reading is the headline: one Implosion hit a Frozen use at PoB's damage (TASALIOS_IMPLOSION_HITS
+#   1, a labelled assumption, LOW: poe2db's card disagrees), the row without it (poe2db's reading). Its skill_riptide_explosion_damage_+%_final_per_target_monster_power (3% more a point of the targets' monster
+#   power) isn't read (PoB maps none: an UNDERCOUNT on a fed boss, named).
+TASALIOS_CHARGE = "Tasalio's Charge"
+TASALIOS_CHARGE_SETS = ("Dash", "Implosion", "Explosion")
+TASALIOS_IMPLOSION_HITS = 1.0  # (R10 GEMR18, A67-390: PoB's / the overlay's damaging set, LOW; poe2db's card shows no damage: the row)
+AILMENT_SETS = {"Snipe": "model-gem17-snipe-icy-blast-freeze", "Elemental Sundering": "model-gem17-elemental-sundering-ailments",
+                CONCUSSIVE_TRAP: "model-gemr16-concussive-trap-ailments",
+                TASALIOS_CHARGE: "model-gemr17-tasalios-charge-freeze"}
 SUNDERING_SETS = {"Cold": "Freeze", "Fire": "Ignite", "Lightning": "Shock"}
 AILMENT_FLOOR = 0.01  # (a use with nothing to consume: 1% of PoB's set, see ailment_set_model)
 # (TIME9; AUDIT63 A63-18, an OVERCOUNT) The gate above ran only for the MAIN skill (Assumptions.models: `main.name in
@@ -16934,6 +16995,31 @@ def ailment_set_model(main: Skill | None, scored: str | None, sets: list[dict], 
                 f"while the boss is Frozen ({f:.0%})")
         play = (f"Release Snipe with Perfect Timing: the arrow explodes. Freeze the boss with another skill first and the "
                 f"explosion becomes the Icy Blast. Without a Freeze: {arrow + blast:,.0f}; with this build's: {total:,.0f}.")
+    elif main.name == CONCUSSIVE_TRAP:  # (GEMR16: see CONCUSSIVE_TRAP_SETS)
+        wave, icy, embers = (dps.get(k, 0.0) for k in CONCUSSIVE_TRAP_SETS)
+        f, g = share["Freeze"], share["Ignite"] * CONCUSSIVE_EMBERS_ON_SOURCE
+        total = wave + icy * f + embers * g
+        mix = {"Shockwave": 1.0, "Icy Blast": f, "Embers": g}
+        steer = (scored == "Icy Blast" and f <= 0) or (scored == "Embers" and g <= 0)
+        what = (f"the Shockwave ({wave:,.0f}) on every Trigger, plus the Icy Blast ({icy:,.0f}) while the boss is Frozen "
+                f"({f:.0%}; it Consumes the Freeze) and the Embers ({embers:,.0f}) while it is Ignited "
+                f"({share['Ignite']:.0%}; the cone counted on the boss that releases it, LOW: without it "
+                f"{wave + icy * f:,.0f})")
+        play = (f"Throw Concussive Trap at the boss after Freezing or Igniting it with another skill: a Frozen boss "
+                f"shatters into the Icy Blast, an Ignited one releases Embers. Without either: {wave:,.0f} (the Shockwave "
+                f"alone, mostly Heavy Stun); with this build's: {total:,.0f}.")
+    elif main.name == TASALIOS_CHARGE:  # (GEMR17: see TASALIOS_CHARGE_SETS)
+        dash, implode, blast = (dps.get(k, 0.0) for k in TASALIOS_CHARGE_SETS)
+        f = share["Freeze"]
+        total = dash + (implode * TASALIOS_IMPLOSION_HITS + blast) * f
+        mix = {"Dash": 1.0, "Implosion": f * TASALIOS_IMPLOSION_HITS, "Explosion": f}
+        steer = scored in ("Implosion", "Explosion") and f <= 0
+        what = (f"the Dash ({dash:,.0f}) on every use, plus the Explosion ({blast:,.0f}) while the boss is Frozen "
+                f"({f:.0%}; it Consumes the Freeze), with the Implosion before it ({implode:,.0f}, the overlay's damaging set "
+                f"as PoB calculates it, LOW: poe2db's card gives it no damage line, UNVERIFIED either way); row "
+                f"without the Implosion: {total - implode * TASALIOS_IMPLOSION_HITS * f:,.0f}")
+        play = (f"Freeze the boss with another skill, then lance it with Tasalio's Charge: the Freeze implodes and "
+                f"explodes. Without a Freeze: {dash:,.0f} (the Dash alone); with this build's: {total:,.0f}.")
     else:
         parts = [(label, dps.get(label, 0.0), share[ailment], ailment) for label, ailment in SUNDERING_SETS.items()]
         total = sum(d * s for _, d, s, _ in parts)
@@ -16951,7 +17037,8 @@ def ailment_set_model(main: Skill | None, scored: str | None, sets: list[dict], 
     # 1%, not less: PoB rounds a MORE product to two decimals (ModDB.lua MoreInternal, round(modResult, 2)), so x0.001
     # read as x0.00: probe POE2T2193)
     factor = max(factor, AILMENT_FLOOR)
-    hits = 1.0 if main.name == "Snipe" else max(sum(mix.values()), AILMENT_FLOOR)  # (Sundering: one blast an ailment)
+    hits = 1.0 if main.name == "Snipe" else max(sum(mix.values()), AILMENT_FLOOR)  # (Sundering: one blast an ailment;
+    # Concussive Trap: the Shockwave plus its fed blasts)
     mods = ([(with_hit_cut if main.name == "Snipe" else with_per_use)(  # (Sundering: blasts a use)
         raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=entry), hits)]
             if abs(factor - 1) > 1e-9 else [])
@@ -18191,6 +18278,18 @@ PARRIED_SETS = {
     "Gladiator's Prowess": ("Strike", "Explosion", True, "model-mechr3-consumer-explosions"),
     "Bloodied Blade": ("Strikes", "Explosion", True, "model-mechr3-consumer-explosions"),
 }
+# (GEMR16) Bloodied Blade: "Hitting a Parried target Consumes the Debuff to cause an explosion of gore that inflicts
+# Bleeding, and expending a Frenzy Charge to use this Skill causes the explosion from every target Hit" (1.0 overlay
+# act_str.lua ChannelledBloodiedBladePlayer; SkillConsumesFrenzyChargesOnUse). A use explodes on the boss when it finds
+# the boss Parried (p, the parry plan) or expends a Frenzy Charge (q, the share of its uses the charge model's Frenzy
+# reaches, conditions.charges_reaching): p + (1 - p) x q (independent: MEDIUM).
+BLOODIED_BLADE = "Bloodied Blade"
+
+
+def parried_or_frenzy(parried: float, frenzy: float) -> float:
+    """The share of Bloodied Blade's uses that make its Explosion on the boss (see BLOODIED_BLADE)."""
+    p, q = (min(1.0, max(0.0, number(x))) for x in (parried, frenzy))
+    return p + (1 - p) * q
 
 
 def parried_payoff(main_name: str | None, sets: list[dict]) -> float:
@@ -29679,8 +29778,8 @@ def impale_notes_row(row: dict, part: dict) -> str:
 # support are the skills typed IceCrystal; their Ice Crystal explosion sets (is_ice_crystal_explosion, PoB data):
 # ICE_CRYSTAL_SETS (pinned by tests/test_gem70.py against the vendored data). Model: each explosion is an Impaling hit
 # on the boss at the support's chance, storing 30% x the build's Impale effect (the group's LedgerImpaleEffect) x the
-# explosion's hit (PoB's AverageDamage for the set: after the boss's Cold resistance, the lower reading, as Impale
-# stores the pre-mitigation hit); explosions a second = the maker's uses a second (the main skill's PoB rate, a side
+# explosion's hit (GEMR12: its Cold + Physical parts only, crystal_impale_hit, still after the boss's resistance: the
+# lower reading; it was PoB's whole AverageDamage, Fire / Lightning parts included); explosions a second = the maker's uses a second (the main skill's PoB rate, a side
 # group's skill_use_rate) x ONE explosion a use (PoB scores one explosion a use: the lower reading; a wall's several
 # crystals, or crystals the boss never breaks, are not counted either way: MEDIUM-LOW). Those Impales are Extracted by
 # the build's Attack hits through impale_others (strongest first, shared with every other Impale source). Spells and
@@ -29817,6 +29916,32 @@ def crystal_explosion_model(main: Skill | None, scored: str | None, count: float
                    "basis": f"PoB scores the {scored} explosion once a use; {how}. Row: PoB's one x1.00",
                    "play": (f"Break {main.name}'s crystals next to the boss: each one breaks into its own explosion "
                             f"({count:.2f} on him a use here).")}]
+
+
+def crystal_impale_hit(row: dict, cold: bool) -> tuple[float, str]:
+    """(GEMR12, 16 Dec; FIXUP5's note) The hit an Ice Crystal explosion stores as an Impale, from its setRates row: its
+    Cold part (only with Crystalline Shards' "Cold damage can Impale") plus its Physical part; other types can't Impale
+    (an OVERCOUNT before where the explosion carried Fire / Lightning, e.g. from "Gain X% as extra" lines: PoB's whole
+    AverageDamage was stored). Impale stores the PRE-mitigation hit (RESEARCH117 A2); PoB's per-type averages are after
+    the boss's resistances / Armour, and its <Type>EffMult is written only in its CALCS mode (CalcOffence 4210; the
+    bridge's setRates runs CALCULATOR: POE2T31098 read it null), so the Cold part stays AFTER the boss's Cold resistance:
+    the lower reading, an UNDERCOUNT of (1 / (1 - resistance)) - 1 (x1.67 at 40%), said. A row carrying ColdEffMult (none
+    today) is lifted by it. A row without the per-type fields (an older bridge): PoB's AverageDamage, the old reading."""
+    if "ColdHitAverage" not in row and "PhysicalHitAverage" not in row:
+        return number(row.get("AverageDamage")), "PoB's AverageDamage (after the boss's resistances: the lower reading)"
+    c = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100
+    avg = lambda t: number(row.get(f"{t}HitAverage")) * (1 - c) + number(row.get(f"{t}CritAverage")) * c  # noqa: E731
+    eff = number(row.get("ColdEffMult"))
+    cold_part = (avg("Cold") / eff if eff > 0 else avg("Cold")) if cold else 0.0
+    phys = avg("Physical")
+    if not cold:
+        cold_how = "no Cold part (Crystalline Shards' Cold line absent)"
+    elif eff > 0:
+        cold_how = f"its Cold {avg('Cold'):,.1f} / the boss's Cold multiplier {eff:.3f} = {cold_part:,.1f} before mitigation"
+    else:
+        cold_how = (f"its Cold {cold_part:,.1f} (after the boss's Cold resistance: PoB gives no multiplier to lift it, the "
+                    f"lower reading)")
+    return cold_part + phys, cold_how + (f" + Physical {phys:,.1f} (after Armour, the lower reading)" if phys > 0 else "")
 
 
 def crystal_impale_row(skill: str, explosions: float, hit: float, chance: float, effect: float, cold: bool
@@ -30174,6 +30299,19 @@ def _heavy_stun(stats: dict) -> tuple:
 PRIMED_UNIQUE = 0.70  # KeywordPopups PrimedStun / PrimedPin, Unique enemies
 CRUSHING_BLOW_LINE = re.compile(r"^your hits are crushing blows$", re.I)
 CRUSHING_BLOW_SKILLS = ("Boneshatter", "Staggering Palm", "Wing Blast", "Seismic Cry")  # (crushing_blow, game files)
+# (GEMR12, 16 Dec; an UNDERCOUNT before: the list above was checked on 0.5's game 26650308) Under 1.0 two more player skills'
+# hits are Crushing Blows: the implicit crushing_blow on ChannelledSandScourPlayer (Sand Scour) and GladiatorsProwessPlayer
+# (Gladiator's Prowess), game 27404403 GrantedEffectStatSets; their 1.0 texts: Sand Scour "Heavy Stunning enemies that are
+# Primed for Stun", Gladiator's Prowess "Hitting an enemy that is Primed for Stun will Heavy Stun them" (the overlay's
+# act_str.lua descriptions). (checked: every 27404403 GrantedEffectStatSets / PassiveSkills / Mods row holding crushing_blow:
+# the four above, these two, Hollow Focus's nova (_bell_crush), Crushing Impacts (CRUSHING_BLOW_LINE), Syzygy's conditional
+# one and monster / minion rows; poe2db Sand_Scour / Gladiator's_Prowess pages UNVERIFIED as a second source.)
+CRUSHING_BLOW_SKILLS_10 = ("Sand Scour", "Gladiator's Prowess")
+
+
+def crushing_blow_skills() -> tuple[str, ...]:
+    """CRUSHING_BLOW_SKILLS, with the 1.0 pair under the 1.0 rules (the note above)."""
+    return CRUSHING_BLOW_SKILLS + (CRUSHING_BLOW_SKILLS_10 if rules10.on() else ())
 PIN_PRIMED_LINE = re.compile(r"^pin (?:enemies|targets) which are primed for pinning$", re.I)
 
 
@@ -30181,7 +30319,7 @@ def crushing_source(texts, main: str) -> tuple[bool, str]:
     """(the main skill's hits are Crushing Blows, which source) from the build's lines and main skill (the note above)."""
     if any(CRUSHING_BLOW_LINE.match(str(t).strip()) for t in texts or ()):
         return True, "your Hits are Crushing Blows (Crushing Impacts)"
-    if main in CRUSHING_BLOW_SKILLS:
+    if main in crushing_blow_skills():
         return True, f"{main}'s hits are Crushing Blows (the game's crushing_blow)"
     return False, ""
 
@@ -35457,7 +35595,32 @@ GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
     "Ancestral Cry": (100, {"ignite": 20}), "Apocalypse": (100, {"elemental hit": 20}),
     "Archon of Chayula": (100, {"chaos hit": 20}), "Hammer of the Gods": (20, {"heavy stun": 20}),
     "Walking Calamity": (50, {}), "Skyfall": (270, {}),
+    "Shock and Awe": (50, {"shock": 5}),  # (R10 GEMR14: r10_gemr1.SHOCK_AND_AWE's note; flat, GLORY_FLAT_EVENTS)
+    "Nightmare": (100, {}),  # (R10 GEMR14: GLORY_FROM_SHADES; r10_gemr1.NIGHTMARE's note)
 }
+# (R10 GEMR18, AUDIT100 A67-389 HOLD on cca1eaf2e: a Chariot main was used at will, x1.65 a use, and the Knight's side
+# Chariot came on top) Liberator's Chariot as the MAIN skill only: MountedChargePlayer's Charge set has
+# active_skill_requires_X_glory 100, active_skill_generates_mp_%_glory_per_attack_hit 100 and
+# glory_generated_from_unique_monsters_+%_final -50 (overlay game-27434897 other.lua, its Charge set; the gem text "Build
+# Glory by Attacking enemies. When you have maximum Glory, you may Channel ..."): 100 Glory a use, 20 x 0.5 = 10 an
+# Attack hit on the boss (a Unique of 20 Power; preview/knight.py's CHARIOT_POWER_SHARE reads the same). Not in
+# GLORY_SKILLS: as a SIDE skill it is the Knight's granted Chariot, which preview/knight.chariot_spend already rates from
+# the main's Attack hits (one model, never both: chariot_spend returns 0 when the Chariot is the main). As the main,
+# glory_plan's self_main rule applies: its own hits are left out (the lower reading; KeywordPopups Glory's exception
+# "unless that Skill is a Banner" may let them count, as the Chariot carries SkillType.Banner: UNVERIFIED, a row in
+# Assumptions.glory_main), the build's other Attack skills' hits (GLORY_ROWS) and Glory lines pay its uses.
+GLORY_MAIN_ONLY = {"Liberator's Chariot": (100, {"attack hit": 10.0})}
+
+
+def glory_row(name: str, main=None) -> tuple | None:
+    """(Glory a use, {event: Glory an event on the boss}) for a Glory skill; GLORY_MAIN_ONLY's only when it is `main`
+    (a Skill or a name)."""
+    if name in GLORY_SKILLS:
+        return GLORY_SKILLS[name]
+    main_name = main if isinstance(main, str) or main is None else main.name
+    return GLORY_MAIN_ONLY.get(name) if main_name == name else None
+
+
 # (MECHB52; GEM32's find via the manager 17:20: Molten Blast scored 0, PoB alone 60 DPS) Molten Blast is NOT a Glory skill:
 # the player gem's sets carry no Glory stat (checked: MoltenBlastPlayer / MoltenBlastSecondaryPlayer constant, implicit and
 # per-level stats, game 26650308; PoB's Molten Blast none, act_str 13761-; patch notes --history "Molten Blast": no
@@ -35472,7 +35635,8 @@ GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
 # is kept: 100% of the monster's Power (KeywordPopups Glory: "equal to the monster's Power"; every other Glory stat is
 # Power-based, Spear's Ignite / Shock the only flat ones, made new in 0.4.0, whose "1" is a Power-1 monster). MEDIUM-HIGH,
 # no in-game measurement.
-GLORY_FLAT_EVENTS = {("Spear of Solaris", "ignite"), ("Spear of Solaris", "shock")}
+GLORY_FLAT_EVENTS = {("Spear of Solaris", "ignite"), ("Spear of Solaris", "shock"),
+                     ("Shock and Awe", "shock")}  # (R10 GEMR14: active_skill_hundred_times_generates_glory_per_shock 500)
 GLORY_FROM_LIFE = {"Zerphi's Infamy": (50, 0.05)}  # Glory per use, share of Life spent on skills that becomes Glory
 # (MECHC78) GLORY_FROM_LIFE's Zerphi's Infamy is a SUPPORT (SupportZerphisLegacyPlayer, IsSupport true in GrantedEffects,
 # game 26650308; Attack / Warcry skills): its "uses" are the uses of the skill it supports, which needs its Glory to be
@@ -35499,6 +35663,12 @@ GLORY_FROM_WARD = {"Skyfall": 1.0}
 # 5 Rage/s regeneration doesn't count (no Glory while its instance is up, which `every` already waits out). Rows: per gain
 # event (R58-5's low row: Glory a second = Rage gain events a second at maximum). No Rage at maximum: 0, said.
 GLORY_FROM_RAGE = {"Walking Calamity": 1.0}
+# (R10 GEMR14; r10_gemr1.NIGHTMARE's note) Nightmare "Build Glory by creating Shades": gain_X_glory_when_a_shade_is_created
+# 10 (NightmarePlayer's set, game 27404403), 100 a use. Glory a second = 10 x stats["_shades_made"]'s Shades a second
+# (r10_gemr1.shades_made: the build's own Shade makers, a round behind, as the Rage and Ward ones). Creating a Shade
+# isn't an event against a monster: the 0.5 s per-monster rule doesn't apply (as Life / Ward spent; MEDIUM). Its own
+# new Shade comes while its instance is up: no Glory for it.
+GLORY_FROM_SHADES = {"Nightmare": 10.0}
 # KeywordPopups Glory (build 26476662): "each Skill can only generate Glory once every 0.5 seconds per monster" (MECHC2,
 # RESEARCH4 glory-warcry-flat-rates.md, HIGH for the text; before, every event counted: a Banner at 6 hits/s got a use
 # every 1.7 s). On one boss: a gain, then 0.5 s, then the wait for the skill's next event, so gains/s = E / (1 + 0.5 E)
@@ -35581,14 +35751,16 @@ def glory_gains(events: float, uses: float) -> float:
 # Cry (no base duration stat): a small overcount left there, labelled.
 GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 10.0, "Skyfall": 20.0,
                   "Starborn Onslaught": 8.0, "Hammer of the Gods": 2.5, "Archon of Chayula": 10.0,
-                  "Spear of Solaris": SOLARIS_PULSE_SECONDS}
+                  "Spear of Solaris": SOLARIS_PULSE_SECONDS,
+                  "Shock and Awe": 10.0, "Nightmare": 15.0}  # (R10 GEMR14: its buff, base_skill_effect_duration 10000; MEDIUM: the buff read as its instance)
 # (REWORK1, AUDIT87 pass 32's base_skill_effect_duration readers) 1.0.0 line 959: "Hammer of the Gods: Hammerfall duration
 # is now unscalable". The 1.0 export moves its 2500 from base_skill_effect_duration to skill_unscalable_fall_time_ms
 # ("Hammerfall delay is {0} second", hammer_of_the_gods.csd 27335028). So under the 1.0 rules its instance is the base
 # 2.5 s, not the build's Skill Effect Duration (glory_instances skips it; over the overlay the base read found 0 and
 # skipped it already, the same answer; over PoB's 0.5 data under the 1.0 rules it had read PoB's scaled duration).
 GLORY_UNSCALABLE_10 = frozenset({"Hammer of the Gods"})
-GLORY_OWN_DURATION = frozenset({"Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught", "Hammer of the Gods"})
+GLORY_OWN_DURATION = frozenset({"Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught", "Hammer of the Gods",
+                                "Shock and Awe", "Nightmare"})
 
 
 def glory_instance(name: str, stats: dict | None = None) -> float:
@@ -36048,9 +36220,9 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         banner = name.endswith("Banner")
         extra = []
         gain_events = 0.0  # (MECHC57: the skill's own gains a second, for Glory's decay)
-        if name in GLORY_SKILLS:
+        if glory_row(name, main) is not None:  # (R10 GEMR18: GLORY_MAIN_ONLY's Chariot as the main)
             from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, banners 100 Glory, 5 a hit on a boss)
-            cost, gains = r10_mechc2.glory_skill(name, GLORY_SKILLS[name])
+            cost, gains = r10_mechc2.glory_skill(name, glory_row(name, main))
             if power != BOSS_POWER:
                 gains = {e: g if (name, e) in GLORY_FLAT_EVENTS else g * power / BOSS_POWER for e, g in gains.items()}
             # (MECHC74; MECH120's Boyfist via the manager 29 Nov 13:20: Hammer of the Gods as the main skill paid its uses
@@ -36102,6 +36274,12 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
                        "(R58-5, MEDIUM-LOW, UNVERIFIED)" + (
                            f"; row, 1 Glory a gain event: {low:.2f} Glory/s, one use per "
                            f"{glory_instance(name, stats) + cost / low:.1f} s" if 0 < low < number(at_max) else ""))
+            if name in GLORY_FROM_SHADES:  # (R10 GEMR14: GLORY_FROM_SHADES' note)
+                made, made_how = stats.get("_shades_made") or (0.0, "no Shade-making skill read")
+                glory += GLORY_FROM_SHADES[name] * number(made)
+                gain_events += number(made)
+                how = (f"{number(made):.3f} Shades made a second ({made_how}) x {GLORY_FROM_SHADES[name]:g} Glory "
+                       "(gain_X_glory_when_a_shade_is_created)")
             inc = lines["inc"] + (lines["banner_inc"] if banner else 0.0)
             if inc and glory > 0:
                 glory *= max(0.0, 1 + inc / 100)
@@ -42426,6 +42604,12 @@ def corpses_consumed(consumers: list[tuple[str, float]], supply: float, supply_h
 # reader, checked: grep of PoB's src and our builder) takes its own count over Recently, 4 s (MECHB6, AUDIT17 A17-2; before,
 # the 8 s count: one spell more where a cooldown is 4-8 s).
 DIFFERENT_WINDOW = 8.0
+# (R10 GEMR14) skills the game triggers that PoB's data types only Triggerable (no Triggered type, so the bridge's
+# triggered flag is false): Shock and Awe's Charged Bolts ("Triggering Charged Bolts on Melee Hit" while its buff lasts;
+# r10_gemr1.SHOCK_AND_AWE's note). Read as triggered here and by assumptions.PRESS_TRIGGERED_NAMES.
+TRIGGERED_BY_NAME = frozenset({"Charged Bolts", "Shade Whip"})
+# (R10 GEMR14) Shade Whip (NightmareStrikePlayer: UsedByDemonShade, skill_disabled_unless_cloned) is Nightmare's demons'
+# attack, never the player's: the same reading (r10_gemr1.NIGHTMARE's note)
 
 
 # (RAMP5, RAMP4's (5) 2: an OVERCOUNT on short fights) a cooldown skill counted per 8 s was held as used within 8 s from
@@ -42460,7 +42644,8 @@ def different_skills_counts(skills: list[Skill], main: Skill | None, persistent:
     """The different Non-Instant Spells and Attacks the build uses per 8 s, as model inputs (see above). `fight`: family
     10's real-fight context (fight_ramp.recent_fight), None for the steady counts."""
     def used(s: Skill, window: float = DIFFERENT_WINDOW) -> bool:
-        if s.triggered or s.name in persistent or (s.cast_time or 0.0) <= 0 or cast_by_totem(skills, s):
+        if (s.triggered or s.name in TRIGGERED_BY_NAME or s.name in persistent or (s.cast_time or 0.0) <= 0
+                or cast_by_totem(skills, s)):
             return False
         if main is not None and s.name == main.name:
             return True
@@ -46631,8 +46816,9 @@ def frostflame_plan(uses: list[tuple[float, float]], share: float, how: str,
         "basis": f"the ice 'Hits enemies every 0.5 seconds until affected Ignite expires' (game files) and latches only "
                  f"onto Ignited enemies: 2 hits/s x the boss Ignited {share:.0%} of the fight ({how}){cap}; PoB counts "
                  f"one hit per cast ({counted:.2f}/s over {len(uses)} group{'s' if len(uses) > 1 else ''}), so "
-                 f"x{more:.3f}. One ice at a time (R102-7, MEDIUM); the refreshed Ignite's longer uptime and the Ignites it "
-                 "blocks aren't counted",
+                 f"x{more:.3f}. One ice at a time (R102-7, MEDIUM); "
+                 + ("its lock and refresh of the Ignite: r10_gemr1.nova_lock_for's note (R10 GEMR10)" if "nova_lock_parts"
+                    in how else "the refreshed Ignite's longer uptime and the Ignites it blocks aren't counted"),
         "play": "Keep the boss Ignited with another skill and cast Frostflame Nova while it burns; the ice hits only "
                 "while that Ignite lasts (without an Ignite source it deals nothing).",
         "confidence": "MEDIUM-LOW"}]
@@ -47949,6 +48135,17 @@ FISSURE_OWN_HIT = {"Starborn Onslaught": 1.0}  # (R39-5: the impact's own area h
 # hit the same enemy (MEDIUM: no text forbids it). Glacial Cascade's final spike (its own set) stays as the Fissure model
 # had it. Vivid Stampede's 4 landings a Stag: not a Fissure skill (named in the report).
 FISSURE_ALONG = {"Glacial Cascade": (6.0, (5.0, 7.0), "of its 8 bursts"), "Sunder": (2.5, (1.0, 4.0), "of its 5 areas")}
+# (GEMR17, the manager 16 Dec 21:58; an UNDERCOUNT where the spike play wins) Glacial Cascade's final spike: "an icy
+# fissure which deals damage in a series of bursts culminating in a large spike. Frozen enemies hit by the final spike are
+# dealt heavy damage but the Freeze is Consumed" (1.0 overlay act_int GlacialCascadePlayer; its "Final Burst" set:
+# baseMultiplier 3.74 at 20 against the Wave's 1.25, glacial_cascade_attack_final_spike_rect_length 20, a 0.3 m radius;
+# its Frozen bonus is PoB's own ActorCondition Frozen MORE, read through the Frozen box). The spike stands at the end of
+# the 4.8 m cascade, so it and the boss-beside-you bursts (FISSURE_ALONG's 6) are two different plays: the boss beside
+# you takes 6 bursts and no spike; the cascade's end aimed at the boss takes the spike and the bursts at the end (the
+# cautious 1, the last; rows 2 / 3: the bursts there grow +30% a stage, cascade_attack_radius_per_stage_+1_per_100, and
+# how many reach is UNVERIFIED). A player plays the better one: the headline is the higher of the two (on a Frozen boss
+# the spike's bonus can tip it), the other a row. (Before, the spike was never counted beside the Wave: R42-5's note.)
+FISSURE_END_SPIKE = {"Glacial Cascade": ("Final Burst", 1.0, (2.0, 3.0))}
 # (COV82; RESEARCH104 R104-19, LOW; the coverage template cascade_aftershock_angle_offset_override 60, 4.5) Sunder's rows
 # widen from (2, 3) to (1, 4): by the spacing reading, 1 of 5 (90% of both radii summed) or 3 of 5 (90% of one radius)
 # on a 0.5 m boss, 2 or 4 of 5 on a 1.0-1.5 m one; the headline 2.5 stays (between them). The 60-degree offset (a random
@@ -48668,6 +48865,13 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
             return (beside + n * fissure) / total
         return 1.0 + fissure / total * (n - 1.0)
     factor, one = scale(count * share * along + branch_n), scale(base * along)
+    spike_play = None  # (GEMR17: FISSURE_END_SPIKE: (the spike play's factor, the burst play's, the spike's DPS))
+    if main.name in FISSURE_END_SPIKE and scored in labels and beside is None:
+        sp_label, sp_bursts, _ = FISSURE_END_SPIKE[main.name]
+        spike = dps.get(sp_label, 0.0)
+        if spike > 0:
+            spike_play = ((spike + sp_bursts * fissure) / total, factor, spike)
+            factor = max(factor, spike_play[0])
     unbranched = scale(count * share * along)  # (MECHB113: R37-16's reading, no branch at the boss: a row)
     every_start = scale(count * share * along + made * branch_hit)  # (MECHB114: ae1c4dbd's reading, per Fissure)
     seen_rows = scale(count * share * along + made * seen_reach * branch_hit)
@@ -48682,6 +48886,8 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     # lower reading): Entangle's vines (hits a second, not a use) and a detonated set's set-off part.)
     hits = (count * share * along + branches + (1.0 if main.name in FISSURE_BESIDE else 0.0)
             + (stars[0] if stars is not None else 0.0))
+    if spike_play is not None and spike_play[0] > spike_play[1]:  # (GEMR17: the spike play: the spike + its end bursts)
+        hits = 1.0 + FISSURE_END_SPIKE[main.name][1]
     branch_text = (f"; +{made:.2f} branching Fissures a use ({per_fissure:g} from each Fissure: "
                    "number_of_branching_fissures, the skill's + its supports', RESEARCH95 R95-18 MEDIUM"
                    + (f", each at x{branch_hit:.2f} its Fissure's hit (Branching Fissures' less damage)"
@@ -48745,6 +48951,17 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
         parts.append(f"each hitting the boss with {along:g} {along_what} (RESEARCH42 R42-5, MEDIUM-LOW geometry; "
                      "PoB scores one a wave)")
         rows += "".join(f"; {a:g} {along_what} a wave: x{scale(count * share * a):.3f}" for a in along_rows)
+    if spike_play is not None:  # (GEMR17: the final spike's play beside the bursts')
+        sp_label, sp_bursts, sp_rows = FISSURE_END_SPIKE[main.name]
+        spike = spike_play[2]
+        parts.append(f"{'the cascade' + chr(39) + 's end aimed at the boss: its ' + sp_label if spike_play[0] > spike_play[1] else 'the boss beside you'} "
+                     f"(GEMR17: the higher of the two plays)")
+        rows += (f"; the other play: " + (f"the boss beside you, {along:g} {along_what}: x{spike_play[1]:.3f}"
+                                          if spike_play[0] > spike_play[1] else
+                                          f"the cascade's end on the boss, its {sp_label} ({spike:,.1f} DPS) + "
+                                          f"{sp_bursts:g} burst: x{spike_play[0]:.3f}")
+                 + "".join(f"; the end play with {b:g} bursts there (UNVERIFIED): x{(spike + b * fissure) / total:.3f}"
+                           for b in sp_rows))
     rows += f"; at range only the one aimed at the boss: x{one:.3f}" + (
         f"; at {FISSURE_ROW_METRES:g} m {row_share:.0%} of them: x{scale(count * row_share * along):.3f}"
         if row_share is not None else "")
@@ -49679,7 +49896,47 @@ def rampage_slam_model(main: Skill | None, rate: dict | None, movement: float,
 # (PoB act_int / act_str stat sets) get the note here. A miss share would scale with the window (PoB's PerfectTiming
 # output): a human rate, never guessed (a question for the user, the plan's).
 PERFECT_SETS = {"Gathering Storm": (("Perfect Dash", "Tempest Shockwave"), ("Normal Dash", "Shockwave")),
-                "Perfect Strike": (("Perfect Strike",), ("Normal Strikes",))}
+                "Perfect Strike": (("Perfect Strike",), ("Normal Strikes",)),
+                "Perfect Squall": (("Large Squall", "Small Squall"), ("Arrow",))}  # (GEMR17: Windripper's granted skill)
+
+# Perfect Squall's small squalls (GEMR17 round 2, the manager 16 Dec: "the cautious reading as headline where research is
+# open, the other as a row"; an UNDERCOUNT at most). poe2db (read 16 Dec): "Releasing with Perfect Timing causes the arrow to
+# transform into a roaring squall Projectile. On impact or reaching the end of its duration the Squall Projectile bursts
+# into a set of smaller erratic squalls"; Large Squall "Pierces all Targets", "Squall duration is 3 seconds", "can Hit each
+# target no more than once every 0.66 seconds"; Small Squall "Fires 5 Squalls", "Fires Projectiles in a circle",
+# "Pierces all Targets", 3 s, "Squalls fired at the same time can Hit the same target no more than once every 0.66
+# seconds". PoB scores one set (screen POE2T31320: Large Squall 172.8, Small Squall 67.6, Arrow 73.9 DPS). Open
+# (RESEARCH): the Large Squall pierces all targets, so whether the boss is an "impact" that bursts it is UNVERIFIED. The
+# headline (cautious): the burst lands beyond the boss, no small squall counted (PoB's score unchanged). Rows: the burst on
+# the boss: the 5 squalls fired together share one hit a target every 0.66 s, so one small-squall hit a release; and, if
+# they linger on the boss for their 3 s (erratic: LOW), int(3 / 0.66) + 1 = 5 hits. Not counted either way: the Large
+# Squall's own repeat hits as it passes through the boss (every 0.66 s, 60% less Projectile Speed); squalls fed by
+# Whirlwinds or Elemental Ground (the build's other skills).
+SQUALL_SKILL, SQUALL_LARGE, SQUALL_SMALL = "Perfect Squall", "Large Squall", "Small Squall"
+SQUALL_GATE, SQUALL_LIFE = 0.66, 3.0
+
+
+def squall_burst_note(main: Skill | None, scored: str | None, sets: list[dict]) -> list[dict]:
+    """Perfect Squall's small squalls as rows, the headline left at PoB's Large Squall (see above)."""
+    if main is None or main.name != SQUALL_SKILL or scored != SQUALL_LARGE:
+        return []
+    dps = {x.get("label"): number(x.get("TotalDPS")) for x in sets}
+    large, small = dps.get(SQUALL_LARGE, 0.0), dps.get(SQUALL_SMALL, 0.0)
+    if large <= 0 or small <= 0:
+        return []
+    most = int(SQUALL_LIFE / SQUALL_GATE) + 1
+    one, linger = 1 + small / large, 1 + most * small / large
+    return [{"label": f"{main.name}: its small squalls on the boss*", "value": "x1.000 (not counted)",
+             "confidence": "LOW",
+             "basis": (f"PoB scores the {SQUALL_LARGE} ({large:,.1f} DPS) alone. The squall bursts \"on impact or reaching "
+                       f"the end of its duration\" into 5 small squalls ({small:,.1f} DPS a hit, PoB's {SQUALL_SMALL} "
+                       f"set); it Pierces all Targets, so whether the boss bursts it is UNVERIFIED (RESEARCH): the "
+                       f"headline counts none (cautious). Rows: the burst on the boss, the 5 fired together sharing one "
+                       f"hit every {SQUALL_GATE:g} s: one hit a release, x{one:.3f}; lingering on the boss for their "
+                       f"{SQUALL_LIFE:g} s: {most} hits, x{linger:.3f} (LOW). Not counted: the {SQUALL_LARGE}'s repeat "
+                       f"hits as it passes through the boss; squalls from Whirlwinds or Elemental Ground"),
+             "play": (f"Release {main.name} with Perfect Timing at the boss; if the squall bursts on it, its small "
+                      f"squalls add x{one:.3f} to x{linger:.3f} (not counted).")}]
 
 
 def perfect_timing_note(main: Skill | None, scored: str | None, sets: list[dict]) -> list[dict]:

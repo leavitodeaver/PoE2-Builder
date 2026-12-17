@@ -3373,7 +3373,10 @@ def fear_mods(texts: list[str], culls: float, culls_how: str, can_cull: bool, wh
 # r N / 2 (vile_sawtooth; deterministic climb, MEDIUM; charges expiring inside the N s aren't read: N 8 s is under the
 # base 15 s duration). That is the Power Charges' bonuses LOST while they rebuild (ITEMS8's ruling: both sides).
 VILE_COMMUNION = "Vile Communion"
-CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION), "Frenzy": ("Wind Serpent's Fury",)}
+CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION),
+                "Frenzy": ("Wind Serpent's Fury", "Slicing Winds")}
+# (R10 GEMR11, for r10_gemr1.slicing_winds; MECH-C's table) Slicing Winds: "Consume all Frenzy Charges to envelop your
+# Sword with wind" (1.0 act_str.lua SlicingWindsPlayer; poe2db Slicing_Winds): one charge a use read it short
 
 
 def vile_sawtooth(rate: float, most: float, every: float) -> float:
@@ -5558,6 +5561,14 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         if lost > 0:
             basis += (f"; all Rage lost at each Warcry (Dreadroar; {cries_how}): it builds from 0 again, {each:.1f} "
                       f"lost a cry, {held:.1f} held on average (was {before:.1f})")
+    blood = stats.get("_blood_rage_uses")  # (R10 GEMR15: r10_gemr1.BLOOD_RAGE's note: each use consumes all Rage)
+    if blood is not None and number(blood[0]) > 0:
+        before = held
+        held, consumed = rage_on_shift(held, net, number(blood[0]))
+        stats["_blood_rage"] = (consumed / number(blood[0]), number(blood[0]), blood[1])
+        if consumed > 0:
+            basis += (f"; all Rage consumed at each Blood Rage use ({blood[1]}): it builds from 0 again, "
+                      f"{consumed / number(blood[0]):.1f} consumed a use, {held:.1f} held on average (was {before:.1f})")
     if number(calamity[0]) > 0 and most > 0:  # (MECHC57: CALAMITY_REGEN's note)
         before = held
         held = calamity_rage(held, most, net, number(calamity[0]),  # (MECHC83: the build's buff duration)
@@ -9631,7 +9642,12 @@ def _consumer(subject: str) -> str:
     # ActiveSkills description + PoB's ModCache), all real generators: Sniper's Mark, Siphoning Strike, Disengage.)
     # "If you would gain Frenzy Charges, you instead gain up to your maximum" and "Gain Power Charges
     # instead of Frenzy Charges" change charges the build already gains; neither is a source
-    return (rf"\bper {subject}|maximum (?:number of )?{subject}|consum\w*(?:(?!\bgrant)[^.;])*{subject}|lose[^.;]*{subject}"
+    # (R10 GEMR15, an UNDERCOUNT: Blood Rage's "consume all your current Rage to gain Frenzy Charges" read as spending
+    # them, so its use box was dropped with 2.2 held: the clause stops at "gain" too. Sweep (scratch/gemr15/
+    # sweep_consumer.py: game 27434897 ActiveSkills descriptions + vendor / overlay ModCache + overlay skill descriptions,
+    # 12,332 texts): 2 skills change, both generators: Blood Rage and Profane Ritual's "the Corpse is consumed and you
+    # gain a Power Charge")
+    return (rf"\bper {subject}|maximum (?:number of )?{subject}|consum\w*(?:(?!\bgrant|\bgain)[^.;])*{subject}|lose[^.;]*{subject}"
             rf"|when you gain[^.;]*{subject}|while you have[^.;]*{subject}|if you have[^.;]*{subject}"
             rf"|during {subject}|effect of {subject}|{subject}\w* you have"
             rf"|would gain[^.;]*{subject}|instead of {subject}|{subject}\w* instead")
@@ -9956,8 +9972,16 @@ CONSUME_TEXT = re.compile(r"\bconsum\w*\b[^.]*\b(?:freez|frozen|shock|ignit|chil
 # the supports that add the types (Frostfire, Biting Frost ...) reach the bridge through the active skill's types.
 # poe2db's Skeletal Brute page, current, 12 Nov: the same Warcry text, a Command Skill since 0.3.0, no other minion
 # skill there consuming Freeze / Shock / Ignite.)
+# (GEMR16, an OVERCOUNT of the boss's Freeze / Ignite uptime) Consumers whose gem description names no Consume, so
+# CONSUME_TEXT never made them candidates: Concussive Trap ("Frozen targets Hit have their icy coating shattered into an
+# explosion, Ignited targets release a cone of embers", 1.0 act_dex.lua; its triggered ConcussiveTrapPlayer carries
+# SkillConsumesFreeze; poe2db Concussive_Trap, read 16 Dec, Shockwave: "Consumes Freeze on Hit to cause an icy blast",
+# "Consumes Ignite on Hit to create a burst of embers": the Ignite one has no type in the files, poe2db's line is read).
+TEXTLESS_CONSUMES = {"Concussive Trap": ("Freeze", "Ignite")}
+
+
 def _type_consumes(skill: dict, minion: bool = True) -> set[str]:
-    own = {a for a, on in (skill.get("consumes") or {}).items() if on}
+    own = {a for a, on in (skill.get("consumes") or {}).items() if on} | set(TEXTLESS_CONSUMES.get(skill.get("name"), ()))
     if minion:
         own |= _minion_consumes(skill)
     return own
@@ -9986,7 +10010,7 @@ def main_consumes(build, main_skill: str, main_gems: set[str]) -> dict[str, str]
     or its supports'); looked up only when a gem of its group says it consumes."""
     drain = DRAIN_AILMENTS in main_gems  # (MECH77: its text names no ailment CONSUME_TEXT knows; DRAIN_CONSUMES)
     if not drain and not any(CONSUME_TEXT.search((build.ctx.all_gems.get(n) or {}).get("description") or "")
-                             for n in main_gems):
+                             or n in TEXTLESS_CONSUMES for n in main_gems):
         return {}
     every = [stat for ids in CONSUME_STATS.values() for stat in ids]
     raw = build.call("activeSkills", levelStats=[main_skill], supportStats=every)
@@ -10063,7 +10087,8 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
     ctx = build.ctx
     candidates = {g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")]
                   for g in groups["groups"] if g.get("enabled") is not False and g["index"] != main_index
-                  and any(n.get("enabled", True) and CONSUME_TEXT.search(gem_of(ctx, n["name"], n.get("skillId")).get("description") or "")
+                  and any(n.get("enabled", True) and (CONSUME_TEXT.search(gem_of(ctx, n["name"], n.get("skillId")).get("description") or "")
+                                                      or n["name"] in TEXTLESS_CONSUMES)
                           for n in g.get("gems") or [])}
     names = sorted({n for found in candidates.values() for n in found if n != main_skill})
     if not names:
@@ -18209,7 +18234,7 @@ class Conditions:
             if said:
                 said = [f"Crushing Impacts: every hit a Crushing Blow ({' + '.join(said)})"]
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
-        for name in models.CRUSHING_BLOW_SKILLS:
+        for name in models.crushing_blow_skills():  # (GEMR12: with 1.0's Sand Scour / Gladiator's Prowess)
             if name == self.main_skill or name in counted or not any(
                     n.get("name") == name and n.get("enabled", True) for g in groups for n in g.get("gems") or []):
                 continue
@@ -18708,6 +18733,13 @@ class Conditions:
             if name not in (consumers.get("Power") or {}):
                 consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                            if name == self.main_skill else None)
+        from builder.search import r10_gemr1 as gemr16_sc  # (GEMR16: Ferocity / Tumult / Abiding Hex add the flag at
+        # run time; r10_gemr1.SUPPORT_CONSUMES's note)
+        for kind, names in gemr16_sc.support_consumers(self.build.call("groups")["groups"], gem_types).items():
+            for name in names:
+                if name not in (consumers.get(kind) or {}):
+                    consumers.setdefault(kind, {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                            if name == self.main_skill else None)
         for name in self._ngamahu_skills(gem_types):  # (R10 MODEL20: Ngamahu's Fire spends an Endurance Charge a
             # boosted cast "if possible"; r10_models10.NGAMAHUS_FIRE's note: its supported spell joins the consumers)
             if name not in (consumers.get("Endurance") or {}):
@@ -18743,8 +18775,13 @@ class Conditions:
         from builder.search.flasks import VILE_POWER  # (ITEMS12: VILE_COMMUNION's note, one tick every N s)
         if (vile := next((m for line in lines if (m := VILE_POWER.match(str(line["text"]).strip()))), None))                 and float(vile.group(1)) > 0:
             consumers.setdefault("Power", {})[VILE_COMMUNION] = 1 / float(vile.group(1))
+        from builder.search import r10_gemr1 as gemr19_bf  # (GEMR19: the Bloodforged Moonbeam suffix spends a Power
+        # Charge a Hit "if able", at most one a 2 s cooldown; r10_gemr1.bloodforged_triggers' note)
+        if (gemr19_asks := gemr19_bf.bf_moonbeam_asks([line["text"] for line in lines], stats)) > 0:
+            consumers.setdefault("Power", {})[gemr19_bf.BF_MOONBEAM_CONSUMER] = gemr19_asks
         own_kept: dict[str, dict[str, float]] = {}  # (MECHC58: each consumer's own chance not to remove; OWN_KEPT)
-        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION})
+        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION,
+                                                                            "Moonbeams (Bloodforged)"})  # (GEMR19)
         if spenders:
             for row in self.build.call("activeSkills", levelStats=spenders, supportStats=list(OWN_KEPT_STATS))["skills"]:
                 if row.get("name") in spenders and not row.get("disabled"):
@@ -18854,6 +18891,12 @@ class Conditions:
             uses = self._group_uses(groups_cry, cries - triggered) if cries - triggered else {}
             stats["_warcry_uses"] = (sum(uses.values()), ", ".join(f"{n} {u:.3f}/s" for n, u in sorted(uses.items()))
                                      or "no Warcry used: 0")
+        if rules10.on() and "Blood Rage" in gem_types:  # (R10 GEMR15: r10_gemr1.BLOOD_RAGE's note) its uses a second
+            groups_br = self.build.call("groups")["groups"]
+            triggered = {x["name"] for g in groups_br for x in g.get("skills") or [] if x.get("triggered")}
+            uses = self._group_uses(groups_br, {"Blood Rage"} - triggered)
+            got = number(uses.get("Blood Rage"))
+            stats["_blood_rage_uses"] = (got, f"Blood Rage pressed {got:.3f}/s" if got > 0 else "Blood Rage not used: 0")
         if getattr(self, "build", None) is not None:  # (MECHC74) Boon of the Beast's stays, for models.beast_boon_model
             self.build.beast_stays = (self._human_stays(number(stats.get("Speed")) * _main_share(stats))
                                       if any(models.BOON_LINE.match(t.strip()) for t in texts) else None)
@@ -20128,6 +20171,8 @@ class Conditions:
         # (ITEMS8, models.dreadroar_model: (Rage lost a Warcry, Warcries a second, Attacks per step, Rage a step, how)
         # where the build wears Dreadroar, else None; a round behind, as rage_paid)
         self.build.dreadroar = stats.get("_dreadroar")
+        # (R10 GEMR15, r10_gemr1.blood_rage_gains: (Rage consumed a use, Blood Rage uses a second, how), else None)
+        self.build.blood_rage = stats.get("_blood_rage")
         # (MECHC59, models.GLORY_FROM_RAGE) (Rage gained a second while at maximum, gain events a second, how) or None
         self.build.rage_at_max = stats.get("_rage_at_max")
         # (MECHC46) Nebuloch: the share of the main Attack's uses that find an Endurance Charge (NEBULOCH_CRIT's note)

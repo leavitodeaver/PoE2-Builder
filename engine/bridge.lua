@@ -9415,6 +9415,20 @@ installRadiusModel = function()
 						end
 					end
 				end
+				-- (R10 GEMR15, r10_gemr1.FROZEN_VORTEX's note; an OVERCOUNT, POE2T31288 / 31290) Frozen Vortex's granted
+				-- vortex (TriggeredFrozenVortexPlayer) is typed ChillingArea, and CalcPerform's chill loop marks the enemy
+				-- Chilled for any such active skill: Ice Nova's "more vs Chilled" fired from the support alone (its hit
+				-- 183.12 -> 219.52). The vortex exists only where a Shatter makes one (our model scores it), never as a
+				-- skill PoB runs: it leaves the list. Inline here: no new main-chunk local.
+				if env.player and env.player.activeSkillList then
+					for i = #env.player.activeSkillList, 1, -1 do
+						local vortex = env.player.activeSkillList[i]
+						local granted = vortex.activeEffect and vortex.activeEffect.grantedEffect
+						if granted and granted.id == "TriggeredFrozenVortexPlayer" and vortex ~= env.player.mainSkill then
+							table.remove(env.player.activeSkillList, i)
+						end
+					end
+				end
 				-- (COV44's own setter of the same two Helmet conditions was here; removed when MECH90's helmetConditions
 				-- landed in train 91: one setter)
 				-- (MECHB85) a group's SkillData again on every skill copy: Full DPS's accelerated re-build wiped it
@@ -12395,7 +12409,11 @@ function bridge.setRates(args)
 					"PoisonDuration",
 					-- (MECHB56, RESEARCH48 R48-1: an Ice Crystal set's Life with the build's modifiers, CalcOffence 1724-1726:
 					-- Midnight Zenith's Crystal set, models.midnight_zenith_model)
-					"IceCrystalLife" }) do
+					"IceCrystalLife",
+					-- (GEMR12: an Ice Crystal explosion's Cold and Physical parts, the two that can Impale, for
+					-- models.crystal_impale_hit; PoB writes <Type>EffMult only in its CALCS mode, CalcOffence 4210, so
+					-- this CALCULATOR pass has no Cold multiplier to lift them to before mitigation: POE2T31098)
+					"ColdHitAverage", "ColdCritAverage", "PhysicalHitAverage", "PhysicalCritAverage" }) do
 				if type(output[field]) == "number" then
 					entry[field] = jsonNumber(output[field])
 				end

@@ -52,7 +52,7 @@ from builder.search import flasks, play_guide
 from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
-from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
+from builder.search.models import (BYPASS_CUT, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, entry_count, press_action
 
@@ -2140,7 +2140,9 @@ class Search:
                     # (R10 MODEL17: assumptions.COST_CUT_READERS, the cost cut PoB holds on the main's uses)
                     "main_cost_cut", "main_cost_cut_of", "main_cost_cut_charged",  # (ROLES3, A67-358: the charged cut)
                     "press_rate_fit",  # (ROLES3: models.PRESS_RATE_FIT, the Mana fit of the chosen press rates)
-                    "press_rate_fit_pools")  # (ROLES4: assumptions.LIFE_PRESS_FIT, each pool's own fit)
+                    "press_rate_fit_pools",  # (ROLES4: assumptions.LIFE_PRESS_FIT, each pool's own fit)
+                    # (GEMR19, AUDIT101 A67-399: published a round behind; restored so a rejected trial's can't leak)
+                    "vaal_blood_ground", "bf_rates")
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "full_set", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
@@ -6771,7 +6773,7 @@ def screen_partial_entry(search: "Search", skeleton: dict, started: float) -> di
     try:
         main = search.skeleton.main_skill
         blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
-        if main in GLORY_SKILLS:
+        if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:
             blocked = [b for b in blocked if "glory" not in b.lower()]
         if blocked:
             return None
@@ -6818,7 +6820,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             ready = True
             search.gear.gear_round(clock.now() + seconds_each)
             blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
-            if main in GLORY_SKILLS:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
+            if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
                 blocked = [b for b in blocked if "glory" not in b.lower()]
             if blocked:  # PoB would calculate it at will; only a request that names it gets it anyway
                 results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"),
