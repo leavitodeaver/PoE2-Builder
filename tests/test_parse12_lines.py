@@ -85,3 +85,49 @@ def test_lazhwar_dry_pool_loses_no_more_than_the_mana_there_is():
     # 54 Mana, but current Mana sits evenly in 0-60: min(54, current) = 54 - 54^2 / 120 = 29.7 on average
     got = p.lazhwar_block([BLOCK, LOSS], 539, 539, 21.6, [(32.6 / 60, 60.0)], 25.0, 75.0, 1.0, 1.1)
     assert got["lost"] == pytest.approx(got["blocked"] * (53.9 - 53.9 ** 2 / 120), rel=1e-6)
+
+
+EXTRACT = "Extracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds"
+NO_RECOVER = "Targets you have Extracted Impale from cannot ever recover Life"
+
+
+def test_belmunds_extract_life_is_one_percent_of_the_extracted_damage_a_second():
+    from builder.search import parse12_lines as p
+    from builder.search import recovery
+
+    entries, notes = p.extract_life_income([EXTRACT, NO_RECOVER], 5000.0, "test")
+    assert len(entries) == 1 and entries[0]["pool"] == "Life" and entries[0]["per_second"] == pytest.approx(50.0)
+    assert entries[0]["owner"] == p.EXTRACT_LIFE_OWNER
+    assert len(notes) == 2 and "not counted" in notes[1]["value"]
+    income = recovery.Income()
+    assert recovery.extra_income(income, entries) == []
+    assert income.rates["LifeExtraIncome"] == pytest.approx(50.0)
+    none, notes0 = p.extract_life_income([EXTRACT], 0.0, "")
+    assert none == [] and "0" in notes0[0]["value"]
+    assert p.extract_life_income(["Hits with this Weapon Impale 5 times"], 5000.0, "") == ([], [])
+
+
+DREAD = "Recover 1% of maximum Life per maximum Rage over 4 seconds when you Warcry while at maximum Rage"
+
+
+def test_dreadroar_life_only_for_warcries_at_maximum_rage():
+    from builder.search import parse12_lines as p
+
+    # 0.1 cries a second, each losing the full 30 Rage: 1% x 30 x 2000 Life = 600 a cry, 60 a second
+    entries, notes = p.dreadroar_life_income([DREAD], (30.0, 0.1, 1, 15, "a Warcry"), 30.0, 2000.0)
+    assert entries[0]["per_second"] == pytest.approx(60.0) and entries[0]["owner"] == p.DREADROAR_LIFE_OWNER
+    # Rage refills only to 20 between cries: never at maximum
+    below, notes = p.dreadroar_life_income([DREAD], (20.0, 0.3, 1, 15, "a Warcry"), 30.0, 2000.0)
+    assert below == [] and "never at maximum" in notes[0]["basis"]
+    # no Warcry read: 0, said
+    none, notes = p.dreadroar_life_income([DREAD], None, 30.0, 2000.0)
+    assert none == [] and "no Warcry" in notes[0]["basis"]
+    assert p.dreadroar_life_income(["+60 to maximum Life"], (30.0, 0.1), 30.0, 2000.0) == ([], [])
+
+
+def test_dreadroar_steady_level_within_one_rage_is_at_maximum():
+    from builder.search import parse12_lines as p
+
+    # POE2T31138: 30 Rage a hit, the climb capped at its steady 29.07 of 30: at maximum (whole Rage, decay between hits)
+    entries, _ = p.dreadroar_life_income([DREAD], (29.07, 0.112, 1, 15, "Infernal Cry"), 30.0, 1425.0)
+    assert entries[0]["per_second"] == pytest.approx(0.112 * 0.30 * 1425.0)

@@ -13899,6 +13899,27 @@ class Assumptions:
                                                                             self.crystal_breakers)  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
         hand_notes += impale_notes
+        el12_texts = [e["text"] for e in source_lines]  # (PARSE12: Belmund's Bane's Life from Extracted Impales)
+        el12_kept = [x for x in getattr(build, "extra_income", None) or ()
+                     if (x.get("owner") if isinstance(x, dict) else None) not in (p12_lines.EXTRACT_LIFE_OWNER,
+                                                                                 p12_lines.DREADROAR_LIFE_OWNER)]
+        el12_added: list[dict] = []
+        if any(p12_lines.EXTRACT_LIFE.match(t.strip()) or p12_lines.NO_RECOVER_EXTRACTED.match(t.strip())
+               for t in el12_texts):
+            el12_blast = (models.impale_explosion_factor(impale_poisoned_share(build)[0])
+                          if (impaled > 0 or impaled_others > 0) and rules10.on() else 1.0)
+            el12_added, el12_notes = p12_lines.extract_life_income(
+                el12_texts, (impaled + impaled_others) / max(el12_blast, 1.0),
+                "the Impale model's Extractions" + (f", without the Poisoned eruption (x{el12_blast:.2f})"
+                                                    if el12_blast > 1.0 else ""))
+            hand_notes += el12_notes
+        if any(p12_lines.DREADROAR_LIFE.match(t.strip()) for t in el12_texts):  # (PARSE12: Dreadroar's Life)
+            el12_dr = build.call("stats", fields=["MaximumRage", "Life"])
+            el12_dr_add, el12_dr_notes = p12_lines.dreadroar_life_income(
+                el12_texts, getattr(build, "dreadroar", None), number(el12_dr.get("MaximumRage")),
+                number(el12_dr.get("Life")))
+            el12_added, hand_notes = el12_added + el12_dr_add, hand_notes + el12_dr_notes
+        build.extra_income = el12_kept + el12_added
         # (R10 MECHCB1 block, Blood Reservoir, 1.0.0 line 749: moved by MECHCB2 after life_mana_income in apply's pass,
         # so it reads this pass's Remnant Life and kept Leech; r10_mechc2.blood_reservoir_10)
         spirits, spirit_notes = ancestral_spirits(build, main)  # (MECHB29: Warbringer's Ancestral Spirits, PoB 0 / one)

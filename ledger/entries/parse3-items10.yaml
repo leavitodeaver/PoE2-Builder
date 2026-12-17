@@ -226,3 +226,35 @@
   sources: ["scratch/parse12/probe_lazhwar.py", "scratch/parse12/p31131.log", "scratch/parse12/p31132.log"]
   test_in_game: "With Stone of Lazhwar and full Mana, the character sheet's Block chance is 50 points higher; spending Mana lowers it."
   status: proposed
+
+- id: parse12-model-belmund-extract-life
+  title: 'Belmund''s Bane: "Extracting Impales causes you to recover 1% of Extracted damage as Life over 4 seconds" (parse12_lines.extract_life_income)'
+  kind: pob_gap
+  model: extract_life_income
+  match: '^(?:Extracting Impales causes you to recover \d+(?:\.\d+)?% of Extracted damage as Life over \d+(?:\.\d+)? seconds|Targets you have Extracted Impale from cannot ever recover Life)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueRecoverPercentOfExtractedDamageAsLife1 / UniqueExtractingImpalePreventsTargetLifeRecovery1. Life a second = 1%
+    of the Impale model's Extracted damage a second (Assumptions.impale, without the 1.0 Poisoned eruption), into
+    build.extra_income. The boss-heal line is a note only (whether a phase heal is "recovering Life": UNSETTLED). Real
+    PoB: POE2T31134 (Boneshatter, crits Impale, 11 Impale DPS: LifeExtraIncome 0.108/s).
+  sources: ["scratch/parse12/probe_belmund.py", "scratch/parse12/p31134.log"]
+  test_in_game: "With Belmund's Bane, Life rises a little for 4 s after each Extraction."
+  status: proposed
+
+- id: parse12-model-dreadroar-life
+  title: 'Dreadroar: "Recover 1% of maximum Life per maximum Rage over 4 seconds when you Warcry while at maximum Rage" (parse12_lines.dreadroar_life_income)'
+  kind: pob_gap
+  model: dreadroar_life_income
+  match: '^Recover \d+(?:\.\d+)?% of maximum Life per maximum Rage over \d+(?:\.\d+)? seconds when you Warcry while at maximum Rage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueRecoverXPercentMaxLifePerRageWarcryMaxRage1. From ITEMS8's Dreadroar model (build.dreadroar): a Warcry is at
+    maximum Rage when the Rage it loses is the maximum; then N% x maximum Rage of maximum Life a cry, into
+    build.extra_income. Real PoB: POE2T31139 (Boneshatter + Infernal Cry, 30 Rage a hit: 0.112 cries/s at 30 Rage, 48.0 Life a second; 5 Rage a hit, POE2T31137: never at maximum, 0).
+  sources: ["scratch/parse12/probe_dread.py", "scratch/parse12/p31137.log", "scratch/parse12/p31139.log"]
+  test_in_game: "With Dreadroar at full Rage, a Warcry refills a large share of Life over 4 s."
+  status: proposed
+
