@@ -25,9 +25,16 @@ def test_bf_trigger_rate_and_moonbeam_asks(monkeypatch):
     assert g.bf_trigger_rate("x", 1.0, 2.0, fuse=15.0) == pytest.approx(1 / (15 + 0.25))  # (a Pustule's fuse)
     line = "Spend a Power Charge if able when you Hit an enemy to Trigger Moonbeams"
     st = {"Speed": 3.0, "HitChance": 100.0}
-    assert g.bf_moonbeam_asks([line], st) == pytest.approx(0.5)  # (one a 2 s cooldown)
+    # (RESEARCH120 B32 / A67-398) headline: a Power Charge asked on every landing Hit; row: only when it fires
+    assert g.BF_MOONBEAM_EVERY_HIT is True
+    assert g.bf_moonbeam_asks([line], st) == pytest.approx(3.0)
+    assert g.bf_moonbeam_asks([line], st, every_hit=False) == pytest.approx(0.5)  # (one a 2 s cooldown)
     assert g.bf_moonbeam_asks([line.replace("an enemy", "a Target")], {"Speed": 0.3, "HitChance": 50.0}) == \
         pytest.approx(0.15)
+    # beams: the first spend after each 2 s cooldown (headline) / each spend, at most one a cooldown (row)
+    assert g.bf_moonbeams(3.0, 3.0) == pytest.approx(1 / (2 + 0.5 / 3.0))
+    assert g.bf_moonbeams(3.0, 3.0, every_hit=False) == pytest.approx(0.5)
+    assert g.bf_moonbeams(0.0, 3.0) == 0.0 and g.bf_moonbeams(0.2, 3.0, every_hit=False) == pytest.approx(0.2)
     assert g.bf_moonbeam_asks(["Trigger Flesh Chunks on kill"], st) == 0.0
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert g.bf_moonbeam_asks([line], st) == 0.0
@@ -57,7 +64,7 @@ def test_bloodforged_triggers(monkeypatch):
     dps, notes, owned = g.bloodforged_triggers(build, main, stats)
     assert owned == [(7, 1), (7, 2), (7, 3), (7, 4), (7, 5)]
     pustule = 1 / (15 + 0.5 / 1.0) * 100  # (1 Poison/s: 2 hits x 50%)
-    beam = 0.3 * 400 * 0.5
+    beam = 1 / (2 + 0.5 / 0.3) * 400 * 0.5  # (0.3 spent/s; a beam on the first spend after each cooldown)
     blade = 1 / (5 + 0.5 / 0.1) * 300
     chunk = 0.05 * g.chunk_reach(1.0, 1.5) * 50
     assert dps == pytest.approx(pustule + beam + blade + chunk)

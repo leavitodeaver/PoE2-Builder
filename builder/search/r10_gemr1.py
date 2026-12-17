@@ -5244,13 +5244,37 @@ BF_CHUNKS_COOLDOWN, BF_CHUNKS_USES = 0.1, 5.0
 BF_SKITTER_SECONDS, BF_SKITTER_LIMIT = 20.0, 12.0  # (base_skill_effect_duration 20000; maximum_hatching_elementals_allowed)
 
 
-def bf_moonbeam_asks(texts, stats: dict) -> float:
-    """Power Charges a second the Bloodforged Moonbeam line asks (min(the main's landing hits, one a 2 s cooldown)), 0
-    without the line or under 0.5; for conditions' Power consumers."""
+# (GEMR19, AUDIT101 A67-398 / RESEARCH120 B32, UNSETTLED, leans LOW-MEDIUM to every Hit) Does "Spend a Power Charge if
+# able when you Hit" spend one on EVERY Hit, even while Moonbeams is on its cooldown? The data splits it into a
+# spend-on-hit stat and a separate "triggered from power charge spent" stat on the 2 s-cooldown Moonbeam. Headline (the
+# cautious side for the build's other Power Charge users): every landing Hit asks one, so the suffix takes what the hits
+# can spend and the others get what's left; a beam on the first spend after each cooldown. Row (BF_MOONBEAM_EVERY_HIT
+# False): it spends only when Moonbeams fires (min(hits, one a cooldown)). FOR VIDEO after the game.
+BF_MOONBEAM_EVERY_HIT = True
+
+
+def bf_moonbeam_asks(texts, stats: dict, every_hit: bool | None = None) -> float:
+    """Power Charges a second the Bloodforged Moonbeam line asks: the main's landing hits (the headline, B32's cautious
+    reading), or min(hits, one a 2 s cooldown) (the row); 0 without the line or under 0.5; for conditions' Power
+    consumers."""
     from builder.search import models
     if not rules10.on() or not any(BF_MOONBEAM_LINE.match(str(t).strip()) for t in texts or ()):
         return 0.0
-    return min(models.hits_per_second(models.at_main_share(stats, raise_hits=True)), 1 / BF_MOONBEAM_COOLDOWN)
+    hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
+    every = BF_MOONBEAM_EVERY_HIT if every_hit is None else every_hit
+    return hits if every else min(hits, 1 / BF_MOONBEAM_COOLDOWN)
+
+
+def bf_moonbeams(spent: float, hits: float, every_hit: bool | None = None) -> float:
+    """Moonbeams a second from `spent` Power Charges a second reaching the suffix: every Hit spending one (the headline),
+    a beam on the first spend after each 2 s cooldown; the row: each spend a beam, at most one a cooldown."""
+    spent, hits = max(number(spent), 0.0), max(number(hits), 0.0)
+    if spent <= 0 or hits <= 0:
+        return 0.0
+    every = BF_MOONBEAM_EVERY_HIT if every_hit is None else every_hit
+    if every:
+        return impaling_blade_rate(1 / BF_MOONBEAM_COOLDOWN, spent)
+    return min(spent, 1 / BF_MOONBEAM_COOLDOWN, hits)
 
 
 def bf_spots(build) -> list[tuple[dict, int, str]]:
@@ -5361,12 +5385,22 @@ def bloodforged_triggers(build, main, stats: dict, primers=None) -> tuple[float,
                      + "; the sooner burst from stored Poison not sized")
             play = "Poison the boss: each Poison attaches a Pustule when none is on it (without Poison: no Pustule)"
         elif sid == BF_MOONBEAM_ID:
-            beams, beam_how = conditions.charges_reaching(build, "Power", BF_MOONBEAM_CONSUMER)
-            beams = min(beams, 1 / BF_MOONBEAM_COOLDOWN, hits)
+            spent, beam_how = conditions.charges_reaching(build, "Power", BF_MOONBEAM_CONSUMER)
+            beams = bf_moonbeams(spent, hits)
             dps = beams * hit
-            basis = (f"{beams:.3f} beams/s: each Hit spends a Power Charge if one is held ({beam_how}), at most one a "
-                     f"{BF_MOONBEAM_COOLDOWN:g} s cooldown and one a Hit ({hits:.2f}/s) x {hit:,.1f} a beam (PoB's); one "
-                     "beam on a lone boss (the other 8 go to other targets); Cooldown Recovery not read (the lower side)")
+            other_way = "only when Moonbeams fires" if BF_MOONBEAM_EVERY_HIT else "on every Hit, even on cooldown"
+            head_asks, row_asks = ((hits, min(hits, 1 / BF_MOONBEAM_COOLDOWN)) if BF_MOONBEAM_EVERY_HIT
+                                   else (min(hits, 1 / BF_MOONBEAM_COOLDOWN), hits))
+            basis = (f"{beams:.3f} beams/s: "
+                     + ("each Hit spends a Power Charge if one is held, even while Moonbeams is on cooldown (RESEARCH120 "
+                        "B32, UNSETTLED, the cautious reading for the build's other Power Charge users)"
+                        if BF_MOONBEAM_EVERY_HIT else "a Power Charge spent only when Moonbeams fires")
+                     + f" ({spent:.3f} spent/s: {beam_how}); a beam on the first spend after each {BF_MOONBEAM_COOLDOWN:g} "
+                     f"s cooldown, at most one a Hit ({hits:.2f}/s) x {hit:,.1f} a beam (PoB's); one beam on a lone "
+                     "boss (the other 8 go to other targets); Cooldown Recovery not read (the lower side). Row (not "
+                     f"counted): the charge spent {other_way}: it asks {row_asks:.3f}/s instead of {head_asks:.3f}/s, "
+                     "leaving the build's other Power Charge users "
+                     + ("more" if BF_MOONBEAM_EVERY_HIT else "less"))
             play = "Gain Power Charges: each Hit spends one for a Moonbeam (at most one every 2 s; without Power Charges: none)"
         elif sid == BF_CHUNKS_ID:
             boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
