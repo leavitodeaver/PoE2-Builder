@@ -12702,7 +12702,14 @@ class Assumptions:
             # (MECHR4 row b: the main's Sand Disks a second, for Eroding Sands in conditions, a round behind; MECHR7:
             # disk HITS on the boss a second, each moving disk at its path's hits, mechr1.disk_path_model)
             mr7dp_lines = r10_models10.build_lines(build)
-            mr7dp_path = mechr1.disk_path_model(main.name, mr7dp_lines, self.spread_boss_radius())
+            mr7dp_dur = 1.0  # (MECHR30: a stationary storm's Skill Effect Duration, PoB's DurationMod for the main)
+            if main.name in mechr1.STATIONARY_STORM:
+                try:
+                    mr7dp_dur = number((build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0]
+                                       .get("durationMod")) or 1.0
+                except Exception:
+                    mr7dp_dur = 1.0
+            mr7dp_path = mechr1.disk_path_model(main.name, mr7dp_lines, self.spread_boss_radius(), mr7dp_dur)
             mr7dp_vd = list(mechr1.variant_disks(main.name, mr1sv_u, mr1sv_shares, by_time=bool(mr1sv_window)))
             mr7dp_n = next(iter(mr7dp_path[0].values()), 1)
             if mr7dp_vd[0] > 0 and mr7dp_n != 1:

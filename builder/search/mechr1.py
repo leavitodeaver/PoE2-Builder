@@ -1101,6 +1101,21 @@ DISK_TRAVEL_BASE_M, DISK_TRAVEL_LIFE_S, DISK_AREA_GROWTH, DISK_TICK_S = 2.6, 1.4
 DISK_PATH = {"Sword Slash": {"Sand Disk": (1.4, 1.4, 0.0)}, "Perforate": {"Sand Disks": (0.4, 0.5, 1.0)},
              "Sand Scour": {"Sand Disks": (1.4, 0.7, 1.0)}, "Gladiator's Prowess": {"Sand Disks": (1.4, 0.7, 1.0)},
              "Cyclone": {"Sand-Enhanced": (1.2, 0.9, 0.0)}, "Arctic Cyclone": {"Sand-Enhanced": (1.2, 0.9, 0.0)}}
+# (MECHR30, the RESEARCH125 B4 answer, 17 Dec, MEDIUM-LOW, video queued: RE-CHECK) Worldcutter's sandstorm ("a damaging
+# wall of wind", WorldcutterPlayer set 3: 1.2 s, world_cutter_sand_hit_frequency_ms 150) has no movement or projectile
+# stat, so it STAYS where it forms: the headline lands every hit, ticks at 0, 0.15 ... s before its end (8 at 1.2 s);
+# its duration reads skill_effect_duration, which the build's Skill Effect Duration lengthens (HIGH, the standard stat:
+# PoB's DurationMod for the main skill), so more hits. The row: one hit a storm (the moving reading, MECHR28's headline).
+# An UNDERCOUNT before for a Worldcutter whose Sand use forms the storm at the boss (melee).
+STATIONARY_STORM = {"Worldcutter": {"Sand-Enhanced": 1.2}}
+
+
+def stationary_hits(life: float, duration_mod: float = 1.0) -> int:
+    """Hits a stationary storm of base `life` s lands on a target inside it, at 0, 0.15 ... s before it ends."""
+    span = max(float(life), 0.0) * max(float(duration_mod or 1.0), 0.0)
+    return max(1, math.ceil(span / DISK_TICK_S - 1e-9))
+
+
 DISK_TRAVEL_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Sand Disk Travel Distance$", re.I)
 
 
@@ -1149,8 +1164,16 @@ def path_disk_hits(got: tuple, main: str | None, lines: list[str], boss_r: float
             *got[3:])
 
 
-def disk_path_model(main: str | None, lines: list[str], boss_r: float) -> tuple[dict[str, int], str]:
-    """({set: hits a disk on the boss}, how) for the main skill's moving disks; {} for a main with none."""
+def disk_path_model(main: str | None, lines: list[str], boss_r: float, duration_mod: float = 1.0
+                    ) -> tuple[dict[str, int], str]:
+    """({set: hits a disk on the boss}, how) for the main skill's moving disks; {} for a main with none. (MECHR30) A
+    stationary storm (STATIONARY_STORM): every hit over its life x `duration_mod` (PoB's DurationMod)."""
+    storm = STATIONARY_STORM.get(main or "") or {}
+    if storm:
+        hits = {a: stationary_hits(life, duration_mod) for a, life in storm.items()}
+        return hits, (f"{', '.join(f'{a} {n} hit(s)' for a, n in hits.items())} a sandstorm: it stays where it forms "
+                      f"(RESEARCH125 B4: no movement stat, MEDIUM-LOW, RE-CHECK), a hit every {DISK_TICK_S:g} s over "
+                      f"its {next(iter(storm.values())):g} s x{float(duration_mod or 1.0):.3g} Skill Effect Duration")
     path = DISK_PATH.get(main or "") or {}
     if not path:
         return {}, ""
@@ -1266,7 +1289,9 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
         weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
-        extra_n = {a: DISK_MAX_HITS.get(main or "", {}).get(a, 1) - 1 for a in adds}  # (A67-371; MECHR7: every disk)
+        extra_n = {a: max(DISK_MAX_HITS.get(main or "", {}).get(a, 1),
+                          path_hits.get(a, 1) if a in STATIONARY_STORM.get(main or "", {}) else 1) - 1
+                   for a in adds}  # (A67-371; MECHR7: every disk; MECHR30: a storm lengthened past DISK_MAX_HITS)
         hit_max += weight * (h + sum(n * k[a] * rows[a][0] for a, n in extra_n.items()))
         ail_max += weight * (a_ + sum(n * k[a] * rows[a][1] for a, n in extra_n.items()))
         hit_one, ail_one = hit_one + weight * h, ail_one + weight * a_
