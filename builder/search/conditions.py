@@ -228,6 +228,23 @@ WITHER_DEFAULT_DURATION = 2.0
 WITHER_WASTING = re.compile(r"^(\d+)% chance to inflict Withered with Hits against targets affected by Abyssal Wasting$",
                             re.I)
 WITHER_MINIONS = re.compile(r"^Minions have (\d+)% chance to inflict Withered on Hit$", re.I)
+# (MECHR19; MECHR18's unread_stats row 611, 1.0 stat withered_on_hit_%_chance_with_ambushing_dagger_skills) Blighted Blade
+# (the one 1.0 holder found: notable "Blighted Blade", checked: unread_stats.tsv's every-table scan of the stat, game
+# 27434897; poe2db not consulted, UNVERIFIED) "50% chance to Wither on Hit for 4 seconds with Ambushing Dagger Skills".
+# Nothing read it (checked: its 1.0 text, "Wither on Hit", "Ambushing Dagger" and the stat id on mech-r1, gem-10, parse-3,
+# items-17, roles-1, fixup-2's builder / engine / ledger; real PoB POE2T31417: not parsed). Counted as the chance lines
+# above, at the main skill's hits x the share of them that Ambush (build.ambush_share, preview.stealth.ambush_model: the
+# build's own Stealth sources; none: 0, no flat rate), for its stated duration, when the main skill is a Dagger Skill: one
+# whose weaponTypes are Dagger only (no Dagger skill type exists: checked ActiveSkillType and KeywordPopups 27434897,
+# KeywordPopups defines the weapon only; reading a multi-weapon skill used with a Dagger as one too is a row, UNVERIFIED).
+WITHER_AMBUSH_DAGGER = re.compile(r"^(\d+)% chance to Wither on Hit for (\d+(?:\.\d+)?) seconds with Ambushing Dagger "
+                                  r"Skills$", re.I)
+AMBUSH_SHARE_KEY, MAIN_DAGGER_KEY = "_ambush_share", "_main_dagger"
+
+
+def dagger_skill(gem: dict | None) -> bool:
+    """(MECHR19) a "Dagger Skill": its weaponTypes are Dagger only (WITHER_AMBUSH_DAGGER's note)."""
+    return set((gem or {}).get("weaponTypes") or []) == {"Dagger"}
 # Withering Hex (MECH75; the notable chaos40, stat non_cursed_enemies_you_curse_gain_x_withered_stacks 5, stat_descriptions:
 # "Non-Cursed enemies you Curse have {0} Withered stacks inflicted on them"; no duration in the text, so each stack lasts
 # WITHER_DEFAULT_DURATION, 2 s, LOW, as the minions' line). It fires only when a curse lands on a boss that carries none of
@@ -393,6 +410,16 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
                            + (f"; the main skill's one minion alone {minion_rate:.2f}" if minion_rate > 0 and every > 0
                               else "") + f"; {WITHER_DEFAULT_DURATION:g} s each, no duration in the game data: the "
                            "shortest stated one, LOW)")
+        elif m := WITHER_AMBUSH_DAGGER.match(text.strip()):  # (MECHR19: Blighted Blade)
+            share = min(max(number(stats.get(AMBUSH_SHARE_KEY)), 0.0), 1.0)
+            if not stats.get(MAIN_DAGGER_KEY):
+                idle.append(f"{text} (the main skill isn't a Dagger Skill)")
+                continue
+            if share <= 0 or rate <= 0:
+                idle.append(f"{text} (no Ambush from the build's Stealth sources: 0, no flat rate)")
+                continue
+            stacks += float(m.group(1)) / 100 * rate * share * lasting(float(m.group(2)))
+            sources.append(f"{text} (its Ambushes: {share:.0%} of the main skill's hits)")
         elif m := WITHER_HEX.match(text):  # (MECH75)
             each, why = withering_hex_rate(stats.get("_curse_uses") or [])
             if each <= 0:
@@ -9481,6 +9508,9 @@ def wither_source_flags(texts: list[str], main_types: set[str], gem_names: set[s
     if any((WITHER_CHANCE.search(t) and (spell or not WITHER_SPELLS.search(t))) or WITHER_HEX.match(t.strip())
            for t in texts):
         return [models.raw_mod("Condition:CanWither", "FLAG", 1)]
+    # (MECHR19: Blighted Blade, PoB doesn't parse it (POE2T31417); Ambushing is an Attack's, so an Attack main only)
+    if "Attack" in main_types and any(WITHER_AMBUSH_DAGGER.match(t.strip()) for t in texts):
+        return [models.raw_mod("Condition:CanWither", "FLAG", 1)]
     return []
 
 
@@ -9500,7 +9530,7 @@ def minion_wither_magnitude(texts: list[str], main: str, gem_names: set[str]) ->
     if not any(WITHER_MINIONS.match(t.strip()) for t in texts):
         return [], ""
     own = ([t for t in texts if WITHER_CHANCE.search(t) or WITHER_HEX.match(t.strip()) or WITHER_WASTING.match(t.strip())
-            or re.search(r"withered .*when they enter your presence", t, re.I)]
+            or WITHER_AMBUSH_DAGGER.match(t.strip()) or re.search(r"withered .*when they enter your presence", t, re.I)]
            + [n for n in ({main} | gem_names) if n in WITHER_ON_HIT_SKILLS or n in (WITHERING_PRESENCE, "Withering Touch", models.ARCHON_OF_CHAYULA)])
     total = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                 for t in texts if (m := WITHER_MAGNITUDE.match(t.strip())))
@@ -19022,6 +19052,9 @@ class Conditions:
             stats["_presence_seconds"] = self.presence_seconds(texts, stats)  # (MECH59: Attrition, the ramps)
         if models.ARCHON_OF_CHAYULA in names:  # (MECH101: its Withered on Hit, CHAYULA_WITHER_STAT's note)
             stats["_chayula_wither"] = self._chayula_wither(lines, stats)
+        if any(WITHER_AMBUSH_DAGGER.match(t.strip()) for t in texts):  # (MECHR19: Blighted Blade's Ambush share)
+            stats[AMBUSH_SHARE_KEY] = number((getattr(self.build, "ambush_share", None) or (0.0,))[0])
+            stats[MAIN_DAGGER_KEY] = dagger_skill((getattr(self.build.ctx, "gems", None) or {}).get(self.main_skill))
         side_wither = sorted(n for n in names if n in WITHER_ON_HIT_SKILLS and n != self.main_skill)
         if (self.main_skill in WITHER_ON_HIT_SKILLS or "Withering Touch" in names or WITHERING_PRESENCE in names
                 or side_wither):
