@@ -136,3 +136,16 @@ def test_the_watcher_in_the_dark_is_offered_under_1_0(monkeypatch):
     except (FileNotFoundError, ValueError) as error:
         pytest.skip(f"no 1.0 search context: {error}")
     assert ("unique", "The Watcher in the Dark", None) in ctx.granted_by.get("Lightless Stalker", [])
+
+
+def test_pob_wears_the_watcher_and_grants_lightless_stalker(engine, monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    from builder.data import tool_uniques_for_rules
+
+    row = next(u for u in tool_uniques_for_rules() if u["name"] == "The Watcher in the Dark")
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", fields=[], raw="Rarity: UNIQUE\n" + row["raw"])
+    names = {s.get("name") for s in engine.call("activeSkills")["skills"]}
+    print("PROBE watcher", sorted(n for n in names if n))
+    assert "Lightless Stalker" in names
