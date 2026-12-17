@@ -254,6 +254,19 @@ def passive_ascendancy(ctx: Context, name: str) -> str | None:
     return next((n.get("ascendancy") for n in ctx.data.tree["nodes"] if n.get("name") == name), None)
 
 
+def passive_names(ctx: Context) -> frozenset[str]:
+    """(FIXUP8) Every node name of the tree the search plans on (cached on the context's data)."""
+    data = ctx.data
+    names = getattr(data, "_fixup8_passive_names", None)
+    if names is None:
+        names = frozenset(n.get("name") for n in data.tree["nodes"] if n.get("name"))
+        try:
+            data._fixup8_passive_names = names
+        except AttributeError:  # (a frozen / slotted stand-in: no cache)
+            pass
+    return names
+
+
 GIANTS_BLOOD_SWITCH = "POE2_SEARCH_GIANTS_BLOOD"
 
 
@@ -295,6 +308,10 @@ def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon
         if offhand in forbidden or choice not in _OFFHAND_CHOICES.get(offhand, (Offhand.ANY, Offhand.WEAPON)):
             continue
         routes = [passive]
+        # (FIXUP8) a passive the searched tree lacks can't be allocated: no setup needs it (Arcane Archery, a 1.0
+        # keystone, under the 1.0 rules on PoB's 0_5 tree; the older rows' passives are in both trees, checked)
+        if passive not in passive_names(ctx) and passive not in ctx.compiled.filters.forbidden_passives:
+            continue
         if passive in ctx.compiled.filters.forbidden_passives:
             # (SEARCHD3 / SEARCHD4, A42-7) a banned passive: each unique carrying its effect holds the pair instead, one
             # skeleton per unique (The Bringer of Rain's Helmet and Treefingers' Gloves), the search's score choosing

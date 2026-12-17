@@ -202,3 +202,11 @@ rules_1_0:
          sources: ["PoB ItemsTab.lua:2355 (any one-handed weapon but a Spear)", "poe2wiki Giant's Blood (search snippet)", "UNVERIFIED: cross-family"]}
       - {main_hand: Two Hand Sword, off_hand: Dagger, passive: Giant's Blood, named_only: true, confidence: low,
          sources: ["PoB ItemsTab.lua:2355 (any one-handed weapon but a Spear)", "poe2wiki Giant's Blood (search snippet)", "UNVERIFIED: cross-family"]}
+      # (FIXUP8; MECHR18's find via the manager 17 Dec 05:51, an UNDERCOUNT: no setup offered it, so the keystone was never
+      # usable) Arcane Archery, the 1.0 keystone east of the Ranger / Huntress start (tree node 55208): "You can equip a Wand
+      # while wielding a Bow" / "50% less bonuses gained from Equipped Wand" (1.0 KeywordPopups ArcaneArchery and the tree
+      # node's text; the 1.0.0 patch note, line 833, says "50% reduced"). Open to every search (not named_only), as
+      # Instruments of Power's row: one more setup per Bow skill, the search's score choosing it over the Quiver. The x0.5 and
+      # PoB's slot rule are the bridge's (bridge.installArcaneArchery / arcaneArcheryWand: PoB parses neither line).
+      - {main_hand: Bow, off_hand: Wand, passive: Arcane Archery, confidence: high,
+         sources: ["1.0 KeywordPopups ArcaneArchery", "1.0 tree node 55208 (data/pob-tree-1_0/tree.json)", "1.0.0 patch note line 833", "stat can_equip_wand_with_bow (passive_skill_stat_descriptions: 'You can equip a Wand while wielding a Bow')"]}
