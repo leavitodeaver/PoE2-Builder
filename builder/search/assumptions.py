@@ -14788,10 +14788,12 @@ class Assumptions:
             bc_gem = (build.ctx.gems.get(main.name) or {}) if main is not None else {}
             bc_dagger = ("Dagger" in set(bc_gem.get("weaponTypes") or [])
                          and "Projectile" in set(bc_gem.get("skillTypes") or []))
-            bc_seen = build.call("stats", fields=["BleedChancePerHit"]) if bc_dagger else {}  # (as hit_remnant reads it)
+            bc_seen = (build.call("stats", fields=["BleedChancePerHit", "ChainMax"])  # (as hit_remnant reads it)
+                       if bc_dagger else {})
             bc_extra, bc_notes = models.bleed_chain_extra(
                 [e["text"] for e in source_lines], models.number(bc_seen.get("BleedChancePerHit")) / 100, bc_dagger,
-                float(bc_obj.PACK_SIZE), forbidden)  # (the clear estimate's own pack: a clear read, boss DPS untouched)
+                float(bc_obj.PACK_SIZE), forbidden,  # (the clear estimate's own pack: a clear read, boss DPS untouched)
+                chains=models.number(bc_seen.get("ChainMax")))  # (A67-424: its own chains' runs)
             build.bleed_chains = bc_extra
             notes = notes + bc_notes
         if any(models.BOAR_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE17: Spirit of the Boar's boars)

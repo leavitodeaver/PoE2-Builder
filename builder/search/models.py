@@ -64719,9 +64719,11 @@ BLEED_CHAIN_ENTRY = "parse17-dagger-chain-from-bleeding"
 
 
 def bleed_chain_extra(texts: list[str], bleed_chance: float, dagger_projectile: bool, pack: float | None,
-                      forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+                      forbidden: set[str] = frozenset(), chains: float = 0.0) -> tuple[float, list[dict]]:
     """(DAGGER_BLEED_CHAIN's note) (extra chains on mapping, notes) from the main's Bleed chance per Hit (0-1), whether
-    the main is a Dagger skill firing Projectiles, and the pack's size (None: a boss fight)."""
+    the main is a Dagger skill firing Projectiles, the pack's size (None: a boss fight) and its own chains (ChainMax c).
+    (A67-424, AUDIT104) A Bleeding target's chain is free, so each of the c + 1 runs of Hits goes on p / (1 - p) more on
+    average: (c + 1) p / (1 - p), with c + the extra held to the pack less the first."""
     if not any(DAGGER_BLEED_CHAIN.match(str(t).strip()) for t in texts or []) or BLEED_CHAIN_ENTRY in forbidden:
         return 0.0, []
     label = "Dagger Projectiles chaining from Bleeding targets (mapping)*"
@@ -64732,12 +64734,14 @@ def bleed_chain_extra(texts: list[str], bleed_chance: float, dagger_projectile: 
         return 0.0, [{"label": label, "value": "0 chains", "confidence": "MEDIUM", "entry": BLEED_CHAIN_ENTRY,
                       "basis": "a boss fight: no other target to chain to", "play": ""}]
     p = min(max(bleed_chance, 0.0), 0.999)
-    extra = min(p / (1 - p), pack - 1)
+    c = max(chains, 0.0)
+    extra = max(min((c + 1) * p / (1 - p), pack - 1 - c), 0.0)
     return extra, [{"label": label, "value": f"+{extra:.2f} chains", "confidence": "LOW-MEDIUM",
                     "entry": BLEED_CHAIN_ENTRY,
-                    "basis": (f"PoB scores none of it. Each Hit Bleeds at {p:.0%}, so a projectile goes on chaining "
-                              f"{p:.2f} / (1 - {p:.2f}) = {p / (1 - p):.2f} more times on average, at most the pack less "
-                              f"the first ({pack - 1:.1f}): +{extra:.2f} to the clear's chains. The Bleed from the "
+                    "basis": (f"PoB scores none of it. Each Hit Bleeds at {p:.0%}, so each of the projectile's {c + 1:g} "
+                              f"runs of Hits ({c:g} chains of its own + 1) goes on chaining {p:.2f} / (1 - {p:.2f}) = "
+                              f"{p / (1 - p):.2f} more times on average, its chains in all at most the pack less the "
+                              f"first ({pack - 1:.1f}): +{extra:.2f} to the clear's chains. The Bleed from the "
                               "chaining Hit itself taken as counting at once (UNVERIFIED); targets already Bleeding from "
                               "earlier uses not read (the lower side). A boss fight: 0"),
                     "play": "Raise your Bleed chance: each Bleeding target your Dagger projectile hits chains it on"}]

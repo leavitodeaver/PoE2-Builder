@@ -238,3 +238,10 @@ def test_an_attacks_chains_are_read_from_the_top_level_chain_count():
     attack = {"Speed": 1.0, "MainHand.Speed": 1.0, "ProjectileCount": 1, "ChainMax": 2, "MainHand.ChainMax": None}
     assert objective.clear_estimate(attack, 1000.0)["targets"] > objective.clear_estimate(
         {**attack, "ChainMax": 0}, 1000.0)["targets"]
+
+
+def test_bleed_chains_extend_each_run_of_the_skills_own_chains():
+    """(A67-424, AUDIT104) c chains of its own: c + 1 runs, each p / (1 - p) more; c + the extra held to the pack less 1."""
+    assert models.bleed_chain_extra([CHAIN], 0.5, True, 8.0, chains=2.0)[0] == pytest.approx(3.0)
+    assert models.bleed_chain_extra([CHAIN], 0.9, True, 8.0, chains=2.0)[0] == pytest.approx(5.0)  # (8 - 1 - 2)
+    assert models.bleed_chain_extra([CHAIN], 0.5, True, 8.0, chains=9.0)[0] == 0.0
