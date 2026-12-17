@@ -85,3 +85,27 @@ def test_ignite_chance_scaled_by_the_blind_share():
 
 def test_solerai_line_matches():
     assert parse13_lines.SOLERAI_BLIND.match("Targets Blinded by you cannot inflict Damaging Ailments")
+
+
+WATCHER = ("Minions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 "
+           "metres")
+
+
+def test_watcher_line_reads_range_mid_and_number():
+    assert parse13_lines.watcher_line([WATCHER]) == (10.0, 2.0)
+    assert parse13_lines.watcher_line([WATCHER.replace("(8-12)", "12")]) == (12.0, 2.0)
+    assert parse13_lines.watcher_line(["Minions deal 80% increased Damage"]) is None
+
+
+def test_watcher_explosion_melee_in_reach_ranged_out():
+    places = [{"name": "Skeletal Brute", "count": 2, "life": 3000.0, "melee": True, "range": 1.6},
+              {"name": "Skeletal Sniper", "count": 2, "life": 1500.0, "melee": False, "range": 6.0}]
+    dps, notes = parse13_lines.watcher_explosion((10.0, 2.0), 0.4, "test deaths", 4.0, places, 0.0, 0.0)
+    # the Brutes: 0.4 x 2/4 deaths/s x 300 each; the Snipers stand 6 m off: x0
+    assert dps == pytest.approx(0.2 * 300.0)
+    assert "beyond" in notes[0]["basis"]
+    # the boss's Armour: 300 x (1 - A / (A + 3000))
+    armoured, _ = parse13_lines.watcher_explosion((10.0, 2.0), 0.4, "", 4.0, places[:1], 3000.0, 0.0)
+    assert armoured == pytest.approx(0.2 * 300.0 * 0.5)
+    none, notes0 = parse13_lines.watcher_explosion((10.0, 2.0), 0.0, "nothing kills them", 4.0, places, 0.0, 0.0)
+    assert none == 0 and "no minion of yours dies" in notes0[0]["basis"]

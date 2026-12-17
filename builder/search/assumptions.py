@@ -41,6 +41,7 @@ from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' ma
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import parse11_lines as p11_lines  # (PARSE11: the unread 1.0 unique downsides)
 from builder.search import parse12_lines as p12_lines  # (PARSE12: Stone of Lazhwar's Block / Mana pair)
+from builder.search import parse13_lines as p13_lines  # (PARSE13)
 from builder.search import parse6_lines as p6_lines  # (PARSE6: Redblade Ferocity, Death's Chords, The Honoured Dead)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, skill_types_of
@@ -3031,6 +3032,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     # Companion / Spectre name) each with their own Life, defences, melee / ranged stance and regeneration (before, the
     # first copy's for all: a56658fa's seven Crag Leapers at 8,552 Life and RANGED for 7,331-46,400, six MELEE)
     build.bone_explosions = []  # (R10 MODEL20: each shielded copy's explosions, models.bone_offering_explosion_model)
+    build.minion_places = []  # (PARSE13: each copy's count, Life and stance, parse13_lines.watcher_explosion)
     copies = list(dict.fromkeys((s.name, s.group) for s in found if s.summon and s.summon.get("persistent")
                                 and not models.number(s.summon.get("duration"))
                                 and s.name != models.RAISE_ZOMBIE and s.name not in models.MINION_OWN_COUNT))
@@ -3074,6 +3076,11 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         row = copy_row(rows, copy)
         place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
         heal, heal_how = heals.get(copy, (0.0, ""))
+        build.minion_places.append({  # (PARSE13: parse13_lines.watcher_explosion)
+            "name": models.copy_label(copy), "life": models.number(row.get("minionLife")),
+            "count": next((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == copy and s.summon),
+                          1.0) or 1.0,
+            "melee": row.get("minionMelee"), "range": models.number(row.get("minionRange")) / 10})
         font, font_how, font_all = fonts.get(copy, (0.0, "", 0.0))  # (MECHB111: Font of Blood's Leech, with the heals)
         args = (row.get("minionDefence") or {}, lives[copy], regens[copy] + heal + font, place, skill, name, slow)
         routed = routed_at.get(copy)
@@ -10605,6 +10612,17 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + annihilation_mods, hand_notes + annihilation_notes
         build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates,
                                                     line_texts)  # (MECHB114: Umbral Well's Skeletal gems, R95-2)
+        if (watcher := p13_lines.watcher_line(line_texts)) is not None:  # (PARSE13: The Watcher in the Dark)
+            w_deaths, w_how = models.minion_deaths(found, main, stats)
+            w_reviving = sum(number(s.summon.get("limit")) for s in found if s.summon and s.summon.get("persistent")
+                             and not number(s.summon.get("duration")))
+            w_boss = bosses.of(stats).name
+            w_dps, w_notes = p13_lines.watcher_explosion(
+                watcher, w_deaths, w_how, w_reviving, getattr(build, "minion_places", None) or [],
+                number(bosses.defence_vars(w_boss)["enemyArmour"]),
+                number(build.call("getConfig")["input"].get("enemyPhysicalReduction")))
+            hand_mods = hand_mods + ([models.added_input(p13_lines.WATCHER_INPUT, w_dps)] if w_dps > 0 else [])
+            hand_notes = hand_notes + w_notes
         # (MECHD27) the deaths beyond the Killed ones (expired / replaced temporary minions, Offerings' skeletons,
         # Witchtoads): KeywordPopups MinionDeath counts them as died, so conditions' "when a Minion Dies" lines read them
         died_killed = models.minion_deaths(found, main, stats)[0]

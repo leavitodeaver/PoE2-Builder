@@ -309,3 +309,20 @@
   sources: ["tests/test_parse13_lines.py", "scratch/parse13/probe_solerai.py", "scratch/parse13/p31147.log"]
   test_in_game: "With the boss Blinded by you, do its hits still Ignite / Bleed you?"
   status: proposed
+- id: parse13-model-watcher-minion-explosion
+  title: 'The Watcher in the Dark: "Minions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres" (parse13_lines.watcher_explosion)'
+  kind: pob_gap
+  model: watcher_explosion
+  match: '^Minions explode on death, dealing (?:\d+(?:\.\d+)?|\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\))% of their maximum life as Physical Damage to enemies within \d+(?:\.\d+)? metres$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueMinionsExplodeAsPercentPhysicalOnDeath1 (overlay ModItemExclusive 5321). The Reviving minions' deaths
+    (models.minion_deaths, the build's own sources; 0 without) shared over the copies by count, each N% of that minion's
+    Life (PoB minionLife) as one Physical hit through the boss's Armour and Physical reduction (as Bone Offering's
+    explosion), x0 for a minion standing beyond the 2 m; unscaled by minion modifiers (the lower reading); added DPS
+    (MinionDeathExplosion). Real PoB POE2T31148 (Skeletal Brute, Bunkerbuster pressed: 0.103 deaths/s): +10.7 DPS (374
+    Physical a death, 104 after the Arbiter's 9,675 Armour); without the line: none.
+  sources: ["scratch/parse13/probe_watcher.py", "scratch/parse13/p31148.log", "tests/test_parse13_lines.py"]
+  test_in_game: "With The Watcher in the Dark, does a minion dying next to the boss deal ~10% of its Life as Physical damage to it, and do your minion damage modifiers scale it?"
+  status: proposed

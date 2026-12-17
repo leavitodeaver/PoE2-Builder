@@ -45,3 +45,67 @@ def cut_revive(revive: float, casts: float, cut: float) -> tuple[float, str]:
 
 # Solerai's "Targets Blinded by you cannot inflict Damaging Ailments" (boss_hits.BLIND_KEPT's note)
 SOLERAI_BLIND = re.compile(r"^Targets Blinded by you cannot inflict Damaging Ailments$", re.I)
+
+
+# The Watcher in the Dark (Rotwood Oar, 1.0; offered from builder/preview/uniques.json: PoB 1.0's Uniques don't hold it):
+# "Minions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres" (mod
+# UniqueMinionsExplodeAsPercentPhysicalOnDeath1, overlay ModItemExclusive 5321: one carrier there; poe2db not checked,
+# UNVERIFIED second source). PoB 1.0 doesn't read it and nothing of ours did (checked: git grep of HEAD + the 8 open tips
+# for "explode on death"; the preview card names it not modelled). Read as Bone Offering's explosion is
+# (models.bone_offering_explosion_model): each of your Reviving minions' deaths a second (models.minion_deaths: the build's
+# own sources, 0 without one) shared over the minion copies by count (LOW: the boss kills melee ones more), each death
+# dealing N% of that minion's maximum Life (PoB's minionLife) as one Physical hit, through the boss's Armour
+# (A / (A + 10 x hit)) and Physical reduction, unscaled by your minion modifiers (the lower reading, as Explosive Demise's
+# Life part); only a minion standing within the 2 m (a melee one at the boss; a ranged one by its attack range: x0 past
+# 2 m, the boss's own radius not added, the lower reading). Not counted: temporary minions expiring, minions outside
+# minion_boss_kill_rates' copies (Raise Zombie, own-count minions): each an UNDERCOUNT, said.
+WATCHER = re.compile(r"^Minions explode on death, dealing (?:(\d+(?:\.\d+)?)|\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\))% of their "
+                     r"maximum life as Physical Damage to enemies within (\d+(?:\.\d+)?) metres$", re.I)
+WATCHER_INPUT = "MinionDeathExplosion"
+
+
+def watcher_line(texts: list[str]) -> tuple[float, float] | None:
+    """(% of maximum Life, radius m) summed over the build's Watcher lines (a range read at its middle), or None."""
+    pct, radius = 0.0, 0.0
+    for t in texts:
+        if m := WATCHER.match(str(t).strip()):
+            pct += float(m.group(1)) if m.group(1) else (float(m.group(2)) + float(m.group(3))) / 2
+            radius = max(radius, float(m.group(4)))
+    return (pct, radius) if pct > 0 else None
+
+
+def watcher_explosion(line: tuple[float, float], deaths: float, deaths_how: str, reviving: float, places: list[dict],
+                      armour: float, phys_reduction: float) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for the minions' death explosions (see above). `deaths`: Reviving minions Killed a second over
+    `reviving` minions; `places`: {"name", "count", "life", "melee", "range" (m)} a copy (minion_boss_kill_rates')."""
+    pct, radius = line
+    resist = 1 - min(max(phys_reduction, 0.0), 100.0) / 100
+    total, parts = 0.0, []
+    for row in places:
+        count, life = max(float(row.get("count") or 0.0), 0.0), max(float(row.get("life") or 0.0), 0.0)
+        if count <= 0 or life <= 0 or reviving <= 0:
+            continue
+        rate = deaths * count / reviving
+        hit = pct / 100 * life
+        cut = armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 0.0
+        taken = hit * (1 - cut) * resist
+        reach = 1.0 if row.get("melee") or float(row.get("range") or 0.0) <= radius else 0.0
+        dps = rate * taken * reach
+        total += dps
+        parts.append(f"{row.get('name')}: {rate:.3f} deaths/s x {pct:g}% of {life:,.0f} Life = {hit:,.0f} Physical "
+                     f"({taken:,.0f} after the boss's Armour {armour:,.0f}"
+                     + (f" and {phys_reduction:g}% Physical reduction" if phys_reduction else "") + ")"
+                     + ("" if reach else f", x0: it stands {float(row.get('range') or 0.0):.1f} m off, beyond the "
+                        f"{radius:g} m") + f" = {dps:,.1f}")
+    if deaths <= 0:
+        basis = f"no minion of yours dies: 0 ({deaths_how})"
+    elif not parts:
+        basis = "no placed Reviving minion with a Life read: 0 (an UNDERCOUNT if one dies)"
+    else:
+        basis = ("each Reviving minion's death explodes (the deaths shared over your minions by count, LOW): "
+                 + "; ".join(parts) + f". Deaths: {deaths_how}. Unscaled by your minion modifiers (the lower reading); "
+                 "temporary minions expiring not counted (an UNDERCOUNT)")
+    return total, [{"label": "Minions explode on death (The Watcher in the Dark; added to the boss DPS)*",
+                    "value": f"+{total:,.1f} DPS", "confidence": "MEDIUM-LOW", "basis": basis,
+                    "play": ("Your minions' deaths feed the explosion: the build's own death sources "
+                             f"(without them: none) at +{total:,.1f} DPS" if total > 0 else "")}]
