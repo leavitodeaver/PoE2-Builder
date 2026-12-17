@@ -172,3 +172,72 @@ def test_a_held_coin_node_gets_its_coins_after_the_round():
     build = _Build({5}, {5: 4.0, 9: 0.5}, {5: 4.0, 9: 0.5})
     tree = _tree(build, [[5]], coin_gain=6.0)
     assert not tree.coins_for_held_node(None) and tree.calls == []  # (node not held)
+
+
+# (the manager 17 Dec 08:38, row 2) A coin line that moves the Mana cost cap ("30% of Damage is taken from Mana before
+# Life", chosen by POE2T31661) was scored on the cut held from the last resolve (tree.MANA_BEFORE_LIFE's note): the coin
+# round now judges such coins resolved against the best coins without one.
+
+MBL = {"id": "MBL", "kind": "Suffix", "name": "", "group": "g1", "lines": ["30% of Damage is taken from Mana before Life"]}
+RES = {"id": "RES", "kind": "Suffix", "name": "", "group": "g2", "lines": ["+12% to all Elemental Resistances"]}
+DMG = {"id": "DMG", "kind": "Prefix", "name": "", "group": "g3", "lines": ["10% increased Damage"]}
+
+
+class _CoinBuild:
+    """Held: the MbL line reads +10 on the held cut, -5 once resolved (the cut it starts); RES +3; DMG +2."""
+    def __init__(self):
+        self.coins, self.resolved, self.score = [], False, 0.0
+        self.cost_cap_paid = 1.0
+
+    def value(self):
+        lines = [line for c in self.coins for line in c["lines"]]
+        mbl = MBL["lines"][0] in lines
+        return (3.0 if RES["lines"][0] in lines else 0) + (2.0 if DMG["lines"][0] in lines else 0) + (
+            (-5.0 if self.resolved else 10.0) if mbl else 0)
+
+    def set_coins(self, chosen):
+        self.coins, self.resolved = [dict(c) for c in chosen], False
+        self.score = self.value()
+        return self.score
+
+    def resolve(self):
+        self.resolved = True
+        self.score = self.value()
+
+    def call(self, method, **_):
+        if method == "facts":
+            return {"passives": [{"name": "Prospero's Blade", "ascendancy": "Assassin"}]}
+        if method == "getConfig":
+            return {"input": {}}
+        raise AssertionError(method)
+
+
+def _coin_gear(build, resolve=True):
+    gear = SimpleNamespace(build=build, ctx=SimpleNamespace(budget=float("inf")), pools=SimpleNamespace(roll=0.5),
+                           _coin_shortlist=None)
+    gear.resolve = build.resolve if resolve else None
+    return gear
+
+
+def test_a_mana_before_life_coin_is_judged_resolved(monkeypatch):
+    from builder.search import coins
+
+    monkeypatch.setattr(coins, "pool", lambda: [MBL, RES, DMG])
+    monkeypatch.setattr(coins, "enabled", lambda names: "Prospero's Blade" in names)
+    build = _CoinBuild()
+    assert coins.coin_round(_coin_gear(build), float("inf"))
+    assert sorted(c["mod"]["id"] for c in build.coins) == ["DMG", "RES"]  # (MbL read +10 unresolved: chosen, then lost)
+    # without a resolve hook (a stand-in Gear): as before, the held-cut reading
+    build = _CoinBuild()
+    assert coins.coin_round(_coin_gear(build, resolve=False), float("inf"))
+    assert "MBL" in {c["mod"]["id"] for c in build.coins}
+
+
+def test_cost_cap_lines_follow_the_trees_words():
+    from builder.search import coins
+
+    assert coins.moves_cost_cap("30% of Damage is taken from Mana before Life")
+    assert coins.moves_cost_cap("20% reduced Mana Regeneration Rate")  # (worse: always)
+    assert not coins.moves_cost_cap("20% increased Mana Regeneration Rate", SimpleNamespace(cost_cap_paid=1.0))
+    assert coins.moves_cost_cap("20% increased Mana Regeneration Rate", SimpleNamespace(cost_cap_paid=0.5))  # (binding)
+    assert not coins.moves_cost_cap("+12% to all Elemental Resistances")

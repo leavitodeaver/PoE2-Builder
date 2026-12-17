@@ -166,10 +166,41 @@ def coin_round(gear, deadline: float) -> bool:
         gear._coin_shortlist = shortlist
     by_id = {m["id"]: m for m in pool()}
     candidates = [by_id[i] for i in shortlist if i in by_id]
-    chosen = choose(lambda lines: build.set_coins([{"mod": {"id": "?"}, "lines": lines}] if lines else []),
-                    fraction, candidates=candidates)
+    score = lambda lines: build.set_coins([{"mod": {"id": "?"}, "lines": lines}] if lines else [])
+    chosen = choose(score, fraction, candidates=candidates)
+    resolve = getattr(gear, "resolve", None)
+    if resolve is not None and any(moves_cost_cap(line, build) for c in chosen for line in c["lines"]):
+        # (ITEMS25, the manager 17 Dec 08:38: tree.MANA_BEFORE_LIFE's note) a coin line that moves the Mana cost cap
+        # ("30% of Damage is taken from Mana before Life", POE2T31661) was scored on the cut held from the last resolve:
+        # the coins are judged resolved against the best coins without such a line, the better kept
+        safe_candidates = [m for m in candidates if not any(moves_cost_cap(line, build) for line in m["lines"])]
+        safe = choose(score, fraction, candidates=safe_candidates)
+        build.set_coins(safe)
+        resolve()
+        safe_score = build.score
+        build.set_coins(chosen)
+        resolve()
+        if build.score < safe_score - 1e-9:
+            chosen = safe
     build.set_coins(chosen)
+    if resolve is not None and any(moves_cost_cap(line, build) for c in chosen for line in c["lines"]):
+        resolve()
     return [c["mod"]["id"] for c in chosen] != before
+
+
+def moves_cost_cap(line: str, build=None) -> bool:
+    """(ITEMS25) tree.Tree.mana_before_life's rule for one line: it puts damage on Mana before Life, or moves the Mana
+    economy the cost cap reads (worse always; better only while the cap binds now, build.cost_cap_paid under 1)."""
+    from builder.search import tree
+
+    if tree.MANA_BEFORE_LIFE.search(line or ""):
+        return True
+    if not tree.MANA_ECONOMY_JUDGED:
+        return False
+    if not (tree.MANA_ECONOMY.search(line or "") or tree.COST_ECONOMY.search(line or "")):
+        return False
+    cap = getattr(build, "cost_cap_paid", None)
+    return bool(tree.MANA_WORSE.search(line or "")) or (cap is not None and cap < 1.0)
 
 
 def guide_rows(build) -> list[dict]:
