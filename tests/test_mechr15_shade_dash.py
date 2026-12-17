@@ -40,3 +40,10 @@ def test_shadow_assault_note_zeroes_pob_shade_dash_entry(monkeypatch):
     note = next(n for n in notes if n["label"].startswith("Shadow Assault's Shade dashes"))
     assert note["full_dps"] == {"Shade Dash": 0.0}
     assert added > 0
+
+
+def test_backstab_never_the_calculated_skill():
+    stub = SimpleNamespace(assumptions=SimpleNamespace(active=[]))
+    group = {"mainActiveSkill": 1, "skills": [{"name": "Shadow Extraction", "statSets": ["Shadow Extraction"], "parts": []},
+                                              {"name": "Backstab", "statSets": ["Backstab"], "parts": []}]}
+    assert Gems.never_sets(stub, group) == {(2, "Backstab")}
