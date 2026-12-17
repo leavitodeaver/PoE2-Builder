@@ -8523,7 +8523,7 @@ def crystal_impale_sources(build: Build, choices: dict[str, float] | None = None
         else:
             uses = conditions_mod.skill_use_rate(row, choices)[0]
         sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
-        hit = next((number(sets[k].get("AverageDamage")) for k in models.ICE_CRYSTAL_SETS[name]
+        hit = next((models.crystal_impale_hit(sets[k], cold)[0] for k in models.ICE_CRYSTAL_SETS[name]  # (GEMR12)
                     if k in sets and number(sets[k].get("AverageDamage")) > 0), 0.0)
         count, _ = crystal_explosion_count(build, name, index, spot,  # (GEM74, A61-5: explosions on the boss a use)
                                            breakers_of(index, name) if breakers_of is not None else None)

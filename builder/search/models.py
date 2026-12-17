@@ -29167,8 +29167,8 @@ def impale_notes_row(row: dict, part: dict) -> str:
 # support are the skills typed IceCrystal; their Ice Crystal explosion sets (is_ice_crystal_explosion, PoB data):
 # ICE_CRYSTAL_SETS (pinned by tests/test_gem70.py against the vendored data). Model: each explosion is an Impaling hit
 # on the boss at the support's chance, storing 30% x the build's Impale effect (the group's LedgerImpaleEffect) x the
-# explosion's hit (PoB's AverageDamage for the set: after the boss's Cold resistance, the lower reading, as Impale
-# stores the pre-mitigation hit); explosions a second = the maker's uses a second (the main skill's PoB rate, a side
+# explosion's hit (GEMR12: its Cold + Physical parts only, crystal_impale_hit, still after the boss's resistance: the
+# lower reading; it was PoB's whole AverageDamage, Fire / Lightning parts included); explosions a second = the maker's uses a second (the main skill's PoB rate, a side
 # group's skill_use_rate) x ONE explosion a use (PoB scores one explosion a use: the lower reading; a wall's several
 # crystals, or crystals the boss never breaks, are not counted either way: MEDIUM-LOW). Those Impales are Extracted by
 # the build's Attack hits through impale_others (strongest first, shared with every other Impale source). Spells and
@@ -29305,6 +29305,32 @@ def crystal_explosion_model(main: Skill | None, scored: str | None, count: float
                    "basis": f"PoB scores the {scored} explosion once a use; {how}. Row: PoB's one x1.00",
                    "play": (f"Break {main.name}'s crystals next to the boss: each one breaks into its own explosion "
                             f"({count:.2f} on him a use here).")}]
+
+
+def crystal_impale_hit(row: dict, cold: bool) -> tuple[float, str]:
+    """(GEMR12, 16 Dec; FIXUP5's note) The hit an Ice Crystal explosion stores as an Impale, from its setRates row: its
+    Cold part (only with Crystalline Shards' "Cold damage can Impale") plus its Physical part; other types can't Impale
+    (an OVERCOUNT before where the explosion carried Fire / Lightning, e.g. from "Gain X% as extra" lines: PoB's whole
+    AverageDamage was stored). Impale stores the PRE-mitigation hit (RESEARCH117 A2); PoB's per-type averages are after
+    the boss's resistances / Armour, and its <Type>EffMult is written only in its CALCS mode (CalcOffence 4210; the
+    bridge's setRates runs CALCULATOR: POE2T31098 read it null), so the Cold part stays AFTER the boss's Cold resistance:
+    the lower reading, an UNDERCOUNT of (1 / (1 - resistance)) - 1 (x1.67 at 40%), said. A row carrying ColdEffMult (none
+    today) is lifted by it. A row without the per-type fields (an older bridge): PoB's AverageDamage, the old reading."""
+    if "ColdHitAverage" not in row and "PhysicalHitAverage" not in row:
+        return number(row.get("AverageDamage")), "PoB's AverageDamage (after the boss's resistances: the lower reading)"
+    c = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100
+    avg = lambda t: number(row.get(f"{t}HitAverage")) * (1 - c) + number(row.get(f"{t}CritAverage")) * c  # noqa: E731
+    eff = number(row.get("ColdEffMult"))
+    cold_part = (avg("Cold") / eff if eff > 0 else avg("Cold")) if cold else 0.0
+    phys = avg("Physical")
+    if not cold:
+        cold_how = "no Cold part (Crystalline Shards' Cold line absent)"
+    elif eff > 0:
+        cold_how = f"its Cold {avg('Cold'):,.1f} / the boss's Cold multiplier {eff:.3f} = {cold_part:,.1f} before mitigation"
+    else:
+        cold_how = (f"its Cold {cold_part:,.1f} (after the boss's Cold resistance: PoB gives no multiplier to lift it, the "
+                    f"lower reading)")
+    return cold_part + phys, cold_how + (f" + Physical {phys:,.1f} (after Armour, the lower reading)" if phys > 0 else "")
 
 
 def crystal_impale_row(skill: str, explosions: float, hit: float, chance: float, effect: float, cold: bool

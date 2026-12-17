@@ -11437,7 +11437,11 @@ function bridge.setRates(args)
 					"PoisonDuration",
 					-- (MECHB56, RESEARCH48 R48-1: an Ice Crystal set's Life with the build's modifiers, CalcOffence 1724-1726:
 					-- Midnight Zenith's Crystal set, models.midnight_zenith_model)
-					"IceCrystalLife" }) do
+					"IceCrystalLife",
+					-- (GEMR12: an Ice Crystal explosion's Cold and Physical parts, the two that can Impale, for
+					-- models.crystal_impale_hit; PoB writes <Type>EffMult only in its CALCS mode, CalcOffence 4210, so
+					-- this CALCULATOR pass has no Cold multiplier to lift them to before mitigation: POE2T31098)
+					"ColdHitAverage", "ColdCritAverage", "PhysicalHitAverage", "PhysicalCritAverage" }) do
 				if type(output[field]) == "number" then
 					entry[field] = jsonNumber(output[field])
 				end

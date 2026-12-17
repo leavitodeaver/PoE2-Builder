@@ -1451,3 +1451,16 @@ def test_gemr12_sand_stance_heavy_stun_route(monkeypatch):
     assert g.stance_heavy_stuns(None, side, st, "Bloodied Blade", 0.5)[0] == 0.0
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert g.stance_heavy_stuns(None, main, {}, "Sand Scour", 1.5)[0] == 0.0
+
+
+def test_gemr12_crystal_impale_hit_stores_only_the_impaling_parts():
+    from builder.search import models
+    # POE2T31098's shape: CALCULATOR mode writes no ColdEffMult; AverageDamage 600 holds a Fire part that can't Impale
+    row = {"AverageDamage": 600.0, "CritChance": 10.0, "ColdHitAverage": 250.0, "ColdCritAverage": 500.0,
+           "ColdEffMult": None, "PhysicalHitAverage": 0.0, "PhysicalCritAverage": 0.0}
+    hit, how = models.crystal_impale_hit(row, True)
+    assert hit == pytest.approx(250 * 0.9 + 500 * 0.1) and "after the boss's Cold resistance" in how and "0.000" not in how
+    assert models.crystal_impale_hit({**row, "ColdEffMult": 0.5}, True)[0] == pytest.approx(275.0 / 0.5)
+    assert models.crystal_impale_hit({**row, "PhysicalHitAverage": 100.0, "PhysicalCritAverage": 100.0}, True)[0] ==         pytest.approx(275.0 + 100.0)
+    assert models.crystal_impale_hit(row, False)[0] == 0.0  # (no Cold line: only a Physical part could Impale)
+    assert models.crystal_impale_hit({"AverageDamage": 600.0}, True)[0] == 600.0  # (an older bridge's row)
