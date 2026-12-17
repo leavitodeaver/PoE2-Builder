@@ -7737,8 +7737,11 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     finally:
         build.stop_at, build.stopped = armed, stopped
     build.restore(snap)  # (advice only: whatever a try left, the build goes back as it was)
+    timing = getattr(search, "charm_advice_timing", None) or {}  # (ROLES6: the ranking's and the tries' seconds)
+    took = (f"; ranked in {timing.get('rank', 0.0):.0f} s, {timing.get('tried', 0)} tried in "
+            f"{timing.get('tries', 0.0):.0f} s" if timing else "")
     if rows:
-        trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm)",
+        trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm{took})",
                       round(build.score, 4)])
 
 

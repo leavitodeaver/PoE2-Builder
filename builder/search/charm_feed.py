@@ -236,7 +236,7 @@ def feed_notes(rows: list[dict]) -> list[str]:
 # the whole score, the fillers' checks), and the build restored. A row per slot whose best try scores higher: with it /
 # without it (your charm). One slot at a time, the others as they are (two swaps together aren't tried: LOW).
 # POE2_CHARM_ADVICE=0: off.
-CHARM_ADVICE_TRIES = LIGHT_SUPPORT_TRIES  # (LOW, search effort, as CHARM_FEED_TRIES)
+CHARM_ADVICE_TRIES = LIGHT_SUPPORT_TRIES  # (LOW, search effort: full tries for the WHOLE round, ROLES6)
 CHARM_ADVICE_SECONDS = 180.0  # (LOW, search effort: its own window, clamped by finalize's hard end)
 # (LOW, display only: POE2T31956 on run1 advised swaps worth +0.0% / +0.1%, noise beside the score's own settle) a row is
 # shown only for a gain of at least this share of the score
@@ -262,46 +262,77 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
              if s in gear.slots and build.equipped.get(s) is not None
              and kept_slot(build, s, build.equipped.get(s), search.ctx.request)]
     objective = build.objective
-    advised: set = set()  # (POE2T31956: every slot advised the same base; one of each base can be worn)
+    # (ROLES6, the manager's 17 Dec row 2: 868 s on run1 against the round's 180 s window) the CHEAP pass first: every
+    # (slot, candidate) pair ranked by PoB's what-if (gear.deltas: the charm at its uptime share, the slot's own charm
+    # out), each slot's gain over the build as it is; then only the CHARM_ADVICE_TRIES best pairs overall, one per slot
+    # and one per base, get the full try (put, settle, the uptime weigh, the fillers' checks). Before: that many full
+    # tries in EVERY slot (5 slots: 15 settles). A slot whose best what-if pair isn't among them isn't tried (LOW: the
+    # what-if ranks it lower; named in a row when its what-if gain reaches CHARM_ADVICE_MIN_GAIN).
+    timing = {"rank": 0.0, "tries": 0.0, "tried": 0}
+    search.charm_advice_timing = timing
+    t0 = clock.now()
+    before = build.score
+    pairs = []
     for slot in slots:
         if clock.now() > deadline:
             rows.append({"slot": slot, "why": "the advice's time ran out before this slot"})
             break
         was = build.equipped.get(slot)
         worn = {getattr(o, "base", None) or getattr(o, "name", None) for s, o in build.equipped.items()
-                if o is not None and s != slot and s in CHARM_SLOTS} | advised
+                if o is not None and s != slot and s in CHARM_SLOTS}
         options = [o for o in gear.candidates(slot) if gear.allowed(slot, o)
                    and (getattr(o, "base", None) or o.name) not in worn
                    and (getattr(o, "base", None) or o.name) != (getattr(was, "base", None) or getattr(was, "name", None))]
         if not options:
             continue
-        ranked = sorted(zip(gear.deltas(slot, [o.raw for o in options]), options),
-                        key=lambda r: (-r[0][0], getattr(r[1], "price", 0.0) or 0.0, r[1].name))[:CHARM_ADVICE_TRIES]
-        before, base_stats, spent0 = build.score, dict(build.stats), build.spent()
-        hard = hard_count(objective.deficits(base_stats))
-        weight = objective._weight(objective.deficits(base_stats))
-        start = build.snapshot()
-        rates0 = dict(getattr(build, "trigger_rates", None) or {})  # (restore doesn't bring them back: POE2T28926)
-        best = None
-        for _, option in ranked:
-            if clock.now() > deadline:
-                break
-            gear.put(slot, option)
-            gear.settle()
-            if getattr(gear, "reweigh", None) is not None:
-                gear.reweigh()
-            ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
-                  and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
-                  and build.spent() <= max(search.ctx.budget, spent0) + 1e-9)
-            if ok and (best is None or build.score > best[0]):
-                best = (build.score, option)
-            build.restore(start)
-            build.trigger_rates = dict(rates0)
-        if best is not None and best[0] >= before + abs(before) * CHARM_ADVICE_MIN_GAIN:
-            advised.add(getattr(best[1], "base", None) or best[1].name)
-            rows.append({"slot": slot, "charm": best[1].name, "was": getattr(was, "name", None),
-                         "price": getattr(best[1], "price", None), "score": round(best[0], 4),
-                         "before": round(before, 4), "why": ""})
+        for (score, _), option in zip(gear.deltas(slot, [o.raw for o in options]), options):
+            pairs.append((score - before, -(getattr(option, "price", 0.0) or 0.0), option.name, slot, option))
+    pairs.sort(key=lambda r: (-r[0], -r[1], r[2], slots.index(r[3])))
+    picked, used_slots, used_bases = [], set(), set()
+    for pair in pairs:
+        base = getattr(pair[4], "base", None) or pair[4].name
+        if pair[3] in used_slots or base in used_bases:
+            continue
+        picked.append(pair)
+        used_slots.add(pair[3])
+        used_bases.add(base)
+        if len(picked) >= CHARM_ADVICE_TRIES:
+            break
+    timing["rank"] = clock.now() - t0
+    t1 = clock.now()
+    base_stats, spent0 = dict(build.stats), build.spent()
+    hard = hard_count(objective.deficits(base_stats))
+    weight = objective._weight(objective.deficits(base_stats))
+    start = build.snapshot()
+    rates0 = dict(getattr(build, "trigger_rates", None) or {})  # (restore doesn't bring them back: POE2T28926)
+    found = []
+    for _, _, _, slot, option in picked:
+        if clock.now() > deadline:
+            rows.append({"slot": slot, "why": "the advice's time ran out before this slot's try"})
+            break
+        was = build.equipped.get(slot)
+        gear.put(slot, option)
+        gear.settle()
+        if getattr(gear, "reweigh", None) is not None:
+            gear.reweigh()
+        timing["tried"] += 1
+        ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
+              and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
+              and build.spent() <= max(search.ctx.budget, spent0) + 1e-9)
+        score = build.score
+        build.restore(start)
+        build.trigger_rates = dict(rates0)
+        if ok and score >= before + abs(before) * CHARM_ADVICE_MIN_GAIN:
+            found.append({"slot": slot, "charm": option.name, "was": getattr(was, "name", None),
+                          "price": getattr(option, "price", None), "score": round(score, 4),
+                          "before": round(before, 4), "why": ""})
+    timing["tries"] = clock.now() - t1
+    rows.extend(sorted(found, key=lambda r: slots.index(r["slot"])))
+    left = sorted({p[3] for p in pairs if p[3] not in used_slots and p[0] >= abs(before) * CHARM_ADVICE_MIN_GAIN},
+                  key=slots.index)
+    if left:
+        rows.append({"slot": ", ".join(left), "why": f"not tried: only the {CHARM_ADVICE_TRIES} swaps PoB's what-if "
+                                                     "ranks best are tried for real (search effort)"})
     return rows
 
 
