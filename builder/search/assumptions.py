@@ -14055,8 +14055,11 @@ class Assumptions:
         self.cut_entries(owned_entry_cuts(build, conditions_mod.BATTERSHOUT, conditions_mod.BATTERSHOUT))
         landings = (getattr(build, "thunderous_impact", None) or (0.0, ""))  # (R10 MECHAB1, 1.0.0 line 346: its hit)
         if landings[0] > 0:
-            impact, impact_notes = mecha2.thunderous_impact_dps(landings[0], mecha2.thunderous_impact_hit(build),
-                                                                landings[1])
+            # (MECHR31, ROLLCHECK1: an OVER at lower rolls / attributes) at the level PoB built it, not level 20's numbers
+            impact_level, impact_how = mecha2.thunderous_impact_level(
+                build.groups() if callable(getattr(build, "groups", None)) else [], [e["text"] for e in source_lines])
+            impact, impact_notes = mecha2.thunderous_impact_dps(landings[0], mecha2.thunderous_impact_hit(
+                build, impact_level), landings[1], impact_level, impact_how)
             hand_mods += [models.added_input("ThunderousImpact", impact)] if impact > 0 else []
             hand_notes += impact_notes
         palm, palm_notes = crackling_palm(build)  # (MECH77: Crackling Palm's bolts, PoB scores them 0)

@@ -22962,11 +22962,17 @@ def totem_free_placer(skills: list, main) -> str | None:
 
 
 # (RECHECK3E; the manager 14:06 ruling 2: a named UNDERCOUNT, the model AFTER_LAUNCH) Byrnabas in 1.0 grants the Storm
-# Caster skill (1.0.0 line 230; poe2db: gem level 5): a Lightning or Cold tornado (the 1.0 PoB overlay's
+# Caster skill (1.0.0 line 230): a Lightning or Cold tornado (the 1.0 PoB overlay's
 # ByrnabasTornadoCold/LightningPlayer, Data/Skills/other.lua: a Spell, 6 s, a hit every 0.2 s; ByrnabasCold/
-# LightningPlayer: one every 6 s, Cooldown Recovery applies). Nothing prices it: no Mods row carries the grant (RECHECK3D:
-# the 1.0 Mods' Byrnabas rows are the two resistance variations; UNVERIFIED where the grant lives) and the bridge has no
-# path for an item-granted spell's hits. So a build wearing it under 1.0 gets this row, not a silent 0 (CLAUDE.md rule 5).
+# LightningPlayer: one every 6 s, Cooldown Recovery applies). (MECHR31, ROLLCHECK1 item 2) The grant IS in the game's
+# Mods: ModGrantedSkills rows 98 / 99 tie UniqueByrnabasColdVariation1 / LightningVariation1 (the two resistance
+# variations) to SkillGems 1171 / 1172 "Storm Caster" (checked: data/game-27464856 tables ModGrantedSkills / Mods /
+# SkillGems; RECHECK3D's "no Mods row carries the grant" read the Mods stats only). Neither row holds a level stat
+# (UNVERIFIED where the level comes from); the tool's 1.0 text writes "Grants Skill: Level (1-20) Storm Caster"
+# (unique_lines10; THE USER's rule: a granted level is a roll, poe2db's "level 5" is one copy, never a fixed level), and
+# PoB builds the Storm Caster group from it at the level the character meets (MECHR30's POE2T32201: 20 bare at level
+# 90), which storm_caster_model counts. This row is for a worn Byrnabas text PoB built no Storm Caster group from
+# (assumptions' gate), so it isn't a silent 0 (CLAUDE.md rule 5).
 # The gate lines are ones every Byrnabas text carries (the tool's 1.0 copy, the 1.0 overlay's and PoB 0.5's): a cheap
 # check before reading the equipped items' names.
 BYRNABAS = "Byrnabas"
@@ -22983,11 +22989,11 @@ def storm_caster_gap_row(slots: dict) -> dict | None:
         return None
     return {"label": "Storm Caster (Byrnabas, 1.0): not counted*", "value": "0 (a GAP: an UNDERCOUNT)",
             "confidence": "LOW",
-            "basis": ("1.0.0 line 230: Byrnabas grants the Storm Caster skill (gem level 5, poe2db), a Lightning or Cold "
-                      "tornado set off every 6 s (the 1.0 PoB overlay's ByrnabasCold/LightningPlayer) that hits every "
-                      "0.2 s for 6 s. Its damage isn't counted yet: no item line grants it in the data we read and the "
-                      "tool has no path for an item-granted spell's hits. Small at gem level 5; modelled after launch "
-                      "(AFTER_LAUNCH.txt)"),
+            "basis": ("1.0.0 line 230: Byrnabas grants the Storm Caster skill (its level a roll, up to 20: 'Grants "
+                      "Skill: Level (1-20) Storm Caster'), a Lightning or Cold tornado set off every 6 s (the 1.0 PoB "
+                      "overlay's ByrnabasCold/LightningPlayer) that hits every 0.2 s for 6 s. Not counted here: this "
+                      "Byrnabas text has no grant line PoB built a Storm Caster group from (a copy carrying it is "
+                      "counted by the Storm Caster model). An UNDERCOUNT for this copy"),
             "play": ""}
 
 

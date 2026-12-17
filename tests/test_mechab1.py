@@ -208,7 +208,7 @@ def test_thunderous_impact_dps_is_landings_times_pobs_hit_and_nothing_without_la
 
     assert mecha2.thunderous_impact_dps(0.0, {"AverageDamage": 1000}, "x") == (0.0, [])
     dps, notes = mecha2.thunderous_impact_dps(0.8, {"AverageDamage": 2500}, "Leap Slam 0.80/s")
-    assert dps == 2000 and "Leap Slam" in notes[0]["basis"] and "provisional" in notes[0]["basis"]
+    assert dps == 2000 and "Leap Slam" in notes[0]["basis"] and "1.0 export" in notes[0]["basis"]
     dps, notes = mecha2.thunderous_impact_dps(0.8, {"reason": "PoB calculated no Thunderous Impact"}, "x")
     assert dps == 0 and "calculated no" in notes[0]["basis"]
 
