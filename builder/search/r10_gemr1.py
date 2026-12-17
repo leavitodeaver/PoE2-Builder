@@ -2778,7 +2778,13 @@ def kinetic_overload_for(assumptions, main, forbidden=frozenset()) -> tuple[list
 # LedgerImpaleExtractEach). Below 1, k of the hits make a one-Impale blade; from 1 to E, every hit makes a blade of k
 # Impales at 1 + 100% x (k - 1): the DPS factor on PoB's one-blade-a-hit is k either way. The Extracted Impales' own stored
 # damage is counted already by assumptions.impale (the main row's LedgerImpaleExtract): not added here. Not counted
-# (UNDERCOUNT, labelled): the Extraction set's own hit (on an Impaled boss) and the variants' Poison / Chaos / Lightning.
+# (UNDERCOUNT, labelled): the Extraction set's own hit (on an Impaled boss) and the variants' Chaos / Lightning.
+# (GEMR26: was an UNDERCOUNT) the Poisoned variant: its Blades set carries blade_vortex_poisoned_blades_have_poison_effect_
+# +%_final 500 (other.lua 40651; maligaros_perfection_statset_1.lua: "Blades Extracted from Poisoned targets Poison on Hit,
+# with 500% more Magnitude"), read as Blade Vortex's (preview.vortex.poisoned_blade_mods: 100% Poison chance and 500% more
+# Poison Magnitude while the boss is Poisoned, only with another Poison chance on the skill, the seed gate), where blades
+# are made (factor > 0). poe2db's Maligaro's Perfection page (the notable) shows no Poison line; its granted skill's page
+# wasn't read (the game files kept).
 MALIGARO = "Maligaro's Extraction"
 MALIGARO_ENTRY = "model-gemr8-maligaro-blades"
 
@@ -2847,17 +2853,19 @@ def maligaro_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
                                   "build Impales the boss: no blade (PoB scores one a hit regardless)"),
                         "play": (f"{main.name} needs another skill (or the Impale support on one) that Impales the "
                                  "boss: without one it makes no blades")}]
+    from builder.preview import vortex  # (GEMR26: the Poisoned blades, Blade Vortex's reading and seed gate)
+    poison_mods, poison_how = vortex.poisoned_blade_mods(build, main)
     note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": MALIGARO_ENTRY,
             "basis": (f"Impales on the boss {inflow:.2f}/s (sources: {', '.join(sources)}) against every Attack's "
                       f"Extractions {capacity:.2f}/s ({main.name}'s {mine:.2f}/s), shared by "
                       f"Extractions; it takes up to {max(each, 1.0):g} an Extracting hit: {factor:.3f} Impales a hit, "
                       "one blade a hit with 100% more damage for each Impale past the first (PoB scores one "
-                      "one-Impale blade a hit). The Extraction hit's own damage and the Poisoned / Spectral / "
-                      "Electrified blade variants not counted (UNDERCOUNT)"),
+                      "one-Impale blade a hit). The Extraction hit's own damage and the Spectral / "
+                      "Electrified blade variants not counted (UNDERCOUNT). " + poison_how),
             "play": (f"Impale the boss with another skill, then channel {main.name}: one blade an Impale Extracted")}
     if abs(factor - 1) < 1e-9:
-        return [], [note]
-    return [mod], [note]
+        return poison_mods, [note]
+    return [mod, *poison_mods], [note]
 
 
 # Cluster Trap's bombs (R10 GEMR8; stub row 72). 1.0 overlay act_dex.lua: ClusterTrapThrowPlayer (cooldown 8 s) throws a
