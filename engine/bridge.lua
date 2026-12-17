@@ -1227,6 +1227,25 @@ do
 	end
 end
 
+-- Queen's Procession (MECHR8, the manager 16 Dec 18:40): the Ritualist's "Devotion to the King" (tree 38813,
+-- AscendancyHuntress3Notable8, quest-locked: flag 5708) reads "Grants Skill: Queen's Procession", which PoB's ModCache
+-- holds as {nil} (vendor ModCache.lua 8132; ModParser's "grants skill: (%D+)" finds no gem of that name in 0.5's data),
+-- so the node granted nothing and the swarm never got a group (an UNDERCOUNT for every Ritualist with the node). The 1.0
+-- overlay has the skill (Skills/other.lua QueensProcessionReservationPlayer, Gems.lua SkillGemQueensProcessionReservation,
+-- the game's GrantedEffects 9649 / stat set 9635), so over the overlay the line grants it; a tree grant's level is
+-- PoB's getGrantedSkillLevel from the character level (CalcSetup 1874-1879), so the 1 here is replaced. Without the
+-- overlay (0.5 data: no such skill) the line stays PoB's own.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		if type(line) == "string" and data.skills.QueensProcessionReservationPlayer
+				and line:lower() == "grants skill: queen's procession" then
+			return { modLib.createMod("ExtraSkill", "LIST", { skillId = "QueensProcessionReservationPlayer", level = 1 }) }, nil
+		end
+		return parseBefore(line, ...)
+	end
+end
+
 -- Empowered Sparks II (GEM28; RESEARCH36 R36-16: obtainable in 0.5, MEDIUM-HIGH: SkillGems 1101, CraftingTypes [11] as
 -- I's, CraftingLevel 4, poe2db "From: Uncut Support Gem", Tier 4, no legacy marker): PoB has no such gem (checked: PoB
 -- src Data/Gems.lua and Data/Skills/*.lua hold "Empowered Sparks I" only; the game's BaseItemTypes 5034

@@ -20142,6 +20142,29 @@ class Assumptions:
                 mods, notes = mods + got_mods, notes + got_notes
         return mods, notes
 
+    def queens_procession_built(self, skills: list[dict], texts: list[str]) -> list[dict]:
+        """(MECHR8, the manager 16 Dec 18:40) Queen's Procession built by the bridge from Devotion to the King (the 1.0
+        overlay's QueensProcessionReservationPlayer): its rows priced from PoB's useRates row of its group
+        (models.queens_procession_priced), the added DPS into self.grant_mods. PoB's group stays out of Full DPS
+        (checked: POE2T30168, fullDPS false, no SkillDPS entry), so nothing of PoB's is counted twice."""
+        from builder.search.objective import main_dps
+
+        spots = [(s.get("group"), i) for i, s in enumerate(skills) if s.get("name") == models.QUEENS_PROCESSION
+                 and not s.get("disabled")]
+        if not spots:
+            return []
+        rates = self.build.call("useRates", indices=[spots[0][0]])["rates"] or []
+        row = next((r for r in rates if r.get("name") == models.QUEENS_PROCESSION), None)
+        if row is None:
+            return []
+        stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax"])
+        rows = models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
+                                              main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row)
+        added = number(rows[0].pop("added", 0.0)) if rows else 0.0
+        if added > 0:
+            self.grant_mods = list(getattr(self, "grant_mods", []) or []) + [models.added_input("QueensProcession", added)]
+        return rows
+
     def unbuilt_grants(self, skills: list[dict], rows: list[dict] = ()) -> list[dict]:
         """A note for each skill the build's passives or items grant ("Grants Skill: ...") that PoB built no skill for
         (MECH49; FIX_QUEUE "COV3's skills PoB has no data for": Dark Staff's Dark Pact, Ritualist's Queen's Procession,
@@ -20162,6 +20185,10 @@ class Assumptions:
         lines = self.build.call("sourceLines")["lines"]
         for line in lines:
             m = GRANTED_SKILL.search(line["text"])
+            if m and m.group(1) == models.QUEENS_PROCESSION and m.group(1) in built and m.group(1) not in seen:
+                seen.add(m.group(1))  # (MECHR8: the bridge built the 1.0 swarm from the node; priced from PoB's row)
+                notes += self.queens_procession_built(skills, [entry["text"] for entry in lines])
+                continue
             if not m or m.group(1) in built or m.group(1) in seen:
                 continue
             seen.add(m.group(1))

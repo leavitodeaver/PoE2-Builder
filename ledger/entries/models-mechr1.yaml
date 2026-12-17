@@ -691,3 +691,22 @@
     test_mechr1 test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained.
   sources: ["builder/search/r10_models10.py (ASHCALLER_BOOST, ashcaller_share, boost_support_shares)", "builder/search/conditions.py (evidence: build.fire_infusion_boost)"]
   status: proposed
+
+- id: model-mechr8-queens-procession-built
+  title: "Devotion to the King grants the 1.0 Queen's Procession (bridge parseMod); its swarm priced from PoB's row at the sprint share (needs the quest)"
+  kind: model
+  model: queens_procession_priced
+  match: '^locust_dash_damage_\+%_final_per_stack$'
+  stats: [locust_dash_damage_+%_final_per_stack, maximum_locust_stacks, locust_dash_self_hit_stun_multiplier_+%_final, base_cooldown_modifiable_repeat_interval_ms]
+  skill: [Queen's Procession]
+  confidence: MEDIUM
+  notes: >-
+    Over the 1.0 overlay the bridge parses "Grants Skill: Queen's Procession" (ModCache {nil} in vendor PoB) as an
+    ExtraSkill of QueensProcessionReservationPlayer (level from PoB's getGrantedSkillLevel), so the Ritualist node builds
+    a group (POE2T30168: "Tree:38813", fullDPS false). Assumptions.queens_procession_built prices it:
+    PoB's per use (TotalDPS / speed) x 1 / PoB's cooldown (the 0.3 s repeat interval) x the stun-bounded bout's average
+    Swarm's Advance more; a bout's share of bout + 6 s (stacks lost 4 s after, the bar's 2 s) x (swarm - main), 0
+    unless the swarm beats the main skill (POE2T30169: +12.3 on a Ritualist Twister skeleton). Labelled "needs the
+    quest" (quest flag 5708). Supersedes model-read-cov51-queens-procession's 0 whenever the overlay is on; 0.5 data
+    keeps it. The 27404403 skill text reads "not based on your Weapon's damage" (NonWeaponAttack) where GAP3's note
+    read the weapon: PoB's row is used either way.

@@ -1611,3 +1611,28 @@ def test_full_dps_entry_asks_pob_when_build_stats_has_no_skill_dps():
     on = Fake({"SkillDPS": [{"name": "Best Bleed DPS", "dps": 40.0}]})
     assert full_dps_entry(on, "Best Bleed DPS") == pytest.approx(40.0) and on.calls == 0
     assert full_dps_entry(on, "Best Poison DPS") == 0.0
+
+
+def test_queens_procession_built_is_priced_from_pobs_row_at_the_sprint_share(monkeypatch):
+    """(MECHR8) The bridge builds the 1.0 swarm from Devotion to the King; its rows price PoB's own hit: per use
+    TotalDPS / speed, one hit per repeat interval (PoB's cooldown), x the bout's average stack more, over the bout's share
+    of a bout + 6 s cycle, against the main skill; labelled "needs the quest"."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    # level 20 (character 90): self-hit 49; 0.65 x 49 x 1.5 x 2 / T = 1 / 10.5 -> stun at tick 11, 10 ticks a bout
+    stats = {"StunThreshold": 0.65 * 49 * 3 * 10.5}
+    row = {"name": "Queen's Procession", "TotalDPS": 1000.0, "speed": 2.0, "cooldown": 0.33}
+    from builder.search import models
+
+    rows = models.queens_procession_model(90, stats, 1000.0, pob_row=row)
+    rate = 1 / 0.33
+    swarm = 500.0 * 1.09 * rate
+    bout = 10 / rate
+    share = bout / (bout + 6.0)
+    assert rows[0]["added"] == pytest.approx(share * (swarm - 1000.0), abs=1e-6)
+    assert "needs the quest" in rows[0]["label"] and "_ticks" not in rows[0] and "_how" not in rows[0]
+    # the swarm doesn't beat the main skill: 0
+    low = models.queens_procession_model(90, stats, 5000.0, pob_row=row)[0]
+    assert low["added"] == 0 and low["value"] == 0
+    # unbuilt (no row): the old rows, no private keys left
+    old = models.queens_procession_model(90, stats, 1000.0)[0]
+    assert "added" not in old and "_mult" not in old
