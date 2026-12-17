@@ -2030,6 +2030,7 @@ class Search:
             "extra_stats": dict(self.build.extra_stats), "recovery_sources": dict(self.build.recovery_sources),
             "recovery_main_hits": dict(getattr(self.build, "recovery_main_hits", None) or {}),  # (SEARCH50, as state.py)
             "character_runes": [[k, list(v)] for k, v in sorted(self.build.character_runes.items())],
+            "squire_gear": dict(getattr(self.build, "squire_gear", None) or {}),  # (ITEMS22: not in the XML)
             "curse_lapse": sorted(getattr(self.build.objective, "curse_lapse", None) or ()),  # (choose_curse_lapse)
             "remnant_skip": bool(getattr(self.build.objective, "remnant_skip", False)),  # (choose_remnant_walk)
             "communion_feed": bool(getattr(self.build.objective, "communion_feed", False)),  # (choose_communion_feed)
@@ -2123,6 +2124,7 @@ class Search:
                 vars(self.build).pop(k, None)
 
     def load(self, state: dict) -> None:
+        self.build.squire_gear = dict(state.get("squire_gear") or {})  # (ITEMS22: Build.call re-applies them after the load)
         self.build.call("loadXml", xml=state["xml"])
         _put_virtual_state(self.build, state.get("virtual"))  # (R10 NEWS3: loadXml cleared the virtual ascendancy)
         self.correct_passives()
@@ -6896,6 +6898,19 @@ def reload_values(facts: dict, reloaded: dict) -> dict:
 RELOAD_RESTORE_FIRST = os.environ.get("POE2_SEARCH_RELOAD_RESTORE_FIRST", "1") != "0"
 
 
+def squire_gear_rows(build) -> list[dict]:
+    """(ITEMS22) One row per item bought for the Squire (Build.squire_gear): give it to your Squire in its Skills Panel.
+    PoB's code doesn't hold it (the search adds its lines to the Squire's skills: bridge.setSquireGear)."""
+    rows = []
+    for slot, option in sorted((getattr(build, "squire_gear", None) or {}).items()):
+        price = "SSF" if option.price is None else f"{option.price:g} div"
+        rows.append({"label": f"Squire's {slot}*", "value": f"{option.base} ({price})", "confidence": "MEDIUM-LOW",
+                     "basis": "bought for your Squire, set in its Skills Panel (its own gear slot; PoB's code doesn't "
+                              "hold it): " + "; ".join(option.affixes) + ". Its damage and speed lines are counted on "
+                              "the Squire's skills; its defences aren't (the low side)"})
+    return rows
+
+
 def reload_code(search: "Search", code: str, facts: dict,
                 config_before: dict | None = None) -> tuple[dict, dict, list[str]]:
     """(finalize_task's reload check) The exported code loaded again in this engine, the search's assumptions put back,
@@ -8413,7 +8428,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
     # Reload the exported code in this engine and compare every stat (the assumptions aren't in
     # the code, so they're put back first, exactly as the search had them)
-    assumptions = list(search.assumptions.active)
+    assumptions = list(search.assumptions.active) + squire_gear_rows(build)  # (ITEMS22: the Squire's own gloves)
     config_before = dict(build.call("getConfig")["input"])
     trace.append(["play guide + export", round(build.score, 4)])  # (SEARCH64)
     facts, reloaded, mismatched = reload_code(search, code, facts, config_before)
@@ -8525,6 +8540,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "clear_estimate": build.objective.clear(build.stats),
         "blind_spots": blind_spots,
         "gear": {slot: option.describe() for slot, option in equipped.items()}, "spent": spent,
+        # (ITEMS22) the Squire's own items (Gear.squire_gear_round): apart from "gear", whose keys are your slots
+        "squire_gear": {slot: option.describe() for slot, option in (getattr(build, "squire_gear", None) or {}).items()},
         "why_items": why_items, "why_items_error": why_items_error,  # (SEARCHC1: what each item does for the build)
         "assumptions": assumptions, "flasks": search.gear.flask_report(),
         "verified": not mismatched, "verify_mismatch": mismatched,

@@ -1907,6 +1907,7 @@ class Run:
             "verify_before_restore": final.get("verify_before_restore"),
             # (THE USER 14 Dec) every item's lines, also for entries the finish / the user's code made without them
             "gear": fill_item_lines(final["gear"], final["code"]), "spent": spent, "owned": owned,
+            "squire_gear": final.get("squire_gear") or {},  # (ITEMS22: the Squire's own items, its assumptions row)
             "groups": final["groups"], "conditions": final["conditions"],
             "play_guide": final.get("play_guide") or [],
             "quests": final["quests"], "warnings": facts["warnings"], "skeleton_problems": problems,
