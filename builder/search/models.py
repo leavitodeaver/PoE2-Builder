@@ -22885,12 +22885,24 @@ TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "line 952"), "Shockwave
 TOTEM_USE_COST_1_0 = {"Shockwave Slam": (0.3, "line 963 and the 1.0 data: its own cost, 30 at gem level 20"),
                       "Vile Effusion": (0.3, "line 979 and the 1.0 data: its own cost, 40 at gem level 20"),
                       "Ballista Bolt": (0.0, "the 1.0 data: no cost of its own"),
-                      "Artillery": (0.0, "the 1.0 data: no cost of its own")}
+                      "Artillery": (0.0, "the 1.0 data: no cost of its own"),
+                      # (MECHR17, A67-406) the 1.0 data: Molten Effusion and Detonating Pulse have no cost of their own
+                      # (no `cost` on any level; their placers Burning Effigy / Izaro's Prototype none at level 20 either)
+                      "Molten Effusion": (0.0, "the 1.0 data: no cost of its own"),
+                      "Detonating Pulse": (0.0, "the 1.0 data: no cost of its own")}
 MORTAR_CANNON, MORTAR_GRENADE_COST_1_0 = "Mortar Cannon", 0.5
 # (MODEL15) each totem placer's built-in skill (PoB's act_str: the skill typed UsedByTotem in its gem), whose cost a use
 # TOTEM_USE_COST_1_0 gives: a main that is the placer itself uses that skill
+# (MECHR17, AUDIT102 A67-406, an OVERCOUNT as Shockwave Totem's) every placer / built-in pair of the 1.0 data: a skill
+# typed SummonsTotem whose gem or skill grants a hidden UsedByTotem skill (checked: every Skills/*.lua skill typed
+# SummonsTotem or UsedByTotem in game-27434897, scratch/mechr17/tp3.py, and every Gems.lua placer's additional granted
+# effects, tp2.py: these six; Ancestral Warrior Totem, Spell Totem and Mortar Cannon grant SUPPORTS that make the
+# socketed player skill the totem's, so they have no built-in; poe2db not re-read). Detonating Pulse deals no damage of
+# its own (no damage stats: it detonates and rearms Hazards, infiltrator.izaro_model on the Hazard skill); it is listed
+# so the placer is never the calculated skill there either.
 TOTEM_BUILT_IN = {"Shockwave Totem": "Shockwave Slam", "Dark Effigy": "Vile Effusion",
-                  "Artillery Ballista": "Ballista Bolt", "Siege Ballista": "Artillery"}
+                  "Artillery Ballista": "Ballista Bolt", "Siege Ballista": "Artillery",
+                  "Burning Effigy": "Molten Effusion", "Izaro's Prototype": "Detonating Pulse"}
 
 
 def _totem_costs_on_05_data() -> bool:
