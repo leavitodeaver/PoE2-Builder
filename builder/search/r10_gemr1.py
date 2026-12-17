@@ -4750,3 +4750,143 @@ def ferocity_mods(main_name: str | None, reached: float, asks: float, more: floa
                              "to the uses that find one. Not read: increased effect of consumed Frenzy Charges"),
                    "play": ("Ferocity spends a Frenzy Charge each use: feed it a Frenzy source. Without charges: "
                             f"x1.000; as built: x{1 + more / 100 * share:.3f}")}]
+
+
+# (GEMR16, row 3) Wasting Hex (SupportWastingHexPlayer, 1.0): "Supported Skills Trigger Wasting Torment on each target
+# they curse to inflict a damaging Debuff"; Wasting Torment (TriggeredWastingHexPlayer, act_int; poe2db Wasting_Hex):
+# "Inflicts Accursed Wasting on the target, dealing Chaos Damage over time", base_chaos_damage_to_deal_per_minute,
+# base_skill_effect_duration 8000 ("Debuff duration is 8 seconds"). PoB counts its DoT always up in the curse group's
+# Full DPS (POE2T31308, Sword Slash + Despair / Wasting Hex in Full DPS: PoB 232.27 -> 602.55, our score 587.95, "Full DoT
+# DPS" 366.6), whatever the curse's landings. No reader of ours (checked: "Wasting" over gem-10's builder / engine). As
+# Decaying Hex's 0.5 Profane Decay (models.profane_decay_model, the same shape): each landing of the supported curse
+# (models.curse_landings: recast by hand once a duration, let run out, Hexblast, triggered) triggers it, so it is up
+# min(1, landings x its duration); one debuff on the boss (the strongest counted when several curses carry the support:
+# re-applying the same debuff refreshes it, MEDIUM, as R35-19's Decay); the score's added source is that less PoB's own
+# always-up count where the group is scored. Re-cursing an already-cursed boss read as a new landing (R35-18's
+# reading, MEDIUM-LOW), as Decay's.
+WASTING_TORMENT = "Wasting Torment"
+WASTING_SECONDS = 8.0
+WASTING_ENTRY = "model-gemr16-wasting-torment"
+
+
+def wasting_torment_model(parts: list[dict]) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Wasting Torment; `parts` as profane_decay_model's: {"curse", "dot", "seconds",
+    "landings", "how", "in_full"}."""
+    if not parts:
+        return 0.0, []
+    counted = sum(max(number(p.get("dot")), 0.0) for p in parts if p.get("in_full"))
+    rows, values = [], []
+    for p in parts:
+        dot = max(number(p.get("dot")), 0.0)
+        seconds = max(number(p.get("seconds")), 0.0) or WASTING_SECONDS
+        landings = max(number(p.get("landings")), 0.0)
+        up = min(1.0, landings * seconds)
+        values.append(dot * up)
+        rows.append(f"{p.get('curse')}: {p.get('how')}: {landings:.3f} landings a second x {seconds:.3g} s = up {up:.0%}, "
+                    f"at {dot:,.1f} a second = {dot * up:,.1f}")
+    best = max(values)
+    return best - counted, [{
+        "label": "Wasting Hex: Wasting Torment on the cursed boss*", "value": f"{best:,.1f} DPS",
+        "confidence": "MEDIUM" if best > 0 else "LOW", "entry": WASTING_ENTRY,
+        "basis": ((f"PoB counts {counted:,.1f} (always up in each curse group in Full DPS), so {best - counted:+,.1f} is "
+                   "added. " if counted > 0 else "PoB's isn't scored here. ")
+                  + "Each time the supported curse Curses the boss it triggers Wasting Torment, Chaos damage over time "
+                  f"for {WASTING_SECONDS:g} s: " + "; ".join(rows)
+                  + ("; one debuff counted (the strongest; MEDIUM)" if len(parts) > 1 else "")
+                  + ". A recast on a cursed boss read as a new landing (MEDIUM-LOW)"),
+        "play": (f"Recast the Wasting Hex curse before Wasting Torment's {WASTING_SECONDS:g} s run out. With it: "
+                 f"{best:,.1f} DPS; without a curse landing: 0")}]
+
+
+# (GEMR16, row 3; an OVERCOUNT where no Fire Spell is used, an UNDERCOUNT with several Spirits up) Spirits of Solerai
+# (SpiritsOfSoleraiPlayer, 1.0 act_int; poe2db Spirits_of_Solerai): a Persistent Buff (30 Spirit): "While active, Fire
+# Spells you or your Meta Minions use will also manifest a Spirit of Solerai for a short time. These invulnerable Spirits
+# seek out enemies and cast your Spiritfire Spell"; base_skill_effect_duration 12000 ("Spirit duration is 12 seconds"),
+# base_number_of_spirits_of_solerai_allowed (Limit 9 at level 20), skill_raging_spirits_max_per_action 1 ("Maximum 1
+# Spirit summoned per Spell cast"; poe2db: "Fire Area Spells summon a Spirit on use", "Fire Projectile Spells summon a
+# Spirit on first target Hit"). Spiritfire (SpiritsOfSoleraiSpell, castTime 1, UsedByProxy). PoB maps neither the limit nor
+# the duration (checked: vendor SkillStatMap and the overlay's skill: no statMap) and scores Spiritfire as one caster at
+# its castTime in Full DPS whatever casts Fire Spells: POE2T31308, Sword Slash + Spirits of Solerai + a Fireball pressed 0
+# times: Spiritfire 21.3 DPS kept (232.27 -> 253.49). Now: Spirits up = min(limit, the build's Fire Spell uses a second x
+# the Spirit duration) (each use one Spirit, MEDIUM: a Projectile Spell's on its first Hit, its uses read as hits on the
+# boss; triggered spells aren't "used", the game's Trigger definition), each casting Spiritfire at PoB's one-caster rate
+# (a Spirit's cast rate isn't published). The headline is the cautious reading, at most PoB's one caster (Spirits up
+# below 1: PoB's entry cut; above 1: PoB's kept): whether each Spirit casts Spiritfire throughout its 12 s is
+# UNVERIFIED (RESEARCH), and that reading (all Spirits up casting; POE2T31311, Fireball main: 6.46 Spirits, +132.6 DPS
+# over PoB's 20.5) is a not-counted row.
+# Uses: preview.buried._uses (the main skill's own share, else its group's chosen rate). No Fire Spell used: 0, said.
+# Meta Minions' Fire Spells aren't read (an UNDERCOUNT for a Demon Magus build, named).
+SPIRITFIRE_ID = "SpiritsOfSoleraiSpell"
+SPIRITFIRE = "Spiritfire"
+SPIRITS_OF_SOLERAI = "Spirits of Solerai"
+SOLERAI_LIMIT_STAT = "base_number_of_spirits_of_solerai_allowed"
+SOLERAI_SECONDS = 12.0
+
+
+def solerai_spirits(uses: dict[str, tuple[float, str]], limit: float, seconds: float) -> tuple[float, str]:
+    """(Spirits of Solerai up on average, how) from {Fire Spell: (uses a second, how)}, the limit and their seconds."""
+    total = sum(max(number(u), 0.0) for u, _ in uses.values())
+    seconds = number(seconds) or SOLERAI_SECONDS
+    up = min(max(number(limit), 1.0), total * seconds)
+    parts = ", ".join(f"{n} {number(u):.2f}/s ({h})" for n, (u, h) in uses.items()) or "no Fire Spell used"
+    return up, (f"{total:.2f} Fire Spell uses a second ({parts}) x {seconds:g} s, at most {number(limit):g}: "
+                f"{up:.2f} Spirits up")
+
+
+def spirits_of_solerai_model(entry: float, spirits: float, how: str) -> tuple[dict, float, list[dict]]:
+    """({"Spiritfire": DPS to cut}, added DPS, notes): PoB's one-caster `entry` x `spirits` up."""
+    kept = min(spirits, 1.0)
+    cut = {SPIRITFIRE: entry * (1 - kept)} if kept < 1 and entry > 0 else {}
+    added = 0.0  # (the cautious headline: at most PoB's one caster; the many-Spirits reading a row below)
+    notes = [{
+        "label": "Spirits of Solerai: Spiritfire at the Spirits your Fire Spells make*",
+        "value": f"{entry * kept:,.1f} DPS (PoB's {entry:,.1f} for one Spirit x {kept:.2f})",
+        "confidence": "MEDIUM-LOW", "entry": "model-gemr16-spirits-of-solerai",
+        "basis": (how + ". Counted at most PoB's one Spirit casting (the cautious reading: how often a Spirit casts "
+                  "Spiritfire isn't published, UNVERIFIED). PoB scores one Spirit whatever casts Fire Spells. Meta "
+                  "Minions' Fire Spells not read"),
+        "play": ("Cast Fire Spells: each makes a Spirit of Solerai for 12 s. Without Fire Spells: 0; as built: "
+                 f"{entry * kept:,.1f} DPS")}]
+    if spirits > 1:
+        notes.append({"label": "Spirits of Solerai if every Spirit up casts throughout (not counted)",
+                      "value": f"{entry * spirits:,.1f} DPS", "confidence": "LOW", "entry": "model-gemr16-spirits-of-solerai",
+                      "basis": (f"{spirits:.2f} Spirits up each casting Spiritfire at PoB's one-caster rate: "
+                                f"{entry * spirits - entry:+,.1f} DPS over the headline (RESEARCH: a Spirit's casts)")})
+    return cut, added, notes
+
+
+# (GEMR16, row 3; an OVERCOUNT: PoB's always-up DoT, 537 DPS at level 20) Blood Pool (TriggeredSandDiskBloodGroundPlayer,
+# 1.0 other.lua; poe2db Blood_Pool): "Creates an area of Blood Ground when your Sand Disks expire, matching the size of
+# the Sand Disk"; base_physical_damage_to_deal_per_minute, base_skill_effect_duration 4000. Its one source in the 1.0
+# files: the sword suffix ConquerorsSwordVampiricSandDisks1 ("Trigger Blood Pool when your Sand Disks expire",
+# sand_disk_trigger_blood_ground_on_end; checked: every Mods row's Stat1-4 against that Stats row, game 27434897,
+# scratch/gemr16/q_bp2.py; poe2db's page names no source). PoB counts its DoT always up in Full DPS ("Full DoT DPS"):
+# POE2T31308, Sword Slash + Blood Pool in Full DPS 232.27 -> 769.17 in our score too (x3.3), with no Sand Disk made.
+# Now: Blood Ground up min(1, expiry events a second x its duration) (grounds overlap, not stack: one DoT, MEDIUM),
+# the boss taken inside it (LOW: where a disk ends isn't modelled); expiries are the build's Sand Disks
+# (preview.buried.disk_supply: each disk expires once; Sand Scour's 3 a use one event), so no Sand Disk: 0, said. The
+# score's added source is that less PoB's always-up count where scored. Sand Disk makers disk_supply doesn't read yet
+# (mech-r1's MECHR4 rewrite: Sword Slash / Perforate from Sand Stance, Gladiator's Prowess, the Glory disk) are an
+# UNDERCOUNT here until it merges.
+BLOOD_POOL = "Blood Pool"
+BLOOD_POOL_ID = "TriggeredSandDiskBloodGroundPlayer"
+BLOOD_POOL_SECONDS = 4.0
+
+
+def blood_pool_model(dot: float, seconds: float, events: float, events_how: str, counted: float
+                     ) -> tuple[float, list[dict]]:
+    """(added DPS, notes): Blood Pool's DoT `dot` x its Blood Ground's uptime from `events` disk expiries a second,
+    less PoB's `counted` always-up figure."""
+    seconds = number(seconds) or BLOOD_POOL_SECONDS
+    up = min(1.0, max(number(events), 0.0) * seconds)
+    have = max(number(dot), 0.0) * up
+    return have - counted, [{
+        "label": "Blood Pool: Blood Ground where Sand Disks expire*", "value": f"{have:,.1f} DPS",
+        "confidence": "MEDIUM-LOW" if up > 0 else "MEDIUM", "entry": "model-gemr16-blood-pool",
+        "basis": (f"{events:.3f} Sand Disk expiries a second ({events_how}) x {seconds:g} s = Blood Ground up {up:.0%} "
+                  f"(overlapping grounds one DoT), at {dot:,.1f} a second; the boss taken inside it (LOW). "
+                  + (f"PoB counts {counted:,.1f} always up, so {have - counted:+,.1f} is added. " if counted > 0 else "")
+                  + "Sand Disk makers not read yet (Sword Slash / Perforate from Sand Stance, Gladiator's Prowess, "
+                  "the Glory disk) would add to it (an UNDERCOUNT where the build has them)"),
+        "play": ("Make Sand Disks near the boss: each one that expires leaves Blood Ground for 4 s. Without Sand Disks: "
+                 f"0; as built: {have:,.1f} DPS")}]

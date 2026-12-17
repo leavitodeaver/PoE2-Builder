@@ -7372,7 +7372,9 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
 
     groups = [g for g in build.groups() if g["enabled"]]
     names = {g["index"]: [x["name"] for x in g.get("skills") or []] for g in groups}
-    if not any(models.PROFANE_DECAY in n or models.TWISTED_PACT in n for n in names.values()):
+    from builder.search import r10_gemr1 as gemr16_wh  # (GEMR16: Wasting Hex's Wasting Torment, as Profane Decay)
+    if not any(models.PROFANE_DECAY in n or models.TWISTED_PACT in n or gemr16_wh.WASTING_TORMENT in n
+               or gemr16_wh.BLOOD_POOL in n for n in names.values()):
         return [], []
     gems = getattr(build.ctx, "gems", {}) or {}
     full = models.number(stats.get("FullDPS"))
@@ -7381,7 +7383,7 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
     main_index = build.call("groups")["mainSocketGroup"]
     casts = {(s.name, s.group): s.cast_time for s in found}
     scored = bool(getattr(build.objective, "full", False))  # (a Full DPS group's damage is scored only then)
-    decay, pacts = [], []
+    decay, pacts, wasting, pools = [], [], [], []
     for group in groups:
         index, skills = group["index"], names[group["index"]]
         own = lambda name: (build.call("setRates", index=index, active=skills.index(name) + 1)["sets"] or [{}])[0]
@@ -7398,6 +7400,20 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
                           "landings": landings, "how": how, "in_full": scored and bool(group.get("fullDPS")),
                           "aura": use is not None and "Blasphemy" in use.how,  # (R35-20: no Decay under Blasphemy)
                           "by_hand": use is not None and use.by_hand, "fight": fight})
+        if gemr16_wh.BLOOD_POOL in skills:  # (GEMR16: r10_gemr1.BLOOD_POOL's note)
+            row = own(gemr16_wh.BLOOD_POOL)
+            pools.append((row.get("TotalDot"), row.get("Duration"), scored and bool(group.get("fullDPS"))))
+        if gemr16_wh.WASTING_TORMENT in skills:  # (GEMR16: r10_gemr1.WASTING_TORMENT's note)
+            curse = next((n for n in skills if n != gemr16_wh.WASTING_TORMENT
+                          and "AppliesCurse" in ((gems.get(n) or {}).get("skillTypes") or [])), None)
+            use = next((u for u in curses if u.name == curse), None)
+            row = own(gemr16_wh.WASTING_TORMENT)
+            if use is None:
+                landings, how = 0.0, f"{curse or 'its curse'}: no application read"
+            else:
+                landings, how = models.curse_landings(use, casts.get((curse, index)) or 0.0, fight)
+            wasting.append({"curse": curse, "dot": row.get("TotalDot"), "seconds": row.get("Duration"),
+                            "landings": landings, "how": how, "in_full": scored and bool(group.get("fullDPS"))})
         if models.TWISTED_PACT in skills:
             cry = next((n for n in skills if "Warcry" in ((gems.get(n) or {}).get("skillTypes") or [])), None)
             row = own(models.TWISTED_PACT)
@@ -7425,6 +7441,22 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
         added, decay_notes = models.profane_decay_model(decay)
         mods += [models.added_input("ProfaneDecay", added)] if abs(added) > 1e-9 else []
         notes += decay_notes
+    if pools:  # (GEMR16: Blood Pool at the build's Sand Disk expiries; one Blood Ground DoT)
+        from builder.preview import buried as gemr16_bur
+        bp_main = next((s for s in found if s.group == main_index), None)
+        bp_disks = gemr16_bur.disk_supply(build, bp_main, stats)
+        bp_events = sum(rate / (gemr16_bur.SCOUR_DISKS if name == gemr16_bur.SAND_SCOUR else 1.0)
+                        for name, rate, _ in bp_disks.makers)
+        bp_dot, bp_seconds, _ = max(pools, key=lambda p: models.number(p[0]))
+        bp_counted = sum(models.number(p[0]) for p in pools if p[2])
+        added, bp_notes = gemr16_wh.blood_pool_model(models.number(bp_dot), models.number(bp_seconds), bp_events,
+                                                     bp_disks.how(), bp_counted)
+        mods += [models.added_input("BloodPool", added)] if abs(added) > 1e-9 else []
+        notes += bp_notes
+    if wasting and gemr16_wh.WASTING_ENTRY not in forbidden:
+        added, wasting_notes = gemr16_wh.wasting_torment_model(wasting)
+        mods += [models.added_input("WastingTorment", added)] if abs(added) > 1e-9 else []
+        notes += wasting_notes
     if pacts and rules10.on():  # (R10 MECH147, 1.0.0 line 544: Corrupted Blood a pool, no DoT; models.twisted_pact_10)
         tp_cry = next((models.number(n.get("cb_inflict")) for n in stat_notes if n.get("entry") == models.CRY_ENTRY), 0.0)
         added, tp_mods, pact_notes = models.twisted_pact_10(pacts, stats, tp_cry, forbidden,
@@ -11239,6 +11271,8 @@ class Assumptions:
                                                                "_parried_seconds": parried_s, "_distance": parry_metres},
                                                  parry_eats, parry_stun, refute_stun, parried_payoff, parry_keep)
             hand_mods, hand_notes = hand_mods + aw_mods, hand_notes + aw_notes
+        sos_mods, sos_notes = self.spirits_of_solerai(found, main, stats)  # (GEMR16: Spiritfire at the Spirits made)
+        hand_mods, hand_notes = hand_mods + sos_mods, hand_notes + sos_notes
         # (MECHB37: Lioneye's Glare's Repeats out of Presence; PARSE2: the "chance to Repeat an additional time" lines)
         repeats_added = 0.0  # (AUDIT93 A67-297: Barrage adds these to its own, below)
         if any(models.LIONEYE.search(t.strip()) or models.REPEAT_CHANCE.search(t.strip()) for t in texts):
@@ -26065,6 +26099,40 @@ class Assumptions:
                                                         number(row.get("duration")), how)
         self.cut_entries(cuts, side=True)
         return mods, notes
+
+    def spirits_of_solerai(self, found: list, main, stats: dict) -> tuple[list[dict], list[dict]]:
+        """(GEMR16) (mods, notes) for Spirits of Solerai's Spiritfire (r10_gemr1.spirits_of_solerai_model): PoB's
+        one-caster entry x the Spirits the build's Fire Spell uses keep up."""
+        from builder.preview import buried
+        from builder.search import r10_gemr1
+
+        build = self.build
+        group = next((g for g in build.groups() if g.get("enabled") is not False and g.get("fullDPS")
+                      and any(s.get("id") == r10_gemr1.SPIRITFIRE_ID for s in g.get("skills") or [])), None)
+        if group is None:
+            return [], []
+        entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        entry = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries
+                    if e.get("name") == r10_gemr1.SPIRITFIRE)
+        if entry <= 0:
+            return [], []
+        gems = getattr(build.ctx, "gems", {}) or {}
+        uses = {}
+        for s in found:
+            types = set((gems.get(s.name) or {}).get("skillTypes") or [])
+            if (s.name in (r10_gemr1.SPIRITFIRE, r10_gemr1.SPIRITS_OF_SOLERAI) or s.triggered
+                    or not {"Spell", "Fire"} <= types or types & {"Triggered", "Persistent", "UsedByProxy"}):
+                continue
+            got, how, _ = buried._uses(build, main, stats, s.name)
+            if got > 0:
+                uses[s.name] = (got, how or "its group's rate")
+        raw = build.call("activeSkills", levelStats=[r10_gemr1.SPIRITS_OF_SOLERAI])["skills"]
+        sos = next((s for s in raw if s.get("name") == r10_gemr1.SPIRITS_OF_SOLERAI and not s.get("disabled")), {})
+        limit = number((sos.get("levelStats") or {}).get(r10_gemr1.SOLERAI_LIMIT_STAT)) or 1.0
+        spirits, how = r10_gemr1.solerai_spirits(uses, limit, r10_gemr1.SOLERAI_SECONDS)
+        cut, added, notes = r10_gemr1.spirits_of_solerai_model(entry, spirits, how)
+        self.cut_entries(cut, side=True)
+        return ([models.added_input("Spiritfire", added)] if added > 0 else []), notes
 
     def side_trigger_cuts(self) -> list[dict]:
         """(MECHB46; GEM26's sweep, the manager 10:50) Infernal Cry's Combust and Ancestral Cry's Volcanic Eruption /

@@ -54,3 +54,31 @@ def test_ferocity_speed_at_the_share_finding_a_charge():
     mods, _ = g.ferocity_mods("Sword Slash", 0.17, 0.88, 40.0, 2.3, "flow")  # PoB gave all 40%: divided out
     assert abs((1 + mods[0]["value"] / 100) * 1.4 - (1 + 0.4 * share)) < 1e-4
     assert g.ferocity_mods("Sword Slash", 1.0, 1.0, 40.0, 2.0, "")[0] == []  # every use finds one: PoB's own stands
+
+
+def test_wasting_torment_at_the_curse_landings():
+    part = {"curse": "Despair", "dot": 366.6, "seconds": 8.0, "landings": 1 / 16, "how": "x", "in_full": True}
+    added, notes = g.wasting_torment_model([part])  # up 50%: half of PoB's always-up count comes off
+    assert abs(added - (366.6 * 0.5 - 366.6)) < 1e-6 and "50%" in notes[0]["basis"]
+    added, _ = g.wasting_torment_model([{**part, "landings": 0.0}])
+    assert abs(added + 366.6) < 1e-6
+    added, _ = g.wasting_torment_model([{**part, "in_full": False, "landings": 0.2}])
+    assert abs(added - 366.6) < 1e-6
+
+
+def test_solerai_spirits_from_fire_spell_uses():
+    up, how = g.solerai_spirits({}, 9, 12)
+    assert up == 0.0 and "no Fire Spell used" in how
+    cut, added, _ = g.spirits_of_solerai_model(21.3, up, how)
+    assert abs(cut[g.SPIRITFIRE] - 21.3) < 1e-9 and added == 0.0
+    up, _ = g.solerai_spirits({"Fireball": (0.5, "pressed")}, 9, 12)  # 6 Spirits up
+    cut, added, _ = g.spirits_of_solerai_model(21.3, up, "")
+    assert up == 6.0 and cut == {} and added == 0.0  # (the cautious headline: PoB's one Spirit)
+    assert g.solerai_spirits({"Fireball": (2.0, "main")}, 9, 12)[0] == 9.0
+
+
+def test_blood_pool_at_sand_disk_expiries():
+    added, notes = g.blood_pool_model(536.9, 4.0, 0.0, "no maker in the build: 0", 536.9)
+    assert abs(added + 536.9) < 1e-9 and "0%" in notes[0]["basis"]
+    added, _ = g.blood_pool_model(536.9, 4.0, 0.125, "Sand Scour", 536.9)  # up 50%
+    assert abs(added + 536.9 / 2) < 1e-9
