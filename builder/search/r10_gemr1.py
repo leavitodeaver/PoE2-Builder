@@ -4281,3 +4281,62 @@ def nightmare(build, main, stats: dict, assume) -> tuple[float, list[dict], bool
                   "play": ("Make Shades (Shroud, Duplicity, the Assassin's Stealth) to fill Nightmare's Glory (10 a "
                            "Shade, 100 a use), then cast it with Shades out: each becomes a demon attacking for 15 s. "
                            "Without Shade makers: no Glory, no demons.")}], True
+
+
+# Jagged Edge (R10 GEMR14; stub row 167, gemmap1_classes.tsv: all 4 stats unmapped). 1.0 JaggedEdgePlayer (Persistent
+# Buff with Reservation; melee weapons): "While active, extracting Impales coats your Melee Weapons in shards. Each shard
+# grants base Physical damage to your Melee Hits." jagged_edge.csd: "Grants {0} to {1} added Physical Damage with Melee
+# Attacks per Shard", "Shard duration is {0} seconds", "Maximum {0} shards". Its set (game 27404403 StatSet 1007):
+# skill_buff_grants_jagged_edge_base_buff_duration_ms 8000, per level skill_buff_grants_maximum_jagged_edges_+ and the
+# min / max added Physical (JE_LEVELS; 21 shards of 3-4 at 20; quality +0.1 shard a point). PoB maps none (checked:
+# overlay / vendor SkillStatMap; no reader on any lane tip: git grep of 'Jagged Edge' / jagged_edge over builder + engine
+# of gem-10, mech-r1, parse-3, fixup-2, items-17, roles-1, rel-6, pbexport-8, seedfix-1: only a base-implicit text;
+# poe2db not fetched: UNVERIFIED second source).
+# Model (the build's own Impale flow; none: 0): one shard per Impale Extracted (MEDIUM: "extracting Impales coats ... in
+# shards"; the count a shard per Extraction is the reading, UNVERIFIED), each lasting 8 s x the skill's duration modifier;
+# shards held = min(maximum, Extractions a second x seconds). Extractions a second: assumptions.impale's own flow
+# (r10_models10.impale_flow over the main skill and the other Impale sources: min(inflicted, extract capacity)). Added:
+# (min, max) x shards to Melee Attacks (PoB's PhysicalMin / Max with the Melee mod flag). Not read: the "+" maximum taken
+# as the whole maximum (the text "Maximum {0} shards"); "+N to level" lines.
+JAGGED_EDGE = "Jagged Edge"
+JE_SECONDS = 8.0
+JE_TAG = "GEMR14JaggedEdge"
+JE_LEVELS = {1: (2, 1, 2), 2: (3, 1, 2), 3: (4, 1, 2), 4: (5, 1, 2), 5: (6, 1, 2), 6: (7, 1, 2), 7: (8, 1, 2), 8: (9, 1, 3),
+             9: (10, 1, 3), 10: (11, 1, 3), 11: (12, 1, 3), 12: (13, 2, 3), 13: (14, 2, 3), 14: (15, 2, 3), 15: (16, 2, 3),
+             16: (17, 2, 4), 17: (18, 2, 4), 18: (19, 2, 4), 19: (20, 2, 4), 20: (21, 3, 4), 21: (22, 3, 4), 22: (23, 3, 4),
+             23: (24, 3, 4), 24: (25, 3, 4), 25: (26, 3, 4), 26: (27, 3, 4), 27: (28, 3, 4), 28: (29, 3, 5), 29: (30, 3, 5),
+             30: (31, 3, 5), 31: (32, 3, 5), 32: (33, 3, 5), 33: (34, 3, 5), 34: (35, 3, 5), 35: (36, 3, 5), 36: (37, 4, 5),
+             37: (38, 4, 5), 38: (39, 4, 5), 39: (40, 4, 5), 40: (41, 4, 5)}  # (level: (max shards, min, max added))
+
+
+def jagged_edge_shards(extractions: float, seconds: float, most: float) -> float:
+    """Shards held on average: min(`most`, `extractions` a second x `seconds`)."""
+    return min(max(number(most), 0.0), max(number(extractions), 0.0) * max(number(seconds), 0.0))
+
+
+def jagged_edge(build, extractions: float) -> tuple[list[dict], str]:
+    """(mods, how) for Jagged Edge (see above) at `extractions` Impales Extracted a second; nothing without the gem."""
+    if not rules10.on() or not callable(getattr(build, "groups", None)):
+        return [], ""
+    group = next((g for g in build.groups() if g.get("enabled", True)
+                  and any(x.get("name") == JAGGED_EDGE and x.get("enabled", True) for x in g.get("gems") or [])), None)
+    if group is None:
+        return [], ""
+    from builder.search import models
+    gem = next((x for x in group.get("gems") or [] if x.get("name") == JAGGED_EDGE), {})
+    level = int(number(gem.get("level")) or 20)
+    most, lo, hi = JE_LEVELS[max(1, min(level, max(JE_LEVELS)))]
+    most += int(number(gem.get("quality")) * 0.1)
+    try:
+        row = next(iter(build.call("useRates", indices=[group["index"]])["rates"] or []), None) or {}
+    except Exception:
+        row = {}
+    seconds = JE_SECONDS * (number(row.get("durationMod")) or 1.0)
+    shards = jagged_edge_shards(extractions, seconds, most)
+    if shards <= 0:
+        return [], (f"{JAGGED_EDGE}: no Impale Extracted (the build's Impale flow), no shard: 0")
+    mods = [models.raw_mod("PhysicalMin", "BASE", round(lo * shards, 2), tag=JE_TAG, mod_flags=["Melee"]),
+            models.raw_mod("PhysicalMax", "BASE", round(hi * shards, 2), tag=JE_TAG, mod_flags=["Melee"])]
+    return mods, (f"{JAGGED_EDGE}: {extractions:.2f} Impales Extracted a second x {seconds:.1f} s a shard = {shards:.2f} "
+                  f"shards (at most {most}), +{lo * shards:.1f}-{hi * shards:.1f} added Physical to Melee Attacks (one "
+                  "shard an Extraction: MEDIUM)")

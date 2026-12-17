@@ -8163,8 +8163,10 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         graven_uses += min(g_speed, graven_stakes_uses(build, number(g_row.get("FiringRate")) or g_speed,
                                                        min(number(g_row.get("ChanceToNotConsumeAmmo")), 100.0), texts))
     graven_mods, graven_how = r10_models10.graven_stakes_mods(texts, *r10_models10.impale_flow(row, others), graven_uses)
-    mods = mods + stack_mods + pinned_mods + necrotic_mods + graven_mods
-    other_how = "; ".join(p for p in (other_how, stack_how, pinned_how, necrotic_how, graven_how) if p)
+    from builder.search import r10_gemr1  # (R10 GEMR14: Jagged Edge's shards, one an Extraction)
+    jagged_mods, jagged_how = r10_gemr1.jagged_edge(build, min(*r10_models10.impale_flow(row, others)))
+    mods = mods + stack_mods + pinned_mods + necrotic_mods + graven_mods + jagged_mods
+    other_how = "; ".join(p for p in (other_how, stack_how, pinned_how, necrotic_how, graven_how, jagged_how) if p)
     poisoned, poisoned_how = impale_poisoned_share(build) if (own > 0 or other > 0) and rules10.on() else (0.0, "")
     blast = models.impale_explosion_factor(poisoned)
     if blast > 1.0:  # (R10 MECHBB1, 1.0.0 line 564: the Extraction's explosion on a Poisoned boss)

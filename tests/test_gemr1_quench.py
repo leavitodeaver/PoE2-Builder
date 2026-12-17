@@ -1667,3 +1667,21 @@ def test_gemr14_nightmare(monkeypatch):
     assert held and dps == 0.0
     groups.clear()
     assert g.nightmare(build, main, {}, assume) == (0.0, [], False) and build.shades_made is None
+
+
+def test_gemr14_jagged_edge(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert g.JE_LEVELS[20] == (21, 3, 4) and len(g.JE_LEVELS) == 40  # (game StatSet 1007)
+    assert g.jagged_edge_shards(0.5, 8.0, 21) == pytest.approx(4.0)
+    assert g.jagged_edge_shards(5.0, 8.0, 21) == pytest.approx(21.0)  # (at most the maximum)
+    groups = [{"index": 3, "enabled": True, "gems": [{"name": "Jagged Edge", "level": 20, "quality": 0}]}]
+    build = SimpleNamespace(groups=lambda: groups,
+                            call=lambda what, **kw: {"rates": [{"name": "Jagged Edge", "durationMod": 1.5}]})
+    mods, how = g.jagged_edge(build, 0.5)  # (0.5 x 12 s = 6 shards: 18-24 added Physical to Melee Attacks)
+    assert [m["value"] for m in mods] == [pytest.approx(18.0), pytest.approx(24.0)]
+    assert all(m["modFlags"] == ["Melee"] and m["tag"] == g.JE_TAG for m in mods)
+    assert g.jagged_edge(build, 0.0)[0] == [] and "no shard" in g.jagged_edge(build, 0.0)[1]
+    groups.clear()
+    assert g.jagged_edge(build, 1.0) == ([], "")
