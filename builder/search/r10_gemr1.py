@@ -396,6 +396,43 @@ MOLTEN_HIT_LIMIT_STAT = "anvil_hit_limit"
 MOLTEN_HIT_LIMIT, MOLTEN_ANVIL_SECONDS, MOLTEN_GATE = 6.0, 10.0, 0.3
 MOLTEN_SHOCKWAVE_ENTRY = "model-gemr17-molten-shockwave"
 MOLTEN_FORGED_ENTRY = "model-gemr17-molten-forged"
+# (GEMR31; RESEARCH125 B7(a), MEDIUM; MECHR26 row 216, the named UNDERCOUNT) The Ignited Anvil: the skill text "When
+# Ignited, the shockwaves deal extra Fire Damage" (the Shockwave set: 50% of Physical gained as extra Fire while the Anvil
+# is Ignited). Its ailment threshold IS in the data: MoltenForgeShockwavePlayer spawned_object_ailment_threshold
+# (GrantedEffectStatSetsPerLevel of game 27464856, gem levels 1-40: ANVIL_THRESHOLD; poe2db the same stat). The chance a
+# Fire Hit Ignites it, as against a monster (PoB CalcOffence 5622: hit / threshold x IgniteChanceMultiplier 20, plus flat
+# chance, x increased / more): the main skill's IgniteChanceOnHit against the boss x the boss's threshold / the anvil's
+# (exact for the damage part; a flat 'chance to Ignite' line is scaled with it, the high side; capped at 100%; row: the
+# chance against the boss, the lower side). Only the main's own Hits on the anvil read (side Strikes' Ignite not read:
+# an UNDERCOUNT, named). The Anvil Ignited for PoB's IgniteDuration after each igniting Hit: the share of a life's
+# shockwaves on an Ignited Anvil = 1 - exp(-c x r x D) (c the chance, r the main's hits a second on it, D the duration),
+# the life's first shockwave never (the Hit that ignites it is the one that triggers it: the lower reading). The extra:
+# 50% x the shockwave's hit x its Physical share, taken as the main skill's Physical share of its hit (PoB's
+# PhysicalHitAverage / AverageHit: LOW, the shockwave is your weapon's Attack), through the boss's Fire mitigation as
+# PoB has the hit (not re-read: LOW).
+ANVIL_THRESHOLD = (18, 32, 54, 82, 120, 167, 230, 312, 416, 550, 719, 933, 1204, 1543, 1970, 2508, 3181, 4016, 5059, 6357,
+                   6627, 7186, 8189, 9431, 10967, 12867, 15206, 18100, 21657, 26040, 30988, 36876, 43882, 52219, 62141,
+                   73948, 87998, 104717, 124613, 148290)
+ANVIL_IGNITED_GAIN = 0.50
+
+
+def anvil_threshold(gem_level: int) -> float:
+    """(GEMR31) The Anvil's ailment threshold at Molten Forge's gem level (1-40, clamped)."""
+    return float(ANVIL_THRESHOLD[min(max(int(gem_level), 1), len(ANVIL_THRESHOLD)) - 1])
+
+
+def anvil_ignite_chance(boss_chance_pct: float, boss_threshold: float, anvil: float) -> float:
+    """(GEMR31) The chance (0-1) one Hit Ignites the Anvil, from the same Hit's chance against the boss."""
+    if boss_chance_pct <= 0 or anvil <= 0:
+        return 0.0
+    return min(1.0, boss_chance_pct / 100 * (boss_threshold / anvil if boss_threshold > 0 else 1.0))
+
+
+def anvil_ignited_share(chance: float, hits: float, duration: float, waves: float) -> float:
+    """(GEMR31) The share of a life's `waves` shockwaves made while the Anvil is Ignited (the first never)."""
+    if chance <= 0 or hits <= 0 or duration <= 0 or waves <= 1:
+        return 0.0
+    return (1 - math.exp(-chance * hits * duration)) * (waves - 1) / waves
 
 
 def anvil_shockwaves(hit_rate: float, life: float, limit: float, gate: float = MOLTEN_GATE) -> tuple[float, float]:
@@ -411,7 +448,7 @@ def anvil_shockwaves(hit_rate: float, life: float, limit: float, gate: float = M
 
 def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[tuple[str, float, bool]], hit: float,
                        counted: bool, main_slam_uses: float, forge_is_main: bool, claimed: float = 0.0,
-                       main_name: str = "") -> tuple[float, float, list[dict]]:
+                       main_name: str = "", ignite: tuple | None = None) -> tuple[float, float, list[dict]]:
     """(shockwave DPS added, Forged in Flame share of the main Slam's uses, notes). `hitters`: (name, hits a second on
     the anvil, is a Strike); `hit`: one shockwave's AverageDamage; `counted`: Molten Forge's group is scored;
     `main_slam_uses`: the main skill's uses a second if it is a Slam (0 otherwise); `claimed`: the share Stunforged
@@ -421,6 +458,18 @@ def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[t
     waves, hits = anvil_shockwaves(rate, life, limit)
     paced = min(limit, life / MOLTEN_GATE) if life > 0 else 0.0
     added = anvils * waves * hit if counted else 0.0
+    # (GEMR31) the Ignited Anvil: ignite = (chance a main Hit ignites it, the main's hits a second on it, Ignite
+    # duration, Physical share, the chance against the boss, how)
+    ig_text, ig_added = ("The Ignited Anvil: no Fire Hit of the main skill on it (0)", 0.0)
+    if ignite and counted:
+        c, r_main, dur, phys, c_boss, ig_how = ignite
+        share = anvil_ignited_share(c, r_main, dur, waves)
+        ig_added = anvils * waves * hit * ANVIL_IGNITED_GAIN * phys * share
+        low = anvils * waves * hit * ANVIL_IGNITED_GAIN * phys * anvil_ignited_share(c_boss, r_main, dur, waves)
+        ig_text = (f"The Ignited Anvil (+{ANVIL_IGNITED_GAIN:.0%} of Physical as extra Fire): {ig_how}; {share:.0%} of "
+                   f"the shockwaves on an Ignited Anvil x {phys:.0%} Physical (the main's share, LOW): +{ig_added:.1f} "
+                   f"DPS (row, at the chance against the boss {c_boss:.0%}: +{low:.1f})")
+        added += ig_added
     who = "; ".join(f"{n} {h:.2f}/s{' (Strike)' if s else ''}" for n, h, s in hitters) or "nothing hits it"
     notes = [{
         "label": f"{MOLTEN_FORGE}: anvil shockwaves*", "value": f"+{added:.1f} DPS",
@@ -429,8 +478,8 @@ def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[t
                   f"= {hits:.2f} a life, a shockwave at most every {MOLTEN_GATE:g} s: {waves:.2f} a life x "
                   f"{hit:.1f} a shockwave (its set's AverageDamage)"
                   + ("" if counted else ": Molten Forge's group isn't in Full DPS, so not counted")
-                  + f". Row, paced (one hit every {MOLTEN_GATE:g} s): {anvils * paced * hit:.1f} DPS. The Ignited "
-                    f"Anvil's 50% of Physical as extra Fire not counted (an UNDERCOUNT)"),
+                  + f". Row, paced (one hit every {MOLTEN_GATE:g} s): {anvils * paced * hit:.1f} DPS. " + ig_text
+                  + ". Side Strikes' Ignites on it not read (an UNDERCOUNT)"),
         "play": (f"Drop the anvil on the boss and hit it with your attacks: no hits 0, with {main_name or 'them'} "
                  f"+{added:.1f} DPS; spacing hits {MOLTEN_GATE:g} s apart gets all {limit:g} shockwaves")}]
     gains = anvils * hits * (strike / rate) if rate > 0 else 0.0
@@ -497,8 +546,26 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
                                            else models.main_paid_cut(build)) if "Slam" in main_types else 0.0
     claimed = sum(number(m.get("value")) for m in prior_mods
                   if m.get("tag") == STUNFORGED_ENTRY and m.get("name") == "DamageGainAsFire") / FORGED_GAIN_PCT
+    ignite = None
+    main_hits = next((h for n, h, _ in hitters if n == main.name), 0.0)
+    if main_hits > 0:
+        ig = build.call("stats", fields=["IgniteChanceOnHit", "EnemyAilmentThreshold", "IgniteDuration",
+                                         "PhysicalHitAverage", "AverageHit"]) or {}
+        c_boss = number(ig.get("IgniteChanceOnHit"))
+        if c_boss > 0:
+            gem_level = int(number(anvil.get("gemLevel")) or number(anvil.get("level")) or 20)
+            anvil_t = anvil_threshold(gem_level)
+            boss_t = number(ig.get("EnemyAilmentThreshold"))
+            c = anvil_ignite_chance(c_boss, boss_t, anvil_t)
+            dur = number(ig.get("IgniteDuration")) or 4.0
+            avg = number(ig.get("AverageHit"))
+            phys = min(1.0, number(ig.get("PhysicalHitAverage")) / avg) if avg > 0 else 0.0
+            ignite = (c, main_hits, dur, phys, c_boss / 100,
+                      f"{main.name} Ignites it at {c:.0%} a Hit ({c_boss:.0f}% against the boss's {boss_t:,.0f} "
+                      f"threshold, the Anvil's {anvil_t:,.0f} at gem level {gem_level}), {main_hits:.2f} Hits a second "
+                      f"on it, Ignite {dur:.1f} s")
     added, share, notes = molten_forge_model(anvils, life, limit, hitters, number(wave.get("AverageDamage")), counted,
-                                             slam_uses, forge_is_main, claimed, main.name)
+                                             slam_uses, forge_is_main, claimed, main.name, ignite)
     mods = []
     if added > 0 and MOLTEN_SHOCKWAVE_ENTRY not in forbidden:
         mods.append(models.added_input("MoltenForgeShockwave", added))
