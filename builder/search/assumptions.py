@@ -28439,13 +28439,23 @@ class Assumptions:
         Briskwrap's tick on the add corpses they leave (flasks.brisk_consumes)."""
         consumers = Assumptions.corpse_consumers(self, found, main, stats) if consumers is None else consumers
         present = {s.name for s in found}
+        # (MECHR13, A67-395: models.CORPSE_FLOW's note) Kelari's Malediction consumes passively, one corpse every
+        # kelari_interval s, not at its Persistent skill's use rate (an assumed consumer, LOW)
+        kelari = next((s for s in found if s.name == models.KELARI and s.corpses and not s.wrong_weapon), None)
+        consumers = [(n, 1.0 / models.kelari_interval(kelari)[0] if kelari is not None and n == models.KELARI
+                      and models.kelari_interval(kelari)[0] > 0 else u) for n, u in consumers]
         rows = [(name, uses, models.DEVOUR_CORPSES_A_USE if name == flasks_mod.DEVOUR_SKILL else 1.0)
                 for name, uses in consumers]
         supply = models.corpse_supply(present, stats)
         add_rate = models.add_corpse_rate(stats)
-        tick = flasks_mod.brisk_consumes(texts, add_rate, sum(max(u, 0.0) * e for _, u, e in rows))
+        asked = sum(max(u, 0.0) * e for _, u, e in rows)
+        tick = flasks_mod.brisk_consumes(texts, add_rate, asked)
+        # (MECHR13) the other "Every N seconds, Consume a Corpse" ticks (the Diadem, Crypt Keeper) on what is left
+        others = [t for t in texts if flasks_mod._brisk_every(t) is None]
+        assumed = models.assumed_ticks(others, max(add_rate - asked, 0.0) - number(tick[0]))
         how = models.add_corpses_note(stats) + (f"; {models.sacrifice_note(stats)}" if models.SACRIFICE in present else "")
-        return models.corpse_flow(rows, supply, add_rate, tick, how)
+        return models.corpse_flow(rows, supply, add_rate, tick, how, assumed,
+                                  frozenset({models.KELARI}) if kelari is not None else frozenset())
 
     def corpses_consumed(self, found: list[models.Skill], main: models.Skill | None, stats: dict,
                          consumers: list[tuple[str, float]] | None = None) -> tuple[float, str]:

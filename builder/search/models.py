@@ -42069,16 +42069,53 @@ def corpses_consumed(consumers: list[tuple[str, float]], supply: float, supply_h
 #   ask more than it gives;
 # - Briskwrap's tick ("Consume a Corpse in your Presence every 3 seconds", flasks.brisk_consumes): one each N s from the
 #   add corpses the skills leave (skills first, MEDIUM; the flasks reader's reading).
-# Not added (UNVERIFIED, the lower reading, as recovery.DIADEM's note): the Devouring Diadem's tick (whether its consume
-# sets off "when you Consume a Corpse" lines); Killing Blows that "Consume corpses to Recover" (Smite / Static Strike's
-# lines); Kelari's passive consume (its beetles' own model). Published by the assumptions as build.corpse_flow, put in
-# stats["_corpse_flow"] by Conditions.evidence. POE2_CORPSE_FLOW=0: as before.
+# (MECHR13, AUDIT100 A67-395: MECHR12 counted the three below as 0 on an UNVERIFIED claim, against CLAUDE.md rule 5)
+# Counted as a labelled ASSUMPTION (LOW), the lower reading (without them) in the note, POE2_CORPSE_TICKS_ASSUMED=0 off:
+# - the other "Every N seconds, Consume a (nearby) Corpse ..." ticks (CORPSE_TICK): the Devouring Diadem
+#   (UniqueConsumeCorpseRecoverLife1) and the two Domhan soul lines carrying its stat (UniqueDomhanQueenOfFilth4 /
+#   Endgame4, consume_nearby_corpse_every_3_seconds_to_recover_%_maximum_life), and the Witch notable Crypt Keeper
+#   (physical_witch13, consume_nearby_corpse_every_3_seconds_to_gain_bones_buff: "Every 3 seconds, Consume a Corpse in
+#   your Presence to gain 1 Defiler"; poe2db the same text). Each takes one corpse every N s from those the skills and
+#   Briskwrap leave (assumed_ticks; when the skills use every corpse the Diadem's race (diadem_take) swaps who takes it,
+#   no extra event). Whether these consumes set off "when you Consume a Corpse" is UNVERIFIED: the same verb as
+#   Briskwrap's tick, whose own item pairs it with that gain line, so they are counted, LOW.
+# - Kelari's Malediction's passive consume ("Harness Kelari's power to passively Consume Corpses in your Presence"): a
+#   corpse skill (TargetsDestructibleCorpses), but Persistent, so its use rate is not how often it consumes: it is read
+#   at one corpse every kelari_interval s (the beetle model's own rate), sharing the supply; same UNVERIFIED trigger
+#   question, LOW.
+# - Killing Blows that "Consume Corpses to Recover X% of maximum Life" (killing_blow_consumes_corpse_restore_%_life,
+#   smite_static_strike_killing_blow_consumes_corpse_restore_%_life): no PLAYER source in 1.0, so nothing to count
+#   (checked: game 27434897 every table with a stat column (q_all.py): only ActiveSkills rows smite / vaal_smite list
+#   them, no GrantedEffectStatSets / Mods / PassiveSkills row; the 1.0 overlay's Skills hold Smite only in spectre.lua, a
+#   monster; poe2db: no current Smite page (404), Static Strike is a buff only, 17 Dec 2026).
+# Published by the assumptions as build.corpse_flow, put in stats["_corpse_flow"] by Conditions.evidence.
+# POE2_CORPSE_FLOW=0: as before. The '"corpse" in full' branch of conditions._charge_rate_uncapped sees only consume
+# events (checked: every text in the 1.0 overlay's StatDescriptions, Skills descriptions, Uniques and Mod*.lua naming a
+# corpse and a charge: the "when you Consume a Corpse" gains, Profane Ritual's and Devour's (the kill branch first); the
+# rest gain nothing (Raise Zombie's consume, "does not Consume") or are Flask / Charm charges, not this reader's kinds).
 CORPSE_FLOW = os.environ.get("POE2_CORPSE_FLOW", "1") != "0"
+CORPSE_TICKS_ASSUMED = os.environ.get("POE2_CORPSE_TICKS_ASSUMED", "1") != "0"
 CONSUME_CORPSE_EVENT = re.compile(r"when you consume a corpse|consume a corpse in your presence", re.I)
+CORPSE_TICK = re.compile(r"^every (\d+(?:\.\d+)?) seconds?,? consume a (?:nearby )?corpse\b", re.I)
+
+
+def assumed_ticks(texts: list[str], spare: float) -> tuple[float, str]:
+    """(corpses a second, how) the non-Briskwrap "Every N seconds, Consume a Corpse" ticks in `texts` take from the
+    `spare` corpses a second left by the skills and Briskwrap: each min(1 / N, what is still spare), in turn."""
+    spare, took, parts = max(number(spare), 0.0), 0.0, []
+    for t in texts or ():
+        m = CORPSE_TICK.match(str(t).strip())
+        if not m or float(m.group(1)) <= 0:
+            continue
+        take = min(1.0 / float(m.group(1)), spare)
+        spare -= take
+        took += take
+        parts.append(f"'{str(t).strip()[:60]}' {take:.3f}/s")
+    return took, "; ".join(parts)
 
 
 def corpse_flow(consumers: list[tuple[str, float, float]], supply: float, add_rate: float, tick: tuple[float, str],
-                how: str) -> dict:
+                how: str, assumed: tuple[float, str] = (0.0, ""), assumed_skills: frozenset = frozenset()) -> dict:
     """The build's corpse consumption (see above): `consumers` (skill, uses a second, corpses a use), `supply` corpses a
     second (corpse_supply), `add_rate` the add corpses among them, `tick` Briskwrap's (corpses a second, how)."""
     asked: dict[str, float] = {}
@@ -42090,7 +42127,8 @@ def corpse_flow(consumers: list[tuple[str, float, float]], supply: float, add_ra
     fill = min(1.0, max(number(supply), 0.0) / demand) if demand > 0 else 0.0
     return {"taken": {name: rate * fill for name, rate in asked.items()}, "uses": uses,
             "supply": max(number(supply), 0.0), "demand": demand, "add_rate": max(number(add_rate), 0.0),
-            "tick": (max(number(tick[0]), 0.0), tick[1]), "how": how}
+            "tick": (max(number(tick[0]), 0.0), tick[1]), "how": how,
+            "assumed": (max(number(assumed[0]), 0.0), assumed[1]), "assumed_skills": frozenset(assumed_skills)}
 
 
 def corpse_consume_events(flow: dict | None, skill: str | None = None) -> tuple[float, str]:
@@ -42110,9 +42148,22 @@ def corpse_consume_events(flow: dict | None, skill: str | None = None) -> tuple[
     tick, tick_how = flow.get("tick") or (0.0, "")
     names = ", ".join(f"{n} {number(v):.3f}/s" for n, v in taken.items()) or "none"
     total = skills + number(tick)
+    # (MECHR13, A67-395: CORPSE_FLOW's note) the assumed consumers, LOW: the other ticks and Kelari's passive consume
+    ticks, ticks_how = flow.get("assumed") or (0.0, "")
+    kelari = sum(number(v) for n, v in taken.items() if n in (flow.get("assumed_skills") or ()))
+    low = number(ticks) + kelari
+    if not CORPSE_TICKS_ASSUMED:
+        total, low = total - kelari, 0.0
+    else:
+        total += number(ticks)
     return total, (f"{total:.3f} corpses/s the build consumes: its corpse skills ({names}) of "
                    f"{number(flow.get('supply')):.3f}/s to take ({flow.get('how')})"
                    + (f", + Briskwrap's tick {number(tick):.3f}/s ({tick_how})" if number(tick) > 0 else "")
+                   + (f", + the other corpse ticks {number(ticks):.3f}/s ({ticks_how})" if number(ticks) > 0 and low > 0
+                      else "")
+                   + (f"; ASSUMED (LOW, MECHR13): {low:.3f}/s of it from consumers not known to set off 'when you "
+                      f"Consume a Corpse' (the ticks above, Kelari's passive consume); without them {total - low:.3f}/s"
+                      if low > 0 else "")
                    + "; at most what the build's own consumers take (MECHR12; before, every killed add)")
 
 
