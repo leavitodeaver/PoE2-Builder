@@ -15792,6 +15792,16 @@ class Assumptions:
                 parts.append(f"group {group['index']}'s Warcries are the Spirit Vessel companion's: they Empower its "
                              "attacks, not yours (R101-71, MEDIUM, RE-CHECK at 1.0): 0")
                 continue
+            # (GEMR31, RESEARCH125 B6(c), MEDIUM) the same for a Summon Squire / Keeper of the Flame group under 1.0
+            # (allow_minion_to_warcry_as_a_player, GEMR30's conditions.companion_firsts): the cry Empowers the
+            # companion's own attacks ("YOUR subsequent Melee Attacks", KeywordPopups Warcry: the cry's user); before,
+            # 0 only because PoB disables the player's copy in that group (POE2T32069). Explicit now.
+            sq_owner = next((x.get("name") for x in gems if rules10.on() and x.get("enabled", True)
+                             and x.get("name") in conditions_mod.AS_PLAYER_COMPANIONS), None)
+            if sq_owner:
+                parts.append(f"group {group['index']}'s Warcries are {sq_owner}'s: they Empower its attacks, not yours "
+                             "(RESEARCH125 B6(c), MEDIUM): 0")
+                continue
             listed = [s for s in raw if s.get("group") == group["index"] and not s.get("disabled")]
             skill = next((s for s in listed if s.get("empowers")), listed[0] if listed else None)
             if support is None and (skill is None or not skill.get("empowers")):
