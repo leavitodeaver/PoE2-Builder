@@ -12961,7 +12961,8 @@ def uruk_taken(per_break: float, rate: float, fight: float, cap: float = URUK_CA
 # 0.4.0b). So each second of fuel is a second of channelling: the Mana the build's other skills spend per second of the
 # fight (their fight-average use rates) x that rate gives the channelling per fight second, as a share of the main
 # skill's time the score leaves after those presses (Objective.busy), at most 1 (in Full DPS, where a pressed group is
-# charged through press_scales instead, busy is 0 and the press time isn't taken off: a small OVERCOUNT). The play: store
+# charged through press_scales instead, the time the player-time ledger leaves the main, its MAIN_SHARE: MECHR10;
+# before, busy 0 there, an OVERCOUNT up to the whole channel with no time left, POE2T30186). The play: store
 # a full tank and channel it out (the longest channel, which Compounding Ignite rewards): each channel lasts the tank
 # (5 s), or what one gap's fuel gives if the build never fills it (at least the 1 s needed to start).
 INCINERATE = "Incinerate"
@@ -17992,6 +17993,13 @@ class Conditions:
                     parts.append(f"{row.get('name')} {rate:.2f}/s x {cost:.0f}")
         objective = getattr(self.build, "objective", None)
         busy = number(objective.busy()) if objective is not None and hasattr(objective, "busy") else 0.0
+        ledger = (getattr(objective, "press_scales", None) or {}) if getattr(objective, "full", False) else {}
+        if models.MAIN_SHARE in ledger:
+            # (MECHR10, an OVERCOUNT in Full DPS: the note above's "small OVERCOUNT" was x1.47 at Fireball 0.5/s and
+            # 12.4 DPS with no time at all at 2/s, POE2T30186) in Full DPS the pressed groups' time is the ledger's, not
+            # busy's: the channel's share is of the time the ledger leaves the main (its MAIN_SHARE), and
+            # Objective.pooled_main_dot cuts the main's DoT to that time, as outside Full DPS
+            busy = 1.0 - min(max(number(ledger[models.MAIN_SHARE]), 0.0), 1.0)
         share, channel, how = incinerate_channel(spend, per_mana, number(got.get(INCINERATE_MAX_FUEL_STAT)) or 5000.0,
                                                  number(got.get(INCINERATE_MIN_FUEL_STAT)) or 1000.0, busy)
         return share, channel, how + (f" ({'; '.join(parts)})" if parts else "")

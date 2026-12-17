@@ -1069,6 +1069,19 @@ def per_second(stats: dict, prefix: str = "") -> float:
 
 
 CULL_ENTRY = "Full Culling DPS"  # PoB's Full DPS entry for Culling Strike (Calcs.lua 479-482), x Objective.cull_scale
+# (MECHR10, the manager 19:55 item 1; an OVERCOUNT in Full DPS, how finalists are scored) PoB's Full DPS puts a skill's
+# hits in its own named entry (out.TotalDPS) and EVERY skill's plain damage over time in one pooled, unnamed "Full DoT
+# DPS" entry (Calcs.lua mergePass: out.TotalDot x dotScale; 462-476). The player-time ledger (models.player_time_ledger)
+# scales the main skill by its NAME (press_scales[main]: the time the pressed Full DPS groups leave it, + the objective's
+# busy given back, which dps() takes off main_dps, DoT included), so the main's own plain DoT kept its whole rate while
+# the presses took the time: real PoB POE2T30186, Incinerate (all DoT) with Fireball pressed at 2/s held 0% of the
+# fight by the ledger yet kept 12.4 of its 110.8. Outside Full DPS, dps() already cuts the main's DoT by its time
+# (MAIN_TIME x per_second). Now the main's own TotalDotDPS (at most the entry) takes the ledger's main scale in the
+# pooled entry too: linear in its time, as outside Full DPS (a DoT that lingers past its casts, a ground, reads low
+# there as here: UNVERIFIED per skill). Side groups' plain DoT in the entry isn't scaled (their rows don't split it:
+# named, not done). POE2_SEARCH_POOLED_DOT_MAIN=0: off.
+POOLED_DOT = "Full DoT DPS"
+POOLED_DOT_MAIN = os.environ.get("POE2_SEARCH_POOLED_DOT_MAIN", "1") != "0"
 
 
 def main_dps(stats: dict) -> float:
@@ -1357,7 +1370,20 @@ class Objective:
             if name in self.entry_scales or press in self.press_scales or own != 1.0:
                 total += number(e.get("dps")) * (e.get("count") or 1) * (
                     self.entry_scales.get(name, 1.0) * self.press_scales.get(press, 1.0) * own - 1)
+            if name == POOLED_DOT and POOLED_DOT_MAIN:
+                total += self.pooled_main_dot(stats, e)
         return total
+
+    def pooled_main_dot(self, stats: dict, entry: dict) -> float:
+        """(MECHR10, POOLED_DOT's note) What the player-time ledger's scale on the main skill changes in PoB's pooled
+        "Full DoT DPS" entry: the main's own plain damage over time (its TotalDotDPS, at most the entry) x (scale - 1);
+        0 with no main entry or no scale for it."""
+        main = getattr(self, "main_entry", None)
+        scale = (self.press_scales or {}).get(main) if main else None
+        if scale is None:
+            return 0.0
+        own = min(max(number(stats.get("TotalDotDPS")), 0.0), number(entry.get("dps")) * (entry.get("count") or 1))
+        return own * (max(number(scale), 0.0) - 1.0)
 
     def clear_damage(self, stats: dict) -> float:
         """Damage per target while clearing: like boss DPS, but on-death effects count (clearing
