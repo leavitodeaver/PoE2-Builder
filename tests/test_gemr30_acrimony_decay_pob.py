@@ -84,5 +84,8 @@ def test_chayulas_grasp_extra_chaos_per_curse(engine10):
     two = vacuum()
     print("Chayula's Grasp (hit, chaos, phys)", alone, "one curse", cursed, "two curses", two)
     assert alone[0] > 0
-    # each Curse adds 30% of the damage (taken before the gain) as extra Chaos; the Physical part is unchanged by it
+    # a Curse on the target adds the gain (before the mapping: POE2T32077, Enfeeble moved nothing, 799 -> 799); the
+    # default limit is ONE Curse, so the second group's Despair takes Enfeeble's slot (CurseOnEnemy stays 1) and its own
+    # Chaos effect raises the hit further (before the mapping 664 -> 830 Chaos; after 913 -> 1,141: x1.375 both ways)
     assert cursed[0] > alone[0] * 1.05 and two[0] > cursed[0] * 1.05
+    assert two[1] / cursed[1] == pytest.approx(830 / 664, rel=1e-3)  # (one Curse both times: Despair's own effect only)
