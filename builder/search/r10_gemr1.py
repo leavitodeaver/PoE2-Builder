@@ -3299,7 +3299,10 @@ def flicker_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], l
 # Model (the main skill only):
 # - Each use: the dash + one Sand Dash a Stage reached, each the PoB Sand Dash's own hit (its useRates TotalDPS / Speed,
 #   the group's supports and the build's lines as PoB applies them to it) over the dash's (PoB's AverageDamage): r.
-#   A DPS MORE of n r with 1 + n hits a use. MEDIUM: the mirage is read as using your Sand Dash as PoB builds it.
+#   A DPS MORE of n r with 1 + n hits a use. MEDIUM: the mirage is read as using your Sand Dash as PoB builds it
+#   (your weapon, its local lines included), so its hits are also read as yours for on-hit effects (the hits a use
+#   go to the hit readers): POE2T32059, Elysium's 'Breaks (100-150) Armour on Hit' then keeps the boss's Armour
+#   Broken, the dash's hit 150 -> 502 (UNVERIFIED whether a Sand Mirage's hit counts as yours for on-hit effects).
 # - The time a use: the channel to n Stages takes sum_{k=1..n} 1 / k s (Stage k comes k times as fast; the build's
 #   Attack Speed also speeds it: NOT read, the cautious side) plus the start / end parts of an attack time (the Sand
 #   Dash's own PoB rate, the same weapon and lines, is the attack time). READING (MEDIUM-LOW): the cooldown runs from
@@ -3417,7 +3420,8 @@ def siege_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], lis
         "value": f"x{gain_total:.2f}", "confidence": "MEDIUM-LOW", "entry": SIEGE_ENTRY,
         "basis": (f"PoB scores one dash each {1 / pob_rate:.2f} s and no Sand Mirage. The game: a Sand Mirage a Stage "
                   f"reached (up to {top}) slashes with Sand Dash, PoB's own Sand Dash hit {ratio:.3f} of the dash's; "
-                  f"{stages} Stage{'s' if stages != 1 else ''}: {hits:.2f} dash hits a use; the channel "
+                  f"{stages} Stage{'s' if stages != 1 else ''}: {hits:.2f} dash hits a use (the mirages read as using your "
+                  f"weapon: their hits count for your on-hit effects too, UNVERIFIED); the channel "
                   f"{siege_use_time(stages, 0, 0, 0):.2f} s (Attack Speed not read: cautious) + {start + end:.2f} attack "
                   f"times of {attack_time:.2f} s, the {cooldown:.2f} s cooldown read {reading} (READING, MEDIUM-LOW): a "
                   f"use each {cycle:.2f} s, x{time_part:.3f} PoB's rate (row: the cooldown read {other}, {o_n} Stages, "
