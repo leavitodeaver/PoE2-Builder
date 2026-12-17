@@ -206,14 +206,50 @@ def bypass_shortfalls(build) -> dict[str, float]:
         return {}
 
 
-def press_trial_rates(row: dict, start: float = 0.0) -> tuple[float, ...]:
+# (ROLES4, the manager 16 Dec 18:12 from GEMR11, an UNDERCOUNT) A skill that consumes ALL the charges of a kind a press
+# (conditions.CONSUMES_ALL: Slicing Winds, Charged Staff, Wind Serpent's Fury, Pinnacle of Power) spends at most its
+# presses x the maximum held, and what it does follows the charges spent, not the presses (Slicing Winds: 6 s of buff a
+# charge, its stacks the charges). Its best play is the FEWEST presses that still spend every charge reaching it: one
+# press each time the charges reach the maximum, (the charges a second left for it, the charge model's, after the other
+# consumers) / (the maximum held). The press round tried only PRESS_RATES (0.25/s at least), each press costing the main
+# its cast time, so a build gaining a Frenzy Charge every few seconds read its 0.25/s (a quarter of the fight on a 1.1 s
+# cast) as a loss and kept 0: the buff never ran (GEMR11's POE2T31096). Now that rate is tried too (the build's own
+# charge gains; none: none added). Slicing Winds reads it once gem-10 a72ab0c10 (GEMR11) puts it in
+# CONSUMES_ALL["Frenzy"]; on roles-1 alone: Charged Staff, Wind Serpent's Fury, Pinnacle of Power. POE2_CONSUME_ALL_PRESS=0: before.
+CONSUME_ALL_PRESS = os.environ.get("POE2_CONSUME_ALL_PRESS", "1") != "0"
+
+
+def charge_fed_rate(build, name: str) -> tuple[float, str]:
+    """(ROLES4: CONSUME_ALL_PRESS) (presses a second, how) for a consume-all skill `name`: the charges left for it /
+    the maximum held; (0, "") for any other skill, no charge reaching it, or the switch off."""
+    from builder.search.conditions import CONSUMES_ALL
+
+    if not CONSUME_ALL_PRESS:
+        return 0.0, ""
+    kind = next((k for k, names in CONSUMES_ALL.items() if name in names), None)
+    left = number(((getattr(build, "consume_all_left", None) or {}).get(kind) or {}).get(name)) if kind else 0.0
+    if left <= 0:
+        return 0.0, ""
+    stats = getattr(build, "stats", None) or {}
+    most = max(number(stats.get(f"{kind}ChargesMax")), 1.0)
+    rate = round(left / most, 4)
+    return rate, (f"pressed each time the {kind} Charges reach the maximum: {left:.3f} {kind} Charges a second reach "
+                  f"it / {most:g} held = {rate:.4f} presses a second (the build's own charge gains)")
+
+
+def press_trial_rates(row: dict, start: float = 0.0, fed: float = 0.0) -> tuple[float, ...]:
     """(SEARCH45, MECHB74's draft) the press round's trial rates for a candidate's useRates row: PRESS_RATES; for a
     duration skill its floor (duration_press_floor) first, then the PRESS_RATES above it and `start` (the rate it holds
-    now) when that is above the floor."""
+    now) when that is above the floor. (ROLES4) `fed`: a consume-all skill's charge-fed rate (charge_fed_rate), tried
+    too, at most its use speed."""
     floor = duration_press_floor(row)
+    speed = number(row.get("speed"))
+    fed = min(fed, speed) if speed > 0 else fed
     if floor <= 0:
+        if fed > 0 and fed not in PRESS_RATES:
+            return (PRESS_RATES[0], *sorted({*PRESS_RATES[1:], fed}))
         return PRESS_RATES
-    return (floor, *sorted({r for r in (*PRESS_RATES, start) if r > floor}))
+    return (floor, *sorted({r for r in (*PRESS_RATES, start, fed) if r > floor}))
 # (SEARCH41; MECHB66's trace on example build 12, the manager 25 Nov 20:50: a DPS OVERCOUNT) A side skill the build keeps
 # up for what it gives other skills, with no chosen press rate, cost the main skill no time: Thunderstorm on b12 (GEM15's
 # Drenched model and MECHB65's overgrown_share read it "at PoB's rate") took 0 of Entangle's time, while a curse's casts
@@ -2867,7 +2903,10 @@ class Search:
         group = next((g for g in build.groups() if g["index"] == row.get("index")), None)
         join = (group is not None and build.objective.full and not group["fullDPS"]
                 and pressed_group({**group, "fullDPS": True}, build.ctx.gems))
-        rates = press_trial_rates(row, start)
+        fed, fed_how = charge_fed_rate(build, name)  # (ROLES4: CONSUME_ALL_PRESS)
+        rates = press_trial_rates(row, start, fed)
+        if fed > 0:
+            self.press_rows[name]["fed"] = fed_how
         floor = duration_press_floor(row)
         saved: dict[float, dict] = {}
 

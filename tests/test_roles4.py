@@ -128,3 +128,39 @@ def test_charm_feed_step_restores_on_a_stop(monkeypatch):
     trace = []
     inner.charm_feed_step(SimpleNamespace(build=build), SimpleNamespace(clamp=lambda t: t), trace)
     assert restored == ["snap"] and "stopped: Cancelled" in trace[0][0]
+
+
+# ---- the manager 18:12 (GEMR11, an UNDERCOUNT): a consume-all skill pressed each time its charges reach the maximum
+# (Wind Serpent's Fury here: Slicing Winds joins conditions.CONSUMES_ALL["Frenzy"] with gem-10 a72ab0c10)
+WSF = "Wind Serpent's Fury"
+def test_consume_all_split_says_what_is_left_for_each():
+    from builder.search import conditions as c
+
+    lefts = {}
+    out = c.consume_all_split({WSF: 0.0, "Other": 0.1}, "Frenzy", 0.4, 3.0, 0.0, lefts)
+    assert lefts == {WSF: pytest.approx(0.3)}  # (0.4 made less the other consumer's 0.1)
+    assert out[WSF][0] == 0.0  # (no press rate yet: it spends none, as before)
+    assert c.consume_all_split({WSF: 0.0}, "Frenzy", 0.4, 3.0) == {
+        WSF: c.consume_all_split({WSF: 0.0}, "Frenzy", 0.4, 3.0, 0.0, {})[WSF]}
+
+
+def test_the_fed_rate_is_the_charges_left_over_the_maximum(monkeypatch):
+    from builder.search import inner
+
+    build = SimpleNamespace(consume_all_left={"Frenzy": {WSF: 0.3}}, stats={"FrenzyChargesMax": 3})
+    rate, how = inner.charge_fed_rate(build, WSF)
+    assert rate == pytest.approx(0.1) and "reach the maximum" in how
+    assert inner.charge_fed_rate(build, "Sword Slash") == (0.0, "")  # (not a consume-all skill)
+    assert inner.charge_fed_rate(SimpleNamespace(stats={}), WSF) == (0.0, "")  # (no charge reaches it: 0)
+    monkeypatch.setattr(inner, "CONSUME_ALL_PRESS", False)
+    assert inner.charge_fed_rate(build, WSF) == (0.0, "")
+
+
+def test_the_fed_rate_joins_the_trials():
+    from builder.search import inner
+
+    assert inner.press_trial_rates({"speed": 0.89}, 0.0, 0.1) == (0.0, 0.1, 0.25, 0.5, 1.0, 2.0)
+    assert inner.press_trial_rates({"speed": 0.89}, 0.0, 0.0) == inner.PRESS_RATES
+    assert inner.press_trial_rates({"speed": 0.89}, 0.0, 3.0)[-1] == 2.0 and 0.89 in inner.press_trial_rates(
+        {"speed": 0.89}, 0.0, 3.0)  # (at most its use speed)
+    assert inner.press_trial_rates({"duration": 5.0, "speed": 1.0}, 0.0, 0.1) == (0.2, 0.25, 0.5, 1.0, 2.0)  # (floor)
