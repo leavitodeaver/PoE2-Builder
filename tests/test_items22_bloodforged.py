@@ -103,3 +103,10 @@ def test_trial_ssf_and_low_level(monkeypatch):
     assert got is not None and got.price is None and got.confidence == "ssf"
     assert g.bloodforged_trial("Belt", base, SimpleNamespace(level=1), 60, {"Prefix": 3, "Suffix": 3}, [], 0.0,
                                math.inf) is None
+
+
+def test_unscored_triggered_skills_are_said():
+    """AUDIT100 NIT (17 Dec): a row granting a triggered skill no model reads says so in its craft note."""
+    pustule = bloodforged.lines(_row("ConquerorsGrantsTriggerToxicPustuleOnPoison1"))
+    assert "Toxic Pustules isn't scored" in bloodforged.unscored_note(pustule)
+    assert bloodforged.unscored_note(bloodforged.lines(_row("ConquerorsBeltPurityOfFire1"))) == ""

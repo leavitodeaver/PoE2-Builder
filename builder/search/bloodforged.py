@@ -19,7 +19,13 @@ parse scores 0. A row that grants a skill PoB knows (`pob_gems`) also carries "G
 stand-in (ModGrantedSkills gives no level; THE USER's roll-to-20 rule; PoB then sets the level from the
 character level, CalcSetup getGrantedSkillLevel) so PoB builds the skill (probe POE2T29330). Rows with no spawn tag in
 the game data (Bone Shrapnel on Pin, Buried Blade on Frenzy Charge) aren't offered: how they reach an item is not known
-(UNVERIFIED; left as the data gives it). POE2_SEARCH_BLOODFORGED=0 switches the offer off."""
+(UNVERIFIED; left as the data gives it). POE2_SEARCH_BLOODFORGED=0 switches the offer off.
+
+(AUDIT100 NIT, 17 Dec) PoB builds the stand-in's skill group, but a TRIGGERED skill scores 0 here unless a model reads
+its trigger: on this branch none reads Toxic Pustules (on Poison), Moonbeams (Power Charge spent on Hit), Flesh Chunks
+(on kill), Impaling Blade (on Heavy Stun), Skittering Stone (on Slam) or Buried Blade (no spawn tag either): UNSCORED,
+an UNDERCOUNT; the search never prefers those rows, and the craft note says so where one is kept for another reason
+(fixup-2 877475088 reads Moonbeam by skill id: merge order with it)."""
 from __future__ import annotations
 
 import json
@@ -34,6 +40,17 @@ LEVEL = 65  # (Mods.Level of every Bloodforged row; the Bloodvials' "Minimum Mod
 GRANT_LEVEL = 20  # (the stand-in grant's level: an assumption, labelled)
 VIALS = {"jewellery": "Bloodvial of Rithva", "belt": "Bloodvial of Eldra", "armour": "Bloodvial of Eldra",
          "weapon": "Bloodvial of Komaki"}
+
+
+UNSCORED = frozenset({"Toxic Pustules", "Moonbeams", "Flesh Chunks", "Impaling Blade", "Skittering Stone",
+                      "Buried Blade"})  # (triggered skills no model reads on this branch: the docstring)
+
+
+def unscored_note(lines: tuple[str, ...]) -> str:
+    """"; its triggered <skill> isn't scored ..." for a row whose stand-in grants an UNSCORED skill, else ""."""
+    names = [g for g in sorted(UNSCORED) if any(line.endswith(f"Level {GRANT_LEVEL} {g}") for line in lines)]
+    return (f"; its triggered {', '.join(names)} isn't scored (no trigger model on this branch: 0, an UNDERCOUNT)"
+            if names else "")
 
 
 def enabled() -> bool:

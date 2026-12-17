@@ -3193,7 +3193,7 @@ class Gear:
                         line.startswith("Grants Skill: Level") for line in affix.lines) else "")
         note = (f"one Bloodforged suffix ({affix.lines[0]}): a {vial} Bloodmarks a suffix, then Reforging turns it into one "
                 f"of this base's {len(rows)} Bloodforged suffixes at random (fractured, one per item); a miss can't be "
-                f"marked again, so 1 in {len(rows)} rares hits{stand_in}")
+                f"marked again, so 1 in {len(rows)} rares hits{stand_in}{bloodforged.unscored_note(affix.lines)}")
         steps = (f"buy or craft the rare without this suffix (its other affixes as listed), {len(rows)} copies on average",
                  f"apply a {vial} on a suffix, then Reforge the item; repeat on a fresh rare until it rolls this one")
         return ItemOption(f"Rare {base['type']}", base["name"], base["type"], base.get("subType"),

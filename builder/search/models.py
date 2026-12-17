@@ -3188,7 +3188,8 @@ OTHER_METAS = {
                      "and Marks with its own equipment, one level lower than you, 20% more damage per different skill "
                      "used in the past 8 s, 80% less damage taken (game files 27353744). The bridge adds its monster to "
                      "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), wielding a copy of your weapon where it "
-                     "may (a stand-in for the Squire's own weapon: the search doesn't choose its gear yet); the companion round fills its group",
+                     "may (a stand-in for the Squire's own weapon, which the search doesn't choose); the search buys its own gloves "
+                     "(gear.squire_gear_round, ITEMS22), not its shield or armour; the companion round fills its group",
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "
