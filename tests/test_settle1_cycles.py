@@ -67,7 +67,7 @@ def test_a_pure_two_cycle_keeps_its_lower_state_with_a_note(monkeypatch):
     rounds = Search.settle_still(search)
     assert rounds == 2  # (A -> B -> A: the repeat seen on round 2, not the cap's 10)
     assert world["state"] == "B"  # (the lower of A 5.0 / B 2.0)
-    cycle = search.settle_cycles[-1]
+    cycle = search.settle_cycle_log[-1]
     assert cycle["period"] == 2 and sorted(cycle["dps"]) == [200.0, 500.0]
     rows = [r for r in unfinished.rows(search.build) if r["step"] == "settle"]
     assert len(rows) == 1 and "200.0" in rows[0]["detail"] and "500.0" in rows[0]["detail"]
@@ -194,7 +194,7 @@ def test_the_safety_net_alone_keeps_the_cautious_half(switches):
     rounds = Search.settle_still(search)
     assert rounds < 10
     assert (world["set"], world["cond"]) == (3, "A")  # (the state inside the round, 3.0, below the round's end, 9.0)
-    assert search.settle_cycles[-1]["dps"] == [9.0, 3.0]
+    assert search.settle_cycle_log[-1]["dps"] == [9.0, 3.0]
     assert [r for r in unfinished.rows(search.build) if r["step"] == "settle"]
 
 
@@ -223,3 +223,11 @@ def test_the_incumbent_is_only_used_from_resolve(switches):
     world["cond"] = "A"
     Gems._choose_active_skill(search.gems)  # (settled_choice False: every option tried as before)
     assert (world["set"], world["cond"]) == (3, "B")
+
+
+def test_the_cycle_log_does_not_collide_with_search58s_count(monkeypatch):
+    monkeypatch.setattr(inner, "SETTLE_CYCLES", True)
+    search, world = _toggle_search("A")
+    search.settle_cycles = 1  # (SEARCH58's _note_cycle count, set earlier in the same search)
+    Search.settle_still(search)
+    assert search.settle_cycles == 1 and search.settle_cycle_log[-1]["period"] == 2

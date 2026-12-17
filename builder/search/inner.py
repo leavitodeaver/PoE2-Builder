@@ -2348,7 +2348,7 @@ class Search:
         same state, the flip lay inside it: the settle set {Bleeding, 5 Frenzy, Hit Recently off}, the choice {0.1
         Frenzy, Hit Recently on}). The LOWEST-scoring state is kept (the cautious reading; never the one the round cap
         happens to land on); where the states' DPS differ by more than SETTLE_NOTE_SHARE a "Not finished" row names
-        them. Returns {"period", "scores", "dps", "kept"} (also appended to self.settle_cycles)."""
+        them. Returns {"period", "scores", "dps", "kept"} (also appended to self.settle_cycle_log; self.settle_cycles is SEARCH58's count of _note_cycle)."""
         build, gems = self.build, self.gems
         states: list[dict] = []
 
@@ -2370,7 +2370,7 @@ class Search:
         gems.put_incumbent(states[low])
         out = {"period": period, "scores": [st["score"] for st in states], "dps": [st["dps"] for st in states],
                "kept": low}
-        self.__dict__.setdefault("settle_cycles", []).append(out)
+        self.__dict__.setdefault("settle_cycle_log", []).append(out)
         top, bottom = max(out["dps"]), min(out["dps"])
         if top > 0 and (top - bottom) / top > SETTLE_NOTE_SHARE:
             unfinished.note(build, "settle", SETTLE_CYCLE_PART, detail=(
