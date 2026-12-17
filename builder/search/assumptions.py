@@ -12888,6 +12888,9 @@ class Assumptions:
         gemr10_ce_mods, gemr10_ce_notes = r10_gemr1.crushing_earth_for(self, main, forbidden)  # (R10 GEMR10: its Stages)
         hand_mods, hand_notes = hand_mods + gemr10_ce_mods, hand_notes + gemr10_ce_notes
         hit_cut(build, gemr10_ce_mods, main.name if main is not None else None)  # (the channel's hold: hits a second)
+        gemr23_wc_mods, gemr23_wc_notes = r10_gemr1.worldcutter_for(self, main, forbidden)  # (GEMR23: its Stages)
+        hand_mods, hand_notes = hand_mods + gemr23_wc_mods, hand_notes + gemr23_wc_notes
+        hit_cut(build, gemr23_wc_mods, main.name if main is not None else None)  # (the channel's release: hits a second)
         gemr1_sf_mods, gemr1_sf_notes = r10_gemr1.stunforged_for(  # (R10 GEMR1: Stunforged's Forged in Flame)
             self, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_sf_mods, hand_notes + gemr1_sf_notes

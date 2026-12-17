@@ -5749,3 +5749,95 @@ def bloodforged_triggers(build, main, stats: dict, primers=None) -> tuple[float,
         notes.append({"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW" if dps else "MEDIUM",
                       "basis": basis + ". PoB's own entry for it taken out of Full DPS", "play": play})
     return total, notes, owned
+
+
+# Worldcutter's Stages (GEMR23; MECHR18's row, GEMR22's probe POE2T31354: an UNDERCOUNT or an OVERCOUNT by the reading).
+# The 1.0 data (overlay act_str.lua WorldcutterPlayer, game 27464856 ActiveSkills worldcutter): "Channel to encase your
+# sword with power and release to cleave the world in twain ... Each Stage increases the area and damage of Strike. This
+# Skill has its own Attack time"; attackTime 2666 at every level; sword_slam_maximum_number_of_stages 3 ("Maximum {0}
+# Stages / Channelling ends 1 second after reaching maximum Stages"); world_cutter_damage_+%_final_per_additional_stage
+# 150 ("{0}% more Damage per additional Stage"; poe2db lists it on the Blood- and Sand-Enhanced variants too);
+# channel_end_duration_as_%_of_use_time 37; base_minimum_channel_time_ms 100. PoB maps neither Stage stat and times the
+# skill by the WEAPON's rate (main hand; level.attackTime is read only off-hand): POE2T31354, one 1-Stage Strike each
+# 1.37 s. No earlier reader (checked: git grep "sword_slam|world_cutter|Worldcutter" over gem-10's builder / engine and
+# the open lane tips, GEMR22; builder/preview's held_stages model is the 0.5 preview path only).
+# WHEN A STAGE COMES (UNSETTLED; RE-CHECK at 1.0, r10/recheck/GEMR23.md): no stat gives a time per Stage (checked: the
+# 1.0 game files' worldcutter stat descriptions; poe2db's Worldcutter page, 17 Dec: no per-Stage time). Best judgment
+# (MEDIUM): the 2.67 s Attack time is the WHOLE channel to the maximum, a Stage each T / 3, as a channel-and-release
+# Strike's charge (Perfect Strike's convention); a Stage of 2.67 s (8 s to the maximum) is out of line with the timed
+# Stage skills in the data (Volcano a Stage a cast time; Incinerate 0.25 s; Crushing Earth a use time of ~1.5 s). The
+# row: a Stage each T. T = 2.666 s / PoB's attack speed multiplier (its description says nothing of "cannot be
+# modified", unlike Supercharged Slam's: MEDIUM). The release adds its end, 37% of T. Held to the count dealing the most
+# a second, (1 + 1.5 (s - 1)) / release(s). As mods: the Stages' damage as a Damage MORE (it reaches the Blood Ground and
+# the Sandstorm, which carry the same line), the time as a DPS MORE P / release(s) on the hits (P PoB's own time a use).
+# Not counted (labelled): +1.7 m Strike range a Stage (the boss is inside already).
+WORLDCUTTER = "Worldcutter"
+WORLDCUTTER_ENTRY = "model-gemr23-worldcutter-stages"
+WORLDCUTTER_MORE_STAT = "world_cutter_damage_+%_final_per_additional_stage"
+WORLDCUTTER_MAX_STAT = "sword_slam_maximum_number_of_stages"
+WORLDCUTTER_END_STAT, WORLDCUTTER_MIN_STAT = "channel_end_duration_as_%_of_use_time", "base_minimum_channel_time_ms"
+WORLDCUTTER_DEFAULTS = {WORLDCUTTER_MORE_STAT: 150.0, WORLDCUTTER_MAX_STAT: 3.0, WORLDCUTTER_END_STAT: 37.0,
+                        WORLDCUTTER_MIN_STAT: 100.0}  # (the 1.0 data's values, as fallbacks)
+WORLDCUTTER_TIME = 2.666  # s (attackTime 2666 at every level: the fallback where the bridge gives none)
+WORLDCUTTER_STAGE_PER_CHANNEL = True  # (the headline reading above: T is the whole channel; False: T a Stage)
+
+
+def worldcutter_release(stages: int, use: float, top: int, end: float, minimum: float, per_channel: bool) -> float:
+    """Seconds one Worldcutter channel to `stages` takes, with its release (see above)."""
+    per = use / top if per_channel else use
+    return max(stages * per, minimum) + end * use
+
+
+def worldcutter_plan(use: float, more: float, top: int, end: float, minimum: float, per_channel: bool,
+                     held: int | None = None) -> tuple[int, float]:
+    """(Stages, damage a second in units of a 1-Stage hit) at `held` Stages, else at the best count."""
+    def value(s: int) -> float:
+        return (1 + more * (s - 1)) / worldcutter_release(s, use, top, end, minimum, per_channel)
+    stages = held if held is not None else max(range(1, top + 1), key=lambda s: (value(s), s))
+    return stages, value(stages)
+
+
+def worldcutter_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Worldcutter channelled to its best Stage count (see above), as the main skill."""
+    from builder.search import models
+    if (not rules10.on() or main is None or main.name != WORLDCUTTER or WORLDCUTTER_ENTRY in forbidden
+            or getattr(main, "triggered", False)):
+        return [], []
+    level = main.level_stats or {}
+    got = {k: number(level.get(k)) or d for k, d in WORLDCUTTER_DEFAULTS.items()}
+    more, top = got[WORLDCUTTER_MORE_STAT] / 100, max(1, int(got[WORLDCUTTER_MAX_STAT]))
+    end, minimum = got[WORLDCUTTER_END_STAT] / 100, got[WORLDCUTTER_MIN_STAT] / 1000
+    stats = assumptions.build.call("stats", fields=["Time", "Speed"])
+    pob = number(stats.get("Time")) or (1 / number(stats.get("Speed")) if number(stats.get("Speed")) > 0 else 0.0)
+    if pob <= 0:
+        return [], []
+    speed = number(getattr(main, "speed_mult", 0.0)) or 1.0
+    use = (number(getattr(main, "base_attack_time", None)) / 1000 or WORLDCUTTER_TIME) / speed
+    head = WORLDCUTTER_STAGE_PER_CHANNEL
+    stages, value = worldcutter_plan(use, more, top, end, minimum, head)
+    release = worldcutter_release(stages, use, top, end, minimum, head)
+    gain = value * pob
+    time_part = pob / release
+    mods = []
+    if stages > 1:
+        mods.append(models.raw_mod("Damage", "MORE", 100 * more * (stages - 1), WORLDCUTTER))
+    if abs(time_part - 1) > 1e-9:
+        mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (time_part - 1), WORLDCUTTER), time_part))
+    other_s, other_v = worldcutter_plan(use, more, top, end, minimum, not head)
+    one = worldcutter_plan(use, more, top, end, minimum, head, held=1)[1] * pob
+    reading = "the whole channel to the maximum" if head else "each Stage"
+    other = "each Stage" if head else "the whole channel to the maximum"
+    return mods, [{
+        "label": f"{WORLDCUTTER}: {stages} Stage{'s' if stages != 1 else ''} a channel*",
+        "value": f"x{gain:.3f}", "confidence": "MEDIUM", "entry": WORLDCUTTER_ENTRY,
+        "basis": (f"PoB scores one 1-Stage Strike each {pob:.2f} s (the weapon's rate; no Stage stat mapped). The game: "
+                  f"{more * 100:g}% more Damage per additional Stage, up to {top}; its own Attack time {use:.2f} s after "
+                  f"Attack Speed (MEDIUM), read as {reading} (UNSETTLED: no stat gives a time per Stage; RE-CHECK at "
+                  f"1.0), the release's end {end:.0%} of it. Held to {stages} of {top}: x{1 + more * (stages - 1):.2f} "
+                  f"a hit over {release:.2f} s = x{gain:.3f} (rows: the Attack time read as {other}, {other_s} "
+                  f"Stage{'s' if other_s != 1 else ''}, x{other_v * pob:.3f}; released at 1 Stage, x{one:.3f}). The "
+                  f"Blood Ground and the Sandstorm carry the same Stage line (their stat sets; poe2db): x{1 + more * (stages - 1):.2f} "
+                  "on them, their own durations unchanged. Not counted: +1.7 m Strike range a Stage"),
+        "play": (f"Channel {WORLDCUTTER} to {stages} Stage{'s' if stages != 1 else ''} and release"
+                 + (" (its maximum)" if stages == top else "")
+                 + (f". Released at 1 Stage: x{one / gain:.2f} as much a second." if stages != 1 else "."))}]
