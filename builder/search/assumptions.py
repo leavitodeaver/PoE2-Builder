@@ -13948,6 +13948,17 @@ class Assumptions:
                 multiplier=own_dot_out.get("LedgerUseShare"),  # (BUILDTEST5 bt29 / A67-141: the use cuts alone)
                 unused=number(own_dot_out.get("LedgerNoUse")) > 0)  # (BUILDTEST5: used 0 times, MECH148's conditions)
             hand_mods, hand_notes = hand_mods + own_dot_mods, hand_notes + own_dot_notes
+            # (MECHR10: objective.POOLED_DOT's note) the main DoT's Duration x uses a second x its use-cut share, for
+            # Objective.pooled_main_dot's uptime under the ledger's time, as DERIVED.owndot reads it. None: no duration
+            # (a DoT up only while used: linear) or no rate read; 0: never used (its cost cap at x0, or LedgerNoUse)
+            own_rate = (number(own_dot_out.get("TrapThrowingSpeed")) if "Trap" in own_dot_types
+                        else number(own_dot_out.get("MineLayingSpeed")) if "Mine" in own_dot_types
+                        else number(own_dot_out.get("Speed")))
+            own_duration = number(own_dot_out.get("Duration"))
+            build.objective.main_dot_reach = (
+                None if own_duration <= 0 else
+                own_duration * own_rate * models.own_dot_use_share(own_dot_out.get("LedgerUseShare")) if own_rate > 0
+                else 0.0 if number(own_dot_out.get("LedgerNoUse")) > 0 else None)
         if any(s.name == models.FULMINATION and s.group is not None for s in found) and main is not None:
             # (COV70: Fulmination's extra hits on the Shocked boss from Shocked adds; PoB scores the aura 0)
             fulm_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[

@@ -26,7 +26,7 @@ from builder.search import advice, boss_hits, flasks, involvement, recovery
 from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
-from builder.search.models import DAMAGE_TYPES, MAIN_TIME, press_key, with_darkness
+from builder.search.models import DAMAGE_TYPES, MAIN_SHARE, MAIN_TIME, press_key, with_darkness
 
 FLOOR_WEIGHT = 6.0
 HARD_WEIGHT = 15.0
@@ -1075,11 +1075,17 @@ CULL_ENTRY = "Full Culling DPS"  # PoB's Full DPS entry for Culling Strike (Calc
 # scales the main skill by its NAME (press_scales[main]: the time the pressed Full DPS groups leave it, + the objective's
 # busy given back, which dps() takes off main_dps, DoT included), so the main's own plain DoT kept its whole rate while
 # the presses took the time: real PoB POE2T30186, Incinerate (all DoT) with Fireball pressed at 2/s held 0% of the
-# fight by the ledger yet kept 12.4 of its 110.8. Outside Full DPS, dps() already cuts the main's DoT by its time
-# (MAIN_TIME x per_second). Now the main's own TotalDotDPS (at most the entry) takes the ledger's main scale in the
-# pooled entry too: linear in its time, as outside Full DPS (a DoT that lingers past its casts, a ground, reads low
-# there as here: UNVERIFIED per skill). Side groups' plain DoT in the entry isn't scaled (their rows don't split it:
-# named, not done). POE2_SEARCH_POOLED_DOT_MAIN=0: off.
+# fight by the ledger yet kept 12.4 of its 110.8. Now the main's own PLAIN DoT (PoB's TotalDot, at most the entry;
+# TotalDotDPS also holds its ailments, which have their own entries) takes the ledger's time in the pooled entry too:
+# - a DoT with a duration is up min(1, Duration x uses x s) of the fight at the ledger's share s (the bridge's
+#   DERIVED.owndot already added TotalDot x (min(1, Duration x uses) - 1) at PoB's full rate, so only the difference
+#   is added; Assumptions publishes Duration x uses x its use-cut share as objective.main_dot_reach, a round behind);
+# - one with none (a channel: Incinerate) is up only while used: linear in s;
+# - plus the give-back on the named entry (the objective's busy and the deducted presses, scale - s).
+# Outside Full DPS, dps() cuts the main's whole per_second (its DoT too) linearly by MAIN_TIME: for a DoT with a
+# duration that is an UNDERCOUNT where the presses leave it enough uses to stay up (named, not changed here). Side
+# groups' plain DoT in the entry isn't scaled (their rows don't split it: named, not done).
+# POE2_SEARCH_POOLED_DOT_MAIN=0: off.
 POOLED_DOT = "Full DoT DPS"
 POOLED_DOT_MAIN = os.environ.get("POE2_SEARCH_POOLED_DOT_MAIN", "1") != "0"
 
@@ -1288,7 +1294,7 @@ class Objective:
 
     @property
     def fields(self) -> list[str]:
-        return self._fields + ["SkillDPS"] if self.full else self._fields
+        return self._fields + ["SkillDPS", "TotalDot"] if self.full else self._fields  # (TotalDot: MECHR10, pooled_main_dot)
 
     @staticmethod
     def prepare(stats: dict) -> dict:
@@ -1379,11 +1385,23 @@ class Objective:
         "Full DoT DPS" entry: the main's own plain damage over time (its TotalDotDPS, at most the entry) x (scale - 1);
         0 with no main entry or no scale for it."""
         main = getattr(self, "main_entry", None)
-        scale = (self.press_scales or {}).get(main) if main else None
+        press = self.press_scales or {}
+        scale = press.get(main) if main else None
         if scale is None:
             return 0.0
-        own = min(max(number(stats.get("TotalDotDPS")), 0.0), number(entry.get("dps")) * (entry.get("count") or 1))
-        return own * (max(number(scale), 0.0) - 1.0)
+        scale = max(number(scale), 0.0)
+        # (the main's PLAIN DoT: TotalDotDPS also holds its ailments, which have their own entries and press scales)
+        own = min(max(number(stats.get("TotalDot")), 0.0), number(entry.get("dps")) * (entry.get("count") or 1))
+        if own <= 0:
+            return 0.0
+        share = min(max(number(press.get(MAIN_SHARE, scale)), 0.0), scale)  # (the ledger's own time for the main)
+        back = scale - share  # (the objective's busy and the deducted presses given back, as on the named entry)
+        reach = getattr(self, "main_dot_reach", None)  # (None: no duration read; a number, 0 included: Duration x uses)
+
+        def up(x: float) -> float:  # (a DoT with a duration: up min(1, Duration x uses x x); none: x)
+            return min(1.0, max(number(reach), 0.0) * x) if reach is not None else x
+
+        return own * (up(share) + back - up(1.0))
 
     def clear_damage(self, stats: dict) -> float:
         """Damage per target while clearing: like boss DPS, but on-death effects count (clearing

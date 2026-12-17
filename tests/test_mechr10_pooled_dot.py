@@ -22,20 +22,54 @@ def _obj(scales, main="Incinerate"):
 
 def test_the_mains_pooled_dot_takes_the_ledgers_main_scale():
     ns = _obj({"Incinerate": 0.071, "Fireball": 0.929})
-    got = Objective.rescaled(ns, {"SkillDPS": ENTRIES, "TotalDotDPS": 110.8})
+    got = Objective.rescaled(ns, {"SkillDPS": ENTRIES, "TotalDot": 110.8})
     assert got == pytest.approx(110.8 * (0.071 - 1) + 105.31 * (0.929 - 1))
-    zero = Objective.rescaled(_obj({"Incinerate": 0.0, "Fireball": 1.0}), {"SkillDPS": ENTRIES, "TotalDotDPS": 110.8})
+    zero = Objective.rescaled(_obj({"Incinerate": 0.0, "Fireball": 1.0}), {"SkillDPS": ENTRIES, "TotalDot": 110.8})
     assert zero == pytest.approx(-110.8)  # (no time left: none of its DoT)
 
 
 def test_only_the_mains_own_dot_and_never_past_the_entry():
     ns = _obj({"Incinerate": 0.5})
-    assert Objective.rescaled(ns, {"SkillDPS": ENTRIES, "TotalDotDPS": 40.0}) == pytest.approx(-20.0)  # (a side's DoT kept)
-    assert Objective.rescaled(ns, {"SkillDPS": ENTRIES, "TotalDotDPS": 500.0}) == pytest.approx(-55.4)  # (capped)
+    assert Objective.rescaled(ns, {"SkillDPS": ENTRIES, "TotalDot": 40.0}) == pytest.approx(-20.0)  # (a side's DoT kept)
+    assert Objective.rescaled(ns, {"SkillDPS": ENTRIES, "TotalDot": 500.0}) == pytest.approx(-55.4)  # (capped)
+
+
+def test_a_dot_with_a_duration_stays_up_while_its_uses_still_cover_it():
+    """Essence Drain-like: Duration x uses = 3.8 at PoB's rate. At half the time it is still up all fight (1.9 >= 1): no
+    cut; at 0.2 of the time it is up 0.76 of the fight (owndot added nothing: up 1 at the full rate)."""
+    stats = {"SkillDPS": [{"name": "Full DoT DPS", "dps": 1000.0}], "TotalDot": 1000.0}
+    ns = _obj({"Incinerate": 0.5, models.MAIN_SHARE: 0.5})
+    ns.main_dot_reach = 3.8
+    assert Objective.rescaled(ns, stats) == pytest.approx(0.0)
+    ns = _obj({"Incinerate": 0.2, models.MAIN_SHARE: 0.2})
+    ns.main_dot_reach = 3.8
+    assert Objective.rescaled(ns, stats) == pytest.approx(1000.0 * (0.76 - 1.0))
+    ns = _obj({"Incinerate": 0.5, models.MAIN_SHARE: 0.5})  # (short: 0.5 at the full rate (owndot's), 0.25 at half)
+    ns.main_dot_reach = 0.5
+    assert Objective.rescaled(ns, stats) == pytest.approx(1000.0 * (0.25 - 0.5))
+
+
+def test_a_main_never_used_loses_nothing_more_here():
+    """reach 0 (cost cap x0 / LedgerNoUse): DERIVED.owndot already took the whole DoT off; no second cut (POE2T30189's
+    held Essence Drain); None: no duration, linear."""
+    stats = {"SkillDPS": [{"name": "Full DoT DPS", "dps": 1000.0}], "TotalDot": 1000.0}
+    ns = _obj({"Incinerate": 0.5, models.MAIN_SHARE: 0.5})
+    ns.main_dot_reach = 0.0
+    assert Objective.rescaled(ns, stats) == pytest.approx(0.0)
+    ns.main_dot_reach = None
+    assert Objective.rescaled(ns, stats) == pytest.approx(-500.0)
+
+
+def test_the_busy_give_back_and_ailments_stay_out():
+    # (scale 0.6 = the ledger's 0.5 + 0.1 of the objective's busy given back, which dps() takes off main_dps)
+    ns = _obj({"Incinerate": 0.6, models.MAIN_SHARE: 0.5})
+    assert Objective.rescaled(ns, {"SkillDPS": ENTRIES, "TotalDot": 100.0}) == pytest.approx(100.0 * (0.5 + 0.1 - 1))
+    # (TotalDotDPS holds the main's Ignite too: not read, only the plain TotalDot)
+    assert Objective.rescaled(ns, {"SkillDPS": ENTRIES, "TotalDotDPS": 900.0}) == 0.0
 
 
 def test_no_main_entry_no_scale_or_the_switch_off_leave_it(monkeypatch):
-    stats = {"SkillDPS": ENTRIES, "TotalDotDPS": 110.8}
+    stats = {"SkillDPS": ENTRIES, "TotalDot": 110.8}
     assert Objective.rescaled(_obj({"Fireball": 1.0}, main=None), stats) == 0.0
     assert Objective.rescaled(_obj({"Fireball": 1.0}), stats) == 0.0  # (the ledger set no main scale)
     monkeypatch.setattr(objective, "POOLED_DOT_MAIN", False)

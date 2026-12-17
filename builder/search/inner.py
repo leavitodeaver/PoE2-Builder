@@ -2056,7 +2056,8 @@ class Search:
     # search, and a restore must not undo it)
     SCORING_FIELDS = ("extra", "added_dps", "added_parts", "added_named", "added_owners", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
                       "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates", "life_factor", "uptime_factor",
-                      "floor_deltas", "involvement", "main_entry")  # (SEARCH71: involvement, the named main's weights)
+                      "floor_deltas", "involvement", "main_entry",
+                      "main_dot_reach")  # (SEARCH71: involvement, the named main's weights; MECHR10: main_dot_reach)
     # (SEARCH55; AUDIT52 A52-3 / A52-7) the readings left on the Build that describe the state they were read in, carried
     # with it so a restore after a rejected trial doesn't leave the REJECTED state's: weighed_dps (the last weighed
     # headline, fight_ramp.real_fight's; 1aa2456756 ended on 47,504.16 vs its headline 47,828.31), minion_alive and
