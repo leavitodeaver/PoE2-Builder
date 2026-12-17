@@ -4089,14 +4089,23 @@ def hit_kill_share(stats: dict, main: "Skill | None") -> float:
 # (hit_kill_share) by the chance the dying add carries the condition: the main skill's chance to Bleed / Chill on a
 # hit (PoB's BleedChanceOnHit / OnCrit, ChillChanceOnHit; an Attack's under MainHand.), the killing hit's own
 # Bleed / Chill counted (READING, UNVERIFIED: whether the ailment lands before the kill; the more-corpses-lost reading,
-# MEDIUM-LOW). Combined with "killed by your Hits are destroyed" (all of them) as independent chances. Base Freeze
+# MEDIUM-LOW); a Cold hit Chills the add it kills (shatter_kill_chance's note; POE2T31149). Combined with "killed by your Hits are destroyed" (all of them) as independent chances. Base Freeze
 # shatters (a Frozen add killed) are not counted: no add Freeze share is read (an OVERCOUNT of corpses for a Freeze
 # build, named, UNVERIFIED size). Payoffs on Shatter ("Create Consecrated Ground when you Shatter an Enemy",
 # "... if you've Shattered an Enemy Recently" stats): no reader (checked: git grep of parse-3 and the open tips), named.
 SHATTER_BLEEDING = re.compile(r"^Bleeding (?:Enemies|Targets) you Kill with Hits Shatter$", re.I)
 SHATTER_CHILLED = re.compile(r"^(?:Enemies|Targets) Chilled by your Hits can be Shattered as though Frozen$", re.I)
-SHATTER_FIELDS = ["CritChance", "BleedChanceOnHit", "BleedChanceOnCrit", "ChillChanceOnHit",
-                  "MainHand.BleedChanceOnHit", "MainHand.BleedChanceOnCrit", "MainHand.ChillChanceOnHit"]
+# (PARSE14) "Purifies on Killing Blow" (SwordImplicitPurifyEnemyCorpses1: the Holy / Regalia Longsword implicit,
+# builder/data/base_implicits_10.json; checked: the 1.0 overlay's Mod tables and base implicits for "Purif"): KeywordPopups
+# PurifyCorpse (27434897): "Purifying Corpses prevents them from being consumed by any entity. Undead or Demons that are
+# Purified Explode, dealing a tenth of their maximum Life as Lightning Damage". A weapon implicit: the kills by the
+# carrying weapon's Attacks (READING, UNVERIFIED: the line is local to the weapon), so the Hit kills of an Attack main
+# skill, all of them (the more-corpses-lost reading; a dual-wield off-hand share not split: named). The explosion of
+# Purified Undead / Demon adds isn't read (the adds' monster categories aren't known here: an UNDERCOUNT, named).
+PURIFY_ON_KILL = re.compile(r"^Purifies on Killing Blow$", re.I)
+SHATTER_FIELDS = ["CritChance", "BleedChanceOnHit", "BleedChanceOnCrit", "ChillChanceOnHit", "ColdHitAverage",
+                  "MainHand.BleedChanceOnHit", "MainHand.BleedChanceOnCrit", "MainHand.ChillChanceOnHit",
+                  "MainHand.ColdHitAverage"]
 
 
 def shatter_kill_chance(texts: Iterable[str], stats: dict) -> float:
@@ -4116,7 +4125,12 @@ def shatter_kill_chance(texts: Iterable[str], stats: dict) -> float:
         chances.append(min((field("BleedChanceOnHit") * (1 - c) + max(field("BleedChanceOnCrit"),
                                                                      field("BleedChanceOnHit")) * c) / 100, 1.0))
     if chill_line:
-        chances.append(min(field("ChillChanceOnHit") / 100, 1.0))
+        # (POE2T31149: PoB 1.0's ChillChanceOnHit is the BOSS's, 0 when the hit's Chill on the boss is too small, even for
+        # Frostbolt / Ice Strike.) KeywordPopups Chill (27434897): "Cold damage from Hits can Chill by default, and does
+        # not require a chance to inflict Chill. However, Chills smaller than 30% will be ignored". A killing blow on an
+        # add is a large hit against that add's threshold, so a Cold hit is read as Chilling it (READING, UNVERIFIED: the
+        # upper, more-corpses-lost side); a hit without Cold damage at PoB's own chance.
+        chances.append(1.0 if field("ColdHitAverage") > 0 else min(field("ChillChanceOnHit") / 100, 1.0))
     keep = 1.0
     for p in chances:
         keep *= 1 - p

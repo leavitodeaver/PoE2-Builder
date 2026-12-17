@@ -66,7 +66,7 @@ def test_revive_seconds_reads_the_cut_only_with_casts():
 def test_shatter_kill_chance_from_the_lines():
     bleed = ["Bleeding Enemies you Kill with Hits Shatter"]
     chill = ["Enemies Chilled by your Hits can be Shattered as though Frozen"]
-    stats = {"CritChance": 0, "BleedChanceOnHit": 40, "ChillChanceOnHit": 50}
+    stats = {"CritChance": 0, "BleedChanceOnHit": 40, "ChillChanceOnHit": 50}  # (no Cold hit: PoB's chance)
     assert models.shatter_kill_chance([], stats) == 0.0
     assert abs(models.shatter_kill_chance(bleed, stats) - 0.4) < 1e-9
     assert abs(models.shatter_kill_chance(chill, stats) - 0.5) < 1e-9
@@ -74,8 +74,17 @@ def test_shatter_kill_chance_from_the_lines():
     attack = {"CritChance": 50, "MainHand.BleedChanceOnHit": 20, "MainHand.BleedChanceOnCrit": 100}
     assert abs(models.shatter_kill_chance(bleed, attack) - 0.6) < 1e-9  # (20% x 0.5 + 100% x 0.5)
     assert models.shatter_kill_chance(bleed, {"BleedChanceOnHit": 0}) == 0.0
+    # (POE2T31149: Frostbolt's ChillChanceOnHit is 0 against the boss; its Cold hit Chills the add it kills)
+    assert models.shatter_kill_chance(chill, {"ChillChanceOnHit": 0, "ColdHitAverage": 120}) == 1.0
+    assert models.shatter_kill_chance(chill, {"MainHand.ColdHitAverage": 5}) == 1.0
+    assert models.shatter_kill_chance(chill, {"ChillChanceOnHit": 0, "ColdHitAverage": 0}) == 0.0
 
 
 def test_shattered_kills_leave_fewer_add_corpses():
     stats = {models.ADD_KILLS_STAT: 2.0, models.KILLS_DESTROYED_STAT: 0.8 * 0.5}  # (hit share 0.8 x Shatter 0.5)
     assert abs(models.add_corpse_rate(stats) - 2.0 * 0.6) < 1e-9
+
+
+def test_purify_on_kill_line():
+    assert models.PURIFY_ON_KILL.match("Purifies on Killing Blow")
+    assert not models.PURIFY_ON_KILL.match("Purifies on Killing Blow with Spells")

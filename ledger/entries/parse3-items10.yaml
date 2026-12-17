@@ -347,6 +347,25 @@
             "scratch/parse9/unread_10.tsv row 116"]
   test_in_game: "Under Giant's Blood, Echo of Kalandra can't be put in the off hand."
   status: proposed
+- id: parse14-model-purify-on-killing-blow
+  title: 'Holy / Regalia Longsword: "Purifies on Killing Blow" (models.PURIFY_ON_KILL: the add''s corpse can''t be consumed)'
+  kind: pob_gap
+  model: shatter_kill_corpses
+  match: '^Purifies on Killing Blow$'
+  replace: []
+  confidence: theory
+  notes: >-
+    SwordImplicitPurifyEnemyCorpses1 (base_implicits_10.json: Holy Longsword, Regalia Longsword). KeywordPopups
+    PurifyCorpse (27434897): "Purifying Corpses prevents them from being consumed by any entity. Undead or Demons that
+    are Purified Explode, dealing a tenth of their maximum Life as Lightning Damage". Read as the carrying weapon's
+    kills (READING, UNVERIFIED: local to the weapon): with an Attack main skill its whole Hit-kill share leaves no
+    usable corpse (KILLS_DESTROYED_STAT, as "killed by your Hits are destroyed"; a dual-wield off-hand share not split).
+    The Purified Undead / Demon explosion isn't read (the adds' categories aren't known here: an UNDERCOUNT, named).
+    PoB 1.0 parses nothing of it (GAP1's sweep).
+  sources: ["builder/search/models.py (PURIFY_ON_KILL)", "builder/search/assumptions.py (KILLS_DESTROYED_STAT)",
+            "data/game-27434897/tables/KeywordPopups.json (PurifyCorpse)"]
+  test_in_game: "Kill a white monster with a Holy Longsword: can a corpse skill still use its corpse?"
+  status: proposed
 - id: parse14-model-bleeding-kills-shatter
   title: 'Loreweave / Venopuncture: "Bleeding Enemies you Kill with Hits Shatter" (models.shatter_kill_chance: the add''s corpse is destroyed)'
   kind: pob_gap

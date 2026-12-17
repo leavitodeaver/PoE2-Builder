@@ -8997,7 +8997,9 @@ class Assumptions:
         found, umbral_gone_notes = models.umbral_gone(found, line_texts, main)  # (MECHB114: Umbral Well makes no Skeleton)
         lifelong_notes = lifelong_notes + umbral_gone_notes
         # (MECHB50: "Enemies killed by your Hits are destroyed": the adds the build kills leave no corpse)
-        destroy_all = any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts)
+        destroy_all = any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts) or (  # (PARSE14: Purified)
+            main is not None and any(models.PURIFY_ON_KILL.match(t.strip()) for t in line_texts)
+            and "Attack" in set(skill_types_of(build.ctx, main.name)))
         shatter_lines = [t for t in line_texts if models.SHATTER_BLEEDING.match(t.strip())
                          or models.SHATTER_CHILLED.match(t.strip())]
         kill_view = ({**stats, **build.call("stats", fields=["TotalDPS", "TotalDot", "BleedDPS", "IgniteDPS", "PoisonDPS",
