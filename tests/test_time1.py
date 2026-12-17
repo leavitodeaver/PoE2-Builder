@@ -678,7 +678,7 @@ def test_the_main_totems_placing_is_the_players_time(monkeypatch):
     found = [SimpleNamespace(name="Spell Totem", group=3, totem_limit=2), main,
              SimpleNamespace(name="Shockwave Totem", group=5, totem_limit=1)]  # (a side totem: upkeep's own rule)
     group_rows = [{"name": "Grim Pillars", "totemPlacementTime": 0.2}]
-    pob = SimpleNamespace(call=lambda name, **kw: {"rates": group_rows})
+    pob = SimpleNamespace(call=lambda name, **kw: {"rates": group_rows}, ctx=None)  # (ctx: PARSE9 c4ae249e1 reads its skill types; TRAIN185)
     place, how = a_mod.Assumptions.main_totem_placing(pob, found, main, {}, [])
     assert abs(place - 0.125) < 1e-12 and "Spell Totem placed 0.250 times a second" in how
     # (POE2T11037) PoB reads Spell Totem's placement time on the spells it uses, not on the summoning row
