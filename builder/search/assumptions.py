@@ -20581,7 +20581,18 @@ class Assumptions:
                 seen.add(m.group(1))  # (MECHR8: the bridge built the 1.0 swarm from the node; priced from PoB's row)
                 notes += self.queens_procession_built(skills, [entry["text"] for entry in lines])
                 continue
-            if not m or m.group(1) in built or m.group(1) in seen:
+            if m and m.group(1) in models.PACTS and m.group(1) in built and m.group(1) not in seen and not any(
+                    g.get("fullDPS") and g.get("enabled") is not False
+                    and m.group(1) in [x.get("name") for x in g.get("gems") or []]
+                    for g in (self.build.groups() if callable(getattr(self.build, "groups", None)) else ())):
+                # (MECHR29, FIXUP10 item 2; an UNDERCOUNT over the 1.0 data) the 1.0 overlay gives the Pacts skill data
+                # (act_int.lua DarkPactPlayer / AbyssalPactPlayer), so PoB builds the granted one, outside Full DPS: PoB
+                # scores none of it (POE2T32040: a Dark Staff's group 4, fullDPS off, not in SkillDPS) and this skip left
+                # it at 0, never pressed. Its group counted nowhere, the press model below runs as for an unbuilt one
+                # (its sacrifice part maps to nothing in PoB: FIXUP10's check). A Pact group in Full DPS is PoB's to score
+                # (skipped here, as before, so its base isn't counted twice).
+                pass
+            elif not m or m.group(1) in built or m.group(1) in seen:
                 continue
             seen.add(m.group(1))
             if f"{m.group(1)} (a djinn Command, added to the boss DPS)*" in scored:  # (djinn_commands_model's label)
