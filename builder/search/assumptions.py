@@ -13986,6 +13986,13 @@ class Assumptions:
         gemr11_sw_mods, gemr11_sw, gemr11_sw_notes = gemr5_sm.slicing_winds(build, main, stats)  # (R10 GEMR11)
         hand_mods += gemr11_sw_mods + ([models.added_input("SlicingWindsWaves", gemr11_sw)] if gemr11_sw > 0 else [])
         hand_notes += gemr11_sw_notes
+        if main is not None and group and main.name == gemr5_sm.VIPERS_BITE and rules10.on():  # (R10 GEMR12: Viper's Bite)
+            gemr12_vb_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                                        without=models.clean_rows(gemr5_sm.VB_ENTRY, "GEMR12VipersBite"))["sets"]
+            gemr12_vb_mods, gemr12_vb, gemr12_vb_notes = gemr5_sm.vipers_bite(build, main, stats, main.stat_set,
+                                                                              gemr12_vb_sets)
+            hand_mods += gemr12_vb_mods + ([models.added_input("VipersBiteSerpent", gemr12_vb)] if gemr12_vb > 0 else [])
+            hand_notes += gemr12_vb_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})

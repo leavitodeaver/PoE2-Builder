@@ -1470,3 +1470,29 @@ def test_gemr12_crystal_impale_hit_stores_only_the_impaling_parts():
     assert models.crystal_impale_hit({**row, "PhysicalHitAverage": 100.0, "PhysicalCritAverage": 100.0}, True)[0] ==         pytest.approx(275.0 + 100.0)
     assert models.crystal_impale_hit(row, False)[0] == 0.0  # (no Cold line: only a Physical part could Impale)
     assert models.crystal_impale_hit({"AverageDamage": 600.0}, True)[0] == 600.0  # (an older bridge's row)
+
+
+def test_gemr12_vipers_bite(monkeypatch):
+    from builder import rules10
+    from builder.search import r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # PoB: 2 Poisons' worth uncapped (potential 2 x limit 1), capped at 1; 2 hits/s, 2 s Poisons -> each lives 2.5 s
+    assert g.vb_necrotic_stacks(2.0, 1.0, 2.0, 2.0) == pytest.approx((2.5, 1.0))
+    assert g.vb_necrotic_stacks(0.0, 1.0, 2.0, 2.0) == (0.0, 0.0)
+    assert g.vb_serpent_share(100.0, 2.5, 1000.0) == 1.0 and g.vb_serpent_share(99.0, 2.5, 1000.0) == 0.0
+    assert g.vb_serpent_share(90.0, 2.5, 1000.0, "remaining") == 1.0  # (90 x 1.25 s >= 100)
+    main = SimpleNamespace(name="Viper's Bite")
+    sets = [{"label": "Strike", "Speed": 2.0, "TotalDPS": 300.0, "PoisonDPS": 50.0, "PoisonStackPotential": 2.0,
+             "PoisonStacksMax": 1, "PoisonDuration": 2.0},
+            {"label": "Serpent", "Speed": 2.0, "TotalDPS": 800.0, "AverageDamage": 400.0, "PoisonDPS": 30.0,
+             "PoisonStackPotential": 2.0, "PoisonStacksMax": 1, "PoisonDuration": 2.0}]
+    stats = {"Speed": 2.0, "HitChance": 100, "EnemyAilmentThreshold": 1000.0}
+    mods, added, notes = g.vipers_bite(None, main, stats, "Strike", sets)
+    assert mods[0]["name"] == "AilmentMagnitude" and mods[0]["value"] == pytest.approx(150.0)  # (x2.5)
+    assert added == pytest.approx(2.0 * 2 * (400.0 + 30.0 * 2.0))  # (Poison 125 DPS >= 100: a serpent every use)
+    _, added, _ = g.vipers_bite(None, main, {**stats, "EnemyAilmentThreshold": 5000.0}, "Strike", sets)
+    assert added == 0.0  # (not heavily Poisoned: no serpent)
+    mods, added, _ = g.vipers_bite(None, main, stats, "Serpent", sets)  # (scored on the Serpent set: mixed down)
+    assert added == 0.0 and mods[0]["name"] == "Damage"
+    assert mods[0]["value"] == pytest.approx(100 * ((300 + 125 + 1840) / 830 - 1), abs=0.01)
+    assert g.vipers_bite(None, SimpleNamespace(name="Sword Slash"), stats, "Strike", sets) == ([], 0.0, [])

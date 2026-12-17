@@ -3721,3 +3721,101 @@ def stance_heavy_stuns(build, main, stats: dict, name: str, uses: float) -> tupl
     got = min(rate * share, uses)
     return got, (f"the boss's {rate:.3f} Heavy Stuns/s x its {share:.0%} of the side Crushing Blow uses ({primed[1]}): "
                  f"{got:.3f}/s ({how})")
+
+
+# --- Viper's Bite (GEMR12, 16 Dec; stub row 103; an UNDERCOUNT: PoB maps none of its stats) ----------------------------
+# 1.0 (overlay act_dex.lua VipersBitePlayer): "If the target is Poisoned, all regular Poison on the target is transformed
+# into Necrotic Poison and its duration is refreshed. Targets that are heavily Poisoned are highlighted, and stabbing one
+# ... will lure a massive serpent ..., inflicting even more Necrotic Poison. The serpent deals damage when it emerges and
+# again when its jaws slam shut." Sets: Strike (viper_bite_expected_ailment_threshold_%_poison_damage_to_create_serpent
+# 10) and Serpent (global_poison_on_hit, active_skill_poison_effect_+%_final 50, poisons_you_inflict_can_stack_infintely).
+# KeywordPopups Necrotic Poison: "does not count towards the maximum number of Poisons ... any number of Necrotic Poisons
+# can affect a target at the same time". PoB maps none of them (checked: overlay SkillStatMap.lua, vendor Modules: no
+# viper_bite / stack_infintely / necrotic) and caps the Poisons at the limit (CalcOffence 5064-5067: min(stacks, limit)).
+# (a) Strike (MEDIUM): each hit turns the regular Poisons on the boss Necrotic and refreshes them, so a Poison lives until
+#     the next hit (1 / h) and then its full duration D, outside the limit: stacks = PoB's uncapped stacks (potential x
+#     limit) x (D + 1 / h) / D, each at PoB's per-Poison DPS; on PoB's capped count: AilmentMagnitude MORE on Poison of
+#     the main skill (h = the Strike set's uses x hit chance; PoB's full-rate rows, the main's time share not re-read).
+# (b) Serpent: on a stab at a "heavily Poisoned" target. RESEARCH open (OPEN_QUESTIONS, 16 Dec): the 10% is of the
+#     target's Ailment Threshold (PoB's EnemyAilmentThreshold), against the Poison on it. HEADLINE (the cautious reading):
+#     the build's steady Poison DPS from (a) >= 10% of the threshold -> every use lures one, else none; ROW: the Poison's
+#     remaining damage (DPS x the average remaining life (D + 1 / h) / 2) against it. A serpent: two hits (emerge + jaws,
+#     the text; PoB's Serpent set AverageDamage x hit chance each) and two Necrotic Poisons at PoB's Serpent per-Poison
+#     DPS for its PoisonDuration (outside the limit), added DPS. Its own Poisons not counted toward the threshold (lower).
+# Scored on the Serpent set (every use a serpent, an OVERCOUNT where it isn't lured): the set's Damage mixed to
+# Strike + share x the serpent part, as stun_set_model does.
+VIPERS_BITE = "Viper's Bite"
+VB_HEAVY_PCT = 10.0  # (viper_bite_expected_ailment_threshold_%_poison_damage_to_create_serpent)
+VB_SERPENT_HITS = 2.0  # ("deals damage when it emerges and again when its jaws slam shut")
+VB_ENTRY = "model-gemr12-vipers-bite"
+
+
+def vb_necrotic_stacks(potential: float, limit: float, duration: float, hits: float) -> tuple[float, float]:
+    """(Poisons on the boss with Viper's Bite, PoB's capped count) from PoB's set row (see (a))."""
+    limit = max(number(limit), 1.0)
+    stacks = max(number(potential), 0.0) * limit
+    capped = min(stacks, limit)
+    if stacks <= 0 or number(duration) <= 0 or number(hits) <= 0:
+        return capped, capped
+    return stacks * (number(duration) + 1.0 / number(hits)) / number(duration), capped
+
+
+def vb_serpent_share(poison_dps: float, life: float, threshold: float, reading: str = "dps") -> float:
+    """1 when the boss counts as heavily Poisoned (see (b)): `reading` "dps" (headline) or "remaining" (the row)."""
+    if threshold <= 0 or poison_dps <= 0:
+        return 0.0
+    amount = poison_dps if reading == "dps" else poison_dps * max(life, 0.0) / 2
+    return 1.0 if amount >= VB_HEAVY_PCT / 100 * threshold else 0.0
+
+
+def vipers_bite(build, main, stats: dict, scored: str | None, sets: list[dict]) -> tuple[list[dict], float, list[dict]]:
+    """(mods, added DPS, notes) for a Viper's Bite main (see above)."""
+    from builder.search import models
+    if not rules10.on() or main is None or main.name != VIPERS_BITE:
+        return [], 0.0, []
+    rows = {s.get("label"): s for s in sets or []}
+    strike, serpent = rows.get("Strike") or {}, rows.get("Serpent") or {}
+    hit_chance = min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+    h = number(strike.get("Speed")) * hit_chance
+    d = number(strike.get("PoisonDuration"))
+    nec, capped = vb_necrotic_stacks(strike.get("PoisonStackPotential"), strike.get("PoisonStacksMax"), d, h)
+    factor = nec / capped if capped > 0 else 1.0
+    poison = number(strike.get("PoisonDPS")) * factor
+    life = d + (1.0 / h if h > 0 else 0.0)
+    threshold = number(stats.get("EnemyAilmentThreshold"))
+    share = vb_serpent_share(poison, life, threshold, "dps")
+    share_row = vb_serpent_share(poison, life, threshold, "remaining")
+    uses = number(models.at_main_share(stats).get("Speed"))
+    s_lim = max(number(serpent.get("PoisonStacksMax")), 1.0)
+    s_cap = min(max(number(serpent.get("PoisonStackPotential")), 0.0) * s_lim, s_lim)
+    one = number(serpent.get("PoisonDPS")) / s_cap if s_cap > 0 else 0.0
+    each = VB_SERPENT_HITS * (number(serpent.get("AverageDamage")) * hit_chance
+                              + one * number(serpent.get("PoisonDuration")))  # (a serpent's damage, hits + Poisons)
+    added = uses * share * each
+    mods: list[dict] = []
+    how = (f"Strike: {h:.2f} hits/s, Poison {d:.1f} s: {nec:.2f} Poisons on the boss (each lives the {1 / h if h else 0:.2f} s "
+           f"to the next hit, then refreshed: Necrotic, outside the limit) for PoB's {capped:.2f}: x{factor:.2f} Poison "
+           f"({poison:,.1f} Poison DPS); heavily Poisoned at {VB_HEAVY_PCT:g}% of the boss's Ailment Threshold "
+           f"{threshold:,.0f} = {VB_HEAVY_PCT / 100 * threshold:,.0f}: headline (Poison DPS) {'yes' if share else 'no'}, "
+           f"row (remaining Poison damage) {'yes' if share_row else 'no'}; a serpent = 2 hits + 2 Necrotic Poisons "
+           f"{each:,.1f} damage, {uses:.2f} uses/s")
+    if scored == "Serpent":
+        s_dps = number(serpent.get("TotalDPS")) + number(serpent.get("PoisonDPS"))
+        base = number(strike.get("TotalDPS")) + poison + added
+        mix = base / s_dps if s_dps > 0 else 1.0
+        if share <= 0:
+            mix *= models.FIRESTORM_BOLTS_MARGIN  # (steer the search to the Strike set)
+        mods = models.set_mix_mods("Damage", mix, main.name, VB_ENTRY)
+        added = 0.0
+        value = f"Serpent set x{mix:.3f}"
+    else:
+        if factor > 1 + 1e-9:
+            mods = [models.raw_mod("AilmentMagnitude", "MORE", 100 * (factor - 1), main.name, tag="GEMR12VipersBite",
+                                   keywords=["Poison"])]
+        value = f"Poison x{factor:.2f}, serpents +{added:,.1f} DPS (row: +{uses * share_row * each:,.1f})"
+    return mods, added, [{
+        "label": f"{VIPERS_BITE}: Necrotic Poison and the serpent*", "value": value, "confidence": "MEDIUM-LOW",
+        "entry": VB_ENTRY, "basis": how + (f"; PoB scored the {scored} set" if scored else "")
+        + ". 'Heavily Poisoned' is open (RESEARCH, 16 Dec): the cautious reading is the headline",
+        "play": ("Stab the boss repeatedly: each stab keeps your Poisons as Necrotic (no limit); once the Poison on it is "
+                 "heavy, each stab lures the serpent. Without Poison: no Necrotic stacks, no serpent.")}]
