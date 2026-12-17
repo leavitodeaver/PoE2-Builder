@@ -208,5 +208,10 @@ rules_1_0:
       # node's text; the 1.0.0 patch note, line 833, says "50% reduced"). Open to every search (not named_only), as
       # Instruments of Power's row: one more setup per Bow skill, the search's score choosing it over the Quiver. The x0.5 and
       # PoB's slot rule are the bridge's (bridge.installArcaneArchery / arcaneArcheryWand: PoB parses neither line).
-      - {main_hand: Bow, off_hand: Wand, passive: Arcane Archery, confidence: high,
+      # (FIXUP9; the manager 17 Dec 07:46: the open row doubled every Bow search, Lightning Arrow 27 -> 54 setups) `lazy`:
+      # the Bow + Wand twin is built up front only when the request names the pair (a Bow with a weapon off hand, a
+      # required Wand, or Arcane Archery required); otherwise run.py adds it for the Bow setups that survive the first
+      # probe round, and only where the keystone is in reach of the level's points (skeletons.lazy_twins). Never
+      # named_only: open searches still get it.
+      - {main_hand: Bow, off_hand: Wand, passive: Arcane Archery, lazy: true, confidence: high,
          sources: ["1.0 KeywordPopups ArcaneArchery", "1.0 tree node 55208 (data/pob-tree-1_0/tree.json)", "1.0.0 patch note line 833", "stat can_equip_wand_with_bow (passive_skill_stat_descriptions: 'You can equip a Wand while wielding a Bow')"]}

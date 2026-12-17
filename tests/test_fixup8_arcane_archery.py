@@ -30,6 +30,7 @@ def test_the_1_0_rules_hold_the_bow_and_wand_pair(monkeypatch):
     assert has_pair(found)
     row = next(r for r in found.passive_exceptions if r.get("passive") == "Arcane Archery")
     assert not row.get("named_only")  # (open, as Instruments of Power's row: the search's score chooses)
+    assert row.get("lazy")  # (FIXUP9: built after the first probe round unless the request names it)
 
 
 def test_0_5_rules_have_no_such_pair(monkeypatch):
@@ -44,7 +45,8 @@ def context(**request) -> Context:
 
 
 def bow_pairs(ctx: Context, skill: str) -> set[tuple[str, str, str | None]]:
-    return {(s.weapon, s.offhand, s.requires_passive) for s in enumerate_skeletons(ctx, [skill])[0]
+    # (FIXUP9: the lazy row opened, as lazy_twins opens it, so the request's choice and bans are what these tests judge)
+    return {(s.weapon, s.offhand, s.requires_passive) for s in enumerate_skeletons(ctx, [skill], lazy=True)[0]
             if s.weapon == "Bow"}
 
 
@@ -63,7 +65,10 @@ def tree_1_0(rules_1_0, monkeypatch):
 
 
 def test_a_bow_skill_gets_a_wand_setup_with_the_keystone(tree_1_0):
-    pairs = bow_pairs(context(main_skill="Lightning Arrow"), "Lightning Arrow")
+    # (FIXUP9: the row is lazy: the open search builds it through lazy_twins, enumerate_skeletons(lazy=True))
+    ctx = context(main_skill="Lightning Arrow")
+    pairs = {(s.weapon, s.offhand, s.requires_passive) for s in enumerate_skeletons(ctx, ["Lightning Arrow"], lazy=True)[0]
+             if s.weapon == "Bow"}
     assert ("Bow", "Wand", "Arcane Archery") in pairs
     assert ("Bow", "Quiver", None) in pairs  # (the Quiver setup stays)
 

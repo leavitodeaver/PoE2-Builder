@@ -39,7 +39,7 @@ from builder.search import screen_rank  # (SEARCHD12)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
-                                      triggered_held_names, weapon_archetypes)
+                                      lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
 from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the coarse-to-fine floors)
@@ -1059,6 +1059,20 @@ class Run:
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
         return enumerate_skeletons(self.ctx, shortlist)
 
+    def lazy_twins(self, alive: list[Skeleton], skeletons: list[Skeleton], round_index: int) -> list[Skeleton]:
+        """(FIXUP9; the manager 17 Dec 07:46: Arcane Archery's open Bow + Wand row doubled every Bow search, Lightning Arrow
+        27 -> 54 setups) After the first probe round only: the lazy pairs' twins (skeletons.lazy_twins: a Bow + Wand with
+        the keystone) of the setups that survived it, so each twin is tried beside a Bow setup that earned its place; a
+        request naming the pair has them from the start (enumerate_skeletons)."""
+        if round_index != 0:
+            return []
+        twins = lazy_twins(self.ctx, alive, {s.label for s in skeletons})
+        if twins:
+            self.notes.append(f"Bow + Wand setups (the Arcane Archery keystone) were tried for the {len(twins)} Bow "
+                              "setup(s) that survived the first probe round; name a Bow with a weapon off hand, a Wand or "
+                              "Arcane Archery in the request to have them from the start.")
+        return twins
+
     def warm_workers(self, pool: Any, purpose: str = "the skill screen") -> None:
         """(FINALIZE3; the slow screen cut) Each worker pays its first-task cost (imports, the payload's Context:
         inner.warm_task) before the skill screen's share is counted: POE2T20718's fresh worker sent its first progress
@@ -1354,8 +1368,10 @@ class Run:
                         or self.remaining() < halving_stop(finalize, getattr(self, "probe_finalize", finalize), probe,
                                                            len(survivors), self.workers, coarse_on)):
                     alive = [Skeleton(**r["skeleton"]) for r in ranked[:keep]]
+                    alive += self.lazy_twins(alive, skeletons, round_index)
                     break
                 alive = [Skeleton(**r["skeleton"]) for r in survivors]
+                alive += self.lazy_twins(alive, skeletons, round_index)
                 round_index += 1
 
             # Focus: the best K skeletons share every worker until it's time to finalize
