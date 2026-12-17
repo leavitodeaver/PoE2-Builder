@@ -14082,7 +14082,8 @@ class Assumptions:
         mr21bf_texts = [e["text"] for e in source_lines]
         if mechr1.blood_fever_pct(mr21bf_texts) > 0 and rules10.on():
             # (MECHR21: Sanguinic Corruption's Blood Fever from the build's Blood Ground under the boss, one pool)
-            mr21bf_stats = {**stats, **build.call("stats", fields=["TotalDPS", "CombinedDPS", "Speed", "HitChance"])}
+            mr21bf_stats = {**stats, **build.call("stats", fields=["TotalDPS", "CombinedDPS", "Speed", "HitChance",
+                                                                    "SkillDPS"])}  # (MECHR22: the hits' own entries)
             mr21bf_grounds, mr21bf_rows = [], []
             mr21bf_main = {g.get("name") for g in (group or {}).get("gems") or [] if g.get("enabled", True)}
             mr21bf_all = {g.get("name") for grp in build.groups() or [] for g in grp.get("gems") or []
@@ -14104,9 +14105,18 @@ class Assumptions:
                                             ("Worldcutter", "ahead of you"), ("Perforate", "its Blood-Stance Nova")):
                 if mr21bf_name in mr21bf_all:
                     mr21bf_rows.append(f"{mr21bf_name} ({mr21bf_why})")
+            # (MECHR22, A67-415) hits that can't remove Corrupted Blood: a skill carrying hits_cannot_consume_corrupted_
+            # blood (Sevira's Malice, by stat id), and hits that inflict it (the notes' cb_hit_dps)
+            mr22_skills = build.call("activeSkills")["skills"]
+            mr22_blocked = mechr1.cb_blocked_hits(
+                mr22_skills, main.name if main is not None else None, main.group if main is not None else None,
+                number(mr21bf_stats.get("TotalDPS")),
+                mr21bf_stats.get("SkillDPS") or [])
+            mr22_cbhits = sum(models.number(n.get("cb_hit_dps")) for n in stat_notes + dot_notes + hand_notes)
+            mr22_blocked += [("hits that inflict Corrupted Blood", mr22_cbhits)] if mr22_cbhits > 0 else []
             mr21bf_gain, mr21bf_notes = mechr1.blood_fever_model(
                 mr21bf_texts, mr21bf_stats, mr21bf_grounds, mr21bf_rows,
-                sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + hand_notes))
+                sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + hand_notes), mr22_blocked)
             hand_mods += [models.added_input("BloodFever", mr21bf_gain)] if mr21bf_gain > 0 else []
             hand_notes += mr21bf_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)

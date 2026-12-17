@@ -651,15 +651,25 @@ def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name
     boss = bosses.of(stats)
     pool = conditions_mod.boss_pool(boss.name)
     part = bosses.life_share_of_pool(boss.name)
-    dps = models.number(stats.get("FullDPS"))
+    # (MECHR22, A67-415) the Ambushing hits inflict the Corrupted Blood, so their own damage can't remove it (KeywordPopups
+    # CorruptedBlood): the drain is FullDPS less those hits; under Blood Fever (blood_fever_pct) damage over time can't
+    # remove it either, so only the hit part (passive_models.hit_share, MEDIUM: the main's split) less those hits
+    from builder.search.passive_models import hit_share
+    own_hits = inflict * 100.0 / pct
+    full = models.number(stats.get("FullDPS"))
+    fever = blood_fever_pct(texts) > 0
+    dps = max((full * hit_share(stats) if fever else full) - own_hits, 0.0)
     k = 1 + models.anaemia_10(texts, stats)[0] / 100
     both, how = models.corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
     alone = (models.corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
              if other_inflict > 0 else 0.0)
+    drain_how = (f"; it is removed by {dps:,.0f} DPS: {'the hit part of ' if fever else ''}FullDPS {full:,.0f} less the "
+                 f"Ambushing hits' own {own_hits:,.0f} (hits that inflict Corrupted Blood can't remove it"
+                 + ("; under Blood Fever damage over time can't either" if fever else "") + ")")
     added = max(both - alone, 0.0)
     return ([models.added_input("AmbushCorruptedBlood", added)] if added > 0 else []), [{
         "label": f"{name}: Corrupted Blood on Ambushing Hits (1.0)*", "value": f"+{added:,.0f} DPS",
-        "confidence": "MEDIUM", "entry": AMBUSH_BLOOD_ENTRY, "cb_inflict": inflict,
+        "confidence": "MEDIUM", "entry": AMBUSH_BLOOD_ENTRY, "cb_inflict": inflict, "cb_hit_dps": own_hits,
         "basis": (f"{' + '.join(pct_parts)} = {pct:g}% of an Ambushing use's damage ({per_use:,.0f} a plain use, PoB's "
                   f"TotalDPS / Speed without the installed Ambush more x{1 + installed:.3f}, x {each:.2f}, the Ambush's "
                   f"Darkness / Ambushing damage"
@@ -668,7 +678,7 @@ def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name
                   + f") at {ambushes:.3f} Ambushes a second ({hit.get('how')}): {inflict:,.0f} Corrupted Blood a second"
                   + (f" (without the Echoes {no_echo:,.0f})" if echoes > 0 else "")
                   + (f" beside the build's other {other_inflict:,.0f} in one pool" if other_inflict > 0 else "")
-                  + f"; {how}"),
+                  + f"{drain_how}; {how}"),
         "play": "Ambush the boss as the Ambush row says: each Ambush fills its Corrupted Blood pool; without Stealth 0."}]
 
 
@@ -2492,11 +2502,42 @@ def sevira_side_grounds(groups: list[dict], side_rows, main_group, stats: dict) 
     return grounds, rows
 
 
+# (MECHR22, AUDIT104 A67-415, an OVERCOUNT closed) Hits that can't remove Corrupted Blood don't drain the pool: (a) hits
+# of a skill carrying hits_cannot_consume_corrupted_blood ("Hit Damage from Supported Skills does not remove Corrupted
+# Blood"; its only carrier in game 27434897 is SupportSevirasMalicePlayer's stats (checked: scratch/mechr21/uses.py
+# cannot_consume_corrupted over PassiveSkills, Mods, GrantedEffectStatSets, SoulCoreStats, BuffDefinitions,
+# UtilityFlaskBuffs; the overlay's sup_int.lua; poe2db not consulted: UNVERIFIED there), read by stat id through the
+# bridge's modelSupportStats, not by the gem's name); (b) hits that inflict Corrupted Blood (KeywordPopups CorruptedBlood:
+# "Hits that inflict Corrupted Blood cannot also remove Corrupted Blood with their damage"): a note's "cb_hit_dps".
+CB_NO_CONSUME_STAT = "hits_cannot_consume_corrupted_blood"
+
+
+def cb_blocked_hits(skills: list[dict], main_name: str | None, main_group, main_hit_dps: float,
+                    skill_dps: list[dict] | None) -> list[tuple[str, float]]:
+    """[(what, hit DPS)] of the build's hits that can't remove Corrupted Blood by CB_NO_CONSUME_STAT (the bridge's
+    activeSkills rows' supportStats): the main skill's own hit DPS (PoB's TotalDPS) when it carries it; a side skill's
+    PoB SkillDPS entries of its name (its Full DPS part; none: 0, it isn't in Full DPS) once a name."""
+    out, seen = [], set()
+    for s in skills or []:
+        if s.get("disabled") or number((s.get("supportStats") or {}).get(CB_NO_CONSUME_STAT)) <= 0:
+            continue
+        name = s.get("name")
+        if name == main_name and s.get("group") == main_group:
+            out.append((f"{name} (main)", max(number(main_hit_dps), 0.0)))
+        elif name and name != main_name and name not in seen:
+            seen.add(name)
+            dps = sum(number(e.get("dps")) for e in skill_dps or [] if e.get("name") == name and not e.get("source"))
+            if dps > 0:
+                out.append((name, dps))
+    return out
+
+
 def blood_fever_model(texts, stats: dict, grounds: list[tuple[str, float, str]], rows: list[str],
-                      other_inflict: float = 0.0) -> tuple[float, list[dict]]:
+                      other_inflict: float = 0.0, blocked: list[tuple[str, float]] = ()) -> tuple[float, list[dict]]:
     """(added DPS, notes) of Blood Fever (see above). `grounds`: (maker, share of the fight the boss stands in its Blood
     Ground, how); `rows`: makers named but not counted; `stats`: FullDPS, TotalDPS, CombinedDPS and the boss;
-    `other_inflict`: the build's other Corrupted Blood a second into the same pool."""
+    `other_inflict`: the build's other Corrupted Blood a second into the same pool; (MECHR22, A67-415) `blocked`:
+    [(what, hit DPS)] of hits that can't remove Corrupted Blood (cb_blocked_hits; the inflicting hits' cb_hit_dps)."""
     from builder.search import bosses, models
     from builder.search import conditions as conditions_mod
     from builder.search.passive_models import hit_share
@@ -2518,7 +2559,25 @@ def blood_fever_model(texts, stats: dict, grounds: list[tuple[str, float, str]],
     part = bosses.life_share_of_pool(boss.name)
     life, shield = pool * part, pool * (1 - part)
     inflict = pct / 100 * life * up
-    hits = number(stats.get("FullDPS")) * hit_share(stats)
+    all_hits = number(stats.get("FullDPS")) * hit_share(stats)
+    # (MECHR22, POE2T31852) PoB's SkillDPS list, when given: its entries with no ailment source are the skills' own
+    # damage, an ailment's ("Best Poison DPS") carries its source; the main's hit share spread over FullDPS counted
+    # part of the Poison as hits (Viper Strike: 32 where the hits are 18.5). The smaller of the two is the hits.
+    entries = stats.get("SkillDPS")
+    if isinstance(entries, list) and entries:
+        own = sum(number(e.get("dps")) for e in entries if not e.get("source"))
+        all_hits = min(all_hits, own)
+    cut = sum(max(number(d), 0.0) for _, d in blocked or ())
+    hits = max(all_hits - cut, 0.0)
+    cut_how = (f"; less {cut:,.0f} of hits that can't remove it ("
+               + ", ".join(f"{n} {number(d):,.0f}" for n, d in blocked if number(d) > 0) + ")") if cut > 0 else ""
+    if hits <= 0:
+        return 0.0, [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": BLOOD_FEVER_ENTRY,
+                      "cb_inflict": inflict,
+                      "basis": (f"the boss gains {inflict:,.0f} Corrupted Blood a second on your Blood Ground, but under "
+                                f"Blood Fever only Hits remove it and none of the build's can ({all_hits:,.0f} hit "
+                                f"DPS{cut_how}): the pool never turns into Life lost: 0.{tail}"),
+                      "play": "Other hits (a skill without Sevira's Malice) turn the Corrupted Blood into Life lost"}]
     both, how = models.corrupted_blood_extra(other_inflict + inflict, hits, life, shield)
     alone = models.corrupted_blood_extra(other_inflict, hits, life, shield)[0] if other_inflict > 0 else 0.0
     added = max(both - alone, 0.0)
@@ -2528,7 +2587,7 @@ def blood_fever_model(texts, stats: dict, grounds: list[tuple[str, float, str]],
         "cb_inflict": inflict,
         "basis": (f"{pct:g}% of the boss's {life:,.0f} Life a second while on your Blood Ground, up {up:.0%} ({makers}): "
                   f"{inflict:,.0f} Corrupted Blood a second; only Hits remove it under Blood Fever ({hits:,.0f} hit DPS, "
-                  f"the main skill's hit share)"
+                  f"the hit part of Full DPS: PoB's own skill entries, else the main's hit share{cut_how})"
                   + (f", beside the build's other {other_inflict:,.0f} a second in one pool (their own figures still "
                      "let damage over time remove it: a small OVERCOUNT there)" if other_inflict > 0 else "")
                   + f"; {how}.{tail} Blood Fever after the boss leaves the ground: not counted (not in the files)"),

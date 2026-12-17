@@ -11835,6 +11835,8 @@ end
 -- (see bridge.activeSkills: support stats the models always get)
 local modelSupportStats = {
 	["number_of_totems_allowed_is_1"] = true,
+	-- (MECHR22, A67-415) Sevira's Malice: its hits can't remove Corrupted Blood (mechr1.CB_NO_CONSUME_STAT, Blood Fever)
+	["hits_cannot_consume_corrupted_blood"] = true,
 	-- (RAMP13) Dauntless: its stillness wait, more Damage per 250 ms stationary and cap (models.dauntless_model)
 	["skill_cannot_be_used_unless_stationary_for_X_ms"] = true,
 	["support_unmoving_damage_+%_final_per_250_ms_stationary"] = true,

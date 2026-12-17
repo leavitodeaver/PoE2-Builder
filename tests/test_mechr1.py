@@ -245,11 +245,11 @@ def test_ambush_corrupted_blood_adds_the_pools_marginal(monkeypatch):
                                                 stats, hit, "Twister")
     inflict = 0.30 * 5000 * 1.6 * 0.25
     assert notes[0]["cb_inflict"] == inflict
-    want = models.corrupted_blood_extra(inflict, 10_000.0, 1_000_000.0, 0.0)[0]
+    want = models.corrupted_blood_extra(inflict, 10_000.0 - 2000.0, 1_000_000.0, 0.0)[0]  # (MECHR22: less its own hits)
     assert mods and mods[0]["kind"] == "Derived" and abs(mods[0]["value"] - round(want * 100)) <= 1
     # the marginal beside another source is less than alone (the pool is shared)
     mods2, _ = mechr1.ambush_corrupted_blood(["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"],
-                                             stats, hit, "Twister", other_inflict=9000.0)
+                                             stats, hit, "Twister", other_inflict=5000.0)  # (MECHR22: under its 8,000 drain)
     assert notes and mods2
     # no Stealth source: 0 with a note
     none_mods, none_notes = mechr1.ambush_corrupted_blood(
