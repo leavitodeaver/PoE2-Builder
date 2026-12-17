@@ -18431,6 +18431,13 @@ class Conditions:
             if name not in (consumers.get("Power") or {}):
                 consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                            if name == self.main_skill else None)
+        from builder.search import r10_gemr1 as gemr16_sc  # (GEMR16: Ferocity / Tumult / Abiding Hex add the flag at
+        # run time; r10_gemr1.SUPPORT_CONSUMES's note)
+        for kind, names in gemr16_sc.support_consumers(self.build.call("groups")["groups"], gem_types).items():
+            for name in names:
+                if name not in (consumers.get(kind) or {}):
+                    consumers.setdefault(kind, {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                            if name == self.main_skill else None)
         for name in self._ngamahu_skills(gem_types):  # (R10 MODEL20: Ngamahu's Fire spends an Endurance Charge a
             # boosted cast "if possible"; r10_models10.NGAMAHUS_FIRE's note: its supported spell joins the consumers)
             if name not in (consumers.get("Endurance") or {}):

@@ -9394,6 +9394,18 @@ class Assumptions:
             r10pt_mods, r10pt_notes = r10_models10.potential_mods(
                 main.name, r10pt_reached, r10pt_asks, r10_models10.POTENTIAL_MORE, r10pt_how)
             stat_mods, stat_notes = stat_mods + r10pt_mods, stat_notes + r10pt_notes
+        from builder.search import r10_gemr1 as gemr16_fe  # (GEMR16: Ferocity's speed at the uses finding a charge)
+        if main is not None and any(g.get("index") == main.group for g in r10_has(gemr16_fe.FEROCITY)):
+            gemr16_fe_more = max((number((s_.get("supportStats") or {}).get(gemr16_fe.FEROCITY_STAT))
+                                  for s_ in build.call("activeSkills", supportStats=[gemr16_fe.FEROCITY_STAT])["skills"]
+                                  if s_.get("name") == main.name and not s_.get("disabled")),
+                                 default=0.0) or gemr16_fe.FEROCITY_MORE
+            gemr16_fe_got, gemr16_fe_how = conditions_mod.charges_reaching(build, "Frenzy", main.name)
+            gemr16_fe_asks = number(((getattr(build, "charge_wanted", None) or {}).get("Frenzy") or {}).get(main.name))
+            gemr16_fe_mods, gemr16_fe_notes = gemr16_fe.ferocity_mods(
+                main.name, gemr16_fe_got, gemr16_fe_asks, gemr16_fe_more,
+                number(build.call("stats", fields=["FrenzyCharges"]).get("FrenzyCharges")), gemr16_fe_how)
+            stat_mods, stat_notes = stat_mods + gemr16_fe_mods, stat_notes + gemr16_fe_notes
         if main is not None and r10_models10.stance_lines(line_texts):  # (R10 MODEL14: Sand / Blood Stance buffs)
             from builder.preview import buried as r10st_buried
             from builder.search import r10_gemr1 as gemr12_st
@@ -14085,6 +14097,14 @@ class Assumptions:
             turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
             models.number(models.at_main_share(stats).get("Speed")))
         hand_mods, hand_notes = hand_mods + f10_mods, hand_notes + f10_notes
+        from builder.search import r10_gemr1 as r10_gemr1_br  # (GEMR16)
+        if any(g.name == r10_gemr1_br.BLOOD_RAGE for g in found):  # (GEMR16: Blood Rage's quality line, r10_gemr1)
+            br_raw = build.call("activeSkills", levelStats=[r10_gemr1_br.BLOOD_RAGE])["skills"]
+            br_value = sum(number((s.get("levelStats") or {}).get(r10_gemr1_br.BLOOD_RAGE_QUALITY_STAT)) for s in br_raw
+                           if s.get("name") == r10_gemr1_br.BLOOD_RAGE and not s.get("disabled"))
+            br_mods, br_notes = r10_gemr1_br.blood_rage_quality_mods(
+                br_value, (getattr(build, "charge_flow", None) or {}).get("Frenzy"))
+            hand_mods, hand_notes = hand_mods + br_mods, hand_notes + br_notes
         spell_ailment_mods, spell_ailment_notes = models.spell_ailment_magnitude_mods(turmoil_texts)  # (MECH93)
         hand_mods, hand_notes = hand_mods + spell_ailment_mods, hand_notes + spell_ailment_notes
         slow_mods, slow_notes = models.slow_magnitude_mods(turmoil_texts)  # (MECH94: PoB parses none)

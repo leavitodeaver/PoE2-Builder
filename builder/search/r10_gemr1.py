@@ -4631,3 +4631,122 @@ def models_line(text: str, scale: float) -> dict:
     from builder.search import models
 
     return models.line(text, scale)
+
+
+# (GEMR16, GEMR15's open UNDERCOUNT on row 193) Blood Rage's quality: damage_+%_if_consumed_frenzy_charge_recently, 1 a
+# quality point (act_str BloodRagePlayer qualityStats; stat_descriptions: "{0}% increased Damage if you've consumed a
+# Frenzy Charge Recently"; poe2db Blood_Rage: "(0-20)% increased Damage if you've consumed a Frenzy Charge Recently").
+# PoB gives it no mapping (checked: the stat id over the 27434897 overlay's Data and vendor PoB's SkillStatMap: only the
+# skill, its description and ModScalability), and no reader on any lane tip (checked: git grep of the id and its text over
+# builder / engine of gem-10, main, mech-r1, parse-3, items-17, roles-1, fixup-2, pbexport-8, rel-6, seedfix-1, 16 Dec).
+# No 1.0 Mod carries the stat (checked: builder/data and the overlay's Data; vendor 0.5 PoB's ModCache 3677 parses the
+# item text as Multiplier:RemovableFrenzyCharge, i.e. while holding one). Read as the player's damage (its words say
+# "you", and Blood Rage deals no damage itself; whether a non-damaging skill's quality reaches your other skills is
+# UNVERIFIED: RESEARCH; the skill-only reading is 0, a row). "Recently" is the past 4 s; the share of the fight a Frenzy
+# Charge was consumed in it is min(1, 4 x the charge model's Frenzy consumed a second) (build.charge_flow["Frenzy"],
+# evenly spaced uses, as models.frenzy_poison_duration_mods: MEDIUM). No consumer: 0, said. Blood Rage itself consumes
+# Rage, not Frenzy Charges.
+BLOOD_RAGE_QUALITY_STAT = "damage_+%_if_consumed_frenzy_charge_recently"
+
+
+def blood_rage_quality_mods(value: float, flow: tuple | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Blood Rage's quality line; `value` its % (the gem's level stat), `flow` (Frenzy Charges
+    consumed a second, how) or None."""
+    if number(value) == 0:
+        return [], []
+    rate = max(number(flow[0]), 0.0) if flow else 0.0
+    share = min(1.0, 4.0 * rate)
+    label = f"Blood Rage's quality: {value:g}% increased Damage if you've consumed a Frenzy Charge Recently*"
+    if share <= 0:
+        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM", "entry": "model-gemr16-blood-rage-quality",
+                     "basis": "nothing in the build consumes Frenzy Charges (or none are made): +0. PoB reads none of it",
+                     "play": "Consume a Frenzy Charge at least every 4 s to turn it on"}]
+    return [models_line("1% increased Damage", value * share)], [{
+        "label": label, "value": f"+{value * share:.1f}% Damage on average", "confidence": "MEDIUM-LOW",
+        "entry": "model-gemr16-blood-rage-quality",
+        "basis": (f"{rate:.2f} Frenzy Charges consumed a second ({flow[1]}): one in the past 4 s {share:.0%} of the fight "
+                  f"(evenly spaced uses), so +{value:g}% x {share:.0%} on all your damage. PoB reads none of it. Read as "
+                  "your damage (its words say 'you'; Blood Rage deals none itself): UNVERIFIED; if it applied only to "
+                  "Blood Rage it would be +0"),
+        "play": f"Consume a Frenzy Charge at least every 4 s: without it +0, with it +{value:g}% Damage"}]
+
+
+# (GEMR16, found on the Blood Rage quality proof POE2T31303: Sword Slash + Ferocity held 2.3 Frenzy Charges with
+# build.charge_flow empty, an UNDERCOUNT of Frenzy spent (an OVERCOUNT of Frenzy held) and every "consumed a Frenzy Charge"
+# reader at 0) Supports that make the skills they support spend a charge a use. PoB adds the flag at run time
+# (addSkillTypes SkillConsumes<Kind>ChargesOnUse); Conditions' consumer scan reads the gem data's static types, so it saw
+# none of them (Creeping Chill and Potential have their own by-name readers there; Quench this module's quench_skills).
+# Every skill in the 27434897 overlay whose addSkillTypes holds SkillConsumes<Kind>ChargesOnUse (checked:
+# scratch/gemr16/q_addcons.py over Data/Skills): Ferocity, Tumult (Frenzy), Abiding Hex, Creeping Chill, Potential (Power),
+# Jagged Ground, Rally (Endurance). Read here, one charge a use (each description: "consume a Frenzy / Power Charge on
+# use"), on the skills sharing an enabled group with the support that it can support (its requireSkillTypes; its
+# excludeSkillTypes' Triggered / Persistent / UsedByProxy / already consuming that charge): Ferocity, Tumult, Abiding Hex.
+# Not here (named): Rally ("Consume all Endurance Charges on use") and Jagged Ground ("consume Endurance Charges"), whose
+# count a use isn't one: FOR the charge model's lane.
+SUPPORT_CONSUMES = {"Ferocity": ("Frenzy", frozenset({"Hit"}), frozenset()),
+                    "Tumult": ("Frenzy", frozenset({"Hit"}), frozenset()),
+                    "Abiding Hex": ("Power", frozenset({"AppliesCurse"}), frozenset({"Aura"}))}
+SUPPORT_CONSUMES_EXCLUDED = frozenset({"Triggered", "Persistent", "UsedByProxy"})
+# The tool's gem types carry no "Hit" for most hitting skills (Sword Slash: Attack, Damage, Melee; POE2T31305), so a
+# "Hit" requirement reads Hit, Attack or Damage (as r10_models10's boost_support_skill: a Damage skill read as hitting)
+HIT_LIKE = frozenset({"Hit", "Attack", "Damage"})
+
+
+def support_consumers(groups: list[dict], gem_types: dict) -> dict[str, list[str]]:
+    """{charge kind: the skills an enabled SUPPORT_CONSUMES support makes spend one a use} over the enabled groups."""
+    found: dict[str, list[str]] = {}
+    for g in groups or []:
+        if g.get("enabled") is False:
+            continue
+        names = [n["name"] for n in g.get("gems") or [] if n.get("enabled", True)]
+        for support in names:
+            if support not in SUPPORT_CONSUMES:
+                continue
+            kind, need, out = SUPPORT_CONSUMES[support]
+            for n in names:
+                types = set(gem_types.get(n) or ())
+                fits = types & (HIT_LIKE if "Hit" in need else need)
+                if (n in SUPPORT_CONSUMES or not fits or types & (SUPPORT_CONSUMES_EXCLUDED | out)
+                        or f"SkillConsumes{kind}ChargesOnUse" in types):
+                    continue
+                if n not in found.setdefault(kind, []):
+                    found[kind].append(n)
+    return found
+
+
+# (GEMR16) Ferocity's Skill Speed at the share of the main skill's uses that consume a Frenzy Charge. Its 1.0 data
+# (sup_dex SupportFerocityPlayer): skill_consume_frenzy_charge_to_gain_skill_speed_+%_final 40, "Supported Skills will
+# consume a Frenzy Charge on use if possible, and will gain significant Skill Speed if they do". PoB maps it as Speed MORE
+# under MultiplierThreshold RemovableFrenzyCharge >= 1: all of it while the build holds a charge, none otherwise. With
+# Ferocity now a consumer (SUPPORT_CONSUMES), a build whose sources can't keep up holds none (POE2T31306: 0.17 Frenzy/s
+# made, 0.88/s asked, held 2.3 -> 0), so PoB gave none of it; before, it gave all of it on every use (an OVERCOUNT where
+# the charges ran short). Now: 40% x the share of its uses that find a charge (the charge model's flow,
+# conditions.charges_reaching / its asks, a round behind), as r10_models10.potential_mods, and PoB's own part divided out
+# (a MORE: (1 + 0.4 x share) / (1.4 if PoB holds one, else 1)). Not read (named): ConsumedFrenzyChargeEffect (PoB's
+# scalar on it: increased effect of consumed Frenzy Charges); Ferocity on a skill other than the main skill.
+FEROCITY = "Ferocity"
+FEROCITY_STAT = "skill_consume_frenzy_charge_to_gain_skill_speed_+%_final"
+FEROCITY_MORE = 40.0
+
+
+def ferocity_mods(main_name: str | None, reached: float, asks: float, more: float, pob_held: float,
+                  how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Speed MORE on the main skill so its Ferocity speed is `more` x the share of its uses that find a
+    Frenzy Charge (`reached` / `asks` a second), PoB's own (all of it at `pob_held` >= 1) divided out."""
+    from builder.search.models import raw_mod
+
+    if not main_name or more <= 0:
+        return [], []
+    share = min(max(reached / asks, 0.0), 1.0) if asks > 0 else 0.0
+    pob_on = number(pob_held) >= 1 - 1e-6
+    factor = (1 + more / 100 * share) / ((1 + more / 100) if pob_on else 1.0)
+    value = (factor - 1) * 100
+    mods = [raw_mod("Speed", "MORE", value, skill=main_name)] if abs(value) > 1e-6 else []
+    return mods, [{"label": "Ferocity: Skill Speed on uses that consume a Frenzy Charge*", "entry": "model-gemr16-ferocity",
+                   "value": f"x{1 + more / 100 * share:.3f} Skill Speed ({more:g}% x {share:.0%} of uses; PoB: "
+                            f"x{1 + more / 100 if pob_on else 1:.2f}, {number(pob_held):.1f} held)",
+                   "confidence": "MEDIUM" if share > 0 else "LOW",
+                   "basis": (how + "; PoB gives the speed to every use while a charge is held, none otherwise: corrected "
+                             "to the uses that find one. Not read: increased effect of consumed Frenzy Charges"),
+                   "play": ("Ferocity spends a Frenzy Charge each use: feed it a Frenzy source. Without charges: "
+                            f"x1.000; as built: x{1 + more / 100 * share:.3f}")}]
