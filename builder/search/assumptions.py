@@ -17375,7 +17375,7 @@ class Assumptions:
         level = found[0].get("levelStats") or {}
         duration = number(level.get("base_skill_effect_duration")) / 1000 or 10.0
         pool = build.call("stats", fields=["Mana", "ManaPerSecondCost"])
-        cap = min(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 1.0)
+        cap = min(models.mana_cap_scale(build), 1.0)
         sigil = any(g.get("name") == conditions_mod.SIGIL and g.get("enabled", True)  # (MECHC79, R73-8)
                     for grp in build.call("groups")["groups"] if grp.get("enabled") is not False
                     for g in grp.get("gems") or [])
@@ -20568,7 +20568,7 @@ class Assumptions:
                                                               or number(getattr(held[0], "totem_limit", 0)) > 0)
         # (R10 MODEL18: COST_CUT_READERS' one shared reading, the cut PoB holds; mana_cap_scale only before a pass sets it)
         paid = (main_use_cut(build) if getattr(build, "main_cost_cut", None) is not None
-                else min(max(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 0.0), 1.0))
+                else min(max(models.mana_cap_scale(build), 0.0), 1.0))
         unpaid = uses
         if casts is None and not totem and paid < 1.0:
             uses *= paid

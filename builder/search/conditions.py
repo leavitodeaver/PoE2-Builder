@@ -18591,7 +18591,7 @@ class Conditions:
             pool = self.build.call("stats", fields=["Mana", "ManaPerSecondCost", "ManaRegenRecovery"])
             # (MECHC64; MECHB65's build 4 note: the spend the build can pay, models.mana_cap_row's scale on a triggered
             # main skill, Assumptions' build.mana_cap_scale, a round behind; before, PoB's uncapped spend)
-            cap = number(getattr(self.build, "mana_cap_scale", 1.0) or 1.0)
+            cap = models.mana_cap_scale(self.build)
             if os.environ.get("POE2_SIGIL_UNCAPPED") == "1":  # (the old reading, for a before / after probe)
                 cap = 1.0
             rite = any(g.get("name") == models.RITE and g.get("enabled", True)  # (MECHC79, R73-8: one Sigil limit)

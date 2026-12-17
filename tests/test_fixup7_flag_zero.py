@@ -68,3 +68,22 @@ def test_a_zero_crit_weapon_keeps_its_zero_crit_in_a_granted_hit():
                                         if method == "weaponDamage" else (sent.update(args) or {"AverageDamage": 1.0}))
     master_at_arms.granted_weapon_hit(SimpleNamespace(call=call_none), "X", "X", 100.0)
     assert sent["crit"] == 5
+
+
+def test_a_mana_cap_of_zero_is_capped_not_uncapped():
+    """(FIXUP7 sweep) build.mana_cap_scale is 0 when the main's starting pool runs dry with no income (mana_cap_row's
+    `worst <= 0`); five readers' `getattr(..., 1.0) or 1.0` read it as 1 (uncapped)."""
+    from builder.search import models
+
+    assert models.mana_cap_scale(SimpleNamespace(mana_cap_scale=0.0)) == 0.0
+    assert models.mana_cap_scale(SimpleNamespace(mana_cap_scale=0.4)) == 0.4
+    assert models.mana_cap_scale(SimpleNamespace()) == 1.0
+    assert models.mana_cap_scale(SimpleNamespace(mana_cap_scale=None)) == 1.0
+
+
+def test_no_reader_turns_a_zero_mana_cap_into_one():
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1] / "builder"
+    hits = [str(p) for p in root.rglob("*.py") if '"mana_cap_scale", 1.0) or 1.0' in p.read_text(encoding="utf-8")]
+    assert hits == []

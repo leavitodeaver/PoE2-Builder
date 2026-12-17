@@ -143,6 +143,14 @@ def derived(name: str, fn: str, value: float, **args) -> dict:
     return {"kind": "Derived", "name": name, "fn": fn, "value": int(round(value)), "args": args}
 
 
+def mana_cap_scale(owner: object) -> float:
+    """(FIXUP7, the `x or 1.0` sweep) The main skill's Mana cap scale (Assumptions.mana_cap's x, build.mana_cap_scale):
+    1.0 when none is set. A cap of 0 (mana_cap_row's `worst <= 0`: the starting pool runs dry with no income) stays 0;
+    `getattr(..., 1.0) or 1.0` read it as uncapped."""
+    value = getattr(owner, "mana_cap_scale", None)
+    return 1.0 if value is None else number(value)
+
+
 def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: str | None = None,
             condition: str | None = None, not_condition: str | None = None, slots: list[str] | None = None,
             keywords: list[str] | None = None, enemy: bool = False, minion: bool = False,
