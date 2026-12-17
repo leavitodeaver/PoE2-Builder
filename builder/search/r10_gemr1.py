@@ -2424,15 +2424,25 @@ def gouge(build, stats: dict) -> tuple[float, list[dict]]:
 # Kill chunks (GEMR30, AUDIT105 A67-436: not 0 on an unverified 'they land at the dead add'): the preset's add kills
 # (build.kills[0]) x one chunk each (the adds are Normal: no extra chunks) x the share whose chunk lands within the boss's
 # hit radius + the blast, from where the adds die (bosses.adds_near, MECH-D's per-preset placements; a preset with no
-# placement data counts 0, said) and the landing disc 0.1-3.5 m around the dead add (dismember_kill_share). Every kill
-# taken as Dismembered: KeywordPopups says only "Some Hits will Dismember Monsters they kill" (which ones is the game's,
-# UNVERIFIED; the high side, named). Row: every kill's chunk dropped at the boss (x dismember_reach), the higher side.
+# placement data counts 0, said) and the landing disc 0.1-3.5 m around the dead add (dismember_kill_share). (GEMR31)
+# Only when the main skill Dismembers (DISMEMBER_SLICERS; RESEARCH125 B6(d)): any other main's kills are 0, with the old
+# every-kill reading as a row (it was an OVERCOUNT). Row: every kill's chunk dropped at the boss (x dismember_reach).
 DISMEMBERS = ("Dismember I", "Dismember II")
 DISMEMBER_ID = "TriggeredSupportDismemberPlayer"
 DISMEMBER_WIND_STAT = "support_%_chance_trigger_flesh_chunks_on_windblade_stack_hit"
 DISMEMBER_WIND_10 = {"Dismember I": 0.0, "Dismember II": 10.0}
 DISMEMBER_UNIQUE_EXTRA = 3  # (unique_monster_additional_flesh_chunk_projectiles)
 DISMEMBER_LAND_MAX = 3.5  # m (skill_fragment_max_firing_distance 35)
+# (GEMR31, RESEARCH125 B6(d); an OVERCOUNT before: every kill was taken as Dismembered) Only killing blows of skills
+# carrying killing_blows_will_slice_enemies ("Killing Blows Dismember targets") Dismember; Wind Blade kills always do
+# (KeywordPopups 1071). The player skills carrying it (checked: the stat over every GrantedEffectStatSets row, Mods and
+# PassiveSkills of game 27464856: only skill stat sets; the two RogueExile sets are monsters'; the 1.0 overlay's
+# Skills/*.lua agree; RESEARCH125 B6(d) the same list): Wind Blade's attack, Rending Dash (+ the unique one),
+# Eviscerate, Siege of Sands / Time + their Sand Dash, Tear Through Reality.
+DISMEMBER_SLICERS = frozenset({
+    "WindBladeAttackPlayer", "RendingDashPlayer", "UniqueRendingDashPlayer", "EvisceratePlayer", "SiegeOfSandsPlayer",
+    "CloneSiegeOfSandsDashPlayer", "SiegeOfTimePlayer", "CloneSiegeOfTimeDashPlayer", "TearThroughRealityPlayer",
+    "TearThroughRealityFakeIgnitePlayer"})
 
 
 def dismember_reach(boss_radius: float, blast_radius: float) -> float:
@@ -2520,17 +2530,28 @@ def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
     kills = getattr(build, "kills", None) or (0.0, 0.0, "")
     kill_rate = number(kills[0])
     kill_share, kill_how = dismember_kill_share(bosses.of(stats).name, boss_r + blast) if kill_rate > 0 else (0.0, "")
-    kill_dps = kill_rate * kill_share * hit
-    row_dps = dps + kill_rate * hit * reach
+    skills = group.get("skills") or []
+    main_id = (skills[min(group.get("mainActiveSkill") or 1, len(skills)) - 1].get("id") or "") if skills else ""
+    slices = main_id in DISMEMBER_SLICERS
+    winds = (not slices) and any((s.get("id") or s.get("skillId")) == "WindBladeAttackPlayer" for s in skills)
+    kill_if = kill_rate * kill_share * hit
+    kill_dps = kill_if if slices else 0.0
+    row_dps = dps + kill_rate * hit * reach * (1.0 if slices else 0.0)
     dps += kill_dps
     wind = (f"{acts:.3f} Wind Blade activations/s on the boss (build.wind_blades_activated"
             + ("" if acts > 0 else ": none in this build, 0") + f") x {DISMEMBER_WIND_10.get(name, 0.0):g}% x "
             f"{1 + DISMEMBER_UNIQUE_EXTRA} chunks (a Unique) = {chunks:.3f} chunks/s" if name == "Dismember II"
             else "Dismember I makes chunks only on a Dismember, which needs a kill")
-    killed = (f"Kills: {kill_rate:.3f} add kills/s ({kills[2] or 'no kills'}) x {kill_share:.1%} whose chunk lands "
-              f"within {boss_r + blast:g} m of the boss ({kill_how}) x {hit:,.1f} = +{kill_dps:,.1f} DPS, every kill "
-              f"taken as Dismembered (the game says 'Some Hits': UNVERIFIED, the high side)" if kill_rate > 0
-              else "Kills: none against this preset (0)")
+    killed = ("Kills: none against this preset (0)" if kill_rate <= 0 else
+              f"Kills: {kill_rate:.3f} add kills/s ({kills[2] or 'no kills'}) x {kill_share:.1%} whose chunk lands "
+              f"within {boss_r + blast:g} m of the boss ({kill_how}) x {hit:,.1f} = +{kill_dps:,.1f} DPS: "
+              + ("the main skill's killing blows Dismember ('Killing Blows Dismember targets', MEDIUM-HIGH)" if slices
+                 else f"0, the main skill ({main_id or 'none'}) doesn't Dismember: only killing blows of skills with "
+                 "'Killing Blows Dismember targets' (Wind Blade's attack, Rending Dash, Eviscerate, Siege of Sands / "
+                 "Time, Tear Through Reality) and Wind Blade kills do (RESEARCH125 B6(d), MEDIUM-HIGH); row, if every "
+                 f"kill Dismembered (the old reading, an OVERCOUNT): +{kill_if:,.1f} DPS"
+                 + ("; the group's Wind Blade kills do Dismember, their share of the kills isn't modelled: not "
+                    "counted (an UNDERCOUNT)" if winds else "")))
     return dps, [{
         "label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW",
         "basis": (f"{wind}; each {hit:,.1f} (PoB's Flesh Chunks: TotalDPS / speed) x {reach:.0%} landing within reach "

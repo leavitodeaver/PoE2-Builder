@@ -15,7 +15,7 @@ class _Build:
 
     def main_group(self):
         return {"index": 1, "enabled": True, "gems": [{"name": "Boneshatter"}, {"name": self._gem}],
-                "skills": [{"name": "Boneshatter", "id": "BoneshatterPlayer"},
+                "skills": [{"name": "Eviscerate", "id": "EvisceratePlayer"},  # (GEMR31: a main that Dismembers)
                            {"name": "Flesh Chunks", "id": r10_gemr1.DISMEMBER_ID}]}
 
     def call(self, what, **kw):
@@ -59,6 +59,6 @@ def test_kills_enter_the_headline(monkeypatch):
     hit = 29.787 / 0.962
     dps, notes, _ = r10_gemr1.dismember(_Build("Dismember I", kills=0.5), {})
     assert dps == pytest.approx(0.5 * 0.4 * hit)
-    assert "Some Hits" in notes[0]["basis"] and "Row: every kill" in notes[0]["basis"]
+    assert "Killing Blows Dismember" in notes[0]["basis"] and "Row: every kill"  # (GEMR31: was "Some Hits") in notes[0]["basis"]
     # no kills: 0 (a lone boss)
     assert r10_gemr1.dismember(_Build("Dismember I"), {})[0] == 0.0

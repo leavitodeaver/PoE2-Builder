@@ -16,7 +16,7 @@ class _Build:
 
     def main_group(self):
         return {"index": 1, "enabled": True, "gems": [{"name": "Boneshatter"}, {"name": self._gem}],
-                "skills": [{"name": "Boneshatter", "id": "BoneshatterPlayer"},
+                "skills": [{"name": "Eviscerate", "id": "EvisceratePlayer"},  # (GEMR31: a main that Dismembers)
                            {"name": "Flesh Chunks", "id": r10_gemr1.DISMEMBER_ID}]}
 
     def call(self, what, **kw):
