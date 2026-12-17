@@ -3617,7 +3617,10 @@ def charges_reaching(build, kind: str, name: str) -> tuple[float, str]:
             return takes[name], f"{name}: {takes[name]:.2f}/s, pressed before the other consumers ({flow[1]})"
         others = sum(number(u) for n, u in wanted.items() if n not in takes)
         left = max(number(flow[0]) - sum(takes.values()), 0.0)
-        rate = min(asks, left * asks / others) if others > 0 else 0.0
+        # (GEMR26, A67-425) a use removes a charge only on 1 - kept (charges_kept_chance), so what's left serves
+        # left / (1 - kept) uses, as consume_all_split charges the others (others x (1 - kept))
+        kept = min(max(number(getattr(build, "charges_kept", 0.0)), 0.0), 0.95)
+        rate = min(asks, left * asks / (others * (1 - kept))) if others > 0 else 0.0
         return rate, (f"{name}: {rate:.2f} of the {asks:.2f}/s it asks find a {kind} Charge, after "
                       f"{', '.join(takes)} pressed first took {sum(takes.values()):.2f}/s ({flow[1]})")
     rate = min(asks, number(flow[0]) * asks / total)
@@ -19843,6 +19846,8 @@ class Conditions:
         self.build.consume_alt = dict(stats.get("_consume_alt") or {})
         # (MECHC51, for MECH-B's Raise Zombie: charges_reaching) {kind: {consumer: charges it asks a second}}
         self.build.charge_wanted = dict(stats.get("_charge_wanted") or {})
+        # (GEMR26, A67-425: charges_reaching's consume-first split) the chance a consumed charge isn't removed
+        self.build.charges_kept = charges_kept_chance(texts)
         # (MECHC47) the Rage the build really spends a second, for Druidic Prowess (DRUIDIC_PROWESS's note)
         self.build.rage_spent = stats.get("_rage_spent_real")
         # (MECHC48, for MECH-B: {"share": the share of the spenders' asked Rage really paid (1 while Rage keeps up),
