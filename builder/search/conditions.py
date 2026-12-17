@@ -5179,6 +5179,16 @@ def _walk_in_mana_rage(lines: list[str], stats: dict) -> list:
     return out
 
 
+# (PARSE15) Fellflight's "Gain 2 Rage per second while Sprinting" (UniqueGainXRagePerSecondWhileSprinting1, stat
+# gain_x_rage_per_minute_while_sprinting; MECHR18 row 1038; checked: the 27434897 Mods for the stat: that row alone; no
+# reader on parse-3 or the open tips: the generic RAGE_SOURCE reader gives its event 0, no_event_rate). In the fight the
+# build hits, it doesn't sprint: 0 there (no flat sprint share). Before the boss is targetable the player moves: a
+# continuous gain the player plays for (play=True: the arrival gap's USABLE part, bank.USABLE), carried into the fight
+# with the Rage bank's decay (BANK1-4's rules). The walk between packs while mapping isn't read (the Rage box's steady
+# count; an UNDERCOUNT there, named).
+RAGE_SPRINT = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage per second while Sprinting$", re.I)
+
+
 def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict:
     """RAGE_BANK's note: {"timed": (bank.Timed, ...), "keeps": no inherent loss, "press": Rage pressed at the boss's first
     targetable moment, "press_how": str}."""
@@ -5190,6 +5200,10 @@ def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict
             if RAGE_REGEN.search(text) and (r := _rage_gain(text, dict(stats), True)) and r[0] > 0:
                 timed.append(bank.Timed(r[0], None, f"{text[:60]} ({r[0]:.2f} Rage/s)"))
     timed += _walk_in_mana_rage(lines, stats)  # (BANK3: RAGE_WALK_MANA's note)
+    for text in lines:  # (PARSE15: RAGE_SPRINT's note)
+        if (m := RAGE_SPRINT.match(text.strip())) and float(m.group(1)) > 0:
+            timed.append(bank.Timed(float(m.group(1)), None, f"'{text.strip()}' sprinting in the walk-in "
+                                                              f"({float(m.group(1)):g} Rage/s)", play=True))
     press, press_how = 0.0, []
     cries = [(name, amount) for name, _uses, amount, _said in stats.get("_raging_cry") or () if number(amount) > 0]
     if cries:
@@ -8134,6 +8148,19 @@ DAZE_FULL_LIFE_LINE = re.compile(r"^Hits Daze (?:enemies|targets) that are on fu
 # window's own reading is MECH97 / MECH146's). Assumptions' readers get it through models.dazed_stats (build.opening_freeze);
 # a reader whose stats lack both the key and dazed_stats reads it as 0 (said).
 OPENING_FREEZE_LINE = re.compile(r"^Freezes (?:targets|enemies) with Opening Blows$", re.I)
+
+
+def opening_blow_stun(lines: list[str], stats: dict) -> tuple | None:
+    """(PARSE15, models.OPENING_STUN_LINE's note) (the Opening Blow window's share, the fight's seconds, Full-Life
+    entries, how) for an Attack main skill with Marohi Erqi's line; None without (or a Spell main: its Hits aren't the
+    weapon's)."""
+    if not any(models.OPENING_STUN_LINE.match(t.strip()) for t in lines):
+        return None
+    if "Attack" not in (stats.get("_main_types") or set()):
+        return None
+    window = number((stats.get("_enemy_full_life") or (0.0,))[0])
+    return (window, number(stats.get("_daze_fight_seconds")), entries_of(stats),
+            "Heavy Stuns targets with Opening Blows")
 
 
 def opening_blow_frozen(lines: list[str], stats: dict) -> tuple[float, str]:
@@ -19176,7 +19203,8 @@ class Conditions:
             stats[FULL_LIFE_ENTRIES_KEY] = full_life_entries(bosses.of({"_boss": getattr(getattr(getattr(
                 self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}).name)  # (PARSE8, R116 C2)
             stats["_enemy_full_life"] = self._enemy_full_life(texts)
-            if any(OPENING_FREEZE_LINE.match(t.strip()) for t in texts):  # (PARSE8: every Frozen reader below sees it)
+            if any(OPENING_FREEZE_LINE.match(t.strip()) or models.OPENING_STUN_LINE.match(t.strip())
+                   for t in texts):  # (PARSE8: every Frozen reader below sees it; PARSE15: the Opening Blow stun)
                 stats.setdefault("_daze_fight_seconds", self._daze_fight_seconds())
             from builder.search import parse6_lines  # (PARSE6: The Honoured Dead, Fully Broken targets on Full Life)
             stats["_enemy_full_life"] = parse6_lines.honoured_full_life(
@@ -19184,6 +19212,8 @@ class Conditions:
                 number((getattr(self, "found_uptimes", None) or {}).get("conditionEnemyArmourBroken")))
         stats[models.OPENING_FREEZE_KEY] = opening_blow_frozen(texts, stats)  # (PARSE8: every Frozen-share reader)
         self.build.opening_freeze = stats[models.OPENING_FREEZE_KEY]  # (for Assumptions' stats: models.dazed_stats)
+        stats[models.OPENING_STUN_KEY] = opening_blow_stun(texts, stats)  # (PARSE15: Marohi Erqi, heavy_stun_reading)
+        self.build.opening_stun = stats[models.OPENING_STUN_KEY]
         if _ground_shocked(stats)[0] >= MIN_UPTIME:  # its Shock's magnitude (ground_shock_magnitude)
             stats["_sg_magnitude"] = self.build.call("shockMagnitude")
             # (MECH102: the main skill's own Shock magnitude, for the strongest-Shock box, _shock_effect)

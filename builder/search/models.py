@@ -25298,6 +25298,7 @@ def dazed_stats(build) -> dict:
             "_primed_stun": getattr(build, "primed_stun", None),  # (MECH114: A40-1, a side Crushing Blow skill)
             "_syzygy": getattr(build, "syzygy", None),  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
             OPENING_FREEZE_KEY: getattr(build, "opening_freeze", None) or (0.0, ""),  # (PARSE8: Opening Blow Freeze)
+            OPENING_STUN_KEY: getattr(build, "opening_stun", None),  # (PARSE15: Marohi Erqi's Opening Blow stuns)
             **map_keys(build)}  # (R10 MAP3: a mapping request's level / juice / a map monster's life)
 
 
@@ -29661,9 +29662,53 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
 def heavy_stun_reading(stats: dict) -> tuple[float, str, dict | None]:
     """heavy_stun_rate's (rate, how) and, on a mapping request's per-monster bar, {"alive", "first", "n", "d", "every"}
     (one map monster's life, its first Heavy Stun, its stuns, their length, the cycle) for the readers of the TIME it is
-    stunned (map_stun_held); None otherwise."""
+    stunned (map_stun_held); None otherwise. (PARSE15) With OPENING_STUN_KEY: the Opening Blow Heavy Stuns added."""
     out = _heavy_stun(stats)
-    return out if len(out) == 3 else (*out, None)
+    out = out if len(out) == 3 else (*out, None)
+    return opening_stun_added(stats, *out) if stats.get(OPENING_STUN_KEY) else out
+
+
+# (PARSE15) Marohi Erqi's "Heavy Stuns targets with Opening Blows" (LocalAlwaysHeavyStunOnFullLifeUnique__1, stat
+# local_always_heavy_stun_on_opening_strike; the 0.5 line "Heavy Stuns Enemies that are on Full Life" was PoB's
+# EnemyModifier Condition:HeavyStunned under FullLife, ModParser 5435; the 1.0 text PoB 1.0 doesn't parse: POE2T31156,
+# itemMods supported=false, FullDPS 403.54 with and without, the Full Life box moving nothing). Sources (checked: every
+# 27434897 table holding an *heavy_stun_on_opening_strike stat: Mods LocalAlwaysHeavyStunOnFullLifeUnique__1 alone; the
+# main_hand_ / off_hand_ forms on no row). KeywordPopups OpeningBlow: a Hit on a Unique above 95% of its Life (before the
+# Hit's damage), a Normal monster above 65%. A LOCAL line: the weapon's own Hits, so an Attack main skill only
+# (conditions.opening_blow_stun publishes it). On a boss: its Opening Blow window (Conditions._enemy_full_life: its
+# shield and its top 5%, x its Full-Life entries) is spent Heavy Stunned, each stun followed by the next Hit stunning
+# again: max(1, the window's seconds an entry / (a stun's seconds + one hit's gap)) stuns an entry (READING, MEDIUM-LOW:
+# that a stunned boss can be Heavy Stunned again at once is UNVERIFIED; the lower reading would be one an entry), added to
+# the buildup's rate over the fight. A map monster: its first Hit is an Opening Blow, so its first Heavy Stun comes at once
+# (first = 0) and the cycles follow (packs.stun_cycles).
+OPENING_STUN_LINE = re.compile(r"^Heavy Stuns (?:targets|enemies) with Opening Blows$", re.I)
+OPENING_STUN_KEY = "_opening_stun"  # (window share of the fight, the fight's seconds, Full-Life entries, how)
+
+
+def opening_stun_added(stats: dict, rate: float, how: str, life: dict | None) -> tuple[float, str, dict | None]:
+    """(PARSE15, OPENING_STUN_LINE's note) heavy_stun_reading's tuple with the Opening Blow Heavy Stuns added."""
+    from builder.search import packs
+
+    raw = stats.get(OPENING_STUN_KEY)
+    if not isinstance(raw, (tuple, list)) or len(raw) < 3:
+        return rate, how, life
+    window, fight, entries = (min(max(number(raw[0]), 0.0), 1.0), number(raw[1]), max(1, int(number(raw[2]))))
+    d = bosses.heavy_stun_seconds(stats)[0]
+    hits = hits_per_second(at_main_share(stats))
+    if hits <= 0:
+        return rate, how, life
+    if life and number(life.get("alive")) > 0:
+        alive, every = number(life.get("alive")), number(life.get("every"))
+        n = packs.stun_cycles(alive, 0.0, d, every) if every > 0 else 1.0
+        return (n / alive, how + f"; Opening Blows Heavy Stun each map monster at its first Hit (Marohi Erqi): {n:.2f} "
+                f"per monster", {**life, "first": 0.0, "n": n})
+    if fight <= 0 or window <= 0:
+        return rate, how, life
+    each = window * fight / entries
+    n = entries * max(1.0, each / (d + 1 / hits))
+    return (rate + n / fight, how + f"; Opening Blows Heavy Stun it through its Opening Blow window ({window:.1%} of a "
+            f"{fight:.0f} s fight, {entries} entr{'y' if entries == 1 else 'ies'}): {n:.2f} more, one per {d:g} s stun + "
+            f"{1 / hits:.2f} s hit (MEDIUM-LOW)", life)
 
 
 def map_stun_life(stats: dict) -> dict | None:

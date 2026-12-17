@@ -55,3 +55,44 @@ def test_mace_implicit_takes_every_empowered_slam(monkeypatch):
     # (no caller share: Seismic Cry's, as before; nothing Empowered: nothing)
     assert run(empowered=(0.4, "Seismic"))[0][0]["value"] == pytest.approx(40.0 + 8.8)
     assert run(empowered_any=(0.0, "none")) == ([], [])
+
+
+# --- Marohi Erqi's "Heavy Stuns targets with Opening Blows" (PoB 1.0: unparsed, POE2T31156) --------------------------
+def test_opening_blow_heavy_stun(monkeypatch):
+    from builder.search import bosses, conditions as c
+    line = ["Heavy Stuns targets with Opening Blows"]
+    attack = {"_main_types": {"Attack", "Melee"}, "_enemy_full_life": (0.1, ""), "_daze_fight_seconds": 100.0}
+    assert c.opening_blow_stun([], attack) is None
+    assert c.opening_blow_stun(line, {**attack, "_main_types": {"Spell"}}) is None
+    window, fight, entries, _ = c.opening_blow_stun(line, attack)
+    assert (window, fight, entries) == (0.1, 100.0, 1)
+    monkeypatch.setattr(bosses, "heavy_stun_seconds", lambda stats: (4.0, "test"))
+    monkeypatch.setattr(models, "at_main_share", lambda stats: stats)
+    stats = {"Speed": 1.0, "HitChance": 100.0, models.OPENING_STUN_KEY: (0.1, 100.0, 1, "")}
+    # (a 10 s window, a 4 s stun + a 1 s hit: 2 stuns over 100 s = +0.02 a second)
+    rate, how, life = models.opening_stun_added(stats, 0.01, "base", None)
+    assert rate == pytest.approx(0.03) and "Opening Blow window" in how and life is None
+    # (a short window still gets the first hit's stun)
+    rate, _, _ = models.opening_stun_added({**stats, models.OPENING_STUN_KEY: (0.01, 100.0, 1, "")}, 0.0, "", None)
+    assert rate == pytest.approx(0.01)
+    # (no hits: nothing; no key: heavy_stun_reading unchanged)
+    assert models.opening_stun_added({**stats, "Speed": 0.0}, 0.01, "b", None) == (0.01, "b", None)
+    # (a map monster: its first Hit stuns at once, then its cycles: alive 10 s, every 8 s, d 4 s -> 1 + 6 / 8)
+    rate, _, life = models.opening_stun_added(stats, 0.0, "", {"alive": 10.0, "first": 12.0, "n": 0.0, "d": 4.0,
+                                                               "every": 8.0})
+    assert life["first"] == 0.0 and life["n"] == pytest.approx(1.75) and rate == pytest.approx(0.175)
+
+
+# --- Fellflight's "Gain 2 Rage per second while Sprinting": Rage carried in from the walk-in -------------------------
+def test_sprint_rage_feeds_the_rage_bank():
+    from builder.search import bank, conditions as c
+    line = ["Gain 2 Rage per second while Sprinting"]
+    found = c.rage_bank_sources(line, {}, 0.0)
+    assert len(found["timed"]) == 1
+    t = found["timed"][0]
+    assert (t.amount, t.every, t.play) == (2.0, None, True) and "Sprinting" in t.what
+    assert c.rage_bank_sources([], {}, 0.0)["timed"] == ()
+    # (a 10 s walk with no load: 20 Rage of a 30 maximum, against 0 without; the in-fight reader still gives it 0)
+    with_ = bank.fight_start(bank.RAGE, 30.0, found["timed"], full=0.0, walk=10.0)
+    without = bank.fight_start(bank.RAGE, 30.0, (), full=0.0, walk=10.0)
+    assert with_.value > without.value
