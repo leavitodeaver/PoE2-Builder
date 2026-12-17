@@ -16769,7 +16769,7 @@ class Conditions:
                              "_minion_regens": getattr(self.build, "minion_regens", {}),  # (MECHB82)
                              models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None),
                              models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None),  # (MECHB87)
-                             models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None),  # (MECHB106)
+                             models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None), models.BUNKER_STAT: getattr(self.build, "bunker_casts", None),  # (MECHB106)
                              # (R10 MODEL18: COST_CUT_READERS, the main's Sacrifice / Minion Pact uses at what it pays)
                              models.MAIN_PAID_KEY: models.main_paid_cut(self.build)}
 
@@ -16778,12 +16778,12 @@ class Conditions:
         return models.minion_deaths(*self._minion_inputs())
 
     @staticmethod
-    def _minion_waves(skills: list) -> tuple[float, float]:
+    def _minion_waves(skills: list, stats: dict | None = None) -> tuple[float, float]:
         """(N, T) of the deaths' waves (minion_wave_uptime): the build's Persistent Reviving minions (models.minion_deaths'
         own filter) and their revival time (models.revive_seconds)."""
         reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
         count = sum(number(s.summon.get("limit")) for s in reviving)
-        return (count, models.revive_seconds(reviving)[0]) if count > 0 else (0.0, 0.0)
+        return (count, models.revive_seconds(reviving, stats)[0]) if count > 0 else (0.0, 0.0)  # (PARSE13)
 
     def live_beast_entries(self, name: str) -> list[dict]:
         """(BEAST5) build.<name> (beast_grounds / beast_breaks) for the beasts still in the build (models.live_beast_
@@ -18618,7 +18618,7 @@ class Conditions:
         if any(MINION_DIES.search(t) for t in texts):  # (MECHC7: "when a Minion Dies" lines, from the build's own sources)
             inputs = self._minion_inputs()
             stats["_minion_deaths"] = models.minion_deaths(*inputs)
-            stats["_minion_waves"] = self._minion_waves(inputs[0])  # (MECHC32: the deaths' waves under revival)
+            stats["_minion_waves"] = self._minion_waves(inputs[0], inputs[2])  # (MECHC32: the deaths' waves under revival)
             stats["_minion_death_own_share"] = minion_death_own_share(*inputs)  # (RAMP8: the boss's kills apart)
             stats["_minion_expiries"] = getattr(self.build, "minion_expired", None) or (0.0, "")  # (MECHD27)
         if any(MARK_ACTIVATED.search(t) or MARK_USED_RECENTLY.search(t) for t in texts):  # (MECHC27, K2-2: a Mark's own
@@ -19854,6 +19854,17 @@ class Conditions:
             if steady_up > 0:
                 self.build.ailment_uptimes[name] = number(self.build.ailment_uptimes[name]) * fight_up / steady_up
         self.build.enemy_shares["Shocked"] = min(max(number(self.build.ailment_uptimes["Shocked"]), 0.0), 1.0)
+        # (PARSE13: boss_hits.BLIND_KEPT's note) the Blinded box's own share, and with Solerai's "Targets Blinded by you
+        # cannot inflict Damaging Ailments" the share of the boss's hits that can still Ignite / Bleed / Poison you
+        # (Build.added_stats passes it on; None without the line)
+        self.build.enemy_shares["Blinded"] = (
+            min(max(number(uptimes["conditionEnemyBlinded"]), 0.0), 1.0) if "conditionEnemyBlinded" in uptimes
+            else 1.0 if "conditionEnemyBlinded" in found and found["conditionEnemyBlinded"][0] not in (False, 0, 0.0)
+            else 0.0)
+        from builder.search import parse13_lines as _p13
+
+        self.build.blind_kept = (1.0 - self.build.enemy_shares["Blinded"]
+                                 if any(_p13.SOLERAI_BLIND.match(str(t).strip()) for t in texts) else None)
         # (MECH75: the other groups' Ignites, for readers that fetch the main skill's stats afresh: assumptions.snap_stats)
         # (POBAFIX5, POBA4 rank 543: pobafix4.chill_hit_lines) the Chilled box's share and the share Chilled by YOUR hits
         # (the main skill's and the other groups', not the minions', grounds', Heart of Ice's, a beast's or Biting Frost

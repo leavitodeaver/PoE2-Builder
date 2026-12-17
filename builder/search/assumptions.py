@@ -2887,6 +2887,41 @@ def side_pacts(build: Build, found: list[models.Skill], main: "models.Skill | No
     return out
 
 
+def bunker_casts(build: Build, found: list[models.Skill], main: "models.Skill | None", stats: dict,
+                 texts: list[str]) -> tuple[float, float, str] | None:
+    """(PARSE13: parse13_lines' note) (Bunkerbuster casts a second, seconds cut off the Minion Revival timer a cast, how)
+    for models.minion_deaths: the main skill's own Speed (x the cost cap's cut) when Bunkerbuster is the main skill,
+    else each enabled, untriggered Bunkerbuster group at the player-time ledger's presses x its useRates speed (a round
+    behind, as side_pacts). None without an enabled Bunkerbuster; a triggered one isn't read (UNVERIFIED rate: none
+    counted, said)."""
+    from builder.search import parse13_lines
+
+    bunkers = [s for s in found if s.name == parse13_lines.BUNKERBUSTER and s.group is not None]
+    if not bunkers:
+        return None
+    cut = parse13_lines.revival_cut(texts)
+    if main is not None and main.name == parse13_lines.BUNKERBUSTER:
+        paid = models.main_paid_of(stats)
+        casts = models.number(stats.get("Speed")) * paid
+        return casts, cut, f"the main skill, PoB's Speed{f' x the cost cap x{paid:.3f}' if paid < 1.0 else ''}"
+    side = [s for s in bunkers if not s.triggered and (main is None or s.group != main.group)]
+    if not side:
+        return 0.0, cut, "Bunkerbuster is triggered here: its casts not read (UNVERIFIED rate, none counted)"
+    rows = {r.get("index"): r for r in rated_rows(build, sorted({s.group for s in side}))}
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    casts, parts = 0.0, []
+    for s in side:
+        row = rows.get(s.group) or {}
+        if not str(row.get("name") or "").startswith(s.name) or row.get("triggered"):
+            continue
+        share = max(models.number(press.get(row.get("name"), 0.0)), 0.0)
+        speed = models.number(row.get("speed"))
+        casts += share * speed
+        parts.append(f"pressed x{share:.3f} of its {speed:.2f}/s (the player-time ledger's grant)" if share > 0
+                     else "not pressed by the player-time ledger")
+    return casts, cut, "; ".join(parts) or "no rated row"
+
+
 def minion_lives(build: Build, found: list[models.Skill], rows: dict | None = None) -> dict[str, float]:
     """{Reviving minion skill: its minion's maximum Life} when a skill in the build has Minion Pact (models.pact_uses_per_kill;
     PoB calculates a minion's Life only as the main skill, so the bridge's useRates sets each minion group as main).
@@ -7076,7 +7111,7 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
                         and not models.number(x.summon.get("duration"))]
             sacrifice = any(x.name == models.SACRIFICE for x in found)
             undead = sum(models.number(x.summon.get("limit")) for x in reviving if x.summon.get("undead")) if sacrifice else 0.0
-            revive, revive_how = models.revive_seconds(reviving) if undead > 0 else (0.0, "")
+            revive, revive_how = models.revive_seconds(reviving, stats) if undead > 0 else (0.0, "")
             gains, minions = models.corpse_charges(uses, a_use, kills, undead, revive)
             how = (f"a Power Charge a corpse, up to {a_use:g} a use ({uses:.2f} uses"
                    + ("; Devour takes 1 + 2 nearby corpses: RESEARCH37 R37-5" if source == "Devour" else "")
@@ -8948,6 +8983,7 @@ class Assumptions:
             pass
         build.minion_deathless = minion_deathless(build)  # (MECHB39: Umbilicus Immortalis, for models.minion_deaths)
         line_texts = [e["text"] for e in source_lines]
+        build.bunker_casts = bunker_casts(build, found, main, stats, line_texts)  # (PARSE13: Bunkerbuster, Siegebreaker)
         found, lifelong_notes = models.lifelong_friend(found, line_texts, skills,  # (MECHB84: Lifelong Friend)
                                                        lifelong_rates(build, skills, line_texts))  # (MECHB87)
         found, umbral_gone_notes = models.umbral_gone(found, line_texts, main)  # (MECHB114: Umbral Well makes no Skeleton)
@@ -8970,7 +9006,7 @@ class Assumptions:
                  "_curse_level_caps": build.curse_level_caps, "_boss_level": build.curse_boss_level,
                  models.MINION_DEATHLESS_STAT: build.minion_deathless,
                  models.MINION_BOSS_KILLS_STAT: build.minion_boss_kills,  # (MECHB87)
-                 models.SIDE_PACT_STAT: build.side_pacts,  # (MECHB106)
+                 models.SIDE_PACT_STAT: build.side_pacts, models.BUNKER_STAT: getattr(build, "bunker_casts", None),  # (MECHB106)
                  models.FORCED_REVIVES_STAT: forced}
         if main is not None and any(p6_lines.SPINEHAIL_ARROWS.match(t.strip()) for t in line_texts) \
                 and {"Attack", "Bow"} <= set(skill_types_of(build.ctx, main.name)):  # (PARSE6: Spinehail's Sacrifices)
@@ -10429,7 +10465,7 @@ class Assumptions:
             uh_deaths, uh_how = models.minion_deaths(found, main, stats)
             uh_mods, uh_notes = p5_unholy.unholy_on_revive_model(
                 texts, uh_deaths, sum(number(s.summon.get("limit")) for s in uh_reviving),
-                models.revive_seconds(uh_reviving)[0] if uh_reviving else 0.0, uh_how,
+                models.revive_seconds(uh_reviving, stats)[0] if uh_reviving else 0.0, uh_how,
                 getattr(build, "unholy_might_boxes", None) or (0.0, 0.0))  # (A67-351: Kurgal's boxes, a round behind)
             squall_mods, squall_notes = squall_mods + uh_mods, squall_notes + uh_notes
         weeping_hit = getattr(build, "weeping_selfhit", None)  # (PARSE6: Hand of Weeping Black's raises, a round behind)
@@ -16289,7 +16325,7 @@ class Assumptions:
                     "_minion_regens": getattr(self.build, "minion_regens", {}),
                     models.MINION_DEATHLESS_STAT: getattr(self.build, "minion_deathless", None),
                     models.MINION_BOSS_KILLS_STAT: getattr(self.build, "minion_boss_kills", None),  # (MECHB87)
-                    models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None)})  # (MECHB106)
+                    models.SIDE_PACT_STAT: getattr(self.build, "side_pacts", None), models.BUNKER_STAT: getattr(self.build, "bunker_casts", None)})  # (MECHB106)
                 if rate <= 0:
                     used.append(f"{name} 0/s ({condition})")
                     continue
@@ -20104,7 +20140,7 @@ class Assumptions:
                     "_minion_regens": getattr(build, "minion_regens", {}),
                     models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
                     models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),  # (MECHB87)
-                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None)})  # (MECHB106)
+                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None), models.BUNKER_STAT: getattr(build, "bunker_casts", None)})  # (MECHB106)
                 stats = {**stats, models.SACRIFICE_CORPSES_STAT: corpses}
             if models.SACRIFICE in present:
                 value = stats.get(models.SACRIFICE_CORPSES_STAT)
@@ -20136,7 +20172,7 @@ class Assumptions:
                 "_minion_regens": getattr(build, "minion_regens", {}),
                 models.MINION_DEATHLESS_STAT: getattr(build, "minion_deathless", None),
                 models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None),  # (MECHB87)
-                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None)})  # (MECHB106)
+                    models.SIDE_PACT_STAT: getattr(build, "side_pacts", None), models.BUNKER_STAT: getattr(build, "bunker_casts", None)})  # (MECHB106)
             out["revived"] = (rate, f"each of your Reviving minions Killed is Revived once its revival ends: {how}"
                               if rate > 0 else how)
         if has(recovery.RAGE_SHIFT):  # (MECHC21: Rage consumed on each shift back to Human form, conditions.rage_held)

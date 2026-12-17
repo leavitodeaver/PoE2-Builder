@@ -275,3 +275,36 @@
   sources: ["scratch/parse12/probe_parse.py", "scratch/parse12/p31140.log", "scratch/parse12/probe_abyssus.py", "scratch/parse12/p31141.log"]
   test_in_game: "With Abyssus at 30 Rage, killing an enemy gives 30 Life."
   status: proposed
+- id: parse13-model-siegebreaker-revival-cut
+  title: 'Siegebreaker: "-1.5 seconds to Minion Revival timer when you cast Bunkerbuster" (parse13_lines.cut_revive, models.revive_seconds)'
+  kind: pob_gap
+  model: cut_revive
+  match: '^-\d+(?:\.\d+)? seconds? to Minion Revival timer when you cast Bunkerbuster$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueMinionResummonTimeBunkerbuster1 (minion_resummon_time_ms_removed_on_bunkerbuster_use; overlay ModItemExclusive
+    6361). Bunkerbuster (granted by the belt) consumes a reviving minion each cast: now a models.minion_deaths source at
+    the build's own casts (assumptions.bunker_casts; an OVERCOUNT of minion uptime before). The line: a waiting minion's
+    revival R -> R / (1 + 1.5 x casts/s), every waiting minion read as cut (MEDIUM-LOW; row: only the consumed one).
+    Real PoB POE2T31146 (Bunkerbuster pressed at its 0.25/s): Skeletal Brute FullDPS 18.48 -> 23.43 with the line,
+    Skeletal Sniper 9.01 -> 11.73; Bunkerbuster pressed without the line: 32.99 -> 18.48 (its consumption).
+  sources: ["scratch/parse13/probe_siege.py", "scratch/parse13/p31143.log", "scratch/parse13/p31145.log", "scratch/parse13/p31146.log"]
+  test_in_game: "With Siegebreaker, a skeleton waiting to revive comes back 1.5 s sooner on each Bunkerbuster cast; does the cut reach every waiting minion or only the consumed one?"
+  status: proposed
+- id: parse13-model-solerai-blind-ailments
+  title: 'Solerai: "Targets Blinded by you cannot inflict Damaging Ailments" (boss_hits.blind_kept)'
+  kind: pob_gap
+  model: blind_kept
+  match: '^Targets Blinded by you cannot inflict Damaging Ailments$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueBlindedEnemiesCannotInflictDamagingAilments1 (overlay ModItemExclusive 6329). Damaging Ailments = Bleeding,
+    Ignite, Poison (KeywordPopups DamagingAilments; poe2db keywords 101). The boss's Ignite (ignite_chance) and Bleed /
+    Poison (deflect_kept) on you x (1 - the conditions' Blinded share), via Build.added_stats BlindKeptDamagingAilments and
+    flasks.Charges (charm triggers), a resolve behind. Hits spread evenly over the fight (LOW). Pure tests only (no Blind
+    source + Fire / Bleed boss probe yet).
+  sources: ["tests/test_parse13_lines.py"]
+  test_in_game: "With the boss Blinded by you, do its hits still Ignite / Bleed you?"
+  status: proposed

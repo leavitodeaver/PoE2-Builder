@@ -1090,18 +1090,20 @@ def ignite_chance(stats: dict, land: float = 0.0) -> tuple[float, str]:
     fire, taken = kind_hit(stats, "Fire", name)  # (adds the worst case's IGNITE_INCREASE row: _worst)
     threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
     if threshold <= 0:
-        return 1.0, "no Ailment Threshold read: every landed Fire hit taken to Ignite (LOW)"
+        blind, blind_how = blind_kept(stats, "Ignite")
+        return blind, "no Ailment Threshold read: every landed Fire hit taken to Ignite (LOW)" + blind_how
     count = hit_table(name)[1].get("Fire", 0)
     increase = sum(IGNITE_INCREASE.get(name, ())) / count if count else 0.0
     per_hit = max(taken, 0.0) / threshold * FLAMMABILITY_PER_THRESHOLD * (1 + increase / 100)
     others = max(land, 0.0) * fire * FLAMMABILITY_SECONDS
     scale = afflicted_scale(stats)
-    chance = min(1.0, per_hit * (1 + others) * scale)
+    blind, blind_how = blind_kept(stats, "Ignite")  # (PARSE13: Solerai's Blind line)
+    chance = min(1.0, per_hit * (1 + others) * scale) * blind
     return chance, (f"a {taken:,.0f} Fire hit against your {threshold:,.0f} Ailment Threshold gives {per_hit:.1%} "
                     f"Flammability (+{increase:.1f}% increased from the boss's skills), plus that of the "
                     f"{others:.1f} other Fire hits landed in the last {FLAMMABILITY_SECONDS:g} s (Flammability on players, patch "
                     f"0.3.0)" + (f", x {scale:.2f} (your increased chance to be afflicted by Ailments, MEDIUM)"
-                                 if scale != 1 else "") + f": {chance:.0%} to Ignite (MEDIUM-LOW)")
+                                 if scale != 1 else "") + blind_how + f": {chance:.0%} to Ignite (MEDIUM-LOW)")
 
 
 def es_dot(stats: dict, ignite: bool = True, land: float = 0.0) -> list[tuple[float, float, str]]:
@@ -1431,13 +1433,40 @@ def _bleed_share(name: str) -> float:
 # triggers read these rates). Deflection is kept against red-flash hits too, as the recovery check keeps it (#78, LOW).
 def deflect_kept(stats: dict, what: str) -> tuple[float, str]:
     """(share of landed hits that can still inflict `what`, "Bleed" or "Maim", on you; the note) under the build's
-    "Deflected Hits cannot inflict ... on you" lines (and "Immune to Maim": none, POBAFIX4 rank 452, flasks.MAIM_IMMUNE)."""
+    "Deflected Hits cannot inflict ... on you" lines (and "Immune to Maim": none, POBAFIX4 rank 452, flasks.MAIM_IMMUNE).
+    (PARSE13) A Bleed or Poison is also kept only outside the boss's Blinded share under Solerai's line (blind_kept)."""
     if what == "Maim" and "MaimImmune" in (stats.get("_deflect_stops") or ()):
         return 0.0, " x 0 (Immune to Maim)"
+    blind, blind_how = blind_kept(stats, what)
     if what not in (stats.get("_deflect_stops") or ()):
-        return 1.0, ""
+        return blind, blind_how
     chance = min(max(number(stats.get("DeflectChance")), 0.0), 100.0) / 100
-    return 1 - chance, f" x {1 - chance:.0%} not Deflected (Deflected Hits cannot inflict {what} on you)"
+    return (1 - chance) * blind, (f" x {1 - chance:.0%} not Deflected (Deflected Hits cannot inflict {what} on you)"
+                                  + blind_how)
+
+
+# (PARSE13; PARSE12's design) Solerai's "Targets Blinded by you cannot inflict Damaging Ailments" (mod
+# UniqueBlindedEnemiesCannotInflictDamagingAilments1, PoB overlay ModItemExclusive 6329: one carrier there; poe2db not
+# checked, UNVERIFIED second source; PoB 1.0 has no reader and nothing of ours read it: checked by git grep of the open
+# tips for "inflict Damaging Ailments" / "Blinded by you", 17 Dec). Damaging Ailments are Bleeding, Ignite and Poison
+# (checked: the game's KeywordPopups DamagingAilments, 27434897; poe2db keywords_poe2db.json 101). So of the boss's hits
+# that could Ignite, Bleed or Poison you, the share landed while it is Blinded by you can't: x (1 - its Blinded share),
+# the conditions' own Blinded box share (debuff_uptime: the build's Blind sources), passed as BLIND_KEPT by
+# Build.added_stats (and flasks.Charges for the charm triggers), a resolve behind (as Pinned is read). Hits taken as
+# spread evenly over the fight (LOW: a Blind put on in bursts may not line up with the boss's big hits).
+# Corrupted Blood is a Debuff, not an Ailment (KeywordPopups CorruptedBlood), so it isn't kept out.
+BLIND_KEPT = "BlindKeptDamagingAilments"
+DAMAGING_AILMENTS = ("Ignite", "Bleed", "Poison")
+
+
+def blind_kept(stats: dict, what: str) -> tuple[float, str]:
+    """(share of the boss's hits that can still inflict `what` on you under Solerai's Blind line, the note); (1, "")
+    without the line (no BLIND_KEPT) or for a non-damaging ailment."""
+    if what not in DAMAGING_AILMENTS or BLIND_KEPT not in stats:
+        return 1.0, ""
+    kept = min(max(number(stats.get(BLIND_KEPT)), 0.0), 1.0)
+    return kept, (f" x {kept:.0%} landed while the boss isn't Blinded by you (Targets Blinded by you cannot inflict "
+                  "Damaging Ailments)")
 
 
 # Coat of Red's "25% chance to be inflicted with Bleeding when Hit" (MECHC32; the manager, 16 Nov 03:54, routed from COV36:
