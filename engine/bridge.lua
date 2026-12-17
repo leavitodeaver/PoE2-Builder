@@ -9372,10 +9372,9 @@ end
 -- the gem without data, so 'Rending Dash 20/0 1' (SkillGemRendingDash and the unique's SkillGemUniqueRendingDash) gave
 -- an EMPTY group. A line naming a shared gem gets PoB's own 'skillId:<id> ' prefix (SkillsTab:PasteSocketGroup reads
 -- it) with the gem setGroup's gemByName picks (the socketable one first). Set once gemByName exists (below)
-local pasteGemByName
-
-local function disambiguatePaste(text)
-	if type(text) ~= "string" or not pasteGemByName or not (build.data and build.data.gems) then
+-- (FIXUP7, AUDIT100 A67-396: bridge.* fields, not top-level locals: test_bridge_locals_limit's 195)
+function bridge.disambiguatePaste(text)
+	if type(text) ~= "string" or not bridge.pasteGemByName or not (build.data and build.data.gems) then
 		return text
 	end
 	local lines = { }
@@ -9388,7 +9387,7 @@ local function disambiguatePaste(text)
 					shared = shared + 1
 				end
 			end
-			local picked = shared > 1 and pasteGemByName(nameSpec)
+			local picked = shared > 1 and bridge.pasteGemByName(nameSpec)
 			if picked and picked.grantedEffectId and data.skills[picked.grantedEffectId]
 					and data.skills[picked.grantedEffectId].baseTypeName == nameSpec then
 				line = "skillId:" .. picked.grantedEffectId .. " " .. line
@@ -9402,7 +9401,7 @@ end
 function bridge.addSkillGroup(args)
 	local skillsTab = build.skillsTab
 	local before = #skillsTab.socketGroupList
-	skillsTab:PasteSocketGroup(disambiguatePaste(args.text))
+	skillsTab:PasteSocketGroup(bridge.disambiguatePaste(args.text))
 	if #skillsTab.socketGroupList == before then
 		error("PoB parsed no gems from: " .. args.text)
 	end
@@ -9717,7 +9716,7 @@ local function gemByName(name)
 	end
 	return gemData
 end
-pasteGemByName = gemByName  -- (FIXUP6: disambiguatePaste, above)
+bridge.pasteGemByName = gemByName  -- (FIXUP6: bridge.disambiguatePaste, above)
 
 -- (COV30) The gem whose granted effect is `skillId`, in gemsInOrder's order; nil when PoB has none
 local function gemBySkillId(skillId)
