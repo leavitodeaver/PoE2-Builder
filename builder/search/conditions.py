@@ -10145,6 +10145,13 @@ def ignite_source_magnitudes(rows: dict, others: list[tuple[str, float, float, f
     return [(n, by_name[n], periodic_absent(c, h * d)) for n, h, c, d in others if by_name.get(n, 0.0) > 0]
 
 
+# (MECHR15, A67-403 b; AUDIT102 pass 406x) Skills that hit only an already Ignited enemy: Burning Effigy's hidden Molten
+# Effusion ("Fires one Projectile at each nearby Ignited enemy", 1.0 FlameEffigyProjectilePlayer). Its Ignites can't start
+# the boss's Ignited share, and that share sets how often it fires (mechr1.effusion_note), so they are not a source of it.
+# Its re-Ignites could lengthen an Ignite another skill started (a possible UNDERCOUNT, UNVERIFIED: not modelled).
+IGNITED_ONLY_HITTERS = ("Molten Effusion",)
+
+
 def ignite_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
                   choices: dict[str, float] | None = None) -> tuple[list[tuple[str, float, float, float]], str]:
     """([(name, hits per second, chance per hit, Ignite duration in s)], how) for the build's other groups that Ignite
@@ -10155,6 +10162,8 @@ def ignite_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
     for index, row in sorted(rows.items(), key=lambda kv: str(kv[0])):
         if index == main_index or not names.get(index):
             continue
+        if str(row.get("name") or "").startswith(IGNITED_ONLY_HITTERS):
+            continue  # (MECHR15, A67-403 b: it fires only at an Ignited boss, so it can't start the Ignite that gates it)
         chance = min(number(row.get("IgniteChancePerHit")), 100.0) / 100.0
         if number(row.get("IgniteDPS")) <= 0 or chance <= 0:
             continue
@@ -19909,7 +19918,15 @@ class Conditions:
         # (MECH69, for GEM5's Elemental Discharge model: the share of the fight the boss is Ignited / Shocked / Frozen,
         # with the main skill's own and other skills' consumes taken off: the same functions the boxes use, read whether
         # or not a box is on; Frozen from its resolver share, 0 without a Freeze source)
-        self.build.ailment_uptimes = {"Ignited": _ailment_share("Ignite")(stats), "Shocked": shock_share(stats),
+        # (MECHR15, A67-403 b) Molten Effusion as the calculated skill: its own Ignites can't start the share that sets
+        # how often it fires (IGNITED_ONLY_HITTERS), so the share is the build's other sources only (no_physical_bleed's way)
+        calc_group = self.build.main_group() if callable(getattr(self.build, "main_group", None)) else None
+        calc_skills = (calc_group or {}).get("skills") or []
+        calc_name = (calc_skills[min((calc_group or {}).get("mainActiveSkill") or 1, len(calc_skills)) - 1].get("name")
+                     if calc_skills else "")
+        ignite_stats = ({**stats, "IgniteChancePerHit": 0.0} if str(calc_name or "").startswith(IGNITED_ONLY_HITTERS)
+                        else stats)
+        self.build.ailment_uptimes = {"Ignited": _ailment_share("Ignite")(ignite_stats), "Shocked": shock_share(stats),
                                       "Frozen": number(uptimes.get("conditionEnemyFrozen")),
                                       # (MECH147, for MECHBB1's readers: the Poisoned box's own share, its fight mean
                                       # below as Ignited / Shocked)

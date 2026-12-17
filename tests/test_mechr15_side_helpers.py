@@ -49,6 +49,8 @@ def test_grasp_zeroed_for_every_maker():
     assert _scales([_g(4, "Blade of Night", "Grasp of Darkness"), dup]) == {"Grasp of Darkness": 0.0}
     assert _scales([dup]) == {"Grasp of Darkness": 0.0}
     assert _scales([_g(6, "Null Trap", "Grasp of Darkness")]) == {"Grasp of Darkness": 0.0}
+    # (A67-403: the dagger mod's item skill, PoB's gem "Engulf in Darkness")
+    assert _scales([_g(7, "Engulf in Darkness", "Grasp of Darkness")]) == {"Grasp of Darkness": 0.0}
 
 
 def test_seething_sword_left_to_its_model():

@@ -47,7 +47,10 @@ HELPER_SKILLS = {"Shade Dash": "Shadow Assault",  # (a hidden helper skill: the 
                  "Grasp of Darkness": "Blade of Night"}  # (its Engulf note, POE2T31233; Duplicity / Null Trap: see GRASP_MAKERS)
 SEETHING_HELPER = "Floating Sword Projectile"  # (seething_model handles it in any group)
 GRASP = "Grasp of Darkness"  # (1.0 EngulfedInDarknessPlayer, hidden; granted by these gems)
-GRASP_MAKERS = ("Blade of Night", "Duplicity", "Null Trap")
+GRASP_MAKERS = ("Blade of Night", "Duplicity", "Null Trap",
+                "Engulf in Darkness")  # (A67-403: the dagger mod ConquerorsDaggerEngulfInDarknessChaosSkills1's item skill,
+# "Trigger Engulf In Darkness on Hit with Chaos Skills": PoB's gem "Engulf in Darkness", EngulfedInDarknessFromHitWithChaosSkillsPlayer,
+# its skill "Grasp of Darkness" with the same explode-on-kill / Immobilise / Consume text, 1.0 overlay game-27434897)
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
 # (RECHECK2 P3, 11 Dec: installed 1.0 build 27312575) GrantedEffectStatSetsPerLevel ShadowExtractionPlayer's damage
 # multiplier: L1 60%, L10 115%, L11 121%, L20 187%; ShadowExtractionBackstabPlayer: L1 90%, L10 172%, L11 181%, L20 281%.
@@ -122,8 +125,9 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
                                   f"In a side group its real {helper} hits are not counted (an UNDERCOUNT: the "
                                   f"{parent} model runs for the main skill)"
                                   + (". Its explosion needs a kill, an Immobilise or a Consume (1.0 text), counted by "
-                                     "Blade of Night's, Duplicity's and Shadow Extraction's notes; Null Trap's own "
-                                     "Engulf explosions are no model's (an UNDERCOUNT where the build Immobilises)"
+                                     "Blade of Night's, Duplicity's and Shadow Extraction's notes; Null Trap's and the dagger "
+                                     "mod's own Engulf explosions are no model's (an UNDERCOUNT where the build "
+                                     "Immobilises)"
                                      if helper == GRASP else "") + ASTERISK),
                         "play": f"Make {parent} the main skill to have its {helper} counted{ASTERISK}"})
     return out
