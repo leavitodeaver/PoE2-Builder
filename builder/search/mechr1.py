@@ -2335,10 +2335,13 @@ def dagger_double_model(texts: list[str], skills: list[tuple[str, set[str], dict
 #     you stand inside it; headline 0 (a melee player stands at the boss's edge, outside 1.6 m of its centre on most
 #     bosses: LOW), row: always under you;
 #   - Blade Plunge's Blood Ground (its set's nova at the plunged blade, 2 m, 4 s; build.plunge_blood_ground's uptime):
-#     the blade is plunged at you, MEDIUM-LOW best judgment (RE-CHECK at 1.0), row: 0;
+#     (MECHR22, RESEARCH122 X9, an OVERCOUNT closed) the pools stand round the Buried Blades at the END of the fissures,
+#     3-8 m from you (BladePlungeBloodGroundPlayer radius 2 m; plunging_blade_minimum_target_distance 3 m), so not under
+#     you: 0 in the headline; row: at your feet (MECHR20's earlier reading);
 #   - Vaal Standard's Blood Fields (at the banner), Blood Pool (where Sand Disks expire), Worldcutter (ahead of you):
 #     not under you, 0 (named).
-# Stacks (the buff's own rule is not in the files: BEST JUDGMENT, RE-CHECK at 1.0): the headline reads a gain as
+# Stacks (RESEARCH122 X9, 17 Dec: BuffDefinitions MergeMode 4, the charge model: one timer, all stacks drop 8 s after
+# the last gain, MEDIUM-LOW; it confirms MECHR20's best judgment): the headline reads a gain as
 # refreshing the buff (every stack lasts 8 s from the newest gain), the only reading in which "maximum Satiated" (10)
 # can be reached at 1 a second, so Vampiric Embrace means something; the row: each stack expires on its own (at most 8,
 # Vampiric Embrace never).
@@ -2429,7 +2432,7 @@ SEVIRA, AWAY_MAKERS = "Sevira's Devotion", ("Vaal Standard", "Worldcutter", "Blo
 
 def satiated_inputs(build, texts) -> tuple[list, list]:
     """(headline sources, rows) for satiated_model from the build: a Life Flask's Blood Nova at the build's own Life
-    Flask drinks (cooldown 4 s), Blade Plunge's Blood Ground at its uptime (build.plunge_blood_ground); rows: Sevira's
+    Flask drinks (cooldown 4 s); rows: Blade Plunge's Blood Ground (3-8 m away, RESEARCH122 X9), Sevira's
     Devotion's pool at the boss (every 4 s, its cooldown; a row: no hit-rate check, AUDIT104 NIT), the away makers at 4 s."""
     from builder.search import flasks
 
@@ -2447,9 +2450,9 @@ def satiated_inputs(build, texts) -> tuple[list, list]:
     plunge = getattr(build, "plunge_blood_ground", None)
     if plunge and number(plunge[1]) > 0:
         up = min(1.0, number(plunge[1]))
-        sources.append(("Blade Plunge", BLOOD_GROUND_SECONDS / up, BLOOD_GROUND_SECONDS,
-                        f"its Blood Ground up {up:.0%} (MECHR14's model), taken as at your feet (MEDIUM-LOW, RE-CHECK "
-                        "at 1.0)"))
+        rows.append(("Blade Plunge", BLOOD_GROUND_SECONDS / up, BLOOD_GROUND_SECONDS,
+                     f"its Blood Ground up {up:.0%} (MECHR14's model) stands round the Blades 3-8 m from you "
+                     "(RESEARCH122 X9): not under you (row: at your feet)"))
     names = {g.get("name") for grp in (build.groups() if hasattr(build, "groups") else []) or []
              for g in grp.get("gems") or [] if g.get("enabled", True)}
     if SEVIRA in names:

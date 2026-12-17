@@ -50,8 +50,10 @@ class _Build:
 
 def test_inputs_from_blade_plunge_and_rows():
     sources, rows = mechr1.satiated_inputs(_Build((100.0, 0.5, 50.0), ("Sevira's Devotion", "Vaal Standard")), [RITE])
-    assert sources == [("Blade Plunge", 8.0, 4.0, sources[0][3])]  # (up 50%: a 4 s ground every 8 s)
-    assert [r[0] for r in rows] == ["Sevira's Devotion", "Vaal Standard"]
+    # (MECHR22, RESEARCH122 X9: Blade Plunge's pools stand 3-8 m away, round the Blades: a row, not under you)
+    assert sources == []
+    assert [r[0] for r in rows] == ["Blade Plunge", "Sevira's Devotion", "Vaal Standard"]
+    assert rows[0][1:3] == (8.0, 4.0) and "3-8 m" in rows[0][3]  # (up 50%: a 4 s ground every 8 s)
 
 
 def test_vampiric_embrace_onslaught_at_the_share_at_maximum():
