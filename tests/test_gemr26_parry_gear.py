@@ -19,24 +19,26 @@ class _Build:
         self._groups = groups
         self.score = 1.0
         self.stats = {}
-        self.objective = SimpleNamespace(dps=lambda stats: 0.0)
+        self.objective = SimpleNamespace(dps=lambda stats: stats.get("dps", 0.0))
 
     def groups(self):
         return self._groups
 
     def snapshot(self):
-        return {"equipped": dict(self.equipped), "score": self.score, "groups": list(self._groups)}
+        return {"equipped": dict(self.equipped), "score": self.score, "groups": list(self._groups),
+                "stats": dict(self.stats)}
 
     def restore(self, snap):
         self.equipped, self.score, self._groups = dict(snap["equipped"]), snap["score"], list(snap["groups"])
+        self.stats = dict(snap["stats"])
 
 
-def _search(held=SHIELD, groups=None, gain=1.0):
+def _search(held=SHIELD, groups=None, gain=1.0, put_score=0.9, fed=True):
     build = _Build(held, groups or [{"index": 1, "gems": [{"name": "Eviscerate"}]}])
 
     def put(slot, option):
         build.equipped[slot] = option
-        build.score = 0.9  # (the buckler alone loses a little: no Parry play yet)
+        build.score = put_score  # (the buckler alone: its defences)
         return build.score
 
     gear = SimpleNamespace(options=lambda slot: [BUCKLER, TARGE, SimpleNamespace(type="Shield", base="Rope Targe",
@@ -46,6 +48,7 @@ def _search(held=SHIELD, groups=None, gain=1.0):
 
     def trials(self, deadline):  # (the feeder kept: Engage beside the buckler's Parry)
         self.build.score = 1.0 + gain
+        self.build.stats = {"dps": 5.0 if fed else 0.0}
         self.build._groups = self.build._groups + [{"index": 3, "label": inner.COMPLEMENT_LABEL,
                                                     "gems": [{"name": "Engage"}]}]
         return gain > 0
@@ -95,3 +98,11 @@ def test_switch_off(patched):
     search, trials = _search()
     patched.setattr(inner, "PARRY_GEAR_TRIAL", False)
     assert Search.parry_gear_finish(search, 10.0) is False
+
+
+def test_a_buckler_that_only_raises_defences_is_not_kept(patched):
+    # (POE2T32051: Array Buckler raised the score by its defences, Eviscerate still at 0 DPS: not this trial's to keep)
+    search, trials = _search(gain=0.5, put_score=1.2, fed=False)
+    patched.setattr(Search, "_side_press_trials", trials)
+    assert Search.parry_gear_finish(search, 10.0) is False
+    assert search.build.equipped["Weapon 2"] is SHIELD and search.build.score == pytest.approx(1.0)

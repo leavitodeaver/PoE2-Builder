@@ -3987,7 +3987,7 @@ class Search:
         (Context.granting_bases("Parry", "Shield"), ranked by the build's score with each put in), each put in, the
         press choice models.PARRY_PLAY set where this branch has it (mech-r1's 'parry anyway'), and the starved feeder
         trials (persistent, then the complement ranking on the starved states) run again; the best kept only if the
-        build scores above where it started, else everything goes back. Rows in self.parry_gear_rows. True if kept."""
+        build scores above where it started AND its DPS rises (the main fed, not a gear swap alone), else everything goes back. Rows in self.parry_gear_rows. True if kept."""
         self.parry_gear_rows = []
         gear = getattr(self, "gear", None)
         if not PARRY_GEAR_TRIAL or gear is None or clock.now() > deadline:
@@ -4041,7 +4041,10 @@ class Search:
                     "feeders": [g["gems"][0]["name"] for g in build.groups()
                                 if g.get("label") in (COMPLEMENT_LABEL, PERSISTENT_LABEL) and g["gems"]],
                     "start_score": start_score, "start_dps": start_dps})
-                if build.score > start_score + EPSILON and (best is None or build.score > best[0]):
+                # (POE2T32051: a buckler alone can raise the score by its defences with the main still at 0 DPS; the
+                # trial is for the main's feed, so it keeps only a rise in DPS too, never a gear swap on its own)
+                fed = build.objective.dps(build.stats) > start_dps + EPSILON
+                if fed and build.score > start_score + EPSILON and (best is None or build.score > best[0]):
                     best = (build.score, build.snapshot())
                 build.restore(snap)
         except Cancelled:
