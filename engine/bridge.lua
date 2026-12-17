@@ -3065,6 +3065,36 @@ function bridge.weaponParryOf(baseName)
 	return bridge.weaponParryBases[baseName]
 end
 
+-- (PBEXPORT9, the manager 17 Dec 12:09 (b); an UNDERCOUNT under the 0.5 rules) PoB's OWN 0.5 data carries the same
+-- export fault as the 1.0 overlay (engine/data10_patch.lua WEAPON_ROWS_10): its bases.lua wrote Runeforged Sturdy
+-- Crossbow's Lightning key twice ("LightningMax = 234, LightningMax = 67"), so 26-67 where the game's 0.5 row is 26-301
+-- (game 26650308: the converted 26-234 plus the hidden added 0-67; scratch/pbexport9/base_sweep.py over every 0.5
+-- weapon row: the only one). With the overlay off (it fixes its own rows at load) the row is put right once, only while
+-- it still holds the wrong values; BRIDGE_R10.setBaseOverrides saves and restores this corrected row around 1.0's.
+bridge.WEAPON_ROWS_05 = {
+	["Runeforged Sturdy Crossbow"] = { wrong = { LightningMin = 26, LightningMax = 67 },
+		right = { LightningMin = 26, LightningMax = 301 } },
+}
+function bridge.installWeaponRows05()
+	if BRIDGE_POB_DATA_10 or not (data and data.itemBases) then
+		return
+	end
+	for name, fix in pairs(bridge.WEAPON_ROWS_05) do
+		local weapon = data.itemBases[name] and data.itemBases[name].weapon
+		if weapon then
+			local still = true
+			for k, v in pairs(fix.wrong) do
+				still = still and weapon[k] == v
+			end
+			if still then
+				for k, v in pairs(fix.right) do
+					weapon[k] = v
+				end
+			end
+		end
+	end
+end
+
 function bridge.installWeaponParryOffHand()
 	local calcs = require("Modules.CalcBase")
 	if not calcs or not calcs.buildActiveSkillModList or calcs.pbexport9WeaponParry then
@@ -6856,6 +6886,7 @@ local function installDerived()
 	installLedgerShare()
 	installLedgerSkill()
 	bridge.installWeaponParryOffHand()  -- (PBEXPORT9: the off-hand dagger's own Parry past PoB's shield check)
+	bridge.installWeaponRows05()  -- (PBEXPORT9: PoB 0.5's own Runeforged Sturdy Crossbow row, overlay off)
 	installSpiritVessel()
 	bridge.installSocketCompanions()  -- (META1, R10: Demon Magus / Keeper of the Flame use their socketed skills)
 	bridge.installWeaverTrapCost()  -- (META1, R10: Weaver's Trap's 70% of the socketed costs)

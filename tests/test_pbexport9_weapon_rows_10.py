@@ -90,3 +90,38 @@ def test_pob_hits_with_the_crossbows_game_row(engine):
     # ITEMS26's POE2T31669 on this build: 21.75 with PoB's 25-67 row, 75.75 with the game's 25-297 (the averages'
     # 46 -> 161, x3.5); POE2T29541 here: 75.75 from the plain overlay row, fixed at load
     assert float(got.get("MainHand.LightningHitAverage") or 0) == pytest.approx(75.75, rel=0.02)
+
+
+def test_pob_05_data_hits_with_the_crossbows_game_row():
+    """(the manager 17 Dec 12:09 (b)) PoB's OWN 0.5 data has the same fault (26-67 where the game's 0.5 row is 26-301):
+    with the overlay off, bridge.installWeaponRows05 puts it right (POE2T29543: 76.75; main 1b61e680c, POE2T29544:
+    21.75)."""
+    import faulthandler
+
+    from builder.pob.engine import PobEngine
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("POE2_RULES", "0.5")
+        mp.setenv("POE2_POB_DATA", "off")
+        enabled = faulthandler.is_enabled()
+        faulthandler.disable()
+        try:
+            engine = PobEngine()
+            engine.call("newBuild")
+            engine.call("setLevel", level=90)
+            engine.call("equip", slot="Weapon 1", raw="Rarity: Rare\nTest Crossbow\nRuneforged Sturdy Crossbow\n"
+                                                      "Item Level: 82\nImplicits: 0", fields=[])
+            engine.call("addSkillGroup", text="Rapid Shot 20/0 1", main=True)
+            got = engine.call("stats", fields=["MainHand.LightningHitAverage"])
+        finally:
+            if enabled:
+                faulthandler.enable()
+    assert float(got.get("MainHand.LightningHitAverage") or 0) == pytest.approx(76.75, rel=0.02)
+
+
+def test_the_05_fix_is_guarded_on_the_wrong_values():
+    text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    block = text.split("bridge.WEAPON_ROWS_05 = {")[1].split("\n}")[0]
+    assert "wrong = { LightningMin = 26, LightningMax = 67 }" in block
+    assert "right = { LightningMin = 26, LightningMax = 301 }" in block
+    assert "bridge.installWeaponRows05()" in text
