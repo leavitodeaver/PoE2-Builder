@@ -47365,6 +47365,17 @@ FISSURE_OWN_HIT = {"Starborn Onslaught": 1.0}  # (R39-5: the impact's own area h
 # hit the same enemy (MEDIUM: no text forbids it). Glacial Cascade's final spike (its own set) stays as the Fissure model
 # had it. Vivid Stampede's 4 landings a Stag: not a Fissure skill (named in the report).
 FISSURE_ALONG = {"Glacial Cascade": (6.0, (5.0, 7.0), "of its 8 bursts"), "Sunder": (2.5, (1.0, 4.0), "of its 5 areas")}
+# (GEMR17, the manager 16 Dec 21:58; an UNDERCOUNT where the spike play wins) Glacial Cascade's final spike: "an icy
+# fissure which deals damage in a series of bursts culminating in a large spike. Frozen enemies hit by the final spike are
+# dealt heavy damage but the Freeze is Consumed" (1.0 overlay act_int GlacialCascadePlayer; its "Final Burst" set:
+# baseMultiplier 3.74 at 20 against the Wave's 1.25, glacial_cascade_attack_final_spike_rect_length 20, a 0.3 m radius;
+# its Frozen bonus is PoB's own ActorCondition Frozen MORE, read through the Frozen box). The spike stands at the end of
+# the 4.8 m cascade, so it and the boss-beside-you bursts (FISSURE_ALONG's 6) are two different plays: the boss beside
+# you takes 6 bursts and no spike; the cascade's end aimed at the boss takes the spike and the bursts at the end (the
+# cautious 1, the last; rows 2 / 3: the bursts there grow +30% a stage, cascade_attack_radius_per_stage_+1_per_100, and
+# how many reach is UNVERIFIED). A player plays the better one: the headline is the higher of the two (on a Frozen boss
+# the spike's bonus can tip it), the other a row. (Before, the spike was never counted beside the Wave: R42-5's note.)
+FISSURE_END_SPIKE = {"Glacial Cascade": ("Final Burst", 1.0, (2.0, 3.0))}
 # (COV82; RESEARCH104 R104-19, LOW; the coverage template cascade_aftershock_angle_offset_override 60, 4.5) Sunder's rows
 # widen from (2, 3) to (1, 4): by the spacing reading, 1 of 5 (90% of both radii summed) or 3 of 5 (90% of one radius)
 # on a 0.5 m boss, 2 or 4 of 5 on a 1.0-1.5 m one; the headline 2.5 stays (between them). The 60-degree offset (a random
@@ -48059,6 +48070,13 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
             return (beside + n * fissure) / total
         return 1.0 + fissure / total * (n - 1.0)
     factor, one = scale(count * share * along + branch_n), scale(base * along)
+    spike_play = None  # (GEMR17: FISSURE_END_SPIKE: (the spike play's factor, the burst play's, the spike's DPS))
+    if main.name in FISSURE_END_SPIKE and scored in labels and beside is None:
+        sp_label, sp_bursts, _ = FISSURE_END_SPIKE[main.name]
+        spike = dps.get(sp_label, 0.0)
+        if spike > 0:
+            spike_play = ((spike + sp_bursts * fissure) / total, factor, spike)
+            factor = max(factor, spike_play[0])
     unbranched = scale(count * share * along)  # (MECHB113: R37-16's reading, no branch at the boss: a row)
     every_start = scale(count * share * along + made * branch_hit)  # (MECHB114: ae1c4dbd's reading, per Fissure)
     seen_rows = scale(count * share * along + made * seen_reach * branch_hit)
@@ -48073,6 +48091,8 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     # lower reading): Entangle's vines (hits a second, not a use) and a detonated set's set-off part.)
     hits = (count * share * along + branches + (1.0 if main.name in FISSURE_BESIDE else 0.0)
             + (stars[0] if stars is not None else 0.0))
+    if spike_play is not None and spike_play[0] > spike_play[1]:  # (GEMR17: the spike play: the spike + its end bursts)
+        hits = 1.0 + FISSURE_END_SPIKE[main.name][1]
     branch_text = (f"; +{made:.2f} branching Fissures a use ({per_fissure:g} from each Fissure: "
                    "number_of_branching_fissures, the skill's + its supports', RESEARCH95 R95-18 MEDIUM"
                    + (f", each at x{branch_hit:.2f} its Fissure's hit (Branching Fissures' less damage)"
@@ -48136,6 +48156,17 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
         parts.append(f"each hitting the boss with {along:g} {along_what} (RESEARCH42 R42-5, MEDIUM-LOW geometry; "
                      "PoB scores one a wave)")
         rows += "".join(f"; {a:g} {along_what} a wave: x{scale(count * share * a):.3f}" for a in along_rows)
+    if spike_play is not None:  # (GEMR17: the final spike's play beside the bursts')
+        sp_label, sp_bursts, sp_rows = FISSURE_END_SPIKE[main.name]
+        spike = spike_play[2]
+        parts.append(f"{'the cascade' + chr(39) + 's end aimed at the boss: its ' + sp_label if spike_play[0] > spike_play[1] else 'the boss beside you'} "
+                     f"(GEMR17: the higher of the two plays)")
+        rows += (f"; the other play: " + (f"the boss beside you, {along:g} {along_what}: x{spike_play[1]:.3f}"
+                                          if spike_play[0] > spike_play[1] else
+                                          f"the cascade's end on the boss, its {sp_label} ({spike:,.1f} DPS) + "
+                                          f"{sp_bursts:g} burst: x{spike_play[0]:.3f}")
+                 + "".join(f"; the end play with {b:g} bursts there (UNVERIFIED): x{(spike + b * fissure) / total:.3f}"
+                           for b in sp_rows))
     rows += f"; at range only the one aimed at the boss: x{one:.3f}" + (
         f"; at {FISSURE_ROW_METRES:g} m {row_share:.0%} of them: x{scale(count * row_share * along):.3f}"
         if row_share is not None else "")
