@@ -28934,19 +28934,42 @@ def critical_weakness_stacks(texts: list[str], skills: list[Skill], stats: dict,
                     f"{seconds:g} s unless the line says, own timers, MEDIUM)")
 
 
-def critical_weakness_mods(stacks: tuple[float, str], scale: float = 1.0) -> tuple[list[dict], list[dict]]:
+# (MECHR22; scratch/mechr18/unread_stats.tsv rank 109, critical_weakness_effect_+%, an UNDERCOUNT) "N% increased Magnitude
+# of Critical Weakness inflicted" (its carrier in game 27434897: the Assassin coin AssassinCoinStrikeTrue1, 40-50%;
+# scratch/mechr21/uses.py critical_weakness_effect / brittle_effect; poe2db not consulted: a full list UNVERIFIED, the
+# TEXT is read so any carrier counts). PoB parses no such line (ModParser's Critical Weakness lines are the inflict ones;
+# POE2T31858 moved nothing) and nothing read it (checked: "Magnitude of Critical Weakness", the stat id on the six lane
+# tips' builder / engine / ledger). Read (MEDIUM: Magnitude scales a debuff's effect, KeywordPopups BuffMagnitude): each
+# stack's Critical Hit Chance x (1 + the summed increases / 100).
+CW_MAGNITUDE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Magnitude of Critical Weakness(?: (?:inflicted|you "
+                          r"inflict))?$", re.I)
+
+
+def critical_weakness_magnitude(texts) -> float:
+    """(MECHR22) The build's summed increased (reduced: negative) Magnitude of Critical Weakness, in %."""
+    return sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+               for t in texts or () if (m := CW_MAGNITUDE.match(str(t).strip())))
+
+
+def critical_weakness_mods(stacks: tuple[float, str], scale: float = 1.0,
+                           magnitude: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the stacks held as Critical Hit Chance on the boss (PoB's enemy SelfCritChance BASE, as its Critical
     Weakness box: the player's and the minions' hits read it). 0.5: +0.5% BASE a stack. 1.0 (R10 MECH146, 1.0.0 line
     559): +1% TOTAL a stack, given to PoB as the BASE that adds it on the main skill: / `scale`, the main skill's own
-    (1 + increased) x more Critical Hit Chance (bridge activeSkills critScale; 1 when unread)."""
+    (1 + increased) x more Critical Hit Chance (bridge activeSkills critScale; 1 when unread). (MECHR22) `magnitude`: the
+    build's % increased Magnitude of Critical Weakness (critical_weakness_magnitude), on each stack."""
     if not stacks[1]:
         return [], []
     per, total = crit_weakness_rules()[2:]
+    mag = max(1.0 + number(magnitude) / 100.0, 0.0)
+    per = per * mag
     added = stacks[0] * per
     base = added / scale if total and scale > 0 else added
     how = (f"+{added:.1f}% total Critical Hit Chance (1.0: added after the hit's modifiers; to PoB as +{base:.2f}% base "
            f"over the main skill's x{scale:.2f} crit scale, MEDIUM for other hits)" if total else
            f"+{added:.1f}% Critical Hit Chance")
+    if mag != 1.0:
+        how += f"; x{mag:.2f} each from your {number(magnitude):+g}% Magnitude of Critical Weakness (MEDIUM)"
     note = [{"label": "Critical Weakness on the boss*", "value": f"{stacks[0]:.1f} stacks, {how}", "basis": stacks[1],
              "confidence": "MEDIUM"}]
     if stacks[0] <= 0:

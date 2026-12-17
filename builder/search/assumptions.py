@@ -14317,7 +14317,7 @@ class Assumptions:
                     **models.at_paid_share(build, stats),
                     "_parried_seconds": (getattr(build, "parried_seconds", None) or ({}, ""))[0] or {}},
                                                 main, cw_metres, cries, malice, cw_hits, cw_side),
-                cw_scale)
+                cw_scale, models.critical_weakness_magnitude(texts))  # (MECHR22: its Magnitude lines)
             hand_mods, hand_notes = hand_mods + cw_mods, hand_notes + cw_notes
         if main is not None and main.name in conditions_mod.ALTERNATING_DUAL:  # (R10 MECH146, 1.0.0 lines 1676 / 1709)
             mace_dual = build.call("stats", fields=["DualWieldDoubleHits"])
