@@ -6850,7 +6850,7 @@ do  -- (one block: the bridge's main chunk is at Lua's 200-locals limit)
 	end
 	local wrappedOffence
 	function bridge.installCrossbowShotCost(calcs)
-		if not BRIDGE_POB_DATA_10 or not calcs.offence or calcs.offence == wrappedOffence then
+		if not BRIDGE_POB_DATA_10 or not calcs.offence or calcs.offence == wrappedOffence or bridge.crossbowShotInstalled then
 			return
 		end
 		local offence = calcs.offence
@@ -6907,6 +6907,10 @@ do  -- (one block: the bridge's main chunk is at Lua's 200-locals limit)
 			return finish(offence(env, actor, activeSkill, ...))
 		end
 		calcs.offence = wrappedOffence
+		-- (TRAIN185, an OVERCOUNT: installDerived runs on every load and SEEDFIX1's skill-gain wrapper sits on top, so the
+		-- identity check above never matched again and each load added one more shot-cost layer: a crossbow's per-second
+		-- costs grew with every load (POE2T30789: ManaPerSecondCost 261.25 where ManaCost x Speed is 55). Once per engine.)
+		bridge.crossbowShotInstalled = true
 	end
 end
 
@@ -7082,7 +7086,7 @@ do  -- (SEEDFIX1, RESEARCH114 Q1; an UNDERCOUNT. One block: the main chunk is at
 		return added
 	end
 	function bridge.installSkillGainConversion(calcs)
-		if os.getenv("POE2_SKILL_GAIN_CONVERSION") == "0" or not calcs.offence or calcs.offence == wrappedGain then
+		if os.getenv("POE2_SKILL_GAIN_CONVERSION") == "0" or not calcs.offence or calcs.offence == wrappedGain or bridge.skillGainInstalled then
 			return
 		end
 		local offence = calcs.offence
@@ -7091,6 +7095,7 @@ do  -- (SEEDFIX1, RESEARCH114 Q1; an UNDERCOUNT. One block: the main chunk is at
 			return offence(env, actor, activeSkill, ...)
 		end
 		calcs.offence = wrappedGain
+		bridge.skillGainInstalled = true  -- (TRAIN185: once per engine, installCrossbowShotCost's note)
 	end
 end
 
