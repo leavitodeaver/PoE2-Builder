@@ -128,7 +128,8 @@ def test_side_extraction_backstabs_from_a_null_trap(monkeypatch):
                 (3, "Null Trap"): {"rate": 0.2}})
     dps = ps.side_shade_model(b, MAIN, STATS)[1]
     share = ps.backstab_share(0.2, 1.0)  # 0.2 Engulfs x 3 Consumes over 1 use/s
-    want = 1.0 * 100 * (ps.extraction_more(share) - 1 + share * ps.ENGULF_EXPLOSION_OVER_EXTRACTION)
+    # (MECHR17, A67-407 a: no gem levels in the stub -> level 20's ratios, 281 / 187 and 102 / 187)
+    want = 1.0 * 100 * (ps.extraction_more(share, 2.81 / 1.87) - 1 + share * 1.02 / 1.87)
     assert share == pytest.approx(0.6) and dps == pytest.approx(want)
 
 

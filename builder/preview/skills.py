@@ -69,6 +69,53 @@ EXTRACTION_BACKSTAB_PCT = 181.0  # (RECHECK2 P3: L11, beside EXTRACTION_PCT's L1
 ENGULF_CONSUMES_UNIQUE = 3
 ENGULF_EXPLOSION_OVER_EXTRACTION = 102.0 / 187.0
 EXTRACTION_DUAL_HITS, EXTRACTION_DUAL_LESS = 3, 0.35  # (R101-17, MEDIUM-LOW: a row only)
+# (MECHR17, AUDIT102 A67-407 a) the ratios at the BUILD's gem levels, not at fixed ones: the Backstab over the hit read at
+# L11 (181 / 121 = 1.496) and the explosion at L20 (102 / 187 = 0.545), where the explosion's ratio runs 0.42 (L1) to 0.57
+# (L22) and its level is the Engulfing gem's. Each table: the skill's baseMultiplier, levels 1-40, 1.0 overlay
+# game-27434897 (act_dex.lua ShadowExtractionPlayer / ShadowExtractionBackstabPlayer / EngulfedInDarknessPlayer "Grasp of
+# Darkness"; other.lua EngulfedInDarknessFromHitWithChaosSkillsPlayer, the dagger mod's, the same table). The level is the
+# socketed gem's (the group's "level"; +levels from gear not read: LOW); none: 20.
+EXTRACTION_MULT = (0.6, 0.66, 0.73, 0.79, 0.85, 0.92, 0.98, 1.04, 1.09, 1.15, 1.21, 1.27, 1.33, 1.4, 1.47, 1.54, 1.62, 1.7,
+                   1.78, 1.87, 1.96, 2.06, 2.17, 2.27, 2.39, 2.51, 2.63, 2.76, 2.9, 3.05, 3.2, 3.36, 3.53, 3.71, 3.89,
+                   4.08, 4.29, 4.5, 4.73, 4.97)
+BACKSTAB_MULT = (0.9, 0.99, 1.09, 1.19, 1.28, 1.38, 1.47, 1.56, 1.64, 1.72, 1.81, 1.9, 1.99, 2.09, 2.2, 2.31, 2.42, 2.55,
+                 2.67, 2.81, 2.95, 3.09, 3.25, 3.41, 3.58, 3.76, 3.95, 4.15, 4.35, 4.57, 4.8, 5.04, 5.29, 5.56, 5.84, 6.13,
+                 6.43, 6.76, 7.09, 7.45)
+GRASP_MULT = (0.25, 0.28, 0.3, 0.33, 0.36, 0.39, 0.42, 0.45, 0.48, 0.51, 0.55, 0.58, 0.62, 0.67, 0.71, 0.76, 0.82, 0.88,
+              0.95, 1.02, 1.1, 1.18, 1.28, 1.37, 1.48, 1.6, 1.72, 1.85, 1.99, 2.15, 2.32, 2.49, 2.69, 2.89, 3.12, 3.36,
+              3.62, 3.9, 4.2, 4.52)
+DEFAULT_GEM_LEVEL = 20
+
+
+def _at(table: tuple, level: float | None) -> float:
+    lvl = int(round(level or DEFAULT_GEM_LEVEL))
+    return table[min(max(lvl, 1), len(table)) - 1]
+
+
+def gem_level(build: Any, names: "tuple[str, ...] | str") -> float | None:
+    """The highest socketed level of an enabled gem named in `names` in the build's enabled groups; None without one."""
+    names = (names,) if isinstance(names, str) else tuple(names)
+    try:
+        groups, _main = _groups(build)
+    except Exception:
+        return None
+    levels = [float(g.get("level") or 0) for group in groups for g in group.get("gems") or []
+              if g.get("enabled", True) and g.get("name") in names and float(g.get("level") or 0) > 0]
+    return max(levels) if levels else None
+
+
+def extraction_ratios(build: Any) -> tuple[float, float, str]:
+    """(the Backstab over Shadow Extraction's hit, the Engulf explosion over it, how) at the build's gem levels: Shadow
+    Extraction's for both of its own, the Engulf makers' highest for the explosion (LOW: several makers at different
+    levels read at the highest)."""
+    ext = gem_level(build, SHADOW_EXTRACTION)
+    maker = gem_level(build, GRASP_MAKERS)
+    back = _at(BACKSTAB_MULT, ext) / _at(EXTRACTION_MULT, ext)
+    boom = _at(GRASP_MULT, maker) / _at(EXTRACTION_MULT, ext)
+    how = (f"at Shadow Extraction level {int(ext or DEFAULT_GEM_LEVEL)}"
+           f"{'' if ext else ' (none read: 20)'} and the Engulf maker's {int(maker or DEFAULT_GEM_LEVEL)}"
+           f"{'' if maker else ' (none read: 20)'} (1.0 baseMultipliers)")
+    return back, boom, how
 VOLLEY_KNIVES = 6  # (R101-18: one explosion per knife)
 
 
@@ -78,9 +125,11 @@ def backstab_share(engulfs: float, uses: float, consumes: int = ENGULF_CONSUMES_
     return min(1.0, max(0.0, engulfs) * consumes / uses) if uses > 0 else 0.0
 
 
-def extraction_more(share: float) -> float:
-    """Shadow Extraction's damage a use over PoB's one 122% hit: two hits, plus a 177% Backstab on `share` of uses."""
-    return (EXTRACTION_HITS * EXTRACTION_PCT + share * EXTRACTION_BACKSTAB_PCT) / EXTRACTION_PCT
+def extraction_more(share: float, backstab: float | None = None) -> float:
+    """Shadow Extraction's damage a use over PoB's one hit: two hits, plus a Backstab (`backstab` x the hit; None: the
+    L11 181 / 121) on `share` of uses."""
+    ratio = EXTRACTION_BACKSTAB_PCT / EXTRACTION_PCT if backstab is None else backstab
+    return EXTRACTION_HITS + share * ratio
 IMMOBILISE = {"freeze", "electrocute", "pin", "stun"}
 
 
@@ -431,12 +480,14 @@ def side_shade_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], fl
             hit = _per_use(row)
             engulfs, sources = engulf_rate_all(build, main, stats)
             share = backstab_share(engulfs, uses)
-            dps = uses * hit * ((extraction_more(share) - 1) + share * ENGULF_EXPLOSION_OVER_EXTRACTION)
+            back_r, boom_r, lvl_how = extraction_ratios(build)  # (MECHR17, A67-407 a: the build's gem levels)
+            dps = uses * hit * ((extraction_more(share, back_r) - 1) + share * boom_r)
             added += dps
             notes.append({"label": f"Shadow Extraction's second hit and Backstab (side group){ASTERISK}",
                           "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                           "basis": (f"Shadow Extraction {uses:.3f} uses/s ({why}), {hit:,.0f} a hit: its second hit, "
-                                    f"and a {EXTRACTION_BACKSTAB_PCT:g}% Backstab plus the Engulf's explosion on "
+                                    f"and a Backstab (x{back_r:.3f} of the hit) plus the Engulf's explosion "
+                                    f"(x{boom_r:.3f}; {lvl_how}) on "
                                     f"{share:.0%} of uses (Engulfs {engulfs:.3f}/s: "
                                     f"{'; '.join(sources) or 'no Engulf source'}; x{ENGULF_CONSUMES_UNIQUE} Consumes on a "
                                     f"Unique): the main's reading. No presses: 0{ASTERISK}"),
@@ -527,7 +578,8 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
         engulfs, sources = engulf_rate_all(build, main, stats)  # (MECHR16: plus the dagger mod's Engulfs)
         share = backstab_share(engulfs, uses)
-        k = extraction_more(share)
+        back_r, boom_r, lvl_how = extraction_ratios(build)  # (MECHR17, A67-407 a: the build's gem levels)
+        k = extraction_more(share, back_r)
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name),
                                              EXTRACTION_HITS + share))
         dual = EXTRACTION_DUAL_HITS * (1 - EXTRACTION_DUAL_LESS) / EXTRACTION_HITS
@@ -535,9 +587,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         # (177% against the explosion's 94-145%: Shadow Extraction right after each Engulf); the row lets every
         # Immobilise take one first.
         immobilise, _ = models.immobilise_rate(stats, IMMOBILISE) if engulfs > 0 else (0.0, "")
-        eaten = extraction_more(backstab_share(max(0.0, engulfs - immobilise), uses))
+        eaten = extraction_more(backstab_share(max(0.0, engulfs - immobilise), uses), back_r)
         # (RECHECK2 P3) each Consume also explodes the Engulf (ActiveSkills engulfed_in_darkness, 27312575)
-        blast = share * uses * hit * ENGULF_EXPLOSION_OVER_EXTRACTION
+        blast = share * uses * hit * boom_r
         added += blast
         notes.append({"label": f"Shadow Extraction's second hit and Backstab{ASTERISK}", "value": f"x{k:.2f}",
                       "confidence": "LOW",
@@ -545,7 +597,7 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                       "basis": (f"'Hitting targets around you twice' (poe2db 1.0, 8 Dec, provisional; R101-17 HIGH): "
                                 f"{EXTRACTION_HITS:g} hits of {EXTRACTION_PCT:g}% a use; PoB scores one, the other is "
                                 f"this mod, tagged as hits a use (each hit's ailments and Armour as a {EXTRACTION_PCT:g}% "
-                                f"hit). Backstab ({EXTRACTION_BACKSTAB_PCT:g}%, a Shade's): once per Engulfed in Darkness "
+                                f"hit). Backstab (x{back_r:.3f} of the hit, {lvl_how}; a Shade's): once per Engulfed in Darkness "
                                 f"on the boss, the hit consuming it (R101-17): the build's Engulf applications "
                                 f"{engulfs:.3f}/s ({'; '.join(sources) or 'no Engulf source: Blade of Night, Duplicity or Null Trap'}) "
                                 f"x {ENGULF_CONSUMES_UNIQUE} Consumes each on a Unique boss (the 1.0 Engulfed in Darkness "
@@ -563,9 +615,8 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                           "value": f"{blast:,.0f} DPS", "confidence": "LOW",
                           "basis": (f"the Engulf explodes when its Debuff is Consumed (the 1.0 game files' Engulfed in "
                                     f"Darkness text): one explosion a Backstab, {share * uses:.3f}/s, each "
-                                    f"{ENGULF_EXPLOSION_OVER_EXTRACTION:.2f} of Shadow Extraction's hit ({hit:,.0f}): the "
-                                    f"explosion's 102% against its 187%, both at level 20 (LOW: the explosion takes the "
-                                    f"Engulfing gem's level). Row without it: 0{ASTERISK}")})
+                                    f"{boom_r:.3f} of Shadow Extraction's hit ({hit:,.0f}): the explosion's "
+                                    f"multiplier against its own, {lvl_how}. Row without it: 0{ASTERISK}")})
     elif main.name == PESTILENT_VOLLEY and getattr(main, "stat_set", None) not in (
             models.PLAIN_SUM[PESTILENT_VOLLEY] + models.DETONATED_SETS[PESTILENT_VOLLEY][0]
             + (models.DETONATED_SETS[PESTILENT_VOLLEY][1],)):

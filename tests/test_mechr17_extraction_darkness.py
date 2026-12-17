@@ -65,3 +65,19 @@ def test_duplicity_darkness_takes_off_what_a_side_extraction_consumes(monkeypatc
     b = _Build([_g(1, ["Earthquake"]), _g(4, ["Duplicity"])], 1, {})
     explosions, boom, gain, _gained = ps.duplicity_darkness(b, "Earthquake", STATS, 0.1)
     assert explosions == pytest.approx(0.03) and gain == pytest.approx(0.09) and "A67-404" in boom
+
+
+def test_a67_407_a_ratios_follow_the_gem_levels():
+    # (A67-407 a) Shadow Extraction at 11 and Null Trap at 20: Backstab 1.81 / 1.21, explosion 1.02 / 1.21 (1.0 data)
+    def grp(i, name, level):
+        g = _g(i, [name])
+        g["gems"][0]["level"] = level
+        return g
+    b = _Build([grp(1, "Earthquake", 20), grp(2, "Shadow Extraction", 11), grp(3, "Null Trap", 20)], 1, {})
+    back, boom, how = ps.extraction_ratios(b)
+    assert back == pytest.approx(1.81 / 1.21) and boom == pytest.approx(1.02 / 1.21) and "level 11" in how
+    # no gem level read: level 20 for both
+    back20, boom20, how20 = ps.extraction_ratios(_Build([_g(1, ["Earthquake"])], 1, {}))
+    assert back20 == pytest.approx(2.81 / 1.87) and boom20 == pytest.approx(1.02 / 1.87) and "none read" in how20
+    assert len(ps.EXTRACTION_MULT) == len(ps.BACKSTAB_MULT) == len(ps.GRASP_MULT) == 40
+    assert ps._at(ps.GRASP_MULT, 99) == ps.GRASP_MULT[-1] and ps._at(ps.GRASP_MULT, 1) == ps.GRASP_MULT[0]
