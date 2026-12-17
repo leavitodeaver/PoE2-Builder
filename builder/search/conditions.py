@@ -15754,8 +15754,8 @@ TRIAL_WORDS = {
 }
 # Stat sets that only happen with something the build has to supply: Explosive Spear's
 # "Frenzy-Charged" explosion consumes a Frenzy Charge. PoB calculates them either way, so one is
-# calculated only while the resolver has evidence for what it needs (None: a boss fight never
-# sustains it, like freeze).
+# calculated only while the resolver has evidence for what it needs (None: never by the resolver; the Infused
+# sets have their own gate in Gems.choose_active_skill).
 STAT_SET_NEEDS = [
     (re.compile(r"\bfrenzy-charged\b", re.I), "useFrenzyCharges"),
     (re.compile(r"\bpower-charged\b", re.I), "usePowerCharges"),
@@ -15768,7 +15768,9 @@ STAT_SET_NEEDS = [
     # consumes an Elemental Infusion of its element, which comes from collecting a Remnant. It's never a choice here:
     # Gems.choose_active_skill offers it only while the build makes that element's Infusions, at the share of casts they
     # cover (Assumptions.infusion_share); chosen by score alone, it counted every cast as Infused, an overcount
-    (INFUSED_SET := re.compile(r"\b(?:fire|cold|lightning)-infused\b", re.I), None),
+    # (MECHR14: Skyfall's "Verisium-Infused" set the same way, on the build's Verisium Infusions: assumptions.
+    # VERISIUM_ELEMENT's note; without it here the chosen set's share factor wasn't applied, every cast Infused)
+    (INFUSED_SET := re.compile(r"\b(?:fire|cold|lightning|verisium)-infused\b", re.I), None),
 ]
 
 

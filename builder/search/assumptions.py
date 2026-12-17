@@ -1046,7 +1046,16 @@ def blazing_uptime(crits: float, seconds: float = BLAZING_SECONDS) -> float:
     import math
     return 1.0 - math.exp(-max(crits, 0.0) * seconds) if crits > 0 else 0.0
 SHRINE_TAG = "HammerShrine"  # (MECHC47: conditions.SHRINE_EVERY's note)
-INFUSED_ELEMENT = re.compile(r"\b(fire|cold|lightning)-infused\b", re.I)
+# (MECHR14, the manager 17 Dec 02:06 row 2: Skyfall's "Verisium-Infused" set was offered ungated by the chooser, an
+# OVERCOUNT wherever it scores higher) Skyfall: "Consumes a Verisium Infusion, if possible, to increase the number of
+# Minions summoned" (1.0 overlay SkyfallPlayer: both its sets carry active_skill_consumes_a_verisium_infusion;
+# KeywordPopups VerisiumInfusion). The set now goes through the chooser's Infusion gate (Gems.choose_active_skill) at
+# the share of casts finding a VERISIUM Infusion, Assumptions.skyfall_infused (the build's own Verisium supply, Skyfall
+# first: RESEARCH60 R60-7), via infusion_share(VERISIUM_ELEMENT). (checked: every "-Infused" stat set label over the
+# 1.0 overlay Skills/*.lua, scratch/mechr14/sets.json: Fire / Cold / Lightning-Infused, and Verisium-Infused on
+# Skyfall alone; a second source (poe2db's Skyfall page) not reached: UNVERIFIED there)
+VERISIUM_ELEMENT = "Verisium"
+INFUSED_ELEMENT = re.compile(r"\b(fire|cold|lightning|verisium)-infused\b", re.I)
 
 
 def orb_remnants(build, skill: dict) -> tuple[float, str]:
@@ -20968,6 +20977,8 @@ class Assumptions:
         if self.main_skill() in conditions_mod.inhibited_skills(build.call("groups")["groups"], True):
             return 0.0, (f"Inhibitor supports {self.main_skill()}: it cannot consume Infusions, so none of its casts is "
                          "Infused (R40-2, HIGH)")  # (MECHC49: conditions.INHIBITOR)
+        if element == VERISIUM_ELEMENT:  # (MECHR14: Skyfall's Verisium-Infused set, VERISIUM_ELEMENT's note)
+            return self.verisium_set_share(casts)
         raw = build.call("activeSkills", supportStats=[EXTRA_REMNANT_STAT], levelStats=["Snap"])["skills"]  # (MECHC60: Harmonic Remnants II; MECHC69: Snap's quality)
         selfless = selfless_of(build)  # (MECHC50: Selfless Remnants' Remnants go to allies)
         present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
@@ -21027,6 +21038,19 @@ class Assumptions:
                    f"sharing one {seconds:g} s timer that each pickup refreshes (RESEARCH36, MEDIUM): "
                    f"{share:.0%} of casts find one (smoothly spread pickups: {smooth:.0%})")
         return share, basis
+
+    def verisium_set_share(self, casts: float | None = None) -> tuple[float, str]:
+        """(MECHR14, VERISIUM_ELEMENT's note) The share of Skyfall's casts that consume a Verisium Infusion, for the
+        chooser's gate on its Verisium-Infused set: skyfall_infused (the build's own Verisium supply, Skyfall first:
+        RESEARCH60 R60-7) over its casts, `casts` or PoB's Speed, no more than its Glory pays for (glory_caps). No
+        Verisium source, or no casts: 0, the set not offered."""
+        uses = max(0.0, float(casts)) if casts is not None else number(self.build.call("stats", fields=["Speed"]).get("Speed"))
+        glory = self.glory_caps().get(models.SKYFALL)
+        if glory is not None:
+            uses = min(uses, max(number(glory[0]), 0.0))
+        if uses <= 0:
+            return 0.0, "Skyfall makes no casts against the boss" + (f" ({glory[1]})" if glory else "")
+        return self.skyfall_infused(uses, [line["text"] for line in self.build.call("sourceLines")["lines"]])
 
     def other_infusion_users(self, element: str) -> tuple[float, str]:
         """Uses per second of the build's other pressed skills that consume an Infusion of `element` (MECHC4; COVC4: a
