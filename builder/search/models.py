@@ -15129,6 +15129,22 @@ GATED_ADDS = {"Glacial Lance", "Frostbolt", "Fireball", "Ember Fusillade"}
 # Flame Wall's Lightning to projectiles (PoB's config flameWallInfused, which nothing sets: its fire and lightning
 # projectile buff both count 0, an UNDERCOUNT lead).
 INFUSED_GATED = {"Fireball": "Fire", "Ember Fusillade": "Lightning"}
+# (MECHR15, the manager 17 Dec 02:37 row 1) Fireball's and Ember Fusillade's "Explosion" set is the same hit as their
+# "Projectile" set (the same base damage per level, 1.0 overlay 27434897 act_int FireballPlayer / EmberFusilladePlayer
+# sets 1-2), flagged area as well as projectile, so it scores >= the Projectile set and with any Area Damage above it.
+# Real PoB POE2T31221 (scratch/mechr15/p31221.json): Fireball's skeleton SCORED the Explosion on a bare build (36.7, a
+# tie) and with 300% increased Area Damage (146.7 vs Projectile 36.7); Ember Fusillade scored it with Area / Projectile
+# Damage. gated_set_model read only "Projectile" as the plain set, so with the Explosion scored it returned nothing: the
+# Firebolts / Beam never added with an Infusion (an UNDERCOUNT) and the Infused set's steer measured against the
+# Projectile alone. Now either plain set is the use's one plain hit (RESEARCH44 R44-10: ONE hit on the struck target,
+# "impact or explosion", LOW-MEDIUM), the scored one taken (PoB's choice, as before); the Projectile-only hit a row.
+# Which part the struck boss takes is UNVERIFIED (RE-CHECK at 1.0: scratch/manager/r10/recheck/MECHR15.md).
+GATED_PLAIN_ALSO = {"Fireball": ("Explosion",), "Ember Fusillade": ("Explosion",)}
+GATED_PLAIN_WHY = {
+    "Fireball": "'Launch a large ball of Fire which explodes on impact': one hit on the struck target, RESEARCH44 "
+                "R44-10, LOW-MEDIUM; the explosion's area hit taken, as PoB scored it",
+    "Ember Fusillade": "'the Ember launches at an enemy, dealing Fire damage in an area on impact' (ActiveSkills, 1.0): "
+                       "the impact's area hit, MEDIUM"}
 # (GEM35; RESEARCH46 R46-10 / R46-11, research/fireball-ember-grenade-hits-r46.md) the Infused part's headline and its 0
 # row: Fireball's ring of 12 firebolts is one group from one source (KeywordPopups Projectile: "only one Projectile in the
 # group can hit each target unless otherwise specified"; 0.3.0: "Secondary projectiles can now hit the same target as
@@ -16682,9 +16698,13 @@ def gated_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     if main is None or main.name not in GATED_SETS:
         return [], []
     base_label, gated_label, resource, entry = GATED_SETS[main.name]
-    if entry in forbidden or scored not in (base_label, gated_label):
+    plain = (base_label,) + GATED_PLAIN_ALSO.get(main.name, ())
+    if entry in forbidden or scored not in plain + (gated_label,):
         return [], []
     dps = unscale_own(sets, previous, entry)  # (GEM21: its own previous line out, for the note)
+    # (MECHR15: the use's one plain hit is the plain set PoB scored; with the gated set scored, the strongest plain one,
+    # the set the search would keep)
+    base_label = scored if scored in plain else max(plain, key=lambda k: dps.get(k, 0.0))
     base, gated = dps.get(base_label, 0.0), dps.get(gated_label, 0.0)
     if base <= 0 or dps.get(scored, 0.0) <= 0:
         return [], []
@@ -16714,7 +16734,10 @@ def gated_set_model(main: Skill | None, scored: str | None, sets: list[dict], sh
                   + (f"; with none, the {gated_label} set is kept 10% under the {base_label} so the search keeps it"
                      if steer else "")
                   + (f"; {INFUSED_ROWS[main.name][0]}. Row (LOW): {INFUSED_ROWS[main.name][1]}: "
-                     f"{base if adds else base * (1 - share):,.0f} DPS" if main.name in INFUSED_ROWS and share > 0 else "")),
+                     f"{base if adds else base * (1 - share):,.0f} DPS" if main.name in INFUSED_ROWS and share > 0 else "")
+                  + (f"; the one plain hit taken as the {base_label} (MECHR15: {GATED_PLAIN_WHY[main.name]}). Row: the "
+                     f"{plain[0]} hit instead, x{dps.get(plain[0], 0.0) / base:.3f} on the plain part"
+                     if base_label != plain[0] and main.name in GATED_PLAIN_WHY else "")),
         "play": (f"{main.name}'s {gated_label} part runs on {resource}: feed it to keep it up. Without {resource}: "
                  f"{base:,.0f}; with this build's: {total:,.0f}; always: {base + gated if adds else gated:,.0f}.")}]
 
