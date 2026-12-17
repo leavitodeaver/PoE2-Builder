@@ -13406,7 +13406,7 @@ class Assumptions:
                 for x in spc_gems:
                     if x.get("support"):
                         continue
-                    if x["name"] in mechr1.PARRIED_CHARGE_SKILLS:
+                    if x["name"] in mechr1.PARRIED_SIDE_CONSUMERS:  # (MECHR26: Blood Stance consumers too)
                         spc_where.append((spc_g["index"], x["name"], x["name"]))
                     elif spc_riposte and x["name"] not in models.PARRY_CONSUMERS:
                         spc_where.append((spc_g["index"], x["name"], FRENZIED_RIPOSTE))
@@ -13436,7 +13436,7 @@ class Assumptions:
                     spc_prev = consume_gains.get(spc_text)
                     consume_gains[spc_text] = ((spc_prev[0] + spc_gain[0], f"{spc_prev[1]}; {spc_gain[1]}") if spc_prev else spc_gain)
                 hand_notes = hand_notes + [{
-                    "label": "Parried consumed beside the main skill (Frenzy Charges)*",
+                    "label": "Parried consumed beside the main skill (Frenzy Charges / Blood Stance)*",
                     "value": ", ".join(spc_rows_how),
                     "basis": (f"the parry plan's {spc_plan.parries:.3f} parries/s ({spc_plan.how or 'no parries'}); the main "
                               f"skill eats {spc_eaten:.3f}/s first; each side consumer at most its own hits a second "

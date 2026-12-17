@@ -2729,9 +2729,9 @@ class Search:
         if only is None:
             self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
             if self.parry_play_round(deadline):  # (MECHR26: parry anyway, for a side Parried consumer's charges)
-                from builder.search.mechr1 import PARRIED_CHARGE_SKILLS  # noqa: PLC0415
+                from builder.search.mechr1 import PARRIED_SIDE_CONSUMERS  # noqa: PLC0415
 
-                for name in sorted(n for n in found if n in PARRIED_CHARGE_SKILLS
+                for name in sorted(n for n in found if n in PARRIED_SIDE_CONSUMERS
                                    or n in self.parry_play_rows.get("riposte", ())):
                     if clock.now() > deadline:
                         break
@@ -2816,7 +2816,8 @@ class Search:
     def parry_play_round(self, deadline: float | None = None) -> bool:
         """(MECHR26, GEMR25's Eviscerate design step 1; models.PARRY_PLAY) A build with a Parried source (Parry, Refutation,
         the dual-sword Parry, Greentusk's Engage) and a SIDE skill that consumes Parried for a charge (Engage, Disengage,
-        a Frenzied Riposte-supported Attack: mechr1.PARRIED_CHARGE_SKILLS) chooses whether to parry anyway when the main
+        a Frenzied Riposte-supported Attack: mechr1.PARRIED_CHARGE_SKILLS; a side Bloodied Blade / Gladiator's Prowess
+        for its Blood Stance, MECHR26) chooses whether to parry anyway when the main
         skill's own gain wouldn't pay for it: both scored for real from the same start (settled to rest, as
         bypass_round's cuts); ties keep not parrying. Rows: self.parry_play_rows. True if the choice is now on."""
         from builder.search import mechr1, models  # noqa: PLC0415
@@ -2833,9 +2834,9 @@ class Search:
             gems = [x for x in g.get("gems") or [] if x.get("enabled", True)]
             on = any(x["name"] == "Frenzied Riposte" for x in gems)
             for x in gems:
-                if not x.get("support") and (x["name"] in mechr1.PARRIED_CHARGE_SKILLS or on):
+                if not x.get("support") and (x["name"] in mechr1.PARRIED_SIDE_CONSUMERS or on):
                     side.append(x["name"])
-                    if on and x["name"] not in mechr1.PARRIED_CHARGE_SKILLS:
+                    if on and x["name"] not in mechr1.PARRIED_SIDE_CONSUMERS:
                         riposte.add(x["name"])
         parried = (getattr(build, "parried_seconds", None) or ({}, ""))[0] or {}
         names = {x["name"] for g in build.groups() if g.get("enabled") is not False for x in g.get("gems") or []

@@ -3105,6 +3105,12 @@ def name_copy_groups(groups: list[dict]) -> set[int]:
 # as spent at the window's end (MEDIUM-LOW, a play the player times). Refutation's and Greentusk's Parried applications
 # aren't read here (the plan gives parries for Parry only): an UNDERCOUNT kept, said.
 PARRIED_CHARGE_SKILLS = ("Engage", "Disengage")
+# (MECHR26 turn 2, the manager 10:38 item 1; an UNDERCOUNT before) a SIDE Bloodied Blade / Gladiator's Prowess consuming
+# Parried enters Blood Stance (r10_models10.STANCE_PARRIED's note): it takes its place in the same one-consumer split
+# (side_parried_consumes), its consumes a second keyed by its description in Build.consume_gains, which
+# with_parried_consumes reads for the stance model (their descriptions don't read as a charge GAIN: checked with
+# conditions.CHARGE_SOURCE on both 1.0 texts, Frenzy / Power / Endurance, no match)
+PARRIED_SIDE_CONSUMERS = PARRIED_CHARGE_SKILLS + ("Bloodied Blade", "Gladiator's Prowess")
 
 
 def with_parried_consumes(build, entering: dict[str, tuple]) -> dict[str, tuple]:
