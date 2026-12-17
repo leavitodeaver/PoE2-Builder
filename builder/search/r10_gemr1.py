@@ -3213,6 +3213,62 @@ def heavy_projectiles_for(assumptions, main, forbidden=frozenset()) -> tuple[lis
     return mods, notes
 
 
+# (GEMR26, MECHR18's flicker_strike_repeat_attack_speed_+%_final, screened: an OVERCOUNT up to x3.85) Flicker Strike
+# (FlickerStrikePlayer, the 1.0 overlay act_int.lua 8641): "Teleports and Strikes {0} additional times per Power Charge,
+# with {1}% more Attack Speed" (skill_stat_descriptions 238: flicker_strike_additional_flickers_from_power_charges 2,
+# flicker_strike_repeat_attack_speed_+%_final 185); attack speed 50% of base. The 1.0.0 notes (line 1725): "Fixed a bug
+# where Flicker Strike described its additional strikes as having 285% more attack speed, when they actually had 185%
+# more attack speed" (poe2db Flicker_Strike 17 Dec: the same line, and "185% more Attack Speed" on the card). PoB's export
+# spec hand-codes Speed MORE 285 on EVERY strike (Export/Skills/act_int.txt 656, the 0.5 description's number; it maps
+# neither stat), and scores one strike a use: its extra strikes are only AverageBurstHits, out of its DPS (POE2T31399:
+# TotalDPS the same at 0 / 1 / 3 Power Charges, burst hits 1 / 3 / 7). So PoB rates x3.85 the first strike's speed and
+# never the repeats. Here a use is the first strike at the skill's own speed (S0 = PoB's Speed / 3.85) and 2c repeats at
+# 2.85 x S0, c the Power Charges a use finds: real uses a second = S0 / (1 + 2c / 2.85) (a Speed MORE on the skill) and
+# 1 + 2c strikes a use (a DPS MORE with its hits a use). c = the share of its uses the charge model's Power Charges reach
+# (conditions.charges_reaching over what Flicker asks; one a use there, so c <= 1: if a use consumes ALL held charges,
+# as PoB's RemovablePowerCharge multiplier reads it, c is higher: UNVERIFIED, the game text says only "Consumes Power
+# Charges"; the low side kept). No Power Charge source: c = 0, Speed x0.26, one strike a use. Not read: Heightened
+# Charges' doubled effect on the extra flickers (an UNDERCOUNT where a build has it); the repeats' 35% reduced target
+# distance (1.0.0 line 1019) moves no single-boss strike. A side Flicker group: not corrected (PoB's x3.85, named).
+FLICKER = "Flicker Strike"
+FLICKER_POB_MORE = 285.0  # (PoB's hand-coded Speed MORE, every strike)
+FLICKER_REPEAT_MORE = 185.0  # (flicker_strike_repeat_attack_speed_+%_final, 1.0)
+FLICKER_PER_CHARGE = 2.0  # (flicker_strike_additional_flickers_from_power_charges)
+FLICKER_ENTRY = "model-gemr26-flicker-repeats"
+
+
+def flicker_factors(c: float) -> tuple[float, float]:
+    """(GEMR26) (the use-rate factor on PoB's Speed, strikes a use) at `c` Power Charges a use."""
+    c = max(0.0, c)
+    rate = 1.0 / ((1 + FLICKER_POB_MORE / 100) * (1 + FLICKER_PER_CHARGE * c / (1 + FLICKER_REPEAT_MORE / 100)))
+    return rate, 1 + FLICKER_PER_CHARGE * c
+
+
+def flicker_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Flicker Strike's real use rate and strikes a use (see above)."""
+    from builder.search import conditions, models
+    if main is None or main.name != FLICKER or not rules10.on() or FLICKER_ENTRY in forbidden:
+        return [], []
+    build = assumptions.build
+    asks = number(((getattr(build, "charge_wanted", None) or {}).get("Power") or {}).get(FLICKER))
+    reach, reach_how = conditions.charges_reaching(build, "Power", FLICKER)
+    c = min(1.0, reach / asks) if asks > 0 else 0.0
+    rate, strikes = flicker_factors(c)
+    mods = [models.raw_mod("Speed", "MORE", 100 * (rate - 1), FLICKER, tag=FLICKER_ENTRY, mod_flags=["Attack"]),
+            models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (strikes - 1), FLICKER, tag=FLICKER_ENTRY),
+                                     strikes)]
+    return mods, [{
+        "label": f"Flicker Strike: its repeats at 185% more Attack Speed, not every strike at 285% (1.0)*",
+        "value": f"x{rate:.2f} uses, {strikes:.2f} strikes a use", "confidence": "MEDIUM", "entry": FLICKER_ENTRY,
+        "basis": (f"PoB gives every strike 285% more Attack Speed and scores one strike a use; 1.0 (notes line 1725): only "
+                  f"the {FLICKER_PER_CHARGE:g} strikes per Power Charge consumed have 185% more. {c:.2f} Power Charges a "
+                  f"use ({reach_how}): a use is the first strike at its own speed + {FLICKER_PER_CHARGE * c:.2f} repeats, "
+                  f"x{rate:.3f} PoB's use rate, {strikes:.2f} strikes a use. Whether a use consumes every held charge "
+                  "(more repeats) is UNVERIFIED: one a use kept"),
+        "play": ("Feed Flicker Strike Power Charges: each one it consumes adds two fast strikes. Without them it is one "
+                 "slow strike a use")}]
+
+
 # (GEMR22, MECHR18's rank 197 skeletal_chains_no_minions_targets_self, flagged OVER?; an UNDERCOUNT in fact) Dark Pact
 # (DarkPactPlayer, the 1.0 overlay act_int.lua): "Sacrifice the life of a Minion to deal Chaos damage in an area around
 # it. If you have no Minions, your own life is sacrificed instead"; skeletal_chains_aoe_%_health_dealt_as_chaos_damage 13

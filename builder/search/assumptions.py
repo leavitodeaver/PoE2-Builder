@@ -12903,6 +12903,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr21_na_mods, hand_notes + gemr21_na_notes
         gemr25_hp_mods, gemr25_hp_notes = r10_gemr1.heavy_projectiles_for(self, main, forbidden)  # (GEMR25)
         hand_mods, hand_notes = hand_mods + gemr25_hp_mods, hand_notes + gemr25_hp_notes
+        gemr26_fl_mods, gemr26_fl_notes = r10_gemr1.flicker_for(self, main, forbidden)  # (GEMR26)
+        hand_mods, hand_notes = hand_mods + gemr26_fl_mods, hand_notes + gemr26_fl_notes
         gemr8_ft_mods, gemr8_ft_notes = r10_gemr1.freezing_trap_for(self, main, group, forbidden)  # (R10 GEMR8)
         hand_mods, hand_notes = hand_mods + gemr8_ft_mods, hand_notes + gemr8_ft_notes
         for gemr8_ft_note in gemr8_ft_notes:  # (PoB's flat Ice Fragments entry for this group, where in Full DPS, out)
