@@ -2232,3 +2232,49 @@ def effusion_note(ignited: float, how: str) -> dict:
             "basis": (f"Burning Effigy bombards only Ignited enemies (1.0 text); the boss is Ignited {s:.0%} of the fight "
                       f"({how or 'no Ignite source in the build'}): PoB's {EFFUSION} entry x{s:.3f}"),
             "play": "Ignite the boss with another skill: the Effigy fires only at an Ignited target"}
+
+
+# --- (MECHR19; MECHR18's unread_stats row 111) "Dagger Skills have N% chance to double number of Projectiles fired" ------
+# 1.0 stat dagger_skills_%_chance_to_fire_doubled_amount_of_projectiles: the notable Sharpened Storm (20) and the
+# desecrated dagger prefix AbyssModDaggerUlamanPrefixDaggerChanceToDoubleProjectiles (15-25) (checked: unread_stats.tsv's
+# every-table scan of the stat, game 27434897; ModVeiled.lua of the 1.0 overlay; poe2db not consulted, UNVERIFIED). PoB's
+# parse leaves text over ("Dagger Skills have 20% chance to  number of  fired": ProjectileCount MORE 100 on a
+# Multiplier, POE2T31418), and PoB drops every mod of a line with text over (PassiveTree.lua 534, Item.lua 2761), so it
+# counted 0 (POE2T31417: no stat moved). Nothing on the six lane tips read it (checked: its text, "double number of
+# Projectiles" and the stat id on mech-r1, gem-10, parse-3, items-17, roles-1, fixup-2's builder / engine / ledger; only
+# the crossbow twin, models.merging_double_model). Read as that twin is: on average x(1 + p) the projectiles a use (lines
+# summed, at most 100%), given to PoB as a ProjectileCount MORE on each Dagger Skill of the build that fires Projectiles.
+# A Dagger Skill: weaponTypes Dagger only (conditions.dagger_skill; no Dagger skill type: ActiveSkillType and
+# KeywordPopups checked, 27434897). The 1.0 ones typed Projectile: Ethereal Knives, Pestilent Volley, Whirling Blades,
+# Cobra Lash (the overlay's act_dex.lua, scratch/mechr19/dagger_skills.py). PoB itself scores one projectile a use on one
+# target (KeywordPopups 74's group rule), so the count moves what reads it: Ethereal Knives' and Whirling Blades' knives
+# "can Hit the same target" (their 1.0 descriptions), and preview.knives.knife_model counts the knives that land from
+# PoB's ProjectileCount, so there the extra knives are extra hits (POE2T31419: Ethereal Knives' count 15 -> 18, its DPS
+# 47.47 -> 56.97, x1.20); for Pestilent Volley and Cobra Lash the group rule holds and they add no hit on one boss.
+DAGGER_DOUBLE = re.compile(r"^Dagger Skills have (\d+(?:\.\d+)?)% chance to double number of Projectiles fired$", re.I)
+DAGGER_DOUBLE_ENTRY = "model-mechr19-dagger-double-projectiles"
+
+
+def dagger_double_model(texts: list[str], skills: list[tuple[str, set[str], dict]]) -> tuple[list[dict], list[dict]]:
+    """The "Dagger Skills have N% chance to double number of Projectiles fired" lines (see above). `skills`: (name, PoB
+    skill types, gem entry) of the build's active skills."""
+    from builder.search.conditions import dagger_skill
+
+    chance = min(sum(float(m.group(1)) for t in texts if (m := DAGGER_DOUBLE.match(str(t or "").strip()))) / 100, 1.0)
+    if chance <= 0:
+        return [], []
+    label = f"{chance:.0%} chance to double Projectiles of Dagger Skills*"
+    names = sorted({n for n, types, gem in skills if dagger_skill(gem) and "Projectile" in types})
+    if not names:
+        return [], [{"label": label, "value": "+0", "confidence": "MEDIUM", "entry": DAGGER_DOUBLE_ENTRY,
+                     "basis": "no Dagger Skill that fires Projectiles in the build (1.0: Ethereal Knives, Pestilent "
+                              "Volley, Whirling Blades, Cobra Lash)",
+                     "play": "the line does nothing without a Dagger Skill that fires Projectiles"}]
+    return [raw_mod("ProjectileCount", "MORE", 100 * chance, n, tag=DAGGER_DOUBLE_ENTRY) for n in names], [{
+        "label": label, "value": f"x{1 + chance:.2f} projectiles", "confidence": "MEDIUM", "entry": DAGGER_DOUBLE_ENTRY,
+        "basis": (f"{', '.join(names)}: on average x{1 + chance:.2f} the projectiles a use (lines summed, at most 100%), "
+                  "given to PoB as its projectile count: Ethereal Knives' and Whirling Blades' knives can hit one target "
+                  "several times, so the knives that land count it (preview knives model); for the others one "
+                  "projectile of a group hits a target (KeywordPopups 74), so on one boss they add no hit; PoB didn't "
+                  "read the line (0 before)"),
+        "play": f"without it x1; with it x{1 + chance:.2f} the projectiles of {', '.join(names)}"}]

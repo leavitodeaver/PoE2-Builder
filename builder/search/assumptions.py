@@ -11599,6 +11599,10 @@ class Assumptions:
             merge_mods, merge_notes = models.merging_double_model(
                 texts, [(s.name, set(skill_types_of(build.ctx, s.name))) for s in found])
             hand_mods, hand_notes = hand_mods + merge_mods, hand_notes + merge_notes
+        if any(mechr1.DAGGER_DOUBLE.match(t.strip()) for t in texts):  # (MECHR19: its dagger twin, Sharpened Storm)
+            dd_mods, dd_notes = mechr1.dagger_double_model(
+                texts, [(s.name, set(skill_types_of(build.ctx, s.name)), gem_of(build.ctx, s.name)) for s in found])
+            hand_mods, hand_notes = hand_mods + dd_mods, hand_notes + dd_notes
         from builder.search import tread_a  # (TREAD1: the Lich's 1.0 Price of Power, from the build's own Power Charges)
 
         app_fired = False  # (AUDIT77 A67-132: the Apparition spends the main Spell's Power Charges: one shared supply)
