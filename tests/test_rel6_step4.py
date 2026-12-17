@@ -12,7 +12,7 @@ def test_1_0_uses_the_conquerors_floors(monkeypatch) -> None:
     assert jewels.adorned_rolls() == {100: 4.0, 127: 150.0}
     # every 1.0 floor says where it came from; the unlisted 3 / 4 socket copies say they kept the old floor
     assert set(jewels.VERSION_FLOOR_NOTES_10["Voices"]) == set(jewels.VERSION_FLOORS_10["Voices"])
-    assert all("no Conquerors listing" in jewels.VERSION_FLOOR_NOTES_10["Voices"][n] for n in (3, 4))
+    assert all("no listing on this league: price unknown" in jewels.VERSION_FLOOR_NOTES_10["Voices"][n] for n in (3, 4))
 
 
 def test_0_5_keeps_the_forbidden_rites_floors(monkeypatch) -> None:
