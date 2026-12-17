@@ -240,8 +240,10 @@ def ledger_corrected(explicits: list[str], name: str) -> list[str]:
 # rolled grant ("{range:..}Grants Skill: Level (1-20) X", granted_rolls.with_level's priced or assumed level), so PoB
 # built the skill at level 1 (an UNDERCOUNT: Facebreaker's Smash to Smithereens group, smash_smithereens_model, scored
 # at level 1 whatever the copy). Now the item's own grant line of the same skill is kept as it is (tags, roll); a grant
-# only poe2db's text has is written "Level (1-20)" (the user's rule; no game table holds a grant's level: Mods,
-# ModGrantedSkills and ItemInherentSkills checked, game 27464856), so PoB caps it by the character's attributes.
+# only poe2db's text has (Facebreaker's: its own text grants nothing) is written "Level (1-20)" at the assumed
+# level-20 roll (granted_rolls.TOP_LEVEL, as every unpriced grant: a bare (1-20) loads PoB's middle roll, 11) (the
+# user's rule; no game table holds a grant's level: Mods, ModGrantedSkills and ItemInherentSkills checked, game
+# 27464856), and PoB caps it by the character's level and attributes.
 GRANT = re.compile(r"^(?:\{[^}]*\})*Grants Skill: (?:Level (?:\(\d+-\d+\)|\d+) )?(.+?)\s*$")
 
 
@@ -260,7 +262,9 @@ def rolled_grants(new_implicits: list[str], own: list[str]) -> list[str]:
         elif found.group(1).lower() in mine:
             out.append(mine[found.group(1).lower()])
         else:
-            out.append(re.sub(r"Grants Skill: Level \d+ ", "Grants Skill: Level (1-20) ", line, count=1))
+            from builder.search import granted_rolls  # (lazy: granted_rolls imports models)
+            rolled = re.sub(r"Grants Skill: Level \d+ ", "Grants Skill: Level (1-20) ", line, count=1)
+            out.append(granted_rolls.with_level(rolled, granted_rolls.TOP_LEVEL))
     return out
 
 

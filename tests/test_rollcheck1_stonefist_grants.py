@@ -14,13 +14,15 @@ def test_the_items_own_rolled_grant_is_kept():
 
 
 def test_a_grant_only_poe2db_writes_rolls_up_to_20():
-    assert stonefist.rolled_grants(["Grants Skill: Level 1 Gelid Palm"], []) == ["Grants Skill: Level (1-20) Gelid Palm"]
+    # the assumed level-20 roll (granted_rolls.TOP_LEVEL); a bare (1-20) would load PoB's middle roll, 11
+    assert stonefist.rolled_grants(["Grants Skill: Level 1 Gelid Palm"], []) == \
+        ["{range:1.0000}Grants Skill: Level (1-20) Gelid Palm"]
 
 
 def test_a_different_skill_of_the_item_is_not_taken():
     own = ["Grants Skill: Level (1-20) Untether"]
     assert stonefist.rolled_grants(["Grants Skill: Level 1 Crushing Fear"], own) == \
-        ["Grants Skill: Level (1-20) Crushing Fear"]
+        ["{range:1.0000}Grants Skill: Level (1-20) Crushing Fear"]
 
 
 def test_no_transformed_unique_keeps_a_fixed_grant_level():
@@ -28,7 +30,7 @@ def test_no_transformed_unique_keeps_a_fixed_grant_level():
     import re
     for name, unique in stonefist.unique_texts().items():
         for line in stonefist.rolled_grants(unique["implicit"], []):
-            assert not re.match(r"^Grants Skill: Level \d+ ", line), (name, line)
+            assert not re.match(r"^(?:\{[^}]*\})*Grants Skill: Level \d+ ", line), (name, line)
 
 
 def test_the_transform_carries_a_uniques_rolled_grant():
