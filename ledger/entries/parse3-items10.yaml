@@ -326,3 +326,24 @@
   sources: ["scratch/parse13/probe_watcher.py", "scratch/parse13/p31148.log", "tests/test_parse13_lines.py"]
   test_in_game: "With The Watcher in the Dark, does a minion dying next to the boss deal ~10% of its Life as Physical damage to it, and do your minion damage modifiers scale it?"
   status: proposed
+- id: parse14-model-main-hand-only
+  title: '"Can only be wielded in the Main Hand" (Echo of Kalandra; gear.MAIN_HAND_ONLY_LINE: no off-hand slot takes the item)'
+  kind: pob_gap
+  model: main_hand_only
+  match: '^Can only be wielded in the Main Hand$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    A legality line, not a stat. Carriers: Echo of Kalandra (items-17 tool_uniques, a Primordial Blade, Two Hand Sword;
+    IterExsiliumMainHandOnly) and the rows UniqueCanOnlyBeWieldedInMainHand1 / UniqueDomhanXesht5 (their items not
+    offered by the tool, UNVERIFIED which unique). PoB 1.0 parses nothing of it (GAP1's overlay sweep
+    sweep-overlay-27404403, real PoB parseMod), so an off hand that takes Two Hand Swords (Giant's Blood's named pairs,
+    game_rules.yaml off_hand.passive_exceptions, or POE2_SEARCH_GIANTS_BLOOD) could hold it and be scored with it: an
+    illegal build, an OVERCOUNT. gear.Gear.allowed refuses it for "Weapon 2" / "Weapon 2 Swap" (as Feral's dual-wield
+    rule), and Gear.slot_for never places a required copy there. (checked: git grep of parse-3 and the open tips
+    mech-r1 gem-10 items-17 roles-1 fixup-2 pbexport-8 rel-6 seedfix-1 over builder / engine / ledger for "wielded in
+    the Main Hand": no reader before.) No real-PoB arm: the line has no stat to move; the sweep's parseMod is the PoB read.
+  sources: ["builder/search/gear.py (MAIN_HAND_ONLY_LINE, Gear.allowed, Gear.slot_for)", "tests/test_parse14_lines.py",
+            "scratch/parse9/unread_10.tsv row 116"]
+  test_in_game: "Under Giant's Blood, Echo of Kalandra can't be put in the off hand."
+  status: proposed
