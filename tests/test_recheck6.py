@@ -136,7 +136,13 @@ def test_sunsplinter_fairgraves_original_sin_1_0_text(monkeypatch):
     assert "(200-300)% increased Flammability Magnitude" in fair and "(75-100)% increased Ignite Magnitude" in fair
     sin = _unique("Original Sin")["raw"]
     # (A80-38) added untagged, so the current ring has it; the Pre 0.1.1 variant's own line kept
-    assert "\n{tags:chaos}Chaos Resistance of Enemies in your Presence is 0" in sin
+    # (FIXUP9: STALE: PoB's 1.0 overlay, now the default, carries the line itself on the Current variant (2):
+    # game-27464856 Data/Uniques/ring.lua 258 "Variant: Current", 263 "{variant:2}{tags:chaos}Chaos Resistance of
+    # Enemies in your Presence is 0"; either form puts it on the current ring)
+    variants = [line[len("Variant: "):] for line in sin.split("\n") if line.startswith("Variant: ")]
+    current = variants.index("Current") + 1 if "Current" in variants else None
+    assert ("\n{tags:chaos}Chaos Resistance of Enemies in your Presence is 0" in sin
+            or f"\n{{variant:{current}}}{{tags:chaos}}Chaos Resistance of Enemies in your Presence is 0" in sin)
     assert "{variant:1}{tags:chaos}Chaos Resistance is zero" in sin
     red = _unique("Redblade Banner")["raw"]  # (the 10 Dec rework's block; the overlay's Armour)
     assert "(10-15)% increased Block chance" not in red and "(80-120)% increased Armour" in red

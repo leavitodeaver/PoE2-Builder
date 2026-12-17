@@ -6,6 +6,18 @@ import pytest
 from builder.data import tool_uniques, tool_uniques_for_rules
 from builder.search import conditions, models
 
+
+def _tool_rows(monkeypatch) -> list[dict]:
+    """(FIXUP9: STALE: since PBEXPORT6 (dbc4af3dc, 13 Dec) 19 tool_uniques.json entries carry "retire_with_overlay" and
+    leave tool_uniques_for_rules() while PoB's 1.0 overlay is in use (builder/data/__init__.py 103-104), which it now is
+    by default; their 1.0 text is PoB's own then, exact-line identical (FIXUP9 helpers/items_a.py: all 19 SAME against
+    data/pob-bb52d6b368-d10-2331fa03/uniques.json, overlay game-27464856; test_pbexport6 checks it on 27353744). These
+    tests check the entries' own 0.5 / 1.0 texts, so they read them with the overlay switched off.)"""
+    from builder.pob import data10
+
+    monkeypatch.setattr(data10, "active", lambda: False)
+    return tool_uniques_for_rules()
+
 # (RECHECK3D) the 1.0 export's own words (Mods UniqueConsumeEnduranceChargeChaosDamage1; "Charges" sic); the note's
 # wording (NEB_NOTE_LINE) stays read
 NEB_10_LINE = ("Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to "
@@ -119,10 +131,10 @@ CUTS_1_0 = {  # name: (a 0.5 line gone at 1.0, a 1.0 line in its place or None)
 def test_reworked_uniques_offer_their_1_0_cuts_under_1_0_only(name, monkeypatch):
     old, new = CUTS_1_0[name]
     monkeypatch.delenv("POE2_RULES", raising=False)
-    raw10 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    raw10 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert old not in raw10 and (new is None or new in raw10)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    raw05 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    raw05 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert old in raw05
 
 
@@ -161,10 +173,10 @@ CHANGES_1_0_B = {  # name: (a 0.5 line gone at 1.0 or None, a 1.0 line or None)
 def test_rebalanced_uniques_offer_their_1_0_text_under_1_0_only(name, monkeypatch):
     old, new = CHANGES_1_0_B[name]
     monkeypatch.delenv("POE2_RULES", raising=False)
-    raw10 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    raw10 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert (old is None or old not in raw10) and new in raw10
     monkeypatch.setenv("POE2_RULES", "0.5")
-    raw05 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    raw05 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert (old is None or old in raw05) and new not in raw05
 
 
@@ -205,16 +217,16 @@ CHANGES_1_0_C = {  # name: (a 0.5 line gone at 1.0 or None, a 1.0 line)
 def test_unowned_rebalances_offer_their_1_0_text_under_1_0_only(name, monkeypatch):
     old, new = CHANGES_1_0_C[name]
     monkeypatch.delenv("POE2_RULES", raising=False)
-    raw10 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    raw10 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert (old is None or old not in raw10) and (new is None or new in raw10)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    raw05 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    raw05 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert (old is None or old in raw05) and (new is None or new not in raw05)
 
 
 def test_surefooted_sigil_has_two_10_15_dexterity_lines_at_1_0(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
-    raw10 = {r["name"]: r for r in tool_uniques_for_rules()}["Surefooted Sigil"]["raw"]
+    raw10 = {r["name"]: r for r in _tool_rows(monkeypatch)}["Surefooted Sigil"]["raw"]
     assert raw10.count("+(10-15) to Dexterity") == 2  # (the implicit and the 1.0 line, 1.0.0 line 326)
 
 
@@ -234,7 +246,7 @@ def _raws(monkeypatch, rules: str | None) -> dict[str, str]:
         monkeypatch.delenv("POE2_RULES", raising=False)
     else:
         monkeypatch.setenv("POE2_RULES", rules)
-    return {r["name"]: r["raw"] for r in tool_uniques_for_rules()}
+    return {r["name"]: r["raw"] for r in _tool_rows(monkeypatch)}
 
 
 # Each reader's regex, copied from the lane that owns it (their branch, 8 Dec), so a wording drift shows here.

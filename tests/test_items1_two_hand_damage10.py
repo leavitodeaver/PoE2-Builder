@@ -12,10 +12,11 @@ BOW = {"name": "Crude Bow", "type": "Bow", "weapon": {"PhysicalMin": 5, "Physica
 
 def test_10(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert items10.base_10(STAFF)["weapon"] == {"AttackRateBase": 1.4, "CritChanceBase": 10, "PhysicalMax": 12,
+    # (FIXUP9: STALE: PoB's 1.0 overlay is now the data in use (data10.active()), and base_10 then returns the overlay's base as it is (items10.py 1366-1376: its weapon rows already ARE the export's, e.g. overlay game-27464856 Data/Bases); this checks the table path, over PoB's 0.5 data: pob10=False)
+    assert items10.base_10(STAFF, pob10=False)["weapon"] == {"AttackRateBase": 1.4, "CritChanceBase": 10, "PhysicalMax": 12,
                                                 "PhysicalMin": 7, "Range": 14}  # (the 1.0 export's own row)
-    assert items10.base_10(NOT_EXPORTED)["weapon"] == NOT_EXPORTED["weapon"]  # (no factor)
-    assert items10.base_10(BOW)["weapon"] == {"PhysicalMin": 6, "PhysicalMax": 9, "CritChanceBase": 5,
+    assert items10.base_10(NOT_EXPORTED, pob10=False)["weapon"] == NOT_EXPORTED["weapon"]  # (no factor)
+    assert items10.base_10(BOW, pob10=False)["weapon"] == {"PhysicalMin": 6, "PhysicalMax": 9, "CritChanceBase": 5,
                                               "AttackRateBase": 1.2, "Range": 120}
     assert not hasattr(items10, "TWO_HAND_DAMAGE_10") and not any("TWO_HAND_DAMAGE_10" in x for x in items10.DROP_AT_EXPORT_10)
 

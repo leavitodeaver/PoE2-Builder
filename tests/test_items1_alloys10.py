@@ -43,7 +43,15 @@ def test_legality_reads_10s_rows(monkeypatch):
     staff = {"name": "Rare Staff", "base": "Chiming Staff", "type": "Staff", "unique": False, "rare": True, "runes": [],
              "affixes": ["+2 to Level of all Fire Spell Skills", "200% increased Fire Damage", "+120 to maximum Mana",
                          "Gain 30% of Damage as Extra Fire Damage"], "price": 1.0}
-    assert [(f.rule, f.status) for f in check.check(staff)] == [("affix_count", legality.ILLEGAL)]
-    assert check.check({**staff, "affixes": staff["affixes"][:3]}) == []
+    # (FIXUP9: STALE: PoB's 1.0 overlay, now the default, gives staves no "% increased Fire Damage" prefix:
+    # FireDamagePrefixOnTwoHandWeapon1-8 weigh 0 for "staff" (game-27464856 Data/ModItem.lua 675-682; the same in the
+    # 27353744 / 27404403 / 27434897 overlays), so that line is a base_allowed finding of its own; a 1.0 staff prefix
+    # (SpellDamageGainedAsColdTwoHand*, "Gain N% of Damage as Extra Cold Damage") stands in for it there; "N% more Spell
+    # Damage" would not: the checker may read it with "+120 to maximum Mana" as one MoreSpellDamageAndMana hybrid)
+    from builder.pob import data10
+    staff10 = ({**staff, "affixes": [staff["affixes"][0], "Gain 30% of Damage as Extra Cold Damage", *staff["affixes"][2:]]}
+               if data10.active() else staff)
+    assert [(f.rule, f.status) for f in check.check(staff10)] == [("affix_count", legality.ILLEGAL)]
+    assert check.check({**staff10, "affixes": staff10["affixes"][:3]}) == []
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert legality.Checker().check(staff) == []  # (0.5: the level line is a suffix)

@@ -58,6 +58,10 @@ def test_base_moves(monkeypatch, rules):
     by = {u["name"]: u for u in data.uniques}
     bases = {b["name"] for b in data.bases}
     for name, (moves, level) in items10.BASE_MOVES_10.items():
+        if rules != "0.5":  # (FIXUP9: STALE: over PoB's 1.0 overlay (now the default) a move names its base as that
+            # data does, items10.pob_base_names_10 (GAP4): the notes' "Torment Jacket" is BaseItemTypes FourBodyDexInt11
+            # "Reckoner Jacket" in game-27464856; GameData's Zerphi's Serape reads Reckoner Jacket, as intended)
+            moves = items10.pob_base_names_10(moves)
         lines = by[name]["raw"].split("\n")
         texts = {items10._TAGS.match(line).group(2) for line in lines}
         if rules == "0.5":

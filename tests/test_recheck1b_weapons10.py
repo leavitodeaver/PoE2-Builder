@@ -23,7 +23,8 @@ def test_each_base_takes_the_1_0_export_row(monkeypatch):
     assert (rows["Elegant Crossbow"]["PhysicalMin"], rows["Elegant Crossbow"]["PhysicalMax"]) == (24, 111)
     # (its two LightningMax keys summed: 85% of 30-271 converted = 230, plus the hidden 0-67 added)
     assert rows["Runeforged Sturdy Crossbow"]["LightningMax"] == 297
-    maul = items10.base_10(GIANT_MAUL_05)["weapon"]
+    # (FIXUP9: STALE: PoB's 1.0 overlay is now the data in use (data10.active()), and base_10 then returns the overlay's base as it is (items10.py 1366-1376: its weapon rows already ARE the export's, e.g. overlay game-27464856 Data/Bases); this checks the table path, over PoB's 0.5 data: pob10=False)
+    maul = items10.base_10(GIANT_MAUL_05, pob10=False)["weapon"]
     assert (maul["PhysicalMin"], maul["PhysicalMax"], maul["AttackRateBase"]) == (104, 156, 1)  # (no factor on top)
 
 
@@ -31,7 +32,7 @@ def test_a_damage_type_1_0_dropped_is_cleared(monkeypatch):
     """Moon Dagger: 0.5's DaggerImplicitColdDamage1 (100% of base damage is Cold) is DaggerImplicitLunarisBoosted1 in 1.0
     (checked: BaseItemTypes FourDagger5 Implicit_Mods in data/snapshot-26744644 and -27312575; the 1.0 export's base)."""
     monkeypatch.delenv("POE2_RULES", raising=False)
-    dagger = items10.base_10(MOON_DAGGER_05)["weapon"]
+    dagger = items10.base_10(MOON_DAGGER_05, pob10=False)["weapon"]  # (FIXUP9: STALE: as above, the table path)
     assert dagger == {"PhysicalMin": 9, "PhysicalMax": 20, "ColdMin": 0, "ColdMax": 0, "CritChanceBase": 15,
                       "AttackRateBase": 1.8, "Range": 14}
     assert MOON_DAGGER_05["weapon"]["ColdMin"] == 11  # (not changed in place)

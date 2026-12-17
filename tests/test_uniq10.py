@@ -88,6 +88,11 @@ def test_a_commander_sword_rallies_under_1_0_only(monkeypatch):
     base = next(b for b in GameData().bases if b["name"] == "Commander Sword")
     assert "Rallies" not in (items10.base_10(base).get("implicit") or "")
     monkeypatch.delenv("POE2_RULES", raising=False)
+    # (FIXUP9: STALE in part: under the 1.0 rules GameData now reads the 1.0 overlay's dump (data10.active()), whose
+    # Commander Sword carries "Rallies ..." itself (game-27464856 Data/Bases/sword.lua 134); the 0.5 dump's base fed to
+    # the overlay path came back with no implicit (KeyError). The base is read under the rules in force. The stand-in
+    # line is still expected: FIXUP9 found base_10's overlay branch drops it (CODE BUG, UNDERCOUNT, routed to ITEMS).)
+    base = next(b for b in GameData().bases if b["name"] == "Commander Sword")
     implicit = items10.base_10(base)["implicit"].splitlines()
     assert implicit == ["Rallies for (10-12)% of Weapon Damage", items10.RALLY_STANDIN_10]
 
