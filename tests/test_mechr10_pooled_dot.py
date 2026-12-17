@@ -105,8 +105,11 @@ def test_full_dps_fuel_is_a_share_of_the_time_the_ledger_leaves_the_main():
     assert share == pytest.approx(1.0) and "7% left" in how
     share, _, how = _fuel(FuelBuild(True, {models.MAIN_SHARE: 0.0}, rate=2.0))
     assert share == 0.0 and "no time left" in how
-    # (outside Full DPS, or no ledger key: busy, as before)
-    share, _, _ = _fuel(FuelBuild(False, {models.MAIN_SHARE: 0.0}, busy=0.929))
+    # (MECHR13, A67-394: outside Full DPS too the ledger's MAIN_SHARE, since busy no longer holds the press there;
+    # no ledger key: busy, as before)
+    share, _, how = _fuel(FuelBuild(False, {models.MAIN_SHARE: 0.071}, busy=0.0))
+    assert share == pytest.approx(1.0) and "7% left" in how
+    share, _, _ = _fuel(FuelBuild(False, {}, busy=0.929))
     assert share == pytest.approx(1.0)
     share, _, _ = _fuel(FuelBuild(True, {}, busy=0.0))
     assert share == pytest.approx(0.104)

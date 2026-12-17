@@ -18053,7 +18053,11 @@ class Conditions:
                     parts.append(f"{row.get('name')} {rate:.2f}/s x {cost:.0f}")
         objective = getattr(self.build, "objective", None)
         busy = number(objective.busy()) if objective is not None and hasattr(objective, "busy") else 0.0
-        ledger = (getattr(objective, "press_scales", None) or {}) if getattr(objective, "full", False) else {}
+        # (MECHR13, AUDIT100 A67-394) read in BOTH modes: since 609a921d8 a pressed Full DPS group's time is charged by
+        # the ledger alone outside Full DPS too, so busy() no longer holds it there; MAIN_SHARE (room net of busy, over
+        # PoB's product) is written in both modes. With the gate, a non-Full Incinerate read share = fuel / 1 and dps()
+        # cut it by MAIN_TIME again (an UNDERCOUNT by the main's time share).
+        ledger = getattr(objective, "press_scales", None) or {}
         if models.MAIN_SHARE in ledger:
             # (MECHR10, an OVERCOUNT in Full DPS: the note above's "small OVERCOUNT" was x1.47 at Fireball 0.5/s and
             # 12.4 DPS with no time at all at 2/s, POE2T30186) in Full DPS the pressed groups' time is the ledger's, not
