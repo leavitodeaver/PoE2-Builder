@@ -575,3 +575,69 @@
   sources: ["builder/search/models.py (SHATTER_FULL_BREAK, add_full_break_share)", "builder/search/assumptions.py (add_full_break)",
             "data/game-27434897/tables/MonsterTypes.json", "tests/test_parse15_lines.py"]
   status: proposed
+- id: parse15-es-on-block-over-time
+  title: 'Aegis Aurora (1.0): "Recover Energy Shield equal to 2% of Armour over 4 seconds when you Block" read as PoB''s on-Block line'
+  kind: pob_gap
+  match: '^Recover Energy Shield equal to (\(\d+-\d+\)|\d+)% of Armour over 4 seconds when you Block$'
+  replace: ['Recover Energy Shield equal to {1}% of Armour when you Block']
+  confidence: theory
+  notes: >-
+    UniqueRecoverEnergyShieldPercentOfArmourOnBlock1 (overlay ModItemExclusive 2796, stat order 10249; MECHR18 row 1314; the
+    1.0 Aegis Aurora in tool_uniques). PoB 1.0 parses the "over 4 seconds" text as nothing (POE2T31162: supported false);
+    PoB's rule for the 0.5 instant text (ModParser 5148, ModCache 9165: EnergyShieldOnBlock BASE, PercentStat Armour)
+    feeds CalcDefence 1960 / 3264 (ES gained on each Block in the EHP calc). The 1.0 line recovers the same total over
+    4 s, so the instant reading overstates the ES back before a quick next hit (an OVERCOUNT in burst EHP while hits come
+    faster than 4 s apart; the same total over a fight). Before: 0 (an UNDERCOUNT).
+  sources: ["data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2796", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5148",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 1960 / 3264", "scratch/parse15/p31162.log"]
+  status: proposed
+- id: parse15-model-shapeshift-bonuses
+  title: 'Talisman suffix "N% increased bonuses gained from Shapeshifting forms" (models.shapeshift_bonus_model)'
+  kind: pob_gap
+  model: shapeshift_bonus_model
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% (increased|reduced) bonuses gained from Shapeshifting forms$'
+  replace: []
+  confidence: theory
+  notes: >-
+    DruidShapeshiftEffect1 / 2 (ModItem 1519-1520, talisman only; MECHR18 row 1365). PoB 1.0 parses nothing
+    (POE2T31162). Each form bonus PoB grants itself while the main skill is that form (CalcPerform 398-417: Bear +10
+    Armour per level, 30% of Armour vs Fire / Cold / Lightning; Wolf 30% Movement Speed; Wyvern 50% Stun / Ailment
+    Threshold and faster ES Recharge start; KeywordPopups Bear / Werewolf / Wyvern agree) gets N/100 more under the same
+    form condition. Bear's Endurance Charge per 15 Rage spent unchanged (UNVERIFIED whether it scales).
+  sources: ["builder/search/models.py (SHAPESHIFT_BONUS, shapeshift_bonus_model)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 398-417",
+            "data/game-27434897/tables/KeywordPopups.json (Bear, Werewolf, Wyvern)", "scratch/parse15/p31162.log", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-model-armour-to-allies
+  title: 'Champion Cuirass implicit / The Brass Dome: "Grants N% of this item''s Armour to Allies in your Presence" (models.ally_armour_model)'
+  kind: pob_gap
+  model: ally_armour_model
+  match: '^Grants (\(\d+-\d+\)|\d+(?:\.\d+)?)% of this item''s Armour to Allies in your Presence$'
+  replace: []
+  confidence: theory
+  notes: >-
+    MECHR18 row 1301. PoB 1.0 parses nothing (POE2T31162). The minions (the build's Allies in Presence, MEDIUM) get
+    N% of the body armour's own Armour (PoB output "ArmourOnBody Armour", CalcDefence 839) as MinionModifier Armour
+    BASE. Minion defences only.
+  sources: ["builder/search/models.py (ALLY_ARMOUR_LINE, ally_armour_model)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 839",
+            "scratch/parse15/p31162.log", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-spirit-of-the-boar-possessed
+  title: 'Edyrn''s Tusks (1.0): "Possessed by Spirit Of The Boar" (always on) read as the player Possession''s three lines'
+  kind: pob_gap
+  match: '^Possessed by Spirit Of The Boar$'
+  replace: ['Gain 20% of Damage as Extra Physical Damage', '50% increased Magnitude of Bleeding you inflict', '8% reduced Damage taken']
+  confidence: datamined
+  notes: >-
+    UniqueSpiritOfTheBoar1 (overlay ModItemExclusive 2946, stat order 7479; MECHR18 row 1181; the 1.0 patch notes line 407
+    give it to Edyrn's Tusks, tool_uniques raw_1_0, whose other lines are items-17's PROVISIONAL text). PoB 1.0 parses
+    only the timed charm form (ModCache 8946: nothing even there) and no tip reads the bare line (checked: git grep
+    "Possessed" / "Spirit Of The" over builder / engine / ledger of all lane tips: only The Natural Order's beasts,
+    Rite of Passage's charm and wildwood10's random-Spirit line). The game's 1.0 KeywordPopups
+    SpiritOfTheBoarPossessedPlayer: "Gain 20% of Damage as Extra Physical Damage, 50% increased Magnitude of Bleeding you
+    inflict and have 8% reduced damage taken"; these three replace the line. poe2db's keyword page differs ("20% of
+    Damage as extra Fire, always inflict Bleeding on Hit, 20% reduced damage taken"; whether that is the monster
+    Possession or older text is UNVERIFIED); the game's 1.0 player row is used. Not modelled (an UNDERCOUNT, named): the periodically
+    summoned spirit Boars that explode for Physical Damage and Aggravate Bleeding (no rate or damage in the game text).
+  sources: ["data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2946", "data/game-27434897/tables/KeywordPopups.json (SpiritOfTheBoarPossessedPlayer)",
+            "ledger/mechanics/keywords_poe2db.json (Spirit Of The Boar)", "builder/data/tool_uniques.json (Edyrn's Tusks raw_1_0)"]
+  status: proposed

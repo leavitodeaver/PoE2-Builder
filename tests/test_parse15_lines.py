@@ -159,3 +159,28 @@ def test_full_break_shatter_share():
     chill = ["Enemies Chilled by your Hits can be Shattered as though Frozen"]
     both = models.shatter_kill_chance(line + chill, {models.ADD_FULL_BREAK_KEY: 0.5, "ChillChanceOnHit": 50})
     assert both == pytest.approx(0.75)
+
+
+def test_shapeshift_bonuses_scale_pobs_form_mods():
+    from builder.search import models
+
+    mods, notes = models.shapeshift_bonus_model(["25% increased bonuses gained from Shapeshifting forms"], 80)
+    got = {(m["name"], m.get("condition")): m["value"] for m in mods}
+    assert got[("ArmourAppliesToFireDamageTaken", "BearForm")] == pytest.approx(7.5)
+    assert got[("Armour", "BearForm")] == pytest.approx(200)
+    assert got[("MovementSpeed", "WolfForm")] == pytest.approx(7.5)
+    assert got[("StunThreshold", "WyvernForm")] == pytest.approx(12.5)
+    assert notes and notes[0]["entry"] == models.SHAPESHIFT_BONUS_ENTRY
+    less, _ = models.shapeshift_bonus_model(["10% reduced bonuses gained from Shapeshifting forms"], 0)
+    assert all(m["value"] < 0 for m in less) and not any(m["name"] == "Armour" for m in less)
+    assert models.shapeshift_bonus_model(["+5 to Strength"], 80) == ([], [])
+
+
+def test_armour_to_allies_from_the_body_armour():
+    from builder.search import models
+
+    mods, notes = models.ally_armour_model(["Grants 15% of this item's Armour to Allies in your Presence"], 3000)
+    assert len(mods) == 1 and mods[0]["name"] == "Armour" and mods[0]["value"] == pytest.approx(450)
+    assert mods[0].get("minion")
+    assert models.ally_armour_model(["Grants 15% of this item's Armour to Allies in your Presence"], 0)[0] == []
+    assert models.ALLY_ARMOUR_LINE.match("Grants 10% of this item's Armour to Allies in your Presence")

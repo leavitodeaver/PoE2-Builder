@@ -14631,6 +14631,14 @@ class Assumptions:
                 models.number(bosses.defence_vars(zi_boss)["enemyArmour"]),
                 models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
             mods, notes = mods + zi_mods, notes + zi_notes
+        if any(models.ALLY_ARMOUR_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE15: Champion Cuirass)
+            aa_body = models.number(build.call("stats", fields=[models.ALLY_ARMOUR_FIELD]).get(models.ALLY_ARMOUR_FIELD))
+            aa_mods, aa_notes = models.ally_armour_model([e["text"] for e in source_lines], aa_body, forbidden)
+            mods, notes = mods + aa_mods, notes + aa_notes
+        if any(models.SHAPESHIFT_BONUS.match(e["text"].strip()) for e in source_lines):  # (PARSE15: talisman forms)
+            ss_mods, ss_notes = models.shapeshift_bonus_model([e["text"] for e in source_lines],
+                                                              int(getattr(build.ctx, "level", 0) or 0), forbidden)
+            mods, notes = mods + ss_mods, notes + ss_notes
         if any(models.MONARCH_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE15: The Hallowed Monarch)
             from builder.search import packs as hm_packs
 

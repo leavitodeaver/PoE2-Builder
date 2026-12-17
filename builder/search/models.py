@@ -60975,6 +60975,78 @@ def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fig
         "play": (f"Self-stab with Ritual Sacrifice just before the boss (it costs 20% of Life, {cast:g} s): with it the "
                  f"expected {show(mean)}; without it 0")}]
 
+# (PARSE15; the manager 17 Dec 07:05 (4)) The Champion Cuirass implicit (the Brass Dome's too): "Grants (10-15)% of
+# this item's Armour to Allies in your Presence" (MECHR18 row 1301). PoB 1.0 parses it as nothing (POE2T31162: supported
+# false, nothing moved) and no tip reads it (checked: git grep "Armour to Allies" / "item's Armour" over builder / engine /
+# ledger on parse-3, mech-r1, items-17). The build's Allies in Presence are its minions (MEDIUM: a minion off-screen or
+# beyond Presence gets none). So the minions get +N% x the body armour's own Armour (PoB's output "ArmourOnBody Armour",
+# CalcDefence 839: its base, local modifiers and quality, as "this item's Armour"), as PoB MinionModifier Armour BASE.
+# Only the minions' defences move (no minion: no effect).
+ALLY_ARMOUR_LINE = re.compile(r"^Grants (\d+(?:\.\d+)?)% of this item's Armour to Allies in your Presence$", re.I)
+ALLY_ARMOUR_ENTRY = "parse15-model-armour-to-allies"
+ALLY_ARMOUR_FIELD = "ArmourOnBody Armour"
+
+
+def ally_armour_model(texts: list[str], body_armour: float, forbidden: set[str] = frozenset()
+                      ) -> tuple[list[dict], list[dict]]:
+    """(PARSE15, ALLY_ARMOUR_LINE's note) (mods, notes): the minions' Armour from the body armour's own."""
+    pct = sum(float(m.group(1)) for t in texts or [] if (m := ALLY_ARMOUR_LINE.match(str(t).strip())))
+    if pct <= 0 or ALLY_ARMOUR_ENTRY in forbidden:
+        return [], []
+    add = pct / 100 * max(body_armour, 0.0)
+    return ([raw_mod("Armour", "BASE", add, minion=True, tag=ALLY_ARMOUR_ENTRY)] if add > 0 else []), [
+        {"label": "Armour granted to Allies in your Presence*", "value": f"+{add:.0f} minion Armour",
+         "entry": ALLY_ARMOUR_ENTRY, "confidence": "MEDIUM",
+         "basis": (f"PoB reads none of it (0 before). {pct:g}% of the body armour's {body_armour:.0f} Armour to the "
+                   "minions (the Allies in Presence; MEDIUM)"),
+         "play": "Keep your minions in your Presence: with it they hold the Armour; without it 0"}]
+
+
+# (PARSE15; the manager 17 Dec 07:05 (4)) The Druid talisman suffixes DruidShapeshiftEffect1 / 2 (ModItem, weightKey
+# talisman only): "(10-19)% / (20-30)% increased bonuses gained from Shapeshifting forms" (stat 10416; ModScalability
+# also gives the "reduced" form, negated). MECHR18 row 1365. PoB 1.0 parses neither (POE2T31162: supported false, no
+# objective or defence read moved) and no tip reads it (checked: git grep "bonuses gained from Shapeshifting" and
+# "Shapeshifting forms" over builder / engine / ledger on parse-3, mech-r1, items-17). The forms' bonuses (KeywordPopups
+# Bear / Werewolf / Wyvern) are what PoB grants itself while the main skill is that form (vendor CalcPerform 398-417,
+# conditions BearForm / WolfForm / WyvernForm): Bear +10 Armour per character level and 30% of Armour against Fire /
+# Cold / Lightning hits; Werewolf 30% increased Movement Speed; Wyvern 50% increased Stun Threshold, Elemental Ailment
+# Threshold and faster start of Energy Shield Recharge. The line scales each by (1 + N/100): the N/100 extra goes to PoB
+# under the same form condition, so it applies exactly where PoB applies the base (MEDIUM). Bear's "an Endurance Charge
+# for every 15 Rage you spend" is left as it is: whether "increased bonuses" lowers the 15 is UNVERIFIED (not modelled,
+# no change; a possible UNDERCOUNT, named).
+SHAPESHIFT_BONUS = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) bonuses gained from Shapeshifting forms$", re.I)
+SHAPESHIFT_BONUS_ENTRY = "parse15-model-shapeshift-bonuses"
+SHAPESHIFT_FORM_MODS = (("BearForm", "ArmourAppliesToFireDamageTaken", "BASE", 30.0),
+                        ("BearForm", "ArmourAppliesToColdDamageTaken", "BASE", 30.0),
+                        ("BearForm", "ArmourAppliesToLightningDamageTaken", "BASE", 30.0),
+                        ("WolfForm", "MovementSpeed", "INC", 30.0),
+                        ("WyvernForm", "EnergyShieldRechargeFaster", "INC", 50.0),
+                        ("WyvernForm", "StunThreshold", "INC", 50.0),
+                        ("WyvernForm", "AilmentThreshold", "INC", 50.0))
+
+
+def shapeshift_bonus_model(texts: list[str], level: int, forbidden: set[str] = frozenset()
+                           ) -> tuple[list[dict], list[dict]]:
+    """(PARSE15, SHAPESHIFT_BONUS's note) (mods, notes): the N/100 extra of each form bonus PoB grants, under its form
+    condition; `level` the character level (Bear's Armour per level; 0: that part left out, said)."""
+    share = sum((1 if m.group(2).lower() == "increased" else -1) * float(m.group(1)) / 100
+                for t in texts or [] if (m := SHAPESHIFT_BONUS.match(str(t).strip())))
+    if abs(share) < 1e-9 or SHAPESHIFT_BONUS_ENTRY in forbidden:
+        return [], []
+    mods = [raw_mod(name, kind, base * share, condition=cond, tag=SHAPESHIFT_BONUS_ENTRY)
+            for cond, name, kind, base in SHAPESHIFT_FORM_MODS]
+    if level > 0:
+        mods.append(raw_mod("Armour", "BASE", 10.0 * level * share, condition="BearForm", tag=SHAPESHIFT_BONUS_ENTRY))
+    return mods, [{"label": "Shapeshifting form bonuses (talisman suffix)*", "value": f"{share:+.0%}",
+                   "entry": SHAPESHIFT_BONUS_ENTRY, "confidence": "MEDIUM",
+                   "basis": (f"PoB reads none of it (0 before). Each bonus PoB grants in the main skill's form x{1 + share:g}: "
+                             f"Bear {10 * (1 + share):g} Armour per level{'' if level > 0 else ' (no character level: left out)'}"
+                             f" and {30 * (1 + share):g}% of Armour vs Elemental hits; Werewolf {30 * (1 + share):g}% "
+                             f"Movement Speed; Wyvern {50 * (1 + share):g}% Stun / Ailment Threshold and ES Recharge start. "
+                             "Bear's Endurance Charge per 15 Rage spent unchanged (UNVERIFIED)"),
+                   "play": ""}]
+
+
 # (PARSE15; the manager 17 Dec 07:05 (2)) The Hallowed Monarch (tool_uniques, Lavish Crown, Grants Holyflame Link): "On
 # Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds" (UniqueLinkedMinionsGainRareMonster
 # ModsOnKill1, stat link_skills_grant_random_linked_minion_rare_monster_mods_on_kill_centiseconds; MECHR18 row 1794;
