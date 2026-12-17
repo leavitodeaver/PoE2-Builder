@@ -17,22 +17,37 @@ def rules10(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
 
 
+@pytest.fixture
+def data05(monkeypatch):
+    """(FIXUP9: STALE: these 1.0 corrections apply over PoB's 0.5 data only (models.pob_data_05, GAP3 e1c57ff43); over
+    the approved 1.0.0c overlay data/pob-data-1_0/game-27464856 the data holds the 1.0 numbers itself (Skills/act_str.lua
+    4379-4400: Earthshatter's spike_slam_max_spikes 5 at 1-4 ... 7 at 9), so the code stands down there: right. The
+    tests pin the 0.5-data path they test; each also checks the stand-down over the 1.0 data.)"""
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+
+
 # ---- R101-66: Shattering Roar deals no damage without a Frozen target (HIGH) ----
-def test_r101_66_roar_hits_only_through_a_freeze(rules10):
+def test_r101_66_roar_hits_only_through_a_freeze(rules10, data05, monkeypatch):
     roar = {"AverageDamage": 1000.0, "Cooldown": 8.0}
     assert models.shattering_roar_hit_model(roar, 0.0, 0.0, 0.0, "", 20)[0] == 0.0
     dps, _, notes = models.shattering_roar_hit_model(roar, 0.0, 0.0, 0.25, "", 20)
     assert dps == pytest.approx(1000 * 815 / 470 * 0.25 / 3.0)  # only the Frozen share of the presses
     basis = notes[0]["basis"]
     assert "R101-66" in basis and "UNVERIFIED reading of 'Consuming" not in basis
+    # (FIXUP9) over the 1.0 data PoB's Roar is 1.0's (minion.lua): no rescale, its own cooldown read
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    roar10 = {"AverageDamage": 1000.0, "Cooldown": 3.0}
+    assert models.shattering_roar_hit_model(roar10, 0.0, 0.0, 0.25, "", 20)[0] == pytest.approx(1000 * 0.25 / 3.0)
 
 
 # ---- R101-69 (RECHECK4: the 1.0 data's spike_slam_max_spikes): 5 at 1-4, 6 at 5-8, 7 at 9-12, 8 at 13-16, 9 at 17-20,
 # 10 at 21-28 ----
 @pytest.mark.parametrize("level, pillars", [(1, 5), (4, 5), (5, 6), (8, 6), (9, 7), (12, 7), (13, 8), (16, 8), (17, 9),
                                             (20, 9), (21, 10), (29, 11), (40, 12)])
-def test_r101_69_earthshatter_pillars_by_level(rules10, level, pillars):
+def test_r101_69_earthshatter_pillars_by_level(rules10, data05, monkeypatch, level, pillars):
     assert models.earthshatter_1_0(6, 6.0, level)[0] == pillars
+    monkeypatch.setattr(models, "POB_DATA_05", False)  # (FIXUP9: the 1.0 data's own limit: PoB's, as given)
+    assert models.earthshatter_1_0(pillars, 8.0, level) == (pillars, 8.0, "")
 
 
 def test_r101_69_earthshatter_0_5_keeps_six(rules05):
@@ -111,7 +126,7 @@ def test_872_makers_slam_aftershocks_0_5_unchanged(rules05):
 
 
 # ---- 1.0.0 line 925: Galvanic Rounds (PoB 0.5's Shockburst Rounds): 30-190%, Shock again, 400% more chance ----
-def test_925_galvanic_rounds_damage_by_level(rules10):
+def test_925_galvanic_rounds_damage_by_level(rules10, data05):
     def ratio(level, stat_set="Projectile"):
         skill = models.Skill("Shockburst Rounds", group=2, attack=True, gem_level=level, stat_set=stat_set)
         mods, notes = models.gem_damage_1_0(skill)
@@ -126,13 +141,15 @@ def test_925_galvanic_rounds_damage_by_level(rules10):
     assert models.gem_damage_1_0(models.Skill("Galvanic Shards", group=2, attack=True, gem_level=20)) == ([], [])
 
 
-def test_925_galvanic_rounds_shock(rules10):
+def test_925_galvanic_rounds_shock(rules10, data05, monkeypatch):
     skill = models.Skill("Shockburst Rounds", group=2, attack=True, gem_level=20)
     mods, notes = models.galvanic_rounds_1_0(skill)
     assert mods == [{**models.raw_mod("EnemyShockChance", "MORE", 400.0, "Shockburst Rounds", tag="Galvanic10"),
                      "group": 2}]
     assert "R101-57" in notes[0]["basis"] and "RE-CHECK at 1.0" in notes[0]["basis"]
     assert models.galvanic_rounds_1_0(models.Skill("Galvanic Shards", group=2, attack=True)) == ([], [])
+    monkeypatch.setattr(models, "POB_DATA_05", False)  # (FIXUP9: over the 1.0 data: PoB's own skill, nothing added)
+    assert models.galvanic_rounds_1_0(skill) == ([], []) and models.gem_damage_1_0(skill) == ([], [])
 
 
 def test_925_galvanic_rounds_0_5(rules05):
@@ -287,12 +304,21 @@ def test_a65_121_the_curses_uptime_counts_in_hexblasts_pick(rules10):
     curse = models.CurseUse("Vulnerability", 1.0, "x", False, 9.0, hexblast=True, delay=1.5)
     # put back by itself: early 0.353 / 1.5 = 0.235 PoB hits' worth a second against waiting 1.058 / 6.0 = 0.176
     # (RECHECK6: the 1.0 game files' shares of PoB's 0.5 hit, models.hexblast_shares_10)
-    assert models.hexblast_play(curse, 0.0)[2]
+    # (FIXUP9: STALE: the shares follow the data in force (hexblast_shares_10 reads data10.active(), RECHECK6
+    # 9a4981430); the numbers below are PoB 0.5 data's (base 7.8 -> 2.75), pinned with level stats {} = no 1.0 stat)
+    shares05 = models.hexblast_shares_10({})
+    assert models.hexblast_play(curse, 0.0, shares05)[2]
     # the curse raises other damage by hex_other PoB hits a second while on; waiting carries it 4.5 s of 6.0:
     # 0.176 + 0.75 x hex_other beats 0.235 above hex_other = 0.078
-    assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.07), 0.0)[2]
-    cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.09), 0.0)
+    assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.07), 0.0, shares05)[2]
+    cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.09), 0.0, shares05)
     assert not early and value == pytest.approx(3 * 2.75 / 7.8) and cycle == pytest.approx(6.0)
+    # (FIXUP9) over the 1.0 overlay (data/pob-data-1_0/game-27464856: PoB's hit is 1.0's cut base): shares (1, 3);
+    # early 1 / 1.5 = 0.667 against waited 3 / 6 = 0.5 + 0.75 x hex_other: the switch at hex_other = 0.222
+    shares10 = (1.0, 1 + models.HEXBLAST_WAITED_MORE_1_0 / 100)
+    assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.2), 0.0, shares10)[2]
+    cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.25), 0.0, shares10)
+    assert not early and value == pytest.approx(3.0) and cycle == pytest.approx(6.0)
 
 
 # ---- A65-152's nit (the manager 06:15): Gas Grenade's 1.0 / 0.5 ratio at the build's gem level ----
@@ -301,11 +327,13 @@ def test_a65_121_the_curses_uptime_counts_in_hexblasts_pick(rules10):
     # (RECHECK3B: the 1.0 export's ratio at every level: 13 reads 1.1283, not the ends' line; 40 x1.9304, not 20's)
     ("Poison Cloud", 12.5, (1.1143 + 1.1283) / 2), ("Poison Cloud", 1, 1.0667), ("Poison Cloud", None, 779 / 612),
     ("Poison Cloud", 13, 1.1283), ("Poison Cloud", 40, 1.9304)])
-def test_a65_152_gas_grenade_ratio_by_gem_level(rules10, set_label, level, ratio):
+def test_a65_152_gas_grenade_ratio_by_gem_level(rules10, data05, monkeypatch, set_label, level, ratio):
     from builder.search.models import Skill
     mods, notes = models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label, gem_level=level))
     assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
     assert "1.0.0 line 917" in notes[0]["basis"] and "1.0 export" in notes[0]["basis"]  # (RECHECK3C: read at every level)
+    monkeypatch.setattr(models, "POB_DATA_05", False)  # (FIXUP9: over the 1.0 data PoB's base damage is 1.0's already)
+    assert models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label, gem_level=level)) == ([], [])
 
 
 # ---- TRAIN171's Eye of Winter item (the manager 06:15): 1.0's 20 base shards under the build's ProjectileCount MORE ----
@@ -447,7 +475,9 @@ def test_ancestral_warrior_totem_takes_the_cut_on_its_own_attacks_and_its_spirit
 
 
 # ---- the manager 07:21: under 1.0 (line 868) every use of a totem's skill costs you: read once, uncut ----
-def test_1_0_a_spell_totems_spell_costs_each_use_and_placing_is_free(rules10):
+def test_1_0_a_spell_totems_spell_costs_each_use_and_placing_is_free(rules10, data05):
+    # (FIXUP9: STALE: the useRates stub's manaCost 121 is PoB 0.5 data's Spell Totem cost, so this pins the 0.5-data
+    # path; the 1.0-data path is test_1_0_spell_totem_free_placing_over_the_1_0_data below)
     from builder.search.assumptions import Assumptions
     from builder.search.models import Skill
     # POE2T14350's build under 1.0: Fireball 104 a use at Speed 0.4667 (one totem: no count line), 1 totem
@@ -477,6 +507,25 @@ def test_1_0_a_spell_totems_spell_costs_each_use_and_placing_is_free(rules10):
     # (MECHBB6, A66-99: rounded to 2 decimals, the factor PoB applies: ModList.lua 187)
     assert got[0]["name"] == "ManaCost" and got[0]["value"] == pytest.approx(100 * (recovery.pob_round(ratio) - 1),
                                                                              abs=0.01)
+
+
+def test_1_0_spell_totem_free_placing_over_the_1_0_data(rules10, monkeypatch):
+    # (FIXUP9) over the 1.0 overlay PoB's Spell Totem has no cost (manaCost 0); placing stays free (a 1.0 RULE, not a
+    # 0.5-data correction): Fireball's cost is paid only at its uses (line 868), the same cut as on the 0.5 data
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    stats = {"ManaCost": 104.0, "ManaPerSecondCost": 155.48, "TotemPlacementSpeed": 1.495, "TotemDuration": 0.0,
+             "ManaRegenRecovery": 17.0, "Speed": 0.4667}
+    spell = Skill("Fireball", group=1, spell=True, by_totem=True)
+    totem = Skill("Spell Totem", group=1, totem_limit=2)
+    me = _totem_cap_build(stats)
+    me.build.groups = lambda: [{"index": 1, "skills": [{"name": "Fireball"}, {"name": "Spell Totem"}]}]
+    base_call = me.build.call
+    me.build.call = lambda method, **kw: ({"rates": [{"totemPlacementTime": 0.0, "totemDuration": 8.019, "manaCost": 0}]}
+                                          if method == "useRates" else base_call(method, **kw))
+    mods, notes = Assumptions.mana_cap(me, spell, {}, [spell, totem])
+    assert mods[0]["value"] == pytest.approx(100 * (17 / (104 * 0.4667) - 1), abs=0.3), (mods, notes)
 
 
 def test_1_0_a_counted_totems_uses_are_read_before_the_mana_cut(rules10):

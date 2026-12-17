@@ -22958,8 +22958,11 @@ class Assumptions:
             if summoner_cost > 0 or summoner_skill is not None and summoner_skill.name != main.name:
                 # (the main isn't the summoner: its own cost stays PoB's, at the replacement rate where PoB charges it a
                 # placement; the placements' cost is added to the spend)
-                free_place = (rules10.on() and summoner_skill is not None  # (RECHECK3D: models.TOTEM_PLACE_COST_1_0)
-                              and models.totem_place_cost_1_0(summoner_skill.name)[0] == 0)
+                # (RECHECK3D: models.TOTEM_PLACE_COST_1_0) (FIXUP9, an OVERCOUNT of Mana spend over the 1.0 overlay:
+                # totem_place_cost_1_0 stands down off PoB's 0.5 data (x1), but a free placer is a 1.0 RULE, as
+                # models.totem_free_placer reads it; main_placed still requires PoB's own per-placement charge)
+                free_place = (rules10.on() and summoner_skill is not None
+                              and models.TOTEM_PLACE_COST_1_0.get(summoner_skill.name, (1.0, ""))[0] == 0)
                 if main_placed and free_place:
                     placed_share = 0.0
                     how += (f"; {main.name}'s own cost, which PoB 0.5 charges a placement, isn't charged: "
