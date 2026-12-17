@@ -24321,14 +24321,16 @@ def priming_model(main: Skill | None, stats: dict, texts: Iterable[str], delayed
     note = {"label": label, "value": round(value, 1),
             "basis": (f"{rate:g}% a second while armed, up to {cap:g}%. Under Delayed Reaction {share:.0%} of a use's hits "
                       f"go off at the end of their {lasts:.3g} s (armed all of it: line 592): +{ramp:.0f}% on those, "
-                      f"none on the {1 - share:.0%} set off at once: +{value:.1f}% increased Critical Damage Bonus on "
+                      f"none on the {1 - share:.0%} set off at once: +{value:.1f}% to Critical Damage Bonus (flat) on "
                       f"{main.name}'s hits on average. Not counted: Controlled Hazard's 3 s (read as arming, UNVERIFIED)"),
             "play": (f"Support {main.name} with Delayed Reaction and let the hazards run to their end: without it x1.00 "
                      f"from this line; with it +{value:.1f}% Critical Damage Bonus on its hits"),
             "confidence": "MEDIUM-LOW (the end hits' share is Delayed Reaction's model, MEDIUM-LOW)"}
     if value <= 0:
         return [], [note]
-    return [line("1% increased Critical Damage Bonus", value, skill=main.name)], [note]
+    # A67-413 (AUDIT103): the stat hazard_critical_damage_bonus_+_per_second_while_armed_up_to_100% is "_+_" with no
+    # "%" (FLAT) and the text says "gain 25%": a BASE CritMultiplier ("+N% to", ModParser 763), not "increased".
+    return [line("+1% to Critical Damage Bonus", value, skill=main.name)], [note]
 
 
 # The Companion limit (MECHB33; RESEARCH26 R26-11, plans1-four-tests-r26.md; the user, 15 Nov via the manager 21:50: "there's
