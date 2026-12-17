@@ -804,14 +804,15 @@ def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, fl
 
 
 def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float, boss_radius: float,
-                   pct: float = BLACKGUARD_PCT) -> tuple[float, float]:
+                   pct: float = BLACKGUARD_PCT, blade_radius: float = 1.0) -> tuple[float, float]:
     """(added DPS, blades on the boss a slam): a Blade per 2.5 m^2 of the slam's area up to 5, each erupting 1 m (66%);
-    those within 1 m + the boss's radius of the boss, spread evenly over the slam's area, hit it (LOW)."""
+    those within 1 m + the boss's radius of the boss, spread evenly over the slam's area, hit it (LOW). `blade_radius`
+    (MECHR13, RESEARCH120 B18): the factor on the eruption's 1 m (sqrt(1.25) when the Blades are Ancestrally Boosted)."""
     if own_pct <= 0 or slams <= 0 or hit <= 0:
         return 0.0, 0.0
     area = math.pi * max(slam_radius, 0.5) ** 2
     blades = min(BLACKGUARD_MAX, max(1.0, area / BLACKGUARD_AREA_EACH))
-    reach = math.pi * (BLACKGUARD_RADIUS + max(0.0, boss_radius)) ** 2
+    reach = math.pi * (BLACKGUARD_RADIUS * max(blade_radius, 0.0) + max(0.0, boss_radius)) ** 2
     on_boss = blades * min(1.0, reach / area)
     triggers = min(slams, 1 / BLACKGUARD_COOLDOWN)  # (0.5 s a Trigger, 5 stored: 2 a second sustained)
     return triggers * on_boss * hit * pct / own_pct, on_boss
@@ -872,11 +873,13 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         label = f"Blades of the Blackguard{ASTERISK}"
         if "slam" in tags:
             radius = models.number(stats.get("AreaOfEffectRadius")) / 10
-            dps, on_boss = blackguard_dps(uses, hit, own, radius, boss_radius,
-                                          granted_pct("Blades of the Blackguard", granted_level_of(build)))
             from builder.search import mechr1 as bb_mechr1, r10_models10 as bb_r10  # (MECHR7: Boosted Buried Blades)
 
-            bb_boost, bb_how = bb_mechr1.buried_boost(bb_r10.build_lines(build))
+            bb_lines = bb_r10.build_lines(build)
+            bb_boost, bb_how = bb_mechr1.buried_boost(bb_lines)
+            dps, on_boss = blackguard_dps(uses, hit, own, radius, boss_radius,
+                                          granted_pct("Blades of the Blackguard", granted_level_of(build)),
+                                          bb_mechr1.buried_boost_radius(bb_lines))  # (MECHR13, B18: 25% increased area)
             dps *= bb_boost
             added += dps
             notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",

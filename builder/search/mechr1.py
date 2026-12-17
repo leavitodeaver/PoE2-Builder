@@ -1956,14 +1956,31 @@ def coat_kill_gains(supported: dict[str, tuple[str, float]], others: set[str], t
 # the 25% increased area (moves only area-shaped damage), the Empowered lines on Boosted skills (KW 1094), "Ancestrally
 # Boosted Attacks deal N% increased Damage" on the Blades, and the eruptions of Blade Plunge's / Rain of Steel's Blades
 # (no reader scores them at all).
+# (MECHR13, RESEARCH120 B18, MEDIUM-HIGH, settles the LOW placeholder above) KW 172's "Other Ancestrally Boosted Skills
+# have 30% more damage and 25% increased area of effect" is the Blades' effect: 30% more on their own hits AND 25%
+# increased AREA (area x1.25, so radius x sqrt(1.25) = x1.118, not radius x1.25). Blades of the Blackguard
+# (WeaponmasterTriggeredBladePillarPlayer: skill types BuriedBlade + SpecialAncestralBoost) is boosted too (MEDIUM). Blade
+# Plunge's end explosions stay unboosted (its own stat set, MEDIUM). The area moves the Blackguard's Blades reaching the
+# boss (master_at_arms.blackguard_dps); Earthrend's one eruption is taken to land on the boss either way.
 BURIED_BOOST_LINE = re.compile(r"^Buried Blades are Ancestrally Boosted$", re.I)
-BURIED_BOOST_MORE = 30.0  # (KW 172's "30% more damage" for a Boosted non-Strike; LOW for the Blades' special type)
+BURIED_BOOST_MORE = 30.0  # (KW 172's "30% more damage" for a Boosted non-Strike; RESEARCH120 B18, MEDIUM-HIGH)
+BURIED_BOOST_AREA = 25.0  # (KW 172's "25% increased area of effect": the area, not the radius)
+
+
+def buried_boosted(lines) -> bool:
+    """Whether the build's lines make its Buried Blades Ancestrally Boosted (rules10 on)."""
+    return rules10.on() and any(BURIED_BOOST_LINE.match(str(t or "").strip()) for t in lines or ())
 
 
 def buried_boost(lines) -> tuple[float, str]:
     """(the factor on a Buried Blade's own hit, how): 1.3 with the line (rules10 on), else 1."""
-    if not rules10.on() or not any(BURIED_BOOST_LINE.match(str(t or "").strip()) for t in lines or ()):
+    if not buried_boosted(lines):
         return 1.0, ""
     return 1 + BURIED_BOOST_MORE / 100, ("Buried Blades are Ancestrally Boosted (Ancestral / Chieftain Sword): 30% more "
-                                         "damage on the Blades' own hits (1.0 KW 172's rule for a Boosted non-Strike; "
-                                         "LOW, RE-CHECK at 1.0)")
+                                         "damage on the Blades' own hits and 25% increased area (1.0 KW 172's rule for "
+                                         "a Boosted non-Strike; RESEARCH120 B18, MEDIUM-HIGH)")
+
+
+def buried_boost_radius(lines) -> float:
+    """The factor on a Buried Blade's eruption RADIUS: sqrt(1.25) with the line (25% increased area), else 1."""
+    return math.sqrt(1 + BURIED_BOOST_AREA / 100) if buried_boosted(lines) else 1.0
