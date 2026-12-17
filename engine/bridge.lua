@@ -12261,6 +12261,37 @@ local function minionConsumes(activeSkill)
 	}
 end
 
+-- (FIXUP6, GEMR14's ask: a data rule in place of gem-10's TRIGGERED_BY_NAME) whether the player never uses this skill
+-- itself, from the game's data: the Triggered type; UsedByDemonShade (Nightmare's demons' Shade Whip); or a
+-- '...triggered_by_...' stat on the set PoB scores (Charged Bolts' charged_bolts_projectile_triggered_by_empowered_
+-- skill_on_hit; Charged Shockwave / Wind Wave's triggered_by_charged_staff; Toxic / Poison Pustule, Manifest Rune,
+-- Soulbreaker, Staggering Palm's projectile, the lingering Mirage / Illusion spawns). The scored set only: Herald of
+-- Chayula carries the stat on its explosion set, not on the Herald (checked: every 27434897 overlay skill without
+-- Triggered whose stats hold 'triggered_by_' or whose types hold UsedByDemonShade: these 13; scratch/fixup6/scan_trig.py).
+-- Returns the reason (the type or the stat) or nil
+local function dataTriggered(activeSkill)
+	local types = activeSkill.skillTypes or { }
+	if types[SkillType.Triggered] then
+		return "Triggered"
+	end
+	if SkillType.UsedByDemonShade and types[SkillType.UsedByDemonShade] then
+		return "UsedByDemonShade"
+	end
+	local set = activeSkill.activeEffect and activeSkill.activeEffect.statSet
+	set = set and (set.statSet or set)
+	for _, stat in ipairs(set and set.stats or { }) do
+		if type(stat) == "string" and stat:find("triggered_by_", 1, true) then
+			return stat
+		end
+	end
+	for _, pair in ipairs(set and set.constantStats or { }) do
+		if type(pair[1]) == "string" and pair[1]:find("triggered_by_", 1, true) then
+			return pair[1]
+		end
+	end
+	return nil
+end
+
 function bridge.activeSkills(args)
 	local wantStats = { }
 	for _, name in ipairs(args and args.levelStats or { }) do
@@ -12346,7 +12377,8 @@ function bridge.activeSkills(args)
 			-- it consumes or targets corpses (the game's skill types; models.corpse_model)
 			corpses = (types[SkillType.TargetsDestructibleCorpses] or types[SkillType.TargetsDestructibleRareCorpses]
 				or types[SkillType.CanTargetUnusableCorpse]) and true or nil,
-			triggered = types[SkillType.Triggered] and true or false,
+			triggered = dataTriggered(activeSkill) and true or false,
+			triggeredBy = dataTriggered(activeSkill),  -- (FIXUP6) why: the type or the stat
 			-- (MECHB81, RESEARCH73 R73-5) granted by a support (Concussive Runes' Runic Shockwave, Armour Explosion ...):
 			-- six supports exclude such skills (Fiery Death, Mana Flare, Bone Shrapnel, Caltrops, Quillburst, Static
 			-- Shocks: ExcludedActiveSkillTypes SkillGrantedBySupport), so our models of them skip these as a source
