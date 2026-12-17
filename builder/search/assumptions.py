@@ -14678,16 +14678,51 @@ class Assumptions:
             if rb_rows:
                 from builder.search import objective as rb_obj
 
+                main_index = getattr(main, "group", None) if main is not None else None
                 if main is not None and main.name in models.BLOOD_GROUND_SKILLS:
                     rb_seen = build.call("stats", fields=["Speed", rb_obj.USE_SHARE])
+                    rb_mod = next((models.number(r.get("durationMod")) for r in build.call(
+                        "useRates", indices=[main_index])["rates"] if r.get("name") == main.name
+                        and r.get("durationMod") is not None), 1.0) if main_index is not None else 1.0  # (PARSE17)
                     rb_uses[main.name] = (models.number(rb_seen.get("Speed")) * rb_obj.use_share(rb_seen),
-                                          "the main skill's uses")
-                main_index = getattr(main, "group", None) if main is not None else None
-                for rb_row, rb_rate, rb_why in self._side_rows(main_index if main_index is not None else -1,
-                                                               lambda g: True):
+                                          "the main skill's uses" + (f", its duration x{rb_mod:.2f}" if rb_mod != 1 else ""),
+                                          models.BLOOD_GROUND_SKILLS[main.name] * (rb_mod or 1.0))
+                # (PARSE17; POE2T31182) Sevira's Devotion supports the main Attack: PoB grants its Blood Nova in the main
+                # group (activeSkills: TriggeredBloodNovaPlayer), which neither _side_rows nor useRates (one row a group)
+                # lists: one per supported use's Hit (the main skill's uses x HitChance), held to its 4 s cooldown
+                # (cooldown recovery not read: the lower reading); the base duration
+                rb_nova_rows = []
+                if main is not None and main_index is not None:
+                    rb_main = build.call("stats", fields=["Speed", "HitChance", rb_obj.USE_SHARE])
+                    rb_hits = (models.number(rb_main.get("Speed")) * rb_obj.use_share(rb_main)
+                               * min(models.number(rb_main.get("HitChance") or 100) / 100, 1.0))
+                    for rb_s in build.call("activeSkills")["skills"]:
+                        if (not rb_s.get("disabled") and rb_s.get("group") == main_index
+                                and str(rb_s.get("skillId") or "") in models.BLOOD_GROUND_IDS
+                                and rb_s.get("name") != main.name):
+                            rb_nova_rows.append(({"name": rb_s.get("name"), "skillId": rb_s.get("skillId")},
+                                            min(rb_hits, 1.0 / models.BLOOD_NOVA_COOLDOWN),
+                                            f"one per the main skill's {rb_hits:.2f} Hits/s, held to its "
+                                            f"{models.BLOOD_NOVA_COOLDOWN:g} s cooldown"))
+                for rb_row, rb_rate, rb_why in rb_nova_rows + self._side_rows(main_index if main_index is not None else -1,
+                                                                         lambda g: True):
                     rb_name = str(rb_row.get("name") or "")
-                    if rb_name in models.BLOOD_GROUND_SKILLS and rb_name not in rb_uses:
-                        rb_uses[rb_name] = (rb_rate, rb_why)
+                    rb_base = (models.BLOOD_GROUND_IDS.get(str(rb_row.get("skillId") or ""))  # (PARSE17: by id)
+                               or models.BLOOD_GROUND_SKILLS.get(rb_name))
+                    rb_key = rb_name if rb_name not in rb_uses else f"{rb_name} ({rb_row.get('skillId')})"
+                    if rb_base and rb_key not in rb_uses:
+                        rb_mod = models.number(rb_row.get("durationMod")) or 1.0
+                        rb_uses[rb_key] = (rb_rate, rb_why + (f", its duration x{rb_mod:.2f}" if rb_mod != 1 else ""),
+                                           rb_base * rb_mod)
+                if (any(models.BLOOD_NOVA_FLASK.match(e["text"].strip()) for e in source_lines)
+                        and not any(str(r.get("skillId") or "") == "TriggeredBloodNovaFromLifeFlaskPlayer"
+                                    for r in build.call("useRates")["rates"])):  # (PARSE17: the belt suffix's own text)
+                    from builder.search import passive_models as rb_pm
+                    rb_flask, rb_flask_how = rb_pm.flask_uses(build).get("Life", (0.0, "no Life Flask"))
+                    rb_nova = min(models.number(rb_flask), 1.0 / models.BLOOD_NOVA_COOLDOWN)
+                    rb_uses["Blood Nova (on Life Flask use)"] = (
+                        rb_nova, f"the Life Flask's {models.number(rb_flask):.3f} uses/s ({rb_flask_how}), held to its "
+                        f"{models.BLOOD_NOVA_COOLDOWN:g} s cooldown", models.BLOOD_NOVA_FLASK_SECONDS)
             rb_config = build.call("getConfig")["input"]
             rb_mods, rb_notes = models.rivers_explode_model(
                 [e["text"] for e in source_lines], models.number(rb_config.get("enemyArmour")),
@@ -14713,6 +14748,25 @@ class Assumptions:
             aa_body = models.number(build.call("stats", fields=[models.ALLY_ARMOUR_FIELD]).get(models.ALLY_ARMOUR_FIELD))
             aa_mods, aa_notes = models.ally_armour_model([e["text"] for e in source_lines], aa_body, forbidden)
             mods, notes = mods + aa_mods, notes + aa_notes
+        if any(models.IGNITE_SPREAD.match(e["text"].strip()) for e in source_lines):  # (PARSE17: Ignite spread, mapping)
+            is_kills = packs_mod.kill_stats(build) if packs_mod.is_mapping_build(build) else {}
+            is_seen = build.call("stats", fields=["IgniteDPS", "IgniteChanceOnHit", "IgniteChanceOnCrit", "CritChance"])
+            is_crit = min(max(models.number(is_seen.get("CritChance")), 0.0), 100.0) / 100
+            is_chance = (models.number(is_seen.get("IgniteChanceOnHit")) * (1 - is_crit)
+                         + models.number(is_seen.get("IgniteChanceOnCrit")) * is_crit) / 100
+            is_mods, is_notes = models.ignite_spread_model(
+                [e["text"] for e in source_lines], models.number(is_seen.get("IgniteDPS")), is_chance,
+                is_kills.get("_map_size"), is_kills.get("_map_targets"), is_kills.get("_map_fight"),
+                bool(main is not None and getattr(main, "attack", False)), forbidden)
+            mods, notes = mods + is_mods, notes + is_notes
+        if any(models.BOAR_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE17: Spirit of the Boar's boars)
+            sb_config = build.call("getConfig")["input"]
+            sb_armour = (sb_config.get("enemyArmour") if packs_mod.is_mapping_build(build)
+                         else bosses.defence_vars(bosses.of(stats).name)["enemyArmour"])
+            sb_mods, sb_notes = models.spirit_boar_model(
+                [e["text"] for e in source_lines], int(getattr(build.ctx, "level", 0) or 0), models.number(sb_armour),
+                models.number(sb_config.get("enemyPhysicalReduction")), forbidden)
+            mods, notes = mods + sb_mods, notes + sb_notes
         if any(models.SHAPESHIFT_BONUS.match(e["text"].strip()) for e in source_lines):  # (PARSE15: talisman forms)
             ss_mods, ss_notes = models.shapeshift_bonus_model([e["text"] for e in source_lines],
                                                               int(getattr(build.ctx, "level", 0) or 0), forbidden)
@@ -21730,13 +21784,30 @@ class Assumptions:
             out = {**out, "_glory_instances": instances}
         if any(models.GLORY_WHEN_HIT.match(str(e.get("text") or "").strip())  # (PARSE15: Gladiator Armour)
                for e in self.build.call("sourceLines").get("lines") or []):
-            hit_rate = self.boss_hit_rate()[0]
-            out = {**out, "_hits_taken_rate": hit_rate, "_hits_taken_how": (
-                f"{hit_rate:.2f} hits/s: the enemy's damaging uses (bosses.benefit_skill_time, one hit each, before "
-                "avoidance, LOW)")}
+            hit_rate, land = self.boss_hit_rate()[0], self.landed_hit_share(out)
+            out = {**out, "_hits_taken_rate": hit_rate * land, "_hits_taken_how": (
+                f"{hit_rate * land:.2f} landed hits/s: the enemy's damaging uses ({hit_rate:.2f}/s, "
+                f"bosses.benefit_skill_time, one hit each, LOW) x the {land:.0%} that land (not evaded, blocked or "
+                "avoided: boss_hits.land_share; PARSE17, A67-418)")}
         from builder.search import bank as glory_bank  # (BANK1: models.glory_start's note: the on-field fight)
 
         return {**out, "_fight_on": glory_bank.fight_on(self.build, out)}
+
+    def landed_hit_share(self, stats: dict) -> float:
+        """(PARSE17, A67-418) The share of the enemy's hits that land on you (boss_hits.land_share: not evaded, blocked or
+        avoided whole), from PoB's own defence fields over `stats`; on a mapping build the packs' view (packs.when_hit_view,
+        boss_hit_rate's). 1.0 when nothing is read (a stand-in build)."""
+        from builder.search import boss_hits
+        fields = ["EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "AvoidAllDamageFromHitsChance",
+                  "AvoidProjectilesChance", "enemySkillTime"]
+        try:
+            read = {**stats, **dict(self.build.call("stats", fields=fields))}
+        except Exception:  # (a stand-in build in a unit test)
+            return 1.0
+        request = getattr(getattr(self.build, "ctx", None), "request", None)
+        if getattr(request, "boss", None):
+            read["_boss"] = request.boss
+        return max(0.0, min(1.0, boss_hits.land_share(packs_mod.when_hit_view(self.build, read))))
 
     def glory_instances(self) -> dict[str, float]:
         """(MECHC83, models.GLORY_INSTANCE's note) {Glory skill in GLORY_OWN_DURATION: its instance in seconds, the useRates

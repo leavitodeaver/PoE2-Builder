@@ -629,6 +629,7 @@
 - id: parse15-spirit-of-the-boar-possessed
   title: 'Edyrn''s Tusks (1.0): "Possessed by Spirit Of The Boar" (always on) read as the player Possession''s three lines'
   kind: pob_gap
+  model: spirit_boar_model
   match: '^Possessed by Spirit Of The Boar$'
   replace: ['Gain 20% of Damage as Extra Physical Damage', '50% increased Magnitude of Bleeding you inflict', '8% reduced Damage taken']
   confidence: datamined
@@ -641,10 +642,15 @@
     SpiritOfTheBoarPossessedPlayer: "Gain 20% of Damage as Extra Physical Damage, 50% increased Magnitude of Bleeding you
     inflict and have 8% reduced damage taken"; these three replace the line. poe2db's keyword page differs ("20% of
     Damage as extra Fire, always inflict Bleeding on Hit, 20% reduced damage taken"; whether that is the monster
-    Possession or older text is UNVERIFIED); the game's 1.0 player row is used. Not modelled (an UNDERCOUNT, named): the periodically
-    summoned spirit Boars that explode for Physical Damage and Aggravate Bleeding (no rate or damage in the game text).
+    Possession or older text is UNVERIFIED); the game's 1.0 player row is used. PARSE17 (RESEARCH122 Y10): the periodically
+    summoned spirit Boars that explode for Physical Damage are now models.spirit_boar_model (BOAR_LINE's note): one boar
+    per 11 s (GTSpiritBoarExplodePlayer's cooldown), GSSpiritBoarExplodePlayer's 37-56 Physical at actor level 1 grown by
+    the character's level, less the boss's Armour, as added DPS. Not read: their Aggravated Bleeding, crits, minion
+    modifiers (UNVERIFIED).
   sources: ["data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2946", "data/game-27434897/tables/KeywordPopups.json (SpiritOfTheBoarPossessedPlayer)",
-            "ledger/mechanics/keywords_poe2db.json (Spirit Of The Boar)", "builder/data/tool_uniques.json (Edyrn's Tusks raw_1_0)"]
+            "ledger/mechanics/keywords_poe2db.json (Spirit Of The Boar)", "builder/data/tool_uniques.json (Edyrn's Tusks raw_1_0)",
+            "data/game-27434897/tables (GrantedEffects GSSpiritBoarExplodePlayer / GTSpiritBoarExplodePlayer; scratch/parse17/boar.py)",
+            "scratch/research122/answers3.txt (Y10)", "tests/test_parse17_lines.py"]
   status: proposed
 - id: parse15-model-glory-when-hit
   title: 'Gladiator Armour implicit: "Generate N Glory when Hit by an Enemy" (models.GLORY_WHEN_HIT in glory_lines / glory_plan)'
@@ -658,10 +664,14 @@
     it (checked: git grep "Glory when Hit" over builder / engine / ledger on every lane tip; PoB has no Glory rule). Each
     Glory skill gains N a hit taken (KeywordPopups Glory: different Skills can generate Glory from the same action;
     MEDIUM-LOW) at the enemy's hits a second (Assumptions.boss_hit_rate: bosses.benefit_skill_time, one hit per damaging
-    use before avoidance, LOW), held to 2 a second (the 0.5 s per-monster limit); steady income only (no hits off the
-    field). Not scaled by "increased Glory generation" (the flat gains' lower reading).
-  sources: ["builder/search/models.py (GLORY_WHEN_HIT)", "builder/search/assumptions.py (glory_stats)",
-            "data/game-27434897/tables/KeywordPopups.json (Glory)", "scratch/parse15/p31165.log", "tests/test_parse15_lines.py"]
+    use, LOW); steady income only (no hits off the field). Not scaled by "increased Glory generation" (the flat gains'
+    lower reading). PARSE17 (RESEARCH123 T3, A67-418; two OVERCOUNTS closed): only hits that LAND count
+    (Assumptions.landed_hit_share: boss_hits.land_share, not evaded / blocked / avoided); and the KeywordPopups Glory
+    limit "each Skill can only generate Glory once every 0.5 seconds per monster" is ONE limit per skill shared with its
+    own Glorious events on the boss (merged_gains over both, split by hit_gain_share), not a separate 2 a second on top.
+  sources: ["builder/search/models.py (GLORY_WHEN_HIT, hit_gain_share)", "builder/search/assumptions.py (glory_stats, landed_hit_share)",
+            "data/game-27434897/tables/KeywordPopups.json (Glory)", "scratch/parse15/p31165.log", "tests/test_parse15_lines.py",
+            "scratch/research123/answers.txt (T3)", "tests/test_parse17_lines.py"]
   status: proposed
 - id: parse16-model-packleader
   title: 'Alpha''s Howl (1.0): "Packleader" (models.packleader_model, Assumptions.companions)'

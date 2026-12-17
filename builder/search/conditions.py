@@ -3833,7 +3833,8 @@ def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
     """(R10 MECHCB1) 1.0's skill charge gains this module has no line for (r10_mechc2: Boneshatter, the Ancestral
     Spirit Turtle)."""
     from builder.search import r10_mechc2
-    return r10_mechc2.boneshatter_charge_gains(kind, stats) + r10_mechc2.turtle_charge_gains(kind, stats)
+    return (r10_mechc2.boneshatter_charge_gains(kind, stats) + r10_mechc2.turtle_charge_gains(kind, stats)
+            + models.bear_form_endurance_gains(kind, stats))  # (PARSE17: Bear form's Endurance per 15 Rage spent)
 
 
 # (PBEXPORT6) the charge flow text names its sources after this (models.explosive_spear_frenzy_throws reads the
@@ -18576,6 +18577,8 @@ class Conditions:
                 from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 998, Rampage 4 Rage/s)
                 rage_spend[n] = (RAGE_PER_USE[n] * each if n in RAGE_PER_USE
                                  else r10_mechc2.rage_per_second(n, RAGE_PER_SECOND) * min(1.0, each))
+        rage_spend_bear = {n for n in rage_spend if "Bear" in set(gem_types.get(n) or ()) or (  # (PARSE17: models.
+            n in main_gems and n.startswith("Rageforged") and "Bear" in set(main_types or ()))}  # bear_form_endurance_gains)
         if any(n in RAGEFORGED_SIDE for n in rage_spend):  # (MECHC61: RAGEFORGED_SIDE's note)
             rage_spend.update(self._rageforged_copies(rage_spend, main_gems))
         relentless_uses, relentless_on = 0.0, []  # (MECHC65: RELENTLESS_RAGE's note)
@@ -18805,7 +18808,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
@@ -19970,8 +19973,10 @@ class Conditions:
             elif held is None:
                 pass
             elif f"use{kind}Charges" not in found:
-                if CHARGE_REDIRECTED in held[1] or RAGE_MAX_CHARGE_HOW in held[1]:
-                    # (its sources name another kind: Resonance; MECHC47: a random Charge, Hateforge's, names none)
+                if (CHARGE_REDIRECTED in held[1] or RAGE_MAX_CHARGE_HOW in held[1]
+                        or models.BEAR_ENDURANCE_MARK in held[1]):
+                    # (its sources name another kind: Resonance; MECHC47: a random Charge, Hateforge's, names none;
+                    # PARSE17: Bear form's own Endurance per 15 Rage spent has no item line, POE2T31180)
                     found[f"use{kind}Charges"] = (True, held[1])
                 else:
                     found.pop(f"override{kind}Charges")  # (no source the resolver accepts for the box itself)

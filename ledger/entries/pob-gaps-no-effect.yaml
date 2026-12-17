@@ -136,9 +136,10 @@
 # matter in game: clear speed (our own estimate, PLAN.md §5.5) doesn't count spreading either.
 
 - id: no-effect-spread-to-other-enemies
-  title: Ignites and curses that spread to other enemies (a single boss has no other enemy)
+  title: Ignites that spread to other enemies (a single boss has no other enemy; mapping packs read by models.ignite_spread_model)
   kind: pob_gap
-  match: '^(Ignites you inflict spread to other (?:Enemies|Targets) that stay within .*|Curses you inflict spread to (?:enemies|targets) within [\d.]+ metres when Cursed (?:enemy|target) dies)$'
+  model: ignite_spread_model
+  match: '^Ignites (?:you inflict|inflicted with this Weapon) spread to other (?:Enemies|Targets) that stay within .*$'
   replace: []
   confidence: datamined
   notes: >-
@@ -149,8 +150,25 @@
     is one the build's own hits already put on the boss (whether a spread one could ever be the stronger is UNVERIFIED,
     small); a curse spreading from a dying cursed add does nothing a direct curse doesn't. So little or no boss damage
     is lost (COV11, A24-2).
-  sources: ["https://poe2db.tw/us/Cracklecreep", "https://poe2db.tw/us/The_Searing_Touch", "https://poe2db.tw/us/Veilpiercer"]
+    PARSE17 (17 Dec 2026): split from the curse line (no-effect-curse-spread-on-death, below), which no model reads; the
+    Ignite lines (and the bow's "Ignites inflicted with this Weapon Spread ...") are read on MAPPING requests by
+    models.ignite_spread_model (IGNITE_SPREAD's note: the pack members the main skill doesn't reach take the spread Ignite);
+    a boss fight stays 0.
+  sources: ["https://poe2db.tw/us/Cracklecreep", "https://poe2db.tw/us/The_Searing_Touch", "https://poe2db.tw/us/Veilpiercer",
+            "builder/search/models.py (IGNITE_SPREAD)", "tests/test_parse17_lines.py"]
   test_in_game: "Not needed for boss damage; in a map, ignite one enemy in a pack and watch the ignite appear on those standing next to it."
+  status: proposed
+- id: no-effect-curse-spread-on-death
+  title: Curses that spread when a Cursed enemy dies (a single boss has no other enemy)
+  kind: pob_gap
+  match: '^Curses you inflict spread to (?:enemies|targets) within [\d.]+ metres when Cursed (?:enemy|target) dies$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    Split from no-effect-spread-to-other-enemies by PARSE17 (17 Dec 2026), unchanged reading: a lone boss has no other
+    enemy, and a curse spreading from a dying cursed add does nothing a direct curse doesn't (checked: RESEARCH10 #18ab,
+    scratch/manager/research/no-effect-shatter-and-spread.md, HIGH).
+  sources: ["https://poe2db.tw/us/Veilpiercer"]
   status: proposed
 
 - id: no-effect-shatter-chilled
