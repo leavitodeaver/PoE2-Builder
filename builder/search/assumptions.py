@@ -6515,7 +6515,7 @@ def soulbreaker(build: Build, main: models.Skill | None, stats: dict,
     main_group = (build.main_group() or {}).get("index")
     if getattr(build.objective, "full", False) and full > 0:
         names = {s["name"] for g in supported for s in g.get("skills") or []}
-        share = sum(models.number(e.get("dps")) * (e.get("count") or 1) for e in got.get("SkillDPS") or []
+        share = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in got.get("SkillDPS") or []
                     if e.get("name") in names) / full
         dps = full
     else:
@@ -26496,7 +26496,7 @@ class Assumptions:
         for name in cuts:
             removed = tally[name]
             if name in sides and main_entry and name == main_entry:
-                same = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries if e.get("name") == name)
+                same = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries if e.get("name") == name)
                 removed = min(removed, max(same - number(got.get("TotalDPS")), 0.0))
             self.build.objective.entry_scales[name] = (models.entry_cut_scale(entries, name, removed)
                                                        * number(bases.get(name, 1.0)))
@@ -27388,7 +27388,7 @@ class Assumptions:
         leech = (number((wave.get("levelStats") or {}).get(r10_gemr1.ARCANE_LEECH_STAT))
                  + number((parry.get("levelStats") or {}).get(r10_gemr1.ARCANE_LEECH_STAT))) / 100
         entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-        entry = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries
+        entry = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                     if e.get("name") == r10_gemr1.ARCANE_WAVE)
         parries, how = 0.0, ""
         if r10_gemr1.arcane_parry_source(found, stats):  # (GEMR18, A67-391: the dual-sword Parry too)
@@ -27412,7 +27412,7 @@ class Assumptions:
         if group is None:
             return [], []
         entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-        entry = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries
+        entry = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                     if e.get("name") == r10_gemr1.SPIRITFIRE)
         if entry <= 0:
             return [], []
@@ -27442,7 +27442,7 @@ class Assumptions:
             return []
         build = self.build
         entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-        blast = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries
+        blast = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                     if e.get("name") == r10_gemr1.ELECTROCUTION_TRAP)
         if blast <= 0:
             return []
