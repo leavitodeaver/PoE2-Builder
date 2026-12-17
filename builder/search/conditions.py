@@ -7076,12 +7076,12 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         return models.curse_share(stats.get("_curse_uses") or [])
     if wording10.contains(when, "near enemies you mark"):  # (MECH87: MARK_BLIND, the boss's Marked share)
         return stats.get("_marked") or (0.0, "the boss's Marked share wasn't read (0, labelled)")
-    if "shield is raised" in when and var == "conditionEnemyBlinded":  # (Bastion of Light: models.raised_plan, MECHC21)
+    if ("shield is raised" in when or "while blocking" in when.lower()) and var == "conditionEnemyBlinded":  # (Bastion of Light: models.raised_plan, MECHC21)
         plan = stats.get("_raised_plan")
         if plan is None:
             return 0.0, "the build's shield taps weren't read (0, labelled)"
         return plan.blind, plan.how
-    if "shield is raised" in when and var == "conditionEnemyDebilitated":
+    if ("shield is raised" in when or "while blocking" in when.lower()) and var == "conditionEnemyDebilitated":
         # (MECH92; the catalog's kw-debilitate row, an UNDERCOUNT of defence: 0 before) Frightening Shield's "Apply
         # Debilitate to Enemies 30 Metres in front of you while your Shield is raised" (debilitate_enemies_within_X_
         # metres_while_active_blocking; PoB leaves it unparsed). Debilitate (KeywordPopups: 10% reduced damage dealt,
@@ -14886,7 +14886,7 @@ INFUSION_CONSUME_GAIN = re.compile(r"when you consume an? (?:elemental )?infusio
 # Living Lightning's dispersal stays out (R34-4, MEDIUM-LOW: two forum reports, a row). Cast on Minion Death keeps
 # Killed Persistent minions only (R34-4: "only gains energy when persistent minions are killed", 0.2.0). Not counted:
 # Dark Pact (an undercount, said in minion_deaths' note).
-MINION_DIES = re.compile(r"\bminions? (?:dies|died|has died)\b|on minion death|minions have died", re.I)
+MINION_DIES = re.compile(r"\bminions? (?:dies|died|has died|has been killed)\b|on minion death|minions have died", re.I)
 
 
 def _minion_death_split(stats: dict, rate: float, chance: float = 1.0) -> tuple[list, float]:

@@ -37834,7 +37834,7 @@ def varashta_blessing_model(main_gems: set[str], main: Skill | None, skills: lis
 # bash's damage aren't counted (LOW). Bastion's other line (Raise Shield inflicts Parried) is the ledger's
 # (bastion-of-light-parried), which assumes the same one raise per 4 s.
 RAISE_SHIELD = "Raise Shield"
-RAISED_BLIND = re.compile(r"\bblind\b.*\bwhile (?:your )?shield is raised", re.I)
+RAISED_BLIND = re.compile(r"\bblind\b.*\bwhile (?:(?:your )?shield is raised|blocking$)", re.I)
 RAISED_REACH = re.compile(r"(\d+(?:\.\d+)?) metres in front of you", re.I)
 # A tap: the shield bash's 550 ms (PoB ShieldBlockPlayer attackTime; the game files give its channel CastTime 1000 ms),
 # taken as one raise and release; a pulse every 0.25 s needs at least 0.25 s held. How long a tap really takes: LOW
@@ -61278,7 +61278,7 @@ SELF_CURSE_REMOVAL_ENTRY = "model-ramp17-self-curse-removal"
 # the curses on you a use (shared over ALL of them: Soul Mantle's expected count + the reflected curses); "Remove Curses"
 # / "Remove all Curses" take every curse on you a use (each curse's own rate, unshared). The two readers each get the
 # other's count (soul_mantle_count; the reflected names).
-CURSE_REMOVE_FLASK = re.compile(r"^Remove (a Curse|\d+ Curses|Curses|all Curses) when you use a Mana Flask$", re.I)
+CURSE_REMOVE_FLASK = re.compile(r"^Remove (a Curse|\d+ Curses|Curses|all Curses) (?:on you )?when you use a Mana Flask$", re.I)
 CURSE_REMOVE_CHANNEL = re.compile(
     r"^Remove (a Curse|\d+ Curses|Curses|all Curses) after Channelling for (\d+(?:\.\d+)?) seconds?$", re.I)
 SOUL_MANTLE_KINDS = 5  # (recovery.SOUL_CURSES: five curses, equally likely)
@@ -63631,7 +63631,7 @@ def offering_recoup_income(texts: Iterable[str], spikes: dict | None) -> tuple[l
 # 0 (no source: 0). Applied on PoB as PhysicalDamageTakenAsLightning BASE N x that share (SEARCH10's ruling: a part-time
 # condition counts at its share), MEDIUM-LOW (a hit while raised is mostly Blocked: the shift then acts on unblocked or
 # unblockable hits only, read through PoB's own Block). Rows: raised all fight (N); never (0).
-SHIELD_LIGHTNING = re.compile(r"^(\d+(?:\.\d+)?)% of Physical Damage taken as Lightning while your Shield is raised$")
+SHIELD_LIGHTNING = re.compile(r"^(\d+(?:\.\d+)?)% of Physical Damage taken as Lightning(?: damage)? while (?:your Shield is raised|Blocking)$", re.I)
 SHIELD_LIGHTNING_ENTRY = "model-cov77-shield-raised-lightning"
 
 

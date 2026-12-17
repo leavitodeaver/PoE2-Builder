@@ -2788,7 +2788,7 @@ HEAVY_STUN_SCALE_PLAYER = 0.65
 PLAYER_HEAVY_STUN_SECONDS = 3.0
 HEAVY_DECAY_DELAY, HEAVY_DECAY_PER_SECOND = 2.0, 0.5
 PARRY_STUN_THRESHOLD = 0.6
-RAISED_DOUBLE = re.compile(r"^double stun threshold while shield is raised$", re.I)
+RAISED_DOUBLE = re.compile(r"^(?:double stun threshold|stun threshold is doubled) while (?:shield is raised|blocking)$", re.I)
 PARRY_THRESHOLD_INC = re.compile(rf"^{NUM}% increased stun threshold while parrying$", re.I)
 UNBREAKABLE_HEAVY = "support_stability_heavy_stun_threshold_+%_final_while_performing_action"
 STEADFAST_CHANNEL = "support_steadfast_stun_threshold_+%_final_while_channelling"
@@ -3465,7 +3465,7 @@ def overencumbrance_slow(texts: list[str], reliant: bool) -> tuple[float, str]:
 # RAISED_TAP_SECONDS; else 0: the line does nothing), b = your ordinary Block chance (PoB's EffectiveBlockChance; a
 # raised shield Blocks every Blockable hit). Into PoB as its BlockEffect BASE (the same stat PoB gives "You take N% of
 # damage from Blocked Hits", ModCache 9947) at line x that share (an average: PoB's BlockEffect is one number).
-RAISED_BLOCK_TAKEN = re.compile(r"^You take (\d+(?:\.\d+)?)% of damage from Blocked Hits with a raised Shield$", re.I)
+RAISED_BLOCK_TAKEN = re.compile(r"^You take (\d+(?:\.\d+)?)% of damage from Blocked Hits (?:with a raised Shield|while Blocking)$", re.I)
 
 
 def raised_block_taken(texts: list[str], raised: float, block: float) -> tuple[float, str]:

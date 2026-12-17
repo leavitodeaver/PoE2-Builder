@@ -1535,7 +1535,7 @@ def life_reach(stats: dict, kind: str = "Physical") -> tuple[float, float, str]:
 # preset's hit is modelled as Bleeding you (checked: builder/search readers of Bleeding on you: self_bleed and
 # bleeding_on_you, both fed by the self-Bleed lines), so on a build without a self-Bleed line it moves nothing.
 # Not read: the "while Bleeding" lines' share (bleeding_on_you), a small overcount of their uptime with both lines.
-REMOVE_BLEED_ON_FLASK = re.compile(r"^Remove Bleeding when you use a Life Flask$", re.I)
+REMOVE_BLEED_ON_FLASK = re.compile(r"^Remove Bleeding (?:on you )?when you use a Life Flask$", re.I)
 
 
 def bleed_length(uses: float, seconds: float = BLEED_SECONDS) -> float:
