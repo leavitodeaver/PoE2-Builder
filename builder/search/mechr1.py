@@ -2068,34 +2068,98 @@ def blade_zap_limit(gem_names: list[str]) -> int:
     return ZAP_LIMIT_HIGH if any(n in ZAP_HIGH_LIMIT_PARENTS for n in gem_names or []) else ZAP_LIMIT
 
 
+# (MECHR23 turn 2, the manager 08:31 row 2: PoB rates a Buried Blade set at the set's OWN Speed (castTime 1 x the
+# weapon's attacks: POE2T31866 0.864 a second), not at the Blades its maker makes: Earthrend 0.73 uses a second there, an
+# OVERCOUNT of ~19%; Blade Plunge 3 a plunge, an UNDERCOUNT.) The Blades a second from the maker in the same group, its
+# own set's PoB Speed (the group's first skill; the main is the Buried Blade): Earthrend one a use ("a blade to erupt at
+# its terminus"; the Ready Stance series along the fissure: count not in the data, a row, UNDERCOUNT), each living its
+# Duration; Blade Plunge 3 a plunge (base_number_of_fissures 3; plunge.FISSURES) up to the Limit within the channel
+# plunge.best_channel picks, each Blade exploding at the channel's release ("All Buried Blades explode after you finish
+# Channelling"), so living half the channel on average (as buried.blade_supply reads it). Other makers (Rain of Steel's
+# Glory-gated swords, Blade Eruption's hits, Blades of the Blackguard's slam area): PoB's own rate stays (LOW, named).
+BLADE_PARENTS = {"Earthrend": "Earthrend", "Blade Plunge": "Blade Plunge"}  # (maker: its set's label)
+BLADE_RATE_ENTRY = "model-mechr23-blade-rate"
+
+
+def blade_parent_rate(parent: str | None, rows: list[dict] | None, limit: float = ZAP_LIMIT,
+                      blade: float = ZAP_BLADE) -> tuple[float, float, str] | None:
+    """(Blades a second, a Blade's average life in s, how) from the group's maker (see above), or None to keep PoB's."""
+    label = BLADE_PARENTS.get(parent or "")
+    if not label:
+        return None
+    row = next((r for r in rows or [] if r.get("label") == label), None) or ((rows or [None])[0] or {})
+    speed = max(number(row.get("Speed")), 0.0)
+    if speed <= 0:
+        return None
+    if parent == "Earthrend":
+        return speed, blade, f"Earthrend's {speed:.3f} uses a second (PoB's '{label}' set), one Blade a use"
+    from builder.preview import plunge as plunge_preview
+
+    n, _ = plunge_preview.best_channel(speed, int(limit))
+    if n <= 0:
+        return None
+    channel = n / speed
+    made = min(limit, plunge_preview.FISSURES * n)
+    life = min(blade, channel / 2)
+    return made / channel, life, (f"Blade Plunge: {plunge_preview.FISSURES} Blades a plunge up to {limit:g}, {n} "
+                                  f"plunge(s) a {channel:.2f} s channel at {speed:.3f} a second, every Blade exploding at "
+                                  f"the release: {made / channel:.3f} a second, each living {life:.2f} s on average")
+
+
+def blade_rate_model(main_name: str | None, scored: str | None, row: dict | None,
+                     blades: tuple[float, float, str] | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): a Buried Blade set (not the charged one: blade_zap_model takes the rate in there) at the maker's
+    Blades a second instead of PoB's own Speed (see above)."""
+    if main_name not in ZAP_SETS or blades is None or scored == ZAP_SETS[main_name]:
+        return [], []
+    speed = max(number((row or {}).get("Speed")), 0.0)
+    if speed <= 0:
+        return [], []
+    k = blades[0] / speed
+    mods = [raw_mod("DPS", "MORE", 100 * (k - 1), main_name, tag=BLADE_RATE_ENTRY)] if abs(k - 1) > 1e-9 else []
+    return mods, [{"label": f"{main_name}: Blades a second from their maker*", "value": f"x{k:.3f}",
+                   "confidence": "MEDIUM", "entry": BLADE_RATE_ENTRY,
+                   "basis": (f"{blades[2]}: {blades[0]:.3f} Blades a second, where PoB rates the '{scored}' set at its "
+                             f"own {speed:.3f} (castTime 1): x{k:.3f}")}]
+
+
 def blade_zap_model(main_name: str | None, scored: str | None, row: dict | None, makers: list[str],
-                    limit: float = ZAP_LIMIT) -> tuple[list[dict], list[dict]]:
+                    limit: float = ZAP_LIMIT, blades: tuple[float, float, str] | None = None
+                    ) -> tuple[list[dict], list[dict]]:
     """(mods, notes): a ZAP_SETS main on its charged set zaps charge / 0.8 s times a Blade (see above); `row` is the set's
-    setRates entry (Speed: Blades a second; Duration: the Blade's, with the build's modifiers)."""
+    setRates entry (Speed: PoB's Blades a second; Duration: the Blade's, with the build's modifiers); `blades`
+    (blade_parent_rate) the maker's Blades a second and their life, else PoB's Speed (LOW)."""
     label = ZAP_SETS.get(main_name or "")
     if not label or scored != label or not makers:
         return [], []
     row = row or {}
-    rate = max(number(row.get("Speed")), 0.0)
+    speed = max(number(row.get("Speed")), 0.0)
+    if speed <= 0:
+        return [], []
+    rate, rate_how = (blades[0], blades[2] + " (MEDIUM)") if blades else (speed, "PoB's own rate: LOW")
     if rate <= 0:
         return [], []
     blade = number(row.get("Duration")) or ZAP_BLADE
     charge = number(row.get("DurationSecondary")) or ZAP_CHARGE * blade / ZAP_BLADE  # (PoB's own charge length if read)
-    life = min(blade, limit / rate) if limit > 0 else blade
+    life = min(blade, blades[1]) if blades else blade
+    life = min(life, limit / rate) if limit > 0 else life
     zaps = min(charge, life) / ZAP_EVERY
-    mods = [raw_mod("DPS", "MORE", 100 * (zaps - 1), main_name, tag=ZAP_ENTRY)] if abs(zaps - 1) > 1e-9 else []
-    capped = f"; past the limit of {limit:g} a Blade lives {life:.2f} s" if life < charge else ""
+    k = zaps * rate / speed
+    mods = [raw_mod("DPS", "MORE", 100 * (k - 1), main_name, tag=ZAP_ENTRY)] if abs(k - 1) > 1e-9 else []
+    capped = f"; a Blade lives {life:.2f} s (its maker / the limit of {limit:g})" if life < charge else ""
+    every = blade / ZAP_EVERY
     return mods, [{
-        "label": f"{main_name}: charged Blades zap for the charge*", "value": f"{zaps:.2f} zaps a Blade, x{zaps:.2f}",
+        "label": f"{main_name}: charged Blades zap for the charge*", "value": f"{zaps:.2f} zaps a Blade, x{k:.2f}",
         "confidence": "MEDIUM", "entry": ZAP_ENTRY,
         "basis": (f"a charged Blade zaps every {ZAP_EVERY:g} s for its {charge:.2f} s charge (PoB's secondary "
                   f"duration, else {ZAP_CHARGE:g} s x the Blade's {blade:.2f} s / {ZAP_BLADE:g} s){capped}: "
-                  f"{zaps:.2f} zaps, one hit each on a lone boss (3 "
-                  f"targets, no second one), where PoB scores one hit a Blade ({rate:.3f} Blades a second, PoB's own "
-                  "rate: LOW). The boss taken within the zaps' 3.5 m (the Blades erupt at it; MEDIUM). Each Blade "
-                  f"charged once by {', '.join(makers)}: re-charging one in its life adds more (not counted)"),
+                  f"{zaps:.2f} zaps, one hit each on a lone boss (3 targets, no second one), at {rate:.3f} Blades a "
+                  f"second ({rate_how}) where PoB scores one hit a Blade at {speed:.3f}: x{k:.3f}. The boss taken "
+                  f"within the zaps' 3.5 m (the Blades erupt at it; MEDIUM). Each Blade charged once by "
+                  f"{', '.join(makers)}; row: re-charged by the beams all its life, {min(every, life / ZAP_EVERY):.2f} "
+                  "zaps (not counted)"),
         "play": (f"Hit the Blades with {makers[0]}'s beams as they erupt next to the boss: each charged Blade zaps it "
-                 f"{zaps:.1f} times. Without a charge: 0 zaps; with it: x{zaps:.2f} on the set")}]
+                 f"{zaps:.1f} times. Without a charge: 0 zaps; with it: x{k:.2f} on the set")}]
 
 
 # --- Coursing Energy: Lightning Hits on a boss on Shocked Ground build Electrocute (MECHR23, the manager 17 Dec 08:15
