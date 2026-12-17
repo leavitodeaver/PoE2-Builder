@@ -6317,11 +6317,25 @@ def full_dps_entry(build: Build, name: str) -> float:
     build.stats when it holds the SkillDPS list, else asked of PoB. build.stats carries SkillDPS only under a Full DPS
     objective (Objective.fields), so the readers that took it from build.stats alone read 0 otherwise: POE2T30166, a Blood
     Hunt main beside a Bleeding Rapid Assault in Full DPS, build.stats had no SkillDPS while PoB's own list held Best
-    Bleed DPS 23.0, and Blood Hunt's explosions read 0."""
+    Bleed DPS 23.0, and Blood Hunt's explosions read 0.
+    (MECHR13, AUDIT100 A67-392: an OVERCOUNT) The entry is read at the scale Full DPS itself counts it at
+    (Objective.rescaled): entry_scales[name] x press_scales[press_key(name, source)]. A Bleed from a pressed side group
+    the player-time ledger holds below nonstop is scored at that share, and Rending Dash's Life Loss, Blood Hunt's
+    explosions and Haemocrystals fed it RAW (the whole nonstop Bleed). The ledger's press_scales are written in both
+    modes, so this holds outside Full DPS too; with no objective (or no scales) the scale is 1, as before."""
     entries = (build.stats or {}).get("SkillDPS")
     if entries is None:
         entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-    return max((models.number(e.get("dps")) for e in entries or [] if e.get("name") == name), default=0.0)
+    objective = getattr(build, "objective", None)
+    entry_scales = getattr(objective, "entry_scales", None) or {}
+    press = getattr(objective, "press_scales", None) or {}
+
+    def scaled(e: dict) -> float:
+        scale = models.number(entry_scales.get(name, 1.0)) * models.number(
+            press.get(models.press_key(name, e.get("source")), 1.0))
+        return models.number(e.get("dps")) * max(scale, 0.0)
+
+    return max((scaled(e) for e in entries or [] if e.get("name") == name), default=0.0)
 
 
 def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
