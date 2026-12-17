@@ -797,6 +797,46 @@ PRESS_FIT_POOLS_ATTR = "press_rate_fit_pools"
 # the row's own cost a use (its spend / its uses, side_mana_spend's) x the RAW chosen rate: no lagged figure in it.
 # POE2_PRESS_FIT_RAW=0: before.
 PRESS_FIT_RAW = os.environ.get("POE2_PRESS_FIT_RAW", "1") != "0"  # (ROLES4: {pool: {"rates": {skill: fit}, "held": {row: fit}}})
+
+# (ROLES5, MECHR23's ask in ROLES1.txt, the manager 17 Dec row 1; an OVERCOUNT) a side row no chosen rate names (a
+# cooldown- or duration-paced skill) the pools can't pay was held only on its Full DPS entry (build.press_mana_fit, read
+# once and cleared): its uses as conditions.skill_use_rate reads them (its buffs, charges, curses, on-use effects) kept the
+# full rate. Now press_rate_fit / press_fit also publish the same {row: fit} as build.press_mana_held (models.
+# PRESS_MANA_HELD, mech-r1 c68cf85d9: press_choices folds it into the fits skill_use_rate applies), kept for the pass and
+# rewritten by the next mana_cap. A feedback loop to guard, unlike MECHR23's note: such a row's spend is read at
+# skill_use_rate's rate (side_mana_spend, no ledger grant), so with the hold folded in its spend would read cut and the
+# next fit (left / that spend) would compound into a cycle (c87615218's kind). The spend readers (press_mana, press_life)
+# read the rates WITHOUT the hold (unheld_press_choices): each pool's fit over the row's full spend, every pass.
+# POE2_PRESS_MANA_HELD=0: before (the hold not published).
+PRESS_MANA_HELD = os.environ.get("POE2_PRESS_MANA_HELD", "1") != "0"
+PRESS_MANA_HELD_ATTR = "press_mana_held"  # (= models.PRESS_MANA_HELD on mech-r1; named here so roles-1 stands alone)
+
+
+def unheld_press_choices(build):
+    """(ROLES5: PRESS_MANA_HELD's note) models.press_choices(build) without build.press_mana_held's fits: the rates a
+    pool's spend reader charges, so the fit is read over each row's FULL spend (no compounding)."""
+    held = getattr(build, PRESS_MANA_HELD_ATTR, None)
+    if not held:
+        return models.press_choices(build)
+    try:
+        setattr(build, PRESS_MANA_HELD_ATTR, {})
+    except AttributeError:
+        return models.press_choices(build)
+    try:
+        return models.press_choices(build)
+    finally:
+        setattr(build, PRESS_MANA_HELD_ATTR, held)
+
+
+def publish_press_held(build, held: dict) -> None:
+    """(ROLES5: PRESS_MANA_HELD's note) build.press_mana_fit (the Full DPS entries, read once) and, with the switch,
+    build.press_mana_held (the uses, kept for the pass): the same {useRates row: fit}."""
+    try:
+        build.press_mana_fit = held
+        if PRESS_MANA_HELD:
+            setattr(build, PRESS_MANA_HELD_ATTR, dict(held))
+    except AttributeError:
+        pass
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 # (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
 # held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
@@ -24641,6 +24681,8 @@ class Assumptions:
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
         try:
             self.build.press_mana_fit = {}  # (ROLES2: PRESS_MANA_FIT, this pass's reading)
+            if PRESS_MANA_HELD:  # (ROLES5: rewritten below by this pass's fits; none written = no hold left stale)
+                setattr(self.build, PRESS_MANA_HELD_ATTR, {})
         except AttributeError:
             pass
         # (ROLES4: LIFE_PRESS_FIT) the fit the readers used this pass, before the Mana pool writes its own (the Life
@@ -25120,10 +25162,7 @@ class Assumptions:
             fit = max(gross, 0.0) / pressed
             words = f"a {gross:,.1f}/s income"
         held = {name: fit for name, _ in rows}
-        try:
-            self.build.press_mana_fit = held
-        except AttributeError:
-            pass
+        publish_press_held(self.build, held)  # (ROLES5: PRESS_MANA_HELD)
         return (f", the presses asking {pressed:,.1f}/s of {words}: each held to x{fit:.3f} of its uses "
                 f"({', '.join(sorted(held))}; their Full DPS entries only: their press time, curses, buffs, children, "
                 f"Energy and charges still read the full rate, a possible OVERCOUNT (UNVERIFIED size); a same-named "
@@ -25190,9 +25229,9 @@ class Assumptions:
                 pass
         try:
             setattr(build, models.PRESS_RATE_FIT_ATTR, new)
-            build.press_mana_fit = held
         except AttributeError:
             pass
+        publish_press_held(build, held)  # (ROLES5: PRESS_MANA_HELD)
         new, held = mine_new, mine_held
         if not new and not held:
             return ""
@@ -27228,7 +27267,7 @@ class Assumptions:
         granted = shares.get("uses") if isinstance(shares, dict) else None
         # (MECHD33, POE2T18620: PoB lists a "Command" row in Kelari's Malediction's group; AUDIT73 A67-95: only the
         # Commands item_presses charges below are left out here, by skill id: one charge each, none charged nowhere)
-        side, side_how = (side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
+        side, side_how = (side_mana_spend(build, unheld_press_choices(build), skip_groups=skip_groups,
                                           granted=granted if isinstance(granted, dict) else None,
                                           skip_ids=models.ITEM_CHARGED_COMMAND_IDS, rows=side_rows,
                                           uses=side_uses)
@@ -27275,7 +27314,7 @@ class Assumptions:
             return 0.0, ""  # (a stand-in build with no groups)
         shares = getattr(build, "player_time_shares", None) or {}
         granted = shares.get("uses") if isinstance(shares, dict) else None
-        return side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
+        return side_mana_spend(build, unheld_press_choices(build), skip_groups=skip_groups,
                                granted=granted if isinstance(granted, dict) else None,
                                skip_ids=models.ITEM_CHARGED_COMMAND_IDS, field="lifeCost", rows=rows, uses=uses)
 
