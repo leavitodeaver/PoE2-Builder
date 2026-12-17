@@ -10876,7 +10876,7 @@ function bridge.useRates(args)
 					"ChillChanceOnHit", "ChillEffectMod", "ChillHitDamage", "ChillCritDamage",
 					-- (MECHC56, RESEARCH51 R51-3: a Poison is a Chaos damage over time Debuff, which builds Archon of
 					-- Chayula's Glory: each group's chance to Poison)
-					"PoisonChanceOnHit", "PoisonChanceOnCrit",
+					"PoisonChanceOnHit", "PoisonChanceOnCrit", "PoisonDuration",  -- (MECHR27: conditions.poison_others)
 					-- (MECH124, AUDIT48 A48-17: conditions.side_hits_a_use) the group's area radius (Spell Cascade's side
 					-- areas on the boss, models.spell_cascade_model) and an Unleash-supported skill's Seals (CalcOffence
 					-- 1290-1296: one Seal gained every SealCooldown s, at most SealMax; each broken Seal a Repeat)
@@ -10944,6 +10944,22 @@ function bridge.useRates(args)
 								entry[hand .. "." .. t .. k] = jsonNumber(w)
 							end
 						end
+					end
+				end
+			end
+			-- (MECHR27, probe POE2T32011: a side Rain of Arrows + Poison II read PoisonDPS 59 but no PoisonChanceOnHit) an
+			-- Attack keeps its Poison chances per hand, the top level empty: the mean over the hands that carry one, for
+			-- conditions.poison_others and side_hit_rows' "poison"
+			for _, field in ipairs({ "PoisonChanceOnHit", "PoisonChanceOnCrit" }) do
+				if type(output[field]) ~= "number" then
+					local sum, n = 0, 0
+					for _, hand in ipairs({ "MainHand", "OffHand" }) do
+						if type(output[hand]) == "table" and type(output[hand][field]) == "number" then
+							sum, n = sum + output[hand][field], n + 1
+						end
+					end
+					if n > 0 then
+						entry[field] = jsonNumber(sum / n)
 					end
 				end
 			end

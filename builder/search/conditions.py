@@ -10237,6 +10237,51 @@ def ignite_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
     return out, how
 
 
+# The other groups' Poisons on the boss (MECHR27; GEMR26's note in MECHR1.txt, an UNDERCOUNT: the Poisoned box,
+# conditionEnemyPoisoned / ailment_uptime(stats, "Poison"), read the MAIN skill's PoisonChancePerHit only, so a build
+# whose Poison comes from a side skill read the boss never Poisoned, and every "against Poisoned enemies" reader with it
+# (Impale's 1.0 explosion share, Blade Vortex's poisoned blades on gem-10). As ignite_others: each hitting group's
+# useRates row (PoB's trigger rate, else skill_use_rate at the press choices), its landing hits a second x its Poison
+# chance a hit (PoB's PoisonChanceOnHit / OnCrit at the row's CritChance, capped at 100%: a share needs one Poison),
+# each lasting the row's PoisonDuration (else the game's default, AILMENT_DURATION), the sources independent
+# (ailment_uptime). The Poisoned state is the boss's, whoever applied it (KeywordPopups Poison, game 27464856: "an
+# Ailment that deals Chaos damage over time, and lasts 4 seconds by default"; Ailments are Debuffs on the target), so side
+# minions' Poisons count as ignite_others counts their Ignites. A row whose PoisonDPS PoB gives as 0 (no Physical / Chaos
+# to Contribute: the Poison's magnitude is 0) is left out, the cautious side as ignite_others' IgniteDPS gate (whether a
+# 0-magnitude Poison still marks the boss Poisoned: UNVERIFIED, a possible UNDER kept); a minion row carries no
+# PoisonDPS and is kept.
+def poison_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
+                  choices: dict[str, float] | None = None) -> tuple[list[tuple[str, float, float, float]], str]:
+    """([(name, hits per second, chance per use, Poison duration in s)], how) for the build's other groups that Poison
+    the boss (see the note above). `rows`: {group index: the bridge's useRates row} for the hitters' groups."""
+    names = {g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in hitters]
+             for g in groups if g.get("enabled") is not False}
+    out, parts = [], []
+    for index, row in sorted(rows.items(), key=lambda kv: str(kv[0])):
+        if index == main_index or not names.get(index):
+            continue
+        crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
+        chance = min(max((1 - crit) * number(row.get("PoisonChanceOnHit")) + crit * number(row.get("PoisonChanceOnCrit")),
+                         0.0), 100.0) / 100.0
+        if chance <= 0 or ("PoisonDPS" in row and number(row.get("PoisonDPS")) <= 0):
+            continue
+        if row.get("triggered"):
+            uses, why = number(row.get("speed")), "PoB's trigger rate"
+        else:
+            uses, why, _ = skill_use_rate(row, choices)
+        hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+        if hits <= 0:
+            continue
+        chance = _use_chance(chance, number(row.get("hitsPerUse")))  # (a use's hits together, as ignite_others)
+        duration = number(row.get("PoisonDuration")) or AILMENT_DURATION["Poison"]
+        name = row.get("name") or names[index][0]
+        out.append((name, hits, chance, duration))
+        parts.append(f"{name}'s Poisons ({hits:.2f} hits/s at {why}, {chance:.0%} a use, {duration:.1f} s each)")
+    how = ("; ".join(parts) + " (MECHR27: the other groups' Poisons, each as PoB scores it as the main skill, the sources "
+           "taken as independent)") if parts else ""
+    return out, how
+
+
 # The other groups' Shocks on the boss (MECH102; MECH101's sizing, probe POE2T6459, an UNDERCOUNT: the boss's Shocked
 # share, conditionEnemyShocked, was the main skill's own Shocks and your Shocked Ground only; other skills' Shocks reached
 # only the Shock consumers' share, Assumptions.shock_set_share, and the side Galvanic Field cycle, and their magnitude was
@@ -19629,6 +19674,13 @@ class Conditions:
                     stats["_main_shock_effect"] = self.build.call("stats", fields=["ShockEffectMod"]).get("ShockEffectMod")
             elif shocks_how:
                 stats.setdefault("_ailment_others_how", {})["Shock"] = shocks_how
+        # (MECHR27) the other groups' Poisons on the boss, from the same rows (poison_others' note)
+        poisons, poisons_how = poison_others(hit_rows, hit_groups, hit_names, groups_all.get("mainSocketGroup"),
+                                             models.press_choices(self.build))
+        if poisons:
+            stats.setdefault("_ailment_others", {})["Poison"] = poisons
+            said = stats.setdefault("_ailment_others_how", {})
+            said["Poison"] = "; ".join(filter(None, [poisons_how, said.get("Poison")]))
         # (MECH75: Radiant Grief's aura; MECH76: MECHB30's Infernal Legion, routed; MECH80: your Ignited Ground) the
         # Ignited share from sources that don't Hit, after the other groups' Ignites: the aura and the ground Ignite
         # only while the boss holds 50% Flammability (no_hit_ignite, ground_ignite)
