@@ -3553,9 +3553,9 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     heals = {k: (by_name if inside[k] else by_name_away)[k[0]] for k in wanted
              if k[0] in (by_name if inside[k] else by_name_away)}
     shared_leech = None  # (COV78-V12: your Life leech runs only while your Life is below full, MECHC31's share)
-    if any(models.ALLY_LEECH.match(t or "") or models.THIRSTING_LINE.match((t or "").strip()) for t in texts):
+    if models.ally_leech_line(texts) or any(models.THIRSTING_LINE.match((t or "").strip()) for t in texts):
         shared_leech = life_leech_running(build, texts)
-    if any(models.ALLY_LEECH.match(t or "") for t in texts):  # (COVU1: Corona of the Red Sun's leech, shared)
+    if models.ally_leech_line(texts):  # (COVU1: Corona of the Red Sun's leech, shared; MECHR24: whole or split)
         leech, leech_how = models.ally_leech_heal(
             texts, models.number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")) * shared_leech[0])
         leech_how += f" (x{shared_leech[0]:.2f}: {shared_leech[1]})"

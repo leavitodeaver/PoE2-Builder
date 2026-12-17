@@ -56874,9 +56874,17 @@ ALLY_LEECH = re.compile(r"(?i)^\s*Leeching Life from your Hits causes Allies in 
                         r"amount of Life$")
 
 
+def ally_leech_line(texts) -> bool:
+    """(MECHR24; MECHR23's wording sweep) ALLY_LEECH in `texts`, whole or over two lines: the 1.0 stat description breaks
+    it ("... causes Allies in your Presence to" / "also Leech the same amount of Life"), so an item copied from the
+    game holds it as two lines; the tool's own item texts hold it whole."""
+    texts = [str(t or "").strip() for t in texts or []]
+    return any(ALLY_LEECH.match(t) for t in texts) or any(ALLY_LEECH.match(f"{a} {b}") for a, b in zip(texts, texts[1:]))
+
+
 def ally_leech_heal(texts: list[str], leech_rate: float) -> tuple[float, str]:
     """(COVU1, above) (Life a second each Reviving minion leeches from your Hits, how); (0, "") without the line."""
-    if not any(ALLY_LEECH.match(t or "") for t in texts):
+    if not ally_leech_line(texts):
         return 0.0, ""
     rate = max(number(leech_rate), 0.0)
     return rate, (f"Corona of the Red Sun: your Life leech {rate:,.1f}/s from Hits, leeched by the minion too (the same "
