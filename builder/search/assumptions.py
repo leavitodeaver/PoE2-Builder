@@ -14958,7 +14958,8 @@ class Assumptions:
                and not s.get("triggered") and s.get("group") is not None and s.get("group") != getattr(main, "group", None)]
         gems = getattr(build.ctx, "gems", None) or {}
         groups = build.call("groups")["groups"]
-        vessels = {i: first for i, first in conditions_mod.vessel_firsts(groups, gems).items()
+        owners = {i: owner for i, (_, owner) in conditions_mod.companion_firsts(groups, gems).items()}  # (GEMR30: + Squire
+        vessels = {i: first for i, first in conditions_mod.vessel_firsts(groups, gems).items()  # / Keeper, 1.0)
                    if i != getattr(main, "group", None)}
         vessel_slams = {i for i, first in vessels.items() if "Slam" in ((gems.get(first) or {}).get("skillTypes") or [])}
         indices = {s["group"] for s in raw} | vessel_slams
@@ -14973,7 +14974,9 @@ class Assumptions:
                     each = max(number(row.get("minionSpeed")), 0.0)
                     if each > 0:
                         total += each
-                        names.append(f"{first} (the Spirit Vessel's companion, {each:.4f}/s: 1.0.0 line 249)")
+                        names.append(f"{first} ({owners.get(row['index'], 'the Spirit Vessel')}'s companion, "
+                                     f"{each:.4f}/s: " + ("1.0.0 line 249)" if owners.get(row["index"]) in (
+                                         None, models.SPIRIT_VESSEL) else "allow_minion_to_slam_as_a_player, 1.0)"))
                 continue
             rate = conditions_mod.skill_use_rate(row, choices)[0]
             if rate > 0:

@@ -808,16 +808,48 @@ def rules10_on() -> bool:
 
 
 def vessel_firsts(groups: list[dict], gems: dict[str, dict]) -> dict[int, str]:
-    """{group index: the first active skill socketed after the Spirit Vessel} for each enabled Spirit Vessel group."""
+    """{group index: the first active skill socketed after the Spirit Vessel} for each enabled Spirit Vessel group; under
+    1.0 also each Summon Squire / Keeper of the Flame group's first skill its companion uses (companion_firsts)."""
+    return {i: first for i, (first, _) in companion_firsts(groups, gems).items()}
+
+
+# (GEMR30; MECHR26 rows 31 / 32, an UNDERCOUNT) The 1.0 stats allow_minion_to_slam_as_a_player and
+# allow_minion_to_warcry_as_a_player sit on THREE companion skills, not only the Spirit Vessel (game 27464856, overlay
+# other.lua: SpiritVesselPlayer, SquireCompanionPlayer "Summon Squire", ChayulaClonePlayer "Keeper of the Flame"; checked:
+# Stats / GrantedEffectStatSets of game 27464856 by id, no Mods row; MECHR26's sweep lists the same three). The Spirit
+# Vessel's reading (MECHC103 above) now covers the other two: a Slam or Warcry their companion uses (engine/bridge.lua
+# installSocketCompanions: the companion uses every socketed skill that fits, PoB rates its FIRST, the player's copies
+# are disabled) counts at PoB's minion Speed for that group. Only the Slam and Warcry kinds: the stats name only those
+# (a Squire's Mark is its own, not yours: 0, said). Before, such a group's Warcry went through skill_use_rate as a
+# player press of a skill the player can't use (its copy disabled; the rate the search chose, or a cooldown).
+COMPANION_AS_PLAYER = ("Warcry", "Slam")  # the event kinds the two stats let a companion trigger as a player
+AS_PLAYER_COMPANIONS = ("Summon Squire", "Keeper of the Flame")  # (1.0 only; models.SOCKET_COMPANIONS_10's names)
+
+
+def companion_firsts(groups: list[dict], gems: dict[str, dict]) -> dict[int, tuple[str, str]]:
+    """{group index: (the first skill its companion uses, the companion's name)}: Spirit Vessel groups (the vessel first,
+    MECHC103's rule), and under 1.0 Summon Squire / Keeper of the Flame groups (the companion gem anywhere in the group,
+    as the bridge's companionOf; the first skill models.companion_uses says it uses)."""
     out = {}
+    ten = rules10_on()
     for g in groups:
         listed = [n for n in g.get("gems") or [] if n.get("enabled", True)]
-        if g.get("enabled") is False or not listed or listed[0].get("name") != models.SPIRIT_VESSEL:
+        if g.get("enabled") is False or not listed:
             continue
-        first = next((n["name"] for n in listed[1:] if not n.get("support")
-                      and not (gems.get(n["name"]) or {}).get("support")), None)
+        if listed[0].get("name") == models.SPIRIT_VESSEL:
+            first = next((n["name"] for n in listed[1:] if not n.get("support")
+                          and not (gems.get(n["name"]) or {}).get("support")), None)
+            if first:
+                out[g["index"]] = (first, models.SPIRIT_VESSEL)
+            continue
+        companion = next((n["name"] for n in listed if n.get("name") in AS_PLAYER_COMPANIONS), None) if ten else None
+        if companion is None:
+            continue
+        first = next((n["name"] for n in listed if n.get("name") != companion and not n.get("support")
+                      and models.companion_uses(companion, {**(gems.get(n["name"]) or {}), "support": bool(
+                          n.get("support") or (gems.get(n["name"]) or {}).get("support"))})), None)
         if first:
-            out[g["index"]] = first
+            out[g["index"]] = (first, companion)
     return out
 
 
@@ -840,20 +872,24 @@ def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main
             out[kind] = (0.0, f"no {EVENT_KIND_LABEL.get(kind, kind)} skill in the build's enabled groups: 0")
             continue
         total, parts, low = 0.0, [], False
-        vessels = vessel_firsts(groups, gems) if rules10_on() else {}  # (MECHC103, R10: VESSEL_EVENTS' note)
+        vessels = companion_firsts(groups, gems) if rules10_on() else {}  # (MECHC103, R10: VESSEL_EVENTS' note)
         for rate in use_rates(sorted(found)):
             name = found.get(rate.get("index"))
             if name is None:
                 continue
             if rate.get("index") in vessels:
-                first = vessels[rate["index"]]
-                if kind in ((gems.get(first) or {}).get("skillTypes") or []):
+                first, owner = vessels[rate["index"]]
+                if kind not in COMPANION_AS_PLAYER:  # (GEMR30: the stats name Slams and Warcries only)
+                    parts.append(f"{name} in {owner}: the companion's {EVENT_KIND_LABEL.get(kind, kind)} is its own, "
+                                 f"not yours (it triggers only Slam and Warcry effects as a player): 0")
+                elif kind in ((gems.get(first) or {}).get("skillTypes") or []):
                     each = max(number(rate.get("minionSpeed")), 0.0)
                     total += each
-                    parts.append(f"{first} in the Spirit Vessel: the companion uses it, {each:.4f}/s (PoB's minion rate; "
-                                 f"1.0.0 line 249)")
+                    parts.append(f"{first} in {owner}: the companion uses it, {each:.4f}/s (PoB's minion rate; "
+                                 + ("1.0.0 line 249)" if owner == models.SPIRIT_VESSEL else
+                                    "allow_minion_to_warcry_as_a_player, 1.0)"))
                 else:
-                    parts.append(f"{name} in the Spirit Vessel: not its first skill ({first}), so PoB doesn't rate the "
+                    parts.append(f"{name} in {owner}: not its first skill ({first}), so PoB doesn't rate the "
                                  f"companion's use of it: 0 (the safe side; the companion may still use it)")
                 continue
             each, why, guess = skill_use_rate(rate, choices)
