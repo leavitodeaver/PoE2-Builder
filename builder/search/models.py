@@ -4105,7 +4105,7 @@ SHATTER_CHILLED = re.compile(r"^(?:Enemies|Targets) Chilled by your Hits can be 
 PURIFY_ON_KILL = re.compile(r"^Purifies on Killing Blow$", re.I)
 SHATTER_FIELDS = ["CritChance", "BleedChanceOnHit", "BleedChanceOnCrit", "ChillChanceOnHit", "ColdHitAverage",
                   "MainHand.BleedChanceOnHit", "MainHand.BleedChanceOnCrit", "MainHand.ChillChanceOnHit",
-                  "MainHand.ColdHitAverage"]
+                  "MainHand.ColdHitAverage", "ChillHitDamage", "ChillCritDamage"]
 
 
 def shatter_kill_chance(texts: Iterable[str], stats: dict) -> float:
@@ -4130,7 +4130,17 @@ def shatter_kill_chance(texts: Iterable[str], stats: dict) -> float:
         # not require a chance to inflict Chill. However, Chills smaller than 30% will be ignored". A killing blow on an
         # add is a large hit against that add's threshold, so a Cold hit is read as Chilling it (READING, UNVERIFIED: the
         # upper, more-corpses-lost side); a hit without Cold damage at PoB's own chance.
-        chances.append(1.0 if field("ColdHitAverage") > 0 else min(field("ChillChanceOnHit") / 100, 1.0))
+        # (PARSE15, AUDIT103 A67-412) "Cold damage" means the hit's damage that CAN Chill: the bridge's ChillHitDamage /
+        # ChillCritDamage (setChillDamage: Cold unless PoB's ColdCannotChill / CannotChill flag is set, e.g.
+        # "Cold Damage from Hits Contributes to Flammability and Ignite Magnitudes instead of Chill Magnitude or Freeze
+        # Buildup" (UniqueColdIgnites1), "Cannot inflict Elemental Ailments"; any type with <Type>CanChill / CanChill).
+        # With a flag set and no other Chill-able damage it falls back to PoB's own chance (an OVERCOUNT of corpses
+        # lost before). Without the bridge's fields (an old caller) the Cold hit as before.
+        if stats.get("ChillHitDamage") is not None or stats.get("ChillCritDamage") is not None:
+            chillable = max(number(stats.get("ChillHitDamage")), number(stats.get("ChillCritDamage")), 0.0)
+        else:
+            chillable = field("ColdHitAverage")
+        chances.append(1.0 if chillable > 0 else min(field("ChillChanceOnHit") / 100, 1.0))
     keep = 1.0
     for p in chances:
         keep *= 1 - p
