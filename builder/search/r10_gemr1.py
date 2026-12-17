@@ -3722,10 +3722,15 @@ def greatwolfs_bane(build, main, stats: dict, texts: list[str] | None = None,
 # scores Wind Wave as a stand-alone skill (+16.5 Full DPS at its own rate), which the score already leaves out (scored
 # 232.27 in both arms); the added damage and the waves on Sword Attacks: nothing.
 # Model (the build's own rates; none: 0): c = Frenzy Charges it consumes a second (the charge model's consume-all split,
-# conditions.CONSUMES_ALL["Frenzy"], published as build.consume_all; the other consumers first); each charge buys D = 6 s x
-# its duration modifier: uptime = min(1, c x D); stacks on average = min(max Frenzy Charges, c x D) (each charge's damage
-# counted for its own 6 s: the cautious reading; row: every stack kept while the buff lasts, up to the maximum, as
-# "adds to the Buff's duration and damage" allows). Added: the main skill's Physical by (min, max) x stacks when it is a
+# conditions.CONSUMES_ALL["Frenzy"], published as build.consume_all; the other consumers first), p its uses a second,
+# k = c / p charges a use; each charge buys D = 6 s x its duration modifier: uptime = min(1, c x D).
+# (GEMR19, RESEARCH120 B2, MEDIUM-HIGH; an UNDERCOUNT fixed) ONE buff: BuffDefinitions 'charged_sword' is one counted buff
+# (ShowCount, MergeMode 13); the skill text "Reusing this Skill while the Buff is active adds to the Buff's duration and
+# damage"; the stat "per Frenzy Charge Consumed, up to your maximum Frenzy Charges". So the damage of every charge
+# consumed stays until the WHOLE buff ends, capped at the maximum: when c x D >= 1 each use's k x D outlasts the gap to
+# the next use, the buff never ends and holds the maximum (its first uses' ramp not read); else each use starts a fresh
+# buff of min(k, max) stacks lasting k x D: stacks on average = uptime x min(k, max). Row: a72ab0c10's old reading, each
+# charge's damage for its own 6 s, min(max, c x D). Added: the main skill's Physical by (min, max) x stacks when it is a
 # Sword Attack. Waves: one a main-skill use while the buff is up, PoB's Wind Wave hit (AverageHit, else TotalDPS / its
 # Speed) x hit chance; LOW: the wave taken to reach the boss (a 4 m wave from a melee swing). Not read: its Wind Blades
 # (mech-r1's), the added damage on other Sword Attack groups.
@@ -3736,12 +3741,19 @@ SW_ADDED_20 = (2.0, 4.0)  # (level 20: skill_charged_sword_buff_minimum / maximu
 SW_MIN_STAT, SW_MAX_STAT = "skill_charged_sword_buff_minimum_physical_damage", "skill_charged_sword_buff_maximum_physical_damage"
 
 
-def slicing_winds_shape(charges: float, seconds: float, most: float) -> tuple[float, float, float]:
-    """(uptime, stacks on average (cautious), stacks while up (the row)) from `charges` consumed a second, `seconds` a
-    charge buys and the `most` Frenzy Charges counted."""
+def slicing_winds_shape(charges: float, seconds: float, most: float, presses: float = 0.0
+                        ) -> tuple[float, float, float]:
+    """(uptime, stacks on average (GEMR19: ONE buff, RESEARCH120 B2), stacks on average under the old own-6-s reading
+    (the row)) from `charges` consumed a second over `presses` uses a second, `seconds` a charge buys and the `most`
+    Frenzy Charges counted. No presses known: one charge a use."""
     charges, seconds, most = max(number(charges), 0.0), max(number(seconds), 0.0), max(number(most), 1.0)
+    presses = max(number(presses), 0.0)
     up = min(1.0, charges * seconds)
-    return up, min(most, charges * seconds), most if up > 0 else 0.0
+    if up <= 0:
+        return 0.0, 0.0, 0.0
+    per = charges / presses if presses > 0 else 1.0
+    stacks = most if charges * seconds >= 1.0 else up * min(most, max(per, 1.0))
+    return up, stacks, min(most, charges * seconds)
 
 
 def sword_attack(build, main) -> bool:
@@ -3787,7 +3799,8 @@ def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dic
     seconds = SW_SECONDS * (number(row.get("durationMod")) or 1.0)
     most = number(stats.get("FrenzyChargesMax")) or number(
         build.call("stats", fields=["FrenzyChargesMax"]).get("FrenzyChargesMax")) or 1.0
-    up, stacks, kept = slicing_winds_shape(charges, seconds, most)
+    presses = number(spent[1]) if len(spent) > 1 else 0.0
+    up, stacks, kept = slicing_winds_shape(charges, seconds, most, presses)
     build.slicing_winds_up = up  # (MECHR8: mech-r1's Wind Blades read the one uptime)
     lo, hi = SW_ADDED_20
     try:
@@ -3815,10 +3828,14 @@ def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dic
         "label": label, "value": f"+{lo * stacks:.1f}-{hi * stacks:.1f} added, +{wave_dps:,.1f} DPS of waves",
         "confidence": "MEDIUM-LOW",
         "basis": (f"{charges:.3f} Frenzy Charges consumed a second ({spent[2] if len(spent) > 2 else 'consume-all'}) x "
-                  f"{seconds:.1f} s each: up {up:.0%}, {stacks:.2f} stacks on average (at most {most:g}) x {lo:g}-{hi:g} "
-                  f"added Physical on {main.name}; a wind wave each use while up ({uses:.2f}/s x {up:.0%} x "
-                  f"{wave_hit:,.1f} a wave, PoB's {WIND_WAVE}; LOW: the wave reaches the boss). Row: every stack kept "
-                  f"while up, {kept:g} stacks: +{lo * kept:.1f}-{hi * kept:.1f}. Not read: its Wind Blades (mech-r1's)"),
+                  f"{seconds:.1f} s each over {presses:.3f} uses/s: up {up:.0%}; ONE buff (RESEARCH120 B2, MEDIUM-HIGH: "
+                  f"a reuse adds to its duration and damage, every charge's damage kept until it ends, at most {most:g}): "
+                  f"{stacks:.2f} stacks on average x {lo:g}-{hi:g} added Physical on {main.name}"
+                  f"{' (never ends: held at the maximum; its first uses ramp, not read)' if charges * seconds >= 1 else ''}"
+                  f"; a wind wave each use while up ({uses:.2f}/s x {up:.0%} x "
+                  f"{wave_hit:,.1f} a wave, PoB's {WIND_WAVE}; LOW: the wave reaches the boss). Row: the old reading, "
+                  f"each charge's damage for its own {seconds:.1f} s: {kept:.2f} stacks: +{lo * kept:.1f}-{hi * kept:.1f}. "
+                  "Not read: its Wind Blades (mech-r1's)"),
         "play": (f"Cast {SLICING_WINDS} with your Frenzy Charges and keep it up (without it: no added damage, no waves)")}]
 
 

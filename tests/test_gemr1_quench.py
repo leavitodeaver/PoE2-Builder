@@ -1398,9 +1398,12 @@ def test_gemr11_slicing_winds(monkeypatch):
     from builder.search import conditions, r10_gemr1 as g
     monkeypatch.setattr(rules10, "on", lambda: True)
     assert "Slicing Winds" in conditions.CONSUMES_ALL["Frenzy"]
-    assert g.slicing_winds_shape(0.1, 6.0, 3) == pytest.approx((0.6, 0.6, 3.0))
+    # (GEMR19, RESEARCH120 B2) ONE buff: (uptime, stacks on average, the old own-6-s row)
+    assert g.slicing_winds_shape(0.1, 6.0, 3) == pytest.approx((0.6, 0.6, 0.6))  # (one charge a use: no change)
     assert g.slicing_winds_shape(1.0, 6.0, 3) == pytest.approx((1.0, 3.0, 3.0))
-    assert g.slicing_winds_shape(0.0, 6.0, 3)[0] == 0.0
+    assert g.slicing_winds_shape(0.1, 6.0, 3, 0.02) == pytest.approx((0.6, 1.8, 0.6))  # (5 a use, capped at 3)
+    assert g.slicing_winds_shape(0.25, 6.0, 5, 0.25) == pytest.approx((1.0, 5.0, 1.5))  # (never ends: the maximum)
+    assert g.slicing_winds_shape(0.0, 6.0, 3) == (0.0, 0.0, 0.0)
     groups = [{"index": 4, "enabled": True, "gems": [{"name": "Slicing Winds"}],
                "skills": [{"name": "Slicing Winds"}, {"name": "Wind Wave"}]}]
 
@@ -1415,7 +1418,8 @@ def test_gemr11_slicing_winds(monkeypatch):
     main = SimpleNamespace(name="Sword Slash", attack=True)
     mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0, "FrenzyChargesMax": 3})
     assert wave == pytest.approx(2.0 * 0.6 * 10.0)  # (uses x uptime x the wave's hit at 50% hit chance)
-    assert [m["value"] for m in mods] == [pytest.approx(1.2), pytest.approx(2.4)]  # (0.6 stacks x 2 / x 4)
+    assert [m["value"] for m in mods] == [pytest.approx(2.4), pytest.approx(4.8)]  # (0.6 up x 2 a use = 1.2 stacks)
+    assert "ONE buff" in notes[0]["basis"] and "0.60 stacks: +1.2-2.4" in notes[0]["basis"]  # (the old reading's row)
     assert build.slicing_winds_up == pytest.approx(0.6)  # (GEMR12: published for mech-r1's Wind Blades)
     build.equipped = {"Weapon 1": SimpleNamespace(type="Dagger")}  # (GEMR12: "your Sword Attacks" only)
     mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0, "FrenzyChargesMax": 3})
