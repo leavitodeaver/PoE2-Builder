@@ -1669,3 +1669,26 @@ def test_arena_share_feeds_the_dash_blood_loss():
     """(MECHR9) the share adds to the hit share Rending Dash's Consume reads: 20% of 100 Physical hit DPS x 50%."""
     dps, _ = mechr1.dash_blood_loss("Sword Slash", [("Rending Dash", 0.2, {})], 0.0, 100.0, 0.20)
     assert dps == pytest.approx(10.0)
+
+
+def test_bloodhound_fill_counts_hit_blood_loss():
+    """(MECHR9, the manager 19:22; an UNDERCOUNT) Blood Loss from hits (the HIT_BLOOD_LOSS lines, Blood of the Arena)
+    adds to the Mark's buildup: 20% of 100 Physical a hit x 2 hits/s = 40/s beside 60 Bleed DPS."""
+    from builder.search import models
+
+    base = {"BleedDPS": 60.0, "HeavyStunPerDamage": 0.01, "PhysicalHitAverage": 100.0, "Speed": 2.0, "HitChance": 100,
+            "_main_share": 1.0}
+    before, _ = models.bloodhound_fill(base)
+    after, how = models.bloodhound_fill({**base, models.HIT_BLOOD_KEY: 0.20})
+    assert after == pytest.approx(before * 100 / 60) and "+ hits" in how
+    # hits alone, no Bleeding, still fill it
+    assert models.bloodhound_fill({**base, "BleedDPS": 0.0, models.HIT_BLOOD_KEY: 0.20})[0] > 0
+
+
+def test_hit_blood_loss_share_reads_lines_and_arena():
+    from builder.search import models
+
+    lines = ["15% of Physical damage dealt by your Hits causes Blood Loss", "20% increased Damage"]
+    assert models.hit_blood_loss_share(lines, []) == pytest.approx(0.15)
+    assert models.hit_blood_loss_share(lines, [Skill("Blood of the Arena", 5)]) == pytest.approx(0.35)
+    assert models.hit_blood_loss_share([], [Skill("Sand of the Dunes", 5)]) == 0.0

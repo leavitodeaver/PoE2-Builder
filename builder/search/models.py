@@ -4941,6 +4941,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
     marks = [s for s in skills if s.name in MARKS and s is not main]
     marked_groups = {s.group for s in marks}  # (a Mark gem in Pounce replaces Predator's Mark)
     marks += [s for s in skills if s.name == PREDATORS_MARK and s.group not in marked_groups]
+    if any(m.name == "Bloodhound's Mark" for m in marks[:1]):  # (MECHR9: Blood Loss from hits, HIT_BLOOD_KEY's note)
+        stats = {**stats, HIT_BLOOD_KEY: hit_blood_loss_share([str(x.get("text") or "") for x in lines or []], skills)}
     for mark in marks[:1]:  # one Mark on an enemy at a time (number_of_marks_allowed_per_type 1, EnemyMarkLimit 1)
         play = ""
         # (MECH63, AUDIT27 A27-1: an UNDERCOUNT before) Eternal Mark in the Mark's group: "Marks are not Consumed the
@@ -5147,20 +5149,46 @@ BLOOD_EXPLOSION_POB_RATE = 1.0  # PoB's Full DPS rate for it (castTime 1, NoAtta
 BLOOD_EXPLOSION_FULL_BAR = 2.0  # up to 100% more damage when Blood Loss built the whole Heavy Stun bar (R36-19)
 
 
+# (MECHR9, the manager 16 Dec 19:22; an UNDERCOUNT) Blood Loss from HITS adds to the Mark's buildup too: the build's
+# "N% of Physical damage dealt by your Hits causes Blood Loss" lines (HIT_BLOOD_LOSS) and Blood of the Arena's same stat
+# (mechr1.arena_blood_loss's note: a skill stat, 20 at quality 0), x the main skill's Physical hit damage a second (PoB's
+# PhysicalHitAverage, else the main hand's, x hits a second), at its share of the fight as its Bleed is. KeywordPopups
+# BloodLoss (1.0) names Physical damage over time as its source; the hit lines add to the same tally (their own text),
+# so the Mark's "Heavy Stun buildup from Blood Loss" takes both. mark_model sets the share from the build's lines and
+# skills; mark_activations' other callers (Charged Mark, Curtain Call, Glory) pass no lines: Blood of the Arena only.
+HIT_BLOOD_KEY = "_hit_blood_loss_share"
+ARENA_SKILL = "Blood of the Arena"  # (mechr1.ARENA; its constant: mechr1.ARENA_PCT)
+
+
+def hit_blood_loss_share(texts: Iterable[str], skills: Iterable[Skill]) -> float:
+    """(MECHR9) The share of the main skill's Physical hit damage that causes Blood Loss: the HIT_BLOOD_LOSS lines summed,
+    + Blood of the Arena's 20% where the build runs it (1.0 rules)."""
+    share = sum(float(m.group(1)) / 100 for t in texts or () if (m := HIT_BLOOD_LOSS.match(str(t).strip())))
+    if rules10.on() and any(getattr(s, "name", None) == ARENA_SKILL for s in skills or ()):
+        from builder.search import mechr1  # (mechr1 imports models at load: here, not at the top)
+
+        share += mechr1.ARENA_PCT / 100
+    return share
+
+
 def bloodhound_fill(stats: dict) -> tuple[float, str]:
     """(bars a second at PoB's threshold, how) the Mark's Blood Loss adds to the boss's Heavy Stun (the note above)."""
     share = stats.get("_main_share")
     share = 1.0 if share is None else max(0.0, min(1.0, number(share)))
     bleed = number(stats.get("BleedDPS")) * share
+    hit_share = max(number(stats.get(HIT_BLOOD_KEY)), 0.0)  # (MECHR9: Blood Loss from hits)
+    if hit_share > 0:
+        physical = number(stats.get("PhysicalHitAverage")) or number(stats.get("MainHand.PhysicalHitAverage"))
+        bleed += hit_share * physical * hits_per_second(stats) * share
     if bleed <= 0:
-        return 0.0, "no Bleeding from the main skill, so no Blood Loss buildup"
+        return 0.0, "no Bleeding or hit Blood Loss from the main skill, so no Blood Loss buildup"
     per_damage = number(stats.get("HeavyStunPerDamage")) / 100
     if per_damage > 0:
         # (MECH122, an UNDERCOUNT before where the main skill's own hits build no stun: Boneshatter's Initial Strike /
         # Wing Blast at -100%, MECH120's evidence 0 for their Shockwave) the boss's bar a point of damage from PoB's own
         # threshold and boss-side terms (the bridge's HeavyStunPerDamage), not read back from the main skill's hits
         fill = bleed * BLOODHOUND_BUILDUP / 100 * per_damage
-        return fill, (f"Blood Loss: {bleed:,.0f} Bleed DPS x {BLOODHOUND_BUILDUP:g}% as Heavy Stun buildup = "
+        return fill, (f"Blood Loss: {bleed:,.0f}/s (Bleeding{' + hits' if hit_share > 0 else ''}) x {BLOODHOUND_BUILDUP:g}% as Heavy Stun buildup = "
                       f"{fill:.2%} of the bar a second at PoB's threshold (no Hit modifier: Blood Loss isn't a Hit, "
                       "R36-18)")
     per_hit = number(stats.get("HeavyStunBuildupAvg")) / 100
@@ -5173,7 +5201,7 @@ def bloodhound_fill(stats: dict) -> tuple[float, str]:
     hit_mult = number(stats.get("HeavyStunHitMult"))
     hit_mult = hit_mult if hit_mult > 0 else 1.0
     fill = bleed * BLOODHOUND_BUILDUP / 100 * per_hit / weight / hit_mult
-    return fill, (f"Blood Loss: {bleed:,.0f} Bleed DPS x {BLOODHOUND_BUILDUP:g}% as Heavy Stun buildup = "
+    return fill, (f"Blood Loss: {bleed:,.0f}/s (Bleeding{' + hits' if hit_share > 0 else ''}) x {BLOODHOUND_BUILDUP:g}% as Heavy Stun buildup = "
                   f"{fill:.2%} of the bar a second at PoB's threshold"
                   + (f" (the hits' x{hit_mult:.2f} Stun Buildup and Melee multiplier not applied: Blood Loss isn't a "
                      "Hit, R36-18)" if hit_mult != 1.0 else ""))
@@ -5226,6 +5254,8 @@ def mark_activations(mark: Skill, skills: list[Skill], stats: dict, disabled: li
         if use.on_demand:
             period = max(period, dur)  # (reapplied as it runs out, as mark_model)
     elif mark.name == "Bloodhound's Mark":
+        if HIT_BLOOD_KEY not in stats:  # (MECHR9: a caller with no lines: Blood of the Arena from the skills alone)
+            stats = {**stats, HIT_BLOOD_KEY: hit_blood_loss_share((), skills)}
         fill, fill_how = bloodhound_fill(stats)  # (MECH94: the Mark's own Heavy Stun buildup from Blood Loss)
         rate = heavy_stun_rate({**stats, "_blood_loss_fill": fill} if fill > 0 else stats)[0]
         event = (f"the boss's next Heavy Stun ({fill_how}; a kill: none on a lone boss)" if fill > 0

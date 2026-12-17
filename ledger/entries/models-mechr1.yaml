@@ -190,6 +190,23 @@
   sources: ["builder/search/mechr1.py (arena_blood_loss)", "builder/search/assumptions.py (arena_share, blood_hunt, the Rending Dash block)"]
   status: proposed
 
+- id: model-mechr9-bloodhound-hit-blood-loss
+  title: "Bloodhound's Mark's Heavy Stun buildup from Blood Loss counts Blood Loss from hits (HIT_BLOOD_LOSS lines, Blood of the Arena), not only Bleeding"
+  kind: model
+  model: bloodhound_fill
+  match: '^(\d+(?:\.\d+)?)% of Physical damage dealt by your Hits causes Blood Loss$'
+  skill: [Bloodhound's Mark]
+  confidence: MEDIUM
+  notes: >-
+    models.bloodhound_fill read only the main skill's Bleed DPS as the boss's Blood Loss (an UNDERCOUNT with hit Blood
+    Loss). Now + hit share x the main's Physical hit damage a second (PhysicalHitAverage x hits/s), at the main's share
+    of the fight. mark_model sets the share from the build's lines and skills (models.hit_blood_loss_share); the other
+    mark_activations callers (Charged Mark, Curtain Call, Glory) pass no lines, so they get Blood of the Arena only.
+    Feeds the Activations (heavy_stun_rate's _blood_loss_fill), the no-expiry while Blood Loss, and Blood Explosion's
+    "more from Blood Loss" share.
+  sources: ["builder/search/models.py (hit_blood_loss_share, bloodhound_fill, mark_model, mark_activations)"]
+  status: proposed
+
 - id: model-mechr1-ambush-corrupted-blood
   title: "\"Ambushing Hits (with this Weapon) inflict Corrupted Blood equal to N% of Damage\" / \"Ambushing Hits are Corrupting\" (1.0): the boss's one Corrupted Blood pool filled at the build's Ambushes"
   kind: model
