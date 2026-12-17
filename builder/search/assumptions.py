@@ -20677,9 +20677,22 @@ class Assumptions:
                             sets = []
                         pact_scale = max(pact_scale, models.pact_scale(
                             m.group(1), pact_level, (sets[0] if sets else {}).get("AverageDamage")))
-                added, pact_mods, pact_notes = models.fit_added(*models.pact_press_model(
-                    m.group(1), pact_level, minions, main, pact_scale),
-                    time_scales(self.build))  # (TIME2)
+                pact_got = models.pact_press_model(m.group(1), pact_level, minions, main, pact_scale)
+                # (MECHR30, the manager 13:58 item 1: a search UNDERCOUNT) the added DPS by level, so a tree / gear
+                # trial that adds Int raises it as PoB raises the built level (POE2T32210: PoB's own trial does; a
+                # fixed value didn't move): models.granted_steps on the bridge's gemRequirements
+                if pact_got[1] and pact_got[1][0].get("fn") == models.ADDED_FN:
+                    try:
+                        pact_reqs = ((self.build.call("gemRequirements", names=[m.group(1)]).get("gems") or {})
+                                     .get(m.group(1)) or [])
+                    except Exception:
+                        pact_reqs = []
+                    pact_steps = models.granted_steps(
+                        pact_reqs, line_level, number(getattr(getattr(self.build, "ctx", None), "level", 0)),
+                        lambda lv: models.pact_press_model(m.group(1), lv, minions, main, pact_scale)[0])
+                    if len(pact_steps) > 1:
+                        pact_got[1][0]["args"] = {**pact_got[1][0]["args"], "steps": pact_steps}
+                added, pact_mods, pact_notes = models.fit_added(*pact_got, time_scales(self.build))  # (TIME2)
                 if pact_level < line_level:
                     for note in pact_notes:
                         note["basis"] = (f"{note.get('basis', '')} (level {pact_level}, not the item's {line_level}: the "

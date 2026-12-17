@@ -33620,6 +33620,22 @@ def item_skill_level(line_level: int, built: int | None) -> int:
     return min(int(line_level), int(built)) if built else int(line_level)
 
 
+def granted_steps(requirements: list[dict], line_level: int, char_level: float, value_at) -> list[list[float]]:
+    """(MECHR30) [[Str, Dex, Int required, value]] by rising level for an item-granted skill: each level up to the line's
+    whose levelRequirement the character level meets (unread 0: every level), `requirements` the bridge's gemRequirements
+    rows, `value_at(level)` the model's value there. The bridge's DERIVED.added takes the highest step a calculation's
+    attributes meet, so a tree / gear trial adding attributes moves an item-granted skill's model as PoB moves its level."""
+    steps = []
+    for row in sorted(requirements or [], key=lambda r: number(r.get("level"))):
+        level = int(number(row.get("level")))
+        if level < 1 or level > int(line_level):
+            continue
+        if number(char_level) > 0 and number(row.get("levelRequirement")) > number(char_level):
+            continue
+        steps.append([number(row.get("str")), number(row.get("dex")), number(row.get("int")), float(value_at(level))])
+    return steps
+
+
 def pact_scale(name: str, level: int, average_damage: float) -> float:
     """(MECHR30) PoB's AverageDamage for the built Pact over its base's mean at `level`: the factor its modifiers, crit
     and the boss's resistance give a cast; 0 when PoB gives none."""
@@ -36865,7 +36881,9 @@ def fit_added(dps: float, mods: list[dict], notes: list[dict], scales: dict | No
     for m in mods:
         if m.get("kind") == "Derived" and m.get("fn") in ADDED_FNS:
             m = {**m, "value": int(round(m["value"] * fit)),
-                 "args": {k: (v * fit if k == "fixed" else v) for k, v in (m.get("args") or {}).items()}}
+                 "args": {k: (v * fit if k == "fixed" else
+                              [[*st[:3], st[3] * fit] for st in v] if k == "steps" else v)  # (MECHR30: by level)
+                          for k, v in (m.get("args") or {}).items()}}
         out.append(m)
     notes = [({**n, "basis": str(n.get("basis", "")) + f"; held to {fit:.0%} of its uses: the fight has no more time "
                "for it beside what pays more a second (the player-time ledger)",

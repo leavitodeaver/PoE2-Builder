@@ -2948,6 +2948,16 @@ committedAddedDPS = function(output)
 end
 function DERIVED.added(out, a)
 	local base = a.field and num(out[a.field]) * (a.factor or 1) or (a.fixed or 0)
+	-- (MECHR30) a.steps: {{str, dex, int, dps}, ...} by rising gem level, an item-granted skill's added DPS at each level
+	-- the character level allows: the highest whose attribute requirements this output's Str / Dex / Int meet (the game's
+	-- rule, 0.5.4 line 49, as CalcSetup getGrantedSkillLevel), so a tree / gear trial that adds attributes moves it
+	if a.steps and not a.field then
+		for _, s in ipairs(a.steps) do
+			if num(out.Str) >= num(s[1]) and num(out.Dex) >= num(s[2]) and num(out.Int) >= num(s[3]) then
+				base = num(s[4])
+			end
+		end
+	end
 	return math.floor(base * 100 + 0.5)
 end
 

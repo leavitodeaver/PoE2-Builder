@@ -45,3 +45,28 @@ def test_scaled_cast_scales_the_life_part_too():
     assert "UNSCALED" in plain[2][0]["basis"]
     assert f"= {2 * one_cast:,.0f}" in doubled[2][0]["basis"]
     assert doubled[0] > plain[0]
+
+
+def test_granted_steps_by_level_and_character_level():
+    reqs = [{"level": lv, "levelRequirement": req, "str": 0, "dex": 0, "int": 10 * lv}
+            for lv, req in ((1, 0), (2, 3), (3, 6), (20, 90))]
+    steps = models.granted_steps(reqs, 20, 80, lambda lv: lv * 1.5)
+    assert steps == [[0, 0, 10, 1.5], [0, 0, 20, 3.0], [0, 0, 30, 4.5]]  # level 20 needs character level 90
+    assert len(models.granted_steps(reqs, 2, 90, lambda lv: lv)) == 2  # never past the line's level
+    assert len(models.granted_steps(reqs, 20, 0, lambda lv: lv)) == 4  # unread character level: every level
+
+
+def test_fit_added_scales_the_steps():
+    mod = models.added_input("DarkPact", 100.0)
+    mod["args"] = {**mod["args"], "steps": [[0, 0, 10, 50.0], [0, 0, 300, 100.0]]}
+    marker = {**models.raw_mod("DPS", "MORE", -10, "Spark"), models.PLAYER_TIME_KEY: "Dark Pact's casts"}
+    got = models.fit_added(100.0, [mod], [], None)
+    assert got[1][0]["args"]["steps"][1][3] == 100.0  # no fit below 1: as given
+    import builder.search.models as mm
+    orig = mm.time_fit
+    try:
+        mm.time_fit = lambda mods, scales: 0.5
+        got = models.fit_added(100.0, [mod, marker], [], {})
+    finally:
+        mm.time_fit = orig
+    assert got[1][0]["args"]["steps"] == [[0, 0, 10, 25.0], [0, 0, 300, 50.0]]
