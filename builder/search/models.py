@@ -3280,7 +3280,8 @@ OTHER_METAS = {
                      "and Marks with its own equipment, one level lower than you, 20% more damage per different skill "
                      "used in the past 8 s, 80% less damage taken (game files 27353744). The bridge adds its monster to "
                      "PoB (installSocketCompanions: 45% damage, 10% life, 1 s), wielding a copy of your weapon where it "
-                     "may (a stand-in for the Squire's own weapon: the search doesn't choose its gear yet); the companion round fills its group",
+                     "may (a stand-in for the Squire's own weapon, which the search doesn't choose); the search buys its own gloves "
+                     "(gear.squire_gear_round, ITEMS22), not its shield or armour; the companion round fills its group",
     "Animus Splinters": "a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived "
                         "copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion "
                         "skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes "
@@ -4462,7 +4463,7 @@ COMPANION_ASSUMED = {
         "level lower than you (checked: game stat + poe2db header; not in-game tested), wielding a copy of your main-hand weapon where it is a non-Talisman melee martial weapon: a stand-in for "
         "the Squire's own weapon (the search doesn't choose its gear yet; MEDIUM-LOW). It has its own gear, given in "
         "the Skills Panel (RESEARCH113), so the copy's price is paid a second time (AUDIT93 A67-294 / A67-301: "
-        "Build.squire_weapon_price); its shield and armour aren't read (an UNDERCOUNT where they add damage). With any other weapon of yours it is taken as "
+        "Build.squire_weapon_price); its own gloves are bought and read (gear.squire_gear_round, ITEMS22), its shield and other armour aren't (an UNDERCOUNT where they add damage). With any other weapon of yours it is taken as "
         "unarmed and a skill naming its weapons does nothing (a lower bound). It uses the FIRST socketed skill (PoB's "
         "minion main skill), no higher than its minion level allows (MEDIUM); 20% more damage per different socketed "
         "skill, each taken as used within 8 s (MEDIUM: the companion's rotation is in no data; its Command skills' own "

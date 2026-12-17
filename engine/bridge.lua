@@ -3500,6 +3500,13 @@ function bridge.installSocketCompanions()
 			else
 				minionSkill.skillModList:NewMod("Damage", "MORE", kind.more * #ids, kind.label .. ": per different socketed skill")
 			end
+			if kind.squire then  -- (ITEMS22) the Squire's own gear (bridge.setSquireGear): its items' mods on its skills
+				for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+					for _, mod in ipairs(bridge.squireGear[slotName].mods) do
+						minionSkill.skillModList:AddMod(mod)
+					end
+				end
+			end
 		end
 	end
 	local buildModList = calcs.buildActiveSkillModList
@@ -7467,6 +7474,7 @@ end
 function bridge.newBuild()
 	wipeGlobalCache()
 	bridge.offhandStash = { }  -- (FIXUP4, AUDIT99 A67-384: a set-aside off hand is the old build's item)
+	bridge.squireGear, bridge.squireGearSlots = nil, nil  -- (ITEMS22: no Squire gear carried into another build)
 	newBuild()
 	BRIDGE_STALE = nil  -- (PARSE2, A67-300: a new build isn't the failed one)
 	return bridge.summary()
@@ -7488,6 +7496,7 @@ end
 function bridge.loadXml(args)
 	wipeGlobalCache()
 	bridge.offhandStash = { }  -- (FIXUP4, AUDIT99 A67-384: PoB's item ids restart, so the old item's id is another item)
+	bridge.squireGear, bridge.squireGearSlots = nil, nil  -- (ITEMS22: PoB's XML holds no Squire gear; Build re-applies it)
 	installDerived()  -- (the load calculates: a fresh engine's first load gets the derived outputs too, PassivePointsOver among them)
 	__mainObject__.promptMsg = nil  -- (PARSE2: an earlier call's kept error isn't this build's: recalc's note)
 	-- (SEEDFIX1 GAP 2, an UNDERCOUNT on paste) current PoB saves a choose-one ascendancy pick as
@@ -8633,6 +8642,57 @@ function bridge.characterRuneDeltas(args)
 		end
 	end
 	return { results = results, seconds = os.clock() - start }
+end
+
+-- (ITEMS22; RESEARCH119 V2: Summon Squire's panel has six gear slots) The Squire's OWN items, which PoB doesn't model:
+-- bridge.squireGear[slot] = { raw, mods }, each item's mods (Item.modList: its global lines; its local defences stay on
+-- the item) added to the Squire's skills' mod lists in createMinionSkills (installSocketCompanions), where the skill
+-- reads them through the minion's modDB. A Squire's damage and speed lines count; its own defences and Life don't (they
+-- would need the minion actor's modDB, which PoB builds in a local function: the low side). Gloves only for now.
+function bridge.setSquireGearItem(slotName, raw)
+	bridge.squireGear = bridge.squireGear or { }
+	if raw then
+		local item = makeItem(raw, "squire " .. tostring(slotName))
+		bridge.squireGear[slotName] = { raw = raw, mods = item.modList or (item.slotModList and item.slotModList[1]) or { } }
+	else
+		bridge.squireGear[slotName] = nil
+	end
+	local names = { }
+	for name in pairs(bridge.squireGear) do
+		names[#names + 1] = name
+	end
+	table.sort(names)
+	bridge.squireGearSlots = names
+end
+
+-- What-if Squire items: cases { slot = "Gloves", raw = "<item>" }, each scored, then the gear put back
+function bridge.squireGearDeltas(args)
+	local calcFunc = calculator()
+	local useFullDPS = args.fullDPS ~= false
+	local results = { }
+	local start = os.clock()
+	for i, case in ipairs(args.cases) do
+		local held = bridge.squireGear and bridge.squireGear[case.slot]
+		local ok, err = pcall(bridge.setSquireGearItem, case.slot, case.raw)
+		if ok then
+			wipeGlobalCache()  -- (the Squire's skills are cached per build: a what-if must rebuild them)
+			results[i] = derivedCalc(function() return calcFunc({ }, useFullDPS) end, args.fields)
+		else
+			results[i] = { error = tostring(err) }
+		end
+		bridge.setSquireGearItem(case.slot, held and held.raw or nil)
+	end
+	wipeGlobalCache()
+	return { results = results, seconds = os.clock() - start }
+end
+
+-- Commit the Squire's item in a slot (raw nil takes it off), then recalculate
+function bridge.setSquireGear(args)
+	bridge.setSquireGearItem(args.slot, args.raw)
+	wipeGlobalCache()
+	local start = os.clock()
+	recalc()
+	return { seconds = os.clock() - start, summary = bridge.summary(), stats = pickStats(build.calcsTab.mainOutput, args.fields) }
 end
 
 -- Commit a rune into a character rune slot (saved in the item set: ItemsTab's RuneSlot elements), then recalculate

@@ -1,0 +1,897 @@
+{
+ "_source": "game-27434897 (1.0.0c) Mods.json rows with Domain 30 (Bloodforged), GenerationType 2 (suffix), \"of Blood\"; group = the row's ModFamily Id (the row id where it has none); tags = SpawnWeight tags with weight > 0 (all weight 1); lines = the in-game text (statdesc); pob_gems = the PoB 1.0 Gems.lua name of the skill ModGrantedSkills grants (SkillGems -> BaseItemType), where PoB has one. Written by scratch/items22/gen_bf.py (ITEMS22).",
+ "mods": [
+  {
+   "id": "ConquerorsTrapExtractAdditionalImpale1",
+   "level": 65,
+   "group": "ImpaleSurpassingChanceExtraction",
+   "tags": [
+    "trap"
+   ],
+   "lines": [
+    "(25-40)% Surpassing chance to extract an additional Impale"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsMarakethRingWindSkillLevel1",
+   "level": 65,
+   "group": "IncreaseSocketedGemLevel",
+   "tags": [
+    "ring"
+   ],
+   "lines": [
+    "+1 to Level of all Wind Skill Gems"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsMarakethRingEnemyStormElementalResistance1",
+   "level": 65,
+   "group": "EnemyElementalResistanceInStorms",
+   "tags": [
+    "ring"
+   ],
+   "lines": [
+    "Enemies in your Storms have -(15-25)% to all Elemental Resistances"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsMarakethRingSkillSpeedInStorm1",
+   "level": 65,
+   "group": "IncreasedSkillSpeed",
+   "tags": [
+    "ring"
+   ],
+   "lines": [
+    "(10-12)% increased Skill Speed while in Storm Skills you use yourself"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsMarakethRingBreakArmourOnStun1",
+   "level": 65,
+   "group": "ArmourBreak",
+   "tags": [
+    "ring"
+   ],
+   "lines": [
+    "Break (10-25)% of Armour on Heavy Stunning an Enemy"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsMarakethRingReservationEfficiency1",
+   "level": 65,
+   "group": "ReducedManaReservationsCost",
+   "tags": [
+    "ring"
+   ],
+   "lines": [
+    "(5-10)% increased Reservation Efficiency of Skills"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsAmuletUnleash1",
+   "level": 65,
+   "group": "ConquerorsAmuletUnleash1",
+   "tags": [
+    "amulet"
+   ],
+   "lines": [
+    "Grants Skill: Unleash"
+   ],
+   "pob_gems": [
+    "Unleash"
+   ]
+  },
+  {
+   "id": "ConquerorsAmuletImpurty1",
+   "level": 65,
+   "group": "ConquerorsAmuletImpurty1",
+   "tags": [
+    "amulet"
+   ],
+   "lines": [
+    "Grants Skill: Impurity"
+   ],
+   "pob_gems": [
+    "Impurity"
+   ]
+  },
+  {
+   "id": "ConquerorsAmuletSpellslinger1",
+   "level": 65,
+   "group": "ConquerorsAmuletSpellslinger1",
+   "tags": [
+    "amulet"
+   ],
+   "lines": [
+    "Grants Skill: Spellslinger"
+   ],
+   "pob_gems": [
+    "Spellslinger"
+   ]
+  },
+  {
+   "id": "ConquerorsAmuletSigilOfPower1",
+   "level": 65,
+   "group": "ConquerorsAmuletSigilOfPower1",
+   "tags": [
+    "amulet"
+   ],
+   "lines": [
+    "Grants Skill: Sigil of Power"
+   ],
+   "pob_gems": [
+    "Sigil of Power"
+   ]
+  },
+  {
+   "id": "ConquerorsAmuletBloodGroundBoost1",
+   "level": 65,
+   "group": "BloodGround",
+   "tags": [
+    "amulet"
+   ],
+   "lines": [
+    "Skills which can be boosted by Elemental Ground Surfaces can\nalso be Boosted by Blood Ground"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsAmuletOpeningStrikeLeech1",
+   "level": 65,
+   "group": "LifeLeech",
+   "tags": [
+    "amulet"
+   ],
+   "lines": [
+    "Opening Blows Leech 30% of Physical Attack Damage as Life"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsAmuletNewDazeOnBlind1",
+   "level": 65,
+   "group": "DazeBuildup",
+   "tags": [],
+   "lines": [],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsAmuletBlindOnWarcry1",
+   "level": 65,
+   "group": "Blind",
+   "tags": [
+    "amulet"
+   ],
+   "lines": [
+    "Warcries inflict Blind"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsAmuletGainDarknessChaosSkills1",
+   "level": 65,
+   "group": "GainDarkness",
+   "tags": [
+    "amulet"
+   ],
+   "lines": [
+    "Gain 1 Darkness on Hit with Chaos Skills"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsAmuletWarcrySkillLevels1",
+   "level": 65,
+   "group": "IncreaseSocketedGemLevel",
+   "tags": [
+    "amulet"
+   ],
+   "lines": [
+    "+(2-3) to Level of all Warcry Skill Gems"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsHelmetVampireShrines1",
+   "level": 65,
+   "group": "ShrinesBecomeVampireShrines",
+   "tags": [
+    "helmet"
+   ],
+   "lines": [
+    "Shrine Buffs you gain become Vampiric Shrine Buffs"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsHelmetReducedCurseDuration1",
+   "level": 65,
+   "group": "CurseDuration",
+   "tags": [
+    "helmet"
+   ],
+   "lines": [
+    "Curse Skills have (30-50)% reduced Skill Effect Duration"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsHelmetGainGloryOnWarcry1",
+   "level": 65,
+   "group": "GloryOnWarcry",
+   "tags": [
+    "helmet"
+   ],
+   "lines": [
+    "Skills generate (3-5) Glory when you Warcry"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsDaggerEngulfInDarknessChaosSkills1",
+   "level": 65,
+   "group": "GainDarkness",
+   "tags": [
+    "dagger"
+   ],
+   "lines": [
+    "Trigger Engulf In Darkness on Hit with Chaos Skills"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsDaggerAmbushingCorruptedBlood1",
+   "level": 65,
+   "group": "CorruptedBloodFromAmbush",
+   "tags": [
+    "dagger"
+   ],
+   "lines": [
+    "Ambushing Hits inflict Corrupted Blood equal to (30-50)% of Damage"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsSwordVampiricSandDisks1",
+   "level": 65,
+   "group": "VampiricSandDisks",
+   "tags": [
+    "sword"
+   ],
+   "lines": [
+    "Your Sand Disks are Vampiric",
+    "Trigger Blood Pool when your Sand Disks expire"
+   ],
+   "pob_gems": [
+    "Blood Pool"
+   ]
+  },
+  {
+   "id": "ConquerorsSpearCorruptedBlood1",
+   "level": 65,
+   "group": "PhysicalDamageInflictsCorruptedBlood",
+   "tags": [
+    "spear"
+   ],
+   "lines": [
+    "Inflicts Corrupted Blood equal to (25-35)% of Physical Hit Damage"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsCasterPhysicalSpellsInflictBleed1",
+   "level": 65,
+   "group": "PhysicalSpellsInflictBleed",
+   "tags": [
+    "wand",
+    "staff"
+   ],
+   "lines": [
+    "Physical Spell Hits inflict Bleeding"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsTalismanAllFormsLunarBlessing1",
+   "level": 65,
+   "group": "TalismanAllFormsLunarBlessing",
+   "tags": [
+    "talisman"
+   ],
+   "lines": [
+    "Lunar Blessing remains active in Bear and Wyvern Forms"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsTalismanAllFormsWalkingCalamity1",
+   "level": 65,
+   "group": "TalismanAllFormsWalkingCalamity",
+   "tags": [
+    "talisman"
+   ],
+   "lines": [
+    "Walking Calamity remains active in Werewolf and Wyvern Forms"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsMeleeStrikesSplash1",
+   "level": 65,
+   "group": "MeleeSplash",
+   "tags": [
+    "mace",
+    "talisman",
+    "sword",
+    "spear",
+    "warstaff"
+   ],
+   "lines": [
+    "Strikes deal Splash Damage"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsMaceSlamsInflictImpales1",
+   "level": 65,
+   "group": "SlamsInflictImpales",
+   "tags": [
+    "mace"
+   ],
+   "lines": [
+    "Impales (1-2) times on Hit with Slam Skills"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsCrossbowMergingProjectiles1",
+   "level": 65,
+   "group": "AdditionalProjectiles",
+   "tags": [
+    "crossbow"
+   ],
+   "lines": [
+    "(15-25)% chance to double Projectiles of Merging Skills"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsCrossbowLastBoltBleeds1",
+   "level": 65,
+   "group": "CrossbowLastBoltBleeds",
+   "tags": [
+    "crossbow"
+   ],
+   "lines": [
+    "The final bolt of Crossbow Attacks inflicts Bleeding on Hit"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBowPoisonOnHit1",
+   "level": 65,
+   "group": "ChanceToPoisonWithAttacks",
+   "tags": [
+    "bow"
+   ],
+   "lines": [
+    "Always Poison on Hit with Attacks"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBowNaturesArchonOnOvergrow1",
+   "level": 65,
+   "group": "ChanceToGainNaturesArchon",
+   "tags": [
+    "bow"
+   ],
+   "lines": [
+    "(20-30)% chance to gain Nature's Archon when your Plants Overgrow"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBowAttacksRepeat1",
+   "level": 65,
+   "group": "RepeatAttack",
+   "tags": [
+    "bow"
+   ],
+   "lines": [
+    "Repeatable Attacks have (15-25)% chance to Repeat an additional time"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsQuarterstaffFreezeConsumption1",
+   "level": 65,
+   "group": "AdditionalFreezeConsumption",
+   "tags": [
+    "warstaff",
+    "trap"
+   ],
+   "lines": [
+    "Freeze you inflict can be Consumed +1 times before being removed"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsQuarterstaffDazeOnHitChance1",
+   "level": 65,
+   "group": "DazeBuildup",
+   "tags": [
+    "warstaff"
+   ],
+   "lines": [
+    "(10-20)% chance to Daze on Hit"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBodyArmourWitheringPresence1",
+   "level": 65,
+   "group": "ConquerorsBodyArmourWitheringPresence1",
+   "tags": [
+    "body_armour"
+   ],
+   "lines": [
+    "Grants Skill: Withering Presence"
+   ],
+   "pob_gems": [
+    "Withering Presence"
+   ]
+  },
+  {
+   "id": "ConquerorsBodyArmourHeartOfIce1",
+   "level": 65,
+   "group": "ConquerorsBodyArmourHeartOfIce1",
+   "tags": [
+    "body_armour"
+   ],
+   "lines": [
+    "Grants Skill: Heart of Ice"
+   ],
+   "pob_gems": [
+    "Heart of Ice"
+   ]
+  },
+  {
+   "id": "ConquerorsBodyArmourImmuneToCorruptedBlood1",
+   "level": 65,
+   "group": "CorruptedBlood",
+   "tags": [
+    "body_armour"
+   ],
+   "lines": [
+    "Corrupted Blood cannot be inflicted on you"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBodyArmourAvoidArmourBreak1",
+   "level": 65,
+   "group": "ArmourBreakTaken",
+   "tags": [
+    "str_dex_int_armour",
+    "str_int_armour",
+    "str_dex_armour",
+    "str_armour"
+   ],
+   "lines": [
+    "100% reduced Armour Break taken"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBodyArmourDexAppliesToEle1",
+   "level": 65,
+   "group": "ConquerorsBodyArmourDexAppliesToEle1",
+   "tags": [
+    "str_dex_int_armour",
+    "dex_int_armour",
+    "str_dex_armour",
+    "dex_armour"
+   ],
+   "lines": [
+    "(10-15)% of Evasion Rating also grants Elemental Damage reduction"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBodyArmourManaRecoupFromEle1",
+   "level": 65,
+   "group": "ConquerorsBodyArmourManaRecoupFromEle1",
+   "tags": [
+    "str_dex_int_armour",
+    "dex_int_armour",
+    "str_int_armour",
+    "int_armour"
+   ],
+   "lines": [
+    "(15-20)% of Elemental Damage taken Recouped as Life"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBodyArmourGainLifeAsEnergyShield1",
+   "level": 65,
+   "group": "MaximumEnergyShieldAsPercentageOfLife",
+   "tags": [
+    "body_armour"
+   ],
+   "lines": [
+    "Gain (5-10)% of maximum Life as Extra maximum Energy Shield"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGlovesPinConsumption1",
+   "level": 65,
+   "group": "PinBuildup",
+   "tags": [
+    "gloves"
+   ],
+   "lines": [
+    "Pinned you inflict on Rare or Unique targets can be Consumed +1 time before being removed"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGlovesCriticalCullingStrike1",
+   "level": 65,
+   "group": "CullingStrikeOnCriticalHit",
+   "tags": [
+    "gloves"
+   ],
+   "lines": [
+    "Critical Strikes have Culling Strike"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGlovesApplyHauntedOnBlind1",
+   "level": 65,
+   "group": "ApplyHauntedOnBlind",
+   "tags": [
+    "gloves"
+   ],
+   "lines": [
+    "Inflict Haunted for 6 seconds on Blinding an enemy"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGlovesBlindEffect1",
+   "level": 65,
+   "group": "BlindEffect",
+   "tags": [
+    "gloves"
+   ],
+   "lines": [
+    "(40-50)% increased Blind Effect"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBootsDecompose1",
+   "level": 65,
+   "group": "ConquerorsBootsDecompose1",
+   "tags": [
+    "boots"
+   ],
+   "lines": [
+    "Grants Skill: Decompose"
+   ],
+   "pob_gems": [
+    "Decompose"
+   ]
+  },
+  {
+   "id": "ConquerorsBootsImmuneToChill1",
+   "level": 65,
+   "group": "ImmuneToChill",
+   "tags": [
+    "boots"
+   ],
+   "lines": [
+    "Immune to Chill"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBootsImmuneToFreeze1",
+   "level": 65,
+   "group": "CannotBeFrozen",
+   "tags": [
+    "boots"
+   ],
+   "lines": [
+    "Cannot be Frozen"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsSceptrePuppetMasterEffect1",
+   "level": 65,
+   "group": "PuppeteerEffect",
+   "tags": [
+    "scepter"
+   ],
+   "lines": [
+    "(20-30)% increased Effect of Puppet Master"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsSceptreAlliesGainRage1",
+   "level": 65,
+   "group": "RageOnHit",
+   "tags": [
+    "scepter"
+   ],
+   "lines": [],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBeltPurityOfFire1",
+   "level": 65,
+   "group": "ConquerorsBeltPurityOfFire1",
+   "tags": [
+    "belt"
+   ],
+   "lines": [
+    "Grants Skill: Purity of Fire"
+   ],
+   "pob_gems": [
+    "Purity of Fire"
+   ]
+  },
+  {
+   "id": "ConquerorsBeltPurityOfIce1",
+   "level": 65,
+   "group": "ConquerorsBeltPurityOfIce1",
+   "tags": [
+    "belt"
+   ],
+   "lines": [
+    "Grants Skill: Purity of Ice"
+   ],
+   "pob_gems": [
+    "Purity of Ice"
+   ]
+  },
+  {
+   "id": "ConquerorsBeltPurityOfLightning1",
+   "level": 65,
+   "group": "ConquerorsBeltPurityOfLightning1",
+   "tags": [
+    "belt"
+   ],
+   "lines": [
+    "Grants Skill: Purity of Lightning"
+   ],
+   "pob_gems": [
+    "Purity of Lightning"
+   ]
+  },
+  {
+   "id": "ConquerorsBeltLeftRingEffect1",
+   "level": 65,
+   "group": "RingBonuses",
+   "tags": [
+    "belt"
+   ],
+   "lines": [
+    "(15-20)% increased bonuses gained from left Equipped Ring"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBeltRightRingEffect1",
+   "level": 65,
+   "group": "RingBonuses",
+   "tags": [
+    "belt"
+   ],
+   "lines": [
+    "(15-20)% increased bonuses gained from right Equipped Ring"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBeltMagebloodLegacy1",
+   "level": 65,
+   "group": "MagesLegacy",
+   "tags": [
+    "belt"
+   ],
+   "lines": [],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsBeltGrantsTriggerBloodNovaOnUsingLifeFlask1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "belt"
+   ],
+   "lines": [
+    "Trigger Blood Nova when you use a Life Flask"
+   ],
+   "pob_gems": [
+    "Blood Nova"
+   ]
+  },
+  {
+   "id": "ConquerorsBeltAdditionalCharmSlot1",
+   "level": 65,
+   "group": "AdditionalCharm",
+   "tags": [
+    "belt"
+   ],
+   "lines": [
+    "+1 Charm Slot"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGrantsTriggerToxicPustuleOnPoison1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "dagger",
+    "bow"
+   ],
+   "lines": [
+    "Trigger Toxic Pustule when you Poison an enemy"
+   ],
+   "pob_gems": [
+    "Toxic Pustules"
+   ]
+  },
+  {
+   "id": "ConquerorsGrantsTriggerFleshChunksOnKill1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "sword",
+    "talisman"
+   ],
+   "lines": [
+    "Trigger Flesh Chunks on kill"
+   ],
+   "pob_gems": [
+    "Flesh Chunks"
+   ]
+  },
+  {
+   "id": "ConquerorsGrantsTriggerImpalingBladeOnHeavyStun1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "dagger",
+    "sword"
+   ],
+   "lines": [
+    "Trigger Impaling Blade when you Heavy Stun an enemy"
+   ],
+   "pob_gems": [
+    "Impaling Blade"
+   ]
+  },
+  {
+   "id": "ConquerorsGrantsTriggerIceFragmentsOnHitVsFrozenEnemy1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "spear",
+    "crossbow",
+    "warstaff"
+   ],
+   "lines": [
+    "Trigger Ice Fragments when you Hit a Frozen enemy"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "wand",
+    "staff"
+   ],
+   "lines": [
+    "Trigger Elemental Discharge when you Consume Ignite"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGrantsTriggerBoneShrapnelOnPin1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [],
+   "lines": [
+    "Trigger Bone Shrapnel when Pinning an enemy"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGrantsTriggerAcceleratedGrowthOnDrench1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "staff",
+    "wand"
+   ],
+   "lines": [
+    "Trigger Accelerated Growth when you Drench an enemy"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGrantsSpendPowerChargeToTriggerMoonbeamOnHit1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "warstaff",
+    "spear",
+    "talisman"
+   ],
+   "lines": [
+    "Spend a Power Charge if able when you Hit an enemy to Trigger Moonbeams"
+   ],
+   "pob_gems": [
+    "Moonbeams"
+   ]
+  },
+  {
+   "id": "ConquerorsGrantsSpendEnduranceChargeToTriggerCraterOnSlamLanding1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "mace",
+    "talisman"
+   ],
+   "lines": [
+    "Spend an Endurance Charge if able when you Slam to Trigger Crater"
+   ],
+   "pob_gems": []
+  },
+  {
+   "id": "ConquerorsGrantsSpendFrenzyChargeToTriggerBuriedBladeOnHit1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [],
+   "lines": [
+    "Spend a Frenzy Charge if able when Hitting an enemy to Trigger Buried Blade"
+   ],
+   "pob_gems": [
+    "Buried Blade"
+   ]
+  },
+  {
+   "id": "ConquerorsGrantsTriggerSkitteringStoneOnSlam1",
+   "level": 65,
+   "group": "GrantedSkill",
+   "tags": [
+    "mace",
+    "talisman",
+    "warstaff"
+   ],
+   "lines": [
+    "Trigger Skittering Stone on Slam"
+   ],
+   "pob_gems": [
+    "Skittering Stone"
+   ]
+  }
+ ]
+}

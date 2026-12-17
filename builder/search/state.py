@@ -489,6 +489,9 @@ class Build:
         self.extra_stats: dict = {}
         # Runes in character rune slots (Martial Artist's Runic Meridians; bridge.characterRunes): slot -> (rune, price)
         self.character_runes: dict[str, tuple[str, float]] = {}
+        # (ITEMS22) Summon Squire's OWN items (gear.squire_gear_round; bridge.setSquireGear): slot -> ItemOption. PoB's XML
+        # doesn't hold them: call() puts them back in the bridge after every loadXml
+        self.squire_gear: dict[str, ItemOption] = {}
         # The request's boss for models reading it from the stats ({"_boss": name}; inner.boss_stats), on every result
         self.boss_stats: dict = {}
         # Life / Mana recovery a second from the sources PoB gives per event or not at all (kills, Remnants, charms,
@@ -588,6 +591,9 @@ class Build:
                     result = self._skip_unloadable(method, kwargs, again)
             else:
                 result = self._skip_unloadable(method, kwargs, error)
+        if method == "loadXml" and getattr(self, "squire_gear", None):  # (ITEMS22: the bridge's load cleared them)
+            for slot, option in sorted(self.squire_gear.items()):
+                self._dispatch("setSquireGear", {"slot": slot, "raw": option.raw, "fields": []})
         if method == "allocate" and self._stonefist_toggled(kwargs):
             gloves = self.equipped.get("Gloves") if hasattr(self, "equipped") else None
             if gloves is not None and gloves.raw:
@@ -1287,6 +1293,19 @@ class Build:
             self.character_runes[slot] = (rune, price or 0.0)
         return self._committed(result)
 
+    def squire_gear_deltas(self, slot: str, raws: list[str]) -> list[tuple[float, dict]]:
+        """(ITEMS22) What-if items for the Squire's own `slot` (bridge.squireGearDeltas)."""
+        return self._deltas("squireGearDeltas", [{"slot": slot, "raw": raw} for raw in raws])
+
+    def set_squire_gear(self, slot: str, option: ItemOption | None) -> float:
+        """(ITEMS22) Commit the Squire's own item in `slot` (None takes it off; bridge.setSquireGear)."""
+        result = self.call("setSquireGear", slot=slot, raw=option.raw if option else None, fields=self.objective.fields)
+        if option is None:
+            self.squire_gear.pop(slot, None)
+        else:
+            self.squire_gear[slot] = option
+        return self._committed(result)
+
     def set_config(self, values: dict[str, Any]) -> float:
         return self._committed(self.call("setConfig", vars=values, fields=self.objective.fields))
 
@@ -1380,7 +1399,7 @@ class Build:
     OWN_FIELDS = frozenset({
         "engine", "ctx", "objective", "report", "label", "stats", "score", "evals", "_stonefist", "commits", "started",
         "phase", "_last_report", "equipped", "alloy_raws", "locked_slots", "reverts", "after_load", "snapshot_state",
-        "restores", "item_rescore_restores", "drifts", "over_budget", "extra_stats", "character_runes", "boss_stats", "recovery_sources",
+        "restores", "item_rescore_restores", "drifts", "over_budget", "extra_stats", "character_runes", "squire_gear", "boss_stats", "recovery_sources",
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
@@ -1408,6 +1427,7 @@ class Build:
         snap = {"xml": self.call("exportXml")["xml"], "equipped": dict(self.equipped), "score": self.score,
                 "stats": dict(self.stats), "extra_stats": dict(self.extra_stats),
                 "recovery_sources": dict(self.recovery_sources), "character_runes": dict(self.character_runes),
+                "squire_gear": dict(self.squire_gear),  # (ITEMS22: not in the XML)
                 # (SEARCH50; MECHB78's note, the manager 29 Nov ~19:08) the main skill's own share of each recovery
                 # source (MECHC74: Assumptions.life_mana_income sets it beside recovery_sources): kept with them, so a
                 # restored state reads its own, not the last trial's (models.main_hit_income's clamp only bounded it)
@@ -1424,6 +1444,7 @@ class Build:
         return snap
 
     def restore(self, snap: dict) -> None:
+        self.squire_gear = dict(snap.get("squire_gear") or {})  # (ITEMS22: call() re-applies them after the load)
         self.call("loadXml", xml=snap["xml"])
         if snap.get("virtual"):  # (R10 NEWS3: POE2_SEARCH_CARRY=0's snapshot; with CARRY on, carried() keeps them)
             from builder.preview import master_at_arms
@@ -1470,6 +1491,7 @@ class Build:
         """Divines spent on items, runes in character rune slots and priced gems."""
         total = sum(option.price or 0.0 for option in self.equipped.values())
         total += sum(price or 0.0 for _, price in self.character_runes.values())
+        total += sum(option.price or 0.0 for option in (getattr(self, "squire_gear", None) or {}).values())  # (ITEMS22)
         gem_copies: dict[str, int] = {}
         groups = self.groups()
         total += self.squire_weapon_price(groups)

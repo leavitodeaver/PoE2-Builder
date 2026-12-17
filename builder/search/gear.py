@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 from builder import clock, rules10
 from builder.search import alloys, anoints, cultivated, desecrated, essences, influence, rares
+from builder.search import bloodforged  # (ITEMS22: the Conquerors league's Bloodforged suffixes)
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: why a required unique has no slot)
 from builder.search import wildwood10  # (R10 UNIQ10: the charm slots Pragmatism's Wildwood Empowerment fills)
@@ -355,6 +356,16 @@ def round_log(path: str, row: dict) -> None:
 # (SEARCHC1) "0": a socket no rune scored for stays empty, as before (Gear.fill_sockets; ON by default: THE USER 23 Nov,
 # never an empty rune socket; a filler never lowers the score)
 SWITCH_FILL_SOCKETS = "POE2_SEARCH_FILL_SOCKETS"
+
+
+def squire_in(groups: list[dict]) -> bool:
+    """(ITEMS22) An enabled group holds Summon Squire and a skill it uses (state.Build.squire_weapon_price's test)."""
+    for group in groups:
+        gems = [g for g in group.get("gems") or [] if g.get("enabled", True)]
+        if (group.get("enabled", True) and any(g["name"] == "Summon Squire" for g in gems)
+                and any(not g["support"] and g["name"] != "Summon Squire" for g in gems)):
+            return True
+    return False
 
 
 def fill_sockets_enabled() -> bool:
@@ -1477,6 +1488,9 @@ class Gear:
 
     def left_for(self, slot: str) -> float:
         """Divines this slot may spend: the budget minus everything else already bought."""
+        if getattr(self, "_squire_slot", None) == slot:  # (ITEMS22: the Squire's own item in place of its own)
+            held = self.build.squire_gear.get(slot)
+            return self.ctx.budget - self.build.spent() + ((held.price or 0.0) if held else 0.0)
         current = self.build.equipped.get(slot)
         left = self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0)
         caps = getattr(self, "left_caps", None)  # (FINALIZE12, trade_down: a slot held to a share of the money)
@@ -1521,6 +1535,8 @@ class Gear:
     def deltas(self, slot: str, raws: list[str]) -> list[tuple[float, dict]]:
         """Item what-ifs for one slot; a flask or charm is scored with its slot on only if a boss
         fight sustains its effect, and with the flask recovery it would bring."""
+        if getattr(self, "_squire_slot", None) == slot:  # (ITEMS22: the Squire's own item, squire_gear_round)
+            return self.build.squire_gear_deltas(slot, raws)
         cases = [{"slot": slot, "raw": raw} for raw in raws]
         if not is_flask_slot(slot):
             return self.build.item_deltas(cases)
@@ -1650,6 +1666,8 @@ class Gear:
     def restriction(self, slot: str) -> str | None:
         """"normal" (only a Normal item), "empty" (nothing) or None, from the build's current lines. Read once per
         commit (Build._build_texts caches sourceLines by commit)."""
+        if getattr(self, "_squire_slot", None) == slot:  # (ITEMS22: your lines don't restrict the Squire's item)
+            return None
         commits = getattr(self.build, "commits", None)
         cached = self.__dict__.get("_restrictions")
         if cached is None or cached[0] != commits:
@@ -1943,7 +1961,7 @@ class Gear:
         that can roll one; with a list of them, one affix for each, on a base that can roll them all. With `variant`, the base's implicit is that variant's (Absent Amulet's Cast on Critical)."""
         if self.restriction(slot) is not None:  # a rare isn't a Normal item; an unusable slot takes nothing
             return None
-        if slot in self.pick_groups:  # (SLOTS1) the picked mod groups, beside any rule the caller gives
+        if slot in self.pick_groups and getattr(self, "_squire_slot", None) != slot:  # (SLOTS1) the picked mod groups
             required = [*requires(required), *self.pick_rules(slot)]
         bases = [o for o in self.options(slot) if not o.unique and (base_name is None or o.base == base_name)]
         if not bases or clock.now() > deadline:
@@ -2016,7 +2034,9 @@ class Gear:
             return None
         # (SEARCHD1 hook) the rare keeps the affixes it has either way; a cut one is said in the result, a finished one
         # clears its slot's row
-        if cut and len(chosen) < sum(limits.values()):
+        if getattr(self, "_squire_slot", None) == slot:  # (ITEMS22: the Squire's item isn't the slot's own: no row)
+            pass
+        elif cut and len(chosen) < sum(limits.values()):
             unfinished.note(self, "gear", slot, len(chosen), sum(limits.values()), "affixes",
                             "the item built for this slot stopped adding affixes when time ran out; the slot keeps the "
                             "best item found")
@@ -2045,6 +2065,10 @@ class Gear:
                                                       left, deadline)
             if desecrated_option is not None:
                 return desecrated_option
+        if not magic and bloodforged.enabled() and math.isinf(self.ctx.budget):  # (ITEMS22: one Bloodforged suffix)
+            blooded = self.bloodforged_trial(slot, base, base_option, level, limits, chosen, current, deadline)
+            if blooded is not None:
+                return blooded
         augmented = []  # (one augment an item: the Alloys' lower reading, kept for the Perfect Essences too)
         if not magic and alloys.enabled():  # (SEARCH29: an Alloy in place of a random modifier, builder/search/alloys.py)
             alloyed = self.alloy_trial(slot, base, base_option, level, pools, limits, chosen, current, left, deadline)
@@ -2108,7 +2132,7 @@ class Gear:
         and the full item is checked once: if the fills together lower its score, none is kept. Returns (the fills,
         the item's score with them: `current` when none is kept; SEARCHB6: build_rare scored it again before)."""
         if clock.now() > deadline:
-            if len(chosen) < sum(limits.values()):  # (SEARCHD1 hook: the open affix slots stay open, said in the result)
+            if len(chosen) < sum(limits.values()) and getattr(self, "_squire_slot", None) != slot:  # (SEARCHD1 hook)
                 unfinished.note(self, "gear", slot, len(chosen), sum(limits.values()), "affixes",
                                 "time ran out before its empty affix slots were filled; the item keeps the affixes it has")
             return [], current
@@ -3137,6 +3161,55 @@ class Gear:
                           "ssf" if ssf else "estimate (craft route: Desecration)", base_option.level, rare=True,
                           affixes=tuple(line for a in affixes for line in a.lines), craft_route=(note, *steps))
 
+    BLOODFORGED_KEEP = 3  # Bloodforged rows (by a screen what-if) fully tried (ITEMS22; a search budget)
+
+    def bloodforged_trial(self, slot: str, base: dict, base_option: ItemOption, level: int, limits: dict,
+                          chosen: list, current: float, deadline: float) -> ItemOption | None:
+        """(ITEMS22) The rare with one Bloodforged suffix (bloodforged.py: a Bloodvial's Bloodmark in place of a suffix,
+        Reforged), in place of each suffix or where the suffixes have room, if it beats the plain rare `chosen` (score
+        `current`). Only without a budget cap or in SSF (the caller): no Bloodvial / Reforge price exists, so the item is
+        priced at the plain rare's market price, a lower bound, labelled "price unknown"."""
+        rows = bloodforged.pool(rares.pool_tags(base), level)
+        vial = bloodforged.vial(base["type"], desecrated.family(base["type"]))
+        if not rows or vial is None or "Suffix" not in limits or clock.now() > deadline:
+            return None
+        fresh = [Affix(r["id"], r["group"], "Suffix", 1, tuple(roll(line, self.pools.roll) for line in bloodforged.lines(r)),
+                       level=bloodforged.LEVEL) for r in rows if bloodforged.lines(r)]
+        if not fresh:
+            return None
+        screen = self.deltas(slot, [rare_text(slot, base, level, chosen + [a]) for a in fresh])
+        top = [a for s, a in sorted(((s, a) for (s, _), a in zip(screen, fresh)), key=lambda x: -x[0])
+               if s > current + EPSILON][:self.BLOODFORGED_KEEP]
+        trials = []
+        for a in top:
+            if sum(1 for x in chosen if x.type == "Suffix") < limits["Suffix"]:
+                variants = [list(chosen)]
+            else:
+                variants = [[x for x in chosen if x is not out] for out in chosen if out.type == "Suffix"]
+            trials += [kept + [a] for kept in variants if a.group not in held_keys(kept)]
+        if not trials or clock.now() > deadline:
+            return None
+        scored = self.deltas(slot, [rare_text(slot, base, level, t) for t in trials])
+        value, i = max(((s, i) for i, (s, _) in enumerate(scored)), key=lambda x: x[0])
+        if value <= current + EPSILON:
+            return None
+        affixes = trials[i]
+        affix = affixes[-1]
+        ssf = self.ctx.ssf
+        stand_in = (f"; \"Grants Skill: Level {bloodforged.GRANT_LEVEL} ...\" is a stand-in so PoB builds the skill (the "
+                    f"game gives no level; assumed {bloodforged.GRANT_LEVEL})" if any(
+                        line.startswith("Grants Skill: Level") for line in affix.lines) else "")
+        note = (f"one Bloodforged suffix ({affix.lines[0]}): a {vial} Bloodmarks a suffix, then Reforging turns it into one "
+                f"of this base's {len(rows)} Bloodforged suffixes at random (fractured, one per item); a miss can't be "
+                f"marked again, so 1 in {len(rows)} rares hits{stand_in}{bloodforged.unscored_note(affix.lines)}")
+        steps = (f"buy or craft the rare without this suffix (its other affixes as listed), {len(rows)} copies on average",
+                 f"apply a {vial} on a suffix, then Reforge the item; repeat on a fresh rare until it rolls this one")
+        return ItemOption(f"Rare {base['type']}", base["name"], base["type"], base.get("subType"),
+                          rare_text(slot, base, level, affixes), False, None if ssf else rare_price(slot, affixes[:-1]),
+                          "ssf" if ssf else f"price unknown (the plain rare's market price only: {len(rows)} tries of "
+                          f"the rare + a {vial} + the Reforge aren't priced; Bloodforged craft)", base_option.level,
+                          rare=True, affixes=tuple(line for a in affixes for line in a.lines), craft_route=(note, *steps))
+
     def socketed(self, slot: str, option: ItemOption, deadline: float, trial: bool = False) -> ItemOption:
         """The option with its sockets filled by the runes that score best (its socket-bound runes stay: SEARCH30).
         Its socket count: the option's own (`sockets`, an extra-socket route's) or the base's. With
@@ -3963,6 +4036,8 @@ class Gear:
             tail_deadline, swap_deadline = tail_ends(round_start, round_end, tail_start, tail_deadline, swap_deadline)
         if whole:
             improved = self.character_rune_round(tail_deadline) or improved
+        if whole:
+            improved = self.squire_gear_round(tail_deadline) or improved  # (ITEMS22: the Squire's own gloves)
         if whole and os.environ.get(SWITCH_RESIST_SWAP, "0") == "1":
             self.resist_swap_rows = self.resist_swap_round(swap_deadline)  # (kept for probes: one row per pair tried)
             improved = any(row["kept"] for row in self.resist_swap_rows) or improved
@@ -4135,6 +4210,38 @@ class Gear:
     # 199 of 313 rows) that the character's level allows, the request doesn't forbid, has a price within the budget and
     # keeps per-character augment limits, and keeps the best that raises the score. Without the passive, a rune left
     # in a slot is taken out (PoB doesn't count it, and it would cost).
+    SQUIRE_SLOTS = ("Gloves",)  # (ITEMS22: of its six (RESEARCH119 V2), the one whose lines move its damage most)
+
+    def squire_gear_round(self, deadline: float) -> bool:
+        """(ITEMS22; the manager 16 Dec 23:03) Summon Squire's OWN gloves: with an enabled Squire group holding a skill,
+        the best rare gloves for the Squire (_build_rare, every what-if through Build.squire_gear_deltas: the item's
+        mods on the Squire's skills, bridge.setSquireGear), kept if it beats the Squire's current gloves (or none)
+        after its price. Its damage and speed lines count; its defences don't (the low side, the bridge's note). Without
+        a Squire, its gloves come off. POE2_SEARCH_SQUIRE_GEAR=0 switches it off."""
+        build = self.build
+        if (not rules10.on() or os.environ.get("POE2_SEARCH_SQUIRE_GEAR", "1") != "1"
+                or not hasattr(build, "squire_gear") or clock.now() > deadline):
+            return False
+        if not squire_in(build.groups()):
+            for slot in list(build.squire_gear):
+                build.set_squire_gear(slot, None)
+            return False
+        improved = False
+        for slot in self.SQUIRE_SLOTS:
+            held = build.squire_gear.get(slot)
+            self._squire_slot = slot
+            try:
+                option = self._build_rare(slot, deadline)
+            finally:
+                self._squire_slot = None
+            if option is None or clock.now() > deadline:
+                continue
+            (now, _), (new, _) = build.squire_gear_deltas(slot, [held.raw if held else None, option.raw])
+            if new - self.lam * (option.price or 0.0) > now - self.lam * ((held.price or 0.0) if held else 0.0) + EPSILON:
+                build.set_squire_gear(slot, dataclasses.replace(option, name=f"Squire's {option.name}"))
+                improved = True
+        return improved
+
     def character_rune_round(self, deadline: float) -> bool:
         build = self.build
         if not hasattr(build, "character_runes"):

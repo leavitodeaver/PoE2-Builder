@@ -119,7 +119,10 @@ _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
 
 def _key(text: str) -> str:
-    return re.sub(r"\s+", " ", text.strip()).lower()
+    """A line's comparison key: whitespace and case folded; a "Grants Skill" line by its skill alone (ITEMS22, AUDIT100
+    A67-397: an added "Level (1-20) Geyser" beside the text's own "Level 1 Geyser" gave Keelhaul two grants)."""
+    folded = re.sub(r"\s+", " ", text.strip()).lower()
+    return re.sub(r"^grants skill: level \S+ ", "grants skill: ", folded)
 
 
 def unique_lines_10(unique: dict) -> dict:
