@@ -139,3 +139,27 @@ def test_side_shades_only_in_full_dps_and_only_side_groups():
     off = [_g(1, ["Earthquake"]), _g(2, ["Shadow Assault"], ["Shadow Assault", "Shade Dash"], full=False)]
     assert ps.side_shade_model(_Build(off, 1, rows), MAIN, STATS) == ([], 0.0)
     assert ps.side_shade_model(_Build(groups, 2, rows), SimpleNamespace(name="Shadow Assault"), STATS) == ([], 0.0)
+
+
+def test_a67_404_side_extraction_takes_its_engulfs_first(monkeypatch):
+    # (A67-404: one Engulf, one consumer) Null Trap 0.2 Engulfs/s; a side Shadow Extraction 0.3 uses/s Consumes 0.1 of
+    # them (3 Consumes each on a Unique): 0.1/s left x 6 s = 60% Engulfed for the Immobilises (0.1/s) -> 0.06/s
+    monkeypatch.setattr(dup, "_group", lambda build, name: next(
+        (g for g in build.groups if any(x["name"] == name for x in g["gems"])), None))
+    groups = [_g(1, ["Earthquake"]), _g(2, ["Null Trap"], ["Null Trap", "Grasp of Darkness"]),
+              _g(3, ["Shadow Extraction"], ["Shadow Extraction", "Backstab"])]
+    rows = {(2, "Null Trap"): {"rate": 0.2}, (2, "Grasp of Darkness"): {"speed": 1.0, "totalDPS": 100.0},
+            (3, "Shadow Extraction"): {"rate": 0.3, "speed": 2.0, "totalDPS": 200.0}}
+    f, engulfs, how = ps.engulfs_left(_Build(groups, 1, rows), MAIN, STATS)
+    assert engulfs == pytest.approx(0.2) and f == pytest.approx(0.5) and "A67-404" in how
+    assert ps.engulf_side_model(_Build(groups, 1, rows), MAIN, STATS)[1] == pytest.approx(0.06 * 100)
+    # every Engulf Consumed: no explosion left
+    rows[(3, "Shadow Extraction")]["rate"] = 0.9
+    assert ps.engulf_side_model(_Build(groups, 1, rows), MAIN, STATS)[1] == 0.0
+
+
+def test_a67_404_at_most_one_explosion_an_engulf():
+    # Immobilises 1/s on a boss Engulfed 60% of the fight by 0.1 throws/s: 0.6/s asked, only 0.1 Engulfs to explode
+    b = _Build([_g(1, ["Earthquake"]), _g(2, ["Null Trap"], ["Null Trap", "Grasp of Darkness"])], 1,
+               {(2, "Null Trap"): {"rate": 0.1}, (2, "Grasp of Darkness"): {"speed": 1.0, "totalDPS": 100.0}})
+    assert ps.engulf_side_model(b, MAIN, {**STATS, "_imm": 1.0})[1] == pytest.approx(0.1 * 100)

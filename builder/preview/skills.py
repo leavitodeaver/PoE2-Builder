@@ -222,6 +222,40 @@ def _dup():
     return duplicity
 
 
+# (MECHR16, A67-404 AUDIT102: one Engulf has ONE consumer) a side Shadow Extraction's hits Consume the Engulfs (up to
+# ENGULF_CONSUMES_UNIQUE a Unique's, each a Backstab), and an Immobilise explodes one: both can't use the same Engulf.
+# The play picks the Backstab (181% + its explosion against the explosion alone, as R101-34's main-Shadow-Extraction
+# rule), so the side Shadow Extraction takes its Engulfs first and the Immobilise explosions (Duplicity's note, Blade of
+# Night's, engulf_side_model's) share the rest: at most one an Engulf left.
+def side_extraction_uses(build: Any, main: Any) -> tuple[float, str]:
+    """(a SIDE Shadow Extraction's uses a second, how): every enabled non-main group holding it, at its own rate."""
+    if main is None or main.name == SHADOW_EXTRACTION:
+        return 0.0, ""
+    groups, main_index = _groups(build)
+    total, parts = 0.0, []
+    for group in groups:
+        if group.get("index") == main_index or SHADOW_EXTRACTION not in _gems(group):
+            continue
+        rate, why = _side_rate(build, _rows(build, group, SHADOW_EXTRACTION))
+        total += rate
+        parts.append(f"{rate:.3f}/s ({why})")
+    return total, "; ".join(parts)
+
+
+def engulfs_left(build: Any, main: Any, stats: dict) -> tuple[float, float, str]:
+    """(the share of the build's Engulfs left for Immobilise explosions, the Engulfs a second, how): 1 - the Engulfs a
+    side Shadow Extraction consumes (its uses / ENGULF_CONSUMES_UNIQUE, at most all) over every maker's Engulfs."""
+    uses, uses_how = side_extraction_uses(build, main)
+    if uses <= 0:
+        return 1.0, 0.0, ""
+    engulfs, _parts = engulf_rate_all(build, main, stats)
+    if engulfs <= 0:
+        return 1.0, 0.0, ""
+    taken = min(engulfs, uses / ENGULF_CONSUMES_UNIQUE)
+    return 1.0 - taken / engulfs, engulfs, (f"a side Shadow Extraction ({uses_how}) Consumes {taken:.3f} of the "
+                                            f"{engulfs:.3f} Engulfs a second first (one consumer an Engulf, A67-404)")
+
+
 def engulf_side_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], float]:
     """(notes, added DPS): the Engulf explosions of engulf_makers' makers on the build's own Immobilises, beyond
     Duplicity's. Not with a Blade of Night main (it Engulfs on every hit: its own note), nor a Shadow Extraction main
@@ -234,11 +268,13 @@ def engulf_side_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], f
     makers = engulf_makers(build, main, stats)
     if not makers:
         return [], 0.0
+    f, _all, f_how = engulfs_left(build, main, stats)
+    makers = [(m, r * f, h, w) for m, r, h, w in makers]
     u_dup = 0.0
     if dup._group(build, dup.DUPLICITY) is not None:
         read = {**build.call("stats", fields=dup.FIELDS), **stats}
         baited, _ = dup.duplicity_rate(build, read)
-        u_dup, _ = dup.engulf_uptime(main.name, baited, models.number(models.at_main_share(stats).get("Speed")))
+        u_dup, _ = dup.engulf_uptime(main.name, baited * f, models.number(models.at_main_share(stats).get("Speed")))
     ups = [min(1.0, max(0.0, rate) * dup.ENGULF_SECONDS) for _m, rate, _h, _w in makers]
     left = 1.0 - u_dup
     for u in ups:
@@ -247,7 +283,10 @@ def engulf_side_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], f
     weight = sum(ups)
     each = sum(u * h for u, (_m, _r, h, _w) in zip(ups, makers)) / weight if weight > 0 else 0.0
     rate, how = models.immobilise_rate(stats, IMMOBILISE)
-    dps = rate * extra * each
+    booms = min(rate * extra, sum(r for _m, r, _h, _w in makers))  # (A67-404: at most one an Engulf left)
+    dps = booms * each
+    if f_how:
+        how = f"{how or 'none'}; {f_how}"
     parts = "; ".join(f"{m} {r:.3f}/s ({w}), {u:.0%} Engulfed, explosion {h:,.0f}"
                       for u, (m, r, h, w) in zip(ups, makers))
     return [{"label": f"Engulf in Darkness explosions ({', '.join(dict.fromkeys(m for m, *_ in makers))}){ASTERISK}",
@@ -354,6 +393,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                       "play": f"Aim Earthrend so the fissure ends under the boss{ASTERISK}"})
     elif main.name == "Blade of Night":
         rate, how = models.immobilise_rate(stats, IMMOBILISE)
+        f_bon, all_bon, f_how = engulfs_left(build, main, stats)  # (A67-404: a side Shadow Extraction's first)
+        if f_how:
+            rate, how = min(rate, f_bon * all_bon), f"{how or 'none'}; at most the Engulfs left: {f_how}"
         each = hit * ENGULF_PCT / BLADE_OF_NIGHT_PCT
         dps = rate * each
         added += dps
@@ -489,7 +531,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     # (NEWS1, R101-17) Shadow Extraction's next hit consumes the Engulf for its Backstab (counted above), so no explosion
     if (main.name not in (dup.BLADE_OF_NIGHT, dup.DUPLICITY, SHADOW_EXTRACTION)
             and dup._group(build, dup.DUPLICITY) is not None):
-        explosions, how = dup.engulf_explosions(read, main.name, baited)
+        f_dup, _all, f_how = engulfs_left(build, main, stats)  # (A67-404: a side Shadow Extraction's first)
+        explosions, how = dup.engulf_explosions(read, main.name, baited * f_dup)
+        explosions = min(explosions, baited * f_dup)
+        if f_how:
+            how = f"{how or 'none'}; {f_how}"
         each = hit * dup.ENGULF_PCT / own if own > 0 else 0.0
         dps = explosions * each
         added += dps
