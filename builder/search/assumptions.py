@@ -11687,6 +11687,14 @@ class Assumptions:
         priming_mods, priming_notes = models.priming_model(  # (MECHR20: Pefected Priming, the build's armed time)
             main, stats, [e["text"] for e in source_lines], delayed)
         hand_mods, hand_notes = hand_mods + priming_mods, hand_notes + priming_notes
+        from builder.search import mechr1 as mechr1_sat  # (MECHR20: Satiated, the build's Blood Ground under you)
+
+        sat_texts = [e["text"] for e in source_lines]  # (Blade Plunge's ground: build.plunge_blood_ground, a round behind)
+        build.satiated_max = 0.0
+        if mechr1_sat.satiated_gain(sat_texts) > 0:
+            sat_sources, sat_rows = mechr1_sat.satiated_inputs(build, sat_texts)
+            sat_mods, sat_notes, build.satiated_max = mechr1_sat.satiated_model(sat_texts, sat_sources, sat_rows)
+            hand_mods, hand_notes = hand_mods + sat_mods, hand_notes + sat_notes
         hand_mods, hand_notes = hand_mods + comp_mods, hand_notes + comp_notes  # (MECHB33's limit, computed above)
         zarokh_mods, zarokh_notes = models.zarokh_model(main, supports.get(main.group, []) if main else [], stats)  # (MECHB33)
         hand_mods, hand_notes = hand_mods + zarokh_mods, hand_notes + zarokh_notes

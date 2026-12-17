@@ -6415,6 +6415,9 @@ def onslaught_carried(lines: list[str], stats: dict, main_types: set) -> tuple[f
                   if fight > 0 else f"; not read: no fight length yet")
 
 
+SATIATED_ONSLAUGHT = re.compile(r"^You have Onslaught while at maximum Satiated$", re.I)  # (MECHR20, mechr1's note)
+
+
 def onslaught_uptime(lines: list[str], stats: dict) -> tuple[object, str]:
     main_types = stats.get("_main_types") or set()
     down, how = 1.0, []
@@ -6428,6 +6431,11 @@ def onslaught_uptime(lines: list[str], stats: dict) -> tuple[object, str]:
             continue
         down *= 1 - r[0]
         how.append(f"{text[:60]} ({r[1]})")
+    if any(SATIATED_ONSLAUGHT.match(t.strip()) for t in lines):  # (MECHR20: Vampiric Embrace)
+        sat = number(stats.get("_satiated_max"))
+        down *= 1 - min(1.0, sat)
+        how.append(f"at maximum Satiated {sat:.0%} of the fight (mechr1.satiated_model: Sanguine Rite and the Blood "
+                   "Ground under you; 0 without either)")
     carry = onslaught_carried(lines, stats, main_types)  # (BANK1: ONSLAUGHT_CARRIED's note)
     if carry is not None and bank.CARRY_IN and carry[0] > 0:
         down *= 1 - carry[0]
@@ -18904,7 +18912,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR20)  # (ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,

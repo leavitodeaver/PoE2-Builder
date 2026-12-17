@@ -2278,3 +2278,139 @@ def dagger_double_model(texts: list[str], skills: list[tuple[str, set[str], dict
                   "projectile of a group hits a target (KeywordPopups 74), so on one boss they add no hit; PoB didn't "
                   "read the line (0 before)"),
         "play": f"without it x1; with it x{1 + chance:.2f} the projectiles of {', '.join(names)}"}]
+
+
+# --- Satiated (MECHR20; the manager 17 Dec 06:50 row 2: a LABELLED model, the build's own Blood Ground) -----------------
+# KeywordPopups Satiated (game 27434897): "a Buff that stacks up to 10 times, lasts 8 seconds and grants: Gain 2% of
+# Damage as Extra Physical Damage, 1% increased maximum Life" (Misc.lua SatiationBase* 2 / 1 / 10 / 8000). Its only 1.0
+# source: Sanguine Rite "Gain 1 Satiated each second while standing on Blood Ground" (stat gain_stack_of_satiated_every_
+# X_ms_while_on_blood_ground); Vampiric Embrace "You have Onslaught while at maximum Satiated" (checked: the 1.0 tree,
+# every Data/*.lua, Stats / BuffDefinitions of 27434897; poe2db not consulted: UNVERIFIED there). Nothing read either
+# (checked "Satiat" on the lane tips). PoB parses neither.
+# The Blood Ground under YOU (each maker's placement from its 1.0 skill data / text):
+#   - Blood Nova from a Life Flask (TriggeredBloodNovaFromLifeFlaskPlayer: AttackInPlace, "a nova ... leaves a pool of
+#     Blood Ground", 1.6 m, 4 s, cooldown 4 s): centred on you, HIGH;
+#   - Sevira's Devotion's Blood Nova "from the struck enemy": the pool is centred on the BOSS (1.6 m): under you only if
+#     you stand inside it; headline 0 (a melee player stands at the boss's edge, outside 1.6 m of its centre on most
+#     bosses: LOW), row: always under you;
+#   - Blade Plunge's Blood Ground (its set's nova at the plunged blade, 2 m, 4 s; build.plunge_blood_ground's uptime):
+#     the blade is plunged at you, MEDIUM-LOW best judgment (RE-CHECK at 1.0), row: 0;
+#   - Vaal Standard's Blood Fields (at the banner), Blood Pool (where Sand Disks expire), Worldcutter (ahead of you):
+#     not under you, 0 (named).
+# Stacks (the buff's own rule is not in the files: BEST JUDGMENT, RE-CHECK at 1.0): the headline reads a gain as
+# refreshing the buff (every stack lasts 8 s from the newest gain), the only reading in which "maximum Satiated" (10)
+# can be reached at 1 a second, so Vampiric Embrace means something; the row: each stack expires on its own (at most 8,
+# Vampiric Embrace never).
+SATIATED_MAX, SATIATED_SECONDS, SATIATED_PHYS, SATIATED_LIFE = 10, 8.0, 2.0, 1.0
+SATIATED_GAIN = re.compile(r"^Gain (\d+) Satiated each (?:(\d+(?:\.\d+)?) )?seconds? while standing on Blood Ground$", re.I)
+SATIATED_ONSLAUGHT = re.compile(r"^You have Onslaught while at maximum Satiated$", re.I)
+
+
+def satiated_gain(texts) -> float:
+    """Satiated gained a second while on Blood Ground, from the build's lines (0 without one)."""
+    total = 0.0
+    for t in texts or ():
+        m = SATIATED_GAIN.match(str(t).strip())
+        if m:
+            total += float(m.group(1)) / (float(m.group(2)) if m.group(2) else 1.0)
+    return total
+
+
+def satiated_stacks(gain: float, every: float, seconds: float) -> tuple[float, float, float]:
+    """(average stacks under the refresh reading, share of the fight at maximum, average under the own-expiry row) from
+    `gain` a second while on a Blood Ground made under you every `every` s lasting `seconds` (every <= seconds: always
+    on). A long fight: the opening ramp is left out."""
+    if gain <= 0 or every <= 0 or seconds <= 0:
+        return 0.0, 0.0, 0.0
+    on = min(seconds, every)
+    share = on / every
+    own = min(float(SATIATED_MAX), gain * SATIATED_SECONDS * share)  # (each stack 8 s: the gains of the last 8 s)
+    own = min(own, gain * SATIATED_SECONDS)
+    if every - on < SATIATED_SECONDS:  # (back on Blood Ground before the buff lapses: it climbs to 10 and holds)
+        return float(SATIATED_MAX), 1.0, own
+    ramp = SATIATED_MAX / gain  # (seconds on ground to reach 10)
+    top = min(float(SATIATED_MAX), gain * on)
+    climb = min(on, ramp)
+    area = gain * climb * climb / 2 + top * (on - climb) + top * SATIATED_SECONDS
+    at_max = (on - ramp + SATIATED_SECONDS) if on >= ramp else 0.0
+    return area / every, at_max / every, own
+
+
+def satiated_model(texts, sources: list[tuple[str, float, float, str]], rows: list[tuple[str, float, float, str]]
+                   ) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, the share of the fight at maximum Satiated) from the build's Sanguine Rite gain and its Blood Ground
+    under you: `sources` (name, made under you every s, lasting s, how) for the headline (the best one counted: the
+    makers don't stack under you), `rows` the same for the unknown placements."""
+    gain = satiated_gain(texts)
+    if gain <= 0:
+        return [], [], 0.0
+    label = "Satiated (Sanguine Rite: Blood Ground under you)*"
+    best = max(((satiated_stacks(gain, e, s), n, e, s, h) for n, e, s, h in sources), key=lambda x: x[0][0],
+               default=None)
+    row_text = "; ".join(f"if {n}'s Blood Ground were under you ({h}): {satiated_stacks(gain, e, s)[0]:.1f} stacks"
+                         for n, e, s, h in rows)
+    if best is None or best[0][0] <= 0:
+        return [], [{"label": label, "value": 0,
+                     "basis": ("no Blood Ground the build makes under you (a Life Flask's Blood Nova, Blade Plunge's "
+                               "ground): 0" + (f". Rows: {row_text}" if row_text else "")),
+                     "play": "Make Blood Ground at your feet (a Life Flask's Blood Nova, Blade Plunge) and stand in it",
+                     "confidence": "LOW"}], 0.0
+    (stacks, at_max, own), name, every, seconds, how = best
+    mods = [line_mod("1% of Damage as Extra Physical Damage", SATIATED_PHYS * stacks),
+            line_mod("1% increased maximum Life", SATIATED_LIFE * stacks)]
+    note = {"label": label, "value": round(stacks, 2),
+            "basis": (f"{gain:g} Satiated a second on Blood Ground; {name}'s ground under you every {every:.2f} s for "
+                      f"{seconds:g} s ({how}): {stacks:.1f} stacks on average, at the maximum {at_max:.0%} of the fight "
+                      f"(a gain read as refreshing the buff: BEST JUDGMENT, RE-CHECK at 1.0), +{SATIATED_PHYS * stacks:.1f}% "
+                      f"of Damage as Extra Physical, +{SATIATED_LIFE * stacks:.1f}% maximum Life. Row: each stack "
+                      f"expiring on its own: {own:.1f} stacks, never the maximum"
+                      + (f". Rows: {row_text}" if row_text else "")),
+            "play": (f"Stand in {name}'s Blood Ground: without it 0; with it {stacks:.1f} Satiated "
+                     f"(+{SATIATED_PHYS * stacks:.0f}% of Damage as Extra Physical)"),
+            "confidence": "LOW (the stacking rule and the placements are best judgment)"}
+    return mods, [note], at_max
+
+
+def line_mod(text: str, value: float) -> dict:
+    """A bridge Line mod (models.line) for a global line at `value`."""
+    from builder.search import models
+
+    return models.line(("Gain " if "Extra" in text else "") + text, value)
+
+
+BLOOD_NOVA_FLASK = re.compile(r"Blood Nova.*Life Flask|Life Flask.*Blood Nova", re.I)
+BLOOD_NOVA_COOLDOWN, BLOOD_GROUND_SECONDS = 4.0, 4.0  # (TriggeredBloodNovaFromLifeFlaskPlayer: cooldown 4; its ground 4000 ms)
+SEVIRA, AWAY_MAKERS = "Sevira's Devotion", ("Vaal Standard", "Worldcutter", "Blood Pool")
+
+
+def satiated_inputs(build, texts) -> tuple[list, list]:
+    """(headline sources, rows) for satiated_model from the build: a Life Flask's Blood Nova at the build's own Life
+    Flask drinks (cooldown 4 s), Blade Plunge's Blood Ground at its uptime (build.plunge_blood_ground); rows: Sevira's
+    Devotion's pool at the boss (every 4 s, its cooldown, if the build hits that often), the away makers at 4 s."""
+    from builder.search import flasks
+
+    sources, rows = [], []
+    if any(BLOOD_NOVA_FLASK.search(str(t)) for t in texts or ()):
+        equipped = getattr(build, "equipped", None) or {}
+        life = next((equipped.get(slot) for slot, pool in flasks.FLASK_SLOTS.items() if pool == "Life"), None)
+        if life is not None:
+            info = build.call("flaskData", raws=[life.raw])["results"][0] or {}
+            drinks, how = flasks.uses_per_second(info, flasks.Charges.of(build), life.raw or "", "Life")
+            if drinks > 0:
+                sources.append(("a Life Flask's Blood Nova", max(BLOOD_NOVA_COOLDOWN, 1 / drinks), BLOOD_GROUND_SECONDS,
+                                f"centred on you (AttackInPlace, HIGH); {drinks:.3f} drinks a second ({how}), its 4 s "
+                                "cooldown"))
+    plunge = getattr(build, "plunge_blood_ground", None)
+    if plunge and number(plunge[1]) > 0:
+        up = min(1.0, number(plunge[1]))
+        sources.append(("Blade Plunge", BLOOD_GROUND_SECONDS / up, BLOOD_GROUND_SECONDS,
+                        f"its Blood Ground up {up:.0%} (MECHR14's model), taken as at your feet (MEDIUM-LOW, RE-CHECK "
+                        "at 1.0)"))
+    names = {g.get("name") for grp in (build.groups() if hasattr(build, "groups") else []) or []
+             for g in grp.get("gems") or [] if g.get("enabled", True)}
+    if SEVIRA in names:
+        rows.append((SEVIRA, BLOOD_NOVA_COOLDOWN, BLOOD_GROUND_SECONDS, "its pool is centred on the struck boss"))
+    for name in AWAY_MAKERS:
+        if name in names:
+            rows.append((name, BLOOD_NOVA_COOLDOWN, BLOOD_GROUND_SECONDS, "placed away from you; a pool every 4 s"))
+    return sources, rows
