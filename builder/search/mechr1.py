@@ -2382,7 +2382,10 @@ def line_mod(text: str, value: float) -> dict:
 
 
 BLOOD_NOVA_FLASK = re.compile(r"Blood Nova.*Life Flask|Life Flask.*Blood Nova", re.I)
-BLOOD_NOVA_COOLDOWN, BLOOD_GROUND_SECONDS = 4.0, 4.0  # (TriggeredBloodNovaFromLifeFlaskPlayer: cooldown 4; its ground 4000 ms)
+BLOOD_NOVA_COOLDOWN, BLOOD_GROUND_SECONDS = 4.0, 4.0  # (TriggeredBloodNova(FromLifeFlask)Player: cooldown 4000 ms)
+# (MECHR21: the Life Flask nova's OWN ground, TriggeredBloodNovaGroundFromLifeFlaskPlayer, lasts 8000 ms in 27434897;
+# Sevira's Devotion's, TriggeredBloodNovaGroundPlayer, 4000 ms. MECHR20 read 4 s for the flask's: an UNDERCOUNT)
+BLOOD_FLASK_GROUND_SECONDS = 8.0
 SEVIRA, AWAY_MAKERS = "Sevira's Devotion", ("Vaal Standard", "Worldcutter", "Blood Pool")
 
 
@@ -2400,9 +2403,9 @@ def satiated_inputs(build, texts) -> tuple[list, list]:
             info = build.call("flaskData", raws=[life.raw])["results"][0] or {}
             drinks, how = flasks.uses_per_second(info, flasks.Charges.of(build), life.raw or "", "Life")
             if drinks > 0:
-                sources.append(("a Life Flask's Blood Nova", max(BLOOD_NOVA_COOLDOWN, 1 / drinks), BLOOD_GROUND_SECONDS,
+                sources.append(("a Life Flask's Blood Nova", max(BLOOD_NOVA_COOLDOWN, 1 / drinks), BLOOD_FLASK_GROUND_SECONDS,
                                 f"centred on you (AttackInPlace, HIGH); {drinks:.3f} drinks a second ({how}), its 4 s "
-                                "cooldown"))
+                                "cooldown, its pool 8 s"))
     plunge = getattr(build, "plunge_blood_ground", None)
     if plunge and number(plunge[1]) > 0:
         up = min(1.0, number(plunge[1]))

@@ -60,3 +60,23 @@ def test_vampiric_embrace_onslaught_at_the_share_at_maximum():
     line = "You have Onslaught while at maximum Satiated"
     assert conditions.onslaught_uptime([line], {"_satiated_max": 0.0})[-1] == 0.0
     assert abs(conditions.onslaught_uptime([line], {"_satiated_max": 0.6})[-1] - 0.6) < 1e-9
+
+
+def test_mechr21_the_life_flask_nova_pool_lasts_8_seconds(monkeypatch):
+    """MECHR21: TriggeredBloodNovaGroundFromLifeFlaskPlayer's base_skill_effect_duration is 8000 ms in 27434897 (Sevira's
+    Devotion's TriggeredBloodNovaGroundPlayer 4000): a drink every 10 s keeps you on Blood Ground 8 of 10 s."""
+    from builder.search import flasks
+
+    class _Life:
+        raw = "Rarity: Normal\nMedium Life Flask\n"
+
+    class _FlaskBuild(_Build):
+        def call(self, *_a, **_k):
+            return {"results": [{}]}
+
+    b = _FlaskBuild()
+    b.equipped = {next(s for s, p in flasks.FLASK_SLOTS.items() if p == "Life"): _Life()}
+    monkeypatch.setattr(flasks.Charges, "of", staticmethod(lambda build: None))
+    monkeypatch.setattr(flasks, "uses_per_second", lambda info, gain, raw, pool: (0.1, "test"))
+    sources, _ = mechr1.satiated_inputs(b, ["Trigger Blood Nova when you use a Life Flask"])
+    assert sources[0][:3] == ("a Life Flask's Blood Nova", 10.0, 8.0)
