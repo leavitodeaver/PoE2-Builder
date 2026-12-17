@@ -4217,7 +4217,7 @@ def soul_mantle(texts: list[str], deaths: float, deaths_how: str, full: bool = F
 # and the bridge's sourceLines sends every item line on its own). So in PoB the skills still cost Mana or Life.
 # Modelled: maximum Divinity = PoB's MaximumEnergyShield x N% converted x (1 + (increased - 20 x Corrupted items
 # equipped) / 100) (the two read as adding, MEDIUM; Corrupted: PoB's CorruptedItem count, items other than jewels,
-# flasks and charms); regeneration 25% of it a second in 0.5, 8% of the base pool in 1.0 (DIVINITY_REGEN_10 below; 0.5: no player modifier exists, checked by RESEARCH31; Mana /
+# flasks and charms); regeneration 25% of it a second in 0.5, 13.33% of the maximum in 1.0 (DIVINITY_REGEN_10 below, THE USER's measurement; 0.5: no player modifier exists, checked by RESEARCH31; Mana /
 # Energy Shield recovery read as not refilling it, MEDIUM-LOW). Every Mana and Life cost goes to Divinity 1:1 (MEDIUM):
 # PoB's ManaCost and LifeCost MORE -100 (tag Divinity), so the Mana pool stays full (Archmage, "while on Full Mana"),
 # the sustain floor sees no cost, a Life cost resets no recharge, and the Mana-spent feeds (Arcane Surge, Mana Tempest,
@@ -4241,12 +4241,22 @@ DIVINITY_REGEN = 0.25  # of maximum Divinity a second (KeywordPopups Divinity; H
 # (GAP3, GAP2 numbers.tsv row DIVINITY_REGEN: checked) the installed 1.0 (27312575) KeywordPopups Divinity: "Divinity
 # inherently Regenerates at a rate of 8% per second": the 8% confirmed; it names neither base nor maximum Divinity, so the
 # base headline (the note's "of Base Divinity") and the maximum row stay as they are.
-DIVINITY_REGEN_10 = 0.08
+# (MECHR17, the manager 17 Dec 04:19: a USER-CONFIRMED fact, memory user-confirmed-game-facts; an UNDERCOUNT x0.6 of the
+# income, more where a Corrupted item shrank the pool below the base) THE USER's recording (17 Dec, S:\Recordings
+# 2026-12-17 04-14-07): 21/68 -> 68/68 Divinity over 17.3-22.4 s, a straight 9.2/s from the first frame: 13.33% of
+# MAXIMUM Divinity a second, with NO start delay; the game constant Misc.lua DivinityInherentRegenPercentPerMinute 800
+# (game-27434897) = 13.33%/s. The measurement wins over the patch note's "8% of Base Divinity" and KeywordPopups' "8% per
+# second" (both kept here as text only). So the regeneration is 800 / 60 % of the pool AFTER its increased / reduced
+# modifiers, from the fight's start (no delay: this model never had one; the starting pool's burst not counted).
+DIVINITY_REGEN_PER_MINUTE_10 = 800.0  # Misc.lua DivinityInherentRegenPercentPerMinute (game-27434897)
+DIVINITY_REGEN_10 = DIVINITY_REGEN_PER_MINUTE_10 / 60 / 100
 # (AUDIT66 A66-1) 1.0.0 line 437: "now grants 50% reduced maximum Divinity per Corrupted Item Equipped (previously 20%)",
 # no "existing items" clause: under 1.0 a matched per-Corrupted line takes 50 in place of the 0.5 export's 20 (the item
 # text scored is 0.5's). (A66-2) The headline regeneration is the LOWER of the two readings (8% of base, 8% of maximum:
 # a Corrupted item makes the maximum smaller than the base), the other a row; both UNVERIFIED until the 1.0 KeywordPopups.
+# (MECHR17) A66-2's two readings are superseded by THE USER's measurement above: 13.33% of the maximum, one reading.
 DIVINITY_PER_CORRUPTED_10 = 50.0
+DIVINITY_REGEN_PATCH_10 = 0.08  # (1.0.0 line 437's "8% of Base Divinity": text only, the measurement above wins)
 DIVINITY_TAG = "Divinity"
 DIVINITY_COST_FIELDS = ("ManaPerSecondCost", "LifePerSecondCost")
 DIVINITY_FIELDS = ("MaximumEnergyShield",)
@@ -4292,10 +4302,9 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
     pool = max(max(max_es, 0.0) * convert / 100 * (1 + total_inc / 100), 0.0)
 
     base = max(max_es, 0.0) * convert / 100
-    if rules10.on():
-        readings = sorted([(DIVINITY_REGEN_10 * base if pool > 0 else 0.0, "base"), (DIVINITY_REGEN_10 * pool, "maximum")])
-        (regen, of), (other, other_of) = readings  # (A66-2: the lower reading is the headline)
-        rate = DIVINITY_REGEN_10
+    if rules10.on():  # (MECHR17: 13.33% of MAXIMUM Divinity a second, THE USER's measurement; no base reading)
+        rate, of = DIVINITY_REGEN_10, "maximum"
+        regen = DIVINITY_REGEN_10 * pool
     else:
         rate, of = DIVINITY_REGEN, "maximum"
         regen = other = DIVINITY_REGEN * pool
@@ -4311,12 +4320,13 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
         scale = (f" x (1 {'+' if total_inc >= 0 else '-'} {abs(total_inc):g}%: {inc:+g}% increased"
                  + (f", {per:+g}% x {corrupted} Corrupted item(s)" if per and corrupted else "") + ")")
     pool_how = (f"PoB's {max_es:,.0f} maximum Energy Shield x {convert:g}% converted{scale} = {pool:,.0f} maximum "
-                f"Divinity, regenerating {rate:.0%} of {of} Divinity ({base if of == 'base' else pool:,.0f}) a second "
+                f"Divinity, regenerating {rate:.2%} of {of} Divinity ({pool:,.0f}) a second "
                 f"= {regen:,.0f}/s")
     if rules10.on():
-        pool_how += (f" (1.0, 1.0.0 line 437: \"8% of Base Divinity\"; Base read as the pool before its increased / "
-                     f"reduced modifiers or as the maximum, the lower of the two the headline (AUDIT66 A66-2; MEDIUM); "
-                     f"the other reading, 8% of {other_of} Divinity: {other:,.0f}/s; {DIVINITY_PER_CORRUPTED_10:g}% reduced "
+        pool_how += (f" (1.0: measured on THE USER's recording, 17 Dec 2026: 13.33% of maximum Divinity a second "
+                     f"from the start, no delay; the game constant DivinityInherentRegenPercentPerMinute 800; the patch "
+                     f"note's \"8% of Base Divinity\" ({DIVINITY_REGEN_PATCH_10 * base:,.0f}/s) does not match the game; "
+                     f"{DIVINITY_PER_CORRUPTED_10:g}% reduced "
                      f"per Corrupted item in 1.0, not the 0.5 text's 20% (A66-1)"
                      + (", and a pool reduced to nothing stores no cost: 0 paid" if pool <= 0 < base else "") + ")")
     if cost <= 0:

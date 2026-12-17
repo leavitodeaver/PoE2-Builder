@@ -8,16 +8,23 @@ DIVINITY_LINES = ["Cannot have Energy Shield", "Convert 100% of maximum Energy S
                   "Skills Cost Divinity instead of Mana or Life"]
 
 
-def test_divinity_regenerates_8_percent_of_base_divinity_in_1_0(monkeypatch):
-    """1.0.0 line 437 (an OVERCOUNT): Immaculate Adherence's Divinity regenerates 8% of BASE Divinity a second (the
-    converted Energy Shield before increased / reduced), not 25% of maximum; a pool reduced to nothing pays nothing."""
+def test_divinity_regenerates_13_33_percent_of_maximum_divinity_in_1_0(monkeypatch):
+    """(MECHR17, THE USER's measurement 17 Dec 2026, memory user-confirmed-game-facts; the game constant
+    DivinityInherentRegenPercentPerMinute 800) Immaculate Adherence's Divinity regenerates 13.33% of MAXIMUM Divinity a
+    second (after increased / reduced), with no start delay; before: 8% of the lower of base / maximum (an UNDERCOUNT).
+    A pool reduced to nothing pays nothing."""
     monkeypatch.delenv("POE2_RULES", raising=False)
-    # 1000 ES -> base 1000, maximum 1000 x 1.5 = 1500; 8% of base = 80 a second against 100 cost: 80% paid
-    mods, rows, pool = recovery.divinity(DIVINITY_LINES, 1000.0, 0, 100.0, 0.0, "Spark")
+    assert recovery.DIVINITY_REGEN_10 == pytest.approx(800 / 60 / 100)
+    # 1000 ES -> maximum 1000 x 1.5 = 1500; 13.33% of it = 200 a second against 400 cost: 50% paid
+    mods, rows, pool = recovery.divinity(DIVINITY_LINES, 1000.0, 0, 400.0, 0.0, "Spark")
     assert pool == pytest.approx(1500.0)
     dps = next(m for m in mods if m["name"] == "DPS")
-    assert dps["value"] == pytest.approx(-20.0) and "80% paid" in rows[0]["value"]
-    assert "1.0.0 line 437" in rows[0]["basis"] and "120/s" in rows[0]["basis"]  # (the other reading: 8% of 1500)
+    assert dps["value"] == pytest.approx(-50.0) and "50% paid" in rows[0]["value"]
+    assert "= 200/s" in rows[0]["basis"] and "no delay" in rows[0]["basis"]
+    assert "(80/s) does not match" in rows[0]["basis"]  # (the patch note's 8% of base, text only)
+    # 200 a second pays a 100 cost in full: no hold
+    paid_mods, _, _ = recovery.divinity(DIVINITY_LINES, 1000.0, 0, 100.0, 0.0, "Spark")
+    assert not [m for m in paid_mods if m["name"] == "DPS"]
     # 1 Corrupted item: +50% - 50% = base pool; 2: 1000 x (1 - 0.5) = 500 (still 80 a second of base)
     _, _, pool1 = recovery.divinity(DIVINITY_LINES, 1000.0, 1, 50.0, 0.0, "Spark")
     assert pool1 == pytest.approx(1000.0)
@@ -524,9 +531,9 @@ def test_spirit_vessel_warcry_counts_at_the_companions_rate_in_1_0(monkeypatch):
     assert got05 == 0.0
 
 
-def test_divinity_1_0_takes_50_percent_per_corrupted_item_and_the_lower_reading(monkeypatch):
-    """AUDIT66 A66-1 / A66-2: the 0.5 export's "20% reduced maximum Divinity per Corrupted Item Equipped" reads 50% under
-    1.0; the headline regeneration is the lower of 8% of base / 8% of maximum."""
+def test_divinity_1_0_takes_50_percent_per_corrupted_item_and_regenerates_off_the_maximum(monkeypatch):
+    """AUDIT66 A66-1: the 0.5 export's "20% reduced maximum Divinity per Corrupted Item Equipped" reads 50% under 1.0;
+    (MECHR17) the regeneration is 13.33% of the reduced MAXIMUM (THE USER's measurement; A66-2's two readings gone)."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     lines = ["Convert 100% of maximum Energy Shield to maximum Divinity",
              "20% reduced maximum Divinity per Corrupted Item Equipped", "Skills Cost Divinity instead of Mana or Life"]
@@ -534,7 +541,7 @@ def test_divinity_1_0_takes_50_percent_per_corrupted_item_and_the_lower_reading(
     assert pool == pytest.approx(500.0)  # (1000 x (1 - 50%))
     mods, rows, _ = recovery.divinity(lines, 1000.0, 1, 100.0, 0.0, "Spark")
     dps = next(m for m in mods if m["name"] == "DPS")
-    assert dps["value"] == pytest.approx(-60.0)  # (8% of the 500 maximum = 40/s of 100: the lower reading)
+    assert dps["value"] == pytest.approx(100 * (500 * 800 / 6000 / 100 - 1), abs=1e-3)  # (13.33% of the 500 maximum = 66.7/s of 100)
     _, _, empty = recovery.divinity(lines, 1000.0, 2, 100.0, 0.0, "Spark")
     assert empty == 0.0
     monkeypatch.setenv("POE2_RULES", "0.5")
