@@ -549,8 +549,13 @@ def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[d
     ignite = None
     main_hits = next((h for n, h, _ in hitters if n == main.name), 0.0)
     if main_hits > 0:
-        ig = build.call("stats", fields=["IgniteChanceOnHit", "EnemyAilmentThreshold", "IgniteDuration",
-                                         "PhysicalHitAverage", "AverageHit"]) or {}
+        # (POE2T32081: an Attack's hit outputs are per hand in PoB, the top level holds none: MainHand.* then)
+        own = ("IgniteChanceOnHit", "PhysicalHitAverage", "AverageHit")
+        ig = build.call("stats", fields=["EnemyAilmentThreshold", "IgniteDuration", *own,
+                                         *(f"MainHand.{f}" for f in own)]) or {}
+        for f in own:
+            if ig.get(f) is None:
+                ig[f] = ig.get(f"MainHand.{f}")
         c_boss = number(ig.get("IgniteChanceOnHit"))
         if c_boss > 0:
             gem_level = int(number(anvil.get("gemLevel")) or number(anvil.get("level")) or 20)
