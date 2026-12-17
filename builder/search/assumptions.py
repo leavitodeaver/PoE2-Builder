@@ -6566,13 +6566,26 @@ def magma_spray(build: Build, main: models.Skill | None, stats: dict) -> tuple[f
     return models.magma_spray_model(rate, blast, how, pob)
 
 
+LUNAR_MOONBEAM_ID = "WolfLunarBlessingBeamAttackPlayer"  # (fixup-2's models.MOONBEAM_ID)
+
+
+def lunar_moonbeam(skill: dict) -> bool:
+    """(GEMR24; fixup-2's models.is_lunar_moonbeam) Lunar Blessing's own Moonbeam: by its granted effect id; by name only
+    when the bridge gives no id."""
+    sid = skill.get("id")
+    return sid == LUNAR_MOONBEAM_ID if sid else skill.get("name") == models.MOONBEAM
+
+
 def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Lunar Blessing's Moonbeam (GEM31's models.moonbeam_model): in the first enabled group
     holding it, Moonbeam's setRates row (its cooldown rate as Speed, TotalDPS / Speed a beam) and PoB's Full DPS entry;
     the main skill's Hits a second (a Werewolf Melee Attack only) at its share of the fight; Lunar Blessing's uptime."""
+    # (GEMR24, GEMR23's merge note: fixup-2's FIXUP6 models.is_lunar_moonbeam matches Lunar Blessing's own beam by its
+    # granted effect id, WolfLunarBlessingBeamAttackPlayer; the name matched Blessing of Lunaris' and Lunar Bombardment's
+    # "Moonbeam" too, so a Lunaris group was read with Lunar Blessing's rule. The same id here, so both branches pick the
+    # same beam: at the merge take fixup-2's is_lunar_moonbeam)
     group = next((g for g in build.groups() if g["enabled"]
-                  and any(s["name"] == models.MOONBEAM and s.get("id") != "TriggeredMoonbeamFromPowerChargePlayer"
-                          for s in g.get("skills") or [])), None)  # (GEMR19: not the Bloodforged suffix's)
+                  and any(lunar_moonbeam(s) for s in g.get("skills") or [])), None)  # (GEMR19: not the Bloodforged suffix's)
     if group is None or main is None:
         return 0.0, []
     types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
@@ -6580,7 +6593,7 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
         return 0.0, [{"label": "Lunar Blessing: Moonbeams*", "value": "0 DPS", "confidence": "MEDIUM-LOW",
                       "entry": models.MOONBEAM_ENTRY,
                       "basis": f"{main.name} isn't a Werewolf Melee Attack, so it calls down no Moonbeams"}]
-    n = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == models.MOONBEAM)
+    n = next(i for i, s in enumerate(group["skills"], 1) if lunar_moonbeam(s))
     sets = build.call("setRates", index=group["index"], active=n)["sets"] or [{}]
     row = max(sets, key=lambda x: models.number(x.get("TotalDPS")))
     cap = models.number(row.get("Speed"))
@@ -13922,6 +13935,12 @@ class Assumptions:
         blood, blood_notes = blood_hunt(build, main, [e["text"] for e in source_lines])  # (MECH75: Blood Loss explosions)
         hand_mods += [models.added_input("BloodHunt", blood)] if blood > 0 else []
         hand_notes += blood_notes
+        # (GEMR24: Rending Dash's Blood Loss consumption, r10_gemr1.rending_dash_for; PoB reads none of its stats)
+        from builder.search import r10_gemr1 as gemr24_r1
+
+        rend_mods, rend_notes = gemr24_r1.rending_dash_for(build, main, [e["text"] for e in source_lines])
+        hand_mods += rend_mods
+        hand_notes += rend_notes
         impaled, impaled_others, impale_mods, impale_notes = impale(build, main, [e["text"] for e in source_lines],
                                                                             self.crystal_breakers)  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
