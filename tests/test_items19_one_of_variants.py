@@ -55,9 +55,35 @@ def test_none_under_0_5_or_switched_off(rules10, monkeypatch):
 
 
 def test_the_search_offers_every_cursecarver(rules10, monkeypatch):
-    from builder.request.schema import BuildRequest
-    from builder.search.context import Context, make_payload
+    from functools import cached_property
 
+    from builder import preview
+    from builder.data import GameData
+    from builder.data.rules import set_preview
+    from builder.pob import data10
+    from builder.request.schema import BuildRequest
+    from builder.search import context
+    from builder.search.context import Context, make_payload
+    from builder.search.items10 import base_10
+
+    class OneWand(GameData):
+        """(ITEMS23; TRAIN185A: the whole Context took 10+ min under load) the game data with Cursecarver and its base
+        only: preview_data's ledger pass over every base and unique was the cost; item_options' path is the same."""
+
+        @cached_property
+        def uniques(self) -> list[dict]:
+            return [u for u in GameData.uniques.func(self) if u["name"] == "Cursecarver"]
+
+        @cached_property
+        def bases(self) -> list[dict]:
+            wand = {u["base"] for u in self.uniques}
+            return [base_10(b, data10.active()) for b in self._part("bases")["bases"] if b["name"] in wand]
+
+    def one_wand(request):
+        set_preview(preview.on(request))  # (as preview_data does; its add_* hooks add no Cursecarver)
+        return OneWand()
+
+    monkeypatch.setattr(context, "preview_data", one_wand)
     monkeypatch.setattr(Context, "unique_price", lambda self, name: (5.0, "high"))  # (a pure run has no price feed)
     ctx = Context(make_payload(BuildRequest(level=95, class_name="Witch", budget={"divines": 100000})))
     wands = [o for o in ctx.item_options.get("Wand", []) if o.name == "Cursecarver"]
