@@ -550,7 +550,14 @@ def parried_seconds(build) -> tuple[dict[str, float], str]:
         return {}, ""
     out, parts = {}, []
     for name, row in sorted(got.items()):
-        base = number(row.get("ParryDebuffDuration")) or models.PARRIED_SECONDS
+        base = number(row.get("ParryDebuffDuration"))
+        if base <= 0:
+            # (MECHR29, FIXUP10 item 1; an UNDERCOUNT over the 1.0 data: its Parry skills carry no base_parry_duration_ms,
+            # so PoB gives no ParryDebuffDuration and every "increased Parried Debuff Duration" line was dropped) the
+            # game's base (KeywordPopups ParriedDebuff, game 27464856: "Parried lasts 2 seconds by default") x PoB's own
+            # multiplier on it (bridge.parriedDuration's ParryDebuffMod: the build's lines, the boss's buff expiration)
+            base = models.PARRIED_SECONDS * (number(row.get("ParryDebuffMod")) if row.get("ParryDebuffMod") is not None
+                                             else 1.0)
         more = (number(row.get("DurationMore")) or 1.0) if rules10.on() else 1.0
         out[name] = base * more
         parts.append(f"{name} {base:g} s" + (f" x{more:.2f} (its more Duration, 1.0.0 line 1713)" if more != 1.0 else ""))

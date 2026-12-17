@@ -11702,6 +11702,14 @@ function bridge.parriedDuration(args)
 						ParryDebuffDuration = type(output.ParryDebuffDuration) == "number"
 							and jsonNumber(output.ParryDebuffDuration) or nil,
 						DurationMore = jsonNumber(skill.skillModList:More(skill.skillCfg, "Duration", "PrimaryDuration")),
+						-- (MECHR29, FIXUP10 item 1; an UNDERCOUNT over the 1.0 data) PoB's own multiplier on the Parried
+						-- debuff's duration (CalcOffence 6316-6319: calcLib.mod "ParryDebuffDuration", ModParser 517's
+						-- "Parried Debuff Duration" lines, x the enemy's buff expiration, calcBuffExpirationMult 447), for
+						-- a skill with no parryDebuffDuration base (1.0's ParryPlayer: no base_parry_duration_ms), where
+						-- PoB gives no ParryDebuffDuration and mecha2.parried_seconds takes the game's 2 s base
+						ParryDebuffMod = jsonNumber(calcLib.mod(skill.skillModList, skill.skillCfg, "ParryDebuffDuration")
+							/ math.max(data.misc.BuffExpirationSlowCap or 0,
+								calcLib.mod(env.enemyDB, skill.skillCfg, "BuffExpireFaster"))),
 					}
 				end
 				group.mainActiveSkill = oldActive
