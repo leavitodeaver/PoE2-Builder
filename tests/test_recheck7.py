@@ -8,16 +8,16 @@ IGNIFERIS_05_TEXT = "Every 4 seconds, Recover 1 Life for every 0.2 Life Recovery
 IGNIFERIS_10_TEXT = "Every 4 seconds, Recover 4 Life for every 0.2 Life Recovery per second from Regeneration"
 
 
-def test_igniferis_reads_hotfix_5s_live_value_under_1_0(monkeypatch):
-    """Hotfix 5 (an OVERCOUNT before, x4 on the 1.0 export's 4 per 0.2): the live game recovers 1 Life per 0.2
-    regeneration every 4 s again, whatever the copy's text; TEMPORARY (REGEN_BURST_LIVE_10)."""
+def test_igniferis_reads_1_0_0cs_live_value_under_1_0(monkeypatch):
+    """Hotfix 5's temporary 1 per 0.2 is gone: 1.0.0c ships GGG's corrected 4 Life per 0.5 regeneration every 4 s
+    (FIXUP6; the 27434897 overlay's copies), whatever the copy's text (REGEN_BURST_LIVE_10). x1.6 the hotfix reading."""
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert recovery.REGEN_BURST_LIVE_10 == (1.0, 0.2)
+    assert recovery.REGEN_BURST_LIVE_10 == (4.0, 0.5)
     for line in (IGNIFERIS_05_TEXT, IGNIFERIS_10_TEXT,
                  "Every 4 seconds, Recover 4 Life for every 0.5 Life Recovery per second from Regeneration"):
         income = recovery.Income()
         recovery.regen_burst_income(income, [line], 50.0)
-        assert income.rates["LifeOnEventRecovery"] == pytest.approx(50 / 0.2 * 1 / 4)  # 62.5 a second
+        assert income.rates["LifeOnEventRecovery"] == pytest.approx(50 / 0.5 * 4 / 4)  # 100 a second (was 62.5)
 
 
 def test_igniferis_under_0_5_rules_reads_its_own_text(monkeypatch):
