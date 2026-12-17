@@ -10818,7 +10818,8 @@ function bridge.useRates(args)
 			-- (MECH76: the Ledger Impale fields, setImpale's, with AverageHit / TotalDPS: another group's Impales, models.impale_model)
 			-- (MECH84: Freeze / Electrocute / Pin BuildupAvg, the Thorns group's buildup, models.thorns_fills)
 			-- (R10 MECH148: LedgerNoHit, a group whose damage is all "as though dealing": its uses aren't hits, models.hit_fraction)
-			for _, field in ipairs({ "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
+			-- (MECHR24: ChainMax, a beam maker's Chains: the Buried Blades its beams reach, mechr1.blade_beam_rate)
+			for _, field in ipairs({ "ChainMax", "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
 					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit",
 					"PhysicalStoredCombinedAvg", "PhysicalStoredHitAvg", "IgniteDPS", "IgniteChancePerHit",
 					"ShockChancePerHit", "LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect",

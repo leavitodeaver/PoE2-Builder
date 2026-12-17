@@ -2023,7 +2023,7 @@ def charged_set_note(main_name: str | None, makers: list[str], scored: str | Non
         return [{"label": f"{main_name}: '{label}' needs charged Blades*", "value": ", ".join(makers),
                  "confidence": "LOW", "entry": CHARGED_ENTRY,
                  "basis": (f"Blades are charged by Chaining Lightning beams; the build makes them ({', '.join(makers)}). "
-                           f"{'PoB scores the set on every use (LOW: every Blade taken as charged, an OVERCOUNT where the beams do not reach the Blades)' if scored == label else 'not the scored set'}"),
+                           f"{('the charged share from their beams a second: the zaps note' if main_name in ZAP_SETS else 'PoB scores the set on every use (LOW: every Blade taken as charged, an OVERCOUNT where the beams do not reach the Blades)') if scored == label else 'not the scored set'}"),
                  "play": f"Hit near your Buried Blades with {makers[0]} so its beams charge them"}]
     return [{"label": f"{main_name}: '{label}' needs charged Blades*", "value": "0 (no beam maker)",
              "confidence": "MEDIUM", "entry": CHARGED_ENTRY, "set_never": [label],
@@ -2048,9 +2048,9 @@ def charged_set_note(main_name: str | None, makers: list[str], scored: str | Non
 # boss within 3.5 m"), one hit a zap: the 3 targets / the chains find no second target on a lone boss (MEDIUM). The
 # charge scales with the Blade's duration modifiers (PoB's DurationSecondary, POE2T31869: 4.026 s;
 # without it 4 s x PoB's Duration / 8 s, MEDIUM); the 0.8 s is taken as fixed (no speed stat names it, MEDIUM). Blades past the
-# limit replace the oldest: a Blade lives min(its duration, limit / Blades a second) and zaps only while it lives. Each
-# Blade taken as charged once (the beam makers gate it: charged_set_note above); a beam build that re-charges a Blade gets
-# more (up to its whole life: a row, not counted). The boss taken within the 3.5 m (the Blades erupt at the target;
+# limit replace the oldest: a Blade lives min(its duration, limit / Blades a second) and zaps only while it lives. How
+# long a Blade is charged comes from the beam makers' own rates (MECHR24, below: blade_beam_rate / blade_charged_time;
+# MECHR23 had every Blade charged once, A67-421). The boss taken within the 3.5 m (the Blades erupt at the target;
 # MEDIUM; row: 0 if they stand away from it). PoB's Blade rate stays (LOW, as above: the set's own Speed, not the
 # parent's uses; a row).
 ZAP_SETS = {"Buried Blade": "Charged Blades", "Blades of the Blackguard": "Charged Blades"}
@@ -2123,12 +2123,50 @@ def blade_rate_model(main_name: str | None, scored: str | None, row: dict | None
                              f"own {speed:.3f} (castTime 1): x{k:.3f}")}]
 
 
+# (MECHR24, A67-421 an OVERCOUNT + the re-charged Blades row an UNDERCOUNT, the manager 17 Dec 09:15 row 1) A Blade is
+# charged only when a Chaining Lightning beam reaches it ("Blades can be charged by Chaining Lightning beams"; Lightning
+# Arrow's text: "any Chaining Lightning beams can Chain to it": a Blade is a chain target). So the charged share comes
+# from the build's own beam makers' uses, not "every Blade charged once": a maker in another group fires `uses` a second
+# (Assumptions._side_rows: its trigger rate, cooldown, duration or the search's press choice; none: 0), hits the boss
+# and Chains to up to ChainMax more targets (PoB's own ChainMax on its row: the Blades erupting at the boss, MEDIUM-LOW;
+# a maker that can't chain reaches none: 0). With A Blades alive (the maker's Blades a second x their life, at most the
+# limit), a use reaches a given Blade with chance min(1, ChainMax / max(A, 1)), so each Blade is charged at
+# lam = sum(uses x that chance) a second, the charges spread evenly (Poisson, MEDIUM), each (re)setting the charge c.
+# A Blade living L is charged for blade_charged_time(L, c, lam) of it (at t it is charged iff a beam came in
+# [t - c, t]): about lam x L^2 / 2 at a slow rate, its whole life at a fast one (re-charged all its life). Rows (named):
+# a maker in the Blade's own group has no separate rate (0, listed); Orb of Storms / Lightning Arrow's own beams fire
+# from the orb / arrow at nearby targets (their use rate, not their bolts: an UNDERCOUNT there); a beam also needs the
+# Blade within its chain range (taken as yes: the Blades erupt at the boss).
+def blade_charged_time(life: float, charge: float, lam: float) -> float:
+    """Seconds of a Blade's `life` it is charged, charges at `lam` a second (Poisson), each lasting `charge` s."""
+    if life <= 0 or charge <= 0 or lam <= 0:
+        return 0.0
+    if life <= charge:
+        return life - (1 - math.exp(-lam * life)) / lam
+    return charge - (1 - math.exp(-lam * charge)) / lam + (life - charge) * (1 - math.exp(-lam * charge))
+
+
+def blade_beam_rate(beams: list[tuple[str, float, float | None, str]] | None, alive: float) -> tuple[float, str]:
+    """(charges a Blade gets a second, how) from `beams` [(maker, uses a second, PoB's ChainMax or None, why)] with
+    `alive` Blades up at a time (see above)."""
+    lam, parts = 0.0, []
+    for name, uses, chains, why in beams or []:
+        uses, reach = max(number(uses), 0.0), max(number(chains), 0.0)
+        p = min(1.0, reach / max(alive, 1.0))
+        lam += uses * p
+        parts.append(f"{name} {uses:.3f} uses a second ({why}) x {reach:g} chain(s) over {max(alive, 1.0):.2f} Blades "
+                     f"= {uses * p:.3f}" + (" (it can't chain: reaches none)" if reach <= 0 else ""))
+    return lam, "; ".join(parts) or "no beam maker with a use rate: no Blade is charged (0)"
+
+
 def blade_zap_model(main_name: str | None, scored: str | None, row: dict | None, makers: list[str],
-                    limit: float = ZAP_LIMIT, blades: tuple[float, float, str] | None = None
+                    limit: float = ZAP_LIMIT, blades: tuple[float, float, str] | None = None,
+                    beams: list[tuple[str, float, float | None, str]] | None = None
                     ) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): a ZAP_SETS main on its charged set zaps charge / 0.8 s times a Blade (see above); `row` is the set's
+    """(mods, notes): a ZAP_SETS main on its charged set zaps every 0.8 s while charged (see above); `row` is the set's
     setRates entry (Speed: PoB's Blades a second; Duration: the Blade's, with the build's modifiers); `blades`
-    (blade_parent_rate) the maker's Blades a second and their life, else PoB's Speed (LOW)."""
+    (blade_parent_rate) the maker's Blades a second and their life, else PoB's Speed (LOW); `beams` the beam makers'
+    rates (blade_beam_rate; None or none with a rate: 0 zaps, the set scores 0)."""
     label = ZAP_SETS.get(main_name or "")
     if not label or scored != label or not makers:
         return [], []
@@ -2143,23 +2181,28 @@ def blade_zap_model(main_name: str | None, scored: str | None, row: dict | None,
     charge = number(row.get("DurationSecondary")) or ZAP_CHARGE * blade / ZAP_BLADE  # (PoB's own charge length if read)
     life = min(blade, blades[1]) if blades else blade
     life = min(life, limit / rate) if limit > 0 else life
-    zaps = min(charge, life) / ZAP_EVERY
+    alive = rate * life
+    lam, beam_how = blade_beam_rate(beams, alive)
+    charged = blade_charged_time(life, charge, lam)
+    zaps = charged / ZAP_EVERY
     k = zaps * rate / speed
     mods = [raw_mod("DPS", "MORE", 100 * (k - 1), main_name, tag=ZAP_ENTRY)] if abs(k - 1) > 1e-9 else []
-    capped = f"; a Blade lives {life:.2f} s (its maker / the limit of {limit:g})" if life < charge else ""
-    every = blade / ZAP_EVERY
+    capped = f"; a Blade lives {life:.2f} s (its maker / the limit of {limit:g})" if life < blade else ""
+    once = min(charge, life) / ZAP_EVERY
     return mods, [{
-        "label": f"{main_name}: charged Blades zap for the charge*", "value": f"{zaps:.2f} zaps a Blade, x{k:.2f}",
+        "label": f"{main_name}: charged Blades zap while charged*", "value": f"{zaps:.2f} zaps a Blade, x{k:.2f}",
         "confidence": "MEDIUM", "entry": ZAP_ENTRY,
-        "basis": (f"a charged Blade zaps every {ZAP_EVERY:g} s for its {charge:.2f} s charge (PoB's secondary "
-                  f"duration, else {ZAP_CHARGE:g} s x the Blade's {blade:.2f} s / {ZAP_BLADE:g} s){capped}: "
-                  f"{zaps:.2f} zaps, one hit each on a lone boss (3 targets, no second one), at {rate:.3f} Blades a "
-                  f"second ({rate_how}) where PoB scores one hit a Blade at {speed:.3f}: x{k:.3f}. The boss taken "
-                  f"within the zaps' 3.5 m (the Blades erupt at it; MEDIUM). Each Blade charged once by "
-                  f"{', '.join(makers)}; row: re-charged by the beams all its life, {min(every, life / ZAP_EVERY):.2f} "
-                  "zaps (not counted)"),
-        "play": (f"Hit the Blades with {makers[0]}'s beams as they erupt next to the boss: each charged Blade zaps it "
-                 f"{zaps:.1f} times. Without a charge: 0 zaps; with it: x{k:.2f} on the set")}]
+        "basis": (f"a charged Blade zaps every {ZAP_EVERY:g} s while charged, each charge {charge:.2f} s (PoB's "
+                  f"secondary duration, else {ZAP_CHARGE:g} s x the Blade's {blade:.2f} s / {ZAP_BLADE:g} s){capped}. "
+                  f"Charges come from the beams: {beam_how}: {lam:.3f} a Blade a second, evenly spread, so a Blade "
+                  f"is charged {charged:.2f} s of its {life:.2f} s ({once:.2f} zaps if charged once at birth, "
+                  f"{life / ZAP_EVERY:.2f} if all its life): {zaps:.2f} zaps, one hit each on a lone boss (3 targets, "
+                  f"no second one), at {rate:.3f} Blades a second ({rate_how}) where PoB scores one hit a Blade at "
+                  f"{speed:.3f}: x{k:.3f}. The boss and the Blades taken within the zaps' 3.5 m and the beams' chain "
+                  f"range (the Blades erupt at it; MEDIUM)"),
+        "play": (f"Hit the boss with {makers[0]} while your Blades stand by it so its chains charge them: "
+                 f"{zaps:.1f} zaps a Blade. Without beams: 0; with a beam on every Blade all its life: "
+                 f"{life / ZAP_EVERY:.1f}")}]
 
 
 # --- Coursing Energy: Lightning Hits on a boss on Shocked Ground build Electrocute (MECHR23, the manager 17 Dec 08:15
