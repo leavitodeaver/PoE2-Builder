@@ -524,7 +524,10 @@ def granted_weapon_hit(build: Any, skill_id: str, name: str, pct: float, types: 
         weapon = build.call("weaponDamage")
         if not weapon.get("found") or not weapon.get("damage"):
             return 0.0, "no weapon in Weapon 1: no hit"
-        row = build.call("grantedAttackHit", id=skill_id, name=name, mult=pct / 100, crit=weapon.get("crit") or 5,
+        # (FIXUP7, an OVERCOUNT: `crit or 5` made a 0% crit weapon 5%; 1.0's Smooth / Dreaming Quarterstaff have
+        # CritChanceBase 0, and bridge.weaponDamage already gives 5 only where PoB reads no CritChance)
+        crit = weapon.get("crit")
+        row = build.call("grantedAttackHit", id=skill_id, name=name, mult=pct / 100, crit=5 if crit is None else crit,
                          damage=as_element(weapon["damage"], element), types=list(types or []))
     except Exception as error:
         return 0.0, f"not scored ({type(error).__name__})"

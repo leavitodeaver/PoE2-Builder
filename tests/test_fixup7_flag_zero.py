@@ -47,3 +47,24 @@ def test_the_bridge_reads_zero_as_off():
 
     lua = (pathlib.Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert "if name and value and value ~= 0 then" in lua
+
+
+def test_a_zero_crit_weapon_keeps_its_zero_crit_in_a_granted_hit():
+    """(FIXUP7 sweep) master_at_arms.granted_weapon_hit sent `crit or 5`: a 0% crit weapon (1.0 Smooth / Dreaming
+    Quarterstaff, CritChanceBase 0) scored at 5%."""
+    from builder.preview import master_at_arms
+
+    sent: dict = {}
+
+    def call(method, **args):
+        if method == "weaponDamage":
+            return {"found": True, "damage": {"Physical": [10, 20]}, "crit": 0, "type": "Staff"}
+        sent.update(args)
+        return {"AverageDamage": 15.0}
+
+    master_at_arms.granted_weapon_hit(SimpleNamespace(call=call), "X", "X", 100.0)
+    assert sent["crit"] == 0
+    call_none = lambda method, **args: ({"found": True, "damage": {"Physical": [1, 2]}, "crit": None, "type": "Staff"}
+                                        if method == "weaponDamage" else (sent.update(args) or {"AverageDamage": 1.0}))
+    master_at_arms.granted_weapon_hit(SimpleNamespace(call=call_none), "X", "X", 100.0)
+    assert sent["crit"] == 5
