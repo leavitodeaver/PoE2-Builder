@@ -3113,6 +3113,39 @@ def calculated_traps_for(assumptions, main, group, stats: dict, forbidden=frozen
                  + ("" if factor >= 1 else f"; now x{factor:.3f}") + ".")}]
 
 
+# (GEMR21, MECHR18's unread support_swift_affliction_damaging_ailment_effect_+%_final; an UNDERCOUNT) Swift Affliction I
+# and II (the 1.0 overlay sup_dex.lua): "30% more Magnitude of Damaging Ailments inflicted with Supported Skills"
+# (gem_stat_descriptions; 1.0.0 notes line 1359: "Now grant 30% more Damaging Ailment magnitude in addition to their
+# other effects"). PoB maps it nowhere (checked: vendor and overlay SkillStatMap.lua and the gem's statMap; every lane
+# tip's builder / engine / ledger). It is PoB's AilmentMagnitude (CalcOffence 5353: an ailment = the hit's damage x
+# its percent base x calcLib.mod(skillModList, dotCfg, "AilmentMagnitude")), given here as a MORE on the main skill.
+# Not double: the gem's other stat, "30% more non-Ailment Damage over Time" (support_rapid_decay_damage_over_time_+%_final,
+# PoB's Damage MORE on ModFlag.Dot), never enters an ailment in PoB (the ailment reads AilmentMagnitude, not Damage):
+# real PoB POE2T31346, Fire Trap + Swift Affliction I: IgniteDPS x0.80 (its 20% less duration alone, no x1.30).
+SWIFT_MAGNITUDE_STAT = "support_swift_affliction_damaging_ailment_effect_+%_final"
+SWIFT_MAGNITUDE_ENTRY = "model-gemr21-swift-affliction-magnitude"
+
+
+def swift_affliction_magnitude_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Swift Affliction I / II's more ailment Magnitude on the main skill (see above)."""
+    from builder.search import conditions, models
+    if main is None or not rules10.on() or SWIFT_MAGNITUDE_ENTRY in forbidden:
+        return [], []
+    raw = assumptions.build.call("activeSkills", levelStats=[main.name], supportStats=[SWIFT_MAGNITUDE_STAT])
+    row = conditions.main_entry(assumptions.build, main.name, raw["skills"])
+    value = number((row.get("supportStats") or {}).get(SWIFT_MAGNITUDE_STAT))
+    if not value:
+        return [], []
+    return [models.raw_mod("AilmentMagnitude", "MORE", value, main.name, tag=SWIFT_MAGNITUDE_ENTRY)], [{
+        "label": f"Swift Affliction: {value:g}% more Magnitude of Damaging Ailments on {main.name} (1.0)*",
+        "value": f"x{1 + value / 100:.2f} on its Ignite / Bleed / Poison", "confidence": "MEDIUM",
+        "entry": SWIFT_MAGNITUDE_ENTRY,
+        "basis": (f"{SWIFT_MAGNITUDE_STAT} {value:g} (1.0.0 notes line 1359), which PoB maps nowhere; counted as PoB's "
+                  "AilmentMagnitude MORE. Its 'more non-Ailment Damage over Time' stays PoB's and never reaches an "
+                  "ailment (POE2T31346)"),
+        "play": None}]
+
+
 def stealth_entries_all(build, stats: dict) -> tuple[float, list[str]]:
     """(Stealth entries a second from every granter in the build's enabled groups, how)."""
     total, how, seen = 0.0, [], set()

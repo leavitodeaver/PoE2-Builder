@@ -12875,6 +12875,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr20_cr_mods, hand_notes + gemr20_cr_notes
         gemr21_ct_mods, gemr21_ct_notes = r10_gemr1.calculated_traps_for(self, main, group, stats, forbidden)  # (GEMR21)
         hand_mods, hand_notes = hand_mods + gemr21_ct_mods, hand_notes + gemr21_ct_notes
+        gemr21_na_mods, gemr21_na_notes = r10_gemr1.swift_affliction_magnitude_for(self, main, forbidden)  # (GEMR21)
+        hand_mods, hand_notes = hand_mods + gemr21_na_mods, hand_notes + gemr21_na_notes
         gemr8_ft_mods, gemr8_ft_notes = r10_gemr1.freezing_trap_for(self, main, group, forbidden)  # (R10 GEMR8)
         hand_mods, hand_notes = hand_mods + gemr8_ft_mods, hand_notes + gemr8_ft_notes
         for gemr8_ft_note in gemr8_ft_notes:  # (PoB's flat Ice Fragments entry for this group, where in Full DPS, out)
