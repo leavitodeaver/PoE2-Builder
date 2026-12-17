@@ -7271,3 +7271,47 @@ def beetle_swarm_for(assumptions, main, stats: dict, forbidden=frozenset()) -> t
         "play": (f"Wear Beetlebite: a beetle comes every {BEETLE_EVERY / recovery:.1f} s and bursts on the boss, Breaking "
                  f"its Armour. Without it: none.")}
     return [models.added_input(BEETLE_INPUT, dps)], [note]
+
+
+# (GEMR31; RESEARCH125 B6(a), HIGH; MECHR26 row 176) Soulrend "Repeats 2 times" (SoulrendPlayer / SoulrendDotPlayer
+# active_skill_base_number_of_rapid_fire_repeats 2, every level; stat_descriptions "Repeats {0} times"). KeywordPopups 581
+# Repeat: "perform the part of the skill where it fires off projectiles ... multiple times in quick succession from a
+# single use"; "Triggered skills, Instant skills, and Channelling skills cannot Repeat"; "Skills take 5% longer to
+# perform for each time they Repeat" (models.REPEAT_TIME, the rule Barrage / the Seals / Lioneye already apply). PoB maps
+# the stat nowhere (checked: the 1.0 overlay's SkillStatMap: RepeatCount comes only from the Spell Echo cascades,
+# base_melee_attack_repeat_count and skill_repeat_count; PoB's CalcOffence adds no time for a Repeat and counts a
+# Repeat's hits only for traps / mines), so it scores one projectile a 0.8 s use: its use rate x1.10 too high (an
+# OVERCOUNT of uses) and its hits a use x3 too low (an UNDERCOUNT). No other reader (checked: git grep -i soulrend over
+# builder / engine of gem-10: only the Effigy ChaosDebuff list, complements and Soul Extraction's Decay text). Model, as
+# lioneye_model: a used (not Triggered) Soulrend fires 1 + 2 projectiles a use, each taken to hit the boss (the
+# projectile seeks: MEDIUM), in 1.10x the use time: hits x3 (a DPS MORE tagged with its 3 hits a use) and Speed x1/1.10.
+# The debuff (its DoT) is re-applied, not stacked: the DPS MORE moves PoB's hit DPS only. Other 1.0 Repeat sources and
+# their readers (checked: every player GrantedEffectStatSets row of game 27464856 holding a stat id with 'repeat'):
+# Barrage (barrage_model), Freezing Salvo / Unleash / Zarokh's Revolt Seals (the Seal model), Lioneye / 'chance to
+# Repeat' lines (lioneye_model), all with the 5%; the tamed beast's ArchnemesisAddBuffEchoistPlayer skill_repeat_count:
+# no reader (FOR the beast lane, named in the report). Spell Echo / Zarokh's Refrain are Echo cascades, not Repeats.
+SOULREND = "Soulrend"
+SOULREND_REPEATS = 2  # (active_skill_base_number_of_rapid_fire_repeats)
+SOULREND_ENTRY = "model-gemr31-soulrend-repeats"
+
+
+def soulrend_repeats(main, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Soulrend's 2 Repeats a use (3 projectiles) at 5% longer use time each (see above)."""
+    from builder.search import models
+    if not rules10.on() or main is None or getattr(main, "name", None) != SOULREND or SOULREND_ENTRY in forbidden:
+        return [], []
+    label = f"{SOULREND}: Repeats {SOULREND_REPEATS} times*"
+    if getattr(main, "triggered", False):
+        return [], [{"label": label, "value": "x1", "confidence": "HIGH", "entry": SOULREND_ENTRY,
+                     "basis": "a Triggered Soulrend doesn't Repeat (KeywordPopups Repeat)"}]
+    hits = 1 + SOULREND_REPEATS
+    longer = 1 + models.REPEAT_TIME * SOULREND_REPEATS
+    mods = [models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (hits - 1), main.name), hits),
+            models.raw_mod("Speed", "MORE", 100 * (1 / longer - 1), main.name)]
+    return mods, [{
+        "label": label, "value": f"x{hits / longer:.3f} hit DPS", "confidence": "MEDIUM", "entry": SOULREND_ENTRY,
+        "basis": (f"Soulrend Repeats {SOULREND_REPEATS} times (1.0 stat; PoB reads none): {hits} projectiles a use, "
+                  f"each taken to hit the boss (it seeks: MEDIUM), in x{longer:.2f} the use time (KeywordPopups Repeat: "
+                  f"5% longer each): uses x{1 / longer:.3f} (PoB's rate was too high), hits x{hits / longer:.3f}; its "
+                  "debuff re-applied, not stacked"),
+        "play": f"Soulrend: each cast fires {hits} projectiles in {longer:.2f}x the cast time"}]
