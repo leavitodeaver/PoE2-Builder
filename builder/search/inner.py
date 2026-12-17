@@ -574,6 +574,19 @@ FREE_MAIN_FEEDERS = os.environ.get("POE2_SEARCH_FREE_MAIN_FEEDERS", "1") != "0"
 # the screen's time box for that feeder trial, per starved setup (a search-effort setting, LOW, not measured; only
 # setups whose main reads a starved state pay it)
 FREE_MAIN_FEEDER_SECONDS = 20.0
+# (GEMR24, STARVED_CHAINS) the screen's extra box for the two-skill chain on top of it (POE2T31373: a pair trial took ~35 s
+# on the server, so the 20 s box was cut before any chain; a search-effort setting, LOW; only a starved setup pays it)
+STARVED_CHAIN_SECONDS = 40.0
+# (GEMR24 row 2, GEMR23's FOR SEARCH: Eviscerate's Frenzy) STARVED CHAINS: a starved main whose resource only a TWO-skill
+# chain makes (Engage grants a Frenzy Charge only on hitting a Parried enemy: it needs a Parry maker beside it) found no
+# single feeder, because the starved step ran the complement ranking with the chain step off (_starved_rankings). With
+# this on, the starved step (starved_finish, and so the screen's screen_feeder and finalize's waiting supports) also runs
+# SYNERGY4's chain round (_chain_round: a ranked first step whose own gem reads an open state, then that state's makers,
+# CHAIN_TRIALS trials), but only when no single feeder trial rose (the search-effort budget: a chain costs two groups'
+# trials). The chain is kept only if it beats the start, as every side trial. POE2_SEARCH_STARVED_CHAINS=0 turns it off
+# (FREE_MAIN_FEEDERS / STARVED_SOURCES off turn the whole step off).
+STARVED_CHAINS = os.environ.get("POE2_SEARCH_STARVED_CHAINS", "1") != "0"
+_CHAIN_ONLY_IF_NO_SINGLE = False  # (set by _starved_rankings for its call only)
 # (SYNERGY8, the manager 12 Dec 07:11 item 2; probe POE2T20406 on bt7: the supports were picked while the starved Raise
 # Zombie counted 0 zombies, serving a 1.3 DPS Ignite; Sacrifice kept at finalize gave 21.0, then ONE supports pass 56.9,
 # PoB's per-zombie 87.6 -> 314) the persistent makers of a starved named main's resource (starved_persistent) also tried
@@ -954,14 +967,16 @@ FLASK_OWN_RECOVERY = {"Life": (flasks.RECOVERY_FIELDS["Life"], "EnergyShieldFlas
 @contextlib.contextmanager
 def _starved_rankings():
     """(SYNERGY8, STARVED_SOURCES) The complement ranking alone ON for one finalize call (Search.starved_finish): no
-    payoff, no chain, no own-damage ranking (a starved main needs a maker of what it consumes, nothing else)."""
-    global COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS
-    saved = COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS
-    COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS = True, False, False, False
+    payoff, no own-damage ranking (a starved main needs a maker of what it consumes, nothing else). (GEMR24,
+    STARVED_CHAINS) the chain round ON too, run only when no single feeder trial rose (_CHAIN_ONLY_IF_NO_SINGLE)."""
+    global COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS, _CHAIN_ONLY_IF_NO_SINGLE
+    saved = COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS, _CHAIN_ONLY_IF_NO_SINGLE
+    COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS = True, False, STARVED_CHAINS, False
+    _CHAIN_ONLY_IF_NO_SINGLE = True
     try:
         yield
     finally:
-        COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS = saved
+        COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS, _CHAIN_ONLY_IF_NO_SINGLE = saved
 
 
 @contextlib.contextmanager
@@ -3455,6 +3470,15 @@ class Search:
             reads = {s: why for s, (w, why) in complements.payoff_reads(gem).items() if w == complements.EXPLICIT}
             own = complements.builds(gem, set(reads))
             open_ = {s: why for s, why in reads.items() if s not in own and full.get(s, 0.0) < complements.FULL_FILL}
+            if _CHAIN_ONLY_IF_NO_SINGLE and states:
+                # (GEMR24, STARVED_CHAINS: POE2T31373's 60 s arm tried Rending Dash + Perforate for Eviscerate's Frenzy:
+                # Rending Dash reads Bleed, but its Frenzy doesn't wait on it) in the starved step a first step chains
+                # only through a state its MAKING stat reads: Engage's consume_parry_debuff_on_hit_to_gain_X_frenzy_charges
+                # makes the starved Frenzy Charges and reads Parried, so a Parried maker is its second step
+                made_by = " ".join(str(why) for _, why in states.values())
+                gates = {x.name: x for x in complements.STATES}
+                open_ = {s: why for s, why in open_.items()
+                         if s in gates and gates[s].read_stats and re.search(gates[s].read_stats, made_by, re.I)}
             if not open_:
                 continue
             relevant = complements.relevance({n: g for n, g in pool.items() if n != name}, open_, full)
@@ -3781,7 +3805,11 @@ class Search:
             "evaluations": build.evals - evals, "before_dps": before_dps, "dps": build.objective.dps(build.stats),
             "before": before, "score": build.score, "cut": clock.now() > deadline,
             "ranked": [{k: r.get(k) for k in ("name", "states", "ranked_dps", "ranked_rate", "uses", "skipped")}
-                       for r in self.complement_rows or []]}
+                       for r in self.complement_rows or []],
+            # (GEMR24, STARVED_CHAINS) the two-skill chains tried (none when a single feeder rose) and the one kept
+            "chains": [{k: r.get(k) for k in ("first", "second", "open", "score", "dps", "uses", "skipped")}
+                       for r in getattr(self, "chain_rows", None) or []],
+            "chain_kept": getattr(self, "chain_kept", None)}
         return kept
 
     def waiting_supports(self) -> list[tuple[str, dict[str, str]]]:
@@ -4279,7 +4307,9 @@ class Search:
                 self._swap_close()
         self.side_press_rows = rows
         phase("trials")
-        if SETUP_CHAIN and (COMPLEMENTS or SETUP_PAYOFF):  # (SYNERGY4: two-step setups, kept over the best single)
+        if SETUP_CHAIN and (COMPLEMENTS or SETUP_PAYOFF) and not (_CHAIN_ONLY_IF_NO_SINGLE and best is not None):
+            # (SYNERGY4: two-step setups, kept over the best single; GEMR24 STARVED_CHAINS: in the starved step only
+            # when no single feeder rose)
             chained = self._chain_round(deadline, before, snap, max(before, best[0]) if best else before)
             phase("chain")
             if chained:
@@ -6859,7 +6889,8 @@ def screen_feeder(search: "Search", seconds: float = None) -> dict:
     try:
         if not Search.starved_reads(search):
             return {}
-        search.starved_finish(clock.now() + (FREE_MAIN_FEEDER_SECONDS if seconds is None else seconds))
+        search.starved_finish(clock.now() + (FREE_MAIN_FEEDER_SECONDS + (STARVED_CHAIN_SECONDS if STARVED_CHAINS else 0.0)
+                                             if seconds is None else seconds))
     except Exception as error:  # (Cancelled goes up: the screen keeps its partial reading)
         from builder.pob.pool import Cancelled
 
@@ -6871,8 +6902,9 @@ def screen_feeder(search: "Search", seconds: float = None) -> dict:
         return {}
     kept = [*filter(None, [(row.get("persistent") or {}).get("kept")]),
             *(g["gems"][0]["name"] for g in search.build.groups()
-              if g.get("label") == COMPLEMENT_LABEL and g.get("gems"))] if row.get("kept") else []
+              if g.get("label") in (COMPLEMENT_LABEL, CHAIN_LABEL) and g.get("gems"))] if row.get("kept") else []
     return {"fed": {"states": sorted(row.get("states") or {}), "kept": kept,
+                    "chains": row.get("chains") or [], "chain_kept": row.get("chain_kept"),
                     "before_dps": row.get("before_dps"), "dps": row.get("dps"), "cut": row.get("cut"),
                     "tried": dict((row.get("persistent") or {}).get("tried") or {}),
                     "ranked": [{k: r.get(k) for k in ("name", "ranked_dps", "skipped")} for r in row.get("ranked") or []]}}

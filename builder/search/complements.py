@@ -155,7 +155,15 @@ STATES: tuple[State, ...] = (
           build_stats=r"^is_hazard$|curse_zones_are_hazards", build_types=frozenset({"Hazard"}),
           build_names=frozenset(HAZARD_SKILLS)),  # (AUDIT71's nit: the model's own tuple, never a hand copy)
     State("Fissure", read_text=r"\bfissures?\b", build_types=frozenset({"CreatesFissure"})),
-    State("Parried", read_stats=r"parry_debuff|parried", read_text=r"\bparried\b", build_stats=r"parry"),
+    # (GEMR24, row 2: the two-skill feeder chain Parry + Engage for Eviscerate) the builder pattern was any "parry" id, so
+    # Engage / Disengage / Frenzied Riposte (consume_parry_debuff_on_hit_to_gain_X_frenzy_charges) and the monsters'
+    # base_cannot_be_parried counted as MAKING Parried, and the chain step saw nothing open for Engage. The makers carry
+    # base_skill_applies_parry (Parry, Arcane Parry's explosion, Refutation, Perfect Draw, Redirection) or arcane_parry
+    # (Arcane Parry); base_cannot_apply_parried (Engage, Disengage, Fangs of Frost, Bloodied Blade, Frenzied Riposte)
+    # can't (checked: every 1.0 overlay Skills/*.lua stat id holding 'parr', game-27434897: 29 skills; the rest read it:
+    # consume_* / *_vs_parried / *_on_consuming_parried / parried_magnitude / parry_duration / armour break on applying)
+    State("Parried", read_stats=r"parry_debuff|parried", read_text=r"\bparried\b",
+          build_stats=r"^base_skill_applies_parry$|^arcane_parry$", not_stats=r"cannot_apply_parried"),
     # (SYNERGY6, GENERIC_READS) two debuffs that raise any main's damage by definition (KeywordPopups, game 26650308):
     # Intimidate "inflicts 10% increased damage taken and 10% reduced damage dealt"; Critical Weakness "causes hits
     # against affected targets to have +0.5% to Critical Hit Chance, and can stack up to 20 times". Builders: the player
