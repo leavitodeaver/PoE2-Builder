@@ -39,3 +39,17 @@ def test_side_poison_raises_poisoned_share():
     # with a main chance too the share only grows
     both = c.ailment_uptime({**main, "PoisonChancePerHit": 20.0, "_ailment_others": {"Poison": side}}, "Poison")
     assert both >= up
+
+
+def test_bleed_others_rows():
+    """MECHR27 item 2: the Bleed twin (BleedChancePerHit, BleedDuration, the BleedDPS gate)."""
+    rows = {1: {"name": "Main", "cooldown": 1.0, "BleedChancePerHit": 50.0, "BleedDPS": 10.0},
+            2: {"name": "Side", "cooldown": 2.0, "HitChance": 80.0, "BleedChancePerHit": 50.0, "BleedDPS": 10.0,
+                "BleedDuration": 5.0},
+            4: {"name": "Zero", "cooldown": 1.0, "BleedChancePerHit": 50.0, "BleedDPS": 0.0}}
+    found, how = c.bleed_others(rows, GROUPS, HITTERS, 1)
+    assert found == [("Side", pytest.approx(0.4), pytest.approx(0.5), 5.0)]
+    assert "Side's Bleeds" in how
+    up = c.ailment_uptime({"Speed": 1.0, "HitChance": 100.0, "BleedChancePerHit": 0.0, "_ailment_others": {"Bleed": found}},
+                          "Bleed")
+    assert up > 0.5

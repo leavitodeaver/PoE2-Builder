@@ -5030,6 +5030,32 @@ end
 -- becomes LedgerLifeLeechWindowShare / 100 of itself (the Harvest share x the window's rate over the build's own: the
 -- assumptions' feasting_blade sets it), after the calculation, so every reader of the output sees Leech only in the
 -- window. LedgerLifeLeechRateRaw: the rate before it, the Tithe the build's Leech gathers a second outside the window.
+-- (MECHR27 item 2; pickStats' MECH120 note) a dual-wield Attack's <ailment>BuildupAvg as both hands give it: PoB writes
+-- it into globalOutput inside each hand's pass, the off hand's last; each hand keeps its source damage per type
+-- (<ailment><type>Max), so the main hand's is the off hand's x their ratio. Alternating hands: their mean a hit; a skill
+-- hitting with both weapons each use (doubleHitsWhenDualWielding): their sum a use. Anything else: `value` as it is.
+function bridge.handBuildup(output, skill, field, value)
+	local ailment = field:match("^(%a+)BuildupAvg$")
+	local flags = skill and (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags) or { }
+	if not ailment or type(value) ~= "number" or not flags.bothWeaponAttack or type(output.MainHand) ~= "table"
+		or type(output.OffHand) ~= "table" then
+		return value
+	end
+	local function source(hand)
+		local sum = 0
+		for _, damageType in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+			sum = sum + (tonumber(hand[ailment .. damageType .. "Max"]) or 0)
+		end
+		return sum
+	end
+	local main, off = source(output.MainHand), source(output.OffHand)
+	if off <= 0 then
+		return value
+	end
+	local both = skill.skillData and skill.skillData.doubleHitsWhenDualWielding
+	return value * (main + off) / (both and off or 2 * off)
+end
+
 function bridge.setLeechWindow(env)
 	local output = env and env.player and env.player.output
 	local modDB = env and env.player and env.player.modDB
@@ -10874,6 +10900,9 @@ function bridge.useRates(args)
 					-- PoB's ChillChanceOnHit and ChillEffectMod, and setChillDamage's ChillHitDamage / ChillCritDamage for
 					-- the game's 30% floor, conditions._chill_per_hit)
 					"ChillChanceOnHit", "ChillEffectMod", "ChillHitDamage", "ChillCritDamage",
+					-- (MECHR27 item 2: each group's own Bleed chance a hit and duration, conditions.bleed_others and
+					-- side_hit_rows' "bleed": PoB writes <ailment>ChancePerHit / Duration to the top level, CalcOffence 5226)
+					"BleedChancePerHit", "BleedDuration",
 					-- (MECHC56, RESEARCH51 R51-3: a Poison is a Chaos damage over time Debuff, which builds Archon of
 					-- Chayula's Glory: each group's chance to Poison)
 					"PoisonChanceOnHit", "PoisonChanceOnCrit", "PoisonDuration",  -- (MECHR27: conditions.poison_others)
@@ -10949,8 +10978,10 @@ function bridge.useRates(args)
 			end
 			-- (MECHR27, probe POE2T32011: a side Rain of Arrows + Poison II read PoisonDPS 59 but no PoisonChanceOnHit) an
 			-- Attack keeps its Poison chances per hand, the top level empty: the mean over the hands that carry one, for
-			-- conditions.poison_others and side_hit_rows' "poison"
-			for _, field in ipairs({ "PoisonChanceOnHit", "PoisonChanceOnCrit" }) do
+			-- conditions.poison_others and side_hit_rows' "poison". (MECHR27 item 2, the class) its Chill chance too
+			-- (CalcOffence 5550-5559 run in each hand's pass, not in combineStat: pickStats' MECH114 reads the main
+			-- skill's so; side rows read 0: conditions.side_hit_rows' "chill", side_chill_share)
+			for _, field in ipairs({ "PoisonChanceOnHit", "PoisonChanceOnCrit", "ChillChanceOnHit", "ChillChanceOnCrit" }) do
 				if type(output[field]) ~= "number" then
 					local sum, n = 0, 0
 					for _, hand in ipairs({ "MainHand", "OffHand" }) do
@@ -10961,6 +10992,13 @@ function bridge.useRates(args)
 					if n > 0 then
 						entry[field] = jsonNumber(sum / n)
 					end
+				end
+			end
+			-- (MECHR27 item 2) <ailment>BuildupAvg of a dual-wield Attack: the off hand's pass overwrites the main hand's
+			-- (pickStats' MECH120 note); the same correction for the side rows (bridge.handBuildup)
+			for _, field in ipairs({ "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg" }) do
+				if type(entry[field]) == "number" and entry[field] > 0 then
+					entry[field] = jsonNumber(bridge.handBuildup(output, skill, field, output[field]))
 				end
 			end
 			-- (MECHB44: models.ll_hits_a_use) an Attack keeps its average hit per hand (output.MainHand / OffHand.AverageHit),

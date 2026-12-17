@@ -10268,16 +10268,39 @@ def poison_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
                   choices: dict[str, float] | None = None) -> tuple[list[tuple[str, float, float, float]], str]:
     """([(name, hits per second, chance per use, Poison duration in s)], how) for the build's other groups that Poison
     the boss (see the note above). `rows`: {group index: the bridge's useRates row} for the hitters' groups."""
+    def chance_of(row: dict) -> float:
+        crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
+        return min(max((1 - crit) * number(row.get("PoisonChanceOnHit")) + crit * number(row.get("PoisonChanceOnCrit")),
+                       0.0), 100.0) / 100.0
+
+    return _dot_ailment_others("Poison", chance_of, rows, groups, hitters, main_index, choices)
+
+
+# The other groups' Bleeds on the boss (MECHR27 item 2, the twin of poison_others, an UNDERCOUNT: the Bleeding box read
+# the main skill's BleedChancePerHit only, and the useRates rows carried no Bleed chance at all). Each row's
+# BleedChancePerHit (PoB's own a hit, its crits weighed in: CalcOffence 5226, now on the rows) for its BleedDuration;
+# a row whose BleedDPS PoB gives as 0 (no Physical to Bleed with) left out, as poison_others' gate. PoB's Bleed chance
+# includes the enemy's "chance to be inflicted with Bleeding when Hit" (Incision's configured stacks, conditions.
+# incision_state's note): on a side hit that is the boss's own, so kept (MEDIUM: the stacks are the main skill's model).
+def bleed_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
+                 choices: dict[str, float] | None = None) -> tuple[list[tuple[str, float, float, float]], str]:
+    """([(name, hits per second, chance per use, Bleed duration in s)], how) for the build's other groups that Bleed
+    the boss (see the note above)."""
+    return _dot_ailment_others("Bleed", lambda row: min(max(number(row.get("BleedChancePerHit")), 0.0), 100.0) / 100.0,
+                               rows, groups, hitters, main_index, choices)
+
+
+def _dot_ailment_others(ailment: str, chance_of, rows: dict, groups: list[dict], hitters: set[str], main_index,
+                        choices: dict[str, float] | None = None) -> tuple[list[tuple[str, float, float, float]], str]:
+    """poison_others / bleed_others' walk over the side rows for `ailment` ("Poison" / "Bleed")."""
     names = {g["index"]: [n["name"] for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] in hitters]
              for g in groups if g.get("enabled") is not False}
     out, parts = [], []
     for index, row in sorted(rows.items(), key=lambda kv: str(kv[0])):
         if index == main_index or not names.get(index):
             continue
-        crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
-        chance = min(max((1 - crit) * number(row.get("PoisonChanceOnHit")) + crit * number(row.get("PoisonChanceOnCrit")),
-                         0.0), 100.0) / 100.0
-        if chance <= 0 or ("PoisonDPS" in row and number(row.get("PoisonDPS")) <= 0):
+        chance = chance_of(row)
+        if chance <= 0 or (f"{ailment}DPS" in row and number(row.get(f"{ailment}DPS")) <= 0):
             continue
         if row.get("triggered"):
             uses, why = number(row.get("speed")), "PoB's trigger rate"
@@ -10287,12 +10310,12 @@ def poison_others(rows: dict, groups: list[dict], hitters: set[str], main_index,
         if hits <= 0:
             continue
         chance = _use_chance(chance, number(row.get("hitsPerUse")))  # (a use's hits together, as ignite_others)
-        duration = number(row.get("PoisonDuration")) or AILMENT_DURATION["Poison"]
+        duration = number(row.get(f"{ailment}Duration")) or AILMENT_DURATION[ailment]
         name = row.get("name") or names[index][0]
         out.append((name, hits, chance, duration))
-        parts.append(f"{name}'s Poisons ({hits:.2f} hits/s at {why}, {chance:.0%} a use, {duration:.1f} s each)")
-    how = ("; ".join(parts) + " (MECHR27: the other groups' Poisons, each as PoB scores it as the main skill, the sources "
-           "taken as independent)") if parts else ""
+        parts.append(f"{name}'s {ailment}s ({hits:.2f} hits/s at {why}, {chance:.0%} a use, {duration:.1f} s each)")
+    how = ("; ".join(parts) + f" (MECHR27: the other groups' {ailment}s, each as PoB scores it as the main skill, the "
+           "sources taken as independent)") if parts else ""
     return out, how
 
 
@@ -19689,12 +19712,13 @@ class Conditions:
             elif shocks_how:
                 stats.setdefault("_ailment_others_how", {})["Shock"] = shocks_how
         # (MECHR27) the other groups' Poisons on the boss, from the same rows (poison_others' note)
-        poisons, poisons_how = poison_others(hit_rows, hit_groups, hit_names, groups_all.get("mainSocketGroup"),
-                                             models.press_choices(self.build))
-        if poisons:
-            stats.setdefault("_ailment_others", {})["Poison"] = poisons
-            said = stats.setdefault("_ailment_others_how", {})
-            said["Poison"] = "; ".join(filter(None, [poisons_how, said.get("Poison")]))
+        for dot_kind, dot_others in (("Poison", poison_others), ("Bleed", bleed_others)):  # (MECHR27 item 2: Bleed)
+            dots, dots_how = dot_others(hit_rows, hit_groups, hit_names, groups_all.get("mainSocketGroup"),
+                                        models.press_choices(self.build))
+            if dots:
+                stats.setdefault("_ailment_others", {})[dot_kind] = dots
+                said = stats.setdefault("_ailment_others_how", {})
+                said[dot_kind] = "; ".join(filter(None, [dots_how, said.get(dot_kind)]))
         # (MECH75: Radiant Grief's aura; MECH76: MECHB30's Infernal Legion, routed; MECH80: your Ignited Ground) the
         # Ignited share from sources that don't Hit, after the other groups' Ignites: the aura and the ground Ignite
         # only while the boss holds 50% Flammability (no_hit_ignite, ground_ignite)
