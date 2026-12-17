@@ -5224,8 +5224,9 @@ def bloodhound_fill(stats: dict) -> tuple[float, str]:
                       "R36-18)")
     per_hit = number(stats.get("HeavyStunBuildupAvg")) / 100
     crit = min(number(stats.get("CritChance")), 100) / 100
-    weight = sum((number(stats.get(f"{t}HitAverage")) * (1 - crit) + number(stats.get(f"{t}CritAverage")) * crit)
-                 * (HEAVY_STUN_PHYSICAL if t == "Physical" else 1.0) for t in DAMAGE_TYPES)
+    # (MECHR29, an UNDERCOUNT for an Attack main: its per-type averages are per hand only, typed_averages reads them)
+    weight = sum((h * (1 - crit) + c * crit) * (HEAVY_STUN_PHYSICAL if t == "Physical" else 1.0)
+                 for t, (h, c) in typed_averages(stats).items())
     if per_hit <= 0 or weight <= 0:
         return 0.0, "the main skill's hits show no Heavy Stun buildup per damage to read the bar by (not counted)"
     # (MECH95, R36-18) the hits' own multiplier taken out: Blood Loss isn't a Hit (the note above)
@@ -7807,9 +7808,12 @@ def unbound_uptime(stats: dict, duration: float, on: bool) -> tuple[float, str, 
         # source damage being linear in them (LOW: a build whose other types fed it anyway is cut a bit too far, a
         # small undercount; a Shock chance at its cap, a bit too little)
         lift = 1 + UNBOUND_ELEMENTAL_MORE_10 / 100
-        total = sum(number(stats.get(f"{t}HitAverage")) for t in DAMAGE_TYPES)
+        # (MECHR29, an OVERCOUNT for an Attack main: PoB keeps an Attack's <Type>HitAverage per hand only, so the top
+        # level read a total of 0 and each chance came out by the 1.5 lift alone, not by the hit's own share)
+        hits = {t: h for t, (h, _) in typed_averages(stats).items()}
+        total = sum(hits.values())
         for ailment, kind in UNBOUND_AILMENT_TYPE.items():
-            own = number(stats.get(f"{kind}HitAverage"))
+            own = hits.get(kind, 0.0)
             div[ailment] = ((lift * total / own if own > 0 else math.inf) if on and total > 0
                             else (lift if on else 1.0))
         div["Electrocute"] = lift if on else 1.0
@@ -57639,8 +57643,10 @@ def font_leech(row: dict, percent: float, resist: float, stacked: bool = False) 
     """(MECHB111, the note above) (Life a second a minion in the Font regains, how) from the supported totem skill's
     useRates `row`, the support's `percent` and the boss's Leech `resist` (0-1)."""
     crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100
-    hit = (1 - crit) * number(row.get("PhysicalHitAverage")) + crit * (number(row.get("PhysicalCritAverage"))
-                                                                      or number(row.get("PhysicalHitAverage")))
+    # (MECHR29, an UNDERCOUNT for an Attack totem: PoB keeps its Physical hit per hand only; typed_averages reads the
+    # row's hands, a hand's crit being its hit: the row carries no hand crit, the lower reading)
+    plain, crit_hit = typed_averages(row)["Physical"]
+    hit = (1 - crit) * plain + crit * (crit_hit or plain)
     hit = min(max(hit, 0.0), FONT_LEECH_CAP) * min(number(row.get("HitChance")) or 100.0, 100.0) / 100
     one = hit * percent / 100 * max(1.0 - resist, 0.0)
     speed = max(number(row.get("speed")), 0.0)

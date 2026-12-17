@@ -7396,11 +7396,12 @@ def chill_effect(stats: dict) -> tuple[float, float, str]:
         hit, crit = number(stats.get("ChillHitDamage")), number(stats.get("ChillCritDamage"))
         basis = "the hit's damage of every type that can Chill (PoB's rule)"
     else:
+        typed = models.typed_averages(stats)  # (MECHR29: an Attack's per-type averages are per hand only)
         types, basis = ("Cold",), "the cold hit"
-        if not number(stats.get("ColdHitAverage")) and not number(stats.get("ColdCritAverage")):
+        if not max(typed["Cold"]):
             types, basis = models.DAMAGE_TYPES, "the whole hit (PoB lets another type Chill; an upper bound)"
-        hit = sum(number(stats.get(f"{t}HitAverage")) for t in types)
-        crit = sum(number(stats.get(f"{t}CritAverage")) for t in types)
+        hit = sum(typed[t][0] for t in types)
+        crit = sum(typed[t][1] for t in types)
     if threshold <= 0:
         return 0.0, 0.0, basis
     return 100.0 * hit / threshold * mod, 100.0 * crit / threshold * mod, basis
@@ -15874,7 +15875,7 @@ CONDITIONS: list[Condition] = [
     Condition("buffDivinity", "Divinity (on reaching maximum Divine Charges)", value_fn=_divinity, fields=("Speed", "HitChance")),
     Condition("Unbound", "Unbound (Unbound Avatar, from Unbound Fury)", value_fn=_unbound,
               fields=("Speed", "HitChance", "IgniteChancePerHit", "ShockChancePerHit", "ChillChanceOnHit",
-                      *models.IMMOBILISE_FIELDS, *CHILL_FIELDS)),
+                      *models.IMMOBILISE_FIELDS, *CHILL_FIELDS, *models.TYPED_FIELDS)),  # (MECHR29: an Attack's hands)
     Condition("conditionEnemyArmourBroken", "Armour Broken"),  # (armour_broken_uptime, Conditions.evidence)
     # (MECH70: "against Dazed Enemies" lines at the share the main skill's Daze sources keep the boss Dazed, _dazed)
     Condition("conditionEnemyDazed", "Dazed", value_fn=_dazed,
