@@ -3860,27 +3860,33 @@ class Search:
             if gems.families(support) & taken or not gems.affordable(support, freed, gems.budget_left()):
                 self.waiting_rows.append({**row, "skipped": "its family is taken or it isn't affordable"})
                 continue
-            gems.commit(index, gems.with_move(names, (slot, support)), group)
-            self.complement_rows, self.side_press_rows, self.chain_rows = [], [], []
-            self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
-            persistent = Search.starved_persistent(self, states, deadline)
-            self.complement_only = set(states)
-            try:
-                with _starved_rankings():
-                    Search._side_press_trials(self, deadline)
-            finally:
-                self.complement_only = None
-            feeders = [g["gems"][0]["name"] for g in build.groups()
-                       if g.get("label") in (COMPLEMENT_LABEL, PERSISTENT_LABEL) and g["gems"]
-                       and g["gems"][0]["name"] not in start_names]
-            row.update(score=build.score, dps=build.objective.dps(build.stats), feeders=feeders,
-                       persistent=persistent.get("kept"),
-                       ranked=[{k: r.get(k) for k in ("name", "ranked_dps", "uses", "skipped")}
-                               for r in self.complement_rows or []])
-            self.waiting_rows.append(row)
-            if build.score > start_score + EPSILON and (best is None or build.score > best[0]):
-                best = (build.score, build.snapshot())
-            build.restore(snap)
+            from builder.pob.pool import Cancelled
+            try:  # (AUDIT104 A67-419: a Cancelled mid-trial puts the build back before it goes up, so the
+                # committed starved support never stays in place of the slot's old one)
+                gems.commit(index, gems.with_move(names, (slot, support)), group)
+                self.complement_rows, self.side_press_rows, self.chain_rows = [], [], []
+                self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
+                persistent = Search.starved_persistent(self, states, deadline)
+                self.complement_only = set(states)
+                try:
+                    with _starved_rankings():
+                        Search._side_press_trials(self, deadline)
+                finally:
+                    self.complement_only = None
+                feeders = [g["gems"][0]["name"] for g in build.groups()
+                           if g.get("label") in (COMPLEMENT_LABEL, PERSISTENT_LABEL) and g["gems"]
+                           and g["gems"][0]["name"] not in start_names]
+                row.update(score=build.score, dps=build.objective.dps(build.stats), feeders=feeders,
+                           persistent=persistent.get("kept"),
+                           ranked=[{k: r.get(k) for k in ("name", "ranked_dps", "uses", "skipped")}
+                                   for r in self.complement_rows or []])
+                self.waiting_rows.append(row)
+                if build.score > start_score + EPSILON and (best is None or build.score > best[0]):
+                    best = (build.score, build.snapshot())
+                build.restore(snap)
+            except Cancelled:
+                build.restore(best[1] if best else snap)
+                raise
         for row in self.waiting_rows:
             row.update(start_score=start_score, start_dps=start_dps)
         if best is None:

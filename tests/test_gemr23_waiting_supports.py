@@ -115,3 +115,17 @@ def test_a_full_main_group_puts_it_in_the_weakest_replaceable_slot(monkeypatch):
     search, build = _search(monkeypatch, held=full, feeder_score=12.5)
     assert inner.Search.waiting_support_finish(search, inner.clock.now() + 60) is True
     assert search.waiting_rows[0]["slot"] == 6 and build.groups()[0]["gems"][5]["name"] == "Calculated Traps"
+
+
+def test_a_cancel_mid_trial_puts_the_build_back_before_it_goes_up(monkeypatch):
+    """(GEMR24, AUDIT104 A67-419) a Cancelled in the feeder trials leaves no starved support in the main group."""
+    from builder.pob.pool import Cancelled
+    search, build = _search(monkeypatch, feeder_score=12.5)
+
+    def cancelled(self, deadline):
+        raise Cancelled("stop")
+
+    monkeypatch.setattr(inner.Search, "_side_press_trials", cancelled)
+    with pytest.raises(Cancelled):
+        inner.Search.waiting_support_finish(search, inner.clock.now() + 60)
+    assert [[x["name"] for x in g["gems"]] for g in build.groups()] == [["Fire Trap"]] and build.score == 10.0
