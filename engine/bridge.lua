@@ -10319,6 +10319,9 @@ function bridge.useRates(args)
 				-- (TIME2; MECHB92's review: the player-time ledger orders by the FULL damage a use earns) PoB's CombinedDPS
 				-- with the group as main: hits + damage over time + Ignite / Bleed / Poison
 				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,
+				-- (MECHR11, models.SIDE_DOT) the skill's PLAIN damage over time, PoB's TotalDot: what its group puts in
+				-- Full DPS's pooled "Full DoT DPS" entry (Calcs.lua 197-198), for a pressed group's share of it
+				totalDot = type(output.TotalDot) == "number" and output.TotalDot > 0 and jsonNumber(output.TotalDot) or nil,
 				-- (MECH79, conditions' Incinerate fuel) one use's Mana cost, PoB's ManaCost
 				manaCost = type(output.ManaCost) == "number" and jsonNumber(output.ManaCost) or nil,
 				-- (META2, A67-293) a Weaver-socketed throw's own share of the socketed traps' summed base Mana cost

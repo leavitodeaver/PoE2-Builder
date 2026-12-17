@@ -36393,6 +36393,9 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             "confidence": confidence})
     if asks is not None and PLAYER_TIME:
         return player_time_ledger(rates, main_rate, spent, scales, notes, asks)
+    # (MECHR11: SIDE_DOT's note) each pressed group's plain DoT in the pooled entry, at its asked uses or, past the
+    # fight, its 1 / busy share
+    scales.update(side_dot_scales(spent, {id(g): (1.0 / busy if busy > 1.0 else 1.0) for g in spent}))
     if busy > 1.0:
         # (SEARCH49; MECHB78's read of NINJA1 65c05d3477, the manager 29 Nov ~20:35: side presses summing to 300% of the
         # fight beside a bell main) the presses can't take more than the whole fight: past it each pressed skill is held
@@ -36690,6 +36693,52 @@ LEDGER_STORM = os.environ.get("POE2_LEDGER_STORM", "1") != "0"  # (=0: a storm's
 # Absent: the skill isn't a pressed group (the main, a triggered skill, an unpressed group): the reader keeps its own.
 TIME_USES = "_time_uses:"  # (press_scales' key + a pressed skill's name: its granted uses a second)
 LEDGER_USES = os.environ.get("POE2_LEDGER_USES", "1") != "0"  # (=0: no TIME_USES keys written, as before)
+# (MECHR11 row 1; MECHR10's named gap (a), an OVERCOUNT in Full DPS) PoB's Full DPS puts each skill's PLAIN damage over
+# time in one unnamed "Full DoT DPS" entry at its whole rate: every Full DPS group's TotalDot x dotScale (Calcs.lua 197-198,
+# dotScale 1 unless the DoT stacks), one instance up all fight whatever its uses (CalcOffence 6174-6180). press_model
+# scales a pressed side group's NAMED entry (its hits) to its granted uses, but nothing scaled its DoT in the pooled entry:
+# a side skill pressed once in 10 s kept its DoT nonstop. Now each pressed group's own plain DoT (useRates' totalDot,
+# the group calculated as the main) changes the pooled entry by totalDot x (up - 1), the rule DERIVED.owndot and
+# Objective.pooled_main_dot use for the main:
+# - a DoT with a duration (useRates' duration, the hit-timer storm's linger_seconds) is up min(1, Duration x granted uses)
+#   (a duration borrowed from another stat set, the row's durationSet, isn't the DoT's: read as none);
+# - one with none (a channel) is up while used: min(1, its ratio x fit), the share of PoB's nonstop rate it gets.
+# press_scales' key + the skill's name: the summed change in DPS (<= 0; groups of one name add). A round behind, like
+# the other keys; Objective.pooled_side_dot reads it (POE2_SEARCH_POOLED_DOT_SIDE=0: off there).
+SIDE_DOT = "_side_dot:"
+
+
+def side_dot_change(g: dict, fit: float) -> float:
+    """(MECHR11, SIDE_DOT's note) A pressed group `g` (press_model's spent entry) at the granted share `fit` of its asked
+    uses: its plain DoT's change in PoB's pooled "Full DoT DPS" entry, totalDot x (up - 1) (<= 0; 0 with no DoT)."""
+    rate = g["rate"]
+    dot = max(number(rate.get("totalDot")), 0.0)
+    if dot <= 0:
+        return 0.0
+    fit = min(max(number(fit), 0.0), 1.0)
+    storm = g.get("storm")
+    # (a duration the bridge borrowed from ANOTHER stat set (MECHB75's durationSet: Incinerate's 8 s ground beside its
+    # channelled cone, probe POE2T30191) isn't the DoT's own: the DoT is read as up while used)
+    seconds = 0.0 if rate.get("durationSet") else number(rate.get("duration"))
+    if storm is not None:
+        up = min(1.0, max(number(storm), 0.0) * fit)
+    elif seconds > 0:
+        up = min(1.0, seconds * max(number(g.get("uses")), 0.0) * fit)
+    else:
+        up = min(1.0, max(number(g.get("ratio")), 0.0) * fit)
+    return dot * (up - 1.0)
+
+
+def side_dot_scales(spent: list[dict], fits: dict[int, float] | None = None) -> dict[str, float]:
+    """(MECHR11) {SIDE_DOT + name: the summed side_dot_change of the pressed groups of that name}, each at its fit
+    (`fits` {id(g): fit}; absent: g's own "fit", else 1); names whose groups have no DoT are left out."""
+    out: dict[str, float] = {}
+    for g in spent:
+        change = side_dot_change(g, (fits or {}).get(id(g), g.get("fit", 1.0)))
+        if change < 0:
+            key = SIDE_DOT + g["rate"]["name"]
+            out[key] = out.get(key, 0.0) + change
+    return out
 
 
 FREE_AILMENTS = os.environ.get("POE2_LEDGER_FREE_AILMENTS", "1") != "0"  # (TIME6: =0, a free main's ailments as before)
@@ -36842,6 +36891,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                 share = _stack_share(g["rate"], ailment, granted_ratio(g))
                 if share is not None:
                     scales[press_key(entry, name)] = share
+    scales.update(side_dot_scales(spent))  # (MECHR11: SIDE_DOT's note, each group at the fit granted above)
     if not (spent or asks.cuts or objective > 0 or asked > room + 1e-12):
         return scales, notes
     if main is not None and free_main and not triggered_main:

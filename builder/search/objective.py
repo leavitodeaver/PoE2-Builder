@@ -26,7 +26,7 @@ from builder.search import advice, boss_hits, flasks, involvement, recovery
 from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
-from builder.search.models import DAMAGE_TYPES, MAIN_SHARE, MAIN_TIME, press_key, with_darkness
+from builder.search.models import DAMAGE_TYPES, MAIN_SHARE, MAIN_TIME, SIDE_DOT, press_key, with_darkness
 
 FLOOR_WEIGHT = 6.0
 HARD_WEIGHT = 15.0
@@ -1083,11 +1083,14 @@ CULL_ENTRY = "Full Culling DPS"  # PoB's Full DPS entry for Culling Strike (Calc
 # - one with none (a channel: Incinerate) is up only while used: linear in s;
 # - plus the give-back on the named entry (the objective's busy and the deducted presses, scale - s).
 # Outside Full DPS, dps() cuts the main's whole per_second (its DoT too) linearly by MAIN_TIME: for a DoT with a
-# duration that is an UNDERCOUNT where the presses leave it enough uses to stay up (named, not changed here). Side
-# groups' plain DoT in the entry isn't scaled (their rows don't split it: named, not done).
-# POE2_SEARCH_POOLED_DOT_MAIN=0: off.
+# duration that is an UNDERCOUNT where the presses leave it enough uses to stay up (MECHR11: Objective.main_dot_time).
+# (MECHR11) The pressed side groups' plain DoT in the entry takes their granted uses the same way (models.SIDE_DOT,
+# Objective.pooled_side_dot); the main's and theirs together never take more than the entry.
+# POE2_SEARCH_POOLED_DOT_MAIN=0: the main's off; POE2_SEARCH_POOLED_DOT_SIDE=0: the side groups' off.
 POOLED_DOT = "Full DoT DPS"
 POOLED_DOT_MAIN = os.environ.get("POE2_SEARCH_POOLED_DOT_MAIN", "1") != "0"
+POOLED_DOT_SIDE = os.environ.get("POE2_SEARCH_POOLED_DOT_SIDE", "1") != "0"
+MAIN_DOT_TIME = os.environ.get("POE2_SEARCH_MAIN_DOT_TIME", "1") != "0"  # (MECHR11: Objective.main_dot_time; =0 off)
 
 
 def main_dps(stats: dict) -> float:
@@ -1294,7 +1297,8 @@ class Objective:
 
     @property
     def fields(self) -> list[str]:
-        return self._fields + ["SkillDPS", "TotalDot"] if self.full else self._fields  # (TotalDot: MECHR10, pooled_main_dot)
+        # (TotalDot: MECHR10, pooled_main_dot; MECHR11, main_dot_time outside Full DPS)
+        return self._fields + ["SkillDPS", "TotalDot"] if self.full else self._fields + ["TotalDot"]
 
     @staticmethod
     def prepare(stats: dict) -> dict:
@@ -1333,7 +1337,34 @@ class Objective:
         # side skills and the busy already in it), else the busy alone as before
         time = (self.press_scales or {}).get(MAIN_TIME)
         share = number(time) if time is not None else 1.0 - self.busy()
+        if MAIN_DOT_TIME:  # (MECHR11 row 2: a main DoT with a duration stays up on fewer uses)
+            added += self.main_dot_time(stats, share) * self.main_cull(stats) * self.main_entry_scale()
         return (main * share + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
+
+    def main_dot_time(self, stats: dict, share: float) -> float:
+        """(MECHR11 row 2; MECHR10's named gap (b), an UNDERCOUNT outside Full DPS) dps() cuts the main's whole per_second
+        by its time `share` (the ledger's MAIN_TIME = its own share s + the give-back, or 1 - busy), its plain DoT too,
+        while DERIVED.owndot already put that DoT at u(1) = min(1, Duration x uses x its use-cut share) in the added
+        sources. A DoT with a duration is up u(s) = min(1, reach x s) at the time s the ledger leaves (pooled_main_dot's
+        rule, MECHR10): so the DoT should read TotalDot x (u(s) + give-back), and it read TotalDot x (s + give-back) +
+        TotalDot x (u(1) - 1). Returns what to add AFTER the x share: TotalDot x (u(s) - s - u(1) + 1) (>= 0; at a share
+        of 0 it gives back owndot's cut, so a main never used reads 0, not below: probe POE2T30193's -4.19). 0 for a DoT
+        with no duration (linear: the cut is right), a minion main or no DoT."""
+        reach = getattr(self, "main_dot_reach", None)
+        share = max(number(share), 0.0)
+        if reach is None or per_second(stats, "Minion.") > per_second(stats):
+            return 0.0
+        dot = max(number(stats.get("TotalDot")), 0.0)
+        if dot <= 0:
+            return 0.0
+        time = (self.press_scales or {}).get(MAIN_SHARE)
+        s = min(max(number(time), 0.0), share) if time is not None else share  # (the ledger's own time for the main)
+        reach = max(number(reach), 0.0)
+
+        def up(x: float) -> float:
+            return min(1.0, reach * x)
+
+        return max(dot * (up(s) - s - up(1.0) + 1.0), 0.0)
 
     def main_cull(self, stats: dict) -> float:
         """The main skill's DPS x this counts its Culling gain at cull_scale: (1 + (m - 1) x scale) / m, m its own
@@ -1376,9 +1407,18 @@ class Objective:
             if name in self.entry_scales or press in self.press_scales or own != 1.0:
                 total += number(e.get("dps")) * (e.get("count") or 1) * (
                     self.entry_scales.get(name, 1.0) * self.press_scales.get(press, 1.0) * own - 1)
-            if name == POOLED_DOT and POOLED_DOT_MAIN:
-                total += self.pooled_main_dot(stats, e)
+            if name == POOLED_DOT:
+                main = self.pooled_main_dot(stats, e) if POOLED_DOT_MAIN else 0.0
+                side = Objective.pooled_side_dot(self) if POOLED_DOT_SIDE else 0.0  # (test doubles too)
+                # (the main's and the side groups' cuts together never take more than the entry holds)
+                total += max(main + side, -number(e.get("dps")) * (e.get("count") or 1)) if side < 0 else main
         return total
+
+    def pooled_side_dot(self) -> float:
+        """(MECHR11, models.SIDE_DOT's note) The pressed side groups' plain DoT change in PoB's pooled "Full DoT DPS"
+        entry: the sum of the ledger's SIDE_DOT keys (<= 0; 0 with none)."""
+        return sum(min(number(v), 0.0) for k, v in (self.press_scales or {}).items()
+                   if isinstance(k, str) and k.startswith(SIDE_DOT))
 
     def pooled_main_dot(self, stats: dict, entry: dict) -> float:
         """(MECHR10, POOLED_DOT's note) What the player-time ledger's scale on the main skill changes in PoB's pooled
