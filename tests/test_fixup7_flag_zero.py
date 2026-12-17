@@ -1,0 +1,49 @@
+"""FIXUP7 (an OVERCOUNT up to ~38% on THE USER's run1, ROLES4 round 3): a bridge flag found "never" (0.0) is written OFF.
+
+engine/bridge.lua's installBridgeConditions turned Condition:<Name> on for any value Lua finds true, and Lua's 0 is
+true; poba4.low_life_flag_condition returns (0.0, "never on Low Life ...") for every build with an "on Low Life" line of
+its own and no count-as line, so the search counted those builds as on Low Life all fight."""
+from types import SimpleNamespace
+
+from builder.search import conditions, poba4
+
+
+def _resolve(found: dict) -> dict:
+    written: dict = {}
+    me = conditions.Conditions.__new__(conditions.Conditions)
+    me.build = SimpleNamespace(set_config=written.update)
+    me.active, me.found_uptimes, me.uptimes = {}, {}, {}
+    me.evidence = lambda: dict(found)
+    me._rage_edge_hold = lambda f: f
+    me._hold_key = lambda: ("main",)
+    conditions.Conditions.resolve(me)
+    return {"written": written, "active": dict(me.active)}
+
+
+def test_never_on_low_life_writes_the_bridge_flag_off():
+    lines = ["20% increased Damage while on Low Life"]
+    stats = {"Life": 1946, "LifeUnreserved": 1946}
+    value, how = poba4.low_life_flag_condition(lines, stats)
+    assert value == 0.0 and how.startswith("never")  # (the run1 reading: not a bool, a 0)
+    out = _resolve({poba4.LIFE_FLAG_VAR: (value, how)})
+    assert out["written"].get(poba4.LIFE_FLAG_VAR) is False
+    assert poba4.LIFE_FLAG_VAR not in out["active"]
+
+
+def test_every_bridge_flag_and_check_box_is_a_flag_var_and_a_count_is_not():
+    assert conditions.is_flag_var(poba4.LIFE_FLAG_VAR) and conditions.is_flag_var(poba4.MANA_FLAG_VAR)
+    assert conditions.is_flag_var(conditions.EMERGENT_VAR)
+    assert conditions.is_flag_var("conditionLowLife")  # (PoB's own check box, MECH86 as before)
+    assert not conditions.is_flag_var("multiplierRage")  # (a count: 0 is a real value)
+
+
+def test_a_part_time_flag_still_goes_on():
+    out = _resolve({poba4.LIFE_FLAG_VAR: (True, "on Low Life 40% of the fight", 0.4)})
+    assert out["written"].get(poba4.LIFE_FLAG_VAR) is True
+
+
+def test_the_bridge_reads_zero_as_off():
+    import pathlib
+
+    lua = (pathlib.Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert "if name and value and value ~= 0 then" in lua

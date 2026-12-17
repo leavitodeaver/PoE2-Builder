@@ -14496,6 +14496,19 @@ def pob_check_vars() -> frozenset[str]:
     return _CHECK_VARS
 
 
+BRIDGE_FLAG_PREFIX = "bridgeCondition"  # (engine/bridge.lua installBridgeConditions)
+
+
+def is_flag_var(var: str) -> bool:
+    """(FIXUP7, an OVERCOUNT up to ~38% on THE USER's run1, ROLES4 round 3) A config var whose 0 means OFF, so a 0 found
+    for it is written as False: PoB's check boxes (pob_check_vars, MECH86) and the bridge's own "bridgeCondition<Name>"
+    flags. installBridgeConditions turned a flag on for any value Lua finds true, and Lua's 0 is true, so a condition
+    found "never" (value 0.0: poba4.low_life_flag_condition's "never on Low Life ... no count-as line of yours" for any
+    build with an "on Low Life" line of its own) set Condition:LowLife all fight: run1's Full DPS 228,185 here vs 141,789
+    when its exported code (which doesn't carry the bridge input) reloads in PoB. The bridge now also reads 0 as off."""
+    return var in pob_check_vars() or var.startswith(BRIDGE_FLAG_PREFIX)
+
+
 FREEZE_SHARE_INPUT = "mechFreezeShare"  # (the bridge's boss action speed: Freeze as a stop for this share; MECH55)
 # Chaotic Freeze (MECH113; RESEARCH65 R65-16, research/chaotic-freeze-condition-r65.md): "Enemies taking damage over
 # time from Debuffs caused by supported skills will suffer Freeze build up from Chaos damage Hits from any source"
@@ -19962,8 +19975,8 @@ class Conditions:
         for condition in CONDITIONS:
             want = found.get(condition.var)
             if (want is not None and not isinstance(want[0], bool) and isinstance(want[0], (int, float))
-                    and want[0] <= 0 and condition.var in pob_check_vars()):
-                want = (False, want[1])  # (MECH86: a 0 on a PoB check box is off, not Lua's truthy 0; pob_check_vars)
+                    and want[0] <= 0 and is_flag_var(condition.var)):
+                want = (False, want[1])  # (MECH86: a 0 on a PoB check box is off, not Lua's truthy 0; is_flag_var)
             if want is not None and want[0] is False:
                 # explicitly off (charges whose sources a boss fight doesn't feed): switch it off and don't list it as on
                 self.off_reasons = getattr(self, "off_reasons", {})

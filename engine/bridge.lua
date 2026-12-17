@@ -10190,7 +10190,9 @@ local function installBridgeConditions()
 		local results = { original(self, ...) }
 		for var, value in pairs(self.input or { }) do
 			local name = type(var) == "string" and var:match("^bridgeCondition(%w+)$")
-			if name and value then
+			-- (FIXUP7, an OVERCOUNT: Lua's 0 is true, so a condition found "never" (0.0) turned its flag ON all fight:
+			-- THE USER's run1 counted as on Low Life, 228,185 here vs 141,789 after the export's reload; conditions.is_flag_var)
+			if name and value and value ~= 0 then
 				self.modList:NewMod("Condition:" .. name, "FLAG", true, "Config", { type = "Condition", var = "Combat" })
 			end
 		end
