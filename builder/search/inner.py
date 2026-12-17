@@ -2981,7 +2981,12 @@ class Search:
             except Exception:  # noqa: BLE001 (a reading, never a reason to lose the round)
                 rows = None
             s = involvement_mod.share(rows) if rows else None
-            under = s is not None and s <= involvement_mod.INVOLVED_SHARE
+            # (MECHR10, an UNDERCOUNT in Full DPS: rows read but no damage at all is the named main's share at its
+            # lowest, 0 of 0, so starved too. Before, it read "not under", and _press_one then dropped every press rate
+            # as one that starves the main where the lowest rate didn't: a main fed only by presses (Incinerate's fuel
+            # from Fireball, POE2T30184) kept no press under Full DPS, scored 0 (-1e6) where 0.5/s scores 7.86; the
+            # non-Full round kept 0.5/s. The share floor itself still prices the press in the score.)
+            under = rows is not None and (s is None or s <= involvement_mod.INVOLVED_SHARE)
         return no_time, under
 
     def named_main_share(self) -> float | None:
