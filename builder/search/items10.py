@@ -1513,6 +1513,11 @@ def live_implicit_10(base: dict) -> dict:
 # added damage per 5 shield armour / evasion (0 with no shield: none is worn with these): shield_skill_level_10 scales
 # the hit to the weapon's own table (PARRY_WEAPON_MULT_10) with a Damage MORE, a labelled row. The dagger grants it only
 # in the off hand (its stat's "if_offhand"; ActiveSkillTypes OnlyGrantedFromOffhand): rares.rare_text drops it elsewhere.
+# STILL AN UNDERCOUNT TODAY (real PoB POE2T31666): PoB lists the granted Parry but DISABLES it, because ParryPlayer's
+# statSet carries baseFlags shieldAttack (CalcActiveSkill 500: a Shield must be in Weapon 2), and the parry plan skips
+# disabled skills. The grant is the game's and the scaling is ready; PoB needs the weapon's own Parry
+# (ParrySwordTwoHandPlayer / ParryDaggerPlayer in the overlay) or a bridge hook clearing shieldAttack for these
+# carriers: routed (FOR pbexport-8 / the engine; tests/test_items26_parry_bases.py's tripwire fires when it lands).
 # The one-hand swords' display-only off-hand Parry (SwordImplicitDisplayOffHandParry1, 23 bases) stays out, as PBEXPORT2
 # left it (tools/pbexport/regen_pob_data.py DISPLAY_SKILLS_LEFT_OUT): PoB can't hold it to the off hand on a sword that
 # can be wielded in either. FOR pbexport: adding ParrySwordTwoHandPlayer / ParryDaggerPlayer to the overlay would end the

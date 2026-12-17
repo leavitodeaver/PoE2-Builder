@@ -67,3 +67,50 @@ def test_the_parry_hit_follows_the_weapons_own_table(monkeypatch):
     assert "-23% more" in rows[0]["value"]  # (0.50 / 0.65 - 1 at level 1)
     mods, rows = items10.shield_skill_level_10([{"name": "Parry", "gemLevel": 1}], [buckler])
     assert not mods  # (a buckler's level-1 Parry is PoB's own: nothing changes)
+
+
+@pytest.fixture(scope="module")
+def engine():
+    import faulthandler
+
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
+def test_pob_grants_parry_from_the_weapons(engine, monkeypatch):
+    """The probe: PoB (1.0 overlay) lists Parry once a rare Flourished Longsword is worn, and from a Parrying Dagger in the
+    off hand, not in the main hand; with the sword, PoB computes a Parry hit (no shield needed)."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    from builder.data import GameData
+
+    bases = {b["name"]: b for b in GameData().bases}
+
+    def parry_rows():
+        return [s for s in engine.call("activeSkills")["skills"] if s.get("name") == "Parry"]
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    assert not parry_rows()
+    engine.call("equip", slot="Weapon 1", fields=[], raw=rare_text("Weapon 1", bases["Flourished Longsword"], 80, []))
+    sword_rows = parry_rows()
+    print("PROBE sword", sword_rows)
+    assert sword_rows, "a worn Flourished Longsword grants Parry"
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", fields=[], raw=rare_text("Weapon 1", bases["Parrying Dagger"], 80, []))
+    main_rows = parry_rows()
+    engine.call("equip", slot="Weapon 2", fields=[], raw=rare_text("Weapon 2", bases["Parrying Dagger"], 80, []))
+    off_rows = parry_rows()
+    print("PROBE dagger main", main_rows, "off", off_rows)
+    assert not main_rows and off_rows
+    # (POE2T31666) TRIPWIRE: PoB lists the granted Parry but DISABLES it: ParryPlayer's statSet has baseFlags
+    # shieldAttack (CalcActiveSkill 500: "This skill requires a Shield" without a Shield in Weapon 2), so the tool's
+    # parry plan (which skips disabled skills) still gets no Parry from these weapons. When this fails, PoB (an overlay
+    # skill or a bridge hook) enables it: then check shield_skill_level_10's scaling to the weapon's own table.
+    assert all(r.get("disabled") for r in sword_rows + off_rows)
