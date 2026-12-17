@@ -11995,6 +11995,32 @@ function bridge.setRates(args)
 				end
 			end
 		end
+		-- (FIXUP6, GEMR12 / RESEARCH117 A2: an Impale stores the hit BEFORE the boss's mitigation) args.resistMult =
+		-- { types = { "Cold", ... }, label = <a set's label, or nil for every set> }: entry.resistMult[type] = the set's
+		-- <type>HitAverage as PoB scores it / the same with the boss's <type> Resistance ignored (PoB's own
+		-- "Ignore<type>Resistance" flag, CalcOffence 3431 useThisResist: resistance and penetration out, damage taken
+		-- modifiers kept). PoB writes <type>EffMult only in its CALCS mode (CalcOffence 4392), and its EffMult also holds
+		-- the damage taken modifiers, so this is the resistance part alone. Opt-in: one more calculation per type and set
+		local resistAsk = args and args.resistMult
+		if type(resistAsk) == "table" and entry.TotalDPS and (resistAsk.label == nil or statSet.label == resistAsk.label) then
+			local withRes = ok and env and env.player.output or { }
+			for _, kind in ipairs(resistAsk.types or { }) do
+				local hit = tonumber(withRes[kind .. "HitAverage"]) or 0
+				if hit > 0 then
+					local okNo, envNo = pcall(calcs.initEnv, build, "CALCULATOR")
+					if okNo and envNo and envNo.player.mainSkill then
+						envNo.modDB:NewMod("Ignore" .. kind .. "Resistance", "FLAG", true, "Bridge pre-resistance")
+						if pcall(calcs.perform, envNo, true) then
+							local bare = tonumber(envNo.player.output[kind .. "HitAverage"]) or 0
+							if bare > 0 then
+								entry.resistMult = entry.resistMult or setmetatable({ }, { __jsontype = "object" })
+								entry.resistMult[kind] = jsonNumber(hit / bare)
+							end
+						end
+					end
+				end
+			end
+		end
 		-- (GEM43) a set given a flag PoB's data lacks (installAttackSetFlags' readings): its DPS once more without it, the row
 		local added = statSet.bridgeAddedFlags
 		if added and entry.TotalDPS then
