@@ -480,6 +480,14 @@ def stealth_side_lines(texts: list[str], shares: dict[str, float], name: str) ->
     return mods, notes
 
 
+def _dark_torture_less(groups: list[dict], main: Any) -> float:
+    """(R10 GEMR20) x0.7 when Dark Torture (enabled) supports the main skill's group, else 1 (r10_gemr1.DARK_TORTURE_LESS)."""
+    from builder.search.r10_gemr1 import DARK_TORTURE, DARK_TORTURE_LESS
+    group = next((g for g in groups if g.get("index") == getattr(main, "group", None)), None)
+    held = any(n.get("name") == DARK_TORTURE and n.get("enabled", True) for n in (group or {}).get("gems") or [])
+    return 1 - DARK_TORTURE_LESS / 100 if held else 1.0
+
+
 def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """The main skill's average more damage from the build's own Ambushes, and its labelled notes. Stealth sources:
     Shroud at its use rate; Duplicity at its triggers (PREVIEW5: pressed AND the boss's next landing Hit,
@@ -570,6 +578,11 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     tree = ambush_inputs(build)
     cap = tree["max"]
     consume = (1 + grim_more if grim else 1.0) + tree["consume"] / 100
+    # (R10 GEMR20, an OVERCOUNT before) Dark Torture on the main: "Supported Skills have 30% less effect of Darkness"
+    # (skill_count_as_consuming_darkness_amount_+%_final -30) holds on its Stealth Ambushes too; r10_gemr1.dark_torture_for
+    # (its Darkness-bought Ambushes) applies it there and adds nothing when this model already Ambushes
+    dark_torture = _dark_torture_less(groups, main)
+    consume *= dark_torture
     fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
     darkness = min(cap, conceal + gain * cycle + grim_gain + fortune)
     skill_inc, inc_how = skill_damage_inc(build, stats) if tree["damage"] else (0.0, "")
@@ -625,13 +638,13 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     lived = shades_alive(cycle, limit=limit, seconds=shade_seconds) if melee and baited > 0 else shades
     living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume, **kw)
     without_grim, _, _ = ambush_more(1 / cycle, uses, min(cap, conceal + gain * cycle + fortune), shades, ratio,
-                                      1 + tree["consume"] / 100, **kw)
+                                      (1 + tree["consume"] / 100) * dark_torture, **kw)
     survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume, **kw)
     one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume, **kw)
     # (R10 NEWS4) rows for the tree's lines: without them; Ambushing damage on the Shades' repeats too (UNVERIFIED:
     # poe2db's Ambushing page calls any Hit of an Ambushing Attack an Ambushing Hit and is silent on a Shade's repeat)
     bare_tree, _, _ = ambush_more(1 / cycle, uses, min(DARKNESS_MAX, darkness), shades, ratio,
-                                  (1 + grim_more if grim else 1.0), shade_damage=shade_part)
+                                  (1 + grim_more if grim else 1.0) * dark_torture, shade_damage=shade_part)
     shade_amb, _, _ = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, shade_ambush=amb_f, **kw)
     tree_on = bool(tree["how"])
     whole, _, _ = ambush_more(1 / (1 / unbroken_total + 1 / speed), uses, darkness, shades, ratio, consume, **kw)
@@ -647,6 +660,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f"; Grim Bargain +{grim_gain:.1f} a cycle from {crits:.2f} crits a second of {name}, each Darkness "
                 f"counted as {consume:.1f}" if grim else "")
              + (f"; the tree's Darkness Effect: each Darkness counted as {consume:.2f}" if tree["consume"] else "")
+             + (f"; Dark Torture: 30% less effect of Darkness, x{dark_torture:.2f}" if dark_torture != 1 else "")
              + f"; at most {cap:g}), {shades:.3g} Shade(s) repeating it at 50% less ({limit_how})"
              + (f" ({goat_how})" if goat > 0 else "")
              + (f" ({soak_how})" if soak_how else "")

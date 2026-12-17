@@ -3003,6 +3003,120 @@ def freezing_trap_for(assumptions, main, group, forbidden=frozenset()) -> tuple[
     return ([models.added_input("FreezingTrapFragments", added)] if added > 0 else []), [note]
 
 
+# Chain Reaction's Stealth sequence (R10 GEMR20; MECHR17's stub_damage_unread_10 row). 1.0 overlay game-27434897
+# sup_dex.lua SupportChainReactionPlayer: "Supports Trap Skills, causing them to deal more damage for each Trap
+# Triggered in sequence when you Ambush" (requires ThrowsTrap or TriggeredByTrap); constantStats
+# support_chain_reaction_damage_+%_final -25 and support_chain_reaction_damage_+%_final_per_trap_in_stealth_trigger_
+# sequence 10 (gem_stat_descriptions 935 / 936: "... 10% more Damage for each previous Trap Triggered when leaving
+# Stealth"). KeywordPopups Trap (1.0): "Traps will not Trigger while you are in Stealth, but throwing a Trap does not
+# break Stealth. Entering Stealth causes Traps to regain a cooldown use. If multiple Traps would Trigger at the same time
+# (such as when you break Stealth), they Trigger in the order in which they were placed"; Stealth: "Skill Cooldowns do
+# not recover while in Stealth".
+# Readers: the 25% less is gem-10's ledger entry support-gem12-chain-reaction-less-damage (ledger/entries/gems-r10-
+# gem12.yaml; real PoB POE2T31334: Fire Trap 16.40 -> 12.31 TotalDPS with the support, x0.750, and PoB alone moves
+# nothing: its own number stays 16.40; POE2T31338, a Stealth entry every 18 s forced in the probe only: 13.56, x1.10 =
+# three Traps a sequence from Fire Trap's 3 stored uses at 0.167 throws/s). The per-Trap stat had no reader (checked: git grep -i "stealth_trigger_sequence|
+# chain.reaction" over gem-10 builder / engine / ledger and the tips mech-r1 items-17 pbexport-8 roles-1 parse-3 fixup-2
+# rel-6 seedfix-1 main, 17 Dec; vendor PoB src, every .lua: no match): an UNDERCOUNT, modelled here, the 25% less left
+# to the ledger (not counted twice).
+# Model (no flat rate: the build's own Stealth entries and trap throws), on the main skill when the support is in its
+# group: the play the support asks for is to throw the trap's stored uses while in Stealth, then break it, so they go
+# off in one sequence. Stealth entries a second E = the build's granters (stealth_entry_rate: Shroud, Duplicity,
+# Bloodstalker, Shadowstep, Curtain Call, Into the Shadows, at their own rates; none -> no sequence: x1, a note). Traps
+# in a sequence N = min(the Trap Limit (PoB's ActiveTrapLimit, else 5), the main's stored uses (cooldowns don't recover
+# in Stealth), its throws per Stealth cycle U / E, at least 1); the share of throws in a sequence S = min(1, N E / U);
+# trap k (0-based) of a sequence deals 10% x k more: x(1 + S x 0.10 x (N - 1) / 2) on average, read as a second final
+# multiplier beside the ledger's x0.75 (the cautious reading; summed with the 25% into one final stat it is
+# (0.75 + bonus) / 0.75, a row; UNVERIFIED which). Not counted (labelled): the use regained on entering Stealth and the
+# cooldown paused while in it (they pull opposite ways on the throw rate); other supported Trap skills in the same
+# sequence (only the main's traps count: an UNDERCOUNT).
+CHAIN_REACTION = "Chain Reaction"
+CHAIN_REACTION_LESS = -25.0  # support_chain_reaction_damage_+%_final (applied by the ledger entry, not here)
+CHAIN_REACTION_PER_TRAP = 10.0  # support_chain_reaction_damage_+%_final_per_trap_in_stealth_trigger_sequence
+CHAIN_REACTION_ENTRY = "model-gemr20-chain-reaction"
+TRAP_LIMIT = 5.0  # (KeywordPopups Trap: "Your Trap Limit is 5"; PoB characterConstants base_number_of_traps_allowed)
+TRAP_TYPES = frozenset({"ThrowsTrap", "TriggeredByTrap", "Trapped"})  # (Trapped: the type name PoB gives 1.0 Fire Trap, POE2T31335)
+
+
+def chain_reaction_factor(uses: float, entries: float, limit: float, stored: float,
+                          per: float = CHAIN_REACTION_PER_TRAP, less: float = CHAIN_REACTION_LESS,
+                          summed: bool = False) -> tuple[float, float, float]:
+    """(factor on the main's damage beside the ledger's 25% less, traps a sequence N, share of throws in a sequence S):
+    see the block above. `summed`: the row where both stats add into one final multiplier."""
+    if uses <= 0 or entries <= 0:
+        return 1.0, 0.0, 0.0
+    n = max(1.0, min(max(limit, 1.0), max(stored, 1.0), uses / entries))
+    share = min(1.0, n * entries / uses)
+    bonus = share * per / 100 * (n - 1) / 2
+    if summed:
+        base = 1 + less / 100
+        return (base + bonus) / base, n, share
+    return 1 + bonus, n, share
+
+
+def stealth_entries_all(build, stats: dict) -> tuple[float, list[str]]:
+    """(Stealth entries a second from every granter in the build's enabled groups, how)."""
+    total, how, seen = 0.0, [], set()
+    for group in build.groups():
+        if group.get("enabled") is False:
+            continue
+        for s in group.get("skills") or []:
+            name = str(s.get("name") or "")
+            if name not in STEALTH_GRANTERS or name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            rate, why = stealth_entry_rate(build, group, name, stats)
+            if rate > 0:
+                total += rate
+                how.append(why)
+    return total, how
+
+
+def chain_reaction_for(assumptions, main, group, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Chain Reaction's Stealth sequence on a Trap main skill (see above)."""
+    from builder.search import models
+    from builder.search.context import skill_types_of
+    if main is None or not rules10.on() or CHAIN_REACTION_ENTRY in forbidden or not group:
+        return [], []
+    if not any(g.get("name") == CHAIN_REACTION and g.get("enabled", True) for g in group.get("gems") or []):
+        return [], []
+    build = assumptions.build
+    types = set(skill_types_of(build.ctx, main.name))
+    if types and not TRAP_TYPES & types and "Trap" not in main.name:
+        return [], []
+    uses = number(models.at_main_share(stats).get("Speed"))
+    entries, how = stealth_entries_all(build, stats)
+    try:
+        limit = number(build.call("stats", fields=["ActiveTrapLimit"]).get("ActiveTrapLimit")) or TRAP_LIMIT
+    except Exception:  # (a stand-in build without the read)
+        limit = TRAP_LIMIT
+    rates = build.call("useRates", indices=[group["index"]])["rates"] or []
+    rate = next((r for r in rates if r.get("name") == main.name), None) or (rates[0] if rates else {})
+    stored = number(rate.get("storedUses")) or 1.0
+    factor, n, share = chain_reaction_factor(uses, entries, limit, stored)
+    summed, _, _ = chain_reaction_factor(uses, entries, limit, stored, summed=True)
+    label = f"{CHAIN_REACTION}: 10% more a previous Trap set off on leaving Stealth*"
+    if entries <= 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": CHAIN_REACTION_ENTRY,
+                     "basis": (f"the build enters no Stealth ({', '.join(STEALTH_GRANTERS[:6])} at their own rates: none "
+                               f"used), so no {main.name} goes off in a Stealth sequence: only the support's 25% less "
+                               "(its ledger entry) counts"),
+                     "play": (f"{CHAIN_REACTION} pays only when you throw {main.name} in Stealth and then break it: add "
+                              "a Stealth skill (Shroud, Duplicity ...) or drop the support (x0.75 without a sequence)")}]
+    note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": CHAIN_REACTION_ENTRY,
+            "basis": (f"Stealth entries {entries:.3f}/s ({'; '.join(how)}); {main.name} {uses:.3f} throws/s, {stored:g} "
+                      f"stored uses (cooldowns don't recover in Stealth), Trap Limit {limit:g}: {n:.2f} Traps a "
+                      f"sequence, {share:.0%} of throws in one; trap k of a sequence +10% x k: x{factor:.3f} beside the "
+                      f"25% less (its ledger entry; two final multipliers, the cautious reading; one summed final: "
+                      f"x{summed:.3f}, UNVERIFIED which). Not counted: the use regained on entering Stealth, the cooldown "
+                      "paused in it, other supported Traps in the same sequence (an UNDERCOUNT)"),
+            "play": (f"Throw {main.name}'s stored uses while in Stealth, then break it: they go off in order, each 10% "
+                     f"more than the one before. Without the sequence x0.750, with it x{0.75 * factor:.3f}")}
+    if abs(factor - 1) < 1e-9:
+        return [], [note]
+    return [models.raw_mod("Damage", "MORE", (factor - 1) * 100, skill=main.name, tag=CHAIN_REACTION_ENTRY)], [note]
+
+
 # Frostflame (Blueflame Bracers) and Chargedflame: a hit every 0.5 s on the Ignited boss, and the Ignite lock (GEMR9) ---
 # Game files (1.0 overlay game-27404403, other.lua; GrantedEffects via Gems.lua):
 # - FrostflameReservationPlayer "Frostflame" (Blueflame Bracers: Mods UniqueGrantsFrostflame1 -> ModGrantedSkills ->
@@ -4053,6 +4167,15 @@ def vipers_bite(build, main, stats: dict, scored: str | None, sets: list[dict],
 COBRA_LASH = "Cobra Lash"
 CL_ENTRY = "model-gemr13-cobra-lash"
 CL_TAG = "GEMR13CobraLash"
+# (R10 GEMR20, MECHR17's stub row) number_of_additional_chains_when_ambushing (4 at every level, the 1.0 overlay
+# game-27434897 CobraLashPlayer; "Chains when used from Stealth") has no reader in PoB (checked: vendor src every .lua and
+# gem-10 / lane tips builder + engine + ledger, 17 Dec: no match), so PoB scores no chain. On the lone boss the tool
+# scores, a chain adds no hit: KeywordPopups Chain (game 27434897): "Enemies cannot be targeted more than once in the same
+# Chain" (the same reading as models' Crescendo arrow; second source not read: UNVERIFIED beyond the game's text). So
+# nothing is added (said in the note); its hits on adds and the Necrotic Poison it carries to "subsequent targets" are not
+# scored (no add model).
+CL_AMBUSH_CHAINS = ("Its 4 more chains when Ambushing add no boss hit: an enemy can't be targeted twice in one Chain "
+                    "(KeywordPopups Chain), so 0 on a lone boss; hits on adds aren't scored")
 
 
 def cl_necrotic(others: float, rate: float, duration: float, own_duration: float, limit: float) -> tuple[float, float]:
@@ -4132,7 +4255,7 @@ def cobra_lash(build, main, stats: dict, row: dict, others: list[tuple[str, floa
         "label": f"{COBRA_LASH}: Necrotic Poison from other skills' Poisons only*", "value": f"+{added:,.1f} DPS"
         + (f", its own Poison -{own_pdps:,.1f}" if own_pdps > 0 else ""), "confidence": "MEDIUM-LOW", "entry": CL_ENTRY,
         "basis": how + ". The others' Poison duration read as Cobra Lash's own (MEDIUM-LOW); Cobra Lash beside a "
-        "Poison main not counted",
+        "Poison main not counted. " + CL_AMBUSH_CHAINS,
         "play": ("Poison the boss with another skill, then Lash it: each Lash turns those Poisons into Necrotic ones from "
                  "Cobra Lash's damage. Without another Poison source Cobra Lash inflicts no Poison.")}]
 

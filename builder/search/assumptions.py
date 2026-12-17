@@ -12871,6 +12871,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr8_mx_mods, hand_notes + gemr8_mx_notes
         gemr8_ct_mods, gemr8_ct_notes = r10_gemr1.cluster_trap_for(self, main, group, stats, forbidden)  # (R10 GEMR8)
         hand_mods, hand_notes = hand_mods + gemr8_ct_mods, hand_notes + gemr8_ct_notes
+        gemr20_cr_mods, gemr20_cr_notes = r10_gemr1.chain_reaction_for(self, main, group, stats, forbidden)  # (R10 GEMR20)
+        hand_mods, hand_notes = hand_mods + gemr20_cr_mods, hand_notes + gemr20_cr_notes
         gemr8_ft_mods, gemr8_ft_notes = r10_gemr1.freezing_trap_for(self, main, group, forbidden)  # (R10 GEMR8)
         hand_mods, hand_notes = hand_mods + gemr8_ft_mods, hand_notes + gemr8_ft_notes
         for gemr8_ft_note in gemr8_ft_notes:  # (PoB's flat Ice Fragments entry for this group, where in Full DPS, out)
