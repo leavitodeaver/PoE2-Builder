@@ -81,3 +81,12 @@ def test_a67_407_a_ratios_follow_the_gem_levels():
     assert back20 == pytest.approx(2.81 / 1.87) and boom20 == pytest.approx(1.02 / 1.87) and "none read" in how20
     assert len(ps.EXTRACTION_MULT) == len(ps.BACKSTAB_MULT) == len(ps.GRASP_MULT) == 40
     assert ps._at(ps.GRASP_MULT, 99) == ps.GRASP_MULT[-1] and ps._at(ps.GRASP_MULT, 1) == ps.GRASP_MULT[0]
+
+
+def test_main_extraction_consume_explosions_feed_the_darkness(monkeypatch):
+    # (the manager 04:40 item 2) a MAIN Shadow Extraction at 2 uses/s; Null Trap 0.2 Engulfs/s x 3 Consumes = 0.6
+    # Backstabs/s (30% of uses), each exploding: +3 Darkness each = 1.8 a second
+    b = _Build([*EXTRACTION, *NULL], 3, NULL_ROWS)
+    booms, gain, how = ps.side_engulf_darkness(b, "Shadow Extraction", STATS)
+    assert booms == pytest.approx(0.6) and gain == pytest.approx(1.8) and "the main skill" in how
+    assert ps.main_extraction_booms(b, SimpleNamespace(name="Earthquake"), STATS) == (0.0, "")

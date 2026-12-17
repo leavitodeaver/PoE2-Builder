@@ -377,6 +377,8 @@ def side_engulf_darkness(build: Any, name: str | None, stats: dict) -> tuple[flo
     dup = _dup()
     main = SimpleNamespace(name=name) if name else None
     x_booms, x_how = side_extraction_booms(build, main, stats)  # (MECHR17, A67-407 b)
+    m_booms, m_how = main_extraction_booms(build, main, stats)  # (MECHR17, the manager 04:40 item 2)
+    x_booms, x_how = x_booms + m_booms, "; ".join(x for x in (x_how, m_how) if x)
     x_gain = x_booms * dup.REMNANT_DARKNESS
     x_part = (f"{x_booms:.3f} Consume explosions/s x {dup.REMNANT_DARKNESS:g} (Remnants, collected: LOW; {x_how})"
               if x_booms > 0 else "")
@@ -407,6 +409,22 @@ def side_extraction_booms(build: Any, main: Any, stats: dict) -> tuple[float, st
     engulfs, _parts = engulf_rate_all(build, main, stats)
     booms = uses * backstab_share(engulfs, uses)
     return booms, (f"a side Shadow Extraction {uses:.3f} uses/s ({uses_how}), {engulfs:.3f} Engulfs/s x "
+                   f"{ENGULF_CONSUMES_UNIQUE} Consumes") if booms > 0 else ""
+
+
+# (MECHR17, the manager 17 Dec 04:40 item 2: the same UNDERCOUNT for a MAIN Shadow Extraction) its Backstabs' Consume
+# explosions (skill_model's note counts their damage: share x uses) leave Remnants too.
+def main_extraction_booms(build: Any, main: Any, stats: dict) -> tuple[float, str]:
+    """(a MAIN Shadow Extraction's Consume explosions a second, how): its uses x backstab_share over every maker's Engulfs
+    (engulf_rate_all, as skill_model reads them); 0 for any other main."""
+    from builder.search import models
+
+    if main is None or main.name != SHADOW_EXTRACTION:
+        return 0.0, ""
+    uses = models.number(models.at_main_share(stats).get("Speed"))
+    engulfs, _parts = engulf_rate_all(build, main, stats)
+    booms = uses * backstab_share(engulfs, uses)
+    return booms, (f"Shadow Extraction (the main skill) {uses:.3f} uses/s, {engulfs:.3f} Engulfs/s x "
                    f"{ENGULF_CONSUMES_UNIQUE} Consumes") if booms > 0 else ""
 
 
