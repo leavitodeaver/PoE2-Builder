@@ -568,6 +568,17 @@ STARVED_SECONDS = 90.0
 # chosen around a fed main. Only when starved_reads fires (a named main reading a resource nothing makes): no PoB call
 # otherwise. POE2_SEARCH_STARVED_EARLY="0" turns it off (STARVED_SOURCES off turns both off).
 STARVED_EARLY = os.environ.get("POE2_SEARCH_STARVED_EARLY", "1") != "0"
+# (GEMR23; GEMR22's FOR SYNERGY, the manager's 17 Dec 07:55 row 1, THE USER's complements rule) WAITING SUPPORTS: a
+# support whose own stats read a STARVED_STATES state (Calculated Traps / Planned Fuse wait for a Detonator: complements
+# "Detonation") scores x0 in the supports step while no gem of the build makes that state, so a main the SEARCH picked
+# (no main named: the starved step above never fires) never got one. finalize tries each such support TOGETHER with its
+# best feeder (Search.waiting_support_finish: the support in the main group, then the starved step's persistent makers
+# and complement ranking on its states), scored on the whole build, kept only if the pair beats the build as it was.
+# Fires only where a waiting support is on offer to the main (a trap / grenade main for these two): no PoB call
+# otherwise. POE2_SEARCH_WAITING_SUPPORTS=0 turns it off.
+WAITING_SUPPORTS = os.environ.get("POE2_SEARCH_WAITING_SUPPORTS", "1") != "0"
+WAITING_TRIALS = 2  # (a search-effort setting, LOW: the waiting supports tried a finish)
+WAITING_SECONDS = 90.0  # (its time box past finalize's plan, as STARVED_SECONDS; LOW, not measured)
 CHAIN_FIRST = 2  # (a search-effort setting, LOW)
 CHAIN_SECOND = 2  # (a search-effort setting, LOW)
 CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
@@ -3760,6 +3771,110 @@ class Search:
             "ranked": [{k: r.get(k) for k in ("name", "states", "ranked_dps", "ranked_rate", "uses", "skipped")}
                        for r in self.complement_rows or []]}
         return kept
+
+    def waiting_supports(self) -> list[tuple[str, dict[str, str]]]:
+        """(GEMR23, WAITING_SUPPORTS) [(support, {state: why})] for the supports on offer to the main group whose own
+        game data reads a STARVED_STATES state that no gem of the build makes (complements.main_reads / builds,
+        EXPLICIT; for a charge kind, none reaching by build.charge_flow): Calculated Traps and Planned Fuse wait for a
+        Detonator. The supports step scores each x0 while no feeder is there, so it never keeps one on its own. A main
+        the search picked counts the same as a named one."""
+        build, gems = self.build, self.gems
+        groups = build.groups()
+        group = gems.supports_group(groups, False)
+        if group is None:
+            return []
+        known = getattr(self.ctx, "any_gems", None) or self.ctx.gems
+        held = {g["name"] for g in group["gems"]}
+        stats = gems.usage_stats()
+        out: list[tuple[str, dict[str, str]]] = []
+        present = [known[g["name"]] for grp in groups for g in grp.get("gems") or []
+                   if g.get("enabled", True) and g.get("name") in known]
+        flow = getattr(build, "charge_flow", None) or {}
+        for name in gems.candidates(group["index"], groups):
+            gem = known.get(name)
+            if name in held or not gem or not gem.get("support") or not gems.usable(name, stats):
+                continue
+            reads = {s: w for s, w in complements.main_reads([gem]).items() if s in STARVED_STATES}
+            made = {s for g in present for s, (weight, _) in complements.builds(g, set(reads)).items()
+                    if weight == complements.EXPLICIT}
+            for state in list(reads):
+                kind = state.removesuffix(" Charges") if state.endswith(" Charges") else None
+                if state in made or (kind and number((flow.get(kind) or (0.0,))[0]) > 0):
+                    del reads[state]
+            if reads:
+                out.append((name, reads))
+        return out
+
+    def waiting_support_finish(self, deadline: float) -> bool:
+        """(GEMR23, WAITING_SUPPORTS; THE USER's complements rule, memory skill-synergy-complements) The joint "support
+        + its feeder" trial: for up to WAITING_TRIALS waiting supports (waiting_supports), the support put into the
+        main group (an empty socket, else the weakest replaceable slot) TOGETHER with its best feeder (the starved
+        step's machinery: its persistent makers, then the complement ranking alone on its states), the pair scored on
+        the whole build; the best pair kept only if the build scores above where it started, else everything goes back.
+        Rows in self.waiting_rows. True if a pair was kept."""
+        self.waiting_rows = []
+        if not WAITING_SUPPORTS or clock.now() > deadline:
+            return False
+        build, gems = self.build, self.gems
+        waiting = Search.waiting_supports(self)[:WAITING_TRIALS]
+        if not waiting:
+            return False
+        start_score, start_dps, snap = build.score, build.objective.dps(build.stats), build.snapshot()
+        start_names = {x["name"] for grp in build.groups() for x in grp.get("gems") or []}
+        best: tuple[float, dict] | None = None
+        for support, states in waiting:
+            if clock.now() > deadline:
+                break
+            groups = build.groups()
+            group = gems.supports_group(groups, False)
+            if group is None:
+                break
+            index, names = group["index"], [g["name"] for g in group["gems"]]
+            first = next((i for i, g in enumerate(group["gems"]) if g["support"]), len(names))
+            required = set(gems.required_supports or ())
+            from builder.search import pins
+            required |= pins.pinned_in(self.ctx, group)
+            if len(names) - first < SUPPORT_SLOTS:
+                slot = len(names) + 1
+            else:
+                replaceable = [i + 1 for i in range(first, len(names)) if names[i] not in required]
+                if not replaceable:
+                    break
+                slot = gems.weakest_slot(index, replaceable)
+            others = [n for i, n in enumerate(names[first:]) if i + first + 1 != slot]
+            taken = set().union(*(gems.families(n) for n in others)) if others else set()
+            freed = gems.gem_cost(names[slot - 1]) if slot <= len(names) else 0.0
+            row = {"support": support, "states": sorted(states), "slot": slot}
+            if gems.families(support) & taken or not gems.affordable(support, freed, gems.budget_left()):
+                self.waiting_rows.append({**row, "skipped": "its family is taken or it isn't affordable"})
+                continue
+            gems.commit(index, gems.with_move(names, (slot, support)), group)
+            self.complement_rows, self.side_press_rows, self.chain_rows = [], [], []
+            self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
+            persistent = Search.starved_persistent(self, states, deadline)
+            self.complement_only = set(states)
+            try:
+                with _starved_rankings():
+                    Search._side_press_trials(self, deadline)
+            finally:
+                self.complement_only = None
+            feeders = [g["gems"][0]["name"] for g in build.groups()
+                       if g.get("label") in (COMPLEMENT_LABEL, PERSISTENT_LABEL) and g["gems"]
+                       and g["gems"][0]["name"] not in start_names]
+            row.update(score=build.score, dps=build.objective.dps(build.stats), feeders=feeders,
+                       persistent=persistent.get("kept"),
+                       ranked=[{k: r.get(k) for k in ("name", "ranked_dps", "uses", "skipped")}
+                               for r in self.complement_rows or []])
+            self.waiting_rows.append(row)
+            if build.score > start_score + EPSILON and (best is None or build.score > best[0]):
+                best = (build.score, build.snapshot())
+            build.restore(snap)
+        for row in self.waiting_rows:
+            row.update(start_score=start_score, start_dps=start_dps)
+        if best is None:
+            return False
+        build.restore(best[1])
+        return True
 
     def reads_a_resource(self) -> bool:
         """(SYNERGY8, STARVED_EARLY) The request names a main skill that reads one of STARVED_STATES (its gem's own game
@@ -8209,6 +8324,18 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                     for tried in [(row.get("persistent") or {}).get("tried") or {}] if tried)
                           + f"; from {number(row['before_dps']):,.0f} to {number(row['dps']):,.0f}; ranked: "
                           + (ranked or "no maker the build can use") + ")", round(build.score, 4)])
+    if WAITING_SUPPORTS:
+        # (GEMR23: a support that waits for a feeder, tried together with its best feeder; kept only if the pair wins)
+        try:
+            kept = search.waiting_support_finish(min(clock.now() + WAITING_SECONDS, hard.before(owed(light, "play"))))
+        except Cancelled:
+            kept = None
+        if rows := getattr(search, "waiting_rows", None) or []:
+            trace.append(["waiting supports: " + "; ".join(
+                f"{r['support']} ({', '.join(r['states'])})" + (f" skipped: {r['skipped']}" if r.get("skipped") else
+                f" with {', '.join(r.get('feeders') or []) or 'no feeder'}: {number(r.get('start_dps')):,.0f} -> "
+                f"{number(r.get('dps')):,.0f} DPS") for r in rows) + ("; kept the best pair" if kept else "; kept nothing"),
+                round(build.score, 4)])
     search.press_round(press_end(hard, owed(light, "press rates")))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end; FINALIZE6: less the rest)
     trace.append(["press rates", round(build.score, 4)])
     if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)
