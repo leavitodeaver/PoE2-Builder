@@ -441,6 +441,28 @@ do
 	end
 end
 
+-- (MECHR19; the manager 06:17 item 3, the half-parse sweep scratch/mechr19/halfparse.json) 1.0's Sniper (Deadeye tree)
+-- "Arrows gain Critical Damage Bonus as they travel farther, up to N% increased Critical Damage Bonus after 7 metres"
+-- (two tree lines, joined by PassiveTree's combine pass). PoB knows only the 0.x Critical Hit CHANCE form (ModParser 4995:
+-- CritChance INC on KeywordFlag.Arrow with DistanceRamp {35,0},{70,1}); for 1.0's text it parsed the second half alone and
+-- dropped it (text over), so the node counted 0 (an UNDERCOUNT). Read as PoB's own form on CritMultiplier (Critical Damage
+-- Bonus), the same ramp: none within 3.5 m, all of it from 7 m, at the build's enemyDistance (ModStore DistanceRamp,
+-- cfg.skillDist). Nothing on the six lane tips read it (checked: "travel farther", "after 7 metres", "Sniper").
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local n = line:lower():match("^arrows gain critical damage bonus as they travel farther, up to (%d+)%% increased critical damage bonus after 7 metres$")
+			if n then
+				return { modLib.createMod("CritMultiplier", "INC", tonumber(n), "Sniper (1.0)", 0, KeywordFlag.Arrow,
+					{ type = "DistanceRamp", ramp = { {35,0},{70,1} } }) }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
 -- Zerphi's Infamy (POBA2B, POBA1 ranks 533-534). The game (26650308 GrantedEffectStatSets SupportZerphisLegacyPlayer:
 -- constants support_zerphis_legacy_area_of_effect_+% 50 and support_zerphis_legacy_damage_+%_final 50, no other stat;
 -- gem_stat_descriptions "Supported Skills have {0}% increased Area of Effect" and "Supported Skills deal {0}% more
