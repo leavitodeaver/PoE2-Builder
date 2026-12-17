@@ -33597,6 +33597,29 @@ PACT_DAMAGE = {  # level: (min, max) base damage (GrantedEffectStatSetsPerLevel,
 PACT_LEVEL = re.compile(r"Grants Skill: Level (\d+) ")
 
 
+def item_skill_built_level(groups: list[dict], name: str) -> int | None:
+    """(MECHR30; an OVERCOUNT where the character misses the requirements) the level PoB built the item-granted skill
+    `name` at, or None if no item group holds it. The game: "Unique Items that grant Skills now use the lowest level of
+    the Skill that you meet the requirements of when equipped, scaling up to the maximum described level on the item"
+    (0.5.4 line 49), and PoB does this for every item-granted skill (CalcSetup getGrantedSkillLevel with the modDB: the
+    highest level up to the line's whose level and Str / Dex / Int requirements the character meets). POE2T32200: a
+    Dark Staff's 'Level 20 Dark Pact' is level 1 with 7 Int, 14 with +100 Int, 20 with +300; POE2T32201: the Purities,
+    Impurity, Heart of Ice, Serpent Bearer, Blessing of Lunaris and Feast of Flesh drop to 1-4 without attributes, while
+    Radiance, Flamewalker, Spirit Vessel, Storm Caster and others (no attribute requirement) stay 20 at character level
+    90. The best copy when two items grant it."""
+    levels = [int(number(gem.get("level"))) for group in groups or ()
+              if str(group.get("source") or "").startswith("Item")
+              for gem in (group.get("gems") or [])[:1]
+              if gem.get("name") == name and number(gem.get("level")) > 0]
+    return max(levels) if levels else None
+
+
+def item_skill_level(line_level: int, built: int | None) -> int:
+    """The level an item-granted skill is used at: the line's, capped by PoB's built level (item_skill_built_level)
+    where PoB built it; the line's where it didn't (its requirements then go unchecked: UNVERIFIED there)."""
+    return min(int(line_level), int(built)) if built else int(line_level)
+
+
 def pact_model(name: str, level: int, minion_lives: dict, own_life: float, main_dps: float) -> list[dict]:
     """The rows for a granted Dark Pact / Abyssal Pact (see above): one cast's unscaled damage on the boss against the
     main skill's damage in the cast's 0.7 s; 0 unless it beats it."""

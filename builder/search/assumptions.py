@@ -20653,9 +20653,20 @@ class Assumptions:
                             models.revive_seconds([r])[0], copy_dps.get((r.name, r.group), 0.0),
                             number(models.copy_get(regens, r.name, r.group)))
                            for r in reviving if number(models.copy_get(lives, r.name, r.group)) > 0]
+                # (MECHR30, an OVERCOUNT) the level the character meets the requirements of, as PoB built it (models.
+                # item_skill_built_level, 0.5.4 line 49), not the line's alone: a Spark build's Dark Staff Pact was
+                # PoB's level 3 while this read 20 (POE2T32040 / 32047)
+                line_level = int(level.group(1)) if level else 20
+                pact_level = models.item_skill_level(line_level, models.item_skill_built_level(
+                    self.build.groups() if callable(getattr(self.build, "groups", None)) else [], m.group(1)))
                 added, pact_mods, pact_notes = models.fit_added(*models.pact_press_model(
-                    m.group(1), int(level.group(1)) if level else 20, minions, main),
+                    m.group(1), pact_level, minions, main),
                     time_scales(self.build))  # (TIME2)
+                if pact_level < line_level:
+                    for note in pact_notes:
+                        note["basis"] = (f"{note.get('basis', '')} (level {pact_level}, not the item's {line_level}: the "
+                                         "character meets that level's requirements only; more of the gem's attribute "
+                                         "raises it)")
                 self.grant_mods = list(getattr(self, "grant_mods", []) or []) + pact_mods
                 if pact_notes:
                     notes += pact_notes
@@ -20664,7 +20675,7 @@ class Assumptions:
                         if isinstance(presses, dict):
                             presses[m.group(1)] = (pact_notes[-1]["uses"], pact_notes[-1]["play"])
                     continue
-                notes += models.pact_model(m.group(1), int(level.group(1)) if level else 20, lives, own, main)
+                notes += models.pact_model(m.group(1), pact_level, lives, own, main)
                 continue
             if m.group(1) == HIS_GRAVE_COMMAND:  # (MECH105, AUDIT37 P4: why its captured Companion counts 0)
                 notes.append({"label": f"{HIS_GRAVE_COMMAND}: its captured Companion not counted*", "value": 0,
