@@ -4370,7 +4370,7 @@ COMPANION_ASSUMED = {
         "level lower than you (checked: game stat + poe2db header; not in-game tested), wielding a copy of your main-hand weapon where it is a non-Talisman melee martial weapon: a stand-in for "
         "the Squire's own weapon (the search doesn't choose its gear yet; MEDIUM-LOW). It has its own gear, given in "
         "the Skills Panel (RESEARCH113), so the copy's price is paid a second time (AUDIT93 A67-294 / A67-301: "
-        "Build.squire_weapon_price); its shield and armour aren't read (an UNDERCOUNT where they add damage). With any other weapon of yours it is taken as "
+        "Build.squire_weapon_price); its own gloves are bought and read (gear.squire_gear_round, ITEMS22), its shield and other armour aren't (an UNDERCOUNT where they add damage). With any other weapon of yours it is taken as "
         "unarmed and a skill naming its weapons does nothing (a lower bound). It uses the FIRST socketed skill (PoB's "
         "minion main skill), no higher than its minion level allows (MEDIUM); 20% more damage per different socketed "
         "skill, each taken as used within 8 s (MEDIUM: the companion's rotation is in no data; its Command skills' own "
