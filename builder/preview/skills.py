@@ -37,7 +37,12 @@ DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 # model's 233 dashes). The dash happens only through the Shade a Final Strike makes ("the Final Strike creating a Shade
 # that dashes", the 1.0 description), which this model counts. So its Full DPS entry is scaled to 0 (the note's
 # "full_dps") and it is never the calculated skill (gems.Gems.never_sets, HELPER_SKILLS).
-HELPER_SKILLS = {"Shade Dash": "Shadow Assault"}  # (a hidden helper skill: the skill whose model counts it)
+# Shadow Extraction's hidden "Backstab" (ShadowExtractionBackstabPlayer, hidden = true) the same way: "Hitting an enemy
+# that is Engulfed in Darkness Consumes the Debuff, manifesting a Shade that backstabs the enemy" (1.0 description), which
+# this module's Shadow Extraction branch counts (backstab_share); POE2T31227: FullDPS 3,204 = Backstab 3,039 (scored as
+# your own attack, no Engulf needed) + Shadow Extraction 165 (~x9.7).
+HELPER_SKILLS = {"Shade Dash": "Shadow Assault",  # (a hidden helper skill: the skill whose model counts it)
+                 "Backstab": "Shadow Extraction"}
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
 # (RECHECK2 P3, 11 Dec: installed 1.0 build 27312575) GrantedEffectStatSetsPerLevel ShadowExtractionPlayer's damage
 # multiplier: L1 60%, L10 115%, L11 121%, L20 187%; ShadowExtractionBackstabPlayer: L1 90%, L10 172%, L11 181%, L20 281%.
@@ -165,6 +170,7 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         added += blast
         notes.append({"label": f"Shadow Extraction's second hit and Backstab{ASTERISK}", "value": f"x{k:.2f}",
                       "confidence": "LOW",
+                      "full_dps": {"Backstab": 0.0},  # (MECHR15: PoB's own Backstab entry, HELPER_SKILLS' note)
                       "basis": (f"'Hitting targets around you twice' (poe2db 1.0, 8 Dec, provisional; R101-17 HIGH): "
                                 f"{EXTRACTION_HITS:g} hits of {EXTRACTION_PCT:g}% a use; PoB scores one, the other is "
                                 f"this mod, tagged as hits a use (each hit's ailments and Armour as a {EXTRACTION_PCT:g}% "
