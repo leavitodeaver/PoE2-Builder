@@ -14591,6 +14591,32 @@ class Assumptions:
                 eff_note = mechr1.effusion_note(eff_up.get("Ignite", 0.0), eff_how)
                 build.objective.entry_scales.update(eff_note["full_dps"])
                 hand_notes = hand_notes + [eff_note]
+            if main.name == mechr1.VIPER and group and any(
+                    s.get("name") == mechr1.VIRULENT for s in group.get("skills") or []):
+                # (MECHR25, RESEARCH124 U4: Virulent Burst only on a dash or an Ambush-Empowered attack; an OVERCOUNT)
+                mr25vb_row = next((r for r in build.call("activeSkills", levelStats=[mechr1.VIPER])["skills"]
+                                   if r.get("name") == mechr1.VIPER and r.get("group") == group["index"]), {})
+                mr25vb_n = (number((mr25vb_row.get("levelStats") or {}).get(mechr1.VIPER_EMPOWER_STAT))
+                            or mechr1.viper_empowered(mr25vb_row.get("level") or main.level))
+                mr25vb_amb = getattr(build, "ambush_hit", None) or {}
+                mr25vb_note = mechr1.virulent_burst_note(
+                    number(models.at_main_share(stats).get("Speed")), number(mr25vb_amb.get("rate")), mr25vb_n,
+                    number(build.call("getConfig")["input"].get("enemyDistance")) / 10, conditions_mod.MELEE_DISTANCE,
+                    str(mr25vb_amb.get("how") or ""))
+                # (PoB's own entry goes to 0 and the bursts are added at the share, so the main-skill score, which
+                # never read the group-mate entry, and Full DPS agree; the what-if follows the main's TotalDPS)
+                mr25vb_dps = sum(number(e.get("dps")) * (e.get("count") or 1) for e in build.call(
+                    "stats", fields=["SkillDPS"]).get("SkillDPS") or [] if e.get("name") == mechr1.VIRULENT)
+                mr25vb_share = number(mr25vb_note["full_dps"][mechr1.VIRULENT])
+                mr25vb_main = number(build.call("stats", fields=["TotalDPS"]).get("TotalDPS"))
+                mr25vb_note["full_dps"] = {mechr1.VIRULENT: 0.0}  # (the share is in the added input, not the entry)
+                build.objective.entry_scales.update({mechr1.VIRULENT: 0.0})
+                if mr25vb_dps * mr25vb_share > 0:
+                    hand_mods = hand_mods + [models.added_input(
+                        "VirulentBurst", mr25vb_dps * mr25vb_share, *(("TotalDPS", mr25vb_dps * mr25vb_share
+                                                                      / mr25vb_main) if mr25vb_main > 0 else ()))]
+                mr25vb_note["value"] = f"{mr25vb_dps * mr25vb_share:,.1f} DPS (x{mr25vb_share:.3f} of PoB's {mr25vb_dps:,.1f})"
+                hand_notes = hand_notes + [mr25vb_note]
             preview_added += skill_added
         if agony_rate > 0:  # (a press: the button cap counts it, as Bastion of Light's taps: models.ITEM_PRESSES)
             presses = getattr(build, models.ITEM_PRESSES, None)

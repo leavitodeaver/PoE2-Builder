@@ -44,7 +44,11 @@ DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 HELPER_SKILLS = {"Shade Dash": "Shadow Assault",  # (a hidden helper skill: the skill whose model counts it)
                  "Backstab": "Shadow Extraction",
                  "Floating Sword Projectile": "Seething Metal",  # (preview.buried.seething_model, POE2T31233)
-                 "Grasp of Darkness": "Blade of Night"}  # (its Engulf note, POE2T31233; Duplicity / Null Trap: see GRASP_MAKERS)
+                 "Grasp of Darkness": "Blade of Night",
+                 # (MECHR25, RESEARCH124 U4: Viper Strike's InbuiltTrigger burst, only on a dash or an Ambush-Empowered
+                 # attack; mechr1.virulent_burst_note counts it for the main, a side group's entry 0: an UNDERCOUNT where
+                 # a side Viper Strike dashes or Ambushes, named)
+                 "Virulent Burst": "Viper Strike"}  # (its Engulf note, POE2T31233; Duplicity / Null Trap: see GRASP_MAKERS)
 SEETHING_HELPER = "Floating Sword Projectile"  # (seething_model handles it in any group)
 GRASP = "Grasp of Darkness"  # (1.0 EngulfedInDarknessPlayer, hidden; granted by these gems)
 GRASP_MAKERS = ("Blade of Night", "Duplicity", "Null Trap",
@@ -176,7 +180,10 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
                                   + (". Its explosion needs a kill, an Immobilise or a Consume (1.0 text), counted by "
                                      "Blade of Night's, Duplicity's and Shadow Extraction's notes and, for Null Trap, a "
                                      "side Blade of Night and the dagger mod, by engulf_side_model"
-                                     if helper == GRASP else "") + ASTERISK),
+                                     if helper == GRASP else "")
+                                  + (". It fires only on a dash or an Ambush-Empowered attack (1.0 text): counted for "
+                                     "a Viper Strike main by its own note; beside the main, 0 (LOW)"
+                                     if helper == "Virulent Burst" else "") + ASTERISK),
                         "play": f"Make {parent} the main skill to have its {helper} counted{ASTERISK}"})
     return out
 

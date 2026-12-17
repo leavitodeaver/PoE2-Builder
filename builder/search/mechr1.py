@@ -3006,3 +3006,57 @@ def crush_chance_model(texts, hits: float, hits_how: str, other_up: float = 0.0,
                   + (f" (beside Styrn's Ferocity's {a:.0%}, joined as independent)" if a > 0 else "")
                   + ("" if h > 0 else ": no hits, nothing Crushed") + ". PoB parses no such line"),
         "play": (f"Hit the boss often: Crushed {up:.0%} as built (without the line: 0); Physical hits take more")}]
+
+
+# --- Viper Strike's Virulent Burst only on a dash or an Ambush-Empowered attack (MECHR25 row 2; RESEARCH124 U4, HIGH; an
+# OVERCOUNT in melee before) -------------------------------------------------------------------------------------------
+# 1.0 (overlay 27464856 act_dex.lua ViperStrikePlayer; poe2db the same): "If the target is further away, dash to them and
+# Trigger Virulent Burst in addition to the stab. Ambushing a target Empowers your next few Melee Attacks to also Trigger
+# Virulent Burst the first time they Hit"; base_melee_dash_range 68 (6.8 m), melee_conditional_step_distance 10 (1 m);
+# viper_strike_on_first_hit_from_stealth_empower_the_next_X_melee_attacks_to_trigger_poison_nova 3 at level 1, 5 at 20,
+# 6 at 30+. The burst is its own skill (TriggeredViperStrikeNovaPlayer "Virulent Burst", InbuiltTrigger), which PoB
+# scores in Full DPS on every use (MECHR15: 412 on the skeleton). Bursts a second, from the build:
+#   - dashes: every use when the boss stands beyond melee (PoB's "Distance to enemy" over conditions.MELEE_DISTANCE, the
+#     tool's melee play distance; within 6.8 m); a melee main at 2 m: none (stepping back before each use is a play the
+#     search doesn't pick: the row, PoB's every use);
+#   - Ambushes: the build's own Ambushes a second (preview.stealth's build.ambush_hit rate; none: 0) x the empowered count
+#     (the gem level's), capped by Viper Strike's uses (READING, MEDIUM: the empowered attacks are the main's own uses;
+#     another melee attack beside it would take some: an OVERCOUNT where one does, named).
+# share = dash + (1 - dash) x min(1, ambushes x count / uses): PoB's entry goes to 0 (objective.entry_scales) and its DPS x
+# share is added (an added input following the main's TotalDPS), so the main-skill score (which never read the group-mate
+# entry: POE2T31893, objective = Viper Strike 9.61 + Best Poison 47.26) counts the real bursts too. HELPER_SKILLS keeps it
+# from being the calculated skill.
+VIPER = "Viper Strike"
+VIRULENT = "Virulent Burst"
+VIPER_EMPOWER_STAT = "viper_strike_on_first_hit_from_stealth_empower_the_next_X_melee_attacks_to_trigger_poison_nova"
+VIPER_DASH_RANGE = 6.8  # m (base_melee_dash_range 68)
+VIRULENT_ENTRY = "model-mechr25-virulent-burst"
+
+
+def viper_empowered(level: int | None) -> float:
+    """The empowered attack count at Viper Strike's gem `level` when PoB gives none (the 1.0 data's: 3 / 5 at 20 / 6 at
+    30+; levels between read as the data's steps are not all known: 3 below 20)."""
+    lv = int(level or 20)
+    return 6.0 if lv >= 30 else 5.0 if lv >= 20 else 3.0
+
+
+def virulent_burst_note(uses: float, ambushes: float, empowered: float, distance: float, melee: float,
+                        how: str = "") -> dict:
+    """The note (with its full_dps scale) for Virulent Burst: `uses` Viper Strike's uses a second, `ambushes` the build's
+    Ambushes a second, `empowered` the attacks each Empowers, `distance` the boss's distance (m), `melee` the melee play
+    distance (m)."""
+    u = max(float(uses or 0.0), 0.0)
+    d = float(distance or 0.0)
+    dash = 1.0 if melee + 1e-9 < d <= VIPER_DASH_RANGE else 0.0
+    amb = min(1.0, max(float(ambushes or 0.0), 0.0) * max(float(empowered or 0.0), 0.0) / u) if u > 0 else 0.0
+    share = min(1.0, dash + (1.0 - dash) * amb)
+    return {"label": f"{VIPER}: {VIRULENT} only on a dash or an Empowered attack*", "value": f"x{share:.3f}",
+            "confidence": "MEDIUM", "entry": VIRULENT_ENTRY, "full_dps": {VIRULENT: share},
+            "basis": (f"The 1.0 text: the Burst triggers when Viper Strike dashes (the boss beyond melee, within "
+                      f"{VIPER_DASH_RANGE:g} m) or on the next {empowered:g} Melee Attacks after an Ambush. The boss "
+                      f"{d:g} m away ({'a dash every use' if dash else 'no dash at melee'}); Ambushes "
+                      f"{float(ambushes or 0.0):.3f}/s ({how or 'no Ambush source in the build'}) x {empowered:g} over "
+                      f"{u:.2f} uses/s = {amb:.0%}: PoB's {VIRULENT} DPS x{share:.3f} (its own entry replaced). Row, PoB's: every "
+                      f"use. Its Poisons: only through PoB's Best Poison (the strongest source), not read apart"),
+            "play": (f"Ambush (Stealth) to Empower the next {empowered:g} attacks, or dash in from range: without either, "
+                     f"no {VIRULENT}; as built x{share:.3f}")}
