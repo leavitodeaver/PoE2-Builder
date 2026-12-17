@@ -2392,7 +2392,7 @@ SEVIRA, AWAY_MAKERS = "Sevira's Devotion", ("Vaal Standard", "Worldcutter", "Blo
 def satiated_inputs(build, texts) -> tuple[list, list]:
     """(headline sources, rows) for satiated_model from the build: a Life Flask's Blood Nova at the build's own Life
     Flask drinks (cooldown 4 s), Blade Plunge's Blood Ground at its uptime (build.plunge_blood_ground); rows: Sevira's
-    Devotion's pool at the boss (every 4 s, its cooldown, if the build hits that often), the away makers at 4 s."""
+    Devotion's pool at the boss (every 4 s, its cooldown; a row: no hit-rate check, AUDIT104 NIT), the away makers at 4 s."""
     from builder.search import flasks
 
     sources, rows = [], []
