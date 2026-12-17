@@ -34837,6 +34837,7 @@ GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
     "Ancestral Cry": (100, {"ignite": 20}), "Apocalypse": (100, {"elemental hit": 20}),
     "Archon of Chayula": (100, {"chaos hit": 20}), "Hammer of the Gods": (20, {"heavy stun": 20}),
     "Walking Calamity": (50, {}), "Skyfall": (270, {}),
+    "Shock and Awe": (50, {"shock": 5}),  # (R10 GEMR14: r10_gemr1.SHOCK_AND_AWE's note; flat, GLORY_FLAT_EVENTS)
 }
 # (MECHB52; GEM32's find via the manager 17:20: Molten Blast scored 0, PoB alone 60 DPS) Molten Blast is NOT a Glory skill:
 # the player gem's sets carry no Glory stat (checked: MoltenBlastPlayer / MoltenBlastSecondaryPlayer constant, implicit and
@@ -34852,7 +34853,8 @@ GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
 # is kept: 100% of the monster's Power (KeywordPopups Glory: "equal to the monster's Power"; every other Glory stat is
 # Power-based, Spear's Ignite / Shock the only flat ones, made new in 0.4.0, whose "1" is a Power-1 monster). MEDIUM-HIGH,
 # no in-game measurement.
-GLORY_FLAT_EVENTS = {("Spear of Solaris", "ignite"), ("Spear of Solaris", "shock")}
+GLORY_FLAT_EVENTS = {("Spear of Solaris", "ignite"), ("Spear of Solaris", "shock"),
+                     ("Shock and Awe", "shock")}  # (R10 GEMR14: active_skill_hundred_times_generates_glory_per_shock 500)
 GLORY_FROM_LIFE = {"Zerphi's Infamy": (50, 0.05)}  # Glory per use, share of Life spent on skills that becomes Glory
 # (MECHC78) GLORY_FROM_LIFE's Zerphi's Infamy is a SUPPORT (SupportZerphisLegacyPlayer, IsSupport true in GrantedEffects,
 # game 26650308; Attack / Warcry skills): its "uses" are the uses of the skill it supports, which needs its Glory to be
@@ -34961,14 +34963,16 @@ def glory_gains(events: float, uses: float) -> float:
 # Cry (no base duration stat): a small overcount left there, labelled.
 GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 10.0, "Skyfall": 20.0,
                   "Starborn Onslaught": 8.0, "Hammer of the Gods": 2.5, "Archon of Chayula": 10.0,
-                  "Spear of Solaris": SOLARIS_PULSE_SECONDS}
+                  "Spear of Solaris": SOLARIS_PULSE_SECONDS,
+                  "Shock and Awe": 10.0}  # (R10 GEMR14: its buff, base_skill_effect_duration 10000; MEDIUM: the buff read as its instance)
 # (REWORK1, AUDIT87 pass 32's base_skill_effect_duration readers) 1.0.0 line 959: "Hammer of the Gods: Hammerfall duration
 # is now unscalable". The 1.0 export moves its 2500 from base_skill_effect_duration to skill_unscalable_fall_time_ms
 # ("Hammerfall delay is {0} second", hammer_of_the_gods.csd 27335028). So under the 1.0 rules its instance is the base
 # 2.5 s, not the build's Skill Effect Duration (glory_instances skips it; over the overlay the base read found 0 and
 # skipped it already, the same answer; over PoB's 0.5 data under the 1.0 rules it had read PoB's scaled duration).
 GLORY_UNSCALABLE_10 = frozenset({"Hammer of the Gods"})
-GLORY_OWN_DURATION = frozenset({"Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught", "Hammer of the Gods"})
+GLORY_OWN_DURATION = frozenset({"Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught", "Hammer of the Gods",
+                                "Shock and Awe"})
 
 
 def glory_instance(name: str, stats: dict | None = None) -> float:
@@ -41775,6 +41779,10 @@ def corpses_consumed(consumers: list[tuple[str, float]], supply: float, supply_h
 # reader, checked: grep of PoB's src and our builder) takes its own count over Recently, 4 s (MECHB6, AUDIT17 A17-2; before,
 # the 8 s count: one spell more where a cooldown is 4-8 s).
 DIFFERENT_WINDOW = 8.0
+# (R10 GEMR14) skills the game triggers that PoB's data types only Triggerable (no Triggered type, so the bridge's
+# triggered flag is false): Shock and Awe's Charged Bolts ("Triggering Charged Bolts on Melee Hit" while its buff lasts;
+# r10_gemr1.SHOCK_AND_AWE's note). Read as triggered here and by assumptions.PRESS_TRIGGERED_NAMES.
+TRIGGERED_BY_NAME = frozenset({"Charged Bolts"})
 
 
 # (RAMP5, RAMP4's (5) 2: an OVERCOUNT on short fights) a cooldown skill counted per 8 s was held as used within 8 s from
@@ -41809,7 +41817,8 @@ def different_skills_counts(skills: list[Skill], main: Skill | None, persistent:
     """The different Non-Instant Spells and Attacks the build uses per 8 s, as model inputs (see above). `fight`: family
     10's real-fight context (fight_ramp.recent_fight), None for the steady counts."""
     def used(s: Skill, window: float = DIFFERENT_WINDOW) -> bool:
-        if s.triggered or s.name in persistent or (s.cast_time or 0.0) <= 0 or cast_by_totem(skills, s):
+        if (s.triggered or s.name in TRIGGERED_BY_NAME or s.name in persistent or (s.cast_time or 0.0) <= 0
+                or cast_by_totem(skills, s)):
             return False
         if main is not None and s.name == main.name:
             return True

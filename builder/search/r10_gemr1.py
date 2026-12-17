@@ -4058,3 +4058,110 @@ def lunar_bombardment(build, main, stats: dict, lines: list[dict]) -> tuple[floa
                   "basis": basis,
                   "play": ("Use the supported skill to gain Frenzy Charges and Attack right after: each gain calls one "
                            "Moonbeam (at most one every 2 s). Without Frenzy Charge gains: no Moonbeams.")}], True
+
+
+# Shock and Awe (R10 GEMR14; stub row 135, gemmap1_classes.tsv). 1.0 act_str.lua ShockAndAwePlayer (Spell, Buff, One / Two
+# Hand Swords): "Build Glory by applying Shock. When at maximum Glory, Buff your weapons with Lightning for a duration,
+# Triggering Charged Bolts on Melee Hit and gaining added Lightning damage with Attacks." Its stats (game 27404403
+# GrantedEffectStatSets ShockAndAwePlayer): active_skill_requires_X_glory 50, active_skill_hundred_times_generates_glory_per_
+# shock 500 (5 Glory a Shock, flat: a hundred_times stat as Spear of Solaris' per-Shock one, not Power-based), base_skill_
+# effect_duration 10000 (quality +150 ms a point), base_deal_no_damage; at level 20 the buff grants 2 to 47 added Attack
+# Lightning damage (skill_buff_minimum / maximum_added_attack_lightning_damage_to_grant, resolved values; shock_and_awe.csd
+# "Buff grants {0} to {1} added Attack Lightning damage"). Its second effect, Charged Bolts (ChargedArcBoltsPlayer: Attack,
+# Projectile, Triggerable, cooldown 0.1 s, 3 stored uses, 94% at level 20, Physical -> Lightning, never_shock, chains 3:
+# none on a lone boss), is "Triggered ... on Melee Hit" while the buff lasts (charged_bolts_projectile_triggered_by_
+# empowered_skill_on_hit).
+# PoB maps none of it (checked: overlay and vendor SkillStatMap / Modules for the stat ids; gemmap1_classes.tsv rows 256 /
+# 301 'none'; no reader on any lane tip: git grep of 'Shock and Awe' / ShockAndAwe / glory_per_shock / ChargedArcBolts /
+# added_attack_lightning_damage_to_grant over builder + engine of gem-10, mech-r1, parse-3, fixup-2, items-17, roles-1,
+# rel-6, pbexport-8, seedfix-1, main, 16 Dec; poe2db not fetched: UNVERIFIED second source). Real PoB (POE2T31263, Sword
+# Slash + a Shock and Awe group in Full DPS): PoB counts Charged Bolts at its own cooldown rate whatever the buff (Full DPS
+# 417.8 -> 500.9, an OVERCOUNT), and the press model charged the bolts as a skill the player presses (1.03 s of the main's
+# time a bolt: the main fell to 0% of its own press share; our score 499.7 -> 417.7, an UNDERCOUNT). PoB flags the bolts
+# untriggered (no Triggered type), so assumptions.rate_presses marks them by name (CHARGED_BOLTS; the one skill of that
+# name, checked: overlay Data/Skills 'name = "Charged Bolts"': act_str 30048 only, none in vendor).
+# Model (the build's own rates; none: 0): its uses a second come from the generic Glory plan (models.GLORY_SKILLS "Shock and
+# Awe": 50 a use, 5 a Shock, at most one gain per 0.5 s on the boss; the main's and the other skills' Shocks;
+# Assumptions.glory_caps), and a use waits out the buff before Glory builds again (models.GLORY_INSTANCE: the buff read as
+# the skill's instance, MEDIUM, as Walking Calamity's). Uptime = min(1, uses x the buff's seconds). Added: (min, max) x
+# uptime to every Attack (PoB's LightningMin / LightningMax, Attack keyword). Bolts: while up, one a Melee Hit of the main
+# skill (its hits at the main's share of the fight), at most one per 0.1 s (Cooldown Recovery not read: the lower side),
+# each PoB's Charged Bolts average hit x hit chance (that row reads the added damage at the uptime average, not whole as
+# while the bolts fly: the lower side). PoB's own Charged Bolts entry comes out of Full DPS (owned_entry_cuts). Not read
+# (labelled): the added Lightning's own Shocks raising the Glory rate are read at the average though no Glory is gained
+# while the buff is up (a small upper side); melee hits of side skills; the bolts' chains on other targets.
+SHOCK_AND_AWE = "Shock and Awe"
+CHARGED_BOLTS = "Charged Bolts"
+# The buff's added Attack Lightning by gem level (game 27404403 GrantedEffectStatSetsPerLevel StatSet 1055,
+# BaseResolvedValues). Read from this table, not PoB's levelStats: the overlay's export lists this set's level values
+# against the wrong stat names (levels 1-3 carry attack_minimum / maximum_added_lightning_damage, 4+ the skill_buff_ pair,
+# and PoB's row {0, 2, 47} at 20 reads one stat off: POE2T31266 read 47 as the minimum). The gem's own level (its
+# group's gem level); "+N to the level of" lines not read: the lower side.
+SA_ADDED = {1: (1, 7), 2: (1, 8), 3: (1, 10), 4: (1, 11), 5: (1, 13), 6: (1, 14), 7: (1, 16), 8: (1, 18), 9: (1, 20),
+            10: (1, 22), 11: (1, 24), 12: (1, 26), 13: (1, 28), 14: (2, 31), 15: (2, 33), 16: (2, 36), 17: (2, 38),
+            18: (2, 41), 19: (2, 44), 20: (2, 47), 21: (3, 50), 22: (3, 53), 23: (3, 56), 24: (3, 59), 25: (3, 63),
+            26: (3, 66), 27: (4, 70), 28: (4, 73), 29: (4, 77), 30: (4, 81), 31: (4, 85), 32: (5, 89), 33: (5, 93),
+            34: (5, 97), 35: (5, 101), 36: (6, 106), 37: (6, 110), 38: (6, 115), 39: (6, 119), 40: (7, 124)}
+SA_BOLT_COOLDOWN = 0.1
+SA_TAG = "GEMR14ShockAndAwe"
+SA_ENTRY = "model-gemr14-shock-and-awe"
+
+
+def shock_and_awe_shape(uses: float, seconds: float, hits: float, cap: float) -> tuple[float, float]:
+    """(uptime, bolts a second) from `uses` a second, the buff's `seconds`, the main's melee `hits` a second and the
+    bolts' cooldown `cap` a second."""
+    up = min(1.0, max(number(uses), 0.0) * max(number(seconds), 0.0))
+    return up, up * min(max(number(hits), 0.0), max(number(cap), 0.0))
+
+
+def shock_and_awe(build, main, stats: dict, assume) -> tuple[list[dict], float, list[dict], bool]:
+    """(mods, bolts DPS, notes, held) for Shock and Awe (see above); held: an enabled group holds it (PoB's Charged Bolts
+    entry is cut). `assume`: the Assumptions (glory_caps, glory_instances), read only when held."""
+    if not rules10.on() or main is None or not callable(getattr(build, "groups", None)):
+        return [], 0.0, [], False
+    group = next((g for g in build.groups() if g.get("enabled", True)
+                  and any(x.get("name") == SHOCK_AND_AWE and x.get("enabled", True) for x in g.get("gems") or [])), None)
+    if group is None:
+        return [], 0.0, [], False
+    from builder.search import models
+    uses, uses_how = (assume.glory_caps() or {}).get(SHOCK_AND_AWE, (0.0, "its Glory wasn't read"))
+    try:
+        instances = assume.glory_instances()
+    except Exception:  # (a stand-in in a unit test)
+        instances = {}
+    seconds = models.glory_instance(SHOCK_AND_AWE, {"_glory_instances": instances})
+    level = int(number(next((x.get("level") for x in group.get("gems") or [] if x.get("name") == SHOCK_AND_AWE), 20)) or 20)
+    lo, hi = SA_ADDED[max(1, min(level, max(SA_ADDED)))]
+    st = stats if stats.get("_main_share") is not None else main_time_stats(build, stats, main)
+    share = number(st.get("_main_share")) if st.get("_main_share") is not None else 1.0
+    melee = bool(getattr(main, "melee", False))
+    hits = models.hits_per_second(stats) * share if melee else 0.0
+    up, bolts = shock_and_awe_shape(number(uses), seconds, hits, 1.0 / SA_BOLT_COOLDOWN)
+    names = [s.get("name") for s in group.get("skills") or []]
+    bolt = 0.0
+    if CHARGED_BOLTS in names and bolts > 0:
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[names.index(CHARGED_BOLTS) + 1])["rates"]
+                        or []), None) or {}
+        bolt = number(row.get("AverageHit") or row.get("MainHand.AverageHit"))
+        bolt *= min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+    dps = round(bolts * bolt, 2)
+    mods = ([models.raw_mod("LightningMin", "BASE", round(lo * up, 2), None, tag=SA_TAG, keywords=["Attack"]),
+             models.raw_mod("LightningMax", "BASE", round(hi * up, 2), None, tag=SA_TAG, keywords=["Attack"])]
+            if up > 0 else [])
+    basis = (f"{number(uses):.3f} uses a second from its Glory (50 a use, 5 a Shock on the boss: {uses_how}) x "
+             f"{seconds:.1f} s buff: up {up:.0%}; +{lo:g}-{hi:g} added Attack Lightning x {up:.0%} to every Attack; "
+             + (f"Charged Bolts while up: {main.name}'s {hits:.2f} Melee Hits a second (at the main's {share:.0%} share), "
+                f"at most one per {SA_BOLT_COOLDOWN:g} s, x {up:.0%} = {bolts:.2f} bolts a second x {bolt:,.1f} a bolt "
+                f"(PoB's Charged Bolts average hit x hit chance)" if melee else
+                f"{main.name} isn't a Melee skill: no Charged Bolts (side skills' melee hits not read)")
+             + ". PoB's own Charged Bolts entry (its cooldown rate whatever the buff) taken out; the bolts aren't "
+             "pressed (they're triggered). No Glory while the buff is up (read as its instance, MEDIUM); the added "
+             "Lightning's own Shocks read at the average (a small upper side); the bolts read the added damage at the "
+             "average, not whole while they fly (the lower side)")
+    return mods, dps, [{
+        "label": f"{SHOCK_AND_AWE}: Glory from Shocks, a Lightning weapon buff and Charged Bolts*",
+        "value": f"up {up:.0%}, +{lo * up:.1f}-{hi * up:.1f} added, +{dps:,.1f} DPS of bolts", "confidence": "MEDIUM-LOW",
+        "entry": SA_ENTRY, "basis": basis,
+        "play": ("Shock the boss to fill Shock and Awe's Glory (5 a Shock, 50 a use), cast it at 50, then hit in melee "
+                 "while the buff lasts: added Lightning on every Attack and a Charged Bolt each Melee Hit. Without "
+                 "Shocks: no Glory, no buff.")}], True

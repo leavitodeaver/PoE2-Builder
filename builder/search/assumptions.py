@@ -2508,6 +2508,11 @@ def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] |
 # (MECHB81) rate_presses reads a rated skill as triggered by activeSkills' own flag (Attacks included); a switch only for
 # a probe's before arm and tests (True in every search)
 PRESS_TRIGGERED_BY_DATA = True
+# (R10 GEMR14) rows read as triggered by NAME where PoB's data carries no Triggered type: Falling Blade (MECHB80) and
+# Shock and Awe's Charged Bolts ("Triggering Charged Bolts on Melee Hit" while its buff lasts; ChargedArcBoltsPlayer is
+# typed Triggerable only, so PoB flags it untriggered and the press model charged a bolt 1.03 s of the main's time,
+# POE2T31263; r10_gemr1.SHOCK_AND_AWE's note)
+PRESS_TRIGGERED_NAMES = frozenset({models.FALLING_BLADE}) | models.TRIGGERED_BY_NAME
 
 
 def rated_rows(build: Build, indices: list[int]) -> list[dict]:
@@ -14012,6 +14017,12 @@ class Assumptions:
         hand_notes += gemr13_lb_notes
         if gemr13_lb_held:  # (the model owns the beams' number while the support is held, 0 included)
             self.cut_entries(owned_entry_cuts(build, gemr5_sm.LUNAR_BOMBARDMENT, "Moonbeam"))
+        gemr14_sa_mods, gemr14_sa, gemr14_sa_notes, gemr14_sa_held = gemr5_sm.shock_and_awe(  # (R10 GEMR14: Shock and Awe)
+            build, main, stats, self)
+        hand_mods += gemr14_sa_mods + ([models.added_input("ShockAndAweBolts", gemr14_sa)] if gemr14_sa > 0 else [])
+        hand_notes += gemr14_sa_notes
+        if gemr14_sa_held:  # (the model owns the bolts' number while the gem is held, 0 included)
+            self.cut_entries(owned_entry_cuts(build, gemr5_sm.SHOCK_AND_AWE, gemr5_sm.CHARGED_BOLTS))
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
@@ -14889,7 +14900,7 @@ class Assumptions:
 
         def mark(rows: list[dict]) -> list[dict]:
             for r in rows:
-                if r.get("name") == models.FALLING_BLADE or (r.get("index"), r.get("name")) in fired:
+                if r.get("name") in PRESS_TRIGGERED_NAMES or (r.get("index"), r.get("name")) in fired:
                     r["triggered"] = True
             return rows
         rates = mark(build.call("useRates", indices=indices,
@@ -29026,6 +29037,7 @@ def non_spell_presses(build, skills: list[dict], main: str | None) -> tuple[floa
     metas = {s.get("group") for s in skills if s.get("triggered") and not s.get("disabled")}
     for s in skills:
         if (s.get("disabled") or s["name"] in (main, DEMON_FORM) or s.get("spell") or s.get("triggered")
+                or s["name"] in PRESS_TRIGGERED_NAMES  # (R10 GEMR14: Charged Bolts, triggered by Shock and Awe's buff)
                 or s.get("group") in metas):
             continue
         # (gem_of: by granted effect id, then any gem's name, so an item-granted meta such as a Dueling Wand's

@@ -1594,3 +1594,39 @@ def test_gemr13_lunar_bombardment(monkeypatch):
     assert held and dps == pytest.approx(0.3 * 100.0)  # (0.3 gains/s under the 0.5/s cooldown; a beam 200 x 50%)
     dps, notes, held = g.lunar_bombardment(B(), SimpleNamespace(name="Arc", attack=False), {"Speed": 1.0}, lines)
     assert held and dps == 0.0  # (no Attack fires the beams)
+
+
+def test_gemr14_shock_and_awe(monkeypatch):
+    from builder import rules10
+    from builder.search import assumptions, models, r10_gemr1 as g
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # (the Glory tables: 50 a use, 5 a Shock, flat; the 10 s buff read as its instance, from the build's duration)
+    assert models.GLORY_SKILLS["Shock and Awe"] == (50, {"shock": 5})
+    assert ("Shock and Awe", "shock") in models.GLORY_FLAT_EVENTS
+    assert models.glory_instance("Shock and Awe", {"_glory_instances": {"Shock and Awe": 13.0}}) == 13.0
+    # (Charged Bolts: triggered by the buff, never a press or a 'used' Attack)
+    assert "Charged Bolts" in assumptions.PRESS_TRIGGERED_NAMES and "Charged Bolts" in models.TRIGGERED_BY_NAME
+    assert g.shock_and_awe_shape(0.05, 10.0, 3.0, 10.0) == pytest.approx((0.5, 1.5))
+    assert g.shock_and_awe_shape(0.2, 10.0, 30.0, 10.0) == pytest.approx((1.0, 10.0))  # (uptime 1; the 0.1 s cooldown)
+    assert g.shock_and_awe_shape(0.0, 10.0, 3.0, 10.0) == (0.0, 0.0)
+    assert g.SA_ADDED[20] == (2, 47) and len(g.SA_ADDED) == 40  # (the game's resolved values, StatSet 1055)
+    groups = [{"index": 4, "enabled": True, "gems": [{"name": "Shock and Awe", "level": 20}],
+               "skills": [{"name": "Shock and Awe"}, {"name": "Charged Bolts"}]}]
+
+    def call(what, indices=(), actives=None, **kw):
+        assert what == "useRates" and actives == [2]
+        return {"rates": [{"AverageHit": 40.0, "HitChance": 50}]}
+    build = SimpleNamespace(call=call, groups=lambda: groups)
+    assume = SimpleNamespace(glory_caps=lambda: {"Shock and Awe": (0.05, "x")}, glory_instances=lambda: {})
+    main = SimpleNamespace(name="Sword Slash", attack=True, melee=True)
+    stats = {"Speed": 2.0, "HitChance": 100, "_main_share": 1.0}
+    mods, dps, notes, held = g.shock_and_awe(build, main, stats, assume)
+    assert held and [m["value"] for m in mods] == [pytest.approx(1.0), pytest.approx(23.5)]  # (2-47 x up 50%)
+    assert dps == pytest.approx(0.5 * 2.0 * 20.0)  # (up 50% x 2 hits/s x a bolt 40 at 50%)
+    mods, dps, notes, held = g.shock_and_awe(build, SimpleNamespace(name="Spark", attack=False, melee=False), stats, assume)
+    assert held and dps == 0.0 and "isn't a Melee skill" in notes[0]["basis"]
+    assume.glory_caps = lambda: {}
+    mods, dps, notes, held = g.shock_and_awe(build, main, stats, assume)  # (no Shock: no Glory, no buff)
+    assert held and not mods and dps == 0.0
+    groups.clear()
+    assert g.shock_and_awe(build, main, stats, assume) == ([], 0.0, [], False)
