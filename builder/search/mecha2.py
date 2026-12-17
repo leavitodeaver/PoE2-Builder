@@ -225,11 +225,13 @@ def flamewalker_trail(text: str) -> float:
     return FLAMEWALKER_GROUND_SECONDS if FLAMEWALKER_SKILL_LINE.search(text or "") else 0.0
 
 
-def flamewalker_fire(text: str) -> float | None:
-    """(RECHECK3B) The Fire the Flamewalker trail Ignites as though dealing at the granted level; None without the line."""
+def flamewalker_fire(text: str, level: int | None = None) -> float | None:
+    """(RECHECK3B) The Fire the Flamewalker trail Ignites as though dealing at the granted level; None without the line.
+    (MECHR30) `level`: the level PoB built it at (models.item_skill_level: the line's, capped by the character's level
+    and attributes, 0.5.4 line 49); None: the line's."""
     if not FLAMEWALKER_SKILL_LINE.search(text or ""):
         return None
-    return level_fire(FLAMEWALKER_FIRE_BY_LEVEL_1_0, granted_level(text))
+    return level_fire(FLAMEWALKER_FIRE_BY_LEVEL_1_0, level or granted_level(text))
 
 
 # Radiant Grief's 1.0 lines (1.0.0 lines 313-317; UNDERCOUNTs). poe2db 8 Dec, Radiant_Grief's 1.0 block: "Increases and
@@ -279,7 +281,8 @@ def light_radius_ignite_mods(texts: list[str], light_mod: float) -> tuple[list[d
                        "Magnitude, as PoB applies its other 'Light Radius also apply to' lines"}])
 
 
-def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mod: float) -> tuple[float, str, float]:
+def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mod: float,
+                    built_level: int | None = None) -> tuple[float, str, float]:
     """(share of the fight Radiance keeps the boss in reach of its Ignite, how, the Fire damage it Ignites as though
     dealing) from Radiant Grief's 1.0 skill (the note above); (0.0, "", 0.0) without it."""
     line = next((t for t in texts if RADIANCE_LINE.search(t)), None)
@@ -288,6 +291,8 @@ def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mo
     scale = max(number(light_mod), 0.0) ** 0.5 if number(light_mod) > 0 else 1.0
     radius = number(presence_m) * scale
     level = granted_level(line) or 20
+    if built_level:  # (MECHR30: PoB's built level, capped by the character level / attributes, 0.5.4 line 49)
+        level = min(level, int(built_level))
     fire = level_fire(RADIANCE_FIRE_BY_LEVEL_1_0, level)
     head = (f"Radiance (Radiant Grief's 1.0 skill; LOW, RE-CHECK at 1.0 (its reach): your {number(presence_m):.1f} m "
             f"Presence x {scale:.3g} from Light Radius = {radius:.1f} m, Igniting as though dealing {fire:,.0f} Fire on "

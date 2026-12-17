@@ -12871,7 +12871,7 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
             secs = m.group(1) if m else f"{fw:g}"
             what = "the trail while moving" if m else (
                 "Flamewalker's trail (Birth of Fury's 1.0 skill, kept active, LOW; its ground lasts 6 s and Ignites as "
-                f"though dealing {mecha2.flamewalker_fire(text) or 0:,.0f} Fire at its level: the 1.0 export, RECHECK3B)")
+                f"though dealing {mecha2.flamewalker_fire(text, stats.get('_flamewalker_level')) or 0:,.0f} Fire at its level: the 1.0 export, RECHECK3B)")
             if stats.get("_stationary") and not number(stats.get("_rolling")):
                 notes.append(f"{what} (the build stands still and doesn't roll: not counted)")
             elif not near:
@@ -12882,7 +12882,8 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
                 off = still_off = fixed_off = 0.0  # (MECH114: laid where the boss stands as you pass: no walk-out)
                 if pieces is not None:
                     pieces.append((what if fw and not m else "the trail while moving", 1.0, float(secs),
-                                   _as_though_life(text, stats) if m or not fw else mecha2.flamewalker_fire(text)))
+                                   _as_though_life(text, stats) if m or not fw else
+                                   mecha2.flamewalker_fire(text, stats.get("_flamewalker_level"))))
             break
     if not parts and not notes:
         return 0.0, ""
@@ -19426,6 +19427,10 @@ class Conditions:
         if self.main_skill in COMPOUNDING_SKILLS:  # (MECH79: Compounding Ignite, models.compound_ignite_mods)
             stats["_compound"] = self._compounding(stats, stats.get("_incinerate_fuel"))
         ground_pieces: list = []  # (MECH80: each source, for ground_ignite once the other groups' Ignites are known)
+        # (MECHR30 turn 2 item 4) Flamewalker at the level PoB built it (below character level 90, or short of its
+        # requirements, lower than the line's 20)
+        stats["_flamewalker_level"] = models.item_skill_built_level(
+            self.build.groups() if callable(getattr(self.build, "groups", None)) else [], "Flamewalker")
         stats["_ignited_ground"] = ignited_ground(
             self._ignited_makers(lines, stats), texts, stats, self._ignited_charms(lines), ground_pieces)
         # (BEAST5, AUDIT53 A53-9 (1), an UNDERCOUNT: a tamed beast's Heated / Trail of Fire ground is Ignited Ground,
@@ -19762,7 +19767,9 @@ class Conditions:
         if any(mecha2.RADIANCE_LINE.search(t) for t in texts):  # (R10 MECHAB1, 1.0.0 line 317: Radiant Grief's Radiance)
             radiance = mecha2.radiance_ignite(
                 texts, number(stats.get("PresenceRadius")) / 10, _boss_distance(texts, stats)[0] / 10,
-                number(self.build.call("stats", fields=["LightRadiusMod"]).get("LightRadiusMod")) or 1.0)
+                number(self.build.call("stats", fields=["LightRadiusMod"]).get("LightRadiusMod")) or 1.0,
+                models.item_skill_built_level(self.build.groups() if callable(getattr(self.build, "groups", None))
+                                              else [], "Radiance"))  # (MECHR30: PoB's built level)
             if radiance[0] > aura[0] or not aura[1]:
                 aura, aura_fire = radiance[:2], radiance[2]
         if aura[0] > 0 or any(p[1] > 0 and p[3] for p in ground_pieces):  # (the build's Flammability Magnitude lines)
