@@ -4517,3 +4517,35 @@ def frozen_vortex(build, main, stats: dict, forbidden=frozenset()) -> tuple[floa
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW", "entry": FV_ENTRY, "basis": basis,
                   "play": (f"Freeze and kill the boss's adds beside it with {main.name}: each Shatter leaves a vortex on "
                            f"the boss. Without adds +0; with this fight's adds +{dps:,.1f} DPS.")}]
+
+
+# (GEMR15, GEMR14 row 165; an OVERCOUNT) Infernal Empowerment (SupportInfernalEmpowermentPlayer, 1.0): "Supports Skills
+# that can Empower Skills other than themselves. Melee Attacks Empowered by Supported Skills will cause targets to Combust
+# when Killed" (requireSkillTypes EmpowersOtherSkill; stat support_trigger_empowered_fire_explosion_on_kill). It grants
+# TriggeredInfernalEmpowermentExplosionPlayer, named "Combust" (act_str; 1.6 m radius, 200 ms delay, 10% more Fire per
+# Power of the corpse). PoB scores that child at its castTime 1, one a second, in Full DPS whatever kills anything: real
+# PoB POE2T31293 (Sword Slash + Seismic Cry, a lone boss): Full DPS 229.71 -> 286.87 with the support (+57.2, +25%).
+# Models.side_trigger_keep cut it only in an Infernal Cry group (POE2T31292: 239.17 either way, at the cry's own debuff
+# share). Now the child (by its id, in any group) counts once per add killed within Combust's reach of the boss
+# (bosses.adds_near, as Infernal Cry's) x the share of the main skill's uses that are Empowered by the supported skill
+# (Assumptions.empowered_uses: the Warcry's own count, a Melee Attack main only): the add's killing blow read as one of
+# the main skill's (LOW). A lone boss: 0 (its death ends the fight).
+IE_COMBUST_ID = "TriggeredInfernalEmpowermentExplosionPlayer"
+INFERNAL_EMPOWERMENT = "Infernal Empowerment"
+
+
+def infernal_empowerment_keep(close: float, adds: float, share: float, melee: bool, near_how: str = "",
+                              share_how: str = "") -> tuple[float, str]:
+    """(the share of PoB's one-a-second Combust kept, why). `close` adds killed a second within Combust's reach of the
+    boss, `adds` all adds killed a second, `share` the main skill's uses that are Empowered by the supported skill."""
+    if not melee:
+        return 0.0, "only Melee Attacks Empowered by the supported skill make it, and the main skill isn't one: 0"
+    if adds <= 0:
+        return 0.0, "no enemy but the boss dies (a lone boss; its death ends the fight): 0"
+    share = min(1.0, max(share, 0.0))
+    rate = max(close, 0.0) * share
+    return min(1.0, rate), (f"one a kill by an Empowered Melee Attack, hitting the boss only when the add dies within "
+                            f"Combust's reach of it: {max(close, 0.0):.3f} of the {adds:.3f} adds killed/s"
+                            f"{f' ({near_how})' if near_how else ''} x {share:.0%} of the main skill's uses Empowered"
+                            f"{f' ({share_how})' if share_how else ''} = {rate:.3f}/s (LOW: the add's killing blow read "
+                            "as the main skill's)")

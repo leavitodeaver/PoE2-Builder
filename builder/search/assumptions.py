@@ -26026,12 +26026,16 @@ class Assumptions:
         melee_strike = {"Melee", "Strike", "Attack"} <= types
         kills = getattr(build, "kills", None) or (0.0, 0.0, "")
         choices, off = models.press_choices(build), None
+        from builder.search import r10_gemr1 as gemr15_ie  # (GEMR15: Infernal Empowerment's Combust)
+        ie_share = None
         for group in build.groups():
             if not group.get("enabled", True) or not group.get("fullDPS"):
                 continue
             names = [x["name"] for x in group.get("skills") or []]
             parent = next((n for n in names if n in (models.INFERNAL_CRY, models.ANCESTRAL_CRY)), None)
-            if parent is None:
+            # (GEMR15: Infernal Empowerment's Combust, by its id, in any Empowering skill's group: r10_gemr1's note)
+            ie_ids = {x.get("id") for x in group.get("skills") or []} & {gemr15_ie.IE_COMBUST_ID}
+            if parent is None and not ie_ids:
                 continue
             row = (build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0]
             cries, _, _ = conditions_mod.skill_use_rate(row, choices)
@@ -26040,7 +26044,8 @@ class Assumptions:
                 uses, how = self.glory_caps().get(models.ANCESTRAL_CRY, (0.0, "its Glory wasn't read"))
                 kaom = models.kaom_uptime(uses, number(row.get("duration")), number(row.get("castTime")), how)[0]
             for position, child in enumerate(group.get("skills") or [], start=1):
-                if models.SIDE_TRIGGERS.get(child["name"]) != parent or (group["index"], child["name"]) in (
+                is_ie = child.get("id") == gemr15_ie.IE_COMBUST_ID
+                if (not is_ie and models.SIDE_TRIGGERS.get(child["name"]) != parent) or (group["index"], child["name"]) in (
                         off if off is not None else (off := pob_disabled(build))):
                     continue
                 rows = build.call("useRates", indices=[group["index"]], actives=[position])["rates"]
@@ -26057,8 +26062,20 @@ class Assumptions:
                     close, _, near_how = bosses_mod.adds_near(boss.name, reach)
                     near = (close, f"within {reach:.1f} m of {boss.name}'s centre (Combust's {models.COMBUST_RADIUS:g} m "
                                    f"+ its hit radius): {near_how}")
-                keep, why = models.side_trigger_keep(child["name"], cries, number(row.get("duration")),
-                                                     number(kills[0]), kaom, melee_strike, near)
+                if is_ie:  # (GEMR15: per add killed near the boss by an Empowered Melee Attack, r10_gemr1)
+                    if ie_share is None:
+                        ie_paid = models.at_paid(build, build.call("stats", fields=["Speed"]))
+                        ie_uses, ie_how = self.empowered_uses(ie_paid, gemr15_ie.INFERNAL_EMPOWERMENT)
+                        ie_speed = number(ie_paid.get("Speed"))
+                        ie_share = (ie_uses / ie_speed if ie_speed > 0 else 0.0, ie_how)
+                    keep, why = gemr15_ie.infernal_empowerment_keep(
+                        number(near[0]) if near else 0.0, number(kills[0]), ie_share[0],
+                        "Melee" in types and "Attack" in types, near[1] if near else "", ie_share[1])
+                    child_parent = gemr15_ie.INFERNAL_EMPOWERMENT
+                else:
+                    keep, why = models.side_trigger_keep(child["name"], cries, number(row.get("duration")),
+                                                         number(kills[0]), kaom, melee_strike, near)
+                    child_parent = parent
                 if child["name"] == "Volcanic Steps":  # (MECHB47, RESEARCH36 R36-13: a row only, LOW, never the headline)
                     from builder.search import bosses
 
@@ -26079,7 +26096,7 @@ class Assumptions:
                             + models.dodge_rows(share, lambda d: f"{steps_at(d):.2f}/s, {dps_at(d):,.1f} DPS"))
                 if keep < 1:
                     cuts[child["name"]] = cuts.get(child["name"], 0.0) + dps * (1 - keep)
-                    parts.append(f"{child['name']} ({parent}): PoB's {dps:,.1f} x {keep:.0%} ({why})")
+                    parts.append(f"{child['name']} ({child_parent}): PoB's {dps:,.1f} x {keep:.0%} ({why})")
         self.cut_entries(cuts)
         if not parts:
             return []
