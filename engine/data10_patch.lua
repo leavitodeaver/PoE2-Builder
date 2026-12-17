@@ -124,7 +124,94 @@ function M.skills(file, skills)
 			end
 		end
 	end
+	M.weaponParry(file, skills)
 	return skills
+end
+
+-- 4. engine/data10_parry.lua (tools/pbexport/weapon_parry10.py, from the game files; PBEXPORT9, ITEMS26's UNDERCOUNT):
+--    the game's WEAPON Parry skills (ParrySwordTwoHandPlayer, ParryDaggerPlayer), which PoB's 1.0 export lacks. Each is
+--    built on a copy of PoB's own ParryPlayer (the sets share its statMap, baseMods, flags and implicit stats), with the
+--    game's own constant stats, per-level BaseMultiplier and crit (none: the weapon's own), without the buckler's
+--    per-level "added Physical per 5 shield Armour and Evasion" stats and without the ShieldSkill / ReadiedSkill types.
+--    The two-hand sword's is no shieldAttack (a Weapon 1 attack with the sword). The off-hand dagger's stays a Weapon 2
+--    attack (PoB has no other off-hand-only attack), and engine/bridge.lua lets it past PoB's shield check
+--    (weaponParry10.offHand). Added only while PoB's data has ParryPlayer and not the skill itself (nothing twice).
+--    Granted where PoB's "Grants Skill: Parry" on an item of one of the skill's bases (weaponParry10.bases, the game's
+--    BaseItemTypes carrying the grant implicit) gave the buckler's ParryPlayer (bridge installLedgerSkill), or from an
+--    item line tagged {tags:LedgerSkill_<id>}.
+local parry
+local function parryData()
+	if parry == nil then
+		local chunk = loadfile((BRIDGE_DATA10_PATCH_DIR or ".") .. "/data10_parry.lua")
+		parry = chunk and chunk() or { skills = { } }
+	end
+	return parry
+end
+M.applied.weaponParry = 0
+
+function M.weaponParry(file, skills)
+	local data = parryData()
+	local from = data.from and skills[data.from]
+	if not from or not from.statSets or not from.statSets[1] then
+		return
+	end
+	for id, want in pairs(data.skills or { }) do
+		if want.file == file and skills[id] == nil then
+			local g = copy(from)
+			g.fromTree = nil
+			g.fromItem = true
+			g.weaponParry10 = { offHand = want.offHand, from = data.from, bases = copy(want.bases or { }) }
+			for _, name in ipairs(want.dropTypes or { }) do
+				if SkillType and SkillType[name] then
+					g.skillTypes[SkillType[name]] = nil
+				end
+			end
+			for level, row in pairs(g.levels or { }) do
+				row.baseMultiplier = want.baseMultiplier[level]
+				row.critChance = want.critChance and want.critChance[level] or nil
+			end
+			local set = g.statSets[1]
+			set.constantStats = copy(want.constantStats)
+			if not want.offHand and set.baseFlags then
+				set.baseFlags.shieldAttack = nil
+			end
+			-- drop the buckler-only stats and their per-level values (a level row holds one value per leading stat,
+			-- in order, with statInterpolation alongside)
+			local drop = { }
+			for _, name in ipairs(want.dropStats or { }) do
+				drop[name] = true
+			end
+			local kept, keptAt = { }, { }
+			for i, name in ipairs(set.stats or { }) do
+				if not drop[name] then
+					table.insert(kept, name)
+					table.insert(keptAt, i)
+				end
+			end
+			for level, row in pairs(set.levels or { }) do
+				local out = { }
+				for k, v in pairs(row) do
+					if type(k) ~= "number" and k ~= "statInterpolation" then
+						out[k] = v
+					end
+				end
+				local interp = { }
+				for newIndex, oldIndex in ipairs(keptAt) do
+					if row[oldIndex] ~= nil then
+						out[newIndex] = row[oldIndex]
+						interp[newIndex] = row.statInterpolation and row.statInterpolation[oldIndex] or nil
+					end
+				end
+				if next(interp) then
+					out.statInterpolation = interp
+				end
+				set.levels[level] = out
+			end
+			set.stats = kept
+			skills[id] = g
+			M.applied.weaponParry = M.applied.weaponParry + 1
+		end
+	end
 end
 
 return M
