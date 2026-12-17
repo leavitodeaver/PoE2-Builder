@@ -591,6 +591,9 @@ def deflect_stops(texts: list[str]) -> tuple:
     return tuple(name for name, word in (("Bleed", "bleeding"), ("Maim", "maim")) if word in found) + stun + immune
 
 
+CHARM_TAKEN_AS = os.environ.get("POE2_CHARM_TAKEN_AS", "1") != "0"  # (ROLES5: boss_hits_gain's took())
+
+
 def boss_hits_gain(hit: dict) -> tuple:
     """((type, per second, how), ...): the boss's landed hits that deal each type, as a "when hit" gain reads them (the
     benefit pace, bosses.benefit_skill_time; the worst case's lowest real boss: boss_hits.gain_floor). Every hit of a
@@ -600,10 +603,26 @@ def boss_hits_gain(hit: dict) -> tuple:
     def took(kind: str):
         def one(read: dict) -> tuple[float, str]:
             name = boss_hits.boss_name(read)
-            if not boss_hits.hit_table(name)[1].get(kind):
-                return 0.0, f"{name} deals no {kind} damage"
+            dealt = boss_hits.hit_table(name)[1]
+            # (ROLES5, THE USER 17 Dec, an UNDERCOUNT: "my lightning and chaos charms go off when I get hit with physical
+            # because of the chaos resist ascendancy node and my lightning coil chestpiece") the type you TAKE: the
+            # boss's own types moved by your "taken as" lines (PoB's DamageShift{s}To{d}, the bridge's takenShift,
+            # boss_hits.shift_table, as kind_hit reads ailments on you); a type the hit no longer carries after them
+            # doesn't fire either. POE2_CHARM_TAKEN_AS=0: the boss's own types (before).
+            table = boss_hits.shift_table(read) if CHARM_TAKEN_AS else None
+            if table is None:
+                carries, via = bool(dealt.get(kind)), ""
+            else:
+                moved = [s for s in boss_hits.TYPES if dealt.get(s) and table[s][kind] > 0]
+                carries = bool(moved)
+                via = ("" if moved == [kind] else
+                       f" (taken as {kind}: " + ", ".join(f"{table[s][kind]:g}% of its {s}" for s in moved) + ")")
+            if not carries:
+                return 0.0, (f"{name} deals no {kind} damage" if table is None or not dealt.get(kind)
+                             else f"{name}'s {kind} damage is all taken as another type")
             land = boss_hits.landing_hits({**read, "enemySkillTime": bosses.benefit_skill_time(read)})
-            return land, f"the boss's hits that land at the \"when hit\" pace, {land:.2f}/s ({kind} among its damage)"
+            return land, (f"the boss's hits that land at the \"when hit\" pace, {land:.2f}/s ({kind} among the damage you "
+                          f"take{via})")
         return one
 
     return tuple((t, *boss_hits.gain_floor(hit, took(t))) for t in boss_hits.TYPES)

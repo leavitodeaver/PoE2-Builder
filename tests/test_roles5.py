@@ -117,3 +117,30 @@ def test_cast_on_charm_use_at_zero_says_the_charms_reason():
     assert rate == 0.0 and why in how
     rate, how = _m.energy_gain("Cast on Charm Use", {}, "Spark")
     assert rate == 0.0 and "none equipped" in how
+
+
+# ---- (ROLES5, THE USER 17 Dec) a charm's "when you take <Type> damage from a Hit" reads the type you TAKE
+def _zarokh(shift=None):
+    hit = {"_boss": "Zarokh, the Temporal", "enemySkillTime": 1.5, "EvadeChance": 0.0, "EffectiveBlockChance": 0.0}
+    hit.update(shift or {})
+    return {t: (r, h) for t, r, h in __import__("builder.search.flasks", fromlist=["x"]).boss_hits_gain(hit)}
+
+
+def test_physical_taken_as_lightning_and_chaos_fires_those_charms(monkeypatch):
+    from builder.search import flasks
+    monkeypatch.setattr(flasks, "CHARM_TAKEN_AS", True)
+    before = _zarokh()
+    assert before["Lightning"][0] == 0.0 and before["Chaos"][0] == 0.0 and before["Physical"][0] > 0
+    after = _zarokh({"DamageShiftPhysicalToLightning": 20.0, "DamageShiftPhysicalToChaos": 10.0,
+                     "DamageShiftPhysicalToPhysical": 70.0})
+    assert after["Lightning"][0] == pytest.approx(before["Physical"][0]) and "taken as Lightning" in after["Lightning"][1]
+    assert after["Chaos"][0] == pytest.approx(before["Physical"][0])
+    assert after["Fire"][0] == 0.0 and after["Physical"][0] == pytest.approx(before["Physical"][0])
+    gone = _zarokh({"DamageShiftPhysicalToLightning": 100.0, "DamageShiftPhysicalToPhysical": 0.0})
+    assert gone["Physical"][0] == 0.0 and "all taken as another type" in gone["Physical"][1]
+
+
+def test_the_switch_off_reads_the_boss_types(monkeypatch):
+    from builder.search import flasks
+    monkeypatch.setattr(flasks, "CHARM_TAKEN_AS", False)
+    assert _zarokh({"DamageShiftPhysicalToLightning": 20.0, "DamageShiftPhysicalToPhysical": 80.0})["Lightning"][0] == 0.0
