@@ -2150,6 +2150,13 @@ class Gems:
             return set()
         labels = set(skills[index - 1].get("statSets") or [])
         never: set[tuple[int, str]] = set()
+        from builder.preview.skills import HELPER_SKILLS  # (MECHR15: Shadow Assault's hidden Shade Dash, POE2T31225)
+
+        names = {s.get("name") for s in skills}
+        for i, skill in enumerate(skills, start=1):
+            parent = HELPER_SKILLS.get(skill.get("name") or "")
+            if parent and parent in names:
+                never |= {(i, label) for label in skill.get("statSets") or [None]}
         for note in getattr(self.assumptions, "active", None) or []:
             # (MECHR14) a note's "set_never": labels of the calculated skill's sets whose condition the build can't meet
             # (mechr1.charged_set_note: charged Blades with no beam maker); a list, not set_shares, so GEM22's

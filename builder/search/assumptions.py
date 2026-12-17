@@ -14436,6 +14436,8 @@ class Assumptions:
                 skill_stats["_main_share"] = main_time_share(build, main)
             skill_mods, skill_notes, skill_added = preview_skills.skill_model(build, main, skill_stats)
             hand_mods, hand_notes = hand_mods + skill_mods, hand_notes + skill_notes
+            for note in skill_notes:  # (MECHR15: a hidden helper's own Full DPS entry, counted by the note instead)
+                build.objective.entry_scales.update(note.get("full_dps") or {})
             preview_added += skill_added
         if agony_rate > 0:  # (a press: the button cap counts it, as Bastion of Light's taps: models.ITEM_PRESSES)
             presses = getattr(build, models.ITEM_PRESSES, None)

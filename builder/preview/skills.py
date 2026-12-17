@@ -29,6 +29,15 @@ FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBase
           "AreaOfEffectRadius", "TotalDPS", "CritChance", "CritMultiplier"]  # (R10 NEWD1: the Master at Arms' Karui line and Blackguard Blades; NEWD2: new_nodes)
 ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
+# (MECHR15, the manager 17 Dec 02:37 row 3; an OVERCOUNT ~x8.8 in Full DPS) Over the 1.0 overlay the Shadow Assault gem
+# also grants its Shade's dash as a hidden active skill in the same group (act_dex ShadowAssaultShadeStabPlayer "Shade
+# Dash", hidden = true, 281% at gem 20 against Shadow Assault's 125%). PoB scores it as if YOU attacked with it: real PoB
+# POE2T31225 (scratch/mechr15/p31225.json, a Dagger skeleton with +300% Attack Speed / added Physical): FullDPS 2,852.6 =
+# Strikes 117.3 + Shade Dash 2,735.4 at 4.36 attacks a second, and the search's Full DPS score was 3,086 (that plus this
+# model's 233 dashes). The dash happens only through the Shade a Final Strike makes ("the Final Strike creating a Shade
+# that dashes", the 1.0 description), which this model counts. So its Full DPS entry is scaled to 0 (the note's
+# "full_dps") and it is never the calculated skill (gems.Gems.never_sets, HELPER_SKILLS).
+HELPER_SKILLS = {"Shade Dash": "Shadow Assault"}  # (a hidden helper skill: the skill whose model counts it)
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
 # (RECHECK2 P3, 11 Dec: installed 1.0 build 27312575) GrantedEffectStatSetsPerLevel ShadowExtractionPlayer's damage
 # multiplier: L1 60%, L10 115%, L11 121%, L20 187%; ShadowExtractionBackstabPlayer: L1 90%, L10 172%, L11 181%, L20 281%.
@@ -126,6 +135,7 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         finals3, shades3 = shade_dashes(3 * uses, limit)
         three = 2 * hit * uses + finals3 * shades3 * each
         notes.append({"label": f"Shadow Assault's Shade dashes{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                      "full_dps": {"Shade Dash": 0.0},  # (MECHR15: PoB's own Shade Dash entry, HELPER_SKILLS' note)
                       "basis": (f"a Final Strike every third use ({finals:.3f}/s from {uses:.2f} uses/s; LOW: a use read as "
                                 f"one strike) makes a Shade that dashes, and the other Shades repeat it: {shades} dash(es) "
                                 f"each ({shades} Shade(s) alive, 6 s, {limit_how}), each {DASH_PCT:g}% against its "
