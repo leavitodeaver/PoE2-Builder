@@ -500,7 +500,7 @@
    "base": "Rotwood Oar",
    "type": "Staff",
    "key": "The Watcher in the Dark, Rotwood Oar",
-   "raw": "The Watcher in the Dark\nRotwood Oar\nLevelReq: 65\nImplicits: 1\nGrants Skill: Level (1-20) Abyssal Pact\nGrants Skill: Level (1-20) Lightless Stalker\n+(100-150) to Spirit\n+1 to Level of all Minion Skills\n(11-20)% reduced Cast Speed\nMinions deal (80-120)% increased Damage\nMinions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres\n",
+   "raw": "The Watcher in the Dark\nRotwood Oar\nLevelReq: 65\nImplicits: 1\nGrants Skill: Level (1-20) Abyssal Pact\nGrants Skill: Level (1-20) Lightless Stalker\n+(100-150) to Spirit\n+1 to Level of all Minion Skills\n(10-20)% reduced Cast Speed\nMinions deal (80-120)% increased Damage\nMinions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres\n",
    "not_modelled": [
     "Abyssal Pact and Lightless Stalker (granted skills with no data yet)",
     "the minion death explosion: PoB 0.5 doesn't read it (an UNDERCOUNT, named)"
@@ -512,7 +512,7 @@
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules).",
-    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 9 listings (13 Dec; a floor on the true range): '18% reduced Cast Speed' -> '(11-20)% reduced Cast Speed'"
+    "ITEMS14 (13 Dec 2026): the card's single rolls replaced by the span poe.ninja's Conquerors of Wraeclast overview saw over 9 listings (13 Dec; a floor on the true range): '18% reduced Cast Speed' -> '(11-20)% reduced Cast Speed'; ITEMS26 (17 Dec): poe2db's current card gives (10-20); the row is now also a tool unique (builder/data/tool_uniques.json, only_1_0), which a 1.0 search offers without preview mode"
    ],
    "confidence": "MEDIUM (1.0 card: game text; fixed rolls where the card shows one)"
   },

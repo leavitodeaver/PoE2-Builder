@@ -2421,6 +2421,19 @@
     "Sockets: J (one jewel socket) is the cautious best judgment (UNVERIFIED): 'Bejewelled' gives 'one or more Jewel Sockets'; the game's BaseItemTypes field _unnamed34 reads 3 for Primordial Blade (and Montante) and 1 for Twilight Longsword, where 5 of 5 live Oro's Sacrifice listings show exactly one jewel socket, so the field MAY be the socket count (one data point): 3 would triple the per-jewel lines. RE-CHECK on the first live listing (scratch/manager/r10/recheck/ITEMS21.md).",
     "granted skill level written (1-20) (THE USER's rule, 8 Dec); poe2db shows Level 20. The per-jewel lines have no PoB parse (FOR PARSE, held_inbox/PARSE3.txt)."
    ]
+  },
+  {
+   "name": "The Watcher in the Dark",
+   "base": "Rotwood Oar",
+   "type": "Staff",
+   "key": "The Watcher in the Dark, Rotwood Oar",
+   "only_1_0": true,
+   "raw": "The Watcher in the Dark\nRotwood Oar\nLevelReq: 65\nImplicits: 1\nGrants Skill: Level (1-20) Abyssal Pact\nGrants Skill: Level (1-20) Lightless Stalker\n+(100-150) to Spirit\n+1 to Level of all Minion Skills\n(10-20)% reduced Cast Speed\nMinions deal (80-120)% increased Damage\nMinions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres\n",
+   "sources": [
+    "ITEMS26 (17 Dec 2026; GEMR24 / GEMR25: gem-10's Foul Eye beam model waits on it): a live 1.0 unique the tool offered only in preview mode (builder/preview/uniques.json, preview.on(request)), so no ordinary 1.0 search could wear it. Game 27464856: Mods 15032 UniqueLightlessStalker1 (ModGrantedSkills row 25, Skill 1109: Lightless Stalker) and 15033 UniqueMinionsExplodeAsPercentPhysicalOnDeath1 (8-12); the other lines are generic mods no exported table ties to the unique. poe2db's card (https://poe2db.tw/us/The_Watcher_in_the_Dark, read 17 Dec: 'Release Version: Conquerors of Wraeclast', one variant): Rotwood Oar, Level 65 / 114 Int, Grants Skill: Abyssal Pact (Rotwood Oar's own implicit in PoB's 1.0 Bases/staff.lua 167), Grants Skill: Level 15 Lightless Stalker, +(100-150) to Spirit, +1 to Level of all Minion Skills, (10-20)% reduced Cast Speed (the preview row's (11-20) was poe.ninja's floor), Minions deal (80-120)% increased Damage, the explosion line.",
+    "granted skill levels written (1-20) (THE USER's rule, 8 Dec); poe2db's card shows Level 15 Lightless Stalker. PoB 1.0 has LightlessStalkerPlayer but not the Foul Eye minion (GEMR25); the explosion line is read on parse-3 51fced7c0 (PARSE13).",
+    "Price: no price feed line for it in the tool: unpriced, offered only where the search needs no price (no divine cap, or SSF), as every new 1.0 unique (data.only_1_0_names)."
+   ]
   }
  ]
 }

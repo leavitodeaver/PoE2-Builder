@@ -114,3 +114,25 @@ def test_pob_grants_parry_from_the_weapons(engine, monkeypatch):
     # parry plan (which skips disabled skills) still gets no Parry from these weapons. When this fails, PoB (an overlay
     # skill or a bridge hook) enables it: then check shield_skill_level_10's scaling to the weapon's own table.
     assert all(r.get("disabled") for r in sword_rows + off_rows)
+
+
+def test_the_watcher_in_the_dark_is_offered_under_1_0(monkeypatch):
+    """ITEMS26 (GEMR24 / 25): The Watcher in the Dark is a tool unique (only_1_0), not only a preview row, so a plain 1.0
+    search can wear it and reach its Lightless Stalker."""
+    from builder.data import tool_uniques, tool_uniques_for_rules
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    row = next(u for u in tool_uniques() if u["name"] == "The Watcher in the Dark")
+    assert row["only_1_0"] and row["base"] == "Rotwood Oar"
+    assert "Grants Skill: Level (1-20) Lightless Stalker" in row["raw"] and "(10-20)% reduced Cast Speed" in row["raw"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert all(u["name"] != "The Watcher in the Dark" for u in tool_uniques_for_rules())
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    try:
+        ctx = Context(make_payload(BuildRequest(main_skill="Lightless Stalker")))
+    except (FileNotFoundError, ValueError) as error:
+        pytest.skip(f"no 1.0 search context: {error}")
+    assert ("unique", "The Watcher in the Dark", None) in ctx.granted_by.get("Lightless Stalker", [])
