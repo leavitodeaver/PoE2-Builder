@@ -22,7 +22,7 @@ def _cond(monkeypatch, gems, main, uses, supply):
     c.build, c.main_skill = _Build(gems), main
     monkeypatch.setattr(c, "_group_uses", lambda groups, names: {n: uses[n] for n in names if n in uses})
     monkeypatch.setattr(c, "_chosen_use", lambda n: 0.0)
-    monkeypatch.setattr(c, "_infusion_supply", lambda lines: ({"Fire": 0.0, "Cold": 0.0, "Lightning": 0.0, "Any": 1.0,
+    monkeypatch.setattr(c, "_infusion_supply", lambda lines, bomb=False: ({"Fire": 0.0, "Cold": 0.0, "Lightning": 0.0, "Any": 1.0,
                                                                **supply}, []))
     return c
 

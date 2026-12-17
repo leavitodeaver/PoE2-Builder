@@ -42,8 +42,9 @@ def test_buried_blade_limit_lifts_blade_plunges_channel_and_the_blades_alive():
     lines = ["+3 to Buried Blade Limit", "+1 to Buried Blade Limit", "+1 to Buried Blade Limit"]
     assert r10_models10.blade_limit_bonus(lines) == 5
     assert r10_models10.blade_limit_bonus(["Buried Blade Limit"]) == 0
-    # (limit 15: 5 plunges make 15 Blades, 12 primed: 27 units over 5 attack times beats the 10-limit's best 5.0)
-    assert plunge.channel_units(5, 15) == 27
+    # (limit 15: 5 plunges make 15 Blades, 12 primed: 33 units (x2.5 primed, 1.0) over 5 attack times beats the
+    # 10-limit's best 6.0)
+    assert plunge.channel_units(5, 15) == 33
     assert plunge.best_channel(2.0, 15)[1] > plunge.best_channel(2.0)[1]
     main, stats = SimpleNamespace(name="Blade Plunge"), {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0}
     base = plunge.plunge_model(None, main, stats)[2]

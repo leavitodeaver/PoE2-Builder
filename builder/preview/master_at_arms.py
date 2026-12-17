@@ -827,14 +827,15 @@ def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, fl
 
 
 def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float, boss_radius: float,
-                   pct: float = BLACKGUARD_PCT) -> tuple[float, float]:
+                   pct: float = BLACKGUARD_PCT, blade_radius: float = 1.0) -> tuple[float, float]:
     """(added DPS, blades on the boss a slam): a Blade per 2.5 m^2 of the slam's area up to 5, each erupting 1 m (66%);
-    those within 1 m + the boss's radius of the boss, spread evenly over the slam's area, hit it (LOW)."""
+    those within 1 m + the boss's radius of the boss, spread evenly over the slam's area, hit it (LOW). `blade_radius`
+    (MECHR13, RESEARCH120 B18): the factor on the eruption's 1 m (sqrt(1.25) when the Blades are Ancestrally Boosted)."""
     if own_pct <= 0 or slams <= 0 or hit <= 0:
         return 0.0, 0.0
     area = math.pi * max(slam_radius, 0.5) ** 2
     blades = min(BLACKGUARD_MAX, max(1.0, area / BLACKGUARD_AREA_EACH))
-    reach = math.pi * (BLACKGUARD_RADIUS + max(0.0, boss_radius)) ** 2
+    reach = math.pi * (BLACKGUARD_RADIUS * max(blade_radius, 0.0) + max(0.0, boss_radius)) ** 2
     on_boss = blades * min(1.0, reach / area)
     triggers = min(slams, 1 / BLACKGUARD_COOLDOWN)  # (0.5 s a Trigger, 5 stored: 2 a second sustained)
     return triggers * on_boss * hit * pct / own_pct, on_boss
@@ -905,14 +906,21 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                     f"Blades, if it has one, not counted){ASTERISK}")})
         elif "slam" in tags:
             radius = models.number(stats.get("AreaOfEffectRadius")) / 10
+            from builder.search import mechr1 as bb_mechr1, r10_models10 as bb_r10  # (MECHR7: Boosted Buried Blades)
+
+            bb_lines = bb_r10.build_lines(build)
+            bb_boost, bb_how = bb_mechr1.buried_boost(bb_lines)
             dps, on_boss = blackguard_dps(uses, hit, own, radius, boss_radius,
-                                          granted_pct("Blades of the Blackguard", granted_level_of(build)))
+                                          granted_pct("Blades of the Blackguard", granted_level_of(build)),
+                                          bb_mechr1.buried_boost_radius(bb_lines))  # (MECHR13, B18: 25% increased area)
+            dps *= bb_boost
             added += dps
             notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                           "basis": (f"each {main.name} use ({uses:.2f}/s; a Trigger every 0.5 s at most) erupts a Blade per "
                                     f"2.5 m^2 of its {radius:.1f} m area (up to 5), {on_boss:.2f} of them within 1 m of the "
                                     f"{boss_radius:g} m boss, each {granted_pct('Blades of the Blackguard', granted_level_of(build)):g}% (gem level {granted_level_of(build)}, the granted level: PoB's rule, UNVERIFIED for 1.0) against {main.name}'s {own:.0f}%. Not "
-                                    f"counted: their Chain Lightning when charged by Lightning beams{ASTERISK}"),
+                                    f"counted: their Chain Lightning when charged by Lightning beams"
+                                    + (f"; x{bb_boost:.2f}: {bb_how}" if bb_boost != 1 else "") + f"{ASTERISK}"),
                           "play": f"Slam the boss: Blades of the Blackguard erupt around it{ASTERISK}"})
             if proxy:  # (FIXUP5, A67-370) a totem's Slam: "Totems ... use skills for you" (KeywordPopups 81)
                 notes[-1]["basis"] += (f" {main.name} is used by a totem (UsedByProxy): whether a totem's Slam is one "
@@ -934,9 +942,10 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                       "basis": ("20% of Physical Hit damage causes Blood Loss, leeched on a killing blow or when "
                                 "consumed: Life recovery. Blood Loss is a tally, no damage by itself (KeywordPopups "
                                 "BloodLoss; R104-6, checked: every blood_loss stat's users and poe2db's list): on a boss "
-                                "alone 0; it pays only through Blood Hunt (Life Loss = 25% of Consumed Blood Loss) or "
-                                "Bloodhound's Mark (Heavy Stun buildup), which their own models read, and Herald of Blood "
-                                f"on kills{ASTERISK}")})
+                                "alone 0; it pays only through Blood Hunt (Life Loss = 25% of Consumed Blood Loss) and "
+                                "Rending Dash (50%), whose models read it (MECHR9: mechr1.arena_blood_loss), "
+                                "Bloodhound's Mark (Heavy Stun buildup: models.hit_blood_loss_share, MECHR9) "
+                                f"and Herald of Blood on kills{ASTERISK}")})
     # Traditions of Combat: Karui's added Physical from the Life Cost
     # (R10 NEWD5, an OVERCOUNT fixed) its line "Attacks gain added Physical damage equal to 15% of their Life Cost" is
     # in the build's sourceLines (after_call on tree 0_5, PoB's own node on 1_0), where the shared reader

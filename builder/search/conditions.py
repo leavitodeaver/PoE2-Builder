@@ -669,6 +669,7 @@ RADIUS_EQUAL_NOTE = ("its chance equals the Resistance the allocated passives in
 
 # (MECHC54) the descriptions of the skills that eat Hollow Focus bells for a Power Charge (assumptions.BELL_EATERS)
 BELL_EATER_TEXT = {"Devour": "devour a corpse or cullable enemy", "Killing Palm": "each enemy killed by this strike"}
+PROFANE_RITUAL = "Profane Ritual"  # (MECHR12: its "Mark a Corpse with a profane rune ... you gain a Power Charge")
 
 
 def no_event_rate(when: str) -> tuple[float, str]:
@@ -796,6 +797,11 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
         each *= fight_k
         if (one := one_use_rate(rate)) > 0:
             each = min(each, one)
+    # (MECHR11 row 3: models.LEDGER_GRANTED_READS' note) a pressed group the player-time ledger held below its asked uses
+    if each > 0 and (fit := models.press_fit_of(rate, choices)) < 1.0:
+        each *= fit
+        why += (f"; held to {fit:.0%} of those uses: the presses ask more than the fight, and the player-time ledger "
+                "grants this one only that share")
     return each, why, low
 
 
@@ -1276,6 +1282,16 @@ def _thaumaturgy_rate(kind: str, stats: dict) -> tuple[float, str]:
 # chance to gain ..." is the ENEMY's gain (models.enemy_gains_charge), not yours at your hits. The helpers are COV-A's
 # (cov72-dev 00a6d083): read through getattr, so this tree without them reads as before (the train carries both).
 
+# (MECHR10, for gem-10's per-skill charge readers) the build attribute holding Conditions.evidence's stats, the charge
+# model's full inputs (kills, Mark uses, buildups, consume gains ...): a read-only view, None before the first resolve
+CHARGE_STATS = "charge_stats"
+
+
+def charge_stats(build) -> dict:
+    """(MECHR10) The charge model's last full inputs on `build` (CHARGE_STATS), as a plain dict; {} before any resolve."""
+    got = getattr(build, CHARGE_STATS, None)
+    return dict(got) if got is not None else {}
+
 
 def _charge_rate(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """(charges per second, how) from one line, or None if it isn't a source of that charge (COV74's share: above)."""
@@ -1706,6 +1722,12 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
     if re.search(r"\bkill|\bcull", before):
         rate, how = kill_events(before, stats)
         eater = next((name for name, words in BELL_EATER_TEXT.items() if wording10.contains(full, words)), None)  # (A65-31)
+        if eater == models.DEVOUR and models.CORPSE_FLOW and "_corpse_flow" in stats:
+            # (MECHR12: models.CORPSE_FLOW's note, an OVERCOUNT before) Devour gains per enemy or corpse IT devours: at
+            # most its own uses x the corpses a use takes, not every killed add
+            took, took_how = models.corpse_consume_events(stats["_corpse_flow"], models.DEVOUR)
+            if took < rate:
+                rate, how = took, f"{took_how} (below the {rate:.3f} kills/s: {how})"
         bells = (stats.get("_bell_charges") or {}).get(eater) if eater else None
         if bells and number(bells[0]) > 0:  # (MECHC54: assumptions.BELL_EATERS' note)
             return chance * (rate + number(bells[0])), f"{chance:.0%} x ({how}) + {bells[1]}"
@@ -1724,6 +1746,12 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
                                       f"({marks:.3f} Mark uses/s: its group's rate, else the chosen press rate, else 0)"
                                       + (f" x {each:g} Frenzy Charges a consume on the boss, a Unique (1.0.0 line 898)"
                                          if each != 1.0 else ""))
+    if "corpse" in full and models.CORPSE_FLOW and "_corpse_flow" in stats:
+        # (MECHR12, PARSE12's OVERCOUNT: models.CORPSE_FLOW's note) the corpses the build's own consumers take: Profane
+        # Ritual's gain by its own consumes, a "when you Consume a Corpse" line by every corpse skill + Briskwrap's tick
+        own = PROFANE_RITUAL if "profane rune" in full else None
+        rate, how = models.corpse_consume_events(stats["_corpse_flow"], own)
+        return chance * rate, f"{chance:.0%} x {how}"
     if "corpse" in full:
         kills = stats.get("_kills") or (0.0, 0.0, "")
         corpses = max(number(kills[0]), 0.0)
@@ -3391,12 +3419,50 @@ def vile_sawtooth(rate: float, most: float, every: float) -> float:
     return rate * every / 2
 
 
+# (MECHR11; GEMR16's note via the manager 21:06, an OVERCOUNT of held charges: their bonuses counted while the skills
+# spend them) The charge model's consumers came from the tool's STATIC gem types (SkillConsumes<Kind>ChargesOnUse) plus
+# named supports (Creeping Chill, Potential, Ngamahu's Fire). Seven 1.0 supports add that type to the skill they
+# support (checked: every addSkillTypes in the overlay game-27434897 Skills/sup_*.lua and other.lua): Ferocity, Tumult
+# (Frenzy), Abiding Hex, Creeping Chill, Potential (Power), Jagged Ground, Rally (Endurance). Rally and Jagged Ground
+# were read nowhere, and Potential's named reader tests "Hit", which the static types of Attacks lack (Sword Slash:
+# Attack, Damage, Melee; PoB's data gives it SkillType.Hit). PoB merges a support's addSkillTypes only where the support
+# fits (CalcActiveSkill 184-209), so the bridge's activeSkills rows now carry its RUN-TIME chargeConsumes and the
+# consumer scan adds those skills: one reading of the 1.0 rules, no names. Rally "Consume[s] all Endurance Charges on
+# use" (the one support saying "Consume all", same check): a consume-all skill (consume_all_split's `extra`). Jagged
+# Ground spends 1 a use (support_consume_X_endurance_charges_on_use 1). Their payoffs are read elsewhere (Jagged Ground:
+# Assumptions.jagged_ground_share; Rally's 10% Life per charge is recovery, not read here). POE2_RUNTIME_CONSUMERS=0: off.
+RUNTIME_CONSUMERS = os.environ.get("POE2_RUNTIME_CONSUMERS", "1") != "0"
+
+
+def runtime_charge_consumers(build) -> list[tuple[str, list[str], list[str]]]:
+    """(MECHR11: RUNTIME_CONSUMERS' note) [(skill, the charge kinds it spends a use, the kinds it spends ALL of a use)]
+    from the bridge's activeSkills rows (PoB's run-time types), enabled skills only; [] where the call fails."""
+    try:
+        rows = build.call("activeSkills")["skills"]
+    except Exception:  # (a test double without the call)
+        return []
+    out, seen = [], set()
+    for row in rows or []:
+        flags = row.get("chargeConsumes") or {}
+        name = row.get("name")
+        if not flags or not name or row.get("disabled") or name in seen:
+            continue
+        seen.add(name)
+        kinds = [k for k in ("Power", "Frenzy", "Endurance") if flags.get(k)]
+        every = ["Endurance"] if flags.get("allEndurance") and "Endurance" in kinds else []
+        if kinds:
+            out.append((name, kinds, every))
+    return out
+
+
 def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0,
-                      lefts: dict | None = None) -> dict:
+                      lefts: dict | None = None, extra: tuple | list | set = ()) -> dict:
     """{name: (charges it spends a second, its presses a second, how)} for the CONSUMES_ALL skills of `kind` in
     `wanted` ({consumer: uses a second}, the others spending first, one charge a use). (ROLES4) `lefts`: filled with
-    {name: the charges a second left for it}, whatever its presses (the press round's "press at the maximum" rate)."""
-    names = [n for n in CONSUMES_ALL.get(kind, ()) if n in wanted]
+    {name: the charges a second left for it}, whatever its presses (the press round's "press at the maximum" rate).
+    `extra` (MECHR11): this build's own consume-all skills of `kind` (a Rally-supported attack: RUNTIME_CONSUMERS'
+    note)."""
+    names = [n for n in dict.fromkeys([*CONSUMES_ALL.get(kind, ()), *extra]) if n in wanted]
     if not names:
         return {}
     others = sum(number(u) for n, u in wanted.items() if n not in names)
@@ -3953,7 +4019,8 @@ def _charges_held(kind: str):
         # refresh interact isn't modelled.)
         wanted = dict((stats.get("_consumers") or {}).get(kind, {}))
         lefts: dict = {}  # (ROLES4: the charges left for each consume-all skill, for the press round)
-        all_in = consume_all_split(wanted, kind, rate, most, charges_kept_chance(lines), lefts)  # (MECHC51: CONSUMES_ALL)
+        all_in = consume_all_split(wanted, kind, rate, most, charges_kept_chance(lines), lefts,  # (MECHC51: CONSUMES_ALL)
+                                 extra=(stats.get("_consumes_all_names") or {}).get(kind, ()))  # (MECHR11: Rally)
         if lefts:
             stats["_consume_all_left"] = {**(stats.get("_consume_all_left") or {}), kind: lefts}
         if all_in:
@@ -13187,7 +13254,8 @@ def uruk_taken(per_break: float, rate: float, fight: float, cap: float = URUK_CA
 # 0.4.0b). So each second of fuel is a second of channelling: the Mana the build's other skills spend per second of the
 # fight (their fight-average use rates) x that rate gives the channelling per fight second, as a share of the main
 # skill's time the score leaves after those presses (Objective.busy), at most 1 (in Full DPS, where a pressed group is
-# charged through press_scales instead, busy is 0 and the press time isn't taken off: a small OVERCOUNT). The play: store
+# charged through press_scales instead, the time the player-time ledger leaves the main, its MAIN_SHARE: MECHR10;
+# before, busy 0 there, an OVERCOUNT up to the whole channel with no time left, POE2T30186). The play: store
 # a full tank and channel it out (the longest channel, which Compounding Ignite rewards): each channel lasts the tank
 # (5 s), or what one gap's fuel gives if the build never fills it (at least the 1 s needed to start).
 INCINERATE = "Incinerate"
@@ -15509,10 +15577,13 @@ def corpse_recent_events(lines: list[str], stats: dict):
         return None
     rate = number((stats.get("_corpses_consumed") or (0.0, ""))[0])
     demand = number(stats.get("_corpse_demand"))
+    ticks = number((stats.get("_corpse_ticks") or (0.0, ""))[0])  # (MECHR13: the periodic ticks, on the adds' corpses)
+    tick_events = [fight_ramp.Events(ticks, True)] if ticks > 0 else []
     if rate <= 0 or demand <= 0:
-        return None
+        return (tick_events, [], "the periodic corpse ticks on the adds' corpses (from the fight's start)") if (
+            tick_events) else None
     chance, own = min(1.0, rate / demand), min(max(number(stats.get("_corpse_own_share")), 0.0), 1.0)
-    boss = [fight_ramp.Events(demand, True, chance=chance * (1 - own))] if own < 1 else []
+    boss = ([fight_ramp.Events(demand, True, chance=chance * (1 - own))] if own < 1 else []) + tick_events
     mine = [fight_ramp.Events(demand, True, chance=chance * own)] if own > 0 else []
     return boss, mine, (f"{own:.0%} of the corpses the build's own (Sacrifice: consumed during the arrival gap too), "
                         f"{1 - own:.0%} the boss's adds' (from the fight's start)")
@@ -15609,6 +15680,19 @@ def _corpse_consumed_recently(lines: list[str], stats: dict) -> tuple[object, st
     if "_corpses_consumed" not in stats:
         return 0.0, ""
     rate, how = stats["_corpses_consumed"]
+    # (MECHR13; MECHR12's named UNDERCOUNT) the periodic ticks (Briskwrap's; the Diadem's / Crypt Keeper's, ASSUMED LOW),
+    # evenly spaced, on the corpses the skills leave: models.corpse_ticks
+    ticks, ticks_how = stats.get("_corpse_ticks") or (0.0, "")
+    ticks = number(ticks)
+    if ticks > 0:
+        demand = number(stats.get("_corpse_demand"))
+        skills = ([fight_ramp.Events(demand, True, chance=min(1.0, number(rate) / demand))]
+                  if demand > 0 and number(rate) > 0 else
+                  [fight_ramp.Events(number(rate), False)] if number(rate) > 0 else [])
+        up = fight_ramp.window_share(skills + [fight_ramp.Events(ticks, True)], RECENTLY)
+        without = fight_ramp.window_share(skills, RECENTLY) if skills else 0.0
+        return _box(up, f"a corpse consumed in the past {RECENTLY:g} s {up:.0%} of the fight: {how}; + {ticks_how} "
+                        f"(without the ticks {without:.0%}). Without a corpse source: 0")
     if rate <= 0:
         return 0.0, f"no corpse consumed against the boss: {how}. Without a corpse source: 0"
     # (RAMP1, A45-32) the corpse skills' uses are the build's own presses / casts (evenly spaced), each finding a corpse
@@ -17756,7 +17840,7 @@ class Conditions:
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
         if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
-        supply, made = self._infusion_supply(lines)
+        supply, made = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         elements = {e for each in consumers.values() for e in each}
         have = sum(supply[e] for e in elements) + supply["Any"]
         self._infusion_own = min(1.0, number(supply.get("_self")) / have) if have > 0 else 0.0  # (RAMP5: Verisium's share)
@@ -17798,7 +17882,7 @@ class Conditions:
         if uses.get(EMBER_FUSILLADE, 0.0) > 0:
             uses[EMBER_FUSILLADE] = self._fusillades(uses[EMBER_FUSILLADE])[0]
         keep = infusion_keep([line["text"] for line in lines], getattr(self.build, "archon_losses", None))[0]
-        supply, _ = self._infusion_supply(lines)
+        supply, _ = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         left = {e: number(supply.get(e)) for e in ("Fire", "Cold", "Lightning")}
         short, parts = 0.0, []
         for n in sorted(consumers, key=lambda x: (len(consumers[x]), x)):
@@ -17873,7 +17957,7 @@ class Conditions:
         sustain = ""
         if INCINERATE in uses:  # (COV76, RESEARCH101 R101-78: its 'on use' re-runs once each sustain step, not each cast)
             uses[INCINERATE], sustain = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())
-        supply, made = self._infusion_supply(lines)
+        supply, made = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         have = supply["Fire"] + supply["Any"]
         total = sum(uses.values())
         for name in sorted(names & set(INFUSED_MAKERS)):
@@ -18005,7 +18089,10 @@ class Conditions:
     def _potential_skills(self, gem_types: dict) -> list[str]:
         """(R10 MODEL14) The skills an enabled Potential supports: those sharing its enabled group that are Hits and not
         Triggered, Persistent, used by proxy or already Power Charge consumers (its 1.0 requireSkillTypes /
-        excludeSkillTypes, data/pob-data-1_0 sup_int.lua SupportPotentialPlayer)."""
+        excludeSkillTypes, data/pob-data-1_0 sup_int.lua SupportPotentialPlayer). (MECHR11, GEMR16's note) The tool's static
+        gem types lack PoB's "Hit" type on Attacks such as Sword Slash, so an Attack fails here; evidence() then adds the
+        skills PoB's own run-time types make spend charges (runtime_charge_consumers: Potential's added
+        SkillConsumesPowerChargesOnUse on any skill it supports, Attacks included)."""
         from builder.search import r10_models10
 
         found = []
@@ -18336,6 +18423,17 @@ class Conditions:
                     parts.append(f"{row.get('name')} {rate:.2f}/s x {cost:.0f}")
         objective = getattr(self.build, "objective", None)
         busy = number(objective.busy()) if objective is not None and hasattr(objective, "busy") else 0.0
+        # (MECHR13, AUDIT100 A67-394) read in BOTH modes: since 609a921d8 a pressed Full DPS group's time is charged by
+        # the ledger alone outside Full DPS too, so busy() no longer holds it there; MAIN_SHARE (room net of busy, over
+        # PoB's product) is written in both modes. With the gate, a non-Full Incinerate read share = fuel / 1 and dps()
+        # cut it by MAIN_TIME again (an UNDERCOUNT by the main's time share).
+        ledger = getattr(objective, "press_scales", None) or {}
+        if models.MAIN_SHARE in ledger:
+            # (MECHR10, an OVERCOUNT in Full DPS: the note above's "small OVERCOUNT" was x1.47 at Fireball 0.5/s and
+            # 12.4 DPS with no time at all at 2/s, POE2T30186) in Full DPS the pressed groups' time is the ledger's, not
+            # busy's: the channel's share is of the time the ledger leaves the main (its MAIN_SHARE), and
+            # Objective.pooled_main_dot cuts the main's DoT to that time, as outside Full DPS
+            busy = 1.0 - min(max(number(ledger[models.MAIN_SHARE]), 0.0), 1.0)
         share, channel, how = incinerate_channel(spend, per_mana, number(got.get(INCINERATE_MAX_FUEL_STAT)) or 5000.0,
                                                  number(got.get(INCINERATE_MIN_FUEL_STAT)) or 1000.0, busy)
         return share, channel, how + (f" ({'; '.join(parts)})" if parts else "")
@@ -18740,6 +18838,19 @@ class Conditions:
                 if name not in (consumers.get(kind) or {}):
                     consumers.setdefault(kind, {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                             if name == self.main_skill else None)
+        # (MECHR11: RUNTIME_CONSUMERS' note) the skills PoB itself makes spend charges at run time (a support's
+        # addSkillTypes: Potential on any Hit Attack, Rally, Jagged Ground ...), which the static gem types above miss
+        stats["_consumes_all_names"] = {}
+        if RUNTIME_CONSUMERS:
+            for name, kinds, every in runtime_charge_consumers(self.build):
+                if hollow and name == self.main_skill and name != HOLLOW_FORM:
+                    continue
+                for kind in kinds:
+                    if name not in (consumers.get(kind) or {}):
+                        consumers.setdefault(kind, {})[name] = (number(stats.get("Speed")) * _main_share(stats)
+                                                                if name == self.main_skill else None)
+                for kind in every:
+                    stats["_consumes_all_names"].setdefault(kind, []).append(name)
         for name in self._ngamahu_skills(gem_types):  # (R10 MODEL20: Ngamahu's Fire spends an Endurance Charge a
             # boosted cast "if possible"; r10_models10.NGAMAHUS_FIRE's note: its supported spell joins the consumers)
             if name not in (consumers.get("Endurance") or {}):
@@ -18916,10 +19027,14 @@ class Conditions:
                 1.0 if self.main_skill in recovery.ACTIVE_BLOCK_CHANNELS else
                 min(1.0, presses[models.RAISE_SHIELD][0] * recovery.RAISED_TAP_SECONDS)
                 if models.RAISE_SHIELD in presses else 0.0)
+        if (flow := getattr(self.build, "corpse_flow", None)) is not None:  # (MECHR12: models.CORPSE_FLOW's note)
+            stats["_corpse_flow"] = flow
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: from the assumptions' corpse model)
             stats["_corpses_consumed"] = getattr(self.build, "corpses_consumed", None) or (0.0, "not read yet")
             stats["_corpse_demand"] = getattr(self.build, "corpse_demand", 0.0)  # (RAMP1: the corpse skills' uses/s)
             stats["_corpse_own_share"] = getattr(self.build, "corpse_own_share", 0.0)  # (RAMP5: Sacrifice's share)
+            if models.CORPSE_FLOW:  # (MECHR13: models.corpse_ticks' note, the ticks the skills' count leaves out)
+                stats["_corpse_ticks"] = models.corpse_ticks(getattr(self.build, "corpse_flow", None))
         if getattr(self.build, "commiserate_cut", None):  # (MECH98: Commiserate's removal, models.commiserate_model)
             stats["_commiserate_cut"] = self.build.commiserate_cut
         if any(MINION_DIES.search(t) for t in texts):  # (MECHC7: "when a Minion Dies" lines, from the build's own sources)
@@ -19383,7 +19498,9 @@ class Conditions:
         ash_n = max((float(m.group(1)) for t in texts if (m := r10_models10.ASHCALLER_BOOST.match(t.strip()))),
                     default=0.0)  # (MECHR5: Ashcaller's Fire Infusion boost; r10_models10.ASHCALLER_BOOST's note)
         if ash_n > 0:
-            ash_supply, ash_made = self._infusion_supply(lines)
+            # (MECHR6: Living Bomb's Fire Infusion Remnants count too, as Arc's and Assumptions.infusion_share's do; the
+            # default leaves them out, which read a Living Bomb build as having no Fire Infusion source: an UNDERCOUNT)
+            ash_supply, ash_made = self._infusion_supply(lines, bomb=True)
             self.build.fire_infusion_boost = (ash_n, number(ash_supply.get("Fire")),
                                               "; ".join(ash_made) or "no Fire Infusion source")
         else:
@@ -19941,13 +20058,14 @@ class Conditions:
             # (R10 MODEL18: COST_CUT_READERS) the main's uses and hits below at what its pools pay (the cost cap's cut)
             paid = models.at_paid(self.build, stats)
             if any(t.lower().startswith("hits from sand disks") for t in gem_lines):  # (MECHR4 row b: Eroding Sands)
-                from builder.search import mechr1 as eroding_mechr1
+                from builder.search import mechr1 as eroding_mechr1, r10_models10 as r10_eroding
 
                 if self.main_skill in eroding_mechr1.FRENZY_DISKS:  # (its disks: the Frenzy Charges reaching it)
                     eroding_uses = models.at_main_share(models.at_paid_share(self.build, stats), per_use=False)
-                    armour_stats["_sand_disks"] = eroding_mechr1.frenzy_disks(
+                    armour_stats["_sand_disks"] = eroding_mechr1.path_disk_hits(eroding_mechr1.frenzy_disks(
                         self.main_skill, number(eroding_uses.get("Speed")),
-                        *charges_reaching(self.build, "Frenzy", self.main_skill))
+                        *charges_reaching(self.build, "Frenzy", self.main_skill)), self.main_skill,
+                        r10_eroding.build_lines(self.build), eroding_mechr1.boss_hit_radius(self.build))
                 elif self.main_skill == eroding_mechr1.SANDBLAST:  # (MECHR4: its disk on you, at its uses)
                     eroding_uses = models.at_main_share(models.at_paid_share(self.build, stats), per_use=False)
                     armour_stats["_sand_disks"] = eroding_mechr1.sandblast_disks(number(eroding_uses.get("Speed")))
@@ -20051,6 +20169,11 @@ class Conditions:
         from types import MappingProxyType
 
         self._share_stats = MappingProxyType(stats)
+        # (MECHR10; GEMR13 via the manager 19:34, an UNDERCOUNT on gem-10: its per-skill Frenzy helper
+        # r10_gemr1.skill_frenzy_gains ran _charge_rate on lighter stats, so a gain line needing the kills, Mark uses or
+        # buildups read 0) the charge model's full inputs, published on the build (CHARGE_STATS; read-only, a round
+        # behind like build.consume_gains): a per-skill reader passes them to _charge_rate as the charge model does
+        setattr(self.build, CHARGE_STATS, self._share_stats)
         stats["_found_so_far"] = (found, uptimes)  # (MECH90: _blinded_maimed_bleeding reads the boxes found before it)
         self.off_values: dict[str, object] = {}  # var -> its box with the effect off, if not False (Withered's base stacks)
         self.alt_uptimes: dict[str, tuple[float, str]] = {}  # var -> (uptime, when) under another reading of the rule

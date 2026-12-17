@@ -85,11 +85,17 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     notes: list[dict] = []
     added = 0.0
     if main.name == "Earthrend":
-        mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * ERUPTION_PCT / EARTHREND_PCT, main.name), 2))
-        notes.append({"label": f"Earthrend's Buried Blade eruption{ASTERISK}", "value": "x2.00", "confidence": "LOW",
+        from builder.search import mechr1, r10_models10  # (MECHR7: "Buried Blades are Ancestrally Boosted")
+
+        boost, boost_how = mechr1.buried_boost(r10_models10.build_lines(build))
+        mods.append(models.with_hits_per_use(models.raw_mod(
+            "DPS", "MORE", 100 * ERUPTION_PCT / EARTHREND_PCT * boost, main.name), 2))
+        notes.append({"label": f"Earthrend's Buried Blade eruption{ASTERISK}", "value": f"x{1 + ERUPTION_PCT / EARTHREND_PCT * boost:.2f}",
+                      "confidence": "LOW",
                       "basis": (f"each fissure ends in a Buried Blade whose eruption hits once ({ERUPTION_PCT:g}%, the "
                                 f"gem's own {EARTHREND_PCT:g}%): a second hit a use, the fissure taken to end at the boss "
-                                f"(its 1 m eruption). Row: x1 if it ends past the boss. Charged Blades' zaps need Lightning "
+                                f"(its 1 m eruption)" + (f", x{boost:.2f}: {boost_how}" if boost != 1 else "")
+                                + f". Row: x1 if it ends past the boss. Charged Blades' zaps need Lightning "
                                 f"beams (not modelled: an UNDERCOUNT for a beam build){ASTERISK}"),
                       "play": f"Aim Earthrend so the fissure ends under the boss{ASTERISK}"})
     elif main.name == "Blade of Night":

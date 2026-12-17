@@ -7,10 +7,11 @@ sources (CLAUDE.md: no flat rates; no source = 0 with a note).
 """
 from __future__ import annotations
 
+import math
 import re
 
 from builder import rules10
-from builder.search.models import Skill, raw_mod
+from builder.search.models import Skill, number, raw_mod
 
 # --- Bow Rain Skills fire N% increased number of Projectiles (the 1.0 Artillery Bow / Obliterator Bow implicit, and
 # Fairgraves' Curse; mod BowImplicitRainSkillArrows1, stat bow_rain_skills_number_of_arrows_+%; an UNDERCOUNT) ---------
@@ -253,7 +254,9 @@ def wind_blade_dps(rate: float, per_hit: float, physical: float) -> float:
         return 0.0
     each = WIND_BLADE_STORED * physical
     if 1 / rate >= WIND_BLADE_DELAY:
-        return rate * per_hit * each
+        # (MECHR13, RESEARCH120 B21, HIGH: KW 754 "A maximum of 10 Wind Blades can be on a target at once", one debuff
+        # for every source: the support, a Unique's +N, Slicing Winds' buff (all summed in `per_hit`); capped here too)
+        return rate * min(per_hit, WIND_BLADE_MAX) * each
     cycle = WIND_BLADE_MAX / (per_hit * rate) + WIND_BLADE_DELAY
     return WIND_BLADE_MAX * each / cycle
 
@@ -269,10 +272,200 @@ def wind_blades_activated(rate: float, per_hit: float) -> float:
     return WIND_BLADE_MAX / (WIND_BLADE_MAX / (per_hit * rate) + WIND_BLADE_DELAY)
 
 
+# (MECHR8; UI14's catalog 'dash-only damage stats', Rending Dash's half; an UNDERCOUNT: nothing read it) The Wind Blade
+# CONSUMERS. 1.0 skill_stat_descriptions (27404403) active_skill_consume_wind_blade_with_magnitude_+%_final_on_hit: "Hits
+# immediately activate Wind Blades on targets, as though they stored {0}% more damage". Its users (checked: every 1.0
+# act_*.lua / other.lua skill holding the stat, 16 Dec): RendingDashPlayer (375 at gem level 20, levelStats),
+# UniqueRendingDashPlayer (400, a constant; the same name "Rending Dash"), SiegeOfSandsPlayer / SiegeOfTimePlayer (250) and
+# their Sand Mirages' "Sand Dash" (250: they come after your own dash, which has already set the blades off: not counted
+# again). Rending Dash itself carries cannot_apply_wind_blade (a main Rending Dash pops nothing of its own: not read).
+# Second source: poe2db Rending_Dash (UNVERIFIED: not fetched this turn; the game text above is the 1.0 export's).
+# The model (the build's own rates): the main skill's blades (wind_blade_dps: B = k x r a second, 10 at most, 2 s delay)
+# and a consumer used u times a second (its cooldown, else the search's press: conditions.skill_use_rate). THE PLAY (the
+# player who takes the consumer feeds it; CLAUDE.md): dash while the blades wait, so a dash pops the blades piled since
+# the last one:
+#   fast hits (under 2 s apart): F = 10 / B s to fill, C = F + 2 s a natural cycle, T = 1 / u. T <= C: no natural
+#   activation, each dash pops min(10, B T) at x(1 + m); T > C: the natural cycles go on, and one of them per dash is
+#   popped by the dash at x(1 + m) (10 blades) instead of going off at x1 (MEDIUM-LOW).
+#   slow hits (2 s or more apart): each hit's k blades wait 2 s; a dash right after a hit pops them: min(u, r) x k a
+#   second at x(1 + m) instead of x1.
+# Row (cautious, timing not played): a dash at a random moment pops the blades on the boss on average ((5 F + 20) / C
+# when T > C; k r 2 for slow hits). Several consumers: one stream, uses summed, magnitude weighted by uses.
+WIND_BLADE_CONSUME_STAT = "active_skill_consume_wind_blade_with_magnitude_+%_final_on_hit"
+WIND_BLADE_CONSUMERS = {"Rending Dash": 375.0, "Siege of Sands": 250.0, "Siege of Time": 250.0}  # (gem level 20)
+
+
+def wind_blade_dash_dps(rate: float, per_hit: float, physical: float, uses: float,
+                        magnitude: float) -> tuple[float, float, float]:
+    """(Wind Blade DPS with the consumer played, blades activated a second, the cautious random-timing row's DPS) for
+    the main's hits (wind_blade_dps's `rate`, `per_hit`, `physical`) and a consumer used `uses` a second whose hits set
+    them off as though they stored `magnitude`% more (see above)."""
+    plain = wind_blade_dps(rate, per_hit, physical)
+    if rate <= 0 or per_hit <= 0 or physical <= 0:
+        return 0.0, 0.0, 0.0
+    if uses <= 0 or magnitude <= 0:
+        return plain, wind_blades_activated(rate, per_hit), plain
+    each, m = WIND_BLADE_STORED * physical, magnitude / 100
+    if 1 / rate >= WIND_BLADE_DELAY:
+        k = min(per_hit, WIND_BLADE_MAX)
+        played = plain + min(uses, rate) * k * each * m
+        row = plain + uses * min(WIND_BLADE_MAX, per_hit * rate * WIND_BLADE_DELAY) * each * m
+        return played, rate * k, row
+    blades = per_hit * rate
+    fill = WIND_BLADE_MAX / blades
+    cycle = fill + WIND_BLADE_DELAY
+    gap = 1 / uses
+    if gap <= cycle:
+        n = min(WIND_BLADE_MAX, blades * gap)
+        return n * each * (1 + m) / gap, n / gap, n * each * (1 + m) / gap
+    played = WIND_BLADE_MAX * each / cycle + uses * WIND_BLADE_MAX * each * m
+    waiting = (WIND_BLADE_MAX / 2 * fill + WIND_BLADE_MAX * WIND_BLADE_DELAY) / cycle
+    return played, WIND_BLADE_MAX / cycle, WIND_BLADE_MAX * each / cycle + uses * waiting * each * m
+
+
+# (MECHR8; UI14's 'dash-only damage stats', Rending Dash's other half; an UNDERCOUNT: nothing read it) Rending Dash
+# Consumes the boss's Blood Loss. 1.0 KeywordPopups BloodLoss (27404403): "All Physical damage over time taken by a target
+# (including Bleeding) is accumulated as Blood Loss. A target can never have more Blood Loss than the amount of Life it's
+# missing." Rending Dash (RendingDashPlayer and UniqueRendingDashPlayer, act_str.lua / other.lua): sword_dash_consume_%_of_
+# blood_loss 100, sword_dash_%_consumed_blood_loss_to_deal_as_life_loss 50, sword_dash_blood_loss_percent_of_max_life_
+# consumed_to_apply_1_sec_life_loss 10; skill_stat_descriptions 1724: "Consumes {0}% of Blood Loss on the target to cause
+# it to Lose Life equal to {1}% of consumed Blood Loss at a rate of {2}% of maximum Life per second" (10% of a boss's
+# Life a second: the loss is dealt long before the next dash). Its own hit can't Bleed (cannot_cause_bleeding).
+# Model: the Blood Loss piles up between dashes and each dash Consumes it, so at any use rate above 0 the boss loses
+# consume% x as_loss% of its Blood Loss inflow (the inflow as models.blood_hunt_model reads it: PoB's Best Bleed DPS, whole
+# here (Rending Dash doesn't Consume the Bleed), + the "causes Blood Loss" lines' share of the main's Physical hit DPS).
+# READING (MEDIUM-LOW, RE-CHECK at 1.0): Blood Loss stays on the boss until Consumed (no decay is written anywhere:
+# checked KeywordPopups BloodLoss, BuffDefinitions blood_loss_tracker / track_enemy_blood_loss, which carry no duration
+# stat). If it decays, a dash every few seconds catches less: the use rate would then matter. Life Loss bypasses
+# mitigation (KeywordPopups LifeLoss, as Blood Hunt's model). Not read (named): a Blood Hunt main (it Consumes the same
+# Blood Loss on every hit first: 0 here, cautious), a main Rending Dash, other Physical DoT than Bleeding that PoB
+# doesn't put in Best Bleed DPS (Corrupted Blood), (Blood of the Arena: read since MECHR9, arena_blood_loss
+# below). Second source: poe2db Rending_Dash (UNVERIFIED: not fetched).
+RENDING_DASH = "Rending Dash"
+DASH_CONSUME_STAT = "sword_dash_consume_%_of_blood_loss"
+DASH_LOSS_STAT = "sword_dash_%_consumed_blood_loss_to_deal_as_life_loss"
+DASH_CONSUME, DASH_LOSS = 100.0, 50.0  # (both Rending Dash skills' constants, 1.0)
+DASH_BLOOD_ENTRY = "model-mechr8-rending-dash-blood-loss"
+
+
+def dash_blood_loss(main_name: str, dashes: list[tuple[str, float, dict]], bleed_dps: float, phys_hit_dps: float,
+                    hit_share: float) -> tuple[float, list[dict]]:
+    """(Life Loss a second, notes) from Rending Dash Consuming the boss's Blood Loss (see above). `dashes`: [(name,
+    uses a second, levelStats)] of the side Rending Dash groups."""
+    if not dashes:
+        return 0.0, []
+    label = f"{RENDING_DASH}: the boss's Blood Loss as Life Loss*"
+    used = [(n, u, lv) for n, u, lv in dashes if number(u) > 0]
+    if main_name == "Blood Hunt":
+        return 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": DASH_BLOOD_ENTRY,
+                      "basis": "Blood Hunt, the main skill, Consumes the boss's Blood Loss on every hit first: 0 here "
+                               "(cautious)"}]
+    if not used:
+        return 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": DASH_BLOOD_ENTRY,
+                      "basis": f"{RENDING_DASH} isn't used (no cooldown or press rate): 0",
+                      "play": f"Dash with {RENDING_DASH} now and then: it turns the boss's Blood Loss into Life Loss"}]
+    level = used[0][2] or {}
+    consume = number(level.get(DASH_CONSUME_STAT)) or DASH_CONSUME
+    as_loss = number(level.get(DASH_LOSS_STAT)) or DASH_LOSS
+    bleed = max(bleed_dps, 0.0)
+    hits = max(phys_hit_dps, 0.0) * max(hit_share, 0.0)
+    inflow = bleed + hits
+    if inflow <= 0:
+        return 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": DASH_BLOOD_ENTRY,
+                      "basis": "no Blood Loss on the boss (no Bleeding in PoB's Best Bleed DPS, no line making Blood "
+                               "Loss from hits): 0"}]
+    dps = inflow * consume / 100 * as_loss / 100
+    uses = sum(number(u) for _n, u, _l in used)
+    return dps, [{
+        "label": label, "value": f"{dps:,.0f} DPS", "confidence": "MEDIUM-LOW", "entry": DASH_BLOOD_ENTRY,
+        "basis": (f"Blood Loss {inflow:,.0f}/s (" + "; ".join(
+            ([f"Bleeding {bleed:,.0f}/s, PoB's Bleed DPS (the main's, or the Best among Full DPS)"] if bleed else [])
+            + ([f"{hit_share:.0%} of {phys_hit_dps:,.0f} Physical hit DPS"] if hits else []))
+                  + f"), Consumed {consume:g}% at each dash ({uses:.2f}/s) and lost as Life at {as_loss:g}%: "
+                  f"{dps:,.0f}/s (READING, RE-CHECK at 1.0: Blood Loss stays until Consumed, so any dash rate takes it "
+                  "all; Life Loss bypasses mitigation). 1.0 KeywordPopups BloodLoss; Rending Dash's sword_dash stats"),
+        "play": (f"Dash with {RENDING_DASH} on cooldown while the boss Bleeds (without it: 0; with it: {dps:,.0f} "
+                 "DPS of Life Loss)")}]
+
+
+# (MECHR9; an UNDERCOUNT: dash_blood_loss's note named it) Blood of the Arena, the 1.0 Master at Arms' "Pit Fighter"
+# ("Grants Skill: Blood of the Arena"; WeaponmasterBloodLossReservationPlayer, other.lua): a Persistent buff whose
+# constant skill_grants_%_of_physical_hit_damage_you_deal_causes_additional_blood_loss 20 (+0.25 a quality) reads
+# "{0}% of Physical damage dealt by your Hits causes Blood Loss" (skill_stat_descriptions 33003): the very text
+# models.HIT_BLOOD_LOSS reads on items, but as a SKILL stat it never reaches the build's line texts, so both Blood Loss
+# consumers (Blood Hunt's explosions, Rending Dash's Consume) left it out. Read here: an enabled Blood of the Arena that
+# PoB built, at its own level stats (its constant where they don't show); or, where PoB didn't build it, the grant line
+# among the build's texts at the constant (a Persistent buff is kept up: the player who takes the node runs it). Its
+# Spirit reservation is PoB's where built. (checked: nothing read the skill stat: git grep of the stat id, "Blood of the
+# Arena" and WeaponmasterBloodLoss over builder / engine / ledger on main and 9 lane tips, 16 Dec; the item twin
+# %_of_physical_hit_damage_you_deal_causes_additional_blood_loss reaches HIT_BLOOD_LOSS as text.)
+ARENA = "Blood of the Arena"
+ARENA_STAT = "skill_grants_%_of_physical_hit_damage_you_deal_causes_additional_blood_loss"
+ARENA_PCT = 20.0
+ARENA_GRANT = re.compile(r"^Grants Skill: (?:Level \d+ )?Blood of the Arena$", re.I)
+
+
+def arena_blood_loss(skills: list[dict], texts: list[str]) -> tuple[float, str]:
+    """(MECHR9) (the share of Physical hit damage Blood of the Arena turns into Blood Loss, 0-1, how): `skills` the
+    bridge's activeSkills rows (levelStats asked for ARENA), `texts` the build's line texts (see above)."""
+    if not rules10.on():
+        return 0.0, ""
+    built = [s for s in skills or [] if s.get("name") == ARENA]
+    if built:
+        live = [s for s in built if not s.get("disabled")]
+        if not live:
+            return 0.0, f"{ARENA} is in the build but disabled: 0"
+        pct = number((live[0].get("levelStats") or {}).get(ARENA_STAT)) or ARENA_PCT
+        return pct / 100, f"{ARENA} (PoB's skill): {pct:g}% of Physical hit damage as Blood Loss"
+    if any(ARENA_GRANT.match((t or "").strip()) for t in texts or ()):
+        return ARENA_PCT / 100, (f"{ARENA} (granted by Pit Fighter; PoB built no skill for it, kept up): {ARENA_PCT:g}% "
+                                 "of Physical hit damage as Blood Loss")
+    return 0.0, ""
+
+
+# (MECHR8; an UNDERCOUNT: mechr1's own note named it) Slicing Winds' buff: "causing your Sword Attacks to apply Wind
+# Blades" (1.0 act_str.lua SlicingWindsPlayer, Buff set: apply_x_wind_blade_stacks_on_hit 1). Its uptime is gem-10's
+# (r10_gemr1.slicing_winds: the Frenzy Charges it consumes x 6 s each, published as build.slicing_winds_up); here the main
+# skill's blades a hit gain uptime x 1 when the main is a Sword Attack (the time-averaged blades a hit: MEDIUM-LOW, the
+# 10-blade cap is reached a little sooner while up and not at all while down, not split).
+SLICING_WINDS_BLADES = 1.0
+
+
+def slicing_winds_uptime(build, main, stats: dict) -> float:
+    """(MECHR13, AUDIT100 A67-393) Slicing Winds' buff uptime (0..1) for THIS models() pass. gem-10's writer
+    (r10_gemr1.slicing_winds, which resets then sets build.slicing_winds_up) runs later in Assumptions.models() than the
+    Wind Blade reader (a trial merge of mech-r1 + gem-10: reader ~9595, writer ~14389), so reading the attribute gave the
+    PREVIOUS pass's value (another candidate's or a rejected trial's). Here the writer is run first, for its uptime
+    only (its mods are the later call's; the call is idempotent: same build, main and stats, so both calls agree), and
+    the uptime it publishes is read. Without gem-10's module (mech-r1 alone) nothing writes it: 0, never a stale
+    attribute."""
+    try:
+        from builder.search import r10_gemr1
+    except ImportError:
+        return 0.0
+    writer = getattr(r10_gemr1, "slicing_winds", None)
+    if writer is None:
+        return 0.0
+    writer(build, main, stats)
+    return min(1.0, max(0.0, number(getattr(build, "slicing_winds_up", 0.0))))
+
+
+def is_sword_attack(build, main) -> bool:
+    """(MECHR8) Whether the main skill is an Attack and the main hand (Weapon 1) holds a Sword (its item type).
+    False when unknown."""
+    if main is None or not getattr(main, "attack", False):
+        return False
+    equipped = getattr(build, "equipped", None) or {}
+    item = equipped.get("Weapon 1") if isinstance(equipped, dict) else None
+    return "sword" in str(getattr(item, "type", "") or "").lower()
+
+
 def wind_blade_model(main_name: str | None, attack: bool, support_blades: float, texts: list[str],
-                     row: dict) -> tuple[list[dict], list[dict]]:
+                     row: dict, consumers: list[tuple[str, float, float]] = (),
+                     slicing_up: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(MECHR1) The main skill's Wind Blades as DPS MORE (see above). `support_blades`: the main group's
-    apply_x_wind_blade_stacks_on_hit (the Wind Blades support); `row`: PoB stats (WIND_BLADE_FIELDS)."""
+    apply_x_wind_blade_stacks_on_hit (the Wind Blades support); `row`: PoB stats (WIND_BLADE_FIELDS); `consumers`
+    (MECHR8): [(name, uses a second, magnitude %)] of the side Wind Blade consumers (WIND_BLADE_CONSUMERS)."""
     if not rules10.on() or not main_name or not attack or support_blades <= 0:
         return [], []
     extra = sum(float(m.group(1)) for t in texts or () if (m := WIND_BLADE_UNIQUE.match(str(t).strip())))
@@ -282,26 +475,44 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
     c = min(_field(row, "CritChance"), 100.0) / 100
     physical = (1 - c) * _field(row, "PhysicalHitAverage") + c * _field(row, "PhysicalCritAverage")
     dps = wind_blade_dps(rate, k, physical)
+    activated = wind_blades_activated(rate, k)
+    eaten = [(n, u, mg) for n, u, mg in consumers or () if n != main_name and number(u) > 0 and number(mg) > 0]
+    uses = sum(number(u) for _n, u, _m in eaten)
+    magnitude = sum(number(u) * number(mg) for _n, u, mg in eaten) / uses if uses > 0 else 0.0
+    plain, eaten_row = dps, dps
+    if eaten:
+        dps, activated, eaten_row = wind_blade_dash_dps(rate, k, physical, uses, magnitude)
+    idle = [n for n, u, _m in consumers or () if n != main_name and number(u) <= 0]
     total = _field(row, "TotalDPS")
     if dps <= 0 or total <= 0:
         return [], [{"label": f"{main_name}: Wind Blades*", "value": 0, "confidence": "MEDIUM", "entry": WIND_BLADE_ENTRY,
-                     "inflicted": rate * k, "activated": wind_blades_activated(rate, k),
+                     "inflicted": rate * k, "activated": activated,
                      "basis": "its hits deal no Physical damage (Wind Blades store 20% of the Physical hit): 0"}]
     more = 100 * dps / total
     return [raw_mod("DPS", "MORE", more, main_name, tag=WIND_BLADE_ENTRY)], [{
         "label": f"{main_name}: Wind Blades on the boss*", "value": f"{dps:,.0f} DPS (x{1 + more / 100:.3f})",
         "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY, "inflicted": rate * k,  # (MECHR2: for Sand-Ingrained)
-        "activated": wind_blades_activated(rate, k),  # (MECHR2: for GEMR3's Dismember II)
-        "basis": (f"{k:g} Wind Blade(s) a hit (the Wind Blades support" + (f", +{extra:g} on a Unique boss" if extra else "")
+        "activated": activated,  # (MECHR2: for GEMR3's Dismember II; MECHR8: the consumers' pops in it)
+        "basis": (f"{k:g} Wind Blade(s) a hit (" + ("the Wind Blades support" if support_blades > slicing_up else "")
+                  + (f"{', ' if support_blades > slicing_up else ''}Slicing Winds' buff up {slicing_up:.0%}"
+                     if slicing_up > 0 else "") + (f", +{extra:g} on a Unique boss" if extra else "")
                   + f") at {rate:.2f} hits/s, each storing 20% of the {physical:,.0f} Physical hit (after mitigation, "
                   "as Impale): " + ("each hit's blades go off 2 s later" if rate and 1 / rate >= WIND_BLADE_DELAY else
                                     f"10 pile up and go off 2 s after the last, a cycle of "
                                     f"{WIND_BLADE_MAX / (k * rate) + WIND_BLADE_DELAY:.2f} s (READING: at the cap a hit "
                                     "adds none, so it doesn't reset the delay; the other reading, a reset at the cap, "
                                     "sets them off only when you pause: ~0, a row; RE-CHECK at 1.0)")
-                  + ". KeywordPopups WindBlades (1.0). Slicing Winds' buff, Sand Disks and the consumers (Siege of "
-                    "Sands / Time, Rending Dash) not read here"),
-        "play": f"Keep hitting with {main_name}: its Wind Blades go off between bursts."}]
+                  + ". KeywordPopups WindBlades (1.0)"
+                  + (f". Set off by {', '.join(n for n, _u, _m in eaten)} ({uses:.2f} uses/s, as though they stored "
+                     f"{magnitude:g}% more; MECHR8, MEDIUM-LOW): {plain:,.0f} -> {dps:,.0f} DPS played (the dash while "
+                     f"the blades wait); a dash at a random moment: {eaten_row:,.0f}" if eaten else "")
+                  + (f". {', '.join(idle)} would set them off as though they stored more damage, but it isn't used "
+                     "(no cooldown or press rate): 0" if idle else "")
+                  + (". Slicing Winds' buff not up (its uptime: gem-10's model)" if slicing_up <= 0 else "")
+                  + ". Sand Disks not read here"),
+        "play": f"Keep hitting with {main_name}: its Wind Blades go off between bursts."
+                + (f" Use {' / '.join(n for n, _u, _m in eaten)} while blades wait on the boss (without it: "
+                   f"{plain:,.0f} DPS of blades; with it: {dps:,.0f})" if eaten else "")}]
 
 
 # --- Stealth extras: Corrupted Blood on Ambushing Hits, Surprise on breaking Stealth (1.0) ----------------------------
@@ -815,7 +1026,88 @@ ADD_EVERY = {m: {"Blood-Enhanced": 0.62, "Sand-Enhanced": 0.333} for m in ("Cycl
 # every sand_disk_hit_frequency_ms 150 (the Sand-Enhanced set's constantStats): up to 8 hits on a target it stays on.
 # The headline reads ONE hit a disk (PoB's set is one hit): how long a disk flying out stays on the boss is UNVERIFIED
 # (no travel speed in the data); a row gives the 8-hit reading. Recheck: r10/recheck/MECHR3.md.
-DISK_HITS_MAX = {"Sand-Enhanced": 1200 // 150}
+# (MECHR7, the manager 16 Dec 13:12 row 1; RESEARCH117 A7) the row for EVERY moving disk a stance / Frenzy use adds, by
+# main skill: the most hits a disk can land = its hits at 0, 150, 300 ... ms before it ends = ceil(duration / 150)
+# (a hit at 0 ms counted here, UNVERIFIED; the headline stays ONE hit a moving disk). 1.0 GrantedEffectStatSets
+# (game 27404403; MECHR6's scan, poe2db agrees on the 150 ms): MeleeReadiedSlashSandPlayer (Sword Slash's "Sand Disk")
+# 1400 ms -> 10; PerforateFinalStrikeMiniSandPlayer (Perforate's "Sand Disks") 400 ms -> 3; ChannelledSandScourSandSlash
+# (Sand Scour's "Sand Disks") 1400 ms -> 10; Cyclone / Arctic Cyclone's Sand-Enhanced 1200 ms -> 8. None of these sets
+# carries sand_disks_do_not_move (they fly), so no headline above 1 without a travel speed the data doesn't give.
+DISK_MAX_HITS = {"Sword Slash": {"Sand Disk": 10}, "Perforate": {"Sand Disks": 3}, "Sand Scour": {"Sand Disks": 10},
+                 "Cyclone": {"Sand-Enhanced": 8}, "Arctic Cyclone": {"Sand-Enhanced": 8}}
+DISK_HITS_MAX = {"Sand-Enhanced": 1200 // 150}  # (MECHR3's name, kept for its readers: Cyclone's row)
+# (MECHR7; the manager's RULING 16 Dec 15:35; RESEARCH118 V1, scratch/research118/answers.txt) THE HEADLINE for a
+# moving disk: its hits on the boss from its path. LOW-MEDIUM: measured from 2 clips. A disk decelerates evenly to a stop
+# over its life L: x(t) = x0 + D (2u - u^2), u = t / L, D = 2.6 m (RESEARCH118's base, range 2.0-3.5 m, over a 1.4 s life;
+# other lives at the same mean speed, LOW) x (1 + the build's own increased Sand Disk Travel Distance). Its radius grows
+# r0 x sqrt(1 + 1.5 u) (sand_disk_final_area_of_effect_+%_final 150; r0 the set's active_skill_base_area_of_effect_radius
+# / 10; the build's area lines not read, a cautious reading). Aimed at a boss of hit radius r_b whose centre is r_b + 1 m
+# away (melee), it hits at each 150 ms tick t = 0, 0.15 ... < L with |x - (r_b + 1)| <= r + r_b. Skill Effect Duration
+# is NOT taken to lengthen a disk's life (UNVERIFIED, RESEARCH118). 1.0 sets (game 27404403): {main: {set: (life s,
+# r0 m, spawn ahead x0 m)}}; x0 1.0 m for Sand Scour (RESEARCH118 clip 2) and Perforate (its final strike lands ahead
+# of the character, LOW, unmeasured), else 0.
+DISK_TRAVEL_BASE_M, DISK_TRAVEL_LIFE_S, DISK_AREA_GROWTH, DISK_TICK_S = 2.6, 1.4, 1.5, 0.15
+DISK_PATH = {"Sword Slash": {"Sand Disk": (1.4, 1.4, 0.0)}, "Perforate": {"Sand Disks": (0.4, 0.5, 1.0)},
+             "Sand Scour": {"Sand Disks": (1.4, 0.7, 1.0)}, "Gladiator's Prowess": {"Sand Disks": (1.4, 0.7, 1.0)},
+             "Cyclone": {"Sand-Enhanced": (1.2, 0.9, 0.0)}, "Arctic Cyclone": {"Sand-Enhanced": (1.2, 0.9, 0.0)}}
+DISK_TRAVEL_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Sand Disk Travel Distance$", re.I)
+
+
+def disk_travel_pct(lines: list[str]) -> tuple[float, str]:
+    """(the build's increased Sand Disk Travel Distance, %, how): every "N% increased / reduced Sand Disk Travel
+    Distance" line summed (RESEARCH118's sources: tree, jewels, the Domhan soul)."""
+    total, seen = 0.0, []
+    for line in lines or ():
+        m = DISK_TRAVEL_LINE.match(str(line).strip())
+        if m:
+            v = float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+            total += v
+            seen.append(f"{v:+g}%")
+    return total, (" ".join(seen) if seen else "none")
+
+
+def disk_path_hits(life: float, r0: float, x0: float, travel_pct: float, boss_r: float) -> int:
+    """A moving disk's hits on the boss from its path (see DISK_PATH above)."""
+    dist = DISK_TRAVEL_BASE_M * life / DISK_TRAVEL_LIFE_S * max(0.0, 1 + travel_pct / 100)
+    centre, n, k = boss_r + 1.0, 0, 0
+    while k * DISK_TICK_S < life - 1e-9:
+        u = k * DISK_TICK_S / life
+        x, r = x0 + dist * (2 * u - u * u), r0 * math.sqrt(1 + DISK_AREA_GROWTH * u)
+        n += abs(x - centre) <= r + boss_r + 1e-9
+        k += 1
+    return n
+
+
+def boss_hit_radius(build) -> float:
+    """The scored boss's hit radius in metres (bosses.hit_radius of the request's boss, else DEFAULT), as
+    Assumptions.spread_boss_radius reads it."""
+    from builder.search import bosses
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+    return bosses.hit_radius({"_boss": boss})[0]
+
+
+def path_disk_hits(got: tuple, main: str | None, lines: list[str], boss_r: float) -> tuple:
+    """(MECHR7, the manager 16 Dec 16:11 row 2: Eroding Sands with Sand Scour / Gladiator's Prowess as the main read
+    one hit a disk, an UNDERCOUNT) frenzy_disks' (disks a second, a disk's max hits, how) as disk HITS on the boss a
+    second: each disk at its path's hits (disk_path_model)."""
+    rate, most, how = got[:3]
+    n = next(iter(disk_path_model(main, lines, boss_r)[0].values()), 1)
+    if float(rate or 0.0) <= 0 or n == 1:
+        return got
+    return (rate * n, most, f"{how} x {n} hit(s) a disk on the boss from its path (LOW-MEDIUM, RESEARCH118)",
+            *got[3:])
+
+
+def disk_path_model(main: str | None, lines: list[str], boss_r: float) -> tuple[dict[str, int], str]:
+    """({set: hits a disk on the boss}, how) for the main skill's moving disks; {} for a main with none."""
+    path = DISK_PATH.get(main or "") or {}
+    if not path:
+        return {}, ""
+    pct, how = disk_travel_pct(lines)
+    hits = {a: disk_path_hits(life, r0, x0, pct, boss_r) for a, (life, r0, x0) in path.items()}
+    return hits, (f"{', '.join(f'{a} {n} hit(s)' for a, n in hits.items())} a disk from its path (LOW-MEDIUM: "
+                  f"measured from 2 clips, RESEARCH118: {DISK_TRAVEL_BASE_M:g} m base x (1 {pct:+g}% Sand Disk Travel "
+                  f"Distance: {how}), decelerating over its life, against the boss's {boss_r:g} m hit radius in melee)")
 
 
 def stance_shares(r: float, u: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
@@ -885,9 +1177,12 @@ def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, 
 
 
 def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
-                         how: str = "", by_time: bool = False) -> tuple[list[dict], list[dict]]:
+                         how: str = "", by_time: bool = False, path: tuple[dict[str, int], str] | None = None
+                         ) -> tuple[list[dict], list[dict]]:
     """(MECHR1) The main skill's average over its uses (or, `by_time`, its channel time) by stance (see above): DPS
-    MORE for the hits, an added input for a rise in its ailments, against the scored set."""
+    MORE for the hits, an added input for a rise in its ailments, against the scored set. `path` (MECHR7,
+    disk_path_model): each moving disk's hits on the boss for the headline; None: one hit a disk."""
+    path_hits, path_how = path or ({}, "")
     from builder.search.models import added_input
 
     variants = STANCE_VARIANTS.get(main or "") or FRENZY_VARIANTS.get(main or "")
@@ -907,6 +1202,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     plain = STANCE_BASE.get(main or "") if STANCE_BASE.get(main or "") in rows else base
     hit = ail = seconds = 0.0
     hit_max = ail_max = 0.0  # (A67-371: each disk's every hit landing, the row)
+    hit_one = ail_one = 0.0  # (MECHR7: one hit a disk, the cautious row, when the path gives the headline)
     parts = []
     for kind, w in shares.items():
         if w <= 0:
@@ -919,10 +1215,14 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
         weight = w / t if by_time else w  # (time shares: w of the time = w / t uses a second of each)
-        hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
-        extra_n = {a: DISK_HITS_MAX.get(a, 1) - 1 for a in adds if a in every}  # (A67-371)
+        extra_n = {a: DISK_MAX_HITS.get(main or "", {}).get(a, 1) - 1 for a in adds}  # (A67-371; MECHR7: every disk)
         hit_max += weight * (h + sum(n * k[a] * rows[a][0] for a, n in extra_n.items()))
         ail_max += weight * (a_ + sum(n * k[a] * rows[a][1] for a, n in extra_n.items()))
+        hit_one, ail_one = hit_one + weight * h, ail_one + weight * a_
+        more_n = {a: min(max(path_hits[a], 1), extra_n.get(a, 0) + 1) - 1 for a in adds if a in path_hits}
+        h += sum(n * k[a] * rows[a][0] for a, n in more_n.items())
+        a_ += sum(n * k[a] * rows[a][1] for a, n in more_n.items())
+        hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
         parts.append(f"{w:.0%} {kind} ({use}" + "".join(f" + {x}" for x in adds)
                      + "".join(f" + ({d} - {plain})" for d in delta) + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
     if seconds <= 0:
@@ -958,9 +1258,15 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                   + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
                   f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
                   "from the skill's text (STANCE_VARIANTS)"
-                  + (f". A sand disk read as ONE hit on the boss (it hits every 0.15 s for 1.2 s: up to 8 while it stays "
-                     f"on a target; how long a flying disk stays on the boss is UNVERIFIED); row, every disk's 8 hits "
-                     f"landing: x{(hit_max + ail_max) / seconds / s_total:.3f} total"
+                  + (f". Sand disks: {path_how}; rows: ONE hit a disk x{(hit_one + ail_one) / seconds / s_total:.3f} "
+                     f"total, every disk's hits landing (up to "
+                     f"{max(DISK_MAX_HITS.get(main or '', {}).values(), default=1)}) "
+                     f"x{(hit_max + ail_max) / seconds / s_total:.3f}"
+                     if path_hits and seconds > 0 and s_total > 0 else
+                     f". A sand disk read as ONE hit on the boss (it hits every 0.15 s for its duration: up to "
+                     f"{max(DISK_MAX_HITS.get(main or '', {}).values(), default=1)} while it stays on a target; how long "
+                     f"a flying disk stays on the boss is UNVERIFIED, no travel speed in the data); row, every disk's "
+                     f"hits landing: x{(hit_max + ail_max) / seconds / s_total:.3f} total"
                      if hit_max > hit + 1e-9 and seconds > 0 and s_total > 0 else "")),
         "play": ((f"Restart the {main} channel every {CHANNEL_WINDOW.get(main or '', 0):g} s to spend each stance "
                   "entry / coat on a fresh window; " if by_time else "")
@@ -1327,13 +1633,21 @@ WINDOW_DISK_S = {"Cyclone": (0.333, 1.2), "Arctic Cyclone": (0.333, 1.2)}  # (a 
 DISK_HIT_S = 0.15
 
 
+def disk_max_hits(seconds: float) -> float:
+    """(MECHR7) The most hits one disk of `seconds` duration can land: at 0, 150, 300 ... ms before it ends (a 0 ms hit
+    counted, UNVERIFIED): ceil(seconds / 0.15) (Perforate's 0.4 s mini disk: 3; a 1.4 s disk: 10; 1.2 s: 8)."""
+    import math
+
+    return float(math.ceil(max(float(seconds or 0.0), 0.0) / DISK_HIT_S - 1e-9))
+
+
 def frenzy_disks(name: str, uses: float, frenzy: float, how: str = "") -> tuple[float, float, str]:
     """(disks a second, a disk's max hits, how) of Sand Scour / Gladiator's Prowess: 3 a use with a Frenzy Charge."""
     per, secs = FRENZY_DISKS.get(name, (0.0, 0.0))
     used = min(max(float(uses or 0.0), 0.0), max(float(frenzy or 0.0), 0.0))
     if per <= 0:
         return 0.0, 0.0, ""
-    return per * used, secs / DISK_HIT_S, (f"{name}: {per:g} disks a use that Consumes a Frenzy Charge x "
+    return per * used, disk_max_hits(secs), (f"{name}: {per:g} disks a use that Consumes a Frenzy Charge x "
                                            f"{used:.3f}/s (its {float(uses or 0):.2f} uses/s, Frenzy reaching it "
                                            f"{float(frenzy or 0):.3f}/s{': ' + how if how else ''})")
 
@@ -1344,19 +1658,19 @@ def variant_disks(main_name: str | None, uses: float, shares: dict[str, float], 
     sand = max(float((shares or {}).get("sand", 0.0)), 0.0) + max(float((shares or {}).get("both", 0.0)), 0.0)
     if main_name in WINDOW_DISK_S and by_time:
         every, secs = WINDOW_DISK_S[main_name]
-        return sand / every, secs / DISK_HIT_S, (f"{main_name}: a disk every {every:g} s for {sand:.0%} of the "
+        return sand / every, disk_max_hits(secs), (f"{main_name}: a disk every {every:g} s for {sand:.0%} of the "
                                                  f"channel (Sand-Enhanced)")
     if main_name in VARIANT_DISKS:
         per, secs = VARIANT_DISKS[main_name]
         rate = per * sand * max(float(uses or 0.0), 0.0)
-        return rate, secs / DISK_HIT_S, (f"{main_name}: {per:g} disk a use from Sand Stance x {sand:.0%} of its "
+        return rate, disk_max_hits(secs), (f"{main_name}: {per:g} disk a use from Sand Stance x {sand:.0%} of its "
                                          f"{float(uses or 0):.2f} uses/s")
     return 0.0, 0.0, ""
 
 
 def eroding_break(text: str, stats: dict) -> tuple[float, float, float, str] | None:
-    """conditions._armour_break_source's reading of ERODING_LINE: Armour a disk hit x stats['_sand_disks'] (disks a
-    second, max hits, how) at one hit a disk; None for any other line."""
+    """conditions._armour_break_source's reading of ERODING_LINE: Armour a disk hit x stats['_sand_disks'] (disk hits a
+    second on the boss, a disk's max hits, how); None for any other line."""
     m = ERODING_RE.search(text or "")
     if not m:
         return None
@@ -1365,8 +1679,12 @@ def eroding_break(text: str, stats: dict) -> tuple[float, float, float, str] | N
     if float(disks or 0.0) <= 0:
         return 0.0, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit: the supported skill makes no Sand Disks here "
                                f"({how or 'no Frenzy Charge reaching Sand Scour / Prowess, no use from Sand Stance'}): 0")
-    return per * disks, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit x {disks:.2f} disks/s ({how}), one hit a disk "
-                                   f"on the boss (LOW: up to {most:.0f} if it stays on the boss, UNVERIFIED)")
+    # (MECHR7) the first number is Sand Disk HITS a second on the boss: a stance main's moving disk at its path's hits
+    # (disk_path_model, the manager's ruling 16 Dec 15:35; the how says so), Sand Scour / Prowess's at one a disk (the
+    # cautious reading, frenzy_disks: an UNDERCOUNT, named), a sitting disk's own hits (Sandblast, Blade Plunge)
+    return per * disks, 0.0, 0.0, (f"{per:,.0f} Armour a Sand Disk hit x {disks:.2f} disk hits/s on the boss ({how})"
+                                   + ("" if "from its path" in how else
+                                      f"; a moving disk read as one hit (LOW: up to {most:.0f} if it stays on the boss)"))
 
 
 # --- The dual-sword Parry's retaliation sweep (MECHR4, the manager 16 Dec 10:51; an UNDERCOUNT before) ----------------
@@ -1387,13 +1705,33 @@ SWORD_SLASH_MULT = (1.0, 1.1, 1.21, 1.32, 1.42, 1.53, 1.64, 1.74, 1.82, 1.91, 2.
 SWORD_SLASH = "Sword Slash"
 
 
-def sword_parry_hit(slash_hit: float, level: float) -> tuple[float, str]:
-    """(the dual-sword Parry sweep's hit, how) from PoB's Sword Slash average hit at its level (see above)."""
-    lv = int(min(max(round(float(level or 1)), 1), len(SWORD_PARRY_MULT))) - 1
-    ratio = SWORD_PARRY_MULT[lv] / SWORD_SLASH_MULT[lv]
+# (MECHR7, the manager 16 Dec 13:12 row 3; RESEARCH117 A8) the sweep is its OWN skill, ParrySwordPlayer (CharacterMeleeSkills'
+# dual-sword pair; HIGH), and its level is no item's field: PoB levels such weapon skills ("Default Attack" source,
+# CalcSetup getGrantedSkillLevel 678-701) at the highest level whose levelRequirement <= the character level, up to its
+# natural max 20 (MEDIUM: the engine's rule, no game text; ParrySwordPlayer's GrantedEffectsPerLevel gives no player
+# level requirement, read as the standard gem table, which Sword Slash's MeleeSwordSwordPlayer levels also hold: the
+# overlay's other.lua 0, 3, 6 ... 90). So: granted_level.granted_skill_level(character level), the ONE shared rule.
+# Sword Slash's own level (its gem's, as PoB scored its hit) still divides its own multiplier out. Character level
+# unread: the project's level-20 rule (granted_level), said.
+def sword_parry_level(char_level) -> int:
+    """The dual-sword Parry's (ParrySwordPlayer's) level at `char_level` (see above)."""
+    from builder.search.granted_level import granted_skill_level
+
+    return granted_skill_level(int(char_level or 0))
+
+
+def sword_parry_hit(slash_hit: float, level: float, parry_level: float | None = None) -> tuple[float, str]:
+    """(the dual-sword Parry sweep's hit, how) from PoB's Sword Slash average hit at its level `level`, with the sweep's
+    own multiplier at `parry_level` (MECHR7: sword_parry_level, the character's; None: Sword Slash's level, the old
+    reading)."""
+    lv = int(min(max(round(float(level or 1)), 1), len(SWORD_SLASH_MULT))) - 1
+    pl = lv if parry_level is None else int(min(max(round(float(parry_level or 1)), 1), len(SWORD_PARRY_MULT))) - 1
+    ratio = SWORD_PARRY_MULT[pl] / SWORD_SLASH_MULT[lv]
     hit = max(float(slash_hit or 0.0), 0.0) * ratio
-    return hit, (f"the dual-sword Parry's sweep: Sword Slash's {float(slash_hit or 0):,.0f} average hit x "
-                 f"{SWORD_PARRY_MULT[lv]:.0%} / {SWORD_SLASH_MULT[lv]:.0%} (their level {lv + 1} multipliers, LOW)")
+    return hit, (f"the dual-sword Parry's sweep (ParrySwordPlayer, its own skill): Sword Slash's "
+                 f"{float(slash_hit or 0):,.0f} average hit x {SWORD_PARRY_MULT[pl]:.0%} (the sweep at level {pl + 1}"
+                 + (", the character level's: PoB's rule, MEDIUM" if parry_level is not None else "")
+                 + f") / {SWORD_SLASH_MULT[lv]:.0%} (Sword Slash at level {lv + 1}); LOW")
 
 
 def is_strike(ctx, name: str | None, types) -> bool:
@@ -1445,6 +1783,17 @@ def sword_slash_row_hit(row: dict, gems: list[dict]) -> tuple[float, float, str]
 #   a hit every 0.15 s): a disk at each of its own Buried Blades (buried.PLUNGE_BLADES, 3 a plunge) on a use from Sand
 #   Stance, ONE hit a disk on the boss (LOW, as the others; while held a disk at the boss hits every 0.15 s: named), the
 #   other makers' Blades not counted (an UNDERCOUNT, named).
+#   (MECHR7, the manager 16 Dec 13:12 row 1; an UNDERCOUNT before, and an OVERCOUNT of 3 disks a plunge all on the boss)
+#   Its disks DON'T MOVE and hit while the Skill is HELD: the set's base_skill_effect_duration is 150 ms, the same as its
+#   sand_disk_hit_frequency_ms 150 (poe2db Blade_Plunge's Sand Disks tab, 16 Dec: "Disks Hit every 0.15 seconds", "Disk
+#   duration is 0.15 seconds", "sand disks do not move"), while its text says the disks damage "for as long as you hold
+#   the Skill" (the Blood Ground set's own 4000 ms equals base_maximum_channel_time_ms). So a disk is kept (or re-made)
+#   every 0.15 s while the channel goes on (READING, MEDIUM: "re-made" vs "refreshed" give the same hits; no data says
+#   which). Hits = the time each Blade's disk is held / 0.15 s, in the channel plunge.best_channel picks (n plunges, each
+#   an attack time; Blades up to the Limit): a Blade from plunge k is held (n - k) attack times, so max(1, floor((n - k)
+#   x attack time / 0.15)) hits (no 0 ms hit: cautious; the row adds it). On the boss: the aimed fissure's Blade only
+#   (plunge.AIMED_SHARE, 1 of 3, as the explosions' headline; was all 3); the row: all 3. The other makers' Blades near
+#   the boss: made through the channel, held half of it on average: max(1, floor(n x attack time / 2 / 0.15)) hits.
 SANDBLAST = "Sandblast"
 SANDBLAST_SECONDS = 10.0
 BLADE_PLUNGE = "Blade Plunge"
@@ -1459,17 +1808,38 @@ def sandblast_disks(uses: float) -> tuple[float, float, str]:
                                   f"0.15 s on the boss you stand at (LOW)")
 
 
-def plunge_disks(uses: float, sand: float, others: float = 0.0) -> tuple[float, float, str]:
-    """(disks a second, max hits, how) of Blade Plunge's Sand Stance uses (`sand` their share of its uses); `others`
-    (MECHR4, the manager 11:09) the other makers' Buried Blades a second near the boss (buried.blade_supply: Earthrend,
-    Rain of Steel; each lives until the next release, R101-52), each with a disk on a Sand Stance plunge."""
+def plunge_disks(uses: float, sand: float, others: float = 0.0, limit: int = 10) -> tuple[float, float, str]:
+    """(Sand Disk hits a second on the boss, a disk's max hits, how) of Blade Plunge's Sand Stance uses (`sand` their
+    share of its uses; `uses` its plunge attacks a second); `others` (MECHR4, the manager 11:09) the other makers' Buried
+    Blades a second near the boss (buried.blade_supply: Earthrend, Rain of Steel; each lives until the next release,
+    R101-52), each with a disk on a Sand Stance plunge; `limit` the Buried Blade Limit. (MECHR7) Each disk hits every
+    0.15 s while the channel is held (see above)."""
+    import math
+
+    from builder.preview import plunge as plunge_preview
+
     s = min(max(float(sand or 0.0), 0.0), 1.0)
-    own = PLUNGE_DISKS * max(float(uses or 0.0), 0.0)
+    u = max(float(uses or 0.0), 0.0)
     more = max(float(others or 0.0), 0.0)
-    rate = s * (own + more)
-    return rate, 1.0, (f"Blade Plunge: a disk at each Buried Blade on a use from Sand Stance ({s:.0%} of its "
-                       f"{float(uses or 0):.2f} uses/s): its own {PLUNGE_DISKS:g} a use + the other makers' "
-                       f"{more:.2f} Blades/s near the boss (one hit a disk, LOW)")
+    n, _ = plunge_preview.best_channel(u, int(limit))
+    if s <= 0 or u <= 0 or n <= 0:
+        return 0.0, 1.0, (f"Blade Plunge: no use from Sand Stance ({s:.0%} of its {u:.2f} uses/s): no disks")
+    t = 1.0 / u
+    fis = plunge_preview.FISSURES
+    made = [min(fis, max(0, int(limit) - fis * (k - 1))) for k in range(1, n + 1)]
+    held = [max(1, math.floor((n - k) * t / DISK_HIT_S + 1e-9)) for k in range(1, n + 1)]
+    own_every = sum(m * h for m, h in zip(made, held)) / n * u  # (every Blade's disk on the boss: the row)
+    own = own_every * plunge_preview.AIMED_SHARE
+    other_hits = max(1, math.floor(n * t / 2 / DISK_HIT_S + 1e-9))
+    rate = s * (own + more * other_hits)
+    most = math.floor((n - 1) * t / DISK_HIT_S + 1e-9) + 1
+    row = s * (own_every + more * other_hits)
+    return rate, float(most), (
+        f"Blade Plunge: a disk at each Buried Blade on a use from Sand Stance ({s:.0%} of its {u:.2f} plunges/s), "
+        f"hitting every 0.15 s while held (disks don't move): a channel of {n} plunge(s) ({t:.2f} s each), "
+        f"{'/'.join(str(h) for h in held)} hits for plunge 1..{n}'s Blades, the aimed Blade's disk on the boss (1 of "
+        f"{fis}; row, all {fis}: {row:.2f} hits/s) + the other makers' {more:.2f} Blades/s near the boss, "
+        f"{other_hits} hits each (held half the channel on average); MEDIUM-LOW")
 
 
 # --- A Sand Stance skill with Eroding Sands BESIDE the main (MECHR5, the manager 16 Dec 11:17 row 2; an UNDERCOUNT
@@ -1503,7 +1873,7 @@ def side_stance_disks(name: str, uses: float, left: float, how: str = "") -> tup
         return 0.0, 0.0, ""
     used = min(max(float(uses or 0.0), 0.0), max(float(left or 0.0), 0.0))
     secs = VARIANT_DISKS.get(name, (0.0, DISK_HIT_S))[1]
-    return per * used, (secs / DISK_HIT_S if name in VARIANT_DISKS else 1.0), (
+    return per * used, (disk_max_hits(secs) if name in VARIANT_DISKS else 1.0), (
         f"{name} beside the main: {per:g} disk{'s' if per != 1 else ''} a use from Sand Stance x {used:.3f}/s (its "
         f"{float(uses or 0):.2f} uses/s, the entries left: {how or f'{float(left or 0):.3f}/s'}; play: use it next "
         f"after a Sand Stance entry)")
@@ -1566,3 +1936,51 @@ def coat_kill_gains(supported: dict[str, tuple[str, float]], others: set[str], t
         else:
             sand += gain
     return blood, sand, parts
+
+
+# --- "Buried Blades are Ancestrally Boosted" (MECHR7, the manager 16 Dec 13:12 row 2; an UNDERCOUNT before: no reader) --
+# The Ancestral Sword / Chieftain Sword implicit (1.0 ModItemExclusive SwordImplicitAncestralBoostedBuriedBlades1, stat
+# buried_blade_is_ancestrally_boosted; overlay Bases/sword.lua 386 / 514). PoB parses nothing for it (checked: vendor
+# ModCache / ModParser hold no "buried blade"; MECHR6: no reader on mech-r1 or 8 open tips, re-checked 16 Dec on 13 heads).
+# The effect: 1.0 KeywordPopups 172 AncestralBoost (game 27404403): "Ancestrally Boosted Strikes summon two ancestral
+# spirits that Echo the Strike. Other Ancestrally Boosted Skills have 30% more damage and 25% increased area of effect"
+# (the 0.x sentence "Triggered Skills cannot be Ancestrally Boosted" is gone in 1.0). The Buried Blades carry
+# SkillType.SpecialAncestralBoost and no Strike type (TriggeredBladePillarPlayer: Earthrend's and Blade Plunge's;
+# ...HighLimit: Rain of Steel's; WeaponmasterTriggeredBladePillarPlayer: Blades of the Blackguard), so the "other skills"
+# effect: 30% more damage on the Blades' OWN hits (the eruption). "Special" may mean a different effect that no table
+# states (MECHR6's RESEARCH; poe2db Buried_Blade, 16 Dec: no Boost text on the skill): LOW, the manager's approved
+# placeholder, RE-CHECK at 1.0 (an in-game look on THE USER's list). Read where a Blade's eruption is scored:
+# Earthrend's (preview/skills.py) and Blades of the Blackguard (preview/master_at_arms.py). NOT boosted: Blade Plunge's
+# explosions: they are Blade Plunge's OWN "Explosion" stat set (BladePlungePlayer statset 2: the primed / charged /
+# Blood Stance stats sit there; poe2db Blade_Plunge's Explosion tab), not the Blade's skill. Not read (UNDERCOUNTS, named):
+# the 25% increased area (moves only area-shaped damage), the Empowered lines on Boosted skills (KW 1094), "Ancestrally
+# Boosted Attacks deal N% increased Damage" on the Blades, and the eruptions of Blade Plunge's / Rain of Steel's Blades
+# (no reader scores them at all).
+# (MECHR13, RESEARCH120 B18, MEDIUM-HIGH, settles the LOW placeholder above) KW 172's "Other Ancestrally Boosted Skills
+# have 30% more damage and 25% increased area of effect" is the Blades' effect: 30% more on their own hits AND 25%
+# increased AREA (area x1.25, so radius x sqrt(1.25) = x1.118, not radius x1.25). Blades of the Blackguard
+# (WeaponmasterTriggeredBladePillarPlayer: skill types BuriedBlade + SpecialAncestralBoost) is boosted too (MEDIUM). Blade
+# Plunge's end explosions stay unboosted (its own stat set, MEDIUM). The area moves the Blackguard's Blades reaching the
+# boss (master_at_arms.blackguard_dps); Earthrend's one eruption is taken to land on the boss either way.
+BURIED_BOOST_LINE = re.compile(r"^Buried Blades are Ancestrally Boosted$", re.I)
+BURIED_BOOST_MORE = 30.0  # (KW 172's "30% more damage" for a Boosted non-Strike; RESEARCH120 B18, MEDIUM-HIGH)
+BURIED_BOOST_AREA = 25.0  # (KW 172's "25% increased area of effect": the area, not the radius)
+
+
+def buried_boosted(lines) -> bool:
+    """Whether the build's lines make its Buried Blades Ancestrally Boosted (rules10 on)."""
+    return rules10.on() and any(BURIED_BOOST_LINE.match(str(t or "").strip()) for t in lines or ())
+
+
+def buried_boost(lines) -> tuple[float, str]:
+    """(the factor on a Buried Blade's own hit, how): 1.3 with the line (rules10 on), else 1."""
+    if not buried_boosted(lines):
+        return 1.0, ""
+    return 1 + BURIED_BOOST_MORE / 100, ("Buried Blades are Ancestrally Boosted (Ancestral / Chieftain Sword): 30% more "
+                                         "damage on the Blades' own hits and 25% increased area (1.0 KW 172's rule for "
+                                         "a Boosted non-Strike; RESEARCH120 B18, MEDIUM-HIGH)")
+
+
+def buried_boost_radius(lines) -> float:
+    """The factor on a Buried Blade's eruption RADIUS: sqrt(1.25) with the line (25% increased area), else 1."""
+    return math.sqrt(1 + BURIED_BOOST_AREA / 100) if buried_boosted(lines) else 1.0

@@ -5031,6 +5031,8 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
     marks = [s for s in skills if s.name in MARKS and s is not main]
     marked_groups = {s.group for s in marks}  # (a Mark gem in Pounce replaces Predator's Mark)
     marks += [s for s in skills if s.name == PREDATORS_MARK and s.group not in marked_groups]
+    if any(m.name == "Bloodhound's Mark" for m in marks[:1]):  # (MECHR9: Blood Loss from hits, HIT_BLOOD_KEY's note)
+        stats = {**stats, HIT_BLOOD_KEY: hit_blood_loss_share([str(x.get("text") or "") for x in lines or []], skills)}
     for mark in marks[:1]:  # one Mark on an enemy at a time (number_of_marks_allowed_per_type 1, EnemyMarkLimit 1)
         play = ""
         # (MECH63, AUDIT27 A27-1: an UNDERCOUNT before) Eternal Mark in the Mark's group: "Marks are not Consumed the
@@ -5183,8 +5185,15 @@ def mark_model(skills: list[Skill], stats: dict, main: Skill | None,
                            PLAYER_TIME_KEY: "Marks"})
             basis += f"; using {use.pressed.name} ({took:.2f} s every {period:.1f} s) takes {lost:.0%} of {main.name}'s time"
         value = round(game, 1) if mark.name == PREDATORS_MARK else round(share, 2)
+        # (MECHR9, the manager 19:30; POE2T30175, an UNDERCOUNT: the Mana cost cap charged a side Mark at its COOLDOWN
+        # (side_mana_spend's skill_use_rate: Bloodhound's Mark 0.797/s x 79 Mana = 63/s against 18.6 of income, the main
+        # paid x0.000 and left Full DPS) while this model casts it once a period (every 8 s there). The uses this model
+        # makes, for build.item_presses (Assumptions: model_press_rates), so the cost is charged at them: one use rate)
+        cast = ({use.pressed.name: (1 / period if period and period != math.inf else 0.0)}
+                if use.pressed is not None and use.pressed is not main else {})
         notes.append({"label": label, "value": value, "basis": basis, "confidence": "theory",
-                      **({"play": play} if play else {}), **({"full_dps": scales} if scales else {})})
+                      **({"play": play} if play else {}), **({"full_dps": scales} if scales else {}),
+                      **({MARK_PRESSES_KEY: cast} if cast else {})})
         marked = min(1.0, held / period) if period else 1.0
         found = []
         for pattern, text in MARKED_LINES:
@@ -5237,20 +5246,47 @@ BLOOD_EXPLOSION_POB_RATE = 1.0  # PoB's Full DPS rate for it (castTime 1, NoAtta
 BLOOD_EXPLOSION_FULL_BAR = 2.0  # up to 100% more damage when Blood Loss built the whole Heavy Stun bar (R36-19)
 
 
+# (MECHR9, the manager 16 Dec 19:22; an UNDERCOUNT) Blood Loss from HITS adds to the Mark's buildup too: the build's
+# "N% of Physical damage dealt by your Hits causes Blood Loss" lines (HIT_BLOOD_LOSS) and Blood of the Arena's same stat
+# (mechr1.arena_blood_loss's note: a skill stat, 20 at quality 0), x the main skill's Physical hit damage a second (PoB's
+# PhysicalHitAverage, else the main hand's, x hits a second), at its share of the fight as its Bleed is. KeywordPopups
+# BloodLoss (1.0) names Physical damage over time as its source; the hit lines add to the same tally (their own text),
+# so the Mark's "Heavy Stun buildup from Blood Loss" takes both. mark_model sets the share from the build's lines and
+# skills; mark_activations' other callers (Charged Mark, Curtain Call, Glory) pass no lines: Blood of the Arena only.
+HIT_BLOOD_KEY = "_hit_blood_loss_share"
+ARENA_SKILL = "Blood of the Arena"  # (mechr1.ARENA; its constant: mechr1.ARENA_PCT)
+MARK_PRESSES_KEY = "mark_presses"  # (MECHR9: a mark_model note's {pressed skill: uses a second} it casts the Mark at)
+
+
+def hit_blood_loss_share(texts: Iterable[str], skills: Iterable[Skill]) -> float:
+    """(MECHR9) The share of the main skill's Physical hit damage that causes Blood Loss: the HIT_BLOOD_LOSS lines summed,
+    + Blood of the Arena's 20% where the build runs it (1.0 rules)."""
+    share = sum(float(m.group(1)) / 100 for t in texts or () if (m := HIT_BLOOD_LOSS.match(str(t).strip())))
+    if rules10.on() and any(getattr(s, "name", None) == ARENA_SKILL for s in skills or ()):
+        from builder.search import mechr1  # (mechr1 imports models at load: here, not at the top)
+
+        share += mechr1.ARENA_PCT / 100
+    return share
+
+
 def bloodhound_fill(stats: dict) -> tuple[float, str]:
     """(bars a second at PoB's threshold, how) the Mark's Blood Loss adds to the boss's Heavy Stun (the note above)."""
     share = stats.get("_main_share")
     share = 1.0 if share is None else max(0.0, min(1.0, number(share)))
     bleed = number(stats.get("BleedDPS")) * share
+    hit_share = max(number(stats.get(HIT_BLOOD_KEY)), 0.0)  # (MECHR9: Blood Loss from hits)
+    if hit_share > 0:
+        physical = number(stats.get("PhysicalHitAverage")) or number(stats.get("MainHand.PhysicalHitAverage"))
+        bleed += hit_share * physical * hits_per_second(stats) * share
     if bleed <= 0:
-        return 0.0, "no Bleeding from the main skill, so no Blood Loss buildup"
+        return 0.0, "no Bleeding or hit Blood Loss from the main skill, so no Blood Loss buildup"
     per_damage = number(stats.get("HeavyStunPerDamage")) / 100
     if per_damage > 0:
         # (MECH122, an UNDERCOUNT before where the main skill's own hits build no stun: Boneshatter's Initial Strike /
         # Wing Blast at -100%, MECH120's evidence 0 for their Shockwave) the boss's bar a point of damage from PoB's own
         # threshold and boss-side terms (the bridge's HeavyStunPerDamage), not read back from the main skill's hits
         fill = bleed * BLOODHOUND_BUILDUP / 100 * per_damage
-        return fill, (f"Blood Loss: {bleed:,.0f} Bleed DPS x {BLOODHOUND_BUILDUP:g}% as Heavy Stun buildup = "
+        return fill, (f"Blood Loss: {bleed:,.0f}/s (Bleeding{' + hits' if hit_share > 0 else ''}) x {BLOODHOUND_BUILDUP:g}% as Heavy Stun buildup = "
                       f"{fill:.2%} of the bar a second at PoB's threshold (no Hit modifier: Blood Loss isn't a Hit, "
                       "R36-18)")
     per_hit = number(stats.get("HeavyStunBuildupAvg")) / 100
@@ -5263,7 +5299,7 @@ def bloodhound_fill(stats: dict) -> tuple[float, str]:
     hit_mult = number(stats.get("HeavyStunHitMult"))
     hit_mult = hit_mult if hit_mult > 0 else 1.0
     fill = bleed * BLOODHOUND_BUILDUP / 100 * per_hit / weight / hit_mult
-    return fill, (f"Blood Loss: {bleed:,.0f} Bleed DPS x {BLOODHOUND_BUILDUP:g}% as Heavy Stun buildup = "
+    return fill, (f"Blood Loss: {bleed:,.0f}/s (Bleeding{' + hits' if hit_share > 0 else ''}) x {BLOODHOUND_BUILDUP:g}% as Heavy Stun buildup = "
                   f"{fill:.2%} of the bar a second at PoB's threshold"
                   + (f" (the hits' x{hit_mult:.2f} Stun Buildup and Melee multiplier not applied: Blood Loss isn't a "
                      "Hit, R36-18)" if hit_mult != 1.0 else ""))
@@ -5316,6 +5352,8 @@ def mark_activations(mark: Skill, skills: list[Skill], stats: dict, disabled: li
         if use.on_demand:
             period = max(period, dur)  # (reapplied as it runs out, as mark_model)
     elif mark.name == "Bloodhound's Mark":
+        if HIT_BLOOD_KEY not in stats:  # (MECHR9: a caller with no lines: Blood of the Arena from the skills alone)
+            stats = {**stats, HIT_BLOOD_KEY: hit_blood_loss_share((), skills)}
         fill, fill_how = bloodhound_fill(stats)  # (MECH94: the Mark's own Heavy Stun buildup from Blood Loss)
         rate = heavy_stun_rate({**stats, "_blood_loss_fill": fill} if fill > 0 else stats)[0]
         event = (f"the boss's next Heavy Stun ({fill_how}; a kill: none on a lone boss)" if fill > 0
@@ -33608,6 +33646,64 @@ def parry_sourced(skills: list[Skill], stats: dict | None = None) -> bool:
             and any(s.name == "Engage" for s in skills))
 
 
+# The Parried 50% more when no PoB skill carries the debuff (MECHR6, MECHR5's open question; an UNDERCOUNT before). PoB
+# gives the boss "50% more Attack Damage taken" only as a GlobalEffect Debuff of a skill carrying
+# base_parry_buff_damage_taken_+%_final_to_apply or base_skill_applies_parry (SkillStatMap 2867-2871 / 3233-3236, effectCond
+# ParryActive); the parryActive box (conditions._parried) only sets Condition:ParryActive (ConfigOptions 510-511). In the
+# 1.0 overlay those stats sit on POB_PARRIED_SKILL_IDS (checked: grep of both stat ids over game-27404403 Data/Skills, 6
+# hits in 5 skills, 16 Dec; the 0.5 vendor PoB's SkillStatMap has the same mapping). 1.0's dual-sword Parry has no PoB
+# skill (mechr1.SWORD_PARRY_KEY) and PoB's Engage doesn't carry the stats (Greentusk's Parried, mechr1.GREENTUSK_ENGAGE_KEY),
+# so with neither of those skills in the build the box moved nothing: real PoB POE2T30126 / 30127, FullDPS 60.7756 with
+# 0% and with 38% of Sword Slash's hits on a Parried boss. Here: the main skill's 50% more Attack Damage at the plan's
+# share (PARRIED_MORE x box), as raised_model's Raise Shield Parried. Not read: "increased Parried Debuff Magnitude"
+# lines (PoB reads them through the skill: an UNDERCOUNT where the build has one), other skills' attacks on the Parried boss.
+POB_PARRIED_SKILL_IDS = frozenset({"ParryPlayer", "RefutationPlayer", "PerfectDrawPlayer", "RedirectionPlayer",
+                                   "ArcaneParryExplosionPlayer"})
+
+
+def pob_applies_parried(skills: list[Skill]) -> bool:
+    """Whether a skill of the build carries PoB's Parried debuff (POB_PARRIED_SKILL_IDS; by name for Parry / Refutation
+    where no skill id was read)."""
+    return any((s.skill_id in POB_PARRIED_SKILL_IDS) or (s.skill_id is None and s.name in PARRY_SKILLS) for s in skills)
+
+
+# (MECHR7, the manager 16 Dec 13:12 row 5; an UNDERCOUNT before) the build's "N% increased / reduced Parried Debuff
+# Magnitude" lines (1.0 stat parried_magnitude_+%, statOrder 9894: the Ulaman shield suffix, Domhan / UniqueParried
+# uniques, a unique sword's implicit, Soul Core runes, 13 tree nodes; PoB's ModParser "parried debuff magnitude" ->
+# ParryDebuffMagnitude, which it reads only through a Parry skill's parryDebuffBaseMagnitude, CalcOffence 6295 /
+# CalcPerform) scale the 50% here: 50% x (1 + their sum / 100), as PoB's calcLib.mod would. Not read (named): "increased
+# Effect of your Debuffs" (PoB's DebuffEffect, which its breakdown multiplies in: an UNDERCOUNT where present).
+PARRIED_MAGNITUDE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Parried Debuff Magnitude$", re.I)
+
+
+def parried_magnitude(texts) -> tuple[float, str]:
+    """(the Parried magnitude factor, how) from the build's increased / reduced Parried Debuff Magnitude lines."""
+    inc = 0.0
+    for t in texts or ():
+        if m := PARRIED_MAGNITUDE_LINE.match(str(t or "").strip()):
+            inc += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+    return max(0.0, 1 + inc / 100), (f"{inc:+g}% Parried Debuff Magnitude from the build's lines" if inc else "")
+
+
+def parried_without_pob_skill(plan: "ParryPlan", skills: list[Skill], main: Skill | None, texts=()
+                              ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main skill's Parried 50% more at the plan's share where no PoB skill applies the debuff (above),
+    scaled by the build's Parried Debuff Magnitude lines (`texts`; MECHR7)."""
+    if main is None or plan.box <= 0 or pob_applies_parried(skills):
+        return [], []
+    mag, mag_how = parried_magnitude(texts)
+    more = 100 * PARRIED_MORE * mag * plan.box
+    return [line("1% more Attack Damage", more, skill=main.name)], [{
+        "label": "Parried's 50% more Attack damage taken (no PoB skill applies it)*",
+        "value": f"{more:.1f}% more ({plan.box:.0%} of the main skill's hits)",
+        "basis": ("the boss is Parried by the dual-sword Parry or Greentusk's Engage, which PoB has no debuff for (its "
+                  "Parried box moves nothing without a Parry / Refutation skill): "
+                  + (f"{100 * PARRIED_MORE * mag:g}% more ({mag_how})" if mag_how else "50% more")
+                  + " on the plan's share of the main skill's hits; 'increased Effect of your Debuffs' not read (an "
+                  "undercount where present)"),
+        "confidence": "MEDIUM-LOW"}]
+
+
 def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: bool = False,
                 stun: tuple[float, str] = (0.0, ""), refute: tuple[float, str] = (0.0, ""),
                 payoff: float = 0.0, keep: float = 0.0) -> tuple[list[dict], list[dict]]:
@@ -33619,6 +33715,9 @@ def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: 
               "basis": plan.how, "confidence": "theory"}] if plan.how else []
     line_mods, line_notes = parry_line_mods(plan, stats, main)
     notes += line_notes
+    own_mods, own_notes = parried_without_pob_skill(plan, skills, main,  # (MECHR6: the dual-sword / Greentusk Parried)
+                                                    stats.get("_texts") or ())  # (MECHR7: its Magnitude lines)
+    line_mods, notes = line_mods + own_mods, notes + own_notes
     covp2_mods, covp2_notes = parrying_defence_model(plan, stats.get("_texts") or ())  # (COVP2: PARRY_NO_CRIT's note)
     line_mods, notes = line_mods + covp2_mods, notes + covp2_notes
     if plan.lost <= 0:
@@ -33797,7 +33896,8 @@ def parry_line_mods(plan: ParryPlan, stats: dict, main: Skill | None) -> tuple[l
 # The skill's level (MECH88, R32-4, MEDIUM): "+N to Level of all Skills / Attack Skills / Physical Skills" lines (its
 # SkillGems tags: buff, attack, persistent, area, physical) most likely reach a tree-granted skill, which PoB levels from
 # character level only (getGrantedSkillLevel: an UNDERCOUNT), so the headline adds them (to its 40-level table's top);
-# the character-level-only reading is a row. The level from character level: a tree
+# the character-level-only reading is a row. (MECHR9: that is the UNBUILT reading only; once the bridge builds the 1.0
+# skill, PoB itself adds the +level lines, POE2T30171, QP_10's note.) The level from character level: a tree
 # grant takes the highest level whose requirement your character level meets (PoB's getGrantedSkillLevel for tree skills,
 # the gem requirement table, natural maximum 20). PoB can't scale its damage by the build's modifiers (no skill): the
 # swarm's DPS is the UNSCALED base, an undercount. Sprinting stops the main skill, so the play uses it only when its DPS
@@ -33826,9 +33926,20 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 # (0.5: 171-256 at level 20), so the swarm now Hits with YOUR main-hand weapon's damage at BaseMultiplier -22% at level 20
 # (-75% at 1, +107% at 40; AttackCritChance 0: the weapon's own crit), every 0.3 s (base_cooldown_modifiable_repeat_
 # interval_ms 300; 0.5: 500), self damage 39-59 at level 20 (0.5: 34-51). Stacks (2% a stack, 50), the self-hit's 100%
-# more Stun buildup and the 4 s loss delay are unchanged. Under 1.0 the rows use these; the weapon's hit isn't read here
-# (PoB has no skill for it), so the swarm's DPS isn't priced: still 0 in the headline, as before (an UNDERCOUNT if it ever
-# beat the main skill, named in the row). The 0.5 tables above stay for POE2_RULES=0.5.
+# more Stun buildup and the 4 s loss delay are unchanged. Under 1.0 the rows use these. The 0.5 tables above stay for
+# POE2_RULES=0.5.
+# (MECHR9, 16 Dec; the manager's row on MECHR8's note) WEAPON OR NOT, both sources written down: the 1.0 DATA reads
+# weapon-based (checked: snapshot-27404403 GrantedEffectStatSets 9635 / PerLevel: no damage stat of its own, no
+# replace_main_hand_unarmed_attack_stats_with_nothing_type, BaseMultiplier -2200 at 20, AttackCritChance 0; poe2db
+# Queens_Procession, read 16 Dec: "Attack Damage: (25-78)% of base", no damage line), while its DESCRIPTION still reads
+# "Physical Attack damage, which is not based on your Weapon's damage" and its types keep NonWeaponAttack (both on poe2db
+# too). That text is the 0.5 text unchanged (the same string in every export since 26744644, where the skill carried its
+# own 171-256 "weapon"), so it is taken as STALE (MEDIUM; RESEARCH: does the in-game swarm's damage move with the weapon?).
+# PoB's row (the 1.0 overlay's skill, built since MECHR8's e5c3ef67a) uses the main-hand weapon, as this reading does; with
+# the skill built, queens_procession_priced prices the swarm from that row; unbuilt, the rows below count 0.
+# (MECHR9) +N to Level lines DO reach the built skill in PoB: POE2T30171, a Ritualist Twister skeleton with node 38813,
+# its gemLevel 20 -> 23 under "+3 to Level of all Skills" and under "+3 to Level of all Attack Skills", the row's TotalDPS
+# 10.73 -> 12.36 (x1.153 = 0.90 / 0.78, the BaseMultiplier at 23 / 20). So the priced row needs no +level of its own.
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
     1: (6, 9, -7500), 2: (7, 11, -7300), 3: (8, 12, -7000), 4: (9, 14, -6700), 5: (11, 16, -6400), 6: (12, 18, -6200),
@@ -33845,15 +33956,20 @@ def queens_procession_level(character_level: int) -> int:
     return max((i + 1 for i, req in enumerate(QP_LEVEL_REQUIREMENT) if req <= character_level), default=1)
 
 
-def queens_procession_model(character_level: int, stats: dict, main_dps: float, texts: list[str] = ()) -> list[dict]:
+def queens_procession_model(character_level: int, stats: dict, main_dps: float, texts: list[str] = (),
+                            pob_row: dict | None = None) -> list[dict]:
     """The rows for a build granted Queen's Procession (see above): its swarm's unscaled DPS while sprinting at the build's
     own stack reach, against the main skill's DPS; it counts 0 unless sprinting beats the main skill. `texts`: the build's
-    lines (its +levels and Cooldown Recovery Rate)."""
+    lines (its +levels and Cooldown Recovery Rate). `pob_row` (MECHR8): PoB's useRates row for the swarm, when the bridge
+    built it (the 1.0 overlay's skill, granted by the node): its scaled hit prices the 1.0 row (queens_procession_priced),
+    and PoB's own level stands (the +level rows are the unbuilt reading's)."""
     texts = [str(x).strip() for x in texts or ()]
     own = queens_procession_level(int(character_level or 1))
     bonus = sum(int(m.group(1)) for x in texts if (m := QP_LEVEL_LINE.match(x)))
     cdr = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for x in texts if (m := QP_CDR_LINE.match(x))) / 100
+    if pob_row is not None and rules10.on():
+        return queens_procession_priced(own, character_level, stats, main_dps, pob_row)
     rows = _queens_procession_rows(min(40, own + bonus), character_level, stats, main_dps, max(1 + cdr, 0.1),
                                    f"level {min(40, own + bonus)} (character level {character_level}: {own}"
                                    + (f", +{bonus} from your +level lines" if bonus else "") + ")")
@@ -33862,6 +33978,9 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
                                        f"level {own} (character level {character_level} only, as PoB levels it)")[0]
         rows.append({**base, "label": f"{QUEENS_PROCESSION}: at character level only (PoB's reading)*",
                      "confidence": "MEDIUM (R32-4: whether +level lines reach a tree-granted skill)"})
+    for row in rows:  # (MECHR8: the bout figures are queens_procession_priced's only)
+        for key in ("_ticks", "_mult", "_how"):
+            row.pop(key, None)
     return rows
 
 
@@ -33918,6 +34037,7 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
                       f"({ticks * tick / speed:.1f} s), stop before the stun, and wait {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks "
                       f"and the bar to clear; {sprint_dps:,.0f} DPS unscaled while sprinting") if ticks > 0 else
                      "Sprinting would Heavy Stun you at the first swarm hit: don't sprint into the boss"}]
+    rows[0].update(_ticks=ticks, _mult=mult, _how=how)  # (MECHR8: queens_procession_priced's bout; popped below)
     if ten:  # (GAP3) 1.0: the swarm Hits with the main-hand weapon (not read here): its DPS isn't priced; 0 as before
         row = rows[0]
         row["basis"] = (f"{level_how}: under the 1.0 files (27312575) the swarm Hits with your main-hand weapon's "
@@ -33932,6 +34052,57 @@ def _queens_procession_rows(level: int, character_level: int, stats: dict, main_
             row["play"] = (f"Without it: the main skill all fight. With it: sprint through the boss in bouts of {ticks} "
                            f"ticks ({ticks * tick / speed:.1f} s), stop before the stun, and wait "
                            f"{QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar to clear")
+    return rows
+
+
+QP_QUEST = "needs the quest"  # (memory quest-locked-ascendancy-nodes: Devotion to the King, quest flag 5708)
+
+
+def queens_procession_priced(level: int, character_level: int, stats: dict, main_dps: float,
+                             pob_row: dict) -> list[dict]:
+    """(MECHR8, the manager 16 Dec 18:40) The 1.0 swarm priced from PoB's own row, now that the bridge makes the node grant
+    QueensProcessionReservationPlayer (the overlay's skill; the line was {nil} before: an UNDERCOUNT for every Ritualist
+    with Devotion to the King). PoB's row is a nonstop use at the attack speed and outside Full DPS (checked: POE2T30168, a
+    Ritualist Twister skeleton, group "Tree:38813", fullDPS false, not in SkillDPS), so its per-use damage
+    (TotalDPS / speed: the build's modifiers, hit chance and crit applied) is taken at the swarm's own rate, one hit per
+    repeat interval (PoB's cooldown 0.33 s: 0.3 s on server ticks, Cooldown Recovery applied; the skill has no attack time,
+    NoAttackOrCastTime), x the average Swarm's Advance more over a bout (the stun-bounded bout of _queens_procession_rows).
+    Sprinting stops the main skill, so a bout adds (swarm - main) DPS over its own time only, and the cycle also waits
+    QP_LOSS_DELAY + QP_BAR_EMPTY for the stacks and the bar to clear (the main skill then): the added DPS is
+    bout / cycle x (swarm - main), 0 unless the swarm beats the main skill. Returns the rows; the first carries "added"."""
+    rows = _queens_procession_rows(level, character_level, stats, main_dps, 1.0, f"level {level} (PoB's, from the character "
+                                   f"level {character_level})")
+    row = rows[0]
+    speed = number(pob_row.get("speed"))
+    per_use = number(pob_row.get("TotalDPS")) / speed if speed > 0 else 0.0
+    cooldown = number(pob_row.get("cooldown"))
+    rate = 1 / cooldown if cooldown > 0 else 1 / QP_TICK_10
+    ticks = int(row.pop("_ticks", 0))
+    mult = number(row.pop("_mult", 1.0)) or 1.0
+    swarm = per_use * mult * rate if ticks > 0 else 0.0
+    bout = ticks / rate if ticks > 0 else 0.0
+    cycle = bout + QP_LOSS_DELAY + QP_BAR_EMPTY
+    share = bout / cycle if cycle > 0 else 0.0
+    added = share * (swarm - main_dps) if swarm > main_dps else 0.0
+    row["label"] = f"{QUEENS_PROCESSION}: the locust swarm while sprinting ({QP_QUEST})*"
+    row["value"] = round(added, 1)
+    row["added"] = added
+    row["basis"] = (f"granted by Devotion to the King (Ritualist, {QP_QUEST}: quest-locked). PoB's row for the swarm (the 1.0 "
+                    f"overlay's skill): {per_use:,.1f} a hit (TotalDPS {number(pob_row.get('TotalDPS')):,.1f} / its "
+                    f"{speed:.2f} uses/s; the build's modifiers applied), {rate:.2f} hits/s (its {cooldown or QP_TICK_10:g} s "
+                    f"repeat interval), x{mult:.2f} the average Swarm's Advance over a bout of {ticks} ticks ({bout:.1f} s, "
+                    f"stun-bounded: {row.get('_how', '')}): {swarm:,.0f} DPS while sprinting against the main skill's "
+                    f"{main_dps:,.0f}; a cycle is the bout + {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar "
+                    f"to clear ({share:.0%} sprinting)"
+                    + (f": +{added:,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f}))" if added > 0 else
+                       ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0"))
+    row.pop("_how", None)
+    row["confidence"] = "MEDIUM (stacks, R31-9; the bout's wait) / HIGH (PoB's scaled hit, the hit rate)"
+    row["play"] = (f"Without it: the main skill all fight. With it ({QP_QUEST}): sprint through the boss in bouts of {ticks} "
+                   f"ticks ({bout:.1f} s), stop one short of the self-stun, then the main skill for "
+                   f"{QP_LOSS_DELAY + QP_BAR_EMPTY:g} s while the stacks and the bar clear: {swarm:,.0f} DPS while sprinting"
+                   if added > 0 else f"Without it / with it: the main skill all fight ({swarm:,.0f} DPS while sprinting "
+                   f"doesn't beat its {main_dps:,.0f})")
     return rows
 
 
@@ -36650,14 +36821,53 @@ PRESS_RATE_FIT = os.environ.get("POE2_PRESS_RATE_FIT", "1") != "0"
 PRESS_RATE_FIT_ATTR = "press_rate_fit"
 
 
+class PressChoices(dict):
+    """(MECHR11 row 3) press_choices' dict of chosen rates, carrying `fits` ({pressed skill name: the share of its asked
+    uses the player-time ledger GRANTED, PRESS_FIT, only those below 1}) for conditions.skill_use_rate. A plain copy
+    ({**choices}, dict(choices)) drops them: the asked rate, as before."""
+    fits: dict[str, float]
+
+    def __init__(self, *args, fits: dict[str, float] | None = None, **kw):
+        super().__init__(*args, **kw)
+        self.fits = dict(fits or {})
+
+
+# (MECHR11 row 3; MECHR10's UNVERIFIED point, an OVERCOUNT where two or more pressed groups together ask more than the
+# fight) The effect readers take a pressed group's uses a second from conditions.skill_use_rate (its cooldown, its
+# duration or the rate the search chose: the ASKED rate), 69 call sites in conditions / assumptions (Incinerate's fuel,
+# the on-use charge and buff lines, ...). The ledger grants each pressed group only its fit of those uses past the fight
+# (PRESS_FIT), and its damage reads the fit (granted_ratio), but its effects kept the asked rate. press_choices now
+# carries the fits below 1 and skill_use_rate applies them. A round behind (PRESS_FIT is the last resolve's), as every
+# ledger reader. POE2_LEDGER_GRANTED_READS=0: off (the asked rate, as before).
+LEDGER_GRANTED_READS = os.environ.get("POE2_LEDGER_GRANTED_READS", "1") != "0"
+
+
 def press_choices(build, raw: bool = False) -> dict[str, float]:
     """The search's chosen press rates for the build ({} when it chose none); unless `raw`, each at the share of it the
-    build's Mana pays (PRESS_RATE_FIT's note)."""
-    got = dict(getattr(getattr(build, "objective", None), PRESS_CHOICES, None) or {})
-    if raw or not PRESS_RATE_FIT:
+    build's Mana pays (ROLES3: PRESS_RATE_FIT's note). A PressChoices carrying the ledger's fits below 1 (MECHR11:
+    LEDGER_GRANTED_READS's note), raw or not (only conditions.skill_use_rate reads them)."""
+    chosen = getattr(getattr(build, "objective", None), PRESS_CHOICES, None) or {}
+    got = dict(chosen)
+    if not raw and PRESS_RATE_FIT:
+        fit = getattr(build, PRESS_RATE_FIT_ATTR, None) or {}
+        got = {k: v * max(0.0, min(1.0, number(fit[k]))) if k in fit else v for k, v in got.items()}
+    if not LEDGER_GRANTED_READS:
         return got
-    fit = getattr(build, PRESS_RATE_FIT_ATTR, None) or {}
-    return {k: v * max(0.0, min(1.0, number(fit[k]))) if k in fit else v for k, v in got.items()}
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    fits = {k[len(PRESS_FIT):]: min(max(number(v), 0.0), 1.0) for k, v in scales.items()
+            if isinstance(k, str) and k.startswith(PRESS_FIT) and number(v) < 1.0 - 1e-9}
+    return PressChoices(got, fits=fits)
+
+
+def press_fit_of(rate: dict, choices: dict | None) -> float:
+    """(MECHR11) The ledger's granted share of a useRates row's asked uses, from a PressChoices' fits (its name, or its
+    name before a stat set's label, as press_choice matches); 1.0 with none."""
+    fits = getattr(choices, "fits", None) or {}
+    name = str(rate.get("name") or "")
+    for skill, fit in fits.items():
+        if name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:"):
+            return min(max(number(fit), 0.0), 1.0)
+    return 1.0
 
 
 def press_choice(rate: dict, choices: dict[str, float] | None) -> float | None:
@@ -37007,6 +37217,9 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             "confidence": confidence})
     if asks is not None and PLAYER_TIME:
         return player_time_ledger(rates, main_rate, spent, scales, notes, asks)
+    # (MECHR11: SIDE_DOT's note) each pressed group's plain DoT in the pooled entry, at its asked uses or, past the
+    # fight, its 1 / busy share
+    scales.update(side_dot_scales(spent, {id(g): (1.0 / busy if busy > 1.0 else 1.0) for g in spent}))
     if busy > 1.0:
         # (SEARCH49; MECHB78's read of NINJA1 65c05d3477, the manager 29 Nov ~20:35: side presses summing to 300% of the
         # fight beside a bell main) the presses can't take more than the whole fight: past it each pressed skill is held
@@ -37065,6 +37278,17 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
 # the ledger (a side press held to its cooldown or a chosen rate isn't slowed by them: consumers.md pair 5, a gap kept).
 # POE2_PLAYER_TIME=0: off (press_model as before).
 PLAYER_TIME = os.environ.get("POE2_PLAYER_TIME", "1") != "0"
+# (MECHR11, 609a921d8 + the Glory follow-up) a pressed Full DPS group's time is charged by this ledger
+# (Assumptions.rate_presses) whether or not the objective is on Full DPS; the objective's busy readers
+# (Search.press_sync's press_busy, Assumptions.glory_uses_capped's glory_busy) must not charge it again.
+# POE2_SEARCH_PRESS_ONCE=0: they charge it outside Full DPS, as before.
+PRESS_ONCE = os.environ.get("POE2_SEARCH_PRESS_ONCE", "1") != "0"
+
+
+def ledger_charges_presses(full: bool) -> bool:
+    """(MECHR11: PRESS_ONCE's note) Whether the ledger already charges a pressed Full DPS group's time: always in
+    Full DPS (press_model), and outside it while the player-time ledger is on."""
+    return bool(full) or (PLAYER_TIME and PRESS_ONCE)
 def red_flash_left(moves: float, flash_rate: float, roll_rate: float) -> tuple[float, str]:
     """(MODEL15; BUILDTEST6 bt1 (a)) (the share of the fight still lost moving out of the boss's forced moves, how) when
     the build already rolls `roll_rate` times a second for its dodge-roll meta (that time charged there): those rolls
@@ -37304,6 +37528,52 @@ LEDGER_STORM = os.environ.get("POE2_LEDGER_STORM", "1") != "0"  # (=0: a storm's
 # Absent: the skill isn't a pressed group (the main, a triggered skill, an unpressed group): the reader keeps its own.
 TIME_USES = "_time_uses:"  # (press_scales' key + a pressed skill's name: its granted uses a second)
 LEDGER_USES = os.environ.get("POE2_LEDGER_USES", "1") != "0"  # (=0: no TIME_USES keys written, as before)
+# (MECHR11 row 1; MECHR10's named gap (a), an OVERCOUNT in Full DPS) PoB's Full DPS puts each skill's PLAIN damage over
+# time in one unnamed "Full DoT DPS" entry at its whole rate: every Full DPS group's TotalDot x dotScale (Calcs.lua 197-198,
+# dotScale 1 unless the DoT stacks), one instance up all fight whatever its uses (CalcOffence 6174-6180). press_model
+# scales a pressed side group's NAMED entry (its hits) to its granted uses, but nothing scaled its DoT in the pooled entry:
+# a side skill pressed once in 10 s kept its DoT nonstop. Now each pressed group's own plain DoT (useRates' totalDot,
+# the group calculated as the main) changes the pooled entry by totalDot x (up - 1), the rule DERIVED.owndot and
+# Objective.pooled_main_dot use for the main:
+# - a DoT with a duration (useRates' duration, the hit-timer storm's linger_seconds) is up min(1, Duration x granted uses)
+#   (a duration borrowed from another stat set, the row's durationSet, isn't the DoT's: read as none);
+# - one with none (a channel) is up while used: min(1, its ratio x fit), the share of PoB's nonstop rate it gets.
+# press_scales' key + the skill's name: the summed change in DPS (<= 0; groups of one name add). A round behind, like
+# the other keys; Objective.pooled_side_dot reads it (POE2_SEARCH_POOLED_DOT_SIDE=0: off there).
+SIDE_DOT = "_side_dot:"
+
+
+def side_dot_change(g: dict, fit: float) -> float:
+    """(MECHR11, SIDE_DOT's note) A pressed group `g` (press_model's spent entry) at the granted share `fit` of its asked
+    uses: its plain DoT's change in PoB's pooled "Full DoT DPS" entry, totalDot x (up - 1) (<= 0; 0 with no DoT)."""
+    rate = g["rate"]
+    dot = max(number(rate.get("totalDot")), 0.0)
+    if dot <= 0:
+        return 0.0
+    fit = min(max(number(fit), 0.0), 1.0)
+    storm = g.get("storm")
+    # (a duration the bridge borrowed from ANOTHER stat set (MECHB75's durationSet: Incinerate's 8 s ground beside its
+    # channelled cone, probe POE2T30191) isn't the DoT's own: the DoT is read as up while used)
+    seconds = 0.0 if rate.get("durationSet") else number(rate.get("duration"))
+    if storm is not None:
+        up = min(1.0, max(number(storm), 0.0) * fit)
+    elif seconds > 0:
+        up = min(1.0, seconds * max(number(g.get("uses")), 0.0) * fit)
+    else:
+        up = min(1.0, max(number(g.get("ratio")), 0.0) * fit)
+    return dot * (up - 1.0)
+
+
+def side_dot_scales(spent: list[dict], fits: dict[int, float] | None = None) -> dict[str, float]:
+    """(MECHR11) {SIDE_DOT + name: the summed side_dot_change of the pressed groups of that name}, each at its fit
+    (`fits` {id(g): fit}; absent: g's own "fit", else 1); names whose groups have no DoT are left out."""
+    out: dict[str, float] = {}
+    for g in spent:
+        change = side_dot_change(g, (fits or {}).get(id(g), g.get("fit", 1.0)))
+        if change < 0:
+            key = SIDE_DOT + g["rate"]["name"]
+            out[key] = out.get(key, 0.0) + change
+    return out
 
 
 FREE_AILMENTS = os.environ.get("POE2_LEDGER_FREE_AILMENTS", "1") != "0"  # (TIME6: =0, a free main's ailments as before)
@@ -37456,6 +37726,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                 share = _stack_share(g["rate"], ailment, granted_ratio(g))
                 if share is not None:
                     scales[press_key(entry, name)] = share
+    scales.update(side_dot_scales(spent))  # (MECHR11: SIDE_DOT's note, each group at the fit granted above)
     if not (spent or asks.cuts or objective > 0 or asked > room + 1e-12):
         return scales, notes
     if main is not None and free_main and not triggered_main:
@@ -38442,9 +38713,11 @@ def retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: flo
 
 def raised_model(skills: list[Skill], texts: list[str], metres: float, main: Skill | None,
                  taps: bool = True, hps: float = 0.0, consumes: bool = False,
-                 keep: float = 0.0, held: str = "") -> tuple[list[dict], list[dict]]:
+                 keep: float = 0.0, held: str = "", parried: bool = False) -> tuple[list[dict], list[dict]]:
     """The main skill's time spent tapping the shield (raised_plan; the Blinded box itself is conditions'), and the
-    Parried its taps inflict (raised_parried)."""
+    Parried its taps inflict (raised_parried). `parried` (MECHR7, AUDIT100's NIT on f3528b9f2): the build has another
+    Parried source parry_plan reads (parry_sourced: the dual-sword Parry, Greentusk's Engage), whose own 50% line
+    (parried_without_pob_skill) already counts the one debuff."""
     if main is None or main.name == RAISE_SHIELD:
         return [], []
     plan = raised_plan(skills, texts, metres, taps, held)
@@ -38456,8 +38729,9 @@ def raised_model(skills: list[Skill], texts: list[str], metres: float, main: Ski
               "value": f"{max(plan.blind, plan.exposure):.0%} of the fight",
               "basis": plan.how, "confidence": "LOW" if plan.lost > 0 else "theory"}]
     mods = []
-    if any(s.name in PARRY_SKILLS for s in skills):
-        box, how = 0.0, ("Raise Shield inflicts Parried: the build's Parry / Refutation already Parries the boss (one "
+    if parried or any(s.name in PARRY_SKILLS for s in skills):
+        box, how = 0.0, ("Raise Shield inflicts Parried: the build's Parry / Refutation / dual-sword Parry / Greentusk "
+                         "Engage already Parries the boss (one "
                          "debuff), so its taps add none here (an undercount, LOW)") if any(
             RAISED_PARRIED.search(t.strip()) for t in texts) else ""
     else:
@@ -42589,6 +42863,136 @@ def corpses_consumed(consumers: list[tuple[str, float]], supply: float, supply_h
     rate = min(supply, demand)
     return rate, (f"{rate:.3f} corpses consumed a second: {supply:.3f} a second to take ({supply_how}), the corpse skills "
                   f"using up to {demand:.2f} a second ({names})")
+
+# (MECHR12; PARSE12's routed OVERCOUNT, the manager 16 Dec 21:48) "when you Consume a Corpse" gains (Briskwrap's "25%
+# chance to gain a Frenzy Charge when you Consume a Corpse", the (10-15)% line), Profane Ritual's own "the Corpse is
+# consumed and you gain a Power Charge" and Devour's "For each enemy or corpse devoured ... gain a Power Charge" were read
+# at EVERY killed add a second (conditions._charge_rate_uncapped's corpse / kill branches), whether or not the build
+# consumes them. A corpse is consumed only by what the build has that consumes one:
+# - its corpse skills (the game's corpse skill types, Skill.corpses), each at its own uses a second (the main skill's
+#   Speed at its paid share; another group's PoB use rate), times the corpses a use takes (Devour: 1 + its 2 extra,
+#   DEVOUR_CORPSES_A_USE), sharing the supply (corpse_supply: Sacrifice's, the preset's killed adds) pro rata when they
+#   ask more than it gives;
+# - Briskwrap's tick ("Consume a Corpse in your Presence every 3 seconds", flasks.brisk_consumes): one each N s from the
+#   add corpses the skills leave (skills first, MEDIUM; the flasks reader's reading).
+# (MECHR13, AUDIT100 A67-395: MECHR12 counted the three below as 0 on an UNVERIFIED claim, against CLAUDE.md rule 5)
+# Counted as a labelled ASSUMPTION (LOW), the lower reading (without them) in the note, POE2_CORPSE_TICKS_ASSUMED=0 off:
+# - the other "Every N seconds, Consume a (nearby) Corpse ..." ticks (CORPSE_TICK): the Devouring Diadem
+#   (UniqueConsumeCorpseRecoverLife1) and the two Domhan soul lines carrying its stat (UniqueDomhanQueenOfFilth4 /
+#   Endgame4, consume_nearby_corpse_every_3_seconds_to_recover_%_maximum_life), and the Witch notable Crypt Keeper
+#   (physical_witch13, consume_nearby_corpse_every_3_seconds_to_gain_bones_buff: "Every 3 seconds, Consume a Corpse in
+#   your Presence to gain 1 Defiler"; poe2db the same text). Each takes one corpse every N s from those the skills and
+#   Briskwrap leave (assumed_ticks; when the skills use every corpse the Diadem's race (diadem_take) swaps who takes it,
+#   no extra event). Whether these consumes set off "when you Consume a Corpse" is UNVERIFIED: the same verb as
+#   Briskwrap's tick, whose own item pairs it with that gain line, so they are counted, LOW.
+# - Kelari's Malediction's passive consume ("Harness Kelari's power to passively Consume Corpses in your Presence"): a
+#   corpse skill (TargetsDestructibleCorpses), but Persistent, so its use rate is not how often it consumes: it is read
+#   at one corpse every kelari_interval s (the beetle model's own rate), sharing the supply; same UNVERIFIED trigger
+#   question, LOW.
+# - Killing Blows that "Consume Corpses to Recover X% of maximum Life" (killing_blow_consumes_corpse_restore_%_life,
+#   smite_static_strike_killing_blow_consumes_corpse_restore_%_life): no PLAYER source in 1.0, so nothing to count
+#   (checked: game 27434897 every table with a stat column (q_all.py): only ActiveSkills rows smite / vaal_smite list
+#   them, no GrantedEffectStatSets / Mods / PassiveSkills row; the 1.0 overlay's Skills hold Smite only in spectre.lua, a
+#   monster; poe2db: no current Smite page (404), Static Strike is a buff only, 17 Dec 2026).
+# Published by the assumptions as build.corpse_flow, put in stats["_corpse_flow"] by Conditions.evidence.
+# POE2_CORPSE_FLOW=0: as before. The '"corpse" in full' branch of conditions._charge_rate_uncapped sees only consume
+# events (checked: every text in the 1.0 overlay's StatDescriptions, Skills descriptions, Uniques and Mod*.lua naming a
+# corpse and a charge: the "when you Consume a Corpse" gains, Profane Ritual's and Devour's (the kill branch first); the
+# rest gain nothing (Raise Zombie's consume, "does not Consume") or are Flask / Charm charges, not this reader's kinds).
+CORPSE_FLOW = os.environ.get("POE2_CORPSE_FLOW", "1") != "0"
+CORPSE_TICKS_ASSUMED = os.environ.get("POE2_CORPSE_TICKS_ASSUMED", "1") != "0"
+CONSUME_CORPSE_EVENT = re.compile(r"when you consume a corpse|consume a corpse in your presence", re.I)
+CORPSE_TICK = re.compile(r"^every (\d+(?:\.\d+)?) seconds?,? consume a (?:nearby )?corpse\b", re.I)
+
+
+def assumed_ticks(texts: list[str], spare: float) -> tuple[float, str]:
+    """(corpses a second, how) the non-Briskwrap "Every N seconds, Consume a Corpse" ticks in `texts` take from the
+    `spare` corpses a second left by the skills and Briskwrap: each min(1 / N, what is still spare), in turn."""
+    spare, took, parts = max(number(spare), 0.0), 0.0, []
+    for t in texts or ():
+        m = CORPSE_TICK.match(str(t).strip())
+        if not m or float(m.group(1)) <= 0:
+            continue
+        take = min(1.0 / float(m.group(1)), spare)
+        spare -= take
+        took += take
+        parts.append(f"'{str(t).strip()[:60]}' {take:.3f}/s")
+    return took, "; ".join(parts)
+
+
+def corpse_flow(consumers: list[tuple[str, float, float]], supply: float, add_rate: float, tick: tuple[float, str],
+                how: str, assumed: tuple[float, str] = (0.0, ""), assumed_skills: frozenset = frozenset()) -> dict:
+    """The build's corpse consumption (see above): `consumers` (skill, uses a second, corpses a use), `supply` corpses a
+    second (corpse_supply), `add_rate` the add corpses among them, `tick` Briskwrap's (corpses a second, how)."""
+    asked: dict[str, float] = {}
+    uses: dict[str, float] = {}
+    for name, rate, each in consumers:
+        asked[name] = asked.get(name, 0.0) + max(number(rate), 0.0) * max(number(each), 0.0)
+        uses[name] = uses.get(name, 0.0) + max(number(rate), 0.0)
+    demand = sum(asked.values())
+    fill = min(1.0, max(number(supply), 0.0) / demand) if demand > 0 else 0.0
+    return {"taken": {name: rate * fill for name, rate in asked.items()}, "uses": uses,
+            "supply": max(number(supply), 0.0), "demand": demand, "add_rate": max(number(add_rate), 0.0),
+            "tick": (max(number(tick[0]), 0.0), tick[1]), "how": how,
+            "assumed": (max(number(assumed[0]), 0.0), assumed[1]), "assumed_skills": frozenset(assumed_skills)}
+
+
+def corpse_ticks(flow: dict | None) -> tuple[float, str]:
+    """(MECHR13; MECHR12's named UNDERCOUNT) (corpses a second the build's periodic ticks consume, how): Briskwrap's
+    (MEDIUM) + the other "Every N seconds, Consume a Corpse" ticks (the Devouring Diadem, Crypt Keeper: LOW, CORPSE_FLOW's
+    note; off with POE2_CORPSE_TICKS_ASSUMED=0), for the readers that count the corpse SKILLS' consumes themselves
+    (recovery's "when you consume a corpse" lines, the "Consumed a corpse Recently" box). Kelari's passive consume is
+    not here: those readers count it as a corpse skill already."""
+    if not flow:
+        return 0.0, ""
+    tick, tick_how = flow.get("tick") or (0.0, "")
+    other, other_how = flow.get("assumed") or (0.0, "")
+    other = number(other) if CORPSE_TICKS_ASSUMED else 0.0
+    total = number(tick) + other
+    if total <= 0:
+        return 0.0, ""
+    return total, ("; ".join(p for p in (f"Briskwrap's tick {number(tick):.3f}/s ({tick_how})" if number(tick) > 0
+                                         else "",
+                                         f"the other corpse ticks {other:.3f}/s ({other_how}; ASSUMED, LOW: RESEARCH120 "
+                                         f"B31 leans they are your 'Consume a Corpse', MEDIUM-LOW)" if other > 0 else "")
+                             if p))
+
+
+def corpse_consume_events(flow: dict | None, skill: str | None = None) -> tuple[float, str]:
+    """(corpses a second consumed, how): by `skill` alone (its own consume gain), else by the whole build (a "when you
+    Consume a Corpse" line: every corpse skill + Briskwrap's tick). No flow: not read yet, 0."""
+    if not flow:
+        return 0.0, "the build's corpse consumption isn't read yet (0 this round)"
+    taken = flow.get("taken") or {}
+    if skill is not None:
+        if skill not in taken:
+            return 0.0, f"{skill} isn't a corpse skill the build uses: it consumes no corpse (0)"
+        rate = number(taken[skill])
+        return rate, (f"{rate:.3f} corpses/s {skill} consumes: its {number((flow.get('uses') or {}).get(skill)):.2f} "
+                      f"uses/s, of {number(flow.get('supply')):.3f} corpses/s to take ({flow.get('how')}), shared with "
+                      f"the build's other corpse skills ({number(flow.get('demand')):.2f}/s asked)")
+    skills = sum(number(v) for v in taken.values())
+    tick, tick_how = flow.get("tick") or (0.0, "")
+    names = ", ".join(f"{n} {number(v):.3f}/s" for n, v in taken.items()) or "none"
+    total = skills + number(tick)
+    # (MECHR13, A67-395: CORPSE_FLOW's note) the assumed consumers, LOW: the other ticks and Kelari's passive consume
+    ticks, ticks_how = flow.get("assumed") or (0.0, "")
+    kelari = sum(number(v) for n, v in taken.items() if n in (flow.get("assumed_skills") or ()))
+    low = number(ticks) + kelari
+    if not CORPSE_TICKS_ASSUMED:
+        total, low = total - kelari, 0.0
+    else:
+        total += number(ticks)
+    return total, (f"{total:.3f} corpses/s the build consumes: its corpse skills ({names}) of "
+                   f"{number(flow.get('supply')):.3f}/s to take ({flow.get('how')})"
+                   + (f", + Briskwrap's tick {number(tick):.3f}/s ({tick_how})" if number(tick) > 0 else "")
+                   + (f", + the other corpse ticks {number(ticks):.3f}/s ({ticks_how})" if number(ticks) > 0 and low > 0
+                      else "")
+                   + (f"; ASSUMED (LOW, MECHR13): {low:.3f}/s of it from consumers not known to set off 'when you "
+                      f"Consume a Corpse' (the ticks above, Kelari's passive consume); without them {total - low:.3f}/s"
+                      if low > 0 else "")
+                   + "; at most what the build's own consumers take (MECHR12; before, every killed add)")
+
 
 # Different Non-Instant skills used per 8 s (MECHB4; AUDIT7 A7-2, research/cast-speed-per-different-spell.md) -------------
 # Counts COV-B's Emboldening Casts / Enhancing Attacks read (PoB multipliers LedgerDifferentNonInstantSpells8s /
@@ -64774,3 +65178,15 @@ OLROTH_TAG = "REWORK1OlrothsConviction"
 # aliases base_skill_effect_duration -> base_osm_duration for the bridge's reads (Emergency Reload's reader reads its
 # BASE seconds). PoB's own Duration for these skills is not mapped: whether 1.0's Skill Effect Duration scales it is
 # still UNVERIFIED (r10/recheck/REWORK1.md).
+
+
+def press_no_speed_note(objective) -> dict | None:
+    """(MECHR7; POE2T30143) The note for the chosen presses inner.press_sync dropped: PoB gives the skill no use speed
+    (Objective.press_no_speed), so it can't be pressed at a rate (each press would take 1 / 0 s). None without any."""
+    names = list(getattr(objective, "press_no_speed", None) or ())
+    if not names:
+        return None
+    return {"label": "Side skills not pressed: no use speed*", "value": ", ".join(names), "confidence": "HIGH",
+            "basis": ("PoB gives " + ", ".join(names) + " a use speed of 0 (its useRates row), so the press asked for "
+                      "can't take a time from the main skill: no presses counted (an UNDERCOUNT if it is used in play; "
+                      "MECHR7, POE2T30143 crashed here before)")}

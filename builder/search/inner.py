@@ -2122,7 +2122,8 @@ class Search:
     # search, and a restore must not undo it)
     SCORING_FIELDS = ("extra", "added_dps", "added_parts", "added_named", "added_owners", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
                       "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates", "life_factor", "uptime_factor",
-                      "floor_deltas", "involvement", "main_entry")  # (SEARCH71: involvement, the named main's weights)
+                      "floor_deltas", "involvement", "main_entry",
+                      "main_dot_reach")  # (SEARCH71: involvement, the named main's weights; MECHR10: main_dot_reach)
     # (SEARCH55; AUDIT52 A52-3 / A52-7) the readings left on the Build that describe the state they were read in, carried
     # with it so a restore after a rejected trial doesn't leave the REJECTED state's: weighed_dps (the last weighed
     # headline, fight_ramp.real_fight's; 1aa2456756 ended on 47,504.16 vs its headline 47,828.31), minion_alive and
@@ -2354,10 +2355,12 @@ class Search:
 
     def press_sync(self) -> bool:
         """Keep the chosen press rates to skills still pressed in the build, and set the main skill's time they take that
-        press_scales doesn't charge (Objective.press_busy: every choice outside Full DPS; in Full DPS, a chosen skill that
-        isn't a pressed Full DPS group, e.g. one pressed for a side effect). Each press takes 1 / its speed, as press_model
+        press_scales doesn't charge (Objective.press_busy: a chosen skill that isn't a pressed Full DPS group, e.g. one
+        pressed for a side effect; with the player-time ledger off, every choice outside Full DPS: MECHR11). Each press takes 1 / its speed, as press_model
         counts it (Cadence's pace and the build's feed caps aren't applied here: the time is overcounted a little for a
         skill they hold). True if either changed."""
+        from builder.search import models as models_module  # noqa: PLC0415 (MECHR11: ledger_charges_presses)
+
         objective = self.build.objective
         choices = press_choices(self.build)
         if not choices and not getattr(objective, "press_busy", 0.0):
@@ -2373,6 +2376,13 @@ class Search:
                     if n.get("enabled", True) and not n.get("support") and g not in present.setdefault(n["name"], []):
                         present[n["name"]].append(g)
         kept = {name: rate for name, rate in choices.items() if name in present and name in self.press_rows}
+        # (MECHR7, the manager 16 Dec 16:11; POE2T30143, a ZeroDivisionError: Gladiator's Prowess pressed as a side
+        # skill has use speed 0 in PoB) a chosen skill PoB gives no use speed gets no presses, and a note
+        # (Objective.press_no_speed, Assumptions.models), never a crash
+        no_speed = sorted(n for n in kept if n != BYPASS_CUT and number(self.press_rows[n]["row"].get("speed")) <= 0)
+        for name in no_speed:
+            kept.pop(name)
+        objective.press_no_speed = no_speed
         if choices.get(BYPASS_CUT):  # (TIME1 Stage 2: the bypass cut is a choice with no button of its own)
             kept[BYPASS_CUT] = choices[BYPASS_CUT]
         busy = 0.0
@@ -2380,8 +2390,14 @@ class Search:
             if name == BYPASS_CUT:
                 continue
             row = self.press_rows[name]["row"]
-            if objective.full and any(pressed_group(g, self.build.ctx.gems, getattr(self.build.ctx, "all_gems", None))
-                                      for g in present[name]):  # (SEARCH25: A36-14)
+            # (MECHR11; real PoB POE2T30194, an UNDERCOUNT outside Full DPS: Contagion main, Fireball pressed 0.1/s in a
+            # Full DPS group, the main's share 0.6284 = 1 - 2 x 0.1858) the player-time ledger (TIME1) charges a pressed
+            # Full DPS group's time in Assumptions.rate_presses whether or not the objective is on Full DPS, so outside
+            # it this busy charged the same presses a second time. Only with the ledger off (POE2_PLAYER_TIME=0) does
+            # the main skill's score outside Full DPS still need it here.
+            if (models_module.ledger_charges_presses(objective.full)  # (MECHR11: models.PRESS_ONCE)
+                    and any(pressed_group(g, self.build.ctx.gems, getattr(self.build.ctx, "all_gems", None))
+                            for g in present[name])):  # (SEARCH25: A36-14)
                 continue  # (press_model charges it: Assumptions.rate_presses)
             uses, _, _ = press_use_rate(row, rate)
             busy += uses / number(row.get("speed"))
@@ -3048,7 +3064,12 @@ class Search:
             except Exception:  # noqa: BLE001 (a reading, never a reason to lose the round)
                 rows = None
             s = involvement_mod.share(rows) if rows else None
-            under = s is not None and s <= involvement_mod.INVOLVED_SHARE
+            # (MECHR10, an UNDERCOUNT in Full DPS: rows read but no damage at all is the named main's share at its
+            # lowest, 0 of 0, so starved too. Before, it read "not under", and _press_one then dropped every press rate
+            # as one that starves the main where the lowest rate didn't: a main fed only by presses (Incinerate's fuel
+            # from Fireball, POE2T30184) kept no press under Full DPS, scored 0 (-1e6) where 0.5/s scores 7.86; the
+            # non-Full round kept 0.5/s. The share floor itself still prices the press in the score.)
+            under = rows is not None and (s is None or s <= involvement_mod.INVOLVED_SHARE)
         return no_time, under
 
     def named_main_share(self) -> float | None:

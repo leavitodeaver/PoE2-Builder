@@ -1233,6 +1233,25 @@ do
 	end
 end
 
+-- Queen's Procession (MECHR8, the manager 16 Dec 18:40): the Ritualist's "Devotion to the King" (tree 38813,
+-- AscendancyHuntress3Notable8, quest-locked: flag 5708) reads "Grants Skill: Queen's Procession", which PoB's ModCache
+-- holds as {nil} (vendor ModCache.lua 8132; ModParser's "grants skill: (%D+)" finds no gem of that name in 0.5's data),
+-- so the node granted nothing and the swarm never got a group (an UNDERCOUNT for every Ritualist with the node). The 1.0
+-- overlay has the skill (Skills/other.lua QueensProcessionReservationPlayer, Gems.lua SkillGemQueensProcessionReservation,
+-- the game's GrantedEffects 9649 / stat set 9635), so over the overlay the line grants it; a tree grant's level is
+-- PoB's getGrantedSkillLevel from the character level (CalcSetup 1874-1879), so the 1 here is replaced. Without the
+-- overlay (0.5 data: no such skill) the line stays PoB's own.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		if type(line) == "string" and data.skills.QueensProcessionReservationPlayer
+				and line:lower() == "grants skill: queen's procession" then
+			return { modLib.createMod("ExtraSkill", "LIST", { skillId = "QueensProcessionReservationPlayer", level = 1 }) }, nil
+		end
+		return parseBefore(line, ...)
+	end
+end
+
 -- Empowered Sparks II (GEM28; RESEARCH36 R36-16: obtainable in 0.5, MEDIUM-HIGH: SkillGems 1101, CraftingTypes [11] as
 -- I's, CraftingLevel 4, poe2db "From: Uncut Support Gem", Tier 4, no legacy marker): PoB has no such gem (checked: PoB
 -- src Data/Gems.lua and Data/Skills/*.lua hold "Empowered Sparks I" only; the game's BaseItemTypes 5034
@@ -11197,6 +11216,9 @@ function bridge.useRates(args)
 				-- (TIME2; MECHB92's review: the player-time ledger orders by the FULL damage a use earns) PoB's CombinedDPS
 				-- with the group as main: hits + damage over time + Ignite / Bleed / Poison
 				combinedDPS = type(output.CombinedDPS) == "number" and jsonNumber(output.CombinedDPS) or nil,
+				-- (MECHR11, models.SIDE_DOT) the skill's PLAIN damage over time, PoB's TotalDot: what its group puts in
+				-- Full DPS's pooled "Full DoT DPS" entry (Calcs.lua 197-198), for a pressed group's share of it
+				totalDot = type(output.TotalDot) == "number" and output.TotalDot > 0 and jsonNumber(output.TotalDot) or nil,
 				-- (MECH79, conditions' Incinerate fuel) one use's Mana cost, PoB's ManaCost
 				manaCost = type(output.ManaCost) == "number" and jsonNumber(output.ManaCost) or nil,
 				-- (META2, A67-293) a Weaver-socketed throw's own share of the socketed traps' summed base Mana cost
@@ -12910,6 +12932,25 @@ function bridge.activeSkills(args)
 			-- skill types: the Skeletal Brute's Shattering Roar consumes Freeze (MECH57, AUDIT25's small overcount;
 			-- conditions.main_consumes / side_consumes read it at PoB's minion Speed, useRates' minionSpeed)
 			minionConsumes = minionConsumes(activeSkill),
+			-- (MECHR11; GEMR16's note) the charges it spends on use by PoB's RUN-TIME types: the supports' addSkillTypes
+			-- are merged in only where PoB finds them compatible (CalcActiveSkill 184-209), so Potential (Power, any Hit),
+			-- Creeping Chill / Abiding Hex (Power), Ferocity / Tumult (Frenzy), Jagged Ground / Rally (Endurance) show
+			-- here as the 1.0 rules give them (checked: every addSkillTypes in the overlay's Skills/sup_*.lua and
+			-- other.lua). allEndurance: Rally's "Consume all Endurance Charges on use" (SupportedByRally; the one support
+			-- whose description says "Consume all", same check)
+			chargeConsumes = (function()
+				local t = { }
+				for _, kind in ipairs({ "Power", "Frenzy", "Endurance" }) do
+					local id = SkillType["SkillConsumes" .. kind .. "ChargesOnUse"]
+					if id and types[id] then
+						t[kind] = true
+					end
+				end
+				if SkillType.SupportedByRally and types[SkillType.SupportedByRally] then
+					t.allEndurance = true
+				end
+				return next(t) and t or nil
+			end)(),
 			-- it summons minions (assumptions.NEEDS_MINIONS: Grim Feast's Remnants come from their deaths)
 			minions = types[SkillType.CreatesMinion] and true or nil,
 			-- (MECHB33) a Companion skill (the game's Companion / CreatesCompanion types): models.companion_plan's limit

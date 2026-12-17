@@ -1143,8 +1143,8 @@ def test_sandblast_and_blade_plunge_disks_feed_eroding_sands():
     assert mechr1.sandblast_disks(0.05)[0] == pytest.approx(0.5 / 0.15)
     assert mechr1.sandblast_disks(1.0)[0] == pytest.approx(1 / 0.15)
     assert mechr1.sandblast_disks(0.0)[0] == 0.0
-    # Blade Plunge: 3 disks (one a Buried Blade) a use from Sand Stance
-    assert mechr1.plunge_disks(2.0, 0.25)[0] == pytest.approx(1.5)
+    # Blade Plunge: a disk a Buried Blade from Sand Stance, hitting while held (MECHR7: see the test below)
+    assert mechr1.plunge_disks(2.0, 0.25)[0] == pytest.approx(0.25 * 20 / 3)
     line = conditions.BREAK_STATS[mechr1.ERODING_STAT].format("100")
     got = conditions._armour_break_source(line, {"Speed": 1.0, "_sand_disks": mechr1.sandblast_disks(0.05)})
     assert got[0] == pytest.approx(100 * 0.5 / 0.15)
@@ -1267,8 +1267,465 @@ def test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained()
     # Conditions publishes the gains; the boost supports' share function reads them (one Boost path: 30% more)
     assert "fire_infusion_boost" in inspect.getsource(conditions.Conditions.evidence)
     assert "ashcaller_share" in inspect.getsource(r10_models10.boost_support_shares)
+    # (MECHR6) Living Bomb, a Fire Infusion source (assumptions.INFUSION_SOURCES), is counted for the boost
+    assert "self._infusion_supply(lines, bomb=True)" in (src := inspect.getsource(conditions.Conditions.evidence))[src.index("ASHCALLER_BOOST"):][:1200]
 
 
 def test_blade_plunge_disks_count_the_other_makers_blades():
-    assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (6.0 + 4.0))
+    # (MECHR7: hits while held: the aimed Blade's 20 / 3 hits/s, the others' 5 hits each)
+    assert mechr1.plunge_disks(2.0, 0.25, 4.0)[0] == pytest.approx(0.25 * (20 / 3 + 4.0 * 5))
     assert mechr1.plunge_disks(2.0, 0.0, 4.0)[0] == 0.0
+
+
+def test_parried_more_is_added_only_where_no_pob_skill_applies_the_debuff():
+    from builder.search import models
+
+    # (MECHR6; real PoB POE2T30126 / 30127: the dual-sword Parry's box moved no FullDPS) no PoB skill carries the debuff
+    plan = models.ParryPlan(0.38, 0.15, "dual swords")
+    main = models.Skill(name="Sword Slash", attack=True, melee=True, skill_id="MeleeSwordSwordPlayer")
+    mods, notes = models.parried_without_pob_skill(plan, [main], main)
+    assert len(mods) == 1 and len(notes) == 1
+    assert mods[0]["line"] == "1% more Attack Damage" and mods[0]["skill"] == "Sword Slash"
+    assert abs(mods[0]["scale"] - 19.0) < 1e-6  # 50% x 38%
+    # with PoB's Parry (or Refutation, Perfect Draw, ...) in the build the box applies it: nothing added
+    parry = models.Skill(name="Parry", attack=True, skill_id="ParryPlayer")
+    assert models.parried_without_pob_skill(plan, [main, parry], main) == ([], [])
+    assert models.parried_without_pob_skill(plan, [main, models.Skill(name="Refutation")], main) == ([], [])
+    # no share, no main: nothing
+    assert models.parried_without_pob_skill(models.ParryPlan(0.0, 0.0, "x"), [main], main) == ([], [])
+    assert models.parried_without_pob_skill(plan, [main], None) == ([], [])
+
+
+def test_sitting_sand_disks_hit_while_held_and_moving_disks_get_an_every_hit_row():
+    """(MECHR7, the manager 16 Dec 13:12 row 1; an UNDERCOUNT before) Blade Plunge's disks don't move and hit every 0.15 s
+    while the channel is held (its 150 ms disk = its 150 ms hit interval, the text "for as long as you hold the Skill").
+    2 plunges/s, Limit 10: plunge.best_channel takes 3 plunges (0.5 s each); Blades from plunges 1 / 2 / 3 are held
+    1.0 / 0.5 / 0 s: 6 / 3 / 1 hits (at least one); 3 Blades each: 30 hits a channel, 20 a second; the aimed Blade's
+    (1 of 3) on the boss: 6.67 hits/s x the Sand share. The other makers' Blades: held half the 1.5 s channel, 5 hits."""
+    rate, most, how = mechr1.plunge_disks(2.0, 1.0)
+    assert rate == pytest.approx(20 / 3) and most == 7.0 and "6/3/1 hits" in how and "all 3: 20.00 hits/s" in how
+    assert mechr1.plunge_disks(2.0, 0.5, 1.0)[0] == pytest.approx(0.5 * (20 / 3 + 1.0 * 5))
+    # no Sand Stance use / no plunges: no disks
+    assert mechr1.plunge_disks(2.0, 0.0)[0] == 0.0 and mechr1.plunge_disks(0.0, 1.0)[0] == 0.0
+    # a bigger Limit lets the channel run longer: more hits a plunge
+    assert mechr1.plunge_disks(2.0, 1.0, 0.0, 20)[0] > rate
+    # Eroding Sands reads hits a second
+    line = conditions_mod().BREAK_STATS[mechr1.ERODING_STAT].format("100")
+    got = conditions_mod()._armour_break_source(line, {"Speed": 1.0, "_sand_disks": (rate, most, how)})
+    assert got[0] == pytest.approx(100 * rate) and "disk hits/s on the boss" in got[3]
+    # a moving disk's most hits: a hit at 0, 150, 300 ... ms before it ends (Perforate's 0.4 s mini disk: at most 3)
+    assert mechr1.disk_max_hits(0.4) == 3 and mechr1.disk_max_hits(1.2) == 8 and mechr1.disk_max_hits(1.4) == 10
+    assert mechr1.variant_disks("Perforate", 2.0, {"sand": 0.5})[1] == 3
+    # the every-hit row now covers Perforate's and Sword Slash's added disks too (the headline stays one hit)
+    sets = [{"label": "Strikes", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Drill", "TotalDPS": 120.0, "Speed": 1.0},
+            {"label": "Sand Disks", "TotalDPS": 10.0, "Speed": 1.0}]
+    mods, notes = mechr1.stance_variant_model("Perforate", "Strikes", sets, {"plain": 0.0, "sand": 1.0})
+    assert mods[0]["value"] == pytest.approx(30.0)  # (the headline: Drill 120 + one disk hit 10, against 100)
+    assert "row, every disk's hits landing: x1.500" in notes[0]["basis"]  # (120 + 3 x 10)
+
+
+def conditions_mod():
+    from builder.search import conditions
+
+    return conditions
+
+
+def test_buried_blades_ancestrally_boosted_raise_the_blades_own_eruptions_only(monkeypatch):
+    """(MECHR7, the manager 16 Dec 13:12 row 2; an UNDERCOUNT before: nothing read the sword implicit) 1.0 KW 172: a
+    Boosted non-Strike has 30% more damage; the Buried Blades' own eruptions (Earthrend's, the Blackguard's) get it, Blade
+    Plunge's explosions (its own "Explosion" set) don't."""
+    import inspect
+    from types import SimpleNamespace
+
+    from builder.preview import plunge, skills
+    from builder.search import r10_models10
+
+    line = "Buried Blades are Ancestrally Boosted"
+    assert mechr1.buried_boost([line])[0] == pytest.approx(1.3) and mechr1.buried_boost(["x"]) == (1.0, "")
+    main = SimpleNamespace(name="Earthrend")
+    stats = {"AverageHit": 100.0, "Speed": 1.0}
+    stub = SimpleNamespace(call=lambda what, **kw: {"groups": []})  # (no Duplicity group; the Blade lines monkeypatched)
+    monkeypatch.setattr(r10_models10, "build_lines", lambda build: [])
+    mods, notes, _ = skills.skill_model(stub, main, stats)
+    assert mods[0]["value"] == pytest.approx(100.0) and notes[0]["value"] == "x2.00"
+    monkeypatch.setattr(r10_models10, "build_lines", lambda build: [line])
+    mods, notes, _ = skills.skill_model(stub, main, stats)
+    assert mods[0]["value"] == pytest.approx(130.0) and notes[0]["value"] == "x2.30" and "KW 172" in notes[0]["basis"]
+    # the Blackguard's Blades read it; Blade Plunge's explosions don't
+    from builder.preview import master_at_arms
+
+    assert "buried_boost" in inspect.getsource(master_at_arms.maa_model)
+    assert "buried_boost" not in inspect.getsource(plunge)
+
+
+def test_the_dual_sword_parry_sweep_has_its_own_level_from_the_character_level():
+    """(MECHR7, the manager 16 Dec 13:12 row 3; RESEARCH117 A8) ParrySwordPlayer is its own skill, levelled by PoB's rule
+    (the highest level the character level allows, up to 20); Sword Slash's own level only divides its multiplier out."""
+    import inspect
+
+    from builder.search import assumptions
+
+    assert mechr1.sword_parry_level(90) == 20 and mechr1.sword_parry_level(52) == 13 and mechr1.sword_parry_level(1) == 1
+    assert mechr1.sword_parry_level(0) == 20  # (unread: the project's level-20 rule)
+    # Sword Slash scored at level 1 (its gem's), the sweep at the character's 20: 1000 / 100% x 116%
+    hit, how = mechr1.sword_parry_hit(1000.0, 1, 20)
+    assert hit == pytest.approx(1160.0) and "the sweep at level 20, the character level's" in how
+    assert mechr1.sword_parry_hit(1000.0, 20, 20)[0] == pytest.approx(mechr1.sword_parry_hit(1000.0, 20)[0])
+    assert "sword_parry_level(" in inspect.getsource(assumptions.parry_retaliation)
+
+
+def test_living_bombs_fire_infusions_count_in_every_conditions_infusion_reader():
+    """(MECHR7, the manager 16 Dec 13:12 row 4; an UNDERCOUNT before) _infusion_consumed, verisium_shortfall and the
+    Ignited Ground reader called _infusion_supply without bomb=True: c269800e6 added the flag off to keep the old
+    behaviour, no reason given; Assumptions.infusion_share counts Living Bomb. Every reader now counts it."""
+    import inspect
+
+    from builder.search import conditions
+
+    src = inspect.getsource(conditions.Conditions)
+    assert "self._infusion_supply(lines)" not in src
+    assert src.count("self._infusion_supply(lines, bomb=True)") >= 6
+
+
+def test_parried_magnitude_lines_scale_the_parried_more_without_a_pob_skill():
+    """(MECHR7, the manager 16 Dec 13:12 row 5; an UNDERCOUNT before) PoB reads ParryDebuffMagnitude only through a Parry
+    skill; where none applies Parried, the build's Magnitude lines scale the 50% here."""
+    from builder.search import models
+
+    assert models.parried_magnitude(["50% increased Parried Debuff Magnitude", "(x)",
+                                     "10% reduced Parried Debuff Magnitude"])[0] == pytest.approx(1.4)
+    assert models.parried_magnitude([]) == (1.0, "")
+    plan = models.ParryPlan(0.4, 0.15, "dual swords")
+    main = models.Skill(name="Sword Slash", attack=True, melee=True, skill_id="MeleeSwordSwordPlayer")
+    mods, notes = models.parried_without_pob_skill(plan, [main], main, ["50% increased Parried Debuff Magnitude"])
+    assert mods[0]["scale"] == pytest.approx(50 * 1.5 * 0.4) and "75% more (+50% Parried Debuff Magnitude" in notes[0]["basis"]
+    assert models.parried_without_pob_skill(plan, [main], main)[0][0]["scale"] == pytest.approx(20.0)
+
+
+def test_bastion_raise_shield_parried_steps_aside_for_any_parried_source():
+    """(MECHR7, AUDIT100's NIT on f3528b9f2) Raise Shield's Parried and the dual-sword Parry / Greentusk Engage's own 50%
+    line would count one debuff twice: raised_model takes `parried` (parry_sourced) as it takes Parry / Refutation."""
+    import inspect
+
+    from builder.search import assumptions, models
+
+    main = models.Skill("Strike", attack=True)
+    shield = models.Skill(models.RAISE_SHIELD, attack=True)
+    texts = ["Blind Enemies 3 metres in front of you every 0.25 seconds while your Shield is raised",
+             "Raise Shield inflicts Parried on Hit"]
+    mods, notes = models.raised_model([shield, main], texts, 2.0, main, parried=True)
+    assert not any(m.get("line") == "1% more Attack Damage" for m in mods)
+    assert any("already Parries the boss" in n["basis"] for n in notes)
+    assert "parried=parry_src" in inspect.getsource(assumptions)
+
+
+def test_blade_plunge_explosions_read_the_1_0_tables_at_its_gem_level():
+    from types import SimpleNamespace
+
+    from builder.preview import plunge
+
+    # (MECHR7, an OVERCOUNT: poe2db's provisional 244 / 155 = 1.57 and x2 primed) 1.0's Explosion set over the plunge's
+    assert plunge.explosion_ratio(20) == pytest.approx(1.20 / 0.94)
+    assert plunge.explosion_ratio(13) == pytest.approx(0.78 / 0.66)
+    assert plunge.explosion_ratio(None) == plunge.explosion_ratio(20)
+    assert plunge.explosion_ratio(99) == pytest.approx(4.34 / 2.48)
+    assert plunge.PRIMED_MORE == 2.5
+    stats = {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0}
+    at13 = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge", gem_level=13), stats)
+    at20 = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge", gem_level=20), stats)
+    assert at13[2] == pytest.approx(2.0 * 6.0 / 3 * 1000 * 0.78 / 0.66)
+    assert at20[2] / at13[2] == pytest.approx((1.20 / 0.94) / (0.78 / 0.66))
+    assert "gem level 13" in at13[1][0]["basis"] and "150% more" in at13[1][0]["basis"]
+
+
+def test_moving_sand_disks_hit_the_boss_by_their_path(monkeypatch):
+    # (MECHR7; the manager's RULING 16 Dec 15:35, RESEARCH118 V1) a moving disk's headline hits from its path: 2.6 m x
+    # (1 + the build's Sand Disk Travel Distance), decelerating over its life, against the boss in melee
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert mechr1.disk_travel_pct(["15% increased Sand Disk Travel Distance", "20% reduced Sand Disk Travel Distance",
+                                   "10% increased Area of Effect"]) == (-5.0, "+15% -20%")
+    # RESEARCH118's worked examples: Sand Scour's 0.7 m disk, 1 m ahead: a big boss takes every tick, a small one fewer
+    assert mechr1.disk_path_hits(1.4, 0.7, 1.0, 0.0, 1.5) == 10
+    assert 4 <= mechr1.disk_path_hits(1.4, 0.7, 1.0, 0.0, 0.5) <= 6
+    # a longer path carries the disk past a small boss sooner; never more ticks than its life holds
+    assert mechr1.disk_path_hits(1.4, 0.7, 1.0, 45.0, 0.3) < mechr1.disk_path_hits(1.4, 0.7, 1.0, 0.0, 0.3)
+    assert mechr1.disk_path_hits(1.2, 0.9, 0.0, 0.0, 9.0) <= 8 and mechr1.disk_path_hits(0.4, 0.5, 1.0, 0.0, 9.0) <= 3
+    hits, how = mechr1.disk_path_model("Sand Scour", [], 1.5)
+    assert hits == {"Sand Disks": 10} and "LOW-MEDIUM" in how and "2.6 m" in how
+    assert mechr1.disk_path_model("Spark", [], 1.5) == ({}, "")
+    # the headline takes the path's hits; the 1-hit and every-hit rows either side
+    sets = [{"label": "Strike", "TotalDPS": 100.0, "Speed": 1.0}, {"label": "Sand Disk", "TotalDPS": 30.0, "Speed": 1.0}]
+    shares = {"plain": 0.5, "sand": 0.5}
+    one, _ = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares)
+    assert abs(one[0]["value"] - 15.0) < 1e-6  # 0.5 x 100 + 0.5 x 130 = 115
+    mods, notes = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares, path=({"Sand Disk": 4}, "HOW"))
+    assert abs(mods[0]["value"] - 60.0) < 1e-6  # 0.5 x 100 + 0.5 x (100 + 4 x 30) = 160
+    basis = notes[0]["basis"]
+    assert "HOW" in basis and "ONE hit a disk x1.150" in basis and "x2.500" in basis  # every hit: 10 x 30
+    # the path never passes the disk's ticks (DISK_MAX_HITS)
+    capped, _ = mechr1.stance_variant_model("Sword Slash", "Strike", sets, shares, path=({"Sand Disk": 99}, "HOW"))
+    assert abs(capped[0]["value"] - 150.0) < 1e-6
+
+
+def test_a_pressed_side_skill_with_no_use_speed_gets_no_presses_not_a_crash():
+    # (MECHR7, the manager 16 Dec 16:11; POE2T30143: Gladiator's Prowess pressed as a side skill, use speed 0 ->
+    # ZeroDivisionError in inner.press_sync) no presses, a note
+    from types import SimpleNamespace
+    from builder.search import models
+    from builder.search.inner import Search
+    prowess = "Gladiator's Prowess"
+    groups = [{"index": 1, "main": False, "enabled": True, "fullDPS": False, "fromItem": False,
+               "gems": [{"name": prowess, "support": False, "enabled": True}]}]
+    gem = {"name": prowess, "support": False, "skillTypes": ["Attack"]}
+    objective = SimpleNamespace(full=False, press_busy=0.0, upkeep_busy=0.0, upkeep_rates={})
+    setattr(objective, models.PRESS_CHOICES, {prowess: 0.5})
+    build = SimpleNamespace(objective=objective, groups=lambda: groups,
+                            ctx=SimpleNamespace(gems={prowess: gem}, all_gems={prowess: gem}))
+    search = Search.__new__(Search)
+    search.build = build
+    search.press_rows = {prowess: {"row": {"index": 1, "name": prowess, "speed": 0.0}}}
+    search.upkeep_sync = lambda: False
+    assert search.press_sync() is True  # (the choice dropped: a change)
+    assert objective.press_busy == 0.0 and models.press_choices(build) == {}
+    assert objective.press_no_speed == [prowess]
+    note = models.press_no_speed_note(objective)
+    assert prowess in note["value"] and "UNDERCOUNT" in note["basis"]
+    assert models.press_no_speed_note(SimpleNamespace(press_no_speed=[])) is None
+
+
+def test_eroding_sands_with_sand_scour_as_main_counts_each_disks_path_hits():
+    # (MECHR7, the manager 16 Dec 16:11 row 2: one hit a disk was an UNDERCOUNT) frenzy_disks' disks as path hits
+    from builder.search import mechr1
+    got = mechr1.frenzy_disks("Sand Scour", 1.0, 0.5)  # 3 disks a Frenzy use x 0.5/s
+    assert got[0] == 1.5
+    big = mechr1.path_disk_hits(got, "Sand Scour", [], 1.5)
+    assert big[0] == 1.5 * 10 and "from its path" in big[2]
+    small = mechr1.path_disk_hits(got, "Gladiator's Prowess", [], 0.3)
+    assert small[0] == 1.5 * mechr1.disk_path_hits(1.4, 0.7, 1.0, 0.0, 0.3)
+    assert mechr1.path_disk_hits((0.0, 10, "none"), "Sand Scour", [], 1.5) == (0.0, 10, "none")
+    assert mechr1.path_disk_hits(got, "Spark", [], 1.5) == got
+    # eroding_break reads the path's hits and doesn't call them one a disk
+    text = mechr1.eroding_break("Hits from Sand Disks created by Supported Skills Break 100 Armour",
+                                {"_sand_disks": big})
+    assert text[0] == 100 * 15 and "read as one hit" not in text[3]
+
+
+def test_wind_blade_consumer_dash_pops_the_waiting_blades():
+    """(MECHR8) Rending Dash / Siege of Sands / Time set the main's Wind Blades off as though they stored m% more."""
+    f = mechr1.wind_blade_dash_dps
+    # fast hits: 4 hits/s x 1 blade, 200 stored each: F 2.5 s, C 4.5 s. A dash every 4 s (<= C): 10 popped at x4.75
+    dps, act, row = f(4.0, 1, 1000, 0.25, 375)
+    assert dps == pytest.approx(10 * 200 * 4.75 / 4) and act == pytest.approx(2.5) and row == pytest.approx(dps)
+    # a dash every 10 s (> C): the natural cycles go on, one cycle a dash popped at +375%
+    dps, act, row = f(4.0, 1, 1000, 0.1, 375)
+    assert dps == pytest.approx(2000 / 4.5 + 0.1 * 10 * 200 * 3.75)
+    assert row == pytest.approx(2000 / 4.5 + 0.1 * (5 * 2.5 + 20) / 4.5 * 200 * 3.75) and row < dps
+    # continuous where the dash gap equals the cycle
+    a = f(4.0, 1, 1000, 1 / 4.5 + 1e-9, 375)[0]
+    b = f(4.0, 1, 1000, 1 / 4.5 - 1e-9, 375)[0]
+    assert a == pytest.approx(b, rel=1e-6)
+    # slow hits (2.5 s apart): a dash right after a hit pops its blade at +375%; the row: a random moment
+    dps, act, row = f(0.4, 1, 1000, 0.25, 375)
+    assert dps == pytest.approx(80 + 0.25 * 200 * 3.75) and row == pytest.approx(80 + 0.25 * 0.8 * 200 * 3.75)
+    # no consumer use: the plain blades
+    assert f(4.0, 1, 1000, 0.0, 375)[0] == pytest.approx(2000 / 4.5)
+    assert f(0.0, 1, 1000, 0.25, 375) == (0.0, 0.0, 0.0)
+
+
+def test_wind_blade_model_reads_the_side_consumers(monkeypatch):
+    from builder import rules10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    row = {"TotalDPS": 4000.0, "AverageHit": 1000.0, "CritChance": 0.0, "PhysicalHitAverage": 1000.0,
+           "PhysicalCritAverage": 2000.0}
+    plain = mechr1.wind_blade_model("Ice Strike", True, 1, [], row)[0][0]["value"]
+    mods, notes = mechr1.wind_blade_model("Ice Strike", True, 1, [], row, [("Rending Dash", 0.25, 375.0)])
+    assert mods[0]["value"] == pytest.approx(100 * 2375 / 4000, abs=1e-3) and mods[0]["value"] > plain
+    assert "Rending Dash" in notes[0]["basis"] and "without it" in notes[0]["play"]
+    # an unused consumer adds nothing and says so; the main itself is never its own consumer
+    mods, notes = mechr1.wind_blade_model("Ice Strike", True, 1, [], row, [("Rending Dash", 0.0, 375.0)])
+    assert mods[0]["value"] == pytest.approx(plain) and "isn't used" in notes[0]["basis"]
+    mods, _ = mechr1.wind_blade_model("Siege of Sands", True, 1, [], row, [("Siege of Sands", 0.5, 250.0)])
+    assert mods[0]["value"] == pytest.approx(plain)
+    # two consumers: one stream, uses summed, magnitude weighted by uses
+    mods, _ = mechr1.wind_blade_model("Ice Strike", True, 1, [], row,
+                                      [("Rending Dash", 0.125, 375.0), ("Siege of Sands", 0.125, 250.0)])
+    assert mods[0]["value"] == pytest.approx(100 * mechr1.wind_blade_dash_dps(4.0, 1, 1000, 0.25, 312.5)[0] / 4000,
+                                             abs=1e-3)
+
+
+def test_rending_dash_consumes_the_boss_blood_loss_as_life_loss():
+    """(MECHR8) Rending Dash: 100% of the boss's Blood Loss Consumed a dash, 50% of it lost as Life."""
+    dash = [("Rending Dash", 0.2, {mechr1.DASH_CONSUME_STAT: 100, mechr1.DASH_LOSS_STAT: 50})]
+    dps, notes = mechr1.dash_blood_loss("Sword Slash", dash, 1000.0, 0.0, 0.0)
+    assert dps == pytest.approx(500.0) and "Bleed DPS" in notes[0]["basis"] and "without it" in notes[0]["play"]
+    # the "causes Blood Loss" hit lines add their share of the main's Physical hit DPS
+    dps, _ = mechr1.dash_blood_loss("Sword Slash", dash, 1000.0, 2000.0, 0.1)
+    assert dps == pytest.approx(0.5 * (1000 + 200))
+    # any rate above 0 takes it all (READING: no decay); levelStats missing: the 1.0 constants
+    assert mechr1.dash_blood_loss("Sword Slash", [("Rending Dash", 0.01, {})], 1000.0, 0.0, 0.0)[0] == pytest.approx(500)
+    # not used, no Bleed, a Blood Hunt main, no dash: 0
+    assert mechr1.dash_blood_loss("Sword Slash", [("Rending Dash", 0.0, {})], 1000.0, 0.0, 0.0)[0] == 0.0
+    assert mechr1.dash_blood_loss("Sword Slash", dash, 0.0, 2000.0, 0.0)[0] == 0.0
+    assert mechr1.dash_blood_loss("Blood Hunt", dash, 1000.0, 0.0, 0.0)[0] == 0.0
+    assert mechr1.dash_blood_loss("Sword Slash", [], 1000.0, 0.0, 0.0) == (0.0, [])
+
+
+def test_slicing_winds_buff_adds_wind_blades_on_sword_attacks(monkeypatch):
+    """(MECHR8) Slicing Winds' buff: 1 Wind Blade a Sword Attack hit while up (gem-10's uptime, build.slicing_winds_up)."""
+    from types import SimpleNamespace
+    from builder import rules10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    row = {"TotalDPS": 4000.0, "AverageHit": 1000.0, "CritChance": 0.0, "PhysicalHitAverage": 1000.0,
+           "PhysicalCritAverage": 2000.0}
+    # the buff alone, up half the fight: 0.5 blades a hit on average
+    mods, notes = mechr1.wind_blade_model("Sword Slash", True, 0.5, [], row, slicing_up=0.5)
+    assert mods[0]["value"] == pytest.approx(100 * mechr1.wind_blade_dps(4.0, 0.5, 1000) / 4000, abs=1e-3)
+    assert "Slicing Winds' buff up 50%" in notes[0]["basis"] and "Wind Blades support" not in notes[0]["basis"]
+    mods, notes = mechr1.wind_blade_model("Sword Slash", True, 1.5, [], row, slicing_up=0.5)
+    assert "the Wind Blades support, Slicing Winds' buff up 50%" in notes[0]["basis"]
+    mods, notes = mechr1.wind_blade_model("Sword Slash", True, 1, [], row)
+    assert "Slicing Winds' buff not up" in notes[0]["basis"]
+    sword = SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(type="One Hand Sword")})
+    axe = SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(type="One Hand Axe")})
+    attack = Skill("Sword Slash", 1, attack=True)
+    assert mechr1.is_sword_attack(sword, attack) and not mechr1.is_sword_attack(axe, attack)
+    assert not mechr1.is_sword_attack(sword, Skill("Spark", 1)) and not mechr1.is_sword_attack(SimpleNamespace(), attack)
+
+
+def test_full_dps_entry_asks_pob_when_build_stats_has_no_skill_dps():
+    """(MECHR8; POE2T30166) build.stats holds SkillDPS only under a Full DPS objective: ask PoB otherwise."""
+    from builder.search.assumptions import full_dps_entry
+
+    class Fake:
+        def __init__(self, stats):
+            self.stats, self.calls = stats, 0
+
+        def call(self, what, fields=()):
+            self.calls += 1
+            return {"SkillDPS": [{"name": "Best Bleed DPS", "dps": 23.0}, {"name": "Blood Hunt", "dps": 54.0}]}
+
+    off = Fake({"FullDPS": 82.0})
+    assert full_dps_entry(off, "Best Bleed DPS") == pytest.approx(23.0) and off.calls == 1
+    on = Fake({"SkillDPS": [{"name": "Best Bleed DPS", "dps": 40.0}]})
+    assert full_dps_entry(on, "Best Bleed DPS") == pytest.approx(40.0) and on.calls == 0
+    assert full_dps_entry(on, "Best Poison DPS") == 0.0
+
+
+def test_queens_procession_built_is_priced_from_pobs_row_at_the_sprint_share(monkeypatch):
+    """(MECHR8) The bridge builds the 1.0 swarm from Devotion to the King; its rows price PoB's own hit: per use
+    TotalDPS / speed, one hit per repeat interval (PoB's cooldown), x the bout's average stack more, over the bout's share
+    of a bout + 6 s cycle, against the main skill; labelled "needs the quest"."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    # level 20 (character 90): self-hit 49; 0.65 x 49 x 1.5 x 2 / T = 1 / 10.5 -> stun at tick 11, 10 ticks a bout
+    stats = {"StunThreshold": 0.65 * 49 * 3 * 10.5}
+    row = {"name": "Queen's Procession", "TotalDPS": 1000.0, "speed": 2.0, "cooldown": 0.33}
+    from builder.search import models
+
+    rows = models.queens_procession_model(90, stats, 1000.0, pob_row=row)
+    rate = 1 / 0.33
+    swarm = 500.0 * 1.09 * rate
+    bout = 10 / rate
+    share = bout / (bout + 6.0)
+    assert rows[0]["added"] == pytest.approx(share * (swarm - 1000.0), abs=1e-6)
+    assert "needs the quest" in rows[0]["label"] and "_ticks" not in rows[0] and "_how" not in rows[0]
+    # the swarm doesn't beat the main skill: 0
+    low = models.queens_procession_model(90, stats, 5000.0, pob_row=row)[0]
+    assert low["added"] == 0 and low["value"] == 0
+    # unbuilt (no row): the old rows, no private keys left
+    old = models.queens_procession_model(90, stats, 1000.0)[0]
+    assert "added" not in old and "_mult" not in old
+
+
+def test_qp_level_ratio_matches_pob_built_row():
+    """(MECHR9, POE2T30171) PoB levels the built Queen's Procession 20 -> 23 under "+3 to Level of all Skills"; its row's
+    TotalDPS went 10.73 -> 12.36: the BaseMultiplier ratio QP_10 holds for 23 / 20."""
+    from builder.search import models
+
+    ratio = (1 + models.QP_10[23][2] / 10000) / (1 + models.QP_10[20][2] / 10000)
+    assert abs(ratio - 12.364550289 / 10.726861509) < 0.002
+
+
+def test_arena_blood_loss_reads_the_skill_stat_or_the_grant():
+    """(MECHR9) Blood of the Arena's 20% of Physical hit damage as Blood Loss: from PoB's built skill (its level stats),
+    else from the grant line; disabled or absent: 0."""
+    stat = mechr1.ARENA_STAT
+    got, how = mechr1.arena_blood_loss([{"name": "Blood of the Arena", "levelStats": {stat: 25}}], [])
+    assert got == pytest.approx(0.25) and "PoB's skill" in how
+    assert mechr1.arena_blood_loss([{"name": "Blood of the Arena", "levelStats": {}}], [])[0] == pytest.approx(0.20)
+    assert mechr1.arena_blood_loss([{"name": "Blood of the Arena", "disabled": True}],
+                                   ["Grants Skill: Blood of the Arena"])[0] == 0.0
+    assert mechr1.arena_blood_loss([], ["Grants Skill: Blood of the Arena"])[0] == pytest.approx(0.20)
+    assert mechr1.arena_blood_loss([{"name": "Sand of the Dunes"}], ["20% increased Damage"]) == (0.0, "")
+
+
+def test_arena_blood_loss_is_off_under_the_0_5_rules(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mechr1.arena_blood_loss([], ["Grants Skill: Blood of the Arena"]) == (0.0, "")
+
+
+def test_arena_share_feeds_the_dash_blood_loss():
+    """(MECHR9) the share adds to the hit share Rending Dash's Consume reads: 20% of 100 Physical hit DPS x 50%."""
+    dps, _ = mechr1.dash_blood_loss("Sword Slash", [("Rending Dash", 0.2, {})], 0.0, 100.0, 0.20)
+    assert dps == pytest.approx(10.0)
+
+
+def test_bloodhound_fill_counts_hit_blood_loss():
+    """(MECHR9, the manager 19:22; an UNDERCOUNT) Blood Loss from hits (the HIT_BLOOD_LOSS lines, Blood of the Arena)
+    adds to the Mark's buildup: 20% of 100 Physical a hit x 2 hits/s = 40/s beside 60 Bleed DPS."""
+    from builder.search import models
+
+    base = {"BleedDPS": 60.0, "HeavyStunPerDamage": 0.01, "PhysicalHitAverage": 100.0, "Speed": 2.0, "HitChance": 100,
+            "_main_share": 1.0}
+    before, _ = models.bloodhound_fill(base)
+    after, how = models.bloodhound_fill({**base, models.HIT_BLOOD_KEY: 0.20})
+    assert after == pytest.approx(before * 100 / 60) and "+ hits" in how
+    # hits alone, no Bleeding, still fill it
+    assert models.bloodhound_fill({**base, "BleedDPS": 0.0, models.HIT_BLOOD_KEY: 0.20})[0] > 0
+
+
+def test_hit_blood_loss_share_reads_lines_and_arena():
+    from builder.search import models
+
+    lines = ["15% of Physical damage dealt by your Hits causes Blood Loss", "20% increased Damage"]
+    assert models.hit_blood_loss_share(lines, []) == pytest.approx(0.15)
+    assert models.hit_blood_loss_share(lines, [Skill("Blood of the Arena", 5)]) == pytest.approx(0.35)
+    assert models.hit_blood_loss_share([], [Skill("Sand of the Dunes", 5)]) == 0.0
+
+
+def test_mark_model_publishes_the_marks_cast_rate():
+    """(MECHR9, POE2T30175) mark_model's Mark note carries the uses it casts the Mark at (MARK_PRESSES_KEY), 1 / its
+    application period, so the Mana cost cap charges the Mark at them, not at its cooldown (0.797/s there vs 1 / 8 s)."""
+    from builder.search import models
+
+    main = Skill("Boneshatter", group=1, attack=True, melee=True, cast_time=1.0)
+    mark = Skill("Bloodhound's Mark", group=2, cast_time=0.5, cooldown=0.5)
+    stats = {"BleedDPS": 0.0, "HeavyStunBuildupAvg": 5.0, "CritChance": 0, "PhysicalHitAverage": 2000.0,
+             "Speed": 2.0, "HitChance": 100}
+    _, notes = models.mark_model([main, mark], stats, main)
+    cast = next(n[models.MARK_PRESSES_KEY] for n in notes if models.MARK_PRESSES_KEY in n)
+    assert set(cast) == {"Bloodhound's Mark"}
+    assert 0 < cast["Bloodhound's Mark"] < 1 / 0.5  # (once an application, never at its 0.5 s cooldown)
+
+
+def test_side_mana_spend_charges_a_mark_at_its_models_rate():
+    """(MECHR9) side_mana_spend reads build.item_presses' rate for the Mark (model_press_rates), not its cooldown."""
+    from builder.search import assumptions, models
+
+    class B:
+        def __init__(self):
+            setattr(self, models.ITEM_PRESSES, {"Bloodhound's Mark": (0.125, "cast as mark_model applies it")})
+
+        def main_group(self):
+            return {"index": 1}
+
+        def groups(self):
+            return [{"index": 1, "gems": [{"name": "Blood Hunt"}]}, {"index": 2, "gems": [{"name": "Bloodhound's Mark"}]}]
+
+        def call(self, what, **kw):
+            return {"rates": [{"index": 2, "name": "Bloodhound's Mark", "manaCost": 79.0, "speed": 0.797,
+                               "cooldown": 1.25}]}
+
+    spend, how = assumptions.side_mana_spend(B())
+    assert spend == pytest.approx(79.0 * 0.125) and "its own model" in how

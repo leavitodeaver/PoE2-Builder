@@ -140,13 +140,71 @@
     1.0 KeywordPopups WindBlades (export 27404403). Blades a hit: the main group's Wind Blades support
     (apply_x_wind_blade_stacks_on_hit, read through the bridge's supportStats), +N from the unique line on a boss.
     Hits/s = PoB TotalDPS / AverageHit; stored 20% of PoB's Physical hit average taken after mitigation as Impale's
-    (MEDIUM). Faster than one hit per 2 s: a cycle of 10 / (k r) + 2 s for 10 blades; READING (RE-CHECK at 1.0): a hit
+    (MEDIUM). (MECHR8) Slicing Winds' buff adds 1 blade a hit x its uptime on a Sword Attack main (the uptime is
+    gem-10's r10_gemr1.slicing_winds, read as build.slicing_winds_up; 0 until published). Faster than one hit per 2 s: a cycle of 10 / (k r) + 2 s for 10 blades; READING (RE-CHECK at 1.0): a hit
     at the cap adds none and doesn't reset the delay. The other reading gives ~0 while hitting non-stop. Not read here
-    (UNDERCOUNTS, named): Slicing Winds' Sword buff, Sand Disks (Maraketh node, UniqueSandDisksApplyWindBlades1),
-    armour_and_evasion42_ (not on the 1.0 tree export), "Wind Blades ... to not expire", and the consumers' +250% final
-    (Siege of Sands / Time, Rending Dash). Inflicters checked: GrantedEffectStatSets / Mods / PassiveSkills users of
-    every wind_blade stat id, game 27404403, 16 Dec; poe2db not yet checked (UNVERIFIED second source).
-  sources: ["builder/search/mechr1.py (wind_blade_dps, wind_blade_model)", "builder/search/assumptions.py (after the totem-kind block)"]
+    (UNDERCOUNTS, named): Sand Disks (Maraketh node, UniqueSandDisksApplyWindBlades1),
+    armour_and_evasion42_ (not on the 1.0 tree export) and "Wind Blades ... to not expire". Inflicters checked:
+    GrantedEffectStatSets / Mods / PassiveSkills users of every wind_blade stat id, game 27404403, 16 Dec; poe2db not yet
+    checked (UNVERIFIED second source). (MECHR8) The CONSUMERS are read: a side Rending Dash (375% at gem level 20; the
+    unique's 400%), Siege of Sands / Siege of Time (250%) at their own use rate (cooldown, else the search's press) set the
+    blades off "as though they stored N% more damage" (active_skill_consume_wind_blade_with_magnitude_+%_final_on_hit);
+    the play: dash while the blades wait (wind_blade_dash_dps), a row for a dash at a random moment. Real PoB POE2T30159:
+    Sword Slash + Wind Blades + Rending Dash 0.19/s, blades 38 -> 153 DPS.
+  sources: ["builder/search/mechr1.py (wind_blade_dps, wind_blade_dash_dps, wind_blade_model)", "builder/search/assumptions.py (after the totem-kind block; Assumptions.side_uses / wind_blade_consumers)"]
+  status: proposed
+
+- id: model-mechr8-rending-dash-blood-loss
+  title: "Rending Dash Consumes the boss's Blood Loss: 50% of it lost as Life (1.0 sword_dash stats), from the Bleeding and 'causes Blood Loss' lines, while the dash is used"
+  kind: model
+  model: dash_blood_loss
+  match: '^sword_dash_%_consumed_blood_loss_to_deal_as_life_loss$'
+  stats: [sword_dash_consume_%_of_blood_loss, sword_dash_%_consumed_blood_loss_to_deal_as_life_loss]
+  skill: [Rending Dash]
+  confidence: MEDIUM-LOW
+  notes: >-
+    1.0 KeywordPopups BloodLoss: all Physical damage over time a target takes (Bleeding included) accumulates as Blood
+    Loss, at most its missing Life. Rending Dash (gem and unique): Consumes 100% of it a hit, Life Loss 50% of the
+    consumed, at 10% of maximum Life a second. Inflow: PoB's Best Bleed DPS + the "N% of Physical damage dealt by your
+    Hits causes Blood Loss" lines' share of the main's Physical hit DPS (as Blood Hunt's model). READING (RE-CHECK at
+    1.0): no decay is written, so any dash rate above 0 takes it all; 0 when the dash isn't used, with a Blood Hunt main
+    (it Consumes first), or with no Blood Loss. Added as a fixed DPS source (Life Loss bypasses mitigation).
+  sources: ["builder/search/mechr1.py (dash_blood_loss)", "builder/search/assumptions.py (after Blood Hunt)"]
+  status: proposed
+
+- id: model-mechr9-arena-blood-loss
+  title: "Blood of the Arena (1.0 Master at Arms, Pit Fighter): 20% of Physical hit damage causes Blood Loss, for Blood Hunt's and Rending Dash's Blood Loss readers"
+  kind: model
+  model: arena_blood_loss
+  match: '^Grants Skill: (?:Level \d+ )?Blood of the Arena$'
+  stats: ["skill_grants_%_of_physical_hit_damage_you_deal_causes_additional_blood_loss"]
+  skill: [Blood of the Arena]
+  confidence: MEDIUM
+  notes: >-
+    WeaponmasterBloodLossReservationPlayer's constant 20 (+0.25 a quality) reads "{0}% of Physical damage dealt by your
+    Hits causes Blood Loss" (skill_stat_descriptions), the text models.HIT_BLOOD_LOSS reads on items; as a skill stat it
+    never reached the line texts, so Blood Hunt's explosions and Rending Dash's Consume left it out (an UNDERCOUNT).
+    Read from PoB's built skill (its level stats), else from the grant line at the constant (a Persistent buff kept up).
+    Not read: Bloodhound's Mark's Blood Loss buildup (bloodhound_fill reads Bleeding only: named); the missing-Life cap
+    on Blood Loss (as the other readers).
+  sources: ["builder/search/mechr1.py (arena_blood_loss)", "builder/search/assumptions.py (arena_share, blood_hunt, the Rending Dash block)"]
+  status: proposed
+
+- id: model-mechr9-bloodhound-hit-blood-loss
+  title: "Bloodhound's Mark's Heavy Stun buildup from Blood Loss counts Blood Loss from hits (HIT_BLOOD_LOSS lines, Blood of the Arena), not only Bleeding"
+  kind: model
+  model: bloodhound_fill
+  match: '^(\d+(?:\.\d+)?)% of Physical damage dealt by your Hits causes Blood Loss$'
+  skill: [Bloodhound's Mark]
+  confidence: MEDIUM
+  notes: >-
+    models.bloodhound_fill read only the main skill's Bleed DPS as the boss's Blood Loss (an UNDERCOUNT with hit Blood
+    Loss). Now + hit share x the main's Physical hit damage a second (PhysicalHitAverage x hits/s), at the main's share
+    of the fight. mark_model sets the share from the build's lines and skills (models.hit_blood_loss_share); the other
+    mark_activations callers (Charged Mark, Curtain Call, Glory) pass no lines, so they get Blood of the Arena only.
+    Feeds the Activations (heavy_stun_rate's _blood_loss_fill), the no-expiry while Blood Loss, and Blood Explosion's
+    "more from Blood Loss" share.
+  sources: ["builder/search/models.py (hit_blood_loss_share, bloodhound_fill, mark_model, mark_activations)"]
   status: proposed
 
 - id: model-mechr1-ambush-corrupted-blood
@@ -668,3 +726,22 @@
     test_mechr1 test_ashcaller_boosts_the_next_fire_spells_after_each_fire_infusion_gained.
   sources: ["builder/search/r10_models10.py (ASHCALLER_BOOST, ashcaller_share, boost_support_shares)", "builder/search/conditions.py (evidence: build.fire_infusion_boost)"]
   status: proposed
+
+- id: model-mechr8-queens-procession-built
+  title: "Devotion to the King grants the 1.0 Queen's Procession (bridge parseMod); its swarm priced from PoB's row at the sprint share (needs the quest)"
+  kind: model
+  model: queens_procession_priced
+  match: '^locust_dash_damage_\+%_final_per_stack$'
+  stats: [locust_dash_damage_+%_final_per_stack, maximum_locust_stacks, locust_dash_self_hit_stun_multiplier_+%_final, base_cooldown_modifiable_repeat_interval_ms]
+  skill: [Queen's Procession]
+  confidence: MEDIUM
+  notes: >-
+    Over the 1.0 overlay the bridge parses "Grants Skill: Queen's Procession" (ModCache {nil} in vendor PoB) as an
+    ExtraSkill of QueensProcessionReservationPlayer (level from PoB's getGrantedSkillLevel), so the Ritualist node builds
+    a group (POE2T30168: "Tree:38813", fullDPS false). Assumptions.queens_procession_built prices it:
+    PoB's per use (TotalDPS / speed) x 1 / PoB's cooldown (the 0.3 s repeat interval) x the stun-bounded bout's average
+    Swarm's Advance more; a bout's share of bout + 6 s (stacks lost 4 s after, the bar's 2 s) x (swarm - main), 0
+    unless the swarm beats the main skill (POE2T30169: +12.3 on a Ritualist Twister skeleton). Labelled "needs the
+    quest" (quest flag 5708). Supersedes model-read-cov51-queens-procession's 0 whenever the overlay is on; 0.5 data
+    keeps it. The 27404403 skill text reads "not based on your Weapon's damage" (NonWeaponAttack) where GAP3's note
+    read the weapon: PoB's row is used either way.

@@ -329,6 +329,7 @@ def remnant_chain(other: float, sources: list[tuple[float, object, float]], chan
 #   uptimes through MECH-A's build.consume_stats where it is published (MECHB106, snap_stats), a GAP where it isn't (a
 #   lower reading for a build that stands in its own Shocked Ground).
 SNAP_OWN_CUT = os.environ.get("POE2_SNAP_OWN_CUT", "1") != "0"
+RALLY_LIFE = os.environ.get("POE2_RALLY_LIFE", "1") != "0"  # (MECHR12: recovery.RALLY_LIFE_STAT's note; 0: not read)
 SNAP = "Snap"
 SNAP_OWN_KEYS = ("_consumes", "_side_consumes")  # (MECHB106: build.consume_stats' keys snap_stats sets itself)
 
@@ -6556,6 +6557,32 @@ def herald_of_thunder(build: Build, main: models.Skill | None) -> tuple[float, l
     return models.herald_of_thunder_model(bolt, hits, kills, up.get("Shock", 0.0), storm, how)
 
 
+def full_dps_entry(build: Build, name: str) -> float:
+    """(MECHR8; the manager 16 Dec 18:40, an UNDERCOUNT) PoB's Full DPS entry `name` ("Best Bleed DPS", ...): from
+    build.stats when it holds the SkillDPS list, else asked of PoB. build.stats carries SkillDPS only under a Full DPS
+    objective (Objective.fields), so the readers that took it from build.stats alone read 0 otherwise: POE2T30166, a Blood
+    Hunt main beside a Bleeding Rapid Assault in Full DPS, build.stats had no SkillDPS while PoB's own list held Best
+    Bleed DPS 23.0, and Blood Hunt's explosions read 0.
+    (MECHR13, AUDIT100 A67-392: an OVERCOUNT) The entry is read at the scale Full DPS itself counts it at
+    (Objective.rescaled): entry_scales[name] x press_scales[press_key(name, source)]. A Bleed from a pressed side group
+    the player-time ledger holds below nonstop is scored at that share, and Rending Dash's Life Loss, Blood Hunt's
+    explosions and Haemocrystals fed it RAW (the whole nonstop Bleed). The ledger's press_scales are written in both
+    modes, so this holds outside Full DPS too; with no objective (or no scales) the scale is 1, as before."""
+    entries = (build.stats or {}).get("SkillDPS")
+    if entries is None:
+        entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+    objective = getattr(build, "objective", None)
+    entry_scales = getattr(objective, "entry_scales", None) or {}
+    press = getattr(objective, "press_scales", None) or {}
+
+    def scaled(e: dict) -> float:
+        scale = models.number(entry_scales.get(name, 1.0)) * models.number(
+            press.get(models.press_key(name, e.get("source")), 1.0))
+        return models.number(e.get("dps")) * max(scale, 0.0)
+
+    return max((scaled(e) for e in entries or [] if e.get("name") == name), default=0.0)
+
+
 def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
     """(COV72) (added DPS, notes) for the main skill's Haemocrystals (models.haemocrystals_model): its hits a second
     (PoB Speed x HitChance), the Bleed's duration, the strongest Bleed PoB counts (Best Bleed DPS: another skill's, the
@@ -6566,8 +6593,7 @@ def haemocrystals_crystals(build: Build, stats: dict, forbidden: set[str] = froz
                "ModSum:INC:AreaOfEffect", "ModSum:MORE:AreaOfEffect"]
     got = build.call("stats", fields=["Speed", "HitChance", "BleedDuration"] + hc_sums)
     hits = models.number(got.get("Speed")) * (models.number(got.get("HitChance")) or 100.0) / 100.0
-    bleed = max((models.number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS") or []
-                 if e.get("name") == "Best Bleed DPS"), default=0.0)
+    bleed = full_dps_entry(build, "Best Bleed DPS")  # (MECHR8: build.stats alone read 0 off a Full DPS objective)
     duration = models.number(got.get("BleedDuration")) or conditions_mod.AILMENT_DURATION["Bleed"]
     # (COV74, R95-4) the crystals are your own Physical Area Hit: your unflagged generic Damage / Physical Damage and
     # Area of Effect modifiers (the bridge's ModSum: the committed build's player modDB, no skill config, so Attack /
@@ -6663,7 +6689,8 @@ def parry_retaliation(build: Build, found: list[models.Skill], main: models.Skil
     hit, sword_how = models.number(row.get("AverageHit")), ""
     if swords is not None:  # (MECHR5: a dual-wield row's per-hand hit and the gem's level, mechr1.sword_slash_row_hit)
         slash_hit, slash_level, slash_how = mechr1.sword_slash_row_hit(row, group.get("gems") or [])
-        hit, sword_how = mechr1.sword_parry_hit(slash_hit, slash_level)
+        hit, sword_how = mechr1.sword_parry_hit(slash_hit, slash_level, mechr1.sword_parry_level(
+            getattr(getattr(build, "ctx", None), "level", 0)))  # (MECHR7: its own level, the character's)
         sword_how = f"{sword_how}; {slash_how}"
     dps, notes = models.parry_retaliation(plan.parries, hit,
                                           100.0 * models.hit_fraction(row))  # (A66-58: a no-hit Parry row hits 0)
@@ -8409,6 +8436,14 @@ def banner_place_rate(build, main_name: str | None) -> tuple[float, str]:
     total = sum(max(0.0, number(p["uses"])) for p in placed)
     return total, "; ".join(f"{p['name']} {number(p['uses']):.3f}/s ({p['how']})" for p in placed)
 
+def arena_share(build: Build, texts: list[str]) -> tuple[float, str]:
+    """(MECHR9) mechr1.arena_blood_loss on the build's own skills: Blood of the Arena's share of Physical hit damage as
+    Blood Loss (0, "" off the 1.0 rules or without it)."""
+    if not rules10.on():
+        return 0.0, ""
+    return mechr1.arena_blood_loss(build.call("activeSkills", levelStats=[mechr1.ARENA]).get("skills") or [], texts)
+
+
 def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Blood Hunt's explosions as the main skill (MECH75; models.blood_hunt_model's note): its
     level stats' explosion %, the other skills' Bleed PoB counts (Best Bleed DPS among the Full DPS skills: Blood Hunt
@@ -8418,18 +8453,23 @@ def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tup
         return 0.0, []
     # (R10 MODEL18: COST_CUT_READERS, an OVERCOUNT: the main's hits at what its pools pay)
     stats = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage",
-                                                             "MainHand.PhysicalHitAverage"]))
+                                                             "MainHand.PhysicalHitAverage", "BleedDPS"]))
     hits = models.number(stats.get("Speed")) * models.hit_fraction(stats)
-    bleed = max((models.number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS") or []
-                 if e.get("name") == "Best Bleed DPS"), default=0.0)
+    # (MECHR8, the manager 16 Dec 18:40; POE2T30166, an UNDERCOUNT: build.stats has no SkillDPS off a Full DPS objective,
+    # so this read 0) PoB's Best Bleed DPS asked of PoB when build.stats lacks it, or the main's own Bleed: the larger
+    # (Blood Hunt can't Bleed itself, so its own is 0 today; the larger, never both)
+    bleed = max(full_dps_entry(build, "Best Bleed DPS"), models.number(stats.get("BleedDPS")))
     scale, _ = conditions_mod.consumed_ignite_scale(1.0, hits, 0.0, conditions_mod.AILMENT_DURATION["Bleed"], False)
     raw = build.call("activeSkills", levelStats=[models.BLOOD_HUNT])
     got = next((s.get("levelStats") or {} for s in raw["skills"] if s["name"] == models.BLOOD_HUNT
                 and models.BLOOD_HUNT_STAT in (s.get("levelStats") or {})), {})
     pct = models.number(got.get(models.BLOOD_HUNT_STAT)) or models.BLOOD_HUNT_PCT
     share = sum(float(m.group(1)) / 100 for t in texts if (m := models.HIT_BLOOD_LOSS.match(t.strip())))
+    arena, arena_how = arena_share(build, texts)  # (MECHR9: Blood of the Arena's skill stat, an UNDERCOUNT before)
+    share += arena
     physical = models.number(stats.get("PhysicalHitAverage")) or models.number(stats.get("MainHand.PhysicalHitAverage"))
     dps, how = models.blood_hunt_model(pct, bleed, scale, physical * hits, share)
+    how += f"; {arena_how}" if arena_how else ""
     return dps, [{"label": "Blood Hunt's explosions (Blood Loss as Life Loss)*", "value": f"{dps:,.0f} DPS",
                   "basis": how, "confidence": "MEDIUM"}]
 
@@ -9871,9 +9911,15 @@ class Assumptions:
             mr1w_k = next((number((r.get("supportStats") or {}).get(mechr1.WIND_BLADE_STAT)) for r in build.call(
                 "activeSkills", supportStats=[mechr1.WIND_BLADE_STAT])["skills"] if r.get("name") == main.name
                 and r.get("group") == main.group and not r.get("disabled")), 0.0)
+            # (MECHR8) Slicing Winds' buff: its Sword Attacks apply 1 Wind Blade while it is up (gem-10's
+            # r10_gemr1.slicing_winds publishes the uptime as build.slicing_winds_up; 0 until it does). (MECHR13,
+            # A67-393) run for THIS pass: the writer sits later in models(), so the attribute alone was a pass stale.
+            mr1w_sw = mechr1.slicing_winds_uptime(build, main, stats) if mechr1.is_sword_attack(build, main) else 0.0
+            mr1w_k += mr1w_sw * mechr1.SLICING_WINDS_BLADES
             if mr1w_k > 0:
                 mr1w_mods, mr1w_notes = mechr1.wind_blade_model(
-                    main.name, True, mr1w_k, line_texts, build.call("stats", fields=mechr1.WIND_BLADE_FIELDS))
+                    main.name, True, mr1w_k, line_texts, build.call("stats", fields=mechr1.WIND_BLADE_FIELDS),
+                    self.wind_blade_consumers(main), slicing_up=mr1w_sw)  # (MECHR8: consumers, Slicing Winds)
                 stat_mods, stat_notes = stat_mods + mr1w_mods, stat_notes + mr1w_notes
             build.wind_blades_inflicted = sum(  # (MECHR2: "Gain Sand-Ingrained after inflicting a total of N Wind Blades")
                 number(n.get("inflicted")) for n in mr1w_notes) if mr1w_k > 0 else 0.0
@@ -11103,8 +11149,17 @@ class Assumptions:
             build.kills_main = max(number(full_own[0]) - number(zero_own[0]), 0.0)
         else:
             build.kills_full, build.kills_main = build.kills, 0.0
+        corpse_users = None
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: COV40's ConsumedCorpseRecently route)
-            build.corpses_consumed = self.corpses_consumed(found, main, stats)
+            corpse_users = self.corpse_consumers(found, main, stats)
+            build.corpses_consumed = self.corpses_consumed(found, main, stats, corpse_users)
+        # (MECHR12: models.CORPSE_FLOW's note) the corpses the build's own consumers take, for the charge reader's
+        # "when you Consume a Corpse" / Profane Ritual / Devour gains
+        build.corpse_flow = (self.corpse_flow(found, main, stats, texts, corpse_users)
+                             if models.CORPSE_FLOW and (any(s.corpses for s in found)
+                                                        or any(models.CONSUME_CORPSE_EVENT.search(t)
+                                                               or models.CONSUMED_CORPSE.search(t) for t in texts))
+                             else None)
         heart_texts = [e["text"] for e in source_lines]
         heart_def = (build.call("stats", fields=["Armour", "PhysicalDamageReductionMax"])
                      if any(models.HEARTBOUND.match(t.strip()) for t in heart_texts) else {})  # (MECHD29, R102-25)
@@ -11929,6 +11984,10 @@ class Assumptions:
                                             "basis": crush_how, "confidence": "MEDIUM"}]
         presses: dict[str, tuple[float, str]] = {}  # (item-granted skills the build presses: models.ITEM_PRESSES)
         presses.update(navira_presses)  # (COV80: Navira's Well / Oasis pressed on cooldown, models.navira_model)
+        # (MECHR9; POE2T30175, an UNDERCOUNT: models.MARK_PRESSES_KEY's note) a side Mark's Mana at the uses mark_model
+        # casts it at, not its cooldown
+        presses.update({name: (rate, "cast as mark_model applies it") for n in mark_notes
+                        for name, rate in (n.get(models.MARK_PRESSES_KEY) or {}).items()})
         # (Bastion of Light's shield taps, MECHC21; Window to Paradise's Exposure too, MECH98)
         if models.raised_lines([e["text"] for e in source_lines]):
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or "")
@@ -11936,7 +11995,7 @@ class Assumptions:
             held = name if name in recovery_mod.ACTIVE_BLOCK_CHANNELS else ""
             raised_mods, raised_notes = models.raised_model(
                 found, raised_texts, metres, main, taps, models.hits_per_second(stats), parry_eats,
-                models.parried_keep(build, name) if parry_eats else 0.0, held)
+                models.parried_keep(build, name) if parry_eats else 0.0, held, parried=parry_src)  # (MECHR7)
             hand_mods, hand_notes = hand_mods + raised_mods, hand_notes + raised_notes
             plan = models.raised_plan(found, raised_texts, metres, taps, held)  # (its taps are presses: the button cap's)
             if plan.taps > 0:
@@ -13342,9 +13401,16 @@ class Assumptions:
             mr1sv_shares = mechr1.coat_shares(
                 mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window else
                 mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both), mr1sv_pb, mr1sv_ps)
-            # (MECHR4 row b: the main's Sand Disks a second, for Eroding Sands in conditions, a round behind)
-            build.sand_disks = (*mechr1.variant_disks(main.name, mr1sv_u, mr1sv_shares, by_time=bool(mr1sv_window)),
-                                main.name)
+            # (MECHR4 row b: the main's Sand Disks a second, for Eroding Sands in conditions, a round behind; MECHR7:
+            # disk HITS on the boss a second, each moving disk at its path's hits, mechr1.disk_path_model)
+            mr7dp_lines = r10_models10.build_lines(build)
+            mr7dp_path = mechr1.disk_path_model(main.name, mr7dp_lines, self.spread_boss_radius())
+            mr7dp_vd = list(mechr1.variant_disks(main.name, mr1sv_u, mr1sv_shares, by_time=bool(mr1sv_window)))
+            mr7dp_n = next(iter(mr7dp_path[0].values()), 1)
+            if mr7dp_vd[0] > 0 and mr7dp_n != 1:
+                mr7dp_vd[0] *= mr7dp_n
+                mr7dp_vd[2] += f" x {mr7dp_n} hit(s) a disk on the boss from its path (LOW-MEDIUM, RESEARCH118)"
+            build.sand_disks = (*mr7dp_vd, main.name)
             # (MECHR5 row 2: the Sand Stance entries the main spends, before coats; a channel spends every entry, LOW)
             mr5sp_raw = mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both)
             build.sand_spent = (mr1sv_sand if mr1sv_window else mr1sv_u * (mr5sp_raw["sand"] + mr5sp_raw["both"]),
@@ -13352,7 +13418,8 @@ class Assumptions:
             mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
-                "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window))
+                "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window),
+                path=mr7dp_path)
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
         if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on():
             # (MECHR4: Blade Plunge's Sand Disks from its Sand Stance uses, for Eroding Sands in conditions, a round
@@ -13373,8 +13440,9 @@ class Assumptions:
                                                 both=mechr1.both_entries(mr4bp_st))
             mr4bp_others = mr4bp_buried.blade_supply(build, main, stats, only={mr4bp_buried.EARTHREND, mr4bp_buried.RAIN},
                                                      reach=mr4bp_buried.EXPLODE_REACH).rate  # (MECHR4: others' Blades)
-            build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"], mr4bp_others),
-                                main.name)
+            mr7bp_limit = 10 + r10_models10.blade_limit_bonus(r10_models10.build_lines(build))  # (MECHR7: plunge.py's)
+            build.sand_disks = (*mechr1.plunge_disks(mr4bp_u, mr4bp_shares["sand"] + mr4bp_shares["both"], mr4bp_others,
+                                                     mr7bp_limit), main.name)
             build.sand_spent = (mr4bp_u * (mr4bp_shares["sand"] + mr4bp_shares["both"]), main.name)  # (MECHR5 row 2)
         if main is not None and rules10.on():
             # (MECHR5 row 2, mechr1.SIDE_STANCE_DISKS' note: the Sand Stance entries left for an Eroding Sands skill
@@ -13406,10 +13474,12 @@ class Assumptions:
             mr4fv_f, mr4fv_fh = conditions_mod.charges_reaching(build, "Frenzy", main.name)
             mr4fv_shares = mechr1.frenzy_shares(mr4fv_u, mr4fv_f)
             mr4fv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            mr7fv_lines = r10_models10.build_lines(build)
+            mr7fv_path = mechr1.disk_path_model(main.name, mr7fv_lines, self.spread_boss_radius())
             mr4fv_mods, mr4fv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr4fv_sets, mr4fv_shares,
                 f"Frenzy Charges reaching it {mr4fv_f:.3f}/s ({mr4fv_fh or 'none'}) for its {mr4fv_u:.2f} uses/s: "
-                f"{mr4fv_shares['frenzy']:.0%} of its uses fire 3 Sand Disks")
+                f"{mr4fv_shares['frenzy']:.0%} of its uses fire 3 Sand Disks", path=mr7fv_path)
             hand_mods, hand_notes = hand_mods + mr4fv_mods, hand_notes + mr4fv_notes
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)
@@ -14737,6 +14807,24 @@ class Assumptions:
         blood, blood_notes = blood_hunt(build, main, [e["text"] for e in source_lines])  # (MECH75: Blood Loss explosions)
         hand_mods += [models.added_input("BloodHunt", blood)] if blood > 0 else []
         hand_notes += blood_notes
+        if main is not None and rules10.on():  # (MECHR8: Rending Dash Consumes the boss's Blood Loss as Life Loss)
+            mr8d = self.side_uses(main, (mechr1.RENDING_DASH,))
+            mr8d_dps, mr8d_notes = (0.0, [])
+            if mr8d:
+                mr8d_hit = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage",
+                                                                             "MainHand.PhysicalHitAverage", "BleedDPS"]))
+                # (the main's own Bleed, PoB's BleedDPS at what its pools pay; or PoB's Best Bleed DPS among the Full DPS
+                # skills when build.stats holds it (POE2T30162: it often doesn't): the larger, never both)
+                mr8d_dps, mr8d_notes = mechr1.dash_blood_loss(
+                    main.name, mr8d,
+                    max(number(mr8d_hit.get("BleedDPS")), full_dps_entry(build, "Best Bleed DPS")),
+                    (number(mr8d_hit.get("PhysicalHitAverage")) or number(mr8d_hit.get("MainHand.PhysicalHitAverage")))
+                    * number(mr8d_hit.get("Speed")) * models.hit_fraction(mr8d_hit),
+                    sum(float(m.group(1)) / 100 for e in source_lines
+                        if (m := models.HIT_BLOOD_LOSS.match(str(e["text"]).strip())))
+                    + arena_share(build, [str(e["text"]) for e in source_lines])[0])  # (MECHR9: Blood of the Arena)
+            hand_mods += [models.added_input("RendingDashBloodLoss", mr8d_dps)] if mr8d_dps > 0 else []
+            hand_notes += mr8d_notes
         impaled, impaled_others, impale_mods, impale_notes = impale(build, main, [e["text"] for e in source_lines],
                                                                             self.crystal_breakers)  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
@@ -14883,6 +14971,17 @@ class Assumptions:
                 multiplier=own_dot_out.get("LedgerUseShare"),  # (BUILDTEST5 bt29 / A67-141: the use cuts alone)
                 unused=number(own_dot_out.get("LedgerNoUse")) > 0)  # (BUILDTEST5: used 0 times, MECH148's conditions)
             hand_mods, hand_notes = hand_mods + own_dot_mods, hand_notes + own_dot_notes
+            # (MECHR10: objective.POOLED_DOT's note) the main DoT's Duration x uses a second x its use-cut share, for
+            # Objective.pooled_main_dot's uptime under the ledger's time, as DERIVED.owndot reads it. None: no duration
+            # (a DoT up only while used: linear) or no rate read; 0: never used (its cost cap at x0, or LedgerNoUse)
+            own_rate = (number(own_dot_out.get("TrapThrowingSpeed")) if "Trap" in own_dot_types
+                        else number(own_dot_out.get("MineLayingSpeed")) if "Mine" in own_dot_types
+                        else number(own_dot_out.get("Speed")))
+            own_duration = number(own_dot_out.get("Duration"))
+            build.objective.main_dot_reach = (
+                None if own_duration <= 0 else
+                own_duration * own_rate * models.own_dot_use_share(own_dot_out.get("LedgerUseShare")) if own_rate > 0
+                else 0.0 if number(own_dot_out.get("LedgerNoUse")) > 0 else None)
         if any(s.name == models.FULMINATION and s.group is not None for s in found) and main is not None:
             # (COV70: Fulmination's extra hits on the Shocked boss from Shocked adds; PoB scores the aura 0)
             fulm_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[
@@ -15567,6 +15666,8 @@ class Assumptions:
         if note := models.low_life_cap_note(build.stats):
             notes.append(note)
         if note := models.es_bypass_note(build.stats):
+            notes.append(note)
+        if note := models.press_no_speed_note(getattr(build, "objective", None)):  # (MECHR7: no use speed, no presses)
             notes.append(note)
         # (TIME3: press_add's records of this pass, for the ledger's pay from here on)
         build.press_adds = build.__dict__.pop("press_adds_next", None) or {}
@@ -19742,8 +19843,9 @@ class Assumptions:
         recovery.event_income(income, stats, texts, warcries=warcries, warcry_how=warcry_how, heavy_stuns=heavy,
                               heavy_how=heavy_how, hits=hits, warcry_main=warcry_main, heavy_main=heavy_main)
         guard_rows += self.cull_income(income, stats, present)  # (MECHC62: recovery.CULL_STATS' note)
-        if any(has(p) for p in recovery.SPENT_LINES):
-            recovery.spent_income(income, stats, texts, **self.spent_rates(skills, main, stats, lowered))
+        rally = self.rally_rates() if RALLY_LIFE else []  # (MECHR12: recovery.RALLY_LIFE_STAT's note)
+        if any(has(p) for p in recovery.SPENT_LINES) or rally:
+            recovery.spent_income(income, stats, texts, **self.spent_rates(skills, main, stats, lowered), rally=rally)
         historic = build.call("sourceLines").get("overrides") or []  # (COV77: Twice Bled's override line, its share)
         if any(has(p) for p in recovery.HIT_LINES) or any(recovery.PREVENTED_LIFE_TRIBUTE.search(str(o.get("text") or "").lower())
                                                           for o in historic) or any(  # (MECHD23: Romira's Requital is a gem, no text line)
@@ -21027,6 +21129,25 @@ class Assumptions:
                                 and recovery.CAST_LEECH.search(str(getattr(o, "raw", "") or "")))
         return out
 
+    def rally_rates(self) -> list[tuple[float, float, str]]:
+        """(MECHR12: recovery.RALLY_LIFE_STAT's note) [(%, Endurance Charges consumed a second, how)] per Rally-supported
+        skill, from the charge model's last round (conditions.charges_reaching)."""
+        build = self.build
+        try:
+            raw = build.call("activeSkills", supportStats=[recovery_mod.RALLY_LIFE_STAT])["skills"]
+        except Exception:  # (a test double without the call)
+            return []
+        out, seen = [], set()
+        for row in raw or []:
+            pct = number((row.get("supportStats") or {}).get(recovery_mod.RALLY_LIFE_STAT))
+            name = row.get("name")
+            if pct <= 0 or not name or row.get("disabled") or name in seen:
+                continue
+            seen.add(name)
+            rate, how = conditions_mod.charges_reaching(build, "Endurance", name)
+            out.append((pct, rate, how))
+        return out
+
     def spent_rates(self, skills: list[dict], main: str | None, stats: dict, lowered: list[str]) -> dict:
         """(events a second, how) for recovery.spent_income, each from the build's own sources (MECHC13; CLAUDE.md: no
         flat rates; none, 0 and said): Endurance / Power Charges its consumers spend (build.charge_flow, Conditions'
@@ -21112,9 +21233,14 @@ class Assumptions:
                 sacrifice = (f"; Sacrifice {models.sacrifice_rate(stats):.3f} corpses/s"
                              + (f" ({value[1]})" if isinstance(value, (tuple, list)) and len(value) > 1 else ""))
             supply = models.corpse_supply(set(present), stats)
-            out["corpses"] = (min(uses, supply), (f"corpse skills {'; '.join(parts) or 'none'}, one corpse a use, at "
-                                                  f"most the corpses there are: {models.add_corpses_note(stats)}"
-                                                  + sacrifice))
+            # (MECHR13; MECHR12's named UNDERCOUNT) + the periodic ticks on the corpses the skills leave (a round behind:
+            # build.corpse_flow, models.corpse_ticks), at most the supply
+            ticks, ticks_how = models.corpse_ticks(getattr(build, "corpse_flow", None)) if models.CORPSE_FLOW else (0, "")
+            took = min(uses, supply)
+            ticks = min(max(number(ticks), 0.0), max(supply - took, 0.0))
+            out["corpses"] = (took + ticks, (f"corpse skills {'; '.join(parts) or 'none'}, one corpse a use, at "
+                                             f"most the corpses there are: {models.add_corpses_note(stats)}"
+                                             + sacrifice + (f"; + {ticks_how}" if ticks > 0 else "")))
             every = max((float(m.group(1)) for t in lowered for m in recovery.DIADEM.finditer(t)), default=0.0)
             build.diadem_race = (every, uses) if every > 0 else None  # (MECHC54: models.DIADEM_RACE_STAT's note)
             if every > 0:  # (MECHC53: recovery.DIADEM's note; MECHC54: R48-3's race when the skills use every corpse)
@@ -21245,6 +21371,29 @@ class Assumptions:
                 mods, notes = mods + got_mods, notes + got_notes
         return mods, notes
 
+    def queens_procession_built(self, skills: list[dict], texts: list[str]) -> list[dict]:
+        """(MECHR8, the manager 16 Dec 18:40) Queen's Procession built by the bridge from Devotion to the King (the 1.0
+        overlay's QueensProcessionReservationPlayer): its rows priced from PoB's useRates row of its group
+        (models.queens_procession_priced), the added DPS into self.grant_mods. PoB's group stays out of Full DPS
+        (checked: POE2T30168, fullDPS false, no SkillDPS entry), so nothing of PoB's is counted twice."""
+        from builder.search.objective import main_dps
+
+        spots = [(s.get("group"), i) for i, s in enumerate(skills) if s.get("name") == models.QUEENS_PROCESSION
+                 and not s.get("disabled")]
+        if not spots:
+            return []
+        rates = self.build.call("useRates", indices=[spots[0][0]])["rates"] or []
+        row = next((r for r in rates if r.get("name") == models.QUEENS_PROCESSION), None)
+        if row is None:
+            return []
+        stats = self.build.call("stats", fields=["Armour", "StunThreshold", "PhysicalDamageReductionMax"])
+        rows = models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
+                                              main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row)
+        added = number(rows[0].pop("added", 0.0)) if rows else 0.0
+        if added > 0:
+            self.grant_mods = list(getattr(self, "grant_mods", []) or []) + [models.added_input("QueensProcession", added)]
+        return rows
+
     def unbuilt_grants(self, skills: list[dict], rows: list[dict] = ()) -> list[dict]:
         """A note for each skill the build's passives or items grant ("Grants Skill: ...") that PoB built no skill for
         (MECH49; FIX_QUEUE "COV3's skills PoB has no data for": Dark Staff's Dark Pact, Ritualist's Queen's Procession,
@@ -21265,6 +21414,10 @@ class Assumptions:
         lines = self.build.call("sourceLines")["lines"]
         for line in lines:
             m = GRANTED_SKILL.search(line["text"])
+            if m and m.group(1) == models.QUEENS_PROCESSION and m.group(1) in built and m.group(1) not in seen:
+                seen.add(m.group(1))  # (MECHR8: the bridge built the 1.0 swarm from the node; priced from PoB's row)
+                notes += self.queens_procession_built(skills, [entry["text"] for entry in lines])
+                continue
             if not m or m.group(1) in built or m.group(1) in seen:
                 continue
             seen.add(m.group(1))
@@ -22626,7 +22779,10 @@ class Assumptions:
             for g in listed:
                 for n in g.get("gems") or []:
                     if n.get("name") in glory_names and (
-                            g.get("main") or getattr(objective, "full", False) and gems and pressed_group(g, gems)
+                            # (MECHR11; GEMR14's POE2T31266, the manager 20:10: outside Full DPS a pressed Full DPS
+                            # group's Glory casts were charged here AND by the ledger: models.PRESS_ONCE)
+                            g.get("main") or models.ledger_charges_presses(getattr(objective, "full", False))
+                            and gems and pressed_group(g, gems)
                             # (not pressed by the player at all: a meta skill or a totem uses it, no press time)
                             or gems and not pressed_group({**g, "enabled": True, "fullDPS": True, "fromItem": False},
                                                           gems)):
@@ -22836,6 +22992,31 @@ class Assumptions:
                 "; from the weapon swap (it needs a weapon in neither hand): the swap's time not taken off the main "
                 "skill, a small OVERCOUNT" if row.get("name") in swap else ""))
         return rate, ("Detonators: " if names is None else "") + "; ".join(parts)
+
+    def side_uses(self, main, names) -> list[tuple[str, float, dict]]:
+        """(MECHR8) [(name, uses a second, levelStats)] for the enabled side groups (not the main's) holding a skill named
+        in `names`: each at its own rate (conditions.skill_use_rate: its cooldown, else the search's press choice, else
+        0) and its levelStats (the gem level's, constants included)."""
+        build = self.build
+        if not callable(getattr(build, "groups", None)):  # (a test double may hold no groups)
+            return []
+        indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main.group
+                   and any(n.get("name") in names and n.get("enabled", True) for n in g.get("gems") or [])]
+        if not indices:
+            return []
+        rows = [r for r in build.call("useRates", indices=indices)["rates"] if r.get("name") in names]
+        wanted = sorted({r.get("name") for r in rows})
+        level = {r.get("name"): r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=wanted)["skills"]
+                 if r.get("name") in wanted and not r.get("disabled") and r.get("levelStats")} if wanted else {}
+        choices = models.press_choices(build)
+        return [(r.get("name"), conditions_mod.skill_use_rate(r, choices)[0], level.get(r.get("name")) or {})
+                for r in rows]
+
+    def wind_blade_consumers(self, main) -> list[tuple[str, float, float]]:
+        """(MECHR8; mechr1.WIND_BLADE_CONSUMERS' note) [(name, uses a second, magnitude %)] for the side groups whose
+        skill sets the boss's Wind Blades off (side_uses), the magnitude from its levelStats, else the level-20 value."""
+        return [(name, uses, number(level.get(mechr1.WIND_BLADE_CONSUME_STAT)) or mechr1.WIND_BLADE_CONSUMERS[name])
+                for name, uses, level in self.side_uses(main, mechr1.WIND_BLADE_CONSUMERS)]
 
     def stun_primers(self, main_index: int) -> tuple[float, str]:
         """(% of the boss's Heavy Stun bar a second, how) built by the build's enabled groups outside the main one (GEM18,
@@ -29889,8 +30070,9 @@ class Assumptions:
             rows.append((index, up, up_how, hits, hit_how, number(blade_row.get("cooldown"))))
         return models.falling_blade_model(rows)
 
-    def corpses_consumed(self, found: list[models.Skill], main: models.Skill | None, stats: dict) -> tuple[float, str]:
-        """models.corpses_consumed with each corpse skill's uses a second (the main skill's Speed, else PoB's useRates)."""
+    def corpse_consumers(self, found: list[models.Skill], main: models.Skill | None, stats: dict
+                         ) -> list[tuple[str, float]]:
+        """(skill, uses a second) of each corpse skill (the main skill's Speed at its paid share, else PoB's useRates)."""
         consumers: list[tuple[str, float]] = []
         for skill in found:
             if not skill.corpses or skill.group is None:
@@ -29902,6 +30084,36 @@ class Assumptions:
             spot = self.skill_spot(skill.group, skill.name)
             rate = next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}
             consumers.append((skill.name, number(rate.get("speed"))))
+        return consumers
+
+    def corpse_flow(self, found: list[models.Skill], main: models.Skill | None, stats: dict, texts: list[str],
+                    consumers: list[tuple[str, float]] | None = None) -> dict:
+        """(MECHR12) models.corpse_flow: each corpse skill's uses (x the corpses a use takes) on the supply, and
+        Briskwrap's tick on the add corpses they leave (flasks.brisk_consumes)."""
+        consumers = Assumptions.corpse_consumers(self, found, main, stats) if consumers is None else consumers
+        present = {s.name for s in found}
+        # (MECHR13, A67-395: models.CORPSE_FLOW's note) Kelari's Malediction consumes passively, one corpse every
+        # kelari_interval s, not at its Persistent skill's use rate (an assumed consumer, LOW)
+        kelari = next((s for s in found if s.name == models.KELARI and s.corpses and not s.wrong_weapon), None)
+        consumers = [(n, 1.0 / models.kelari_interval(kelari)[0] if kelari is not None and n == models.KELARI
+                      and models.kelari_interval(kelari)[0] > 0 else u) for n, u in consumers]
+        rows = [(name, uses, models.DEVOUR_CORPSES_A_USE if name == flasks_mod.DEVOUR_SKILL else 1.0)
+                for name, uses in consumers]
+        supply = models.corpse_supply(present, stats)
+        add_rate = models.add_corpse_rate(stats)
+        asked = sum(max(u, 0.0) * e for _, u, e in rows)
+        tick = flasks_mod.brisk_consumes(texts, add_rate, asked)
+        # (MECHR13) the other "Every N seconds, Consume a Corpse" ticks (the Diadem, Crypt Keeper) on what is left
+        others = [t for t in texts if flasks_mod._brisk_every(t) is None]
+        assumed = models.assumed_ticks(others, max(add_rate - asked, 0.0) - number(tick[0]))
+        how = models.add_corpses_note(stats) + (f"; {models.sacrifice_note(stats)}" if models.SACRIFICE in present else "")
+        return models.corpse_flow(rows, supply, add_rate, tick, how, assumed,
+                                  frozenset({models.KELARI}) if kelari is not None else frozenset())
+
+    def corpses_consumed(self, found: list[models.Skill], main: models.Skill | None, stats: dict,
+                         consumers: list[tuple[str, float]] | None = None) -> tuple[float, str]:
+        """models.corpses_consumed with each corpse skill's uses a second (corpse_consumers)."""
+        consumers = Assumptions.corpse_consumers(self, found, main, stats) if consumers is None else consumers
         present = {s.name for s in found}
         how = models.add_corpses_note(stats) + (f"; {models.sacrifice_note(stats)}" if models.SACRIFICE in present else "")
         # (RAMP1, A45-32: the corpse skills' uses a second, for conditions._corpse_consumed_recently's evenly spaced tries)

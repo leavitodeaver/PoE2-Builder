@@ -142,7 +142,7 @@ def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = Non
 
 def plunge_combo_dps(build: Any, main: Any, stats: dict, hit: float) -> tuple[float, str]:
     """(added DPS, how) of Blade Plunge's releases exploding the OTHER makers' Blades in reach, each once (R101-52 / -53):
-    primed (2.3 m, 100% more) when the channel lasts more than one plunge, else 1.7 m. `hit` is the plunge's own hit."""
+    primed (2.3 m, 150% more in 1.0) when the channel lasts more than one plunge, else 1.7 m. `hit` is the plunge's own hit."""
     from builder.preview import plunge
 
     from builder.search import r10_models10  # (R10 MODEL10: the same channel as plunge_model's, at the build's limit)
@@ -157,7 +157,8 @@ def plunge_combo_dps(build: Any, main: Any, stats: dict, hit: float) -> tuple[fl
     others = blade_supply(build, main, stats, only={EARTHREND, RAIN}, reach=reach)
     if others.rate <= 0:
         return 0.0, ""
-    each = max(0.0, hit) * plunge.EXPLOSION_PCT / plunge.PLUNGE_PCT * (plunge.PRIMED_MORE if primed else 1.0)
+    each = (max(0.0, hit) * plunge.explosion_ratio(getattr(main, "gem_level", None))  # (MECHR7: the 1.0 tables)
+            * (plunge.PRIMED_MORE if primed else 1.0))
     return others.rate * each, (f"{others.rate:.2f} other Blades a second in its {reach:g} m reach explode once each "
                                 f"({'primed' if primed else 'unprimed'}, {each:,.0f}): {others.how()}")
 
