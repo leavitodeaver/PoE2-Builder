@@ -94,3 +94,16 @@ def test_mana_and_life_holds_combine_to_the_lower(monkeypatch):
     a.Assumptions.press_rate_fit(me, [(ROW, 20.0)], 16.0, 20.0)  # (Mana: x0.8)
     a.Assumptions.press_rate_fit(me, [(ROW, 10.0)], 5.0, 10.0, pool="Life")  # (Life: x0.5)
     assert me.build.press_mana_held == {ROW: pytest.approx(0.5)}
+
+
+def test_a_ledger_cut_row_carries_both_fits(monkeypatch):
+    """The ledger grants half of Infernal Cry's asked uses (its spend 20/s is at those) and the Mana pays half of that:
+    a quarter of the asked uses. mech-r1's press_choices takes min(ledger 0.5, held), so held must read 0.25; the Full
+    DPS entry keeps x0.5 (the ledger scales the entry itself)."""
+    monkeypatch.setattr(a, "PRESS_MANA_HELD", True)
+    me = _me()
+    me.build.objective.press_scales = {_m.PRESS_FIT + ROW: 0.5, _m.PRESS_FIT + "Other": 0.1}
+    a.Assumptions.press_rate_fit(me, [(f"{ROW}: Buff", 20.0)], 10.0, 20.0)
+    assert me.build.press_mana_fit == {f"{ROW}: Buff": pytest.approx(0.5)}
+    assert me.build.press_mana_held == {f"{ROW}: Buff": pytest.approx(0.25)}
+    assert min(0.5, me.build.press_mana_held[f"{ROW}: Buff"]) == pytest.approx(0.5 * 0.5)

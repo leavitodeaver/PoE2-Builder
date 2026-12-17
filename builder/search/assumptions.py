@@ -828,13 +828,29 @@ def unheld_press_choices(build):
         setattr(build, PRESS_MANA_HELD_ATTR, held)
 
 
+def ledger_fit_of(build, row: str) -> float:
+    """(ROLES5) The player-time ledger's granted share of a useRates row's asked uses (press_scales' models.PRESS_FIT
+    key: its name, or its name before a stat set's label, as models.press_fit_of matches); 1.0 with none."""
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    for key, fit in scales.items():
+        if isinstance(key, str) and key.startswith(models.PRESS_FIT):
+            skill = key[len(models.PRESS_FIT):]
+            if row == skill or row.startswith(f"{skill} ") or row.startswith(f"{skill}:"):
+                return min(max(number(fit), 0.0), 1.0)
+    return 1.0
+
+
 def publish_press_held(build, held: dict) -> None:
     """(ROLES5: PRESS_MANA_HELD's note) build.press_mana_fit (the Full DPS entries, read once) and, with the switch,
-    build.press_mana_held (the uses, kept for the pass): the same {useRates row: fit}."""
+    build.press_mana_held (the uses, kept for the pass). The pools' fit is over each row's spend at the uses the ledger
+    already GRANTED (press_mana's granted rows, or skill_use_rate with the ledger's fits), so the uses the pools pay are
+    asked x ledger fit x pool fit: press_mana_held carries ledger fit x pool fit, a share of the ASKED uses, because
+    mech-r1's press_choices takes the LOWER of it and the ledger's fit (min(l, h) where l x h is due: an OVERCOUNT where
+    both bind). The Full DPS entry (press_mana_fit) keeps the pool fit alone: the ledger scales the entry itself."""
     try:
         build.press_mana_fit = held
         if PRESS_MANA_HELD:
-            setattr(build, PRESS_MANA_HELD_ATTR, dict(held))
+            setattr(build, PRESS_MANA_HELD_ATTR, {n: f * ledger_fit_of(build, n) for n, f in held.items()})
     except AttributeError:
         pass
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
