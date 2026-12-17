@@ -10,7 +10,7 @@ BRIDGE = Path(__file__).resolve().parents[1] / "engine" / "bridge.lua"
 
 def seed_body() -> str:
     text = BRIDGE.read_text(encoding="utf-8")
-    start = text.index("function GRANTED.seed(")
+    start = text.index("function bridge.granted.seed(")
     return text[start:text.index("\nend\n", start)]
 
 
