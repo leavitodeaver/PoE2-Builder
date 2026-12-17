@@ -56,3 +56,15 @@ def test_native_pin_guard():
     assert covenant.native_pin(spark, [], ["Pin II"]) == "a Pin support"
     assert "Projectile Damage builds Pin" in covenant.native_pin(spark, ["Projectile Damage builds Pin"], [])
     assert covenant.native_pin(spark, ["20% increased Damage against Pinned Enemies"], []) == ""
+
+
+def test_temporary_undead_minions_sacrificed():
+    # 6 Raging Spirits alive, 5 s duration, recast every 30 s: 6 stacks a cast, their damage lost over half the ramp
+    ks, lost = covenant.temporary_sacrifice(30.0, [("Raging Spirits", 6.0, 5.0, 60.0)])
+    assert ks == [(1, 6.0)] and lost == pytest.approx(60.0 * 5.0 / 60.0)
+    # a ramp longer than the recast: only what rebuilt is there to sacrifice
+    ks, lost = covenant.temporary_sacrifice(10.0, [("Raise Zombie", 4.0, 20.0, 40.0)])
+    assert ks == [(1, 2.0)] and lost == pytest.approx(40.0 * (1 - 10.0 / 40.0))
+    # they add stacks to the Tribute
+    gain, lost, stacks = covenant.beidat_sacrifice(30.0, [], 24.0, 2.0, temporary=[("Raging Spirits", 6.0, 5.0, 0.0)])
+    assert stacks == 6.0 and gain == pytest.approx(2.0 * (6 + 5 + 4 + 3 + 2 + 1) / 60.0)

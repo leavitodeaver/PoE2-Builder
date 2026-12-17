@@ -143,8 +143,26 @@ def tribute_seconds(level: int) -> float:
     return TRIBUTE_SECONDS_L1 + TRIBUTE_SECONDS_PER_LEVEL * max(1, int(level or 1))
 
 
+def temporary_sacrifice(interval: float, temporary: list[tuple]) -> tuple[list[tuple[int, float]], float]:
+    """(MECHR30 turn 2, the manager's item 3) For temporary Undead minions [(name, count alive, rebuild s, their Full
+    DPS)]: ([(1, stacks they give each cast)], damage lost a second). A sacrificed temporary minion isn't revived: new
+    summons rebuild the count over `rebuild` s (its duration where the count is below its limit, made x duration;
+    where the limit binds it rebuilds sooner, so the duration is the longer reading: LOW-MEDIUM). Stacks a cast: the
+    count, or what rebuilt within the recast; lost: the ramp's missing share of the cycle."""
+    interval = max(float(interval), 1e-9)
+    ks, lost = [], 0.0
+    for _name, count, ramp, dps in temporary:
+        count, ramp = max(float(count), 0.0), max(float(ramp), 0.0)
+        if count <= 0:
+            continue
+        ks.append((1, count * min(1.0, interval / ramp) if ramp > 0 else count))
+        share = 0.0 if ramp <= 0 else (ramp / (2 * interval) if ramp <= interval else 1 - interval / (2 * ramp))
+        lost += max(float(dps), 0.0) * share
+    return ks, lost
+
+
 def beidat_sacrifice(interval: float, minions: list[tuple], tribute: float, spell_rate: float,
-                     consumed_counts: bool = True) -> tuple[float, float, float]:
+                     consumed_counts: bool = True, temporary: list[tuple] = ()) -> tuple[float, float, float]:
     """(gain %: the Tribute's mean Damage gained as extra Physical a main cast against Pinned, minions' damage lost a
     second, stacks a Beidat cast on average) for Beidat recast every `interval` s; `minions` [(name, count, revive s,
     their Full DPS)] of the build's Reviving Undead minions; `tribute` its seconds; `spell_rate` the main Spell's casts a
@@ -157,6 +175,8 @@ def beidat_sacrifice(interval: float, minions: list[tuple], tribute: float, spel
         k = max(1, math.ceil(max(float(revive), 0.0) / interval - 1e-9))
         ks.append((k, float(count)))
         lost += max(float(dps), 0.0) * min(1.0, max(float(revive), 0.0) / (k * interval))
+    temp_ks, temp_lost = temporary_sacrifice(interval, list(temporary))
+    ks, lost = ks + temp_ks, lost + temp_lost
     if not ks:
         return 0.0, 0.0, 0.0
     period = 1
@@ -179,11 +199,13 @@ def beidat_sacrifice(interval: float, minions: list[tuple], tribute: float, spel
     return (total / main_casts if main_casts > 0 else 0.0), lost, stacks / period
 
 
-def tribute_cast_share(interval: float, minions: list[tuple], tribute: float, spell_rate: float) -> float:
+def tribute_cast_share(interval: float, minions: list[tuple], tribute: float, spell_rate: float,
+                       temporary: list[tuple] = ()) -> float:
     """(MECHR30 turn 2) The share of the main Spell's casts that find a Tribute stack (so "All Spell Damage can Pin"
     holds for them): min(stacks, casts in the Tribute's window) of the casts of each recast, as beidat_sacrifice."""
     interval = max(float(interval), 1e-9)
     ks = [(max(1, math.ceil(max(float(r), 0.0) / interval - 1e-9)), float(c)) for _n, c, r, _d in minions if c > 0]
+    ks += temporary_sacrifice(interval, list(temporary))[0]
     rate = max(float(spell_rate), 0.0)
     if not ks or rate <= 0:
         return 0.0
@@ -236,6 +258,17 @@ def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[lis
     copy_dps = copy_full_dps(entries, undead, (getattr(build, "minion_cache", None) or (None, {}))[1], full)
     minions = [(r.name, models.number(r.summon.get("limit")), models.revive_seconds([r])[0],
                 copy_dps.get((r.name, r.group), 0.0)) for r in undead]
+    # (MECHR30 turn 2 item 3) the temporary Undead minions (Raging Spirits, Raise Zombie, Unearth's, Raise Husk, Dead
+    # Ringer: models.undead_minion), their counts the build's own (build.minion_counts_read: Assumptions.minion_counts'
+    # raging_spirits_alive / zombie_alive_count; PoB's one where unread), rebuilt over their duration (temporary_sacrifice)
+    temps = [models.Skill.of(x) for x in skills if x.get("summon") and not x.get("disabled")
+             and ((models.number((x.get("summon") or {}).get("duration")) > 0)
+                  or not (x.get("summon") or {}).get("persistent"))]
+    temps = [t for t in temps if models.undead_minion(t)]
+    alive = getattr(build, "minion_counts_read", None) or {}
+    temp_dps = copy_full_dps(entries, temps, (getattr(build, "minion_cache", None) or (None, {}))[1], full)
+    temporary = [(t.name, models.number(alive.get((t.name, t.group), alive.get(t.name, 1.0))) or 1.0,
+                  models.number(t.summon.get("duration")), temp_dps.get((t.name, t.group), 0.0)) for t in temps]
     level = next((int(models.number(g2.get("level"))) for g in groups for g2 in g.get("gems") or []
                   if g2.get("name") == "Covenant of Beidat" and models.number(g2.get("level")) > 0), 0)
     if not level:
@@ -243,15 +276,15 @@ def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[lis
         level = models.granted_level_10(char)
     tribute = tribute_seconds(level)
     rate = models.number((stats or {}).get("Speed"))
-    gain, lost, stacks = beidat_sacrifice(1 / recasts, minions, tribute, rate)
-    lower, _, _ = beidat_sacrifice(1 / recasts, minions, tribute, rate, consumed_counts=False)
+    gain, lost, stacks = beidat_sacrifice(1 / recasts, minions, tribute, rate, temporary=temporary)
+    lower, _, _ = beidat_sacrifice(1 / recasts, minions, tribute, rate, consumed_counts=False, temporary=temporary)
     pinned = min(max(models.number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), 0.0), 1.0)
     mods = []
     if gain * pinned > 0:
         mods.append(models.raw_mod("DamageGainAsPhysical", "BASE", gain * pinned, main.name))
     if lost > 0:
         mods.append(models.added_input("BeidatSacrifice", -lost))
-    pin_share = tribute_cast_share(1 / recasts, minions, tribute, rate)
+    pin_share = tribute_cast_share(1 / recasts, minions, tribute, rate, temporary)
     try:
         texts = [str(e.get("text")) for e in build.call("sourceLines")["lines"]]
     except Exception:
@@ -266,17 +299,18 @@ def beidat_rows(build: Any, main: Any, stats: dict, recasts: float) -> tuple[lis
                if pin_share > 0 and not own_pin else
                f"'All Spell Damage can Pin' not added: {own_pin} already builds Pin (scaling it would cut that: an "
                "UNDERCOUNT, named)" if own_pin and pin_share > 0 else "'All Spell Damage can Pin': no stacks, 0")
-    if not minions:
-        return mods, ("Tribute of Beidat: no Reviving Undead minion to sacrifice: 0 stacks (temporary Undead minions "
-                      "not read)")
-    who = ", ".join(f"{n} x{c:g} (revive {r:.3g} s, {d:,.0f} DPS)" for n, c, r, d in minions)
+    if not minions and not temporary:
+        return mods, "Tribute of Beidat: no Undead minion to sacrifice: 0 stacks"
+    who = ", ".join([f"{n} x{c:g} (revive {r:.3g} s, {d:,.0f} DPS)" for n, c, r, d in minions]
+                    + [f"{n} x{c:.3g} alive (temporary: rebuilt over its {r:g} s, {d:,.0f} DPS)"
+                       for n, c, r, d in temporary])
     return mods, (f"Tribute of Beidat (KeywordPopups BeidatBuff): each cast sacrifices your Undead minions ({who}): "
                   f"{stacks:.3g} stacks a cast on average, lasting {tribute:.1f} s (level {level}); your {main.name}'s "
                   f"{rate:.2f} casts a second spend one a cast for {TRIBUTE_PER_STACK:g}% per stack: {gain:.2f}% of "
                   f"Damage gained as extra Physical a cast on average (row, the removed stack not counted: "
                   f"{lower:.2f}%; RE-CHECK at 1.0), against Pinned only: the boss Pinned {pinned:.0%} of the fight "
                   f"(models.immobilised_share) = {gain * pinned:.2f}%; their damage lost while dead: -{lost:,.1f} DPS; "
-                  f"{pin_how}. Not read: temporary Undead minions")
+                  f"{pin_how}")
 
 
 def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
@@ -330,7 +364,7 @@ def covenant_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         tribute_mods, tribute_how = beidat_rows(build, main, stats, recasts)
         mods += tribute_mods
         tribute_how = f" {tribute_how}."
-    extra = {"Covenant of Beidat": "temporary Undead minions' stacks",
+    extra = {"Covenant of Beidat": "the deaths it causes to on-minion-death lines",
              "Covenant of Ghorr": "the Withering Bloatfly Swarms (every 2 s; damage and Wither not on the card: a GAP, "
                                   "an UNDERCOUNT)",
              "Covenant of K'Tash": "Energy Shield Recharge is interrupted while it is active (not taken: an OVERCOUNT "

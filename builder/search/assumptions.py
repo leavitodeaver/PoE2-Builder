@@ -25617,6 +25617,8 @@ class Assumptions:
                 confidence = "MEDIUM-LOW"
             if confidence == "-":
                 continue
+            # (MECHR30 turn 2: the counts, by copy, for covenant.beidat_rows' temporary Undead minions; a round behind)
+            build.minion_counts_read = {**(getattr(build, "minion_counts_read", None) or {}), (s.name, s.group): count}
             outside = full is not None and s.group not in full
             scale, hit, combined = 1.0, 0.0, 0.0
             if count < 1:  # (under one alive on average: all its damage scaled, a zombie's damage over time with it)
