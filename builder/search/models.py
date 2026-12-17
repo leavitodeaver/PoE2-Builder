@@ -143,6 +143,21 @@ def derived(name: str, fn: str, value: float, **args) -> dict:
     return {"kind": "Derived", "name": name, "fn": fn, "value": int(round(value)), "args": args}
 
 
+def entry_count(value: object) -> float:
+    """(FIXUP7) A PoB SkillDPS entry's / a gem's `count`: 1 only when none is given. PoB reads a gem's Count as written
+    (SkillsTab.lua 348 / 1081: tonumber(count) or 1, so "0" is 0) and adds that skill's DPS x count (Calcs.lua 178), so
+    a gem set to 0 adds nothing; `count or 1` counted it once (an OVERCOUNT)."""
+    return 1.0 if value is None else number(value)
+
+
+def mana_cap_scale(owner: object) -> float:
+    """(FIXUP7, the `x or 1.0` sweep) The main skill's Mana cap scale (Assumptions.mana_cap's x, build.mana_cap_scale):
+    1.0 when none is set. A cap of 0 (mana_cap_row's `worst <= 0`: the starting pool runs dry with no income) stays 0;
+    `getattr(..., 1.0) or 1.0` read it as uncapped."""
+    value = getattr(owner, "mana_cap_scale", None)
+    return 1.0 if value is None else number(value)
+
+
 def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: str | None = None,
             condition: str | None = None, not_condition: str | None = None, slots: list[str] | None = None,
             keywords: list[str] | None = None, enemy: bool = False, minion: bool = False,
@@ -20936,8 +20951,16 @@ def magma_spray_model(rate: float, blast: float, how: str, pob: float = 0.0) -> 
 # hit radius). Rows: the boss standing still (before), and every move its mean length. LOW (the relocation tallies).
 MOONBEAM, LUNAR_BLESSING = "Moonbeam", "Lunar Blessing"
 MOONBEAM_ENTRY = "model-gem31-moonbeam"
+MOONBEAM_ID = "WolfLunarBlessingBeamAttackPlayer"  # (FIXUP6: Lunar Blessing's own Moonbeam; three other skills share the name)
 MOONBEAM_RADIUS, MOONBEAM_DELAY = 1.6, 0.95  # (metres: R44-3; seconds: wolf_lunar_blessing_beam_attack_delay_ms 950)
 WEREWOLF_MELEE_TYPES = frozenset({"Attack", "Melee", "Wolf", "Shapeshift"})
+
+
+def is_lunar_moonbeam(skill: dict) -> bool:
+    """(FIXUP6) A group's skill entry (the bridge's describeGroup: name, id) is Lunar Blessing's Moonbeam: by its granted
+    effect id; by name only when the bridge gives no id (an old engine)."""
+    sid = skill.get("id")
+    return sid == MOONBEAM_ID if sid else skill.get("name") == MOONBEAM
 
 
 def moonbeam_model(cap: float, beam: float, hits: float, uptime: float, uptime_how: str, pob: float = 0.0,
@@ -25295,7 +25318,7 @@ def untether_side_feed(entries: list[dict], scales: dict[str, float], main: str 
         key = press_key(name, source)
         if key not in scales or main in (name, source) or UNTETHER in (name, source):
             continue
-        dps = number(e.get("dps")) * (number(e.get("count")) or 1.0) * max(number(scales[key]), 0.0)
+        dps = number(e.get("dps")) * entry_count(e.get("count")) * max(number(scales[key]), 0.0)
         if dps > 0:
             total += dps
             parts.append(f"{key} {dps:,.0f}/s")
@@ -27648,7 +27671,7 @@ def spectre_spread_share(facts: dict, radius: float) -> float:
     if not facts or facts.get("area") or facts.get("no_damage"):
         return 1.0
     p = spread_hit_share(facts["spread"], radius, facts.get("lobbed", False))
-    return 1 - (1 - p) ** max(int(facts.get("count") or 1), 1)
+    return 1 - (1 - p) ** max(intentry_count(facts.get("count")), 1)
 
 
 def spectre_spread_mods(groups: list[dict], forbidden: set[str] = frozenset(),
@@ -47398,7 +47421,7 @@ def bond_limit_mods(skills: list[Skill], texts: Iterable[str]) -> tuple[list[dic
 # sum; a second model cutting the same name must combine its cut here too (entry_cuts sums them).
 def entry_cut_scale(entries: list[dict], name: str, removed: float) -> float:
     """The entry_scales value for `name` that takes `removed` DPS off the total of its SkillDPS rows (see above)."""
-    total = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries or [] if e.get("name") == name)
+    total = sum(number(e.get("dps")) * entry_count(e.get("count")) for e in entries or [] if e.get("name") == name)
     if total <= 0:
         return 1.0
     return max(0.0, min(1.0, (total - max(removed, 0.0)) / total))

@@ -2875,7 +2875,7 @@ def copy_full_dps(entries: list[dict], copies: list[models.Skill], rows: dict | 
     before). No hit read for any copy: split by count (a labelled weighting, MEDIUM-LOW: its damage over time not read)."""
     totals: dict[str, float] = {}
     for e in entries or []:
-        totals[e.get("name")] = totals.get(e.get("name"), 0.0) + models.number(e.get("dps")) * (e.get("count") or 1)
+        totals[e.get("name")] = totals.get(e.get("name"), 0.0) + models.number(e.get("dps")) * models.entry_count(e.get("count"))
     out: dict[tuple, float] = {}
     for name, total in totals.items():
         mine = list(dict.fromkeys((c.name, c.group) for c in copies if c.name == name))
@@ -4628,7 +4628,7 @@ def decompose(build: Build, explode) -> list[dict]:
     Explosion sets (bridge setRates), PoB's Full DPS entry for it, its group's Persistent Ground stats by stat
     (activeSkills supportStats); `explode(life)` gives (the share of clouds Burning / a Detonator sets off, how)."""
     entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-    entry = sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == models.DECOMPOSE)
+    entry = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries if e.get("name") == models.DECOMPOSE)
     if entry <= 0:
         return []
     for group in build.groups():
@@ -4702,7 +4702,7 @@ def living_lightning(build: Build) -> tuple[float, list[dict]]:
             zap = zap if isinstance(zap, dict) else {}  # (an empty Lua table reaches Python as a list)
         if entries is None:
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-        pob = sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == models.LIVING_LIGHTNING)
+        pob = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries if e.get("name") == models.LIVING_LIGHTNING)
         # (R10 MODEL17, COST_CUT_READERS: FINALIZE7's Arc at x0 credited 188 DPS) the main's uses at what its pools pay
         uses = (number(own.get("speed")) * models.hit_fraction(own)
                 * main_use_cut(build, own.get("name") or skills[src - 1]["name"], group["index"]))
@@ -6264,7 +6264,7 @@ def discharge_entry_cut(build: Build, group: dict, position: int) -> list[dict]:
     plain = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
     pob = models.number(plain.get("TotalDPS")) * _child_left(build, group)
     entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-    entry = sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+    entry = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                 if e.get("name") == models.DISCHARGE_SKILL)
     pob = min(pob, entry)  # (useRates' TotalDPS read 100,086 on bt23 against the 83,288 entry: never cut past it)
     if pob <= 0:
@@ -6296,7 +6296,7 @@ def owned_entry_cuts(build: Build, owner: str, entry: str) -> dict[str, float]:
     if pob <= 0:
         return {}
     entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-    pob = min(pob, sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+    pob = min(pob, sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                        if e.get("name") == entry))
     return {entry: pob} if pob > 0 else {}
 
@@ -6569,7 +6569,7 @@ def parry_retaliation(build: Build, found: list[models.Skill], main: models.Skil
         return dps, notes
     if dps > 0 and notes:
         entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-        own = sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+        own = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                   if e.get("name") == "Parry")
         if own > 0:
             notes[0]["entry_cut"] = {"Parry": own}
@@ -6747,8 +6747,12 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
     """(added DPS, notes) for Lunar Blessing's Moonbeam (GEM31's models.moonbeam_model): in the first enabled group
     holding it, Moonbeam's setRates row (its cooldown rate as Speed, TotalDPS / Speed a beam) and PoB's Full DPS entry;
     the main skill's Hits a second (a Werewolf Melee Attack only) at its share of the fight; Lunar Blessing's uptime."""
+    # (FIXUP6, GEMR11's find) by the granted effect's id, never the name: four 1.0 skills are named "Moonbeam" (Lunar
+    # Blessing's, Lunar Bombardment's, Blessing of Lunaris', the Conquerors affix's), and a Lunar Bombardment or Lunaris
+    # group was read with Lunar Blessing's uptime / Werewolf rule (checked: every 'name = "Moonbeam"' in the 27404403
+    # overlay's Skills and PoB 0.5's: these four ids; 0.5 has Lunar Blessing's only)
     group = next((g for g in build.groups() if g["enabled"]
-                  and any(s["name"] == models.MOONBEAM for s in g.get("skills") or [])), None)
+                  and any(models.is_lunar_moonbeam(s) for s in g.get("skills") or [])), None)
     if group is None or main is None:
         return 0.0, []
     types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
@@ -6756,7 +6760,7 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
         return 0.0, [{"label": "Lunar Blessing: Moonbeams*", "value": "0 DPS", "confidence": "MEDIUM-LOW",
                       "entry": models.MOONBEAM_ENTRY,
                       "basis": f"{main.name} isn't a Werewolf Melee Attack, so it calls down no Moonbeams"}]
-    n = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == models.MOONBEAM)
+    n = next(i for i, s in enumerate(group["skills"], 1) if models.is_lunar_moonbeam(s))
     sets = build.call("setRates", index=group["index"], active=n)["sets"] or [{}]
     row = max(sets, key=lambda x: models.number(x.get("TotalDPS")))
     cap = models.number(row.get("Speed"))
@@ -7442,7 +7446,7 @@ def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list
         blast = models.number(row.get("TotalDPS")) / speed if speed > 0 else models.number(row.get("AverageHit"))
         if entries is None:
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-        pob = sum(models.number(e.get("dps")) * (e.get("count") or 1) for e in entries
+        pob = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                   if e.get("name") == models.FAN_THE_FLAMES)
         parts.append({"source": own.get("name") or skills[src - 1]["name"], "hits": hits,
                       "ignited": up.get("Ignite", 0.0), "how": up_how, "cooldown": models.number(row.get("cooldown")),
@@ -7509,7 +7513,7 @@ def static_shocks(build: Build, main: models.Skill | None) -> tuple[float, list[
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
         if entries is None:
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
-        pob = sum(models.number(e.get("dps")) * (e.get("count") or 1) for e in entries
+        pob = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                   if e.get("name") == models.STATIC_SHOCKS)
         # (R10 MECH148, AUDIT66 A66-39 ruled: 1.0.0 line 1160's Electrocutes reach Static Shocks through MECHBC1's
         # source in `sources` (r10-mechb3, also Coursing Current's): MECH147's own feed here is removed, no double count)
@@ -8346,7 +8350,14 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     indices = [g["index"] for g in groups] if wanted else []
     graven_uses = 0.0  # (ITEMS12: a side Graven Stakes' uses a second, r10_models10.GRAVEN_STAKES' note)
     screams_row = None  # (PARSE8, R116 C11: Eternal Screams' group row, its Impale chance for the 1.0 cap)
+    # (FIXUP6, GEMR14's POE2T31274 / FIXUP6's POE2T30349: a side Whirling Blades, Dagger only, on a Sword build: PoB
+    # disables it (speed 0, no TotalDPS) and its row still carried the bridge's 'an Attack Extracts' 1, so it was counted
+    # as Extracting 0.50/s at its pressed rate: an OVERCOUNT where another skill Impales) a skill PoB marks disabled
+    # neither Impales nor Extracts
+    disabled = pob_disabled(build) if indices else set()
     for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+        if (rate.get("index"), str(rate.get("name") or "")) in disabled:
+            continue
         if str(rate.get("name") or "").split(":")[0].strip() == "Eternal Screams":
             screams_row = rate
             continue  # (its hits come at the Pinned rate below, not its use rate)
@@ -15031,6 +15042,8 @@ class Assumptions:
             if getattr(build, "objective", None) is not None:
                 skill_stats["_main_share"] = main_time_share(build, main)
             skill_mods, skill_notes, skill_added = preview_skills.skill_model(build, main, skill_stats)
+            for note in skill_notes:  # (FIXUP6: a preview model's cut of PoB's own entry, e.g. Death's Dagger)
+                self.cut_entries(note.pop("entry_cut", None) or {})
             hand_mods, hand_notes = hand_mods + skill_mods, hand_notes + skill_notes
             preview_added += skill_added
         if agony_rate > 0:  # (a press: the button cap counts it, as Bastion of Light's taps: models.ITEM_PRESSES)
@@ -15916,7 +15929,7 @@ class Assumptions:
         if "Minion" not in set(skill_types_of(self.build.ctx, str(row.get("name")))):
             return False
         entries = (self.build.call("stats", fields=["SkillDPS"]) or {}).get("SkillDPS") or []
-        dps = sum(models.number(e.get("dps")) * (e.get("count") or 1) for e in entries
+        dps = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                   if models.named(e.get("name"), {str(row.get("name"))}))
         if dps <= 0:
             return False
@@ -16140,7 +16153,7 @@ class Assumptions:
             return None
         rated = [(r, *uses(r)) for r in culling]
         best, each, why = max(rated, key=lambda x: x[1] * chance(x[0]))
-        count = next((number(e.get("count")) or 1.0 for e in (build.stats or {}).get("SkillDPS") or []
+        count = next((models.entry_count(e.get("count")) for e in (build.stats or {}).get("SkillDPS") or []
                       if e.get("name") == best.get("name")), 1.0)
         return {"name": best.get("name"), "mult": number(best["cullMultiplier"]),
                 "hits": each * chance(best) / 100.0, "rated": conditions_mod.CULL_SIDE_USES,
@@ -18375,7 +18388,7 @@ class Assumptions:
         level = found[0].get("levelStats") or {}
         duration = number(level.get("base_skill_effect_duration")) / 1000 or 10.0
         pool = build.call("stats", fields=["Mana", "ManaPerSecondCost"])
-        cap = min(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 1.0)
+        cap = min(models.mana_cap_scale(build), 1.0)
         sigil = any(g.get("name") == conditions_mod.SIGIL and g.get("enabled", True)  # (MECHC79, R73-8)
                     for grp in build.call("groups")["groups"] if grp.get("enabled") is not False
                     for g in grp.get("gems") or [])
@@ -21572,7 +21585,7 @@ class Assumptions:
                                                               or number(getattr(held[0], "totem_limit", 0)) > 0)
         # (R10 MODEL18: COST_CUT_READERS' one shared reading, the cut PoB holds; mana_cap_scale only before a pass sets it)
         paid = (main_use_cut(build) if getattr(build, "main_cost_cut", None) is not None
-                else min(max(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 0.0), 1.0))
+                else min(max(models.mana_cap_scale(build), 0.0), 1.0))
         unpaid = uses
         if casts is None and not totem and paid < 1.0:
             uses *= paid
@@ -24609,7 +24622,7 @@ class Assumptions:
                       for g in build.groups()}
         own: dict[str, float] = {}
         for e in (getattr(build, "stats", None) or {}).get("SkillDPS") or []:
-            own[e.get("name")] = own.get(e.get("name"), 0.0) + models.number(e.get("dps")) * (e.get("count") or 1)
+            own[e.get("name")] = own.get(e.get("name"), 0.0) + models.number(e.get("dps")) * models.entry_count(e.get("count"))
         gems = getattr(build.ctx, "all_gems", None) or build.ctx.gems
         weights = involvement.classify(named, found, group_gems, gems, own)
         main_groups = {s.group for s in found if involvement.is_main(named, s.name)}

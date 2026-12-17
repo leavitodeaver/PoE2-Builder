@@ -475,6 +475,16 @@ def _tags(build: Any, name: str) -> set[str]:
     return out
 
 
+def blackguard_user(build: Any, name: str) -> tuple[bool, bool]:
+    """(FIXUP5, AUDIT98 A67-370) (the skill is Triggered, it is used by a proxy: a totem) from its own skill types
+    (skill_types_of: gems then every gem)."""
+    from builder.search.context import skill_types_of  # (lazy: context imports search modules)
+
+    ctx = getattr(build, "ctx", None)
+    types = set(skill_types_of(ctx, name)) if ctx is not None else set()
+    return "Triggered" in types, bool(types & {"UsedByProxy", "UsedByTotem"})
+
+
 def weapon_adds(build: Any, element: str) -> float:
     """The average flat `element` damage Weapon 1's own lines add (the thrown weapon read as a copy of it in another
     Weapon Set, LOW: which weapon is thrown is the build's choice)."""
@@ -514,7 +524,10 @@ def granted_weapon_hit(build: Any, skill_id: str, name: str, pct: float, types: 
         weapon = build.call("weaponDamage")
         if not weapon.get("found") or not weapon.get("damage"):
             return 0.0, "no weapon in Weapon 1: no hit"
-        row = build.call("grantedAttackHit", id=skill_id, name=name, mult=pct / 100, crit=weapon.get("crit") or 5,
+        # (FIXUP7, an OVERCOUNT: `crit or 5` made a 0% crit weapon 5%; 1.0's Smooth / Dreaming Quarterstaff have
+        # CritChanceBase 0, and bridge.weaponDamage already gives 5 only where PoB reads no CritChance)
+        crit = weapon.get("crit")
+        row = build.call("grantedAttackHit", id=skill_id, name=name, mult=pct / 100, crit=5 if crit is None else crit,
                          damage=as_element(weapon["damage"], element), types=list(types or []))
     except Exception as error:
         return 0.0, f"not scored ({type(error).__name__})"
@@ -880,7 +893,17 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     # Formative Years
     if alloc["formative"] == "Blades of the Blackguard":
         label = f"Blades of the Blackguard{ASTERISK}"
-        if "slam" in tags:
+        triggered, proxy = blackguard_user(build, main.name)
+        if "slam" in tags and triggered:
+            # (FIXUP5, AUDIT98 A67-370, an OVERCOUNT) "This Skill is Triggered when you use a Slam" (game 27404403,
+            # weaponmaster_triggered_blade_pillar/statset_0.csd, weaponmaster_trigger_buried_blade_on_slam) and
+            # "Triggering a Skill does not count as using it" (KeywordPopups 196): a Triggered Slam (Fist of Kalguur,
+            # Mountain's Wake, Thunderous Impact, Anchor Drop, ...) never uses a Slam, so it Triggers no Blade.
+            notes.append({"label": label, "value": 0, "confidence": "HIGH",
+                          "basis": (f"Triggered when you USE a Slam; {main.name} is a Triggered Slam and triggering a "
+                                    f"skill doesn't count as using it (KeywordPopups 196): 0 (its parent Slam's "
+                                    f"Blades, if it has one, not counted){ASTERISK}")})
+        elif "slam" in tags:
             radius = models.number(stats.get("AreaOfEffectRadius")) / 10
             dps, on_boss = blackguard_dps(uses, hit, own, radius, boss_radius,
                                           granted_pct("Blades of the Blackguard", granted_level_of(build)))
@@ -891,6 +914,9 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                     f"{boss_radius:g} m boss, each {granted_pct('Blades of the Blackguard', granted_level_of(build)):g}% (gem level {granted_level_of(build)}, the granted level: PoB's rule, UNVERIFIED for 1.0) against {main.name}'s {own:.0f}%. Not "
                                     f"counted: their Chain Lightning when charged by Lightning beams{ASTERISK}"),
                           "play": f"Slam the boss: Blades of the Blackguard erupt around it{ASTERISK}"})
+            if proxy:  # (FIXUP5, A67-370) a totem's Slam: "Totems ... use skills for you" (KeywordPopups 81)
+                notes[-1]["basis"] += (f" {main.name} is used by a totem (UsedByProxy): whether a totem's Slam is one "
+                                       f"\"you use\" is UNVERIFIED, counted as yours")
         else:
             notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                           "basis": f"Triggered by Slams; {main.name} isn't a Slam: 0 (a side Slam's not counted){ASTERISK}"})

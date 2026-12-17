@@ -200,6 +200,10 @@ def test_a_granted_skill_without_gem_data_is_reported_not_crashed():
     KeyError. The Sceptres' Skeletal Warrior Minion is the gem "Skeletal Warrior" there, found by its baseTypeName
     (COV5): it gets skeletons."""
     ctx = context(main_skill="Dark Pact", ascendancies=["Infernalist"])
+    # (FIXUP5, from MECHR6) the 1.0 data now carries Dark Pact's gem data, so it stands in for a granted skill PoB has
+    # no gem data for: its entries are dropped here (the Dark Staff still grants it)
+    ctx.all_gems.pop("Dark Pact", None), ctx.gems.pop("Dark Pact", None)
+    assert ctx.granted_by.get("Dark Pact")
     skeletons, problems = enumerate_skeletons(ctx, ["Dark Pact"])
     assert skeletons == [] and any("no gem data" in p for p in problems)
     ctx = context(main_skill="Skeletal Warrior Minion", ascendancies=["Infernalist"])

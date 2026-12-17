@@ -29,7 +29,8 @@ GEMS      live if any of these reaches it (SkillGems, named by BaseItemTypes.Nam
           - another live skill: GemEffects.AdditionalGrantedEffects (Shred grants Ice Fragments).
           Nothing is removed on the files' word alone (a rule that misses a source would drop a real skill). A gem none
           of these reach is "deprecated" only when a second current source agrees (GONE: poe2db's patch notes, the
-          user's in-game check) or GGG marks it ([DNT], placeholders); "unresolved", and kept usable, when PoB's export
+          user's in-game check, poe2db's From card with trade listings; a GONE gem live only by the support weight is
+          deprecated too) or GGG marks it ([DNT], placeholders); "unresolved", and kept usable, when PoB's export
           carries it (a source these rules don't read yet: 0.5's league content, uniques PoB's text names differently);
           "dead in files" otherwise (in no current source we use, so nothing to remove).
 UNIQUES   live if in the unique collection layout (UniqueStashLayout -> Words.Text).
@@ -57,6 +58,18 @@ GONE = {
     "Cast on Shock": "poe2db, version 0.3.0: merged into Cast on Elemental Ailment",
     "Cast on Freeze": "poe2db, version 0.3.0: merged into Cast on Elemental Ailment",
     "Cast on Ignite": "poe2db, version 0.3.0: merged into Cast on Elemental Ailment",
+    # (FIXUP5, the manager 16 Dec 15:58; an OVERCOUNT: the overlay stubs these and the support weight made them "live
+    # (inferred)", so the search offered them) No cutting tier / source in the 1.0 files (27404403: CraftingLevel 0,
+    # CraftingTypes [], Tier 0, not lineage, no item / passive / quest / recipe source; RESEARCH108), and two current
+    # sources agree, 16 Dec 2026: poe2db's page has no "From" card and no Tier (Ancestral Call II, the control, shows
+    # "From: Uncut Support Gem (Level 5)", Tier 5), and trade (Conquerors of Wraeclast, any status, by type) lists 0
+    # (Ancestral Call II: 238). RECHECK when listings appear.
+    "Ahuana's Aid": ("poe2db 16 Dec 2026: no From card, no Tier; trade 16 Dec 2026: 0 listings (Ancestral Call II 238); "
+                     "recheck if listings appear"),
+    "Frenzied Slicing": ("poe2db 16 Dec 2026: no From card, no Tier; trade 16 Dec 2026: 0 listings (Ancestral Call II "
+                         "238); recheck if listings appear"),
+    "Mana Burst": ("poe2db 16 Dec 2026: no From card, no Tier; trade 16 Dec 2026: 0 listings (Ancestral Call II 238); "
+                   "recheck if listings appear"),
 }
 UNIQUE_MOD, PREFIX, SUFFIX = 3, 1, 2
 
@@ -151,7 +164,7 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
     # Unique texts (PoB's export): which skills each unique grants
     unique_grants: dict[str, list[str]] = {}
     if pob is not None and (pob / "uniques.json").exists():
-        for u in json.loads((pob / "uniques.json").read_text(encoding="utf-8"))["uniques"]:
+        for u in unique_texts(pob):
             if plain(u["name"]) not in live_uniques:
                 continue
             for skill in re.findall(r"Grants Skill: (?:Level \S+ )?([^\n{]+)", u.get("raw", "")):
@@ -247,9 +260,11 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
         entry["sources"] = list(dict.fromkeys(entry["sources"]))
         firm = [x for x in entry["sources"] if not x.startswith(INFERRED)]
         marked = bool(DEAD_TAG.search(name)) or bool(PLACEHOLDER.search(entry["ids"][-1])) or bool(entry.get("dead_text"))
-        entry["status"] = ("live" if firm else "live (inferred)" if entry["sources"] else "deprecated" if marked or name in GONE
-                           else "unresolved" if plain(name) in pob_carries else "dead in files")
-        if name in GONE and not entry["sources"]:
+        # (FIXUP5) a GONE gem with only the support-weight inference is deprecated: the weight can't tell a live support
+        # from a removed one (context.py's AUDIT30 note); a FIRM source still wins
+        entry["status"] = ("live" if firm else "deprecated" if name in GONE else "live (inferred)" if entry["sources"]
+                           else "deprecated" if marked else "unresolved" if plain(name) in pob_carries else "dead in files")
+        if name in GONE and not firm:
             entry["gone"] = GONE[name]
 
     kinds: dict[str, int] = {}
@@ -270,6 +285,21 @@ def analyse(out: Path, pob: Path | None = None) -> dict:
     if pob is not None:
         result["crosscheck"] = crosscheck(result, pob, nodes, tree_ids if tree_path else None, options)
     return result
+
+
+def unique_texts(pob: Path) -> list[dict]:
+    """(FIXUP5, the manager 16 Dec 16:34; a LABEL gap) The unique texts the engine itself reads: GameData(pob).uniques
+    (PoB's export with the 1.0 lines builder.data applies under the 1.0 rules, plus the tool's own uniques), so a 1.0
+    "Grants Skill:" line PoB's text lacks counts (Icetomb's Arctic Tomb, Obern's Bastion's Bastion of Light: their
+    unique mods UniqueArcticTombSkill1 / UniqueGrantsBastionOfLight1 are in ModGrantedSkills and both uniques in
+    UniqueStashLayout, but PoB's dump has no grant line, so both read "dead in files"). PoB's raw export when GameData
+    can't read the folder."""
+    try:
+        from builder.data import GameData
+
+        return [{"name": u["name"], "raw": u.get("raw") or ""} for u in GameData(pob).uniques]
+    except Exception:  # (a dump GameData can't read: the export as it is, the old reading)
+        return json.loads((pob / "uniques.json").read_text(encoding="utf-8"))["uniques"]
 
 
 def dead_text(gem: dict, effects: list[dict], granted: list[dict]) -> dict[str, str]:

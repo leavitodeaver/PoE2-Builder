@@ -6876,7 +6876,7 @@ end
 -- always_pierce, so the skill's ProjectileCount kept every added projectile (real PoB POE2T31039: Spark with "+2
 -- Projectiles" read 11 under Ricochet III, 9 its own). A terrain-only chain redirects off walls and brings no boss hit
 -- (catalog.yaml's terrain-chain reading), so after PoB's offence the count of a skill this support supports is its OWN
--- base number of projectiles (its active stat set's base_number_of_projectiles, else 1), x PoB's ProjectileCount MORE
+-- base number of projectiles (PoB's ProjectileCount BASE from its own granted effect, else 1), x PoB's ProjectileCount MORE
 -- (a "more projectiles" isn't a "number of projectiles" modifier: UNVERIFIED, kept). Every reader of ProjectileCount
 -- (stats, setRates, useRates rows) reads the output, so one place. PoB's own DPS uses the projectile count only for
 -- Barrage-style repeats (CalcOffence 1115-1127), which this doesn't change (LOW, said).
@@ -6899,17 +6899,23 @@ function bridge.ricochetTerrainCount(activeSkill)
 	if not carries then
 		return nil
 	end
-	local base = 1
+	-- the skill's own: the ProjectileCount BASE mods PoB merged from its granted effect (source "Skill:<id>", CalcActiveSkill
+	-- mergeStatSet; Spark's per-level base_number_of_projectiles), plus PoB's one "Base" projectile (CalcSetup 997:
+	-- SkillStatMap maps base_number_of_projectiles with base = -1, so Spark's 9 at level 20 is 8 from the skill + that 1;
+	-- FIXUP5: without it Spark read 8 + 3 chains, POE2T30338, an UNDERCOUNT of 1 projectile), else 1
+	local base = 0
 	local effect = activeSkill.activeEffect
-	local granted = effect and effect.grantedEffect
-	local set = granted and (effect.statSet or (granted.statSets and granted.statSets[1]))
-	if set then
-		local ok, built = pcall(calcLib.buildSkillInstanceStats, effect, granted, set)
-		if ok and built and type(built.base_number_of_projectiles) == "number" and built.base_number_of_projectiles > 0 then
-			base = built.base_number_of_projectiles
+	local own = effect and effect.grantedEffect and ("Skill:" .. tostring(effect.grantedEffect.id))
+	local list = activeSkill.skillModList
+	for _, row in ipairs(list and own and list:Tabulate("BASE", activeSkill.skillCfg, "ProjectileCount") or { }) do
+		if row.mod and (row.mod.source == own or row.mod.source == "Base") and type(row.value) == "number" then
+			base = base + row.value
 		end
 	end
-	local more = activeSkill.skillModList and activeSkill.skillModList:More(activeSkill.skillCfg, "ProjectileCount") or 1
+	if base <= 0 then
+		base = 1
+	end
+	local more = list and list:More(activeSkill.skillCfg, "ProjectileCount") or 1
 	return base * more
 end
 
@@ -9533,10 +9539,40 @@ end
 
 -- Add a socket group from PoB's skill text format ("Fireball 20/0 1" per line), optionally
 -- making it the main skill and/or counting it toward Full DPS
+-- (FIXUP6, MECHR8's find) PoB's paste parser (SkillsTab:FindSkillGem) calls a name two gems share "Ambiguous" and leaves
+-- the gem without data, so 'Rending Dash 20/0 1' (SkillGemRendingDash and the unique's SkillGemUniqueRendingDash) gave
+-- an EMPTY group. A line naming a shared gem gets PoB's own 'skillId:<id> ' prefix (SkillsTab:PasteSocketGroup reads
+-- it) with the gem setGroup's gemByName picks (the socketable one first). Set once gemByName exists (below)
+-- (FIXUP7, AUDIT100 A67-396: bridge.* fields, not top-level locals: test_bridge_locals_limit's 195)
+function bridge.disambiguatePaste(text)
+	if type(text) ~= "string" or not bridge.pasteGemByName or not (build.data and build.data.gems) then
+		return text
+	end
+	local lines = { }
+	for line in (text .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+		local nameSpec = not line:match("^skillId:") and line:match("^([ %a':]+) %d+/%d+")
+		if nameSpec then
+			local shared = 0
+			for _, gemData in pairs(build.data.gems) do
+				if gemData.name == nameSpec then
+					shared = shared + 1
+				end
+			end
+			local picked = shared > 1 and bridge.pasteGemByName(nameSpec)
+			if picked and picked.grantedEffectId and data.skills[picked.grantedEffectId]
+					and data.skills[picked.grantedEffectId].baseTypeName == nameSpec then
+				line = "skillId:" .. picked.grantedEffectId .. " " .. line
+			end
+		end
+		lines[#lines + 1] = line
+	end
+	return table.concat(lines, "\n")
+end
+
 function bridge.addSkillGroup(args)
 	local skillsTab = build.skillsTab
 	local before = #skillsTab.socketGroupList
-	skillsTab:PasteSocketGroup(args.text)
+	skillsTab:PasteSocketGroup(bridge.disambiguatePaste(args.text))
 	if #skillsTab.socketGroupList == before then
 		error("PoB parsed no gems from: " .. args.text)
 	end
@@ -9851,6 +9887,7 @@ local function gemByName(name)
 	end
 	return gemData
 end
+bridge.pasteGemByName = gemByName  -- (FIXUP6: bridge.disambiguatePaste, above)
 
 -- (COV30) The gem whose granted effect is `skillId`, in gemsInOrder's order; nil when PoB has none
 local function gemBySkillId(skillId)
@@ -10330,7 +10367,9 @@ local function installBridgeConditions()
 		local results = { original(self, ...) }
 		for var, value in pairs(self.input or { }) do
 			local name = type(var) == "string" and var:match("^bridgeCondition(%w+)$")
-			if name and value then
+			-- (FIXUP7, an OVERCOUNT: Lua's 0 is true, so a condition found "never" (0.0) turned its flag ON all fight:
+			-- THE USER's run1 counted as on Low Life, 228,185 here vs 141,789 after the export's reload; conditions.is_flag_var)
+			if name and value and value ~= 0 then
 				self.modList:NewMod("Condition:" .. name, "FLAG", true, "Config", { type = "Condition", var = "Combat" })
 			end
 		end
@@ -12236,6 +12275,32 @@ function bridge.setRates(args)
 				end
 			end
 		end
+		-- (FIXUP6, GEMR12 / RESEARCH117 A2: an Impale stores the hit BEFORE the boss's mitigation) args.resistMult =
+		-- { types = { "Cold", ... }, label = <a set's label, or nil for every set> }: entry.resistMult[type] = the set's
+		-- <type>HitAverage as PoB scores it / the same with the boss's <type> Resistance ignored (PoB's own
+		-- "Ignore<type>Resistance" flag, CalcOffence 3431 useThisResist: resistance and penetration out, damage taken
+		-- modifiers kept). PoB writes <type>EffMult only in its CALCS mode (CalcOffence 4392), and its EffMult also holds
+		-- the damage taken modifiers, so this is the resistance part alone. Opt-in: one more calculation per type and set
+		local resistAsk = args and args.resistMult
+		if type(resistAsk) == "table" and entry.TotalDPS and (resistAsk.label == nil or statSet.label == resistAsk.label) then
+			local withRes = ok and env and env.player.output or { }
+			for _, kind in ipairs(resistAsk.types or { }) do
+				local hit = tonumber(withRes[kind .. "HitAverage"]) or 0
+				if hit > 0 then
+					local okNo, envNo = pcall(calcs.initEnv, build, "CALCULATOR")
+					if okNo and envNo and envNo.player.mainSkill then
+						envNo.modDB:NewMod("Ignore" .. kind .. "Resistance", "FLAG", true, "Bridge pre-resistance")
+						if pcall(calcs.perform, envNo, true) then
+							local bare = tonumber(envNo.player.output[kind .. "HitAverage"]) or 0
+							if bare > 0 then
+								entry.resistMult = entry.resistMult or setmetatable({ }, { __jsontype = "object" })
+								entry.resistMult[kind] = jsonNumber(hit / bare)
+							end
+						end
+					end
+				end
+			end
+		end
 		-- (GEM43) a set given a flag PoB's data lacks (installAttackSetFlags' readings): its DPS once more without it, the row
 		local added = statSet.bridgeAddedFlags
 		if added and entry.TotalDPS then
@@ -12476,6 +12541,37 @@ local function minionConsumes(activeSkill)
 	}
 end
 
+-- (FIXUP6, GEMR14's ask: a data rule in place of gem-10's TRIGGERED_BY_NAME) whether the player never uses this skill
+-- itself, from the game's data: the Triggered type; UsedByDemonShade (Nightmare's demons' Shade Whip); or a
+-- '...triggered_by_...' stat on the set PoB scores (Charged Bolts' charged_bolts_projectile_triggered_by_empowered_
+-- skill_on_hit; Charged Shockwave / Wind Wave's triggered_by_charged_staff; Toxic / Poison Pustule, Manifest Rune,
+-- Soulbreaker, Staggering Palm's projectile, the lingering Mirage / Illusion spawns). The scored set only: Herald of
+-- Chayula carries the stat on its explosion set, not on the Herald (checked: every 27434897 overlay skill without
+-- Triggered whose stats hold 'triggered_by_' or whose types hold UsedByDemonShade: these 13; scratch/fixup6/scan_trig.py).
+-- Returns the reason (the type or the stat) or nil
+local function dataTriggered(activeSkill)
+	local types = activeSkill.skillTypes or { }
+	if types[SkillType.Triggered] then
+		return "Triggered"
+	end
+	if SkillType.UsedByDemonShade and types[SkillType.UsedByDemonShade] then
+		return "UsedByDemonShade"
+	end
+	local set = activeSkill.activeEffect and activeSkill.activeEffect.statSet
+	set = set and (set.statSet or set)
+	for _, stat in ipairs(set and set.stats or { }) do
+		if type(stat) == "string" and stat:find("triggered_by_", 1, true) then
+			return stat
+		end
+	end
+	for _, pair in ipairs(set and set.constantStats or { }) do
+		if type(pair[1]) == "string" and pair[1]:find("triggered_by_", 1, true) then
+			return pair[1]
+		end
+	end
+	return nil
+end
+
 function bridge.activeSkills(args)
 	local wantStats = { }
 	for _, name in ipairs(args and args.levelStats or { }) do
@@ -12561,7 +12657,8 @@ function bridge.activeSkills(args)
 			-- it consumes or targets corpses (the game's skill types; models.corpse_model)
 			corpses = (types[SkillType.TargetsDestructibleCorpses] or types[SkillType.TargetsDestructibleRareCorpses]
 				or types[SkillType.CanTargetUnusableCorpse]) and true or nil,
-			triggered = types[SkillType.Triggered] and true or false,
+			triggered = dataTriggered(activeSkill) and true or false,
+			triggeredBy = dataTriggered(activeSkill),  -- (FIXUP6) why: the type or the stat
 			-- (MECHB81, RESEARCH73 R73-5) granted by a support (Concussive Runes' Runic Shockwave, Armour Explosion ...):
 			-- six supports exclude such skills (Fiery Death, Mana Flare, Bone Shrapnel, Caltrops, Quillburst, Static
 			-- Shocks: ExcludedActiveSkillTypes SkillGrantedBySupport), so our models of them skip these as a source

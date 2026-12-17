@@ -1159,7 +1159,9 @@ class Build:
         # (Assumptions.mana_cap, build.mana_cap_scale < 1: the hand-cast headline) re-runs that cut only at a resolve, so
         # an item that pays the pool (Mana / Life / Energy Shield: maximum, regeneration, leech, cost) read the OLD cut in
         # a what-if: the items that fix sustain undervalued. Such an item (or one replacing such) gets a real trial.
-        capped = CAPPED_POOL_TRIALS and float(getattr(self, "mana_cap_scale", 1.0) or 1.0) < 1.0 - 1e-9
+        from builder.search.models import mana_cap_scale  # (FIXUP7: a cap of 0 is capped)
+
+        capped = CAPPED_POOL_TRIALS and mana_cap_scale(self) < 1.0 - 1e-9
         touched = [i for i, case in enumerate(cases)
                    if on_stats or item_read_by_models(case.get("raw") or "", texts)
                    or item_read_by_models(current.get(case["slot"]) or "", texts) or case["slot"] in holders

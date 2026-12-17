@@ -55,7 +55,7 @@ from builder.search.conditions import FULL_UPTIME, SWITCH_ON
 # number each, no stay-on band: the conditions' 5% stay-on band needs the slot's previous state, which isn't kept here
 FLASK_ON = SWITCH_ON
 FLASK_WHOLE = FULL_UPTIME
-from builder.search.models import GRANTED_FILLED
+from builder.search.models import GRANTED_FILLED, mana_cap_scale
 
 # A unique's line granting a meta skill with an Energy model (Mjolner: "Grants Skill: Level (1-20) Thundergod's Wrath"),
 # or Forgotten Warden's Spirit Vessel
@@ -916,7 +916,7 @@ def cost_cut_flask_slots(build) -> list[str]:
     if os.environ.get(SWITCH_LATE_FLASK_FIRST, "0").strip() != "1":
         return []
     try:
-        cut = float(getattr(build, "mana_cap_scale", 1.0) or 1.0) < 1.0 - 1e-9
+        cut = mana_cap_scale(build) < 1.0 - 1e-9
     except (TypeError, ValueError):
         return []
     if not cut:

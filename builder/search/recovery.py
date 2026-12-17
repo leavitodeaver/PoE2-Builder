@@ -4561,7 +4561,11 @@ REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.2)
 # numbers, with REGEN_BURST_10's remap above). The line comes from one mod only, UniqueRecoverLifeBasedOnRegen1
 # (checked: every 27335028 table row whose stat columns name the stat, PassiveSkills included: Mods only; Mods.json of
 # 27312575; PoB's ModItemExclusive / Uniques, 0.5 and the 1.0 overlay: Igniferis only; second source: GGG's notes).
-REGEN_BURST_LIVE_10: tuple[float, float] | None = (1.0, 0.2)
+# (FIXUP6, the manager 16 Dec 20:28, from REL7; an UNDERCOUNT x1.6 before) GGG's corrected values shipped in 1.0.0c:
+# 4 Life for every 0.5 (checked: the 1.0.0c overlay game-27434897's Data: all 5 copies of the line read '4 ... 0.5',
+# the 27404403 one '4 ... 0.2'; the notes' 'intended to be 4 Life every 0.5'). Kept as a value, not None:
+# tool_uniques.json still says '4 per 0.2' (FOR items-17), and None would read that copy's 0.2.
+REGEN_BURST_LIVE_10: tuple[float, float] | None = (4.0, 0.5)
 
 
 def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None:
@@ -4574,7 +4578,7 @@ def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None
             if rules10.on() and (amount, per) == REGEN_BURST_05:
                 amount, per = REGEN_BURST_10  # (1.0.0 line 267: existing copies change too)
             if rules10.on() and REGEN_BURST_LIVE_10:
-                amount, per = REGEN_BURST_LIVE_10  # (RECHECK7: Hotfix 5's TEMPORARY live value, every copy)
+                amount, per = REGEN_BURST_LIVE_10  # (RECHECK7 / FIXUP6: the live value, 1.0.0c's 4 per 0.5, every copy)
             if every > 0 and per > 0:
                 income.add("LifeOnEventRecovery", regen / per * amount / every,
                            f"Recover {amount:g} Life every {every:g} s per {per:g} Life Regeneration ({regen:,.1f}/s, "
