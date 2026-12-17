@@ -556,7 +556,8 @@ COMPLEMENT_GENERIC = os.environ.get("POE2_SEARCH_COMPLEMENT_GENERIC", "0") == "1
 # corpse supply). Narrow on purpose: it fires only on a starved named main, so the general step's cost question (the
 # A/B in scratch/synergy8/ab) doesn't apply. POE2_SEARCH_STARVED_SOURCES=0 turns it off.
 STARVED_SOURCES = os.environ.get("POE2_SEARCH_STARVED_SOURCES", "1") != "0"
-STARVED_STATES = ("Corpse", "Power Charges", "Frenzy Charges", "Endurance Charges", "Remnant", "Infusion", "Decay")
+STARVED_STATES = ("Corpse", "Power Charges", "Frenzy Charges", "Endurance Charges", "Remnant", "Infusion", "Decay",
+                  "Detonation")  # (GEMR22: a Calculated Traps main waits for a Detonator; complements "Detonation")
 # its time box (a search-effort setting, LOW, not measured): past finalize's plan, so a starved build's run ends up to
 # this much late (a build at ~0 for want of a resource is worth it; the trace names it)
 STARVED_SECONDS = 90.0
@@ -3006,7 +3007,9 @@ class Search:
             return None
         present = {g["name"] for grp in groups for g in grp["gems"]}
         left, usage = gems.budget_left(), gems.usage_stats()
-        kinds = {"Attack", "Spell", "Warcry"} if COMPLEMENTS or SETUP_PAYOFF else {"Attack", "Spell"}
+        # (GEMR22) with the complement rankings on, a Detonator too: Detonate itself is typed Detonator alone (1.0
+        # overlay gems), and it is what a Calculated Traps main waits for (complements "Detonation")
+        kinds = {"Attack", "Spell", "Warcry", "Detonator"} if COMPLEMENTS or SETUP_PAYOFF else {"Attack", "Spell"}
         pool = {n: gem for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
                 and kinds & set(gem["skillTypes"]) and not SIDE_PRESS_SKIP & set(gem["skillTypes"])
                 and gems._offered(n, left, usage)}

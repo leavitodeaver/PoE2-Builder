@@ -173,6 +173,24 @@ STATES: tuple[State, ...] = (
           read_text=r"\bempowered (?:attacks?|skills?)\b", build_types=frozenset({"Warcry"}),
           build_stats=r"empowers_next_x|empowers_per_strike|empower_barrage",
           not_stats=r"cannot_be_empowered_by_warcries"),
+    # (GEMR22; GEMR21's open check: the search never offered a Detonator beside Calculated Traps, whose traps go off ONLY
+    # when a Detonator goes off: r10_gemr1.calculated_traps_for reads x0 without one) A main that waits for a DETONATOR:
+    # Calculated Traps (support_planned_trap_cannot_be_triggered_by_enemies, hazard_can_be_detonated_by_detonator_skills:
+    # "allow them to be Detonated by Detonators"), Planned Fuse (grenade_only_detonate_from_detonators: its grenades burst
+    # only when a Detonator sets them off, r10_gem12.planned_fuse_for) and Stormblast Bolts' explosion
+    # (active_skill_damage_+%_final_if_detonated_by_detonator). Builders: PoB's Detonator skill type (KeywordPopups
+    # Detonator; 1.0 overlay gems: Detonate, Detonate Dead, Detonate Minion, Detonating Arrow, Explosive Grenade, Explosive
+    # Spear, Flame Breath, Rolling Magma, Thunderous Leap, and the Persistent Black Powder Blitz / Skeletal Arsonist).
+    # (checked: game 27464856, all 71 Stats ids holding "detonat" + planned_trap, and their GrantedEffectStatSets carriers,
+    # scratch/gemr22/carriers.py: these four stats on SupportCalculatedTrapsPlayer, SupportPlannedFusePlayer and
+    # StormblastBoltsExplosionPlayer are the "waits for a Detonator" ones; grenades_can_be_detonated_by_detonators /
+    # non_persistent_area_fire_skills_are_detonators are Leave No Trace's (infiltrator.py) and sit on no gem set.) Not listed: DETONATED_SETS mains whose stats don't name it (Storm Lance,
+    # Rapid Assault): their Detonation reads come from models.DETONATED_SETS, a reach gap only, never a dropped mechanic.
+    State("Detonation",
+          read_stats=r"planned_trap_cannot_be_triggered|hazard_can_be_detonated|if_detonated_by_detonator|"
+                     r"grenade_only_detonate_from_detonators",
+          read_text=r"\bdetonated by detonators?\b", build_types=frozenset({"Detonator"}),
+          note="a Detonator use sets the waiting traps / bolts off (r10_gemr1.calculated_traps_for, models.DETONATED_SETS)"),
 )
 
 
