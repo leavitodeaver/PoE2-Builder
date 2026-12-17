@@ -36041,9 +36041,48 @@ def zero_use_ailment_scales(skill_dps: list[dict], zero: set[str], rows: list[di
 PRESS_CHOICES = "press_choices"
 
 
+class PressChoices(dict):
+    """(MECHR11 row 3) press_choices' dict of chosen rates, carrying `fits` ({pressed skill name: the share of its asked
+    uses the player-time ledger GRANTED, PRESS_FIT, only those below 1}) for conditions.skill_use_rate. A plain copy
+    ({**choices}, dict(choices)) drops them: the asked rate, as before."""
+    fits: dict[str, float]
+
+    def __init__(self, *args, fits: dict[str, float] | None = None, **kw):
+        super().__init__(*args, **kw)
+        self.fits = dict(fits or {})
+
+
+# (MECHR11 row 3; MECHR10's UNVERIFIED point, an OVERCOUNT where two or more pressed groups together ask more than the
+# fight) The effect readers take a pressed group's uses a second from conditions.skill_use_rate (its cooldown, its
+# duration or the rate the search chose: the ASKED rate), 69 call sites in conditions / assumptions (Incinerate's fuel,
+# the on-use charge and buff lines, ...). The ledger grants each pressed group only its fit of those uses past the fight
+# (PRESS_FIT), and its damage reads the fit (granted_ratio), but its effects kept the asked rate. press_choices now
+# carries the fits below 1 and skill_use_rate applies them. A round behind (PRESS_FIT is the last resolve's), as every
+# ledger reader. POE2_LEDGER_GRANTED_READS=0: off (the asked rate, as before).
+LEDGER_GRANTED_READS = os.environ.get("POE2_LEDGER_GRANTED_READS", "1") != "0"
+
+
 def press_choices(build) -> dict[str, float]:
-    """The search's chosen press rates for the build ({} when it chose none)."""
-    return dict(getattr(getattr(build, "objective", None), PRESS_CHOICES, None) or {})
+    """The search's chosen press rates for the build ({} when it chose none); a PressChoices carrying the ledger's fits
+    below 1 (MECHR11: LEDGER_GRANTED_READS's note)."""
+    chosen = getattr(getattr(build, "objective", None), PRESS_CHOICES, None) or {}
+    if not LEDGER_GRANTED_READS:
+        return dict(chosen)
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    fits = {k[len(PRESS_FIT):]: min(max(number(v), 0.0), 1.0) for k, v in scales.items()
+            if isinstance(k, str) and k.startswith(PRESS_FIT) and number(v) < 1.0 - 1e-9}
+    return PressChoices(chosen, fits=fits)
+
+
+def press_fit_of(rate: dict, choices: dict | None) -> float:
+    """(MECHR11) The ledger's granted share of a useRates row's asked uses, from a PressChoices' fits (its name, or its
+    name before a stat set's label, as press_choice matches); 1.0 with none."""
+    fits = getattr(choices, "fits", None) or {}
+    name = str(rate.get("name") or "")
+    for skill, fit in fits.items():
+        if name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:"):
+            return min(max(number(fit), 0.0), 1.0)
+    return 1.0
 
 
 def press_choice(rate: dict, choices: dict[str, float] | None) -> float | None:

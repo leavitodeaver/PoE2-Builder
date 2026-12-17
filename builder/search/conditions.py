@@ -795,6 +795,11 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
         each *= fight_k
         if (one := one_use_rate(rate)) > 0:
             each = min(each, one)
+    # (MECHR11 row 3: models.LEDGER_GRANTED_READS' note) a pressed group the player-time ledger held below its asked uses
+    if each > 0 and (fit := models.press_fit_of(rate, choices)) < 1.0:
+        each *= fit
+        why += (f"; held to {fit:.0%} of those uses: the presses ask more than the fight, and the player-time ledger "
+                "grants this one only that share")
     return each, why, low
 
 
