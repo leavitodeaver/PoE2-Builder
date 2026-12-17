@@ -277,7 +277,10 @@ def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     impales, parts = impale_inflow(build)
     level = _level(build)
     hits = blade_hits(level)
-    k = blade_hits_per_use(impales, uses, hits)
+    from builder.search import r10_gemr1  # (GEMR29: the channel's wind-up at each restart, without the dual-wield MORE)
+
+    kept, kept_how = r10_gemr1.extraction_restarts(build, main.name, models.number(stats.get("Speed")))
+    k = blade_hits_per_use(impales, uses * kept, hits) * kept
     mod = models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), k)
     type_mods, type_how = blade_type_mods(build, main, stats) if k > 0 else ([], "")
     poison_mods, poison_how = poisoned_blade_mods(build, main) if k > 0 else ([], "")  # (GEMR26)
@@ -288,7 +291,10 @@ def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              f"({'; '.join(parts) or 'no Impale source: no blade, 0'}) over {uses:.2f} uses/s = {k:.2f} blade Hits' "
              f"worth a use. Not counted (UNDERCOUNTS): the channel's own hit on the Impaled target, extra Impales an "
              f"Extraction (and their 100% more); the Extraction's stored "
-             f"damage is the Impale model's" + (f". {type_how}" if type_how else "") + f"{ASTERISK}")
+             f"damage is the Impale model's" + (f". Restarts: {kept_how} (an Impale waits on the boss for the next "
+                                                f"Extraction, so it costs blades only where the uses are the limit)"
+                                                if kept_how else "")
+             + (f". {type_how}" if type_how else "") + f"{ASTERISK}")
     return [mod, *type_mods, *poison_mods], [{"label": LABEL, "value": f"x{k:.2f}", "confidence": "LOW", "basis": basis,
                     "play": (f"Impale the boss with your other skills, then channel {main.name} beside it: every Impale "
                              f"it Extracts makes its blades stronger. Without Impales: no blades, 0{ASTERISK}")}]

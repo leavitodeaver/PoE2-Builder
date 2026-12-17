@@ -2796,6 +2796,75 @@ def maligaro_factor(extract_each: float, inflow: float, capacity: float) -> floa
     return max(extract_each, 1.0) * min(1.0, inflow / capacity)
 
 
+# (GEMR29 row 2; MECHR26 row 30, an OVERCOUNT) A held Extraction channel's wind-up at each restart. The 1.0 overlay
+# (game 27464856) gives BladeVortexPlayer channel_start_duration_as_%_of_use_time 155 and MaligarosPerfectionPlayer 50,
+# both with channel_start_ignores_dual_wielding_attack_speed_modifiers and channel_end_ignores_dual_wielding_attack_speed_
+# modifiers; Blade Vortex also has active_skill_attack_speed_+%_final_while_dual_wielding 30 (PoB maps it to Speed MORE
+# under DualWielding, SkillStatMap). PoB reads none of the channel start / end stats (checked: grep of vendor PoB src
+# Modules and the 1.0 overlay's SkillStatMap: only the old channel_end_duration_as_%_of_attack_time is mapped, to
+# channelPercentOfAttackTime, which no Module reads), and models.CHANNEL_WINDUP (MECHB50) holds the 0.5 list without
+# these two (checked: git grep channel_start / CHANNEL_WINDUP over gem-10, mech-r1, parse-3, items-17, roles-1, fixup-2,
+# pbexport-8, main). So PoB's Extractions run nonstop. MECHB50's reading: the player holds the channel and restarts it
+# after each dodge roll (assumptions.roll_rate, the build's own rolls), each restart a wind-up of 155% (50%) of the use
+# time, at the speed WITHOUT the dual-wield lines (the "ignores" flag): Blade Vortex's 30% more taken back out when the
+# skill is used dual wielding (useRates' weapons "both" / "alternate"); the tree's "increased Attack Speed while Dual
+# Wielding" lines are NOT taken out (they sit inside PoB's increased total: the wind-up a little short, the OVERCOUNT
+# side, named). The end is cut off by the dodge (MECHB50's headline; UNVERIFIED). Extractions kept = 1 - rolls x
+# wind-up. It costs blades only where the Extractions, not the Impales, are the limit: an Impale left on the boss waits
+# for the next Extraction (the Impale's own duration and stack cap not read, LOW). Rows: the dual-wield lines speeding
+# the wind-up too (the old reading). Maligaro's Extraction is channel-and-release (its blades fire on release): the
+# releases' own wind-ups and ends depend on how long it's held (up to 50 Impales a use) and are NOT counted here
+# (UNVERIFIED, an OVERCOUNT left, named). Cyclone (channel_end 180%, no start stat) is left to MECHB50's convention: the
+# end cut by the dodge, nothing in the headline.
+EXTRACT_WINDUP = {"Blade Vortex": 155.0, MALIGARO: 50.0}  # channel_start_duration_as_%_of_use_time (game 27464856)
+EXTRACT_DUAL_MORE = {"Blade Vortex": 30.0}  # active_skill_attack_speed_+%_final_while_dual_wielding (Maligaro's: none)
+
+
+def extraction_kept(name: str, speed: float, rolls: float, dual: bool, ignore_dual: bool = True) -> float:
+    """The share of a held Extraction channel's time spent Extracting: 1 - rolls x the wind-up, the wind-up
+    EXTRACT_WINDUP[name]% of the use time (1 / `speed`), with the dual-wield MORE taken back out when `dual` and
+    `ignore_dual` (see above). 1 for another skill or no rate."""
+    pct = EXTRACT_WINDUP.get(name)
+    if not pct or speed <= 0 or rolls <= 0:
+        return 1.0
+    use = 1.0 / speed
+    if dual and ignore_dual:
+        use *= 1 + EXTRACT_DUAL_MORE.get(name, 0.0) / 100
+    return max(0.0, 1.0 - rolls * pct / 100 * use)
+
+
+def extraction_restarts(build, main_name: str, speed: float) -> tuple[float, str]:
+    """(kept, how) for the main skill `main_name` at PoB's `speed` uses a second, from the build's own dodge rolls (see
+    above); (1, "") when not one of these skills or nothing gives a rate."""
+    if main_name not in EXTRACT_WINDUP or speed <= 0:
+        return 1.0, ""
+    try:
+        from builder.search import assumptions as assumptions_mod
+        roll = assumptions_mod.roll_rate(build, [])
+        rolls, roll_how = number(roll.get("rolls")), str(roll.get("how") or "")
+    except Exception:  # (a stand-in build in a unit test)
+        return 1.0, ""
+    if rolls <= 0:
+        return 1.0, ""
+    dual = False
+    try:
+        group = build.main_group() or {}
+        rates = build.call("useRates", indices=[group["index"]])["rates"]
+        dual = any(r.get("weapons") in ("both", "alternate") for r in rates)
+    except Exception:
+        pass
+    kept = extraction_kept(main_name, speed, rolls, dual)
+    row = extraction_kept(main_name, speed, rolls, dual, ignore_dual=False)
+    more = EXTRACT_DUAL_MORE.get(main_name, 0.0)
+    how = (f"a {EXTRACT_WINDUP[main_name]:g}% wind-up of its use time at each restart, {rolls:.3f} restarts a second "
+           f"({roll_how}): Extracting x{kept:.3f} of the time"
+           + (f" (dual wielding: the wind-up ignores its {more:g}% more Attack Speed; with it: x{row:.3f}, a row)"
+              if dual and more else "")
+           + "; the tree's dual-wield Attack Speed lines left in the wind-up (a little high); the end cut by the dodge "
+             "(GEMR29, LOW)")
+    return kept, how
+
+
 def maligaro_sources(build, breakers_of=None) -> list:
     """impale_others rows for the build's other groups, as assumptions.impale builds them (minions' innate Impales, each
     enabled non-main group with an Impale chance or an Extraction at its use rate, Crystalline Shards' explosions)."""
@@ -2836,12 +2905,14 @@ def maligaro_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
     hits = number(paced.get("Speed")) * min(number(row.get("HitChance") or 100.0), 100.0) / 100
     if hits <= 0:
         return [], []
+    kept, kept_how = extraction_restarts(build, main.name, number(row.get("Speed")))  # (GEMR29: wind-ups)
+    hits *= kept
     others = maligaro_sources(build, getattr(assumptions, "crystal_breakers", None))
     inflow, capacity = r10_models10.impale_flow(None, others)
     each = number(row.get("LedgerImpaleExtractEach")) or 1.0
     mine = hits * (number(row.get("LedgerImpaleExtract")) or 1.0) * each
     capacity += mine
-    factor = maligaro_factor(each, inflow, capacity)
+    factor = maligaro_factor(each, inflow, capacity) * kept  # (GEMR29: Impales a PoB hit, PoB's hits x kept real)
     label = f"{main.name}: blades from the Impales reaching the boss*"
     sources = [f"{name} {uses:.2f}/s" for name, uses, r in others
                if models.impale_parts(r)["inflict"] > 0] or ["none"]
@@ -2861,7 +2932,8 @@ def maligaro_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
                       f"Extractions; it takes up to {max(each, 1.0):g} an Extracting hit: {factor:.3f} Impales a hit, "
                       "one blade a hit with 100% more damage for each Impale past the first (PoB scores one "
                       "one-Impale blade a hit). The Extraction hit's own damage and the Spectral / "
-                      "Electrified blade variants not counted (UNDERCOUNT). " + poison_how),
+                      "Electrified blade variants not counted (UNDERCOUNT). "
+                      + (f"Restarts: {kept_how}. " if kept_how else "") + poison_how),
             "play": (f"Impale the boss with another skill, then channel {main.name}: one blade an Impale Extracted")}
     if abs(factor - 1) < 1e-9:
         return poison_mods, [note]
