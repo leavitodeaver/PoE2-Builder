@@ -2872,8 +2872,10 @@ def extraction_restarts(build, main_name: str, speed: float) -> tuple[float, str
 #   Cyclone 180 (RequiresBothHands: no dual wielding): held channels; MECHB50's convention cuts the end with the dodge
 #   (the headline x1), the row pays it at each dodge restart (assumptions.roll_rate, the build's own rolls).
 # - Blade Plunge 80: a channel-and-release; each release (a channel of preview.plunge.best_channel's n plunges, one an
-#   attack time) is followed by the end. It alone carries channelled_skill_is_treated_as_a_non_channelled_for_cancelling_
-#   timing (checked: every 1.0 overlay Data/Skills file), read as the end being cancellable like an attack's into the next
+#   attack time) is followed by the end. Of player skills it alone carries channelled_skill_is_treated_as_a_non_
+#   channelled_for_cancelling_timing (checked: every 1.0 overlay Data/Skills file; and the game's own tables, game
+#   27464856: Stats row 25147 is used by GrantedEffectStatSets BladePlungePlayer and two monster sets, BladePlungeRogueExile
+#   and PlungingBladeRogueExileDuelist1, and by no Mods row; poe2db not checked, AUDIT105 409c NIT), read as the end being cancellable like an attack's into the next
 #   use (UNVERIFIED): the headline x1; the row pays 0.8 attack times a release, x n / (n + 0.8) on its plunges and
 #   explosions. (models.CHANNEL_RELEASE, MECHB52, pays the end for Perfect Strike / Gathering Storm / Snipe / Plasma
 #   Blast, which don't carry that flag.)
