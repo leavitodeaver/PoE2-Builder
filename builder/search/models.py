@@ -63453,22 +63453,31 @@ def ice_bite_10(gain: float, freeze_rate: float, box: float, skill: str,
 # its 0.5 name in PoB / the game files until 1.0 (renames: FOR REL1).
 FIND_WEAKNESS_STAT = "support_ambush_critical_strike_chance_vs_enemies_on_full_life_+%_final"
 FIND_WEAKNESS_STACKS_10 = 5.0
+# (MECHR29, FIXUP10 item 3; an UNDERCOUNT over the 1.0 data) the 1.0 gem (overlay game-27464856 sup_int.lua 525-557,
+# SupportAmbushPlayer "Find Weakness") carries only this constant stat (5), and FIND_WEAKNESS_STAT in its statMap but in
+# no stat list: the gate on FIND_WEAKNESS_STAT read 0 and the stacks were never counted. Either stat now opens the model;
+# the data's stack count is used where given; with no 0.5 MORE there is nothing to cancel. PoB maps this stat nowhere
+# (checked: git grep builder / engine / the overlay's Data + vendor Modules, 17 Dec: no reader).
+FIND_WEAKNESS_STACKS_STAT = "apply_X_stacks_of_critical_weakness_on_hit_vs_enemies_on_full_life"
 FIND_WEAKNESS_ENTRY = "model-mech147-find-weakness"
 
 
 def find_weakness_10(more: float, full_life: float, hits: float, skill: str,
-                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[tuple[str, float]], list[dict]]:
+                     forbidden: set[str] = frozenset(), stacks: float = 0.0
+                     ) -> tuple[list[dict], list[tuple[str, float]], list[dict]]:
     """(mods cancelling Ambush's 0.5 MORE, on-hit Critical Weakness entries (how, stacks a second) for
-    critical_weakness_stacks, notes) for a skill supported by Ambush / Find Weakness under 1.0 (note above)."""
-    if not rules10.on() or more <= 0 or FIND_WEAKNESS_ENTRY in forbidden:
+    critical_weakness_stacks, notes) for a skill supported by Ambush / Find Weakness under 1.0 (note above). `stacks`:
+    the 1.0 data's FIND_WEAKNESS_STACKS_STAT (0: not given, FIND_WEAKNESS_STACKS_10)."""
+    if not rules10.on() or (more <= 0 and stacks <= 0) or FIND_WEAKNESS_ENTRY in forbidden:
         return [], [], []
-    mods = [raw_mod("CritChance", "MORE", 100.0 / (1.0 + more / 100.0) - 100.0, skill=skill,
-                    enemy_condition="FullLife")]
+    mods = ([raw_mod("CritChance", "MORE", 100.0 / (1.0 + more / 100.0) - 100.0, skill=skill,
+                     enemy_condition="FullLife")] if more > 0 else [])
+    each = stacks if stacks > 0 else FIND_WEAKNESS_STACKS_10
     seconds, most = CRIT_WEAKNESS_SECONDS_10, CRIT_WEAKNESS_MAX_10
-    window = min(most, FIND_WEAKNESS_STACKS_10 * max(hits, 0.0) * seconds)
+    window = min(most, each * max(hits, 0.0) * seconds)
     share = min(max(full_life, 0.0), 1.0)
     held = window * share
-    how = (f"Find Weakness (1.0): {FIND_WEAKNESS_STACKS_10:g} a hit on the boss on Full Life ({share:.0%} of the fight, "
+    how = (f"Find Weakness (1.0): {each:g} a hit on the boss on Full Life ({share:.0%} of the fight, "
            f"its shield phase; {hits:.2f} hits/s hold {window:.1f}): {held:.2f} on average (the 8 s after the window not "
            f"counted: an UNDERCOUNT)")
     note = {"label": "Find Weakness (Ambush renamed, 1.0): Critical Weakness on Full Life*", "value": f"{held:.2f} stacks",

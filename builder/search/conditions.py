@@ -1905,7 +1905,7 @@ ENDURANCE_SUPPORTS = {"Enduring Impact I": ("stun", 1.0), "Enduring Impact II": 
 # armour_break-by-damage stat ids: among SUPPORTS only SupportArmourBreakPlayer / Two / Three carry that stat; Corrosion,
 # Mark for Death, Brittle Armour, Rending Apex, Styrn's Ferocity, Uul-Netol's Embrace, Tumult, Outmaneuver carry their own
 # stats and keep them; second source: 1.0.0 line 1174's own list I, II, III.) The 1.0 gem description isn't known
-# before the 11 Dec export: ENDURANCE_SUPPORT_TEXT keeps 0.5's text (WAITS-1.0-DATA).
+# before the 11 Dec export; MECHR29 added the 1.0 texts to ENDURANCE_SUPPORT_TEXT (below).
 ENDURANCE_PER_FULL_BREAK_10 = 0.10 * models.BOSS_POWER  # (Surpassing: 2 charges a Full Break of a Unique boss)
 BREAK_ENDURANCE_10 = ("Armour Break I", "Armour Break II", "Armour Break III", "Break Endurance", "Armour Break")
 # ("Armour Break": the 1.0 data's name for 0.5's Armour Break I, the same gem SupportArmourBreakPlayer: PARSE2's 1.0 name
@@ -1942,7 +1942,17 @@ ENDURANCE_SUPPORT_TEXT = wording10.with_target_keys({
     "Supports any skill that Hits enemies, giving it a chance to gain an Endurance Charge when causing a Heavy Stun.":
         "stun",
     "Supports Skills that Hit Enemies, causing those Hits to Break Armour based on a portion of Physical Damage dealt. On "
-    "Fully Breaking Armour with Supported Skills, you have a chance to gain an Endurance Charge.": "break"})
+    "Fully Breaking Armour with Supported Skills, you have a chance to gain an Endurance Charge.": "break",
+    # (MECHR29, FIXUP10 item 4; an UNDERCOUNT under 1.0: none of the 1.0 texts matched, so ENDURING_IMPACT_10 /
+    # BREAK_ENDURANCE_10 never applied) the 1.0 overlay's descriptions (game-27464856 sup_str.lua: Enduring Impact I / II
+    # 3229 / 3259 with a trailing space, stripped here; Armour Break II / III 231 / 261; Armour Break and Break
+    # Endurance 201 / 9207). Armour Break II / III keep the old "Break Armour" wording in the data while 1.0.0 line 1174
+    # gives them Break Endurance's benefit: both read "break", endurance_supports' 1.0 value.
+    "Supports any Skill that Hits, giving it a chance to grant an Endurance Charge when causing a Heavy Stun.": "stun",
+    "Supports Skills that Hit, causing those Hits to Break Armour based on a portion of Physical damage dealt. On "
+    "Fully Breaking Armour with Supported Skills, you have a chance to gain an Endurance Charge.": "break",
+    "Supports Skills that Hit, causing the Skill to have a chance based on the target's Power to grant an Endurance "
+    "Charge when Fully Breaking target Armour.": "break"})
 
 
 # Perfected Endurance (MECHC65, GEM44's MECH-C row; an OVERCOUNT before): its description, "Supported Skills grant at

@@ -902,7 +902,15 @@ def test_endurance_supports_text_is_pobs_gem_description():
         found.add(re_mod.search(r'description = "([^"]*)"', block).group(1).strip())
     # (R10 REL1's Enemy -> Target sweep, 1.0.0 line 587: each key also has its 1.0-worded twin, wording10)
     from builder import wording10
-    assert set(conditions.ENDURANCE_SUPPORT_TEXT) == found | {wording10.target_wording(t) for t in found}
+    # (MECHR29, FIXUP10 item 4) and the 1.0 overlay's own descriptions of the same supports and Break Endurance
+    over = (Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27464856" / "Data" / "Skills"
+            / "sup_str.lua").read_text(encoding="utf-8")
+    found10 = set()
+    for name in {*conditions.ENDURANCE_SUPPORTS, *conditions.BREAK_ENDURANCE_10}:
+        if f'name = "{name}"' in over:
+            block = over[over.index(f'name = "{name}"'):]
+            found10.add(re_mod.search(r'description = "([^"]*)"', block).group(1).strip())
+    assert set(conditions.ENDURANCE_SUPPORT_TEXT) == found | {wording10.target_wording(t) for t in found} | found10
     stats = {"Speed": 1.5, "HitChance": 100, "CritChance": 10, "enemySkillTime": 1.0, "_full_break_rate": 0.1}
     texts = sorted(conditions.ENDURANCE_SUPPORT_TEXT)
     assert all(conditions._charge_rate(t, "Endurance", stats)[0] == 0 for t in texts)  # (not on the main skill)

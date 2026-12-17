@@ -14447,13 +14447,16 @@ class Assumptions:
 
         cw_hits += assassin_mark.mark_cw_hits(build, main, stats)
         if rules10.on() and main is not None:  # (R10 MECH147, 1.0.0 line 1171: Ambush -> Find Weakness)
-            fw_row = next((s for s in build.call("activeSkills", supportStats=[models.FIND_WEAKNESS_STAT])["skills"]
+            fw_row = next((s for s in build.call("activeSkills", supportStats=[
+                models.FIND_WEAKNESS_STAT, models.FIND_WEAKNESS_STACKS_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
             fw_more = models.number((fw_row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STAT))
-            if fw_more > 0:
+            # (MECHR29, FIXUP10 item 3: the 1.0 gem carries only the stacks stat; the gate read 0 there)
+            fw_stacks = models.number((fw_row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STACKS_STAT))
+            if fw_more > 0 or fw_stacks > 0:
                 fw_mods, fw_hits, fw_notes = models.find_weakness_10(
                     fw_more, models.number(getattr(build, "full_life_share", 0.0)), models.hits_per_second(stats),
-                    main.name, forbidden)
+                    main.name, forbidden, fw_stacks)
                 hand_mods, hand_notes, cw_hits = hand_mods + fw_mods, hand_notes + fw_notes, cw_hits + fw_hits
         if malice or cw_hits or any(p.match(t.strip()) for t in texts for p in (
                 models.CW_PRESENCE, models.CW_SPELL_CRIT, models.CW_PARRY, models.CW_WARCRY, models.CW_MARK)):
