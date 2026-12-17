@@ -285,6 +285,9 @@ def stealth_side(build: Any, read: dict, brk: dict, window: float, name: str, ba
                                 f"would break ({brk['how']}): counted in the Ambush rate{ASTERISK}")})
     if asn.DARK_FORTUNE in asn.allocated(build):
         explosions = dup.engulf_explosions(read, name, baited)[0] if baited > 0 else 0.0
+        from builder.preview.skills import side_engulf_darkness  # (MECHR16: Null Trap's / the dagger mod's Remnants)
+
+        explosions += side_engulf_darkness(build, name, read)[0]
         land = dup.boss_hit_rate(read)[0]
         phys = boss_hits.mean_hits(boss_hits.boss_name(read)).get("Physical", 0.0)
         stacks = SHADOWCLOAK_PER_REMNANT * explosions / land if land > 0 else 0.0
@@ -585,6 +588,12 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     conceal = DARKNESS_ON_STEALTH * (used * _concealed(group) + baited * _concealed(baiter)) / unbroken_total
     explosions, boom = dup.engulf_explosions(read, name, baited)
     gain, gained = dup.darkness_gain(read, name, baited, explosions)
+    from builder.preview.skills import side_engulf_darkness  # (MECHR16: Null Trap's / the dagger mod's Engulfs too)
+
+    _side_booms, side_gain, side_how = side_engulf_darkness(build, name, read)
+    if side_gain > 0:
+        gain, gained = gain + side_gain, "; ".join(x for x in (gained, side_how) if x)
+        boom = boom or "the side makers' Immobilises (side_engulf_darkness)"
     grim_group = _stealth_group(groups, GRIM_BARGAIN)
     grim = grim_group is not None and name != GRIM_BARGAIN
     grim_more = grim_consume_more(next((float(g.get("level") or 0) for g in (grim_group or {}).get("gems") or []

@@ -163,3 +163,14 @@ def test_a67_404_at_most_one_explosion_an_engulf():
     b = _Build([_g(1, ["Earthquake"]), _g(2, ["Null Trap"], ["Null Trap", "Grasp of Darkness"])], 1,
                {(2, "Null Trap"): {"rate": 0.1}, (2, "Grasp of Darkness"): {"speed": 1.0, "totalDPS": 100.0}})
     assert ps.engulf_side_model(b, MAIN, {**STATS, "_imm": 1.0})[1] == pytest.approx(0.1 * 100)
+
+
+def test_side_engulfs_feed_the_ambush_darkness():
+    # (the manager 04:08 item 3) Null Trap 0.1/s: 60% Engulfed, 0.06 explosions/s (+3 Darkness each) and 2 hits/s x 50%
+    # Impale chance x 60% Engulfed (+1 each): 0.18 + 0.6 = 0.78 Darkness a second
+    b = _Build([_g(1, ["Earthquake"]), _g(2, ["Null Trap"], ["Null Trap", "Grasp of Darkness"])], 1,
+               {(2, "Null Trap"): {"rate": 0.1}, (2, "Grasp of Darkness"): {"speed": 1.0, "totalDPS": 100.0}})
+    booms, gain, how = ps.side_engulf_darkness(b, "Earthquake", {**STATS, "HitChance": 100, "LedgerImpaleChance": 50})
+    assert booms == pytest.approx(0.06) and gain == pytest.approx(0.06 * 3 + 0.6) and "Null Trap" in how
+    assert ps.side_engulf_darkness(b, "Blade of Night", STATS) == (0.0, 0.0, "")
+    assert ps.side_engulf_darkness(_Build([_g(1, ["Earthquake"])], 1, {}), "Earthquake", STATS) == (0.0, 0.0, "")

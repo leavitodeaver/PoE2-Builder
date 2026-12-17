@@ -256,18 +256,18 @@ def engulfs_left(build: Any, main: Any, stats: dict) -> tuple[float, float, str]
                                             f"{engulfs:.3f} Engulfs a second first (one consumer an Engulf, A67-404)")
 
 
-def engulf_side_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], float]:
-    """(notes, added DPS): the Engulf explosions of engulf_makers' makers on the build's own Immobilises, beyond
-    Duplicity's. Not with a Blade of Night main (it Engulfs on every hit: its own note), nor a Shadow Extraction main
-    (its hits Consume the Engulf: R101-34, its own notes), nor a Duplicity main."""
+def side_engulf(build: Any, main: Any, stats: dict) -> dict | None:
+    """The count behind engulf_side_model: {"booms": explosions a second, "extra": the share of the fight the boss is
+    Engulfed beyond Duplicity's, "each", "makers", "ups", "rate", "how", "u_dup"}; None where it doesn't run (no maker,
+    or a Blade of Night / Shadow Extraction / Duplicity main, whose own notes count theirs)."""
     from builder.search import models
 
     dup = _dup()
     if main is None or main.name in (dup.BLADE_OF_NIGHT, dup.DUPLICITY, SHADOW_EXTRACTION):
-        return [], 0.0
+        return None
     makers = engulf_makers(build, main, stats)
     if not makers:
-        return [], 0.0
+        return None
     f, _all, f_how = engulfs_left(build, main, stats)
     makers = [(m, r * f, h, w) for m, r, h, w in makers]
     u_dup = 0.0
@@ -284,9 +284,22 @@ def engulf_side_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], f
     each = sum(u * h for u, (_m, _r, h, _w) in zip(ups, makers)) / weight if weight > 0 else 0.0
     rate, how = models.immobilise_rate(stats, IMMOBILISE)
     booms = min(rate * extra, sum(r for _m, r, _h, _w in makers))  # (A67-404: at most one an Engulf left)
-    dps = booms * each
     if f_how:
         how = f"{how or 'none'}; {f_how}"
+    return {"booms": booms, "extra": extra, "each": each, "makers": makers, "ups": ups, "rate": rate, "how": how,
+            "u_dup": u_dup}
+
+
+def engulf_side_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], float]:
+    """(notes, added DPS): the Engulf explosions of engulf_makers' makers on the build's own Immobilises, beyond
+    Duplicity's (side_engulf). Not with a Blade of Night main (it Engulfs on every hit: its own note), nor a Shadow
+    Extraction main (its hits Consume the Engulf: R101-34, its own notes), nor a Duplicity main."""
+    core = side_engulf(build, main, stats)
+    if core is None:
+        return [], 0.0
+    makers, ups, each, rate, how = core["makers"], core["ups"], core["each"], core["rate"], core["how"]
+    extra, u_dup = core["extra"], core["u_dup"]
+    dps = core["booms"] * each
     parts = "; ".join(f"{m} {r:.3f}/s ({w}), {u:.0%} Engulfed, explosion {h:,.0f}"
                       for u, (m, r, h, w) in zip(ups, makers))
     return [{"label": f"Engulf in Darkness explosions ({', '.join(dict.fromkeys(m for m, *_ in makers))}){ASTERISK}",
@@ -295,10 +308,35 @@ def engulf_side_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], f
                        f"build's own Immobilises {rate:.3f}/s ({how or 'none'}) x the share of the fight the boss is "
                        f"Engulfed beyond Duplicity's ({u_dup:.0%}, its own note): {extra:.0%} [{parts}], each "
                        f"{each:,.0f} (PoB's Grasp of Darkness hit in the maker's group, weighted by uptime). LOW: "
-                       f"Engulf's base 6 s; the dagger mod's Engulfs one per Chaos skill use. No Immobilise: 0. Not "
-                       f"fed to the Ambush's Darkness (an UNDERCOUNT){ASTERISK}"),
+                       f"Engulf's base 6 s; the dagger mod's Engulfs one per Chaos skill use. No Immobilise: 0. Their "
+                       f"Remnants and the Impales on the Engulfed boss feed the Ambush's Darkness "
+                       f"(side_engulf_darkness){ASTERISK}"),
              "play": (f"Throw Null Trap / keep the boss Engulfed, then Freeze, Electrocute, Pin or Heavy Stun it: "
                       f"each Immobilise blows the Engulf up. Without an Immobilise: 0{ASTERISK}")}], dps
+
+
+# (MECHR16, the manager 17 Dec 04:08 item 3: an UNDERCOUNT named in engulf_side_model's note) stealth.py's Darkness
+# read Engulf from Duplicity (and a Blade of Night main) only: each explosion's Remnant (+3, duplicity.REMNANT_DARKNESS,
+# taken as collected: LOW) and each Impale on an Engulfed boss (+1) from Null Trap / a side Blade of Night / the dagger
+# mod too, over the uptime beyond Duplicity's (side_engulf).
+def side_engulf_darkness(build: Any, name: str | None, stats: dict) -> tuple[float, float, str]:
+    """(explosions a second, Darkness a second, how) from side_engulf's makers, for the main skill `name`."""
+    from types import SimpleNamespace
+
+    from builder.search import models
+
+    dup = _dup()
+    core = side_engulf(build, SimpleNamespace(name=name) if name else None, stats)
+    if core is None:
+        return 0.0, 0.0, ""
+    hits = models.number(models.at_main_share(stats).get("Speed")) * models.hit_fraction(stats)
+    impales = hits * min(models.number(stats.get("LedgerImpaleChance")), 100.0) / 100 * core["extra"]
+    gain = core["booms"] * dup.REMNANT_DARKNESS + impales * dup.IMPALE_DARKNESS
+    makers = ", ".join(dict.fromkeys(m for m, *_ in core["makers"]))
+    how = (f"{makers}: {core['booms']:.3f} Engulf explosions/s x {dup.REMNANT_DARKNESS:g} (Remnants, collected: LOW)"
+           f" + {impales:.3f} Impales/s on the boss Engulfed {core['extra']:.0%} more of the fight x "
+           f"{dup.IMPALE_DARKNESS:g}") if gain > 0 else ""
+    return core["booms"], gain, how
 
 
 def engulf_rate_all(build: Any, main: Any, stats: dict) -> tuple[float, list[str]]:
