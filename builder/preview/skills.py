@@ -101,7 +101,7 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
     hidden Shade Dash / Backstab / Grasp of Darkness at its own rate as YOUR attack, while skill_model's notes (which zero
     them and count the real dashes / backstabs / explosions) run only for the main skill. Every enabled group holding a
     parent (the gem enabled) and its helper gets the helper's entry at 0; `done` holds the entries the main's notes
-    already set. A side group's real dashes / backstabs / explosions are not counted (an UNDERCOUNT, named in the note).
+    already set. A side group's real dashes / backstabs / explosions: side_shade_model / engulf_side_model (MECHR16).
     Grasp of Darkness: any of GRASP_MAKERS in the group (POE2T31237: one entry per maker, each at its own rate with no
     Immobilise; the explosion needs a kill, Immobilise or Consume, counted by the makers' notes). Seething Metal's swords
     are not here: preview.buried.seething_model reads its group wherever it sits."""
@@ -122,15 +122,209 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
                         "full_dps": {helper: 0.0}, "confidence": "MEDIUM",
                         "basis": (f"PoB scores {parent}'s hidden {helper} in Full DPS at its own rate as if you used "
                                   f"it; it only happens through {parent} (its 1.0 description), so its entry is 0. "
-                                  f"In a side group its real {helper} hits are not counted (an UNDERCOUNT: the "
-                                  f"{parent} model runs for the main skill)"
+                                  f"In a side Full DPS group its real {helper} hits are counted at the group's own "
+                                  f"use rate (side_shade_model / engulf_side_model, MECHR16)"
                                   + (". Its explosion needs a kill, an Immobilise or a Consume (1.0 text), counted by "
-                                     "Blade of Night's, Duplicity's and Shadow Extraction's notes; Null Trap's and the dagger "
-                                     "mod's own Engulf explosions are no model's (an UNDERCOUNT where the build "
-                                     "Immobilises)"
+                                     "Blade of Night's, Duplicity's and Shadow Extraction's notes and, for Null Trap, a "
+                                     "side Blade of Night and the dagger mod, by engulf_side_model"
                                      if helper == GRASP else "") + ASTERISK),
                         "play": f"Make {parent} the main skill to have its {helper} counted{ASTERISK}"})
     return out
+
+
+# (MECHR16, the manager 17 Dec 03:43 rows 1-2) Engulf makers no note counted, and side groups' real Shade hits.
+# Null Trap (1.0 act_dex NullTrapThrowPlayer: "Triggering Grasp of Darkness on each target Hit", 5 s cooldown) and the
+# dagger mod ConquerorsDaggerEngulfInDarknessChaosSkills1 (1.0 other.lua EngulfedInDarknessFromHitWithChaosSkillsPlayer:
+# "engulfed_in_darkness_triggered_on_hit_with_chaos_skill", no cooldown) Engulf the boss; the Engulf explodes "if they
+# are killed or Immobilised, or if the Debuff is Consumed" (both skills' 1.0 descriptions, game-27434897). A boss isn't
+# killed mid-fight, so the explosions are the build's own Immobilises while it is Engulfed, as Blade of Night's and
+# Duplicity's notes count them. One Engulf at a time (one Debuff): the makers' uptimes combine as 1 - prod(1 - u), and
+# only the part beyond Duplicity's (its own note) is added here.
+DAGGER_ENGULF = "Engulf in Darkness"  # (PoB's gem name for the dagger mod's item skill; GRASP_MAKERS)
+
+
+def _rows(build: Any, group: dict, name: str) -> dict | None:
+    """The bridge's useRates row of `name` (an active skill of `group`, by its place in the group), or None."""
+    skills = group.get("skills") or []
+    k = next((i + 1 for i, s in enumerate(skills) if s.get("name") == name), None)
+    if k is None:
+        return None
+    rows = build.call("useRates", indices=[group["index"]], actives=[k]).get("rates") or []
+    return rows[0] if rows else None
+
+
+def _per_use(row: dict | None) -> float:
+    """One use's damage from a useRates row: PoB's TotalDPS over its Speed (a hit skill's AverageHit x hit chance)."""
+    from builder.search import models
+
+    speed = models.number((row or {}).get("speed"))
+    return models.number((row or {}).get("totalDPS")) / speed if speed > 0 else 0.0
+
+
+def _side_rate(build: Any, row: dict | None) -> tuple[float, str]:
+    """(uses a second, why) of a non-main skill: conditions.skill_use_rate (its cooldown, or the search's chosen press
+    rate; none: 0)."""
+    from builder.search import conditions, models
+
+    if row is None:
+        return 0.0, "no rate read"
+    rate, why, _ = conditions.skill_use_rate(row, models.press_choices(build))
+    return rate, why
+
+
+def _groups(build: Any) -> tuple[list[dict], Any]:
+    result = build.call("groups")
+    return [g for g in result.get("groups") or [] if g.get("enabled") is not False], result.get("mainSocketGroup")
+
+
+def _gems(group: dict) -> set:
+    return {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)}
+
+
+def chaos_hit_rate(build: Any, main: Any, uses: float) -> tuple[float, str]:
+    """(Chaos skill hits on the boss a second, how) for the dagger mod's Engulf: assumptions.chaos_skill_uses (the main
+    at its uses when it has the Chaos type, every other Chaos skill at its own rate), one hit on the boss a use (LOW)."""
+    from builder.search.assumptions import chaos_skill_uses
+
+    return chaos_skill_uses(build, getattr(main, "name", None), uses)
+
+
+def engulf_makers(build: Any, main: Any, stats: dict) -> list[tuple[str, float, float, str]]:
+    """[(maker, Engulfs on the boss a second, the explosion's damage, how)] for Null Trap (main or side), a SIDE Blade of
+    Night and the dagger mod: each from the build's own rates, the explosion from PoB's own Grasp of Darkness entry in
+    the maker's group (its level and supports). Duplicity and a main Blade of Night are their own notes'."""
+    from builder.search import models
+
+    dup = _dup()
+    groups, main_index = _groups(build)
+    uses = models.number(models.at_main_share(stats).get("Speed"))
+    out = []
+    for group in groups:
+        gems, is_main = _gems(group), group.get("index") == main_index
+        for maker in (dup.NULL_TRAP, dup.BLADE_OF_NIGHT, DAGGER_ENGULF):
+            if maker not in gems or (maker == dup.BLADE_OF_NIGHT and is_main):
+                continue
+            if maker == DAGGER_ENGULF:
+                rate, why = chaos_hit_rate(build, main, uses)
+            elif maker == dup.NULL_TRAP:  # (its own rows have no rate in PoB: duplicity.null_trap_rate)
+                rate, why = dup.null_trap_rate(build, group)
+            elif is_main:
+                rate, why = uses, "the main skill's uses"
+            else:
+                rate, why = _side_rate(build, _rows(build, group, maker))
+            out.append((maker, rate, _per_use(_rows(build, group, GRASP)), why))
+    return out
+
+
+def _dup():
+    from builder.preview import duplicity
+
+    return duplicity
+
+
+def engulf_side_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], float]:
+    """(notes, added DPS): the Engulf explosions of engulf_makers' makers on the build's own Immobilises, beyond
+    Duplicity's. Not with a Blade of Night main (it Engulfs on every hit: its own note), nor a Shadow Extraction main
+    (its hits Consume the Engulf: R101-34, its own notes), nor a Duplicity main."""
+    from builder.search import models
+
+    dup = _dup()
+    if main is None or main.name in (dup.BLADE_OF_NIGHT, dup.DUPLICITY, SHADOW_EXTRACTION):
+        return [], 0.0
+    makers = engulf_makers(build, main, stats)
+    if not makers:
+        return [], 0.0
+    u_dup = 0.0
+    if dup._group(build, dup.DUPLICITY) is not None:
+        read = {**build.call("stats", fields=dup.FIELDS), **stats}
+        baited, _ = dup.duplicity_rate(build, read)
+        u_dup, _ = dup.engulf_uptime(main.name, baited, models.number(models.at_main_share(stats).get("Speed")))
+    ups = [min(1.0, max(0.0, rate) * dup.ENGULF_SECONDS) for _m, rate, _h, _w in makers]
+    left = 1.0 - u_dup
+    for u in ups:
+        left *= 1.0 - u
+    extra = max(0.0, (1.0 - left) - u_dup)
+    weight = sum(ups)
+    each = sum(u * h for u, (_m, _r, h, _w) in zip(ups, makers)) / weight if weight > 0 else 0.0
+    rate, how = models.immobilise_rate(stats, IMMOBILISE)
+    dps = rate * extra * each
+    parts = "; ".join(f"{m} {r:.3f}/s ({w}), {u:.0%} Engulfed, explosion {h:,.0f}"
+                      for u, (m, r, h, w) in zip(ups, makers))
+    return [{"label": f"Engulf in Darkness explosions ({', '.join(dict.fromkeys(m for m, *_ in makers))}){ASTERISK}",
+             "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+             "basis": (f"each Engulf (6 s) explodes when the boss is Immobilised (1.0 Grasp of Darkness text): the "
+                       f"build's own Immobilises {rate:.3f}/s ({how or 'none'}) x the share of the fight the boss is "
+                       f"Engulfed beyond Duplicity's ({u_dup:.0%}, its own note): {extra:.0%} [{parts}], each "
+                       f"{each:,.0f} (PoB's Grasp of Darkness hit in the maker's group, weighted by uptime). LOW: "
+                       f"Engulf's base 6 s; the dagger mod's Engulfs one per Chaos skill use. No Immobilise: 0. Not "
+                       f"fed to the Ambush's Darkness (an UNDERCOUNT){ASTERISK}"),
+             "play": (f"Throw Null Trap / keep the boss Engulfed, then Freeze, Electrocute, Pin or Heavy Stun it: "
+                      f"each Immobilise blows the Engulf up. Without an Immobilise: 0{ASTERISK}")}], dps
+
+
+def engulf_rate_all(build: Any, main: Any, stats: dict) -> tuple[float, list[str]]:
+    """(Engulf applications on the boss a second, how) from every maker, the main included: for a SIDE Shadow
+    Extraction's Backstabs (the main's own model uses duplicity.engulf_applications plus the dagger mod)."""
+    from builder.search import models
+
+    dup = _dup()
+    total, parts = dup.engulf_applications(build, stats, main.name)
+    if main.name in (dup.BLADE_OF_NIGHT, dup.NULL_TRAP):
+        uses = models.number(models.at_main_share(stats).get("Speed"))
+        total += uses
+        parts = [*parts, f"{main.name} (the main skill) {uses:.3f}/s"]
+    for maker, rate, _h, why in engulf_makers(build, main, stats):
+        if maker == DAGGER_ENGULF:
+            total += rate
+            parts = [*parts, f"the dagger mod's Engulf {rate:.3f}/s ({why})"]
+    return total, parts
+
+
+def side_shade_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], float]:
+    """(notes, added DPS) in Full DPS: a SIDE Full DPS group's Shadow Assault dashes and Shadow Extraction's second hit,
+    Backstabs and Consume explosions, at the group's own use rate (its press rate), as the main's notes count them;
+    PoB's hidden entries are 0 (helper_side_notes)."""
+    if main is None or not getattr(getattr(build, "objective", None), "full", False):
+        return [], 0.0
+    groups, main_index = _groups(build)
+    notes, added = [], 0.0
+    for group in groups:
+        if group.get("index") == main_index or group.get("fullDPS") is False:
+            continue
+        gems = _gems(group)
+        if "Shadow Assault" in gems and main.name != "Shadow Assault":
+            from builder.preview.stealth import shade_limit
+
+            row = _rows(build, group, "Shadow Assault")
+            uses, why = _side_rate(build, row)
+            hit = _per_use(row)
+            limit, limit_how = shade_limit(build)
+            finals, shades = shade_dashes(uses, limit)
+            dps = finals * shades * hit * DASH_PCT / SHADOW_ASSAULT_PCT
+            added += dps
+            notes.append({"label": f"Shadow Assault's Shade dashes (side group){ASTERISK}", "value": f"{dps:,.0f} DPS",
+                          "confidence": "LOW",
+                          "basis": (f"Shadow Assault {uses:.3f} uses/s ({why}): a Final Strike every third use, "
+                                    f"{shades} dash(es) each ({limit_how}), each {DASH_PCT:g}% against its "
+                                    f"{SHADOW_ASSAULT_PCT:g}% ({hit:,.0f} a use): the main's reading. No presses: 0{ASTERISK}"),
+                          "play": f"Press Shadow Assault in combos of three: each Final Strike sends your Shades through{ASTERISK}"})
+        if SHADOW_EXTRACTION in gems and main.name != SHADOW_EXTRACTION:
+            row = _rows(build, group, SHADOW_EXTRACTION)
+            uses, why = _side_rate(build, row)
+            hit = _per_use(row)
+            engulfs, sources = engulf_rate_all(build, main, stats)
+            share = backstab_share(engulfs, uses)
+            dps = uses * hit * ((extraction_more(share) - 1) + share * ENGULF_EXPLOSION_OVER_EXTRACTION)
+            added += dps
+            notes.append({"label": f"Shadow Extraction's second hit and Backstab (side group){ASTERISK}",
+                          "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                          "basis": (f"Shadow Extraction {uses:.3f} uses/s ({why}), {hit:,.0f} a hit: its second hit, "
+                                    f"and a {EXTRACTION_BACKSTAB_PCT:g}% Backstab plus the Engulf's explosion on "
+                                    f"{share:.0%} of uses (Engulfs {engulfs:.3f}/s: "
+                                    f"{'; '.join(sources) or 'no Engulf source'}; x{ENGULF_CONSUMES_UNIQUE} Consumes on a "
+                                    f"Unique): the main's reading. No presses: 0{ASTERISK}"),
+                          "play": f"Engulf the boss, then press Shadow Extraction: its hit Consumes it for a Backstab{ASTERISK}"})
+    return notes, added
 
 
 def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -211,7 +405,7 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     elif main.name == SHADOW_EXTRACTION:  # (NEWS1, AUDIT67 A67-7: two hits of 122% a use, never one of 244%)
         from builder.preview import duplicity as dup
 
-        engulfs, sources = dup.engulf_applications(build, stats, main.name)
+        engulfs, sources = engulf_rate_all(build, main, stats)  # (MECHR16: plus the dagger mod's Engulfs)
         share = backstab_share(engulfs, uses)
         k = extraction_more(share)
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name),
@@ -307,6 +501,10 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"level), {each:,.0f} (the same modifiers taken to apply, LOW). No Immobilise or no trigger: "
                                 f"0{ASTERISK}"),
                       "play": f"Immobilise the boss (Freeze, Electrocute, Pin, Heavy Stun) while Duplicity's Engulf is on it{ASTERISK}"})
+    # (MECHR16) Engulf explosions from Null Trap / a side Blade of Night / the dagger mod, and side groups' Shade hits
+    for part_notes, part_added in (engulf_side_model(build, main, stats), side_shade_model(build, main, stats)):
+        notes += part_notes
+        added += part_added
     # (R10 NEWD1) Echoing Strikes' afterimages of the main Strike (echoing.py), in this function's added DPS
     from builder.preview.echoing import echo_model
 

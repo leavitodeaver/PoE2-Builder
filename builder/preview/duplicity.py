@@ -182,6 +182,36 @@ NULL_TRAP = "Null Trap"
 ENGULF_SIDE_SKILLS = (BLADE_OF_NIGHT, NULL_TRAP)
 
 
+# (MECHR16; real PoB POE2T31242, the 1.0 overlay game-27434897) PoB gives Null Trap's own rows (the Throw and the trap's
+# hit) Speed 0 and no Cooldown on a Dagger skeleton, so conditions.skill_use_rate read 0 throws and Shadow Extraction's
+# Backstabs counted no Null Trap Engulf (an UNDERCOUNT). Its triggered Grasp of Darkness row in the same group carries the
+# throw's cooldown (5.016 s with the build's recovery; Speed 0.199 = 1 / 5.016): the throws are read there, on cooldown
+# as every cooldown skill is (skill_use_rate). Null Trap's own row first when it has a rate.
+def null_trap_rate(build: Any, group: dict) -> tuple[float, str]:
+    """(Null Trap throws a second, why) from its group's rows: its own row's rate, else its Grasp of Darkness row's
+    cooldown (the Engulf it triggers once a throw), else 0."""
+    from builder.search import conditions, models
+
+    choices = models.press_choices(build)
+    rows = []
+    for k, skill in enumerate(group.get("skills") or [], start=1):
+        if skill.get("name") in (NULL_TRAP, GRASP_NAME):
+            rows += [(skill.get("name"), r) for r in
+                     build.call("useRates", indices=[group["index"]], actives=[k]).get("rates") or []]
+    if not rows:  # (a group listing no skills: its calculated row, as before)
+        rows = [(NULL_TRAP, r) for r in build.call("useRates", indices=[group["index"]]).get("rates") or []
+                if str(r.get("name") or "").startswith(NULL_TRAP)]
+    for name, row in sorted(rows, key=lambda nr: nr[0] != NULL_TRAP):
+        rate, why, _ = conditions.skill_use_rate(row, choices)
+        if rate > 0:
+            return rate, (why if name == NULL_TRAP else f"{why}, read off its Grasp of Darkness row: Null Trap's own "
+                          f"row has no rate in PoB (LOW)")
+    return 0.0, "no rate read: 0"
+
+
+GRASP_NAME = "Grasp of Darkness"
+
+
 def engulf_applications(build: Any, stats: dict, main_name: str) -> tuple[float, list[str]]:
     """(Engulf applications on the boss a second, how): each side skill's own use rate (conditions.skill_use_rate:
     its cooldown, the press model) plus Duplicity's triggers; the main skill itself is never counted here."""
@@ -193,6 +223,11 @@ def engulf_applications(build: Any, stats: dict, main_name: str) -> tuple[float,
             continue
         group = _group(build, name)
         if group is None:
+            continue
+        if name == NULL_TRAP:  # (MECHR16: its own row has no speed or cooldown in PoB: null_trap_rate)
+            rate, why = null_trap_rate(build, group)
+            total += rate
+            parts.append(f"{name} {rate:.3f}/s ({why})")
             continue
         row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
                     if str(r.get("name") or "").startswith(name)), None)
