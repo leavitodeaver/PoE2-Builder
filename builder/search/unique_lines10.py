@@ -55,7 +55,10 @@ UNIQUE_LINES_10: dict[str, tuple[str, list[tuple[str, str | None]], list[str]]] 
     # half-value MORE row beside it (items10.more_spell_text_10). The live items now give the real lines (poe.ninja
     # Conquerors of Wraeclast overviews, 13 Dec, stat ids wand_ / staff_ / foci_mod_*_spell_damage_+%_final; poe2db's
     # Cursecarver card agrees, (34-44)%). Ranges: the span poe.ninja saw over the listings (a floor on the true range).
-    "Liminal Coil": ("poe.ninja 13 Dec (1 listing)", [("(71-113)% increased Spell Damage", "47% more Spell Damage")], []),
+    # (ROLLCHECK1, 17 Dec) Liminal Coil's 47% was ONE listing's roll (13 Dec), not the item's: game 27464856 Mods
+    # UniqueMoreSpellDamageOnWand5 wand_mod_all_spell_damage_+%_final 43..53; poe.ninja 17 Dec (620 listings) (43-53)%.
+    "Liminal Coil": ("poe.ninja 17 Dec + game Mods", [("(71-113)% increased Spell Damage", "(43-53)% more Spell Damage")],
+                     []),
     "Sire of Shards": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(50-60)% more Spell Damage")], []),
     "Taryn's Shiver": ("poe.ninja 13 Dec", [("(80-120)% increased Spell Damage", "(53-59)% more Spell Damage")], []),
     "The Searing Touch": ("poe.ninja 13 Dec", [("(80-120)% increased Fire Damage", "(51-62)% more Spell Fire Damage")], []),

@@ -209,13 +209,14 @@
    "type": "Belt",
    "key": "Siegebreaker, Ornate Belt",
    "only_1_0": true,
-   "raw": "Siegebreaker\nOrnate Belt\nLevelReq: 50\nImplicits: 2\nHas 1 Charm Slot\n(10-15)% reduced Charm Charges used\nGrants Skill: Level (1-20) Bunkerbuster\n+(60-100) to maximum Life\n+(20-30) to Strength\nMinions have (20-30)% increased maximum Life\nMinions Regenerate (1-2)% of maximum Life per second\n-1.5 seconds to Minion Revival timer when you cast Bunkerbuster\n",
+   "raw": "Siegebreaker\nOrnate Belt\nLevelReq: 50\nImplicits: 2\nHas (1-2) Charm Slot\n(10-15)% reduced Charm Charges used\nGrants Skill: Level (1-20) Bunkerbuster\n+(60-100) to maximum Life\n+(20-30) to Strength\nMinions have (20-30)% increased maximum Life\nMinions Regenerate (1-2)% of maximum Life per second\n-1.5 seconds to Minion Revival timer when you cast Bunkerbuster\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
     "the charm-slot line: the game files give 'Has +1 Charm Slot' and 'Has 1 Charm Slot' (the card's (1-3) fits no 1.0 range); 'Has 1 Charm Slot' is used, the other reading (+1 on the base's own) written here (MEDIUM)",
     "poe2db https://poe2db.tw/us/Siegebreaker (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges where the card shows them, one roll elsewhere); 1.0.0 patch notes line 170 ('New Unique items')",
-    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): ranges, not one card's rolls (live 9,263 items: +(60-100) Life, +(20-30) Strength, (20-30)% Minion Life; UniqueIncreasedLife / UniqueStrength / UniqueMinionLife rows with those ranges)."
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): ranges, not one card's rolls (live 9,263 items: +(60-100) Life, +(20-30) Strength, (20-30)% Minion Life; UniqueIncreasedLife / UniqueStrength / UniqueMinionLife rows with those ranges).",
+    "ROLLCHECK1 (17 Dec 2026): the charm-slot line is 'Has (1-2) Charm Slot', not the fixed 'Has 1' chosen above (poe.ninja 17 Dec, 9,263 listings: 'Has (1-2) Charm Slots'; game 27464856 Mods UniqueAdditionalCharm2 +1..+2; the belts' (1-2) as items10's BASE_IMPLICITS_10). A fixed 1 was an UNDERCOUNT of the 2-slot roll."
    ]
   },
   {
@@ -1977,7 +1978,7 @@
    "type": "Staff",
    "key": "Ako's Answer, Barrier Quarterstaff",
    "only_1_0": true,
-   "raw": "Ako's Answer\nBarrier Quarterstaff\nLevelReq: 37\nImplicits: 1\n+15% to Block chance\n(130-180)% increased Physical Damage\n+1 to Level of all Melee Skills\n50% increased Stun Buildup\nStrike skills which create Bells are Ancestrally Boosted\nSkills which create Bells have +2 to Limit\nBells you create are Immune to Elemental Ailments\nHits with this weapon do not count towards the number of Hits Bells take to destroy\n",
+   "raw": "Ako's Answer\nBarrier Quarterstaff\nLevelReq: 37\nImplicits: 1\n+(12-18)% to Block chance\n(130-180)% increased Physical Damage\n+1 to Level of all Melee Skills\n50% increased Stun Buildup\nStrike skills which create Bells are Ancestrally Boosted\nSkills which create Bells have +2 to Limit\nBells you create are Immune to Elemental Ailments\nHits with this weapon do not count towards the number of Hits Bells take to destroy\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
@@ -1986,7 +1987,8 @@
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
     "NOT in the 1.0.0 notes (checked: grep of 1.0.0.md, RESEARCH106): poe2db's 1.0 list only. The lines are RESEARCH53's summary (23 Nov), not the card's verbatim text: wording PROVISIONAL; LevelReq is the base's (37), the card's unknown. PoB 0.5 doesn't read the Bell lines (not counted, named).",
-    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): a range, not one card's roll (live 1,372 items 130-179%; UniqueLocalIncreasedPhysicalDamagePercent31, 130-180). Its '+15% to Block chance' is kept: live 12-18%, no 1.0 row with that range found (UNVERIFIED)."
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): a range, not one card's roll (live 1,372 items 130-179%; UniqueLocalIncreasedPhysicalDamagePercent31, 130-180). Its '+15% to Block chance' is kept: live 12-18%, no 1.0 row with that range found (UNVERIFIED).",
+    "ROLLCHECK1 (17 Dec 2026): '+15% to Block chance' was one copy's roll; the line rolls +(12-18)% (game 27464856 Mods QuarterstaffImplicitAdditionalBlock1 additional_block_% 12..18; poe.ninja 17 Dec, 1,372 listings, +(12-18)%). A flat 15 read high at low rolls, low at high ones."
    ]
   },
   {
