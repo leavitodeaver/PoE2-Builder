@@ -20,8 +20,12 @@ What a coin is (game-27434897, 1.0.0c; checked 17 Dec):
   base (api/trade2/data/items "accessory": "Prospero's Coin", fetched 17 Dec); poe.ninja carries no coin price.
 
 How it's offered: each coin carries ONE wanted modifier (a prefix or a suffix): a coin with a chosen prefix AND a chosen
-suffix is 1 in ~25,000 drops, so the second affix is not counted (an UNDERCOUNT at worst, said in the note). The two
-coins carry different modifier groups (whether two of one stack is UNVERIFIED: the lower reading, RE-CHECK). Lines are
+suffix is 1 in ~25,000 drops, so the second affix is not counted (an UNDERCOUNT at worst, said in the note). (ITEMS26,
+FIXUP9's row: kept. RESEARCH123 T2 (MEDIUM): a coin is Magic, one prefix + one suffix, and it drops corrupted, so the
+player can't choose or change the second affix: they keep coins from drops (or a trade listing, no price feed), and any one
+wanted pair, weights all 1, is ~1 coin in 25,000; with no affordable way to pick a pair, the second affix stays uncounted
+and labelled; RE-CHECK if a coin price feed appears.) The two coins carry different modifier groups (whether two of one
+stack is UNVERIFIED: the lower reading, RE-CHECK). Lines are
 rolled at the search's roll fraction and applied as the build's custom modifier lines (PoB's Configuration custom mods:
 the bridge's sourceLines gives them as "config:custom", so the models reading lines by their words see them). Price:
 unknown (no price feed): like the Bloodforged suffixes, offered only where price doesn't decide, labelled.
