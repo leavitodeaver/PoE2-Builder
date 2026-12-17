@@ -11700,6 +11700,10 @@ class Assumptions:
                 number(wind_stats.get("enemySkillTime")), wind_roll["share"], forbidden, wind_roll["how"])
             hand_mods, hand_notes = hand_mods + wind_mods, hand_notes + wind_notes
             hit_cut(build, wind_mods, main.name)  # (MECHB52: the restarts' wind-up is time without hits)
+        from builder.search import r10_gemr1 as gemr29_end  # (GEMR29: a channel's end animation, a row only)
+
+        if main is not None and main.name in gemr29_end.CHANNEL_END_ROWS:
+            hand_notes = hand_notes + gemr29_end.channel_end_note(build, main.name, number(stats.get("Speed")))
         bear_mods, bear_notes = models.bear_stance_model(main, number(stats.get("Speed")), forbidden,
                                                          *self.bear_rotation(main, found))  # (MECHB50; MECHB51: R41-3)
         hand_mods, hand_notes = hand_mods + bear_mods, hand_notes + bear_notes

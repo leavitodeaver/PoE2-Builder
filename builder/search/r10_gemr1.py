@@ -2865,6 +2865,82 @@ def extraction_restarts(build, main_name: str, speed: float) -> tuple[float, str
     return kept, how
 
 
+# (GEMR29 round 2, the manager 12:26: "Arctic Cyclone / Blade Plunge / Worldcutter end animations as rows") The 1.0
+# overlay's channel_end_duration_as_%_of_use_time (game 27464856), which PoB reads nowhere (checked, a8dc129e1's note):
+# - Cyclone 180 (with channel_end_ignores_dual_wielding_attack_speed_modifiers; its own active_skill_attack_speed_+%_
+#   final_while_dual_wielding -35, so the end ignores that 35% LESS: shorter than PoB's dual-wield use time) and Arctic
+#   Cyclone 180 (RequiresBothHands: no dual wielding): held channels; MECHB50's convention cuts the end with the dodge
+#   (the headline x1), the row pays it at each dodge restart (assumptions.roll_rate, the build's own rolls).
+# - Blade Plunge 80: a channel-and-release; each release (a channel of preview.plunge.best_channel's n plunges, one an
+#   attack time) is followed by the end. It alone carries channelled_skill_is_treated_as_a_non_channelled_for_cancelling_
+#   timing (checked: every 1.0 overlay Data/Skills file), read as the end being cancellable like an attack's into the next
+#   use (UNVERIFIED): the headline x1; the row pays 0.8 attack times a release, x n / (n + 0.8) on its plunges and
+#   explosions. (models.CHANNEL_RELEASE, MECHB52, pays the end for Perfect Strike / Gathering Storm / Snipe / Plasma
+#   Blast, which don't carry that flag.)
+# - Worldcutter 37: already read by its own model (WORLDCUTTER_END_STAT below), not here.
+# Not here either, already read: Flame Breath's 400% wind-up (models.flame_breath_model, MECHB51, a Talisman skill: no
+# dual wielding) and Crushing Earth's 125% (crushing_hold, a Spell: no Attack Speed).
+CHANNEL_END_ROWS = {"Cyclone": 180.0, "Arctic Cyclone": 180.0, "Blade Plunge": 80.0}
+CHANNEL_END_DUAL = {"Cyclone": -35.0}  # (its dual-wield speed line, which the end ignores)
+CHANNEL_END_RELEASE = {"Blade Plunge"}
+
+
+def channel_end_row_factor(name: str, speed: float, rolls: float, dual: bool, plunges: int = 0) -> float:
+    """The row's factor for paying `name`'s end animation (see above): a held channel x(1 - rolls x the end), the end
+    at the speed without its dual-wield line when `dual`; a release x n / (n + end) for `plunges` n a channel."""
+    pct = CHANNEL_END_ROWS.get(name)
+    if not pct or speed <= 0:
+        return 1.0
+    end = pct / 100
+    if name in CHANNEL_END_RELEASE:
+        return plunges / (plunges + end) if plunges > 0 else 1.0
+    use = 1.0 / speed
+    if dual:
+        use *= 1 + CHANNEL_END_DUAL.get(name, 0.0) / 100
+    return max(0.0, 1.0 - max(rolls, 0.0) * end * use)
+
+
+def channel_end_note(build, main_name: str, speed: float) -> list[dict]:
+    """The end-animation row's note for the main skill (see above); [] for another skill or no rate."""
+    if not rules10.on() or main_name not in CHANNEL_END_ROWS or speed <= 0:
+        return []
+    pct = CHANNEL_END_ROWS[main_name]
+    if main_name in CHANNEL_END_RELEASE:
+        from builder.preview import plunge
+        n = plunge.best_channel(speed)[0]
+        row = channel_end_row_factor(main_name, speed, 0.0, False, n)
+        how = (f"each release (a channel of {n} plunge(s), one an attack time) is followed by its {pct:g}% end "
+               f"animation: paid, x{row:.3f} on the plunges and their Blades' explosions. The headline x1: it alone "
+               "carries 'treated as a non-channelled skill for cancelling timing', read as the end cancelled into "
+               "the next use (UNVERIFIED)")
+    else:
+        try:
+            from builder.search import assumptions as assumptions_mod
+            roll = assumptions_mod.roll_rate(build, [])
+            rolls, roll_how = number(roll.get("rolls")), str(roll.get("how") or "")
+        except Exception:  # (a stand-in build in a unit test)
+            return []
+        if rolls <= 0:
+            return []
+        dual = False
+        try:
+            group = build.main_group() or {}
+            rates = build.call("useRates", indices=[group["index"]])["rates"]
+            dual = any(r.get("weapons") in ("both", "alternate") for r in rates)
+        except Exception:
+            pass
+        row = channel_end_row_factor(main_name, speed, rolls, dual)
+        how = (f"paid at each restart after a dodge roll, {rolls:.3f} a second ({roll_how}): x{row:.3f}"
+               + (" (dual wielding: the end ignores its 35% less Attack Speed)" if dual and main_name in CHANNEL_END_DUAL
+                  else "")
+               + ". The headline x1: the dodge cuts the end (MECHB50's convention, UNVERIFIED)")
+    return [{"label": f"{main_name}: its {pct:g}% channel end animation (a row; not in the headline)*",
+             "value": "x1", "confidence": "LOW",
+             "basis": (f"the 1.0 data's channel_end_duration_as_%_of_use_time {pct:g}, which PoB doesn't read: "
+                       f"{how} (GEMR29)"),
+             "rows": [f"the end paid: x{row:.3f}"]}]
+
+
 def maligaro_sources(build, breakers_of=None) -> list:
     """impale_others rows for the build's other groups, as assumptions.impale builds them (minions' innate Impales, each
     enabled non-main group with an Impale chance or an Extraction at its use rate, Crystalline Shards' explosions)."""
