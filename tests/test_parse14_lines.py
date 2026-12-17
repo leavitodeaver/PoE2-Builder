@@ -88,3 +88,14 @@ def test_shattered_kills_leave_fewer_add_corpses():
 def test_purify_on_kill_line():
     assert models.PURIFY_ON_KILL.match("Purifies on Killing Blow")
     assert not models.PURIFY_ON_KILL.match("Purifies on Killing Blow with Spells")
+
+
+# --- Keeper of the Arc's 1.0 Runic Influx at its cycle's average -----------------------------------------------------
+def test_runic_influx_reads_its_average():
+    from builder.ledger import translate
+
+    assert translate("Runic Influx")[1] == ["25% less Damage taken from Hits", "25% less Damage over Time taken"]
+    assert translate("Runic Influx: 40% less Damage taken from Hits, scaling down to 10% over 10 seconds, then back up "
+                     "to 40%")[1] == ["25% less Damage taken from Hits"]
+    assert translate("Runic Influx: 10% less Damage taken from Damage over Time, scaling up to 40% over 10 seconds, "
+                     "then back down to 10%")[1] == ["25% less Damage over Time taken"]

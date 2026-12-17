@@ -384,3 +384,47 @@
             "tests/test_parse14_lines.py", "data/game-27434897/tables/KeywordPopups.json (Shatter)"]
   test_in_game: "Kill a Bleeding white monster with a Hit while wearing Loreweave: does its body shatter and leave no corpse?"
   status: proposed
+- id: parse14-runic-influx
+  title: 'Keeper of the Arc (1.0): "Runic Influx" (40% -> 10% -> 40% less Damage taken from Hits, 10% -> 40% -> 10% less Damage over Time, a 20 s cycle) at its average'
+  kind: pob_gap
+  match: '^Runic Influx$'
+  replace: ['25% less Damage taken from Hits', '25% less Damage over Time taken']
+  confidence: datamined
+  notes: >-
+    UniqueKeeperAlternatingDamageTaken1 "Runic Influx" (overlay ModItemExclusive 2553; stat
+    has_alternating_damage_taken_+%_final, MECHR18's unread sweep row 129; the soul core SoulCore#302 holds the same stat).
+    KeywordPopups RunicInflux (27434897): "40% less Damage taken from Hits, scaling down to 10% over 10 seconds, at which
+    point it will then scale back up to 40%. It also grants 10% less damage taken from damage over time, scaling up to
+    40% over 10 seconds, at which point it will then scale back down to 10%". Each ramp is linear, so over the cycle
+    each averages 25% less (a damage-taken multiplier is linear in it, so the average multiplier is x0.75). PoB 1.0
+    parses nothing of the keyword (no ModCache key; PoB's own 1.0 Keeper still shows 0.5's alternating 40% lines, read
+    by keeper-of-the-arc / its DoT twin). Before: 0 (an UNDERCOUNT of the defence once the 1.0 text lands; MECHCB1 left
+    it "WAITS-1.0-DATA", no reader built: checked, git grep of parse-3 and the open tips for "influx"). READING: the
+    average; a single big hit can land at the 10% point (row: 10%), as the halved alternating lines were read. Real PoB
+    POE2T31152 (scratch/parse14/probe_influx.py, a rare ring through corrected_item): Fire / Physical taken multipliers
+    for Hits and damage over time x0.75 exactly (1.656 -> 1.242; 1.142 -> 0.857), TotalEHP 1,033 -> 1,366. The
+    spelled-out lines reach PoB on the unique path (Context.corrected_raw, the unique's gap list), not a rare's.
+  sources: ["scratch/parse14/p31152.log", "data/game-27434897/tables/KeywordPopups.json (RunicInflux)", "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2553",
+            "scratch/mechr18/unread_stats.tsv row 129"]
+  test_in_game: "With Keeper of the Arc, the Runic Influx buff's less Damage taken from Hits falls from 40% to 10% over 10 s and back."
+  status: proposed
+- id: parse14-runic-influx-hits-line
+  title: 'Keeper of the Arc (items-17''s 1.0 text): "Runic Influx: 40% less Damage taken from Hits, scaling down to 10% over 10 seconds, then back up to 40%" at its average'
+  kind: pob_gap
+  match: '^Runic Influx: (\d+)% less Damage taken from Hits, scaling down to (\d+)% over \d+ seconds, then back up to \d+%$'
+  replace: ['{(g1+g2)/2}% less Damage taken from Hits']
+  confidence: datamined
+  notes: "The tool's spelled-out form of Runic Influx (parse14-runic-influx's note): a linear ramp between the two figures, so its average."
+  sources: ["builder/data/tool_uniques.json (items-17: Keeper of the Arc raw_1_0)"]
+  test_in_game: "As parse14-runic-influx."
+  status: proposed
+- id: parse14-runic-influx-dot-line
+  title: 'Keeper of the Arc (items-17''s 1.0 text): "Runic Influx: 10% less Damage taken from Damage over Time, scaling up to 40% over 10 seconds, then back down to 10%" at its average'
+  kind: pob_gap
+  match: '^Runic Influx: (\d+)% less Damage taken from Damage over Time, scaling up to (\d+)% over \d+ seconds, then back down to \d+%$'
+  replace: ['{(g1+g2)/2}% less Damage over Time taken']
+  confidence: datamined
+  notes: "The tool's spelled-out form of Runic Influx (parse14-runic-influx's note): a linear ramp between the two figures, so its average."
+  sources: ["builder/data/tool_uniques.json (items-17: Keeper of the Arc raw_1_0)"]
+  test_in_game: "As parse14-runic-influx."
+  status: proposed
