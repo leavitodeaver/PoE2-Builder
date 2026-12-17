@@ -33,3 +33,34 @@ def test_other_fissure_skills_unchanged():
     level = {models.FISSURE_BASE_STAT: 1, "number_of_branching_fissures": 2}
     mods, _ = models.fissure_count_model(vf, "Volcanic Fissure", _fsets(Volcanic_Fissure=100.0), level, {}, [], 1.0)
     assert mods[0]["value"] == pytest.approx(200.0, abs=0.01)
+
+
+def _parts(**dps):
+    return [{"label": k, "DPS": v, "TotalDPS": v, "AverageDamage": v} for k, v in dps.items()]
+
+
+def test_liberators_chariot_main_counts_one_charge_hit_and_the_explosion():
+    # the screen POE2T31318's Explosion 478.9 scored alone; a Charge hit of 200 on top: the cautious one hit a use
+    lc = Skill("Liberator's Chariot", 1, attack=True, melee=True)
+    sets = _parts(Charge=200.0, Explosion=478.9, Banners=0.0)
+    mods, notes = models.both_parts_model(lc, "Explosion", sets)
+    assert mods[0]["value"] == pytest.approx(100 * 200.0 / 478.9, abs=0.01)
+    assert mods[0][models.HIT_CUT_PER_USE] == 2
+    assert notes[0]["confidence"] == "MEDIUM-LOW"
+    assert "ONE Charge hit a use" in notes[0]["basis"] and "the Explosion only (PoB's score) x1.000" in notes[0]["basis"]
+    # the Charge set scored (the weaker part): the total x PART_STEER, so the search keeps the Explosion's set
+    mods, notes = models.both_parts_model(lc, "Charge", sets)
+    assert mods[0]["value"] == pytest.approx(100 * (678.9 / 200.0 * models.PART_STEER - 1), abs=0.01)
+    assert "x2.39" in notes[0]["basis"]
+    # Banners scored, or the Explosion read 0: nothing
+    assert models.both_parts_model(lc, "Banners", sets) == ([], [])
+    assert models.both_parts_model(lc, "Explosion", _parts(Charge=200.0, Explosion=0.0)) == ([], [])
+    # forbidden
+    assert models.both_parts_model(lc, "Explosion", sets, {"model-gemr17-liberators-chariot-charge"}) == ([], [])
+
+
+def test_shield_charge_text_unchanged():
+    sc = Skill("Shield Charge", 1, attack=True, melee=True)
+    mods, notes = models.both_parts_model(sc, "Collision", _parts(**{"Area of Effect": 20.0, "Collision": 100.0}))
+    assert notes[0]["confidence"] == "MEDIUM-HIGH" and "RESEARCH44 R44-10" in notes[0]["basis"]
+    assert mods[0]["value"] == pytest.approx(20.0, abs=0.01)

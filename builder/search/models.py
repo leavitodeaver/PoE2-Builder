@@ -15901,7 +15901,24 @@ def hit_and_damage_mods(skill: str, factor: float, hits: float, per_use: float |
 # Collision). On the boss one use does both: a "DPS" MORE of (AoE + Collision) / scored, as MECHB15's multi_set_model for
 # Rolling Slam (a hit more a use, not a bigger hit: ailments stay the scored set's, the strongest Ignite / Bleed counting
 # alone). Not counted (labelled): the second hit's own ailment and stun chances. The main skill only.
-BOTH_PARTS_SETS = {"Shield Charge": (("Area of Effect", "Collision"), "model-gem33-shield-charge-both-parts")}
+BOTH_PARTS_SETS = {"Shield Charge": (("Area of Effect", "Collision"), "model-gem33-shield-charge-both-parts"),
+                   "Liberator's Chariot": (("Charge", "Explosion"), "model-gemr17-liberators-chariot-charge")}
+# Liberator's Chariot as the main skill (GEMR17 round 2, the manager 16 Dec; an UNDERCOUNT, MEDIUM-LOW): MountedChargePlayer
+# has three sets: Charge (the charge's hit on enemies in its path), Explosion (MountedChargeExplosionPlayer: "Explodes when
+# Charge ends near Enemies or Terrain", poe2db read 16 Dec) and Banners (no damage, unread). PoB scores one set (screen
+# POE2T31318: Explosion 478.9 alone). A charge at the boss passes into it and ends near it: the cautious reading, ONE
+# Charge hit + the Explosion a use (the Knight's side model, preview/knight.py, counts a granted charge the same way:
+# "each one hit" + the crash Explosion). Whether the charge hits a boss more than once on its path, and whether the boss
+# counts for "ends near Enemies", are UNVERIFIED (RESEARCH, the GEMR17 report); the row "Explosion only" is PoB's own
+# score (the old reading).
+BOTH_PARTS_TEXT = {"Liberator's Chariot": (
+    "MEDIUM-LOW",
+    "PoB scores the {scored} set alone ({own:,.1f} DPS); a charge at the boss hits it on its path and explodes where "
+    "it ends, near the boss (poe2db: \"Explodes when Charge ends near Enemies or Terrain\"), so a use deals both "
+    "({parts} DPS, each set calculated by PoB). The cautious reading (UNVERIFIED, RESEARCH): ONE Charge hit a use, as the "
+    "Knight's granted charge is counted. Rows: the Explosion only (PoB's score) x{only:.3f}; more Charge hits a use not "
+    "counted. Not counted: the second hit's own ailment / stun chances; the Banner (no damage)",
+    "{name} into the boss: its charge hits it and the charge's end explodes beside it ({parts} DPS).")}
 PART_STEER = 0.99  # (a weaker part scored: the use's total x this, so the search keeps the strongest part's set)
 
 
@@ -15920,7 +15937,16 @@ def both_parts_model(main: Skill | None, scored: str | None, sets: list[dict],
     if dps[scored] < max(dps[label] for label in labels):
         factor *= PART_STEER  # (the search keeps the strongest part, whose hits set the ailments: probe POE2T5845)
     parts = " + ".join(f"{label} {dps[label]:,.1f}" for label in labels)
-    return [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=entry), len(labels))], [{
+    mods = [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=entry), len(labels))]
+    if main.name in BOTH_PARTS_TEXT:  # (GEMR17: a skill with its own reading and confidence)
+        confidence, basis, play = BOTH_PARTS_TEXT[main.name]
+        only = dps[labels[-1]] / dps[scored]
+        return mods, [{
+            "label": f"{main.name}: one use hits the boss with {' and '.join(labels)}*", "value": f"x{factor:.3f}",
+            "confidence": confidence, "entry": entry,
+            "basis": basis.format(scored=scored, own=dps[scored], parts=parts, only=only),
+            "play": play.format(name=main.name, parts=parts)}]
+    return mods, [{
         "label": f"{main.name}: one use hits the boss with {' and '.join(labels)}*", "value": f"x{factor:.3f}",
         "confidence": "MEDIUM-HIGH", "entry": entry,
         "basis": (f"PoB scores the {scored} set alone ({dps[scored]:,.1f} DPS); the crash deals area damage and extra "
