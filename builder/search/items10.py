@@ -1061,10 +1061,16 @@ IMPLICIT_STANDINS_10 = frozenset({RALLY_STANDIN_10})
 # 0.5 parser can't read (a rare's base implicit gets no ledger pass; a unique's line gets it in Context.corrected_raw)
 IMPLICIT_LEDGER_10 = frozenset({"items14-surpassing-pierce", "items14-projectile-attacks-chain",
                                 "items15-bolts-pierce"})  # (ITEMS15: Piercing / Elegant Crossbow, bolts only: POE2T26020-26030)
+# (ITEMS25, FIXUP9 17 Dec, an UNDERCOUNT) on the 1.0 overlay a base's implicit is already the game's "Rallies for (10-12)%
+# of Weapon Damage" (Commander Sword, Imperial Sword: overlay sword.lua), which PoB's parser can't read, and base_10's
+# overlay branch added only IMPLICIT_LEDGER_10's stand-ins: a rare Commander Sword's Rally read 0 for its allies. Off the
+# overlay implicit_10 already adds RALLY_STANDIN_10 (BASE_IMPLICITS_10), so the rally entry joins the overlay's set only
+OVERLAY_LEDGER_10 = IMPLICIT_LEDGER_10 | {"uniq10-rally"}
 
 
-def _ledger_standins_10(text: str) -> str:
-    """`text` (a base's implicit lines) with IMPLICIT_LEDGER_10's stand-in after each line those entries translate."""
+def _ledger_standins_10(text: str, ids: frozenset[str] = IMPLICIT_LEDGER_10) -> str:
+    """`text` (a base's implicit lines) with the stand-in of the ledger entries `ids` (IMPLICIT_LEDGER_10's by default)
+    after each line those entries translate."""
     from builder.ledger import item_lines, translate
 
     if not text:
@@ -1073,7 +1079,7 @@ def _ledger_standins_10(text: str) -> str:
     for line in text.split("\n"):
         out.append(line)
         got = translate(line)
-        if got and got[0].id in IMPLICIT_LEDGER_10:
+        if got and got[0].id in ids:
             out += [x for x in item_lines(got[1]) if x not in text.split("\n")]
     return "\n".join(out)
 
@@ -1416,7 +1422,7 @@ def base_10(base: dict, pob10: bool | None = None) -> dict:
         # (25-35)% chance to Chain" read 0. IMPLICIT_LEDGER_10's PoB wording goes after them here too (a rare's base
         # implicit gets no other ledger pass; a unique's gets unique_implicits_10's, on both paths)
         if rules10.on() and base.get("implicit"):
-            text = _ledger_standins_10(base["implicit"])
+            text = _ledger_standins_10(base["implicit"], OVERLAY_LEDGER_10)  # (ITEMS25: + the Rally stand-in)
             if text != base["implicit"]:
                 base = {**base, "implicit": text}
         return shield_base_10(live_implicit_10(base))
