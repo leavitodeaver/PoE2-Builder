@@ -284,8 +284,9 @@ def stealth_side(build: Any, read: dict, brk: dict, window: float, name: str, ba
                       "basis": (f"PoB's {brk['chance']:.0%} Deflect chance keeps that share of the Stealth a landing Hit "
                                 f"would break ({brk['how']}): counted in the Ambush rate{ASTERISK}")})
     if asn.DARK_FORTUNE in asn.allocated(build):
-        explosions = dup.engulf_explosions(read, name, baited)[0] if baited > 0 else 0.0
-        from builder.preview.skills import side_engulf_darkness  # (MECHR16: Null Trap's / the dagger mod's Remnants)
+        from builder.preview.skills import duplicity_darkness, side_engulf_darkness  # (MECHR16 / MECHR17)
+
+        explosions = duplicity_darkness(build, name, read, baited)[0] if baited > 0 else 0.0
 
         explosions += side_engulf_darkness(build, name, read)[0]
         land = dup.boss_hit_rate(read)[0]
@@ -586,9 +587,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # (R10 NEWS4: over EVERY entry, kept or broken: Conceal's 10 rides on each Shroud / Duplicity Stealth, so its share
     # of the Ambushes that land stays the same; dividing by the kept ones alone gave more than 10, POE2T15151)
     conceal = DARKNESS_ON_STEALTH * (used * _concealed(group) + baited * _concealed(baiter)) / unbroken_total
-    explosions, boom = dup.engulf_explosions(read, name, baited)
-    gain, gained = dup.darkness_gain(read, name, baited, explosions)
-    from builder.preview.skills import side_engulf_darkness  # (MECHR16: Null Trap's / the dagger mod's Engulfs too)
+    from builder.preview.skills import duplicity_darkness, side_engulf_darkness  # (MECHR16 / MECHR17)
+
+    # (MECHR17: Duplicity's Engulfs a side Shadow Extraction Consumes first are off; its Consume explosions' Remnants on)
+    explosions, boom, gain, gained = duplicity_darkness(build, name, read, baited)
 
     _side_booms, side_gain, side_how = side_engulf_darkness(build, name, read)
     if side_gain > 0:

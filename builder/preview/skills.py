@@ -326,9 +326,14 @@ def side_engulf_darkness(build: Any, name: str | None, stats: dict) -> tuple[flo
     from builder.search import models
 
     dup = _dup()
-    core = side_engulf(build, SimpleNamespace(name=name) if name else None, stats)
+    main = SimpleNamespace(name=name) if name else None
+    x_booms, x_how = side_extraction_booms(build, main, stats)  # (MECHR17, A67-407 b)
+    x_gain = x_booms * dup.REMNANT_DARKNESS
+    x_part = (f"{x_booms:.3f} Consume explosions/s x {dup.REMNANT_DARKNESS:g} (Remnants, collected: LOW; {x_how})"
+              if x_booms > 0 else "")
+    core = side_engulf(build, main, stats)
     if core is None:
-        return 0.0, 0.0, ""
+        return x_booms, x_gain, x_part
     hits = models.number(models.at_main_share(stats).get("Speed")) * models.hit_fraction(stats)
     impales = hits * min(models.number(stats.get("LedgerImpaleChance")), 100.0) / 100 * core["extra"]
     gain = core["booms"] * dup.REMNANT_DARKNESS + impales * dup.IMPALE_DARKNESS
@@ -336,7 +341,42 @@ def side_engulf_darkness(build: Any, name: str | None, stats: dict) -> tuple[flo
     how = (f"{makers}: {core['booms']:.3f} Engulf explosions/s x {dup.REMNANT_DARKNESS:g} (Remnants, collected: LOW)"
            f" + {impales:.3f} Impales/s on the boss Engulfed {core['extra']:.0%} more of the fight x "
            f"{dup.IMPALE_DARKNESS:g}") if gain > 0 else ""
-    return core["booms"], gain, how
+    how = "; ".join(x for x in (how, x_part) if x)
+    return core["booms"] + x_booms, gain + x_gain, how
+
+
+# (MECHR17, AUDIT102 A67-407 b: an UNDERCOUNT) a SIDE Shadow Extraction's Backstab Consumes the Engulf, and the Consume
+# explodes it (1.0 Grasp of Darkness: "explode if they are killed or Immobilised, or if the Debuff is Consumed"; one
+# explosion a Consume, RECHECK2 P3, LOW): side_shade_model counts their damage, but their Darkness Remnants (+3 each, taken
+# as collected: LOW) didn't reach the Ambush's Darkness or Dark Fortune's Shadowcloak. Their count is the Backstabs:
+# side_extraction_uses x backstab_share over every maker's Engulfs (engulf_rate_all), as side_shade_model reads them.
+def side_extraction_booms(build: Any, main: Any, stats: dict) -> tuple[float, str]:
+    """(a side Shadow Extraction's Consume explosions a second, how); 0 without one (or with an Extraction main)."""
+    uses, uses_how = side_extraction_uses(build, main)
+    if uses <= 0:
+        return 0.0, ""
+    engulfs, _parts = engulf_rate_all(build, main, stats)
+    booms = uses * backstab_share(engulfs, uses)
+    return booms, (f"a side Shadow Extraction {uses:.3f} uses/s ({uses_how}), {engulfs:.3f} Engulfs/s x "
+                   f"{ENGULF_CONSUMES_UNIQUE} Consumes") if booms > 0 else ""
+
+
+# (MECHR17, MECHR16's open / A67-404) stealth.py's Darkness from Duplicity's Engulf explosions read every trigger's Engulf
+# as left for an Immobilise, beside a side Shadow Extraction that Consumes them first (one consumer an Engulf): an
+# OVERCOUNT of the Remnants. Held to engulfs_left's share as Duplicity's damage note is; no side Extraction: unchanged.
+def duplicity_darkness(build: Any, name: str | None, read: dict, baited: float) -> tuple[float, str, float, str]:
+    """(explosions a second, how, Darkness a second, how) of Duplicity's Engulfs for the main skill `name`, the Engulfs
+    a side Shadow Extraction Consumes taken off (engulfs_left)."""
+    from types import SimpleNamespace
+
+    dup = _dup()
+    f, engulfs, f_how = engulfs_left(build, SimpleNamespace(name=name), read) if name else (1.0, 0.0, "")
+    explosions, boom = dup.engulf_explosions(read, name, baited * f)
+    if f_how:
+        explosions = min(explosions, f * engulfs if name == dup.BLADE_OF_NIGHT else baited * f)
+        boom = f"{boom or 'none'}; {f_how}"
+    gain, gained = dup.darkness_gain(read, name, baited * f, explosions)
+    return explosions, boom, gain, gained
 
 
 def engulf_rate_all(build: Any, main: Any, stats: dict) -> tuple[float, list[str]]:
