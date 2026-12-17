@@ -14400,6 +14400,54 @@ function bridge.cursesInflicted()
 	return { curses = out, slotNames = names, slotsUsed = used, curseLimit = limit and jsonNumber(limit) or nil }
 end
 
+-- (GEMR26) The main skill's Poison chance a Hit with one Assumption source left out (args.leaveOut, e.g.
+-- "Assumption:PoisonedBlades", builder/preview/vortex.py): PoB's flat-ailment formula (CalcOffence 5530-5547: BASE
+-- PoisonChance + AilmentChance + the enemy's SelfPoisonChance, x INC, x MORE, at most 100, on Hit and on Crit, the Crit
+-- share by the skill's CritChance), over the skill's cfgs (each weapon's for an Attack: the higher). The seed gate of
+-- Blade Vortex's poisoned blades reads it, so their own 100% (on while the boss is Poisoned) can't seed itself.
+function bridge.poisonChanceLeftOut(args)
+	local env = build.calcsTab.mainEnv
+	local skill = env.player.mainSkill
+	local leaveOut = args and args.leaveOut or ""
+	if not skill or not skill.skillModList then
+		return { chance = 0, found = false }
+	end
+	local mods = skill.skillModList
+	local crit = math.min(math.max((env.player.output and env.player.output.CritChance) or 0, 0), 100) / 100
+	local function sum(kind, cfg)
+		local total = kind == "MORE" and 1 or 0
+		for _, row in ipairs(mods:Tabulate(kind, cfg, "PoisonChance", "AilmentChance")) do
+			if tostring(row.mod and row.mod.source or "") ~= leaveOut then
+				if kind == "MORE" then
+					total = total * (1 + (row.value or 0) / 100)
+				else
+					total = total + (row.value or 0)
+				end
+			end
+		end
+		return total
+	end
+	local best = 0
+	for _, base in ipairs({ skill.weapon1Cfg or skill.skillCfg, skill.weapon2Cfg }) do
+		if base then
+			local per = { }
+			for _, onCrit in ipairs({ false, true }) do
+				local cfg = copyTable(base, true)
+				cfg.skillCond = setmetatable({ CriticalStrike = onCrit }, { __index = base.skillCond })
+				if mods:Flag(cfg, "CannotPoison") then
+					per[onCrit] = 0
+				else
+					local chance = (sum("BASE", cfg) + env.enemyDB:Sum("BASE", nil, "SelfPoisonChance"))
+						* (1 + sum("INC", cfg) / 100) * sum("MORE", cfg)
+					per[onCrit] = math.min(100, math.max(chance, 0))
+				end
+			end
+			best = math.max(best, per[false] * (1 - crit) + per[true] * crit)
+		end
+	end
+	return { chance = jsonNumber(best), found = true }
+end
+
 -- (MECH123; RESEARCH73 R73-7) A curse skill's effect on the boss, for a curse PoB gives no Curse buff (Repulsion: other.lua
 -- maps none of its stats, so it sits in no curse slot and cursesInflicted can't see it): the skill's own INC CurseEffect
 -- (+ AuraEffect for an aura curse) and MORE CurseEffect x Magnitude, and the boss's INC / MORE CurseEffectOnSelf (PoB's

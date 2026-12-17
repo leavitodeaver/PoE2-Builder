@@ -57,6 +57,20 @@ Hit before the throw isn't read). Blade Vortex is a Channelling skill and can't 
 entries aren't counted twice through the main skill. A Spectral line from another source already makes every Impale
 Spectral (then this isn't added). (GEMR25 row 1) PoB's Default Attack copy of a pressed skill doesn't add Impales
 (r10_gemr1.unpaid_press_copies).
+GEMR26 (GEMR25 R2-5; was an UNDERCOUNT: nothing read it and PoB maps it nowhere; checked: git grep of the id and "Extracted
+from Poisoned" over builder / engine / ledger on 7 tips, grep of vendor PoB src and the 1.0 overlay: only Data/Skills and
+StatDescriptions, no SkillStatMap): the 1.0 Blades set's
+blade_vortex_poisoned_blades_have_poison_effect_+%_final 500, "Blades Extracted from Poisoned targets Poison on Hit, with
+500% more Magnitude" (blade_vortex_statset_2.lua; poe2db Blade Vortex 17 Dec, "Enhanced Blades": the same, 500%). While
+the boss is Poisoned every blade is a poisoned blade, so (poisoned_blade_mods) PoisonChance BASE 100 and AilmentMagnitude
+MORE 500 (Poison) on the main skill under the enemy's Poisoned condition: the Poisoned box's share weighs them
+(weigh_uptimes). The SEED GATE: they're added only when the main skill has a Poison chance of its own beside them
+(bridge.poisonChanceLeftOut, their source left out), else their 100% would switch the box on by itself. Once seeded, the
+blades' own Poisons keep the boss Poisoned (real: each blade Hit re-Poisons), so the box's fixed point is right.
+Not counted: other skills' Poisons as the seed (the Poisoned box reads the main skill's chance only, conditions.
+ailment_uptime; checked: stats["_ailment_others"] is filled for Ignite and Shock alone, conditions.py on gem-10, and git grep
+of gem-10 / mech-r1 / items-17 / fixup-2 / parse-3 / roles-1 / main finds no Poison feed: an UNDERCOUNT for a build whose only
+Poison is a side skill's).
 """
 
 from __future__ import annotations
@@ -226,6 +240,34 @@ def blade_type_mods(build: Any, main: Any, stats: dict | None = None) -> tuple[l
                   "1.0 files; PoB maps neither)")
 
 
+POISONED_STAT = "blade_vortex_poisoned_blades_have_poison_effect_+%_final"
+POISONED_MORE = 500.0  # (the 1.0 Blades set at every level, act_dex.lua BladeVortexPlayer; poe2db 17 Dec: 500%)
+POISONED_TAG = "PoisonedBlades"  # (source "Assumption:PoisonedBlades": bridge.poisonChanceLeftOut leaves it out)
+
+
+def poisoned_blade_mods(build: Any, main: Any) -> tuple[list[dict], str]:
+    """(GEMR26, see the module note) the poisoned blades' 100% Poison chance and 500% more Poison Magnitude on the main
+    skill while the boss is Poisoned (PoB's Poisoned box, weighed by its share), with the how; ([], how) with no OTHER
+    Poison source (the seed gate: the blades' own 100% is on only while the boss is Poisoned, so it can't start it)."""
+    from builder.search import models
+
+    try:
+        seed = models.number((build.call("poisonChanceLeftOut", leaveOut=f"Assumption:{POISONED_TAG}") or {})
+                             .get("chance"))
+    except Exception:
+        seed = 0.0
+    if seed <= 0:
+        return [], ("its poisoned blades (Poison on Hit, 500% more Magnitude, while the boss is Poisoned): none, no other "
+                    "Poison source on it to Poison the boss first (the blades' own Poison can't start itself)")
+    mods = [models.raw_mod("PoisonChance", "BASE", 100.0, main.name, tag=POISONED_TAG, enemy_condition="Poisoned"),
+            models.raw_mod("AilmentMagnitude", "MORE", POISONED_MORE, main.name, tag=POISONED_TAG, keywords=["Poison"],
+                           enemy_condition="Poisoned")]
+    return mods, (f"while the boss is Poisoned its blades Poison on Hit with {POISONED_MORE:g}% more Magnitude "
+                  f"({POISONED_STAT} {POISONED_MORE:g}, the 1.0 files; PoB maps it nowhere), counted at the boss's "
+                  f"Poisoned share: first Poisoned by its other {seed:.3g}% Poison chance a Hit, then kept Poisoned by "
+                  f"the blades' own Poisons")
+
+
 def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     from builder.search import models
 
@@ -238,6 +280,8 @@ def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     k = blade_hits_per_use(impales, uses, hits)
     mod = models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), k)
     type_mods, type_how = blade_type_mods(build, main, stats) if k > 0 else ([], "")
+    poison_mods, poison_how = poisoned_blade_mods(build, main) if k > 0 else ([], "")  # (GEMR26)
+    type_how = ". ".join(x for x in (type_how, poison_how) if x)
     basis = (f"each use Extracts one Impale from the boss into a blade of {hits} Hits (gem level "
              f"{level or VORTEX_CARD_LEVEL:g}) at the skill's level damage ({damage_pct(level):g}%; the 1.0 game files: one Extraction a use, one Impale an "
              f"Extracting Hit): the build's other skills Impale {impales:.2f}/s "
@@ -245,6 +289,6 @@ def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              f"worth a use. Not counted (UNDERCOUNTS): the channel's own hit on the Impaled target, extra Impales an "
              f"Extraction (and their 100% more); the Extraction's stored "
              f"damage is the Impale model's" + (f". {type_how}" if type_how else "") + f"{ASTERISK}")
-    return [mod, *type_mods], [{"label": LABEL, "value": f"x{k:.2f}", "confidence": "LOW", "basis": basis,
+    return [mod, *type_mods, *poison_mods], [{"label": LABEL, "value": f"x{k:.2f}", "confidence": "LOW", "basis": basis,
                     "play": (f"Impale the boss with your other skills, then channel {main.name} beside it: every Impale "
                              f"it Extracts makes its blades stronger. Without Impales: no blades, 0{ASTERISK}")}]
