@@ -323,6 +323,7 @@ def remnant_chain(other: float, sources: list[tuple[float, object, float]], chan
 #   uptimes through MECH-A's build.consume_stats where it is published (MECHB106, snap_stats), a GAP where it isn't (a
 #   lower reading for a build that stands in its own Shocked Ground).
 SNAP_OWN_CUT = os.environ.get("POE2_SNAP_OWN_CUT", "1") != "0"
+RALLY_LIFE = os.environ.get("POE2_RALLY_LIFE", "1") != "0"  # (MECHR12: recovery.RALLY_LIFE_STAT's note; 0: not read)
 SNAP = "Snap"
 SNAP_OWN_KEYS = ("_consumes", "_side_consumes")  # (MECHB106: build.consume_stats' keys snap_stats sets itself)
 
@@ -10509,8 +10510,16 @@ class Assumptions:
             build.kills_main = max(number(full_own[0]) - number(zero_own[0]), 0.0)
         else:
             build.kills_full, build.kills_main = build.kills, 0.0
+        corpse_users = None
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: COV40's ConsumedCorpseRecently route)
-            build.corpses_consumed = self.corpses_consumed(found, main, stats)
+            corpse_users = self.corpse_consumers(found, main, stats)
+            build.corpses_consumed = self.corpses_consumed(found, main, stats, corpse_users)
+        # (MECHR12: models.CORPSE_FLOW's note) the corpses the build's own consumers take, for the charge reader's
+        # "when you Consume a Corpse" / Profane Ritual / Devour gains
+        build.corpse_flow = (self.corpse_flow(found, main, stats, texts, corpse_users)
+                             if models.CORPSE_FLOW and (any(s.corpses for s in found)
+                                                        or any(models.CONSUME_CORPSE_EVENT.search(t) for t in texts))
+                             else None)
         heart_texts = [e["text"] for e in source_lines]
         heart_def = (build.call("stats", fields=["Armour", "PhysicalDamageReductionMax"])
                      if any(models.HEARTBOUND.match(t.strip()) for t in heart_texts) else {})  # (MECHD29, R102-25)
@@ -18677,8 +18686,9 @@ class Assumptions:
         recovery.event_income(income, stats, texts, warcries=warcries, warcry_how=warcry_how, heavy_stuns=heavy,
                               heavy_how=heavy_how, hits=hits, warcry_main=warcry_main, heavy_main=heavy_main)
         guard_rows += self.cull_income(income, stats, present)  # (MECHC62: recovery.CULL_STATS' note)
-        if any(has(p) for p in recovery.SPENT_LINES):
-            recovery.spent_income(income, stats, texts, **self.spent_rates(skills, main, stats, lowered))
+        rally = self.rally_rates() if RALLY_LIFE else []  # (MECHR12: recovery.RALLY_LIFE_STAT's note)
+        if any(has(p) for p in recovery.SPENT_LINES) or rally:
+            recovery.spent_income(income, stats, texts, **self.spent_rates(skills, main, stats, lowered), rally=rally)
         historic = build.call("sourceLines").get("overrides") or []  # (COV77: Twice Bled's override line, its share)
         if any(has(p) for p in recovery.HIT_LINES) or any(recovery.PREVENTED_LIFE_TRIBUTE.search(str(o.get("text") or "").lower())
                                                           for o in historic) or any(  # (MECHD23: Romira's Requital is a gem, no text line)
@@ -19955,6 +19965,25 @@ class Assumptions:
         out["lifesprigs"] = sum(1 for o in (getattr(build, "equipped", None) or {}).values()
                                 if o is not None and getattr(o, "name", "") == recovery.LIFESPRIG
                                 and recovery.CAST_LEECH.search(str(getattr(o, "raw", "") or "")))
+        return out
+
+    def rally_rates(self) -> list[tuple[float, float, str]]:
+        """(MECHR12: recovery.RALLY_LIFE_STAT's note) [(%, Endurance Charges consumed a second, how)] per Rally-supported
+        skill, from the charge model's last round (conditions.charges_reaching)."""
+        build = self.build
+        try:
+            raw = build.call("activeSkills", supportStats=[recovery_mod.RALLY_LIFE_STAT])["skills"]
+        except Exception:  # (a test double without the call)
+            return []
+        out, seen = [], set()
+        for row in raw or []:
+            pct = number((row.get("supportStats") or {}).get(recovery_mod.RALLY_LIFE_STAT))
+            name = row.get("name")
+            if pct <= 0 or not name or row.get("disabled") or name in seen:
+                continue
+            seen.add(name)
+            rate, how = conditions_mod.charges_reaching(build, "Endurance", name)
+            out.append((pct, rate, how))
         return out
 
     def spent_rates(self, skills: list[dict], main: str | None, stats: dict, lowered: list[str]) -> dict:
@@ -28374,8 +28403,9 @@ class Assumptions:
             rows.append((index, up, up_how, hits, hit_how, number(blade_row.get("cooldown"))))
         return models.falling_blade_model(rows)
 
-    def corpses_consumed(self, found: list[models.Skill], main: models.Skill | None, stats: dict) -> tuple[float, str]:
-        """models.corpses_consumed with each corpse skill's uses a second (the main skill's Speed, else PoB's useRates)."""
+    def corpse_consumers(self, found: list[models.Skill], main: models.Skill | None, stats: dict
+                         ) -> list[tuple[str, float]]:
+        """(skill, uses a second) of each corpse skill (the main skill's Speed at its paid share, else PoB's useRates)."""
         consumers: list[tuple[str, float]] = []
         for skill in found:
             if not skill.corpses or skill.group is None:
@@ -28387,6 +28417,26 @@ class Assumptions:
             spot = self.skill_spot(skill.group, skill.name)
             rate = next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}
             consumers.append((skill.name, number(rate.get("speed"))))
+        return consumers
+
+    def corpse_flow(self, found: list[models.Skill], main: models.Skill | None, stats: dict, texts: list[str],
+                    consumers: list[tuple[str, float]] | None = None) -> dict:
+        """(MECHR12) models.corpse_flow: each corpse skill's uses (x the corpses a use takes) on the supply, and
+        Briskwrap's tick on the add corpses they leave (flasks.brisk_consumes)."""
+        consumers = Assumptions.corpse_consumers(self, found, main, stats) if consumers is None else consumers
+        present = {s.name for s in found}
+        rows = [(name, uses, models.DEVOUR_CORPSES_A_USE if name == flasks_mod.DEVOUR_SKILL else 1.0)
+                for name, uses in consumers]
+        supply = models.corpse_supply(present, stats)
+        add_rate = models.add_corpse_rate(stats)
+        tick = flasks_mod.brisk_consumes(texts, add_rate, sum(max(u, 0.0) * e for _, u, e in rows))
+        how = models.add_corpses_note(stats) + (f"; {models.sacrifice_note(stats)}" if models.SACRIFICE in present else "")
+        return models.corpse_flow(rows, supply, add_rate, tick, how)
+
+    def corpses_consumed(self, found: list[models.Skill], main: models.Skill | None, stats: dict,
+                         consumers: list[tuple[str, float]] | None = None) -> tuple[float, str]:
+        """models.corpses_consumed with each corpse skill's uses a second (corpse_consumers)."""
+        consumers = Assumptions.corpse_consumers(self, found, main, stats) if consumers is None else consumers
         present = {s.name for s in found}
         how = models.add_corpses_note(stats) + (f"; {models.sacrifice_note(stats)}" if models.SACRIFICE in present else "")
         # (RAMP1, A45-32: the corpse skills' uses a second, for conditions._corpse_consumed_recently's evenly spaced tries)

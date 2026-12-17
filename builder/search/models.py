@@ -42058,6 +42058,64 @@ def corpses_consumed(consumers: list[tuple[str, float]], supply: float, supply_h
     return rate, (f"{rate:.3f} corpses consumed a second: {supply:.3f} a second to take ({supply_how}), the corpse skills "
                   f"using up to {demand:.2f} a second ({names})")
 
+# (MECHR12; PARSE12's routed OVERCOUNT, the manager 16 Dec 21:48) "when you Consume a Corpse" gains (Briskwrap's "25%
+# chance to gain a Frenzy Charge when you Consume a Corpse", the (10-15)% line), Profane Ritual's own "the Corpse is
+# consumed and you gain a Power Charge" and Devour's "For each enemy or corpse devoured ... gain a Power Charge" were read
+# at EVERY killed add a second (conditions._charge_rate_uncapped's corpse / kill branches), whether or not the build
+# consumes them. A corpse is consumed only by what the build has that consumes one:
+# - its corpse skills (the game's corpse skill types, Skill.corpses), each at its own uses a second (the main skill's
+#   Speed at its paid share; another group's PoB use rate), times the corpses a use takes (Devour: 1 + its 2 extra,
+#   DEVOUR_CORPSES_A_USE), sharing the supply (corpse_supply: Sacrifice's, the preset's killed adds) pro rata when they
+#   ask more than it gives;
+# - Briskwrap's tick ("Consume a Corpse in your Presence every 3 seconds", flasks.brisk_consumes): one each N s from the
+#   add corpses the skills leave (skills first, MEDIUM; the flasks reader's reading).
+# Not added (UNVERIFIED, the lower reading, as recovery.DIADEM's note): the Devouring Diadem's tick (whether its consume
+# sets off "when you Consume a Corpse" lines); Killing Blows that "Consume corpses to Recover" (Smite / Static Strike's
+# lines); Kelari's passive consume (its beetles' own model). Published by the assumptions as build.corpse_flow, put in
+# stats["_corpse_flow"] by Conditions.evidence. POE2_CORPSE_FLOW=0: as before.
+CORPSE_FLOW = os.environ.get("POE2_CORPSE_FLOW", "1") != "0"
+CONSUME_CORPSE_EVENT = re.compile(r"when you consume a corpse|consume a corpse in your presence", re.I)
+
+
+def corpse_flow(consumers: list[tuple[str, float, float]], supply: float, add_rate: float, tick: tuple[float, str],
+                how: str) -> dict:
+    """The build's corpse consumption (see above): `consumers` (skill, uses a second, corpses a use), `supply` corpses a
+    second (corpse_supply), `add_rate` the add corpses among them, `tick` Briskwrap's (corpses a second, how)."""
+    asked: dict[str, float] = {}
+    uses: dict[str, float] = {}
+    for name, rate, each in consumers:
+        asked[name] = asked.get(name, 0.0) + max(number(rate), 0.0) * max(number(each), 0.0)
+        uses[name] = uses.get(name, 0.0) + max(number(rate), 0.0)
+    demand = sum(asked.values())
+    fill = min(1.0, max(number(supply), 0.0) / demand) if demand > 0 else 0.0
+    return {"taken": {name: rate * fill for name, rate in asked.items()}, "uses": uses,
+            "supply": max(number(supply), 0.0), "demand": demand, "add_rate": max(number(add_rate), 0.0),
+            "tick": (max(number(tick[0]), 0.0), tick[1]), "how": how}
+
+
+def corpse_consume_events(flow: dict | None, skill: str | None = None) -> tuple[float, str]:
+    """(corpses a second consumed, how): by `skill` alone (its own consume gain), else by the whole build (a "when you
+    Consume a Corpse" line: every corpse skill + Briskwrap's tick). No flow: not read yet, 0."""
+    if not flow:
+        return 0.0, "the build's corpse consumption isn't read yet (0 this round)"
+    taken = flow.get("taken") or {}
+    if skill is not None:
+        if skill not in taken:
+            return 0.0, f"{skill} isn't a corpse skill the build uses: it consumes no corpse (0)"
+        rate = number(taken[skill])
+        return rate, (f"{rate:.3f} corpses/s {skill} consumes: its {number((flow.get('uses') or {}).get(skill)):.2f} "
+                      f"uses/s, of {number(flow.get('supply')):.3f} corpses/s to take ({flow.get('how')}), shared with "
+                      f"the build's other corpse skills ({number(flow.get('demand')):.2f}/s asked)")
+    skills = sum(number(v) for v in taken.values())
+    tick, tick_how = flow.get("tick") or (0.0, "")
+    names = ", ".join(f"{n} {number(v):.3f}/s" for n, v in taken.items()) or "none"
+    total = skills + number(tick)
+    return total, (f"{total:.3f} corpses/s the build consumes: its corpse skills ({names}) of "
+                   f"{number(flow.get('supply')):.3f}/s to take ({flow.get('how')})"
+                   + (f", + Briskwrap's tick {number(tick):.3f}/s ({tick_how})" if number(tick) > 0 else "")
+                   + "; at most what the build's own consumers take (MECHR12; before, every killed add)")
+
+
 # Different Non-Instant skills used per 8 s (MECHB4; AUDIT7 A7-2, research/cast-speed-per-different-spell.md) -------------
 # Counts COV-B's Emboldening Casts / Enhancing Attacks read (PoB multipliers LedgerDifferentNonInstantSpells8s /
 # LedgerDifferentNonInstantAttacks8s, passive_models.different_skills_model), and PoB's NonInstantSpellCastRecently, which

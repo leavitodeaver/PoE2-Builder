@@ -237,6 +237,14 @@ FLASK_RECOUP = re.compile(rf"^{NUM}% of Damage taken during effect Recouped as L
 ROMIRAS_REQUITAL = "Romira's Requital"
 COMPANION_REDIRECT_STAT = "companion_takes_%_damage_before_you_from_support"
 LOYALTY_RECOUP_STAT = "loyalty_%_of_redirected_damage_recouped_as_life_for_owner"
+# (MECHR12; MECHR11's leftover, an UNDERCOUNT of Life recovery) Rally (SupportRallyPlayer, overlay game-27434897
+# sup_str.lua 9457: "Supported Skills Consume all Endurance Charges on use, causing you to restore a percentage of your
+# maximum Life for each Charge Consumed"; constant stat 10). PoB maps no modifier from it (checked: the overlay's and
+# vendor PoB's src hold the stat only in gem_stat_descriptions.lua) and nothing in builder/ or engine/ read it (checked:
+# git grep of mech-r1, gem-10, parse-3, fixup-2, pbexport-8). Read at the Endurance Charges the supported skill consumes
+# a second (conditions.charges_reaching: the charge model's consume-all split, MECHR11's runtime consumers), x the % x
+# maximum Life, into LifeOnConsumeRecovery. No charge source: 0, said.
+RALLY_LIFE_STAT = "consume_endurance_charges_on_use_to_recover_%_maximum_life_per_charge"
 # Damage Blocked Recouped as Mana (MECHC49; COV48 rows 10.2 / 5.0, an UNDERCOUNT before: PoB parses it to nothing,
 # ModCache 7083 {nil, ...}). Stat damage_blocked_%_recouped_as_mana (checked: its users over Mods, PassiveSkills,
 # SoulCoreStats and GrantedEffectStatSets, game 26650308: Alkem Eira's UniqueDamageBlockedRecoupedAsMana1 at 100, "Damage
@@ -880,7 +888,7 @@ def spent_income(income: Income, stats: dict, texts: list[str], *, endurance: tu
                  combo: tuple[float, str] = (0.0, ""), corpses: tuple[float, str] = (0.0, ""),
                  offerings: tuple[float, str] = (0.0, ""), revived: tuple[float, str] = (0.0, ""),
                  rage: tuple[float, str] = (0.0, ""), diadem: tuple[float, str] = (0.0, ""),
-                 main: dict[str, float] | None = None) -> None:
+                 main: dict[str, float] | None = None, rally: list[tuple[float, float, str]] | None = None) -> None:
     """Recovery on spending and consuming (MECHC13): each (events a second, how) from the build's own rates; Endurance /
     Power: charges consumed a second; Glory: Glory spent a second; Combo: uses of a Combo skill that expend 10 or more a
     second; corpses: corpses consumed a second; Offerings: Offerings created a second; revived: your minions Revived a
@@ -912,6 +920,16 @@ def spent_income(income: Income, stats: dict, texts: list[str], *, endurance: tu
                    + (f"; {share:.0%} of it moves with the main skill's pace" if share > 0 else ""), share)
         if pattern is CORPSE_MANA:
             income.mana_regen += amount
+    for pct, rate, how in rally or ():  # (MECHR12: RALLY_LIFE_STAT's note; (%, charges a second, how) a supported skill)
+        if pct <= 0:
+            continue
+        if rate <= 0:
+            income.parts.append(f"Rally: {pct:g}% of maximum Life per Endurance Charge consumed: 0, {how}")
+            continue
+        share = min(1.0, max(0.0, _num(main.get("endurance"))))
+        income.add("LifeOnConsumeRecovery", pct / 100 * life * rate,
+                   f"Rally: {pct:g}% of maximum Life per Endurance Charge consumed x {rate:.3f}/s ({how})"
+                   + (f"; {share:.0%} of it moves with the main skill's pace" if share > 0 else ""), share)
     for t in texts:  # (MECHC53: DIADEM's note; `diadem`: the corpses it consumes a second, at most one every N s)
         m = DIADEM.search(t)
         if not m:

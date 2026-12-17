@@ -668,6 +668,7 @@ RADIUS_EQUAL_NOTE = ("its chance equals the Resistance the allocated passives in
 
 # (MECHC54) the descriptions of the skills that eat Hollow Focus bells for a Power Charge (assumptions.BELL_EATERS)
 BELL_EATER_TEXT = {"Devour": "devour a corpse or cullable enemy", "Killing Palm": "each enemy killed by this strike"}
+PROFANE_RITUAL = "Profane Ritual"  # (MECHR12: its "Mark a Corpse with a profane rune ... you gain a Power Charge")
 
 
 def no_event_rate(when: str) -> tuple[float, str]:
@@ -1718,6 +1719,12 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
     if re.search(r"\bkill|\bcull", before):
         rate, how = kill_events(before, stats)
         eater = next((name for name, words in BELL_EATER_TEXT.items() if wording10.contains(full, words)), None)  # (A65-31)
+        if eater == models.DEVOUR and models.CORPSE_FLOW and "_corpse_flow" in stats:
+            # (MECHR12: models.CORPSE_FLOW's note, an OVERCOUNT before) Devour gains per enemy or corpse IT devours: at
+            # most its own uses x the corpses a use takes, not every killed add
+            took, took_how = models.corpse_consume_events(stats["_corpse_flow"], models.DEVOUR)
+            if took < rate:
+                rate, how = took, f"{took_how} (below the {rate:.3f} kills/s: {how})"
         bells = (stats.get("_bell_charges") or {}).get(eater) if eater else None
         if bells and number(bells[0]) > 0:  # (MECHC54: assumptions.BELL_EATERS' note)
             return chance * (rate + number(bells[0])), f"{chance:.0%} x ({how}) + {bells[1]}"
@@ -1736,6 +1743,12 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
                                       f"({marks:.3f} Mark uses/s: its group's rate, else the chosen press rate, else 0)"
                                       + (f" x {each:g} Frenzy Charges a consume on the boss, a Unique (1.0.0 line 898)"
                                          if each != 1.0 else ""))
+    if "corpse" in full and models.CORPSE_FLOW and "_corpse_flow" in stats:
+        # (MECHR12, PARSE12's OVERCOUNT: models.CORPSE_FLOW's note) the corpses the build's own consumers take: Profane
+        # Ritual's gain by its own consumes, a "when you Consume a Corpse" line by every corpse skill + Briskwrap's tick
+        own = PROFANE_RITUAL if "profane rune" in full else None
+        rate, how = models.corpse_consume_events(stats["_corpse_flow"], own)
+        return chance * rate, f"{chance:.0%} x {how}"
     if "corpse" in full:
         kills = stats.get("_kills") or (0.0, 0.0, "")
         corpses = max(number(kills[0]), 0.0)
@@ -18615,6 +18628,8 @@ class Conditions:
                 1.0 if self.main_skill in recovery.ACTIVE_BLOCK_CHANNELS else
                 min(1.0, presses[models.RAISE_SHIELD][0] * recovery.RAISED_TAP_SECONDS)
                 if models.RAISE_SHIELD in presses else 0.0)
+        if (flow := getattr(self.build, "corpse_flow", None)) is not None:  # (MECHR12: models.CORPSE_FLOW's note)
+            stats["_corpse_flow"] = flow
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: from the assumptions' corpse model)
             stats["_corpses_consumed"] = getattr(self.build, "corpses_consumed", None) or (0.0, "not read yet")
             stats["_corpse_demand"] = getattr(self.build, "corpse_demand", 0.0)  # (RAMP1: the corpse skills' uses/s)
