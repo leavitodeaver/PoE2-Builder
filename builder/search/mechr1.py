@@ -1106,6 +1106,12 @@ DISK_PATH = {"Sword Slash": {"Sand Disk": (1.4, 1.4, 0.0)}, "Perforate": {"Sand 
 # stat, so it STAYS where it forms: the headline lands every hit, ticks at 0, 0.15 ... s before its end (8 at 1.2 s);
 # its duration reads skill_effect_duration, which the build's Skill Effect Duration lengthens (HIGH, the standard stat:
 # PoB's DurationMod for the main skill), so more hits. The row: one hit a storm (the moving reading, MECHR28's headline).
+# (MECHR30, the manager 17 Dec item 5) Eroding Sands does NOT reach the storm: it needs SkillType.CreatesSandDisk, and
+# WorldcutterPlayer lacks it in every 1.0 data drop (checked: requireSkillTypes in sup_str.lua 9881 / sup_dex.lua 6592;
+# the type sits only on Blade Plunge, Sand Scour, Cyclone, Arctic Cyclone, Perforate, Gladiator's Prowess, Sandblast, the
+# Sword Slash variants and SandDiskPlayer, games 27312575-27464856, no addSkillTypes adds it; poe2db Eroding_Sands' 11
+# supported entries omit Worldcutter and its page calls it a Sandstorm, 17 Dec). So variant_disks gives it no disks
+# and the storm's duration moves only its own damage (here and side_stance_more), not Eroding Sands.
 # An UNDERCOUNT before for a Worldcutter whose Sand use forms the storm at the boss (melee).
 STATIONARY_STORM = {"Worldcutter": {"Sand-Enhanced": 1.2}}
 
@@ -3285,8 +3291,8 @@ def take_stance_share(left: dict[str, float], kind: str, uses: float) -> float:
     return share
 
 
-def side_stance_more(name: str, scored: str, sets: list[dict], share: float, uses: float = 0.0, how: str = ""
-                     ) -> tuple[list[dict], dict | None]:
+def side_stance_more(name: str, scored: str, sets: list[dict], share: float, uses: float = 0.0, how: str = "",
+                     duration_mod: float = 1.0) -> tuple[list[dict], dict | None]:
     """(mods for the side skill's PoB entry, its note) for a side `name` scored on the stance-only set `scored`, `share`
     of its `uses` a second in that set's stance (see above). `sets`: its setRates read WITHOUT these mods
     (SIDE_STANCE_ENTRY; probe POE2T32019: read with them, the plain set came back scaled to ~0 and the cut fed on itself).
@@ -3298,6 +3304,9 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
     no Dot MORE (both would cut it twice). No STANCE_ONLY_SETS set stacks today (checked: no data in vendor PoB src, its
     ModCache / SkillStatMap, or the 1.0 overlay sets the DotCanStack flag, grep 17 Dec; bridge.lua's owndot note says
     the same): a guard for a later PoB.
+    (MECHR30, the manager 17 Dec 13:58 item 5; an UNDERCOUNT before) a side Worldcutter's sandstorm (STATIONARY_STORM)
+    lands every hit over its life x `duration_mod` (the side group's useRates durationMod), as the main's
+    disk_path_model; the one-hit reading stays in the note.
     ([], None) where PoB gives the sets no speed or damage."""
     rows: dict[str, tuple[float, float, float, float]] = {}  # label: (hit a use, DoT, duration, ailments a use)
     speeds: dict[str, float] = {}
@@ -3339,8 +3348,15 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
             every = ADD_EVERY.get(name, {}).get(scored)
             k = ((1 / speeds[use_set]) / every if every and use_set in speeds else 1.0) * ADD_COUNT.get(name, {}).get(
                 scored, 1.0)
-            in_hit = u_hit + k * s_hit
+            life = (STATIONARY_STORM.get(name) or {}).get(scored)
+            n = stationary_hits(life, duration_mod) if life else 1
+            in_hit = u_hit + k * n * s_hit
             add_note = f"; a stance use = {use_set or 'no use set'} ({u_hit:,.0f}) + {k:g} x {scored} ({s_hit:,.0f})"
+            if n != 1:
+                add_note += (f" x {n} hits a sandstorm (it stays where it forms, {life:g} s x"
+                             f"{float(duration_mod or 1.0):.3g} Skill Effect Duration, a hit every {DISK_TICK_S:g} s; "
+                             f"MEDIUM-LOW, RESEARCH125 B4, RE-CHECK; one hit a storm: "
+                             f"{share * (u_hit + k * s_hit) + (1 - share) * p_hit:,.0f} a use)")
         avg = share * in_hit + (1 - share) * p_hit
         # (MECHR28 row 3) the Dot MORE below also reaches the set's ailments (PoB's ailment cfg carries ModFlag.Dot,
         # CalcOffence 5211), which the DPS MORE already weighs per use: they'd be cut twice. The DPS MORE is lifted so

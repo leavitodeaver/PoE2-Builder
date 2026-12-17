@@ -35,9 +35,10 @@ def test_side_stance_more_weighs_hits_by_share_and_the_ground_by_its_uptime():
     assert [m["name"] for m in mods] == ["Damage"] and mods[0]["value"] == pytest.approx(100 * (up - 1))
     assert mechr1.side_stance_more("Worldcutter", "Blood-Enhanced", sets, 1.0, 0.3) == ([], None)  # (always up)
     # an ADDED stance set (MECHR28: PoB's Sand-Enhanced is the wall alone): a stance use = the Strike + the wall
+    # (MECHR30: the wall stays where it forms, 8 hits over its 1.2 s; the one-hit reading in the note)
     mods, _ = mechr1.side_stance_more("Worldcutter", "Sand-Enhanced", sets, 0.5, 0.3)
     assert [(m["name"], m["value"]) for m in mods] == [
-        ("DPS", pytest.approx(100 * ((0.5 * (64.5 + 7) + 0.5 * 64.5) / 7 - 1), abs=0.01))]
+        ("DPS", pytest.approx(100 * ((0.5 * (64.5 + 8 * 7) + 0.5 * 64.5) / 7 - 1), abs=0.06))]
 
 
 def test_side_plunge_plain_falls_back_to_its_first_non_stance_set():

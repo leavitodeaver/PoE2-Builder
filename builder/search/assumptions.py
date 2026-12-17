@@ -12862,7 +12862,9 @@ class Assumptions:
                         build.call("setRates", index=mr27ss_i, active=mr27ss_act,
                                    without=[mechr1.SIDE_STANCE_ENTRY])["sets"], mr27ss_share, mr27ss_u,
                         f"{mr27ss_had:.3f} {mr27ss_kind.capitalize()} Stance entries/s left by the main skill and the "
-                        f"side skills before it over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})")
+                        f"side skills before it over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})",
+                        # (MECHR30: a side Worldcutter's storm at its own Skill Effect Duration, PoB's durationMod)
+                        number((mr27ss_rows[0] if mr27ss_rows else {}).get("durationMod")) or 1.0)
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]
