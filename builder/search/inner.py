@@ -325,6 +325,11 @@ def set_two_only(group: dict | None) -> bool:
 UPKEEP_WALK = os.environ.get("POE2_SEARCH_UPKEEP_WALK", "0") == "1"
 UPKEEP_WALK_FRACTIONS = (0.25, 0.5, 0.75)  # (of the needed rate: a search grid, as PRESS_RATES)
 UPKEEP_WALK_PROBE = 1e-6  # (the near-zero fraction that shows whether the effect is read from the rate)
+# (SETTLE1; FIXUP8's POE2T31705, the manager 17 Dec) settle_still remembers each round's state (Search.settle_print); on a
+# repeat it keeps the cycle's LOWEST-scoring state with a "Not finished" row (Search.settle_cycle), never the state the
+# round cap happens to stop on. POE2_SEARCH_SETTLE_CYCLES=0: as before.
+SETTLE_CYCLES = os.environ.get("POE2_SEARCH_SETTLE_CYCLES", "1") != "0"
+SETTLE_CYCLE_PART = "settle cycle"
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
@@ -2300,11 +2305,81 @@ class Search:
         (run's last resolve) would: a seed's start snapshot is taken here, not mid-settle. Before SEARCH29 setup_seed's
         last steps (the active skill, quests, flasks) moved the build after its last resolve, so the start's score was read
         with the assumptions still moving (MECHC40: 2b75c's start -9.3493 against -9.3557 for the same build settled, the
-        boss's Freeze INC taking 3-4 rounds). Returns the rounds that changed something."""
+        boss's Freeze INC taking 3-4 rounds). Returns the rounds that changed something. (SETTLE1) A round ending on a
+        state seen before (settle_print) means the rounds repeat instead of settling: settle_cycle keeps the cycle's
+        lowest-scoring state, never the one the round cap happens to stop on."""
         rounds = 0
+        seen = {self.settle_print(): 0} if SETTLE_CYCLES else {}
         while rounds < self.SETTLE_ROUNDS and self.resolve():
             rounds += 1
+            if not SETTLE_CYCLES:
+                continue
+            mark = self.settle_print()
+            if mark in seen:  # (SETTLE1: a state seen before, so the rounds repeat instead of settling)
+                self.settle_cycle(rounds - seen[mark])
+                return rounds
+            seen[mark] = rounds
+        if SETTLE_CYCLES and rounds < self.SETTLE_ROUNDS:
+            unfinished.done(self.build, "settle", SETTLE_CYCLE_PART)  # (at rest now: an earlier cycle's row goes)
         return rounds
+
+    def settle_print(self) -> str:
+        """(SETTLE1) A digest of the state settle_still's rounds move: PoB's Configuration inputs, the main group's
+        calculated skill and each skill's part and stat set, the press choices, the assumption mods and the score."""
+        import hashlib
+        import json
+
+        build = self.build
+        group = build.main_group() or {}
+        parts = {"config": build.call("getConfig").get("input") or {},
+                 "choice": [group.get("mainActiveSkill"),
+                            [(k.get("part"), k.get("statSet")) for k in group.get("skills") or []]],
+                 "press": press_choices(build),
+                 "mods": sorted(json.dumps(m, sort_keys=True, default=str) for m in (self.assumptions.mods or [])),
+                 "score": round(float(build.score), 9) if math.isfinite(build.score) else repr(build.score)}
+        text = json.dumps(gems_module.canonical(parts), sort_keys=True, default=str)
+        return hashlib.blake2b(text.encode("utf-8", "replace"), digest_size=16).hexdigest()
+
+    def settle_cycle(self, period: int) -> dict:
+        """(SETTLE1) settle_still's rounds came back to a state seen `period` rounds before. The cycle is walked once
+        more as resolve runs it, saving every state it passes through: each round's end and, inside the round, the state
+        the settle reached before the calculated skill was chosen again (FIXUP8's POE2T31705: every round ENDED on the
+        same state, the flip lay inside it: the settle set {Bleeding, 5 Frenzy, Hit Recently off}, the choice {0.1
+        Frenzy, Hit Recently on}). The LOWEST-scoring state is kept (the cautious reading; never the one the round cap
+        happens to land on); where the states' DPS differ by more than SETTLE_NOTE_SHARE a "Not finished" row names
+        them. Returns {"period", "scores", "dps", "kept"} (also appended to self.settle_cycles)."""
+        build, gems = self.build, self.gems
+        states: list[dict] = []
+
+        def keep() -> None:
+            states.append({"score": build.score, "dps": build.objective.dps(build.stats), "snap": build.snapshot(),
+                           "conditions": gems.owner_state(self.conditions),
+                           "assumptions": gems.owner_state(self.assumptions)})
+
+        for _ in range(period):  # (resolve's steps, with the state between them saved)
+            keep()
+            if self.settle() and not gems.scouting:
+                keep()
+                gems.settled_choice = True
+                try:
+                    gems.choose_active_skill()
+                finally:
+                    gems.settled_choice = False
+        low = min(range(len(states)), key=lambda i: (states[i]["score"], states[i]["dps"]))
+        gems.put_incumbent(states[low])
+        out = {"period": period, "scores": [st["score"] for st in states], "dps": [st["dps"] for st in states],
+               "kept": low}
+        self.__dict__.setdefault("settle_cycles", []).append(out)
+        top, bottom = max(out["dps"]), min(out["dps"])
+        if top > 0 and (top - bottom) / top > SETTLE_NOTE_SHARE:
+            unfinished.note(build, "settle", SETTLE_CYCLE_PART, detail=(
+                f"the build's settle repeats instead of coming to rest, through {len(states)} states (DPS "
+                + " / ".join(f"{d:,.1f}" for d in out["dps"])
+                + f"): the lowest-scoring one is kept ({out['dps'][low]:,.1f} DPS), the cautious reading; which the "
+                "game gives is UNVERIFIED"))
+        else:
+            unfinished.done(build, "settle", SETTLE_CYCLE_PART)
+        return out
 
     def settle(self) -> bool:
         """Conditions and assumptions follow the build, and the part-time effects' weights follow them (follow_uptimes)."""
@@ -4743,7 +4818,12 @@ class Search:
         Charge source arrived), the main group's calculated skill and stat set are chosen again."""
         changed = self.settle()
         if changed and not self.gems.scouting:  # (a scouting trial's flip: no new choice, Gems.scouting)
-            self.gems.choose_active_skill()
+            # (SETTLE1: gems.SETTLED_INCUMBENT) the build was just settled for the skill / stat set calculated now
+            self.gems.settled_choice = True
+            try:
+                self.gems.choose_active_skill()
+            finally:
+                self.gems.settled_choice = False
         return changed
 
     def choose_distance(self) -> bool:

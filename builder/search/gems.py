@@ -168,6 +168,15 @@ ADDED_LABELS = (PERSISTENT_LABEL, BLASPHEMY_LABEL, META_LABEL, MARK_LABEL, MIRAG
 # remembered end (choice and score): Gems.choice_memo counts hits, agreements and disagreements.
 CHOICE_MEMO = os.environ.get("POE2_SEARCH_CHOICE_MEMO", "0")
 CHOICE_MEMO_SIZE = 64  # remembered states (each a build snapshot), oldest dropped first
+# (SETTLE1; FIXUP8's POE2T31705, the manager 17 Dec) The choice's INCUMBENT (the skill / part / stat set calculated when the
+# choice starts, with the build just settled for it by Search.resolve) is scored in that state, not re-tried from the
+# leftovers of the option tried before it; if it stays the choice, that state is put back as it was, not settled once
+# more from the last trial's conditions. Before, a 2-CYCLE: Sword Slash's set 3 settled to {Bleeding on, 5 Frenzy, Hit
+# Recently off, Blinded off}; the choice tried sets 1-4, came back to set 3 and settled it ONCE from set 4's leftovers to
+# {0.1 Frenzy, Hit Recently on, Blinded on}; the next resolve flipped it back, so settle_still ran to its cap and the
+# reported number was whichever half the cap landed on (MECHR7's 'Strike 236 -> 966', up to x4 either way).
+# POE2_SEARCH_SETTLED_INCUMBENT=0: as before.
+SETTLED_INCUMBENT = os.environ.get("POE2_SEARCH_SETTLED_INCUMBENT", "1") != "0"
 
 
 def canonical(value):
@@ -2557,7 +2566,7 @@ class Gems:
                     "conditions": self.plain_state(self.conditions), "assumptions": self.plain_state(self.assumptions),
                     # (the objective whole: its weights move at each escalation, and the choice is the best score)
                     "objective": {k: v for k, v in vars(build.objective).items() if not k.startswith("_")},
-                    "call": [settle, list(assume), self.scouting]}
+                    "call": [settle, list(assume), self.scouting, bool(getattr(self, "settled_choice", False))]}
         except Exception:
             return None
 
@@ -2642,6 +2651,67 @@ class Gems:
         while len(memo) > CHOICE_MEMO_SIZE:
             memo.pop(next(iter(memo)))
 
+    def settled_incumbent(self, group: dict, options: list[tuple], assume: tuple[str, ...]) -> dict | None:
+        """(SETTLED_INCUMBENT) The option calculated now, when Search.resolve has just settled the build for it
+        (self.settled_choice): settled up to choice_settles - 1 more rounds (the rounds each other option's trial gets),
+        then its choice key, main DPS and a snapshot of that state (the build's, the conditions' and the assumptions'
+        own). None (every option tried as before) when the switch is off, the call isn't resolve's, the option is no
+        longer a choice (or not allowed, or an Infused set: its factor is measured in its trial) or the assumptions carry
+        an Infused factor."""
+        if not SETTLED_INCUMBENT or not getattr(self, "settled_choice", False) or assume:
+            return None
+        skills = group.get("skills") or []
+        index = group.get("mainActiveSkill") or 1
+        if not 0 < index <= len(skills):
+            return None
+        skill = skills[index - 1]
+        part = (skill.get("part") or 1) if skill.get("parts") else None
+        stat_set = (skill.get("statSet") or 1) if skill.get("statSets") else None
+        option = next((o for o in options if (o[0], o[1], o[2]) == (index, part, stat_set)), None)
+        assumptions = self.assumptions
+        if (option is None or INFUSED_ELEMENT.search(option[3] or "")
+                or (assumptions is not None and getattr(assumptions, "infused", None) is not None)
+                or (self.conditions is not None and not self.conditions.allows(option[3], assume))):
+            return None
+        for _ in range(max(1, getattr(self, "choice_settles", 1)) - 1):
+            if not self.settle():
+                break
+        build = self.build
+        snap = build.snapshot()
+        return {"option": (index, part, stat_set), "key": build.objective.choice_key(build.stats),
+                "dps": main_dps(build.stats), "snap": snap,
+                "conditions": self.owner_state(self.conditions), "assumptions": self.owner_state(assumptions)}
+
+    def put_incumbent(self, incumbent: dict) -> None:
+        """(SETTLED_INCUMBENT) Put settled_incumbent's saved state back: the build (Build.restore) and the conditions' and
+        assumptions' own attributes."""
+        for owner, saved in ((self.conditions, incumbent["conditions"]), (self.assumptions, incumbent["assumptions"])):
+            for k, v in (saved or {}).items():
+                setattr(owner, k, copy.deepcopy(v))
+        self.build.restore(incumbent["snap"])
+
+    @staticmethod
+    def owner_state(owner) -> dict | None:
+        """(SETTLED_INCUMBENT) plain_state's attributes plus those holding sets (Conditions.switched_off), deep-copied."""
+        import json
+
+        if owner is None:
+            return None
+
+        def plain(o):
+            if isinstance(o, (set, frozenset)):
+                return sorted(map(repr, o))
+            raise TypeError(type(o).__name__)
+
+        out = {}
+        for k, v in vars(owner).items():
+            try:
+                json.dumps(v, default=plain)
+            except (TypeError, ValueError):
+                continue
+            out[k] = copy.deepcopy(v)
+        return out
+
     def named_options(self, group: dict, options: list[tuple]) -> list[tuple]:
         """(SEARCH72; MECHBB5's glory1 via SEARCH71's POE2T16960: Starborn Onslaught named, and the main group delivered
         with Armour Explosion, the triggered support's skill, as PoB's calculated skill: Full DPS's "keep the current
@@ -2713,6 +2783,9 @@ class Gems:
             return
         settle_fn = self.settle if settle else None
         assumptions = self.assumptions
+        # (SETTLED_INCUMBENT) the option calculated now, scored and saved in the state the build was settled to for it
+        incumbent_of = getattr(self, "settled_incumbent", None)  # (a stand-in gems object without it: as before)
+        incumbent = incumbent_of(group, options, assume) if settle_fn is not None and incumbent_of else None
         if assumptions is not None:
             assumptions.infused, assumptions.infused_skipped = None, {}
         best = None
@@ -2720,6 +2793,13 @@ class Gems:
         plain_set: dict[int, tuple] = {}  # and its (part, stat set), to put back on a skill left on an Infused trial
         tried: list[dict] = []
         for active, part, stat_set, label in options:
+            if incumbent is not None and (active, part, stat_set) == incumbent["option"]:
+                # (SETTLED_INCUMBENT) no trial from another option's leftovers: its key is its own settled state's
+                if active not in plain:
+                    plain[active], plain_set[active] = incumbent["dps"], (part, stat_set)
+                if best is None or incumbent["key"] > best[0]:
+                    best = (incumbent["key"], active, part, stat_set, None)
+                continue
             infused = None
             element = INFUSED_ELEMENT.search(label or "")
             if element is not None:
@@ -2784,6 +2864,10 @@ class Gems:
                 assumptions.infused = None
         if best is None:
             best = (None, *options[0][:3], None)
+        if incumbent is not None and tuple(best[1:4]) == incumbent["option"]:
+            # (SETTLED_INCUMBENT) it stays: its settled state back as it was (the trials' leftovers gone with it)
+            self.put_incumbent(incumbent)
+            return
         if assumptions is not None:
             assumptions.infused = best[4]
             for infused in tried:
