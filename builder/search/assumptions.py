@@ -20581,17 +20581,31 @@ class Assumptions:
                 seen.add(m.group(1))  # (MECHR8: the bridge built the 1.0 swarm from the node; priced from PoB's row)
                 notes += self.queens_procession_built(skills, [entry["text"] for entry in lines])
                 continue
-            if m and m.group(1) in models.PACTS and m.group(1) in built and m.group(1) not in seen and not any(
-                    g.get("fullDPS") and g.get("enabled") is not False
-                    and m.group(1) in [x.get("name") for x in g.get("gems") or []]
-                    for g in (self.build.groups() if callable(getattr(self.build, "groups", None)) else ())):
+            if m and m.group(1) in models.PACTS and m.group(1) in built and m.group(1) not in seen:
                 # (MECHR29, FIXUP10 item 2; an UNDERCOUNT over the 1.0 data) the 1.0 overlay gives the Pacts skill data
                 # (act_int.lua DarkPactPlayer / AbyssalPactPlayer), so PoB builds the granted one, outside Full DPS: PoB
                 # scores none of it (POE2T32040: a Dark Staff's group 4, fullDPS off, not in SkillDPS) and this skip left
-                # it at 0, never pressed. Its group counted nowhere, the press model below runs as for an unbuilt one
-                # (its sacrifice part maps to nothing in PoB: FIXUP10's check). A Pact group in Full DPS is PoB's to score
-                # (skipped here, as before, so its base isn't counted twice).
-                pass
+                # it at 0, never pressed. The press model below runs as for an unbuilt one (its sacrifice part maps to
+                # nothing in PoB: FIXUP10's check). (MECHR29 turn 3, an OVERCOUNT for a loaded build) A Pact group in
+                # Full DPS (the search never puts one there: its Full DPS setters are named families, curse and empty
+                # meta groups; a loaded build may) is PoB's cast NONSTOP with no cast time charged (PACTS is in
+                # inner.upkeep_charged_elsewhere: no press round rates it), so it is taken out of Full DPS here and the
+                # press model, which charges each cast's 0.7 s, counts it instead. The Pact as the MAIN skill is PoB's
+                # (no second copy here; its sacrifice part stays unread there: an UNDERCOUNT, named).
+                pact_groups = self.build.groups() if callable(getattr(self.build, "groups", None)) else []
+                if any(g.get("main") and m.group(1) in [x.get("name") for x in g.get("gems") or []] for g in pact_groups):
+                    seen.add(m.group(1))
+                    continue
+                for g in pact_groups:
+                    if (g.get("fullDPS") and g.get("enabled") is not False and not g.get("main")
+                            and m.group(1) in [x.get("name") for x in g.get("gems") or []]):
+                        self.build.call("setGroup", index=g["index"], fullDPS=False, fields=[])
+                        notes.append({"label": f"{m.group(1)}: out of Full DPS (pressed instead)*", "value": 0,
+                                      "confidence": "MEDIUM",
+                                      "basis": (f"group {g['index']} counted {m.group(1)} in PoB's Full DPS as cast "
+                                                "nonstop with no time charged; it is taken out, and its presses are "
+                                                "rated by the press model below (each cast 0.7 s of the main skill's "
+                                                "time)")})
             elif not m or m.group(1) in built or m.group(1) in seen:
                 continue
             seen.add(m.group(1))
