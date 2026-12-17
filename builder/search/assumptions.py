@@ -26112,7 +26112,7 @@ class Assumptions:
         entry = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries
                     if e.get("name") == r10_gemr1.ARCANE_WAVE)
         parries, how = 0.0, ""
-        if any(s.name == "Parry" for s in found):
+        if r10_gemr1.arcane_parry_source(found, stats):  # (GEMR18, A67-391: the dual-sword Parry too)
             plan = models.parry_plan(found, stats, main.attack, eats, stun, refute, payoff, keep)
             parries, how = plan.parries, (plan.how or "the parry plan doesn't parry")
         cuts, mods, notes = r10_gemr1.arcane_wave_model(parries, number(parry.get("cooldownRecovery")) or 1.0,

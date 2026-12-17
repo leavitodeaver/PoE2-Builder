@@ -4735,6 +4735,25 @@ ARCANE_ENHANCEMENT = 4.0  # Arcane Wave's base_skill_effect_duration 4000
 ARCANE_LEECH_STAT = "skill_grants_mana_leech_from_physical_main_hand_attack_damage_permyriad"
 
 
+# (R10 GEMR18, AUDIT100 A67-391) "your Parry" is the Parry skill (a buckler's) OR 1.0's dual-sword Parry: mech-r1 models
+# the latter with no skill named Parry (mechr1.SWORD_PARRY_KEY in the build's parried_seconds, ParrySwordPlayer), and
+# its parry_plan reads it as the buckler Parry (sword_src). Reading only a skill named "Parry" gave a dual-sword
+# Arcane Parry build 0 waves after the merge (an UNDERCOUNT). Refutation stays out (not a Parry, R30-8; GEMR16's note).
+SWORD_PARRY_KEY = "Parry (dual Swords)"  # (mech-r1's mechr1.SWORD_PARRY_KEY; imported from there when present)
+
+
+def arcane_parry_source(skills, stats: dict | None = None) -> bool:
+    """(GEMR18) whether the build makes the Parries Arcane Parry imbues: the Parry skill, or the dual-sword Parry in
+    stats["_parried_seconds"] (mech-r1's key)."""
+    try:
+        from builder.search.mechr1 import SWORD_PARRY_KEY as key
+    except ImportError:  # (gem-10 before the merge with mech-r1)
+        key = SWORD_PARRY_KEY
+    if any(getattr(s, "name", None) == "Parry" for s in skills or []):
+        return True
+    return key in ((stats or {}).get("_parried_seconds") or {})
+
+
 def arcane_wave_rate(parries: float, recovery: float = 1.0) -> tuple[float, float]:
     """(Arcane Waves a second, the imbue seconds) from `parries` successful Parries a second (evenly spaced) and Arcane
     Parry's Cooldown Recovery multiplier."""
