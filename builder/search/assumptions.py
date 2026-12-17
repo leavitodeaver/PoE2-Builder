@@ -12852,6 +12852,10 @@ class Assumptions:
         gemr1_sf_mods, gemr1_sf_notes = r10_gemr1.stunforged_for(  # (R10 GEMR1: Stunforged's Forged in Flame)
             self, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_sf_mods, hand_notes + gemr1_sf_notes
+        gemr17_mf_mods, gemr17_mf_notes = r10_gemr1.molten_forge_for(  # (R10 GEMR17: Molten Forge's anvil)
+            self, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), gemr1_sf_mods,
+            forbidden)
+        hand_mods, hand_notes = hand_mods + gemr17_mf_mods, hand_notes + gemr17_mf_notes
         gemr1_vl_mods, gemr1_vl_notes = r10_gemr1.viridi_for(self, main, forbidden)  # (R10 GEMR1: Viridi's Lead)
         hand_mods, hand_notes = hand_mods + gemr1_vl_mods, hand_notes + gemr1_vl_notes
         gemr2_hy_mods, gemr2_hy_notes = r10_gemr1.hyrri_for(build, forbidden)  # (R10 GEMR2: Hyrri's Draw's speed)

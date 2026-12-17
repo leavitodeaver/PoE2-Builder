@@ -357,6 +357,156 @@ def stunforged_for(assumptions, main, main_types: set[str], forbidden=frozenset(
     return stunforged_10(main, gains, uses, how, forbidden)
 
 
+# Molten Forge (GEMR17, 16 Dec 2026; the 1.0 mace gem, gemr16's Row 4 open list): the overlay game-27434897 act_str.lua
+# MoltenForgeFallPlayer ("Forge Slam": cooldown 6 s, the Anvil falls 1 s later) and MoltenForgeAnvilPlayer ("Anvil":
+# base_skill_effect_duration 10000, anvil_hit_limit 6 (+0.1 a quality point), base_number_of_anvils_allowed 1,
+# anvil_grants_X_forged_in_flame_on_strike_hit 1; "Shockwave": 55-160% Attack damage, anvil_shockwave_cooldown_ms 300).
+# Texts (molten_forge_statset_0 / _1, poe2db Molten_Forge read 16 Dec, the same lines): "Striking the Anvil creates a
+# damaging shockwave, and builds up Forged in Flame on your Weapon"; "Anvil is destroyed after 6 Hits"; "Shockwave can be
+# triggered once every 0.3 seconds"; "Gain 1 Forged in Flame when you Hit the Anvil with a Strike".
+# Real PoB (POE2T31318): the Forge Slam is scored at its cooldown; the anvil skill is calculated on its Shockwave set but
+# has no trigger rate (TotalDPS 0), so the shockwaves were never counted (an UNDERCOUNT), nor Forged in Flame. No reader
+# of either before (checked 16 Dec: git grep molten forge / MoltenForge / anvil_ / Forged in Flame on gem-10, main,
+# mech-r1, parse-3, items-17, roles-1, fixup-2, pbexport-8, rel-6, seedfix-1: only Stunforged's Forged in Flame above and
+# preview's "not counted" line).
+# Model (the build's own rates; a play strategy: the player who takes Molten Forge strikes the anvil, which falls at the
+# boss):
+# - anvils a second a = Molten Forge's own uses (the main skill's, else its group's rate: buried._uses);
+# - an anvil lives L = min(10 s x its duration modifier, 1 / a) (Limit 1: the next one replaces it, LOW);
+# - hits on the anvil a second r: the main skill's Attack uses at its share of the player's time (an Attack main other
+#   than Molten Forge; one hit a use on the anvil, which lies under the boss, so an area / cleaving Hit takes both, LOW)
+#   + each other group's Strike at its use rate (buried._uses); spells not counted (UNVERIFIED whether a Spell Hit
+#   strikes it: an undercount there);
+# - a hit makes a shockwave if 0.3 s have passed since the last: every k = ceil(0.3 r)-th hit; the anvil breaks at its
+#   hit limit h, so a life makes min(h, r L) hits and ceil(that / k) shockwaves (anvil_shockwaves). Which hits count as
+#   "striking" it is UNVERIFIED: any Attack Hit read (the shockwave text says "the triggering Hit"; the Strike-only words
+#   are on the Forged in Flame line): MEDIUM-LOW. Row: the paced play (one hit every 0.3 s: h shockwaves);
+# - the shockwave's damage is its set's AverageDamage (PoB's setRates; hit chance in it), added as its own source
+#   (models.added_input), only where Molten Forge's group is in Full DPS or is the main group;
+# - Forged in Flame: each Strike hit on the anvil gains 1 (r's Strike part, no 0.3 s gate), at most h a life, so
+#   G = a x min(h, r L) x (Strike share of r) a second; the main Slam's uses and the Forge Slam's (also a Slam) spend
+#   them, so the main's charged share = min(1, G / (its uses + a)) (the Forge Slam's own +25% not counted: a small
+#   UNDERCOUNT, named), less whatever Stunforged's model already claimed (they share the 10 stacks); DamageGainAsFire
+#   BASE 25 x that share, as Stunforged's. The Ignited Anvil's 50% extra Fire not counted (UNDERCOUNT, named).
+MOLTEN_FORGE = "Molten Forge"
+MOLTEN_ANVIL_ID = "MoltenForgeAnvilPlayer"
+MOLTEN_SHOCKWAVE_SET = "Shockwave"
+MOLTEN_HIT_LIMIT_STAT = "anvil_hit_limit"
+MOLTEN_HIT_LIMIT, MOLTEN_ANVIL_SECONDS, MOLTEN_GATE = 6.0, 10.0, 0.3
+MOLTEN_SHOCKWAVE_ENTRY = "model-gemr17-molten-shockwave"
+MOLTEN_FORGED_ENTRY = "model-gemr17-molten-forged"
+
+
+def anvil_shockwaves(hit_rate: float, life: float, limit: float, gate: float = MOLTEN_GATE) -> tuple[float, float]:
+    """(shockwaves, hits) one anvil takes: min(limit, hit_rate x life) hits, a shockwave on the first and then on every
+    k-th hit, k = the hits in one gate (a hit inside the gate after the last shockwave makes none)."""
+    if hit_rate <= 0 or life <= 0 or limit <= 0:
+        return 0.0, 0.0
+    hits = min(limit, hit_rate * life)
+    k = max(1, math.ceil(gate * hit_rate - 1e-9))
+    waves = math.ceil(hits / k - 1e-9) if hits >= 1 else hits
+    return float(min(waves, hits)), hits
+
+
+def molten_forge_model(anvils: float, life: float, limit: float, hitters: list[tuple[str, float, bool]], hit: float,
+                       counted: bool, main_slam_uses: float, forge_is_main: bool, claimed: float = 0.0,
+                       main_name: str = "") -> tuple[float, float, list[dict]]:
+    """(shockwave DPS added, Forged in Flame share of the main Slam's uses, notes). `hitters`: (name, hits a second on
+    the anvil, is a Strike); `hit`: one shockwave's AverageDamage; `counted`: Molten Forge's group is scored;
+    `main_slam_uses`: the main skill's uses a second if it is a Slam (0 otherwise); `claimed`: the share Stunforged
+    already took."""
+    rate = sum(h for _, h, _ in hitters)
+    strike = sum(h for _, h, s in hitters if s)
+    waves, hits = anvil_shockwaves(rate, life, limit)
+    paced = min(limit, life / MOLTEN_GATE) if life > 0 else 0.0
+    added = anvils * waves * hit if counted else 0.0
+    who = "; ".join(f"{n} {h:.2f}/s{' (Strike)' if s else ''}" for n, h, s in hitters) or "nothing hits it"
+    notes = [{
+        "label": f"{MOLTEN_FORGE}: anvil shockwaves*", "value": f"+{added:.1f} DPS",
+        "entry": MOLTEN_SHOCKWAVE_ENTRY, "confidence": "MEDIUM-LOW (which Hits strike the anvil UNVERIFIED)",
+        "basis": (f"{anvils:.3f} anvils/s, each up {life:.1f} s and broken after {limit:g} Hits; hits on it: {who} "
+                  f"= {hits:.2f} a life, a shockwave at most every {MOLTEN_GATE:g} s: {waves:.2f} a life x "
+                  f"{hit:.1f} a shockwave (its set's AverageDamage)"
+                  + ("" if counted else ": Molten Forge's group isn't in Full DPS, so not counted")
+                  + f". Row, paced (one hit every {MOLTEN_GATE:g} s): {anvils * paced * hit:.1f} DPS. The Ignited "
+                    f"Anvil's 50% of Physical as extra Fire not counted (an UNDERCOUNT)"),
+        "play": (f"Drop the anvil on the boss and hit it with your attacks: no hits 0, with {main_name or 'them'} "
+                 f"+{added:.1f} DPS; spacing hits {MOLTEN_GATE:g} s apart gets all {limit:g} shockwaves")}]
+    gains = anvils * hits * (strike / rate) if rate > 0 else 0.0
+    spend = main_slam_uses + (0.0 if forge_is_main else anvils)
+    share = max(0.0, min(1.0 - claimed, gains / spend)) if spend > 0 and main_slam_uses > 0 else 0.0
+    if main_slam_uses > 0 or gains > 0:
+        notes.append({
+            "label": f"{main_name or 'Main Slam'}: Forged in Flame from Molten Forge's anvil*",
+            "value": f"+{FORGED_GAIN_PCT * share:.3g}% as Extra Fire", "entry": MOLTEN_FORGED_ENTRY,
+            "confidence": "MEDIUM-LOW",
+            "basis": (f"each Strike Hit on the anvil gains 1 Forged in Flame (at most {limit:g} a life): {gains:.2f} "
+                      f"a second; spent one a Slam use by {main_name or 'no main Slam'} ({main_slam_uses:.2f}/s)"
+                      + ("" if forge_is_main else f" and the Forge Slam ({anvils:.3f}/s)")
+                      + f": {share:.0%} of the main's uses charged (+{FORGED_GAIN_PCT:g}% of damage as Extra Fire)"
+                      + (f", after Stunforged's {claimed:.0%}" if claimed > 0 else "")
+                      + ". The Forge Slam's own charged uses not counted (an UNDERCOUNT)"),
+            "play": "Hit the anvil with a Strike, then Slam: without a Strike +0"})
+    return added, share, notes
+
+
+def molten_forge_for(assumptions, main, main_types: set[str], prior_mods: list[dict],
+                     forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """Assumptions' hook: Molten Forge's shockwaves and Forged in Flame (molten_forge_model). `prior_mods`: the mods so
+    far, for Stunforged's claimed share."""
+    from builder.preview import buried
+    from builder.search import models
+    if main is None or not rules10.on():
+        return [], []
+    build = assumptions.build
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    group = next((g for g in groups if any(s.get("id") == MOLTEN_ANVIL_ID for s in g.get("skills") or [])), None)
+    if group is None:
+        return [], []
+    forge_is_main = main.name == MOLTEN_FORGE and group["index"] == main.group
+    st = {**main_time_stats(build, build.call("stats", fields=models.MODEL_FIELDS), main), **models.dazed_stats(build)}
+    anvils, _, _ = buried._uses(build, main, st, MOLTEN_FORGE)
+    if anvils <= 0:
+        return [], []
+    position = next(i for i, s in enumerate(group["skills"], start=1) if s.get("id") == MOLTEN_ANVIL_ID)
+    sets = build.call("setRates", index=group["index"], active=position).get("sets") or []
+    wave = next((x for x in sets if x.get("label") == MOLTEN_SHOCKWAVE_SET), {})
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
+    raw = build.call("activeSkills", levelStats=[MOLTEN_FORGE])["skills"]
+    anvil = next((s for s in raw if s.get("skillId") == MOLTEN_ANVIL_ID and not s.get("disabled")), {})
+    limit = number((anvil.get("levelStats") or {}).get(MOLTEN_HIT_LIMIT_STAT)) or MOLTEN_HIT_LIMIT
+    life = min(MOLTEN_ANVIL_SECONDS * (number(row.get("durationMod")) or 1.0), 1.0 / anvils)
+    hitters: list[tuple[str, float, bool]] = []
+    if not forge_is_main and "Attack" in main_types:
+        uses = number(models.at_main_share(st).get("Speed"))
+        if uses > 0:
+            hitters.append((main.name, uses, is_strike(build, main.name)))
+    for g in groups:
+        if g["index"] == main.group:
+            continue
+        for gem in g.get("gems") or []:
+            name = gem.get("name")
+            if gem.get("support") or not gem.get("enabled", True) or name == MOLTEN_FORGE or not is_strike(build, name):
+                continue
+            uses, _, _ = buried._uses(build, main, st, name)
+            if uses > 0:
+                hitters.append((name, uses, True))
+    counted = bool(group.get("fullDPS")) or group["index"] == main.group
+    slam_uses = number(st.get("Speed")) * (number(st.get("_main_share")) if st.get("_main_share") is not None
+                                           else models.main_paid_cut(build)) if "Slam" in main_types else 0.0
+    claimed = sum(number(m.get("value")) for m in prior_mods
+                  if m.get("tag") == STUNFORGED_ENTRY and m.get("name") == "DamageGainAsFire") / FORGED_GAIN_PCT
+    added, share, notes = molten_forge_model(anvils, life, limit, hitters, number(wave.get("AverageDamage")), counted,
+                                             slam_uses, forge_is_main, claimed, main.name)
+    mods = []
+    if added > 0 and MOLTEN_SHOCKWAVE_ENTRY not in forbidden:
+        mods.append(models.added_input("MoltenForgeShockwave", added))
+    gain = round(FORGED_GAIN_PCT * share, 4)
+    if gain > 0 and MOLTEN_FORGED_ENTRY not in forbidden:
+        mods.append(models.raw_mod("DamageGainAsFire", "BASE", gain, skill=main.name, tag=MOLTEN_FORGED_ENTRY))
+    return mods, notes
+
+
 # Viridi's Lead (1.0 Lineage support; the overlay game-27404403 sup_dex.lua SupportViridisLeadPlayer; Companion skills):
 # "causing the Companion to gain Critical Hit Chance and Critical damage Bonus when you Critically Hit with an attack":
 # minion_critical_strike_chance_+%_per_recent_attack_crit_up_to_cap 10 (cap 100) and
