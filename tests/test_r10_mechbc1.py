@@ -7,6 +7,18 @@ from builder.search import models
 from builder.search.models import Skill
 
 
+
+@pytest.fixture(autouse=True)
+def _pob_data_05(monkeypatch):
+    """(FIXUP8, FIXUP2.txt 07:05 from PARSE15: these tests went STALE under the 1.0.0c overlay) Every 1.0 correction
+    here applies only while PoB's data is 0.5's (models.pob_data_05); over the approved 1.0 overlay the data carries the
+    1.0 numbers itself (checked in game-27434897: Comet / Lightning Conduit / Skyfall / His Foul Emergence castTime 2.4
+    with no total_cast_time stat, Eye of Winter 2, Snap 0.75 and no snap_damage_+%_final_if_created_from_unique in its
+    sets, Grim Pillars 1, Burst Nova cooldown 4, Coiling Bolts critChance 9 (0.5: 7), Catalysing Discharge cooldown 0.5,
+    Elemental Discharge level 20 Fire 301-451 / Lightning 38-714 / Cold 751-1127), so the code stands down there: right.
+    The tests pin the 0.5-data path they test; their own "1.0 data: off" lines still check the stand-down."""
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+
 def _mirror_case():
     mirror = Skill(name="Mirror of Refraction", cooldown_recovery=1.0,
                    level_stats={models.REPEAT_STAT: 2000, models.MIRROR_COPIES_STAT: 9})
