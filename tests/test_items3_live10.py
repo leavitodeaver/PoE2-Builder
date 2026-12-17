@@ -48,7 +48,9 @@ LIVE = {  # a line each from the live listings that DIFFERS from the card / prov
     "Elysium": "Adds (26-32) to (40-48) Physical Damage",
     "The Leviathan": "+(35-50)% to Fire and Cold Resistances",
     "Kaom's Roots": "Gain 1 Crushing Pressure every 0.25 seconds while stationary, up to a maximum of 15",
-    "Nightwalker": "+(1-2) to Shade Limit",
+    # (ITEMS23, 17 Dec: the live items, 3,700 on 13 Dec and 10,000+ on 17 Dec, have this where the 11 Dec card had
+    # "+(1-2) to Shade Limit"; UniqueAmbushingDamage1)
+    "Nightwalker": "(20-30)% increased Damage with Ambushing Skills",
     "Ako's Answer": "Skills which create Bells have +2 to Limit",
     "Fidelio": "Surprise enemies in your Presence when you break Stealth",
 }
@@ -90,7 +92,9 @@ def test_the_reworked_ones_follow_the_1_0_card(ten, five):
     pan = _lines(ten["The Pandemonius"])
     assert "Damage Penetrates 75% Cold Resistance" not in pan  # (ITEMS14: the live 1.0 item, RESEARCH112)
     assert "Hits treat Frozen Enemy Monster Elemental Resistance values as inverted" in pan
-    assert "(140-200)% increased Armour" in _lines(ten["Blood Price"])
+    # (ITEMS23, 17 Dec: every live item, 330 on 13 Dec and 4,396 on 17 Dec, rolls (80-100)%; the 1.0 card's (140-200)%
+    # is on none)
+    assert "(80-100)% increased Armour" in _lines(ten["Blood Price"])
     assert "Lose 10% of your maximum Mana when you Block" in _lines(ten["Stone of Lazhwar"])
     assert "(80-120)% increased Armour" in _lines(five["Blood Price"])  # (0.5 unchanged)
 

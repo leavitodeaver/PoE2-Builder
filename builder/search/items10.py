@@ -1544,6 +1544,29 @@ UNIQUE_TEXT_10 = {
     # (AUDIT67 A67-32; the manager 23:24: ONE entry per unique, so Killjoy's 442 is in COV75's Killjoy entry, not here)
     # Lifesprig's line is read by models.OVERGROW_MANA from the build's Mana spend (5880f5a89)
     "Lifesprig": ("283", [], ["After spending 200 Mana your next plant skill will be Overgrown"]),
+    # (ITEMS23, 17 Dec) PoB's 1.0 overlay text (game-27434897 Uniques/) still holds lines the live items lack, or lacks
+    # lines they hold: the live listings (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/ninja,
+    # sweep2.py) outrank it (the manager's 11 Dec 18:55 rule), each checked against the 1.0 Mods rows too:
+    # - Apron of Emiran: no live item (2,786) carries "(40-60)% reduced Duration of Bleeding on You" (PoB reads it: an
+    #   OVERCOUNT of bleed taken, POE2T31650); its live lines are the rest of PoB's text + unique_lines10's.
+    # - The Eternal Spark: every live item (1,913) has "100% more Mana Recovery from Flasks" (UniqueMoreManaFlaskRecovery1,
+    #   the_eternal_spark_flask_mana_to_recover_+%_final 100) where PoB's variant 2 has "40% increased Mana Regeneration
+    #   Rate while stationary" (UniqueManaRegenerationWhileStationary1 is still a 1.0 row, but on no live Spark). PoB read
+    #   the stale line with the boss fight's Stationary condition: Spark's DPS x1.40 through Mana sustain (POE2T31650: an
+    #   OVERCOUNT); the new line parses (FlaskManaRecovery MORE).
+    # - The Black Insignia: no live item (1,001) has "Lose all Tailwind when Hit" (UniqueLoseTailwindOnHit1 is still a 1.0
+    #   row, on no live item): dropped. No score moves: PoB ignores it and the tool's reader (ledger items-cov37
+    #   model-read-lose-tailwind-when-hit) adds nothing, since models.tailwind_model already drops every stack at each
+    #   boss hit by the keyword's own rule (KeywordPopups Tailwind).
+    # - Bloodbarrier: every live item (733) has "Deal Physical damage equal to 5% of target's Corrupted Blood when
+    #   inflicting Parried" (UniqueParryDealsPercentOfCorruptedBloodDamage1, 5): added (PoB reads none of it, POE2T31650:
+    #   FOR PARSE, a reader; until then 0, an UNDERCOUNT named here).
+    "Apron of Emiran": ("ITEMS23 live 17 Dec", [("(40-60)% reduced Duration of Bleeding on You", None)], []),
+    "The Eternal Spark": ("ITEMS23 live 17 Dec", [("40% increased Mana Regeneration Rate while stationary",
+                                                   "100% more Mana Recovery from Flasks")], []),
+    "The Black Insignia": ("ITEMS23 live 17 Dec", [("Lose all Tailwind when Hit", None)], []),
+    "Bloodbarrier": ("ITEMS23 live 17 Dec", [],
+                     ["Deal Physical damage equal to 5% of target's Corrupted Blood when inflicting Parried"]),
 }
 # The base moves the notes give whose new base is in 0.5's base data (checked: GameData.bases, each name and its
 # Runeforged / Runemastered copy; a copy 0.5 lacks reads as the plain base): name -> ({0.5 base: 1.0 base}, level req).
