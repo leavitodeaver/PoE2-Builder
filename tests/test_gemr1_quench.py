@@ -1410,14 +1410,20 @@ def test_gemr11_slicing_winds(monkeypatch):
         if actives:
             return {"rates": [{"TotalDPS": 20.0, "Speed": 1.0, "HitChance": 50}]}
         return {"rates": [{"name": "Slicing Winds", "durationMod": 1.0}]}
-    build = SimpleNamespace(call=call, groups=lambda: groups, consume_all={"Frenzy": {"Slicing Winds": (0.1, 0.05, "x")}})
+    build = SimpleNamespace(call=call, groups=lambda: groups, consume_all={"Frenzy": {"Slicing Winds": (0.1, 0.05, "x")}},
+                            equipped={"Weapon 1": SimpleNamespace(type="One Hand Sword")})
     main = SimpleNamespace(name="Sword Slash", attack=True)
     mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0, "FrenzyChargesMax": 3})
     assert wave == pytest.approx(2.0 * 0.6 * 10.0)  # (uses x uptime x the wave's hit at 50% hit chance)
     assert [m["value"] for m in mods] == [pytest.approx(1.2), pytest.approx(2.4)]  # (0.6 stacks x 2 / x 4)
+    assert build.slicing_winds_up == pytest.approx(0.6)  # (GEMR12: published for mech-r1's Wind Blades)
+    build.equipped = {"Weapon 1": SimpleNamespace(type="Dagger")}  # (GEMR12: "your Sword Attacks" only)
+    mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0, "FrenzyChargesMax": 3})
+    assert not mods and wave == 0.0 and "Sword Attack" in notes[0]["basis"] and build.slicing_winds_up == 0.0
+    build.equipped = {"Weapon 1": SimpleNamespace(type="Two Hand Sword")}
     build.consume_all = {}
     mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0})
-    assert not mods and wave == 0.0 and notes[0]["value"] == "0"
+    assert not mods and wave == 0.0 and notes[0]["value"] == "0" and build.slicing_winds_up == 0.0
 
 
 def test_gemr12_sand_stance_heavy_stun_route(monkeypatch):

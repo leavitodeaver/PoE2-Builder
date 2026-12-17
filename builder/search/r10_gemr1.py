@@ -3594,8 +3594,26 @@ def slicing_winds_shape(charges: float, seconds: float, most: float) -> tuple[fl
     return up, min(most, charges * seconds), most if up > 0 else 0.0
 
 
+def sword_attack(build, main) -> bool:
+    """(GEMR12, MECHR8's NIT in GEM13.txt) Whether the main skill is an Attack and the main hand (Weapon 1) holds a Sword
+    (its item type); False when unknown. The same rule as mech-r1's mechr1.is_sword_attack (import that one once mech-r1
+    is merged: one gate)."""
+    if main is None or not getattr(main, "attack", False):
+        return False
+    equipped = getattr(build, "equipped", None) or {}
+    item = equipped.get("Weapon 1") if isinstance(equipped, dict) else None
+    return "sword" in str(getattr(item, "type", "") or "").lower()
+
+
 def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dict]]:
-    """(mods, wave DPS, notes) for Slicing Winds (see above)."""
+    """(mods, wave DPS, notes) for Slicing Winds (see above). (GEMR12, MECHR8's ask) Publishes its uptime as
+    build.slicing_winds_up (0..1; 0 on every early return) for mech-r1's Wind Blade reader; the buff reaches "your Sword
+    Attacks" only (sword_attack)."""
+    if build is not None:
+        try:
+            build.slicing_winds_up = 0.0
+        except Exception:  # (a frozen test double)
+            pass
     if not rules10.on() or main is None or not callable(getattr(build, "groups", None)):
         return [], 0.0, []
     from builder.search import models
@@ -3606,9 +3624,11 @@ def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dic
     label = f"{SLICING_WINDS}: its Sword buff and wind waves*"
     spent = ((getattr(build, "consume_all", None) or {}).get("Frenzy") or {}).get(SLICING_WINDS)
     charges = number(spent[0]) if spent else 0.0
-    if charges <= 0 or not main.attack:
+    sword = sword_attack(build, main)
+    if charges <= 0 or not sword:
         return [], 0.0, [{"label": label, "value": "0", "confidence": "MEDIUM", "basis": (
-            f"{main.name} isn't an Attack" if not main.attack else
+            f"{main.name} isn't a Sword Attack (an Attack with a Sword in the main hand; the buff is \"your Sword "
+            f"Attacks\")" if not sword else
             "no Frenzy Charge reaches it (it needs at least one to use; the build's Frenzy sources: none, or spent "
             "elsewhere first)") + ": 0", "play": (f"Feed {SLICING_WINDS} Frenzy Charges: each buys 6 s of added Sword "
                                                   "damage and wind waves")}]
@@ -3618,6 +3638,7 @@ def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dic
     most = number(stats.get("FrenzyChargesMax")) or number(
         build.call("stats", fields=["FrenzyChargesMax"]).get("FrenzyChargesMax")) or 1.0
     up, stacks, kept = slicing_winds_shape(charges, seconds, most)
+    build.slicing_winds_up = up  # (MECHR8: mech-r1's Wind Blades read the one uptime)
     lo, hi = SW_ADDED_20
     try:
         info = next((s for s in build.call("activeSkills", levelStats=[SLICING_WINDS])["skills"]
