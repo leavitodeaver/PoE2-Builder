@@ -745,3 +745,28 @@
     quest" (quest flag 5708). Supersedes model-read-cov51-queens-procession's 0 whenever the overlay is on; 0.5 data
     keeps it. The 27404403 skill text reads "not based on your Weapon's damage" (NonWeaponAttack) where GAP3's note
     read the weapon: PoB's row is used either way.
+
+- id: mechr18-rage-effect-less
+  title: 'Master at Arms Restraint (1.0), "N% less effects of Rage"'
+  kind: pob_gap
+  match: '^(\d+)% less effects? of Rage$'
+  replace: ['{1}% less Rage Effect']
+  confidence: datamined
+  notes: >-
+    MECHR18 (1.0 unread sweep, an OVERCOUNT): the 1.0 ascendancy node Restraint (AscendancyDuelist1StyleSelection3Choice1,
+    Master at Arms "Defensive Styles") carries master_at_arms_restraint_rage_effect_+%_final -30, worded "30% less
+    effects of Rage" (data/game-27434897 PassiveSkills + data/pob-tree-1_0/tree.json node 60964). PoB reads "rage
+    effect" (ModParser 512: RageEffect) but not the plural "effects of Rage" (parse1-rage-effect-increased's finding for
+    "increased"), so the line was dropped and a Restraint build kept Rage's full more Attack damage (CalcPerform 789-797:
+    RageEffect = floor(stacks x calcLib.mod(RageEffect)), which feeds Rage's more Attack damage and every "Every Rage also
+    grants" line). The stand-in is PoB's own wording, RageEffect MORE -N. The Rage stacks are the build's own (the
+    tool's Rage model; none: 0, so the line moves nothing there). Readers searched by meaning on every lane tip
+    (mech-r1, gem-10, parse-3, fixup-2, items-17, roles-1; builder, engine, ledger: "effects? of rage", "rage_effect",
+    "Restraint"): only builder/preview/master_at_arms.py's virtual-tree listing (marked unparsed) and the "increased"
+    entry (checked: MECHR18, 17 Dec). Real PoB (POE2T31412, Boneshatter, Temple Maul, 30 Rage): the raw line 268.41 ->
+    268.41 (PoB: LocalEffect, unsupported); "30% less Rage Effect" parses to RageEffect MORE -30 (Rage effect 30 -> 21)
+    and gives 241.11 (x0.898: the OVERCOUNT removed, x1.113); with no Rage 180.47 either way.
+  sources: ["data/game-27434897/tables/PassiveSkills.json (Restraint: master_at_arms_restraint_rage_effect_+%_final -30)",
+            "data/pob-tree-1_0/tree.json (node 60964)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 512",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 789-797"]
+  status: proposed
