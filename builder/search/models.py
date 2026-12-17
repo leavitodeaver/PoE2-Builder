@@ -6352,7 +6352,11 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
     if kind == "charm":
         spent = number(stats.get("_charm_charges"))
         if spent <= 0:
-            return 0.0, "no charm is used against a boss (none equipped, or none makes the charges it needs): no Energy"
+            # (ROLES5, THE USER's run1: the reason was hidden; on the worst-case pinnacle a charm's trigger reads the
+            # lowest real boss's hits of its type, AUDIT29 A29-1, and Zarokh's are all Physical: each charm's own words)
+            basis = str(stats.get("_charm_basis") or "")
+            return 0.0, ("no charm is used against the boss: no Energy ("
+                         + (basis if basis else "none equipped, or none makes the charges it needs") + ")")
         return spent * per, (f"charms spend {spent:.2f} charges per second, each used as soon as its generated charges allow "
                              f"and not again while its effect lasts (the flask model: {stats.get('_charm_basis', '')}), for "
                              f"{per:g} Energy per charge (game files); a charm use spends many charges at once, so one "

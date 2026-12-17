@@ -107,3 +107,13 @@ def test_a_ledger_cut_row_carries_both_fits(monkeypatch):
     assert me.build.press_mana_fit == {f"{ROW}: Buff": pytest.approx(0.5)}
     assert me.build.press_mana_held == {f"{ROW}: Buff": pytest.approx(0.25)}
     assert min(0.5, me.build.press_mana_held[f"{ROW}: Buff"]) == pytest.approx(0.5 * 0.5)
+
+
+def test_cast_on_charm_use_at_zero_says_the_charms_reason():
+    """(ROLES5, THE USER's run1) every charm read 0 uses on the worst-case pinnacle (its trigger reads the lowest real
+    boss's hits of its type: Zarokh's are all Physical); the note said only "none equipped, or none makes the charges"."""
+    why = "Evergreen Topaz Charm of the Surgeon: 0.000 uses/s x 20 charges (its trigger: worst case: ... Zarokh)"
+    rate, how = _m.energy_gain("Cast on Charm Use", {"_charm_charges": 0.0, "_charm_basis": why}, "Spark")
+    assert rate == 0.0 and why in how
+    rate, how = _m.energy_gain("Cast on Charm Use", {}, "Spark")
+    assert rate == 0.0 and "none equipped" in how
