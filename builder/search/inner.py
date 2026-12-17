@@ -2309,17 +2309,18 @@ class Search:
         state seen before (settle_print) means the rounds repeat instead of settling: settle_cycle keeps the cycle's
         lowest-scoring state, never the one the round cap happens to stop on."""
         rounds = 0
-        seen = {self.settle_print(): 0} if SETTLE_CYCLES else {}
+        printer = getattr(self, "settle_print", None) if SETTLE_CYCLES else None  # (a stand-in without it: as before)
+        seen = {printer(): 0} if printer is not None else {}
         while rounds < self.SETTLE_ROUNDS and self.resolve():
             rounds += 1
-            if not SETTLE_CYCLES:
+            if printer is None:
                 continue
-            mark = self.settle_print()
+            mark = printer()
             if mark in seen:  # (SETTLE1: a state seen before, so the rounds repeat instead of settling)
                 self.settle_cycle(rounds - seen[mark])
                 return rounds
             seen[mark] = rounds
-        if SETTLE_CYCLES and rounds < self.SETTLE_ROUNDS:
+        if printer is not None and rounds < self.SETTLE_ROUNDS:
             unfinished.done(self.build, "settle", SETTLE_CYCLE_PART)  # (at rest now: an earlier cycle's row goes)
         return rounds
 
