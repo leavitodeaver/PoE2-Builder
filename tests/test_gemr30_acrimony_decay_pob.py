@@ -63,3 +63,23 @@ def test_decay_twenty_five_percent_less_damage(engine10):
     with_ = score(engine10, "Contagion 20/0 1", "Decay 1/0 1")
     print("Contagion", alone, "with Decay", with_)
     assert with_["TotalDot"] == pytest.approx(alone["TotalDot"] * 0.75, rel=1e-3)
+
+
+def test_chayulas_grasp_extra_chaos_per_curse(engine10):
+    """MECHR26 row 281: 30% of damage gained as extra Chaos per Curse on the target (PoB's Multiplier:CurseOnEnemy), on
+    its Crushing Vacuum set (2)."""
+    fields = ["AverageHit", "TotalDPS"]
+    engine10.call("newBuild")
+    engine10.call("setLevel", level=90)
+    engine10.call("addSkillGroup", text="Chayula's Grasp 20/0 1", main=True)
+    group = engine10.call("groups")["groups"][0]
+    engine10.call("setGroup", index=group["index"], gems=[{"name": "Chayula's Grasp", "level": 20, "quality": 0}],
+                  statSets=[2], fields=[])
+    alone = engine10.call("stats", fields=fields)
+    engine10.call("addSkillGroup", text="Enfeeble 20/0 1")
+    cursed = engine10.call("stats", fields=fields)
+    engine10.call("addSkillGroup", text="Despair 20/0 1")
+    two = engine10.call("stats", fields=fields)
+    print("Chayula's Grasp", alone, "one curse", cursed, "two curses", two)
+    assert alone.get("AverageHit") and cursed["AverageHit"] > alone["AverageHit"] * 1.05
+    assert two["AverageHit"] > cursed["AverageHit"] * 1.05

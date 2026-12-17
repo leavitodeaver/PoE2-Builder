@@ -1713,6 +1713,20 @@ do
 				end
 			end
 		end
+		-- (GEMR30; MECHR26 row 281, an UNDERCOUNT) Chayula's Grasp (other.lua ChayulasGraspPlayer, its Crushing Vacuum set:
+		-- active_skill_gain_%_of_damage_as_extra_chaos_per_curse_on_target 30, + 0.25 a quality; "Crushing vacuums deal extra
+		-- Chaos damage for every Curse inflicted on targets"): PoB maps it nowhere (checked: the 1.0 overlay's SkillStatMap
+		-- and vendor src; no reader on any lane tip by id or by "Chayula's Grasp" + curse). Mapped to PoB's own reading of
+		-- "per Curse on target" (ModParser: Multiplier:CurseOnEnemy, CalcPerform: the build's Curses in curse slots, Marks
+		-- excluded) on DamageGainAsChaos, in each of its sets that carries the stat or none yet maps it.
+		local grasp = data.skills.ChayulasGraspPlayer
+		local graspStat = "active_skill_gain_%_of_damage_as_extra_chaos_per_curse_on_target"
+		for _, gset in ipairs(grasp and grasp.statSets or { }) do
+			if gset.statMap and not gset.statMap[graspStat] then
+				rawset(gset.statMap, graspStat, { { name = "DamageGainAsChaos", type = "BASE", flags = 0, keywordFlags = 0,
+					{ type = "Multiplier", var = "CurseOnEnemy" } } })
+			end
+		end
 		local inferno = data.skills.SupportIgniteDurationPlayerThree
 		if inferno then
 			inferno.gemFamily = { "Inferno" }
