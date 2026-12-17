@@ -3316,10 +3316,11 @@ def flicker_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], l
 #   Broken, the dash's hit 150 -> 502 (UNVERIFIED whether a Sand Mirage's hit counts as yours for on-hit effects).
 # - The time a use: the channel to n Stages takes sum_{k=1..n} 1 / k s (Stage k comes k times as fast; the build's
 #   Attack Speed also speeds it: NOT read, the cautious side) plus the start / end parts of an attack time (the Sand
-#   Dash's own PoB rate, the same weapon and lines, is the attack time). READING (MEDIUM-LOW): the cooldown runs from
-#   the use's start, so a use comes every max(cooldown, its time); the row, the cooldown after the release, every
-#   cooldown + its time. n: the count dealing the most a second (the player releases early only when the channel
-#   outlasts the cooldown).
+#   Dash's own PoB rate, the same weapon and lines, is the attack time). READING (MEDIUM-LOW; GEMR28 swapped it per
+#   RESEARCH125 A5): 1.0.0 line 858 "Most skills with cooldowns are now put on cooldown when their effect begins, rather
+#   than immediately when you begin to use the skill", and Siege's effect (the dash) begins at the release, so a use
+#   comes every cooldown + its time (the headline); the row, the cooldown from the use's start, every max(cooldown, its
+#   time) (the higher side). n: the count dealing the most a second.
 # - PoB's own Sand Dash entry in Full DPS: taken out (you can't use it; its hits are the mirages' above).
 # - Siege of Time: "Deals 100% more Damage if Time-Infused Sand was Consumed" on the dash and the mirages
 #   (damage_+%_final_if_this_skill_consumed_time_infused_sand 100 on both sets), consuming 30 Sand. The ONLY Sand source
@@ -3340,7 +3341,7 @@ SIEGE_START_STAT, SIEGE_END_STAT = "channel_start_duration_as_%_of_use_time", "c
 SIEGE_DEFAULTS = {"Siege of Sands": (9.0, 81.0, 161.0, 5.0), "Siege of Time": (9.0, 85.0, 170.0, 10.0)}  # (level 20)
 SIEGE_TIME_MORE = 100.0  # (damage_+%_final_if_this_skill_consumed_time_infused_sand)
 SIEGE_SAND_COST = 30.0  # (consume_x_time_infused_sand_to_trigger_sand_siege_time_freeze_on_use)
-SIEGE_COOLDOWN_FROM_START = True  # (the headline READING above; False: the cooldown after the release)
+SIEGE_COOLDOWN_FROM_START = False  # (the headline READING above, GEMR28 / RESEARCH125 A5; True: from the use's start)
 SIEGE_SAND_LINE = re.compile(r"^Gain (\d+) Time-Infused Sand per Wind Blade you cause to activate", re.I)
 
 

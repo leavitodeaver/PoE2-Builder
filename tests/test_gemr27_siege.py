@@ -65,6 +65,7 @@ def _run(monkeypatch, build, forbidden=frozenset()):
 
 
 def test_siege_of_sands_mirages(monkeypatch):
+    monkeypatch.setattr(g, "SIEGE_COOLDOWN_FROM_START", True)  # (GEMR27's reading, now the row)
     mods, notes = _run(monkeypatch, _Build("Siege of Sands"))
     r = 82 / 150
     assert len(mods) == 1 and mods[0]["name"] == "DPS" and mods[0]["skill"] == "Siege of Sands"
@@ -74,6 +75,7 @@ def test_siege_of_sands_mirages(monkeypatch):
 
 
 def test_siege_of_time_sand_needs_line_and_activations(monkeypatch):
+    monkeypatch.setattr(g, "SIEGE_COOLDOWN_FROM_START", True)  # (GEMR27's reading, now the row)
     r = 82 / 150
     line = "Gain 1 Time-Infused Sand per Wind Blade you cause to activate, up to a maximum of 30"
     # (no line: x1 on the Sand; no activations: x1)
@@ -95,3 +97,14 @@ def test_gates(monkeypatch):
     assert g.siege_for(SimpleNamespace(build=b), SimpleNamespace(name="Siege of Sands", group=1, triggered=True)) == ([], [])
     monkeypatch.setattr(rules10, "on", lambda: False)
     assert g.siege_for(SimpleNamespace(build=b), SimpleNamespace(name="Siege of Sands", group=1)) == ([], [])
+
+
+def test_the_headline_cooldown_runs_after_the_release(monkeypatch):
+    """GEMR28 row 3 (RESEARCH125 A5; 1.0.0 line 858: the cooldown starts when the effect begins, the dash at the
+    release): a use every cooldown + its time, so PoB's 0.2 uses a second fall to 1 / (5 + H9 + 1.21)."""
+    assert g.SIEGE_COOLDOWN_FROM_START is False
+    mods, notes = _run(monkeypatch, _Build("Siege of Sands"))
+    r = 82 / 150
+    assert mods[0]["value"] == pytest.approx(100 * 9 * r)
+    assert mods[1]["value"] == pytest.approx(100 * (1 / ((5 + H9 + 1.21) * 0.2) - 1), abs=1e-3)
+    assert "after the release" in notes[0]["basis"]
