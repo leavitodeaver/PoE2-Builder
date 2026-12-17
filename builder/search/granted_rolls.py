@@ -4,8 +4,9 @@ official trade site (the user, 8 Nov 2026: "Needed roll, trade-priced").
 Which uniques: every unique in PoB's export (data/pob-*/uniques.json) with a "Grants Skill: Level (a-b)" line, 62 in
 build bb52d6b368, all (1-20). The game files back the list's skills, not its levels: ModGrantedSkills (65 mods) names
 each unique's granted skill, but no exported table (55 of the schema's 1,550, ItemInherentSkills and Mods' stat and
-GrantedEffectsPerLevel columns searched) holds a level or a range for them, and poe2db shows one fixed level per unique
-(Mjolner 15, Forgotten Warden 16, Svalinn 14: the level of a gem of the unique's level requirement).
+GrantedEffectsPerLevel columns searched) holds a level or a range for them, and poe2db shows ONE level per unique
+(Mjolner 15, Forgotten Warden 16, Svalinn 14: the level of a gem of the unique's level requirement): one copy's roll,
+never a fixed level (THE USER 8 / 17 Dec; ROLLCHECK1).
 
 What sets it: the item's level, not a free roll (trade listings, 10 Nov 2026, Forbidden Rites): Mjolner at item level
 79-81 grants level 18, at 82 and 84 level 19; every level-20 copy of 21 listed was corrupted (a Vaal implicit), asking
@@ -19,7 +20,7 @@ or two levels; it is bought by the listed level, never inferred from the item le
 
 Until a unique's levels are priced, the build assumes the top roll, TOP_LEVEL 20 (THE USER's confirmed fact, 8 Dec
 2026: "all items can roll up to level 20": price and model the level-20 roll; the manager's ruling 09 Dec 00:16, COV75:
-every item-granted skill on a unique, 0.5 and 1.0 alike, SSF too, and above the fixed levels the sources show: The
+every item-granted skill on a unique, 0.5 and 1.0 alike, SSF too, and above the single levels the sources show: The
 Auspex's 15 (KNOWN_LEVELS), The Master's Reach's 15). It replaces the 11 Nov "typical endgame drop level" 18
 (ENDGAME_LEVEL, kept for a generated rare's item-level skill only, gear.variant_options) and SSF's middle roll 11.
 MEDIUM confidence, with an asterisk; the price meanwhile is poe.ninja's cheapest copy of any level.
@@ -48,7 +49,7 @@ LABEL = re.compile(r"^Grants Skill: Level (\d+)\+ (.+)$")
 LISTED_LEVEL = r"Level (\d+) %s\s*$"
 TOP_LEVEL = 20  # the top roll every item-granted skill can reach (THE USER, 8 Dec), assumed until its levels are priced
 ENDGAME_LEVEL = 18  # a generated rare's item-level ~80 skill (rares.INHERENT_SKILL_LEVELS), gear.variant_options' trials
-# The fixed levels the sources show, a record only since 09 Dec 2026: the user's fact outranks research (the manager,
+# The single levels the sources show (one copy each, not fixed), a record only since 09 Dec 2026: the user's fact outranks research (the manager,
 # 09 Dec 00:16), so the build assumes TOP_LEVEL for these too (RE-CHECK at 1.0: scratch/manager/r10/recheck/COV75.md).
 # The Auspex's Mist Raven 15 (COV46; RESEARCH35 R35-7: poe2db's page and Fextralife "Grants Skill: Level 15 Mist Raven",
 # requirement 65); The Master's Reach's Untether 15 (poe2db, 15 Nov 2026; its text now "Level (1-20)", tool_uniques.json).

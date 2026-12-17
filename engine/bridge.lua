@@ -1184,8 +1184,9 @@ do
 		data.skills.AbyssalLivingBomb = skill
 		-- Its gem row, as the game has one (SkillGems: BaseItemType Metadata/Items/Gem/SkillGemAbyssalLivingBomb,
 		-- "Untether", Intelligence 100%, as Living Bomb's), set up as Data.lua's setupGem does, so PoB scores the
-		-- granted skill at the highest level up to 15 whose level and Intelligence requirements the character meets
-		-- (CalcSetup getGrantedSkillLevel reads the gem's reqInt; without a gem row it stayed at 15 whatever the
+		-- granted skill at the highest level up to the item's rolled one ("Level (1-20)" since COV75; poe2db's 15 is one
+		-- copy's roll, ROLLCHECK1) whose level and Intelligence requirements the character meets (CalcSetup
+		-- getGrantedSkillLevel reads the gem's reqInt; without a gem row it stayed at the line's level whatever the
 		-- character). Tier 0 and fromItem: no gem list the search offers takes it (Context.gems offers a fromItem skill
 		-- only from ITEM_SKILL_GEMS; gems.json is PoB's own dump).
 		local gemId = "Metadata/Items/Gems/SkillGemAbyssalLivingBomb"

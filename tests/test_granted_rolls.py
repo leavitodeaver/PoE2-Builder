@@ -176,7 +176,7 @@ def test_the_auspex_unpriced_assumes_the_level_20_roll():
     assert len(unpriced) == 1 and unpriced[0].describe()["granted_level"] == 20
     note = models.granted_level_notes([("The Auspex", unpriced[0].raw, unpriced[0].granted_basis)])[0]
     assert note["value"] == 20 and note["confidence"] == "medium"
-    assert "roll up to level 20" in note["basis"] and "fixed Level 15" in note["basis"] and "RE-CHECK" in note["basis"]
+    assert "roll up to level 20" in note["basis"] and "one copy of The Auspex at Level 15" in note["basis"] and "RE-CHECK" in note["basis"]
     shop = granted_roll_note(raw, None, unpriced[0].describe()["granted_level"])
     assert shop.startswith("* The build assumes Mist Raven at level 20 of 1-20: the level-20 roll")
 
