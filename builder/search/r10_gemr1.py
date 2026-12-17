@@ -5948,6 +5948,14 @@ def bloodforged_triggers(build, main, stats: dict, primers=None) -> tuple[float,
 # a second, (1 + 1.5 (s - 1)) / release(s). As mods: the Stages' damage as a Damage MORE (it reaches the Blood Ground and
 # the Sandstorm, which carry the same line), the time as a DPS MORE P / release(s) on the hits (P PoB's own time a use).
 # Not counted (labelled): +1.7 m Strike range a Stage (the boss is inside already).
+# (GEMR25, the manager's 09:58 Blood Stance check; RESEARCH124: Worldcutter's Blood Ground (1 m, 8 s) comes only from
+# Blood Stance) The search can score the "Blood-Enhanced" set on every use: real PoB POE2T31394 (skeleton, no Blood
+# Stance source) TotalDot 505 always up on that set, 0 on "Strike", so gem-10 ALONE overcounts the ground (x4 with these
+# Stages). The gate is mech-r1's, not a second one here: mechr1.stance_variant_model (STANCE_VARIANTS "Worldcutter")
+# averages the sets by the build's Blood / Sand Stance shares, a Dot-only Damage MORE (checked on POE2T31394's own sets
+# with mech-r1's mechr1.py, scratch/gemr25b/wc_check.py: no stance source -100% Dot, the hit kept; half Blood -50%). The
+# Stage MORE above multiplies after it (the Blood Ground set carries the Stage line). The train must carry mech-r1's
+# stance model with this commit (e90eb9eb2).
 WORLDCUTTER = "Worldcutter"
 WORLDCUTTER_ENTRY = "model-gemr23-worldcutter-stages"
 WORLDCUTTER_MORE_STAT = "world_cutter_damage_+%_final_per_additional_stage"
