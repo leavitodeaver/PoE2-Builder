@@ -694,6 +694,12 @@ do
 			if not name then
 				name, kind, value = line:match("^mod:([%w:]+)%s+(%u+)%s+(%-?[%d%.]+)$")
 			end
+			-- (ITEMS24) a weapon row line (bridge.installLedgerWeaponBase reads it from the item's lines): a marker
+			-- modifier "LedgerWeaponBase<Field>" no reader asks for, so the line counts as read (POE2T31651 / 31652)
+			local field, row = line:match("^LedgerWeaponBase:(%u%a+)%s+(%-?[%d%.]+)$")
+			if field and tonumber(row) then
+				return { modLib.createMod("LedgerWeaponBase" .. field, "BASE", tonumber(row), "Ledger") }, nil
+			end
 			if name and (kind == "BASE" or kind == "INC" or kind == "MORE" or kind == "FLAG") and tonumber(value) then
 				local v = tonumber(value)
 				if kind == "FLAG" then
@@ -5305,6 +5311,60 @@ function bridge.installOnslaughtHitFlagDrop()
 	end
 end
 
+-- (ITEMS24, 17 Dec 2026) a weapon base name the 1.0 game holds as several rows (builder/data/weapon_bases_10.json
+-- "variants": Runemastered Torment Club's six, Mjolner's Lightning 85-403 among them) is ONE entry in PoB's data.itemBases
+-- (the last row wins), so a unique's other anvil rows can't be named by base. An item line "LedgerWeaponBase:<Field>
+-- <value>" (base_variants.weapon_row_copies: every field of the row, AttackRateBase / CritChanceBase / Range / <Type>Min /
+-- <Type>Max) gives THIS item its own copy of the base with that weapon row (the base's damage types not named are 0), so
+-- Item.lua's weaponData reads the row's base damage, crit, attack rate and range before the item's local modifiers, as it
+-- does for any base. The line itself parses to a marker modifier ("LedgerWeaponBase<Field>") that nothing reads. Real
+-- PoB POE2T31651: each row moves Speed / CritChance / DPS; PoB's kept row with its own lines reads as without them.
+-- A bridge.* field (the main chunk's 200-locals rule).
+function bridge.installLedgerWeaponBase()
+	local class = common and common.classes and common.classes.Item
+	if not class or not class.BuildModList or class.items24WeaponBase then
+		return
+	end
+	class.items24WeaponBase = true
+	local pattern = "^LedgerWeaponBase:(%u%a+)%s+(%-?[%d%.]+)$"  -- (its parse: the raw ledger modifiers' hook above)
+	local buildModList = class.BuildModList
+	class.BuildModList = function(self, ...)
+		local row
+		for _, kind in ipairs({ "implicitModLines", "explicitModLines" }) do
+			for _, modLine in ipairs(rawget(self, kind) or { }) do
+				local field, value = tostring(modLine.line or ""):match(pattern)
+				if field and tonumber(value) then
+					row = row or { }
+					row[field] = tonumber(value)
+				end
+			end
+		end
+		local base = rawget(self, "base")
+		local own = base and base.ledgerWeaponRowOf or base
+		if row and own and own.weapon then
+			local weapon = { }
+			for key, value in pairs(own.weapon) do
+				if not (type(value) == "number" and key:match("^%u%l+M[ia][nx]$")) then
+					weapon[key] = value
+				end
+			end
+			for key, value in pairs(row) do
+				weapon[key] = value
+			end
+			local copy = { }
+			for key, value in pairs(own) do
+				copy[key] = value
+			end
+			copy.weapon = weapon
+			copy.ledgerWeaponRowOf = own
+			self.base = copy
+		elseif own ~= base then
+			self.base = own
+		end
+		return buildModList(self, ...)
+	end
+end
+
 local ledgerShareInstalled = false
 local function installLedgerShare()
 	local class = not ledgerShareInstalled and common and common.classes and common.classes.Item
@@ -6756,6 +6816,7 @@ local function installDerived()
 	bridge.installFoxIdolOwnBonded()  -- (COV75, R10: 1.0.0 line 1427)
 	bridge.installOnslaughtHitFlagDrop()  -- (POBA3: chance-on-hit Onslaught left to onslaught_uptime)
 	installLedgerShare()
+	bridge.installLedgerWeaponBase()  -- (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies)
 	installLedgerSkill()
 	installSpiritVessel()
 	bridge.installSocketCompanions()  -- (META1, R10: Demon Magus / Keeper of the Flame use their socketed skills)

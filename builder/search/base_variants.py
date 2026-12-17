@@ -185,13 +185,101 @@ def row_copies(unique_name: str, copy: dict) -> list[dict]:
     return out
 
 
-def offered_copies(unique: dict, base_names: set[str]) -> list[dict]:
-    """Every copy the search may offer: base_variant_copies, split per base row where the rows differ (ROWS). (ITEMS23)
-    A copy PoB would score on another unique's weapon row is left out (items10.kept_row_is_its_own_10: Olrovasara)."""
-    from builder.search.items10 import kept_row_is_its_own_10
+# --- (ITEMS24, 17 Dec 2026) one copy per WEAPON row the unique's recipes make ------------------------------------------
+# The 1.0 game holds 8 weapon base names as several rows (weapon_bases_10.json "variants", by BaseItemTypes id; ITEMS23
+# ba16c1722), six of them upgraded copies of offered uniques (items10.WEAPON_ROW_COPIES_10). PoB keeps the LAST row per
+# name, so before this every such copy was scored on that row: Mjolner's Lightning 85-403 + (40-60)% increased Lightning
+# row, Twisted Empyrean's Physical 138-288 row, Serle's Grit's 98-163 row, Duality's 15% crit row etc. were never offered
+# (an UNDERCOUNT), and Olrovasara's copy was scored on Mjolner's row (left out by ITEMS23). Now each row the unique's
+# recipe makes (its "recipe_unique", poe2db 17 Dec) is its own copy: the kept row as it is; any other row with
+# "LedgerWeaponBase:<Field> <value>" lines carrying the WHOLE row (the bridge's installLedgerWeaponBase gives the item its
+# own copy of the base with that row: damage, crit, attack rate, range), and the kept row's implicit lines swapped for
+# the row's. Whether the anvil lets the player PICK the row: poe2db lists each row as its own "Unique Runeforging"
+# recipe at one cost, as for the armour ROWS above (MEDIUM: no source says choice or random; checked 17 Dec: poe2db's
+# Mjolner / Runemastered Torment Club pages; Unique_Runeforging 404; poe2wiki blocked; RESEARCH in ITEMS24's report),
+# so each row is priced as its recipe and the price note says so.
+WEAPON_FIELDS = ("AttackRateBase", "CritChanceBase", "Range")
+ROW_PRICE_NOTE = ("the row is the anvil's per-recipe result (poe2db lists each row as its own recipe at one cost: MEDIUM "
+                  "that the player picks it; if the anvil rolls it, it can take more than one try)")
 
-    return [r for c in base_variant_copies(unique, base_names) for r in row_copies(unique["name"], c)
-            if kept_row_is_its_own_10(unique["name"], c["base"])]
+
+def _implicit_lines(row: dict) -> list[str]:
+    text = (row.get("implicit") or "").replace("\\n", "\n")
+    return [l.strip() for l in text.split("\n") if l.strip()]
+
+
+def _bare(line: str) -> str:
+    return TAGGED.match(line).group(2).strip()
+
+
+def weapon_row_label(row: dict) -> str:
+    """A row's short name for the offer: its base damage (and crit / speed), then its implicit lines."""
+    parts = []
+    for key, value in row.items():
+        if key.endswith("Min") and value:
+            kind = key[:-3]
+            parts.append(f"{kind} {value}-{row.get(kind + 'Max')}")
+    parts.append(f"crit {row.get('CritChanceBase')}%, {row.get('AttackRateBase')} APS")
+    return "; ".join([", ".join(parts)] + _implicit_lines(row))
+
+
+def _weapon_row_raw(raw: str, kept: dict, row: dict) -> str:
+    """The copy's text on `row` (not PoB's kept row): the kept row's implicit lines the row lacks removed, the row's own
+    added, and the whole row as LedgerWeaponBase lines."""
+    kept_lines, row_lines = _implicit_lines(kept), _implicit_lines(row)
+    drop = {l for l in kept_lines if l not in row_lines}
+    add = [l for l in row_lines if l not in kept_lines]
+    lines = raw.split("\n")
+    out, count_at = [], None
+    for line in lines:
+        if line.startswith("Implicits: "):
+            count_at = len(out)
+        elif count_at is not None and _bare(line) in drop:
+            drop.discard(_bare(line))
+            continue
+        out.append(line)
+    if count_at is None:
+        raise ValueError("no Implicits line")
+    count = int(out[count_at].split(":")[1]) - (len(lines) - len(out)) + len(add)
+    out[count_at] = f"Implicits: {count}"
+    out[count_at + 1:count_at + 1] = [("{range:0.5}" if "(" in l else "") + l for l in add]
+    for key, value in row.items():
+        if key in WEAPON_FIELDS or key.endswith(("Min", "Max")):
+            out.append(f"LedgerWeaponBase:{key} {value:g}" if isinstance(value, float) else
+                       f"LedgerWeaponBase:{key} {value}")
+    return "\n".join(out)
+
+
+def weapon_row_copies(unique_name: str, copy: dict) -> list[dict] | None:
+    """(ITEMS24) The copy once per weapon row its unique's recipes make (weapon_bases_10.json "variants"), each with
+    "row", "row_id", "anvil" True and "price_note"; None when the copy's base is a one-row name (or under 0.5)."""
+    from builder import rules10
+    from builder.search.items10 import weapon_rows_10
+
+    rows = weapon_rows_10(copy["base"]) if rules10.on() else {}
+    if not rows:
+        return None
+    kept_id, kept = list(rows.items())[-1]
+    if not any(r.get("recipe_unique") for r in rows.values()):
+        return None  # (no row names its recipe's unique: the copy as it is, on PoB's kept row)
+    out = []  # (rows only other uniques' recipes make: no copy, as kept_row_is_its_own_10 did)
+    for row_id, row in rows.items():
+        if row.get("recipe_unique") != unique_name:
+            continue
+        raw = copy["raw"] if row_id == kept_id else _weapon_row_raw(copy["raw"], kept, row)
+        out.append(dict(copy, row=weapon_row_label(row), row_id=row_id, anvil=True, raw=raw,
+                        price_note=ROW_PRICE_NOTE))
+    return out
+
+
+def offered_copies(unique: dict, base_names: set[str]) -> list[dict]:
+    """Every copy the search may offer: base_variant_copies, split per base row where the rows differ (ROWS, and
+    weapon_row_copies for the 1.0 game's multi-row weapon bases: each row the unique's own recipes make, ITEMS24)."""
+    out = []
+    for c in base_variant_copies(unique, base_names):
+        weapon = weapon_row_copies(unique["name"], c)
+        out.extend(weapon if weapon is not None else row_copies(unique["name"], c))
+    return out
 
 
 # --- What a copy costs (COV33; the manager, 15 Nov: "no price, no offer") -------------------------------------------

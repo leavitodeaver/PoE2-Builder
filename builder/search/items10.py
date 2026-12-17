@@ -997,7 +997,8 @@ def weapon_bases_10() -> dict[str, dict[str, float]]:
 # (its 138-288 Physical row unoffered); Serle's Grit: its Runic Ward row (its 98-163 Physical row unoffered); Duality: its
 # 78-129 Physical row (its 15% crit row unoffered); Quill Rain: its 44-81 / forking row (the better one). Modelling every
 # row per recipe (base_variants.ROWS-style, with weapon damage / crit / speed) is the next step. Named here so a new one
-# is seen (tests/test_items23_weapon_rows.py).
+# is seen (tests/test_items23_weapon_rows.py). (ITEMS24: done: base_variants.weapon_row_copies offers each copy once per
+# row its own recipes make, the row carried as LedgerWeaponBase lines; kept_row_is_its_own_10 no longer filters offers.)
 WEAPON_ROW_COPIES_10 = {
     "Duality": "Runemastered Warding Quarterstaff",
     "Mjolner": "Runemastered Torment Club",

@@ -77,6 +77,8 @@ def test_offered_copies_leave_out_the_wrong_row(monkeypatch):
     raw = ("Olrovasara\nTorment Club\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n"
            "{base:1}Torment Club\n{base:2}Runemastered Torment Club\nImplicits: 0\nAdds 1 to 2 Lightning Damage")
     bases = {"Torment Club", "Runemastered Torment Club"}
-    assert offered_copies({"name": "Olrovasara", "raw": raw}, bases) == []
+    # (ITEMS24: each copy is now offered once per row its own recipes make, never on Mjolner's kept row)
+    olro = offered_copies({"name": "Olrovasara", "raw": raw}, bases)
+    assert [c["row_id"][-1] for c in olro] == ["1", "2", "3"] and all("LedgerWeaponBase" in c["raw"] for c in olro)
     mj = offered_copies({"name": "Mjolner", "raw": raw.replace("Olrovasara", "Mjolner", 1)}, bases)
-    assert [c["base"] for c in mj] == ["Runemastered Torment Club"]
+    assert [c["base"] for c in mj] == ["Runemastered Torment Club"] * 3

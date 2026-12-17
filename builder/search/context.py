@@ -954,7 +954,8 @@ class Context:
             if self.ssf:
                 if not copy.get("anvil", True):
                     continue
-                price, confidence, how = None, "ssf", "forge it at the Verisium Anvil"
+                price, confidence, how = None, "ssf", "; ".join(  # (ITEMS24: a weapon row's note)
+                    x for x in ("forge it at the Verisium Anvil", copy.get("price_note")) if x)
             else:
                 entry = self.copy_prices.get(copy_key(unique["name"], copy["base"], copy.get("row")))
                 if not entry or entry[0] is None or entry[0] > self.price_cap:
@@ -1201,7 +1202,8 @@ def copy_prices(prices) -> dict[str, list]:
                                              row=copy.get("row"))
             if found is not None and found.get("divine") is not None:
                 out[copy_key(unique["name"], copy["base"], copy.get("row"))] = [
-                    found["divine"], found.get("listings"), found.get("confidence"), found.get("how") or ""]
+                    found["divine"], found.get("listings"), found.get("confidence"),
+                    "; ".join(x for x in (found.get("how"), copy.get("price_note")) if x)]  # (ITEMS24: weapon rows)
     return out
 
 
