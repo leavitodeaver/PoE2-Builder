@@ -140,9 +140,10 @@
     1.0 KeywordPopups WindBlades (export 27404403). Blades a hit: the main group's Wind Blades support
     (apply_x_wind_blade_stacks_on_hit, read through the bridge's supportStats), +N from the unique line on a boss.
     Hits/s = PoB TotalDPS / AverageHit; stored 20% of PoB's Physical hit average taken after mitigation as Impale's
-    (MEDIUM). Faster than one hit per 2 s: a cycle of 10 / (k r) + 2 s for 10 blades; READING (RE-CHECK at 1.0): a hit
+    (MEDIUM). (MECHR8) Slicing Winds' buff adds 1 blade a hit x its uptime on a Sword Attack main (the uptime is
+    gem-10's r10_gemr1.slicing_winds, read as build.slicing_winds_up; 0 until published). Faster than one hit per 2 s: a cycle of 10 / (k r) + 2 s for 10 blades; READING (RE-CHECK at 1.0): a hit
     at the cap adds none and doesn't reset the delay. The other reading gives ~0 while hitting non-stop. Not read here
-    (UNDERCOUNTS, named): Slicing Winds' Sword buff, Sand Disks (Maraketh node, UniqueSandDisksApplyWindBlades1),
+    (UNDERCOUNTS, named): Sand Disks (Maraketh node, UniqueSandDisksApplyWindBlades1),
     armour_and_evasion42_ (not on the 1.0 tree export) and "Wind Blades ... to not expire". Inflicters checked:
     GrantedEffectStatSets / Mods / PassiveSkills users of every wind_blade stat id, game 27404403, 16 Dec; poe2db not yet
     checked (UNVERIFIED second source). (MECHR8) The CONSUMERS are read: a side Rending Dash (375% at gem level 20; the

@@ -1570,3 +1570,25 @@ def test_rending_dash_consumes_the_boss_blood_loss_as_life_loss():
     assert mechr1.dash_blood_loss("Sword Slash", dash, 0.0, 2000.0, 0.0)[0] == 0.0
     assert mechr1.dash_blood_loss("Blood Hunt", dash, 1000.0, 0.0, 0.0)[0] == 0.0
     assert mechr1.dash_blood_loss("Sword Slash", [], 1000.0, 0.0, 0.0) == (0.0, [])
+
+
+def test_slicing_winds_buff_adds_wind_blades_on_sword_attacks(monkeypatch):
+    """(MECHR8) Slicing Winds' buff: 1 Wind Blade a Sword Attack hit while up (gem-10's uptime, build.slicing_winds_up)."""
+    from types import SimpleNamespace
+    from builder import rules10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    row = {"TotalDPS": 4000.0, "AverageHit": 1000.0, "CritChance": 0.0, "PhysicalHitAverage": 1000.0,
+           "PhysicalCritAverage": 2000.0}
+    # the buff alone, up half the fight: 0.5 blades a hit on average
+    mods, notes = mechr1.wind_blade_model("Sword Slash", True, 0.5, [], row, slicing_up=0.5)
+    assert mods[0]["value"] == pytest.approx(100 * mechr1.wind_blade_dps(4.0, 0.5, 1000) / 4000, abs=1e-3)
+    assert "Slicing Winds' buff up 50%" in notes[0]["basis"] and "Wind Blades support" not in notes[0]["basis"]
+    mods, notes = mechr1.wind_blade_model("Sword Slash", True, 1.5, [], row, slicing_up=0.5)
+    assert "the Wind Blades support, Slicing Winds' buff up 50%" in notes[0]["basis"]
+    mods, notes = mechr1.wind_blade_model("Sword Slash", True, 1, [], row)
+    assert "Slicing Winds' buff not up" in notes[0]["basis"]
+    sword = SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(type="One Hand Sword")})
+    axe = SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(type="One Hand Axe")})
+    attack = Skill("Sword Slash", 1, attack=True)
+    assert mechr1.is_sword_attack(sword, attack) and not mechr1.is_sword_attack(axe, attack)
+    assert not mechr1.is_sword_attack(sword, Skill("Spark", 1)) and not mechr1.is_sword_attack(SimpleNamespace(), attack)

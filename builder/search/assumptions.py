@@ -9473,10 +9473,15 @@ class Assumptions:
             mr1w_k = next((number((r.get("supportStats") or {}).get(mechr1.WIND_BLADE_STAT)) for r in build.call(
                 "activeSkills", supportStats=[mechr1.WIND_BLADE_STAT])["skills"] if r.get("name") == main.name
                 and r.get("group") == main.group and not r.get("disabled")), 0.0)
+            # (MECHR8) Slicing Winds' buff: its Sword Attacks apply 1 Wind Blade while it is up (gem-10's
+            # r10_gemr1.slicing_winds publishes the uptime as build.slicing_winds_up; 0 until it does)
+            mr1w_sw = min(1.0, max(0.0, number(getattr(build, "slicing_winds_up", 0.0)))) if mechr1.is_sword_attack(
+                build, main) else 0.0
+            mr1w_k += mr1w_sw * mechr1.SLICING_WINDS_BLADES
             if mr1w_k > 0:
                 mr1w_mods, mr1w_notes = mechr1.wind_blade_model(
                     main.name, True, mr1w_k, line_texts, build.call("stats", fields=mechr1.WIND_BLADE_FIELDS),
-                    self.wind_blade_consumers(main))  # (MECHR8: Rending Dash / Siege of Sands / Time set them off)
+                    self.wind_blade_consumers(main), slicing_up=mr1w_sw)  # (MECHR8: consumers, Slicing Winds)
                 stat_mods, stat_notes = stat_mods + mr1w_mods, stat_notes + mr1w_notes
             build.wind_blades_inflicted = sum(  # (MECHR2: "Gain Sand-Ingrained after inflicting a total of N Wind Blades")
                 number(n.get("inflicted")) for n in mr1w_notes) if mr1w_k > 0 else 0.0

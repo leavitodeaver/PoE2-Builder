@@ -386,8 +386,27 @@ def dash_blood_loss(main_name: str, dashes: list[tuple[str, float, dict]], bleed
                  "DPS of Life Loss)")}]
 
 
+# (MECHR8; an UNDERCOUNT: mechr1's own note named it) Slicing Winds' buff: "causing your Sword Attacks to apply Wind
+# Blades" (1.0 act_str.lua SlicingWindsPlayer, Buff set: apply_x_wind_blade_stacks_on_hit 1). Its uptime is gem-10's
+# (r10_gemr1.slicing_winds: the Frenzy Charges it consumes x 6 s each, published as build.slicing_winds_up); here the main
+# skill's blades a hit gain uptime x 1 when the main is a Sword Attack (the time-averaged blades a hit: MEDIUM-LOW, the
+# 10-blade cap is reached a little sooner while up and not at all while down, not split).
+SLICING_WINDS_BLADES = 1.0
+
+
+def is_sword_attack(build, main) -> bool:
+    """(MECHR8) Whether the main skill is an Attack and the main hand (Weapon 1) holds a Sword (its item type).
+    False when unknown."""
+    if main is None or not getattr(main, "attack", False):
+        return False
+    equipped = getattr(build, "equipped", None) or {}
+    item = equipped.get("Weapon 1") if isinstance(equipped, dict) else None
+    return "sword" in str(getattr(item, "type", "") or "").lower()
+
+
 def wind_blade_model(main_name: str | None, attack: bool, support_blades: float, texts: list[str],
-                     row: dict, consumers: list[tuple[str, float, float]] = ()) -> tuple[list[dict], list[dict]]:
+                     row: dict, consumers: list[tuple[str, float, float]] = (),
+                     slicing_up: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(MECHR1) The main skill's Wind Blades as DPS MORE (see above). `support_blades`: the main group's
     apply_x_wind_blade_stacks_on_hit (the Wind Blades support); `row`: PoB stats (WIND_BLADE_FIELDS); `consumers`
     (MECHR8): [(name, uses a second, magnitude %)] of the side Wind Blade consumers (WIND_BLADE_CONSUMERS)."""
@@ -418,7 +437,9 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
         "label": f"{main_name}: Wind Blades on the boss*", "value": f"{dps:,.0f} DPS (x{1 + more / 100:.3f})",
         "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY, "inflicted": rate * k,  # (MECHR2: for Sand-Ingrained)
         "activated": activated,  # (MECHR2: for GEMR3's Dismember II; MECHR8: the consumers' pops in it)
-        "basis": (f"{k:g} Wind Blade(s) a hit (the Wind Blades support" + (f", +{extra:g} on a Unique boss" if extra else "")
+        "basis": (f"{k:g} Wind Blade(s) a hit (" + ("the Wind Blades support" if support_blades > slicing_up else "")
+                  + (f"{', ' if support_blades > slicing_up else ''}Slicing Winds' buff up {slicing_up:.0%}"
+                     if slicing_up > 0 else "") + (f", +{extra:g} on a Unique boss" if extra else "")
                   + f") at {rate:.2f} hits/s, each storing 20% of the {physical:,.0f} Physical hit (after mitigation, "
                   "as Impale): " + ("each hit's blades go off 2 s later" if rate and 1 / rate >= WIND_BLADE_DELAY else
                                     f"10 pile up and go off 2 s after the last, a cycle of "
@@ -431,7 +452,8 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
                      f"the blades wait); a dash at a random moment: {eaten_row:,.0f}" if eaten else "")
                   + (f". {', '.join(idle)} would set them off as though they stored more damage, but it isn't used "
                      "(no cooldown or press rate): 0" if idle else "")
-                  + ". Slicing Winds' buff and Sand Disks not read here"),
+                  + (". Slicing Winds' buff not up (its uptime: gem-10's model)" if slicing_up <= 0 else "")
+                  + ". Sand Disks not read here"),
         "play": f"Keep hitting with {main_name}: its Wind Blades go off between bursts."
                 + (f" Use {' / '.join(n for n, _u, _m in eaten)} while blades wait on the boss (without it: "
                    f"{plain:,.0f} DPS of blades; with it: {dps:,.0f})" if eaten else "")}]
