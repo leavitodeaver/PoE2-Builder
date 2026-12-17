@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import faulthandler
 import random
+import re
 
 import pytest
 
@@ -310,4 +311,9 @@ def test_pob_scores_a_1_0_two_hand_weapons_converted_adds(engine, monkeypatch):
         rare_text("Weapon 1", base, level, [converted], runes=["Ire of Aldur"])]))
     print("PROBE aldur2h", base["name"], pick[0].id, pick[0].lines, converted.lines, plain, with_rune, rewritten)
     assert abs(plain - with_rune) < 1e-6, "PoB ignores the transform line"
-    assert rewritten > 0 and abs(rewritten - plain) > 1e-6, "the rewritten Lightning adds score on their own numbers"
+    # (POE2T31664: the objective is negative here, as the wand probe's; 'Adds 143 to 216 Fire' -> 'Adds 18 to 328
+    # Lightning' scored -85.332 -> -85.358: PoB reads the Lightning line, and its lower average moves the score down)
+    def average(line):
+        return sum(int(x) for x in re.findall(r"\d+", line)) / 2
+    assert abs(rewritten - plain) > 1e-6, "the rewritten Lightning adds score on their own numbers"
+    assert (rewritten > plain) == (average(converted.lines[0]) > average(pick[0].lines[0]))
