@@ -12910,6 +12910,8 @@ class Assumptions:
         for gemr27_sg_note in gemr27_sg_notes:  # (PoB's own Sand Dash entry, as if you used it: out of Full DPS)
             self.cut_entries(gemr27_sg_note.get("entry_cut") or {})
         hit_cut(build, gemr27_sg_mods, main.name if main is not None else None)  # (the use time and the mirages' hits)
+        gemr28_fe_mods, gemr28_fe_notes = r10_gemr1.foul_eye_for(self, main, stats, forbidden)  # (GEMR28: Foul Eye)
+        hand_mods, hand_notes = hand_mods + gemr28_fe_mods, hand_notes + gemr28_fe_notes
         gemr8_ft_mods, gemr8_ft_notes = r10_gemr1.freezing_trap_for(self, main, group, forbidden)  # (R10 GEMR8)
         hand_mods, hand_notes = hand_mods + gemr8_ft_mods, hand_notes + gemr8_ft_notes
         for gemr8_ft_note in gemr8_ft_notes:  # (PoB's flat Ice Fragments entry for this group, where in Full DPS, out)
