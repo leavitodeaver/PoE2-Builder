@@ -5045,10 +5045,17 @@ def spirits_of_solerai_model(entry: float, spirits: float, how: str) -> tuple[di
 
 # (GEMR16, row 3; an OVERCOUNT: PoB's always-up DoT, 537 DPS at level 20) Blood Pool (TriggeredSandDiskBloodGroundPlayer,
 # 1.0 other.lua; poe2db Blood_Pool): "Creates an area of Blood Ground when your Sand Disks expire, matching the size of
-# the Sand Disk"; base_physical_damage_to_deal_per_minute, base_skill_effect_duration 4000. Its one source in the 1.0
-# files: the sword suffix ConquerorsSwordVampiricSandDisks1 ("Trigger Blood Pool when your Sand Disks expire",
+# the Sand Disk"; base_physical_damage_to_deal_per_minute, base_skill_effect_duration 4000. What grants THIS skill in
+# the 1.0 files: the sword suffix ConquerorsSwordVampiricSandDisks1 ("Trigger Blood Pool when your Sand Disks expire",
 # sand_disk_trigger_blood_ground_on_end; checked: every Mods row's Stat1-4 against that Stats row, game 27434897,
-# scratch/gemr16/q_bp2.py; poe2db's page names no source). PoB counts its DoT always up in Full DPS ("Full DoT DPS"):
+# scratch/gemr16/q_bp2.py; poe2db's page names no source; RESEARCH120 B10 item 1). (GEMR19, RESEARCH120 B10) Blood GROUND
+# has other makers, each its own skill with its own DoT, not this skill's trigger: Blade Plunge used from Blood Stance
+# (BladePlungePlayer's "Blood Ground" set, "creates Blood Pools ... around the Buried Blades": PoB calculates it as a
+# Blade Plunge set; mech-r1's stance-variant work, mechr1.py "Not read: Blade Plunge's Blood Ground"), Vaal Standard's
+# Blood Fields (CulturalBannerVaalBloodPoolPlayer: preview/knight.py's model), Blood Nova's Blood Ground (Sevira's
+# Devotion: not read) and monster-made ground (B10 items 2-5). So this skill's rate stays the Sand Disk expiries; where
+# a build holds two makers, whether their grounds' DoTs stack on the boss is UNVERIFIED (each is counted by its own
+# model: an upper side, said in the note). PoB counts its DoT always up in Full DPS ("Full DoT DPS"):
 # POE2T31308, Sword Slash + Blood Pool in Full DPS 232.27 -> 769.17 in our score too (x3.3), with no Sand Disk made.
 # Now: Blood Ground up min(1, expiry events a second x its duration) (grounds overlap, not stack: one DoT, MEDIUM),
 # the boss taken inside it (LOW: where a disk ends isn't modelled); expiries are the build's Sand Disks
@@ -5075,7 +5082,10 @@ def blood_pool_model(dot: float, seconds: float, events: float, events_how: str,
                   f"(overlapping grounds one DoT), at {dot:,.1f} a second; the boss taken inside it (LOW). "
                   + (f"PoB counts {counted:,.1f} always up, so {have - counted:+,.1f} is added. " if counted > 0 else "")
                   + "Sand Disk makers not read yet (Sword Slash / Perforate from Sand Stance, Gladiator's Prowess, "
-                  "the Glory disk) would add to it (an UNDERCOUNT where the build has them)"),
+                  "the Glory disk) would add to it (an UNDERCOUNT where the build has them). Other Blood Ground "
+                  "(Blade Plunge from Blood Stance, Vaal Standard's Blood Fields, Blood Nova) is its own skill's, "
+                  "counted by its own model; whether two makers' grounds stack on the boss is UNVERIFIED (RESEARCH120 "
+                  "B10)"),
         "play": ("Make Sand Disks near the boss: each one that expires leaves Blood Ground for 4 s. Without Sand Disks: "
                  f"0; as built: {have:,.1f} DPS")}]
 
