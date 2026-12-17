@@ -239,7 +239,10 @@ RADIUS_TRIES = 2.0  # (LOW) the lone emotion keeps the chosen mods about half th
 # Small Passives (ModParser's handler and CalcSetup 397: node.type "Normal", not isAttribute, not ascendancy), as the game's
 # definition reads (RESEARCH101 R101-28, HIGH: "Small Passive Skills" exclude "Passive Skills where you can select an
 # Attribute"); TREE1's first measure ("grant nothing") counted attribute nodes too: an over-stated loss, now fixed. Only
-# when PoB scores the reduction line as nothing, so a PoB that reads it isn't counted twice
+# when PoB scores the reduction line as nothing, so a PoB that reads it isn't counted twice.
+# (MECHR20) The bridge now reads the line itself (its parse + node wrappers, at the sum of the node's effect lines), on
+# the natural "Grand" prefix JewelRadiusLargeSize as well, which this penalty never reached: small_passive_penalty sees
+# PoB move and returns 0 (kept for a PoB without the bridge's reading)
 SMALL_IN_RADIUS_REDUCED = 25
 MELANCHOLY_10_LINES = ("Upgrades Radius to Large", f"{SMALL_IN_RADIUS_REDUCED}% reduced Effect of Small Passive Skills in Radius")
 SMALL_MIRROR_LINE = f"{SMALL_IN_RADIUS_REDUCED}% increased Effect of Small Passive Skills in Radius"

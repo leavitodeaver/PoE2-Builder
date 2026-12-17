@@ -463,6 +463,35 @@ do
 	end
 end
 
+-- (MECHR20; the half-parse sweep's downside rows, scratch/mechr19/halfparse_triage.tsv, an OVERCOUNT) 1.0's radius-jewel
+-- prefix JewelRadiusLargeSize ("Grand": "Upgrades Radius to Large" + "25% reduced Effect of Small Passive Skills in
+-- Radius", weight 1 on every Time-Lost jewel, and the outcome of Ancient Potent Liquid Melancholy, LiquidEmotions.lua).
+-- PoB's pattern (ModParser 7154) reads only "increased": the reduced line half-parsed and was dropped, so the natural
+-- prefix's larger radius counted with no cost, and an imported jewel's too. Read as ModParser's own handler with the
+-- value negated (JewelSmallPassiveSkillEffect on non-attribute Small Passives); smallPassiveEffectNet (below) makes
+-- CalcSetup apply a negative or summed value. The only 1.0 holder (checked: every Data/*.lua of game-27434897 for
+-- "reduced Effect of Small Passive Skills"; poe2db not consulted: UNVERIFIED there).
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local n = line:lower():match("^(%d+)%% reduced effect of small passive skills in radius$")
+			if n then
+				local value = -tonumber(n)
+				return { modLib.createMod("JewelFunc", "LIST", { type = "Other", func = function(node, out, data)
+					if node and node.type == "Normal" and not node.isAttribute then
+						out:NewMod("JewelSmallPassiveSkillEffect", "INC", value, data.modSource,
+							{ type = "GlobalEffect", effectType = "Global", unscalable = true })
+						out[#out].parsedLine = n .. "% reduced Effect"
+					end
+				end }) }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
 -- Zerphi's Infamy (POBA2B, POBA1 ranks 533-534). The game (26650308 GrantedEffectStatSets SupportZerphisLegacyPlayer:
 -- constants support_zerphis_legacy_area_of_effect_+% 50 and support_zerphis_legacy_damage_+%_final 50, no other stat;
 -- gem_stat_descriptions "Supported Skills have {0}% increased Area of Effect" and "Supported Skills deal {0}% more
@@ -8634,9 +8663,48 @@ local function installRadiusTransforms()
 		return
 	end
 	local original = calcs.buildModListForNode
-	wrappedNodeModList = function(env, node, ...)
-		local modList = original(env, node, ...)
+	-- (MECHR20) CalcSetup 368-378 / 397 keep only the LAST JewelSmallPassiveSkillEffect on a node and scale only when
+	-- Hulking Form's inc + that value is above 0: written for "increased" lines only. With a negative one present (the
+	-- 1.0 "N% reduced Effect of Small Passive Skills in Radius", parsed above) the node is rebuilt at the SUM of every
+	-- applicable value (the game adds increases and reductions): above 0 through PoB's own scaling, at or below 0 from
+	-- the unscaled list. Nodes without a negative value: PoB's result untouched.
+	local function smallPassiveEffectNet(env, node, modList, reuse, inc, ...)
+		if node.type ~= "Normal" or node.isAttribute or node.ascendancyName then
+			return modList
+		end
+		local last, sum, negative = 0, 0, false
+		for _, mod in ipairs(modList) do
+			if mod.name == "JewelSmallPassiveSkillEffect" then
+				local applies, conditioned = true, false
+				for _, tag in ipairs(mod) do
+					if tag.type == "Condition" and tag.var and tag.var:match("^WeaponSet") then
+						conditioned = true
+						applies = tonumber(tag.var:match("(%d)")) == env.weaponSet
+					end
+				end
+				if applies or not conditioned then
+					last = mod.value
+					sum = sum + mod.value
+					negative = negative or mod.value < 0
+				end
+			end
+		end
+		if not negative then
+			return modList
+		end
+		local net = (inc or 0) + sum
+		if net > 0 then
+			return original(env, node, reuse, net - last, ...)
+		end
+		local unscaled = original(env, node, reuse, -last, ...)
+		local scaled = new("ModList")
+		scaled:ScaleAddList(unscaled, math.max(0, 1 + net / 100))
+		return scaled
+	end
+	wrappedNodeModList = function(env, node, reuse, inc, ...)
+		local modList = original(env, node, reuse, inc, ...)
 		if modList then
+			modList = smallPassiveEffectNet(env, node, modList, reuse, inc, ...)
 			applyRadiusTransforms(env, node, modList)
 			-- (LOWLIFE1, 1.0.0 line 761: "The Beidat's Gaze, Beidat's Hand, and Beidat's Will Ascendancy Passive Skills
 			-- each now reserve 33% of Maximum Life (previously 25%)") PoB's 0.5 tree reads 25 (ExtraLifeReserved,
