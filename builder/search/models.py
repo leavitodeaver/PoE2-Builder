@@ -42131,6 +42131,27 @@ def corpse_flow(consumers: list[tuple[str, float, float]], supply: float, add_ra
             "assumed": (max(number(assumed[0]), 0.0), assumed[1]), "assumed_skills": frozenset(assumed_skills)}
 
 
+def corpse_ticks(flow: dict | None) -> tuple[float, str]:
+    """(MECHR13; MECHR12's named UNDERCOUNT) (corpses a second the build's periodic ticks consume, how): Briskwrap's
+    (MEDIUM) + the other "Every N seconds, Consume a Corpse" ticks (the Devouring Diadem, Crypt Keeper: LOW, CORPSE_FLOW's
+    note; off with POE2_CORPSE_TICKS_ASSUMED=0), for the readers that count the corpse SKILLS' consumes themselves
+    (recovery's "when you consume a corpse" lines, the "Consumed a corpse Recently" box). Kelari's passive consume is
+    not here: those readers count it as a corpse skill already."""
+    if not flow:
+        return 0.0, ""
+    tick, tick_how = flow.get("tick") or (0.0, "")
+    other, other_how = flow.get("assumed") or (0.0, "")
+    other = number(other) if CORPSE_TICKS_ASSUMED else 0.0
+    total = number(tick) + other
+    if total <= 0:
+        return 0.0, ""
+    return total, ("; ".join(p for p in (f"Briskwrap's tick {number(tick):.3f}/s ({tick_how})" if number(tick) > 0
+                                         else "",
+                                         f"the other corpse ticks {other:.3f}/s ({other_how}; ASSUMED, LOW: RESEARCH120 "
+                                         f"B31 leans they are your 'Consume a Corpse', MEDIUM-LOW)" if other > 0 else "")
+                             if p))
+
+
 def corpse_consume_events(flow: dict | None, skill: str | None = None) -> tuple[float, str]:
     """(corpses a second consumed, how): by `skill` alone (its own consume gain), else by the whole build (a "when you
     Consume a Corpse" line: every corpse skill + Briskwrap's tick). No flow: not read yet, 0."""

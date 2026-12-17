@@ -15284,10 +15284,13 @@ def corpse_recent_events(lines: list[str], stats: dict):
         return None
     rate = number((stats.get("_corpses_consumed") or (0.0, ""))[0])
     demand = number(stats.get("_corpse_demand"))
+    ticks = number((stats.get("_corpse_ticks") or (0.0, ""))[0])  # (MECHR13: the periodic ticks, on the adds' corpses)
+    tick_events = [fight_ramp.Events(ticks, True)] if ticks > 0 else []
     if rate <= 0 or demand <= 0:
-        return None
+        return (tick_events, [], "the periodic corpse ticks on the adds' corpses (from the fight's start)") if (
+            tick_events) else None
     chance, own = min(1.0, rate / demand), min(max(number(stats.get("_corpse_own_share")), 0.0), 1.0)
-    boss = [fight_ramp.Events(demand, True, chance=chance * (1 - own))] if own < 1 else []
+    boss = ([fight_ramp.Events(demand, True, chance=chance * (1 - own))] if own < 1 else []) + tick_events
     mine = [fight_ramp.Events(demand, True, chance=chance * own)] if own > 0 else []
     return boss, mine, (f"{own:.0%} of the corpses the build's own (Sacrifice: consumed during the arrival gap too), "
                         f"{1 - own:.0%} the boss's adds' (from the fight's start)")
@@ -15384,6 +15387,19 @@ def _corpse_consumed_recently(lines: list[str], stats: dict) -> tuple[object, st
     if "_corpses_consumed" not in stats:
         return 0.0, ""
     rate, how = stats["_corpses_consumed"]
+    # (MECHR13; MECHR12's named UNDERCOUNT) the periodic ticks (Briskwrap's; the Diadem's / Crypt Keeper's, ASSUMED LOW),
+    # evenly spaced, on the corpses the skills leave: models.corpse_ticks
+    ticks, ticks_how = stats.get("_corpse_ticks") or (0.0, "")
+    ticks = number(ticks)
+    if ticks > 0:
+        demand = number(stats.get("_corpse_demand"))
+        skills = ([fight_ramp.Events(demand, True, chance=min(1.0, number(rate) / demand))]
+                  if demand > 0 and number(rate) > 0 else
+                  [fight_ramp.Events(number(rate), False)] if number(rate) > 0 else [])
+        up = fight_ramp.window_share(skills + [fight_ramp.Events(ticks, True)], RECENTLY)
+        without = fight_ramp.window_share(skills, RECENTLY) if skills else 0.0
+        return _box(up, f"a corpse consumed in the past {RECENTLY:g} s {up:.0%} of the fight: {how}; + {ticks_how} "
+                        f"(without the ticks {without:.0%}). Without a corpse source: 0")
     if rate <= 0:
         return 0.0, f"no corpse consumed against the boss: {how}. Without a corpse source: 0"
     # (RAMP1, A45-32) the corpse skills' uses are the build's own presses / casts (evenly spaced), each finding a corpse
@@ -18638,6 +18654,8 @@ class Conditions:
             stats["_corpses_consumed"] = getattr(self.build, "corpses_consumed", None) or (0.0, "not read yet")
             stats["_corpse_demand"] = getattr(self.build, "corpse_demand", 0.0)  # (RAMP1: the corpse skills' uses/s)
             stats["_corpse_own_share"] = getattr(self.build, "corpse_own_share", 0.0)  # (RAMP5: Sacrifice's share)
+            if models.CORPSE_FLOW:  # (MECHR13: models.corpse_ticks' note, the ticks the skills' count leaves out)
+                stats["_corpse_ticks"] = models.corpse_ticks(getattr(self.build, "corpse_flow", None))
         if getattr(self.build, "commiserate_cut", None):  # (MECH98: Commiserate's removal, models.commiserate_model)
             stats["_commiserate_cut"] = self.build.commiserate_cut
         if any(MINION_DIES.search(t) for t in texts):  # (MECHC7: "when a Minion Dies" lines, from the build's own sources)

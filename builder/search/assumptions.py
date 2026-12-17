@@ -10532,7 +10532,8 @@ class Assumptions:
         # "when you Consume a Corpse" / Profane Ritual / Devour gains
         build.corpse_flow = (self.corpse_flow(found, main, stats, texts, corpse_users)
                              if models.CORPSE_FLOW and (any(s.corpses for s in found)
-                                                        or any(models.CONSUME_CORPSE_EVENT.search(t) for t in texts))
+                                                        or any(models.CONSUME_CORPSE_EVENT.search(t)
+                                                               or models.CONSUMED_CORPSE.search(t) for t in texts))
                              else None)
         heart_texts = [e["text"] for e in source_lines]
         heart_def = (build.call("stats", fields=["Armour", "PhysicalDamageReductionMax"])
@@ -20084,9 +20085,14 @@ class Assumptions:
                 sacrifice = (f"; Sacrifice {models.sacrifice_rate(stats):.3f} corpses/s"
                              + (f" ({value[1]})" if isinstance(value, (tuple, list)) and len(value) > 1 else ""))
             supply = models.corpse_supply(set(present), stats)
-            out["corpses"] = (min(uses, supply), (f"corpse skills {'; '.join(parts) or 'none'}, one corpse a use, at "
-                                                  f"most the corpses there are: {models.add_corpses_note(stats)}"
-                                                  + sacrifice))
+            # (MECHR13; MECHR12's named UNDERCOUNT) + the periodic ticks on the corpses the skills leave (a round behind:
+            # build.corpse_flow, models.corpse_ticks), at most the supply
+            ticks, ticks_how = models.corpse_ticks(getattr(build, "corpse_flow", None)) if models.CORPSE_FLOW else (0, "")
+            took = min(uses, supply)
+            ticks = min(max(number(ticks), 0.0), max(supply - took, 0.0))
+            out["corpses"] = (took + ticks, (f"corpse skills {'; '.join(parts) or 'none'}, one corpse a use, at "
+                                             f"most the corpses there are: {models.add_corpses_note(stats)}"
+                                             + sacrifice + (f"; + {ticks_how}" if ticks > 0 else "")))
             every = max((float(m.group(1)) for t in lowered for m in recovery.DIADEM.finditer(t)), default=0.0)
             build.diadem_race = (every, uses) if every > 0 else None  # (MECHC54: models.DIADEM_RACE_STAT's note)
             if every > 0:  # (MECHC53: recovery.DIADEM's note; MECHC54: R48-3's race when the skills use every corpse)
