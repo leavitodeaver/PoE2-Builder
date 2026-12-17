@@ -2880,7 +2880,8 @@ def minion_lives(build: Build, found: list[models.Skill], rows: dict | None = No
     `rows`: Assumptions.minion_rows' cached rows (MECHB68), read instead of a new useRates. (MECHB94) Keyed (skill,
     socket group) for each copy: models.copy_get reads it."""
     if not any(models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found) and not any(
-            s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found) and not granted_pact(build):
+            s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found) and not granted_pact(build) and not any(
+            s.name in models.PACTS for s in found):  # (GEMR24 A67-416: a Dark / Abyssal Pact gem, r10_gemr1.pact_for)
         # (MECHB41: Eternal March's revives read the Life too; MECHB68: Explosive Demise's 8% of the detonated
         # minion's Life; MECHB82: a granted Dark / Abyssal Pact's casts, models.pact_press_model / pact_model: before,
         # with a Pact alone the minions' Life was never read, so the Pact was never pressed, an UNDERCOUNT)
@@ -12888,7 +12889,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr20_cr_mods, hand_notes + gemr20_cr_notes
         gemr21_ct_mods, gemr21_ct_notes = r10_gemr1.calculated_traps_for(self, main, group, stats, forbidden)  # (GEMR21)
         hand_mods, hand_notes = hand_mods + gemr21_ct_mods, hand_notes + gemr21_ct_notes
-        gemr22_pact_mods, gemr22_pact_notes = r10_gemr1.pact_for(self, main, group, stats, forbidden)  # (GEMR22)
+        gemr22_pact_mods, gemr22_pact_notes = r10_gemr1.pact_for(self, main, group, stats, forbidden, found=found,
+                                                                       rows=rows)  # (GEMR22; GEMR24 A67-416: supply)
         hand_mods, hand_notes = hand_mods + gemr22_pact_mods, hand_notes + gemr22_pact_notes
         gemr21_na_mods, gemr21_na_notes = r10_gemr1.swift_affliction_magnitude_for(self, main, forbidden)  # (GEMR21)
         hand_mods, hand_notes = hand_mods + gemr21_na_mods, hand_notes + gemr21_na_notes

@@ -3181,8 +3181,77 @@ def pact_added(minion_lives: list[float], own_life: float, pct: float, self_more
     return 0.0, 0.0, "none"
 
 
-def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): Dark Pact / Abyssal Pact as the main skill: the sacrificed Life as added base damage (above)."""
+# (GEMR24; AUDIT104 A67-416, an OVERCOUNT on GEMR22's pact_for) The minion branch is bounded by the minions' supply, as
+# models.pact_press_model / pact_casts_per_kill bound a granted Pact's presses (MECHB70 / MECHB82): a sacrificed minion
+# dies every k = pact_casts_per_kill(share, its Life, its regeneration, the cast rate) casts and is gone for its revive
+# (models.revive_seconds), so the build's Reviving minions give at most count x k / revive minion casts a second. The
+# main's casts (PoB's Speed at the main's share) take a minion while the supply lasts (the player aims at the minion
+# giving the biggest mean hit; CLAUDE.md, a source picked on purpose); the rest use
+# your own Life at Dark Pact's 100% more (skeletal_chains_no_minions_targets_self: "Uses your life if no Minion in range")
+# or, for Abyssal Pact (no self branch), the base damage alone. The minions' own damage lost while dead (their share of
+# PoB's Full DPS entry x their dead time) comes off as a negative added source. Only Reviving minions are counted as the
+# supply: a Temporary minion's summons as a supply aren't read (an UNDERCOUNT, labelled; no source = 0). The mix of the
+# two branches is put on the skill as one added base and one Hit MORE whose product is the expected hit: with B the
+# level's mean base (models.PACT_DAMAGE), f the minion share, Am / As the minion / own Life parts and m the self more:
+# E = f (B + Am) + (1 - f) (1 + m) (B + As); added A = f Am + (1 - f) As; MORE = E / (B + A) - 1. The build's flat added
+# damage to spells shifts B (not read: the mix's MORE is a little off, labelled).
+PACT_SUPPLY_ENTRY = "model-gemr24-pact-supply"
+
+
+def pact_supply(rate: float, share: float, life: float, regen: float, count: float, revive: float
+                ) -> tuple[float, float, float]:
+    """(the share of `rate` casts a second that can sacrifice this minion, casts a Kill, supply casts a second)."""
+    from builder.search import models
+    if rate <= 0 or life <= 0 or count <= 0 or share <= 0:
+        return 0.0, 0.0, 0.0
+    k = models.pact_casts_per_kill(share, life, regen, rate)
+    if k == math.inf or revive <= 0:
+        return 1.0, k, math.inf
+    supply = count * k / revive
+    return min(1.0, supply / rate), k, supply
+
+
+def pact_mix(base: float, minion_part: float, own_part: float, self_more: float, f: float) -> tuple[float, float, float]:
+    """(added base a hit, Hit MORE %, expected hit) for f of the casts on a minion and the rest on your own Life (see above;
+    self_more 0: the rest add nothing)."""
+    own = own_part if self_more > 0 else 0.0
+    more = self_more if self_more > 0 else 0.0
+    expected = f * (base + minion_part) + (1 - f) * (1 + more / 100) * (base + own)
+    added = f * minion_part + (1 - f) * own
+    denom = base + added
+    return added, (100 * (expected / denom - 1) if denom > 0 else 0.0), expected
+
+
+def pact_minions(assumptions, found, rows) -> list[tuple]:
+    """The build's Reviving minions as models.pact_press_model takes them: (skill, maximum Life, count, revive s, that
+    copy's Full DPS, Life regenerated a second), the same reading as the granted Pact's block (Assumptions.unbuilt_grants)."""
+    from builder.search import models
+    from builder.search.assumptions import copy_full_dps
+    build = assumptions.build
+    reviving = [r for r in found or [] if (r.summon or {}).get("persistent") and not number((r.summon or {}).get("duration"))
+                and not getattr(r, "disabled", False)]
+    if not reviving:
+        return []
+    lives = getattr(build, "minion_lives", None) or {}
+    regens = getattr(build, "minion_regens", None) or {}
+    try:
+        entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        full = {g["index"] for g in build.groups() if g.get("enabled") and g.get("fullDPS")}
+    except Exception:  # (a stand-in build without the read)
+        entries, full = [], None
+    copy_dps = copy_full_dps(entries, reviving, rows if rows is not None else
+                             (getattr(assumptions, "minion_cache", None) or (None, {}))[1], full)
+    return [(r.name, number(models.copy_get(lives, r.name, r.group)), number(r.summon.get("limit")),
+             models.revive_seconds([r])[0], copy_dps.get((r.name, r.group), 0.0),
+             number(models.copy_get(regens, r.name, r.group)))
+            for r in reviving if number(models.copy_get(lives, r.name, r.group)) > 0]
+
+
+def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found=None, rows=None,
+             minions: list[tuple] | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Dark Pact / Abyssal Pact as the main skill: the sacrificed Life as added base damage (above), the
+    minion casts bounded by the Reviving minions' supply (GEMR24, A67-416). `minions` (pact_press_model's tuples) or
+    `found` (the build's Skills) + `rows` (the minion rows) give the supply."""
     from builder.search import models
     if main is None or not rules10.on() or main.name not in PACTS or PACT_ENTRY in forbidden or not group:
         return [], []
@@ -3193,39 +3262,117 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset()) -> tu
                       if r.get("name") == main.name and r.get("levelStats")), {})
     except Exception:  # (a stand-in build without the read)
         level = {}
+    gem = next((g for g in group.get("gems") or [] if g.get("name") == main.name), {})
     pct = number(level.get(stat))
     if pct <= 0:
-        gem = next((g for g in group.get("gems") or [] if g.get("name") == main.name), {})
         pct = base_pct + per_quality * number(gem.get("quality"))
     if pct <= 0:
         return [], []
-    indices = [g["index"] for g in build.groups() if g.get("enabled") is not False and g["index"] != group.get("index")]
-    rows = build.call("useRates", indices=indices)["rates"] if indices else []
-    lives = [number(r.get("minionLife")) for r in rows if number(r.get("minionLife")) > 0]
+    share = pct / 100
+    if minions is None:
+        minions = pact_minions(assumptions, found, rows) if found is not None else []
     own = number(stats.get("Life")) or number(build.call("stats", fields=["Life"]).get("Life"))
-    added, more, whose = pact_added(lives, own, pct, self_more)
+    gem_level = max(1, min(20, int(number(gem.get("level")) or 20)))
+    lo, hi = models.PACT_DAMAGE[main.name][gem_level]
+    base = (lo + hi) / 2
+    speed = number(models.at_main_share(stats).get("Speed"))
+    rate = speed if speed > 0 else 1 / models.PACT_CAST
+    own_part = own * share if self_more > 0 and own > 0 else 0.0
     label = f"{main.name}: the sacrificed Life as {kind} damage*"
-    if added <= 0:
-        return [], [{"label": label, "value": 0, "confidence": "LOW", "entry": PACT_ENTRY,
-                     "basis": f"no minion in the build and {main.name} has no own-Life branch: no Life sacrificed (0)",
-                     "play": f"{main.name} needs a minion near you to sacrifice."}]
+    # the pick: the game takes a minion in range while one is up ("Uses your life if no Minion in range"), so with Reviving
+    # minions the minion branch runs while the supply lasts; the player aims at the minion giving the biggest mean hit.
+    # Standing away from your minions to use your own Life instead is a row, not the headline: its Life cost a cast (13%
+    # of your Life) isn't modelled, so choosing it on the hit alone would lean on an unread cost (an OVERCOUNT risk).
+    # The minions' lost damage is in DPS, the hit in base units (the build's scale a base point isn't read here), so it
+    # comes off afterwards, unweighed in the pick (the note gives the no-sacrifice row)
+    plain_added, plain_more, plain_expected = pact_mix(base, 0.0, own_part, self_more, 0.0)
+    best = None
+    for skill, life, count, revive, dps, *more in minions:
+        regen = number(more[0]) if more else 0.0
+        f, k, supply = pact_supply(rate, share, life, regen, count, revive)
+        if f <= 0:
+            continue
+        added, more_pct, expected = pact_mix(base, share * life, own_part, self_more, f)
+        lost = (dps / count) * revive * (f * rate) / k if k not in (0.0, math.inf) and count > 0 else 0.0
+        net = expected - plain_expected
+        if best is None or expected > best[12]:
+            best = (net, skill, life, count, revive, regen, f, k, supply, added, more_pct, lost, expected)
+    # Temporary minions (1.0's Raise Zombie: a 20 s duration): the game sacrifices one in range before your own Life, but
+    # their summons a second (from corpses ...) aren't read as a supply here. So with no Reviving supply, the headline is
+    # the LOWER mean hit of "every cast on a Temporary minion" and "every cast on your own Life" (the cautious reading,
+    # both rows in the note): an UNDERCOUNT or the truth, never the higher unread branch
+    temporary = sorted({x.name for x in found or [] if (x.summon or {}) and not (
+        (x.summon or {}).get("persistent") and not number((x.summon or {}).get("duration")))})
+    temp_life = 0.0
+    if temporary and best is None:
+        try:
+            temp_rows = build.call("useRates", indices=sorted({x.group for x in found if x.name in temporary
+                                                               and x.group is not None}))["rates"]
+        except Exception:  # (a stand-in build without the read)
+            temp_rows = []
+        temp_life = max([number(r.get("minionLife")) for r in temp_rows if r.get("name") in temporary] or [0.0])
+    temp_text = (f" Temporary minions ({', '.join(temporary)}) aren't read as a supply (their summons a second: an "
+                 "UNDERCOUNT where they feed it)." if temporary else "")
+    if best is None:
+        added, more_pct, expected = plain_added, plain_more, plain_expected
+        temp_expected = base + share * temp_life
+        on_temp = temp_life > 0 and temp_expected < expected
+        if on_temp:
+            added, more_pct, expected = share * temp_life, 0.0, temp_expected
+        if added <= 0 and more_pct <= 0:
+            return [], [{"label": label, "value": 0, "confidence": "LOW", "entry": PACT_ENTRY,
+                         "basis": (f"no Reviving minion to sacrifice and {main.name} has no own-Life branch: no Life "
+                                   "sacrificed (0)." + temp_text),
+                         "play": f"{main.name} needs a minion near you to sacrifice."}]
+        mods = [models.raw_mod(f"{kind}Min", "BASE", added, main.name),
+                models.raw_mod(f"{kind}Max", "BASE", added, main.name)]
+        if more_pct > 0:
+            mods.append(models.raw_mod("Damage", "MORE", more_pct, main.name, mod_flags=["Hit"]))
+        if on_temp:
+            basis = (f"no Reviving minion; your Temporary minions ({', '.join(temporary)}, {temp_life:,.0f} Life) stand "
+                     f"in range, and the game takes one before your Life: {pct:g}% of it = {added:,.0f} added {kind} a "
+                     f"hit, the lower of that ({temp_expected:,.0f} a hit in base units) and your own Life's "
+                     f"{plain_expected:,.0f} (the cautious headline; which the game picks depends on their supply). ")
+            play = (f"{main.name} sacrifices your {', '.join(temporary)} while one is in range; stand away from them to "
+                    "use your own Life" + (f" at {self_more:g}% more Hit damage" if self_more else "") + ".")
+        else:
+            basis = (f"no Reviving minion to sacrifice: {pct:g}% of your {own:,.0f} maximum Life = {added:,.0f} added "
+                     f"{kind} a hit, and {more_pct:g}% more Hit damage (skeletal_chains_no_minions_damage_+%_final). ")
+            play = (f"{main.name} sacrifices {pct:g}% of your own Life each cast with no minion near: keep Life recovery "
+                    "up (not counted here).")
+        return mods, [{"label": label, "value": f"+{added:,.0f}" + (f", x{1 + more_pct / 100:g} Hits" if more_pct else ""),
+                       "confidence": "MEDIUM" if not temporary else "MEDIUM-LOW", "entry": PACT_ENTRY,
+                       "basis": basis + "PoB maps none of the Pact stats; maximum Life taken (MEDIUM)." + temp_text,
+                       "play": play}]
+    net, skill, life, count, revive, regen, f, k, supply, added, more_pct, lost, expected = best
     mods = [models.raw_mod(f"{kind}Min", "BASE", added, main.name), models.raw_mod(f"{kind}Max", "BASE", added, main.name)]
-    if more > 0:
-        mods.append(models.raw_mod("Damage", "MORE", more, main.name, mod_flags=["Hit"]))
-    if whose == "minion":
-        mean = sum(lives) / len(lives)
-        basis = (f"{pct:g}% of the build's toughest minion's {max(lives):,.0f} Life = {added:,.0f} added {kind} a hit "
-                 f"(the mean minion's {mean:,.0f} Life gives {mean * pct / 100:,.0f}: the lower row)")
-        play = (f"Aim {main.name} at your minion with the most Life. Without a minion"
-                + (f" it uses your own Life at {self_more:g}% more Hit damage" if self_more else " it adds nothing") + ".")
-    else:
-        basis = (f"no minion: {pct:g}% of your {own:,.0f} maximum Life = {added:,.0f} added {kind} a hit, and "
-                 f"{more:g}% more Hit damage (skeletal_chains_no_minions_damage_+%_final)")
-        play = (f"{main.name} sacrifices {pct:g}% of your own Life each cast with no minion near: keep Life recovery "
-                f"up (not counted here).")
-    return mods, [{"label": label, "value": f"+{added:,.0f}" + (f", x{1 + more / 100:g} Hits" if more else ""),
-                   "confidence": "MEDIUM", "entry": PACT_ENTRY,
-                   "basis": basis + ". PoB maps none of the Pact stats; maximum Life taken (MEDIUM)", "play": play}]
+    if abs(more_pct) > 1e-9:
+        mods.append(models.raw_mod("Damage", "MORE", more_pct, main.name, mod_flags=["Hit"]))
+    if lost > 0:
+        mods.append(models.added_input("PactLostMinions", -lost))
+    unbounded = base + share * life
+    rest = ("your own Life at " + f"{self_more:g}% more" if self_more > 0 else "the base damage alone (no self branch)")
+    supply_text = "no limit" if supply == math.inf else f"{supply:.2f}"
+    kills = f"dies every {k:g} casts" if k != math.inf else "is never killed (its regeneration pays each cast back)"
+    basis = (f"{pct:g}% of your {skill}'s {life:,.0f} Life = {share * life:,.0f} added {kind} on a minion cast. Supply "
+             f"(A67-416): {count:g} {skill}, each {kills}" + (f" ({regen:,.1f} Life/s regenerated)" if regen > 0 else "")
+             + f", revive {revive:.3g} s (revive_seconds): at most {supply_text} minion casts a second against "
+             f"{main.name}'s {rate:.2f} casts a second, so {f:.0%} of casts sacrifice a minion and the rest use {rest}. "
+             f"Mean hit in base units: {expected:,.0f} (level {gem_level} base {base:g}; every cast on a minion would give "
+             f"{unbounded:,.0f}: the unbounded row; standing away to use only your own Life: {plain_expected:,.0f}, its "
+             "Life cost unmodelled). "
+             + (f"The {skill}s' own damage lost while dead: -{lost:,.1f} DPS (their Full DPS share x dead time; not "
+                f"weighed in the pick: without sacrificing, +{lost:,.1f} DPS of minions and {plain_expected:,.0f} a hit "
+                "instead: an UNDERCOUNT where that pays more). " if lost > 0 else "")
+             + "PoB maps none of the Pact stats; maximum Life taken (MEDIUM); Temporary minions as a supply not read "
+               "(an UNDERCOUNT); flat added damage shifts the base the mix's MORE assumes (MEDIUM-LOW)")
+    play = (f"Aim {main.name} at your {skill} while one is up ({f:.0%} of casts here); "
+            + (f"between, it uses your own Life at {self_more:g}% more Hit damage" if self_more > 0
+               else "between, it deals its base damage only") + ".")
+    return mods, [{"label": label, "value": f"+{added:,.0f}" + (f", x{1 + more_pct / 100:.3f} Hits" if abs(more_pct) > 1e-9
+                                                                 else ""),
+                   "confidence": "MEDIUM-LOW", "entry": PACT_ENTRY, "supply_entry": PACT_SUPPLY_ENTRY,
+                   "basis": basis, "play": play}]
 
 
 def stealth_entries_all(build, stats: dict) -> tuple[float, list[str]]:

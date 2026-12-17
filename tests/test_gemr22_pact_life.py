@@ -44,7 +44,9 @@ class _Build:
 def _run(build, quality=0):
     main = SimpleNamespace(name="Dark Pact", group=1)
     group = {"index": 1, "gems": [{"name": "Dark Pact", "quality": quality}]}
-    return g.pact_for(SimpleNamespace(build=build), main, group, {"Life": build.life})
+    # (GEMR24, A67-416: the minions now come as the Reviving supply; a large count gives every cast a minion)
+    minions = [("Raise Zombie", x, 50.0, 7.5, 0.0, 0.0) for x in build.lives]
+    return g.pact_for(SimpleNamespace(build=build), main, group, {"Life": build.life}, minions=minions)
 
 
 @pytest.mark.skipif(not rules10.on(), reason="1.0 rules off")
