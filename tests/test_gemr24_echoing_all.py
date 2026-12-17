@@ -83,7 +83,8 @@ def test_the_other_press_order_is_a_labelled_row(monkeypatch):
     mods, notes, dps = _echo(monkeypatch, build)
     assert dps == 0.0 and not mods
     basis = notes[0]["basis"]
-    assert "the other press order" in basis and "takes 0.070 of the 0.070 Frenzy Charges a second" in basis
+    assert "the other press order" in basis and "0.070 Frenzy Charges a second, 0.070 uses" in basis
+    assert "pressed AFTER" in basis  # (GEMR25: the order the search kept is said)
     # 0.07 uses a second (one charge needed a use), 1 charge each: 2 afterimages x 1,000 = 140 DPS
     assert "140 DPS" in basis
 

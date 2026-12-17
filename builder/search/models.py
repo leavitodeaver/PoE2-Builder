@@ -36478,6 +36478,12 @@ TIME_LINE = "1% more Attack and Cast Speed"
 # (Search.bypass_round: BYPASS_CUTS, scored for real with the ledger in place). Absent: 0, every extra use as before.
 BYPASS_CUT = "_bypass_cut"
 BYPASS_CUTS = (0.0, 0.25, 0.5, 0.75, 1.0)
+# (GEMR25 row 1; the manager 17 Dec 09:10, the repo's no-flat-rates rule) which Frenzy / Power spender gets a charge
+# first is the player's press order: the 1.0 texts set none (KeywordPopups Charges: "can be consumed to fuel many
+# skills"; its Consume priority rule is for Debuffs on enemies; game 27464856). A press choice the search walks
+# (Search.consume_order_round, both orders scored for real): present (1), the CONSUMES_ALL skills a player presses
+# (conditions.CONSUME_FIRST_SKILLS) spend before the one-a-use consumers; absent, after them (MECHC51's order).
+CONSUME_FIRST = "_consume_first"
 # (TIME2, the manager's ruling 3, 2 Dec) The DEDUCTIONS: a model that adds a source of its own takes the player's time
 # for its presses off its OWN added DPS (the main skill's DPS x the share of the fight the presses take: Eternal Hunt's,
 # Mirror Breaker's and the Sniper's Gas Arrow Commands, the djinn Commands, Inevitable Agony, a pressed Dark / Abyssal

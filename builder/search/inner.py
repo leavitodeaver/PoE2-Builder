@@ -51,7 +51,7 @@ from builder.search import flasks, play_guide
 from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
-from builder.search.models import (BYPASS_CUT, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
+from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, press_action
 from builder.search.objective import (
@@ -2346,9 +2346,11 @@ class Search:
         kept = {name: rate for name, rate in choices.items() if name in present and name in self.press_rows}
         if choices.get(BYPASS_CUT):  # (TIME1 Stage 2: the bypass cut is a choice with no button of its own)
             kept[BYPASS_CUT] = choices[BYPASS_CUT]
+        if choices.get(CONSUME_FIRST):  # (GEMR25: the charge spenders' press order, no button of its own either)
+            kept[CONSUME_FIRST] = choices[CONSUME_FIRST]
         busy = 0.0
         for name, rate in kept.items():
-            if name == BYPASS_CUT:
+            if name in (BYPASS_CUT, CONSUME_FIRST):
                 continue
             row = self.press_rows[name]["row"]
             if objective.full and any(pressed_group(g, self.build.ctx.gems, getattr(self.build.ctx, "all_gems", None))
@@ -2688,7 +2690,7 @@ class Search:
         steps: list[tuple[str, float, float]] = []
         while PRESS_FIT and self.time_over() > 1e-6:
             choices = press_choices(build)
-            names = [n for n, r in choices.items() if n != BYPASS_CUT and number(r) > 0]
+            names = [n for n, r in choices.items() if n not in (BYPASS_CUT, CONSUME_FIRST) and number(r) > 0]
             if not names:
                 break
             over, best = self.time_over(), None
@@ -2751,6 +2753,7 @@ class Search:
         if only is None:
             self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
         self.bypass_round(deadline)  # (TIME1 Stage 2: again, against the rates just chosen)
+        self.consume_order_round(deadline)  # (GEMR25: which charge spender is pressed first, for real)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         if self.press_fit_trim():  # (TIME4: the kept-up casts can push the chosen rates past the fight)
             self.upkeep_round()
@@ -2886,6 +2889,54 @@ class Search:
                                                         "short": short.get(c, {})}
                                                     for c, v in sorted(trials.items())},
                             **({"cut_short": True} if len(trials) < len(BYPASS_CUTS) else {})}
+
+    def consume_order_round(self, deadline: float | None = None) -> None:
+        """(GEMR25 row 1; the manager 17 Dec 09:10, the no-flat-rates rule: the search picks the play) A build with a
+        consume-all spender (conditions.CONSUME_FIRST_SKILLS: Echoing Strikes, Slicing Winds, Charged Staff, ...) beside a
+        one-a-use consumer of the same charge chooses which it presses first (models.CONSUME_FIRST; the 1.0 texts set no
+        order), each order scored for real from the same start (settled to rest, as bypass_round's cuts); ties keep
+        MECHC51's order (the one-a-use consumers first). Rows: self.consume_order_rows. `deadline` as bypass_round's."""
+        from builder.search import conditions
+
+        build = self.build
+        start = bool(number(press_choices(build).get(CONSUME_FIRST)))
+        wanted = getattr(build, "charge_wanted", None) or {}
+        live = [kind for kind, spend in (getattr(build, "consume_all", None) or {}).items()
+                if any(n in conditions.CONSUME_FIRST_SKILLS and number(v[1]) > 0 for n, v in spend.items())
+                and any(number(u) > 0 for n, u in (wanted.get(kind) or {}).items() if n not in spend)]
+        if not live and not start:
+            return
+        if deadline is not None and clock.now() > deadline:
+            return
+
+        def trial(first: bool) -> tuple[float, float]:
+            choices = press_choices(build)
+            if first:
+                choices[CONSUME_FIRST] = 1.0
+            else:
+                choices.pop(CONSUME_FIRST, None)
+            setattr(build.objective, PRESS_CHOICES, choices)
+            return self._rest_rescore(f"consume order {'first' if first else 'after'}", BYPASS_REST_PASSES,
+                                      BYPASS_MIN_PASSES)
+        snap = build.snapshot()
+        trials: dict[bool, tuple[float, float]] = {}
+        last = None
+        for first in (start, not start):
+            if trials and deadline is not None and clock.now() > deadline:
+                break
+            if trials:
+                build.restore(snap)
+            trials[first] = trial(first)
+            last = first
+        top = max(score for score, _ in trials.values())
+        best = False if False in trials and trials[False][0] >= top - EPSILON else max(trials, key=lambda k: trials[k][0])
+        if best != last:
+            build.restore(snap)
+            trial(best)
+        self.consume_order_rows = {"first": best, "kinds": live,
+                                   "trials": {("first" if k else "after"): {"score": round(v[0], 6), "dps": round(v[1], 1)}
+                                              for k, v in trials.items()},
+                                   **({"cut_short": True} if len(trials) < 2 else {})}
 
     def _press_one(self, name: str, row: dict, start: float) -> None:
         """(SEARCH60: press_round's per-skill step, unchanged) one skill's press rate chosen for real from `start`."""

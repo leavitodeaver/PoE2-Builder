@@ -3359,6 +3359,9 @@ CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION),
 # EchoingStrikesPlayer, game 27434897; poe2db Echoing_Strikes): one charge a use gave it 1 + 1 afterimages a use (an
 # UNDERCOUNT; its afterimages are 1 + 1 per charge consumed)
 CONSUMES_ALL["Frenzy"] = (*CONSUMES_ALL["Frenzy"], "Echoing Strikes")
+# (GEMR25) the CONSUMES_ALL skills the player presses, so whose order beside the one-a-use consumers is a play
+# (models.CONSUME_FIRST): all but Vile Communion, whose consumption is its own timed tick, not a press
+CONSUME_FIRST_SKILLS = frozenset(n for names in CONSUMES_ALL.values() for n in names if n != VILE_COMMUNION)
 
 
 def vile_sawtooth(rate: float, most: float, every: float) -> float:
@@ -3373,15 +3376,32 @@ def vile_sawtooth(rate: float, most: float, every: float) -> float:
     return rate * every / 2
 
 
-def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0) -> dict:
+def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0, first: bool = False,
+                      alt: dict | None = None) -> dict:
     """{name: (charges it spends a second, its presses a second, how)} for the CONSUMES_ALL skills of `kind` in
-    `wanted` ({consumer: uses a second}, the others spending first, one charge a use)."""
+    `wanted` ({consumer: uses a second}, the others spending first, one charge a use). (GEMR25) `first`
+    (models.CONSUME_FIRST, the search's press-order choice): the CONSUME_FIRST_SKILLS among them spend before the others
+    (each takes what's made, at most its presses x the maximum), the rest after, as before. `alt`, when given, gets
+    {name: charges a second in the OTHER order} (the play guide's row)."""
     names = [n for n in CONSUMES_ALL.get(kind, ()) if n in wanted]
     if not names:
         return {}
+    if alt is not None and any(n in CONSUME_FIRST_SKILLS for n in names):
+        alt.update({n: c for n, (c, _p, _h) in consume_all_split(wanted, kind, rate, most, kept, not first).items()})
     others = sum(number(u) for n, u in wanted.items() if n not in names)
-    left = max(rate - others * (1 - kept), 0.0)
     out = {}
+    left = rate
+    if first:
+        for name in [n for n in names if n in CONSUME_FIRST_SKILLS]:
+            presses = number(wanted[name])
+            take = min(left, presses * max(most, 1.0))
+            left -= take
+            out[name] = (take, presses, (
+                f"{name} spends all your {kind} Charges a press, pressed BEFORE the other consumers (the search's "
+                f"press order, GEMR25): {take:.2f}/s of the {rate:.2f}/s made"
+                + ("" if presses > 0 else " (no press rate: it spends none)")))
+        names = [n for n in names if n not in out]
+    left = max(left - others * (1 - kept), 0.0)
     for name in names:
         presses = number(wanted[name])
         cap = presses * max(most, 1.0)
@@ -3587,6 +3607,19 @@ def charges_reaching(build, kind: str, name: str) -> tuple[float, str]:
         return 0.0, (f"no {kind} Charge reaches {name} ("
                      + ("not a consumer of them, or its uses not rated" if asks <= 0 else f"no {kind} Charge source")
                      + "): 0")
+    # (GEMR25) the search's press order (models.CONSUME_FIRST): the CONSUMES_ALL skills pressed first take theirs, and
+    # the one-a-use consumers share what's left (pro rata over the whole flow, as before, gave them part of a flow the
+    # first spenders had already taken: an OVERCOUNT of theirs, an UNDERCOUNT of the first spender's)
+    takes = {n: number(v[0]) for n, v in ((getattr(build, "consume_all", None) or {}).get(kind) or {}).items()
+             if n in CONSUME_FIRST_SKILLS}
+    if takes and number(models.press_choices(build).get(models.CONSUME_FIRST)):
+        if name in takes:
+            return takes[name], f"{name}: {takes[name]:.2f}/s, pressed before the other consumers ({flow[1]})"
+        others = sum(number(u) for n, u in wanted.items() if n not in takes)
+        left = max(number(flow[0]) - sum(takes.values()), 0.0)
+        rate = min(asks, left * asks / others) if others > 0 else 0.0
+        return rate, (f"{name}: {rate:.2f} of the {asks:.2f}/s it asks find a {kind} Charge, after "
+                      f"{', '.join(takes)} pressed first took {sum(takes.values()):.2f}/s ({flow[1]})")
     rate = min(asks, number(flow[0]) * asks / total)
     return rate, f"{name}: {rate:.2f} of the {asks:.2f}/s it asks find a {kind} Charge ({flow[1]})"
 
@@ -3930,10 +3963,14 @@ def _charges_held(kind: str):
         # a consumer the count stays the older rate left x duration, at most the maximum: how consumption and the shared
         # refresh interact isn't modelled.)
         wanted = dict((stats.get("_consumers") or {}).get(kind, {}))
-        all_in = consume_all_split(wanted, kind, rate, most, charges_kept_chance(lines))  # (MECHC51: CONSUMES_ALL)
+        alt: dict = {}
+        all_in = consume_all_split(wanted, kind, rate, most, charges_kept_chance(lines),  # (MECHC51: CONSUMES_ALL)
+                                   bool(stats.get("_consume_first")), alt)  # (GEMR25: the search's press order)
         if all_in:
             wanted.update({n: c for n, (c, _p, _h) in all_in.items()})
             stats.setdefault("_consume_all", {})[kind] = all_in
+            if alt:
+                stats.setdefault("_consume_alt", {})[kind] = alt
         spent = sum(number(u) for u in wanted.values())
         if wanted:
             stats.setdefault("_charge_wanted", {})[kind] = {n: number(u) for n, u in wanted.items()}
@@ -18787,7 +18824,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_consume_first": bool(models.number(models.press_choices(self.build).get(models.CONSUME_FIRST))), "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
@@ -19802,6 +19839,8 @@ class Conditions:
         # (MECHC51) {kind: {skill: (charges spent a second, presses a second, how)}} for CONSUMES_ALL's skills
         # (Assumptions.charged_staff reads Charged Staff's)
         self.build.consume_all = dict(stats.get("_consume_all") or {})
+        # (GEMR25) {kind: {skill: charges a second in the other press order}} (models.CONSUME_FIRST), for the play guide
+        self.build.consume_alt = dict(stats.get("_consume_alt") or {})
         # (MECHC51, for MECH-B's Raise Zombie: charges_reaching) {kind: {consumer: charges it asks a second}}
         self.build.charge_wanted = dict(stats.get("_charge_wanted") or {})
         # (MECHC47) the Rage the build really spends a second, for Druidic Prowess (DRUIDIC_PROWESS's note)
