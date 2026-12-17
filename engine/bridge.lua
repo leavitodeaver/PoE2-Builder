@@ -9368,10 +9368,41 @@ end
 
 -- Add a socket group from PoB's skill text format ("Fireball 20/0 1" per line), optionally
 -- making it the main skill and/or counting it toward Full DPS
+-- (FIXUP6, MECHR8's find) PoB's paste parser (SkillsTab:FindSkillGem) calls a name two gems share "Ambiguous" and leaves
+-- the gem without data, so 'Rending Dash 20/0 1' (SkillGemRendingDash and the unique's SkillGemUniqueRendingDash) gave
+-- an EMPTY group. A line naming a shared gem gets PoB's own 'skillId:<id> ' prefix (SkillsTab:PasteSocketGroup reads
+-- it) with the gem setGroup's gemByName picks (the socketable one first). Set once gemByName exists (below)
+local pasteGemByName
+
+local function disambiguatePaste(text)
+	if type(text) ~= "string" or not pasteGemByName or not (build.data and build.data.gems) then
+		return text
+	end
+	local lines = { }
+	for line in (text .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+		local nameSpec = not line:match("^skillId:") and line:match("^([ %a':]+) %d+/%d+")
+		if nameSpec then
+			local shared = 0
+			for _, gemData in pairs(build.data.gems) do
+				if gemData.name == nameSpec then
+					shared = shared + 1
+				end
+			end
+			local picked = shared > 1 and pasteGemByName(nameSpec)
+			if picked and picked.grantedEffectId and data.skills[picked.grantedEffectId]
+					and data.skills[picked.grantedEffectId].baseTypeName == nameSpec then
+				line = "skillId:" .. picked.grantedEffectId .. " " .. line
+			end
+		end
+		lines[#lines + 1] = line
+	end
+	return table.concat(lines, "\n")
+end
+
 function bridge.addSkillGroup(args)
 	local skillsTab = build.skillsTab
 	local before = #skillsTab.socketGroupList
-	skillsTab:PasteSocketGroup(args.text)
+	skillsTab:PasteSocketGroup(disambiguatePaste(args.text))
 	if #skillsTab.socketGroupList == before then
 		error("PoB parsed no gems from: " .. args.text)
 	end
@@ -9686,6 +9717,7 @@ local function gemByName(name)
 	end
 	return gemData
 end
+pasteGemByName = gemByName  -- (FIXUP6: disambiguatePaste, above)
 
 -- (COV30) The gem whose granted effect is `skillId`, in gemsInOrder's order; nil when PoB has none
 local function gemBySkillId(skillId)
