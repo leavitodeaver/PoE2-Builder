@@ -18071,7 +18071,24 @@ DISENGAGE, DISENGAGE_SECOND = "Disengage", "disengage_%_chance_for_additional_sh
 PARRIED_SETS = {
     "Fangs of Frost": ("Stab", "Explosion", True, "model-gem19-fangs-of-frost-parried"),
     "Disengage": ("Initial Strike", "Shockwave", True, "model-gem19-disengage-parried"),
+    # (GEMR16, 1.0: see PARRY_CONSUMERS_10; the set labels of the 1.0 overlay act_str.lua. Bloodied Blade's Explosion
+    # also comes from every use that expends a Frenzy Charge: BLOODIED_BLADE's note in Assumptions.models)
+    "Engage": ("Engage", "Explosion", True, "model-gemr16-engage-parried"),
+    "Bloodied Blade": ("Strikes", "Explosion", True, "model-gemr16-bloodied-blade-parried"),
+    "Gladiator's Prowess": ("Strike", "Explosion", True, "model-gemr16-gladiators-prowess-parried"),
 }
+# (GEMR16) Bloodied Blade: "Hitting a Parried target Consumes the Debuff to cause an explosion of gore that inflicts
+# Bleeding, and expending a Frenzy Charge to use this Skill causes the explosion from every target Hit" (1.0 overlay
+# act_str.lua ChannelledBloodiedBladePlayer; SkillConsumesFrenzyChargesOnUse). A use explodes on the boss when it finds
+# the boss Parried (p, the parry plan) or expends a Frenzy Charge (q, the share of its uses the charge model's Frenzy
+# reaches, conditions.charges_reaching): p + (1 - p) x q (independent: MEDIUM).
+BLOODIED_BLADE = "Bloodied Blade"
+
+
+def parried_or_frenzy(parried: float, frenzy: float) -> float:
+    """The share of Bloodied Blade's uses that make its Explosion on the boss (see BLOODIED_BLADE)."""
+    p, q = (min(1.0, max(0.0, number(x))) for x in (parried, frenzy))
+    return p + (1 - p) * q
 
 
 def parried_payoff(main_name: str | None, sets: list[dict]) -> float:
@@ -32751,7 +32768,16 @@ PARRY_SKILLS = ("Parry", "Refutation")
 # Consume Parried on hit (game files: the stats consume_parried_on_hit (Fangs of Frost) and
 # consume_parry_debuff_on_hit_to_gain_X_frenzy_charges (the Frenzied Riposte support), and Disengage's description, are
 # every stat or ActiveSkills description naming it): a main skill with one gains on one hit per Parried
-PARRY_CONSUMERS = frozenset({"Fangs of Frost", "Disengage", "Frenzied Riposte"})
+# (GEMR16, 1.0) Three more consume it in 1.0 (checked: every skill block of the 1.0 overlay's Data/Skills, game
+# 27434897, with SkillConsumesParried, consume_parried_on_hit, consume_parry_debuff_on_hit_to_gain_X_frenzy_charges or
+# chance_to_not_consume_parried_%: Disengage, Fangs of Frost, Bloodied Blade (ChannelledBloodiedBladePlayer
+# consume_parried_on_hit), Engage (EngagePlayer, the Frenzy one), Gladiator's Prowess (consume_parried_on_hit), the
+# Frenzied Riposte support, and Ancestral Advantage, which only requires the type; their 1.0 descriptions: "Hitting a
+# Parried target / an enemy that has been Parried Consumes the Debuff"). Before, the 1.0 three weren't consumers: the
+# parry plan never fed them (an UNDERCOUNT) and their Parried-only Explosion was scored as if every hit made it (Engage:
+# POE2T31316, PoB kept the Explosion 92.48 over the stab 46.42 with no Parry: an OVERCOUNT x2.0).
+PARRY_CONSUMERS_10 = frozenset({"Engage", "Bloodied Blade", "Gladiator's Prowess"})
+PARRY_CONSUMERS = frozenset({"Fangs of Frost", "Disengage", "Frenzied Riposte"}) | PARRY_CONSUMERS_10
 # The chance a consuming hit leaves Parried on (MECH89; MECH88's Handover step 3, GEM21's routing, an UNDERCOUNT before:
 # one consuming hit a Parried). Game files 26650308: chance_to_not_consume_parried_% is Fangs of Frost's quality stat
 # (GrantedEffectQualityStats, 0.75 a quality point: 15% at 20; PoB act_dex.lua the same, truncated as CalcTools 167);

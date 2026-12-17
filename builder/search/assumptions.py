@@ -13211,8 +13211,15 @@ class Assumptions:
             plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s}, main.attack, True,
                                      parry_stun, refute_stun, models.parried_payoff(main.name, sets),
                                      models.parried_keep(build, main.name))  # (as parry_model's)
-            pa_mods, pa_notes = models.shock_set_model(main, main.stat_set, sets, plan.box,
-                                                       plan.how or "no Parry or Refutation in the build", forbidden,
+            pa_share, pa_how = plan.box, plan.how or "no Parry or Refutation in the build"
+            if main.name == models.BLOODIED_BLADE:  # (GEMR16: or a use that expends a Frenzy Charge)
+                bb_got, bb_how = conditions_mod.charges_reaching(build, "Frenzy", main.name)
+                bb_asks = models.number(((getattr(build, "charge_wanted", None) or {}).get("Frenzy") or {}).get(main.name))
+                bb_q = min(1.0, bb_got / bb_asks) if bb_asks > 0 else 0.0
+                pa_share = models.parried_or_frenzy(plan.box, bb_q)
+                pa_how = (f"Parried {plan.box:.1%} ({pa_how}), or a Frenzy Charge expended on {bb_q:.1%} of its uses "
+                          f"({bb_how}): {plan.box:.1%} + (1 - {plan.box:.1%}) x {bb_q:.1%}")
+            pa_mods, pa_notes = models.shock_set_model(main, main.stat_set, sets, pa_share, pa_how, forbidden,
                                                        previous=self.mods)
             consume_gains.update(conditions_mod.consume_gain(build, main.name, plan.box, "of its hits Consume the Parried Debuff"))
             hand_mods, hand_notes = hand_mods + pa_mods, hand_notes + pa_notes

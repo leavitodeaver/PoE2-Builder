@@ -116,3 +116,31 @@ def test_electrocution_trap_explosions_a_row_not_counted():
     rows = g.electrocution_trap_rows(11.64, 6)
     assert len(rows) == 1 and "not counted" in rows[0]["label"] and "81.5" in rows[0]["basis"]
     assert g.electrocution_trap_rows(0.0, 6) == [] and g.electrocution_trap_rows(11.64, 0) == []
+
+
+# (GEMR16, POE2T31316) the 1.0 Parried consumers
+def test_engage_bloodied_blade_prowess_consume_parried():
+    from builder.search import models
+    assert {"Engage", "Bloodied Blade", "Gladiator's Prowess"} <= models.PARRY_CONSUMERS
+    assert {"Fangs of Frost", "Disengage", "Frenzied Riposte"} <= models.PARRY_CONSUMERS
+    assert models.PARRIED_SETS["Engage"][:2] == ("Engage", "Explosion")
+
+
+def test_engage_explosion_only_on_a_parried_boss():
+    import pytest
+    from builder.search import models
+    from builder.search.models import Skill
+    sets = [{"label": "Engage", "TotalDPS": 46.42}, {"label": "Explosion", "TotalDPS": 92.48}]
+    mods, notes = models.shock_set_model(Skill("Engage", 1), "Explosion", sets, 0.0, "no Parry")
+    value = [m["value"] for m in mods][0]
+    assert 1 + value / 100 == pytest.approx(46.42 / 92.48 * models.FIRESTORM_BOLTS_MARGIN, rel=1e-3)
+    assert "only on a Parried boss" in notes[0]["label"]
+    mods, notes = models.shock_set_model(Skill("Engage", 1), "Engage", sets, 0.25, "plan")
+    assert notes[0]["set_shares"] == {"Engage": 1.0, "Explosion": 0.25}
+
+
+def test_bloodied_blade_explodes_on_parried_or_frenzy():
+    from builder.search import models
+    assert models.parried_or_frenzy(0.0, 0.0) == 0.0
+    assert abs(models.parried_or_frenzy(0.2, 0.5) - 0.6) < 1e-12
+    assert models.parried_or_frenzy(0.0, 1.0) == 1.0 and models.parried_or_frenzy(1.5, -1) == 1.0
