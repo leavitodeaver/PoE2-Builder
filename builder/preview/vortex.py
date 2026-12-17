@@ -48,8 +48,15 @@ them to nothing. Counted (blade_types): the share of the Extracted Impales of ea
 the stat's 50% x that share on the main skill (whose hits here are the blades): Spectral = 1 with the line from any source;
 Electrified = 1 from a global line or both hands, from one weapon hand its hits' share (1 if the other hand holds no
 weapon, else 1/2: dual wielding alternates hands, LOW). An Impale both Spectral and Electrified: counted once, as Spectral
-(whether its blade gains both is UNVERIFIED: the cautious reading). Not counted: Ethereal Knives' Stealth-use Impales (its
-Stealth share not read: an UNDERCOUNT, labelled).
+(whether its blade gains both is UNVERIFIED: the cautious reading).
+GEMR25 (row 3; was an UNDERCOUNT): Ethereal Knives' Stealth uses ("Does not Hit, but Impales targets as though Hitting";
+"Impales inflicted are Spectral", its Stealth set) as a side skill: the build's Stealth entries a second
+(r10_gemr1.stealth_entries_all) each spent on its next use, at most all its uses; the Spectral share = those uses' Impales
+over every Impale a second (knives_stealth_share; MEDIUM-LOW: the entries' use is a play strategy, Stealth broken by a boss
+Hit before the throw isn't read). Blade Vortex is a Channelling skill and can't Ambush (stealth.ambush_model), so the
+entries aren't counted twice through the main skill. A Spectral line from another source already makes every Impale
+Spectral (then this isn't added). (GEMR25 row 1) PoB's Default Attack copy of a pressed skill doesn't add Impales
+(r10_gemr1.unpaid_press_copies).
 """
 
 from __future__ import annotations
@@ -95,14 +102,20 @@ def _level(build: Any) -> float | None:
 
 def impale_inflow(build: Any) -> tuple[float, list[str]]:
     """(Impales a second the build's other enabled groups put on the boss, how)."""
+    rows = impale_inflow_rows(build)
+    return sum(r[2] for r in rows), [f"{name} {impales:.2f}/s" for name, _, impales in rows]
+
+
+def impale_inflow_rows(build: Any) -> list[tuple[str, float, float]]:
+    """(GEMR25) [(skill, uses a second, Impales a second)] for the build's other enabled groups that Impale the boss."""
     from builder.search import conditions, models
 
     main_index = (build.main_group() or {}).get("index") if hasattr(build, "main_group") else None
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and g.get("index") != main_index]
     if not groups:
-        return 0.0, []
+        return []
     choices = models.press_choices(build)
-    total, parts = 0.0, []
+    out: list[tuple[str, float, float]] = []
     from builder.search import r10_gemr1  # (GEMR25: PoB's Default Attack copy of a pressed skill counts once, its note)
     rates = build.call("useRates", indices=[g["index"] for g in groups])["rates"]
     unpaid = r10_gemr1.unpaid_press_copies(rates, choices, groups)
@@ -117,9 +130,8 @@ def impale_inflow(build: Any) -> tuple[float, list[str]]:
         hits = uses * (o["hits"] / speed if speed > 0 and o["hits"] > 0
                        else min(models.number(rate.get("HitChance")) or 100.0, 100.0) / 100)
         if hits * o["inflict"] > 0:
-            total += hits * o["inflict"]
-            parts.append(f"{rate.get('name')} {hits * o['inflict']:.2f}/s")
-    return total, parts
+            out.append((str(rate.get("name") or ""), uses, hits * o["inflict"]))
+    return out
 
 
 ELECTRIFIED_STAT = "blade_vortex_electified_blades_gain_damage_%_as_lightning"
@@ -131,8 +143,37 @@ GLOBAL_SPECTRAL = "impales inflicted are spectral"
 WEAPON_SLOTS = ("Weapon 1", "Weapon 2")
 
 
-def blade_types(build: Any) -> tuple[float, float, str]:
-    """(GEMR24, see the module note) (Electrified share, Spectral share, how) of the Impales the blades Extract."""
+ETHEREAL_KNIVES = "Ethereal Knives"
+
+
+def knives_stealth_share(build: Any, stats: dict) -> tuple[float, str]:
+    """(GEMR25, see the module note) (the Spectral share of the Impales a second, how) from a side Ethereal Knives
+    used from Stealth: each Stealth entry a second (r10_gemr1.stealth_entries_all: Shroud, Duplicity, the Assassin's
+    entries ...) spent on its next use, at most all of its uses; such a use doesn't Hit but Impales as though Hitting,
+    so its Impales a use are its row's. Blade Vortex is a Channelling skill and can't Ambush, so it takes no entry."""
+    from builder.search import r10_gemr1
+
+    try:
+        rows = impale_inflow_rows(build)
+    except Exception:
+        return 0.0, ""
+    total = sum(r[2] for r in rows)
+    knives = [r for r in rows if r[0] == ETHEREAL_KNIVES or r[0].startswith(f"{ETHEREAL_KNIVES}:")]
+    uses = sum(r[1] for r in knives)
+    if total <= 0 or uses <= 0:
+        return 0.0, ""
+    entries, how = r10_gemr1.stealth_entries_all(build, stats or {})
+    if entries <= 0:
+        return 0.0, ""
+    stealthy = min(entries, uses)
+    share = stealthy / uses * sum(r[2] for r in knives) / total
+    return share, (f"{ETHEREAL_KNIVES} from Stealth {stealthy:.3f} of its {uses:.3f} uses/s ({'; '.join(how)}: each Stealth "
+                   f"entry spent on its next use, a play strategy, MEDIUM-LOW), {share:.0%} of the Impales")
+
+
+def blade_types(build: Any, stats: dict | None = None) -> tuple[float, float, str]:
+    """(GEMR24, see the module note) (Electrified share, Spectral share, how) of the Impales the blades Extract.
+    (GEMR25) With `stats`, a side Ethereal Knives used from Stealth adds its Spectral share (knives_stealth_share)."""
     try:
         lines = build.call("sourceLines")["lines"]
     except Exception:
@@ -142,6 +183,9 @@ def blade_types(build: Any) -> tuple[float, float, str]:
     electric_all = [src for src, t in texts if GLOBAL_ELECTRIFIED in t]
     hands = {slot for slot in WEAPON_SLOTS for src, t in texts if src == f"item:{slot}" and WEAPON_ELECTRIFIED in t}
     s_share = 1.0 if spectral else 0.0
+    knives_how = ""
+    if not spectral and stats is not None:
+        s_share, knives_how = knives_stealth_share(build, stats)
     if electric_all or hands == set(WEAPON_SLOTS):
         e_share, e_how = 1.0, ("every Impale (" + ", ".join(electric_all or sorted(hands)) + ")")
     elif hands:
@@ -153,7 +197,8 @@ def blade_types(build: Any) -> tuple[float, float, str]:
                  + ("dual wielding alternates hands, LOW" if e_share < 1 else "its other hand holds no weapon") + ")")
     else:
         e_share, e_how = 0.0, ""
-    how = "; ".join(x for x in (f"Spectral: every Impale ({', '.join(spectral)})" if spectral else "",
+    how = "; ".join(x for x in (f"Spectral: every Impale ({', '.join(spectral)})" if spectral else
+                                (f"Spectral: {knives_how}" if knives_how else ""),
                                 f"Electrified: {e_how}" if e_share else "") if x)
     if s_share and e_share:  # (an Impale both types: counted once, as Spectral; UNVERIFIED)
         e_share = max(0.0, e_share - s_share)
@@ -161,11 +206,11 @@ def blade_types(build: Any) -> tuple[float, float, str]:
     return e_share, s_share, how
 
 
-def blade_type_mods(build: Any, main: Any) -> tuple[list[dict], str]:
+def blade_type_mods(build: Any, main: Any, stats: dict | None = None) -> tuple[list[dict], str]:
     """(GEMR24) The blades' gained Lightning / Chaos (DamageGainAs<type> BASE on the main skill), how."""
     from builder.search import models
 
-    e_share, s_share, how = blade_types(build)
+    e_share, s_share, how = blade_types(build, stats)
     mods = []
     if e_share > 0:
         mods.append(models.raw_mod("DamageGainAsLightning", "BASE", BLADE_TYPE_GAIN * e_share, main.name))
@@ -176,7 +221,7 @@ def blade_type_mods(build: Any, main: Any) -> tuple[list[dict], str]:
                     "the dagger implicit, Target: Maligaro's Workshop)")
     gained = ", ".join(f"{BLADE_TYPE_GAIN * x:g}% as {t}" for x, t in ((e_share, "Lightning"), (s_share, "Chaos")) if x)
     return mods, (f"its blades gain {gained} of their damage ({how}; {ELECTRIFIED_STAT} / {SPECTRAL_STAT} 50, the "
-                  "1.0 files; PoB maps neither; Ethereal Knives' Stealth Impales not read: an UNDERCOUNT)")
+                  "1.0 files; PoB maps neither)")
 
 
 def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
@@ -190,7 +235,7 @@ def vortex_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     hits = blade_hits(level)
     k = blade_hits_per_use(impales, uses, hits)
     mod = models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), k)
-    type_mods, type_how = blade_type_mods(build, main) if k > 0 else ([], "")
+    type_mods, type_how = blade_type_mods(build, main, stats) if k > 0 else ([], "")
     basis = (f"each use Extracts one Impale from the boss into a blade of {hits} Hits (gem level "
              f"{level or VORTEX_CARD_LEVEL:g}) at the skill's level damage ({damage_pct(level):g}%; the 1.0 game files: one Extraction a use, one Impale an "
              f"Extracting Hit): the build's other skills Impale {impales:.2f}/s "
