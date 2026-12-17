@@ -67,19 +67,22 @@ def test_decay_twenty_five_percent_less_damage(engine10):
 
 def test_chayulas_grasp_extra_chaos_per_curse(engine10):
     """MECHR26 row 281: 30% of damage gained as extra Chaos per Curse on the target (PoB's Multiplier:CurseOnEnemy), on
-    its Crushing Vacuum set (2)."""
-    fields = ["AverageHit", "TotalDPS"]
+    its Crushing Vacuum set (2), read through useRates' statSets (MECH82's set choice)."""
     engine10.call("newBuild")
     engine10.call("setLevel", level=90)
     engine10.call("addSkillGroup", text="Chayula's Grasp 20/0 1", main=True)
-    group = engine10.call("groups")["groups"][0]
-    engine10.call("setGroup", index=group["index"], gems=[{"name": "Chayula's Grasp", "level": 20, "quality": 0}],
-                  statSets=[2], fields=[])
-    alone = engine10.call("stats", fields=fields)
+    index = engine10.call("groups")["groups"][0]["index"]
+
+    def vacuum():
+        row = engine10.call("useRates", indices=[index], statSets=[2])["rates"][0]
+        return row.get("AverageHit") or 0.0, row.get("ChaosHitAverage") or 0.0, row.get("PhysicalHitAverage") or 0.0
+
+    alone = vacuum()
     engine10.call("addSkillGroup", text="Enfeeble 20/0 1")
-    cursed = engine10.call("stats", fields=fields)
+    cursed = vacuum()
     engine10.call("addSkillGroup", text="Despair 20/0 1")
-    two = engine10.call("stats", fields=fields)
-    print("Chayula's Grasp", alone, "one curse", cursed, "two curses", two)
-    assert alone.get("AverageHit") and cursed["AverageHit"] > alone["AverageHit"] * 1.05
-    assert two["AverageHit"] > cursed["AverageHit"] * 1.05
+    two = vacuum()
+    print("Chayula's Grasp (hit, chaos, phys)", alone, "one curse", cursed, "two curses", two)
+    assert alone[0] > 0
+    # each Curse adds 30% of the damage (taken before the gain) as extra Chaos; the Physical part is unchanged by it
+    assert cursed[0] > alone[0] * 1.05 and two[0] > cursed[0] * 1.05
