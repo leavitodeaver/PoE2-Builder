@@ -3146,6 +3146,88 @@ def swift_affliction_magnitude_for(assumptions, main, forbidden=frozenset()) -> 
         "play": None}]
 
 
+# (GEMR22, MECHR18's rank 197 skeletal_chains_no_minions_targets_self, flagged OVER?; an UNDERCOUNT in fact) Dark Pact
+# (DarkPactPlayer, the 1.0 overlay act_int.lua): "Sacrifice the life of a Minion to deal Chaos damage in an area around
+# it. If you have no Minions, your own life is sacrificed instead"; skeletal_chains_aoe_%_health_dealt_as_chaos_damage 13
+# (+0.125 a quality point): "Sacrifices {0}% of Minion's life to deal that much Chaos damage";
+# skeletal_chains_no_minions_targets_self: "Uses your life if no Minion in range"; skeletal_chains_no_minions_damage_+%_final
+# 100: "{0}% more damage with Hits if using your life" (skill_stat_descriptions). Abyssal Pact (AbyssalPactPlayer):
+# "Sacrifice some of a damageable Minion's life to deal Physical damage", its per-level
+# skeletal_chains_aoe_%_health_dealt_as_physical_damage, no self branch. PoB maps none of these (checked: the vendor and
+# 1.0 overlay SkillStatMap.lua and Modules hold no skeletal_chains id; every lane tip's builder / engine reads none:
+# models.py's MECHB note calls them "not counted"), so PoB scores the spell's base damage alone. Read here: the sacrificed
+# Life is ADDED base damage of the skill's type (PoB's ChaosMin / ChaosMax BASE on the skill: CalcOffence 4132-4135
+# adds BASE added damage into the hit's base, so the build's increases and mores scale it as the spell's own base;
+# probe POE2T31350: Dark Pact's ChaosMinBase 52 -> 248.35 with +196.35); the no-minion 100% more as PoB's Damage MORE
+# on Hits. Whose Life: the
+# build's minion with the most Life (PoB's useRates minionLife; the player aims the sacrifice: MEDIUM, the mean is the
+# lower row); none: Dark Pact uses YOUR maximum Life (PoB's Life) and 100% more Hit damage; Abyssal Pact adds nothing
+# (UNVERIFIED whether it can be cast without a minion). "Life" read as maximum Life (MEDIUM; RESEARCH26 R26-77's
+# reading of Abyssal Pact's text). Not read here: the Life it costs (a minion dies after ~8 uses at 13%, your own Life
+# 13% a cast: the minion-death and recovery models' part).
+PACTS = {"Dark Pact": ("Chaos", "skeletal_chains_aoe_%_health_dealt_as_chaos_damage", 13.0, 0.125, 100.0),
+         "Abyssal Pact": ("Physical", "skeletal_chains_aoe_%_health_dealt_as_physical_damage", 0.0, 0.0, 0.0)}
+PACT_ENTRY = "model-gemr22-pact-life"
+
+
+def pact_added(minion_lives: list[float], own_life: float, pct: float, self_more: float) -> tuple[float, float, str]:
+    """(added base damage a hit, the hit MORE %, whose Life) for a Pact skill (see above): the minion with the most Life;
+    none: your Life with `self_more`, or nothing when the skill has no self branch (self_more 0)."""
+    lives = [x for x in minion_lives if x > 0]
+    if lives:
+        return max(lives) * pct / 100, 0.0, "minion"
+    if self_more > 0 and own_life > 0:
+        return own_life * pct / 100, self_more, "self"
+    return 0.0, 0.0, "none"
+
+
+def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Dark Pact / Abyssal Pact as the main skill: the sacrificed Life as added base damage (above)."""
+    from builder.search import models
+    if main is None or not rules10.on() or main.name not in PACTS or PACT_ENTRY in forbidden or not group:
+        return [], []
+    build = assumptions.build
+    kind, stat, base_pct, per_quality, self_more = PACTS[main.name]
+    try:
+        level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
+                      if r.get("name") == main.name and r.get("levelStats")), {})
+    except Exception:  # (a stand-in build without the read)
+        level = {}
+    pct = number(level.get(stat))
+    if pct <= 0:
+        gem = next((g for g in group.get("gems") or [] if g.get("name") == main.name), {})
+        pct = base_pct + per_quality * number(gem.get("quality"))
+    if pct <= 0:
+        return [], []
+    indices = [g["index"] for g in build.groups() if g.get("enabled") is not False and g["index"] != group.get("index")]
+    rows = build.call("useRates", indices=indices)["rates"] if indices else []
+    lives = [number(r.get("minionLife")) for r in rows if number(r.get("minionLife")) > 0]
+    own = number(stats.get("Life")) or number(build.call("stats", fields=["Life"]).get("Life"))
+    added, more, whose = pact_added(lives, own, pct, self_more)
+    label = f"{main.name}: the sacrificed Life as {kind} damage*"
+    if added <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "LOW", "entry": PACT_ENTRY,
+                     "basis": f"no minion in the build and {main.name} has no own-Life branch: no Life sacrificed (0)",
+                     "play": f"{main.name} needs a minion near you to sacrifice."}]
+    mods = [models.raw_mod(f"{kind}Min", "BASE", added, main.name), models.raw_mod(f"{kind}Max", "BASE", added, main.name)]
+    if more > 0:
+        mods.append(models.raw_mod("Damage", "MORE", more, main.name, mod_flags=["Hit"]))
+    if whose == "minion":
+        mean = sum(lives) / len(lives)
+        basis = (f"{pct:g}% of the build's toughest minion's {max(lives):,.0f} Life = {added:,.0f} added {kind} a hit "
+                 f"(the mean minion's {mean:,.0f} Life gives {mean * pct / 100:,.0f}: the lower row)")
+        play = (f"Aim {main.name} at your minion with the most Life. Without a minion"
+                + (f" it uses your own Life at {self_more:g}% more Hit damage" if self_more else " it adds nothing") + ".")
+    else:
+        basis = (f"no minion: {pct:g}% of your {own:,.0f} maximum Life = {added:,.0f} added {kind} a hit, and "
+                 f"{more:g}% more Hit damage (skeletal_chains_no_minions_damage_+%_final)")
+        play = (f"{main.name} sacrifices {pct:g}% of your own Life each cast with no minion near: keep Life recovery "
+                f"up (not counted here).")
+    return mods, [{"label": label, "value": f"+{added:,.0f}" + (f", x{1 + more / 100:g} Hits" if more else ""),
+                   "confidence": "MEDIUM", "entry": PACT_ENTRY,
+                   "basis": basis + ". PoB maps none of the Pact stats; maximum Life taken (MEDIUM)", "play": play}]
+
+
 def stealth_entries_all(build, stats: dict) -> tuple[float, list[str]]:
     """(Stealth entries a second from every granter in the build's enabled groups, how)."""
     total, how, seen = 0.0, [], set()
