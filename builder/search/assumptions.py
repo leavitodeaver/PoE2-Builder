@@ -20659,8 +20659,19 @@ class Assumptions:
                 line_level = int(level.group(1)) if level else 20
                 pact_level = models.item_skill_level(line_level, models.item_skill_built_level(
                     self.build.groups() if callable(getattr(self.build, "groups", None)) else [], m.group(1)))
+                # (MECHR30) the cast scaled by PoB's own hit of the Pact it built (models.pact_scale; 0: unscaled)
+                pact_scale = 0.0
+                for g in (self.build.groups() if callable(getattr(self.build, "groups", None)) else []):
+                    if str(g.get("source") or "").startswith("Item") and m.group(1) in [
+                            x.get("name") for x in (g.get("gems") or [])[:1]]:
+                        try:
+                            sets = self.build.call("setRates", index=g["index"], active=1).get("sets") or []
+                        except Exception:  # (an older bridge: unscaled, as before)
+                            sets = []
+                        pact_scale = max(pact_scale, models.pact_scale(
+                            m.group(1), pact_level, (sets[0] if sets else {}).get("AverageDamage")))
                 added, pact_mods, pact_notes = models.fit_added(*models.pact_press_model(
-                    m.group(1), pact_level, minions, main),
+                    m.group(1), pact_level, minions, main, pact_scale),
                     time_scales(self.build))  # (TIME2)
                 if pact_level < line_level:
                     for note in pact_notes:
