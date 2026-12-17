@@ -35482,6 +35482,15 @@ GLORY_RETAIN = re.compile(r"^(\d+(?:\.\d+)?)% chance (?:for skills )?to retain 4
 GLORY_BANNER_REFUND = re.compile(r"^when a banner expires, recover (\d+(?:\.\d+)?)% of the glory required for that banner$",
                                  re.I)
 GLORY_MARK = re.compile(r"generates (\d+(?:\.\d+)?)% of its maximum glory when your marks? activates?", re.I)
+# (PARSE15; MECHR18 row 778, an UNDERCOUNT before: nothing read it, checked: git grep "Glory when Hit" over builder /
+# engine / ledger of every lane tip; PoB 1.0 has no Glory rule) The Gladiator Armour implicit (base_implicits_10;
+# stat gain_X_glory_when_hit_by_an_enemy): "Generate N Glory when Hit by an Enemy". Read as N to EACH Glory skill per
+# Hit taken (KeywordPopups Glory: "different Skills can generate Glory from the same Glorious action"; MEDIUM-LOW),
+# at the enemy's hits a second (stats["_hits_taken_rate"], Assumptions.glory_stats: boss_hit_rate, the same
+# bosses.benefit_skill_time pace the other "when Hit" gains read: one hit per damaging use, before avoidance, LOW), held
+# to 2 a second (the 0.5 s per-monster limit). Not scaled by "increased Glory generation" (the flat gains' lower
+# reading). No rate read: 0, said.
+GLORY_WHEN_HIT = re.compile(r"^generate (\d+(?:\.\d+)?) glory when hit by an enemy$", re.I)
 
 
 def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | None = None,
@@ -35493,7 +35502,7 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
     `overrides`: an expected-mode Timeless jewel's Historic override lines, each at its share (weighted_texts)."""
     from builder.search import r10_mechc2
     out = {"inc": 0.0, "banner_inc": 0.0, "flat": 0.0, "banner_flat": 0.0, "presence": 0.0, "not_consume": 0.0, "retain": 0.0, "refund": 0.0,
-           "mark": 0.0, "unread": []}
+           "mark": 0.0, "hit": 0.0, "unread": []}
     for raw, weight in weighted_texts(texts, [o for o in overrides or () if GLORY_INC.match(str(o.get("text") or "").strip())]):
         t = raw.strip()
         if m := GLORY_INC.match(t):
@@ -35526,6 +35535,11 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
             out["refund"] = min(1.0, out["refund"] + float(m.group(1)) / 100)
         elif m := GLORY_MARK.search(t):
             out["mark"] += float(m.group(1)) / 100
+        elif m := GLORY_WHEN_HIT.match(t):  # (PARSE15: GLORY_WHEN_HIT's note)
+            hits = min(number((stats or {}).get("_hits_taken_rate")), 2.0)
+            out["hit"] += float(m.group(1)) * hits
+            if hits <= 0:
+                out["unread"].append(f"'{t}' (no enemy hit rate read: 0)")
     out["store"], out["store_how"] = r10_mechc2.glory_store([t.strip() for t in texts])  # (R10 MECHCB1: line 625)
     return out
 
@@ -35821,6 +35835,11 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             gain_events += 1.0
             extra.append(f"+{lines['presence']:g}/s from the boss in your Presence ("
                          + (stats.get("_boss_presence_how") or "kept in it: a play note, LOW") + ")")
+        if lines.get("hit"):  # (PARSE15: GLORY_WHEN_HIT)
+            glory += lines["hit"]
+            gain_events += min(number(stats.get("_hits_taken_rate")), 2.0)
+            extra.append(f"+{lines['hit']:.2f}/s from Hits taken ('Glory when Hit by an Enemy': "
+                         f"{stats.get('_hits_taken_how') or 'the enemy hit rate'}; each Glory skill, MEDIUM-LOW)")
         if marked > 0:  # (MECHC26, H3-4: Quipolatl's Thesis)
             gain = marked / glory_kinds * lines["mark"] * cost * lines.get("store", 1.0)  # (R10 MECHCB1: line 625)
             glory += gain

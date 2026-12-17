@@ -21617,6 +21617,12 @@ class Assumptions:
             out = {**out, "_rage_at_max": at_max}
         if instances := self.glory_instances():  # (MECHC83: models.GLORY_INSTANCE's note)
             out = {**out, "_glory_instances": instances}
+        if any(models.GLORY_WHEN_HIT.match(str(e.get("text") or "").strip())  # (PARSE15: Gladiator Armour)
+               for e in self.build.call("sourceLines").get("lines") or []):
+            hit_rate = self.boss_hit_rate()[0]
+            out = {**out, "_hits_taken_rate": hit_rate, "_hits_taken_how": (
+                f"{hit_rate:.2f} hits/s: the enemy's damaging uses (bosses.benefit_skill_time, one hit each, before "
+                "avoidance, LOW)")}
         from builder.search import bank as glory_bank  # (BANK1: models.glory_start's note: the on-field fight)
 
         return {**out, "_fight_on": glory_bank.fight_on(self.build, out)}

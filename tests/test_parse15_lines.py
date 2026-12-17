@@ -184,3 +184,13 @@ def test_armour_to_allies_from_the_body_armour():
     assert mods[0].get("minion")
     assert models.ally_armour_model(["Grants 15% of this item's Armour to Allies in your Presence"], 0)[0] == []
     assert models.ALLY_ARMOUR_LINE.match("Grants 10% of this item's Armour to Allies in your Presence")
+
+
+def test_glory_when_hit_at_the_enemy_hit_rate():
+    from builder.search import models
+
+    line = ["Generate 1 Glory when Hit by an Enemy"]
+    assert models.glory_lines(line, {"_hits_taken_rate": 0.4})["hit"] == pytest.approx(0.4)
+    assert models.glory_lines(line, {"_hits_taken_rate": 5.0})["hit"] == pytest.approx(2.0)  # (0.5 s per monster)
+    none = models.glory_lines(line, {})
+    assert none["hit"] == 0 and none["unread"]

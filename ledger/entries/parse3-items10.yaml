@@ -641,3 +641,20 @@
   sources: ["data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2946", "data/game-27434897/tables/KeywordPopups.json (SpiritOfTheBoarPossessedPlayer)",
             "ledger/mechanics/keywords_poe2db.json (Spirit Of The Boar)", "builder/data/tool_uniques.json (Edyrn's Tusks raw_1_0)"]
   status: proposed
+- id: parse15-model-glory-when-hit
+  title: 'Gladiator Armour implicit: "Generate N Glory when Hit by an Enemy" (models.GLORY_WHEN_HIT in glory_lines / glory_plan)'
+  kind: pob_gap
+  model: glory_plan
+  match: '^Generate (\d+(?:\.\d+)?) Glory when Hit by an Enemy$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Stat gain_X_glory_when_hit_by_an_enemy (MECHR18 row 778; base_implicits_10 Gladiator Armour / Runeforged). Nothing read
+    it (checked: git grep "Glory when Hit" over builder / engine / ledger on every lane tip; PoB has no Glory rule). Each
+    Glory skill gains N a hit taken (KeywordPopups Glory: different Skills can generate Glory from the same action;
+    MEDIUM-LOW) at the enemy's hits a second (Assumptions.boss_hit_rate: bosses.benefit_skill_time, one hit per damaging
+    use before avoidance, LOW), held to 2 a second (the 0.5 s per-monster limit); steady income only (no hits off the
+    field). Not scaled by "increased Glory generation" (the flat gains' lower reading).
+  sources: ["builder/search/models.py (GLORY_WHEN_HIT)", "builder/search/assumptions.py (glory_stats)",
+            "data/game-27434897/tables/KeywordPopups.json (Glory)", "scratch/parse15/p31165.log", "tests/test_parse15_lines.py"]
+  status: proposed
