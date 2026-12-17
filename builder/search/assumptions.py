@@ -20404,12 +20404,18 @@ class Assumptions:
         group, else in a Full DPS group), calculated as the main skill for a moment, through models.glory_uses; with no
         other skill, from the build's other sources only (its own hits never feed it: models.GLORY_OWN_SELF). Its
         uses per second become its trigger rate (capped at one per cast time). None for any other main skill."""
-        if main not in models.GLORY_SKILLS:
+        if models.glory_row(main, main) is None:  # (R10 GEMR18: GLORY_MAIN_ONLY's Chariot too, A67-389)
             return None
         found = self.glory_rate(skills, main, as_main=True)
         if found is None:
             return None
         rate, basis = found
+        if main in models.GLORY_MAIN_ONLY:  # (R10 GEMR18: GLORY_MAIN_ONLY's note, its own-hits reading as a row)
+            cost, gains = models.GLORY_MAIN_ONLY[main]
+            own = min(gains.values()) / cost
+            basis += (f"; {main}'s own hits left out (the lower reading; KeywordPopups Glory's 'unless that Skill is a "
+                      f"Banner' may let them count, its SkillType.Banner: UNVERIFIED). Row: one gain of its own a use "
+                      f"(the 0.5 s rule: its Charge and Explosion count once): x{1 / (1 - own):.3f} uses")
         mods = models.trigger_rate(main, rate)
         if rate <= 0:
             # (MECHC83; SEARCHD7's POE2T6175, an OVERCOUNT: Hammer of the Gods 277, Spear of Solaris 388 at Speed 0.)

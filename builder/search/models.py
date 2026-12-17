@@ -34949,6 +34949,29 @@ GLORY_SKILLS = {  # skill: (Glory per use, {event: Glory per event on a boss})
     "Shock and Awe": (50, {"shock": 5}),  # (R10 GEMR14: r10_gemr1.SHOCK_AND_AWE's note; flat, GLORY_FLAT_EVENTS)
     "Nightmare": (100, {}),  # (R10 GEMR14: GLORY_FROM_SHADES; r10_gemr1.NIGHTMARE's note)
 }
+# (R10 GEMR18, AUDIT100 A67-389 HOLD on cca1eaf2e: a Chariot main was used at will, x1.65 a use, and the Knight's side
+# Chariot came on top) Liberator's Chariot as the MAIN skill only: MountedChargePlayer's Charge set has
+# active_skill_requires_X_glory 100, active_skill_generates_mp_%_glory_per_attack_hit 100 and
+# glory_generated_from_unique_monsters_+%_final -50 (overlay game-27434897 other.lua, its Charge set; the gem text "Build
+# Glory by Attacking enemies. When you have maximum Glory, you may Channel ..."): 100 Glory a use, 20 x 0.5 = 10 an
+# Attack hit on the boss (a Unique of 20 Power; preview/knight.py's CHARIOT_POWER_SHARE reads the same). Not in
+# GLORY_SKILLS: as a SIDE skill it is the Knight's granted Chariot, which preview/knight.chariot_spend already rates from
+# the main's Attack hits (one model, never both: chariot_spend returns 0 when the Chariot is the main). As the main,
+# glory_plan's self_main rule applies: its own hits are left out (the lower reading; KeywordPopups Glory's exception
+# "unless that Skill is a Banner" may let them count, as the Chariot carries SkillType.Banner: UNVERIFIED, a row in
+# Assumptions.glory_main), the build's other Attack skills' hits (GLORY_ROWS) and Glory lines pay its uses.
+GLORY_MAIN_ONLY = {"Liberator's Chariot": (100, {"attack hit": 10.0})}
+
+
+def glory_row(name: str, main=None) -> tuple | None:
+    """(Glory a use, {event: Glory an event on the boss}) for a Glory skill; GLORY_MAIN_ONLY's only when it is `main`
+    (a Skill or a name)."""
+    if name in GLORY_SKILLS:
+        return GLORY_SKILLS[name]
+    main_name = main if isinstance(main, str) or main is None else main.name
+    return GLORY_MAIN_ONLY.get(name) if main_name == name else None
+
+
 # (MECHB52; GEM32's find via the manager 17:20: Molten Blast scored 0, PoB alone 60 DPS) Molten Blast is NOT a Glory skill:
 # the player gem's sets carry no Glory stat (checked: MoltenBlastPlayer / MoltenBlastSecondaryPlayer constant, implicit and
 # per-level stats, game 26650308; PoB's Molten Blast none, act_str 13761-; patch notes --history "Molten Blast": no
@@ -35548,9 +35571,9 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         banner = name.endswith("Banner")
         extra = []
         gain_events = 0.0  # (MECHC57: the skill's own gains a second, for Glory's decay)
-        if name in GLORY_SKILLS:
+        if glory_row(name, main) is not None:  # (R10 GEMR18: GLORY_MAIN_ONLY's Chariot as the main)
             from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, banners 100 Glory, 5 a hit on a boss)
-            cost, gains = r10_mechc2.glory_skill(name, GLORY_SKILLS[name])
+            cost, gains = r10_mechc2.glory_skill(name, glory_row(name, main))
             if power != BOSS_POWER:
                 gains = {e: g if (name, e) in GLORY_FLAT_EVENTS else g * power / BOSS_POWER for e, g in gains.items()}
             # (MECHC74; MECH120's Boyfist via the manager 29 Nov 13:20: Hammer of the Gods as the main skill paid its uses

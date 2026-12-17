@@ -51,7 +51,7 @@ from builder.search import flasks, play_guide
 from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
-from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
+from builder.search.models import (BYPASS_CUT, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, press_action
 from builder.search.objective import (
@@ -6666,7 +6666,7 @@ def screen_partial_entry(search: "Search", skeleton: dict, started: float) -> di
     try:
         main = search.skeleton.main_skill
         blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
-        if main in GLORY_SKILLS:
+        if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:
             blocked = [b for b in blocked if "glory" not in b.lower()]
         if blocked:
             return None
@@ -6713,7 +6713,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             ready = True
             search.gear.gear_round(clock.now() + seconds_each)
             blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
-            if main in GLORY_SKILLS:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
+            if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
                 blocked = [b for b in blocked if "glory" not in b.lower()]
             if blocked:  # PoB would calculate it at will; only a request that names it gets it anyway
                 results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"),
