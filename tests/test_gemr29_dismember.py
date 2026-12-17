@@ -46,6 +46,7 @@ def test_dismember_ii_chunks_from_wind_blade_activations():
     assert r10_gemr1.dismember(_Build("Dismember II"), {})[0] == 0.0
 
 
-def test_kills_reach_the_row_only():
+def test_kills_reach_the_row_only(monkeypatch):
+    monkeypatch.setattr(r10_gemr1, "dismember_kill_share", lambda name, reach, near=None: (0.0, "no placements"))
     dps, notes, _ = r10_gemr1.dismember(_Build("Dismember I", kills=0.5), {})
     assert dps == 0.0 and "kills/s" in notes[0]["basis"] and "+0.0 DPS" not in notes[0]["basis"].split("Row:")[1]

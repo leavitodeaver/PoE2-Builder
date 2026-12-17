@@ -2420,8 +2420,13 @@ def gouge(build, stats: dict) -> tuple[float, list[dict]]:
 # Model, main group only (as Gouge): PoB's own entry comes out of Full DPS; added: II's chunks from the build's own Wind
 # Blade activations on the boss (build.wind_blades_activated, mech-r1's; absent: 0, no flat rate) x 10% x (1 + 3) chunks
 # (the boss a Unique) x each PoB's chunk (TotalDPS / speed) x the share landing within reach (chunk_reach over 0.1-3.5 m,
-# LOW: the landing spread isn't published). Kill chunks (the preset's adds, build.kills) land at the dead add, not at
-# the boss: 0 in the headline (UNVERIFIED where adds die), a row with every kill's one chunk at the boss's reach.
+# LOW: the landing spread isn't published).
+# Kill chunks (GEMR30, AUDIT105 A67-436: not 0 on an unverified 'they land at the dead add'): the preset's add kills
+# (build.kills[0]) x one chunk each (the adds are Normal: no extra chunks) x the share whose chunk lands within the boss's
+# hit radius + the blast, from where the adds die (bosses.adds_near, MECH-D's per-preset placements; a preset with no
+# placement data counts 0, said) and the landing disc 0.1-3.5 m around the dead add (dismember_kill_share). Every kill
+# taken as Dismembered: KeywordPopups says only "Some Hits will Dismember Monsters they kill" (which ones is the game's,
+# UNVERIFIED; the high side, named). Row: every kill's chunk dropped at the boss (x dismember_reach), the higher side.
 DISMEMBERS = ("Dismember I", "Dismember II")
 DISMEMBER_ID = "TriggeredSupportDismemberPlayer"
 DISMEMBER_WIND_STAT = "support_%_chance_trigger_flesh_chunks_on_windblade_stack_hit"
@@ -2438,6 +2443,47 @@ def dismember_reach(boss_radius: float, blast_radius: float) -> float:
     if r <= CHUNK_LAND_MIN:
         return 0.0
     return (r * r - CHUNK_LAND_MIN ** 2) / (DISMEMBER_LAND_MAX ** 2 - CHUNK_LAND_MIN ** 2)
+
+
+def _disc_overlap(r1: float, r2: float, d: float) -> float:
+    """The area shared by discs of radii r1, r2 whose centres are d apart."""
+    if r1 <= 0 or r2 <= 0 or d >= r1 + r2:
+        return 0.0
+    if d <= abs(r1 - r2):
+        return math.pi * min(r1, r2) ** 2
+    a1 = r1 * r1 * math.acos(max(-1.0, min(1.0, (d * d + r1 * r1 - r2 * r2) / (2 * d * r1))))
+    a2 = r2 * r2 * math.acos(max(-1.0, min(1.0, (d * d + r2 * r2 - r1 * r1) / (2 * d * r2))))
+    return a1 + a2 - 0.5 * math.sqrt(max(0.0, (-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2)))
+
+
+def dismember_land_hits(dist: float, reach: float) -> float:
+    """The chance a chunk landing evenly over the 0.1-3.5 m disc around a dead add `dist` m from the boss's centre lands
+    within `reach` (the boss's hit radius + the blast) of it."""
+    ring = math.pi * (DISMEMBER_LAND_MAX ** 2 - CHUNK_LAND_MIN ** 2)
+    inside = _disc_overlap(DISMEMBER_LAND_MAX, reach, max(dist, 0.0)) - _disc_overlap(CHUNK_LAND_MIN, reach, max(dist, 0.0))
+    return min(max(inside / ring, 0.0), 1.0)
+
+
+DISMEMBER_NEAR_STEP = 0.25  # m: the grid adds_near is read on (each step's adds taken at its far edge: the lower reading)
+
+
+def dismember_kill_share(boss_name: str, reach: float, near=None) -> tuple[float, str]:
+    """(the share of all the preset's add kills whose Dismember chunk lands within `reach` of the boss, how), from
+    bosses.adds_near read on a DISMEMBER_NEAR_STEP grid out to reach + 3.5 m; `near` stands in for adds_near in tests."""
+    if near is None:
+        from builder.search import bosses
+        near = bosses.adds_near
+    reach = max(number(reach), 0.0)
+    top = reach + DISMEMBER_LAND_MAX
+    share, before, how, m = 0.0, 0.0, "", 0.0
+    while m < top - 1e-9:
+        m = min(m + DISMEMBER_NEAR_STEP, top)
+        _, cum, how_ = near(boss_name, m)
+        how = how or how_
+        if cum > before:
+            share += (cum - before) * dismember_land_hits(m, reach)
+            before = cum
+    return share, (f"{before:.0%} of the add kills die within {top:g} m of the boss ({how or 'no placement data: 0'})")
 
 
 def dismember_model(activations: float, chance_pct: float, hit: float, reach: float) -> tuple[float, float]:
@@ -2473,18 +2519,24 @@ def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
     dps, chunks = dismember_model(acts, DISMEMBER_WIND_10.get(name, 0.0), hit, reach)
     kills = getattr(build, "kills", None) or (0.0, 0.0, "")
     kill_rate = number(kills[0])
+    kill_share, kill_how = dismember_kill_share(bosses.of(stats).name, boss_r + blast) if kill_rate > 0 else (0.0, "")
+    kill_dps = kill_rate * kill_share * hit
     row_dps = dps + kill_rate * hit * reach
+    dps += kill_dps
     wind = (f"{acts:.3f} Wind Blade activations/s on the boss (build.wind_blades_activated"
             + ("" if acts > 0 else ": none in this build, 0") + f") x {DISMEMBER_WIND_10.get(name, 0.0):g}% x "
             f"{1 + DISMEMBER_UNIQUE_EXTRA} chunks (a Unique) = {chunks:.3f} chunks/s" if name == "Dismember II"
             else "Dismember I makes chunks only on a Dismember, which needs a kill")
+    killed = (f"Kills: {kill_rate:.3f} add kills/s ({kills[2] or 'no kills'}) x {kill_share:.1%} whose chunk lands "
+              f"within {boss_r + blast:g} m of the boss ({kill_how}) x {hit:,.1f} = +{kill_dps:,.1f} DPS, every kill "
+              f"taken as Dismembered (the game says 'Some Hits': UNVERIFIED, the high side)" if kill_rate > 0
+              else "Kills: none against this preset (0)")
     return dps, [{
         "label": label, "value": f"+{dps:,.1f} DPS", "confidence": "LOW",
         "basis": (f"{wind}; each {hit:,.1f} (PoB's Flesh Chunks: TotalDPS / speed) x {reach:.0%} landing within reach "
-                  f"({boss_how}; a {blast:g} m blast, landings over 0.1-{DISMEMBER_LAND_MAX:g} m, LOW). PoB's own entry "
-                  f"({number(row.get('TotalDPS')):,.1f} DPS at its cast rate, no kill needed) taken out of Full DPS. "
-                  f"Row: the kills' chunks at the boss too ({kill_rate:.3f} kills/s, {kills[2] or 'no kills'}): "
-                  f"+{row_dps:,.1f} DPS"),
+                  f"({boss_how}; a {blast:g} m blast, landings over 0.1-{DISMEMBER_LAND_MAX:g} m, LOW). {killed}. "
+                  f"PoB's own entry ({number(row.get('TotalDPS')):,.1f} DPS at its cast rate, no kill needed) taken out "
+                  f"of Full DPS. Row: every kill's chunk dropped at the boss instead: +{row_dps:,.1f} DPS"),
         "play": ("Dismember needs kills (Dismember II also Wind Blades): against a lone boss without Wind Blades it adds "
                  f"nothing; with them +{dps:,.1f} DPS")}], held
 
