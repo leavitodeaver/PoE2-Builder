@@ -80,7 +80,9 @@ def brittle_cold_mods(share: float, how: str, sundered: float = 0.0) -> tuple[li
 # 0.055 for TriggeredBattershoutExplosionPlayer, the game's damage growth for this effect; LOW, RE-CHECK at 1.0). The 5%
 # crit: PoB's 0.5 data already gives the explosion additional_base_critical_strike_chance 500 (sup_str.lua), poe2db "+5%
 # to Critical Hit Chance": no change made (both written down; the note's "previously none" disagrees with the 0.5 data).
-# No double count when PoB 1.0 adds the flat part: the bridge overrides the skill's base damage with ours.
+# No double count when PoB 1.0 adds the flat part: the bridge overrides the skill's base damage with ours (FIXUP10: as a
+# SkillData mod applied last; setting skillData alone was overwritten by the 1.0 data's own flat base, so only the flat part
+# was scored).
 BATTERSHOUT_FLAT_20 = (215.0, 322.0)  # (1.0.0 line 1180, level 20)
 BATTERSHOUT_FLAT_GROWTH = 1.055  # (the old reading, kept for reference only: no longer used)
 # (RECHECK3, 11 Dec: the 1.0 export settles the other levels, DIFFERENT below 20) TriggeredBattershoutExplosionPlayer's

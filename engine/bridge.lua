@@ -11867,6 +11867,14 @@ function bridge.battershoutHit(args)
 			local skill = ok and env and env.player.mainSkill
 			if skill and skill.activeEffect.grantedEffect.id == "TriggeredBattershoutExplosionPlayer" then
 				skill.skillData.PhysicalMin, skill.skillData.PhysicalMax = args.base or 0, args.base or 0
+				-- (FIXUP10, an UNDERCOUNT over the 1.0 overlay) 1.0 gives the explosion its own flat base
+				-- (secondary_minimum / maximum_base_physical_damage -> SkillData PhysicalMin / Max), and CalcOffence re-applies the
+				-- SkillData mods in order (vendor CalcOffence 738), so the flat part overwrote args.base and the 40% of the Broken
+				-- Armour never reached PoB (test_battershout: 79.58 at base 1000 and at 2000). args.base already holds both parts
+				-- (assumptions.battershout: the Armour share + mecha2.battershout_flat), so ours goes in last and is the one applied
+				for _, key in ipairs({ "PhysicalMin", "PhysicalMax" }) do
+					skill.skillModList:NewMod("SkillData", "LIST", { key = key, value = args.base or 0 }, "Bridge")
+				end
 				skill.skillTypes[SkillType.Warcry] = true
 				skill.skillCfg.keywordFlags = require("bit").bor(skill.skillCfg.keywordFlags or 0, KeywordFlag.Warcry)
 				if pcall(calcs.perform, env, true) then
