@@ -756,12 +756,25 @@ def shield_skill_level_10(skills: list[dict], carrier_raws: list[str]) -> tuple[
     stated = stated_shield_levels(carrier_raws)
     old_data = models.pob_data_05()
     mods, rows = [], []
+    own = parry_weapon_mult_10(carrier_raws)  # (ITEMS26: a Parry from a PARRY_BASES_10 weapon alone: its own table)
     for name, mult in SHIELD_SKILL_MULT_10.items():
         here = [s for s in skills if s.get("name") == name and not s.get("disabled")]
         if not here:
             continue
         level = min(stated.get(name, 1), len(mult))
         pob = 1 if old_data else min(max(int(max((s.get("gemLevel") or 1) for s in here)), 1), len(mult))
+        if name == "Parry" and own is not None:
+            weapon, table = own
+            level = min(level, len(table))
+            more = 100 * (table[level - 1] / mult[pob - 1] - 1)
+            mods.append(models.raw_mod("Damage", "MORE", more, name, tag=SHIELD_SKILL_TAG))
+            rows.append({"label": f"Parry from the {weapon}: its own Parry, level {level} (1.0)*",
+                         "value": f"{table[level - 1]:.0%} of weapon damage (PoB's buckler Parry stands in at level "
+                                  f"{pob}'s {mult[pob - 1]:.0%}): {more:+.0f}% more",
+                         "basis": "game-27464856 GrantedEffectStatSetsPerLevel BaseMultiplier (ParrySwordTwoHandPlayer / "
+                                  "ParryDaggerPlayer); PoB's 1.0 data has only the buckler's Parry; items10.PARRY_BASES_10",
+                         "confidence": "MEDIUM", "play": ""})
+            continue
         if level > pob:
             more = 100 * (mult[level - 1] / mult[pob - 1] - 1)
             mods.append(models.raw_mod("Damage", "MORE", more, name, tag=SHIELD_SKILL_TAG))
@@ -778,6 +791,37 @@ def shield_skill_level_10(skills: list[dict], carrier_raws: list[str]) -> tuple[
                                    "881's 'inherent gem level scaling')"),
                          "confidence": "MEDIUM", "play": ""})
     return mods, rows
+
+
+# (ITEMS26) the game's own Parry per weapon, per level 1-40 (game-27464856 GrantedEffectStatSetsPerLevel BaseMultiplier,
+# 1 + value / 10000; the buckler's set 602 gives SHIELD_SKILL_MULT_10["Parry"] exactly): ParrySwordTwoHandPlayer (set 606),
+# ParryDaggerPlayer (605)
+PARRY_WEAPON_MULT_10 = {
+    "two-hand sword": (0.5, 0.55, 0.6, 0.66, 0.71, 0.76, 0.81, 0.86, 0.9, 0.94, 0.99, 1.03, 1.08, 1.13, 1.18, 1.23, 1.28,
+                       1.34, 1.39, 1.45, 1.51, 1.58, 1.64, 1.71, 1.78, 1.86, 1.93, 2.02, 2.1, 2.19, 2.28, 2.38, 2.48, 2.58,
+                       2.69, 2.8, 2.92, 3.04, 3.17, 3.3),
+    "dagger": (0.3, 0.33, 0.36, 0.4, 0.43, 0.46, 0.49, 0.52, 0.54, 0.57, 0.59, 0.62, 0.65, 0.68, 0.71, 0.74, 0.77, 0.8,
+               0.84, 0.87, 0.91, 0.94, 0.98, 1.03, 1.07, 1.11, 1.16, 1.21, 1.26, 1.31, 1.37, 1.43, 1.49, 1.55, 1.61, 1.68,
+               1.75, 1.83, 1.9, 1.98),
+}
+_PARRY_LINE = re.compile(r"^Grants Skill:(?: Level \d+)? Parry\s*$", re.M)
+
+
+def parry_weapon_mult_10(carrier_raws: list[str]) -> tuple[str, tuple[float, ...]] | None:
+    """(the weapon's kind, its own Parry table) when every item whose text grants Parry is a PARRY_BASES_10 weapon
+    (a buckler / targe's Parry is PoB's own: None then; None with no grant)."""
+    granting = [raw for raw in carrier_raws if _PARRY_LINE.search(raw or "")]
+    kinds = set()
+    for raw in granting:
+        names = [x.strip() for x in (raw or "").split("\n")[:4]]
+        base = next((n for n in names if n in PARRY_BASES_10), None)
+        if base is None:
+            return None
+        kinds.add("dagger" if base == "Parrying Dagger" else "two-hand sword")
+    if len(kinds) != 1:
+        return None
+    kind = kinds.pop()
+    return kind, PARRY_WEAPON_MULT_10[kind]
 
 
 def shield_base_10(base: dict) -> dict:
@@ -1447,11 +1491,51 @@ LIVE_IMPLICITS_10 = {"Montante": ("Bejewelled", "(15-20)% increased Area of Effe
 
 
 def live_implicit_10(base: dict) -> dict:
-    """(ITEMS21) LIVE_IMPLICITS_10's correction of a base's implicit under the 1.0 rules; others as they are."""
+    """(ITEMS21) LIVE_IMPLICITS_10's correction of a base's implicit under the 1.0 rules; others as they are; then
+    (ITEMS26) PARRY_BASES_10's Parry grant."""
     fix = LIVE_IMPLICITS_10.get(base.get("name")) if rules10.on() else None
-    if fix is None or (base.get("implicit") or "") != fix[0]:
+    if fix is not None and (base.get("implicit") or "") == fix[0]:
+        base = {**base, "implicit": fix[1]}
+    return parry_grant_10(base)
+
+
+# (ITEMS26; GEMR24 / GEMR25, an UNDERCOUNT for every Parry build on these bases) 1.0 bases that grant Parry through a
+# stat implicit: game-27464856 BaseItemTypes Implicit_Mods: Flourished Longsword (FourTwoHandSword7) and Balanced
+# Longsword (FourTwoHandSword7Endgame) carry SwordImplicitGrantsTwoHandParry1 (local_grants_skill_parry_two_handed_sword
+# 1), Parrying Dagger (FourDagger11) DaggerImplicitGrantsOffHandParry1 (local_grants_skill_parry_dagger_if_offhand 1);
+# poe2db's three base cards show "Grants Skill: Parry" (read 17 Dec). Neither stat has a description or a
+# ModGrantedSkills row, so PoB's 1.0 export writes no implicit (overlay Bases/sword.lua 353 / 500, dagger.lua 111:
+# implicitModTypes {}) and the tool's base_implicits_10.json has none either: no Parry, so no parry plan, no Parried
+# debuff, no Parried consumer (Eviscerate) on them. The game grants its OWN Parry per weapon (GrantedEffects
+# ParrySwordTwoHandPlayer / ParryDaggerPlayer); PoB's 1.0 data has only the buckler's ParryPlayer, which stands in:
+# the same Parried debuff (all carry base_skill_applies_parry), but its own hit is the buckler's: 171% at level 20
+# against 145% (two-hand sword) / 87% (dagger) (GrantedEffectStatSetsPerLevel BaseMultiplier 7100 / 4500 / -1300), plus
+# added damage per 5 shield armour / evasion (0 with no shield: none is worn with these): shield_skill_level_10 scales
+# the hit to the weapon's own table (PARRY_WEAPON_MULT_10) with a Damage MORE, a labelled row. The dagger grants it only
+# in the off hand (its stat's "if_offhand"; ActiveSkillTypes OnlyGrantedFromOffhand): rares.rare_text drops it elsewhere.
+# The one-hand swords' display-only off-hand Parry (SwordImplicitDisplayOffHandParry1, 23 bases) stays out, as PBEXPORT2
+# left it (tools/pbexport/regen_pob_data.py DISPLAY_SKILLS_LEFT_OUT): PoB can't hold it to the off hand on a sword that
+# can be wielded in either. FOR pbexport: adding ParrySwordTwoHandPlayer / ParryDaggerPlayer to the overlay would end the
+# stand-in.
+PARRY_GRANT_10 = "Grants Skill: Parry"
+PARRY_BASES_10 = {"Flourished Longsword": "any", "Balanced Longsword": "any", "Parrying Dagger": "off-hand"}
+
+
+def parry_grant_10(base: dict) -> dict:
+    """A PARRY_BASES_10 base with "Grants Skill: Parry" after its implicit lines (under 1.0, once); others as they are."""
+    if not rules10.on() or base.get("name") not in PARRY_BASES_10:
         return base
-    return {**base, "implicit": fix[1]}
+    lines = [x for x in (base.get("implicit") or "").split("\n") if x]
+    if PARRY_GRANT_10 in lines:
+        return base
+    return {**base, "implicit": "\n".join([*lines, PARRY_GRANT_10])}
+
+
+def parry_grant_in_slot_10(base: dict, slot: str, lines: list[str]) -> list[str]:
+    """The base's implicit lines in `slot`: an off-hand-only Parry grant dropped outside an off-hand weapon slot."""
+    if PARRY_BASES_10.get(base.get("name")) != "off-hand" or slot.startswith("Weapon 2"):
+        return lines
+    return [x for x in lines if x != PARRY_GRANT_10]
 
 
 # (ITEMS22) Bases the game drops in several versions under ONE name, each with its own implicit: name -> every version's
