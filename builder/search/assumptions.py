@@ -13291,6 +13291,8 @@ class Assumptions:
                                                             forbidden,  # (GEM75: the one rule, the arrows lie still)
                                                             {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)})
             hand_mods, hand_notes = hand_mods + ms_mods, hand_notes + ms_notes
+        from builder.search import r10_gemr1 as gemr15_br  # (R10 GEMR15: Blood Rage's Frenzy Charges, a round behind)
+        consume_gains.update(gemr15_br.blood_rage_gains(build))
         build.consume_gains = consume_gains
         build.power_remnants, power_notes = self.power_remnants(texts)  # (ITEMS13: Powertread, the charge model's reader)
         hand_notes = hand_notes + power_notes

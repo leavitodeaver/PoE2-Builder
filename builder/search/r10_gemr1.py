@@ -4340,3 +4340,57 @@ def jagged_edge(build, extractions: float) -> tuple[list[dict], str]:
     return mods, (f"{JAGGED_EDGE}: {extractions:.2f} Impales Extracted a second x {seconds:.1f} s a shard = {shards:.2f} "
                   f"shards (at most {most}), +{lo * shards:.1f}-{hi * shards:.1f} added Physical to Melee Attacks (one "
                   "shard an Extraction: MEDIUM)")
+
+
+# Blood Rage (R10 GEMR15; GEMR14's screen row 193). 1.0 BloodRagePlayer (Buff, Cooldown, GeneratesCharges; 8 s cooldown
+# at 20, one stored use; game 27434897 GrantedEffectStatSets BloodRagePlayer): constant
+# blood_rage_surpassing_chance_%_to_gain_frenzy_charge_per_rage_consumed 5, base_deal_no_damage; bloodrage_onuse.csd:
+# "Consumes all [Rage] on use / {0}% [Surpassing Chance] to gain a [Frenzy Charge] per [Rage] Consumed"; its description
+# "Overcome the fury of battle to consume all your current Rage to gain Frenzy Charges." Surpassing (KeywordPopups
+# SurpassChance): one charge per whole 100%, the rest a chance, so E[charges a use] = 5% x the Rage consumed.
+# PoB maps neither stat (checked: overlay 27434897 / vendor SkillStatMap and Modules: no blood_rage_surpassing / no
+# "per Rage Consumed"; real PoB POE2T31276: Full DPS 232.27 with and without a Blood Rage group). Our score before
+# (POE2T31276): its press cost 8.4% of the main's time (312.73 -> 300.27) and nothing read its effect: Rage held stayed
+# at the maximum (an OVERCOUNT of Rage's bonus) and no Frenzy Charge came of it (an UNDERCOUNT). (checked: git grep of
+# 'blood rage' / blood_rage / rage_consumed / 'consumed.*frenzy' / surpassing over builder + engine of gem-10, mech-r1,
+# parse-3, fixup-2, items-17, roles-1, rel-6, pbexport-8, seedfix-1, main: only conditions' Rage-cooldown comment and
+# Surpassing readers of other lines; poe2db not fetched: UNVERIFIED second source.)
+# Model (the build's own rates; no use: 0): its uses a second are its group's press rate (Conditions._group_uses:
+# the search's chosen rate, cooldown-capped; a triggered copy isn't a use), read in Conditions.evidence as
+# stats["_blood_rage_uses"]. Each use consumes all Rage (conditions._rage_held_once, as Dreadroar's "Lose all Rage":
+# rage_on_shift, it builds from 0 again at the net gain; MEDIUM), so the Rage held falls, and the Rage consumed a use is
+# published (build.blood_rage, a round behind). Its Frenzy Charges a second, 5% x Rage consumed a use x uses, reach the
+# charge model through Build.consume_gains keyed by its description (conditions._charge_rate's consume reader), where
+# the maximum, duration and consumers apply. Not read (labelled): its quality's "increased damage if you've consumed a
+# Frenzy Charge Recently" (damage_+%_if_consumed_frenzy_charge_recently: no reader of that condition on any tip, PoB
+# none either) and the alternate quality's extra-charge chance; a Rage-consumed reader other than the shift's
+# (_charge_flow["Rage"]) isn't fed. The Frenzy "use" box needed conditions._consumer's consume clause to stop at "gain"
+# (it read the description as spending Frenzy Charges, so the box was dropped with 2.2 held: that note).
+# Proofs (real PoB, Sword Slash + "Gain 5 Rage on Melee Hit"): POE2T31277 Rage held 29.99 -> 14.62 (29.2 consumed a use
+# at 0.114 uses/s), 312.73 -> 259.44 with nothing using Frenzy Charges (PoE2 charges have no inherent bonus: there it
+# only costs Rage, so the search leaves it out); POE2T31284 with "20% increased Attack Damage per Frenzy Charge": 0.167
+# Frenzy/s, 2.2 held, 312.73 -> 386.94.
+BLOOD_RAGE = "Blood Rage"
+BLOOD_RAGE_PER_RAGE = 0.05  # (blood_rage_surpassing_chance_%_to_gain_frenzy_charge_per_rage_consumed 5, every level)
+
+
+def blood_rage_frenzy(rage_each: float, uses: float, per: float = BLOOD_RAGE_PER_RAGE) -> float:
+    """Frenzy Charges a second: `per` (Surpassing chance a Rage, as a fraction) x Rage consumed a use x uses a second."""
+    return max(number(rage_each), 0.0) * max(number(per), 0.0) * max(number(uses), 0.0)
+
+
+def blood_rage_gains(build) -> dict[str, tuple[float, str]]:
+    """{Blood Rage's description: (Frenzy Charges a second, how)} for Build.consume_gains from build.blood_rage
+    ((Rage consumed a use, uses a second, how), published by conditions._rage_held_once); {} without it."""
+    got = getattr(build, "blood_rage", None)
+    if not rules10.on() or not got:
+        return {}
+    each, uses, how = got
+    ctx = getattr(build, "ctx", None)
+    text = ((getattr(ctx, "all_gems", None) or {}).get(BLOOD_RAGE) or {}).get("description") or ""
+    if not text:
+        return {}
+    rate = blood_rage_frenzy(each, uses)
+    return {text: (rate, (f"{BLOOD_RAGE}: {number(uses):.3f} uses/s ({how}) x {number(each):.1f} Rage consumed a use x "
+                          f"{BLOOD_RAGE_PER_RAGE:.0%} Surpassing a Rage = {rate:.3f} Frenzy Charges/s (one per 100%, "
+                          "the rest a chance; its Rage builds from 0 after each use, MEDIUM)"))}
