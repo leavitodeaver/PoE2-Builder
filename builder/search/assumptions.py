@@ -14354,6 +14354,8 @@ class Assumptions:
                                              models.number(m.support_stats.get(models.ETERNAL_MARK_STAT)) > 0)
                      for m in cc_marks], models.number(ambush_stats.get("Speed")))
             ambush_mods, ambush_notes = ambush_model(build, main, ambush_stats)
+            # (MECHR14: an Ambush-only set, e.g. Blade of Night's "Ambushing", no choice without an Ambush)
+            ambush_notes = ambush_notes + mechr1.ambush_set_note(main.name, number((build.ambush_share or (0.0,))[0]))
             # (MECHR1: "Ambushing Strikes are Lunaris Boosted" at that share, on a Strike main)
             lunaris_tags = ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or []
             lun_mods, lun_notes = mechr1.lunaris_ambush(

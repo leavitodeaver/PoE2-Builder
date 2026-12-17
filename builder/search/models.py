@@ -49409,8 +49409,12 @@ def rampage_slam_model(main: Skill | None, rate: dict | None, movement: float,
 # above) already says so; Gathering Storm's "Perfect Dash" / "Tempest Shockwave" and Perfect Strike's "Perfect Strike"
 # (PoB act_int / act_str stat sets) get the note here. A miss share would scale with the window (PoB's PerfectTiming
 # output): a human rate, never guessed (a question for the user, the plan's).
+# (MECHR14, the manager 17 Dec 01:47 row 2) Perfect Squall (1.0): "Releasing with Perfect Timing causes the arrow to
+# transform into a roaring squall Projectile ... bursts into a set of smaller erratic squalls": its "Large Squall" /
+# "Small Squall" sets are the perfect release (POE2T31216: the skeleton scored Large Squall, 4,296 vs the Arrow's 2,015).
 PERFECT_SETS = {"Gathering Storm": (("Perfect Dash", "Tempest Shockwave"), ("Normal Dash", "Shockwave")),
-                "Perfect Strike": (("Perfect Strike",), ("Normal Strikes",))}
+                "Perfect Strike": (("Perfect Strike",), ("Normal Strikes",)),
+                "Perfect Squall": (("Large Squall", "Small Squall"), ("Arrow",))}
 
 
 def perfect_timing_note(main: Skill | None, scored: str | None, sets: list[dict]) -> list[dict]:

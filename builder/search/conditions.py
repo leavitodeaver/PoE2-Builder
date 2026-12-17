@@ -15800,8 +15800,13 @@ STAT_SET_NEEDS = [
 # Gas Arrow's does: MEDIUM.) The other 1.0 "Gas Cloud" sets (Poison Trap, Pestilent Volley, Release Toxins: the game's
 # display_statset_no_hit_damage; the manager 12 Dec 08:52 (3)) are blocked too: their cloud's Poison is added beside the
 # scored set and their Explosion counted at the share Detonated (models.DETONATED_SETS' note, NO_HIT_PLAIN).
+# (MECHR14, the manager 17 Dec 01:47 row 2; an OVERCOUNT x8 on POE2T31216) Ethereal Knives' "Stealth" set: the 1.0
+# skill text "Using this Skill from Stealth ... throws spectral knives ... The spectral knives do not Hit targets or deal
+# damage, but inflict powerful Spectral Impales" (overlay EtherealKnivesPlayer), yet PoB scores the set as Hits (18,300
+# vs the Standard set's 2,271 on a +300% Attack Speed skeleton) and the skeleton picked it. Its Spectral Impales are
+# preview.knives' row (stealth_row), so the set is never the calculated one.
 NO_HIT_STAT_SETS = {"Ignited Ground": {"Incinerate", "Ball Lightning"}, "Oil Ground": {"Oil Grenade", "Oil Barrage"},
-                    "Poison Cloud": {"Gas Arrow"},
+                    "Poison Cloud": {"Gas Arrow"}, "Stealth": {"Ethereal Knives"},
                     "Gas Cloud": {"Acidic Concoction", "Poison Trap", "Pestilent Volley", "Release Toxins"}}
 
 

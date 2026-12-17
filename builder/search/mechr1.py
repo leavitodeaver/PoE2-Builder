@@ -1994,6 +1994,35 @@ def charged_set_note(main_name: str | None, makers: list[str], scored: str | Non
                      "the Blades"}]
 
 
+# --- An Ambush-only stat set (MECHR14, the manager 17 Dec 01:47 row 2; POE2T31216) --------------------------------------
+# Blade of Night (1.0 BladeOfNightPlayer): "When Ambushing, dash to your target and Hit all enemies within a wide swathe":
+# its "Ambushing" set (1,047 vs the Normal Strikes' 748 on the skeleton) is the Ambush use only. With no Ambush in the
+# build (build.ambush_share, preview.stealth.ambush_model: the build's own Stealth sources; 0 without one) it is not a
+# choice (set_never). With Ambushes the set stays PoB's on every use when picked (LOW: an OVERCOUNT by the non-Ambush
+# uses, named).
+AMBUSH_SETS = {"Blade of Night": "Ambushing"}
+AMBUSH_SET_ENTRY = "model-mechr14-ambush-set"
+
+
+def ambush_set_note(main_name: str | None, share: float) -> list[dict]:
+    """The note for an AMBUSH_SETS main: set_never with no Ambush share (see above); a LOW row with one."""
+    label = AMBUSH_SETS.get(main_name or "")
+    if not label:
+        return []
+    s = max(float(share or 0.0), 0.0)
+    if s > 0:
+        return [{"label": f"{main_name}: '{label}' is the Ambush use*", "value": f"{s:.0%} of uses Ambush",
+                 "confidence": "LOW", "entry": AMBUSH_SET_ENTRY,
+                 "basis": (f"the set is the Ambushing use only; {s:.0%} of uses Ambush, but PoB scores the set on every "
+                           "use when it is picked (an OVERCOUNT by the other uses, named)"),
+                 "play": "Ambush from Stealth with it"}]
+    return [{"label": f"{main_name}: '{label}' is the Ambush use*", "value": "0 (no Ambush)", "confidence": "MEDIUM",
+             "entry": AMBUSH_SET_ENTRY, "set_never": [label],
+             "basis": ("the set is the Ambushing use only (the skill's text) and the build has no Stealth source to "
+                       "Ambush from, so it is not a choice. Without Ambushes: 0"),
+             "play": "Add a Stealth source (Shroud, Duplicity ...) to Ambush with it"}]
+
+
 # --- A Sand Stance skill with Eroding Sands BESIDE the main (MECHR5, the manager 16 Dec 11:17 row 2; an UNDERCOUNT
 # before: break_others read 0 disks for it) -----------------------------------------------------------------------------
 # 1.0 KeywordPopups 698 Ready Stance (game 27404403): "Using a Skill normally breaks you out of Ready Stance, but
