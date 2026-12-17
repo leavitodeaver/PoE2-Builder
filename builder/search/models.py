@@ -868,7 +868,8 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
                             others: tuple[float, str] = (0.0, ""),
                             command_prior: float = 1.0,
                             command_extra: dict[str, float] | None = None,
-                            soul_groups: Iterable[int] = ()) -> tuple[list[dict], list[dict]]:
+                            soul_groups: Iterable[int] = (),
+                            stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(MECHC55) (mods, notes) for Archon of Undeath (see above). `command_extra` (MECHB114): command_uses' `extra`. `x`: ArchonDuration / ArchonRecovery totals (%);
     `effect`: ArchonEffect (%); `others`: (gains a second of the other Archon kinds the build has, how);
     `command_prior`: the Command Cooldown Recovery factor this model's last mods gave PoB (UNDEATH_COMMAND_STAT's note),
@@ -894,7 +895,7 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
         base = [replace(k, cooldown_recovery=(k.cooldown_recovery or 1.0) / prior) if k.summon and prior != 1.0 else k
                 for k in skills]  # (the gains come outside the Archon: its own Command speed-up taken back out)
     commands, command_parts = command_uses(base, command_extra) if on_command > 0 else (0.0, [])
-    offerings, offering_how, recast_row = offering_casts(skills, texts) if on_offering > 0 else (0.0, "", 0.0)
+    offerings, offering_how, recast_row = offering_casts(skills, texts, stats) if on_offering > 0 else (0.0, "", 0.0)
     rate = on_command / 100 * commands + on_offering / 100 * offerings
     parts = []
     if on_command > 0:
@@ -1000,7 +1001,8 @@ def undeath_limit_mix(count_at, limit: float, mix: tuple[float, float] | None) -
                    f"taken to stay out their duration)")
 
 
-def offering_casts(skills: list[Skill], texts: Iterable[str] | None = None) -> tuple[float, str, float]:
+def offering_casts(skills: list[Skill], texts: Iterable[str] | None = None,
+                   stats: dict | None = None) -> tuple[float, str, float]:
     """(MECHC55; RESEARCH49 R49-7, MEDIUM: each Offering cast creates an Offering, re-casts too) (Offerings created a
     second while the build feeds Archon of Undeath, how, the row's rate if re-casts didn't count): the build's Offering
     skills cast back to back (their PoB cast time), each needing an active Skeleton (KeywordPopups Offering: "Offering
@@ -1019,7 +1021,7 @@ def offering_casts(skills: list[Skill], texts: Iterable[str] | None = None) -> t
         return 0.0, ("no Persistent Skeleton for an Offering to target: 0" + (
             " (Umbral Well turns the Skeletal gems' minions into Umbral Souls: R95-2)" if umbral_well(list(texts or []))
             else "")), recast_row
-    revive, revive_how = revive_seconds(skeletons)
+    revive, revive_how = revive_seconds(skeletons, stats)  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
     cast = min((k.cast_time or 1.0) for k in offerings)
     supply = count / revive if revive > 0 else math.inf
     casts = min(1 / cast, supply)
@@ -2255,8 +2257,9 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
 def revive_seconds(reviving: list[Skill], stats: dict | None = None) -> tuple[float, str]:
     """Seconds a Reviving minion takes to revive: the count-weighted mean over the build's Reviving minion skills of their
     own base (reviveBase, else RESUMMON_SECONDS) over PoB's MinionRevivalSpeed, and how. (PARSE13) Given `stats` with
-    BUNKER_STAT, Siegebreaker's cut a Bunkerbuster cast too (parse13_lines.cut_revive); callers without stats read the
-    uncut timer (a longer revival: fewer deaths, more fallen; labelled in parse13_lines)."""
+    BUNKER_STAT, Siegebreaker's cut a Bunkerbuster cast too (parse13_lines.cut_revive). (PARSE14) Every caller passes the
+    build's BUNKER_STAT now (the Offering models, Kulemak's Dominion, Archon of Undeath's Offerings, the Cleric heals and
+    unbuilt_grants' rows read the uncut timer before: a small UNDERCOUNT of Siegebreaker's line there); without it, uncut."""
     seconds, how = _revive_seconds(reviving)
     casts, cut, _ = (stats or {}).get(BUNKER_STAT) or (0.0, 0.0, "")
     if casts > 0 and cut > 0:
@@ -31163,7 +31166,7 @@ def kulemak_dominion_model(main: Skill | None, main_types: set[str], skills: lis
     skeletons = [s for s in skills if s.summon and s.summon.get("persistent") and is_skeleton(s)
                  and not number(s.summon.get("duration"))]
     count = int(sum(number(s.summon.get("limit")) for s in skeletons))
-    revive, revive_how = revive_seconds(skeletons) if skeletons else (RESUMMON_SECONDS, "no skeletons")
+    revive, revive_how = revive_seconds(skeletons, boss_stats) if skeletons else (RESUMMON_SECONDS, "no skeletons")  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
     total, parts = 0.0, []
     for name in offerings:
         every = OFFERING_SECONDS[name]
@@ -42893,8 +42896,8 @@ def offering_untargeted(skills: list[Skill], texts: Iterable[str] | None) -> str
 
 
 def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | None,
-                        durations: dict[str, float] | None = None, texts: list[str] | None = None
-                        ) -> tuple[list[dict], list[dict]]:
+                        durations: dict[str, float] | None = None, texts: list[str] | None = None,
+                        stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Danse Macabre's Offerings count only the share of the fight the build's skeletons let them keep up (see above)."""
     offerings = [s for s in skills if s.name in OFFERING_SECONDS and s.group is not None
                  and DANSE_MACABRE in (supports or {}).get(s.group, [])]
@@ -42905,7 +42908,7 @@ def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | No
     if umbral_well(texts):  # (MECHB112: Umbral Well, no Skeleton stands)
         skeletons = []
     count = int(sum(number(s.summon.get("limit")) for s in skeletons))
-    revive, how = revive_seconds(skeletons) if skeletons else (RESUMMON_SECONDS, "no skeletons")
+    revive, how = revive_seconds(skeletons, stats) if skeletons else (RESUMMON_SECONDS, "no skeletons")  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
     mods, notes = [], []
     for offering in offerings:
         share, why = danse_share(number((durations or {}).get(offering.name)) or OFFERING_SECONDS[offering.name],
@@ -43102,8 +43105,8 @@ LUST_FOR_SACRIFICE = re.compile(
 
 
 def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: dict[int, list[str]] | None,
-                             durations: dict[str, float] | None = None, spikes: dict[str, dict] | None = None
-                             ) -> tuple[list[dict], list[dict]]:
+                             durations: dict[str, float] | None = None, spikes: dict[str, dict] | None = None,
+                             stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Lust for Sacrifice's Minion Damage at the share of the fight two different Offerings are up (see above)."""
     pct = sum(float(m.group(1)) for t in texts if (m := LUST_FOR_SACRIFICE.search(t.strip())))
     if pct <= 0:
@@ -43122,7 +43125,7 @@ def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: di
         why = (f"two Offerings ({', '.join(offerings)}) but {count} Persistent Skeleton{'s' if count != 1 else ''} to "
                "skewer: each Offering needs one, so both are never up together")
     else:
-        revive, how = revive_seconds(skeletons)
+        revive, how = revive_seconds(skeletons, stats)  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
         share = 1.0
         for name, s in offerings.items():
             if DANSE_MACABRE in (supports or {}).get(s.group, []):
@@ -61170,7 +61173,8 @@ def unwilling_add_share(boss: str | None, every: float) -> tuple[float, str]:
 
 def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | None, texts: list[str],
                           durations: dict[str, float] | None = None, boss: str | None = None,
-                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                          forbidden: set[str] = frozenset(),
+                          stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(JEWEL17) Each Offering (not Danse Macabre's) counted only for the share of the fight it has a target (see above)."""
     if OFFERING_TARGET_ENTRY in forbidden:
         return [], []
@@ -61185,7 +61189,7 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
     persistent = [s for s in skeletal if s.summon.get("persistent") and not number(s.summon.get("duration"))]
     temporary = [s for s in skeletal if number(s.summon.get("duration"))]
     count = 0 if umbral else int(sum(number(s.summon.get("limit")) for s in persistent))
-    revive, revive_how = revive_seconds(persistent) if persistent else (RESUMMON_SECONDS, "no Skeletons")
+    revive, revive_how = revive_seconds(persistent, stats) if persistent else (RESUMMON_SECONDS, "no Skeletons")  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
     mods, notes = [], []
     for offering in {s.name: s for s in offerings}.values():
         rows: list[str] = []

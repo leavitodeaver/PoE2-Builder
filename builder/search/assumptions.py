@@ -3569,7 +3569,8 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     alive = 1.0
     clerics = next((k for k in wanted if models.CLERIC in k[0]), None)
     if clerics is not None:
-        revive = models.revive_seconds([s for s in reviving if s.name == clerics[0]])[0]
+        revive = models.revive_seconds([s for s in reviving if s.name == clerics[0]],
+                                       {models.BUNKER_STAT: getattr(build, "bunker_casts", None)})[0]  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
         alive = 1 / (1 + deaths(clerics, 0.0) * revive)
     boon = any(s.name == models.ALCHEMISTS_BOON for s in found)
     if boon:  # (its per-level share, read only when it's in the build)
@@ -9106,7 +9107,8 @@ class Assumptions:
                 (sum(o[0] for o in others), "; ".join(o[1] for o in others)),
                 getattr(self, "undeath_command", 1.0),
                 command_extra=command_extras(build),  # (MECHB114: Mad Flight's presses, a round behind)
-                soul_groups=models.soul_crystal_groups(build.groups()))  # (MECHB118, 1.0.0 line 571 / 873: Undead)
+                soul_groups=models.soul_crystal_groups(build.groups()),  # (MECHB118, 1.0.0 line 571 / 873: Undead)
+                stats=stats)  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
             self.undeath_command = next((n.get(models.UNDEATH_COMMAND_STAT) for n in und_notes
                                          if n.get(models.UNDEATH_COMMAND_STAT)), 1.0)
             self.undeath_limit = next((n.get(models.UNDEATH_LIMIT_STAT) for n in und_notes
@@ -12456,16 +12458,17 @@ class Assumptions:
         offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
         spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]
                    if number(r.get("duration")) > 0} if offered else {})  # (MECHB83, A47-19: the build's durations)
-        danse_mods, danse_notes = models.danse_macabre_model(found, supports, spikes, texts)  # (MECH-B: Danse Macabre's second skeleton)
+        danse_mods, danse_notes = models.danse_macabre_model(found, supports, spikes, texts, stats=stats)  # (MECH-B: Danse Macabre's second skeleton)
         hand_mods, hand_notes = hand_mods + danse_mods, hand_notes + danse_notes
         if spikes or any(s.name in models.OFFERING_SECONDS for s in found):  # (JEWEL17: an Offering needs a Skeleton target)
             from builder.search import bosses as jw17_bosses
             jw17_boss = jw17_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)}).name
             jw17_offer_mods, jw17_offer_notes = models.offering_target_model(found, supports, texts, spikes, jw17_boss,
-                                                                             forbidden)
+                                                                             forbidden, stats=stats)
             hand_mods, hand_notes = hand_mods + jw17_offer_mods, hand_notes + jw17_offer_notes
         lust_mods, lust_notes = models.lust_for_sacrifice_model(texts, found, supports, spikes,
-                                                               getattr(build, "offering_spikes", None))  # (MECHB39: Lust for Sacrifice)
+                                                               getattr(build, "offering_spikes", None),
+                                                               stats=stats)  # (MECHB39: Lust for Sacrifice; PARSE14: stats' BUNKER_STAT)
         hand_mods, hand_notes = hand_mods + lust_mods, hand_notes + lust_notes
         # (MECHB112: the boss's areas kill Offering spikes, models.OFFERING_SPIKE_ENTRY; replaces MECHB35's labels)
         spike_mods, spike_notes = models.offering_spike_model(getattr(build, "offering_spikes", None) or {})
@@ -20356,7 +20359,8 @@ class Assumptions:
                                          {g["index"] for g in self.build.groups() if g.get("enabled") and g.get("fullDPS")}
                                          if hasattr(self.build, "groups") else None)
                 minions = [(r.name, number(models.copy_get(lives, r.name, r.group)), number(r.summon.get("limit")),
-                            models.revive_seconds([r])[0], copy_dps.get((r.name, r.group), 0.0),
+                            models.revive_seconds([r], {models.BUNKER_STAT: getattr(self.build, "bunker_casts", None)})[0],  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
+                            copy_dps.get((r.name, r.group), 0.0),
                             number(models.copy_get(regens, r.name, r.group)))
                            for r in reviving if number(models.copy_get(lives, r.name, r.group)) > 0]
                 added, pact_mods, pact_notes = models.fit_added(*models.pact_press_model(
