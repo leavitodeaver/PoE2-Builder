@@ -27259,7 +27259,7 @@ def spectre_spread_share(facts: dict, radius: float) -> float:
     if not facts or facts.get("area") or facts.get("no_damage"):
         return 1.0
     p = spread_hit_share(facts["spread"], radius, facts.get("lobbed", False))
-    return 1 - (1 - p) ** max(intentry_count(facts.get("count")), 1)
+    return 1 - (1 - p) ** max(int(entry_count(facts.get("count"))), 1)
 
 
 def spectre_spread_mods(groups: list[dict], forbidden: set[str] = frozenset(),
