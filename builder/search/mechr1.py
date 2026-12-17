@@ -429,6 +429,25 @@ def arena_blood_loss(skills: list[dict], texts: list[str]) -> tuple[float, str]:
 SLICING_WINDS_BLADES = 1.0
 
 
+def slicing_winds_uptime(build, main, stats: dict) -> float:
+    """(MECHR13, AUDIT100 A67-393) Slicing Winds' buff uptime (0..1) for THIS models() pass. gem-10's writer
+    (r10_gemr1.slicing_winds, which resets then sets build.slicing_winds_up) runs later in Assumptions.models() than the
+    Wind Blade reader (a trial merge of mech-r1 + gem-10: reader ~9595, writer ~14389), so reading the attribute gave the
+    PREVIOUS pass's value (another candidate's or a rejected trial's). Here the writer is run first, for its uptime
+    only (its mods are the later call's; the call is idempotent: same build, main and stats, so both calls agree), and
+    the uptime it publishes is read. Without gem-10's module (mech-r1 alone) nothing writes it: 0, never a stale
+    attribute."""
+    try:
+        from builder.search import r10_gemr1
+    except ImportError:
+        return 0.0
+    writer = getattr(r10_gemr1, "slicing_winds", None)
+    if writer is None:
+        return 0.0
+    writer(build, main, stats)
+    return min(1.0, max(0.0, number(getattr(build, "slicing_winds_up", 0.0))))
+
+
 def is_sword_attack(build, main) -> bool:
     """(MECHR8) Whether the main skill is an Attack and the main hand (Weapon 1) holds a Sword (its item type).
     False when unknown."""

@@ -9513,9 +9513,9 @@ class Assumptions:
                 "activeSkills", supportStats=[mechr1.WIND_BLADE_STAT])["skills"] if r.get("name") == main.name
                 and r.get("group") == main.group and not r.get("disabled")), 0.0)
             # (MECHR8) Slicing Winds' buff: its Sword Attacks apply 1 Wind Blade while it is up (gem-10's
-            # r10_gemr1.slicing_winds publishes the uptime as build.slicing_winds_up; 0 until it does)
-            mr1w_sw = min(1.0, max(0.0, number(getattr(build, "slicing_winds_up", 0.0)))) if mechr1.is_sword_attack(
-                build, main) else 0.0
+            # r10_gemr1.slicing_winds publishes the uptime as build.slicing_winds_up; 0 until it does). (MECHR13,
+            # A67-393) run for THIS pass: the writer sits later in models(), so the attribute alone was a pass stale.
+            mr1w_sw = mechr1.slicing_winds_uptime(build, main, stats) if mechr1.is_sword_attack(build, main) else 0.0
             mr1w_k += mr1w_sw * mechr1.SLICING_WINDS_BLADES
             if mr1w_k > 0:
                 mr1w_mods, mr1w_notes = mechr1.wind_blade_model(
