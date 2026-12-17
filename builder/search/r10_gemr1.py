@@ -5068,24 +5068,45 @@ BLOOD_POOL_ID = "TriggeredSandDiskBloodGroundPlayer"
 BLOOD_POOL_SECONDS = 4.0
 
 
-def blood_pool_model(dot: float, seconds: float, events: float, events_how: str, counted: float
-                     ) -> tuple[float, list[dict]]:
+# (GEMR19, RESEARCH120 B33, MEDIUM) Blood Ground from several makers does NOT stack on the boss: one 'Blood' ground type
+# with one debuff (architect_ground_blood, MergeMode 3; KW 174: debuffs of the same type don't stack), so only the
+# strongest DoT applies. blood_ground_dps: the makers' (DoT, uptime) taken independent in time, each counted only while
+# no stronger one is up (at full uptimes: the max, never the sum). Blood Pool adds what it brings beyond the build's other
+# counted makers (Knight's Vaal Standard Blood Fields: build.vaal_blood_ground, a round behind).
+def blood_ground_dps(makers) -> float:
+    """The boss's Blood Ground DPS from [(DoT a second, uptime 0..1), ...]: the strongest up at each moment (B33)."""
+    total, none_stronger = 0.0, 1.0
+    for dot, up in sorted(((max(number(d), 0.0), min(max(number(u), 0.0), 1.0)) for d, u in makers), reverse=True):
+        total += dot * up * none_stronger
+        none_stronger *= 1 - up
+    return total
+
+
+def blood_pool_model(dot: float, seconds: float, events: float, events_how: str, counted: float,
+                     others: list[tuple[float, float, str]] | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes): Blood Pool's DoT `dot` x its Blood Ground's uptime from `events` disk expiries a second,
-    less PoB's `counted` always-up figure."""
+    less PoB's `counted` always-up figure; with `others` [(DoT, uptime, name)] (the build's other counted Blood Ground
+    makers), only what it adds beyond them (blood_ground_dps: the strongest applies, B33)."""
     seconds = number(seconds) or BLOOD_POOL_SECONDS
     up = min(1.0, max(number(events), 0.0) * seconds)
-    have = max(number(dot), 0.0) * up
+    alone = max(number(dot), 0.0) * up
+    others = [o for o in (others or []) if number(o[0]) > 0 and number(o[1]) > 0]
+    pairs = [(o[0], o[1]) for o in others]
+    have = blood_ground_dps([(dot, up)] + pairs) - blood_ground_dps(pairs) if others else alone
+    beside = (f" With {', '.join(f'{o[2]} ({number(o[0]):,.1f} a second, up {number(o[1]):.0%})' for o in others)} also "
+              f"under the boss, only the strongest Blood Ground applies (RESEARCH120 B33, MEDIUM: one ground debuff): "
+              f"{have:,.1f} beyond them (alone {alone:,.1f}).") if others else ""
     return have - counted, [{
         "label": "Blood Pool: Blood Ground where Sand Disks expire*", "value": f"{have:,.1f} DPS",
         "confidence": "MEDIUM-LOW" if up > 0 else "MEDIUM", "entry": "model-gemr16-blood-pool",
         "basis": (f"{events:.3f} Sand Disk expiries a second ({events_how}) x {seconds:g} s = Blood Ground up {up:.0%} "
-                  f"(overlapping grounds one DoT), at {dot:,.1f} a second; the boss taken inside it (LOW). "
+                  f"(overlapping grounds one DoT), at {dot:,.1f} a second; the boss taken inside it (LOW).{beside} "
                   + (f"PoB counts {counted:,.1f} always up, so {have - counted:+,.1f} is added. " if counted > 0 else "")
                   + "Sand Disk makers not read yet (Sword Slash / Perforate from Sand Stance, Gladiator's Prowess, "
                   "the Glory disk) would add to it (an UNDERCOUNT where the build has them). Other Blood Ground "
-                  "(Blade Plunge from Blood Stance, Vaal Standard's Blood Fields, Blood Nova) is its own skill's, "
-                  "counted by its own model; whether two makers' grounds stack on the boss is UNVERIFIED (RESEARCH120 "
-                  "B10)"),
+                  "(Blade Plunge from Blood Stance, Vaal Standard's Blood Fields, Blood Nova) is its own skill's; "
+                  "they don't stack (B33): Vaal Standard's is read here; Blade Plunge's Blood Ground set (PoB's own "
+                  "Blade Plunge entry) isn't combined with it yet (an OVERCOUNT where both are under the boss)"),
         "play": ("Make Sand Disks near the boss: each one that expires leaves Blood Ground for 4 s. Without Sand Disks: "
                  f"0; as built: {have:,.1f} DPS")}]
 

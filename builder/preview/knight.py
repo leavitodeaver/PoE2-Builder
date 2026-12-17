@@ -432,6 +432,10 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
         up = standard_uptime(sources)
         dot = spec["dot"] * vaal_growth(lvl)
         added = up * dot
+        try:  # (GEMR19, B33: read by assumptions' Blood Pool block, a round behind)
+            build.vaal_blood_ground = (dot, up)
+        except Exception:
+            pass
         basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) taken to stand while the Banner does, the boss "
                  f"in one (LOW): {up:.0%} of the fight x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
                  f"{vaal_growth(lvl):.1f}, the Blood Field's own 1.0 row to level {lvl}, LOW; one field at a time, as "
@@ -621,6 +625,10 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.preview.master_at_arms import points_text
     from builder.search import conditions, models, valour
 
+    try:  # (GEMR19, RESEARCH120 B33: the Vaal Blood Fields' (DoT, uptime) for Blood Pool's strongest-ground reading)
+        build.vaal_blood_ground = None
+    except Exception:  # (a frozen test double)
+        pass
     if main is None or not is_knight(build):
         return [], [], 0.0
     lvl = knight_level(build)

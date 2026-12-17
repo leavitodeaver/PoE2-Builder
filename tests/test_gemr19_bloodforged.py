@@ -88,3 +88,18 @@ def test_bf_groups_and_no_copy():
     assert g.bf_spots(build) == [] and g.bf_groups(build, g.BF_PUSTULE_ID) == set()
     build = _build([{"name": "Toxic Pustules", "id": g.BF_PUSTULE_ID}], [{}])
     assert g.bf_groups(build, g.BF_PUSTULE_ID) == {7}
+
+
+def test_blood_ground_strongest_only():
+    """(RESEARCH120 B33) Blood Ground from several makers: only the strongest applies, never the sum."""
+    from builder.search import r10_gemr1 as g
+    assert g.blood_ground_dps([]) == 0.0
+    assert g.blood_ground_dps([(100.0, 1.0), (60.0, 1.0)]) == pytest.approx(100.0)  # (full uptimes: the max)
+    assert g.blood_ground_dps([(60.0, 0.5), (100.0, 0.5)]) == pytest.approx(100 * 0.5 + 60 * 0.5 * 0.5)
+    # Blood Pool beside the Vaal Blood Fields: only what it adds beyond them
+    added, notes = g.blood_pool_model(100.0, 4.0, 0.25, "disks", 0.0, [(60.0, 1.0, "Vaal Standard's Blood Fields")])
+    assert added == pytest.approx(100.0 - 60.0) and "only the strongest Blood Ground applies" in notes[0]["basis"]
+    added, _ = g.blood_pool_model(50.0, 4.0, 0.25, "disks", 0.0, [(60.0, 1.0, "Vaal")])
+    assert added == pytest.approx(0.0)  # (a weaker pool under an always-up stronger field adds nothing)
+    added, _ = g.blood_pool_model(100.0, 4.0, 0.125, "disks", 10.0)  # (alone: as before, less PoB's always-up count)
+    assert added == pytest.approx(100 * 0.5 - 10.0)
