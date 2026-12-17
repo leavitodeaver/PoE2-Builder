@@ -13854,7 +13854,7 @@ class Assumptions:
         hand_mods += [models.added_input("BloodHunt", blood)] if blood > 0 else []
         hand_notes += blood_notes
         if main is not None and rules10.on():  # (MECHR8: Rending Dash Consumes the boss's Blood Loss as Life Loss)
-            mr8d = self.side_uses(main, (mechr1.RENDING_DASH,))
+            mr8d = self.side_named_uses(main, (mechr1.RENDING_DASH,))
             mr8d_dps, mr8d_notes = (0.0, [])
             if mr8d:
                 mr8d_hit = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage",
@@ -21843,7 +21843,7 @@ class Assumptions:
                 "skill, a small OVERCOUNT" if row.get("name") in swap else ""))
         return rate, ("Detonators: " if names is None else "") + "; ".join(parts)
 
-    def side_uses(self, main, names) -> list[tuple[str, float, dict]]:
+    def side_named_uses(self, main, names) -> list[tuple[str, float, dict]]:
         """(MECHR8) [(name, uses a second, levelStats)] for the enabled side groups (not the main's) holding a skill named
         in `names`: each at its own rate (conditions.skill_use_rate: its cooldown, else the search's press choice, else
         0) and its levelStats (the gem level's, constants included)."""
@@ -21866,7 +21866,7 @@ class Assumptions:
         """(MECHR8; mechr1.WIND_BLADE_CONSUMERS' note) [(name, uses a second, magnitude %)] for the side groups whose
         skill sets the boss's Wind Blades off (side_uses), the magnitude from its levelStats, else the level-20 value."""
         return [(name, uses, number(level.get(mechr1.WIND_BLADE_CONSUME_STAT)) or mechr1.WIND_BLADE_CONSUMERS[name])
-                for name, uses, level in self.side_uses(main, mechr1.WIND_BLADE_CONSUMERS)]
+                for name, uses, level in self.side_named_uses(main, mechr1.WIND_BLADE_CONSUMERS)]
 
     def stun_primers(self, main_index: int) -> tuple[float, str]:
         """(% of the boss's Heavy Stun bar a second, how) built by the build's enabled groups outside the main one (GEM18,
