@@ -148,13 +148,24 @@ def test_a_spectres_own_maim_sets_the_maimed_share():
 
 def test_batch_3_bleed_gain_as_fire_and_stun_buildup_go_on_the_minion():
     stats = models.spectre_skill_stats()
-    assert stats["MASKelpDregCrossbowPhys"] == {models.SPECTRE_BLEED_STAT: 20.0}
+    # (FIXUP9: STALE: Kelp Dreg's crossbow bleed chance is the data in force's: PoB 0.5 vendor Data/Skills/spectre.lua
+    # 7971 holds 20, the 1.0.0c overlay data/pob-data-1_0/game-27464856 Data/Skills/spectre.lua 7935 holds 50)
+    from builder.pob import data10
+    bleed = 50.0 if data10.active() else 20.0
+    assert stats["MASKelpDregCrossbowPhys"] == {models.SPECTRE_BLEED_STAT: bleed}
     assert stats["MPSBoneRabbleBurningArrow"] == {models.SPECTRE_FIRE_STAT: 30.0}
-    assert stats["GAGoblinArenaBeastHeadbutt"][models.SPECTRE_STUN_STAT] == 100.0
+    # (FIXUP9: STALE: the headbutt's stun stat is 0.5's hit_damage_stun_multiplier_+% 100 (vendor spectre.lua, no PoB
+    # statMap: ours to read); the overlay's is active_skill_hit_damage_stun_multiplier_+%_final 100, which PoB's own
+    # SkillStatMap.lua 1676 maps (EnemyHeavyStunBuildup MORE): PoB's there, not read again)
+    rows = [("MASKelpDregCrossbowPhys", "BleedChance", "BASE", bleed),
+            ("MPSBoneRabbleBurningArrow", "PhysicalDamageGainAsFire", "BASE", 30.0)]
+    if data10.active():
+        assert models.SPECTRE_STUN_STAT not in stats["GAGoblinArenaBeastHeadbutt"]
+    else:
+        assert stats["GAGoblinArenaBeastHeadbutt"][models.SPECTRE_STUN_STAT] == 100.0
+        rows.append(("GAGoblinArenaBeastHeadbutt", "EnemyHeavyStunBuildup", "INC", 100.0))
     owners = {sid: mid for mid, (skills, _) in models.monster_skill_lists().items() for sid in skills}
-    for sid, name, kind, value in (("MASKelpDregCrossbowPhys", "BleedChance", "BASE", 20.0),
-                                   ("MPSBoneRabbleBurningArrow", "PhysicalDamageGainAsFire", "BASE", 30.0),
-                                   ("GAGoblinArenaBeastHeadbutt", "EnemyHeavyStunBuildup", "INC", 100.0)):
+    for sid, name, kind, value in rows:
         mid = owners[sid]
         at = models.monster_skill_lists()[mid][0].index(sid) + 1
         mods, notes = models.spectre_stat_mods([spectre_group(7, mid, at)])

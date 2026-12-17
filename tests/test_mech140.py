@@ -170,13 +170,18 @@ SILVERFIST = "Metadata/Monsters/Quadrilla/QuadrillaBossMinion1"
 
 def test_a_spectre_skill_that_cant_be_evaded_sets_cannot_be_evaded_on_its_minion():
     stats = models.spectre_skill_stats()
-    assert stats["GAQuadrillaBossRectSlam"].get(models.SPECTRE_EVADE_STAT) == 1.0
+    # (FIXUP9: STALE: PoB 0.5's Pillar Slam carries the flag (vendor Data/Skills/spectre.lua 8629); the 1.0.0c overlay
+    # data/pob-data-1_0/game-27464856 Data/Skills/spectre.lua 8565 ff. doesn't (voll_slam_damage_+%_final_at_centre 20
+    # instead; the flag is in no block of that file, and in no GrantedEffectStatSets Implicit / Constant stats of
+    # data/game-27464856), so the reader correctly sets nothing there; the model's path is pinned by the sample below)
+    flagged = stats["GAQuadrillaBossRectSlam"].get(models.SPECTRE_EVADE_STAT) == 1.0
     assert models.SPECTRE_EVADE_STAT not in stats.get("MASKelpDregCrossbow", {})
     slam = models.monster_skill_lists()[SILVERFIST][0].index("GAQuadrillaBossRectSlam") + 1
     group = {"index": 5, "enabled": True, "skills": [{"id": "SummonBeastPlayer", "name": "Tamed Companion",
                                                        "minion": SILVERFIST, "minionSkill": slam}]}
     mods, notes = models.spectre_stat_mods([group])
-    assert {**models.raw_mod("CannotBeEvaded", "FLAG", 1, tag=models.SPECTRE_ENTRY, minion=True), "group": 5} in mods
-    assert any("can't be Evaded" in n["basis"] for n in notes)
+    evade = {**models.raw_mod("CannotBeEvaded", "FLAG", 1, tag=models.SPECTRE_ENTRY, minion=True), "group": 5}
+    assert (evade in mods) == flagged
+    assert any("can't be Evaded" in n["basis"] for n in notes) == flagged
     sample = 'skills["F"] = {\n\tstats = {\n\t\t"base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked",\n\t},\n}\n'
     assert models.spectre_skill_stats(sample) == {"F": {models.SPECTRE_EVADE_STAT: 1.0}}

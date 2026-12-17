@@ -60,8 +60,17 @@ def test_several_snipers_fire_gas_arrows_in_turn(monkeypatch):
     three = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0, 0.0, 3)[2][0]
     assert one["uses"] == pytest.approx(1 / 6) and three["uses"] == pytest.approx(0.5) and "R102-8" in three["basis"]
     monkeypatch.setenv("POE2_RULES", "1.0")
+    # (FIXUP9: STALE, as FIXUP8's test_r10_mechbb1: sniper_cooldown_scale's x4/6 applies on PoB's 0.5 data only; the
+    # 1.0.0c overlay data/pob-data-1_0/game-27464856 Skills/minion.lua 166 gives GasShotSkeletonSniperMinion cooldown 4
+    # itself: pinned to the 0.5 data (impact's Cooldown 6), then the 1.0 data's own 4 read as it is)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
     one = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0)[2][0]
     three = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0, 0.0, 3)[2][0]
+    assert one["uses"] == pytest.approx(1 / 4) and three["uses"] == pytest.approx(0.75)
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    impact10 = {**impact, "Cooldown": 4.0}
+    one = models.sniper_gas_arrow_model(impact10, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0)[2][0]
+    three = models.sniper_gas_arrow_model(impact10, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0, 0.0, 3)[2][0]
     assert one["uses"] == pytest.approx(1 / 4) and three["uses"] == pytest.approx(0.75)
 
 
