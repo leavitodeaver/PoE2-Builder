@@ -2307,6 +2307,17 @@ COURSING_ENERGY = re.compile(r"^Lightning Damage from Hits against (?:Enemies|Ta
 COURSING_ENTRY = "model-mechr23-coursing-energy"
 
 
+def top_or_hands(stats: dict, field: str) -> float:
+    """(MECHR28, POE2T32028) `field` from a bridge stats read: its top-level value, else the mean of the hands'
+    ("MainHand.<field>" / "OffHand.<field>", read with it): PoB writes an Attack's per-type hit averages in its hands'
+    passes only, so a top-level read gives an Attack 0."""
+    top = number((stats or {}).get(field))
+    if top:
+        return top
+    hands = [number(stats.get(f"{h}.{field}")) for h in ("MainHand", "OffHand") if (stats or {}).get(f"{h}.{field}") is not None]
+    return sum(hands) / len(hands) if hands else 0.0
+
+
 def coursing_energy_model(texts, main_name: str | None, ground: tuple | None, already: bool,
                           lightning: float = 1.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for COURSING_ENERGY (above): `ground` = build.shocked_ground_up (share, how); `already`: the main's

@@ -11377,7 +11377,11 @@ class Assumptions:
                                      without=[mechr1.COURSING_ENTRY])["sets"]
             mr23ce_row = next((r for r in mr23ce_rows if r.get("label") == main.stat_set), None) or (
                 mr23ce_rows[0] if mr23ce_rows else {})
-            mr23ce_light = number(build.call("stats", fields=["LightningHitAverage"]).get("LightningHitAverage"))
+            # (MECHR28, POE2T32028: an Attack keeps LightningHitAverage per hand only, CalcOffence's hand passes, so a
+            # Lightning Arrow main read 0 Lightning and the line never applied: the top level, else the hands' mean)
+            mr23ce_st = build.call("stats", fields=["LightningHitAverage", "MainHand.LightningHitAverage",
+                                                    "OffHand.LightningHitAverage"])
+            mr23ce_light = mechr1.top_or_hands(mr23ce_st, "LightningHitAverage")
             mr23ce_mods, mr23ce_notes = mechr1.coursing_energy_model(
                 texts, main.name, getattr(build, "shocked_ground_up", None),
                 number(mr23ce_row.get("ElectrocuteLightningMax")) > 0, mr23ce_light)

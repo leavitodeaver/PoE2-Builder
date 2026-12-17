@@ -11789,6 +11789,18 @@ function bridge.setRates(args)
 					entry[field] = jsonNumber(output[field])
 				end
 			end
+			-- (MECHR28: an Attack's Electrocute fields are set in its hands' passes only, CalcOffence 5085-5087: the most of
+			-- the hands where the top level has none, mechr1.coursing_energy_model's "already")
+			if entry.ElectrocuteLightningMax == nil then
+				local most = nil
+				for _, hand in ipairs({ "MainHand", "OffHand" }) do
+					local v = type(output[hand]) == "table" and output[hand].ElectrocuteLightningMax
+					if type(v) == "number" and (most == nil or v > most) then
+						most = v
+					end
+				end
+				entry.ElectrocuteLightningMax = most and jsonNumber(most) or nil
+			end
 			-- (R10 MECHAB1, 1.0.0 line 890: the set's base damage multiplier at its gem level, as CalcOffence 4131 reads
 			-- it, and that level; mecha2.gas_arrow_10_ratio lifts Gas Arrow's to its 1.0 values from PoB's own)
 			local effect = env.player.mainSkill.activeEffect
