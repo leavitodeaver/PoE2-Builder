@@ -13891,6 +13891,13 @@ JAGGED_SUPPORT_NAMES = JAGGED_I_NAMES + JAGGED_II_NAMES
 # x the duration lines, as the other sources); its 1.0 wording is the note's (UNVERIFIED), and no 0.5 line has it
 # (checked: grep -i "to create Jagged Ground" over game 26650308 and PoB's ModCache: only the supports' own text).
 JAGGED_SLAM_LINE = re.compile(r"(\d+(?:\.\d+)?)% chance for Slam Skills to create Jagged Ground", re.I)
+# (R10 PARSE12) Caged Mammoth's UniqueJaggedGroundOnAftershockChance1 (overlay game-27434897 ModItemExclusive 6345):
+# "Aftershocks of Slam skills have (10-20)% chance to create Jagged Ground": a patch per Aftershock of the main Slam at
+# that chance (the Aftershock chance: models.aftershock_chance, as Jagged Ground II reads it). PoB 1.0 parses nothing of it
+# (POE2T31135). Carrier checked: the overlay's ModItemExclusive / ModItem texts for "Aftershocks of Slam skills have":
+# this mod only (poe2db not checked: UNVERIFIED second source).
+JAGGED_AFTERSHOCK_LINE = re.compile(r"Aftershocks of Slam skills have (\d+(?:\.\d+)?)% chance to create Jagged Ground",
+                                    re.I)
 
 
 def jagged_i_seconds() -> float:
@@ -14000,6 +14007,17 @@ def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], s
         up = walk(min(1.0, rate * seconds), seconds, rate)
         parts.append(f"{slam_chance:.0%} chance for Slam Skills to create Jagged Ground ({uses:.2f} slams/s): {up:.0%}")
         off *= 1 - up
+    after_chance = min(1.0, sum(float(m.group(1)) for t in texts or []
+                                if (m := JAGGED_AFTERSHOCK_LINE.search(t))) / 100)
+    if after_chance > 0 and slam:  # (R10 PARSE12: Caged Mammoth, JAGGED_AFTERSHOCK_LINE's note)
+        rate = uses * min(1.0, aftershock_pct / 100) * after_chance
+        up = walk(min(1.0, rate * seconds), seconds, rate)
+        if up > 0:
+            parts.append(f"{after_chance:.0%} chance for an Aftershock to create Jagged Ground ({aftershock_pct:.0f}% "
+                         f"Aftershock chance, {uses:.2f} slams/s): {up:.0%}")
+            off *= 1 - up
+        else:
+            notes.append("Aftershocks of Slam skills can create Jagged Ground: the main slam has no Aftershock chance")
     if has_gem(main_gems, JAGGED_II_NAMES) and slam:  # (1.0: Tectonic Ground)
         rate = uses * min(1.0, aftershock_pct / 100)
         up = walk(min(1.0, rate * seconds), seconds, rate)

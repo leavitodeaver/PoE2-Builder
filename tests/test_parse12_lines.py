@@ -131,3 +131,21 @@ def test_dreadroar_steady_level_within_one_rage_is_at_maximum():
     # POE2T31138: 30 Rage a hit, the climb capped at its steady 29.07 of 30: at maximum (whole Rage, decay between hits)
     entries, _ = p.dreadroar_life_income([DREAD], (29.07, 0.112, 1, 15, "Infernal Cry"), 30.0, 1425.0)
     assert entries[0]["per_second"] == pytest.approx(0.112 * 0.30 * 1425.0)
+
+
+MAMMOTH = "Aftershocks of Slam skills have 15% chance to create Jagged Ground"
+
+
+def test_caged_mammoth_jagged_ground_per_aftershock():
+    from builder.search import conditions
+
+    stats = {"Speed": 1.0, "AreaOfEffectRadius": 0}
+    none, _ = conditions.jagged_ground("Boneshatter", {"Slam", "Attack"}, set(), stats, 0.0, 50.0, 0.0, [])
+    assert none == 0.0
+    up, how = conditions.jagged_ground("Boneshatter", {"Slam", "Attack"}, set(), stats, 0.0, 50.0, 0.0, [MAMMOTH])
+    assert up > 0 and "Aftershock to create Jagged Ground" in how
+    # no Aftershock chance: no patch
+    zero, how0 = conditions.jagged_ground("Boneshatter", {"Slam", "Attack"}, set(), stats, 0.0, 0.0, 0.0, [MAMMOTH])
+    assert zero == 0.0 and "no Aftershock chance" in how0
+    # not a Slam: nothing
+    assert conditions.jagged_ground("Spark", {"Spell"}, set(), stats, 0.0, 50.0, 0.0, [MAMMOTH])[0] == 0.0

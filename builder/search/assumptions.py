@@ -26645,6 +26645,7 @@ class Assumptions:
             # (R10 MECH146, 1.0.0 line 1501: a hammer's "chance for Slam Skills to create Jagged Ground" line; the lines
             # read only for a Slam with no named source)
             if "Slam" not in main_types or not any(conditions_mod.JAGGED_SLAM_LINE.search(line["text"])
+                                                   or conditions_mod.JAGGED_AFTERSHOCK_LINE.search(line["text"])
                                                    for line in self.build.call("sourceLines")["lines"]):
                 return 0.0, "no source of Jagged Ground on the main skill"
         stats = {**self.build.call("stats", fields=models.MODEL_FIELDS + ["enemySkillTime", "EvadeChance",
@@ -26658,7 +26659,8 @@ class Assumptions:
         if conditions_mod.has_gem(main_gems, conditions_mod.JAGGED_I_NAMES):
             gains = sum(r[0] for t in texts if (r := conditions_mod._charge_rate(t, "Endurance", stats)) is not None)
         aftershock = 0.0
-        if conditions_mod.has_gem(main_gems, conditions_mod.JAGGED_II_NAMES):
+        if conditions_mod.has_gem(main_gems, conditions_mod.JAGGED_II_NAMES) or any(
+                conditions_mod.JAGGED_AFTERSHOCK_LINE.search(t) for t in texts):  # (PARSE12: Caged Mammoth too)
             aftershock = models.aftershock_chance(texts, (main_group or {}).get("gems") or [], True, True,
                                                   any("Shapeshift" in t for t in main_types))[0]
         rage = conditions_mod.rage_held(texts, stats)[0] if main == "Furious Slam" else 0.0
