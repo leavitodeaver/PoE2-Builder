@@ -12438,10 +12438,13 @@ class Assumptions:
             bx_reach = models.EXPLODE_REACH + bx_bosses.hit_radius({"_boss": bx_boss.name})[0]
             bx_close, bx_share, bx_how = bx_bosses.adds_near(bx_boss.name, bx_reach)
             bx_resists = build.call("enemyResists")
-            bx_mods, bx_notes = models.burning_explode_model(
-                texts, stats, (bx_close, bx_share, f"within {bx_reach:.1f} m of {bx_boss.name}'s centre: {bx_how}"),
-                bx_bosses.add_life(bx_boss.name)[0],
-                models.number(bx_resists.get("Fire")) if bx_resists.get("found") else 0.0)
+            bx_near = (bx_close, bx_share, f"within {bx_reach:.1f} m of {bx_boss.name}'s centre: {bx_how}")
+            bx_life = bx_bosses.add_life(bx_boss.name)[0]
+            bx_fire = models.number(bx_resists.get("Fire")) if bx_resists.get("found") else 0.0
+            if (bx_map := packs_mod.map_near(build)) is not None:  # (PARSE16: a mapping request's packs)
+                bx_near, bx_life = bx_map
+                bx_fire = packs_mod.enemy_resist(build, "fire", bx_fire)
+            bx_mods, bx_notes = models.burning_explode_model(texts, stats, bx_near, bx_life, bx_fire)
             hand_mods, hand_notes = hand_mods + bx_mods, hand_notes + bx_notes
         if any(models.AILMENT_EXPLODE.match(t.strip()) for t in texts):  # (SEARCHB21: Bleeding / Shocked adds explode)
             from builder.search import bosses as ax_bosses
@@ -12451,12 +12454,17 @@ class Assumptions:
             ax_close, ax_share, ax_how = ax_bosses.adds_near(ax_boss.name, ax_reach)
             ax_resists = build.call("enemyResists")
             ax_config = build.call("getConfig")["input"]
+            ax_near = (ax_close, ax_share, f"within {ax_reach:.1f} m of {ax_boss.name}'s centre: {ax_how}")
+            ax_life = ax_bosses.add_life(ax_boss.name)[0]
+            ax_light = models.number(ax_resists.get("Lightning")) if ax_resists.get("found") else 0.0
+            ax_armour = models.number(ax_bosses.defence_vars(ax_boss.name)["enemyArmour"])
+            if (ax_map := packs_mod.map_near(build)) is not None:  # (PARSE16: a mapping request's packs; the map
+                # monster's Armour as PoB's enemy holds it, map_enemy_config)
+                ax_near, ax_life = ax_map
+                ax_light = packs_mod.enemy_resist(build, "lightning", ax_light)
+                ax_armour = models.number(ax_config.get("enemyArmour"))
             ax_mods, ax_notes = models.ailment_explode_model(
-                texts, stats, (ax_close, ax_share, f"within {ax_reach:.1f} m of {ax_boss.name}'s centre: {ax_how}"),
-                ax_bosses.add_life(ax_boss.name)[0],
-                models.number(ax_resists.get("Lightning")) if ax_resists.get("found") else 0.0,
-                models.number(ax_bosses.defence_vars(ax_boss.name)["enemyArmour"]),
-                models.number(ax_config.get("enemyPhysicalReduction")))
+                texts, stats, ax_near, ax_life, ax_light, ax_armour, models.number(ax_config.get("enemyPhysicalReduction")))
             hand_mods, hand_notes = hand_mods + ax_mods, hand_notes + ax_notes
         if any(models.BLOODBARRIER.match(t.strip()) for t in texts):  # (SEARCHB21: Bloodbarrier's Corrupted Blood on Block)
             from builder.search import boss_hits as bb_hits, bosses as bb_bosses
@@ -12482,9 +12490,11 @@ class Assumptions:
                              ["skills"] if r.get("name") == models.FEN_TOAD and r.get("levelStats")), {})
             ft_boss = ft_bosses.of({"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or ft_bosses.DEFAULT})
             ft_reach = (number(ft_rate.get("AreaOfEffectRadius")) / 10 or 2.5) + ft_bosses.hit_radius({"_boss": ft_boss.name})[0]
+            ft_map = packs_mod.map_near(build)  # (PARSE16: a mapping request's packs)
             ft_mods, ft_notes = models.fen_toad_model(
                 ft_rate, number(ft_level.get(models.FEN_TOAD_CHANCE_STAT, 25.0)), models.kill_rate(stats),
-                ft_bosses.adds_near(ft_boss.name, ft_reach), bool(ft_groups[0].get("fullDPS")))
+                ft_map[0] if ft_map is not None else ft_bosses.adds_near(ft_boss.name, ft_reach),
+                bool(ft_groups[0].get("fullDPS")))
             hand_mods, hand_notes = hand_mods + ft_mods, hand_notes + ft_notes
         offered = sorted({s.group for s in found if s.name in models.OFFERING_SECONDS and s.group is not None})
         spikes = ({r.get("name"): number(r.get("duration")) for r in build.call("useRates", indices=offered)["rates"]
@@ -13446,6 +13456,8 @@ class Assumptions:
             plague_boss = stats.get("_boss") or bosses.DEFAULT
             plague_near = bosses.adds_near(plague_boss, models.PLAGUE_BURST_REACH)
             plague_life = bosses.add_life(plague_boss)
+            if (plague_map := packs_mod.map_near(build)) is not None:  # (PARSE16: a mapping request's packs)
+                plague_near, plague_life = plague_map[0], (plague_map[1], "an average map monster")
             plague_main = main is not None and models.PLAGUE_BURST in (supports.get(main.group) or ())
             plague_mods, plague_notes = models.plague_burst_model(
                 plague_near[0], models.number(stats.get(bosses.KILLS_STAT)), plague_life[0],
@@ -14626,11 +14638,28 @@ class Assumptions:
         mods, notes = mods + hzshred_mods, notes + hzshred_notes
         if any(models.ZEALOUS_LINE.match(e["text"].strip()) for e in source_lines):  # (COVU8: Zealous Inquisition)
             zi_boss = bosses.of(stats).name
+            zi_rows = packs_mod.map_kill_rows(build)  # (PARSE16: a mapping request's packs)
+            zi_config = build.call("getConfig")["input"]
             zi_mods, zi_notes = models.zealous_explode_model(
                 [e["text"] for e in source_lines], zi_boss,
-                models.number(bosses.defence_vars(zi_boss)["enemyArmour"]),
-                models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
+                models.number(zi_config.get("enemyArmour") if zi_rows else bosses.defence_vars(zi_boss)["enemyArmour"]),
+                models.number(zi_config.get("enemyPhysicalReduction")), forbidden, kills=zi_rows)
             mods, notes = mods + zi_mods, notes + zi_notes
+        eb_kept = [x for x in getattr(build, "extra_income", None) or ()
+                   if (x.get("owner") if isinstance(x, dict) else None) != models.ES_BLOCK_OVER_OWNER]
+        eb_added: list[dict] = []
+        if any(models.ES_BLOCK_OVER.match(e["text"].strip()) for e in source_lines):  # (PARSE16: Aegis Aurora)
+            from builder.search import boss_hits as eb_hits, objective as eb_obj
+
+            eb_stats = {**stats, **build.call("stats", fields=list(models.ES_BLOCK_OVER_FIELDS))}
+            eb_gap = models.number(eb_stats.get("enemySkillTime")) or 0.7
+            eb_blocked = eb_hits.block_share(eb_stats) / (eb_obj.benefit_every(eb_stats) or eb_gap)
+            eb_mods, eb_added, eb_notes = models.es_block_over_model(
+                [e["text"] for e in source_lines], models.number(eb_stats.get("Armour")),
+                models.number(eb_stats.get("NumberOfDamagingHits")), eb_gap, eb_blocked, forbidden)
+            mods, notes = mods + eb_mods, notes + eb_notes
+        if eb_added or len(eb_kept) != len(getattr(build, "extra_income", None) or ()):
+            build.extra_income = eb_kept + eb_added
         if any(models.ALLY_ARMOUR_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE15: Champion Cuirass)
             aa_body = models.number(build.call("stats", fields=[models.ALLY_ARMOUR_FIELD]).get(models.ALLY_ARMOUR_FIELD))
             aa_mods, aa_notes = models.ally_armour_model([e["text"] for e in source_lines], aa_body, forbidden)
@@ -14659,11 +14688,14 @@ class Assumptions:
 
             pn_boss = bosses.of(stats).name
             pn_texts = [e["text"] for e in source_lines]
+            pn_rows = packs_mod.map_kill_rows(build)  # (PARSE16: a mapping request's packs)
+            pn_config = build.call("getConfig")["input"]
             pn_mods, pn_notes = models.penance_explode_model(
-                pn_texts, pn_boss, models.number(bosses.defence_vars(pn_boss)["enemyArmour"]),
-                models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")),
+                pn_texts, pn_boss,
+                models.number(pn_config.get("enemyArmour") if pn_rows else bosses.defence_vars(pn_boss)["enemyArmour"]),
+                models.number(pn_config.get("enemyPhysicalReduction")),
                 {**stats, **build.call("stats", fields=models.IMPALE_FIELDS)}, pn_r10.impale_limit(pn_texts),
-                main is not None and main.attack, forbidden)
+                main is not None and main.attack, forbidden, kills=pn_rows)
             mods, notes = mods + pn_mods, notes + pn_notes
         if any(str(e.get("source")) == models.WHISPERS_SOURCE for e in source_lines):  # (COVU8: the self-stab's Modifier)
             wd_skill = next((s for s in found if s.name == models.WHISPERS_SKILL and s.group is not None), None)
@@ -16706,6 +16738,23 @@ class Assumptions:
                            "explode within its duration: Living Bomb deals nothing here"),
                   "confidence": "game files' rule and 0.3.0's note; UNVERIFIED as labelled"}])
 
+    def packleader_melee_rate(self, main: "models.Skill | None") -> tuple[float, str]:
+        """(PARSE16, models.PACKLEADER_LINE's note) Your own Melee Attacks a second: the main skill's uses when it is a
+        Melee Attack (PoB's Speed x the bridge's use share), plus the other groups' Melee hits (build.side_rows)."""
+        from builder.search import objective as pl_obj
+
+        rate, parts = 0.0, []
+        if main is not None and main.attack and main.melee:
+            seen = self.build.call("stats", fields=["Speed", pl_obj.USE_SHARE])
+            uses = number(seen.get("Speed")) * pl_obj.use_share(seen)
+            rate += uses
+            parts.append(f"{main.name} {uses:.2f}/s")
+        for r in getattr(self.build, "side_rows", None) or ():
+            if r.get("melee") and r.get("attack") is not False and number(r.get("hits")) > 0:
+                rate += number(r["hits"])
+                parts.append(f"{r.get('name')} {number(r['hits']):.2f} hits/s")
+        return rate, "; ".join(parts)
+
     def companions(self, skills: list[dict], texts: list[str], main: "models.Skill | None") -> tuple[list[dict], list[dict]]:
         """(MECH-B, MECHB33) The Companion limit (models.companion_limit / companion_plan): the build's Companion groups
         past its limit deal nothing, and the per-different-Companion line reads the kept count. Each group's Full DPS
@@ -16732,6 +16781,13 @@ class Assumptions:
             if mid:
                 groups[index] = (f"Companion: {(models.monster_catalog().get(mid) or {}).get('name') or mid}", names)
         limit, raiser = models.companion_limit(texts)
+        # (PARSE16: models.PACKLEADER_LINE's note) Packleader: non-Pack Companions out, any number of different Packs
+        pl_on = any(models.PACKLEADER_LINE.match(t.strip()) for t in texts)
+        pl_out = [i for i, (_, names) in groups.items() if not models.is_pack_companion(names)] if pl_on else []
+        all_groups = groups
+        if pl_on:
+            groups = {i: v for i, v in groups.items() if i not in pl_out}
+            limit, raiser = math.inf, "Packleader: any number of different Packs of Companions (Alpha's Howl)"
         rows = []
         greust = any(models.GREUST_LINE.match(t.strip()) for t in texts)
         kinds = [kind for kind, _ in groups.values()]
@@ -16753,10 +16809,16 @@ class Assumptions:
         else:
             rows = [(i, k, 0.0, True) for i, (k, _) in groups.items()]
         kept, dropped = models.companion_plan(rows, limit)
+        dropped, groups = dropped + pl_out, all_groups  # (PARSE16: Packleader's non-Pack Companions)
         # (BEAST5) the dropped groups, read by beast_mod_lines in this pass and by the conditions' beast grounds / breaks
         # (models.live_beast_entries) from the next settle on
         self.companion_dropped = self.build.companion_dropped = set(dropped)
         mods, notes = models.companion_per_type_model(texts, len(kept))
+        if pl_on:  # (PARSE16: Packleader's damage on the kept Companions)
+            pl_rate, pl_how = self.packleader_melee_rate(main)
+            pl_mods, pl_notes = models.packleader_model(texts, [(i, groups[i][1]) for i in kept],
+                                                        [groups[i][0] for i in pl_out], pl_rate, pl_how)
+            mods, notes = mods + pl_mods, notes + pl_notes
         if greust:  # (BEAST7: Idol of Greust in a Sceptre)
             alive_table = getattr(self.build, "minion_alive", None)
             greust_kept = []
@@ -26285,6 +26347,8 @@ class Assumptions:
                     close, _, near_how = bosses_mod.adds_near(boss.name, reach)
                     near = (close, f"within {reach:.1f} m of {boss.name}'s centre (Combust's {models.COMBUST_RADIUS:g} m "
                                    f"+ its hit radius): {near_how}")
+                    if (cb_map := packs_mod.map_near(build)) is not None:  # (PARSE16: a mapping request's packs)
+                        near = (cb_map[0][0], cb_map[0][2])
                 keep, why = models.side_trigger_keep(child["name"], cries, number(row.get("duration")),
                                                      number(kills[0]), kaom, melee_strike, near)
                 if child["name"] == "Volcanic Steps":  # (MECHB47, RESEARCH36 R36-13: a row only, LOW, never the headline)

@@ -576,20 +576,25 @@
             "data/game-27434897/tables/MonsterTypes.json", "tests/test_parse15_lines.py"]
   status: proposed
 - id: parse15-es-on-block-over-time
-  title: 'Aegis Aurora (1.0): "Recover Energy Shield equal to 2% of Armour over 4 seconds when you Block" read as PoB''s on-Block line'
+  title: 'Aegis Aurora (1.0): "Recover Energy Shield equal to 2% of Armour over 4 seconds when you Block" (models.es_block_over_model)'
   kind: pob_gap
+  model: es_block_over_model
   match: '^Recover Energy Shield equal to (\(\d+-\d+\)|\d+)% of Armour over 4 seconds when you Block$'
-  replace: ['Recover Energy Shield equal to {1}% of Armour when you Block']
+  replace: []
   confidence: theory
   notes: >-
     UniqueRecoverEnergyShieldPercentOfArmourOnBlock1 (overlay ModItemExclusive 2796, stat order 10249; MECHR18 row 1314; the
-    1.0 Aegis Aurora in tool_uniques). PoB 1.0 parses the "over 4 seconds" text as nothing (POE2T31162: supported false);
-    PoB's rule for the 0.5 instant text (ModParser 5148, ModCache 9165: EnergyShieldOnBlock BASE, PercentStat Armour)
-    feeds CalcDefence 1960 / 3264 (ES gained on each Block in the EHP calc). The 1.0 line recovers the same total over
-    4 s, so the instant reading overstates the ES back before a quick next hit (an OVERCOUNT in burst EHP while hits come
-    faster than 4 s apart; the same total over a fight). Before: 0 (an UNDERCOUNT).
-  sources: ["data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2796", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 5148",
-            "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 1960 / 3264", "scratch/parse15/p31162.log"]
+    1.0 Aegis Aurora in tool_uniques). PoB 1.0 parses the "over 4 seconds" text as nothing (POE2T31162: supported false).
+    PARSE15 read it as PoB's instant 0.5 line (ModParser 5148: EnergyShieldOnBlock BASE), which PoB's hits-to-die EHP adds
+    whole after each hit (CalcDefence 2159-2163, 3264): an OVERCOUNT while the boss hits faster than every 4 s. PARSE16
+    (the manager 17 Dec 07:50 (1)): each Block's ES arrives over 4 s (its own recovery, stacking: UNVERIFIED, as the other
+    over-time recoveries here read), so PoB gets f x 2% x Armour a Block, f the share delivered by PoB's hits-to-die
+    (NumberOfDamagingHits) at the boss's hit gap (enemySkillTime): sum over gaps m of min(1, m g / 4) / gaps; the
+    rest (1 - f) goes to the steady Energy Shield recovery (build.extra_income at the boss's Blocked hits a second), so
+    the steady rate stays the whole line.
+  sources: ["builder/search/models.py (ES_BLOCK_OVER, es_block_over_model)", "builder/search/assumptions.py (models: PARSE16 Aegis Aurora)",
+            "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2796", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 2159-2163 / 3264",
+            "scratch/parse15/p31162.log", "tests/test_parse16_lines.py"]
   status: proposed
 - id: parse15-model-shapeshift-bonuses
   title: 'Talisman suffix "N% increased bonuses gained from Shapeshifting forms" (models.shapeshift_bonus_model)'
@@ -657,4 +662,23 @@
     field). Not scaled by "increased Glory generation" (the flat gains' lower reading).
   sources: ["builder/search/models.py (GLORY_WHEN_HIT)", "builder/search/assumptions.py (glory_stats)",
             "data/game-27434897/tables/KeywordPopups.json (Glory)", "scratch/parse15/p31165.log", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse16-model-packleader
+  title: 'Alpha''s Howl (1.0): "Packleader" (models.packleader_model, Assumptions.companions)'
+  kind: pob_gap
+  model: packleader_model
+  match: '^Packleader$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniquePackleader1 (overlay ModItemExclusive 2148, stat you_have_packleader_buff; ITEMS23: tool_uniques raw_1_0 already
+    carries it). PoB 1.0 has no rule. KeywordPopups Packleader (27434897): no non-Pack Companions (their groups dropped as
+    the Companion limit drops one); any number of different Packs (the limit lifted for Pack groups: Cackling Companions,
+    Wolf Pack, Werewolf Pack, the CreatesPackCompanion skills); Companions attack only when Commanded or after one of your
+    Melee Attacks in the past 4 s (min(1, 4 x your Melee Attacks a second), evenly spaced, MEDIUM; Commands not counted,
+    lower) and gain 6% more Damage per Melee Attack in the past 8 s, up to 30% (6% x 8 x rate). The rate: the main
+    skill's uses when a Melee Attack (Speed x use share) + the other groups' Melee hits (build.side_rows).
+  sources: ["builder/search/models.py (PACKLEADER_LINE, packleader_model)", "builder/search/assumptions.py (companions, packleader_melee_rate)",
+            "data/game-27434897/tables/KeywordPopups.json (Packleader, PackCompanion)", "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2148",
+            "tests/test_parse16_lines.py"]
   status: proposed

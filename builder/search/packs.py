@@ -777,6 +777,40 @@ def near_kills(build) -> tuple[float, float, str] | None:
                                 f"({kills.get('_map_kills_how') or ''})")
 
 
+# (PARSE16; the manager 17 Dec 07:50 (2), MECHR21's MAPPING UNDERCOUNT; THE USER's 12 Dec rule: mapping requests model
+# packs at the build's clear speed) The on-kill explosion readers (Burning / Bleeding / Shocked enemies explode, Zealous
+# Inquisition, Penance, Bursting Fen Toad, Plague Burst, Combust) were written for a boss fight: the preset's adds dying
+# near the boss (bosses.adds_near / bosses.Kills). On a mapping request they read the same boss-preset placement (the
+# default preset's adds, mostly 0 in reach) while the kills a second are the packs' (kill_stats): no explosion reached
+# the clear. Frozen Spite alone switched to the packs (R10 MAP3, near_kills). map_near / map_kill_rows give every such
+# reader the packs instead: the kills a second whose dying monster has a living pack member beside it (near_kills: 1 -
+# targets / pack size of them; the pack's spacing taken as within the blast, LOW-MEDIUM, the upper side), an average map
+# monster's Life, and its explosion lands on that neighbour. The explosion's damage reaches the clear as the readers'
+# added DPS (objective.clear_damage's LedgerAddedDPS), one neighbour a blast (the lower reading: an area blast can hit
+# several). (checked: git grep adds_near / preset.kills in builder/search on parse-3: these readers and Frozen Spite.)
+def map_near(build) -> tuple[tuple[float, float, str], float] | None:
+    """(PARSE16, the note above) ((kills a second beside a living pack member, 1.0, how), an average map monster's Life)
+    on a mapping build, the shape bosses.adds_near / bosses.add_life give; None otherwise (the boss's adds, unchanged)."""
+    near = near_kills(build)
+    if near is None:
+        return None
+    return (near[0], 1.0, near[2]), near[1]
+
+
+def map_kill_rows(build) -> list | None:
+    """(PARSE16, the note above) One bosses.Kills-shaped row for the map packs (what / wave / share / every / life /
+    near / near_how), for the readers that walk a boss preset's kills (Zealous Inquisition, Penance); None when not
+    mapping or no kills."""
+    from types import SimpleNamespace
+
+    got = map_near(build)
+    if got is None or got[0][0] <= 0:
+        return None
+    (rate, _, how), life = got
+    return [SimpleNamespace(what="map pack monsters (beside a living pack member)", wave=1, share=1.0,
+                            every=1.0 / rate, life=life, near=[(0.0, 1.0)], near_how=how)]
+
+
 def note(build) -> dict | None:
     """(the play guide's first row for a mapping request: what the numbers assume) None when not mapping."""
     from builder.search import bosses, recovery

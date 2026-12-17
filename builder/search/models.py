@@ -24353,6 +24353,67 @@ def companion_limit(texts: list[str]) -> tuple[float, str]:
     return 1.0, "no limit raiser: one Companion (KeywordPopups Companion)"
 
 
+# (PARSE16; the manager 17 Dec 07:50 (3), ITEMS23's note: the text is right, nothing scored it) Alpha's Howl (1.0):
+# "Packleader" (UniquePackleader1, overlay ModItemExclusive 2148, stat you_have_packleader_buff). PoB 1.0 has no rule
+# (checked: ModParser / ModCache: no "Packleader"; git grep -i packleader over builder / engine / ledger on parse-3 and the
+# eight lane tips: only the tool_uniques / beast_mods data). Its meaning, KeywordPopups Packleader (27434897):
+#   1. "You cannot have Non-Pack Companions": a non-Pack Companion group deals nothing (dropped as the limit drops one);
+#   2. "You can have any number of different Packs of Companions": the Pack groups past the usual limit are kept;
+#   3. "Companions do not attack Enemies unless you Command them to, or you have used a Melee Attack Recently": their
+#      damage x the share of the fight with one of your Melee Attacks in the past 4 s (KeywordPopups Recently), your
+#      own Melee Attacks a second evenly spaced: min(1, 4 x rate) (MEDIUM, as conditions' Melee-hit-recently box);
+#      Commands not counted (a Command press makes its own hit; their attacks between: the lower reading, said);
+#   4. "Companions gain 6% more Damage for each Melee Attack you've used in past 8 seconds, up to 30%": 6% x (8 x
+#      rate), held to 30% (the steady count, MEDIUM).
+# Pack Companion skills: the game's CreatesPackCompanion type (PoB 1.0 Data/Skills: HyenaCacklePlayer "Cackling
+# Companions", WolfPackPlayer "Wolf Pack", WerewolfPackPlayer "Werewolf Pack", the last granted by Alpha's Howl; checked:
+# every skillTypes table in the overlay's Data/Skills for CreatesPackCompanion: these 3). The melee rate: the main
+# skill's uses a second (PoB's Speed x the bridge's use share) when it is a Melee Attack, plus the other groups' Melee
+# hits (build.side_rows' melee rows: their hits a second, a hit per use taken, the lower side).
+PACKLEADER_LINE = re.compile(r"^Packleader$", re.I)
+PACKLEADER_ENTRY = "parse16-model-packleader"
+PACK_COMPANIONS = frozenset({"Cackling Companions", "Wolf Pack", "Werewolf Pack"})
+PACKLEADER_MORE_EACH, PACKLEADER_MORE_CAP, PACKLEADER_WINDOW = 6.0, 30.0, 8.0
+
+
+def is_pack_companion(names) -> bool:
+    """(PACKLEADER_LINE's note) Whether a Companion group's skill names hold a Pack Companion skill."""
+    return any(str(n) in PACK_COMPANIONS for n in names or ())
+
+
+def packleader_factor(melee_rate: float) -> tuple[float, float, float]:
+    """(PACKLEADER_LINE's note) (the Companions' damage factor, the attack share, the % more) at `melee_rate` of your
+    own Melee Attacks a second."""
+    rate = max(melee_rate, 0.0)
+    attack = min(1.0, RECENTLY * rate) if rate > 0 else 0.0
+    more = min(PACKLEADER_MORE_CAP, PACKLEADER_MORE_EACH * PACKLEADER_WINDOW * rate)
+    return attack * (1 + more / 100), attack, more
+
+
+def packleader_model(texts: list[str], kept: list[tuple[int, list[str]]], dropped: list[str], melee_rate: float,
+                     how: str, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(PARSE16, PACKLEADER_LINE's note) (mods, notes): the kept Companion groups' damage under Packleader; `kept`
+    (group index, its skill names), `dropped` the non-Pack Companions it removes (named in the note)."""
+    if not any(PACKLEADER_LINE.match(str(t).strip()) for t in texts or ()) or PACKLEADER_ENTRY in forbidden:
+        return [], []
+    factor, attack, more = packleader_factor(melee_rate)
+    mods = []
+    if kept and abs(factor - 1) > 1e-9:
+        for index, names in kept:
+            mods += in_group([line("Minions deal 1% more Damage", (factor - 1) * 100, skill=name) for name in names],
+                             index, set(names))
+    return mods, [{
+        "label": "Packleader (Alpha's Howl): your Companions*", "value": f"x{factor:.2f} Companion damage",
+        "entry": PACKLEADER_ENTRY, "confidence": "MEDIUM",
+        "basis": (f"PoB reads none of it. Your own Melee Attacks {melee_rate:.2f} a second ({how or 'none'}): one in the "
+                  f"past 4 s {attack:.0%} of the fight (they attack only then, or when Commanded: Commands not counted, "
+                  f"lower), {more:.0f}% more (6% each in the past 8 s, up to 30%)"
+                  + (f". Non-Pack Companions can't be out: {', '.join(dropped)} deal nothing" if dropped else "")
+                  + (". Any number of different Packs" if kept else ". No Pack Companion in the build")),
+        "play": ("Keep using a Melee Attack: your Companions attack only after one in the past 4 s and gain 6% more "
+                 f"per Attack in 8 s (with it x{factor:.2f}; without a Melee Attack they idle unless Commanded)")}]
+
+
 def companion_plan(groups: list[tuple[int, str, float, bool]], limit: float) -> tuple[list[int], list[int]]:
     """(kept group indices, dropped ones) from (index, type, its Full DPS share, holds the main skill) for each Companion
     group: the main skill's group first, then by Full DPS, one per type, at most `limit`."""
@@ -60743,7 +60804,7 @@ ZEALOUS_ADD_CATEGORY = {"Affliction Totem": "Construct", "Royal Acolyte": "Human
 
 
 def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduction: float,
-                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                          forbidden: set[str] = frozenset(), kills: list | None = None) -> tuple[list[dict], list[dict]]:
     """(COVU8, above) (mods, notes): the boss preset's adds exploding on the boss when killed. `armour` the boss's
     Armour (bosses.defence_vars), `phys_reduction` its Physical damage reduction in %."""
     found = [(float(m.group(1)), float(m.group(2))) for t in texts or [] if (m := ZEALOUS_LINE.match(str(t).strip()))]
@@ -60753,7 +60814,11 @@ def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
     chance_pct = sum(c for c, _ in found)
     pct = max(p for _, p in found)
     preset = bosses.PRESETS.get(boss)
-    radius = bosses.hit_radius({"_boss": boss})[0] if preset is not None else 0.0
+    if kills:  # (PARSE16: a mapping request's packs, packs.map_kill_rows: each blast on a pack member beside it)
+        from types import SimpleNamespace
+
+        preset, boss = SimpleNamespace(kills=kills), "the map pack"
+    radius = bosses.hit_radius({"_boss": boss})[0] if preset is not None and not kills else 0.0
     reach = ZEALOUS_RADIUS + radius
     total, beside, extra, parts = 0.0, 0.0, 0.0, []
     for k in (preset.kills if preset is not None else ()):
@@ -60777,7 +60842,8 @@ def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
                 if category else "category UNVERIFIED" + (": doubled a row" if doubled else ""))
         parts.append(f"{what}: {rate:.4f} killed/s, {where}; {kind}: {chance:.0%} x {raw:,.0f} Life less Armour "
                      f"{cut:.0%} = {hit:,.0f} a hit -> {dps:,.1f} DPS (all beside the boss {every:,.1f})")
-    label = "Zealous Inquisition: the boss's adds exploding on it*"
+    label = ("Zealous Inquisition: map pack monsters exploding on their pack (mapping)*" if kills else
+             "Zealous Inquisition: the boss's adds exploding on it*")
     if preset is None or not preset.kills:
         return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": ZEALOUS_ENTRY,
                      "basis": (f"no enemy dies in this fight but {boss}, and its own death ends the fight: nothing "
@@ -60827,22 +60893,28 @@ def penance_impales(life: float, row: dict, limit: float) -> float:
 
 
 def penance_explode_model(texts: list[str], boss: str, armour: float, phys_reduction: float, row: dict, limit: float,
-                          attack: bool, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                          attack: bool, forbidden: set[str] = frozenset(), kills: list | None = None
+                          ) -> tuple[list[dict], list[dict]]:
     """(PARSE15, PENANCE_LINE's note) (mods, notes): the boss preset's adds the main Attack kills exploding on the boss."""
     found = [(float(m.group(1)), float(m.group(2))) for t in texts or [] if (m := PENANCE_LINE.match(str(t).strip()))]
     if not found or PENANCE_ENTRY in forbidden:
         return [], []
-    label = "Penance: the boss's adds exploding on it per Impale*"
+    label = ("Penance: map pack monsters exploding on their pack per Impale (mapping)*" if kills else
+             "Penance: the boss's adds exploding on it per Impale*")
     if not attack:
         return [], [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": PENANCE_ENTRY,
                      "basis": "the main skill isn't an Attack, so the crossbow kills nothing: 0", "play": ""}]
     pct, metres = max(p for p, _ in found), max(r for _, r in found)
     preset = bosses.PRESETS.get(boss)
+    if kills:  # (PARSE16: a mapping request's packs, packs.map_kill_rows: each blast on a pack member beside it)
+        from types import SimpleNamespace
+
+        preset, boss = SimpleNamespace(kills=kills), "the map pack"
     if preset is None or not preset.kills:
         return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": PENANCE_ENTRY,
                      "basis": f"no enemy dies in this fight but {boss}: nothing explodes on it (CLAUDE.md, no source = 0)",
                      "play": ""}]
-    reach = metres + bosses.hit_radius({"_boss": boss})[0]
+    reach = metres + (0.0 if kills else bosses.hit_radius({"_boss": boss})[0])
     total, beside, parts = 0.0, 0.0, []
     for k in preset.kills:
         rate = max(k.wave, 1) * k.share / k.every if k.every > 0 else 0.0
@@ -60993,6 +61065,74 @@ def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fig
                   "mods, the armour / evasion ratio and leech stats. Defence and movement lines are applied, not scored"),
         "play": (f"Self-stab with Ritual Sacrifice just before the boss (it costs 20% of Life, {cast:g} s): with it the "
                  f"expected {show(mean)}; without it 0")}]
+
+# (PARSE16; the manager 17 Dec 07:50 (1), an OVERCOUNT before) Aegis Aurora (1.0): "Recover Energy Shield equal to 2% of
+# Armour over 4 seconds when you Block" (UniqueRecoverEnergyShieldPercentOfArmourOnBlock1, overlay ModItemExclusive 2796;
+# MECHR18 row 1314). PoB 1.0 parses nothing of it (POE2T31162); PARSE15 rewrote it to PoB's instant 0.5 line, which PoB
+# adds whole after every hit in its hits-to-die EHP (CalcDefence 2159-2163: EnergyShieldWhenHit = EnergyShieldOnBlock x
+# BlockChance a hit) and which objective.RECOVERY_POOLS reads as a steady rate (on_block). Over 4 s, each Block's ES
+# arrives a quarter a second. Each Block starts its own recovery (the stacking reading every other "over N seconds"
+# recovery here takes: parse12_lines' Belmund's Bane / Dreadroar, "in a steady fight the same rate"; UNVERIFIED in the
+# game's text: KeywordPopups 27434897 holds no rule on recovery-over-time instances, checked: every Definition with "over
+# time" / Id Recover*; the lower one-instance reading would cut the steady rate to the burst share below). So:
+# - the burst (PoB's EHP): by the k-th gap after the first hit, the Blocks so far have delivered sum_{m=1..k} min(1,
+#   m g / 4) of their totals, against k instant; over the N-1 gaps before PoB's hits-to-die N (NumberOfDamagingHits, its
+#   no-gain count) the share is f = that sum / (N-1), g the boss's hit gap (enemySkillTime, PoB's defence pace; the
+#   preset's, no flat rate). EnergyShieldOnBlock BASE = f x 2% x Armour goes to PoB;
+# - the rest (1 - f) of each Block's total still arrives in a steady fight: build.extra_income EnergyShield at the
+#   boss's blocked hits a second (objective.on_block's pace: boss_hits.block_share / the benefit pace), so the steady
+#   recovery stays the full line. MEDIUM (the hits-to-die count is PoB's own, without gains: slightly fewer gaps, a lower
+#   reading).
+ES_BLOCK_OVER = re.compile(r"^Recover Energy Shield equal to (\d+(?:\.\d+)?)% of Armour over (\d+(?:\.\d+)?) seconds "
+                           r"when you Block$", re.I)
+ES_BLOCK_OVER_ENTRY = "parse15-es-on-block-over-time"
+ES_BLOCK_OVER_OWNER = "parse16-es-on-block-over-time"
+ES_BLOCK_OVER_FIELDS = ("Armour", "NumberOfDamagingHits", "enemySkillTime", "EffectiveBlockChance",
+                        "EffectiveProjectileBlockChance", "EvadeChance")
+
+
+def es_block_burst_share(hits: float, gap: float, over: float) -> float:
+    """(ES_BLOCK_OVER's note) The share of the instant per-Block gains an over-`over`-seconds recovery has delivered
+    by PoB's `hits`-to-die, the boss hitting every `gap` s (each Block its own recovery). 1 when it all lands before
+    the next hit."""
+    if over <= 0 or gap >= over:
+        return 1.0
+    if gap <= 0:
+        return 0.0
+    k = int(max(hits, 0.0) // 1) - 1
+    if k < 1:
+        return min(1.0, gap / over)
+    return sum(min(1.0, m * gap / over) for m in range(1, k + 1)) / k
+
+
+def es_block_over_model(texts: list[str], armour: float, hits: float, gap: float, blocked_a_second: float,
+                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict], list[dict]]:
+    """(PARSE16, ES_BLOCK_OVER's note) (mods, extra_income entries, notes): the burst share as PoB's EnergyShieldOnBlock,
+    the rest as a steady Energy Shield income at `blocked_a_second` (the boss's Blocked hits a second)."""
+    found = [(float(m.group(1)), float(m.group(2))) for t in texts or [] if (m := ES_BLOCK_OVER.match(str(t).strip()))]
+    if not found or ES_BLOCK_OVER_ENTRY in forbidden:
+        return [], [], []
+    mods, income, parts = [], [], []
+    for pct, over in found:
+        total = pct / 100 * max(armour, 0.0)
+        share = es_block_burst_share(hits, gap, over)
+        if total * share > 0:
+            mods.append(raw_mod("EnergyShieldOnBlock", "BASE", total * share, tag=ES_BLOCK_OVER_ENTRY))
+        rest = total * (1 - share) * max(blocked_a_second, 0.0)
+        if rest > 0:
+            income.append({"pool": "EnergyShield", "per_second": rest, "uptime": 1.0, "kind": "",
+                           "label": f"Energy Shield on Block over {over:g} s, the part after the next hit",
+                           "owner": ES_BLOCK_OVER_OWNER})
+        parts.append(f"{pct:g}% of {armour:,.0f} Armour = {total:,.0f} a Block over {over:g} s: {share:.0%} of it before "
+                     f"the boss's next hits (every {gap:.2f} s, over PoB's {hits:.1f} hits to die) in the burst EHP, the "
+                     f"rest ({rest:,.1f}/s at {blocked_a_second:.3f} Blocks/s) as steady recovery")
+    return mods, income, [{"label": "Energy Shield on Block over time (Aegis Aurora)*", "value": "; ".join(
+        f"{m['value']:,.1f} a Block in EHP" for m in mods) or "0 in EHP", "entry": ES_BLOCK_OVER_ENTRY,
+        "confidence": "MEDIUM",
+        "basis": ("PoB reads none of the 1.0 line. " + "; ".join(parts) + ". Each Block its own recovery (UNVERIFIED; "
+                  "one at a time would lower the steady part)"),
+        "play": "Block often: the ES of each Block lands over 4 s, so it tops you up between the boss's hits"}]
+
 
 # (PARSE15; the manager 17 Dec 07:05 (4)) The Champion Cuirass implicit (the Brass Dome's too): "Grants (10-15)% of
 # this item's Armour to Allies in your Presence" (MECHR18 row 1301). PoB 1.0 parses it as nothing (POE2T31162: supported
