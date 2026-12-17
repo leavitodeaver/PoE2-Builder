@@ -808,6 +808,11 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
         fight_each, fight_why = fight_ramp.cooldown_fight_rate(rate, each, cooldown)
         fight_k = fight_each / each if each > 0 else 1.0
         why += fight_why
+    elif rate.get("nameCopy"):  # (MECHR26, POE2T32001: a staff's own Spark read 0.497/s once per its duration, unpaid)
+        # the bridge's same-name copy (models.press_choice's note): its press or its once-per-duration upkeep is chosen
+        # and charged by NAME, once, for the other group, so this copy's uses are none (a cooldown skill keeps its own)
+        each, why = 0.0, ("0: a copy of a skill of the same name in another group, whose presses / upkeep are the ones "
+                          "charged (MECHR26)")
     elif duration > 0:  # (MECHB39, SEARCH28 4a: a chosen rate up to its instance limit, models.duration_press_rate)
         presses, why = models.duration_press_rate(rate, models.press_choice(rate, choices))
         each = repeats * presses

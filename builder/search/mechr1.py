@@ -3060,3 +3060,30 @@ def virulent_burst_note(uses: float, ambushes: float, empowered: float, distance
                       f"use. Its Poisons: only through PoB's Best Poison (the strongest source), not read apart"),
             "play": (f"Ambush (Stealth) to Empower the next {empowered:g} attacks, or dash in from range: without either, "
                      f"no {VIRULENT}; as built x{share:.3f}")}
+
+
+# (MECHR26, row 1; POE2T32000, an OVERCOUNT: a staff's own Spark out of Full DPS beside a pressed Spark gem read the
+# search's Spark press, 0.5 more uses a second whose time was never charged) the bridge's useRates rows carry nameCopy for
+# such a group (models.press_choice gives it no press); this is the same rule for readers that walk build.groups()
+# instead of useRates (Assumptions' side slam Jagged Ground feeders). A group is a copy when it is out of Full DPS and
+# another enabled group with an active skill of the same name is in Full DPS, or is the player's own (not item-granted)
+# beside an item-granted one, or, both alike and out of Full DPS, comes first.
+def name_copy_groups(groups: list[dict]) -> set[int]:
+    """The indices of groups (build.groups() rows) whose same-named active skills take no name-keyed press."""
+    def actives(g: dict) -> set[str]:
+        return {x["name"] for x in g.get("gems") or [] if x.get("enabled", True) and not x.get("support")}
+
+    live = [g for g in groups if g.get("enabled") is not False]
+    out: set[int] = set()
+    for g in live:
+        if g.get("fullDPS"):
+            continue
+        names = actives(g)
+        for other in live:
+            if other is g or not (names & actives(other)):
+                continue
+            if (other.get("fullDPS") or (g.get("fromItem") and not other.get("fromItem"))
+                    or (bool(other.get("fromItem")) == bool(g.get("fromItem")) and other["index"] < g["index"])):
+                out.add(g["index"])
+                break
+    return out

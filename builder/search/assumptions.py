@@ -26770,8 +26770,10 @@ class Assumptions:
         texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
         off, parts, missed = 1.0, [], []
         base: dict | None = None
-        for g in self.build.groups():
-            if not g.get("enabled", True) or g.get("index") == main.group:
+        slam_groups = self.build.groups()
+        slam_copies = mechr1.name_copy_groups(slam_groups)  # (MECHR26: a same-name copy takes no name-keyed press)
+        for g in slam_groups:
+            if not g.get("enabled", True) or g.get("index") == main.group or g.get("index") in slam_copies:
                 continue
             gems = {x["name"] for x in g.get("gems") or [] if x.get("enabled", True)}
             actives = {x["name"] for x in g.get("gems") or [] if x.get("enabled", True) and not x.get("support")}

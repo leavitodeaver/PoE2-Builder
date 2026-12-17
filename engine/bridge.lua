@@ -10401,6 +10401,28 @@ function bridge.useRates(args)
 				-- (MECHR25; GEMR25 b52758093) PoB's own weapon "Default Attack" group (CalcSetup 1853: dual daggers' Dagger
 				-- Stab) out of Full DPS: models.press_choice gives it no name-keyed press (its uses are never paid)
 				defaultCopy = (group and group.source == "Default Attack" and not group.includeInFullDPS) or nil,
+				-- (MECHR26, POE2T32000: a staff's own Spark beside a pressed Spark gem took the press, its uses never paid)
+				-- a group out of Full DPS sharing its skill's name with another enabled group that is IN Full DPS, or an
+				-- item / tree-granted group (a source) beside a player's own group of that name, or the later of two such
+				-- groups both out of Full DPS (press_sync charges one press a name): models.press_choice gives it no
+				-- name-keyed press (the time is charged for the other group only)
+				nameCopy = (function()
+					if not group or group.includeInFullDPS then return nil end
+					local own = skill.activeEffect and skill.activeEffect.grantedEffect and skill.activeEffect.grantedEffect.name
+					if not own then return nil end
+					for other, g in ipairs(build.skillsTab.socketGroupList) do
+						if other ~= index and g.enabled ~= false and (g.includeInFullDPS or (group.source and not g.source)
+							or ((not g.source) == (not group.source) and other < index)) then
+							for _, gem in ipairs(g.gemList or { }) do
+								local effect = gem.grantedEffect or (gem.gemData and gem.gemData.grantedEffect)
+								if gem.enabled ~= false and effect and not effect.support and effect.name == own then
+									return true
+								end
+							end
+						end
+					end
+					return nil
+				end)(),
 				-- (MECHD33, A67-95) the row's granted effect id: Assumptions.press_mana leaves a Command row out of the
 				-- side groups' Mana only where item_presses charges that same Command (models.COMMAND_SKILL_IDS)
 				skillId = skill.activeEffect and skill.activeEffect.grantedEffect and skill.activeEffect.grantedEffect.id or nil,

@@ -36261,8 +36261,9 @@ def press_fit_of(rate: dict, choices: dict | None) -> float:
 # attack has neither).
 def press_choice(rate: dict, choices: dict[str, float] | None) -> float | None:
     """The chosen uses per second for a useRates row (its name, or its name before a stat set's label), or None (also for
-    PoB's own Default Attack copy out of Full DPS, MECHR25)."""
-    if rate.get("defaultCopy"):
+    PoB's own Default Attack copy out of Full DPS, MECHR25, and any other same-name copy the bridge marks nameCopy:
+    out of Full DPS beside a Full DPS group of that name, or item-granted beside the player's own group, MECHR26)."""
+    if rate.get("defaultCopy") or rate.get("nameCopy"):
         return None
     name = str(rate.get("name") or "")
     for skill, uses in (choices or {}).items():
