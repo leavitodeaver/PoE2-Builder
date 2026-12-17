@@ -33138,7 +33138,8 @@ def parry_line_mods(plan: ParryPlan, stats: dict, main: Skill | None) -> tuple[l
 # The skill's level (MECH88, R32-4, MEDIUM): "+N to Level of all Skills / Attack Skills / Physical Skills" lines (its
 # SkillGems tags: buff, attack, persistent, area, physical) most likely reach a tree-granted skill, which PoB levels from
 # character level only (getGrantedSkillLevel: an UNDERCOUNT), so the headline adds them (to its 40-level table's top);
-# the character-level-only reading is a row. The level from character level: a tree
+# the character-level-only reading is a row. (MECHR9: that is the UNBUILT reading only; once the bridge builds the 1.0
+# skill, PoB itself adds the +level lines, POE2T30171, QP_10's note.) The level from character level: a tree
 # grant takes the highest level whose requirement your character level meets (PoB's getGrantedSkillLevel for tree skills,
 # the gem requirement table, natural maximum 20). PoB can't scale its damage by the build's modifiers (no skill): the
 # swarm's DPS is the UNSCALED base, an undercount. Sprinting stops the main skill, so the play uses it only when its DPS
@@ -33167,9 +33168,20 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 # (0.5: 171-256 at level 20), so the swarm now Hits with YOUR main-hand weapon's damage at BaseMultiplier -22% at level 20
 # (-75% at 1, +107% at 40; AttackCritChance 0: the weapon's own crit), every 0.3 s (base_cooldown_modifiable_repeat_
 # interval_ms 300; 0.5: 500), self damage 39-59 at level 20 (0.5: 34-51). Stacks (2% a stack, 50), the self-hit's 100%
-# more Stun buildup and the 4 s loss delay are unchanged. Under 1.0 the rows use these; the weapon's hit isn't read here
-# (PoB has no skill for it), so the swarm's DPS isn't priced: still 0 in the headline, as before (an UNDERCOUNT if it ever
-# beat the main skill, named in the row). The 0.5 tables above stay for POE2_RULES=0.5.
+# more Stun buildup and the 4 s loss delay are unchanged. Under 1.0 the rows use these. The 0.5 tables above stay for
+# POE2_RULES=0.5.
+# (MECHR9, 16 Dec; the manager's row on MECHR8's note) WEAPON OR NOT, both sources written down: the 1.0 DATA reads
+# weapon-based (checked: snapshot-27404403 GrantedEffectStatSets 9635 / PerLevel: no damage stat of its own, no
+# replace_main_hand_unarmed_attack_stats_with_nothing_type, BaseMultiplier -2200 at 20, AttackCritChance 0; poe2db
+# Queens_Procession, read 16 Dec: "Attack Damage: (25-78)% of base", no damage line), while its DESCRIPTION still reads
+# "Physical Attack damage, which is not based on your Weapon's damage" and its types keep NonWeaponAttack (both on poe2db
+# too). That text is the 0.5 text unchanged (the same string in every export since 26744644, where the skill carried its
+# own 171-256 "weapon"), so it is taken as STALE (MEDIUM; RESEARCH: does the in-game swarm's damage move with the weapon?).
+# PoB's row (the 1.0 overlay's skill, built since MECHR8's e5c3ef67a) uses the main-hand weapon, as this reading does; with
+# the skill built, queens_procession_priced prices the swarm from that row; unbuilt, the rows below count 0.
+# (MECHR9) +N to Level lines DO reach the built skill in PoB: POE2T30171, a Ritualist Twister skeleton with node 38813,
+# its gemLevel 20 -> 23 under "+3 to Level of all Skills" and under "+3 to Level of all Attack Skills", the row's TotalDPS
+# 10.73 -> 12.36 (x1.153 = 0.90 / 0.78, the BaseMultiplier at 23 / 20). So the priced row needs no +level of its own.
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
     1: (6, 9, -7500), 2: (7, 11, -7300), 3: (8, 12, -7000), 4: (9, 14, -6700), 5: (11, 16, -6400), 6: (12, 18, -6200),

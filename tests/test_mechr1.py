@@ -1636,3 +1636,12 @@ def test_queens_procession_built_is_priced_from_pobs_row_at_the_sprint_share(mon
     # unbuilt (no row): the old rows, no private keys left
     old = models.queens_procession_model(90, stats, 1000.0)[0]
     assert "added" not in old and "_mult" not in old
+
+
+def test_qp_level_ratio_matches_pob_built_row():
+    """(MECHR9, POE2T30171) PoB levels the built Queen's Procession 20 -> 23 under "+3 to Level of all Skills"; its row's
+    TotalDPS went 10.73 -> 12.36: the BaseMultiplier ratio QP_10 holds for 23 / 20."""
+    from builder.search import models
+
+    ratio = (1 + models.QP_10[23][2] / 10000) / (1 + models.QP_10[20][2] / 10000)
+    assert abs(ratio - 12.364550289 / 10.726861509) < 0.002
