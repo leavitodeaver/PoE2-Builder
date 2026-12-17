@@ -95,7 +95,7 @@ def rules_tag() -> str:
     from builder.pob import data10
 
     # (PBEXPORT1) engines started with PoB data regenerated from the 1.0 files: "-d10-" and the overlay's stamp
-    data = ("-d10-" + data10.stamp()) if data10.active() else ""
+    data = data10.tag()  # (PBEXPORT8) = ("-d10-" + stamp()) if active() else "", the overlay resolved once
     if tree_switch() is None:
         return "r10" + data
     from builder.pob import tree10
