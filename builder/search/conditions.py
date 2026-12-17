@@ -3444,6 +3444,20 @@ def vile_sawtooth(rate: float, most: float, every: float) -> float:
     return rate * every / 2
 
 
+# (MECHR27; GEMR26's note (1) in MECHR1.txt) Flicker Strike spends every Power Charge held a use: its 1.0 text is
+# "Consumes Power Charges to perform additional teleporting Strikes" with "Teleports and Strikes 2 additional times per
+# Power Charge" (overlay game-27464856 act_int.lua FlickerStrikePlayer, flicker_strike_additional_flickers_from_power_
+# charges 2, skill_stat_descriptions), no fixed-count consume stat; poe2db Flicker_Strike's history: 1.0.0 "previously
+# 20% chance to not remove Charges on use", 0.3.0 "per Power Charge Consumed"; PoB reads its flickers per
+# RemovablePowerCharge, every charge held (MEDIUM-HIGH: no source says "all" in words). It was read as one charge a use
+# like every SkillConsumesPowerChargesOnUse skill, so the charges it spends stayed counted as held (an OVERCOUNT of the
+# held charges' bonuses beside it). Rows, the same per-charge wording, not moved here (their own readers, MECHC82's
+# Bonestorm, unchecked against a consume-all count): Falling Thunder ("Consumes your Power Charges", 3 projectiles per
+# Power Charge, none without) and Bonestorm ("Consumes your Power Charges", area per additional Power Charge).
+FLICKER_STRIKE = "Flicker Strike"
+CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], FLICKER_STRIKE)
+
+
 # (MECHR11; GEMR16's note via the manager 21:06, an OVERCOUNT of held charges: their bonuses counted while the skills
 # spend them) The charge model's consumers came from the tool's STATIC gem types (SkillConsumes<Kind>ChargesOnUse) plus
 # named supports (Creeping Chill, Potential, Ngamahu's Fire). Seven 1.0 supports add that type to the skill they
