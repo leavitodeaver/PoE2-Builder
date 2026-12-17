@@ -113,11 +113,11 @@
   title: 'Dionadair / Legacy of Dionadair, "Double Stun Threshold while Shield is Raised" (recovery.heavy_stun_scale)'
   kind: pob_gap
   model: recovery
-  match: '^Double Stun Threshold while Shield is Raised$'
+  match: '^(?:Double Stun Threshold while Shield is Raised|Stun Threshold is Doubled while Blocking)$'
   replace: []
   confidence: theory
   notes: >-
-    recovery.RAISED_DOUBLE doubles the stun threshold for the share of the boss's hits taken with the shield raised.
+    (PARSE14: 1.0's wording 'Stun Threshold is Doubled while Blocking', stat local_shield_double_stun_threshold_while_active_blocking, read the same.) recovery.RAISED_DOUBLE doubles the stun threshold for the share of the boss's hits taken with the shield raised.
   sources: ["builder/search/recovery.py (RAISED_DOUBLE, heavy_stun_scale)"]
   status: proposed
 

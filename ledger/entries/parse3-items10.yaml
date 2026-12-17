@@ -428,3 +428,24 @@
   sources: ["builder/data/tool_uniques.json (items-17: Keeper of the Arc raw_1_0)"]
   test_in_game: "As parse14-runic-influx."
   status: proposed
+- id: parse14-model-heavy-stun-crush
+  title: 'Ervig''s Cane: "Enemies you Heavy Stun are permanently Crushed" (models.heavy_stun_crush: Crushed from the boss''s first Heavy Stun on)'
+  kind: pob_gap
+  model: heavy_stun_crush
+  match: '^(?:Enemies|Targets) you Heavy Stun are permanently Crushed$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueCrushHeavilyStunnedEnemies1 (overlay ModItemExclusive 2149; also SoulCore Legacy of Ervig's Cane, Staff); stat
+    enemies_you_heavy_stun_are_permanently_crushed (MECHR18's unread sweep row 182). KeywordPopups Crushed (27434897):
+    -15% Physical Damage Reduction. Up from the first Heavy Stun (1 / the main skill's Heavy Stun rate, an empty bar's
+    first fill as one cycle: MEDIUM-LOW) to the end of the real fight (the boss's pool / Full DPS); a map monster from its
+    first Heavy Stun to its death. Given to PoB as EnemyPhysicalDamageReduction BASE -15 x the share; with Styrn's
+    Ferocity (PoB Crushes all fight) its handback shrinks by the share (one Crush, no stacking). No Heavy Stun: 0.
+    PoB 1.0 parses nothing of it (GAP1's sweep). Real PoB POE2T31153 / 31154 (scratch/parse14/probe_ervig.py, Boneshatter
+    on a ring): the skeleton never fills the boss's Stun bar, so 0 and no move (the hook reads it); with a stand-in 0.5
+    Heavy Stuns/s, Crushed 100% of the fight and FullDPS 24.93 -> 38.34; without the line nothing moves.
+  sources: ["scratch/parse14/p31154.log", "builder/search/models.py (HEAVY_STUN_CRUSH, heavy_stun_crush)", "builder/search/assumptions.py (Styrn's block)",
+            "tests/test_parse14_lines.py", "scratch/parse14/probe_ervig.py"]
+  test_in_game: "Heavy Stun a boss with Ervig's Cane: does it show Crushed for the rest of the fight?"
+  status: proposed

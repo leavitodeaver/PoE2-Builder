@@ -29662,6 +29662,44 @@ def map_stun_life(stats: dict) -> dict | None:
     return heavy_stun_reading(stats)[2]
 
 
+# (PARSE14) Ervig's Cane "Enemies you Heavy Stun are permanently Crushed" (UniqueCrushHeavilyStunnedEnemies1, overlay
+# ModItemExclusive 2149; also the soul core Legacy of Ervig's Cane on a Staff; stat
+# enemies_you_heavy_stun_are_permanently_crushed, MECHR18's unread sweep row 182; checked: git grep of parse-3 and the
+# open tips for "permanently Crushed" / the stat id: no reader; PoB 1.0 parses nothing of it). KeywordPopups Crushed
+# (27434897): "lowers Physical Damage Reduction by 15% ... lasts for 4 seconds by default"; "permanently": from the
+# boss's FIRST Heavy Stun to the end of the fight. The build's own Heavy Stuns (heavy_stun_reading: the main skill's
+# hits; 0 without: none Crushed), the first after 1 / rate s from an empty bar (the steady rate's spacing: MEDIUM-LOW,
+# the bar's first fill taken as one cycle), over the real fight (the boss's pool / Full DPS, as cry_stacks reads it): up
+# 1 - (1 / rate) / T. A mapping request's per-monster bar: each monster Crushed from its first Heavy Stun to its death,
+# (alive - first) / alive. The fight's length not read: the steady reading, the whole fight (labelled).
+HEAVY_STUN_CRUSH = re.compile(r"^(?:Enemies|Targets) you Heavy Stun are permanently Crushed$", re.I)
+
+
+def heavy_stun_crush(texts: Iterable[str], stats: dict) -> tuple[float, str]:
+    """(the share of the fight the boss is Crushed by HEAVY_STUN_CRUSH's line, how) (see above); (0, "") without it."""
+    if not any(HEAVY_STUN_CRUSH.match(str(t).strip()) for t in texts or ()):
+        return 0.0, ""
+    rate, how, life = heavy_stun_reading(stats)
+    if life and number(life.get("alive")) > 0:
+        alive, first = number(life.get("alive")), number(life.get("first"))
+        up = min(max((alive - first) / alive, 0.0), 1.0) if rate > 0 else 0.0
+        return up, (f"each map monster Crushed from its first Heavy Stun ({first:.2f} s) to its death ({alive:.2f} s): "
+                    f"{up:.0%} of its life ({how})")
+    if rate <= 0:
+        return 0.0, f"no Heavy Stuns of the boss ({how}): never Crushed"
+    from builder.search import conditions as conditions_mod
+
+    dps = number(stats.get("FullDPS"))
+    fight = conditions_mod.boss_pool(bosses.of(stats).name) / dps if dps > 0 else 0.0
+    first = 1.0 / rate
+    if fight <= 0:
+        return 1.0, (f"the boss's first Heavy Stun after {first:.2f} s ({how}); the fight's length not read: Crushed the "
+                     "whole fight (the steady reading)")
+    up = max(0.0, 1.0 - first / fight)
+    return up, (f"the boss's first Heavy Stun after {first:.2f} s ({how}), then Crushed for the rest of a {fight:.0f} s "
+                f"fight (its pool at {dps:,.0f} Full DPS): {up:.0%} (MEDIUM-LOW; without Heavy Stuns: 0)")
+
+
 def map_stun_held(life: dict | None) -> float | None:
     """(R10 MAP4; AUDIT92 A67-258, the HOLD: an OVERCOUNT) The share of one map monster's life it is Heavy Stunned: its
     stuns' time cut at its death, min(n x d, alive - first) / alive, as the Freeze / Electrocute / Pin path

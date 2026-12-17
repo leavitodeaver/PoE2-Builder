@@ -99,3 +99,35 @@ def test_runic_influx_reads_its_average():
                      "to 40%")[1] == ["25% less Damage taken from Hits"]
     assert translate("Runic Influx: 10% less Damage taken from Damage over Time, scaling up to 40% over 10 seconds, "
                      "then back down to 10%")[1] == ["25% less Damage over Time taken"]
+
+
+# --- Ervig's Cane: "Enemies you Heavy Stun are permanently Crushed" -------------------------------------------------
+ERVIG = ["Enemies you Heavy Stun are permanently Crushed"]
+
+
+def test_heavy_stun_crush_from_the_first_stun(monkeypatch):
+    from builder.search import conditions
+
+    assert models.heavy_stun_crush([], {}) == (0.0, "")
+    monkeypatch.setattr(models, "heavy_stun_reading", lambda stats: (0.5, "probe", None))
+    monkeypatch.setattr(conditions, "boss_pool", lambda name, reading=None: 1000.0)
+    up, how = models.heavy_stun_crush(ERVIG, {"FullDPS": 100.0})  # (a 10 s fight, the first stun after 2 s)
+    assert abs(up - 0.8) < 1e-9, how
+    assert models.heavy_stun_crush(ERVIG, {"FullDPS": 0.0})[0] == 1.0  # (the fight's length not read: steady)
+    monkeypatch.setattr(models, "heavy_stun_reading", lambda stats: (0.0, "no stun", None))
+    assert models.heavy_stun_crush(ERVIG, {"FullDPS": 100.0})[0] == 0.0
+
+
+def test_heavy_stun_crush_on_map_monsters(monkeypatch):
+    monkeypatch.setattr(models, "heavy_stun_reading",
+                        lambda stats: (0.4, "map bar", {"alive": 4.0, "first": 1.0, "n": 1.0, "d": 1.0, "every": 2.5}))
+    assert abs(models.heavy_stun_crush(ERVIG, {})[0] - 0.75) < 1e-9
+
+
+def test_dionadair_1_0_wording_doubles_the_raised_threshold():
+    from builder.ledger import model_entry
+    from builder.search import recovery
+
+    for line in ("Stun Threshold is Doubled while Blocking", "Double Stun Threshold while Shield is Raised"):
+        assert recovery.RAISED_DOUBLE.match(line)
+        assert model_entry(line).id == "model-read-raised-shield-stun-threshold"

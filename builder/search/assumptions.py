@@ -11466,10 +11466,26 @@ class Assumptions:
         all_groups = build.groups()  # (MECH87: Styrn's Ferocity's Crush at its uptime, conditions_mod.styrn_crush)
         styrn = [g["index"] for g in all_groups if any(n.get("name") == conditions_mod.STYRNS_FEROCITY
                                                        for n in g.get("gems") or [])]
+        # (PARSE14: Ervig's Cane's "Enemies you Heavy Stun are permanently Crushed", models.heavy_stun_crush; one Crush, no
+        # stacking: with Styrn's in the build PoB already Crushes the boss all fight, so its handback shrinks by this share)
+        ervig_up, ervig_how = models.heavy_stun_crush(texts, stats)
+        if ervig_how:
+            ervig_pob = bool(styrn) or any(conditions_mod.OTHER_CRUSH.search(t) for t in texts)
+            if not ervig_pob and ervig_up > 0:
+                hand_mods = hand_mods + [models.raw_mod("EnemyPhysicalDamageReduction", "BASE",
+                                                        -conditions_mod.CRUSH_PDR * ervig_up)]
+            hand_notes = hand_notes + [{"label": "Ervig's Cane: the boss permanently Crushed after a Heavy Stun*",
+                                        "value": f"{ervig_up:.0%} of the fight", "confidence": "MEDIUM-LOW",
+                                        "entry": "parse14-model-heavy-stun-crush",
+                                        "basis": ervig_how + (f"; -{conditions_mod.CRUSH_PDR:g}% Physical Damage Reduction "
+                                                              "while Crushed" if not ervig_pob else
+                                                              "; the boss is Crushed in PoB already (Styrn's Ferocity / a "
+                                                              "Crush line), so this only shortens what is handed back")}]
         if styrn:
             styrn_rows = {r.get("index"): r for r in build.call("useRates", indices=sorted(styrn))["rates"]}
             crushed, pdr, crush_how = conditions_mod.styrn_crush(all_groups, styrn_rows, group["index"] if group else None,
                                                                  models.press_choices(build), texts)
+            pdr *= 1.0 - ervig_up  # (PARSE14: the share Ervig's Cane already keeps the boss Crushed)
             if pdr > 0:
                 hand_mods = hand_mods + [models.raw_mod("EnemyPhysicalDamageReduction", "BASE", pdr)]
             if crush_how:
