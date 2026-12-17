@@ -2825,7 +2825,7 @@ class Search:
         build = self.build
         self.parry_play_rows = getattr(self, "parry_play_rows", None) or {}
         start = models.parry_play_on(build)
-        main = (build.main_group() or {}).get("index")
+        main = ((build.main_group() if hasattr(build, "main_group") else None) or {}).get("index")  # (MECHR28: test fakes lack it)
         side: list[str] = []
         riposte: set[str] = set()
         for g in build.groups():
