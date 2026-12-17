@@ -32,6 +32,7 @@ def fake_gear(calls):
         sync_flasks=lambda: None,
         assumption_trials=lambda d: calls.setdefault("trials", d) and False,
         character_rune_round=lambda d: calls.setdefault("runes", d) and False,
+        squire_gear_round=lambda d: False,  # (ITEMS22 gear.py 4040: the round after the runes; TRAIN185 t185fix)
         resist_swap_round=lambda d: calls.setdefault("swap", d) and [] or [],
         update_lambda=lambda: None)
 

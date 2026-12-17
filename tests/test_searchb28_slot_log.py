@@ -11,7 +11,7 @@ def fake_gear():
     build = SimpleNamespace(locked_slots=set(), equipped={}, score=1.0, phase="gear")
     return SimpleNamespace(
         build=build, slots=["Helmet", "Gloves"], resume=None, rare_tried=set(), _anoint_screen=None, fill_granted=None,
-        sync_flasks=lambda: None, assumption_trials=lambda d: False, character_rune_round=lambda d: False,
+        sync_flasks=lambda: None, assumption_trials=lambda d: False, character_rune_round=lambda d: False, squire_gear_round=lambda d: False,
         update_lambda=lambda: None, charges=SimpleNamespace(charm_limit=0))
 
 
