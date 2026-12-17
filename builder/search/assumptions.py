@@ -8119,7 +8119,14 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
               or any(n.get("name") in models.IMPALE_GEMS for g in build.groups() if g["enabled"] for n in g.get("gems") or []))
     indices = [g["index"] for g in groups] if wanted else []
     graven_uses = 0.0  # (ITEMS12: a side Graven Stakes' uses a second, r10_models10.GRAVEN_STAKES' note)
+    # (FIXUP6, GEMR14's POE2T31274 / FIXUP6's POE2T30349: a side Whirling Blades, Dagger only, on a Sword build: PoB
+    # disables it (speed 0, no TotalDPS) and its row still carried the bridge's 'an Attack Extracts' 1, so it was counted
+    # as Extracting 0.50/s at its pressed rate: an OVERCOUNT where another skill Impales) a skill PoB marks disabled
+    # neither Impales nor Extracts
+    disabled = pob_disabled(build) if indices else set()
     for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+        if (rate.get("index"), str(rate.get("name") or "")) in disabled:
+            continue
         if str(rate.get("name") or "").split(":")[0].strip() == r10_models10.GRAVEN_STAKES:
             side = (number(rate.get("speed")) if rate.get("triggered")
                     else conditions_mod.skill_use_rate(rate, choices)[0])
