@@ -7577,7 +7577,7 @@ def natures_archon_effects(build: Build, found: list[models.Skill], texts: list[
     expiry = (stats or {}).get("_buff_expiry") or (1.0, "")
     up, how = models.natures_archon_uptime(texts, uses * per * share, archon_x or {}, False,
                                            models.number(expiry[0]) or 1.0)
-    effect = max(0.0, 1 + models.number((archon_x or {}).get("ArchonEffect")) / 100)
+    effect = models.archon_effect_factor(archon_x or {})  # (MECHR18: Dominion's less multiplies)
     lasts = models.ARCHON_DURATION * max(0.0, 1 + models.number((archon_x or {}).get("ArchonDuration")) / 100) * (
         models.number(expiry[0]) or 1.0)
     build.natures_losses = (up / lasts if lasts > 0 else 0.0, f"Nature's Archon: up {up:.0%} / {lasts:.3g} s")  # (MECHC75)
@@ -9112,7 +9112,7 @@ class Assumptions:
                        else (0.0, ""))
             others = [o for o in (models.archon_gain_rate(current), chayula) if o[0] > 0]
             und_mods, und_notes = models.archon_of_undeath_model(
-                found, texts, {k: inputs.total(k) for k in models.ARCHON_TIMING}, inputs.total("ArchonEffect"),
+                found, texts, {k: inputs.total(k) for k in models.ARCHON_TIMING}, models.archon_effect_pct(inputs),
                 inputs.has("ArchonNoRecovery"), (stats.get("_buff_expiry") or (1.0, ""))[0],
                 (sum(o[0] for o in others), "; ".join(o[1] for o in others)),
                 getattr(self, "undeath_command", 1.0),
@@ -12350,7 +12350,7 @@ class Assumptions:
         if any(s.name == models.ARCHON_OF_CHAYULA for s in found):  # (MECH101, R48-12: the Archon's 20% more)
             self.glory_caps()
             _, chayula_up, _, chayula_how = getattr(self, "chayula", None) or (0.0, 0.0, 0.0, "its Glory wasn't read")
-            more_mods, more_notes = models.chayula_more_model(chayula_up, chayula_how, inputs.total("ArchonEffect"))
+            more_mods, more_notes = models.chayula_more_model(chayula_up, chayula_how, models.archon_effect_pct(inputs))
             hand_mods, hand_notes = hand_mods + more_mods, hand_notes + more_notes
         mov = next((s for s in found if s.name == models.MOV), None)
         if mov is not None and main is not None and mov is not main:
@@ -13824,7 +13824,7 @@ class Assumptions:
         hand_notes += growth_notes
         archon_mods, archon_notes = natures_archon_effects(  # (MECHC47: Nature's Archon's own effects)
             build, found, [e["text"] for e in source_lines], stats, main,
-            {k: inputs.total(k) for k in ("ArchonDuration", "ArchonRecovery", "ArchonEffect")})
+            {k: inputs.total(k) for k in ("ArchonDuration", "ArchonRecovery", "ArchonEffect", models.ARCHON_EFFECT_LESS)})
         hand_mods, hand_notes = hand_mods + archon_mods, hand_notes + archon_notes
         dot_mods, dot_notes = support_dots(build, found, curses, stats, stat_notes, [e["text"] for e in source_lines],
                                            forbidden)  # (GEM25: Profane Decay, Twisted Pact: PoB counts them in Full DPS only)

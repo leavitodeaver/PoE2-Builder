@@ -619,6 +619,22 @@ ARCHON_DURATION = 10.0
 ARCHON_RECOVERY = 20.0
 ELEMENTAL_ARCHON_MORE = 25.0
 ARCHON_INPUTS = ("ArchonDuration", "ArchonRecovery", "ArchonEffect", "ArchonCritChance", "ArchonCritDamage")
+# (MECHR18; tree10-b tread-b-archon-effect-less's MODEL-NEEDED, an OVERCOUNT beside increases) 1.0 Dominion's "66% less
+# effect of Archon Buffs on you" is a MORE-type modifier: its own input, multiplied into the effect, never added to the
+# "increased" sum (+15% beside it: x1.15 x 0.34 = x0.391, where the additive reading gave x0.49). Every reader of the
+# Archon's effect goes through archon_effect_factor / archon_effect_pct.
+ARCHON_EFFECT_LESS = "ArchonEffectLess"
+
+
+def archon_effect_factor(x: dict) -> float:
+    """The Archon Buff's effect multiplier from a totals dict: (1 + increased / 100) x (1 - less / 100), at least 0."""
+    return max(0.0, (1 + number(x.get("ArchonEffect")) / 100) * (1 - number(x.get(ARCHON_EFFECT_LESS)) / 100))
+
+
+def archon_effect_pct(inputs: "Inputs") -> float:
+    """The build's Archon effect as one percent (archon_effect_factor - 1, x100) for readers taking ArchonEffect (%)."""
+    return 100 * (archon_effect_factor({"ArchonEffect": inputs.total("ArchonEffect"),
+                                        ARCHON_EFFECT_LESS: inputs.total(ARCHON_EFFECT_LESS)}) - 1)
 ARCHON_TIMING = ("ArchonDuration", "ArchonRecovery")
 
 
@@ -740,7 +756,7 @@ def archon_effects(x: dict, wait: float, no_recovery: bool, flame: float = 0.0, 
         uptime = flame_uptime(flame, x["ArchonRecovery"], no_recovery)[0]
     else:
         uptime = archon_uptime(x["ArchonDuration"], x["ArchonRecovery"], wait, no_recovery, expiry)
-    effect = max(0.0, 1 + x["ArchonEffect"] / 100)
+    effect = archon_effect_factor(x)  # (MECHR18: Dominion's less multiplies)
     return {"uptime": uptime, "effect": effect, "more": ELEMENTAL_ARCHON_MORE * effect * uptime,
             "crit_chance": x["ArchonCritChance"] * effect * uptime,
             "crit_damage": x["ArchonCritDamage"] * effect * uptime}
@@ -1153,6 +1169,7 @@ def archon_model(inputs: Inputs, stats: dict, main: Skill | None, main_gems: set
             "confidence": "datamined"}]
         return [], notes
     x0 = {k: inputs.total(k) for k in ARCHON_INPUTS}
+    x0[ARCHON_EFFECT_LESS] = inputs.total(ARCHON_EFFECT_LESS)  # (MECHR18: held, no slope line of its own)
     passive = {k: inputs.passive.get(k, 0.0) for k in ARCHON_INPUTS}
     expiry, expiry_how = stats.get("_buff_expiry") or (1.0, "")  # (MECHC35: "Buffs on you expire N% slower")
     hit = sum(number(stats.get(f"{t}HitAverage")) for t in DAMAGE_TYPES)
