@@ -1075,6 +1075,16 @@ def _hit_restriction(when: str, stats: dict) -> str | None:
 # PoB's sup_dex.lua Ferocity); read from the main skill's own stats and its supports' in the build, so any other carrier
 # counts too
 NO_FRENZY_STAT = "skill_cannot_generate_frenzy_charges"
+# (MECHR21; the manager 17 Dec 07:18 row 1, GEMR21: kept as a labelled OVERCOUNT until now) Eviscerate's "You cannot gain
+# Frenzy Charges while using this Skill" (cannot_gain_frenzy_charges_during_skill: EvisceratePlayer's only carrier in
+# the 1.0 data (checked: every table's stat columns, scratch/mechr21/uses.py, and the 1.0 overlay's Skills/*.lua: act_str
+# EvisceratePlayer alone); poe2db Eviscerate has the line, GEMR7). Read as Ferocity's (_main_no_frenzy): the main
+# skill's own hits feed no Frenzy Charge line. The build's OTHER skills' hits still do (_side_hit_gains: each pressed
+# group's hits at its pressed rate, MECHC46; GEMR21's "the charge model counts no other skill's hits" was a stat-id
+# reading: the side path exists), and so do timed / kill gains: Eviscerate's uses are held to the charges reaching it
+# (r10_gemr1.eviscerate_for), so most of the fight is spent away from it (MEDIUM; its use time's share not cut, as
+# Flicker Strike's "away" share is: an OVERCOUNT of at most that share on non-hit gains, named).
+NO_FRENZY_DURING_STAT = "cannot_gain_frenzy_charges_during_skill"
 # (MECHC33) "You cannot gain Power Charges while using this Skill" (skill_stat_descriptions; Flicker Strike's stat set,
 # PoB act_int.lua FlickerStrikePlayer: Display Only); read from the main skill's own stats and its supports', so any
 # other carrier counts too
@@ -19017,6 +19027,13 @@ class Conditions:
             if number((main.get("supportStats") or {}).get(NO_FRENZY_STAT)) or number(
                     (main.get("levelStats") or {}).get(NO_FRENZY_STAT)):
                 stats["_main_no_frenzy"] = NO_FRENZY_STAT
+        if any(re.search(r"Frenzy Charge", t, re.I) for t in texts) and not stats.get("_main_no_frenzy"):
+            # (MECHR21, the manager 17 Dec 07:18 row 1, GEMR21's labelled OVERCOUNT) NO_FRENZY_DURING_STAT's note
+            raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[NO_FRENZY_DURING_STAT])
+            main = main_entry(self.build, self.main_skill, raw["skills"])
+            if number((main.get("supportStats") or {}).get(NO_FRENZY_DURING_STAT)) or number(
+                    (main.get("levelStats") or {}).get(NO_FRENZY_DURING_STAT)):
+                stats["_main_no_frenzy"] = NO_FRENZY_DURING_STAT
         if any(re.search(r"Power Charge", t, re.I) for t in texts):
             # (MECHC33) a main skill that can't gain Power Charges while used (Flicker Strike's NO_POWER_STAT): only the
             # time away from it feeds Power Charge lines (_charge_rate)
