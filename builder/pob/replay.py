@@ -82,7 +82,79 @@ def real_pob() -> bool:
 _fingerprint: str | None = None
 
 
+_TAG_MEMO: dict = {}  # (PERF185) {"key": the switches + file stats the last tag was read under, "tag": it, "files": [...]}
+
+
+def _stat_sig(path: Path | None) -> tuple | bytes | None:
+    """Size + time of <path>; for the two tiny marker files (current.txt, APPROVED) their bytes, since a same-size rewrite
+    within the file system's time tick (up to ~16 ms on NTFS) would keep size + time."""
+    if path is None:
+        return None
+    try:
+        if path.name in ("current.txt", "APPROVED"):
+            return path.read_bytes()
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def _tag_key(data10: Any) -> tuple:
+    """(PERF185) Everything rules_tag()'s answer depends on, read cheaply: the switches (POE2_RULES via rules10, POE2_TREE,
+    POE2_POB_DATA, POE2_POB_DATA_DIR), the data10 functions and folders a test may patch (by identity), and the size +
+    time of each file the last full read opened (current.txt, APPROVED, the overlay's manifest.json and Data/, live.json).
+    A changed file or switch gives a new key, so the tag is still "read at every call" in effect, at ~5 stats a call
+    instead of ~23 file operations, two 87 KB JSON parses and a sha256 (POE2T30754: 10-16 ms a PoB call on a loaded PC)."""
+    env = tuple(os.environ.get(name) for name in ("POE2_RULES", "POE2_TREE", data10.VARIABLE, data10.DIR_VARIABLE))
+    patched = tuple(id(getattr(data10, name, None)) for name in
+                    ("active", "wanted", "approved", "checks_passed", "manifest", "overlay_dir", "stamp", "stamp_of",
+                     "tag", "live_json_path"))
+    files = tuple(_stat_sig(path) for path in _TAG_MEMO.get("files", ()))
+    return env, id(rules10.on), patched, str(data10.OUT_DIR), str(data10.ROOT), files
+
+
+def _tag_files(data10: Any) -> list[Path]:
+    """The files a full rules_tag() read opens (their stats key the memo)."""
+    files = [data10.OUT_DIR / "current.txt", data10.OUT_DIR / data10.APPROVAL_FILE]
+    try:
+        folder = data10.overlay_dir()
+    except Exception:  # (a patched stand-in that raises: no memo key beyond the switches)
+        folder = None
+    named = [folder] if folder is not None else []
+    override = os.environ.get(data10.DIR_VARIABLE, "").strip()
+    if override and override.lower() != "off":
+        named.append(Path(override))
+    try:  # (the folder current.txt names, even before it holds a manifest: its arrival must re-read the tag)
+        named.append(data10.OUT_DIR / (data10.OUT_DIR / "current.txt").read_text(encoding="utf-8").strip())
+    except OSError:
+        pass
+    for path in named:
+        files += [path / "manifest.json", path / "Data"]
+    if folder is not None:
+        build = (data10.manifest(folder) or {}).get("game_build") or "?"
+        files.append(data10.live_json_path(build))
+    return list(dict.fromkeys(files))  # (the named folder is usually the overlay itself: each path stat'ed once)
+
+
 def rules_tag() -> str:
+    """(PERF185) _rules_tag(), memoized on _tag_key(): the same answer, read again whenever a switch, a patched function or
+    one of the files it reads changes. Under POE2_TREE (tree10's own stamp cache) it is read in full every call."""
+    from builder.data import tree_switch
+    from builder.pob import data10
+
+    if tree_switch() is not None:
+        return _rules_tag()
+    if "files" in _TAG_MEMO and _TAG_MEMO.get("key") == _tag_key(data10):
+        return _TAG_MEMO["tag"]
+    _TAG_MEMO.clear()
+    _TAG_MEMO["files"] = _tag_files(data10)
+    key = _tag_key(data10)  # (stats taken BEFORE the read: a file changed meanwhile gives a stale key, so a re-read)
+    _TAG_MEMO["tag"] = _rules_tag()
+    _TAG_MEMO["key"] = key
+    return _TAG_MEMO["tag"]
+
+
+def _rules_tag() -> str:
     """(R10 REL1) The rules in force, as the fingerprint's suffix: "r10" (the 1.0 rules, the default) or "r05".
     (GGG1) Under the 1.0 rules with POE2_TREE=1.0 a new engine's builds are on PoB tree 1_0 (builder/pob/tree10.py):
     "r10t10-" and a stamp of that tree file, so its answers are never replayed for a 0_5 engine, or after the tree is
