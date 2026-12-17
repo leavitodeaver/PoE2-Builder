@@ -64,3 +64,18 @@ def test_ashcaller_grants_the_spirit_gem():
     lines = _grant_lines()
     assert lines.get("Spirit of Ngamahu") == "Ashcaller" and "Spirits of Ngamahu" not in lines
     assert "spirit of ngamahu" in _pob_keys() and "spirits of ngamahu" not in _pob_keys()
+
+
+def test_keelhaul_has_one_geyser_grant(monkeypatch):
+    """AUDIT100 A67-397 (an OVERCOUNT): Keelhaul's 1.0 text carries ONE Geyser grant, UNIQUE_LINES_10's "Level (1-20)"
+    (the level follows the item level live: ITEMS22 trade5.json), and an added grant of a skill the text already grants
+    at another level isn't added again."""
+    from builder.search import unique_lines10
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    entry = next(u for u in json.loads((ROOT / "builder" / "data" / "tool_uniques.json").read_text(encoding="utf-8"))
+                 ["uniques"] if u["name"] == "Keelhaul")
+    raw = unique_lines10.unique_lines_10({"name": "Keelhaul", "raw": entry["raw_1_0"]})["raw"]
+    assert [l for l in raw.splitlines() if "Geyser" in l and "Grants" in l] == ["Grants Skill: Level (1-20) Geyser"]
+    doubled = unique_lines10.unique_lines_10({"name": "Keelhaul", "raw": entry["raw_1_0"] + "Grants Skill: Level 1 Geyser\n"})
+    assert sum("Grants Skill" in l for l in doubled["raw"].splitlines()) == 1
