@@ -17584,6 +17584,15 @@ def flameblast_model(main: Skill | None, stats: dict,
 # to radius, up to 3 metres", which hints they follow one another, but the only aftershock timing stats are
 # aftershock_delay_ms, cascade_aftershock_delay_ms and vaal_earthquake_aftershock_delay_ms: no per-Aftershock interval).
 # Rows: a standing boss (x1, the reading before), every move its mean length.
+# (GEMR21, MECHR18's unread row attack_speed_cannot_be_modified; an OVERCOUNT with Attack Speed, an UNDERCOUNT without)
+# "This Skill has its own Attack time, which is not affected by your weapon's attack speed and cannot be modified"
+# (the 1.0 overlay's SuperchargedSlamPlayer description, the same in vendor PoB's; both sets carry the stat, 1.0
+# attackTime 850 at every level). PoB maps no reader for it (checked: vendor PoB SkillStatMap.lua / Modules, the 1.0
+# overlay, every lane tip's builder / engine / ledger) and times the main hand by the WEAPON's rate x increased Attack
+# Speed (CalcOffence 2877-2980; level.attackTime is read only on its off-hand path): real PoB POE2T31339, Supercharged
+# Slam skeleton, Time 1.50 s a stage, 1.00 s with +50% increased Attack Speed (our score 66.6 -> 91.5). So the channel's
+# stage time T is the skill's OWN attack time (the bridge's baseAttackTime, 0.85 s), and PoB's Time only says what PoB
+# counted (its hold, to undo). Action / Skill Speed taken as not moving it either ("cannot be modified", MEDIUM).
 SLAM, SLAM_ENTRY = "Supercharged Slam", "model-gem19-supercharged-slam-stages"
 SLAM_MORE_STAT, SLAM_MAX_STAT = "channelled_slam_damage_+%_final_per_stage", "channelled_slam_max_stages"
 SLAM_MORE, SLAM_MAX, SLAM_END, SLAM_MIN = 40.0, 3, 1.0, 1.0  # (the game's values, as fallbacks)
@@ -17618,10 +17627,16 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
         still_fixed = bosses.still_there(stats, slam_radius, slam_delay, moves="fixed")[0]
     # (PoB's per-stage time, its output.Time (HitTime = Time x stages, CalcOffence 3146); else its hit time now / the stage,
     # which reads the minimum channel where the stage is short of it)
-    per_stage = number(stats.get("Time")) or (1 / speed) / pob_stage
+    pob_per_stage = number(stats.get("Time")) or (1 / speed) / pob_stage
+    # (GEMR21: the game's own attack time a stage, which Attack Speed doesn't modify; PoB's where the bridge gives none)
+    own_time = number(main.base_attack_time) / 1000
+    per_stage = own_time if own_time > 0 else pob_per_stage
 
     def hold(s: int) -> float:
         return max(s * per_stage, minimum)
+
+    def pob_hold(s: int) -> float:  # (what PoB counts at s stages: its own per-stage time)
+        return max(s * pob_per_stage, minimum)
 
     def value(s: int) -> float:
         return (1 + more * s) * (1 + s * ratio * still) / (hold(s) + end)
@@ -17629,14 +17644,14 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
     stages = max(range(1, top + 1), key=lambda s: (value(s), s))
     release = ((1 + stages * ratio * still) if scored == "Impact" else (1 / ratio + stages * still) if ratio > 0
                else 1.0)
-    factor = release / (1 + stages) * hold(stages) / (hold(stages) + end)
+    factor = release / (1 + stages) * pob_hold(stages) / (hold(stages) + end)
     mods = []
     if stages != 1:
         mods.append(raw_mod(f"Multiplier:{SLAM.replace(' ', '')}Stage", "BASE", stages - 1, main.name))
     if abs(factor - 1) > 1e-9:
         mods.append(with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name),
-                                 hold(stages) / (hold(stages) + end)))  # (the end animation: time without hits)
-    pob1 = (1 + more) * 2 / hold(1)  # (PoB's own reading at stage 1, in the same units as value())
+                                 pob_hold(stages) / (hold(stages) + end)))  # (the end animation: time without hits)
+    pob1 = (1 + more) * 2 / pob_hold(1)  # (PoB's own reading at stage 1, in the same units as value())
     scored_one = 1.0 if scored == "Impact" else ratio
     return mods, [{
         "label": f"{main.name}: {stages} stage{'s' if stages != 1 else ''} a channel, Impact + {stages} Aftershock"
@@ -17647,6 +17662,9 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
                   f"Aftershock {ratio:.2f}x the Impact's hit, from PoB's two sets), {stages} of {top} stages (the most "
                   f"damage a second: a {hold(stages):.2f} s channel, {per_stage:.2f} s a stage, at least {minimum:g} s, + "
                   f"the {end:g} s end animation)"
+                  + (f"; {per_stage:.2f} s a stage is the skill's own Attack time, which Attack Speed cannot modify "
+                     f"(PoB's {pob_per_stage:.2f} s from the weapon x Attack Speed, undone)"
+                     if abs(per_stage - pob_per_stage) > 1e-6 else "")
                   + (f"; the Aftershocks land {slam_delay:g} s after the Impact, on the boss only if he is still in "
                      f"their {slam_radius:.2f} m area: {still_how}: x{still:.3f} on them (rows: a standing boss x1, "
                      f"every move its mean length x{still_fixed:.3f})" if still < 1.0 else "")),
