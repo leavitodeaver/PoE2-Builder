@@ -39,14 +39,37 @@ DIR_VARIABLE = "POE2_POB_DATA_DIR"  # a folder holding Data/ and manifest.json; 
 STUBS_FILE = "stubs.tsv"  # the skills the overlay ADDS (stub_new_skills.lua): template, effect id, gem name, kind
 
 
+_MANIFESTS: dict = {}  # (PBEXPORT8) path -> ((mtime_ns, size), manifest dict, stamp or None)
+
+
+def _manifest_entry(folder: Path) -> list | None:
+    """(PBEXPORT8, 17 Dec) manifest.json read once per file version, not per call. replay.rules_tag() runs on EVERY PoB
+    bridge call and read + parsed the 87 KB manifest (and re-hashed it for stamp_of) four times a call: 8 ms a call, a
+    test's minutes on a busy PC (POE2T29505's runaway, test_a_rare_dueling_wand_is_tried_for_its_spellslinger 2555 s).
+    Keyed on the file's mtime and size, so a re-written manifest (the sweep's checks, a re-made overlay) is read anew."""
+    path = folder / "manifest.json"
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    key = (info.st_mtime_ns, info.st_size)
+    entry = _MANIFESTS.get(str(path))
+    if entry is None or entry[0] != key:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        entry = [key, data, None]
+        _MANIFESTS[str(path)] = entry
+    return entry
+
+
 def manifest(folder: Path | None = None) -> dict:
     folder = folder if folder is not None else overlay_dir()
     if folder is None:
         return {}
-    try:
-        return json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    entry = _manifest_entry(folder)
+    return dict(entry[1]) if entry is not None else {}
 
 
 def checks_passed(folder: Path | None = None) -> bool:
@@ -130,6 +153,25 @@ def active() -> bool:
     return wanted() and overlay_dir() is not None
 
 
+def tag() -> str:
+    """(PBEXPORT8, 17 Dec) "-d10-" + stamp() when active(), else "": replay.rules_tag()'s part, run on every PoB bridge
+    call. The same answer as `("-d10-" + stamp()) if active() else ""`, with the overlay folder resolved once, not four
+    times (21 file-system calls a bridge call before; a test test_pbexport8_data10_tag.py holds them equal)."""
+    from builder import rules10
+
+    if not rules10.on():
+        return ""
+    setting = os.environ.get(VARIABLE, "").strip().lower()
+    if setting and setting != "1.0":
+        return ""
+    folder = overlay_dir()
+    if folder is None:
+        return ""
+    if setting != "1.0" and not (checks_passed(folder) and approved(folder)):
+        return ""
+    return "-d10-" + stamp_of(folder)
+
+
 def pob_data_file(relative: str) -> Path:
     """(GAP4, 11 Dec) The file under PoB's Data/ that PoB itself reads for `relative` (e.g. "Misc.lua",
     "Skills/spectre.lua"): the active overlay's copy where it holds one (engine/data10.lua's rule: the overlay's files,
@@ -153,8 +195,14 @@ def stamp() -> str:
 
 def stamp_of(folder: Path) -> str:
     """stamp() of the overlay in <folder>."""
-    data = {k: v for k, v in manifest(folder).items() if k != "checks"}
-    return hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+    entry = _manifest_entry(folder)
+    if entry is not None and entry[2] is not None:
+        return entry[2]
+    data = {k: v for k, v in (entry[1] if entry is not None else {}).items() if k != "checks"}
+    value = hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+    if entry is not None:
+        entry[2] = value
+    return value
 
 
 def publish(regenerated_src: Path, label: str, info: dict, pob_dir: Path = POB_DIR, make_current: bool = True) -> Path:
@@ -299,7 +347,7 @@ def record_sweep(label: str, report: str) -> Path:
     import time
 
     folder = OUT_DIR / label
-    data = manifest(folder)
+    data = json.loads(json.dumps(manifest(folder)))  # (PBEXPORT8) a deep copy: manifest()'s cache must not move
     if not data:
         raise SystemExit(f"no overlay manifest in {folder}")
     checks = data.setdefault("checks", {})
