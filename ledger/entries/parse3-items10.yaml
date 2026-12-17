@@ -477,3 +477,68 @@
     nothing of it. Added to the Tempest Bell model's Bell limit (the gem's base_number_of_tempest_bells_allowed): the
     all-Bells play row (one Strike hitting every Bell alive) can count up to 3 Bells; the headline counts one Bell,
     unchanged. Bells from a support (the Ancestral Bell skill) have no model reading their limit (an UNDERCOUNT left).
+
+# PARSE15 (17 Dec 2026): the 1.0 item lines lane, successor of PARSE14.
+- id: parse15-model-opening-blow-threshold
+  title: 'Domhan: "N% increased Opening Blow Threshold" (conditions.opening_blow_top widens the Opening Blow window)'
+  kind: pob_gap
+  model: opening_blow_top
+  match: '^(\d+(?:\.\d+)?)% (?:increased|reduced) Opening Blow Threshold$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueDomhanMonk4 (stat base_opening_strike_threshold_+%, 50%; MECHR19's routing). Sources (checked: every 27434897
+    table with a Stat-keyed field holding an opening_strike threshold stat: this Mods row alone; the Killstreak 800
+    milestone's 50% is KeywordPopups text, not read). PoB 1.0 has no rule. READING (MEDIUM-LOW): the threshold is the Life
+    lost from full (a Unique's 5%), so +50% opens the window to the top 7.5%. Domhan is not in the tool's unique pool.
+  sources: ["builder/search/conditions.py (OPENING_BLOW_THRESHOLD, opening_blow_top)", "tests/test_parse15_lines.py"]
+  test_in_game: "With Domhan's 50% increased Opening Blow Threshold, does a Unique boss take Opening Blows down to 92.5% of its Life?"
+  status: proposed
+- id: parse15-model-opening-blow-heavy-stun
+  title: 'Marohi Erqi: "Heavy Stuns targets with Opening Blows" (models.OPENING_STUN_KEY -> heavy_stun_reading)'
+  kind: pob_gap
+  model: opening_blow_heavy_stun
+  match: '^Heavy Stuns (?:targets|enemies) with Opening Blows$'
+  replace: []
+  confidence: theory
+  notes: >-
+    LocalAlwaysHeavyStunOnFullLifeUnique__1 (stat local_always_heavy_stun_on_opening_strike). PoB 1.0 parses nothing of
+    the 1.0 text (POE2T31156: itemMods supported=false, FullDPS 403.54 with and without). The boss's Opening Blow window
+    is spent Heavy Stunned (max(1, window per Full-Life entry / (stun + one hit's gap)) stuns an entry), a map monster
+    Heavy Stunned at its first Hit; Attack main skills only (a local line). POE2T31157 (Boneshatter skeleton, Marohi
+    Erqi): 0 -> 0.0099 Heavy Stuns/s, the Endurance-from-Heavy-Stun reader switching on. MEDIUM-LOW: whether a stunned
+    boss is Heavy Stunned again at once is UNVERIFIED (one an entry is the lower reading).
+  sources: ["scratch/parse15/p31156.log", "scratch/parse15/p31157.log", "builder/search/models.py (OPENING_STUN_LINE, opening_stun_added)",
+            "builder/search/conditions.py (opening_blow_stun)", "tests/test_parse15_lines.py"]
+  test_in_game: "Hit a Unique boss above 95% Life with Marohi Erqi several times: is it Heavy Stunned by each Opening Blow, or once?"
+  status: proposed
+- id: parse15-model-sprint-rage
+  title: 'Fellflight: "Gain 2 Rage per second while Sprinting" (the Rage bank''s walk-in gain, conditions.RAGE_SPRINT)'
+  kind: pob_gap
+  model: rage_bank_sources
+  match: '^Gain (\d+(?:\.\d+)?) Rage per second while Sprinting$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueGainXRagePerSecondWhileSprinting1 (stat gain_x_rage_per_minute_while_sprinting; MECHR18 row 1038). In the
+    fight the build hits, not sprints: 0 there (the generic Rage reader's no_event_rate). Before the boss is targetable:
+    a continuous player-paced gain in the arrival gap's usable part (bank.Timed play=True), carried in with the Rage
+    bank's decay. The walk between packs while mapping isn't read (an UNDERCOUNT, named).
+  sources: ["builder/search/conditions.py (RAGE_SPRINT, rage_bank_sources)", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-model-penance-explode
+  title: 'Penance: "Enemies killed with this Weapon explode, dealing 1% of their maximum Life as Physical Damage per Impale on them to targets within 2 metres" (models.penance_explode_model)'
+  kind: pob_gap
+  model: penance_explode_model
+  match: '^(?:Enemies|Targets) killed with this Weapon explode, dealing (\d+(?:\.\d+)?)% of their maximum Life as Physical Damage per Impale on them to targets within (\d+(?:\.\d+)?) metres$'
+  replace: []
+  confidence: theory
+  notes: >-
+    No PoB parse; no reader on any lane tip. As Zealous Inquisition (model-covu8-zealous-explode-on-kill): the boss
+    preset's killable adds, killed by the main Attack, explode on the boss when they die within 2 m + its hit radius
+    (bosses.Kills.near; none recorded that close today: headline 0, the play row "all beside the boss"). Impales on the
+    dying add: the main skill's Impales a hit x the hits to kill it (its Life / AverageHit), less one a hit when it
+    Extracts, held to the build's limit (20 + Penance's +10-15). Mapping not read (an UNDERCOUNT, named).
+  sources: ["builder/search/models.py (PENANCE_LINE, penance_impales, penance_explode_model)",
+            "builder/search/assumptions.py (the PARSE15 hook beside COVU8's)", "tests/test_parse15_lines.py"]
+  status: proposed

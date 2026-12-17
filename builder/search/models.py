@@ -60742,6 +60742,75 @@ def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
     return ([added_input("ZealousExplode", total)] if total > 0 else []), [note]
 
 
+# (PARSE15) Penance (1.0 Crossbow, builder/preview/uniques.json): "Enemies killed with this Weapon explode, dealing 1% of
+# their maximum Life as Physical Damage per Impale on them to targets within 2 metres" (no PoB parse; checked: no reader
+# on parse-3 or the open tips for "per Impale on them"; PoB 1.0's ModParser has no rule). As Zealous Inquisition above:
+# only the boss preset's killable adds explode (bosses.Kills), at their kill rate, on the boss when they die within
+# PENANCE_RADIUS + its hit radius (Kills.near; no placement data: 0). "With this Weapon": an Attack main skill (the
+# crossbow's own Hits) kills them. Impales on a dying add (KeywordPopups Impale, 27434897: a Hit that can Impale can't
+# Extract; each Extracting Hit takes one): the main skill's Impales a hit (models.impale_parts: chance x count) times the
+# hits it takes to kill the add (its Life / PoB's AverageHit, at least 1: LOW-MEDIUM, the boss's mitigation in that
+# average), less one a hit when it Extracts, held to the build's Impale limit (r10_models10.impale_limit: 20 + Penance's
+# +10-15); at least the killing hit's own. Each explosion 1% x the add's Life x those Impales, less the boss's Armour
+# against it and its Physical damage reduction; the build's modifiers not applied (UNVERIFIED: lower). Mapping (packs'
+# kills near each other) not read: an UNDERCOUNT there, named.
+PENANCE_LINE = re.compile(r"^(?:Enemies|Targets) killed with this Weapon explode, dealing (\d+(?:\.\d+)?)% of their "
+                          r"maximum Life as Physical Damage per Impale on them to targets within (\d+(?:\.\d+)?) metres$",
+                          re.I)
+PENANCE_ENTRY = "parse15-model-penance-explode"
+
+
+def penance_impales(life: float, row: dict, limit: float) -> float:
+    """(PARSE15, PENANCE_LINE's note) Impales on an add of `life` when the main skill's Hits kill it."""
+    parts = impale_parts(row)
+    per_hit = number(parts.get("inflict"))
+    if per_hit <= 0 or life <= 0:
+        return 0.0
+    average = _impale_field(row, "AverageHit")
+    hits = max(1.0, math.ceil(life / average)) if average > 0 else 1.0
+    net = per_hit - min(max(number(parts.get("extract")), 0.0), 1.0)
+    return min(max(limit, 0.0), max(per_hit, net * hits))
+
+
+def penance_explode_model(texts: list[str], boss: str, armour: float, phys_reduction: float, row: dict, limit: float,
+                          attack: bool, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(PARSE15, PENANCE_LINE's note) (mods, notes): the boss preset's adds the main Attack kills exploding on the boss."""
+    found = [(float(m.group(1)), float(m.group(2))) for t in texts or [] if (m := PENANCE_LINE.match(str(t).strip()))]
+    if not found or PENANCE_ENTRY in forbidden:
+        return [], []
+    label = "Penance: the boss's adds exploding on it per Impale*"
+    if not attack:
+        return [], [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": PENANCE_ENTRY,
+                     "basis": "the main skill isn't an Attack, so the crossbow kills nothing: 0", "play": ""}]
+    pct, metres = max(p for p, _ in found), max(r for _, r in found)
+    preset = bosses.PRESETS.get(boss)
+    if preset is None or not preset.kills:
+        return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": PENANCE_ENTRY,
+                     "basis": f"no enemy dies in this fight but {boss}: nothing explodes on it (CLAUDE.md, no source = 0)",
+                     "play": ""}]
+    reach = metres + bosses.hit_radius({"_boss": boss})[0]
+    total, beside, parts = 0.0, 0.0, []
+    for k in preset.kills:
+        rate = max(k.wave, 1) * k.share / k.every if k.every > 0 else 0.0
+        impales = penance_impales(k.life, row, limit)
+        raw = pct / 100 * max(k.life, 0.0) * impales
+        cut = armour / (armour + 10 * raw) if armour > 0 and raw > 0 else 0.0
+        hit = raw * (1 - cut) * (1 - min(max(phys_reduction, 0.0), 100.0) / 100)
+        inside = [sh for m_, sh in k.near if m_ <= reach]
+        near = max(inside) if inside else 0.0
+        total, beside = total + rate * near * hit, beside + rate * hit
+        parts.append(f"{k.what.split(' (')[0]}: {rate:.4f} killed/s, {impales:.1f} Impales on it at death, "
+                     + (f"{near:.0%} die within {reach:.1f} m" if k.near else "no data on where they die: 0 in reach")
+                     + f": {hit:,.0f} a hit -> {rate * near * hit:,.1f} DPS (all beside the boss {rate * hit:,.1f})")
+    note = {"label": label, "value": f"{total:,.1f} DPS", "confidence": "LOW", "entry": PENANCE_ENTRY,
+            "basis": (f"PoB scores none of it (0 before). {pct:g}% of the add's Life per Impale, within {metres:g} m + "
+                      f"{boss}'s hit radius; Impales up to {limit:g} (the build's limit). {'; '.join(parts)}. Rows: "
+                      f"every add killed beside the boss {beside:,.1f} DPS; none in reach 0"),
+            "play": (f"Kill the boss's adds beside it with the crossbow: at the preset's placement {total:,.1f} DPS, all "
+                     f"beside it {beside:,.1f}, without it 0")}
+    return ([added_input("PenanceExplode", total)] if total > 0 else []), [note]
+
+
 # (COVU8, 6 Dec 2026; claims rule 5: a new function in my section; COVU7's NOTE on head_hunt_%_life_to_remove_on_self_stab,
 # an UNDERCOUNT) The Huntress Ritualist's As the Whispers Demand (AscendancyHuntress3Notable7: "Grants Skill: Ritual
 # Sacrifice", head_hunt_without_a_corpse 1; PoB's node 30233, the skill at level 1). Ritual Sacrifice (ActiveSkills

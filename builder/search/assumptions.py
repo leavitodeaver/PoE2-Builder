@@ -14629,6 +14629,17 @@ class Assumptions:
                 models.number(bosses.defence_vars(zi_boss)["enemyArmour"]),
                 models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
             mods, notes = mods + zi_mods, notes + zi_notes
+        if any(models.PENANCE_LINE.match(e["text"].strip()) for e in source_lines):  # (PARSE15: Penance's explosion)
+            from builder.search import r10_models10 as pn_r10
+
+            pn_boss = bosses.of(stats).name
+            pn_texts = [e["text"] for e in source_lines]
+            pn_mods, pn_notes = models.penance_explode_model(
+                pn_texts, pn_boss, models.number(bosses.defence_vars(pn_boss)["enemyArmour"]),
+                models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")),
+                {**stats, **build.call("stats", fields=models.IMPALE_FIELDS)}, pn_r10.impale_limit(pn_texts),
+                main is not None and main.attack, forbidden)
+            mods, notes = mods + pn_mods, notes + pn_notes
         if any(str(e.get("source")) == models.WHISPERS_SOURCE for e in source_lines):  # (COVU8: the self-stab's Modifier)
             wd_skill = next((s for s in found if s.name == models.WHISPERS_SKILL and s.group is not None), None)
             wd_row = (next((r for r in build.call("useRates", indices=[wd_skill.group])["rates"]

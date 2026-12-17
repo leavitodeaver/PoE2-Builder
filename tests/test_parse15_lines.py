@@ -96,3 +96,30 @@ def test_sprint_rage_feeds_the_rage_bank():
     with_ = bank.fight_start(bank.RAGE, 30.0, found["timed"], full=0.0, walk=10.0)
     without = bank.fight_start(bank.RAGE, 30.0, (), full=0.0, walk=10.0)
     assert with_.value > without.value
+
+
+# --- Penance: "Enemies killed with this Weapon explode ... 1% of their maximum Life ... per Impale on them" ----------
+def test_penance_impales_and_explosion(monkeypatch):
+    from builder.search import bosses
+    row = {"LedgerImpaleChance": 50, "LedgerImpaleChanceCrit": 50, "LedgerImpaleCount": 1, "LedgerImpaleExtract": 0,
+           "AverageHit": 100.0, "TotalDPS": 100.0, "CritChance": 0}
+    # (0.5 Impales a hit, 10 hits to kill a 1,000 Life add: 5; capped at the limit; at least the killing hit's)
+    assert models.penance_impales(1000.0, row, 30) == pytest.approx(5.0)
+    assert models.penance_impales(100000.0, row, 30) == pytest.approx(30.0)
+    assert models.penance_impales(50.0, row, 30) == pytest.approx(0.5)
+    assert models.penance_impales(1000.0, {**row, "LedgerImpaleChance": 0, "LedgerImpaleChanceCrit": 0}, 30) == 0.0
+    line = ["Enemies killed with this Weapon explode, dealing 1% of their maximum Life as Physical Damage per Impale on "
+            "them to targets within 2 metres"]
+    assert models.PENANCE_LINE.match(line[0])
+    king = "The King in the Mists"
+    mods, notes = models.penance_explode_model(line, king, 0.0, 0.0, row, 30, True)
+    assert "Penance" in notes[0]["label"] and "all beside the boss" in notes[0]["basis"]
+    # (a spell main kills nothing with the crossbow; no killable adds: 0; the ledger switch)
+    assert models.penance_explode_model(line, king, 0.0, 0.0, row, 30, False)[0] == []
+    assert models.penance_explode_model(line, "Arbiter of Ash", 0.0, 0.0, row, 30, True)[0] == []
+    assert models.penance_explode_model(line, king, 0.0, 0.0, row, 30, True, {models.PENANCE_ENTRY}) == ([], [])
+    # (an add dying in reach: 2 totems / 25 s x 0.43 x 50% x 1% x 1,318 x Impales)
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats: (1.0, ""))
+    mods, notes = models.penance_explode_model(line, king, 0.0, 0.0, row, 30, True)
+    impales = models.penance_impales(1318.0, row, 30)
+    assert mods and mods[0]["value"] == pytest.approx(100 * 2 * 0.43 / 25 * 0.25 * 0.01 * 1318 * impales, abs=1)
