@@ -21566,7 +21566,10 @@ class Assumptions:
             for g in listed:
                 for n in g.get("gems") or []:
                     if n.get("name") in glory_names and (
-                            g.get("main") or getattr(objective, "full", False) and gems and pressed_group(g, gems)
+                            # (MECHR11; GEMR14's POE2T31266, the manager 20:10: outside Full DPS a pressed Full DPS
+                            # group's Glory casts were charged here AND by the ledger: models.PRESS_ONCE)
+                            g.get("main") or models.ledger_charges_presses(getattr(objective, "full", False))
+                            and gems and pressed_group(g, gems)
                             # (not pressed by the player at all: a meta skill or a totem uses it, no press time)
                             or gems and not pressed_group({**g, "enabled": True, "fullDPS": True, "fromItem": False},
                                                           gems)):

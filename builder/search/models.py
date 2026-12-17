@@ -36493,6 +36493,17 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
 # the ledger (a side press held to its cooldown or a chosen rate isn't slowed by them: consumers.md pair 5, a gap kept).
 # POE2_PLAYER_TIME=0: off (press_model as before).
 PLAYER_TIME = os.environ.get("POE2_PLAYER_TIME", "1") != "0"
+# (MECHR11, 609a921d8 + the Glory follow-up) a pressed Full DPS group's time is charged by this ledger
+# (Assumptions.rate_presses) whether or not the objective is on Full DPS; the objective's busy readers
+# (Search.press_sync's press_busy, Assumptions.glory_uses_capped's glory_busy) must not charge it again.
+# POE2_SEARCH_PRESS_ONCE=0: they charge it outside Full DPS, as before.
+PRESS_ONCE = os.environ.get("POE2_SEARCH_PRESS_ONCE", "1") != "0"
+
+
+def ledger_charges_presses(full: bool) -> bool:
+    """(MECHR11: PRESS_ONCE's note) Whether the ledger already charges a pressed Full DPS group's time: always in
+    Full DPS (press_model), and outside it while the player-time ledger is on."""
+    return bool(full) or (PLAYER_TIME and PRESS_ONCE)
 def red_flash_left(moves: float, flash_rate: float, roll_rate: float) -> tuple[float, str]:
     """(MODEL15; BUILDTEST6 bt1 (a)) (the share of the fight still lost moving out of the boss's forced moves, how) when
     the build already rolls `roll_rate` times a second for its dodge-roll meta (that time charged there): those rolls

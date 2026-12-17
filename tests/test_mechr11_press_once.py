@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from builder.search import inner, models
+from builder.search import models
 from builder.search.inner import Search
 
 FIREBALL = "Fireball"
@@ -43,6 +43,6 @@ def test_a_group_out_of_full_dps_or_the_ledger_off_still_charges_busy(monkeypatc
     search.press_sync()
     assert objective.press_busy > 0.18
     monkeypatch.setattr(models, "PLAYER_TIME", True)
-    monkeypatch.setattr(inner, "PRESS_ONCE", False)
+    monkeypatch.setattr(models, "PRESS_ONCE", False)
     search.press_sync()
     assert objective.press_busy > 0.18
