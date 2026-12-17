@@ -10556,10 +10556,13 @@ local function installGroupAssumptions()
 		-- it (checked: every carrier in both vendor PoB copies' Data/Skills: 9 of 10 have totem = true in baseFlags or
 		-- addFlags; poe2db Tawhoa's Tending shows "base skill is totemified [1]" on the skill, current). Only the Totem
 		-- keyword is added (the modifiers' match), not the totem flag's placement / count side effects
+		-- (FIXUP10) 1.0 renamed the stat skill_used_by_totem (game-27464856: base_skill_is_totemified is in no skill; the new
+		-- id sits on the same carriers: Tawhoa's Vengeance, Shockwave Totem's quake, the Ballistas' projectiles, the Effigy
+		-- projectiles, Mortar Cannon, Ancestral Warrior / Spell Totem supports, Izaro's prototype pulse): both ids are read
 		local statList = holder and holder.statSet and holder.statSet.stats
 		if cfg and statList and not (holder.skillFlags and holder.skillFlags.totem) then
 			for _, stat in ipairs(statList) do
-				if stat == "base_skill_is_totemified" then
+				if stat == "base_skill_is_totemified" or stat == "skill_used_by_totem" then
 					cfg.keywordFlags = require("bit").bor(cfg.keywordFlags or 0, KeywordFlag.Totem)
 					break
 				end
