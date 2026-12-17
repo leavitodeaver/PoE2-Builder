@@ -17920,7 +17920,7 @@ class Conditions:
             if said:
                 said = [f"Crushing Impacts: every hit a Crushing Blow ({' + '.join(said)})"]
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
-        for name in models.CRUSHING_BLOW_SKILLS:
+        for name in models.crushing_blow_skills():  # (GEMR12: with 1.0's Sand Scour / Gladiator's Prowess)
             if name == self.main_skill or name in counted or not any(
                     n.get("name") == name and n.get("enabled", True) for g in groups for n in g.get("gems") or []):
                 continue

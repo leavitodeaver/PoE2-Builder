@@ -29662,6 +29662,19 @@ def _heavy_stun(stats: dict) -> tuple:
 PRIMED_UNIQUE = 0.70  # KeywordPopups PrimedStun / PrimedPin, Unique enemies
 CRUSHING_BLOW_LINE = re.compile(r"^your hits are crushing blows$", re.I)
 CRUSHING_BLOW_SKILLS = ("Boneshatter", "Staggering Palm", "Wing Blast", "Seismic Cry")  # (crushing_blow, game files)
+# (GEMR12, 16 Dec; an UNDERCOUNT before: the list above was checked on 0.5's game 26650308) Under 1.0 two more player skills'
+# hits are Crushing Blows: the implicit crushing_blow on ChannelledSandScourPlayer (Sand Scour) and GladiatorsProwessPlayer
+# (Gladiator's Prowess), game 27404403 GrantedEffectStatSets; their 1.0 texts: Sand Scour "Heavy Stunning enemies that are
+# Primed for Stun", Gladiator's Prowess "Hitting an enemy that is Primed for Stun will Heavy Stun them" (the overlay's
+# act_str.lua descriptions). (checked: every 27404403 GrantedEffectStatSets / PassiveSkills / Mods row holding crushing_blow:
+# the four above, these two, Hollow Focus's nova (_bell_crush), Crushing Impacts (CRUSHING_BLOW_LINE), Syzygy's conditional
+# one and monster / minion rows; poe2db Sand_Scour / Gladiator's_Prowess pages UNVERIFIED as a second source.)
+CRUSHING_BLOW_SKILLS_10 = ("Sand Scour", "Gladiator's Prowess")
+
+
+def crushing_blow_skills() -> tuple[str, ...]:
+    """CRUSHING_BLOW_SKILLS, with the 1.0 pair under the 1.0 rules (the note above)."""
+    return CRUSHING_BLOW_SKILLS + (CRUSHING_BLOW_SKILLS_10 if rules10.on() else ())
 PIN_PRIMED_LINE = re.compile(r"^pin (?:enemies|targets) which are primed for pinning$", re.I)
 
 
@@ -29669,7 +29682,7 @@ def crushing_source(texts, main: str) -> tuple[bool, str]:
     """(the main skill's hits are Crushing Blows, which source) from the build's lines and main skill (the note above)."""
     if any(CRUSHING_BLOW_LINE.match(str(t).strip()) for t in texts or ()):
         return True, "your Hits are Crushing Blows (Crushing Impacts)"
-    if main in CRUSHING_BLOW_SKILLS:
+    if main in crushing_blow_skills():
         return True, f"{main}'s hits are Crushing Blows (the game's crushing_blow)"
     return False, ""
 

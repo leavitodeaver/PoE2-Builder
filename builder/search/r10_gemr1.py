@@ -3649,3 +3649,54 @@ def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dic
                   f"{wave_hit:,.1f} a wave, PoB's {WIND_WAVE}; LOW: the wave reaches the boss). Row: every stack kept "
                   f"while up, {kept:g} stacks: +{lo * kept:.1f}-{hi * kept:.1f}. Not read: its Wind Blades (mech-r1's)"),
         "play": (f"Cast {SLICING_WINDS} with your Frenzy Charges and keep it up (without it: no added damage, no waves)")}]
+
+
+# --- Sand Stance's Heavy Stun route (GEMR12, 16 Dec; row "Sword Slash 99/100": how a build enters Sand Stance) ------------
+# Sword Slash fires its "sand disk from Sand Stance" (overlay other.lua Melee1HSwordPlayer & co.; mech-r1's
+# mechr1.STANCE_VARIANTS scores it from r10_models10.stance_entries' Sand entries). The 1.0 ways in (checked: KeywordPopups
+# ReadyStance / SandIngrained; every 27404403 stat id holding sand_stance / coated_in_sand / sand_ingrained / readied, their
+# stat-set, Mods, PassiveSkills and BuffDefinitions rows; the overlay's skill descriptions naming Sand Stance):
+# - Sand Scour ("Sand Stance instead if an enemy was Heavy Stunned or a Frenzy Charge was Consumed") and Gladiator's Prowess
+#   ("Sand Stance if you Heavy Stunned an enemy with this Skill"; Blood AND Sand on a Frenzy Charge): the Frenzy route was
+#   read (MODEL14); the Heavy Stun route was not (an UNDERCOUNT): here;
+# - Sand-Ingrained (a use outside Sand Stance consumes it to behave as in it): the uniques "You are Sand-Ingrained", "Gain
+#   Sand-Ingrained after using a Skill from Ready Stance", "... after inflicting a total of 50 Wind Blades" and Sand
+#   Coating's "on killing a Blinded enemy": mech-r1's coat_chances (MECHR2 / MECHR4), not here;
+# - gain_coated_in_sand_on_heavy_stun sits only in the IgnoredStats of the Sand Scour / Sand Blade disk sets: no player stat
+#   set, Mod, passive or buff grants it, and the overlay has no text for it (checked: the same scan; 16 Dec): not a route.
+# Rate (no flat rate): the boss's Heavy Stuns a second from the build's own buildup (models.heavy_stun_rate, the main's
+# stats with the published Daze / others / side Crushing Blow fields): with the entering skill as the main, all of them
+# (its hits are Crushing Blows: each Heavy Stun lands on its hit at 70%); beside a main whose own hits are Crushing Blows,
+# none (the main lands each first, MEDIUM-LOW); else the share of the side Crushing Blow uses that are its own
+# (conditions._primed_stun: the first such use after the bar reaches 70% lands it, uses spread evenly), capped at its uses.
+STANCE_STUNNERS = ("Sand Scour", "Gladiator's Prowess")
+
+
+def stance_heavy_stuns(build, main, stats: dict, name: str, uses: float) -> tuple[float, str]:
+    """(Heavy Stuns a second the entering skill `name` lands, how) for r10_models10.stance_entries' fourth value (the note
+    above); `uses` its uses a second; 0 outside the 1.0 rules or for a skill with no Heavy Stun route."""
+    from builder.search import models
+    uses = number(uses)
+    if not rules10.on() or name not in STANCE_STUNNERS or uses <= 0:
+        return 0.0, ""
+    st = dict(stats or {})
+    if build is not None:
+        try:
+            st.update(models.dazed_stats(build))
+        except Exception:  # (a test double without the bridge calls: the stats as given)
+            pass
+    if main is not None and main.name == name:
+        rate, how = models.heavy_stun_rate(st)
+        return min(rate, uses), f"its own Crushing Blows: {rate:.3f} Heavy Stuns/s ({how})"
+    crushing, crush_how = models.crushing_blows(st)
+    if crushing:
+        return 0.0, f"the main skill's own Crushing Blows land the boss's Heavy Stuns first ({crush_how}): 0"
+    primed = st.get("_primed_stun") or None
+    total = number(primed[0]) if primed else 0.0
+    if total <= 0:
+        return 0.0, f"{name}'s uses not yet among the side Crushing Blows (a round behind): 0"
+    rate, how = models.heavy_stun_rate(st)
+    share = min(1.0, uses / total)
+    got = min(rate * share, uses)
+    return got, (f"the boss's {rate:.3f} Heavy Stuns/s x its {share:.0%} of the side Crushing Blow uses ({primed[1]}): "
+                 f"{got:.3f}/s ({how})")

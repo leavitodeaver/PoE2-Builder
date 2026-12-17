@@ -1418,3 +1418,36 @@ def test_gemr11_slicing_winds(monkeypatch):
     build.consume_all = {}
     mods, wave, notes = g.slicing_winds(build, main, {"Speed": 2.0})
     assert not mods and wave == 0.0 and notes[0]["value"] == "0"
+
+
+def test_gemr12_sand_stance_heavy_stun_route(monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_gemr1 as g, r10_models10 as m10
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    assert {"Sand Scour", "Gladiator's Prowess"} <= set(models.crushing_blow_skills())
+    assert models.crushing_source([], "Sand Scour")[0]
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert "Sand Scour" not in models.crushing_blow_skills()
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    # stance_entries: a 3-tuple as before; a 4-tuple adds the Heavy Stun route (Sand only), independent of the Frenzy one
+    sand, blood, how = m10.stance_entries({"Sand Scour": (1.0, 0.5, "x")})
+    assert (sand, blood) == pytest.approx((0.5, 0.0)) and "Heavy Stun / Parried" in how
+    sand, blood, how = m10.stance_entries({"Sand Scour": (1.0, 0.5, "x", 0.2)})
+    assert sand == pytest.approx(1 - 0.5 * 0.8) and blood == 0.0 and "Heavy Stun the boss" in how
+    sand, blood, _ = m10.stance_entries({"Gladiator's Prowess": (1.0, 0.0, "x", 0.1)})
+    assert (sand, blood) == pytest.approx((0.1, 0.0))
+    sand, blood, _ = m10.stance_entries({"Bloodied Blade": (1.0, 0.3, "x", 0.5)})  # (no Heavy Stun route for Blood)
+    assert (sand, blood) == pytest.approx((0.0, 0.3))
+    # stance_heavy_stuns: the main lands all; a side skill its share of the side Crushing Blow uses; none under a
+    # Crushing main; 0 for a non-stunner or under 0.5
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda st: (0.08, "bar"))
+    main = SimpleNamespace(name="Sand Scour")
+    assert g.stance_heavy_stuns(None, main, {}, "Sand Scour", 1.5)[0] == pytest.approx(0.08)
+    side = SimpleNamespace(name="Sword Slash")
+    st = {"_crushing": (False, ""), "_primed_stun": (2.0, "Sand Scour 0.5 + Seismic Cry 1.5")}
+    assert g.stance_heavy_stuns(None, side, st, "Sand Scour", 0.5)[0] == pytest.approx(0.08 * 0.25)
+    assert g.stance_heavy_stuns(None, side, {**st, "_crushing": (True, "x")}, "Sand Scour", 0.5)[0] == 0.0
+    assert g.stance_heavy_stuns(None, side, {"_crushing": (False, "")}, "Sand Scour", 0.5)[0] == 0.0
+    assert g.stance_heavy_stuns(None, side, st, "Bloodied Blade", 0.5)[0] == 0.0
+    monkeypatch.setattr(rules10, "on", lambda: False)
+    assert g.stance_heavy_stuns(None, main, {}, "Sand Scour", 1.5)[0] == 0.0
