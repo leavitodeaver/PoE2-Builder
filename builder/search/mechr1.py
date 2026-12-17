@@ -3244,8 +3244,12 @@ def take_stance_share(left: dict[str, float], kind: str, uses: float) -> float:
     side group shares only what is left (before, each side group read the whole of what the main left: two side
     groups on stance-only sets each claimed every entry). One entry is spent by one use (as stance_shares; KeywordPopups
     ReadyStance, game 27404403: "Using a Skill normally breaks you out of Ready Stance, but Warcries and Marks maintain
-    Ready Stance"; Blood / Sand Stance "count as" Ready Stance; a side skill on a PLAIN set that is used inside a stance
-    also spends an entry, not read here: the higher reading for these groups, named); the groups
+    Ready Stance"; Blood / Sand Stance "count as" Ready Stance). (MECHR29 row 2) A side skill on a PLAIN set would
+    also spend an entry if used inside a stance; not subtracted, on purpose: every entry read here comes from a skill
+    the player presses (r10_models10.STANCE_ENTERS: Sand Scour, Bloodied Blade, Gladiator's Prowess), so the player
+    orders "enter, then the stance skill" and presses the plain-set skills outside the stance (the play the tool
+    assumes; game 27464856 KeywordPopups ReadyStance, same text). Whether a TRIGGERED skill firing inside the stance
+    breaks it is UNVERIFIED (RESEARCH: the text says "using a Skill"); not read. The groups
     take the entries in the build's group order (a play order; LOW: the search doesn't pick it by gain). A Blood-and-Sand
     entry (BOTH_STANCES) taken by a Blood use stays counted in the Sand total too, as the main's spend is subtracted
     (the higher reading for the other kind, named)."""
