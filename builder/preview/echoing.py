@@ -27,6 +27,14 @@ full hit (x(1 + the stat / 100), read from the gem's level stats); uses a second
 (one is needed a use: with none, 0, no flat rate). Before, 2 + charges at 50% less: an OVERCOUNT with no Frenzy Charge
 (it can't be used), an UNDERCOUNT with them (x(1 + F) vs (2 + F) / 2). Echoing Strikes IS a Frenzy consumer of the charge
 model (its SkillConsumesFrenzyChargesOnUse type, conditions' type loop), so charges_reaching reads its share.
+
+(GEMR24, the manager's DECISION 17 Dec 08:10) "Consume ALL Frenzy Charges" (its 1.0 description): the charge model took
+it as one charge a use like every SkillConsumes<Kind>ChargesOnUse skill, so frenzy = flow / uses came to ~1 a use (an
+UNDERCOUNT: 1 + 1 afterimages where the build holds more). It is now in conditions.CONSUMES_ALL["Frenzy"] (as Slicing
+Winds, Wind Serpent's Fury): a use spends what the other consumers leave, at most its uses x the maximum held
+(conditions.consume_all_split, build.consume_all["Frenzy"]["Echoing Strikes"] = (charges a second, uses a second, how)),
+and what it spends isn't held for the charges' own bonus. Charges a use = those charges a second / its uses (at most the
+maximum); uses at most the charges a second (one needed a use). Without the consume_all entry: charges_reaching, as before.
 """
 
 from __future__ import annotations
@@ -66,6 +74,17 @@ def echo_uses(cooldown_uses: float, main_uses: float, flow: float) -> float:
     return max(0.0, min(cooldown_uses, main_uses, flow / REQUIRED_FRENZY))
 
 
+def echo_flow(build: Any) -> tuple[float, str]:
+    """(GEMR24) The Frenzy Charges a second Echoing Strikes consumes, how: its consume-all spend from the charge model's
+    last round (build.consume_all, conditions.consume_all_split) when there, else charges_reaching (one a use)."""
+    from builder.search import conditions, models
+
+    spend = ((getattr(build, "consume_all", None) or {}).get("Frenzy") or {}).get(ECHOING)
+    if spend:
+        return models.number(spend[0]), str(spend[2])
+    return conditions.charges_reaching(build, "Frenzy", ECHOING)
+
+
 def echo_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) for an Echoing Strikes group beside a main Strike."""
     from builder.preview.duplicity import _group
@@ -85,7 +104,7 @@ def echo_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
     main_uses = models.number(models.at_main_share(stats).get("Speed"))
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
-    flow, flow_how = conditions.charges_reaching(build, "Frenzy", ECHOING)
+    flow, flow_how = echo_flow(build)
     most = models.number(stats.get("FrenzyChargesMax"))
     level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[ECHOING])["skills"]
                   if r.get("name") == ECHOING and r.get("levelStats")), {})  # (GEMR22: the 1.0 game numbers)
@@ -104,8 +123,9 @@ def echo_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
                       f"{frenzy:.1f} Frenzy Charges consumed), each the Strike's hit {hit:,.0f} x{1 + more / 100:g} "
                       f"(the 1.0 game files, GEMR22; the afterimages taken to reach the boss and carry the Strike's "
                       f"modifiers, LOW). Row: the build's maximum {most:g} Frenzy Charges consumed each use, at its "
-                      f"cooldown, {upper:,.0f} DPS. Gap: the charges it consumes still count for their own buff (an "
-                      f"OVERCOUNT where the build keeps Frenzy Charges for their bonus){ASTERISK}"),
+                      f"cooldown, {upper:,.0f} DPS. It consumes ALL Frenzy Charges a use (GEMR24: the charge model's "
+                      f"consume-all split, what the other consumers leave; what it spends isn't held for the "
+                      f"charges' own bonus){ASTERISK}"),
             "play": (f"Cast Echoing Strikes with Frenzy Charges up (it needs one; each adds an afterimage), then use "
                      f"{main.name} within 10 s{ASTERISK}")}
     mods = [models.added_input("PreviewEchoingStrikes", dps)] if dps > 0 else []

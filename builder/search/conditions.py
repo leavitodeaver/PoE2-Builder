@@ -3354,6 +3354,11 @@ CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION),
                 "Frenzy": ("Wind Serpent's Fury", "Slicing Winds")}
 # (R10 GEMR11, for r10_gemr1.slicing_winds; MECH-C's table) Slicing Winds: "Consume all Frenzy Charges to envelop your
 # Sword with wind" (1.0 act_str.lua SlicingWindsPlayer; poe2db Slicing_Winds): one charge a use read it short
+# (GEMR24, the manager's DECISION 17 Dec 08:10, GEM13.txt; for builder/preview/echoing.py) Echoing Strikes: "Consume all
+# Frenzy Charges to Empower your next Strike ... Requires at least one Frenzy Charge to use" (1.0 act_str.lua
+# EchoingStrikesPlayer, game 27434897; poe2db Echoing_Strikes): one charge a use gave it 1 + 1 afterimages a use (an
+# UNDERCOUNT; its afterimages are 1 + 1 per charge consumed)
+CONSUMES_ALL["Frenzy"] = (*CONSUMES_ALL["Frenzy"], "Echoing Strikes")
 
 
 def vile_sawtooth(rate: float, most: float, every: float) -> float:
