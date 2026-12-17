@@ -258,3 +258,20 @@
   test_in_game: "With Dreadroar at full Rage, a Warcry refills a large share of Life over 4 s."
   status: proposed
 
+
+- id: parse12-gap-rage-life-on-kill
+  title: 'Abyssus: "Every Rage also grants 1 Life gained per enemy killed" (PoB''s own "Every Rage also grants N Life per Enemy Killed")'
+  kind: pob_gap
+  match: '^Every Rage also grants (\d+) Life gained per enemy killed$'
+  replace: ['Every Rage also grants {1} Life per Enemy Killed']
+  confidence: datamined
+  notes: >-
+    UniqueRageAlsoGrantsLifeOnKill1 (overlay game-27434897 ModItemExclusive 2065). PoB 1.0 parses "Every Rage also grants"
+    (Multiplier:RageEffect, ModParser 1422) but its Life on Kill names are "life gained on kill" / "life per enemy killed"
+    (ModParser 549-550), not the 1.0 wording "Life gained per enemy killed", so the line was dropped (POE2T31135: extra
+    "gained per enemy killed"). The stand-in parses to LifeOnKill BASE 1 x Multiplier:RageEffect (POE2T31140), so PoB's
+    Rage (and our rage_fraction) and the recovery's on-kill income at the build's Kills carry it (a lone boss: 0). Real PoB
+    on Abyssus through Context.corrected_raw (POE2T31141, Boneshatter, 30 Rage a hit): LifeOnKill 0 -> 29 at 29.5 Rage.
+  sources: ["scratch/parse12/probe_parse.py", "scratch/parse12/p31140.log", "scratch/parse12/probe_abyssus.py", "scratch/parse12/p31141.log"]
+  test_in_game: "With Abyssus at 30 Rage, killing an enemy gives 30 Life."
+  status: proposed
