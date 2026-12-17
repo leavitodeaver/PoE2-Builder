@@ -92,3 +92,39 @@ def test_ailing_share_adds_the_other_skills_ailments():
     both = models.ailing_share(0.5, 4.0, 1.0, 6.0, 2.0, 10.0, others=1.0)[0]
     own = models.ailing_share(0.5, 4.0, 1.0, 6.0, 2.0, 10.0)[0]
     assert both == pytest.approx(1 - (1 - own) * (5 / 6) ** 3)
+
+
+# --- row 3: Vaal Standard's Blood Fields for Rivers of Blood ----------------------------------------------------------
+def _knight(monkeypatch, standard="Vaal Standard", sources=None, recovery=1.0):
+    from builder.preview import knight
+
+    monkeypatch.setattr(knight, "is_knight", lambda build: True)
+    monkeypatch.setattr(knight, "allocation", lambda build: {"nodes": ["Bannerlord"], "standard": standard, "real": True})
+    monkeypatch.setattr(knight, "chariot_spend", lambda *a, **k: {"uses": 0.0})
+    monkeypatch.setattr(knight, "standard_sources", lambda *a, **k: (sources or [], ["test placements"]))
+    monkeypatch.setattr(knight, "_recovery", lambda build: (recovery, f"x{recovery:g}"))
+
+
+def test_vaal_fields_from_the_knights_own_placements(monkeypatch):
+    # one War Banner placement every 20 s standing 16 s: 2 + 16/8 = 4 fields a placement -> 0.2 fields/s
+    _knight(monkeypatch, sources=[{"name": "War Banner", "uses": 0.05, "stands": 16.0, "charging": 0.0}])
+    rate, how = models.vaal_blood_fields(object(), "Boneshatter", {}, None)
+    assert rate == pytest.approx(0.05 * (2 + 16 / 8)) and "Vaal Standard" in how
+    # the Banner stands only through one pack's 4 s fight on a map: 2 + 4/8 = 2.5 a placement
+    assert models.vaal_blood_fields(object(), "Boneshatter", {}, 4.0)[0] == pytest.approx(0.05 * 2.5)
+
+
+def test_vaal_fields_held_to_three_up_at_once_and_zero_without_a_banner(monkeypatch):
+    _knight(monkeypatch, sources=[{"name": "War Banner", "uses": 1.0, "stands": 1.0, "charging": 0.0}])
+    assert models.vaal_blood_fields(object(), "x", {}, None)[0] == pytest.approx(3 / 4)  # (limit 3, 4 s each)
+    _knight(monkeypatch, sources=[])
+    rate, how = models.vaal_blood_fields(object(), "x", {}, None)
+    assert rate == 0.0 and "no Banner placed" in how  # (no flat rate)
+    _knight(monkeypatch, standard="Karui Standard", sources=[{"name": "W", "uses": 1.0, "stands": 1.0}])
+    assert models.vaal_blood_fields(object(), "x", {}, None) == (0.0, "")
+
+
+def test_vaal_fields_cover_their_share_of_the_pack():
+    share, how = models.blood_ground_share({"Vaal Standard's Blood Fields": (
+        0.2, "test", models.VAAL_FIELD_SECONDS, models.VAAL_FIELD_RADIUS)})
+    assert share == pytest.approx(0.2 * 4 * 0.25)

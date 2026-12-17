@@ -14707,6 +14707,12 @@ class Assumptions:
                 for rb_key, (rb_r, rb_h, rb_s, rb_rad) in rb_stance.items():
                     rb_uses[rb_key] = (rb_r, rb_h + (f"; row, every use from Blood Stance: {rb_every}" if rb_every else ""),
                                        rb_s, rb_rad)
+                if main is not None:  # (PARSE18 row 3: Vaal Standard's Blood Fields, the Knight's Bannerlord pick)
+                    rb_vaal, rb_vaal_how = models.vaal_blood_fields(
+                        build, main.name, stats, models.number(packs_mod.kill_stats(build).get("_map_fight")) or None)
+                    if rb_vaal_how:
+                        rb_uses["Vaal Standard's Blood Fields"] = (rb_vaal, rb_vaal_how, models.VAAL_FIELD_SECONDS,
+                                                                   models.VAAL_FIELD_RADIUS)
                 if any(models.SAND_DISK_BLOOD_POOL.match(e["text"].strip()) for e in source_lines):
                     rb_disks = rb_buried.disk_supply(build, main, stats)  # (its own Sand Stance reading, R101-54)
                     rb_uses["Blood Pool (Sand Disks expiring)"] = (

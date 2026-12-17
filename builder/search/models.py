@@ -60939,7 +60939,7 @@ BLOOD_GROUND_SKILLS = {"Blade Plunge": 4.0}  # s, the "Blood Ground" stat set's 
 # may not reach the ground's set: MEDIUM). The belt suffix "Trigger Blood Nova when you use a Life Flask" (Mods
 # ConquerorsBeltGrantsTriggerBloodNovaOnUsingLifeFlask1; PoB's overlay grants no skill for it) is read from its text
 # (BLOOD_NOVA_FLASK) at the build's Life Flask uses (passive_models.flask_uses), held to the 4 s cooldown.
-# NOT read (named, an UNDERCOUNT): "Trigger Blood Pool when your Sand Disks expire" (ConquerorsSwordVampiricSandDisks1:
+# NOT read then (named, an UNDERCOUNT; PARSE17 read the Sand Disk and stance ones, PARSE18 row 3 Vaal Standard's): "Trigger Blood Pool when your Sand Disks expire" (ConquerorsSwordVampiricSandDisks1:
 # no Sand Disk rate in the search), Vaal Standard's fields (2 every 8 s while a Banner is placed: no field duration in
 # the overlay data), Worldcutter used from Blood Stance (8 s: stances aren't modelled for skills), Slams destroying
 # Corpses (Misc SlamsDestroyCorpsesBloodGround 4 s, radius 1.5 m: no corpse model in the packs).
@@ -61027,8 +61027,8 @@ def rivers_explode_model(texts: list[str], armour: float, phys_reduction: float,
                       "each use's ground dropped on the pack while it lasts, covering (its radius / the pack's 4 m)^2 of "
                       "the pack's members (PARSE18; RESEARCH124 U7), LOW-MEDIUM; each source's duration and radius with "
                       "the build's modifiers on it). " + "; ".join(parts) + f". Rows: all kills on Blood Ground "
-                      f"{beside:,.1f} DPS; no Blood Ground 0. Not read (an UNDERCOUNT): Vaal "
-                      "Standard's fields (no field duration in the data), Slams destroying Corpses, Blood Stance entries "
+                      f"{beside:,.1f} DPS; no Blood Ground 0. Not read (an UNDERCOUNT): "
+                      "Slams destroying Corpses, Blood Stance entries "
                       "by Heavy Stun / Parry, the explosion hitting "
                       "more than one pack member"),
             "play": (f"Fight the packs on your Blood Ground: {total:,.1f} DPS at {share:.0%} of kills on it, all on it "
@@ -64794,7 +64794,7 @@ def bleed_chain_extra(texts: list[str], bleed_chance: float, dagger_projectile: 
 # reading). "Trigger Blood Pool when your Sand Disks expire" (ConquerorsSwordVampiricSandDisks1): one 4 s Blood Pool
 # (other.lua TriggeredSandDiskBloodGroundPlayer "Blood Ground" set, base_skill_effect_duration 4000) a disk, at
 # buried.disk_supply's disks a second (its own Sand Stance reading). Vaal Standard's Blood Field: no field duration in
-# the data (only the allies' 1 s buff, base_secondary_skill_effect_duration 1000): not read, named (an UNDERCOUNT).
+# the data (only the allies' 1 s buff, base_secondary_skill_effect_duration 1000): read since PARSE18 row 3 (vaal_blood_fields, at the 4 s default).
 BLOOD_STANCE_GROUND = {"Blade Plunge": 4.0, "Worldcutter": 8.0}
 SAND_DISK_BLOOD_POOL = re.compile(r"^Trigger Blood Pool when your Sand Disks expire$", re.I)
 BLOOD_POOL_SECONDS = 4.0
@@ -64930,3 +64930,51 @@ def conditional_chain_extra(name: str, level_stats: dict, ambush: float | None, 
                               "Electrocutes (Shockchain's own buildup included), Shockchain's Shockwave on each chain "
                               "hit. A boss fight: 0"),
                     "play": ("Feed the condition: " + "; ".join(rows) + " on the map packs")}]
+
+
+# (PARSE18 row 3; RESEARCH124 Z4, MEDIUM-LOW; an UNDERCOUNT of Rivers of Blood before) Vaal Standard (the Knight's
+# Bannerlord pick; the game's only grant: PassiveSkills / ItemInherentSkills / ModGrantedSkills scanned for the
+# CulturalBanner effects (checked: game 27464856 tables, scratch/parse18/vaalsrc.py: ItemInherentSkills row 54 lists it
+# with the Ezomyte one: the Knight's Banner item, which the tool models as the Bannerlord pick): "Your placed Banners
+# periodically form fields of Blood Ground": 2 fields when a Banner is placed
+# (base_cultural_banner_initial_spawned_object_count), then one every 8 s while it stands
+# (base_cooldown_modifiable_repeat_interval_ms 8000, Cooldown Recovery applies), at most 3 fields
+# (base_cultural_banner_spawned_object_limit), radius 2 m (its Blood Pool set). No field duration in the data (only the
+# allies' 1 s buff): Blood Ground's default 4 s (KeywordPopups 1074; RESEARCH124 Z4's lean, MEDIUM-LOW). Fields a second
+# from the Knight's own placement reading (preview/knight.py standard_sources / standard_rate / _recovery, the boss
+# model's: no second reader of the rate), each placement's standing seconds held to one map pack's fight
+# (packs.kill_stats' _map_fight: the fields form at the Banner, and the build moves to the next pack), the fields up at
+# once held to the limit 3 (fields a second <= 3 / 4 s). Rows: fields lasting until replaced (the limit 3 always up).
+VAAL_STANDARD = "Vaal Standard"
+VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, VAAL_FIELD_LIMIT = 2.0, 8.0, 3.0
+VAAL_FIELD_SECONDS, VAAL_FIELD_RADIUS = 4.0, 2.0
+
+
+def vaal_blood_fields(build, main_name: str, stats: dict, fight: float | None) -> tuple[float, str]:
+    """(PARSE18 row 3, the note above) (Vaal Standard's Blood Fields made a second on the map packs, how)."""
+    from builder.preview import knight
+
+    try:
+        if not knight.is_knight(build):
+            return 0.0, ""
+        alloc = knight.allocation(build)
+        have = set(alloc.get("nodes") or [])
+        if "Bannerlord" not in have or alloc.get("standard") != VAAL_STANDARD:
+            return 0.0, ""
+        spend = knight.chariot_spend(build, main_name, stats)
+        sources, how = knight.standard_sources(build, main_name, have, spend)
+        recovery, rec_how = knight._recovery(build)
+    except Exception as error:  # (said, not silent)
+        return 0.0, f"{VAAL_STANDARD}'s Banner placements not read ({type(error).__name__}): 0"
+    held = [{**s, "stands": min(max(number(s.get("stands")), 0.0), max(number(fight), 0.0))} if fight else s
+            for s in sources]
+    made = knight.standard_rate(VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, recovery, held)
+    rate = min(made, VAAL_FIELD_LIMIT / VAAL_FIELD_SECONDS)
+    if rate <= 0:
+        return 0.0, f"{VAAL_STANDARD}: no Banner placed ({'; '.join(how)}): 0"
+    return rate, (f"{VAAL_STANDARD}: {VAAL_FIELDS_MADE:g} fields a placement + one every {VAAL_FIELD_EVERY:g} s over "
+                  f"{rec_how} ({'; '.join(how)}; each Banner's standing held to a pack's "
+                  f"{number(fight):.1f} s fight): {made:.3f} fields/s"
+                  + (f", held to {VAAL_FIELD_LIMIT:g} up at once" if made > rate else "")
+                  + f"; each {VAAL_FIELD_SECONDS:g} s (Blood Ground's default: no field duration in the data, "
+                  f"MEDIUM-LOW); row, fields standing until replaced: {VAAL_FIELD_LIMIT:g} always up")
