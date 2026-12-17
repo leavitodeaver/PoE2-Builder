@@ -635,6 +635,46 @@ def apply_stat_maps_10(src: Path, new_tables: Path | None, maps_file: Path | Non
     return applied, skipped
 
 
+# (PBEXPORT9; ITEMS26's find, an UNDERCOUNT) PoB's Export/Scripts/bases.lua writes a weapon's damage per type as the
+# base damage its hidden conversion implicit gives that type ("LightningMin = 25, LightningMax = 230") and THEN the
+# hidden added min / max implicits as their own keys ("LightningMax = 67"): where one base has both for one type, the
+# row holds that key twice and Lua keeps the last, so Runeforged Sturdy Crossbow came out Lightning 25-67 where the
+# game's row is 25-297 (the converted 25-230 plus the added 0-67; checked: scratch/pbexport9/base_sweep.py, every
+# 1.0 weapon row against the game's WeaponTypes and hidden implicits: that row is the only duplicate, in 27464856 and
+# in PoB's own 0.5 data alike). The work copy's script is changed to write one sum per type.
+BASES_DAMAGE_OLD = """			if conversion[type] ~= 0 then
+				out:write(type, 'Min = ', math.floor(weaponType.DamageMin * conversion[type]), ', ', type, 'Max = ', math.floor(weaponType.DamageMax * conversion[type]), ', ')
+			end
+			if addedMin[type] ~= 0 then
+				out:write(type, 'Min = ', addedMin[type], ', ')
+			end
+			if addedMax[type] ~= 0 then
+				out:write(type,'Max = ', addedMax[type], ', ')
+			end"""
+BASES_DAMAGE_NEW = """			-- (PBEXPORT9, regen_pob_data.fix_bases_damage_sum) one key per type: converted base damage + hidden added
+			if conversion[type] ~= 0 or addedMin[type] ~= 0 or addedMax[type] ~= 0 then
+				local converted = conversion[type] ~= 0
+				out:write(type, 'Min = ', (converted and math.floor(weaponType.DamageMin * conversion[type]) or 0) + addedMin[type], ', ',
+					type, 'Max = ', (converted and math.floor(weaponType.DamageMax * conversion[type]) or 0) + addedMax[type], ', ')
+			end"""
+
+
+def fix_bases_damage_sum(src: Path) -> str:
+    """Make the work copy's Export/Scripts/bases.lua write one summed Min / Max per damage type (the note above).
+    Returns "fixed", "already" or "NOT FOUND" (PoB's script changed: look again before regenerating)."""
+    script = src / "Export" / "Scripts" / "bases.lua"
+    with open(script, encoding="utf-8", newline="") as f:  # (PoB's CRLF kept as it is)
+        text = f.read()
+    if BASES_DAMAGE_NEW in text or BASES_DAMAGE_NEW.replace("\n", "\r\n") in text:
+        return "already"
+    old = BASES_DAMAGE_OLD.replace("\n", "\r\n") if "\r\n" in text else BASES_DAMAGE_OLD
+    if old not in text:
+        return "NOT FOUND"
+    new = BASES_DAMAGE_NEW.replace("\n", "\r\n") if "\r\n" in text else BASES_DAMAGE_NEW
+    script.write_text(text.replace(old, new, 1), encoding="utf-8", newline="")
+    return "fixed"
+
+
 def fix_unique_templates(src: Path, tables: Path | None, fixes_file: Path | None = None) -> tuple[list[str], list[str]]:
     """(PBEXPORT3, RECHECK6 item 1, AUDIT85 A80-38) apply tools/pbexport/unique_mod_fixes.txt to the work copy's unique
     templates (src/Export/Uniques/*.lua), each fix only when its new mod id is a row of the build's Mods table. Idempotent.
@@ -1014,6 +1054,10 @@ def main() -> int:
     unique_fixed, unique_fix_skipped = fix_unique_templates(src, new_bases.parent if new_bases else None)
     print(f"PBEXPORT3 unique template fixes: {len(unique_fixed)}" + (" (" + "; ".join(unique_fixed) + ")" if unique_fixed else "")
           + (f"; skipped: {'; '.join(unique_fix_skipped)}" if unique_fix_skipped else ""), flush=True)
+    # (PBEXPORT9) one summed damage key per type in a weapon row (fix_bases_damage_sum's note)
+    bases_sum = fix_bases_damage_sum(src)
+    print(f"PBEXPORT9 bases.lua damage sum: {bases_sum}" + (" WARNING: PoB's bases.lua changed, the fix wasn't applied"
+                                                           if bases_sum == "NOT FOUND" else ""), flush=True)
 
     pre = [] if a.no_stubs else [(TOOLS / "stub_new_skills.lua").as_posix()]
     # (GEMMAP1) the hand statMaps for stub gems, re-applied on every regeneration

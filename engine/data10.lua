@@ -92,6 +92,21 @@ local function patched(path, chunk)
 			end
 		end
 	end
+	-- (PBEXPORT9) Data/Bases/<type>.lua, called by PoB's Data.lua with data.itemBases: data10_patch.bases
+	local baseFile = rel:match("^Data/Bases/([%w_]+)%.lua$")
+	if baseFile and patch.bases then
+		return function(...)
+			local fill = chunk(...)
+			if type(fill) ~= "function" then
+				return fill
+			end
+			return function(itemBases, ...)
+				local out = fill(itemBases, ...)
+				patch.bases(baseFile, itemBases)
+				return out
+			end
+		end
+	end
 	return chunk
 end
 

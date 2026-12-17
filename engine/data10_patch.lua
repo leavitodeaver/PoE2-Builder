@@ -214,4 +214,40 @@ function M.weaponParry(file, skills)
 	end
 end
 
+-- 5. WEAPON_ROWS_10 (PBEXPORT9; ITEMS26's find, an UNDERCOUNT): weapon rows PoB's base export wrote with a damage key
+--    twice (the converted base damage, then the hidden added damage as its own key: Lua keeps the last), so the row
+--    lost the converted part. tools/pbexport/regen_pob_data.py's fix_bases_damage_sum makes the export write one sum
+--    per type from now on; the live overlay's rows are put right here. Each fix applies only while the loaded row
+--    still holds exactly the wrong values (`wrong`): a regenerated row, or a game change to the base, is left alone.
+--    The sweep (scratch/pbexport9/base_sweep.py: every 1.0 weapon row of game-27464856 against the game's WeaponTypes
+--    damage split by its hidden conversion implicits plus its hidden added implicits) found this one row; every other
+--    row of the 393 matches the game.
+M.WEAPON_ROWS_10 = {
+	-- (WeaponTypes 25-230 Lightning after CrossbowImplicit's 100%-less-Physical conversion, plus the hidden implicit
+	-- CrossbowImplicitLightningDamageUnique1's added 0-67: 25-297; PoB wrote "LightningMax = 230, LightningMax = 67")
+	["Runeforged Sturdy Crossbow"] = { file = "crossbow", wrong = { LightningMin = 25, LightningMax = 67 },
+		right = { LightningMin = 25, LightningMax = 297 } },
+}
+M.applied.weaponRows = 0
+
+function M.bases(file, itemBases)
+	for name, fix in pairs(M.WEAPON_ROWS_10) do
+		local base = fix.file == file and itemBases[name]
+		local weapon = base and base.weapon
+		if weapon then
+			local still = true
+			for k, v in pairs(fix.wrong) do
+				still = still and weapon[k] == v
+			end
+			if still then
+				for k, v in pairs(fix.right) do
+					weapon[k] = v
+				end
+				M.applied.weaponRows = M.applied.weaponRows + 1
+			end
+		end
+	end
+	return itemBases
+end
+
 return M
