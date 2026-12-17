@@ -162,7 +162,10 @@
   notes: >-
     Shattering destroys a frozen enemy's body on kill; it adds no damage to a living boss. (checked: RESEARCH10
     #18ab, scratch/manager/research/no-effect-shatter-and-spread.md: KeywordPopups Shatter, "Frozen enemies Shatter
-    when killed"; every shatter stat in the game files is on-kill; poe2wiki Shatter; HIGH.)
+    when killed"; every shatter stat in the game files is on-kill; poe2wiki Shatter; HIGH.) (PARSE14) But the
+    corpse is gone: on an add preset the Chilled adds the build's Hits kill leave no corpse, read by
+    models.shatter_kill_chance into KILLS_DESTROYED_STAT (corpse supply cut at the main skill's Chill chance); no
+    boss damage either way.
   sources: ["https://poe2db.tw/us/Polcirkeln", "https://www.poe2wiki.net/wiki/Shatter"]
   test_in_game: "Kill a chilled (not frozen) white monster: its body shatters instead of leaving a corpse."
   status: proposed

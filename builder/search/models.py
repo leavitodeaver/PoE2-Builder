@@ -4078,6 +4078,51 @@ def hit_kill_share(stats: dict, main: "Skill | None") -> float:
     return hit / (hit + dot) if hit + dot > 0 else 1.0
 
 
+# (PARSE14) Shatter on kill (KeywordPopups Shatter, game 27434897: "[Frozen] enemies Shatter when killed, destroying
+# their corpse"): the item lines that make more of the build's Hit kills Shatter destroy those adds' corpses too.
+# Sources (checked: the 1.0 overlay's ModItemExclusive / ModItem / ModJewel for "Shatter", 17 Dec): "Bleeding Enemies
+# you Kill with Hits Shatter" (UniqueLoreweaveVenopuncture3 / UniqueShatterChilledEnemies1: Loreweave, Venopuncture),
+# "Enemies Chilled by your Hits can be Shattered as though Frozen" (UniqueLoreweavePolcirkeln1,
+# UniqueChillHitsCauseShattering1, ChillHitsCauseShatteringUnique__1: Polcirkeln, Loreweave; Domhan's rows), and
+# "Fully Armour Broken enemies you kill with Hits Shatter" (UniqueFullyArmourBrokenShatterOnKill1: Sculpted Suffering;
+# NOT read here: an add's Full Armour Break share has no reader, named). Each cuts the Hit-kill share
+# (hit_kill_share) by the chance the dying add carries the condition: the main skill's chance to Bleed / Chill on a
+# hit (PoB's BleedChanceOnHit / OnCrit, ChillChanceOnHit; an Attack's under MainHand.), the killing hit's own
+# Bleed / Chill counted (READING, UNVERIFIED: whether the ailment lands before the kill; the more-corpses-lost reading,
+# MEDIUM-LOW). Combined with "killed by your Hits are destroyed" (all of them) as independent chances. Base Freeze
+# shatters (a Frozen add killed) are not counted: no add Freeze share is read (an OVERCOUNT of corpses for a Freeze
+# build, named, UNVERIFIED size). Payoffs on Shatter ("Create Consecrated Ground when you Shatter an Enemy",
+# "... if you've Shattered an Enemy Recently" stats): no reader (checked: git grep of parse-3 and the open tips), named.
+SHATTER_BLEEDING = re.compile(r"^Bleeding (?:Enemies|Targets) you Kill with Hits Shatter$", re.I)
+SHATTER_CHILLED = re.compile(r"^(?:Enemies|Targets) Chilled by your Hits can be Shattered as though Frozen$", re.I)
+SHATTER_FIELDS = ["CritChance", "BleedChanceOnHit", "BleedChanceOnCrit", "ChillChanceOnHit",
+                  "MainHand.BleedChanceOnHit", "MainHand.BleedChanceOnCrit", "MainHand.ChillChanceOnHit"]
+
+
+def shatter_kill_chance(texts: Iterable[str], stats: dict) -> float:
+    """(PARSE14) The chance one of the build's Hit kills Shatters through its item lines (see above): 0 without one."""
+    lines = [str(t).strip() for t in texts or ()]
+    bleed_line = any(SHATTER_BLEEDING.match(t) for t in lines)
+    chill_line = any(SHATTER_CHILLED.match(t) for t in lines)
+    if not bleed_line and not chill_line:
+        return 0.0
+
+    def field(name: str) -> float:
+        return max(number(stats.get(name)), number(stats.get(f"MainHand.{name}")), 0.0)
+
+    c = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
+    chances = []
+    if bleed_line:
+        chances.append(min((field("BleedChanceOnHit") * (1 - c) + max(field("BleedChanceOnCrit"),
+                                                                     field("BleedChanceOnHit")) * c) / 100, 1.0))
+    if chill_line:
+        chances.append(min(field("ChillChanceOnHit") / 100, 1.0))
+    keep = 1.0
+    for p in chances:
+        keep *= 1 - p
+    return 1 - keep
+
+
 def destroyed_share(stats: dict | None) -> float:
     value = (stats or {}).get(KILLS_DESTROYED_STAT)
     return 1.0 if value is True else min(max(number(value), 0.0), 1.0) if value else 0.0

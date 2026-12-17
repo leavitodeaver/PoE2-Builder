@@ -347,3 +347,21 @@
             "scratch/parse9/unread_10.tsv row 116"]
   test_in_game: "Under Giant's Blood, Echo of Kalandra can't be put in the off hand."
   status: proposed
+- id: parse14-model-bleeding-kills-shatter
+  title: 'Loreweave / Venopuncture: "Bleeding Enemies you Kill with Hits Shatter" (models.shatter_kill_chance: the add''s corpse is destroyed)'
+  kind: pob_gap
+  model: shatter_kill_corpses
+  match: '^Bleeding (?:Enemies|Targets) you Kill with Hits Shatter$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueLoreweaveVenopuncture3 / UniqueShatterChilledEnemies1 (overlay ModItemExclusive 1959 / 2366). KeywordPopups
+    Shatter (27434897): "Frozen enemies Shatter when killed, destroying their corpse". A downside for a corpse build on
+    an add preset: the share of the build's Hit kills (hit_kill_share) whose add is Bleeding (the main skill's
+    BleedChanceOnHit / OnCrit, an Attack's under MainHand., the killing hit's own Bleed counted: READING, UNVERIFIED)
+    leaves no corpse (KILLS_DESTROYED_STAT -> add_corpse_rate / corpse_supply). 0 on a lone boss (no add dies). No
+    "on Shatter" payoff has a reader (named). PoB 1.0 parses nothing of it (GAP1's sweep).
+  sources: ["builder/search/models.py (SHATTER_BLEEDING, shatter_kill_chance)", "builder/search/assumptions.py (KILLS_DESTROYED_STAT)",
+            "tests/test_parse14_lines.py", "data/game-27434897/tables/KeywordPopups.json (Shatter)"]
+  test_in_game: "Kill a Bleeding white monster with a Hit while wearing Loreweave: does its body shatter and leave no corpse?"
+  status: proposed

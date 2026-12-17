@@ -182,7 +182,7 @@
   kind: pob_gap
   match: '^Fully Armour Broken (?:enemies|targets) you kill with Hits Shatter$'
   replace: []
-  absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate) (COV12): not read: Shattering a Fully Armour Broken add feeds the build's 'on Shatter' / 'Shattered Recently' lines (Stats ids: damage_+%_if_enemy_shattered_recently, critical_strike_multiplier_+_if_enemy_shattered_recently, gain_frenzy_charge_on_enemy_shattered_chance_%, trigger_frozen_vortex_on_shattering_enemy, consecrate_ground_on_shatter_%_chance_for_3_seconds ...) and destroys its corpse (KeywordPopups Shatter); an undercount there for such a build, not modelled"
+  absorbed_by: "(PARSE14: the Bleeding and Chilled Shatter lines are now read as a corpse cut, models.shatter_kill_chance; this Full Armour Break one still is not: no add Armour Break share is read) 0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate) (COV12): not read: Shattering a Fully Armour Broken add feeds the build's 'on Shatter' / 'Shattered Recently' lines (Stats ids: damage_+%_if_enemy_shattered_recently, critical_strike_multiplier_+_if_enemy_shattered_recently, gain_frenzy_charge_on_enemy_shattered_chance_%, trigger_frozen_vortex_on_shattering_enemy, consecrate_ground_on_shatter_%_chance_for_3_seconds ...) and destroys its corpse (KeywordPopups Shatter); an undercount there for such a build, not modelled"
   confidence: theory
   notes: "Shattering removes the corpse; it adds no damage to the boss fight."
   sources: ["https://poe2db.tw/us/Sculpted_Suffering", "scratch/manager/research/boss-fight-kills.md"]
