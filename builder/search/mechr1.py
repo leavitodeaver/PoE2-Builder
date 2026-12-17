@@ -254,7 +254,9 @@ def wind_blade_dps(rate: float, per_hit: float, physical: float) -> float:
         return 0.0
     each = WIND_BLADE_STORED * physical
     if 1 / rate >= WIND_BLADE_DELAY:
-        return rate * per_hit * each
+        # (MECHR13, RESEARCH120 B21, HIGH: KW 754 "A maximum of 10 Wind Blades can be on a target at once", one debuff
+        # for every source: the support, a Unique's +N, Slicing Winds' buff (all summed in `per_hit`); capped here too)
+        return rate * min(per_hit, WIND_BLADE_MAX) * each
     cycle = WIND_BLADE_MAX / (per_hit * rate) + WIND_BLADE_DELAY
     return WIND_BLADE_MAX * each / cycle
 
