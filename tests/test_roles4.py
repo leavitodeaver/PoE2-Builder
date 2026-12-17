@@ -182,3 +182,38 @@ def test_a_flat_spirit_support_past_the_spare_spirit_is_a_wall(monkeypatch):
     assert _spirit_gems(2, monkeypatch) == {"Mysticism I"}
     assert _spirit_gems(40, monkeypatch) == set()  # (the Spirit is there: no wall)
     assert _spirit_gems(2, monkeypatch, on=False) == set()  # (before: only a reserving group)
+
+
+# ---- POE2T28934: the Mana fit's two-pass cycle when a row's uses lag a pass (the ledger's granted uses)
+def _lagged_fits(monkeypatch, raw_on):
+    monkeypatch.setattr(a, "PRESS_FIT_RAW", raw_on)
+    monkeypatch.setattr(a, "LIFE_PRESS_FIT", True)
+    lag = {"each": 0.45}  # (the uses the ledger granted last pass: the readers' rate one pass ago)
+
+    def press_mana(self, main, found=None, skip=None):
+        each = lag["each"]
+        lag["each"] = _m.press_choices(self.build)["Glacial Cascade"]  # (granted next pass)
+        self.build.press_mana_rows = [("Glacial Cascade", 63.0 * each)]
+        self.build.press_mana_uses = [each]
+        return 63.0 * each, "GC"
+    monkeypatch.setattr(a.Assumptions, "press_mana", press_mana)
+    monkeypatch.setattr(a.Assumptions, "press_life", lambda self, skip=None, rows=None, uses=None: (0.0, ""))
+    monkeypatch.setattr(_rec, "mom_mana_drain", lambda stats: (0.0, ""))
+    monkeypatch.setattr(_m, "mana_cap_row", lambda pools, *x, **k: (1.0, None))
+    objective = SimpleNamespace(press_scales={}, busy=lambda: 0.0, press_choices={"Glacial Cascade": 0.45})
+    build = SimpleNamespace(stats={"ManaPerSecondCost": 10.0, "ManaRegenRecovery": 19.4},
+                            call=lambda method, **kw: {"lines": []}, objective=objective,
+                            press_rate_fit={"Glacial Cascade": 0.4}, press_mana_fit={})  # (a fit carried in)
+    me = SimpleNamespace(build=build, mods=[])
+    fits = []
+    for _ in range(6):
+        a.Assumptions.mana_cap(me, _m.Skill("Ice Strike", group=1, attack=True), {})
+        fits.append(round(build.press_rate_fit.get("Glacial Cascade", 1.0), 4))
+    return fits
+
+
+def test_the_fit_settles_when_the_uses_lag_a_pass(monkeypatch):
+    fits = _lagged_fits(monkeypatch, True)
+    assert fits == [pytest.approx(19.4 / 28.35, abs=1e-4)] * 6  # (exact from the first pass, every pass)
+    before = _lagged_fits(monkeypatch, False)
+    assert len(set(before[2:])) > 1  # (before: it never settles)

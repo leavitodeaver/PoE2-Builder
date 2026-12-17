@@ -782,7 +782,13 @@ TOTEM_TIME_NOW = os.environ.get("POE2_TOTEM_TIME_NOW", "1") != "0"  # (ROLES3, A
 # Life pays as the Mana's is (Assumptions.press_rate_fit, pool "Life"; the lower of the two fits where a skill pays
 # both). POE2_LIFE_PRESS_FIT=0: before.
 LIFE_PRESS_FIT = os.environ.get("POE2_LIFE_PRESS_FIT", "1") != "0"
-PRESS_FIT_POOLS_ATTR = "press_rate_fit_pools"  # (ROLES4: {pool: {"rates": {skill: fit}, "held": {row: fit}}})
+PRESS_FIT_POOLS_ATTR = "press_rate_fit_pools"
+# (ROLES4, POE2T28934, an instability of 7fa2d739a's fit) the fit read each chosen row's full spend as its spend now / the
+# fit now; a row the player-time ledger GRANTS its uses (a round behind) spends at last pass's rate, so on real PoB the fit
+# locked into a two-pass cycle (0.468 / 1.0, objective 0.44 <-> 47.5) once a state carried a fit in. Now the full spend is
+# the row's own cost a use (its spend / its uses, side_mana_spend's) x the RAW chosen rate: no lagged figure in it.
+# POE2_PRESS_FIT_RAW=0: before.
+PRESS_FIT_RAW = os.environ.get("POE2_PRESS_FIT_RAW", "1") != "0"  # (ROLES4: {pool: {"rates": {skill: fit}, "held": {row: fit}}})
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 # (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
 # held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
@@ -23279,7 +23285,7 @@ class Assumptions:
                     life_main_hit = ((sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])
                                       + models.main_hit_income(got, main_made)) if life_spend > 0 else 0.0)
                     fit_words = Assumptions.press_rate_fit(self, life_rows, sum(got.values()) + extra, side_life,
-                                                           life_main_hit, pool="Life")
+                                                           life_main_hit, pool="Life", uses=life_each)
                     how += fit_words
                     if side_life > 0:
                         extra -= side_life
@@ -23567,7 +23573,10 @@ class Assumptions:
         rows = [(n, s) for n, s in getattr(self.build, "press_mana_rows", None) or () if s > 0]
         own = sum(s for _, s in rows)
         if models.PRESS_RATE_FIT and PRESS_FIT_AFTER_DRAIN:
-            return Assumptions.press_rate_fit(self, rows, gross, pressed, main_hit)
+            uses = list(getattr(self.build, "press_mana_uses", None) or [])
+            every = list(getattr(self.build, "press_mana_rows", None) or ())
+            each = ([u for (_n, sp), u in zip(every, uses) if sp > 0] if len(uses) == len(every) else None)
+            return Assumptions.press_rate_fit(self, rows, gross, pressed, main_hit, uses=each)
         if PRESS_FIT_AFTER_DRAIN:
             unheld = max(pressed - own, 0.0)
             left = gross - max(main_hit, 0.0)
@@ -23593,7 +23602,7 @@ class Assumptions:
                 f"entry of an unpressed group is held too, A67-359's NIT)")
 
     def press_rate_fit(self, rows: list, gross: float, pressed: float, main_hit: float = 0.0,
-                       pool: str = "Mana") -> str:
+                       pool: str = "Mana", uses: list | None = None) -> str:
         """(ROLES3: models.PRESS_RATE_FIT) Each chosen press rate held to what the Mana pays, the rate itself:
         build.press_rate_fit {chosen skill: fit}. `rows` [(useRates row name, its Mana a second at the rates the readers
         use now, the fit already in)]: each row's spend at its FULL chosen rate is its spend now / the fit now (spend is
@@ -23617,11 +23626,17 @@ class Assumptions:
         unheld = max(pressed - own, 0.0)  # (the Commands' item presses: no row here)
         left = max(gross - max(main_hit, 0.0) - unheld, 0.0)
         full, keys = 0.0, {}
-        for name, spend in rows:
+        raw_uses = uses if PRESS_FIT_RAW and uses is not None and len(uses) == len(rows) else None
+        for at, (name, spend) in enumerate(rows):
             key = skill_of(name)
-            now = max(0.0, min(1.0, number(old.get(key, 1.0)))) if key else 1.0
-            # (a rate held at 0 spends 0: its full spend isn't readable from it; the floor keeps it readable)
-            full += spend / max(now, PRESS_RATE_FLOOR)
+            each = number(raw_uses[at]) if raw_uses is not None else 0.0
+            if key and each > 0:
+                # (ROLES4: PRESS_FIT_RAW) its cost a use x the raw chosen rate: nothing a round behind in it
+                full += spend / each * number(raw[key])
+            else:
+                now = max(0.0, min(1.0, number(old.get(key, 1.0)))) if key else 1.0
+                # (a rate held at 0 spends 0: its full spend isn't readable from it; the floor keeps it readable)
+                full += spend / max(now, PRESS_RATE_FLOOR)
             keys[name] = key
         fit = min(left / full, 1.0) if full > 0 else 1.0
         if fit >= 1.0 - 1e-9:
@@ -25649,17 +25664,20 @@ class Assumptions:
         build = self.build
         total, parts = 0.0, []
         side_rows: list = []
+        side_uses: list = []  # (ROLES4: PRESS_FIT_RAW, each row's uses a second)
         shares = getattr(build, "player_time_shares", None) or {}
         granted = shares.get("uses") if isinstance(shares, dict) else None
         # (MECHD33, POE2T18620: PoB lists a "Command" row in Kelari's Malediction's group; AUDIT73 A67-95: only the
         # Commands item_presses charges below are left out here, by skill id: one charge each, none charged nowhere)
         side, side_how = (side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
                                           granted=granted if isinstance(granted, dict) else None,
-                                          skip_ids=models.ITEM_CHARGED_COMMAND_IDS, rows=side_rows)
+                                          skip_ids=models.ITEM_CHARGED_COMMAND_IDS, rows=side_rows,
+                                          uses=side_uses)
                           if callable(getattr(build, "groups", None)) and callable(getattr(build, "call", None))
                           else (0.0, ""))  # (a stand-in build with no groups: no side groups)
         try:
             build.press_mana_rows = side_rows  # (ROLES2: PRESS_MANA_FIT, mana_cap holds these rows' presses)
+            build.press_mana_uses = side_uses  # (ROLES4: PRESS_FIT_RAW)
         except AttributeError:
             pass
         if side > 0:
