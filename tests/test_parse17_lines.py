@@ -204,3 +204,37 @@ def test_the_clear_estimate_reads_the_bleed_chains_for_a_player_main_only():
               models.BLEED_CHAIN_FIELD: 2.0}
     assert objective.clear_estimate(minion, 1000.0)["targets"] == objective.clear_estimate(
         {k: v for k, v in minion.items() if k != models.BLEED_CHAIN_FIELD}, 1000.0)["targets"]
+
+
+# --- the manager 09:26 (3): Blade Plunge / Worldcutter ground only from Blood Stance; Blood Pool on Sand Disks ------
+def test_blood_stance_ground_is_held_to_the_blood_stance_entries():
+    got, every = models.blood_stance_ground(0.05, "Bloodied Blade 0.05/s", {"Blade Plunge": (0.4, 1.0)})
+    (key, (rate, how, seconds)), = got.items()
+    assert key == "Blade Plunge (from Blood Stance)" and rate == pytest.approx(0.05) and seconds == 4.0
+    assert "Blade Plunge 0.40/s x 4 s" in every  # (the every-use row)
+    assert models.blood_stance_ground(0.0, "none", {"Blade Plunge": (0.4, 1.0)})[0][
+        "Blade Plunge (from Blood Stance)"][0] == 0.0  # (no Blood Stance entry: no ground, no flat rate)
+
+
+def test_blood_stance_payoff_is_the_longest_ground_at_most_its_own_uses():
+    got, _ = models.blood_stance_ground(1.0, "x", {"Blade Plunge": (0.4, 1.0), "Worldcutter": (0.2, 1.5)})
+    (key, (rate, _, seconds)), = got.items()
+    assert key == "Worldcutter (from Blood Stance)" and rate == pytest.approx(0.2) and seconds == pytest.approx(12.0)
+    assert models.blood_stance_ground(1.0, "x", {}) == ({}, "")
+
+
+def test_blade_plunge_is_no_longer_read_at_every_use_by_id():
+    assert "BladePlungePlayer" not in models.BLOOD_GROUND_IDS
+    assert models.SAND_DISK_BLOOD_POOL.match("Trigger Blood Pool when your Sand Disks expire")
+    assert models.BLOOD_POOL_SECONDS == 4.0
+
+
+def test_an_attacks_chains_are_read_from_the_top_level_chain_count():
+    """(the manager 09:26 (1); POE2T31187) PoB 1.0 writes ChainMax once for the skill (CalcOffence 1427-1438), attacks too:
+    Lightning Arrow read ChainMax 2 with MainHand.ChainMax nil. Cobra Lash / Shockchain Arrow's 0 are their own
+    conditions (Stealth / a Lightning-Ailment target), not a missing field."""
+    from builder.search import objective
+
+    attack = {"Speed": 1.0, "MainHand.Speed": 1.0, "ProjectileCount": 1, "ChainMax": 2, "MainHand.ChainMax": None}
+    assert objective.clear_estimate(attack, 1000.0)["targets"] > objective.clear_estimate(
+        {**attack, "ChainMax": 0}, 1000.0)["targets"]

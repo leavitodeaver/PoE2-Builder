@@ -725,6 +725,13 @@
     its base duration, capped at 1: Blade Plunge's "Blood Ground" set, 4 s), a tenth of an average map monster's Life
     less its Armour, on one neighbour. Not read (an UNDERCOUNT, named in the note): Blood Nova's / Blood Pool's ground,
     Slams destroying Corpses, duration modifiers, the boss preset's adds.
+    PARSE17 (17 Dec 2026): Blood Nova (Sevira's Devotion, the Life Flask belt suffix) and duration modifiers read
+    (POE2T31184). Blade Plunge and Worldcutter make Blood Ground ONLY from Blood Stance (their 1.0 descriptions, act_str
+    21929 / 27034): the every-use read was an OVERCOUNT where the build never enters Blood Stance; now held to the Blood
+    Stance entries (r10_models10.stance_entries, Frenzy-spending Bloodied Blade / Gladiator's Prowess uses), the
+    every-use reading as a row (models.blood_stance_ground). Blood Pool on Sand Disks expiring at buried.disk_supply's
+    disks, 4 s each. Still not read: Vaal Standard's fields (no field duration in the data), Slams destroying Corpses,
+    the Heavy Stun / Parry stance entries.
   sources: ["builder/search/models.py (RIVERS_LINE, rivers_explode_model, blood_ground_share)", "builder/search/assumptions.py (models: PARSE16 Rivers of Blood)",
             "data/pob-data-1_0/game-27434897/Data/Skills/act_str.lua 22208 (BladePlungePlayer Blood Ground)", "tests/test_parse16_lines.py"]
   status: proposed

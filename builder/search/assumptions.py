@@ -14679,14 +14679,36 @@ class Assumptions:
                 from builder.search import objective as rb_obj
 
                 main_index = getattr(main, "group", None) if main is not None else None
-                if main is not None and main.name in models.BLOOD_GROUND_SKILLS:
-                    rb_seen = build.call("stats", fields=["Speed", rb_obj.USE_SHARE])
-                    rb_mod = next((models.number(r.get("durationMod")) for r in build.call(
-                        "useRates", indices=[main_index])["rates"] if r.get("name") == main.name
-                        and r.get("durationMod") is not None), 1.0) if main_index is not None else 1.0  # (PARSE17)
-                    rb_uses[main.name] = (models.number(rb_seen.get("Speed")) * rb_obj.use_share(rb_seen),
-                                          "the main skill's uses" + (f", its duration x{rb_mod:.2f}" if rb_mod != 1 else ""),
-                                          models.BLOOD_GROUND_SKILLS[main.name] * (rb_mod or 1.0))
+                # (PARSE17, the manager 09:26 (3): models.blood_stance_ground) Blade Plunge / Worldcutter make ground only
+                # from Blood Stance: the build's Blood Stance entries (r10_models10.stance_entries), one use from it each
+                from builder.preview import buried as rb_buried
+                from builder.search import r10_models10 as rb_r10
+
+                rb_enter = {}
+                for rb_name in rb_r10.STANCE_ENTERS:
+                    rb_u, rb_uhow = rb_buried._uses(build, main, stats, rb_name)[:2]
+                    if rb_u > 0:
+                        rb_f, rb_fhow = conditions_mod.charges_reaching(build, "Frenzy", rb_name)
+                        rb_enter[rb_name] = (rb_u, rb_f, f"{rb_uhow}; {rb_fhow}")
+                rb_sand, rb_blood, rb_enter_how = rb_r10.stance_entries(rb_enter)
+                rb_payoffs = {}
+                for rb_name in models.BLOOD_STANCE_GROUND:
+                    rb_u, _, rb_row = rb_buried._uses(build, main, stats, rb_name)
+                    if rb_u > 0:
+                        rb_mod = models.number((rb_row or {}).get("durationMod")) or 1.0
+                        if main is not None and main.name == rb_name and main_index is not None:
+                            rb_mod = next((models.number(r.get("durationMod")) for r in build.call(
+                                "useRates", indices=[main_index])["rates"] if r.get("name") == rb_name
+                                and r.get("durationMod") is not None), 1.0) or 1.0
+                        rb_payoffs[rb_name] = (rb_u, rb_mod)
+                rb_stance, rb_every = models.blood_stance_ground(rb_blood, rb_enter_how, rb_payoffs)
+                for rb_key, (rb_r, rb_h, rb_s) in rb_stance.items():
+                    rb_uses[rb_key] = (rb_r, rb_h + (f"; row, every use from Blood Stance: {rb_every}" if rb_every else ""),
+                                       rb_s)
+                if any(models.SAND_DISK_BLOOD_POOL.match(e["text"].strip()) for e in source_lines):
+                    rb_disks = rb_buried.disk_supply(build, main, stats)  # (its own Sand Stance reading, R101-54)
+                    rb_uses["Blood Pool (Sand Disks expiring)"] = (rb_disks.rate, f"one a disk: {rb_disks.how()}",
+                                                                   models.BLOOD_POOL_SECONDS)
                 # (PARSE17; POE2T31182) Sevira's Devotion supports the main Attack: PoB grants its Blood Nova in the main
                 # group (activeSkills: TriggeredBloodNovaPlayer), which neither _side_rows nor useRates (one row a group)
                 # lists: one per supported use's Hit (the main skill's uses x HitChance), held to its 4 s cooldown
@@ -14707,8 +14729,8 @@ class Assumptions:
                 for rb_row, rb_rate, rb_why in rb_nova_rows + self._side_rows(main_index if main_index is not None else -1,
                                                                          lambda g: True):
                     rb_name = str(rb_row.get("name") or "")
-                    rb_base = (models.BLOOD_GROUND_IDS.get(str(rb_row.get("skillId") or ""))  # (PARSE17: by id)
-                               or models.BLOOD_GROUND_SKILLS.get(rb_name))
+                    rb_base = models.BLOOD_GROUND_IDS.get(str(rb_row.get("skillId") or ""))  # (PARSE17: by id; the
+                    # Blood Stance skills are read above, not at every use)
                     rb_key = rb_name if rb_name not in rb_uses else f"{rb_name} ({rb_row.get('skillId')})"
                     if rb_base and rb_key not in rb_uses:
                         rb_mod = models.number(rb_row.get("durationMod")) or 1.0

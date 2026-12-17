@@ -60943,7 +60943,8 @@ BLOOD_GROUND_SKILLS = {"Blade Plunge": 4.0}  # s, the "Blood Ground" stat set's 
 # no Sand Disk rate in the search), Vaal Standard's fields (2 every 8 s while a Banner is placed: no field duration in
 # the overlay data), Worldcutter used from Blood Stance (8 s: stances aren't modelled for skills), Slams destroying
 # Corpses (Misc SlamsDestroyCorpsesBloodGround 4 s, radius 1.5 m: no corpse model in the packs).
-BLOOD_GROUND_IDS = {"BladePlungePlayer": 4.0, "TriggeredBloodNovaPlayer": 4.0,
+BLOOD_GROUND_IDS = {"TriggeredBloodNovaPlayer": 4.0,  # (Blade Plunge: only from Blood Stance, blood_stance_ground)
+                   
                     "TriggeredBloodNovaFromLifeFlaskPlayer": 8.0, "TriggeredSandDiskBloodGroundPlayer": 4.0}
 BLOOD_NOVA_FLASK = re.compile(r"^Trigger Blood Nova when you use a Life Flask$", re.I)
 BLOOD_NOVA_FLASK_SECONDS, BLOOD_NOVA_COOLDOWN = 8.0, 4.0
@@ -60957,7 +60958,7 @@ def blood_ground_share(uses: dict[str, tuple]) -> tuple[float, str]:
     for name, item in uses.items():
         rate, how = item[0], item[1]
         last = float(item[2]) if len(item) > 2 else BLOOD_GROUND_SKILLS.get(name, 0.0)
-        if last > 0 and rate > 0:
+        if last > 0 and rate >= 0:  # (PARSE17: a source at 0 a second still says why)
             total += rate * last
             parts.append(f"{name} {rate:.2f}/s x {last:g} s ({how})")
     return min(1.0, total), "; ".join(parts) or "no Blood Ground source used"
@@ -60992,8 +60993,9 @@ def rivers_explode_model(texts: list[str], armour: float, phys_reduction: float,
             "basis": (f"PoB scores none of it (0 before). Your Blood Ground under the pack {share:.0%} of the time ({how}; "
                       "each use's ground on the pack while it lasts, LOW-MEDIUM; each source's duration with the "
                       "build's modifiers on it). " + "; ".join(parts) + f". Rows: all kills on Blood Ground "
-                      f"{beside:,.1f} DPS; no Blood Ground 0. Not read (an UNDERCOUNT): Blood Pool from Sand Disks, Vaal "
-                      "Standard's fields, Worldcutter from Blood Stance, Slams destroying Corpses, the explosion hitting "
+                      f"{beside:,.1f} DPS; no Blood Ground 0. Not read (an UNDERCOUNT): Vaal "
+                      "Standard's fields (no field duration in the data), Slams destroying Corpses, Blood Stance entries "
+                      "by Heavy Stun / Parry, the explosion hitting "
                       "more than one pack member"),
             "play": (f"Fight the packs on your Blood Ground: {total:,.1f} DPS at {share:.0%} of kills on it, all on it "
                      f"{beside:,.1f}, without it 0")}
@@ -64739,3 +64741,38 @@ def bleed_chain_extra(texts: list[str], bleed_chance: float, dagger_projectile: 
                               "chaining Hit itself taken as counting at once (UNVERIFIED); targets already Bleeding from "
                               "earlier uses not read (the lower side). A boss fight: 0"),
                     "play": "Raise your Bleed chance: each Bleeding target your Dagger projectile hits chains it on"}]
+
+
+# (PARSE17, the manager 09:26 (3)) Rivers of Blood's stance and Sand Disk sources. The 1.0 skill texts tie the ground to
+# Blood Stance: Blade Plunge "Using this Skill from Blood Stance or Sand Stance creates Blood Pools or sand disks"
+# (overlay act_str.lua 21929; its "Blood Ground" stat set 4 s), Worldcutter "Using this Skill from Blood or Sand Stances
+# creates Blood Ground or a damaging wall of wind" (act_str 27034; its "Blood-Enhanced" set 8 s). So PARSE16's read of
+# Blade Plunge's ground at EVERY use was an OVERCOUNT where the build never enters Blood Stance (checked: the two
+# descriptions; builder/preview/buried.py (R101-54) already reads Blade Plunge's Sand Disk part as a Sand Stance part;
+# nothing sets PoB's bloodSandStance config: grep of builder / engine). Uses from Blood Stance a second: the entries
+# r10_models10.stance_entries counts (Bloodied Blade / Gladiator's Prowess uses that spend a Frenzy Charge; no Frenzy
+# source: 0, no flat rate), each followed by ONE use from it (R101-54's convention): the payoff is the build's skill
+# with the longest ground (the player picks it), at most its own uses. Row: every use from Blood Stance (the old upper
+# reading). "Trigger Blood Pool when your Sand Disks expire" (ConquerorsSwordVampiricSandDisks1): one 4 s Blood Pool
+# (other.lua TriggeredSandDiskBloodGroundPlayer "Blood Ground" set, base_skill_effect_duration 4000) a disk, at
+# buried.disk_supply's disks a second (its own Sand Stance reading). Vaal Standard's Blood Field: no field duration in
+# the data (only the allies' 1 s buff, base_secondary_skill_effect_duration 1000): not read, named (an UNDERCOUNT).
+BLOOD_STANCE_GROUND = {"Blade Plunge": 4.0, "Worldcutter": 8.0}
+SAND_DISK_BLOOD_POOL = re.compile(r"^Trigger Blood Pool when your Sand Disks expire$", re.I)
+BLOOD_POOL_SECONDS = 4.0
+
+
+def blood_stance_ground(blood_entries: float, entries_how: str, payoffs: dict[str, tuple[float, float]]
+                        ) -> tuple[dict[str, tuple], str]:
+    """(blood_ground_share's {source: (uses a second, how, seconds)}, the every-use row's how) from Blood Stance entries a
+    second and {BLOOD_STANCE_GROUND skill: (its uses a second, its duration multiplier)} (the note above)."""
+    found = {n: (u, m or 1.0) for n, (u, m) in (payoffs or {}).items() if n in BLOOD_STANCE_GROUND and u > 0}
+    if not found:
+        return {}, ""
+    every = "; ".join(f"{n} {u:.2f}/s x {BLOOD_STANCE_GROUND[n] * m:g} s" for n, (u, m) in found.items())
+    name = max(found, key=lambda n: BLOOD_STANCE_GROUND[n] * found[n][1])
+    uses, mod = found[name]
+    rate = min(max(blood_entries, 0.0), uses)
+    how = (f"its uses from Blood Stance: {rate:.3f}/s of its {uses:.2f} uses/s ({entries_how}); the ground only from "
+           "Blood Stance (its 1.0 text)")
+    return {f"{name} (from Blood Stance)": (rate, how, BLOOD_STANCE_GROUND[name] * mod)}, every
