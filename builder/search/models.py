@@ -24273,6 +24273,64 @@ def hazard_count_model(main: Skill | None, stats: dict, delayed: bool = False) -
     return [line("1% more Damage", 100 * (count - 1), skill=main.name), *pace_mods], [note]
 
 
+# (MECHR20; the half-parse sweep, scratch/mechr19/halfparse_triage.tsv) 1.0 tree notable "Pefected Priming" (the game's
+# spelling; node 65256): "Hazards gain 25% Critical Damage Bonus per second while armed, up to 100%". PoB half-parses
+# and drops it (nothing read it: checked "while armed", "Priming", "Critical Damage Bonus per second" on the nine lane
+# tips' builder / engine / ledger; the 1.0 tree and every Data/*.lua of game-27434897 hold it on this node only; poe2db
+# not consulted: UNVERIFIED there). The bonus grows with the time a hazard has been ARMED when it goes off; the build's
+# own arming time decides it, no flat rate: a hazard laid under the boss goes off as it arms (0 s: nothing, the
+# tool's headline for every hazard: hazards_on_boss). Delayed Reaction's hazards that wait for the END of their
+# duration have been armed all of it (1.0.0 line 592: "Hazard duration now only ticks down while they are armed"), PoB's
+# Duration or the 2 s it gives hazards with none: those hits take rate x that time, up to the cap. Read as an increase
+# to Critical Damage Bonus on the main skill weighted by the end hits' share of a use's hits (exact: the damage is
+# linear in the increase). Not counted (UNDERCOUNT, named in the note): a hazard laid ahead that the boss walks into
+# later (the tool counts none of those), and Controlled Hazard's 3 s "can't trigger" (read as arming, as
+# CONTROLLED_HAZARD_ARMING; if the hazard is armed then, its 3 s would add 75%: UNVERIFIED), and Delayed Reaction's pace
+# choice (delayed_reaction_plan: full speed vs paced to the limit) is made without this bonus (a small UNDERCOUNT where
+# pacing would win with it). Real PoB: POE2T31436 (Spearfield + Delayed Reaction at 80% reduced Skill Speed: 21% end
+# hits, CritMultiplier 2.00 -> 2.21, FullDPS x1.008 at 4% crit chance).
+PRIMING_LINE = re.compile(r"^Hazards gain (\d+(?:\.\d+)?)% Critical Damage Bonus per second while armed, up to (\d+)%$",
+                          re.I)
+
+
+def priming_model(main: Skill | None, stats: dict, texts: Iterable[str], delayed: bool = False
+                  ) -> tuple[list[dict], list[dict]]:
+    """(MECHR20) Pefected Priming's Critical Damage Bonus on the main hazard skill's hits, from their armed time."""
+    found = [m for m in (PRIMING_LINE.match(t.strip()) for t in texts or ()) if m]
+    if main is None or not found:
+        return [], []
+    rate = sum(float(m.group(1)) for m in found)
+    cap = max(float(m.group(2)) for m in found)
+    plan = delayed_reaction_plan(main, stats) if delayed and main.name in HAZARD_LAYOUTS else None
+    label = f"{main.name}: Critical Damage Bonus from hazards armed before they go off*"
+    if plan is None:
+        return [], [{"label": label, "value": 0,
+                     "basis": (f"{rate:g}% a second while armed, up to {cap:g}%: a hazard laid under the boss goes off "
+                               "as it arms (0 s armed), so nothing. A source of armed time: Delayed Reaction (its "
+                               "hazards go off at the end of their duration, armed all of it); a hazard the boss walks "
+                               "into later isn't counted (an UNDERCOUNT)"),
+                     "play": "Without a source of armed time x1.00; with Delayed Reaction on a hazard field: its "
+                             "end-of-duration hits take the bonus",
+                     "confidence": "MEDIUM (the line's text; the 0 s for a hazard under the boss is the tool's headline)"}]
+    _, at_once, _, _ = plan
+    own = number(stats.get("Duration"))
+    lasts = own if own > 0 else DELAYED_REACTION_BASE
+    ramp = min(cap, rate * lasts)
+    share = max(0.0, 1.0 - at_once)
+    value = ramp * share
+    note = {"label": label, "value": round(value, 1),
+            "basis": (f"{rate:g}% a second while armed, up to {cap:g}%. Under Delayed Reaction {share:.0%} of a use's hits "
+                      f"go off at the end of their {lasts:.3g} s (armed all of it: line 592): +{ramp:.0f}% on those, "
+                      f"none on the {1 - share:.0%} set off at once: +{value:.1f}% increased Critical Damage Bonus on "
+                      f"{main.name}'s hits on average. Not counted: Controlled Hazard's 3 s (read as arming, UNVERIFIED)"),
+            "play": (f"Support {main.name} with Delayed Reaction and let the hazards run to their end: without it x1.00 "
+                     f"from this line; with it +{value:.1f}% Critical Damage Bonus on its hits"),
+            "confidence": "MEDIUM-LOW (the end hits' share is Delayed Reaction's model, MEDIUM-LOW)"}
+    if value <= 0:
+        return [], [note]
+    return [line("1% increased Critical Damage Bonus", value, skill=main.name)], [note]
+
+
 # The Companion limit (MECHB33; RESEARCH26 R26-11, plans1-four-tests-r26.md; the user, 15 Nov via the manager 21:50: "there's
 # a keystone that lets you run two companions, plus the unique sceptre ... make sure those are all taken into account").
 # KeywordPopups Companion: "By default you can only have one Companion of any type summoned at a time"; players report

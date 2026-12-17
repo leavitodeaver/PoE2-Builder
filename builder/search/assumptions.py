@@ -11684,6 +11684,9 @@ class Assumptions:
             for g in (build.main_group() or {}).get("gems") or [])
         count_mods, count_notes = models.hazard_count_model(main, stats, delayed)  # (MECHB33: a use's hazards on the boss)
         hand_mods, hand_notes = hand_mods + count_mods, hand_notes + count_notes
+        priming_mods, priming_notes = models.priming_model(  # (MECHR20: Pefected Priming, the build's armed time)
+            main, stats, [e["text"] for e in source_lines], delayed)
+        hand_mods, hand_notes = hand_mods + priming_mods, hand_notes + priming_notes
         hand_mods, hand_notes = hand_mods + comp_mods, hand_notes + comp_notes  # (MECHB33's limit, computed above)
         zarokh_mods, zarokh_notes = models.zarokh_model(main, supports.get(main.group, []) if main else [], stats)  # (MECHB33)
         hand_mods, hand_notes = hand_mods + zarokh_mods, hand_notes + zarokh_notes
