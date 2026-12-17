@@ -12741,8 +12741,8 @@ class Assumptions:
             if main.stat_set == mechr1.ZAP_SETS[main.name] and mr23zp_makers:
                 for mr24bm_r, mr24bm_u, mr24bm_why in self._side_rows(group["index"],
                                                                      lambda g: bool(mechr1.beam_makers([g]))):
-                    mr24bm_beams.append((mr24bm_r.get("name") or "a beam maker", mr24bm_u,
-                                         mr24bm_r.get("ChainMax"), mr24bm_why))
+                    mr24bm_beams.append(mechr1.beam_maker_row(mr24bm_r, mr24bm_u, mr24bm_why,
+                                                              getattr(build, "orb_bolt_groups", None)))
                 mr24bm_own = [n for n in mechr1.beam_makers([group]) if n not in {b[0] for b in mr24bm_beams}]
                 mr24bm_beams += [(n, 0.0, 0.0, "in the Blade's own group: no separate rate, 0") for n in mr24bm_own]
             mr23zp_zmods, mr23zp_znotes = mechr1.blade_zap_model(main.name, main.stat_set, mr23zp_row, mr23zp_makers,

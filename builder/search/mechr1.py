@@ -2201,6 +2201,30 @@ def blade_charged_time(life: float, charge: float, lam: float) -> float:
     return charge - (1 - math.exp(-lam * charge)) / lam + (life - charge) * (1 - math.exp(-lam * charge))
 
 
+def beam_maker_row(row: dict, uses: float, why: str, orb_bolts: dict | None = None
+                   ) -> tuple[str, float, float | None, str]:
+    """(MECHR28; MECHR24's named UNDERCOUNT) a beam maker's (name, beams a second, targets a beam event reaches, how) for
+    blade_beam_rate from its useRates row and its uses a second (Assumptions._side_rows):
+    - Orb of Storms: its bolts a second (build.orb_bolt_groups: models.side_orbs / orb_cycle, the timer bolts and the
+      casts near it), not its casts (one cast every ~12 s fires several bolts); no cycle read: its casts, as before;
+    - Lightning Arrow: on hitting, each arrow "will fire Chaining Lightning beams at nearby enemies" (1.0 text), up to
+      lightning_arrow_maximum_number_of_extra_targets (2-5 by level on its Projectile set, the 1.0 overlay; the bridge's
+      beamTargets, read from every set) an arrow: reach = max(its arrows a use (PoB's projectileCount) x that, PoB's
+      ChainMax: the Beam set's number_of_chains 2, POE2T32025). Each beam's own Chains on top aren't added: the lower
+      reading (named);
+    - else PoB's ChainMax, as before."""
+    name = row.get("name") or "a beam maker"
+    bolts = (orb_bolts or {}).get(row.get("index"))
+    if name == "Orb of Storms" and bolts is not None and number(bolts) > 0:
+        return name, number(bolts), row.get("ChainMax"), f"its {number(bolts):.3f} bolts a second (models.side_orbs)"
+    targets = number(row.get("beamTargets"))
+    if targets > 0:
+        arrows = max(number(row.get("projectileCount")), 1.0)
+        return (name, uses, max(arrows * targets, number(row.get("ChainMax"))),
+                f"{why}; {arrows:g} arrow(s) x {targets:g} beam target(s) an arrow")
+    return name, uses, row.get("ChainMax"), why
+
+
 def blade_beam_rate(beams: list[tuple[str, float, float | None, str]] | None, alive: float) -> tuple[float, str]:
     """(charges a Blade gets a second, how) from `beams` [(maker, uses a second, PoB's ChainMax or None, why)] with
     `alive` Blades up at a time (see above)."""

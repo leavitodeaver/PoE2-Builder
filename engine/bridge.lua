@@ -10859,6 +10859,29 @@ function bridge.useRates(args)
 					entry.orbMaxHits = jsonNumber(hits)
 					entry.orbBoltFrequency = jsonNumber(orbStats["orb_of_storms_base_bolt_frequency_ms"] or 0)
 				end
+				-- (MECHR28: Lightning Arrow's beams a use reach this many targets an arrow, mechr1.beam_reach)
+				-- (the stat sits on its Projectile set; POE2T32025: the active set can be another, so every set is read)
+				local beamTargets = 0
+				for _, other in ipairs(skill.activeEffect.grantedEffect.statSets or { }) do
+					local lists = false
+					for _, id in ipairs(other.stats or { }) do
+						if id == "lightning_arrow_maximum_number_of_extra_targets" then
+							lists = true
+							break
+						end
+					end
+					if lists then
+						local okBeam, beamStats = pcall(calcLib.buildSkillInstanceStats, skill.activeEffect,
+							skill.activeEffect.grantedEffect, other, env.useAltGemQualityStats)
+						local n = okBeam and beamStats and beamStats["lightning_arrow_maximum_number_of_extra_targets"]
+						if n and n > beamTargets then
+							beamTargets = n
+						end
+					end
+				end
+				if beamTargets > 0 then
+					entry.beamTargets = jsonNumber(beamTargets)
+				end
 			end
 			-- (MECHB14: IgniteDuration, how long an Ignite of the group lasts: Frostflame Nova's ice per cast, models.frostflame_plan)
 			-- (MECH69: PhysicalStoredCombinedAvg / PhysicalStoredHitAvg, the group's pre-mitigation Physical hit, crit-weighted /
