@@ -1,0 +1,2943 @@
+{
+ "_source": "game-27434897 (1.0.0c) Mods.json rows with Domain 40 (Prospero's Coin, BaseItemTypes Metadata/Items/AssassinCoins/AssassinCoin1 / 2, ItemClass AssassinCoin, IsCorrupted); kind = GenerationType 1 Prefix / 2 Suffix; name = the suffix's in-game name (a passive's, e.g. 'Gathering Winds'); group = its ModFamily Id (the row id where it has none); lines = the in-game text (statdesc, ranges as (lo-hi)). Every row here has spawn weight 1 ('default') and Level 1; the weight-0 rows (most show no text: dummy_stat_display_nothing) can't roll and are listed in 'unrollable'. Written by scratch/items24/gen_coins.py (ITEMS24).",
+ "slots": {
+  "base": 2,
+  "max": 4,
+  "source": "PoB 1.0 overlay Data/Misc.lua BaseAssassinCoinSlots / MaxAssassinCoinSlots"
+ },
+ "mods": [
+  {
+   "id": "AssassinCoinPrefixAllDefences1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AllDefences",
+   "lines": [
+    "(10-16)% increased Global Armour, Evasion and Energy Shield"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAllDefences2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AllDefences",
+   "lines": [
+    "(14-25)% increased Global Armour, Evasion and Energy Shield"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixGlobalEvasionRatingPercent1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "EvasionRatingPercent",
+   "lines": [
+    "(15-20)% increased Evasion Rating"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixGlobalEvasionRatingPercent2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "EvasionRatingPercent",
+   "lines": [
+    "(18-30)% increased Evasion Rating"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixGlobalEnergyShieldPercent1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "EnergyShieldPercent",
+   "lines": [
+    "(15-20)% increased maximum Energy Shield"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixGlobalEnergyShieldPercent2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "EnergyShieldPercent",
+   "lines": [
+    "(18-30)% increased maximum Energy Shield"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixBlindEffect1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "BlindEffect",
+   "lines": [
+    "(15-20)% increased Blind Effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixBlindEffect2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "BlindEffect",
+   "lines": [
+    "(18-30)% increased Blind Effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumLifeIncreasePercent1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumLifeIncreasePercent",
+   "lines": [
+    "(3-5)% increased maximum Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumLifeIncreasePercent2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumLifeIncreasePercent",
+   "lines": [
+    "(4-7)% increased maximum Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumManaIncreasePercent1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumManaIncreasePercent",
+   "lines": [
+    "(3-5)% increased maximum Mana"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumManaIncreasePercent2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumManaIncreasePercent",
+   "lines": [
+    "(4-7)% increased maximum Mana"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAttackDamage1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AttackDamage",
+   "lines": [
+    "(15-20)% increased Attack Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAttackDamage2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AttackDamage",
+   "lines": [
+    "(18-30)% increased Attack Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixElementalDamagePercent1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ElementalDamagePercent",
+   "lines": [
+    "(15-20)% increased Elemental Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixElementalDamagePercent2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ElementalDamagePercent",
+   "lines": [
+    "(18-30)% increased Elemental Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixPhysicalDamagePercent1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "PhysicalDamagePercent",
+   "lines": [
+    "(15-20)% increased Global Physical Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixPhysicalDamagePercent2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "PhysicalDamagePercent",
+   "lines": [
+    "(18-30)% increased Global Physical Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixChaosDamage1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ChaosDamage",
+   "lines": [
+    "(13-21)% increased Chaos Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixChaosDamage2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ChaosDamage",
+   "lines": [
+    "(19-31)% increased Chaos Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAmbushDamage1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AmbushDamage",
+   "lines": [
+    "(15-25)% increased Damage with Ambushing Skills"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAmbushDamage2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AmbushDamage",
+   "lines": [
+    "(20-35)% increased Damage with Ambushing Skills"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixImpaleEffect1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ImpaleEffect",
+   "lines": [
+    "(12-18)% increased Impale Magnitude"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixImpaleEffect2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ImpaleEffect",
+   "lines": [
+    "(16-25)% increased Impale Magnitude"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixGlobalCooldownRecovery1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CooldownRecovery",
+   "lines": [
+    "(10-12)% increased Cooldown Recovery Rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixGlobalCooldownRecovery2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CooldownRecovery",
+   "lines": [
+    "(12-15)% increased Cooldown Recovery Rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAdditionalMaximumImpale1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AdditionalMaximumImpale",
+   "lines": [
+    "You can apply +(2-3) Maximum Impales on targets"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAdditionalMaximumImpale2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AdditionalMaximumImpale",
+   "lines": [
+    "You can apply +(3-4) Maximum Impales on targets"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixImpaleSurpassingChanceExtraction1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ImpaleSurpassingChanceExtraction",
+   "lines": [
+    "(12-15)% Surpassing chance to extract an additional Impale"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixImpaleSurpassingChanceExtraction2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ImpaleSurpassingChanceExtraction",
+   "lines": [
+    "(15-25)% Surpassing chance to extract an additional Impale"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIncreasedAccuracyPercent1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "IncreasedAccuracyPercent",
+   "lines": [
+    "(15-25)% increased Accuracy Rating"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIncreasedAccuracyPercent2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "IncreasedAccuracyPercent",
+   "lines": [
+    "(20-35)% increased Accuracy Rating"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixElementalPenetration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ElementalPenetration",
+   "lines": [
+    "Damage Penetrates (6-10)% Elemental Resistances"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixElementalPenetration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ElementalPenetration",
+   "lines": [
+    "Damage Penetrates (9-15)% Elemental Resistances"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixCriticalStrikeChance1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CriticalStrikeChanceIncrease",
+   "lines": [
+    "(6-12)% increased Critical Hit Chance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixCriticalStrikeChance2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CriticalStrikeChanceIncrease",
+   "lines": [
+    "(10-20)% increased Critical Hit Chance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixCriticalStrikeMultiplier1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CriticalStrikeMultiplier",
+   "lines": [
+    "(12-20)% increased Critical Damage Bonus"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixCriticalStrikeMultiplier2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CriticalStrikeMultiplier",
+   "lines": [
+    "(18-28)% increased Critical Damage Bonus"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixManaCostEfficiency1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ManaCostEfficiency",
+   "lines": [
+    "(10-15)% increased Mana Cost Efficiency"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixManaCostEfficiency2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ManaCostEfficiency",
+   "lines": [
+    "(14-20)% increased Mana Cost Efficiency"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixCurseEffect1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CurseEffectiveness",
+   "lines": [
+    "(6-8)% increased Curse Magnitudes"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixCurseEffect2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CurseEffectiveness",
+   "lines": [
+    "(8-10)% increased Curse Magnitudes"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixLifeLeechAmount1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "LifeLeech",
+   "lines": [
+    "(10-15)% increased amount of Life Leeched"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixLifeLeechAmount2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "LifeLeech",
+   "lines": [
+    "(14-20)% increased amount of Life Leeched"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixBeltFlaskRecovery1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "BeltFlaskRecovery",
+   "lines": [
+    "(15-25)% increased Life and Mana Recovery from Flasks"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixBeltFlaskRecovery2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "BeltFlaskRecovery",
+   "lines": [
+    "(20-35)% increased Life and Mana Recovery from Flasks"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAilmentEffect1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AilmentEffect",
+   "lines": [
+    "(10-15)% increased Magnitude of Ailments you inflict"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAilmentEffect2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AilmentEffect",
+   "lines": [
+    "(14-25)% increased Magnitude of Ailments you inflict"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamagingAilmentDuration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "DamagingAilmentDuration",
+   "lines": [
+    "(10-15)% increased Duration of Damaging Ailments on Enemies"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamagingAilmentDuration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "DamagingAilmentDuration",
+   "lines": [
+    "(14-25)% increased Duration of Damaging Ailments on Enemies"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixFasterAilmentDamageForJewel1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "FasterAilmentDamage",
+   "lines": [
+    "Damaging Ailments deal damage (5-10)% faster"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixFasterAilmentDamageForJewel2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "FasterAilmentDamage",
+   "lines": [
+    "Damaging Ailments deal damage (8-15)% faster"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMarkEffect1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CurseEffectiveness",
+   "lines": [
+    "(15-25)% increased Effect of your Mark Skills"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMarkEffect2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "CurseEffectiveness",
+   "lines": [
+    "(20-35)% increased Effect of your Mark Skills"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixProjectileSpeed1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ProjectileSpeed",
+   "lines": [
+    "(12-18)% increased Projectile Speed"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixProjectileSpeed2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ProjectileSpeed",
+   "lines": [
+    "(15-22)% increased Projectile Speed"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixRemnantEffect1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "RemnantEffect",
+   "lines": [
+    "Remnants you create have (10-15)% increased effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixRemnantEffect2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "RemnantEffect",
+   "lines": [
+    "Remnants you create have (13-18)% increased effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixRemnantPickupRadiusIncrease1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "RemnantPickupRadius",
+   "lines": [
+    "Remnants can be collected from (15-25)% further away"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixRemnantPickupRadiusIncrease2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "RemnantPickupRadius",
+   "lines": [
+    "Remnants can be collected from (22-35)% further away"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAreaOfEffect1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AreaOfEffect",
+   "lines": [
+    "(6-10)% increased Area of Effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixAreaOfEffect2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AreaOfEffect",
+   "lines": [
+    "(8-12)% increased Area of Effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageVsRareOrUnique1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "DamageVsRareOrUnique",
+   "lines": [
+    "(15-25)% increased Damage with Hits against Rare and Unique Enemies"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageVsRareOrUnique2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "DamageVsRareOrUnique",
+   "lines": [
+    "(20-30)% increased Damage with Hits against Rare and Unique Enemies"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIncreasedBlockChance1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "IncreasedBlockChance",
+   "lines": [
+    "(5-10)% increased Block chance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIncreasedBlockChance2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "IncreasedBlockChance",
+   "lines": [
+    "(8-15)% increased Block chance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixExertedAttackDamage1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ExertedAttackDamage",
+   "lines": [
+    "Empowered Attacks deal (15-25)% increased Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixExertedAttackDamage2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ExertedAttackDamage",
+   "lines": [
+    "Empowered Attacks deal (20-30)% increased Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixEnergyGeneration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "Energy",
+   "lines": [
+    "Meta Skills gain (8-15)% increased Energy"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixEnergyGeneration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "Energy",
+   "lines": [
+    "Meta Skills gain (12-20)% increased Energy"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixEnergyShieldDelay1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "EnergyShieldDelay",
+   "lines": [
+    "(6-10)% faster start of Energy Shield Recharge"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixEnergyShieldDelay2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "EnergyShieldDelay",
+   "lines": [
+    "(9-14)% faster start of Energy Shield Recharge"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixElectrocuteDamageIncrease1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ElectrocuteDamageIncrease",
+   "lines": [
+    "(15-25)% increased Electrocute Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixElectrocuteDamageIncrease2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ElectrocuteDamageIncrease",
+   "lines": [
+    "(20-35)% increased Electrocute Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixFreezeDamageIncrease1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "FreezeDamageIncrease",
+   "lines": [
+    "(15-25)% increased Freeze Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixFreezeDamageIncrease2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "FreezeDamageIncrease",
+   "lines": [
+    "(20-35)% increased Freeze Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixStunDamageIncrease1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "StunDamageIncrease",
+   "lines": [
+    "(15-25)% increased Stun Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixStunDamageIncrease2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "StunDamageIncrease",
+   "lines": [
+    "(20-35)% increased Stun Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixPinBuildup1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "PinBuildup",
+   "lines": [
+    "(15-25)% increased Pin Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixPinBuildup2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "PinBuildup",
+   "lines": [
+    "(20-35)% increased Pin Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIncreasedAilmentThreshold1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AilmentThreshold",
+   "lines": [
+    "(15-25)% increased Elemental Ailment Threshold"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIncreasedAilmentThreshold2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "AilmentThreshold",
+   "lines": [
+    "(20-40)% increased Elemental Ailment Threshold"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIncreasedStunThreshold1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "IncreasedStunThreshold",
+   "lines": [
+    "(15-25)% increased Stun Threshold"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIncreasedStunThreshold2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "IncreasedStunThreshold",
+   "lines": [
+    "(20-40)% increased Stun Threshold"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixWarcrySpeed1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "WarcrySpeed",
+   "lines": [
+    "(15-25)% increased Warcry Speed"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixWarcrySpeed2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "WarcrySpeed",
+   "lines": [
+    "(20-40)% increased Warcry Speed"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixWitheredEffect1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "WitheredEffect",
+   "lines": [
+    "(10-15)% increased Withered Magnitude"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixWitheredEffect2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "WitheredEffect",
+   "lines": [
+    "(14-25)% increased Withered Magnitude"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixSkillEffectDuration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "SkillEffectDuration",
+   "lines": [
+    "(8-15)% increased Skill Effect Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixSkillEffectDuration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "SkillEffectDuration",
+   "lines": [
+    "(12-20)% increased Skill Effect Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixLifeRecoupForJewel1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "DamageTakenGainedAsLife",
+   "lines": [
+    "(4-8)% of Damage taken Recouped as Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixLifeRecoupForJewel2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "DamageTakenGainedAsLife",
+   "lines": [
+    "(7-12)% of Damage taken Recouped as Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixLifeRegenerationRate1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "LifeRegenerationRate",
+   "lines": [
+    "(10-15)% increased Life Regeneration rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixLifeRegenerationRate2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "LifeRegenerationRate",
+   "lines": [
+    "(13-19)% increased Life Regeneration rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixManaRegeneration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ManaRegeneration",
+   "lines": [
+    "(10-15)% increased Mana Regeneration Rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixManaRegeneration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ManaRegeneration",
+   "lines": [
+    "(13-19)% increased Mana Regeneration Rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumLifeOnKillPercent1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumLifeOnKillPercent",
+   "lines": [
+    "Recover (1-2)% of maximum Life on Kill"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumLifeOnKillPercent2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumLifeOnKillPercent",
+   "lines": [
+    "Recover (2-3)% of maximum Life on Kill"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumManaOnKillPercent1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumManaOnKillPercent",
+   "lines": [
+    "Recover (1-2)% of maximum Mana on Kill"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumManaOnKillPercent2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumManaOnKillPercent",
+   "lines": [
+    "Recover (2-3)% of maximum Mana on Kill"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumDarkness1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumDarkness",
+   "lines": [
+    "+(3-5) to Maximum Darkness"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMaximumDarkness2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MaximumDarkness",
+   "lines": [
+    "+(4-7) to Maximum Darkness"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMovementSpeedWhileStealth1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MovementSpeedWhileStealth",
+   "lines": [
+    "(4-5)% increased Movement Speed while in Stealth"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMovementSpeedWhileStealth2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MovementSpeedWhileStealth",
+   "lines": [
+    "(5-7)% increased Movement Speed while in Stealth"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMovementVelocity1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MovementVelocity",
+   "lines": [
+    "(2-4)% increased Movement Speed"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixMovementVelocity2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MovementVelocity",
+   "lines": [
+    "(4-6)% increased Movement Speed"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixStrength1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "Strength",
+   "lines": [
+    "+(10-20) to Strength"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixStrength2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "Strength",
+   "lines": [
+    "+(15-25) to Strength"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDexterity1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "Dexterity",
+   "lines": [
+    "+(10-20) to Dexterity"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDexterity2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "Dexterity",
+   "lines": [
+    "+(15-25) to Dexterity"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIntelligence1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "Intelligence",
+   "lines": [
+    "+(10-20) to Intelligence"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixIntelligence2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "Intelligence",
+   "lines": [
+    "+(15-25) to Intelligence"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageWithShades1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "DamageWithShades",
+   "lines": [
+    "(15-25)% increased damage with Shades"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageWithShades2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "DamageWithShades",
+   "lines": [
+    "(20-35)% increased damage with Shades"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixShadeLife1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ShadeLife",
+   "lines": [
+    "Shades have (15-25)% increased maximum Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixShadeLife2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ShadeLife",
+   "lines": [
+    "Shades have (20-35)% increased maximum Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixShadeDuration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ShadeDuration",
+   "lines": [
+    "(15-25)% increased Shade duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixShadeDuration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ShadeDuration",
+   "lines": [
+    "(20-35)% increased Shade duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixFreezeDuration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "FreezeDuration",
+   "lines": [
+    "(5-10)% increased Freeze Duration on Enemies"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixFreezeDuration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "FreezeDuration",
+   "lines": [
+    "(8-12)% increased Freeze Duration on Enemies"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixElectrocuteDuration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ElectrocuteDuration",
+   "lines": [
+    "(5-10)% increased Electrocution Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixElectrocuteDuration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ElectrocuteDuration",
+   "lines": [
+    "(8-12)% increased Electrocution Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixPinDuration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "PinDuration",
+   "lines": [
+    "(5-10)% increased Pin Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixPinDuration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "PinDuration",
+   "lines": [
+    "(8-12)% increased Pin Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixEvasionAppliesToDeflection1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "EvasionAppliesToDeflection",
+   "lines": [
+    "Gain Deflection Rating equal to (8-15)% of Evasion Rating"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixEvasionAppliesToDeflection2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "EvasionAppliesToDeflection",
+   "lines": [
+    "Gain Deflection Rating equal to (12-18)% of Evasion Rating"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageasExtraFire1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MartialWeaponGainedDamage",
+   "lines": [
+    "Gain (4-6)% of Damage as Extra Fire Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageasExtraFire2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MartialWeaponGainedDamage",
+   "lines": [
+    "Gain (5-8)% of Damage as Extra Fire Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageasExtraCold1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MartialWeaponGainedDamage",
+   "lines": [
+    "Gain (4-6)% of Damage as Extra Cold Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageasExtraCold2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MartialWeaponGainedDamage",
+   "lines": [
+    "Gain (5-8)% of Damage as Extra Cold Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageasExtraLightning1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MartialWeaponGainedDamage",
+   "lines": [
+    "Gain (4-6)% of Damage as Extra Lightning Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixDamageasExtraLightning2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "MartialWeaponGainedDamage",
+   "lines": [
+    "Gain (5-8)% of Damage as Extra Lightning Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixFireResistance1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "FireResistance",
+   "lines": [
+    "+(6-10)% to Fire Resistance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixFireResistance2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "FireResistance",
+   "lines": [
+    "+(8-15)% to Fire Resistance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixColdResistance1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ColdResistance",
+   "lines": [
+    "+(6-10)% to Cold Resistance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixColdResistance2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ColdResistance",
+   "lines": [
+    "+(8-15)% to Cold Resistance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixLightningResistance1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "LightningResistance",
+   "lines": [
+    "+(6-10)% to Lightning Resistance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixLightningResistance2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "LightningResistance",
+   "lines": [
+    "+(8-15)% to Lightning Resistance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixChaosResistance1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ChaosResistance",
+   "lines": [
+    "+(3-7)% to Chaos Resistance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixChaosResistance2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "ChaosResistance",
+   "lines": [
+    "+(7-11)% to Chaos Resistance"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixGloryGeneration1",
+   "kind": "Prefix",
+   "name": "",
+   "group": "GloryGeneration",
+   "lines": [
+    "(15-25)% increased Glory generation"
+   ]
+  },
+  {
+   "id": "AssassinCoinPrefixGloryGeneration2",
+   "kind": "Prefix",
+   "name": "",
+   "group": "GloryGeneration",
+   "lines": [
+    "(20-35)% increased Glory generation"
+   ]
+  },
+  {
+   "id": "AssassinCoinEnterTheDark1",
+   "kind": "Suffix",
+   "name": "Enter the Dark",
+   "group": "CriticalWeakness",
+   "lines": [
+    "Inflict 1 Critical Weakness on Enemies within 3 metres of Shades you create"
+   ]
+  },
+  {
+   "id": "AssassinCoinStrikeTrue1",
+   "kind": "Suffix",
+   "name": "Strike True",
+   "group": "CriticalWeaknessEffect",
+   "lines": [
+    "(40-50)% increased Magnitude of Critical Weakness inflicted"
+   ]
+  },
+  {
+   "id": "AssassinCoinNoMercy1",
+   "kind": "Suffix",
+   "name": "No Mercy",
+   "group": "PoisonEffect",
+   "lines": [
+    "(8-10)% increased Magnitude of Poison you inflict per Shade you have"
+   ]
+  },
+  {
+   "id": "AssassinCoinBackStabs1",
+   "kind": "Suffix",
+   "name": "Back Stab",
+   "group": "BreakArmour",
+   "lines": [
+    "Hits have (35-50)% chance to ignore Enemy Monster Physical Damage Reduction"
+   ]
+  },
+  {
+   "id": "AssassinCoinSlinkAway1",
+   "kind": "Suffix",
+   "name": "Slink Away",
+   "group": "EvasionAppliesToDeflection",
+   "lines": [
+    "Gain Deflection Rating equal to (10-15)% of Evasion Rating",
+    "(8-12)% faster start of Energy Shield Recharge"
+   ]
+  },
+  {
+   "id": "AssassinCoinLurkInTheShadows1",
+   "kind": "Suffix",
+   "name": "Lurk in the Shadows",
+   "group": "MaximumDarkness",
+   "lines": [
+    "+(4-5) to Maximum Darkness"
+   ]
+  },
+  {
+   "id": "AssassinCoinShademaster1",
+   "kind": "Suffix",
+   "name": "Shademaster",
+   "group": "AdditionalShadeLimit",
+   "lines": [
+    "+1 to Shade Limit"
+   ]
+  },
+  {
+   "id": "AssassinCoinReaper1",
+   "kind": "Suffix",
+   "name": "Reaper",
+   "group": "AssassinCoinReaper1",
+   "lines": [
+    "Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch"
+   ]
+  },
+  {
+   "id": "AssassinCoinPointBlank1",
+   "kind": "Suffix",
+   "name": "Far Shot",
+   "group": "AssassinCoinPointBlank1",
+   "lines": [
+    "Projectiles deal 0% more Hit damage to targets in the first 3.5 metres of their movement, scaling up with distance travelled to reach (7-10)% after 7 metres"
+   ]
+  },
+  {
+   "id": "AssassinCoinWatchHowIDoIt1",
+   "kind": "Suffix",
+   "name": "Watch How I Do It",
+   "group": "AuraAddedDamageFromEquippedWeapon",
+   "lines": [
+    "Allies in your Presence gain added Attack Damage equal\nto (10-12)% of your main hand Weapon's damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinASolidPlan1",
+   "kind": "Suffix",
+   "name": "A Solid Plan",
+   "group": "ReducedManaReservationsCost",
+   "lines": [
+    "(30-40)% increased Reservation Efficiency of Skills"
+   ]
+  },
+  {
+   "id": "AssassinWhoeverPaysBest1",
+   "kind": "Suffix",
+   "name": "Whoever Pays Best",
+   "group": "GloryGeneration",
+   "lines": [
+    "Banners gain 4 Glory per second"
+   ]
+  },
+  {
+   "id": "AssassinSuppressingFire1",
+   "kind": "Suffix",
+   "name": "Suppressing Fire",
+   "group": "AssassinSuppressingFire1",
+   "lines": [
+    "(15-18)% more Immobilisation buildup"
+   ]
+  },
+  {
+   "id": "AssassinRightWhereWeWantThem1",
+   "kind": "Suffix",
+   "name": "Right Where We Want Them",
+   "group": "PhysicalDamagePin",
+   "lines": [
+    "Physical Damage is Pinning"
+   ]
+  },
+  {
+   "id": "AssassinRightWhereWeWantThem2",
+   "kind": "Suffix",
+   "name": "Right Where We Want Them",
+   "group": "AssassinRightWhereWeWantThem2",
+   "lines": [
+    "Pinned enemies cannot perform actions"
+   ]
+  },
+  {
+   "id": "AssassinPolishThatGear1",
+   "kind": "Suffix",
+   "name": "Polish That Gear",
+   "group": "ArmourAppliesToDeflection",
+   "lines": [
+    "Gain Deflection Rating equal to (8-10)% of Armour"
+   ]
+  },
+  {
+   "id": "AssassinPolishThatGear2",
+   "kind": "Suffix",
+   "name": "Polish That Gear",
+   "group": "AssassinPolishThatGear2",
+   "lines": [
+    "Gain (50-60)% of Evasion Rating as extra Ailment Threshold"
+   ]
+  },
+  {
+   "id": "AssassinBolsteringImplants1",
+   "kind": "Suffix",
+   "name": "Bolstering Implants",
+   "group": "GlobalAttributeTypeGemLevel",
+   "lines": [
+    "+1 to Level of all Skills with a Strength requirement"
+   ]
+  },
+  {
+   "id": "AssassinNeurologicalImplants1",
+   "kind": "Suffix",
+   "name": "Neurological Implants",
+   "group": "GlobalAttributeTypeGemLevel",
+   "lines": [
+    "+1 to Level of all Skills with a Dexterity requirement"
+   ]
+  },
+  {
+   "id": "AssassinMotoricImplants1",
+   "kind": "Suffix",
+   "name": "Motoric Implants",
+   "group": "GlobalAttributeTypeGemLevel",
+   "lines": [
+    "+1 to Level of all Skills with an Intelligence requirement"
+   ]
+  },
+  {
+   "id": "AssassinAdvancedThaumaturgy1",
+   "kind": "Suffix",
+   "name": "Advanced Thaumaturgy",
+   "group": "GlobalSkillGemQuality",
+   "lines": [
+    "+(6-10)% to Quality of all Skills"
+   ]
+  },
+  {
+   "id": "AssassinIntegratedEfficiency1",
+   "kind": "Suffix",
+   "name": "Integrated Efficiency",
+   "group": "AssassinIntegratedEfficiency1",
+   "lines": [
+    "Skills deal (10-12)% increased Damage per Connected Red Support Gem"
+   ]
+  },
+  {
+   "id": "AssassinIntegratedEfficiency2",
+   "kind": "Suffix",
+   "name": "Integrated Efficiency",
+   "group": "AssassinIntegratedEfficiency2",
+   "lines": [
+    "Skills have (3-4)% increased Skill Speed per Connected Green Support Gem"
+   ]
+  },
+  {
+   "id": "AssassinIntegratedEfficiency3",
+   "kind": "Suffix",
+   "name": "Integrated Efficiency",
+   "group": "AssassinIntegratedEfficiency3",
+   "lines": [
+    "Skills have (6-8)% increased Critical Hit Chance per Connected Blue Support Gem"
+   ]
+  },
+  {
+   "id": "AssassinThaumaturgicalInfusion1",
+   "kind": "Suffix",
+   "name": "Thaumaturgical Infusion",
+   "group": "AssassinThaumaturgicalInfusion1",
+   "lines": [
+    "+1% to Maximum Fire Resistance per 3 Red Support Gems Socketed"
+   ]
+  },
+  {
+   "id": "AssassinThaumaturgicalInfusion2",
+   "kind": "Suffix",
+   "name": "Thaumaturgical Infusion",
+   "group": "AssassinThaumaturgicalInfusion2",
+   "lines": [
+    "+1% to Maximum Lightning Resistance per 3 Green Support Gems Socketed"
+   ]
+  },
+  {
+   "id": "AssassinThaumaturgicalInfusion3",
+   "kind": "Suffix",
+   "name": "Thaumaturgical Infusion",
+   "group": "AssassinThaumaturgicalInfusion3",
+   "lines": [
+    "+1% to Maximum Cold Resistance per 3 Blue Support Gems Socketed"
+   ]
+  },
+  {
+   "id": "AssassinAdaptiveCapability1",
+   "kind": "Suffix",
+   "name": "Adaptive Capability",
+   "group": "GlobalItemAttributeRequirements",
+   "lines": [
+    "Equipment and Skill Gems have (20-15)% reduced Attribute Requirements"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryRuin1",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Ruin",
+   "group": "MeleeSplash",
+   "lines": [
+    "Strikes deal Splash Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryRuin2",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Ruin",
+   "group": "GloryGeneration",
+   "lines": [
+    "Generate 1 Glory when you kill an enemy"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryRuin3",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Ruin",
+   "group": "WarcriesExertAnAdditionalAttack",
+   "lines": [
+    "Warcries Empower an additional Attack"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryDetermination1",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Determination",
+   "group": "IntimidateOnHit",
+   "lines": [
+    "Intimidate enemies in your Presence on kill"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryDetermination2",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Determination",
+   "group": "ParriedDebuff",
+   "lines": [
+    "Parried Debuff lasts for an additional +1 second"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryDetermination3",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Determination",
+   "group": "VampiricBoost",
+   "lines": [
+    "Your Strikes are Vampirically Boosted once every 6 seconds"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryPinpoint1",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Pinpoint",
+   "group": "AssassinCoinWeaponMasteryPinpoint1",
+   "lines": [
+    "(15-20)% more Ignite duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryPinpoint2",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Pinpoint",
+   "group": "CooldownRecovery",
+   "lines": [
+    "(15-20)% increased Cooldown Recovery Rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryConviction1",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Conviction",
+   "group": "LeechBloodLossOnKill",
+   "lines": [
+    "(15-20)% of Blood Loss on enemies Leeched as Life on Killing Blow"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryConviction2",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Conviction",
+   "group": "PhysicalDamageLucky",
+   "lines": [
+    "Physical Damage with Hits is Lucky"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryConviction3",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Conviction",
+   "group": "FinalStrikesRepeat",
+   "lines": [
+    "Final Strikes can be performed twice in succession"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryBombardment1",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Bombardment",
+   "group": "RepeatAttack",
+   "lines": [
+    "Repeatable Attacks have (10-15)% chance to Repeat an additional time"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryBombardment2",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Bombardment",
+   "group": "Chain",
+   "lines": [
+    "Projectiles have (30-50)% additional chance to Chain"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryMalice1",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Malice",
+   "group": "EmpoweredAttacksImpale",
+   "lines": [
+    "Hits with Empowered Attacks Impale"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryMalice2",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Malice",
+   "group": "CorruptedBloodFromAmbush",
+   "lines": [
+    "Ambushing Hits inflict Corrupted Blood equal to (15-25)% of Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryConsideration1",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Consideration",
+   "group": "BlockPercent",
+   "lines": [
+    "+(8-10)% to Block chance"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryConsideration2",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Consideration",
+   "group": "BaseSpirit",
+   "lines": [
+    "8% increased Spirit"
+   ]
+  },
+  {
+   "id": "AssassinCoinWeaponMasteryConsideration3",
+   "kind": "Suffix",
+   "name": "Weapon Mastery: Consideration",
+   "group": "SurpassingChanceFissure",
+   "lines": [
+    "Fissures Branch an additional time"
+   ]
+  },
+  {
+   "id": "AssassinCoinDefensiveStyles1",
+   "kind": "Suffix",
+   "name": "Defensive Styles",
+   "group": "DeflectGrantsFrenzyCharge",
+   "lines": [
+    "Deflecting grants a Frenzy Charge if you haven't Deflected Recently"
+   ]
+  },
+  {
+   "id": "AssassinCoinTheStormLord1",
+   "kind": "Suffix",
+   "name": "The Storm Lord",
+   "group": "LightningDamageElectrocute",
+   "lines": [
+    "Lightning damage from Hits does not Contribute to Shock Chance",
+    "Lightning damage from Hits Contributes to Electrocution Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinFromtheAshes1",
+   "kind": "Suffix",
+   "name": "From the Ashes",
+   "group": "GlobalIgniteProlif",
+   "lines": [
+    "Ignites you inflict spread to other Enemies that\nstay within 1.5 metres for 0.5 seconds"
+   ]
+  },
+  {
+   "id": "AssassinCoinOnewithWinter1",
+   "kind": "Suffix",
+   "name": "One with Winter",
+   "group": "ColdDamagePerFreezeConsume",
+   "lines": [
+    "Enemies take (4-5)% increased Cold Damage for each time you have Consumed Freeze from them in the past 8 seconds"
+   ]
+  },
+  {
+   "id": "AssassinCoinRighteousBastion1",
+   "kind": "Suffix",
+   "name": "Righteous Bastion",
+   "group": "GrantsGuardBuff",
+   "lines": [
+    "Gain Guard for 4 seconds equal to (10-12)% of Damage Blocked"
+   ]
+  },
+  {
+   "id": "AssassinCoinLeadTheCrusade1",
+   "kind": "Suffix",
+   "name": "Lead the Crusade",
+   "group": "GloryRegeneration",
+   "lines": [
+    "Skills which require Glory generate 3 Glory every 2 seconds"
+   ]
+  },
+  {
+   "id": "AssassinCoinFarShot1",
+   "kind": "Suffix",
+   "name": "Point Blank",
+   "group": "AssassinCoinFarShot1",
+   "lines": [
+    "Projectiles deal (7-10)% more Hit damage to targets in the first 3.5 metres of their movement, scaling down with distance travelled to reach 0% after 7 metres"
+   ]
+  },
+  {
+   "id": "AssassinCoinEndlessMunitions1",
+   "kind": "Suffix",
+   "name": "Endless Munitions",
+   "group": "AdditionalProjectileChance",
+   "lines": [
+    "+(40-50)% Surpassing chance to fire an additional Projectile"
+   ]
+  },
+  {
+   "id": "AssassinCoinGatheringWinds1",
+   "kind": "Suffix",
+   "name": "Gathering Winds",
+   "group": "Tailwind",
+   "lines": [
+    "Gain 1 Tailwind when you enter Stealth"
+   ]
+  },
+  {
+   "id": "AssassinCoinCalledShots1",
+   "kind": "Suffix",
+   "name": "Called Shots",
+   "group": "CurseEffectiveness",
+   "lines": [
+    "(25-30)% increased Effect of your Mark Skills"
+   ]
+  },
+  {
+   "id": "AssassinCoinBullseye1",
+   "kind": "Suffix",
+   "name": "Bullseye",
+   "group": "AssassinCoinBullseye1",
+   "lines": [
+    "Apply (2-3) Critical Weakness to Enemies when Consuming a Mark on them"
+   ]
+  },
+  {
+   "id": "AssassinCoinAvidiy1",
+   "kind": "Suffix",
+   "name": "Avidity",
+   "group": "AdditionalChargeChance",
+   "lines": [
+    "(20-30)% chance when you gain a Frenzy Charge to gain an additional Frenzy Charge"
+   ]
+  },
+  {
+   "id": "AssassinCoinThrillingChase1",
+   "kind": "Suffix",
+   "name": "Thrilling Chase",
+   "group": "AssassinCoinThrillingChase1",
+   "lines": [
+    "Benefits from consuming Frenzy Charges for your Skills have (15-20)% chance to be doubled"
+   ]
+  },
+  {
+   "id": "AssassinCoinSustainablePractices1",
+   "kind": "Suffix",
+   "name": "Sustainable Practices",
+   "group": "AssassinCoinSustainablePractices1",
+   "lines": [
+    "(15-20)% of Evasion Rating also grants Elemental Damage reduction"
+   ]
+  },
+  {
+   "id": "AssassinCoinOverwhelmingToxicity1",
+   "kind": "Suffix",
+   "name": "Overwhelming Toxicity",
+   "group": "AssassinCoinOverwhelmingToxicity1",
+   "lines": [
+    "Targets can be affected by +1 of your Poisons at the same time",
+    "20% less Poison Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinRelentlessPursuit1",
+   "kind": "Suffix",
+   "name": "Relentless Pursuit",
+   "group": "SlowPotency",
+   "lines": [
+    "(40-25)% reduced Slowing Potency of Debuffs on You"
+   ]
+  },
+  {
+   "id": "AssassinCoinRunningAssault1",
+   "kind": "Suffix",
+   "name": "Running Assault",
+   "group": "MovementVelocityPenalty",
+   "lines": [
+    "(15-10)% reduced Movement Speed Penalty from using Skills while moving"
+   ]
+  },
+  {
+   "id": "AssassinCoinEnduringElixers1",
+   "kind": "Suffix",
+   "name": "Enduring Elixirs",
+   "group": "FlaskDuration",
+   "lines": [
+    "(60-80)% increased Flask Effect Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinAlteredFleshPhysToFire1",
+   "kind": "Suffix",
+   "name": "Altered Flesh",
+   "group": "PhysicalDamageTakenAsElement",
+   "lines": [
+    "(6-10)% of Physical Damage from Hits taken as Fire Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinAlteredFleshLightningToFire1",
+   "kind": "Suffix",
+   "name": "Altered Flesh",
+   "group": "ElementalDamageTakenAsAnotherElement",
+   "lines": [
+    "(18-30)% of Lightning Damage from Hits taken as Fire Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinAlteredFleshColdToFire1",
+   "kind": "Suffix",
+   "name": "Altered Flesh",
+   "group": "ElementalDamageTakenAsAnotherElement",
+   "lines": [
+    "(18-30)% of Cold Damage from Hits taken as Fire Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinSundertheFlesh1",
+   "kind": "Suffix",
+   "name": "Sunder the Flesh",
+   "group": "AssassinCoinSundertheFlesh1",
+   "lines": [
+    "+(1.5-3)% to Spell Critical Hit Chance",
+    "Maximum base Critical Hit Chance for Spells is 15%"
+   ]
+  },
+  {
+   "id": "AssassinCoinVitalitySiphon1",
+   "kind": "Suffix",
+   "name": "Vitality Siphon",
+   "group": "AssassinCoinVitalitySiphon1",
+   "lines": [
+    "(5-7.5)% of Spell Damage Leeched as Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinSanguimancy1",
+   "kind": "Suffix",
+   "name": "Sanguimancy",
+   "group": "LifeCost",
+   "lines": [
+    "(30-50)% of Skill Mana Costs Converted to Life Costs"
+   ]
+  },
+  {
+   "id": "AssassinCoinWhispersoftheFlesh1",
+   "kind": "Suffix",
+   "name": "Whispers of the Flesh",
+   "group": "AssassinCoinWhispersoftheFlesh1",
+   "lines": [
+    "Targets Cursed by you have (100-50)% reduced Life Regeneration Rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinGraspingWounds1",
+   "kind": "Suffix",
+   "name": "Grasping Wounds",
+   "group": "AssassinCoinGraspingWounds1",
+   "lines": [
+    "(6-10)% of Life Loss from Hits is prevented, then that much Life is lost over 4 seconds instead"
+   ]
+  },
+  {
+   "id": "AssassinCoinCrimsonPower1",
+   "kind": "Suffix",
+   "name": "Crimson Power",
+   "group": "AssassinCoinCrimsonPower1",
+   "lines": [
+    "Gain additional maximum Life equal to (15-30)% of the Item Energy Shield on Equipped Body Armour"
+   ]
+  },
+  {
+   "id": "AssassinCoinSanguineTides1",
+   "kind": "Suffix",
+   "name": "Sanguine Tides",
+   "group": "AssassinCoinSanguineTides1",
+   "lines": [
+    "50% increased amount of Life Leeched",
+    "Leech Life 30% slower"
+   ]
+  },
+  {
+   "id": "AssassinCoinRupturetheSoul1",
+   "kind": "Suffix",
+   "name": "Rupture the Soul",
+   "group": "AssassinCoinRupturetheSoul1",
+   "lines": [
+    "Cursed Enemies killed by you, or by Allies in your Presence, have a 6% chance to explode, dealing a quarter of their maximum Life as Chaos damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinIncessantCacophony1",
+   "kind": "Suffix",
+   "name": "Incessant Cacophony",
+   "group": "CurseDuration",
+   "lines": [
+    "Curse Skills have 100% increased Skill Effect Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinPriceofPower1",
+   "kind": "Suffix",
+   "name": "Price of Power",
+   "group": "AssassinCoinPriceofPower1",
+   "lines": [
+    "Spells which do not already consume Power Charges consume a Power Charge if able to deal (10-15)% more Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinSoullessFormDamageBypassEnergyShield1",
+   "kind": "Suffix",
+   "name": "Soulless Form",
+   "group": "DamageBypassEnergyShield",
+   "lines": [
+    "(12-18)% of Damage taken bypasses Energy Shield"
+   ]
+  },
+  {
+   "id": "AssassinCoinSoullessFormManaRecoveryBasedOnLife1",
+   "kind": "Suffix",
+   "name": "Soulless Form",
+   "group": "AssassinCoinSoullessFormManaRecoveryBasedOnLife1",
+   "lines": [
+    "Regenerate Mana equal to 0.33% of maximum Life per second"
+   ]
+  },
+  {
+   "id": "AssassinCoinTheLesserHarmDamage1",
+   "kind": "Suffix",
+   "name": "The Lesser Harm",
+   "group": "CritChanceAgainstYouUnlucky",
+   "lines": [
+    "Enemy Critical Hit Chance against you is Unlucky"
+   ]
+  },
+  {
+   "id": "AssassinCoinForcedOutcome1",
+   "kind": "Suffix",
+   "name": "Forced Outcome",
+   "group": "AssassinCoinForcedOutcome1",
+   "lines": [
+    "Gain 10% increased Critical Hit Chance each second, up to 40%. This Critical Hit Chance is lost whenever you Critically Hit"
+   ]
+  },
+  {
+   "id": "AssassinCoinHarmonyWithin1",
+   "kind": "Suffix",
+   "name": "Harmony Within",
+   "group": "DamageRemovedFromManaBeforeLife",
+   "lines": [
+    "(15-30)% of Damage is taken from Mana before Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinUnnammedHeartwoodMaximumTotem1",
+   "kind": "Suffix",
+   "name": "Unnamed Heartwood",
+   "group": "AdditionalTotems",
+   "lines": [
+    "+1 to maximum number of Summoned Totems"
+   ]
+  },
+  {
+   "id": "AssassinCoinUnnammedHeartwoodTotemCostEfficiency1",
+   "kind": "Suffix",
+   "name": "Unnamed Heartwood",
+   "group": "TotemCostEfficiency",
+   "lines": [
+    "(50-100)% increased Mana Cost Efficiency of Skills used by Totems"
+   ]
+  },
+  {
+   "id": "AssassinCoinUnnammedHeartwoodCombined1",
+   "kind": "Suffix",
+   "name": "Unnamed Heartwood",
+   "group": "TotemCostEfficiency",
+   "lines": [
+    "+1 to maximum number of Summoned Totems",
+    "(20-50)% increased Cost Efficiency of Skills used by Totems"
+   ]
+  },
+  {
+   "id": "AssassinCoinSacredFlow1",
+   "kind": "Suffix",
+   "name": "Sacred Flow",
+   "group": "AssassinCoinSacredFlow1",
+   "lines": [
+    "+(12-18) to Spirit for each of your empty Charm slots"
+   ]
+  },
+  {
+   "id": "AssassinCoinFuriousWellspring1",
+   "kind": "Suffix",
+   "name": "Furious Wellspring",
+   "group": "MaximumRage",
+   "lines": [
+    "+(6-10) to Maximum Rage"
+   ]
+  },
+  {
+   "id": "AssassinCoinReactiveGrowth1",
+   "kind": "Suffix",
+   "name": "Reactive Growth",
+   "group": "AssassinCoinReactiveGrowth1",
+   "lines": [
+    "Adapt to the highest Elemental Damage Type of each Hit you take",
+    "(5-4)% less Damage taken of each Elemental Damage Type per matching Adaptation"
+   ]
+  },
+  {
+   "id": "AssassinCoinTurningoftheSeasonsDamageAsRandomElement1",
+   "kind": "Suffix",
+   "name": "Turning of the Seasons",
+   "group": "DamageAsExtraDamage",
+   "lines": [
+    "Gain (10-15)% of Physical Damage as Extra Damage of a random Element"
+   ]
+  },
+  {
+   "id": "AssassinCoinTurningoftheSeasonsExposure1",
+   "kind": "Suffix",
+   "name": "Turning of the Seasons",
+   "group": "DamageAsExtraDamage",
+   "lines": [
+    "Gain 10% of Physical Damage as Extra Damage of a random Element",
+    "(10-20)% increased Exposure Effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinForceofWill1",
+   "kind": "Suffix",
+   "name": "Force of Will",
+   "group": "AssassinCoinForceofWill1",
+   "lines": [
+    "(8-10)% increased Effect of Arcane Surge on you per ten percent missing Mana"
+   ]
+  },
+  {
+   "id": "AssassinCoinRefractedInfusion1",
+   "kind": "Suffix",
+   "name": "Refracted Infusion",
+   "group": "AssassinCoinRefractedInfusion1",
+   "lines": [
+    "(30-50)% chance when collecting an Elemental Infusion to gain another different Elemental Infusion"
+   ]
+  },
+  {
+   "id": "AssassinCoinStrikeTwice1",
+   "kind": "Suffix",
+   "name": "Strike Twice",
+   "group": "ShockEffect",
+   "lines": [
+    "(30-40)% increased Magnitude of Shock you inflict"
+   ]
+  },
+  {
+   "id": "AssassinCoinShaperofStorms1",
+   "kind": "Suffix",
+   "name": "Shaper of Storms",
+   "group": "PhysicalDamageCanShock",
+   "lines": [
+    "Physical Damage from Hits also Contributes to Shock Chance"
+   ]
+  },
+  {
+   "id": "AssassinCoinHeavySnows1",
+   "kind": "Suffix",
+   "name": "Heavy Snows",
+   "group": "ChillEffect",
+   "lines": [
+    "(30-40)% increased Magnitude of Chill you inflict"
+   ]
+  },
+  {
+   "id": "AssassinCoinShaperofWinter1",
+   "kind": "Suffix",
+   "name": "Shaper of Winter",
+   "group": "PhysicalDamageCanChill",
+   "lines": [
+    "Physical Damage from Hits also Contributes to Chill Magnitude"
+   ]
+  },
+  {
+   "id": "AssassinCoinStormsRecollectionRemnantReach1",
+   "kind": "Suffix",
+   "name": "Storm's Recollection",
+   "group": "RemnantEffect",
+   "lines": [
+    "Remnants can be collected from 50% further away",
+    "Remnants you create have (20-30)% increased effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinStormsRecollectionRemnantEffect1",
+   "kind": "Suffix",
+   "name": "Storm's Recollection",
+   "group": "RemnantEffect",
+   "lines": [
+    "Remnants you create have (40-50)% increased effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinMuliplyingSquallsFireLimit1",
+   "kind": "Suffix",
+   "name": "Multiplying Squalls",
+   "group": "Limit",
+   "lines": [
+    "+1 to Limit for Fire Skills"
+   ]
+  },
+  {
+   "id": "AssassinCoinMuliplyingSquallsColdLimit1",
+   "kind": "Suffix",
+   "name": "Multiplying Squalls",
+   "group": "Limit",
+   "lines": [
+    "+1 to Limit for Cold Skills"
+   ]
+  },
+  {
+   "id": "AssassinCoinMuliplyingSquallsLightningLimit1",
+   "kind": "Suffix",
+   "name": "Multiplying Squalls",
+   "group": "Limit",
+   "lines": [
+    "+1 to Limit for Lightning Skills"
+   ]
+  },
+  {
+   "id": "AssassinCoinApexoftheMoment1",
+   "kind": "Suffix",
+   "name": "Apex of the Moment",
+   "group": "AssassinCoinApexoftheMoment1",
+   "lines": [
+    "Enemies in your Presence are Slowed by 10%"
+   ]
+  },
+  {
+   "id": "AssassinCoinNowandAgainEcho1",
+   "kind": "Suffix",
+   "name": "Now and Again",
+   "group": "AssassinCoinNowandAgainEcho1",
+   "lines": [
+    "Cascadable Spells have (12-15)% chance to Echo"
+   ]
+  },
+  {
+   "id": "AssassinCoinNowandAgainRepeat1",
+   "kind": "Suffix",
+   "name": "Now and Again",
+   "group": "AssassinCoinNowandAgainRepeat1",
+   "lines": [
+    "Cascadable Spells have (8-10)% chance to Echo",
+    "Repeatable Spells have (8-10)% chance to Repeat an additional time"
+   ]
+  },
+  {
+   "id": "AssassinCoinKelarisMalediction1",
+   "kind": "Suffix",
+   "name": "Kelari's Malediction",
+   "group": "BlindEffect",
+   "lines": [
+    "(30-50)% increased Blind Effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinKelarisJudgement1",
+   "kind": "Suffix",
+   "name": "Kelari's Judgement",
+   "group": "MinionStunBuildup",
+   "lines": [
+    "Minions cause (50-100)% increased Stun Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinNavirasWell1",
+   "kind": "Suffix",
+   "name": "Navira's Well",
+   "group": "EnergyShieldRecovery",
+   "lines": [
+    "(20-30)% increased Energy Shield Recovery rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinNavirasOasis1",
+   "kind": "Suffix",
+   "name": "Navira's Oasis",
+   "group": "FlaskChargeGeneration",
+   "lines": [
+    "Flasks gain 1 charges per Second"
+   ]
+  },
+  {
+   "id": "AssassinCoinTheFourthTeachingRechargeRate1",
+   "kind": "Suffix",
+   "name": "The Fourth Teaching",
+   "group": "AssassinCoinTheFourthTeachingRechargeRate1",
+   "lines": [
+    "(14-20)% more Energy Shield Recharge Rate while on Low Energy Shield"
+   ]
+  },
+  {
+   "id": "AssassinCoinTheFourthTeachingBaseRechargeTime1",
+   "kind": "Suffix",
+   "name": "The Fourth Teaching",
+   "group": "AssassinCoinTheFourthTeachingBaseRechargeTime1",
+   "lines": [
+    "-0.3 seconds to base Energy Shield Recharge delay"
+   ]
+  },
+  {
+   "id": "AssassinCoinSacredRituals1",
+   "kind": "Suffix",
+   "name": "Sacred Rituals",
+   "group": "AssassinCoinSacredRituals1",
+   "lines": [
+    "(15-20)% of your current Energy Shield is added to your Armour for\ndetermining your Physical Damage Reduction from Armour"
+   ]
+  },
+  {
+   "id": "AssassinCoinVarashtasIntuition1",
+   "kind": "Suffix",
+   "name": "Varashta's Intuition",
+   "group": "DamageRemovedFromManaBeforeLife",
+   "lines": [
+    "(30-50)% of Elemental Damage is taken from Mana before Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinAzmeriBrew1",
+   "kind": "Suffix",
+   "name": "Azmeri Brew",
+   "group": "AssassinCoinAzmeriBrew1",
+   "lines": [
+    "(80-100)% of Mana Recovery from Flasks also applies to Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinAzmeriBrew2",
+   "kind": "Suffix",
+   "name": "Azmeri Brew",
+   "group": "AssassinCoinAzmeriBrew2",
+   "lines": [
+    "(40-50)% of Life Recovery from Flasks also applies to Mana"
+   ]
+  },
+  {
+   "id": "AssassinCoinIntricateSigils1",
+   "kind": "Suffix",
+   "name": "Intricate Sigils",
+   "group": "AdditionalCharm",
+   "lines": [
+    "+1 Charm Slot"
+   ]
+  },
+  {
+   "id": "AssassinCoinWildwoodPersistence1",
+   "kind": "Suffix",
+   "name": "Wildwood Persistence",
+   "group": "AssassinCoinWildwoodPersistence1",
+   "lines": [
+    "(5-6)% increased Life Recovery rate per 5% missing Unreserved Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinWildwoodPersistence2",
+   "kind": "Suffix",
+   "name": "Wildwood Persistence",
+   "group": "CorruptedBlood",
+   "lines": [
+    "Corrupted Blood cannot be inflicted on you"
+   ]
+  },
+  {
+   "id": "AssassinCoinMysticAttunement1",
+   "kind": "Suffix",
+   "name": "Mystic Attunement",
+   "group": "AssassinCoinMysticAttunement1",
+   "lines": [
+    "(10-12)% increased bonuses gained from Equipped Rings and Amulets"
+   ]
+  },
+  {
+   "id": "AssassinCoinIdolatry1",
+   "kind": "Suffix",
+   "name": "Idolatry",
+   "group": "AssassinCoinIdolatry1",
+   "lines": [
+    "(1-2)% increased Reservation Efficiency of Skills per Idol in your Equipment"
+   ]
+  },
+  {
+   "id": "AssassinCoinIdolatry2",
+   "kind": "Suffix",
+   "name": "Idolatry",
+   "group": "AssassinCoinIdolatry2",
+   "lines": [
+    "Companions deal (6-8)% increased damage per Idol in your Equipment"
+   ]
+  },
+  {
+   "id": "AssassinCoinCathasBalance1",
+   "kind": "Suffix",
+   "name": "The Catha's Balance",
+   "group": "AssassinCoinCathasBalance1",
+   "lines": [
+    "Companions gain added Attack damage equal to (20-25)% of your main hand Weapon's damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinPenetrate1",
+   "kind": "Suffix",
+   "name": "Penetrate",
+   "group": "AssassinCoinPenetrate1",
+   "lines": [
+    "Attacks using your Weapons have Added Physical Damage equal\nto (8-11)% of the Accuracy Rating on the Weapon"
+   ]
+  },
+  {
+   "id": "AssassinCoinThreadsOfChaos1",
+   "kind": "Suffix",
+   "name": "Threads of Chaos",
+   "group": "DamagePerElementalAilment",
+   "lines": [
+    "(10-15)% increased Damage for each type of Elemental Ailment on Enemy"
+   ]
+  },
+  {
+   "id": "AssassinCoinIntoTheBreach1",
+   "kind": "Suffix",
+   "name": "Into The Breach",
+   "group": "RemnantGrantEffectTwiceChance",
+   "lines": [
+    "(15-25)% chance for Remnants you pick up to count as picking up an additional Remnant"
+   ]
+  },
+  {
+   "id": "AssassinCoinLucidDreaming1",
+   "kind": "Suffix",
+   "name": "Lucid Dreaming",
+   "group": "RemnantEffect",
+   "lines": [
+    "Remnants you create have (25-35)% increased effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinChayulasGift1",
+   "kind": "Suffix",
+   "name": "Chayulas Gift",
+   "group": "PhysicalDamageTakenAsChaos",
+   "lines": [
+    "(5-10)% of Physical Damage taken as Chaos Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinChayulasGift2",
+   "kind": "Suffix",
+   "name": "Chayulas Gift",
+   "group": "MaximumChaosResistance",
+   "lines": [
+    "+(3-5)% to Maximum Chaos Resistance"
+   ]
+  },
+  {
+   "id": "AssassinCoinSapOfNightmares1",
+   "kind": "Suffix",
+   "name": "Sap of Nightmares",
+   "group": "ManaLeechAmount",
+   "lines": [
+    "(30-40)% increased amount of Mana Leeched"
+   ]
+  },
+  {
+   "id": "AssassinCoinSapOfNightmares2",
+   "kind": "Suffix",
+   "name": "Sap of Nightmares",
+   "group": "LifeLeech",
+   "lines": [
+    "(30-40)% increased amount of Life Leeched"
+   ]
+  },
+  {
+   "id": "AssassinCoinHeraldOfTheDreamer1",
+   "kind": "Suffix",
+   "name": "Herald of the Dreamer",
+   "group": "HeraldDamage",
+   "lines": [
+    "Herald Skills deal (40-60)% increased Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinKeeperOfTheFlame1",
+   "kind": "Suffix",
+   "name": "Keeper of the Flame",
+   "group": "CompanionDamage",
+   "lines": [
+    "Companions deal (40-60)% increased Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinDreamersPath1",
+   "kind": "Suffix",
+   "name": "Dreamer's Path",
+   "group": "MinionReviveSpeed",
+   "lines": [
+    "Minions Revive (25-35)% faster if all your Minions are Companions"
+   ]
+  },
+  {
+   "id": "AssassinCoinGraspOfTheVoid1",
+   "kind": "Suffix",
+   "name": "Grasp of the Void",
+   "group": "DamageWithShades",
+   "lines": [
+    "(40-60)% increased damage with Shades"
+   ]
+  },
+  {
+   "id": "AssassinCoinGraspOfTheVoid2",
+   "kind": "Suffix",
+   "name": "Grasp of the Void",
+   "group": "CooldownRecovery",
+   "lines": [
+    "(20-30)% increased Cooldown Recovery Rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinWayOfTheStonefist1",
+   "kind": "Suffix",
+   "name": "Way of the Stonefist",
+   "group": "UnarmedDamage",
+   "lines": [
+    "(40-60)% increased Damage with Unarmed Attacks"
+   ]
+  },
+  {
+   "id": "AssassinCoinMartialMaster1",
+   "kind": "Suffix",
+   "name": "Martial Master",
+   "group": "GainCombo",
+   "lines": [
+    "Gain Combo from all Attack Hits"
+   ]
+  },
+  {
+   "id": "AssassinCoinMartialMaster2",
+   "kind": "Suffix",
+   "name": "Martial Master",
+   "group": "ShareCombo",
+   "lines": [
+    "Skills can build and retain Combo regardless of Weapon Set"
+   ]
+  },
+  {
+   "id": "AssassinCoinMartialAdept1",
+   "kind": "Suffix",
+   "name": "Martial Addept",
+   "group": "AdditionalComboChance",
+   "lines": [
+    "(40-50)% chance to build an additional Combo on Hit"
+   ]
+  },
+  {
+   "id": "AssassinCoinWayOfTheMountain1",
+   "kind": "Suffix",
+   "name": "Way of the Mountain",
+   "group": "Immobilise",
+   "lines": [
+    "(35-45)% increased Immobilisation Buildup"
+   ]
+  },
+  {
+   "id": "AssassinCoinRunicMeridians1",
+   "kind": "Suffix",
+   "name": "Runic Meridians",
+   "group": "AllResistances",
+   "lines": [
+    "+(1-2)% to all Elemental Resistances per Rune in your Equipment"
+   ]
+  },
+  {
+   "id": "AssassinCoinHollowFocus1",
+   "kind": "Suffix",
+   "name": "Hollow Focus",
+   "group": "SkillEffectDuration",
+   "lines": [
+    "(20-30)% increased Skill Effect Duration"
+   ]
+  },
+  {
+   "id": "AssassinCoinHollowForm1",
+   "kind": "Suffix",
+   "name": "Hollow Form",
+   "group": "ChanceToGainAdditionalPowerCharge",
+   "lines": [
+    "(15-25)% chance when you gain a Power Charge to gain an additional Power Charge"
+   ]
+  },
+  {
+   "id": "AssassinCoinHollowForm2",
+   "kind": "Suffix",
+   "name": "Hollow Form",
+   "group": "ChannelledSkillDamage",
+   "lines": [
+    "(40-50)% increased Damage while Channelling"
+   ]
+  },
+  {
+   "id": "AssassinCoinIAmTheThunder1",
+   "kind": "Suffix",
+   "name": "I am the Thunder",
+   "group": "LightningDamage",
+   "lines": [
+    "Gain (5-10)% of Damage as Extra Lightning Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinIAmTheThunder2",
+   "kind": "Suffix",
+   "name": "I am the Thunder",
+   "group": "ShockedGroundOnShock",
+   "lines": [
+    "(5-7)% chance on Shocking Enemies to created Shocked Ground"
+   ]
+  },
+  {
+   "id": "AssassinCoinIAmTheBlizzard1",
+   "kind": "Suffix",
+   "name": "I am the Blizzard",
+   "group": "ColdDamage",
+   "lines": [
+    "Gain (5-10)% of Damage as Extra Cold Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinIAmTheBlizzard2",
+   "kind": "Suffix",
+   "name": "I am the Blizzard",
+   "group": "CreateChilledGroundOnCondition",
+   "lines": [
+    "On Freezing Enemies create Chilled Ground"
+   ]
+  },
+  {
+   "id": "AssassinCoinUnboundAvatar1",
+   "kind": "Suffix",
+   "name": "Unbound Avatar",
+   "group": "ElementalDamagePercent",
+   "lines": [
+    "(20-30)% increased Elemental Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinUnboundAvatar2",
+   "kind": "Suffix",
+   "name": "Unbound Avatar",
+   "group": "AilmentChance",
+   "lines": [
+    "(40-50)% increased chance to inflict Ailments"
+   ]
+  },
+  {
+   "id": "AssassinCoinMeditate1",
+   "kind": "Suffix",
+   "name": "Meditate",
+   "group": "EnergyShieldRegeneration",
+   "lines": [
+    "(20-30)% increased Energy Shield Recharge Rate"
+   ]
+  },
+  {
+   "id": "AssassinCoinLeadMeThroughGrace1",
+   "kind": "Suffix",
+   "name": "Lead me through Grace",
+   "group": "BaseSpirit",
+   "lines": [
+    "(10-15)% increased Spirit"
+   ]
+  },
+  {
+   "id": "AssassinCoinProtectMeFromHarm1",
+   "kind": "Suffix",
+   "name": "Protect me from Harm",
+   "group": "EvasionRatingAsExtraArmour",
+   "lines": [
+    "Gain (12-18)% of Evasion Rating as extra Armour"
+   ]
+  },
+  {
+   "id": "AssassinCoinTheSoulSpringsEternal1",
+   "kind": "Suffix",
+   "name": "The Soul Springs Eternal",
+   "group": "MetaReservationEfficiency",
+   "lines": [
+    "Meta Skills have (20-30)% increased Reservation Efficiency"
+   ]
+  },
+  {
+   "id": "AssassinCoinTheSoulSpringsEternal2",
+   "kind": "Suffix",
+   "name": "The Soul Springs Eternal",
+   "group": "Energy",
+   "lines": [
+    "Meta Skills gain (40-50)% increased Energy"
+   ]
+  },
+  {
+   "id": "AssassinCoinSunderMyEnemies1",
+   "kind": "Suffix",
+   "name": "Sunder my Enemies",
+   "group": "ElementalPenetration",
+   "lines": [
+    "Critical Hits ignore non-negative Enemy Monster Elemental Resistances"
+   ]
+  },
+  {
+   "id": "AssassinCoinElementalExpression1",
+   "kind": "Suffix",
+   "name": "Elemental Expression",
+   "group": "PercentageStrength",
+   "lines": [
+    "(7-10)% increased Strength"
+   ]
+  },
+  {
+   "id": "AssassinCoinElementalExpression2",
+   "kind": "Suffix",
+   "name": "Elemental Expression",
+   "group": "PercentageDexterity",
+   "lines": [
+    "(7-10)% increased Dexterity"
+   ]
+  },
+  {
+   "id": "AssassinCoinElementalExpression3",
+   "kind": "Suffix",
+   "name": "Elemental Expression",
+   "group": "PercentageIntelligence",
+   "lines": [
+    "(7-10)% increased Intelligence"
+   ]
+  },
+  {
+   "id": "AssassinCoinElementalExpression4",
+   "kind": "Suffix",
+   "name": "Elemental Expression",
+   "group": "DamageWithTriggeredSpells",
+   "lines": [
+    "Triggered Spells deal (40-50)% increased Spell Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinStoneSkin1",
+   "kind": "Suffix",
+   "name": "Stone Skin",
+   "group": "AssassinCoinStoneSkin1",
+   "lines": [
+    "(16-24)% more Armour from Equipped Body Armour"
+   ]
+  },
+  {
+   "id": "AssassinCoinMysteriousLineage1",
+   "kind": "Suffix",
+   "name": "Mysterious Lineage",
+   "group": "MaximumLifeIncreasePercent",
+   "lines": [
+    "(4-6)% increased maximum Life"
+   ]
+  },
+  {
+   "id": "AssassinCoinHulkingForm1",
+   "kind": "Suffix",
+   "name": "Hulking Form",
+   "group": "AssassinCoinHulkingForm1",
+   "lines": [
+    "(10-14)% increased effect of Small Passive Skills"
+   ]
+  },
+  {
+   "id": "AssassinCoinCrushingImpacts1",
+   "kind": "Suffix",
+   "name": "Crushing Impacts",
+   "group": "AssassinCoinCrushingImpacts1",
+   "lines": [
+    "(7-10)% more Damage against Heavy Stunned Enemies"
+   ]
+  },
+  {
+   "id": "AssassinCoinMountainsplitter1",
+   "kind": "Suffix",
+   "name": "Mountainsplitter",
+   "group": "AreaOfEffect",
+   "lines": [
+    "Slam Skills you use yourself have (15-25)% increased Aftershock Area of Effect"
+   ]
+  },
+  {
+   "id": "AssassinCoinEarthbreaker1",
+   "kind": "Suffix",
+   "name": "Earthbreaker",
+   "group": "AftershockChance",
+   "lines": [
+    "(10-15)% Surpassing chance for Slam Skills you use yourself to cause an Aftershock"
+   ]
+  },
+  {
+   "id": "AssassinCoinAncestralEmpowerment1",
+   "kind": "Suffix",
+   "name": "Ancestral Empowerment",
+   "group": "AncestralBoostDamage",
+   "lines": [
+    "Ancestrally Boosted Attacks deal (40-60)% increased Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinAnvilsWeight1",
+   "kind": "Suffix",
+   "name": "Anvil's Weight",
+   "group": "ArmourBreak",
+   "lines": [
+    "Break (30-40)% increased Armour"
+   ]
+  },
+  {
+   "id": "AssassinCoinImpodingImpacts1",
+   "kind": "Suffix",
+   "name": "Imploding Impacts",
+   "group": "ArmourBreakEffect",
+   "lines": [
+    "(30-40)% increased effect of Fully Broken Armour"
+   ]
+  },
+  {
+   "id": "AssassinCoinWoodenWall1",
+   "kind": "Suffix",
+   "name": "Wooden Wall",
+   "group": "TotemTakeDamageBeforeYou",
+   "lines": [
+    "(8-12)% of Damage from Hits is taken from your nearest Totem's Life before you"
+   ]
+  },
+  {
+   "id": "AssassinCoinRenlysTraining1",
+   "kind": "Suffix",
+   "name": "Renly's Training",
+   "group": "GlobalShieldBlockChanceIncrease",
+   "lines": [
+    "(20-30)% increased Block chance"
+   ]
+  },
+  {
+   "id": "AssassinCoinTurtleCharm1",
+   "kind": "Suffix",
+   "name": "Turtle Charm",
+   "group": "MaximumBlockChance",
+   "lines": [
+    "+(2-4)% to maximum Block chance"
+   ]
+  },
+  {
+   "id": "AssassinCoinWarcallersBellow1",
+   "kind": "Suffix",
+   "name": "Warcaller's Bellow",
+   "group": "WarcryBonus",
+   "lines": [
+    "Warcries Explode Corpses dealing (5-8)% of their Life as Physical Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinTemperWeapon1",
+   "kind": "Suffix",
+   "name": "Temper Weapon",
+   "group": "ExertedAttackDamage",
+   "lines": [
+    "Empowered Attacks deal (40-60)% increased Damage"
+   ]
+  },
+  {
+   "id": "AssassinCoinCoalStoker1",
+   "kind": "Suffix",
+   "name": "Coal Stoker",
+   "group": "AllResistances",
+   "lines": [
+    "+(10-12)% to all Elemental Resistances"
+   ]
+  },
+  {
+   "id": "AssassinCoinForgedInFlame1",
+   "kind": "Suffix",
+   "name": "Forged in Flame",
+   "group": "MaximumResistances",
+   "lines": [
+    "+(1-3)% to all maximum Resistances"
+   ]
+  },
+  {
+   "id": "AssassinCoinManifestWeapon1",
+   "kind": "Suffix",
+   "name": "Manifest Weapon",
+   "group": "CompanionDamage",
+   "lines": [
+    "(30-50)% increased Damage while your Companion is in your Presence"
+   ]
+  },
+  {
+   "id": "AssassinCoinSmithsMasterwork1",
+   "kind": "Suffix",
+   "name": "Smith's Masterwork",
+   "group": "BodyArmourFromBodyArmour",
+   "lines": [
+    "(60-80)% increased Armour from Equipped Body Armour"
+   ]
+  },
+  {
+   "id": "AssassinCoinSmithsMasterwork2",
+   "kind": "Suffix",
+   "name": "Smith's Masterwork",
+   "group": "EvasionRatingFromBodyArmour",
+   "lines": [
+    "(60-80)% increased Evasion Rating from Equipped Body Armour"
+   ]
+  },
+  {
+   "id": "AssassinCoinSmithsMasterwork3",
+   "kind": "Suffix",
+   "name": "Smith's Masterwork",
+   "group": "MaximumEnergyShieldFromBodyArmour",
+   "lines": [
+    "(60-80)% increased Energy Shield from Equipped Body Armour"
+   ]
+  }
+ ],
+ "unrollable": [
+  "AssassinCoinAnsweredCall1",
+  "AssassinCoinAvatarofEvolution1",
+  "AssassinCoinBaryaofKelari1",
+  "AssassinCoinBaryaofNavira1",
+  "AssassinCoinBaryaofRhuzan1",
+  "AssassinCoinBeidatsGaze1",
+  "AssassinCoinBeidatsHand1",
+  "AssassinCoinBeidatsWill1",
+  "AssassinCoinBlackenedHeart1",
+  "AssassinCoinBrewConcoction1",
+  "AssassinCoinColossalCapacity1",
+  "AssassinCoinCrystallinePhylactory1",
+  "AssassinCoinDruidicChampion1",
+  "AssassinCoinEternalLife1",
+  "AssassinCoinFireSpellOnHit1",
+  "AssassinCoinHollowResonance1",
+  "AssassinCoinJadeHeritage1",
+  "AssassinCoinNavirasFracturing1",
+  "AssassinCoinNecromanticConduit1",
+  "AssassinCoinPyromanticPact1",
+  "AssassinCoinQuicksandHourglass1",
+  "AssassinCoinRhuzansReckoning1",
+  "AssassinCoinRhuzansTrap1",
+  "AssassinCoinSapOfNightmares3",
+  "AssassinCoinTheLesserHarmCritical1",
+  "AssassinCoinTravellersWisdomCostEfficiency1",
+  "AssassinCoinTravellersWisdomDamage1",
+  "AssassinCoinTravellersWisdomDefence1",
+  "AssassinEssenceOfVirtue1",
+  "AssassinJudgeJuryExecutioner1",
+  "AssassinPitilessKiller1",
+  "AssassinStayLightUseCover1"
+ ]
+}
