@@ -2827,8 +2827,10 @@ def blood_fever_model(texts, stats: dict, grounds: list[tuple[str, float, str]],
                                 f"Blood Fever only Hits remove it and none of the build's can ({all_hits:,.0f} hit "
                                 f"DPS{cut_how}): the pool never turns into Life lost: 0.{tail}"),
                       "play": "Other hits (a skill without Sevira's Malice) turn the Corrupted Blood into Life lost"}]
-    both, how = models.corrupted_blood_extra(other_inflict + inflict, hits, life, shield)
-    alone = models.corrupted_blood_extra(other_inflict, hits, life, shield)[0] if other_inflict > 0 else 0.0
+    # (MECHR24: Anaemia's 1.0 boost on the one pool, as every other pool reader takes it: models.anaemia_10; an UNDERCOUNT)
+    boost = 1 + models.anaemia_10(texts, stats)[0] / 100
+    both, how = models.corrupted_blood_extra(other_inflict + inflict, hits, life, shield, boost)
+    alone = models.corrupted_blood_extra(other_inflict, hits, life, shield, boost)[0] if other_inflict > 0 else 0.0
     added = max(both - alone, 0.0)
     makers = "; ".join(f"{n}: up {u:.0%} ({h})" for n, u, h in ups)
     return added, [{
