@@ -14438,6 +14438,11 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + skill_mods, hand_notes + skill_notes
             for note in skill_notes:  # (MECHR15: a hidden helper's own Full DPS entry, counted by the note instead)
                 build.objective.entry_scales.update(note.get("full_dps") or {})
+            side_notes = preview_skills.helper_side_notes(  # (MECHR15, A67-401: the helpers of side groups too)
+                build, {k: v for n in skill_notes for k, v in (n.get("full_dps") or {}).items()})
+            for note in side_notes:
+                build.objective.entry_scales.update(note["full_dps"])
+            hand_notes = hand_notes + side_notes
             if any(s.get("name") == mechr1.EFFUSION for g in build.call("groups")["groups"]
                    for s in g.get("skills") or []):  # (MECHR15: Molten Effusion only at an Ignited boss)
                 eff_up, eff_how = models.ailment_up_of(build)

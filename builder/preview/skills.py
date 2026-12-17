@@ -45,6 +45,7 @@ HELPER_SKILLS = {"Shade Dash": "Shadow Assault",  # (a hidden helper skill: the 
                  "Backstab": "Shadow Extraction",
                  "Floating Sword Projectile": "Seething Metal",  # (preview.buried.seething_model, POE2T31233)
                  "Grasp of Darkness": "Blade of Night"}  # (its Engulf note, POE2T31233; Duplicity / Null Trap: see GRASP_MAKERS)
+SEETHING_HELPER = "Floating Sword Projectile"  # (seething_model handles it in any group)
 GRASP = "Grasp of Darkness"  # (1.0 EngulfedInDarknessPlayer, hidden; granted by these gems)
 GRASP_MAKERS = ("Blade of Night", "Duplicity", "Null Trap")
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
@@ -89,6 +90,40 @@ def shade_dashes(uses: float, limit: int | None = None) -> tuple[float, int]:
     if finals <= 0:
         return 0.0, 0
     return finals, shades_alive(1 / finals, limit=SHADE_LIMIT if limit is None else limit)
+
+
+def helper_side_notes(build: Any, done: dict) -> list[dict]:
+    """(MECHR15, A67-401 AUDIT102 pass 406w; an OVERCOUNT x8-x19 of the group) PoB's Full DPS counts every active skill
+    of every Full DPS group, so a SIDE group holding Shadow Assault / Shadow Extraction / Blade of Night still scored its
+    hidden Shade Dash / Backstab / Grasp of Darkness at its own rate as YOUR attack, while skill_model's notes (which zero
+    them and count the real dashes / backstabs / explosions) run only for the main skill. Every enabled group holding a
+    parent (the gem enabled) and its helper gets the helper's entry at 0; `done` holds the entries the main's notes
+    already set. A side group's real dashes / backstabs / explosions are not counted (an UNDERCOUNT, named in the note).
+    Grasp of Darkness: as skill_model, left as it is where Duplicity or Null Trap also makes it. Seething Metal's swords
+    are not here: preview.buried.seething_model reads its group wherever it sits."""
+    from builder.preview import duplicity as dup
+
+    out: list[dict] = []
+    seen = set(done)
+    for group in build.call("groups")["groups"]:
+        if group.get("enabled") is False:
+            continue
+        gems = {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)}
+        skills = {s.get("name") for s in group.get("skills") or []}
+        for helper, parent in HELPER_SKILLS.items():
+            if helper == SEETHING_HELPER or helper in seen or parent not in gems or helper not in skills:
+                continue
+            if helper == GRASP and any(dup._group(build, o) is not None for o in GRASP_MAKERS if o != parent):
+                continue
+            seen.add(helper)
+            out.append({"label": f"{helper}: {parent}'s hidden helper, not your attack{ASTERISK}", "value": "x0",
+                        "full_dps": {helper: 0.0}, "confidence": "MEDIUM",
+                        "basis": (f"PoB scores {parent}'s hidden {helper} in Full DPS at its own rate as if you used "
+                                  f"it; it only happens through {parent} (its 1.0 description), so its entry is 0. "
+                                  f"In a side group its real {helper} hits are not counted (an UNDERCOUNT: the "
+                                  f"{parent} model runs for the main skill){ASTERISK}"),
+                        "play": f"Make {parent} the main skill to have its {helper} counted{ASTERISK}"})
+    return out
 
 
 def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
