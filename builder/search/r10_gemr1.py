@@ -7224,6 +7224,34 @@ def beetle_breaks_live(build) -> list[tuple[str, float, str]]:
         return []
 
 
+BEETLE_ROW_LEVELS = (1, 5, 10, 15, 20)  # (GEMR31: the item's Level (1-20) roll, THE USER's 8 Dec rule)
+
+
+def beetle_break_seconds(gem_level: int, rate: float, armour: float) -> float | None:
+    """(GEMR31) Seconds the beetles' Breaks alone take to Break `armour` at `gem_level` and `rate` beetles a second
+    (None: no Break)."""
+    per_s = rate * beetle_blast(gem_level)[1]
+    return armour / per_s if per_s > 0 else None
+
+
+def beetle_level_row(gem_level: int, rate: float, armour: float) -> str:
+    """(GEMR31; the manager 14:11 from THE USER: Beetlebite's Beetle Swarm level is a ROLL on the item, 'Level (1-20)',
+    poe2db's 5 one roll of it; PoB runs the roll the attributes allow, the row's gemLevel) The note's row: the beetles'
+    Armour Break a second and the time their Breaks alone take to Break the boss's whole Armour, at the level PoB runs
+    and at the other rolls. The headline feeds the Break box the rate at the level run (beetle_breaks_of); whether the
+    boss gets Fully Broken there is the box's sum with the build's other Breaks, never assumed."""
+    if armour <= 0 or rate <= 0:
+        return f"{BEETLE_SWARM}: the boss has no Armour to Break" if armour <= 0 else f"{BEETLE_SWARM}: no beetles"
+
+    def one(lvl: int) -> str:
+        sec = beetle_break_seconds(lvl, rate, armour)
+        return (f"level {lvl}: {rate * beetle_blast(lvl)[1]:,.0f}/s, "
+                + (f"{sec:,.0f} s" if sec is not None and sec < 600 else f"{(sec or 0) / 60:,.1f} min"))
+    others = ", ".join(one(lvl) for lvl in BEETLE_ROW_LEVELS if lvl != gem_level)
+    return (f"the beetles' Breaks alone against the boss's {armour:,.0f} Armour at the level run, {one(gem_level)} to "
+            f"Break it; at the item's other rolls ({others}); the Break box adds the build's other Armour Break")
+
+
 def beetle_swarm_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Beetle Swarm's beetle blasts on the boss (an added_input mod); sets build.beetle_breaks (this
     step's, for the record) and build.beetle_forbidden (read by beetle_breaks_live, the Armour Break box's source)."""
@@ -7267,7 +7295,8 @@ def beetle_swarm_for(assumptions, main, stats: dict, forbidden=frozenset()) -> t
                  f"+{dps * (1 + BEETLE_CRIT):,.1f} DPS",
                  "not counted (an UNDERCOUNT where the build has corpses): 2 beetles per Corpse consumed, one each "
                  "1.2 s / Cooldown Recovery; a lone boss leaves none",
-                 "the beetle's own damage multiplier read as 1 (PoB's BeetleMinion; UNVERIFIED for the swarm's)"],
+                 "the beetle's own damage multiplier read as 1 (PoB's BeetleMinion; UNVERIFIED for the swarm's)",
+                 beetle_level_row(gem_level, rate, armour)],
         "play": (f"Wear Beetlebite: a beetle comes every {BEETLE_EVERY / recovery:.1f} s and bursts on the boss, Breaking "
                  f"its Armour. Without it: none.")}
     return [models.added_input(BEETLE_INPUT, dps)], [note]

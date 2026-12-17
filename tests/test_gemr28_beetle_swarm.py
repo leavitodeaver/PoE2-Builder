@@ -53,3 +53,21 @@ def test_none_without_the_skill_or_under_0_5(rules10, monkeypatch):
     assert g.beetle_swarm_for(_A(b), None, {}, forbidden={g.BEETLE_ENTRY}) == ([], []) and b.beetle_breaks == []
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert g.beetle_swarm_for(_A(b), None, {}) == ([], [])
+
+
+def test_gemr31_level_row_from_the_roll():
+    # (GEMR31: the level is the item's roll; the time to Break comes from the table at each level, no fixed level)
+    assert g.beetle_break_seconds(5, 0.5, 5375) == pytest.approx(5375 / (0.5 * 20))
+    assert g.beetle_break_seconds(20, 0.5, 5375) == pytest.approx(5375 / (0.5 * 2459))
+    row = g.beetle_level_row(20, 0.5, 5375)
+    assert row.startswith("the beetles' Breaks alone") and "level 20: 1,230/s, 4 s" in row
+    assert "level 5: 10/s, 538 s" in row and "level 1:" in row and "never" not in row
+    other = g.beetle_level_row(5, 0.5, 5375).split("other rolls")[1]
+    assert "level 5:" not in other and "level 20:" in other
+
+
+def test_gemr31_note_carries_the_level_row(rules10):
+    b = _Build([{"name": "Beetle Swarm", "gemLevel": 7, "cooldownRecovery": 1.0, "minionHitMore": 1.0}])
+    notes = g.beetle_swarm_for(_A(b), None, {})[1]
+    assert any("level 7:" in r and "other rolls" in r for r in notes[0]["rows"])
+    assert b.beetle_breaks[0][1] == pytest.approx(0.5 * 44)
