@@ -4978,7 +4978,7 @@ def test_charged_marks_ground_radius_follows_its_level_table():
     assert [charged_mark_radius(n) for n in (1, 2, 3, 13, 19, 20, 21, 23, 24, 39, 40)] ==         [1.4, 1.4, 1.5, 2.0, 2.3, 2.3, 2.4, 2.4, 2.5, 3.0, 3.0]
 
 
-def test_boss_melee_share_reads_the_lower_bound_for_thorns_and_0_where_unread():
+def test_boss_melee_share_reads_the_lower_bound_for_thorns_and_0_where_unread(monkeypatch):
     """MECHB19: the per-boss melee-attack share for Thorns (RESEARCH #42's skill mix): a gain reads the lower bound
     (Melee-typed), a drawback the upper (with geometry attacks); an unread boss gives a gain 0; the worst case takes
     Zarokh's 0% for a gain. Every name in the table is a real preset."""
@@ -4987,6 +4987,9 @@ def test_boss_melee_share_reads_the_lower_bound_for_thorns_and_0_where_unread():
     assert set(models.THORNS_MELEE_SHARE) <= set(bosses.PRESETS) and models.THORNS_WORST in bosses.PRESETS
     assert models.boss_melee_share("Arbiter of Ash")[0] == pytest.approx(4 / 34)
     assert models.boss_melee_share("Arbiter of Ash", gain=False)[0] == pytest.approx(18 / 34)
+    # (PARSE20: every real preset is read now, from its hit list; an unread one is simulated)
+    assert models.boss_melee_share("The Bodach")[0] == pytest.approx(8 / 42)
+    monkeypatch.delitem(models.THORNS_MELEE_SHARE, "The Bodach")
     share, how = models.boss_melee_share("The Bodach")
     assert share == 0.0 and "isn't read" in how
     assert models.boss_melee_share(models.THORNS_WORST)[0] == 0.0
@@ -5487,7 +5490,7 @@ def test_barbs_counts_n_supported_hits_per_retaliation_and_takes_pobs_flat_entry
     assert dps == 0.0 and notes[0]["full_dps"] == {"Barbs I": 0.0}
 
 
-def test_toll_of_agony_retaliates_against_the_bosss_non_melee_hits_at_200_tribute():
+def test_toll_of_agony_retaliates_against_the_bosss_non_melee_hits_at_200_tribute(monkeypatch):
     """(MECHB23) "25% chance for Thorns to Retaliate against Non-Melee Hits if you have at least 200 Tribute": the
     chance x the non-melee share (1 - the melee share's upper bound) of the landed hits, at PoB's Tribute >= 200 only;
     nothing more with "Thorns can Retaliate against all Hits"; 0 for a boss whose melee share isn't read."""
@@ -5504,6 +5507,7 @@ def test_toll_of_agony_retaliates_against_the_bosss_non_melee_hits_at_200_tribut
     crown = line + ["Thorns can Retaliate against all Hits"]
     assert models.thorns_model(hit, crown, stats, None)[0] == pytest.approx(100 * landed)
     unread = {**stats, "_boss": "The Bodach"}
+    monkeypatch.delitem(models.THORNS_MELEE_SHARE, "The Bodach")  # (PARSE20: read now; an unread preset simulated)
     assert models.thorns_model(hit, line, unread, None)[0] == 0.0
 
 
