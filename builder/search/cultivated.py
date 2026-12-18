@@ -96,7 +96,13 @@ def uniques() -> dict[str, dict]:
 #   power charges on reaching maximum power charges" (the line is no longer one the orb replaces).
 # - Rathpith Globe, line 486: the two "per 100 maximum Mana" outcomes leave the pool; line 485: two "Lose 4% of maximum
 #   Life per second" hybrids join it (counted among the outcomes, so each other outcome's chance is right, but NOT
-#   offered: their game ids, exact lines and PoB stand-ins wait for the 1.0 data: WAITS-1.0-DATA); line 487: its three
+#   offered: a line of each has no PoB reader and no ledger stand-in). (ITEMS28, 18 Dec) Their game ids and exact lines
+#   are in the 1.0 data now (overlay ModItemExclusive UniqueMutatedVaalDamageOverTimeAndDecayPerLife1 /
+#   UniqueMutatedVaalMinionDamageAndCritPerLife1, lines equal to the notes'); real PoB 1.0 (POE2T33051 Essence Drain,
+#   POE2T33052 Skeletal Warrior; scratch/items28/screen.py): it reads "Lose 4% ..." and "7% increased Damage over Time per
+#   100 maximum Life" (FullDPS 341 -> 652), NOT "3% increased Decay inflicted per 100 maximum Life" nor either Minion line
+#   (supported false, nothing moved), and builder.ledger.translate has no stand-in for those three: an UNDERCOUNT for
+#   the ledger / MECH lane (a Decay and a per-Life minion reader), not offered meanwhile. Line 487: its three
 #   Life-cost lines "now count as one modifier", so the orb replaces the three together: explicit_lines merges the
 #   matched lines into one entry (one_modifier_10; PoB's text has variant lines between them, so not by adjacency).
 OUTCOMES_REMOVED_10 = {("Atziri's Acuity", "UniqueMutatedVaalChanceToBleed"),
@@ -107,15 +113,19 @@ OUTCOMES_ADDED_10 = {
     "Atziri's Acuity": [{"mod": "UniqueMutatedVaalBleedMagnitude:10", "lines": ["(30-50)% increased Magnitude of Bleeding you inflict"],
                          "stats": [], "pob_reads": True, "pob_unread_lines": []}],
     "Rathpith Globe": [
-        {"mod": "UniqueMutatedVaalLifeLossDotPerLife:10", "lines": [
+        {"mod": "UniqueMutatedVaalDamageOverTimeAndDecayPerLife1", "lines": [
             "Lose 4% of maximum Life per second", "7% increased Damage over Time per 100 maximum Life",
-            "3% increased Decay inflicted per 100 maximum Life"], "stats": [], "pob_reads": True, "pob_unread_lines": [],
-         "not_offered": "1.0 (1.0.0 line 485): game id, lines and stand-ins wait for the 1.0 data (ITEMS1)"},
-        {"mod": "UniqueMutatedVaalLifeLossMinionPerLife:10", "lines": [
+            "3% increased Decay inflicted per 100 maximum Life"], "stats": [], "pob_reads": False,
+         "pob_unread_lines": ["3% increased Decay inflicted per 100 maximum Life"],
+         "not_offered": "1.0 (1.0.0 line 485): PoB 1.0 doesn't read its Decay line and the ledger has no stand-in "
+                        "(POE2T33051)"},
+        {"mod": "UniqueMutatedVaalMinionDamageAndCritPerLife1", "lines": [
             "Lose 4% of maximum Life per second", "Minions have 2% increased Critical Hit Chance per 100 of your maximum Life",
-            "Minions deal 7% increased Damage per 100 of your maximum Life"], "stats": [], "pob_reads": True,
-         "pob_unread_lines": [],
-         "not_offered": "1.0 (1.0.0 line 485): game id, lines and stand-ins wait for the 1.0 data (ITEMS1)"}],
+            "Minions deal 7% increased Damage per 100 of your maximum Life"], "stats": [], "pob_reads": False,
+         "pob_unread_lines": ["Minions have 2% increased Critical Hit Chance per 100 of your maximum Life",
+                              "Minions deal 7% increased Damage per 100 of your maximum Life"],
+         "not_offered": "1.0 (1.0.0 line 485): PoB 1.0 doesn't read its two Minion lines and the ledger has no stand-in "
+                        "(POE2T33052)"}],
 }
 LINES_KEPT_10 = {("Redflare Conduit", "Lose all Power Charges on reaching maximum Power Charges")}
 ONE_MODIFIER_10 = {"Rathpith Globe": ("Non-Channelling Spells cost", "per 100 maximum Life")}
@@ -140,13 +150,72 @@ def _ranged_10(name: str, o: dict) -> dict:
                if "pob_unread_lines" in o else {})}
 
 
-@lru_cache(maxsize=1)
+# (ITEMS28, the manager 18 Dec: 0.5 numbers where 1.0 changed the mod, an OVERCOUNT) cultivated.json is built from 0.5's
+# data, so under the 1.0 rules each outcome whose mod the data in use carries with the SAME wording and other numbers
+# takes the data's numbers (lines, stats, unread lines). Checked over the 1.0 overlay dump (pob-bb52d6b368-d10-797a4061,
+# scratch/items28/cult_diff.py): 180 of 186 outcomes equal the data; The Flesh Poppet's UniqueMutatedVaalLocalPhysicalDamage
+# reads "Adds (41-47) to (53-61) Physical Damage" in 1.0 where cultivated.json has 0.5's (65-73) to (83-91) (offered at x1.5
+# too much); The Adorned's (3-29) equals OUTCOME_RANGES_10. A REWORDED outcome is left as it is (PoB's reading of the new
+# text isn't screened here: Quecholli's "Surpassing chance ... an Aftershock", Zerphi's "Remove Bleeding on you", same
+# meaning at these numbers), as are Flesh Crucible's index (keystone_table) and Rathpith's added rows (OUTCOMES_ADDED_10).
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+_SPAN = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(-?\d+(?:\.\d+)?)")
+
+
+@lru_cache(maxsize=4)
+def _data_lines_10(directory: str) -> dict[str, list[str]]:
+    """{mod id: its lines} over every pool of the mod data in `directory` ({} without a dump)."""
+    from builder.data import GameData
+    from builder.search.rares import mod_lines
+
+    try:
+        pools = GameData(Path(directory)).mods
+    except FileNotFoundError:
+        return {}
+    return {m["id"]: mod_lines(m) for mods in pools.values() for m in mods}
+
+
+def _number(text: str) -> int | float:
+    return float(text) if "." in text else int(text)
+
+
+def _spans(lines: list[str]) -> list[tuple]:
+    return [(_number(a), _number(b)) if a else (_number(n), _number(n)) for line in lines for a, b, n in _SPAN.findall(line)]
+
+
+def _data_numbers_10(o: dict, data: dict[str, list[str]]) -> dict:
+    """The outcome with the data's numbers where the data's mod has the same wording and other numbers; else as it is."""
+    new = data.get(o["mod"])
+    old = o["lines"]
+    if not new or new == old or len(new) != len(old) or \
+            [_NUMBER.sub("#", x) for x in new] != [_NUMBER.sub("#", x) for x in old]:
+        return o
+    pairs = list(zip(_spans(old), _spans(new)))
+    swap = dict(zip(old, new))
+
+    def stat(row: list) -> list:
+        sid, lo, hi = row
+        return next(([sid, *b] for a, b in pairs if a == (lo, hi)), row)
+
+    return {**o, "lines": list(new), "stats": [stat(s) for s in o.get("stats") or []],
+            **({"pob_unread_lines": [swap.get(x, x) for x in o["pob_unread_lines"]]} if "pob_unread_lines" in o else {})}
+
+
 def _uniques_10() -> dict[str, dict]:
+    from builder.data import data_dir
+
+    return _uniques_10_over(str(data_dir()))
+
+
+@lru_cache(maxsize=4)
+def _uniques_10_over(directory: str) -> dict[str, dict]:
     out = {}
+    data = _data_lines_10(directory)
     for name, unique in load()["uniques"].items():
         lines = [{**line, "replaceable": False} if (name, line["text"]) in LINES_KEPT_10 else line
                  for line in unique["lines"]]
-        found = [_ranged_10(name, o) for o in unique["outcomes"] if (name, o["mod"]) not in OUTCOMES_REMOVED_10]
+        found = [_data_numbers_10(_ranged_10(name, o), data) for o in unique["outcomes"]
+                 if (name, o["mod"]) not in OUTCOMES_REMOVED_10]
         out[name] = {**unique, "lines": lines, "outcomes": found + OUTCOMES_ADDED_10.get(name, [])}
     return out
 

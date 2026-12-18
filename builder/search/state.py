@@ -509,6 +509,9 @@ class Build:
         # (ITEMS22) Summon Squire's OWN items (gear.squire_gear_round; bridge.setSquireGear): slot -> ItemOption. PoB's XML
         # doesn't hold them: call() puts them back in the bridge after every loadXml
         self.squire_gear: dict[str, ItemOption] = {}
+        # (ITEMS24) Prospero's Coins worn (builder/search/coins.py: coin_round): [{"mod", "lines", "gain", "note"}], their
+        # lines PoB's custom modifier lines; call() puts them back after every loadXml / resetConfig
+        self.coins: list[dict] = []
         # The request's boss for models reading it from the stats ({"_boss": name}; inner.boss_stats), on every result
         self.boss_stats: dict = {}
         # Life / Mana recovery a second from the sources PoB gives per event or not at all (kills, Remnants, charms,
@@ -611,6 +614,10 @@ class Build:
         if method == "loadXml" and getattr(self, "squire_gear", None):  # (ITEMS22: the bridge's load cleared them)
             for slot, option in sorted(self.squire_gear.items()):
                 self._dispatch("setSquireGear", {"slot": slot, "raw": option.raw, "fields": []})
+        if method in ("loadXml", "resetConfig") and getattr(self, "coins", None):  # (ITEMS24: they reset customMods)
+            from builder.search import coins
+
+            self._dispatch("setConfig", {"vars": {"customMods": coins.custom_text(self.coins)}, "fields": []})
         if method == "allocate" and self._stonefist_toggled(kwargs):
             gloves = self.equipped.get("Gloves") if hasattr(self, "equipped") else None
             if gloves is not None and gloves.raw:
@@ -1323,6 +1330,16 @@ class Build:
             self.squire_gear[slot] = option
         return self._committed(result)
 
+    def set_coins(self, chosen: list[dict]) -> float:
+        """(ITEMS24) Wear these Prospero's Coins (coins.choose's rows; [] takes them off): their lines as PoB's custom
+        modifier lines. The search's builds have no custom lines of their own (a pasted build's own text is PoB's
+        customModsList, which ConfigTab reads first: UNVERIFIED that both apply, so coins aren't offered there)."""
+        from builder.search import coins
+
+        self.coins = [dict(c) for c in chosen]
+        text = coins.custom_text(self.coins)
+        return self._committed(self.call("setConfig", vars={"customMods": text or "nil"}, fields=self.objective.fields))
+
     def set_config(self, values: dict[str, Any]) -> float:
         return self._committed(self.call("setConfig", vars=values, fields=self.objective.fields))
 
@@ -1418,7 +1435,7 @@ class Build:
     OWN_FIELDS = frozenset({
         "engine", "ctx", "objective", "report", "label", "stats", "score", "evals", "_stonefist", "commits", "started",
         "phase", "_last_report", "equipped", "alloy_raws", "locked_slots", "reverts", "after_load", "snapshot_state",
-        "restores", "item_rescore_restores", "drifts", "over_budget", "extra_stats", "character_runes", "squire_gear", "boss_stats", "recovery_sources",
+        "restores", "item_rescore_restores", "drifts", "over_budget", "extra_stats", "character_runes", "squire_gear", "coins", "boss_stats", "recovery_sources",
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
@@ -1447,6 +1464,7 @@ class Build:
                 "stats": dict(self.stats), "extra_stats": dict(self.extra_stats),
                 "recovery_sources": dict(self.recovery_sources), "character_runes": dict(self.character_runes),
                 "squire_gear": dict(self.squire_gear),  # (ITEMS22: not in the XML)
+                "coins": [dict(c) for c in getattr(self, "coins", None) or []],  # (ITEMS24)
                 # (SEARCH50; MECHB78's note, the manager 29 Nov ~19:08) the main skill's own share of each recovery
                 # source (MECHC74: Assumptions.life_mana_income sets it beside recovery_sources): kept with them, so a
                 # restored state reads its own, not the last trial's (models.main_hit_income's clamp only bounded it)
@@ -1464,6 +1482,7 @@ class Build:
 
     def restore(self, snap: dict) -> None:
         self.squire_gear = dict(snap.get("squire_gear") or {})  # (ITEMS22: call() re-applies them after the load)
+        self.coins = [dict(c) for c in snap.get("coins") or []]  # (ITEMS24: call() re-applies them after the load)
         self.call("loadXml", xml=snap["xml"])
         if snap.get("virtual"):  # (R10 NEWS3: POE2_SEARCH_CARRY=0's snapshot; with CARRY on, carried() keeps them)
             from builder.preview import master_at_arms

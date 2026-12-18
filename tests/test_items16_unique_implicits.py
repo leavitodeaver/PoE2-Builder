@@ -19,7 +19,7 @@ NEW = {  # unique -> its base's 1.0 implicit, on every live listing (poe.ninja 1
 }
 WINTER = ["Hits with this Weapon Impale Frozen Enemies 5 times",
           "Treat Cold Damage as though it was Physical for determining Impale Magnitude",
-          "(42-50)% less Freeze Duration on Enemies"]
+          "(40-50)% less Freeze Duration on Enemies"]  # (ITEMS23: UniqueWintersBiteFreezeDuration1 -50..-40)
 
 
 def _uniques(rules: str) -> dict[str, dict]:

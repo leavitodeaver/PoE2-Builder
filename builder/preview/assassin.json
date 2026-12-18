@@ -51,8 +51,8 @@
     "Unique Bosses drop Prospero's Coins when slain",
     "You can equip up to 2 Prospero's Coins"
    ],
-   "dps": "unknown: what a Coin or a Soul Contract does is shown nowhere (RESEARCH103)",
-   "model": "a GAP row, never a zero (assassin.assassin_model's note); RE-CHECK at 1.0",
+   "dps": "the coins: what their modifiers add in PoB (ITEMS24 POE2T31654, Spark: Full DPS 23.7 -> 36.1); Soul Contracts: unknown",
+   "model": "the coins: the search picks and wears 2 (builder/search/coins.py, no budget cap only: price unknown; ITEMS24 / ITEMS25); Soul Contracts: no own effect found (likely the coin system's name; UNVERIFIED: a GAP row, never a zero, assassin.assassin_model's note)",
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-1; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {

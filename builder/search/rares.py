@@ -640,9 +640,10 @@ def rare_text(slot: str, base: dict, item_level: int, affixes: list[Affix], rune
     lines += socket_lines(runes)
     if not runes and (jewels := bejewelled_sockets(base)):
         lines.append("Sockets: " + " ".join("J" for _ in range(jewels)))  # (ITEMS21: filled by jewels.item_sockets)
-    implicits = implicit_lines(base, item_level=item_level)
-    lines += [f"Implicits: {len(implicits)}", *implicits]
     from builder.search import items10  # (RECHECK1, A80-20: one stat's "more" lines summed under 1.0, as the game)
+
+    implicits = items10.parry_grant_in_slot_10(base, slot, implicit_lines(base, item_level=item_level))  # (ITEMS26)
+    lines += [f"Implicits: {len(implicits)}", *implicits]
 
     lines += items10.merge_more_lines_10([line for affix in affixes for line in affix.lines])
     return rune_quality(corrected_item("\n".join(lines)), runes)  # (SEARCHC9: a rune's quality cap)
@@ -925,6 +926,28 @@ ALDUR_ADDS = (  # rows 46-65: "Adds (a-b) to (c-d) <E> Damage" (one-hand 46-55, 
     (_R(102, 130, 155, 198), _R(84, 107, 126, 161), _R(1, 16, 239, 300), _R(101, 131, 151, 197)),
     (_R(135, 156, 205, 236), _R(112, 124, 168, 189), _R(1, 19, 310, 358), _R(137, 157, 199, 239)),
 )
+# ITEMS26 (FIXUP9, an UNDERCOUNT): 1.0 changed the TWO-HAND added Fire / Cold / Lightning tiers (Mods.json under the
+# 1.0 data: LocalAddedFireDamageTwoHand2 "Adds (5-9) to (9-15)", LocalAddedLightningDamageTwoHand10 "Adds (1-18) to
+# (283-328)" ...), so under 1.0 the 0.5 rows above match none of them and a two-hand weapon's elemental adds were never
+# offered under an Aldur rune. These are poe2db's CURRENT "Mod Equivalencies /87" rows 11-20 (poe2db.tw/us/Ire_of_Aldur,
+# read 17 Dec 2026), every Fire / Cold / Lightning cell equal to a 1.0 two-hand mod's text; the Chaos column and the
+# one-hand rows 1-10 are unchanged from 0.5. The game's own ModEquivalencies table holds only the 8 resistance rows
+# (Void Flux), so poe2db is the one source for the numbers (checked: data/game-27464856 raw ModEquivalencies.datc64,
+# 8 rows Resist1-8; no other exported table names an equivalence). Under 1.0 these rows are read FIRST: two-hand tier 1
+# Fire / Chaos keep 0.5's numbers but its Cold / Lightning differ, so the version decides which row a Fire line meets.
+_R = lambda a, b, c, d: ((a, b), (c, d))  # noqa: E731
+ALDUR_ADDS_TWO_HAND_10 = (
+    (_R(2, 4, 5, 7), _R(2, 3, 4, 6), _R(1, 1, 6, 10), _R(2, 3, 5, 7)),
+    (_R(5, 9, 9, 15), _R(5, 8, 8, 13), _R(1, 2, 17, 25), _R(5, 9, 11, 17)),
+    (_R(10, 16, 17, 26), _R(9, 13, 14, 22), _R(1, 3, 28, 40), _R(11, 17, 19, 29)),
+    (_R(17, 25, 27, 39), _R(15, 22, 23, 32), _R(1, 4, 48, 70), _R(19, 29, 31, 41)),
+    (_R(27, 34, 41, 52), _R(23, 28, 35, 43), _R(1, 4, 73, 81), _R(31, 37, 43, 53)),
+    (_R(36, 49, 54, 74), _R(29, 40, 45, 61), _R(1, 6, 85, 112), _R(41, 53, 59, 79)),
+    (_R(51, 64, 77, 98), _R(42, 53, 64, 81), _R(1, 8, 117, 149), _R(59, 71, 83, 107)),
+    (_R(67, 89, 102, 137), _R(55, 74, 84, 111), _R(1, 12, 154, 212), _R(73, 97, 113, 149)),
+    (_R(93, 119, 142, 182), _R(77, 98, 115, 148), _R(1, 15, 219, 275), _R(101, 131, 151, 197)),
+    (_R(123, 143, 187, 216), _R(102, 114, 154, 173), _R(1, 18, 283, 328), _R(137, 157, 199, 239)),
+)
 ALDUR_ALLIES = (  # rows 66-74: "Allies in your Presence deal (a-b) to (c-d) added Attack <E> Damage"
     (_R(1, 2, 3, 4), _R(1, 2, 3, 4), _R(1, 1, 5, 7), _R(1, 2, 3, 5)),
     (_R(3, 5, 6, 9), _R(3, 4, 5, 8), _R(1, 1, 10, 15), _R(3, 5, 6, 7)),
@@ -956,6 +979,42 @@ _ALDUR_SAME = (
     ("level", re.compile(rf"^\+{_NUM} to Level of all (Fire|Cold|Lightning) Spell Skills$")),
     ("penetration", re.compile(rf"^Damage Penetrates {_NUM}% (Fire|Cold|Lightning) Resistance$")),
 )
+# (ITEMS27, an UNDER / OVERCOUNT) poe2db's current table row 76 ("Hits with this Weapon Penetrate X% <E> Resistance"; its
+# Chaos cell "Attacks with this Weapon ...", read 18 Dec through a helper, no cell text quoted): the game's weapon lines
+# are the Veiled prefixes AbyssModGenWeapon{Amanamu,Kurgal,Ulaman}Prefix{Fire,Cold,Lightning}Penetration, (15-25)%,
+# worded "Hits with this Weapon Penetrate" in 1.0 (overlay ModVeiled 289-293) and "Attacks with this Weapon Penetrate" in
+# 0.5. The old "Damage Penetrates" row matched neither, and the "Resistance" pass-through kept the line UNCHANGED under the
+# rune: Fire penetration kept where the game gives the rune's element (checked: grep of every 1.0 / 0.5 PoB Data/*.lua
+# for "Penetrate (15-25)%": these three plus the Chaos ConvertedAbyssChaosPenetration only).
+# (ITEMS27, the manager 18 Dec 00:11) poe2db's row 75, from the GAME data first (1.0 overlay ModVeiled / ModItem, game
+# 27464856): the quarterstaff Veiled hybrids AbyssModQuarterstaff{Amanamu,Kurgal,Ulaman}Prefix... "(86-99)% increased
+# <E> Damage" + "(14-23)% increased Ignite Magnitude / Freeze Buildup / Magnitude of Shock you inflict", and the game's
+# own Chaos output ConvertedAbyssModQuarterstaffChaosAndAilment1 "(86-99)% increased Chaos Damage" + "(14-23)% increased
+# Magnitude of Ailments you inflict" (the "Converted*" mods are the game's rune outputs: also ConvertedAbyssChaos-
+# Penetration, row 76's Chaos cell). A mod-level pair (aldur_pair): its damage line alone matches no "increased" row.
+# NOTE: these and row 76's lines are Desecrated rows (ctx.data.mods["Desecrated"]): they reach an offer through
+# Gear.aldur_desecrated (ITEMS27, the Aldur rare's one Desecrated affix, with the Desecrated route switched on);
+# legality.aldur_shape (real listed items) reads both.
+ALDUR_HYBRID_AILMENT = {"Fire": "increased Ignite Magnitude", "Cold": "increased Freeze Buildup",
+                        "Lightning": "increased Magnitude of Shock you inflict",
+                        "Chaos": "increased Magnitude of Ailments you inflict"}
+_ALDUR_HYBRID_SPANS = ((86, 99), (14, 23))
+
+
+def aldur_pair(lines: list[str], target: str) -> list[str] | None:
+    """Row 75: a hybrid's two range lines after the rune of `target`, or None when `lines` aren't that hybrid."""
+    if len(lines) != 2:
+        return None
+    m = re.match(rf"^{_NUM}% increased (Fire|Cold|Lightning|Chaos) Damage$", lines[0])
+    n = re.match(rf"^{_NUM}% (.+)$", lines[1])
+    if not (m and n) or (_aldur_span(m.group(1)), _aldur_span(n.group(1))) != _ALDUR_HYBRID_SPANS:
+        return None
+    if ALDUR_HYBRID_AILMENT.get(m.group(2)) != n.group(2):
+        return None
+    return [f"{m.group(1)}% increased {target} Damage", f"{n.group(1)}% {ALDUR_HYBRID_AILMENT[target]}"]
+
+
+_ALDUR_WEAPON_PEN = re.compile(rf"^(Hits|Attacks) with this Weapon Penetrate {_NUM}% (Fire|Cold|Lightning) Resistance$")
 _ALDUR_ELEMENT = re.compile(r"\b(Fire|Cold|Lightning)\b")
 
 
@@ -968,6 +1027,50 @@ def _aldur_span(token: str) -> tuple[int, int]:
 
 def _aldur_token(span: tuple[int, int]) -> str:
     return str(span[0]) if span[0] == span[1] else f"({span[0]}-{span[1]})"
+
+
+# (ITEMS28, the manager 18 Dec: FIXUP11's two-hand row) poe2db's Fire / Cold / Lightning cells are, row for row, the
+# element's own SAME-TIER "LocalAdded<E>Damage[TwoHand]<N>" range (checked: all 20 rows x 3 columns under 0.5 and all
+# 10 two-hand + 10 one-hand rows under 1.0 against the data dumps pob-bb52d6b368 / -d10-797a4061; scratch/items17/
+# t28_tiers.py): the rune swaps a tier for the same tier of the target element. So the Fire / Cold / Lightning cells are
+# READ from the data in use (they follow the overlay and any later change), and only the Chaos cell comes from poe2db's
+# rows above, taken where the data's whole Fire / Cold / Lightning triple equals one of those rows. A tier the data
+# changed so it no longer matches a poe2db row has no Chaos cell: that conversion isn't offered under Betrayal (no guess)
+# until the table is re-read. The hand-typed rows follow as the fallback (no data dump; a line rolled under the other
+# version's numbers, e.g. a listed legacy item), as before.
+_ALDUR_ADDS_ID = re.compile(r"^LocalAdded(Fire|Cold|Lightning)Damage(TwoHand)?(\d+)_*$")
+
+
+@cache
+def _aldur_adds_from_data(directory: str) -> tuple:
+    """The "Adds" rows read from the mod data in `directory` (two-hand tiers, then one-hand), () without a dump."""
+    from builder.data import GameData
+
+    try:
+        mods = GameData(Path(directory)).mods["Item"]
+    except FileNotFoundError:
+        return ()
+    cells = {}
+    for mod in mods:
+        if (m := _ALDUR_ADDS_ID.match(mod["id"])) and len(lines := mod_lines(mod)) == 1 and \
+                (a :=_ALDUR_ADDS.match(lines[0])) and a.group(3) == m.group(1):
+            cells[(bool(m.group(2)), int(m.group(3)), m.group(1))] = (_aldur_span(a.group(1)), _aldur_span(a.group(2)))
+    poe2db = ALDUR_ADDS_TWO_HAND_10 + ALDUR_ADDS
+    rows = []
+    for two_hand in (True, False):
+        for tier in sorted({t for h, t, _ in cells if h == two_hand}):
+            fcl = tuple(cells.get((two_hand, tier, e)) for e in ("Fire", "Cold", "Lightning"))
+            if None not in fcl:
+                rows.append(fcl + (next((r[3] for r in poe2db if r[:3] == fcl), None),))
+    return tuple(rows)
+
+
+def aldur_adds_rows() -> tuple:
+    """The "Adds" rows under the rules in force: the data in use's rows first (ITEMS28), then the hand-typed ones: under
+    1.0 the 1.0 two-hand rows (ITEMS26), then 0.5's; under 0.5, 0.5's only."""
+    from builder.data import data_dir
+
+    return _aldur_adds_from_data(str(data_dir())) + (ALDUR_ADDS_TWO_HAND_10 + ALDUR_ADDS if rules10.on() else ALDUR_ADDS)
 
 
 def aldur_line(line: str, target: str) -> str | None:
@@ -988,19 +1091,23 @@ def aldur_line(line: str, target: str) -> str | None:
     if found is None or found.group(1) == target:
         return line
     if m := _ALDUR_ADDS.match(line) or _ALDUR_ALLIES.match(line):
-        source, rows = m.group(3), ALDUR_ADDS if line.startswith("Adds") else ALDUR_ALLIES
+        source, rows = m.group(3), aldur_adds_rows() if line.startswith("Adds") else ALDUR_ALLIES
         spans = (_aldur_span(m.group(1)), _aldur_span(m.group(2)))
         col, out = ALDUR_ELEMENTS.index(source), ALDUR_ELEMENTS.index(target)
         row = next((r for r in rows if r[col] == spans), None)
-        if row is None:
+        if row is None or row[out] is None:  # (row[out] None: a data tier with no poe2db Chaos cell, ITEMS28)
             return None
         low, high = row[out]
         return line[:m.start(1)] + _aldur_token(low) + line[m.end(1):m.start(2)] + _aldur_token(high) + \
             line[m.end(2):m.start(3)] + target + line[m.end(3):]
+    if (m := _ALDUR_WEAPON_PEN.match(line)) and _aldur_span(m.group(2)) in ALDUR_SAME["penetration"]:
+        if target == "Chaos":  # (poe2db row 76's Chaos cell: "Attacks with this Weapon Penetrate X% Chaos Resistance")
+            return f"Attacks with this Weapon Penetrate {m.group(2)}% Chaos Resistance"
+        return line[:m.start(3)] + target + line[m.end(3):]
     for family, pattern in _ALDUR_SAME:
         if (m := pattern.match(line)) and _aldur_span(m.group(1)) in ALDUR_SAME[family]:
             return line[:m.start(2)] + target + line[m.end(2):]
-    if "Resistance" in line and "Penetrates" not in line:  # (resistances: no rows; Void Flux's job)
+    if "Resistance" in line and "Penetrat" not in line:  # (resistances: no rows; Void Flux's job)
         return line
     return None if "Damage" in line else line
 
@@ -1130,7 +1237,9 @@ class AldurConverter:
 
     def __init__(self, ctx: Context, fraction: float) -> None:
         self.fraction = fraction
-        self.ranges = {m["id"]: mod_lines(m) for m in ctx.data.mods.get("Item", [])}
+        # (ITEMS27) the Desecrated rows too: the rune transforms "all ... modifiers on the item" (Gear.aldur_trial's
+        # Desecrated add-on, aldur_desecrated)
+        self.ranges = {m["id"]: mod_lines(m) for kind in ("Item", "Desecrated") for m in ctx.data.mods.get(kind, [])}
         self._memo: dict[tuple[str, str], Affix | None] = {}
 
     def convert(self, affix: Affix, target: str) -> Affix | None:
@@ -1142,7 +1251,7 @@ class AldurConverter:
             if ranges is None or len(ranges) != len(affix.lines):
                 self._memo[key] = affix if not any(_ALDUR_ELEMENT.search(x) for x in affix.lines) else None
             else:
-                lines = [aldur_line(x, target) for x in ranges]
+                lines = aldur_pair(ranges, target) or [aldur_line(x, target) for x in ranges]  # (ITEMS27: row 75)
                 if any(x is None for x in lines):
                     self._memo[key] = None
                 elif lines == ranges:

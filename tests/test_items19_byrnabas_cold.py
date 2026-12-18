@@ -100,3 +100,24 @@ def test_the_cold_tag_names_a_skill_the_overlay_has_and_the_bridge_reads():
     assert f'grantedEffectId = "{sid}"' in text[at:at + 400]
     bridge = (root / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert 'tag:match("^LedgerSkill_(%w+)$")' in bridge and re.fullmatch(r"\w+", sid)
+
+
+def test_the_real_price_feed_offers_both_belts(monkeypatch):
+    """ITEMS27 (the manager 18 Dec 00:11): with the cached poe.ninja table (no faked price) the search's pool holds the
+    plain belt and the Cold copy at one price (skipped with no cached table)."""
+    from builder.data.prices import PriceFeed
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    request = BuildRequest(level=95, class_name="Warrior", budget={"divines": 50})
+    try:
+        table = PriceFeed().table(request.league, refresh=False)
+    except Exception as exc:  # (no cached price files in this checkout)
+        pytest.skip(f"no cached price table: {exc}")
+    if table is None or table.unique(NAME) is None:
+        pytest.skip("the cached table has no Byrnabas price")
+    belts = [o for o in Context(make_payload(request, table)).item_options.get("Belt", []) if o.name == NAME]
+    versions = sorted(o.version or "" for o in belts)
+    assert versions[0] == "" and sum(v.startswith("Cold variant") for v in versions) == 1, versions
+    assert len({o.price for o in belts}) == 1

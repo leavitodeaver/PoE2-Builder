@@ -150,11 +150,12 @@
     "game files build 26650308: Words 1512 'Gloomform'; Mods 3814 UniqueSmokeCloudWhenStationary1 (the 0.5 Smoke Cloud line)",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nGloomform\nWaxed Jacket\nEvasion: 143\nEnergy Shield: 30\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Waxed Jacket\n{base:3}Runemastered Waxed Jacket\n{base:2}Runeforged Waxed Jacket\nQuality: 20\nLevelReq: 11\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion and Energy Shield\nEnemies in your Presence are Blinded\n{range:0.5}+(10-20) to Dexterity\n{variant:2}{range:0.5}+(10-20)% to Fire Resistance\n20% reduced Light Radius",
+   "raw_1_0": "Rarity: UNIQUE\nGloomform\nWaxed Jacket\nEvasion: 143\nEnergy Shield: 30\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Waxed Jacket\n{base:3}Runemastered Waxed Jacket\n{base:2}Runeforged Waxed Jacket\nQuality: 20\nLevelReq: 11\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion and Energy Shield\nEnemies in your Presence are Blinded\nEvasion Rating is doubled while Sprinting\n{range:0.5}+(10-20) to Dexterity\n{variant:2}{range:0.5}+(10-20)% to Fire Resistance\n20% reduced Light Radius",
    "sources_1_0": [
     "1.0.0 patch notes lines 250-252: 'Reworked Unique item: Gloomform. No longer has Creates a Smoke Cloud when Stationary. Now provides 100-150% increased Evasion and Energy Shield (previously 100-150% increased Evasion Rating), this change affects existing versions of this Unique.'",
     "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with the Evasion line reworded as the note says and the Smoke Cloud line dropped; the other lines kept (UNVERIFIED that they stay). Replace from the 11 Dec game files.",
-    "AUDIT67 A67-14 (1.0.0 line 253): 'Now grants Enemies in your Presence are Blinded' (PoB reads it: ModCache 7304)."
+    "AUDIT67 A67-14 (1.0.0 line 253): 'Now grants Enemies in your Presence are Blinded' (PoB reads it: ModCache 7304).",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): every live item (9,884) has 'Evasion Rating is doubled while Sprinting' (UniqueDoubleEvasionWhileSprinting1): added. PoB reads it conditioned on Sprinting (POE2T31650: the Sprinting play row only, 0 headline)."
    ]
   },
   {
@@ -179,12 +180,13 @@
    "type": "Sceptre",
    "key": "Hand of Weeping Black, Rattling Sceptre",
    "only_1_0": true,
-   "raw": "Hand of Weeping Black\nRattling Sceptre\nLevelReq: 26\nImplicits: 1\nGrants Skill: Level (1-20) Skeletal Warrior Minion\nHas No Spirit\nAllies in your Presence deal 10 to 14 added Attack Physical Damage\nRaise Zombie does not Consume a Corpse or Power Charge\nTake Physical Damage equal to 20% of your maximum Life plus maximum Energy Shield when you Raise a Zombie\nRaised Zombies are always empowered\nRaised Zombies have infinite Duration\n",
+   "raw": "Hand of Weeping Black\nRattling Sceptre\nLevelReq: 26\nImplicits: 1\nGrants Skill: Level (1-20) Skeletal Warrior Minion\nHas No Spirit\nAllies in your Presence deal (6-10) to (12-17) added Attack Physical Damage\nRaise Zombie does not Consume a Corpse or Power Charge\nTake Physical Damage equal to 20% of your maximum Life plus maximum Energy Shield when you Raise a Zombie\nRaised Zombies are always empowered\nRaised Zombies have infinite Duration\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
     "Skeletal Warrior Minion is Rattling Sceptre's own implicit (the base data's line), now in the text",
-    "poe2db https://poe2db.tw/us/Hand_of_Weeping_Black (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line; the card's 'Grants Skill' line names no skill and is left out); 1.0.0 patch notes line 150 ('New Unique items')"
+    "poe2db https://poe2db.tw/us/Hand_of_Weeping_Black (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line; the card's 'Grants Skill' line names no skill and is left out); 1.0.0 patch notes line 150 ('New Unique items')",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): the allies' added damage is (6-10) to (12-17) (UniqueNearbyAlliesAddedPhysicalDamage1; live 899 items), not one card's 10 to 14."
    ]
   },
   {
@@ -207,12 +209,14 @@
    "type": "Belt",
    "key": "Siegebreaker, Ornate Belt",
    "only_1_0": true,
-   "raw": "Siegebreaker\nOrnate Belt\nLevelReq: 50\nImplicits: 2\nHas 1 Charm Slot\n(10-15)% reduced Charm Charges used\nGrants Skill: Level (1-20) Bunkerbuster\n+84 to maximum Life\n+28 to Strength\nMinions have 25% increased maximum Life\nMinions Regenerate (1-2)% of maximum Life per second\n-1.5 seconds to Minion Revival timer when you cast Bunkerbuster\n",
+   "raw": "Siegebreaker\nOrnate Belt\nLevelReq: 50\nImplicits: 2\nHas (1-2) Charm Slot\n(10-15)% reduced Charm Charges used\nGrants Skill: Level (1-20) Bunkerbuster\n+(60-100) to maximum Life\n+(20-30) to Strength\nMinions have (20-30)% increased maximum Life\nMinions Regenerate (1-2)% of maximum Life per second\n-1.5 seconds to Minion Revival timer when you cast Bunkerbuster\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
     "the charm-slot line: the game files give 'Has +1 Charm Slot' and 'Has 1 Charm Slot' (the card's (1-3) fits no 1.0 range); 'Has 1 Charm Slot' is used, the other reading (+1 on the base's own) written here (MEDIUM)",
-    "poe2db https://poe2db.tw/us/Siegebreaker (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges where the card shows them, one roll elsewhere); 1.0.0 patch notes line 170 ('New Unique items')"
+    "poe2db https://poe2db.tw/us/Siegebreaker (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges where the card shows them, one roll elsewhere); 1.0.0 patch notes line 170 ('New Unique items')",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): ranges, not one card's rolls (live 9,263 items: +(60-100) Life, +(20-30) Strength, (20-30)% Minion Life; UniqueIncreasedLife / UniqueStrength / UniqueMinionLife rows with those ranges).",
+    "ROLLCHECK1 (17 Dec 2026): the charm-slot line is 'Has (1-2) Charm Slot', not the fixed 'Has 1' chosen above (poe.ninja 17 Dec, 9,263 listings: 'Has (1-2) Charm Slots'; game 27464856 Mods UniqueAdditionalCharm2 +1..+2; the belts' (1-2) as items10's BASE_IMPLICITS_10). A fixed 1 was an UNDERCOUNT of the 2-slot roll."
    ]
   },
   {
@@ -221,11 +225,12 @@
    "type": "Body Armour",
    "key": "The Leviathan, Chieftain Cuirass",
    "only_1_0": true,
-   "raw": "The Leviathan\nChieftain Cuirass\nLevelReq: 50\nImplicits: 0\n230% increased Armour\n+30 to Spirit\n+(35-50)% to Fire and Cold Resistances\nGain 1 Leviathan Scale every 4 seconds\nGain 3 Leviathan Scales for each Endurance Charge you consume\nYou have no Lightning Resistance\n",
+   "raw": "The Leviathan\nChieftain Cuirass\nLevelReq: 50\nImplicits: 0\n(150-300)% increased Armour\n+30 to Spirit\n+(35-50)% to Fire and Cold Resistances\nGain 1 Leviathan Scale every 4 seconds\nGain 3 Leviathan Scales for each Endurance Charge you consume\nYou have no Lightning Resistance\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
-    "poe2db https://poe2db.tw/us/The_Leviathan (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line); 1.0.0 patch notes line 179 ('New Unique items')"
+    "poe2db https://poe2db.tw/us/The_Leviathan (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line); 1.0.0 patch notes line 179 ('New Unique items')",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): a range, not one card's roll (live 1,547 items 150-286%; UniqueLocalIncreasedPhysicalDamageReductionRatingPercent33, 150-300)."
    ]
   },
   {
@@ -247,12 +252,13 @@
    "type": "Dagger",
    "key": "Winter's Bite, Glass Shank",
    "only_1_0": true,
-   "raw": "Winter's Bite\nGlass Shank\nImplicits: 0\nNo Physical Damage\nAdds (8-10) to (15-18) Cold Damage\nHits with this Weapon Impale Frozen Enemies 5 times\nTreat Cold Damage as though it was Physical for determining Impale Magnitude\nFreezes targets with Opening Blows\n(42-50)% less Freeze Duration on Enemies\n",
+   "raw": "Winter's Bite\nGlass Shank\nImplicits: 0\nNo Physical Damage\nAdds (8-10) to (15-18) Cold Damage\nHits with this Weapon Impale Frozen Enemies 5 times\nTreat Cold Damage as though it was Physical for determining Impale Magnitude\nFreezes targets with Opening Blows\n(40-50)% less Freeze Duration on Enemies\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026; the page's guess check STRONG): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
     "poe2db https://poe2db.tw/us/Winters_Bite (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 188 ('New Unique items')",
-    "ITEMS16 (13 Dec 2026; ITEMS14's scratch/items14/stale.md): poe.ninja 13 Dec, 101 listings, every one with three lines the card lacked: 'Hits with this Weapon Impale Frozen Enemies 5 times', 'Treat Cold Damage as though it was Physical for determining Impale Magnitude', '(42-50)% less Freeze Duration on Enemies' (live > the card). PoB reads only the Freeze Duration drawback (EnemyFreezeDuration MORE; probes POE2T26033 PoB 0.5 data, POE2T26034 the 1.0 overlay); the two Impale lines parse under neither: an UNDERCOUNT for a Freeze + Impale build (gap rows), for the Impale model's owner"
+    "ITEMS16 (13 Dec 2026; ITEMS14's scratch/items14/stale.md): poe.ninja 13 Dec, 101 listings, every one with three lines the card lacked: 'Hits with this Weapon Impale Frozen Enemies 5 times', 'Treat Cold Damage as though it was Physical for determining Impale Magnitude', '(42-50)% less Freeze Duration on Enemies' (live > the card). PoB reads only the Freeze Duration drawback (EnemyFreezeDuration MORE; probes POE2T26033 PoB 0.5 data, POE2T26034 the 1.0 overlay); the two Impale lines parse under neither: an UNDERCOUNT for a Freeze + Impale build (gap rows), for the Impale model's owner",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): UniqueWintersBiteFreezeDuration1 is -50..-40 (live 2,487 items 40-50%)."
    ]
   },
   {
@@ -1274,11 +1280,12 @@
     "game files build 26650308: UniqueStashLayout 113 (Words 1496 'The Knight-errant')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nThe Knight-errant\nMail Sabatons\nArmour: 37\nEvasion: 29\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Mail Sabatons\n{base:2}Runeforged Mail Sabatons\n{base:3}Runemastered Mail Sabatons\nQuality: 20\nLevelReq: 6\nImplicits: 1\n{tags:speed}{base:3}5% increased Movement Speed\n10% increased Movement Speed\n{range:0.5}(30-50)% increased Armour and Evasion\n{range:0.5}+(30-50) to Stun Threshold\n{variant:2}{range:0.5}+(30-50) to Ailment Threshold\nGain 1 Valour for every metre travelled\nAlternating every 5 seconds: 100% increased Armour, 100% increased Evasion Rating",
+   "raw_1_0": "Rarity: UNIQUE\nThe Knight-errant\nMail Sabatons\nArmour: 37\nEvasion: 29\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Mail Sabatons\n{base:2}Runeforged Mail Sabatons\n{base:3}Runemastered Mail Sabatons\nQuality: 20\nLevelReq: 6\nImplicits: 1\n{tags:speed}{base:3}5% increased Movement Speed\n10% increased Movement Speed\n{range:0.5}(60-100)% increased Armour and Evasion\n{range:0.5}+(30-50) to Stun Threshold\n{variant:2}{range:0.5}+(30-50) to Ailment Threshold\nGain 1 Valour for every metre travelled\nAlternating every 5 seconds: 100% increased Armour, 100% increased Evasion Rating",
    "sources_1_0": [
     "1.0.0 patch notes line 480: No longer grant Iron Reflexes. It now grants 1 Valour for every metre travelled. Valour takes the place of Rage and grants 1% more Armour and Evasion up to a maximum of 40%. It also now has Alternating every 5 seconds: 100% increased Armour, 100% increased Evasion Rating, and +30-50 to Stun and Ailment Threshold. (lines 480-482)",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
-    "AUDIT66 A66-5 / A66-6. The Valour line is read by MECHC103's valour.VALOUR_GAIN; the alternating line is one line (PoB parses no 'Alternating every 5 seconds: ...' line: ModCache 6558-6561, so it applies nothing; valour.VALOUR_ALTERNATING makes it a row, the lower reading). Its 0.5 Stun and Ailment Threshold lines are kept (the note's '+30-50 to Stun and Ailment Threshold'), and its 0.5 '(30-50)% increased Armour and Evasion' is kept (the note doesn't name it: UNVERIFIED)."
+    "AUDIT66 A66-5 / A66-6. The Valour line is read by MECHC103's valour.VALOUR_GAIN; the alternating line is one line (PoB parses no 'Alternating every 5 seconds: ...' line: ModCache 6558-6561, so it applies nothing; valour.VALOUR_ALTERNATING makes it a row, the lower reading). Its 0.5 Stun and Ailment Threshold lines are kept (the note's '+30-50 to Stun and Ailment Threshold'), and its 0.5 '(30-50)% increased Armour and Evasion' is kept (the note doesn't name it: UNVERIFIED).",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): every live item (3,840) rolls (60-99)% increased Armour and Evasion; the 1.0 rows hold (60-100) (UniqueLocalIncreasedArmourAndEvasion2 / 17 / 21) beside 0.5's (30-50) (…3): an UNDERCOUNT of defences before."
    ]
   },
   {
@@ -1486,10 +1493,10 @@
    ],
    "raw_1_0": "Byrnabas\nWide Belt\nVariant: Pre 0.1.1\nVariant: Current\nImplicits: 2\nHas (1-3) Charm Slot\n(20-30)% increased Flask Charges gained\n+(40-60) to maximum Mana\n{variant:1}+(20-30)% to Lightning Resistance\n{variant:2}+(30-40)% to Lightning Resistance\n+1 to Limit of Storm Skills\n(7-12) Life Regeneration per second\nCannot be Shocked\nGrants Skill: Level (1-20) Storm Caster\n",
    "sources_1_0": [
-    "(META1, 12 Dec) 'Grants Skill: Level (1-20) Storm Caster': the 1.0.0 note (line 230) says it grants the skill; no exported Mods row holds the grant (RECHECK3D: Mods Ids with Byrnabas / Storm hold only the variant's resistance lines; GemEffects ByrnabasTornadoLightning 1174 is the skill), poe2db shows it at Level 5; THE USER's rule (8 Dec: every item-granted skill rolls up to level 20) prices the level-20 roll, the guide says which. The skill is PoB 1.0 overlay's Storm Caster gem (ByrnabasTornadoLightningPlayer + ByrnabasLightningPlayer); its rate is models.storm_caster_model's.",
+    "(META1, 12 Dec) 'Grants Skill: Level (1-20) Storm Caster': the 1.0.0 note (line 230) says it grants the skill, and BOTH variant mods hold the grant (ITEMS27, MECHR31; corrects RECHECK3D's 'no exported Mods row holds the grant'; checked: game-27464856 ModGrantedSkills rows 98 / 99 tie Mods 5228 UniqueByrnabasColdVariation1 and 5229 UniqueByrnabasLightningVariation1 to SkillGems 1171 / 1172 Storm Caster; each mod's stats are only its resistance (30-40) and Cannot be Chilled / Shocked, no level stat, so the game data gives no level range here; GemEffects ByrnabasTornadoLightning 1174 is the skill), poe2db shows one copy's roll, Level 5; THE USER's rule (8 Dec: every item-granted skill rolls up to level 20) prices the level-20 roll, the guide says which. The skill is PoB 1.0 overlay's Storm Caster gem (ByrnabasTornadoLightningPlayer + ByrnabasLightningPlayer); its rate is models.storm_caster_model's.",
     "1.0.0 patch notes line 230: Now grants the Storm Caster Skill, which creates a Lightning Tornado or Cold Tornado periodically sweeping through enemies. Now has Cold and Lightning variants, and grants +1 to Limit of Storm Skills. The Cold variant grants 30-40% to Cold Resistance, while the Lightning variant grants 30-40% to Lightning Resistance. (lines 230-232)",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
-    "RESEARCH101 R101-22. Only the Lightning variant (PoB's Current) is written; the Cold variant (+30-40% Cold Resistance) is a second base version not offered here (WAITS-1.0-DATA). (META1, 12 Dec: was 'The Storm Caster skill isn't in this text'; its grant line is now, its rate models.storm_caster_model's from the 1.0 overlay's data.) '+1 to Limit of Storm Skills' has no PoB parse and no model (ledger uniques-cov75-byrnabas-storm-limit)."
+    "RESEARCH101 R101-22. Only the Lightning variant (PoB's Current) is written here; the Cold variant (+30-40% Cold Resistance, Cannot be Chilled, the Cold Storm Caster) is offered as a copy of this text by unique_line_variants.LINE_SWAPS_10 (ITEMS19 c11a5c13d; ITEMS27 18 Dec: both in the search's pool with the real price table, tests/test_items19_byrnabas_cold.py). (META1, 12 Dec: was 'The Storm Caster skill isn't in this text'; its grant line is now, its rate models.storm_caster_model's from the 1.0 overlay's data.) '+1 to Limit of Storm Skills' has no PoB parse and no model (ledger uniques-cov75-byrnabas-storm-limit)."
    ]
   },
   {
@@ -1696,13 +1703,14 @@
     "game files build 26650308: UniqueStashLayout 300 (Words 1462 'Blood Price')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nBlood Price\nFierce Greathelm\nArmour: 624\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runeforged Fierce Greathelm\n{base:1}Fierce Greathelm\n{base:3}Runemastered Fierce Greathelm\nQuality: 20\nLevelReq: 51\nImplicits: 0\n{range:0.5}(140-200)% increased Armour\nEnemies in your Presence have at least 10% of Life Reserved\n+(180-220) to maximum Life\nAttacks gain added Physical damage equal to (15-20)% of their Life Cost\nBlood Magic\n",
+   "raw_1_0": "Rarity: UNIQUE\nBlood Price\nFierce Greathelm\nArmour: 624\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runeforged Fierce Greathelm\n{base:1}Fierce Greathelm\n{base:3}Runemastered Fierce Greathelm\nQuality: 20\nLevelReq: 51\nImplicits: 0\n{range:0.5}(80-100)% increased Armour\nEnemies in your Presence have at least 10% of Life Reserved\n+(180-220) to maximum Life\nAttacks gain added Physical damage equal to (15-20)% of their Life Cost\nBlood Magic\n",
    "sources_1_0": [
     "ITEMS3 (11 Dec 2026): the 1.0 card (poe2db + game text, read 11 Dec): (140-200)% Armour and (15-20)% of Life Cost (the 1.0.0 notes said 80-100% and 25-33%: the game's numbers are used); THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "1.0.0 patch notes lines 218-220: 'Now provides 80-100% increased Armour, +180-220 to Maximum Life, and Enemies in your Presence have at least 10% of Life Reserved. It also now grants Attacks gain added Physical Damage equal to 25-33% of their Life Cost, and Blood Magic. Existing versions of this Unique are unaffected by these changes.'",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
-    "The note lists the item's full mods (it repeats the Life Reserved line 0.5 already has): best judgment, the 0.5 Life Regeneration, Stun Threshold and Presence Area lines are GONE (MEDIUM; RE-CHECK). 'Blood Magic' is PoB's keystone line (read). The added-Physical line PoB 0.5 doesn't read: r10_mechb3.LIFE_COST_PHYSICAL models it from the main Attack's Life Cost (R10 MECHBC1)."
+    "The note lists the item's full mods (it repeats the Life Reserved line 0.5 already has): best judgment, the 0.5 Life Regeneration, Stun Threshold and Presence Area lines are GONE (MEDIUM; RE-CHECK). 'Blood Magic' is PoB's keystone line (read). The added-Physical line PoB 0.5 doesn't read: r10_mechb3.LIFE_COST_PHYSICAL models it from the main Attack's Life Cost (R10 MECHBC1).",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): every live item (4,396) rolls (80-100)% increased Armour (UniqueLocalIncreasedPhysicalDamageReductionRatingPercent26, 80-100); the (140-200)% here was 0.5's (an OVERCOUNT of Armour)."
    ]
   },
   {
@@ -1931,7 +1939,7 @@
    "type": "Helmet",
    "key": "Fidelio, Shaded Mask",
    "only_1_0": true,
-   "raw": "Fidelio\nShaded Mask\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Curtain Call\n116% increased Evasion and Energy Shield\n+17 to Dexterity and Intelligence\nChance to Deflect Hits is Lucky if Stealth has broken Recently\nSurprise enemies in your Presence when you break Stealth\nTrigger Curtain Call when your Marks Activate\n",
+   "raw": "Fidelio\nShaded Mask\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Curtain Call\n(100-120)% increased Evasion and Energy Shield\n+(10-20) to Dexterity and Intelligence\nChance to Deflect Hits is Lucky if Stealth has broken Recently\nSurprise enemies in your Presence when you break Stealth\nTrigger Curtain Call when your Marks Activate\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
@@ -1940,8 +1948,9 @@
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
     "PoB 0.5 reads the defence and attribute lines, not the Stealth / Surprise / Curtain Call lines; the tool reads Curtain Call as a Stealth source (mech-r1 18ee00b6a, MECHR3: one entry and a Shade per Mark Activation; ambush_model). This note said 'not counted' before it (ITEMS21, 16 Dec: the manager 09:33 via MECHR3)",
-    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules).",
-    "A 'Grants Skill' line names a 1.0 skill with no data yet (no gem row in PoB 0.5 or the tool's gems): it grants nothing in the search, an UNDERCOUNT named here."
+    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's one shown level (one copy's roll, never a fixed level: ROLLCHECK1) is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules).",
+    "A 'Grants Skill' line names a 1.0 skill with no data yet (no gem row in PoB 0.5 or the tool's gems): it grants nothing in the search, an UNDERCOUNT named here.",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): ranges, not one card's rolls (live 610 items; UniqueLocalIncreasedEvasionAndEnergyShield22 100-120, UniqueDexterityAndIntelligence1 10-20)."
    ]
   },
   {
@@ -1950,7 +1959,7 @@
    "type": "Boots",
    "key": "Nightwalker, Frayed Shoes",
    "only_1_0": true,
-   "raw": "Nightwalker\nFrayed Shoes\nLevelReq: 5\nImplicits: 0\nGrants Skill: Level (1-20) Shadowstep\n10% increased Movement Speed\n+23 to Evasion Rating\n+22 to maximum Energy Shield\n+(1-2) to Shade Limit\n10% increased Movement Speed while in Stealth\n",
+   "raw": "Nightwalker\nFrayed Shoes\nLevelReq: 5\nImplicits: 0\nGrants Skill: Level (1-20) Shadowstep\n10% increased Movement Speed\n+(20-30) to Evasion Rating\n+(15-25) to maximum Energy Shield\n(20-30)% increased Damage with Ambushing Skills\n10% increased Movement Speed while in Stealth\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
@@ -1958,8 +1967,9 @@
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
     "PoB 0.5 doesn't read the Shade Limit or Stealth lines (1.0 keywords: not counted, named).",
-    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's fixed level is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules).",
-    "A 'Grants Skill' line names a 1.0 skill with no data yet (no gem row in PoB 0.5 or the tool's gems): it grants nothing in the search, an UNDERCOUNT named here."
+    "THE USER's rule (8 Dec): item-granted skill levels roll up to 20, so the card's one shown level (one copy's roll, never a fixed level: ROLLCHECK1) is written 'Level (1-20)' (granted_rolls.assumed_level models the level-20 roll under the 1.0 rules).",
+    "A 'Grants Skill' line names a 1.0 skill with no data yet (no gem row in PoB 0.5 or the tool's gems): it grants nothing in the search, an UNDERCOUNT named here.",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): no live item (10,000+) has '+(1-2) to Shade Limit' (UniqueMaximumShades1 is a 1.0 row, but on no live Nightwalker): dropped, an OVERCOUNT for Shade builds (builder/preview/stealth.shade_limit read it from the equipped item by meaning; PoB reads none of it, POE2T31650); every one has '(20-30)% increased Damage with Ambushing Skills' (UniqueAmbushingDamage1): added, an UNDERCOUNT before (stealth.tree_lines reads that wording from equipped items into the ledger's mult:AmbushDamage; PoB half-parses it, no score moved on a non-Ambush Spark, POE2T31650). Evasion / ES are UniqueLocalBaseEvasionRatingAndEnergyShield4's ranges, not one card's numbers."
    ]
   },
   {
@@ -1968,7 +1978,7 @@
    "type": "Staff",
    "key": "Ako's Answer, Barrier Quarterstaff",
    "only_1_0": true,
-   "raw": "Ako's Answer\nBarrier Quarterstaff\nLevelReq: 37\nImplicits: 1\n+15% to Block chance\n149% increased Physical Damage\n+1 to Level of all Melee Skills\n50% increased Stun Buildup\nStrike skills which create Bells are Ancestrally Boosted\nSkills which create Bells have +2 to Limit\nBells you create are Immune to Elemental Ailments\nHits with this weapon do not count towards the number of Hits Bells take to destroy\n",
+   "raw": "Ako's Answer\nBarrier Quarterstaff\nLevelReq: 37\nImplicits: 1\n+(12-18)% to Block chance\n(130-180)% increased Physical Damage\n+1 to Level of all Melee Skills\n50% increased Stun Buildup\nStrike skills which create Bells are Ancestrally Boosted\nSkills which create Bells have +2 to Limit\nBells you create are Immune to Elemental Ailments\nHits with this weapon do not count towards the number of Hits Bells take to destroy\n",
    "sources": [
     "1.0 card (poe2db, read 11 Dec 2026): THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575)",
     "ITEMS3 (11 Dec 2026): refreshed from THE USER's uniques page data (scratch/manager/research/uniques-1-0.json, RESEARCH109 / 110, generated 11 Dec 2026 17:51, game build 27312575); GUESSED lines never enter. Re-read from PoB's own 1.0 uniques when it ships them.",
@@ -1976,7 +1986,9 @@
     "poe2db https://poe2db.tw/us/Akos_Answer (read 10 Dec 2026 by RESEARCH106; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line, no ranges); 1.0.0 patch notes 'New Unique items' (lines 125-189)",
     "1.0 PREVIEW: subject to change (ITEMS2, 10 Dec 2026). Replace from the 11 Dec game files (scratch/manager/r10/recheck/ITEMS2.md).",
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
-    "NOT in the 1.0.0 notes (checked: grep of 1.0.0.md, RESEARCH106): poe2db's 1.0 list only. The lines are RESEARCH53's summary (23 Nov), not the card's verbatim text: wording PROVISIONAL; LevelReq is the base's (37), the card's unknown. PoB 0.5 doesn't read the Bell lines (not counted, named)."
+    "NOT in the 1.0.0 notes (checked: grep of 1.0.0.md, RESEARCH106): poe2db's 1.0 list only. The lines are RESEARCH53's summary (23 Nov), not the card's verbatim text: wording PROVISIONAL; LevelReq is the base's (37), the card's unknown. PoB 0.5 doesn't read the Bell lines (not counted, named).",
+    "ITEMS23 (17 Dec 2026): checked against the live items (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/sweep2.py, numcheck.py) and the 1.0 Mods rows (game-27434897): a range, not one card's roll (live 1,372 items 130-179%; UniqueLocalIncreasedPhysicalDamagePercent31, 130-180). Its '+15% to Block chance' is kept: live 12-18%, no 1.0 row with that range found (UNVERIFIED).",
+    "ROLLCHECK1 (17 Dec 2026): '+15% to Block chance' was one copy's roll; the line rolls +(12-18)% (game 27464856 Mods QuarterstaffImplicitAdditionalBlock1 additional_block_% 12..18; poe.ninja 17 Dec, 1,372 listings, +(12-18)%). A flat 15 read high at low rolls, low at high ones."
    ]
   },
   {
@@ -2410,6 +2422,19 @@
     "No live listing (trade, Conquerors of Wraeclast, 16 Dec ~09:54: total 0) and no poe.ninja line: unpriced, so offered only where the search needs no price (no divine cap, or SSF), as every new 1.0 unique.",
     "Sockets: J (one jewel socket) is the cautious best judgment (UNVERIFIED): 'Bejewelled' gives 'one or more Jewel Sockets'; the game's BaseItemTypes field _unnamed34 reads 3 for Primordial Blade (and Montante) and 1 for Twilight Longsword, where 5 of 5 live Oro's Sacrifice listings show exactly one jewel socket, so the field MAY be the socket count (one data point): 3 would triple the per-jewel lines. RE-CHECK on the first live listing (scratch/manager/r10/recheck/ITEMS21.md).",
     "granted skill level written (1-20) (THE USER's rule, 8 Dec); poe2db shows Level 20. The per-jewel lines have no PoB parse (FOR PARSE, held_inbox/PARSE3.txt)."
+   ]
+  },
+  {
+   "name": "The Watcher in the Dark",
+   "base": "Rotwood Oar",
+   "type": "Staff",
+   "key": "The Watcher in the Dark, Rotwood Oar",
+   "only_1_0": true,
+   "raw": "The Watcher in the Dark\nRotwood Oar\nLevelReq: 65\nImplicits: 1\nGrants Skill: Level (1-20) Abyssal Pact\nGrants Skill: Level (1-20) Lightless Stalker\n+(100-150) to Spirit\n+1 to Level of all Minion Skills\n(10-20)% reduced Cast Speed\nMinions deal (80-120)% increased Damage\nMinions explode on death, dealing (8-12)% of their maximum life as Physical Damage to enemies within 2 metres\n",
+   "sources": [
+    "ITEMS26 (17 Dec 2026; GEMR24 / GEMR25: gem-10's Foul Eye beam model waits on it): a live 1.0 unique the tool offered only in preview mode (builder/preview/uniques.json, preview.on(request)), so no ordinary 1.0 search could wear it. Game 27464856: Mods 15032 UniqueLightlessStalker1 (ModGrantedSkills row 25, Skill 1109: Lightless Stalker) and 15033 UniqueMinionsExplodeAsPercentPhysicalOnDeath1 (8-12); the other lines are generic mods no exported table ties to the unique. poe2db's card (https://poe2db.tw/us/The_Watcher_in_the_Dark, read 17 Dec: 'Release Version: Conquerors of Wraeclast', one variant): Rotwood Oar, Level 65 / 114 Int, Grants Skill: Abyssal Pact (Rotwood Oar's own implicit in PoB's 1.0 Bases/staff.lua 167), Grants Skill: Level 15 Lightless Stalker, +(100-150) to Spirit, +1 to Level of all Minion Skills, (10-20)% reduced Cast Speed (the preview row's (11-20) was poe.ninja's floor), Minions deal (80-120)% increased Damage, the explosion line.",
+    "granted skill levels written (1-20) (THE USER's rule, 8 Dec); poe2db's card shows Level 15 Lightless Stalker. PoB 1.0 has LightlessStalkerPlayer but not the Foul Eye minion (GEMR25); the explosion line is read on parse-3 51fced7c0 (PARSE13).",
+    "Price: no price feed line for it in the tool: unpriced, offered only where the search needs no price (no divine cap, or SSF), as every new 1.0 unique (data.only_1_0_names)."
    ]
   }
  ]

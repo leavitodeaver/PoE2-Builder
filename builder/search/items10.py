@@ -731,6 +731,12 @@ SHIELD_SKILL_MULT_10 = {
                      3.44, 3.56, 3.67, 3.8, 3.92, 4.05),
 }
 SHIELD_SKILL_TAG = "ShieldSkillLevel10"
+# (ITEMS27; AUDIT104 A67-432, the manager's 17 Dec 12:09 decision) only PoB's buckler Parry (skillId ParryPlayer) is
+# scaled here. pbexport-8 b361bb792 gives Flourished / Balanced Longsword and the off-hand Parrying Dagger the game's own
+# weapon Parry (ParrySwordTwoHandPlayer / ParryDaggerPlayer, also named "Parry", with their own per-level tables), which
+# PARRY_WEAPON_MULT_10 would scale a second time (sword x0.77, dagger x0.46 at level 1, an UNDERCOUNT). The weapon-table
+# branch below stays for a ParryPlayer a weapon still carries (PoB disables that one today, POE2T31666).
+PARRY_BUCKLER_ID_10 = "ParryPlayer"
 
 
 SHIELD_SKILL_LEVEL = re.compile(r"^Grants Skill: Level (\d+) (Parry|Raise Shield)\s*$", re.I | re.M)
@@ -756,12 +762,26 @@ def shield_skill_level_10(skills: list[dict], carrier_raws: list[str]) -> tuple[
     stated = stated_shield_levels(carrier_raws)
     old_data = models.pob_data_05()
     mods, rows = [], []
+    own = parry_weapon_mult_10(carrier_raws)  # (ITEMS26: a Parry from a PARRY_BASES_10 weapon alone: its own table)
     for name, mult in SHIELD_SKILL_MULT_10.items():
-        here = [s for s in skills if s.get("name") == name and not s.get("disabled")]
+        here = [s for s in skills if s.get("name") == name and not s.get("disabled")
+                and (name != "Parry" or s.get("skillId") in (None, PARRY_BUCKLER_ID_10))]
         if not here:
             continue
         level = min(stated.get(name, 1), len(mult))
         pob = 1 if old_data else min(max(int(max((s.get("gemLevel") or 1) for s in here)), 1), len(mult))
+        if name == "Parry" and own is not None:
+            weapon, table = own
+            level = min(level, len(table))
+            more = 100 * (table[level - 1] / mult[pob - 1] - 1)
+            mods.append(models.raw_mod("Damage", "MORE", more, name, tag=SHIELD_SKILL_TAG))
+            rows.append({"label": f"Parry from the {weapon}: its own Parry, level {level} (1.0)*",
+                         "value": f"{table[level - 1]:.0%} of weapon damage (PoB's buckler Parry stands in at level "
+                                  f"{pob}'s {mult[pob - 1]:.0%}): {more:+.0f}% more",
+                         "basis": "game-27464856 GrantedEffectStatSetsPerLevel BaseMultiplier (ParrySwordTwoHandPlayer / "
+                                  "ParryDaggerPlayer); PoB's 1.0 data has only the buckler's Parry; items10.PARRY_BASES_10",
+                         "confidence": "MEDIUM", "play": ""})
+            continue
         if level > pob:
             more = 100 * (mult[level - 1] / mult[pob - 1] - 1)
             mods.append(models.raw_mod("Damage", "MORE", more, name, tag=SHIELD_SKILL_TAG))
@@ -778,6 +798,37 @@ def shield_skill_level_10(skills: list[dict], carrier_raws: list[str]) -> tuple[
                                    "881's 'inherent gem level scaling')"),
                          "confidence": "MEDIUM", "play": ""})
     return mods, rows
+
+
+# (ITEMS26) the game's own Parry per weapon, per level 1-40 (game-27464856 GrantedEffectStatSetsPerLevel BaseMultiplier,
+# 1 + value / 10000; the buckler's set 602 gives SHIELD_SKILL_MULT_10["Parry"] exactly): ParrySwordTwoHandPlayer (set 606),
+# ParryDaggerPlayer (605)
+PARRY_WEAPON_MULT_10 = {
+    "two-hand sword": (0.5, 0.55, 0.6, 0.66, 0.71, 0.76, 0.81, 0.86, 0.9, 0.94, 0.99, 1.03, 1.08, 1.13, 1.18, 1.23, 1.28,
+                       1.34, 1.39, 1.45, 1.51, 1.58, 1.64, 1.71, 1.78, 1.86, 1.93, 2.02, 2.1, 2.19, 2.28, 2.38, 2.48, 2.58,
+                       2.69, 2.8, 2.92, 3.04, 3.17, 3.3),
+    "dagger": (0.3, 0.33, 0.36, 0.4, 0.43, 0.46, 0.49, 0.52, 0.54, 0.57, 0.59, 0.62, 0.65, 0.68, 0.71, 0.74, 0.77, 0.8,
+               0.84, 0.87, 0.91, 0.94, 0.98, 1.03, 1.07, 1.11, 1.16, 1.21, 1.26, 1.31, 1.37, 1.43, 1.49, 1.55, 1.61, 1.68,
+               1.75, 1.83, 1.9, 1.98),
+}
+_PARRY_LINE = re.compile(r"^Grants Skill:(?: Level \d+)? Parry\s*$", re.M)
+
+
+def parry_weapon_mult_10(carrier_raws: list[str]) -> tuple[str, tuple[float, ...]] | None:
+    """(the weapon's kind, its own Parry table) when every item whose text grants Parry is a PARRY_BASES_10 weapon
+    (a buckler / targe's Parry is PoB's own: None then; None with no grant)."""
+    granting = [raw for raw in carrier_raws if _PARRY_LINE.search(raw or "")]
+    kinds = set()
+    for raw in granting:
+        names = [x.strip() for x in (raw or "").split("\n")[:4]]
+        base = next((n for n in names if n in PARRY_BASES_10), None)
+        if base is None:
+            return None
+        kinds.add("dagger" if base == "Parrying Dagger" else "two-hand sword")
+    if len(kinds) != 1:
+        return None
+    kind = kinds.pop()
+    return kind, PARRY_WEAPON_MULT_10[kind]
 
 
 def shield_base_10(base: dict) -> dict:
@@ -985,6 +1036,73 @@ def weapon_bases_10() -> dict[str, dict[str, float]]:
     return json.loads(WEAPON_BASES_10_FILE.read_text(encoding="utf-8"))["bases"]
 
 
+# (ITEMS23, 17 Dec 2026; PARSE14's note) weapon base NAMES the 1.0 game holds as several rows with different damage / crit /
+# speed / implicit (weapon_bases_10.json "variants", by BaseItemTypes id). PoB keeps one row per name (the last Lua block)
+# and scores every item of that name on it; weapon_bases_10() keeps that same row. The offered uniques whose upgraded copy
+# (base_variants: Verisium Anvil recipes, runeforging.json) sits on such a base are scored on PoB's kept row whichever row
+# their recipe makes. Which rows each recipe makes: poe2db 17 Dec (weapon_bases_10.json "recipe_unique"; the game data
+# has no link, checked: BaseItemTypes ids "...VerisiumUnique1-6", no upgrade table in game-27434897). Each recipe offers
+# the player a choice of its unique's rows; PoB's kept (last) row is: Olrovasara: Mjolner's row (not offered,
+# kept_row_is_its_own_10: an OVERCOUNT before); Mjolner: its plain Physical 54-91 row (its Lightning 85-403 + (40-60)%
+# increased Lightning and its chain rows unoffered: an UNDERCOUNT for Lightning builds); Twisted Empyrean: its Cold 80% row
+# (its 138-288 Physical row unoffered); Serle's Grit: its Runic Ward row (its 98-163 Physical row unoffered); Duality: its
+# 78-129 Physical row (its 15% crit row unoffered); Quill Rain: its 44-81 / forking row (the better one). Modelling every
+# row per recipe (base_variants.ROWS-style, with weapon damage / crit / speed) is the next step. Named here so a new one
+# is seen (tests/test_items23_weapon_rows.py). (ITEMS24: done: base_variants.weapon_row_copies offers each copy once per
+# row its own recipes make, the row carried as LedgerWeaponBase lines; kept_row_is_its_own_10 no longer filters offers.)
+WEAPON_ROW_COPIES_10 = {
+    "Duality": "Runemastered Warding Quarterstaff",
+    "Mjolner": "Runemastered Torment Club",
+    "Olrovasara": "Runemastered Torment Club",
+    "Quill Rain": "Runeforged Shortbow",
+    "Serle's Grit": "Runeforged Kalguuran Forgehammer",
+    "Twisted Empyrean": "Runemastered Aberrant Sledge",
+}
+
+
+@functools.cache
+def weapon_rows_10(name: str) -> dict[str, dict]:
+    """{BaseItemTypes id: its row} for a weapon base name the 1.0 game holds as several rows; {} for a one-row name."""
+    return json.loads(WEAPON_BASES_10_FILE.read_text(encoding="utf-8")).get("variants", {}).get(name, {})
+
+
+# (ITEMS26, from MECHR26's unread list: its local_weapon_implicit_hidden_added_*_lightning_damage rows) One-row weapon bases
+# whose row in PoB's 1.0 overlay is WRONG, so the overlay path (base_10 returns PoB's row as it is) scored them on it:
+# Runeforged Sturdy Crossbow (Gatecrasher's anvil base, FourCrossbowVerisium3) is written "LightningMin = 25,
+# LightningMax = 230, LightningMax = 67" (overlay Bases/crossbow.lua: the converted row's 230 and the hidden implicit
+# CrossbowImplicitLightningDamageUnique1's added maximum 67 written as two keys; Lua keeps the last, so 25-67 where the
+# game gives 25-297: weapon_bases_10.json, from WeaponTypes DamageMin 30 / DamageMax 271 + the hidden 0-67). The only
+# duplicated damage key in the overlay's Bases (checked: every Bases/*.lua for "<Type>Max = N, <Type>Max"). A copy on one
+# of these takes weapon_bases_10's whole row as LedgerWeaponBase lines (base_variants.weapon_row_copies). FOR pbexport-8:
+# the regen's duplicate key.
+OVERLAY_ROW_WRONG_10 = frozenset({"Runeforged Sturdy Crossbow"})
+
+
+def overlay_row_fix_10(name: str) -> dict | None:
+    """The game's whole weapon row for an OVERLAY_ROW_WRONG_10 base while PoB's 1.0 overlay is the data in use; else None."""
+    from builder.pob import data10
+
+    if name not in OVERLAY_ROW_WRONG_10 or not rules10.on() or not data10.active():
+        return None
+    return weapon_bases_10().get(name)
+
+
+def kept_row_is_its_own_10(unique: str, base: str) -> bool:
+    """(ITEMS23) False when PoB would score `unique`'s upgraded copy on `base` with a row another unique's recipe makes
+    (PoB keeps the LAST row of a name; each row's recipe unique: weapon_bases_10.json "recipe_unique", poe2db 17 Dec).
+    Olrovasara's Runemastered Torment Club is the one case: PoB's kept row (Physical 54-91, FourOneHandMace13VerisiumUnique6)
+    is Mjolner's, Olrovasara's own rows are Cold 44-209 / Physical 44-73 x2, so the copy was scored on a row the game can't
+    make for it (an OVERCOUNT of ~24% base damage over its Physical rows): not offered until weapon rows are modelled per
+    recipe (ROWS-style, as base_variants does for armour). True for a one-row base, an unowned row, or under 0.5."""
+    from builder import rules10
+
+    rows = weapon_rows_10(base)
+    if not rules10.on() or not rows:
+        return True
+    owner = list(rows.values())[-1].get("recipe_unique")
+    return owner is None or owner == unique
+
+
 def base_overrides_10() -> dict[str, dict[str, float]]:
     """{base name: {weapon field: 1.0 value}} under 1.0 (empty under 0.5): the one table both our base code and the
     engine's base reads use. A base in the 1.0 export takes its whole 1.0 weapon row (weapon_bases_10), which carries
@@ -1015,10 +1133,16 @@ IMPLICIT_STANDINS_10 = frozenset({RALLY_STANDIN_10})
 # 0.5 parser can't read (a rare's base implicit gets no ledger pass; a unique's line gets it in Context.corrected_raw)
 IMPLICIT_LEDGER_10 = frozenset({"items14-surpassing-pierce", "items14-projectile-attacks-chain",
                                 "items15-bolts-pierce"})  # (ITEMS15: Piercing / Elegant Crossbow, bolts only: POE2T26020-26030)
+# (ITEMS25, FIXUP9 17 Dec, an UNDERCOUNT) on the 1.0 overlay a base's implicit is already the game's "Rallies for (10-12)%
+# of Weapon Damage" (Commander Sword, Imperial Sword: overlay sword.lua), which PoB's parser can't read, and base_10's
+# overlay branch added only IMPLICIT_LEDGER_10's stand-ins: a rare Commander Sword's Rally read 0 for its allies. Off the
+# overlay implicit_10 already adds RALLY_STANDIN_10 (BASE_IMPLICITS_10), so the rally entry joins the overlay's set only
+OVERLAY_LEDGER_10 = IMPLICIT_LEDGER_10 | {"uniq10-rally"}
 
 
-def _ledger_standins_10(text: str) -> str:
-    """`text` (a base's implicit lines) with IMPLICIT_LEDGER_10's stand-in after each line those entries translate."""
+def _ledger_standins_10(text: str, ids: frozenset[str] = IMPLICIT_LEDGER_10) -> str:
+    """`text` (a base's implicit lines) with the stand-in of the ledger entries `ids` (IMPLICIT_LEDGER_10's by default)
+    after each line those entries translate."""
     from builder.ledger import item_lines, translate
 
     if not text:
@@ -1027,7 +1151,7 @@ def _ledger_standins_10(text: str) -> str:
     for line in text.split("\n"):
         out.append(line)
         got = translate(line)
-        if got and got[0].id in IMPLICIT_LEDGER_10:
+        if got and got[0].id in ids:
             out += [x for x in item_lines(got[1]) if x not in text.split("\n")]
     return "\n".join(out)
 
@@ -1370,7 +1494,7 @@ def base_10(base: dict, pob10: bool | None = None) -> dict:
         # (25-35)% chance to Chain" read 0. IMPLICIT_LEDGER_10's PoB wording goes after them here too (a rare's base
         # implicit gets no other ledger pass; a unique's gets unique_implicits_10's, on both paths)
         if rules10.on() and base.get("implicit"):
-            text = _ledger_standins_10(base["implicit"])
+            text = _ledger_standins_10(base["implicit"], OVERLAY_LEDGER_10)  # (ITEMS25: + the Rally stand-in)
             if text != base["implicit"]:
                 base = {**base, "implicit": text}
         return shield_base_10(live_implicit_10(base))
@@ -1395,11 +1519,56 @@ LIVE_IMPLICITS_10 = {"Montante": ("Bejewelled", "(15-20)% increased Area of Effe
 
 
 def live_implicit_10(base: dict) -> dict:
-    """(ITEMS21) LIVE_IMPLICITS_10's correction of a base's implicit under the 1.0 rules; others as they are."""
+    """(ITEMS21) LIVE_IMPLICITS_10's correction of a base's implicit under the 1.0 rules; others as they are; then
+    (ITEMS26) PARRY_BASES_10's Parry grant."""
     fix = LIVE_IMPLICITS_10.get(base.get("name")) if rules10.on() else None
-    if fix is None or (base.get("implicit") or "") != fix[0]:
+    if fix is not None and (base.get("implicit") or "") == fix[0]:
+        base = {**base, "implicit": fix[1]}
+    return parry_grant_10(base)
+
+
+# (ITEMS26; GEMR24 / GEMR25, an UNDERCOUNT for every Parry build on these bases) 1.0 bases that grant Parry through a
+# stat implicit: game-27464856 BaseItemTypes Implicit_Mods: Flourished Longsword (FourTwoHandSword7) and Balanced
+# Longsword (FourTwoHandSword7Endgame) carry SwordImplicitGrantsTwoHandParry1 (local_grants_skill_parry_two_handed_sword
+# 1), Parrying Dagger (FourDagger11) DaggerImplicitGrantsOffHandParry1 (local_grants_skill_parry_dagger_if_offhand 1);
+# poe2db's three base cards show "Grants Skill: Parry" (read 17 Dec). Neither stat has a description or a
+# ModGrantedSkills row, so PoB's 1.0 export writes no implicit (overlay Bases/sword.lua 353 / 500, dagger.lua 111:
+# implicitModTypes {}) and the tool's base_implicits_10.json has none either: no Parry, so no parry plan, no Parried
+# debuff, no Parried consumer (Eviscerate) on them. The game grants its OWN Parry per weapon (GrantedEffects
+# ParrySwordTwoHandPlayer / ParryDaggerPlayer); PoB's 1.0 data has only the buckler's ParryPlayer, which stands in:
+# the same Parried debuff (all carry base_skill_applies_parry), but its own hit is the buckler's: 171% at level 20
+# against 145% (two-hand sword) / 87% (dagger) (GrantedEffectStatSetsPerLevel BaseMultiplier 7100 / 4500 / -1300), plus
+# added damage per 5 shield armour / evasion (0 with no shield: none is worn with these): shield_skill_level_10 scales
+# the hit to the weapon's own table (PARRY_WEAPON_MULT_10) with a Damage MORE, a labelled row. The dagger grants it only
+# in the off hand (its stat's "if_offhand"; ActiveSkillTypes OnlyGrantedFromOffhand): rares.rare_text drops it elsewhere.
+# STILL AN UNDERCOUNT TODAY (real PoB POE2T31666): PoB lists the granted Parry but DISABLES it, because ParryPlayer's
+# statSet carries baseFlags shieldAttack (CalcActiveSkill 500: a Shield must be in Weapon 2), and the parry plan skips
+# disabled skills. The grant is the game's and the scaling is ready; PoB needs the weapon's own Parry
+# (ParrySwordTwoHandPlayer / ParryDaggerPlayer in the overlay) or a bridge hook clearing shieldAttack for these
+# carriers: routed (FOR pbexport-8 / the engine; tests/test_items26_parry_bases.py's tripwire fires when it lands).
+# The one-hand swords' display-only off-hand Parry (SwordImplicitDisplayOffHandParry1, 23 bases) stays out, as PBEXPORT2
+# left it (tools/pbexport/regen_pob_data.py DISPLAY_SKILLS_LEFT_OUT): PoB can't hold it to the off hand on a sword that
+# can be wielded in either. FOR pbexport: adding ParrySwordTwoHandPlayer / ParryDaggerPlayer to the overlay would end the
+# stand-in.
+PARRY_GRANT_10 = "Grants Skill: Parry"
+PARRY_BASES_10 = {"Flourished Longsword": "any", "Balanced Longsword": "any", "Parrying Dagger": "off-hand"}
+
+
+def parry_grant_10(base: dict) -> dict:
+    """A PARRY_BASES_10 base with "Grants Skill: Parry" after its implicit lines (under 1.0, once); others as they are."""
+    if not rules10.on() or base.get("name") not in PARRY_BASES_10:
         return base
-    return {**base, "implicit": fix[1]}
+    lines = [x for x in (base.get("implicit") or "").split("\n") if x]
+    if PARRY_GRANT_10 in lines:
+        return base
+    return {**base, "implicit": "\n".join([*lines, PARRY_GRANT_10])}
+
+
+def parry_grant_in_slot_10(base: dict, slot: str, lines: list[str]) -> list[str]:
+    """The base's implicit lines in `slot`: an off-hand-only Parry grant dropped outside an off-hand weapon slot."""
+    if PARRY_BASES_10.get(base.get("name")) != "off-hand" or slot.startswith("Weapon 2"):
+        return lines
+    return [x for x in lines if x != PARRY_GRANT_10]
 
 
 # (ITEMS22) Bases the game drops in several versions under ONE name, each with its own implicit: name -> every version's
@@ -1544,6 +1713,29 @@ UNIQUE_TEXT_10 = {
     # (AUDIT67 A67-32; the manager 23:24: ONE entry per unique, so Killjoy's 442 is in COV75's Killjoy entry, not here)
     # Lifesprig's line is read by models.OVERGROW_MANA from the build's Mana spend (5880f5a89)
     "Lifesprig": ("283", [], ["After spending 200 Mana your next plant skill will be Overgrown"]),
+    # (ITEMS23, 17 Dec) PoB's 1.0 overlay text (game-27434897 Uniques/) still holds lines the live items lack, or lacks
+    # lines they hold: the live listings (poe.ninja Conquerors of Wraeclast, fetched 17 Dec; scratch/items23/ninja,
+    # sweep2.py) outrank it (the manager's 11 Dec 18:55 rule), each checked against the 1.0 Mods rows too:
+    # - Apron of Emiran: no live item (2,786) carries "(40-60)% reduced Duration of Bleeding on You" (PoB reads it: an
+    #   OVERCOUNT of bleed taken, POE2T31650); its live lines are the rest of PoB's text + unique_lines10's.
+    # - The Eternal Spark: every live item (1,913) has "100% more Mana Recovery from Flasks" (UniqueMoreManaFlaskRecovery1,
+    #   the_eternal_spark_flask_mana_to_recover_+%_final 100) where PoB's variant 2 has "40% increased Mana Regeneration
+    #   Rate while stationary" (UniqueManaRegenerationWhileStationary1 is still a 1.0 row, but on no live Spark). PoB read
+    #   the stale line with the boss fight's Stationary condition: Spark's DPS x1.40 through Mana sustain (POE2T31650: an
+    #   OVERCOUNT); the new line parses (FlaskManaRecovery MORE).
+    # - The Black Insignia: no live item (1,001) has "Lose all Tailwind when Hit" (UniqueLoseTailwindOnHit1 is still a 1.0
+    #   row, on no live item): dropped. No score moves: PoB ignores it and the tool's reader (ledger items-cov37
+    #   model-read-lose-tailwind-when-hit) adds nothing, since models.tailwind_model already drops every stack at each
+    #   boss hit by the keyword's own rule (KeywordPopups Tailwind).
+    # - Bloodbarrier: every live item (733) has "Deal Physical damage equal to 5% of target's Corrupted Blood when
+    #   inflicting Parried" (UniqueParryDealsPercentOfCorruptedBloodDamage1, 5): added (PoB reads none of it, POE2T31650:
+    #   FOR PARSE, a reader; until then 0, an UNDERCOUNT named here).
+    "Apron of Emiran": ("ITEMS23 live 17 Dec", [("(40-60)% reduced Duration of Bleeding on You", None)], []),
+    "The Eternal Spark": ("ITEMS23 live 17 Dec", [("40% increased Mana Regeneration Rate while stationary",
+                                                   "100% more Mana Recovery from Flasks")], []),
+    "The Black Insignia": ("ITEMS23 live 17 Dec", [("Lose all Tailwind when Hit", None)], []),
+    "Bloodbarrier": ("ITEMS23 live 17 Dec", [],
+                     ["Deal Physical damage equal to 5% of target's Corrupted Blood when inflicting Parried"]),
 }
 # The base moves the notes give whose new base is in 0.5's base data (checked: GameData.bases, each name and its
 # Runeforged / Runemastered copy; a copy 0.5 lacks reads as the plain base): name -> ({0.5 base: 1.0 base}, level req).
@@ -1722,6 +1914,29 @@ def _charm_slot_rows(equipped: dict) -> list[dict]:
              "confidence": "LOW"}]
 
 
+# (ITEMS27; RESEARCH126 C7, ROLLCHECK1) Grand Spectrum Sapphire: the headline keeps PoB's current "+6% to all Elemental
+# Resistances per socketed Grand Spectrum". The game holds a second row at 7% (Mods AllResistancePerStackableJewelUnique__1,
+# Domain 11, the same stat and trade hash 242161915 as the 6% row; checked: Mods 27464856 'PerStackableJewel', PoB
+# ModItemExclusive 2868 / 4452; poe.ninja lists '+(6-7)%'), so some live copies show 7 (MEDIUM); whether it still drops
+# is UNSETTLED. A labelled row, not scored: +1% per Sapphire per socketed Grand Spectrum (an UNDERCOUNT at most).
+GRAND_SPECTRUM_SAPPHIRE = re.compile(r"^(?:\{[^}]*\})*\+6% to all Elemental Resistances per socketed Grand Spectrum$")
+
+
+def _grand_spectrum_rows(equipped: dict) -> list[dict]:
+    """The 7% Grand Spectrum Sapphire row (the note above), with the count of worn Grand Spectrums."""
+    worn = [o for o in equipped.values() if o is not None and getattr(o, "name", None) == "Grand Spectrum"]
+    sapphires = sum(1 for o in worn if any(GRAND_SPECTRUM_SAPPHIRE.match(x.strip())
+                                           for x in (getattr(o, "raw", "") or "").split("\n")))
+    if not sapphires:
+        return []
+    return [{"label": f"Grand Spectrum Sapphire at 7% (row): +{sapphires * len(worn)}% to all Elemental Resistances",
+             "value": (f"{sapphires} Sapphire(s) x {len(worn)} socketed Grand Spectrum(s) x 1%: not scored (the "
+                       "headline keeps 6%; an UNDERCOUNT at most)"),
+             "basis": ("the game's second Sapphire row AllResistancePerStackableJewelUnique__1 (7%, same stat and trade "
+                       "hash as the 6% row; poe.ninja '+(6-7)%'); whether it still drops UNSETTLED (RESEARCH126 C7)"),
+             "confidence": "MEDIUM"}]
+
+
 def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
     """(AUDIT67 A67-24; the manager's 20:02 ruling) The build result's 1.0 item rows (inner.finalize's assumptions):
     for each staff / wand / focus holding an increased
@@ -1731,7 +1946,7 @@ def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
 
     if not rules10.on():
         return []
-    rows = _charm_slot_rows(equipped)  # (RECHECK1B: no Fists of Stone PROVISIONAL row: its 1.0 lines are the export's,
+    rows = _charm_slot_rows(equipped) + _grand_spectrum_rows(equipped)  # (ITEMS27: the 7% Sapphire row) (RECHECK1B: no Fists of Stone PROVISIONAL row: its 1.0 lines are the export's,
     #   stonefist.lines_10; ITEMS4: the export's belt Charm Slots, a labelled row)
     for slot, option in equipped.items():
         raw = getattr(option, "raw", "") if option is not None else ""

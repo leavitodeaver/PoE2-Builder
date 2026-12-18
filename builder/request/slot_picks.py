@@ -205,7 +205,8 @@ def slot_layout(request, data) -> dict:
         "Hollow Palm Technique (keystone): attacks as a Quarterstaff with both hand slots empty",
         "Martial Master (Martial Artist): Combo kept across weapon sets",
         "Prospero's Blade (Assassin): 'You can equip up to 2 Prospero's Coins', socketed in the ascendancy tree, not an "
-        "inventory slot (poe2db Coin / Prosperos_Blade, 11 Dec); the tool doesn't model coins yet",
+        "inventory slot (poe2db Coin / Prosperos_Blade, 11 Dec); with no budget cap the search picks both coins' "
+        "modifiers itself (a coin's price is unknown), so there is no coin pick here",
     ]
     return {"slots": out, "notes": notes}
 

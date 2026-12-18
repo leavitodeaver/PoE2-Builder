@@ -1093,6 +1093,10 @@ class Search:
         self.tree.relevant_skill = self.assumptions.relevant
         self.tree.enforce = self.gear.enforce_restrictions
         self.tree.fill_granted = self.gems.fill_granted
+        if math.isinf(self.ctx.budget):  # (ITEMS25: the ascendancy round's coin trial; coins only with no budget cap)
+            from builder.search import coins
+
+            self.tree.coin_round = functools.partial(coins.coin_round, self.gear)
         self.tree.buttons = self.gems.buttons  # (R10 NEWS2: the Shadow's choice round keeps to the button cap)
         self.gear.fill_granted = self.gems.granted_meta_round
         self.gear.refill_main = self.gems.refill_main_supports
@@ -2091,6 +2095,7 @@ class Search:
             "recovery_main_hits": dict(getattr(self.build, "recovery_main_hits", None) or {}),  # (SEARCH50, as state.py)
             "character_runes": [[k, list(v)] for k, v in sorted(self.build.character_runes.items())],
             "squire_gear": dict(getattr(self.build, "squire_gear", None) or {}),  # (ITEMS22: not in the XML)
+            "coins": [dict(c) for c in getattr(self.build, "coins", None) or []],  # (ITEMS24: Prospero's Coins)
             "curse_lapse": sorted(getattr(self.build.objective, "curse_lapse", None) or ()),  # (choose_curse_lapse)
             "remnant_skip": bool(getattr(self.build.objective, "remnant_skip", False)),  # (choose_remnant_walk)
             "communion_feed": bool(getattr(self.build.objective, "communion_feed", False)),  # (choose_communion_feed)
@@ -2190,6 +2195,7 @@ class Search:
 
     def load(self, state: dict) -> None:
         self.build.squire_gear = dict(state.get("squire_gear") or {})  # (ITEMS22: Build.call re-applies them after the load)
+        self.build.coins = [dict(c) for c in state.get("coins") or []]  # (ITEMS24: so does it Prospero's Coins)
         self.build.call("loadXml", xml=state["xml"])
         _put_virtual_state(self.build, state.get("virtual"))  # (R10 NEWS3: loadXml cleared the virtual ascendancy)
         self.correct_passives()
@@ -7017,6 +7023,13 @@ def reload_values(facts: dict, reloaded: dict) -> dict:
 RELOAD_RESTORE_FIRST = os.environ.get("POE2_SEARCH_RELOAD_RESTORE_FIRST", "1") != "0"
 
 
+def coin_rows(build) -> list[dict]:
+    """(ITEMS24) One row per Prospero's Coin worn (builder/search/coins.py guide_rows)."""
+    from builder.search import coins
+
+    return coins.guide_rows(build)
+
+
 def squire_gear_rows(build) -> list[dict]:
     """(ITEMS22) One row per item bought for the Squire (Build.squire_gear): give it to your Squire in its Skills Panel.
     PoB's code doesn't hold it (the search adds its lines to the Squire's skills: bridge.setSquireGear)."""
@@ -8621,6 +8634,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # Reload the exported code in this engine and compare every stat (the assumptions aren't in
     # the code, so they're put back first, exactly as the search had them)
     assumptions = list(search.assumptions.active) + squire_gear_rows(build)  # (ITEMS22: the Squire's own gloves)
+    assumptions += coin_rows(build)  # (ITEMS24: Prospero's Coins)
     config_before = dict(build.call("getConfig")["input"])
     trace.append(["play guide + export", round(build.score, 4)])  # (SEARCH64)
     facts, reloaded, mismatched = reload_code(search, code, facts, config_before)
@@ -8734,6 +8748,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "gear": {slot: option.describe() for slot, option in equipped.items()}, "spent": spent,
         # (ITEMS22) the Squire's own items (Gear.squire_gear_round): apart from "gear", whose keys are your slots
         "squire_gear": {slot: option.describe() for slot, option in (getattr(build, "squire_gear", None) or {}).items()},
+        "coins": [{"lines": c["lines"], "note": c["note"]} for c in getattr(build, "coins", None) or []],  # (ITEMS24)
         "why_items": why_items, "why_items_error": why_items_error,  # (SEARCHC1: what each item does for the build)
         "assumptions": assumptions, "flasks": search.gear.flask_report(),
         "verified": not mismatched, "verify_mismatch": mismatched,

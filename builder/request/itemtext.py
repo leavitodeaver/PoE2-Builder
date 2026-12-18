@@ -136,6 +136,9 @@ class ItemText:
     # in one click (the read one first); empty when the rarity is given or settled
     rarity_choices: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # what was worked out, in plain words
+    # (ITEMS24) a unique's anvil weapon row the search chose ("LedgerWeaponBase:<Field> <value>" lines,
+    # base_variants.weapon_row_copies): its base damage / crit / attack rate, shown in place of the base name's
+    weapon_row: dict = field(default_factory=dict)
     error: str | None = None
     omit: list[str] = field(default_factory=list)  # (SLOTS2) a flask's / charm's property lines: not in pob_text
 
@@ -604,6 +607,10 @@ def _read_pob(item: ItemText, rest: list[str]) -> None:
                         "1")
     implicits_left = 0
     for line in rest:
+        row = re.match(r"^LedgerWeaponBase:(\w+) (-?[\d.]+)$", line)
+        if row:  # (ITEMS24: the anvil row's numbers, not a modifier line)
+            item.weapon_row[row.group(1)] = float(row.group(2))
+            continue
         if line in FLAGS:
             if FLAGS[line] not in item.flags:
                 item.flags.append(FLAGS[line])
@@ -650,10 +657,15 @@ def _fill_from_base(item: ItemText, cat: Catalogue) -> None:
             shown.append({"name": label, "value": f"{armour[key]}%" if key == "BlockChance" else str(armour[key]),
                           "augmented": False, "base": True})
     weapon = base.get("weapon") or {}
+    if weapon and item.weapon_row:  # (ITEMS24: the anvil row the item is on, whole: its damage types replace the base's)
+        weapon = {k: v for k, v in weapon.items() if not re.match(r"^[A-Z][a-z]+M(in|ax)$", k)} | item.weapon_row
     if weapon:
-        if weapon.get("PhysicalMax") and "Physical Damage" not in have:
-            shown.append({"name": "Physical Damage", "value": f"{round(weapon['PhysicalMin'])}-{round(weapon['PhysicalMax'])}",
-                          "augmented": False, "base": True})
+        for kind in ("Physical", "Fire", "Cold", "Lightning", "Chaos"):
+            label = f"{kind} Damage" if kind == "Physical" else f"{kind} Damage (base)"
+            if weapon.get(f"{kind}Max") and (kind != "Physical" or "Physical Damage" not in have) and label not in have:
+                if kind == "Physical" or item.weapon_row:
+                    shown.append({"name": label, "value": f"{round(weapon[f'{kind}Min'])}-{round(weapon[f'{kind}Max'])}",
+                                  "augmented": False, "base": True})
         if weapon.get("CritChanceBase") and "Critical Hit Chance" not in have:
             shown.append({"name": "Critical Hit Chance", "value": f"{weapon['CritChanceBase']:.2f}%", "augmented": False,
                           "base": True})

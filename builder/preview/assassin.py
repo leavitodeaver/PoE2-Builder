@@ -13,8 +13,8 @@ models cover what PoB can't:
 - Lethal Venom: regular Poison held to one on the boss, plus the Necrotic Poisons expired ones come back as;
 - Assassin's Mark: Activated by the build's own Immobilises; its Critical Weakness inside the shared model's 10-stack
   cap (mark_cw_hits, AUDIT69 A67-64), its presses charged to your time;
-- notes for the rest: Soul Collector (0 in a fresh arena, rows after a clear), Prospero's Blade (a GAP: the Coins are
-  unpublished), Reaper's Touch's stacks (0 vs a boss).
+- notes for the rest: Soul Collector (0 in a fresh arena, rows after a clear), Prospero's Blade (the coins the search
+  wears, builder/search/coins.py; Soul Contracts a GAP), Reaper's Touch's stacks (0 vs a boss).
 """
 
 from __future__ import annotations
@@ -370,10 +370,16 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         m, n = assassins_mark_model(build, main, stats)
         mods, notes = mods + m, notes + n
     if PROSPEROS_BLADE in have:
-        notes.append({"label": f"Prospero's Coins (Assassin): a GAP{ASTERISK}", "value": "?", "confidence": "LOW",
-                      "basis": ("what a Coin or a Soul Contract does is shown nowhere yet (RESEARCH103: both "
-                                "screenshots; 1.0.0 grep 'coin|soul contract'): not scored, a GAP, not a zero "
-                                f"(RE-CHECK at 1.0){ASTERISK}")})
+        worn = len(getattr(build, "coins", None) or [])  # (ITEMS25: the search's coins, builder/search/coins.py)
+        notes.append({"label": f"Prospero's Coins (Assassin){ASTERISK}", "value": worn, "confidence": "MEDIUM",
+                      "basis": (f"{worn} of 2 coins worn: the search picks each coin's modifier from the 1.0 coin "
+                                "modifiers (Mods Domain 40) and scores it in PoB, with no budget cap only (a coin's "
+                                "price is unknown); each coin's row in the play guide names its odds. Soul Contracts "
+                                "(the node's other unlock): no effect of their own found: most likely the name of the "
+                                "coin system itself (skycoach's 1.0 guide: 'identify and equip up to two Coins through "
+                                "the Soul Contracts system'); the 1.0 tables, PoB's overlay and poe2db hold nothing "
+                                "else under the name (ITEMS25, 17 Dec). UNVERIFIED in game: a GAP, not a zero"
+                                + ASTERISK)})
     if FIRST_BLOOD in have:
         use = bloodstalker_use(build)
         if use is None:
