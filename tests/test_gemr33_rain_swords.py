@@ -23,7 +23,7 @@ def test_sword_count_reads_pobs_projectile_count_else_the_1_0_base():
 
 def test_main_rain_of_steel_scales_with_its_own_projectile_count(monkeypatch):
     monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.5, ""))
-    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.3, "test"))
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.5 * s["Speed"], "test"))  # (its own swords' stuns)
     main = SimpleNamespace(name="Rain of Steel")
     base = {"_boss_power": (20, ""), "Speed": 0.6, "AverageHit": 1000.0, "HitChance": 100.0}
     mods15, notes15, _ = rain.rain_model(SimpleNamespace(), main, base)
@@ -60,3 +60,18 @@ def test_rain_blades_raise_the_limit_by_5_not_10(monkeypatch):
     out = buried.blade_supply(None, SimpleNamespace(name="Boneshatter"), {})
     assert out.limit == buried.BLADE_LIMIT + 5 == 15
     assert out.rate == pytest.approx(0.1 * rain.in_storm(0.4 + buried.NEAR_YOU, 15))
+
+
+def test_main_rain_glory_from_its_own_and_other_skills_heavy_stuns():
+    """(GEMR33 item 3) Every Heavy Stun of the boss feeds Glory: the uses are the largest u <= speed with
+    u = H(u) x 200% Power / 40, H(u) its own swords' stuns at u x swords on the boss + the other skills'."""
+    stats = {"Speed": 0.6}
+    # own 0.1 Heavy Stuns a sword hit, 2 swords on the boss: 0.2 u own; others 0.15 a second; 20 Power: 1 use a stun
+    h = lambda s: 0.1 * s["Speed"] + 0.15  # (Speed: PoB's one sword a use, scaled to u x 2)
+    u, stuns = rain.main_uses(stats, 0.6, 2.0, 20.0, rate=h)
+    assert u == pytest.approx(0.15 / (1 - 0.2), rel=1e-6) and stuns == pytest.approx(u)  # (u = 0.2 u + 0.15)
+    # its own alone can't keep it going (0.2 < 1): with no other source the Glory runs out
+    assert rain.main_uses(stats, 0.6, 2.0, 20.0, rate=lambda s: 0.1 * s["Speed"])[0] == pytest.approx(0.0, abs=1e-6)
+    # enough Heavy Stuns: capped at its own speed
+    assert rain.main_uses(stats, 0.6, 2.0, 20.0, rate=lambda s: 5.0)[0] == pytest.approx(0.6)
+    assert rain.main_uses(stats, 0.6, 2.0, 0.0, rate=lambda s: 5.0) == (0.0, 0.0)

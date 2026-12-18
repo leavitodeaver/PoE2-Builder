@@ -261,14 +261,19 @@ def test_rain_of_steel_is_gated_by_the_builds_heavy_stuns(monkeypatch):
     monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.5, ""))
     stats = {"_boss_power": (20, ""), "Speed": 0.6, "AverageHit": 1000.0, "HitChance": 100.0}
     main = SimpleNamespace(name="Rain of Steel")
-    # as the main skill: each use's swords Heavy Stun often enough (0.5 a sword): it keeps going; rarely: 0
-    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.3, "test"))
+    # as the main skill: each use's swords Heavy Stun often enough (0.5 a sword): it keeps going; rarely, nothing else: 0
+    # (GEMR33: the stand-in's Heavy Stuns scale with its own hits, Speed; a constant part is the other skills')
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.5 * s["Speed"], "test"))
     mods, notes, _ = rain.rain_model(SimpleNamespace(), main, stats)
     on = rain.swords_on_boss(0.5)
     assert mods[0]["value"] == pytest.approx(100 * (on - 1), rel=1e-3) and "enough" in notes[0]["basis"]
-    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.01, "test"))
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.01 * s["Speed"], "test"))
     mods, notes, _ = rain.rain_model(SimpleNamespace(), main, stats)
-    assert mods[0]["value"] == pytest.approx(-100) and "runs out" in notes[0]["basis"]
+    assert mods[0]["value"] == pytest.approx(-100) and "no Glory" in notes[0]["basis"]
+    # (GEMR33) the other skills' Heavy Stuns alone (0.3 a second): 12 Glory a second, 0.3 uses of its 0.6
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.3, "test"))
+    mods, notes, _ = rain.rain_model(SimpleNamespace(), main, stats)
+    assert mods[0]["value"] == pytest.approx(100 * (on / 2 - 1), rel=1e-3) and "0.300 uses a second" in notes[0]["basis"]
 
 
 def test_rain_of_steel_through_skill_model_on_real_stats(engine):

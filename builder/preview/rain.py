@@ -16,11 +16,12 @@ The model (no flat rates):
   RESEARCH). Area modifiers aren't read (an UNDERCOUNT).
 - as a side skill: each sword = PoB's own hit for the Rain of Steel group (its useRates AverageHit x hit chance); the
   time it takes from the main skill (its use time = 1 / its PoB speed) is taken off at the main skill's own DPS.
-- as the main skill: PoB scores it unbounded by Glory (one sword a use at its full attack speed). Its own Heavy Stuns
-  feed it: one use earns (Heavy Stuns a sword x swords on the boss) x 200% Power Glory; 40 or more: it keeps going at its
-  speed, x swords on the boss; less: the Glory runs out, 0 (a DPS MORE on PoB's number; an OVERCOUNT guard).
-Its Buried Blades are builder/preview/buried.py's (a Blade Plunge release explodes those in reach once). Not counted: its
-own swords' Heavy Stun buildup feeding Glory (an UNDERCOUNT).
+- as the main skill: PoB scores it unbounded by Glory (one sword a use at its full attack speed). Every Heavy Stun of
+  the boss feeds it (GEMR33): its own swords' (swords on the boss a use) and the build's other hitting skills'
+  (models.heavy_stun_rate's MECH95 buildup), 200% Power Glory each, 40 a use: its uses are the most up to its speed that
+  Glory pays (main_uses), x swords on the boss (a DPS MORE on PoB's number; no Heavy Stun at all: 0, said).
+Its Buried Blades are builder/preview/buried.py's (a Blade Plunge release explodes those in reach once). Not counted: as
+a side skill, its own swords' Heavy Stun buildup feeding Glory (an UNDERCOUNT).
 """
 
 from __future__ import annotations
@@ -73,6 +74,35 @@ def swords_on_boss(boss_radius: float, swords: float | None = None) -> float:
     return in_storm(max(0.0, boss_radius) + IMPACT_RADIUS, swords)
 
 
+def main_uses(stats: dict, speed: float, on_boss: float, power: float, rate=None) -> tuple[float, float]:
+    """(GEMR33, the manager 18 Dec 09:22 item 3; an UNDERCOUNT) Rain of Steel as the main skill: (its uses a second, the
+    boss's Heavy Stuns a second at them). Glory comes from every Heavy Stun of the boss ("Build Glory by Heavy Stunning
+    enemies"), its own swords' and the build's other hitting groups' (models.heavy_stun_rate reads both: MECH95's
+    _buildup_others); 40 Glory a use. Its own hits a second are `on_boss` swords a use, so the uses are the largest u up
+    to its `speed` with u = H(u) x 200% Power / 40, H(u) the Heavy Stun rate with its hits at u x on_boss (PoB's stats
+    score one sword a use at `speed`). Before, its own Heavy Stuns alone (all or nothing): 0 unless one use's swords
+    earned 40 Glory, while the other skills' stuns were scaled by its swords."""
+    from builder.search import models
+
+    rate = rate or (lambda s: models.heavy_stun_rate(s)[0])
+    raw = models.number(stats.get("Speed"))
+    if speed <= 0 or raw <= 0 or power <= 0:
+        return 0.0, 0.0
+
+    def heavy_at(u: float) -> float:
+        return max(0.0, rate({**stats, "Speed": raw * (u * on_boss / speed)}))
+    u = speed
+    for _ in range(200):  # (from the top: H rises with u, so this falls to the largest fixed point)
+        nxt = min(speed, heavy_at(u) * GLORY_PER_POWER * power / GLORY_COST)
+        if abs(nxt - u) <= 1e-9 * max(1.0, speed):
+            u = nxt
+            break
+        u = nxt
+    if u <= 1e-6 * speed:  # (its own stuns alone can't pay: the Glory runs out, 0)
+        u = 0.0
+    return u, heavy_at(u)
+
+
 def gated_uses(heavy_stuns: float, power: float, own_speed: float) -> float:
     uses = max(0.0, heavy_stuns) * GLORY_PER_POWER * max(0.0, power) / GLORY_COST
     return min(uses, own_speed) if own_speed > 0 else uses
@@ -105,12 +135,12 @@ def rain_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
         # its own Heavy Stuns feed it: PoB's rate is one sword a use at its full speed, so one use (on_boss swords)
         # earns per_use Glory; it keeps going at its speed only if that is 40+, else the Glory runs out (0, said)
         speed = models.number(models.at_main_share(stats).get("Speed"))
-        per_use = (heavy / speed if speed > 0 else 0.0) * on_boss * GLORY_PER_POWER * power
-        uses = speed if per_use >= GLORY_COST else 0.0
+        uses, stuns = main_uses(stats, speed, on_boss, power)  # (GEMR33: every Heavy Stun feeds Glory)
         factor = uses * on_boss / speed if speed > 0 else 0.0
-        base = (f"each use's {on_boss:.2f} swords Heavy Stun the boss {per_use / (GLORY_PER_POWER * power) if power else 0:.2f} "
-                f"times, {per_use:.0f} Glory of the 40 the next use needs ("
-                + ("enough: it keeps going at its speed" if uses else "not enough: the Glory runs out, 0") + "); " + base)
+        base = (f"the boss Heavy Stunned {stuns:.3f} times a second (its own {on_boss:.2f} swords a use and the build's "
+                f"other hitting skills: {heavy_how}), {stuns * GLORY_PER_POWER * power:.1f} Glory a second for 40 a use ("
+                + ("enough: it keeps going at its speed" if uses >= speed - 1e-9 else
+                   f"{uses:.3f} uses a second" if uses > 0 else "none: no Glory, 0") + "); " + base)
         mods = [models.raw_mod("DPS", "MORE", 100.0 * (factor - 1), main.name)]
         return mods, [{"label": label, "value": f"x{factor:.3f}", "confidence": "LOW",
                        "basis": f"as the main skill: {uses:.3f} uses a second of the {speed:.2f} PoB scores, {base}",
