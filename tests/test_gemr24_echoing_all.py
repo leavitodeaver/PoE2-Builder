@@ -18,14 +18,15 @@ def test_echoing_strikes_consumes_all_frenzy_charges():
 
 
 def test_split_gives_it_what_the_others_leave_up_to_its_uses_x_the_maximum():
-    # 2 Frenzy a second made, another consumer spends 0.5 a second; Echoing Strikes used 1/12.8 a second, maximum 3
+    # 2 Frenzy a second made, another (one-a-use) consumer spends 0.5 a second; Echoing Strikes used 1/12.8 a second, maximum 3
+    # (GEMR32: the stand-in was "Eviscerate", which consumes ALL its Frenzy Charges since GEMR32: a placeholder name now)
     uses = 1 / 12.8
-    split = conditions.consume_all_split({"Eviscerate": 0.5, "Echoing Strikes": uses}, "Frenzy", 2.0, 3.0)
+    split = conditions.consume_all_split({"One-a-use Spender": 0.5, "Echoing Strikes": uses}, "Frenzy", 2.0, 3.0)
     take, presses, _how = split["Echoing Strikes"]
     assert presses == pytest.approx(uses)
     assert take == pytest.approx(uses * 3.0)  # (capped by its uses x the maximum: 3 charges a use)
     # starved: the other consumer takes nearly all
-    split = conditions.consume_all_split({"Eviscerate": 1.9, "Echoing Strikes": uses}, "Frenzy", 2.0, 3.0)
+    split = conditions.consume_all_split({"One-a-use Spender": 1.9, "Echoing Strikes": uses}, "Frenzy", 2.0, 3.0)
     assert split["Echoing Strikes"][0] == pytest.approx(0.1)
 
 

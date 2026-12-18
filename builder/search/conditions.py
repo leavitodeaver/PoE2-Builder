@@ -3395,6 +3395,12 @@ CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION),
 # EchoingStrikesPlayer, game 27434897; poe2db Echoing_Strikes): one charge a use gave it 1 + 1 afterimages a use (an
 # UNDERCOUNT; its afterimages are 1 + 1 per charge consumed)
 CONSUMES_ALL["Frenzy"] = (*CONSUMES_ALL["Frenzy"], "Echoing Strikes")
+# (GEMR32, found probing MECHR38's row 2: an UNDERCOUNT) Eviscerate: "Consumes your Frenzy Charges to teleport to enemies
+# around you and Strike them" (the 1.0 overlay act_str.lua EvisceratePlayer description; its Strikes are
+# eviscerate_number_of_flickers_per_frenzy_charges_consumed a charge, r10_gemr1.eviscerate_factor's "each use spends all").
+# As a one-a-use consumer its ask was its uses a second, so at most one charge a use reached it (probe POE2T32952: 0.22/s
+# reached of 0.66 made)
+CONSUMES_ALL["Frenzy"] = (*CONSUMES_ALL["Frenzy"], "Eviscerate")
 # (GEMR25) the CONSUMES_ALL skills the player presses, so whose order beside the one-a-use consumers is a play
 # (models.CONSUME_FIRST): all but Vile Communion, whose consumption is its own timed tick, not a press
 CONSUME_FIRST_SKILLS = frozenset(n for names in CONSUMES_ALL.values() for n in names if n != VILE_COMMUNION)

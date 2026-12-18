@@ -59,3 +59,10 @@ def test_eviscerate_for_records_k_and_resets_it(monkeypatch):
     assert build.frenzy_busy_k == pytest.approx(4 / (5.8 * 1.5))
     g.eviscerate_for(SimpleNamespace(build=build), SimpleNamespace(name="Sword Slash", group=1), {"Speed": 1.0})
     assert build.frenzy_busy_k == 0.0
+
+
+def test_eviscerate_consumes_all_its_frenzy_charges():
+    # (GEMR32: "Consumes your Frenzy Charges ..." : all the charges made reach it, up to its uses x the maximum)
+    assert "Eviscerate" in conditions.CONSUMES_ALL["Frenzy"] and "Eviscerate" in conditions.CONSUME_FIRST_SKILLS
+    out = conditions.consume_all_split({"Eviscerate": 0.22}, "Frenzy", 0.66, 3)
+    assert out["Eviscerate"][0] == pytest.approx(0.66)
