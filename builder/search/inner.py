@@ -37,6 +37,7 @@ from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, 
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, import10
+from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
 from builder.search.gems import META_LABEL, PERSISTENT_LABEL, Gems
 from builder.search.jewels import Jewels
@@ -2193,6 +2194,7 @@ class Search:
             "infused": self.assumptions.infused, "infused_skipped": self.assumptions.infused_skipped,
             "problems": self.problems,
             "unfinished": unfinished.rows(self.build),  # (SEARCHD1 hook: what a deadline cut, carried with the line)
+            "coarse_parts": coarse_fill.state(self),  # (SEARCHB34: the coarse pass's picks, for the end's notes)
             # (SEARCH64; GEM70 via the manager 5 Dec 19:10) the relevel step's notes go on with the line: finalize runs
             # in a fresh Search on another worker, and Gems.level_rows read none there ("Gem level:" rows lost)
             "relevel_notes": [dict(n) for n in getattr(self.gems, "relevel_notes", [])],
@@ -2294,6 +2296,7 @@ class Search:
         self.build.equipped = dict(state["equipped"])
         self.build.locked_slots = set(state["locked"])
         unfinished.load(self.build, state.get("unfinished"))  # (SEARCHD1 hook: the line's rows go on with it)
+        coarse_fill.load(self, state.get("coarse_parts"))  # (SEARCHB34)
         self.gems.relevel_notes = [dict(n) for n in state.get("relevel_notes") or []]  # (SEARCH64; GEM70: level_rows)
         self.gems.corpse_pair_log = [dict(n) for n in state.get("corpse_pairs") or []]  # (SEARCH72)
         self.build.objective.multipliers = dict(state.get("multipliers") or {})
@@ -7082,7 +7085,7 @@ def seed_numbers(objective: Any, stats: dict) -> dict:
 
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
-                  last: bool = False) -> dict:
+                  last: bool = False, coarse: float = 0.0) -> dict:
     """`goal` overrides the request's (a balanced run's boss-DPS searches); the result's `value` is
     on that goal, so the run ranks results on its own goal from `dps` and `clear`. `full`: scored on PoB's Full
     DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage)."""
@@ -7091,10 +7094,15 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     wall, left_out = time.perf_counter(), clock.paused()
     search = Search(engine, report, payload, skeleton, seed, goal=goal, full=full)
     start = floor = seed_start = None
+    coarse_row = None
     if state is not None:
         search.load(state)
         if full:
             search.include_in_full_dps()
+        if coarse > 0 and coarse_fill.on():
+            # (SEARCHB34, THE USER 18 Dec: coarse first, then fine) every open part of the line's build filled before the
+            # fine pass's steps; before a restarted line's floor, so the floor it never falls below is the whole build
+            coarse_row = coarse_fill.coarse_pass(search, min(deadline, clock.now() + coarse), "task")
         if state.get("restarted"):
             # A line restarted from the best line's state (run.restart_behind) starts with a kick from its own rng:
             # the search is deterministic from a state until its first kick, which a 235 s round seldom reaches, so
@@ -7138,7 +7146,10 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         if kept is not None and kept["score"] > search.build.score:
             search.build.restore(kept)
         search.keep_feasible()
+    coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (SEARCHB34: the fine pass reached them)
     summary = search.summary()
+    if coarse_row is not None:
+        summary["coarse"] = coarse_row
     if getattr(search, "line_regrow_rows", None) is not None:
         summary["line_regrow"] = search.line_regrow_rows
     # The task's wall time and what its clock left out as suspended (the queue's holds), to check the budget held
@@ -9002,6 +9013,14 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # uptime. Weigh them first; the polish's conditions rounds refresh them as before
     search.weigh_uptimes()
     trace.append(["weighed", round(build.score, 4)])
+    if coarse_fill.on():  # (SEARCHB34: whatever the fine pass left open is filled before finalize's polish, its fine part)
+        try:
+            row = coarse_fill.coarse_pass(search, min(deadline, clock.now() + coarse_fill.FINAL_SHARE * polish_seconds),
+                                          "finalize")
+            trace.append([f"coarse fill ({row['seconds']:.0f} s; open before {row['before']}, after {row['after']})",
+                          round(build.score, 4)])
+        except Cancelled:
+            pass
     if spend <= 0 and QUICK_FILL and not QUICK_FILL_FIRST and tree_pass <= 0 and spend_points_on():
         # (FINALIZE4: no window reserved (a retry, a run planned without it): the quick fill still spends the points)
         try:
@@ -9040,6 +9059,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 trace.append(["supports restored", round(before["score"], 4)])
             trace.append(["supports", round(build.score, 4)])
         search.run(deadline, escalate=False, feasible_first=True)
+        coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (SEARCHB34)
         trace.append(["polish", round(build.score, 4)])
     except Cancelled:
         pass
@@ -9439,6 +9459,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         why_items, why_items_error = why_items_safe(search.gear)
         trace.append(["why items", round(build.score, 4)])  # (FINALIZE3: its cost in the trace)
     spent_points_row(search)  # (FINALIZE1: "N passive points unspent", a "Not finished" row, before the rows are read)
+    coarse_lines: list[str] = []
+    if coarse_fill.on():  # (SEARCHB34: each coarse pick the fine pass never judged, and the safety net if it fired)
+        coarse_fill.unreached_notes(search)
+        coarse_lines = coarse_fill.safety_net_notes(search, coarse_fill.open_sockets(search))
     spent_spirit_row(search, line_resume)  # (FINALIZE1: "N Spirit unreserved", the same)
     spent_jewels_row(search)  # (FINALIZE1: "N allocated jewel sockets empty", the same)
     added = build.objective.added_report()
@@ -9487,6 +9511,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "corpse_pairs": list(getattr(search.gems, "corpse_pair_log", []))[-20:],  # (SEARCH72: the pair's trials)
         "gem_levels": search.gems.level_rows(),  # (GEM65: gems the relevel step left lower and curses short of the boss)
         "unfinished": unfinished.rows(build),  # (SEARCHD1 hook: the delivered build's rows, run.unfinished_rows)
+        "coarse_fill": {"rows": list(getattr(search, "coarse_rows", None) or []), "safety_net": coarse_lines,
+                        "parts": coarse_fill.state(search)} if coarse_fill.on() else None,  # (SEARCHB34)
         "press_choices": dict(delivered_press),  # (FINALIZE5: the delivered play, so a re-score can reproduce it)
         "tail_costs": {**tail_costs(trace, finish_here,  # (FINALIZE5: the required tail's measured seconds)
                                     hard_at=None if hard.end is None else hard.end - started),  # (FINALIZE6: light forms)
