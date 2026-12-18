@@ -983,6 +983,46 @@ def soaked_stance_ground(stance: dict[str, tuple], grounds: dict[str, tuple], so
     return out
 
 
+# (MECHR31, MECHR26's unread list rows 43 / 91, an UNDERCOUNT) Opening Blow damage lines. KeywordPopups OpeningBlow: "A
+# Hit is considered an Opening Blow if the enemy hit is above a certain life threshold ... Unique at 95%". The passive
+# tree's 1.0 lines "Opening Blows deal N% increased Damage" (24 / 60) and "Opening Blows have N% increased Critical Damage
+# Bonus" (30 / 45), and UniqueDomhanMonk6's "Opening Blows deal 50% increased Damage": PoB parses none (screened on real
+# PoB, POE2T32221: 0 mods each, no DPS moved, though the resolver's Opening Blow window turned the Full Life box on), and
+# no code read them (checked: git grep of the open tips' builder / engine / ledger for the stat ids, "Opening Blow" and the
+# lines' words: only conditions.OPENING_BLOW_TEXT, the window, and assassin.py's undefined-term note). Read here as PoB
+# mods under the enemy's FullLife condition (PoB's Full Life box sets enemy Condition:FullLife, ConfigOptions 1681), so
+# conditions' existing Opening Blow window (opening_blow_share: a Unique's shield and the top 5% of its Life) weighs them;
+# the damage line on Hits only (an Opening Blow is a Hit; its ailments' share of the bonus not read: the lower side).
+# Not read here (named): "N% increased Opening Blow Threshold" (UniqueDomhanMonk4: the window's size; which way the
+# threshold moves the 95% is UNVERIFIED), "Freezes / Heavy Stuns targets with Opening Blows", "Gain N Life on dealing an
+# Opening Blow", "N% increased Magnitude of Damaging Ailments you inflict with Opening Blows".
+OPENING_BLOW_DAMAGE = re.compile(r"^Opening Blows deal (\d+(?:\.\d+)?)% increased Damage$", re.I)
+OPENING_BLOW_CRIT = re.compile(r"^Opening Blows have (\d+(?:\.\d+)?)% increased Critical Damage Bonus$", re.I)
+OPENING_BLOW_ENTRY = "model-mechr31-opening-blows"
+
+
+def opening_blow_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the Opening Blow damage lines (the note above); ([], []) without one or under 0.5."""
+    if not rules10.on():
+        return [], []
+    texts = [str(t).strip() for t in texts or ()]
+    dmg = sum(float(m.group(1)) for t in texts if (m := OPENING_BLOW_DAMAGE.match(t)))
+    crit = sum(float(m.group(1)) for t in texts if (m := OPENING_BLOW_CRIT.match(t)))
+    if dmg <= 0 and crit <= 0:
+        return [], []
+    mods = ([raw_mod("Damage", "INC", dmg, enemy_condition="FullLife", hit_only=True)] if dmg > 0 else []) + (
+        [raw_mod("CritMultiplier", "INC", crit, enemy_condition="FullLife", hit_only=True)] if crit > 0 else [])
+    parts = ([f"{dmg:g}% increased Damage"] if dmg > 0 else []) + (
+        [f"{crit:g}% increased Critical Damage Bonus"] if crit > 0 else [])
+    return mods, [{"label": "Opening Blows: their damage lines*", "value": ", ".join(parts), "confidence": "MEDIUM",
+                   "entry": OPENING_BLOW_ENTRY,
+                   "basis": ("PoB reads none of these lines; applied to Hits against an enemy on Full Life, which the "
+                             "Opening Blow window weighs (a Unique boss: its shield and its Life above 95%, KeywordPopups "
+                             "OpeningBlow). Not read: the Opening Blow Threshold line, Freeze / Heavy Stun / Life on "
+                             "Opening Blows, and the bonus on the ailments those Hits inflict"),
+                   "play": "Open on the boss with your hardest Hit: the bonus counts only while it is above 95% of its Life"}]
+
+
 # --- Greentusk (1.0 unique sword, GreentuskUnique, one stat over three lines; the overlay's ModItemExclusive 6378) ------
 # "Hits do not remove the Parried Debuff while in your Main Hand": a main skill that consumes Parried (models.
 # PARRY_CONSUMERS) keeps it on for its hits with the main hand. Read as models.parried_keep's chance not to consume,

@@ -796,3 +796,22 @@
   sources: ["data/pob-tree-1_0/tree.json (node 9029)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 4999-5017",
             "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3068-3071"]
   status: proposed
+
+- id: model-mechr31-opening-blows
+  title: 'Opening Blow damage lines (1.0 tree / Domhan''s monk unique): "Opening Blows deal N% increased Damage", "Opening Blows have N% increased Critical Damage Bonus"'
+  kind: model
+  model: opening_blow_mods
+  match: '^Opening Blows (?:deal \d+(?:\.\d+)?% increased Damage|have \d+(?:\.\d+)?% increased Critical Damage Bonus)$'
+  stats: [opening_strike_damage_+%, opening_strike_critical_damage_bonus_+]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread list rows 43 / 91, an UNDERCOUNT). PoB parses neither line (real PoB screen POE2T32221: 0
+    mods, no DPS move; the resolver's Opening Blow window already turned the Full Life box on). Read as Damage /
+    CritMultiplier INC on Hits under the enemy's FullLife condition (PoB's Full Life box: ConfigOptions 1681), so
+    conditions.opening_blow_share (KeywordPopups OpeningBlow: a Unique above 95% of its Life, its shield first) weighs it.
+    POE2T32224: the modelled line equals PoB's own "24% increased Damage against Enemies on Full Life" with the box on
+    (AverageDamage 104.0 -> 148.7) and is 0 with it off. Not read (named): the Opening Blow Threshold line, Freeze /
+    Heavy Stun / Life on Opening Blows, the bonus on those Hits' ailments. poe2db not checked (UNVERIFIED second source).
+  sources: ["builder/search/mechr1.py (opening_blow_mods)", "builder/search/assumptions.py (models(), after totem_kind_limits)"]
+  status: proposed

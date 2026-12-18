@@ -9550,6 +9550,9 @@ class Assumptions:
         # (MECHR1: '+N to maximum number of Summoned Totems which cast Spells / use Attacks / use Melee Attacks')
         mr1t_mods, mr1t_notes = mechr1.totem_kind_limits(source_lines, found)
         stat_mods, stat_notes = stat_mods + mr1t_mods, stat_notes + mr1t_notes
+        # (MECHR31: "Opening Blows deal N% increased Damage" / "... Critical Damage Bonus": PoB parses neither)
+        mr31ob_mods, mr31ob_notes = mechr1.opening_blow_mods(line_texts)
+        stat_mods, stat_notes = stat_mods + mr31ob_mods, stat_notes + mr31ob_notes
         if main is not None and main.attack and rules10.on():  # (MECHR1: Wind Blades from the main group's support)
             mr1w_k = next((number((r.get("supportStats") or {}).get(mechr1.WIND_BLADE_STAT)) for r in build.call(
                 "activeSkills", supportStats=[mechr1.WIND_BLADE_STAT])["skills"] if r.get("name") == main.name
