@@ -510,9 +510,9 @@ def flask_removals(removals: dict, lines: Iterable[str], flask_rates) -> dict:
 #   mean well above N both readings give ~1, near N they differ), 0 when N is above the limit. The line's value x that
 #   share, as the plain PoB line (an average over the fight: increased Damage is linear in it).
 # - "per Buried Blade": the value x `alive` (the average count, already capped at the limit).
-# Not read here: "Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence" (3 nodes; not in CLAIMS.tsv, a TREAD
-# gap told to TREADM1): conditions' Rage model reads Rage gains from the lines' text, and a share-scaled gain needs a hook
-# there (model-needed, MODELS.tsv).
+# "Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence" (3 nodes) is read further down, not by these two
+# patterns: RAGE_WHILE_BLADE / rage_while_blade (MODEL11 771f4cfd3), called from conditions' Rage reader, scales the
+# plain Rage gain by the same Blade presence share BLADES_WHILE uses.
 BLADES_WHILE = re.compile(r"^(\d+(?:\.\d+)?)% increased (Damage|Lightning Damage) while (?:a|at least (\d+)) Buried Blades? "
                           r"(?:is|are) in your Presence$", re.I)
 BLADES_PER = re.compile(r"^(\d+(?:\.\d+)?)% increased (Rage effect|Magnitude of Shock you inflict) per Buried Blade in your "
