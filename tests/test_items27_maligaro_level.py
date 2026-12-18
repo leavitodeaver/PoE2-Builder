@@ -35,3 +35,19 @@ def test_rows_level_1_and_20_against_the_run_level():
 def test_no_skill_still_names_both_levels():
     rows = infiltrator.maligaro_level_rows(SimpleNamespace(), None)
     assert [r["value"] for r in rows] == ["level 1", "level 20"]
+
+
+def test_cadigans_note_survives_a_maligaro_main_skill(monkeypatch):
+    """AUDIT106 A67-443: the level rows sit after the Grand Heist chain, so Cadigan's Masterwork's GAP note stays."""
+    from builder.preview import shadow
+
+    monkeypatch.setattr(infiltrator, "allocated", lambda build: frozenset({infiltrator.GRAND_HEIST}))
+    monkeypatch.setattr(shadow, "is_shadow", lambda build: False)
+    main = SimpleNamespace(name="Maligaro's Extraction")
+    for option, want in ((infiltrator.CADIGANS_MASTERWORK, "Cadigan's Masterwork"),
+                         (infiltrator.MALIGAROS_PERFECTION, "Maligaro's Perfection")):
+        monkeypatch.setattr(infiltrator, "heist_option", lambda build, o=option: o)
+        _, notes = infiltrator.infiltrator_model(_Build(20), main, {})
+        labels = [n["label"] for n in notes]
+        assert any(x.startswith(want) for x in labels), labels
+        assert sum(x.startswith("Maligaro's Extraction at level") for x in labels) == 2, labels

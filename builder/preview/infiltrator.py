@@ -790,13 +790,14 @@ def infiltrator_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
                       "basis": (f"its extra Impale Extracted a hit is scored with Maligaro's Workshop's Spectral Impale "
                                 f"only (an UNDERCOUNT without it); Maligaro's Extraction: scored where it is a skill of "
                                 f"the build, its level rising with the arm's item level (the level rows){ASTERISK}")})
-    if option == MALIGAROS_PERFECTION or getattr(main, "name", None) == MALIGAROS_EXTRACTION:
-        notes += maligaro_level_rows(build, main)
     elif option == CADIGANS_MASTERWORK:
         notes.append({"label": f"Cadigan's Masterwork (The Grand Heist): a GAP{ASTERISK}", "value": "?",
                       "confidence": "LOW",
                       "basis": (f"1-3 random Runic Modifiers an area (52 / 35 / 13%); the Runic Modifier pool is "
                                 f"unpublished: not scored, a GAP, not a zero (RE-CHECK at 1.0){ASTERISK}")})
+    # (ITEMS27; AUDIT106 A67-443: after the chain, so it never cuts the Cadigan's branch off)
+    if option == MALIGAROS_PERFECTION or getattr(main, "name", None) == MALIGAROS_EXTRACTION:
+        notes += maligaro_level_rows(build, main)
     unscored = [n for n in NOT_SCORED if n in have]
     if unscored:
         notes.append({"label": f"Infiltrator nodes not scored{ASTERISK}", "value": 0, "confidence": "LOW",
