@@ -254,9 +254,9 @@ def test_lucky_deflect_reads_every_published_stealth_source():
     mods, notes = parse7_lines.lucky_deflect_stealth([LUCKY], 11.0, 1346.8, rate, how, all_sources=True)
     share = 1 - math.exp(-4 * 0.4)
     assert f"{100 * (0.11 + share * 0.11 * 0.89):.1f}%" in notes[0]["value"]
-    assert "Shadowstep / Eclipse not read" in notes[0]["basis"] and "entering Stealth" in notes[0]["play"]
+    assert "Eclipse not read" in notes[0]["basis"] and "entering Stealth" in notes[0]["play"]
     _, plain = parse7_lines.lucky_deflect_stealth([LUCKY], 11.0, 1346.8, 0.25, "marks")
-    assert "Shroud / Duplicity / Assassin Stealth not read" in plain[0]["basis"]
+    assert "no Shroud / Duplicity / Assassin Stealth published" in plain[0]["basis"]
     src = inspect.getsource(assumptions.Assumptions.models)
     assert 'p7_lucky.stealth_entries_read(\n                getattr(build, "stealth_entries", None)' in src
     assert "all_sources=lucky_all" in src

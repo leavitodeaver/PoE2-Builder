@@ -56,3 +56,27 @@ def test_the_stance_and_blade_plunge_blocks_call_it_and_the_ledger_names_it():
     src = inspect.getsource(assumptions.Assumptions.models)
     assert src.count("hiltless_blood_loss(build, main, line_texts,") == 2
     assert ledger.model_entry(ADDED).id == "parse20-model-hiltless-blood-loss-added"
+
+
+def test_every_real_preset_has_a_melee_share_from_its_hit_list():
+    """(PARSE20, the manager 18 Dec 12:44) Thorns Retaliation reads each preset's melee share: the 7 presets RESEARCH #42
+    didn't read now come from their hit lists' skill types (Melee-typed lower, every Attack upper), never 0 by default."""
+    from builder.search import bosses, models
+
+    real = [b for b in bosses.PRESETS if b != models.THORNS_WORST]
+    assert set(real) <= set(models.THORNS_MELEE_SHARE)
+    for boss in real:
+        low, high = models.THORNS_MELEE_SHARE[boss]
+        assert 0 <= low <= high <= 1
+    assert models.THORNS_MELEE_SHARE["The Bodach"] == (8 / 42, 32 / 42)
+    assert models.boss_melee_share("Olroth, Origin of the Fall")[0] == pytest.approx(6 / 25)
+    assert models.boss_melee_share(models.THORNS_WORST)[0] == 0.0  # (Zarokh's 0 stays the worst case's gain)
+
+
+def test_fidelio_adds_shadowstep_unless_the_ambush_model_publishes_it():
+    """(PARSE20, the manager's (3)) Shadowstep's Stealth entries feed Fidelio's Lucky Deflect at its PoB use rate
+    (r10_gemr1.stealth_entry_rate), added only when the published Stealth parts lack it (never twice)."""
+    src = inspect.getsource(assumptions.Assumptions.models)
+    at = src.index("p7_lucky.stealth_entries_read(")
+    part = src[at:at + 1600]
+    assert '"Shadowstep" not in lucky_pub' in part and 'stealth_entry_rate(build, lucky_grp, "Shadowstep", stats)' in part

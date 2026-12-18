@@ -11035,6 +11035,21 @@ class Assumptions:
             # UNDERCOUNT for a Fidelio build entering Stealth by Shroud / Duplicity / the Assassin's nodes
             lucky_rate, lucky_how, lucky_all = p7_lucky.stealth_entries_read(
                 getattr(build, "stealth_entries", None), lucky_rate, lucky_how)
+            lucky_pub = (getattr(build, "stealth_entries", None) or {}).get("parts") or {}
+            if "Shadowstep" not in lucky_pub:
+                # (PARSE20, the manager 18 Dec 12:44 (3)) Shadowstep (Nightwalker's dodge-roll Spell, GrantsStealth) at
+                # its PoB use rate (r10_gemr1.stealth_entry_rate, as Explosive Retreat reads it); the Ambush model
+                # doesn't publish it (FOR mech-r1), so it is added here only, never twice
+                from builder.search import r10_gemr1 as lucky_g1
+
+                for lucky_grp in build.groups():
+                    if lucky_grp.get("enabled", True) and any(
+                            x.get("name") == "Shadowstep" for x in lucky_grp.get("skills") or []):
+                        lucky_ss, lucky_ss_how = lucky_g1.stealth_entry_rate(build, lucky_grp, "Shadowstep", stats)
+                        if lucky_ss > 0:
+                            lucky_rate += lucky_ss
+                            lucky_how = f"{lucky_how}; {lucky_ss_how}"
+                        break
             lucky_seen = build.call("setAssumptions", mods=[m for m in self.mods or []
                                                            if m.get("tag") != p7_lucky.LUCKY_DEFLECT_TAG],
                                     fields=["DeflectChance", "DeflectionRating"])["stats"]
