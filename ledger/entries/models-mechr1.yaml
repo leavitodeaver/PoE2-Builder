@@ -897,3 +897,32 @@
     smaller Poison build floors to 0 (POE2T32243-45).
   sources: ["builder/search/conditions.py (WITHER_PER_NECROTIC)"]
   status: proposed
+- id: model-mechr31-shield-skill-damage
+  title: '"N% increased Damage with Shield Skills" (Colossal Shield) and Mighty Tower "... per 2% Chance to Block Attack Damage"'
+  kind: model
+  model: shield_skill_mods
+  match: '^\d+(?:\.\d+)?% increased Damage with Shield Skills(?: per 2% Chance to Block Attack Damage)?$'
+  stats: [damage_+%_with_shield_skills, damage_+%_with_shield_skills_per_2%_attack_block]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread rows 582 / 583, an UNDERCOUNT). PoB parses neither (POE2T32249); no reader on mech-r1,
+    gem-10, parse-3, items-17 or main. Damage INC on every enabled skill with PoB's RequiresShield type (no game keyword
+    for "Shield Skill"); Mighty Tower's per 2% at PoB's Attack Block chance, floor(block / 2) steps. POE2T32250 (Shield
+    Charge): the 50% line 47.55 -> 87.76, equal to PoB's plain 50% increased Damage; Mighty Tower at 25% block +36%.
+  sources: ["builder/search/mechr1.py (shield_skill_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr31-shredding-force
+  title: 'Shredding Force: "N% increased Critical Damage Bonus for each Enemy you''ve Pinned in the past 8 seconds, up to M%"'
+  kind: model
+  model: shredding_force_mods
+  match: '^\d+(?:\.\d+)?% increased Critical Damage Bonus for each Enemy you''ve Pinned in the past \d+(?:\.\d+)? seconds'
+  stats: [critical_strike_multiplier_+_per_enemy_pinned_in_past_8_seconds]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread row 628, an UNDERCOUNT). PoB half-parses it and moves nothing (POE2T32248). On a lone boss:
+    CritMultiplier INC N x min(1, 8 s x the build's Pins a second) (Conditions' build.pin_rate; no Pin: 0). Not yet
+    checked on real PoB with a Pin source (UNVERIFIED live; pure tests only).
+  sources: ["builder/search/mechr1.py (shredding_force_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed

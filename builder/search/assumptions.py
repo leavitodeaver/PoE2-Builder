@@ -9558,6 +9558,17 @@ class Assumptions:
                        for slot, o in (getattr(build, "equipped", None) or {}).items() if slot in ("Weapon 1", "Weapon 2")]
         mr31ms_mods, mr31ms_notes = mechr1.martial_spell_mods(line_texts, mr31ms_held)
         stat_mods, stat_notes = stat_mods + mr31ms_mods, stat_notes + mr31ms_notes
+        if any(mechr1.SHIELD_SKILL_DAMAGE.match(t.strip()) or mechr1.SHIELD_SKILL_PER_BLOCK.match(t.strip())
+               for t in line_texts):  # (MECHR31: Colossal Shield / Mighty Tower, on the build's Shield Skills)
+            mr31sh_names = [s["name"] for s in skills if not s.get("disabled")
+                            and "RequiresShield" in set(skill_types_of(build.ctx, s["name"]))]
+            mr31sh_mods, mr31sh_notes = mechr1.shield_skill_mods(
+                line_texts, mr31sh_names, number(build.call("stats", fields=["BlockChance"]).get("BlockChance")))
+            stat_mods, stat_notes = stat_mods + mr31sh_mods, stat_notes + mr31sh_notes
+        if any(mechr1.SHREDDING_FORCE.match(t.strip()) for t in line_texts):  # (MECHR31: Shredding Force, its Pins)
+            mr31sf_mods, mr31sf_notes = mechr1.shredding_force_mods(
+                line_texts, number((getattr(build, "pin_rate", None) or (0.0, ""))[0]))
+            stat_mods, stat_notes = stat_mods + mr31sf_mods, stat_notes + mr31sf_notes
         if any(mechr1.BLINDED_PRESENCE.match(t.strip()) for t in line_texts):  # (MECHR31: Blistering Sandstorm)
             mr31bp_mods, mr31bp_notes = mechr1.blinded_presence_mods(
                 line_texts, self.fight_metres()[0],

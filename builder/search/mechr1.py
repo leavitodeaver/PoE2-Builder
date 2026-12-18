@@ -333,6 +333,74 @@ def blinded_presence_mods(texts, metres: float, presence: float) -> tuple[list[d
                   "Enemies' line, weighed by the resolver's Blinded uptime (no Blind source: 0). Adds not counted")}]
 
 
+# --- Shield Skill damage: "N% increased Damage with Shield Skills" (Colossal Shield and the tree's small nodes) and
+# Mighty Tower's "N% increased Damage with Shield Skills per 2% Chance to Block Attack Damage" (MECHR31; MECHR26's
+# unread rows 582 / 583, an UNDERCOUNT for shield-skill builds) -----------------------------------------------------------
+# PoB parses neither (screen POE2T32249, Shield Charge: unsupported, nothing moves); nothing reads them (checked: git grep
+# -i "Damage with Shield Skills|with_shield_skills" over builder/search, builder/preview and engine on mech-r1, gem-10,
+# parse-3, items-17 and main, 18 Dec: no hit; poe2db not checked: UNVERIFIED there). A Shield Skill: no KeywordPopups
+# entry (checked: "shield" in KeywordPopups game-27464856: Shields / Energy Shield only); PoB's own word for them is the
+# RequiresShield skill type (ModParser "cannot use shield skills" = SkillType.RequiresShield), carried by Shield Charge,
+# Shield Wall, Resonating Shield ... So: Damage INC on every enabled skill of the build with RequiresShield; Mighty
+# Tower's per 2% at PoB's Attack Block chance (BlockChance), floor(block / 2) x N.
+SHIELD_SKILL_DAMAGE = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage with Shield Skills$", re.I)
+SHIELD_SKILL_PER_BLOCK = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage with Shield Skills per 2% Chance to Block Attack "
+                                    r"Damage$", re.I)
+SHIELD_SKILL_ENTRY = "model-mechr31-shield-skill-damage"
+
+
+def shield_skill_mods(texts, shield_skills, block: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the Shield Skill damage lines (see above) on each of `shield_skills` (names with RequiresShield);
+    `block` PoB's Attack Block chance %."""
+    flat = sum(float(m.group(1)) for t in texts or () if (m := SHIELD_SKILL_DAMAGE.match(str(t or "").strip())))
+    per = sum(float(m.group(1)) for t in texts or () if (m := SHIELD_SKILL_PER_BLOCK.match(str(t or "").strip())))
+    if flat <= 0 and per <= 0:
+        return [], []
+    steps = int(max(block, 0.0) // 2)
+    total = flat + per * steps
+    label = "Damage with Shield Skills (tree lines PoB doesn't parse)*"
+    names = sorted(set(shield_skills or ()))
+    if not names:
+        return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": SHIELD_SKILL_ENTRY,
+                     "basis": "no Shield Skill (PoB's RequiresShield type) in the build: 0"}]
+    mods = [raw_mod("Damage", "INC", total, name, tag=SHIELD_SKILL_ENTRY) for name in names if total > 0]
+    return mods, [{"label": label, "value": f"+{total:g}% on {', '.join(names)}", "confidence": "MEDIUM",
+                   "entry": SHIELD_SKILL_ENTRY,
+                   "basis": (f"{flat:g}% flat" + (f" + {per:g}% x {steps} (Attack Block {block:g}%, per full 2%)"
+                                                  if per > 0 else "")
+                             + "; Shield Skills = PoB's RequiresShield type (no game keyword)")}]
+
+
+# --- Shredding Force: "N% increased Critical Damage Bonus for each Enemy you've Pinned in the past 8 seconds, up to M%"
+# (MECHR31; MECHR26's unread row 628, an UNDERCOUNT) ------------------------------------------------------------------
+# PoB half-parses it and moves nothing (screen POE2T32248); no reader (checked: git grep "Pinned in the past|Enemy you've
+# Pinned|per_enemy_pinned" over builder/search on mech-r1 and gem-10 (only statmap tables); parse-3 not searched:
+# UNVERIFIED there). On a lone boss the count is 1 while the boss was Pinned in the past 8 s: the share of the fight
+# min(1, 8 x the build's Pins a second) (Conditions' build.pin_rate, the main skill's own Pins; regular Pins, MEDIUM; a
+# round behind, as its other readers). No Pin: 0. Crit Damage Bonus INC at N x that share (the cap is above one enemy's).
+SHREDDING_FORCE = re.compile(r"^(\d+(?:\.\d+)?)% increased Critical Damage Bonus for each Enemy you've Pinned in the past "
+                             r"(\d+(?:\.\d+)?) seconds(?:, up to (\d+(?:\.\d+)?)%)?$", re.I)
+SHREDDING_ENTRY = "model-mechr31-shredding-force"
+
+
+def shredding_force_mods(texts, pins_per_second: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): SHREDDING_FORCE lines on the lone boss at the build's Pins a second (see above)."""
+    total, notes, mods = 0.0, [], []
+    for t in texts or ():
+        if not (m := SHREDDING_FORCE.match(str(t or "").strip())):
+            continue
+        share = min(1.0, float(m.group(2)) * max(pins_per_second, 0.0))
+        value = min(float(m.group(1)), float(m.group(3) or m.group(1))) * share
+        total += value
+        notes.append({"label": f"{m.group(1)}% Critical Damage Bonus per Enemy Pinned in the past {m.group(2)} s*",
+                      "value": f"+{value:.1f}%", "confidence": "MEDIUM", "entry": SHREDDING_ENTRY,
+                      "basis": (f"one enemy, the boss, Pinned in the past {m.group(2)} s {share:.0%} of the fight "
+                                f"(your {pins_per_second:.3f} Pins a second; none: 0)")})
+    if total > 0:
+        mods.append(raw_mod("CritMultiplier", "INC", total, tag=SHREDDING_ENTRY))
+    return mods, notes
+
+
 # --- Kaom's Roar: "Your Warcries cause your Molten Fissures to Aftershock" (MECHR31; MECHR26's unread row 640, an
 # UNDERCOUNT) -----------------------------------------------------------------------------------------------------------
 # 1.0 tree notable Kaom's Roar (statmap_tree10_special; stat warcries_cause_molten_fissures_to_aftershock). PoB parses
