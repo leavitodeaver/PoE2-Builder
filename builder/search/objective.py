@@ -1256,6 +1256,26 @@ def goal_value(goal: str, dps: float, clear: float) -> float:
 # (SEARCH29) The bridge's sum of the separately computed damage sources from the stats' own output (engine/bridge.lua
 # committedAddedDPS / derivedCalc): every scoring read asks for it, so a commit and a what-if of the same build agree
 ADDED_FIELD = "LedgerAddedDPS"
+# (SEARCHB33; the manager 18 Dec 04:30 from MECHR35) A CLEAR-ONLY added source: damage a model credits only while clearing
+# map packs (From the Ashes / Cracklecreep's Ignite spreading to the pack members one use didn't reach: a lone boss has no
+# other enemy, so its boss value is 0). Given as plain added DPS (LedgerAddedDPS) it also reached dps(), the per-monster /
+# boss DPS row and the boss part of a balanced score. A model puts its value on its note under CLEAR_ADDED_NOTE (DPS a
+# target, as the clear score's damage reads it) and NOT in its added DPS; Assumptions.models pops it at each resolve into
+# Objective.set_clear_added, which clear_damage alone adds (with its own life / uptime / map-Rare scale, as the other added
+# sources). Fixed at the resolve for a what-if (as models.added_input's fixed sources: no bridge field follows it).
+CLEAR_ADDED_NOTE = "clear_added"
+
+
+def pop_clear_added(notes) -> dict[str, float]:
+    """(SEARCHB33) Pop CLEAR_ADDED_NOTE off each note dict in `notes`: {note label: summed value} (the note stays, minus
+    the key, so the result shows its row as before)."""
+    out: dict[str, float] = {}
+    for note in notes or ():
+        if isinstance(note, dict) and CLEAR_ADDED_NOTE in note:
+            value = number(note.pop(CLEAR_ADDED_NOTE))
+            name = str(note.get("label") or "clear-only source")
+            out[name] = out.get(name, 0.0) + value
+    return out
 
 
 def alloy_scale(stats: dict) -> float:
@@ -1311,6 +1331,8 @@ class Objective:
         # Eternal Hunt): set_added keeps added_dps their sum, which every score reads; the parts are for the report
         self.added_parts: dict[str, float] = {}
         self.added_named: list[tuple[str, float]] = []  # (SEARCH71: the added inputs by source, involvement.added_named)
+        # (SEARCHB33) the clear-only added sources by note label (CLEAR_ADDED_NOTE's note), set at each resolve
+        self.clear_added: dict[str, float] = {}
         # (SEARCHB31) {added source: {the skill that deals it: DPS}} where one added source is several skills' damage
         # (the djinn Commands, by djinn: models.djinn_owners): the involvement check weighs each owner's part
         self.added_owners: dict[str, dict[str, float]] = {}
@@ -1413,6 +1435,15 @@ class Objective:
         (what dps reads for the build; a what-if reads the bridge's own sum, LedgerAddedDPS), added_parts each one."""
         self.added_parts = {name: float(value) for name, value in parts.items() if number(value) > 0}
         self.added_dps = sum(self.added_parts.values())
+
+    def set_clear_added(self, parts: dict[str, float]) -> None:
+        """(SEARCHB33) The build's clear-only added sources, by source (CLEAR_ADDED_NOTE's note): clear_damage adds their
+        sum, dps() never does. Positive parts only; a resolve with none clears the last one's."""
+        self.clear_added = {name: float(number(value)) for name, value in (parts or {}).items() if number(value) > 0}
+
+    def clear_added_dps(self) -> float:
+        """(SEARCHB33) The sum of the clear-only added sources (0 with none)."""
+        return sum(number(v) for v in (getattr(self, "clear_added", None) or {}).values())
 
     def added_report(self) -> dict[str, float]:
         """Each added source's DPS for the result; a sum set without its parts shows as one entry."""
@@ -1548,6 +1579,7 @@ class Objective:
         With dps()'s added sources (models' damage computed outside PoB, LedgerAddedDPS), its part-time effects' uptime_factor and its Low Life weight (life_factor: on a mapping request
         each map monster's own Low Life, inner.low_life_share), and the map Rares' credit."""
         added = number(stats[ADDED_FIELD]) if ADDED_FIELD in stats else number(getattr(self, "added_dps", 0.0))
+        added += Objective.clear_added_dps(self)  # (SEARCHB33: the clear-only sources, CLEAR_ADDED_NOTE; never in dps())
         scale = (number(getattr(self, "life_factor", 1.0)) * number(getattr(self, "uptime_factor", 1.0))
                  * self.map_rares())
         if self.full:
@@ -1566,8 +1598,12 @@ class Objective:
         return max(number((getattr(self, "whole_scales", None) or {}).get(packs.RARE_CREDIT_KEY, 1.0)), 0.0)
 
     def clear(self, stats: dict) -> dict:
-        """The clear-speed estimate and its parts (clear_estimate)."""
-        return clear_estimate(stats, self.clear_damage(stats))
+        """The clear-speed estimate and its parts (clear_estimate); with clear-only added sources, "clear_added" names
+        them (SEARCHB33)."""
+        out = clear_estimate(stats, self.clear_damage(stats))
+        if getattr(self, "clear_added", None):
+            out["clear_added"] = dict(self.clear_added)
+        return out
 
     def value(self, stats: dict) -> float:
         """What this search maximizes, before penalties."""

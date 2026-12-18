@@ -15535,6 +15535,12 @@ class Assumptions:
         hand_mods, pool_notes = models.poison_pool_model(hand_mods, hand_notes, self.poison_base(main, stats),
                                                          limit, forbidden, limit_how)
         hand_notes += pool_notes
+        # (SEARCHB33; objective.CLEAR_ADDED_NOTE) a model's clear-only credit, popped off its note: the clear score
+        # alone adds it (Objective.clear_damage), never the boss / per-monster DPS
+        from builder.search.objective import pop_clear_added as searchb33_pop
+
+        if hasattr(build.objective, "set_clear_added"):
+            build.objective.set_clear_added(searchb33_pop(hand_notes))
         build.objective.set_added({"Melting Maelstrom": pulse, "Eternal Hunt": hunt, "Mirror Breaker": raven,
                                    "Runic Tempering": tempering, "Thorns": thorn, "Riven Armour": riven,
                                    "Elemental Discharge": discharge, "Broken Stance": stance, "Grisly Pyre": pyre,
