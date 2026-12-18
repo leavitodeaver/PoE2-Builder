@@ -75,7 +75,7 @@ def test_the_arguments_are_part_of_the_question(monkeypatch):
 
 
 @pytest.mark.parametrize("other", ["setConfig", "equip", "nodeDeltas", "itemDeltas", "gemDeltas", "loadXml", "setGroup",
-                                   "exportXml", "setRates", "minionSkillHit", "anythingNotListed"])
+                                   "exportXml", "minionSkillHit", "noFlaskDps", "syncMonsters", "treeCheck", "anythingNotListed"])
 def test_any_other_call_drops_the_answers(monkeypatch, other):
     assert other not in CACHED_READS and other not in PASSING_READS
     engine = make(monkeypatch)
@@ -85,7 +85,7 @@ def test_any_other_call_drops_the_answers(monkeypatch, other):
     assert before["n"] == 1 and after["n"] == 3 and engine.read_hits == 0
 
 
-@pytest.mark.parametrize("passing", sorted(PASSING_READS))
+@pytest.mark.parametrize("passing", sorted(PASSING_READS - CACHED_READS))
 def test_a_passing_read_keeps_the_answers_and_is_itself_asked_every_time(monkeypatch, passing):
     assert passing not in CACHED_READS
     engine = make(monkeypatch)
@@ -203,9 +203,130 @@ def test_active_skills_check_asks_again(monkeypatch):
 
 
 def test_the_active_skills_switch(monkeypatch):
-    for text, want in (("", False), ("0", False), ("1", True), ("on", True)):
+    for text, want in (("", True), ("0", False), ("off", False), ("1", True), ("on", True)):  # (PERF186: on by default)
         monkeypatch.setenv(engine_module.READ_CACHE_ACTIVE_VARIABLE, text)
         assert engine_module.read_cache_active() is want
     monkeypatch.setenv(engine_module.READ_CACHE_ACTIVE_VARIABLE, "maybe")
     with pytest.raises(PobError, match="POE2_READ_CACHE_ACTIVE"):
         engine_module.read_cache_active()
+
+
+# (PERF186) the reads the models make inside every Assumptions.apply that dropped the kept answers before
+PERF186_PASSING = ("facts", "summary", "flaskData", "poba1AttackSpeedMods", "rageFloor", "multiplierLines",
+                   "shockMagnitude", "flammabilityMagnitude", "cursesInflicted", "enemyResists", "radiusJewels",
+                   "setRates", "minionTypes", "grantedAttackHit")
+
+
+@pytest.mark.parametrize("passing", PERF186_PASSING)
+def test_perf186_reads_keep_the_kept_answers(monkeypatch, passing):
+    assert passing in PASSING_READS
+    engine = make(monkeypatch)
+    before = engine.call("groups")
+    engine.call(passing, fields=["Life"])
+    assert engine.call("groups") == before and engine.read_hits == 1
+    engine.call("setAssumptions", mods=[])  # a write still drops them
+    assert engine.call("groups")["n"] != before["n"]
+
+
+@pytest.mark.parametrize("kept", sorted(engine_module.CACHED_READS_PERF186))
+def test_perf186_kept_reads_are_answered_once_per_question(monkeypatch, kept):
+    assert kept in CACHED_READS and kept in PASSING_READS
+    engine = make(monkeypatch)
+    first = engine.call(kept, fields=["Life"])
+    groups = engine.call("groups")
+    again = engine.call(kept, fields=["Life"])
+    other = engine.call(kept, fields=["Mana"])  # other arguments: another question
+    assert again == first and other["n"] != first["n"] and engine.call("groups") == groups
+    assert len(engine.lua.asked) == 3
+    engine.call("setConfig", vars={})
+    assert engine.call(kept, fields=["Life"])["n"] == 5  # dropped by a write, asked again
+
+
+def test_perf186_kept_reads_are_checked_in_check_mode(monkeypatch):
+    engine = make(monkeypatch, "check")
+    engine.lua.same = True
+    assert engine.call("facts", fields=["Life"]) == engine.call("facts", fields=["Life"])
+    engine.lua.same = False
+    with pytest.raises(PobError, match="read cache"):
+        engine.call("facts", fields=["Life"])
+
+
+def test_perf186_active_switch_keeps_the_new_reads_too(monkeypatch):
+    engine = make(monkeypatch, active="1")
+    assert engine._cached_reads >= engine_module.CACHED_READS_PERF186 | {"activeSkills", "groups"}
+
+
+def test_perf186_write_epoch_moves_only_when_pob_may_have_changed(monkeypatch):
+    engine = make(monkeypatch)
+    start = engine.write_epoch()
+    engine.call("groups")
+    engine.call("facts", fields=["Life"])
+    engine.call("activeSkills")
+    assert engine.write_epoch() == engine.write_epoch()
+    reads = engine.write_epoch()
+    engine.call("groups")  # (reads only: no move)
+    assert engine.write_epoch() == reads
+    engine.call("setConfig", vars={})
+    after_write = engine.write_epoch()
+    assert after_write > reads
+    engine.call("groups")
+    assert engine.write_epoch() >= after_write
+    settled = engine.write_epoch()
+    engine.call("stats", fields=["Life"])
+    assert engine.write_epoch() == settled
+    engine.lua.run("build.mainSocketGroup = 2", "poke")  # (Lua run directly: seen before any call)
+    assert engine.write_epoch() > settled
+    assert start is not None
+
+
+def test_perf186_write_epoch_is_none_with_the_cache_off(monkeypatch):
+    engine = make(monkeypatch, "0")
+    assert engine.write_epoch() is None
+
+
+def _sync_answers(engine, changed: bool) -> None:
+    """syncMonsters answers {"changed": <changed>}; every other method as the fake does."""
+    real = engine._dispatch
+
+    def dispatch(method, text):
+        if method == "syncMonsters":
+            engine.lua.calls += 1
+            return json.dumps({"changed": changed})
+        return real(method, text)
+
+    engine._dispatch = dispatch
+
+
+def test_perf186_unchanged_sync_monsters_is_a_read(monkeypatch):
+    engine = make(monkeypatch)
+    _sync_answers(engine, False)
+    first = engine.call("facts", fields=["Life"])
+    epoch = engine.write_epoch()
+    assert engine.call("syncMonsters") == {"changed": False}
+    assert engine.write_epoch() == epoch
+    asked = len(engine.lua.asked)
+    assert engine.call("facts", fields=["Life"]) == first  # (the kept answer survived)
+    assert len(engine.lua.asked) == asked
+
+
+def test_perf186_changed_sync_monsters_is_a_write(monkeypatch):
+    engine = make(monkeypatch)
+    _sync_answers(engine, True)
+    first = engine.call("facts", fields=["Life"])
+    epoch = engine.write_epoch()
+    engine.call("syncMonsters")
+    assert engine.write_epoch() > epoch
+    assert engine.call("facts", fields=["Life"]) != first  # (asked again: the fake's answer counts up)
+
+
+def test_perf186_sync_monsters_after_a_write_stays_a_write(monkeypatch):
+    engine = make(monkeypatch)
+    _sync_answers(engine, False)
+    engine.call("facts", fields=["Life"])
+    engine.lua.run("build.mainSocketGroup = 2", "poke")  # (PoB may have changed: the call can't restore anything)
+    before = engine.write_epoch()
+    engine.call("syncMonsters")
+    assert engine.write_epoch() >= before
+    asked = len(engine.lua.asked)
+    engine.call("facts", fields=["Life"])
+    assert len(engine.lua.asked) == asked + 1

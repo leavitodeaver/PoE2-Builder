@@ -6100,7 +6100,9 @@ def _apply_to_rest(search: Any) -> None:
     after the switch carried the models' own settling as the effect's (67daeb5342's Intimidate, POE2T10268: one apply
     0.9341, at rest 0.9237: the off state settled 254,474 -> 253,101 over two more applies)."""
     objective = search.build.objective
-    search.assumptions.apply()
+    from builder.search import rest_skip  # (PERF186 row 2: a quiet apply certifies the next one as a repeat)
+
+    rest_skip.apply(search.assumptions)
     if not WITHOUT_REST:
         return
     _rest_passes(search, objective.dps(search.build.stats), UPKEEP_REST_PASSES - 1)
@@ -6115,9 +6117,16 @@ def _rest_passes(search: Any, last: float, passes: int) -> None:
     it ended on the higher: no overcount), and a play note names it and the values that flip (_note_cycle). The loop
     itself is the owners' to fix; this is the safety net."""
     objective = search.build.objective
+    from builder.search import rest_skip
+
     seen = [(last, dict(search.build.stats))]
     for _ in range(passes):
-        if not search.assumptions.apply():
+        # (PERF186 row 2, the manager 18 Dec 06:23: exact, not approximate) the last apply was quiet (returned False,
+        # no PoB write, every value the models keep as it found it) and nothing has run since: this apply would repeat
+        # it and return False, the loop's own stop (builder/search/rest_skip.py's note). POE2_SEARCH_REST_SKIP=0: off.
+        if rest_skip.repeat_is_noop(search.assumptions):
+            return
+        if not rest_skip.apply(search.assumptions):
             return
         now = objective.dps(search.build.stats)
         seen.append((now, dict(search.build.stats)))
@@ -7680,6 +7689,15 @@ LIGHT_GRACE = 1.0
 # one when one more pass would end past the hard end (finish_to_rest's `ahead`). Nothing is skipped: a step with no room
 # runs its light form. POE2_SEARCH_TAIL_LOOKAHEAD=0: each full form runs to the hard end (FINALIZE5)
 TAIL_LOOKAHEAD = os.environ.get("POE2_SEARCH_TAIL_LOOKAHEAD", "1") != "0"
+# (PERF186 row 3; the manager 18 Dec 09:19: "the search must honour the time THE USER gives it ... past --seconds is a
+# broken promise", which replaces FINALIZE6's answer 2 of 12 Dec 00:51 for these steps) the light forms that ran past
+# the hard end without a stop now end where the finish pass, the export and the re-settle still fit: the light support
+# fills (FINALIZE12) and the filler fill's light forms (trade down, flask / charm fill, light gear). A filler fill cut
+# there keeps what it reached when that scores no worse (kept_stop), then every slot left empty gets the short bare fill
+# (gear.bare_fill(short=True): THE USER's no-empty-slot rule, its cheap form). Each cut is said under "Not finished".
+# POE2T32783 (run1, 900 s, 3 workers): the fillers took 250 s from 74 s before the hard end, the late light supports
+# 48 s more: the run ended 355 s past it. POE2_SEARCH_HARD_TAIL=0: FINALIZE6's light forms past the end (before).
+HARD_TAIL = os.environ.get("POE2_SEARCH_HARD_TAIL", "1") != "0"
 TAIL_ORDER = ("gem levels", "open sockets", "light supports", "play", "press rates", "granted presses", "uptimes", "choices", "fillers",
               "finish pass", "export", "re-settle")  # (FINALIZE6, the manager 12 Dec 01:19 / 01:41: the export, play,
 # choices too; FINALIZE7, the manager 12 Dec 02:48 (3): the reapply check's plain re-settle comparison, required)
@@ -7840,10 +7858,13 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
                       round(build.score, 4)])
 
 
-def light_supports(search: "Search", trace: list, late: bool = False) -> dict[int, list[str]]:
+def light_supports(search: "Search", trace: list, late: bool = False, hard: "FinalizeClock | None" = None,
+                   owe: float = 0.0) -> dict[int, list[str]]:
     """(FINALIZE12, gems.LIGHT_SUPPORTS' note) Gems.light_fill on the build as it stands, run whatever the time left (the
     build's stop disarmed for it, as the light gear form runs; its seconds are the reserve's "light supports" reading),
-    with its own trace row when it reached a group. A PoB refusal or a cancel ends it with the build as it was."""
+    with its own trace row when it reached a group. A PoB refusal or a cancel ends it with the build as it was.
+    (PERF186 row 3, HARD_TAIL) with `hard`, its window also ends `owe` seconds before the hard end (the required steps
+    still to come); with none left, it doesn't run and the cut is said."""
     from builder.pob.engine import PobError
     from builder.pob.pool import Cancelled
 
@@ -7857,6 +7878,12 @@ def light_supports(search: "Search", trace: list, late: bool = False) -> dict[in
         window = getattr(search, "light_support_seconds", None)
         start = clock.now()
         end = start + (gems_module.LIGHT_SUPPORT_MAX_SECONDS if window is None else window)
+        if HARD_TAIL and hard is not None and hard.end is not None:
+            end = min(end, hard.before(owe))
+            if end <= start:
+                hard.cut(build, "light supports" + (" (late)" if late else ""), "the run's time limit came before the "
+                         "light support fill; the open sockets stay as the full fill left them", trace)
+                return {}
         if gems_module.ROLE_SEED_SPELL and getattr(search.gems, "granted_meta_groups", lambda: [])():
             # (ROLES1: POE2T28906 delivered Bijouborne's Cast on Charm Use with no spell, though on that finished build
             # granted_meta_round seeds Dominate and scores higher (probe POE2T28907): the round never ran on the
@@ -8545,7 +8572,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             trace.append(["open sockets", round(build.score, 4)])
     except Cancelled:
         pass
-    light_supports(search, trace)  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
+    light_supports(search, trace, hard=hard,  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
+                   owe=owed(light, "light supports"))  # (PERF186 row 3: the required steps after it kept)
     charm_feed_step(search, hard, trace)  # (ROLES3: charms that fire, for Cast on Charm Use's spell)
     charm_advice_step(search, hard, trace)  # (ROLES5: a better charm for a slot holding your own, as advice)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
@@ -8625,11 +8653,26 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # a rare and scores every base and unique in each slot left empty or white, kept only if the exactly weighed score
     # rises (min(60 s, finalize's seconds); nothing runs when no slot is empty or white). POE2_SEARCH_LATE_FILL=0 = off)
     # (FINALIZE3, F41: the trials end by the hard end too, and past their window bare_fill tries a short list)
-    if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds,  # (FINALIZE6: the finish pass's light form kept)
-                              # (FINALIZE6, 01:19: the trials also leave the fillers' own fallback fill, their light form)
-                              hard_end=None if hard.end is None else hard.before(
-                                  owed(light, "fillers") + (float(light.get("fillers", 0.0) or 0.0) if TAIL_LOOKAHEAD
-                                                            else 0.0))):
+    def fill_empty() -> list[dict]:
+        return search.gear.fill_empty(search.weigh_uptimes, seconds=seconds,  # (FINALIZE6: the finish pass's light form kept)
+                                      # (FINALIZE6, 01:19: the trials also leave the fillers' own fallback fill, their light form)
+                                      hard_end=None if hard.end is None else hard.before(
+                                          owed(light, "fillers") + (float(light.get("fillers", 0.0) or 0.0) if TAIL_LOOKAHEAD
+                                                                    else 0.0)))
+
+    if HARD_TAIL and hard.end is not None:  # (PERF186 row 3: the light forms end where the short bare fill and the rest fit)
+        filled_box: dict = {}
+        _, fill_cut = kept_stop(search, hard.before(owed(light, "fillers") + float(light.get("bare fill", 0.0) or 0.0)),
+                                "fillers", lambda: filled_box.__setitem__("rows", fill_empty()))
+        filled = filled_box.get("rows")
+        if fill_cut:
+            hard.cut(build, "fillers", "the run's time limit stopped the filler fill's light forms (trade down, flask / "
+                     "charm fill, light gear); what they reached is kept when it scores no worse, and every slot left "
+                     "empty got the short bare fill (the cheapest item that fits, from a short list)", trace)
+            filled = search.gear.bare_fill(search.weigh_uptimes, short=True) or filled
+    else:
+        filled = fill_empty()
+    if filled:
         cut = getattr(search.gear, "fillers_cut", None)  # (FINALIZE2, F41: the trials' window ended before these slots)
         parts = getattr(search.gear, "fill_seconds", None) or {}  # (FINALIZE3: where the step's time went)
         trace.append(["fillers" + (f" (trials' window ended: {', '.join(dict.fromkeys(cut))} got the bare fill)"
@@ -8659,7 +8702,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 trace.append(["late fill", round(build.score, 4)])
         except Cancelled:
             pass
-        light_supports(search, trace, late=True)  # (FINALIZE12: and the groups the late fill's time didn't reach)
+        light_supports(search, trace, late=True, hard=hard,  # (FINALIZE12: and the groups the late fill's time didn't reach)
+                       owe=owed(light, "fillers"))  # (PERF186 row 3: the finish pass, export and re-settle kept)
 
     # (FINALIZE10; the manager 13 Dec 08:13, "a clock in the finish pass": first WHERE a pass's time goes. One pass took
     # 95-315 s on bt14 / bt11 against its 34-58 s readings; each sub-step's wall seconds, summed over the passes run here,

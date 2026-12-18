@@ -120,20 +120,57 @@ CACHED_READS = frozenset({"sourceLines", "groups", "getConfig", "stats"})
 # 30 s + finalize 30 s) asked it 100,428 times, 31,804 of them (32 %) a repeat with only reads in between, 47 s of PoB
 # time (useRates: 16,954 asks, 0 repeats, so it stays unkept).
 READ_CACHE_ACTIVE_VARIABLE = "POE2_READ_CACHE_ACTIVE"
-CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipped", "allocatedNodes", "conqueredNodes",
                            "frontier", "pointBudget", "cullSplit", "chargeGain", "supportCandidates",
-                           "wildwoodSlots"})  # (R10 UNIQ10: a read)
+                           "wildwoodSlots",  # (R10 UNIQ10: a read)
+                           *("facts", "summary", "flaskData", "poba1AttackSpeedMods", "rageFloor", "multiplierLines",
+                             "shockMagnitude", "flammabilityMagnitude", "cursesInflicted", "enemyResists",
+                             "radiusJewels", "setRates", "minionTypes", "grantedAttackHit")})  # (PERF186, below)
+# (PERF186, 18 Dec 2026) Inside one Assumptions.apply the models asked PoB ~520 questions, ~175 of them reaching PoB, and
+# a third of those (run1: 59 of 174 at rest; 15,148 of 39,555 over a fresh score, 11.4 s of its 143.5 s) came back
+# byte-identical to an answer already given in the same apply: groups, stats, sourceLines, getConfig and activeSkills
+# asked again because a read the lists above didn't name had dropped the kept answers in between. The droppers, per
+# apply (scratch/perf186/measure.py on run1 / BUILDTEST10 47 / BUILDTEST9 46): facts 7, flaskData 3, and summary,
+# poba1AttackSpeedMods, setRates, rageFloor, multiplierLines, shockMagnitude once each. What each does in
+# engine/bridge.lua: facts builds new tables from the socket groups, the allocated nodes, the slots' items and PoB's
+# warning lines, and calls summary, radiusJewels, treeCheck() (no `prune`: its only write path) and pickStats (stats'
+# own picker); summary reads the spec, the character level and the main skill's name; flaskData parses the given item
+# texts into NEW items (makeItem: new("Item", raw), nothing equipped); poba1AttackSpeedMods, rageFloor, multiplierLines,
+# shockMagnitude, flammabilityMagnitude, cursesInflicted, enemyResists query the last calculation's modDBs (Sum / More
+# / Flag / Tabulate / GetMultiplier assign nothing: ModStore.lua 153-300); radiusJewels walks the jewel sockets.
+# setRates is useRates' twin: each stat set calculated in calcs.initEnv "CALCULATOR" and the stat set, the group's
+# mainActiveSkill, build.mainSocketGroup, the added base flags and (with `without`) the assumption list put back
+# (bridge.lua setRates' end). minionTypes is the same for each minion of a group's skill (instance.skillMinion, the
+# group's mainActiveSkill and build.mainSocketGroup put back); grantedAttackHit adds a hidden socket group of its own,
+# calculates it in a CALCULATOR environment and removes it again, data.skills[id] and build.mainSocketGroup put back
+# (the minion build BT9 46 called each between identical answers: 678 / 958 repeats over a fresh score). noFlaskDps
+# stays OUT (it runs PoB's misc calculator with the flask slots switched).
+# The proof, as PERF14 / 15: POE2_READ_CACHE=check on the 3 builds (scratch/perf186), every kept answer asked again.
+# facts / summary / flaskData answers are kept too (CACHED_READS_PERF186: they repeat with only reads between; chargeGain
+# as well, PERF15's read).
+CACHED_READS_PERF186 = frozenset({"facts", "summary", "flaskData", "chargeGain"})
+# (PERF186 row 2) Writes that are reads when they answer they changed nothing: the kept answers stay and write_epoch
+# stays. bridge.syncMonsters (bridge.lua 12148): `changed` false means each list monsterList rebuilt (a read of the gems'
+# skillMinion, bridge.lua 12017) equals build.spectreList / beastList element by element, so nothing is assigned and
+# recalc() isn't run (checked: the function's whole body and monsterList's, PERF186 18 Dec; no other side effect).
+QUIET_WRITES = {"syncMonsters": lambda answer: isinstance(answer, dict) and answer.get("changed") is False}
+CACHED_READS = CACHED_READS | CACHED_READS_PERF186
+CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 
 
 def read_cache_active() -> bool:
-    """POE2_READ_CACHE_ACTIVE (FASTA3): "1" keeps activeSkills' answers too (CACHED_READS_ACTIVE); unset or "0" off."""
+    """POE2_READ_CACHE_ACTIVE (FASTA3): unset or "1" keeps activeSkills' answers too (CACHED_READS_ACTIVE); "0" doesn't.
+    (PERF186) ON by default, as FASTA3's 29fffad74 made it on fast-a (never merged: the lane was parked), the manager's
+    10 Dec 17:03 ruling (an exact cache defaults ON once proven): FASTA3's POE2_READ_CACHE=check runs found no difference
+    (2b75b / 2b75d seeded POE2T18851 / 18853, and with finalize POE2T18856 / 18857), and PERF186's on its 3 builds. It
+    is the biggest repeat left after PERF186's passing reads: 3,451 / 3,255 / 1,736 identical activeSkills answers
+    over a fresh score of run1 / BT10 47 / BT9 46 (scratch/perf186/out/new_*.json)."""
     text = os.environ.get(READ_CACHE_ACTIVE_VARIABLE, "").strip().lower()
-    if text in ("", "0", "off"):
+    if text in ("0", "off"):
         return False
-    if text in ("1", "on"):
+    if text in ("", "1", "on"):
         return True
-    raise PobError(f"{READ_CACHE_ACTIVE_VARIABLE}={text!r}: unset or 0 (off), 1 (on)")
+    raise PobError(f"{READ_CACHE_ACTIVE_VARIABLE}={text!r}: unset or 1 (on), 0 (off)")
 
 
 # (R10 MODEL19, the manager 06:09 (1): "cache the busiest probe readings per PoB state") POE2_READ_CACHE_RATES:
@@ -306,6 +343,8 @@ def base_overrides_lua(rules: bool) -> str:
 
 
 class PobEngine:
+    writes = 0  # (PERF186 row 2: write_epoch; a class default for engines made without __init__ in tests)
+
     def __init__(self, pob_dir: Path = POB_DIR) -> None:
         slots.take()  # inside the PC queue: one of PoE2's 6 LuaJIT slots for this process, or PoolFull
         pob_dir = pob_dir.resolve()  # before chdir, so relative paths mean what the caller meant
@@ -322,6 +361,7 @@ class PobEngine:
         self._reads: dict[tuple[str, str], bytes] = {}  # (method, arguments) -> PoB's answer since the last other call
         self._reads_at = -1  # self.lua.calls after the last call made here: anything else run in Lua since drops them
         self.read_hits = 0
+        self.writes = 0  # (PERF186 row 2: write_epoch) calls that dropped the kept answers: anything not a read
         self._cache_rates = read_cache_rates()  # (MODEL19: useRates per group)
         self.rate_asks = self.rate_hits = 0
         self._rules10: bool | None = None  # (R10 ITEMS1: the rules the bridge was last told, BRIDGE_RULES10)
@@ -391,17 +431,27 @@ class PobEngine:
         if self._read_cache == "off":
             return json.loads(self._dispatch(method, text))
         cached = self._cached_reads
+        calls_before, kept = self.lua.calls, None
+        if method in QUIET_WRITES and calls_before == self._reads_at:
+            kept = dict(self._reads)
         if self.lua.calls != self._reads_at or (method not in cached and method not in PASSING_READS):
             self._reads.clear()
+            self.writes += 1
         if method == "useRates" and self._cache_rates:
             got = self._use_rates(args)
             if got is not None:
                 return got
         if method not in cached:
+            # (PERF186 row 2) a write that answers it changed nothing (QUIET_WRITES) and ran on a clean cache: a read
+            clean = method in QUIET_WRITES and self._reads_at == calls_before and kept is not None
             payload = self._dispatch(method, text)  # (a failed call leaves _reads_at behind: the next call drops)
             if method in PASSING_READS:
                 self._reads_at = self.lua.calls
-            return json.loads(payload)
+            answer = json.loads(payload)
+            if clean and QUIET_WRITES[method](answer):
+                self._reads, self.writes = kept, self.writes - 1
+                self._reads_at = self.lua.calls
+            return answer
         payload = self._reads.get((method, text))
         if payload is None:
             payload = self._reads[(method, text)] = self._dispatch(method, text)
@@ -414,6 +464,15 @@ class PobEngine:
                                    f"cached: {payload[:2000]!r}; PoB's: {real[:2000]!r}")
         self._reads_at = self.lua.calls
         return json.loads(payload)
+
+    def write_epoch(self) -> int | None:
+        """(PERF186 row 2) A number that moves whenever PoB's state may have changed since it was last read: each call that
+        dropped the kept answers (any method outside CACHED_READS / PASSING_READS) and Lua run through engine.lua
+        directly (seen as lua.calls != _reads_at, the read cache's own test). Equal numbers: only reads ran between.
+        None when the read cache is off (no tracking: POE2_READ_CACHE=0)."""
+        if self._read_cache == "off":
+            return None
+        return self.writes + (1 if self.lua.calls != self._reads_at else 0)
 
     def _use_rates(self, args: dict) -> Any:
         """(MODEL19, READ_CACHE_RATES_VARIABLE's note) useRates answered per group from the rows kept since the last

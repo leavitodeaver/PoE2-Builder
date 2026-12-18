@@ -159,6 +159,29 @@ def loaded(measured: dict | None) -> bool:
     return P90 and isinstance(share, (int, float)) and 0 <= share < LOADED_SHARE
 
 
+# (PERF186 row 3; the manager 18 Dec 09:19: "the search must honour the time THE USER gives it") a worker count with
+# no readings read DEFAULTS (fillers 34 s, a finish pass 34 s), and POE2T32783's first 3-worker run of run1 reserved
+# that much for a tail its build took 250 + 122 s to run: the finish ran 355 s past its hard end. finalize runs on ONE
+# engine whatever the count (its helpers aside), so the nearest count with readings (a tie: the larger count, the busier
+# PC) is a far better estimate than DEFAULTS; DEFAULTS stay for a file with no readings at all. LOW, a time budget.
+# POE2_SEARCH_NEAREST_COSTS=0: DEFAULTS for an unread count (before).
+NEAREST = os.environ.get("POE2_SEARCH_NEAREST_COSTS", "1") != "0"
+
+
+def runs_for(workers: int) -> dict:
+    """The recorded readings at `workers`, else (NEAREST) at the nearest worker count with readings, else {}."""
+    data = _read()
+    count = max(1, int(workers))
+    own = data.get(str(count)) or {}
+    if own or not NEAREST:
+        return own
+    counts = [int(k) for k, v in data.items() if k.isdigit() and isinstance(v, dict) and v]
+    if not counts:
+        return {}
+    nearest = min(counts, key=lambda c: (abs(c - count), -c))
+    return data.get(str(nearest)) or {}
+
+
 def costs(workers: int, measured: bool = True) -> dict[str, float]:
     """{step: seconds} for `workers` (`measured`; else DEFAULTS). A required step (STEPS) reads its LIGHT form
     (FINALIZE6): the median of its last RECENT light readings; with none yet, the lower of its as-run median (an upper
@@ -167,7 +190,7 @@ def costs(workers: int, measured: bool = True) -> dict[str, float]:
     out = dict(DEFAULTS)
     if not measured:
         return out
-    runs = (_read().get(str(max(1, int(workers)))) or {})
+    runs = runs_for(workers)
     for step in STEPS:
         light, as_run = _median(runs, step + LIGHT), _median(runs, step)
         bare = _median(runs, "bare fill") if step == "fillers" else None  # (FINALIZE6: the fillers' light form)
@@ -214,7 +237,7 @@ CONFIRM_QUANTILE = 0.9  # (the manager 12 Dec 11:51: "the ~90th percentile of re
 def as_run_costs(workers: int) -> dict[str, float]:
     """(FINALIZE6, for the record) each step's as-run median (full and light forms mixed), else DEFAULTS."""
     out = dict(DEFAULTS)
-    runs = (_read().get(str(max(1, int(workers)))) or {})
+    runs = runs_for(workers)
     for step in (*STEPS, *EXTRA):
         if (value := _median(runs, step)) is not None:
             out[step] = value
