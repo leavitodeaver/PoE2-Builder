@@ -20,15 +20,23 @@ def context(cls: str, ascendancy: str, **more) -> Context:
 # (Apocalypse, Archon of Chayula, Compose Requiem, Pinnacle of Power, Unbound Avatar) are granted, not gems.
 USAGE_GEMS = {"Ancestral Cry", "Hammer of the Gods", "Skyfall", "Spear of Solaris", "Walking Calamity",
               "Mantra of Destruction", "Tempest Bell", "Charged Staff", "Wind Serpent's Fury"}
+# (FIXUP11) PoB 1.0's data (the approved overlay) marks HasUsageCondition on these too
+USAGE_GEMS_10 = {"Blood Rage", "Echoing Strikes", "Eclipse", "Eviscerate", "Nightmare", "Rain of Steel", "Sandblast",
+                 "Shock and Awe", "Slicing Winds"}
 
 
 def test_the_open_screen_lists_the_usage_condition_gems():
     """A49-6: the blanket HasUsageCondition skip is gone; inner.screen_task meets each with Usage.blockers."""
+    from builder.pob import data10
+
     ctx = context("Warrior", "Titan")
     usage = {n for n, g in ctx.gems.items() if "HasUsageCondition" in g["skillTypes"] and not g["support"]
              and "Meta" not in g["skillTypes"]}
-    assert usage == USAGE_GEMS
+    # (FIXUP11) over the approved 1.0 data overlay (the shipping default) PoB 1.0's skillTypes mark 9 more: each must be
+    # screened too (checked: the overlay's ctx.gems, 18 Dec)
+    assert usage == (USAGE_GEMS | USAGE_GEMS_10 if data10.active() else USAGE_GEMS)
     names = candidate_skills(ctx)
+    assert usage <= set(names)
     # (SEARCHD10) Walking Calamity too: MECH-C's 84b7a310 scores its meteors at the uptime the build's Glory gives (0 with
     # nothing feeding it), no longer PoB's always-on, so SCREEN_HELD is empty
     # (RECHECK7) Shroud is held now: GGG's Hotfix 4, TEMPORARY (tests/test_recheck7.py)
@@ -97,8 +105,12 @@ def test_run_screens_granted_skills_from_their_sources(monkeypatch):
     assert "Hammer of the Gods" in mains and "Coiling Bolts" in mains and "Elemental Storm" in mains
     assert mains["Coiling Bolts"]["granted_by"] == "unique:Liminal Coil"
     assert mains["Elemental Storm"]["granted_by"] == "passive:Tempest Caller"
-    assert any(n.startswith("Not screened as the main skill: ") and "Valako's Charge" in n
-               and "Elemental Storm" not in n for n in run.notes)
+    # (FIXUP11) the note names the first 6 held skills: over the 1.0 data overlay 15 are held and Valako's Charge isn't
+    # among the first 6, so it's checked in the held list the note counts
+    held = triggered_held_names(run.ctx, "Stormweaver")
+    assert "Valako's Charge" in held and "Elemental Storm" not in held
+    assert any(n.startswith(f"Not screened as the main skill: {len(held)} triggered skills ")
+               and ("Valako's Charge" in n or len(held) > 6) and "Elemental Storm" not in n for n in run.notes)
     assert all(s["ascendancy"] == "Stormweaver" for s in seen)
     assert sum(1 for s in seen if s["main_skill"] == "Firebolt") <= 2
 

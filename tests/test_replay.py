@@ -512,10 +512,14 @@ def test_the_rules_are_part_of_the_fingerprint_and_of_each_chain_link(pob, monke
     weapon bases, the charm cap), so a 1.0 test never replays a 0.5 recording: 0.5 and 1.0 sit under different
     fingerprints, unset = 1.0, the same calls under the other rules are another history, and a save under one rules
     set keeps the other's folder of the same code. Each call is caught up under the rules it was made under."""
+    from builder.pob import data10
+
     monkeypatch.delenv("POE2_RULES", raising=False)
     unset = replay.fingerprint()
     monkeypatch.setenv("POE2_RULES", "1.0")
-    assert replay.fingerprint() == unset and unset.endswith("-r10")
+    # (FIXUP11: over the approved 1.0 data overlay, the shipping default, the 1.0 tag carries "-d10-<stamp>")
+    d10 = ("-d10-" + data10.stamp()) if data10.active() else ""
+    assert replay.fingerprint() == unset and unset.endswith("-r10" + d10)
     monkeypatch.setenv("POE2_RULES", "0.5")
     old = replay.fingerprint()
     assert old != unset and old.endswith("-r05") and old.partition("-")[0] == unset.partition("-")[0]
