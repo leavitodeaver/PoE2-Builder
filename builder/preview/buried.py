@@ -33,7 +33,7 @@ from builder.preview import ASTERISK
 
 BLADE_SECONDS, BLADE_LIMIT = 8.0, 10.0
 EARTHREND, RAIN, PLUNGE = "Earthrend", "Rain of Steel", "Blade Plunge"
-RAIN_BLADES, RAIN_LIMIT_BONUS = 18.0, 10.0
+RAIN_BLADES, RAIN_LIMIT_BONUS = 15.0, 5.0  # (GEMR33: 1.0 RainOfSteelPlayer 15 swords, dummy_+_maximum_number_of_blade_pillars_allowed 5 = TriggeredBladePillarPlayerHighLimit's limit 15; was the preview's 18 / +10)
 PLUNGE_BLADES = 3.0
 EXPLODE_REACH, PRIMED_REACH, NEAR_YOU = 1.7, 2.3, 2.0  # (m: Blade Plunge's explosion, primed; Galvanising's 2 m)
 CYCLONE_SAND_S = 8.0  # (Cyclone's Sand-Enhanced part: the first 8 s of a channel, at most)
@@ -88,11 +88,29 @@ def _rain_uses(build: Any, main: Any, stats: dict) -> tuple[float, str]:
     heavy, heavy_how = models.heavy_stun_rate(stats)
     power = models.power_of(stats)
     if main is not None and main.name == RAIN:
-        on_boss = rain.swords_on_boss(bosses.hit_radius(stats)[0])
+        on_boss = rain.swords_on_boss(bosses.hit_radius(stats)[0], rain.sword_count(stats))
         per_use = heavy / speed * on_boss * rain.GLORY_PER_POWER * power
         return (speed if per_use >= rain.GLORY_COST else 0.0), f"Glory-gated by its own Heavy Stuns ({heavy_how})"
     own = models.number(row.get("speed")) or speed
     return rain.gated_uses(heavy, power, own), f"Glory-gated by the build's Heavy Stuns ({heavy:.3f}/s: {heavy_how})"
+
+
+def _rain_swords(build: Any, main: Any, stats: dict) -> float:
+    """(GEMR33) Rain of Steel's swords a use, a Blade each: PoB's projectile count for it (the main skill's stats, else its
+    group's useRates row); the 1.0 base 15 with no build to read."""
+    from builder.preview import rain
+
+    if main is not None and main.name == RAIN:
+        return rain.sword_count(stats)
+    if build is None:
+        return rain.SWORDS
+    from builder.preview.duplicity import _group
+
+    group = _group(build, RAIN)
+    if group is None:
+        return rain.SWORDS
+    rates = build.call("useRates", indices=[group["index"]])["rates"]
+    return rain.sword_count(next((r for r in rates if r.get("name") == RAIN), rates[0] if rates else {}))
 
 
 def _boss_radius(stats: dict) -> float:
@@ -123,8 +141,9 @@ def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = Non
     if only is None or RAIN in only:
         uses, how = _rain_uses(build, main, stats)
         if uses > 0 or how:
-            near = rain.in_storm(_boss_radius(stats) + reach)
-            out.makers.append((RAIN, uses * near, f"{near:.1f} of 18 a use within {reach:g} m of the boss at "
+            swords = _rain_swords(build, main, stats)
+            near = rain.in_storm(_boss_radius(stats) + reach, swords)
+            out.makers.append((RAIN, uses * near, f"{near:.1f} of {swords:g} a use within {reach:g} m of the boss at "
                                                     f"{uses:.3f} uses/s, {how}"))
             out.limit += RAIN_LIMIT_BONUS
             alive += uses * near * life

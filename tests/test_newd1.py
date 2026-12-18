@@ -252,10 +252,10 @@ def test_rain_of_steel_is_gated_by_the_builds_heavy_stuns(monkeypatch):
     from builder.preview import rain
     from builder.search import bosses, models
 
-    assert rain.swords_on_boss(0.5) == pytest.approx(18 * math.pi * 1.3 ** 2 / 27)
-    assert rain.swords_on_boss(5.0) == 18  # (a boss wider than the storm: every sword, capped at 18)
+    assert rain.swords_on_boss(0.5, 18) == pytest.approx(18 * math.pi * 1.3 ** 2 / 27)
+    assert rain.swords_on_boss(5.0, 18) == 18 and rain.swords_on_boss(5.0) == 15  # (a boss wider than the storm: every sword, capped at 18)
     # (the disc clipped exactly to the 3 m width, R101-53: 2 (h sqrt(R^2 - h^2) + R^2 asin(h / R)), h 1.5, R 2.0)
-    assert rain.swords_on_boss(1.2) == pytest.approx(18 * 2 * (1.5 * math.sqrt(4 - 2.25) + 4 * math.asin(0.75)) / 27)
+    assert rain.swords_on_boss(1.2, 18) == pytest.approx(18 * 2 * (1.5 * math.sqrt(4 - 2.25) + 4 * math.asin(0.75)) / 27)
     # one Heavy Stun of a 20-Power boss = 40 Glory = one use; never faster than its own speed
     assert rain.gated_uses(0.1, 20, 0.6) == pytest.approx(0.1) and rain.gated_uses(5, 20, 0.6) == 0.6
     monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.5, ""))
@@ -438,9 +438,9 @@ def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatc
     from builder.search import models
 
     # R101-53's table (even spread, storm centred on the boss): 0.4 m boss: 7.6 / 10.2 / 3.0; 0.3 m: 7.2
-    assert rain.in_storm(0.4 + 1.7) == pytest.approx(7.6, abs=0.1)
-    assert rain.in_storm(0.4 + 2.3) == pytest.approx(10.2, abs=0.1)
-    assert rain.swords_on_boss(0.4) == pytest.approx(3.0, abs=0.1) and rain.in_storm(0.3 + 1.7) == pytest.approx(7.2, abs=0.1)
+    assert rain.in_storm(0.4 + 1.7, 18) == pytest.approx(7.6, abs=0.1)
+    assert rain.in_storm(0.4 + 2.3, 18) == pytest.approx(10.2, abs=0.1)
+    assert rain.swords_on_boss(0.4, 18) == pytest.approx(3.0, abs=0.1) and rain.in_storm(0.3 + 1.7, 18) == pytest.approx(7.2, abs=0.1)
     rates = {}
     monkeypatch.setattr(buried, "_uses", lambda build, main, stats, name: (rates.get(name, 0.0), "test", {}))
     monkeypatch.setattr(buried, "_rain_uses", lambda build, main, stats: (rates.get("Rain of Steel", 0.0),
@@ -452,10 +452,10 @@ def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatc
     rates.update({"Earthrend": 0.5})
     one = buried.blade_supply(None, main, {})
     assert one.rate == 0.5 and one.alive == pytest.approx(4.0) and one.limit == 10
-    rates.update({"Rain of Steel": 0.1})  # only the Blades within 2 m of the boss (not all 18); +10 to the limit
+    rates.update({"Rain of Steel": 0.1})  # only the Blades within 2 m of the boss (not all 15, 1.0); +5 to the limit (GEMR33: 1.0's 15)
     near = rain.in_storm(0.4 + 2.0)
     both = buried.blade_supply(None, main, {})
-    assert near < 18 and both.rate == pytest.approx(0.5 + 0.1 * near) and both.limit == 20
+    assert near < 15 and both.rate == pytest.approx(0.5 + 0.1 * near) and both.limit == 15
     assert both.alive == pytest.approx(4 + 0.1 * near * 8)
     rates["Blade Plunge"] = 2.0  # 3 plunges in 1.5 s: every Blade lives until the release (0.75 s on average)
     plunged = buried.blade_supply(None, main, {})
