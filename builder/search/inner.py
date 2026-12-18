@@ -8385,9 +8385,15 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     build.stop_at, build.stopped = None, False
     try:
         rows = charm_feed.charm_advice_round(search, hard.clamp(clock.now() + charm_feed.CHARM_ADVICE_SECONDS))
+        build.restore(snap)
+        # (ROLES8: charm_feed.CHARGE_SOURCE_TRIES' note) the charm-charge sources the build could take, tried and restored
+        sources = charm_feed.charge_source_round(search, hard.clamp(clock.now() + charm_feed.CHARGE_SOURCE_SECONDS))
     except (Cancelled, PobError) as error:
         build.restore(snap)
+        if hasattr(build, charm_feed.CHARM_CHARGE_TRIAL):
+            delattr(build, charm_feed.CHARM_CHARGE_TRIAL)
         search.gems.charm_advice_rows = []
+        search.gems.charge_source_rows = []
         trace.append([f"charm advice (stopped: {type(error).__name__}; the build as it was)", round(build.score, 4)])
         return
     finally:
@@ -8401,6 +8407,10 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm{took}; "
                   f"{seen.get('ranked', 0)} ranked over {len(seen.get('slots') or [])} slot(s); charm charges "
                   f"{seen.get('charges', 0.0)}/s)", round(build.score, 4)])
+    tried = [r for r in sources if "with" in r]
+    trace.append([f"charm-charge sources ({len(tried)} tried, {len([r for r in tried if r.get('kept')])} worth taking: "
+                  + ("; ".join(f"{r['source']} {r['with']['score']} vs {r['without']['score']}" for r in tried) or "none")
+                  + ")", round(build.score, 4)])
 
 
 def light_supports(search: "Search", trace: list, late: bool = False, hard: "FinalizeClock | None" = None,

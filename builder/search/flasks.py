@@ -429,6 +429,11 @@ class Charges:
             from dataclasses import replace
 
             gain = replace(gain, mana_low_charges=low, mana_low_below=below)
+        trial = getattr(build, "charm_charge_trial", 0.0) or 0.0  # (ROLES8: charm_feed.CHARM_CHARGE_TRIAL, a try only)
+        if isinstance(trial, (int, float)) and trial > 0:
+            from dataclasses import replace
+
+            gain = replace(gain, charm=gain.charm + float(trial))
         return gain
 
     @classmethod

@@ -4384,10 +4384,11 @@ class Gems:
     def role_notes(self) -> list[str]:
         """(ROLES1) Plain result notes: each granted meta holding a spell its Energy doesn't trigger yet (unfed_metas),
         and each group no combat role reads (role_candidates: a question for THE USER, never marked utility)."""
-        from builder.search.charm_feed import advice_notes, feed_notes
+        from builder.search.charm_feed import advice_notes, feed_notes, source_notes
 
         notes = feed_notes(getattr(self, "charm_feed_rows", None))  # (ROLES3: the charm fill's with / without rows)
         notes += advice_notes(getattr(self, "charm_advice_rows", None))  # (ROLES5: a better charm for your own slot)
+        notes += source_notes(getattr(self, "charge_source_rows", None))  # (ROLES8: a charm-charge source tried)
         for index, row in getattr(self, "unfed_metas", {}).items():
             # (ROLES7, POE2T33382: the row is written when the spell is seeded, at the Energy read THEN; later rounds
             # (a charm that now fires through "taken as", a gear pick) can feed it, and the note said "0 times" beside
