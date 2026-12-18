@@ -14905,9 +14905,40 @@ class Assumptions:
                     mr37t_throw = (build.call("useRates", indices=[main.group], actives=[mr37t_k])["rates"] or [{}])[0]
                     if number(mr37t_throw.get("castRate")) > 0:
                         mr37t_rate = {**mr37t_rate, "castRate": mr37t_throw["castRate"]}
+                # (MECHR41, RESEARCH128 F1(a): the cooldowns pause for the whole time in Stealth: its length from the
+                # build's throws made in it and what breaks it; the pause on every cooldown skill, mechr1's note)
+                mr41_e = number(mr37t_in.get("rate"))
+                mr41_t = (1 / conditions_mod.one_use_rate(mr37t_rate)
+                          if mr37t_rate and conditions_mod.one_use_rate(mr37t_rate) > 0 else 0.0)
+                mr41_n = 1.0
+                if mechr1.stealth_trap_bonuses(mr1_texts) and mr41_e > 0:  # (the sequence banks its stored uses)
+                    try:
+                        mr41_lim = number(build.call("stats", fields=["ActiveTrapLimit"]).get("ActiveTrapLimit"))
+                    except Exception:  # (a stand-in build without the read)
+                        mr41_lim = 0.0
+                    mr41_n = max(1.0, mechr1.stealth_trap_sequence(
+                        number(models.at_main_share(ambush_stats).get("Speed")), mr41_e,
+                        mr41_lim or mechr1.STEALTH_TRAP_LIMIT, number(mr37t_rate.get("storedUses")) or 1.0)[0])
+                mr41_others = [(s.name, mr37t_types(build.ctx, s.name), s.minion is not None) for s in found
+                               if s.group != main.group]
+                mr41_breaker = mechr1.stealth_breaker(mr41_others)
+                from builder.preview import duplicity as mr41_dup
+
+                mr41_hits, _, mr41_hit_how = (mr41_dup.boss_hit_rate(
+                    {**ambush_stats, "_boss": getattr(getattr(build.ctx, "request", None), "boss", None)})
+                    if mr41_breaker is None else (0.0, 0.0, ""))
+                mr41_sec, mr41_how = mechr1.stealth_trap_time(mr41_n, mr41_t, mr41_breaker, mr41_hits, mr41_hit_how)
+                mr41_held = next((-number(m.get("value")) / 100 for m in getattr(self, "mods", None) or []
+                                  if m.get("tag") == mechr1.STEALTH_PAUSE_ENTRY and not m.get("skill")), 0.0)
+                mr41_mods, mr41_notes, _ = mechr1.stealth_cooldown_pause(
+                    mr41_e, mr41_sec if mr41_t > 0 else 0.0, mr41_how,
+                    [s.name for s in found if mechr1.TICKS_IN_STEALTH in mr37t_types(build.ctx, s.name)])
                 mr37t_mods, mr37t_notes = mechr1.stealth_trap_regain(
-                    main.name, True, mr37t_rate, number(mr37t_in.get("rate")), str(mr37t_in.get("how") or ""))
-                ambush_mods, ambush_notes = ambush_mods + mr37t_mods, ambush_notes + mr37t_notes
+                    main.name, True, mr37t_rate, mr41_e, str(mr37t_in.get("how") or ""),
+                    seconds=mr41_sec if mr41_t > 0 else None, seconds_how=mr41_how, held=mr41_held,
+                    paused=bool(mr41_mods))
+                ambush_mods = ambush_mods + mr37t_mods + mr41_mods
+                ambush_notes = ambush_notes + mr37t_notes + mr41_notes
             mr1_tail = float(mr1_hit.get("tailwind") or 0) * float(mr1_hit.get("entries") or 0)
             if mr1_tail > 0:
                 tw_old = next((models.number(n.get("value")) for n in hand_notes

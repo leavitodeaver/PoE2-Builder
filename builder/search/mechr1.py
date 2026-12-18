@@ -281,10 +281,25 @@ def stealth_trap_notables(texts, name: str, uses: float, entries: float, entries
 STEALTH_REGAIN_ENTRY = "model-mechr37-stealth-trap-regain"
 
 
-def stealth_trap_regain(name: str, trap: bool, row: dict, entries: float, entries_how: str
-                        ) -> tuple[list[dict], list[dict]]:
+# (MECHR41, RESEARCH128 F1(a) HIGH, an OVERCOUNT) The cooldown is paused for the WHOLE time in Stealth, not one throw's:
+# KeywordPopups Stealth (1098, game-27491293) "Skill Cooldowns do not recover while in Stealth, though Traps regain one
+# cooldown use upon entering Stealth"; "Dealing or taking Hit damage or using a Skill also breaks Stealth, including if
+# your Minions or Totems Hit an enemy. Traps and Marks are exceptions which do not break Stealth, and Traps will not be
+# Triggered by enemies while you are in Stealth". So a Trap main's Stealth lasts its throws made in it (stealth_trap_time:
+# the regained use, plus the stored uses the "Traps Triggered by breaking Stealth" sequence banks: stealth_trap_sequence's
+# N) and then the wait for whatever breaks it: none when the build has a skill that breaks it (the player uses it at
+# once: stealth_breaker), else the boss's next landing Hit (duplicity.boss_hit_rate, the boss preset's cadence). The
+# pause reaches EVERY cooldown skill (stealth_cooldown_pause: the Stealth share of the fight S = E x T as a global
+# Cooldown Recovery MORE -100 S, Shadowstep's TicksCooldownInStealth given it back), and this regain then adds a whole use
+# an entry over PoB's cut rate (`held`: the S PoB holds from the last round, taken back out of its Speed).
+def stealth_trap_regain(name: str, trap: bool, row: dict, entries: float, entries_how: str,
+                        seconds: float | None = None, seconds_how: str = "", held: float = 0.0,
+                        paused: bool = False) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the Cooldown Use a Trap main regains on each Stealth entry (see above). `row`: the main's useRates
-    row (speed: PoB's cooldown-capped Speed; castRate; cooldown), `entries` Stealth entries a second."""
+    row (speed: PoB's cooldown-capped Speed; castRate; cooldown), `entries` Stealth entries a second, `seconds` the time
+    in Stealth an entry (stealth_trap_time; None: one throw's), `held` the Stealth share PoB's Cooldown Recovery holds
+    (stealth_cooldown_pause's mod from the last round, already in `speed`), `paused`: that mod is applied this round
+    too (PoB's Speed then raw x (1 - share): the factor is over that; else over `speed`, MECHR37's reading)."""
     from builder.search import conditions
 
     if not trap or not rules10.on():
@@ -298,22 +313,94 @@ def stealth_trap_regain(name: str, trap: bool, row: dict, entries: float, entrie
                               "own rate): 0",
                      "play": f"Entering Stealth gives {name} a Cooldown Use back: a Stealth skill adds throws past its "
                              "cooldown. Without one x1.000"}]
-    if cooldown <= 0 or speed <= 0 or uncapped <= speed * (1 + 1e-6):
+    held = min(max(float(held or 0.0), 0.0), 0.95)
+    raw = speed / (1 - held) if speed > 0 else 0.0
+    if cooldown <= 0 or speed <= 0 or uncapped <= raw * (1 + 1e-6):
         return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": STEALTH_REGAIN_ENTRY,
                      "basis": (f"{name}'s cooldown doesn't hold its throws back ({speed:.3f}/s, its use rate "
                                f"{uncapped:.3f}/s, cooldown {cooldown:g} s): a regained use adds no throw")}]
-    each = max(0.0, 1.0 - (1.0 / uncapped) / cooldown)
-    new = min(uncapped, speed + entries * each)
-    k = new / speed
-    return ([raw_mod("DPS", "MORE", 100 * (k - 1), name, tag=STEALTH_REGAIN_ENTRY)] if k > 1 + 1e-9 else []), [{
+    t = 1.0 / uncapped if seconds is None else max(float(seconds), 0.0)
+    share = min(1.0, entries * t)
+    new = min(uncapped, raw * (1 - share) + entries)
+    base = raw * (1 - share) if paused else speed
+    k = new / base
+    return ([raw_mod("DPS", "MORE", 100 * (k - 1), name, tag=STEALTH_REGAIN_ENTRY)] if abs(k - 1) > 1e-9 else []), [{
         "label": label, "value": f"x{k:.3f} throws", "confidence": "MEDIUM-LOW", "entry": STEALTH_REGAIN_ENTRY,
-        "basis": (f"Stealth entries {entries:.3f}/s ({entries_how}), each a Cooldown Use back (KeywordPopups Trap), "
-                  f"less the {1 / uncapped:.2f} s throw made in Stealth with the cooldown paused ({each:.2f} of a throw "
-                  f"an entry): {speed:.3f} -> {new:.3f} throws/s (its use rate {uncapped:.3f}/s caps it; cooldown "
-                  f"{cooldown:g} s, recharged one use at a time: RESEARCH127 E1). Extra Cooldown Uses add a burst only "
-                  f"(the opening stock); side traps not counted"),
-        "play": (f"Throw {name} as soon as you enter Stealth: each entry gives a Cooldown Use back. Without Stealth: one "
-                 f"throw a cooldown ({speed:.3f}/s); with it {new:.3f}/s")}]
+        "basis": (f"Stealth entries {entries:.3f}/s ({entries_how}), each a Cooldown Use back (KeywordPopups Trap); "
+                  f"the cooldown paused the whole {t:.2f} s in Stealth an entry ({seconds_how or 'one throw'}; "
+                  f"KeywordPopups Stealth, RESEARCH128 F1(a)): {share:.1%} of the fight, so {raw:.3f} -> "
+                  f"{raw * (1 - share):.3f} throws/s off the cooldown, + {entries:.3f} regained = {new:.3f}/s over "
+                  f"{'the paused' if paused else 'PoB'}'s {base:.3f}/s (its use rate {uncapped:.3f}/s caps it; cooldown {cooldown:g} s, recharged one use at "
+                  f"a time: RESEARCH127 E1). Extra Cooldown Uses add a burst only (the opening stock); side traps not "
+                  f"counted"),
+        "play": (f"Throw {name} as soon as you enter Stealth, then break it: each entry gives a Cooldown Use back. "
+                 f"Without Stealth: {raw:.3f} throws/s; with it {new:.3f}/s")}]
+
+
+# --- How long a Trap main's Stealth lasts, and the pause on every cooldown (MECHR41; RESEARCH128 F1(a), an OVERCOUNT) ---
+# See stealth_trap_regain's note. Breakers (KeywordPopups Stealth): using a Skill, dealing or taking Hit damage, a
+# Minion's or Totem's Hit; not Traps, Marks, or a skill PoB types DoesNotBreakStealth (the 1.0 overlay: Parry, Blink,
+# Shadowstep, Curtain Call, Into the Shadows, the Load Ammunition skills, ...). Persistent, Triggered and Stealth-granting
+# skills aren't counted as a press that breaks it (a Triggered one's Hit would: UNVERIFIED when it lands, not counted).
+# Not counted (named): a Channelling skill that "does not break Stealth until channelling ends" (Snipe, Perfect Draw:
+# their channel time would add to the pause; an OVERCOUNT where such a build enters Stealth, size UNVERIFIED); the boss
+# detecting you (unique monsters' "extremely large Detection Ranges": a game-decided time, no data; it only shortens a
+# wait with no breaker); a non-Trap main (its next use breaks Stealth at once: no pause beyond the gap, 0); side Trap skills
+# thrown in Stealth; totem-used skills' cooldowns (whether the totem's cooldown pauses with you: UNVERIFIED, cut with the rest).
+STEALTH_PAUSE_ENTRY = "model-mechr41-stealth-cooldown-pause"
+STEALTH_NO_BREAK = frozenset({"ThrowsTrap", "Trapped", "TriggeredByTrap", "Mark", "DoesNotBreakStealth", "Persistent",
+                              "Triggered", "GrantsStealth", "Aura", "Meta"})
+TICKS_IN_STEALTH = "TicksCooldownInStealth"  # (read by type, any skill; the 1.0 overlay types ShadowstepPlayer so, and the
+# stat skill_ticks_cooldown_in_stealth has no carrier in Mods / PassiveSkills / stat sets: RESEARCH128 F1(a); poe2db not
+# checked: a source this misses is cut with the rest, an OVERCOUNT of the pause, UNVERIFIED)
+
+
+def stealth_breaker(skills: list[tuple[str, list[str], bool]]) -> str | None:
+    """The first of the build's other enabled skills [(name, PoB skill types, minion)] that breaks Stealth when used (a
+    minion's Hit breaks it too), or None (see above)."""
+    for name, types, minion in skills or ():
+        kinds = set(types or ())
+        if minion or (kinds and not kinds & STEALTH_NO_BREAK):
+            return name
+    return None
+
+
+def stealth_trap_time(throws: float, throw_time: float, breaker: str | None, boss_hits: float,
+                      boss_how: str = "") -> tuple[float, str]:
+    """(seconds in Stealth an entry, how) for a Trap main: `throws` made in it x `throw_time`, then broken at once by
+    `breaker` (a skill the build uses), else after the boss's next landing Hit (`boss_hits` a second; 0: no wait read)."""
+    n, t = max(float(throws), 1.0), max(float(throw_time), 0.0)
+    own = n * t
+    how = f"{n:.2f} throw{'s' if n != 1 else ''} x {t:.2f} s"
+    if breaker:
+        return own, f"{how}, then broken by using {breaker}"
+    if boss_hits > 0:
+        return own + 1 / boss_hits, (f"{how}, then {1 / boss_hits:.2f} s for the boss's next landing Hit to break it "
+                                     f"(no skill in the build breaks it: {boss_how})")
+    return own, (f"{how}; no skill in the build breaks it and no boss Hit read (detection not modelled: the wait "
+                 f"UNVERIFIED, not counted)")
+
+
+def stealth_cooldown_pause(entries: float, seconds: float, how: str, ticking: list[str]
+                           ) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, share): every cooldown recovers only outside Stealth, `entries` a second x `seconds` each of the fight
+    (see above): Cooldown Recovery MORE -100 x share on all skills, given back to the `ticking` ones
+    (TicksCooldownInStealth)."""
+    if not rules10.on() or entries <= 0 or seconds <= 0:
+        return [], [], 0.0
+    share = min(entries * seconds, 0.95)
+    mods = [raw_mod("CooldownRecovery", "MORE", -100 * share, tag=STEALTH_PAUSE_ENTRY)]
+    mods += [raw_mod("CooldownRecovery", "MORE", 100 * (1 / (1 - share) - 1), name, tag=STEALTH_PAUSE_ENTRY)
+             for name in dict.fromkeys(ticking or ())]
+    return mods, [{
+        "label": "Skill Cooldowns paused in Stealth*", "value": f"x{1 - share:.3f} recovery",
+        "confidence": "MEDIUM-LOW", "entry": STEALTH_PAUSE_ENTRY,
+        "basis": (f"Stealth entries {entries:.3f}/s x {seconds:.2f} s in Stealth each ({how}) = {share:.1%} of the fight "
+                  f"with no cooldown recovering (KeywordPopups Stealth; RESEARCH128 F1(a) HIGH): every cooldown skill's "
+                  f"Cooldown Recovery x{1 - share:.3f}"
+                  + (f", except {', '.join(dict.fromkeys(ticking))} (TicksCooldownInStealth)" if ticking else "")),
+        "play": ("Break Stealth as soon as your traps are down (use any other skill): every second in Stealth stops all "
+                 f"your cooldowns. Without Stealth: x1.000; with it x{1 - share:.3f}")}], share
 
 
 # --- "N% increased Spell Damage while wielding a Martial Weapon" (MECHR31; MECHR26's unread row 42, an UNDERCOUNT) -----
