@@ -893,7 +893,7 @@
 
 - id: stealth-ambush
   name: Stealth, Ambushes and Shades (1.0)
-  terms: [Stealth, Ambushing Hits, Shade Limit]
+  terms: [Stealth, Ambushing Hits, Shade Limit, Ambush]
   category: your skills
   game: "1.0: an Ambush is an Attack used in Stealth that breaks it; it spends all Darkness for 2% more damage a point (30 by default); each Shade in range repeats an Ambushing Melee Attack at 50% less (limit 3, 6 s). Cooldowns don't recover in Stealth."
   game_source: "poe2db Stealth / Ambushing / Darkness / Shade pages (23 Nov 2026); GGG's Darkness popup (RESEARCH103 R103-1)"
@@ -908,7 +908,7 @@
 
 - id: buried-wind-blades
   name: Buried Blades, Wind Blades and blade skills (1.0)
-  terms: [Blades, Buried Blade, Wind Blade]
+  terms: [Blades, Buried Blade, Wind Blade, Wind Blades]
   category: your skills
   game: "1.0: Earthrend, Rain of Steel and Blade Plunge leave Buried Blades (8 s, limit 10) that later skills trigger or consume (Seething Metal, Quench, Galvanising Blades); Wind Blades are a debuff Sand Disks and some uniques inflict."
   game_source: "poe2db 1.0 Blade Plunge / Rain of Steel / Earthrend pages (8 Dec 2026, provisional); the overlay's gem stats"
@@ -923,7 +923,7 @@
 
 - id: ready-stance
   name: Ready Stance and Readied skills (1.0)
-  terms: [Ready Stance]
+  terms: [Ready Stance, Readied, Blood Stance, Sand Stance]
   category: your skills
   game: "1.0: some sword and quarterstaff skills enter Ready Stance; a skill used from it is Readied and gets its stance bonus; Parry can maintain it."
   game_source: "poe2db 1.0 skill pages; the overlay's gem stats (EntersReadiedStance)"
@@ -938,7 +938,7 @@
 
 - id: strike-boosts-10
   name: Vampiric, Lunaris and other Boosts (1.0)
-  terms: [Vampirically Boosted, Lunaris Boosted, Holyflame Boosted]
+  terms: [Vampirically Boosted, Lunaris Boosted, Holyflame Boosted, Vampiric Boost]
   category: your skills
   game: "1.0 KeywordPopups: Ancestral, Holyflame, Lunaris, Vampiric and Runic Boosts; a skill can carry several at once."
   game_source: "data/game-27404403 KeywordPopups (1.0); poe2db 1.0"
@@ -967,7 +967,7 @@
 
 - id: blocking-skills
   name: Blocking skills and 'while Blocking' (1.0)
-  terms: [Blocking, Doubled]
+  terms: [Blocking, Doubled, Blocking Skill, Fortified]
   category: recovery and flasks
   game: "1.0: a Blocking Skill (Raise Shield, Parry and kin) actively blocks; lines count while Blocking or after a Hit Blocked with one Recently. 'Doubled' here: 'Stun Threshold is Doubled while Blocking', 'Evasion Rating is doubled while Sprinting'."
   game_source: "1.0 KeywordPopups; ledger/entries/tree10-d.yaml (the preview tree's 'Blocking Skill' lines)"
