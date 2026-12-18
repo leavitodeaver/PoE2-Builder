@@ -182,6 +182,16 @@ WITHER_CHANCE = re.compile(r"(\d+)% chance to inflict Withered for (\d+(?:\.\d+)
 WITHER_SPELLS = re.compile(r"^Spells have\b", re.I)  # (the unique's "Spells have a 25% chance ...": not for an Attack)
 WITHER_KEEP = re.compile(r"Withered does not expire on (?:Enemies|Targets) (Ignited by you|you Ignite)", re.I)
 WITHER_FOREVER = re.compile(r"^Withered you inflict has infinite Duration$", re.I)
+# (MECHR31; MECHR26's unread row 655, an UNDERCOUNT) Instilled Venom (1.0 tree): "10% chance to Wither on Hit for 4
+# seconds per Necrotic Poison on targets" (withered_%_chance_to_inflict_per_necrotic_poison_on_targets). PoB parses nothing
+# (screen POE2T32241); no reader (checked: WITHER_CHANCE above wants "inflict Withered", and git grep -i "Wither on Hit|
+# per Necrotic Poison" on mech-r1 found only Blighted Blade's and Necrosectomy's readers; gem-10 / parse-3 not searched:
+# UNVERIFIED there). Read as a chance of min(100%, N x the line's) a hit, N = the build's Necrotic Poisons on the boss
+# (r10_models10.necrotic_count: an every-Poison-Necrotic build's PoB stack count; none: 0, no flat rate), at the main
+# skill's hits, the line's seconds each.
+WITHER_PER_NECROTIC = re.compile(r"^(\d+(?:\.\d+)?)% chance to Wither on Hit for (\d+(?:\.\d+)?) seconds per Necrotic "
+                                 r"Poison on targets$", re.I)
+NECROTIC_COUNT_KEY = "_necrotic_count"
 # Withered from gems (RULE_AUDIT #1, MECH42, 11 Nov 2026). Game files (build 26476662), every stat whose id holds "wither"
 # and where it's used (scratch/mech42/wither_scan.py): skill stat sets WitherPlayer (active_skill_withered_base_duration_ms,
 # a channel, 0.25 s a tick), WeaponGrantedChaosboltPlayer (that duration, 4 s, and apply_x_wither_on_hit), HisFoulEmergencePlayer
@@ -420,6 +430,14 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
                 continue
             stacks += float(m.group(1)) / 100 * rate * share * lasting(float(m.group(2)))
             sources.append(f"{text} (its Ambushes: {share:.0%} of the main skill's hits)")
+        elif m := WITHER_PER_NECROTIC.match(text.strip()):  # (MECHR31: Instilled Venom)
+            necrotic, necrotic_how = stats.get(NECROTIC_COUNT_KEY) or (0.0, "no Necrotic Poison read")
+            if necrotic <= 0 or rate <= 0:
+                idle.append(f"{text} ({necrotic_how})")
+                continue
+            chance = min(1.0, float(m.group(1)) / 100 * necrotic)
+            stacks += chance * rate * lasting(float(m.group(2)))
+            sources.append(f"{text} ({necrotic_how}: {chance:.0%} a hit)")
         elif m := WITHER_HEX.match(text):  # (MECH75)
             each, why = withering_hex_rate(stats.get("_curse_uses") or [])
             if each <= 0:
@@ -9580,6 +9598,9 @@ def wither_source_flags(texts: list[str], main_types: set[str], gem_names: set[s
         return [models.raw_mod("Condition:CanWither", "FLAG", 1)]
     # (MECHR19: Blighted Blade, PoB doesn't parse it (POE2T31417); Ambushing is an Attack's, so an Attack main only)
     if "Attack" in main_types and any(WITHER_AMBUSH_DAGGER.match(t.strip()) for t in texts):
+        return [models.raw_mod("Condition:CanWither", "FLAG", 1)]
+    # (MECHR31: Instilled Venom, PoB parses nothing (POE2T32241); its stacks count only with the flag)
+    if any(WITHER_PER_NECROTIC.match(t.strip()) for t in texts):
         return [models.raw_mod("Condition:CanWither", "FLAG", 1)]
     return []
 
@@ -19221,6 +19242,9 @@ class Conditions:
             stats["_presence_seconds"] = self.presence_seconds(texts, stats)  # (MECH59: Attrition, the ramps)
         if models.ARCHON_OF_CHAYULA in names:  # (MECH101: its Withered on Hit, CHAYULA_WITHER_STAT's note)
             stats["_chayula_wither"] = self._chayula_wither(lines, stats)
+        if any(WITHER_PER_NECROTIC.match(t.strip()) for t in texts):  # (MECHR31: Instilled Venom's Necrotic Poisons)
+            from builder.search import r10_models10 as r10m_nec
+            stats[NECROTIC_COUNT_KEY] = r10m_nec.necrotic_count(self.build, texts)
         if any(WITHER_AMBUSH_DAGGER.match(t.strip()) for t in texts):  # (MECHR19: Blighted Blade's Ambush share)
             stats[AMBUSH_SHARE_KEY] = number((getattr(self.build, "ambush_share", None) or (0.0,))[0])
             stats[MAIN_DAGGER_KEY] = dagger_skill((getattr(self.build.ctx, "gems", None) or {}).get(self.main_skill))

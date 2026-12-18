@@ -9558,6 +9558,11 @@ class Assumptions:
                        for slot, o in (getattr(build, "equipped", None) or {}).items() if slot in ("Weapon 1", "Weapon 2")]
         mr31ms_mods, mr31ms_notes = mechr1.martial_spell_mods(line_texts, mr31ms_held)
         stat_mods, stat_notes = stat_mods + mr31ms_mods, stat_notes + mr31ms_notes
+        if any(mechr1.BLINDED_PRESENCE.match(t.strip()) for t in line_texts):  # (MECHR31: Blistering Sandstorm)
+            mr31bp_mods, mr31bp_notes = mechr1.blinded_presence_mods(
+                line_texts, self.fight_metres()[0],
+                number(build.call("stats", fields=["PresenceRadius"]).get("PresenceRadius")) / 10)
+            stat_mods, stat_notes = stat_mods + mr31bp_mods, stat_notes + mr31bp_notes
         if main is not None and main.attack and rules10.on():  # (MECHR1: Wind Blades from the main group's support)
             mr1w_k = next((number((r.get("supportStats") or {}).get(mechr1.WIND_BLADE_STAT)) for r in build.call(
                 "activeSkills", supportStats=[mechr1.WIND_BLADE_STAT])["skills"] if r.get("name") == main.name
@@ -17827,6 +17832,9 @@ class Assumptions:
             return ((number(scale) * number(row.get("speed")) if group.get("fullDPS") and scale is not None else 0.0),
                     row, position)
         makers, slams, seen = [], [], set()
+        # (MECHR31: Kaom's Roar, "Your Warcries cause your Molten Fissures to Aftershock": each Warcry use sets off the
+        # Fissures as a Slam does; mechr1.KAOMS_ROAR's note)
+        kaom = any(mechr1.KAOMS_ROAR.match(str(t or "").strip()) for t in texts or ())
         maker_slams: set[str] = set()  # (GEM69, R93-9: a maker's Slam sets off the OTHER makers' Fissures)
         branches: dict[str, tuple[float, float]] = {}  # (GEM69, R93-8: branches a Fissure, their hit share)
         # (GEM73: MECH-B's Branching Fissures area stat, where the code carries it: MECHB114's a70ccb08)
@@ -17870,7 +17878,7 @@ class Assumptions:
                     _, lies = models.molten_live(rate, count, seconds, limit)
                     stay = bosses_mod.stay_share(boss_stats, models.FISSURE_HALF_WIDTH, lies)[0] if lies > 0 else 1.0
                     makers.append((name, rate, count, seconds, limit, hit, stay))
-                elif "Slam" in types:  # (GEM69, R93-9: triggered and totem Slams set them off too)
+                elif "Slam" in types or (kaom and "Warcry" in types):  # (GEM69, R93-9: triggered / totem Slams too)
                     rate, row, _ = molten_uses(group, name)
                     if row.get("triggered"):  # (PoB's trigger rate; MEDIUM, R93-9 (3) untested)
                         rate = number(row.get("speed"))

@@ -851,3 +851,49 @@
     The weapon swap isn't read (named).
   sources: ["builder/search/mechr1.py (martial_spell_mods)", "builder/search/assumptions.py (models(), after opening_blow_mods)"]
   status: proposed
+- id: model-mechr31-blinded-in-presence
+  title: 'Blistering Sandstorm: "N% increased Physical Damage per Blinded Enemy in your Presence"'
+  kind: model
+  model: blinded_presence_mods
+  match: '^\d+(?:\.\d+)?% increased Physical Damage per Blinded Enemy in your Presence$'
+  stats: [physical_damage_+%_per_blind_enemy_in_your_presence]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread row 665, an UNDERCOUNT). PoB half-parses it and moves nothing (POE2T32241). On a lone boss
+    the count is 1 while the boss is Blinded and within your Presence: PoB's own "N% increased Physical Damage against
+    Blinded Enemies" (the resolver's Blinded uptime weighs it), 0 beyond the Presence radius. POE2T32247 (Boneshatter, a
+    Blind source): 27.06 -> 29.41, the same as PoB's own line. Adds not counted.
+  sources: ["builder/search/mechr1.py (blinded_presence_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr31-kaoms-roar
+  title: 'Kaom''s Roar: "Your Warcries cause your Molten Fissures to Aftershock"'
+  kind: model
+  model: molten_aftershock
+  match: '^Your Warcries cause your Molten Fissures to Aftershock$'
+  stats: [warcries_cause_molten_fissures_to_aftershock]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread row 640, an UNDERCOUNT). PoB parses nothing (POE2T32241). With the line, each Warcry use of
+    the build (at its own rate) joins the Slam uses that set off the lying Molten Fissures in GEM68 / GEM69's
+    models.molten_aftershock_model. POE2T32242 (Volcanic Fissure, Infernal Cry 1 use / 8 s in the probe only): the
+    Aftershock row 0 -> +11 DPS. No Warcry: nothing.
+  sources: ["builder/search/mechr1.py (KAOMS_ROAR)", "builder/search/assumptions.py (molten_aftershock)"]
+  status: proposed
+- id: model-mechr31-instilled-venom
+  title: 'Instilled Venom: "N% chance to Wither on Hit for S seconds per Necrotic Poison on targets"'
+  kind: model
+  model: _withered_stacks
+  match: '^\d+(?:\.\d+)?% chance to Wither on Hit for \d+(?:\.\d+)? seconds per Necrotic Poison on targets$'
+  stats: [withered_%_chance_to_inflict_per_necrotic_poison_on_targets]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread row 655, an UNDERCOUNT). PoB parses nothing (POE2T32241). A chance of min(100%, N x the
+    line's) a hit, N = the Necrotic Poisons on the boss (r10_models10.necrotic_count; none: 0), at the main skill's hits,
+    the line's seconds each, into conditions._withered_stacks (with Condition:CanWither). POE2T32246 (Poisonburst Arrow,
+    every Poison Necrotic, ~20 on the boss): Withered 2 after the main-share / fight ramp, FullDPS 1262.7 -> 1381.0; a
+    smaller Poison build floors to 0 (POE2T32243-45).
+  sources: ["builder/search/conditions.py (WITHER_PER_NECROTIC)"]
+  status: proposed

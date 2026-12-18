@@ -301,6 +301,50 @@ def martial_spell_mods(texts, weapons) -> tuple[list[dict], list[dict]]:
                  "(POE2T32236)"}]
 
 
+# --- Blistering Sandstorm: "N% increased Physical Damage per Blinded Enemy in your Presence" (MECHR31; MECHR26's unread
+# row 665, an UNDERCOUNT) ------------------------------------------------------------------------------------------------
+# 1.0 tree notable (statmap_tree10_special; physical_damage_+%_per_blind_enemy_in_your_presence). PoB half-parses it and
+# moves nothing (screen POE2T32241: unsupported, one mod, no change); no reader (checked: git grep -i "Blinded Enemy in
+# your Presence|per_blind_enemy" over builder / engine on mech-r1, only a parse1 ledger note; gem-10 / parse-3 not
+# searched: UNVERIFIED there). On a lone boss the count is 1 while the boss is Blinded and stands in your Presence, so the
+# line is PoB's own "N% increased Physical Damage against Blinded Enemies" (ModParser's "against blinded enemies" tag:
+# the enemy's Blinded condition, which the resolver sets at the build's own Blind uptime; no Blind source: 0) while the
+# fight distance is within your Presence (PoB's PresenceRadius); beyond it 0, a note. Adds (a pack) aren't counted.
+BLINDED_PRESENCE = re.compile(r"^(\d+(?:\.\d+)?)% increased Physical Damage per Blinded Enemy in your Presence$", re.I)
+BLINDED_PRESENCE_ENTRY = "model-mechr31-blinded-in-presence"
+
+
+def blinded_presence_mods(texts, metres: float, presence: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): BLINDED_PRESENCE lines on the lone boss (see above). `metres` the fight distance, `presence` PoB's
+    Presence radius in metres."""
+    from builder.search import models
+
+    value = sum(float(m.group(1)) for t in texts or () if (m := BLINDED_PRESENCE.match(str(t or "").strip())))
+    if value <= 0:
+        return [], []
+    label = f"{value:g}% increased Physical Damage per Blinded Enemy in your Presence*"
+    if presence <= 0 or metres > presence:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": BLINDED_PRESENCE_ENTRY,
+                     "basis": f"the boss stands {metres:g} m away, outside your {presence:g} m Presence: 0"}]
+    return [models.line("1% increased Physical Damage against Blinded Enemies", value, tag=BLINDED_PRESENCE_ENTRY)], [{
+        "label": label, "value": f"+{value:g}% while the boss is Blinded", "confidence": "MEDIUM",
+        "entry": BLINDED_PRESENCE_ENTRY,
+        "basis": (f"one enemy, the boss, {metres:g} m away within your {presence:g} m Presence: PoB's 'against Blinded "
+                  "Enemies' line, weighed by the resolver's Blinded uptime (no Blind source: 0). Adds not counted")}]
+
+
+# --- Kaom's Roar: "Your Warcries cause your Molten Fissures to Aftershock" (MECHR31; MECHR26's unread row 640, an
+# UNDERCOUNT) -----------------------------------------------------------------------------------------------------------
+# 1.0 tree notable Kaom's Roar (statmap_tree10_special; stat warcries_cause_molten_fissures_to_aftershock). PoB parses
+# nothing (screen POE2T32241: unsupported, nothing moves); no reader (checked: git grep -i "Warcries cause|Molten
+# Fissures to Aftershock|warcries_cause_molten" over builder / engine on mech-r1; gem-10 / parse-3 not searched:
+# UNVERIFIED there). GEM68 / GEM69's models.molten_aftershock_model sets off every lying Fissure for each Slam use of
+# the build (its makers' own excepted); with the line, each Warcry use of the build (at its own rate, as the Slams':
+# the main's Speed, the search's chosen presses or its press scale; a triggered one at PoB's rate) is one more such use
+# (Assumptions.molten_aftershock adds the Warcries to its Slam list). No Warcry: nothing (no flat rate).
+KAOMS_ROAR = re.compile(r"^Your Warcries cause your Molten Fissures to Aftershock$", re.I)
+
+
 # --- "Ambushing Strikes are Lunaris Boosted" (the 1.0 dagger implicit; an UNDERCOUNT where a Stealth source feeds the
 # Ambushes) ---------------------------------------------------------------------------------------------------------
 # 1.0 KeywordPopups LunarisBoost (export 27404403): "Lunaris Boosted Strikes: Convert 100% of their Physical damage to
