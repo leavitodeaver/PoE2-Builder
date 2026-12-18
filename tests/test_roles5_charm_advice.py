@@ -46,7 +46,9 @@ def test_no_row_when_your_charm_is_best_or_the_switch_is_off(stubs, monkeypatch)
     search = stubs([opt("Dud Charm", "dud", "Dud")])
     _own(search)
     search.gear.settle = Scored(search)
-    assert charm_feed.charm_advice_round(search, deadline=1e18) == []
+    rows = charm_feed.charm_advice_round(search, deadline=1e18)  # (ROLES7: no charm row, the trace's why row)
+    assert [r.get("charm") for r in rows] == [None] and "no charm on offer beats yours" in rows[0]["why"]
+    assert "Dud Charm" in rows[0]["why"] and "charges a second in a boss fight" in rows[0]["why"]
     monkeypatch.setenv("POE2_CHARM_ADVICE", "0")
     search = stubs([opt("Stun Charm", "stun", "Stun")])
     _own(search)
@@ -82,4 +84,5 @@ def test_one_base_is_advised_once_and_noise_is_not_advice(stubs, monkeypatch):
     search = stubs([opt("Stun Charm", "stun", "Stun")])
     _own(search)
     search.gear.settle = Scored(search)
-    assert charm_feed.charm_advice_round(search, deadline=1e18) == []
+    noise = charm_feed.charm_advice_round(search, deadline=1e18)  # (ROLES7: no charm row, the trace's why row)
+    assert [r.get("charm") for r in noise] == [None] and "+20.0%: under the 50.0% shown" in noise[0]["why"]

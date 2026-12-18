@@ -8396,9 +8396,11 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     timing = getattr(search, "charm_advice_timing", None) or {}  # (ROLES6: the ranking's and the tries' seconds)
     took = (f"; ranked in {timing.get('rank', 0.0):.0f} s, {timing.get('tried', 0)} tried in "
             f"{timing.get('tries', 0.0):.0f} s" if timing else "")
-    if rows:
-        trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm{took})",
-                      round(build.score, 4)])
+    # (ROLES7, the manager 18 Dec 13:29: always a trace row, so "none better" reads apart from "didn't run")
+    seen = getattr(search, "charm_advice_trace", None) or {}
+    trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm{took}; "
+                  f"{seen.get('ranked', 0)} ranked over {len(seen.get('slots') or [])} slot(s); charm charges "
+                  f"{seen.get('charges', 0.0)}/s)", round(build.score, 4)])
 
 
 def light_supports(search: "Search", trace: list, late: bool = False, hard: "FinalizeClock | None" = None,

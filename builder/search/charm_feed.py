@@ -310,7 +310,7 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
     weight = objective._weight(objective.deficits(base_stats))
     start = build.snapshot()
     rates0 = dict(getattr(build, "trigger_rates", None) or {})  # (restore doesn't bring them back: POE2T28926)
-    found = []
+    found, tries = [], []  # (ROLES7: tries = (slot, charm, score gain share, why not offered) for the trace)
     for _, _, _, slot, option in picked:
         if clock.now() > deadline:
             rows.append({"slot": slot, "why": "the advice's time ran out before this slot's try"})
@@ -331,6 +331,11 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
             found.append({"slot": slot, "charm": option.name, "was": getattr(was, "name", None),
                           "price": getattr(option, "price", None), "score": round(score, 4),
                           "before": round(before, 4), "why": ""})
+        share = (score - before) / abs(before) if before else 0.0
+        tries.append((slot, option.name, share,
+                      "" if ok and score >= before + abs(before) * CHARM_ADVICE_MIN_GAIN else
+                      ("a floor, a game limit or the budget" if score > before + EPSILON and not ok else
+                       f"under the {CHARM_ADVICE_MIN_GAIN:.1%} shown" if ok else "the score not higher")))
     timing["tries"] = clock.now() - t1
     rows.extend(sorted(found, key=lambda r: slots.index(r["slot"])))
     left = sorted({p[3] for p in pairs if p[3] not in used_slots and p[0] >= abs(before) * CHARM_ADVICE_MIN_GAIN},
@@ -338,7 +343,27 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
     if left:
         rows.append({"slot": ", ".join(left), "why": f"not tried: only the {CHARM_ADVICE_TRIES} swaps PoB's what-if "
                                                      "ranks best are tried for real (search effort)"})
+    search.charm_advice_trace = advice_trace(search, slots, pairs, tries, before)
+    if not found and slots:
+        rows.append({"slot": ", ".join(slots) or "none", "why": search.charm_advice_trace["why"]})
     return rows
+
+
+def advice_trace(search, slots: list[str], pairs: list, tries: list, before: float) -> dict:
+    """(ROLES7, the manager 18 Dec 13:29: the advice must leave a trace) what the advice ranked (PoB's what-if over every
+    candidate in each slot), what it tried for real and why nothing was offered, with the charm charges the build makes
+    in a boss fight (the charges, not the triggers, are what limit a charm that fires: POE2T33382)."""
+    best = [f"{p[2]} in {p[3]} ({(p[0] / abs(before) if before else 0.0):+.1%} what-if)" for p in pairs[:3]]
+    tried = [f"{c} in {s} ({g:+.1%}{': ' + w if w else ''})" for s, c, g, w in tries]
+    charges = getattr(getattr(search, "gear", None), "charges", None)
+    made = float(getattr(charges, "charm", 0.0) or 0.0) if charges is not None else 0.0
+    why = (f"no charm on offer beats yours by {CHARM_ADVICE_MIN_GAIN:.1%}: {len(pairs)} charm(s) ranked by PoB's what-if "
+           f"over {len(slots)} slot(s) (best: {'; '.join(best) or 'none'}); tried for real: {'; '.join(tried) or 'none'}"
+           f". Your charms gain {made:.2f} charges a second in a boss fight"
+           + (" (no charm-charge source: each fires from its starting charges only, so a charge source, not another "
+              "charm, is what would make them count)" if made <= 1e-9 else ""))
+    return {"slots": list(slots), "ranked": len(pairs), "best": best, "tried": tried, "charges": round(made, 4),
+            "why": why}
 
 
 def advice_notes(rows: list[dict]) -> list[str]:
