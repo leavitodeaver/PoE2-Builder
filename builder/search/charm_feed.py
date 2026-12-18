@@ -541,20 +541,73 @@ def charge_source_round(search, deadline: float) -> list[dict]:
     for kind, name, where, value, _ in tries[CHARGE_SOURCE_TRIES:]:
         rows.append({"source": name, "where": where, "kept": False,
                      "why": f"not tried: only the {CHARGE_SOURCE_TRIES} largest sources are tried (search effort)"})
-    rows.extend(protect_with_source(search, tries, rows, start, rates0, before, hard, weight, spent0, deadline))
+    search.charge_source_tries = tries  # (weakness_round pairs its charm with the best of these)
     return rows
 
 
-# (ROLES8, POE2T33702 on run1 + Coil; THE USER 17 Dec: "thawing charm if there is no freeze protection, dousing if there
-# is no ignite protection") A protective charm (its base's buff: immunity to the ailment that triggers it, PoB 1.0
-# Bases/flask.lua) is up a few % without a charge source (run1: 1.3%, 3.8-4.7% at 0.27 charges/s, under the 7%
-# switch-on) and 17-33% with "Charms use no Charges", while the worn Ruby / Sapphire fire 0 times against the worst case.
-# So after the single tries: the source that made the worn charms fire most, TOGETHER with each protective charm whose
-# trigger fires against the boss that inflicts its ailment (flasks.protect_read: the build lacks that protection, else
-# its rate is 0), in place of the worn charm used least (one of each base; your own charm too: advice, restored).
-# At most PROTECT_TRIES. A row each: with it / without it.
-PROTECTIVE_BASES = ("Thawing", "Dousing", "Grounding", "Staunching", "Antidote")
-PROTECT_TRIES = 3  # (LOW, search effort)
+# (ROLES8; THE USER 18 Dec, overruling the per-boss reading (the manager 15:31; memory poe2-build-priorities), verbatim:
+# "they shouldn't be picked against specific bosses, they should be picked to shore up the overall build. if a build has
+# no ailment threshold increases, then dousing/thawing/grounding charms should score higher. if ailment threshold isn't
+# the build's biggest weakness, then maybe anti-stun/slow charms are the right direction. if the build is having issues
+# hitting the required DPS floor, then maybe rite of passage is the right choice, along with some other damage-oriented
+# charms.") So the offer ranks the BUILD's weaknesses, not a boss's triggers:
+# - a missed DPS gate (the request's dps_gate over PoB's FullDPS / CombinedDPS, constraints' dps_check): first, its
+#   weight 1 + the share short (a request floor missed outweighs a protection gap: THE USER's ordering);
+# - each ailment on you (Ignite, Freeze, Shock, Bleed, Poison): (1 - your avoidance) / (1 + your Ailment Threshold over
+#   maximum Life - 1): 1.0 with no avoidance and no threshold increase (PoB's AilmentThreshold and <Ailment>AvoidChance,
+#   bridge chargeGain; the threshold's base as maximum Life: MEDIUM-LOW);
+# - Stun: the same from your Stun Threshold and Stun avoidance; Slow: (1 - your Chill avoidance) (Slowing Potency
+#   reductions not read here: LOW).
+# Ties keep THE USER's order: Ignite, Freeze, Shock, then Bleed, Poison, Stun, Slow. The weights are a RANKING rule from
+# THE USER's words, not a game number (MEDIUM-LOW). Each of the WEAKNESS_TRIES biggest with a weight of at least
+# WEAKNESS_MIN gets the charm that covers it (WEAKNESS_CHARMS: each base's buff is that protection, PoB 1.0
+# Bases/flask.lua; damage: the charm PoB's what-if ranks highest that isn't protective, Rite of Passage among them) put in
+# an empty charm slot, else in place of the worn charm used least (yours too: advice, restored), with the charge source
+# that made the charms fire most when the build makes ~0 charm charges (charges are the limit: POE2T33701 / 33702). A row
+# each, offered by the weakness whatever the score does, the score with it and without it shown. POE2_CHARM_WEAKNESS=0: off.
+WEAKNESS_CHARMS = {"Ignite": "Dousing", "Freeze": "Thawing", "Shock": "Grounding", "Bleed": "Staunching",
+                   "Poison": "Antidote", "Stun": "Stone", "Slow": "Silver"}
+PROTECTIVE_BASES = tuple(WEAKNESS_CHARMS.values())
+WEAKNESS_TRIES = 3  # (LOW, search effort: each try is a put, a settle and a weigh)
+WEAKNESS_MIN = 0.5  # (LOW, ranking rule: a weakness at half or more of "no protection at all")
+WEAKNESS_SECONDS = 240.0  # (LOW, search effort)
+
+
+def charm_weakness_on(env=os.environ) -> bool:
+    return env.get("POE2_CHARM_WEAKNESS", "1") != "0"
+
+
+def build_weaknesses(build, request) -> list[dict]:
+    """[{"weakness", "weight", "how"}] the build's weaknesses a charm can cover, the biggest first (the note above)."""
+    data = build.call("chargeGain") or {}
+    life = float(data.get("life") or 0.0)
+    out = []
+    gate = float(getattr(request, "dps_gate", None) or 0.0)
+    if gate > 0:
+        got = build.call("stats", fields=["FullDPS", "CombinedDPS"]) or {}
+        dps = max(float(got.get("FullDPS") or 0.0), float(got.get("CombinedDPS") or 0.0))
+        if dps < gate:
+            out.append({"weakness": "DPS", "weight": 1.0 + (1.0 - dps / gate),
+                        "how": f"your DPS {dps:,.0f} is under the DPS gate {gate:,.0f} (PoB's number)"})
+
+    def guard(name: str, avoid: float, threshold: float, what: str) -> dict:
+        up = max(threshold / life - 1.0, 0.0) if life > 0 else 0.0
+        avoid = min(max(avoid, 0.0), 100.0)
+        return {"weakness": name, "weight": (1.0 - avoid / 100.0) / (1.0 + up),
+                "how": f"{avoid:.0f}% {name} avoidance, {what} {threshold:,.0f} against {life:,.0f} Life "
+                       f"({'no increase' if up <= 0 else f'+{up:.0%}'})"}
+
+    avoid = data.get("ailmentAvoid") or {}
+    threshold = float(data.get("ailmentThreshold") or 0.0)
+    for ailment in ("Ignite", "Freeze", "Shock", "Bleed", "Poison"):
+        out.append(guard(ailment, float(avoid.get(ailment) or 0.0), threshold, "Ailment Threshold"))
+    out.append(guard("Stun", float(data.get("stunAvoid") or 0.0), float(data.get("stunThreshold") or 0.0),
+                     "Stun Threshold"))
+    chill = min(max(float(avoid.get("Chill") or 0.0), 0.0), 100.0)
+    out.append({"weakness": "Slow", "weight": 1.0 - chill / 100.0,
+                "how": f"{chill:.0f}% Chill avoidance (Slowing Potency reductions not read: LOW)"})
+    order = ["DPS", *WEAKNESS_CHARMS]
+    return sorted(out, key=lambda w: (-round(w["weight"], 6), order.index(w["weakness"])))
 
 
 def _apply(search, kind: str, where: str, value: float, what) -> None:
@@ -575,70 +628,100 @@ def _clear(build) -> None:
             delattr(build, attr)
 
 
-def protect_with_source(search, tries: list, rows: list, start, rates0: dict, before: float, hard, weight,
-                        spent0: float, deadline: float) -> list[dict]:
-    """The combined tries above; the build left as `start`."""
-    from builder.search.flasks import CHARM_SLOTS, Charges, uses_per_second
-    from builder.search.gear import hard_count
+def weakness_round(search, deadline: float) -> list[dict]:
+    """The offer above. Rows ({"weakness", "weight", "how", "charm", "slot", "was", "source", "with", "without",
+    "why"}); the build left as it was."""
+    from builder.search.flasks import CHARM_SLOTS, Charges
 
     build, gear = search.build, search.gear
-    tried = [r for r in rows if "with" in r]
-    if not tried or clock.now() > deadline:
-        return []
-    best = max(tried, key=lambda r: sum(u[1] for u in r["with"]["uses"]))
-    spec = next((t for t in tries if t[1] == best["source"] and t[2] == best["where"]), None)
-    if spec is None:
-        return []
-    kind, name, where, value, what = spec
-    used = {u[0]: u[1] for u in best["with"]["uses"]}
-    worn = [(s, build.equipped[s]) for s in CHARM_SLOTS if s in gear.slots and build.equipped.get(s) is not None]
-    worn = [(s, o) for s, o in worn if not any(b in o.name for b in PROTECTIVE_BASES)]
-    if not worn:
-        return []
-    slot, was = min(worn, key=lambda so: (used.get(so[1].name, 0.0), CHARM_SLOTS.index(so[0])))
-    others = {getattr(o, "base", None) or o.name for s, o in build.equipped.items()
-              if o is not None and s != slot and s in CHARM_SLOTS}
-    _apply(search, kind, where, value, what)
-    gain = Charges.of(build)
-    options = [o for o in gear.candidates(slot) if gear.allowed(slot, o) and any(b in o.name for b in PROTECTIVE_BASES)
-               and (getattr(o, "base", None) or o.name) not in others]
-    infos = gear.flask_info([o.raw for o in options]) if options else []
-    ranked, bases = [], set()
-    for rate, option in sorted(((float(uses_per_second(i or {}, gain, o.raw, None)[0]), o)
-                                for o, i in zip(options, infos)), key=lambda r: (-r[0], r[1].name)):
-        base = getattr(option, "base", None) or option.name
-        if rate > 1e-9 and base not in bases:
-            ranked.append(option)
-            bases.add(base)
-    _clear(build)
-    build.restore(start)
-    build.trigger_rates = dict(rates0)
-    out = []
-    objective = build.objective
-    for option in ranked[:PROTECT_TRIES]:
+    rows: list[dict] = []
+    search.weakness_rows = search.gems.weakness_rows = rows  # (Gems.role_notes reads them)
+    if not charm_weakness_on():
+        return rows
+    slots = [s for s in CHARM_SLOTS if s in gear.slots]
+    if not slots:
+        return rows
+    weak = [w for w in build_weaknesses(build, search.ctx.request) if w["weight"] >= WEAKNESS_MIN][:WEAKNESS_TRIES]
+    if not weak:
+        rows.append({"weakness": None, "why": "no weakness a charm covers is at half of 'no protection' or more"})
+        return rows
+    without = charm_state(search)
+    used = {u[0]: u[1] for u in without["uses"]}
+    sources = [r for r in (getattr(search, "charge_source_rows", None) or []) if "with" in r]
+    tries = getattr(search, "charge_source_tries", None) or []
+    source = None
+    if sources and without.get("charges", 0.0) <= 1e-9:
+        best = max(sources, key=lambda r: sum(u[1] for u in r["with"]["uses"]))
+        source = next((t for t in tries if t[1] == best["source"] and t[2] == best["where"]), None)
+    start = build.snapshot()
+    rates0 = dict(getattr(build, "trigger_rates", None) or {})
+    taken: set[str] = set()
+    for w in weak:
         if clock.now() > deadline:
-            out.append({"source": f"{name} + {option.name}", "where": slot, "kept": False,
-                        "why": "the round's time ran out before it"})
+            rows.append({**w, "why": "the round's time ran out before it"})
             break
-        _apply(search, kind, where, value, what)
+        empty = [s for s in slots if build.equipped.get(s) is None]
+        worn = [s for s in slots if build.equipped.get(s) is not None
+                and not any(b in build.equipped[s].name for b in PROTECTIVE_BASES)]
+        slot = empty[0] if empty else (min(worn, key=lambda s: (used.get(build.equipped[s].name, 0.0), slots.index(s)))
+                                       if worn else None)
+        if slot is None:
+            rows.append({**w, "why": "every charm slot already holds a protective charm"})
+            continue
+        others = {getattr(o, "base", None) or o.name for s, o in build.equipped.items()
+                  if o is not None and s != slot and s in CHARM_SLOTS}
+        options = [o for o in gear.candidates(slot) if gear.allowed(slot, o) and o.name not in taken
+                   and (getattr(o, "base", None) or o.name) not in others]
+        if w["weakness"] == "DPS":
+            options = [o for o in options if not any(b in o.name for b in PROTECTIVE_BASES)]
+            scored = gear.deltas(slot, [o.raw for o in options]) if options else []
+            ranked = [o for (sc, _), o in sorted(zip(scored, options), key=lambda r: (-r[0][0], r[1].name))]
+        else:
+            ranked = sorted([o for o in options if WEAKNESS_CHARMS[w["weakness"]] in o.name],
+                            key=lambda o: (getattr(o, "price", 0.0) or 0.0, o.name))
+        if not ranked:
+            rows.append({**w, "why": f"no {WEAKNESS_CHARMS.get(w['weakness'], 'damage')} charm on offer for "
+                                     f"{slot} within the budget"})
+            continue
+        option, was = ranked[0], build.equipped.get(slot)
+        taken.add(option.name)
+        if source is not None:
+            _apply(search, source[0], source[2], source[3], source[4])
         gear.put(slot, option)
         gear.settle()
         if getattr(gear, "reweigh", None) is not None:
             gear.reweigh()
         with_it = charm_state(search)
-        ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
-              and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
-              and build.spent() <= max(search.ctx.budget, spent0) + 1e-9)
         _clear(build)
         build.restore(start)
         build.trigger_rates = dict(rates0)
-        out.append({"source": f"{name} + {option.name} in {slot} (in place of your {was.name})", "where": slot,
-                    "kind": "combo", "value": best["value"], "range": best.get("range"), "with": with_it,
-                    "without": best["without"], "kept": ok,
-                    "why": "" if ok else ("the score not higher" if with_it["score"] <= before + EPSILON else
-                                          "a floor, a game limit or the budget")})
+        rows.append({**w, "charm": option.name, "slot": slot, "was": getattr(was, "name", None),
+                     "price": getattr(option, "price", None), "source": source[1] if source else None,
+                     "with": with_it, "without": without, "why": ""})
     gear.charges = Charges.of(build)
-    return out
+    return rows
+
+
+def weakness_notes(rows: list[dict]) -> list[str]:
+    """Plain result notes, for Gems.role_notes."""
+    notes = []
+    for row in rows or []:
+        if not row.get("charm"):
+            if row.get("why"):
+                head = f" ({row['weakness']}: {row['how']})" if row.get("weakness") else ""
+                notes.append(f"Charm for a weakness{head}: {row['why']} (ROLES8)")
+            continue
+        up = next((u[2] for u in row["with"]["uses"] if u[0] == row["charm"] and len(u) > 2), None)
+        before, after = row["without"].get("score") or 0.0, row["with"].get("score") or 0.0
+        gain = (after / before - 1) if before else 0.0
+        notes.append(
+            f"Charm for your weakness {row['weakness']} ({row['how']}; weight {row['weight']:.2f}): {row['charm']} in "
+            f"{row['slot']} in place of {('your ' + row['was']) if row['was'] else 'an empty slot'}"
+            + (f", with {row['source']} feeding your charms" if row.get("source") else "")
+            + (f"; up {up:.0%} of the fight" if isinstance(up, float) else "")
+            + f". With it the build scores {after} ({gain:+.1%}); without it {before}. Offered for the weakness, not the "
+              f"score (THE USER 18 Dec); the swap is yours to make (ROLES8)")
+    return notes
 
 
 def source_notes(rows: list[dict]) -> list[str]:

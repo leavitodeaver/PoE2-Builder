@@ -66,6 +66,7 @@ def test_the_step_restores_and_traces(stubs, monkeypatch):
     from builder.search import inner
 
     monkeypatch.setenv("POE2_CHARGE_SOURCES", "0")  # (ROLES8's source round: its own stand-ins, test_roles8)
+    monkeypatch.setenv("POE2_CHARM_WEAKNESS", "0")  # (ROLES8's weakness round: its own stand-ins, test_roles8)
     search = stubs([opt("Stun Charm", "stun", "Stun")])
     _own(search)
     search.gear.settle = Scored(search)

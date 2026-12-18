@@ -13,7 +13,8 @@ def _freeze(boss, monkeypatch=None, on=True):
 
 
 def test_a_protective_charm_trigger_reads_the_boss_that_inflicts_its_ailment_on_the_worst_case(monkeypatch):
-    """The manager's 18 Dec decision: on the worst-case pinnacle a charm "Used when you become Frozen" (Thawing, and
+    """(OFF by default since THE USER overruled it, 18 Dec: POE2_CHARM_PROTECT_INFLICTER=1, information only.) The
+    manager's 18 Dec decision: on the worst-case pinnacle a charm "Used when you become Frozen" (Thawing, and
     the other ailment charms) reads the real preset that inflicts the ailment most, every boss's own rate in the note;
     before (and with POE2_CHARM_PROTECT_INFLICTER=0) the lowest real boss's (AUDIT29 A29-1), where it never fired."""
     from builder.search import boss_hits, bosses, flasks
@@ -216,26 +217,69 @@ def test_no_charges_line_is_tried_when_no_helmet_carries_it(sources):
                for n in charm_feed.source_notes(rows))
 
 
-def test_a_protective_charm_is_tried_with_the_best_source_in_place_of_the_least_used_charm(sources):
-    """POE2T33702: a protective charm is up a few % without a charge source; the round tries the source that made the
-    worn charms fire most TOGETHER with each protective charm that fires (one per base), in place of the worn charm used
-    least; advice only, restored."""
+def _gain(avoid=None, threshold=1000.0, life=1000.0, stun=(0.0, 1000.0)):
+    return {"life": life, "ailmentThreshold": threshold, "stunAvoid": stun[0], "stunThreshold": stun[1],
+            "ailmentAvoid": {"Ignite": 0, "Freeze": 0, "Shock": 0, "Bleed": 0, "Poison": 0, "Chill": 0, **(avoid or {})}}
+
+
+def test_the_build_s_weaknesses_are_ranked_from_its_own_protections():
+    """THE USER 18 Dec (overruling the per-boss reading): charms shore up the overall build: a missed DPS gate first,
+    then the ailments with no threshold increase / avoidance (Ignite, Freeze, Shock first), then Stun / Slow."""
+    from builder.search import charm_feed
+
+    class B:
+        def __init__(self, gain, dps):
+            self.gain, self.dps = gain, dps
+
+        def call(self, name, **kw):
+            return self.gain if name == "chargeGain" else {"FullDPS": self.dps, "CombinedDPS": 0.0}
+
+    bare = charm_feed.build_weaknesses(B(_gain(), 500.0), SimpleNamespace(dps_gate=None))
+    assert [w["weakness"] for w in bare[:3]] == ["Ignite", "Freeze", "Shock"] and bare[0]["weight"] == 1.0
+    assert "no increase" in bare[0]["how"]
+    gated = charm_feed.build_weaknesses(B(_gain(), 500.0), SimpleNamespace(dps_gate=1000.0))
+    assert gated[0]["weakness"] == "DPS" and gated[0]["weight"] == pytest.approx(1.5)
+    # a doubled Ailment Threshold and 100% Freeze avoidance: Stun / Slow lead
+    guarded = charm_feed.build_weaknesses(B(_gain({"Freeze": 100}, threshold=2000.0), 1.0), SimpleNamespace())
+    assert [w["weakness"] for w in guarded[:2]] == ["Stun", "Slow"]
+    assert next(w for w in guarded if w["weakness"] == "Ignite")["weight"] == pytest.approx(0.5)
+    assert next(w for w in guarded if w["weakness"] == "Freeze")["weight"] == 0.0
+
+
+def test_the_charm_for_the_biggest_weakness_is_offered_with_the_best_source(sources):
+    """The weakness round puts the covering charm (Dousing for Ignite, Thawing for Freeze ...) in place of the worn charm
+    used least, with the charge source that fed the charms most when the build makes none; offered for the weakness,
+    the score shown; the build restored."""
     make, charm_feed = sources
     thaw = SimpleNamespace(name="Thawing Charm", raw="thaw", base="Thawing", price=0.0, confidence=None)
     douse = SimpleNamespace(name="Dousing Charm", raw="douse", base="Dousing", price=0.0, confidence=None)
     search = make({"Charm 1": [thaw, douse], "Charm 2": [thaw, douse]})
-    settle = search.gear.settle
-
-    def settle_protect():
-        settle()
-        search.build.score += sum(3.0 for o in search.build.equipped.values() if o is not None and o.raw == "thaw")
-    search.gear.settle = settle_protect
-    rows = charm_feed.charge_source_round(search, deadline=1e18)
-    combos = [r for r in rows if r.get("kind") == "combo"]
-    assert [r["source"].split(" + ")[1].split(" in ")[0] for r in combos] == ["Dousing Charm", "Thawing Charm"]
-    thawing = next(r for r in combos if "Thawing" in r["source"])
-    assert "gloves essence" in thawing["source"] and "in Charm 1 (in place of your Ruby Charm)" in thawing["source"]
-    assert thawing["kept"] and thawing["with"]["score"] == pytest.approx(10.0 + 4 * 0.27 + 3.0)
+    search.build.call = lambda name, **kw: _gain() if name == "chargeGain" else {}
+    charm_feed.charge_source_round(search, deadline=1e18)
+    put = []
+    real_put = search.gear.put
+    search.gear.put = lambda slot, option: (put.append((slot, option.name, getattr(search.build, "charm_charge_trial",
+                                                                                    None))), real_put(slot, option))
+    rows = charm_feed.weakness_round(search, deadline=1e18)
+    assert [r["weakness"] for r in rows] == ["Ignite", "Freeze", "Shock"]
+    assert [r.get("charm") for r in rows[:2]] == ["Dousing Charm", "Thawing Charm"]
+    assert "no Grounding charm on offer" in rows[2]["why"]
+    assert rows[0]["slot"] == "Charm 1" and rows[0]["was"] == "Ruby Charm" and "gloves essence" in rows[0]["source"]
+    assert put[0] == ("Charm 1", "Dousing Charm", 0.27)  # (the source on while the charm is tried)
     b = search.build
     assert b.equipped["Charm 1"].name == "Ruby Charm" and b.score == 10.0 and not hasattr(b, charm_feed.CHARM_CHARGE_TRIAL)
-    assert any("a charge source and a protective charm together" in n for n in charm_feed.source_notes(rows))
+    notes = charm_feed.weakness_notes(rows)
+    assert any(n.startswith("Charm for your weakness Ignite") and "Dousing Charm in Charm 1 in place of your Ruby Charm"
+               in n and "Offered for the weakness, not the score" in n for n in notes)
+
+
+def test_weakness_round_switch_off(sources, monkeypatch):
+    make, charm_feed = sources
+    monkeypatch.setenv("POE2_CHARM_WEAKNESS", "0")
+    assert charm_feed.weakness_round(make({}), deadline=1e18) == []
+
+
+def test_the_per_boss_reading_is_off_by_default():
+    from builder.search import flasks
+
+    assert flasks.PROTECT_AT_INFLICTER is False

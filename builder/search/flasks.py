@@ -658,7 +658,9 @@ def boss_hits_gain(hit: dict) -> tuple:
 # reading is closest to), and the note lists every real boss's own rate (the per-boss rows). A named boss: its own rate,
 # unchanged. Named, LOW: an affix on such a charm that adds damage during its effect now reads that boss's pace too (a
 # gain at the inflicting boss, by the ruling). POE2_CHARM_PROTECT_INFLICTER=0: gain_floor as before.
-PROTECT_AT_INFLICTER = os.environ.get("POE2_CHARM_PROTECT_INFLICTER", "1") != "0"
+# (THE USER 18 Dec OVERRULED the per-boss reading (the manager 15:31): charms are picked to shore up the overall build,
+# charm_feed.weakness_round; OFF by default, POE2_CHARM_PROTECT_INFLICTER=1 gives this reading as information)
+PROTECT_AT_INFLICTER = os.environ.get("POE2_CHARM_PROTECT_INFLICTER", "0") == "1"
 
 
 def protect_read(stats: dict, read) -> tuple[float, str]:

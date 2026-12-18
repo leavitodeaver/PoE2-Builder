@@ -8388,12 +8388,16 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
         build.restore(snap)
         # (ROLES8: charm_feed.CHARGE_SOURCE_TRIES' note) the charm-charge sources the build could take, tried and restored
         sources = charm_feed.charge_source_round(search, hard.clamp(clock.now() + charm_feed.CHARGE_SOURCE_SECONDS))
+        build.restore(snap)
+        # (ROLES8, THE USER 18 Dec: charms picked to shore up the build's biggest weaknesses; charm_feed.weakness_round)
+        charm_feed.weakness_round(search, hard.clamp(clock.now() + charm_feed.WEAKNESS_SECONDS))
     except (Cancelled, PobError) as error:
         build.restore(snap)
         if hasattr(build, charm_feed.CHARM_CHARGE_TRIAL):
             delattr(build, charm_feed.CHARM_CHARGE_TRIAL)
         search.gems.charm_advice_rows = []
         search.gems.charge_source_rows = []
+        search.gems.weakness_rows = []
         trace.append([f"charm advice (stopped: {type(error).__name__}; the build as it was)", round(build.score, 4)])
         return
     finally:
