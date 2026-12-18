@@ -1201,8 +1201,10 @@
     4 s. event_rates now reads every totem row (useRates totemLife > 0), the main's too, at conditions.totem_placement_rate
     (cooldown / duration / the search's chosen rate, else once per its Totem Duration, else 0 labelled) instead of the
     main's Speed, which for a totem main is the totem's own skill rate (POE2T32712: Shockwave Totem 0.432 slams/s, Totem
-    Duration 0): an OVERCOUNT before on "when you summon a Totem" lines (Gain 3 Rage). Left: on a totem MAIN PoB forces
-    the condition on all fight (an OVERCOUNT where totems are re-placed less than every 4 s; named, not changed). Carriers:
+    Duration 0): an OVERCOUNT before on "when you summon a Totem" lines (Gain 3 Rage). On a totem MAIN PoB forces the
+    condition on all fight (CalcPerform 425): conditions.totem_main_recently_counter takes N% x (1 - placed share) back
+    off (POE2T32717 main's code: Speed 1.20 -> 1.28 with the line; POE2T32716 this tip, Shockwave Totem never re-placed:
+    no move). Carriers:
     Ancestral Alacrity (node 2575, 8%), a Vaal-mutated unique (25%).
   sources: ["builder/search/conditions.py (TOTEM_PLACED, totem_placement_rate, totem_placed_recently, event_rates)"]
   status: proposed

@@ -899,6 +899,41 @@ def totem_placed_recently(lines: list[str], stats: dict) -> tuple[object, str]:
                        f"{number(rate):.3f} placements/s, evenly spaced ({how}; MECHR36)")
 
 
+# (MECHR36 turn 2, the manager 05:03 row 1: the OVERCOUNT named in turn 1) With a totem MAIN, PoB turns
+# SummonedTotemRecently on for the whole fight (CalcPerform 425-426: skillFlags.totem), whatever the placements, and a
+# config box can't turn PoB's own condList off. So the "summoned a Totem Recently" Speed lines get a counter-mod for the
+# share of the fight with NO placement in the past 4 s, from the main's placement rate (event_rates' SummonsTotem,
+# totem_placement_rate: cooldown / duration / the search's chosen re-placing rate, else once per Totem Duration, else
+# 0): N% x (1 - share) less. Shockwave Totem (no Totem Duration) and no chosen rate: the line's whole value off, the
+# play guide's row says re-placing feeds it. Only the Speed template carries the condition among the totem-summon
+# wordings (TOTEM_PLACED's checked note; "Gain 3 Rage when you summon a Totem" is an event gain, read at the rate).
+TOTEM_SPEED_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Attack and Cast Speed if you've summoned a Totem "
+                              r"Recently$", re.I)
+TOTEM_MAIN_COUNTER_TAG = "MECHR36TotemMainRecently"
+
+
+def totem_main_recently_counter(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): with a totem main, the "summoned a Totem Recently" Speed lines taken back off for the share of the
+    fight with no placement in the past 4 s (the note above). `stats`: the conditions' round stats (CHARGE_STATS)."""
+    total = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+                for t in texts or () if (m := TOTEM_SPEED_LINE.match(str(t).strip())))
+    if not total or not _totem_main(stats):
+        return [], []
+    rate, how = (stats.get("_events") or {}).get("SummonsTotem") or (0.0, "the build's placements weren't read")
+    share = fight_ramp.window_share([fight_ramp.Events(number(rate), True)], RECENTLY) if number(rate) > 0 else 0.0
+    off = 1.0 - min(max(share, 0.0), 1.0)
+    if off <= 1e-9:
+        return [], []
+    return [models.raw_mod("Speed", "INC", -total * off, tag=TOTEM_MAIN_COUNTER_TAG)], [{
+        "label": "\"summoned a Totem Recently\" with a totem main skill*",
+        "value": f"{total * share:+g}% Attack and Cast Speed (of {total:+g}%)", "confidence": "MEDIUM",
+        "basis": (f"PoB counts it all fight for a totem main; a Totem placed in the past {RECENTLY:g} s only "
+                  f"{share:.0%} of it ({number(rate):.3f} placements/s: {how}), so {total * off:g}% taken back off. "
+                  "Re-placing the totem more often feeds it (a play strategy the search's press choice carries; "
+                  "without it the row above)"),
+    }]
+
+
 def use_ceiling(rate: dict) -> float:
     """(MECH96; the manager 17:56 / 18:20 from MECHB47) the most uses a second of a useRates row: PoB's Speed, but for a
     Warcry (the bridge's `warcry` flag) its castRate (1 / WarcryCastTime) under its cooldown cap: PoB's Speed for a

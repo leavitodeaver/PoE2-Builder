@@ -51,3 +51,23 @@ def test_chosen_rate_wins_and_box_caps_at_one():
 def test_no_totem_no_box():
     assert c.totem_placed_recently([], {"_events": {}}) == (0.0, "")
     assert any(x.var == c.TOTEM_PLACED for x in c.CONDITIONS)
+
+
+# (turn 2) a totem MAIN: PoB forces the condition all fight; the counter-mod takes back the share with no placement
+def test_totem_main_counter_no_placements_takes_it_all_back():
+    mods, notes = c.totem_main_recently_counter([SPEED_LINE], {"TotemLife": 2490, "_events": {"SummonsTotem": (0.0, "x")}})
+    assert len(mods) == 1 and mods[0]["name"] == "Speed" and mods[0]["value"] == -8
+    assert "of +8%" in notes[0]["value"]
+
+
+def test_totem_main_counter_at_its_placement_share():
+    mods, _n = c.totem_main_recently_counter([SPEED_LINE], {"TotemLife": 2988, "_events": {"SummonsTotem": (0.1, "x")}})
+    assert abs(mods[0]["value"] - (-8 * 0.6)) < 0.01
+
+
+def test_totem_main_counter_kept_up_every_4s_nothing():
+    assert c.totem_main_recently_counter([SPEED_LINE], {"TotemLife": 1, "_events": {"SummonsTotem": (0.25, "x")}}) == ([], [])
+
+
+def test_not_a_totem_main_no_counter():
+    assert c.totem_main_recently_counter([SPEED_LINE], {"TotemLife": 0, "_events": {}}) == ([], [])

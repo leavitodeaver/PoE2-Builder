@@ -14432,6 +14432,10 @@ class Assumptions:
                 main.name, main.stat_set, vf_sets, models.number((getattr(build, "freeze_rate", None) or (0.0,))[0]),
                 models.number(models.at_main_share(stats).get("Speed")))
             hand_mods, hand_notes = hand_mods + vf_mods, hand_notes + vf_notes
+        # (MECHR36: a totem main's forced "summoned a Totem Recently", the conditions' round stats a round behind)
+        tr_mods, tr_notes = conditions_mod.totem_main_recently_counter(
+            [e["text"] for e in source_lines], getattr(build, conditions_mod.CHARGE_STATS, None) or {})
+        hand_mods, hand_notes = hand_mods + tr_mods, hand_notes + tr_notes
         pan_mods, pan_notes = conditions_mod.frozen_invert_mods(  # (R10 MECH147, 1.0.0 line 303: The Pandemonius)
             [e["text"] for e in source_lines],
             models.number((getattr(build, "ailment_uptimes", None) or {}).get("Frozen")))
