@@ -11012,6 +11012,12 @@ class Assumptions:
                 lucky_rate = sum(r for r, _ in lucky_parts)
                 lucky_how = ("Curtain Call at the Mark Activations: " + "; ".join(h for _, h in lucky_parts)
                              if lucky_parts else "Curtain Call, but the build has no Mark")
+            # (PARSE20, PARSE13 / PARSE14's Fidelio row) every Stealth source the Ambush model reads (Shroud,
+            # Duplicity, the Assassin's entries, Curtain Call at its cooldown: preview.stealth's build.stealth_entries,
+            # published later in this pass, so a round behind as the Ambush share): before, Curtain Call alone, an
+            # UNDERCOUNT for a Fidelio build entering Stealth by Shroud / Duplicity / the Assassin's nodes
+            lucky_rate, lucky_how, lucky_all = p7_lucky.stealth_entries_read(
+                getattr(build, "stealth_entries", None), lucky_rate, lucky_how)
             lucky_seen = build.call("setAssumptions", mods=[m for m in self.mods or []
                                                            if m.get("tag") != p7_lucky.LUCKY_DEFLECT_TAG],
                                     fields=["DeflectChance", "DeflectionRating"])["stats"]
@@ -11026,7 +11032,8 @@ class Assumptions:
             lucky_on = abs(number(lucky_flag.get("DeflectChance")) - number(lucky_seen.get("DeflectChance"))) < 1e-6
             lucky_mods, lucky_notes = p7_lucky.lucky_deflect_stealth(
                 lucky_texts, number(lucky_seen.get("DeflectChance")), number(lucky_seen.get("DeflectionRating")),
-                lucky_rate, lucky_how, lucky_already=lucky_on and number(lucky_seen.get("DeflectChance")) > 0)
+                lucky_rate, lucky_how, lucky_already=lucky_on and number(lucky_seen.get("DeflectChance")) > 0,
+                all_sources=lucky_all)
             hand_mods, hand_notes = hand_mods + lucky_mods, hand_notes + lucky_notes
         if any(models.MAGIC_BARRIER_GAIN.match(e["text"].strip()) or models.MAGIC_BARRIER_DEFLECT.match(e["text"].strip())
                for e in source_lines):  # (PARSE16: Stalwart Ode's Magic Barrier)
