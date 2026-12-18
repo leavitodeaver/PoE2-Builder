@@ -979,6 +979,14 @@ _ALDUR_SAME = (
     ("level", re.compile(rf"^\+{_NUM} to Level of all (Fire|Cold|Lightning) Spell Skills$")),
     ("penetration", re.compile(rf"^Damage Penetrates {_NUM}% (Fire|Cold|Lightning) Resistance$")),
 )
+# (ITEMS27, an UNDER / OVERCOUNT) poe2db's current table row 76 ("Hits with this Weapon Penetrate X% <E> Resistance"; its
+# Chaos cell "Attacks with this Weapon ...", read 18 Dec through a helper, no cell text quoted): the game's weapon lines
+# are the Veiled prefixes AbyssModGenWeapon{Amanamu,Kurgal,Ulaman}Prefix{Fire,Cold,Lightning}Penetration, (15-25)%,
+# worded "Hits with this Weapon Penetrate" in 1.0 (overlay ModVeiled 289-293) and "Attacks with this Weapon Penetrate" in
+# 0.5. The old "Damage Penetrates" row matched neither, and the "Resistance" pass-through kept the line UNCHANGED under the
+# rune: Fire penetration kept where the game gives the rune's element (checked: grep of every 1.0 / 0.5 PoB Data/*.lua
+# for "Penetrate (15-25)%": these three plus the Chaos ConvertedAbyssChaosPenetration only).
+_ALDUR_WEAPON_PEN = re.compile(rf"^(Hits|Attacks) with this Weapon Penetrate {_NUM}% (Fire|Cold|Lightning) Resistance$")
 _ALDUR_ELEMENT = re.compile(r"\b(Fire|Cold|Lightning)\b")
 
 
@@ -1025,10 +1033,14 @@ def aldur_line(line: str, target: str) -> str | None:
         low, high = row[out]
         return line[:m.start(1)] + _aldur_token(low) + line[m.end(1):m.start(2)] + _aldur_token(high) + \
             line[m.end(2):m.start(3)] + target + line[m.end(3):]
+    if (m := _ALDUR_WEAPON_PEN.match(line)) and _aldur_span(m.group(2)) in ALDUR_SAME["penetration"]:
+        if target == "Chaos":  # (poe2db row 76's Chaos cell: "Attacks with this Weapon Penetrate X% Chaos Resistance")
+            return f"Attacks with this Weapon Penetrate {m.group(2)}% Chaos Resistance"
+        return line[:m.start(3)] + target + line[m.end(3):]
     for family, pattern in _ALDUR_SAME:
         if (m := pattern.match(line)) and _aldur_span(m.group(1)) in ALDUR_SAME[family]:
             return line[:m.start(2)] + target + line[m.end(2):]
-    if "Resistance" in line and "Penetrates" not in line:  # (resistances: no rows; Void Flux's job)
+    if "Resistance" in line and "Penetrat" not in line:  # (resistances: no rows; Void Flux's job)
         return line
     return None if "Damage" in line else line
 

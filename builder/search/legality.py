@@ -21,7 +21,8 @@ from builder import rules10
 from builder.data import GameData
 from builder.search import alloys, essences
 from builder.search.context import implicit_variants
-from builder.search.rares import (_ALDUR_ADDS, _ALDUR_ALLIES, _ALDUR_SAME, ALDUR_AILMENT_TEXT, ALDUR_RUNES, NOT_IN_SEALED,
+from builder.search.rares import (_ALDUR_ADDS, _ALDUR_ALLIES, _ALDUR_SAME, _ALDUR_WEAPON_PEN,  # noqa: I001
+                                  ALDUR_AILMENT_TEXT, ALDUR_RUNES, NOT_IN_SEALED,
                                   excluded_by, exclusion_group, mod_lines, pool_tags)
 
 ILLEGAL = "ILLEGAL"
@@ -85,7 +86,8 @@ def aldur_shape(line: str, target: str) -> bool:
     if not re.search(rf"\b{target}\b", line):
         return False
     probe = re.sub(rf"\b{target}\b", "Cold" if target == "Fire" else "Fire", line)
-    return bool(_ALDUR_ADDS.match(probe) or _ALDUR_ALLIES.match(probe) or any(p.match(probe) for _, p in _ALDUR_SAME))
+    return bool(_ALDUR_ADDS.match(probe) or _ALDUR_ALLIES.match(probe) or _ALDUR_WEAPON_PEN.match(probe)
+                or any(p.match(probe) for _, p in _ALDUR_SAME))  # (ITEMS27: the weapon penetration row 76)
 JEWEL_MOST = 6  # (AUDIT38 F9: the most modifiers a crafted jewel route makes; MEDIUM-LOW)
 JEWEL_SIDE_MOST = 4
 # (R10 ITEMS1, for TREE1; 1.0.0 lines 1521 / 1551) In 1.0 the "+1 Prefix / Suffix Modifier(s) Allowed" lines (Ancient
