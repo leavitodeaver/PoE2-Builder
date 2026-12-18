@@ -6073,6 +6073,37 @@ def coat_kills(build: Build, main: models.Skill | None, stats: dict, found: list
     return blood, sand, tuple(parts)
 
 
+def soaked_blood_chances(build: Build, main: models.Skill | None, stats: dict, found: list[models.Skill],
+                         texts: list[str], names) -> dict[str, tuple[float, str]]:
+    """(MECHR31, A67-426) {skill: (pb, how)}: the chance a use of each of `names` (the Blood Stance ground payoffs)
+    finds Blood-Soaked, by mechr1.coat_chances (its uses and Ready Stance share: buried._uses and
+    r10_models10.readied_share, as Blade Plunge's own reader takes them), for mechr1.soaked_stance_ground. Skills it
+    doesn't consume Blood-Soaked for (mechr1.BLOOD_SOAKED_SKILLS) and builds with no coat source are left out."""
+    from builder.preview import buried as soak_buried
+    from builder.search import r10_models10 as soak_r10
+
+    out: dict[str, tuple[float, str]] = {}
+    texts = [str(t).strip() for t in texts or ()]
+    if not rules10.on():
+        return out
+    kills = None
+    for name in names or ():
+        if name not in mechr1.BLOOD_SOAKED_SKILLS:
+            continue
+        uses = soak_buried._uses(build, main, stats, name)[0]
+        if uses <= 0:
+            continue
+        enter = {n: soak_buried._uses(build, main, stats, n)[:2] for n in soak_r10.READY_ENTERS}
+        r = soak_r10.readied_share(name, uses, enter)[0]
+        if kills is None:
+            kills = coat_kills(build, main, stats, found, texts)
+        pb, _, parts = mechr1.coat_chances(texts, name, r, number(getattr(build, "blood_harvest", 0.0)), uses,
+                                           0.0, kills)
+        if pb > 0:
+            out[name] = (pb, "; ".join(p for p in parts if "Sand" not in p))
+    return out
+
+
 def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | None) -> models.ParryPlan | None:
     """(MECHC98, AUDIT60 A60-74) the build's parry plan as Conditions' resolver makes it (models.parry_plan with the
     Heavy Stun reads; consumes when the main skill consumes Parried), for recovery.stun_bar_of's chosen-option gate;

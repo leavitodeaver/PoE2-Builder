@@ -944,6 +944,45 @@ def blood_soaked_share(texts: list[str], main_name: str | None, r: float, harves
                           f"again: {chained:.0%}); their Blood / Sand payoffs in the stance-variant row")
 
 
+# (MECHR31, AUDIT104 A67-426, an UNDERCOUNT on the mapping clear; for the merge with parse-3's
+# models.blood_stance_ground) Blade Plunge / Worldcutter make their Blood Ground only from Blood Stance (their 1.0 texts),
+# and Blood-Soaked makes a use act as from it (KeywordPopups BloodSoaked: "Skills that have extra effects when used in
+# Blood Stance will Consume Blood-Soaked to behave as if you were"). parse-3 counts the stance ENTRIES only (one use from
+# Blood Stance an entry, on the one payoff skill whose ground covers most). This adds the coats, read by the existing
+# coat model (coat_chances: "You are Blood-Soaked", Blood Harvest, the after-Ready line, Blood Coating's kills), not a
+# second reader (AUDIT104 10:01): the chosen payoff's uses outside its entries find a coat at pb: min(u, e + (u - e) pb);
+# each other payoff with pb > 0 gets its own entry at u x pb. Sand-Ingrained isn't read here (no Sand payoff in
+# blood_stance_ground). Upper reading where two consumer skills share one non-permanent coat (each read as finding it
+# at its own pb; "You are Blood-Soaked" and Blood Harvest's time share don't split): named in the how.
+def soaked_stance_ground(stance: dict[str, tuple], grounds: dict[str, tuple], soaked: dict[str, tuple]
+                         ) -> dict[str, tuple]:
+    """(MECHR31, A67-426) parse-3's blood_stance_ground output `stance` {"<skill> (from Blood Stance)": (uses a second,
+    how, seconds, radius m)} with the Blood-Soaked uses added: `grounds` {payoff skill: (its uses a second, its ground's
+    seconds, radius m)} for every payoff (the values blood_stance_ground read), `soaked` {skill: (pb, how)} from
+    coat_chances. Entries keep the 4-tuple form (radius last)."""
+    out = dict(stance or {})
+    chosen = None
+    for key in out:
+        if key.endswith(" (from Blood Stance)"):
+            chosen = key[: -len(" (from Blood Stance)")]
+    for name, (uses, seconds, radius) in (grounds or {}).items():
+        pb, how = (soaked or {}).get(name, (0.0, ""))
+        pb, uses = min(max(float(pb or 0.0), 0.0), 1.0), max(float(uses or 0.0), 0.0)
+        if pb <= 0 or uses <= 0:
+            continue
+        shared = "; another coat consumer's uses not taken off (the upper reading)" if pb < 1 else ""
+        if name == chosen:
+            key = f"{name} (from Blood Stance)"
+            rate, why, secs, rad = out[key]
+            got = min(uses, rate + (uses - rate) * pb)
+            out[key] = (got, f"{why}; Blood-Soaked on the rest at {pb:.0%} ({how}): {rate:.3f} -> {got:.3f}/s{shared}",
+                        secs, rad)
+        else:
+            out[f"{name} (Blood-Soaked)"] = (uses * pb, f"its {uses:.2f} uses/s acting as from Blood Stance at {pb:.0%} "
+                                             f"(Blood-Soaked: {how}){shared}", seconds, radius)
+    return out
+
+
 # --- Greentusk (1.0 unique sword, GreentuskUnique, one stat over three lines; the overlay's ModItemExclusive 6378) ------
 # "Hits do not remove the Parried Debuff while in your Main Hand": a main skill that consumes Parried (models.
 # PARRY_CONSUMERS) keeps it on for its hits with the main hand. Read as models.parried_keep's chance not to consume,
