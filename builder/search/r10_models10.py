@@ -1526,14 +1526,35 @@ def readied_lines(lines: Iterable[str]) -> bool:
     return any(p.match((t or "").strip()) for t in lines for p in pats)
 
 
-def readied_share(main_name: str | None, main_uses: float, entering: dict[str, tuple[float, str]]
-                  ) -> tuple[float, float, str]:
+# (MECHR39; MECHPLAN1's row, an OVERCOUNT) A main that enters Ready Stance itself loses the stance to every other skill
+# used between its uses: KeywordPopups ReadyStance (game 27491293, row 698): "Using a Skill normally breaks you out of
+# Ready Stance, but Warcries and Marks maintain Ready Stance when used"; Parry is a Skill (row 473: "Parry is a Skill
+# granted by Bucklers, Targes and dual wielded Swords"), and only the Runeforged Soaring Targe's "Maintain Ready Stance
+# when you Parry" (TargeImplicitRemainReadiedVerisium1) keeps it then. Each such use costs ONE Readied use (the main's
+# next use comes from no stance and ends in it again): r = max(0, 1 - B / u), B the breaking uses a second from the build's
+# own rates (Assumptions.ready_stance_breaks: the parry plan's Parries, the time ledger's pressed side skills that aren't
+# Warcries, Marks or stance-entering skills). Triggered skills aren't counted (whether a triggered use breaks the stance
+# is UNVERIFIED; the player doesn't use them). Was: r = 1 whatever the build pressed.
+MAINTAIN_ON_PARRY = re.compile(r"^Maintain Ready Stance when you Parry$", re.I)
+
+
+def readied_share(main_name: str | None, main_uses: float, entering: dict[str, tuple[float, str]],
+                  breaks: tuple[float, str] | None = None) -> tuple[float, float, str]:
     """(r, e', how): r the share of the main skill's uses made from Ready Stance, e' the uses made from it a second;
-    `entering` {entering skill: (uses a second, how)} of the build's READY_ENTERS skills."""
+    `entering` {entering skill: (uses a second, how)} of the build's READY_ENTERS skills; `breaks` (MECHR39) (other skill
+    uses a second that break the stance, how), for a main that enters it itself."""
     u = max(_num(main_uses), 0.0)
     if main_name in READY_ENTERS:
-        return (1.0 if u > 0 else 0.0), u, (f"{main_name} enters Ready Stance itself: each use ends in it and the next "
-                                            f"use comes from it ({u:.2f}/s; the hold's time not charged)")
+        b, b_how = (max(_num(breaks[0]), 0.0), breaks[1]) if breaks else (0.0, "")
+        r = max(0.0, 1.0 - b / u) if u > 0 else 0.0
+        how = (f"{main_name} enters Ready Stance itself: each use ends in it and the next use comes from it "
+               f"({u:.2f}/s; the hold's time not charged)")
+        if b > 0:
+            how += (f"; {b:.2f} other skill uses a second break it ({b_how}: each costs one Readied use; KeywordPopups "
+                    f"ReadyStance), so {r:.0%} Readied; with none of them: 100%")
+        elif b_how:
+            how += f"; nothing breaks it ({b_how})"
+        return r, u * r, how
     have = {n: (max(_num(v), 0.0), h) for n, (v, h) in (entering or {}).items() if _num(v) > 0}
     e = sum(v for v, _ in have.values())
     if e <= 0 or u <= 0:

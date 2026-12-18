@@ -6104,6 +6104,52 @@ def soaked_blood_chances(build: Build, main: models.Skill | None, stats: dict, f
     return out
 
 
+def ready_stance_breaks(build: Build, main: models.Skill | None, found: list[models.Skill],
+                        texts: list[str] | None = None) -> tuple[float, str]:
+    """(MECHR39; r10_models10.MAINTAIN_ON_PARRY's note) (other skill uses a second that break a self-entering main's
+    Ready Stance, how): the parry plan's Parries (stun_bar_plan; none with the Soaring Targe line) and the time ledger's
+    pressed side skills (models.TIME_USES) other than the main, Parry, Warcries, Marks and the stance-entering skills.
+    (0, "") for any other main."""
+    from builder.search import r10_models10 as rsb_r10
+
+    if main is None or main.name not in rsb_r10.READY_ENTERS:
+        return 0.0, ""
+    if texts is None:
+        try:
+            texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+        except Exception:
+            texts = []
+    total, parts = 0.0, []
+    plan = stun_bar_plan(build, found, main)
+    parries = number(getattr(plan, "parries", 0.0)) if plan is not None else 0.0
+    if parries > 0:
+        if any(rsb_r10.MAINTAIN_ON_PARRY.match(str(t).strip()) for t in texts):
+            parts.append(f"{parries:.2f} Parries/s kept by 'Maintain Ready Stance when you Parry'")
+        else:
+            total += parries
+            parts.append(f"{parries:.2f} Parries/s (the parry plan's)")
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    pressed = {str(k)[len(models.TIME_USES):]: number(v) for k, v in scales.items()
+               if str(k).startswith(models.TIME_USES)}  # (the ledger's granted uses, Full DPS presses)
+    try:  # (a press outside Full DPS is charged as busy time at its chosen rate: Inner.press_sync)
+        chosen = models.press_choices(build)
+    except Exception:
+        chosen = {}
+    for name, rate in (chosen or {}).items():
+        if str(name).startswith("_") or name in pressed:
+            continue
+        pressed[str(name)] = number(rate)
+    for name, uses in sorted(pressed.items()):
+        if uses <= 0 or name in (main.name, "Parry") or name in rsb_r10.READY_ENTERS:
+            continue
+        kinds = skill_types_of(build.ctx, name) if getattr(build, "ctx", None) is not None else ()
+        if "Warcry" in kinds or "Mark" in kinds:
+            continue
+        total += uses
+        parts.append(f"{name} {uses:.2f}/s (pressed)")
+    return total, "; ".join(parts) or "no Parry or pressed side skill"
+
+
 def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | None) -> models.ParryPlan | None:
     """(MECHC98, AUDIT60 A60-74) the build's parry plan as Conditions' resolver makes it (models.parry_plan with the
     Heavy Stun reads; consumes when the main skill consumes Parried), for recovery.stun_bar_of's chosen-option gate;
@@ -9506,7 +9552,8 @@ class Assumptions:
             r10rd_tags = {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
                 ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])}
             r10rd_u = number(models.at_main_share(stats).get("Speed"))
-            r10rd_r, r10rd_used, r10rd_how = r10_models10.readied_share(main.name, r10rd_u, r10rd_enter)
+            r10rd_r, r10rd_used, r10rd_how = r10_models10.readied_share(
+                main.name, r10rd_u, r10rd_enter, ready_stance_breaks(build, main, found, line_texts))  # (MECHR39)
             # (MECHR4: Cleaving Stance on the uses from a supported skill's stance; Blood-/Sand-Ingrained uses aren't)
             mr4cs_mods, mr4cs_notes = mechr1.cleaving_stance_mods(main.name, r10rd_u, r10rd_r, r10rd_enter, mr4cs_sup)
             stat_mods, stat_notes = stat_mods + mr4cs_mods, stat_notes + mr4cs_notes
@@ -12790,7 +12837,8 @@ class Assumptions:
 
             mr1sv_u = number(models.at_main_share(stats).get("Speed"))
             mr1sv_enter = {n: mr1sv_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS}
-            mr1sv_r, mr1sv_used, mr1sv_how = r10_models10.readied_share(main.name, mr1sv_u, mr1sv_enter)
+            mr1sv_r, mr1sv_used, mr1sv_how = r10_models10.readied_share(
+                main.name, mr1sv_u, mr1sv_enter, ready_stance_breaks(build, main, found))  # (MECHR39)
             mr1sv_st = {}
             for mr1sv_name in r10_models10.STANCE_ENTERS:
                 mr1sv_uses, mr1sv_h = mr1sv_enter.get(mr1sv_name, (0.0, ""))
@@ -12888,7 +12936,8 @@ class Assumptions:
 
             mr4bp_u = number(models.at_main_share(stats).get("Speed"))
             mr4bp_enter = {n: mr4bp_buried._uses(build, main, stats, n)[:2] for n in r10_models10.READY_ENTERS}
-            mr4bp_r = r10_models10.readied_share(main.name, mr4bp_u, mr4bp_enter)[0]
+            mr4bp_r = r10_models10.readied_share(main.name, mr4bp_u, mr4bp_enter,
+                                                 ready_stance_breaks(build, main, found))[0]  # (MECHR39)
             mr4bp_st = {}
             for mr4bp_name in r10_models10.STANCE_ENTERS:
                 mr4bp_uses, mr4bp_h = mr4bp_enter.get(mr4bp_name, (0.0, ""))
