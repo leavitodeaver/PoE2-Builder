@@ -9585,6 +9585,19 @@ def elemental_ailing(stats: dict) -> tuple[float, str]:
     return 1.0 - absent, ", ".join(f"{k} {number(v):.0%}" for k, v in ups.items() if number(v) > 0)
 
 
+def candlemaker_exposure(stats: dict) -> tuple[float, str] | None:
+    """(GEMR33, CANDLEMAKER's note) (uptime, how) of Candlemaker's Incinerate's Exposure (all three elements): its Infused
+    share of its channel time (stats["_candle_infused"], Conditions._skill_infused) x its share of the fight. None
+    when it isn't the main skill."""
+    got = stats.get("_candle_infused")
+    if not got:
+        return None
+    infused, how = number(got[0]), got[1]
+    up = min(1.0, max(0.0, infused) * _main_share(stats))
+    return up, (f"Candlemaker's Incinerate while Infused (one Fire Infusion an 8 s of channelling; {how}): "
+                f"{infused:.0%} of its channel x {_main_share(stats):.0%} of the fight = {up:.0%} up")
+
+
 def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -9598,6 +9611,9 @@ def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, 
         for r in _exposure_support_sources(stats):
             down *= 1 - r[0]
             how.append(r[1])
+        if (candle := candlemaker_exposure(stats)) is not None:  # (GEMR33: Candlemaker's Incinerate while Infused)
+            down *= 1 - candle[0]
+            how.append(candle[1])
         if not how:
             return 0.0, ""
         up = 1 - down
@@ -13115,6 +13131,30 @@ def incinerate_infusion_uses(casts: float, sustain_pct: float) -> tuple[float, s
     pct = sustain_pct if sustain_pct > 0 else INCINERATE_SUSTAIN_PCT
     return casts * 100.0 / pct, (f"one check each {pct:g}% of its cast time while channelled, {casts:.2f} casts/s / "
                                  f"{pct / 100:g}: RESEARCH101 R101-78, MEDIUM-HIGH")
+
+
+# (GEMR33, MECHPLAN1 row 1; an UNDERCOUNT: no lane read these) Candlemaker's Incinerate (the Candlemaker gloves' granted
+# skill; 1.0 game 27491293 CandlemakersIncineratePlayer, candlemakers_incinerate_player/statset_0.csd):
+# active_skill_consumes_a_fire_infusion; incinerate_channel_consume_fire_infusion_per_X_ms 8000 "Consumes a Fire Infusion
+# every 8 seconds while Channelling to remain Infused"; incinerate_applies_%_exposure_if_consumed_fire_infusion 30 "Fire
+# Infusion grants a Cone that applies Exposure" (30 = the 1.0 default -30%, exposure_default; 50% less on a Unique boss,
+# PoB's preset); incinerate_base_area_of_effect_radius_+%_if_consumed_fire_infusion 100 "Fire Infusion grants 100% more
+# Cone Length". PoB maps none of the three (checked: vendor SkillStatMap / Modules, the overlay's own statMap for the
+# skill (two Incinerate stage stats only), engine/bridge.lua). Its demand is one Infusion an 8 s of channelling, not one a
+# cast (its 0.25 s cast): the consumers' pool counted it at every cast, an OVERCOUNT of what it takes from the others.
+# Its Infused share = the 8 s steps that find a Fire Infusion (Conditions._skill_infused, the build's own supply); while
+# Infused its hits apply Exposure: an Exposure source up for that share of its channel time (_exposure_uptime). The more
+# Cone Length isn't counted (the boss taken within its 4.5 m cone, LOW: an UNDERCOUNT only where the play stands further).
+CANDLEMAKER = "Candlemaker's Incinerate"
+CANDLE_INFUSION_S = 8.0  # incinerate_channel_consume_fire_infusion_per_X_ms 8000
+CANDLE_CAST_S = 0.25  # (its castTime: a side group's casts a second x this = its channel seconds a second, LOW)
+
+
+def candlemaker_infusion_uses(casts: float, speed: float = 0.0) -> float:
+    """(GEMR33) Candlemaker's Incinerate's Fire Infusions wanted a second: its channel seconds a second (casts / its own
+    speed; CANDLE_CAST_S a cast with no speed) / 8 s."""
+    seconds = casts / speed if speed > 0 else casts * CANDLE_CAST_S
+    return max(0.0, seconds) / CANDLE_INFUSION_S
 
 
 def incinerate_channel(mana_per_second: float, ms_per_mana: float, max_ms: float = 5000.0,
@@ -17560,6 +17600,9 @@ class Conditions:
                 else others.get(n, self._chosen_use(n)) for n in users}
         if INCINERATE in uses:  # (COV76, R101-78: one consume check a sustain step: incinerate_infusion_uses)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
+        if CANDLEMAKER in uses:  # (GEMR33: one Infusion an 8 s of channelling)
+            uses[CANDLEMAKER] = candlemaker_infusion_uses(
+                uses[CANDLEMAKER], number(stats.get("Speed")) if CANDLEMAKER == self.main_skill else 0.0)
         mine = uses.get(skill, 0.0)
         if mine <= 0:
             return 0.0, f"{skill} isn't cast (no use rate): 0"
@@ -17594,6 +17637,9 @@ class Conditions:
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
         if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
+        if CANDLEMAKER in uses and uses[CANDLEMAKER] > 0:  # (GEMR33: one Infusion an 8 s of channelling)
+            uses[CANDLEMAKER] = candlemaker_infusion_uses(
+                uses[CANDLEMAKER], number(stats.get("Speed")) if CANDLEMAKER == self.main_skill else 0.0)
         supply, made = self._infusion_supply(lines)
         elements = {e for each in consumers.values() for e in each}
         have = sum(supply[e] for e in elements) + supply["Any"]
@@ -18876,6 +18922,8 @@ class Conditions:
             stats["_infusion_own_share"] = getattr(self, "_infusion_own", 0.0)  # (RAMP5: family 13's split)
         if ARC in gem_types:  # (MECH77, MA-1: the share of Arc's casts the build's Lightning Infusions cover)
             stats["_arc_infused"] = self._arc_infused(lines, stats)
+        if self.main_skill == CANDLEMAKER:  # (GEMR33: its Infused share, for its Exposure: _exposure_uptime)
+            stats["_candle_infused"] = self._skill_infused(lines, stats, CANDLEMAKER, "Fire")
         if FLAME_WALL in gem_types:  # (MECHB55: Flame Wall's projectile buff, FLAME_WALL's note)
             stats["_flame_wall"] = self._flame_wall(stats)
             stats["_flame_wall_infused"] = self._skill_infused(lines, stats, FLAME_WALL, "Lightning")
