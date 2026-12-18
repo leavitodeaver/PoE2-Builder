@@ -12,6 +12,16 @@ from builder.search import assumptions, models, recovery
 from builder.search.models import Skill
 
 
+@pytest.fixture(autouse=True)
+def _pob_data_05(monkeypatch):
+    """(FIXUP11, the manager's 18 Dec 01:29 overlay-on decision) The 1.0 totem cost corrections tested here apply over
+    PoB's 0.5 costs only (models._totem_costs_on_05_data); over the approved 1.0 overlay PoB reads 1.0's own costs
+    (Ancestral Warrior Totem: no cost at all, overlay act_str.lua; vendor 0.5: 91 Mana at level 20) and they stand down:
+    right. The tests feed 0.5-data costs, so they pin that path; test_totem_costs_stand_down_over_the_overlay checks the
+    stand-down."""
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+
+
 def _more(factor, skill="Shockwave Totem", pool="Mana"):
     return models.raw_mod(f"{pool}Cost", "MORE", 100 * (factor - 1), skill, tag=recovery.TOTEM_COST_TAG)
 
