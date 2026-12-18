@@ -825,6 +825,17 @@ def dunes_dps(heavy: float, hit: float, own_pct: float, pct: float = DUNES_PCT) 
     return max(0.0, heavy) * math.floor(DUNES_SECONDS / DUNES_EVERY) * max(0.0, hit) * pct / own_pct
 
 
+def dunes_blade_source(build: Any, physical_hit: float) -> tuple[float, float, str] | None:
+    """(MECHR34, for mechr1.disk_blade_sources) Sand of the Dunes' disk HITS a second on the boss and a hit's Physical:
+    a disk a Heavy Stun hitting every 0.15 s for 1.4 s (dunes_dps's reading, LOW), each at `physical_hit` (the main's
+    Physical hit after mitigation) x the granted row / the main's own multiplier. maa_model publishes build.dunes_disks
+    (hits a second, that ratio, how) each pass: read a round behind, as build.sand_disks. None without them."""
+    got = getattr(build, "dunes_disks", None) if is_master(build) else None
+    if not got or got[0] <= 0 or got[1] <= 0 or physical_hit <= 0:
+        return None
+    return got[0], physical_hit * got[1], got[2]
+
+
 def virtual_ledger_mods(text: str) -> list[dict]:
     """(MECHR34, an OVERCOUNT / UNDERCOUNT on the 0.5-tree launcher) A VIRTUAL node line PoB can't parse, through the
     ledger's tree rewrite, as PoB's own 1_0 node line gets it (context.py's translate(tree=True)). Before, these lines
@@ -854,7 +865,10 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     """(mods, notes, added DPS) of the build's Master at Arms allocation (none for any other build)."""
     from builder.search import bosses, models
 
-    if main is None or not is_master(build):
+    if main is None:
+        return [], [], 0.0
+    build.dunes_disks = None  # (MECHR34: Sand of the Dunes' disk hits, dunes_blade_source; a main-less pass keeps them)
+    if not is_master(build):
         return [], [], 0.0
     alloc = allocation(build)
     real = bool(alloc.get("real"))
@@ -923,6 +937,12 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         heavy, heavy_how = models.heavy_stun_rate(stats)
         dps = dunes_dps(heavy, hit, own, granted_pct("Sand of the Dunes", granted_level_of(build)))
         added += dps
+        if heavy > 0 and own > 0:
+            dn_hits = math.floor(DUNES_SECONDS / DUNES_EVERY)
+            dn_pct = granted_pct("Sand of the Dunes", granted_level_of(build))
+            build.dunes_disks = (heavy * dn_hits, dn_pct / own,
+                                 f"Sand of the Dunes: a disk a Heavy Stun ({heavy:.3f}/s: {heavy_how}), {dn_hits} hits "
+                                 f"each at {dn_pct:g}% / {own:.0f}% of the main's hit (LOW)")
         notes.append({"label": f"Sand of the Dunes{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"a Sand Disk on each Heavy Stun ({heavy:.3f}/s: {heavy_how}; none: 0), hitting every "
                                 f"0.15 s for 1.4 s (9 hits, the boss taken to stay in it), each {granted_pct('Sand of the Dunes', granted_level_of(build)):g}% (gem level {granted_level_of(build)}) against "

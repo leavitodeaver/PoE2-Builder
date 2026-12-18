@@ -9590,15 +9590,32 @@ class Assumptions:
             # A67-393) run for THIS pass: the writer sits later in models(), so the attribute alone was a pass stale.
             mr1w_sw = mechr1.slicing_winds_uptime(build, main, stats) if mechr1.is_sword_attack(build, main) else 0.0
             mr1w_k += mr1w_sw * mechr1.SLICING_WINDS_BLADES
-            if mr1w_k > 0:
+            mr1w_row = build.call("stats", fields=mechr1.WIND_BLADE_FIELDS)
+            mr1w_disks = []  # (MECHR34: "Hits from your Sand Disks inflict N Wind Blade": the main's / Dunes' disk hits)
+            if mechr1.sand_disk_blades(line_texts) > 0:
+                from builder.preview import master_at_arms as mr34_maa
+
+                mr34_group = build.main_group() or {}
+                try:
+                    mr34_sets = build.call("setRates", index=mr34_group["index"],
+                                           active=mr34_group.get("mainActiveSkill") or 1)["sets"]
+                except Exception:
+                    mr34_sets = []
+                mr34_c = min(number(mechr1._field(mr1w_row, "CritChance")), 100.0) / 100
+                mr34_phys = ((1 - mr34_c) * mechr1._field(mr1w_row, "PhysicalHitAverage")
+                             + mr34_c * mechr1._field(mr1w_row, "PhysicalCritAverage"))
+                mr1w_disks = mechr1.disk_blade_sources(main.name, getattr(build, "sand_disks", None), mr34_sets,
+                                                       mr34_maa.dunes_blade_source(build, mr34_phys))
+            if mr1w_k > 0 or mr1w_disks:
                 mr1w_mods, mr1w_notes = mechr1.wind_blade_model(
-                    main.name, True, mr1w_k, line_texts, build.call("stats", fields=mechr1.WIND_BLADE_FIELDS),
-                    self.wind_blade_consumers(main), slicing_up=mr1w_sw)  # (MECHR8: consumers, Slicing Winds)
+                    main.name, True, mr1w_k, line_texts, mr1w_row,
+                    self.wind_blade_consumers(main), slicing_up=mr1w_sw,  # (MECHR8: consumers, Slicing Winds)
+                    disks=mr1w_disks)
                 stat_mods, stat_notes = stat_mods + mr1w_mods, stat_notes + mr1w_notes
             build.wind_blades_inflicted = sum(  # (MECHR2: "Gain Sand-Ingrained after inflicting a total of N Wind Blades")
-                number(n.get("inflicted")) for n in mr1w_notes) if mr1w_k > 0 else 0.0
+                number(n.get("inflicted")) for n in mr1w_notes) if mr1w_k > 0 or mr1w_disks else 0.0
             build.wind_blades_activated = sum(  # (MECHR2: Wind Blades activated a second, for GEMR3's Dismember II)
-                number(n.get("activated")) for n in mr1w_notes) if mr1w_k > 0 else 0.0
+                number(n.get("activated")) for n in mr1w_notes) if mr1w_k > 0 or mr1w_disks else 0.0
         elif main is not None:
             build.wind_blades_inflicted = build.wind_blades_activated = 0.0
         if main is not None:  # (MECHR1: a Surpassing rearm chance past PoB's 100 cap; bridge hazardRearmRaw)

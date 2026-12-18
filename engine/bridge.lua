@@ -11831,7 +11831,9 @@ function bridge.setRates(args)
 					"DurationSecondary",
 					-- (MECHR23: whether the set's Lightning already builds Electrocute, mechr1.coursing_energy_model;
 					-- CalcOffence 5085-5087 sets it only for a type that can Electrocute)
-					"ElectrocuteBuildupAvg", "ElectrocuteLightningMax" }) do
+					"ElectrocuteBuildupAvg", "ElectrocuteLightningMax",
+					-- (MECHR34: a Sand Disk set's Physical hit, the Wind Blades its hits store, mechr1.disk_blade_source)
+					"PhysicalHitAverage", "PhysicalCritAverage" }) do
 				if type(output[field]) == "number" then
 					entry[field] = jsonNumber(output[field])
 				end
@@ -11847,6 +11849,17 @@ function bridge.setRates(args)
 					end
 				end
 				entry.ElectrocuteLightningMax = most and jsonNumber(most) or nil
+			end
+			-- (MECHR34: an Attack's Physical hit sits in its hands' tables only: the main hand's, else the off hand's)
+			for _, field in ipairs({ "PhysicalHitAverage", "PhysicalCritAverage" }) do
+				if entry[field] == nil then
+					for _, hand in ipairs({ "MainHand", "OffHand" }) do
+						local v = type(output[hand]) == "table" and output[hand][field]
+						if entry[field] == nil and type(v) == "number" then
+							entry[field] = jsonNumber(v)
+						end
+					end
+				end
 			end
 			-- (R10 MECHAB1, 1.0.0 line 890: the set's base damage multiplier at its gem level, as CalcOffence 4131 reads
 			-- it, and that level; mecha2.gas_arrow_10_ratio lifts Gas Arrow's to its 1.0 values from PoB's own)

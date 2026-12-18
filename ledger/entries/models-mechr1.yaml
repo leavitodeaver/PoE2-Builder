@@ -143,7 +143,7 @@
     (MEDIUM). (MECHR8) Slicing Winds' buff adds 1 blade a hit x its uptime on a Sword Attack main (the uptime is
     gem-10's r10_gemr1.slicing_winds, read as build.slicing_winds_up; 0 until published). Faster than one hit per 2 s: a cycle of 10 / (k r) + 2 s for 10 blades; READING (RE-CHECK at 1.0): a hit
     at the cap adds none and doesn't reset the delay. The other reading gives ~0 while hitting non-stop. Not read here
-    (UNDERCOUNTS, named): Sand Disks (Maraketh node, UniqueSandDisksApplyWindBlades1),
+    (UNDERCOUNTS, named): a SIDE skill's Sand Disks (MECHR34 reads the main's and Sand of the Dunes': model-mechr34-sand-disk-wind-blades),
     armour_and_evasion42_ (not on the 1.0 tree export) and "Wind Blades ... to not expire". Inflicters checked:
     GrantedEffectStatSets / Mods / PassiveSkills users of every wind_blade stat id, game 27404403, 16 Dec; poe2db not yet
     checked (UNVERIFIED second source). (MECHR8) The CONSUMERS are read: a side Rending Dash (375% at gem level 20; the
@@ -1117,4 +1117,27 @@
     one Shade standing 55% of the fight). Minions' ailments not counted.
   sources: ["builder/search/mechr1.py (shade_haunted_mods)", "builder/preview/stealth.py (shade_presence)",
             "builder/search/assumptions.py (models(), the Ambush block)"]
+  status: proposed
+
+- id: model-mechr34-sand-disk-wind-blades
+  title: '"Hits from your Sand Disks inflict N Wind Blade" (Master at Arms Maraketh Artefacts, Edge of Confluence): the build''s Sand Disk hits join the main''s Wind Blades as one stream on the boss'
+  kind: model
+  model: wind_blade_model
+  match: '^Hits from your Sand Disks inflict (\d+) Wind Blades?$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR34 (an UNDERCOUNT: nothing read it; POE2T32508 PoB marks the line unsupported, nothing moves). Carriers:
+    UniqueSandDisksApplyWindBlades1 (node 37 Maraketh Artefacts on data/pob-tree-1_0; Edge of Confluence, Arced Blade).
+    Disk HITS on the boss a second from the build's own disks: the main's own Sand Disk set at build.sand_disks (a round
+    behind; its Physical hit from the bridge's setRates row, PhysicalHitAverage / PhysicalCritAverage, hands' tables for
+    an Attack), and Sand of the Dunes' (master_at_arms.maa_model publishes build.dunes_disks: a disk a Heavy Stun, 9 hits,
+    each the main's Physical hit x the granted row / its own multiplier, LOW). With the main's own blades (support,
+    Slicing Winds, +N on Unique, which also rides the disk hits) they are ONE stream (one debuff, 10 max, KW 754): events
+    add, blades a hit and stored Physical blade-weighted. Under the cap reading (a hit at the cap adds none), weaker disk
+    blades can fill the cap sooner and LOWER the main's blade DPS: the reading's result, not hidden. Not read (UNDERCOUNT,
+    named): a SIDE skill's disks. Real PoB POE2T32512 (Rolling Slam, Duelist, nodes 45394 / 30726 / 52303, Heavy Stun
+    0.25/s set in the probe only): TotalDPS 632 -> 683 (x1.080), with Edge's +1 on Unique 707 (x1.118).
+  sources: ["builder/search/mechr1.py (WIND_BLADE_SAND, disk_blade_sources, wind_blade_model)",
+            "builder/preview/master_at_arms.py (dunes_blade_source)", "engine/bridge.lua (setRates Physical fields)",
+            "data/pob-tree-1_0/tree.json (node 37)"]
   status: proposed

@@ -956,20 +956,70 @@ def is_sword_attack(build, main) -> bool:
     return "sword" in str(getattr(item, "type", "") or "").lower()
 
 
+# (MECHR34, an UNDERCOUNT: nothing read it) "Hits from your Sand Disks inflict N Wind Blade(s)": the Master at Arms'
+# Maraketh Artefacts (node 37 on data/pob-tree-1_0; virtual TRADITION_LINES) and Edge of Confluence (Arced Blade; the
+# same text, with "+1 Wind Blade on Unique targets" beside it). Carriers of the stat: UniqueSandDisksApplyWindBlades1
+# (the mod both use; MECHR1's sweep of the 20 wind_blade stat ids above; poe2db not checked here: UNVERIFIED there). Read:
+# every Sand Disk HIT on the boss the build makes (disk_blade_sources: the main's own disk set at build.sand_disks's
+# hits a second, a round behind, its Physical hit from PoB's set row; the Master at Arms' Sand of the Dunes, a disk a
+# Heavy Stun hitting every 0.15 s for 1.4 s at the main's hit x 47% / its own multiplier, as master_at_arms.dunes_dps)
+# joins the main's blades as ONE stream on the boss (one debuff, 10 at most, KW 754): the hit events add, the blades a
+# hit and the Physical a blade stores are the streams' blade-weighted means. Not read (an UNDERCOUNT, named): a SIDE
+# skill's disks (Sand Scour / Prowess / Sandblast / Blade Plunge beside another main), and disks of a non-Attack main.
+WIND_BLADE_SAND = re.compile(r"^Hits from your Sand Disks inflict (\d+) Wind Blades?$", re.I)
+
+
+def sand_disk_blades(texts: list[str]) -> float:
+    """Wind Blades a Sand Disk hit inflicts (the sum of every WIND_BLADE_SAND line; 0 without one)."""
+    return sum(float(m.group(1)) for t in texts or () if (m := WIND_BLADE_SAND.match(str(t).strip())))
+
+
+def disk_blade_sources(main_name: str | None, sand_disks: tuple | None, sets: list[dict],
+                       dunes: tuple[float, float, str] | None = None) -> list[tuple[float, float, str]]:
+    """[(Sand Disk hits a second on the boss, a disk hit's Physical after mitigation, how)] of the build's disks (see
+    above). `sand_disks`: build.sand_disks (disk hits a second on the boss, max hits, how, its main); `sets`: PoB's
+    setRates rows of the main (each with label, CritChance, PhysicalHitAverage / PhysicalCritAverage); `dunes`: Sand of
+    the Dunes' (disk hits a second, Physical a hit, how), or None."""
+    out = []
+    hits, _most, how, owner = (tuple(sand_disks or ()) + (0.0, 0.0, "", None))[:4]
+    if number(hits) > 0 and owner == main_name:
+        row = next((r for r in sets or () if "sand disk" in str(r.get("label", "")).lower()), None)
+        if row is not None:
+            c = min(number(row.get("CritChance")), 100.0) / 100
+            physical = (1 - c) * number(row.get("PhysicalHitAverage")) + c * number(row.get("PhysicalCritAverage"))
+            if physical > 0:
+                out.append((number(hits), physical, f"{main_name}'s {row.get('label')} ({how})"))
+    if dunes is not None and number(dunes[0]) > 0 and number(dunes[1]) > 0:
+        out.append((number(dunes[0]), number(dunes[1]), str(dunes[2])))
+    return out
+
+
 def wind_blade_model(main_name: str | None, attack: bool, support_blades: float, texts: list[str],
                      row: dict, consumers: list[tuple[str, float, float]] = (),
-                     slicing_up: float = 0.0) -> tuple[list[dict], list[dict]]:
+                     slicing_up: float = 0.0, disks: list[tuple[float, float, str]] = ()
+                     ) -> tuple[list[dict], list[dict]]:
     """(MECHR1) The main skill's Wind Blades as DPS MORE (see above). `support_blades`: the main group's
     apply_x_wind_blade_stacks_on_hit (the Wind Blades support); `row`: PoB stats (WIND_BLADE_FIELDS); `consumers`
-    (MECHR8): [(name, uses a second, magnitude %)] of the side Wind Blade consumers (WIND_BLADE_CONSUMERS)."""
-    if not rules10.on() or not main_name or not attack or support_blades <= 0:
+    (MECHR8): [(name, uses a second, magnitude %)] of the side Wind Blade consumers (WIND_BLADE_CONSUMERS); `disks`
+    (MECHR34): disk_blade_sources, whose hits inflict sand_disk_blades(texts) each."""
+    per_disk = sand_disk_blades(texts)
+    disks = [d for d in disks or () if per_disk > 0 and number(d[0]) > 0 and number(d[1]) > 0]
+    if not rules10.on() or not main_name or not attack or (support_blades <= 0 and not disks):
         return [], []
     extra = sum(float(m.group(1)) for t in texts or () if (m := WIND_BLADE_UNIQUE.match(str(t).strip())))
-    k = support_blades + extra
+    k_main = support_blades + extra if support_blades > 0 else 0.0
+    k_disk = per_disk + extra if disks else 0.0
     average = _field(row, "AverageHit")
-    rate = _field(row, "TotalDPS") / average if average > 0 else 0.0
+    rate_main = _field(row, "TotalDPS") / average if average > 0 and k_main > 0 else 0.0
     c = min(_field(row, "CritChance"), 100.0) / 100
-    physical = (1 - c) * _field(row, "PhysicalHitAverage") + c * _field(row, "PhysicalCritAverage")
+    physical_main = (1 - c) * _field(row, "PhysicalHitAverage") + c * _field(row, "PhysicalCritAverage")
+    # (MECHR34) one stream on the boss: hit events add, blades a hit and the Physical a blade stores are blade-weighted
+    disk_hits = sum(number(h) for h, _p, _w in disks)
+    blades = k_main * rate_main + k_disk * disk_hits
+    rate = rate_main + disk_hits
+    k = blades / rate if rate > 0 else 0.0
+    physical = ((k_main * rate_main * physical_main + sum(k_disk * number(h) * number(p) for h, p, _w in disks)) / blades
+                if blades > 0 else 0.0)
     dps = wind_blade_dps(rate, k, physical)
     activated = wind_blades_activated(rate, k)
     eaten = [(n, u, mg) for n, u, mg in consumers or () if n != main_name and number(u) > 0 and number(mg) > 0]
@@ -982,18 +1032,22 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
     total = _field(row, "TotalDPS")
     if dps <= 0 or total <= 0:
         return [], [{"label": f"{main_name}: Wind Blades*", "value": 0, "confidence": "MEDIUM", "entry": WIND_BLADE_ENTRY,
-                     "inflicted": rate * k, "activated": activated,
+                     "inflicted": blades, "activated": activated,
                      "basis": "its hits deal no Physical damage (Wind Blades store 20% of the Physical hit): 0"}]
     more = 100 * dps / total
     return [raw_mod("DPS", "MORE", more, main_name, tag=WIND_BLADE_ENTRY)], [{
         "label": f"{main_name}: Wind Blades on the boss*", "value": f"{dps:,.0f} DPS (x{1 + more / 100:.3f})",
-        "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY, "inflicted": rate * k,  # (MECHR2: for Sand-Ingrained)
+        "confidence": "MEDIUM-LOW", "entry": WIND_BLADE_ENTRY, "inflicted": blades,  # (MECHR2: for Sand-Ingrained)
         "activated": activated,  # (MECHR2: for GEMR3's Dismember II; MECHR8: the consumers' pops in it)
-        "basis": (f"{k:g} Wind Blade(s) a hit (" + ("the Wind Blades support" if support_blades > slicing_up else "")
-                  + (f"{', ' if support_blades > slicing_up else ''}Slicing Winds' buff up {slicing_up:.0%}"
-                     if slicing_up > 0 else "") + (f", +{extra:g} on a Unique boss" if extra else "")
-                  + f") at {rate:.2f} hits/s, each storing 20% of the {physical:,.0f} Physical hit (after mitigation, "
-                  "as Impale): " + ("each hit's blades go off 2 s later" if rate and 1 / rate >= WIND_BLADE_DELAY else
+        "basis": ((f"{k_main:g} Wind Blade(s) a hit (" + ("the Wind Blades support" if support_blades > slicing_up else "")
+                   + (f"{', ' if support_blades > slicing_up else ''}Slicing Winds' buff up {slicing_up:.0%}"
+                      if slicing_up > 0 else "") + (f", +{extra:g} on a Unique boss" if extra else "")
+                   + f") at {rate_main:.2f} hits/s" if k_main > 0 else f"{main_name}'s own hits inflict none")
+                  + (f"; Sand Disk hits inflict {k_disk:g} each (\"Hits from your Sand Disks inflict {per_disk:g} Wind "
+                     f"Blade\"" + (f", +{extra:g} on a Unique boss" if extra else "") + "; MECHR34): "
+                     + "; ".join(f"{number(h):.2f} hits/s of {w} at {number(p):,.0f} Physical" for h, p, w in disks)
+                     + f"; one stream of {rate:.2f} hits/s, {k:.2f} blades a hit" if disks else "")
+                  + f", each blade storing 20% of the {physical:,.0f} Physical hit (after mitigation, as Impale): " + ("each hit's blades go off 2 s later" if rate and 1 / rate >= WIND_BLADE_DELAY else
                                     f"10 pile up and go off 2 s after the last, a cycle of "
                                     f"{WIND_BLADE_MAX / (k * rate) + WIND_BLADE_DELAY:.2f} s (READING: at the cap a hit "
                                     "adds none, so it doesn't reset the delay; the other reading, a reset at the cap, "
@@ -1005,7 +1059,8 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
                   + (f". {', '.join(idle)} would set them off as though they stored more damage, but it isn't used "
                      "(no cooldown or press rate): 0" if idle else "")
                   + (". Slicing Winds' buff not up (its uptime: gem-10's model)" if slicing_up <= 0 else "")
-                  + ". Sand Disks not read here"),
+                  + ("" if disks else ". Sand Disk hits inflict none here (no \"Hits from your Sand Disks inflict\" "
+                                      "line, or no disk the main or Sand of the Dunes makes)")),
         "play": f"Keep hitting with {main_name}: its Wind Blades go off between bursts."
                 + (f" Use {' / '.join(n for n, _u, _m in eaten)} while blades wait on the boss (without it: "
                    f"{plain:,.0f} DPS of blades; with it: {dps:,.0f})" if eaten else "")}]
@@ -1287,8 +1342,9 @@ BLOOD_SOAKED_ENTRY = "model-mechr1-blood-soaked"
 # - "Gain Sand-Ingrained after using a Skill from Ready Stance" (UniqueGainCoatedInSandOnReadiedSkillUse1): one a Readied
 #   use;
 # - "Gain Sand-Ingrained after inflicting a total of 50 Wind Blades" (UniqueSandIngrainedAfterApplyingWindBlades1): the
-#   main's Wind Blades a second (wind_blade_model's hits x blades a hit: the support's and the Unique +1; Slicing Winds'
-#   and Sand Disks' blades not counted, an undercount) / 50 (READING: a blade inflicted at the cap of 10 counts);
+#   main's Wind Blades a second (wind_blade_model's blades: the support's, the Unique +1, Slicing Winds' buff (MECHR8)
+#   and (MECHR34) the main's / Sand of the Dunes' Sand Disk hits under "Hits from your Sand Disks inflict N Wind Blade";
+#   a side skill's disks not counted, an undercount) / 50 (READING: a blade inflicted at the cap of 10 counts);
 # - the Sand Coating support's "on killing a Blinded enemy" (SupportSandCoatedPlayer): coat_kill_gains (MECHR4).
 # Consumers: the same skills as Blood-Soaked's (each 1.0 text gives a Sand Stance effect beside the Blood one).
 # (MECHR2) Both coats are read as a CHANCE a use finds one: a coat is consumed by the next consumer use not already in
