@@ -1850,6 +1850,13 @@ class Search:
             names = sorted({gem["name"] for g in groups for gem in g["gems"]
                             if not gem["support"] and gem["name"] in self.ctx.gems})
             needs = build.call("gemRequirements", names=names, maxLevel=40)["gems"] if names else {}
+            # (ITEMS28) "Ignore Strength Requirements to equip Melee Weapons and Melee Skills", which PoB doesn't read
+            # (models.ignored_requirements): a melee skill gem's Strength need doesn't make it unusable
+            from builder.search import models as models_mod
+
+            melee_str = "Str" in short and any(models_mod.IGNORE_MELEE_STR.match((e.get("text") or "").strip())
+                                               for e in build.call("sourceLines")["lines"])
+            melee = {d["name"] for d in self.ctx.data.gems if "melee" in (d.get("tags") or [])} if melee_str else set()
             unusable: list[tuple[dict, str, str]] = []
             for g in groups:
                 for gem in g["gems"]:
@@ -1857,7 +1864,8 @@ class Search:
                     row = next((r for r in rows if r["level"] == gem["level"]), rows[-1] if rows else None)
                     if gem["support"] or not gem["enabled"] or row is None:
                         continue
-                    if lacking := [f"{row[a.lower()]} {a}" for a in short if row[a.lower()] > number(stats.get(a))]:
+                    if lacking := [f"{row[a.lower()]} {a}" for a in short if row[a.lower()] > number(stats.get(a))
+                                   and not (a == "Str" and gem["name"] in melee)]:
                         unusable.append((g, gem["name"], ", ".join(lacking)))
                         break
             if unusable:

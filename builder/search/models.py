@@ -59621,6 +59621,86 @@ def dex_satisfied_requirements(texts: list[str], stats: dict, sources: list[tupl
                  "is below it: nothing lowered")
 
 
+# (ITEMS28, 18 Dec 2026; the manager 10:52 from MECHPLAN1, an UNDERCOUNT of the builds offered) The attribute-requirement
+# lines that remove a requirement which PoB 1.0 does NOT read (real PoB POE2T33055, 1.0 overlay 27491293: Aberrant
+# Sledge 163 Str in Weapon 1, each line on a ring: ReqStr stays 163, itemMods supported=false), so the search read a
+# Strength-light build holding a heavy main hand as unable to equip it. The whole class, by meaning (checked: game-27464856
+# Stats ids holding ignore / no / satisf + requirement (20), and every Mods / PassiveSkills row carrying one; the 1.0
+# overlay's ModScalability wordings; PoB ModParser / CalcPerform / Item.lua):
+# - "Ignore Strength Requirements of main hand Weapon" (ignore_strength_requirements_of_weapons_equipped_in_main_hand,
+#   UniqueIgnoreRequirementsOfMainHandWeapon1: Treefingers in 1.0): the Weapon 1 item's Strength need only.
+# - "Ignore Strength Requirements to equip Melee Weapons and Melee Skills" (UniqueIgnoreStrengthRequirementsWeapons1; no
+#   current carrier: coverage.py's MEDIUM-HIGH): a melee weapon's and a melee skill gem's Strength need.
+# - "Equipment has no Attribute Requirements" (UniqueGlobalEquipmentAttributeRequirements1: The Vertex's variant):
+#   every equipped item's needs.
+# - "Ignore Attribute Requirements to equip Gloves" (ignore_attribute_requirements_for_gloves: the Martial Artist's Way
+#   of the Stonefist, AscendancyMonk1Notable8; statmap 'unparsed'): the Gloves item's needs.
+# PoB already reads (not here): "Ignore Attribute Requirements" (IgnoreAttributeRequirements; POE2T33055 ReqStr 0), "Skill
+# Gems have no Attribute Requirements" (GlobalGemAttributeRequirements), "Has no Attribute Requirements" (the item's own,
+# Item.lua 2242), "Strength can satisfy ..." (CalcPerform) and Adaptive Capability's highest attribute. Jarngreipr's
+# Dexterity form is dex_satisfied_requirements above. Tabula Rasa's no-requirement row is its own item. The Omniscience /
+# ascendance stats have no Mods or PassiveSkills carrier in game-27464856.
+# Rebuilt from the sources as dex_satisfied_requirements is: only when the sources give PoB's own number (else PoB's
+# stands), and only ever lowered.
+IGNORE_MAIN_HAND_STR = re.compile(r"^Ignore Strength Requirements of main hand Weapon$", re.I)
+IGNORE_MELEE_STR = re.compile(r"^Ignore Strength Requirements to equip Melee Weapons and Melee Skills$", re.I)
+EQUIPMENT_NO_REQ = re.compile(r"^Equipment has no Attribute Requirements$", re.I)
+IGNORE_GLOVES_REQ = re.compile(r"^Ignore Attribute Requirements to equip Gloves$", re.I)
+_SOURCE_SLOT = re.compile(r"\(([^()]+)\)$")
+ITEM_SLOTS = frozenset({"Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1",
+                        "Ring 2", "Ring 3", "Belt"})
+
+
+def ignored_requirement_sources(texts: list[str], sources: list[tuple[dict, bool, str]]
+                                ) -> tuple[list[tuple[dict, bool, str]], list[str]]:
+    """(ITEMS28, above) the sources with the needs the build's lines remove set to 0, and what was removed (one entry a
+    line that acts). `sources`: dex_requirement_sources' (need, melee, what), an item's `what` ending "(<slot>)"."""
+    lines = [(t or "").strip() for t in texts]
+    main_hand = any(IGNORE_MAIN_HAND_STR.match(t) for t in lines)
+    melee_str = any(IGNORE_MELEE_STR.match(t) for t in lines)
+    equipment = any(EQUIPMENT_NO_REQ.match(t) for t in lines)
+    gloves = any(IGNORE_GLOVES_REQ.match(t) for t in lines)
+    if not (main_hand or melee_str or equipment or gloves):
+        return sources, []
+    out, removed = [], []
+    for need, melee, what in sources:
+        slot = m.group(1) if (m := _SOURCE_SLOT.search(what or "")) and m.group(1) in ITEM_SLOTS else None
+        drop: set[str] = set()
+        if slot and (equipment or (gloves and slot == "Gloves")):
+            drop |= {"Str", "Dex", "Int"}
+        if main_hand and slot == "Weapon 1":
+            drop.add("Str")
+        if melee_str and melee and (slot is None or slot.startswith("Weapon")):
+            drop.add("Str")
+        drop = {a for a in drop if number(need.get(a)) > 0}
+        if drop:
+            removed.append(f"{what}: {', '.join(f'{number(need.get(a)):g} {a}' for a in sorted(drop))}")
+            need = {**need, **{a: 0.0 for a in drop}}
+        out.append((need, melee, what))
+    return out, removed
+
+
+def ignored_requirements(texts: list[str], stats: dict, sources: list[tuple[dict, bool, str]]
+                         ) -> tuple[dict[str, float], str]:
+    """(ITEMS28, above) ({"ReqStr" / "ReqDex" / "ReqInt": the requirement left once the lines remove theirs}, how); ({},
+    "") with none of the lines. `stats`: PoB's ReqStr / ReqDex / ReqInt."""
+    kept_sources, removed = ignored_requirement_sources(texts, sources)
+    if not removed:
+        return {}, ""
+    out, parts = {}, []
+    for attr in ("Str", "Dex", "Int"):
+        pob = number(stats.get(f"Req{attr}"))
+        full = max((number(req.get(attr)) for req, _, _ in sources), default=0.0)
+        if abs(full - pob) > 0.5:
+            parts.append(f"{attr}: the sources read give {full:g}, PoB {pob:g}: PoB's kept")
+            continue
+        kept = max((number(req.get(attr)) for req, _, _ in kept_sources), default=0.0)
+        if kept < pob:
+            out[f"Req{attr}"] = kept
+            parts.append(f"{attr} {pob:g} -> {kept:g}")
+    return out, "Requirements ignored (" + "; ".join(removed) + ")" + (": " + "; ".join(parts) if parts else "")
+
+
 # (COVU3, 5 Dec 2026; claims rule 5: a new function in my section) Snakebite's Vaal Cultivation outcome "Recover
 # (0.5-1)% of maximum Life per Poison affecting Enemies you Kill" (UniqueMutatedVaalRecoverLifeOnKillingPoisonedEnemyPer
 # Poison; PoB ModItemExclusive 4906, unparsed: ModCache leftover). Per kill: N% of maximum Life x the Poisons on that
