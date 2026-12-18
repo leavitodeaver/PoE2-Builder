@@ -162,6 +162,7 @@ def test_each_charge_source_the_build_can_take_is_tried_and_the_build_restored(s
     assert tried["Elevore"]["without"]["spells"] == [("Despair", 0.027)]
     assert tried["Elevore"]["with"]["spells"] == [("Despair", pytest.approx(0.127))]
     assert tried["Elevore"]["with"]["uses"][0][1] > tried["Elevore"]["without"]["uses"][0][1]
+    assert any("Gloves" in r["where"] and "carries a charm-charge line" in r["why"] for r in rows if "with" not in r)
     # the build as it was, no trial attribute left
     b = search.build
     assert b.equipped["Helmet"].name == "Plain Hood" and b.score == 10.0 and b.trigger_rates == {"Despair": 0.027}

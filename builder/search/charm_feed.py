@@ -435,7 +435,7 @@ def item_charges(raw: str) -> float:
 def charm_state(search) -> dict:
     """The worn charms' uses a second against the boss, Cast on Charm Use's spells' trigger rates, the charm charges a
     second the build makes, and the score: one side of a with / without row."""
-    from builder.search.flasks import CHARM_SLOTS, Charges, uses_per_second
+    from builder.search.flasks import CHARM_SLOTS, Charges, uptime, uses_per_second
 
     build, gear = search.build, search.gear
     gain = Charges.of(build)
@@ -445,7 +445,11 @@ def charm_state(search) -> dict:
         if option is None:
             continue
         info = gear.flask_info([option.raw])[0] or {}
-        uses.append((option.name, round(float(uses_per_second(info, gain, option.raw, None)[0]), 4)))
+        try:  # (its share of the fight up: under conditions.SWITCH_ON (7%) a charm's effect isn't counted at all)
+            up = round(float(uptime(info, gain, None, option.raw)), 4)
+        except Exception:  # noqa: BLE001 (a stand-in charge reading: no share shown)
+            up = None
+        uses.append((option.name, round(float(uses_per_second(info, gain, option.raw, None)[0]), 4), up))
     spells = [(s, round(spell_rate(build, s), 4)) for g in feed_groups(build) if (s := spell_of(g))]
     return {"score": round(build.score, 4), "uses": uses, "spells": spells,
             "charges": round(float(getattr(gain, "charm", 0.0) or 0.0), 4)}
@@ -476,6 +480,10 @@ def charge_source_round(search, deadline: float) -> list[dict]:
         have = item_charges(getattr(build.equipped.get(slot), "raw", "") or "")
         found = [(item_charges(o.raw), o) for o in gear.candidates(slot) if gear.allowed(slot, o)]
         found = [(v, o) for v, o in found if v > max(have, 0.0)]
+        if not found and slot in {w for _, w, _, _ in LINE_SOURCES}:
+            rows.append({"source": f"an item for {slot}", "where": slot, "kept": False,
+                         "why": f"none of the {len(gear.candidates(slot))} {slot} item(s) within the budget carries a "
+                                "charm-charge line, so the line alone is tried below"})
         if found:
             value, option = max(found, key=lambda r: (r[0], -(getattr(r[1], "price", 0.0) or 0.0), r[1].name))
             tries.append(("item", option.name, slot, value, option))
@@ -531,7 +539,8 @@ def charge_source_round(search, deadline: float) -> list[dict]:
 def source_notes(rows: list[dict]) -> list[str]:
     """Plain result notes (with it / without it), for Gems.role_notes."""
     def side(state: dict) -> str:
-        uses = ", ".join(f"{n} {u:.3f}/s" for n, u in state.get("uses") or []) or "no charm"
+        uses = ", ".join(f"{r[0]} {r[1]:.3f}/s" + (f" (up {r[2]:.0%})" if len(r) > 2 and r[2] is not None else "")
+                         for r in state.get("uses") or []) or "no charm"
         spells = "; ".join(f"Cast on Charm Use triggers {s} {r:.3f} times a second" for s, r in state.get("spells") or [])
         return (f"charms gain {state.get('charges', 0.0):.2f} charges a second, used {uses}"
                 + (f"; {spells}" if spells else "") + f"; score {state.get('score')}")
@@ -548,7 +557,9 @@ def source_notes(rows: list[dict]) -> list[str]:
                 if row.get("kind") == "item" else
                 f"{row['source']} at {row['value']} a second (its range {row['range'][0]:g}-{row['range'][1]:g}; the "
                 f"line's charges alone, what it displaces not priced: LOW)")
-        verdict = "worth taking" if row.get("kept") else f"not better ({row.get('why')})"
+        verdict = "worth taking" if row.get("kept") else (
+            f"not better ({row.get('why')}: a charm effect up under 7% of the fight isn't counted, and one that "
+            "doesn't move your DPS or a floor (a resistance already capped, a curse that can't land) adds nothing)")
         notes.append(f"Charm charges: {what}: {verdict} ({gain:+.1%}). With it: {side(row['with'])}. Without it: "
                      f"{side(row['without'])} (ROLES8)")
     return notes
