@@ -407,7 +407,14 @@ CHARM_CHARGE_TRIAL = "charm_charge_trial"  # (the build attribute Charges.of add
 CHARGE_SOURCE_TRIES = 6  # (LOW, search effort: each try is a settle and a weigh)
 CHARGE_SOURCE_SECONDS = 180.0  # (LOW, search effort: its own window, clamped by finalize's hard end)
 # (name, where, low, high): where = an item slot (offered only when that slot isn't kept) or "tree" / "jewel"
+# (POE2T33701, run1 + Coil: 0.27 charges/s put the protective charms up 4-5%, the worn ones 5-10%: charges, not triggers,
+# are the limit; "Charms use no Charges" lifts it. Elevore in 1.0 (poe2db 18 Dec; flasks.CHARMS_FREE, MECHC25; game Mods
+# UniqueCharmsNoCharges1 / 2). When no helmet candidate carries it within the budget (POE2T33701: none), the line alone
+# through build.charm_free_trial (Charges.of sets charms_free); the helmet it replaces isn't priced: LOW)
+CHARM_FREE_TRIAL = "charm_free_trial"
+NO_CHARGES = float("inf")
 LINE_SOURCES = (
+    ("Elevore's 'Charms use no Charges' (helmet unique)", "Helmet", NO_CHARGES, NO_CHARGES),
     ("Vale Shelter (tree notable)", "tree", 0.2, 0.2),
     ("a gloves essence suffix (HandWrapsEssenceGoldDropped1)", "Gloves", 0.13, 0.27),
     ("an amulet corruption (CorruptionCharmChargeGeneration1)", "Amulet", 0.08, 0.17),
@@ -507,7 +514,8 @@ def charge_source_round(search, deadline: float) -> list[dict]:
         if kind == "item":
             gear.put(where, what)
         else:
-            setattr(build, CHARM_CHARGE_TRIAL, value)
+            setattr(build, CHARM_FREE_TRIAL if value == NO_CHARGES else CHARM_CHARGE_TRIAL,
+                    True if value == NO_CHARGES else value)
             for step in (getattr(gear, "sync_flasks", None), getattr(build, "refresh", None)):
                 if step is not None:  # (the charge state re-read, the build committed again with the trial's charges)
                     step()
@@ -518,14 +526,14 @@ def charge_source_round(search, deadline: float) -> list[dict]:
         ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
               and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
               and build.spent() <= max(search.ctx.budget, spent0) + 1e-9)
-        if hasattr(build, CHARM_CHARGE_TRIAL):
-            delattr(build, CHARM_CHARGE_TRIAL)
+        for attr in (CHARM_CHARGE_TRIAL, CHARM_FREE_TRIAL):
+            if hasattr(build, attr):
+                delattr(build, attr)
         build.restore(start)
         build.trigger_rates = dict(rates0)
         gear.charges = Charges.of(build)  # (the trial's charges out of the gear's reading)
         rows.append({"source": name, "where": where, "kind": kind,
-                     "value": (f"{value:g}" if kind == "line" else
-                               "Charms use no Charges" if value == float("inf") else f"{value:g}"),
+                     "value": "Charms use no Charges" if value == NO_CHARGES else f"{value:g}",
                      "range": what if kind == "line" else None, "price": getattr(what, "price", None) if kind == "item" else None,
                      "with": with_it, "without": without, "kept": ok,
                      "why": "" if ok else ("the score not higher" if with_it["score"] <= before + EPSILON else
@@ -555,7 +563,9 @@ def source_notes(rows: list[dict]) -> list[str]:
         gain = (after / before - 1) if before else 0.0
         what = (f"{row['source']} in {row['where']}" + (f", {row['price']:.2f} divine" if row.get("price") else "")
                 if row.get("kind") == "item" else
-                f"{row['source']} at {row['value']} a second (its range {row['range'][0]:g}-{row['range'][1]:g}; the "
+                (f"{row['source']} (the line alone" if row["value"] == "Charms use no Charges" else
+                 f"{row['source']} at {row['value']} a second (its range {row['range'][0]:g}-{row['range'][1]:g}")
+                + "; the "
                 f"line's charges alone, what it displaces not priced: LOW)")
         verdict = "worth taking" if row.get("kept") else (
             f"not better ({row.get('why')}: a charm effect up under 7% of the fight isn't counted, and one that "

@@ -190,3 +190,27 @@ def test_charges_of_adds_the_trial_only_while_set():
 
     src = inspect.getsource(flasks.Charges.of)
     assert 'getattr(build, "charm_charge_trial", 0.0)' in src and "charm=gain.charm + float(trial)" in src
+    assert 'getattr(build, "charm_free_trial", False) is True' in src and "charms_free=True" in src
+
+
+def test_no_charges_line_is_tried_when_no_helmet_carries_it(sources):
+    """POE2T33701: with no helmet candidate carrying "Charms use no Charges" (Elevore in 1.0), the line alone is tried
+    through build.charm_free_trial; Charges.of reads it as charms_free (test_charges_of_adds_the_trial_only_while_set);
+    the build restored."""
+    make, charm_feed = sources
+    search = make({})
+    seen = []
+    settle = search.gear.settle
+
+    def settle_free():
+        settle()
+        if getattr(search.build, charm_feed.CHARM_FREE_TRIAL, False):
+            seen.append(True)
+            search.build.score += 5.0
+    search.gear.settle = settle_free
+    rows = charm_feed.charge_source_round(search, deadline=1e18)
+    free = next(r for r in rows if r.get("value") == "Charms use no Charges")
+    assert free["kind"] == "line" and free["kept"] and free["with"]["score"] == pytest.approx(15.0) and seen == [True]
+    assert not hasattr(search.build, charm_feed.CHARM_FREE_TRIAL) and search.build.score == 10.0
+    assert any("Elevore's 'Charms use no Charges' (helmet unique) (the line alone" in n
+               for n in charm_feed.source_notes(rows))
