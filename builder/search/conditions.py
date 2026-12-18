@@ -861,10 +861,11 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
 # with HaveTotem), and nothing here set its box (conditionSummonedTotemRecently, ConfigOptions 1019), so with a totem
 # beside the main the line read 0 (real PoB POE2T32711: parsed, 1 mod, nothing moved). And event_rates took a totem
 # main's "uses" as its Speed, which for a totem is the totem's OWN skill rate (POE2T32712: Shockwave Totem's row is its
-# slam, 0.432/s, Totem Duration 0; Ancestral Warrior Totem's row its 0.96/s cast, Totem Duration 10.0 s), so "when you
+# slam, 0.432/s, Totem Duration 0 then: MECHR37's bridge fix gives it its summoner's 12 s; Ancestral Warrior Totem's row its 0.96/s cast, Totem Duration 10.0 s), so "when you
 # summon a Totem" lines fired at the totem's attack rate. Now a totem row (the bridge's totemLife > 0) is placed: on its
 # cooldown / duration / the search's chosen rate (skill_use_rate), else once per its Totem Duration to keep it up, else
-# 0 (it stays until destroyed and the search chose no re-placing: no source, 0, labelled). The player may re-place
+# 0 (no duration read and the search chose no re-placing: no source, 0, labelled; RESEARCH127 E3: every 1.0 player
+# totem has an 8-12 s Totem Duration, checked over every *Player totem effect, so this is a reader gap). The player may re-place
 # totems to feed such a line (a play strategy the search's press choice carries). (checked: the 1.0 tree's and the
 # statmap tables' totem-summon wordings: this Speed line, "Gain 3 Rage when you summon a Totem", "Trigger Ancestral
 # Spirits when you Summon a Totem"; ModParser 2032-2033 map "if you've summoned a totem recently" and "when you summon a
@@ -885,7 +886,7 @@ def totem_placement_rate(rate: dict, choices: dict[str, float] | None = None) ->
     held = number(rate.get("totemDuration"))
     if held > 0:
         return 1.0 / held, f"once per its {held:.2f} s Totem Duration, to keep it up", False
-    return 0.0, ("0 times* (LOW: no cooldown or Totem Duration, so it stays until destroyed, and the search chose no "
+    return 0.0, ("0 times* (LOW: no cooldown or Totem Duration read, and the search chose no "
                  "re-placing rate: no source, 0)"), True
 
 
@@ -904,8 +905,8 @@ def totem_placed_recently(lines: list[str], stats: dict) -> tuple[object, str]:
 # config box can't turn PoB's own condList off. So the "summoned a Totem Recently" Speed lines get a counter-mod for the
 # share of the fight with NO placement in the past 4 s, from the main's placement rate (event_rates' SummonsTotem,
 # totem_placement_rate: cooldown / duration / the search's chosen re-placing rate, else once per Totem Duration, else
-# 0): N% x (1 - share) less. Shockwave Totem (no Totem Duration) and no chosen rate: the line's whole value off, the
-# play guide's row says re-placing feeds it. Only the Speed template carries the condition among the totem-summon
+# 0): N% x (1 - share) less (Shockwave Totem: once per its summoner's 12 s Totem Duration since MECHR37's bridge fix;
+# before it read none and the whole value came off); the play guide's row says re-placing more often feeds it. Only the Speed template carries the condition among the totem-summon
 # wordings (TOTEM_PLACED's checked note; "Gain 3 Rage when you summon a Totem" is an event gain, read at the rate).
 TOTEM_SPEED_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Attack and Cast Speed if you've summoned a Totem "
                               r"Recently$", re.I)

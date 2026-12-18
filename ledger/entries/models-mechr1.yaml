@@ -1204,7 +1204,10 @@
     Duration 0): an OVERCOUNT before on "when you summon a Totem" lines (Gain 3 Rage). On a totem MAIN PoB forces the
     condition on all fight (CalcPerform 425): conditions.totem_main_recently_counter takes N% x (1 - placed share) back
     off (POE2T32717 main's code: Speed 1.20 -> 1.28 with the line; POE2T32716 this tip, Shockwave Totem never re-placed:
-    no move). Carriers:
+    no move). MECHR37 (RESEARCH127 E3): that "never re-placed" was a READER GAP: Shockwave Totem's row is its granted
+    Shockwave Slam, which carries no base_totem_duration (its summoner ShockwaveTotemPlayer has 12000); the bridge's
+    useRates now gives such a row its summoner's Totem Duration (totemDurationFrom), so it is placed once per 12 s x
+    (1 + Totem Duration mods). Carriers:
     Ancestral Alacrity (node 2575, 8%), a Vaal-mutated unique (25%).
   sources: ["builder/search/conditions.py (TOTEM_PLACED, totem_placement_rate, totem_placed_recently, event_rates)"]
   status: proposed

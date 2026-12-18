@@ -294,6 +294,15 @@ def totem_row(row: dict) -> bool:
     return number(row.get("totemPlacementTime")) > 0
 
 
+def row_named(row: dict, name: str) -> bool:
+    """A useRates row is the skill `name`'s: its label is the name (or starts with it), or (MECHR37) it is a totem's own
+    granted skill read under its summoner (Shockwave Totem's "Shockwave Slam", a Ballista's projectile: the bridge's
+    totemDurationFrom names the summoner whose Totem Duration it took)."""
+    label = str(row.get("name") or "")
+    return (label == name or label.startswith(f"{name} ") or label.startswith(f"{name}:")
+            or (totem_row(row) and row.get("totemDurationFrom") == name))
+
+
 def upkeep_use(row: dict) -> tuple[float, str, float]:
     """(uses a second, how, the player's seconds a use) of a kept-up side skill (UPKEEP_PRESS's note): a totem placed
     once per its totem duration, each placement its TotemPlacementTime; else press_use_rate with no chosen rate (on its
@@ -2277,9 +2286,7 @@ class Search:
             if (number(row.get("cooldown")) > 0 or number(row.get("speed")) <= 0 or row.get("index") not in where
                     or (number(row.get("duration")) > 0 and (not DURATION_PRESS or totem_row(row)))):
                 continue  # (SEARCH45: a duration skill with no cooldown is offered too, from its floor: press_round)
-            label = str(row.get("name") or "")
-            name = next((n for n in where[row["index"]]
-                         if label == n or label.startswith(f"{n} ") or label.startswith(f"{n}:")), None)
+            name = next((n for n in where[row["index"]] if row_named(row, n)), None)
             if name is not None and name not in main_names and name not in out:
                 out[name] = dict(row)
         return out
@@ -2375,9 +2382,7 @@ class Search:
                     continue  # (a totem with no duration read: no data sets how often it is placed)
             elif number(row.get("cooldown")) <= 0 and number(row.get("duration")) <= 0:
                 continue  # (no data sets its use: the press round's choice, press_candidates)
-            label = str(row.get("name") or "")
-            name = next((n for n in where[row["index"]]
-                         if label == n or label.startswith(f"{n} ") or label.startswith(f"{n}:")), None)
+            name = next((n for n in where[row["index"]] if row_named(row, n)), None)
             if name is not None and name not in main_names and name not in out:
                 out[name] = dict(row)
         # (SEARCH45, AUDIT42 A42-31: an OVERCOUNT) a skill held in more than one group (b15's Sigil of Power: its gem in

@@ -10454,6 +10454,30 @@ function bridge.useRates(args)
 					buffDuration = buff * math.max(tonumber(output.DurationMod) or 1, 0)
 				end
 			end
+			-- (MECHR37, RESEARCH127 E3: every 1.0 player totem has a Totem Duration, 8-12 s) a totem's own skill granted
+			-- beside its summoner (Shockwave Totem's Shockwave Slam, Siege / Artillery Ballista's projectiles, Dark /
+			-- Flame Effigy's, Izaro's Prototype's pulse) carries no base_totem_duration: the summoning skill does
+			-- (ShockwaveTotemPlayer's constant 12000), so PoB's TotemDuration for the row read 0 and the totem was taken
+			-- as never re-placed. The row's totemDuration is then its summoner's: the same socket group's active skill
+			-- with a BASE TotemDuration, at that skill's own TotemDuration modifiers, rounded to the server tick as
+			-- CalcOffence 2128-2131 does; totemDurationFrom names it
+			local totemDuration, totemDurationFrom = type(output.TotemDuration) == "number" and output.TotemDuration or nil, nil
+			if (totemDuration or 0) <= 0 and ((skill.skillFlags and skill.skillFlags.totem)
+					or (type(output.TotemLife) == "number" and output.TotemLife > 0)) then  -- (the Slam: TotemLife, no totem flag)
+				for _, other in ipairs(env.player.activeSkillList or { }) do
+					if other ~= skill and other.socketGroup == skill.socketGroup and other.skillModList then
+						local base = other.skillModList:Sum("BASE", other.skillCfg, "TotemDuration")
+						if base > 0 then
+							local tick = data.misc.ServerTickRate or 30
+							local mod = math.max(calcLib.mod(other.skillModList, other.skillCfg, "TotemDuration"), 0)
+							totemDuration = math.ceil(base * mod * tick) / tick
+							totemDurationFrom = other.activeEffect and other.activeEffect.grantedEffect
+								and other.activeEffect.grantedEffect.name or "its summoner"
+							break
+						end
+					end
+				end
+			end
 			rates[#rates + 1] = {
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
 				-- (MECHR25; GEMR25 b52758093) PoB's own weapon "Default Attack" group (CalcSetup 1853: dual daggers' Dagger
@@ -10588,7 +10612,8 @@ function bridge.useRates(args)
 				-- duration the skill's own data doesn't carry (Charged Staff's 6 s a Power Charge)
 				durationMod = type(output.DurationMod) == "number" and jsonNumber(output.DurationMod) or nil,
 				-- (MECHB39: models.totem_deaths) a totem skill's own totem duration with the build's modifiers
-				totemDuration = type(output.TotemDuration) == "number" and jsonNumber(output.TotemDuration) or nil,
+				totemDuration = totemDuration and jsonNumber(totemDuration) or nil,
+				totemDurationFrom = totemDurationFrom,  -- (MECHR37, above: the summoner's when the row's own read 0)
 				-- (MECHB40: models.tawhoa_model) a totem skill's totem's Life with the build's modifiers (PoB's TotemLife,
 				-- CalcOffence 1944-1945: the ally life table x the totem's multiplier x TotemLife inc / more)
 				totemLife = type(output.TotemLife) == "number" and jsonNumber(output.TotemLife) or nil,
