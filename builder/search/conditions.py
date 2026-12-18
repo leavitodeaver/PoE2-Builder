@@ -13831,11 +13831,43 @@ def _blinded_maimed_bleeding(lines: list[str], stats: dict) -> tuple[object, str
 # 1073) sets Condition:Blinded, which gives the player PoB's Blind flag (CalcSetup 87) and so -20% MORE Accuracy and
 # Evasion (CalcPerform 744-753), and nothing set that box. Now it is on at the share of the fight the boss is Blinded
 # (the debuff box's uptime), weighed like the other boxes. That share counts every Blind of yours, not only those from
-# Hits (a Smoke Cloud's too): the upper reading of the downside (LOW-MEDIUM). Sources of the stat: MECHR26's sweep of
+# Hits (a Smoke Cloud's too): the upper reading of the downside (LOW-MEDIUM). (MECHR38; MECHR36's named upper reading) Now
+# only the Blinds inflicted with Hits count: the box's text sources worded on a Hit (BLIND_BY_HIT: "on Hit", "with
+# Hits", "on Critical Hit", "when you Hit") and the skills' own Blind on Hit (BLIND_HIT_STATS, _debuff_extra), combined
+# as independent like debuff_uptime; Smoke Cloud's ground, Presence Blinds and "when they Hit you" Blinds left out.
+# Where the box's share comes from no text line at all (a found box, no uptime), the old share stays. Sources of the stat: MECHR26's sweep of
 # every 1.0 source (skills, mods, passives; game 27464856) lists one, this node; game 27491293 has the stat in Stats.json
 # and stat_descriptions only; a second source (poe2db) not checked: UNVERIFIED beyond the game files.
 SELF_BLIND_LINE = re.compile(r"^Blind you inflict with Hits against (?:Enemies|Targets) is also applied to You$", re.I)
 SELF_BLIND_VAR = "conditionBlinded"
+BLIND_BY_HIT = re.compile(r"\bon (?:critical )?hit\b|\bwith (?:\w+ )?hits\b|\bwhen you (?:critically )?hit\b|"
+                          r"\bhits? (?:that )?blinds?\b|\bon hitting\b", re.I)
+NOT_BY_YOUR_HIT = re.compile(r"\bwhen (?:they|an enemy) hits? you\b|\bhit by\b|\bin your presence\b", re.I)
+
+
+def blinded_by_hits(lines: list[str], stats: dict) -> tuple[float, str] | None:
+    """(MECHR38) (share of the fight the boss is Blinded by Blinds you inflict with Hits, how), None when no Blind
+    source of the box is read (SELF_BLIND_LINE's note)."""
+    var, down, how, read = "conditionEnemyBlinded", 1.0, [], False
+    main_types = stats.get("_main_types") or set()
+    for text in lines:
+        s = str(text).strip()
+        if not BLIND_LINE.search(s) or not qualifies(s, main_types):
+            continue
+        r = _debuff_source(s, var, lines, stats)
+        if r is None:
+            continue
+        read = True
+        if BLIND_BY_HIT.search(s) and not NOT_BY_YOUR_HIT.search(s):
+            down *= 1 - min(max(number(r[0]), 0.0), 1.0)
+            how.append(f"{s[:60]} ({r[1]})")
+    if extra := (stats.get("_debuff_extra") or {}).get(var):
+        read = True
+        down *= 1 - min(max(number(extra[0]), 0.0), 1.0)
+        how.append(str(extra[1]))
+    if smoke_cloud_blind(lines, stats):
+        read = True
+    return (1 - down, "; ".join(how) or "no Blind of yours comes from a Hit") if read else None
 
 
 def self_blinded(lines: list[str], stats: dict) -> tuple[object, str]:
@@ -13844,6 +13876,13 @@ def self_blinded(lines: list[str], stats: dict) -> tuple[object, str]:
         return 0.0, ""
     found, uptimes = stats.get("_found_so_far") or ({}, {})
     var = "conditionEnemyBlinded"
+    if (by_hits := blinded_by_hits(lines, stats)) is not None:  # (MECHR38: Blinds inflicted with Hits only)
+        share = min(max(by_hits[0], 0.0), 1.0)
+        if share <= 0:
+            return False, f"Sand in the Eyes: none of your Blinds is inflicted with a Hit ({by_hits[1]}), so you aren't Blinded"
+        return _box(share, f"Sand in the Eyes: the Blinds you inflict with Hits are applied to you, Blinded {share:.0%} of "
+                           f"the fight ({by_hits[1][:200]}); Blind is 20% less Accuracy and Evasion (KeywordPopups; PoB's "
+                           f"Blind flag)")
     if var in uptimes:
         share = min(max(number(uptimes[var]), 0.0), 1.0)
     else:
