@@ -261,6 +261,62 @@ def stealth_trap_notables(texts, name: str, uses: float, entries: float, entries
                             "go off in order with these bonuses. Without the sequence: none of them")}]
 
 
+# --- Entering Stealth: Traps regain a Cooldown Use (MECHR37; RESEARCH127 E1; MECHR31 / 36's named rest, an UNDERCOUNT) ---
+# KeywordPopups Trap (104, game-27491293): "Traps will not Trigger while you are in Stealth, but throwing a Trap does not
+# break Stealth. Entering Stealth causes Traps to regain a cooldown use"; Stealth (1098): cooldowns don't recover while
+# in Stealth. Nothing read it (checked: git grep "regain" / "Cooldown Use" over builder / engine / ledger on mech-r1:
+# MECHR31's stealth_trap_notables names it "not counted"; traps.scrap_model is Ordnance's bypass, a separate source).
+# Stored uses recharge ONE at a time (RESEARCH127 E1, MEDIUM-HIGH), so "+N Cooldown Use" adds no sustained throws of its
+# own (its opening stock is fight_ramp's RAMP5 burst, PoB's StoredUses); a regained use is a throw the cooldown didn't
+# give, taken at once by a cooldown-bound trap main (its uses are spent as they come, so the regain is never lost to a
+# full stock). Read: the main's throws a second = min(its uncapped use rate (conditions.one_use_rate: one throw's
+# time), PoB's cooldown-capped Speed + E x (1 - t / C)), E the build's own Stealth entries a second (stealth.ambush_model's
+# build.stealth_entries: Shroud, Duplicity, the Assassin's entries, Curtain Call, at their own rates), t one throw's time
+# (the throw made in Stealth; the cooldown paused meanwhile: t / C of a use lost a entry), C its cooldown. As a DPS MORE
+# on the main (its throws). A trap main its cooldown doesn't bind (PoB's Speed at its use rate): x1 (no throw is
+# waiting on a use). No Stealth source: 0, with the play row. Not counted (named): side Trap skills' regained uses;
+# Catalytic Trigger's "N% chance per Ailment on Enemies you kill to gain a Cooldown use of your Traps" (kills: a lone
+# boss 0; a mapping credit, not read); Rending Dash's (the unique's) "Recovers a Cooldown Use after causing a total of N
+# Wind Blades to activate" (not a trap; its Wind Blade consumer rate WIND_BLADE_CONSUMERS reads no refill: an
+# UNDERCOUNT, named).
+STEALTH_REGAIN_ENTRY = "model-mechr37-stealth-trap-regain"
+
+
+def stealth_trap_regain(name: str, trap: bool, row: dict, entries: float, entries_how: str
+                        ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the Cooldown Use a Trap main regains on each Stealth entry (see above). `row`: the main's useRates
+    row (speed: PoB's cooldown-capped Speed; castRate; cooldown), `entries` Stealth entries a second."""
+    from builder.search import conditions
+
+    if not trap or not rules10.on():
+        return [], []
+    label = f"{name}: a Cooldown Use regained on entering Stealth*"
+    cooldown, speed = number(row.get("cooldown")), number(row.get("speed"))
+    uncapped = conditions.one_use_rate(row)
+    if entries <= 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": STEALTH_REGAIN_ENTRY,
+                     "basis": "the build enters no Stealth (no Shroud, Duplicity, Assassin entry or Curtain Call at its "
+                              "own rate): 0",
+                     "play": f"Entering Stealth gives {name} a Cooldown Use back: a Stealth skill adds throws past its "
+                             "cooldown. Without one x1.000"}]
+    if cooldown <= 0 or speed <= 0 or uncapped <= speed * (1 + 1e-6):
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": STEALTH_REGAIN_ENTRY,
+                     "basis": (f"{name}'s cooldown doesn't hold its throws back ({speed:.3f}/s, its use rate "
+                               f"{uncapped:.3f}/s, cooldown {cooldown:g} s): a regained use adds no throw")}]
+    each = max(0.0, 1.0 - (1.0 / uncapped) / cooldown)
+    new = min(uncapped, speed + entries * each)
+    k = new / speed
+    return ([raw_mod("DPS", "MORE", 100 * (k - 1), name, tag=STEALTH_REGAIN_ENTRY)] if k > 1 + 1e-9 else []), [{
+        "label": label, "value": f"x{k:.3f} throws", "confidence": "MEDIUM-LOW", "entry": STEALTH_REGAIN_ENTRY,
+        "basis": (f"Stealth entries {entries:.3f}/s ({entries_how}), each a Cooldown Use back (KeywordPopups Trap), "
+                  f"less the {1 / uncapped:.2f} s throw made in Stealth with the cooldown paused ({each:.2f} of a throw "
+                  f"an entry): {speed:.3f} -> {new:.3f} throws/s (its use rate {uncapped:.3f}/s caps it; cooldown "
+                  f"{cooldown:g} s, recharged one use at a time: RESEARCH127 E1). Extra Cooldown Uses add a burst only "
+                  f"(the opening stock); side traps not counted"),
+        "play": (f"Throw {name} as soon as you enter Stealth: each entry gives a Cooldown Use back. Without Stealth: one "
+                 f"throw a cooldown ({speed:.3f}/s); with it {new:.3f}/s")}]
+
+
 # --- "N% increased Spell Damage while wielding a Martial Weapon" (MECHR31; MECHR26's unread row 42, an UNDERCOUNT) -----
 # 1.0 tree: Spell Damage with Martial Weapons (small, 15%), Conjurer's Catalyst (30%), Spellblade (40%)
 # (statmap_tree10_special, spell_damage_+%_while_wielding_martial_weapon). PoB has no pattern for it (checked: ModParser

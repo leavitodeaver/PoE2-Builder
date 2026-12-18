@@ -14796,6 +14796,27 @@ class Assumptions:
                         number(next((r.get("hazardRearmSum") for r in skills if r.get("name") == main.name
                                      and r.get("group") == main.group and not r.get("disabled")), None)))
                     ambush_mods, ambush_notes = ambush_mods + mr31t_mods, ambush_notes + mr31t_notes
+            # (MECHR37: a Trap main regains a Cooldown Use on each Stealth entry, from the entries ambush_model published)
+            from builder.search.context import skill_types_of as mr37t_types
+
+            mr37t_gem = (getattr(build.ctx, "gems", None) or {}).get(main.name) or {}
+            if ({"ThrowsTrap"} & set(mr37t_types(build.ctx, main.name))
+                    or "TrapTool" in (mr37t_gem.get("weaponTypes") or [])):
+                mr37t_in = getattr(build, "stealth_entries", None) or {}
+                mr37t_rates = build.call("useRates", indices=[main.group])["rates"] if main.group is not None else []
+                mr37t_rate = next((r for r in mr37t_rates or [] if r.get("name") == main.name), {}) or {}
+                # (POE2T32807: on PoB's 1.0 data the throw is its own skill, <X>TrapThrowPlayer, with the same
+                # cooldown and its own throw time: the uncapped rate is the throw's)
+                mr37t_group = next((g for g in build.call("groups")["groups"] if g.get("index") == main.group), {})
+                mr37t_k = next((i for i, x in enumerate(mr37t_group.get("skills") or [], 1)
+                                if "TrapThrow" in str(x.get("id") or "")), None)
+                if mr37t_k is not None and mr37t_rate:
+                    mr37t_throw = (build.call("useRates", indices=[main.group], actives=[mr37t_k])["rates"] or [{}])[0]
+                    if number(mr37t_throw.get("castRate")) > 0:
+                        mr37t_rate = {**mr37t_rate, "castRate": mr37t_throw["castRate"]}
+                mr37t_mods, mr37t_notes = mechr1.stealth_trap_regain(
+                    main.name, True, mr37t_rate, number(mr37t_in.get("rate")), str(mr37t_in.get("how") or ""))
+                ambush_mods, ambush_notes = ambush_mods + mr37t_mods, ambush_notes + mr37t_notes
             mr1_tail = float(mr1_hit.get("tailwind") or 0) * float(mr1_hit.get("entries") or 0)
             if mr1_tail > 0:
                 tw_old = next((models.number(n.get("value")) for n in hand_notes

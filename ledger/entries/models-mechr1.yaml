@@ -1232,3 +1232,23 @@
     TotalDPS 571 -> 527 (x0.923).
   sources: ["builder/search/conditions.py (SELF_BLIND_LINE, self_blinded)"]
   status: proposed
+- id: model-mechr37-stealth-trap-regain
+  title: 'Entering Stealth causes Traps to regain a Cooldown Use (KeywordPopups Trap): a cooldown-bound Trap main throws once more each Stealth entry'
+  kind: model
+  model: stealth_trap_regain
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR37 (row 4; RESEARCH127 E1; MECHR31's stealth_trap_notables named it "not counted": an UNDERCOUNT). The game's
+    Trap keyword (104, game-27491293): "Entering Stealth causes Traps to regain a cooldown use"; Stealth (1098):
+    cooldowns don't recover in Stealth. Stored uses recharge one at a time (E1, MEDIUM-HIGH), so "+N Cooldown Use" is a
+    burst only (fight_ramp's opening stock, PoB's StoredUses; no sustained change). mechr1.stealth_trap_regain: throws a
+    second = min(the throw skill's use rate, PoB's cooldown-capped Speed + E x (1 - t / C)), E the build's own Stealth
+    entries (stealth.ambush_model's build.stealth_entries, kept or broken: the use comes on entering), t one throw's
+    time (the cooldown paused for it), C the cooldown; a DPS MORE on the main. Not cooldown-bound: x1. No Stealth: 0. In
+    1.0 Shroud and Duplicity are Dagger-only (overlay act_dex weaponTypes), so a Trap build's entries come from the
+    Assassin (Bloodstalker, Into The Shadows), Curtain Call, or a swap Dagger (the swap Shroud reads speed 0 here: an
+    UNDERCOUNT, FOR the Stealth owner). Real PoB POE2T32814 (Fire Trap, Assassin + First Blood): Bloodstalker 0.100
+    entries/s, throws 0.167 -> 0.252 (x1.510), objective 16.99 -> 24.12. Not counted: side Trap skills; Catalytic
+    Trigger (kills: a lone boss 0); the unique Rending Dash's Wind Blade refill (not a trap).
+  sources: ["builder/search/mechr1.py (stealth_trap_regain)", "builder/search/assumptions.py (models(), the Ambush block)"]
+  status: proposed
