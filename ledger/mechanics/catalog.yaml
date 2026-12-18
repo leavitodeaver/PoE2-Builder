@@ -883,3 +883,127 @@
   guide_note: "Cast a Spell at least every 8 s to make Thorny Ground."
   impact: 1
   effort: S
+
+# --- MECHPLAN1 (18 Dec 2026): 1.0 mechanics with lines and no plan over the 1.0 overlay (FIXUP11's test_mechanics finding).
+# Each entry points at the readers that already model it; the per-line table with its evidence is
+# scratch/mechplan1/plans.tsv. "Not read" claims there carry their search; none here zeroes a line.
+
+- id: wind-blades
+  name: Wind Blades and the Sword / blade-skill Blades
+  terms: [Wind Blades, Blades]
+  category: your skills
+  game: "1.0 KeywordPopups WindBlades: a Debuff from Hits storing 20% of the Hit's pre-mitigation Physical damage, at most 10 on a target, activating 2 s after the last one added, as unscalable Hit damage. 'Blades' in the lines are also Buried Blades (Blade Plunge / Blades of the Blackguard), Blade Vortex's blades, Rain of Steel / Seething Metal's swords."
+  game_source: "data/game-27404403 KeywordPopups WindBlades; overlay game-27491293 ModItemExclusive; poe2db Edge of Confluence (18 Dec)"
+  pob: none
+  pob_check: "PoB 1.0 reads no wind_blade stat (coverage-report status none, overlay d10-797a4061)."
+  handling: "mechr1.py Wind Blades model (MECHR1 / MECHR2 / MECHR8 / MECHR34: the support, Slicing Winds' buff, Sand Disks, +1 on Unique targets, Sand-Ingrained after N Wind Blades); Buried Blades are Ancestrally Boosted (mechr1.BURIED_BOOST_LINE, MECHR7); Rending Dash's cooldown charge per N activations (MECHR38); Blade Vortex variants, Sharpened Blades, Quench's chilled ground around Buried Blades (gem-10: preview/vortex.py, r10_gemr1, r10_gem13). Not read: 'Wind Blades you inflict cause all Wind Blades on targets to not expire' (no carrier found: tool_uniques, PoB 1.0 Uniques, poe2db's unique list partly read, UNVERIFIED); Seething Metal's / Rain of Steel's / Blade Plunge's blade-count stats (FOR the GEM lane: MECHR38 found Rain of Steel and Seething Metal score 0 as mains)."
+  plan: {approach: custom model, how: "Done for the inflicters and consumers above; the not-expire line on a carrier when one is found; the blade-count gem stats with the GEM lane's skill models.", inputs: [main skill hits/s, stored Physical damage, the boss's Unique flag]}
+  what_if: invisible
+  guide_note: "Wind Blades stored and activated on the boss: N a second."
+  impact: 3
+  effort: M
+
+- id: stealth-ambush
+  name: Stealth, Ambushing Hits, Shades and the Lunaris Boost
+  terms: [Stealth, Ambushing Hits, Ambush, Shade Limit, Lunaris Boosted]
+  category: your state
+  game: "1.0 KeywordPopups Stealth / Ambush: Stealth from skills (Shroud, Curtain Call, Duplicity, Into the Shadows ...) breaks on a Hit you make; the first Hit out of it is an Ambush. Shades are the Infiltrator's / Shadow's clones, up to the Shade Limit. Lunaris Boost: 100% of Physical converted to Cold and 100% increased Freeze buildup."
+  game_source: "data/game-27404403 KeywordPopups Stealth, LunarisBoost; overlay game-27491293 ModItemExclusive; poe2db Fidelio (18 Dec)"
+  pob: none
+  pob_check: "PoB 1.0 has no Stealth state; the lines are status none in the overlay coverage report."
+  handling: "preview/stealth.py ambush_model (Ambushes from the build's Stealth sources, Darkness on entering Stealth, Tailwind on entering, the Shade Limit: stealth.shade_limit, read with infiltrator / duplicity / shadow); mechr1.py: the Ambush's Lucky crit, Lunaris Boost on Ambushing Strikes (LUNARIS_ENTRY), Corrupted Blood on Ambushing Hits, Surprise on breaking Stealth, the grace-period override, Viper Strike's empowered Melee Attacks; parse-3: Ambushing Hits inflict Poison / Lucky Ambush damage (preview/stealth.py on parse-3), Fidelio's Lucky Deflect after Stealth breaks (parse7_lines.LUCKY_DEFLECT_STEALTH); gem-10 r10_gemr1: Chain Reaction, Explosive Retreat. Not read: Shadowstep's cooldown speed while in Stealth, Snipe / Perfect Draw channelling not breaking Stealth, Batwing Brume's duration from Stealth, Deatheater's corpses on entering Stealth (gem stats: FOR the GEM lane); 'Chance to Evade Hits is Lucky if Stealth has broken Recently' and 'Cannot gain Stealth if Stealth has broken Recently' (mod ids UniqueLuckyEvasionIfBrokenStealthRecently1 / ...1UNUSED: no carrier found; poe2db's Fidelio carries the Deflect line, UNVERIFIED for the rest)."
+  plan: {approach: custom model, how: "Done for the item and passive lines; the Stealth gem stats above go with their skills' models (GEM).", inputs: [Stealth entries a second, Ambush share, Shade count]}
+  what_if: invisible
+  guide_note: "Ambushes: N% of the main skill's uses; Shades held: N."
+  impact: 3
+  effort: M
+
+- id: ready-stance
+  name: Ready Stance (Blood / Sand Stance, Blood-Soaked, Sand-Ingrained)
+  terms: [Ready Stance, Readied, Blood Stance, Sand Stance]
+  category: your state
+  game: "1.0 KeywordPopups ReadyStance: some Sword skills can be held to enter a Channelled Ready Stance; skills used from it get stronger effects; using a skill breaks it, except Warcries and Marks. Blood-Soaked / Sand-Ingrained let a skill act as if from Blood / Sand Stance once."
+  game_source: "data/game-27404403 KeywordPopups ReadyStance, BloodSoaked, SandIngrained; overlay Bases/shield.lua 1643 (Soaring Targe)"
+  pob: none
+  pob_check: "PoB 1.0 reads the 'from Ready Stance' gem stats only where its skill data maps them; the item lines are status none."
+  handling: "r10_models10 Readied model (MODEL13: entries a second from the entering skills, the main's share of uses from the stance); mechr1.py: Blood-Soaked / Sand-Ingrained after a Ready Stance use (SOAKED_AFTER_READY, SAND_AFTER_READY), coats over every stance (MECHR2 / MECHR25). Not read: 'Maintain Ready Stance when you Parry' (Soaring Targe implicit). The Readied model doesn't charge Parry uses against the stance, so it already reads every build as if it held this line: an OVERCOUNT for a Readied build that Parries without the targe (scratch/mechplan1/plans.tsv)."
+  plan: {approach: custom model, how: "Done; next: Parry uses (models.parry_plan's rate) break the stance unless the build has the targe line.", inputs: [entering skills' uses, the main's uses, Parry uses]}
+  what_if: invisible
+  guide_note: "Uses from Ready Stance: N% of the main skill's."
+  impact: 2
+  effort: S
+
+- id: skill-boosts
+  name: Vampiric, Lunaris and Holyflame Boosts
+  terms: [Vampirically Boosted, Vampiric Boost, Holyflame Boosted]
+  category: your skills
+  game: "1.0 KeywordPopups Boosted (Ancestral, Holyflame, Lunaris, Vampiric, Runic): a Vampirically Boosted Skill deals 30% more Physical damage and Leeches 30% of Physical damage as Life."
+  game_source: "data/game-27312575 KeywordPopups Boosted / VampiricBoost; overlay ModItemExclusive SwordImplicitVampiricBoost1"
+  pob: none
+  pob_check: "Status none in the overlay coverage report; PoB maps no your_strikes_are_vampirically_boosted."
+  handling: "r10_models10.BOOST_EVERY ('Your Strikes are Vampirically / Holyflame Boosted once every T seconds': the sword / mace implicits) and BOOST_FLASK; preview/master_at_arms.py (Determination); gem-10 r10_gemr1 (Silas' Hunger's your_strikes_are_vampirically_boosted). Lunaris: stealth-ambush."
+  plan: {approach: custom model, how: "Done.", inputs: [Strike uses a second, timer, Life Flask uses]}
+  what_if: invisible
+  guide_note: "Boosted Strikes: N% of the main skill's uses."
+  impact: 2
+  effort: S
+
+- id: main-hand
+  name: Main Hand lines
+  terms: [Main Hand]
+  category: items
+  game: "Lines that name the main-hand weapon: Greentusk's Parried-Debuff lines, 'Can only be wielded in the Main Hand', Treefingers' 'Ignore Strength Requirements of main hand Weapon', allies' added Attack damage from the main-hand weapon."
+  game_source: "overlay game-27491293 ModItemExclusive; 1.0.0.md (Treefingers); poe2db The Fallen Formation (18 Dec)"
+  pob: partial
+  pob_check: "PoB parses the allies' added Attack damage line (ModParser 3302) and its main-hand weapon stats; the rest are status none."
+  handling: "mechr1.py / models.py: Greentusk's Parried Debuff while in the Main Hand; parse-3 gear.py MAIN_HAND_ONLY_LINE (PARSE14); request/legal.py: Treefingers' Strength-requirement line as a hands source; models.py / bridge.lua: main_hand_base_weapon_attack_duration_ms, replace_main_hand_unarmed_attack_stats_with_nothing_type; gem-10 r10_gemr1: skill_grants_mana_leech_from_physical_main_hand_attack_damage_permyriad. Not read for the attribute check: Treefingers' 'Ignore Strength Requirements' (the tool's attribute legality, UNVERIFIED: FOR the request / gear lane)."
+  plan: {approach: route each line to its lane, how: "Done for damage; the Strength-requirement waiver in the attribute check is the open row.", inputs: [main-hand weapon]}
+  what_if: n/a
+  guide_note: ""
+  impact: 1
+  effort: S
+
+- id: whispers-of-the-damned
+  name: Whispers of the Damned's Dark Whispers
+  terms: [Dark Whispers, Whispers of the Damned]
+  category: your skills
+  game: "Whispers of the Damned (1.0 WhispersOfTheDamnedPlayer): a Warcry on a 6 s cooldown linking enemies' fates (25% of Chaos damage shared, less per linked target) and Empowering 1 Attack per 10 Power (up to 50) to gain N% of damage as Chaos (30 at level 1 .. 49 at 20, +0.5 per quality)."
+  game_source: "overlay game-27491293 Data/Skills/act_dex.lua 17775 (dark_whispers_cry_gain_all_damage_%_as_chaos levels and qualityStats)"
+  pob: none
+  pob_check: "PoB maps no dark_whispers stat (status none)."
+  handling: "preview/whispers.py whispers_model (NEWS1): the build's own cries x Attacks Empowered by the boss's Power, as DamageGainAsChaos on the main Attack. Fate sharing: one boss, nothing to share (0). Its gain is the gem's level / quality value (MECHPLAN1; was a constant 42%, the level-13 preview number)."
+  plan: {approach: custom model, how: "Done.", inputs: [cries a second, boss Power, main Attack uses, gem level and quality]}
+  what_if: invisible
+  guide_note: "Empowered Attacks: N% of the main skill's uses gain N% as Chaos."
+  impact: 2
+  effort: S
+
+- id: blocking-skills
+  name: Blocking Skills and Blocking (raised Shield, Quarterstaff blocks)
+  terms: [Blocking, Blocking Skill, Fortified]
+  category: defence
+  game: "Lines that need a Blocking Skill in use ('while Blocking', 'if you've Blocked a Hit with a Blocking Skill Recently'). 1.0 KeywordPopups Fortified: +50% maximum Block and Block chance, doubled Stun Threshold, Blocked Hits add Heavy Stun buildup; lost on a Heavy Stun or 4 s after the first Hit taken."
+  game_source: "data/game-27491293 KeywordPopups Fortified; overlay ModItemExclusive, Runes"
+  pob: none
+  pob_check: "The conditional forms are status none in the overlay coverage report."
+  handling: "conditions.py BLOCKING_SKILL_RECENTLY (MECHR1: the share of the fight after a block with a Blocking Skill: Attack damage, +maximum Block); models.SHIELD_LIGHTNING (Physical taken as Lightning while Blocking, COV77); recovery.RAISED_DOUBLE (Stun Threshold doubled while Blocking), recovery.RAISED_BLOCK_TAKEN (damage from Blocked Hits while Blocking). Not read: 'Gain Fortified when you Block a Hit with a Quarterstaff Blocking Skill' (UniqueGainFortifiedOnBlockWhileUsingRedirection1: no carrier found on poe2db's Quarterstaves page or tool_uniques, UNVERIFIED)."
+  plan: {approach: custom model, how: "Done; Fortified when a carrier is found.", inputs: [Blocking Skill uses, boss hits blocked]}
+  what_if: invisible
+  guide_note: "Blocked with a Blocking Skill recently N% of the fight."
+  impact: 2
+  effort: S
+
+- id: weapon-penetrate
+  name: '"Hits with this Weapon Penetrate N% <element> Resistance"'
+  terms: [Weapon Penetrate]
+  category: items
+  game: "Veiled prefixes AbyssModGenWeapon{Amanamu,Kurgal,Ulaman}Prefix{Fire,Cold,Lightning}Penetration, (15-25)%, worded 'Hits with this Weapon Penetrate' in 1.0."
+  game_source: "overlay game-27491293 ModVeiled; items-17 rares.py ITEMS27 note (poe2db row 76)"
+  pob: none
+  pob_check: "Status none in the overlay coverage report (the 1.0 wording)."
+  handling: "items-17 rares.py ITEMS27: the Aldur rune conversion of the line (legality only). The damage itself: not read (UNDERCOUNT where the Desecrated route offers it). Routed to parse-3 (the MECHR1 brief: weapon Penetrate is PARSE3's row)."
+  plan: {approach: ledger entry, how: "FOR parse-3: a ledger rewrite to PoB's local penetration wording, proved on real PoB.", inputs: []}
+  what_if: n/a
+  guide_note: ""
+  impact: 1
+  effort: S
