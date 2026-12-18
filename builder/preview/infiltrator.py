@@ -57,6 +57,41 @@ NEUROTOXIN_SECONDS, NEUROTOXIN_IMMUNE = 5.0, 12.0
 GRAND_HEIST = "The Grand Heist"
 MALIGAROS_PERFECTION, IZAROS_PROTOTYPE, CADIGANS_MASTERWORK = ("Maligaro's Perfection", "Izaro's Prototype",
                                                               "Cadigan's Masterwork")
+# (ITEMS27; RESEARCH126 C6, scratch/research126/answers.txt) Maligaro's Extraction's level is NOT fixed: the skill is the
+# arm base's inherent skill (BaseItemTypes MaligarosPerfectionArm -> ItemInherentSkills row 57), the table every
+# sceptre and FourAmuletB1a-c grant through, which PoB 1.0 shows as "Grants Skill: Level (1-20)": it most likely rises
+# with the arm's ITEM level (MEDIUM on the mechanism; LOW on what item level a node-granted arm has: taken as the
+# character's, so PoB runs it at the highest level the character's level allows, up to 20: the skill's
+# levelRequirement, 90 for level 20). GGG's 1.0 screenshot "Level 1" is one reading (RESEARCH103). Rows: level 1 and
+# level 20, from the Blades set's per-level hit (game 27464856 / overlay other.lua MaligarosPerfectionPlayer
+# "Blades" baseMultiplier: level 1 0.33, level 20 1.03). VIDEO / in-game: the arm's tooltip at two character levels.
+MALIGAROS_EXTRACTION = "Maligaro's Extraction"
+MALIGARO_BLADES_MULT = dict(enumerate((0.33, 0.36, 0.4, 0.44, 0.47, 0.51, 0.54, 0.57, 0.6, 0.63, 0.66, 0.7, 0.73, 0.77,
+                                        0.81, 0.85, 0.89, 0.93, 0.98, 1.03), start=1))
+
+
+def maligaro_level_rows(build: Any, main: Any) -> list[dict]:
+    """Rows: Maligaro's Extraction at level 1 / level 20 against the level PoB runs it at (never 'fixed')."""
+    level = None
+    try:
+        skills = build.call("activeSkills")["skills"]
+        level = max((int(s.get("gemLevel") or 0) for s in skills if s.get("name") == MALIGAROS_EXTRACTION), default=None)
+    except Exception:  # (a fake build in a test; the row still names both levels)
+        level = None
+    rows = []
+    for at, why in ((1, "GGG's 1.0 screenshot, one reading"), (20, "the highest roll, character level 90")):
+        if level and level >= 1:
+            ran = MALIGARO_BLADES_MULT.get(level)  # (past 20, e.g. +levels: no ratio, the level named)
+            value = f"x{MALIGARO_BLADES_MULT[at] / ran:.2f} Blades hit vs level {level}" if ran else f"level {at}"
+        else:
+            value = f"level {at}"
+        rows.append({"label": f"Maligaro's Extraction at level {at} (row){ASTERISK}", "value": value, "confidence": "LOW",
+                     "basis": (f"{why}; its level rises with the arm's item level (RESEARCH126 C6, MEDIUM; the arm's "
+                               f"item level LOW), never fixed; Blades baseMultiplier {MALIGARO_BLADES_MULT[at]:.2f} "
+                               f"(game 27464856){ASTERISK}")})
+    return rows
+
+
 PERFECT_CRIME = "Perfect Crime"
 SCAPEGOAT_COOLDOWN = 3.0  # (the Scapegoat card, level 18: "being Hit Triggers the creation of a Shade near you")
 # (R10 NEWD4: GGG's tree export 73854d1 node 42151 option 42117, '1.0.0 preview', 1.0 PREVIEW: subject to change)
@@ -753,8 +788,10 @@ def infiltrator_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
     elif option == MALIGAROS_PERFECTION and MALIGAROS_WORKSHOP not in have:
         notes.append({"label": f"Maligaro's Perfection (The Grand Heist){ASTERISK}", "value": 0, "confidence": "LOW",
                       "basis": (f"its extra Impale Extracted a hit is scored with Maligaro's Workshop's Spectral Impale "
-                                f"only (an UNDERCOUNT without it); Maligaro's Extraction (level 1 as shown; row: level "
-                                f"20) not scored{ASTERISK}")})
+                                f"only (an UNDERCOUNT without it); Maligaro's Extraction: scored where it is a skill of "
+                                f"the build, its level rising with the arm's item level (the level rows){ASTERISK}")})
+    if option == MALIGAROS_PERFECTION or getattr(main, "name", None) == MALIGAROS_EXTRACTION:
+        notes += maligaro_level_rows(build, main)
     elif option == CADIGANS_MASTERWORK:
         notes.append({"label": f"Cadigan's Masterwork (The Grand Heist): a GAP{ASTERISK}", "value": "?",
                       "confidence": "LOW",
