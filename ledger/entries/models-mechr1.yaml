@@ -1168,3 +1168,21 @@
   sources: ["builder/search/conditions.py (PROSPERO, TIMED_ALL, _charge_rate_shared)",
             "builder/preview/stealth.py (prospero_extra, shades_alive, shades_at_ambush_per, ambush_model)"]
   status: proposed
+
+- id: model-mechr35-ignite-spread-mapping
+  title: '"Ignites you inflict spread to other Enemies that stay within N metres for T seconds" on a MAPPING request: the main''s Ignite reaches the pack members near an Ignited one (the clear score)'
+  kind: model
+  model: ignite_spread_model
+  match: '^Ignites you inflict spread to other (?:Enemies|Targets) that stay within [\d.]+ metres? for [\d.]+ seconds?$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR35 (an UNDERCOUNT on mapping: nothing read it; THE USER's mapping rule, spreading Ignite through packs). The
+    boss value stays the pob_gap entry no-effect-spread-to-other-enemies' (a lone boss has no other enemy). On a mapping
+    request (packs.is_mapping_build) mechr1.ignite_spread_model credits the clear score: of the clear score's pack
+    (objective.PACK_SIZE in PACK_RADIUS), the members one use didn't reach catch the Ignite with chance
+    1 - (1 - (r / pack radius)^2)^targets; IgniteDPS x caught / targets as added DPS a target. One hop (a spread Ignite
+    spreading again UNVERIFIED: the lower reading); the pack stays bunched for T s; several lines: the largest radius
+    (UNVERIFIED). Carriers: From the Ashes (Master at Arms), Cracklecreep / The Searing Touch / Veilpiercer, Brazier /
+    Arsonist's Trap (that trap's own Ignites: read on that main only).
+  sources: ["builder/search/mechr1.py (IGNITE_SPREAD, ignite_spread_model)", "builder/search/objective.py (clear_estimate)"]
+  status: proposed

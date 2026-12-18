@@ -757,6 +757,12 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     mods += maa_mods
     added += maa_added
     notes += maa_notes
+    from builder.search.mechr1 import ignite_spread_model  # (MECHR35: From the Ashes / Cracklecreep's spread, mapping)
+
+    spread_mods, spread_notes, spread_added = ignite_spread_model(build, main, stats)
+    mods += spread_mods
+    added += spread_added
+    notes += spread_notes
     from builder.preview.knight import knight_model  # (R10 NEWD2: the Knight, 1.0 preview)
 
     knight_mods, knight_notes, knight_added = knight_model(build, main, stats)

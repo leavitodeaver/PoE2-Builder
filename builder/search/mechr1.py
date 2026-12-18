@@ -4036,3 +4036,85 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
                             "reading); the DoT Damage MORE also reaches the set's ailments, so the DPS MORE is lifted to "
                             "weigh them once. Without a stance entry: every use plain"),
                   "play": f"Use {name} right after a Blood / Sand Stance entry to get its {scored} set"}
+
+
+# --- "Ignites you inflict spread to other Enemies that stay within N metres for T seconds" on MAPPING (MECHR35; THE
+# USER's mapping rule: spreading Ignite through packs; an UNDERCOUNT on a mapping request) ---------------------------
+# Carriers (by meaning, checked 18 Dec: git grep of every lane tip's builder / engine for "inflict spread" and "ignite ...
+# spread", the ledger entry no-effect-spread-to-other-enemies' sources): the Master at Arms' From the Ashes (1.0 tree
+# node 29066 / the virtual MAA's FAN_LINES), Cracklecreep / The Searing Touch / Veilpiercer (the entry's sources), and
+# the 1.0 Brazier / Arsonist's Trap gems (preview/traps.py: that trap's own Ignites only, so read only on that main).
+# Against a boss the ledger's no-effect entry stands (a lone boss has no other enemy, RESEARCH10 #18ab): this is the
+# mapping value only, which nothing read before (no reader on any tip). The clear score (objective.clear_estimate) credits
+# the main's damage per target x the targets one use reaches; an Ignite spreads past those to the pack members within
+# the radius of an Ignited one. With the clear score's own pack (objective.PACK_SIZE monsters in a circle of PACK_RADIUS,
+# spread evenly as its area term reads them), a monster the use didn't reach stands within r of a given Ignited one with
+# chance p = (r / PACK_RADIUS)^2, so 1 - (1 - p)^targets of the (PACK_SIZE - targets) others catch it. Their Ignite is the
+# main's own (the spread copy, PoB's IgniteDPS as the clear score already credits it a target), so the clear-equivalent
+# damage a target is IgniteDPS x caught / targets, given as added DPS on a mapping request only (packs.is_mapping_build;
+# the boss value stays 0). Readings (MEDIUM-LOW, said in the row): one hop (a spread Ignite spreading again is UNVERIFIED:
+# the lower reading); an engaged pack stays within r for the T seconds (monsters walking at you bunch up); the spread
+# copy's own remaining duration taken as the source's (its full DPS while it lasts). Several lines: the largest radius
+# (taken as not adding: UNVERIFIED). Given as added DPS, it also shows in a mapping request's per-monster DPS row (said).
+IGNITE_SPREAD = re.compile(r"^Ignites you inflict spread to other (?:Enemies|Targets) that stay within ([\d.]+) metres? "
+                           r"for ([\d.]+) seconds?$", re.I)
+IGNITE_SPREAD_ENTRY = "model-mechr35-ignite-spread-mapping"
+
+
+def ignite_spread_caught(radius_m: float, targets: float, pack: float, pack_radius_units: float) -> float:
+    """Pack members a use didn't reach that catch a spread Ignite (one hop): (pack - targets) x (1 - (1 - p)^targets),
+    p = (radius / pack radius)^2 (PoB units: 10 a metre), at most 1."""
+    others = max(pack - targets, 0.0)
+    if others <= 0 or targets <= 0 or radius_m <= 0 or pack_radius_units <= 0:
+        return 0.0
+    p = min((radius_m * 10.0 / pack_radius_units) ** 2, 1.0)
+    return others * (1.0 - (1.0 - p) ** targets)
+
+
+def ignite_spread_model(build, main, stats: dict) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, added DPS) of the build's Ignite-spread lines on a mapping request (see above); nothing elsewhere."""
+    from builder.search import objective, packs
+
+    if main is None or not rules10.on():
+        return [], [], 0.0
+    try:
+        lines = build.call("sourceLines")["lines"] or []
+    except Exception:  # noqa: BLE001 (a stand-in build without the read: none)
+        return [], [], 0.0
+    radius, seconds = 0.0, 0.0
+    for entry in lines:
+        source = str(entry.get("source") or "")
+        if source.startswith("gem:") and source[4:] != getattr(main, "name", None):
+            continue  # (a trap gem's own line: its Ignites only, read on that main)
+        if m := IGNITE_SPREAD.match(str(entry.get("text") or "").replace("[", "").replace("]", "").strip()):
+            if float(m.group(1)) > radius:
+                radius, seconds = float(m.group(1)), float(m.group(2))
+    if radius <= 0:
+        return [], [], 0.0
+    label = "Ignite spreads through the pack (mapping)*"
+    if not packs.is_mapping_build(build):
+        return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": IGNITE_SPREAD_ENTRY,
+                     "basis": ("'Ignites you inflict spread to other Enemies': a boss fight has no other enemy beside "
+                               "the boss (ledger no-effect-spread-to-other-enemies); it pays on a mapping request")}], 0.0
+    if objective.per_second(stats, "Minion.") > objective.per_second(stats):
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": IGNITE_SPREAD_ENTRY,
+                     "basis": "the main is a minion skill: its Ignites are the minions', not yours (0)"}], 0.0
+    ignite = number(stats.get("TotalIgniteDPS")) or number(stats.get("IgniteDPS"))
+    targets = objective.clear_estimate(stats, 1.0)["targets"]
+    caught = ignite_spread_caught(radius, targets, objective.PACK_SIZE, objective.PACK_RADIUS)
+    if ignite <= 0 or caught <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": IGNITE_SPREAD_ENTRY,
+                     "basis": ("the main skill Ignites nothing (Ignite DPS 0)" if ignite <= 0 else
+                               "one use already reaches the whole pack: no one left to spread to") + ": 0"}], 0.0
+    added = ignite * caught / targets
+    return [], [{"label": label, "value": f"+{added:,.3g} DPS a target (clear)", "confidence": "MEDIUM-LOW",
+                 "entry": IGNITE_SPREAD_ENTRY,
+                 "basis": (f"Ignites spread to other enemies within {radius:g} m for {seconds:g} s: one use reaches "
+                           f"{targets:.2f} of a pack of {objective.PACK_SIZE}; each other member stands within {radius:g} m "
+                           f"of an Ignited one with chance 1 - (1 - ({radius:g} m / {objective.PACK_RADIUS / 10:g} m)^2)"
+                           f"^{targets:.2f}, so {caught:.2f} more catch the main's Ignite ({ignite:,.3g} DPS): "
+                           f"{ignite:,.3g} x {caught:.2f} / {targets:.2f} = {added:,.3g} DPS a target in the clear score. "
+                           "One hop (a spread Ignite spreading again: UNVERIFIED, the lower reading); the pack taken to "
+                           "stay bunched for the seconds asked; mapping only (no boss value); added DPS, so the per-monster DPS "
+                           "row on this request shows it too (a clear credit)"),
+                 "play": "Ignite one monster in a pack and keep the pack bunched: the Ignite jumps to its neighbours"}], added
