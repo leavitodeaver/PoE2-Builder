@@ -12065,8 +12065,27 @@ EYE_OF_WINTER = "Eye of Winter"
 TWISTER = "Twister"
 WHIRLWINDS = ("Whirling Slash", "Whirlwind Lance")
 GROUND_ELEMENTS = ("Cold", "Fire", "Lightning")
+# (MECHR32; REL9's note, 1.0.0c Hotfix 4 "Fixed a bug where Cyclone would ignore chilled ground"; an UNDERCOUNT before)
+# 1.0's Cyclone and Arctic Cyclone are Wind + InteractsWithElementalGround ("Overlapping an Elemental Ground Surface takes
+# on that Element, applying the Elemental Ground Surface's Debuff to enemies Hit"), and every one of their stat sets
+# carries twister_gain_%_elemental_damage_of_corresponding_type 50, which the 1.0 overlay maps to SkillDamageGainAs<El>
+# on PoB's Condition:Twister<El> (game-27491293 act_str.lua CyclonePlayer / ArcticCyclonePlayer). PoB's twisterCold /
+# Fire / Lightning boxes set that condition for every skill (ConfigTab.lua 1178: the box's ifSkill only hides it), so
+# the two read Twister's boxes at their own ground shares (element_gain_shares, the Wind rules: the 1.0 three-element
+# rule, Berek's / The Taming's lines). 1.0 only (PoB's 0.5 Cyclone has no such stat). Not counted (named): the ground's
+# debuff the spin applies to the boss; Perfect Squall and Gale, the other two carriers of the stat (Perfect Squall takes
+# its element from Whirlwinds it consumes, Gale is triggered; checked: every overlay skill with the stat, scratch/
+# mechr32 grep); Tornado (InteractsWithElementalGround, no gain stat).
+CYCLONES = ("Cyclone", "Arctic Cyclone")
 ELEMENT_GAIN_VARS = {EYE_OF_WINTER: "eyeOfWinter", TWISTER: "twister",
                      **dict.fromkeys(WHIRLWINDS, "bridgeConditionWhirlwindBuff")}
+
+
+def element_gain_var(skill: str | None) -> str | None:
+    """(MECHR32) ELEMENT_GAIN_VARS' box var for `skill`, with the Cyclones on Twister's boxes under 1.0 (CYCLONES)."""
+    if skill in CYCLONES:
+        return "twister" if rules10.on() else None
+    return ELEMENT_GAIN_VARS.get(skill or "")
 WIND_GROUND_BOOST = re.compile(r"Wind Skills which can be boosted by Elemental Ground Surfaces count\s+as being boosted "
                                r"by ((?:(?:Ignited|Shocked|Chilled)(?:,\s*|,?\s+and\s+)?)+) Ground", re.I)
 WIND_MULTIPLE = re.compile(r"Wind Skills which can be boosted by Elemental Ground Surfaces can be boosted by multiple "
@@ -12167,7 +12186,7 @@ EYE_OF_WINTER_GAIN_10, EYE_OF_WINTER_GAIN_POB = 50.0, 100.0
 def _element_gain(var: str, element: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def value(lines: list[str], stats: dict) -> tuple[object, str]:
         skill = stats.get("_main_skill") or ""
-        if ELEMENT_GAIN_VARS.get(skill) != var:
+        if element_gain_var(skill) != var:  # (MECHR32: the Cyclones too)
             return 0.0, ""
         share, how = (stats.get("_element_gain") or {}).get(element) or (0.0, "not read")
         if var == ELEMENT_GAIN_VARS[EYE_OF_WINTER] and rules10.on() and share > 0:
@@ -15844,7 +15863,7 @@ CONDITIONS: list[Condition] = [
               fields=("Speed", "HitChance", *models.IMMOBILISE_FIELDS)),  # (MECH77, MA-10)
     *(Condition(f"{var}{element}", f"{skill} gained {element} (from your {element} ground in its path)",
                 value_fn=_element_gain(var, element), fields=())
-      for skill, var in ((EYE_OF_WINTER, "eyeOfWinter"), (TWISTER, "twister"),
+      for skill, var in ((EYE_OF_WINTER, "eyeOfWinter"), (f"{TWISTER} / {' / '.join(CYCLONES)}", "twister"),
                          ("Whirling Slash / Whirlwind Lance", "bridgeConditionWhirlwindBuff"))
       for element in GROUND_ELEMENTS),  # (MECH78, MA-2 / MA-6 / MA-7)
     Condition("multiplierNearbyEnemies", "Enemies in Close Range (one boss)", value_fn=_nearby_enemies,
@@ -19474,7 +19493,8 @@ class Conditions:
             if g.get("type") == "Ignited" and (up := beast_ground_share(stats, [g], "Ignited")[0]) > 0:
                 ground_pieces.append((f"{g.get('beast')}'s {g.get('label')} (a tamed beast's)", up,
                                       number(g.get("seconds")), None))
-        if self.main_skill in ELEMENT_GAIN_VARS:  # (MECH78, MA-2 / MA-6 / MA-7: its element from the grounds in its path)
+        # (MECH78, MA-2 / MA-6 / MA-7: its element from the grounds in its path; MECHR32: the Cyclones too, 1.0)
+        if element_gain_var(self.main_skill):
             orbs = self._orb_uptimes() if self.main_skill == EYE_OF_WINTER else None
             stats["_element_gain"] = element_gain_shares(self.main_skill, stats, texts, orbs)
         stats["_whirlwind_shock"] = whirlwind_shock(self.main_skill, texts, stats.get("_element_gain"))  # (MECH80)
