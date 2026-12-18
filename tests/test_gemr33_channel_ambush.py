@@ -24,7 +24,8 @@ def _build(name, types):
     groups = {"groups": [{"index": 1, "enabled": True, "gems": [{"name": "Shroud", "enabled": True}],
                           "skills": [{"name": "Shroud"}]}]}
     return SimpleNamespace(ctx=SimpleNamespace(gems={name: {"skillTypes": types}}, request=None),
-                           call=lambda what, **k: groups if what == "groups" else {})
+                           call=lambda what, **k: groups if what == "groups" else ({"rates": []} if what == "useRates"
+                                                                                    else {}))
 
 
 def test_a_channelled_main_without_the_stat_still_cannot_ambush(monkeypatch):
