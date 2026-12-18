@@ -4207,9 +4207,10 @@ class Gems:
     def role_notes(self) -> list[str]:
         """(ROLES1) Plain result notes: each granted meta holding a spell its Energy doesn't trigger yet (unfed_metas),
         and each group no combat role reads (role_candidates: a question for THE USER, never marked utility)."""
-        from builder.search.charm_feed import feed_notes
+        from builder.search.charm_feed import advice_notes, feed_notes
 
         notes = feed_notes(getattr(self, "charm_feed_rows", None))  # (ROLES3: the charm fill's with / without rows)
+        notes += advice_notes(getattr(self, "charm_advice_rows", None))  # (ROLES5: a better charm for your own slot)
         for row in getattr(self, "unfed_metas", {}).values():
             notes.append(f"{row['meta']}: holds {row['spell']}, the spell that adds most once it triggers, but it triggers "
                          f"0 times in this build ({row['energy']}). It counts at the build's own trigger rate; a source "

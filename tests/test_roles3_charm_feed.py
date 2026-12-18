@@ -146,17 +146,24 @@ def test_locked_owned_and_required_slots_untouched(stubs):
     search = stubs([opt("Stun Charm", "stun", "Stun")])
     search.build.locked_slots = {"Charm 1"}
     search.build.equipped["Charm 2"].confidence = OWNED
-    assert charm_feed.charm_feed_round(search, deadline=1e18) == []
+    rows = charm_feed.charm_feed_round(search, deadline=1e18)
     assert search.gear.put_log == []
+    # (ROLES5: none tried, said, with the charms that would fire there: THE USER's run1 left no trace)
+    assert len(rows) == 1 and not rows[0].get("charm") and "Charm 1, Charm 2" in rows[0]["why"]
+    assert "Stun Charm (0.200 charges a second" in rows[0]["why"]
+    assert any("triggers 0 times" in n for n in charm_feed.feed_notes(rows))
     req = SimpleNamespace(require=SimpleNamespace(uniques=["Topaz Charm", "Ruby Charm"]))
     search = stubs([opt("Stun Charm", "stun", "Stun")], request=req)
-    assert charm_feed.charm_feed_round(search, deadline=1e18) == [] and search.gear.put_log == []
+    rows = charm_feed.charm_feed_round(search, deadline=1e18)
+    assert search.gear.put_log == [] and not any(r.get("charm") for r in rows) and rows[0]["why"]
 
 
 def test_skipped_when_already_fed_or_switched_off(stubs, monkeypatch):
     search = stubs([opt("Stun Charm", "stun", "Stun")])
     search.build.equipped["Charm 1"] = opt("Freeze Charm", "freeze", "Freeze")
-    assert charm_feed.charm_feed_round(search, deadline=1e18) == [] and search.gear.put_log == []
+    rows = charm_feed.charm_feed_round(search, deadline=1e18)
+    assert search.gear.put_log == [] and "already spend 0.100" in rows[0]["why"]
+    assert not any("triggers 0 times" in n for n in charm_feed.feed_notes(rows))  # (ROLES5: fed, not 0)
     search = stubs([opt("Stun Charm", "stun", "Stun")])
     monkeypatch.setenv("POE2_CHARM_FEED", "0")
     assert charm_feed.charm_feed_round(search, deadline=1e18) == [] and search.gear.put_log == []
@@ -173,3 +180,20 @@ def test_no_firing_candidate_says_so(stubs):
     rows = charm_feed.charm_feed_round(search, deadline=1e18)
     assert rows and not rows[0]["kept"] and "fires against" in rows[0]["why"]
     assert any("triggers 0 times" in n for n in charm_feed.feed_notes(rows))
+
+
+def test_a_round_out_of_time_says_so(stubs):
+    """(ROLES5) the deadline already past: no try, and the row says the time ran out, not that no charm fires."""
+    search = stubs([opt("Stun Charm", "stun", "Stun")])
+    rows = charm_feed.charm_feed_round(search, deadline=-1.0)
+    assert search.gear.put_log == [] and "time ran out" in rows[0]["why"]
+
+
+def test_the_step_traces_a_round_that_tried_none(stubs, monkeypatch):
+    from builder.search import inner
+
+    search = stubs([opt("Stun Charm", "stun", "Stun")])
+    search.build.locked_slots = {"Charm 1", "Charm 2"}
+    trace = []
+    inner.charm_feed_step(search, SimpleNamespace(clamp=lambda t: t), trace)
+    assert trace and trace[0][0].startswith("charm feed (none tried: every charm slot")

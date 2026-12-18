@@ -770,6 +770,9 @@ def cap_line(scale: float, name: str, tshare: float = 1.0) -> dict:
 # main's share it: UNVERIFIED small OVERCOUNT where the press is their best source); the Commands' Mana (item_presses) is
 # in the total but their minions' entries aren't held. POE2_PRESS_MANA_FIT=0: before.
 PRESS_MANA_FIT = os.environ.get("POE2_PRESS_MANA_FIT", "1") != "0"
+# (ROLES6, THE USER 17 Dec: "when you take / are Hit with <Type>" reads the type you TAKE after "taken as"): the Hit with
+# <Type> Recently share (boss_hit_recently_share). POE2_HIT_WITH_TAKEN_AS=0: the boss's own types (before)
+HIT_WITH_TAKEN_AS = os.environ.get("POE2_HIT_WITH_TAKEN_AS", "1") != "0"
 # (ROLES3, AUDIT98 A67-359, a residual OVERCOUNT) the hold's fit read the income BEFORE the Mind over Matter drain, with
 # the main's own hit income in it (gone once the main gets 0), over every pressed spend though the Commands' item presses
 # aren't held: now Assumptions.press_fit after the drain, without the main's hits, the unheld spend paid first.
@@ -797,6 +800,62 @@ PRESS_FIT_POOLS_ATTR = "press_rate_fit_pools"
 # the row's own cost a use (its spend / its uses, side_mana_spend's) x the RAW chosen rate: no lagged figure in it.
 # POE2_PRESS_FIT_RAW=0: before.
 PRESS_FIT_RAW = os.environ.get("POE2_PRESS_FIT_RAW", "1") != "0"  # (ROLES4: {pool: {"rates": {skill: fit}, "held": {row: fit}}})
+
+# (ROLES5, MECHR23's ask in ROLES1.txt, the manager 17 Dec row 1; an OVERCOUNT) a side row no chosen rate names (a
+# cooldown- or duration-paced skill) the pools can't pay was held only on its Full DPS entry (build.press_mana_fit, read
+# once and cleared): its uses as conditions.skill_use_rate reads them (its buffs, charges, curses, on-use effects) kept the
+# full rate. Now press_rate_fit / press_fit also publish the same {row: fit} as build.press_mana_held (models.
+# PRESS_MANA_HELD, mech-r1 c68cf85d9: press_choices folds it into the fits skill_use_rate applies), kept for the pass and
+# rewritten by the next mana_cap. A feedback loop to guard, unlike MECHR23's note: such a row's spend is read at
+# skill_use_rate's rate (side_mana_spend, no ledger grant), so with the hold folded in its spend would read cut and the
+# next fit (left / that spend) would compound into a cycle (c87615218's kind). The spend readers (press_mana, press_life)
+# read the rates WITHOUT the hold (unheld_press_choices): each pool's fit over the row's full spend, every pass.
+# POE2_PRESS_MANA_HELD=0: before (the hold not published).
+PRESS_MANA_HELD = os.environ.get("POE2_PRESS_MANA_HELD", "1") != "0"
+PRESS_MANA_HELD_ATTR = "press_mana_held"  # (= models.PRESS_MANA_HELD on mech-r1; named here so roles-1 stands alone)
+
+
+def unheld_press_choices(build):
+    """(ROLES5: PRESS_MANA_HELD's note) models.press_choices(build) without build.press_mana_held's fits: the rates a
+    pool's spend reader charges, so the fit is read over each row's FULL spend (no compounding)."""
+    held = getattr(build, PRESS_MANA_HELD_ATTR, None)
+    if not held:
+        return models.press_choices(build)
+    try:
+        setattr(build, PRESS_MANA_HELD_ATTR, {})
+    except AttributeError:
+        return models.press_choices(build)
+    try:
+        return models.press_choices(build)
+    finally:
+        setattr(build, PRESS_MANA_HELD_ATTR, held)
+
+
+def ledger_fit_of(build, row: str) -> float:
+    """(ROLES5) The player-time ledger's granted share of a useRates row's asked uses (press_scales' models.PRESS_FIT
+    key: its name, or its name before a stat set's label, as models.press_fit_of matches); 1.0 with none."""
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    for key, fit in scales.items():
+        if isinstance(key, str) and key.startswith(models.PRESS_FIT):
+            skill = key[len(models.PRESS_FIT):]
+            if row == skill or row.startswith(f"{skill} ") or row.startswith(f"{skill}:"):
+                return min(max(number(fit), 0.0), 1.0)
+    return 1.0
+
+
+def publish_press_held(build, held: dict) -> None:
+    """(ROLES5: PRESS_MANA_HELD's note) build.press_mana_fit (the Full DPS entries, read once) and, with the switch,
+    build.press_mana_held (the uses, kept for the pass). The pools' fit is over each row's spend at the uses the ledger
+    already GRANTED (press_mana's granted rows, or skill_use_rate with the ledger's fits), so the uses the pools pay are
+    asked x ledger fit x pool fit: press_mana_held carries ledger fit x pool fit, a share of the ASKED uses, because
+    mech-r1's press_choices takes the LOWER of it and the ledger's fit (min(l, h) where l x h is due: an OVERCOUNT where
+    both bind). The Full DPS entry (press_mana_fit) keeps the pool fit alone: the ledger scales the entry itself."""
+    try:
+        build.press_mana_fit = held
+        if PRESS_MANA_HELD:
+            setattr(build, PRESS_MANA_HELD_ATTR, {n: f * ledger_fit_of(build, n) for n, f in held.items()})
+    except AttributeError:
+        pass
 MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 # (R10 MODEL23, AUDIT91 A67-242) the Runic Ward cap's DPS line (ward_paid): a use cut like MANA_CAP_TAG's, for
 # held_cost_cut (so main_use_cut's readers) and bridge.USE_CUT_SOURCES
@@ -22257,15 +22316,28 @@ class Assumptions:
                     # committed build's stats, no extra bridge call; a stand-in build without them reads none)
                     seen = getattr(self.build, "stats", None)
                     hit_stats = dict(seen) if isinstance(seen, dict) else {}
-                share, how = (self.boss_hit_recently_share(boss, kind, hit_stats) if kind in dealt
-                              else (0.0, f"{boss} deals no {kind} hits"))
+                    if HIT_WITH_TAKEN_AS and not any(k.startswith("DamageShift") for k in hit_stats)                             and hasattr(self.build, "call"):
+                        # (ROLES6: the bridge adds the DamageShift fields to a {Type}TakenHit reading, bridge.shiftFields)
+                        try:
+                            hit_stats.update({k: v for k, v in self.build.call(
+                                "stats", fields=[f"{t}TakenHit" for t in boss_hits.TYPES]).items()
+                                if k.startswith("DamageShift")})
+                        except Exception:  # (a stand-in build without the bridge: no shift read, as before)
+                            pass
+                # (ROLES6, THE USER 17 Dec: a "Hit with <Type>" effect reads the type you TAKE, after your "taken as"
+                # lines; an UNDERCOUNT where your Physical is taken as an element, an OVERCOUNT where it all moves away)
+                carried = boss_hits.carried_by(
+                    dealt, boss_hits.shift_table(hit_stats) if HIT_WITH_TAKEN_AS else None, kind)
+                share, how = (self.boss_hit_recently_share(boss, kind, hit_stats) if carried
+                              else (0.0, f"{boss} deals no {kind} hits" + (
+                                  "" if kind not in dealt else f" that reach you as {kind}")))
                 share = min(max(share, 0.0), 1.0)
                 if share >= conditions_mod.FULL_UPTIME:
                     self.ledger_shares[condition["id"]] = 100
                     found.append(condition["id"])
                 elif share > 0:
                     self.ledger_part_time[condition["id"]] = share
-                if kind in dealt and self.has_line(r"Damage Type you have been Hit with Recently"):
+                if carried and self.has_line(r"Damage Type you have been Hit with Recently"):
                     counted = ("counted whole" if share >= conditions_mod.FULL_UPTIME else
                                "counted 0: under 99.5% of the fight, so not in the defence floors (an undercount in "
                                "damage taken, where its share would count; not weighed yet)")
@@ -24644,6 +24716,8 @@ class Assumptions:
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
         try:
             self.build.press_mana_fit = {}  # (ROLES2: PRESS_MANA_FIT, this pass's reading)
+            if PRESS_MANA_HELD:  # (ROLES5: rewritten below by this pass's fits; none written = no hold left stale)
+                setattr(self.build, PRESS_MANA_HELD_ATTR, {})
         except AttributeError:
             pass
         # (ROLES4: LIFE_PRESS_FIT) the fit the readers used this pass, before the Mana pool writes its own (the Life
@@ -25123,10 +25197,7 @@ class Assumptions:
             fit = max(gross, 0.0) / pressed
             words = f"a {gross:,.1f}/s income"
         held = {name: fit for name, _ in rows}
-        try:
-            self.build.press_mana_fit = held
-        except AttributeError:
-            pass
+        publish_press_held(self.build, held)  # (ROLES5: PRESS_MANA_HELD)
         return (f", the presses asking {pressed:,.1f}/s of {words}: each held to x{fit:.3f} of its uses "
                 f"({', '.join(sorted(held))}; their Full DPS entries only: their press time, curses, buffs, children, "
                 f"Energy and charges still read the full rate, a possible OVERCOUNT (UNVERIFIED size); a same-named "
@@ -25193,9 +25264,9 @@ class Assumptions:
                 pass
         try:
             setattr(build, models.PRESS_RATE_FIT_ATTR, new)
-            build.press_mana_fit = held
         except AttributeError:
             pass
+        publish_press_held(build, held)  # (ROLES5: PRESS_MANA_HELD)
         new, held = mine_new, mine_held
         if not new and not held:
             return ""
@@ -27231,7 +27302,7 @@ class Assumptions:
         granted = shares.get("uses") if isinstance(shares, dict) else None
         # (MECHD33, POE2T18620: PoB lists a "Command" row in Kelari's Malediction's group; AUDIT73 A67-95: only the
         # Commands item_presses charges below are left out here, by skill id: one charge each, none charged nowhere)
-        side, side_how = (side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
+        side, side_how = (side_mana_spend(build, unheld_press_choices(build), skip_groups=skip_groups,
                                           granted=granted if isinstance(granted, dict) else None,
                                           skip_ids=models.ITEM_CHARGED_COMMAND_IDS, rows=side_rows,
                                           uses=side_uses)
@@ -27278,7 +27349,7 @@ class Assumptions:
             return 0.0, ""  # (a stand-in build with no groups)
         shares = getattr(build, "player_time_shares", None) or {}
         granted = shares.get("uses") if isinstance(shares, dict) else None
-        return side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
+        return side_mana_spend(build, unheld_press_choices(build), skip_groups=skip_groups,
                                granted=granted if isinstance(granted, dict) else None,
                                skip_ids=models.ITEM_CHARGED_COMMAND_IDS, field="lifeCost", rows=rows, uses=uses)
 
@@ -28144,24 +28215,36 @@ class Assumptions:
         uses = getattr(bosses, "USE_EVERY", None) or {}
         every = (bosses.HITS_EVERY.get(boss) if reading == "every strike" else uses.get(boss) or bosses.HIT_EVERY.get(boss))
         damaging = (boss_hits.RED_FLASH.get(boss) or (0, 0, 0, ""))[2]
-        if not counts.get(kind):
-            return 0.0, f"{boss} deals no {kind} hits"
+        # (ROLES6, THE USER 17 Dec: the type you TAKE, after your "taken as" lines) the boss's skills whose hits reach
+        # you as `kind`: its own `kind` skills, or through a shift the most numerous of the types moved into `kind` (a
+        # skill can deal two types, so the union of the sources' counts isn't in the tables: the largest one, a lower
+        # bound as a gain reads, LOW; the sum is the upper end). No shift: counts[kind] as before.
+        table = boss_hits.shift_table(stats) if HIT_WITH_TAKEN_AS else None
+        moved = boss_hits.carried_by(counts, table, kind)
+        if not moved:
+            return 0.0, (f"{boss} deals no {kind} hits" + ("" if not counts.get(kind) else
+                                                           f" that reach you as {kind} (your 'taken as' lines)"))
+        source = max(moved, key=lambda t: counts[t])  # (no shift: `kind` itself)
+        count = counts[source]
+        via = "" if moved == [kind] else (" (taken as " + kind + " from its " + ", ".join(moved) + " hits: the most "
+                                         "numerous source's skills, a lower bound)")
         if not every or not damaging:
             # (MECHC12: the worst-case default has both since boss_hits._worst; this is for a preset without them)
             return 0.0, (f"{boss}: no use cadence or damaging-skill count in the tables (bosses.HIT_EVERY / "
                          f"boss_hits.RED_FLASH), so 0 (no flat guess; an undercount if it hits with {kind} often)")
         scored = number(stats.get("enemySkillTime"))
         slowed = scored / bosses.defence_hit_every(boss) if scored > 0 else 1.0
-        red, rest = boss_hits.kind_land_parts({**stats, "_boss": boss}, kind, per_use=reading != "every strike")
+        # (ROLES6: the landing share of the skills counted, the source type's: its red-flash rows)
+        red, rest = boss_hits.kind_land_parts({**stats, "_boss": boss}, source, per_use=reading != "every strike")
         dodge = 0.0 if reading != "headline" else boss_hits.ON_YOU_DODGE
         land = (red * boss_hits.hit_avoid_kept(stats) if reading == "every strike" else 0.0) + rest * (1 - dodge)
-        interval = every * slowed / min(1.0, counts[kind] / damaging)
+        interval = every * slowed / min(1.0, count / damaging)
         rate = land / interval if interval > 0 else 0.0
         share = 1.0 - math.exp(-4.0 * rate)
         cadence = ("one strike every" if reading == "every strike" else
                    "one use every" + ("" if boss in uses else " (HIT_EVERY: USE_EVERY not in the tables)"))
-        return share, (f"{boss} uses {kind} about every {interval:.1f} s ({counts[kind]} of its {damaging} damaging "
-                       f"skills, {cadence} {every:g} s" + (f" x{slowed:.2f} your Slows" if abs(slowed - 1) > 1e-9 else "")
+        return share, (f"{boss} uses {kind} about every {interval:.1f} s ({count} of its {damaging} damaging "
+                       f"skills{via}, {cadence} {every:g} s" + (f" x{slowed:.2f} your Slows" if abs(slowed - 1) > 1e-9 else "")
                        + f"), {land:.0%} of them landing ("
                        + ("red-flash landing, none dodged: the every-strike row" if reading == "every strike" else
                           f"red-flash avoided, {rest:.0%} past your evade / block, {dodge:.0%} dodged"

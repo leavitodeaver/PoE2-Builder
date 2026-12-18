@@ -207,6 +207,9 @@ class Charges:
     # boss's landed hits of that type at the "when hit" benefit pace (boss_hits_gain); before, every landed hit at the
     # defence pace (boss_hits), and on the worst case any type it pools (now the lowest real boss's: gain_floor)
     hit_gain: tuple = ()
+    # (ROLES6, THE USER 17 Dec: charms read the type you TAKE) the types that reach you from the boss's hits after your
+    # "taken as" lines (boss_hits.carried_by); empty: read boss_types (a stand-in Charges without it)
+    taken_types: tuple[str, ...] = ()
     # (MECHC23; AUDIT33 A33-1) "Life Recovery from Flasks also applies to Energy Shield" (or "... during Effect", or
     # "applies to Energy Shield instead", which takes it off Life) and PoB's EnergyShieldRecoveryRateMod (bridge chargeGain)
     # (MECHC27; COV31's G4-1 note) The Lethal Draw's "Bow Attacks consume N% of your maximum Life Flask Charges if
@@ -465,6 +468,10 @@ class Charges:
                        if every > 0 and own_avoid is not None and float(own_avoid) != hit["StunAvoidChance"] else None)
         ailments = boss_ailments(hit, data) if every > 0 else ()
         hit_gain = boss_hits_gain(hit) if every > 0 else ()
+        from builder.search import boss_hits as _bh
+
+        table = _bh.shift_table(hit) if CHARM_TAKEN_AS else None
+        taken_types = tuple(k for k in _bh.TYPES if _bh.carried_by(types, table, k))
         return cls(data.get("flask", 0), data.get("lifeFlask", 0), data.get("manaFlask", 0), data.get("flaskGainInc", 0),
                    data.get("charm", 0), data.get("charmGainInc", 0), data.get("flaskDurationInc", 0),
                    data.get("charmDurationInc", 0), data.get("lifeRecoveryInc", 0), data.get("manaRecoveryInc", 0),
@@ -488,6 +495,7 @@ class Charges:
                    mana_regen_only=bool(data.get("manaRegenOnly", False)), stuns=stuns, stuns_how=stuns_how,
                    charm_stuns=charm_stuns,
                    add_kills=max(float(add_kills or 0.0), 0.0), ailments=ailments, hit_gain=hit_gain,
+                   taken_types=taken_types,
                    life_flask_to_es=bool(data.get("lifeFlaskToEs", False)),
                    life_flask_es_instead=bool(data.get("lifeFlaskEsInstead", False)),
                    es_recovery_mod=float(data.get("esRecoveryMod") or 1.0),
@@ -591,6 +599,9 @@ def deflect_stops(texts: list[str]) -> tuple:
     return tuple(name for name, word in (("Bleed", "bleeding"), ("Maim", "maim")) if word in found) + stun + immune
 
 
+CHARM_TAKEN_AS = os.environ.get("POE2_CHARM_TAKEN_AS", "1") != "0"  # (ROLES5: boss_hits_gain's took())
+
+
 def boss_hits_gain(hit: dict) -> tuple:
     """((type, per second, how), ...): the boss's landed hits that deal each type, as a "when hit" gain reads them (the
     benefit pace, bosses.benefit_skill_time; the worst case's lowest real boss: boss_hits.gain_floor). Every hit of a
@@ -600,10 +611,26 @@ def boss_hits_gain(hit: dict) -> tuple:
     def took(kind: str):
         def one(read: dict) -> tuple[float, str]:
             name = boss_hits.boss_name(read)
-            if not boss_hits.hit_table(name)[1].get(kind):
-                return 0.0, f"{name} deals no {kind} damage"
+            dealt = boss_hits.hit_table(name)[1]
+            # (ROLES5, THE USER 17 Dec, an UNDERCOUNT: "my lightning and chaos charms go off when I get hit with physical
+            # because of the chaos resist ascendancy node and my lightning coil chestpiece") the type you TAKE: the
+            # boss's own types moved by your "taken as" lines (PoB's DamageShift{s}To{d}, the bridge's takenShift,
+            # boss_hits.shift_table, as kind_hit reads ailments on you); a type the hit no longer carries after them
+            # doesn't fire either. POE2_CHARM_TAKEN_AS=0: the boss's own types (before).
+            table = boss_hits.shift_table(read) if CHARM_TAKEN_AS else None
+            if table is None:
+                carries, via = bool(dealt.get(kind)), ""
+            else:
+                moved = [s for s in boss_hits.TYPES if dealt.get(s) and table[s][kind] > 0]
+                carries = bool(moved)
+                via = ("" if moved == [kind] else
+                       f" (taken as {kind}: " + ", ".join(f"{table[s][kind]:g}% of its {s}" for s in moved) + ")")
+            if not carries:
+                return 0.0, (f"{name} deals no {kind} damage" if table is None or not dealt.get(kind)
+                             else f"{name}'s {kind} damage is all taken as another type")
             land = boss_hits.landing_hits({**read, "enemySkillTime": bosses.benefit_skill_time(read)})
-            return land, f"the boss's hits that land at the \"when hit\" pace, {land:.2f}/s ({kind} among its damage)"
+            return land, (f"the boss's hits that land at the \"when hit\" pace, {land:.2f}/s ({kind} among the damage you "
+                          f"take{via})")
         return one
 
     return tuple((t, *boss_hits.gain_floor(hit, took(t))) for t in boss_hits.TYPES)
@@ -770,9 +797,9 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
         found = {t: (r, h) for t, r, h in gain.hit_gain}
         if kind in found:  # (MECHC19) the "when hit" pace; the worst case's lowest real boss
             return found[kind]
-        if kind not in gain.boss_types:
+        if kind not in (gain.taken_types or gain.boss_types):  # (ROLES6: the type you take, after "taken as")
             return 0.0, f"the boss deals no {kind} damage"
-        return gain.boss_hits, f"the boss's hits that land, {gain.boss_hits:.2f}/s ({kind} among its damage)"
+        return gain.boss_hits, f"the boss's hits that land, {gain.boss_hits:.2f}/s ({kind} among the damage you take)"
     if "used when you become cursed" in text and gain.self_curses > 0:  # (MECHC101: self_curse_events' note)
         return gain.self_curses, (f"the curses you lay on yourself, {gain.self_curses:.3f} new curses a second "
                                   f"({gain.self_curses_how}); no pinnacle boss curses you (R39-1, HIGH)")
@@ -805,8 +832,12 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
         return None
     event = next(g for g in m.groups() if g)
     kind = TRIGGER_DAMAGE[event]
-    if kind is not None and kind not in gain.boss_types:
-        return 0.0, f"the boss deals no {kind} damage to make you {event}"
+    # (ROLES6, THE USER 17 Dec: "my lightning and chaos charms go off when I get hit with physical because of the chaos
+    # resist ascendancy node and my lightning coil chestpiece"; an UNDERCOUNT) the gate reads the types you TAKE after
+    # your "taken as" lines (taken_types), as the ailment rate below already does (boss_hits.kind_hit, MECHD33): before,
+    # a boss with no Lightning of its own zeroed "Used when you become Shocked" though its Physical reaches you as Lightning
+    if kind is not None and kind not in (gain.taken_types or gain.boss_types):
+        return 0.0, f"the boss deals no {kind} damage to make you {event} (none reaches you as {kind} either)"
     if event == "stunned":  # (MECHC16: the build's own Light Stuns from the boss's hits, no flat rate; none, 0)
         # (MECHC86: bridge.stunAvoidWithoutCharms' note) read without the Stun immunity a charm grants (its own included:
         # it is used when you ARE Stunned, then makes you immune); another charm's immunity overlapping it isn't taken
