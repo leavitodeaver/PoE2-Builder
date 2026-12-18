@@ -7162,6 +7162,17 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
                                     (stats.get("_nova_reach") or (None, ""))[0]), ""))[0]
         radius = number(stats.get("PresenceRadius")) / 10
         up = 1.0 if radius >= metres else 0.0
+        # (MECHR34, an OVERCOUNT: Weapon Mastery: Determination's "Intimidate enemies in your Presence on kill" read as
+        # an always-on Presence debuff, kills or not) an EVENT after the Presence clause ("on kill", "when ...") is read
+        # by its own branch (the line without the clause), gated by the boss standing in your Presence. Lines of that
+        # shape (checked: every builder/engine2 statmap table's text with "in your Presence" + on / when / after / if /
+        # while; poe2db not checked: UNVERIFIED there): this one is the only debuff; the others grant charges to allies or
+        # act on Remnants / Plants.
+        if re.match(r"\s*in your presence\s+(?:on|when|after|if)\b", when):
+            got = _debuff_source(re.sub(r"\s+in your presence\b", "", text, count=1, flags=re.I), var, lines, stats)
+            if got is not None:
+                return (got[0] if up else 0.0), (f"{got[1]}; only enemies in your Presence: the boss {metres:g} m away, "
+                                                  f"your Presence {radius:.1f} m" + ("" if up else ": 0"))
         return up, f"the boss {metres:g} m away, your Presence {radius:.1f} m"
     if "you curse" in when:
         return models.curse_share(stats.get("_curse_uses") or [])

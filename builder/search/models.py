@@ -35744,7 +35744,7 @@ GLORY_BOOSTED_KEY = "_boosted_share"  # (= r10_models10.BOOSTED_KEY: (b, how))
 # death ends the fight). Not scaled by "increased Glory generation" (the flat lines' lower reading). Not read here: the
 # support's "Supported Skills generate N Glory when you kill an enemy" (one supported skill's; a gem line, not this text).
 GLORY_KILL = re.compile(r"^generate (\d+(?:\.\d+)?) glory when you kill an enemy$", re.I)
-GLORY_KILLS_KEY = "_kills"  # ((enemies killed a second, how), Assumptions.glory_stats from build.kills)
+GLORY_KILLS_KEY = "_glory_kills"  # ((enemies killed a second, how), Assumptions.glory_stats from build.kills)
 
 
 def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | None = None,
