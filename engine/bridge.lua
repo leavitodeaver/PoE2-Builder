@@ -12631,6 +12631,8 @@ function bridge.activeSkills(args)
 				return list and list:Flag(cfg, "CanCreateHazards") and list:Sum("BASE", cfg, "HazardRearmChance") or 0
 			end)
 			skills[#skills].hazardRearmRaw = (ok and raw and raw > 100) and raw or nil
+			-- (MECHR31: the same sum at any size, for mechr1.stealth_trap_notables' base rearm; nil: not a Hazard skill)
+			skills[#skills].hazardRearmSum = (ok and raw and raw > 0) and raw or nil
 		end
 		-- Every minion skill's minions (models.minion_deaths): how many, how long they last (0: until killed), Persistent
 		if activeSkill.minion and activeSkill.minion.minionData then

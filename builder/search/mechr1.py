@@ -143,6 +143,164 @@ def surpassing_rearm(main: Skill | None, raw: float | None) -> tuple[list[dict],
                   f"Surpassing); PoB caps the chance at 100 (x2), so x{factor:.3f} more on top")}]
 
 
+# --- Traps Triggered by breaking Stealth: Careful Planning, Devastating Devices, Prospero's Pact (MECHR31; MECHR26's
+# unread rows 573-578 / 658-660; an UNDERCOUNT) --------------------------------------------------------------------------
+# 1.0 tree notables (statmap_tree10_special node shadow_traps2 / trap17 / trap18, the game's wording): "Traps Triggered by
+# breaking Stealth grant bonuses to the skills they Trigger based on order Triggered:" then
+#   Careful Planning:    "First Trap: 50% increased Damage" / "Second Trap: 50% increased Immobilisation Buildup" /
+#                        "Third Trap: 50% increased Magnitude of Non-Damaging Ailments";
+#   Devastating Devices: "First / Second / Third Trap: +10 / +20 / +40% Surpassing chance to Rearm";
+#   Prospero's Pact:     "First / Second / Third Trap: 11 / 33 / 66% chance for Damage with Hits to be Lucky".
+# PoB parses none of the nine lines and nothing moves (screen POE2T32232, Fire Trap, 1.0 overlay: each line unsupported,
+# no stat, condition or note changed), and no reader (checked: git grep -i "breaking_stealth|breaking Stealth|First Trap|
+# Devastating Devices|Prospero's Pact|Careful Planning|lucky_damage|surpassing_rearm" over builder / engine on mech-r1,
+# gem-10 and parse-3, 18 Dec: only gem-10's Chain Reaction (r10_gemr1.chain_reaction_for, GEMR20 a441dea1b) models the
+# same Stealth trap sequence, for its support's own 10% per trap; models.HAZARD_REARM_LINE is anchored on "Hazards have",
+# so the "First Trap:" rearm lines don't reach it; poe2db not consulted: UNVERIFIED there).
+# KeywordPopups Trap (1.0): "Traps will not Trigger while you are in Stealth, but throwing a Trap does not break Stealth
+# ... If multiple Traps would Trigger at the same time (such as when you break Stealth), they Trigger in the order in which
+# they were placed"; Stealth: "Skill Cooldowns do not recover while in Stealth".
+# Model (no flat rate: the build's own Stealth entries and the main trap's throws; the player who takes these plays to
+# feed them): the same sequence as GEMR20's chain_reaction_factor (gem-10; to be unified at the merge): Stealth entries a
+# second E (stealth.ambush_model's published build.stealth_entries: Shroud, Duplicity, the Assassin's, Curtain Call, at
+# their own rates); traps a sequence N = min(Trap Limit, the main's stored uses, its throws per Stealth cycle U / E, at
+# least 1); the share of throws in a sequence S = min(1, N E / U). Trap k (k = 1, 2, 3) of a sequence is a share
+# w_k = S / N of the throws when N >= k (else 0). Each bonus is on ITS trap's Trigger only, so its mean over the throws:
+#   increased Damage / Immobilisation Buildup / Magnitude of Non-Damaging Ailments: INC at value x w_k on the main
+#     (exact for the mean, as damage is linear in the increased sum; the ailments' magnitude: PoB's EnemyShockMagnitude /
+#     EnemyChillMagnitude / EnemyFreezeBuildup, its own map of "magnitude of non-damaging ailments", ModParser 820);
+#   Lucky: PoB's LuckyHitsChance BASE at the summed chance x w_k on the main's Hits (linear in the chance up to PoB's
+#     100 cap);
+#   Surpassing rearm: trap k goes off 1 + (R + p_k) / 100 times where R is the main's own rearm sum (bridge
+#     hazardRearmSum; 0 when PoB has none); the rearmed Trigger isn't one "Triggered by breaking Stealth" (no bonus on
+#     it). DPS MORE (1 + sum_k w_k p_k / 100) / (1 + R / 100) (the boss staying on the trap through the re-arm time:
+#     traps.py's reading, LOW).
+# Not counted (labelled): other Trap skills of the same sequence (only the main's traps: an UNDERCOUNT); the use regained
+# on entering Stealth; Immobilisation Buildup and the ailments' magnitude move the boss's state only through PoB's own
+# readers of those stats.
+STEALTH_TRAP_ENTRY = "model-mechr31-stealth-trap-notables"
+STEALTH_TRAP_LINE = re.compile(r"^(First|Second|Third) Trap: (.+)$", re.I)
+STEALTH_TRAP_ORDER = {"first": 1, "second": 2, "third": 3}
+STEALTH_TRAP_BONUS = (  # (pattern on the text after "<Nth> Trap: ", kind)
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Damage$", re.I), "damage"),
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Immobilisation Buildup$", re.I), "immobilise"),
+    (re.compile(r"^(\d+(?:\.\d+)?)% increased Magnitude of Non-Damaging Ailments$", re.I), "ailments"),
+    (re.compile(r"^\+?(\d+(?:\.\d+)?)% Surpassing chance to Rearm$", re.I), "rearm"),
+    (re.compile(r"^(\d+(?:\.\d+)?)% chance for Damage with Hits to be Lucky$", re.I), "lucky"),
+)
+STEALTH_TRAP_LIMIT = 5.0  # (KeywordPopups Trap: "Your Trap Limit is 5"; GEMR20's TRAP_LIMIT)
+
+
+def stealth_trap_bonuses(texts) -> dict[tuple[int, str], float]:
+    """{(order 1-3, kind): summed value} from the build's "<First|Second|Third> Trap: ..." lines (see above)."""
+    out: dict[tuple[int, str], float] = {}
+    for t in texts or ():
+        m = STEALTH_TRAP_LINE.match(str(t or "").strip())
+        if not m:
+            continue
+        for pattern, kind in STEALTH_TRAP_BONUS:
+            if b := pattern.match(m.group(2).strip()):
+                key = (STEALTH_TRAP_ORDER[m.group(1).lower()], kind)
+                out[key] = out.get(key, 0.0) + float(b.group(1))
+                break
+    return out
+
+
+def stealth_trap_sequence(uses: float, entries: float, limit: float, stored: float) -> tuple[float, float]:
+    """(traps a sequence N, share of throws in a sequence S): GEMR20's chain_reaction_factor's N and S (above)."""
+    if uses <= 0 or entries <= 0:
+        return 0.0, 0.0
+    n = max(1.0, min(max(limit, 1.0), max(stored, 1.0), uses / entries))
+    return n, min(1.0, n * entries / uses)
+
+
+def stealth_trap_notables(texts, name: str, uses: float, entries: float, entries_how: str, limit: float,
+                          stored: float, rearm: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the "Traps Triggered by breaking Stealth" notables' bonuses on the main Trap skill `name` (see
+    above). `uses` its throws a second at its share, `entries` Stealth entries a second, `rearm` its own rearm sum %."""
+    bonus = stealth_trap_bonuses(texts)
+    if not bonus or not rules10.on():
+        return [], []
+    label = f"{name}: Traps Triggered by breaking Stealth (order bonuses)*"
+    lines = ", ".join(f"trap {k} {kind} {v:g}" for (k, kind), v in sorted(bonus.items()))
+    n, share = stealth_trap_sequence(uses, entries, limit, stored)
+    if n <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": STEALTH_TRAP_ENTRY,
+                     "basis": (f"the build enters no Stealth (no Shroud, Duplicity, Assassin entry or Curtain Call at "
+                               f"its own rate) or doesn't throw {name}, so no trap is Triggered by breaking Stealth: 0 "
+                               f"({lines})"),
+                     "play": f"These pay only when you throw {name} in Stealth and then break it: add a Stealth skill"}]
+    w = {k: (share / n if n >= k else 0.0) for k in (1, 2, 3)}
+    mods: list[dict] = []
+    total = lambda kind: sum(v * w[k] for (k, kd), v in bonus.items() if kd == kind)
+    if (d := total("damage")) > 0:
+        mods.append(raw_mod("Damage", "INC", d, name, tag=STEALTH_TRAP_ENTRY))
+    if (d := total("immobilise")) > 0:
+        mods.append(raw_mod("EnemyImmobilisationBuildup", "INC", d, name, tag=STEALTH_TRAP_ENTRY))
+    if (d := total("ailments")) > 0:
+        mods += [raw_mod(stat, "INC", d, name, tag=STEALTH_TRAP_ENTRY)
+                 for stat in ("EnemyShockMagnitude", "EnemyChillMagnitude", "EnemyFreezeBuildup")]
+    if (d := total("lucky")) > 0:
+        mods.append(raw_mod("LuckyHitsChance", "BASE", d, name, tag=STEALTH_TRAP_ENTRY, hit_only=True))
+    rearm_more = 1.0
+    if (d := total("rearm")) > 0:
+        rearm_more = (1 + max(rearm, 0.0) / 100 + d / 100) / (1 + max(rearm, 0.0) / 100)
+        mods.append(raw_mod("DPS", "MORE", 100 * (rearm_more - 1), name, tag=STEALTH_TRAP_ENTRY))
+    parts = [f"{kind} +{total(kind):.2f}{'%' if kind != 'rearm' else '% rearm'} on average"
+             for kind in ("damage", "immobilise", "ailments", "lucky", "rearm") if total(kind) > 0]
+    return mods, [{"label": label, "value": "; ".join(parts) + (f" (x{rearm_more:.3f} DPS)" if rearm_more > 1 else ""),
+                   "confidence": "MEDIUM-LOW", "entry": STEALTH_TRAP_ENTRY,
+                   "basis": (f"Stealth entries {entries:.3f}/s ({entries_how}); {name} {uses:.3f} throws/s, {stored:g} "
+                             f"stored uses (cooldowns don't recover in Stealth), Trap Limit {limit:g}: {n:.2f} traps a "
+                             f"sequence, {share:.0%} of throws in one; trap k is {share / n:.1%} of throws (k <= "
+                             f"{min(n, 3):.0f}); its bonus on its own Trigger only ({lines}); own rearm {rearm:g}% (the "
+                             "rearmed Trigger carries no bonus). PoB parses none of these lines (POE2T32232). Not "
+                             "counted: other Trap skills in the same sequence (an UNDERCOUNT), the use regained on "
+                             "entering Stealth"),
+                   "play": (f"Throw {name}'s stored uses while in Stealth, then break it: the first {min(n, 3):.0f} "
+                            "go off in order with these bonuses. Without the sequence: none of them")}]
+
+
+# --- "N% increased Spell Damage while wielding a Martial Weapon" (MECHR31; MECHR26's unread row 42, an UNDERCOUNT) -----
+# 1.0 tree: Spell Damage with Martial Weapons (small, 15%), Conjurer's Catalyst (30%), Spellblade (40%)
+# (statmap_tree10_special, spell_damage_+%_while_wielding_martial_weapon). PoB has no pattern for it (checked: ModParser
+# "martial weapon": only two other lines) and moves nothing (POE2T32236, Spark: 23.70 both ways; the plain "40% increased
+# Spell Damage" 33.09); nothing read it (checked: git grep -i "martial weapon" over builder / engine on mech-r1: gear's
+# dual-wield / Feral rules, alloys, essences, flasks' grenades only; gem-10 / parse-3 not searched: UNVERIFIED there).
+# KeywordPopups MartialWeapon (game-27464856 row 228): "Axes, Bows, Claws, Crossbows, Daggers, Flails, Maces,
+# Quarterstaves, Spears, Swords, Talismans and Traps are Martial Weapons". Read: PoB's own "N% increased Spell Damage"
+# while Weapon 1 or Weapon 2 is one of those (a Quarterstaff is PoB's Staff with sub-type Warstaff; a caster Staff,
+# Wand, Sceptre, Focus, Shield or Quiver is not). The weapon swap isn't read (named).
+MARTIAL_SPELL_LINE = re.compile(r"^(\d+(?:\.\d+)?)% increased Spell Damage while wielding a Martial Weapon$", re.I)
+MARTIAL_TYPES = frozenset({"One Hand Axe", "Two Hand Axe", "Bow", "Claw", "Crossbow", "Dagger", "Flail", "One Hand Mace",
+                           "Two Hand Mace", "Spear", "One Hand Sword", "Two Hand Sword", "Talisman", "TrapTool"})
+MARTIAL_SPELL_ENTRY = "model-mechr31-martial-spell-damage"
+
+
+def martial_weapon(item_type: str | None, sub_type: str | None) -> bool:
+    """A Martial Weapon by its PoB type (KeywordPopups MartialWeapon; a Quarterstaff: Staff / Warstaff)."""
+    return item_type in MARTIAL_TYPES or (item_type == "Staff" and sub_type == "Warstaff")
+
+
+def martial_spell_mods(texts, weapons) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the build's "N% increased Spell Damage while wielding a Martial Weapon" as PoB's plain Spell Damage
+    line when any of `weapons` [(type, sub_type)] (Weapon 1 / Weapon 2) is a Martial Weapon (see above)."""
+    from builder.search import models
+
+    value = sum(float(m.group(1)) for t in texts or () if (m := MARTIAL_SPELL_LINE.match(str(t or "").strip())))
+    if value <= 0:
+        return [], []
+    held = [t for t, s in weapons or () if martial_weapon(t, s)]
+    label = f"{value:g}% increased Spell Damage while wielding a Martial Weapon*"
+    if not held:
+        return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": MARTIAL_SPELL_ENTRY,
+                     "basis": "no Martial Weapon in Weapon 1 / 2 (KeywordPopups MartialWeapon): 0"}]
+    return [models.line("1% increased Spell Damage", value, tag=MARTIAL_SPELL_ENTRY)], [{
+        "label": label, "value": f"+{value:g}%", "confidence": "HIGH", "entry": MARTIAL_SPELL_ENTRY,
+        "basis": f"wielding {held[0]} (a Martial Weapon): PoB's own Spell Damage line, which PoB doesn't parse here "
+                 "(POE2T32236)"}]
+
+
 # --- "Ambushing Strikes are Lunaris Boosted" (the 1.0 dagger implicit; an UNDERCOUNT where a Stealth source feeds the
 # Ambushes) ---------------------------------------------------------------------------------------------------------
 # 1.0 KeywordPopups LunarisBoost (export 27404403): "Lunaris Boosted Strikes: Convert 100% of their Physical damage to

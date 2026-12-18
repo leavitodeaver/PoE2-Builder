@@ -815,3 +815,39 @@
     Heavy Stun / Life on Opening Blows, the bonus on those Hits' ailments. poe2db not checked (UNVERIFIED second source).
   sources: ["builder/search/mechr1.py (opening_blow_mods)", "builder/search/assumptions.py (models(), after totem_kind_limits)"]
   status: proposed
+- id: model-mechr31-stealth-trap-notables
+  title: 'Traps Triggered by breaking Stealth: Careful Planning, Devastating Devices, Prospero''s Pact ("First / Second / Third Trap: ...")'
+  kind: model
+  model: stealth_trap_notables
+  match: '^(First|Second|Third) Trap: '
+  stats: [first_trap_triggered_by_breaking_stealth_damage_+%, second_trap_triggered_by_breaking_stealth_immobilisation_buildup_+%, third_trap_triggered_by_breaking_stealth_non_damaging_ailment_effect_+%, first_trap_triggered_by_breaking_stealth_surpassing_rearm_chance_+%, second_trap_triggered_by_breaking_stealth_surpassing_rearm_chance_+%, third_trap_triggered_by_breaking_stealth_surpassing_rearm_chance_+%, first_trap_triggered_by_breaking_stealth_lucky_damage_chance_+%, second_trap_triggered_by_breaking_stealth_lucky_damage_chance_+%, third_trap_triggered_by_breaking_stealth_lucky_damage_chance_+%]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR31 (MECHR26's unread list rows 573-578 and 658-660, an UNDERCOUNT). PoB parses none of the lines (screen
+    POE2T32232, Fire Trap: nothing moves). No reader on mech-r1, gem-10 or parse-3; gem-10's Chain Reaction (GEMR20,
+    a441dea1b) models the same Stealth trap sequence for its own stat, and its N / S formula is reused here (to be unified
+    at the merge). Each bonus goes on its trap's Trigger only: the share S / N of the main trap's throws (N traps a
+    sequence from the build's Stealth entries, published by stealth.ambush_model, the Trap Limit, stored uses and throws).
+    Damage / Immobilisation Buildup / non-damaging ailment magnitude as INC, Lucky as PoB's LuckyHitsChance, the rearm as
+    DPS MORE over the main's own rearm sum (bridge hazardRearmSum). No Stealth entry: 0 with a note. Real PoB POE2T32235
+    (Fire Trap, Shroud every 6 s in the probe only, the lines on a ring): FullDPS 16.70 -> 28.11 (1 trap a sequence).
+    poe2db not checked (UNVERIFIED second source).
+  sources: ["builder/search/mechr1.py (stealth_trap_notables)", "builder/search/assumptions.py (after ambush_model)", "engine/bridge.lua (hazardRearmSum)"]
+  status: proposed
+- id: model-mechr31-martial-spell-damage
+  title: '"N% increased Spell Damage while wielding a Martial Weapon" (1.0 tree: Spell Damage with Martial Weapons, Conjurer''s Catalyst, Spellblade)'
+  kind: model
+  model: martial_spell_mods
+  match: '^\d+(?:\.\d+)?% increased Spell Damage while wielding a Martial Weapon$'
+  stats: [spell_damage_+%_while_wielding_martial_weapon]
+  skill: []
+  confidence: HIGH
+  notes: >-
+    MECHR31 (MECHR26's unread list row 42, an UNDERCOUNT). PoB has no pattern for it and moves nothing (POE2T32236, Spark:
+    23.70 both ways; the plain line 33.09). Read as PoB's own "N% increased Spell Damage" while Weapon 1 or 2 is a Martial
+    Weapon (KeywordPopups MartialWeapon, game-27464856 row 228: Axes, Bows, Claws, Crossbows, Daggers, Flails, Maces,
+    Quarterstaves, Spears, Swords, Talismans, Traps; a Quarterstaff is PoB's Staff / Warstaff, a caster Staff isn't).
+    The weapon swap isn't read (named).
+  sources: ["builder/search/mechr1.py (martial_spell_mods)", "builder/search/assumptions.py (models(), after opening_blow_mods)"]
+  status: proposed

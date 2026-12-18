@@ -9553,6 +9553,11 @@ class Assumptions:
         # (MECHR31: "Opening Blows deal N% increased Damage" / "... Critical Damage Bonus": PoB parses neither)
         mr31ob_mods, mr31ob_notes = mechr1.opening_blow_mods(line_texts)
         stat_mods, stat_notes = stat_mods + mr31ob_mods, stat_notes + mr31ob_notes
+        # (MECHR31: "N% increased Spell Damage while wielding a Martial Weapon", by the held Weapon 1 / 2)
+        mr31ms_held = [(getattr(o, "type", None), getattr(o, "sub_type", None))
+                       for slot, o in (getattr(build, "equipped", None) or {}).items() if slot in ("Weapon 1", "Weapon 2")]
+        mr31ms_mods, mr31ms_notes = mechr1.martial_spell_mods(line_texts, mr31ms_held)
+        stat_mods, stat_notes = stat_mods + mr31ms_mods, stat_notes + mr31ms_notes
         if main is not None and main.attack and rules10.on():  # (MECHR1: Wind Blades from the main group's support)
             mr1w_k = next((number((r.get("supportStats") or {}).get(mechr1.WIND_BLADE_STAT)) for r in build.call(
                 "activeSkills", supportStats=[mechr1.WIND_BLADE_STAT])["skills"] if r.get("name") == main.name
@@ -14682,6 +14687,27 @@ class Assumptions:
                     entries=source_lines, hands={k: mr1_stats.get(k) for k in mechr1.HAND_FIELDS})  # (MECHR2 A67-332)
                 mr1s_mods, mr1s_notes = mechr1.surprise_on_break(mr1_texts, mr1_stats, mr1_hit, main.name)
                 ambush_mods, ambush_notes = ambush_mods + mr1_mods + mr1s_mods, ambush_notes + mr1_notes + mr1s_notes
+            if mechr1.stealth_trap_bonuses(mr1_texts):
+                # (MECHR31: Careful Planning / Devastating Devices / Prospero's Pact, on a Trap main skill's Stealth
+                # sequence, from the entries ambush_model just published)
+                from builder.search.context import skill_types_of as mr31t_types
+
+                mr31t_kinds = set(mr31t_types(build.ctx, main.name))
+                if {"ThrowsTrap", "TriggeredByTrap", "Trapped"} & mr31t_kinds or "Trap" in main.name:
+                    mr31t_in = getattr(build, "stealth_entries", None) or {}
+                    try:
+                        mr31t_limit = number(build.call("stats", fields=["ActiveTrapLimit"]).get("ActiveTrapLimit"))
+                    except Exception:  # (a stand-in build without the read)
+                        mr31t_limit = 0.0
+                    mr31t_rates = build.call("useRates", indices=[main.group])["rates"] if main.group is not None else []
+                    mr31t_rate = next((r for r in mr31t_rates or [] if r.get("name") == main.name), {}) or {}
+                    mr31t_mods, mr31t_notes = mechr1.stealth_trap_notables(
+                        mr1_texts, main.name, number(models.at_main_share(ambush_stats).get("Speed")),
+                        number(mr31t_in.get("rate")), str(mr31t_in.get("how") or ""),
+                        mr31t_limit or mechr1.STEALTH_TRAP_LIMIT, number(mr31t_rate.get("storedUses")) or 1.0,
+                        number(next((r.get("hazardRearmSum") for r in skills if r.get("name") == main.name
+                                     and r.get("group") == main.group and not r.get("disabled")), None)))
+                    ambush_mods, ambush_notes = ambush_mods + mr31t_mods, ambush_notes + mr31t_notes
             mr1_tail = float(mr1_hit.get("tailwind") or 0) * float(mr1_hit.get("entries") or 0)
             if mr1_tail > 0:
                 tw_old = next((models.number(n.get("value")) for n in hand_notes
