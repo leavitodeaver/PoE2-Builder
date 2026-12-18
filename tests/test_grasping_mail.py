@@ -26,7 +26,16 @@ def test_grasping_mail_rolls_ring_caster_and_minion_mods_but_other_body_armours_
     assert any("Cast Speed" in line for line in lines)  # a ring suffix
     assert any(line.startswith("Minions") for line in lines)  # a Genesis Tree minion mod
     assert any("maximum Energy Shield" in line or "Armour" in line for line in lines)  # its own body-armour mods stay
-    assert len({(a.group, a.type) for a in grasping}) == len(grasping)  # still one affix per group
+    # still one affix per PoB group. (ITEMS27, the TRAIN185 fix: STALE TEST, the code is right.) Since ITEMS17 / 18
+    # `group` is the game FAMILY exclusion key and PoB's group is `pob_group`; several PoB groups share one family, as
+    # the game rolls them (game-27464856 Mods.Families: the six base-defence prefixes LocalIncreasedPhysicalDamage-
+    # ReductionRating / EvasionRating / EnergyShield and LocalBaseArmourAnd... -> 2670 BaseLocalDefences; ReducedBleed /
+    # Burn / PoisonDuration -> 30 ReducedAilmentDuration), so (group, type) repeats 7 times while the 62 mods are the
+    # same as main's
+    assert len({(a.pob_group or a.group, a.type) for a in grasping}) == len(grasping)
+    shared = {k for k in {(a.group, a.type) for a in grasping}
+              if sum(1 for a in grasping if (a.group, a.type) == k) > 1}
+    assert shared <= {("BaseLocalDefences", "Prefix"), ("ReducedAilmentDuration", "Suffix")}, shared
     # the mod's own spawn order decides: flat-% Evasion lists body_armour 0 before ring 1, so it stays out
     assert not any(a.id.startswith("IncreasedEvasionRating") for a in grasping)
     other = next(b["name"] for b in p.ctx.data.bases if b.get("subType") == "Armour/Evasion/Energy Shield"
