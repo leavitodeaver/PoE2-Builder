@@ -387,6 +387,119 @@ def boosted_intimidate_mods(texts, boosted_up) -> tuple[list[dict], list[dict]]:
         "play": f"Boost the main skill to feed it: without a Boosted Intimidate x1.000; here {up:.0%} of the fight"}]
 
 
+# --- The Shade notables (MECHR33; MECHR26's unread rows 1505 / 1506, UNDERCOUNTS) ------------------------------------
+# Both are the only carriers of their stats (checked: every game-27491293 table row with your_shades_are_spectral /
+# enemies_in_2m_of_your_shades_are_haunted: PassiveSkills 4923 Veil Beyond Death, 4942 Whispers from the Dark); PoB has no
+# Shade and no Haunted (checked: "haunt" over PoB's Modules and ModParser: none).
+# - Veil Beyond Death "Your Shades are Spectral": KeywordPopups SpectralShade (1150) "Spectral Shades have 100% of Physical
+#   damage converted to Chaos damage". A Shade's only damage is its Echo of your Ambushing Melee Attack (KeywordPopups
+#   Shade 1108), the Shades' part of each Ambush stealth's build.ambush_hit "shade_each" (over a plain use) at the Ambush
+#   share. The Echo's Physical part (PoB's PhysicalHitAverage over the summed type averages) meets the boss's Chaos
+#   mitigation instead of its Physical: infiltrator.chaos_against_physical, as Spectral Impale reads it (A67-54): Chaos
+#   (1 - the boss's Chaos resistance) x its Chaos damage taken against Physical (its Armour at one Shade's Echo hit,
+#   PoB's 1 - A / (A + 10 x hit)) x its Physical damage taken (PoB's EffMult fields exist only in its CALCS mode, so
+#   POE2T32493 / 32494 read none). The Echo's raw Physical hit: PoB's PhysicalHitAverage over the Ambush more (the
+#   model's own, read back from the hit) and the Physical taken, PoB's Armour formula inverted, x one Shade's part
+#   (shade_each / shades). The player's Armour / Chaos penetration isn't counted. Given as PoB's final DPS MORE on the
+#   main skill (DpsMultiplier, CalcOffence 4065: hit DPS after mitigation), as Spectral Impale's: a "more Damage" line
+#   grew the hit itself, so PoB's Armour let more of it through (POE2T32499: 18.4% installed, Physical x1.32), its
+#   ailments with it (POE2T32495: BleedDPS 197 -> 254), and the hit read back next pass carried it. PoB's DPS multiplier
+#   still raises ailment stack potential (CalcOffence 5254; POE2T32500: TotalDPS x1.191 = the note, BleedDPS x1.049): a
+#   small OVERCOUNT on ailments, named (an Echo now Chaos can't Bleed from its Physical and may Poison: neither
+#   counted). The Echo's scaled amount is kept (which
+#   modifiers scale converted damage in 1.0 is not re-derived here: UNVERIFIED, RE-CHECK at 1.0, r10/recheck/MECHR33.md);
+#   given as more Damage on the main skill over its whole Ambush multiplier. No Shade Echo: 0. Against a boss whose armour
+#   cuts Physical less than its Chaos resistance cuts Chaos, it is a loss, said as such (the notable is then a choice).
+# - Whispers from the Dark "Enemies within 2 metres of your Shades are Haunted": KeywordPopups Haunted (1139) "Damaging
+#   Ailments inflicted on Haunted enemies deal 10% more damage over time" (BuffDefinitions 3628 Haunted:
+#   damaging_ailment_effect_on_self_+%_final_from_haunted). A Shade stands where you stood (Shade: "Shades cannot move"),
+#   so the boss is within 2 m of one when you fight within 2 m of it (PoB's enemyDistance, the conditions' choice; unset:
+#   the melee 2 m) while one stands (stealth.shade_presence, build.ambush_hit "shade_up"). Given as 10% x that share more
+#   AilmentMagnitude on Bleeding, Poison and Ignite (PoB PoE2 builds a damaging ailment from the hit and scales it by
+#   AilmentMagnitude with its own keyword, CalcOffence 5204-5213 / 5353: a Damage mod doesn't reach it, POE2T32493; one
+#   mod per keyword, so Shock / Chill magnitudes aren't touched). Minions' ailments not counted (the lower reading).
+SPECTRAL_SHADES = re.compile(r"^Your Shades are Spectral$", re.I)
+SHADE_HAUNTED = re.compile(r"^(?:Enemies|Targets) within (\d+(?:\.\d+)?) metres? of your Shades are Haunted$", re.I)
+HAUNTED_MORE = 10.0  # (KeywordPopups Haunted 1139)
+SHADE_FIELDS = ("PhysicalHitAverage", "FireHitAverage", "ColdHitAverage", "LightningHitAverage", "ChaosHitAverage")
+DAMAGING_AILMENT_KEYWORDS = ("Bleed", "Poison", "Ignite")
+SPECTRAL_ENTRY, SHADE_HAUNTED_ENTRY = "model-mechr33-spectral-shades", "model-mechr33-shade-haunted"
+
+
+def spectral_shade_mods(texts, hit: dict | None, stats: dict, main_name: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Veil Beyond Death: the Shades' Echoes' Physical part at the boss's Chaos mitigation (see above).
+    `hit`: stealth's build.ambush_hit; `stats`: SHADE_FIELDS of the main skill and the boss's "_chaos_resist",
+    "_armour", "_chaos_taken", "_phys_taken" (PoB's config and enemyTaken)."""
+    from builder.preview.infiltrator import chaos_against_physical
+    from builder.search import models
+
+    if not any(SPECTRAL_SHADES.match(str(t or "").strip()) for t in texts or ()):
+        return [], []
+    hit = hit or {}
+    label = f"Spectral Shades (Veil Beyond Death)*"
+    shade_each, rate = max(models.number(hit.get("shade_each")), 0.0), models.number(hit.get("rate"))
+    uses = models.number(stats.get("_uses"))
+    share = min(1.0, rate / uses) if uses > 0 else 0.0
+    if shade_each <= 0 or share <= 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": SPECTRAL_ENTRY,
+                     "basis": "no Shade Echoes your Ambushes (no Ambushing Melee Attack with a Shade in range): 0",
+                     "play": "Ambush with a Melee Attack beside your Shades: without that x1.000"}]
+    total = sum(max(models.number(stats.get(f)), 0.0) for f in SHADE_FIELDS[:5])
+    phys = max(models.number(stats.get("PhysicalHitAverage")), 0.0)
+    p = phys / total if total > 0 else 0.0
+    armour, phys_taken = models.number(stats.get("_armour")), models.number(stats.get("_phys_taken")) or 1.0
+    landed = phys / (1 + max(models.number(hit.get("more")), 0.0)) / phys_taken  # (one plain use's, after Armour)
+    raw = (10 * landed + math.sqrt(100 * landed ** 2 + 40 * landed * armour)) / 20 if armour > 0 else landed
+    echo_hit = raw * shade_each / max(models.number(hit.get("shades")), 1.0)  # (one Shade's Echo, before Armour)
+    ce, pe = chaos_against_physical(models.number(stats.get("_chaos_resist")), models.number(stats.get("_chaos_taken"))
+                                    or 1.0, armour, echo_hit)
+    pe *= phys_taken
+    r = ce / pe
+    delta = share * shade_each * p * (r - 1)
+    more = models.number(hit.get("more"))
+    x = delta / (1 + more) if 1 + more > 0 else 0.0
+    mods = [models.raw_mod("DPS", "MORE", 100 * x, main_name, tag=SPECTRAL_ENTRY)] if abs(x) > 1e-9 else []
+    return mods, [{
+        "label": label, "value": f"x{1 + x:.3f} on hits", "confidence": "MEDIUM-LOW", "entry": SPECTRAL_ENTRY,
+        "basis": (f"the Shades' Echoes are {share * shade_each:.1%} of a use on average ({hit.get('how') or ''}); "
+                  f"{p:.0%} of the hit is Physical, which as Chaos meets the boss's Chaos resistance and damage taken "
+                  f"x{ce:.3f} instead of its Armour (at an Echo's {echo_hit:.0f} Physical) and Physical damage taken "
+                  f"x{pe:.3f} (x{r:.2f}); the Echo's scaled amount kept, your penetration not counted (UNVERIFIED, "
+                  f"RE-CHECK at 1.0). PoB's DPS multiplier also lifts ailment stacking a little (a small OVERCOUNT)"),
+        "play": ("Spectral Shades pay against armour: " if r > 1 else "Spectral Shades cost damage here (the boss's "
+                 "Chaos resistance cuts more than its armour): ") + f"x{1 + x:.3f} on hits, ailments unchanged"}]
+
+
+def shade_haunted_mods(texts, hit: dict | None, distance: float | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Whispers from the Dark: Haunted (10% more ailment damage over time) at the share of the fight a
+    Shade stands within its radius of the boss (see above). `distance`: your distance from the boss in metres."""
+    from builder.search import models
+    from builder.search.conditions import MELEE_DISTANCE
+
+    radius = max((float(m.group(1)) for t in texts or () if (m := SHADE_HAUNTED.match(str(t or "").strip()))),
+                 default=0.0)
+    if radius <= 0:
+        return [], []
+    label = f"Haunted near your Shades (Whispers from the Dark)*"
+    up, how = (hit or {}).get("shade_up") or (0.0, "no Ambush model ran (no Stealth source or not an Attack main)")
+    at = distance if distance and distance > 0 else MELEE_DISTANCE
+    near = at <= radius
+    u = min(max(models.number(up), 0.0), 1.0) if near else 0.0
+    if u <= 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": SHADE_HAUNTED_ENTRY,
+                     "basis": (f"you fight {at:g} m from the boss, beyond {radius:g} m of your Shades (they stand where "
+                               "you stood): 0" if not near else f"no Shade stands ({how}): 0"),
+                     "play": f"Make Shades and fight within {radius:g} m of the boss: without that x1.000"}]
+    value = HAUNTED_MORE * u
+    return [models.raw_mod("AilmentMagnitude", "MORE", value, keywords=[k], tag=SHADE_HAUNTED_ENTRY)
+            for k in DAMAGING_AILMENT_KEYWORDS], [{
+        "label": label, "value": f"+{value:.1f}% more ailment damage on average", "confidence": "MEDIUM-LOW",
+        "entry": SHADE_HAUNTED_ENTRY,
+        "basis": (f"Haunted's 10% more damage over time from Damaging Ailments (KeywordPopups) while a Shade stands "
+                  f"within {radius:g} m of the boss: you fight {at:g} m away, and {how}. Minions' ailments not counted"),
+        "play": f"Fight within {radius:g} m of the boss and keep a Shade standing: without one x1.000"}]
+
+
 # --- Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters" (MECHR32; MECHR26's unread
 # row 1763, an UNDERCOUNT for Pin builds against an armoured boss) ---------------------------------------------------------
 # 1.0 tree notable (hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies; its only carrier, checked:

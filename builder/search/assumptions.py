@@ -14703,6 +14703,22 @@ class Assumptions:
             # gained on entering Stealth, the Tailwind model re-run with those entries and the change in stacks added)
             mr1_hit = getattr(build, "ambush_hit", None) or {}
             mr1_texts = [e["text"] for e in source_lines]
+            if any(mechr1.SPECTRAL_SHADES.match(t.strip()) or mechr1.SHADE_HAUNTED.match(t.strip()) for t in mr1_texts):
+                # (MECHR33: Veil Beyond Death / Whispers from the Dark on this pass's Shades)
+                from builder.preview.infiltrator import SPECTRAL_TAKEN_KINDS as mr33sh_kinds
+
+                mr33sh_cfg = (build.call("getConfig") or {}).get("input") or {}
+                mr33sh_taken = build.call("enemyTaken", kinds=mr33sh_kinds) or {}
+                mr33sh_stats = {**build.call("stats", fields=list(mechr1.SHADE_FIELDS)),
+                                "_uses": number(models.at_main_share(ambush_stats).get("Speed")),
+                                "_chaos_resist": number(mr33sh_cfg.get("enemyChaosResist")),
+                                "_armour": number(mr33sh_cfg.get("enemyArmour")),
+                                "_chaos_taken": number(mr33sh_taken.get("hit")) if mr33sh_taken.get("found") else 1.0,
+                                "_phys_taken": number(mr33sh_taken.get("phys")) if mr33sh_taken.get("found") else 1.0}
+                mr33sp_mods, mr33sp_notes = mechr1.spectral_shade_mods(mr1_texts, mr1_hit, mr33sh_stats, main.name)
+                mr33ha_mods, mr33ha_notes = mechr1.shade_haunted_mods(mr1_texts, mr1_hit, fissure_distance(build))
+                ambush_mods = ambush_mods + mr33sp_mods + mr33ha_mods
+                ambush_notes = ambush_notes + mr33sp_notes + mr33ha_notes
             if mechr1.ambush_blood_pct(mr1_texts) > 0 or any(mechr1.SURPRISE_ON_BREAK.match(t.strip()) for t in mr1_texts):
                 mr1_stats = {**stats, **build.call("stats", fields=["TotalDPS", "Speed", "AverageHit", "CritChance",
                                                                    "CritMultiplier", "CombinedDPS", "SkillDPS",

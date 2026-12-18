@@ -1079,3 +1079,42 @@
     Its other line "Enemies Pinned by you deal 25% reduced Damage" is a defence line (not this lane). Pure tests only.
   sources: ["builder/search/models.py (CURSE_PINNED_HOLD, curse_pinned_hold)", "builder/search/conditions.py (curse_uses)"]
   status: proposed
+- id: model-mechr33-spectral-shades
+  title: '"Your Shades are Spectral" (Veil Beyond Death): the Shades'' Echoes'' Physical as Chaos'
+  kind: model
+  model: spectral_shade_mods
+  match: '^Your Shades are Spectral$'
+  stats: ['your_shades_are_spectral']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR33 (MECHR26's unread row 1505, an UNDERCOUNT or a loss). PassiveSkills 4923 is the stat's only carrier (checked:
+    every game-27491293 table row with it); KeywordPopups SpectralShade (1150): 100% of Physical converted to Chaos. The
+    Shades' Echo part of the Ambush (stealth build.ambush_hit shade_each at the Ambush share), its Physical part at the
+    boss's Chaos resistance x Chaos taken instead of its Armour (at one Echo's hit) x Physical taken
+    (infiltrator.chaos_against_physical, as Spectral Impale; the Echo's raw hit from PoB's Armour formula inverted);
+    the Echo's scaled amount kept, the player's penetration not counted (UNVERIFIED, RE-CHECK at 1.0). Given as PoB's
+    final DPS MORE on the main skill (a "more Damage" line grew the hit against Armour and the ailments: POE2T32495 /
+    32499); POE2T32500: TotalDPS 77.48 -> 92.27 (x1.191 = the note; armour at an Echo's hit), BleedDPS x1.049 (PoB's
+    DPS multiplier lifts ailment stack potential: a small OVERCOUNT, named). No Echo: 0.
+  sources: ["builder/search/mechr1.py (spectral_shade_mods)", "builder/search/assumptions.py (models(), the Ambush block)"]
+  status: proposed
+- id: model-mechr33-shade-haunted
+  title: '"Enemies within 2 metres of your Shades are Haunted" (Whispers from the Dark)'
+  kind: model
+  model: shade_haunted_mods
+  match: '^(?:Enemies|Targets) within (\d+(?:\.\d+)?) metres? of your Shades are Haunted$'
+  stats: ['enemies_in_2m_of_your_shades_are_haunted']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR33 (MECHR26's unread row 1506, an UNDERCOUNT). PassiveSkills 4942 is the stat's only carrier (checked: every
+    game-27491293 table row with it). KeywordPopups Haunted (1139): Damaging Ailments on Haunted enemies deal 10% more
+    damage over time; PoB has no Haunted. A Shade stands where you stood, so the boss is within 2 m of one when you fight
+    within 2 m (PoB's enemyDistance; unset: the melee 2 m) while one stands (stealth.shade_presence: a Shade every
+    1 / makers + 1 / speed s living its duration). AilmentMagnitude MORE 10 x that share on Bleed / Poison / Ignite
+    (one mod per keyword). POE2T32494 (Shadow Assault + Shroud, custom Bleeding): BleedDPS 197.45 -> 208.40 (x1.055,
+    one Shade standing 55% of the fight). Minions' ailments not counted.
+  sources: ["builder/search/mechr1.py (shade_haunted_mods)", "builder/preview/stealth.py (shade_presence)",
+            "builder/search/assumptions.py (models(), the Ambush block)"]
+  status: proposed

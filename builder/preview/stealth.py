@@ -538,6 +538,21 @@ def darkness_spent_lines(texts: list[str], darkness: float, cycle: float) -> tup
     return mods, notes
 
 
+def shade_presence(makers: float, speed: float, seconds: float, survive: float = 0.0,
+                   shades: float = 0.0) -> tuple[float, str]:
+    """(MECHR33: Whispers from the Dark) (share of the fight at least one of your Shades stands, how): a Shade made each
+    Stealth entry that leaves one (Shroud, the Assassin's entries, Scapegoat, Curtain Call: `makers` a second), one cycle
+    (1 / makers + 1 / speed, as shades_alive) apart, each living `seconds`: min(1, seconds / cycle). Perfect Crime's soak
+    (fewer Shades than living their duration: `shades` of `survive`) scales it down by that ratio (LOW)."""
+    if makers <= 0 or speed <= 0 or seconds <= 0:
+        return 0.0, "no Shade maker (Shroud, Into the Shadows / Bloodstalker, Scapegoat, Curtain Call): 0"
+    cycle = 1 / makers + 1 / speed
+    up = min(1.0, seconds / cycle)
+    worn = min(1.0, shades / survive) if survive > 0 and shades < survive else 1.0
+    return up * worn, (f"a Shade every {cycle:.2f} s living {seconds:g} s: one standing {up * worn:.0%} of the fight"
+                       + (f" (x{worn:.2f}: Perfect Crime's soak kills them sooner)" if worn < 1 else ""))
+
+
 def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """The main skill's average more damage from the build's own Ambushes, and its labelled notes. Stealth sources:
     Shroud at its use rate; Duplicity at its triggers (PREVIEW5: pressed AND the boss's next landing Hit,
@@ -716,7 +731,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         # range 50% less x its Darkness / Ambushing damage), each an Ambushing Hit by you: mechr1's Corrupted Blood
         build.ambush_hit = {"rate": 1 / cycle, "each": own_each, "more": max(more, 0.0), "entries": unbroken_total,
                             "shade_each": max(each - own_each, 0.0), "shades": shades,
-                            "tailwind": tree.get("tailwind", 0), "how": f"{sources}: an Ambush every {cycle:.2f} s"}
+                            "tailwind": tree.get("tailwind", 0), "how": f"{sources}: an Ambush every {cycle:.2f} s",
+                            "shade_up": shade_presence(makers, speed, shade_seconds, survive, shades)}
     except AttributeError:  # (a stand-in build without attributes)
         pass
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
