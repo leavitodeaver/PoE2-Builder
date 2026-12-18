@@ -13193,6 +13193,13 @@ class Assumptions:
                 distance=fissure_distance(build))  # (MECHB114: the branches' reach, A61-7)
             hand_mods, hand_notes = hand_mods + fis_mods, hand_notes + fis_notes
             hit_cut(build, fis_mods, main.name)  # (MECHB57: the Fissures' hits a use, models.HIT_CUT_PER_USE)
+        if main is not None and group and main.name == r10_gemr1.EARTHREND:  # (GEMR33: 1.0's Fissure skill, its count)
+            er_got = next((x for x in build.call("activeSkills", levelStats=[main.name], supportStats=[
+                models.FISSURE_EXTRA_STAT])["skills"] if x["name"] == main.name and x.get("group") == group["index"]), {})
+            er_mods, er_notes = r10_gemr1.earthrend_for(main, er_got.get("levelStats") or {}, er_got.get("supportStats") or {},
+                                                        [e["text"] for e in source_lines], forbidden)
+            hand_mods, hand_notes = hand_mods + er_mods, hand_notes + er_notes
+            hit_cut(build, er_mods, main.name)
         if main is not None and main.name in models.DELAYED_LANDING:  # (MECHB70, R65-8: the fall a moving boss leaves)
             fall_stats = (next((x for x in build.call("activeSkills", levelStats=[main.name])["skills"]
                                 if x["name"] == main.name and x.get("group") == group["index"]), {}).get("levelStats")

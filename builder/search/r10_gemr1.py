@@ -7632,3 +7632,68 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
                              f"(BatwingBrumePlayer); the 0.33 s taken as fixed (MEDIUM-LOW)"),
                    "play": (f"Keep {BATWING_LIMIT:g} storms on the boss: recast {BATWING} as its cooldown allows"
                             + (", from Stealth when you can (50% longer storms)" if share > 0 else ""))}]
+
+
+# (GEMR33 row 1b, the manager 18 Dec 09:22; an UNDERCOUNT) Earthrend's extra Fissures. 1.0 makes Earthrend a Fissure skill
+# (EarthrendPlayer: SkillType.CreatesFissure; its alternate quality skill_additional_fissure_chance_%), so the Fissure
+# supports (base_number_of_additional_fissures: Upheaval 1, Seismic Upheaval 2, Kaom's Madness 3) and every "chance to
+# create an additional Fissure" line reach it, but models.FISSURE_SETS (MECHB48's count model) predates 1.0 and leaves it
+# out, so the build scored ONE Fissure a use (PoB's one hit, preview.skills' x2 with the eruption) whatever its count.
+# Sources of the chance (checked: Stats ids holding "fissure" on Mods, PassiveSkills, GrantedEffectStatSets,
+# GrantedEffectQualityStats, every other table with a stat column, game 27491293): the plain skill_additional_fissure_
+# chance_% (Mods AdditionalFissure1 40-60, the Amanamu mace suffixes 15-25 / 25-31, CorruptionUpgradeAdditionalFissure
+# Chance 20-40, TwistedEmpyreanVerisiumImplicitAdditionalFissures1 50, gem quality) and the 1.0 tree's / jewels'
+# surpassing_chance_%_to_create_an_additional_fissure (fissure11 / 14 / 15, area_attacks37-39 10 each, Clawed Hammer 15,
+# Splitting Ground 20, Devastation 30; JewelSurpassingFissure 6-10, JewelRadiusSurpassingFissure 3-4); the totem
+# variant totem_surpassing_chance_% has no carrier. Read by models.fissure_extra_chance (TREAD4 / RECHECK2: the plain
+# chance capped at 100%, the Surpassing one uncapped: each 100% one more Fissure). The count a use: 1 (its text: "a
+# damaging fissure") + the supports' + that chance. Each Fissure hits (the "Fissures" set); in melee the extras pass
+# through the boss like every line Fissure skill's (MECHB48's fan reading, R37-16, MEDIUM-LOW); each ends in a Buried
+# Blade, the aimed one's eruption at the boss (preview.skills), the extras' beyond it (LOW, as Earthshatter's end
+# spikes: not counted; a row counts them). Not read here: the extra Blades for the Blade readers (buried.py, FOR mech-r1).
+EARTHREND = "Earthrend"
+EARTHREND_ENTRY = "model-gemr33-earthrend-fissures"
+
+
+def earthrend_fissures(level_stats: dict, support_stats: dict, texts: list[str]) -> tuple[float, str]:
+    """(Fissures a use, how) for Earthrend: 1 + its supports' base_number_of_additional_fissures + the chance lines."""
+    from builder.search import models
+
+    extra = max(0.0, number(support_stats.get(models.FISSURE_EXTRA_STAT)))
+    own = number(level_stats.get(models.FISSURE_CHANCE_STAT))
+    chance = models.fissure_extra_chance(texts, own)
+    how = ", ".join(x for x in (f"+{extra:g} from its supports" if extra else "",
+                                f"+{chance:.2f} from the build's additional-Fissure chance" if chance else "") if x)
+    return 1.0 + extra + chance, how or "no extra-Fissure source"
+
+
+def earthrend_factor(fissures: float, eruption: float = 1.0, all_eruptions: bool = False) -> float:
+    """A use's damage with `fissures` Fissures over preview.skills' one Fissure + one eruption (`eruption`: an eruption's
+    hit over a Fissure's)."""
+    erupts = fissures if all_eruptions else 1.0
+    return (fissures + eruption * erupts) / (1.0 + eruption)
+
+
+def earthrend_for(main, level_stats: dict, support_stats: dict, texts: list[str],
+                  forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Earthrend as the main skill: its Fissures a use over the one already scored."""
+    from builder.preview import skills as preview_skills
+    from builder.search import models
+
+    if main is None or main.name != EARTHREND or EARTHREND_ENTRY in forbidden:
+        return [], []
+    n, how = earthrend_fissures(level_stats, support_stats, texts)
+    if n <= 1.0 + 1e-9:
+        return [], []
+    ratio = preview_skills.ERUPTION_PCT / preview_skills.EARTHREND_PCT
+    factor = earthrend_factor(n, ratio)
+    row = earthrend_factor(n, ratio, all_eruptions=True)
+    mod = models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (factor - 1), main.name), factor)
+    return [mod], [{
+        "label": "Earthrend's extra Fissures*", "value": f"x{factor:.3f}", "confidence": "LOW",
+        "basis": (f"{n:.2f} Fissures a use ({how}; 1.0: Earthrend creates Fissures, so the Fissure supports and the "
+                  f"'additional Fissure' lines reach it), each a hit at PoB's Fissure damage; in melee the extras pass "
+                  f"through the boss (MECHB48's fan reading, MEDIUM-LOW), their Buried Blades erupting beyond it (not "
+                  f"counted, LOW). Row: every eruption at the boss too, x{row:.3f}. Row: the extras miss, x1. Their "
+                  f"extra Blades aren't counted for the Blade skills (an UNDERCOUNT)"),
+        "play": "Stand at the boss so Earthrend's extra Fissures run through it"}]
