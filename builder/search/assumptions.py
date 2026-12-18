@@ -9262,6 +9262,14 @@ PARTIAL_CHILD_CUT = os.environ.get("POE2_PARTIAL_CHILD_CUT", "1") != "0"
 # model scaled keeps that scale AND takes the cut (composed: model x cut), never one overwriting the other.
 PRESS_RATED_CHILDREN = frozenset({models.BRAMBLES, conditions_mod.IMPLOSION})
 COMPOSE_CHILD_CUT = os.environ.get("POE2_COMPOSE_CHILD_CUT", "1") != "0"
+# (SEARCHB33; AUDIT92 A67-270, an OVERCOUNT) The cost cap (Assumptions.mana_cap's MANA_CAP_TAG line, the Runic Ward cap's
+# WARD_CAP_TAG) is a "DPS" MORE line on the MAIN skill only, so the main group's other active skills (the ones the main's
+# gem grants and triggers from its uses: Ice Fragments, Flesh Chunks ...) kept PoB's full rate: a main capped to x0.3
+# still added its children whole. child_entry_cuts now cuts each child of the capped main by the cap PoB holds
+# (main_use_cut: build.main_cost_cut, the share of PoB's pace its pools pay), taking the smaller of it and the Ward share
+# where both read (the held cut has the Ward cap's line in it: never cut twice). A child a model rates from the main's
+# real uses (`rated`) is not cut again. POE2_MAIN_CAP_CHILD_CUT=0: before.
+MAIN_CAP_CHILD_CUT = os.environ.get("POE2_MAIN_CAP_CHILD_CUT", "1") != "0"
 
 class Assumptions:
     def __init__(self, build: Build) -> None:
@@ -15752,6 +15760,12 @@ class Assumptions:
         hand_mods, pool_notes = models.poison_pool_model(hand_mods, hand_notes, self.poison_base(main, stats),
                                                          limit, forbidden, limit_how)
         hand_notes += pool_notes
+        # (SEARCHB33; objective.CLEAR_ADDED_NOTE) a model's clear-only credit, popped off its note: the clear score
+        # alone adds it (Objective.clear_damage), never the boss / per-monster DPS
+        from builder.search.objective import pop_clear_added as searchb33_pop
+
+        if hasattr(build.objective, "set_clear_added"):
+            build.objective.set_clear_added(searchb33_pop(hand_notes))
         build.objective.set_added({"Melting Maelstrom": pulse, "Eternal Hunt": hunt, "Mirror Breaker": raven,
                                    "Runic Tempering": tempering, "Thorns": thorn, "Riven Armour": riven,
                                    "Elemental Discharge": discharge, "Broken Stance": stance, "Grisly Pyre": pyre,
@@ -27426,6 +27440,12 @@ class Assumptions:
                 keep, why = 0.0, f"{parent} can't be used (PoB marks it disabled: the build's weapon)"
             elif parent in scales and number(scales[parent]) <= 0:
                 keep, why = 0.0, f"{parent} isn't used (press scale 0)"
+            elif MAIN_CAP_CHILD_CUT and (searchb33_cap := main_use_cut(build, parent, group["index"])) < 1:
+                # (SEARCHB33, A67-270: MAIN_CAP_CHILD_CUT's note) the capped main's children at the uses its pools pay
+                keep = searchb33_cap
+                if parent in ward and parent not in ("_share", "WardRecoveryPerSecond") and share < keep:
+                    keep = share
+                why = f"{parent} is used {keep:.1%} as often as PoB counts it (what its cost pools pay: its cost cap)"
             elif parent in ward and parent not in ("_share", "WardRecoveryPerSecond") and share < 1:
                 keep, why = share, f"{parent} is used {share:.0%} as often as planned (Runic Ward pays for that)"
             elif parent in models.FRAGMENT_GROUPS:  # (MECHB83, item 2: its fragments at its real uses, one hit a group)
