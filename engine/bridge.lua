@@ -7430,7 +7430,9 @@ function bridge.mainDamageInc()
 		physical = jsonNumber(list:Sum("INC", cfg, "Damage", "PhysicalDamage")),
 		cold = jsonNumber(list:Sum("INC", cfg, "Damage", "ColdDamage", "ElementalDamage")),
 		fire = jsonNumber(list:Sum("INC", cfg, "Damage", "FireDamage", "ElementalDamage")),
-		lightning = jsonNumber(list:Sum("INC", cfg, "Damage", "LightningDamage", "ElementalDamage")) }
+		lightning = jsonNumber(list:Sum("INC", cfg, "Damage", "LightningDamage", "ElementalDamage")),
+		-- (MECHR38) Chaos: Veil Beyond Death's Echo, converted to Chaos, takes Chaos + generic increases (RESEARCH127 E7)
+		chaos = jsonNumber(list:Sum("INC", cfg, "Damage", "ChaosDamage")) }
 end
 
 -- (POBA1, pobaudit1.attack_speed_cost_model) The main skill's modifiers to attack speed (its skillModList's "Speed" INC

@@ -20,7 +20,7 @@ def test_spectral_echoes_meet_chaos_mitigation():
     mods, (note,) = mechr1.spectral_shade_mods([VEIL], HIT, STATS, "Dagger Strike")
     # 25% of uses Ambush, the Shades' Echoes 1.5 of a use each: 0.375; 80% Physical; Chaos 0.75 vs Physical 0.75: x1
     # (MECHR37: no added hit source; the Echoes' Physical, 0.375 / 1.5 = 25% of a use's, out of Bleed and Impale)
-    assert note["value"] == "x1.000 on hits" and "RE-CHECK" in note["basis"]
+    assert note["value"] == "x1.000 on hits" and "no increased sums read" in note["basis"]  # (MECHR38: was RE-CHECK)
     assert [(m["name"], m["type"], m.get("keywordFlags")) for m in mods] == [
         ("AilmentMagnitude", "MORE", ["Bleed"]), ("ImpaleEffect", "MORE", None)]
     assert all(m["value"] == pytest.approx(-25.0) and m["skill"] == "Dagger Strike" for m in mods)

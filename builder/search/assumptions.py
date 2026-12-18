@@ -14760,7 +14760,8 @@ class Assumptions:
                                 "_chaos_resist": number(mr33sh_cfg.get("enemyChaosResist")),
                                 "_armour": number(mr33sh_cfg.get("enemyArmour")),
                                 "_chaos_taken": number(mr33sh_taken.get("hit")) if mr33sh_taken.get("found") else 1.0,
-                                "_phys_taken": number(mr33sh_taken.get("phys")) if mr33sh_taken.get("found") else 1.0}
+                                "_phys_taken": number(mr33sh_taken.get("phys")) if mr33sh_taken.get("found") else 1.0,
+                                "_damage_inc": build.call("mainDamageInc") or {}}  # (MECHR38: the Echo's Chaos scaling)
                 mr33sp_mods, mr33sp_notes = mechr1.spectral_shade_mods(mr1_texts, mr1_hit, mr33sh_stats, main.name)
                 mr33ha_mods, mr33ha_notes = mechr1.shade_haunted_mods(mr1_texts, mr1_hit, fissure_distance(build))
                 ambush_mods = ambush_mods + mr33sp_mods + mr33ha_mods
