@@ -1498,7 +1498,13 @@ def explosion_share(name: str | None, parried: float, frenzy: float, uses: float
 # did (checked: git grep "lasts for an additional" / "Parried Debuff lasts" on every tip, 16 Dec; models' Raise Shield
 # note named it unread). Read as added to the base before the build's increased / more Duration (the game's usual
 # order, MEDIUM): each Parried seconds PoB gave (bridge.parriedDuration, base x modifiers) x (base + added) / base,
-# with models.PARRIED_SECONDS (2 s, ParryPlayer's base_parry_duration_ms; Refutation's parry_duration_ms_+ is 0) as base.
+# with models.PARRIED_SECONDS (2 s, ParryPlayer's base_parry_duration_ms) as base.
+# (MECHR31, FIXUP11 18 Dec: an UNDERCOUNT, x1.95 at gem level 20) Refutation's parry_duration_ms_+ is NOT 0: a per-level
+# stat on RefutationPlayer, 0 at level 1, 400 / 900 / 1400 / 1900 ms at 5 / 10 / 15 / 20 (... 3050 at 40; checked by
+# FIXUP11: game-27464856 GrantedEffectStatSetsPerLevel, all 40 rows; overlay Skills/other.lua lists it), its text
+# "Parried Debuff lasts for an additional {0} seconds" (stat_descriptions), and PoB maps it nowhere (no SkillStatMap
+# entry). Read from the built skill's levelStats (REFUTATION_ADDED_STAT) and added to ITS base only, the same order.
+REFUTATION_ADDED_STAT = "parry_duration_ms_+"
 PARRIED_ADDED = re.compile(r"^Parried(?: Debuff)? lasts for an additional \+?(\d+(?:\.\d+)?) seconds?$", re.I)
 
 
@@ -1507,21 +1513,28 @@ def parried_added_seconds(texts) -> float:
     return sum(float(m.group(1)) for t in texts or () if (m := PARRIED_ADDED.match(str(t or "").strip())))
 
 
-def with_parried_added(got: tuple[dict, str], texts, names=("Parry", "Refutation")) -> tuple[dict, str]:
+def with_parried_added(got: tuple[dict, str], texts, names=("Parry", "Refutation"),
+                       own: dict[str, float] | None = None) -> tuple[dict, str]:
     """mecha2.parried_seconds' ({skill: Parried seconds}, how) with the added seconds (see above); `names` without a
-    PoB value get the base + the added seconds."""
+    PoB value get the base + the added seconds. `own` {skill: its own added seconds} (MECHR31, FIXUP11: Refutation's
+    parry_duration_ms_+ / 1000 at its level) on that skill's base only."""
     from builder.search.models import PARRIED_SECONDS, number
 
     add = parried_added_seconds(texts)
+    own = {k: max(float(v or 0.0), 0.0) for k, v in (own or {}).items() if float(v or 0.0) > 0}
     seconds, how = got if isinstance(got, tuple) and len(got) == 2 else ({}, "")
-    if add <= 0:
+    if add <= 0 and not own:
         return dict(seconds or {}), how
-    scale = (PARRIED_SECONDS + add) / PARRIED_SECONDS
-    out = {k: number(v) * scale if number(v) > 0 else PARRIED_SECONDS + add for k, v in (seconds or {}).items()}
+    out = {}
+    for k, v in (seconds or {}).items():
+        extra = add + own.get(k, 0.0)
+        out[k] = number(v) * (PARRIED_SECONDS + extra) / PARRIED_SECONDS if number(v) > 0 else PARRIED_SECONDS + extra
     for name in names:
-        out.setdefault(name, PARRIED_SECONDS + add)
-    return out, ((how + "; " if how else "") + f"+{add:g} s added to the {PARRIED_SECONDS:g} s base before the Duration "
-                 f"modifiers (\"Parried lasts for an additional\" lines, MEDIUM): x{scale:.2f}")
+        out.setdefault(name, PARRIED_SECONDS + add + own.get(name, 0.0))
+    parts = ([f"+{add:g} s added to the {PARRIED_SECONDS:g} s base before the Duration modifiers (\"Parried lasts for "
+              f"an additional\" lines, MEDIUM): x{(PARRIED_SECONDS + add) / PARRIED_SECONDS:.2f}"] if add > 0 else []) + [
+        f"{k}'s own +{v:g} s at its level (its parry_duration_ms_+, which PoB doesn't map; FIXUP11)" for k, v in own.items()]
+    return out, (how + "; " if how else "") + "; ".join(parts)
 
 
 # --- Greentusk in the off hand: "Engage applies Parried on Hit while in Off-hand" (MECHR4; an UNDERCOUNT before) -------

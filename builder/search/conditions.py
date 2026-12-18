@@ -19485,7 +19485,15 @@ class Conditions:
             eats = bool(({self.main_skill} | main_gems) & models.PARRY_CONSUMERS)
             self.build.parried_seconds = mecha2.parried_seconds(self.build)  # (R10 MECHAB1, 1.0.0 line 1713)
             # (MECHR4, an UNDERCOUNT before: the swords' / runes' / Greentusk's / Master at Arms' added Parried seconds)
-            self.build.parried_seconds = parry_mechr1.with_parried_added(self.build.parried_seconds, texts)
+            # (MECHR31, FIXUP11) Refutation's own per-level parry_duration_ms_+ (PoB maps it nowhere), at its built level
+            refute_own = {}
+            if any(s.name == "Refutation" for s in found):
+                refute_lv = next((r.get("levelStats") or {} for r in self.build.call(
+                    "activeSkills", levelStats=["Refutation"])["skills"]
+                    if r.get("name") == "Refutation" and not r.get("disabled")), {})
+                refute_own = {"Refutation": models.number(refute_lv.get(parry_mechr1.REFUTATION_ADDED_STAT)) / 1000}
+            self.build.parried_seconds = parry_mechr1.with_parried_added(self.build.parried_seconds, texts,
+                                                                         own=refute_own)
             for extra in (greentusk, sword_parry):  # (MECHR4: they ride the Parried seconds every parry_plan caller passes)
                 if extra[0]:
                     self.build.parried_seconds = ({**self.build.parried_seconds[0], **extra[0]},
