@@ -251,7 +251,14 @@ def charge_fed_rate(build, name: str) -> tuple[float, str]:
     if left <= 0:
         return 0.0, ""
     stats = getattr(build, "stats", None) or {}
-    most = max(number(stats.get(f"{kind}ChargesMax")), 1.0)
+    most = number(stats.get(f"{kind}ChargesMax"))
+    if most <= 0:  # (ROLES7, POE2T33386: build.stats carries only the objective's fields, so the maximum read 1 and the
+        # rate tried was the maximum times too high: 0.18/s for 3 held, a loss the round dropped; PoB's own maximum)
+        try:
+            most = number(build.call("stats", fields=[f"{kind}ChargesMax"]).get(f"{kind}ChargesMax"))
+        except Exception:  # (a test double with no engine)
+            most = 0.0
+    most = max(most, 1.0)
     rate = round(left / most, 4)
     return rate, (f"pressed each time the {kind} Charges reach the maximum: {left:.3f} {kind} Charges a second reach "
                   f"it / {most:g} held = {rate:.4f} presses a second (the build's own charge gains)")
