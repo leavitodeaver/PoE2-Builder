@@ -1,0 +1,81 @@
+# PBEXPORT8 (16 Dec 2026): the PBEXPORT lane's models (written by PBEXPORT10 for TRAIN185C's push blocker, 18 Dec:
+# test_cov66 test_every_code_ban_id_has_a_ledger_entry; the four ban ids in builder/search/models.py had no entry).
+
+- id: model-pbexport8-herald-of-chayula-explosion
+  title: "Herald of Chayula as the MAIN skill: its Explosion consumes Decay (1 Chaos per Decay, not weapon damage); PoB scored it as a weapon hit (models.herald_of_chayula_model)"
+  kind: model
+  model: herald_of_chayula
+  stats: []
+  skill: [Herald of Chayula]
+  confidence: LOW
+  notes: >-
+    PBEXPORT8 (the manager 16 Dec 05:13 item 2; an OVERCOUNT ~x33 with a strong bow, wrong in kind). 1.0 makes Herald of
+    Chayula a gem (Gems.lua SkillGemHeraldOfChayula); its Buff and Dreamer's Wrath sets carry base_deal_no_damage, so a
+    Herald main is scored on the Explosion set (HeraldOfChayulaExplosionPlayer), which PoB scores as a weapon hit at the
+    attack rate (probe POE2T29507: 2.56 DPS on a Normal Crude Bow, 84.9 on a rare one). The game:
+    skill_deal_X_chaos_damage_per_decay_consumed 1, "explosions of Chaos damage which are not based on your weapon",
+    set off by an Attack Killing Blow (none on a lone boss) or Dreamer's Wrath presses. So the Explosion's DPS is the
+    build's own Decay on the boss a second (preview.soul.decay_sources) x 1 Chaos through the boss's Chaos resistance;
+    no Decay source: held at AILMENT_FLOOR (1%). Not counted: Attack / Chaos modifiers on the explosion (an UNDERCOUNT),
+    the presses' time (LOW). Banning this entry leaves PoB's weapon-hit reading.
+  sources: ["builder/search/models.py (herald_of_chayula_model, HERALD_CHAYULA_ENTRY)", "builder/search/assumptions.py (herald_of_chayula_model caller)"]
+  status: proposed
+
+- id: model-pbexport8-herald-of-chayula-gem
+  title: "Herald of Chayula's GEM beside another main: its Decay on non-Herald Attack hits and the build's other Decay, exploded by Dreamer's Wrath (models.herald_of_chayula_gem_model)"
+  kind: model
+  model: herald_of_chayula_gem
+  stats: []
+  skill: [Herald of Chayula]
+  confidence: LOW
+  notes: >-
+    PBEXPORT8 (the manager 16 Dec 05:26 (a); an UNDERCOUNT). The socketed gem's Decay a hit and its explosions were
+    counted only through the Acolyte node Herald of the Dreamer (preview/new_nodes.py); PoB scores neither (POE2T29506:
+    the Herald group adds nothing to Full DPS). Read as the node's (one rule, the node's wins when both are held): the
+    gem's Decay a non-Herald Attack hit at the gem's level x the main's attack hits on the boss, plus the build's other
+    Decay sources (Contagion, Essence Drain, Profane Ritual), each consumed once at 1 Chaos per Decay through the boss's
+    Chaos resistance. A Herald-typed main inflicts none of the gem's Decay (AUDIT97 A67-338:
+    skill_grants_apply_X_decay_on_hit_with_non_herald_attacks), but its hits still explode the build's other Decay
+    (PBEXPORT9). No attack hits from the main: 0 (AUDIT75 A67-120). Not counted: other attacks' hits, Attack / Chaos
+    modifiers on the explosion (UNDERCOUNTS), the presses' time (LOW).
+  sources: ["builder/search/models.py (herald_of_chayula_gem_model, HERALD_CHAYULA_GEM_ENTRY)", "builder/search/assumptions.py (herald_of_chayula_gem)"]
+  status: proposed
+
+- id: model-pbexport8-soulbreaker
+  title: "Soulbreaker: a Chaos nova of 10% of the boss's Energy Shield when a supported skill breaks it, once a fight (models.soulbreaker_model)"
+  kind: model
+  model: soulbreaker
+  stats: []
+  skill: [Soulbreaker]
+  confidence: LOW
+  notes: >-
+    PBEXPORT8 (the manager 16 Dec 05:26 (b); an UNDERCOUNT against bosses with Energy Shield). SupportSoulbreakerPlayer
+    triggers_soulbreaker_on_breaking_enemy_energy_shield; the nova TriggeredSoulbreakerPlayer
+    support_soulbreaker_%_enemy_energy_shield_dealt_as_chaos_damage 10. PoB maps the stat nowhere (checked: the
+    overlay's SkillStatMap, the vendor's SkillStatMap / Modules, engine/*.lua: no reader), so it scored 0. The boss's
+    Energy Shield is the preset's (bosses.pool; 0 for Ash, the Bodach, Olroth, the Aberration) and no preset regains ES
+    in the fight (bosses' R39-9 note), so one nova a fight, from a supported skill at its share of the build's damage
+    (LOW). The nova comes off the pool the build must clear: added = DPS x nova / (pool - nova), through the boss's
+    Chaos resistance. Not counted: damage modifiers on the nova (an UNDERCOUNT); a Life bar's own ES (more breaks)
+    UNVERIFIED.
+  sources: ["builder/search/models.py (soulbreaker_model, SOULBREAKER_ENTRY)", "builder/search/assumptions.py (soulbreaker)"]
+  status: proposed
+
+- id: model-pbexport8-bone-shrapnel-on-pin
+  title: "The Conqueror mod \"Trigger Bone Shrapnel when Pinning an enemy\": an explosion each time the build Pins the boss (models.bone_shrapnel_on_pin_model)"
+  kind: model
+  model: bone_shrapnel_on_pin
+  match: '^Trigger Bone Shrapnel when Pinning an enemy$'
+  confidence: LOW
+  notes: >-
+    PBEXPORT8 (the manager 16 Dec 05:26 (c); an UNDERCOUNT). ConquerorsGrantsTriggerBoneShrapnelOnPin1 (Mods, domain 30,
+    wands and staves; stat display_trigger_bone_shrapnel_on_pin; the one Mods row carrying it (checked: Mods.json by
+    stat, 27404403; RESEARCH115 A19 through ModGrantedSkills 154; poe2db not searched: "only" UNVERIFIED, nothing is
+    zeroed on it)). Its skill TriggeredBoneShrapnelOnPinPlayer ("Deal Physical Spell Area Damage when you Pin an
+    enemy"; 100% more vs Unique enemies; no cooldown) is not in PoB's 1.0 overlay (checked: no skills["...OnPin..."] in
+    Data/Skills), so PoB scores nothing. Rate: the build's own Pins of the boss a second from every source
+    (models.buildup_rate(stats, "Pin")); none: 0. Level: the highest whose ActorLevel the character's level reaches
+    (LOW, UNVERIFIED). Each hit its base Physical x2 vs a Unique through the boss's Physical reduction; Spell /
+    Physical / Area modifiers and crit not read (an UNDERCOUNT).
+  sources: ["builder/search/models.py (bone_shrapnel_on_pin_model, SHRAPNEL_PIN_ENTRY, SHRAPNEL_PIN_LEVELS)", "builder/search/assumptions.py (bone_shrapnel_on_pin_model caller)"]
+  status: proposed
