@@ -1186,3 +1186,23 @@
     Arsonist's Trap (that trap's own Ignites: read on that main only).
   sources: ["builder/search/mechr1.py (IGNITE_SPREAD, ignite_spread_model)", "builder/search/objective.py (clear_estimate)"]
   status: proposed
+- id: model-mechr36-totem-summoned-recently
+  title: '"N% increased Attack and Cast Speed if you''ve summoned a Totem Recently": the box at the share of the fight within 4 s of the build''s own totem placements'
+  kind: model
+  model: totem_placed_recently
+  match: '^\d+% increased Attack and Cast Speed if you''ve summoned a Totem Recently$'
+  confidence: MEDIUM
+  notes: >-
+    MECHR36 (row 2, the 1.0 tree's PoB-parsed lines no audit had judged; statmap_tree10 CONDITION row; an UNDERCOUNT
+    with a totem beside the main skill). PoB parses the line (Condition SummonedTotemRecently) but sets the condition
+    only for a totem MAIN (CalcPerform 425), and nothing set conditionSummonedTotemRecently: real PoB POE2T32711 (Boneshatter,
+    Ancestral Warrior Totem beside it) read 0; POE2T32713 / 32714 now x1.082 Speed (box on; the search weighs it at its
+    share). conditions.totem_placed_recently: placements a second from event_rates' SummonsTotem rate, evenly spaced over
+    4 s. event_rates now reads every totem row (useRates totemLife > 0), the main's too, at conditions.totem_placement_rate
+    (cooldown / duration / the search's chosen rate, else once per its Totem Duration, else 0 labelled) instead of the
+    main's Speed, which for a totem main is the totem's own skill rate (POE2T32712: Shockwave Totem 0.432 slams/s, Totem
+    Duration 0): an OVERCOUNT before on "when you summon a Totem" lines (Gain 3 Rage). Left: on a totem MAIN PoB forces
+    the condition on all fight (an OVERCOUNT where totems are re-placed less than every 4 s; named, not changed). Carriers:
+    Ancestral Alacrity (node 2575, 8%), a Vaal-mutated unique (25%).
+  sources: ["builder/search/conditions.py (TOTEM_PLACED, totem_placement_rate, totem_placed_recently, event_rates)"]
+  status: proposed

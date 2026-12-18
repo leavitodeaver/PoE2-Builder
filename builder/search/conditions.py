@@ -854,6 +854,51 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
     return each, why, low
 
 
+# (MECHR36 row 2: the 1.0 tree's PoB-parsed lines no audit had judged; statmap_tree10's CONDITION row "#% increased
+# Attack and Cast Speed if you've summoned a Totem Recently", Ancestral Alacrity (node 2575, 8%) and a Vaal-mutated
+# unique (25%): an UNDERCOUNT with a totem BESIDE the main skill, and an OVERCOUNT in the event rate of a totem MAIN)
+# A totem's placements a second. PoB sets SummonedTotemRecently only when the MAIN skill is a totem (CalcPerform 425,
+# with HaveTotem), and nothing here set its box (conditionSummonedTotemRecently, ConfigOptions 1019), so with a totem
+# beside the main the line read 0 (real PoB POE2T32711: parsed, 1 mod, nothing moved). And event_rates took a totem
+# main's "uses" as its Speed, which for a totem is the totem's OWN skill rate (POE2T32712: Shockwave Totem's row is its
+# slam, 0.432/s, Totem Duration 0; Ancestral Warrior Totem's row its 0.96/s cast, Totem Duration 10.0 s), so "when you
+# summon a Totem" lines fired at the totem's attack rate. Now a totem row (the bridge's totemLife > 0) is placed: on its
+# cooldown / duration / the search's chosen rate (skill_use_rate), else once per its Totem Duration to keep it up, else
+# 0 (it stays until destroyed and the search chose no re-placing: no source, 0, labelled). The player may re-place
+# totems to feed such a line (a play strategy the search's press choice carries). (checked: the 1.0 tree's and the
+# statmap tables' totem-summon wordings: this Speed line, "Gain 3 Rage when you summon a Totem", "Trigger Ancestral
+# Spirits when you Summon a Totem"; ModParser 2032-2033 map "if you've summoned a totem recently" and "when you summon a
+# totem" to the one condition; Ancestral Spirits are counted by models' own totem count, not this rate.)
+TOTEM_PLACED = "conditionSummonedTotemRecently"
+
+
+def totem_row(rate: dict) -> bool:
+    """A useRates row of a skill a totem uses (the bridge's totemLife, PoB's TotemLife for a totem skill)."""
+    return number(rate.get("totemLife")) > 0
+
+
+def totem_placement_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple[float, str, bool]:
+    """(placements per second, why, LOW?) of a totem row (TOTEM_PLACED's note)."""
+    each, why, low = skill_use_rate(rate, choices)
+    if each > 0:
+        return each, why, low
+    held = number(rate.get("totemDuration"))
+    if held > 0:
+        return 1.0 / held, f"once per its {held:.2f} s Totem Duration, to keep it up", False
+    return 0.0, ("0 times* (LOW: no cooldown or Totem Duration, so it stays until destroyed, and the search chose no "
+                 "re-placing rate: no source, 0)"), True
+
+
+def totem_placed_recently(lines: list[str], stats: dict) -> tuple[object, str]:
+    """The "summoned a Totem Recently" box at the share of the fight within 4 s of a placement (TOTEM_PLACED)."""
+    rate, how = (stats.get("_events") or {}).get("SummonsTotem") or (0.0, "")
+    share = fight_ramp.window_share([fight_ramp.Events(number(rate), True)], RECENTLY) if number(rate) > 0 else 0.0
+    if share <= 0:
+        return 0.0, ""
+    return _box(share, f"a Totem summoned in the past {RECENTLY:g} s {share:.0%} of the fight ({shared(share)}): "
+                       f"{number(rate):.3f} placements/s, evenly spaced ({how}; MECHR36)")
+
+
 def use_ceiling(rate: dict) -> float:
     """(MECH96; the manager 17:56 / 18:20 from MECHB47) the most uses a second of a useRates row: PoB's Speed, but for a
     Warcry (the bridge's `warcry` flag) its castRate (1 / WarcryCastTime) under its cooldown cap: PoB's Speed for a
@@ -911,7 +956,7 @@ def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main
     for kind, pattern in EVENT_WORDS.items():
         if not any(pattern.search(t) for t in texts):
             continue
-        if kind in main_types:
+        if kind in main_types and kind != "SummonsTotem":  # (MECHR36: a totem main's placements, TOTEM_PLACED's note)
             out[kind] = (speed, f"the main skill {main_skill} is one, {speed:.2f} uses/s")
             continue
         found = {g["index"]: n["name"] for g in groups if g.get("enabled") is not False
@@ -922,9 +967,19 @@ def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main
             continue
         total, parts, low = 0.0, [], False
         vessels = vessel_firsts(groups, gems) if rules10_on() else {}  # (MECHC103, R10: VESSEL_EVENTS' note)
-        for rate in use_rates(sorted(found)):
+        rows = use_rates(sorted(found))
+        if kind == "SummonsTotem":  # (MECHR36: a totem group's placements are its totem row's, TOTEM_PLACED's note)
+            placed = {r.get("index") for r in rows if totem_row(r)}
+            rows = [r for r in rows if totem_row(r) or r.get("index") not in placed]
+        for rate in rows:
             name = found.get(rate.get("index"))
             if name is None:
+                continue
+            if kind == "SummonsTotem" and totem_row(rate) and rate.get("index") not in vessels:
+                each, why, guess = totem_placement_rate(rate, choices)
+                low = low or guess
+                total += each
+                parts.append(f"{name} placed {why}, {each:.3f}/s")
                 continue
             if rate.get("index") in vessels:
                 first = vessels[rate["index"]]
@@ -15990,6 +16045,7 @@ CONDITIONS: list[Condition] = [
               value_fn=_unravelling("Lightning"), fields=()),  # (MECH81, K1-1)
     Condition("multiplierCurseExpiredOnEnemy", "A curse of yours past its threshold of Curse Duration",
               value_fn=_curse_expired, fields=()),  # (MECH78, MD-8)
+    Condition(TOTEM_PLACED, "You summoned a Totem Recently", value_fn=totem_placed_recently, fields=()),  # (MECHR36)
     *(Condition(var, f"You {PAST_TENSE[APPLIED_RECENTLY[var]].lower()} an enemy Recently",
                 value_fn=_applied_recently(var), fields=APPLIED_RECENTLY_FIELDS) for var in APPLIED_RECENTLY),  # (MECH76)
     Condition("conditionEnemyFrozen", "Frozen", value_fn=_immobilised("Freeze", "Frozen"),
