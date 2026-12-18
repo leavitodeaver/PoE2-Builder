@@ -20736,6 +20736,21 @@ MOONBEAM, LUNAR_BLESSING = "Moonbeam", "Lunar Blessing"
 MOONBEAM_ENTRY = "model-gem31-moonbeam"
 MOONBEAM_RADIUS, MOONBEAM_DELAY = 1.6, 0.95  # (metres: R44-3; seconds: wolf_lunar_blessing_beam_attack_delay_ms 950)
 WEREWOLF_MELEE_TYPES = frozenset({"Attack", "Melee", "Wolf", "Shapeshift"})
+# (MECHR40, the SAME-NAME class) 1.0 names three more skills "Moonbeam" (game 27491293 overlay): Lunar Bombardment's
+# (TriggeredLunarBombardmentPlayer, a support on charge-generating skills), Blessing of Lunaris' (BlessingOfLunaris
+# BeamSpellPlayer, its Cold Spells' beams) and the "Moonbeams" skill (TriggeredMoonbeamFromPowerChargePlayer). The
+# reader took the first enabled group holding any "Moonbeam" and its first such entry, so another source's beam could
+# be read as Lunar Blessing's, and that beam's own PoB entry cut. Lunar Blessing's beam is found by its id (the same in
+# 0.5's data); by name only where no entry carries an id (stand-ins).
+LUNAR_BEAM_ID = "WolfLunarBlessingBeamAttackPlayer"
+
+
+def lunar_beam_at(skills: list[dict]) -> int:
+    """1-based position of Lunar Blessing's Moonbeam in a group's skills (LUNAR_BEAM_ID; by name where no skill has an
+    id), 0 without it."""
+    if any(s.get("id") for s in skills):
+        return next((i for i, s in enumerate(skills, 1) if s.get("id") == LUNAR_BEAM_ID), 0)
+    return next((i for i, s in enumerate(skills, 1) if s.get("name") == MOONBEAM), 0)
 
 
 def moonbeam_model(cap: float, beam: float, hits: float, uptime: float, uptime_how: str, pob: float = 0.0,

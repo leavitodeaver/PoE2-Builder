@@ -6731,8 +6731,8 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
     """(added DPS, notes) for Lunar Blessing's Moonbeam (GEM31's models.moonbeam_model): in the first enabled group
     holding it, Moonbeam's setRates row (its cooldown rate as Speed, TotalDPS / Speed a beam) and PoB's Full DPS entry;
     the main skill's Hits a second (a Werewolf Melee Attack only) at its share of the fight; Lunar Blessing's uptime."""
-    group = next((g for g in build.groups() if g["enabled"]
-                  and any(s["name"] == models.MOONBEAM for s in g.get("skills") or [])), None)
+    # (MECHR40) by Lunar Blessing's beam id: 1.0 names three more skills "Moonbeam" (models.lunar_beam_at's note)
+    group = next((g for g in build.groups() if g["enabled"] and models.lunar_beam_at(g.get("skills") or [])), None)
     if group is None or main is None:
         return 0.0, []
     types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
@@ -6740,7 +6740,7 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
         return 0.0, [{"label": "Lunar Blessing: Moonbeams*", "value": "0 DPS", "confidence": "MEDIUM-LOW",
                       "entry": models.MOONBEAM_ENTRY,
                       "basis": f"{main.name} isn't a Werewolf Melee Attack, so it calls down no Moonbeams"}]
-    n = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == models.MOONBEAM)
+    n = models.lunar_beam_at(group["skills"])
     sets = build.call("setRates", index=group["index"], active=n)["sets"] or [{}]
     row = max(sets, key=lambda x: models.number(x.get("TotalDPS")))
     cap = models.number(row.get("Speed"))
