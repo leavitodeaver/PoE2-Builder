@@ -155,6 +155,12 @@ def run_focus(search: Any, focus: dict, deadline: float) -> dict:
     finally:
         build.stop_at = search.stop_at = None
         search.deadline, search.boundary, search.current_step = None, None, None
+    # (PARSE19, TRAIN185's test_searchd1_engine [slot] / [group]) the found build at ITS OWN part-time weighing before it
+    # is compared with the start (weighed by focus_task before the passes): the moves were scored with the factor of the
+    # last conditions round, and PARSE4's split boxes (a mean count weighed ceil / floor) make that factor depend on the
+    # build, so a build above the start on the stale factor could end below it once weighed. A restore brings back the
+    # start's own weighing (its snapshot carries the scoring state)
+    search.weigh_uptimes()
     short = search.shortfall(build.stats)
     if short > start_short + 1e-6 or (short >= start_short - 1e-6 and build.score < start["score"] - EPSILON):
         build.restore(start)  # (the seed is the floor: never further from the request, never lower)
@@ -221,16 +227,19 @@ def focus_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds:
     search.weigh_uptimes()
     seed_state = lock_all(search.state(), search)
     start_stats = dict(search.build.stats)
+    # (PARSE19) the seed's numbers at the SEED's own weighing (uptime_factor, life_factor ...), read now: read after the
+    # passes they took the found build's factors onto the seed's stats (TRAIN185 [slot]: seed 3.6617 that way, the
+    # found build 3.6592 at its own), and run.py shows them as "Your PoB code measured ..."
+    objective = search.build.objective
+    seed_start = {"dps": objective.dps(start_stats), "value": objective.value(start_stats),
+                  "score": objective.score(start_stats),
+                  "deficits": [label for label, _, _ in objective.deficits(start_stats)]}
     setup = clock.now() - (deadline - seconds)
     overtime = max(0.0, clock.now() + MIN_PART_SECONDS - deadline)
-    found = run_focus(search, focus, deadline + overtime)
+    found = run_focus(search, focus, deadline + overtime)  # (weighs the found build itself: run_focus's PARSE19 note)
     found["setup_seconds"], found["overtime"] = round(setup, 1), round(overtime, 1)
-    search.weigh_uptimes()
     summary = search.summary()
-    objective = search.build.objective
-    summary["seed_start"] = {"dps": objective.dps(start_stats), "value": objective.value(start_stats),
-                             "score": objective.score(start_stats),
-                             "deficits": [label for label, _, _ in objective.deficits(start_stats)], "notes": search.seed_notes}
+    summary["seed_start"] = {**seed_start, "notes": search.seed_notes}
     return {**summary, "state": lock_all(search.state(), search), "seed_state": seed_state, "focus": found,
             "unfinished": unfinished.rows(search)}
 
