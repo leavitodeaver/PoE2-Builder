@@ -21992,6 +21992,9 @@ class Assumptions:
         boosted = getattr(self.build, "boosted_share", None)  # (MECHR32: models.GLORY_BOOSTED, a round behind)
         if isinstance(boosted, tuple) and len(boosted) == 2 and models.GLORY_BOOSTED_KEY not in out:
             out = {**out, models.GLORY_BOOSTED_KEY: boosted}
+        kills = getattr(self.build, "kills", None)  # (MECHR34: models.GLORY_KILL, the enemies killed a second)
+        if isinstance(kills, tuple) and len(kills) >= 3 and models.GLORY_KILLS_KEY not in out:
+            out = {**out, models.GLORY_KILLS_KEY: (number(kills[0]), str(kills[2]).split("; plus your own minions")[0])}
         if instances := self.glory_instances():  # (MECHC83: models.GLORY_INSTANCE's note)
             out = {**out, "_glory_instances": instances}
         from builder.search import bank as glory_bank  # (BANK1: models.glory_start's note: the on-field fight)

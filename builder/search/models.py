@@ -35736,6 +35736,15 @@ GLORY_MARK = re.compile(r"generates (\d+(?:\.\d+)?)% of its maximum glory when y
 # Other skills' Boosted uses aren't read (only the main's share is: an UNDERCOUNT where a side skill is Boosted, named).
 GLORY_BOOSTED = re.compile(r"^skills gain (\d+(?:\.\d+)?) glory when you use a boosted skill$", re.I)
 GLORY_BOOSTED_KEY = "_boosted_share"  # (= r10_models10.BOOSTED_KEY: (b, how))
+# (MECHR34, an UNDERCOUNT: nothing read it) "Generate N Glory when you kill an enemy": the Master at Arms' Weapon Mastery:
+# Ruin (node 32805 on data/pob-tree-1_0; virtual MASTERY_LINES) and the Jade Club / Akoyan Club implicit (items10's
+# implicit table). Read as each Glory skill gaining N a kill (the generic "generate", as GLORY_FLAT's "Skills which
+# require Glory generate": MEDIUM), at the enemies the build kills a second (Assumptions.glory_stats' GLORY_KILLS_KEY:
+# build.kills[0], models.kill_rate: the boss preset's adds or a mapping request's packs; a lone boss 0, said: its own
+# death ends the fight). Not scaled by "increased Glory generation" (the flat lines' lower reading). Not read here: the
+# support's "Supported Skills generate N Glory when you kill an enemy" (one supported skill's; a gem line, not this text).
+GLORY_KILL = re.compile(r"^generate (\d+(?:\.\d+)?) glory when you kill an enemy$", re.I)
+GLORY_KILLS_KEY = "_kills"  # ((enemies killed a second, how), Assumptions.glory_stats from build.kills)
 
 
 def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | None = None,
@@ -35747,7 +35756,7 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
     `overrides`: an expected-mode Timeless jewel's Historic override lines, each at its share (weighted_texts)."""
     from builder.search import r10_mechc2
     out = {"inc": 0.0, "banner_inc": 0.0, "flat": 0.0, "banner_flat": 0.0, "presence": 0.0, "not_consume": 0.0, "retain": 0.0, "refund": 0.0,
-           "mark": 0.0, "boosted": 0.0, "unread": []}
+           "mark": 0.0, "boosted": 0.0, "kill": 0.0, "unread": []}
     for raw, weight in weighted_texts(texts, [o for o in overrides or () if GLORY_INC.match(str(o.get("text") or "").strip())]):
         t = raw.strip()
         if m := GLORY_INC.match(t):
@@ -35782,6 +35791,8 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
             out["mark"] += float(m.group(1)) / 100
         elif m := GLORY_BOOSTED.match(t):  # (MECHR32: GLORY_BOOSTED's note)
             out["boosted"] += float(m.group(1))
+        elif m := GLORY_KILL.match(t):  # (MECHR34: GLORY_KILL's note)
+            out["kill"] += float(m.group(1))
     out["store"], out["store_how"] = r10_mechc2.glory_store([t.strip() for t in texts])  # (R10 MECHCB1: line 625)
     return out
 
@@ -36092,6 +36103,17 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             else:
                 how += (f"; 'Skills gain {lines['boosted']:g} Glory when you use a Boosted Skill': 0 (no Boosted use "
                         f"of the main skill: {b_how})")
+        if lines.get("kill"):  # (MECHR34: GLORY_KILL's note)
+            kills, kills_how = stats.get(GLORY_KILLS_KEY) or (0.0, "the build's kill rate wasn't read")
+            kills = max(number(kills), 0.0)
+            if kills > 0:
+                glory += lines["kill"] * kills
+                gain_events += kills
+                extra.append(f"+{lines['kill'] * kills:.2f}/s from kills ({kills:.2f} enemies killed/s: {kills_how}; "
+                             f"{lines['kill']:g} Glory each)")
+            else:
+                how += (f"; 'Generate {lines['kill']:g} Glory when you kill an enemy': 0 (no enemy killed during the "
+                        f"fight: {kills_how})")
         if marked > 0:  # (MECHC26, H3-4: Quipolatl's Thesis)
             gain = marked / glory_kinds * lines["mark"] * cost * lines.get("store", 1.0)  # (R10 MECHCB1: line 625)
             glory += gain
