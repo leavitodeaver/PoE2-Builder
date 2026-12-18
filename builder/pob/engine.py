@@ -125,7 +125,7 @@ PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipp
                            "wildwoodSlots",  # (R10 UNIQ10: a read)
                            *("facts", "summary", "flaskData", "poba1AttackSpeedMods", "rageFloor", "multiplierLines",
                              "shockMagnitude", "flammabilityMagnitude", "cursesInflicted", "enemyResists",
-                             "radiusJewels", "setRates")})  # (PERF186, below)
+                             "radiusJewels", "setRates", "minionTypes", "grantedAttackHit")})  # (PERF186, below)
 # (PERF186, 18 Dec 2026) Inside one Assumptions.apply the models asked PoB ~520 questions, ~175 of them reaching PoB, and
 # a third of those (run1: 59 of 174 at rest; 15,148 of 39,555 over a fresh score, 11.4 s of its 143.5 s) came back
 # byte-identical to an answer already given in the same apply: groups, stats, sourceLines, getConfig and activeSkills
@@ -140,7 +140,11 @@ PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipp
 # / Flag / Tabulate / GetMultiplier assign nothing: ModStore.lua 153-300); radiusJewels walks the jewel sockets.
 # setRates is useRates' twin: each stat set calculated in calcs.initEnv "CALCULATOR" and the stat set, the group's
 # mainActiveSkill, build.mainSocketGroup, the added base flags and (with `without`) the assumption list put back
-# (bridge.lua setRates' end). noFlaskDps stays OUT (it runs PoB's misc calculator with the flask slots switched).
+# (bridge.lua setRates' end). minionTypes is the same for each minion of a group's skill (instance.skillMinion, the
+# group's mainActiveSkill and build.mainSocketGroup put back); grantedAttackHit adds a hidden socket group of its own,
+# calculates it in a CALCULATOR environment and removes it again, data.skills[id] and build.mainSocketGroup put back
+# (the minion build BT9 46 called each between identical answers: 678 / 958 repeats over a fresh score). noFlaskDps
+# stays OUT (it runs PoB's misc calculator with the flask slots switched).
 # The proof, as PERF14 / 15: POE2_READ_CACHE=check on the 3 builds (scratch/perf186), every kept answer asked again.
 # facts / summary / flaskData answers are kept too (CACHED_READS_PERF186: they repeat with only reads between; chargeGain
 # as well, PERF15's read).

@@ -75,7 +75,7 @@ def test_the_arguments_are_part_of_the_question(monkeypatch):
 
 
 @pytest.mark.parametrize("other", ["setConfig", "equip", "nodeDeltas", "itemDeltas", "gemDeltas", "loadXml", "setGroup",
-                                   "exportXml", "minionSkillHit", "noFlaskDps", "treeCheck", "anythingNotListed"])
+                                   "exportXml", "minionSkillHit", "noFlaskDps", "syncMonsters", "treeCheck", "anythingNotListed"])
 def test_any_other_call_drops_the_answers(monkeypatch, other):
     assert other not in CACHED_READS and other not in PASSING_READS
     engine = make(monkeypatch)
@@ -214,7 +214,7 @@ def test_the_active_skills_switch(monkeypatch):
 # (PERF186) the reads the models make inside every Assumptions.apply that dropped the kept answers before
 PERF186_PASSING = ("facts", "summary", "flaskData", "poba1AttackSpeedMods", "rageFloor", "multiplierLines",
                    "shockMagnitude", "flammabilityMagnitude", "cursesInflicted", "enemyResists", "radiusJewels",
-                   "setRates")
+                   "setRates", "minionTypes", "grantedAttackHit")
 
 
 @pytest.mark.parametrize("passing", PERF186_PASSING)
