@@ -8242,6 +8242,48 @@ TAIL_LOOKAHEAD = os.environ.get("POE2_SEARCH_TAIL_LOOKAHEAD", "1") != "0"
 # POE2T32783 (run1, 900 s, 3 workers): the fillers took 250 s from 74 s before the hard end, the late light supports
 # 48 s more: the run ended 355 s past it. POE2_SEARCH_HARD_TAIL=0: FINALIZE6's light forms past the end (before).
 HARD_TAIL = os.environ.get("POE2_SEARCH_HARD_TAIL", "1") != "0"
+# (PERF187 row 1; the manager 18 Dec 14:30) the finish pass that always runs after the fills was reserved from the costs
+# file's light reading (~77 s on 3 workers), which doesn't know the build: run1's pass took 98-184 s (PERF186's gate,
+# POE2T32791 / 32793 / 32795), and POE2T32793's ran 63 s past the hard end. The pass's sub-steps (play, resolve, press rates,
+# granted, life + uptimes, choices) already ran once in THIS finish before the fills, timed in its trace; the pass's
+# conditions round has no earlier row and reads like the choices row (measured, the same 8 runs: conditions / pre-fill
+# choices 0.94-1.9, median ~1.0). So the reserve is the larger of the file's reading and OWN_PASS_MARGIN x (those rows +
+# the choices row again). OWN_PASS_MARGIN is LOW: on PERF186's 4 tip runs the pass read 0.88-1.39x that sum (the 1.39 is
+# POE2T32793, whose fillers moved the score 5.83 -> 10.85, a state the earlier rows never saw); the rest is bounded in
+# the pass itself (OWN_PASS_STOPS). POE2_SEARCH_OWN_PASS=0: the file's reading alone (before).
+OWN_PASS = os.environ.get("POE2_SEARCH_OWN_PASS", "1") != "0"
+OWN_PASS_ROWS = ("play", "resolve", "press rates", "granted presses", "uptimes", "choices")
+OWN_PASS_MARGIN = 1.2
+# (PERF187 row 1) inside the finish passes, under HARD_TAIL, the searching sub-steps (press rates, granted presses, the
+# stat-set / distance choices) end where the export, the re-settle and the pass's own uptime weigh still fit: a stop that
+# keeps what they reached when it scores no worse (kept_stop), said under "Not finished". The reading sub-steps (settle,
+# conditions, play, resolve, life, uptimes) always run: they make the delivered numbers exact. POE2T32793's pass spent
+# 32 + 32 + 42 s in those three searches. POE2_SEARCH_OWN_PASS_STOPS=0: they run to their end (before).
+OWN_PASS_STOPS = os.environ.get("POE2_SEARCH_OWN_PASS_STOPS", "1") != "0"
+
+
+def own_rows(trace: list) -> dict[str, float]:
+    """(PERF187 row 1) Each OWN_PASS_ROWS row's seconds in this finish's TimedTrace (its task clock, entry[2], the
+    FinalizeClock's clock): the clock since the row before it. The last row of each name counts; "granted presses" has a
+    row only when it gained or was cut (otherwise its seconds fall in "uptimes", the next row: the sum is the same)."""
+    out: dict[str, float] = {}
+    previous = 0.0
+    for entry in trace:
+        if not isinstance(entry, list) or len(entry) < 3 or not isinstance(entry[2], (int, float)):
+            continue
+        name = str(entry[0]).split(" (")[0].split(" [")[0].split(":")[0]
+        if name in OWN_PASS_ROWS:
+            out[name] = max(0.0, float(entry[2]) - previous)
+        previous = float(entry[2])
+    return out
+
+
+def own_pass_seconds(rows: dict[str, float]) -> float:
+    """(PERF187 row 1) This build's own estimate of one finish pass: OWN_PASS_MARGIN x (its OWN_PASS_ROWS seconds + the
+    choices row again, standing in for the pass's conditions round); 0 with no rows."""
+    if not rows:
+        return 0.0
+    return OWN_PASS_MARGIN * (sum(rows.values()) + rows.get("choices", 0.0))
 TAIL_ORDER = ("gem levels", "open sockets", "light supports", "play", "press rates", "granted presses", "uptimes", "choices", "fillers",
               "finish pass", "export", "re-settle")  # (FINALIZE6, the manager 12 Dec 01:19 / 01:41: the export, play,
 # choices too; FINALIZE7, the manager 12 Dec 02:48 (3): the reapply check's plain re-settle comparison, required)
@@ -9213,6 +9255,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append(["choices", round(build.score, 4)])
     else:
         trace.append(["choices (unchanged)", round(build.score, 4)])
+    pass_rows = own_rows(trace) if OWN_PASS else {}
+    if (own := own_pass_seconds(pass_rows)) > one_pass and TAIL_LOOKAHEAD and light:
+        # (PERF187 row 1) the build's own pass cost, when above the file's: the fills and the late fills below leave it
+        # (owed), and the finish's look-ahead reads it; a confirm pass still runs only if a slow one fits (unchanged)
+        light["finish pass"] = max(float(light.get("finish pass", 0.0) or 0.0), own)
+        light["confirm pass"] = max(float(light.get("confirm pass", 0.0) or 0.0), own)
+        trace.append([f"finish pass reserve: this build's own {own:.0f} s over the costs file's {one_pass:.0f} s",
+                      round(build.score, 4)])
+        one_pass = own
     # (the user, 14 Nov: an empty slot gets the cheapest item that adds defence or movement speed, score, floors and
     # budget no worse: Gear.fill_empty)
     # (SEARCH70 lands SEARCHB16's hook f7c7a166b, never landed since 1 Dec: COV76's bt3 (d) delivered seven slots with a
@@ -9284,6 +9335,20 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         finally:
             parts[name] = parts.get(name, 0.0) + clock.now() - mark
 
+    stops = OWN_PASS_STOPS and HARD_TAIL and hard.end is not None and TAIL_LOOKAHEAD and bool(light)
+    pass_cut: list[str] = []
+
+    def pass_owe() -> float:  # (PERF187 row 1: the export and re-settle after the pass, and the pass's own uptime weigh)
+        return owed(light, "finish pass") + float(pass_rows.get("uptimes", 0.0))
+
+    def stopped(name: str, fn):  # (PERF187 row 1: OWN_PASS_STOPS)
+        if not stops:
+            return fn()
+        gained, cut = kept_stop(search, hard.before(pass_owe()), "finish " + name, fn)
+        if cut and name not in pass_cut:
+            pass_cut.append(name)
+        return gained
+
     def finished_pass() -> None:  # (SEARCH45: the finished-state scoring steps again, as gate4._score_finished's pass)
         for _ in range(DISTANCE_SETTLES):
             if not timed("settle", search.settle):
@@ -9291,11 +9356,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         timed("conditions", search.conditions_round)
         timed("play", search.choose_play)
         timed("resolve", search.resolve)
-        timed("press rates", lambda: search.press_round(press_end(hard)))  # (FINALIZE5: past the hard end, no rate tried again; the guards run)
-        timed("granted", search.include_granted)
+        # (FINALIZE5: past the hard end, no rate tried again; the guards run. PERF187: less the steps after it)
+        timed("press rates", lambda: search.press_round(press_end(hard, pass_owe() if stops else 0.0)))
+        timed("granted", lambda: stopped("granted presses", search.include_granted))
         timed("life", search.weigh_life)
         timed("uptimes", search.weigh_uptimes)
-        timed("choices", search.final_choices)
+        timed("choices", lambda: stopped("choices", search.final_choices))
         if timed("infused", search.gems.refresh_infused):
             timed("uptimes", search.weigh_uptimes)
 
@@ -9306,6 +9372,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                    confirm_ahead=(float(light.get("confirm pass", one_pass) or 0.0) + owed(light, "finish pass")
                                   if TAIL_LOOKAHEAD else 0.0))
     finish_here = max(0, int(getattr(search, "finish_passes", 1) or 1) - 1)  # (FINALIZE5: the passes run just now)
+    if pass_cut:  # (PERF187 row 1: OWN_PASS_STOPS)
+        hard.cut(build, "finish pass searches", "the run's time limit stopped the finishing pass's "
+                 + " and ".join(pass_cut) + " search before its end; what it reached is kept when it scores no worse "
+                 "(else the state before it), and the state's readings (conditions, play, uptimes) ran in full")
+        # (no trace row here: the "finish passes" row below is read as the pass's cost from the row before it)
     if getattr(search, "finish_cut", False):
         hard.cut(build, "finish passes", f"the run's time limit ended the finishing passes at {search.finish_passes} "
                  "before they came to rest, so the lower of the last two states is delivered (the overcount guard held)")
