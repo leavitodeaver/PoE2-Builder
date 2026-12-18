@@ -277,8 +277,7 @@ def stealth_trap_notables(texts, name: str, uses: float, entries: float, entries
 # waiting on a use). No Stealth source: 0, with the play row. Not counted (named): side Trap skills' regained uses;
 # Catalytic Trigger's "N% chance per Ailment on Enemies you kill to gain a Cooldown use of your Traps" (kills: a lone
 # boss 0; a mapping credit, not read); Rending Dash's (the unique's) "Recovers a Cooldown Use after causing a total of N
-# Wind Blades to activate" (not a trap; its Wind Blade consumer rate WIND_BLADE_CONSUMERS reads no refill: an
-# UNDERCOUNT, named).
+# Wind Blades to activate" (not a trap: read since MECHR38 in wind_blade_model, WIND_BLADE_REFILL_STAT).
 STEALTH_REGAIN_ENTRY = "model-mechr37-stealth-trap-regain"
 
 
@@ -860,6 +859,48 @@ def wind_blades_activated(rate: float, per_hit: float) -> float:
 # when T > C; k r 2 for slow hits). Several consumers: one stream, uses summed, magnitude weighted by uses.
 WIND_BLADE_CONSUME_STAT = "active_skill_consume_wind_blade_with_magnitude_+%_final_on_hit"
 WIND_BLADE_CONSUMERS = {"Rending Dash": 375.0, "Siege of Sands": 250.0, "Siege of Time": 250.0}  # (gem level 20)
+# (MECHR38; MECHR37's named UNDER) The unique Rending Dash (UniqueRendingDashPlayer, the gem variant
+# SkillGemUniqueRendingDash) also carries the constant gain_cooldown_charge_after_activating_x_wind_blades 50,
+# skill_stat_descriptions: "Recovers a Cooldown Use after causing a total of {0} Wind Blades to activate" (checked: grep
+# of every 1.0 overlay Data file (Skills, Mods, Gems, StatDescriptions, game-27491293) for the stat id and the text: that
+# skill alone; the gem RendingDashPlayer has none; poe2db not fetched: UNVERIFIED second source). READING (MEDIUM):
+# "causing ... to activate" = the blades the dash's own hits set off (the lower reading; the blades going off by
+# themselves 2 s after the last are not caused by it: the upper reading, named). A cooldown-bound dash (a cooldown skill
+# is used on its cooldown, conditions.skill_use_rate) used u a second pops P(u) blades a second (dash_popped, the same
+# cycle as wind_blade_dash_dps), so its uses are the fixed point U = u + P(U) / N, at most its own use rate (one dash's
+# time). The extra dashes' own hit damage is not added (named: an UNDER, small).
+WIND_BLADE_REFILL_STAT = "gain_cooldown_charge_after_activating_x_wind_blades"
+
+
+def dash_popped(rate: float, per_hit: float, uses: float) -> float:
+    """(MECHR38) Wind Blades a second the consumer's hits set off (wind_blade_dash_dps's cycle): slow hits, each hit's
+    k blades a dash right after it (min(uses, rate) x k); fast hits, min(10 a dash, the blades inflicted) when dashes
+    come before a natural cycle ends, else 10 a dash."""
+    if rate <= 0 or per_hit <= 0 or uses <= 0:
+        return 0.0
+    if 1 / rate >= WIND_BLADE_DELAY:
+        return min(uses, rate) * min(per_hit, WIND_BLADE_MAX)
+    blades = per_hit * rate
+    if 1 / uses <= WIND_BLADE_MAX / blades + WIND_BLADE_DELAY:
+        return min(WIND_BLADE_MAX * uses, blades)
+    return WIND_BLADE_MAX * uses
+
+
+def refilled_uses(rate: float, per_hit: float, uses: float, refill: float, cap: float) -> float:
+    """(MECHR38) A cooldown-bound consumer's uses a second with a Cooldown Use back for every `refill` blades it sets
+    off: U = uses + dash_popped(U) / refill (a contraction: at most 10 / refill <= 1 of a use a use), at most `cap` (its
+    own use rate) when given."""
+    if refill <= 0 or uses <= 0:
+        return uses
+    u = uses
+    for _ in range(200):
+        nxt = uses + dash_popped(rate, per_hit, u) / refill
+        if cap > 0:
+            nxt = min(nxt, max(cap, uses))
+        if abs(nxt - u) < 1e-12:
+            break
+        u = nxt
+    return u
 
 
 def wind_blade_dash_dps(rate: float, per_hit: float, physical: float, uses: float,
@@ -1122,13 +1163,25 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
                 if blades > 0 else 0.0)
     dps = wind_blade_dps(rate, k, physical)
     activated = wind_blades_activated(rate, k)
-    eaten = [(n, u, mg) for n, u, mg in consumers or () if n != main_name and number(u) > 0 and number(mg) > 0]
+    consumers = [tuple(c) + (0.0, 0.0)[:max(0, 5 - len(c))] for c in consumers or ()]  # (MECHR38: refill, cap)
+    eaten = [(n, u, mg) for n, u, mg, _r, _c in consumers if n != main_name and number(u) > 0 and number(mg) > 0]
+    refills = []  # (MECHR38) (name, uses before, after, N)
+    if eaten:
+        refill_of = {c[0]: (number(c[3]), number(c[4])) for c in consumers}
+        grown = []
+        for n, u, mg in eaten:
+            refill, cap = refill_of.get(n, (0.0, 0.0))
+            new_u = refilled_uses(rate, k, number(u), refill, cap) if refill > 0 else number(u)
+            if new_u > number(u) + 1e-9:
+                refills.append((n, number(u), new_u, refill))
+            grown.append((n, new_u, mg))
+        eaten = grown
     uses = sum(number(u) for _n, u, _m in eaten)
     magnitude = sum(number(u) * number(mg) for _n, u, mg in eaten) / uses if uses > 0 else 0.0
     plain, eaten_row = dps, dps
     if eaten:
         dps, activated, eaten_row = wind_blade_dash_dps(rate, k, physical, uses, magnitude)
-    idle = [n for n, u, _m in consumers or () if n != main_name and number(u) <= 0]
+    idle = [n for n, u, _m, _r, _c in consumers if n != main_name and number(u) <= 0]
     total = _field(row, "TotalDPS")
     if dps <= 0 or total <= 0:
         return [], [{"label": f"{main_name}: Wind Blades*", "value": 0, "confidence": "MEDIUM", "entry": WIND_BLADE_ENTRY,
@@ -1156,6 +1209,9 @@ def wind_blade_model(main_name: str | None, attack: bool, support_blades: float,
                   + (f". Set off by {', '.join(n for n, _u, _m in eaten)} ({uses:.2f} uses/s, as though they stored "
                      f"{magnitude:g}% more; MECHR8, MEDIUM-LOW): {plain:,.0f} -> {dps:,.0f} DPS played (the dash while "
                      f"the blades wait); a dash at a random moment: {eaten_row:,.0f}" if eaten else "")
+                  + "".join(f". {n}'s \"Recovers a Cooldown Use after causing a total of {r:g} Wind Blades to "
+                            f"activate\" (the unique's; MECHR38, MEDIUM: the blades its own hits set off): {u0:.3f} -> "
+                            f"{u1:.3f} uses/s (without it {u0:.3f})" for n, u0, u1, r in refills)
                   + (f". {', '.join(idle)} would set them off as though they stored more damage, but it isn't used "
                      "(no cooldown or press rate): 0" if idle else "")
                   + (". Slicing Winds' buff not up (its uptime: gem-10's model)" if slicing_up <= 0 else "")

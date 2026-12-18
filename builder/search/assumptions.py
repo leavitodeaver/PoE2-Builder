@@ -22417,11 +22417,11 @@ class Assumptions:
                 "skill, a small OVERCOUNT" if row.get("name") in swap else ""))
         return rate, ("Detonators: " if names is None else "") + "; ".join(parts)
 
-    def side_named_uses(self, main, names) -> list[tuple[str, float, dict]]:
+    def side_named_uses(self, main, names, rows: bool = False) -> list[tuple]:
         """(MECHR8) [(name, uses a second, levelStats)] for the enabled side groups (not the main's) holding a skill named
         in `names`: each at its own rate (conditions.skill_use_rate: its cooldown, else the search's press choice, else
-        0) and its levelStats (the gem level's, constants included)."""
-        build = self.build
+        0) and its levelStats (the gem level's, constants included); `rows` (MECHR38): each also with its useRates row."""
+        build, want_rows = self.build, rows
         if not callable(getattr(build, "groups", None)):  # (a test double may hold no groups)
             return []
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main.group
@@ -22434,13 +22434,18 @@ class Assumptions:
                  if r.get("name") in wanted and not r.get("disabled") and r.get("levelStats")} if wanted else {}
         choices = models.press_choices(build)
         return [(r.get("name"), conditions_mod.skill_use_rate(r, choices)[0], level.get(r.get("name")) or {})
-                for r in rows]
+                + ((r,) if want_rows else ()) for r in rows]
 
-    def wind_blade_consumers(self, main) -> list[tuple[str, float, float]]:
+    def wind_blade_consumers(self, main) -> list[tuple[str, float, float, float, float]]:
         """(MECHR8; mechr1.WIND_BLADE_CONSUMERS' note) [(name, uses a second, magnitude %)] for the side groups whose
         skill sets the boss's Wind Blades off (side_uses), the magnitude from its levelStats, else the level-20 value."""
-        return [(name, uses, number(level.get(mechr1.WIND_BLADE_CONSUME_STAT)) or mechr1.WIND_BLADE_CONSUMERS[name])
-                for name, uses, level in self.side_named_uses(main, mechr1.WIND_BLADE_CONSUMERS)]
+        # (MECHR38) + the unique Rending Dash's "Recovers a Cooldown Use after causing a total of N Wind Blades to
+        # activate" (N, 0 without) and its own use rate (conditions.one_use_rate: the cap on refilled uses), cooldown-bound
+        # only (a cooldown skill is used on its cooldown: conditions.skill_use_rate)
+        return [(name, uses, number(level.get(mechr1.WIND_BLADE_CONSUME_STAT)) or mechr1.WIND_BLADE_CONSUMERS[name],
+                 number(level.get(mechr1.WIND_BLADE_REFILL_STAT)) if number(row.get("cooldown")) > 0 else 0.0,
+                 conditions_mod.one_use_rate(row))
+                for name, uses, level, row in self.side_named_uses(main, mechr1.WIND_BLADE_CONSUMERS, rows=True)]
 
     def stun_primers(self, main_index: int) -> tuple[float, str]:
         """(% of the boss's Heavy Stun bar a second, how) built by the build's enabled groups outside the main one (GEM18,

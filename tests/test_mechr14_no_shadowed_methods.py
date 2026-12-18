@@ -12,7 +12,7 @@ from builder.search.assumptions import Assumptions
 def test_side_uses_is_mechd17s():
     params = list(inspect.signature(Assumptions.side_uses).parameters)
     assert params[:4] == ["self", "name", "group", "main"]
-    assert list(inspect.signature(Assumptions.side_named_uses).parameters) == ["self", "main", "names"]
+    assert list(inspect.signature(Assumptions.side_named_uses).parameters) == ["self", "main", "names", "rows"]  # (MECHR38: rows)
 
 
 def test_no_method_defined_twice_in_a_class():
