@@ -49,8 +49,14 @@ def test_count_rule_reads_uhtreds_augury_from_its_game_text(ctx):
 
     gems = Gems.__new__(Gems)
     gems.ctx = ctx
-    # (FIXUP9: 0.5 "provided exactly two other supports"; the 1.0 overlay "as long as exactly two other Support Gems")
-    assert re.search(r"exactly two other support(s| gems)", gems.count_rule("Uhtred's Augury") or "", re.I)
+    assert re.search(r"exactly two other support", gems.count_rule("Uhtred's Augury") or "", re.I)  # (0.5 and 1.0 texts)
+    from builder.search.gems import COUNT_RULE
+
+    for text, want in (("as long as exactly one other Support Gem is Supporting the Skill", "one"),
+                       ("as long as no other Support Gems are Supporting the Skill", None),
+                       ("provided exactly two other supports are used with the supported Skill", "two")):
+        m = COUNT_RULE.search(text)
+        assert m is not None and m.group(1) == want, text
     assert gems.count_rule("Controlled Destruction") is None
 
 
