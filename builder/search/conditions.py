@@ -3934,6 +3934,24 @@ def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
 # (PBEXPORT6) the charge flow text names its sources after this (models.explosive_spear_frenzy_throws reads the
 # consumers before it)
 FLOW_SOURCES = "; made by: "
+# (GEMR32, MECHR38's row 2 via the manager 18 Dec 07:59: an OVERCOUNT, ~32% on G 1/s, Speed 1.5) FRENZY_BUSY: Eviscerate's
+# "You cannot gain Frenzy Charges while using this Skill" (cannot_gain_frenzy_charges_during_skill, EvisceratePlayer;
+# poe2db the same line). Its uses spend all Frenzy Charges for n Strikes each (n a charge) at the flicker pace P Strikes a
+# second (r10_gemr1.eviscerate_factor), so per charge it reaches, k = n / P seconds are spent using it, during which no
+# Frenzy Charge is gained. A gain that keeps coming during that time (timed, on kill, a minion's or an Orb's hits, the
+# main skill's own lines: everything but the OTHER pressed skills' hits, _side_hit_gains, whose uses fall outside it, the
+# player using one skill at a time) is lost for that share: with B such gains a second and S side gains, the charges
+# reaching it F = S + B (1 - k F), so B' = B (1 - k S) / (1 + k B) (busy share k F capped at 1; Resonance / Profusion
+# extras applied after, not in the fixed point: LOW). mech-r1's MECHR21 zeroes the main's own hit lines first (then
+# not here). k: the build's own Eviscerate model (no flat rate); 0 for any other main skill.
+FRENZY_BUSY = "_frenzy_busy_k"
+
+
+def frenzy_busy_cut(blocked: float, side: float, k: float) -> float:
+    """(GEMR32, FRENZY_BUSY's note) The factor on the gains that keep coming during Eviscerate's use time."""
+    if k <= 0 or blocked <= 0:
+        return 1.0
+    return max(0.0, 1 - k * side) / (1 + k * blocked)
 
 
 def _charges_held(kind: str):
@@ -3963,10 +3981,17 @@ def _charges_held(kind: str):
                  if (hit := next(((k, x) for k in kinds if (x := _charge_rate(text, k, stats)) is not None), None))
                  is not None]
         found, joined = _per_use_joined(found, stats)  # (MECHC43: one charge of each type a use)
+        side_gains = _side_hit_gains(found, stats)  # (MECHC46: the other groups' hits, GENERIC_HIT's note)
         found = (found + _side_orb_gains(found, stats)  # (MECHC44: a side Orb of Storms' bolts, SIDE_ORB_HIT's note)
-                 + _side_hit_gains(found, stats)  # (MECHC46: the other groups' hits, GENERIC_HIT's note)
                  + rage_max_charges(lines, stats, kinds)  # (MECHC47: Hateforge, RAGE_MAX_CHARGE's note)
                  + _r10_skill_charge_gains(kind, stats))  # (R10 MECHCB1: 1.0.0 line 953, Boneshatter)
+        busy_k = number(stats.get(FRENZY_BUSY)) if kind == "Frenzy" else 0.0
+        if busy_k > 0 and found:  # (GEMR32: FRENZY_BUSY's note, the gains lost while using Eviscerate)
+            cut = frenzy_busy_cut(sum(number(r[0]) for _, _, r in found),
+                                  sum(number(r[0]) for _, _, r in side_gains), busy_k)
+            found = [(t, s, (number(r[0]) * cut, f"{r[1]}; x{cut:.3f}: none gained while using Eviscerate "
+                                                 f"({busy_k:.3f} s of it a charge)")) for t, s, r in found]
+        found = found + side_gains
         for text, source, r in found:
             more = profusion.get(text)
             plus = (more[0] + more[1] / 3) if more else 0.0
@@ -18465,6 +18490,10 @@ class Conditions:
             # the Heavy Stun readers here counted at every use: 0 (the other skills' buildup still counts, _buildup_others)
             stats["HeavyStunBuildupAvg"] = 0.0
         stats["_main_share"] = self._main_share(hits=False)  # (MECHC45; the hit cut applied just below, MECH98's)
+        # (GEMR32, MECHR38 row 2: an OVERCOUNT) Eviscerate's use time per Frenzy Charge it consumes, from its own model a
+        # round behind (r10_gemr1.eviscerate_for: build.frenzy_busy_k), for FRENZY_BUSY's cut in _charges_held
+        stats["_frenzy_busy_k"] = (number(getattr(self.build, "frenzy_busy_k", 0.0))
+                                   if self.main_skill == "Eviscerate" else 0.0)
         # (MECH98; MECHB51's find via the manager 09:38: Hailstorm Rounds' x0.28 bolts and Flame Breath's 4 s channel in its
         # 10 s cooldown are DPS MORE cuts PoB folds into DpsMultiplier, which PoB's own ailment counts read (CalcOffence
         # 5254: HitChance x chance x DpsMultiplier), but our ailment readers count Speed x HitChance (Shock, Ignite,
