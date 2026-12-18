@@ -22,7 +22,11 @@ from typing import Any
 from builder.preview import ASTERISK
 
 WHISPERS = "Whispers of the Damned"
-WHISPERS_CHAOS_GAIN_PCT = 42.0  # (poe2db 1.0, 8 Dec, provisional; level 13)
+WHISPERS_CHAOS_GAIN_PCT = 42.0  # (poe2db 1.0, 8 Dec, provisional; level 13): only when the skill's own stat isn't read
+# (MECHPLAN1, an OVER below level 13 / UNDER above it: the constant was the preview's level-13 number) 1.0's
+# WhispersOfTheDamnedPlayer gives dark_whispers_cry_gain_all_damage_%_as_chaos by level (30 at 1 .. 49 at 20, overlay
+# game-27491293 Data/Skills/act_dex.lua 17775) and +0.5 a quality point (its qualityStats); read from PoB's built stats.
+WHISPERS_GAIN_STAT = "dark_whispers_cry_gain_all_damage_%_as_chaos"
 WHISPERS_POWER_PER_ATTACK = 10
 WHISPERS_POWER_CAP = 50
 LABEL = f"Whispers of the Damned's Empowered Attacks{ASTERISK}"
@@ -38,6 +42,20 @@ def empowered_share(cries: float, power: float, uses: float) -> float:
     if cries <= 0 or uses <= 0:
         return 0.0
     return min(1.0, cries * empowered_per_cry(power) / uses)
+
+
+def chaos_gain(build: Any) -> tuple[float, str]:
+    """(% of damage gained as Chaos by an Empowered Attack, its source): the gem's built stat (level and quality), else
+    the provisional constant."""
+    rows = build.call("activeSkills", levelStats=[WHISPERS])["skills"]
+    stats = next((r.get("levelStats") or {} for r in rows if r.get("name") == WHISPERS and r.get("levelStats")), {})
+    try:
+        value = float(stats.get(WHISPERS_GAIN_STAT) or 0)
+    except (TypeError, ValueError):
+        value = 0.0
+    if value > 0:
+        return value, "the gem's level and quality (1.0 files)"
+    return WHISPERS_CHAOS_GAIN_PCT, "poe2db's level-13 preview number (the gem's stat not read)"
 
 
 def _group(build: Any) -> dict | None:
@@ -69,13 +87,14 @@ def whispers_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     if share <= 0:
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": f"Whispers of the Damned is in the build but isn't used ({why}): 0{ASTERISK}"}]
-    gain = WHISPERS_CHAOS_GAIN_PCT * share
+    pct, pct_how = chaos_gain(build)
+    gain = pct * share
     basis = (f"{cries:.3f} cries a second ({why}) x {each} Empowered Attack(s) a cry (1 per "
              f"{WHISPERS_POWER_PER_ATTACK} of the boss's {power:g} Power, up to {WHISPERS_POWER_CAP}) = {share:.0%} of "
-             f"{main.name}'s {uses:.2f} uses a second, each gaining {WHISPERS_CHAOS_GAIN_PCT:g}% of its damage as extra "
-             f"Chaos: on average {gain:.1f}% (through PoB's Chaos modifiers and the boss's Chaos resistance). Linked "
+             f"{main.name}'s {uses:.2f} uses a second, each gaining {pct:g}% of its damage as extra "
+             f"Chaos ({pct_how}): on average {gain:.1f}% (through PoB's Chaos modifiers and the boss's Chaos resistance). Linked "
              f"fates: one boss, nothing to share (0). Its cast time comes out of {main.name}'s time{ASTERISK}")
     return ([models.raw_mod("DamageGainAsChaos", "BASE", gain, main.name)],
             [{"label": LABEL, "value": f"+{gain:.1f}% as Chaos", "confidence": "LOW", "basis": basis,
               "play": f"Cry Whispers of the Damned on cooldown next to the boss, then attack with {main.name}: its next "
-                      f"{each} Attack(s) gain {WHISPERS_CHAOS_GAIN_PCT:g}% as Chaos. Without it: +0%{ASTERISK}"}])
+                      f"{each} Attack(s) gain {pct:g}% as Chaos. Without it: +0%{ASTERISK}"}])
