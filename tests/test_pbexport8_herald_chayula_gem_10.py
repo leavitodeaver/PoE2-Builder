@@ -29,5 +29,15 @@ def test_no_attack_hits_or_the_node_or_a_herald_main_count_nothing_here(monkeypa
 
 def test_a_herald_main_s_own_hits_are_no_fuel():  # (AUDIT97 A67-338)
     for name in ("Herald of Blood", "Herald of the Royal Queen"):
-        dps, notes = models.herald_of_chayula_gem_model(20, 3.0, [("Contagion", 47.0, 1.0)], 0.0, name, herald_main=True)
+        dps, notes = models.herald_of_chayula_gem_model(20, 3.0, [], 0.0, name, herald_main=True)
         assert dps == 0.0 and "is a Herald" in notes[0]["basis"]
+
+
+def test_a_herald_main_still_explodes_the_builds_other_decay():  # (PBEXPORT9, AUDIT98 404u's NIT: was 0, an UNDER)
+    dps, notes = models.herald_of_chayula_gem_model(20, 3.0, [("Contagion", 47.0, 1.0)], 20.0, "Herald of Blood",
+                                                    herald_main=True)
+    assert dps == pytest.approx(47.0 * 0.8)  # (Contagion's Decay only: none of the gem's from a Herald's hits)
+    assert "is a Herald" in notes[0]["basis"] and "Contagion 47.0/s" in notes[0]["basis"]
+    zero, _ = models.herald_of_chayula_gem_model(20, 0.0, [("Contagion", 47.0, 1.0)], 0.0, "Herald of Blood",
+                                                 herald_main=True)
+    assert zero == 0.0  # (no hits at all: A67-120's rule)

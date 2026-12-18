@@ -181,14 +181,103 @@ ITEM_MOD = "LedgerMod:"  # a `mod:` line's form in an item's text (COV25); the b
 ITEM_SHARE = "LedgerShare:"  # a `share:` line's stand-in in an item's text; the bridge (installLedgerShare) applies it
 
 
+# (PBEXPORT10, the manager 18 Dec 06:01) Where each item stand-in came from, for the PoB code handed to the user
+# (builder/pob/codes.user_xml): a stand-in that REPLACED a real line in place (wrong(): a `pob_wrong` entry's `share:`
+# replacement, e.g. The Lethal Draw's) maps to that line, carried here as it was before the replacement; a stand-in ADDED
+# beside the line it translates (item_lines: a `pob_gap` entry's lines; the real line stays in the item) is in
+# STANDINS_ADDED. Keyed by the stand-in's text without its {tags}. Filled as the corrections run, in this process.
+STANDINS_REPLACED: dict[str, str | None] = {}  # None: two different lines gave this stand-in (ambiguous: kept as is)
+STANDINS_ADDED: set[str] = set()
+
+
+def _item_form(line: str) -> str:
+    return (ITEM_SHARE + m.group(2) + " " + m.group(3) if (m := SYNTAX.match(line))
+            else ITEM_MOD + line[len("mod:"):] if RAW_MOD.match(line) else line)
+
+
 def item_lines(lines: list[str]) -> list[str]:
     """A translation's lines as an item's text carries them (COV17): a `share:Name <line>` line as
     "LedgerShare:Name <line>", which PoB can't parse; the bridge (installLedgerShare) parses <line> and counts it at
     Multiplier:LedgerShareName / 100, as applyLedger does on passives. Other lines as they are. Only for entries that
     are `on_items` (flag:, if: and mult: lines have no item form). A `mod:` line (a raw PoB modifier, COV25) as
-    "LedgerMod:<Name> <TYPE> <value>"."""
-    return [ITEM_SHARE + m.group(2) + " " + m.group(3) if (m := SYNTAX.match(line))
-            else ITEM_MOD + line[len("mod:"):] if RAW_MOD.match(line) else line for line in lines]
+    "LedgerMod:<Name> <TYPE> <value>". Every caller adds these BESIDE the line they translate (STANDINS_ADDED)."""
+    out = [_item_form(line) for line in lines]
+    STANDINS_ADDED.update(line for line in out if line.startswith((ITEM_SHARE, ITEM_MOD)))
+    return out
+
+
+_NUMBER_TOKEN = re.compile(r"\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)|-?\d+(?:\.\d+)?")
+_STANDIN = re.compile(r"^LedgerShare:(\w+) (.*)$")
+
+
+@lru_cache(maxsize=1)
+def _share_candidates() -> dict[str, list[tuple[Entry, str]]]:
+    """(PBEXPORT10, the manager 18 Dec 06:18) For each `pob_wrong` share entry's condition name: the entry and every game
+    text it matches (every mod table's lines and every unique's lines in the game data: the lines a stand-in of it can
+    have replaced; scratch/pbexport10/share_sweep2.py: The Lethal Draw's, Indigon's two, the Alloy "while missing Runic
+    Ward" affixes)."""
+    from builder.data import GameData
+
+    data = GameData()
+    texts: set[str] = set()
+    for rows in (getattr(data, "mods", None) or {}).values():
+        for row in rows:
+            texts.update(v for k, v in row.items() if k.isdigit() and isinstance(v, str))
+    for unique in getattr(data, "uniques", None) or []:
+        texts.update(re.sub(r"^(?:\{[^}]*\})*", "", line).strip() for line in (unique.get("raw") or "").split("\n"))
+    out: dict[str, list[tuple[Entry, str]]] = {}
+    for entry in entries():
+        first = (entry.replace or [""])[0] if entry.kind == "pob_wrong" else ""
+        if not (m := SYNTAX.match(str(first))) or m.group(1) != "share":
+            continue
+        out.setdefault(m.group(2), []).extend((entry, text) for text in sorted(texts) if text and entry.matches(text))
+    return out
+
+
+def replaced_line(standin: str) -> str | None:
+    """(PBEXPORT10) The real line a LedgerShare stand-in replaced in place, or None (added beside its line, ambiguous,
+    or not a stand-in of a `pob_wrong` share entry). First the line carried at the replacement in this process
+    (STANDINS_REPLACED); else (the manager 18 Dec 06:18: the item may have been corrected in a pool worker) re-derived
+    from the ledger: each game text the entry matches, with the stand-in's numbers put in its number slots in order,
+    counts only if the entry turns it back into exactly this stand-in; one such line, or None (never a guess)."""
+    if standin in STANDINS_REPLACED:
+        return STANDINS_REPLACED[standin]
+    if not (m := _STANDIN.match(standin)):
+        return None
+    numbers = _NUMBER_TOKEN.findall(m.group(2))
+    found = set()
+    for entry, text in _share_candidates().get(m.group(1), []):
+        slots = list(_NUMBER_TOKEN.finditer(text))
+        if len(slots) != len(numbers):
+            continue
+        pieces, at = [], 0
+        for slot, number in zip(slots, numbers):
+            pieces += [text[at:slot.start()], number]
+            at = slot.end()
+        line = "".join(pieces) + text[at:]
+        lines = entry.translate(line)
+        if lines and _item_form(lines[0]) == standin:
+            found.add(line)
+    return found.pop() if len(found) == 1 else None
+
+
+def added_beside(standin: str, item_lines_: list[str]) -> bool:
+    """(PBEXPORT10) Whether this stand-in was added BESIDE a line the item still has (the real line stays: the stand-in
+    is left out of the user's code): known in this process (STANDINS_ADDED, never replaced in place), or one of the
+    item's own lines (tags stripped) is a `pob_gap` line whose item form gives it, wherever the item was corrected."""
+    if standin in STANDINS_ADDED and standin not in STANDINS_REPLACED:
+        return True
+    for line in item_lines_:
+        if not line or line.startswith("Ledger"):
+            continue
+        if (translated := translate(line)) and translated[0].on_items and standin in map(_item_form, translated[1]):
+            return True
+    return False
+
+
+def added_standin(standin: str) -> bool:
+    """(PBEXPORT10) added_beside() on what this process saw alone (no item lines)."""
+    return added_beside(standin, [])
 
 
 def _number(text: str) -> bool:
@@ -249,7 +338,12 @@ def wrong(line: str, item: str | None = None) -> tuple[Entry, str | None] | None
             if lines is None or (not lines and not entry.raw.get("item_off")):
                 continue
             if lines and lines[0].startswith("share:"):  # (COV31) its item form, LedgerShare:Name <line> (item_lines)
-                return entry, item_lines(lines[:1])[0]
+                standin = _item_form(lines[0])
+                # (PBEXPORT10) carried for the user's PoB code: the line this stand-in replaces in place
+                original = re.sub(r"^(?:\{[^}]*\})*", "", line).strip()
+                seen = STANDINS_REPLACED.get(standin, original)
+                STANDINS_REPLACED[standin] = original if seen == original else None
+                return entry, standin
             if len(lines) > 1 and entry.raw.get("all_lines"):
                 # (COV83; POBA4 rank 550 / POBA4C rank 851: Iron Grip / Iron Will, one game line = two PoB lines) an
                 # entry that says `all_lines: true` replaces the line with EVERY replacement line, newline-joined (the

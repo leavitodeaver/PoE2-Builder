@@ -1001,7 +1001,7 @@ def get_result(name: str) -> dict:
         # run.fill_item_lines: its quick rares / kept items get their lines from the result's own code
         from builder.search.run import fill_item_lines
 
-        fill_item_lines(result["gear"], result["code"])
+        fill_item_lines(result["gear"], result.get("pob_code") or result["code"])  # (PBEXPORT10)
     if result.get("gear"):
         # The shopping list at today's prices (the one saved with the run had the prices of its day)
         request = BuildRequest.model_validate(result["request"])

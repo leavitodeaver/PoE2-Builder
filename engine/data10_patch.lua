@@ -124,7 +124,130 @@ function M.skills(file, skills)
 			end
 		end
 	end
+	M.weaponParry(file, skills)
 	return skills
+end
+
+-- 4. engine/data10_parry.lua (tools/pbexport/weapon_parry10.py, from the game files; PBEXPORT9, ITEMS26's UNDERCOUNT):
+--    the game's WEAPON Parry skills (ParrySwordTwoHandPlayer, ParryDaggerPlayer), which PoB's 1.0 export lacks. Each is
+--    built on a copy of PoB's own ParryPlayer (the sets share its statMap, baseMods, flags and implicit stats), with the
+--    game's own constant stats, per-level BaseMultiplier and crit (none: the weapon's own), without the buckler's
+--    per-level "added Physical per 5 shield Armour and Evasion" stats and without the ShieldSkill / ReadiedSkill types.
+--    The two-hand sword's is no shieldAttack (a Weapon 1 attack with the sword). The off-hand dagger's stays a Weapon 2
+--    attack (PoB has no other off-hand-only attack), and engine/bridge.lua lets it past PoB's shield check
+--    (weaponParry10.offHand). Added only while PoB's data has ParryPlayer and not the skill itself (nothing twice).
+--    Granted where PoB's "Grants Skill: Parry" on an item of one of the skill's bases (weaponParry10.bases, the game's
+--    BaseItemTypes carrying the grant implicit) gave the buckler's ParryPlayer (bridge installLedgerSkill), or from an
+--    item line tagged {tags:LedgerSkill_<id>}.
+local parry
+local function parryData()
+	if parry == nil then
+		local chunk = loadfile((BRIDGE_DATA10_PATCH_DIR or ".") .. "/data10_parry.lua")
+		parry = chunk and chunk() or { skills = { } }
+	end
+	return parry
+end
+M.applied.weaponParry = 0
+
+function M.weaponParry(file, skills)
+	local data = parryData()
+	local from = data.from and skills[data.from]
+	if not from or not from.statSets or not from.statSets[1] then
+		return
+	end
+	for id, want in pairs(data.skills or { }) do
+		if want.file == file and skills[id] == nil then
+			local g = copy(from)
+			g.fromTree = nil
+			g.fromItem = true
+			g.weaponParry10 = { offHand = want.offHand, from = data.from, bases = copy(want.bases or { }) }
+			for _, name in ipairs(want.dropTypes or { }) do
+				if SkillType and SkillType[name] then
+					g.skillTypes[SkillType[name]] = nil
+				end
+			end
+			for level, row in pairs(g.levels or { }) do
+				row.baseMultiplier = want.baseMultiplier[level]
+				row.critChance = want.critChance and want.critChance[level] or nil
+			end
+			local set = g.statSets[1]
+			set.constantStats = copy(want.constantStats)
+			if not want.offHand and set.baseFlags then
+				set.baseFlags.shieldAttack = nil
+			end
+			-- drop the buckler-only stats and their per-level values (a level row holds one value per leading stat,
+			-- in order, with statInterpolation alongside)
+			local drop = { }
+			for _, name in ipairs(want.dropStats or { }) do
+				drop[name] = true
+			end
+			local kept, keptAt = { }, { }
+			for i, name in ipairs(set.stats or { }) do
+				if not drop[name] then
+					table.insert(kept, name)
+					table.insert(keptAt, i)
+				end
+			end
+			for level, row in pairs(set.levels or { }) do
+				local out = { }
+				for k, v in pairs(row) do
+					if type(k) ~= "number" and k ~= "statInterpolation" then
+						out[k] = v
+					end
+				end
+				local interp = { }
+				for newIndex, oldIndex in ipairs(keptAt) do
+					if row[oldIndex] ~= nil then
+						out[newIndex] = row[oldIndex]
+						interp[newIndex] = row.statInterpolation and row.statInterpolation[oldIndex] or nil
+					end
+				end
+				if next(interp) then
+					out.statInterpolation = interp
+				end
+				set.levels[level] = out
+			end
+			set.stats = kept
+			skills[id] = g
+			M.applied.weaponParry = M.applied.weaponParry + 1
+		end
+	end
+end
+
+-- 5. WEAPON_ROWS_10 (PBEXPORT9; ITEMS26's find, an UNDERCOUNT): weapon rows PoB's base export wrote with a damage key
+--    twice (the converted base damage, then the hidden added damage as its own key: Lua keeps the last), so the row
+--    lost the converted part. tools/pbexport/regen_pob_data.py's fix_bases_damage_sum makes the export write one sum
+--    per type from now on; the live overlay's rows are put right here. Each fix applies only while the loaded row
+--    still holds exactly the wrong values (`wrong`): a regenerated row, or a game change to the base, is left alone.
+--    The sweep (scratch/pbexport9/base_sweep.py: every 1.0 weapon row of game-27464856 against the game's WeaponTypes
+--    damage split by its hidden conversion implicits plus its hidden added implicits) found this one row; every other
+--    row of the 393 matches the game.
+M.WEAPON_ROWS_10 = {
+	-- (WeaponTypes 25-230 Lightning after CrossbowImplicit's 100%-less-Physical conversion, plus the hidden implicit
+	-- CrossbowImplicitLightningDamageUnique1's added 0-67: 25-297; PoB wrote "LightningMax = 230, LightningMax = 67")
+	["Runeforged Sturdy Crossbow"] = { file = "crossbow", wrong = { LightningMin = 25, LightningMax = 67 },
+		right = { LightningMin = 25, LightningMax = 297 } },
+}
+M.applied.weaponRows = 0
+
+function M.bases(file, itemBases)
+	for name, fix in pairs(M.WEAPON_ROWS_10) do
+		local base = fix.file == file and itemBases[name]
+		local weapon = base and base.weapon
+		if weapon then
+			local still = true
+			for k, v in pairs(fix.wrong) do
+				still = still and weapon[k] == v
+			end
+			if still then
+				for k, v in pairs(fix.right) do
+					weapon[k] = v
+				end
+				M.applied.weaponRows = M.applied.weaponRows + 1
+			end
+		end
+	end
+	return itemBases
 end
 
 return M

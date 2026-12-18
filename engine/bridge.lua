@@ -3109,6 +3109,92 @@ function bridge.installNotCompanions()
 	end
 end
 
+-- (PBEXPORT9, ITEMS26's UNDERCOUNT) The game's off-hand dagger Parry (ParryDaggerPlayer, added to the 1.0 data by
+-- engine/data10_patch.lua from tools/pbexport/weapon_parry10.py: weaponParry10.offHand) attacks with the off-hand
+-- Parrying Dagger alone. PoB has no off-hand-only attack but the buckler's shieldAttack (CalcActiveSkill 515: a
+-- Weapon 2 attack), which it disables without a Shield in Weapon 2 (line 500). So while PoB builds that one skill
+-- with a Dagger in Weapon 2, the Weapon 2 entry it reads the type from says "Shield" (a stand-in reading the real
+-- item for everything else; put back at once, also on an error). Line 500 is the only itemList read in
+-- CalcActiveSkill (checked: grep). Not given (lower, labelled): Dagger-typed modifiers (PoB's shieldAttack attack
+-- gets weapon2Flags 0). Installed once per engine (a field on calcs, TRAIN185B's rule).
+-- { id, from } of the weapon Parry a base's implicit grants (data10_patch's weaponParry10.bases), or nil (a field:
+-- the main chunk is at Lua's local limit; the map is read once from data.skills)
+function bridge.weaponParryOf(baseName)
+	if not baseName or not (data and data.skills) then
+		return nil
+	end
+	if not bridge.weaponParryBases then
+		local map = { }
+		for id, skill in pairs(data.skills) do
+			local parry = type(skill) == "table" and skill.weaponParry10
+			for _, base in ipairs(parry and parry.bases or { }) do
+				map[base] = { id = id, from = parry.from }
+			end
+		end
+		bridge.weaponParryBases = map
+	end
+	return bridge.weaponParryBases[baseName]
+end
+
+-- (PBEXPORT9, the manager 17 Dec 12:09 (b); an UNDERCOUNT under the 0.5 rules) PoB's OWN 0.5 data carries the same
+-- export fault as the 1.0 overlay (engine/data10_patch.lua WEAPON_ROWS_10): its bases.lua wrote Runeforged Sturdy
+-- Crossbow's Lightning key twice ("LightningMax = 234, LightningMax = 67"), so 26-67 where the game's 0.5 row is 26-301
+-- (game 26650308: the converted 26-234 plus the hidden added 0-67; scratch/pbexport9/base_sweep.py over every 0.5
+-- weapon row: the only one). With the overlay off (it fixes its own rows at load) the row is put right once, only while
+-- it still holds the wrong values; BRIDGE_R10.setBaseOverrides saves and restores this corrected row around 1.0's.
+bridge.WEAPON_ROWS_05 = {
+	["Runeforged Sturdy Crossbow"] = { wrong = { LightningMin = 26, LightningMax = 67 },
+		right = { LightningMin = 26, LightningMax = 301 } },
+}
+function bridge.installWeaponRows05()
+	if BRIDGE_POB_DATA_10 or not (data and data.itemBases) then
+		return
+	end
+	for name, fix in pairs(bridge.WEAPON_ROWS_05) do
+		local weapon = data.itemBases[name] and data.itemBases[name].weapon
+		if weapon then
+			local still = true
+			for k, v in pairs(fix.wrong) do
+				still = still and weapon[k] == v
+			end
+			if still then
+				for k, v in pairs(fix.right) do
+					weapon[k] = v
+				end
+			end
+		end
+	end
+end
+
+function bridge.installWeaponParryOffHand()
+	local calcs = require("Modules.CalcBase")
+	if not calcs or not calcs.buildActiveSkillModList or calcs.pbexport9WeaponParry then
+		return
+	end
+	local build = calcs.buildActiveSkillModList
+	calcs.pbexport9WeaponParry = true
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local effect = activeSkill and activeSkill.activeEffect
+		local parry = effect and effect.grantedEffect and effect.grantedEffect.weaponParry10
+		local items = parry and parry.offHand and activeSkill.actor and activeSkill.actor.itemList
+		local dagger = items and items["Weapon 2"]
+		if not dagger or dagger.type ~= "Dagger" then
+			return build(env, activeSkill, ...)
+		end
+		items["Weapon 2"] = setmetatable({ type = "Shield" }, { __index = dagger })
+		local result = { n = 0 }
+		local function keep(...)
+			result = { n = select("#", ...), ... }
+		end
+		keep(pcall(build, env, activeSkill, ...))
+		items["Weapon 2"] = dagger
+		if not result[1] then
+			error(result[2], 0)
+		end
+		return unpack(result, 2, result.n)
+	end
+end
+
 local wrappedPerform
 -- Spirit Vessel (Forgotten Warden's granted skill): a companion that uses copies of the Bear, Werewolf and Wyvern
 -- skills socketed with it, 20% more damage per different socketed skill. PoB has neither its monster nor a minion list
@@ -5536,6 +5622,17 @@ local function installLedgerSkill()
 				end
 			end
 		end
+		-- (PBEXPORT9, ITEMS26) an item on a base whose game implicit grants a WEAPON Parry (the 1.0 data's added
+		-- ParrySwordTwoHandPlayer / ParryDaggerPlayer: engine/data10_patch.lua, weaponParry10.bases) gets that skill where
+		-- PoB's "Grants Skill: Parry" (ModParser's lookup by name) gave the buckler's ParryPlayer
+		local parryOf = bridge.weaponParryOf and bridge.weaponParryOf(rawget(self, "baseName"))
+		if parryOf and rawget(self, "grantedSkills") then
+			for _, granted in ipairs(self.grantedSkills) do
+				if granted.skillId == parryOf.from then
+					granted.skillId = parryOf.id
+				end
+			end
+		end
 		if next(wanted) and rawget(self, "baseModList") and rawget(self, "grantedSkills") then
 			local i = 0
 			for _, skill in ipairs(self.baseModList:List(nil, "ExtraSkill")) do
@@ -7251,6 +7348,8 @@ local function installDerived()
 	installLedgerShare()
 	bridge.installLedgerWeaponBase()  -- (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies)
 	installLedgerSkill()
+	bridge.installWeaponParryOffHand()  -- (PBEXPORT9: the off-hand dagger's own Parry past PoB's shield check)
+	bridge.installWeaponRows05()  -- (PBEXPORT9: PoB 0.5's own Runeforged Sturdy Crossbow row, overlay off)
 	installSpiritVessel()
 	bridge.installSocketCompanions()  -- (META1, R10: Demon Magus / Keeper of the Flame use their socketed skills)
 	bridge.installWeaverTrapCost()  -- (META1, R10: Weaver's Trap's 70% of the socketed costs)
