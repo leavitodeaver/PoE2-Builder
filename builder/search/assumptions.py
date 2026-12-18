@@ -20558,11 +20558,26 @@ class Assumptions:
             # those Hits"): raw - raw x deflect x (1 - cut). Blocked hits: not counted (checked: KeywordPopups Recoup,
             # "When you take damage from a Hit, Recoup causes you to recover ..."; Block "completely prevents the
             # damage", so a Blocked hit gives no damage taken to Recoup from)
+            es_note = ""
+            es_pct = models.current_es_armour_pct(gate)  # (MECHR40, MECHR39's plan: Sacred Rituals' CURRENT ES)
+            if es_pct > 0:
+                from builder.search import objective as es_objective
+
+                es_fields = sorted(set(es_objective.RECOVERY_INPUTS) | set(conditions_mod.PLAYER_FULL_LIFE_FIELDS)
+                                   | {"Armour", "EnergyShield"})
+                es_added = getattr(build, "added_stats", None)
+                es_read = {**build.call("stats", fields=es_fields), **(es_added() if callable(es_added) else {})}
+                es_full, es_full_how = full_es_meditated(build, es_read, texts or [])
+                es_args = (cut, raw, number(es_read.get("Armour")), number(es_read.get("EnergyShield")), es_pct)
+                cut, es_note = models.current_es_armour_cut(*es_args, es_full)
+                half, _ = models.current_es_armour_cut(*es_args, es_full + (1 - es_full) / 2)
+                es_note = (f"; {es_note} ({es_full_how}); row: half the Energy Shield while below full, {half:.0f}%")
             out["prevented"] = raw * (1 - deflect * (1 - cut / 100)) * physical * landed
             out["prevented_how"] = (f"the boss's {raw:,.0f} Physical a hit, {1 - deflect * (1 - cut / 100):.0%} of it "
                                     f"prevented ({cut:.0f}% by Armour and flat reduction, Deflection's {1 - deflect:.0%} "
                                     f"before it) x {physical:.0%} of its hits Physical x {landed:.3f} landing/s; Blocked "
-                                    "hits not counted (Recoup needs damage taken from a Hit: KeywordPopups Recoup)")
+                                    "hits not counted (Recoup needs damage taken from a Hit: KeywordPopups Recoup)"
+                                    + es_note)
             metres = number(build.call("getConfig")["input"].get("enemyDistance"))
             out["power"], power_how = models.boss_power(texts, {**hit, **more, "_main_types": types}, metres or None,
                                                         "Attack" in types)

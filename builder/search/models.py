@@ -17845,6 +17845,41 @@ def bonestorm_model(main: Skill | None, forbidden: set[str] = frozenset()) -> tu
 # attack that misses taken as spent, LOW; skill speed on the strikes not read, UNVERIFIED). Only a Melee Attack main skill
 # (the text's "Melee Attacks"); other groups' melee attacks not counted. Applied as Combust's trigger rate (its group
 # counted in Full DPS) and a DPS line on the main skill for the channel time. MEDIUM.
+# (MECHR40, MECHR39's plan; LOW, an OVERCOUNT of the "Recover N% of damage prevented" lines only) "N% of your current
+# Energy Shield is added to your Armour for determining your Physical Damage Reduction from Armour" (Sacred Rituals,
+# Disciple of Varashta; PoB ModParser 2955: EnergyShieldAppliesToPhysicalDamageTaken; checked: vendor ModParser /
+# ModCache hold this one form; the 1.0 stat_descriptions also word a 100% value "Your current Energy Shield is added
+# ...", which PoB parses not at all: nothing to take back there, an open UNDER if any 1.0 source rolls it, UNVERIFIED)
+# says CURRENT Energy Shield, but PoB adds N% of MAXIMUM Energy Shield (CalcDefence: output.EnergyShield). The score's
+# max-hit floors read the full pool too (consistent: not changed); the sustained Physical-prevented reader
+# (Assumptions.hit_rates' "prevented") now takes the armour part at the Energy Shield you hold: all of it while on Full
+# Energy Shield (recovery.full_es_share), none while below (the lower reading; a row: half). The flat reduction is PoB's
+# reduction less its armour part (armour taken as applying 100%, no "Defend with X% Armour": LOW).
+CURRENT_ES_ARMOUR = re.compile(r"(\d+(?:\.\d+)?)% of your current Energy Shield is added to your Armour", re.I)
+ARMOUR_RATIO = 10.0  # (PoB data.misc.ArmourRatio: reduction = A / (A + 10 x the hit))
+
+
+def current_es_armour_pct(texts: Iterable[str]) -> float:
+    """The build's N% of current Energy Shield added to Armour (CURRENT_ES_ARMOUR), summed; 0 without one."""
+    return sum(float(m.group(1)) for t in texts or () if (m := CURRENT_ES_ARMOUR.search(str(t))))
+
+
+def current_es_armour_cut(cut: float, raw: float, armour: float, es: float, pct: float,
+                          held: float) -> tuple[float, str]:
+    """(PhysicalDamageReduction %, how) with the armour from Energy Shield at `held` of it (0-1) instead of PoB's full
+    pool: PoB's `cut` less its armour part at full, plus the armour part at the held pool; never above `cut`."""
+    if pct <= 0 or es <= 0 or raw <= 0:
+        return cut, ""
+    full = max(armour, 0.0) + pct / 100 * es
+    part = round(full / (full + ARMOUR_RATIO * raw) * 100)
+    held_armour = max(armour, 0.0) + pct / 100 * es * min(max(held, 0.0), 1.0)
+    part_held = round(held_armour / (held_armour + ARMOUR_RATIO * raw) * 100)
+    new = min(cut, max(cut - part + part_held, 0.0))
+    return new, (f"{pct:g}% of your CURRENT Energy Shield adds to your Armour (PoB adds it from the maximum): taken at "
+                 f"{min(max(held, 0.0), 1.0):.0%} of your {es:,.0f} Energy Shield, the share of the fight on Full Energy "
+                 f"Shield (none while below, the lower reading, LOW): {cut:.0f}% -> {new:.0f}% reduction")
+
+
 TEMPER, TEMPER_COMBUST, TEMPER_ENTRY = "Temper Weapon", "Combust", "model-gem19-temper-weapon-combust"
 # (MECHR40, the SAME-NAME class, an OVERCOUNT / misread) 1.0's game 27491293 overlay names three skills "Combust":
 # Temper Weapon's (TemperWeaponCombustionPlayer), Infernal Cry's (InfernalCryCorpseExplosionPlayer, also in 0.5) and
