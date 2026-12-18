@@ -74,6 +74,7 @@ def all_jewellery_bases() -> bool:
     return os.environ.get(SWITCH_ALL_JEWELLERY, "1").strip() != "0"
 SHORTLIST = 6  # options per slot rescored between full rounds
 ANOINT_KEEP = 8  # notables per anoint the node screen passes to real item what-ifs (anointed)
+UNKNOWN_NODE = re.compile(r"unknown passive node (\d+)")  # (ITEMS29: bridge nodeById's error; _anoint_node_deltas)
 TRIAL_SHARE = 0.5  # of a fresh full round's time the source-item trials may take (SEARCH21: they took all of it)
 REQUIREMENT_FIT_SECONDS = 30.0  # tree re-routing a granted-meta unique's trial may take (fit_requirements)
 # On since 11 Nov (the user: "Turn on, fix the search"; the variants are real items, so the search offers them). Off from
@@ -1147,6 +1148,33 @@ def shortfall_of(build: Build) -> float:
     """objective.shortfall over the build's deficits (a game limit counts ten times a floor; soft floors are no
     shortfall: objective.soft_cost's note; SEARCHB14: graded mode's tolerance)."""
     return deficit_shortfall(build.objective.deficits(build.stats))
+
+
+def anoint_node_deltas(gear, keys: list[tuple[str, int]], over: dict) -> tuple[list, list[tuple[str, int]]]:
+    """(ITEMS29; PARSE19's robustness note via the manager 18 Dec 11:43) Gear.anoint_screen's node what-ifs, one batch. A
+    notable PoB's loaded tree doesn't hold (bridge nodeById: "unknown passive node N"; seen when the tool's tree and
+    PoB's differed, POE2T32866's Stars Aligned 2486) failed the WHOLE batch, so the gear round lost every anoint. Such
+    a notable is left out with a note (gear.anoint_skipped, a result row: inner.anoint_skip_rows) and the batch asked
+    again without it;
+    any other error is raised as before. A failed batch changes nothing in PoB (nodeDeltas builds each case's override
+    and allocates nothing)."""
+    skipped = getattr(gear, "anoint_skipped", None)
+    if skipped is None:
+        skipped = gear.anoint_skipped = []
+    while True:
+        try:
+            return gear.build.node_deltas([{"add": [i], "extra": dict(over)} for _, i in keys]), keys
+        except Exception as error:  # noqa: BLE001 (re-raised unless it names one of the batch's nodes)
+            found = UNKNOWN_NODE.search(str(error))
+            bad = int(found.group(1)) if found else None
+            if bad is None or not any(i == bad for _, i in keys):
+                raise
+            for name, i in keys:
+                if i == bad:
+                    skipped.append(f"anoint {name} (node {i}) skipped: PoB's loaded tree has no such node")
+            keys = [(name, i) for name, i in keys if i != bad]
+            if not keys:
+                return [], keys
 
 
 class Gear:
@@ -3754,7 +3782,7 @@ class Gear:
             # delivered builds, SPEED4's POE2T7899, SEARCHB10's POE2T8476), and the screen kept nothing. Each what-if
             # keeps the build's own PassivePointsOver ("extra": applied after PoB's stats, Build._scored)
             over = {POINTS_OVER: (self.build.stats or {}).get(POINTS_OVER) or 0}
-            scored = self.build.node_deltas([{"add": [node_id], "extra": dict(over)} for _, node_id in keys])
+            scored, keys = anoint_node_deltas(self, keys, over)
             ranked = sorted(((s - self.lam * self.anoint_cost(name), name) for (s, _), (name, _) in zip(scored, keys)),
                             key=lambda x: -x[0])
             self._anoint_screen = [name for value, name in ranked if value > self.build.score + EPSILON]

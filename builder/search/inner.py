@@ -6952,6 +6952,16 @@ def req_override_rows(build) -> list[dict]:
              "confidence": "MEDIUM", "basis": "; ".join(notes[1:]) or notes[0]}]
 
 
+def anoint_skip_rows(search) -> list[dict]:
+    """(ITEMS29) One result row when the gear round's anoint screen left a notable out (gear.anoint_node_deltas: PoB's
+    loaded tree has no such node), so the result says which anoints weren't tried."""
+    skipped = list(dict.fromkeys(getattr(getattr(search, "gear", None), "anoint_skipped", None) or []))
+    if not skipped:
+        return []
+    return [{"label": "Anoints not tried", "value": f"{len(skipped)} notable(s)", "confidence": "HIGH",
+             "basis": "; ".join(skipped)}]
+
+
 def coin_rows(build) -> list[dict]:
     """(ITEMS24) One row per Prospero's Coin worn (builder/search/coins.py guide_rows)."""
     from builder.search import coins
@@ -8492,6 +8502,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions = list(search.assumptions.active) + squire_gear_rows(build)  # (ITEMS22: the Squire's own gloves)
     assumptions += coin_rows(build)  # (ITEMS24: Prospero's Coins)
     assumptions += req_override_rows(build)  # (ITEMS29: why a lowered attribute requirement passed)
+    assumptions += anoint_skip_rows(search)  # (ITEMS29: an anoint left out of the gear round's screen)
     config_before = dict(build.call("getConfig")["input"])
     trace.append(["play guide + export", round(build.score, 4)])  # (SEARCH64)
     facts, reloaded, mismatched = reload_code(search, code, facts, config_before)
