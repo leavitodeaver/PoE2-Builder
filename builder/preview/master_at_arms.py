@@ -836,7 +836,55 @@ def dunes_blade_source(build: Any, physical_hit: float) -> tuple[float, float, s
     return got[0], physical_hit * got[1], got[2]
 
 
-def virtual_ledger_mods(text: str) -> list[dict]:
+def _ledger_line_mods(lines: list[str], tag: str) -> list[dict]:
+    """A ledger entry's replacement lines as model mods: `mod:` lines as PoB's raw modifier, text lines for PoB to
+    parse; `flag:` / `if:` / `mult:` / `share:` lines nothing (their text models read the line itself)."""
+    from builder import ledger
+    from builder.search import models
+
+    out = []
+    for line in lines:
+        if m := ledger.RAW_MOD.match(line):
+            out.append(models.raw_mod(m.group(1), m.group(2), float(m.group(3)), tag=tag))
+        elif not ledger.SYNTAX.match(line):
+            out.append(models.line(line, 1.0, tag=tag))
+    return out
+
+
+def virtual_wrong_entry(text: str) -> Any:
+    """The `pob_wrong` entry the real 1.0 tree would apply to this node line (passive_models.wrong_tree_lines' rule:
+    the first one whose pattern finds the line), else None."""
+    from builder.ledger import entries
+
+    return next((e for e in entries() if e.kind == "pob_wrong" and e.pattern is not None and e.pattern.search(text)),
+                None)
+
+
+def virtual_line_mods(text: str, parsed: bool, tag: str = "MasterAtArms") -> list[dict]:
+    """(MECHR35, row 1: the class of MECHR34's Storm Lord gap) A VIRTUAL node line (the 0.5-tree launcher's Master at
+    Arms, Knight, Assassin / Infiltrator) as PoB's tree 1_0 treats the same node line:
+    - a `pob_wrong` entry's line: on tree 1_0 the bridge drops PoB's parse and adds the entry's stand-in
+      (context.passive_corrections -> passive_models.wrong_tree_lines, for EVERY node line, parsed or not); the virtual
+      path sent the line as it is (parsed) or nothing (unparsed). Two lines had it (checked: scratch/mechr35/virt_cov.py,
+      every virtual Master at Arms / Knight / Assassin / Infiltrator / route-small line against every active pob_wrong
+      and pob_gap entry, 18 Dec; the six 1.0 nodes on older ascendancies, new_nodes.py, send no node text lines, only their own modelled effects): The Storm Lord's "Lightning damage
+      from Hits Contributes to Electrocution Buildup" (PoB's misspelt flag; the stand-in makes Lightning hits
+      Electrocute: an UNDERCOUNT, and its "Targets you Electrocute are Shocked", conditions.shock_share, needs it; real
+      PoB POE2T32701: ElectrocuteBuildupAvg 0 -> 0.054 a hit) and the Assassin's Marked for
+      Death route small "12% increased Effect of your Mark Skills" (PoB reads it as a flask's own effect: Marks got
+      nothing, an UNDERCOUNT);
+    - else a parsed line goes as it is;
+    - else the gap rewrite (virtual_ledger_mods)."""
+    if (entry := virtual_wrong_entry(text)) is not None:
+        return _ledger_line_mods(entry.translate(text) or [], tag)
+    if parsed:
+        from builder.search import models
+
+        return [models.line(text, 1.0, tag=tag)]
+    return virtual_ledger_mods(text, tag)
+
+
+def virtual_ledger_mods(text: str, tag: str = "MasterAtArms") -> list[dict]:
     """(MECHR34, an OVERCOUNT / UNDERCOUNT on the 0.5-tree launcher) A VIRTUAL node line PoB can't parse, through the
     ledger's tree rewrite, as PoB's own 1_0 node line gets it (context.py's translate(tree=True)). Before, these lines
     only joined sourceLines (the text models), so every pob_gap rewrite of a Master at Arms line was lost on tree 0_5:
@@ -847,18 +895,9 @@ def virtual_ledger_mods(text: str) -> list[dict]:
     PoB to parse; `flag:` / `if:` / `mult:` / `share:` lines and model-only entries (no replace: their text models read
     sourceLines) add nothing here."""
     from builder import ledger
-    from builder.search import models
 
     got = ledger.translate(text, tree=True)
-    if got is None:
-        return []
-    out = []
-    for line in got[1]:
-        if m := ledger.RAW_MOD.match(line):
-            out.append(models.raw_mod(m.group(1), m.group(2), float(m.group(3)), tag="MasterAtArms"))
-        elif not ledger.SYNTAX.match(line):
-            out.append(models.line(line, 1.0, tag="MasterAtArms"))
-    return out
+    return [] if got is None else _ledger_line_mods(got[1], tag)
 
 
 def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -879,13 +918,11 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     # (R10 NEWD5) on tree 1_0 PoB holds the nodes: it applies the lines it parses itself, and the 1_0 ledger entries
     # (TREAD1's tree10-a: the Martial Weapons requirement cut, ...) rewrite others; only the virtual nodes are sent here
     for node, text, parsed in ([] if real else lines_of(alloc, held)):
-        if parsed:
-            mods.append(models.line(text, 1.0, tag="MasterAtArms"))
-        elif m := WEAPON_REQUIREMENT.match(text):  # (R10 NEWS3: PoB can't parse it; its own weapon multiplier)
+        if not parsed and (m := WEAPON_REQUIREMENT.match(text)):  # (R10 NEWS3: PoB can't parse it; its own multiplier)
             mods.append(models.raw_mod("GlobalWeaponAttributeRequirements", "INC", -float(m.group(1)),
                                        tag="MasterAtArms"))
         else:
-            mods.extend(virtual_ledger_mods(text))
+            mods.extend(virtual_line_mods(text, parsed))  # (MECHR35: pob_wrong stand-ins too, as tree 1_0)
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
     own = models.number(stats.get("LedgerBaseMultiplier")) * 100

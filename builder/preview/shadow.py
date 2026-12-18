@@ -273,6 +273,18 @@ def after_call(build: Any, method: str, result: Any) -> Any:
 
 # The model: the lines PoB parses, and the allocation's note ---------------------------------------------------------
 
+def _small_unparsed_note(line: str) -> str:
+    """(MECHR35) What happens to a route small's line PoB doesn't parse: a ledger `mult:` stand-in (news4-tree10:
+    Darkness consumed, Ambush damage, Shade life) is read by stealth.ambush_inputs from stealth.tree_lines, which adds
+    the held smalls on this path (the old note called them all "not scored"); anything else isn't scored."""
+    from builder import ledger
+
+    got = [ledger.translate(part, tree=True) for part in line.split("; ")]  # (tree_lines splits them the same way)
+    if any(g is not None and any(x.startswith("mult:") for x in g[1]) for g in got):
+        return " (read by the tool's Ambush / Stealth model)"
+    return " (not scored: PoB doesn't parse it; an UNDERCOUNT where it pays)"
+
+
 def shadow_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) the lines PoB parses for the held nodes (assumption lines), Stolen Sight's buff while the boss is
     Blinded by the build, and a note naming the allocation. The rest: assassin.py / infiltrator.py / stealth.py."""
@@ -284,10 +296,15 @@ def shadow_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     alloc = allocation(build)
     have = alloc.get("nodes") or []
     parsed = parsed_lines()
-    mods = [models.line(text, 1.0, tag=ascendancy) for node in have for text in parsed.get(node, ())
-            if text != COOLDOWN_USE_LINE]
+    from builder.preview.master_at_arms import virtual_line_mods
+
+    # (MECHR35) each line as tree 1_0 treats the node line: a `pob_wrong` entry's stand-in where one covers it (the
+    # Marked for Death small's "12% increased Effect of your Mark Skills", which PoB reads as a flask's own effect), else
+    # PoB's parse
+    mods = [m for node in have for text in parsed.get(node, ()) if text != COOLDOWN_USE_LINE
+            for m in virtual_line_mods(text, True, tag=ascendancy)]
     smalls = path_smalls(have)  # (R10 NEWD4: the export's small travel nodes on the held notables' routes)
-    mods += [models.line(pob, 1.0, tag=ascendancy) for _, _, _, pob in smalls if pob]
+    mods += [m for _, _, _, pob in smalls if pob for m in virtual_line_mods(pob, True, tag=ascendancy)]
     if any(COOLDOWN_USE_LINE in parsed.get(node, ()) for node in have):  # (A67-73: Non-Instant cooldown skills only)
         mods += [models.line(COOLDOWN_USE_LINE, 1.0, skill=name, tag=ascendancy)
                  for name in non_instant_cooldown_skills(build)]
@@ -295,8 +312,7 @@ def shadow_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
               "basis": (f"{ascendancy} (1.0 preview, GGG's screenshots): {', '.join(have)}"
                         + (f"; The Grand Heist: {alloc.get('heist')}" if "The Grand Heist" in have else "")
                         + f"; {points(ascendancy, alloc)} of {POINTS} points. Small nodes on the way (GGG's tree "
-                        f"export 73854d1): " + ("; ".join(f"{line}" + ("" if pob else " (not scored: PoB doesn't parse "
-                                                                          "it; an UNDERCOUNT where it pays)")
+                        f"export 73854d1): " + ("; ".join(f"{line}" + ("" if pob else _small_unparsed_note(line))
                                                          for _, _, line, pob in smalls) or "none")
                         + f". A Shadow is scored as a Monk (the same "
                         f"start, 1.0.0 line 832) with these nodes applied by the tool; buttons from its nodes: "

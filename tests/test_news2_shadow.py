@@ -104,7 +104,7 @@ def test_the_parsed_lines_go_as_assumption_lines():
             "Enemies Blinded by you have 30% reduced Critical Hit Chance", "20% more Accuracy Rating",
             "20% more Evasion Rating"} <= lines
     assert "15% increased Light Radius" not in lines  # (the fan wiki's Dissimulation: not in the export)
-    assert "Shades have 20% increased maximum Life (not scored" in notes[0]["basis"]
+    assert "Shades have 20% increased maximum Life (read by the tool's Ambush / Stealth model)" in notes[0]["basis"]  # (MECHR35: was "not scored", stale)
     assert "30% increased Critical Hit Chance against Blinded Enemies" not in lines  # (the fan wiki's, not GGG's)
     assert notes[0]["label"].startswith("Infiltrator") and any(n["label"].startswith("Stolen Sight") for n in notes)
 
