@@ -400,15 +400,19 @@ def boosted_intimidate_mods(texts, boosted_up) -> tuple[list[dict], list[dict]]:
 #   PoB's 1 - A / (A + 10 x hit)) x its Physical damage taken (PoB's EffMult fields exist only in its CALCS mode, so
 #   POE2T32493 / 32494 read none). The Echo's raw Physical hit: PoB's PhysicalHitAverage over the Ambush more (the
 #   model's own, read back from the hit) and the Physical taken, PoB's Armour formula inverted, x one Shade's part
-#   (shade_each / shades). The player's Armour / Chaos penetration isn't counted. Given as PoB's final DPS MORE on the
-#   main skill (DpsMultiplier, CalcOffence 4065: hit DPS after mitigation), as Spectral Impale's: a "more Damage" line
-#   grew the hit itself, so PoB's Armour let more of it through (POE2T32499: 18.4% installed, Physical x1.32), its
-#   ailments with it (POE2T32495: BleedDPS 197 -> 254), and the hit read back next pass carried it. PoB's DPS multiplier
-#   still raises ailment stack potential (CalcOffence 5254; POE2T32500: TotalDPS x1.191 = the note, BleedDPS x1.049): a
-#   small OVERCOUNT on ailments, named (an Echo now Chaos can't Bleed from its Physical and may Poison: neither
-#   counted). The Echo's scaled amount is kept (which
-#   modifiers scale converted damage in 1.0 is not re-derived here: UNVERIFIED, RE-CHECK at 1.0, r10/recheck/MECHR33.md);
-#   given as more Damage on the main skill over its whole Ambush multiplier. No Shade Echo: 0. Against a boss whose armour
+#   (shade_each / shades). The player's Armour / Chaos penetration isn't counted. Not a "more Damage" line: that grew
+#   the hit itself, so PoB's Armour let more of it through (POE2T32499: 18.4% installed, Physical x1.32), its ailments
+#   with it (POE2T32495: BleedDPS 197 -> 254). MECHR33 gave it as PoB's final DPS MORE (DpsMultiplier, CalcOffence 4065),
+#   which still raises ailment stack potential (CalcOffence 5254) and Impale's hit rate (POE2T32500: TotalDPS x1.191,
+#   BleedDPS x1.049): an OVERCOUNT on Bleed and Impale. (MECHR37, RESEARCH127 E7a, MEDIUM-HIGH: the Echo's hit, all
+#   Chaos, has no Physical left, so it can't Bleed (KeywordPopups Bleeding 11: Physical hit damage) nor store a Physical
+#   Impale.) Now: the hit change is an ADDED source following the main skill's TotalDPS (models.added_input, x the
+#   factor: PoB's own hit DPS untouched, so no ailment or Impale lift), and the Echoes' Physical comes OUT of Bleed and
+#   Impale: AilmentMagnitude MORE on the Bleed keyword and ImpaleEffect MORE (bridge LedgerImpaleEffect reads it),
+#   both -(Echoes' share of a use's average Physical) = -share x shade_each / (1 + the Ambush more). The Echo's Chaos
+#   may Poison: not counted (an UNDERCOUNT, small; the lower reading). Converted damage scales with Chaos and generic
+#   modifiers, not Physical ones (RESEARCH127 E7a, HIGH, KeywordPopups Conversion 273): the Echo's amount here is still
+#   the Physical-scaled one (re-scaling needs the Physical vs Chaos increased sums: named, RE-CHECK). No Shade Echo: 0. Against a boss whose armour
 #   cuts Physical less than its Chaos resistance cuts Chaos, it is a loss, said as such (the notable is then a choice).
 # - Whispers from the Dark "Enemies within 2 metres of your Shades are Haunted": KeywordPopups Haunted (1139) "Damaging
 #   Ailments inflicted on Haunted enemies deal 10% more damage over time" (BuffDefinitions 3628 Haunted:
@@ -421,7 +425,8 @@ def boosted_intimidate_mods(texts, boosted_up) -> tuple[list[dict], list[dict]]:
 SPECTRAL_SHADES = re.compile(r"^Your Shades are Spectral$", re.I)
 SHADE_HAUNTED = re.compile(r"^(?:Enemies|Targets) within (\d+(?:\.\d+)?) metres? of your Shades are Haunted$", re.I)
 HAUNTED_MORE = 10.0  # (KeywordPopups Haunted 1139)
-SHADE_FIELDS = ("PhysicalHitAverage", "FireHitAverage", "ColdHitAverage", "LightningHitAverage", "ChaosHitAverage")
+SHADE_FIELDS = ("PhysicalHitAverage", "FireHitAverage", "ColdHitAverage", "LightningHitAverage", "ChaosHitAverage",
+                "TotalDPS")  # (MECHR37: the hit DPS the added Echo source follows; the sums read [:5])
 DAMAGING_AILMENT_KEYWORDS = ("Bleed", "Poison", "Ignite")
 SPECTRAL_ENTRY, SHADE_HAUNTED_ENTRY = "model-mechr33-spectral-shades", "model-mechr33-shade-haunted"
 
@@ -458,17 +463,26 @@ def spectral_shade_mods(texts, hit: dict | None, stats: dict, main_name: str) ->
     delta = share * shade_each * p * (r - 1)
     more = models.number(hit.get("more"))
     x = delta / (1 + more) if 1 + more > 0 else 0.0
-    mods = [models.raw_mod("DPS", "MORE", 100 * x, main_name, tag=SPECTRAL_ENTRY)] if abs(x) > 1e-9 else []
+    hit_dps = max(models.number(stats.get("TotalDPS")), 0.0)
+    mods = [models.added_input("SpectralShades", x * hit_dps, field="TotalDPS", factor=x)] if abs(x) > 1e-9 else []
+    # (MECHR37) the Echoes' Physical out of Bleed and Impale (their share of a use's average Physical hit)
+    gone = min(max(share * shade_each / (1 + more), 0.0), 1.0) if 1 + more > 0 and p > 0 else 0.0
+    if gone > 1e-9:
+        mods += [models.raw_mod("AilmentMagnitude", "MORE", -100 * gone, main_name, keywords=["Bleed"],
+                                tag=SPECTRAL_ENTRY),
+                 models.raw_mod("ImpaleEffect", "MORE", -100 * gone, main_name, tag=SPECTRAL_ENTRY)]
     return mods, [{
         "label": label, "value": f"x{1 + x:.3f} on hits", "confidence": "MEDIUM-LOW", "entry": SPECTRAL_ENTRY,
         "basis": (f"the Shades' Echoes are {share * shade_each:.1%} of a use on average ({hit.get('how') or ''}); "
                   f"{p:.0%} of the hit is Physical, which as Chaos meets the boss's Chaos resistance and damage taken "
                   f"x{ce:.3f} instead of its Armour (at an Echo's {echo_hit:.0f} Physical) and Physical damage taken "
-                  f"x{pe:.3f} (x{r:.2f}); the Echo's scaled amount kept, your penetration not counted (UNVERIFIED, "
-                  f"RE-CHECK at 1.0). PoB's DPS multiplier also lifts ailment stacking a little (a small OVERCOUNT)"),
+                  f"x{pe:.3f} (x{r:.2f}), added beside PoB's hit DPS; the Echoes' Physical ({gone:.1%} of a use's) no "
+                  f"longer Bleeds or Impales (all Chaos: RESEARCH127 E7a); their Chaos may Poison (not counted); the "
+                  f"Echo's amount still Physical-scaled (converted damage scales with Chaos mods: RE-CHECK), your "
+                  f"penetration not counted"),
         "play": ("Spectral Shades pay against armour: " if r > 1 else "Spectral Shades cost damage here (the boss's "
-                 "Chaos resistance cuts more than its armour): ") + f"x{1 + x:.3f} on hits; ailments not re-typed (the score "
-                 "lifts their stacking a little with the hits: a small OVERCOUNT, A67-446)"}]
+                 "Chaos resistance cuts more than its armour): ") + f"x{1 + x:.3f} on hits; Bleed and Impale x{1 - gone:.3f} (the "
+                 "Echoes are all Chaos: they can't Bleed or Impale)"}]
 
 
 def shade_haunted_mods(texts, hit: dict | None, distance: float | None) -> tuple[list[dict], list[dict]]:

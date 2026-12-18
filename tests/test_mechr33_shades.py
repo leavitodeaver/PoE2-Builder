@@ -19,7 +19,11 @@ STATS = {"PhysicalHitAverage": 80.0, "FireHitAverage": 20.0, "_uses": 1.0, "_cha
 def test_spectral_echoes_meet_chaos_mitigation():
     mods, (note,) = mechr1.spectral_shade_mods([VEIL], HIT, STATS, "Dagger Strike")
     # 25% of uses Ambush, the Shades' Echoes 1.5 of a use each: 0.375; 80% Physical; Chaos 0.75 vs Physical 0.75: x1
-    assert mods == [] and note["value"] == "x1.000 on hits" and "UNVERIFIED" in note["basis"]
+    # (MECHR37: no added hit source; the Echoes' Physical, 0.375 / 1.5 = 25% of a use's, out of Bleed and Impale)
+    assert note["value"] == "x1.000 on hits" and "RE-CHECK" in note["basis"]
+    assert [(m["name"], m["type"], m.get("keywordFlags")) for m in mods] == [
+        ("AilmentMagnitude", "MORE", ["Bleed"]), ("ImpaleEffect", "MORE", None)]
+    assert all(m["value"] == pytest.approx(-25.0) and m["skill"] == "Dagger Strike" for m in mods)
     mods, (note,) = mechr1.spectral_shade_mods([VEIL], HIT, {**STATS, "_armour": 1200.0}, "Dagger Strike")
     # one plain use landed 80 / 1.5; its raw hit from PoB's Armour formula inverted; one Echo 1.5 of it
     landed = 80 / 1.5
@@ -27,9 +31,11 @@ def test_spectral_echoes_meet_chaos_mitigation():
     assert raw * 1200 / (1200 + 10 * raw) == pytest.approx(raw - landed)  # (the inversion is PoB's formula)
     through = 1 - 1200 / (1200 + 10 * raw * 1.5)
     x = 0.375 * 0.8 * (0.75 / through - 1) / 1.5
-    # (PoB's final DPS multiplier: after mitigation, hits only)
-    assert len(mods) == 1 and mods[0]["name"] == "DPS" and mods[0]["type"] == "MORE"
-    assert mods[0]["value"] == pytest.approx(100 * x, abs=1e-3) and mods[0]["skill"] == "Dagger Strike"
+    # (MECHR37: an added source following the main skill's TotalDPS, so PoB's ailment stacking and Impale rate don't
+    # take it; was PoB's final DPS multiplier, which lifted them: RESEARCH127 E7a)
+    added = [m for m in mods if m.get("kind") == "Derived"]
+    assert len(added) == 1 and added[0]["args"] == {"field": "TotalDPS", "factor": pytest.approx(x)}
+    assert not any(m.get("name") == "DPS" for m in mods) and len(mods) == 3
     assert note["value"] == f"x{1 + x:.3f} on hits"
 
 

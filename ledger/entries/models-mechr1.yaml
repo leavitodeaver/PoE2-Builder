@@ -1104,7 +1104,13 @@
     the Echo's scaled amount kept, the player's penetration not counted (UNVERIFIED, RE-CHECK at 1.0). Given as PoB's
     final DPS MORE on the main skill (a "more Damage" line grew the hit against Armour and the ailments: POE2T32495 /
     32499); POE2T32500: TotalDPS 77.48 -> 92.27 (x1.191 = the note; armour at an Echo's hit), BleedDPS x1.049 (PoB's
-    DPS multiplier lifts ailment stack potential: a small OVERCOUNT, named). No Echo: 0.
+    DPS multiplier lifts ailment stack potential: a small OVERCOUNT, named). No Echo: 0. MECHR37 (RESEARCH127 E7a,
+    MEDIUM-HIGH): the Echo's hit is all Chaos, so it can't Bleed (Physical hit damage) or store a Physical Impale: the
+    lift is now an ADDED source following TotalDPS (no DPS multiplier, so no ailment / Impale lift), and the Echoes'
+    Physical (share x shade_each / (1 + the Ambush more) of a use's) comes out of Bleed (AilmentMagnitude MORE, Bleed
+    keyword) and Impale (ImpaleEffect MORE) on the main skill. The Echo's Chaos may Poison: not counted (the lower
+    reading). Converted damage scales with Chaos + generic mods, not Physical (E7a, HIGH): the Echo amount is still the
+    Physical-scaled one (named, RE-CHECK).
   sources: ["builder/search/mechr1.py (spectral_shade_mods)", "builder/search/assumptions.py (models(), the Ambush block)"]
   status: proposed
 - id: model-mechr33-shade-haunted
