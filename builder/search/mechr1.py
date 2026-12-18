@@ -995,6 +995,35 @@ def disk_blade_sources(main_name: str | None, sand_disks: tuple | None, sets: li
     return out
 
 
+def side_disk_blade_sources(sides: list[tuple[str, float, list[dict]]], sand_left: tuple | None,
+                            frenzy: dict[str, tuple[float, str]], lines: list[str], boss_r: float
+                            ) -> list[tuple[float, float, str]]:
+    """(MECHR35, row 2: MECHR34's named UNDERCOUNT) disk_blade_sources' entries for Sand Disks a SIDE skill makes:
+    `sides` [(skill, its uses a second, its setRates rows)] of the enabled groups beside the main (copies of the main
+    left out by the caller). The disks a second are the ones the Eroding Sands reading already gives a side skill:
+    Sand Scour / Gladiator's Prowess at the Frenzy Charges reaching it (frenzy_disks; `frenzy` {skill: (charges a second,
+    how)}), Sword Slash / Perforate / Blade Plunge at the Sand Stance entries the main leaves (side_stance_disks;
+    `sand_left` = build.sand_left, shared out in group order as take_stance_share does: a played order, LOW), each disk
+    at its path's hits on the boss (path_disk_hits, `boss_r` the boss's radius); a disk hit's Physical from the side
+    group's own Sand Disk set row. They join the main's stream (wind_blade_model: one debuff, 10 max)."""
+    left, how = (tuple(sand_left or ()) + (0.0, ""))[:2]
+    left = max(number(left), 0.0)
+    out: list[tuple[float, float, str]] = []
+    for name, uses, sets in sides or ():
+        if name in FRENZY_DISKS:
+            got = frenzy_disks(name, uses, *(tuple(frenzy.get(name) or ()) + (0.0, ""))[:2])
+        elif name in SIDE_STANCE_DISKS:
+            got = side_stance_disks(name, uses, left, str(how))
+            left = max(left - min(max(number(uses), 0.0), left), 0.0)
+        else:
+            continue
+        if number(got[0]) <= 0:
+            continue
+        got = path_disk_hits(got, name, lines, boss_r)
+        out += disk_blade_sources(name, (*got[:3], name), sets)
+    return out
+
+
 def wind_blade_model(main_name: str | None, attack: bool, support_blades: float, texts: list[str],
                      row: dict, consumers: list[tuple[str, float, float]] = (),
                      slicing_up: float = 0.0, disks: list[tuple[float, float, str]] = ()

@@ -9606,6 +9606,31 @@ class Assumptions:
                              + mr34_c * mechr1._field(mr1w_row, "PhysicalCritAverage"))
                 mr1w_disks = mechr1.disk_blade_sources(main.name, getattr(build, "sand_disks", None), mr34_sets,
                                                        mr34_maa.dunes_blade_source(build, mr34_phys))
+                # (MECHR35: a SIDE skill's Sand Disks too, mechr1.side_disk_blade_sources; the entries a round behind)
+                mr35sd_copies = mechr1.name_copy_groups(build.groups())
+                mr35sd_choices = models.press_choices(build)
+                mr35sd_sides, mr35sd_frenzy = [], {}
+                for mr35sd_g in build.groups():
+                    mr35sd_act = int(mr35sd_g.get("mainActiveSkill") or 1)
+                    mr35sd_sk = (mr35sd_g.get("skills") or [None] * mr35sd_act)[mr35sd_act - 1] or {}
+                    mr35sd_name = mr35sd_sk.get("name")
+                    if (mr35sd_g.get("enabled") is False or mr35sd_g.get("index") == mr34_group.get("index")
+                            or mr35sd_g.get("index") in mr35sd_copies
+                            or mr35sd_name not in {**mechr1.FRENZY_DISKS, **mechr1.SIDE_STANCE_DISKS}):
+                        continue
+                    try:
+                        mr35sd_rows = build.call("useRates", indices=[mr35sd_g["index"]], actives=[mr35sd_act])["rates"]
+                        mr35sd_u = conditions_mod.skill_use_rate(mr35sd_rows[0], mr35sd_choices)[0] if mr35sd_rows else 0.0
+                        mr35sd_sets = build.call("setRates", index=mr35sd_g["index"], active=mr35sd_act)["sets"]
+                    except Exception:  # (a stand-in build without the reads: none)
+                        continue
+                    if mr35sd_name in mechr1.FRENZY_DISKS:
+                        mr35sd_frenzy[mr35sd_name] = conditions_mod.charges_reaching(build, "Frenzy", mr35sd_name)[:2]
+                    mr35sd_sides.append((mr35sd_name, mr35sd_u, mr35sd_sets))
+                if mr35sd_sides:
+                    mr1w_disks = mr1w_disks + mechr1.side_disk_blade_sources(
+                        mr35sd_sides, getattr(build, "sand_left", None), mr35sd_frenzy,
+                        r10_models10.build_lines(build), self.spread_boss_radius())
             if mr1w_k > 0 or mr1w_disks:
                 mr1w_mods, mr1w_notes = mechr1.wind_blade_model(
                     main.name, True, mr1w_k, line_texts, mr1w_row,
