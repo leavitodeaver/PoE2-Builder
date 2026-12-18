@@ -1014,6 +1014,13 @@ def tear_twice(tear: float, bleed: float) -> tuple[float, str]:
                           f"killed by one hit isn't Bleeding yet: 0, the lower row)")
 
 
+# (MECHR32; an OVERCOUNT before: For Battle's "Gain Onslaught for 8 seconds on Killing Blow with Boosted Skills" (stat
+# boosted_skills_grant_onslaught_on_killing_blow_for_x_ms) was read by the generic Onslaught reader at EVERY kill) a kill "with
+# Boosted Skills" counts at the main skill's Boosted share (stats["_boosted_share"]: r10_models10.main_boosted_share
+# under 1.0), the build's kills taken as the main's (MEDIUM-LOW); no Boosted source: 0.
+BOOSTED_KILL = re.compile(r"\bwith boosted skills\b", re.I)
+
+
 def kill_events(when: str, stats: dict, twice: bool = True) -> tuple[float, str]:
     """(kills per second a line's "on kill" event fires at, how), from stats["_kills"] (models.kill_rate's tuple);
     `twice` (MECHC97, KILL_TWICE_KEY's note): the enemy kills whose on-kill effects occur twice count again (False: an
@@ -1036,6 +1043,12 @@ def kill_events(when: str, stats: dict, twice: bool = True) -> tuple[float, str]
     rate = enemies if enemy_only else total
     label = (f"{rate:.3f} kills/s" + (" (enemies only: the line says 'enemy')" if enemy_only and total > enemies else "")
              + f": {how}")
+    if rate > 0 and BOOSTED_KILL.search(when):
+        # (MECHR32: BOOSTED_KILL's note) only the killing blows of the main's Boosted uses
+        share, share_how = stats.get("_boosted_share") or (0.0, "the main skill's Boosted share wasn't read: 0")
+        share = min(max(number(share), 0.0), 1.0)
+        rate *= share
+        label += f"; only killing blows with Boosted Skills: x{share:.0%} ({share_how}; MEDIUM-LOW)"
     # (MECH98; PLANS6's open overcount, the manager 03:48: "no Shock check on 'on killing a Shocked Enemy' lines", e.g.
     # Earthbound's socketed-spell trigger: every add kill counted, Shocked or not.) A kill of an enemy "<ailment>"
     # counts at the share of the fight your hits keep that ailment on the boss (ailment_uptime: the main skill and the
@@ -6473,6 +6486,12 @@ def onslaught_carried(lines: list[str], stats: dict, main_types: set) -> tuple[f
              and not re.search(r"nearby (?:enemies|targets)|minion|companion", t, re.I)]
     if not found:
         return None
+    # (MECHR32: BOOSTED_KILL's note) a "with Boosted Skills" kill just before the arena: at the main's Boosted share
+    odds = 1.0
+    if all(BOOSTED_KILL.search(t) for t in found):
+        odds = min(max(number((stats.get("_boosted_share") or (0.0, ""))[0]), 0.0), 1.0)
+        if odds <= 0:
+            return None
     expiry = stats.get("_buff_expiry")
     scale = number(expiry[0]) if expiry and number(expiry[0]) > 0 else 1.0
     duration = max(float(m.group(1)) if (m := ONSLAUGHT_FOR.search(t)) else ONSLAUGHT_DURATION for t in found) * scale
@@ -6484,7 +6503,7 @@ def onslaught_carried(lines: list[str], stats: dict, main_types: set) -> tuple[f
 
     gap, gap_how = bank.arrival_seconds(stats)
     short = min(g.load + g.walk for g in bank.arrival_gaps(stats))
-    carried, near = share(gap), share(short)
+    carried, near = share(gap) * odds, share(short) * odds
     head = carried if bank.CARRY_IN else 0.0
     return head, (f"Onslaught from a kill just before the arena ('{found[0][:60]}', {duration:g} s): "
                   + (f"carried in, {carried:.0%} of the fight" if bank.CARRY_IN else "not carried in (the headline)")
@@ -19552,7 +19571,7 @@ class Conditions:
 
             gain = flasks.Charges.of(self.build)
             stats["_stuns_you"] = (gain.stuns, gain.stuns_how)
-        if any(BOOSTED_SUBJECT.search(t.strip()) for t in texts):  # (MECHD34: the main skill's Boosted share)
+        if any(BOOSTED_SUBJECT.search(t.strip()) or BOOSTED_KILL.search(t) for t in texts):  # (MECHD34; MECHR32)
             # (R10 MODEL16, AUDIT82 A67-173) under 1.0 the one Boosted-share function, r10_models10.main_boosted_share
             # (MODEL13's 1.0 sources PoB doesn't parse: "Boosted once every N s", Vampiric after a Life Flask, Bell
             # Strikes; independent sources combined), so a build Boosted only by those no longer reads 0; 0.5: as before

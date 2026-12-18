@@ -1026,3 +1026,20 @@
     For Justice's "... inflicted by Boosted Skills" is not read (named).
   sources: ["builder/search/mechr1.py (intimidate_effect_mods)", "builder/search/assumptions.py (models())"]
   status: proposed
+- id: model-mechr32-for-battle
+  title: '"Gain Onslaught for N seconds on Killing Blow with Boosted Skills" (For Battle): kills at the Boosted share'
+  kind: model
+  model: kill_events
+  match: '^Gain Onslaught for \d+ seconds on Killing Blow with Boosted Skills$'
+  stats: ['boosted_skills_grant_onslaught_on_killing_blow_for_x_ms']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR32 (an OVERCOUNT before: the conditions resolver's generic Onslaught reader counted EVERY kill through
+    kill_events, which had no "with Boosted Skills" gate). Now conditions.BOOSTED_KILL: such a kill counts at the main
+    skill's Boosted share (stats["_boosted_share"], r10_models10.main_boosted_share under 1.0; the resolver now reads it
+    when a BOOSTED_KILL line is present), the build's kills taken as the main's (MEDIUM-LOW); no Boost source: 0. The
+    carried-in Onslaught (onslaught_carried) is scaled by the same share. Kills still come only from boss adds or a
+    mapping request's packs (models.kill_rate). Tests: test_mechr32_for_battle (pure).
+  sources: ["builder/search/conditions.py (BOOSTED_KILL, kill_events, onslaught_carried)", "builder/search/r10_models10.py (boosted_mods)"]
+  status: proposed
