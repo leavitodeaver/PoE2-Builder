@@ -1854,8 +1854,11 @@ class Run:
                       "basis": f"monster life cleared per second in a map pack of {PACK_SIZE} (PLAN.md §5.5); "
                                "PoB doesn't model clear speed"},
             "stats": facts["stats"], "checks": checks, "code": final["code"], "verified": final["verified"],
+            # (PBEXPORT10) the code for the user's PoB (no tool-only item lines) and what it left out; `code` is the tool's
+            "pob_code": final.get("pob_code") or final["code"], "pob_code_removed": final.get("pob_code_removed") or [],
             # (THE USER 14 Dec) every item's lines, also for entries the finish / the user's code made without them
-            "gear": fill_item_lines(final["gear"], final["code"]), "spent": spent, "owned": owned,
+            # (PBEXPORT10: read from the user's code, so a tool-only line is never shown as an affix)
+            "gear": fill_item_lines(final["gear"], final.get("pob_code") or final["code"]), "spent": spent, "owned": owned,
             "groups": final["groups"], "conditions": final["conditions"],
             "play_guide": final.get("play_guide") or [],
             "quests": final["quests"], "warnings": facts["warnings"], "skeleton_problems": problems,

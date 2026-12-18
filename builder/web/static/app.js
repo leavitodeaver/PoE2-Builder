@@ -1174,6 +1174,19 @@ const RESULT_DPS_NOTE = "A result's DPS counts the search's assumptions on top o
   + "lost to the boss's attacks and stuns, which part of a skill deals the damage, conditions at their share of the fight: "
   + "its Labels & assumptions tab). A PoB code can't hold them, so PoB itself and Check a build show the code without "
   + "them, and the number can differ a lot.";
+// (PBEXPORT10, the manager 18 Dec) the code the user copies into PoB: the result's pob_code leaves out the item lines
+// only the builder reads (its corrections, "LedgerMod:" / "LedgerWeaponBase:"), which real PoB can't parse; an older
+// result without one shows its code as before
+function userCode(result) {
+  return result.pob_code || result.code;
+}
+function leftOutNote(result) {
+  const removed = result.pob_code_removed || [];
+  if (!removed.length) return [];
+  return [el("div", { class: "hint", title: removed.join("\n") },
+    `This code leaves out ${removed.length} correction line${removed.length === 1 ? "" : "s"} the builder counts but PoB `
+    + "can't read (listed in the code's Notes tab): PoB shows the build without them.")];
+}
 function checkDpsNote(match) {
   return el("p", { class: "hint dps-basis" },
     "DPS (PoB) here is Path of Building's number for this code as it is: the boss and conditions in its own "
@@ -1557,7 +1570,7 @@ function resultHeader(result) {
   if (!s) return [verdict];
   const main = (result.groups || []).find((g) => g.main)?.gems?.[0]?.name;
   const copy = el("button", { type: "button", class: "primary", onclick: async (event) => {
-    await navigator.clipboard.writeText(result.code);
+    await navigator.clipboard.writeText(userCode(result));
     event.target.textContent = "Copied";
   } }, "Copy PoB code");
   const badge = result.verified
@@ -1586,7 +1599,8 @@ function resultHeader(result) {
   // null into replaceChildren, which prints it as the word "null")
   ...(result.alternative_advice ? [alternativeAdvice(result.alternative_advice)] : []),
   el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
-    el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, result.code)))];
+    el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, userCode(result))),
+    ...leftOutNote(result))];
 }
 
 // (ADVICE1; THE USER 12 Dec: "provide some alternative advice when delivering the results if it finds a way to do

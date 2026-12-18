@@ -8342,6 +8342,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if note := tree10.preview_note():
         xml = codes.with_note(xml, note)
     code = codes.encode(xml)
+    # (PBEXPORT10, the manager 18 Dec 03:51) the code the user copies into PoB: without the tool-only item lines real PoB
+    # can't read (codes.user_xml); `code` keeps them for the reload check, rescoring and continuing a search
+    pob_code, pob_code_removed = codes.user_code(xml)
     groups = build.groups()
     conditions = search.conditions.describe()
     quests = search.conditions.quests()
@@ -8440,7 +8443,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                      else number(build.objective.added_dps))
     delivered_press = press_choices(build)  # (FINALIZE5: the delivered press split, FRESH_PRESS)
     result = {
-        **summary, "facts": facts, "code": code, "groups": groups, "conditions": conditions, "quests": quests,
+        **summary, "facts": facts, "code": code, "pob_code": pob_code,
+        "pob_code_removed": [f"{where}: {line}" for where, line in pob_code_removed],
+        "groups": groups, "conditions": conditions, "quests": quests,
         # (UI7; BUILDTEST4) the ascendancy passives taken, for the result view (the 1.0 virtual ones from their modules)
         "ascendancy_nodes": ascendancy_node_names(build, facts),
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
