@@ -208,3 +208,16 @@ def test_a_mappingproxy_is_read_as_its_dict():
     a = rest_skip._digest(_types.MappingProxyType({"a": 1}))
     assert a == rest_skip._digest(_types.MappingProxyType({"a": 1}))
     assert a != rest_skip._digest(_types.MappingProxyType({"a": 2}))
+
+
+def test_a_stand_in_assumptions_with_no_build_applies_plainly():
+    """(PERF187, A67-456) test_play_guide's / test_press_round's stand-in assumptions carry no `build`: a plain apply, no
+    certificate, no crash."""
+    from types import SimpleNamespace
+
+    from builder.search import rest_skip
+
+    calls = []
+    stand_in = SimpleNamespace(apply=lambda: calls.append(1) or False)
+    assert rest_skip.apply(stand_in) is False and calls == [1]
+    assert rest_skip.repeat_is_noop(stand_in) is False

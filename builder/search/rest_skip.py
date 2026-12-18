@@ -146,7 +146,9 @@ def state(assumptions: Any) -> dict[str, str] | None:
 
 
 def _epoch(assumptions: Any) -> int | None:
-    engine = getattr(assumptions.build, "engine", None)
+    """The engine's write epoch, None when there is none to read. (PERF187, A67-456: a stand-in assumptions object with
+    no `build`, as tests/test_play_guide's and test_press_round's, reads None: no certificate, a plain apply, as before.)"""
+    engine = getattr(getattr(assumptions, "build", None), "engine", None)
     get = getattr(engine, "write_epoch", None)
     return get() if callable(get) else None
 
