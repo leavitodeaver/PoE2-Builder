@@ -7555,3 +7555,80 @@ def sulphite_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], 
                  "not counted (an UNDERCOUNT for minion builds): Allies (your minions) in the blast get it too"],
         "play": (f"Stand in your Sulphite Grenade's blast ({where}): with it {counted:.0%} uptime of +{gain:g}% "
                  "Damage as Lightning; without it none")}]
+
+
+# --- Batwing Brume's storm (GEMR33, MECHPLAN1 row 2 "from_stealth_batswarm_duration_+%_final"; an UNDERCOUNT) ---------
+# The game (1.0 game 27491293 BatwingBrumePlayer, other.lua; ActiveSkills: "Dissolve into a swarm of bats, reappearing at
+# target location and setting loose a Storm of bats. The Storm rapidly deals Attack damage to Enemies in it"): one stat
+# set, batwing_brume_batstorm_hit_interval_ms 330, base_skill_effect_duration 12000, batstorm_maximum_number_of_storms_
+# allowed 2, radius 22, a 4 s cooldown (GrantedEffectsPerLevel, every level), and from_stealth_batswarm_duration_+%_final 50
+# ("50% more Duration if used from Stealth", batwing_brume.csd). PoB maps none of them (checked: vendor SkillStatMap /
+# Modules for batstorm / batwing / from_stealth, engine/bridge.lua; no lane tip reads Batwing Brume: git grep over gem-10,
+# mech-r1, parse-3, items-17, roles-1, fixup-2, pbexport-8, mech-plan-1, 18 Dec): it scores ONE hit a use at its cooldown
+# pace (POE2T33122: 0.173 uses/s, AverageDamage 35.9, TotalDPS 6.2). So, as the main skill:
+# - storms up = min(the limit 2, uses a second x a storm's life); a storm's life = PoB's Duration (the build's modifiers),
+#   x1.5 for the share of uses made from Stealth (each of the build's Stealth entries a second lets one use start from
+#   Stealth: stealth_entries_all; no Stealth source: x1, said);
+# - each storm hits the boss every 0.33 s (taken as fixed: no speed stat names it, MEDIUM-LOW) while the boss stays in it
+#   (models.storm_stay, the request's boss, PoB's radius; the MECHB116 rule for left-behind damage);
+# - each storm hit = PoB's AverageDamage (its hit x hit chance; the storm is the skill's only damage set, MEDIUM).
+# A DPS MORE on PoB's number: storms x stay / 0.33 s / PoB's uses a second (a rate, so the hit readers see the storm hits).
+# Not read: Batwing Brume beside another main (PoB's one hit a use stays there, an UNDERCOUNT, named); the storm's
+# Evasion for allies (defence).
+BATWING = "Batwing Brume"
+BATWING_ENTRY = "model-gemr33-batwing-storm"
+BATWING_INTERVAL_S = 0.33  # batwing_brume_batstorm_hit_interval_ms 330
+BATWING_LIMIT = 2.0  # batstorm_maximum_number_of_storms_allowed 2
+BATWING_DURATION_S = 12.0  # base_skill_effect_duration 12000 (PoB's Duration read first)
+BATWING_STEALTH_MORE = 1.5  # from_stealth_batswarm_duration_+%_final 50
+
+
+def batwing_factor(uses: float, life: float, stay: float, stealth_share: float = 0.0,
+                   limit: float = BATWING_LIMIT, interval: float = BATWING_INTERVAL_S) -> tuple[float, float, float]:
+    """(the DPS MORE factor on PoB's one hit a use, storms up, a storm's life s) for `uses` a second, each storm living
+    `life` s (x1.5 for the `stealth_share` of uses from Stealth), the boss in it `stay` of the time."""
+    if uses <= 0 or life <= 0 or interval <= 0:
+        return 1.0, 0.0, 0.0
+    life *= 1 + (BATWING_STEALTH_MORE - 1) * min(1.0, max(0.0, stealth_share))
+    storms = min(limit, uses * life)
+    return storms * max(0.0, stay) / interval / uses, storms, life
+
+
+def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Batwing Brume's storm as the main skill (see above)."""
+    from builder.search import bosses, models
+    if (main is None or main.name != BATWING or not rules10.on() or BATWING_ENTRY in forbidden
+            or getattr(main, "triggered", False)):
+        return [], []
+    build = assumptions.build
+    read = build.call("stats", fields=["Speed", "AverageDamage", "Duration", "AreaOfEffectRadius"])
+    uses = number(read.get("Speed"))
+    if uses <= 0 or number(read.get("AverageDamage")) <= 0:
+        return [], []
+    life = number(read.get("Duration")) or BATWING_DURATION_S
+    radius = number(read.get("AreaOfEffectRadius")) / 10.0
+    boss = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    try:
+        entries, entries_how = stealth_entries_all(build, stats)
+    except Exception:  # (a stand-in build without groups)
+        entries, entries_how = 0.0, []
+    share = min(1.0, entries / uses) if entries > 0 else 0.0
+    plain_life = life
+    _, _, longest = batwing_factor(uses, life, 1.0, share)
+    stay, _fixed, stay_how = models.storm_stay(boss, radius, longest)
+    factor, storms, life = batwing_factor(uses, plain_life, stay, share)
+    plain, plain_storms, _ = batwing_factor(uses, plain_life, stay, 0.0)
+    mods = [models.raw_mod("DPS", "MORE", 100.0 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
+    stealth_how = (f"{share:.0%} of its uses from Stealth ({'; '.join(entries_how)}): storms last x1.5 then"
+                   if share > 0 else "no Stealth entry in the build: its 50% more Duration from Stealth never applies (x1)")
+    return mods, [{"label": f"{BATWING}'s storm of bats*", "value": f"x{factor:.2f}", "confidence": "MEDIUM-LOW",
+                   "entry": BATWING_ENTRY,
+                   "basis": (f"PoB scores one hit a use ({uses:.3f} uses/s); the storm hits every {BATWING_INTERVAL_S:g} s "
+                             f"for its life ({life:.1f} s; PoB's {plain_life:.1f} s, {stealth_how}), at most "
+                             f"{BATWING_LIMIT:g} storms: {storms:.2f} up, the boss in each {stay:.0%} of the time "
+                             f"({stay_how}): {storms * stay / BATWING_INTERVAL_S:.2f} storm hits a second, each PoB's "
+                             f"AverageDamage. Without Stealth: x{plain:.2f} ({plain_storms:.2f} storms). 1.0 game files "
+                             f"(BatwingBrumePlayer); the 0.33 s taken as fixed (MEDIUM-LOW)"),
+                   "play": (f"Keep {BATWING_LIMIT:g} storms on the boss: recast {BATWING} as its cooldown allows"
+                            + (", from Stealth when you can (50% longer storms)" if share > 0 else ""))}]
