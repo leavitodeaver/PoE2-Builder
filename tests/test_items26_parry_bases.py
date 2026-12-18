@@ -3,11 +3,18 @@ through a stat implicit PoB's 1.0 export doesn't write; items10.PARRY_BASES_10 a
 in the off hand only) and shield_skill_level_10 scales PoB's buckler Parry to the weapon's own (PARRY_WEAPON_MULT_10)."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from builder.search import items10
 from builder.search.rares import rare_text
 
+_ROOT = Path(__file__).resolve().parents[1]
+# (ITEMS27) pbexport-8 b361bb792's game weapon Parry (engine/data10_parry.lua) and 2fb3a7ecf's crossbow row fix at load
+# (engine/data10_patch.lua WEAPON_ROWS_10): the tests below check whichever state the branch is in
+WEAPON_PARRY_LANDED = (_ROOT / "engine" / "data10_parry.lua").exists()
+XBOW_ROW_FIXED_AT_LOAD = "WEAPON_ROWS_10" in (_ROOT / "engine" / "data10_patch.lua").read_text(encoding="utf-8")
 SWORD = {"name": "Flourished Longsword", "type": "Two Hand Sword"}
 DAGGER = {"name": "Parrying Dagger", "type": "Dagger"}
 
@@ -69,6 +76,24 @@ def test_the_parry_hit_follows_the_weapons_own_table(monkeypatch):
     assert not mods  # (a buckler's level-1 Parry is PoB's own: nothing changes)
 
 
+def test_a_weapons_own_parry_skill_is_not_scaled_again(monkeypatch):
+    """ITEMS27 (A67-432, the manager's decision): pbexport-8's game weapon Parry (ParrySwordTwoHandPlayer /
+    ParryDaggerPlayer, named "Parry", its own table) gets no PARRY_WEAPON_MULT_10 scaling and no level row; PoB's
+    buckler ParryPlayer still does."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr("builder.search.models.pob_data_05", lambda: False)
+    sword = rare_text("Weapon 1", items10.parry_grant_10(SWORD), 80, [])
+    dagger = rare_text("Weapon 2", items10.parry_grant_10(DAGGER), 80, [])
+    for raw, skill_id in ((sword, "ParrySwordTwoHandPlayer"), (dagger, "ParryDaggerPlayer")):
+        mods, rows = items10.shield_skill_level_10([{"name": "Parry", "gemLevel": 1, "skillId": skill_id}], [raw])
+        assert not mods and not rows, skill_id
+        mods, rows = items10.shield_skill_level_10([{"name": "Parry", "gemLevel": 1, "skillId": "ParryPlayer"}], [raw])
+        assert len(mods) == 1 and "more" in rows[0]["value"], skill_id  # (a ParryPlayer stand-in: still scaled)
+    buckler = "Rarity: Rare\nOptimizer Weapon 2\nLeather Buckler\nImplicits: 1\nGrants Skill: Level 5 Parry"
+    mods, rows = items10.shield_skill_level_10([{"name": "Parry", "gemLevel": 1, "skillId": "ParryPlayer"}], [buckler])
+    assert len(mods) == 1 and "stated level 5" in rows[0]["label"]
+
+
 @pytest.fixture(scope="module")
 def engine():
     import faulthandler
@@ -109,11 +134,18 @@ def test_pob_grants_parry_from_the_weapons(engine, monkeypatch):
     off_rows = parry_rows()
     print("PROBE dagger main", main_rows, "off", off_rows)
     assert not main_rows and off_rows
-    # (POE2T31666) TRIPWIRE: PoB lists the granted Parry but DISABLES it: ParryPlayer's statSet has baseFlags
-    # shieldAttack (CalcActiveSkill 500: "This skill requires a Shield" without a Shield in Weapon 2), so the tool's
-    # parry plan (which skips disabled skills) still gets no Parry from these weapons. When this fails, PoB (an overlay
-    # skill or a bridge hook) enables it: then check shield_skill_level_10's scaling to the weapon's own table.
-    assert all(r.get("disabled") for r in sword_rows + off_rows)
+    if WEAPON_PARRY_LANDED:
+        # (ITEMS27, A67-432) with pbexport-8 b361bb792 merged, each weapon parries with the game's own skill, enabled,
+        # and shield_skill_level_10 leaves it as it is (PARRY_BUCKLER_ID_10)
+        assert not any(r.get("disabled") for r in sword_rows + off_rows)
+        assert {r.get("skillId") for r in sword_rows} == {"ParrySwordTwoHandPlayer"}
+        assert {r.get("skillId") for r in off_rows} == {"ParryDaggerPlayer"}
+        assert items10.shield_skill_level_10(sword_rows, [
+            rare_text("Weapon 1", items10.parry_grant_10(bases["Flourished Longsword"]), 80, [])]) == ([], [])
+    else:
+        # (POE2T31666) without it PoB lists the granted Parry (the buckler's ParryPlayer) but DISABLES it: its statSet
+        # has baseFlags shieldAttack (CalcActiveSkill 500), so the parry plan (which skips disabled skills) gets none
+        assert all(r.get("disabled") for r in sword_rows + off_rows)
 
 
 def test_the_watcher_in_the_dark_is_offered_under_1_0(monkeypatch):
@@ -190,4 +222,8 @@ def test_pob_reads_the_crossbows_fixed_row(engine, monkeypatch):
         hits.append(engine.call("stats", fields=["MainHand.LightningHitAverage", "MainHand.PhysicalHitAverage"]))
     print("PROBE xbow", hits)
     lightning = [float(h.get("MainHand.LightningHitAverage") or 0) for h in hits]
-    assert lightning[1] > 2 * lightning[0] > 0
+    if XBOW_ROW_FIXED_AT_LOAD:
+        # (ITEMS27; PBEXPORT9 2fb3a7ecf puts PoB's own row right at load: plain is right, the copy's absolute row the same)
+        assert lightning[0] > 0 and lightning[1] == pytest.approx(lightning[0], rel=0.01)
+    else:
+        assert lightning[1] > 2 * lightning[0] > 0

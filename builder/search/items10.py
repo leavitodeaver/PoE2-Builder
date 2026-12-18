@@ -731,6 +731,12 @@ SHIELD_SKILL_MULT_10 = {
                      3.44, 3.56, 3.67, 3.8, 3.92, 4.05),
 }
 SHIELD_SKILL_TAG = "ShieldSkillLevel10"
+# (ITEMS27; AUDIT104 A67-432, the manager's 17 Dec 12:09 decision) only PoB's buckler Parry (skillId ParryPlayer) is
+# scaled here. pbexport-8 b361bb792 gives Flourished / Balanced Longsword and the off-hand Parrying Dagger the game's own
+# weapon Parry (ParrySwordTwoHandPlayer / ParryDaggerPlayer, also named "Parry", with their own per-level tables), which
+# PARRY_WEAPON_MULT_10 would scale a second time (sword x0.77, dagger x0.46 at level 1, an UNDERCOUNT). The weapon-table
+# branch below stays for a ParryPlayer a weapon still carries (PoB disables that one today, POE2T31666).
+PARRY_BUCKLER_ID_10 = "ParryPlayer"
 
 
 SHIELD_SKILL_LEVEL = re.compile(r"^Grants Skill: Level (\d+) (Parry|Raise Shield)\s*$", re.I | re.M)
@@ -758,7 +764,8 @@ def shield_skill_level_10(skills: list[dict], carrier_raws: list[str]) -> tuple[
     mods, rows = [], []
     own = parry_weapon_mult_10(carrier_raws)  # (ITEMS26: a Parry from a PARRY_BASES_10 weapon alone: its own table)
     for name, mult in SHIELD_SKILL_MULT_10.items():
-        here = [s for s in skills if s.get("name") == name and not s.get("disabled")]
+        here = [s for s in skills if s.get("name") == name and not s.get("disabled")
+                and (name != "Parry" or s.get("skillId") in (None, PARRY_BUCKLER_ID_10))]
         if not here:
             continue
         level = min(stated.get(name, 1), len(mult))
