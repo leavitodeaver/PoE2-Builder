@@ -486,6 +486,14 @@ def test_living_lightning_counts_three_zaps_a_minion_not_pobs_minion_attacking_a
     DPS on a 61-DPS Lightning Arrow, probe POE2T4627); the game's minions disperse after 3 Attacks, one per Lightning hit
     of the supported skill. The model counts that and takes PoB's own entry out of Full DPS. (MODEL15: the 0.5 rules;
     1.0 reworked it, tests/test_model15_living_lightning_engine.py)"""
+    from builder.pob import data10
+
+    # (FIXUP11: this is the 0.5 rules' model on PoB's 0.5 data; over the approved 1.0 data overlay the engine holds 1.0's
+    # reworked gem, "Living Lightning I", whose model and engine test is tests/test_model15_living_lightning_engine.py.
+    # Under POE2_RULES=0.5 on 1.0 data the 0.5 model reads 0 (POE2T32450): a mix no build runs)
+    if data10.active():
+        pytest.skip("0.5-rules model on 0.5 data; 1.0's is tests/test_model15_living_lightning_engine.py")
+    support = "Living Lightning"
     monkeypatch.setenv("POE2_RULES", "0.5")
     payload = make_payload(BuildRequest(main_skill="Lightning Arrow", level=90))
     skeleton = enumerate_skeletons(Context(payload), ["Lightning Arrow"])[0][0]
@@ -494,7 +502,7 @@ def test_living_lightning_counts_three_zaps_a_minion_not_pobs_minion_attacking_a
     build = search.build
     main = build.main_group()
     gems = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in main["gems"]]
-    build.set_group(index=main["index"], gems=gems + [{"name": "Living Lightning", "level": 1, "quality": 0}], fullDPS=True)
+    build.set_group(index=main["index"], gems=gems + [{"name": support, "level": 1, "quality": 0}], fullDPS=True)
     search.settle()
     entry = sum(e["dps"] for e in build.call("stats", fields=["SkillDPS"])["SkillDPS"] if e["name"] == "Living Lightning")
     note = next(n for n in search.assumptions.active if n["label"].startswith("Living Lightning: 3 Zaps"))
@@ -729,13 +737,15 @@ def test_the_mirage_round_gives_a_bow_build_a_mirage_archer(engine):
     before = build.score
     assert search.gems.mirage_round(float("inf"))
     mirage = [g for g in build.groups() if g["label"] == MIRAGE_LABEL]
-    assert len(mirage) == 1 and mirage[0]["gems"][0]["name"] == "Mirage Archer"
-    notes = [n for n in search.assumptions.active if n["label"].startswith("Mirage Archer: share")]
+    # (FIXUP11: 1.0's name is "Projected Mirage", renames_1_0.yaml; the round offers the gem the data in use names)
+    name = next(n for n in models.MIRAGE_ARCHER_NAMES if n in search.ctx.gems)
+    assert len(mirage) == 1 and mirage[0]["gems"][0]["name"] == name
+    notes = [n for n in search.assumptions.active if n["label"].startswith(f"{name}: share")]
     print("PROBE", before, build.score, [g["name"] for g in mirage[0]["gems"]], notes)
     archer = mirage[0]["gems"][0]
-    share = models.mirage_duration("Mirage Archer", archer["level"], archer["quality"]) / models.MIRAGE_COOLDOWN
+    share = models.mirage_duration(name, archer["level"], archer["quality"]) / models.MIRAGE_COOLDOWN
     assert build.score > before and notes and notes[0]["value"] == round(share, 2)
-    assert "Mirage Archer" not in search.gems.buttons()
+    assert name not in search.gems.buttons()
     assert not search.gems.mirage_round(float("inf"))  # (it has its Attack)
 
 
@@ -766,7 +776,15 @@ def test_the_roar_round_gives_an_attack_build_ferocious_roar(engine):
     search.gems.resolve()
     broken = search.conditions.active.get("conditionEnemyArmourBroken")
     print("PROBE", before, build.score, broken)
-    assert broken and "6,147" in broken["evidence"]
+    # (FIXUP11: 1.0 Ferocious Roar Breaks 3,996 Armour a hit at level 20, overlay act_str.lua
+    # warcry_grant_break_X_armour_on_hit; models.roar_break reads the level stat, so its two hits no longer Fully Break
+    # the preset boss over the approved 1.0 data overlay: no condition, by design)
+    from builder.pob import data10
+
+    if data10.active():
+        assert not broken
+    else:
+        assert broken and "6,147" in broken["evidence"]
 
 
 def test_gems_the_search_added_are_raised_as_the_attributes_allow(engine, monkeypatch):
@@ -1785,6 +1803,11 @@ def test_a_unique_granting_a_remnant_source_is_tried_for_real_in_the_gear_round(
 def test_the_bridge_reports_a_skills_total_cast_time_addition(engine, monkeypatch):
     """MECHB6 (AUDIT17 A17-1): Comet's "+1 second to Total Cast Time" (total_cast_time_+_ms 1000, game files; PoB's
     TotalCastTime) comes through activeSkills as totalTimeAdded, which the Energy cost counts double (models.energy_cost)."""
+    from builder.pob import data10
+
+    # (FIXUP11: the engine runs on the data it booted with: over the approved 1.0 overlay Comet is castTime 2.4 with no
+    # total_cast_time_+_ms, overlay act_int.lua CometPlayer, whatever POE2_RULES says)
+    overlay = data10.active()
     monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's 1 s + 1 s; R10 MECHBC1: 1.0's 2.4 s, models.CAST_TIME_10)
     payload = make_payload(BuildRequest(main_skill="Comet"))
     skeleton = enumerate_skeletons(Context(payload), ["Comet"])[0][0]
@@ -1792,6 +1815,10 @@ def test_the_bridge_reports_a_skills_total_cast_time_addition(engine, monkeypatc
     search.setup(quests=False)
     skills = search.build.call("activeSkills")["skills"]
     comet = next(s for s in skills if s["name"] == "Comet")
+    if overlay:
+        assert not comet.get("totalTimeAdded") and comet["castTime"] == pytest.approx(2.4)
+        assert models.energy_cost(models.Skill.of(comet)) == pytest.approx(100 * comet["castTime"])
+        return
     assert comet.get("totalTimeAdded") == pytest.approx(1.0)
     assert models.energy_cost(models.Skill.of(comet)) == pytest.approx(100 * comet["castTime"] + 200)
 
@@ -2322,7 +2349,11 @@ def test_active_skills_reports_a_curses_duration(engine):
     build = search.build
     build.call("addSkillGroup", text="Despair 20/0 1")
     skills = {s["name"]: s for s in build.call("activeSkills")["skills"]}
-    assert skills["Despair"].get("curseDuration") == pytest.approx(7.4, abs=0.05)
+    # (FIXUP11: over the approved 1.0 data overlay Despair's level-20 base_skill_effect_duration is 9000 ms, overlay
+    # Skills/act_int.lua DespairPlayer; 7.4 s is 0.5's)
+    from builder.pob import data10
+
+    assert skills["Despair"].get("curseDuration") == pytest.approx(9.0 if data10.active() else 7.4, abs=0.05)
     assert skills["Spark"].get("curseDuration") is None
 
 
@@ -3063,15 +3094,20 @@ def test_overcharge_shocks_you_and_raises_the_damage_you_take(engine):
     search.setup(quests=False)
     build = search.build
     main = build.main_group()
+    # (FIXUP11: Overcharge is "Overamplification" in PoB 1.0's data, the approved overlay: cmod.OVERCHARGE_NAMES)
+    overcharge = next(n for n in cmod.OVERCHARGE_NAMES if n in search.ctx.gems)
     old = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in main["gems"]
-           if g["name"] != "Overcharge"]
-    build.set_group(index=main["index"], gems=[*old, {"name": "Overcharge", "level": 1, "quality": 0}])
+           if g["name"] not in cmod.OVERCHARGE_NAMES]
+    build.set_group(index=main["index"], gems=[*old, {"name": overcharge, "level": 1, "quality": 0}])
     mods, how = cmod.overcharge_taken_mods(build, "Spark")
     assert mods and mods[0]["condition"] == "Shocked" and mods[0]["value"] >= 15
     found = search.conditions.evidence()
     print("PROBE", found.get("conditionShocked"), how)
     stats = build.call("stats", fields=["ShockChancePerHit"])
-    if number_of(stats.get("ShockChancePerHit")) > 0:
+    # (FIXUP11: over PoB 1.0's data Shock rolls by build-up against the Pinnacle boss's threshold: Spark's chance per hit is
+    # 0.04%, 0.0004 reflected Shocks a second, so the box stays off by the model, rightly: probe POE2T32451. The box is
+    # checked where the chance is real)
+    if number_of(stats.get("ShockChancePerHit")) >= 1:
         assert "conditionShocked" in found and "Overcharge" in found["conditionShocked"][1]
 
     def taken(on: bool) -> float:
@@ -3121,7 +3157,12 @@ def test_stoicism_on_the_main_skill_adds_its_averaged_ramp(engine):
     # (MECH145 / MECH146: THE USER's 30 Nov ruling: reset by a roll a move out of the boss's attacks, models.roll_cadence;
     # before: every 5 s, 5.0% at Stoicism II's 2% a second)
     every, how = models.roll_cadence(amod.roll_stats(build))
-    assert mods and mods[0]["value"] == pytest.approx(amod.stoicism_average(2.0, every), abs=1e-3)  # (raw_mod rounds)
+    # (FIXUP11: Stoicism II is 5% a second in PoB 1.0's data, the approved overlay, sup_str.lua SupportStoicismPlayerTwo;
+    # 2% in 0.5's)
+    from builder.pob import data10
+
+    rate = 5.0 if data10.active() else 2.0
+    assert mods and mods[0]["value"] == pytest.approx(amod.stoicism_average(rate, every), abs=1e-3)  # (raw_mod rounds)
     assert f"a roll every {every:.2f} s" in notes[0]["basis"]
 
 
@@ -3732,14 +3773,19 @@ def test_flameblasts_per_minute_cost_runs_all_fight_in_pob_and_a_skill_cost_more
     print("PROBE flameblast cost", bare, halved, recovery.channel_cost_share(bare, "Flameblast"))
     # (MECHC34, R28-14: the cooldown starts at release, so a release comes every channel + cooldown; PoB's Speed shown
     # beside 1 / cooldown and 1 / (channel + cooldown), for GEM's DPS rate)
-    print("PROBE flameblast rate: PoB Speed", bare.get("Speed"), "1/cooldown", 1 / bare["Cooldown"],
-          "1/(channel+cooldown)", 1 / (bare["Cooldown"] + bare["ChannelTime"]))
+    # (FIXUP11: 1.0 Flameblast has no cooldown, overlay act_int.lua FlameblastPlayer, 1.0.0 patch note l.930; the
+    # cooldown asserts hold over PoB's 0.5 data only)
+    from builder.pob import data10
+
+    cooldown = models.number(bare.get("Cooldown"))
+    print("PROBE flameblast rate: PoB Speed", bare.get("Speed"), "cooldown", cooldown, "channel", bare["ChannelTime"])
     assert bare["ManaPerSecondCost"] > 0 and not bare.get("ManaCost")
-    assert bare["Cooldown"] > 0 and bare["ChannelTime"] > 0
+    assert bare["ChannelTime"] > 0 and (cooldown == 0 if data10.active() else cooldown > 0)
     assert halved["ManaPerSecondCost"] == pytest.approx(bare["ManaPerSecondCost"] / 2, rel=0.02)
     assert halved["AverageDamage"] == pytest.approx(bare["AverageDamage"])
     share = recovery.channel_cost_share(bare, "Flameblast")[0]
-    assert 0 < share < 1
+    # (FIXUP11: with no cooldown over 1.0 it channels all fight, so its cost runs all fight: share 1; probe POE2T32450)
+    assert share == 1.0 if data10.active() else 0 < share < 1
     build.call("setAssumptions", mods=[], fields=[])
 
 
@@ -3834,7 +3880,12 @@ def test_your_curses_reflected_back_to_you_curse_you_through_pobs_own_path(engin
     curses = build.call("cursesInflicted")["curses"]
     print("PROBE curses", curses)
     enfeeble = next(c for c in curses if c["name"] == "Enfeeble")
-    assert enfeeble["atziri"] and enfeeble["skillId"] == "EnfeeblePlayer" and enfeeble["more"] < 1  # (20% less)
+    # (FIXUP11: 1.0 Atziri's Allure lost support_atziri_curse_effect_+%_final -20, overlay sup_int.lua
+    # SupportAtzirisAllurePlayer: its "more" is 1 over the approved 1.0 data overlay)
+    from builder.pob import data10
+
+    assert enfeeble["atziri"] and enfeeble["skillId"] == "EnfeeblePlayer"
+    assert enfeeble["more"] == pytest.approx(1.0) if data10.active() else enfeeble["more"] < 1  # (0.5: 20% less)
     mods, how = cmod.reflected_curse_mods([], curses)
     assert mods and mods[0]["name"] == "ExtraCurse" and "Atziri's Allure" in how
     assert cmod.reflected_curse_mods([], [{**enfeeble, "atziri": False}]) == ([], "")
@@ -3848,7 +3899,11 @@ def test_your_curses_reflected_back_to_you_curse_you_through_pobs_own_path(engin
     # the lower row: without carrying your curse-effect modifiers, the 20% less of Atziri's isn't on you, so more
     bare = build.call("setAssumptions", mods=mods[:1], fields=fields)["stats"]
     print("PROBE bare", bare)
-    assert cursed["AverageHit"] > bare["AverageHit"]
+    # (FIXUP11: 1.0's Atziri's Allure has no 20% less, so the carried curse effect moves nothing over the 1.0 overlay)
+    if data10.active():
+        assert cursed["AverageHit"] == pytest.approx(bare["AverageHit"])
+    else:
+        assert cursed["AverageHit"] > bare["AverageHit"]
     build.call("setAssumptions", mods=[], fields=[])
 
 
@@ -4457,7 +4512,9 @@ def test_steward_of_kulemak_spends_power_charges_and_inhibitor_stops_consumers(e
     assert "spent by Spark" in found["usePowerCharges"][1]
     main = build.main_group()
     old = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in main["gems"]]
-    build.set_group(index=main["index"], gems=[*old, {"name": c.INHIBITOR, "level": 1, "quality": 0}])
+    # (FIXUP11: Inhibitor is "Charge Inhibitor" in PoB 1.0's data, the approved overlay: c.CHARGE_BLOCKERS_10)
+    inhibitor = next(n for n in (c.INHIBITOR, "Charge Inhibitor") if n in search.ctx.gems)
+    build.set_group(index=main["index"], gems=[*old, {"name": inhibitor, "level": 1, "quality": 0}])
     assert "Spark" in c.inhibited_skills(build.call("groups")["groups"])
     found = search.conditions.evidence()
     print("PROBE inhibited", found.get("usePowerCharges"))
