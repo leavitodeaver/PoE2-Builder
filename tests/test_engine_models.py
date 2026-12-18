@@ -1113,9 +1113,15 @@ def test_a_rare_dueling_wand_is_tried_for_its_spellslinger(engine):
 
 def test_bijouborne_is_tried_and_its_cast_on_charm_use_gets_no_spell_without_charm_uses(engine):
     """Slice 8 (MECH11): Bijouborne grants Cast on Charm Use, priced from the charm charges the build spends against a
-    boss (flasks.charm_charges_used). On a bare Spark build no charm is equipped: the belt is a granted-meta trial,
-    but no spell goes into its group, as nothing would trigger it. (Whether the trial keeps the belt for its other
-    lines depends on what else the same pass keeps, an Absent Amulet's Cast on Critical say, so it's equipped here.)"""
+    boss (flasks.charm_charges_used). On a bare Spark build no charm is equipped, so nothing triggers the meta.
+
+    (ROLES6, TRAIN185's push blocker: this test pinned the old "no spell goes into its group"; ROLES1 8cc3f967f changed
+    that on purpose, THE USER 15 Dec: no skill is pure utility, "cast on charm use can [add to DPS] as well, it entirely
+    depends on what skill you socket into it") An unfed granted meta now holds the spell that fits best, with its
+    supports, so a later round can see what feeding it is worth (Gems.seed_unfed_spell). It counts at the build's own
+    trigger rate: 0 here (no flat rate), with a note naming how to feed it. The name is kept for the train's records; what
+    it checks now: the spell is there, triggered 0 times, from 0 charm charges, and said so. (Checked on the candidate
+    t185 3ae52f080, real PoB, data185: POE2T32900 / 32901, Lightning Warp at rate 0.0, charges 0.0.)"""
     from builder.search.gear import GRANTS_META
 
     payload = make_payload(BuildRequest(main_skill="Spark"))
@@ -1130,9 +1136,17 @@ def test_bijouborne_is_tried_and_its_cast_on_charm_use_gets_no_spell_without_cha
     search.gear.settle()
     search.gems.granted_meta_round(float("inf"))
     group = next(g for g in build.groups() if g["gems"] and g["gems"][0]["name"] == "Cast on Charm Use")
-    assert len(group["gems"]) == 1
     from builder.search.assumptions import charm_stats
     assert charm_stats(build)["_charm_charges"] == 0
+    spells = [g["name"] for g in group["gems"][1:] if not g["support"]]
+    if not gems_module.ROLE_SEED_SPELL:  # (POE2_SEARCH_ROLE_SEED_SPELL=0: the meta left empty, as before ROLES1)
+        assert len(group["gems"]) == 1
+        return
+    assert len(spells) == 1  # (the seeded spell; its supports fill the rest)
+    unfed = search.gems.unfed_metas.get(group["index"])
+    assert unfed and unfed["meta"] == "Cast on Charm Use" and unfed["spell"] == spells[0]
+    assert (getattr(build, "trigger_rates", None) or {}).get(spells[0], 0.0) == 0.0  # (no charm use: it never fires)
+    assert any(spells[0] in n and "triggers 0 times" in n for n in search.gems.role_notes())
 
 
 def test_a_meta_kick_takes_the_meta_group_out_and_the_meta_steps_rechoose_it_in_the_same_pass(engine):
