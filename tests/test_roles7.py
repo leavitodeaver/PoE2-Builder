@@ -27,3 +27,22 @@ def test_the_stats_maximum_is_used_first_and_a_missing_engine_reads_one():
     assert inner.charge_fed_rate(build, SW)[0] == pytest.approx(0.06)
     bare = SimpleNamespace(consume_all_left={"Frenzy": {SW: 0.3}}, stats={})
     assert inner.charge_fed_rate(bare, SW)[0] == pytest.approx(0.3)  # (no engine: the old floor of 1)
+
+
+def test_an_unfed_meta_fed_later_says_its_rate_not_zero(monkeypatch):
+    """(POE2T33382: run1 + Lightning Coil) the seed read 0 Energy, the final build's charms trigger the spell 0.027/s:
+    the note gives that rate, never "0 times"."""
+    from builder.search import models
+    from tests.test_roles1 import SeedStandIn
+
+    monkeypatch.setattr(models, "energy_gain", lambda meta, stats, main, skill=None:
+                        (0.0, "no charm is used against a boss: no Energy"))
+    g = SeedStandIn({"Arc": (10.0, {})})
+    group = {"index": 3, "gems": [{"name": "Cast on Charm Use", "support": False}]}
+    assert g.seed_unfed_spell(group, ["Cast on Charm Use"], [(9.0, "Arc")], 10.0) == "Arc"
+    g.build.trigger_rates = {"Arc": 0.027}
+    g.build.groups = lambda: [{"index": 3, "gems": [{"name": "Cast on Charm Use"}, {"name": "Arc"}]}]
+    note = g.role_notes()[0]
+    assert "holds Arc, triggered 0.027 times a second" in note and "0 times in this build" not in note
+    g.build.trigger_rates = {}
+    assert "triggers 0 times in this build" in g.role_notes()[0]

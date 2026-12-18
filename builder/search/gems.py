@@ -4368,6 +4368,19 @@ class Gems:
             build.restore(snap)
         return None
 
+    def _unfed_now(self, index: int, row: dict) -> tuple[str, float]:
+        """(ROLES7) (the spell an unfed_metas group holds now, its trigger rate in build.trigger_rates); the seeded
+        spell at 0 when the group or the rates can't be read."""
+        from builder.search.charm_feed import spell_of, spell_rate
+
+        spell = row.get("spell")
+        try:
+            group = next((g for g in self.build.groups() if g.get("index") == index), None)
+            spell = (spell_of(group) if group is not None else None) or spell
+        except Exception:  # noqa: BLE001 (a stand-in build with no groups)
+            pass
+        return spell, spell_rate(self.build, spell)
+
     def role_notes(self) -> list[str]:
         """(ROLES1) Plain result notes: each granted meta holding a spell its Energy doesn't trigger yet (unfed_metas),
         and each group no combat role reads (role_candidates: a question for THE USER, never marked utility)."""
@@ -4375,8 +4388,18 @@ class Gems:
 
         notes = feed_notes(getattr(self, "charm_feed_rows", None))  # (ROLES3: the charm fill's with / without rows)
         notes += advice_notes(getattr(self, "charm_advice_rows", None))  # (ROLES5: a better charm for your own slot)
-        for row in getattr(self, "unfed_metas", {}).values():
-            notes.append(f"{row['meta']}: holds {row['spell']}, the spell that adds most once it triggers, but it triggers "
+        for index, row in getattr(self, "unfed_metas", {}).items():
+            # (ROLES7, POE2T33382: the row is written when the spell is seeded, at the Energy read THEN; later rounds
+            # (a charm that now fires through "taken as", a gear pick) can feed it, and the note said "0 times" beside
+            # the trigger note's 0.027/s. The spell the group holds NOW, at the build's final trigger rate)
+            spell, rate = self._unfed_now(index, row)
+            if rate > 0:
+                notes.append(f"{row['meta']}: holds {spell}, triggered {rate:.3f} times a second in this build (its "
+                             f"Energy at the build's own rate; seeded while it read 0: {row['energy']}). More of its "
+                             f"Energy (for Cast on Charm Use: charm charges, from passives, charm mods, kills or Bounty) "
+                             f"makes it count more (ROLES1)")
+                continue
+            notes.append(f"{row['meta']}: holds {spell}, the spell that adds most once it triggers, but it triggers "
                          f"0 times in this build ({row['energy']}). It counts at the build's own trigger rate; a source "
                          f"of its Energy (for Cast on Charm Use: charm charges, from passives, charm mods, kills or "
                          f"Bounty) makes it count (ROLES1)")

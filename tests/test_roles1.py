@@ -198,6 +198,7 @@ class SeedStandIn:
 
     seed_unfed_spell = gems_mod.Gems.seed_unfed_spell
     role_notes = gems_mod.Gems.role_notes
+    _unfed_now = gems_mod.Gems._unfed_now
 
     def role_candidates(self):
         return []
