@@ -825,6 +825,31 @@ def dunes_dps(heavy: float, hit: float, own_pct: float, pct: float = DUNES_PCT) 
     return max(0.0, heavy) * math.floor(DUNES_SECONDS / DUNES_EVERY) * max(0.0, hit) * pct / own_pct
 
 
+def virtual_ledger_mods(text: str) -> list[dict]:
+    """(MECHR34, an OVERCOUNT / UNDERCOUNT on the 0.5-tree launcher) A VIRTUAL node line PoB can't parse, through the
+    ledger's tree rewrite, as PoB's own 1_0 node line gets it (context.py's translate(tree=True)). Before, these lines
+    only joined sourceLines (the text models), so every pob_gap rewrite of a Master at Arms line was lost on tree 0_5:
+    The Storm Lord's "Lightning damage from Hits does not Contribute to Shock Chance" (mechr18-lightning-no-shock-chance:
+    Lightning hits kept Shocking, an OVERCOUNT; real tree POE2T32506: ShockChancePerHit 13.2 -> 0, DPS x0.833), "30% less
+    effects of Rage" (mechr18-rage-effect-less), "Projectiles have 50% additional chance to Chain", "Cold Damage from Hits
+    also Contributes to Flammability and Ignite Magnitudes". A `mod:` line goes as PoB's raw modifier, a text line for
+    PoB to parse; `flag:` / `if:` / `mult:` / `share:` lines and model-only entries (no replace: their text models read
+    sourceLines) add nothing here."""
+    from builder import ledger
+    from builder.search import models
+
+    got = ledger.translate(text, tree=True)
+    if got is None:
+        return []
+    out = []
+    for line in got[1]:
+        if m := ledger.RAW_MOD.match(line):
+            out.append(models.raw_mod(m.group(1), m.group(2), float(m.group(3)), tag="MasterAtArms"))
+        elif not ledger.SYNTAX.match(line):
+            out.append(models.line(line, 1.0, tag="MasterAtArms"))
+    return out
+
+
 def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) of the build's Master at Arms allocation (none for any other build)."""
     from builder.search import bosses, models
@@ -845,6 +870,8 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         elif m := WEAPON_REQUIREMENT.match(text):  # (R10 NEWS3: PoB can't parse it; its own weapon multiplier)
             mods.append(models.raw_mod("GlobalWeaponAttributeRequirements", "INC", -float(m.group(1)),
                                        tag="MasterAtArms"))
+        else:
+            mods.extend(virtual_ledger_mods(text))
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
     own = models.number(stats.get("LedgerBaseMultiplier")) * 100
