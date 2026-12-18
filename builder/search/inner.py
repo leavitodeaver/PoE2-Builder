@@ -188,9 +188,27 @@ def empty_slot_reasons(gear) -> dict[str, str]:
     return {**(getattr(gear, "empty_left", None) or {}), **(getattr(gear, "flask_left", None) or {})}
 
 
+# (SEARCHB33 row 2; the manager 18 Dec: MECHR36 / 37 made a totem's re-placing rate "a rate the search chooses", which
+# feeds "if you've summoned a Totem Recently" / "when you summon a Totem" lines) A side totem with no skill duration was
+# already a press-round candidate, but priced wrong: (a) each chosen placement was charged 1 / its row's speed, the
+# TOTEM's own use time (Ancestral Warrior Totem, POE2T32712's row: 1.04 s), not the player's TotemPlacementTime (0.66 s:
+# an UNDERCOUNT of what re-placing pays); (b) its trials started at 0, a state that pays no placement time while the
+# models still place it once per its Totem Duration (conditions' no-choice fallback, upkeep_round after the round), so
+# every re-placing rate paid that floor's time on top. Now (TOTEM_PRESS) a totem row's floor is once per its Totem
+# Duration (its trials start there, as a duration skill's: a rate above it is kept only if it beats the floor and the
+# totem switched off; at the floor it goes back to upkeep_round), and press_sync charges each chosen placement its
+# TotemPlacementTime. Placements a second stay at most the row's speed (models.press_use_rate's ceiling, every reader
+# alike). A totem row WITH a skill duration stays out of the round (press_candidates; models.press_use_rate would read
+# its duration's instance limit). POE2_SEARCH_TOTEM_PRESS=0: as before.
+TOTEM_PRESS = os.environ.get("POE2_SEARCH_TOTEM_PRESS", "1") != "0"
+
+
 def duration_press_floor(row: dict) -> float:
-    """(SEARCH45) once per its duration, for a press-round candidate kept up by its duration (no cooldown); 0 for any
-    other row (its trials are PRESS_RATES)."""
+    """(SEARCH45) once per its duration, for a press-round candidate kept up by its duration (no cooldown); (SEARCHB33,
+    TOTEM_PRESS) a totem row's once per its Totem Duration; 0 for any other row (its trials are PRESS_RATES)."""
+    if TOTEM_PRESS and totem_row(row) and number(row.get("cooldown")) <= 0:
+        lasts = number(row.get("totemDuration"))
+        return round(1.0 / lasts, 6) if lasts > 0 else 0.0
     duration = number(row.get("duration"))
     if duration <= 0 or number(row.get("cooldown")) > 0:
         return 0.0
@@ -2400,7 +2418,8 @@ class Search:
                             for g in present[name])):  # (SEARCH25: A36-14)
                 continue  # (press_model charges it: Assumptions.rate_presses)
             uses, _, _ = press_use_rate(row, rate)
-            busy += uses / number(row.get("speed"))
+            place = number(row.get("totemPlacementTime")) if TOTEM_PRESS and totem_row(row) else 0.0
+            busy += uses * place if place > 0 else uses / number(row.get("speed"))  # (SEARCHB33: TOTEM_PRESS's note)
         busy = round(busy, 9)
         changed = kept != choices or busy != getattr(objective, "press_busy", 0.0)
         setattr(objective, PRESS_CHOICES, kept)
@@ -4664,8 +4683,12 @@ class Search:
                 continue
             without, with_it = number(info.get("without")), number(info.get("with"))
             floor = duration_press_floor(info.get("row") or {})
+            totem = TOTEM_PRESS and totem_row(info.get("row") or {}) and floor > 0  # (SEARCHB33: TOTEM_PRESS's note)
             why = ("no cooldown or duration sets its use, so the search chose this rate as a way to play the build"
                    if floor <= 0 else
+                   f"re-placing it more often than once per its {1.0 / floor:.2f} s Totem Duration, which would keep it "
+                   f"up: each placement feeds your 'summoned a Totem' lines, so the search chose this rate as a way to play "
+                   f"the build; \"without it\" is once per its Totem Duration" if totem else
                    f"more often than once per its {1.0 / floor:.2f} s duration, which would keep it up: each press pays "
                    f"beyond that, so the search chose this rate as a way to play the build; \"without it\" is once per "
                    f"its duration")  # (SEARCH45)
