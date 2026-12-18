@@ -78,6 +78,23 @@ def _gem_level(group: dict | None, name: str, default: float = 20.0) -> float:
     return default
 
 
+# (GEMR30, the manager's 13:05 decision: GEMR30 owns these hunks; MECHR26 row 418, an UNDERCOUNT) The Decay support (1.0
+# sup_int.lua SupportDecayPlayer, requires AppliesDecay: Contagion / Essence Drain / Profane Ritual; "Supports Skills that
+# inflict Decay, causing the Skill to apply more Decay but deal less damage") carries support_decay_decay_inflicted_+%_final
+# 100: 100% MORE Decay inflicted by the skills it supports (a final multiplier, apart from the tree's "increased Decay
+# inflicted" below). No reader before (checked: git grep "support_decay_decay_inflicted" / "Decay support" over gem-10,
+# mech-r1, parse-3, items-17, roles-1, fixup-2, pbexport-8, main: none; PoB maps it nowhere). Its 25% less damage is the
+# bridge's (cd9fa8706). Read per group: a source group holding an enabled Decay support inflicts x2.
+DECAY_SUPPORT = "Decay"
+DECAY_SUPPORT_MORE = 100.0  # (support_decay_decay_inflicted_+%_final, game 27464856; the gem has one level)
+
+
+def decay_support_more(group: dict | None) -> float:
+    """The Decay support's x(1 + 100%) on a group's Decay inflicted where it is socketed and enabled there, else 1."""
+    held = any(g.get("name") == DECAY_SUPPORT and g.get("enabled", True) for g in (group or {}).get("gems") or [])
+    return 1 + DECAY_SUPPORT_MORE / 100 if held else 1.0
+
+
 def decay_sources(build: Any) -> tuple[list[tuple[str, float, float]], list[str]]:
     """([(name, Decay a second, share of the fight on the boss)], how) of the build's Decay sources (the note above)."""
     from builder.search import conditions, models
@@ -97,14 +114,18 @@ def decay_sources(build: Any) -> tuple[list[tuple[str, float, float]], list[str]
                 continue
             level = _gem_level(group, name)
             per = models.decay_per_second_10(name, level)
+            support_more = decay_support_more(group)  # (GEMR30: the Decay support's 100% more Decay inflicted)
+            per *= support_more
             rate = (build.call("useRates", indices=[group["index"]], actives=[at])["rates"] or [{}])[0]
             uses, why, _low = conditions.skill_use_rate(rate, choices)
             seconds = models.number(rate.get("duration"))
             up = min(1.0, uses * seconds) if seconds > 0 else 0.0
             if per > 0 and up > 0:
                 out.append((name, per, up))
-            how.append(f"{name} level {level:g}: {per:,.1f} Decay/s x {up:.0%} on the boss ({uses:.3f} uses/s: {why}; "
-                       f"{seconds:g} s each)")
+            how.append(f"{name} level {level:g}: {per:,.1f} Decay/s"
+                       + (f" (x{support_more:g}: the Decay support's {DECAY_SUPPORT_MORE:g}% more Decay inflicted)"
+                          if support_more != 1 else "")
+                       + f" x {up:.0%} on the boss ({uses:.3f} uses/s: {why}; {seconds:g} s each)")
     inc, inc_how = decay_inflicted(build)  # (TREAD4: the 1.0 tree's "N% increased Decay inflicted")
     if inc and out:
         out = [(n, r * max(0.0, 1 + inc / 100), s) for n, r, s in out]
@@ -158,7 +179,7 @@ def soul_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
                   + f". {share_how}. So x{1 + more:.2f} on its damage over time (both parts the same skill's Chaos DoT). "
                   f"Rows: Decay held all channel x{1 + bonus / base:.2f}; no Decay source x1.00; poe2db's level-9 card "
                   f"(18.1 / +334.5 / 334.5 removed, on Contagion's curve) x{1 + card_more:.2f}. Not counted: Profane Decay "
-                  f"(Decaying Hex) and the Decay support (no numbers / MECH's rate: an UNDERCOUNT)"
+                  f"(Decaying Hex; MECH's rate: an UNDERCOUNT)"
                   f"{ASTERISK}"),
         "play": (f"Keep Decay on the boss (Contagion, Profane Ritual, Herald of Chayula's hits) while you channel Soul "
                  f"Extraction: without Decay x1.00; with your sources x{1 + more:.2f}{ASTERISK}")}]

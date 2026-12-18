@@ -1720,6 +1720,51 @@ do
 				row[2] = 6000
 			end
 		end
+		-- (GEMR30; MECHR26 rows 384 / 419) two 1.0 support stats PoB maps nowhere (checked: the 1.0 overlay's
+		-- SkillStatMap.lua and vendor src: no key, no "acrimony" / "support_decay_" anywhere; git grep over gem-10, mech-r1,
+		-- parse-3, items-17, roles-1, fixup-2, pbexport-8, main: no reader): Acrimony (sup_int.lua SupportAcrimonyPlayer,
+		-- support_acrimony_damage_over_time_+%_final 20: "Non-Ailment damage over time from Supported Skills deals more
+		-- damage", an UNDERCOUNT) and Decay (SupportDecayPlayer, support_decay_damage_+%_final -25: "causing the Skill to
+		-- apply more Decay but deal less damage", an OVERCOUNT of the supported skill's damage). Acrimony's MORE is PoB's Dot
+		-- MORE with a counter MORE on Dot + Ailment taking it back out of the skill's ailments (a mod can't say "not an
+		-- ailment": 1.2 x 1/1.2 = 1). Decay's "less damage" is all the skill's damage. Mapped only where nothing maps it yet
+		-- and the set carries it. Decay's other stat (support_decay_decay_inflicted_+%_final 100, more Decay inflicted) feeds
+		-- Decay-consuming skills: not read here (the report's FOR item).
+		for _, spec in ipairs({ { id = "SupportAcrimonyPlayer", stat = "support_acrimony_damage_over_time_+%_final" },
+				{ id = "SupportDecayPlayer", stat = "support_decay_damage_+%_final" } }) do
+			local gem = data.skills[spec.id]
+			local gset = gem and gem.statSets and gem.statSets[1]
+			local value
+			for _, row in ipairs(gset and gset.constantStats or { }) do
+				if row[1] == spec.stat then
+					value = row[2]
+				end
+			end
+			if value and gset.statMap and not gset.statMap[spec.stat] then
+				if spec.id == "SupportAcrimonyPlayer" then
+					rawset(gset.statMap, spec.stat, {
+						{ name = "Damage", type = "MORE", flags = ModFlag.Dot, keywordFlags = 0 },
+						{ { name = "Damage", type = "MORE", flags = bit.bor(ModFlag.Dot, ModFlag.Ailment), keywordFlags = 0 },
+							value = -100 * value / (100 + value) } })
+				else
+					rawset(gset.statMap, spec.stat, { { name = "Damage", type = "MORE", flags = 0, keywordFlags = 0 } })
+				end
+			end
+		end
+		-- (GEMR30; MECHR26 row 281, an UNDERCOUNT) Chayula's Grasp (other.lua ChayulasGraspPlayer, its Crushing Vacuum set:
+		-- active_skill_gain_%_of_damage_as_extra_chaos_per_curse_on_target 30, + 0.25 a quality; "Crushing vacuums deal extra
+		-- Chaos damage for every Curse inflicted on targets"): PoB maps it nowhere (checked: the 1.0 overlay's SkillStatMap
+		-- and vendor src; no reader on any lane tip by id or by "Chayula's Grasp" + curse). Mapped to PoB's own reading of
+		-- "per Curse on target" (ModParser: Multiplier:CurseOnEnemy, CalcPerform: the build's Curses in curse slots, Marks
+		-- excluded) on DamageGainAsChaos, in each of its sets that carries the stat or none yet maps it.
+		local grasp = data.skills.ChayulasGraspPlayer
+		local graspStat = "active_skill_gain_%_of_damage_as_extra_chaos_per_curse_on_target"
+		for _, gset in ipairs(grasp and grasp.statSets or { }) do
+			if gset.statMap and not gset.statMap[graspStat] then
+				rawset(gset.statMap, graspStat, { { name = "DamageGainAsChaos", type = "BASE", flags = 0, keywordFlags = 0,
+					{ type = "Multiplier", var = "CurseOnEnemy" } } })
+			end
+		end
 		local inferno = data.skills.SupportIgniteDurationPlayerThree
 		if inferno then
 			inferno.gemFamily = { "Inferno" }
@@ -11960,6 +12005,17 @@ function bridge.useRates(args)
 			if type(coldShare) == "number" then
 				entry.HeavyStunColdShare = jsonNumber(coldShare)
 			end
+			-- (GEMR29, MECHR26 row 27) the scored set carries cannot_heavy_stun, which PoB maps nowhere (1.0 overlay
+			-- SkillStatMap: no key; Boneshatter's / Wing Blast's / Hollow Focus's Shockwave sets): its HeavyStunBuildupAvg
+			-- is a buildup the game never makes: zeroed here for every row reader (conditions.buildup_others also checks)
+			if set and type(set.stats) == "table" then
+				for _, statId in ipairs(set.stats) do
+					if statId == "cannot_heavy_stun" then
+						entry.cannotHeavyStun = true
+						entry.HeavyStunBuildupAvg = 0
+					end
+				end
+			end
 			-- (MECHC56: the damage types an Attack's hit carries, for Glory fed by Elemental or Chaos hits, conditions.
 			-- side_hit_rows' "types": PoB keeps an Attack's <Type>HitAverage per hand and leaves the top level empty, as
 			-- MECHB44's AverageHit below; given under their own keys, so the top-level readers are unchanged)
@@ -15761,6 +15817,54 @@ function bridge.cursesInflicted()
 	end
 	local limit = env.player.output and env.player.output.EnemyCurseLimit
 	return { curses = out, slotNames = names, slotsUsed = used, curseLimit = limit and jsonNumber(limit) or nil }
+end
+
+-- (GEMR26) The main skill's Poison chance a Hit with one Assumption source left out (args.leaveOut, e.g.
+-- "Assumption:PoisonedBlades", builder/preview/vortex.py): PoB's flat-ailment formula (CalcOffence 5530-5547: BASE
+-- PoisonChance + AilmentChance + the enemy's SelfPoisonChance, x INC, x MORE, at most 100, on Hit and on Crit, the Crit
+-- share by the skill's CritChance), over the skill's cfgs (each weapon's for an Attack: the higher). The seed gate of
+-- Blade Vortex's poisoned blades reads it, so their own 100% (on while the boss is Poisoned) can't seed itself.
+function bridge.poisonChanceLeftOut(args)
+	local env = build.calcsTab.mainEnv
+	local skill = env.player.mainSkill
+	local leaveOut = args and args.leaveOut or ""
+	if not skill or not skill.skillModList then
+		return { chance = 0, found = false }
+	end
+	local mods = skill.skillModList
+	local crit = math.min(math.max((env.player.output and env.player.output.CritChance) or 0, 0), 100) / 100
+	local function sum(kind, cfg)
+		local total = kind == "MORE" and 1 or 0
+		for _, row in ipairs(mods:Tabulate(kind, cfg, "PoisonChance", "AilmentChance")) do
+			if tostring(row.mod and row.mod.source or "") ~= leaveOut then
+				if kind == "MORE" then
+					total = total * (1 + (row.value or 0) / 100)
+				else
+					total = total + (row.value or 0)
+				end
+			end
+		end
+		return total
+	end
+	local best = 0
+	for _, base in ipairs({ skill.weapon1Cfg or skill.skillCfg, skill.weapon2Cfg }) do
+		if base then
+			local per = { }
+			for _, onCrit in ipairs({ false, true }) do
+				local cfg = copyTable(base, true)
+				cfg.skillCond = setmetatable({ CriticalStrike = onCrit }, { __index = base.skillCond })
+				if mods:Flag(cfg, "CannotPoison") then
+					per[onCrit] = 0
+				else
+					local chance = (sum("BASE", cfg) + env.enemyDB:Sum("BASE", nil, "SelfPoisonChance"))
+						* (1 + sum("INC", cfg) / 100) * sum("MORE", cfg)
+					per[onCrit] = math.min(100, math.max(chance, 0))
+				end
+			end
+			best = math.max(best, per[false] * (1 - crit) + per[true] * crit)
+		end
+	end
+	return { chance = jsonNumber(best), found = true }
 end
 
 -- (MECH123; RESEARCH73 R73-7) A curse skill's effect on the boss, for a curse PoB gives no Curse buff (Repulsion: other.lua

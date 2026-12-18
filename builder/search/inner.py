@@ -52,7 +52,7 @@ from builder.search import flasks, play_guide
 from builder.search import advice  # (ADVICE1: the named-main rule-breaker watch)
 from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
-from builder.search.models import (BYPASS_CUT, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
+from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, entry_count, press_action
 
@@ -608,10 +608,37 @@ COMPLEMENT_GENERIC = os.environ.get("POE2_SEARCH_COMPLEMENT_GENERIC", "0") == "1
 # corpse supply). Narrow on purpose: it fires only on a starved named main, so the general step's cost question (the
 # A/B in scratch/synergy8/ab) doesn't apply. POE2_SEARCH_STARVED_SOURCES=0 turns it off.
 STARVED_SOURCES = os.environ.get("POE2_SEARCH_STARVED_SOURCES", "1") != "0"
-STARVED_STATES = ("Corpse", "Power Charges", "Frenzy Charges", "Endurance Charges", "Remnant", "Infusion", "Decay")
+STARVED_STATES = ("Corpse", "Power Charges", "Frenzy Charges", "Endurance Charges", "Remnant", "Infusion", "Decay",
+                  "Detonation")  # (GEMR22: a Calculated Traps main waits for a Detonator; complements "Detonation")
 # its time box (a search-effort setting, LOW, not measured): past finalize's plan, so a starved build's run ends up to
 # this much late (a build at ~0 for want of a resource is worth it; the trace names it)
 STARVED_SECONDS = 90.0
+# (GEMR24's row 1, GEMR23's FOR SEARCH: the free-main feeder gap) a main that scores ~0 until ANOTHER skill feeds it
+# (Eviscerate's Frenzy Charges after mech-r1 b08a0e513; any main whose own game data reads a STARVED_STATES state:
+# complements.main_reads) was screened with its greedy supports alone, so the open screen ranked it ~0 and it never
+# made the shortlist; and once in, starved_reads fired only for a NAMED main. With this on: a request that names no
+# main treats the setup's own main (Search.skeleton.main_skill) as the main whose feed is checked (starved_reads,
+# reads_a_resource, so the run's "starved makers" step and finalize's starved_finish both fire for it), and the screen
+# (screen_task) tries a starved setup with its best feeder (starved_finish: the persistent makers, then the side-press
+# trials for its starved states alone), kept only if the score rises, so the setup ranks with its feeder.
+# POE2_SEARCH_FREE_MAIN_FEEDERS=0: as before (a named main only; the screen ranks greedy supports alone)
+FREE_MAIN_FEEDERS = os.environ.get("POE2_SEARCH_FREE_MAIN_FEEDERS", "1") != "0"
+# the screen's time box for that feeder trial, per starved setup (a search-effort setting, LOW, not measured; only
+# setups whose main reads a starved state pay it)
+FREE_MAIN_FEEDER_SECONDS = 20.0
+# (GEMR24, STARVED_CHAINS) the screen's extra box for the two-skill chain on top of it (POE2T31373: a pair trial took ~35 s
+# on the server, so the 20 s box was cut before any chain; a search-effort setting, LOW; only a starved setup pays it)
+STARVED_CHAIN_SECONDS = 40.0
+# (GEMR24 row 2, GEMR23's FOR SEARCH: Eviscerate's Frenzy) STARVED CHAINS: a starved main whose resource only a TWO-skill
+# chain makes (Engage grants a Frenzy Charge only on hitting a Parried enemy: it needs a Parry maker beside it) found no
+# single feeder, because the starved step ran the complement ranking with the chain step off (_starved_rankings). With
+# this on, the starved step (starved_finish, and so the screen's screen_feeder and finalize's waiting supports) also runs
+# SYNERGY4's chain round (_chain_round: a ranked first step whose own gem reads an open state, then that state's makers,
+# CHAIN_TRIALS trials), but only when no single feeder trial rose (the search-effort budget: a chain costs two groups'
+# trials). The chain is kept only if it beats the start, as every side trial. POE2_SEARCH_STARVED_CHAINS=0 turns it off
+# (FREE_MAIN_FEEDERS / STARVED_SOURCES off turn the whole step off).
+STARVED_CHAINS = os.environ.get("POE2_SEARCH_STARVED_CHAINS", "1") != "0"
+_CHAIN_ONLY_IF_NO_SINGLE = False  # (set by _starved_rankings for its call only)
 # (SYNERGY8, the manager 12 Dec 07:11 item 2; probe POE2T20406 on bt7: the supports were picked while the starved Raise
 # Zombie counted 0 zombies, serving a 1.3 DPS Ignite; Sacrifice kept at finalize gave 21.0, then ONE supports pass 56.9,
 # PoB's per-zombie 87.6 -> 314) the persistent makers of a starved named main's resource (starved_persistent) also tried
@@ -619,6 +646,25 @@ STARVED_SECONDS = 90.0
 # chosen around a fed main. Only when starved_reads fires (a named main reading a resource nothing makes): no PoB call
 # otherwise. POE2_SEARCH_STARVED_EARLY="0" turns it off (STARVED_SOURCES off turns both off).
 STARVED_EARLY = os.environ.get("POE2_SEARCH_STARVED_EARLY", "1") != "0"
+# (GEMR23; GEMR22's FOR SYNERGY, the manager's 17 Dec 07:55 row 1, THE USER's complements rule) WAITING SUPPORTS: a
+# support whose own stats read a STARVED_STATES state (Calculated Traps / Planned Fuse wait for a Detonator: complements
+# "Detonation") scores x0 in the supports step while no gem of the build makes that state, so a main the SEARCH picked
+# (no main named: the starved step above never fires) never got one. finalize tries each such support TOGETHER with its
+# best feeder (Search.waiting_support_finish: the support in the main group, then the starved step's persistent makers
+# and complement ranking on its states), scored on the whole build, kept only if the pair beats the build as it was.
+# Fires only where a waiting support is on offer to the main (a trap / grenade main for these two): no PoB call
+# otherwise. POE2_SEARCH_WAITING_SUPPORTS=0 turns it off.
+WAITING_SUPPORTS = os.environ.get("POE2_SEARCH_WAITING_SUPPORTS", "1") != "0"
+WAITING_TRIALS = 2  # (a search-effort setting, LOW: the waiting supports tried a finish)
+WAITING_SECONDS = 90.0  # (its time box past finalize's plan, as STARVED_SECONDS; LOW, not measured)
+# (GEMR26, GEMR25's Eviscerate design step 3; MECHR26's steps 1-2 on mech-r1 fbe883923: models.PARRY_PLAY) a starved
+# main whose off hand holds a Shield that grants no Parry: the best Parry-granting Buckler / Targe base put in it (the
+# skill in its implicit: Context.granting_bases), "parry anyway" set where the branch has it, the starved feeder trials
+# run again on it; kept only if the build scores above where it started, else everything goes back (parry_gear_finish)
+PARRY_GEAR_TRIAL = os.environ.get("POE2_SEARCH_PARRY_GEAR", "1") != "0"
+PARRY_GEAR_OPTIONS = 2  # (a search-effort setting, LOW: the Parry bases tried, best by its own put score first)
+PARRY_GEAR_RANKED = 8  # (a search-effort setting, LOW: the Parry bases put in to rank them, in the slot's own order)
+PARRY_SLOT = "Weapon 2"
 CHAIN_FIRST = 2  # (a search-effort setting, LOW)
 CHAIN_SECOND = 2  # (a search-effort setting, LOW)
 CHAIN_TRIALS = 2  # (a search-effort setting, LOW)
@@ -996,14 +1042,16 @@ FLASK_OWN_RECOVERY = {"Life": (flasks.RECOVERY_FIELDS["Life"], "EnergyShieldFlas
 @contextlib.contextmanager
 def _starved_rankings():
     """(SYNERGY8, STARVED_SOURCES) The complement ranking alone ON for one finalize call (Search.starved_finish): no
-    payoff, no chain, no own-damage ranking (a starved main needs a maker of what it consumes, nothing else)."""
-    global COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS
-    saved = COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS
-    COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS = True, False, False, False
+    payoff, no own-damage ranking (a starved main needs a maker of what it consumes, nothing else). (GEMR24,
+    STARVED_CHAINS) the chain round ON too, run only when no single feeder trial rose (_CHAIN_ONLY_IF_NO_SINGLE)."""
+    global COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS, _CHAIN_ONLY_IF_NO_SINGLE
+    saved = COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS, _CHAIN_ONLY_IF_NO_SINGLE
+    COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS = True, False, STARVED_CHAINS, False
+    _CHAIN_ONLY_IF_NO_SINGLE = True
     try:
         yield
     finally:
-        COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS = saved
+        COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN, SIDE_PRESS, _CHAIN_ONLY_IF_NO_SINGLE = saved
 
 
 @contextlib.contextmanager
@@ -2470,9 +2518,11 @@ class Search:
         objective.press_no_speed = no_speed
         if choices.get(BYPASS_CUT):  # (TIME1 Stage 2: the bypass cut is a choice with no button of its own)
             kept[BYPASS_CUT] = choices[BYPASS_CUT]
+        if choices.get(CONSUME_FIRST):  # (GEMR25: the charge spenders' press order, no button of its own either)
+            kept[CONSUME_FIRST] = choices[CONSUME_FIRST]
         busy = 0.0
         for name, rate in kept.items():
-            if name == BYPASS_CUT:
+            if name in (BYPASS_CUT, CONSUME_FIRST):
                 continue
             row = self.press_rows[name]["row"]
             # (MECHR11; real PoB POE2T30194, an UNDERCOUNT outside Full DPS: Contagion main, Fireball pressed 0.1/s in a
@@ -2818,7 +2868,7 @@ class Search:
         steps: list[tuple[str, float, float]] = []
         while PRESS_FIT and self.time_over() > 1e-6:
             choices = press_choices(build)
-            names = [n for n, r in choices.items() if n != BYPASS_CUT and number(r) > 0]
+            names = [n for n, r in choices.items() if n not in (BYPASS_CUT, CONSUME_FIRST) and number(r) > 0]
             if not names:
                 break
             over, best = self.time_over(), None
@@ -2882,6 +2932,7 @@ class Search:
             self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
             self.barrier_round(deadline)  # (PARSE16: parry the telegraphed hits for Magic Barriers, for real)
         self.bypass_round(deadline)  # (TIME1 Stage 2: again, against the rates just chosen)
+        self.consume_order_round(deadline)  # (GEMR25: which charge spender is pressed first, for real)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         if self.press_fit_trim():  # (TIME4: the kept-up casts can push the chosen rates past the fight)
             self.upkeep_round()
@@ -3051,6 +3102,54 @@ class Search:
                                                     for c, v in sorted(trials.items())},
                             **({"cut_short": True} if len(trials) < len(BYPASS_CUTS) else {})}
 
+    def consume_order_round(self, deadline: float | None = None) -> None:
+        """(GEMR25 row 1; the manager 17 Dec 09:10, the no-flat-rates rule: the search picks the play) A build with a
+        consume-all spender (conditions.CONSUME_FIRST_SKILLS: Echoing Strikes, Slicing Winds, Charged Staff, ...) beside a
+        one-a-use consumer of the same charge chooses which it presses first (models.CONSUME_FIRST; the 1.0 texts set no
+        order), each order scored for real from the same start (settled to rest, as bypass_round's cuts); ties keep
+        MECHC51's order (the one-a-use consumers first). Rows: self.consume_order_rows. `deadline` as bypass_round's."""
+        from builder.search import conditions
+
+        build = self.build
+        start = bool(number(press_choices(build).get(CONSUME_FIRST)))
+        wanted = getattr(build, "charge_wanted", None) or {}
+        live = [kind for kind, spend in (getattr(build, "consume_all", None) or {}).items()
+                if any(n in conditions.CONSUME_FIRST_SKILLS and number(v[1]) > 0 for n, v in spend.items())
+                and any(number(u) > 0 for n, u in (wanted.get(kind) or {}).items() if n not in spend)]
+        if not live and not start:
+            return
+        if deadline is not None and clock.now() > deadline:
+            return
+
+        def trial(first: bool) -> tuple[float, float]:
+            choices = press_choices(build)
+            if first:
+                choices[CONSUME_FIRST] = 1.0
+            else:
+                choices.pop(CONSUME_FIRST, None)
+            setattr(build.objective, PRESS_CHOICES, choices)
+            return self._rest_rescore(f"consume order {'first' if first else 'after'}", BYPASS_REST_PASSES,
+                                      BYPASS_MIN_PASSES)
+        snap = build.snapshot()
+        trials: dict[bool, tuple[float, float]] = {}
+        last = None
+        for first in (start, not start):
+            if trials and deadline is not None and clock.now() > deadline:
+                break
+            if trials:
+                build.restore(snap)
+            trials[first] = trial(first)
+            last = first
+        top = max(score for score, _ in trials.values())
+        best = False if False in trials and trials[False][0] >= top - EPSILON else max(trials, key=lambda k: trials[k][0])
+        if best != last:
+            build.restore(snap)
+            trial(best)
+        self.consume_order_rows = {"first": best, "kinds": live,
+                                   "trials": {("first" if k else "after"): {"score": round(v[0], 6), "dps": round(v[1], 1)}
+                                              for k, v in trials.items()},
+                                   **({"cut_short": True} if len(trials) < 2 else {})}
+
     def _press_one(self, name: str, row: dict, start: float) -> None:
         """(SEARCH60: press_round's per-skill step, unchanged) one skill's press rate chosen for real from `start`."""
         build = self.build
@@ -3218,7 +3317,9 @@ class Search:
             return None
         present = {g["name"] for grp in groups for g in grp["gems"]}
         left, usage = gems.budget_left(), gems.usage_stats()
-        kinds = {"Attack", "Spell", "Warcry"} if COMPLEMENTS or SETUP_PAYOFF else {"Attack", "Spell"}
+        # (GEMR22) with the complement rankings on, a Detonator too: Detonate itself is typed Detonator alone (1.0
+        # overlay gems), and it is what a Calculated Traps main waits for (complements "Detonation")
+        kinds = {"Attack", "Spell", "Warcry", "Detonator"} if COMPLEMENTS or SETUP_PAYOFF else {"Attack", "Spell"}
         pool = {n: gem for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
                 and kinds & set(gem["skillTypes"]) and not SIDE_PRESS_SKIP & set(gem["skillTypes"])
                 and gems._offered(n, left, usage)}
@@ -3640,6 +3741,15 @@ class Search:
             reads = {s: why for s, (w, why) in complements.payoff_reads(gem).items() if w == complements.EXPLICIT}
             own = complements.builds(gem, set(reads))
             open_ = {s: why for s, why in reads.items() if s not in own and full.get(s, 0.0) < complements.FULL_FILL}
+            if _CHAIN_ONLY_IF_NO_SINGLE and states:
+                # (GEMR24, STARVED_CHAINS: POE2T31373's 60 s arm tried Rending Dash + Perforate for Eviscerate's Frenzy:
+                # Rending Dash reads Bleed, but its Frenzy doesn't wait on it) in the starved step a first step chains
+                # only through a state its MAKING stat reads: Engage's consume_parry_debuff_on_hit_to_gain_X_frenzy_charges
+                # makes the starved Frenzy Charges and reads Parried, so a Parried maker is its second step
+                made_by = " ".join(str(why) for _, why in states.values())
+                gates = {x.name: x for x in complements.STATES}
+                open_ = {s: why for s, why in open_.items()
+                         if s in gates and gates[s].read_stats and re.search(gates[s].read_stats, made_by, re.I)}
             if not open_:
                 continue
             relevant = complements.relevance({n: g for n, g in pool.items() if n != name}, open_, full)
@@ -3908,9 +4018,8 @@ class Search:
         misses the named main's involvement floor (Objective.involved_short) or deals nothing; {} otherwise (no main
         named, the main involved, or it reads no such resource)."""
         build = self.build
-        request = getattr(self.ctx, "request", None)
         main = build.main_group()
-        if not STARVED_SOURCES or main is None or not getattr(request, "main_skill", None):
+        if not STARVED_SOURCES or main is None or not Search.fed_main_name(self):
             return {}
         known = self.ctx.any_gems
         main_gems = [known[g["name"]] for g in main["gems"] if g.get("enabled", True) and g["name"] in known]
@@ -3967,14 +4076,213 @@ class Search:
             "evaluations": build.evals - evals, "before_dps": before_dps, "dps": build.objective.dps(build.stats),
             "before": before, "score": build.score, "cut": clock.now() > deadline,
             "ranked": [{k: r.get(k) for k in ("name", "states", "ranked_dps", "ranked_rate", "uses", "skipped")}
-                       for r in self.complement_rows or []]}
+                       for r in self.complement_rows or []],
+            # (GEMR24, STARVED_CHAINS) the two-skill chains tried (none when a single feeder rose) and the one kept
+            "chains": [{k: r.get(k) for k in ("first", "second", "open", "score", "dps", "uses", "skipped")}
+                       for r in getattr(self, "chain_rows", None) or []],
+            "chain_kept": getattr(self, "chain_kept", None)}
         return kept
 
-    def reads_a_resource(self) -> bool:
-        """(SYNERGY8, STARVED_EARLY) The request names a main skill that reads one of STARVED_STATES (its gem's own game
-        data, complements.main_reads; no PoB call)."""
+    def waiting_supports(self) -> list[tuple[str, dict[str, str]]]:
+        """(GEMR23, WAITING_SUPPORTS) [(support, {state: why})] for the supports on offer to the main group whose own
+        game data reads a STARVED_STATES state that no gem of the build makes (complements.main_reads / builds,
+        EXPLICIT; for a charge kind, none reaching by build.charge_flow): Calculated Traps and Planned Fuse wait for a
+        Detonator. The supports step scores each x0 while no feeder is there, so it never keeps one on its own. A main
+        the search picked counts the same as a named one."""
+        build, gems = self.build, self.gems
+        groups = build.groups()
+        group = gems.supports_group(groups, False)
+        if group is None:
+            return []
+        known = getattr(self.ctx, "any_gems", None) or self.ctx.gems
+        held = {g["name"] for g in group["gems"]}
+        stats = gems.usage_stats()
+        out: list[tuple[str, dict[str, str]]] = []
+        present = [known[g["name"]] for grp in groups for g in grp.get("gems") or []
+                   if g.get("enabled", True) and g.get("name") in known]
+        flow = getattr(build, "charge_flow", None) or {}
+        for name in gems.candidates(group["index"], groups):
+            gem = known.get(name)
+            if name in held or not gem or not gem.get("support") or not gems.usable(name, stats):
+                continue
+            reads = {s: w for s, w in complements.main_reads([gem]).items() if s in STARVED_STATES}
+            made = {s for g in present for s, (weight, _) in complements.builds(g, set(reads)).items()
+                    if weight == complements.EXPLICIT}
+            for state in list(reads):
+                kind = state.removesuffix(" Charges") if state.endswith(" Charges") else None
+                if state in made or (kind and number((flow.get(kind) or (0.0,))[0]) > 0):
+                    del reads[state]
+            if reads:
+                out.append((name, reads))
+        return out
+
+    def waiting_support_finish(self, deadline: float) -> bool:
+        """(GEMR23, WAITING_SUPPORTS; THE USER's complements rule, memory skill-synergy-complements) The joint "support
+        + its feeder" trial: for up to WAITING_TRIALS waiting supports (waiting_supports), the support put into the
+        main group (an empty socket, else the weakest replaceable slot) TOGETHER with its best feeder (the starved
+        step's machinery: its persistent makers, then the complement ranking alone on its states), the pair scored on
+        the whole build; the best pair kept only if the build scores above where it started, else everything goes back.
+        Rows in self.waiting_rows. True if a pair was kept."""
+        self.waiting_rows = []
+        if not WAITING_SUPPORTS or clock.now() > deadline:
+            return False
+        build, gems = self.build, self.gems
+        waiting = Search.waiting_supports(self)[:WAITING_TRIALS]
+        if not waiting:
+            return False
+        start_score, start_dps, snap = build.score, build.objective.dps(build.stats), build.snapshot()
+        start_names = {x["name"] for grp in build.groups() for x in grp.get("gems") or []}
+        best: tuple[float, dict] | None = None
+        for support, states in waiting:
+            if clock.now() > deadline:
+                break
+            groups = build.groups()
+            group = gems.supports_group(groups, False)
+            if group is None:
+                break
+            index, names = group["index"], [g["name"] for g in group["gems"]]
+            first = next((i for i, g in enumerate(group["gems"]) if g["support"]), len(names))
+            required = set(gems.required_supports or ())
+            from builder.search import pins
+            required |= pins.pinned_in(self.ctx, group)
+            if len(names) - first < SUPPORT_SLOTS:
+                slot = len(names) + 1
+            else:
+                replaceable = [i + 1 for i in range(first, len(names)) if names[i] not in required]
+                if not replaceable:
+                    break
+                slot = gems.weakest_slot(index, replaceable)
+            others = [n for i, n in enumerate(names[first:]) if i + first + 1 != slot]
+            taken = set().union(*(gems.families(n) for n in others)) if others else set()
+            freed = gems.gem_cost(names[slot - 1]) if slot <= len(names) else 0.0
+            row = {"support": support, "states": sorted(states), "slot": slot}
+            if gems.families(support) & taken or not gems.affordable(support, freed, gems.budget_left()):
+                self.waiting_rows.append({**row, "skipped": "its family is taken or it isn't affordable"})
+                continue
+            from builder.pob.pool import Cancelled
+            try:  # (AUDIT104 A67-419: a Cancelled mid-trial puts the build back before it goes up, so the
+                # committed starved support never stays in place of the slot's old one)
+                gems.commit(index, gems.with_move(names, (slot, support)), group)
+                self.complement_rows, self.side_press_rows, self.chain_rows = [], [], []
+                self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
+                persistent = Search.starved_persistent(self, states, deadline)
+                self.complement_only = set(states)
+                try:
+                    with _starved_rankings():
+                        Search._side_press_trials(self, deadline)
+                finally:
+                    self.complement_only = None
+                feeders = [g["gems"][0]["name"] for g in build.groups()
+                           if g.get("label") in (COMPLEMENT_LABEL, PERSISTENT_LABEL) and g["gems"]
+                           and g["gems"][0]["name"] not in start_names]
+                row.update(score=build.score, dps=build.objective.dps(build.stats), feeders=feeders,
+                           persistent=persistent.get("kept"),
+                           ranked=[{k: r.get(k) for k in ("name", "ranked_dps", "uses", "skipped")}
+                                   for r in self.complement_rows or []])
+                self.waiting_rows.append(row)
+                if build.score > start_score + EPSILON and (best is None or build.score > best[0]):
+                    best = (build.score, build.snapshot())
+                build.restore(snap)
+            except Cancelled:
+                build.restore(best[1] if best else snap)
+                raise
+        for row in self.waiting_rows:
+            row.update(start_score=start_score, start_dps=start_dps)
+        if best is None:
+            return False
+        build.restore(best[1])
+        return True
+
+    def parry_gear_finish(self, deadline: float) -> bool:
+        """(GEMR26, PARRY_GEAR_TRIAL) For a main still starved after the starved step (starved_reads) whose off hand
+        (PARRY_SLOT) holds a Shield and whose build has no Parry: up to PARRY_GEAR_OPTIONS Parry-granting Shield bases
+        (Context.granting_bases("Parry", "Shield"), ranked by the build's score with each put in), each put in, the
+        press choice models.PARRY_PLAY set where this branch has it (mech-r1's 'parry anyway'), and the starved feeder
+        trials (persistent, then the complement ranking on the starved states) run again; the best kept only if the
+        build scores above where it started AND its DPS rises (the main fed, not a gear swap alone), else everything goes back. Rows in self.parry_gear_rows. True if kept."""
+        self.parry_gear_rows = []
+        gear = getattr(self, "gear", None)
+        if not PARRY_GEAR_TRIAL or gear is None or clock.now() > deadline:
+            return False
+        states = Search.starved_reads(self)
+        build = self.build
+        held = (getattr(build, "equipped", None) or {}).get(PARRY_SLOT)
+        if not states or held is None or str(getattr(held, "type", "")) != "Shield":
+            return False
+        names = {x.get("name") for g in build.groups() if g.get("enabled") is not False for x in g.get("gems") or []}
+        if "Parry" in names:  # (the build already parries: the trial adds nothing)
+            return False
+        bases = set(self.ctx.granting_bases("Parry", "Shield"))
+        if not bases or getattr(held, "base", None) in bases:
+            return False
+        options = [o for o in gear.options(PARRY_SLOT) if o.base in bases and not o.unique][:PARRY_GEAR_RANKED]
+        if not options:
+            return False
+        from builder.pob.pool import Cancelled
+        from builder.search import models
+        play = getattr(models, "PARRY_PLAY", None)
+        start_score, start_dps, snap = build.score, build.objective.dps(build.stats), build.snapshot()
+        best: tuple[float, dict] | None = None
+        try:
+            ranked = []
+            for option in options:
+                if clock.now() > deadline:
+                    break
+                gear.put(PARRY_SLOT, option)
+                ranked.append((build.score, option))
+            build.restore(snap)
+            for put_score, option in sorted(ranked, key=lambda r: -r[0])[:PARRY_GEAR_OPTIONS]:
+                if clock.now() > deadline:
+                    break
+                gear.put(PARRY_SLOT, option)
+                if play is not None:
+                    setattr(build.objective, models.PRESS_CHOICES, {**models.press_choices(build), play: 1.0})
+                self.complement_rows, self.side_press_rows, self.chain_rows = [], [], []
+                self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
+                persistent = Search.starved_persistent(self, states, deadline)
+                self.complement_only = set(states)
+                try:
+                    with _starved_rankings():
+                        Search._side_press_trials(self, deadline)
+                finally:
+                    self.complement_only = None
+                self.parry_gear_rows.append({
+                    "base": option.base, "put_score": put_score, "score": build.score,
+                    "dps": build.objective.dps(build.stats), "parry_play": play is not None,
+                    "persistent": persistent.get("kept"),
+                    "feeders": [g["gems"][0]["name"] for g in build.groups()
+                                if g.get("label") in (COMPLEMENT_LABEL, PERSISTENT_LABEL) and g["gems"]],
+                    "start_score": start_score, "start_dps": start_dps})
+                # (POE2T32051: a buckler alone can raise the score by its defences with the main still at 0 DPS; the
+                # trial is for the main's feed, so it keeps only a rise in DPS too, never a gear swap on its own)
+                fed = build.objective.dps(build.stats) > start_dps + EPSILON
+                if fed and build.score > start_score + EPSILON and (best is None or build.score > best[0]):
+                    best = (build.score, build.snapshot())
+                build.restore(snap)
+        except Cancelled:
+            build.restore(best[1] if best else snap)
+            raise
+        if best is None:
+            return False
+        build.restore(best[1])
+        return True
+
+    def fed_main_name(self) -> str | None:
+        """(GEMR24, FREE_MAIN_FEEDERS) The main skill whose feed starved_reads checks: the request's named main, else
+        (switch on) the setup's own main (Search.skeleton.main_skill); None when neither."""
         ctx = getattr(self, "ctx", None)  # (a stand-in search without one: no named main)
         named = getattr(getattr(ctx, "request", None), "main_skill", None)
+        if named:
+            return named
+        if not FREE_MAIN_FEEDERS:
+            return None
+        return getattr(getattr(self, "skeleton", None), "main_skill", None) or None
+
+    def reads_a_resource(self) -> bool:
+        """(SYNERGY8, STARVED_EARLY) The request names a main skill (GEMR24: or, with FREE_MAIN_FEEDERS, the setup's own
+        main) that reads one of STARVED_STATES (its gem's own game data, complements.main_reads; no PoB call)."""
+        ctx = getattr(self, "ctx", None)
+        named = Search.fed_main_name(self)
         gem = (getattr(ctx, "any_gems", None) or {}).get(named) if named else None
         return bool(gem) and any(s in STARVED_STATES for s in complements.main_reads([gem]))
 
@@ -4344,7 +4652,9 @@ class Search:
                 self._swap_close()
         self.side_press_rows = rows
         phase("trials")
-        if SETUP_CHAIN and (COMPLEMENTS or SETUP_PAYOFF):  # (SYNERGY4: two-step setups, kept over the best single)
+        if SETUP_CHAIN and (COMPLEMENTS or SETUP_PAYOFF) and not (_CHAIN_ONLY_IF_NO_SINGLE and best is not None):
+            # (SYNERGY4: two-step setups, kept over the best single; GEMR24 STARVED_CHAINS: in the starved step only
+            # when no single feeder rose)
             chained = self._chain_round(deadline, before, snap, max(before, best[0]) if best else before)
             phase("chain")
             if chained:
@@ -6980,6 +7290,44 @@ def warm_task(engine: Any, report: Any, payload: dict) -> float:
     return clock.now() - started
 
 
+def charge_blocked_only(blocked: list[str]) -> bool:
+    """(GEMR24, FREE_MAIN_FEEDERS) Every usage blocker is a charge the skill consumes (usage.Requirement "charges":
+    "<n> <kind> charges per use"), so a feeder could lift it; off with the switch."""
+    return bool(FREE_MAIN_FEEDERS and STARVED_SOURCES and blocked) and all(
+        str(b).rstrip().endswith("charges per use") for b in blocked)
+
+
+def screen_feeder(search: "Search", seconds: float = None) -> dict:
+    """(GEMR24, FREE_MAIN_FEEDERS) A screened setup whose main reads a state nothing in it makes (starved_reads: the
+    setup's own main when the request names none) tries its best feeder (starved_finish, kept only if the score rises,
+    up to FREE_MAIN_FEEDER_SECONDS), so it ranks fed rather than at ~0. {"fed": {states, kept, before_dps, dps}} when
+    it fired, {} otherwise."""
+    if not FREE_MAIN_FEEDERS or not STARVED_SOURCES:
+        return {}
+    try:
+        if not Search.starved_reads(search):
+            return {}
+        search.starved_finish(clock.now() + (FREE_MAIN_FEEDER_SECONDS + (STARVED_CHAIN_SECONDS if STARVED_CHAINS else 0.0)
+                                             if seconds is None else seconds))
+    except Exception as error:  # (Cancelled goes up: the screen keeps its partial reading)
+        from builder.pob.pool import Cancelled
+
+        if isinstance(error, Cancelled):
+            raise
+        return {"fed": {"error": str(error)[:200]}}
+    row = getattr(search, "starved_row", None) or {}
+    if not row:
+        return {}
+    kept = [*filter(None, [(row.get("persistent") or {}).get("kept")]),
+            *(g["gems"][0]["name"] for g in search.build.groups()
+              if g.get("label") in (COMPLEMENT_LABEL, CHAIN_LABEL) and g.get("gems"))] if row.get("kept") else []
+    return {"fed": {"states": sorted(row.get("states") or {}), "kept": kept,
+                    "chains": row.get("chains") or [], "chain_kept": row.get("chain_kept"),
+                    "before_dps": row.get("before_dps"), "dps": row.get("dps"), "cut": row.get("cut"),
+                    "tried": dict((row.get("persistent") or {}).get("tried") or {}),
+                    "ranked": [{k: r.get(k) for k in ("name", "ranked_dps", "skipped")} for r in row.get("ranked") or []]}}
+
+
 def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0) -> list[dict]:
     """Main-skill DPS with a starting weapon and greedy supports, no tree: a cheap shortlist."""
     use_cpu_clock(payload, engine)
@@ -7002,11 +7350,26 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
             if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
                 blocked = [b for b in blocked if "glory" not in b.lower()]
+            fed, supported = {}, False
+            if blocked and charge_blocked_only(blocked):
+                # (GEMR24, FREE_MAIN_FEEDERS: POE2T31361, Eviscerate stopped here, "1 frenzy charges per use", before
+                # any feeder was tried) a main barred only for want of a charge it consumes tries its best feeder
+                # first, then the check runs again on the fed build
+                search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+                supported = True
+                fed = screen_feeder(search)
+                if fed:
+                    blocked = search.usage.blockers(main)
+                    if main in GLORY_SKILLS or main in GLORY_MAIN_ONLY:
+                        blocked = [b for b in blocked if "glory" not in b.lower()]
             if blocked:  # PoB would calculate it at will; only a request that names it gets it anyway
                 results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"),
-                                "error": "can't be used at will: " + "; ".join(blocked), "work": clock.now() - started})
+                                "error": "can't be used at will: " + "; ".join(blocked), "work": clock.now() - started,
+                                **fed})
                 continue
-            search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+            if not supported:
+                search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+                fed = screen_feeder(search)
             build = search.build
             # (SEARCHD12) "rank": what the shortlist ranks by: the value without the added sources that don't follow the
             # main skill (screen_rank.MAIN_FREE: Guiding Palm's shrines ...), so a weapon's fixed damage can't out-rank
@@ -7016,7 +7379,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             results.append({"skeleton": skeleton, "dps": main_dps(build.stats), "value": build.objective.value(build.stats),
                             "rank": screen_rank.rank_value(build.objective, build.stats,
                                                            getattr(search.assumptions, "mods", None)),
-                            "score": build.score, "work": clock.now() - started,
+                            "score": build.score, "work": clock.now() - started, **fed,
                             # (SEARCHD12: a minion-damage request ranks by the minions' share: screen_rank.minion_rank)
                             "minion": per_second(build.stats, "Minion."), "player": per_second(build.stats)})
         except Cancelled:
@@ -8687,6 +9050,29 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                     for tried in [(row.get("persistent") or {}).get("tried") or {}] if tried)
                           + f"; from {number(row['before_dps']):,.0f} to {number(row['dps']):,.0f}; ranked: "
                           + (ranked or "no maker the build can use") + ")", round(build.score, 4)])
+    if PARRY_GEAR_TRIAL and not (getattr(search, "starved_row", None) or {}).get("kept"):
+        # (GEMR26: a starved main beside a Shield: a Parry-granting Buckler / Targe and its feeders, kept only if it wins)
+        try:
+            kept = search.parry_gear_finish(min(clock.now() + STARVED_SECONDS, hard.before(owed(light, "play"))))
+        except Cancelled:
+            kept = None
+        if rows := getattr(search, "parry_gear_rows", None) or []:
+            trace.append(["parry gear: " + "; ".join(
+                f"{r['base']} with {', '.join(r.get('feeders') or []) or 'no feeder'}: {number(r.get('start_dps')):,.0f}"
+                f" -> {number(r.get('dps')):,.0f} DPS" for r in rows) + ("; kept the best" if kept else "; kept nothing"),
+                round(build.score, 4)])
+    if WAITING_SUPPORTS:
+        # (GEMR23: a support that waits for a feeder, tried together with its best feeder; kept only if the pair wins)
+        try:
+            kept = search.waiting_support_finish(min(clock.now() + WAITING_SECONDS, hard.before(owed(light, "play"))))
+        except Cancelled:
+            kept = None
+        if rows := getattr(search, "waiting_rows", None) or []:
+            trace.append(["waiting supports: " + "; ".join(
+                f"{r['support']} ({', '.join(r['states'])})" + (f" skipped: {r['skipped']}" if r.get("skipped") else
+                f" with {', '.join(r.get('feeders') or []) or 'no feeder'}: {number(r.get('start_dps')):,.0f} -> "
+                f"{number(r.get('dps')):,.0f} DPS") for r in rows) + ("; kept the best pair" if kept else "; kept nothing"),
+                round(build.score, 4)])
     search.press_round(press_end(hard, owed(light, "press rates")))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end; FINALIZE6: less the rest)
     trace.append(["press rates", round(build.score, 4)])
     if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)

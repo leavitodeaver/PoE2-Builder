@@ -1467,6 +1467,9 @@ def models_meta_invocation(name: str) -> bool:
 
 TRIGGER_UNBUSY = os.environ.get("POE2_TRIGGER_UNBUSY", "1") != "0"  # (=0: the busy share cut a triggered main too)
 CHANNEL_TRIGGERS = ("Cast While Channelling",)  # (a trigger fed by the player's own channel: the busy share applies)
+# (GEMR21) matched case-blind: the 1.0 gem is "Cast while Channelling" (the 1.0 overlay act_int.lua
+# MetaCastWhileChannellingPlayer; vendor PoB 0.x has no such gem), so the exact name never matched it and a main it fed
+# read as triggered, its uses not cut by the busy share (an OVERCOUNT where other presses take the player's time)
 
 
 def main_triggered(build) -> tuple[bool, str]:
@@ -1476,8 +1479,8 @@ def main_triggered(build) -> tuple[bool, str]:
         group = build.main_group() or {}
     except Exception:  # (a test double)
         return False, ""
-    names = {g.get("name") for g in group.get("gems") or [] if g.get("enabled", True)}
-    if names & set(CHANNEL_TRIGGERS):
+    names = {str(g.get("name") or "").lower() for g in group.get("gems") or [] if g.get("enabled", True)}
+    if names & {t.lower() for t in CHANNEL_TRIGGERS}:
         return False, "fed by your own channel"
     if main_meta(build) is not None:
         return True, "triggered by its meta gem"

@@ -3064,7 +3064,8 @@ def minion_lives(build: Build, found: list[models.Skill], rows: dict | None = No
     `rows`: Assumptions.minion_rows' cached rows (MECHB68), read instead of a new useRates. (MECHB94) Keyed (skill,
     socket group) for each copy: models.copy_get reads it."""
     if not any(models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found) and not any(
-            s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found) and not granted_pact(build):
+            s.name in (models.ETERNAL_MARCH, models.ARSONIST) for s in found) and not granted_pact(build) and not any(
+            s.name in models.PACTS for s in found):  # (GEMR24 A67-416: a Dark / Abyssal Pact gem, r10_gemr1.pact_for)
         # (MECHB41: Eternal March's revives read the Life too; MECHB68: Explosive Demise's 8% of the detonated
         # minion's Life; MECHB82: a granted Dark / Abyssal Pact's casts, models.pact_press_model / pact_model: before,
         # with a Pact alone the minions' Life was never read, so the Pact was never pressed, an UNDERCOUNT)
@@ -6936,6 +6937,16 @@ def magma_spray(build: Build, main: models.Skill | None, stats: dict) -> tuple[f
     return models.magma_spray_model(rate, blast, how, pob)
 
 
+LUNAR_MOONBEAM_ID = "WolfLunarBlessingBeamAttackPlayer"  # (fixup-2's models.MOONBEAM_ID)
+
+
+def lunar_moonbeam(skill: dict) -> bool:
+    """(GEMR24; fixup-2's models.is_lunar_moonbeam) Lunar Blessing's own Moonbeam: by its granted effect id; by name only
+    when the bridge gives no id."""
+    sid = skill.get("id")
+    return sid == LUNAR_MOONBEAM_ID if sid else skill.get("name") == models.MOONBEAM
+
+
 def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Lunar Blessing's Moonbeam (GEM31's models.moonbeam_model): in the first enabled group
     holding it, Moonbeam's setRates row (its cooldown rate as Speed, TotalDPS / Speed a beam) and PoB's Full DPS entry;
@@ -8598,7 +8609,12 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     from builder.search import r10_gemr1 as gemr19_im  # (GEMR19: a Bloodforged Impaling Blade at its Heavy Stuns, not
     # PoB's cooldown rate: POE2T31330 counted its Impales with no Heavy Stun; bloodforged_triggers' rate, a round behind)
     gemr19_over = {gemr19_im.BF_IMPALING_ID: number((getattr(build, "bf_rates", None) or {}).get(gemr19_im.BF_IMPALING_ID))}
-    for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):
+    impale_rates = build.call("useRates", indices=indices)["rates"] if indices else []
+    # (GEMR25: r10_gemr1.unpaid_press_copies' note; PoB's Default Attack copy of a pressed skill was counted at the press)
+    unpaid = gemr19_im.unpaid_press_copies(impale_rates, choices, groups)
+    for rate in impale_rates:
+        if rate.get("index") in unpaid:
+            continue
         if (rate.get("index"), str(rate.get("name") or "")) in disabled:
             continue
         if str(rate.get("name") or "").split(":")[0].strip() == "Eternal Screams":
@@ -8613,6 +8629,8 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
         uses = gemr19_over.get(rate.get("skillId"), uses)  # (GEMR19)
+        from builder.preview import knives as gemr25_knives  # (GEMR25: a side knife skill's knives a throw, each a hit;
+        uses *= gemr25_knives.side_knives(build, rate)[0]  # its uses scaled so impale_others counts every knife's hit)
         others.append((str(rate.get("name") or "another skill"), uses, rate))
     if impale_cold:  # (PARSE4: the other groups' Impales store their Cold hit too; their useRates rows carry it)
         others = [(n, u, parse4_lines.impale_cold_row(r, r)) for n, u, r in others]
@@ -10545,6 +10563,9 @@ class Assumptions:
         # (MECH69) PoB's CanApply flags for Exposure lines it doesn't parse ("N% chance to inflict Exposure on Hit"): the
         # -20% comes from the condition box at the line's uptime (conditions._exposure_uptime)
         exposure_flags = conditions_mod.exposure_source_flags(texts, main_types)
+        if main is not None and main.name == conditions_mod.CANDLEMAKER:  # (GEMR33: its Infused Exposure, a source PoB
+            exposure_flags += [models.raw_mod(f"Condition:CanApply{e}Exposure", "FLAG", 1)  # doesn't see; the box
+                               for e in conditions_mod.EXPOSURE_ELEMENTS]  # is ticked at its uptime)
         wither_gems = {g["name"] for grp in build.groups() for g in grp["gems"] if grp["enabled"] and g.get("enabled", True)}
         exposure_flags += conditions_mod.wither_source_flags(texts, main_types, wither_gems)  # (MECH72; MECH101: Chayula)
         wither_mods, wither_how = conditions_mod.minion_wither_magnitude(  # (MECH82: COV37, your Magnitude on minions')
@@ -12060,6 +12081,12 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + lion_mods, hand_notes + lion_notes
             repeats_added = models.repeats_added(lion_mods)
             hit_cut(build, lion_mods, main.name if main else None)  # (MECHB54: its hits a use, models.with_hits_per_use)
+        gemr31_sr_mods, gemr31_sr_notes = r10_gemr1.soulrend_repeats(main, forbidden, texts)  # (GEMR31: Soulrend's 2 Repeats; GEMR32: + chance)
+        if gemr31_sr_mods:
+            hand_mods, hand_notes = hand_mods + gemr31_sr_mods, hand_notes + gemr31_sr_notes
+            hit_cut(build, gemr31_sr_mods, main.name)
+        else:
+            hand_notes = hand_notes + gemr31_sr_notes
         if any(conditions_mod.DARK_ENTROPY.match(t.strip()) for t in texts):  # (MECH87: per Withered stack, R30-8)
             de_mods, de_notes = conditions_mod.dark_entropy_mods(
                 texts, models.number(build.call("getConfig")["input"].get("multiplierWitheredStackCount")))
@@ -12551,6 +12578,10 @@ class Assumptions:
                 number(wind_stats.get("enemySkillTime")), wind_roll["share"], forbidden, wind_roll["how"])
             hand_mods, hand_notes = hand_mods + wind_mods, hand_notes + wind_notes
             hit_cut(build, wind_mods, main.name)  # (MECHB52: the restarts' wind-up is time without hits)
+        from builder.search import r10_gemr1 as gemr29_end  # (GEMR29: a channel's end animation, a row only)
+
+        if main is not None and main.name in gemr29_end.CHANNEL_END_ROWS:
+            hand_notes = hand_notes + gemr29_end.channel_end_note(build, main.name, number(stats.get("Speed")))
         bear_mods, bear_notes = models.bear_stance_model(main, number(stats.get("Speed")), forbidden,
                                                          *self.bear_rotation(main, found))  # (MECHB50; MECHB51: R41-3)
         hand_mods, hand_notes = hand_mods + bear_mods, hand_notes + bear_notes
@@ -13874,6 +13905,33 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr8_mx_mods, hand_notes + gemr8_mx_notes
         gemr8_ct_mods, gemr8_ct_notes = r10_gemr1.cluster_trap_for(self, main, group, stats, forbidden)  # (R10 GEMR8)
         hand_mods, hand_notes = hand_mods + gemr8_ct_mods, hand_notes + gemr8_ct_notes
+        gemr20_cr_mods, gemr20_cr_notes = r10_gemr1.chain_reaction_for(self, main, group, stats, forbidden)  # (R10 GEMR20)
+        hand_mods, hand_notes = hand_mods + gemr20_cr_mods, hand_notes + gemr20_cr_notes
+        gemr21_ct_mods, gemr21_ct_notes = r10_gemr1.calculated_traps_for(self, main, group, stats, forbidden)  # (GEMR21)
+        hand_mods, hand_notes = hand_mods + gemr21_ct_mods, hand_notes + gemr21_ct_notes
+        gemr22_pact_mods, gemr22_pact_notes = r10_gemr1.pact_for(self, main, group, stats, forbidden, found=found,
+                                                                       rows=rows)  # (GEMR22; GEMR24 A67-416: supply)
+        hand_mods, hand_notes = hand_mods + gemr22_pact_mods, hand_notes + gemr22_pact_notes
+        gemr21_na_mods, gemr21_na_notes = r10_gemr1.swift_affliction_magnitude_for(self, main, forbidden)  # (GEMR21)
+        hand_mods, hand_notes = hand_mods + gemr21_na_mods, hand_notes + gemr21_na_notes
+        gemr25_hp_mods, gemr25_hp_notes = r10_gemr1.heavy_projectiles_for(self, main, forbidden)  # (GEMR25)
+        hand_mods, hand_notes = hand_mods + gemr25_hp_mods, hand_notes + gemr25_hp_notes
+        gemr26_fl_mods, gemr26_fl_notes = r10_gemr1.flicker_for(self, main, forbidden)  # (GEMR26)
+        hand_mods, hand_notes = hand_mods + gemr26_fl_mods, hand_notes + gemr26_fl_notes
+        gemr27_sg_mods, gemr27_sg_notes = r10_gemr1.siege_for(self, main, forbidden)  # (GEMR27: Sand Mirages)
+        hand_mods, hand_notes = hand_mods + gemr27_sg_mods, hand_notes + gemr27_sg_notes
+        for gemr27_sg_note in gemr27_sg_notes:  # (PoB's own Sand Dash entry, as if you used it: out of Full DPS)
+            self.cut_entries(gemr27_sg_note.get("entry_cut") or {})
+        hit_cut(build, gemr27_sg_mods, main.name if main is not None else None)  # (the use time and the mirages' hits)
+        gemr33_bb_mods, gemr33_bb_notes = r10_gemr1.batwing_for(self, main, stats, forbidden)  # (GEMR33: its storm)
+        hand_mods, hand_notes = hand_mods + gemr33_bb_mods, hand_notes + gemr33_bb_notes
+        hand_notes = hand_notes + r10_gemr1.batwing_side(build, main, stats, forbidden)  # (GEMR33: beside the main)
+        gemr31_su_mods, gemr31_su_notes = r10_gemr1.sulphite_for(self, main, forbidden)  # (GEMR31: Sulphite buff)
+        hand_mods, hand_notes = hand_mods + gemr31_su_mods, hand_notes + gemr31_su_notes
+        gemr28_fe_mods, gemr28_fe_notes = r10_gemr1.foul_eye_for(self, main, stats, forbidden)  # (GEMR28: Foul Eye)
+        hand_mods, hand_notes = hand_mods + gemr28_fe_mods, hand_notes + gemr28_fe_notes
+        gemr28_bs_mods, gemr28_bs_notes = r10_gemr1.beetle_swarm_for(self, main, stats, forbidden)  # (GEMR28: Beetlebite)
+        hand_mods, hand_notes = hand_mods + gemr28_bs_mods, hand_notes + gemr28_bs_notes
         gemr8_ft_mods, gemr8_ft_notes = r10_gemr1.freezing_trap_for(self, main, group, forbidden)  # (R10 GEMR8)
         hand_mods, hand_notes = hand_mods + gemr8_ft_mods, hand_notes + gemr8_ft_notes
         for gemr8_ft_note in gemr8_ft_notes:  # (PoB's flat Ice Fragments entry for this group, where in Full DPS, out)
@@ -13883,6 +13941,9 @@ class Assumptions:
         gemr10_ce_mods, gemr10_ce_notes = r10_gemr1.crushing_earth_for(self, main, forbidden)  # (R10 GEMR10: its Stages)
         hand_mods, hand_notes = hand_mods + gemr10_ce_mods, hand_notes + gemr10_ce_notes
         hit_cut(build, gemr10_ce_mods, main.name if main is not None else None)  # (the channel's hold: hits a second)
+        gemr23_wc_mods, gemr23_wc_notes = r10_gemr1.worldcutter_for(self, main, forbidden)  # (GEMR23: its Stages)
+        hand_mods, hand_notes = hand_mods + gemr23_wc_mods, hand_notes + gemr23_wc_notes
+        hit_cut(build, gemr23_wc_mods, main.name if main is not None else None)  # (the channel's release: hits a second)
         gemr1_sf_mods, gemr1_sf_notes = r10_gemr1.stunforged_for(  # (R10 GEMR1: Stunforged's Forged in Flame)
             self, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(), forbidden)
         hand_mods, hand_notes = hand_mods + gemr1_sf_mods, hand_notes + gemr1_sf_notes
@@ -14134,6 +14195,13 @@ class Assumptions:
                 distance=fissure_distance(build))  # (MECHB114: the branches' reach, A61-7)
             hand_mods, hand_notes = hand_mods + fis_mods, hand_notes + fis_notes
             hit_cut(build, fis_mods, main.name)  # (MECHB57: the Fissures' hits a use, models.HIT_CUT_PER_USE)
+        if main is not None and group and main.name == r10_gemr1.EARTHREND:  # (GEMR33: 1.0's Fissure skill, its count)
+            er_got = next((x for x in build.call("activeSkills", levelStats=[main.name], supportStats=[
+                models.FISSURE_EXTRA_STAT])["skills"] if x["name"] == main.name and x.get("group") == group["index"]), {})
+            er_mods, er_notes = r10_gemr1.earthrend_for(main, er_got.get("levelStats") or {}, er_got.get("supportStats") or {},
+                                                        [e["text"] for e in source_lines], forbidden)
+            hand_mods, hand_notes = hand_mods + er_mods, hand_notes + er_notes
+            hit_cut(build, er_mods, main.name)
         if main is not None and main.name in models.DELAYED_LANDING:  # (MECHB70, R65-8: the fall a moving boss leaves)
             fall_stats = (next((x for x in build.call("activeSkills", levelStats=[main.name])["skills"]
                                 if x["name"] == main.name and x.get("group") == group["index"]), {}).get("levelStats")
@@ -14763,6 +14831,11 @@ class Assumptions:
         hand_notes += gemr6_go_notes
         if gemr6_go_notes:
             self.cut_entries(owned_entry_cuts(build, gemr5_cv.GOUGE, gemr5_cv.FLESH_CHUNKS))
+        gemr29_dm, gemr29_dm_notes, gemr29_dm_held = gemr5_cv.dismember(build, stats)  # (GEMR29: Dismember's chunks)
+        hand_mods += [models.added_input("DismemberFleshChunks", gemr29_dm)] if gemr29_dm > 0 else []
+        hand_notes += gemr29_dm_notes
+        for gemr29_dm_name in gemr29_dm_held:  # (PoB's own entry, at its cast rate with no kill, out of Full DPS)
+            self.cut_entries(owned_entry_cuts(build, gemr29_dm_name, gemr5_cv.FLESH_CHUNKS))
         gemr6_ib, gemr6_ib_notes, gemr6_ib_held = gemr5_cv.impaling_blade(build, stats)  # (R10 GEMR6: 1.0's swords)
         hand_mods += [models.added_input("ImpalingBlade10", gemr6_ib)] if gemr6_ib > 0 else []
         hand_notes += gemr6_ib_notes
@@ -14837,6 +14910,11 @@ class Assumptions:
         hand_mods += [models.added_input("Moonbeam", beams)] if beams > 0 else []
         hand_notes += beam_notes
         for note in beam_notes:  # (its own group's entry, MECHB45's tally)
+            self.cut_entries(note.pop("entry_cut", None) or {})
+        from builder.search import r10_gemr1 as gemr23_r1  # (GEMR23: Blessing of Lunaris' Cold gain and Moonbeams)
+        gemr23_lb_mods, gemr23_lb_notes = gemr23_r1.lunaris_for(self, main, stats, forbidden)
+        hand_mods, hand_notes = hand_mods + gemr23_lb_mods, hand_notes + gemr23_lb_notes
+        for note in gemr23_lb_notes:  # (PoB's own entry for the beam, if its group is in Full DPS)
             self.cut_entries(note.pop("entry_cut", None) or {})
         rolling = any(str(n.get("label", "")).startswith("Time spent dodge rolling") for n in hand_notes)
         trail, trail_mods, trail_notes = trail_of_caltrops(build, stats, main, rolling)  # (GEM26, R35-23)
@@ -16306,7 +16384,8 @@ class Assumptions:
                and not s.get("triggered") and s.get("group") is not None and s.get("group") != getattr(main, "group", None)]
         gems = getattr(build.ctx, "gems", None) or {}
         groups = build.call("groups")["groups"]
-        vessels = {i: first for i, first in conditions_mod.vessel_firsts(groups, gems).items()
+        owners = {i: owner for i, (_, owner) in conditions_mod.companion_firsts(groups, gems).items()}  # (GEMR30: + Squire
+        vessels = {i: first for i, first in conditions_mod.vessel_firsts(groups, gems).items()  # / Keeper, 1.0)
                    if i != getattr(main, "group", None)}
         vessel_slams = {i for i, first in vessels.items() if "Slam" in ((gems.get(first) or {}).get("skillTypes") or [])}
         indices = {s["group"] for s in raw} | vessel_slams
@@ -16321,7 +16400,9 @@ class Assumptions:
                     each = max(number(row.get("minionSpeed")), 0.0)
                     if each > 0:
                         total += each
-                        names.append(f"{first} (the Spirit Vessel's companion, {each:.4f}/s: 1.0.0 line 249)")
+                        names.append(f"{first} ({owners.get(row['index'], 'the Spirit Vessel')}'s companion, "
+                                     f"{each:.4f}/s: " + ("1.0.0 line 249)" if owners.get(row["index"]) in (
+                                         None, models.SPIRIT_VESSEL) else "allow_minion_to_slam_as_a_player, 1.0)"))
                 continue
             rate = conditions_mod.skill_use_rate(row, choices)[0]
             if rate > 0:
@@ -17135,6 +17216,16 @@ class Assumptions:
             if gems and gems[0].get("name") == models.SPIRIT_VESSEL:
                 parts.append(f"group {group['index']}'s Warcries are the Spirit Vessel companion's: they Empower its "
                              "attacks, not yours (R101-71, MEDIUM, RE-CHECK at 1.0): 0")
+                continue
+            # (GEMR31, RESEARCH125 B6(c), MEDIUM) the same for a Summon Squire / Keeper of the Flame group under 1.0
+            # (allow_minion_to_warcry_as_a_player, GEMR30's conditions.companion_firsts): the cry Empowers the
+            # companion's own attacks ("YOUR subsequent Melee Attacks", KeywordPopups Warcry: the cry's user); before,
+            # 0 only because PoB disables the player's copy in that group (POE2T32069). Explicit now.
+            sq_owner = next((x.get("name") for x in gems if rules10.on() and x.get("enabled", True)
+                             and x.get("name") in conditions_mod.AS_PLAYER_COMPANIONS), None)
+            if sq_owner:
+                parts.append(f"group {group['index']}'s Warcries are {sq_owner}'s: they Empower its attacks, not yours "
+                             "(RESEARCH125 B6(c), MEDIUM): 0")
                 continue
             listed = [s for s in raw if s.get("group") == group["index"] and not s.get("disabled")]
             skill = next((s for s in listed if s.get("empowers")), listed[0] if listed else None)

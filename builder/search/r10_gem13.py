@@ -408,6 +408,10 @@ def unstable_for(assumptions, main, group: dict | None, main_types: set[str],
 #   stated (UNVERIFIED): the support's premise is that its Bladed Melee Attacks do, so every enemy kill is taken as a
 #   Dismembering kill by the supported skill (the build plays to land them; LOW-MEDIUM; RESEARCH asked), stacks
 #   min(3, 8 s x kills a second) (each lasting 8 s), DamageGainAsPhysical BASE 10 x stacks on every skill.
+#   (GEMR31, RESEARCH125 B6(d); an OVERCOUNT before for every other skill) Only killing blows of skills carrying
+#   'Killing Blows Dismember targets' Dismember (r10_gemr1.DISMEMBER_SLICERS: Wind Blade's attack, Rending Dash,
+#   Eviscerate, Siege of Sands / Time, Tear Through Reality), so the stacks count only when the supported main is one;
+#   any other main: 0 in the headline, the every-kill reading a row.
 # - Combustion (sup_str.lua SupportCombustionPlayer; Attacks): "Adds {0} to {1} Fire damage to Attacks for {2} seconds on
 #   Killing Enemies Ignited by Supported Skills" (support_fiery_demise_buff_grant_minimum / maximum_added_fire_damage by
 #   gem level, support_fiery_demise_base_buff_duration 8000). An enemy killed is taken as Ignited by the supported skill
@@ -448,12 +452,14 @@ def honed_edge_stacks(kills: float, seconds: float, cap: float) -> float:
 
 
 def sharpened_10(main, kills: float, how: str, values: tuple[float, float, float],
-                 forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+                 forbidden=frozenset(), slices: bool = True) -> tuple[list[dict], list[dict]]:
+    """`slices`: the main skill Dismembers on its killing blows (r10_gemr1.DISMEMBER_SLICERS); False: 0, a row."""
     from builder.search import models
     if main is None or SHARPENED_ENTRY in forbidden:
         return [], []
     pct, ms, cap = values
-    stacks = honed_edge_stacks(kills, ms / 1000, cap)
+    every = honed_edge_stacks(kills, ms / 1000, cap)
+    stacks = every if slices else 0.0
     # (Bladed: "Swords, Axes, and Daggers have blades", KeywordPopups Bladed; PoB's UsingSword / UsingAxe / UsingDagger
     # conditions from the wielded weapons, so another weapon reads 0; an Axe + Dagger pair would count twice, LOW)
     mods = [models.raw_mod("DamageGainAsPhysical", "BASE", round(pct * stacks, 4), tag=SHARPENED_ENTRY, condition=c,
@@ -461,11 +467,16 @@ def sharpened_10(main, kills: float, how: str, values: tuple[float, float, float
                                                          ("UsingDagger", "UsingSword"))] if stacks else []
     return mods, [{
         "label": f"{main.name}: Sharpened Blades' Honed Edge on Dismember*", "value": f"+{pct * stacks:.3g}% as Physical",
-        "entry": SHARPENED_ENTRY, "confidence": "LOW-MEDIUM (the kill rate LOW; every kill a Dismember UNVERIFIED)",
+        "entry": SHARPENED_ENTRY, "confidence": "LOW-MEDIUM (the kill rate LOW; which skills Dismember MEDIUM-HIGH)",
         "basis": (f"Sharpened Blades (1.0): Honed Edge ({pct:g}% of damage as Physical, {ms / 1000:g} s, at most {cap:g} "
                   f"stacks) when {main.name} Dismembers a target, which happens on a kill (KeywordPopups Dismember): "
-                  f"{kills:.3f} kills/s ({how or 'no kills'}), each taken as a Dismembering kill by {main.name} "
-                  f"(UNVERIFIED which killing Hits Dismember), so {stacks:.2f} stacks on average: +{pct * stacks:.3g}%"),
+                  f"{kills:.3f} kills/s ({how or 'no kills'}), "
+                  + (f"each a Dismembering kill by {main.name} ('Killing Blows Dismember targets')"
+                     if slices else f"but {main.name} doesn't Dismember: only killing blows of skills with 'Killing "
+                     "Blows Dismember targets' (Wind Blade's attack, Rending Dash, Eviscerate, Siege of Sands / Time, "
+                     "Tear Through Reality) and Wind Blade kills do (RESEARCH125 B6(d), MEDIUM-HIGH); row, if every "
+                     f"kill Dismembered (the old reading, an OVERCOUNT): {every:.2f} stacks, +{pct * every:.3g}%")
+                  + f"; so {stacks:.2f} stacks on average: +{pct * stacks:.3g}%"),
         "play": (f"Sharpened Blades: kill with {main.name} (a Sword, Axe or Dagger) to keep Honed Edge up; against a "
                  "lone boss (no kills) it adds nothing")}]
 
@@ -479,7 +490,11 @@ def sharpened_for(assumptions, main, group: dict | None, forbidden=frozenset()) 
         return [], []
     values = tuple(got.get(k) or d for k, d in zip(SHARPENED_STATS, SHARPENED_10))
     kills = getattr(build, "kills", None) or (0.0, 0.0, "")
-    return sharpened_10(main, number(kills[0]), str(kills[2]), values, forbidden)  # type: ignore[arg-type]
+    from builder.search import r10_gemr1
+    main_id = next((sk.get("id") or sk.get("skillId") for sk in (group or {}).get("skills") or []
+                    if sk.get("name") == main.name), "")
+    return sharpened_10(main, number(kills[0]), str(kills[2]), values, forbidden,  # type: ignore[arg-type]
+                        slices=main_id in r10_gemr1.DISMEMBER_SLICERS)
 
 
 def combustion_10(main, kills: float, how: str, ignite: float, low: float, high: float, seconds: float,

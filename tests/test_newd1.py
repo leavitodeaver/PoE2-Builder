@@ -103,7 +103,7 @@ def test_the_knights_four_garbled_nodes_have_their_english_names():
 class _Build:
     """A fake build: a main Strike and an Echoing Strikes group on its 12.8 s cooldown."""
 
-    def __init__(self, main_tags=("attack", "melee", "strike"), frenzy_max=3.0, with_echo=True):
+    def __init__(self, main_tags=("attack", "melee", "strike"), frenzy_max=3.0, with_echo=True, flow=0.0):
         from types import SimpleNamespace
 
         self.ctx = SimpleNamespace(gems={"Boneshatter": {"tags": list(main_tags)}, "Echoing Strikes": {"tags": ["spell"]}})
@@ -111,6 +111,9 @@ class _Build:
         if with_echo:
             self._groups.append({"index": 2, "gems": [{"name": "Echoing Strikes"}]})
         self._frenzy = frenzy_max
+        # (GEMR22) the charge model's last round: Echoing Strikes asks one Frenzy Charge a use (its cooldown rate)
+        self.charge_wanted = {"Frenzy": {"Echoing Strikes": 1 / 12.8}}
+        self.charge_flow = {"Frenzy": (flow, "the stand-in's Frenzy source")} if flow else {}
 
     def call(self, what, **kw):
         if what == "groups":
@@ -119,6 +122,10 @@ class _Build:
             return {"rates": [{"name": "Echoing Strikes", "cooldown": 12.8, "speed": 1.25}]}
         if what == "stats":
             return {"FrenzyChargesMax": self._frenzy}
+        if what == "activeSkills":  # (GEMR22: the 1.0 EchoingStrikesPlayer constants)
+            return {"skills": [{"name": "Echoing Strikes", "levelStats": {
+                "skill_echoing_strikes_spawn_x_duplicants": 1, "skill_echoing_strikes_spawn_x_duplicants_per_frenzy_charge_consumed": 1,
+                "skill_echoing_strikes_duplicant_damage_+%_final": 0}}]}
         raise AssertionError(what)
 
 
@@ -129,19 +136,29 @@ def test_echoing_strikes_afterimages_from_the_builds_own_rates():
 
     main = SimpleNamespace(name="Boneshatter")
     stats = {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0}
+    # (GEMR22, the 1.0 game files) no Frenzy Charge reaches it: it can't be used ("Requires at least one Frenzy
+    # Charge"), 0; the row at its cooldown with the maximum 3 consumed: 1 + 3 afterimages at full damage
     mods, notes, added = echoing.echo_model(_Build(), main, stats)
-    # on its cooldown (the real fight's first-use bonus aside: within a few % of 1 / 12.8), 2 afterimages (no Frenzy
-    # flow reaches it: MECH-C's model doesn't list it as a consumer, 0, said), each 1000 at 50% less
-    assert added == pytest.approx(2 * 0.5 * 1000 / 12.8, rel=0.1)
-    assert "Frenzy" in notes[0]["basis"] and "OVERCOUNT" in notes[0]["basis"] and "Row" in notes[0]["basis"]
-    assert echoing.echo_dps(1 / 12.8, 1000, 3) == pytest.approx(5 * 500 / 12.8)  # the row: 3 charges consumed
+    assert added == 0 and "Frenzy" in notes[0]["basis"] and "consumes ALL" in notes[0]["basis"] and "Row" in notes[0]["basis"]
+    assert echoing.echo_dps(1 / 12.8, 1000, 3) == pytest.approx(4 * 1000 / 12.8)  # the row: 3 charges consumed
+    # a Frenzy source: the charge model gives it the one charge a use it asks (it consumes ALL in the game: the row's
+    # upper case), so on its cooldown 1 + 1 afterimages, each the full 1000
+    mods, notes, added = echoing.echo_model(_Build(flow=3 / 12.8), main, stats)
+    assert added == pytest.approx(2 * 1000 / 12.8, rel=0.1)
+    # (GEMR24) as a CONSUMES_ALL consumer the charge model gives it what the others leave, at most its uses x the
+    # maximum: 3 charges a use, 1 + 3 afterimages
+    built = _Build(flow=3 / 12.8)
+    built.consume_all = {"Frenzy": {"Echoing Strikes": (3 / 12.8, 1 / 12.8, "spends all")}}
+    mods, notes, added = echoing.echo_model(built, main, stats)
+    assert added == pytest.approx(4 * 1000 / 12.8, rel=0.1)
     # not a Strike: 0, said; no Echoing Strikes group: nothing
     _, notes, added = echoing.echo_model(_Build(main_tags=("attack", "slam")), main, stats)
     assert added == 0 and "isn't a Strike" in notes[0]["basis"]
     assert echoing.echo_model(_Build(with_echo=False), main, stats) == ([], [], 0.0)
     # never faster than the Strike's own uses
     slow = {**stats, "Speed": 0.01}
-    assert echoing.echo_model(_Build(), main, slow)[2] == pytest.approx(0.01 * 2 * 0.5 * 1000)
+    assert echoing.echo_model(_Build(flow=1.0), main, slow)[2] == pytest.approx(0.01 * 4 * 1000)  # (3 consumed, the max)
+    assert echoing.echo_uses(0.1, 2.0, 0.02) == pytest.approx(0.02)  # (one Frenzy Charge a use)
 
 
 def test_pob_gives_echoing_strikes_its_cooldown(engine):
@@ -235,23 +252,28 @@ def test_rain_of_steel_is_gated_by_the_builds_heavy_stuns(monkeypatch):
     from builder.preview import rain
     from builder.search import bosses, models
 
-    assert rain.swords_on_boss(0.5) == pytest.approx(18 * math.pi * 1.3 ** 2 / 27)
-    assert rain.swords_on_boss(5.0) == 18  # (a boss wider than the storm: every sword, capped at 18)
+    assert rain.swords_on_boss(0.5, 18) == pytest.approx(18 * math.pi * 1.3 ** 2 / 27)
+    assert rain.swords_on_boss(5.0, 18) == 18 and rain.swords_on_boss(5.0) == 15  # (a boss wider than the storm: every sword, capped at 18)
     # (the disc clipped exactly to the 3 m width, R101-53: 2 (h sqrt(R^2 - h^2) + R^2 asin(h / R)), h 1.5, R 2.0)
-    assert rain.swords_on_boss(1.2) == pytest.approx(18 * 2 * (1.5 * math.sqrt(4 - 2.25) + 4 * math.asin(0.75)) / 27)
+    assert rain.swords_on_boss(1.2, 18) == pytest.approx(18 * 2 * (1.5 * math.sqrt(4 - 2.25) + 4 * math.asin(0.75)) / 27)
     # one Heavy Stun of a 20-Power boss = 40 Glory = one use; never faster than its own speed
     assert rain.gated_uses(0.1, 20, 0.6) == pytest.approx(0.1) and rain.gated_uses(5, 20, 0.6) == 0.6
     monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.5, ""))
     stats = {"_boss_power": (20, ""), "Speed": 0.6, "AverageHit": 1000.0, "HitChance": 100.0}
     main = SimpleNamespace(name="Rain of Steel")
-    # as the main skill: each use's swords Heavy Stun often enough (0.5 a sword): it keeps going; rarely: 0
-    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.3, "test"))
+    # as the main skill: each use's swords Heavy Stun often enough (0.5 a sword): it keeps going; rarely, nothing else: 0
+    # (GEMR33: the stand-in's Heavy Stuns scale with its own hits, Speed; a constant part is the other skills')
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.5 * s["Speed"], "test"))
     mods, notes, _ = rain.rain_model(SimpleNamespace(), main, stats)
     on = rain.swords_on_boss(0.5)
     assert mods[0]["value"] == pytest.approx(100 * (on - 1), rel=1e-3) and "enough" in notes[0]["basis"]
-    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.01, "test"))
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.01 * s["Speed"], "test"))
     mods, notes, _ = rain.rain_model(SimpleNamespace(), main, stats)
-    assert mods[0]["value"] == pytest.approx(-100) and "runs out" in notes[0]["basis"]
+    assert mods[0]["value"] == pytest.approx(-100) and "no Glory" in notes[0]["basis"]
+    # (GEMR33) the other skills' Heavy Stuns alone (0.3 a second): 12 Glory a second, 0.3 uses of its 0.6
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.3, "test"))
+    mods, notes, _ = rain.rain_model(SimpleNamespace(), main, stats)
+    assert mods[0]["value"] == pytest.approx(100 * (on / 2 - 1), rel=1e-3) and "0.300 uses a second" in notes[0]["basis"]
 
 
 def test_rain_of_steel_through_skill_model_on_real_stats(engine):
@@ -421,9 +443,9 @@ def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatc
     from builder.search import models
 
     # R101-53's table (even spread, storm centred on the boss): 0.4 m boss: 7.6 / 10.2 / 3.0; 0.3 m: 7.2
-    assert rain.in_storm(0.4 + 1.7) == pytest.approx(7.6, abs=0.1)
-    assert rain.in_storm(0.4 + 2.3) == pytest.approx(10.2, abs=0.1)
-    assert rain.swords_on_boss(0.4) == pytest.approx(3.0, abs=0.1) and rain.in_storm(0.3 + 1.7) == pytest.approx(7.2, abs=0.1)
+    assert rain.in_storm(0.4 + 1.7, 18) == pytest.approx(7.6, abs=0.1)
+    assert rain.in_storm(0.4 + 2.3, 18) == pytest.approx(10.2, abs=0.1)
+    assert rain.swords_on_boss(0.4, 18) == pytest.approx(3.0, abs=0.1) and rain.in_storm(0.3 + 1.7, 18) == pytest.approx(7.2, abs=0.1)
     rates = {}
     monkeypatch.setattr(buried, "_uses", lambda build, main, stats, name: (rates.get(name, 0.0), "test", {}))
     monkeypatch.setattr(buried, "_rain_uses", lambda build, main, stats: (rates.get("Rain of Steel", 0.0),
@@ -435,10 +457,10 @@ def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatc
     rates.update({"Earthrend": 0.5})
     one = buried.blade_supply(None, main, {})
     assert one.rate == 0.5 and one.alive == pytest.approx(4.0) and one.limit == 10
-    rates.update({"Rain of Steel": 0.1})  # only the Blades within 2 m of the boss (not all 18); +10 to the limit
+    rates.update({"Rain of Steel": 0.1})  # only the Blades within 2 m of the boss (not all 15, 1.0); +5 to the limit (GEMR33: 1.0's 15)
     near = rain.in_storm(0.4 + 2.0)
     both = buried.blade_supply(None, main, {})
-    assert near < 18 and both.rate == pytest.approx(0.5 + 0.1 * near) and both.limit == 20
+    assert near < 15 and both.rate == pytest.approx(0.5 + 0.1 * near) and both.limit == 15
     assert both.alive == pytest.approx(4 + 0.1 * near * 8)
     rates["Blade Plunge"] = 2.0  # 3 plunges in 1.5 s: every Blade lives until the release (0.75 s on average)
     plunged = buried.blade_supply(None, main, {})

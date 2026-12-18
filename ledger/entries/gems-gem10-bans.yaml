@@ -641,3 +641,24 @@
   notes: >-
     The ban id of the model read in builder/search/r10_gemr1.py (SULPHITE_ENTRY); a request forbidding this id turns that model off.
     A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr33-batwing-storm
+  model: r10_gemr1.BATWING_ENTRY
+  title: "Gem lane model (r10_gemr1.BATWING_ENTRY): Batwing Brume's storm of bats"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py BATWING_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (BATWING_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+- id: model-gemr33-earthrend-fissures
+  model: r10_gemr1.EARTHREND_ENTRY
+  title: "Gem lane model (r10_gemr1.EARTHREND_ENTRY): Earthrend's extra Fissures"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py EARTHREND_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (EARTHREND_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.

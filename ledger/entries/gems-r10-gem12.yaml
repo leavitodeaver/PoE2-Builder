@@ -24,7 +24,7 @@
   status: proposed
 
 - id: support-gem12-chain-reaction-less-damage
-  title: "Chain Reaction (1.0): 25% less Damage on the supported Trap skill; its more damage per Trap in an Ambush sequence not counted (no trap-Ambush model: an UNDERCOUNT for those builds)"
+  title: "Chain Reaction (1.0): 25% less Damage on the supported Trap skill (its 10% more a previous Trap in a Stealth sequence: r10_gemr1.chain_reaction_for, GEMR20)"
   kind: gem_stat
   support: true
   skill: [Chain Reaction]
@@ -42,6 +42,9 @@
     the build's trap sequences (traps out at each Detonate from Stealth: Detonate's press rate, the trap Limit, the
     Stealth sources of builder/preview/stealth.py): NOT counted, an UNDERCOUNT for such builds, named in GEM12's report
     as the next design. How the two stats combine (one summed more, or two) is UNVERIFIED.
+    (GEMR20, 17 Dec) The per-Trap more is now modelled from the build's Stealth entries and trap throws in
+    builder/search/r10_gemr1.py chain_reaction_for (real PoB POE2T31338: x1.10 beside this x0.75); this
+    entry keeps the 25% less alone, so neither is counted twice.
   sources: ["data/pob-data-1_0/game-27404403/Data/Skills/sup_dex.lua (SupportChainReactionPlayer, DetonatePlayer)"]
   test_in_game: "A trap with and without Chain Reaction, triggered outside Stealth: each hit about 25% lower with it."
   status: proposed

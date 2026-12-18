@@ -170,8 +170,12 @@
     Here: the stage count with the most damage a second, (1 + 0.4 s)(Impact + s Aftershocks) / (max(s x 0.85 s, 1 s) +
     1 s), the Aftershock / Impact ratio from PoB's two sets; Multiplier:SuperchargedSlamStage BASE (s - 1) and a DPS MORE
     from PoB's X (1 + s) / H to (I + s A) / (H + 1 s). Every Aftershock taken to hit the boss. Quality's extra stage read
-    only where the bridge gives the skill's level stats (else the game's 3).
-  sources: ["builder/search/models.py (supercharged_slam_model)",
+    only where the bridge gives the skill's level stats (else the game's 3). (GEMR21) The 0.85 s is the skill's OWN
+    attack time, which "cannot be modified" (attack_speed_cannot_be_modified on both sets; its description): PoB times
+    the main hand by the weapon's rate x increased Attack Speed (real PoB POE2T31339: 1.50 s a stage, 1.00 s with +50%
+    Attack Speed, our score 66.6 -> 91.5), so the channel now uses the bridge's baseAttackTime (850 ms) and PoB's Time
+    only to undo PoB's own hold (POE2T31340: 103.1 both ways; the skeleton's weapon read 1.50 s, an undercount before).
+  sources: ["builder/search/models.py (supercharged_slam_model)", "tests/test_gemr21_slam_time.py",
             "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/supercharged_slam/statset_0.csd",
             "data/game-26650308/tables/GrantedEffectStatSets.json (SuperchargedSlamPlayer)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (SuperchargedSlamPlayer)",

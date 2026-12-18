@@ -840,16 +840,48 @@ def rules10_on() -> bool:
 
 
 def vessel_firsts(groups: list[dict], gems: dict[str, dict]) -> dict[int, str]:
-    """{group index: the first active skill socketed after the Spirit Vessel} for each enabled Spirit Vessel group."""
+    """{group index: the first active skill socketed after the Spirit Vessel} for each enabled Spirit Vessel group; under
+    1.0 also each Summon Squire / Keeper of the Flame group's first skill its companion uses (companion_firsts)."""
+    return {i: first for i, (first, _) in companion_firsts(groups, gems).items()}
+
+
+# (GEMR30; MECHR26 rows 31 / 32, an UNDERCOUNT) The 1.0 stats allow_minion_to_slam_as_a_player and
+# allow_minion_to_warcry_as_a_player sit on THREE companion skills, not only the Spirit Vessel (game 27464856, overlay
+# other.lua: SpiritVesselPlayer, SquireCompanionPlayer "Summon Squire", ChayulaClonePlayer "Keeper of the Flame"; checked:
+# Stats / GrantedEffectStatSets of game 27464856 by id, no Mods row; MECHR26's sweep lists the same three). The Spirit
+# Vessel's reading (MECHC103 above) now covers the other two: a Slam or Warcry their companion uses (engine/bridge.lua
+# installSocketCompanions: the companion uses every socketed skill that fits, PoB rates its FIRST, the player's copies
+# are disabled) counts at PoB's minion Speed for that group. Only the Slam and Warcry kinds: the stats name only those
+# (a Squire's Mark is its own, not yours: 0, said). Before, such a group's Warcry went through skill_use_rate as a
+# player press of a skill the player can't use (its copy disabled; the rate the search chose, or a cooldown).
+COMPANION_AS_PLAYER = ("Warcry", "Slam")  # the event kinds the two stats let a companion trigger as a player
+AS_PLAYER_COMPANIONS = ("Summon Squire", "Keeper of the Flame")  # (1.0 only; models.SOCKET_COMPANIONS_10's names)
+
+
+def companion_firsts(groups: list[dict], gems: dict[str, dict]) -> dict[int, tuple[str, str]]:
+    """{group index: (the first skill its companion uses, the companion's name)}: Spirit Vessel groups (the vessel first,
+    MECHC103's rule), and under 1.0 Summon Squire / Keeper of the Flame groups (the companion gem anywhere in the group,
+    as the bridge's companionOf; the first skill models.companion_uses says it uses)."""
     out = {}
+    ten = rules10_on()
     for g in groups:
         listed = [n for n in g.get("gems") or [] if n.get("enabled", True)]
-        if g.get("enabled") is False or not listed or listed[0].get("name") != models.SPIRIT_VESSEL:
+        if g.get("enabled") is False or not listed:
             continue
-        first = next((n["name"] for n in listed[1:] if not n.get("support")
-                      and not (gems.get(n["name"]) or {}).get("support")), None)
+        if listed[0].get("name") == models.SPIRIT_VESSEL:
+            first = next((n["name"] for n in listed[1:] if not n.get("support")
+                          and not (gems.get(n["name"]) or {}).get("support")), None)
+            if first:
+                out[g["index"]] = (first, models.SPIRIT_VESSEL)
+            continue
+        companion = next((n["name"] for n in listed if n.get("name") in AS_PLAYER_COMPANIONS), None) if ten else None
+        if companion is None:
+            continue
+        first = next((n["name"] for n in listed if n.get("name") != companion and not n.get("support")
+                      and models.companion_uses(companion, {**(gems.get(n["name"]) or {}), "support": bool(
+                          n.get("support") or (gems.get(n["name"]) or {}).get("support"))})), None)
         if first:
-            out[g["index"]] = first
+            out[g["index"]] = (first, companion)
     return out
 
 
@@ -872,20 +904,24 @@ def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main
             out[kind] = (0.0, f"no {EVENT_KIND_LABEL.get(kind, kind)} skill in the build's enabled groups: 0")
             continue
         total, parts, low = 0.0, [], False
-        vessels = vessel_firsts(groups, gems) if rules10_on() else {}  # (MECHC103, R10: VESSEL_EVENTS' note)
+        vessels = companion_firsts(groups, gems) if rules10_on() else {}  # (MECHC103, R10: VESSEL_EVENTS' note)
         for rate in use_rates(sorted(found)):
             name = found.get(rate.get("index"))
             if name is None:
                 continue
             if rate.get("index") in vessels:
-                first = vessels[rate["index"]]
-                if kind in ((gems.get(first) or {}).get("skillTypes") or []):
+                first, owner = vessels[rate["index"]]
+                if kind not in COMPANION_AS_PLAYER:  # (GEMR30: the stats name Slams and Warcries only)
+                    parts.append(f"{name} in {owner}: the companion's {EVENT_KIND_LABEL.get(kind, kind)} is its own, "
+                                 f"not yours (it triggers only Slam and Warcry effects as a player): 0")
+                elif kind in ((gems.get(first) or {}).get("skillTypes") or []):
                     each = max(number(rate.get("minionSpeed")), 0.0)
                     total += each
-                    parts.append(f"{first} in the Spirit Vessel: the companion uses it, {each:.4f}/s (PoB's minion rate; "
-                                 f"1.0.0 line 249)")
+                    parts.append(f"{first} in {owner}: the companion uses it, {each:.4f}/s (PoB's minion rate; "
+                                 + ("1.0.0 line 249)" if owner == models.SPIRIT_VESSEL else
+                                    "allow_minion_to_warcry_as_a_player, 1.0)"))
                 else:
-                    parts.append(f"{name} in the Spirit Vessel: not its first skill ({first}), so PoB doesn't rate the "
+                    parts.append(f"{name} in {owner}: not its first skill ({first}), so PoB doesn't rate the "
                                  f"companion's use of it: 0 (the safe side; the companion may still use it)")
                 continue
             each, why, guess = skill_use_rate(rate, choices)
@@ -1049,6 +1085,20 @@ def _hit_restriction(when: str, stats: dict) -> str | None:
 # PoB's sup_dex.lua Ferocity); read from the main skill's own stats and its supports' in the build, so any other carrier
 # counts too
 NO_FRENZY_STAT = "skill_cannot_generate_frenzy_charges"
+# (GEMR21, MECHR18's unread rows; OVERCOUNTS where the main skill's own hits feed a charge line) the rest of the family,
+# each read as Ferocity's: the main skill's hits feed no line of that charge. "Supported Skills cannot generate Power
+# Charges" (Potential) and "... Endurance Charges" (Rally): gem_stat_descriptions. The family (checked: Stats.json
+# 27434897 ids holding cannot_gain / cannot_generate + charge: the per-skill ones are these three, Flicker's
+# cannot_gain_power_charges_during_skill (NO_POWER_STAT) and Eviscerate's cannot_gain_frenzy_charges_during_skill; the
+# character-wide cannot_gain_*_charges / map_players_* are other mechanics; carriers in the 1.0 overlay's Skills/*.lua:
+# Ferocity, Potential, Rally, Eviscerate, Flicker Strike, Hollow Form and two act_int / other skills with Flicker's
+# stat). NOT here: Eviscerate's (r10_gemr1's labelled OVERCOUNT stays): cut, an Eviscerate whose only Frenzy source is
+# an on-Hit line reads 0 (real PoB POE2T31341), because the charge model counts no other skill's hits, which is how a
+# player feeds it (a builder skill between uses): that needs a side-skill hit source first (FOR the charge model).
+# Kind -> (stats, stats key).
+NO_GEN_STATS = {"Frenzy": ((NO_FRENZY_STAT,), "_main_no_frenzy"),
+                "Power": (("skill_cannot_generate_power_charges",), "_main_no_power_gen"),
+                "Endurance": (("skill_cannot_generate_endurance_charges",), "_main_no_endurance")}
 # (MECHC33) "You cannot gain Power Charges while using this Skill" (skill_stat_descriptions; Flicker Strike's stat set,
 # PoB act_int.lua FlickerStrikePlayer: Display Only); read from the main skill's own stats and its supports', so any
 # other carrier counts too
@@ -1640,10 +1690,12 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
     if re.search(r"\bkill", when):  # (MECHC38: "kill" inside "This skill ..." read as on-kill before)
         rate, how = kill_events(when, stats)
         return chance * rate, f"{chance:.0%} x {how}"
-    if kind == "Frenzy" and stats.get("_main_no_frenzy") and re.search(r"\bhit|critical|freeze|electrocute|\bpin|stun|immobilise",
-                                                                    when) and "take" not in when and "block" not in when:
-        # (MECHC3, FIX_QUEUE: Ferocity's skill_cannot_generate_frenzy_charges on the main skill: its hits make none)
-        return 0.0, f"the main skill can't generate Frenzy Charges ({stats['_main_no_frenzy']}): its hits make none"
+    no_gen = stats.get(NO_GEN_STATS[kind][1]) if kind in NO_GEN_STATS else None
+    if no_gen and re.search(r"\bhit|critical|freeze|electrocute|\bpin|stun|immobilise",
+                            when) and "take" not in when and "block" not in when:
+        # (MECHC3, FIX_QUEUE: Ferocity's skill_cannot_generate_frenzy_charges on the main skill: its hits make none;
+        # GEMR21: NO_GEN_STATS' family, every charge kind)
+        return 0.0, f"the main skill can't generate {kind} Charges ({no_gen}): its hits make none"
     if re.search(r"when you (freeze|electrocute|pin|stun|immobilise|heavy stun)|freeze, electrocute or pin", when):
         events = ({"freeze", "electrocute", "pin", "stun"} if "immobilise" in when
                   else {e for e in ("freeze", "electrocute", "pin", "stun") if e in when})
@@ -3128,7 +3180,7 @@ def _side_orb_gains(found: list[tuple[str, str, tuple[float, str]]], stats: dict
         if not SIDE_ORB_HIT.search(text) or SIDE_ORB_NOT.search(text):
             continue
         bare = {**stats, "_hits_per_use": None, "_charge_hits_a_use": None, "_main_no_power": None,
-                "_main_no_frenzy": None, "_uses_raise": None}  # (MECH100: the main skill's uses raise isn't the orb's)
+                "_main_no_frenzy": None, "_main_no_power_gen": None, "_main_no_endurance": None, "_uses_raise": None}  # (MECH100: the main skill's uses raise isn't the orb's)
         at = _charge_rate(text, source, {**bare, "Speed": number(bolts), "HitChance": 100})
         none = _charge_rate(text, source, {**bare, "Speed": 0.0})
         if at is None or none is None or at[0] - none[0] <= 0:
@@ -3405,6 +3457,20 @@ CONSUMES_ALL = {"Power": ("Charged Staff", "Pinnacle of Power", VILE_COMMUNION),
                 "Frenzy": ("Wind Serpent's Fury", "Slicing Winds")}
 # (R10 GEMR11, for r10_gemr1.slicing_winds; MECH-C's table) Slicing Winds: "Consume all Frenzy Charges to envelop your
 # Sword with wind" (1.0 act_str.lua SlicingWindsPlayer; poe2db Slicing_Winds): one charge a use read it short
+# (GEMR24, the manager's DECISION 17 Dec 08:10, GEM13.txt; for builder/preview/echoing.py) Echoing Strikes: "Consume all
+# Frenzy Charges to Empower your next Strike ... Requires at least one Frenzy Charge to use" (1.0 act_str.lua
+# EchoingStrikesPlayer, game 27434897; poe2db Echoing_Strikes): one charge a use gave it 1 + 1 afterimages a use (an
+# UNDERCOUNT; its afterimages are 1 + 1 per charge consumed)
+CONSUMES_ALL["Frenzy"] = (*CONSUMES_ALL["Frenzy"], "Echoing Strikes")
+# (GEMR32, found probing MECHR38's row 2: an UNDERCOUNT) Eviscerate: "Consumes your Frenzy Charges to teleport to enemies
+# around you and Strike them" (the 1.0 overlay act_str.lua EvisceratePlayer description; its Strikes are
+# eviscerate_number_of_flickers_per_frenzy_charges_consumed a charge, r10_gemr1.eviscerate_factor's "each use spends all").
+# As a one-a-use consumer its ask was its uses a second, so at most one charge a use reached it (probe POE2T32952: 0.22/s
+# reached of 0.66 made)
+CONSUMES_ALL["Frenzy"] = (*CONSUMES_ALL["Frenzy"], "Eviscerate")
+# (GEMR25) the CONSUMES_ALL skills the player presses, so whose order beside the one-a-use consumers is a play
+# (models.CONSUME_FIRST): all but Vile Communion, whose consumption is its own timed tick, not a press
+CONSUME_FIRST_SKILLS = frozenset(n for names in CONSUMES_ALL.values() for n in names if n != VILE_COMMUNION)
 
 
 def vile_sawtooth(rate: float, most: float, every: float) -> float:
@@ -3456,18 +3522,38 @@ def runtime_charge_consumers(build) -> list[tuple[str, list[str], list[str]]]:
 
 
 def consume_all_split(wanted: dict, kind: str, rate: float, most: float, kept: float = 0.0,
-                      lefts: dict | None = None, extra: tuple | list | set = ()) -> dict:
+                      lefts: dict | None = None, extra: tuple | list | set = (), first: bool = False,
+                      alt: dict | None = None) -> dict:
     """{name: (charges it spends a second, its presses a second, how)} for the CONSUMES_ALL skills of `kind` in
     `wanted` ({consumer: uses a second}, the others spending first, one charge a use). (ROLES4) `lefts`: filled with
     {name: the charges a second left for it}, whatever its presses (the press round's "press at the maximum" rate).
     `extra` (MECHR11): this build's own consume-all skills of `kind` (a Rally-supported attack: RUNTIME_CONSUMERS'
-    note)."""
+    note). (GEMR25) `first` (models.CONSUME_FIRST, the search's press-order choice): the CONSUME_FIRST_SKILLS among them
+    spend before the others (each takes what's made, at most its presses x the maximum), the rest after, as before.
+    `alt`, when given, gets {name: charges a second in the OTHER order} (the play guide's row). (TRAIN186 merge: `lefts`
+    / `extra` keep their places; `first` / `alt` come after, by keyword.)"""
     names = [n for n in dict.fromkeys([*CONSUMES_ALL.get(kind, ()), *extra]) if n in wanted]
     if not names:
         return {}
+    if alt is not None and any(n in CONSUME_FIRST_SKILLS for n in names):
+        alt.update({n: c for n, (c, _p, _h) in consume_all_split(wanted, kind, rate, most, kept, extra=extra,
+                                                                 first=not first).items()})
     others = sum(number(u) for n, u in wanted.items() if n not in names)
-    left = max(rate - others * (1 - kept), 0.0)
     out = {}
+    left = rate
+    if first:
+        for name in [n for n in names if n in CONSUME_FIRST_SKILLS]:
+            if lefts is not None:  # (ROLES4: CONSUME_ALL_PRESS's note in inner.py)
+                lefts[name] = left
+            presses = number(wanted[name])
+            take = min(left, presses * max(most, 1.0))
+            left -= take
+            out[name] = (take, presses, (
+                f"{name} spends all your {kind} Charges a press, pressed BEFORE the other consumers (the search's "
+                f"press order, GEMR25): {take:.2f}/s of the {rate:.2f}/s made"
+                + ("" if presses > 0 else " (no press rate: it spends none)")))
+        names = [n for n in names if n not in out]
+    left = max(left - others * (1 - kept), 0.0)
     for name in names:
         if lefts is not None:  # (ROLES4: CONSUME_ALL_PRESS's note in inner.py)
             lefts[name] = left
@@ -3675,6 +3761,22 @@ def charges_reaching(build, kind: str, name: str) -> tuple[float, str]:
         return 0.0, (f"no {kind} Charge reaches {name} ("
                      + ("not a consumer of them, or its uses not rated" if asks <= 0 else f"no {kind} Charge source")
                      + "): 0")
+    # (GEMR25) the search's press order (models.CONSUME_FIRST): the CONSUMES_ALL skills pressed first take theirs, and
+    # the one-a-use consumers share what's left (pro rata over the whole flow, as before, gave them part of a flow the
+    # first spenders had already taken: an OVERCOUNT of theirs, an UNDERCOUNT of the first spender's)
+    takes = {n: number(v[0]) for n, v in ((getattr(build, "consume_all", None) or {}).get(kind) or {}).items()
+             if n in CONSUME_FIRST_SKILLS}
+    if takes and number(models.press_choices(build).get(models.CONSUME_FIRST)):
+        if name in takes:
+            return takes[name], f"{name}: {takes[name]:.2f}/s, pressed before the other consumers ({flow[1]})"
+        others = sum(number(u) for n, u in wanted.items() if n not in takes)
+        left = max(number(flow[0]) - sum(takes.values()), 0.0)
+        # (GEMR26, A67-425) a use removes a charge only on 1 - kept (charges_kept_chance), so what's left serves
+        # left / (1 - kept) uses, as consume_all_split charges the others (others x (1 - kept))
+        kept = min(max(number(getattr(build, "charges_kept", 0.0)), 0.0), 0.95)
+        rate = min(asks, left * asks / (others * (1 - kept))) if others > 0 else 0.0
+        return rate, (f"{name}: {rate:.2f} of the {asks:.2f}/s it asks find a {kind} Charge, after "
+                      f"{', '.join(takes)} pressed first took {sum(takes.values()):.2f}/s ({flow[1]})")
     rate = min(asks, number(flow[0]) * asks / total)
     return rate, f"{name}: {rate:.2f} of the {asks:.2f}/s it asks find a {kind} Charge ({flow[1]})"
 
@@ -3951,6 +4053,24 @@ def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
 # (PBEXPORT6) the charge flow text names its sources after this (models.explosive_spear_frenzy_throws reads the
 # consumers before it)
 FLOW_SOURCES = "; made by: "
+# (GEMR32, MECHR38's row 2 via the manager 18 Dec 07:59: an OVERCOUNT, ~32% on G 1/s, Speed 1.5) FRENZY_BUSY: Eviscerate's
+# "You cannot gain Frenzy Charges while using this Skill" (cannot_gain_frenzy_charges_during_skill, EvisceratePlayer;
+# poe2db the same line). Its uses spend all Frenzy Charges for n Strikes each (n a charge) at the flicker pace P Strikes a
+# second (r10_gemr1.eviscerate_factor), so per charge it reaches, k = n / P seconds are spent using it, during which no
+# Frenzy Charge is gained. A gain that keeps coming during that time (timed, on kill, a minion's or an Orb's hits, the
+# main skill's own lines: everything but the OTHER pressed skills' hits, _side_hit_gains, whose uses fall outside it, the
+# player using one skill at a time) is lost for that share: with B such gains a second and S side gains, the charges
+# reaching it F = S + B (1 - k F), so B' = B (1 - k S) / (1 + k B) (busy share k F capped at 1; Resonance / Profusion
+# extras applied after, not in the fixed point: LOW). mech-r1's MECHR21 zeroes the main's own hit lines first (then
+# not here). k: the build's own Eviscerate model (no flat rate); 0 for any other main skill.
+FRENZY_BUSY = "_frenzy_busy_k"
+
+
+def frenzy_busy_cut(blocked: float, side: float, k: float) -> float:
+    """(GEMR32, FRENZY_BUSY's note) The factor on the gains that keep coming during Eviscerate's use time."""
+    if k <= 0 or blocked <= 0:
+        return 1.0
+    return max(0.0, 1 - k * side) / (1 + k * blocked)
 
 
 def _charges_held(kind: str):
@@ -3980,10 +4100,17 @@ def _charges_held(kind: str):
                  if (hit := next(((k, x) for k in kinds if (x := _charge_rate(text, k, stats)) is not None), None))
                  is not None]
         found, joined = _per_use_joined(found, stats)  # (MECHC43: one charge of each type a use)
+        side_gains = _side_hit_gains(found, stats)  # (MECHC46: the other groups' hits, GENERIC_HIT's note)
         found = (found + _side_orb_gains(found, stats)  # (MECHC44: a side Orb of Storms' bolts, SIDE_ORB_HIT's note)
-                 + _side_hit_gains(found, stats)  # (MECHC46: the other groups' hits, GENERIC_HIT's note)
                  + rage_max_charges(lines, stats, kinds)  # (MECHC47: Hateforge, RAGE_MAX_CHARGE's note)
                  + _r10_skill_charge_gains(kind, stats))  # (R10 MECHCB1: 1.0.0 line 953, Boneshatter)
+        busy_k = number(stats.get(FRENZY_BUSY)) if kind == "Frenzy" else 0.0
+        if busy_k > 0 and found:  # (GEMR32: FRENZY_BUSY's note, the gains lost while using Eviscerate)
+            cut = frenzy_busy_cut(sum(number(r[0]) for _, _, r in found),
+                                  sum(number(r[0]) for _, _, r in side_gains), busy_k)
+            found = [(t, s, (number(r[0]) * cut, f"{r[1]}; x{cut:.3f}: none gained while using Eviscerate "
+                                                 f"({busy_k:.3f} s of it a charge)")) for t, s, r in found]
+        found = found + side_gains
         for text, source, r in found:
             more = profusion.get(text)
             plus = (more[0] + more[1] / 3) if more else 0.0
@@ -4020,13 +4147,17 @@ def _charges_held(kind: str):
         # refresh interact isn't modelled.)
         wanted = dict((stats.get("_consumers") or {}).get(kind, {}))
         lefts: dict = {}  # (ROLES4: the charges left for each consume-all skill, for the press round)
+        alt: dict = {}  # (GEMR25: the other press order's split, for the play guide)
         all_in = consume_all_split(wanted, kind, rate, most, charges_kept_chance(lines), lefts,  # (MECHC51: CONSUMES_ALL)
-                                 extra=(stats.get("_consumes_all_names") or {}).get(kind, ()))  # (MECHR11: Rally)
+                                   extra=(stats.get("_consumes_all_names") or {}).get(kind, ()),  # (MECHR11: Rally)
+                                   first=bool(stats.get("_consume_first")), alt=alt)  # (GEMR25: the search's press order)
         if lefts:
             stats["_consume_all_left"] = {**(stats.get("_consume_all_left") or {}), kind: lefts}
         if all_in:
             wanted.update({n: c for n, (c, _p, _h) in all_in.items()})
             stats.setdefault("_consume_all", {})[kind] = all_in
+            if alt:
+                stats.setdefault("_consume_alt", {})[kind] = alt
         spent = sum(number(u) for u in wanted.values())
         if wanted:
             stats.setdefault("_charge_wanted", {})[kind] = {n: number(u) for n, u in wanted.items()}
@@ -9675,6 +9806,19 @@ def elemental_ailing(stats: dict) -> tuple[float, str]:
     return 1.0 - absent, ", ".join(f"{k} {number(v):.0%}" for k, v in ups.items() if number(v) > 0)
 
 
+def candlemaker_exposure(stats: dict) -> tuple[float, str] | None:
+    """(GEMR33, CANDLEMAKER's note) (uptime, how) of Candlemaker's Incinerate's Exposure (all three elements): its Infused
+    share of its channel time (stats["_candle_infused"], Conditions._skill_infused) x its share of the fight. None
+    when it isn't the main skill."""
+    got = stats.get("_candle_infused")
+    if not got:
+        return None
+    infused, how = number(got[0]), got[1]
+    up = min(1.0, max(0.0, infused) * _main_share(stats))
+    return up, (f"Candlemaker's Incinerate while Infused (one Fire Infusion an 8 s of channelling; {how}): "
+                f"{infused:.0%} of its channel x {_main_share(stats):.0%} of the fight = {up:.0%} up")
+
+
 def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -9688,6 +9832,9 @@ def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, 
         for r in _exposure_support_sources(stats):
             down *= 1 - r[0]
             how.append(r[1])
+        if (candle := candlemaker_exposure(stats)) is not None:  # (GEMR33: Candlemaker's Incinerate while Infused)
+            down *= 1 - candle[0]
+            how.append(candle[1])
         if not how:
             return 0.0, ""
         up = 1 - down
@@ -10625,6 +10772,8 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
             continue
         each = {a: number(row.get(f"{a}BuildupAvg")) / 100 for a in BUILDUP_SHARED}
         each["HeavyStun"] = number(row.get("HeavyStunBuildupAvg")) / 100 * models.stun_uncold(row)  # (MECH95)
+        if row.get("cannotHeavyStun"):  # (GEMR29, MECHR26 row 27: its set's cannot_heavy_stun, unmapped by PoB)
+            each["HeavyStun"] = 0.0
         if not any(v > 0 for v in each.values()):
             continue
         if row.get("triggered"):
@@ -13331,6 +13480,30 @@ def incinerate_infusion_uses(casts: float, sustain_pct: float) -> tuple[float, s
     pct = sustain_pct if sustain_pct > 0 else INCINERATE_SUSTAIN_PCT
     return casts * 100.0 / pct, (f"one check each {pct:g}% of its cast time while channelled, {casts:.2f} casts/s / "
                                  f"{pct / 100:g}: RESEARCH101 R101-78, MEDIUM-HIGH")
+
+
+# (GEMR33, MECHPLAN1 row 1; an UNDERCOUNT: no lane read these) Candlemaker's Incinerate (the Candlemaker gloves' granted
+# skill; 1.0 game 27491293 CandlemakersIncineratePlayer, candlemakers_incinerate_player/statset_0.csd):
+# active_skill_consumes_a_fire_infusion; incinerate_channel_consume_fire_infusion_per_X_ms 8000 "Consumes a Fire Infusion
+# every 8 seconds while Channelling to remain Infused"; incinerate_applies_%_exposure_if_consumed_fire_infusion 30 "Fire
+# Infusion grants a Cone that applies Exposure" (30 = the 1.0 default -30%, exposure_default; 50% less on a Unique boss,
+# PoB's preset); incinerate_base_area_of_effect_radius_+%_if_consumed_fire_infusion 100 "Fire Infusion grants 100% more
+# Cone Length". PoB maps none of the three (checked: vendor SkillStatMap / Modules, the overlay's own statMap for the
+# skill (two Incinerate stage stats only), engine/bridge.lua). Its demand is one Infusion an 8 s of channelling, not one a
+# cast (its 0.25 s cast): the consumers' pool counted it at every cast, an OVERCOUNT of what it takes from the others.
+# Its Infused share = the 8 s steps that find a Fire Infusion (Conditions._skill_infused, the build's own supply); while
+# Infused its hits apply Exposure: an Exposure source up for that share of its channel time (_exposure_uptime). The more
+# Cone Length isn't counted (the boss taken within its 4.5 m cone, LOW: an UNDERCOUNT only where the play stands further).
+CANDLEMAKER = "Candlemaker's Incinerate"
+CANDLE_INFUSION_S = 8.0  # incinerate_channel_consume_fire_infusion_per_X_ms 8000
+CANDLE_CAST_S = 0.25  # (its castTime: a side group's casts a second x this = its channel seconds a second, LOW)
+
+
+def candlemaker_infusion_uses(casts: float, speed: float = 0.0) -> float:
+    """(GEMR33) Candlemaker's Incinerate's Fire Infusions wanted a second: its channel seconds a second (casts / its own
+    speed; CANDLE_CAST_S a cast with no speed) / 8 s."""
+    seconds = casts / speed if speed > 0 else casts * CANDLE_CAST_S
+    return max(0.0, seconds) / CANDLE_INFUSION_S
 
 
 def incinerate_channel(mana_per_second: float, ms_per_mana: float, max_ms: float = 5000.0,
@@ -17859,6 +18032,9 @@ class Conditions:
                 else others.get(n, self._chosen_use(n)) for n in users}
         if INCINERATE in uses:  # (COV76, R101-78: one consume check a sustain step: incinerate_infusion_uses)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
+        if CANDLEMAKER in uses:  # (GEMR33: one Infusion an 8 s of channelling)
+            uses[CANDLEMAKER] = candlemaker_infusion_uses(
+                uses[CANDLEMAKER], number(stats.get("Speed")) if CANDLEMAKER == self.main_skill else 0.0)
         mine = uses.get(skill, 0.0)
         if mine <= 0:
             return 0.0, f"{skill} isn't cast (no use rate): 0"
@@ -17893,6 +18069,9 @@ class Conditions:
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
         if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
             uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
+        if CANDLEMAKER in uses and uses[CANDLEMAKER] > 0:  # (GEMR33: one Infusion an 8 s of channelling)
+            uses[CANDLEMAKER] = candlemaker_infusion_uses(
+                uses[CANDLEMAKER], number(stats.get("Speed")) if CANDLEMAKER == self.main_skill else 0.0)
         supply, made = self._infusion_supply(lines, bomb=True)  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
         elements = {e for each in consumers.values() for e in each}
         have = sum(supply[e] for e in elements) + supply["Any"]
@@ -18809,6 +18988,10 @@ class Conditions:
             # the Heavy Stun readers here counted at every use: 0 (the other skills' buildup still counts, _buildup_others)
             stats["HeavyStunBuildupAvg"] = 0.0
         stats["_main_share"] = self._main_share(hits=False)  # (MECHC45; the hit cut applied just below, MECH98's)
+        # (GEMR32, MECHR38 row 2: an OVERCOUNT) Eviscerate's use time per Frenzy Charge it consumes, from its own model a
+        # round behind (r10_gemr1.eviscerate_for: build.frenzy_busy_k), for FRENZY_BUSY's cut in _charges_held
+        stats["_frenzy_busy_k"] = (number(getattr(self.build, "frenzy_busy_k", 0.0))
+                                   if self.main_skill == "Eviscerate" else 0.0)
         # (MECH98; MECHB51's find via the manager 09:38: Hailstorm Rounds' x0.28 bolts and Flame Breath's 4 s channel in its
         # 10 s cooldown are DPS MORE cuts PoB folds into DpsMultiplier, which PoB's own ailment counts read (CalcOffence
         # 5254: HitChance x chance x DpsMultiplier), but our ailment readers count Speed x HitChance (Shock, Ignite,
@@ -19206,6 +19389,8 @@ class Conditions:
             stats["_infusion_own_share"] = getattr(self, "_infusion_own", 0.0)  # (RAMP5: family 13's split)
         if ARC in gem_types:  # (MECH77, MA-1: the share of Arc's casts the build's Lightning Infusions cover)
             stats["_arc_infused"] = self._arc_infused(lines, stats)
+        if self.main_skill == CANDLEMAKER:  # (GEMR33: its Infused share, for its Exposure: _exposure_uptime)
+            stats["_candle_infused"] = self._skill_infused(lines, stats, CANDLEMAKER, "Fire")
         if FLAME_WALL in gem_types:  # (MECHB55: Flame Wall's projectile buff, FLAME_WALL's note)
             stats["_flame_wall"] = self._flame_wall(stats)
             stats["_flame_wall_infused"] = self._skill_infused(lines, stats, FLAME_WALL, "Lightning")
@@ -19327,14 +19512,17 @@ class Conditions:
                 power_supports[GUATELITZI] = f"supporting {', '.join(offerings)}"
         if power_supports:
             stats["_power_supports"] = power_supports
-        if any(re.search(r"Frenzy Charge", t, re.I) for t in texts):
-            # a main skill that "cannot generate Frenzy Charges" (Ferocity's skill_cannot_generate_frenzy_charges, on the
-            # skill or a support of it; MECHC3): its hits feed no Frenzy Charge line (_charge_rate)
-            raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[NO_FRENZY_STAT])
+        for kind, (ids, key) in NO_GEN_STATS.items():
+            # a main skill that "cannot generate <kind> Charges" (Ferocity's skill_cannot_generate_frenzy_charges, on the
+            # skill or a support of it; MECHC3; GEMR21: NO_GEN_STATS' family): its hits feed no line of it (_charge_rate)
+            if not any(re.search(rf"{kind} Charge", t, re.I) for t in texts):
+                continue
+            raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=list(ids))
             main = main_entry(self.build, self.main_skill, raw["skills"])
-            if number((main.get("supportStats") or {}).get(NO_FRENZY_STAT)) or number(
-                    (main.get("levelStats") or {}).get(NO_FRENZY_STAT)):
-                stats["_main_no_frenzy"] = NO_FRENZY_STAT
+            for stat in ids:
+                if number((main.get("supportStats") or {}).get(stat)) or number((main.get("levelStats") or {}).get(stat)):
+                    stats[key] = stat
+                    break
         if any(re.search(r"Power Charge", t, re.I) for t in texts):
             # (MECHC33) a main skill that can't gain Power Charges while used (Flicker Strike's NO_POWER_STAT): only the
             # time away from it feeds Power Charge lines (_charge_rate)
@@ -19937,6 +20125,10 @@ class Conditions:
                                               ) if hitters else []
         if beast_breaks := self.beast_break_others(stats):  # (BEAST3: a tamed beast's Armour Break, models.beast_breaks)
             stats["_break_others"] = list(stats["_break_others"]) + beast_breaks
+        from builder.search import r10_gemr1  # (GEMR28's Beetle Swarm blasts; AUDIT105 A67-435: read live, not last step's)
+
+        if beetle_breaks := r10_gemr1.beetle_breaks_live(self.build):
+            stats["_break_others"] = list(stats["_break_others"]) + list(beetle_breaks)
         if others:
             stats["_ailment_others"] = {"Ignite": others}
             said = stats.setdefault("_ailment_others_how", {})  # (Radiant Grief's aura may be said already)
@@ -20331,8 +20523,12 @@ class Conditions:
         self.build.consume_all = dict(stats.get("_consume_all") or {})
         # (ROLES4) {kind: {consume-all skill: the charges a second left for it}} (inner.CONSUME_ALL_PRESS)
         self.build.consume_all_left = dict(stats.get("_consume_all_left") or {})
+        # (GEMR25) {kind: {skill: charges a second in the other press order}} (models.CONSUME_FIRST), for the play guide
+        self.build.consume_alt = dict(stats.get("_consume_alt") or {})
         # (MECHC51, for MECH-B's Raise Zombie: charges_reaching) {kind: {consumer: charges it asks a second}}
         self.build.charge_wanted = dict(stats.get("_charge_wanted") or {})
+        # (GEMR26, A67-425: charges_reaching's consume-first split) the chance a consumed charge isn't removed
+        self.build.charges_kept = charges_kept_chance(texts)
         # (MECHC47) the Rage the build really spends a second, for Druidic Prowess (DRUIDIC_PROWESS's note)
         self.build.rage_spent = stats.get("_rage_spent_real")
         # (MECHC48, for MECH-B: {"share": the share of the spenders' asked Rage really paid (1 while Rage keeps up),

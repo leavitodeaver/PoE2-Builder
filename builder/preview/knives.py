@@ -210,3 +210,39 @@ def spectral_row(build: Any, main: Any, stats: dict, ambush_rate: float) -> str:
             f"more magnitude. 'Spectral' is undefined (UNVERIFIED, LOW): read plainly they are weaker than the 250% "
             f"Impales its hits keep on the boss and a hit Extracts only the strongest, so 0 in the headline; upper row, "
             f"every one Extracted: +{upper:,.0f} DPS at {ambush_rate:.3f} Stealth uses a second")
+
+
+# (GEMR25, the manager 17 Dec 09:58 row 2; an UNDERCOUNT) A SIDE knife skill (Ethereal Knives / Whirling Blades in a
+# group that isn't the main one): its useRates row is PoB's one projectile a use, and knife_model reads the main skill
+# only, so the Impale readers (vortex.impale_inflow_rows, assumptions.impale, r10_gemr1.maligaro_sources) counted one knife
+# a throw. side_knives gives the knives of one of its uses that reach the boss by the same reading as knife_model: its own
+# row's projectileCount (x1.35 dual wielding when its off hand hits), its fan (the 1.0 data's angle, the build's distance)
+# or spiral (at melee range), at least 1. Each knife Impales (its own hit), so the readers scale its uses by it.
+def side_knives(build: Any, rate: dict) -> tuple[float, str]:
+    """(knives of one use of the side group `rate` (a useRates row) that hit the boss, how); (1.0, "") for a non-knife skill."""
+    from builder.search import bosses, models
+    from builder.search.conditions import MELEE_DISTANCE
+
+    name = str(rate.get("name") or "").split(":")[0].strip()
+    row = knife_row(name)
+    if row is None:
+        return 1.0, ""
+    dual = models.number(rate.get("OffHand.AverageHit")) > 0
+    count = knife_count(models.number(rate.get("projectileCount")), dual, row)
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+    radius, _ = bosses.hit_radius({"_boss": boss} if boss else {})
+    layout = row["knives"]["layout"]
+    angles = fan_angles(name) if layout == "fan" else {}
+    if angles:
+        angle = angles.get("Standard", next(iter(angles.values())))
+        try:
+            config = build.call("getConfig")["input"]
+        except Exception:
+            config = {}
+        metres, _ = models.shotgun_distance({"_config": config})
+        k = fan_hits(count, angle, radius, metres)
+        how = f"{k:.2f} of its {count} knives a throw reach the boss ({angle:g}-degree fan from {metres:g} m)"
+    else:
+        k = knives_on_boss(count, layout, radius, MELEE_DISTANCE)["headline"]
+        how = f"{k:.2f} of its {count} knives a use reach the boss ({layout}, at {MELEE_DISTANCE:g} m)"
+    return max(1.0, k), how

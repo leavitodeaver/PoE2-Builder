@@ -168,8 +168,9 @@ def test_the_starved_trials_run_the_complement_ranking_alone_on_the_starved_stat
     monkeypatch.setattr(inner.Search, "starved_persistent", lambda self, states, deadline: {})
     monkeypatch.setattr(inner, "COMPLEMENTS", False)
     assert inner.Search.starved_finish(search, inner.clock.now() + 60) is True
-    assert seen == {"only": {"Corpse", "Power Charges"}, "complements": True, "payoff": False, "chain": False,
-                    "side": False}
+    # (GEMR24 row 2, inner.STARVED_CHAINS: the chain round is on in the starved step, run only when no single rose)
+    assert seen == {"only": {"Corpse", "Power Charges"}, "complements": True, "payoff": False,
+                    "chain": inner.STARVED_CHAINS, "side": False}
     assert inner.COMPLEMENTS is False and search.complement_only is None  # (put back)
     assert search.starved_row["kept"] and search.starved_row["ranked"][0]["name"] == "Killing Palm"
 

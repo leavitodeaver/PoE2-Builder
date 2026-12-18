@@ -11776,8 +11776,12 @@ MIRROR_ENTRY = "model-gem31-mirror-of-refraction-copies"
 # appear and shatter) is UNVERIFIED until the 1.0 skill text (11 Dec export); nothing else of it is counted either way.
 MIRROR_GONE_10 = ("1.0 (patch 1.0.0, Atziri's Rule): \"The Mirror of Refraction skill can no longer create additional "
                   "Projectiles from shattering Mirrors\": no copies, so no copy hits, loop or copy returns on the boss "
-                  "(the 0.5 reading under POE2_RULES=0.5); what the mirror still does in 1.0 is UNVERIFIED until the 1.0 "
-                  "skill text")
+                  "(the 0.5 reading under POE2_RULES=0.5): the cautious headline.")
+# (GEMR25 row 5; the manager 17 Dec 09:10: "cautious 0 copies + the files' 7 as a row") the 1.0 export (game 27434897
+# act_int.lua MirrorOfRefractionPlayer) still gives the skill base_number_of_projectiles 7 and the copying text, so the
+# patch note and the game files disagree: the headline keeps the patch note's 0 (MIRROR_GONE_10), and the files'
+# reading (this model with files=True: the copies as in 0.5, at the 1.0 numbers) is a labelled row, never applied.
+MIRROR_FILES_ROW = "the 1.0 game files' 7 copies"
 
 
 # (GEM35; RESEARCH47 R47-2, research/infinite-builds-r47.md item 5, the manager 12:00: the Witchhunter / Ritualist
@@ -11843,8 +11847,10 @@ def mirror_out_share(radius: float, metres: float, presence: float = 0.0, copies
 
 def mirror_of_refraction_model(skills: list[Skill], main: Skill | None, stats: dict, config: dict | None = None,
                                forbidden: set[str] = frozenset(), loop: str = "",
-                               moves: tuple[float, str] = (0.0, ""), dodges: float = 0.0) -> tuple[list[dict], list[dict]]:
+                               moves: tuple[float, str] = (0.0, ""), dodges: float = 0.0,
+                               files: bool = False) -> tuple[list[dict], list[dict]]:
     """Mirror of Refraction's copies on the boss from the main Spell's projectiles, which pierce the mirror (see above).
+    (GEMR25) `files`: read the copies as the 1.0 game files give them even under the 1.0 rules (MIRROR_FILES_ROW).
     `loop`: mirror_loop_source's words (the copies return and shatter every mirror). `moves`: (the boss's forced moves a
     second, how) that break the loop (GEM44, R60-9); `dodges`: the player's dodge rolls a second (a row only). (GEM50)
     stats["PresenceRadius"] (tenths of a metre): the mirrors' disc."""
@@ -11854,8 +11860,14 @@ def mirror_of_refraction_model(skills: list[Skill], main: Skill | None, stats: d
     if mirror is None or MIRROR_ENTRY in forbidden:
         return [], []
     label = f"{MIRROR_OF_REFRACTION}: copied projectiles on the boss*"
-    if rules10.on():  # (R10 MECHBC1; 1.0.0 line 379, see MIRROR_GONE_10)
-        return [], [{"label": label, "value": "x1", "confidence": "HIGH", "entry": MIRROR_ENTRY, "basis": MIRROR_GONE_10}]
+    if rules10.on() and not files:  # (R10 MECHBC1; 1.0.0 line 379, see MIRROR_GONE_10)
+        _mods, row = mirror_of_refraction_model(skills, main, stats, config, forbidden, loop, moves, dodges, files=True)
+        row_text = (f" Row (MIRROR_FILES_ROW, GEMR25: the 1.0 game files, game 27434897 act_int.lua "
+                    f"MirrorOfRefractionPlayer, still carry base_number_of_projectiles 7 and the text 'copying the "
+                    f"projectiles in a nova around the destroyed mirror'; the patch note and the files disagree, both "
+                    f"written down): {row[0]['value']}, {row[0]['basis']}" if row else "")
+        return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": MIRROR_ENTRY,
+                     "basis": MIRROR_GONE_10 + row_text}]
     base = number(mirror.level_stats.get(REPEAT_STAT)) / 1000
     copies = number(mirror.level_stats.get(MIRROR_COPIES_STAT))
     if main is None or not main.spell or base <= 0 or copies <= 0:
@@ -13340,8 +13352,27 @@ MODEL_FIELDS.extend(f for f in ("Devotion",) if f not in MODEL_FIELDS)  # (MECH9
 # rate, as Ember Fusillade's in POE2T2102: UNVERIFIED for it; GEM13's probe POE2T2111 scored it 0 as a main skill: the
 # search doesn't set up the staff that grants it). Its 3 chains don't change a lone boss's count.
 # skill -> (entry, the defaults used when the gem's own aren't read: wait s, more % per previous, cap)
+# (GEMR23; MECHR18's Winter Fusillade row, winter_fusillade_maximum_number_of_stages, an OVERCOUNT) Shard of Winter (the
+# gem; Frigid Wand) and Arohongui's Bloodmoon (Shattered Moon): 1.0 overlay act_int.lua ShardOfWinterPlayer /
+# ArohonguiBloodMoonPlayer, game 27464856 shard_of_winter.csd / arohongui_blood_moon.csd: "Conjure a Frozen Shard that
+# hovers above you and grows each time you recast this spell. After a short duration, the Shard launches at an enemy
+# ... The area of the impact grows the larger the Shard becomes"; "Ice Shard can accumulate up to {0} Stage / Modifiers to
+# number of Projectiles instead apply to number of Stage accumulated"; "+0.1 m to Explosion radius per Stage";
+# blazing_cluster_maximum_number_of_projectiles_allowed 1 at every level (ONE shard at a time), base_skill_effect_duration
+# 1300 (its hover), cast time 0.4 s; no damage-per-Stage stat (checked: both skills' constant and per-level stats, both
+# .csd files; poe2db's Shard of Winter page, 17 Dec: no damage per Stage or recast, nothing on the hover restarting).
+# Arohongui's adds Bleed chance and Freeze buildup per Stage (not damage). PoB reads none of these (checked: SkillStatMap
+# / Modules for "blazing_cluster|winter_fusillade": none; no earlier reader on any open lane tip, 17 Dec) and scores one
+# impact a cast at the cast rate. So the Fusillade model with a cap of 1 and no per-shard more: one impact a cast + the
+# hover, recasts during the hover growing only its area (MEDIUM: the data names no damage per Stage; RE-CHECK at 1.0,
+# r10/recheck/GEMR23.md). Row: PoB's one impact a cast (the upper bound, were a Stage to carry a cast's damage).
 EMBER_SKILLS = {EMBER_SKILL: (EMBER_ENTRY, EMBER_DURATION, EMBER_MORE, EMBER_CAP),
-                "His Scattering Calamity": ("model-gem13-scattering-calamity-fusillade", 0.7, 10.0, 8)}
+                "His Scattering Calamity": ("model-gem13-scattering-calamity-fusillade", 0.7, 10.0, 8),
+                "Shard of Winter": ("model-gemr23-shard-of-winter", 1.3, 0.0, 1),
+                "Arohongui's Bloodmoon": ("model-gemr23-arohongui-bloodmoon", 1.3, 0.0, 1)}
+EMBER_GROWS = frozenset({"Shard of Winter", "Arohongui's Bloodmoon"})  # (GEMR23: one conjured thing that grows)
+EMBER_UNITS = {EMBER_SKILL: "Ember", "His Scattering Calamity": "Wellsprite", "Shard of Winter": "Shard",
+               "Arohongui's Bloodmoon": "Bloodmoon"}  # (GEMR23: what each one conjures, for the note)
 # (GEM71; RESEARCH95 R95-1, research/ember-fusillade-recast-mid-sequence-r95.md, MEDIUM: an OVERCOUNT closed) A recast
 # STOPS the launch sequence (the unfired Embers are kept with their timer reset, not lost: patch 0.3.0b's Wildshards fix,
 # forum 3634115, a 0.4 clip), so a full Fusillade of n needs (n - 1) launch gaps with no recast after the wait: the cycle
@@ -13470,7 +13501,7 @@ def ember_fusillade_model(main: Skill | None, stats: dict,
     if speed <= 0:
         return [], []
     entry, base_wait, base_more, base_cap = EMBER_SKILLS[main.name]
-    skill, unit = main.name, ("Wellsprite" if main.name != EMBER_SKILL else "Ember")
+    skill, unit = main.name, EMBER_UNITS.get(main.name, "Wellsprite")
     cap = int(number(main.level_stats.get(EMBER_CAP_STAT)) or base_cap)
     more = number(main.level_stats.get(EMBER_MORE_STAT)) or base_more
     wait = number(stats.get("Duration")) or base_wait
@@ -13504,6 +13535,16 @@ def ember_fusillade_model(main: Skill | None, stats: dict,
                         if launch > 0 else "")
                      + f" so the Fusillade fires (recasting resets the wait). Casting without pause: no {unit}s fire; "
                      f"this rhythm: x{factor:.3f} of PoB's number.")}
+    if main.name in EMBER_GROWS:  # (GEMR23: one shard that grows; its text says nothing of a recast resetting it)
+        note["confidence"] = "MEDIUM"
+        note["label"] = f"{skill}: one {unit} at a time, an impact a cast + its hover*"
+        note["basis"] = (f"one {unit} at a time (cap {cap}): a cast, then its {wait:.2f} s hover, then one impact: "
+                         f"{rate:.2f} impacts a second against PoB's {speed:.2f} (one impact a cast). A recast during the "
+                         f"hover adds a Stage: +0.1 m of impact radius (Arohongui's: Bleed chance and Freeze buildup), "
+                         f"no damage (no damage-per-Stage stat in the 1.0 data; RE-CHECK at 1.0). Row: PoB's one impact a "
+                         f"cast, x1.000 (were each Stage to carry a cast's damage)")
+        note["play"] = (f"Cast {skill} and let the {unit} launch ({wait:.1f} s); casting again while it hovers only grows "
+                        f"its area: x{factor:.3f} of PoB's number (one impact a cast).")
     hits = n / ember_cycle(casts, speed, wait, n, gap) / speed  # (the Embers a second over PoB's one a cast)
     return hit_and_damage_mods(skill, factor, hits, n / casts), [note]  # (each Ember's more: hit and Ignite)
 
@@ -17881,6 +17922,15 @@ def flameblast_model(main: Skill | None, stats: dict,
 # to radius, up to 3 metres", which hints they follow one another, but the only aftershock timing stats are
 # aftershock_delay_ms, cascade_aftershock_delay_ms and vaal_earthquake_aftershock_delay_ms: no per-Aftershock interval).
 # Rows: a standing boss (x1, the reading before), every move its mean length.
+# (GEMR21, MECHR18's unread row attack_speed_cannot_be_modified; an OVERCOUNT with Attack Speed, an UNDERCOUNT without)
+# "This Skill has its own Attack time, which is not affected by your weapon's attack speed and cannot be modified"
+# (the 1.0 overlay's SuperchargedSlamPlayer description, the same in vendor PoB's; both sets carry the stat, 1.0
+# attackTime 850 at every level). PoB maps no reader for it (checked: vendor PoB SkillStatMap.lua / Modules, the 1.0
+# overlay, every lane tip's builder / engine / ledger) and times the main hand by the WEAPON's rate x increased Attack
+# Speed (CalcOffence 2877-2980; level.attackTime is read only on its off-hand path): real PoB POE2T31339, Supercharged
+# Slam skeleton, Time 1.50 s a stage, 1.00 s with +50% increased Attack Speed (our score 66.6 -> 91.5). So the channel's
+# stage time T is the skill's OWN attack time (the bridge's baseAttackTime, 0.85 s), and PoB's Time only says what PoB
+# counted (its hold, to undo). Action / Skill Speed taken as not moving it either ("cannot be modified", MEDIUM).
 SLAM, SLAM_ENTRY = "Supercharged Slam", "model-gem19-supercharged-slam-stages"
 SLAM_MORE_STAT, SLAM_MAX_STAT = "channelled_slam_damage_+%_final_per_stage", "channelled_slam_max_stages"
 SLAM_MORE, SLAM_MAX, SLAM_END, SLAM_MIN = 40.0, 3, 1.0, 1.0  # (the game's values, as fallbacks)
@@ -17915,10 +17965,16 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
         still_fixed = bosses.still_there(stats, slam_radius, slam_delay, moves="fixed")[0]
     # (PoB's per-stage time, its output.Time (HitTime = Time x stages, CalcOffence 3146); else its hit time now / the stage,
     # which reads the minimum channel where the stage is short of it)
-    per_stage = number(stats.get("Time")) or (1 / speed) / pob_stage
+    pob_per_stage = number(stats.get("Time")) or (1 / speed) / pob_stage
+    # (GEMR21: the game's own attack time a stage, which Attack Speed doesn't modify; PoB's where the bridge gives none)
+    own_time = number(main.base_attack_time) / 1000
+    per_stage = own_time if own_time > 0 else pob_per_stage
 
     def hold(s: int) -> float:
         return max(s * per_stage, minimum)
+
+    def pob_hold(s: int) -> float:  # (what PoB counts at s stages: its own per-stage time)
+        return max(s * pob_per_stage, minimum)
 
     def value(s: int) -> float:
         return (1 + more * s) * (1 + s * ratio * still) / (hold(s) + end)
@@ -17926,14 +17982,14 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
     stages = max(range(1, top + 1), key=lambda s: (value(s), s))
     release = ((1 + stages * ratio * still) if scored == "Impact" else (1 / ratio + stages * still) if ratio > 0
                else 1.0)
-    factor = release / (1 + stages) * hold(stages) / (hold(stages) + end)
+    factor = release / (1 + stages) * pob_hold(stages) / (hold(stages) + end)
     mods = []
     if stages != 1:
         mods.append(raw_mod(f"Multiplier:{SLAM.replace(' ', '')}Stage", "BASE", stages - 1, main.name))
     if abs(factor - 1) > 1e-9:
         mods.append(with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name),
-                                 hold(stages) / (hold(stages) + end)))  # (the end animation: time without hits)
-    pob1 = (1 + more) * 2 / hold(1)  # (PoB's own reading at stage 1, in the same units as value())
+                                 pob_hold(stages) / (hold(stages) + end)))  # (the end animation: time without hits)
+    pob1 = (1 + more) * 2 / pob_hold(1)  # (PoB's own reading at stage 1, in the same units as value())
     scored_one = 1.0 if scored == "Impact" else ratio
     return mods, [{
         "label": f"{main.name}: {stages} stage{'s' if stages != 1 else ''} a channel, Impact + {stages} Aftershock"
@@ -17944,6 +18000,9 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
                   f"Aftershock {ratio:.2f}x the Impact's hit, from PoB's two sets), {stages} of {top} stages (the most "
                   f"damage a second: a {hold(stages):.2f} s channel, {per_stage:.2f} s a stage, at least {minimum:g} s, + "
                   f"the {end:g} s end animation)"
+                  + (f"; {per_stage:.2f} s a stage is the skill's own Attack time, which Attack Speed cannot modify "
+                     f"(PoB's {pob_per_stage:.2f} s from the weapon x Attack Speed, undone)"
+                     if abs(per_stage - pob_per_stage) > 1e-6 else "")
                   + (f"; the Aftershocks land {slam_delay:g} s after the Impact, on the boss only if he is still in "
                      f"their {slam_radius:.2f} m area: {still_how}: x{still:.3f} on them (rows: a standing boss x1, "
                      f"every move its mean length x{still_fixed:.3f})" if still < 1.0 else "")),
@@ -37650,6 +37709,12 @@ TIME_LINE = "1% more Attack and Cast Speed"
 # (Search.bypass_round: BYPASS_CUTS, scored for real with the ledger in place). Absent: 0, every extra use as before.
 BYPASS_CUT = "_bypass_cut"
 BYPASS_CUTS = (0.0, 0.25, 0.5, 0.75, 1.0)
+# (GEMR25 row 1; the manager 17 Dec 09:10, the repo's no-flat-rates rule) which Frenzy / Power spender gets a charge
+# first is the player's press order: the 1.0 texts set none (KeywordPopups Charges: "can be consumed to fuel many
+# skills"; its Consume priority rule is for Debuffs on enemies; game 27464856). A press choice the search walks
+# (Search.consume_order_round, both orders scored for real): present (1), the CONSUMES_ALL skills a player presses
+# (conditions.CONSUME_FIRST_SKILLS) spend before the one-a-use consumers; absent, after them (MECHC51's order).
+CONSUME_FIRST = "_consume_first"
 # (TIME2, the manager's ruling 3, 2 Dec) The DEDUCTIONS: a model that adds a source of its own takes the player's time
 # for its presses off its OWN added DPS (the main skill's DPS x the share of the fight the presses take: Eternal Hunt's,
 # Mirror Breaker's and the Sniper's Gas Arrow Commands, the djinn Commands, Inevitable Agony, a pressed Dark / Abyssal
