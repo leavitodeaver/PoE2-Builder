@@ -541,7 +541,104 @@ def charge_source_round(search, deadline: float) -> list[dict]:
     for kind, name, where, value, _ in tries[CHARGE_SOURCE_TRIES:]:
         rows.append({"source": name, "where": where, "kept": False,
                      "why": f"not tried: only the {CHARGE_SOURCE_TRIES} largest sources are tried (search effort)"})
+    rows.extend(protect_with_source(search, tries, rows, start, rates0, before, hard, weight, spent0, deadline))
     return rows
+
+
+# (ROLES8, POE2T33702 on run1 + Coil; THE USER 17 Dec: "thawing charm if there is no freeze protection, dousing if there
+# is no ignite protection") A protective charm (its base's buff: immunity to the ailment that triggers it, PoB 1.0
+# Bases/flask.lua) is up a few % without a charge source (run1: 1.3%, 3.8-4.7% at 0.27 charges/s, under the 7%
+# switch-on) and 17-33% with "Charms use no Charges", while the worn Ruby / Sapphire fire 0 times against the worst case.
+# So after the single tries: the source that made the worn charms fire most, TOGETHER with each protective charm whose
+# trigger fires against the boss that inflicts its ailment (flasks.protect_read: the build lacks that protection, else
+# its rate is 0), in place of the worn charm used least (one of each base; your own charm too: advice, restored).
+# At most PROTECT_TRIES. A row each: with it / without it.
+PROTECTIVE_BASES = ("Thawing", "Dousing", "Grounding", "Staunching", "Antidote")
+PROTECT_TRIES = 3  # (LOW, search effort)
+
+
+def _apply(search, kind: str, where: str, value: float, what) -> None:
+    build, gear = search.build, search.gear
+    if kind == "item":
+        gear.put(where, what)
+        return
+    setattr(build, CHARM_FREE_TRIAL if value == NO_CHARGES else CHARM_CHARGE_TRIAL,
+            True if value == NO_CHARGES else value)
+    for step in (getattr(gear, "sync_flasks", None), getattr(build, "refresh", None)):
+        if step is not None:
+            step()
+
+
+def _clear(build) -> None:
+    for attr in (CHARM_CHARGE_TRIAL, CHARM_FREE_TRIAL):
+        if hasattr(build, attr):
+            delattr(build, attr)
+
+
+def protect_with_source(search, tries: list, rows: list, start, rates0: dict, before: float, hard, weight,
+                        spent0: float, deadline: float) -> list[dict]:
+    """The combined tries above; the build left as `start`."""
+    from builder.search.flasks import CHARM_SLOTS, Charges, uses_per_second
+    from builder.search.gear import hard_count
+
+    build, gear = search.build, search.gear
+    tried = [r for r in rows if "with" in r]
+    if not tried or clock.now() > deadline:
+        return []
+    best = max(tried, key=lambda r: sum(u[1] for u in r["with"]["uses"]))
+    spec = next((t for t in tries if t[1] == best["source"] and t[2] == best["where"]), None)
+    if spec is None:
+        return []
+    kind, name, where, value, what = spec
+    used = {u[0]: u[1] for u in best["with"]["uses"]}
+    worn = [(s, build.equipped[s]) for s in CHARM_SLOTS if s in gear.slots and build.equipped.get(s) is not None]
+    worn = [(s, o) for s, o in worn if not any(b in o.name for b in PROTECTIVE_BASES)]
+    if not worn:
+        return []
+    slot, was = min(worn, key=lambda so: (used.get(so[1].name, 0.0), CHARM_SLOTS.index(so[0])))
+    others = {getattr(o, "base", None) or o.name for s, o in build.equipped.items()
+              if o is not None and s != slot and s in CHARM_SLOTS}
+    _apply(search, kind, where, value, what)
+    gain = Charges.of(build)
+    options = [o for o in gear.candidates(slot) if gear.allowed(slot, o) and any(b in o.name for b in PROTECTIVE_BASES)
+               and (getattr(o, "base", None) or o.name) not in others]
+    infos = gear.flask_info([o.raw for o in options]) if options else []
+    ranked, bases = [], set()
+    for rate, option in sorted(((float(uses_per_second(i or {}, gain, o.raw, None)[0]), o)
+                                for o, i in zip(options, infos)), key=lambda r: (-r[0], r[1].name)):
+        base = getattr(option, "base", None) or option.name
+        if rate > 1e-9 and base not in bases:
+            ranked.append(option)
+            bases.add(base)
+    _clear(build)
+    build.restore(start)
+    build.trigger_rates = dict(rates0)
+    out = []
+    objective = build.objective
+    for option in ranked[:PROTECT_TRIES]:
+        if clock.now() > deadline:
+            out.append({"source": f"{name} + {option.name}", "where": slot, "kept": False,
+                        "why": "the round's time ran out before it"})
+            break
+        _apply(search, kind, where, value, what)
+        gear.put(slot, option)
+        gear.settle()
+        if getattr(gear, "reweigh", None) is not None:
+            gear.reweigh()
+        with_it = charm_state(search)
+        ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
+              and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
+              and build.spent() <= max(search.ctx.budget, spent0) + 1e-9)
+        _clear(build)
+        build.restore(start)
+        build.trigger_rates = dict(rates0)
+        out.append({"source": f"{name} + {option.name} in {slot} (in place of your {was.name})", "where": slot,
+                    "kind": "combo", "value": best["value"], "range": best.get("range"), "with": with_it,
+                    "without": best["without"], "kept": ok,
+                    "why": "" if ok else ("the score not higher" if with_it["score"] <= before + EPSILON else
+                                          "a floor, a game limit or the budget")})
+    gear.charges = Charges.of(build)
+    return out
 
 
 def source_notes(rows: list[dict]) -> list[str]:
@@ -562,7 +659,8 @@ def source_notes(rows: list[dict]) -> list[str]:
         before, after = row["without"].get("score") or 0.0, row["with"].get("score") or 0.0
         gain = (after / before - 1) if before else 0.0
         what = (f"{row['source']} in {row['where']}" + (f", {row['price']:.2f} divine" if row.get("price") else "")
-                if row.get("kind") == "item" else
+                if row.get("kind") == "item" else f"{row['source']} (a charge source and a protective charm together)"
+                if row.get("kind") == "combo" else
                 (f"{row['source']} (the line alone" if row["value"] == "Charms use no Charges" else
                  f"{row['source']} at {row['value']} a second (its range {row['range'][0]:g}-{row['range'][1]:g}")
                 + "; the "

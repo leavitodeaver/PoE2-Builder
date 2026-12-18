@@ -214,3 +214,28 @@ def test_no_charges_line_is_tried_when_no_helmet_carries_it(sources):
     assert not hasattr(search.build, charm_feed.CHARM_FREE_TRIAL) and search.build.score == 10.0
     assert any("Elevore's 'Charms use no Charges' (helmet unique) (the line alone" in n
                for n in charm_feed.source_notes(rows))
+
+
+def test_a_protective_charm_is_tried_with_the_best_source_in_place_of_the_least_used_charm(sources):
+    """POE2T33702: a protective charm is up a few % without a charge source; the round tries the source that made the
+    worn charms fire most TOGETHER with each protective charm that fires (one per base), in place of the worn charm used
+    least; advice only, restored."""
+    make, charm_feed = sources
+    thaw = SimpleNamespace(name="Thawing Charm", raw="thaw", base="Thawing", price=0.0, confidence=None)
+    douse = SimpleNamespace(name="Dousing Charm", raw="douse", base="Dousing", price=0.0, confidence=None)
+    search = make({"Charm 1": [thaw, douse], "Charm 2": [thaw, douse]})
+    settle = search.gear.settle
+
+    def settle_protect():
+        settle()
+        search.build.score += sum(3.0 for o in search.build.equipped.values() if o is not None and o.raw == "thaw")
+    search.gear.settle = settle_protect
+    rows = charm_feed.charge_source_round(search, deadline=1e18)
+    combos = [r for r in rows if r.get("kind") == "combo"]
+    assert [r["source"].split(" + ")[1].split(" in ")[0] for r in combos] == ["Dousing Charm", "Thawing Charm"]
+    thawing = next(r for r in combos if "Thawing" in r["source"])
+    assert "gloves essence" in thawing["source"] and "in Charm 1 (in place of your Ruby Charm)" in thawing["source"]
+    assert thawing["kept"] and thawing["with"]["score"] == pytest.approx(10.0 + 4 * 0.27 + 3.0)
+    b = search.build
+    assert b.equipped["Charm 1"].name == "Ruby Charm" and b.score == 10.0 and not hasattr(b, charm_feed.CHARM_CHARGE_TRIAL)
+    assert any("a charge source and a protective charm together" in n for n in charm_feed.source_notes(rows))
