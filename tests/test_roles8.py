@@ -242,6 +242,9 @@ def test_the_build_s_weaknesses_are_ranked_from_its_own_protections():
     assert "no increase" in bare[0]["how"]
     gated = charm_feed.build_weaknesses(B(_gain(), 500.0), SimpleNamespace(dps_gate=1000.0))
     assert gated[0]["weakness"] == "DPS" and gated[0]["weight"] == pytest.approx(1.5)
+    # (POE2T33705) a threshold a hair over its half-Life base is no increase: the ailments keep their place before Slow
+    hair = charm_feed.build_weaknesses(B(_gain(threshold=500.4), 500.0), SimpleNamespace())
+    assert [w["weakness"] for w in hair[:3]] == ["Ignite", "Freeze", "Shock"] and hair[0]["weight"] == 1.0
     # a doubled Ailment Threshold and 100% Freeze avoidance: Stun / Slow lead
     # (the base Ailment Threshold is HALF of Life: 500 of 1,000 is no increase, 1,000 is +100%)
     guarded = charm_feed.build_weaknesses(B(_gain({"Freeze": 100}, threshold=1000.0), 1.0), SimpleNamespace())

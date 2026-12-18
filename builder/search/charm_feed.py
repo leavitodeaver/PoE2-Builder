@@ -574,6 +574,7 @@ WEAKNESS_TRIES = 3  # (LOW, search effort: each try is a put, a settle and a wei
 # equal to half their Life", game-27491293; PoB CalcSetup 73, AilmentThreshold BASE 50% of Life); the base Stun Threshold
 # is maximum Life (KeywordPopups "Your base Stun Threshold is equal to your maximum Life")
 AILMENT_THRESHOLD_BASE = 0.5
+THRESHOLD_NOISE = 0.01  # (LOW, rounding: a threshold within 1% of its base is "no increase", THE USER's tie order kept)
 WEAKNESS_MIN = 0.5  # (LOW, ranking rule: a weakness at half or more of "no protection at all")
 WEAKNESS_SECONDS = 240.0  # (LOW, search effort)
 
@@ -597,6 +598,7 @@ def build_weaknesses(build, request) -> list[dict]:
 
     def guard(name: str, avoid: float, threshold: float, what: str, base: float = 1.0) -> dict:
         up = max(threshold / (life * base) - 1.0, 0.0) if life > 0 else 0.0
+        up = 0.0 if up < THRESHOLD_NOISE else up  # (POE2T33705: PoB's 1,124 over a 1,123.5 base read as +0.04%)
         avoid = min(max(avoid, 0.0), 100.0)
         return {"weakness": name, "weight": (1.0 - avoid / 100.0) / (1.0 + up),
                 "how": f"{avoid:.0f}% {name} avoidance, {what} {threshold:,.0f} against its base {life * base:,.0f} "
@@ -686,13 +688,17 @@ def weakness_round(search, deadline: float) -> list[dict]:
         if w["weakness"] == "DPS":
             options = [o for o in options if not any(b in o.name for b in PROTECTIVE_BASES)]
             scored = gear.deltas(slot, [o.raw for o in options]) if options else []
-            ranked = [o for (sc, _), o in sorted(zip(scored, options), key=lambda r: (-r[0][0], r[1].name))]
+            # (POE2T33705: every charm's what-if was ~0 and a plain Golden Charm, which never fires on a lone boss, was
+            # offered) only a charm PoB's what-if says raises the score
+            ranked = [o for (sc, _), o in sorted(zip(scored, options), key=lambda r: (-r[0][0], r[1].name))
+                      if sc > build.score + EPSILON]
         else:
             ranked = sorted([o for o in options if WEAKNESS_CHARMS[w["weakness"]] in o.name],
                             key=lambda o: (getattr(o, "price", 0.0) or 0.0, o.name))
         if not ranked:
-            rows.append({**w, "why": f"no {WEAKNESS_CHARMS.get(w['weakness'], 'damage')} charm on offer for "
-                                     f"{slot} within the budget"})
+            rows.append({**w, "why": (f"no charm on offer raises your DPS in {slot} (PoB's what-if; within the budget)"
+                                      if w["weakness"] == "DPS" else
+                                      f"no {WEAKNESS_CHARMS[w['weakness']]} charm on offer for {slot} within the budget")})
             continue
         option, was = ranked[0], build.equipped.get(slot)
         taken.add(option.name)
@@ -730,6 +736,9 @@ def weakness_notes(rows: list[dict]) -> list[str]:
             f"{row['slot']} in place of {('your ' + row['was']) if row['was'] else 'an empty slot'}"
             + (f", with {row['source']} feeding your charms" if row.get("source") else "")
             + (f"; up {up:.0%} of the fight" if isinstance(up, float) else "")
+            + ("; it fires only when the boss inflicts it, and the worst case's reading has none, so its protection is "
+               "there for the bosses that do (THE USER 18 Dec: picked for the build, not a boss)"
+               if isinstance(up, float) and up <= 0 and row["weakness"] != "DPS" else "")
             + f". With it the build scores {after} ({gain:+.1%}); without it {before}. Offered for the weakness, not the "
               f"score (THE USER 18 Dec); the swap is yours to make (ROLES8)")
     return notes
