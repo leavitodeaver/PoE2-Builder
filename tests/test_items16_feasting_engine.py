@@ -47,9 +47,15 @@ def engine10():
                 os.environ[k] = v
 
 
-def test_feasting_blade_on_real_pob(engine10):
+def test_feasting_blade_on_real_pob(engine10, monkeypatch):
     from builder.request.schema import BuildRequest
-    from builder.search import models, recovery, r10_models10 as r
+    from builder.search import models, recovery, r10_gemr1, r10_models10 as r
+    # (GEMR32, TRAIN185 push blocker, a STALE test setup, not a code fault) This test pins the bridge's Leech window
+    # and the Tithe readers on a Strike main. Since gem-10 931daf160 (GEMR7) Eviscerate needs a Frenzy Charge a use:
+    # with none reaching it (this bare skeleton has no Frenzy source) it can't be used and r10_gemr1.eviscerate_for
+    # puts a -100% Damage MORE on it (no flat rate), so the build dealt 0 and its LifeLeechRate read 0 (POE2T32567).
+    # That is right for such a build; it isn't what this test is about, so the Frenzy model is left out here.
+    monkeypatch.setattr(r10_gemr1, "eviscerate_for", lambda *a, **k: ([], []))
     from builder.search.assumptions import enemy_level
     from builder.search.context import Context, ItemOption, make_payload
     from builder.search.inner import Search
