@@ -1197,7 +1197,9 @@ class AldurConverter:
 
     def __init__(self, ctx: Context, fraction: float) -> None:
         self.fraction = fraction
-        self.ranges = {m["id"]: mod_lines(m) for m in ctx.data.mods.get("Item", [])}
+        # (ITEMS27) the Desecrated rows too: the rune transforms "all ... modifiers on the item" (Gear.aldur_trial's
+        # Desecrated add-on, aldur_desecrated)
+        self.ranges = {m["id"]: mod_lines(m) for kind in ("Item", "Desecrated") for m in ctx.data.mods.get(kind, [])}
         self._memo: dict[tuple[str, str], Affix | None] = {}
 
     def convert(self, affix: Affix, target: str) -> Affix | None:

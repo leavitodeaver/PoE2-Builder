@@ -2410,6 +2410,13 @@ class Gear:
             if s - self.lam * filled_price >= value - EPSILON:
                 bought, converted, price = bought + utility, filled, filled_price
                 value = s - self.lam * filled_price
+        desecration = None  # (ITEMS27: one Desecrated affix on the Aldur rare, transformed by the rune too)
+        if desecrated.enabled() or desecrated.breach_enabled():
+            extra = self.aldur_desecrated(slot, base, level, pools, limits, bought, converted, rune, target, value,
+                                          rune_price, left, deadline)
+            if extra is not None:
+                bought, converted, price, value, steps, affix = extra
+                desecration = (affix, steps)
         plain = current - self.lam * rare_price(slot, chosen)
         others = [n for n in self.runes.candidates(base, False) if self.runes.price(n, slot) is not None
                   and not ((limit := self.runes.limit(n)) and used.get(limit[0], 0) >= limit[1])
@@ -2427,11 +2434,80 @@ class Gear:
                 f"its equivalent, tier for tier (deterministic; poe2db's 78-row table). Modifiers added after socketing "
                 f"are not transformed. The base's implicit is assumed untouched (UNVERIFIED, R52-5, R55-4). A Fractured modifier is not transformed (0.5.1 Hotfix 8): buy a copy with none among the lines it must change")
         implicit = aldur_implicit_row(base["name"], target)
+        steps: tuple = ()
+        if desecration is not None:
+            affix, steps = desecration
+            plain_bought = [a for a in bought if a is not affix]
+            note = (f"{rune} + one Desecrated modifier ({affix.desecrated}, {affix.type}): buy the rare with the other "
+                    f"affixes and that slot open ({rare_price(slot, plain_bought):.3g} div), Desecrate and reveal "
+                    f"'{' / '.join(affix.lines)}' (the steps below; MEDIUM with a lord Omen, LOW without: desecrated.py), "
+                    f"then socket {rune} ({0.0 if ssf else rune_price:.3g} div, socket-bound): it transforms every "
+                    f"modifier in an element it changes, the Desecrated one too (the rune's text 'all ... modifiers on "
+                    f"the item'; the game's Converted* Chaos twins of Desecrated rows; MEDIUM-HIGH, no live listing "
+                    f"read: UNVERIFIED), tier for tier. A Fractured modifier is not transformed (0.5.1 Hotfix 8). The "
+                    f"base's implicit is assumed untouched (UNVERIFIED, R52-5, R55-4)")
         return ItemOption(f"Rare {base['type']}", base["name"], base["type"], base.get("subType"),
                           rare_text(slot, base, level, converted, runes=[rune]), False, None if ssf else price,
-                          "ssf" if ssf else f"estimate (craft route: {rune})", base_option.level, rare=True,
+                          "ssf" if ssf else (f"estimate (craft route: Desecration + {rune})" if desecration is not None
+                                             else f"estimate (craft route: {rune})"), base_option.level, rare=True,
                           affixes=tuple(line for a in converted for line in a.lines), runes=(rune,), bound=(rune,),
-                          craft_route=(note, *implicit))
+                          craft_route=(note, *steps, *implicit))
+
+    def aldur_desecrated(self, slot: str, base: dict, level: int, pools, limits: dict, bought: list, converted: list,
+                         rune: str, target: str, value: float, rune_price: float, left: float, deadline: float):
+        """(ITEMS27; the manager 18 Dec 00:26, an UNDERCOUNT) The Aldur rare with ONE Desecrated affix too, converted by
+        the rune like the rest: (bought, converted, price, value, steps, affix) when it beats `value` after prices, else
+        None. Legal (MEDIUM-HIGH): the rune "Transforms all <E> modifiers on the item" (game ModRunes text), no exception
+        but Fractured ones (0.5.1 Hotfix 8); the game holds weight-0 Chaos twins of Desecrated rows that only Betrayal
+        of Aldur can make (ConvertedAbyssChaosPenetration, ConvertedAbyssModQuarterstaffChaosAndAilment1), and poe2db's
+        current equivalence table lists those rows (75 / 76). No live listing with both was read (UNVERIFIED). Route:
+        Desecrate and reveal first (desecrated.craft_price, on the rare with that slot open), then socket the rune.
+        Placed where its side has room or in place of each modifier of its side, as desecrated_trial does."""
+        if desecrated.family(base["type"]) is None or clock.now() > deadline:
+            return None
+        converter = self.__dict__.get("_aldur_converters", {}).get(pools.roll)
+        routes = [r for r, on in (("bone", desecrated.enabled()), ("breach", desecrated.breach_enabled())) if on]
+        if converter is None or not routes:
+            return None
+        ssf = self.ctx.ssf
+        prices = self.ctx.desecration_prices if not ssf else {m: 0.0 for m in desecrated.MATERIALS}
+        groups = held_keys(bought)
+        raw = value + self.lam * (rare_price(slot, bought) + rune_price)  # (the Aldur rare's score before prices)
+        trials = []  # (bought, converted, price, steps, the Desecrated affix)
+        for route in routes:
+            pool = self.desecrated_pools(route)
+            fresh = [a for a in pool.pool(base["name"]) if a.group not in groups and a.type in limits
+                     and converter.convert(a, target) is not None]
+            if not fresh or clock.now() > deadline:
+                continue
+            screen = self.deltas(slot, [rare_text(slot, base, level, converted + [converter.convert(a, target)],
+                                                  runes=[rune]) for a in fresh])
+            top = [a for s, a in sorted(((s, a) for (s, _), a in zip(screen, fresh)), key=lambda x: -x[0])
+                   if s > raw + EPSILON][:self.DESECRATED_KEEP]
+            for a in top:
+                for c in pool.choices(a, bought):
+                    out = converter.convert(c, target)
+                    if out is None:
+                        continue
+                    if sum(1 for x in bought if x.type == c.type) < limits[c.type]:
+                        variants = [(list(bought), list(converted))]
+                    else:
+                        variants = [([x for x in bought if x is not b], [y for x, y in zip(bought, converted) if x is not b])
+                                    for b in bought if b.type == c.type]
+                    for kept, kept_out in variants:
+                        price, steps = desecrated.craft_price(
+                            base["type"], rare_price(slot, kept), c, *self.desecration_counts(base, pools, c, kept, route),
+                            prices, route)
+                        if price is not None and price + rune_price <= left + 1e-9:
+                            trials.append((kept + [c], kept_out + [out], price + rune_price, steps, c))
+        if not trials or clock.now() > deadline:
+            return None
+        scored = self.deltas(slot, [rare_text(slot, base, level, t[1], runes=[rune]) for t in trials])
+        best, i = max(((s - self.lam * t[2], i) for i, ((s, _), t) in enumerate(zip(scored, trials))), key=lambda x: x[0])
+        if best <= value + EPSILON:
+            return None
+        kept, kept_out, price, steps, affix = trials[i]
+        return kept, kept_out, price, best, steps, affix
 
     def serle_trial(self, slot: str, base: dict, base_option: ItemOption, level: int, pools, limits: dict, chosen: list,
                     current: float, left: float, deadline: float) -> ItemOption | None:
@@ -3088,6 +3164,23 @@ class Gear:
             pools[route] = AffixPools(self.ctx, "Desecrated", route)
         return pools[route]
 
+    def desecration_counts(self, base: dict, pools, affix, kept: list, route: str) -> tuple[int, int, int]:
+        """The reveal's draw (desecrated.routes, RESEARCH34 R33-20) for `affix` on a rare holding `kept`: (its lord's rows,
+        every row the bone gives, the ordinary rows) on its side. The side's ordinary rows (equal weights: 1 / side_odds
+        of any of its affixes; groups already on the item are still counted, the lower reading) + the Desecrated rows the
+        bone can give whose group the item doesn't hold (an Altered Collarbone: its Breach rows and the lord rows, R33-22)."""
+        ordinary = {}
+        for a in pools.pool(base["name"]):
+            if a.side_odds > 0:
+                ordinary[a.type] = round(1 / a.side_odds)
+        held = held_keys(kept)  # (ITEMS18: the rows the reveal can offer: none sharing a held family)
+        drawn = self.desecrated_pools(route).pool(base["name"])
+        if route == "breach":
+            drawn = drawn + self.desecrated_pools("bone").pool(base["name"])
+        side = [a for a in drawn if a.type == affix.type and a.group not in held]
+        return (sum(1 for a in side if a.desecrated == affix.desecrated) if route == "bone" else 0, len(side),
+                ordinary.get(affix.type, 0))
+
     def desecrated_trial(self, slot: str, base: dict, base_option: ItemOption, level: int, pools, limits: dict,
                          chosen: list, current: float, left: float, deadline: float) -> ItemOption | None:
         """(SEARCH30) The rare with one Desecrated affix, added where its side has room or in place of each modifier of
@@ -3102,22 +3195,8 @@ class Gear:
         ssf = self.ctx.ssf
         prices = self.ctx.desecration_prices if not ssf else {m: 0.0 for m in desecrated.MATERIALS}
 
-        # The reveal's draw (desecrated.routes, RESEARCH34 R33-20): the side's ordinary rows (equal weights: 1 / side_odds
-        # of any of its affixes; groups already on the item are still counted, the lower reading) + the Desecrated rows the
-        # bone can give whose group the item doesn't hold (an Altered Collarbone: its Breach rows and the lord rows, R33-22)
-        ordinary = {}
-        for a in pools.pool(base["name"]):
-            if a.side_odds > 0:
-                ordinary[a.type] = round(1 / a.side_odds)
-
         def counts(affix, kept, route) -> tuple[int, int, int]:
-            held = held_keys(kept)  # (ITEMS18: the rows the reveal can offer: none sharing a held family)
-            drawn = self.desecrated_pools(route).pool(base["name"])
-            if route == "breach":
-                drawn = drawn + self.desecrated_pools("bone").pool(base["name"])
-            side = [a for a in drawn if a.type == affix.type and a.group not in held]
-            return (sum(1 for a in side if a.desecrated == affix.desecrated) if route == "bone" else 0, len(side),
-                    ordinary.get(affix.type, 0))
+            return self.desecration_counts(base, pools, affix, kept, route)
 
         plain = current - self.lam * rare_price(slot, chosen)
         trials = []  # (affixes, the Desecrated affix, price, steps)
