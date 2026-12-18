@@ -19,3 +19,12 @@ def test_seed_overwrites_the_entry_under_the_new_key():
     assert re.search(r"removedSocketGroupList\[key\]\s*=\s*state", body)
     assert not re.search(r"if\s+not\s+skillSet\.removedSocketGroupList\[key\]", body)
     assert "#carried == 0" in body  # (nothing carried: PoB's own entry, if any, is left as it is)
+
+
+def test_seed_never_deep_copies_the_carried_state():
+    """(PARSE19, TRAIN185 push blocker: test_engine_models' reverse meta trial, 'equip: Modules/Common.lua:497: stack
+    overflow') copyTable(c.state) without noRecurse recursed into the carried supports' gemData / grantedEffect (PoB's
+    data, cyclic). Field values as they are and shallow support copies, as CalcSetup's cacheGrantedSkillGroupState."""
+    body = seed_body()
+    for call in re.findall(r"copyTable\(([^()]*)\)", body):
+        assert re.search(r",\s*true\s*$", call), call

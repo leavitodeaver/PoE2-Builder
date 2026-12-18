@@ -9819,7 +9819,11 @@ function bridge.granted.seed(slotName, item, carried)
 		-- (AUDIT100 A67-388, an OVERCOUNT risk) OVERWRITTEN, never kept: PoB leaves older saves under "Item:<id>:<name>"
 		-- keys, and with ids alternating a kept one restored an OLDER state over the search's later change (Full DPS
 		-- or enabled switched off on purpose came back on: POE2T30502). The carried state is the current one.
-		local state = copyTable(c.state)
+		-- (PARSE19, TRAIN185's test_the_reverse_meta_trial_...: 'Common.lua:497: stack overflow') the fields only, never
+		-- a deep copy of c.state (copyTable without noRecurse): that recursed into the carried supports, whose gemData / grantedEffect tables
+		-- point back into PoB's data. As CalcSetup's cacheGrantedSkillGroupState: the field values as they are, each
+		-- support a shallow copy
+		local state = copyTable(c.state, true)
 		state.gemList = { }
 		for i, support in ipairs(c.state.gemList) do
 			state.gemList[i] = copyTable(support, true)
