@@ -254,3 +254,31 @@ def test_perf186_kept_reads_are_checked_in_check_mode(monkeypatch):
 def test_perf186_active_switch_keeps_the_new_reads_too(monkeypatch):
     engine = make(monkeypatch, active="1")
     assert engine._cached_reads >= engine_module.CACHED_READS_PERF186 | {"activeSkills", "groups"}
+
+
+def test_perf186_write_epoch_moves_only_when_pob_may_have_changed(monkeypatch):
+    engine = make(monkeypatch)
+    start = engine.write_epoch()
+    engine.call("groups")
+    engine.call("facts", fields=["Life"])
+    engine.call("activeSkills")
+    assert engine.write_epoch() == engine.write_epoch()
+    reads = engine.write_epoch()
+    engine.call("groups")  # (reads only: no move)
+    assert engine.write_epoch() == reads
+    engine.call("setConfig", vars={})
+    after_write = engine.write_epoch()
+    assert after_write > reads
+    engine.call("groups")
+    assert engine.write_epoch() >= after_write
+    settled = engine.write_epoch()
+    engine.call("stats", fields=["Life"])
+    assert engine.write_epoch() == settled
+    engine.lua.run("build.mainSocketGroup = 2", "poke")  # (Lua run directly: seen before any call)
+    assert engine.write_epoch() > settled
+    assert start is not None
+
+
+def test_perf186_write_epoch_is_none_with_the_cache_off(monkeypatch):
+    engine = make(monkeypatch, "0")
+    assert engine.write_epoch() is None

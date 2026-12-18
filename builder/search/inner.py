@@ -6012,7 +6012,9 @@ def _apply_to_rest(search: Any) -> None:
     after the switch carried the models' own settling as the effect's (67daeb5342's Intimidate, POE2T10268: one apply
     0.9341, at rest 0.9237: the off state settled 254,474 -> 253,101 over two more applies)."""
     objective = search.build.objective
-    search.assumptions.apply()
+    from builder.search import rest_skip  # (PERF186 row 2: a quiet apply certifies the next one as a repeat)
+
+    rest_skip.apply(search.assumptions)
     if not WITHOUT_REST:
         return
     _rest_passes(search, objective.dps(search.build.stats), UPKEEP_REST_PASSES - 1)
@@ -6027,9 +6029,16 @@ def _rest_passes(search: Any, last: float, passes: int) -> None:
     it ended on the higher: no overcount), and a play note names it and the values that flip (_note_cycle). The loop
     itself is the owners' to fix; this is the safety net."""
     objective = search.build.objective
+    from builder.search import rest_skip
+
     seen = [(last, dict(search.build.stats))]
     for _ in range(passes):
-        if not search.assumptions.apply():
+        # (PERF186 row 2, the manager 18 Dec 06:23: exact, not approximate) the last apply was quiet (returned False,
+        # no PoB write, every value the models keep as it found it) and nothing has run since: this apply would repeat
+        # it and return False, the loop's own stop (builder/search/rest_skip.py's note). POE2_SEARCH_REST_SKIP=0: off.
+        if rest_skip.repeat_is_noop(search.assumptions):
+            return
+        if not rest_skip.apply(search.assumptions):
             return
         now = objective.dps(search.build.stats)
         seen.append((now, dict(search.build.stats)))

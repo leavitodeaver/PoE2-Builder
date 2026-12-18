@@ -338,6 +338,8 @@ def base_overrides_lua(rules: bool) -> str:
 
 
 class PobEngine:
+    writes = 0  # (PERF186 row 2: write_epoch; a class default for engines made without __init__ in tests)
+
     def __init__(self, pob_dir: Path = POB_DIR) -> None:
         slots.take()  # inside the PC queue: one of PoE2's 6 LuaJIT slots for this process, or PoolFull
         pob_dir = pob_dir.resolve()  # before chdir, so relative paths mean what the caller meant
@@ -354,6 +356,7 @@ class PobEngine:
         self._reads: dict[tuple[str, str], bytes] = {}  # (method, arguments) -> PoB's answer since the last other call
         self._reads_at = -1  # self.lua.calls after the last call made here: anything else run in Lua since drops them
         self.read_hits = 0
+        self.writes = 0  # (PERF186 row 2: write_epoch) calls that dropped the kept answers: anything not a read
         self._cache_rates = read_cache_rates()  # (MODEL19: useRates per group)
         self.rate_asks = self.rate_hits = 0
         self._rules10: bool | None = None  # (R10 ITEMS1: the rules the bridge was last told, BRIDGE_RULES10)
@@ -425,6 +428,7 @@ class PobEngine:
         cached = self._cached_reads
         if self.lua.calls != self._reads_at or (method not in cached and method not in PASSING_READS):
             self._reads.clear()
+            self.writes += 1
         if method == "useRates" and self._cache_rates:
             got = self._use_rates(args)
             if got is not None:
@@ -446,6 +450,15 @@ class PobEngine:
                                    f"cached: {payload[:2000]!r}; PoB's: {real[:2000]!r}")
         self._reads_at = self.lua.calls
         return json.loads(payload)
+
+    def write_epoch(self) -> int | None:
+        """(PERF186 row 2) A number that moves whenever PoB's state may have changed since it was last read: each call that
+        dropped the kept answers (any method outside CACHED_READS / PASSING_READS) and Lua run through engine.lua
+        directly (seen as lua.calls != _reads_at, the read cache's own test). Equal numbers: only reads ran between.
+        None when the read cache is off (no tracking: POE2_READ_CACHE=0)."""
+        if self._read_cache == "off":
+            return None
+        return self.writes + (1 if self.lua.calls != self._reads_at else 0)
 
     def _use_rates(self, args: dict) -> Any:
         """(MODEL19, READ_CACHE_RATES_VARIABLE's note) useRates answered per group from the rows kept since the last
