@@ -131,6 +131,9 @@ def sources(monkeypatch):
     from builder.search import charm_feed, flasks
 
     monkeypatch.setattr(flasks, "CHARM_SLOTS", ["Charm 1", "Charm 2"])
+    from builder.search import wildwood10
+
+    monkeypatch.setattr(wildwood10, "charm_slots", lambda build, limit: limit)
     monkeypatch.setattr(flasks.Charges, "of", classmethod(
         lambda cls, build: SimpleNamespace(charm=_charges(build), charm_limit=2)))
     monkeypatch.setattr(flasks, "uses_per_second", lambda info, gain, raw, pool: (gain.charm / 40 + 2 / 162, ""))
@@ -217,7 +220,7 @@ def test_no_charges_line_is_tried_when_no_helmet_carries_it(sources):
                for n in charm_feed.source_notes(rows))
 
 
-def _gain(avoid=None, threshold=1000.0, life=1000.0, stun=(0.0, 1000.0)):
+def _gain(avoid=None, threshold=500.0, life=1000.0, stun=(0.0, 1000.0)):
     return {"life": life, "ailmentThreshold": threshold, "stunAvoid": stun[0], "stunThreshold": stun[1],
             "ailmentAvoid": {"Ignite": 0, "Freeze": 0, "Shock": 0, "Bleed": 0, "Poison": 0, "Chill": 0, **(avoid or {})}}
 
@@ -240,7 +243,8 @@ def test_the_build_s_weaknesses_are_ranked_from_its_own_protections():
     gated = charm_feed.build_weaknesses(B(_gain(), 500.0), SimpleNamespace(dps_gate=1000.0))
     assert gated[0]["weakness"] == "DPS" and gated[0]["weight"] == pytest.approx(1.5)
     # a doubled Ailment Threshold and 100% Freeze avoidance: Stun / Slow lead
-    guarded = charm_feed.build_weaknesses(B(_gain({"Freeze": 100}, threshold=2000.0), 1.0), SimpleNamespace())
+    # (the base Ailment Threshold is HALF of Life: 500 of 1,000 is no increase, 1,000 is +100%)
+    guarded = charm_feed.build_weaknesses(B(_gain({"Freeze": 100}, threshold=1000.0), 1.0), SimpleNamespace())
     assert [w["weakness"] for w in guarded[:2]] == ["Stun", "Slow"]
     assert next(w for w in guarded if w["weakness"] == "Ignite")["weight"] == pytest.approx(0.5)
     assert next(w for w in guarded if w["weakness"] == "Freeze")["weight"] == 0.0
@@ -271,6 +275,20 @@ def test_the_charm_for_the_biggest_weakness_is_offered_with_the_best_source(sour
     notes = charm_feed.weakness_notes(rows)
     assert any(n.startswith("Charm for your weakness Ignite") and "Dousing Charm in Charm 1 in place of your Ruby Charm"
                in n and "Offered for the weakness, not the score" in n for n in notes)
+
+
+def test_a_slot_past_the_charm_limit_is_never_used(sources, monkeypatch):
+    """POE2T33704: the round put its charm in "Charm 6", past run1's limit of 5, where no charm is ever active."""
+    from builder.search import flasks
+
+    make, charm_feed = sources
+    monkeypatch.setattr(flasks, "CHARM_SLOTS", ["Charm 1", "Charm 2", "Charm 3"])
+    douse = SimpleNamespace(name="Dousing Charm", raw="douse", base="Dousing", price=0.0, confidence=None)
+    search = make({s: [douse] for s in ("Charm 1", "Charm 2", "Charm 3")})
+    search.gear.slots["Charm 3"] = None  # (empty, but the build's charm limit is 2: _Gear.charges)
+    search.build.call = lambda name, **kw: _gain() if name == "chargeGain" else {}
+    rows = charm_feed.weakness_round(search, deadline=1e18)
+    assert rows[0]["charm"] == "Dousing Charm" and rows[0]["slot"] in ("Charm 1", "Charm 2")
 
 
 def test_weakness_round_switch_off(sources, monkeypatch):

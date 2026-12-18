@@ -569,6 +569,11 @@ WEAKNESS_CHARMS = {"Ignite": "Dousing", "Freeze": "Thawing", "Shock": "Grounding
                    "Poison": "Antidote", "Stun": "Stone", "Slow": "Silver"}
 PROTECTIVE_BASES = tuple(WEAKNESS_CHARMS.values())
 WEAKNESS_TRIES = 3  # (LOW, search effort: each try is a put, a settle and a weigh)
+# (POE2T33704: run1's 1,124 Ailment Threshold against 2,247 Life read "no increase" by luck) a player's base Ailment
+# Threshold is HALF their Life (checked: KeywordPopups 262 AilmentThreshold "By default a player's Ailment Threshold is
+# equal to half their Life", game-27491293; PoB CalcSetup 73, AilmentThreshold BASE 50% of Life); the base Stun Threshold
+# is maximum Life (KeywordPopups "Your base Stun Threshold is equal to your maximum Life")
+AILMENT_THRESHOLD_BASE = 0.5
 WEAKNESS_MIN = 0.5  # (LOW, ranking rule: a weakness at half or more of "no protection at all")
 WEAKNESS_SECONDS = 240.0  # (LOW, search effort)
 
@@ -590,17 +595,18 @@ def build_weaknesses(build, request) -> list[dict]:
             out.append({"weakness": "DPS", "weight": 1.0 + (1.0 - dps / gate),
                         "how": f"your DPS {dps:,.0f} is under the DPS gate {gate:,.0f} (PoB's number)"})
 
-    def guard(name: str, avoid: float, threshold: float, what: str) -> dict:
-        up = max(threshold / life - 1.0, 0.0) if life > 0 else 0.0
+    def guard(name: str, avoid: float, threshold: float, what: str, base: float = 1.0) -> dict:
+        up = max(threshold / (life * base) - 1.0, 0.0) if life > 0 else 0.0
         avoid = min(max(avoid, 0.0), 100.0)
         return {"weakness": name, "weight": (1.0 - avoid / 100.0) / (1.0 + up),
-                "how": f"{avoid:.0f}% {name} avoidance, {what} {threshold:,.0f} against {life:,.0f} Life "
+                "how": f"{avoid:.0f}% {name} avoidance, {what} {threshold:,.0f} against its base {life * base:,.0f} "
                        f"({'no increase' if up <= 0 else f'+{up:.0%}'})"}
 
     avoid = data.get("ailmentAvoid") or {}
     threshold = float(data.get("ailmentThreshold") or 0.0)
     for ailment in ("Ignite", "Freeze", "Shock", "Bleed", "Poison"):
-        out.append(guard(ailment, float(avoid.get(ailment) or 0.0), threshold, "Ailment Threshold"))
+        out.append(guard(ailment, float(avoid.get(ailment) or 0.0), threshold, "Ailment Threshold",
+                         AILMENT_THRESHOLD_BASE))
     out.append(guard("Stun", float(data.get("stunAvoid") or 0.0), float(data.get("stunThreshold") or 0.0),
                      "Stun Threshold"))
     chill = min(max(float(avoid.get("Chill") or 0.0), 0.0), 100.0)
@@ -638,7 +644,12 @@ def weakness_round(search, deadline: float) -> list[dict]:
     search.weakness_rows = search.gems.weakness_rows = rows  # (Gems.role_notes reads them)
     if not charm_weakness_on():
         return rows
-    slots = [s for s in CHARM_SLOTS if s in gear.slots]
+    from builder.search import wildwood10
+
+    # (POE2T33704: a charm put in "Charm 6", past the build's charm limit of 5, where it is never active) the slots
+    # the build can use, as charm_advice_round
+    slots = [s for s in CHARM_SLOTS[:wildwood10.charm_slots(build, getattr(gear.charges, "charm_limit", 0))]
+             if s in gear.slots]
     if not slots:
         return rows
     weak = [w for w in build_weaknesses(build, search.ctx.request) if w["weight"] >= WEAKNESS_MIN][:WEAKNESS_TRIES]
