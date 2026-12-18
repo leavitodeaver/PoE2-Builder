@@ -21,7 +21,8 @@
     those deaths cost in minion DPS. The same reader now gives Selfless Remnants on Life Remnants its ally heal (MECHC50
     left it LOW, uncounted). NOT counted (UNVERIFIED what each does on a minion; labelled GAPS, undercounts where they
     help): Mana, Sanguine Revelry, Power Charge, Infusion, Ward, Grim and Darkness Remnants on allies, and the
-    Mask's own granted Wildwood's Gifts' Remnants (poe2db: "Grants Skill: Level 2 Wildwood's Gifts"). Each Remnant taken
+    Mask's own granted Wildwood's Gifts' Remnants (poe2db shows one copy at "Grants Skill: Level 2 Wildwood's
+    Gifts"; the level rolls up to 20, THE USER 8 / 17 Dec). Each Remnant taken
     as collected and the minion in your Presence (MEDIUM-LOW). Without Life Remnants: 0, noted.
   sources: ["builder/search/models.py (ALLY_REMNANTS, ally_remnant_life)",
             "builder/search/assumptions.py (ally_remnant_heal, minion_heals)",

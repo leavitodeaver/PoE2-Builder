@@ -233,6 +233,41 @@ def ledger_corrected(explicits: list[str], name: str) -> list[str]:
     return out + added
 
 
+# (ROLLCHECK1, 17 Dec; THE USER 8 Dec "all items can roll up to level 20", 17 Dec "items can roll higher levels. we talked
+# about this") poe2db's Fists of Stone list writes each transformed unique's grant at ONE level, "Grants Skill: Level 1
+# Smash to Smithereens" (Atziri's Acuity, Facebreaker, The Master's Reach, Gelid Palm's and Crushing Fear's carriers:
+# stonefist_uniques.json): one shown roll, not the item's. The transform put that "Level 1" in place of the item's own
+# rolled grant ("{range:..}Grants Skill: Level (1-20) X", granted_rolls.with_level's priced or assumed level), so PoB
+# built the skill at level 1 (an UNDERCOUNT: Facebreaker's Smash to Smithereens group, smash_smithereens_model, scored
+# at level 1 whatever the copy). Now the item's own grant line of the same skill is kept as it is (tags, roll); a grant
+# only poe2db's text has (Facebreaker's: its own text grants nothing) is written "Level (1-20)" at the assumed
+# level-20 roll (granted_rolls.TOP_LEVEL, as every unpriced grant: a bare (1-20) loads PoB's middle roll, 11) (the
+# user's rule; no game table holds a grant's level: Mods, ModGrantedSkills and ItemInherentSkills checked, game
+# 27464856), and PoB caps it by the character's level and attributes.
+GRANT = re.compile(r"^(?:\{[^}]*\})*Grants Skill: (?:Level (?:\(\d+-\d+\)|\d+) )?(.+?)\s*$")
+
+
+def rolled_grants(new_implicits: list[str], own: list[str]) -> list[str]:
+    """`new_implicits` (poe2db's transformed implicits) with each "Grants Skill" line replaced by the item's own grant of
+    the same skill from `own` (its untransformed implicits), else written at the rolled "Level (1-20)"."""
+    mine = {}
+    for line in own:
+        if found := GRANT.match(line):
+            mine.setdefault(found.group(1).lower(), line)
+    out = []
+    for line in new_implicits:
+        found = GRANT.match(line)
+        if found is None:
+            out.append(line)
+        elif found.group(1).lower() in mine:
+            out.append(mine[found.group(1).lower()])
+        else:
+            from builder.search import granted_rolls  # (lazy: granted_rolls imports models)
+            rolled = re.sub(r"Grants Skill: Level \d+ ", "Grants Skill: Level (1-20) ", line, count=1)
+            out.append(granted_rolls.with_level(rolled, granted_rolls.TOP_LEVEL))
+    return out
+
+
 def transform(raw: str, mod_pools: dict) -> tuple[str, list[str]]:
     """A gloves item's text as Way of the Stonefist makes it: (text, lines kept untransformed). The header (rarity,
     name, base), quality, sockets and runes stay; the base becomes Fists of Stone; implicits become the base's
@@ -256,10 +291,11 @@ def transform(raw: str, mod_pools: dict) -> tuple[str, list[str]]:
         if head[base_at] == BASE:
             return raw, []  # already transformed (a restored or re-equipped item): never twice
         head[base_at] = BASE
-    granted = [line for line in implicits if line.startswith("Grants Skill:")]
+    granted = [line for line in implicits if GRANT.match(line)]
     if unique is not None:
         new_implicits = unique["implicit"] if any(l.startswith("Has ") for l in unique["implicit"]) else \
             [l for l in unique["implicit"] if l.startswith("Grants Skill:")] + IMPLICITS
+        new_implicits = rolled_grants(new_implicits, granted)
         new_explicits, kept = ledger_corrected(unique_lines_10(unique["explicit"]), unique["name"]), []
     else:
         new_implicits = granted + IMPLICITS

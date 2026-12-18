@@ -4399,13 +4399,16 @@ def granted_level_notes(items: list[tuple]) -> list[dict]:
                    "middle": ("PoB's middle roll", "theory")}[basis]
             from builder.search import granted_rolls  # (lazy: granted_rolls imports this module)
             if basis == "endgame" and name in granted_rolls.KNOWN_LEVELS:
-                # (COV75, the manager 09 Dec 00:16) the sources show a fixed level; the user's fact outranks them
-                why = (f"{why[0]}. The sources show {name} at a fixed Level {granted_rolls.KNOWN_LEVELS[name]} "
-                       "(poe2db; RE-CHECK at 1.0)", why[1])
+                # (COV75, the manager 09 Dec 00:16) the sources show one copy's level; the user's fact outranks them
+                # (ROLLCHECK1, 17 Dec: one shown copy, never a fixed level: THE USER 8 / 17 Dec)
+                why = (f"{why[0]}. The sources show one copy of {name} at Level "
+                       f"{granted_rolls.KNOWN_LEVELS[name]} (poe2db: one roll, not a fixed level; RE-CHECK at 1.0)", why[1])
             notes.append({"label": f"{name}'s {skill}: level {level} assumed", "value": level,
                           "basis": f"the item rolls 'Grants Skill: Level ({low}-{high}) {skill}'; the build assumes "
                                    f"{level}: {why[0]} (builder/search/granted_rolls.py). The item's level sets it, "
-                                   "loosely (copies of item level 78 grant 17 or 19); a lower level does less",
+                                   "loosely (copies of item level 78 grant 17 or 19); a lower level does less. PoB "
+                                   "runs it at the highest level up to that roll whose level and attribute "
+                                   "requirements the character meets",
                           "confidence": why[1]})
     return notes
 
