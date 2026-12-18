@@ -4930,6 +4930,20 @@ def sword_attack(build, main) -> bool:
     return "sword" in str(getattr(item, "type", "") or "").lower()
 
 
+def wind_wave_hit(row: dict | None) -> float:
+    """(GEMR33; ROLES7 / MECHR41's report, an UNDERCOUNT) A Wind Wave's damage a wave from its group's useRates row, after
+    hit chance. The bridge's row for this granted skill (POE2T33136) carries MainHand.AverageHit, a lowercase `speed` and
+    TotalDPS, but no AverageHit or `Speed`, so the old read (AverageHit, else TotalDPS / Speed) gave 0 while PoB listed
+    Wind Wave at 16.5 DPS. Read: AverageHit, else MainHand.AverageHit, x hit chance; else TotalDPS / speed (already after
+    hit chance: not cut again, as the old fallback did)."""
+    row = row or {}
+    hit = number(row.get("AverageHit")) or number(row.get("MainHand.AverageHit"))
+    if hit > 0:
+        return hit * min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+    speed = number(row.get("Speed")) or number(row.get("speed"))
+    return number(row.get("TotalDPS") or row.get("totalDPS")) / speed if speed > 0 else 0.0
+
+
 def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dict]]:
     """(mods, wave DPS, notes) for Slicing Winds (see above). (GEMR12, MECHR8's ask) Publishes its uptime as
     build.slicing_winds_up (0..1; 0 on every early return) for mech-r1's Wind Blade reader; the buff reaches "your Sword
@@ -4982,9 +4996,7 @@ def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dic
     if WIND_WAVE in names:
         wave = next(iter(build.call("useRates", indices=[group["index"]], actives=[names.index(WIND_WAVE) + 1])["rates"]
                          or []), None) or {}
-        wave_hit = number(wave.get("AverageHit")) or (number(wave.get("TotalDPS")) / number(wave.get("Speed"))
-                                                       if number(wave.get("Speed")) > 0 else 0.0)
-        wave_hit *= min(number(wave.get("hitChanceUse") or wave.get("HitChance") or 100.0), 100.0) / 100
+        wave_hit = wind_wave_hit(wave)
     uses = number(stats.get("Speed")) * models.number(stats.get("_main_share") or 1.0)
     wave_dps = round(uses * up * wave_hit, 2)
     return mods, wave_dps, [{
