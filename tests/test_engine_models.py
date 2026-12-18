@@ -1619,7 +1619,15 @@ def test_pounce_s_slam_and_its_carried_wolves_are_scaled_in_full_dps(engine):
     search.assumptions.apply()
     note = next(n for n in search.assumptions.active if n["label"].startswith("Predator's Mark"))
     scales = build.objective.entry_scales
-    assert note.get("full_dps") == scales and scales["Summon Wolf"] == 6 and scales["Pounce"] == pytest.approx(1.0)  # (Cross Slash consumes it: Pounce on its cooldown)
+    mark = note.get("full_dps") or {}
+    assert mark["Summon Wolf"] == 6 and mark["Pounce"] == pytest.approx(1.0)  # (Cross Slash consumes it: Pounce on its cooldown)
+    # (ROLES6, TRAIN186: a STALE pin since ROLES2's PRESS_MANA_FIT, merged with roles-1 76854f1b7) Pounce is a side skill
+    # pressed on its cooldown, and its presses cost Mana: when the presses ask more than the income, each pressed row's
+    # Full DPS entry is held to what the Mana pays (build.press_mana_fit, applied once after the Mark scales). This
+    # ungeared build's income is short (fit 0.9729 on main 670dd6f9a, POE2T32577), so the counted scale is the Mark's x
+    # that fit, never above it; the carried wolves' count isn't a press and isn't held.
+    assert scales["Summon Wolf"] == mark["Summon Wolf"]
+    assert 0 < scales["Pounce"] <= mark["Pounce"] + 1e-9
     stats = build.call("stats", fields=build.objective.fields)
     entries = {e["name"]: e["dps"] * (e.get("count") or 1) for e in stats["SkillDPS"]}
     print("PROBE", entries, scales)
