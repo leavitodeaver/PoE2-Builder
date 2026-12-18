@@ -6272,6 +6272,17 @@ def owned_entry_cuts(build: Build, owner: str, entry: str) -> dict[str, float]:
     return {entry: pob} if pob > 0 else {}
 
 
+def living_bolt_cuts(build: Build, notes: list[dict]) -> dict[str, float]:
+    """(MECHR39, an OVERCOUNT from ROLES6's POE2T32901) PoB's own "Living Bolt" entries out of Full DPS wherever our
+    Living Lightning model read a group (`notes` non-empty), whatever it scored. Was: only when it scored above 0, so a
+    Living Lightning that never triggers (Cast on Charm Use's Lightning Warp, used 0 times) kept PoB's bolts (0.55 DPS,
+    +0.46% of the objective) while the 0.5 path's full_dps {Living Lightning: 0} already zeroed its own entry at any
+    score. Keyed per group by owned_entry_cuts (the group holding Living Lightning), not by the name alone."""
+    if not notes:
+        return {}
+    return owned_entry_cuts(build, models.LIVING_LIGHTNING, "Living Bolt")
+
+
 def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Elemental Discharge (GEM5's models.elemental_discharge_model; GEM6 wires it): in each
     enabled group holding the triggered skill (PoB adds it beside a spell the support supports), the supported spell's
@@ -14028,8 +14039,8 @@ class Assumptions:
         hand_notes += lightning_notes
         for note in lightning_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
-        if lightning > 0:  # (PBEXPORT7, F40 sweep: 1.0's Living Bolts are the gem's own granted skills, scored by PoB)
-            self.cut_entries(owned_entry_cuts(build, models.LIVING_LIGHTNING, "Living Bolt"))
+        # (PBEXPORT7, F40 sweep: 1.0's Living Bolts are the gem's own granted skills, scored by PoB)
+        self.cut_entries(living_bolt_cuts(build, lightning_notes))
         creeping_dps, creeping_notes = creeping_chill_dot(build)  # (MODEL15: Creeping Chill's 1.0 ground damage)
         hand_mods += [models.added_input("CreepingChillDot", creeping_dps)] if creeping_dps > 0 else []
         hand_notes += creeping_notes
