@@ -634,11 +634,22 @@ def test_ailment_charms_fire_at_the_bosss_own_ailment_rate():
     assert rate(olroth, "Used when you start Bleeding")[0] > 0
     for boss in (ash, divinity, olroth, None):
         assert rate(boss, "Used when you become Poisoned")[0] == 0.0
-    # (MECHC19, AUDIT29 A29-1) the worst-case pinnacle reads the LOWEST real boss's rate of a gain: 0 Bleeds (11 of 12
-    # never Bleed you), 0 Shocks (the Arbiter of Ash deals no Lightning)
-    for trigger in ("Used when you start Bleeding", "Used when you become Shocked"):
-        low, how = rate(None, trigger)
-        assert low == 0.0 and "lowest real boss" in how, how
+    # (MECHC19, AUDIT29 A29-1) the worst-case pinnacle read the LOWEST real boss's rate of a gain: 0 Bleeds (11 of 12
+    # never Bleed you), 0 Shocks (the Arbiter of Ash deals no Lightning). (ROLES8, the manager's 18 Dec decision: a
+    # protective charm reads the boss that inflicts its ailment, flasks.PROTECT_AT_INFLICTER) now Olroth's Bleeds; the
+    # old reading with the switch off
+    from builder.search import flasks
+
+    bleed, how = rate(None, "Used when you start Bleeding")
+    assert 0 < bleed <= rate(olroth, "Used when you start Bleeding")[0]  # (its pace rescaled to the worst case: real_readings)
+    assert "inflicts it most" in how and "Olroth" in how and "per boss, a minute" in how
+    try:
+        flasks.PROTECT_AT_INFLICTER = False
+        for trigger in ("Used when you start Bleeding", "Used when you become Shocked"):
+            low, how = rate(None, trigger)
+            assert low == 0.0 and "lowest real boss" in how, how
+    finally:
+        flasks.PROTECT_AT_INFLICTER = True
 
 
 

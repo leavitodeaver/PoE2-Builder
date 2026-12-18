@@ -636,6 +636,38 @@ def boss_hits_gain(hit: dict) -> tuple:
     return tuple((t, *boss_hits.gain_floor(hit, took(t))) for t in boss_hits.TYPES)
 
 
+# (ROLES8; THE USER 17 Dec: "offer charms that ... shore up any weaknesses (thawing charm if there is no freeze protection,
+# dousing if there is no ignite protection ...)"; the MANAGER DECISION of 18 Dec (OPEN_QUESTIONS): "a PROTECTIVE charm is
+# valued against the boss(es) that actually INFLICT its ailment (the worst of those presets), NOT the worst-case
+# setting's lowest-boss reading ...; per-boss rows shown") The charms "Used when you become Ignited / Shocked / Frozen /
+# Poisoned" / "start Bleeding" are the ailment's own protection (Dousing, Grounding, Thawing, Antidote, Staunching: each
+# base's effect removes or wards off the ailment that triggers it; checked: PoB 1.0 overlay Bases/flask.lua charm bases).
+# On the worst-case pinnacle the HARM of those ailments already reads the worst real preset (boss_hits.chill_and_freeze_
+# on_you, ailments_on_you(worst="highest")), while the trigger read the LOWEST (gain_floor, AUDIT29 A29-1), where no boss
+# Freezes you: the charm could never show what it saves (ROLES7, POE2T33388: every protective charm +0.00002). Now the
+# trigger reads the real preset that inflicts the ailment most (the worst of those presets, the one the harm side's
+# reading is closest to), and the note lists every real boss's own rate (the per-boss rows). A named boss: its own rate,
+# unchanged. Named, LOW: an affix on such a charm that adds damage during its effect now reads that boss's pace too (a
+# gain at the inflicting boss, by the ruling). POE2_CHARM_PROTECT_INFLICTER=0: gain_floor as before.
+PROTECT_AT_INFLICTER = os.environ.get("POE2_CHARM_PROTECT_INFLICTER", "1") != "0"
+
+
+def protect_read(stats: dict, read) -> tuple[float, str]:
+    """(rate, how) of an ailment-on-you charm trigger: read(stats) on a named boss; on the worst-case pinnacle the real
+    preset that inflicts it most (PROTECT_AT_INFLICTER's note), every real boss's own rate in the note."""
+    from builder.search import boss_hits
+
+    if boss_hits._worst() is None or boss_hits.boss_name(stats) != boss_hits._worst():
+        return read(stats)
+    rows = [(name, *read(s)) for name, s in boss_hits.real_readings(stats)]
+    high = max(rows, key=lambda r: r[1])
+    each = ", ".join(f"{n} {r * 60:.1f}" for n, r, _ in sorted(rows, key=lambda r: -r[1]))
+    if high[1] <= 0:
+        return 0.0, f"worst case: no real boss inflicts it (per boss, a minute: {each})"
+    return high[1], (f"worst case: a protective charm reads the boss that inflicts it most (the manager's 18 Dec "
+                     f"decision), {high[0]}'s: {high[2]} (per boss, a minute: {each})")
+
+
 def boss_ailments(hit: dict, data: dict) -> tuple:
     """((ailment, per second, how), ...) the boss inflicts on you, from the bridge's chargeGain (MECHC17)."""
     from builder.search import bosses, boss_hits
@@ -660,8 +692,10 @@ def boss_ailments(hit: dict, data: dict) -> tuple:
             return slow, how
         return 0.0, f"{how}: {SLOW_NONE}"  # (MECHC68, R68-4: SLOW_NONE's note; was once per 10 s, a flat rate)
 
-    # (MECHC19, AUDIT29 A29-1: gains) the worst-case pinnacle reads the lowest real boss's rate of each (gain_floor)
-    rows = tuple((a, *boss_hits.gain_floor(stats, ailment(a))) for a in ("Ignite", "Shock", "Freeze", "Bleed", "Poison"))
+    # (MECHC19, AUDIT29 A29-1: gains) the worst-case pinnacle reads the lowest real boss's rate of each (gain_floor);
+    # (ROLES8: PROTECT_AT_INFLICTER's note) a protective charm's trigger reads the boss that inflicts the ailment
+    read = protect_read if PROTECT_AT_INFLICTER else boss_hits.gain_floor
+    rows = tuple((a, *read(stats, ailment(a))) for a in ("Ignite", "Shock", "Freeze", "Bleed", "Poison"))
     if boss_hits.boss_name(stats) == bosses.WORST:
         return rows + (("Slow", *worst_slow(stats, slowed)),)
     return rows + (("Slow", *slowed(stats)),)  # (MECHC68, R68-4: a named boss reads its own, never a flat rate)
