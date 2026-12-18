@@ -132,7 +132,7 @@
   title: "Wind Blades (1.0: the Wind Blades support, +1 on Unique targets): each blade stores 20% of the Physical hit and goes off 2 s after the last added (10 max), as DPS MORE on the main skill"
   kind: model
   model: wind_blade_model
-  match: '^Hits which inflict Wind Blades on Unique (?:targets|enemies) inflict \+(\d+) Wind Blades?$'
+  match: '^Hits which inflict Wind Blades on Unique (?:enemies|targets) inflict \+(\d+) Wind Blades?$'
   stats: [apply_x_wind_blade_stacks_on_hit]
   skill: []
   confidence: MEDIUM-LOW
@@ -249,7 +249,7 @@
   title: "\"Surprise enemies in your Presence when you break Stealth\" (1.0 unique): each Ambush's first hit Lucky to crit"
   kind: model
   model: surprise_on_break
-  match: '^Surprise enemies in your Presence when you break Stealth$'
+  match: '^Surprise (?:enemies|targets) in your Presence when you break Stealth$'
   stats: [surprise_enemies_in_presence_when_you_lose_stealth]
   skill: []
   confidence: MEDIUM-LOW
@@ -299,7 +299,7 @@
   title: "PoB's \"... per / for each Impale on Enemy\" lines read the model's Impales on the boss, not PoB's flat 5 (an OVERCOUNT before: x5 from nothing)"
   kind: model
   model: impale_stack_mods
-  match: '(?i)\b(?:per|for each) impale on enemy\b'
+  match: '(?i)\b(?:per|for each) impale on (?:enemy|target)\b'
   stats: [bleeding_effect_+%_per_impale_on_enemy, minimum_added_physical_damage_per_impaled_on_enemy, maximum_added_physical_damage_per_impaled_on_enemy]
   skill: []
   confidence: MEDIUM
@@ -855,7 +855,7 @@
   title: 'Blistering Sandstorm: "N% increased Physical Damage per Blinded Enemy in your Presence"'
   kind: model
   model: blinded_presence_mods
-  match: '^\d+(?:\.\d+)?% increased Physical Damage per Blinded Enemy in your Presence$'
+  match: '^\d+(?:\.\d+)?% increased Physical Damage per Blinded (?:Enemy|Target) in your Presence$'
   stats: [physical_damage_+%_per_blind_enemy_in_your_presence]
   skill: []
   confidence: MEDIUM
@@ -916,7 +916,7 @@
   title: 'Shredding Force: "N% increased Critical Damage Bonus for each Enemy you''ve Pinned in the past 8 seconds, up to M%"'
   kind: model
   model: shredding_force_mods
-  match: '^\d+(?:\.\d+)?% increased Critical Damage Bonus for each Enemy you''ve Pinned in the past \d+(?:\.\d+)? seconds'
+  match: '^\d+(?:\.\d+)?% increased Critical Damage Bonus for each (?:Enemy|Target) you''ve Pinned in the past \d+(?:\.\d+)? seconds'
   stats: [critical_strike_multiplier_+_per_enemy_pinned_in_past_8_seconds]
   skill: []
   confidence: MEDIUM
@@ -997,7 +997,7 @@
   title: 'Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters"'
   kind: model
   model: ossuary_mods
-  match: '^Hits ignore Physical Damage Reduction of Pinned (?:Enemy Monsters|Enemies|Targets)$'
+  match: '^Hits ignore Physical Damage Reduction of Pinned (?:Enemies|Targets|(?:Enemy|Target) Monsters)$'
   stats: [hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies]
   skill: []
   confidence: MEDIUM
@@ -1065,7 +1065,7 @@
   title: '"Curses on Enemies Pinned by you do not expire" (Eternal Agony): the curse clock stops while the boss is Pinned'
   kind: model
   model: curse_pinned_hold
-  match: '^Curses on Enemies Pinned by you do not expire$'
+  match: '^Curses on (?:Enemies|Targets) Pinned by you do not expire$'
   stats: ['pinned_enemies_have_hex_time_does_not_tick']
   skill: []
   confidence: MEDIUM-LOW
