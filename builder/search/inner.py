@@ -770,10 +770,18 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
     confirm = False  # (FINALIZE9: the confirm pass is the next one)
     first = None  # (FINALIZE9, A67-216: the pre-move reading and its state, kept through the confirm pass)
     search.finish_confirmed = None
+    timed_stop = HARD_TAIL and hard is not None and hard.end is not None and hasattr(build, "snapshot")
     while passes < FINISH_PASSES:
+        # (PERF186 row 3, HARD_TAIL; the manager 18 Dec 09:19) once a pass has run here and another would end past the
+        # hard end, the passes stop and the lower-of-two guard below decides on the two readings it has (the state before
+        # the last pass is kept for it): the capped last pass is not run past the end (POE2T32788, run1: a 132 s pass
+        # from 17 s before the hard end ran 115 s past it). At least one pass runs here, as before.
+        if timed_stop and not confirm and passes > done and last is not None and hard.past(ahead):
+            rested, cut = False, True
+            break
         # (FINALIZE3; FINALIZE6: `ahead`, one pass's light cost: a pass that would end past the hard end is the last)
         final = confirm or passes + 1 == FINISH_PASSES or (hard is not None and hard.past(ahead) and passes > 0)
-        if final and last is not None and hasattr(build, "snapshot"):
+        if (final or timed_stop) and last is not None and hasattr(build, "snapshot"):
             before_last = build.snapshot()
         one_pass()
         passes += 1
