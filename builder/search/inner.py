@@ -5900,7 +5900,9 @@ class Search:
             now = clock.now()
             gear_deadline = min(deadline, now + GEAR_SHARE * max(0.0, deadline - now))
         steps = [
-            ("gear", self.gear.gear_round, (gear_deadline, full_gear)),
+            # (SEARCHB34: with the coarse pass on, the gear step records which slots a whole round visited)
+            ("gear", functools.partial(Search.gear_visit_round, self) if coarse_fill.on() else self.gear.gear_round,
+             (gear_deadline, full_gear)),
             # (ascendancy before supports: an ascendancy can grant a Remnant source (that build's: Into the Breach), and supports
             # swept before it scored all alike; a line's one pass of focus round 1 then ended support-less, POE2T220)
             ("ascendancy", self.tree.ascendancy_round, (deadline,)),  # (SEARCH37: the unlock trials' time)
@@ -6014,6 +6016,20 @@ class Search:
         self.kicked.clear()
         self.passes_done += finished
         return improved
+
+    def gear_visit_round(self, deadline: float, full: bool = True) -> bool:
+        """(SEARCHB34) The search's gear step (Gear.gear_round) with a visit record: the slots a whole round worked on,
+        read from where it started and stopped (gear.resume), go to coarse_fill.mark_gear_round, so a coarse pick in a
+        slot the fine pass visited counts as judged. The round itself is unchanged."""
+        gear = self.gear
+        before, slots, cut = getattr(gear, "resume", None), list(getattr(gear, "slots", None) or []), True
+        try:
+            gained = gear.gear_round(deadline, full)
+            cut = False
+            return gained
+        finally:
+            if full:
+                coarse_fill.mark_gear_round(self, slots, before, getattr(gear, "resume", None), cut)
 
     def empty_gear_first(self, resume: str | None) -> bool:
         """(SEARCH71 EMPTY_GEAR_FIRST) Whether this resumed pass builds the empty gear slots first: the switch on, no
@@ -7085,7 +7101,7 @@ def seed_numbers(objective: Any, stats: dict) -> dict:
 
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
-                  last: bool = False, coarse: float = 0.0) -> dict:
+                  last: bool = False, coarse: float = 0.0, coarse_probe: float = 0.0) -> dict:
     """`goal` overrides the request's (a balanced run's boss-DPS searches); the result's `value` is
     on that goal, so the run ranks results on its own goal from `dps` and `clear`. `full`: scored on PoB's Full
     DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage)."""
@@ -7137,10 +7153,16 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             search.step("curses", search.gems.curse_round, deadline)
         regrow = LINE_REGROW and last  # (SEARCH35: the line's last focus task; run.py's `last`)
         jewels_module.last_task_round(search, last, seconds, deadline)  # (JEWEL10: POE2_SEARCH_JEWEL_LAST_TASK, OFF)
-        search.run(deadline - (LINE_REGROW_SHARE * seconds if regrow else 0.0), best=start or floor,
+        # (SEARCHB34, COARSE_PROBES: a probe keeps `coarse_probe` seconds at its end to coarse-fill its line, so the
+        # halving cut ranks whole builds; run.py sizes it from the last round's measured coarse seconds)
+        probe_fill = coarse_probe if coarse_probe > 0 and coarse_fill.probes_on() else 0.0
+        search.run(deadline - (LINE_REGROW_SHARE * seconds if regrow else 0.0) - probe_fill, best=start or floor,
                    weigh_floor=SEED_WEIGHED and (start or floor) is not None)
         if regrow:
-            search.step("line regrow", search.line_regrow, deadline)
+            search.step("line regrow", search.line_regrow, deadline - probe_fill)
+        if probe_fill:
+            coarse_fill.count_passes(search, getattr(search, "passes_done", 0))  # (the passes ran before these picks)
+            coarse_row = coarse_fill.coarse_pass(search, deadline, "probe")
     except Cancelled:
         kept = start or floor
         if kept is not None and kept["score"] > search.build.score:

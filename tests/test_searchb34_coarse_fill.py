@@ -144,10 +144,13 @@ def test_unreached_picks_get_a_note_and_judged_ones_none(search):
     assert {r["part"] for r in rows} == {"Sandblast's group", "Helmet"}
     assert all(r["step"] == coarse_fill.NOTE_STEP for r in rows)
     assert "every legal support" in next(r for r in rows if r["part"] == "Sandblast's group")["detail"]
-    # the full fill judged the group as it stands (uncut, not light); a finished pass reached the gear
+    # the full fill judged the group as it stands (uncut, not light); a whole gear round visited the slot (a finished
+    # pass alone no longer counts for gear: the visit record does)
     names = tuple(search.build.gems[1])
     search.gems.fill_log[(1, names)] = {"cut": False}
     coarse_fill.count_passes(search, 1)
+    assert [r["part"] for r in coarse_fill.unreached_notes(search)] == ["Helmet"]
+    coarse_fill.mark_gear_round(search, ["Helmet", "Gloves"], None, None, False)
     assert coarse_fill.unreached_notes(search) == []
     assert not [r for r in unfinished.rows(search.build) if r["step"] == coarse_fill.NOTE_STEP]
 
@@ -198,3 +201,75 @@ def test_a_failing_step_puts_the_build_back(search, monkeypatch):
     monkeypatch.setattr(inner, "light_supports", broken)
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert search.build.gems[1] == ["Sandblast"] and row["filled"].get("gear") == ["Helmet"]
+
+
+# (SEARCHB34 turn 2: the probe coarse fill, the gear visit record, the plain rows) ------------------------------------
+
+def test_probe_switch_needs_the_coarse_pass(monkeypatch):
+    monkeypatch.setenv("POE2_SEARCH_COARSE_PROBES", "1")
+    monkeypatch.setenv("POE2_SEARCH_COARSE_FILL", "0")
+    assert not coarse_fill.probes_on()
+    monkeypatch.setenv("POE2_SEARCH_COARSE_FILL", "1")
+    assert coarse_fill.probes_on()
+
+
+def test_probe_reserve_follows_the_last_round_within_bounds():
+    assert coarse_fill.probe_reserve(60) == pytest.approx(18)  # (no reading: the first share)
+    assert coarse_fill.probe_reserve(60, [10.0, 5.0]) == pytest.approx(12)  # (the slowest x 1.2)
+    assert coarse_fill.probe_reserve(60, [0.1]) == pytest.approx(6)  # (a whole build: the floor share)
+    assert coarse_fill.probe_reserve(60, [100.0]) == pytest.approx(27)  # (never past the cap)
+
+
+def test_count_passes_credits_only_new_passes(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    coarse_fill.count_passes(search, 2)
+    coarse_fill.count_passes(search, 2)  # (the same running count again: nothing more)
+    assert {p["passes"] for p in search.coarse_parts} == {2}
+
+
+def test_probe_picks_made_after_the_passes_get_none(search):
+    coarse_fill.count_passes(search, 3)  # (the probe's passes ran first)
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    coarse_fill.count_passes(search, 3)  # (optimize_task's call after the try)
+    assert {p["passes"] for p in search.coarse_parts} == {0}
+
+
+def test_gear_visit_record(search, monkeypatch):
+    from builder.search import gear as gear_module
+
+    monkeypatch.setattr(gear_module, "slot_order_on", lambda: False)
+    slots = ["Weapon 1", "Helmet", "Gloves", "Boots"]
+    search.coarse_parts = [{"kind": "gear", "part": s, "key": "k", "pick": ["x"], "passes": 0} for s in slots]
+    # a round that started at Gloves and stopped before Helmet visited Gloves, Boots, Weapon 1
+    assert coarse_fill.mark_gear_round(search, slots, "Gloves", "Helmet", False) == ["Gloves", "Boots", "Weapon 1"]
+    assert [p["part"] for p in search.coarse_parts if p.get("visited")] == ["Weapon 1", "Gloves", "Boots"]
+    # a cut inside a slot: nothing can be read; an uncut whole round: every slot
+    assert coarse_fill.mark_gear_round(search, slots, None, None, True) == []
+    assert coarse_fill.mark_gear_round(search, slots, None, None, False) == slots
+    monkeypatch.setattr(gear_module, "slot_order_on", lambda: True)
+    assert coarse_fill.mark_gear_round(search, slots, "Gloves", "Helmet", False) == []
+
+
+def test_a_visited_gear_pick_is_judged_without_passes(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    coarse_fill.mark_gear_round(search, ["Helmet", "Gloves"], None, None, False)
+    assert {r["part"] for r in coarse_fill.unreached_notes(search)} == {"Sandblast's group"}
+
+
+def test_gear_visit_round_wraps_the_gear_step(monkeypatch):
+    calls = []
+    fake = types.SimpleNamespace(
+        gear=types.SimpleNamespace(resume=None, slots=["Helmet"],
+                                   gear_round=lambda d, f: calls.append((d, f)) or True),
+        coarse_parts=[{"kind": "gear", "part": "Helmet", "key": "k", "pick": ["x"], "passes": 0}])
+    assert inner.Search.gear_visit_round(fake, 5.0, True) is True
+    assert calls == [(5.0, True)] and fake.coarse_parts[0]["visited"]
+
+
+def test_not_finished_rows_read_plainly(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    coarse_fill.unreached_notes(search)
+    texts = [unfinished.describe(r) for r in unfinished.rows(search.build)]
+    support = next(t for t in texts if t.startswith("Fine pass, Sandblast's group."))
+    assert "keeps the coarse pass's pick (A, B, C, D, E)" in support
+    assert "would have tried every legal support in each socket" in support and support.endswith("Continue can finish it.")

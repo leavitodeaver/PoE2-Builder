@@ -65,20 +65,42 @@ STATE_KEY = "coarse_parts"
 NOTE_STEP = "fine pass"
 SAFETY_STEP = "safety net"
 
-WOULD = {
-    "supports": "the full support fill: every legal support tried for real in each socket on Full DPS, dead supports "
-                "swapped out",
-    "gear": "every base, rare and unique the budget allows in this slot, scored for real",
-    "flasks": "every flask or charm the slot allows, scored for real",
-    "passives": "the tree regrown under the floors (Tree.grow's full trials)",
-    "ascendancy": "every full ascendancy allocation scored",
-    "jewels": "a rare built for the socket and every unique, scored for real",
+WOULD = {  # (plain words: the results page's "Not finished" rows read them, SEARCHB34 item 3)
+    "supports": "every legal support in each socket, each scored for real on the full DPS, and swapping out supports "
+                "that add nothing",
+    "gear": "every base, rare and unique the budget allows in this slot, each scored for real",
+    "flasks": "every flask or charm this slot can take, each scored for real",
+    "passives": "regrowing the passive tree point by point under your requirements",
+    "ascendancy": "every full ascendancy allocation, each scored",
+    "jewels": "a rare jewel built for this socket and every unique jewel, each scored for real",
 }
 
 
 def on() -> bool:
     """POE2_SEARCH_COARSE_FILL=1 (read at call time, so a test or a run sets it per process)."""
     return os.environ.get("POE2_SEARCH_COARSE_FILL", "0") == "1"
+
+
+def probes_on() -> bool:
+    """POE2_SEARCH_COARSE_PROBES=1 (with the coarse pass on): each probe task coarse-fills its line at its end, so the
+    halving cut compares whole builds (a support-hungry skeleton no longer loses the cut for want of supports)."""
+    return on() and os.environ.get("POE2_SEARCH_COARSE_PROBES", "0") == "1"
+
+
+# A probe's coarse reserve, as a share of its seconds: the first round's (no reading yet), and the bounds a measured
+# reading is held in (LOW: a probe's line is short-lived, so its coarse fill gets at most PROBE_MAX_SHARE of it).
+PROBE_FIRST_SHARE = 0.3
+PROBE_MIN_SHARE = 0.1
+PROBE_MAX_SHARE = 0.45
+PROBE_MARGIN = 1.2
+
+
+def probe_reserve(probe: float, measured: list[float] | None = None) -> float:
+    """A probe task's coarse reserve: the slowest coarse fill the last probe round measured (times PROBE_MARGIN),
+    held within PROBE_MIN_SHARE..PROBE_MAX_SHARE of the probe's seconds; PROBE_FIRST_SHARE before any reading."""
+    if not measured:
+        return PROBE_FIRST_SHARE * probe
+    return min(PROBE_MAX_SHARE * probe, max(PROBE_MIN_SHARE * probe, PROBE_MARGIN * max(measured)))
 
 
 def planned_seconds(asked: float, task_seconds: float) -> float:
@@ -315,9 +337,10 @@ def _record_parts(search: Any, parts: list, filled: dict, supports_before: dict,
                      "pick": [getattr(item, "name", None) or ""], "passes": 0})
     if filled.get("passives"):
         _put(parts, {"kind": "passives", "part": "the passive tree", "key": None,
-                     "pick": [f"{filled['passives']} point(s) quick-filled"], "passes": 0})
+                     "pick": [f"{filled['passives']} passive point(s) placed quickly"], "passes": 0})
     for socket in filled.get("jewels") or []:
-        _put(parts, {"kind": "jewels", "part": f"jewel socket {socket}", "key": None, "pick": [], "passes": 0})
+        _put(parts, {"kind": "jewels", "part": f"jewel socket {socket}", "key": None,
+                     "pick": ["the jewel placed there"], "passes": 0})
 
 
 def _put(parts: list, row: dict) -> None:
@@ -326,9 +349,40 @@ def _put(parts: list, row: dict) -> None:
 
 
 def count_passes(search: Any, passes: int) -> None:
-    """A fine-pass task (or finalize's polish) finished `passes` passes over every block after the coarse picks."""
+    """A fine-pass task (or finalize's polish) has finished `passes` passes over every block (its running count): the
+    passes since the last call are credited to the coarse picks made before them (idempotent: a second call with the
+    same count credits nothing, so a probe's own coarse picks, made after its passes, get none of them)."""
+    new = int(passes or 0) - int(getattr(search, "coarse_counted", 0) or 0)
+    search.coarse_counted = int(passes or 0)
+    if new <= 0:
+        return
     for part in getattr(search, "coarse_parts", None) or []:
-        part["passes"] = int(part.get("passes", 0)) + int(passes or 0)
+        part["passes"] = int(part.get("passes", 0)) + new
+
+
+def mark_gear_round(search: Any, slots: list[str], before: str | None, after: str | None, cut: bool) -> list[str]:
+    """(the gear visit record) The slots a whole full gear round worked on, from the gear's resume slot before and after
+    it: a round that ended uncut with no resume slot visited every slot; one that stopped at `after` visited the
+    rotation from `before` up to it. With the adaptive slot order (gear.slot_order_on) or a cut inside a slot the order
+    isn't readable here, so only an uncut whole round counts. Marks the coarse gear / flask picks there "visited";
+    returns the visited slots."""
+    from builder.search import gear as gear_module
+
+    if not slots:
+        return []
+    if after is None and not cut:
+        visited = list(slots)
+    elif after is not None and not cut and not gear_module.slot_order_on():
+        start = slots.index(before) if before in slots else 0
+        rotation = slots[start:] + slots[:start]
+        visited = rotation[:rotation.index(after)] if after in rotation else []
+    else:
+        visited = []
+    seen = set(visited)
+    for part in getattr(search, "coarse_parts", None) or []:
+        if part["kind"] in ("gear", "flasks") and part["part"] in seen:
+            part["visited"] = True
+    return visited
 
 
 def state(search: Any) -> list[dict]:
@@ -343,7 +397,8 @@ def load(search: Any, saved: Any) -> None:
 
 def reached(search: Any, part: dict) -> bool:
     """Whether the fine pass judged a coarse pick: it changed the part, or (supports) the full fill judged the group as
-    it stands, uncut and not in its light form, or (the rest) a full pass over every block ran after the pick."""
+    it stands, uncut and not in its light form, or (gear, flasks) a full gear round worked on the slot after the pick
+    (mark_gear_round), or (passives, jewels) a whole pass over every block, tree and jewel steps included, ran after."""
     build = search.build
     if part["kind"] == "supports":
         group = next((g for g in build.groups() if g["index"] == part.get("index")), None)
@@ -354,10 +409,9 @@ def reached(search: Any, part: dict) -> bool:
             return True
         entry = (getattr(search.gems, "fill_log", None) or {}).get((group["index"], tuple(names)))
         return bool(entry) and not entry.get("cut") and not entry.get("light")
-    if part["kind"] in ("gear", "flasks"):
-        if _item_key(build.equipped.get(part["part"])) != part.get("key"):
-            return True
-    return int(part.get("passes", 0)) > 0
+    if part["kind"] in ("gear", "flasks"):  # (the gear visit record: a full gear round worked on the slot since)
+        return _item_key(build.equipped.get(part["part"])) != part.get("key") or bool(part.get("visited"))
+    return int(part.get("passes", 0)) > 0  # (passives, jewels: a whole pass, whose tree / jewel steps ran, since)
 
 
 def unreached_notes(search: Any) -> list[dict]:
@@ -370,8 +424,8 @@ def unreached_notes(search: Any) -> list[dict]:
             continue
         pick = ", ".join(p for p in part.get("pick") or [] if p) or "its coarse pick"
         out.append(unfinished.note(search.build, NOTE_STEP, part["part"], detail=(
-            f"holds the coarse pass's pick ({pick}); the time limit ended the fine pass before it reached this part: "
-            f"it would have tried {WOULD.get(part['kind'], 'the full search step for it')}")))
+            f"it keeps the coarse pass's pick ({pick}): the time limit ended the fine pass before it got to this part. "
+            f"The fine pass would have tried {WOULD.get(part['kind'], 'the full search step for it')}")))
     return out
 
 

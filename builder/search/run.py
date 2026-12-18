@@ -1364,11 +1364,21 @@ class Run:
                     "state": self.line_state(lines, states, s.label, r, goals[r]),
                     "goal": goals[r]})
                     for i, s in enumerate(alive) for r in range(replicas)]
+                if coarse_fill.probes_on():  # (SEARCHB34: each probe coarse-fills its line at its end)
+                    reserve = coarse_fill.probe_reserve(probe, getattr(self, "probe_coarse_seconds", None))
+                    for _, args in tasks:
+                        args["coarse_probe"] = reserve
                 if coarse_on:  # (SEARCHB18: the coarse probes hold no floor)
                     tasks = [coarse.wrap(t, []) for t in tasks]
                 best_of: dict[str, dict] = {}
                 raw = self._tasks(pool, tasks)
                 self.keep_lines(lines, tasks, raw)
+                if coarse_fill.probes_on():  # (SEARCHB34: this round's coarse seconds size the next round's reserve)
+                    probe_rows = [r["coarse"] for r in raw if isinstance(r, dict) and r.get("coarse")]
+                    self.probe_coarse_seconds = [float(r["seconds"]) for r in probe_rows] or None
+                    self.coarse_rows = [*getattr(self, "coarse_rows", []), *(
+                        {**r["coarse"], "line": r.get("label"), "round": f"probe {round_index}"}
+                        for r in raw if isinstance(r, dict) and r.get("coarse"))]
                 results = self._record(raw)
                 for result in results:
                     if result["label"] not in best_of or rank_key(result) < rank_key(best_of[result["label"]]):
