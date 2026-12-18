@@ -7697,3 +7697,61 @@ def earthrend_for(main, level_stats: dict, support_stats: dict, texts: list[str]
                   f"counted, LOW). Row: every eruption at the boss too, x{row:.3f}. Row: the extras miss, x1. Their "
                   f"extra Blades aren't counted for the Blade skills (an UNDERCOUNT)"),
         "play": "Stand at the boss so Earthrend's extra Fissures run through it"}]
+
+
+# (GEMR33, the manager 18 Dec 09:22 item 2; an UNDERCOUNT) Batwing Brume as a SIDE skill: batwing_for reads it only as the
+# main skill, so beside another main its Full DPS entry stayed PoB's one hit a use. A side group (not the main group)
+# that the score counts (in Full DPS while the score reads it, placed_skills' rule, MECHB116) gets the same storm
+# factor on its entry (Objective.entry_scales): its uses conditions.skill_use_rate (its cooldown, else the press the
+# search chose, else 0: never a flat rate), its storm life and radius from useRates / setRates, the Stealth share from the
+# build's own entries, the boss's stay models.storm_stay. Batwing Brume gives the main skill's DAMAGE nothing: its one
+# grant is "more Evasion to Allies" in the storm (evasion_+%_final_granted_while_within_batwing_brume_bat_swarm, a
+# defence; checked: BatwingBrumePlayer's one stat set, 1.0 overlay other.lua, game 27491293), so its own damage is what
+# it adds to the score (the no-pure-utility rule: outside Full DPS a side Batwing Brume adds no damage here).
+def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
+    """Notes for Batwing Brume side groups; scales their Full DPS entries in place (see above)."""
+    from builder.search import bosses, models
+    from builder.search import conditions as conditions_mod
+    if not rules10.on() or BATWING_ENTRY in forbidden or not bool(getattr(build.objective, "full", False)):
+        return []
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group else None
+    boss = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    choices = models.press_choices(build)
+    notes: list[dict] = []
+    for group in build.groups():
+        if not group.get("enabled") or not group.get("fullDPS") or group["index"] == main_index:
+            continue
+        n = next((i for i, s in enumerate(group.get("skills") or [], 1)
+                  if s.get("name") == BATWING and not s.get("disabled")), 0)
+        if not n:
+            continue
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+        uses, how, _ = conditions_mod.skill_use_rate({**row, "repeats": 1}, choices)
+        if uses <= 0:
+            continue
+        sets = build.call("setRates", index=group["index"], active=n).get("sets") or []
+        radius = max((number(x.get("AreaOfEffectRadius")) for x in sets), default=0.0) / 10.0
+        life = number(row.get("duration")) or BATWING_DURATION_S
+        try:
+            entries, _ = stealth_entries_all(build, stats)
+        except Exception:
+            entries = 0.0
+        share = min(1.0, entries / uses) if entries > 0 else 0.0
+        _, _, longest = batwing_factor(uses, life, 1.0, share)
+        stay, _fixed, stay_how = models.storm_stay(boss, radius, longest)
+        factor, storms, _ = batwing_factor(uses, life, stay, share)
+        if abs(factor - 1.0) <= 1e-9:
+            continue
+        scales = build.objective.entry_scales
+        scales[BATWING] = scales.get(BATWING, 1.0) * factor
+        notes.append({"label": f"{BATWING}'s storm of bats (beside the main skill)*", "value": f"x{factor:.2f} on its entry",
+                      "confidence": "MEDIUM-LOW", "entry": BATWING_ENTRY,
+                      "basis": (f"its Full DPS entry is PoB's one hit a use; at {uses:.3f} uses/s ({how}) its storms "
+                                f"({life:.1f} s, at most {BATWING_LIMIT:g}, " + (f"{share:.0%} of uses from Stealth: x1.5 life on those"
+                                if share > 0 else "no Stealth entry in the build: x1 life") + ") "
+                                f"keep {storms:.2f} up, hitting every {BATWING_INTERVAL_S:g} s with the boss in them "
+                                f"{stay:.0%} of the time ({stay_how}). Its own damage only (its grant is more Evasion, a defence)"),
+                      "play": f"Recast {BATWING} as its cooldown allows to keep its storms on the boss"})
+    return notes

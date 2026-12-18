@@ -12925,6 +12925,7 @@ class Assumptions:
         hit_cut(build, gemr27_sg_mods, main.name if main is not None else None)  # (the use time and the mirages' hits)
         gemr33_bb_mods, gemr33_bb_notes = r10_gemr1.batwing_for(self, main, stats, forbidden)  # (GEMR33: its storm)
         hand_mods, hand_notes = hand_mods + gemr33_bb_mods, hand_notes + gemr33_bb_notes
+        hand_notes = hand_notes + r10_gemr1.batwing_side(build, main, stats, forbidden)  # (GEMR33: beside the main)
         gemr31_su_mods, gemr31_su_notes = r10_gemr1.sulphite_for(self, main, forbidden)  # (GEMR31: Sulphite buff)
         hand_mods, hand_notes = hand_mods + gemr31_su_mods, hand_notes + gemr31_su_notes
         gemr28_fe_mods, gemr28_fe_notes = r10_gemr1.foul_eye_for(self, main, stats, forbidden)  # (GEMR28: Foul Eye)
