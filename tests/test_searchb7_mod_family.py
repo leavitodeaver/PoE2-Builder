@@ -15,8 +15,18 @@ from builder.search.rares import SKILL_LEVEL_FAMILY, SKILL_LEVEL_GROUPS, AffixPo
 TABLES = Path(__file__).resolve().parent.parent / "data" / "game-26650308" / "tables"
 
 
+def tables() -> Path:
+    """(FIXUP11, the manager's 18 Dec 01:29 overlay-on decision) the game tables matching the pool in force: over the
+    approved 1.0 overlay GameData's pools are its build's (data/<overlay build>/tables), else 0.5's 26650308."""
+    from builder.pob import data10
+
+    folder = data10.overlay_dir() if data10.active() else None
+    found = TABLES.parent.parent / folder.name / "tables" if folder is not None else None
+    return found if found is not None and found.exists() else TABLES
+
+
 def rows(name: str) -> list[dict]:
-    data = json.loads((TABLES / name).read_text(encoding="utf-8"))
+    data = json.loads((tables() / name).read_text(encoding="utf-8"))
     return data if isinstance(data, list) else data["rows"]
 
 
