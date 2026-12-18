@@ -467,7 +467,8 @@ def spectral_shade_mods(texts, hit: dict | None, stats: dict, main_name: str) ->
                   f"x{pe:.3f} (x{r:.2f}); the Echo's scaled amount kept, your penetration not counted (UNVERIFIED, "
                   f"RE-CHECK at 1.0). PoB's DPS multiplier also lifts ailment stacking a little (a small OVERCOUNT)"),
         "play": ("Spectral Shades pay against armour: " if r > 1 else "Spectral Shades cost damage here (the boss's "
-                 "Chaos resistance cuts more than its armour): ") + f"x{1 + x:.3f} on hits, ailments unchanged"}]
+                 "Chaos resistance cuts more than its armour): ") + f"x{1 + x:.3f} on hits; ailments not re-typed (the score "
+                 "lifts their stacking a little with the hits: a small OVERCOUNT, A67-446)"}]
 
 
 def shade_haunted_mods(texts, hit: dict | None, distance: float | None) -> tuple[list[dict], list[dict]]:
