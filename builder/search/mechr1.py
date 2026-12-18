@@ -301,6 +301,47 @@ def martial_spell_mods(texts, weapons) -> tuple[list[dict], list[dict]]:
                  "(POE2T32236)"}]
 
 
+# --- "N% increased effect of Intimidate" (MECHR32; MECHR26's unread row 1384, an UNDERCOUNT) ---------------------------
+# Crushing Fear 10% / Grandstanding 20%, the only carriers of base_intimidate_effect_+% (checked: every game-27491293
+# table row with it).
+# KeywordPopups Intimidate (game-27491293 row 284): "a Debuff that inflicts 10% increased damage taken and 10% reduced
+# damage dealt". PoB holds exactly those two under the enemy's Intimidated condition (CalcSetup.lua 75-78) and has no
+# effect scaling: the line half-parses and is dropped (POE2T32486: supported false). Read as the debuff's own 10s x N%:
+# the boss's DamageTaken INC 10 x N / 100 and its Damage INC -10 x N / 100, under its Intimidated condition (the
+# resolver's conditionEnemyIntimidated box at the build's own Intimidate uptime; no Intimidate source: 0). For Justice's
+# "... inflicted by Boosted Skills" (row 1503) isn't this line: not read (which Intimidate came from a Boosted use isn't
+# modelled; named).
+INTIMIDATE_EFFECT_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) effect of Intimidate$", re.I)
+INTIMIDATE_BASE = 10.0  # (KeywordPopups Intimidate: 10% increased damage taken, 10% reduced damage dealt)
+INTIMIDATE_EFFECT_ENTRY = "model-mechr32-intimidate-effect"
+
+
+def intimidate_effect_mods(texts) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) "N% increased effect of Intimidate" as the debuff's own 10% / 10% scaled, under the boss's
+    Intimidated condition."""
+    from builder.search import models
+
+    effect = 0.0
+    for t in texts or ():
+        if m := INTIMIDATE_EFFECT_LINE.match(str(t or "").strip()):
+            effect += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+    if not effect:
+        return [], []
+    extra = INTIMIDATE_BASE * effect / 100
+    return [models.raw_mod("DamageTaken", "INC", extra, enemy=True, enemy_condition="Intimidated",
+                           tag=INTIMIDATE_EFFECT_ENTRY),
+            models.raw_mod("Damage", "INC", -extra, enemy=True, enemy_condition="Intimidated",
+                           tag=INTIMIDATE_EFFECT_ENTRY)], [{
+        "label": f"{effect:+g}% effect of Intimidate*",
+        "value": f"{INTIMIDATE_BASE + extra:g}% / {INTIMIDATE_BASE + extra:g}%",
+        "confidence": "MEDIUM", "entry": INTIMIDATE_EFFECT_ENTRY,
+        "basis": (f"Intimidate's 10% increased damage taken and 10% reduced damage dealt (KeywordPopups) x "
+                  f"{1 + effect / 100:g}: {INTIMIDATE_BASE + extra:g}% each while the boss is Intimidated (the "
+                  "Intimidated box, at the build's "
+                  "own Intimidate uptime; no Intimidate source: 0). PoB has no effect scaling for it"),
+        "play": "Intimidate the boss to feed it: without an Intimidate source x1.00"}]
+
+
 # --- Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters" (MECHR32; MECHR26's unread
 # row 1763, an UNDERCOUNT for Pin builds against an armoured boss) ---------------------------------------------------------
 # 1.0 tree notable (hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies; its only carrier, checked:

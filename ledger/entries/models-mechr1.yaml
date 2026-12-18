@@ -1009,3 +1009,20 @@
     probe only): no Pin, unchanged; with it PhysicalHitAverage 18.1 -> 72.5, objective 16.6 -> 66.5.
   sources: ["builder/search/mechr1.py (ossuary_mods)", "builder/search/assumptions.py (models())"]
   status: proposed
+- id: model-mechr32-intimidate-effect
+  title: '"N% increased effect of Intimidate" (Crushing Fear, Grandstanding)'
+  kind: model
+  model: intimidate_effect_mods
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) effect of Intimidate$'
+  stats: ['base_intimidate_effect_+%']
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR32 (MECHR26's unread row 1384, an UNDERCOUNT). KeywordPopups Intimidate (game-27491293 row 284): 10% increased
+    damage taken and 10% reduced damage dealt; PoB holds those two (CalcSetup 75-78) with no effect scaling, and drops the
+    half-parsed line (POE2T32486). Read as the boss's DamageTaken INC 10 x N% and Damage INC -10 x N% under its Intimidated
+    condition (the resolver's box at the build's own Intimidate uptime). POE2T32487 (Cyclone + "Intimidate Enemies on
+    Hit"): PhysicalHitAverage 18.125 -> 19.94 (Intimidate) -> 20.30 with +20% effect (exactly 12%); no source: unchanged.
+    For Justice's "... inflicted by Boosted Skills" is not read (named).
+  sources: ["builder/search/mechr1.py (intimidate_effect_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed
