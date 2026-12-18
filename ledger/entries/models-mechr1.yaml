@@ -299,7 +299,7 @@
   title: "PoB's \"... per / for each Impale on Enemy\" lines read the model's Impales on the boss, not PoB's flat 5 (an OVERCOUNT before: x5 from nothing)"
   kind: model
   model: impale_stack_mods
-  match: '(?i)\b(?:per|for each) impale on (?:enemy|target)\b'
+  match: '(?i)\b(?:per|for each) impale on enemy\b'
   stats: [bleeding_effect_+%_per_impale_on_enemy, minimum_added_physical_damage_per_impaled_on_enemy, maximum_added_physical_damage_per_impaled_on_enemy]
   skill: []
   confidence: MEDIUM
