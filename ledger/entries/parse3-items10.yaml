@@ -326,3 +326,430 @@
   sources: ["scratch/parse13/probe_watcher.py", "scratch/parse13/p31148.log", "tests/test_parse13_lines.py"]
   test_in_game: "With The Watcher in the Dark, does a minion dying next to the boss deal ~10% of its Life as Physical damage to it, and do your minion damage modifiers scale it?"
   status: proposed
+- id: parse14-model-main-hand-only
+  title: '"Can only be wielded in the Main Hand" (Echo of Kalandra; gear.MAIN_HAND_ONLY_LINE: no off-hand slot takes the item)'
+  kind: pob_gap
+  model: main_hand_only
+  match: '^Can only be wielded in the Main Hand$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    A legality line, not a stat. Carriers: Echo of Kalandra (items-17 tool_uniques, a Primordial Blade, Two Hand Sword;
+    IterExsiliumMainHandOnly) and the rows UniqueCanOnlyBeWieldedInMainHand1 / UniqueDomhanXesht5 (their items not
+    offered by the tool, UNVERIFIED which unique). PoB 1.0 parses nothing of it (GAP1's overlay sweep
+    sweep-overlay-27404403, real PoB parseMod), so an off hand that takes Two Hand Swords (Giant's Blood's named pairs,
+    game_rules.yaml off_hand.passive_exceptions, or POE2_SEARCH_GIANTS_BLOOD) could hold it and be scored with it: an
+    illegal build, an OVERCOUNT. gear.Gear.allowed refuses it for "Weapon 2" / "Weapon 2 Swap" (as Feral's dual-wield
+    rule), and Gear.slot_for never places a required copy there. (checked: git grep of parse-3 and the open tips
+    mech-r1 gem-10 items-17 roles-1 fixup-2 pbexport-8 rel-6 seedfix-1 over builder / engine / ledger for "wielded in
+    the Main Hand": no reader before.) No real-PoB arm: the line has no stat to move; the sweep's parseMod is the PoB read.
+  sources: ["builder/search/gear.py (MAIN_HAND_ONLY_LINE, Gear.allowed, Gear.slot_for)", "tests/test_parse14_lines.py",
+            "scratch/parse9/unread_10.tsv row 116"]
+  test_in_game: "Under Giant's Blood, Echo of Kalandra can't be put in the off hand."
+  status: proposed
+- id: parse14-model-purify-on-killing-blow
+  title: 'Holy / Regalia Longsword: "Purifies on Killing Blow" (models.PURIFY_ON_KILL: the add''s corpse can''t be consumed)'
+  kind: pob_gap
+  model: shatter_kill_corpses
+  match: '^Purifies on Killing Blow$'
+  replace: []
+  confidence: theory
+  notes: >-
+    SwordImplicitPurifyEnemyCorpses1 (base_implicits_10.json: Holy Longsword, Regalia Longsword). KeywordPopups
+    PurifyCorpse (27434897): "Purifying Corpses prevents them from being consumed by any entity. Undead or Demons that
+    are Purified Explode, dealing a tenth of their maximum Life as Lightning Damage". Read as the carrying weapon's
+    kills (READING, UNVERIFIED: local to the weapon): with an Attack main skill its whole Hit-kill share leaves no
+    usable corpse (KILLS_DESTROYED_STAT, as "killed by your Hits are destroyed"; a dual-wield off-hand share not split).
+    The Purified Undead / Demon explosion isn't read (the adds' categories aren't known here: an UNDERCOUNT, named).
+    PoB 1.0 parses nothing of it (GAP1's sweep).
+  sources: ["builder/search/models.py (PURIFY_ON_KILL)", "builder/search/assumptions.py (KILLS_DESTROYED_STAT)",
+            "data/game-27434897/tables/KeywordPopups.json (PurifyCorpse)"]
+  test_in_game: "Kill a white monster with a Holy Longsword: can a corpse skill still use its corpse?"
+  status: proposed
+- id: parse14-model-bleeding-kills-shatter
+  title: 'Loreweave / Venopuncture: "Bleeding Enemies you Kill with Hits Shatter" (models.shatter_kill_chance: the add''s corpse is destroyed)'
+  kind: pob_gap
+  model: shatter_kill_corpses
+  match: '^Bleeding (?:Enemies|Targets) you Kill with Hits Shatter$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueLoreweaveVenopuncture3 / UniqueShatterChilledEnemies1 (overlay ModItemExclusive 1959 / 2366). KeywordPopups
+    Shatter (27434897): "Frozen enemies Shatter when killed, destroying their corpse". A downside for a corpse build on
+    an add preset: the share of the build's Hit kills (hit_kill_share) whose add is Bleeding (the main skill's
+    BleedChanceOnHit / OnCrit, an Attack's under MainHand., the killing hit's own Bleed counted: READING, UNVERIFIED)
+    leaves no corpse (KILLS_DESTROYED_STAT -> add_corpse_rate / corpse_supply). 0 on a lone boss (no add dies). No
+    "on Shatter" payoff has a reader (named). PoB 1.0 parses nothing of it (GAP1's sweep).
+  sources: ["builder/search/models.py (SHATTER_BLEEDING, shatter_kill_chance)", "builder/search/assumptions.py (KILLS_DESTROYED_STAT)",
+            "tests/test_parse14_lines.py", "data/game-27434897/tables/KeywordPopups.json (Shatter)"]
+  test_in_game: "Kill a Bleeding white monster with a Hit while wearing Loreweave: does its body shatter and leave no corpse?"
+  status: proposed
+- id: parse14-runic-influx
+  title: 'Keeper of the Arc (1.0): "Runic Influx" (40% -> 10% -> 40% less Damage taken from Hits, 10% -> 40% -> 10% less Damage over Time, a 20 s cycle) at its average'
+  kind: pob_gap
+  match: '^Runic Influx$'
+  replace: ['25% less Damage taken from Hits', '25% less Damage over Time taken']
+  confidence: datamined
+  notes: >-
+    UniqueKeeperAlternatingDamageTaken1 "Runic Influx" (overlay ModItemExclusive 2553; stat
+    has_alternating_damage_taken_+%_final, MECHR18's unread sweep row 129; the soul core SoulCore#302 holds the same stat).
+    KeywordPopups RunicInflux (27434897): "40% less Damage taken from Hits, scaling down to 10% over 10 seconds, at which
+    point it will then scale back up to 40%. It also grants 10% less damage taken from damage over time, scaling up to
+    40% over 10 seconds, at which point it will then scale back down to 10%". Each ramp is linear, so over the cycle
+    each averages 25% less (a damage-taken multiplier is linear in it, so the average multiplier is x0.75). PoB 1.0
+    parses nothing of the keyword (no ModCache key; PoB's own 1.0 Keeper still shows 0.5's alternating 40% lines, read
+    by keeper-of-the-arc / its DoT twin). Before: 0 (an UNDERCOUNT of the defence once the 1.0 text lands; MECHCB1 left
+    it "WAITS-1.0-DATA", no reader built: checked, git grep of parse-3 and the open tips for "influx"). READING: the
+    average; a single big hit can land at the 10% point (row: 10%), as the halved alternating lines were read. Real PoB
+    POE2T31152 (scratch/parse14/probe_influx.py, a rare ring through corrected_item): Fire / Physical taken multipliers
+    for Hits and damage over time x0.75 exactly (1.656 -> 1.242; 1.142 -> 0.857), TotalEHP 1,033 -> 1,366. The
+    spelled-out lines reach PoB on the unique path (Context.corrected_raw, the unique's gap list), not a rare's.
+  sources: ["scratch/parse14/p31152.log", "data/game-27434897/tables/KeywordPopups.json (RunicInflux)", "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2553",
+            "scratch/mechr18/unread_stats.tsv row 129"]
+  test_in_game: "With Keeper of the Arc, the Runic Influx buff's less Damage taken from Hits falls from 40% to 10% over 10 s and back."
+  status: proposed
+- id: parse14-runic-influx-hits-line
+  title: 'Keeper of the Arc (items-17''s 1.0 text): "Runic Influx: 40% less Damage taken from Hits, scaling down to 10% over 10 seconds, then back up to 40%" at its average'
+  kind: pob_gap
+  match: '^Runic Influx: (\d+)% less Damage taken from Hits, scaling down to (\d+)% over \d+ seconds, then back up to \d+%$'
+  replace: ['{(g1+g2)/2}% less Damage taken from Hits']
+  confidence: datamined
+  notes: "The tool's spelled-out form of Runic Influx (parse14-runic-influx's note): a linear ramp between the two figures, so its average."
+  sources: ["builder/data/tool_uniques.json (items-17: Keeper of the Arc raw_1_0)"]
+  test_in_game: "As parse14-runic-influx."
+  status: proposed
+- id: parse14-runic-influx-dot-line
+  title: 'Keeper of the Arc (items-17''s 1.0 text): "Runic Influx: 10% less Damage taken from Damage over Time, scaling up to 40% over 10 seconds, then back down to 10%" at its average'
+  kind: pob_gap
+  match: '^Runic Influx: (\d+)% less Damage taken from Damage over Time, scaling up to (\d+)% over \d+ seconds, then back down to \d+%$'
+  replace: ['{(g1+g2)/2}% less Damage over Time taken']
+  confidence: datamined
+  notes: "The tool's spelled-out form of Runic Influx (parse14-runic-influx's note): a linear ramp between the two figures, so its average."
+  sources: ["builder/data/tool_uniques.json (items-17: Keeper of the Arc raw_1_0)"]
+  test_in_game: "As parse14-runic-influx."
+  status: proposed
+- id: parse14-model-heavy-stun-crush
+  title: 'Ervig''s Cane: "Enemies you Heavy Stun are permanently Crushed" (models.heavy_stun_crush: Crushed from the boss''s first Heavy Stun on)'
+  kind: pob_gap
+  model: heavy_stun_crush
+  match: '^(?:Enemies|Targets) you Heavy Stun are permanently Crushed$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueCrushHeavilyStunnedEnemies1 (overlay ModItemExclusive 2149; also SoulCore Legacy of Ervig's Cane, Staff); stat
+    enemies_you_heavy_stun_are_permanently_crushed (MECHR18's unread sweep row 182). KeywordPopups Crushed (27434897):
+    -15% Physical Damage Reduction. Up from the first Heavy Stun (1 / the main skill's Heavy Stun rate, an empty bar's
+    first fill as one cycle: MEDIUM-LOW) to the end of the real fight (the boss's pool / Full DPS); a map monster from its
+    first Heavy Stun to its death. Given to PoB as EnemyPhysicalDamageReduction BASE -15 x the share; with Styrn's
+    Ferocity (PoB Crushes all fight) its handback shrinks by the share (one Crush, no stacking). No Heavy Stun: 0.
+    PoB 1.0 parses nothing of it (GAP1's sweep). Real PoB POE2T31153 / 31154 (scratch/parse14/probe_ervig.py, Boneshatter
+    on a ring): the skeleton never fills the boss's Stun bar, so 0 and no move (the hook reads it); with a stand-in 0.5
+    Heavy Stuns/s, Crushed 100% of the fight and FullDPS 24.93 -> 38.34; without the line nothing moves.
+  sources: ["scratch/parse14/p31154.log", "builder/search/models.py (HEAVY_STUN_CRUSH, heavy_stun_crush)", "builder/search/assumptions.py (Styrn's block)",
+            "tests/test_parse14_lines.py", "scratch/parse14/probe_ervig.py"]
+  test_in_game: "Heavy Stun a boss with Ervig's Cane: does it show Crushed for the rest of the fight?"
+  status: proposed
+- id: parse14-model-thaumic-draw
+  title: 'The Thaumic Draw: "Benefits granted by Archmage / Mana Tempest also apply to Attacks" (parse14_lines)'
+  kind: pob_gap
+  model: thaumic_draw
+  match: '^Benefits granted by (?:Archmage|Mana Tempest) also apply to Attacks$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Stats archmage_affects_attacks / mana_tempest_affects_attacks (MECHR18's unread sweep rows 1536 / 1173), The Thaumic
+    Draw (1.0 Volant Quiver, which grants both skills). PoB 1.0's Archmage gives DamageGainAsLightning (4% per 100
+    maximum Mana) to non-Channelling Spells only (Data/Skills/act_int.lua ArchmagePlayer); the tool's Mana Tempest line
+    (coverage-batch1, uptime mana_tempest) is "with Spells". Archmage: the same line on Attacks while Archmage is active
+    (its added Mana cost read as not paid by Attacks: a cost, not a benefit, UNVERIFIED). Mana Tempest: an "with
+    Attacks" twin at the storm's own uptime (models.mana_tempest_uptime, from the build's Mana, regeneration and spend).
+    Not read: Mana Tempest's Empowered flag on Attacks (lines that ask for an Empowered Attack; an UNDERCOUNT left).
+    Nothing read either line before (checked: git grep of the text and the stat ids over every lane tip; PoB ModCache).
+- id: parse14-model-bell-limit
+  title: 'Ako''s Answer: "Skills which create Bells have +2 to Limit" (parse14_lines.bell_limit_plus)'
+  kind: pob_gap
+  model: bell_limit_plus
+  match: '^Skills which create Bells have \+(\d+) to Limit$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Stat bell_limit_+ (MECHR18's unread sweep row 1044), Ako's Answer (1.0 Barrier Quarterstaff). PoB 1.0 parses
+    nothing of it. Added to the Tempest Bell model's Bell limit (the gem's base_number_of_tempest_bells_allowed): the
+    all-Bells play row (one Strike hitting every Bell alive) can count up to 3 Bells; the headline counts one Bell,
+    unchanged. Bells from a support (the Ancestral Bell skill) have no model reading their limit (an UNDERCOUNT left).
+
+# PARSE15 (17 Dec 2026): the 1.0 item lines lane, successor of PARSE14.
+- id: parse15-model-opening-blow-threshold
+  title: 'Domhan: "N% increased Opening Blow Threshold" (conditions.opening_blow_top widens the Opening Blow window)'
+  kind: pob_gap
+  model: opening_blow_top
+  match: '^(\d+(?:\.\d+)?)% (?:increased|reduced) Opening Blow Threshold$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueDomhanMonk4 (stat base_opening_strike_threshold_+%, 50%; MECHR19's routing). Sources (checked: every 27434897
+    table with a Stat-keyed field holding an opening_strike threshold stat: this Mods row alone; the Killstreak 800
+    milestone's 50% is KeywordPopups text, not read). PoB 1.0 has no rule. READING (MEDIUM-LOW): the threshold is the Life
+    lost from full (a Unique's 5%), so +50% opens the window to the top 7.5%. Domhan is not in the tool's unique pool.
+  sources: ["builder/search/conditions.py (OPENING_BLOW_THRESHOLD, opening_blow_top)", "tests/test_parse15_lines.py"]
+  test_in_game: "With Domhan's 50% increased Opening Blow Threshold, does a Unique boss take Opening Blows down to 92.5% of its Life?"
+  status: proposed
+- id: parse15-model-opening-blow-heavy-stun
+  title: 'Marohi Erqi: "Heavy Stuns targets with Opening Blows" (models.OPENING_STUN_KEY -> heavy_stun_reading)'
+  kind: pob_gap
+  model: opening_blow_heavy_stun
+  match: '^Heavy Stuns (?:targets|enemies) with Opening Blows$'
+  replace: []
+  confidence: theory
+  notes: >-
+    LocalAlwaysHeavyStunOnFullLifeUnique__1 (stat local_always_heavy_stun_on_opening_strike). PoB 1.0 parses nothing of
+    the 1.0 text (POE2T31156: itemMods supported=false, FullDPS 403.54 with and without). The boss's Opening Blow window
+    is spent Heavy Stunned (max(1, window per Full-Life entry / (stun + one hit's gap)) stuns an entry), a map monster
+    Heavy Stunned at its first Hit; Attack main skills only (a local line). POE2T31157 (Boneshatter skeleton, Marohi
+    Erqi): 0 -> 0.0099 Heavy Stuns/s, the Endurance-from-Heavy-Stun reader switching on. MEDIUM-LOW: whether a stunned
+    boss is Heavy Stunned again at once is UNVERIFIED (one an entry is the lower reading).
+  sources: ["scratch/parse15/p31156.log", "scratch/parse15/p31157.log", "builder/search/models.py (OPENING_STUN_LINE, opening_stun_added)",
+            "builder/search/conditions.py (opening_blow_stun)", "tests/test_parse15_lines.py"]
+  test_in_game: "Hit a Unique boss above 95% Life with Marohi Erqi several times: is it Heavy Stunned by each Opening Blow, or once?"
+  status: proposed
+- id: parse15-model-sprint-rage
+  title: 'Fellflight: "Gain 2 Rage per second while Sprinting" (the Rage bank''s walk-in gain, conditions.RAGE_SPRINT)'
+  kind: pob_gap
+  model: rage_bank_sources
+  match: '^Gain (\d+(?:\.\d+)?) Rage per second while Sprinting$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueGainXRagePerSecondWhileSprinting1 (stat gain_x_rage_per_minute_while_sprinting; MECHR18 row 1038). In the
+    fight the build hits, not sprints: 0 there (the generic Rage reader's no_event_rate). Before the boss is targetable:
+    a continuous player-paced gain in the arrival gap's usable part (bank.Timed play=True), carried in with the Rage
+    bank's decay. The walk between packs while mapping isn't read (an UNDERCOUNT, named).
+  sources: ["builder/search/conditions.py (RAGE_SPRINT, rage_bank_sources)", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-model-penance-explode
+  title: 'Penance: "Enemies killed with this Weapon explode, dealing 1% of their maximum Life as Physical Damage per Impale on them to targets within 2 metres" (models.penance_explode_model)'
+  kind: pob_gap
+  model: penance_explode_model
+  match: '^(?:Enemies|Targets) killed with this Weapon explode, dealing (\d+(?:\.\d+)?)% of their maximum Life as Physical Damage per Impale on them to targets within (\d+(?:\.\d+)?) metres$'
+  replace: []
+  confidence: theory
+  notes: >-
+    No PoB parse; no reader on any lane tip. As Zealous Inquisition (model-covu8-zealous-explode-on-kill): the boss
+    preset's killable adds, killed by the main Attack, explode on the boss when they die within 2 m + its hit radius
+    (bosses.Kills.near; none recorded that close today: headline 0, the play row "all beside the boss"). Impales on the
+    dying add: the main skill's Impales a hit x the hits to kill it (its Life / AverageHit), less one a hit when it
+    Extracts, held to the build's limit (20 + Penance's +10-15). Mapping not read (an UNDERCOUNT, named).
+  sources: ["builder/search/models.py (PENANCE_LINE, penance_impales, penance_explode_model)",
+            "builder/search/assumptions.py (the PARSE15 hook beside COVU8's)", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-model-hallowed-monarch
+  title: 'The Hallowed Monarch: "On Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds" (models.hallowed_monarch_model, mapping only)'
+  kind: pob_gap
+  model: hallowed_monarch_model
+  match: '^On Killing a Rare monster, a random Linked Minion gains its Modifiers for (\d+(?:\.\d+)?) seconds$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueLinkedMinionsGainRareMonsterModsOnKill1 (MECHR18 row 1794). Boss requests: 0 (the presets' adds are Normal).
+    Mapping requests: Rare kills a second = the map packs' kills at the build's clear speed x the juice's Rare share
+    (packs.kill_stats, packs.mix; LOW); a Linked minion holds a Rare's Modifiers 1 - e^(-rate x 60) of the time; the
+    ordinary Rare pool's mean (COVU8's whispers_average, LOW) on the minions x the uptime / the main minion skill's alive
+    count (one Linked minion). No minion main skill: 0.
+  sources: ["builder/search/models.py (MONARCH_LINE, hallowed_monarch_model)", "builder/search/assumptions.py (the PARSE15 hook)",
+            "scratch/parse15/p31159.log", "scratch/parse15/p31160.log", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-model-full-break-shatter
+  title: 'Sculpted Suffering: "Fully Armour Broken enemies you kill with Hits Shatter" (models.add_full_break_share into shatter_kill_chance)'
+  kind: pob_gap
+  model: shatter_kill_corpses
+  match: '^Fully Armour Broken (?:Enemies|Targets) you kill with Hits Shatter$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueFullyArmourBrokenShatterOnKill1. An add killed by Hits took about its Life in damage, so the build's
+    Break-from-damage fraction x the rarity multiplier (KeywordPopups ArmourBreak: x3 Normal, x2 Magic) x its Life against
+    its Armour decides a Full Break at death (the killing hit's Break counted: MEDIUM-LOW). Armour: PoB's
+    monsterArmourTable x (1 + MonsterTypes.Armour %): the presets' adds at level 82 5,375 x1 (VoodooKingDeathEffigy and
+    VaalZealotDaggerBlood Armour 0; 27434897); map packs map_enemy_config's. With the weapon's 40%: the King's totems
+    (1,318 Life) don't break, Atziri's acolytes do. Flat Break and other Break sources not added (lower).
+  sources: ["builder/search/models.py (SHATTER_FULL_BREAK, add_full_break_share)", "builder/search/assumptions.py (add_full_break)",
+            "data/game-27434897/tables/MonsterTypes.json", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-es-on-block-over-time
+  title: 'Aegis Aurora (1.0): "Recover Energy Shield equal to 2% of Armour over 4 seconds when you Block" (models.es_block_over_model)'
+  kind: pob_gap
+  model: es_block_over_model
+  match: '^Recover Energy Shield equal to (\(\d+-\d+\)|\d+)% of Armour over 4 seconds when you Block$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueRecoverEnergyShieldPercentOfArmourOnBlock1 (overlay ModItemExclusive 2796, stat order 10249; MECHR18 row 1314; the
+    1.0 Aegis Aurora in tool_uniques). PoB 1.0 parses the "over 4 seconds" text as nothing (POE2T31162: supported false).
+    PARSE15 read it as PoB's instant 0.5 line (ModParser 5148: EnergyShieldOnBlock BASE), which PoB's hits-to-die EHP adds
+    whole after each hit (CalcDefence 2159-2163, 3264): an OVERCOUNT while the boss hits faster than every 4 s. PARSE16
+    (the manager 17 Dec 07:50 (1)): each Block's ES arrives over 4 s (its own recovery, stacking: UNVERIFIED, as the other
+    over-time recoveries here read), so PoB gets f x 2% x Armour a Block, f the share delivered by PoB's hits-to-die
+    (NumberOfDamagingHits) at the boss's hit gap (enemySkillTime): sum over gaps m of min(1, m g / 4) / gaps; the
+    rest (1 - f) goes to the steady Energy Shield recovery (build.extra_income at the boss's Blocked hits a second), so
+    the steady rate stays the whole line.
+  sources: ["builder/search/models.py (ES_BLOCK_OVER, es_block_over_model)", "builder/search/assumptions.py (models: PARSE16 Aegis Aurora)",
+            "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2796", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 2159-2163 / 3264",
+            "scratch/parse15/p31162.log", "tests/test_parse16_lines.py"]
+  status: proposed
+- id: parse15-model-shapeshift-bonuses
+  title: 'Talisman suffix "N% increased bonuses gained from Shapeshifting forms" (models.shapeshift_bonus_model)'
+  kind: pob_gap
+  model: shapeshift_bonus_model
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% (increased|reduced) bonuses gained from Shapeshifting forms$'
+  replace: []
+  confidence: theory
+  notes: >-
+    DruidShapeshiftEffect1 / 2 (ModItem 1519-1520, talisman only; MECHR18 row 1365). PoB 1.0 parses nothing
+    (POE2T31162). Each form bonus PoB grants itself while the main skill is that form (CalcPerform 398-417: Bear +10
+    Armour per level, 30% of Armour vs Fire / Cold / Lightning; Wolf 30% Movement Speed; Wyvern 50% Stun / Ailment
+    Threshold and faster ES Recharge start; KeywordPopups Bear / Werewolf / Wyvern agree) gets N/100 more under the same
+    form condition. Bear's Endurance Charge per 15 Rage spent unchanged (UNVERIFIED whether it scales).
+  sources: ["builder/search/models.py (SHAPESHIFT_BONUS, shapeshift_bonus_model)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 398-417",
+            "data/game-27434897/tables/KeywordPopups.json (Bear, Werewolf, Wyvern)", "scratch/parse15/p31162.log", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-model-armour-to-allies
+  title: 'Champion Cuirass implicit / The Brass Dome: "Grants N% of this item''s Armour to Allies in your Presence" (models.ally_armour_model)'
+  kind: pob_gap
+  model: ally_armour_model
+  match: '^Grants (\(\d+-\d+\)|\d+(?:\.\d+)?)% of this item''s Armour to Allies in your Presence$'
+  replace: []
+  confidence: theory
+  notes: >-
+    MECHR18 row 1301. PoB 1.0 parses nothing (POE2T31162). The minions (the build's Allies in Presence, MEDIUM) get
+    N% of the body armour's own Armour (PoB output "ArmourOnBody Armour", CalcDefence 839) as MinionModifier Armour
+    BASE. Minion defences only.
+  sources: ["builder/search/models.py (ALLY_ARMOUR_LINE, ally_armour_model)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 839",
+            "scratch/parse15/p31162.log", "tests/test_parse15_lines.py"]
+  status: proposed
+- id: parse15-spirit-of-the-boar-possessed
+  title: 'Edyrn''s Tusks (1.0): "Possessed by Spirit Of The Boar" (always on) read as the player Possession''s three lines'
+  kind: pob_gap
+  model: spirit_boar_model
+  match: '^Possessed by Spirit Of The Boar$'
+  replace: ['Gain 20% of Damage as Extra Physical Damage', '50% increased Magnitude of Bleeding you inflict', '8% reduced Damage taken']
+  confidence: datamined
+  notes: >-
+    UniqueSpiritOfTheBoar1 (overlay ModItemExclusive 2946, stat order 7479; MECHR18 row 1181; the 1.0 patch notes line 407
+    give it to Edyrn's Tusks, tool_uniques raw_1_0, whose other lines are items-17's PROVISIONAL text). PoB 1.0 parses
+    only the timed charm form (ModCache 8946: nothing even there) and no tip reads the bare line (checked: git grep
+    "Possessed" / "Spirit Of The" over builder / engine / ledger of all lane tips: only The Natural Order's beasts,
+    Rite of Passage's charm and wildwood10's random-Spirit line). The game's 1.0 KeywordPopups
+    SpiritOfTheBoarPossessedPlayer: "Gain 20% of Damage as Extra Physical Damage, 50% increased Magnitude of Bleeding you
+    inflict and have 8% reduced damage taken"; these three replace the line. poe2db's keyword page differs ("20% of
+    Damage as extra Fire, always inflict Bleeding on Hit, 20% reduced damage taken"; whether that is the monster
+    Possession or older text is UNVERIFIED); the game's 1.0 player row is used. PARSE17 (RESEARCH122 Y10): the periodically
+    summoned spirit Boars that explode for Physical Damage are now models.spirit_boar_model (BOAR_LINE's note): one boar
+    per 11 s (GTSpiritBoarExplodePlayer's cooldown), GSSpiritBoarExplodePlayer's 37-56 Physical at actor level 1 grown by
+    the character's level, less the boss's Armour, as added DPS. Not read: their Aggravated Bleeding, crits, minion
+    modifiers (UNVERIFIED).
+  sources: ["data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2946", "data/game-27434897/tables/KeywordPopups.json (SpiritOfTheBoarPossessedPlayer)",
+            "ledger/mechanics/keywords_poe2db.json (Spirit Of The Boar)", "builder/data/tool_uniques.json (Edyrn's Tusks raw_1_0)",
+            "data/game-27434897/tables (GrantedEffects GSSpiritBoarExplodePlayer / GTSpiritBoarExplodePlayer; scratch/parse17/boar.py)",
+            "scratch/research122/answers3.txt (Y10)", "tests/test_parse17_lines.py"]
+  status: proposed
+- id: parse15-model-glory-when-hit
+  title: 'Gladiator Armour implicit: "Generate N Glory when Hit by an Enemy" (models.GLORY_WHEN_HIT in glory_lines / glory_plan)'
+  kind: pob_gap
+  model: glory_plan
+  match: '^Generate (\d+(?:\.\d+)?) Glory when Hit by an Enemy$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Stat gain_X_glory_when_hit_by_an_enemy (MECHR18 row 778; base_implicits_10 Gladiator Armour / Runeforged). Nothing read
+    it (checked: git grep "Glory when Hit" over builder / engine / ledger on every lane tip; PoB has no Glory rule). Each
+    Glory skill gains N a hit taken (KeywordPopups Glory: different Skills can generate Glory from the same action;
+    MEDIUM-LOW) at the enemy's hits a second (Assumptions.boss_hit_rate: bosses.benefit_skill_time, one hit per damaging
+    use, LOW); steady income only (no hits off the field). Not scaled by "increased Glory generation" (the flat gains'
+    lower reading). PARSE17 (RESEARCH123 T3, A67-418; two OVERCOUNTS closed): only hits that LAND count
+    (Assumptions.landed_hit_share: boss_hits.land_share, not evaded / blocked / avoided); and the KeywordPopups Glory
+    limit "each Skill can only generate Glory once every 0.5 seconds per monster" is ONE limit per skill shared with its
+    own Glorious events on the boss (merged_gains over both, split by hit_gain_share), not a separate 2 a second on top.
+  sources: ["builder/search/models.py (GLORY_WHEN_HIT, hit_gain_share)", "builder/search/assumptions.py (glory_stats, landed_hit_share)",
+            "data/game-27434897/tables/KeywordPopups.json (Glory)", "scratch/parse15/p31165.log", "tests/test_parse15_lines.py",
+            "scratch/research123/answers.txt (T3)", "tests/test_parse17_lines.py"]
+  status: proposed
+- id: parse16-model-packleader
+  title: 'Alpha''s Howl (1.0): "Packleader" (models.packleader_model, Assumptions.companions)'
+  kind: pob_gap
+  model: packleader_model
+  match: '^Packleader$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniquePackleader1 (overlay ModItemExclusive 2148, stat you_have_packleader_buff; ITEMS23: tool_uniques raw_1_0 already
+    carries it). PoB 1.0 has no rule. KeywordPopups Packleader (27434897): no non-Pack Companions (their groups dropped as
+    the Companion limit drops one); any number of different Packs (the limit lifted for Pack groups: Cackling Companions,
+    Wolf Pack, Werewolf Pack, the CreatesPackCompanion skills); Companions attack only when Commanded or after one of your
+    Melee Attacks in the past 4 s (min(1, 4 x your Melee Attacks a second), evenly spaced, MEDIUM; Commands not counted,
+    lower) and gain 6% more Damage per Melee Attack in the past 8 s, up to 30% (6% x 8 x rate). The rate: the main
+    skill's uses when a Melee Attack (Speed x use share) + the other groups' Melee hits (build.side_rows).
+  sources: ["builder/search/models.py (PACKLEADER_LINE, packleader_model)", "builder/search/assumptions.py (companions, packleader_melee_rate)",
+            "data/game-27434897/tables/KeywordPopups.json (Packleader, PackCompanion)", "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2148",
+            "tests/test_parse16_lines.py"]
+  status: proposed
+- id: parse16-model-magic-barrier
+  title: 'Stalwart Ode (1.0): "Gain 1 Magic Barrier when you inflict Parried" / "Prevent +N% of Damage from Deflected Hits while you have a Magic Barrier" (models.magic_barrier_model)'
+  kind: pob_gap
+  model: magic_barrier_model
+  match: '^(Gain \d+ Magic Barriers? when you inflict Parried|Prevent \+?(\(\d+-\d+\)|\d+(\.\d+)?)% of Damage from Deflected Hits while you have a Magic Barrier)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    UniqueMagicBarrierWhenInflictingParried1 / UniqueDeflectDamagePreventionWhileYouHaveMagicBarriers1 (overlay
+    ModItemExclusive 2200-2201; MECHR18 row 800). PoB 1.0 reads no Magic Barrier. KeywordPopups MagicBarrier: every hit
+    you receive Deflected; up to 5; one lost whenever you take damage from a Deflected Hit. The only Magic Barrier source
+    in the 27434897 tables (checked: every table's stat columns for the 7 magic_barrier stats). Uptime: Barriers at the
+    parry plan's Parries a second, lost one per landed hit (both random), capped at 5: 1 - (1 - r) / (1 - r^6), r =
+    gains / losses. While held: PoB's Deflect chance blended toward 100% (held to its 95% cap) as BASE Deflection Rating
+    (PoB's formula, parse7_lines.rating_for), the +N% as DeflectEffect BASE (the blend keeps 1 - D x E in expectation).
+  sources: ["builder/search/models.py (MAGIC_BARRIER_GAIN, magic_barrier_model)", "builder/search/assumptions.py (models: PARSE16 Magic Barrier)",
+            "data/game-27434897/tables/KeywordPopups.json (MagicBarrier)", "data/pob-data-1_0/game-27434897/Data/ModItemExclusive.lua 2200-2201",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 49-55 / 1565-1571", "tests/test_parse16_lines.py"]
+  status: proposed
+- id: parse16-model-rivers-of-blood
+  title: 'Rivers of Blood (1.0 tree): "Enemies you kill on Blood Ground have a N% chance to explode, dealing a tenth of their maximum Life as Physical Damage" (models.rivers_explode_model)'
+  kind: pob_gap
+  model: rivers_explode_model
+  match: '^Enemies you kill on Blood Ground have a \d+(\.\d+)?% chance to explode, dealing a tenth of their maximum Life as Physical Damage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    The Duelist notable (1.0 PREVIEW, statmap node:duelist47). No reader before (checked: git grep "Blood Ground" in
+    builder/, engine/, ledger/ on parse-3; PoB 1.0 has no parse). Mapping only: the packs' kills beside a living member
+    (packs.map_kill_rows) x the chance x the share of the pack's time on your Blood Ground (each source's uses a second x
+    its base duration, capped at 1: Blade Plunge's "Blood Ground" set, 4 s), a tenth of an average map monster's Life
+    less its Armour, on one neighbour. Not read (an UNDERCOUNT, named in the note): Blood Nova's / Blood Pool's ground,
+    Slams destroying Corpses, duration modifiers, the boss preset's adds.
+    PARSE17 (17 Dec 2026): Blood Nova (Sevira's Devotion, the Life Flask belt suffix) and duration modifiers read
+    (POE2T31184). Blade Plunge and Worldcutter make Blood Ground ONLY from Blood Stance (their 1.0 descriptions, act_str
+    21929 / 27034): the every-use read was an OVERCOUNT where the build never enters Blood Stance; now held to the Blood
+    Stance entries (r10_models10.stance_entries, Frenzy-spending Bloodied Blade / Gladiator's Prowess uses), the
+    every-use reading as a row (models.blood_stance_ground). Blood Pool on Sand Disks expiring at buried.disk_supply's
+    disks, 4 s each. Still not read: Vaal Standard's fields (no field duration in the data), Slams destroying Corpses,
+    the Heavy Stun / Parry stance entries.
+  sources: ["builder/search/models.py (RIVERS_LINE, rivers_explode_model, blood_ground_share)", "builder/search/assumptions.py (models: PARSE16 Rivers of Blood)",
+            "data/pob-data-1_0/game-27434897/Data/Skills/act_str.lua 22208 (BladePlungePlayer Blood Ground)", "tests/test_parse16_lines.py"]
+  status: proposed
+- id: parse17-dagger-chain-from-bleeding
+  title: 'Projectiles from Dagger Skills can Chain from any number of Bleeding targets (models.bleed_chain_extra: the clear''s chains on mapping)'
+  kind: pob_gap
+  model: bleed_chain_extra
+  match: '^Projectiles from Dagger Skills can Chain from any number of Bleeding targets$'
+  replace: []
+  confidence: datamined
+  notes: >-
+    PARSE17 row 1090 (PARSE16 Row 6's design). UniqueDaggerProjectilesChainFromBleedingEnemies1, stat
+    dagger_skill_projectiles_always_chain_from_bleeding_enemies: the only mod with it, on no skill stat set (checked:
+    Mods.json and GrantedEffectStatSets.json by the stat's row, 17 Dec 2026); PoB reads none of it (checked: grep of
+    vendor PoB ModCache.lua and the 1.0 overlay for the text). A lone boss: no other target, 0 to boss DPS. Mapping: a
+    Dagger skill's projectile chains on while the next target Bleeds, p / (1 - p) more chains at the main's Bleed chance
+    per Hit, at most the pack less the first, added to objective.clear_estimate's ChainMax (Build.added_stats
+    LedgerBleedChains). The chaining Hit's own Bleed taken as counting at once (UNVERIFIED); targets already Bleeding from
+    earlier uses not read (the lower side). LOW-MEDIUM.
+  sources: ["https://poe2db.tw/us/Viper%27s_Pledge", "tests/test_parse17_lines.py"]
+  status: proposed

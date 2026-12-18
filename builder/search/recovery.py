@@ -2804,7 +2804,11 @@ HEAVY_STUN_SCALE_PLAYER = 0.65
 PLAYER_HEAVY_STUN_SECONDS = 3.0
 HEAVY_DECAY_DELAY, HEAVY_DECAY_PER_SECOND = 2.0, 0.5
 PARRY_STUN_THRESHOLD = 0.6
-RAISED_DOUBLE = re.compile(r"^double stun threshold while shield is raised$", re.I)
+# (PARSE14) 1.0 words it "Stun Threshold is Doubled while Blocking" (UniqueDoubleStunThresholdWhileActiveBlock1, overlay
+# ModItemExclusive 2289; stat local_shield_double_stun_threshold_while_active_blocking: "Blocking" is Active Blocking,
+# the raised shield; also SoulCore Legacy of Dionadair, Shield; MECHR18's unread row 179): 0 before (an UNDERCOUNT).
+RAISED_DOUBLE = re.compile(r"^(?:double stun threshold while shield is raised|stun threshold is doubled while blocking)$",
+                           re.I)
 PARRY_THRESHOLD_INC = re.compile(rf"^{NUM}% increased stun threshold while parrying$", re.I)
 UNBREAKABLE_HEAVY = "support_stability_heavy_stun_threshold_+%_final_while_performing_action"
 STEADFAST_CHANNEL = "support_steadfast_stun_threshold_+%_final_while_channelling"

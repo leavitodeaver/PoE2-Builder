@@ -126,8 +126,8 @@ def lazhwar_block(texts: list[str], maximum: float, unreserved: float, regen: fl
 # damage), so the Life a second is N% of it: over 4 s each, in a steady fight the same rate. Into build.extra_income
 # (plain recovery: not Leech, not Regeneration). Labelled: Life recovery rate modifiers not applied (UNVERIFIED whether
 # they scale it: an undercount if they do). The second line: only a boss that heals could feel it (the Arbiter of Ash's
-# heal to full at 55%, bosses.GATES: 1.45 Life bars); whether a phase heal is "recovering Life" is UNSETTLED (RESEARCH),
-# so the fight keeps the heal (the lower reading for the player) and a note says what it would take off.
+# heal to full at 55%, bosses.GATES: 1.45 Life bars); whether a phase heal is "recovering Life" is UNSETTLED (RESEARCH;
+# still so after RESEARCH120 B29 and RESEARCH122 W6's video search), so the fight keeps the heal (the lower reading for the player) and a note says what it would take off.
 EXTRACT_LIFE = re.compile(r"^Extracting Impales causes you to recover (\d+(?:\.\d+)?)% of Extracted damage as Life over "
                           r"(\d+(?:\.\d+)?) seconds$", re.I)
 NO_RECOVER_EXTRACTED = re.compile(r"^Targets you have Extracted Impale from cannot ever recover Life$", re.I)

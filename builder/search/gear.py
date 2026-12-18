@@ -180,6 +180,13 @@ CAPPED_FLASKS = "capped_flasks"  # (SEARCH44: build attribute {slot: raw}: a dam
 # two-handed or ranged). Sceptres, Wands, Foci, Shields and Quivers aren't Martial Weapons.
 FERAL_LINE = re.compile(r"^(?:\{[^}]*\})*Feral\s*$", re.M)
 DUAL_WIELD_TYPES = frozenset({"One Hand Mace", "One Hand Sword", "One Hand Axe", "Claw", "Dagger", "Spear", "Flail"})
+# (PARSE14) "Can only be wielded in the Main Hand" (Echo of Kalandra's IterExsiliumMainHandOnly; also the rows
+# UniqueCanOnlyBeWieldedInMainHand1 and Domhan's UniqueDomhanXesht5): PoB 1.0 parses nothing of it (GAP1's overlay sweep,
+# "PoB parses nothing"), so an off hand that takes the item's type (Giant's Blood's Two Hand Sword pairs, game_rules.yaml
+# off_hand.passive_exceptions) could hold it and be scored with it: an illegal build, an OVERCOUNT. Such an item is no
+# choice for an off-hand slot ("Weapon 2", "Weapon 2 Swap"). Variant tags allowed, as FERAL_LINE.
+# (checked: git grep of parse-3 and the open tips over builder / engine / ledger for "wielded in the Main Hand": no reader.)
+MAIN_HAND_ONLY_LINE = re.compile(r"^(?:\{[^}]*\})*Can only be wielded in the Main Hand\s*$", re.M | re.I)
 
 
 @dataclass(frozen=True)
@@ -1484,6 +1491,8 @@ class Gear:
                 continue
             if spec.sub_type is not None and (option.sub_type or "") != spec.sub_type:
                 continue
+            if slot.startswith("Weapon 2") and MAIN_HAND_ONLY_LINE.search(getattr(option, "raw", "") or ""):
+                continue  # (PARSE14: a required main-hand-only unique never goes in an off hand)
             return slot
         return None
 
@@ -1731,6 +1740,8 @@ class Gear:
         # weapons, an illegal build scored with both)
         if FERAL_LINE.search(getattr(option, "raw", "") or "") and self.dual_wields():
             return False
+        if slot.startswith("Weapon 2") and MAIN_HAND_ONLY_LINE.search(getattr(option, "raw", "") or ""):
+            return False  # (PARSE14: "Can only be wielded in the Main Hand": no off hand)
         rule = rule or self.restriction(slot)
         if rule == "empty":
             return False

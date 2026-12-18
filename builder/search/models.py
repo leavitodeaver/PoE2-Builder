@@ -901,7 +901,8 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
                             others: tuple[float, str] = (0.0, ""),
                             command_prior: float = 1.0,
                             command_extra: dict[str, float] | None = None,
-                            soul_groups: Iterable[int] = ()) -> tuple[list[dict], list[dict]]:
+                            soul_groups: Iterable[int] = (),
+                            stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(MECHC55) (mods, notes) for Archon of Undeath (see above). `command_extra` (MECHB114): command_uses' `extra`. `x`: ArchonDuration / ArchonRecovery totals (%);
     `effect`: ArchonEffect (%); `others`: (gains a second of the other Archon kinds the build has, how);
     `command_prior`: the Command Cooldown Recovery factor this model's last mods gave PoB (UNDEATH_COMMAND_STAT's note),
@@ -927,7 +928,7 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
         base = [replace(k, cooldown_recovery=(k.cooldown_recovery or 1.0) / prior) if k.summon and prior != 1.0 else k
                 for k in skills]  # (the gains come outside the Archon: its own Command speed-up taken back out)
     commands, command_parts = command_uses(base, command_extra) if on_command > 0 else (0.0, [])
-    offerings, offering_how, recast_row = offering_casts(skills, texts) if on_offering > 0 else (0.0, "", 0.0)
+    offerings, offering_how, recast_row = offering_casts(skills, texts, stats) if on_offering > 0 else (0.0, "", 0.0)
     rate = on_command / 100 * commands + on_offering / 100 * offerings
     parts = []
     if on_command > 0:
@@ -1033,7 +1034,8 @@ def undeath_limit_mix(count_at, limit: float, mix: tuple[float, float] | None) -
                    f"taken to stay out their duration)")
 
 
-def offering_casts(skills: list[Skill], texts: Iterable[str] | None = None) -> tuple[float, str, float]:
+def offering_casts(skills: list[Skill], texts: Iterable[str] | None = None,
+                   stats: dict | None = None) -> tuple[float, str, float]:
     """(MECHC55; RESEARCH49 R49-7, MEDIUM: each Offering cast creates an Offering, re-casts too) (Offerings created a
     second while the build feeds Archon of Undeath, how, the row's rate if re-casts didn't count): the build's Offering
     skills cast back to back (their PoB cast time), each needing an active Skeleton (KeywordPopups Offering: "Offering
@@ -1052,7 +1054,7 @@ def offering_casts(skills: list[Skill], texts: Iterable[str] | None = None) -> t
         return 0.0, ("no Persistent Skeleton for an Offering to target: 0" + (
             " (Umbral Well turns the Skeletal gems' minions into Umbral Souls: R95-2)" if umbral_well(list(texts or []))
             else "")), recast_row
-    revive, revive_how = revive_seconds(skeletons)
+    revive, revive_how = revive_seconds(skeletons, stats)  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
     cast = min((k.cast_time or 1.0) for k in offerings)
     supply = count / revive if revive > 0 else math.inf
     casts = min(1 / cast, supply)
@@ -2310,8 +2312,9 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
 def revive_seconds(reviving: list[Skill], stats: dict | None = None) -> tuple[float, str]:
     """Seconds a Reviving minion takes to revive: the count-weighted mean over the build's Reviving minion skills of their
     own base (reviveBase, else RESUMMON_SECONDS) over PoB's MinionRevivalSpeed, and how. (PARSE13) Given `stats` with
-    BUNKER_STAT, Siegebreaker's cut a Bunkerbuster cast too (parse13_lines.cut_revive); callers without stats read the
-    uncut timer (a longer revival: fewer deaths, more fallen; labelled in parse13_lines)."""
+    BUNKER_STAT, Siegebreaker's cut a Bunkerbuster cast too (parse13_lines.cut_revive). (PARSE14) Every caller passes the
+    build's BUNKER_STAT now (the Offering models, Kulemak's Dominion, Archon of Undeath's Offerings, the Cleric heals and
+    unbuilt_grants' rows read the uncut timer before: a small UNDERCOUNT of Siegebreaker's line there); without it, uncut."""
     seconds, how = _revive_seconds(reviving)
     casts, cut, _ = (stats or {}).get(BUNKER_STAT) or (0.0, 0.0, "")
     if casts > 0 and cut > 0:
@@ -4155,6 +4158,110 @@ def hit_kill_share(stats: dict, main: "Skill | None") -> float:
     hit = max(number(stats.get("TotalDPS")), 0.0)
     dot = sum(max(number(stats.get(f)), 0.0) for f in ("TotalDot", "BleedDPS", "IgniteDPS", "PoisonDPS"))
     return hit / (hit + dot) if hit + dot > 0 else 1.0
+
+
+# (PARSE14) Shatter on kill (KeywordPopups Shatter, game 27434897: "[Frozen] enemies Shatter when killed, destroying
+# their corpse"): the item lines that make more of the build's Hit kills Shatter destroy those adds' corpses too.
+# Sources (checked: the 1.0 overlay's ModItemExclusive / ModItem / ModJewel for "Shatter", 17 Dec): "Bleeding Enemies
+# you Kill with Hits Shatter" (UniqueLoreweaveVenopuncture3 / UniqueShatterChilledEnemies1: Loreweave, Venopuncture),
+# "Enemies Chilled by your Hits can be Shattered as though Frozen" (UniqueLoreweavePolcirkeln1,
+# UniqueChillHitsCauseShattering1, ChillHitsCauseShatteringUnique__1: Polcirkeln, Loreweave; Domhan's rows), and
+# "Fully Armour Broken enemies you kill with Hits Shatter" (UniqueFullyArmourBrokenShatterOnKill1: Sculpted Suffering;
+# NOT read here: an add's Full Armour Break share has no reader, named). Each cuts the Hit-kill share
+# (hit_kill_share) by the chance the dying add carries the condition: the main skill's chance to Bleed / Chill on a
+# hit (PoB's BleedChanceOnHit / OnCrit, ChillChanceOnHit; an Attack's under MainHand.), the killing hit's own
+# Bleed / Chill counted (READING, UNVERIFIED: whether the ailment lands before the kill; the more-corpses-lost reading,
+# MEDIUM-LOW); a Cold hit Chills the add it kills (shatter_kill_chance's note; POE2T31149). Combined with "killed by your Hits are destroyed" (all of them) as independent chances. Base Freeze
+# shatters (a Frozen add killed) are not counted: no add Freeze share is read (an OVERCOUNT of corpses for a Freeze
+# build, named, UNVERIFIED size). Payoffs on Shatter ("Create Consecrated Ground when you Shatter an Enemy",
+# "... if you've Shattered an Enemy Recently" stats): no reader (checked: git grep of parse-3 and the open tips), named.
+SHATTER_BLEEDING = re.compile(r"^Bleeding (?:Enemies|Targets) you Kill with Hits Shatter$", re.I)
+SHATTER_CHILLED = re.compile(r"^(?:Enemies|Targets) Chilled by your Hits can be Shattered as though Frozen$", re.I)
+# (PARSE14) "Purifies on Killing Blow" (SwordImplicitPurifyEnemyCorpses1: the Holy / Regalia Longsword implicit,
+# builder/data/base_implicits_10.json; checked: the 1.0 overlay's Mod tables and base implicits for "Purif"): KeywordPopups
+# PurifyCorpse (27434897): "Purifying Corpses prevents them from being consumed by any entity. Undead or Demons that are
+# Purified Explode, dealing a tenth of their maximum Life as Lightning Damage". A weapon implicit: the kills by the
+# carrying weapon's Attacks (READING, UNVERIFIED: the line is local to the weapon), so the Hit kills of an Attack main
+# skill, all of them (the more-corpses-lost reading; a dual-wield off-hand share not split: named). The explosion of
+# Purified Undead / Demon adds isn't read (the adds' monster categories aren't known here: an UNDERCOUNT, named).
+PURIFY_ON_KILL = re.compile(r"^Purifies on Killing Blow$", re.I)
+SHATTER_FIELDS = ["CritChance", "BleedChanceOnHit", "BleedChanceOnCrit", "ChillChanceOnHit", "ColdHitAverage",
+                  "MainHand.BleedChanceOnHit", "MainHand.BleedChanceOnCrit", "MainHand.ChillChanceOnHit",
+                  "MainHand.ColdHitAverage", "ChillHitDamage", "ChillCritDamage"]
+
+
+# (PARSE15; the manager 17 Dec 07:05 (3)) Sculpted Suffering's "Fully Armour Broken enemies you kill with Hits Shatter"
+# (UniqueFullyArmourBrokenShatterOnKill1; its weapon's "Breaks Armour equal to 40% of damage from Hits with this weapon").
+# KeywordPopups ArmourBreak (27434897): Break lowers Armour; at 0 it is Fully Broken; "Players Break 3 times Armour against
+# Normal Monsters and 2 times Armour against Magic Monsters" (Rare and Unique x1). An add killed by Hits has taken about
+# its Life in damage (overkill not counted: the lower side), so its Armour is Fully Broken at death when the build's
+# Break-from-damage fraction f (the "Breaks Armour equal to N% of <type> damage" lines, each at its type's share of the
+# hit) x the rarity multiplier x its Life >= its Armour (READING, MEDIUM-LOW: the killing hit's own Break counts, as the
+# Bleed / Chill lines'; flat Break, Sunder and the other Break sources not added: the lower side, more corpses kept).
+# The adds' Armour (labelled MEDIUM): PoB's monsterArmourTable at their level x (1 + MonsterTypes.Armour %) (PoB
+# CalcPerform 1069's formula): the boss presets' adds, level 82, 5,375 (bosses.MONSTER_ARMOUR_82) x 1: the King's
+# Affliction Totem (MonsterTypes VoodooKingDeathEffigy Armour 0) and Atziri's Royal Acolyte (VaalZealotDaggerBlood
+# Armour 0) (checked: MonsterVarieties -> MonsterTypes, 27434897); an add of another type at x1 too (UNVERIFIED). Map
+# monsters: map_enemy_config's Armour (the table x 1.175, the members' Life-weighted ratio) at each rarity's Life share.
+# ADD_FULL_BREAK_KEY carries the share of the Hit kills Fully Broken at death (add_full_break_share), set by the caller.
+SHATTER_FULL_BREAK = re.compile(r"^Fully Armour Broken (?:Enemies|Targets) you kill with Hits Shatter$", re.I)
+ADD_FULL_BREAK_KEY = "_add_full_break"
+BREAK_MULT = {"Normal": 3.0, "Magic": 2.0, "Rare": 1.0, "Unique": 1.0}
+
+
+def add_full_break_share(fraction: float, adds: Iterable[tuple[float, float, float, str]]) -> float:
+    """(PARSE15, SHATTER_FULL_BREAK's note) the share (by `weight`) of the adds `(weight, Life, Armour, rarity)` whose
+    Armour the build's Break-from-damage `fraction` Fully Breaks over the damage that kills them."""
+    total = hit = 0.0
+    for weight, life, armour, rarity in adds:
+        if weight <= 0:
+            continue
+        total += weight
+        if fraction > 0 and fraction * BREAK_MULT.get(rarity, 1.0) * max(life, 0.0) >= max(armour, 0.0):
+            hit += weight
+    return hit / total if total > 0 else 0.0
+
+
+def shatter_kill_chance(texts: Iterable[str], stats: dict) -> float:
+    """(PARSE14) The chance one of the build's Hit kills Shatters through its item lines (see above): 0 without one."""
+    lines = [str(t).strip() for t in texts or ()]
+    bleed_line = any(SHATTER_BLEEDING.match(t) for t in lines)
+    chill_line = any(SHATTER_CHILLED.match(t) for t in lines)
+    break_line = any(SHATTER_FULL_BREAK.match(t) for t in lines)  # (PARSE15: Sculpted Suffering)
+    if not bleed_line and not chill_line and not break_line:
+        return 0.0
+
+    def field(name: str) -> float:
+        return max(number(stats.get(name)), number(stats.get(f"MainHand.{name}")), 0.0)
+
+    c = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
+    chances = []
+    if bleed_line:
+        chances.append(min((field("BleedChanceOnHit") * (1 - c) + max(field("BleedChanceOnCrit"),
+                                                                     field("BleedChanceOnHit")) * c) / 100, 1.0))
+    if chill_line:
+        # (POE2T31149: PoB 1.0's ChillChanceOnHit is the BOSS's, 0 when the hit's Chill on the boss is too small, even for
+        # Frostbolt / Ice Strike.) KeywordPopups Chill (27434897): "Cold damage from Hits can Chill by default, and does
+        # not require a chance to inflict Chill. However, Chills smaller than 30% will be ignored". A killing blow on an
+        # add is a large hit against that add's threshold, so a Cold hit is read as Chilling it (READING, UNVERIFIED: the
+        # upper, more-corpses-lost side); a hit without Cold damage at PoB's own chance.
+        # (PARSE15, AUDIT103 A67-412) "Cold damage" means the hit's damage that CAN Chill: the bridge's ChillHitDamage /
+        # ChillCritDamage (setChillDamage: Cold unless PoB's ColdCannotChill / CannotChill flag is set, e.g.
+        # "Cold Damage from Hits Contributes to Flammability and Ignite Magnitudes instead of Chill Magnitude or Freeze
+        # Buildup" (UniqueColdIgnites1), "Cannot inflict Elemental Ailments"; any type with <Type>CanChill / CanChill).
+        # With a flag set and no other Chill-able damage it falls back to PoB's own chance (an OVERCOUNT of corpses
+        # lost before). Without the bridge's fields (an old caller) the Cold hit as before.
+        if stats.get("ChillHitDamage") is not None or stats.get("ChillCritDamage") is not None:
+            chillable = max(number(stats.get("ChillHitDamage")), number(stats.get("ChillCritDamage")), 0.0)
+        else:
+            chillable = field("ColdHitAverage")
+        chances.append(1.0 if chillable > 0 else min(field("ChillChanceOnHit") / 100, 1.0))
+    if break_line:
+        chances.append(min(max(number(stats.get(ADD_FULL_BREAK_KEY)), 0.0), 1.0))
+    keep = 1.0
+    for p in chances:
+        keep *= 1 - p
+    return 1 - keep
 
 
 def destroyed_share(stats: dict | None) -> float:
@@ -8289,6 +8396,10 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                                          skill=name if own else None, sets=on_sets if own else None))
                         if at is not None and own:
                             mods[-1]["group"] = at
+                        from builder.search import parse14_lines  # (PARSE14: The Thaumic Draw's Mana Tempest on Attacks)
+                        for twin in parse14_lines.attack_twins(entry.raw.get("uptime"), m.group(3) if when else text,
+                                                               texts):
+                            mods.append(line(twin, value / UNIT, when=when, per=uptime))
                 if value * factor == 0:
                     if why:  # an uptime of 0 from the build's own numbers: the guide says why
                         shared_ = entry.raw.get("share") in SHARES
@@ -24804,6 +24915,67 @@ def companion_limit(texts: list[str]) -> tuple[float, str]:
     return 1.0, "no limit raiser: one Companion (KeywordPopups Companion)"
 
 
+# (PARSE16; the manager 17 Dec 07:50 (3), ITEMS23's note: the text is right, nothing scored it) Alpha's Howl (1.0):
+# "Packleader" (UniquePackleader1, overlay ModItemExclusive 2148, stat you_have_packleader_buff). PoB 1.0 has no rule
+# (checked: ModParser / ModCache: no "Packleader"; git grep -i packleader over builder / engine / ledger on parse-3 and the
+# eight lane tips: only the tool_uniques / beast_mods data). Its meaning, KeywordPopups Packleader (27434897):
+#   1. "You cannot have Non-Pack Companions": a non-Pack Companion group deals nothing (dropped as the limit drops one);
+#   2. "You can have any number of different Packs of Companions": the Pack groups past the usual limit are kept;
+#   3. "Companions do not attack Enemies unless you Command them to, or you have used a Melee Attack Recently": their
+#      damage x the share of the fight with one of your Melee Attacks in the past 4 s (KeywordPopups Recently), your
+#      own Melee Attacks a second evenly spaced: min(1, 4 x rate) (MEDIUM, as conditions' Melee-hit-recently box);
+#      Commands not counted (a Command press makes its own hit; their attacks between: the lower reading, said);
+#   4. "Companions gain 6% more Damage for each Melee Attack you've used in past 8 seconds, up to 30%": 6% x (8 x
+#      rate), held to 30% (the steady count, MEDIUM).
+# Pack Companion skills: the game's CreatesPackCompanion type (PoB 1.0 Data/Skills: HyenaCacklePlayer "Cackling
+# Companions", WolfPackPlayer "Wolf Pack", WerewolfPackPlayer "Werewolf Pack", the last granted by Alpha's Howl; checked:
+# every skillTypes table in the overlay's Data/Skills for CreatesPackCompanion: these 3). The melee rate: the main
+# skill's uses a second (PoB's Speed x the bridge's use share) when it is a Melee Attack, plus the other groups' Melee
+# hits (build.side_rows' melee rows: their hits a second, a hit per use taken, the lower side).
+PACKLEADER_LINE = re.compile(r"^Packleader$", re.I)
+PACKLEADER_ENTRY = "parse16-model-packleader"
+PACK_COMPANIONS = frozenset({"Cackling Companions", "Wolf Pack", "Werewolf Pack"})
+PACKLEADER_MORE_EACH, PACKLEADER_MORE_CAP, PACKLEADER_WINDOW = 6.0, 30.0, 8.0
+
+
+def is_pack_companion(names) -> bool:
+    """(PACKLEADER_LINE's note) Whether a Companion group's skill names hold a Pack Companion skill."""
+    return any(str(n) in PACK_COMPANIONS for n in names or ())
+
+
+def packleader_factor(melee_rate: float) -> tuple[float, float, float]:
+    """(PACKLEADER_LINE's note) (the Companions' damage factor, the attack share, the % more) at `melee_rate` of your
+    own Melee Attacks a second."""
+    rate = max(melee_rate, 0.0)
+    attack = min(1.0, RECENTLY * rate) if rate > 0 else 0.0
+    more = min(PACKLEADER_MORE_CAP, PACKLEADER_MORE_EACH * PACKLEADER_WINDOW * rate)
+    return attack * (1 + more / 100), attack, more
+
+
+def packleader_model(texts: list[str], kept: list[tuple[int, list[str]]], dropped: list[str], melee_rate: float,
+                     how: str, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(PARSE16, PACKLEADER_LINE's note) (mods, notes): the kept Companion groups' damage under Packleader; `kept`
+    (group index, its skill names), `dropped` the non-Pack Companions it removes (named in the note)."""
+    if not any(PACKLEADER_LINE.match(str(t).strip()) for t in texts or ()) or PACKLEADER_ENTRY in forbidden:
+        return [], []
+    factor, attack, more = packleader_factor(melee_rate)
+    mods = []
+    if kept and abs(factor - 1) > 1e-9:
+        for index, names in kept:
+            mods += in_group([line("Minions deal 1% more Damage", (factor - 1) * 100, skill=name) for name in names],
+                             index, set(names))
+    return mods, [{
+        "label": "Packleader (Alpha's Howl): your Companions*", "value": f"x{factor:.2f} Companion damage",
+        "entry": PACKLEADER_ENTRY, "confidence": "MEDIUM",
+        "basis": (f"PoB reads none of it. Your own Melee Attacks {melee_rate:.2f} a second ({how or 'none'}): one in the "
+                  f"past 4 s {attack:.0%} of the fight (they attack only then, or when Commanded: Commands not counted, "
+                  f"lower), {more:.0f}% more (6% each in the past 8 s, up to 30%)"
+                  + (f". Non-Pack Companions can't be out: {', '.join(dropped)} deal nothing" if dropped else "")
+                  + (". Any number of different Packs" if kept else ". No Pack Companion in the build")),
+        "play": ("Keep using a Melee Attack: your Companions attack only after one in the past 4 s and gain 6% more "
+                 f"per Attack in 8 s (with it x{factor:.2f}; without a Melee Attack they idle unless Commanded)")}]
+
+
 def companion_plan(groups: list[tuple[int, str, float, bool]], limit: float) -> tuple[list[int], list[int]]:
     """(kept group indices, dropped ones) from (index, type, its Full DPS share, holds the main skill) for each Companion
     group: the main skill's group first, then by Full DPS, one per type, at most `limit`."""
@@ -25784,6 +25956,7 @@ def dazed_stats(build) -> dict:
             "_primed_stun": getattr(build, "primed_stun", None),  # (MECH114: A40-1, a side Crushing Blow skill)
             "_syzygy": getattr(build, "syzygy", None),  # (MECH136: Syzygy's Crushing Blows, Conditions._syzygy)
             OPENING_FREEZE_KEY: getattr(build, "opening_freeze", None) or (0.0, ""),  # (PARSE8: Opening Blow Freeze)
+            OPENING_STUN_KEY: getattr(build, "opening_stun", None),  # (PARSE15: Marohi Erqi's Opening Blow stuns)
             **map_keys(build)}  # (R10 MAP3: a mapping request's level / juice / a map monster's life)
 
 
@@ -30200,9 +30373,53 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
 def heavy_stun_reading(stats: dict) -> tuple[float, str, dict | None]:
     """heavy_stun_rate's (rate, how) and, on a mapping request's per-monster bar, {"alive", "first", "n", "d", "every"}
     (one map monster's life, its first Heavy Stun, its stuns, their length, the cycle) for the readers of the TIME it is
-    stunned (map_stun_held); None otherwise."""
+    stunned (map_stun_held); None otherwise. (PARSE15) With OPENING_STUN_KEY: the Opening Blow Heavy Stuns added."""
     out = _heavy_stun(stats)
-    return out if len(out) == 3 else (*out, None)
+    out = out if len(out) == 3 else (*out, None)
+    return opening_stun_added(stats, *out) if stats.get(OPENING_STUN_KEY) else out
+
+
+# (PARSE15) Marohi Erqi's "Heavy Stuns targets with Opening Blows" (LocalAlwaysHeavyStunOnFullLifeUnique__1, stat
+# local_always_heavy_stun_on_opening_strike; the 0.5 line "Heavy Stuns Enemies that are on Full Life" was PoB's
+# EnemyModifier Condition:HeavyStunned under FullLife, ModParser 5435; the 1.0 text PoB 1.0 doesn't parse: POE2T31156,
+# itemMods supported=false, FullDPS 403.54 with and without, the Full Life box moving nothing). Sources (checked: every
+# 27434897 table holding an *heavy_stun_on_opening_strike stat: Mods LocalAlwaysHeavyStunOnFullLifeUnique__1 alone; the
+# main_hand_ / off_hand_ forms on no row). KeywordPopups OpeningBlow: a Hit on a Unique above 95% of its Life (before the
+# Hit's damage), a Normal monster above 65%. A LOCAL line: the weapon's own Hits, so an Attack main skill only
+# (conditions.opening_blow_stun publishes it). On a boss: its Opening Blow window (Conditions._enemy_full_life: its
+# shield and its top 5%, x its Full-Life entries) is spent Heavy Stunned, each stun followed by the next Hit stunning
+# again: max(1, the window's seconds an entry / (a stun's seconds + one hit's gap)) stuns an entry (READING, MEDIUM-LOW:
+# that a stunned boss can be Heavy Stunned again at once is UNVERIFIED; the lower reading would be one an entry), added to
+# the buildup's rate over the fight. A map monster: its first Hit is an Opening Blow, so its first Heavy Stun comes at once
+# (first = 0) and the cycles follow (packs.stun_cycles).
+OPENING_STUN_LINE = re.compile(r"^Heavy Stuns (?:targets|enemies) with Opening Blows$", re.I)
+OPENING_STUN_KEY = "_opening_stun"  # (window share of the fight, the fight's seconds, Full-Life entries, how)
+
+
+def opening_stun_added(stats: dict, rate: float, how: str, life: dict | None) -> tuple[float, str, dict | None]:
+    """(PARSE15, OPENING_STUN_LINE's note) heavy_stun_reading's tuple with the Opening Blow Heavy Stuns added."""
+    from builder.search import packs
+
+    raw = stats.get(OPENING_STUN_KEY)
+    if not isinstance(raw, (tuple, list)) or len(raw) < 3:
+        return rate, how, life
+    window, fight, entries = (min(max(number(raw[0]), 0.0), 1.0), number(raw[1]), max(1, int(number(raw[2]))))
+    d = bosses.heavy_stun_seconds(stats)[0]
+    hits = hits_per_second(at_main_share(stats))
+    if hits <= 0:
+        return rate, how, life
+    if life and number(life.get("alive")) > 0:
+        alive, every = number(life.get("alive")), number(life.get("every"))
+        n = packs.stun_cycles(alive, 0.0, d, every) if every > 0 else 1.0
+        return (n / alive, how + f"; Opening Blows Heavy Stun each map monster at its first Hit (Marohi Erqi): {n:.2f} "
+                f"per monster", {**life, "first": 0.0, "n": n})
+    if fight <= 0 or window <= 0:
+        return rate, how, life
+    each = window * fight / entries
+    n = entries * max(1.0, each / (d + 1 / hits))
+    return (rate + n / fight, how + f"; Opening Blows Heavy Stun it through its Opening Blow window ({window:.1%} of a "
+            f"{fight:.0f} s fight, {entries} entr{'y' if entries == 1 else 'ies'}): {n:.2f} more, one per {d:g} s stun + "
+            f"{1 / hits:.2f} s hit (MEDIUM-LOW)", life)
 
 
 def map_stun_life(stats: dict) -> dict | None:
@@ -30213,6 +30430,44 @@ def map_stun_life(stats: dict) -> dict | None:
     if not (number(stats.get(packs.ALIVE_KEY)) > 0 and packs.MAP_ENEMY and packs.active(stats)):
         return None
     return heavy_stun_reading(stats)[2]
+
+
+# (PARSE14) Ervig's Cane "Enemies you Heavy Stun are permanently Crushed" (UniqueCrushHeavilyStunnedEnemies1, overlay
+# ModItemExclusive 2149; also the soul core Legacy of Ervig's Cane on a Staff; stat
+# enemies_you_heavy_stun_are_permanently_crushed, MECHR18's unread sweep row 182; checked: git grep of parse-3 and the
+# open tips for "permanently Crushed" / the stat id: no reader; PoB 1.0 parses nothing of it). KeywordPopups Crushed
+# (27434897): "lowers Physical Damage Reduction by 15% ... lasts for 4 seconds by default"; "permanently": from the
+# boss's FIRST Heavy Stun to the end of the fight. The build's own Heavy Stuns (heavy_stun_reading: the main skill's
+# hits; 0 without: none Crushed), the first after 1 / rate s from an empty bar (the steady rate's spacing: MEDIUM-LOW,
+# the bar's first fill taken as one cycle), over the real fight (the boss's pool / Full DPS, as cry_stacks reads it): up
+# 1 - (1 / rate) / T. A mapping request's per-monster bar: each monster Crushed from its first Heavy Stun to its death,
+# (alive - first) / alive. The fight's length not read: the steady reading, the whole fight (labelled).
+HEAVY_STUN_CRUSH = re.compile(r"^(?:Enemies|Targets) you Heavy Stun are permanently Crushed$", re.I)
+
+
+def heavy_stun_crush(texts: Iterable[str], stats: dict) -> tuple[float, str]:
+    """(the share of the fight the boss is Crushed by HEAVY_STUN_CRUSH's line, how) (see above); (0, "") without it."""
+    if not any(HEAVY_STUN_CRUSH.match(str(t).strip()) for t in texts or ()):
+        return 0.0, ""
+    rate, how, life = heavy_stun_reading(stats)
+    if life and number(life.get("alive")) > 0:
+        alive, first = number(life.get("alive")), number(life.get("first"))
+        up = min(max((alive - first) / alive, 0.0), 1.0) if rate > 0 else 0.0
+        return up, (f"each map monster Crushed from its first Heavy Stun ({first:.2f} s) to its death ({alive:.2f} s): "
+                    f"{up:.0%} of its life ({how})")
+    if rate <= 0:
+        return 0.0, f"no Heavy Stuns of the boss ({how}): never Crushed"
+    from builder.search import conditions as conditions_mod
+
+    dps = number(stats.get("FullDPS"))
+    fight = conditions_mod.boss_pool(bosses.of(stats).name) / dps if dps > 0 else 0.0
+    first = 1.0 / rate
+    if fight <= 0:
+        return 1.0, (f"the boss's first Heavy Stun after {first:.2f} s ({how}); the fight's length not read: Crushed the "
+                     "whole fight (the steady reading)")
+    up = max(0.0, 1.0 - first / fight)
+    return up, (f"the boss's first Heavy Stun after {first:.2f} s ({how}), then Crushed for the rest of a {fight:.0f} s "
+                f"fight (its pool at {dps:,.0f} Full DPS): {up:.0%} (MEDIUM-LOW; without Heavy Stuns: 0)")
 
 
 def map_stun_held(life: dict | None) -> float | None:
@@ -31791,7 +32046,7 @@ def kulemak_dominion_model(main: Skill | None, main_types: set[str], skills: lis
     skeletons = [s for s in skills if s.summon and s.summon.get("persistent") and is_skeleton(s)
                  and not number(s.summon.get("duration"))]
     count = int(sum(number(s.summon.get("limit")) for s in skeletons))
-    revive, revive_how = revive_seconds(skeletons) if skeletons else (RESUMMON_SECONDS, "no skeletons")
+    revive, revive_how = revive_seconds(skeletons, boss_stats) if skeletons else (RESUMMON_SECONDS, "no skeletons")  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
     total, parts = 0.0, []
     for name in offerings:
         every = OFFERING_SECONDS[name]
@@ -33556,7 +33811,8 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
         return ParryPlan(0.0, 0.0, f"{', '.join(names)}: Parried enemies take more Spell Damage instead of more Attack "
                                    "Damage (Nocturne), so " + ("an Attack main skill gains nothing from it: not used" if attack
                                    else "a Spell main skill would gain, but that isn't modelled (an UNDERCOUNT): not used"))
-    if not attack:
+    force = bool(stats.get(BARRIER_PARRY_KEY)) and "Parry" in names  # (PARSE16: the parry-for-Barriers play)
+    if not attack and not force:
         return ParryPlan(0.0, 0.0, f"{', '.join(names)}: Parried raises only Attack damage taken, and the main skill isn't an "
                                    "Attack: not used")
     every = bosses.benefit_skill_time(stats)  # (a "when hit" benefit: one hit per boss skill use, MECHD4 / MECHC11)
@@ -33585,6 +33841,8 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
         attacking = max(PARRY_EVERY - PARRY_ACTION - stun_lost, 1e-9)
         share = min(1.0, (1 - stunned) * (lasting - PARRY_ACTION / 2) / attacking)
         box = min(share, (1 - stunned) * per / (hps * attacking)) if consumes and hps > 0 else share
+        if not attack:  # (PARSE16: parried for Magic Barriers only: the Parried box can't raise a Spell's damage)
+            box = 0.0
         options.append(((1 + more * box) * (1 - lost), ParryPlan(
             box, lost, parries=(1 - stunned) / PARRY_EVERY, how=f"Parry the boss's telegraphed hits (one every {PARRY_EVERY:g} s, assumed; the user called it fair, MEDIUM) and attack the rest "
                        f"of the time: each parry costs its {PARRY_ACTION:g} s retaliation ({lost:.0%} of the main skill's "
@@ -33630,6 +33888,12 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
     if not options:
         return ParryPlan(0.0, 0.0, "Engage (Greentusk in the off hand): the main skill has no hits read, not used")
     gain, best = max(options, key=lambda o: o[0])
+    if force and gain <= 1.0:  # (PARSE16: the search chose to parry the telegraphed hits for Magic Barriers)
+        best = next(p for _, p in options if p.parries > 0) if any(p.parries > 0 for _, p in options) else best
+        if best.parries > 0:
+            return ParryPlan(best.box, best.lost, "for Magic Barriers (the search's play choice): " + best.how + eaten
+                             + f" (x{gain:.2f} the main skill's damage: the time is paid for the Barriers)", best.parries,
+                             best.guarded)
     if gain <= 1.0:
         return ParryPlan(0.0, 0.0, "; ".join(p.how for _, p in options) + f": x{gain:.2f} at best, not worth the time: not used")
     return ParryPlan(best.box, best.lost, best.how + eaten + f" (x{gain:.2f} the main skill's Attack damage, 50% more taken"
@@ -35904,6 +36168,19 @@ def merged_gains(main_events: float, uses: float, side_events: float) -> float:
     return (base + side) / (1.0 + GLORY_GAIN_EVERY * side)
 
 
+def hit_gain_share(own_gains: float, hits: float) -> float:
+    """(PARSE17: GLORY_WHEN_HIT's note (2)) The share of a skill's Glory gains on one boss (merged_gains over its own
+    events and the hits together) that come from `hits` (landed Hits taken a second, random): in proportion to what
+    each would gain alone, the skill's own events `own_gains` (merged_gains without the hits) and the hits
+    glory_gains(hits, 0). So the skill's own gains never rise with the line, and fall only as far as the one limit
+    makes them share (sparse events: barely; dense: the hits take their part of the 2 a second). MEDIUM-LOW (the split
+    of a shared limit between a rhythm and random arrivals is approximated)."""
+    if hits <= 0:
+        return 0.0
+    alone = glory_gains(hits, 0.0)
+    return alone / (max(own_gains, 0.0) + alone)
+
+
 def glory_gains(events: float, uses: float) -> float:
     """Glory gains per second on one boss from `events` per second made by a skill used `uses` times a second."""
     if events <= 0:
@@ -36167,6 +36444,22 @@ GLORY_RETAIN = re.compile(r"^(\d+(?:\.\d+)?)% chance (?:for skills )?to retain 4
 GLORY_BANNER_REFUND = re.compile(r"^when a banner expires, recover (\d+(?:\.\d+)?)% of the glory required for that banner$",
                                  re.I)
 GLORY_MARK = re.compile(r"generates (\d+(?:\.\d+)?)% of its maximum glory when your marks? activates?", re.I)
+# (PARSE15; MECHR18 row 778, an UNDERCOUNT before: nothing read it, checked: git grep "Glory when Hit" over builder /
+# engine / ledger of every lane tip; PoB 1.0 has no Glory rule) The Gladiator Armour implicit (base_implicits_10;
+# stat gain_X_glory_when_hit_by_an_enemy): "Generate N Glory when Hit by an Enemy". Read as N to EACH Glory skill per
+# Hit taken (KeywordPopups Glory: "different Skills can generate Glory from the same Glorious action"; MEDIUM-LOW),
+# at the enemy's hits a second (stats["_hits_taken_rate"], Assumptions.glory_stats: boss_hit_rate, the same
+# bosses.benefit_skill_time pace the other "when Hit" gains read: one hit per damaging use, LOW). Not scaled by
+# "increased Glory generation" (the flat gains' lower reading). No rate read: 0, said.
+# (PARSE17, RESEARCH123 T3 / AUDIT104 A67-418; two OVERCOUNTS before) (1) only hits that LAND count: boss_hits.land_share
+# (an evaded or blocked hit is not "Hit"; Deflected hits still Hit: UNVERIFIED, kept); (2) KeywordPopups Glory: "each Skill
+# can only generate Glory once every 0.5 seconds per monster": ONE limit per skill across all its Glorious actions on
+# the boss, so for a skill in GLORY_SKILLS the landed hits join its own events in merged_gains (random arrivals beside
+# the main skill's rhythm) instead of a separate 2 a second on top. Every Glory skill in the build gets them (the same
+# text: "different Skills can generate Glory from the same Glorious action"; glory_plan's loop over every Glory skill).
+# glory_lines' "hit" (N x min(rate, 2)) stays for a skill with no per-monster events of its own (GLORY_FROM_LIFE);
+# "hit_each" / "hit_rate" are N a gain and the landed hits a second.
+GLORY_WHEN_HIT = re.compile(r"^generate (\d+(?:\.\d+)?) glory when hit by an enemy$", re.I)
 
 
 def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | None = None,
@@ -36178,7 +36471,7 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
     `overrides`: an expected-mode Timeless jewel's Historic override lines, each at its share (weighted_texts)."""
     from builder.search import r10_mechc2
     out = {"inc": 0.0, "banner_inc": 0.0, "flat": 0.0, "banner_flat": 0.0, "presence": 0.0, "not_consume": 0.0, "retain": 0.0, "refund": 0.0,
-           "mark": 0.0, "unread": []}
+           "mark": 0.0, "hit": 0.0, "hit_each": 0.0, "hit_rate": 0.0, "unread": []}
     for raw, weight in weighted_texts(texts, [o for o in overrides or () if GLORY_INC.match(str(o.get("text") or "").strip())]):
         t = raw.strip()
         if m := GLORY_INC.match(t):
@@ -36211,6 +36504,14 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
             out["refund"] = min(1.0, out["refund"] + float(m.group(1)) / 100)
         elif m := GLORY_MARK.search(t):
             out["mark"] += float(m.group(1)) / 100
+        elif m := GLORY_WHEN_HIT.match(t):  # (PARSE15: GLORY_WHEN_HIT's note)
+            rate = max(0.0, number((stats or {}).get("_hits_taken_rate")))
+            hits = min(rate, 1.0 / GLORY_GAIN_EVERY)
+            out["hit"] += float(m.group(1)) * hits
+            out["hit_each"] += float(m.group(1))
+            out["hit_rate"] = rate
+            if hits <= 0:
+                out["unread"].append(f"'{t}' (no enemy hit rate read: 0)")
     out["store"], out["store_how"] = r10_mechc2.glory_store([t.strip() for t in texts])  # (R10 MECHCB1: line 625)
     return out
 
@@ -36424,19 +36725,32 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             how = " + ".join(f"{own[e]:.2f} {e}s/s x {g:g}" for e, g in gains.items()) or "no source counted"
             if side_how:
                 how += f" ({side_how})"
-            if rate > 0:  # one gain per 0.5 s per monster
+            hit_rate = lines["hit_rate"] if lines["hit_each"] > 0 else 0.0  # (PARSE17: GLORY_WHEN_HIT's note (2))
+            hit_glory = 0.0
+            if rate + hit_rate > 0:  # one gain per 0.5 s per monster
                 # (MECHC56: merged_gains, the main skill's rhythm plus the other skills' events at random)
                 speed = number(stats.get("Speed"))
                 main_rate = 0.0 if self_main else sum(events.get(e, 0.0) for e in gains)
-                kept = merged_gains(main_rate, speed, rate - main_rate) / rate
+                total = merged_gains(main_rate, speed, rate + hit_rate - main_rate)
+                alone = merged_gains(main_rate, speed, rate - main_rate) if rate > 0 else 0.0
+                hit_gains = total * hit_gain_share(alone, hit_rate)
+                kept = (total - hit_gains) / rate if rate > 0 else 0.0  # (the skill's own events: the gains left)
+                hit_glory = lines["hit_each"] * hit_gains  # (not scaled by increased Glory generation: added after)
+                if hit_glory > 0:
+                    extra.append(f"+{hit_glory:.2f}/s from {hit_rate:.2f} landed Hits taken/s x {lines['hit_each']:g} "
+                                 f"('Glory when Hit by an Enemy': {stats.get('_hits_taken_how') or 'the enemy hit rate'}; "
+                                 f"inside the skill's one gain per {GLORY_GAIN_EVERY:g} s per monster (KeywordPopups "
+                                 f"Glory): {hit_gains:.2f} of its {total:.2f} gains/s"
+                                 + (f", its own events' gains {alone:.2f} -> {total - hit_gains:.2f}/s (a Hit's gain "
+                                    "blocks the next 0.5 s)" if rate > 0 else "") + "; each Glory skill, MEDIUM-LOW)")
                 glory *= kept
-                gain_events = rate * kept
+                gain_events = total
                 how += (f", at most one gain per {GLORY_GAIN_EVERY:g} s on the boss ({kept:.0%} of them count"
                         + ("; the other skills' events at random beside the main skill's rhythm, merged_gains" if side_uses > 0 else "") + ")")
                 stated = [e for e in gains if e in GLORY_STATED and own[e] > 0]
                 if stated:  # (MECHC56: the reading without that event, beside the headline)
                     alt = {e: g for e, g in gains.items() if e not in stated}
-                    alt_rate = sum(own[e] for e in alt)
+                    alt_rate = sum(own[e] for e in alt) + hit_rate  # (PARSE17: the hits taken share the limit)
                     alt_main = 0.0 if self_main else sum(events.get(e, 0.0) for e in alt)
                     alt_glory = (sum(own[e] * g for e, g in alt.items()) * merged_gains(alt_main, speed, alt_rate - alt_main)
                                  / alt_rate if alt_rate > 0 else 0.0)
@@ -36469,6 +36783,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             if inc and glory > 0:
                 glory *= max(0.0, 1 + inc / 100)
                 extra.append(f"{inc:+g}% Glory generation")
+            glory += hit_glory  # (PARSE17: GLORY_WHEN_HIT's note (2), inside the limit above)
             for sup in (s for s in supported.get(name, ()) if s in GLORY_FROM_LIFE):  # (MECHC79: GLORY_SUPPORTED's note)
                 sup_cost, sup_share = GLORY_FROM_LIFE[sup]
                 cost += sup_cost
@@ -36512,6 +36827,11 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             gain_events += 1.0
             extra.append(f"+{lines['presence']:g}/s from the boss in your Presence ("
                          + (stats.get("_boss_presence_how") or "kept in it: a play note, LOW") + ")")
+        if lines.get("hit") and name not in GLORY_SKILLS:  # (PARSE15: GLORY_WHEN_HIT; PARSE17: GLORY_SKILLS merge above)
+            glory += lines["hit"]
+            gain_events += min(number(stats.get("_hits_taken_rate")), 2.0)
+            extra.append(f"+{lines['hit']:.2f}/s from Hits taken ('Glory when Hit by an Enemy': "
+                         f"{stats.get('_hits_taken_how') or 'the enemy hit rate'}; each Glory skill, MEDIUM-LOW)")
         if marked > 0:  # (MECHC26, H3-4: Quipolatl's Thesis)
             gain = marked / glory_kinds * lines["mark"] * cost * lines.get("store", 1.0)  # (R10 MECHCB1: line 625)
             glory += gain
@@ -43464,10 +43784,12 @@ def ledger_slam_mores(texts: list[str], forbidden: set[str], mace: bool, shapesh
 def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_types: set[str], group_gems: list[dict],
                      weapon_types: set[str], totem: bool = False, forbidden: set[str] = frozenset(),
                      translate: Callable[[str], tuple | None] | None = None,
-                     empowered: tuple[float, str] = (0.0, ""), empowered_more: float = 0.0
-                     ) -> tuple[list[dict], list[dict]]:
+                     empowered: tuple[float, str] = (0.0, ""), empowered_more: float = 0.0,
+                     empowered_any: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """The main slam's Aftershocks (see above): a DPS "more" bringing its hits to 1 + A against the ledger's, and each
-    one-slot ailment's duration "more" bringing its applications to p (1 + A - A p). ([], []) for a non-slam."""
+    one-slot ailment's duration "more" bringing its applications to p (1 + A - A p). ([], []) for a non-slam.
+    `empowered_any` (PARSE15): the share of the slams Empowered by ANY of the build's skills, for the 1.0 maces'
+    "chance for Empowered Slams" implicit (EMPOWERED_AFTERSHOCK); None: Seismic Cry's `empowered` share, as before."""
     if main is None or "Slam" not in main_types or not main.attack:
         return [], []
     if translate is None:
@@ -43489,16 +43811,21 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
         why.append(f"Seismic Cry Empowers {seismic:.0%} of the slams to perform an additional Aftershock ({empowered[1]}; "
                    "GEM44, MEDIUM-LOW: on top of the chance roll)")
     extra += seismic
+    # (PARSE15) KeywordPopups Warcry (27434897): Warcries "[Empower] your subsequent Melee [Attack|Attacks]", so a slam
+    # is Empowered by every Warcry of the build (and the other Empowering skills), not by Seismic Cry alone: the
+    # implicit's share is every Empowering source's (Assumptions.empowered_uses with no support filter), Seismic Cry's
+    # own extra Aftershock still Seismic's (an UNDERCOUNT for a slam with another Warcry before: the line read 0)
+    implicit = empowered if empowered_any is None else empowered_any
     if total <= 0 and damage == 1.0 and dps == 1.0 and not extra and not (
-            rules10.on() and number(empowered[0]) > 0 and any(EMPOWERED_AFTERSHOCK.match(t.strip()) for t in texts)):
+            rules10.on() and number(implicit[0]) > 0 and any(EMPOWERED_AFTERSHOCK.match(t.strip()) for t in texts)):
         return [], []
     a = total / 100 if rules10.on() else min(1.0, total / 100)  # (R10: Surpassing in 1.0, 1.0.0 line 838)
     empowered_c = sum(float(m.group(1)) for t in texts if (m := EMPOWERED_AFTERSHOCK.match(t.strip())))
     if rules10.on() and empowered_c > 0:  # (R10: the 1.0 maces' implicit, EMPOWERED_AFTERSHOCK's note)
-        share_e = min(1.0, max(0.0, number(empowered[0])))
+        share_e = min(1.0, max(0.0, number(implicit[0])))
         a += share_e * empowered_c / 100
         why.append(f"{empowered_c:g}% chance for Empowered Slams (the 1.0 mace implicit) on the {share_e:.0%} of slams "
-                   f"Empowered" + (f" ({empowered[1]})" if share_e > 0 else ": no Empowered source in the build, 0")
+                   f"Empowered" + (f" ({implicit[1]})" if share_e > 0 else ": no Empowered source in the build, 0")
                    + f": +{share_e * empowered_c / 100:.2f} (1.0.0 line 1497)")
     delay = AFTERSHOCK_DELAY.get(main.name, 0.0)
     radius = number(stats.get("AreaOfEffectRadius")) / 10
@@ -44058,8 +44385,8 @@ def offering_untargeted(skills: list[Skill], texts: Iterable[str] | None) -> str
 
 
 def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | None,
-                        durations: dict[str, float] | None = None, texts: list[str] | None = None
-                        ) -> tuple[list[dict], list[dict]]:
+                        durations: dict[str, float] | None = None, texts: list[str] | None = None,
+                        stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Danse Macabre's Offerings count only the share of the fight the build's skeletons let them keep up (see above)."""
     offerings = [s for s in skills if s.name in OFFERING_SECONDS and s.group is not None
                  and DANSE_MACABRE in (supports or {}).get(s.group, [])]
@@ -44070,7 +44397,7 @@ def danse_macabre_model(skills: list[Skill], supports: dict[int, list[str]] | No
     if umbral_well(texts):  # (MECHB112: Umbral Well, no Skeleton stands)
         skeletons = []
     count = int(sum(number(s.summon.get("limit")) for s in skeletons))
-    revive, how = revive_seconds(skeletons) if skeletons else (RESUMMON_SECONDS, "no skeletons")
+    revive, how = revive_seconds(skeletons, stats) if skeletons else (RESUMMON_SECONDS, "no skeletons")  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
     mods, notes = [], []
     for offering in offerings:
         share, why = danse_share(number((durations or {}).get(offering.name)) or OFFERING_SECONDS[offering.name],
@@ -44267,8 +44594,8 @@ LUST_FOR_SACRIFICE = re.compile(
 
 
 def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: dict[int, list[str]] | None,
-                             durations: dict[str, float] | None = None, spikes: dict[str, dict] | None = None
-                             ) -> tuple[list[dict], list[dict]]:
+                             durations: dict[str, float] | None = None, spikes: dict[str, dict] | None = None,
+                             stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Lust for Sacrifice's Minion Damage at the share of the fight two different Offerings are up (see above)."""
     pct = sum(float(m.group(1)) for t in texts if (m := LUST_FOR_SACRIFICE.search(t.strip())))
     if pct <= 0:
@@ -44287,7 +44614,7 @@ def lust_for_sacrifice_model(texts: list[str], skills: list[Skill], supports: di
         why = (f"two Offerings ({', '.join(offerings)}) but {count} Persistent Skeleton{'s' if count != 1 else ''} to "
                "skewer: each Offering needs one, so both are never up together")
     else:
-        revive, how = revive_seconds(skeletons)
+        revive, how = revive_seconds(skeletons, stats)  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
         share = 1.0
         for name, s in offerings.items():
             if DANSE_MACABRE in (supports or {}).get(s.group, []):
@@ -61979,7 +62306,7 @@ ZEALOUS_ADD_CATEGORY = {"Affliction Totem": "Construct", "Royal Acolyte": "Human
 
 
 def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduction: float,
-                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                          forbidden: set[str] = frozenset(), kills: list | None = None) -> tuple[list[dict], list[dict]]:
     """(COVU8, above) (mods, notes): the boss preset's adds exploding on the boss when killed. `armour` the boss's
     Armour (bosses.defence_vars), `phys_reduction` its Physical damage reduction in %."""
     found = [(float(m.group(1)), float(m.group(2))) for t in texts or [] if (m := ZEALOUS_LINE.match(str(t).strip()))]
@@ -61989,7 +62316,11 @@ def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
     chance_pct = sum(c for c, _ in found)
     pct = max(p for _, p in found)
     preset = bosses.PRESETS.get(boss)
-    radius = bosses.hit_radius({"_boss": boss})[0] if preset is not None else 0.0
+    if kills:  # (PARSE16: a mapping request's packs, packs.map_kill_rows: each blast on a pack member beside it)
+        from types import SimpleNamespace
+
+        preset, boss = SimpleNamespace(kills=kills), "the map pack"
+    radius = bosses.hit_radius({"_boss": boss})[0] if preset is not None and not kills else 0.0
     reach = ZEALOUS_RADIUS + radius
     total, beside, extra, parts = 0.0, 0.0, 0.0, []
     for k in (preset.kills if preset is not None else ()):
@@ -62013,7 +62344,8 @@ def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
                 if category else "category UNVERIFIED" + (": doubled a row" if doubled else ""))
         parts.append(f"{what}: {rate:.4f} killed/s, {where}; {kind}: {chance:.0%} x {raw:,.0f} Life less Armour "
                      f"{cut:.0%} = {hit:,.0f} a hit -> {dps:,.1f} DPS (all beside the boss {every:,.1f})")
-    label = "Zealous Inquisition: the boss's adds exploding on it*"
+    label = ("Zealous Inquisition: map pack monsters exploding on their pack (mapping)*" if kills else
+             "Zealous Inquisition: the boss's adds exploding on it*")
     if preset is None or not preset.kills:
         return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": ZEALOUS_ENTRY,
                      "basis": (f"no enemy dies in this fight but {boss}, and its own death ends the fight: nothing "
@@ -62030,6 +62362,317 @@ def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
         "play": (f"Kill the boss's adds right beside it so they explode on it: at the preset's placement {total:,.1f} "
                  f"DPS, all beside it {beside:,.1f}, without it 0")}
     return ([added_input("ZealousExplode", total)] if total > 0 else []), [note]
+
+
+# (PARSE16 round 2; the manager 17 Dec 08:14 (2)) Rivers of Blood (the Duelist tree's notable, 1.0 PREVIEW, statmap
+# node:duelist47; stat enemies_you_kill_affected_by_blood_ground_explode_for_..., ModScalability 9366): "Enemies you kill
+# on Blood Ground have a 10% chance to explode, dealing a tenth of their maximum Life as Physical Damage". No reader
+# before (checked: git grep "kill on Blood Ground" / "Blood Ground" in builder/, engine/, ledger/ on parse-3: only the
+# tree tables; PoB 1.0's ModCache has no parse). MAPPING: the packs' kills beside a living pack member
+# (packs.map_kill_rows), each with the chance x the share of kills on your Blood Ground, its blast a tenth of an average
+# map monster's Life on that neighbour (as Zealous Inquisition's map row). The share is the build's own ground under the
+# pack: each Blood Ground source's uses a second x its duration, capped at 1 (the ground dropped where you fight, so on
+# the pack while it lasts: LOW-MEDIUM, the upper side, as near_kills' spacing). Sources read (BLOOD_GROUND_SKILLS, the
+# 1.0 overlay's stat sets labelled "Blood Ground" on a skill the player uses): Blade Plunge (Data/Skills/act_str.lua
+# 22208, base_skill_effect_duration 4000) at the main skill's uses or its group's use rate (Assumptions._side_rows).
+# NOT read (named, an UNDERCOUNT; PARSE17): Blood Nova's ground (TriggeredBloodNovaPlayer act_str 29136 and the Life
+# Flask one other.lua 42263, 8 s: their trigger rates), Blood Pool on Sand Disks' expiry (other.lua 41307, 4 s:
+# buried.disk_supply), Slams destroying Corpses (the weapon implicit and Master at Arms' stat, Misc
+# SlamsDestroyCorpsesBloodGround 4 s / radius 15: the corpses beside a pack); the build's duration modifiers (base
+# duration: the lower reading). A boss fight: the boss dies once, at the end; the preset's adds dying on your ground
+# not read (UNVERIFIED, an UNDERCOUNT there, named in the note).
+RIVERS_LINE = re.compile(r"^Enemies you kill on Blood Ground have a (\d+(?:\.\d+)?)% chance to explode, dealing a tenth "
+                         r"of their maximum Life as Physical Damage$", re.I)
+RIVERS_ENTRY = "parse16-model-rivers-of-blood"
+BLOOD_GROUND_SKILLS = {"Blade Plunge": 4.0}  # s, the "Blood Ground" stat set's base duration (above)
+# (PARSE17; the manager's row (3)) More Blood Ground sources, by granted effect id (useRates' skillId: two "Blood Nova"s
+# differ), each its "Blood Ground" stat set's base_skill_effect_duration in the 1.0 overlay (checked: every "Blood Ground"
+# label and description in Data/Skills, and the game tables' stats holding blood_ground / blood_nova / sand_disk):
+# Blade Plunge (act_str 22208, 4 s); Sevira's Devotion's Blood Nova (support SupportBloodNovaPlayer grants
+# TriggeredBloodNovaPlayer, act_str 29136: 4 s ground, 4 s cooldown); the Life Flask Blood Nova (other.lua 42250: 8 s,
+# 4 s cooldown); Blood Pool on Sand Disks' expiry (other.lua 41364: 4 s). Each row's duration x its useRates durationMod
+# (the build's Skill Effect Duration modifiers on that skill; PoB's DurationMod also holds Primary-duration modifiers that
+# may not reach the ground's set: MEDIUM). The belt suffix "Trigger Blood Nova when you use a Life Flask" (Mods
+# ConquerorsBeltGrantsTriggerBloodNovaOnUsingLifeFlask1; PoB's overlay grants no skill for it) is read from its text
+# (BLOOD_NOVA_FLASK) at the build's Life Flask uses (passive_models.flask_uses), held to the 4 s cooldown.
+# NOT read then (named, an UNDERCOUNT; PARSE17 read the Sand Disk and stance ones, PARSE18 row 3 Vaal Standard's): "Trigger Blood Pool when your Sand Disks expire" (ConquerorsSwordVampiricSandDisks1:
+# no Sand Disk rate in the search), Vaal Standard's fields (2 every 8 s while a Banner is placed: no field duration in
+# the overlay data), Worldcutter used from Blood Stance (8 s: stances aren't modelled for skills), Slams destroying
+# Corpses (Misc SlamsDestroyCorpsesBloodGround 4 s, radius 1.5 m: no corpse model in the packs).
+BLOOD_GROUND_IDS = {"TriggeredBloodNovaPlayer": 4.0,  # (Blade Plunge: only from Blood Stance, blood_stance_ground)
+                   
+                    "TriggeredBloodNovaFromLifeFlaskPlayer": 8.0, "TriggeredSandDiskBloodGroundPlayer": 4.0}
+BLOOD_NOVA_FLASK = re.compile(r"^Trigger Blood Nova when you use a Life Flask$", re.I)
+BLOOD_NOVA_FLASK_SECONDS, BLOOD_NOVA_COOLDOWN = 8.0, 4.0
+
+
+# (PARSE18 row 1; RESEARCH124 U7; an OVERCOUNT up to x4 before) One use's Blood Ground does not cover a pack: the
+# grounds are small next to the tool's pack (objective.PACK_RADIUS, 4 m: the circle a pack's members stand in). Each
+# ground covers (its radius / the pack's)^2 of the pack's disc (the members spread evenly over it, LOW-MEDIUM), at most
+# all of it; the sources' covered pack-seconds are summed (overlaps not removed: the upper side) and capped at 1. Radii
+# (metres; the 1.0 overlay game-27464856, each "Blood Ground" / "Blood-Enhanced" set's active_skill_base_area_of_effect
+# _radius, tenths): Blade Plunge 2.0 (act_str 22208), Worldcutter 1.0 (act_str 27157, its Blood-Enhanced set; the ground
+# taken as one 1 m circle, MEDIUM-LOW: a line of ground would cover more), Blood Nova 1.6 (act_str 29136) and the Life
+# Flask's 1.6 (other.lua 42250). Blood Pool from Sand Disks: its set carries no radius ("matching the size of the Sand
+# Disk", poe2db Blood_Pool; no disk base radius in the data: checked Stats ids holding sand_disk and the overlay's
+# sand-disk sets) -> taken as Blade Plunge's 2 m Blood Pool (UNVERIFIED, MEDIUM-LOW). Each radius grows with the
+# making skill's Area of Effect (PoB's AreaOfEffectMod on its useRates row, conditions.area_radius) where that row is
+# read; else the base (the lower reading). Row: every ground over the whole pack (the old reading).
+BLOOD_GROUND_RADIUS = {"Blade Plunge": 2.0, "Worldcutter": 1.0, "TriggeredBloodNovaPlayer": 1.6,
+                       "TriggeredBloodNovaFromLifeFlaskPlayer": 1.6, "TriggeredSandDiskBloodGroundPlayer": 2.0}
+
+
+def ground_pack_cover(radius_m: float) -> float:
+    """(PARSE18 row 1) The share of a map pack's disc (objective.PACK_RADIUS) one ground of `radius_m` metres covers."""
+    from builder.search import objective
+
+    pack = objective.PACK_RADIUS / 10.0
+    return min(1.0, (max(number(radius_m), 0.0) / pack) ** 2) if pack > 0 else 1.0
+
+
+def blood_ground_share(uses: dict[str, tuple]) -> tuple[float, str]:
+    """(RIVERS_LINE's note) (the share of the pack's kills on your Blood Ground, how) from {source: (uses a second, how)
+    or (uses a second, how, seconds) or (uses a second, how, seconds, radius m)}: each source's uses x its ground's
+    seconds (given, else BLOOD_GROUND_SKILLS' base) x the share of the pack its ground covers (ground_pack_cover; the
+    radius given, else BLOOD_GROUND_RADIUS by name, else the whole pack: say so), summed, capped at 1 (PARSE18 row 1)."""
+    total, whole, parts = 0.0, 0.0, []
+    for name, item in uses.items():
+        rate, how = item[0], item[1]
+        last = float(item[2]) if len(item) > 2 else BLOOD_GROUND_SKILLS.get(name, 0.0)
+        radius = float(item[3]) if len(item) > 3 and item[3] else BLOOD_GROUND_RADIUS.get(name)
+        if last > 0 and rate >= 0:  # (PARSE17: a source at 0 a second still says why)
+            cover = ground_pack_cover(radius) if radius else 1.0
+            total += rate * last * cover
+            whole += rate * last
+            parts.append(f"{name} {rate:.2f}/s x {last:g} s x {cover:.0%} of the pack "
+                         + (f"({radius:.2f} m ground)" if radius else "(radius not read: the whole pack)")
+                         + f" ({how})")
+    how = "; ".join(parts) or "no Blood Ground source used"
+    if whole > total:
+        how += f"; row, every ground over the whole pack (the old reading): {min(1.0, whole):.0%}"
+    return min(1.0, total), how
+
+
+def rivers_explode_model(texts: list[str], armour: float, phys_reduction: float, kills: list | None,
+                         ground: tuple[float, str], forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(RIVERS_LINE's note) (mods, notes): map pack monsters killed on your Blood Ground exploding on their pack."""
+    found = [float(m.group(1)) for t in texts or [] if (m := RIVERS_LINE.match(str(t).strip()))]
+    if not found or RIVERS_ENTRY in forbidden:
+        return [], []
+    chance, (share, how) = min(1.0, sum(found) / 100), ground
+    label = "Rivers of Blood: enemies killed on your Blood Ground exploding*"
+    if not kills:
+        return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": RIVERS_ENTRY,
+                     "basis": ("a boss fight: the boss dies once, at the end, so its explosion hits nothing; the preset's "
+                               "adds dying on your Blood Ground not read (UNVERIFIED, an UNDERCOUNT). Mapping requests read "
+                               "the packs"), "play": ""}]
+    total, beside, parts = 0.0, 0.0, []
+    for k in kills:
+        rate = max(k.wave, 1) * k.share / k.every if k.every > 0 else 0.0
+        raw = max(k.life, 0.0) / 10
+        cut = armour / (armour + 10 * raw) if armour > 0 and raw > 0 else 0.0
+        hit = raw * (1 - cut) * (1 - min(max(phys_reduction, 0.0), 100.0) / 100)
+        near = max((s for m, s in k.near), default=0.0)
+        dps, every = rate * near * chance * share * hit, rate * chance * hit
+        total, beside = total + dps, beside + every
+        parts.append(f"{k.what}: {rate:.3f} killed/s ({k.near_how}); {chance:.0%} x {share:.0%} on your Blood Ground x "
+                     f"{raw:,.0f} (a tenth of {k.life:,.0f} Life) less Armour {cut:.0%} = {hit:,.0f} a blast -> "
+                     f"{dps:,.1f} DPS")
+    note = {"label": label, "value": f"{total:,.1f} DPS", "confidence": "LOW", "entry": RIVERS_ENTRY,
+            "basis": (f"PoB scores none of it (0 before). Your Blood Ground under the pack {share:.0%} of the time ({how}; "
+                      "each use's ground dropped on the pack while it lasts, covering (its radius / the pack's 4 m)^2 of "
+                      "the pack's members (PARSE18; RESEARCH124 U7), LOW-MEDIUM; each source's duration and radius with "
+                      "the build's modifiers on it). " + "; ".join(parts) + f". Rows: all kills on Blood Ground "
+                      f"{beside:,.1f} DPS; no Blood Ground 0. Not read (an UNDERCOUNT): "
+                      "Slams destroying Corpses, Blood Stance entries "
+                      "by Heavy Stun / Parry, the explosion hitting "
+                      "more than one pack member"),
+            "play": (f"Fight the packs on your Blood Ground: {total:,.1f} DPS at {share:.0%} of kills on it, all on it "
+                     f"{beside:,.1f}, without it 0")}
+    return ([added_input("RiversExplode", total)] if total > 0 else []), [note]
+
+
+# (PARSE17; RESEARCH122 Y10; an UNDERCOUNT before: PARSE15's ledger entry parse15-spirit-of-the-boar-possessed gives the
+# Possession's three lines and named the boars "not modelled") Edyrn's Tusks' "Possessed by Spirit Of The Boar": KeywordPopups
+# SpiritOfTheBoarPossessedPlayer also "periodically summon[s] spiritual Boars that explode, dealing Physical Damage and
+# Aggravates Bleeding". Game tables 27434897 (scratch/parse17/boar.py): the trigger GTSpiritBoarExplodePlayer has an 11 s
+# cooldown, one use (RESEARCH122 Y10: one boar per 11 s, MEDIUM; the game's own cooldown, not a guess; "may also need an
+# enemy near": a boss fight always has one); the explosion GSSpiritBoarExplodePlayer: spell_minimum / maximum
+# _base_physical_damage 37-56 at actor level 1 (FloatStats 0.8 / 1.2, interpolation 3), IncrementalEffectiveness 0.1,
+# DamageIncrementalEffectiveness 0.04 (the player twin's; the monster's GSSpiritBoarExplode is 13-20 / 0.0175), grown by
+# the actor level as beast_level_scale (the boar's level taken as the character's: the summoner's, MEDIUM). Each boar's
+# hit less the boss's Armour (as the other added Physical blasts here) and its Physical damage reduction, at one boar per
+# 11 s, as added DPS. The boar charges to the enemy (TCSpiritBoarCharge) before exploding: taken as reaching it (MEDIUM-LOW;
+# 1.0.0c: "can no longer be collided with"). NOT read (named): its 5% critical chance and the build's minion modifiers on
+# it (whether they apply is UNVERIFIED: the lower reading), the Aggravated Bleeding it adds to the build's own Bleeds, the
+# timed Possession of the same Spirit from charms (their uptime: an UNDERCOUNT there). No reader on any tip (checked: git
+# grep "Spirit Of The Boar" / SpiritBoar over builder / engine / ledger of parse-3 and the 8 lane tips: only PARSE15's
+# ledger entry and data).
+BOAR_LINE = re.compile(r"^Possessed by Spirit Of The Boar$", re.I)
+BOAR_ENTRY = "parse15-spirit-of-the-boar-possessed"  # (its ledger entry, now model: spirit_boar_model)
+BOAR_EVERY = 11.0  # s, GTSpiritBoarExplodePlayer's cooldown
+BOAR_HIT = (37.0, 56.0)  # Physical at actor level 1 (GSSpiritBoarExplodePlayer BaseResolvedValues)
+BOAR_GROWTH = [0.1, 0.04, 1]  # IncrementalEffectiveness, DamageIncrementalEffectiveness, the row's actor level
+
+
+def spirit_boar_model(texts: list[str], level: int, armour: float, phys_reduction: float,
+                      forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(PARSE17, BOAR_LINE's note) (mods, notes): the Spirit of the Boar's exploding boars as added DPS."""
+    if not any(BOAR_LINE.match(str(t).strip()) for t in texts or []) or BOAR_ENTRY in forbidden:
+        return [], []
+    factor, scaled = beast_level_scale(BOAR_GROWTH, level)
+    raw = sum(BOAR_HIT) / 2 * factor
+    cut = armour / (armour + 10 * raw) if armour > 0 and raw > 0 else 0.0
+    hit = raw * (1 - cut) * (1 - min(max(phys_reduction, 0.0), 100.0) / 100)
+    dps = hit / BOAR_EVERY
+    note = {"label": "Spirit of the Boar: exploding boars*", "value": f"{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
+            "entry": BOAR_ENTRY,
+            "basis": (f"PoB scores none of it (0 before). One boar every {BOAR_EVERY:g} s (its trigger's cooldown, game "
+                      f"files; RESEARCH122 Y10, MEDIUM), each exploding for {BOAR_HIT[0] * factor:,.0f}-"
+                      f"{BOAR_HIT[1] * factor:,.0f} Physical ({BOAR_HIT[0]:g}-{BOAR_HIT[1]:g} at level 1, {scaled}; the "
+                      f"boar's level taken as yours) less Armour {cut:.0%}"
+                      + (f" and {phys_reduction:g}% Physical reduction" if phys_reduction else "")
+                      + f" = {hit:,.0f} a boar on the boss (taken as reaching it, MEDIUM-LOW). Not read: its 5% "
+                      "critical chance, your minion modifiers on it (UNVERIFIED), the Bleeding it Aggravates"),
+            "play": "Nothing to do: the boars come on their own while the Spirit possesses you"}
+    return ([added_input("SpiritBoarExplode", dps)] if dps > 0 else []), [note]
+
+
+# (PARSE17; PARSE16's design, Batch 3 (3); rows 1049 and the Ignite spread lines; a MAPPING UNDERCOUNT before) "Ignites
+# you inflict spread to other Enemies that stay within 1.5 metres for 0.5 seconds" (Cracklecreep UniqueRingIgniteProliferation1,
+# Loreweave UniqueLoreweaveCracklecreep1, the staff UniqueStaffIgniteProliferation1, the trap tools' implicit
+# TrapImplicitFireDamageAndSpread1) and the bow's "Ignites inflicted with this Weapon Spread to other Enemies that stay
+# within 2 metres for 0.5 seconds" (UniqueBowAttackIgniteProliferation1; checked: every "spread" line in the 1.0 overlay's
+# Mod files). A boss fight: no other enemy (ledger no-effect-spread-to-other-enemies, HIGH): 0, unchanged. MAPPING (the
+# packs at the build's own clear, packs.kill_stats): the pack members the main skill doesn't reach a use (_map_size -
+# _map_targets) take the spread Ignite from an Ignited one beside them (the pack's spacing taken as within the 1.5-2 m,
+# LOW-MEDIUM, the upper side, as packs.near_kills' spacing), once they have stayed the line's time, for the rest of the
+# pack's fight (_map_fight): added clear damage = PoB's IgniteDPS x the main skill's Ignite chance x (members not
+# reached / reached: clear_damage is per reached target) x (1 - stay / the pack's fight). The spread Ignite taken at the
+# source's full magnitude (UNVERIFIED: RESEARCH (e), PARSE16). Row 1049 ("Modifiers which make Ignite deal damage faster
+# also affect how quickly it Spreads", IgniteSpeedAppliesToProliferationDelay1, the same bow): the stay / (1 + the
+# build's "Ignites you inflict deal Damage N% faster" lines; other Ignite-speed sources not read, lower). "With this
+# Weapon": only when the main skill is an Attack. No reader before (checked: git grep "spread to other" / "Spreads"
+# / IgniteProliferation over builder / engine / ledger on parse-3 and the 8 lane tips: only this ledger entry and preview
+# data).
+IGNITE_SPREAD = re.compile(r"^Ignites (you inflict|inflicted with this Weapon) spread to other (?:Enemies|Targets) that "
+                           r"stay within (\d+(?:\.\d+)?) metres? for (\d+(?:\.\d+)?) seconds?$", re.I)
+IGNITE_SPREAD_FASTER = re.compile(r"^Modifiers which make Ignite deal damage faster also affect how quickly it Spreads$",
+                                  re.I)
+IGNITE_FASTER_LINE = re.compile(r"^Ignites you inflict deal Damage (\d+(?:\.\d+)?)% faster$", re.I)
+IGNITE_SPREAD_ENTRY = "no-effect-spread-to-other-enemies"
+
+
+def ignite_spread_model(texts: list[str], ignite_dps: float, chance: float, size: float | None, targets: float | None,
+                        fight: float | None, attack: bool, forbidden: set[str] = frozenset()
+                        ) -> tuple[list[dict], list[dict]]:
+    """(PARSE17, IGNITE_SPREAD's note) (mods, notes): the spread Ignite on the pack members the main skill doesn't
+    reach, on a mapping request (`size` / `targets` / `fight`: packs.kill_stats' _map_size / _map_targets / _map_fight;
+    None: a boss fight, nothing). `chance`: the main skill's Ignite chance, 0-1."""
+    found = [(m.group(1).lower(), float(m.group(3))) for t in texts or [] if (m := IGNITE_SPREAD.match(str(t).strip()))]
+    if not found or IGNITE_SPREAD_ENTRY in forbidden or not size or not targets:
+        return [], []
+    label = "Ignites spreading to the pack (mapping)*"
+    usable = [stay for kind, stay in found if kind == "you inflict" or attack]
+    if not usable:
+        return [], [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": IGNITE_SPREAD_ENTRY,
+                     "basis": "'Ignites inflicted with this Weapon': the main skill isn't an Attack with it, 0", "play": ""}]
+    stay = min(usable)
+    faster = sum(float(m.group(1)) for t in texts or [] if (m := IGNITE_FASTER_LINE.match(str(t).strip())))
+    sped = any(IGNITE_SPREAD_FASTER.match(str(t).strip()) for t in texts or [])
+    delay = stay / (1 + faster / 100) if sped else stay
+    others = max(float(size) - float(targets), 0.0)
+    live = max(0.0, 1 - delay / float(fight)) if fight and fight > 0 else 0.0
+    c = max(0.0, min(1.0, chance))
+    added = max(ignite_dps, 0.0) * c * others / float(targets) * live
+    plain = max(ignite_dps, 0.0) * c * others / float(targets) * (max(0.0, 1 - stay / float(fight)) if fight else 0.0)
+    note = {"label": label, "value": f"{added:,.1f} DPS", "confidence": "LOW-MEDIUM", "entry": IGNITE_SPREAD_ENTRY,
+            "basis": (f"PoB scores none of it (0 before). The {others:.1f} pack members your main skill doesn't reach a use "
+                      f"(of {float(size):.1f}; {float(targets):.1f} reached) take the spread Ignite ({ignite_dps:,.1f} "
+                      f"Ignite DPS x your {c:.0%} Ignite chance) after staying {delay:.2f} s"
+                      + (f" (the line's {stay:g} s / {1 + faster / 100:.2f}: 'Modifiers which make Ignite deal damage "
+                         f"faster also affect how quickly it Spreads' with {faster:g}% faster)" if sped else "")
+                      + f", for {live:.0%} of the pack's {float(fight):.1f} s fight; per reached target: {added:,.1f} DPS. "
+                      "The pack's spacing taken as within the spread radius (LOW-MEDIUM, the upper side); the spread "
+                      "Ignite at full magnitude (UNVERIFIED)" + (f"; row, without the faster spread: {plain:,.1f}" if sped
+                                                                   else "") + ". A boss fight: 0 (no other enemy)"),
+            "play": "Ignite one monster in each pack: the Ignite spreads to the ones you didn't hit"}
+    return ([added_input("IgniteSpread", added)] if added > 0 else []), [note]
+
+
+# (PARSE15) Penance (1.0 Crossbow, builder/preview/uniques.json): "Enemies killed with this Weapon explode, dealing 1% of
+# their maximum Life as Physical Damage per Impale on them to targets within 2 metres" (no PoB parse; checked: no reader
+# on parse-3 or the open tips for "per Impale on them"; PoB 1.0's ModParser has no rule). As Zealous Inquisition above:
+# only the boss preset's killable adds explode (bosses.Kills), at their kill rate, on the boss when they die within
+# PENANCE_RADIUS + its hit radius (Kills.near; no placement data: 0). "With this Weapon": an Attack main skill (the
+# crossbow's own Hits) kills them. Impales on a dying add (KeywordPopups Impale, 27434897: a Hit that can Impale can't
+# Extract; each Extracting Hit takes one): the main skill's Impales a hit (models.impale_parts: chance x count) times the
+# hits it takes to kill the add (its Life / PoB's AverageHit, at least 1: LOW-MEDIUM, the boss's mitigation in that
+# average), less one a hit when it Extracts, held to the build's Impale limit (r10_models10.impale_limit: 20 + Penance's
+# +10-15); at least the killing hit's own. Each explosion 1% x the add's Life x those Impales, less the boss's Armour
+# against it and its Physical damage reduction; the build's modifiers not applied (UNVERIFIED: lower). Mapping (packs'
+# kills near each other) not read: an UNDERCOUNT there, named.
+PENANCE_LINE = re.compile(r"^(?:Enemies|Targets) killed with this Weapon explode, dealing (\d+(?:\.\d+)?)% of their "
+                          r"maximum Life as Physical Damage per Impale on them to targets within (\d+(?:\.\d+)?) metres$",
+                          re.I)
+PENANCE_ENTRY = "parse15-model-penance-explode"
+
+
+def penance_impales(life: float, row: dict, limit: float) -> float:
+    """(PARSE15, PENANCE_LINE's note) Impales on an add of `life` when the main skill's Hits kill it."""
+    parts = impale_parts(row)
+    per_hit = number(parts.get("inflict"))
+    if per_hit <= 0 or life <= 0:
+        return 0.0
+    average = _impale_field(row, "AverageHit")
+    hits = max(1.0, math.ceil(life / average)) if average > 0 else 1.0
+    net = per_hit - min(max(number(parts.get("extract")), 0.0), 1.0)
+    return min(max(limit, 0.0), max(per_hit, net * hits))
+
+
+def penance_explode_model(texts: list[str], boss: str, armour: float, phys_reduction: float, row: dict, limit: float,
+                          attack: bool, forbidden: set[str] = frozenset(), kills: list | None = None
+                          ) -> tuple[list[dict], list[dict]]:
+    """(PARSE15, PENANCE_LINE's note) (mods, notes): the boss preset's adds the main Attack kills exploding on the boss."""
+    found = [(float(m.group(1)), float(m.group(2))) for t in texts or [] if (m := PENANCE_LINE.match(str(t).strip()))]
+    if not found or PENANCE_ENTRY in forbidden:
+        return [], []
+    label = ("Penance: map pack monsters exploding on their pack per Impale (mapping)*" if kills else
+             "Penance: the boss's adds exploding on it per Impale*")
+    if not attack:
+        return [], [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": PENANCE_ENTRY,
+                     "basis": "the main skill isn't an Attack, so the crossbow kills nothing: 0", "play": ""}]
+    pct, metres = max(p for p, _ in found), max(r for _, r in found)
+    preset = bosses.PRESETS.get(boss)
+    if kills:  # (PARSE16: a mapping request's packs, packs.map_kill_rows: each blast on a pack member beside it)
+        from types import SimpleNamespace
+
+        preset, boss = SimpleNamespace(kills=kills), "the map pack"
+    if preset is None or not preset.kills:
+        return [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": PENANCE_ENTRY,
+                     "basis": f"no enemy dies in this fight but {boss}: nothing explodes on it (CLAUDE.md, no source = 0)",
+                     "play": ""}]
+    reach = metres + (0.0 if kills else bosses.hit_radius({"_boss": boss})[0])
+    total, beside, parts = 0.0, 0.0, []
+    for k in preset.kills:
+        rate = max(k.wave, 1) * k.share / k.every if k.every > 0 else 0.0
+        impales = penance_impales(k.life, row, limit)
+        raw = pct / 100 * max(k.life, 0.0) * impales
+        cut = armour / (armour + 10 * raw) if armour > 0 and raw > 0 else 0.0
+        hit = raw * (1 - cut) * (1 - min(max(phys_reduction, 0.0), 100.0) / 100)
+        inside = [sh for m_, sh in k.near if m_ <= reach]
+        near = max(inside) if inside else 0.0
+        total, beside = total + rate * near * hit, beside + rate * hit
+        parts.append(f"{k.what.split(' (')[0]}: {rate:.4f} killed/s, {impales:.1f} Impales on it at death, "
+                     + (f"{near:.0%} die within {reach:.1f} m" if k.near else "no data on where they die: 0 in reach")
+                     + f": {hit:,.0f} a hit -> {rate * near * hit:,.1f} DPS (all beside the boss {rate * hit:,.1f})")
+    note = {"label": label, "value": f"{total:,.1f} DPS", "confidence": "LOW", "entry": PENANCE_ENTRY,
+            "basis": (f"PoB scores none of it (0 before). {pct:g}% of the add's Life per Impale, within {metres:g} m + "
+                      f"{boss}'s hit radius; Impales up to {limit:g} (the build's limit). {'; '.join(parts)}. Rows: "
+                      f"every add killed beside the boss {beside:,.1f} DPS; none in reach 0"),
+            "play": (f"Kill the boss's adds beside it with the crossbow: at the preset's placement {total:,.1f} DPS, all "
+                     f"beside it {beside:,.1f}, without it 0")}
+    return ([added_input("PenanceExplode", total)] if total > 0 else []), [note]
 
 
 # (COVU8, 6 Dec 2026; claims rule 5: a new function in my section; COVU7's NOTE on head_hunt_%_life_to_remove_on_self_stab,
@@ -62160,6 +62803,349 @@ def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fig
                   "mods, the armour / evasion ratio and leech stats. Defence and movement lines are applied, not scored"),
         "play": (f"Self-stab with Ritual Sacrifice just before the boss (it costs 20% of Life, {cast:g} s): with it the "
                  f"expected {show(mean)}; without it 0")}]
+
+# (PARSE16; the manager 17 Dec 07:50 (1), an OVERCOUNT before) Aegis Aurora (1.0): "Recover Energy Shield equal to 2% of
+# Armour over 4 seconds when you Block" (UniqueRecoverEnergyShieldPercentOfArmourOnBlock1, overlay ModItemExclusive 2796;
+# MECHR18 row 1314). PoB 1.0 parses nothing of it (POE2T31162); PARSE15 rewrote it to PoB's instant 0.5 line, which PoB
+# adds whole after every hit in its hits-to-die EHP (CalcDefence 2159-2163: EnergyShieldWhenHit = EnergyShieldOnBlock x
+# BlockChance a hit) and which objective.RECOVERY_POOLS reads as a steady rate (on_block). Over 4 s, each Block's ES
+# arrives a quarter a second. Each Block starts its own recovery (the stacking reading every other "over N seconds"
+# recovery here takes: parse12_lines' Belmund's Bane / Dreadroar, "in a steady fight the same rate"; UNVERIFIED in the
+# game's text: KeywordPopups 27434897 holds no rule on recovery-over-time instances, checked: every Definition with "over
+# time" / Id Recover*; the lower one-instance reading would cut the steady rate to the burst share below). So:
+# - the burst (PoB's EHP): by the k-th gap after the first hit, the Blocks so far have delivered sum_{m=1..k} min(1,
+#   m g / 4) of their totals, against k instant; over the N-1 gaps before PoB's hits-to-die N (NumberOfDamagingHits, its
+#   no-gain count) the share is f = that sum / (N-1), g the boss's hit gap (enemySkillTime, PoB's defence pace; the
+#   preset's, no flat rate). EnergyShieldOnBlock BASE = f x 2% x Armour goes to PoB;
+# - the rest (1 - f) of each Block's total still arrives in a steady fight: build.extra_income EnergyShield at the
+#   boss's blocked hits a second (objective.on_block's pace: boss_hits.block_share / the benefit pace), so the steady
+#   recovery stays the full line. MEDIUM (the hits-to-die count is PoB's own, without gains: slightly fewer gaps, a lower
+#   reading).
+ES_BLOCK_OVER = re.compile(r"^Recover Energy Shield equal to (\d+(?:\.\d+)?)% of Armour over (\d+(?:\.\d+)?) seconds "
+                           r"when you Block$", re.I)
+ES_BLOCK_OVER_ENTRY = "parse15-es-on-block-over-time"
+ES_BLOCK_OVER_OWNER = "parse16-es-on-block-over-time"
+ES_BLOCK_OVER_FIELDS = ("Armour", "NumberOfDamagingHits", "enemySkillTime", "EffectiveBlockChance",
+                        "EffectiveProjectileBlockChance", "EvadeChance")
+
+
+def es_block_burst_share(hits: float, gap: float, over: float) -> float:
+    """(ES_BLOCK_OVER's note) The share of the instant per-Block gains an over-`over`-seconds recovery has delivered
+    by PoB's `hits`-to-die, the boss hitting every `gap` s (each Block its own recovery). 1 when it all lands before
+    the next hit."""
+    if over <= 0 or gap >= over:
+        return 1.0
+    if gap <= 0:
+        return 0.0
+    k = int(max(hits, 0.0) // 1) - 1
+    if k < 1:
+        return min(1.0, gap / over)
+    return sum(min(1.0, m * gap / over) for m in range(1, k + 1)) / k
+
+
+def es_block_over_model(texts: list[str], armour: float, hits: float, gap: float, blocked_a_second: float,
+                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict], list[dict]]:
+    """(PARSE16, ES_BLOCK_OVER's note) (mods, extra_income entries, notes): the burst share as PoB's EnergyShieldOnBlock,
+    the rest as a steady Energy Shield income at `blocked_a_second` (the boss's Blocked hits a second)."""
+    found = [(float(m.group(1)), float(m.group(2))) for t in texts or [] if (m := ES_BLOCK_OVER.match(str(t).strip()))]
+    if not found or ES_BLOCK_OVER_ENTRY in forbidden:
+        return [], [], []
+    mods, income, parts = [], [], []
+    for pct, over in found:
+        total = pct / 100 * max(armour, 0.0)
+        share = es_block_burst_share(hits, gap, over)
+        if total * share > 0:
+            mods.append(raw_mod("EnergyShieldOnBlock", "BASE", total * share, tag=ES_BLOCK_OVER_ENTRY))
+        rest = total * (1 - share) * max(blocked_a_second, 0.0)
+        if rest > 0:
+            income.append({"pool": "EnergyShield", "per_second": rest, "uptime": 1.0, "kind": "",
+                           "label": f"Energy Shield on Block over {over:g} s, the part after the next hit",
+                           "owner": ES_BLOCK_OVER_OWNER})
+        parts.append(f"{pct:g}% of {armour:,.0f} Armour = {total:,.0f} a Block over {over:g} s: {share:.0%} of it before "
+                     f"the boss's next hits (every {gap:.2f} s, over PoB's {hits:.1f} hits to die) in the burst EHP, the "
+                     f"rest ({rest:,.1f}/s at {blocked_a_second:.3f} Blocks/s) as steady recovery")
+    return mods, income, [{"label": "Energy Shield on Block over time (Aegis Aurora)*", "value": "; ".join(
+        f"{m['value']:,.1f} a Block in EHP" for m in mods) or "0 in EHP", "entry": ES_BLOCK_OVER_ENTRY,
+        "confidence": "MEDIUM",
+        "basis": ("PoB reads none of the 1.0 line. " + "; ".join(parts) + ". Each Block its own recovery (UNVERIFIED; "
+                  "one at a time would lower the steady part)"),
+        "play": "Block often: the ES of each Block lands over 4 s, so it tops you up between the boss's hits"}]
+
+
+# (PARSE16; the manager 17 Dec 07:50 (5), MECHR18 row 800) Stalwart Ode (1.0 Laminate Buckler): "Gain 1 Magic Barrier
+# when you inflict Parried" (UniqueMagicBarrierWhenInflictingParried1) and "Prevent +(5-10)% of Damage from Deflected Hits
+# while you have a Magic Barrier" (UniqueDeflectDamagePreventionWhileYouHaveMagicBarriers1). PoB 1.0 reads neither (no
+# Magic Barrier anywhere in it; the second line's tail "while you have a Magic Barrier" left over). KeywordPopups
+# MagicBarrier (27434897): "a Buff that causes Hits you receive to be Deflected. You can have up to 5 Magic Barriers, but
+# lose 1 whenever you take damage from a Deflected Hit". Its only source in the game files is that line (checked: every
+# 27434897 table's stat columns for the 7 magic_barrier stats: Mods UniqueMagicBarrierWhenInflictingParried1 and
+# UniqueDeflectDamagePrevention... alone; unique_mageguard_gain_X_magic_barrier_on_block / _+_deflection_rating_... sit
+# on no row and have no description; the passive tree none; poe2db not checked: UNVERIFIED second source).
+# THE UPTIME (the build's own rates, no flat rate): Barriers come at the build's Parries a second p (models.parry_plan's
+# successful Parries, as the Parried box reads them; a plan that doesn't parry: 0, with the parry-every-telegraphed-hit
+# play a row) and go one per landed hit h (boss_hits.landing_hits: a hit evaded or blocked deals no damage). Both taken
+# as random (Poisson), the stack a birth-death chain capped at MAGIC_BARRIER_MAX: the share of time holding none is
+# (1 - r) / (1 - r^6), r = p / h (1/6 at r = 1). MEDIUM.
+# WHILE HELD: every hit Deflected, and the second line's +N% prevented. Given to PoB as BASE Deflection Rating for the
+# blended chance (parse7_lines.rating_for: PoB's own formula, as Fidelio's) and DeflectEffect BASE N: the blend keeps
+# PoB's per-hit multiplier 1 - D x E in expectation: D' = u x 100 + (1 - u) x D0 x E0 / (E0 + N), held to PoB's 95%
+# DeflectionChanceCap (all hits Deflected reads 95% at full uptime: slightly lower). PoB's Lucky Deflect not re-read.
+MAGIC_BARRIER_GAIN = re.compile(r"^Gain (\d+) Magic Barriers? when you inflict Parried$", re.I)
+MAGIC_BARRIER_DEFLECT = re.compile(r"^Prevent \+?(\d+(?:\.\d+)?)% of Damage from Deflected Hits while you have a Magic "
+                                   r"Barrier$", re.I)
+MAGIC_BARRIER_ENTRY = "parse16-model-magic-barrier"
+# (PARSE16 round 2; the manager 17 Dec 08:14, the repo's no-flat-rates rule: a player who takes the mechanic plays to feed
+# it, so the search picks it on purpose) THE PARRY-FOR-BARRIERS PLAY: parry_plan parries only when the 50% more Attack
+# damage pays for the parry's time; a Barrier build may parry the telegraphed hits anyway for the Barriers (and their
+# Deflect). The search tries it both ways for real (inner.Search.barrier_round: each settled, the parries' time charged to
+# the main skill as parry_plan charges it) and keeps the better score, ties to not parrying. The flag rides on the
+# objective (BARRIER_PARRY), the models read it through stats[BARRIER_PARRY_KEY]; the trials (score, DPS) go to the
+# Magic Barrier note's without / with rows (BARRIER_TRIALS).
+BARRIER_PARRY = "barrier_parry"
+BARRIER_PARRY_KEY = "_barrier_parry"
+BARRIER_TRIALS = "barrier_trials"
+
+
+def barrier_parry(build) -> bool:
+    """(BARRIER_PARRY's note) Whether the search chose to parry for Magic Barriers on this build."""
+    return bool(getattr(getattr(build, "objective", None), BARRIER_PARRY, False))
+MAGIC_BARRIER_TAG = "MagicBarrier"
+MAGIC_BARRIER_MAX = 5
+DEFLECT_CAP = 95.0  # (PoB Modules/Data.lua data.misc.DeflectionChanceCap)
+
+
+def magic_barrier_uptime(gains: float, losses: float, most: int = MAGIC_BARRIER_MAX) -> float:
+    """(MAGIC_BARRIER_GAIN's note) The share of time holding at least one Magic Barrier: gains and losses a second."""
+    if gains <= 0:
+        return 0.0
+    if losses <= 0:
+        return 1.0
+    r = gains / losses
+    none = 1 / (most + 1) if abs(r - 1) < 1e-9 else (1 - r) / (1 - r ** (most + 1))
+    return min(max(1 - none, 0.0), 1.0)
+
+
+def barrier_trial_rows(trials: dict | None) -> str:
+    """(BARRIER_PARRY's note) The play guide's without / with rows from the search's trials {False / True: (score, DPS)}."""
+    if not trials or False not in trials or True not in trials:
+        return ""
+    (s0, d0), (s1, d1) = trials[False], trials[True]
+    return (f". The search tried parrying for Barriers: without it score {s0:.4f} / DPS {d0:,.1f}; with it score {s1:.4f} / "
+            f"DPS {d1:,.1f} (kept: {'with' if s1 > s0 else 'without'})")
+
+
+def magic_barrier_model(texts: list[str], parries: float, landed: float, chance: float, rating: float,
+                        effect: float, parry_row: float = 0.0, ref: tuple[float, float] | None = None,
+                        forbidden: set[str] = frozenset(), trials: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(PARSE16, MAGIC_BARRIER_GAIN's note) (mods, notes). `parries` successful Parries a second (the plan's), `landed`
+    the boss's landed hits a second, `chance` / `rating` / `effect` PoB's DeflectChance / DeflectionRating / DeflectEffect
+    without this model, `parry_row` the Parries a second if every telegraphed hit is parried (the row), `ref` a
+    (DeflectChance, DeflectionRating) pair PoB gave at a probe rating, for its formula where the build has no Deflection
+    of its own (PoB adds BASE rating unscaled, CalcDefence 1565)."""
+    gain = sum(float(m.group(1)) for t in texts or [] if (m := MAGIC_BARRIER_GAIN.match(str(t).strip())))
+    extra = sum(float(m.group(1)) for t in texts or [] if (m := MAGIC_BARRIER_DEFLECT.match(str(t).strip())))
+    if (gain <= 0 and extra <= 0) or MAGIC_BARRIER_ENTRY in forbidden:
+        return [], []
+    up = magic_barrier_uptime(gain * max(parries, 0.0), landed)
+    row = magic_barrier_uptime(gain * max(parry_row, 0.0), landed)
+    label = "Magic Barrier: every hit Deflected while you hold one (Stalwart Ode)*"
+    if up <= 0:
+        return [], [{"label": label, "value": "0", "entry": MAGIC_BARRIER_ENTRY, "confidence": "MEDIUM",
+                     "basis": ("no Magic Barrier: " + ("no source line" if gain <= 0 else "the build's plan makes no "
+                               "Parry against the boss") + (f". Row: parrying every telegraphed hit ({parry_row:.2f}/s) "
+                                                             f"holds one {row:.0%} of the fight" if row > 0 else "")
+                               + barrier_trial_rows(trials)),
+                     "play": "Parry to gain Magic Barriers (each makes the next hits Deflected)"}]
+    e1 = min(max(effect + extra, 0.0), 100.0)
+    target = up * 100 + (1 - up) * max(chance, 0.0) * (effect / e1 if e1 > 0 else 1.0)
+    target = min(target, DEFLECT_CAP)
+    from builder.search import parse7_lines
+
+    at_chance, at_rating = ref if ref else (chance, rating)
+    added = (parse7_lines.rating_for(at_rating, at_chance, target) - rating
+             if at_chance > 0 and at_rating > 0 and target > chance else 0.0)
+    mods = ([raw_mod("DeflectionRating", "BASE", added, tag=MAGIC_BARRIER_TAG)] if added > 0 else [])
+    mods += [raw_mod("DeflectEffect", "BASE", extra, tag=MAGIC_BARRIER_TAG)] if extra > 0 else []
+    return mods, [{"label": label, "value": f"Deflect {chance:.1f}% -> {target:.1f}%" + (f", +{extra:g}% prevented"
+                                                                                         if extra else ""),
+                   "entry": MAGIC_BARRIER_ENTRY, "confidence": "MEDIUM",
+                   "basis": (f"PoB reads no Magic Barrier. {gain:g} a Parry at {parries:.3f} Parries a second, one lost per "
+                             f"landed hit ({landed:.3f}/s): at least one held {up:.0%} of the fight (random arrivals, "
+                             f"up to {MAGIC_BARRIER_MAX}); then every hit Deflected" + (f" and +{extra:g}% prevented" if extra
+                                                                                        else "")
+                             + f": PoB's {chance:.1f}% blended to {target:.1f}% (held to its {DEFLECT_CAP:g}% cap), given as "
+                             f"+{added:,.0f} Deflection Rating" + (f". Row: parrying every telegraphed hit, {row:.0%}"
+                                                                   if row > up else "") + barrier_trial_rows(trials)),
+                   "play": (f"Parry the boss's telegraphed hits: each Parry gives a Magic Barrier (with it {up:.0%} of the "
+                            "fight every hit Deflected; without it 0)")}]
+
+
+# (PARSE15; the manager 17 Dec 07:05 (4)) The Champion Cuirass implicit (the Brass Dome's too): "Grants (10-15)% of
+# this item's Armour to Allies in your Presence" (MECHR18 row 1301). PoB 1.0 parses it as nothing (POE2T31162: supported
+# false, nothing moved) and no tip reads it (checked: git grep "Armour to Allies" / "item's Armour" over builder / engine /
+# ledger on parse-3, mech-r1, items-17). The build's Allies in Presence are its minions (MEDIUM: a minion off-screen or
+# beyond Presence gets none). So the minions get +N% x the body armour's own Armour (PoB's output "ArmourOnBody Armour",
+# CalcDefence 839: its base, local modifiers and quality, as "this item's Armour"), as PoB MinionModifier Armour BASE.
+# Only the minions' defences move (no minion: no effect).
+ALLY_ARMOUR_LINE = re.compile(r"^Grants (\d+(?:\.\d+)?)% of this item's Armour to Allies in your Presence$", re.I)
+ALLY_ARMOUR_ENTRY = "parse15-model-armour-to-allies"
+ALLY_ARMOUR_FIELD = "ArmourOnBody Armour"
+
+
+def ally_armour_model(texts: list[str], body_armour: float, forbidden: set[str] = frozenset()
+                      ) -> tuple[list[dict], list[dict]]:
+    """(PARSE15, ALLY_ARMOUR_LINE's note) (mods, notes): the minions' Armour from the body armour's own."""
+    pct = sum(float(m.group(1)) for t in texts or [] if (m := ALLY_ARMOUR_LINE.match(str(t).strip())))
+    if pct <= 0 or ALLY_ARMOUR_ENTRY in forbidden:
+        return [], []
+    add = pct / 100 * max(body_armour, 0.0)
+    return ([raw_mod("Armour", "BASE", add, minion=True, tag=ALLY_ARMOUR_ENTRY)] if add > 0 else []), [
+        {"label": "Armour granted to Allies in your Presence*", "value": f"+{add:.0f} minion Armour",
+         "entry": ALLY_ARMOUR_ENTRY, "confidence": "MEDIUM",
+         "basis": (f"PoB reads none of it (0 before). {pct:g}% of the body armour's {body_armour:.0f} Armour to the "
+                   "minions (the Allies in Presence; MEDIUM)"),
+         "play": "Keep your minions in your Presence: with it they hold the Armour; without it 0"}]
+
+
+# (PARSE15; the manager 17 Dec 07:05 (4)) The Druid talisman suffixes DruidShapeshiftEffect1 / 2 (ModItem, weightKey
+# talisman only): "(10-19)% / (20-30)% increased bonuses gained from Shapeshifting forms" (stat 10416; ModScalability
+# also gives the "reduced" form, negated). MECHR18 row 1365. PoB 1.0 parses neither (POE2T31162: supported false, no
+# objective or defence read moved) and no tip reads it (checked: git grep "bonuses gained from Shapeshifting" and
+# "Shapeshifting forms" over builder / engine / ledger on parse-3, mech-r1, items-17). The forms' bonuses (KeywordPopups
+# Bear / Werewolf / Wyvern) are what PoB grants itself while the main skill is that form (vendor CalcPerform 398-417,
+# conditions BearForm / WolfForm / WyvernForm): Bear +10 Armour per character level and 30% of Armour against Fire /
+# Cold / Lightning hits; Werewolf 30% increased Movement Speed; Wyvern 50% increased Stun Threshold, Elemental Ailment
+# Threshold and faster start of Energy Shield Recharge. The line scales each by (1 + N/100): the N/100 extra goes to PoB
+# under the same form condition, so it applies exactly where PoB applies the base (MEDIUM). Bear's "an Endurance Charge
+# for every 15 Rage you spend" is left as it is: whether "increased bonuses" lowers the 15 is UNVERIFIED (not modelled,
+# no change; a possible UNDERCOUNT, named).
+SHAPESHIFT_BONUS = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) bonuses gained from Shapeshifting forms$", re.I)
+SHAPESHIFT_BONUS_ENTRY = "parse15-model-shapeshift-bonuses"
+SHAPESHIFT_FORM_MODS = (("BearForm", "ArmourAppliesToFireDamageTaken", "BASE", 30.0),
+                        ("BearForm", "ArmourAppliesToColdDamageTaken", "BASE", 30.0),
+                        ("BearForm", "ArmourAppliesToLightningDamageTaken", "BASE", 30.0),
+                        ("WolfForm", "MovementSpeed", "INC", 30.0),
+                        ("WyvernForm", "EnergyShieldRechargeFaster", "INC", 50.0),
+                        ("WyvernForm", "StunThreshold", "INC", 50.0),
+                        ("WyvernForm", "AilmentThreshold", "INC", 50.0))
+
+
+def shapeshift_bonus_model(texts: list[str], level: int, forbidden: set[str] = frozenset()
+                           ) -> tuple[list[dict], list[dict]]:
+    """(PARSE15, SHAPESHIFT_BONUS's note) (mods, notes): the N/100 extra of each form bonus PoB grants, under its form
+    condition; `level` the character level (Bear's Armour per level; 0: that part left out, said)."""
+    share = sum((1 if m.group(2).lower() == "increased" else -1) * float(m.group(1)) / 100
+                for t in texts or [] if (m := SHAPESHIFT_BONUS.match(str(t).strip())))
+    if abs(share) < 1e-9 or SHAPESHIFT_BONUS_ENTRY in forbidden:
+        return [], []
+    mods = [raw_mod(name, kind, base * share, condition=cond, tag=SHAPESHIFT_BONUS_ENTRY)
+            for cond, name, kind, base in SHAPESHIFT_FORM_MODS]
+    if level > 0:
+        mods.append(raw_mod("Armour", "BASE", 10.0 * level * share, condition="BearForm", tag=SHAPESHIFT_BONUS_ENTRY))
+    return mods, [{"label": "Shapeshifting form bonuses (talisman suffix)*", "value": f"{share:+.0%}",
+                   "entry": SHAPESHIFT_BONUS_ENTRY, "confidence": "MEDIUM",
+                   "basis": (f"PoB reads none of it (0 before). Each bonus PoB grants in the main skill's form x{1 + share:g}: "
+                             f"Bear {10 * (1 + share):g} Armour per level{'' if level > 0 else ' (no character level: left out)'}"
+                             f" and {30 * (1 + share):g}% of Armour vs Elemental hits; Werewolf {30 * (1 + share):g}% "
+                             f"Movement Speed; Wyvern {50 * (1 + share):g}% Stun / Ailment Threshold and ES Recharge start. "
+                             "Bear's Endurance Charge per 15 Rage spent unchanged (UNVERIFIED)"),
+                   "play": ""}]
+
+
+# (PARSE17; RESEARCH123 T4; an UNDERCOUNT before: nothing read it) Bear form's own Endurance Charges. KeywordPopups Bear:
+# "While in Bear form, you gain: +10 to Armour per level; 30% of Armour also applies to Elemental Damage; an Endurance
+# Charge for every 15 Rage you spend" (second source: poe2wiki Bear, the same three bullets, via RESEARCH123). The stat
+# (bear_form_gain_endurance_charge_after_x_rage_spent) sits in no exported table; PoB grants only the first two
+# (CalcPerform 398-404) and has no Endurance-per-Rage rule (checked: RESEARCH123 T4 over ModParser / CalcPerform; and
+# git grep of "Rage you spend" / "endurance charge per|for every N rage" / the stat id over builder / engine of parse-3
+# and the 8 open lane tips: only preview data). Read where PoB is in Bear form (the main skill carries the Bear type,
+# PoB's BearForm condition): the Rage spent while in it = the build's Rage really spent (conditions' _rage_spent_real) x
+# the Bear-type spenders' share of what the spenders ask (stats["_rage_spend_bear"]: Bear-type gems, and a Rageforged in
+# the Bear main skill's group); a human-form spender takes you out of the form first (human_shifts), so its Rage isn't
+# counted. Not counted (lower readings, named): a Rageforged copy in another group, Enraged Warcry's bypass spend on
+# Ferocious Roar. The talisman's "increased bonuses gained from Shapeshifting forms" (SHAPESHIFT_BONUS): whether it
+# lowers the 15 is UNSETTLED (RESEARCH123 T4: the stat is a threshold; the data table isn't exported): headline
+# unscaled, the row "1 per 15 / (1 + N/100) Rage" as the upper bound in the flow's text.
+BEAR_RAGE_PER_ENDURANCE = 15.0
+BEAR_ENDURANCE_MARK = "Bear form: an Endurance Charge"  # (conditions: a source with no item text still turns the box on)
+BEAR_ENDURANCE_TEXT = BEAR_ENDURANCE_MARK + " for every 15 Rage you spend (KeywordPopups Bear)"
+
+
+def bear_form_endurance_gains(kind: str, stats: dict) -> list[tuple[str, str, tuple[float, str]]]:
+    """(PARSE17, BEAR_RAGE_PER_ENDURANCE's note) [(text, kind, (Endurance Charges a second, how))] in the shape
+    conditions._charges_held's `found` takes; [] unless `kind` is Endurance and the main skill is a Bear-form skill."""
+    from builder import rules10
+    if kind != "Endurance" or "Bear" not in set(stats.get("_main_types") or ()) or not rules10.on():
+        return []  # (0.5 rules: the form's threshold there is UNVERIFIED (an older ..._after_10_rage_spent stat): unread)
+    spend = {n: number(v) for n, v in (stats.get("_rage_spend") or {}).items() if v}
+    bear = set(stats.get("_rage_spend_bear") or ())
+    asked = sum(v for v in spend.values() if v > 0)
+    bear_asked = sum(v for n, v in spend.items() if n in bear and v > 0)
+    real = stats.get("_rage_spent_real")
+    spent = number(real[0]) * bear_asked / asked if real and asked > 0 else 0.0
+    if spent <= 0:
+        return []  # (no Rage spent in Bear form: no source, the flow as before)
+    rate = spent / BEAR_RAGE_PER_ENDURANCE
+    how = (f"{spent:.2f} Rage/s spent in Bear form (the Bear spenders' {bear_asked / asked:.0%} of the Rage paid: "
+           f"{real[1]}) / {BEAR_RAGE_PER_ENDURANCE:g} (MEDIUM: the form's own bonus; PoB has none)")
+    share = sum((1 if m.group(2).lower() == "increased" else -1) * float(m.group(1)) / 100
+                for t in stats.get("_texts") or [] if (m := SHAPESHIFT_BONUS.match(str(t).strip())))
+    if share > 0:
+        how += (f"; row, the talisman's {share:+.0%} bonuses read as lowering the 15: 1 per "
+                f"{BEAR_RAGE_PER_ENDURANCE / (1 + share):.1f} Rage, {rate * (1 + share):.3f}/s (an upper bound; "
+                "UNSETTLED, RESEARCH123 T4)")
+    return [(BEAR_ENDURANCE_TEXT, "Endurance", (rate, how))]
+
+
+# (PARSE15; the manager 17 Dec 07:05 (2)) The Hallowed Monarch (tool_uniques, Lavish Crown, Grants Holyflame Link): "On
+# Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds" (UniqueLinkedMinionsGainRareMonster
+# ModsOnKill1, stat link_skills_grant_random_linked_minion_rare_monster_mods_on_kill_centiseconds; MECHR18 row 1794;
+# checked: no reader on parse-3 / mech-r1 / items-17 for "Linked Minion gains"; PoB 1.0 has no rule). On every boss
+# preset 0: their adds are Normal (bosses.Kills; COVU8's Ritual Sacrifice note), so no Rare dies. On a MAPPING request
+# (THE USER 12 Dec: the map packs at the build's clear speed): Rare kills a second = packs.kill_stats' kills x the juice's
+# Rare share (packs.mix, LOW); a Linked minion holds a Rare's Modifiers 1 - e^(-rate x 60) of the time (Poisson arrivals,
+# each refreshing the 60 s: MEDIUM-LOW; a new kill's Modifiers replace the old: same mean). The Modifiers: the ordinary
+# Rare pool's mean (whispers_average, COVU8's R99-1 reading: each equally likely, the twins' stats, LOW), given to the
+# minions (MinionModifier) x the uptime / the main minion skill's alive count (only the ONE Linked minion holds them:
+# Link skills link one ally; the build is read as linking its main minion, the play). No minion main skill: 0 (no
+# Linked Minion to hold them). Linear in the stats (a mean of lines, not of DPS: MEDIUM-LOW).
+MONARCH_LINE = re.compile(r"^On Killing a Rare monster, a random Linked Minion gains its Modifiers for (\d+(?:\.\d+)?) "
+                          r"seconds$", re.I)
+MONARCH_ENTRY = "parse15-model-hallowed-monarch"
+
+
+def hallowed_monarch_model(texts: list[str], mapping: bool, rare_rate: float, count: float, how: str,
+                           catalog: dict | None = None, forbidden: set[str] = frozenset()
+                           ) -> tuple[list[dict], list[dict]]:
+    """(PARSE15, MONARCH_LINE's note) (mods, notes). `rare_rate` Rare kills a second on the map, `count` the main
+    minion skill's minions alive (0: no minion main skill), `how` the kill reading."""
+    seconds = max((float(m.group(1)) for t in texts or [] if (m := MONARCH_LINE.match(str(t).strip()))), default=0.0)
+    if seconds <= 0 or MONARCH_ENTRY in forbidden:
+        return [], []
+    label = "The Hallowed Monarch: a Linked minion with a slain Rare's Modifiers*"
+    if not mapping:
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": MONARCH_ENTRY,
+                     "basis": "a boss fight: the preset's adds are Normal, so no Rare dies (bosses.Kills): 0",
+                     "play": ""}]
+    if count <= 0:
+        return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": MONARCH_ENTRY,
+                     "basis": "the main skill makes no minions, so no Linked Minion holds the Modifiers: 0", "play": ""}]
+    up = 1 - math.exp(-max(rare_rate, 0.0) * seconds)
+    catalog = catalog or beast_catalog()
+    mean = whispers_average(whispers_pool(catalog), {"stat", "ally_aura"}, catalog)
+    scale = up / count
+    mods = [raw_mod(name, kind, v * scale, tag=MONARCH_ENTRY, minion=True) for (name, kind), v in sorted(mean.items())
+            if abs(v * scale) > 1e-9]
+    shown = ", ".join(f"{n} {k} {v * up:+.2f}" for (n, k), v in sorted(mean.items())) or "none"
+    return mods, [{"label": label, "value": f"held {up:.0%} of the time by one of {count:g} minions",
+                   "entry": MONARCH_ENTRY, "confidence": "LOW",
+                   "basis": (f"PoB reads none of it (0 before). {rare_rate:.3f} Rare kills/s on the map ({how}): a Linked "
+                             f"minion holds a Rare's Modifiers {up:.0%} of the time ({seconds:g} s each, Poisson); the "
+                             f"ordinary Rare pool's mean on that one minion ({shown}), so x1/{count:g} over the "
+                             f"{count:g} counted (only the Linked one; LOW)"),
+                   "play": (f"Link your minion with the crown's Holyflame Link and kill Rares: with it {up:.0%} uptime "
+                            "of a random Rare's Modifiers on it; without it 0")}]
+
 
 # Removing a Curse from YOURSELF (RAMP17, 6 Dec; reopens COVP1's d492bdd5 "no effect" close, whose evidence was "no boss
 # preset curses you" (RESEARCH39 R39-1, HIGH; the King in the Mists' Hex is a debuff, not a Curse: R65-19). That still
@@ -62626,7 +63612,8 @@ def unwilling_add_share(boss: str | None, every: float) -> tuple[float, str]:
 
 def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | None, texts: list[str],
                           durations: dict[str, float] | None = None, boss: str | None = None,
-                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                          forbidden: set[str] = frozenset(),
+                          stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(JEWEL17) Each Offering (not Danse Macabre's) counted only for the share of the fight it has a target (see above)."""
     if OFFERING_TARGET_ENTRY in forbidden:
         return [], []
@@ -62641,7 +63628,7 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
     persistent = [s for s in skeletal if s.summon.get("persistent") and not number(s.summon.get("duration"))]
     temporary = [s for s in skeletal if number(s.summon.get("duration"))]
     count = 0 if umbral else int(sum(number(s.summon.get("limit")) for s in persistent))
-    revive, revive_how = revive_seconds(persistent) if persistent else (RESUMMON_SECONDS, "no Skeletons")
+    revive, revive_how = revive_seconds(persistent, stats) if persistent else (RESUMMON_SECONDS, "no Skeletons")  # (PARSE14: Siegebreaker's cut, stats' BUNKER_STAT)
     mods, notes = [], []
     for offering in {s.name: s for s in offerings}.values():
         rows: list[str] = []
@@ -65236,3 +66223,271 @@ def press_no_speed_note(objective) -> dict | None:
             "basis": ("PoB gives " + ", ".join(names) + " a use speed of 0 (its useRates row), so the press asked for "
                       "can't take a time from the main skill: no presses counted (an UNDERCOUNT if it is used in play; "
                       "MECHR7, POE2T30143 crashed here before)")}
+
+
+# (PARSE17, row 1090; PARSE16 Row 6's design) "Projectiles from Dagger Skills can Chain from any number of Bleeding
+# targets" (UniqueDaggerProjectilesChainFromBleedingEnemies1, stat dagger_skill_projectiles_always_chain_from_bleeding_
+# enemies: the only mod carrying it, no skill stat set carries it (checked: Mods.json / GrantedEffectStatSets.json by the
+# stat's row, 17 Dec); PoB reads none of it (checked: grep of vendor PoB ModCache.lua and the 1.0 overlay for the text)).
+# A lone boss: nothing to chain to, 0. Mapping: a projectile that hits a Bleeding target chains again whatever its chain
+# count, so from each hit it goes on while the next target Bleeds: p / (1 - p) more chains on average at the main's
+# Bleed chance per Hit p (the Hit that inflicts the Bleed taken as letting it chain at once: UNVERIFIED; targets already
+# Bleeding from earlier uses not read: the lower side), at most the pack less the first target. Published as
+# BLEED_CHAIN_FIELD (Build.added_stats), which objective.clear_estimate adds to the main's ChainMax (a player main only).
+DAGGER_BLEED_CHAIN = re.compile(r"^Projectiles from Dagger Skills can Chain from any number of Bleeding targets$", re.I)
+BLEED_CHAIN_FIELD = "LedgerBleedChains"
+BLEED_CHAIN_ENTRY = "parse17-dagger-chain-from-bleeding"
+
+
+def bleed_chain_extra(texts: list[str], bleed_chance: float, dagger_projectile: bool, pack: float | None,
+                      forbidden: set[str] = frozenset(), chains: float = 0.0) -> tuple[float, list[dict]]:
+    """(DAGGER_BLEED_CHAIN's note) (extra chains on mapping, notes) from the main's Bleed chance per Hit (0-1), whether
+    the main is a Dagger skill firing Projectiles, the pack's size (None: a boss fight) and its own chains (ChainMax c).
+    (A67-424, AUDIT104) A Bleeding target's chain is free, so each of the c + 1 runs of Hits goes on p / (1 - p) more on
+    average: (c + 1) p / (1 - p), with c + the extra held to the pack less the first."""
+    if not any(DAGGER_BLEED_CHAIN.match(str(t).strip()) for t in texts or []) or BLEED_CHAIN_ENTRY in forbidden:
+        return 0.0, []
+    label = "Dagger Projectiles chaining from Bleeding targets (mapping)*"
+    if not dagger_projectile:
+        return 0.0, [{"label": label, "value": "0 chains", "confidence": "MEDIUM", "entry": BLEED_CHAIN_ENTRY,
+                      "basis": "the main skill isn't a Dagger skill firing Projectiles", "play": ""}]
+    if not pack or pack <= 1:
+        return 0.0, [{"label": label, "value": "0 chains", "confidence": "MEDIUM", "entry": BLEED_CHAIN_ENTRY,
+                      "basis": "a boss fight: no other target to chain to", "play": ""}]
+    p = min(max(bleed_chance, 0.0), 0.999)
+    c = max(chains, 0.0)
+    extra = max(min((c + 1) * p / (1 - p), pack - 1 - c), 0.0)
+    return extra, [{"label": label, "value": f"+{extra:.2f} chains", "confidence": "LOW-MEDIUM",
+                    "entry": BLEED_CHAIN_ENTRY,
+                    "basis": (f"PoB scores none of it. Each Hit Bleeds at {p:.0%}, so each of the projectile's {c + 1:g} "
+                              f"runs of Hits ({c:g} chains of its own + 1) goes on chaining {p:.2f} / (1 - {p:.2f}) = "
+                              f"{p / (1 - p):.2f} more times on average, its chains in all at most the pack less the "
+                              f"first ({pack - 1:.1f}): +{extra:.2f} to the clear's chains. The Bleed from the "
+                              "chaining Hit itself taken as counting at once (UNVERIFIED); targets already Bleeding from "
+                              "earlier uses not read (the lower side). A boss fight: 0"),
+                    "play": "Raise your Bleed chance: each Bleeding target your Dagger projectile hits chains it on"}]
+
+
+# (PARSE17, the manager 09:26 (3)) Rivers of Blood's stance and Sand Disk sources. The 1.0 skill texts tie the ground to
+# Blood Stance: Blade Plunge "Using this Skill from Blood Stance or Sand Stance creates Blood Pools or sand disks"
+# (overlay act_str.lua 21929; its "Blood Ground" stat set 4 s), Worldcutter "Using this Skill from Blood or Sand Stances
+# creates Blood Ground or a damaging wall of wind" (act_str 27034; its "Blood-Enhanced" set 8 s). So PARSE16's read of
+# Blade Plunge's ground at EVERY use was an OVERCOUNT where the build never enters Blood Stance (checked: the two
+# descriptions; builder/preview/buried.py (R101-54) already reads Blade Plunge's Sand Disk part as a Sand Stance part;
+# nothing sets PoB's bloodSandStance config: grep of builder / engine). Uses from Blood Stance a second: the entries
+# r10_models10.stance_entries counts (Bloodied Blade / Gladiator's Prowess uses that spend a Frenzy Charge; no Frenzy
+# source: 0, no flat rate), each followed by ONE use from it (R101-54's convention): the payoff is the build's skill
+# with the longest ground (the player picks it), at most its own uses. Row: every use from Blood Stance (the old upper
+# reading). "Trigger Blood Pool when your Sand Disks expire" (ConquerorsSwordVampiricSandDisks1): one 4 s Blood Pool
+# (other.lua TriggeredSandDiskBloodGroundPlayer "Blood Ground" set, base_skill_effect_duration 4000) a disk, at
+# buried.disk_supply's disks a second (its own Sand Stance reading). Vaal Standard's Blood Field: no field duration in
+# the data (only the allies' 1 s buff, base_secondary_skill_effect_duration 1000): read since PARSE18 row 3 (vaal_blood_fields, at the 4 s default).
+BLOOD_STANCE_GROUND = {"Blade Plunge": 4.0, "Worldcutter": 8.0}
+# (PARSE18; RESEARCH126 C1, MEDIUM; was 2 m for every disk) "Creates an area of Blood Ground when your Sand Disks expire,
+# matching the size of the Sand Disk": a disk grows "up to N% more area over its base duration"
+# (sand_disk_final_area_of_effect_+%_final), so at expiry its radius is base x sqrt(1 + N/100), then the disk skill's own
+# Area of Effect (its useRates AreaOfEffectMod, where read). Metres at expiry by maker (RESEARCH126's reading of the 1.0
+# files): Sand Scour / Gladiator's Prowess 1.11 (0.7 m, +150%), Cyclone 1.42 (0.9, +150%), Perforate's mini disk 0.79
+# (0.5, +150%), Sword Slash 2.21 (1.4, +150%), Blade Plunge 2.55 (1.8, +100%), the Weaponmaster's Encrust (Master at Arms'
+# Sand of the Dunes) 2.37 (1.5, +150%), Sandblast 3.0 (+0%). A disk cut short before its base duration is smaller (not
+# read: the upper side, LOW). An unlisted maker: Blade Plunge's Blood Pool 2 m (UNVERIFIED).
+SAND_DISK_EXPIRY_RADIUS = {"Sand Scour": 1.11, "Gladiator's Prowess": 1.11, "Cyclone": 1.42, "Perforate": 0.79,
+                           "Sword Slash": 2.21, "Blade Plunge": 2.55, "Sand of the Dunes": 2.37, "Encrust": 2.37,
+                           "Sandblast": 3.0}
+SAND_DISK_BLOOD_POOL = re.compile(r"^Trigger Blood Pool when your Sand Disks expire$", re.I)
+BLOOD_POOL_SECONDS = 4.0
+
+
+def blood_stance_ground(blood_entries: float, entries_how: str, payoffs: dict[str, tuple]
+                        ) -> tuple[dict[str, tuple], str]:
+    """(blood_ground_share's {source: (uses a second, how, seconds, radius m)}, the every-use row's how) from Blood Stance
+    entries a second and {BLOOD_STANCE_GROUND skill: (its uses a second, its duration multiplier[, its Area of Effect
+    multiplier])} (the note above). (PARSE18 row 1) The payoff is the skill whose one ground covers the most pack-seconds
+    (its seconds x ground_pack_cover of its radius, BLOOD_GROUND_RADIUS grown by its Area of Effect)."""
+    from builder.search import conditions
+
+    found = {}
+    for n, item in (payoffs or {}).items():
+        u, m = item[0], item[1]
+        if n in BLOOD_STANCE_GROUND and u > 0:
+            area = item[2] if len(item) > 2 else None
+            found[n] = (u, m or 1.0, conditions.area_radius(BLOOD_GROUND_RADIUS[n], area))
+    if not found:
+        return {}, ""
+    every = "; ".join(f"{n} {u:.2f}/s x {BLOOD_STANCE_GROUND[n] * m:g} s ({r:.2f} m)" for n, (u, m, r) in found.items())
+    name = max(found, key=lambda n: BLOOD_STANCE_GROUND[n] * found[n][1] * ground_pack_cover(found[n][2]))
+    uses, mod, radius = found[name]
+    rate = min(max(blood_entries, 0.0), uses)
+    how = (f"its uses from Blood Stance: {rate:.3f}/s of its {uses:.2f} uses/s ({entries_how}); the ground only from "
+           "Blood Stance (its 1.0 text)")
+    return {f"{name} (from Blood Stance)": (rate, how, BLOOD_STANCE_GROUND[name] * mod, radius)}, every
+
+
+# (PARSE18 row 2; PARSE17's FOR MAP: an UNDERCOUNT of the mapping clear) Skills whose Chains only come under a condition,
+# which PoB reads none of (checked: the 1.0 overlay game-27464856 Data/Skills statMaps and PoB's vendor src: the three
+# stat ids appear only in the skills' stat lists and stat descriptions; gem-10 a441dea1b names Cobra Lash's on a lone
+# boss as adding no hit, KeywordPopups Chain: "Enemies cannot be targeted more than once in the same Chain"), so the
+# clear estimate counted them as 0 chains (POE2T31187: Cobra Lash / Shockchain Arrow ChainMax 0). Read from the main's
+# own built stats (the bridge's activeSkills levelStats: its level, quality and alt quality):
+# - Cobra Lash "Chains when used from Stealth": number_of_additional_chains_when_ambushing (4 at levels 1-8, 5 at 9-16,
+#   6 at 17-24 ... 8 at 33-40, the overlay's levels; gem-10's "4 at every level" note is off: FOR GEM13), on the share of
+#   its uses that Ambush: the Stealth model's (builder/preview/stealth.py ambush_model, build.ambush_side["share"]: the
+#   build's own Stealth entries, a pass behind; no Stealth source: 0, no flat rate).
+# - Cobra Lash's alternate quality "chains after hitting the first Poisoned target"
+#   (number_of_additional_chains_to_add_after_hitting_the_first_poisoned_target, 0.2 a quality: a Gemling Legionnaire's
+#   Advanced Thaumaturgy, PoB's altGemQuality) and Shockchain Arrow's 3 chains "on first hitting a Shocked or
+#   Electrocuted enemy" (shockchain_arrow_X_additional_chains_on_first_hitting_shocked_or_electrocuted_enemy; it "homes
+#   in on enemies afflicted by Lightning Ailments", so ANY afflicted pack member in reach starts them): on the share of
+#   uses that find an afflicted pack member, from the main's own Hits on the pack (ailing_share: each member hit every
+#   size / (targets x uses/s) s, afflicted at the main's chance per Hit while the ailment lasts; the members alive taken
+#   as half the pack on average, LOW-MEDIUM; the first use on a fresh pack finds none) and from the build's OTHER
+#   skills' Shocks / Poisons (their hits a second x chance per Hit x the ailment's seconds, each on one member).
+#   Shockchain Arrow itself never Shocks (its sets' never_shock): its chains come from other skills' Shocks, or its
+#   own Electrocutes (not read: an UNDERCOUNT, named). Mapping requests only (a lone boss: no chain target).
+# Published as COND_CHAIN_FIELD (Build.added_stats), added to the main's ChainMax by objective.clear_estimate (as row
+# 1090's), held to the pack less the first target and the skill's own chains. Not read: Shockchain's Shockwave on each
+# chain hit (an area: an UNDERCOUNT).
+COND_CHAIN_FIELD = "LedgerCondChains"
+COND_CHAIN_ENTRY = "parse18-conditional-chains"
+AMBUSH_CHAINS_STAT = "number_of_additional_chains_when_ambushing"
+POISONED_CHAINS_STAT = "number_of_additional_chains_to_add_after_hitting_the_first_poisoned_target"
+SHOCKED_CHAINS_STAT = "shockchain_arrow_X_additional_chains_on_first_hitting_shocked_or_electrocuted_enemy"
+# the skills carrying any of the three (checked: every Data/Skills file of the 1.0 overlay game-27464856, skill and
+# support, level / constant / quality / alt-quality stats; Mods / passives carry none: Stats ids holding
+# "chains_when_ambushing" / "first_poisoned_target" / "shocked_or_electrocuted" in Mods.json and PassiveSkills.json
+# give no rows; test_parse17_lines pins the overlay scan)
+COND_CHAIN_SKILLS = frozenset({"Cobra Lash", "Shockchain Arrow"})
+
+
+def ailing_share(chance: float, duration: float, uses: float, size: float, targets: float, fight: float,
+                 others: float = 0.0, others_how: str = "") -> tuple[float, str]:
+    """(PARSE18 row 2) (the share of the main's uses on a map pack that find a pack member under its ailment, how) from
+    its own chance per Hit (0-1), the ailment's seconds, its uses a second, the pack (size, members reached a use,
+    seconds a pack takes) and `others`: the ailment-seconds a second the build's other skills put on the pack (each
+    landing on one member)."""
+    c, d, u = min(max(number(chance), 0.0), 1.0), max(number(duration), 0.0), max(number(uses), 0.0)
+    size, targets = max(number(size), 0.0), min(max(number(targets), 0.0), max(number(size), 0.0))
+    if u <= 0 or size <= 1 or targets <= 0:
+        return 0.0, "no use or pack"
+    alive = max(1.0, size / 2)
+    every = size / (targets * u)
+    one = c * min(1.0, d / every) if d > 0 else 0.0
+    per_pack = max(1.0, max(number(fight), 0.0) * u)
+    own = (1 - (1 - one) ** alive) * (1 - 1 / per_pack)
+    other_one = min(1.0, max(number(others), 0.0) / size)
+    other = 1 - (1 - other_one) ** alive
+    share = 1 - (1 - own) * (1 - other)
+    if share <= 0:
+        return 0.0, "no Hit of the build's inflicts it on the pack (its own chance 0, no other skill's)"
+    parts = []
+    if one > 0:
+        parts.append(f"its own Hits: each member hit every {every:.2f} s, afflicted {one:.0%} of the time ({c:.0%} a "
+                     f"Hit, {d:.1f} s); any of ~{alive:.1f} living members {1 - (1 - one) ** alive:.0%}; the first of "
+                     f"{per_pack:.1f} uses a pack finds none")
+    if other_one > 0:
+        parts.append(f"other skills: {number(others):.2f} ailment-seconds a second over {size:.1f} members, each "
+                     f"afflicted {other_one:.0%}, any of ~{alive:.1f} {other:.0%} ({others_how})")
+    return share, "; ".join(parts)
+
+
+def conditional_chain_extra(name: str, level_stats: dict, ambush: float | None, poisoned: tuple[float, str],
+                            shocked: tuple[float, str], pack: float | None, chains: float = 0.0,
+                            forbidden: set[str] = frozenset()) -> tuple[float, list[dict]]:
+    """(PARSE18 row 2, the note above) (extra chains on mapping, notes) for the main skill `name` from its built stats,
+    the Stealth model's Ambush share of its uses (None: not read), the (share, how) of its uses finding a Poisoned /
+    a Shocked pack member, the pack's size (None: a boss fight) and its own chains."""
+    level_stats = level_stats or {}
+    n_amb, n_poi, n_sho = (max(number(level_stats.get(s)), 0.0) for s in
+                           (AMBUSH_CHAINS_STAT, POISONED_CHAINS_STAT, SHOCKED_CHAINS_STAT))
+    if (n_amb <= 0 and n_poi <= 0 and n_sho <= 0) or COND_CHAIN_ENTRY in forbidden:
+        return 0.0, []
+    label = f"{name}: its conditional Chains on the map packs*"
+    if not pack or pack <= 1:
+        return 0.0, [{"label": label, "value": "0 chains", "confidence": "MEDIUM", "entry": COND_CHAIN_ENTRY,
+                      "basis": ("a boss fight: an enemy can't be targeted twice in one Chain (KeywordPopups Chain), so "
+                                "its conditional Chains add no hit; read on mapping requests"), "play": ""}]
+    parts, rows, total = [], [], 0.0
+    if n_amb > 0:
+        share = min(max(number(ambush), 0.0), 1.0) if ambush is not None else 0.0
+        total += n_amb * share
+        parts.append(f"{n_amb:g} chains when Ambushing x {share:.0%} of its uses Ambushing ("
+                     + ("the Stealth model's share" if ambush is not None else "no Stealth source read: 0") + ")")
+        rows.append(f"every use from Stealth +{n_amb:g}")
+    for n, (share, how), what in ((n_poi, poisoned, "Poisoned"), (n_sho, shocked, "Shocked")):
+        if n > 0:
+            share = min(max(number(share), 0.0), 1.0)
+            total += n * share
+            parts.append(f"{n:g} chains after hitting a {what} target x {share:.0%} of its uses ({how})")
+            rows.append(f"every use finding a {what} target +{n:g}")
+    extra = max(min(total, pack - 1 - max(number(chains), 0.0)), 0.0)
+    return extra, [{"label": label, "value": f"+{extra:.2f} chains", "confidence": "LOW-MEDIUM",
+                    "entry": COND_CHAIN_ENTRY,
+                    "basis": ("PoB scores none of them (ChainMax 0 from them). " + "; ".join(parts)
+                              + f": +{extra:.2f} to the clear's chains (at most the pack less the first and its own "
+                              f"{max(number(chains), 0.0):g}). Rows: " + "; ".join(rows) + ". Not read (an UNDERCOUNT): "
+                              "Electrocutes (Shockchain's own buildup included), Shockchain's Shockwave on each chain "
+                              "hit. A boss fight: 0"),
+                    "play": ("Feed the condition: " + "; ".join(rows) + " on the map packs")}]
+
+
+# (PARSE18 row 3; RESEARCH124 Z4, MEDIUM-LOW; an UNDERCOUNT of Rivers of Blood before) Vaal Standard (the Knight's
+# Bannerlord pick; the game's only grant: PassiveSkills / ItemInherentSkills / ModGrantedSkills scanned for the
+# CulturalBanner effects (checked: game 27464856 tables, scratch/parse18/vaalsrc.py: ItemInherentSkills row 54 lists it
+# with the Ezomyte one: the Knight's Banner item, which the tool models as the Bannerlord pick): "Your placed Banners
+# periodically form fields of Blood Ground": 2 fields when a Banner is placed
+# (base_cultural_banner_initial_spawned_object_count), then one every 8 s while it stands
+# (base_cooldown_modifiable_repeat_interval_ms 8000, Cooldown Recovery applies), at most 3 fields
+# (base_cultural_banner_spawned_object_limit), radius 2 m (its Blood Pool set). No field duration in the data (only the
+# allies' 1 s buff): (RESEARCH126 C2) each field taken to last while its Banner stands (the Limit 3 can only bind so;
+# MEDIUM-LOW); Blood Ground's default 4 s (KeywordPopups 1074) the low row. Fields a second
+# from the Knight's own placement reading (preview/knight.py standard_sources / standard_rate / _recovery, the boss
+# model's: no second reader of the rate), each placement's standing seconds held to one map pack's fight
+# (packs.kill_stats' _map_fight: the fields form at the Banner, and the build moves to the next pack), the fields up at
+# once held to the limit 3 (fields a second <= 3 / 4 s). Rows: fields lasting until replaced (the limit 3 always up).
+VAAL_STANDARD = "Vaal Standard"
+VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, VAAL_FIELD_LIMIT = 2.0, 8.0, 3.0
+VAAL_FIELD_SECONDS, VAAL_FIELD_RADIUS = 4.0, 2.0
+
+
+def vaal_field_seconds(stands: float, recovery: float = 1.0) -> float:
+    """(PARSE18; RESEARCH126 C2) Field-seconds one Banner placement gives when each field lasts while the Banner stands
+    `stands` s: 2 fields from placing, one more every 8 s / recovery, at most 3 at once."""
+    stands, every = max(number(stands), 0.0), VAAL_FIELD_EVERY / max(number(recovery), 1e-9)
+    total, t, alive = 0.0, 0.0, VAAL_FIELDS_MADE
+    while t < stands:
+        nxt = min(stands, (math.floor(t / every + 1e-9) + 1) * every)
+        total += min(alive, VAAL_FIELD_LIMIT) * (nxt - t)
+        t, alive = nxt, alive + 1
+    return total
+
+
+def vaal_blood_fields(build, main_name: str, stats: dict, fight: float | None) -> tuple[float, str]:
+    """(PARSE18 row 3, the note above; RESEARCH126 C2) (Vaal Standard's Blood Field-seconds a second on the map packs,
+    how). Headline: each field lasts while its Banner stands (no field duration in the data; the Limit 3 can only bind
+    so, MEDIUM-LOW); row: Blood Ground's 4 s default (the low reading)."""
+    from builder.preview import knight
+
+    try:
+        if not knight.is_knight(build):
+            return 0.0, ""
+        alloc = knight.allocation(build)
+        have = set(alloc.get("nodes") or [])
+        if "Bannerlord" not in have or alloc.get("standard") != VAAL_STANDARD:
+            return 0.0, ""
+        spend = knight.chariot_spend(build, main_name, stats)
+        sources, how = knight.standard_sources(build, main_name, have, spend)
+        recovery, rec_how = knight._recovery(build)
+    except Exception as error:  # (said, not silent)
+        return 0.0, f"{VAAL_STANDARD}'s Banner placements not read ({type(error).__name__}): 0"
+    held = [{**s, "stands": min(max(number(s.get("stands")), 0.0), max(number(fight), 0.0))} if fight else s
+            for s in sources]
+    field_s = sum(max(number(s.get("uses")), 0.0) * vaal_field_seconds(s.get("stands"), recovery) for s in held)
+    made = knight.standard_rate(VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, recovery, held)
+    low = min(made, VAAL_FIELD_LIMIT / VAAL_FIELD_SECONDS) * VAAL_FIELD_SECONDS
+    if field_s <= 0:
+        return 0.0, f"{VAAL_STANDARD}: no Banner placed ({'; '.join(how)}): 0"
+    return field_s, (f"{VAAL_STANDARD}: {VAAL_FIELDS_MADE:g} fields a placement + one every {VAAL_FIELD_EVERY:g} s over "
+                     f"{rec_how}, at most {VAAL_FIELD_LIMIT:g} ({'; '.join(how)}; each Banner's standing held to a "
+                     f"pack's {number(fight):.1f} s fight), each field lasting while its Banner stands (no field "
+                     f"duration in the data; RESEARCH126 C2, MEDIUM-LOW): {field_s:.3f} field-seconds a second; row, "
+                     f"each field {VAAL_FIELD_SECONDS:g} s (Blood Ground's default, the low reading): {low:.3f}")

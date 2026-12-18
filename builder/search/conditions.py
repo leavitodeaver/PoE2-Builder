@@ -3944,7 +3944,8 @@ def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
     """(R10 MECHCB1) 1.0's skill charge gains this module has no line for (r10_mechc2: Boneshatter, the Ancestral
     Spirit Turtle)."""
     from builder.search import r10_mechc2
-    return r10_mechc2.boneshatter_charge_gains(kind, stats) + r10_mechc2.turtle_charge_gains(kind, stats)
+    return (r10_mechc2.boneshatter_charge_gains(kind, stats) + r10_mechc2.turtle_charge_gains(kind, stats)
+            + models.bear_form_endurance_gains(kind, stats))  # (PARSE17: Bear form's Endurance per 15 Rage spent)
 
 
 # (PBEXPORT6) the charge flow text names its sources after this (models.explosive_spear_frenzy_throws reads the
@@ -5294,6 +5295,16 @@ def _walk_in_mana_rage(lines: list[str], stats: dict) -> list:
     return out
 
 
+# (PARSE15) Fellflight's "Gain 2 Rage per second while Sprinting" (UniqueGainXRagePerSecondWhileSprinting1, stat
+# gain_x_rage_per_minute_while_sprinting; MECHR18 row 1038; checked: the 27434897 Mods for the stat: that row alone; no
+# reader on parse-3 or the open tips: the generic RAGE_SOURCE reader gives its event 0, no_event_rate). In the fight the
+# build hits, it doesn't sprint: 0 there (no flat sprint share). Before the boss is targetable the player moves: a
+# continuous gain the player plays for (play=True: the arrival gap's USABLE part, bank.USABLE), carried into the fight
+# with the Rage bank's decay (BANK1-4's rules). The walk between packs while mapping isn't read (the Rage box's steady
+# count; an UNDERCOUNT there, named).
+RAGE_SPRINT = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage per second while Sprinting$", re.I)
+
+
 def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict:
     """RAGE_BANK's note: {"timed": (bank.Timed, ...), "keeps": no inherent loss, "press": Rage pressed at the boss's first
     targetable moment, "press_how": str}."""
@@ -5305,6 +5316,10 @@ def rage_bank_sources(lines: list[str], stats: dict, regen_total: float) -> dict
             if RAGE_REGEN.search(text) and (r := _rage_gain(text, dict(stats), True)) and r[0] > 0:
                 timed.append(bank.Timed(r[0], None, f"{text[:60]} ({r[0]:.2f} Rage/s)"))
     timed += _walk_in_mana_rage(lines, stats)  # (BANK3: RAGE_WALK_MANA's note)
+    for text in lines:  # (PARSE15: RAGE_SPRINT's note)
+        if (m := RAGE_SPRINT.match(text.strip())) and float(m.group(1)) > 0:
+            timed.append(bank.Timed(float(m.group(1)), None, f"'{text.strip()}' sprinting in the walk-in "
+                                                              f"({float(m.group(1)):g} Rage/s)", play=True))
     press, press_how = 0.0, []
     cries = [(name, amount) for name, _uses, amount, _said in stats.get("_raging_cry") or () if number(amount) > 0]
     if cries:
@@ -8278,6 +8293,19 @@ DAZE_FULL_LIFE_LINE = re.compile(r"^Hits Daze (?:enemies|targets) that are on fu
 # window's own reading is MECH97 / MECH146's). Assumptions' readers get it through models.dazed_stats (build.opening_freeze);
 # a reader whose stats lack both the key and dazed_stats reads it as 0 (said).
 OPENING_FREEZE_LINE = re.compile(r"^Freezes (?:targets|enemies) with Opening Blows$", re.I)
+
+
+def opening_blow_stun(lines: list[str], stats: dict) -> tuple | None:
+    """(PARSE15, models.OPENING_STUN_LINE's note) (the Opening Blow window's share, the fight's seconds, Full-Life
+    entries, how) for an Attack main skill with Marohi Erqi's line; None without (or a Spell main: its Hits aren't the
+    weapon's)."""
+    if not any(models.OPENING_STUN_LINE.match(t.strip()) for t in lines):
+        return None
+    if "Attack" not in (stats.get("_main_types") or set()):
+        return None
+    window = number((stats.get("_enemy_full_life") or (0.0,))[0])
+    return (window, number(stats.get("_daze_fight_seconds")), entries_of(stats),
+            "Heavy Stuns targets with Opening Blows")
 
 
 def opening_blow_frozen(lines: list[str], stats: dict) -> tuple[float, str]:
@@ -12268,6 +12296,30 @@ ENEMY_FULL_LIFE_VAR = "conditionEnemyFullLife"
 # A Bleed / Poison bypassing the shield takes Life from its first one: then the Full Life window's cut is kept (lower).
 OPENING_BLOW_TEXT = re.compile(r"\bOpening Blows?\b", re.I)
 OPENING_BLOW_UNIQUE_10 = 0.05  # (the Life above 95%)
+# (PARSE15, from MECHR19) "N% increased / reduced Opening Blow Threshold" (stat base_opening_strike_threshold_+%,
+# Mods UniqueDomhanMonk4: 50%, a Domhan soul line; game 27434897 stat_descriptions: "{0}% increased [OpeningBlow|Opening
+# Blow] Threshold"). Sources (checked: every game table holding an opening_strike threshold stat, 27434897 (Mods,
+# ModType, PassiveSkills, stat sets, BuffDefinitions): Mods UniqueDomhanMonk4 alone; opening_strike_threshold_+%_against_
+# rare_or_unique and combined_opening_strike_threshold_+% sit on no row; the Killstreak 800 milestone's "50% increased
+# Opening Blow Threshold" is KeywordPopups text (an area's kills, mapping; not read here, named); PoB 1.0's ModParser has no
+# rule: no parse; poe2db: /us/Opening_Blow is a 404 and its search lists nothing, so no second source (UNVERIFIED)). READING (MEDIUM-LOW): the threshold is the Life a Hit
+# may have taken from full (a Unique's 5%), so +50% opens the window to the top 7.5% (above 92.5%). The Thai text reads
+# "increased ease of Opening Blow", so it widens; the other reading (the 95% raised to 142.5%) would make a unique's
+# upside close the window entirely. Capped to the whole bar; reduced narrows it, at least 0.
+OPENING_BLOW_THRESHOLD = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Opening Blow Threshold$", re.I)
+
+
+def opening_blow_top(texts) -> tuple[float, str]:
+    """(PARSE15) The top of a Unique's Life its Opening Blows land in: OPENING_BLOW_UNIQUE_10 x (1 + the build's
+    "Opening Blow Threshold" lines / 100), held to [0, 1] (OPENING_BLOW_THRESHOLD's note), and how."""
+    inc = 0.0
+    for t in texts or ():
+        m = OPENING_BLOW_THRESHOLD.match(str(t).strip())
+        if m:
+            inc += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+    top = min(max(OPENING_BLOW_UNIQUE_10 * (1 + inc / 100), 0.0), 1.0)
+    return top, (f"{inc:+g}% Opening Blow Threshold: the top {OPENING_BLOW_UNIQUE_10:.0%} x {1 + inc / 100:.2f}"
+                 if inc else "")
 
 
 # (PARSE8, RESEARCH116 C2, the manager 16 Dec 08:51) FULL-LIFE ENTRIES. A boss that heals back to full mid-fight is on
@@ -17683,9 +17735,10 @@ class Conditions:
         ailments = inflict * models.hits_per_second(read)
         share, cut = enemy_full_life_window(shield, off / on, chaos, ailments, bosses.PRESETS[boss].life, on)
         if opening and ailments <= 0:  # (R10 MECH146, 1.0.0 line 546: Opening Blows above 95% of a Unique's Life)
-            share = opening_blow_share(shield, off / on / (1.0 + chaos))
-            cut = (f"Opening Blows land while it is above {1 - OPENING_BLOW_UNIQUE_10:.0%} of its Life (a Unique; 1.0.0 "
-                   f"line 546): its shield and the top {OPENING_BLOW_UNIQUE_10:.0%} of its Life"
+            top, widened = opening_blow_top(texts)  # (PARSE15: Domhan's "Opening Blow Threshold")
+            share = opening_blow_share(shield, off / on / (1.0 + chaos), top)
+            cut = (f"Opening Blows land while it is above {1 - top:.1%} of its Life (a Unique; 1.0.0 "
+                   f"line 546): its shield and the top {top:.1%} of its Life" + (f" ({widened})" if widened else "")
                    + (f"; {cut}" if cut else ""))
         return per_entries(share, (f"{boss}'s Energy Shield is {shield:.1%} of its pool and is taken before its Life, so its "
                        f"Life stays full while you strip it; Full DPS {on:,.0f} then, {off:,.0f} after"
@@ -18935,6 +18988,8 @@ class Conditions:
                 from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 998, Rampage 4 Rage/s)
                 rage_spend[n] = (RAGE_PER_USE[n] * each if n in RAGE_PER_USE
                                  else r10_mechc2.rage_per_second(n, RAGE_PER_SECOND) * min(1.0, each))
+        rage_spend_bear = {n for n in rage_spend if "Bear" in set(gem_types.get(n) or ()) or (  # (PARSE17: models.
+            n in main_gems and n.startswith("Rageforged") and "Bear" in set(main_types or ()))}  # bear_form_endurance_gains)
         if any(n in RAGEFORGED_SIDE for n in rage_spend):  # (MECHC61: RAGEFORGED_SIDE's note)
             rage_spend.update(self._rageforged_copies(rage_spend, main_gems))
         relentless_uses, relentless_on = 0.0, []  # (MECHC65: RELENTLESS_RAGE's note)
@@ -19175,7 +19230,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None),  # (ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
@@ -19593,7 +19648,8 @@ class Conditions:
             stats[FULL_LIFE_ENTRIES_KEY] = full_life_entries(bosses.of({"_boss": getattr(getattr(getattr(
                 self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}).name)  # (PARSE8, R116 C2)
             stats["_enemy_full_life"] = self._enemy_full_life(texts)
-            if any(OPENING_FREEZE_LINE.match(t.strip()) for t in texts):  # (PARSE8: every Frozen reader below sees it)
+            if any(OPENING_FREEZE_LINE.match(t.strip()) or models.OPENING_STUN_LINE.match(t.strip())
+                   for t in texts):  # (PARSE8: every Frozen reader below sees it; PARSE15: the Opening Blow stun)
                 stats.setdefault("_daze_fight_seconds", self._daze_fight_seconds())
             from builder.search import parse6_lines  # (PARSE6: The Honoured Dead, Fully Broken targets on Full Life)
             stats["_enemy_full_life"] = parse6_lines.honoured_full_life(
@@ -19601,6 +19657,8 @@ class Conditions:
                 number((getattr(self, "found_uptimes", None) or {}).get("conditionEnemyArmourBroken")))
         stats[models.OPENING_FREEZE_KEY] = opening_blow_frozen(texts, stats)  # (PARSE8: every Frozen-share reader)
         self.build.opening_freeze = stats[models.OPENING_FREEZE_KEY]  # (for Assumptions' stats: models.dazed_stats)
+        stats[models.OPENING_STUN_KEY] = opening_blow_stun(texts, stats)  # (PARSE15: Marohi Erqi, heavy_stun_reading)
+        self.build.opening_stun = stats[models.OPENING_STUN_KEY]
         if _ground_shocked(stats)[0] >= MIN_UPTIME:  # its Shock's magnitude (ground_shock_magnitude)
             stats["_sg_magnitude"] = self.build.call("shockMagnitude")
             # (MECH102: the main skill's own Shock magnitude, for the strongest-Shock box, _shock_effect)
@@ -19634,6 +19692,7 @@ class Conditions:
                     self.build.parried_seconds = ({**self.build.parried_seconds[0], **extra[0]},
                                                   "; ".join(h for h in (self.build.parried_seconds[1], extra[1]) if h))
             stats["_parried_seconds"] = self.build.parried_seconds[0]
+            stats[models.BARRIER_PARRY_KEY] = models.barrier_parry(self.build)  # (PARSE16: parry for Magic Barriers)
             stats["_parry_plan"] = self.parry_plan = models.parry_plan(
                 found, stats, "Attack" in main_types, eats, stun, refute, payoff,
                 models.parried_keep(self.build, self.main_skill) if eats else 0.0)  # (MECH89: parried_keep)
@@ -20445,8 +20504,10 @@ class Conditions:
             elif held is None:
                 pass
             elif f"use{kind}Charges" not in found:
-                if CHARGE_REDIRECTED in held[1] or RAGE_MAX_CHARGE_HOW in held[1]:
-                    # (its sources name another kind: Resonance; MECHC47: a random Charge, Hateforge's, names none)
+                if (CHARGE_REDIRECTED in held[1] or RAGE_MAX_CHARGE_HOW in held[1]
+                        or models.BEAR_ENDURANCE_MARK in held[1]):
+                    # (its sources name another kind: Resonance; MECHC47: a random Charge, Hateforge's, names none;
+                    # PARSE17: Bear form's own Endurance per 15 Rage spent has no item line, POE2T31180)
                     found[f"use{kind}Charges"] = (True, held[1])
                 else:
                     found.pop(f"override{kind}Charges")  # (no source the resolver accepts for the box itself)

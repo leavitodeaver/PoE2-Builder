@@ -334,11 +334,12 @@
   confidence: theory
   notes: >-
     Mod UniqueGrantsTriggeredGeyserSkill1 (trigger_geyser_on_flask_use). PoB parses nothing of it (the 27404403 overlay
-    sweep). Geyser (GeyserPlayer, level 1 per poe2db, RESEARCH116 C10): 6 s, 1.2 m, a hit every 0.15 s
+    sweep). Geyser (GeyserPlayer, at the item's rolled level: 'Grants Skill: Level (1-20) Geyser'; RESEARCH116 C10): 6 s, 1.2 m, a hit every 0.15 s
     (hitTimeOverride: PoB scores one geyser pulsing nonstop), limit 15, put on the boss. Its group joins Full DPS and its
     entry is scaled by min(15, the build's Flask uses a second x 6 s) x the share the boss stays in it
     (conditions.ground_stay). Flask uses from passive_models.flask_uses (Life + Mana); Charms read as not Flasks (KW 306,
-    MEDIUM). Needs the item's "Grants Skill: Level 1 Geyser" line (FOR ITEMS: the 1.0 entry lacks it), else 0, said.
+    MEDIUM). Needs the item's "Grants Skill: Level (1-20) Geyser" line (items-17 58c38f850 writes it; PoB caps the rolled
+    level by the character's attributes), else 0, said.
   sources: ["builder/search/parse7_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/act_int.lua (GeyserPlayer)"]
   test_in_game: "Wear Keelhaul and drink a Flask beside a boss: a geyser rises under it and hits for 6 s."
   status: proposed

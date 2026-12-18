@@ -374,6 +374,8 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
 # (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown
 COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
+# (PARSE16) POE2_SEARCH_BARRIER_PARRY=0: no parry-for-Magic-Barriers round (Search.barrier_round)
+BARRIER_ROUND = os.environ.get("POE2_SEARCH_BARRIER_PARRY", "1") != "0"
 # (MECHD31, the manager 23:25; MECHD32: every build, the conditions follow a try a settle behind) each press-rate try settled
 # to rest first (Search._guarded_rest), at most this many settles; 0 = one settle (the reading before)
 COMMAND_REST = os.environ.get("POE2_SEARCH_COMMAND_REST", "1") != "0"
@@ -2878,6 +2880,7 @@ class Search:
                 break
         if only is None:
             self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
+            self.barrier_round(deadline)  # (PARSE16: parry the telegraphed hits for Magic Barriers, for real)
         self.bypass_round(deadline)  # (TIME1 Stage 2: again, against the rates just chosen)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         if self.press_fit_trim():  # (TIME4: the kept-up casts can push the chosen rates past the fight)
@@ -2886,6 +2889,39 @@ class Search:
             # (SEARCH70) the round lost: its start comes back (the press / upkeep / bypass rows with it: snapshot_state)
             build.restore(round_snap)
             self.press_restored = getattr(self, "press_restored", 0) + 1
+        return build.score > before + EPSILON
+
+    def barrier_round(self, deadline: float) -> bool:
+        """(PARSE16; models.BARRIER_PARRY's note) A build with a Magic Barrier gain line and the Parry skill: parrying the
+        boss's telegraphed hits for Barriers, tried for real both ways (each settled to rest as the command round's), the
+        better score kept, ties (models.DEMISE_TIE) to not parrying. The (score, DPS) of both go to the Magic Barrier
+        note's rows (models.BARRIER_TRIALS). True if the score rose."""
+        from builder.search.models import BARRIER_PARRY, BARRIER_TRIALS, MAGIC_BARRIER_GAIN
+
+        build = self.build
+        if not BARRIER_ROUND or clock.now() > deadline:
+            return False
+        try:
+            texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+            parry = any(g.get("enabled") is not False and any(
+                (s.get("name") if isinstance(s, dict) else s) == "Parry" for s in g.get("skills") or [])
+                for g in build.call("groups")["groups"])
+        except Exception:  # (a stand-in build: no round)
+            return False
+        if not parry or not any(MAGIC_BARRIER_GAIN.match(str(t).strip()) for t in texts):
+            setattr(build.objective, BARRIER_PARRY, False)
+            return False
+        before = build.score
+        scored: dict[bool, tuple[float, float]] = {}
+        for on in (False, True):
+            setattr(build.objective, BARRIER_PARRY, on)
+            score, dps = self._guarded_rest(f"barrier parry {on}", passes=COMMAND_REST_PASSES)
+            scored[on] = (score, number(dps))
+        keep = scored[True][0] > scored[False][0] + math.log1p(DEMISE_TIE)
+        setattr(build.objective, BARRIER_PARRY, keep)
+        setattr(build.objective, BARRIER_TRIALS, scored)
+        if not keep:
+            self._guarded_rest("barrier parry kept off", passes=COMMAND_REST_PASSES)
         return build.score > before + EPSILON
 
     def command_round(self, deadline: float) -> bool:
@@ -5803,7 +5839,7 @@ class Search:
         self.gems.meta_shortlist = None
 
     def run(self, deadline: float, best: dict | None = None, escalate: bool = True,
-            feasible_first: bool = False) -> None:
+            feasible_first: bool = False, weigh_floor: bool = False) -> None:
         """Block coordinate ascent until nothing improves, then kick; keep the best build seen.
 
         Requirements come first: after any pass that ends with a requirement still short and no
@@ -5831,6 +5867,11 @@ class Search:
         finally:
             self.build.stop_at = self.stop_at = None
             self.deadline, self.boundary = None, None
+        if weigh_floor:
+            # (PARSE19: optimize_task's SEED_WEIGHED) the found build at its own part-time weighing before it is held to
+            # the floor (the seed, weighed before its snapshot): its score carried the last conditions round's factor,
+            # and PARSE4's split boxes make the factor depend on the build. A restore brings back the floor's weighing
+            self.weigh_uptimes()
         kept = [snap for snap in (best, start) if snap is not None]
         if kept:
             top = max(kept, key=lambda snap: snap["score"])
@@ -6605,6 +6646,19 @@ def use_cpu_clock(payload: dict, engine: Any = None) -> None:
         clock.now = time.process_time
 
 
+# (PARSE19, the manager 18 Dec 11:09) a seeded / restarted task weighs its seed (or floor) at its own part-time weighing
+# before the snapshot the search must not fall below, reads the seed's numbers then, and weighs the found build before
+# that comparison (Search.run's weigh_floor). POE2_SEARCH_SEED_WEIGHED=0: as before (the seed unweighed, its numbers
+# read at the end with the found build's factors)
+SEED_WEIGHED = os.environ.get("POE2_SEARCH_SEED_WEIGHED", "1") != "0"
+
+
+def seed_numbers(objective: Any, stats: dict) -> dict:
+    """A seed's reported numbers under `objective` as it stands (its factors: call it at the seed's own weighing)."""
+    return {"dps": objective.dps(stats), "value": objective.value(stats), "score": objective.score(stats),
+            "deficits": [label for label, _, _ in objective.deficits(stats)]}
+
+
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
                   last: bool = False) -> dict:
@@ -6615,7 +6669,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     deadline = clock.now() + seconds
     wall, left_out = time.perf_counter(), clock.paused()
     search = Search(engine, report, payload, skeleton, seed, goal=goal, full=full)
-    start = floor = None
+    start = floor = seed_start = None
     if state is not None:
         search.load(state)
         if full:
@@ -6625,6 +6679,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             # the search is deterministic from a state until its first kick, which a 235 s round seldom reaches, so
             # copies did the same work (2b75b POE2T649 and POE2T654: all five round-3 tasks the same evals and DPS).
             # It never ends below the state it was given
+            if SEED_WEIGHED:  # (PARSE19: the floor's score at its own part-time weighing, as Search.run compares it)
+                search.weigh_uptimes()
             floor = search.build.snapshot()
             search.kick()
     elif search.skeleton.seeded:
@@ -6632,7 +6688,14 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         search.setup_seed()
         search.settle_still()  # (SEARCH29: the start is the settled build, MECHC40's item (b))
         relevel_all(search, "seed")  # (SEARCH64; GEM69 / THE USER 4 Dec: the seed's gems at the highest payable level)
+        if SEED_WEIGHED:
+            # (PARSE19, the manager 18 Dec 11:09; focus.py's TRAIN185 fix) the seed at ITS OWN part-time weighing before
+            # its snapshot: unweighed, its score (uptime_factor 1) was the floor Search.run held every weighed build to,
+            # and its numbers were read after the search with the FOUND build's factors on the seed's stats
+            search.weigh_uptimes()
         start = search.build.snapshot()
+        if SEED_WEIGHED:
+            seed_start = seed_numbers(search.build.objective, start["stats"])
     else:
         search.setup()
     if clock.now() > deadline:  # setup doesn't stop for the deadline: say so if it took the task's time
@@ -6645,7 +6708,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             search.step("curses", search.gems.curse_round, deadline)
         regrow = LINE_REGROW and last  # (SEARCH35: the line's last focus task; run.py's `last`)
         jewels_module.last_task_round(search, last, seconds, deadline)  # (JEWEL10: POE2_SEARCH_JEWEL_LAST_TASK, OFF)
-        search.run(deadline - (LINE_REGROW_SHARE * seconds if regrow else 0.0), best=start or floor)
+        search.run(deadline - (LINE_REGROW_SHARE * seconds if regrow else 0.0), best=start or floor,
+                   weigh_floor=SEED_WEIGHED and (start or floor) is not None)
         if regrow:
             search.step("line regrow", search.line_regrow, deadline)
     except Cancelled:
@@ -6663,11 +6727,9 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     if getattr(search, "radius_lost", None):  # (R10 REL1: the code's passives the 1.0 load dropped, 1.0.0 line 1514)
         summary["radius_lost"] = search.radius_lost
     if start is not None:
-        objective = search.build.objective
-        summary["seed_start"] = {"dps": objective.dps(start["stats"]), "value": objective.value(start["stats"]),
-                                 "score": objective.score(start["stats"]),
-                                 "deficits": [label for label, _, _ in objective.deficits(start["stats"])],
-                                 "notes": search.seed_notes}
+        if seed_start is None:  # (POE2_SEARCH_SEED_WEIGHED=0: as before, the found build's factors)
+            seed_start = seed_numbers(search.build.objective, start["stats"])
+        summary["seed_start"] = {**seed_start, "notes": search.seed_notes}
     summary["alt_advice"] = advice.task_field(search.build.objective)  # (ADVICE1: the best named-main rule-breaker)
     return {**summary, "state": search.state()}
 
