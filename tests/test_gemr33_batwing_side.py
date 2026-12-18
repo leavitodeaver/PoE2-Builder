@@ -34,7 +34,7 @@ def test_side_entry_scaled(monkeypatch):
     monkeypatch.setattr(conditions, "skill_use_rate", lambda row, choices: (0.2, "its 5.00 s cooldown", False))
     b = _build()
     notes = r10_gemr1.batwing_side(b, SimpleNamespace(name="Earthrend"), {})
-    want = 2.0 * 0.5 / 0.33 / 0.2  # 0.2 x 12 = 2.4 -> 2 storms, the boss in them half the time
+    want = 1.0 * 0.5 / 0.33 / 0.2  # 0.2 x 12 = 2.4 -> 2 storms up, one hitting the boss (A67-452), half the time
     assert b.objective.entry_scales["Batwing Brume"] == pytest.approx(want)
     assert notes and notes[0]["entry"] == r10_gemr1.BATWING_ENTRY and "Evasion" in notes[0]["basis"]
     # not in Full DPS, the score not reading Full DPS, banned, or Batwing Brume is the main group: nothing

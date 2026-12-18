@@ -7581,17 +7581,24 @@ BATWING_INTERVAL_S = 0.33  # batwing_brume_batstorm_hit_interval_ms 330
 BATWING_LIMIT = 2.0  # batstorm_maximum_number_of_storms_allowed 2
 BATWING_DURATION_S = 12.0  # base_skill_effect_duration 12000 (PoB's Duration read first)
 BATWING_STEALTH_MORE = 1.5  # from_stealth_batswarm_duration_+%_final 50
+# (AUDIT106 A67-452, a PLAUSIBLE OVERCOUNT up to x2) whether two storms overlapping one enemy both hit it is UNVERIFIED (the
+# 1.0 skill and KeywordPopups Storm say nothing either way), so the headline takes the lower reading: one storm hitting
+# the boss at a time (as MECHB116's one rule for a placed area: the newest one is placed on the boss); the storms up
+# still set how long one is there. Row: both storms up hit it (the limit, 2).
+BATWING_ON_BOSS = 1.0
 
 
 def batwing_factor(uses: float, life: float, stay: float, stealth_share: float = 0.0,
-                   limit: float = BATWING_LIMIT, interval: float = BATWING_INTERVAL_S) -> tuple[float, float, float]:
+                   limit: float = BATWING_LIMIT, interval: float = BATWING_INTERVAL_S,
+                   on_boss: float = BATWING_ON_BOSS) -> tuple[float, float, float]:
     """(the DPS MORE factor on PoB's one hit a use, storms up, a storm's life s) for `uses` a second, each storm living
-    `life` s (x1.5 for the `stealth_share` of uses from Stealth), the boss in it `stay` of the time."""
+    `life` s (x1.5 for the `stealth_share` of uses from Stealth), the boss in it `stay` of the time, at most `on_boss`
+    storms hitting it at once (A67-452: 1, the lower reading; BATWING_LIMIT the row)."""
     if uses <= 0 or life <= 0 or interval <= 0:
         return 1.0, 0.0, 0.0
     life *= 1 + (BATWING_STEALTH_MORE - 1) * min(1.0, max(0.0, stealth_share))
     storms = min(limit, uses * life)
-    return storms * max(0.0, stay) / interval / uses, storms, life
+    return min(storms, max(0.0, on_boss)) * max(0.0, stay) / interval / uses, storms, life
 
 
 def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
@@ -7619,6 +7626,7 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
     stay, _fixed, stay_how = models.storm_stay(boss, radius, longest)
     factor, storms, life = batwing_factor(uses, plain_life, stay, share)
     plain, plain_storms, _ = batwing_factor(uses, plain_life, stay, 0.0)
+    both = batwing_factor(uses, plain_life, stay, share, on_boss=BATWING_LIMIT)[0]  # (A67-452's row)
     mods = [models.raw_mod("DPS", "MORE", 100.0 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
     stealth_how = (f"{share:.0%} of its uses from Stealth ({'; '.join(entries_how)}): storms last x1.5 then"
                    if share > 0 else "no Stealth entry in the build: its 50% more Duration from Stealth never applies (x1)")
@@ -7626,9 +7634,11 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
                    "entry": BATWING_ENTRY,
                    "basis": (f"PoB scores one hit a use ({uses:.3f} uses/s); the storm hits every {BATWING_INTERVAL_S:g} s "
                              f"for its life ({life:.1f} s; PoB's {plain_life:.1f} s, {stealth_how}), at most "
-                             f"{BATWING_LIMIT:g} storms: {storms:.2f} up, the boss in each {stay:.0%} of the time "
-                             f"({stay_how}): {storms * stay / BATWING_INTERVAL_S:.2f} storm hits a second, each PoB's "
-                             f"AverageDamage. Without Stealth: x{plain:.2f} ({plain_storms:.2f} storms). 1.0 game files "
+                             f"{BATWING_LIMIT:g} storms: {storms:.2f} up, one of them hitting the boss at a time (whether two overlapping "
+                             f"storms both hit it is UNVERIFIED: the lower reading, AUDIT106 A67-452), the boss in it "
+                             f"{stay:.0%} of the time ({stay_how}): {min(storms, BATWING_ON_BOSS) * stay / BATWING_INTERVAL_S:.2f} "
+                             f"storm hits a second, each PoB's AverageDamage. Row: every storm up hits it, x{both:.2f}. "
+                             f"Without Stealth: x{plain:.2f} ({plain_storms:.2f} storms). 1.0 game files "
                              f"(BatwingBrumePlayer); the 0.33 s taken as fixed (MEDIUM-LOW)"),
                    "play": (f"Keep {BATWING_LIMIT:g} storms on the boss: recast {BATWING} as its cooldown allows"
                             + (", from Stealth when you can (50% longer storms)" if share > 0 else ""))}]
@@ -7651,6 +7661,12 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
 # through the boss like every line Fissure skill's (MECHB48's fan reading, R37-16, MEDIUM-LOW); each ends in a Buried
 # Blade, the aimed one's eruption at the boss (preview.skills), the extras' beyond it (LOW, as Earthshatter's end
 # spikes: not counted; a row counts them). Not read here: the extra Blades for the Blade readers (buried.py, FOR mech-r1).
+# (AUDIT106 A67-453) EarthrendPlayer also carries branched_blade_pillar_fissures_do_not_create_blades: it has no text in any
+# 1.0 .csd (checked: scratch/gemr33/statdesc.py over game-27491293's statdescriptions), and its id names BRANCHED
+# Fissures, a separate mechanic and stat ("Supported Skills' Fissures branch {0} times", number_of_branching_fissures;
+# the branch-chance lines) from these extras ("Supported Skills create {0} additional fissures",
+# base_number_of_additional_fissures). So the extras are read as making Blades (MEDIUM: by the ids and texts); the
+# headline counts none of their Blades anyway (the row only), and a branch (not read here) makes none.
 EARTHREND = "Earthrend"
 EARTHREND_ENTRY = "model-gemr33-earthrend-fissures"
 
@@ -7742,6 +7758,7 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
         _, _, longest = batwing_factor(uses, life, 1.0, share)
         stay, _fixed, stay_how = models.storm_stay(boss, radius, longest)
         factor, storms, _ = batwing_factor(uses, life, stay, share)
+        both = batwing_factor(uses, life, stay, share, on_boss=BATWING_LIMIT)[0]  # (A67-452's row)
         if abs(factor - 1.0) <= 1e-9:
             continue
         scales = build.objective.entry_scales
@@ -7751,7 +7768,9 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
                       "basis": (f"its Full DPS entry is PoB's one hit a use; at {uses:.3f} uses/s ({how}) its storms "
                                 f"({life:.1f} s, at most {BATWING_LIMIT:g}, " + (f"{share:.0%} of uses from Stealth: x1.5 life on those"
                                 if share > 0 else "no Stealth entry in the build: x1 life") + ") "
-                                f"keep {storms:.2f} up, hitting every {BATWING_INTERVAL_S:g} s with the boss in them "
-                                f"{stay:.0%} of the time ({stay_how}). Its own damage only (its grant is more Evasion, a defence)"),
+                                f"keep {storms:.2f} up, one hitting the boss at a time (two overlapping both hitting it is UNVERIFIED: the "
+                                f"lower reading, AUDIT106 A67-452; row: every storm up, x{both:.2f}), every "
+                                f"{BATWING_INTERVAL_S:g} s with the boss in it {stay:.0%} of the time ({stay_how}). "
+                                f"Its own damage only (its grant is more Evasion, a defence)"),
                       "play": f"Recast {BATWING} as its cooldown allows to keep its storms on the boss"})
     return notes

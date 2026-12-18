@@ -16,10 +16,14 @@ def test_factor_storms_capped_at_the_limit():
     uses = 1 / 5.775
     factor, storms, life = r10_gemr1.batwing_factor(uses, 12.0, 1.0)
     assert storms == 2.0 and life == 12.0
-    assert factor == pytest.approx(2 / 0.33 / uses)  # (~x35 over one hit a use)
+    # (A67-452) one storm hits the boss at a time (the lower reading); the row: both up hit it (~x35)
+    assert factor == pytest.approx(1 / 0.33 / uses)
+    assert r10_gemr1.batwing_factor(uses, 12.0, 1.0, on_boss=2.0)[0] == pytest.approx(2 / 0.33 / uses)
+    # under one storm up, it is the storms up that count
+    assert r10_gemr1.batwing_factor(0.05, 12.0, 1.0)[0] == pytest.approx(0.6 / 0.33 / 0.05)
     # a slower pace (one use every 10 s): 1.2 storms; from Stealth every time: 18 s storms -> the limit 2
-    f_plain, s_plain, _ = r10_gemr1.batwing_factor(0.1, 12.0, 1.0)
-    f_stealth, s_stealth, life_s = r10_gemr1.batwing_factor(0.1, 12.0, 1.0, stealth_share=1.0)
+    f_plain, s_plain, _ = r10_gemr1.batwing_factor(0.1, 12.0, 1.0, on_boss=2.0)
+    f_stealth, s_stealth, life_s = r10_gemr1.batwing_factor(0.1, 12.0, 1.0, stealth_share=1.0, on_boss=2.0)
     assert s_plain == pytest.approx(1.2) and s_stealth == 1.8 and life_s == 18.0
     assert f_stealth / f_plain == pytest.approx(1.5)
     # half the uses from Stealth: x1.25 the life
@@ -38,7 +42,7 @@ def test_batwing_for_on_a_stand_in_build(monkeypatch):
     a = SimpleNamespace(build=build)
     main = SimpleNamespace(name="Batwing Brume", group=1)
     mods, notes = r10_gemr1.batwing_for(a, main, {})
-    want = 2.0 * 0.8 / 0.33 / 0.2  # (0.2 x 12 = 2.4 -> 2 storms)
+    want = 1.0 * 0.8 / 0.33 / 0.2  # (0.2 x 12 = 2.4 -> 2 storms up, one hitting the boss: A67-452)
     assert mods[0]["value"] == pytest.approx(100 * (want - 1), rel=1e-4)  # (raw_mod rounds)
     assert notes[0]["entry"] == r10_gemr1.BATWING_ENTRY and "x1)" in notes[0]["basis"]
     # banned, another main, or no damage: nothing
