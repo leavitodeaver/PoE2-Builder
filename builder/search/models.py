@@ -5438,6 +5438,35 @@ CURSE_LAPSE_GAP = 0.5
 # so it costs the main skill no time (the first cast and its 1.5 s delay at the fight's start aren't counted). Before, the
 # ledger dropped the line as "PoB already counts a curse as always applied", which no longer held once recasts cost time.
 CURSE_FOREVER = re.compile(r"^Curses you inflict have infinite Duration$", re.I)
+# (MECHR32, MECHR26's unread row 1502, an UNDERCOUNT) Eternal Agony (PassiveSkills physical_witch30): "Curses on Enemies
+# Pinned by you do not expire" (pinned_enemies_have_hex_time_does_not_tick; its only carrier: checked every game-27491293
+# table row with the stat; poe2db not checked). PoB parses none of it (tree10 special map: unmatched). Read as the curse's
+# clock stopping while the boss is Pinned: with the boss Pinned a share p of the fight (immobilised_share "Pin", the
+# build's own Pin buildup; no Pin: 0, unchanged), a curse lasts d / (1 - p) of real time on average and a triggered one
+# is up min(1, u / (1 - p)) (its rate unchanged: share / duration stays its applications a second). Hand-cast curses keep
+# share 1 (fewer recasts: their duration). Not applied to a let-run-out curse (Withering Hex's lapse play), Hexblast's
+# detonation cycle, a cursed area (the zone supports) or a Blasphemy aura (no duration on the boss). Pins taken as
+# spread evenly over the fight (MEDIUM-LOW).
+CURSE_PINNED_HOLD = re.compile(r"^Curses on Enemies Pinned by you do not expire$", re.I)
+CURSE_PINNED_CAP = 0.95
+
+
+def curse_pinned_hold(uses: list["CurseUse"], pin: float, pin_how: str) -> list["CurseUse"]:
+    """The build's curse uses with Eternal Agony's pause while the boss is Pinned (CURSE_PINNED_HOLD's note)."""
+    p = min(max(number(pin), 0.0), CURSE_PINNED_CAP)
+    out = []
+    for use in uses:
+        if (p <= 0 or use.lapse or use.hexblast or use.zone or use.flat or use.share <= 0 or "Blasphemy" in use.how
+                or number(use.duration) <= 0):
+            out.append(use)
+            continue
+        share = min(1.0, use.share / (1 - p))
+        duration = use.duration / (1 - p)
+        out.append(replace(use, share=share, duration=duration,
+                           how=use.how + (f"; Eternal Agony: its clock stops while the boss is Pinned ({p:.0%} of the "
+                                          f"fight: {pin_how[:80]}), so it lasts {duration:.3g} s on average: "
+                                          f"{share:.0%} (MEDIUM-LOW)")))
+    return out
 CURSE_ON_HIT = re.compile(r"\bcurse (?:non-cursed )?(?:enemies|targets) with (.+?) on hit\b", re.I)
 # Lines that apply only while the boss is cursed, each scaled to the share of the fight it is (exact for the taken and
 # resistance ones, linear for the ailment duration one: an approximation)

@@ -1043,3 +1043,21 @@
     mapping request's packs (models.kill_rate). Tests: test_mechr32_for_battle (pure).
   sources: ["builder/search/conditions.py (BOOSTED_KILL, kill_events, onslaught_carried)", "builder/search/r10_models10.py (boosted_mods)"]
   status: proposed
+- id: model-mechr32-eternal-agony
+  title: '"Curses on Enemies Pinned by you do not expire" (Eternal Agony): the curse clock stops while the boss is Pinned'
+  kind: model
+  model: curse_pinned_hold
+  match: '^Curses on Enemies Pinned by you do not expire$'
+  stats: ['pinned_enemies_have_hex_time_does_not_tick']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR32 (MECHR26's unread row 1502, an UNDERCOUNT). Eternal Agony (PassiveSkills physical_witch30) is the stat's only
+    carrier (checked: every game-27491293 table row with it; poe2db not checked); PoB's tree10 special map has the line
+    unmatched. conditions.curse_uses: with the boss Pinned a share p (models.immobilised_share "Pin", the build's own Pin
+    buildup; no Pin 0, unchanged), each curse lasts d / (1 - p) on average and a triggered one is up min(1, u / (1 - p))
+    (its applications a second unchanged; the fight ramp reads the longer duration). Not applied to Withering Hex's lapse
+    play, Hexblast's cycle, cursed areas, Blasphemy auras or a flat-assumed meta curse. Pins spread evenly (MEDIUM-LOW).
+    Its other line "Enemies Pinned by you deal 25% reduced Damage" is a defence line (not this lane). Pure tests only.
+  sources: ["builder/search/models.py (CURSE_PINNED_HOLD, curse_pinned_hold)", "builder/search/conditions.py (curse_uses)"]
+  status: proposed

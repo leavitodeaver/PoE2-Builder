@@ -6875,6 +6875,9 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
     stats["_companion_casts"] = companion_curse_casts(build)  # (META1, A67-223: a Demon Magus' curse)
     uses = models.curse_uses(build.groups(), build.ctx.gems, stats, metres, texts, getattr(build, "trigger_rates", None),
                              getattr(build, "minion_death_triggers", None))  # (MECH116, A41-31)
+    if uses and any(models.CURSE_PINNED_HOLD.search((t or "").strip()) for t in texts):  # (MECHR32: Eternal Agony)
+        pin, pin_how = models.immobilised_share(stats, "Pin")
+        uses = models.curse_pinned_hold(uses, pin, pin_how or "no Pin buildup: 0")
     if fight_ramp.ON and uses:  # (RAMP2, family 7: each curse at its mean over the real fight)
         seconds = fight_ramp.real_fight(build)[0]
         rates = {**(getattr(build, "trigger_rates", None) or {}),
