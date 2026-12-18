@@ -7175,7 +7175,7 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
     for group in build.groups():
         gems = {x["name"] for x in group.get("gems") or [] if x.get("enabled", True)}
         skills = group.get("skills") or []
-        n = next((i for i, x in enumerate(skills, 1) if x["name"] in models.EMPOWERED_SPARKS_SKILLS), 0)
+        n = models.empowered_spark_slot(skills)  # (MECHR39: by id; 1.0 names it "Spark")
         gem = next((x for x in models.EMPOWERED_SPARKS_SUPPORTS if x in gems), None)
         if not group["enabled"] or gem is None or not n:
             continue
@@ -7183,8 +7183,8 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
         own = models.number(row.get("TotalDPS")) * _child_left(build, group) if group.get("fullDPS") else 0.0
         if own > 0 and cut is not None:
             cut({skills[n - 1]["name"]: own})  # (R10 GEM77: its own name, Empowered / Charged / Polar Sparks)
-        src = next((i for i, x in enumerate(skills, 1) if x["name"] not in models.EMPOWERED_SPARKS_SKILLS
-                    and not x.get("disabled")), 0)
+        src = next((i for i, x in enumerate(skills, 1) if i != n and x["name"] not in models.EMPOWERED_SPARKS_SKILLS
+                    and x.get("id") not in models.EMPOWERED_SPARKS_IDS and not x.get("disabled")), 0)
         if not src:
             continue
         source = skills[src - 1]["name"]

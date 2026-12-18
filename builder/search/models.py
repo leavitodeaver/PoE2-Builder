@@ -21241,6 +21241,18 @@ EMPOWERED_SPARKS_SUPPORTS = ("Empowered Sparks I", "Empowered Sparks II", "Charg
 # then. builder/data/tool_gems.json's hand-added "Empowered Sparks II" (0.5 numbers) goes once the 1.0 export carries
 # Polar Sparks (a release-day item, GEM77's report).
 EMPOWERED_SPARKS_SKILLS = ("Empowered Sparks", "Charged Sparks", "Polar Sparks")
+# (MECHR39, the 1.0 rename sweep) the triggered skill's granted-effect ids. PoB's 1.0 overlay names both plain "Spark"
+# (game-27491293 sup_int.lua TriggeredEmpoweredSparkPlayer, act_int.lua TriggeredEmpoweredSparkPlayerTwo; 0.5: "Empowered
+# Sparks"), so by name alone the support's Spark was never found under 1.0 (no model, PoB's own entry uncut) and can't be
+# told from a main Spark: found by id first (bridge group skills' `id`), the names kept for the 0.5 data.
+EMPOWERED_SPARKS_IDS = ("TriggeredEmpoweredSparkPlayer", "TriggeredEmpoweredSparkPlayerTwo")  # (not 0.5's Empower buff)
+
+
+def empowered_spark_slot(skills: list[dict]) -> int:
+    """(MECHR39) The 1-based position of a group's Empowered / Charged / Polar Sparks triggered skill (0: none): by its
+    granted-effect id, else by its 0.5 names."""
+    by_id = next((i for i, x in enumerate(skills, 1) if x.get("id") in EMPOWERED_SPARKS_IDS), 0)
+    return by_id or next((i for i, x in enumerate(skills, 1) if x.get("name") in EMPOWERED_SPARKS_SKILLS), 0)
 EMPOWERED_SPARKS_ENTRY, EMPOWERED_A_CHARGE = "model-gem27-empowered-sparks", 3.0
 WING_BLAST_POWER_CHANCE = 0.15  # (wing_blast_chance_to_gain_power_charge_on_stun_% 15, PoB act_str.lua, level 20)
 WING_BLAST_CHANCE_A_QUALITY = 0.0025  # (+0.25% a quality, PoB act_str.lua WingBlastPlayer qualityStats)
