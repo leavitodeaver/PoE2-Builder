@@ -35646,6 +35646,16 @@ GLORY_RETAIN = re.compile(r"^(\d+(?:\.\d+)?)% chance (?:for skills )?to retain 4
 GLORY_BANNER_REFUND = re.compile(r"^when a banner expires, recover (\d+(?:\.\d+)?)% of the glory required for that banner$",
                                  re.I)
 GLORY_MARK = re.compile(r"generates (\d+(?:\.\d+)?)% of its maximum glory when your marks? activates?", re.I)
+# (MECHR32; MECHR26 unread row 643, an UNDERCOUNT: r10_models10 named it "not read yet") For Honour "Skills gain 1 Glory
+# when you use a Boosted Skill" (active_skill_generates_X_glory_per_boosted_skill_use; its only carrier is the For Honour
+# notable, checked: every game-27491293 table row with the stat, scratch/mechr32/statrefs.py; PoB parses none of it,
+# POE2T32480): each Glory skill gains N a Boosted use of the main skill, at the main's uses a second (Speed, at its fight
+# share) x its Boosted share (r10_models10.main_boosted_share, the one Boosted-share function: the build's own boost
+# sources at their own rates; none: 0, said). Not scaled by "increased Glory generation" (as the flat lines: the lower
+# reading). A Glory skill that is itself the main skill: its own Boosted uses are left out (the lower reading, said).
+# Other skills' Boosted uses aren't read (only the main's share is: an UNDERCOUNT where a side skill is Boosted, named).
+GLORY_BOOSTED = re.compile(r"^skills gain (\d+(?:\.\d+)?) glory when you use a boosted skill$", re.I)
+GLORY_BOOSTED_KEY = "_boosted_share"  # (= r10_models10.BOOSTED_KEY: (b, how))
 
 
 def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | None = None,
@@ -35657,7 +35667,7 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
     `overrides`: an expected-mode Timeless jewel's Historic override lines, each at its share (weighted_texts)."""
     from builder.search import r10_mechc2
     out = {"inc": 0.0, "banner_inc": 0.0, "flat": 0.0, "banner_flat": 0.0, "presence": 0.0, "not_consume": 0.0, "retain": 0.0, "refund": 0.0,
-           "mark": 0.0, "unread": []}
+           "mark": 0.0, "boosted": 0.0, "unread": []}
     for raw, weight in weighted_texts(texts, [o for o in overrides or () if GLORY_INC.match(str(o.get("text") or "").strip())]):
         t = raw.strip()
         if m := GLORY_INC.match(t):
@@ -35690,6 +35700,8 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
             out["refund"] = min(1.0, out["refund"] + float(m.group(1)) / 100)
         elif m := GLORY_MARK.search(t):
             out["mark"] += float(m.group(1)) / 100
+        elif m := GLORY_BOOSTED.match(t):  # (MECHR32: GLORY_BOOSTED's note)
+            out["boosted"] += float(m.group(1))
     out["store"], out["store_how"] = r10_mechc2.glory_store([t.strip() for t in texts])  # (R10 MECHCB1: line 625)
     return out
 
@@ -35985,6 +35997,21 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             gain_events += 1.0
             extra.append(f"+{lines['presence']:g}/s from the boss in your Presence ("
                          + (stats.get("_boss_presence_how") or "kept in it: a play note, LOW") + ")")
+        if lines.get("boosted"):  # (MECHR32: GLORY_BOOSTED's note)
+            b, b_how = stats.get(GLORY_BOOSTED_KEY) or (0.0, "the main skill's Boosted share wasn't read")
+            b = min(max(number(b), 0.0), 1.0)
+            if main is not None and main.name == name:
+                how += (f"; 'Skills gain {lines['boosted']:g} Glory when you use a Boosted Skill': its own Boosted "
+                        "uses as the main skill left out (the lower reading)")  # (in `how`: said with no steady Glory too)
+            elif b > 0 and number(stats.get("Speed")) > 0:
+                boosted_uses = number(stats.get("Speed")) * b
+                glory += lines["boosted"] * boosted_uses
+                gain_events += boosted_uses
+                extra.append(f"+{lines['boosted'] * boosted_uses:.2f}/s from Boosted uses ({number(stats.get('Speed')):.2f} "
+                             f"main-skill uses/s x {b:.0%} Boosted: {b_how}; {lines['boosted']:g} Glory each)")
+            else:
+                how += (f"; 'Skills gain {lines['boosted']:g} Glory when you use a Boosted Skill': 0 (no Boosted use "
+                        f"of the main skill: {b_how})")
         if marked > 0:  # (MECHC26, H3-4: Quipolatl's Thesis)
             gain = marked / glory_kinds * lines["mark"] * cost * lines.get("store", 1.0)  # (R10 MECHCB1: line 625)
             glory += gain

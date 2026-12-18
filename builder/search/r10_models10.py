@@ -1203,9 +1203,10 @@ def fragment_mods(lines: Iterable[str], skills: Iterable[Any] = ()) -> tuple[lis
 # Effects: "Boosted Skills deal N% increased Damage" / "have N% increased Area of Effect": Damage / AreaOfEffect INC b x N on
 # the main skill (exact for Damage: damage is linear in the summed increase); "Boosted Skills have a N% chance to
 # Intimidate on hit": the conditions resolver's generic debuff reader read it as N% on EVERY hit (an OVERCOUNT before);
-# now N x b% (boosted_debuff_text); "N% increased effect of Intimidate inflicted by Boosted Skills", "Skills gain N
-# Glory when you use a Boosted Skill" and "Gain Onslaught for N seconds on Killing Blow with Boosted Skills": not read yet
-# (said: an UNDERCOUNT; Onslaught on a Killing Blow needs the boss's adds).
+# now N x b% (boosted_debuff_text); "Skills gain N Glory when you use a Boosted Skill": read by models.glory_plan at the
+# main's uses x b (MECHR32, models.GLORY_BOOSTED; BOOSTED_UNREAD keeps it only for this note's "Boosted" row);
+# "N% increased effect of Intimidate inflicted by Boosted Skills" and "Gain Onslaught for N seconds on Killing Blow with
+# Boosted Skills": not read yet (said: an UNDERCOUNT; Onslaught on a Killing Blow needs the boss's adds).
 BOOST_EVERY = re.compile(r"^Your Strikes are (Vampirically|Holyflame) Boosted once every (\d+(?:\.\d+)?) seconds$", re.I)
 BOOST_NO_MORE = re.compile(r"^Strikes are Ancestrally Boosted, no more than once every (\d+(?:\.\d+)?) seconds$", re.I)
 BOOST_FLASK = re.compile(r"^Your next Strike Skill is Vampirically Boosted after using a Life Flask$", re.I)
@@ -1442,13 +1443,16 @@ def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str
     damage, area = _signed(BOOSTED_DAMAGE, lines), _signed(BOOSTED_AREA, lines)
     mods = ([raw_mod("Damage", "INC", damage * b, skill=main_name)] if damage and b > 0 else []) + (
         [raw_mod("AreaOfEffect", "INC", area * b, skill=main_name)] if area and b > 0 else [])
-    unread = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip())]
+    glory = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and "glory" in t.lower()]  # (MECHR32)
+    unread = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and t.strip() not in glory]
     value = (f"{damage * b:+.1f}% Damage" if damage else "") + (" / " if damage and area else "") + (
         f"{area * b:+.1f}% Area" if area else "")
     note = {"label": "Boosted Skills (1.0 tree lines)*", "value": value or f"{b:.0%} Boosted",
             "confidence": "MEDIUM",
             "basis": (f"{how}. Lines at that share: {damage:+g}% Damage, {area:+g}% Area of Effect on Boosted uses"
                       + (f"; not read yet (0, an UNDERCOUNT): {'; '.join(unread)}" if unread else "")
+                      + (f"; read in the Glory note at this share (models.GLORY_BOOSTED): {'; '.join(glory)}" if glory
+                         else "")
                       + ". 1.0 data 27312575 (KeywordPopups Boosted: Ancestral, Holyflame, Lunaris, Vampiric, Runic)"),
             "play": ("Boosted lines pay only with a Boost source for the main skill (a Sword / Mace / Spear implicit, "
                      "Master at Arms, Vial of Tainted Blood with Life Flask use, Fist of War / Ancestral Empowerment, "

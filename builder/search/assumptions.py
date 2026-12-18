@@ -21946,6 +21946,9 @@ class Assumptions:
         at_max = getattr(self.build, "rage_at_max", None)  # (MECHC59: models.GLORY_FROM_RAGE, a round behind)
         if isinstance(at_max, tuple) and len(at_max) == 3:
             out = {**out, "_rage_at_max": at_max}
+        boosted = getattr(self.build, "boosted_share", None)  # (MECHR32: models.GLORY_BOOSTED, a round behind)
+        if isinstance(boosted, tuple) and len(boosted) == 2 and models.GLORY_BOOSTED_KEY not in out:
+            out = {**out, models.GLORY_BOOSTED_KEY: boosted}
         if instances := self.glory_instances():  # (MECHC83: models.GLORY_INSTANCE's note)
             out = {**out, "_glory_instances": instances}
         from builder.search import bank as glory_bank  # (BANK1: models.glory_start's note: the on-field fight)
