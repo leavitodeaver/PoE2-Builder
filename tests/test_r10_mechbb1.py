@@ -631,7 +631,10 @@ def test_901_the_05_path(rules05):
 # ---- 1.0.0 lines 984 / 985 / 986: the Skeletons' Command cooldowns (Shattering Roar 3 s, Ice Armour 6 s / 4 s, Gas
 # Arrow 4 s) ----
 
-def test_984_985_986_command_cooldowns(rules10):
+def test_984_985_986_command_cooldowns(rules10, monkeypatch):
+    # (FIXUP8, FIXUP2.txt 07:05: STALE under the 1.0.0c overlay) the Sniper's x4/6 applies only on PoB's 0.5 data; the
+    # overlay's minion Gas Arrow already has cooldown 4 (game-27434897 minion.lua), so sniper_cooldown_scale is 1 there
+    monkeypatch.setattr(models, "POB_DATA_05", True)
     table = models.command_table()
     assert dict((n, c) for n, c, _ in table[models.SKELETAL_BRUTE])["Shattering Roar"] == 3.0
     assert dict((n, c) for n, c, _ in table["Skeletal Frost Mage"]) == {"Ice Bomb": 8.0, "Ice Armour": 6.0}
@@ -639,6 +642,8 @@ def test_984_985_986_command_cooldowns(rules10):
     assert models.shattering_roar_cooldown() == 3.0 and models.ice_armour_seconds() == 4.0
     assert models.sniper_cooldown_scale() == pytest.approx(4 / 6)
     assert models.COMMANDS["Skeletal Sniper"][0][1] == 6.0  # (the 0.5 table itself untouched)
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.sniper_cooldown_scale() == 1.0  # (1.0 data: its own 4 s, not cut twice)
 
 
 def test_984_985_986_the_05_path(rules05):

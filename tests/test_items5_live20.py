@@ -167,7 +167,12 @@ def test_the_celestial_brace_on_its_1_0_base():
     assert row["base"] == "Destroyer Mitts" and "Your Armour cannot be Broken" in _lines(row)
     data = _with_rules("1.0", lambda: preview.add_bases(GameData()))
     base = {b["name"]: b for b in data.bases}["Destroyer Mitts"]
-    assert base["armour"]["Armour"] == 153 and base["req"] == {"level": 61, "str": 76} and base["hidden"]
+    # (FIXUP9: STALE: PoB's 1.0 overlay, now the default, holds Destroyer Mitts itself (game-27464856
+    # Data/Bases/gloves.lua 76-84: Armour 153, level 61, str 76), so preview.add_bases skips its row and the base is
+    # PoB's own, not hidden; over 0.5 data the preview row adds it hidden)
+    from builder.pob import data10
+    assert base["armour"]["Armour"] == 153 and base["req"] == {"level": 61, "str": 76}
+    assert base.get("hidden") or (data10.active() and not base.get("preview"))
 
 
 def test_the_unread_lines_are_gap_rows():

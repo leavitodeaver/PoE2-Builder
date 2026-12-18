@@ -504,6 +504,10 @@ NO_KNOWN_CARRIER = {
         "carrier appears: the game scales only the Lightning part of the buildup (MEDIUM-HIGH), PoB the whole hit "
         "(Condition:LightningHasDamage, CalcOffence 4491): an OVERCOUNT on mixed hits to fix then"),
 }
+# (FIXUP9; test_coverage's lightning-stun label) the 1.0 overlay renames the mod ...1UNUSED (ModItemExclusive.lua 5589):
+# the same label under its 1.0 id
+NO_KNOWN_CARRIER["UniqueTwoHandedWeaponLightningStunMultiplier1UNUSED"] = \
+    NO_KNOWN_CARRIER["UniqueTwoHandedWeaponLightningStunMultiplier1"]
 
 @lru_cache(maxsize=1)
 def skill_flag_stats(src: Path = POB_SRC) -> dict[str, str]:
@@ -1855,7 +1859,12 @@ def granted_skill_rows(tables: Path | None) -> list[dict]:
     gems, effects, granted, active = load("SkillGems"), load("GemEffects"), load("GrantedEffects"), load("ActiveSkills")
     bases, mods, passives = load("BaseItemTypes"), load("Mods"), load("PassiveSkills")
     pob = set()
+    # (FIXUP9; test_cov79: the 1.0 tables were checked against vendor 0.5's skills, so LightlessStalkerPlayer, in the
+    # 1.0 overlay's other.lua, read as "PoB lacks it") the skill files PoB itself reads: the overlay's copy where it has one
+    from builder.pob import data10
+
     for path in (POB_SRC / "Data" / "Skills").glob("*.lua"):
+        path = data10.pob_data_file(f"Skills/{path.name}")
         pob |= set(re.findall(r'^skills\["([^"]+)"\]', path.read_text(encoding="utf-8"), re.M))
     grants = []
     for row in load("ItemInherentSkills"):

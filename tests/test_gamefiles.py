@@ -87,7 +87,16 @@ def test_meta_gems_from_the_game_files(live):
     gems = live["gems"]
     for dead in ("Curse on Block", "Cast on Melee Stun", "Cast on Melee Kill", "Cast on Shock"):
         assert gems[dead]["status"] == "deprecated" and gems[dead]["gone"], dead  # the files and a second source agree
-    assert gems["Cast while Channelling"]["status"] == "dead in files"  # in no source we use; nothing to remove
+    # (FIXUP9: STALE: PoB's 1.0 overlay data carries the gem (data/pob-data-1_0/game-27464856/Data/Gems.lua 6306, so the
+    # engine's -d10- dump's gems.json), and liveness's rule makes a gem PoB carries but the files don't reach "unresolved"
+    # (kept usable; builder/data/liveness.py 266); PoB's 0.5 dump lacks it: "dead in files")
+    import json
+
+    pob = liveness.engine_pob_dump()
+    carried = (pob / "gems.json").exists() and any(
+        g["name"] == "Cast while Channelling" and not g.get("legacy")
+        for g in json.loads((pob / "gems.json").read_text(encoding="utf-8"))["gems"])
+    assert gems["Cast while Channelling"]["status"] == ("unresolved" if carried else "dead in files")
     assert any("Svalinn" in s for s in gems["Cast on Block"]["sources"])
     assert any("Mjolner" in s for s in gems["Thundergod's Wrath"]["sources"])
     assert "base item: Dueling Wand" in gems["Spellslinger"]["sources"]
@@ -100,7 +109,14 @@ def test_meta_gems_from_the_game_files(live):
     # in the export list since 30c6657a, first exported with build 26650308; the table isn't new in the game)
     recipes = any(s.startswith("crafted from Expedition Remnants") for e in gems.values() for s in e["sources"])
     assert ("Animus Splinters" in metas) == recipes
-    assert len(metas) == (26 if recipes else 25) and {"Pounce", "Cast on Dodge", "Cast on Minion Death", "Spell Totem"} <= metas
+    # (FIXUP9: STALE: the 26 were 0.5's (game-26650308/live.json); the newest export is 1.0's (game-27464856), whose
+    # SkillGems has no Mirage Archer and adds Demon Magus, Enduring Legacy, Ezomyte Standard, Keeper of the Flame,
+    # Projected Mirage, Summon Squire, Weaver's Trap ... : 32 live metas, each with a firm source (liveness.analyse))
+    ten = "Mirage Archer" not in gems
+    want = 32 if ten else (26 if recipes else 25)
+    assert len(metas) == want and {"Pounce", "Cast on Dodge", "Cast on Minion Death", "Spell Totem"} <= metas
+    if ten:
+        assert {"Demon Magus", "Keeper of the Flame", "Projected Mirage", "Summon Squire", "Weaver's Trap"} <= metas
 
 
 def test_liveness_rules_on_the_rest(live):

@@ -82,17 +82,27 @@ def unparsed_templates(directory: Path | None = None) -> frozenset[str]:
     return frozenset(t for t in map(template, lines) if t not in parsed)
 
 
-@lru_cache(maxsize=4)
 def _runes(directory: Path | None = None) -> dict[str, dict]:
-    path = (directory or _data_dir()) / "runes.json"
+    # (FIXUP9; test_poba3f_sweep10 hoghunt, latent) cached on the RESOLVED folder: keyed on None, a process that read under
+    # 1.0 and then switched to POE2_RULES=0.5 kept the 1.0 dump's runes
+    return _runes_in(directory or _data_dir())
+
+
+@lru_cache(maxsize=4)
+def _runes_in(directory: Path) -> dict[str, dict]:
+    path = directory / "runes.json"
     if not path.exists():
         return {}
     return {r["name"]: r["slots"] for r in json.loads(path.read_text(encoding="utf-8"))["runes"]}
 
 
-@lru_cache(maxsize=4)
 def _bases(directory: Path | None = None) -> dict[str, dict]:
-    path = (directory or _data_dir()) / "bases.json"
+    return _bases_in(directory or _data_dir())  # (FIXUP9: as _runes, cached on the resolved folder)
+
+
+@lru_cache(maxsize=4)
+def _bases_in(directory: Path) -> dict[str, dict]:
+    path = directory / "bases.json"
     if not path.exists():
         return {}
     return {b["name"]: b for b in json.loads(path.read_text(encoding="utf-8"))["bases"]}

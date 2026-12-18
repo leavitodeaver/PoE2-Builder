@@ -18,7 +18,12 @@ def test_the_five_are_staged_with_their_sources():
     for name, base in PREVIEW.items():
         assert rows[name]["base"] == base
     bases = {b["name"]: b for b in preview.base_rows()}
-    assert bases["Chronal Sceptre"]["like"] == "Pious Sceptre" and bases["Featherweight Boots"]["armour"] == {"Evasion": 0}
+    # (FIXUP9: STALE: base_rows names "like" as the active PoB data does (GAP4, renames10.base_name_10); over the 1.0
+    # overlay, now the default, Pious Sceptre is "Chronal Sceptre" (BaseItemTypes FourSceptre12; overlay
+    # game-27464856 Data/Bases/sceptre.lua 135), over 0.5 data "Pious Sceptre")
+    from builder import renames10
+    assert bases["Chronal Sceptre"]["like"] == renames10.base_name_10("Pious Sceptre")
+    assert bases["Featherweight Boots"]["armour"] == {"Evasion": 0}
 
 
 def test_granted_levels_follow_the_users_rule():

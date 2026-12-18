@@ -23,6 +23,19 @@ def pools():
             os.environ["POE2_RULES"] = before
 
 
+@pytest.fixture(autouse=True)
+def _pob_data_05(monkeypatch):
+    """(FIXUP11, the manager's 18 Dec 01:29 overlay-on decision) These tests check items10's 1.0 corrections over
+    PoB's OWN 0.5 pool, which apply only while models.pob_data_05() (over the approved 1.0 overlay the pool is
+    1.0's already and mods_10 stands down: right; the overlay's rows are the 1.0 export's, e.g. SpellDamage6
+    (39-45)%). So the pool is read under 0.5's rules (no overlay) and the 0.5-data path is pinned."""
+    from builder.pob import data10
+    from builder.search import models
+
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+    monkeypatch.setenv(data10.VARIABLE, "off")  # (base_10 / the rune rows ask data10.active() itself)
+
+
 def _by_id(rows):
     return {m["id"]: m for m in rows}
 

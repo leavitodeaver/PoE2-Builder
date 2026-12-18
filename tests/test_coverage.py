@@ -157,6 +157,13 @@ def test_ledger_translations_reach_rune_and_affix_lines():
     one = with_runes(two, ["Ancient Rune of the Titan"])
     assert [l for l in one.splitlines() if l.startswith(ADDED)] == [ADDED + "Slam Skills have 10% more DPS"]
     assert with_runes(one, []) == rare and corrected_item(one) == one
+    from builder.pob import data10
+
+    if data10.active():
+        # (FIXUP9: STALE: 1.0's Legacy of Keeper of the Arc is one "Runic Influx" line (data/pob-data-1_0/game-27464856/
+        # Data/ModRunes.lua 8608), not 0.5's "Take 20% less Damage over time" a pob_wrong entry corrects; the
+        # switch-off half runs over PoB's 0.5 data only. Runic Influx itself is an open coverage gap (status none).)
+        return
     helmet = next(n for n, b in _bases().items() if b["type"] == "Helmet" and not b.get("hidden"))
     unique = f"Rarity: Unique\nCrown\n{helmet}\nImplicits: 1\n+10 to Armour\nTake 20% less Damage from Hits"
     keeper = with_runes(unique, ["Legacy of Keeper of the Arc"]).splitlines()
@@ -179,8 +186,13 @@ def test_a_bonded_rune_lines_stand_in_is_marked_for_the_bridge_not_added_plain()
     rare = f"Rarity: Rare\nOptimizer Weapon 1\n{mace}\nItem Level: 82\nImplicits: 0\n+10 to Strength"
     hymn = with_runes(rare, ["Legacy of Hrimnor's Hymn"])  # Bonded: 15% chance ... an additional Aftershock
     # its own (non-Bonded) 25% chance gets the plain stand-in; the Bonded 15% only the marked one
+    from builder.pob import data10
+
+    # (FIXUP9: STALE: 1.0's Hymn is "40% Surpassing chance for Slam Skills ..." (data/pob-data-1_0/game-27464856/Data/
+    # ModRunes.lua 8320; 0.5: 25%); the Bonded 15% unchanged)
+    own = 40 if data10.active() else 25
     assert [l for l in hymn.splitlines() if l.startswith(ADDED)] == [
-        ADDED + "Slam Skills have 25% more DPS", ADDED + BONDED + "Rune Slam Skills have 15% more DPS"]
+        ADDED + f"Slam Skills have {own}% more DPS", ADDED + BONDED + "Rune Slam Skills have 15% more DPS"]
     assert corrected_item(hymn) == hymn and with_runes(hymn, []) == rare
 
 
@@ -1346,8 +1358,11 @@ def test_lightning_stun_buildup_line_is_labelled_without_a_known_carrier():
     research could show (UNVERIFIED, not a PoE1 leftover): labelled so, status kept."""
     from builder.ledger import coverage
 
+    # (FIXUP9: STALE id: 1.0 renames the mod UniqueTwoHandedWeaponLightningStunMultiplier1UNUSED (data/pob-data-1_0/
+    # game-27464856/Data/ModItemExclusive.lua 5589); the label itself is keyed by the 0.5 id only (coverage.NO_KNOWN_CARRIER))
     records = [r for r in coverage.audit()["records"]
-               if r["source"] == "Exclusive UniqueTwoHandedWeaponLightningStunMultiplier1"]
+               if r["source"] in ("Exclusive UniqueTwoHandedWeaponLightningStunMultiplier1",
+                                  "Exclusive UniqueTwoHandedWeaponLightningStunMultiplier1UNUSED")]
     assert records and all(r.get("no_known_carrier") and "R34-6" in r["reason"] for r in records)
     assert not any(r["reason"].startswith("a PoE1 leftover") or r["status"] == "unreachable" for r in records)
 

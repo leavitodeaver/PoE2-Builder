@@ -182,7 +182,17 @@ def test_a_tamed_swap_beast_skips_the_0_5_impale_and_corrupted_blood_under_1_0(m
     a = assumptions.Assumptions.__new__(assumptions.Assumptions)
     a.build = B(chetza)
     mods, notes = a.minion_innate_hit_lines()
-    assert mods == [] and "minionSkillHit" not in calls and "0 under 1.0" in notes[0]["value"]
+    assert mods == [] and "minionSkillHit" not in calls
+    # (FIXUP9: STALE: the 0.5 Corrupted Blood row exists only where the data in force carries it: PoB 0.5's Chetza has
+    # TamedMonsterCorruptedBloodOnHit (vendor Data/Spectres.lua 23751 ff.); the 1.0.0c overlay data/pob-data-1_0/
+    # game-27464856 Data/Spectres.lua 23510 ff. has TamedMonsterMorePhysicalDamage (PhysicalDamage MORE 30) and no
+    # Corrupted Blood, so no row is read and none is skipped: no note there (the bridge adds no second 30%: carries()))
+    if models.monster_innate_stats().get(chetza, {}).get(models.MONSTER_CB_STATS[2]):
+        assert "0 under 1.0" in notes[0]["value"]
+    else:
+        assert notes == []
     monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5: COV80's rows read as before)
+    # (FIXUP9: the innate-stat cache was read from the 1.0 overlay above; the 0.5 rules turn the overlay off: re-read)
+    monkeypatch.setattr(models, "_MONSTER_INNATE", None)
     assert models.beast_swap_10("SummonBeastPlayer", ashar) is None
     assert assumptions.minion_impale_sources(B(ashar)) and "minionSkillHit" in calls

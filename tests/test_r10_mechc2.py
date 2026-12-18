@@ -20,6 +20,16 @@ def _pob_data_05(monkeypatch):
     monkeypatch.setattr(data10, "active", lambda *a, **k: False)
 
 
+@pytest.fixture(autouse=True)
+def _pob_data_05(monkeypatch):
+    """(FIXUP11, the manager's 18 Dec 01:29 overlay-on decision) The 1.0 corrections tested here apply while PoB's data
+    is 0.5's (models.pob_data_05); over the approved 1.0 overlay PoB's data holds them and they stand down: right. The
+    tests pin that 0.5-data path (as test_r10_mechbc1); test_corrections_stand_down_over_the_overlay checks the rest."""
+    from builder.search import models
+
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+
+
 @pytest.fixture
 def rules05(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
@@ -594,3 +604,13 @@ def test_blood_reservoir_row_silences_the_not_counted_grant_note(rules10):
     row = {"label": r10_mechc2.BLOOD_RESERVOIR_LABEL, "value": 0}
     assert Assumptions.unbuilt_grants(fake, [], [row]) == []
     assert [n["label"] for n in Assumptions.unbuilt_grants(fake, [], [])] == ["Blood Reservoir: not counted"]
+
+
+def test_corrections_stand_down_over_the_overlay(rules10, monkeypatch):
+    """(FIXUP11) over the 1.0 overlay Rampage's and Combo Finisher's 1.0 numbers are PoB's own: nothing added."""
+    from builder.search import models
+
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert r10_mechc2.rampage_mods("Rampage") == ([], [])
+    rules = {"Combo Finisher I": {"stats": {r10_mechc2.COMBO_STAT: 3}}}
+    assert r10_mechc2.combo_finisher_mods("Falling Thunder", ["Combo Finisher I"], rules) == ([], [])

@@ -11,7 +11,7 @@ from builder.data.prices import PriceFeed
 from builder.request.schema import BuildRequest
 from builder.search.context import Context, make_payload
 from builder.search.skeletons import (
-    CASTER_WEAPONS, WEAPON_BOUND_NO_TYPES, enumerate_skeletons, main_hands, seed_skeleton,
+    CASTER_WEAPONS, WEAPON_BOUND_NO_TYPES, enumerate_skeletons, main_hands, seed_skeleton, weapon_archetypes,
 )
 
 TABLES = Path(__file__).resolve().parent.parent / "data" / "game-26650308" / "tables"
@@ -52,9 +52,15 @@ def test_the_open_search_still_looks_at_caster_weapons():
 
 
 def test_a_skill_with_a_requirement_is_still_refused():
+    # (FIXUP9: STALE since d85a2de2e, 23 Nov: main_hands passes a named main hand for a shield skill on purpose, "its
+    # weapon is the off hand's Shield, weapon_archetypes", so Shield Wall can take a named Sceptre beside its Shield. The
+    # refusal is weapon_archetypes': a Bow holds no Shield. Magma Barrier needs one in both datasets: RequiresShield in
+    # PoB 0.5's gems; ShieldSkill in the 1.0 overlay game-27464856 act_str.lua, the game's new name for the same type,
+    # id 10, Global.lua SkillTypeAlias)
     ctx = context(main_skill="Magma Barrier", weapon_type="Bow")
-    mains, problems = main_hands(ctx, "Magma Barrier")
-    assert mains == [] and "can't be used with a Bow" in problems[0]
+    archetypes, problems = weapon_archetypes(ctx, "Magma Barrier")
+    assert archetypes == [] and "needs a Shield in the off hand" in problems[0]
+    assert enumerate_skeletons(ctx, ["Magma Barrier"])[0] == []
     attack = context(main_skill="Earthshatter", weapon_type="Bow")
     assert main_hands(attack, "Earthshatter")[0] == []
 

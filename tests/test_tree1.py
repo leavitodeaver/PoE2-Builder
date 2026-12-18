@@ -108,11 +108,20 @@ def test_1_0_jewel_radii_are_30_percent_smaller_in_pob():
             os.environ["POE2_RULES"] = held
     try:
         scale = engine.call("radiusScale")
-        assert scale["scale"] == 0.7
-        # (R101-29) rings: the headline cuts both edges x 0.7; the ROW keeps the 0.5 ring (PoB 0.5 rings 650-950, 800-1100, ...; x 1.2)
-        assert scale["rings"] and all(abs(r["inner"] - 0.7 * r["rowInner"]) < 1e-6 and abs(r["outer"] - 0.7 * r["rowOuter"])
-                                      < 1e-6 and r["rowInner"] < r["rowOuter"] for r in scale["rings"])
-        assert abs(scale["rings"][1]["rowInner"] - 800 * 1.2) < 1e-6 and abs(scale["rings"][1]["inner"] - 560 * 1.2) < 1e-6
+        # (FIXUP8, from MECHR20 POE2T31443: the test was STALE) the bridge scales x 0.7 only while PoB's table holds 0.5's
+        # numbers; the 1.0 overlay (game-27434897 Data/Misc.lua PassiveTreeJewelDistanceMultiplier 0.84 = 1.2 x 0.7)
+        # carries the cut itself, so there the bridge's scale is 1 and the radius in force is the same 0.7 x 0.5's
+        data_10 = scale["scale"] == 1
+        if not data_10:
+            assert scale["scale"] == 0.7
+            # (R101-29) rings: the headline cuts both edges x 0.7; the ROW keeps the 0.5 ring (PoB 0.5 rings 650-950, 800-1100, ...; x 1.2)
+            assert scale["rings"] and all(abs(r["inner"] - 0.7 * r["rowInner"]) < 1e-6 and abs(r["outer"] - 0.7 * r["rowOuter"])
+                                          < 1e-6 and r["rowInner"] < r["rowOuter"] for r in scale["rings"])
+            assert abs(scale["rings"][1]["rowInner"] - 800 * 1.2) < 1e-6
+        else:
+            assert scale["rings"] and not scale["rings"][0].get("rowInner")  # (nothing scaled by the bridge)
+        assert abs(scale["rings"][0]["inner"] - 0.7 * 650 * 1.2) < 1e-6 and abs(scale["rings"][0]["outer"] - 0.7 * 950 * 1.2) < 1e-6
+        assert abs(scale["rings"][1]["inner"] - 560 * 1.2) < 1e-6
         xml = codes.decode((ROOT / "benchmarks" / "reference" / "2b75b.txt").read_text(encoding="utf-8").strip())
         engine.call("loadXml", xml=xml)
         sockets = [n["id"] for n in engine.call("allocatedNodes")["nodes"] if n["type"] == "Socket"]
@@ -126,6 +135,9 @@ def test_1_0_jewel_radii_are_30_percent_smaller_in_pob():
         assert counts[1] < counts[2] <= counts[3] < counts[4] and 0.35 * 88 <= counts[4] <= 0.65 * 88
         # (AUDIT67 A67-30) a rules switch after start: the bridge follows BRIDGE_RULES10 (the engine sets it from
         # builder.rules10 before each call once ITEMS1's helper is in): 0.5's radius back, then 1.0's again
+        if data_10:
+            return  # (the rules switch below re-scales 0.5 data only: 1.0 data keeps its own radii under either rules)
+
         def very_large() -> int:
             return len(engine.call("enlargedRadius", socket=7960, index=4, percent=0)["base"])
 

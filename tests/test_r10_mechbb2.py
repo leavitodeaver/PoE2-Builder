@@ -9,16 +9,11 @@ from builder.search.models import Skill
 
 @pytest.fixture(autouse=True)
 def _pob_data_05(monkeypatch):
-    """(MAINFIX1, AUDIT96 403p) This file pins its 1.0 corrections over PoB's 0.5 numbers: models.pob_data_05() and
-    data10.active() say which PoB data is in force, and the corrections step aside over PoB's approved 1.0 data overlay
-    (on by default since 14 Dec), whose numbers are 1.0's already. So every test here sets the 0.5 data; a test that
-    sets models.POB_DATA_05 itself still wins. (checked for Earthshatter: the overlay's act_str.lua spike_slam_max_spikes
-    by level, 5 / 6 / 7 / ... / 9 at 20, equals models.EARTHSHATTER_SPIKES_1_0; AUDIT96 checked the cast times. The
-    overlay side of the other corrections here is pinned by no test: UNVERIFIED per model.)"""
-    from builder.pob import data10
-
+    """(FIXUP11, the manager's 18 Dec 01:29 decision: the approved 1.0 overlay stays ON; tests are made data-aware) Each
+    1.0 correction tested here applies only while PoB's data is 0.5's (models.pob_data_05): over the overlay the data
+    carries the 1.0 numbers itself and the code stands down (right). The tests pin the 0.5-data path they test (as
+    test_r10_mechbc1, FIXUP8); test_overlay_stands_down below checks the stand-down."""
     monkeypatch.setattr(models, "POB_DATA_05", True)
-    monkeypatch.setattr(data10, "active", lambda *a, **k: False)
 
 
 @pytest.fixture
@@ -333,14 +328,19 @@ def _curse(by_hand=True, duration=9.0):
 def test_980_a_hand_cast_curse_still_waits(rules10):
     # (RECHECK6: shares of PoB's 0.5 hit, the 1.0 game files: early 2.75 / 7.8 = 0.353, waited x3 = 1.058)
     # cast 0.7: early 0.353 x (1 - 0.7 / 2.2) / 2.2 = 0.109 a second against waiting 1.058 x (1 - 0.7 / 6.7) / 6.7 = 0.141
+    # (FIXUP11: data-aware) the shares are of the hit PoB scores: 0.5's base (2.75 / 7.8, x3 waited) or, over the 1.0
+    # overlay, the cut 1.0 base itself (1.0, x3 waited); models.hexblast_shares_10 picks by the data in force
+    left, full = models.hexblast_shares_10()
+    assert full == pytest.approx(3 * left)
     cycle, value, early = models.hexblast_play(_curse(), 0.7)
-    assert not early and value == pytest.approx(3 * 2.75 / 7.8) and cycle == pytest.approx(0.7 + 1.5 + 4.5)
+    assert not early and value == pytest.approx(full) and cycle == pytest.approx(0.7 + 1.5 + 4.5)
 
 
 def test_980_a_curse_put_back_by_itself_is_detonated_as_it_lands(rules10):
     # no recast: early 0.353 / 1.5 = 0.235 a second against waiting 1.058 / 6.0 = 0.176 (RECHECK6's shares)
+    left, _ = models.hexblast_shares_10()  # (FIXUP11: data-aware, as above)
     cycle, value, early = models.hexblast_play(_curse(by_hand=False), 0.0)
-    assert early and value == pytest.approx(2.75 / 7.8) and cycle == pytest.approx(1.5)
+    assert early and value == pytest.approx(left) and cycle == pytest.approx(1.5)
     # a short curse: waiting wins again (1.058 / (1.5 + 1) = 0.423 > 0.235)
     assert not models.hexblast_play(_curse(by_hand=False, duration=2.0), 0.0)[2]
 
@@ -348,10 +348,12 @@ def test_980_a_curse_put_back_by_itself_is_detonated_as_it_lands(rules10):
 def test_980_the_model_weights_the_detonations_by_their_damage(rules10):
     main = Skill("Hexblast", group=1, spell=True)
     # an auto-applied curse: 1 / 1.5 s detonations at 35.3% (RECHECK6) against 2 casts a second: 0.667 / 2 x 0.353
-    # -> 88.2% less
+    # -> 88.2% less on PoB's 0.5 data; over the 1.0 overlay 0.667 / 2 x 1.0 -> 66.7% less (FIXUP11: data-aware)
+    left, _ = models.hexblast_shares_10()
     mods, notes = models.hexblast_model([main], [_curse(by_hand=False)], {"Speed": 2.0}, main)
     less = next(m for m in mods if "less" in str(m))
-    assert "88.2" in str(less) and "detonated as it lands" in notes[0]["basis"]
+    assert less["scale"] == pytest.approx(100 * (1 - (1 / 1.5) / 2.0 * left), abs=0.01), less
+    assert "detonated as it lands" in notes[0]["basis"]
 
 
 def test_980_the_05_path(rules05):
@@ -373,3 +375,10 @@ def test_1226_profane_decay_adds_nothing_and_takes_pobs_count_off(rules10):
 def test_1226_the_05_path(rules05):
     added, _ = models.profane_decay_model(_decay_parts(in_full=False))
     assert added == pytest.approx(300.0)
+
+
+def test_overlay_stands_down(rules10, monkeypatch):
+    """(FIXUP11) Over the approved 1.0 overlay (models.pob_data_05 False) the by-level corrections stand down: PoB's
+    data already holds the 1.0 numbers (applying them again would count them twice)."""
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.gem_damage_1_0(Skill("Volcano", group=3, spell=True, stat_set="Projectiles", gem_level=40)) == ([], [])

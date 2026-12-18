@@ -96,6 +96,10 @@ def test_a66_46_alternate_quality_1_0_values(monkeypatch):
     Calamity 50% -> 20% not to consume Glory, Ice Nova 40% -> 20% not to consume Infusion; PoB's 0.5 data still holds the
     old values, so 1.0 scales them; others (Firestorm, Spear of Solaris) unchanged."""
     monkeypatch.delenv("POE2_RULES", raising=False)
+    # (FIXUP9: STALE: the rows' 40 / 50 are PoB 0.5 data's (vendor 2 / 2.5 a quality point); the 1.0.0c overlay
+    # data/pob-data-1_0/game-27464856 Skills/act_int.lua 12855 / act_str.lua 7187 carry 1 a point (20 at 20), read as
+    # they are (alt_keep_10's GAP4 stand-down): pinned to the 0.5 data here, the 1.0 data's read below)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
     rows = [{"name": "Ice Nova", "levelStats": {"chance_to_not_consume_infusion_%": 40}},
             {"name": "Hammer of the Gods", "levelStats": {"chance_to_not_consume_glory_%": 50}},
             {"name": "Spear of Solaris", "levelStats": {"chance_to_not_consume_glory_%": 50}}]
@@ -103,6 +107,9 @@ def test_a66_46_alternate_quality_1_0_values(monkeypatch):
     assert models.skill_keep_chances(rows, models.ALT_KEEP_GLORY) == {"Hammer of the Gods": 0.2, "Spear of Solaris": 0.5}
     assert models.alt_keep_10("Walking Calamity", 50) == 20 and models.alt_keep_10("Firestorm", 20) == 20
     assert models.alt_keep_10(None, 30) == 30
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.skill_keep_chances([{"name": "Ice Nova", "levelStats": {"chance_to_not_consume_infusion_%": 20}}],
+                                     models.ALT_KEEP_INFUSION) == {"Ice Nova": 0.2}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.alt_keep_10("Hammer of the Gods", 50) == 50
 

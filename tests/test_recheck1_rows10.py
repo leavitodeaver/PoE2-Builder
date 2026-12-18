@@ -10,12 +10,31 @@ from builder.search import items10
 
 @pytest.fixture(scope="module")
 def item_pool():
+    """(FIXUP11, the manager's 18 Dec 01:29 overlay-on decision) RECHECK1's rows replace items10's guesses over PoB's OWN
+    0.5 pool (models.pob_data_05); over the approved 1.0 overlay the pool is the export's already and items10 stands
+    down (right). So the pool is read under 0.5's rules (no overlay) and the 0.5-data path pinned (_pob_data_05)."""
+    import os
+
     from builder.data import GameData
 
+    before = os.environ.get("POE2_RULES")
+    os.environ["POE2_RULES"] = "0.5"
     try:
         return GameData().mods["Item"]
     except FileNotFoundError:
         pytest.skip("no game-data dump")
+    finally:
+        if before is None:
+            os.environ.pop("POE2_RULES", None)
+        else:
+            os.environ["POE2_RULES"] = before
+
+
+@pytest.fixture(autouse=True)
+def _pob_data_05(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setattr(models, "POB_DATA_05", True)
 
 
 def _by_id(rows):

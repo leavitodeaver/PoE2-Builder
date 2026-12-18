@@ -15,7 +15,8 @@ def test_seaglass_spear_and_others_in_10(monkeypatch):
     assert (dyad["AttackRateBase"], dyad["ReloadTimeBase"], dyad["CritChanceBase"]) == (1.55, 0.5, 10.0)
     assert over["Runeforged Sturdy Crossbow"]["CritChanceBase"] == 5.0
     base = {"name": "Seaglass Spear", "type": "Spear", "weapon": {"AttackRateBase": 1.6, "CritChanceBase": 7, "PhysicalMin": 29}}
-    new = items10.base_10(base)
+    # (FIXUP9: STALE: PoB's 1.0 overlay is now the data in use (data10.active()), and base_10 then returns the overlay's base as it is (items10.py 1366-1376: its weapon rows already ARE the export's, e.g. overlay game-27464856 Data/Bases); this checks the table path, over PoB's 0.5 data: pob10=False)
+    new = items10.base_10(base, pob10=False)
     assert new["weapon"] == {"AttackRateBase": 1.55, "CritChanceBase": 7.5, "PhysicalMin": 26, "PhysicalMax": 49, "Range": 15}
     assert base["weapon"]["AttackRateBase"] == 1.6  # (not changed in place)
     assert items10.base_10({"name": "Rope Belt", "type": "Belt"}) == {"name": "Rope Belt", "type": "Belt"}

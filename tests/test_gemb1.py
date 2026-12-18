@@ -21,9 +21,20 @@ def rules10(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
 
 
+@pytest.fixture
+def data05(monkeypatch):
+    """(FIXUP9: STALE: a bolt read of 6 is PoB 0.5 data's (vendor act_int.lua 14222: +0.2 a quality point, +4 at 20); the
+    approved 1.0.0c overlay data/pob-data-1_0/game-27464856 Skills/act_int.lua 14265 carries 1.0's 0.1 (+2 at 20), so
+    conduit_bolts reads it as it is there (GAP3): right. These tests pin the 0.5-data path; the 1.0-data reads below.)"""
+    monkeypatch.setattr(models, "POB_DATA_05", True)
+
+
 # --- 1.0.0 line 675: Lightning Conduit's alternate quality +4 -> +2 bolts at 20 quality ---------------------------
-def test_conduit_bolts_halve_the_alternate_quality_part_under_1_0(rules10):
+def test_conduit_bolts_halve_the_alternate_quality_part_under_1_0(rules10, data05, monkeypatch):
     assert models.conduit_bolts(6) == pytest.approx(4.0)  # (own 2 + PoB's 0.5 +4 -> 1.0's +2)
+    monkeypatch.setattr(models, "POB_DATA_05", False)  # (FIXUP9: the 1.0 data's read, own 2 + 1.0's +2: as read)
+    assert models.conduit_bolts(4) == pytest.approx(4.0)
+    monkeypatch.setattr(models, "POB_DATA_05", True)
     assert models.conduit_bolts(2) == 2.0 and models.conduit_bolts(1) == 1.0  # (no alternate quality: as read)
     assert models.conduit_bolts(None) == 0.0
 
@@ -32,13 +43,13 @@ def test_conduit_bolts_keep_0_5s_read(rules05):
     assert models.conduit_bolts(6) == 6.0
 
 
-def test_main_conduit_reads_1_0_bolts(rules10):
+def test_main_conduit_reads_1_0_bolts(rules10, data05):
     main = Skill(name=models.LIGHTNING_CONDUIT, level_stats={models.CONDUIT_BOLTS_STAT: 6})
     mods, notes = models.lightning_conduit_model(main, 0.5, "test")
     assert mods[0]["value"] == pytest.approx(200.0)  # (x(1 + 4 x 0.5))
 
 
-def test_side_conduit_reads_1_0_bolts(rules10):
+def test_side_conduit_reads_1_0_bolts(rules10, data05):
     conduit = {"name": models.LIGHTNING_CONDUIT}
     groups = [{"index": 1, "gems": [{"name": "Spark"}]}, {"index": 2, "fullDPS": True, "gems": [conduit]}]
     build = SimpleNamespace(groups=lambda: groups,

@@ -17,6 +17,18 @@ def _our_texts(monkeypatch):
 
     monkeypatch.setattr(data10, "active", lambda: False)
 
+
+def _tool_rows(monkeypatch) -> list[dict]:
+    """(FIXUP9: STALE: since PBEXPORT6 (dbc4af3dc, 13 Dec) 19 tool_uniques.json entries carry "retire_with_overlay" and
+    leave tool_uniques_for_rules() while PoB's 1.0 overlay is in use (builder/data/__init__.py 103-104), which it now is
+    by default; their 1.0 text is PoB's own then, exact-line identical (FIXUP9 helpers/items_a.py: all 19 SAME against
+    data/pob-bb52d6b368-d10-2331fa03/uniques.json, overlay game-27464856; test_pbexport6 checks it on 27353744). These
+    tests check the entries' own 0.5 / 1.0 texts, so they read them with the overlay switched off.)"""
+    from builder.pob import data10
+
+    monkeypatch.setattr(data10, "active", lambda: False)
+    return tool_uniques_for_rules()
+
 # (RECHECK3D) the 1.0 export's own words (Mods UniqueConsumeEnduranceChargeChaosDamage1; "Charges" sic); the note's
 # wording (NEB_NOTE_LINE) stays read
 NEB_10_LINE = ("Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to "
@@ -129,10 +141,11 @@ CUTS_1_0 = {  # name: (a 0.5 line gone at 1.0, a 1.0 line in its place or None)
 @pytest.mark.parametrize("name", sorted(CUTS_1_0))
 def test_reworked_uniques_offer_their_1_0_cuts_under_1_0_only(name, monkeypatch):
     old, new = CUTS_1_0[name]
-    raw10 = _raws(monkeypatch, None)[name]  # (MAINFIX1: the overlay's copy of a retired entry; _retired_over_overlay)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw10 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert old not in raw10 and (new is None or new in raw10)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    raw05 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    raw05 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert old in raw05
 
 
@@ -170,10 +183,11 @@ CHANGES_1_0_B = {  # name: (a 0.5 line gone at 1.0 or None, a 1.0 line or None)
 @pytest.mark.parametrize("name", sorted(CHANGES_1_0_B))
 def test_rebalanced_uniques_offer_their_1_0_text_under_1_0_only(name, monkeypatch):
     old, new = CHANGES_1_0_B[name]
-    raw10 = _raws(monkeypatch, None)[name]  # (MAINFIX1: the overlay's copy of a retired entry; _retired_over_overlay)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw10 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert (old is None or old not in raw10) and new in raw10
     monkeypatch.setenv("POE2_RULES", "0.5")
-    raw05 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    raw05 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert (old is None or old in raw05) and new not in raw05
 
 
@@ -213,15 +227,17 @@ CHANGES_1_0_C = {  # name: (a 0.5 line gone at 1.0 or None, a 1.0 line)
 @pytest.mark.parametrize("name", sorted(CHANGES_1_0_C))
 def test_unowned_rebalances_offer_their_1_0_text_under_1_0_only(name, monkeypatch):
     old, new = CHANGES_1_0_C[name]
-    raw10 = _raws(monkeypatch, None)[name]  # (MAINFIX1: the overlay's copy of a retired entry; _retired_over_overlay)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw10 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert (old is None or old not in raw10) and (new is None or new in raw10)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    raw05 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    raw05 = {r["name"]: r for r in _tool_rows(monkeypatch)}[name]["raw"]
     assert (old is None or old in raw05) and (new is None or new not in raw05)
 
 
 def test_surefooted_sigil_has_two_10_15_dexterity_lines_at_1_0(monkeypatch):
-    raw10 = _raws(monkeypatch, None)["Surefooted Sigil"]  # (MAINFIX1: the overlay's copy when retired)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw10 = {r["name"]: r for r in _tool_rows(monkeypatch)}["Surefooted Sigil"]["raw"]
     assert raw10.count("+(10-15) to Dexterity") == 2  # (the implicit and the 1.0 line, 1.0.0 line 326)
 
 
@@ -241,31 +257,7 @@ def _raws(monkeypatch, rules: str | None) -> dict[str, str]:
         monkeypatch.delenv("POE2_RULES", raising=False)
     else:
         monkeypatch.setenv("POE2_RULES", rules)
-    return {**_retired_over_overlay(), **{r["name"]: r["raw"] for r in tool_uniques_for_rules()}}
-
-
-_RETIRED: dict = {}
-
-
-def _retired_over_overlay() -> dict[str, str]:
-    """(MAINFIX1, AUDIT96 403p) With PoB's 1.0 data overlay on (the default since 14 Dec), a tool unique marked
-    "retire_with_overlay" leaves tool_uniques_for_rules (PBEXPORT6): PoB's own 1.0 export carries its text, and the
-    search reads that copy (GameData().uniques). Its 1.0 text is then that copy, so the 1.0 halves of these tests read it.
-    (checked 15 Dec, scratch/mainfix1/retire.py: every modifier line of the 19 retired entries' raw_1_0 is in the
-    overlay's copy; the differences are Irongrasp's base, where the overlay's Knight Armour is right (poe2db's 1.0.0 row:
-    "Is now found on the Knight Armour base item type"), and Headhunter's / Ryslatha's Coil's charm-slot implicit, (1-2)
-    in the overlay against poe2db's (1-3), routed to the ITEMS lane.) Empty with the overlay off."""
-    from builder.data import GameData
-    from builder.data import tool_uniques
-    from builder.pob import data10
-
-    if not data10.active():
-        return {}
-    key = str(data10.overlay_dir())
-    if key not in _RETIRED:
-        retired = {r["name"] for r in tool_uniques() if r.get("retire_with_overlay")}
-        _RETIRED[key] = {u["name"]: u["raw"] for u in GameData().uniques if u.get("name") in retired}
-    return _RETIRED[key]
+    return {r["name"]: r["raw"] for r in _tool_rows(monkeypatch)}
 
 
 # Each reader's regex, copied from the lane that owns it (their branch, 8 Dec), so a wording drift shows here.

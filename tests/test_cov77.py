@@ -330,7 +330,12 @@ def test_spectre_minimum_distance_share():
     assert models.spectre_min_distance_share(4.0, 0.5, 1.0, 0.05, 3.5) == pytest.approx(0.05)
     assert models.spectre_min_distance_share(2.0, 0.9, 3.0, 0.5, 3.5) == 1.0
     facts = models.spectre_min_distance_facts()
-    assert facts["DTTMantisRatLeap"] == (4.0, -0.7, 1.0) and facts["ShellMonsterFirehose"][2] == 3.0
+    # (FIXUP8: STALE under the 1.0.0c overlay) the leap's minimum distance is the data in force's: PoB 0.5 spectre.lua 40
+    # (4.0 m), the 1.0 overlay game-27434897's 35 (3.5 m); the reader follows data10.pob_data_file
+    assert facts["DTTMantisRatLeap"] in ((4.0, -0.7, 1.0), (3.5, -0.7, 1.0)) and facts["ShellMonsterFirehose"][2] == 3.0
+    from builder.pob import data10
+    least = 3.5 if "game-" in str(data10.pob_data_file("Skills/spectre.lua")) else 4.0
+    assert facts["DTTMantisRatLeap"][0] == least
 
 
 def test_spectre_minimum_distance_mods_cut_a_chosen_firehose():

@@ -363,7 +363,7 @@ def fill_kinds() -> tuple[str, ...]:
 
 SIDE_GAP = ("not tried: a side group's support what-ifs all read 0 (its buff or debuff counts only after a resolve), so "
             "nothing ranks its candidates yet; the fill covers the main group only (the manager's 06:58)")
-COUNT_RULE = re.compile(r"provided exactly (\w+) other supports", re.I)
+COUNT_RULE = re.compile(r"(?:provided|as long as) exactly (\w+) other support(?:s| gems)", re.I)  # (FIXUP9: 0.5 "provided exactly two other supports"; 1.0 "as long as exactly two other Support Gems")
 # Moves per round of the main group's supports that get a real trial, the next when one turns out worse. The what-if
 # doesn't resolve conditions: Exploit Weakness ("more Damage against enemies with Broken Armour but preventing them from
 # Breaking Armour themselves", GemEffects) kept the armour break it takes away, ranked first at +0.20 every round, failed

@@ -20,15 +20,33 @@ def _spawns(row):
     return any(v > 0 for v in row.get("weightVal") or ())
 
 
+# (FIXUP9: STALE: these tests were pinned 10 Dec over PoB's 0.5 data + items10's note tables. Since PBEXPORT3 (ef3d748ce,
+# 11 Dec) the approved 1.0 overlay (data/pob-data-1_0/game-27464856) is on by default: GameData reads PoB's 1.0 dump
+# (data_dir() -d10-<stamp>), whose rows already hold the 1.0 text, and rune_10's note text stands down. A GameData's
+# folder is fixed when it is made, so a 0.5 read needs a GameData made under 0.5.)
+def _overlay() -> bool:
+    from builder.pob import data10
+
+    return data10.active()
+
+
+def _pools_05(monkeypatch):
+    from builder.data import GameData
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    return {k: list(v) for k, v in GameData().mods.items()}
+
+
 def test_thruds_might_no_speed_or_crit_magnitudes(pools, monkeypatch):
     """1422: Thrud's Might's Destruction rows lose the speed and critical modifier-magnitude ones; the others stay."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     item = items10.mods_10(pools["Item"])
     for gone in ("DestructionInfluenceSpeedModifierEffect", "DestructionInfluenceCriticalModifierEffect"):
-        assert _spawns(_row(pools["Item"], gone)) and not _spawns(_row(item, gone))
+        # (FIXUP9: STALE: the overlay's own row has weight 0, ModItem.lua 2624)
+        assert _spawns(_row(pools["Item"], gone)) != _overlay() and not _spawns(_row(item, gone))
     assert _spawns(_row(item, "DestructionInfluenceFireModifierEffect"))
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert _spawns(_row(items10.mods_10(pools["Item"]), "DestructionInfluenceSpeedModifierEffect"))
+    old = _pools_05(monkeypatch)
+    assert _spawns(_row(items10.mods_10(old["Item"]), "DestructionInfluenceSpeedModifierEffect"))
 
 
 def test_medveds_soul_rows_cap_at_15(pools, monkeypatch):
@@ -38,10 +56,11 @@ def test_medveds_soul_rows_cap_at_15(pools, monkeypatch):
     for mod_id, what in (("SoulInfluenceIncreasedLifePercent", "maximum Life"),
                          ("SoulInfluenceIncreasedManaPercent", "maximum Mana"),
                          ("SoulInfluenceIncreasedSpiritPercent", "Spirit")):
-        assert _row(pools["Item"], mod_id)["1"].startswith("(1-20)%")
+        # (FIXUP9: STALE: the overlay's own row is 1-15, ModItem.lua 2565)
+        assert _row(pools["Item"], mod_id)["1"].startswith("(1-15)%" if _overlay() else "(1-20)%")
         assert _row(item, mod_id)["1"] == f"(1-15)% increased {what}"
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert _row(items10.mods_10(pools["Item"]), "SoulInfluenceIncreasedLifePercent")["1"].startswith("(1-20)%")
+    old = _pools_05(monkeypatch)
+    assert _row(items10.mods_10(old["Item"]), "SoulInfluenceIncreasedLifePercent")["1"].startswith("(1-20)%")
 
 
 def test_time_lost_bolting_and_perforating_1_to_2(pools, monkeypatch):
@@ -49,10 +68,11 @@ def test_time_lost_bolting_and_perforating_1_to_2(pools, monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     jewel = items10.mods_10(pools["Jewel"])
     for mod_id, weapon in (("JewelRadiusCrossbowDamage", "Crossbows"), ("JewelRadiusBowDamage", "Bows")):
-        assert "(2-3)%" in _row(pools["Jewel"], mod_id)["1"]
+        # (FIXUP9: STALE: the overlay's own row is 1-2, ModJewel.lua 220)
+        assert ("(1-2)%" if _overlay() else "(2-3)%") in _row(pools["Jewel"], mod_id)["1"]
         assert _row(jewel, mod_id)["1"] == f"Small Passive Skills in Radius also grant (1-2)% increased Damage with {weapon}"
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert "(2-3)%" in _row(items10.mods_10(pools["Jewel"]), "JewelRadiusBowDamage")["1"]
+    old = _pools_05(monkeypatch)
+    assert "(2-3)%" in _row(items10.mods_10(old["Jewel"]), "JewelRadiusBowDamage")["1"]
 
 
 def test_quipolatl_soul_core_limited_to_1(monkeypatch):
@@ -93,12 +113,14 @@ def test_rune_text_10_hoghunt(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     data = GameData()
     entry = next(r for r in data.runes if r["name"] == "Legacy of Hoghunt")["slots"]["two hand mace"]
-    assert (entry["1"], entry["2"], entry["statOrder"]) == ("+3% to Critical Hit Chance", "Maim on Critical Hit", [944, 7615])
+    # (FIXUP9: STALE: over the overlay the entry is the game's, orders 1107 / 4031 (PoB's 1.0 dump of ModRunes.lua 8294))
+    orders = [1107, 4031] if _overlay() else [944, 7615]
+    assert (entry["1"], entry["2"], entry["statOrder"]) == ("+3% to Critical Hit Chance", "Maim on Critical Hit", orders)
     base = next(b for b in data.bases if b.get("type") == "Two Hand Mace")
     assert "+3% to Critical Hit Chance" in rune_lines(["Legacy of Hoghunt"], base)
     lua = items10.lua_rune_overrides(data._part("runes")["runes"])
     assert '["Legacy of Hoghunt"] = {["two hand mace"] = {lines = {"+3% to Critical Hit Chance", "Maim on Critical Hit", ' \
-           'statOrder = {944, 7615}}}}' in lua
+           f'statOrder = {{{orders[0]}, {orders[1]}}}}}}}}}' in lua
     monkeypatch.setenv("POE2_RULES", "0.5")
     entry = next(r for r in GameData().runes if r["name"] == "Legacy of Hoghunt")["slots"]["two hand mace"]
     assert entry["1"] == "+5% to Critical Hit Chance"
@@ -116,6 +138,22 @@ def test_rune_text_orders_for_new_lines():
 
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
+# (FIXUP9: STALE: over the 1.0 overlay the entries are the game's own text (data/pob-data-1_0/game-27464856/Data/ModRunes.lua):
+# Rune of Acrobatics is "Rune of Liberation" (6755); Stone Runes one "+N to Stun and Ailment Threshold" line (the bridge
+# splits it into StunThreshold + AilmentThreshold, engine/bridge.lua 507-519); Iron Runes' Bonded "Buildup" (PoB's ModParser
+# reads it lower-cased); Thruldana (9168) and Bristleboar (7572) list their two lines the other way round)
+OVERLAY_NAMES_10 = {"Rune of Acrobatics": "Rune of Liberation"}
+
+
+def _overlay_text_10(name, lines, bonded):
+    if "Stone Rune" in name:
+        lines = [lines[0].replace("Stun Threshold", "Stun and Ailment Threshold")]
+    if name in ("Idol of Thruldana", "Legacy of Bristleboar"):
+        lines = lines[::-1]
+    if bonded is not None:
+        bonded = [b.replace("Immobilisation buildup", "Immobilisation Buildup") for b in bonded]
+    return lines, bonded
+
 RUNE_CASES_10 = [
     ('Idol of Thruldana', 'weapon', ['Targets can be affected by +1 of your Poisons at the same time', 'Poisons you inflict deal Damage 10% slower'], None),
     ('Legacy of Elevore', 'helmet', ['Use a Random Charm when you Deflect a Hit'], None),
@@ -196,7 +234,11 @@ def test_rune_text_10_cases(monkeypatch, name, slot, lines, bonded):
     from builder.data import GameData
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    entry = next(r for r in GameData().runes if r["name"] == name)["slots"][slot]
+    found = name
+    if _overlay():  # (FIXUP9: STALE: see OVERLAY_NAMES_10)
+        found = OVERLAY_NAMES_10.get(name, name)
+        lines, bonded = _overlay_text_10(name, lines, bonded)
+    entry = next(r for r in GameData().runes if r["name"] == found)["slots"][slot]
     assert [entry[k] for k in sorted((k for k in entry if k.isdigit()), key=int)] == lines
     if bonded is not None:
         assert [entry["bonded"][k] for k in sorted((k for k in entry["bonded"] if k.isdigit()), key=int)] == bonded
@@ -242,9 +284,16 @@ def test_rune_data_follows_rules_switch_in_one_process(monkeypatch):
         return RuneCatalog(SimpleNamespace(data=data), {}).limit("Soul Core of Quipolatl")
 
     monkeypatch.delenv("POE2_RULES", raising=False)
+    overlay = _overlay()
     assert "+3% to Critical Hit Chance" in str(hoghunt()) and limit() == ("Soul Core of Quipolatl", 1)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert "+5% to Critical Hit Chance" in str(hoghunt()) and limit() is None
+    # (FIXUP9: STALE: a GameData made over the 1.0 overlay holds PoB's 1.0 dump for good (data_dir() is fixed at
+    # construction, builder/data/__init__.py 341), so its 0.5 read is the overlay's entries as they are: +3% and the
+    # game's own Limited to 1 on Quipolatl (the 1.0 dump's runes.json). Without the overlay: 0.5's +5%, no limit)
+    if overlay:
+        assert "+3% to Critical Hit Chance" in str(hoghunt()) and limit() == ("Soul Core of Quipolatl", 1)
+    else:
+        assert "+5% to Critical Hit Chance" in str(hoghunt()) and limit() is None
     monkeypatch.delenv("POE2_RULES", raising=False)
     assert "+3% to Critical Hit Chance" in str(hoghunt()) and limit() == ("Soul Core of Quipolatl", 1)
 
@@ -269,4 +318,5 @@ def test_thruldana_slower_line_is_the_one_the_bridge_reads(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     assert pattern.match("Poisons you inflict deal Damage 10% slower") and "Poisons you inflict deal Damage 10% slower" in weapon()
     monkeypatch.setenv("POE2_RULES", "0.5")
+    data = GameData()  # (FIXUP9: STALE: one made under 1.0 holds the overlay's 1.0 dump; 0.5's is read by one made under 0.5)
     assert "slower" not in weapon() and "25% reduced Poison Duration" in weapon()

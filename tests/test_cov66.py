@@ -45,14 +45,25 @@ def test_every_unique_skill_grant_has_a_holder():
     mods, grants, gems, bases = _rows("Mods"), _rows("ModGrantedSkills"), _rows("SkillGems"), _rows("BaseItemTypes")
     raws = [u["raw"] for u in GameData().uniques]
     handwraps = (ROOT / "builder" / "data" / "stonefist_uniques.json").read_text(encoding="utf-8")
+    # (FIXUP9: STALE: GameData's uniques now come from PoB's 1.0 overlay, which names a gem as the newest export's
+    # BaseItemTypes does: game-26650308's "Spiraling Conspiracy" is game-27464856's "Spiralling Conspiracy", overlay
+    # game-27464856 Data/Uniques/staff.lua 60 (Tangmazu's Perching Staff). A grant counts as held under either name.)
+    newest = sorted((p for p in (ROOT / "data").glob("game-*") if p.name[5:].isdigit()
+                     and (p / "tables" / "BaseItemTypes.json").is_file()), key=lambda p: int(p.name[5:]))
+    renamed = {}
+    if newest and newest[-1] != TABLES.parent:
+        table = json.loads((newest[-1] / "tables" / "BaseItemTypes.json").read_text(encoding="utf-8"))
+        renamed = {r["Id"]: r["Name"] for r in (table["rows"] if isinstance(table, dict) else table)}
     missing = []
     for row in grants:
         mod = mods[row["Mod"]]
         if mod["Id"] in NO_CURRENT_CARRIER or (mod["Id"] in GONE_GRANTS_10 and rules10.on()):
             continue
-        skill = bases[gems[row["Skill"]]["BaseItemType"]]["Name"]
-        line = re.compile(r"Grants? Skill:.*\b" + re.escape(skill) + r"\b")
-        if not any(line.search(raw) for raw in raws) and skill not in handwraps:
+        base = bases[gems[row["Skill"]]["BaseItemType"]]
+        skill = base["Name"]
+        names = {skill, renamed.get(base["Id"]) or skill}
+        line = re.compile(r"Grants? Skill:.*\b(?:" + "|".join(map(re.escape, sorted(names))) + r")\b")
+        if not any(line.search(raw) for raw in raws) and not any(n in handwraps for n in names):
             missing.append((mod["Id"], skill))
     assert not missing, f"unique skill grants no unique in our data holds: {missing}"
 

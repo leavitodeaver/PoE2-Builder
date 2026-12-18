@@ -81,12 +81,29 @@ def test_innate_rulings_keep_damage_open_and_maim_modelled():
 
 def test_granted_skill_rows_find_the_skills_pob_lacks():
     from builder.ledger.coverage import GRANT_ASCENDANCIES, game_tables_dir, granted_skill_rows
+    from builder.pob import data10
+
+    import re
+
+    from builder.ledger.coverage import POB_SRC
+
     rows = {r["skill"]: r for r in granted_skill_rows(game_tables_dir())}
-    assert rows["LightlessStalkerPlayer"]["line"] == "Grants Skill: Level (1-20) Lightless Stalker"
-    assert rows["LightlessStalkerPlayer"]["reach"] == 1.0 and rows["LightlessStalkerPlayer"]["dnt"]  # its gem: [DNT]
-    assert rows["HazardousHoldoutPlayer"]["dnt"]  # Kinetic Bash: its own text opens "[DNT]"
-    assert rows["CommandDeathFromAbovePlayer"]["line"] == "Grants Skill: Supporting Fire"  # PoB's own tree text
-    assert rows["CommandDeathFromAbovePlayer"]["reach"] == 1 / GRANT_ASCENDANCIES
+    # (FIXUP9: STALE: the rows check the skill files PoB itself reads (data10.pob_data_file): the 1.0 overlay holds
+    # LightlessStalkerPlayer and HazardousHoldoutPlayer (vendor 0.5 doesn't), so PoB doesn't lack them there)
+    pob = set()
+    for path in (POB_SRC / "Data" / "Skills").glob("*.lua"):
+        pob |= set(re.findall(r'^skills\["([^"]+)"\]', data10.pob_data_file(f"Skills/{path.name}").read_text(
+            encoding="utf-8"), re.M))
+    assert not pob & set(rows)
+    if "LightlessStalkerPlayer" in rows:  # (each named case where the tables in force still grant it)
+        assert rows["LightlessStalkerPlayer"]["line"] == "Grants Skill: Level (1-20) Lightless Stalker"
+        assert rows["LightlessStalkerPlayer"]["reach"] == 1.0 and rows["LightlessStalkerPlayer"]["dnt"]  # its gem: [DNT]
+    if "HazardousHoldoutPlayer" in rows:
+        assert rows["HazardousHoldoutPlayer"]["dnt"]  # Kinetic Bash: its own text opens "[DNT]"
+    if "CommandDeathFromAbovePlayer" in rows:
+        assert rows["CommandDeathFromAbovePlayer"]["line"] == "Grants Skill: Supporting Fire"  # PoB's own tree text
+        assert rows["CommandDeathFromAbovePlayer"]["reach"] == 1 / GRANT_ASCENDANCIES
+    assert rows  # (the 1.0 tables still grant skills PoB lacks)
     assert "HeraldOfAshPlayer" not in rows  # PoB has the gem itself
 
 

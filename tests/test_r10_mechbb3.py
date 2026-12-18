@@ -9,16 +9,11 @@ from builder.search.models import Skill
 
 @pytest.fixture(autouse=True)
 def _pob_data_05(monkeypatch):
-    """(MAINFIX1, AUDIT96 403p) This file pins its 1.0 corrections over PoB's 0.5 numbers: models.pob_data_05() and
-    data10.active() say which PoB data is in force, and the corrections step aside over PoB's approved 1.0 data overlay
-    (on by default since 14 Dec), whose numbers are 1.0's already. So every test here sets the 0.5 data; a test that
-    sets models.POB_DATA_05 itself still wins. (checked for Earthshatter: the overlay's act_str.lua spike_slam_max_spikes
-    by level, 5 / 6 / 7 / ... / 9 at 20, equals models.EARTHSHATTER_SPIKES_1_0; AUDIT96 checked the cast times. The
-    overlay side of the other corrections here is pinned by no test: UNVERIFIED per model.)"""
-    from builder.pob import data10
-
+    """(FIXUP11, the manager's 18 Dec 01:29 decision: the approved 1.0 overlay stays ON; tests are made data-aware) Each
+    1.0 correction tested here applies only while PoB's data is 0.5's (models.pob_data_05): over the overlay the data
+    carries the 1.0 numbers itself and the code stands down (right). The tests pin the 0.5-data path they test (as
+    test_r10_mechbc1, FIXUP8); test_overlay_stands_down below checks the stand-down."""
     monkeypatch.setattr(models, "POB_DATA_05", True)
-    monkeypatch.setattr(data10, "active", lambda *a, **k: False)
 
 
 @pytest.fixture
@@ -385,3 +380,12 @@ def test_1052_arctic_armour_level_20_matches_the_note():
 def test_1052_arctic_armour_by_level_under_0_5(rules05, monkeypatch):
     mods, notes = _arctic_bursting(monkeypatch, 5)
     assert not [m for m in mods if m.get("name") == "Damage"] and "1052" not in notes[0]["basis"]
+
+
+def test_overlay_stands_down(rules10, monkeypatch):
+    """(FIXUP11) Over the approved 1.0 overlay (models.pob_data_05 False) the by-level corrections above stand down:
+    PoB's data already holds the 1.0 numbers, so applying them again would count them twice."""
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.gem_damage_1_0(Skill(name="Essence Drain", group=2, stat_set="Damage over Time", gem_level=20)) == ([], [])
+    mods, _ = _arctic_bursting(monkeypatch, 20)
+    assert not [m for m in mods if m.get("name") == "Damage"]

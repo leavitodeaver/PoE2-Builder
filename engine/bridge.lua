@@ -7251,6 +7251,7 @@ local function installDerived()
 			end
 		end
 	end
+	bridge.installArcaneArchery()  -- (FIXUP8: a Wand beside a Bow under the 1.0 keystone; the function's note)
 	-- (R10 MECHBB4, 1.0.0 line 925) What a skill can do again under 1.0 that PoB's 0.5 data still forbids: Galvanic Rounds
 	-- (PoB 0.5's Shockburst Rounds, ShockburstRoundsPlayer) "No longer has Cannot Shock": both its stat sets carry
 	-- never_shock (SkillStatMap: flag CannotShock), so under 1.0 the skill's OWN CannotShock flags (source "Skill:<id>")
@@ -9339,6 +9340,8 @@ installRadiusModel = function()
 		if talisman then
 			build.spec.allocNodes[39935] = talisman
 		end
+		-- (FIXUP8) a Wand beside a Bow under Arcane Archery: its mods at x0.5 for this call (bridge.arcaneArcheryWand)
+		local wandUndo = build and buildArg == build and bridge.arcaneArcheryWand(override) or nil
 		-- Put PoB's own node sets back whatever happens, and pass every result through
 		local function restore(ok, ...)
 			for i = #swapped, 1, -1 do
@@ -9346,6 +9349,9 @@ installRadiusModel = function()
 			end
 			if talisman then
 				build.spec.allocNodes[39935] = nil
+			end
+			if wandUndo then
+				wandUndo()
 			end
 			if not ok then
 				error((...), 0)
@@ -9864,6 +9870,115 @@ end
 -- weapon it may go with again and the off hand is still empty (restored), so an item trial's put-back restores it; an
 -- explicit equip into the off hand drops it. Both are in the reply (state.Build.equip keeps its own list in step).
 -- (bridge.offhandStash and bridge.offhandRule: fields, not top-level locals: the main chunk is at the 200-local limit)
+-- (FIXUP8; MECHR18's find via the manager 17 Dec 05:51, an UNDERCOUNT: the keystone could never be used) Arcane Archery,
+-- the 1.0 keystone (tree node 55208; 1.0 KeywordPopups ArcaneArchery: "You can equip a Wand while wielding a Bow" /
+-- "50% less bonuses gained from Equipped Wand"; the 1.0.0 patch note, line 833, says "50% reduced": the same x0.5 while
+-- nothing else changes the wand's bonuses: wand_mod_effect_+% ("#% increased / reduced bonuses gained from Equipped
+-- Wand") and its virtual twin have no carrier, nor has can_equip_wand_with_bow (checked: 1.0 game-27434897 Stats.json
+-- ids holding "wand"; Mods / PassiveSkills / GrantedEffectStatSets(PerLevel) / BuffDefinitions / SoulCoreStats; poe2db
+-- not consulted: UNVERIFIED there). PoB parses neither line, and its slot rule
+-- (ItemsTab:IsItemValidForSlot 2712-2713) takes only a Quiver beside a Bow, so offhandRule set the Wand aside.
+-- (1) While the build holds the keystone, a Wand is valid in the off hand of a Bow (each weapon set).
+-- (2) The Wand's modifiers count at x0.5 (bridge.arcaneArcheryWand, from wrappedInitEnv), each through PoB's own
+--     ScaleAddMod (+levels floored, other values truncated: PoB's rounding for scaled item mods; the game's rounding
+--     UNVERIFIED). The Wand's granted skill (its implicit "Grants Skill") keeps its level (UNVERIFIED whether the game
+--     counts a granted skill among the "bonuses"; MEDIUM: a skill is no numeric bonus).
+-- PoB gives a Wand no attack data (Bases/wand.lua: no `weapon` table; Item.lua 2501), so beside a Bow it is neither
+-- dual wielding (CalcPerform 355) nor an off hand that disables a bow skill (CalcActiveSkill 559): nothing else to undo.
+function bridge.arcaneArcheryOn(override)
+	local spec = build and build.spec
+	local function named(node)
+		return type(node) == "table" and node.dn == "Arcane Archery"
+	end
+	if override and override.removeNodes then
+		for node in pairs(override.removeNodes) do
+			if named(node) or (spec and spec.nodes and named(spec.nodes[node])) then
+				return false
+			end
+		end
+	end
+	if override and override.addNodes then
+		for node in pairs(override.addNodes) do
+			if named(node) then
+				return true
+			end
+		end
+	end
+	for _, node in pairs(spec and spec.allocNodes or { }) do
+		if named(node) then
+			return true
+		end
+	end
+	return false
+end
+
+function bridge.installArcaneArchery()
+	local class = common and common.classes and common.classes["ItemsTab"]
+	local valid = class and class.IsItemValidForSlot
+	if not valid or class.ledgerArcaneArchery then
+		return
+	end
+	class.ledgerArcaneArchery = true
+	class.IsItemValidForSlot = function(self, item, slotName, itemSet, ...)
+		local main = ({ ["Weapon 2"] = "Weapon 1", ["Weapon 2 Swap"] = "Weapon 1 Swap" })[slotName]
+		if main and item and item.type == "Wand" then
+			local set = itemSet or self.activeItemSet or { }
+			local slot = set[main] or self.slots[main]
+			local id = slot and slot.selItemId
+			local held = id and id ~= 0 and self.items[id] or nil
+			if held and held.base and held.base.type == "Bow" and bridge.arcaneArcheryOn() then
+				return true
+			end
+		end
+		return valid(self, item, slotName, itemSet, ...)
+	end
+end
+
+-- Called by wrappedInitEnv before PoB's initEnv: each weapon set whose main hand is a Bow and off hand a Wand, under
+-- the keystone, has the Wand's mod list read at x0.5 for this one call. Returns the undo (or nil).
+function bridge.arcaneArcheryWand(override)
+	local tab = build and build.itemsTab
+	if not tab or not bridge.arcaneArcheryOn(override) then
+		return nil
+	end
+	local function held(name)
+		if override and override.repSlotName == name then
+			return override.repItem
+		end
+		local slot = tab.slots[name]
+		local id = slot and slot.selItemId
+		return id and id ~= 0 and tab.items[id] or nil
+	end
+	local undo = { }
+	for _, pair in ipairs({ { "Weapon 1", "Weapon 2" }, { "Weapon 1 Swap", "Weapon 2 Swap" } }) do
+		local bow, wand = held(pair[1]), held(pair[2])
+		if bow and bow.base and bow.base.type == "Bow" and wand and wand.type == "Wand"
+				and rawget(wand, "GetActiveModListForSlotNum") == nil and wand.GetActiveModListForSlotNum then
+			local read = wand.GetActiveModListForSlotNum
+			wand.GetActiveModListForSlotNum = function(self, ...)
+				local scaled = new("ModList")
+				for _, mod in ipairs(read(self, ...) or { }) do
+					if tostring(mod.name):match("^Multiplier:QualityOn") then
+						scaled:AddMod(mod)  -- (the slot's quality count, not a bonus)
+					else
+						scaled:ScaleAddMod(mod, 0.5)
+					end
+				end
+				return scaled
+			end
+			undo[#undo + 1] = wand
+		end
+	end
+	if #undo == 0 then
+		return nil
+	end
+	return function()
+		for _, wand in ipairs(undo) do
+			wand.GetActiveModListForSlotNum = nil
+		end
+	end
+end
+
 function bridge.offhandRule(args)
 	local stash = bridge.offhandStash or { }
 	bridge.offhandStash = stash
@@ -10880,10 +10995,13 @@ local function installGroupAssumptions()
 		-- it (checked: every carrier in both vendor PoB copies' Data/Skills: 9 of 10 have totem = true in baseFlags or
 		-- addFlags; poe2db Tawhoa's Tending shows "base skill is totemified [1]" on the skill, current). Only the Totem
 		-- keyword is added (the modifiers' match), not the totem flag's placement / count side effects
+		-- (FIXUP10) 1.0 renamed the stat skill_used_by_totem (game-27464856: base_skill_is_totemified is in no skill; the new
+		-- id sits on the same carriers: Tawhoa's Vengeance, Shockwave Totem's quake, the Ballistas' projectiles, the Effigy
+		-- projectiles, Mortar Cannon, Ancestral Warrior / Spell Totem supports, Izaro's prototype pulse): both ids are read
 		local statList = holder and holder.statSet and holder.statSet.stats
 		if cfg and statList and not (holder.skillFlags and holder.skillFlags.totem) then
 			for _, stat in ipairs(statList) do
-				if stat == "base_skill_is_totemified" then
+				if stat == "base_skill_is_totemified" or stat == "skill_used_by_totem" then
 					cfg.keywordFlags = require("bit").bor(cfg.keywordFlags or 0, KeywordFlag.Totem)
 					break
 				end
@@ -12203,6 +12321,14 @@ function bridge.battershoutHit(args)
 			local skill = ok and env and env.player.mainSkill
 			if skill and skill.activeEffect.grantedEffect.id == "TriggeredBattershoutExplosionPlayer" then
 				skill.skillData.PhysicalMin, skill.skillData.PhysicalMax = args.base or 0, args.base or 0
+				-- (FIXUP10, an UNDERCOUNT over the 1.0 overlay) 1.0 gives the explosion its own flat base
+				-- (secondary_minimum / maximum_base_physical_damage -> SkillData PhysicalMin / Max), and CalcOffence re-applies the
+				-- SkillData mods in order (vendor CalcOffence 738), so the flat part overwrote args.base and the 40% of the Broken
+				-- Armour never reached PoB (test_battershout: 79.58 at base 1000 and at 2000). args.base already holds both parts
+				-- (assumptions.battershout: the Armour share + mecha2.battershout_flat), so ours goes in last and is the one applied
+				for _, key in ipairs({ "PhysicalMin", "PhysicalMax" }) do
+					skill.skillModList:NewMod("SkillData", "LIST", { key = key, value = args.base or 0 }, "Bridge")
+				end
 				skill.skillTypes[SkillType.Warcry] = true
 				skill.skillCfg.keywordFlags = require("bit").bor(skill.skillCfg.keywordFlags or 0, KeywordFlag.Warcry)
 				if pcall(calcs.perform, env, true) then

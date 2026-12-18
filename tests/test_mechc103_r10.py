@@ -153,6 +153,11 @@ def test_uhtred_rite_1_0_counts_8_seconds_after_a_life_flask_use(monkeypatch):
     from builder.search import flasks
 
     monkeypatch.delenv("POE2_RULES", raising=False)
+    # (FIXUP9: STALE: the cancel of PoB's during-effect 20% is for PoB 0.5 data only (GAP6; vendor other.lua 19613
+    # ..._during_life_flask 20); the 1.0.0c overlay data/pob-data-1_0/game-27464856 Skills/other.lua 19691 carries
+    # ..._if_used_life_flask_in_past_8_seconds, unmapped, so nothing to cancel there: pinned 0.5 data, 1.0 data below)
+    from builder.search import models
+    monkeypatch.setattr(models, "POB_DATA_05", True)
     monkeypatch.setattr(flasks, "uses_per_second", lambda info, gain, raw, pool: (0.1, "every 10 s"))
     monkeypatch.setattr(flasks.Charges, "of", classmethod(lambda cls, build: None))
     flask = SimpleNamespace(name="Ultimate Life Flask", raw="Ultimate Life Flask")
@@ -162,6 +167,9 @@ def test_uhtred_rite_1_0_counts_8_seconds_after_a_life_flask_use(monkeypatch):
     mods, rows = flasks.uhtred_rite_10(build, "Spark")
     assert mods[0]["condition"] == "UsingLifeFlask" and mods[0]["value"] == pytest.approx(-16.667, abs=1e-3)
     assert mods[1]["value"] == pytest.approx(16.0) and "80%" in rows[0]["value"]
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    mods10, _ = flasks.uhtred_rite_10(build, "Spark")
+    assert [m["value"] for m in mods10] == [pytest.approx(16.0)] and "condition" not in mods10[0]
     build.main_group = lambda: {"gems": [{"name": "Spark"}]}
     assert flasks.uhtred_rite_10(build, "Spark") == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
@@ -326,6 +334,10 @@ def test_mysticism_1_0_more_spell_damage_and_costs_from_energy_shield(monkeypatc
     """1.0.0 lines 1289-1290: Mysticism I / II give 15% / 20.25% more Spell Damage on Full Energy Shield (PoB's 30% / 40%
     increased cancelled) and the main skill's Mana cost paid from Energy Shield on the same condition; 0.5: nothing."""
     monkeypatch.delenv("POE2_RULES", raising=False)
+    # (FIXUP9: STALE: the 0.5 increased is cancelled over PoB 0.5 data only (GAP4); the 1.0.0c overlay's Mysticism I / II
+    # (data/pob-data-1_0/game-27464856 Skills/sup_int.lua 6811-6860) carry skill_mysticism_effect_+% instead: pinned)
+    from builder.search import models
+    monkeypatch.setattr(models, "POB_DATA_05", True)
     mods, rows = recovery.mysticism_10({"ManaCost": 20.0}, "Spark", ["Mysticism I", "Mysticism II"])
     lines = {(m["line"], m["scale"]) for m in mods if "line" in m}
     assert ("1% increased Spell Damage while on Full Energy Shield", -30.0) in lines
@@ -336,6 +348,9 @@ def test_mysticism_1_0_more_spell_damage_and_costs_from_energy_shield(monkeypatc
     assert raw["ManaCost"]["value"] == -100.0 and raw["ESCostNoMult"]["value"] == 20.0
     assert all(m["condition"] == "FullEnergyShield" for m in raw.values())
     assert rows[0]["label"] == "Mysticism II (1.0)*"
+    monkeypatch.setattr(models, "POB_DATA_05", False)  # (FIXUP9: over the 1.0 data: no increased to cancel)
+    mods10, _ = recovery.mysticism_10({"ManaCost": 20.0}, "Spark", ["Mysticism I", "Mysticism II"])
+    assert not any("increased" in m.get("line", "") for m in mods10)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.mysticism_10({"ManaCost": 20.0}, "Spark", ["Mysticism I"]) == ([], [])
 

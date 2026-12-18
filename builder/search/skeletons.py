@@ -254,6 +254,19 @@ def passive_ascendancy(ctx: Context, name: str) -> str | None:
     return next((n.get("ascendancy") for n in ctx.data.tree["nodes"] if n.get("name") == name), None)
 
 
+def passive_names(ctx: Context) -> frozenset[str]:
+    """(FIXUP8) Every node name of the tree the search plans on (cached on the context's data)."""
+    data = ctx.data
+    names = getattr(data, "_fixup8_passive_names", None)
+    if names is None:
+        names = frozenset(n.get("name") for n in data.tree["nodes"] if n.get("name"))
+        try:
+            data._fixup8_passive_names = names
+        except AttributeError:  # (a frozen / slotted stand-in: no cache)
+            pass
+    return names
+
+
 GIANTS_BLOOD_SWITCH = "POE2_SEARCH_GIANTS_BLOOD"
 
 
@@ -267,8 +280,64 @@ def open_pair(rule: dict) -> bool:
     return value == "all" or rule["off_hand"] in {v.strip() for v in value.split(",")}
 
 
+# (FIXUP9) the most passive points the campaign's quests give: PoB's Data/QuestRewards.lua holds 12 rewards of 2 (24);
+# under the 1.0 rules the bridge swaps the four Interlude books for four Act 5 / 6 books of 2 (BRIDGE_QUEST.GONE_10 /
+# NEW_10), still 24. An upper bound (the level's reached rewards are the bridge's): passive_in_reach never under-offers.
+QUEST_POINTS_MAX = 24
+
+
+def passive_in_reach(ctx: Context, class_name: str, passive: str) -> bool:
+    """(FIXUP9) Whether a main-tree passive is within the request's points from the class start: its hop distance (one
+    point a node) against the level's points (level - 1), every quest point (QUEST_POINTS_MAX) and the request's extra
+    points. A passive off the main tree, or not on the tree, isn't judged here (True)."""
+    distances = ctx.main_tree_distances(class_name)
+    hops = [distances[n["id"]] for n in ctx.data.tree["nodes"] if n.get("name") == passive and n["id"] in distances]
+    if not hops:
+        return True
+    points = max(ctx.level - 1, 0) + QUEST_POINTS_MAX + int(getattr(ctx.request, "extra_passive_points", 0) or 0)
+    return min(hops) <= points
+
+
+def lazy_named(ctx: Context, rule: dict, named: bool) -> bool:
+    """(FIXUP9) Whether the request names a lazy pair, so it is built up front: its main-hand type with a weapon off hand
+    (`named`), a required item of the off hand's kind (a required Wand), or the pair's passive required."""
+    if named or rule["passive"] in ctx.compiled.request.require.passives:
+        return True
+    return rule["off_hand"] in {kind for _, kind, _ in required_items.required_hand_items(ctx)}
+
+
+def lazy_passives() -> frozenset[str]:
+    """(FIXUP9) The passives of game_rules' lazy pairs (Arcane Archery)."""
+    return frozenset(r["passive"] for r in game_rules().passive_exceptions if r.get("lazy"))
+
+
+def lazy_twins(ctx: Context, skeletons: list[Skeleton], have: set[str] = frozenset()) -> list[Skeleton]:
+    """(FIXUP9; the manager 17 Dec 07:46) The lazy pairs' setups (Arcane Archery: a Bow + Wand) for these skeletons:
+    the twin of each plain one (no passive / unique route, not seeded) with the same ascendancy, skill and main hand,
+    built through enumerate_skeletons (its swap, required-item and holder rules) with the lazy rows open, where the
+    keystone is in reach of the level's points. `have`: labels already in the run (not built twice)."""
+    passives = lazy_passives()
+    if not passives:
+        return []
+    mains = {r["main_hand"] for r in game_rules().passive_exceptions if r.get("lazy")}
+
+    def key(s: Skeleton) -> tuple:
+        return s.ascendancy, s.main_skill, s.weapon, s.weapon_sub, s.granted_by
+
+    want = {key(s) for s in skeletons
+            if s.weapon in mains and not s.requires_passive and not s.requires_unique and not s.seeded}
+    found: list[Skeleton] = []
+    seen = set(have) | {s.label for s in skeletons}
+    for skill in dict.fromkeys(k[1] for k in want):
+        for twin in enumerate_skeletons(ctx, [skill], lazy=True)[0]:
+            if twin.requires_passive in passives and key(twin) in want and twin.label not in seen:
+                seen.add(twin.label)
+                found.append(twin)
+    return found
+
+
 def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon_unique: str | None = None,
-                               named_only: bool = False) -> list[tuple[str | None, str | None, str, str]]:
+                               named_only: bool = False, lazy: bool = False) -> list[tuple[str | None, str | None, str, str]]:
     """(weapon, sub-type, offhand, passive): off hands a passive lets a main hand hold (game_rules.yaml
     off_hand.passive_exceptions: Instruments of Power, a Disciple of Varashta notable, lets a caster Staff hold a
     Focus), for this ascendancy and request (its offhand choice, banned passives and item classes). A `named_only` rule
@@ -292,9 +361,18 @@ def passive_offhand_archetypes(ctx: Context, skill: str, ascendancy: str, weapon
         if (rule.get("named_only") and not named and not open_pair(rule)) \
                 or (named_only and not rule.get("named_only")):
             continue
+        # (FIXUP9) a lazy pair (Arcane Archery's Bow + Wand) up front only when the request names it; otherwise only on
+        # lazy_twins' call (`lazy`), and only where the keystone is in reach of the level's points
+        if rule.get("lazy") and not lazy_named(ctx, rule, named) \
+                and not (lazy and passive_in_reach(ctx, ctx.class_of[ascendancy], passive)):
+            continue
         if offhand in forbidden or choice not in _OFFHAND_CHOICES.get(offhand, (Offhand.ANY, Offhand.WEAPON)):
             continue
         routes = [passive]
+        # (FIXUP8) a passive the searched tree lacks can't be allocated: no setup needs it (Arcane Archery, a 1.0
+        # keystone, under the 1.0 rules on PoB's 0_5 tree; the older rows' passives are in both trees, checked)
+        if passive not in passive_names(ctx) and passive not in ctx.compiled.filters.forbidden_passives:
+            continue
         if passive in ctx.compiled.filters.forbidden_passives:
             # (SEARCHD3 / SEARCHD4, A42-7) a banned passive: each unique carrying its effect holds the pair instead, one
             # skeleton per unique (The Bringer of Rain's Helmet and Treefingers' Gloves), the search's score choosing
@@ -787,7 +865,8 @@ def fits_holders(ctx: Context, weapon: str | None, offhand: str | None) -> bool:
     return True
 
 
-def enumerate_skeletons(ctx: Context, skills: list[str]) -> tuple[list[Skeleton], list[str]]:
+def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> tuple[list[Skeleton], list[str]]:
+    """`lazy` (FIXUP9; lazy_twins) opens game_rules' lazy pairs (Arcane Archery's Bow + Wand) to every skill."""
     problems: list[str] = []
     ascendancies = usable_ascendancies(ctx)
     if not ascendancies:
@@ -805,7 +884,7 @@ def enumerate_skeletons(ctx: Context, skills: list[str]) -> tuple[list[Skeleton]
                 for weapon, sub, offhand in archetypes:
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand))
                 # off hands a passive allows (Instruments of Power: a Staff with a Focus), the passive required
-                for weapon, sub, offhand, passive in passive_offhand_archetypes(ctx, skill, ascendancy):
+                for weapon, sub, offhand, passive in passive_offhand_archetypes(ctx, skill, ascendancy, lazy=lazy):
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand,
                                               **route_fields(passive)))
                     extra.add(weapon)

@@ -42,24 +42,20 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
 def test_1_0_rules_keep_the_gone_gems_out_of_the_offers(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     from builder.search.context import BACK_IN_1_0  # (GAP6: Freezefork / Flamepierce, 1.0 Lineage Supports again)
+    # (FIXUP11, the manager's 18 Dec 01:29 overlay-on decision) plus, over the approved 1.0 overlay, the stub gems our
+    # game data doesn't mark live (context.gone_gems, PBEXPORT1: data10.stub_gems_not_live; none on PoB's own data)
     from builder.pob import data10
 
-    # (MAINFIX1, AUDIT96 403p) plus, with PoB's 1.0 data overlay on (the default since 14 Dec), the gems its stubs add
-    # that our game data doesn't mark live (data10.stub_gems_not_live: Hypothermia, Shield Throw, ...; {} with it off)
-    assert set(gone_gems()) == (set(GONE_GEMS) - set(BACK_IN_1_0)) | set(GONE_GEMS_10) | set(data10.stub_gems_not_live())
+    assert set(gone_gems()) == ((set(GONE_GEMS) - set(BACK_IN_1_0)) | set(GONE_GEMS_10)
+                                | set(data10.stub_gems_not_live()))
     ctx = _ctx()
     for name in ("Volatility", "Catharsis", "Bleed IV", "Fire Penetration I", "Refutation", "Bounty II", "Syzygy"):
         assert name not in ctx.gems and not ctx.allowed_gem(name)
-        if name == "Fire Penetration I" and data10.active():
-            # (MAINFIX1, AUDIT96 403p) 1.0.0 line 1254: "existing items have been converted into the new Elemental
-            # Penetration Support". PoB's 1.0 data overlay names that gem id (SupportGemFirePenetration) Elemental
-            # Penetration, so the old name isn't in its data, and the converted gem is.
-            assert "Elemental Penetration" in ctx.any_gems
-            continue
-        assert name in ctx.any_gems  # an imported copy is still read
+        # an imported copy is still read, where PoB's data carries the gem (FIXUP11: the 1.0 overlay's Gems.lua drops
+        # Fire Penetration I altogether, only II is left)
+        assert name in ctx.any_gems or (data10.active() and name == "Fire Penetration I")
     assert ctx.gem_price("Brutus' Brain") is None  # a lineage support 1.0 stops giving is never bought either
-    # (MAINFIX1) PoB's 1.0 data overlay names Bounty I / Pin I by their 1.0 names (game-27404403 BaseItemTypes:
-    # SupportGemBounty "Bounty", SupportGemPin "Pin"; 1.0.0 line 1303: "Pin I: Has been renamed to Pin")
+    # (FIXUP11: the 1.0 overlay's Gems.lua names them 'Bounty' / 'Pin', both live, offered under those names)
     kept = {"Bounty", "Pin"} if data10.active() else {"Bounty I", "Pin I"}
     assert kept | {"Alignment I", "Leylines"} <= set(ctx.gems)
     assert "Branching Fissures II" not in ctx.gems  # (RECHECK1: no crafting type in the 1.0 export)
@@ -446,11 +442,9 @@ def test_inferno_has_its_own_family_in_1_0(monkeypatch):
     one-a-family check lets it beside Eternal Flame I / II; 0.5 keeps the shared family."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     gems = _ctx().gems
-    # (MAINFIX1, AUDIT96 403p) PoB's 0.5 data names the gem "Eternal Flame III"; PoB's 1.0 data overlay (on by default
-    # since 14 Dec) names it "Inferno", the 1.0 name. Under either, the gem has its own family.
-    third = [name for name in ("Eternal Flame III", "Inferno") if name in gems]
-    assert third and all(gems[name]["families"] == ["Inferno"] for name in third)
-    assert gems["Eternal Flame I"]["families"] == ["EternalFlame"]
+    # (FIXUP11: over the 1.0 overlay PoB's data names the gem 'Inferno' itself, its own family there too)
+    third = "Eternal Flame III" if "Eternal Flame III" in gems else "Inferno"
+    assert gems[third]["families"] == ["Inferno"] and gems["Eternal Flame I"]["families"] == ["EternalFlame"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert _ctx().gems["Eternal Flame III"]["families"] == ["EternalFlame"]
 

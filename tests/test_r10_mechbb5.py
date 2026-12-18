@@ -9,6 +9,16 @@ import pytest
 
 from builder.search import assumptions, models
 from builder.search.models import Skill
+
+
+@pytest.fixture(autouse=True)
+def _pob_data_05(monkeypatch):
+    """(FIXUP11, the manager's 18 Dec 01:29 overlay-on decision) The 1.0 totem cost corrections tested here apply over
+    PoB's 0.5 costs only (models._totem_costs_on_05_data); over the approved 1.0 overlay PoB reads 1.0's own costs
+    (Ancestral Warrior Totem: no cost at all, overlay act_str.lua; vendor 0.5: 91 Mana at level 20) and they stand down:
+    right. The tests feed 0.5-data costs, so they pin that path; test_totem_costs_stand_down_over_the_overlay checks the
+    stand-down."""
+    monkeypatch.setattr(models, "POB_DATA_05", True)
 import math
 
 
@@ -407,3 +417,11 @@ def test_forge_hammer_and_starborn_make_molten_fissures():
     # both lay every Fissure at the boss (spiral / nova): no arc share
     for name in ("Forge Hammer", "Starborn Onslaught"):
         assert models.molten_fissures_a_use(name, {"base_number_of_fissures": 5}, {}, [], 0.5) == 5
+
+
+def test_totem_costs_stand_down_over_the_overlay(monkeypatch):
+    """(FIXUP11) over the 1.0 overlay the placement / use factors are 1: PoB's own 1.0 costs are used as read."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.totem_place_cost_1_0("Ancestral Warrior Totem") == (1.0, "")
+    assert models.totem_place_cost_1_0("Shockwave Totem") == (1.0, "")

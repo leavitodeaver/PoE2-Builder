@@ -28,7 +28,12 @@ def test_one_reader_of_poe2_tree(clean, value, wanted):
     assert (game_data.tree_switch() == "1.0") is wanted
     assert tree10.wanted() is wanted  # (the search's PoB switch reads the same answer)
     clean.setattr(tree10, "stamp", lambda: "s9")
-    assert replay.rules_tag() == ("r10t10-s9" if wanted else "r10")
+    # (FIXUP11, the manager's 18 Dec 01:29 overlay-on decision) the PoB data in force follows: "-d10-<stamp>" while
+    # the approved 1.0 overlay is active (replay.rules_tag, PBEXPORT1), nothing on PoB's own data
+    from builder.pob import data10
+
+    data = ("-d10-" + data10.stamp()) if data10.active() else ""
+    assert replay.rules_tag() == ("r10t10-s9" if wanted else "r10") + data
 
 
 def test_the_bridge_reads_the_one_reader():

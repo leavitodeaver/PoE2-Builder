@@ -41,8 +41,9 @@ RULES = {
                    "jewel's crafted 'Effect of Prefixes / Suffixes' shape (the user, 24 Oct)",
     "mod_group": "One modifier per mod group (PoB's group; each of its 1,125 groups holds one game Mods.Families set, "
                  "checked 23 Nov), with the skill-level family IncreaseSocketedGemLevel as one group (R54-9, SEARCHB7)",
-    "tag_conflict": "No ordinary modifier beside a modifier whose tags give it zero spawn weight (PoB ModItem's tags and "
-                    "weights, from the game's Mods; e.g. no_cold_spell_mods on a caster's spell-damage prefix)",
+    "tag_conflict": "No ordinary modifier beside modifiers whose tags give it zero spawn weight in EVERY order they could "
+                    "have rolled (PoB ModItem's tags and weights, from the game's Mods; e.g. no_cold_spell_mods on a "
+                    "caster's spell-damage prefix; a one-way pair is legal when the blocked mod came first, FIXUP11)",
     "game_family": "UNVERIFIED: two lines of one game family in different PoB groups (R54-9: only the skill-level family "
                    "is verified; 65 of 390 families span several PoB groups)",
     "crafted_limit": "One crafted modifier per item, two with Astrid's Creativity (0.5.0: 'items can only have 1 crafted "
@@ -361,12 +362,28 @@ class Checker:
             elif alloy > crafted_limit:
                 need = "" if crafted_limit > 1 else f", and no {ASTRID}"
                 out.append(Finding("crafted_limit", ILLEGAL, f"{alloy} crafted lines, the limit here is {crafted_limit}{need}"))
-            for row, _, text in reading:
-                if row.kind != "natural" or converted(row, text) or influenced:
-                    continue
-                by = [o.id for o, _, t in reading if o is not row and o.adds & row.blocked and not converted(o, t)]
-                if by:
-                    out.append(Finding("tag_conflict", ILLEGAL, f'"{"; ".join(text)}" ({row.id}) cannot roll beside {by[0]}'))
+            # (FIXUP11, 17 Dec) ORDER-AWARE, as the game rolls: a mod's spawn weight reads the tags the mods ALREADY on
+            # the item add, so A (adds a tag) only stops B (weight 0 for it) when A came first. A set is reachable when
+            # some order adds each natural mod before every mod that blocks it, i.e. the 'blocks' graph has no cycle:
+            # peel off a mod nothing left blocks (it may have come last) until none is left; what can't be peeled breaks.
+            # Before, any one-way pair was ILLEGAL: 1.0's 'of Power' suffix (ChanceForAdditionalPower1, weight 0 for
+            # no_physical_spell_mods) beside a Lightning / Chaos spell-level prefix (adds that tag) was refused, yet the
+            # live game holds 336 / 282 such wands (checked: overlay ModItem.lua 887 / 896 / 1518 + the suffix twins
+            # 825-834 add the same tag; trade 17 Dec, scratch/fixup11/trade_power_pair.json; control 3,740 Power wands).
+            # The symmetric spell-prefix pairs (each adds what the other is blocked by) stay ILLEGAL.
+            if not influenced:
+                left = [(row, text) for row, _, text in reading if not converted(row, text)]
+                while left:
+                    free = next((i for i, (row, _) in enumerate(left) if row.kind != "natural"
+                                 or not any(o is not row and o.adds & row.blocked for o, _ in left)), None)
+                    if free is None:
+                        break
+                    left.pop(free)
+                for row, text in left:
+                    by = [o.id for o, _ in left if o is not row and o.adds & row.blocked]
+                    if row.kind == "natural" and by:
+                        out.append(Finding("tag_conflict", ILLEGAL,
+                                           f'"{"; ".join(text)}" ({row.id}) cannot roll beside {by[0]} in any order'))
             desecrated = sum(1 for row, _, _ in reading if row.kind == "desecrated")
             if desecrated > 1 and item.get("corrupted") and not known:  # (AUDIT38 F4: Omen of Putrefaction)
                 out.append(Finding("desecrated_limit", UNVERIFIED, f"{desecrated} Desecrated modifiers on a Corrupted item "
