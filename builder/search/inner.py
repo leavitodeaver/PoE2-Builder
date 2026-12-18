@@ -4343,7 +4343,7 @@ class Search:
                     break
                 gear.put(PARRY_SLOT, option)
                 if play is not None:
-                    setattr(build.objective, models.PRESS_CHOICES, {**models.press_choices(build), play: 1.0})
+                    setattr(build.objective, models.PRESS_CHOICES, {**press_choices(build), play: 1.0})  # (TRAIN186, A67-457: the raw read; the Mana fit runs once)
                 self.complement_rows, self.side_press_rows, self.chain_rows = [], [], []
                 self.chain_kept, self.ranked_fallback, self.side_phases = None, None, {}
                 persistent = Search.starved_persistent(self, states, deadline)
