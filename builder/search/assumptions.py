@@ -11779,6 +11779,9 @@ class Assumptions:
         priming_mods, priming_notes = models.priming_model(  # (MECHR20: Pefected Priming, the build's armed time)
             main, stats, [e["text"] for e in source_lines], delayed)
         hand_mods, hand_notes = hand_mods + priming_mods, hand_notes + priming_notes
+        danger_mods, danger_notes = models.delayed_danger_model(  # (MECHR32: Delayed Danger's hidden stat, the node)
+            main, stats, [e.get("source") for e in source_lines], delayed)
+        hand_mods, hand_notes = hand_mods + danger_mods, hand_notes + danger_notes
         from builder.search import mechr1 as mechr1_sat  # (MECHR20: Satiated, the build's Blood Ground under you)
 
         sat_texts = [e["text"] for e in source_lines]  # (Blade Plunge's ground: build.plunge_blood_ground, a round behind)

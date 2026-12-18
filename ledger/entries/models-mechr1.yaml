@@ -976,3 +976,20 @@
     ground's debuff on the boss; Perfect Squall / Gale.
   sources: ["builder/search/conditions.py (CYCLONES, element_gain_var)"]
   status: proposed
+- id: model-mechr32-delayed-danger
+  title: "Delayed Danger's hidden hazard_damage_+%_per_second_while_armed_up_to_100% (no game text)"
+  kind: model
+  model: delayed_danger_model
+  match: '^$'
+  stats: ['hazard_damage_+%_per_second_while_armed_up_to_100%']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR32 (MECHR26's unread row 666, an UNDERCOUNT). The node's game row holds hazard_duration_+% 30 and this stat 25,
+    which has no description in any 1.0 statdescriptions file, so no text reaches the tool; poe2db lists it on the node
+    ("hazard damage +% per second while armed up to 100% [25]"). Read from the allocated node (sourceLines
+    "passive:Delayed Danger") as Priming's armed-time model with increased Damage: Delayed Reaction's end-of-duration hits
+    only. Whether the hidden stat works in game: UNVERIFIED. POE2T32484 (Spearfield + Delayed Reaction, node 45329
+    allocated): +14.1% increased Damage on average (14% of hits at the end of their 13 s, +100% each).
+  sources: ["builder/search/models.py (delayed_danger_model)", "builder/search/assumptions.py (models())"]
+  status: proposed

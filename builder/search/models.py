@@ -24343,6 +24343,57 @@ def priming_model(main: Skill | None, stats: dict, texts: Iterable[str], delayed
     return [line("+1% to Critical Damage Bonus", value, skill=main.name)], [note]
 
 
+# (MECHR32; MECHR26 unread row 666, an UNDERCOUNT) Delayed Danger (1.0 notable hazards16): its PassiveSkills row
+# (game-27491293) holds hazard_duration_+% 30 AND hazard_damage_+%_per_second_while_armed_up_to_100% 25, but the second
+# stat has no description in any 1.0 statdescriptions file (checked: grep "while_armed" over game-27491293's
+# statdescriptions: only Priming's crit twin), so the tree shows "30% increased Hazard Duration" alone and no text reaches
+# the tool; poe2db lists the stat on the current node as "hazard damage +% per second while armed up to 100% [25]"
+# (fetched 18 Dec; isUsed true). Read from the allocated node (sourceLines' "passive:Delayed Danger"), as Priming's line
+# with Damage in place of Critical Damage Bonus: +25% increased Damage a second armed, up to 100%, on the hazards that go
+# off at the end of their duration under Delayed Reaction (priming_model's armed time; a hazard laid under the boss goes off
+# as it arms: 0). Whether the hidden stat works in game: UNVERIFIED (a stat with no text; MEDIUM-LOW, the "without" row
+# in the note). Its only carrier (checked: every game-27491293 table row with the stat, scratch/mechr32/statrefs.py).
+DELAYED_DANGER_NODE = "passive:Delayed Danger"
+DELAYED_DANGER_RATE, DELAYED_DANGER_CAP = 25.0, 100.0  # (PassiveSkills hazards16 Stat2Value; the stat id's "up_to_100%")
+
+
+def delayed_danger_model(main: Skill | None, stats: dict, sources: Iterable[str], delayed: bool = False
+                         ) -> tuple[list[dict], list[dict]]:
+    """(MECHR32) Delayed Danger's hidden hazard Damage a second armed, on the main hazard skill's end-of-duration hits."""
+    if main is None or DELAYED_DANGER_NODE not in set(sources or ()):
+        return [], []
+    rate, cap = DELAYED_DANGER_RATE, DELAYED_DANGER_CAP
+    plan = delayed_reaction_plan(main, stats) if delayed and main.name in HAZARD_LAYOUTS else None
+    label = f"{main.name}: Delayed Danger's hidden Damage from hazards armed before they go off*"
+    hidden = ("the node's hazard_damage_+%_per_second_while_armed_up_to_100% (no text in game; poe2db lists it: "
+              "whether it works is UNVERIFIED)")
+    if plan is None:
+        return [], [{"label": label, "value": 0,
+                     "basis": (f"{rate:g}% increased Damage a second while armed, up to {cap:g}%, {hidden}: a hazard laid "
+                               "under the boss goes off as it arms (0 s armed), so nothing; Delayed Reaction's "
+                               "end-of-duration hazards would take it"),
+                     "play": "Without a source of armed time x1.00; with Delayed Reaction on a hazard field: its "
+                             "end-of-duration hits take it",
+                     "confidence": "MEDIUM-LOW (a stat with no game text)"}]
+    _, at_once, _, _ = plan
+    own = number(stats.get("Duration"))
+    lasts = own if own > 0 else DELAYED_REACTION_BASE
+    ramp = min(cap, rate * lasts)
+    share = max(0.0, 1.0 - at_once)
+    value = ramp * share
+    note = {"label": label, "value": round(value, 1),
+            "basis": (f"{rate:g}% increased Damage a second while armed, up to {cap:g}%, {hidden}. Under Delayed "
+                      f"Reaction {share:.0%} of a use's hits go off at the end of their {lasts:.3g} s: +{ramp:.0f}% on "
+                      f"those, none on the {1 - share:.0%} set off at once: +{value:.1f}% increased Damage on "
+                      f"{main.name}'s hits on average"),
+            "play": (f"Without the hidden stat (if it does nothing in game) x1.00; with it +{value:.1f}% increased Damage "
+                     f"on {main.name}'s hits under Delayed Reaction"),
+            "confidence": "MEDIUM-LOW (a stat with no game text; Delayed Reaction's end-hit share)"}
+    if value <= 0:
+        return [], [note]
+    return [raw_mod("Damage", "INC", value, skill=main.name, hit_only=True)], [note]
+
+
 # The Companion limit (MECHB33; RESEARCH26 R26-11, plans1-four-tests-r26.md; the user, 15 Nov via the manager 21:50: "there's
 # a keystone that lets you run two companions, plus the unique sceptre ... make sure those are all taken into account").
 # KeywordPopups Companion: "By default you can only have one Companion of any type summoned at a time"; players report
