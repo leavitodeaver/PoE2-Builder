@@ -12255,6 +12255,11 @@ CYCLONES = ("Cyclone", "Arctic Cyclone")
 # is their own reading too (they pass over the same grounds: A67-444's question, checked against their 1.0 text).
 # Perfect Squall's element from a consumed Whirlwind isn't counted (the lower reading), nor Gale's "or which have already
 # boosted the Triggering storm".
+# (MECHR37, RESEARCH127 E9b) The gain's size is PoB's own per skill and level: the box only sets Condition:Twister<El>;
+# the stat's value is the skill's (Perfect Squall's Large / Small Squall sets LEVEL-SCALED, 31 at L1 / 50 at L15 / 60
+# at L20 / 120 at L40, the overlay other.lua's per-level table; Gale and the Cyclones a constant 50). No 50 is assumed
+# here (checked: no gain number in this module's code, only in comments; POE2T32806: Perfect Squall from Windripper,
+# Large Squall's hit x1.46 with twisterCold on, the item's level; an item-granted level is a roll, not changed there).
 GROUND_GAIN_10 = (*CYCLONES, "Perfect Squall", "Gale")
 ELEMENT_GAIN_VARS = {EYE_OF_WINTER: "eyeOfWinter", TWISTER: "twister",
                      **dict.fromkeys(WHIRLWINDS, "bridgeConditionWhirlwindBuff")}
