@@ -7596,7 +7596,9 @@ BATWING_STEALTH_MORE = 1.5  # from_stealth_batswarm_duration_+%_final 50
 # (AUDIT106 A67-452, a PLAUSIBLE OVERCOUNT up to x2) whether two storms overlapping one enemy both hit it is UNVERIFIED (the
 # 1.0 skill and KeywordPopups Storm say nothing either way), so the headline takes the lower reading: one storm hitting
 # the boss at a time (as MECHB116's one rule for a placed area: the newest one is placed on the boss); the storms up
-# still set how long one is there. Row: both storms up hit it (the limit, 2).
+# still set how long one is there. Row: both storms up hit it (the limit, 2): RESEARCH128 (18 Dec) leans this way,
+# MEDIUM-LOW (each storm has its own timer, no per-target lock stat as Gale's 0.66 s one, the Limit is 2); the headline
+# stays one storm until a clip confirms.
 BATWING_ON_BOSS = 1.0
 
 
@@ -7649,7 +7651,8 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
                              f"{BATWING_LIMIT:g} storms: {storms:.2f} up, one of them hitting the boss at a time (whether two overlapping "
                              f"storms both hit it is UNVERIFIED: the lower reading, AUDIT106 A67-452), the boss in it "
                              f"{stay:.0%} of the time ({stay_how}): {min(storms, BATWING_ON_BOSS) * stay / BATWING_INTERVAL_S:.2f} "
-                             f"storm hits a second, each PoB's AverageDamage. Row: every storm up hits it, x{both:.2f}. "
+                             f"storm hits a second, each PoB's AverageDamage. Row: every storm up hits it, x{both:.2f} (RESEARCH128 leans "
+                             f"this way, MEDIUM-LOW: each storm has its own timer and no per-target lock stat). "
                              f"Without Stealth: x{plain:.2f} ({plain_storms:.2f} storms). 1.0 game files "
                              f"(BatwingBrumePlayer); the 0.33 s taken as fixed (MEDIUM-LOW)"),
                    "play": (f"Keep {BATWING_LIMIT:g} storms on the boss: recast {BATWING} as its cooldown allows"
@@ -7781,7 +7784,7 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
                                 f"({life:.1f} s, at most {BATWING_LIMIT:g}, " + (f"{share:.0%} of uses from Stealth: x1.5 life on those"
                                 if share > 0 else "no Stealth entry in the build: x1 life") + ") "
                                 f"keep {storms:.2f} up, one hitting the boss at a time (two overlapping both hitting it is UNVERIFIED: the "
-                                f"lower reading, AUDIT106 A67-452; row: every storm up, x{both:.2f}), every "
+                                f"lower reading, AUDIT106 A67-452; row: every storm up, x{both:.2f}, RESEARCH128's lean, MEDIUM-LOW), every "
                                 f"{BATWING_INTERVAL_S:g} s with the boss in it {stay:.0%} of the time ({stay_how}). "
                                 f"Its own damage only (its grant is more Evasion, a defence)"),
                       "play": f"Recast {BATWING} as its cooldown allows to keep its storms on the boss"})
