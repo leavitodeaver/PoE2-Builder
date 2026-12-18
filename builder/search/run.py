@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import copy
 import math
 import os
 import re
@@ -2283,9 +2284,11 @@ def focus_report(focus: dict, report: dict, seed_final: dict | None, final: dict
            "dps_before": before.get("dps"), "dps_after": final.get("dps"), "held_changed": []}
     kind = focus["kind"]
     index = (report.get("group_index") or focus.get("group")) if kind == "group" else None
-    if kind == "slot":
-        out["before"] = _gear_view((before.get("gear") or {}).get(focus["slot"]))
-        out["after"] = _gear_view((final.get("gear") or {}).get(focus["slot"]))
+    if kind == "slot":  # (SEARCHB33: both through fill_item_lines, as the held parts below)
+        out["before"] = _gear_view(fill_item_lines(copy.deepcopy(before.get("gear") or {}),
+                                                   before.get("code")).get(focus["slot"]))
+        out["after"] = _gear_view(fill_item_lines(copy.deepcopy(final.get("gear") or {}),
+                                                  final.get("code")).get(focus["slot"]))
     elif kind == "group":
         out["before"] = _group_view(before.get("groups"), index, focus.get("skill"))
         out["after"] = _group_view(final.get("groups"), index, focus.get("skill"))
@@ -2303,7 +2306,12 @@ def focus_report(focus: dict, report: dict, seed_final: dict | None, final: dict
         return out
     if kind != "tree" and old != new:
         out["held_changed"].append("passive tree")
-    gear_a, gear_b = before.get("gear") or {}, final.get("gear") or {}
+    # (SEARCHB33; TRAIN185C's POE2T32578 / 32582: a Gloves-only run "changed" 9 held items, DPS before = after) the
+    # result's fill_item_lines (5819b5358) fills an entry's empty affixes IN PLACE on the delivered gear from its code,
+    # while the seed's entries (items kept from the user's code: affixes []) stay empty: the same item read as two. Both
+    # sides are compared through the same filled view, on copies (each from its own build code)
+    gear_a = fill_item_lines(copy.deepcopy(before.get("gear") or {}), before.get("code"))
+    gear_b = fill_item_lines(copy.deepcopy(final.get("gear") or {}), final.get("code"))
     for slot in sorted(set(gear_a) | set(gear_b)):
         if not (kind == "slot" and slot == focus["slot"]) and _gear_view(gear_a.get(slot)) != _gear_view(gear_b.get(slot)):
             out["held_changed"].append(f"item in {slot}")
