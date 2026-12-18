@@ -198,3 +198,13 @@ def test_the_switch_is_read_from_the_environment(monkeypatch):
         monkeypatch.delenv("POE2_SEARCH_REST_SKIP")
         importlib.reload(rest_skip)
     assert rest_skip.ENABLED is True
+
+
+def test_a_mappingproxy_is_read_as_its_dict():
+    import types as _types
+
+    from builder.search import rest_skip
+
+    a = rest_skip._digest(_types.MappingProxyType({"a": 1}))
+    assert a == rest_skip._digest(_types.MappingProxyType({"a": 1}))
+    assert a != rest_skip._digest(_types.MappingProxyType({"a": 2}))

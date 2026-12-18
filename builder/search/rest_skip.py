@@ -81,7 +81,7 @@ def _fp(x: Any, out: list, path: set) -> None:
                 _fp(v, out, path)
                 out.append(",")
             out.append("]")
-        elif isinstance(x, dict):
+        elif isinstance(x, (dict, types.MappingProxyType)):  # (a mappingproxy: a read-only view, read as its dict)
             out.append(t.__name__ + "{")
             for k, v in x.items():  # (insertion order: iteration order can matter to a reader)
                 _fp(k, out, path)

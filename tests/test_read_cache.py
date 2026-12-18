@@ -282,3 +282,51 @@ def test_perf186_write_epoch_moves_only_when_pob_may_have_changed(monkeypatch):
 def test_perf186_write_epoch_is_none_with_the_cache_off(monkeypatch):
     engine = make(monkeypatch, "0")
     assert engine.write_epoch() is None
+
+
+def _sync_answers(engine, changed: bool) -> None:
+    """syncMonsters answers {"changed": <changed>}; every other method as the fake does."""
+    real = engine._dispatch
+
+    def dispatch(method, text):
+        if method == "syncMonsters":
+            engine.lua.calls += 1
+            return json.dumps({"changed": changed})
+        return real(method, text)
+
+    engine._dispatch = dispatch
+
+
+def test_perf186_unchanged_sync_monsters_is_a_read(monkeypatch):
+    engine = make(monkeypatch)
+    _sync_answers(engine, False)
+    first = engine.call("facts", fields=["Life"])
+    epoch = engine.write_epoch()
+    assert engine.call("syncMonsters") == {"changed": False}
+    assert engine.write_epoch() == epoch
+    asked = len(engine.lua.asked)
+    assert engine.call("facts", fields=["Life"]) == first  # (the kept answer survived)
+    assert len(engine.lua.asked) == asked
+
+
+def test_perf186_changed_sync_monsters_is_a_write(monkeypatch):
+    engine = make(monkeypatch)
+    _sync_answers(engine, True)
+    first = engine.call("facts", fields=["Life"])
+    epoch = engine.write_epoch()
+    engine.call("syncMonsters")
+    assert engine.write_epoch() > epoch
+    assert engine.call("facts", fields=["Life"]) != first  # (asked again: the fake's answer counts up)
+
+
+def test_perf186_sync_monsters_after_a_write_stays_a_write(monkeypatch):
+    engine = make(monkeypatch)
+    _sync_answers(engine, False)
+    engine.call("facts", fields=["Life"])
+    engine.lua.run("build.mainSocketGroup = 2", "poke")  # (PoB may have changed: the call can't restore anything)
+    before = engine.write_epoch()
+    engine.call("syncMonsters")
+    assert engine.write_epoch() >= before
+    asked = len(engine.lua.asked)
+    engine.call("facts", fields=["Life"])
+    assert len(engine.lua.asked) == asked + 1

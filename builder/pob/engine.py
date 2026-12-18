@@ -149,6 +149,11 @@ PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipp
 # facts / summary / flaskData answers are kept too (CACHED_READS_PERF186: they repeat with only reads between; chargeGain
 # as well, PERF15's read).
 CACHED_READS_PERF186 = frozenset({"facts", "summary", "flaskData", "chargeGain"})
+# (PERF186 row 2) Writes that are reads when they answer they changed nothing: the kept answers stay and write_epoch
+# stays. bridge.syncMonsters (bridge.lua 12148): `changed` false means each list monsterList rebuilt (a read of the gems'
+# skillMinion, bridge.lua 12017) equals build.spectreList / beastList element by element, so nothing is assigned and
+# recalc() isn't run (checked: the function's whole body and monsterList's, PERF186 18 Dec; no other side effect).
+QUIET_WRITES = {"syncMonsters": lambda answer: isinstance(answer, dict) and answer.get("changed") is False}
 CACHED_READS = CACHED_READS | CACHED_READS_PERF186
 CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 
@@ -426,6 +431,9 @@ class PobEngine:
         if self._read_cache == "off":
             return json.loads(self._dispatch(method, text))
         cached = self._cached_reads
+        calls_before, kept = self.lua.calls, None
+        if method in QUIET_WRITES and calls_before == self._reads_at:
+            kept = dict(self._reads)
         if self.lua.calls != self._reads_at or (method not in cached and method not in PASSING_READS):
             self._reads.clear()
             self.writes += 1
@@ -434,10 +442,16 @@ class PobEngine:
             if got is not None:
                 return got
         if method not in cached:
+            # (PERF186 row 2) a write that answers it changed nothing (QUIET_WRITES) and ran on a clean cache: a read
+            clean = method in QUIET_WRITES and self._reads_at == calls_before and kept is not None
             payload = self._dispatch(method, text)  # (a failed call leaves _reads_at behind: the next call drops)
             if method in PASSING_READS:
                 self._reads_at = self.lua.calls
-            return json.loads(payload)
+            answer = json.loads(payload)
+            if clean and QUIET_WRITES[method](answer):
+                self._reads, self.writes = kept, self.writes - 1
+                self._reads_at = self.lua.calls
+            return answer
         payload = self._reads.get((method, text))
         if payload is None:
             payload = self._reads[(method, text)] = self._dispatch(method, text)
