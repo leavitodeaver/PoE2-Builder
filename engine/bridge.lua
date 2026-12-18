@@ -2283,6 +2283,25 @@ end
 -- (SEARCH29, MECHC40's item (a)) A build's own LedgerAddedDPS, summed from its output as derivedCalc sums a what-if's
 -- (assigned below DERIVED; nil when no added source is set)
 local committedAddedDPS
+-- (MECHR31; MECH114's Chill chance first) fields PoB writes for an Attack in each hand's pass only (CalcOffence's per-hand
+-- ailment chances, not in its combineStat list; checked on real PoB: POE2T32225, top level absent, MainHand set), read
+-- here from the hands so a top-level reader of an Attack main doesn't read 0 (an UNDERCOUNT: Arbiter's Ignition,
+-- models.hit_events / energy_gain / ignite_self_damage / burning_explode_model, Knockback's readers). A Spell keeps them
+-- at the top level, so it reads as before. Switch: POE2_HAND_FIELDS=0 (all but MECH114's Chill chance, as before).
+local HAND_MEAN_FIELDS = { ChillChanceOnHit = true, ChillChanceOnCrit = true, IgniteChanceOnHit = true,
+	IgniteChanceOnCrit = true, ShockChanceOnHit = true, ShockChanceOnCrit = true, FreezeChanceOnHit = true,
+	FreezeChanceOnCrit = true, BleedChanceOnHit = true, BleedChanceOnCrit = true, PoisonChanceOnHit = true,
+	PoisonChanceOnCrit = true, KnockbackChanceOnHit = true, KnockbackChanceOnCrit = true,
+	-- (an Attack's average hit: every Python reader takes "AverageHit or MainHand.AverageHit"; the hands' mean when both
+	-- hit, the main hand's alone otherwise, as before)
+	AverageHit = true }
+-- (MECHR31) an Attack's <Type>HitAverage / CritAverage too: the hands' mean, the same as models.typed_averages' own hand
+-- reading (MECH122), so its top-level path gives the same numbers, and the readers that skip it (models.archon_sources'
+-- non-elemental check, STORM_FIELDS, conditions' Bleed read) stop reading 0 for an Attack
+for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+	HAND_MEAN_FIELDS[kind .. "HitAverage"] = true
+	HAND_MEAN_FIELDS[kind .. "CritAverage"] = true
+end
 local function pickStats(output, fields)
 	-- An object even when empty (dkjson would otherwise encode {} as an array)
 	local picked = setmetatable({ }, { __jsontype = "object" })
@@ -2304,7 +2323,10 @@ local function pickStats(output, fields)
 		if value == nil and field == "LedgerAddedDPS" and committedAddedDPS then
 			value = committedAddedDPS(output)  -- (SEARCH29: a committed build's added sources from its own output, as a what-if's)
 		end
-		if value == nil and (field == "ChillChanceOnHit" or field == "ChillChanceOnCrit") then
+		if value == nil and HAND_MEAN_FIELDS[field] and (field:find("^Chill") or bridge_env("POE2_HAND_FIELDS") ~= "0") then
+			-- (MECHR31, the per-hand class sweep: POE2T32225's outputAll on a Leap Slam lists 124 fields an Attack keeps in
+			-- output.MainHand / OffHand only) the ailment / Knockback chances below, as the Chill chance's MECH114 reading:
+			-- the hands' own, their mean when both hands hit (PoB's combineStat AVERAGE for an ailment Chance)
 			-- (MECH114, an UNDERCOUNT: b01's Twister read no Chill) PoB writes an attack's Chill chance per hand only
 			-- (CalcOffence 5550-5559 run in each hand's pass; its combineStat list holds ChillEffectMod / ChillDuration but
 			-- not the chance), so every attack main skill's ChillChanceOnHit read 0 here: the hands' own, their mean when
@@ -11053,10 +11075,17 @@ function bridge.useRates(args)
 			-- (MECHB44: models.ll_hits_a_use) an Attack keeps its average hit per hand (output.MainHand / OffHand.AverageHit),
 			-- not at the top level, so Living Lightning read one hit a use on every Attack (an UNDERCOUNT, probe POE2T4643)
 			if type(output.AverageHit) ~= "number" then
+				local handSum, handN = 0, 0
 				for _, hand in ipairs({ "MainHand", "OffHand" }) do
 					if output[hand] and type(output[hand].AverageHit) == "number" then
 						entry[hand .. ".AverageHit"] = jsonNumber(output[hand].AverageHit)
+						handSum, handN = handSum + output[hand].AverageHit, handN + 1
 					end
+				end
+				-- (MECHR31, the per-hand class: a row reader taking AverageHit alone (parry_retaliation's Parry row,
+				-- voltaic_fulmination, repulsion_wave, fiery_death) read 0 for an Attack row: the hands' mean)
+				if handN > 0 and entry.AverageHit == nil and bridge_env("POE2_HAND_FIELDS") ~= "0" then
+					entry.AverageHit = jsonNumber(handSum / handN)
 				end
 			end
 			local shock = ailmentChancePerHit(output, skill, env and env.enemy and env.enemy.modDB)  -- (MECH86: PoB never writes
