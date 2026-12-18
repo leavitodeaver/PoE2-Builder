@@ -1206,3 +1206,18 @@
     Ancestral Alacrity (node 2575, 8%), a Vaal-mutated unique (25%).
   sources: ["builder/search/conditions.py (TOTEM_PLACED, totem_placement_rate, totem_placed_recently, event_rates)"]
   status: proposed
+- id: model-mechr36-sand-in-the-eyes
+  title: '"Blind you inflict with Hits against Enemies is also applied to You" (Sand in the Eyes): you are Blinded (20% less Accuracy and Evasion) while the boss is'
+  kind: model
+  model: self_blinded
+  match: '^Blind you inflict with Hits against (?:Enemies|Targets) is also applied to You$'
+  confidence: LOW-MEDIUM
+  notes: >-
+    MECHR36 (row 3: MECHR26's unread_now row 1500; an OVERCOUNT, a downside nothing applied). PoB doesn't parse it; its
+    own "Are you Blinded?" box (conditionBlinded) gives the player PoB's Blind flag (CalcSetup 87: -20% MORE Accuracy and
+    Evasion, CalcPerform 744-753; KeywordPopups Blind: 20% less Accuracy Rating and Evasion Rating). conditions.self_blinded
+    sets it at the boss's Blinded share (the debuff box's uptime), weighed like the other boxes. Every Blind of yours
+    counts, not only Hits' (the upper reading). Real PoB POE2T32715 (Boneshatter, 100% Blind on Hit): HitChance 82 -> 76,
+    TotalDPS 571 -> 527 (x0.923).
+  sources: ["builder/search/conditions.py (SELF_BLIND_LINE, self_blinded)"]
+  status: proposed

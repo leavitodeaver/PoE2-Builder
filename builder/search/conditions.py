@@ -13783,6 +13783,39 @@ def _blinded_maimed_bleeding(lines: list[str], stats: dict) -> tuple[object, str
                     f"to {min(share for _, share in shares):.0%}); your hits can't be Evaded then")
 
 
+# (MECHR36 row 3, MECHR26's unread_now row 1500, an OVERCOUNT: a downside nothing applied) Sand in the Eyes (node 25619:
+# "9% increased Attack Speed", "Blind you inflict with Hits against Enemies is also applied to You"; stat
+# blind_reflected_to_self). Blind: "Being Blinded causes 20% less Accuracy Rating and Evasion Rating" (KeywordPopups
+# Blind, game 27491293). PoB doesn't parse the line; its own "Are you Blinded?" box (conditionBlinded, ConfigOptions
+# 1073) sets Condition:Blinded, which gives the player PoB's Blind flag (CalcSetup 87) and so -20% MORE Accuracy and
+# Evasion (CalcPerform 744-753), and nothing set that box. Now it is on at the share of the fight the boss is Blinded
+# (the debuff box's uptime), weighed like the other boxes. That share counts every Blind of yours, not only those from
+# Hits (a Smoke Cloud's too): the upper reading of the downside (LOW-MEDIUM). Sources of the stat: MECHR26's sweep of
+# every 1.0 source (skills, mods, passives; game 27464856) lists one, this node; game 27491293 has the stat in Stats.json
+# and stat_descriptions only; a second source (poe2db) not checked: UNVERIFIED beyond the game files.
+SELF_BLIND_LINE = re.compile(r"^Blind you inflict with Hits against (?:Enemies|Targets) is also applied to You$", re.I)
+SELF_BLIND_VAR = "conditionBlinded"
+
+
+def self_blinded(lines: list[str], stats: dict) -> tuple[object, str]:
+    """The "Are you Blinded?" box at the boss's Blinded share, with Sand in the Eyes' line (SELF_BLIND_LINE's note)."""
+    if not any(SELF_BLIND_LINE.match(str(t).strip()) for t in lines):
+        return 0.0, ""
+    found, uptimes = stats.get("_found_so_far") or ({}, {})
+    var = "conditionEnemyBlinded"
+    if var in uptimes:
+        share = min(max(number(uptimes[var]), 0.0), 1.0)
+    else:
+        want = found.get(var)
+        share = 1.0 if want is not None and want[0] is not False and not (
+            isinstance(want[0], (int, float)) and not isinstance(want[0], bool) and want[0] <= 0) else 0.0
+    if share <= 0:
+        return False, "Sand in the Eyes: the boss is never Blinded by you, so you aren't either"
+    return _box(share, f"Sand in the Eyes: your Blinds are applied to you, Blinded {share:.0%} of the fight (the boss's "
+                       f"Blinded share, every Blind of yours: the upper reading); Blind is 20% less Accuracy and Evasion "
+                       f"(KeywordPopups; PoB's Blind flag)")
+
+
 def _incinerate_channelling(lines: list[str], stats: dict) -> tuple[object, str]:
     """The Channelling Incinerate box at the share of the fight its fuel allows (MECH79; off, its damage 100% less:
     models.compound_ignite_mods)."""
@@ -16167,6 +16200,8 @@ CONDITIONS: list[Condition] = [
                          ("conditionEnemyDebilitated", "Debilitated"))),  # (MECH78, MB-15)
     Condition(EMERGENT_VAR, "Blinded, Maimed and Bleeding at once (Emergent Instinct: hits can't be Evaded)",
               value_fn=_blinded_maimed_bleeding, fields=()),  # (MECH90; last: it reads the debuffs' shares)
+    Condition(SELF_BLIND_VAR, "You are Blinded (Sand in the Eyes: your Blinds are applied to you too)",
+              value_fn=self_blinded, fields=()),  # (MECHR36; after the debuffs: it reads the boss's Blinded share)
 ]
 _PATTERNS = {c.var: c.patterns() for c in CONDITIONS}
 # Words that make a support worth a real trial for conditions decided by PoB's numbers
