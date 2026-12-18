@@ -309,8 +309,7 @@ def martial_spell_mods(texts, weapons) -> tuple[list[dict], list[dict]]:
 # effect scaling: the line half-parses and is dropped (POE2T32486: supported false). Read as the debuff's own 10s x N%:
 # the boss's DamageTaken INC 10 x N / 100 and its Damage INC -10 x N / 100, under its Intimidated condition (the
 # resolver's conditionEnemyIntimidated box at the build's own Intimidate uptime; no Intimidate source: 0). For Justice's
-# "... inflicted by Boosted Skills" (row 1503) isn't this line: not read (which Intimidate came from a Boosted use isn't
-# modelled; named).
+# "... inflicted by Boosted Skills" (row 1503) isn't this line: boosted_intimidate_mods below (MECHR33).
 INTIMIDATE_EFFECT_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) effect of Intimidate$", re.I)
 INTIMIDATE_BASE = 10.0  # (KeywordPopups Intimidate: 10% increased damage taken, 10% reduced damage dealt)
 INTIMIDATE_EFFECT_ENTRY = "model-mechr32-intimidate-effect"
@@ -340,6 +339,52 @@ def intimidate_effect_mods(texts) -> tuple[list[dict], list[dict]]:
                   "Intimidated box, at the build's "
                   "own Intimidate uptime; no Intimidate source: 0). PoB has no effect scaling for it"),
         "play": "Intimidate the boss to feed it: without an Intimidate source x1.00"}]
+
+
+# --- For Justice: "N% increased effect of Intimidate inflicted by Boosted Skills" (MECHR33; MECHR26's unread row 1503,
+# an UNDERCOUNT) ------------------------------------------------------------------------------------------------------
+# PassiveSkills 4477 For Justice is the only carrier of effect_of_initimidate_applied_by_boosted_skills_+% (checked:
+# every game-27491293 table row with the stat, scratch/mechr33/statrefs.py); the same notable holds "Boosted Skills have a
+# 50% chance to Intimidate on hit". PoB parses neither (statmap_tree10_special "unmatched"). The extra effect counts only
+# while the boss carries an Intimidate a Boosted Skill inflicted: the conditions resolver publishes that share
+# (build.boosted_intimidate: the BOOSTED_SUBJECT Intimidate lines' own uptime, conditions._debuff_source at the main's
+# Boosted share; a round behind). Read as the debuff's 10% / 10% x N% over that share: the boss's DamageTaken INC
+# 10 x N / 100 x u_B and Damage INC -10 x N / 100 x u_B (an average over the fight, exact for these linear increases;
+# a Boosted Intimidate taken to outrank a plain one while both hold, the stronger debuff: UNVERIFIED). Lower reading,
+# named: an Intimidate a Boosted use inflicts through a generic "Intimidate on Hit" line is not counted Boosted (only the
+# Boosted-subject lines are). No Boost source or no Boosted Intimidate: 0, said.
+BOOSTED_INTIMIDATE_EFFECT = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) effect of Intimidate inflicted by "
+                                       r"Boosted Skills$", re.I)
+BOOSTED_INTIMIDATE_ENTRY = "model-mechr33-boosted-intimidate-effect"
+
+
+def boosted_intimidate_mods(texts, boosted_up) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) For Justice's Boosted Intimidate effect at u_B, the share of the fight the boss carries a Boosted
+    Skill's Intimidate (`boosted_up` = (u_B, how) from build.boosted_intimidate, or None)."""
+    from builder.search import models
+
+    effect = 0.0
+    for t in texts or ():
+        if m := BOOSTED_INTIMIDATE_EFFECT.match(str(t or "").strip()):
+            effect += float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+    if not effect:
+        return [], []
+    up, how = boosted_up or (0.0, "the Boosted Intimidate uptime isn't read yet (a round behind): 0")
+    up = min(max(float(up or 0.0), 0.0), 1.0)
+    label = f"{effect:+g}% effect of Intimidate from Boosted Skills*"
+    if up <= 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": BOOSTED_INTIMIDATE_ENTRY,
+                     "basis": f"no Intimidate inflicted by a Boosted Skill ({how}): 0",
+                     "play": "needs a Boost source for the main skill and a Boosted Intimidate (For Justice's own "
+                             "chance): without one x1.000"}]
+    extra = INTIMIDATE_BASE * effect / 100 * up
+    return [models.raw_mod("DamageTaken", "INC", extra, enemy=True, tag=BOOSTED_INTIMIDATE_ENTRY),
+            models.raw_mod("Damage", "INC", -extra, enemy=True, tag=BOOSTED_INTIMIDATE_ENTRY)], [{
+        "label": label, "value": f"+{extra:.2f}% damage taken / -{extra:.2f}% damage dealt (fight average)",
+        "confidence": "MEDIUM", "entry": BOOSTED_INTIMIDATE_ENTRY,
+        "basis": (f"Intimidate's 10% / 10% (KeywordPopups) x {effect:+g}% while the boss carries a Boosted Skill's "
+                  f"Intimidate, {up:.0%} of the fight ({how}). PoB parses none of it"),
+        "play": f"Boost the main skill to feed it: without a Boosted Intimidate x1.000; here {up:.0%} of the fight"}]
 
 
 # --- Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters" (MECHR32; MECHR26's unread

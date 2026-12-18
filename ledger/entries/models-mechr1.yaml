@@ -1023,8 +1023,26 @@
     half-parsed line (POE2T32486). Read as the boss's DamageTaken INC 10 x N% and Damage INC -10 x N% under its Intimidated
     condition (the resolver's box at the build's own Intimidate uptime). POE2T32487 (Cyclone + "Intimidate Enemies on
     Hit"): PhysicalHitAverage 18.125 -> 19.94 (Intimidate) -> 20.30 with +20% effect (exactly 12%); no source: unchanged.
-    For Justice's "... inflicted by Boosted Skills" is not read (named).
+    For Justice's "... inflicted by Boosted Skills" is model-mechr33-boosted-intimidate-effect.
   sources: ["builder/search/mechr1.py (intimidate_effect_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr33-boosted-intimidate-effect
+  title: '"N% increased effect of Intimidate inflicted by Boosted Skills" (For Justice)'
+  kind: model
+  model: boosted_intimidate_mods
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) effect of Intimidate inflicted by Boosted Skills$'
+  stats: ['effect_of_initimidate_applied_by_boosted_skills_+%']
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR33 (MECHR26's unread row 1503, an UNDERCOUNT). PassiveSkills 4477 For Justice is the stat's only carrier
+    (checked: every game-27491293 table row with it). PoB parses none of it. The conditions resolver publishes
+    build.boosted_intimidate, the share of the fight the boss carries an Intimidate from a Boosted-subject line (the main's
+    Boosted share; conditions.boosted_intimidate_up); the boss's DamageTaken INC 10 x N% x that share and Damage INC
+    -10 x N% x that share (fight averages, a round behind). A Boosted use's Intimidate through a generic "on Hit" line is
+    not counted Boosted (the lower reading). No Boost source: 0, said.
+  sources: ["builder/search/mechr1.py (boosted_intimidate_mods)", "builder/search/conditions.py (boosted_intimidate_up)",
+            "builder/search/assumptions.py (models())"]
   status: proposed
 - id: model-mechr32-for-battle
   title: '"Gain Onslaught for N seconds on Killing Blow with Boosted Skills" (For Battle): kills at the Boosted share'

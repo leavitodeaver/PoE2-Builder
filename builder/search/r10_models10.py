@@ -1207,7 +1207,8 @@ def fragment_mods(lines: Iterable[str], skills: Iterable[Any] = ()) -> tuple[lis
 # main's uses x b (MECHR32, models.GLORY_BOOSTED; BOOSTED_UNREAD keeps it only for this note's "Boosted" row);
 # "Gain Onslaught for N seconds on Killing Blow with Boosted Skills": the conditions resolver's Onslaught reader, its kills
 # at b (MECHR32, conditions.BOOSTED_KILL; it counted every kill before, an OVERCOUNT; kills need adds or mapping packs);
-# "N% increased effect of Intimidate inflicted by Boosted Skills": not read yet (said: an UNDERCOUNT).
+# "N% increased effect of Intimidate inflicted by Boosted Skills": mechr1.boosted_intimidate_mods (MECHR33), at the share
+# of the fight the boss carries a Boosted Skill's Intimidate (conditions.boosted_intimidate_up).
 BOOST_EVERY = re.compile(r"^Your Strikes are (Vampirically|Holyflame) Boosted once every (\d+(?:\.\d+)?) seconds$", re.I)
 BOOST_NO_MORE = re.compile(r"^Strikes are Ancestrally Boosted, no more than once every (\d+(?:\.\d+)?) seconds$", re.I)
 BOOST_FLASK = re.compile(r"^Your next Strike Skill is Vampirically Boosted after using a Life Flask$", re.I)
@@ -1446,7 +1447,9 @@ def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str
         [raw_mod("AreaOfEffect", "INC", area * b, skill=main_name)] if area and b > 0 else [])
     glory = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and "glory" in t.lower()]  # (MECHR32)
     onslaught = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and "onslaught" in t.lower()]
-    unread = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and t.strip() not in glory + onslaught]
+    intimidate = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and "intimidate" in t.lower()]  # (MECHR33)
+    unread = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and t.strip() not in glory + onslaught
+              + intimidate]
     value = (f"{damage * b:+.1f}% Damage" if damage else "") + (" / " if damage and area else "") + (
         f"{area * b:+.1f}% Area" if area else "")
     note = {"label": "Boosted Skills (1.0 tree lines)*", "value": value or f"{b:.0%} Boosted",
@@ -1457,6 +1460,8 @@ def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str
                          else "")
                       + (f"; read in the Onslaught uptime, its kills at this share (conditions.BOOSTED_KILL): "
                          f"{'; '.join(onslaught)}" if onslaught else "")
+                      + (f"; read in the Boosted Intimidate note (mechr1.boosted_intimidate_mods): {'; '.join(intimidate)}"
+                         if intimidate else "")
                       + ". 1.0 data 27312575 (KeywordPopups Boosted: Ancestral, Holyflame, Lunaris, Vampiric, Runic)"),
             "play": ("Boosted lines pay only with a Boost source for the main skill (a Sword / Mace / Spear implicit, "
                      "Master at Arms, Vial of Tainted Blood with Life Flask use, Fist of War / Ancestral Empowerment, "

@@ -9562,6 +9562,9 @@ class Assumptions:
         stat_mods, stat_notes = stat_mods + mr32os_mods, stat_notes + mr32os_notes
         mr32in_mods, mr32in_notes = mechr1.intimidate_effect_mods(line_texts)  # (MECHR32: "increased effect of Intimidate")
         stat_mods, stat_notes = stat_mods + mr32in_mods, stat_notes + mr32in_notes
+        mr33fj_mods, mr33fj_notes = mechr1.boosted_intimidate_mods(  # (MECHR33: For Justice, Boosted Intimidate effect)
+            line_texts, getattr(build, "boosted_intimidate", None))
+        stat_mods, stat_notes = stat_mods + mr33fj_mods, stat_notes + mr33fj_notes
         if any(mechr1.SHIELD_SKILL_DAMAGE.match(t.strip()) or mechr1.SHIELD_SKILL_PER_BLOCK.match(t.strip())
                for t in line_texts):  # (MECHR31: Colossal Shield / Mighty Tower, on the build's Shield Skills)
             mr31sh_names = [s["name"] for s in skills if not s.get("disabled")

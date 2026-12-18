@@ -8235,6 +8235,19 @@ def cannot_stun_mods(texts: list[str]) -> tuple[list[dict], str]:
             "\"against Heavy Stunned enemies\" lines count nothing")
 
 
+def boosted_intimidate_up(lines: list[str], stats: dict) -> tuple[float, str]:
+    """(MECHR33, For Justice) (share of the fight the boss carries an Intimidate a Boosted Skill inflicted, how): the
+    Boosted-subject Intimidate lines' own uptimes (_debuff_source's BOOSTED_SUBJECT branch: the main's Boosted share),
+    combined as independent; a generic "Intimidate on Hit" line's Boosted uses aren't counted (the lower reading)."""
+    var, down, how = "conditionEnemyIntimidated", 1.0, []
+    for text in lines:
+        if not BOOSTED_SUBJECT.search(text.strip()) or (r := _debuff_source(text, var, lines, stats)) is None:
+            continue
+        down *= 1 - min(max(r[0], 0.0), 1.0)
+        how.append(f"{text.strip()[:60]} ({r[1]})")
+    return 1 - down, "; ".join(how) or "no Boosted Skills Intimidate line"
+
+
 def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -19446,6 +19459,10 @@ class Conditions:
             self.build.fire_infusion_boost = None
         if any(r10_models10.BOOSTED_INTIMIDATE.match(t.strip()) for t in texts):  # (R10 MODEL13: boosted_debuff_text)
             stats[r10_models10.BOOSTED_KEY] = getattr(self.build, "boosted_share", None) or (0.0, "not read yet")
+        self.build.boosted_intimidate = None  # (MECHR33: For Justice, mechr1.boosted_intimidate_mods; read a round behind)
+        if any(BOOSTED_SUBJECT.search(t.strip()) and "intimidat" in t.lower() and "effect of" not in t.lower()
+               for t in texts) and any("inflicted by boosted skills" in t.lower() for t in texts):
+            self.build.boosted_intimidate = boosted_intimidate_up(texts, stats)
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
