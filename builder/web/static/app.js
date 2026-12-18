@@ -1174,9 +1174,9 @@ const RESULT_DPS_NOTE = "A result's DPS counts the search's assumptions on top o
   + "lost to the boss's attacks and stuns, which part of a skill deals the damage, conditions at their share of the fight: "
   + "its Labels & assumptions tab). A PoB code can't hold them, so PoB itself and Check a build show the code without "
   + "them, and the number can differ a lot.";
-// (PBEXPORT10, the manager 18 Dec) the code the user copies into PoB: the result's pob_code leaves out the item lines
-// only the builder reads (its corrections, "LedgerMod:" / "LedgerWeaponBase:"), which real PoB can't parse; an older
-// result without one shows its code as before
+// (PBEXPORT10, the manager 18 Dec) the code the user copies into PoB: the result's pob_code shows each item's real text
+// (the builder's correction lines real PoB can't parse are left out, or put back to the line they replaced:
+// builder/pob/codes.user_xml); an older result without one shows its code as before
 function userCode(result) {
   return result.pob_code || result.code;
 }
@@ -1184,8 +1184,9 @@ function leftOutNote(result) {
   const removed = result.pob_code_removed || [];
   if (!removed.length) return [];
   return [el("div", { class: "hint", title: removed.join("\n") },
-    `This code leaves out ${removed.length} correction line${removed.length === 1 ? "" : "s"} the builder counts but PoB `
-    + "can't read (listed in the code's Notes tab): PoB shows the build without them.")];
+    `This code shows each item's real text: ${removed.length} correction line${removed.length === 1 ? "" : "s"} the `
+    + "builder counts but PoB can't read are left out or put back to the line they stood for (listed in the code's "
+    + "Notes tab), so PoB shows the build without those corrections.")];
 }
 function checkDpsNote(match) {
   return el("p", { class: "hint dps-basis" },

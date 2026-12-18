@@ -44,7 +44,7 @@ def test_the_users_xml_leaves_out_the_tool_only_lines_and_keeps_the_real_text():
     out, removed = codes.user_xml(XML)
     text = item_text(out)
     assert "Ledger" not in out
-    assert removed == [("Amulet", "LedgerMod:Life BASE 7"), ("Amulet", "LedgerMod:Mana BASE 9")]
+    assert removed == [("Amulet", "LedgerMod:Life BASE 7", "left out"), ("Amulet", "LedgerMod:Mana BASE 9", "left out")]
     # one removed line was an implicit: the count follows; the real lines stay, ranges inline
     assert "Implicits: 1\n{range:0.5}(12-20)% increased Rarity of Items found\n{range:0.25}+(80-100) to maximum Life" in text
     assert "+20 to Strength" in text and "Rarity: RARE" in text and "Gold Amulet" in text
@@ -65,7 +65,8 @@ def test_weapon_base_rows_and_tagged_lines_are_left_out_too():
     xml = XML.replace("+20 to Strength", "{crafted}LedgerMod:Str BASE 3\nLedgerWeaponBase:AttackRateBase 1.65\n+20 to Strength")
     out, removed = codes.user_xml(xml)
     assert "Ledger" not in out and "+20 to Strength" in out and "Implicits: 1" in out
-    assert ("Amulet", "LedgerMod:Str BASE 3") in removed and ("Amulet", "LedgerWeaponBase:AttackRateBase 1.65") in removed
+    assert ("Amulet", "LedgerMod:Str BASE 3", "left out") in removed
+    assert ("Amulet", "LedgerWeaponBase:AttackRateBase 1.65", "left out") in removed
     # a line that merely MENTIONS a ledger word is a real line: kept
     keep = XML.replace("+20 to Strength", "+20 to Strength (LedgerMod: not at the start)")
     assert "(LedgerMod: not at the start)" in codes.user_xml(keep)[0]
@@ -138,3 +139,109 @@ def test_real_pob_reads_the_users_code_as_the_item_without_the_corrections(engin
     assert float(corrected["Mana"]) >= float(want["Mana"]) + 9
     assert "Ledger" not in again and "Implicits: 1" in again
     assert "{range:0.25}+(80-100) to maximum Life" in again and "{range:0.5}(12-20)% increased Rarity" in again
+
+
+# ---- (the manager 18 Dec 06:01) LedgerShare: / LedgerBonded: ----
+
+def item_xml(text: str, slot: str) -> str:
+    """A one-item build XML as PoB writes it (item text, escaped as PoB escapes it: POE2T29565 saw "Flask&apos;s",
+    then ModRange children, then the slot)."""
+    text = text.replace("'", "&apos;")
+    return (f'<PathOfBuilding2>\n<Items activeItemSet="1">\n<Item id="1">\n\t\t\t{text}\n\t\t\t<ModRange id="1" range="0.5"/>\n'
+            f'\t\t</Item>\n<ItemSet id="1"><Slot itemId="1" itemPbURL="" name="{slot}"/></ItemSet>\n</Items>\n'
+            '</PathOfBuilding2>')
+
+
+@pytest.fixture(scope="module")
+def lethal_draw():
+    """The Lethal Draw's text before and after the ledger's corrections (its `share:` entry REPLACES the flask-charge line
+    in place: ledger.wrong, wrong-lethal-draw-flask-charge-cost), from the game data as the search builds it."""
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    ctx = Context(make_payload(BuildRequest(main_skill="Lightning Arrow")))
+    unique = next(u for u in ctx.data.uniques if u["name"] == "The Lethal Draw")
+    return unique["raw"], ctx.corrected_raw(unique["name"], unique["raw"])
+
+
+def test_a_share_line_that_replaced_a_real_line_is_put_back_to_it(lethal_draw):
+    from builder import ledger
+
+    raw, corrected = lethal_draw
+    share = [line for line in corrected.split("\n") if "LedgerShare:" in line]
+    assert len(share) == 2  # both versions' lines (variant tags kept)
+    xml = item_xml("Rarity: UNIQUE\n" + corrected, "Quiver")
+    out, changes = codes.user_xml(xml, ledger.replaced_line, ledger.added_standin)
+    text = item_text(out)
+    assert "Ledger" not in text
+    for line in raw.split("\n"):  # every real line of the unique, as the game data has it, its variant tags included
+        if "Life Flask Charges" in line:
+            assert line.replace("'", "&apos;") in text
+    restored = [c for c in changes if c[2].startswith("restored")]
+    assert len(restored) == 2 and all(c[0] == "Quiver" for c in restored)
+    assert "Implicits: 1" in text  # an explicit line put back: the count stays
+    # without the carried line it is never dropped on a guess: kept as it is, and listed
+    kept_out, kept = codes.user_xml(xml)
+    assert kept_out == xml and [c[2] for c in kept] == ["kept", "kept"]
+
+
+@pytest.mark.parametrize("base, rune, standins", [
+    ("Acrid Wand", "Adept Rune", ["LedgerBonded:Rune -80 to Evasion Rating", "LedgerBonded:Rune +80 to Global Evasion Rating"]),
+    ("Adherent Bow", "Warding Rune of Armature", ["LedgerBonded:Rune LedgerShare:RunicWardMissing 5% increased Attack Speed"]),
+])
+def test_bonded_standins_are_left_out_and_the_rune_stays(base, rune, standins):
+    """A Bonded stand-in is always ADDED beside the item's "Rune:" line (ledger/items.corrected_item); PoB rebuilds the
+    rune's own lines (its Bonded ones included) from that name, so the item's real text is the Rune: line."""
+    from builder import ledger
+    from builder.ledger import items as ledger_items
+
+    raw = f"Rarity: Rare\nTest Item\n{base}\nItem Level: 80\nSockets: S\nRune: {rune}\nImplicits: 0\n+10 to Strength"
+    corrected = ledger_items.corrected_item(raw)
+    assert all(standin in corrected for standin in standins)  # (the examples still hold in the ledger)
+    out, changes = codes.user_xml(item_xml(corrected, "Weapon 1"), ledger.replaced_line, ledger.added_standin)
+    text = item_text(out)
+    assert "Ledger" not in text and f"Rune: {rune}" in text and "+10 to Strength" in text and "Implicits: 0" in text
+    assert sorted(c[1] for c in changes) == sorted(standins) and {c[2] for c in changes} == {"left out"}
+
+
+def test_a_share_line_added_beside_its_real_line_is_left_out():
+    """A `pob_gap` entry's share stand-in is ADDED beside the line it translates (ledger.item_lines): the real line is
+    already in the item, so putting the stand-in's line back would show it twice."""
+    from builder import ledger
+
+    standin = ledger.item_lines(["share:SomeCondition 10% increased Attack Speed"])[0]
+    assert standin == "LedgerShare:SomeCondition 10% increased Attack Speed" and ledger.added_standin(standin)
+    xml = item_xml("Rarity: RARE\nX\nGold Amulet\nImplicits: 0\nSome real line PoB can't read\n" + standin, "Amulet")
+    out, changes = codes.user_xml(xml, ledger.replaced_line, ledger.added_standin)
+    assert "Ledger" not in out and "Some real line PoB can&apos;t read" in out
+    assert changes == [("Amulet", standin, "left out")]
+
+
+def test_real_pob_loads_the_users_code_with_the_real_lines_back(engine, lethal_draw):
+    """Real PoB: a bow with a Bonded stand-in rune (a share stand-in inside it) and The Lethal Draw quiver's corrected
+    text. The user's code reloads with the Lethal Draw's real flask-charge line (PoB's own reading of it), the bow's
+    Rune: line, and no
+    stand-in; the tool's code still reloads with the stand-ins."""
+    from builder import ledger
+    from builder.ledger import items as ledger_items
+
+    _, corrected = lethal_draw
+    bow = ledger_items.corrected_item("Rarity: Rare\nTest Item\nAdherent Bow\nItem Level: 80\nSockets: S\n"
+                                      "Rune: Warding Rune of Armature\nImplicits: 0\n+10 to Strength")
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", raw=bow, fields=[])
+    engine.call("equip", slot="Weapon 2", raw="Rarity: UNIQUE\n" + corrected, fields=[])
+    xml = engine.call("exportXml")["xml"]
+    assert xml.count("LedgerShare:") >= 1 and "LedgerBonded:" in xml
+    user, changes = codes.user_xml(xml, ledger.replaced_line, ledger.added_standin)
+    whats = sorted({c[2].split(":")[0] for c in changes})
+    print("PROBE changes", changes)
+    assert whats == ["left out", "restored"]
+    engine.call("loadXml", xml=user)
+    again = engine.call("exportXml")["xml"]
+    assert "Ledger" not in again
+    assert "Bow Attacks consume 10% of your maximum Life Flask Charges" in again and "Rune: Warding Rune of Armature" in again
+    engine.call("loadXml", xml=xml)
+    back = engine.call("exportXml")["xml"]
+    assert "LedgerShare:" in back and "LedgerBonded:" in back  # the tool's own code: unchanged
