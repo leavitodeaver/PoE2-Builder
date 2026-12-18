@@ -47,16 +47,30 @@ def test_a_conquered_notable_is_a_known_lottery():
     assert expected["melee_damage_+%"] == pytest.approx(40 * 500 / 21250)
 
 
+def _tables_in_force():
+    """(MECHR24, FIXUP9) The export the rules in force read: 1.0, the overlay's game build (data/game-<build>/tables);
+    0.5, the newest data/timeless-*/tables (TIMELESS1's 0.5 export). None: not in this checkout."""
+    from builder import rules10
+    from builder.pob import data10
+
+    if rules10.on():
+        build = data10.manifest().get("game_build")
+        folder = ROOT / "data" / f"game-{build}" / "tables"
+        return folder if build and (folder / "AlternatePassiveSkills.json").exists() else None
+    found = sorted((ROOT / "data").glob("timeless-*/tables/AlternatePassiveSkills.json"))
+    return found[-1].parent if found else None
+
+
 def test_the_data_file_matches_the_exported_game_tables():
-    tables = sorted((ROOT / "data").glob("*/tables/AlternatePassiveSkills.json"))
-    if not tables:
-        pytest.skip("no exported timeless tables in this checkout (python -m builder.data.gamefiles)")
+    folder = _tables_in_force()
+    if folder is None:
+        pytest.skip("no exported timeless tables for the rules in force in this checkout (python -m builder.data.gamefiles)")
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("build_timeless", ROOT / "tools" / "build_timeless.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    built = module.build(tables[-1].parent)  # also checks PoB's legion values against the game's
+    built = module.build(folder)  # also checks PoB's legion values against the game's
     saved = timeless.data()
     assert built["jewels"] == saved["jewels"]
     assert built["historic_additions"] == saved["historic_additions"]

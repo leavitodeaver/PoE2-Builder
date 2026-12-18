@@ -694,7 +694,8 @@ def test_stat_sets_that_consume_a_charge_need_its_source():
     assert conditions.allows("Explosion") and conditions.allows(None)
     assert not conditions.allows("Frenzy-Charged")
     assert conditions.allows("Frenzy-Charged", assume=("useFrenzyCharges",))
-    assert not conditions.allows("Vs Frozen", assume=("useFrenzyCharges",))  # a boss fight never sustains freeze
+    assert not conditions.allows("Vs Frozen", assume=("useFrenzyCharges",))  # (MECHR14: needs the Frozen box, not "never")
+    assert conditions.allows("Vs Frozen", assume=("conditionEnemyFrozen",))
     conditions.active = {"useFrenzyCharges": {"label": "Frenzy Charges", "value": True, "evidence": "gem:Combat Frenzy"}}
     assert conditions.allows("Frenzy-Charged")
 

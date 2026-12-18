@@ -55,6 +55,7 @@ from builder.search import lowlife_bundle
 from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, entry_count, press_action
+from builder.search.models import PARRY_PLAY as PARRY_PLAY_KEY  # (MECHR26)
 
 
 def press_choices(build) -> dict:
@@ -359,6 +360,15 @@ FINAL_SOFT_VETO = os.environ.get("POE2_SEARCH_FINAL_SOFT_VETO", "0") == "1"
 def totem_row(row: dict) -> bool:
     """A useRates row whose skill the player places as a totem (the bridge read a TotemPlacementTime for it)."""
     return number(row.get("totemPlacementTime")) > 0
+
+
+def row_named(row: dict, name: str) -> bool:
+    """A useRates row is the skill `name`'s: its label is the name (or starts with it), or (MECHR37) it is a totem's own
+    granted skill read under its summoner (Shockwave Totem's "Shockwave Slam", a Ballista's projectile: the bridge's
+    totemDurationFrom names the summoner whose Totem Duration it took)."""
+    label = str(row.get("name") or "")
+    return (label == name or label.startswith(f"{name} ") or label.startswith(f"{name}:")
+            or (totem_row(row) and row.get("totemDurationFrom") == name))
 
 
 def upkeep_use(row: dict) -> tuple[float, str, float]:
@@ -2230,7 +2240,8 @@ class Search:
                     "press_rate_fit",  # (ROLES3: models.PRESS_RATE_FIT, the Mana fit of the chosen press rates)
                     "press_rate_fit_pools",  # (ROLES4: assumptions.LIFE_PRESS_FIT, each pool's own fit)
                     # (GEMR19, AUDIT101 A67-399: published a round behind; restored so a rejected trial's can't leak)
-                    "vaal_blood_ground", "bf_rates")
+                    "vaal_blood_ground", "bf_rates",
+                    "plunge_blood_ground")  # (MECHR14: Blade Plunge's Blood Ground, read a round behind)
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "full_set", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
@@ -2505,9 +2516,7 @@ class Search:
             if (number(row.get("cooldown")) > 0 or number(row.get("speed")) <= 0 or row.get("index") not in where
                     or (number(row.get("duration")) > 0 and (not DURATION_PRESS or totem_row(row)))):
                 continue  # (SEARCH45: a duration skill with no cooldown is offered too, from its floor: press_round)
-            label = str(row.get("name") or "")
-            name = next((n for n in where[row["index"]]
-                         if label == n or label.startswith(f"{n} ") or label.startswith(f"{n}:")), None)
+            name = next((n for n in where[row["index"]] if row_named(row, n)), None)
             if name is not None and name not in main_names and name not in out:
                 out[name] = dict(row)
         return out
@@ -2546,9 +2555,11 @@ class Search:
             kept[BYPASS_CUT] = choices[BYPASS_CUT]
         if choices.get(CONSUME_FIRST):  # (GEMR25: the charge spenders' press order, no button of its own either)
             kept[CONSUME_FIRST] = choices[CONSUME_FIRST]
+        if choices.get(models_module.PARRY_PLAY):  # (MECHR26: the "parry anyway" play, no button of its own either)
+            kept[models_module.PARRY_PLAY] = choices[models_module.PARRY_PLAY]
         busy = 0.0
         for name, rate in kept.items():
-            if name in (BYPASS_CUT, CONSUME_FIRST):
+            if name in (BYPASS_CUT, CONSUME_FIRST, models_module.PARRY_PLAY):
                 continue
             row = self.press_rows[name]["row"]
             # (MECHR11; real PoB POE2T30194, an UNDERCOUNT outside Full DPS: Contagion main, Fireball pressed 0.1/s in a
@@ -2604,9 +2615,7 @@ class Search:
                     continue  # (a totem with no duration read: no data sets how often it is placed)
             elif number(row.get("cooldown")) <= 0 and number(row.get("duration")) <= 0:
                 continue  # (no data sets its use: the press round's choice, press_candidates)
-            label = str(row.get("name") or "")
-            name = next((n for n in where[row["index"]]
-                         if label == n or label.startswith(f"{n} ") or label.startswith(f"{n}:")), None)
+            name = next((n for n in where[row["index"]] if row_named(row, n)), None)
             if name is not None and name not in main_names and name not in out:
                 out[name] = dict(row)
         # (SEARCH45, AUDIT42 A42-31: an OVERCOUNT) a skill held in more than one group (b15's Sigil of Power: its gem in
@@ -2895,7 +2904,7 @@ class Search:
         steps: list[tuple[str, float, float]] = []
         while PRESS_FIT and self.time_over() > 1e-6:
             choices = press_choices(build)
-            names = [n for n, r in choices.items() if n not in (BYPASS_CUT, CONSUME_FIRST) and number(r) > 0]
+            names = [n for n, r in choices.items() if n not in (BYPASS_CUT, CONSUME_FIRST, PARRY_PLAY_KEY) and number(r) > 0]
             if not names:
                 break
             over, best = self.time_over(), None
@@ -2958,6 +2967,14 @@ class Search:
         if only is None:
             self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
             self.barrier_round(deadline)  # (PARSE16: parry the telegraphed hits for Magic Barriers, for real)
+            if self.parry_play_round(deadline):  # (MECHR26: parry anyway, for a side Parried consumer's charges)
+                from builder.search.mechr1 import PARRIED_SIDE_CONSUMERS  # noqa: PLC0415
+
+                for name in sorted(n for n in found if n in PARRIED_SIDE_CONSUMERS
+                                   or n in self.parry_play_rows.get("riposte", ())):
+                    if clock.now() > deadline:
+                        break
+                    self._press_one(name, found[name], press_choices(build).get(name, 0.0))
         self.bypass_round(deadline)  # (TIME1 Stage 2: again, against the rates just chosen)
         self.consume_order_round(deadline)  # (GEMR25: which charge spender is pressed first, for real)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
@@ -3068,6 +3085,69 @@ class Search:
         state["chosen_key"] = state.get("key") if state.get("key") == key and not state["untried"] else None
         state.setdefault("memo", {})[key] = (dict(state["rates"]), dict(state.get("trials") or {}))
         return build.score > before + EPSILON
+
+    def parry_play_round(self, deadline: float | None = None) -> bool:
+        """(MECHR26, GEMR25's Eviscerate design step 1; models.PARRY_PLAY) A build with a Parried source (Parry, Refutation,
+        the dual-sword Parry, Greentusk's Engage) and a SIDE skill that consumes Parried for a charge (Engage, Disengage,
+        a Frenzied Riposte-supported Attack: mechr1.PARRIED_CHARGE_SKILLS; a side Bloodied Blade / Gladiator's Prowess
+        for its Blood Stance, MECHR26) chooses whether to parry anyway when the main
+        skill's own gain wouldn't pay for it: both scored for real from the same start (settled to rest, as
+        bypass_round's cuts); ties keep not parrying. Rows: self.parry_play_rows. True if the choice is now on."""
+        from builder.search import mechr1, models  # noqa: PLC0415
+
+        build = self.build
+        self.parry_play_rows = getattr(self, "parry_play_rows", None) or {}
+        start = models.parry_play_on(build)
+        main = ((build.main_group() if hasattr(build, "main_group") else None) or {}).get("index")  # (MECHR28: test fakes lack it)
+        side: list[str] = []
+        riposte: set[str] = set()
+        for g in build.groups():
+            if g.get("enabled") is False or g.get("index") == main:
+                continue
+            gems = [x for x in g.get("gems") or [] if x.get("enabled", True)]
+            on = any(x["name"] == "Frenzied Riposte" for x in gems)
+            for x in gems:
+                if not x.get("support") and (x["name"] in mechr1.PARRIED_SIDE_CONSUMERS or on):
+                    side.append(x["name"])
+                    if on and x["name"] not in mechr1.PARRIED_SIDE_CONSUMERS:
+                        riposte.add(x["name"])
+        parried = (getattr(build, "parried_seconds", None) or ({}, ""))[0] or {}
+        names = {x["name"] for g in build.groups() if g.get("enabled") is not False for x in g.get("gems") or []
+                 if x.get("enabled", True) and not x.get("support")}
+        sourced = bool(names & set(models.PARRY_SKILLS)) or bool(parried)
+        if (not side or not sourced) and not start:
+            return False
+        if deadline is not None and clock.now() > deadline:
+            return start
+
+        def trial(on: bool) -> tuple[float, float]:
+            choices = press_choices(build)
+            if on:
+                choices[models.PARRY_PLAY] = 1.0
+            else:
+                choices.pop(models.PARRY_PLAY, None)
+            setattr(build.objective, PRESS_CHOICES, choices)
+            return self._rest_rescore(f"parry play {'on' if on else 'off'}", BYPASS_REST_PASSES, BYPASS_MIN_PASSES)
+        snap = build.snapshot()
+        trials: dict[bool, tuple[float, float]] = {}
+        last = None
+        for on in (start, not start):
+            if trials and deadline is not None and clock.now() > deadline:
+                break
+            if trials:
+                build.restore(snap)
+            trials[on] = trial(on)
+            last = on
+        top = max(score for score, _ in trials.values())
+        best = False if False in trials and trials[False][0] >= top - EPSILON else max(trials, key=lambda k: trials[k][0])
+        if best != last:
+            build.restore(snap)
+            trial(best)
+        self.parry_play_rows = {"on": best, "side": sorted(set(side)), "riposte": sorted(riposte),
+                                "trials": {("on" if k else "off"): {"score": round(v[0], 6), "dps": round(v[1], 1)}
+                                           for k, v in trials.items()},
+                                **({"cut_short": True} if len(trials) < 2 else {})}
+        return best
 
     def bypass_round(self, deadline: float | None = None) -> None:
         """(TIME1 Stage 2; models.BYPASS_CUT) With the player-time ledger on, a build that bypasses cooldowns with spare

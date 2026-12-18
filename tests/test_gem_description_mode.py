@@ -2110,7 +2110,10 @@ def test_fireball_firebolts_and_ember_beam_need_their_infusion():
     assert notes[0]["entry"] == "model-gem34-fireball-firebolts-fire-infusion"
     mods, _ = models.gated_set_model(fb, "Projectile", sets, 0.25, "Remnants")
     assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * ((100 + 160 * 0.25) / 100 - 1), abs=0.01)
-    assert models.gated_set_model(fb, "Explosion", sets, 0.25, "Remnants") == ([], [])  # (R44-10: left as it was)
+    # (MECHR15 f3cb1ab63, POE2T31221: PoB scores the Explosion whenever Area Damage applies, and it is the use's one plain
+    # hit (R44-10), so the Firebolts add to it as to the Projectile; it was left as it was, without them)
+    mods, _ = models.gated_set_model(fb, "Explosion", sets, 0.25, "Remnants")
+    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * ((100 + 160 * 0.25) / 100 - 1), abs=0.01)
     ef = Skill("Ember Fusillade", 1)
     sets = [{"label": "Projectile", "TotalDPS": 50.0}, {"label": "Explosion", "TotalDPS": 40.0},
             {"label": "Beam", "TotalDPS": 90.0}]

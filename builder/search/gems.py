@@ -2555,12 +2555,28 @@ class Gems:
         never: set[tuple[int, str]] = set()
         from builder.preview.skills import HELPER_SKILLS  # (MECHR15: Shadow Assault's hidden Shade Dash, POE2T31225)
 
+        from builder.search.models import TOTEM_BUILT_IN
+
         names = {s.get("name") for s in skills}
         for i, skill in enumerate(skills, start=1):
             parent = HELPER_SKILLS.get(skill.get("name") or "")
             if parent and parent in names:
                 never |= {(i, label) for label in skill.get("statSets") or [None]}
+            # (MECHR16 row 3; real PoB POE2T31244, an OVERCOUNT x1/up) a totem placer (PoB's TotalDPS 0) whose built-in
+            # skill is in the group: its uses ARE the built-in's, whose Full DPS entry holds the damage. As the
+            # calculated skill (Full DPS kept it on a tie) every main-keyed totem line (models.totem_count_model's
+            # "Totems up", the Mana cap, the reach) went on the placer's name and missed the entry: Shockwave Totem at
+            # 0.52 totems up scored PoB's whole Shockwave Slam 146.6. The Ballistae already chose their bolts.
+            built_in = TOTEM_BUILT_IN.get(skill.get("name") or "")
+            if built_in and built_in in names:
+                never |= {(i, label) for label in skill.get("statSets") or [None]}
         for note in getattr(self.assumptions, "active", None) or []:
+            # (MECHR14) a note's "set_never": labels of the calculated skill's sets whose condition the build can't meet
+            # (mechr1.charged_set_note: charged Blades with no beam maker); a list, not set_shares, so GEM22's
+            # strongest_ailment_model (which takes the first set_shares note) doesn't read it
+            gone = note.get("set_never") if isinstance(note, dict) else None
+            if gone and set(gone) <= labels:
+                never |= {(index, label) for label in gone}
             shares = note.get("set_shares") if isinstance(note, dict) else None
             if not shares or not set(shares) <= labels:
                 continue
@@ -2753,6 +2769,16 @@ class Gems:
         types = getattr(getattr(self, "ctx", None), "skill_types", None)
         if out and types is not None and "Meta" in set(types(skills[out[0][0] - 1].get("name")) or ()):
             return []
+        # (MECHR16 row 3; real PoB POE2T31247, an OVERCOUNT x1/up) a named totem placer whose built-in skill is in the
+        # group (models.TOTEM_BUILT_IN): its uses are the built-in's, which holds the damage and takes the main-keyed
+        # totem lines (Gems.never_sets' note). The Ballistae already landed there (their placers deal no damage).
+        from builder.search.models import TOTEM_BUILT_IN
+
+        names = {s.get("name") for s in skills}
+        built = {TOTEM_BUILT_IN.get(skills[o[0] - 1].get("name") or "") for o in out}
+        if out and None not in built and built <= names:
+            return [o for o in options if skills[o[0] - 1].get("name") in built
+                    and o[2] not in (skills[o[0] - 1].get("noDamageSets") or ())]
         return out
 
     def _choose_active_skill(self, settle: bool = True, assume: tuple[str, ...] = ()) -> None:
@@ -2769,6 +2795,9 @@ class Gems:
         options = self.active_options(group)
         named_options = getattr(self, "named_options", None)  # (a stand-in gems object without it: the old choice)
         named = named_options(group, options) if named_options is not None else []
+        never_sets = getattr(self, "never_sets", None)  # (a stand-in gems object without it: the old behaviour)
+        never = (never_sets(group) if NEVER_SETS and not assume and never_sets is not None  # (a what-if keeps every set)
+                 else set())
         if named:
             options = named
         elif build.objective.full:
@@ -2780,16 +2809,19 @@ class Gems:
             skills = group["skills"]
             index = group.get("mainActiveSkill") or 1
             current = skills[index - 1]["name"] if 0 < index <= len(skills) else None
-            kept = [o for o in options if skills[o[0] - 1]["name"] == current]
+            # (MECHR16 row 3, POE2T31246) not a set never_sets rules out: a current skill that is no choice (a totem
+            # placer beside its built-in skill) left the options to itself, and never_sets then had nothing left
+            kept = [o for o in options if skills[o[0] - 1]["name"] == current and (o[0], o[3]) not in never]
             if kept and main_dps(build.stats) > 0:
                 options = kept
-        never_sets = getattr(self, "never_sets", None)  # (a stand-in gems object without it: the old behaviour)
-        if NEVER_SETS and not assume and never_sets is not None:  # (a what-if assuming a condition keeps every set)
-            never = never_sets(group)
+        if never:
             left = [o for o in options if (o[0], o[3]) not in never]
             if left and len(left) < len(options):
                 options = left
-        if len(options) == 1 and self.on_no_damage_set(group):
+        index_now = group.get("mainActiveSkill") or 1
+        if len(options) == 1 and (self.on_no_damage_set(group)
+                                  or (options[0][0] != index_now and any(i == index_now for i, _label in never))):
+            # (MECHR16) or the one choice left is another skill than the calculated one, which never_sets ruled out
             # (SEARCH35) the calculated set deals no damage and one choice is left: it becomes the calculated one
             active, part, stat_set, _ = options[0]
             build.set_group(index=group["index"], mainActiveSkill=active, skillPart=part, statSet=stat_set)

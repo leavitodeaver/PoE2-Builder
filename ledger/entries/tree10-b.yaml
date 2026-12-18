@@ -268,14 +268,16 @@
   kind: pob_gap
   model: archon
   match: '^(\d+)% less effect of Archon Buffs on you$'
-  replace: ['mult:ArchonEffect {g1*-1}']
+  replace: ['mult:ArchonEffectLess {1}']
   confidence: theory
   notes: >-
     1.0 PREVIEW (GGG 73854d1). Dominion (26214; 0.5: "50% reduced", archon-effect-reduced). Unread, Dominion's "no
     recovery period" (archon-no-recovery, read) counted with no downside: an OVERCOUNT. The model's ArchonEffect input is
     additive (1 + sum / 100), so "less" goes in as -N there: exact with no other Archon effect line, an OVERCOUNT beside
     increases (+15% beside it: x0.49 instead of 1.15 x 0.34 = x0.39), named. MODEL-NEEDED (FOR MECH, Archon owner): a
-    multiplicative ArchonEffectLess input.
+    multiplicative ArchonEffectLess input. DONE (MECHR18, 17 Dec): the line now feeds ArchonEffectLess, which
+    models.archon_effect_factor multiplies into the effect (every Archon effect reader), so the overcount beside
+    increases is gone.
   sources: ["ledger/entries/custom-models.yaml archon-effect / archon-effect-reduced", "scratch/ggg1/TREE_DIFF_1_0.tsv (Dominion)"]
   status: proposed
 

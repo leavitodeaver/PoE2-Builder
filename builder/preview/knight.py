@@ -648,9 +648,15 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     mods: list[dict] = []
     notes: list[dict] = []
     added = 0.0
+    from builder.preview.master_at_arms import virtual_line_mods
+
     for _node, text, parsed in ([] if real else lines_of(alloc)):  # (R10 NEWD5: on tree 1_0 PoB applies its own lines)
-        if parsed:
-            mods.append(models.line(text, 1.0, tag="Knight"))
+        # (MECHR35) as tree 1_0 treats the node line: a pob_wrong stand-in, PoB's parse, or the ledger's gap rewrite
+        # (the Glory lines' entry is model-only: nothing here, sourceLines' text models read them). Lead the Crusade's
+        # "single Rare or Unique" lines and the Chariot's grant are modelled below on this path, so not sent twice.
+        if text in (SINGLE_MORE, SINGLE_LESS_TAKEN) or text in MODELLED_GRANTS:
+            continue
+        mods.extend(virtual_line_mods(text, parsed, tag="Knight"))
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     own =models.number(stats.get("LedgerBaseMultiplier")) * 100
     uses = models.number(models.at_main_share(stats).get("Speed"))

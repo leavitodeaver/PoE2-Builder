@@ -153,12 +153,23 @@ def test_parried_duration_reads_pobs_base_and_the_parry_skills_more_duration(eng
 
     build = _build(engine, "Parry", "Titan")
     got = build.call("parriedDuration", names=["Parry", "Refutation"])["skills"]
-    assert got["Parry"]["ParryDebuffDuration"] == pytest.approx(2.0)
+    # (MECHR29, FIXUP10 item 1) over 0.5 data PoB gives the 2 s itself; over the 1.0 data the skill has no base
+    # (ParryDebuffDuration absent) and the bridge gives PoB's multiplier on it instead (1 here)
+    if got["Parry"].get("ParryDebuffDuration") is not None:
+        assert got["Parry"]["ParryDebuffDuration"] == pytest.approx(2.0)
+    else:
+        assert got["Parry"]["ParryDebuffMod"] == pytest.approx(1.0)
     assert got["Parry"]["DurationMore"] == pytest.approx(1.0)
     build.call("setAssumptions", mods=[models.raw_mod("Duration", "MORE", 50, "Parry")], fields=[])
     seconds, how = mecha2.parried_seconds(build)
-    build.call("setAssumptions", mods=[], fields=[])
     assert seconds["Parry"] == pytest.approx(3.0), (seconds, how)
+    # an "increased Parried Debuff Duration" line counts on either data (before, dropped over 1.0's: 3.0 there)
+    build.call("setAssumptions", mods=[models.raw_mod("Duration", "MORE", 50, "Parry"),
+                                       models.raw_mod("ParryDebuffDuration", "INC", 50)], fields=[])
+    seconds, how = mecha2.parried_seconds(build)
+    build.call("setAssumptions", mods=[], fields=[])
+    print("PROBE parried", got, seconds, how)
+    assert seconds["Parry"] == pytest.approx(4.5), (seconds, how)
 
 
 def test_ice_armour_reads_a_real_frost_mage_builds_minions(engine):

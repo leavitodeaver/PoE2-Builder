@@ -22,14 +22,31 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "timeless.json"
+DATA = Path(__file__).resolve().parents[1] / "data" / "timeless.json"  # (0.5's tables, timeless-26744644)
+# (MECHR24, FIXUP9 row 2) 1.0 changed two Historic override notables (Calloused Marrow: 0.5 "40% reduced Damage taken
+# from Volatility" -> 1.0 "5% increased maximum Life"; Diabolical Opportunity: 0.5 "+2.5% Critical Hit Chance against
+# Parried enemies" -> 1.0 "5% increased Maximum Mana"; both "if you have at least 100 Tribute"), so 1.0 reads its own file
+# built from the 1.0 export's tables (tools/build_timeless.py <game-27464856/tables> builder/data/timeless10.json; the
+# jewels, notables and Historic additions are the same in both: checked 17 Dec). The bridge picks the same way.
+DATA10 = Path(__file__).resolve().parents[1] / "data" / "timeless10.json"
+
+
+def data_file() -> Path:
+    """The Timeless data for the rules in force (rules10.on(): timeless10.json, else 0.5's timeless.json)."""
+    from builder import rules10
+
+    return DATA10 if rules10.on() and DATA10.exists() else DATA
 CONQUERORS = {"kalguur": 6, "abyss": 7}  # PoB's conqueredBy.conqueror.type -> AlternateTreeVersions row
 EXPECTED_LABEL = ("seed effects unproven: the average over the possible replacement notables (TIMELESS1-2, LOW)")
 
 
-@lru_cache(maxsize=1)
 def data() -> dict:
-    return json.loads(DATA.read_text(encoding="utf-8"))
+    return _data(str(data_file()))
+
+
+@lru_cache(maxsize=2)
+def _data(path: str) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def jewel(version: int) -> dict:

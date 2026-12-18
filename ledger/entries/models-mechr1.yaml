@@ -132,7 +132,7 @@
   title: "Wind Blades (1.0: the Wind Blades support, +1 on Unique targets): each blade stores 20% of the Physical hit and goes off 2 s after the last added (10 max), as DPS MORE on the main skill"
   kind: model
   model: wind_blade_model
-  match: '^Hits which inflict Wind Blades on Unique (?:targets|enemies) inflict \+(\d+) Wind Blades?$'
+  match: '^Hits which inflict Wind Blades on Unique (?:enemies|targets) inflict \+(\d+) Wind Blades?$'
   stats: [apply_x_wind_blade_stacks_on_hit]
   skill: []
   confidence: MEDIUM-LOW
@@ -143,7 +143,7 @@
     (MEDIUM). (MECHR8) Slicing Winds' buff adds 1 blade a hit x its uptime on a Sword Attack main (the uptime is
     gem-10's r10_gemr1.slicing_winds, read as build.slicing_winds_up; 0 until published). Faster than one hit per 2 s: a cycle of 10 / (k r) + 2 s for 10 blades; READING (RE-CHECK at 1.0): a hit
     at the cap adds none and doesn't reset the delay. The other reading gives ~0 while hitting non-stop. Not read here
-    (UNDERCOUNTS, named): Sand Disks (Maraketh node, UniqueSandDisksApplyWindBlades1),
+    (UNDERCOUNTS, named): a SIDE skill's Sand Disks (MECHR34 reads the main's and Sand of the Dunes': model-mechr34-sand-disk-wind-blades),
     armour_and_evasion42_ (not on the 1.0 tree export) and "Wind Blades ... to not expire". Inflicters checked:
     GrantedEffectStatSets / Mods / PassiveSkills users of every wind_blade stat id, game 27404403, 16 Dec; poe2db not yet
     checked (UNVERIFIED second source). (MECHR8) The CONSUMERS are read: a side Rending Dash (375% at gem level 20; the
@@ -249,7 +249,7 @@
   title: "\"Surprise enemies in your Presence when you break Stealth\" (1.0 unique): each Ambush's first hit Lucky to crit"
   kind: model
   model: surprise_on_break
-  match: '^Surprise enemies in your Presence when you break Stealth$'
+  match: '^Surprise (?:enemies|targets) in your Presence when you break Stealth$'
   stats: [surprise_enemies_in_presence_when_you_lose_stealth]
   skill: []
   confidence: MEDIUM-LOW
@@ -300,6 +300,14 @@
   kind: model
   model: impale_stack_mods
   match: '(?i)\b(?:per|for each) impale on enemy\b'
+  enemy_only: >-
+    (MECHR35, test_cov75's Target rule) The entry is PoB's parse of these lines (ModParser 1571-1572 reads only
+    "for each / per impale on enemy"), and the 1.0 game text of both its line stats keeps "Enemy" (checked:
+    data/pob-data-1_0/game-27491293 stat_descriptions: "N% increased Magnitude of Bleeding you inflict per Impale on
+    Enemy", "Adds N to M Physical Damage for each Impale on Enemy"). A "per Impale on target" line is NOT parsed by
+    PoB, so this override reads nothing for it: matching it here would mark it read when nothing reads it. The 1.0
+    Poison line "... per Impale on target" has its own entry (tree10-models-poison-per-impale), which MECHR34's
+    widening took from it (reverted 69a358ea9).
   stats: [bleeding_effect_+%_per_impale_on_enemy, minimum_added_physical_damage_per_impaled_on_enemy, maximum_added_physical_damage_per_impaled_on_enemy]
   skill: []
   confidence: MEDIUM
@@ -745,3 +753,502 @@
     quest" (quest flag 5708). Supersedes model-read-cov51-queens-procession's 0 whenever the overlay is on; 0.5 data
     keeps it. The 27404403 skill text reads "not based on your Weapon's damage" (NonWeaponAttack) where GAP3's note
     read the weapon: PoB's row is used either way.
+
+- id: mechr18-rage-effect-less
+  title: 'Master at Arms Restraint (1.0), "N% less effects of Rage"'
+  kind: pob_gap
+  match: '^(\d+)% less effects? of Rage$'
+  replace: ['{1}% less Rage Effect']
+  confidence: datamined
+  notes: >-
+    MECHR18 (1.0 unread sweep, an OVERCOUNT): the 1.0 ascendancy node Restraint (AscendancyDuelist1StyleSelection3Choice1,
+    Master at Arms "Defensive Styles") carries master_at_arms_restraint_rage_effect_+%_final -30, worded "30% less
+    effects of Rage" (data/game-27434897 PassiveSkills + data/pob-tree-1_0/tree.json node 60964). PoB reads "rage
+    effect" (ModParser 512: RageEffect) but not the plural "effects of Rage" (parse1-rage-effect-increased's finding for
+    "increased"), so the line was dropped and a Restraint build kept Rage's full more Attack damage (CalcPerform 789-797:
+    RageEffect = floor(stacks x calcLib.mod(RageEffect)), which feeds Rage's more Attack damage and every "Every Rage also
+    grants" line). The stand-in is PoB's own wording, RageEffect MORE -N. The Rage stacks are the build's own (the
+    tool's Rage model; none: 0, so the line moves nothing there). Readers searched by meaning on every lane tip
+    (mech-r1, gem-10, parse-3, fixup-2, items-17, roles-1; builder, engine, ledger: "effects? of rage", "rage_effect",
+    "Restraint"): only builder/preview/master_at_arms.py's virtual-tree listing (marked unparsed) and the "increased"
+    entry (checked: MECHR18, 17 Dec). Real PoB (POE2T31412, Boneshatter, Temple Maul, 30 Rage): the raw line 268.41 ->
+    268.41 (PoB: LocalEffect, unsupported); "30% less Rage Effect" parses to RageEffect MORE -30 (Rage effect 30 -> 21)
+    and gives 241.11 (x0.898: the OVERCOUNT removed, x1.113); with no Rage 180.47 either way.
+  sources: ["data/game-27434897/tables/PassiveSkills.json (Restraint: master_at_arms_restraint_rage_effect_+%_final -30)",
+            "data/pob-tree-1_0/tree.json (node 60964)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 512",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 789-797"]
+  status: proposed
+
+- id: mechr18-lightning-no-shock-chance
+  title: 'The Storm Lord (Master at Arms, 1.0), "Lightning damage from Hits does not Contribute to Shock Chance"'
+  kind: pob_gap
+  match: '^Lightning damage from Hits does not Contribute to Shock Chance$'
+  replace: ['mod:LightningCannotShock FLAG 1']
+  confidence: datamined
+  notes: >-
+    MECHR18 (1.0 unread sweep, an OVERCOUNT): node 9029 The Storm Lord (data/pob-tree-1_0 tree.json; its other lines:
+    "Lightning damage from Hits Contributes to Electrocution Buildup", read by wrong-lightning-hits-electrocution-buildup,
+    and "Targets you Electrocute are Shocked", read by conditions.shock_share / electrocute_shocks). PoB dropped the line,
+    so Lightning hits kept Shocking at PoB's chance. The stand-in is PoB's own flag LightningCannotShock (CalcOffence
+    canDoAilment: <type>Cannot<ailment>; ModParser's "lightning damage from hits contributes to freeze buildup instead of
+    shock chance" sets the same flag), so ShockChancePerHit loses its Lightning part for every reader. Readers searched
+    by meaning on every lane tip ("contribute to Shock", "Storm Lord", "LightningCannotShock"): only
+    builder/preview/master_at_arms.py's listing, marked unparsed (checked: MECHR18, 17 Dec). Real PoB (scratch/mechr18
+    screen18.py, Lightning Arrow + Bow, ring lines): POE2T31413 (weak Lightning: Shock chance 0.55%) the raw line is
+    unsupported and moves nothing, the stand-in takes ShockChancePerHit 0.55 -> 0; POE2T31414 (Adds 1000-4000 Lightning,
+    300% increased Shock chance) raw 1358.24 = without (the OVERCOUNT), stand-in 1131.86 (x0.833, the boss no longer
+    Shocked: conditionEnemyShocked off), all three Storm Lord lines 1131.86 (Electrocute buildup 0.19% a hit: the boss is
+    never Electrocuted, so no Shock from it); POE2T31415 (5000% increased Electrocute Buildup, 2.4% a hit) 1131.85: the
+    Electrocuted share stays under the condition's minimum there (the x6 threshold after each), so the "Electrocuted are
+    Shocked" path is shown by the pure tests only (tests/test_mechr18_storm_lord.py), not on a real skeleton.
+  sources: ["data/pob-tree-1_0/tree.json (node 9029)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 4999-5017",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3068-3071"]
+  status: proposed
+
+- id: model-mechr31-opening-blows
+  title: 'Opening Blow damage lines (1.0 tree / Domhan''s monk unique): "Opening Blows deal N% increased Damage", "Opening Blows have N% increased Critical Damage Bonus"'
+  kind: model
+  model: opening_blow_mods
+  match: '^Opening Blows (?:deal \d+(?:\.\d+)?% increased Damage|have \d+(?:\.\d+)?% increased Critical Damage Bonus)$'
+  stats: [opening_strike_damage_+%, opening_strike_critical_damage_bonus_+]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread list rows 43 / 91, an UNDERCOUNT). PoB parses neither line (real PoB screen POE2T32221: 0
+    mods, no DPS move; the resolver's Opening Blow window already turned the Full Life box on). Read as Damage /
+    CritMultiplier INC on Hits under the enemy's FullLife condition (PoB's Full Life box: ConfigOptions 1681), so
+    conditions.opening_blow_share (KeywordPopups OpeningBlow: a Unique above 95% of its Life, its shield first) weighs it.
+    POE2T32224: the modelled line equals PoB's own "24% increased Damage against Enemies on Full Life" with the box on
+    (AverageDamage 104.0 -> 148.7) and is 0 with it off. Not read (named): the Opening Blow Threshold line, Freeze /
+    Heavy Stun / Life on Opening Blows, the bonus on those Hits' ailments. poe2db not checked (UNVERIFIED second source).
+  sources: ["builder/search/mechr1.py (opening_blow_mods)", "builder/search/assumptions.py (models(), after totem_kind_limits)"]
+  status: proposed
+- id: model-mechr31-stealth-trap-notables
+  title: 'Traps Triggered by breaking Stealth: Careful Planning, Devastating Devices, Prospero''s Pact ("First / Second / Third Trap: ...")'
+  kind: model
+  model: stealth_trap_notables
+  match: '^(First|Second|Third) Trap: '
+  stats: [first_trap_triggered_by_breaking_stealth_damage_+%, second_trap_triggered_by_breaking_stealth_immobilisation_buildup_+%, third_trap_triggered_by_breaking_stealth_non_damaging_ailment_effect_+%, first_trap_triggered_by_breaking_stealth_surpassing_rearm_chance_+%, second_trap_triggered_by_breaking_stealth_surpassing_rearm_chance_+%, third_trap_triggered_by_breaking_stealth_surpassing_rearm_chance_+%, first_trap_triggered_by_breaking_stealth_lucky_damage_chance_+%, second_trap_triggered_by_breaking_stealth_lucky_damage_chance_+%, third_trap_triggered_by_breaking_stealth_lucky_damage_chance_+%]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR31 (MECHR26's unread list rows 573-578 and 658-660, an UNDERCOUNT). PoB parses none of the lines (screen
+    POE2T32232, Fire Trap: nothing moves). No reader on mech-r1, gem-10 or parse-3; gem-10's Chain Reaction (GEMR20,
+    a441dea1b) models the same Stealth trap sequence for its own stat, and its N / S formula is reused here (to be unified
+    at the merge). Each bonus goes on its trap's Trigger only: the share S / N of the main trap's throws (N traps a
+    sequence from the build's Stealth entries, published by stealth.ambush_model, the Trap Limit, stored uses and throws).
+    Damage / Immobilisation Buildup / non-damaging ailment magnitude as INC, Lucky as PoB's LuckyHitsChance, the rearm as
+    DPS MORE over the main's own rearm sum (bridge hazardRearmSum). No Stealth entry: 0 with a note. Real PoB POE2T32235
+    (Fire Trap, Shroud every 6 s in the probe only, the lines on a ring): FullDPS 16.70 -> 28.11 (1 trap a sequence).
+    poe2db not checked (UNVERIFIED second source).
+  sources: ["builder/search/mechr1.py (stealth_trap_notables)", "builder/search/assumptions.py (after ambush_model)", "engine/bridge.lua (hazardRearmSum)"]
+  status: proposed
+- id: model-mechr31-martial-spell-damage
+  title: '"N% increased Spell Damage while wielding a Martial Weapon" (1.0 tree: Spell Damage with Martial Weapons, Conjurer''s Catalyst, Spellblade)'
+  kind: model
+  model: martial_spell_mods
+  match: '^\d+(?:\.\d+)?% increased Spell Damage while wielding a Martial Weapon$'
+  stats: [spell_damage_+%_while_wielding_martial_weapon]
+  skill: []
+  confidence: HIGH
+  notes: >-
+    MECHR31 (MECHR26's unread list row 42, an UNDERCOUNT). PoB has no pattern for it and moves nothing (POE2T32236, Spark:
+    23.70 both ways; the plain line 33.09). Read as PoB's own "N% increased Spell Damage" while Weapon 1 or 2 is a Martial
+    Weapon (KeywordPopups MartialWeapon, game-27464856 row 228: Axes, Bows, Claws, Crossbows, Daggers, Flails, Maces,
+    Quarterstaves, Spears, Swords, Talismans, Traps; a Quarterstaff is PoB's Staff / Warstaff, a caster Staff isn't).
+    The weapon swap isn't read (named).
+  sources: ["builder/search/mechr1.py (martial_spell_mods)", "builder/search/assumptions.py (models(), after opening_blow_mods)"]
+  status: proposed
+- id: model-mechr31-blinded-in-presence
+  title: 'Blistering Sandstorm: "N% increased Physical Damage per Blinded Enemy in your Presence"'
+  kind: model
+  model: blinded_presence_mods
+  match: '^\d+(?:\.\d+)?% increased Physical Damage per Blinded (?:Enemy|Target) in your Presence$'
+  stats: [physical_damage_+%_per_blind_enemy_in_your_presence]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread row 665, an UNDERCOUNT). PoB half-parses it and moves nothing (POE2T32241). On a lone boss
+    the count is 1 while the boss is Blinded and within your Presence: PoB's own "N% increased Physical Damage against
+    Blinded Enemies" (the resolver's Blinded uptime weighs it), 0 beyond the Presence radius. POE2T32247 (Boneshatter, a
+    Blind source): 27.06 -> 29.41, the same as PoB's own line. Adds not counted.
+  sources: ["builder/search/mechr1.py (blinded_presence_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr31-kaoms-roar
+  title: 'Kaom''s Roar: "Your Warcries cause your Molten Fissures to Aftershock"'
+  kind: model
+  model: molten_aftershock
+  match: '^Your Warcries cause your Molten Fissures to Aftershock$'
+  stats: [warcries_cause_molten_fissures_to_aftershock]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread row 640, an UNDERCOUNT). PoB parses nothing (POE2T32241). With the line, each Warcry use of
+    the build (at its own rate) joins the Slam uses that set off the lying Molten Fissures in GEM68 / GEM69's
+    models.molten_aftershock_model. POE2T32242 (Volcanic Fissure, Infernal Cry 1 use / 8 s in the probe only): the
+    Aftershock row 0 -> +11 DPS. No Warcry: nothing.
+  sources: ["builder/search/mechr1.py (KAOMS_ROAR)", "builder/search/assumptions.py (molten_aftershock)"]
+  status: proposed
+- id: model-mechr31-instilled-venom
+  title: 'Instilled Venom: "N% chance to Wither on Hit for S seconds per Necrotic Poison on targets"'
+  kind: model
+  model: _withered_stacks
+  match: '^\d+(?:\.\d+)?% chance to Wither on Hit for \d+(?:\.\d+)? seconds per Necrotic Poison on targets$'
+  stats: [withered_%_chance_to_inflict_per_necrotic_poison_on_targets]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread row 655, an UNDERCOUNT). PoB parses nothing (POE2T32241). A chance of min(100%, N x the
+    line's) a hit, N = the Necrotic Poisons on the boss (r10_models10.necrotic_count; none: 0), at the main skill's hits,
+    the line's seconds each, into conditions._withered_stacks (with Condition:CanWither). POE2T32246 (Poisonburst Arrow,
+    every Poison Necrotic, ~20 on the boss): Withered 2 after the main-share / fight ramp, FullDPS 1262.7 -> 1381.0; a
+    smaller Poison build floors to 0 (POE2T32243-45).
+  sources: ["builder/search/conditions.py (WITHER_PER_NECROTIC)"]
+  status: proposed
+- id: model-mechr31-shield-skill-damage
+  title: '"N% increased Damage with Shield Skills" (Colossal Shield) and Mighty Tower "... per 2% Chance to Block Attack Damage"'
+  kind: model
+  model: shield_skill_mods
+  match: '^\d+(?:\.\d+)?% increased Damage with Shield Skills(?: per 2% Chance to Block Attack Damage)?$'
+  stats: [damage_+%_with_shield_skills, damage_+%_with_shield_skills_per_2%_attack_block]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread rows 582 / 583, an UNDERCOUNT). PoB parses neither (POE2T32249); no reader on mech-r1,
+    gem-10, parse-3, items-17 or main. Damage INC on every enabled skill with PoB's RequiresShield type (no game keyword
+    for "Shield Skill"); Mighty Tower's per 2% at PoB's Attack Block chance, floor(block / 2) steps. POE2T32250 (Shield
+    Charge): the 50% line 47.55 -> 87.76, equal to PoB's plain 50% increased Damage; Mighty Tower at 25% block +36%.
+  sources: ["builder/search/mechr1.py (shield_skill_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr31-shredding-force
+  title: 'Shredding Force: "N% increased Critical Damage Bonus for each Enemy you''ve Pinned in the past 8 seconds, up to M%"'
+  kind: model
+  model: shredding_force_mods
+  match: '^\d+(?:\.\d+)?% increased Critical Damage Bonus for each (?:Enemy|Target) you''ve Pinned in the past \d+(?:\.\d+)? seconds'
+  stats: [critical_strike_multiplier_+_per_enemy_pinned_in_past_8_seconds]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR31 (MECHR26's unread row 628, an UNDERCOUNT). PoB half-parses it and moves nothing (POE2T32248). On a lone boss:
+    CritMultiplier INC N x min(1, 8 s x the build's Pins a second) (Conditions' build.pin_rate; no Pin: 0). Not yet
+    checked on real PoB with a Pin source (UNVERIFIED live; pure tests only).
+  sources: ["builder/search/mechr1.py (shredding_force_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr32-kill-capped
+  title: 'Ripping Blade / Heavy Blade: "N% ... per Enemy killed Recently, up to a maximum of M%"'
+  kind: model
+  model: killed_recently_lines
+  match: '^.*?\d+(?:\.\d+)?% (?:increased|reduced) .+? per (?:Enemy|Target) killed Recently, up to a maximum of \d+(?:\.\d+)?%$'
+  stats: [sword_notable_attack_speed_+%_per_enemy_killed_recently_with_cap, sword_notable_attack_speed_+%_per_enemy_killed_recently_cap,
+          sword_notable_area_of_effect_+%_per_enemy_killed_recently_with_cap, sword_notable_area_of_effect_+%_per_enemy_killed_recently_cap]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR32 (MECHR26's unread rows 580 / 581 / 1152 / 1153, an UNDERCOUNT wherever the build kills). PoB's pattern wants
+    "up to N%", so the line keeps a remainder and PoB applies none of it (POE2T32480; Item.lua 2761). Read as the mean of
+    min(N x n, M), n ~ Poisson(4 s x the build's ENEMY Kills a second: the boss preset's adds or a mapping request's packs
+    at clear speed); a lone boss 0. Heavy Blade's "Sword Skills have" body is PoB's AreaOfEffect INC on the Sword flag (PoB
+    parses no such line). POE2T32481 / 32482 (Cyclone, 0.5 Kills/s in the probe only): Speed 3.018 -> 3.087, equal to
+    PoB's plain 4% line; area +6%.
+  sources: ["builder/search/recovery.py (KILLED_CAPPED, capped_kill_mean)"]
+  status: proposed
+- id: model-mechr32-for-honour
+  title: 'For Honour: "Skills gain N Glory when you use a Boosted Skill"'
+  kind: model
+  model: glory_plan
+  match: '^Skills gain \d+(?:\.\d+)? Glory when you use a Boosted Skill$'
+  stats: [active_skill_generates_X_glory_per_boosted_skill_use]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR32 (MECHR26's unread row 643, an UNDERCOUNT; r10_models10 had it "not read yet"). Each Glory skill gains N a
+    Boosted use of the main skill: its uses a second at its fight share x r10_models10.main_boosted_share (the build's own
+    boost sources; none: 0). Not scaled by increased Glory generation (as the flat lines); a Glory main's own uses left
+    out; side skills' Boosted uses not read (named). POE2T32483 (War Banner, 50% Boosted in the probe only): +0.60
+    Glory/s, its uses 0.0523 -> 0.0583/s.
+  sources: ["builder/search/models.py (GLORY_BOOSTED, glory_plan)", "builder/search/assumptions.py (glory_stats)"]
+  status: proposed
+- id: model-mechr32-cyclone-ground-element
+  title: "1.0 Cyclone / Arctic Cyclone take an Elemental Ground's element (50% of damage as it)"
+  kind: model
+  model: element_gain_shares
+  match: '^$'
+  stats: ['twister_gain_%_elemental_damage_of_corresponding_type']
+  skill: [Cyclone, Arctic Cyclone]
+  confidence: MEDIUM
+  notes: >-
+    MECHR32 (REL9's note: 1.0.0c Hotfix 4 fixed Cyclone ignoring Chilled Ground; an UNDERCOUNT). Every stat set of
+    CyclonePlayer / ArcticCyclonePlayer carries the stat, mapped to SkillDamageGainAs<El> on Condition:Twister<El> (overlay
+    game-27491293); Twister's PoB boxes set it for any skill (ConfigTab 1178), read at the build's own ground shares.
+    POE2T32482 (Chilled Ground 50% in the probe only): twisterCold on, FullDPS with the box 24.7 -> 55.5. Not counted: the
+    ground's debuff on the boss; Perfect Squall / Gale.
+  sources: ["builder/search/conditions.py (CYCLONES, element_gain_var)"]
+  status: proposed
+- id: model-mechr32-delayed-danger
+  title: "Delayed Danger's hidden hazard_damage_+%_per_second_while_armed_up_to_100% (no game text)"
+  kind: model
+  model: delayed_danger_model
+  match: '^$'
+  stats: ['hazard_damage_+%_per_second_while_armed_up_to_100%']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR32 (MECHR26's unread row 666, an UNDERCOUNT). The node's game row holds hazard_duration_+% 30 and this stat 25,
+    which has no description in any 1.0 statdescriptions file, so no text reaches the tool; poe2db lists it on the node
+    ("hazard damage +% per second while armed up to 100% [25]"). Read from the allocated node (sourceLines
+    "passive:Delayed Danger") as Priming's armed-time model with increased Damage: Delayed Reaction's end-of-duration hits
+    only. Whether the hidden stat works in game: UNVERIFIED. POE2T32484 (Spearfield + Delayed Reaction, node 45329
+    allocated): +14.1% increased Damage on average (14% of hits at the end of their 13 s, +100% each).
+  sources: ["builder/search/models.py (delayed_danger_model)", "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr32-might-of-the-ossuary
+  title: 'Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters"'
+  kind: model
+  model: ossuary_mods
+  match: '^Hits ignore Physical Damage Reduction of Pinned (?:Enemies|Targets|(?:Enemy|Target) Monsters)$'
+  stats: [hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR32 (MECHR26's unread row 1763, an UNDERCOUNT for Pin builds against an armoured boss). PoB parses none of it
+    (POE2T32485: supported false, 0 mods); no reader on mech-r1, parse-3, gem-10, items-17. PoB's own
+    ChanceToIgnoreEnemyPhysicalDamageReduction 100 on Hits under the enemy's Pinned condition (the resolver's
+    conditionEnemyPinned box at the build's own Pin uptime; no Pin: 0). POE2T32485 (Cyclone; the boss Pinned 60% in the
+    probe only): no Pin, unchanged; with it PhysicalHitAverage 18.1 -> 72.5, objective 16.6 -> 66.5.
+  sources: ["builder/search/mechr1.py (ossuary_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr32-intimidate-effect
+  title: '"N% increased effect of Intimidate" (Crushing Fear, Grandstanding)'
+  kind: model
+  model: intimidate_effect_mods
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) effect of Intimidate$'
+  stats: ['base_intimidate_effect_+%']
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR32 (MECHR26's unread row 1384, an UNDERCOUNT). KeywordPopups Intimidate (game-27491293 row 284): 10% increased
+    damage taken and 10% reduced damage dealt; PoB holds those two (CalcSetup 75-78) with no effect scaling, and drops the
+    half-parsed line (POE2T32486). Read as the boss's DamageTaken INC 10 x N% and Damage INC -10 x N% under its Intimidated
+    condition (the resolver's box at the build's own Intimidate uptime). POE2T32487 (Cyclone + "Intimidate Enemies on
+    Hit"): PhysicalHitAverage 18.125 -> 19.94 (Intimidate) -> 20.30 with +20% effect (exactly 12%); no source: unchanged.
+    For Justice's "... inflicted by Boosted Skills" is model-mechr33-boosted-intimidate-effect.
+  sources: ["builder/search/mechr1.py (intimidate_effect_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr33-boosted-intimidate-effect
+  title: '"N% increased effect of Intimidate inflicted by Boosted Skills" (For Justice)'
+  kind: model
+  model: boosted_intimidate_mods
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) effect of Intimidate inflicted by Boosted Skills$'
+  stats: ['effect_of_initimidate_applied_by_boosted_skills_+%']
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR33 (MECHR26's unread row 1503, an UNDERCOUNT). PassiveSkills 4477 For Justice is the stat's only carrier
+    (checked: every game-27491293 table row with it). PoB parses none of it. The conditions resolver publishes
+    build.boosted_intimidate, the share of the fight the boss carries an Intimidate from a Boosted-subject line (the main's
+    Boosted share; conditions.boosted_intimidate_up); the boss's DamageTaken INC 10 x N% x that share and Damage INC
+    -10 x N% x that share (fight averages, a round behind). A Boosted use's Intimidate through a generic "on Hit" line is
+    not counted Boosted (the lower reading). No Boost source: 0, said.
+  sources: ["builder/search/mechr1.py (boosted_intimidate_mods)", "builder/search/conditions.py (boosted_intimidate_up)",
+            "builder/search/assumptions.py (models())"]
+  status: proposed
+- id: model-mechr32-for-battle
+  title: '"Gain Onslaught for N seconds on Killing Blow with Boosted Skills" (For Battle): kills at the Boosted share'
+  kind: model
+  model: kill_events
+  match: '^Gain Onslaught for \d+ seconds on Killing Blow with Boosted Skills$'
+  stats: ['boosted_skills_grant_onslaught_on_killing_blow_for_x_ms']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR32 (an OVERCOUNT before: the conditions resolver's generic Onslaught reader counted EVERY kill through
+    kill_events, which had no "with Boosted Skills" gate). Now conditions.BOOSTED_KILL: such a kill counts at the main
+    skill's Boosted share (stats["_boosted_share"], r10_models10.main_boosted_share under 1.0; the resolver now reads it
+    when a BOOSTED_KILL line is present), the build's kills taken as the main's (MEDIUM-LOW); no Boost source: 0. The
+    carried-in Onslaught (onslaught_carried) is scaled by the same share. Kills still come only from boss adds or a
+    mapping request's packs (models.kill_rate). Tests: test_mechr32_for_battle (pure).
+  sources: ["builder/search/conditions.py (BOOSTED_KILL, kill_events, onslaught_carried)", "builder/search/r10_models10.py (boosted_mods)"]
+  status: proposed
+- id: model-mechr32-eternal-agony
+  title: '"Curses on Enemies Pinned by you do not expire" (Eternal Agony): the curse clock stops while the boss is Pinned'
+  kind: model
+  model: curse_pinned_hold
+  match: '^Curses on (?:Enemies|Targets) Pinned by you do not expire$'
+  stats: ['pinned_enemies_have_hex_time_does_not_tick']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR32 (MECHR26's unread row 1502, an UNDERCOUNT). Eternal Agony (PassiveSkills physical_witch30) is the stat's only
+    carrier (checked: every game-27491293 table row with it; poe2db not checked); PoB's tree10 special map has the line
+    unmatched. conditions.curse_uses: with the boss Pinned a share p (models.immobilised_share "Pin", the build's own Pin
+    buildup; no Pin 0, unchanged), each curse lasts d / (1 - p) on average and a triggered one is up min(1, u / (1 - p))
+    (its applications a second unchanged; the fight ramp reads the longer duration). Not applied to Withering Hex's lapse
+    play, Hexblast's cycle, cursed areas, Blasphemy auras or a flat-assumed meta curse. Pins spread evenly (MEDIUM-LOW).
+    Its other line "Enemies Pinned by you deal 25% reduced Damage" is a defence line (not this lane). Pure tests only.
+  sources: ["builder/search/models.py (CURSE_PINNED_HOLD, curse_pinned_hold)", "builder/search/conditions.py (curse_uses)"]
+  status: proposed
+- id: model-mechr33-spectral-shades
+  title: '"Your Shades are Spectral" (Veil Beyond Death): the Shades'' Echoes'' Physical as Chaos'
+  kind: model
+  model: spectral_shade_mods
+  match: '^Your Shades are Spectral$'
+  stats: ['your_shades_are_spectral']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR33 (MECHR26's unread row 1505, an UNDERCOUNT or a loss). PassiveSkills 4923 is the stat's only carrier (checked:
+    every game-27491293 table row with it); KeywordPopups SpectralShade (1150): 100% of Physical converted to Chaos. The
+    Shades' Echo part of the Ambush (stealth build.ambush_hit shade_each at the Ambush share), its Physical part at the
+    boss's Chaos resistance x Chaos taken instead of its Armour (at one Echo's hit) x Physical taken
+    (infiltrator.chaos_against_physical, as Spectral Impale; the Echo's raw hit from PoB's Armour formula inverted);
+    the Echo's scaled amount kept, the player's penetration not counted (UNVERIFIED, RE-CHECK at 1.0). Given as PoB's
+    final DPS MORE on the main skill (a "more Damage" line grew the hit against Armour and the ailments: POE2T32495 /
+    32499); POE2T32500: TotalDPS 77.48 -> 92.27 (x1.191 = the note; armour at an Echo's hit), BleedDPS x1.049 (PoB's
+    DPS multiplier lifts ailment stack potential: a small OVERCOUNT, named). No Echo: 0. MECHR37 (RESEARCH127 E7a,
+    MEDIUM-HIGH): the Echo's hit is all Chaos, so it can't Bleed (Physical hit damage) or store a Physical Impale: the
+    lift is now an ADDED source following TotalDPS (no DPS multiplier, so no ailment / Impale lift), and the Echoes'
+    Physical (share x shade_each / (1 + the Ambush more) of a use's) comes out of Bleed (AilmentMagnitude MORE, Bleed
+    keyword) and Impale (ImpaleEffect MORE) on the main skill. The Echo's Chaos may Poison: not counted (the lower
+    reading). Converted damage scales with Chaos + generic mods, not Physical (E7a, HIGH): the Echo amount is still the
+    Physical-scaled one (named, RE-CHECK).
+  sources: ["builder/search/mechr1.py (spectral_shade_mods)", "builder/search/assumptions.py (models(), the Ambush block)"]
+  status: proposed
+- id: model-mechr33-shade-haunted
+  title: '"Enemies within 2 metres of your Shades are Haunted" (Whispers from the Dark)'
+  kind: model
+  model: shade_haunted_mods
+  match: '^(?:Enemies|Targets) within (\d+(?:\.\d+)?) metres? of your Shades are Haunted$'
+  stats: ['enemies_in_2m_of_your_shades_are_haunted']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR33 (MECHR26's unread row 1506, an UNDERCOUNT). PassiveSkills 4942 is the stat's only carrier (checked: every
+    game-27491293 table row with it). KeywordPopups Haunted (1139): Damaging Ailments on Haunted enemies deal 10% more
+    damage over time; PoB has no Haunted. A Shade stands where you stood, so the boss is within 2 m of one when you fight
+    within 2 m (PoB's enemyDistance; unset: the melee 2 m) while one stands (stealth.shade_presence: a Shade every
+    1 / makers + 1 / speed s living its duration). AilmentMagnitude MORE 10 x that share on Bleed / Poison / Ignite
+    (one mod per keyword). POE2T32494 (Shadow Assault + Shroud, custom Bleeding): BleedDPS 197.45 -> 208.40 (x1.055,
+    one Shade standing 55% of the fight). Minions' ailments not counted.
+  sources: ["builder/search/mechr1.py (shade_haunted_mods)", "builder/preview/stealth.py (shade_presence)",
+            "builder/search/assumptions.py (models(), the Ambush block)"]
+  status: proposed
+
+- id: model-mechr34-sand-disk-wind-blades
+  title: '"Hits from your Sand Disks inflict N Wind Blade" (Master at Arms Maraketh Artefacts, Edge of Confluence): the build''s Sand Disk hits join the main''s Wind Blades as one stream on the boss'
+  kind: model
+  model: wind_blade_model
+  match: '^Hits from your Sand Disks inflict (\d+) Wind Blades?$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR34 (an UNDERCOUNT: nothing read it; POE2T32508 PoB marks the line unsupported, nothing moves). Carriers:
+    UniqueSandDisksApplyWindBlades1 (node 37 Maraketh Artefacts on data/pob-tree-1_0; Edge of Confluence, Arced Blade).
+    Disk HITS on the boss a second from the build's own disks: the main's own Sand Disk set at build.sand_disks (a round
+    behind; its Physical hit from the bridge's setRates row, PhysicalHitAverage / PhysicalCritAverage, hands' tables for
+    an Attack), and Sand of the Dunes' (master_at_arms.maa_model publishes build.dunes_disks: a disk a Heavy Stun, 9 hits,
+    each the main's Physical hit x the granted row / its own multiplier, LOW). With the main's own blades (support,
+    Slicing Winds, +N on Unique, which also rides the disk hits) they are ONE stream (one debuff, 10 max, KW 754): events
+    add, blades a hit and stored Physical blade-weighted. Under the cap reading (a hit at the cap adds none), weaker disk
+    blades can fill the cap sooner and LOWER the main's blade DPS: the reading's result, not hidden. Not read (UNDERCOUNT,
+    named): a SIDE skill's disks. Real PoB POE2T32512 (Rolling Slam, Duelist, nodes 45394 / 30726 / 52303, Heavy Stun
+    0.25/s set in the probe only): TotalDPS 632 -> 683 (x1.080), with Edge's +1 on Unique 707 (x1.118).
+  sources: ["builder/search/mechr1.py (WIND_BLADE_SAND, disk_blade_sources, wind_blade_model)",
+            "builder/preview/master_at_arms.py (dunes_blade_source)", "engine/bridge.lua (setRates Physical fields)",
+            "data/pob-tree-1_0/tree.json (node 37)"]
+  status: proposed
+
+- id: model-mechr34-prospero-due
+  title: "Prospero's Due (Delirium anoint): consume all Power Charges at each Shade made for an extra Shade each; N% chance to gain a Power Charge when your Shades die"
+  kind: model
+  model: prospero_extra
+  match: '^(?:When you create a Shade,? consume all your Power Charges to create an additional Shade per Power Charge consumed|\d+(?:\.\d+)?% chance to gain a Power Charge when your Shades die)$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR34 (MECHR33's rows 681 / 682; nothing read either line: the refeed read 0 "event not modelled", the consume none).
+    PassiveSkills 6683 DeliriumAnoint_ProsperosDue_ (both stats on it only, checked: every game-27491293 table row,
+    MECHR33; poe2db not checked). stealth.ambush_model publishes build.shade_flow (Shades made a second: one each 1 /
+    makers + 1 / speed, as shades_alive; Shades ending a second: made x (1 + extra)). conditions: PROSPERO is a
+    CONSUMES_ALL Power consumer at the Shades made a second, held on Vile Communion's sawtooth (TIMED_ALL); its charges
+    a creation (consume_all_per_use, a round behind) are stealth's extra Shades a creation (shades_alive / Perfect
+    Crime's shades_at_ambush_per, capped by the Shade limit). Refeed: N% x the Shades ending a second as Power Charge
+    gains; READING (UNVERIFIED, asked of RESEARCH): an expiring or displaced Shade "dies" (if not, an OVERCOUNT).
+  sources: ["builder/search/conditions.py (PROSPERO, TIMED_ALL, _charge_rate_shared)",
+            "builder/preview/stealth.py (prospero_extra, shades_alive, shades_at_ambush_per, ambush_model)"]
+  status: proposed
+
+- id: model-mechr35-ignite-spread-mapping
+  title: '"Ignites you inflict spread to other Enemies that stay within N metres for T seconds" on a MAPPING request: the main''s Ignite reaches the pack members near an Ignited one (the clear score)'
+  kind: model
+  model: ignite_spread_model
+  match: '^Ignites you inflict spread to other (?:Enemies|Targets) that stay within [\d.]+ metres? for [\d.]+ seconds?$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR35 (an UNDERCOUNT on mapping: nothing read it; THE USER's mapping rule, spreading Ignite through packs). The
+    boss value stays the pob_gap entry no-effect-spread-to-other-enemies' (a lone boss has no other enemy). On a mapping
+    request (packs.is_mapping_build) mechr1.ignite_spread_model credits the clear score: of the clear score's pack
+    (objective.PACK_SIZE in PACK_RADIUS), the members one use didn't reach catch the Ignite with chance
+    1 - (1 - (r / pack radius)^2)^targets; IgniteDPS x caught / targets as added DPS a target. One hop (a spread Ignite
+    spreading again UNVERIFIED: the lower reading); the pack stays bunched for T s; several lines: the largest radius
+    (UNVERIFIED). Carriers: From the Ashes (Master at Arms), Cracklecreep / The Searing Touch / Veilpiercer, Brazier /
+    Arsonist's Trap (that trap's own Ignites: read on that main only).
+  sources: ["builder/search/mechr1.py (IGNITE_SPREAD, ignite_spread_model)", "builder/search/objective.py (clear_estimate)"]
+  status: proposed
+- id: model-mechr36-totem-summoned-recently
+  title: '"N% increased Attack and Cast Speed if you''ve summoned a Totem Recently": the box at the share of the fight within 4 s of the build''s own totem placements'
+  kind: model
+  model: totem_placed_recently
+  match: '^\d+% increased Attack and Cast Speed if you''ve summoned a Totem Recently$'
+  confidence: MEDIUM
+  notes: >-
+    MECHR36 (row 2, the 1.0 tree's PoB-parsed lines no audit had judged; statmap_tree10 CONDITION row; an UNDERCOUNT
+    with a totem beside the main skill). PoB parses the line (Condition SummonedTotemRecently) but sets the condition
+    only for a totem MAIN (CalcPerform 425), and nothing set conditionSummonedTotemRecently: real PoB POE2T32711 (Boneshatter,
+    Ancestral Warrior Totem beside it) read 0; POE2T32713 / 32714 now x1.082 Speed (box on; the search weighs it at its
+    share). conditions.totem_placed_recently: placements a second from event_rates' SummonsTotem rate, evenly spaced over
+    4 s. event_rates now reads every totem row (useRates totemLife > 0), the main's too, at conditions.totem_placement_rate
+    (cooldown / duration / the search's chosen rate, else once per its Totem Duration, else 0 labelled) instead of the
+    main's Speed, which for a totem main is the totem's own skill rate (POE2T32712: Shockwave Totem 0.432 slams/s, Totem
+    Duration 0): an OVERCOUNT before on "when you summon a Totem" lines (Gain 3 Rage). On a totem MAIN PoB forces the
+    condition on all fight (CalcPerform 425): conditions.totem_main_recently_counter takes N% x (1 - placed share) back
+    off (POE2T32717 main's code: Speed 1.20 -> 1.28 with the line; POE2T32716 this tip, Shockwave Totem never re-placed:
+    no move). MECHR37 (RESEARCH127 E3): that "never re-placed" was a READER GAP: Shockwave Totem's row is its granted
+    Shockwave Slam, which carries no base_totem_duration (its summoner ShockwaveTotemPlayer has 12000); the bridge's
+    useRates now gives such a row its summoner's Totem Duration (totemDurationFrom), so it is placed once per 12 s x
+    (1 + Totem Duration mods). Carriers:
+    Ancestral Alacrity (node 2575, 8%), a Vaal-mutated unique (25%).
+  sources: ["builder/search/conditions.py (TOTEM_PLACED, totem_placement_rate, totem_placed_recently, event_rates)"]
+  status: proposed
+- id: model-mechr36-sand-in-the-eyes
+  title: '"Blind you inflict with Hits against Enemies is also applied to You" (Sand in the Eyes): you are Blinded (20% less Accuracy and Evasion) while the boss is'
+  kind: model
+  model: self_blinded
+  match: '^Blind you inflict with Hits against (?:Enemies|Targets) is also applied to You$'
+  confidence: LOW-MEDIUM
+  notes: >-
+    MECHR36 (row 3: MECHR26's unread_now row 1500; an OVERCOUNT, a downside nothing applied). PoB doesn't parse it; its
+    own "Are you Blinded?" box (conditionBlinded) gives the player PoB's Blind flag (CalcSetup 87: -20% MORE Accuracy and
+    Evasion, CalcPerform 744-753; KeywordPopups Blind: 20% less Accuracy Rating and Evasion Rating). conditions.self_blinded
+    sets it at the boss's Blinded share (the debuff box's uptime), weighed like the other boxes. Every Blind of yours
+    counts, not only Hits' (the upper reading). Real PoB POE2T32715 (Boneshatter, 100% Blind on Hit): HitChance 82 -> 76,
+    TotalDPS 571 -> 527 (x0.923).
+  sources: ["builder/search/conditions.py (SELF_BLIND_LINE, self_blinded)"]
+  status: proposed
+- id: model-mechr37-stealth-trap-regain
+  title: 'Entering Stealth causes Traps to regain a Cooldown Use (KeywordPopups Trap): a cooldown-bound Trap main throws once more each Stealth entry'
+  kind: model
+  model: stealth_trap_regain
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR37 (row 4; RESEARCH127 E1; MECHR31's stealth_trap_notables named it "not counted": an UNDERCOUNT). The game's
+    Trap keyword (104, game-27491293): "Entering Stealth causes Traps to regain a cooldown use"; Stealth (1098):
+    cooldowns don't recover in Stealth. Stored uses recharge one at a time (E1, MEDIUM-HIGH), so "+N Cooldown Use" is a
+    burst only (fight_ramp's opening stock, PoB's StoredUses; no sustained change). mechr1.stealth_trap_regain: throws a
+    second = min(the throw skill's use rate, PoB's cooldown-capped Speed + E x (1 - t / C)), E the build's own Stealth
+    entries (stealth.ambush_model's build.stealth_entries, kept or broken: the use comes on entering), t one throw's
+    time (the cooldown paused for it), C the cooldown; a DPS MORE on the main. Not cooldown-bound: x1. No Stealth: 0. In
+    1.0 Shroud and Duplicity are Dagger-only (overlay act_dex weaponTypes), so a Trap build's entries come from the
+    Assassin (Bloodstalker, Into The Shadows), Curtain Call, or a swap Dagger (the swap Shroud reads speed 0 here: an
+    UNDERCOUNT, FOR the Stealth owner). Real PoB POE2T32814 (Fire Trap, Assassin + First Blood): Bloodstalker 0.100
+    entries/s, throws 0.167 -> 0.252 (x1.510), objective 16.99 -> 24.12. Not counted: side Trap skills; Catalytic
+    Trigger (kills: a lone boss 0); the unique Rending Dash's Wind Blade refill (not a trap).
+  sources: ["builder/search/mechr1.py (stealth_trap_regain)", "builder/search/assumptions.py (models(), the Ambush block)"]
+  status: proposed

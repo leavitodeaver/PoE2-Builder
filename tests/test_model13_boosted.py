@@ -39,7 +39,8 @@ def test_damage_and_area_enter_at_b_and_unread_lines_are_named():
     got = {(m["name"], m["type"]): m["value"] for m in mods}
     assert got[("Damage", "INC")] == pytest.approx(7.5) and got[("AreaOfEffect", "INC")] == pytest.approx(2.0)
     assert all(m["skill"] == "Bonestorm" for m in mods)
-    assert "Glory" in notes[0]["basis"] and "UNDERCOUNT" in notes[0]["basis"]
+    # (MECHR32: the Glory line is now read by models.GLORY_BOOSTED; the note says so instead of "not read")
+    assert "Glory" in notes[0]["basis"] and "read in the Glory note" in notes[0]["basis"]
     assert r.boosted_mods(lines, "Bonestorm", 0.0, "how")[0] == []
     assert r.boosted_mods(["10% increased Damage"], "Bonestorm", 1.0, "") == ([], [])
 

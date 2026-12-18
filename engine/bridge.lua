@@ -441,6 +441,57 @@ do
 	end
 end
 
+-- (MECHR19; the manager 06:17 item 3, the half-parse sweep scratch/mechr19/halfparse.json) 1.0's Sniper (Deadeye tree)
+-- "Arrows gain Critical Damage Bonus as they travel farther, up to N% increased Critical Damage Bonus after 7 metres"
+-- (two tree lines, joined by PassiveTree's combine pass). PoB knows only the 0.x Critical Hit CHANCE form (ModParser 4995:
+-- CritChance INC on KeywordFlag.Arrow with DistanceRamp {35,0},{70,1}); for 1.0's text it parsed the second half alone and
+-- dropped it (text over), so the node counted 0 (an UNDERCOUNT). Read as PoB's own form on CritMultiplier (Critical Damage
+-- Bonus), the same ramp: none within 3.5 m, all of it from 7 m, at the build's enemyDistance (ModStore DistanceRamp,
+-- cfg.skillDist). Nothing on the six lane tips read it (checked: "travel farther", "after 7 metres", "Sniper").
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local n = line:lower():match("^arrows gain critical damage bonus as they travel farther, up to (%d+)%% increased critical damage bonus after 7 metres$")
+			if n then
+				return { modLib.createMod("CritMultiplier", "INC", tonumber(n), "Sniper (1.0)", 0, KeywordFlag.Arrow,
+					{ type = "DistanceRamp", ramp = { {35,0},{70,1} } }) }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
+-- (MECHR20; the half-parse sweep's downside rows, scratch/mechr19/halfparse_triage.tsv, an OVERCOUNT) 1.0's radius-jewel
+-- prefix JewelRadiusLargeSize ("Grand": "Upgrades Radius to Large" + "25% reduced Effect of Small Passive Skills in
+-- Radius", weight 1 on every Time-Lost jewel, and the outcome of Ancient Potent Liquid Melancholy, LiquidEmotions.lua).
+-- PoB's pattern (ModParser 7154) reads only "increased": the reduced line half-parsed and was dropped, so the natural
+-- prefix's larger radius counted with no cost, and an imported jewel's too. Read as ModParser's own handler with the
+-- value negated (JewelSmallPassiveSkillEffect on non-attribute Small Passives); smallPassiveEffectNet (below) makes
+-- CalcSetup apply a negative or summed value. The only 1.0 holder (checked: every Data/*.lua of game-27434897 for
+-- "reduced Effect of Small Passive Skills"; poe2db not consulted: UNVERIFIED there).
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local n = line:lower():match("^(%d+)%% reduced effect of small passive skills in radius$")
+			if n then
+				local value = -tonumber(n)
+				return { modLib.createMod("JewelFunc", "LIST", { type = "Other", func = function(node, out, data)
+					if node and node.type == "Normal" and not node.isAttribute then
+						out:NewMod("JewelSmallPassiveSkillEffect", "INC", value, data.modSource,
+							{ type = "GlobalEffect", effectType = "Global", unscalable = true })
+						out[#out].parsedLine = n .. "% reduced Effect"
+					end
+				end }) }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
 -- Zerphi's Infamy (POBA2B, POBA1 ranks 533-534). The game (26650308 GrantedEffectStatSets SupportZerphisLegacyPlayer:
 -- constants support_zerphis_legacy_area_of_effect_+% 50 and support_zerphis_legacy_damage_+%_final 50, no other stat;
 -- gem_stat_descriptions "Supported Skills have {0}% increased Area of Effect" and "Supported Skills deal {0}% more
@@ -2290,6 +2341,25 @@ end
 -- (SEARCH29, MECHC40's item (a)) A build's own LedgerAddedDPS, summed from its output as derivedCalc sums a what-if's
 -- (assigned below DERIVED; nil when no added source is set)
 local committedAddedDPS
+-- (MECHR31; MECH114's Chill chance first) fields PoB writes for an Attack in each hand's pass only (CalcOffence's per-hand
+-- ailment chances, not in its combineStat list; checked on real PoB: POE2T32225, top level absent, MainHand set), read
+-- here from the hands so a top-level reader of an Attack main doesn't read 0 (an UNDERCOUNT: Arbiter's Ignition,
+-- models.hit_events / energy_gain / ignite_self_damage / burning_explode_model, Knockback's readers). A Spell keeps them
+-- at the top level, so it reads as before. Switch: POE2_HAND_FIELDS=0 (all but MECH114's Chill chance, as before).
+local HAND_MEAN_FIELDS = { ChillChanceOnHit = true, ChillChanceOnCrit = true, IgniteChanceOnHit = true,
+	IgniteChanceOnCrit = true, ShockChanceOnHit = true, ShockChanceOnCrit = true, FreezeChanceOnHit = true,
+	FreezeChanceOnCrit = true, BleedChanceOnHit = true, BleedChanceOnCrit = true, PoisonChanceOnHit = true,
+	PoisonChanceOnCrit = true, KnockbackChanceOnHit = true, KnockbackChanceOnCrit = true,
+	-- (an Attack's average hit: every Python reader takes "AverageHit or MainHand.AverageHit"; the hands' mean when both
+	-- hit, the main hand's alone otherwise, as before)
+	AverageHit = true }
+-- (MECHR31) an Attack's <Type>HitAverage / CritAverage too: the hands' mean, the same as models.typed_averages' own hand
+-- reading (MECH122), so its top-level path gives the same numbers, and the readers that skip it (models.archon_sources'
+-- non-elemental check, STORM_FIELDS, conditions' Bleed read) stop reading 0 for an Attack
+for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+	HAND_MEAN_FIELDS[kind .. "HitAverage"] = true
+	HAND_MEAN_FIELDS[kind .. "CritAverage"] = true
+end
 local function pickStats(output, fields)
 	-- An object even when empty (dkjson would otherwise encode {} as an array)
 	local picked = setmetatable({ }, { __jsontype = "object" })
@@ -2311,7 +2381,11 @@ local function pickStats(output, fields)
 		if value == nil and field == "LedgerAddedDPS" and committedAddedDPS then
 			value = committedAddedDPS(output)  -- (SEARCH29: a committed build's added sources from its own output, as a what-if's)
 		end
-		if value == nil and (field:match("^%u%l+ChanceOnHit$") or field:match("^%u%l+ChanceOnCrit$")) then
+		if value == nil and (field:match("^%u%l+ChanceOnHit$") or field:match("^%u%l+ChanceOnCrit$")
+				or (HAND_MEAN_FIELDS[field] and bridge_env("POE2_HAND_FIELDS") ~= "0")) then
+			-- (MECHR31, the per-hand class sweep: POE2T32225's outputAll on a Leap Slam lists 124 fields an Attack keeps in
+			-- output.MainHand / OffHand only) the ailment / Knockback chances below, as the Chill chance's MECH114 reading:
+			-- the hands' own, their mean when both hands hit (PoB's combineStat AVERAGE for an ailment Chance)
 			-- (MECH114, an UNDERCOUNT: b01's Twister read no Chill) PoB writes an attack's Chill chance per hand only
 			-- (CalcOffence 5550-5559 run in each hand's pass; its combineStat list holds ChillEffectMod / ChillDuration but
 			-- not the chance), so every attack main skill's ChillChanceOnHit read 0 here: the hands' own, their mean when
@@ -2490,8 +2564,13 @@ local function pickStats(output, fields)
 			-- (COV49) "ModSum:<TYPE>:<Name>": the COMMITTED build's player modDB total of that mod with no skill config
 			-- (unflagged mods only; a what-if's stats still read the committed build here), for checks such as the radius damage transforms moving increases between types
 			local modType, name = field:match("^ModSum:(%u+):(.+)$")
+			-- (MECHR21) "ModSum:<TYPE>:<Name>:<KeywordFlag>" sums with that keyword flag in the config, so keyword mods
+			-- (AilmentMagnitude with KeywordFlag.Bleed, ModParser 795) count too, beside the unflagged ones
+			local kwName = name and name:match(":(%a+)$")
+			local kwCfg = kwName and KeywordFlag[kwName] and { keywordFlags = KeywordFlag[kwName] } or nil
+			if kwCfg then name = name:gsub(":%a+$", "") end
 			local env = build.calcsTab and build.calcsTab.mainEnv
-			value = modType and env and env.player and env.player.modDB and env.player.modDB:Sum(modType, nil, name) or 0
+			value = modType and env and env.player and env.player.modDB and env.player.modDB:Sum(modType, kwCfg, name) or 0
 		end
 		if value == nil and (field == "EnemySelfBleedChance:Incision" or field == "EnemySelfBleedChance:Other") then
 			-- (POBA2B) the committed build's enemy "chance to be inflicted with Bleeding when Hit" (BASE SelfBleedChance),
@@ -2972,6 +3051,16 @@ committedAddedDPS = function(output)
 end
 function DERIVED.added(out, a)
 	local base = a.field and num(out[a.field]) * (a.factor or 1) or (a.fixed or 0)
+	-- (MECHR30) a.steps: {{str, dex, int, dps}, ...} by rising gem level, an item-granted skill's added DPS at each level
+	-- the character level allows: the highest whose attribute requirements this output's Str / Dex / Int meet (the game's
+	-- rule, 0.5.4 line 49, as CalcSetup getGrantedSkillLevel), so a tree / gear trial that adds attributes moves it
+	if a.steps and not a.field then
+		for _, s in ipairs(a.steps) do
+			if num(out.Str) >= num(s[1]) and num(out.Dex) >= num(s[2]) and num(out.Int) >= num(s[3]) then
+				base = num(s[4])
+			end
+		end
+	end
 	return math.floor(base * 100 + 0.5)
 end
 
@@ -5159,6 +5248,32 @@ end
 -- becomes LedgerLifeLeechWindowShare / 100 of itself (the Harvest share x the window's rate over the build's own: the
 -- assumptions' feasting_blade sets it), after the calculation, so every reader of the output sees Leech only in the
 -- window. LedgerLifeLeechRateRaw: the rate before it, the Tithe the build's Leech gathers a second outside the window.
+-- (MECHR27 item 2; pickStats' MECH120 note) a dual-wield Attack's <ailment>BuildupAvg as both hands give it: PoB writes
+-- it into globalOutput inside each hand's pass, the off hand's last; each hand keeps its source damage per type
+-- (<ailment><type>Max), so the main hand's is the off hand's x their ratio. Alternating hands: their mean a hit; a skill
+-- hitting with both weapons each use (doubleHitsWhenDualWielding): their sum a use. Anything else: `value` as it is.
+function bridge.handBuildup(output, skill, field, value)
+	local ailment = field:match("^(%a+)BuildupAvg$")
+	local flags = skill and (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags) or { }
+	if not ailment or type(value) ~= "number" or not flags.bothWeaponAttack or type(output.MainHand) ~= "table"
+		or type(output.OffHand) ~= "table" then
+		return value
+	end
+	local function source(hand)
+		local sum = 0
+		for _, damageType in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+			sum = sum + (tonumber(hand[ailment .. damageType .. "Max"]) or 0)
+		end
+		return sum
+	end
+	local main, off = source(output.MainHand), source(output.OffHand)
+	if off <= 0 then
+		return value
+	end
+	local both = skill.skillData and skill.skillData.doubleHitsWhenDualWielding
+	return value * (main + off) / (both and off or 2 * off)
+end
+
 function bridge.setLeechWindow(env)
 	local output = env and env.player and env.player.output
 	local modDB = env and env.player and env.player.modDB
@@ -8073,7 +8188,9 @@ function bridge.mainDamageInc()
 		physical = jsonNumber(list:Sum("INC", cfg, "Damage", "PhysicalDamage")),
 		cold = jsonNumber(list:Sum("INC", cfg, "Damage", "ColdDamage", "ElementalDamage")),
 		fire = jsonNumber(list:Sum("INC", cfg, "Damage", "FireDamage", "ElementalDamage")),
-		lightning = jsonNumber(list:Sum("INC", cfg, "Damage", "LightningDamage", "ElementalDamage")) }
+		lightning = jsonNumber(list:Sum("INC", cfg, "Damage", "LightningDamage", "ElementalDamage")),
+		-- (MECHR38) Chaos: Veil Beyond Death's Echo, converted to Chaos, takes Chaos + generic increases (RESEARCH127 E7)
+		chaos = jsonNumber(list:Sum("INC", cfg, "Damage", "ChaosDamage")) }
 end
 
 -- (POBA1, pobaudit1.attack_speed_cost_model) The main skill's modifiers to attack speed (its skillModList's "Speed" INC
@@ -8347,12 +8464,26 @@ do
 	local source = debug.getinfo(1, "S").source:gsub("^[@=]", "")
 	local root = source:match("^(.*)[/\\]engine[/\\][^/\\]+$")
 
+	-- (MECHR24, FIXUP9 row 2) under the 1.0 rules the 1.0 tables' file (builder/data/timeless10.json: Calloused Marrow and
+	-- Diabolical Opportunity changed), else 0.5's timeless.json; one cached table a file (builder.search.timeless.data_file)
+	state.cache = { }
 	local function load()
-		if state.data ~= nil then
+		local name = rules10_on() and "timeless10.json" or "timeless.json"
+		if state.cache[name] == nil and name == "timeless10.json" then
+			local probe = root and io.open(root .. "/builder/data/" .. name, "r")
+			if probe then
+				probe:close()
+			else
+				name = "timeless.json"
+			end
+		end
+		if state.cache[name] ~= nil then
+			state.data = state.cache[name]
 			return state.data
 		end
 		state.data = false
-		local file = root and io.open(root .. "/builder/data/timeless.json", "r")
+		state.cache[name] = false
+		local file = root and io.open(root .. "/builder/data/" .. name, "r")
 		if not file then
 			return false
 		end
@@ -8383,6 +8514,7 @@ do
 			out.overrides[row.name:lower()] = row
 		end
 		state.data = out
+		state.cache[name] = out
 		return out
 	end
 
@@ -9420,9 +9552,48 @@ local function installRadiusTransforms()
 		return
 	end
 	local original = calcs.buildModListForNode
-	wrappedNodeModList = function(env, node, ...)
-		local modList = original(env, node, ...)
+	-- (MECHR20) CalcSetup 368-378 / 397 keep only the LAST JewelSmallPassiveSkillEffect on a node and scale only when
+	-- Hulking Form's inc + that value is above 0: written for "increased" lines only. With a negative one present (the
+	-- 1.0 "N% reduced Effect of Small Passive Skills in Radius", parsed above) the node is rebuilt at the SUM of every
+	-- applicable value (the game adds increases and reductions): above 0 through PoB's own scaling, at or below 0 from
+	-- the unscaled list. Nodes without a negative value: PoB's result untouched.
+	local function smallPassiveEffectNet(env, node, modList, reuse, inc, ...)
+		if node.type ~= "Normal" or node.isAttribute or node.ascendancyName then
+			return modList
+		end
+		local last, sum, negative = 0, 0, false
+		for _, mod in ipairs(modList) do
+			if mod.name == "JewelSmallPassiveSkillEffect" then
+				local applies, conditioned = true, false
+				for _, tag in ipairs(mod) do
+					if tag.type == "Condition" and tag.var and tag.var:match("^WeaponSet") then
+						conditioned = true
+						applies = tonumber(tag.var:match("(%d)")) == env.weaponSet
+					end
+				end
+				if applies or not conditioned then
+					last = mod.value
+					sum = sum + mod.value
+					negative = negative or mod.value < 0
+				end
+			end
+		end
+		if not negative then
+			return modList
+		end
+		local net = (inc or 0) + sum
+		if net > 0 then
+			return original(env, node, reuse, net - last, ...)
+		end
+		local unscaled = original(env, node, reuse, -last, ...)
+		local scaled = new("ModList")
+		scaled:ScaleAddList(unscaled, math.max(0, 1 + net / 100))
+		return scaled
+	end
+	wrappedNodeModList = function(env, node, reuse, inc, ...)
+		local modList = original(env, node, reuse, inc, ...)
 		if modList then
+			modList = smallPassiveEffectNet(env, node, modList, reuse, inc, ...)
 			applyRadiusTransforms(env, node, modList)
 			-- (LOWLIFE1, 1.0.0 line 761: "The Beidat's Gaze, Beidat's Hand, and Beidat's Will Ascendancy Passive Skills
 			-- each now reserve 33% of Maximum Life (previously 25%)") PoB's 0.5 tree reads 25 (ExtraLifeReserved,
@@ -11132,6 +11303,9 @@ local function lineMods(mod)
 			end
 			copy[#copy + 1] = { type = "Condition", varList = vars }
 		end
+		if mod.skillId then  -- (MECHR40) only the skill with that granted effect id: ModStore's SkillId tag
+			copy[#copy + 1] = { type = "SkillId", skillId = mod.skillId }
+		end
 		modLib.setSource(copy, "Assumption" .. (mod.tag and (":" .. mod.tag) or ""))
 		mods[#mods + 1] = copy
 	end
@@ -11174,7 +11348,9 @@ local function installGroupAssumptions()
 			cfg.skillCond["BridgeGroup" .. index] = true
 			local name = (cfg.skillName or ""):lower()
 			for _, mod in ipairs(assumedMods) do
-				if mod.kind == "SkillData" and mod.group == index and (not mod.skill or mod.skill:lower() == name) then
+				local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+				if mod.kind == "SkillData" and mod.group == index and (not mod.skill or mod.skill:lower() == name)
+						and (not mod.skillId or (effect and effect.id == mod.skillId)) then  -- (MECHR40: mod.skillId)
 					activeSkill.skillData[mod.key] = mod.value
 				end
 			end
@@ -11271,6 +11447,12 @@ local function installAssumptions()
 						vars[i] = "BridgeStatSet" .. label
 					end
 					tags[#tags + 1] = { type = "Condition", varList = vars }
+				end
+				-- (MECHR40, the SAME-NAME class) mod.skillId: only the skill with that granted effect id (ModStore's
+				-- SkillId tag reads cfg.skillGrantedEffect, CalcActiveSkill's skillCfg): 1.0 names several skills alike
+				-- ("Combust": Temper Weapon's, Infernal Cry's, Infernal Empowerment's), and a SkillName tag reaches all
+				if mod.skillId then
+					tags[#tags + 1] = { type = "SkillId", skillId = mod.skillId }
 				end
 				if mod.kind == "SkillData" and mod.group then
 					-- (set on that group's copy by installGroupAssumptions, after PoB's own SkillData)
@@ -11516,8 +11698,57 @@ function bridge.useRates(args)
 					buffDuration = buff * math.max(tonumber(output.DurationMod) or 1, 0)
 				end
 			end
+			-- (MECHR37, RESEARCH127 E3: every 1.0 player totem has a Totem Duration, 8-12 s) a totem's own skill granted
+			-- beside its summoner (Shockwave Totem's Shockwave Slam, Siege / Artillery Ballista's projectiles, Dark /
+			-- Flame Effigy's, Izaro's Prototype's pulse) carries no base_totem_duration: the summoning skill does
+			-- (ShockwaveTotemPlayer's constant 12000), so PoB's TotemDuration for the row read 0 and the totem was taken
+			-- as never re-placed. The row's totemDuration is then its summoner's: the same socket group's active skill
+			-- with a BASE TotemDuration, at that skill's own TotemDuration modifiers, rounded to the server tick as
+			-- CalcOffence 2128-2131 does; totemDurationFrom names it
+			local totemDuration, totemDurationFrom = type(output.TotemDuration) == "number" and output.TotemDuration or nil, nil
+			if (totemDuration or 0) <= 0 and ((skill.skillFlags and skill.skillFlags.totem)
+					or (type(output.TotemLife) == "number" and output.TotemLife > 0)) then  -- (the Slam: TotemLife, no totem flag)
+				for _, other in ipairs(env.player.activeSkillList or { }) do
+					if other ~= skill and other.socketGroup == skill.socketGroup and other.skillModList then
+						local base = other.skillModList:Sum("BASE", other.skillCfg, "TotemDuration")
+						if base > 0 then
+							local tick = data.misc.ServerTickRate or 30
+							local mod = math.max(calcLib.mod(other.skillModList, other.skillCfg, "TotemDuration"), 0)
+							totemDuration = math.ceil(base * mod * tick) / tick
+							totemDurationFrom = other.activeEffect and other.activeEffect.grantedEffect
+								and other.activeEffect.grantedEffect.name or "its summoner"
+							break
+						end
+					end
+				end
+			end
 			rates[#rates + 1] = {
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
+				-- (MECHR25; GEMR25 b52758093) PoB's own weapon "Default Attack" group (CalcSetup 1853: dual daggers' Dagger
+				-- Stab) out of Full DPS: models.press_choice gives it no name-keyed press (its uses are never paid)
+				defaultCopy = (group and group.source == "Default Attack" and not group.includeInFullDPS) or nil,
+				-- (MECHR26, POE2T32000: a staff's own Spark beside a pressed Spark gem took the press, its uses never paid)
+				-- a group out of Full DPS sharing its skill's name with another enabled group that is IN Full DPS, or an
+				-- item / tree-granted group (a source) beside a player's own group of that name, or the later of two such
+				-- groups both out of Full DPS (press_sync charges one press a name): models.press_choice gives it no
+				-- name-keyed press (the time is charged for the other group only)
+				nameCopy = (function()
+					if not group or group.includeInFullDPS then return nil end
+					local own = skill.activeEffect and skill.activeEffect.grantedEffect and skill.activeEffect.grantedEffect.name
+					if not own then return nil end
+					for other, g in ipairs(build.skillsTab.socketGroupList) do
+						if other ~= index and g.enabled ~= false and (g.includeInFullDPS or (group.source and not g.source)
+							or ((not g.source) == (not group.source) and other < index)) then
+							for _, gem in ipairs(g.gemList or { }) do
+								local effect = gem.grantedEffect or (gem.gemData and gem.gemData.grantedEffect)
+								if gem.enabled ~= false and effect and not effect.support and effect.name == own then
+									return true
+								end
+							end
+						end
+					end
+					return nil
+				end)(),
 				-- (MECHD33, A67-95) the row's granted effect id: Assumptions.press_mana leaves a Command row out of the
 				-- side groups' Mana only where item_presses charges that same Command (models.COMMAND_SKILL_IDS)
 				skillId = skill.activeEffect and skill.activeEffect.grantedEffect and skill.activeEffect.grantedEffect.id or nil,
@@ -11625,7 +11856,8 @@ function bridge.useRates(args)
 				-- duration the skill's own data doesn't carry (Charged Staff's 6 s a Power Charge)
 				durationMod = type(output.DurationMod) == "number" and jsonNumber(output.DurationMod) or nil,
 				-- (MECHB39: models.totem_deaths) a totem skill's own totem duration with the build's modifiers
-				totemDuration = type(output.TotemDuration) == "number" and jsonNumber(output.TotemDuration) or nil,
+				totemDuration = totemDuration and jsonNumber(totemDuration) or nil,
+				totemDurationFrom = totemDurationFrom,  -- (MECHR37, above: the summoner's when the row's own read 0)
 				-- (MECHB40: models.tawhoa_model) a totem skill's totem's Life with the build's modifiers (PoB's TotemLife,
 				-- CalcOffence 1944-1945: the ally life table x the totem's multiplier x TotemLife inc / more)
 				totemLife = type(output.TotemLife) == "number" and jsonNumber(output.TotemLife) or nil,
@@ -11915,6 +12147,22 @@ function bridge.useRates(args)
 			-- set's maximum hits (with quality, and the second quality stat when PoB's GemlingQuality flag is on:
 			-- CalcSetup 1142) and bolt frequency
 			local types = skill.skillTypes or { }
+			-- (MECHR28, models.duration_press_rate) a damaging skill whose Duration is no effect kept up (none of the kinds
+			-- below, no damage over time PoB counts as always up): a chosen press rate below once per its duration counts
+			if (types[SkillType.Attack] or types[SkillType.Damage]) and not (type(output.TotalDot) == "number" and output.TotalDot > 0) then
+				local kept = false
+				for _, name in ipairs({ "Buff", "Minion", "CreatesMinion", "SummonsTotem", "SummonsAttackTotem", "Aura", "Herald",
+						"Warcry", "Banner", "Mark", "AppliesCurse", "Hex", "Persistent", "Orb", "Wall", "CreatesGroundEffect",
+						"CreatesGroundRune", "Limit", "Trapped", "RemoteMined", "Stance", "Guard", "Offering", "Invocation",
+						"Companion", "Shapeshift", "Blessing", "Link", "ModifiesNextSkill", "EmpowersOtherSkill", "OngoingSkill",
+						"Sustained", "Brand", "DamageOverTime", "CausesBurning", "IceCrystal", "CreatesFissure" }) do
+					if SkillType[name] and types[SkillType[name]] then
+						kept = true
+						break
+					end
+				end
+				entry.hitOnly = (not kept) and true or nil
+			end
 			if types[SkillType.Spell] then
 				entry.spell = true
 				entry.triggered = (types[SkillType.Triggered] or (skill.skillFlags and skill.skillFlags.triggered)) and true or nil
@@ -11928,6 +12176,29 @@ function bridge.useRates(args)
 					entry.orbMaxHits = jsonNumber(hits)
 					entry.orbBoltFrequency = jsonNumber(orbStats["orb_of_storms_base_bolt_frequency_ms"] or 0)
 				end
+				-- (MECHR28: Lightning Arrow's beams a use reach this many targets an arrow, mechr1.beam_reach)
+				-- (the stat sits on its Projectile set; POE2T32025: the active set can be another, so every set is read)
+				local beamTargets = 0
+				for _, other in ipairs(skill.activeEffect.grantedEffect.statSets or { }) do
+					local lists = false
+					for _, id in ipairs(other.stats or { }) do
+						if id == "lightning_arrow_maximum_number_of_extra_targets" then
+							lists = true
+							break
+						end
+					end
+					if lists then
+						local okBeam, beamStats = pcall(calcLib.buildSkillInstanceStats, skill.activeEffect,
+							skill.activeEffect.grantedEffect, other, env.useAltGemQualityStats)
+						local n = okBeam and beamStats and beamStats["lightning_arrow_maximum_number_of_extra_targets"]
+						if n and n > beamTargets then
+							beamTargets = n
+						end
+					end
+				end
+				if beamTargets > 0 then
+					entry.beamTargets = jsonNumber(beamTargets)
+				end
 			end
 			-- (MECHB14: IgniteDuration, how long an Ignite of the group lasts: Frostflame Nova's ice per cast, models.frostflame_plan)
 			-- (MECH69: PhysicalStoredCombinedAvg / PhysicalStoredHitAvg, the group's pre-mitigation Physical hit, crit-weighted /
@@ -11938,7 +12209,8 @@ function bridge.useRates(args)
 			-- (MECH76: the Ledger Impale fields, setImpale's, with AverageHit / TotalDPS: another group's Impales, models.impale_model)
 			-- (MECH84: Freeze / Electrocute / Pin BuildupAvg, the Thorns group's buildup, models.thorns_fills)
 			-- (R10 MECH148: LedgerNoHit, a group whose damage is all "as though dealing": its uses aren't hits, models.hit_fraction)
-			for _, field in ipairs({ "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
+			-- (MECHR24: ChainMax, a beam maker's Chains: the Buried Blades its beams reach, mechr1.blade_beam_rate)
+			for _, field in ipairs({ "ChainMax", "ElectrocuteLightningMax", "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
 					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit",
 					"PhysicalStoredCombinedAvg", "PhysicalStoredHitAvg", "IgniteDPS", "IgniteChancePerHit",
 					"ShockChancePerHit", "LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect",
@@ -11968,9 +12240,12 @@ function bridge.useRates(args)
 					-- PoB's ChillChanceOnHit and ChillEffectMod, and setChillDamage's ChillHitDamage / ChillCritDamage for
 					-- the game's 30% floor, conditions._chill_per_hit)
 					"ChillChanceOnHit", "ChillEffectMod", "ChillHitDamage", "ChillCritDamage",
+					-- (MECHR27 item 2: each group's own Bleed chance a hit and duration, conditions.bleed_others and
+					-- side_hit_rows' "bleed": PoB writes <ailment>ChancePerHit / Duration to the top level, CalcOffence 5226)
+					"BleedChancePerHit", "BleedDuration",
 					-- (MECHC56, RESEARCH51 R51-3: a Poison is a Chaos damage over time Debuff, which builds Archon of
 					-- Chayula's Glory: each group's chance to Poison)
-					"PoisonChanceOnHit", "PoisonChanceOnCrit",
+					"PoisonChanceOnHit", "PoisonChanceOnCrit", "PoisonDuration",  -- (MECHR27: conditions.poison_others)
 					-- (MECH124, AUDIT48 A48-17: conditions.side_hits_a_use) the group's area radius (Spell Cascade's side
 					-- areas on the boss, models.spell_cascade_model) and an Unleash-supported skill's Seals (CalcOffence
 					-- 1290-1296: one Seal gained every SealCooldown s, at most SealMax; each broken Seal a Repeat)
@@ -12016,6 +12291,41 @@ function bridge.useRates(args)
 					end
 				end
 			end
+			-- (MECHR24, Coursing Energy on side skills: mechr1.coursing_energy_others) ElectrocuteFromLightning: the
+			-- Electrocute buildup a hit's Lightning WOULD add (% of the boss's bar) if Lightning could Electrocute, as
+			-- CalcOffence 5068-5099 / 5568-5585 build it for this group: (Lightning hit x (1 - crit) + crit x crit chance)
+			-- x LightningElectrocuteBuildup MORE x ElectrocuteDamageScale / the boss's poise threshold x the group's
+			-- Enemy(Electrocute / Immobilisation)Buildup INC and MORE x the boss's own ElectrocuteBuildup. An Attack's hit per
+			-- hand is read from MainHand where the top level is empty. 0 for a group that can't hit or Electrocute
+			do
+				local smods = skill and skill.skillModList
+				local base = smods and env and env.enemyDB and env.enemyLevel and data.monsterPoiseThresholdTable[env.enemyLevel]
+				local scaleConst = data.gameConstants and data.gameConstants.ElectrocuteDamageScale
+				-- (current PoB keeps the flags on the stat set; activeSkill.skillFlags is v0.23's, as the bridge's 2471)
+				local flags = skill and (skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags) or { }
+				if base and scaleConst and flags.hit then
+					local cfg = skill.skillCfg
+					local src = output
+					if type(output.LightningHitAverage) ~= "number" and type(output.MainHand) == "table" then
+						src = output.MainHand
+					end
+					local hitAvg = tonumber(src.LightningHitAverage) or 0
+					local critAvg = tonumber(src.LightningCritAverage) or 0
+					local crit = (tonumber(src.CritChance) or tonumber(output.CritChance) or 0) / 100
+					if smods:Flag(cfg, "AilmentsAreNeverFromCrit") then
+						critAvg, crit = 0, 0
+					end
+					local poise = math.floor(base * calcLib.mod(env.enemyDB, nil, "PoiseThreshold", "ElectrocuteThreshold",
+						"EnemyAilmentThreshold"))
+					if poise > 0 and hitAvg + critAvg > 0 and not smods:Flag(cfg, "CannotElectrocute") then
+						local inc = smods:Sum("INC", cfg, "EnemyElectrocuteBuildup", "EnemyImmobilisationBuildup")
+						local more = smods:More(cfg, "EnemyElectrocuteBuildup", "EnemyImmobilisationBuildup")
+							* calcLib.mod(env.enemyDB, nil, "ElectrocuteBuildup", "ImmobilisationBuildup")
+						local avg = (hitAvg * (1 - crit) + critAvg * crit) * smods:More(cfg, "LightningElectrocuteBuildup")
+						entry.ElectrocuteFromLightning = jsonNumber(avg * scaleConst / poise * (1 + inc / 100) * more * 100)
+					end
+				end
+			end
 			-- (MECHC56: the damage types an Attack's hit carries, for Glory fed by Elemental or Chaos hits, conditions.
 			-- side_hit_rows' "types": PoB keeps an Attack's <Type>HitAverage per hand and leaves the top level empty, as
 			-- MECHB44's AverageHit below; given under their own keys, so the top-level readers are unchanged)
@@ -12036,13 +12346,45 @@ function bridge.useRates(args)
 					end
 				end
 			end
+			-- (MECHR27, probe POE2T32011: a side Rain of Arrows + Poison II read PoisonDPS 59 but no PoisonChanceOnHit) an
+			-- Attack keeps its Poison chances per hand, the top level empty: the mean over the hands that carry one, for
+			-- conditions.poison_others and side_hit_rows' "poison". (MECHR27 item 2, the class) its Chill chance too
+			-- (CalcOffence 5550-5559 run in each hand's pass, not in combineStat: pickStats' MECH114 reads the main
+			-- skill's so; side rows read 0: conditions.side_hit_rows' "chill", side_chill_share)
+			for _, field in ipairs({ "PoisonChanceOnHit", "PoisonChanceOnCrit", "ChillChanceOnHit", "ChillChanceOnCrit" }) do
+				if type(output[field]) ~= "number" then
+					local sum, n = 0, 0
+					for _, hand in ipairs({ "MainHand", "OffHand" }) do
+						if type(output[hand]) == "table" and type(output[hand][field]) == "number" then
+							sum, n = sum + output[hand][field], n + 1
+						end
+					end
+					if n > 0 then
+						entry[field] = jsonNumber(sum / n)
+					end
+				end
+			end
+			-- (MECHR27 item 2) <ailment>BuildupAvg of a dual-wield Attack: the off hand's pass overwrites the main hand's
+			-- (pickStats' MECH120 note); the same correction for the side rows (bridge.handBuildup)
+			for _, field in ipairs({ "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg" }) do
+				if type(entry[field]) == "number" and entry[field] > 0 then
+					entry[field] = jsonNumber(bridge.handBuildup(output, skill, field, output[field]))
+				end
+			end
 			-- (MECHB44: models.ll_hits_a_use) an Attack keeps its average hit per hand (output.MainHand / OffHand.AverageHit),
 			-- not at the top level, so Living Lightning read one hit a use on every Attack (an UNDERCOUNT, probe POE2T4643)
 			if type(output.AverageHit) ~= "number" then
+				local handSum, handN = 0, 0
 				for _, hand in ipairs({ "MainHand", "OffHand" }) do
 					if output[hand] and type(output[hand].AverageHit) == "number" then
 						entry[hand .. ".AverageHit"] = jsonNumber(output[hand].AverageHit)
+						handSum, handN = handSum + output[hand].AverageHit, handN + 1
 					end
+				end
+				-- (MECHR31, the per-hand class: a row reader taking AverageHit alone (parry_retaliation's Parry row,
+				-- voltaic_fulmination, repulsion_wave, fiery_death) read 0 for an Attack row: the hands' mean)
+				if handN > 0 and entry.AverageHit == nil and bridge_env("POE2_HAND_FIELDS") ~= "0" then
+					entry.AverageHit = jsonNumber(handSum / handN)
 				end
 			end
 			local shock = ailmentChancePerHit(output, skill, env and env.enemy and env.enemy.modDB)  -- (MECH86: PoB never writes
@@ -12706,6 +13048,14 @@ function bridge.parriedDuration(args)
 						ParryDebuffDuration = type(output.ParryDebuffDuration) == "number"
 							and jsonNumber(output.ParryDebuffDuration) or nil,
 						DurationMore = jsonNumber(skill.skillModList:More(skill.skillCfg, "Duration", "PrimaryDuration")),
+						-- (MECHR29, FIXUP10 item 1; an UNDERCOUNT over the 1.0 data) PoB's own multiplier on the Parried
+						-- debuff's duration (CalcOffence 6316-6319: calcLib.mod "ParryDebuffDuration", ModParser 517's
+						-- "Parried Debuff Duration" lines, x the enemy's buff expiration, calcBuffExpirationMult 447), for
+						-- a skill with no parryDebuffDuration base (1.0's ParryPlayer: no base_parry_duration_ms), where
+						-- PoB gives no ParryDebuffDuration and mecha2.parried_seconds takes the game's 2 s base
+						ParryDebuffMod = jsonNumber(calcLib.mod(skill.skillModList, skill.skillCfg, "ParryDebuffDuration")
+							/ math.max(data.misc.BuffExpirationSlowCap or 0,
+								calcLib.mod(env.enemyDB, skill.skillCfg, "BuffExpireFaster"))),
 					}
 				end
 				group.mainActiveSkill = oldActive
@@ -12787,9 +13137,37 @@ function bridge.setRates(args)
 					-- (GEMR12: an Ice Crystal explosion's Cold and Physical parts, the two that can Impale, for
 					-- models.crystal_impale_hit; PoB writes <Type>EffMult only in its CALCS mode, CalcOffence 4210, so
 					-- this CALCULATOR pass has no Cold multiplier to lift them to before mitigation: POE2T31098)
-					"ColdHitAverage", "ColdCritAverage", "PhysicalHitAverage", "PhysicalCritAverage" }) do
+					"ColdHitAverage", "ColdCritAverage", "PhysicalHitAverage", "PhysicalCritAverage",
+					-- (MECHR23: a charged Buried Blade's charge length, mechr1.blade_zap_model)
+					"DurationSecondary",
+					-- (MECHR23: whether the set's Lightning already builds Electrocute, mechr1.coursing_energy_model;
+					-- CalcOffence 5085-5087 sets it only for a type that can Electrocute)
+					"ElectrocuteBuildupAvg", "ElectrocuteLightningMax" }) do  -- (MECHR34's Sand Disk Physical hit: the Physical fields above)
 				if type(output[field]) == "number" then
 					entry[field] = jsonNumber(output[field])
+				end
+			end
+			-- (MECHR28: an Attack's Electrocute fields are set in its hands' passes only, CalcOffence 5085-5087: the most of
+			-- the hands where the top level has none, mechr1.coursing_energy_model's "already")
+			if entry.ElectrocuteLightningMax == nil then
+				local most = nil
+				for _, hand in ipairs({ "MainHand", "OffHand" }) do
+					local v = type(output[hand]) == "table" and output[hand].ElectrocuteLightningMax
+					if type(v) == "number" and (most == nil or v > most) then
+						most = v
+					end
+				end
+				entry.ElectrocuteLightningMax = most and jsonNumber(most) or nil
+			end
+			-- (MECHR34: an Attack's Physical hit sits in its hands' tables only: the main hand's, else the off hand's)
+			for _, field in ipairs({ "PhysicalHitAverage", "PhysicalCritAverage" }) do
+				if entry[field] == nil then
+					for _, hand in ipairs({ "MainHand", "OffHand" }) do
+						local v = type(output[hand]) == "table" and output[hand][field]
+						if entry[field] == nil and type(v) == "number" then
+							entry[field] = jsonNumber(v)
+						end
+					end
 				end
 			end
 			-- (R10 MECHAB1, 1.0.0 line 890: the set's base damage multiplier at its gem level, as CalcOffence 4131 reads
@@ -12799,6 +13177,16 @@ function bridge.setRates(args)
 			local skillData = env.player.mainSkill.skillData or { }
 			entry.BaseMultiplier = jsonNumber((level and level.baseMultiplier) or skillData.baseMultiplier or 1)
 			entry.GemLevel = effect and effect.level and jsonNumber(effect.level) or nil
+			-- (MECHR28, A67-433: a stacking DoT is scaled by the DPS multiplier, mechr1.side_stance_more)
+			entry.DotCanStack = (env.player.mainSkill.skillFlags or { }).DotCanStack and true or nil
+			-- (MECHR30, AUDIT105 A67-438) the set's hit base before modifiers: every type's (skill + added flat) x added
+			-- and base multipliers, CalcOffence 4135-4138's <Type>MinBase / MaxBase, summed as a mean (top level only:
+			-- a spell's; models.pact_press_model scales the Pact's Life part by AverageDamage over it)
+			local baseSum = 0
+			for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+				baseSum = baseSum + ((tonumber(output[kind.."MinBase"]) or 0) + (tonumber(output[kind.."MaxBase"]) or 0)) / 2
+			end
+			entry.BaseHitAvg = baseSum > 0 and jsonNumber(baseSum) or nil
 		end
 		-- (MECHB67, RESEARCH63 R63-3: models.bell_ailment_bonus) args.gainAs = { label, percent, types }: the named set's
 		-- AverageDamage once more per type with "percent% of Physical as extra <type>" (PoB's SkillPhysicalDamageGainAs,
@@ -13038,6 +13426,8 @@ end
 -- (see bridge.activeSkills: support stats the models always get)
 local modelSupportStats = {
 	["number_of_totems_allowed_is_1"] = true,
+	-- (MECHR22, A67-415) Sevira's Malice: its hits can't remove Corrupted Blood (mechr1.CB_NO_CONSUME_STAT, Blood Fever)
+	["hits_cannot_consume_corrupted_blood"] = true,
 	-- (RAMP13) Dauntless: its stillness wait, more Damage per 250 ms stationary and cap (models.dauntless_model)
 	["skill_cannot_be_used_unless_stationary_for_X_ms"] = true,
 	["support_unmoving_damage_+%_final_per_250_ms_stationary"] = true,
@@ -13621,6 +14011,8 @@ function bridge.activeSkills(args)
 				return list and list:Flag(cfg, "CanCreateHazards") and list:Sum("BASE", cfg, "HazardRearmChance") or 0
 			end)
 			skills[#skills].hazardRearmRaw = (ok and raw and raw > 100) and raw or nil
+			-- (MECHR31: the same sum at any size, for mechr1.stealth_trap_notables' base rearm; nil: not a Hazard skill)
+			skills[#skills].hazardRearmSum = (ok and raw and raw > 0) and raw or nil
 		end
 		-- Every minion skill's minions (models.minion_deaths): how many, how long they last (0: until killed), Persistent
 		if activeSkill.minion and activeSkill.minion.minionData then

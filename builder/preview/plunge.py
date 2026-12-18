@@ -54,14 +54,33 @@ def explosion_ratio(level: int | None) -> float:
 AIMED_SHARE = 1.0 / FISSURES  # the headline: the aimed fissure's Blade on the boss (LOW); the row: all of them
 
 
-def channel_units(n: int, limit: int = LIMIT) -> float:
+# (MECHR40, GEMR33's note; an UNDERCOUNT on the "all under the boss" row, the Limit filling sooner on the headline) 1.0's
+# BladePlungePlayer (game 27491293 overlay act_str.lua): base_number_of_fissures 3 + 0.05 a quality (qualityStats: 4 at
+# quality 20), and as a Fissure skill (CreatesFissure) the supports' base_number_of_additional_fissures (Upheaval I 1,
+# Upheaval II 2, Kaom's Madness 3: sup_str.lua) and the build's additional-Fissure chances (models.fissure_extra_chance)
+# reach it. Each Fissure triggers a Buried Blade, so a plunge makes that many Blades (was a fixed 3). The headline still
+# takes the aimed Fissure's Blade only (one a plunge, LOW); the row all of them.
+def fissures_a_plunge(level_stats: dict | None, support_stats: dict | None, texts: list[str]) -> float:
+    """Fissures (Blades) a plunge: the skill's own count with its quality (PoB's level stats; 3 without them) + its
+    supports' additional Fissures + the expected extra one from the build's chance lines."""
+    from builder.search import models
+
+    level_stats, support_stats = level_stats or {}, support_stats or {}
+    base = models.number(level_stats.get(models.FISSURE_BASE_STAT)) or float(FISSURES)
+    extra = models.number(support_stats.get(models.FISSURE_EXTRA_STAT))
+    chance = models.fissure_extra_chance(texts, models.number(level_stats.get(models.FISSURE_CHANCE_STAT)))
+    return max(base + extra + chance, 1.0)
+
+
+def channel_units(n: int, limit: int = LIMIT, fissures: float = FISSURES) -> float:
     """Explosion damage of a channel of n plunges, in unprimed explosions: the Blades of all but the last plunge primed.
-    `limit`: the Buried Blade Limit (10, + the build's '+N to Buried Blade Limit': r10_models10.blade_limit_bonus)."""
-    made, primed = min(limit, FISSURES * n), min(limit, FISSURES * (n - 1))
+    `limit`: the Buried Blade Limit (10, + the build's '+N to Buried Blade Limit': r10_models10.blade_limit_bonus);
+    `fissures`: Blades a plunge (fissures_a_plunge)."""
+    made, primed = min(limit, fissures * n), min(limit, fissures * (n - 1))
     return PRIMED_MORE * primed + (made - primed)
 
 
-def best_channel(speed: float, limit: int = LIMIT) -> tuple[int, float]:
+def best_channel(speed: float, limit: int = LIMIT, fissures: float = FISSURES) -> tuple[int, float]:
     """(plunges a channel, unprimed-explosion units an attack time) for the most explosion damage per attack time, the
     channel (n plunges, each an attack time) within MAX_CHANNEL_S at `speed` attacks a second."""
     if speed <= 0:
@@ -70,17 +89,17 @@ def best_channel(speed: float, limit: int = LIMIT) -> tuple[int, float]:
     for n in range(1, limit + 1):
         if n / speed > MAX_CHANNEL_S:
             break
-        per = channel_units(n, limit) / n
+        per = channel_units(n, limit, fissures) / n
         if per > best[1] + 1e-9:
             best = (n, per)
     return best
 
 
 def plunge_dps(uses: float, hit: float, share: float = AIMED_SHARE, limit: int = LIMIT,
-               level: int | None = None) -> tuple[float, int, float]:
+               level: int | None = None, fissures: float = FISSURES) -> tuple[float, int, float]:
     """(added DPS, plunges a channel, explosion units an attack) for `uses` plunge attacks a second of hit `hit`, at
-    Blade Plunge's gem `level` (explosion_ratio)."""
-    n, per = best_channel(uses, limit)
+    Blade Plunge's gem `level` (explosion_ratio); `share` of the Blades on the boss."""
+    n, per = best_channel(uses, limit, fissures)
     each = max(0.0, hit) * explosion_ratio(level)
     return uses * per * share * each, n, per
 
@@ -100,19 +119,28 @@ def plunge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     limit = LIMIT + bonus
     level = getattr(main, "gem_level", None)
     ratio = explosion_ratio(level)
-    dps, k, per = plunge_dps(uses, hit, limit=limit, level=level)
-    made_n, primed_n = (min(limit, FISSURES * k), min(limit, FISSURES * (k - 1))) if k else (0, 0)  # (none fits: 0, 0)
-    every, _, _ = plunge_dps(uses, hit, 1.0, limit, level)
+    try:
+        rows = build.call("activeSkills", levelStats=[PLUNGE], supportStats=[models.FISSURE_EXTRA_STAT])["skills"]
+    except Exception:  # (a stand-in build in pure tests: the base 3)
+        rows = []
+    group = getattr(main, "group", None)
+    got = next((x for x in rows if x.get("name") == PLUNGE and (group is None or x.get("group") == group)), {})
+    fis = fissures_a_plunge(got.get("levelStats"), got.get("supportStats"), r10_models10.build_lines(build))
+    dps, k, per = plunge_dps(uses, hit, 1.0 / fis, limit, level, fis)  # (the headline: the aimed Fissure's Blade)
+    made_n, primed_n = (min(limit, fis * k), min(limit, fis * (k - 1))) if k else (0, 0)  # (none fits: 0, 0)
+    every, _, _ = plunge_dps(uses, hit, 1.0, limit, level, fis)
     note = {"label": f"Blade Plunge's Buried Blade explosions{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
-            "basis": (f"a channel of {k} plunge(s) (each attack time a plunge, PoB's hit, 3 fissures, Blades up to "
+            "basis": (f"a channel of {k} plunge(s) (each attack time a plunge, PoB's hit, {fis:g} fissures: its own "
+                      f"count with quality, + its supports' and chance lines' (MECHR40), Blades up to "
                       f"{limit}" + (f", {LIMIT} + {bonus} from the build's Buried Blade Limit lines, "
                                     f"{r10_models10.PREVIEW}" if bonus else "")
                       + f"); Blades made before the last attack time are primed (150% more, 1.0): "
-                      f"{primed_n} primed + {made_n - primed_n} "
+                      f"{primed_n:g} primed + {made_n - primed_n:g} "
                       f"unprimed, {per:.2f} unprimed-explosion units an attack at {uses:.2f} attacks a second. Each "
                       f"explosion x{ratio:.3f} the plunge's hit {hit:,.0f} (1.0 game files: the Explosion set's damage over "
                       f"the plunge's at gem level {int(level or 20)}). On the "
-                      f"boss: the aimed fissure's Blade only (1 of 3, LOW: where fissures end isn't published). Row: all 3 "
+                      f"boss: the aimed fissure's Blade only (1 of {fis:g}, LOW: where fissures end isn't published). "
+                      f"Row: all {fis:g} "
                       f"under the boss, {every:,.0f} DPS. Not counted: Charged Blades' bolts, Stance pools / disks "
                       f"(UNDERCOUNTs){ASTERISK}"),
             "play": (f"Channel Blade Plunge for {k} plunge(s), then release next to the boss (all but the last "

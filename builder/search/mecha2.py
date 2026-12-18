@@ -136,7 +136,7 @@ THUNDEROUS_IMPACT_LINE = re.compile(r"Skills which leap into the air Trigger Thu
 # Damage (PoB's baseMultiplier 4.43), 139-208 Physical and 35-659 Lightning base (a weapon-independent attack: PoB's
 # nonWeaponAttack main_hand_weapon_<type>_damage stats), 9% base Critical Hit Chance. bridge.grantedAttackHit scores
 # one landing in PoB with the build's modifiers (attack, area, Physical, Lightning, crit), as a skill of its own in a
-# temporary group; the added DPS is landings a second x its AverageDamage. Its gem level: the level-20 roll (below;
+# temporary group; the added DPS is landings a second x its AverageDamage. Its gem level: PoB's built level (MECHR31, below;
 # the build's +levels to it not read: UNVERIFIED which apply). No Slam / Melee
 # keyword given (UNVERIFIED: its tags not confirmed; a lower reading where the build has Slam lines).
 # Granted at the LEVEL-20 roll (THE USER's rule, 8 Dec, via the manager 08 Dec 23:56 / 09 Dec 00:17: item-granted skill
@@ -154,6 +154,35 @@ LEVEL_20_CURVE = {"mult": 4.08 / 3.79, "min": 196 / 182, "max": 294 / 273}  # (B
 THUNDEROUS_IMPACT_MULT = 4.87
 THUNDEROUS_IMPACT_CRIT = 9.0
 THUNDEROUS_IMPACT_DAMAGE = {"Physical": (149, 224), "Lightning": (37, 709)}
+# (MECHR31, ROLLCHECK1's routed OVER, 17 Dec) the level is a ROLL ("Grants Skill: Level (1-20) Thunderous Impact", THE
+# USER: "items can roll higher levels"), and the game / PoB use the highest level up to it whose requirements the
+# character meets (0.5.4 line 49; MECHR30's models.item_skill_built_level): the constants above are level 20's only.
+# By level (BaseMultiplier, Physical, Lightning): the 1.0 overlay's TriggeredThunderousImpactPlayer (data/pob-data-1_0/
+# game-27464856 Data/Skills/other.lua: levels' baseMultiplier, statSets' main_hand_weapon_* rows; scratch/mechr31/
+# ti_table.py), level 20 = the constants above (RECHECK3's CONFIRMED reading). Level 1 has no baseMultiplier: 1.
+THUNDEROUS_IMPACT_BY_LEVEL = {
+    1: (1.0, (5, 8), (1, 26)), 2: (1.1, (9, 14), (2, 43)), 3: (1.21, (14, 21), (4, 67)),
+    4: (1.33, (19, 29), (5, 92)), 5: (1.45, (25, 37), (6, 118)), 6: (1.57, (31, 46), (8, 146)),
+    7: (1.7, (37, 56), (9, 176)), 8: (1.84, (44, 66), (11, 208)), 9: (1.96, (51, 76), (13, 241)),
+    10: (2.1, (58, 87), (14, 275)), 11: (2.26, (66, 98), (16, 311)), 12: (2.44, (74, 110), (18, 349)),
+    13: (2.63, (82, 123), (20, 389)), 14: (2.85, (90, 136), (23, 430)), 15: (3.1, (99, 149), (25, 472)),
+    16: (3.38, (109, 163), (27, 516)), 17: (3.69, (118, 178), (30, 562)), 18: (4.03, (128, 193), (32, 610)),
+    19: (4.43, (139, 208), (35, 659)), 20: (4.87, (149, 224), (37, 709))}
+
+
+def thunderous_impact_level(groups: list[dict], texts: list[str]) -> tuple[int, str]:
+    """(MECHR31) (the level Thunderous Impact hits at, how): the grant line's level (a "(1-20)" roll reads its top, the
+    level-20 roll the search assumes; no grant line read: 20, as before), capped by the level PoB built it at
+    (models.item_skill_level / item_skill_built_level: the item's loaded roll, capped by the character's level and
+    attributes). Without a PoB group for it the line's level, its requirements unchecked (UNVERIFIED)."""
+    line = next((t for t in texts or () if THUNDEROUS_IMPACT_GRANT.search(t)), None)
+    line_level = (granted_level(THUNDEROUS_IMPACT_GRANT.search(line).group(0)) if line else 0) or THUNDEROUS_IMPACT_LEVEL
+    built = models.item_skill_built_level(groups, THUNDEROUS_IMPACT)
+    level = max(1, min(20, models.item_skill_level(line_level, built)))
+    if built is None:
+        return level, f"level {level}: the grant line's, PoB built no group for it (its requirements unchecked: UNVERIFIED)"
+    return level, (f"level {level}, as PoB built it" + (f" (the line's {line_level} capped by the character's level and "
+                                                          f"attributes, 0.5.4 line 49)" if level < line_level else ""))
 LEAPS_AWAY = ("Escape Shot", "Disengage")  # (their descriptions: a leap backwards)
 JUMPING = "Jumping"
 
@@ -203,7 +232,8 @@ FLAMEWALKER_SKILL_LINE = re.compile(rf"Grants Skill: {GRANTED_LEVEL} Flamewalker
 # secondary_minimum / maximum_base_fire_damage 0.8 / 1.2 at all 40 levels, through PoB's spell-damage formula
 # (CalcTools.lua 189-192) at each level's ActorLevel. The mean of {0} and {1} by gem level 1-40 below (scratch/recheck3b/
 # secondary_fire.py): Flamewalker 24-36 (1), 1011-1516 (19), 1172-1758 (20); Radiance 23-35 (1), 972-1458 (19), 1127-1690
-# (20). The level is the granting line's (granted_level; "(1-20)" reads 20). The build's modifiers aren't applied to it
+# (20). The level is the granting line's (granted_level; "(1-20)" reads 20), capped since MECHR30 by the level PoB built
+# it at (models.item_skill_built_level: the character's level and attributes). The build's modifiers aren't applied to it
 # (as for the other "as though dealing" grounds).
 FLAMEWALKER_GROUND_SECONDS = 6.0
 FLAMEWALKER_FIRE_BY_LEVEL_1_0 = (
@@ -227,11 +257,13 @@ def flamewalker_trail(text: str) -> float:
     return FLAMEWALKER_GROUND_SECONDS if FLAMEWALKER_SKILL_LINE.search(text or "") else 0.0
 
 
-def flamewalker_fire(text: str) -> float | None:
-    """(RECHECK3B) The Fire the Flamewalker trail Ignites as though dealing at the granted level; None without the line."""
+def flamewalker_fire(text: str, level: int | None = None) -> float | None:
+    """(RECHECK3B) The Fire the Flamewalker trail Ignites as though dealing at the granted level; None without the line.
+    (MECHR30) `level`: the level PoB built it at (models.item_skill_level: the line's, capped by the character's level
+    and attributes, 0.5.4 line 49); None: the line's."""
     if not FLAMEWALKER_SKILL_LINE.search(text or ""):
         return None
-    return level_fire(FLAMEWALKER_FIRE_BY_LEVEL_1_0, granted_level(text))
+    return level_fire(FLAMEWALKER_FIRE_BY_LEVEL_1_0, level or granted_level(text))
 
 
 # Radiant Grief's 1.0 lines (1.0.0 lines 313-317; UNDERCOUNTs). poe2db 8 Dec, Radiant_Grief's 1.0 block: "Increases and
@@ -281,7 +313,8 @@ def light_radius_ignite_mods(texts: list[str], light_mod: float) -> tuple[list[d
                        "Magnitude, as PoB applies its other 'Light Radius also apply to' lines"}])
 
 
-def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mod: float) -> tuple[float, str, float]:
+def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mod: float,
+                    built_level: int | None = None) -> tuple[float, str, float]:
     """(share of the fight Radiance keeps the boss in reach of its Ignite, how, the Fire damage it Ignites as though
     dealing) from Radiant Grief's 1.0 skill (the note above); (0.0, "", 0.0) without it."""
     line = next((t for t in texts if RADIANCE_LINE.search(t)), None)
@@ -290,6 +323,8 @@ def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mo
     scale = max(number(light_mod), 0.0) ** 0.5 if number(light_mod) > 0 else 1.0
     radius = number(presence_m) * scale
     level = granted_level(line) or 20
+    if built_level:  # (MECHR30: PoB's built level, capped by the character level / attributes, 0.5.4 line 49)
+        level = min(level, int(built_level))
     fire = level_fire(RADIANCE_FIRE_BY_LEVEL_1_0, level)
     head = (f"Radiance (Radiant Grief's 1.0 skill; LOW, RE-CHECK at 1.0 (its reach): your {number(presence_m):.1f} m "
             f"Presence x {scale:.3g} from Light Radius = {radius:.1f} m, Igniting as though dealing {fire:,.0f} Fire on "
@@ -415,29 +450,29 @@ def sentry_mods(texts: list[str], rate: float, how: str) -> tuple[list[dict], li
     return ([models.raw_mod("IgniteFaster", "INC", bonus)] if bonus > 0 else []), [note]
 
 
-def thunderous_impact_dps(landings: float, hit: dict, how: str) -> tuple[float, list[dict]]:
+def thunderous_impact_dps(landings: float, hit: dict, how: str, level: int = THUNDEROUS_IMPACT_LEVEL,
+                          level_how: str = "") -> tuple[float, list[dict]]:
     """(added DPS, notes) for Thunderous Impact's own hit: `landings` a second (build.thunderous_impact), `hit`
     bridge.grantedAttackHit's row (AverageDamage: one landing's damage with the build's modifiers, hit and crit chance
-    in)."""
+    in); `level` the level it hits at (thunderous_impact_level, MECHR31), `level_how` how that was read."""
     if landings <= 0:
         return 0.0, []
     each = number(hit.get("AverageDamage"))
     dps = landings * each
     reason = f" ({hit['reason']})" if hit.get("reason") else ""
-    basis = (f"{landings:.2f} landings a second x {each:,.0f} a landing (PoB: {THUNDEROUS_IMPACT_MULT:.0%} Attack "
-             f"Damage, {THUNDEROUS_IMPACT_DAMAGE['Physical'][0]}-{THUNDEROUS_IMPACT_DAMAGE['Physical'][1]} Physical + "
-             f"{THUNDEROUS_IMPACT_DAMAGE['Lightning'][0]}-{THUNDEROUS_IMPACT_DAMAGE['Lightning'][1]} Lightning, "
-             f"{THUNDEROUS_IMPACT_CRIT:g}% crit, the build's attack modifiers; the level-{THUNDEROUS_IMPACT_LEVEL} roll: poe2db "
-             f"1.0's level 19 on Blood Explosion's level curve, provisional){reason}; "
+    mult, phys, light = THUNDEROUS_IMPACT_BY_LEVEL[max(1, min(20, int(level or THUNDEROUS_IMPACT_LEVEL)))]
+    basis = (f"{landings:.2f} landings a second x {each:,.0f} a landing (PoB: {mult:.0%} Attack Damage, "
+             f"{phys[0]}-{phys[1]} Physical + {light[0]}-{light[1]} Lightning, {THUNDEROUS_IMPACT_CRIT:g}% crit, the "
+             f"build's attack modifiers; {level_how or f'level {level}'}: the 1.0 export's numbers at that level){reason}; "
              f"{how}")
     return dps, [{"label": "Thunderous Impact hits*", "value": f"{dps:,.0f}", "basis": basis, "confidence": "MEDIUM"}]
 
 
-def thunderous_impact_hit(build) -> dict:
-    """bridge.grantedAttackHit for Thunderous Impact's hit (constants above)."""
-    return build.call("grantedAttackHit", id="ThunderousImpact", name=THUNDEROUS_IMPACT, mult=THUNDEROUS_IMPACT_MULT,
-                      crit=THUNDEROUS_IMPACT_CRIT,
-                      damage={k: list(v) for k, v in THUNDEROUS_IMPACT_DAMAGE.items()}) or {}
+def thunderous_impact_hit(build, level: int = THUNDEROUS_IMPACT_LEVEL) -> dict:
+    """bridge.grantedAttackHit for Thunderous Impact's hit at `level` (THUNDEROUS_IMPACT_BY_LEVEL; MECHR31)."""
+    mult, phys, light = THUNDEROUS_IMPACT_BY_LEVEL[max(1, min(20, int(level or THUNDEROUS_IMPACT_LEVEL)))]
+    return build.call("grantedAttackHit", id="ThunderousImpact", name=THUNDEROUS_IMPACT, mult=mult,
+                      crit=THUNDEROUS_IMPACT_CRIT, damage={"Physical": list(phys), "Lightning": list(light)}) or {}
 
 
 # Gas Arrow (1.0.0 line 890; the manager 08 Dec 23:05): "Gas Cloud now applies a Necrotic Poison" is MECH147's
@@ -552,7 +587,14 @@ def parried_seconds(build) -> tuple[dict[str, float], str]:
         return {}, ""
     out, parts = {}, []
     for name, row in sorted(got.items()):
-        base = number(row.get("ParryDebuffDuration")) or models.PARRIED_SECONDS
+        base = number(row.get("ParryDebuffDuration"))
+        if base <= 0:
+            # (MECHR29, FIXUP10 item 1; an UNDERCOUNT over the 1.0 data: its Parry skills carry no base_parry_duration_ms,
+            # so PoB gives no ParryDebuffDuration and every "increased Parried Debuff Duration" line was dropped) the
+            # game's base (KeywordPopups ParriedDebuff, game 27464856: "Parried lasts 2 seconds by default") x PoB's own
+            # multiplier on it (bridge.parriedDuration's ParryDebuffMod: the build's lines, the boss's buff expiration)
+            base = models.PARRIED_SECONDS * (number(row.get("ParryDebuffMod")) if row.get("ParryDebuffMod") is not None
+                                             else 1.0)
         more = (number(row.get("DurationMore")) or 1.0) if rules10.on() else 1.0
         out[name] = base * more
         parts.append(f"{name} {base:g} s" + (f" x{more:.2f} (its more Duration, 1.0.0 line 1713)" if more != 1.0 else ""))

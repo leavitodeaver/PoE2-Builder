@@ -510,9 +510,9 @@ def flask_removals(removals: dict, lines: Iterable[str], flask_rates) -> dict:
 #   mean well above N both readings give ~1, near N they differ), 0 when N is above the limit. The line's value x that
 #   share, as the plain PoB line (an average over the fight: increased Damage is linear in it).
 # - "per Buried Blade": the value x `alive` (the average count, already capped at the limit).
-# Not read here: "Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence" (3 nodes; not in CLAIMS.tsv, a TREAD
-# gap told to TREADM1): conditions' Rage model reads Rage gains from the lines' text, and a share-scaled gain needs a hook
-# there (model-needed, MODELS.tsv).
+# "Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence" (3 nodes) is read further down, not by these two
+# patterns: RAGE_WHILE_BLADE / rage_while_blade (MODEL11 771f4cfd3), called from conditions' Rage reader, scales the
+# plain Rage gain by the same Blade presence share BLADES_WHILE uses.
 BLADES_WHILE = re.compile(r"^(\d+(?:\.\d+)?)% increased (Damage|Lightning Damage) while (?:a|at least (\d+)) Buried Blades? "
                           r"(?:is|are) in your Presence$", re.I)
 BLADES_PER = re.compile(r"^(\d+(?:\.\d+)?)% increased (Rage effect|Magnitude of Shock you inflict) per Buried Blade in your "
@@ -1211,9 +1211,12 @@ def fragment_mods(lines: Iterable[str], skills: Iterable[Any] = ()) -> tuple[lis
 # Effects: "Boosted Skills deal N% increased Damage" / "have N% increased Area of Effect": Damage / AreaOfEffect INC b x N on
 # the main skill (exact for Damage: damage is linear in the summed increase); "Boosted Skills have a N% chance to
 # Intimidate on hit": the conditions resolver's generic debuff reader read it as N% on EVERY hit (an OVERCOUNT before);
-# now N x b% (boosted_debuff_text); "N% increased effect of Intimidate inflicted by Boosted Skills", "Skills gain N
-# Glory when you use a Boosted Skill" and "Gain Onslaught for N seconds on Killing Blow with Boosted Skills": not read yet
-# (said: an UNDERCOUNT; Onslaught on a Killing Blow needs the boss's adds).
+# now N x b% (boosted_debuff_text); "Skills gain N Glory when you use a Boosted Skill": read by models.glory_plan at the
+# main's uses x b (MECHR32, models.GLORY_BOOSTED; BOOSTED_UNREAD keeps it only for this note's "Boosted" row);
+# "Gain Onslaught for N seconds on Killing Blow with Boosted Skills": the conditions resolver's Onslaught reader, its kills
+# at b (MECHR32, conditions.BOOSTED_KILL; it counted every kill before, an OVERCOUNT; kills need adds or mapping packs);
+# "N% increased effect of Intimidate inflicted by Boosted Skills": mechr1.boosted_intimidate_mods (MECHR33), at the share
+# of the fight the boss carries a Boosted Skill's Intimidate (conditions.boosted_intimidate_up).
 BOOST_EVERY = re.compile(r"^Your Strikes are (Vampirically|Holyflame) Boosted once every (\d+(?:\.\d+)?) seconds$", re.I)
 BOOST_NO_MORE = re.compile(r"^Strikes are Ancestrally Boosted, no more than once every (\d+(?:\.\d+)?) seconds$", re.I)
 BOOST_FLASK = re.compile(r"^Your next Strike Skill is Vampirically Boosted after using a Life Flask$", re.I)
@@ -1473,13 +1476,23 @@ def boosted_mods(lines: Iterable[str], main_name: str | None, b: float, how: str
     damage, area = _signed(BOOSTED_DAMAGE, lines), _signed(BOOSTED_AREA, lines)
     mods = ([raw_mod("Damage", "INC", damage * b, skill=main_name)] if damage and b > 0 else []) + (
         [raw_mod("AreaOfEffect", "INC", area * b, skill=main_name)] if area and b > 0 else [])
-    unread = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip())]
+    glory = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and "glory" in t.lower()]  # (MECHR32)
+    onslaught = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and "onslaught" in t.lower()]
+    intimidate = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and "intimidate" in t.lower()]  # (MECHR33)
+    unread = [t.strip() for t in lines if BOOSTED_UNREAD.match(t.strip()) and t.strip() not in glory + onslaught
+              + intimidate]
     value = (f"{damage * b:+.1f}% Damage" if damage else "") + (" / " if damage and area else "") + (
         f"{area * b:+.1f}% Area" if area else "")
     note = {"label": "Boosted Skills (1.0 tree lines)*", "value": value or f"{b:.0%} Boosted",
             "confidence": "MEDIUM",
             "basis": (f"{how}. Lines at that share: {damage:+g}% Damage, {area:+g}% Area of Effect on Boosted uses"
                       + (f"; not read yet (0, an UNDERCOUNT): {'; '.join(unread)}" if unread else "")
+                      + (f"; read in the Glory note at this share (models.GLORY_BOOSTED): {'; '.join(glory)}" if glory
+                         else "")
+                      + (f"; read in the Onslaught uptime, its kills at this share (conditions.BOOSTED_KILL): "
+                         f"{'; '.join(onslaught)}" if onslaught else "")
+                      + (f"; read in the Boosted Intimidate note (mechr1.boosted_intimidate_mods): {'; '.join(intimidate)}"
+                         if intimidate else "")
                       + ". 1.0 data 27312575 (KeywordPopups Boosted: Ancestral, Holyflame, Lunaris, Vampiric, Runic)"),
             "play": ("Boosted lines pay only with a Boost source for the main skill (a Sword / Mace / Spear implicit, "
                      "Master at Arms, Vial of Tainted Blood with Life Flask use, Fist of War / Ancestral Empowerment, "
@@ -1544,14 +1557,35 @@ def readied_lines(lines: Iterable[str]) -> bool:
     return any(p.match((t or "").strip()) for t in lines for p in pats)
 
 
-def readied_share(main_name: str | None, main_uses: float, entering: dict[str, tuple[float, str]]
-                  ) -> tuple[float, float, str]:
+# (MECHR39; MECHPLAN1's row, an OVERCOUNT) A main that enters Ready Stance itself loses the stance to every other skill
+# used between its uses: KeywordPopups ReadyStance (game 27491293, row 698): "Using a Skill normally breaks you out of
+# Ready Stance, but Warcries and Marks maintain Ready Stance when used"; Parry is a Skill (row 473: "Parry is a Skill
+# granted by Bucklers, Targes and dual wielded Swords"), and only the Runeforged Soaring Targe's "Maintain Ready Stance
+# when you Parry" (TargeImplicitRemainReadiedVerisium1) keeps it then. Each such use costs ONE Readied use (the main's
+# next use comes from no stance and ends in it again): r = max(0, 1 - B / u), B the breaking uses a second from the build's
+# own rates (Assumptions.ready_stance_breaks: the parry plan's Parries, the time ledger's pressed side skills that aren't
+# Warcries, Marks or stance-entering skills). Triggered skills aren't counted (whether a triggered use breaks the stance
+# is UNVERIFIED; the player doesn't use them). Was: r = 1 whatever the build pressed.
+MAINTAIN_ON_PARRY = re.compile(r"^Maintain Ready Stance when you Parry$", re.I)
+
+
+def readied_share(main_name: str | None, main_uses: float, entering: dict[str, tuple[float, str]],
+                  breaks: tuple[float, str] | None = None) -> tuple[float, float, str]:
     """(r, e', how): r the share of the main skill's uses made from Ready Stance, e' the uses made from it a second;
-    `entering` {entering skill: (uses a second, how)} of the build's READY_ENTERS skills."""
+    `entering` {entering skill: (uses a second, how)} of the build's READY_ENTERS skills; `breaks` (MECHR39) (other skill
+    uses a second that break the stance, how), for a main that enters it itself."""
     u = max(_num(main_uses), 0.0)
     if main_name in READY_ENTERS:
-        return (1.0 if u > 0 else 0.0), u, (f"{main_name} enters Ready Stance itself: each use ends in it and the next "
-                                            f"use comes from it ({u:.2f}/s; the hold's time not charged)")
+        b, b_how = (max(_num(breaks[0]), 0.0), breaks[1]) if breaks else (0.0, "")
+        r = max(0.0, 1.0 - b / u) if u > 0 else 0.0
+        how = (f"{main_name} enters Ready Stance itself: each use ends in it and the next use comes from it "
+               f"({u:.2f}/s; the hold's time not charged)")
+        if b > 0:
+            how += (f"; {b:.2f} other skill uses a second break it ({b_how}: each costs one Readied use; KeywordPopups "
+                    f"ReadyStance), so {r:.0%} Readied; with none of them: 100%")
+        elif b_how:
+            how += f"; nothing breaks it ({b_how})"
+        return r, u * r, how
     have = {n: (max(_num(v), 0.0), h) for n, (v, h) in (entering or {}).items() if _num(v) > 0}
     e = sum(v for v, _ in have.values())
     if e <= 0 or u <= 0:
@@ -1708,22 +1742,41 @@ def stance_lines(lines: Iterable[str]) -> bool:
     return any(p.match((t or "").strip()) for t in lines for p in (STANCE_SARN, STANCE_THEOPOLIS))
 
 
+# (MECHR26, row 3; MECHR25's named UNDERCOUNT) the Parried route into Blood Stance: Bloodied Blade "Holding down the Skill
+# places you in ... Blood Stance if it Consumed Parried or expended a Frenzy Charge"; Gladiator's Prowess "Hitting a
+# Parried target Consumes the Debuff to cause an explosion of gore ... Gain Blood Stance if you caused a blood explosion"
+# (the 1.0 overlay game-27464856 act_str.lua descriptions; RESEARCH124 Z1's ways into Blood Stance). An entering tuple's
+# optional 4th element is the skill's Parried consumes a second (mechr1.with_parried_consumes: the parry plan's share of
+# its hits, Build.consume_gains, a round behind): the uses that spend NO Frenzy Charge enter Blood Stance at the share of
+# its uses that consume Parried (independent of the charge, MEDIUM). Sand Scour has no Parried route.
+STANCE_PARRIED = ("Bloodied Blade", "Gladiator's Prowess")
+
+
 def stance_entries(entering: dict[str, tuple]) -> tuple[float, float, str]:
     """(Sand Stance entries a second, Blood Stance entries a second, how) from {entering skill: (uses a second, Frenzy
-    Charges reaching it a second, how[, Heavy Stuns it lands a second])} (STANCE_ENTERS' skills; the comment above).
+    Charges reaching it a second, how[, Heavy Stuns it lands a second or None[, its Parried consumes a second]])}
+    (STANCE_ENTERS' skills; the comments above).
     (GEMR12, 16 Dec; an UNDERCOUNT before) The fourth value, the Heavy Stun route: Sand Scour enters Sand Stance "if an
     enemy was Heavy Stunned or a Frenzy Charge was Consumed"; Gladiator's Prowess gains "Sand Stance if you Heavy Stunned an
     enemy with this Skill" (Blood and Sand on a Frenzy Charge) (the 1.0 overlay's act_str.lua descriptions; both skills'
     hits are Crushing Blows, models.crushing_blow_skills). A use enters when it spends a charge OR Heavy Stuns, the two
     taken as independent over its uses (MEDIUM): u x (1 - (1 - f / u)(1 - h / u)); the Heavy Stun route gives Sand only
-    (r10_gemr1.stance_heavy_stuns rates it from the build's own Heavy Stuns). A 3-tuple: no Heavy Stun route read."""
+    (r10_gemr1.stance_heavy_stuns rates it from the build's own Heavy Stuns). Absent or None: no Heavy Stun route read.
+    (MECHR26 row 3) The fifth value, the Parried route into Blood Stance (STANCE_PARRIED's note; mechr1.
+    with_parried_consumes): the uses that spend no Frenzy Charge enter Blood Stance at the share of its uses that consume
+    Parried. (TRAIN186 merge: GEMR12 and MECHR26 each used the 4th place; the Heavy Stun route keeps it, the Parried
+    consumes come 5th.)"""
     sand = blood = 0.0
     parts = []
-    heavy_read = False
+    heavy_read = parried_read = False
     for name, entry in (entering or {}).items():
         uses, frenzy, how = entry[:3]
-        heavy = _num(entry[3]) if len(entry) > 3 else 0.0
-        heavy_read = heavy_read or len(entry) > 3
+        heavy_v = entry[3] if len(entry) > 3 else None
+        heavy = _num(heavy_v) if heavy_v is not None else 0.0
+        heavy_read = heavy_read or heavy_v is not None
+        consumed = _num(entry[4]) if len(entry) > 4 and name in STANCE_PARRIED else 0.0
+        if name in STANCE_PARRIED and len(entry) > 4:
+            parried_read = True
         if name not in STANCE_ENTERS or _num(uses) <= 0:
             continue
         u = _num(uses)
@@ -1734,12 +1787,23 @@ def stance_entries(entering: dict[str, tuple]) -> tuple[float, float, str]:
         if "Blood" in STANCE_ENTERS[name]:
             blood += n
         parts.append(f"{name}: {n:.3f} of its {u:.2f} uses/s spend a Frenzy Charge ({how})"
-                     + (f", {h:.3f}/s Heavy Stun the boss (Sand Stance)" if len(entry) > 3 and "Sand" in STANCE_ENTERS[name]
-                        else ""))
+                     + (f", {h:.3f}/s Heavy Stun the boss (Sand Stance)" if heavy_v is not None
+                        and "Sand" in STANCE_ENTERS[name] else ""))
+        if consumed > 0:
+            extra = (u - n) * min(consumed / u, 1.0)
+            blood += extra
+            parts.append(f"{name}: {extra:.3f}/s more Blood Stance from Consuming Parried on the uses with no Frenzy "
+                         f"Charge ({consumed:.3f} Parried consumed a second: the parry plan's share of its hits)")
+    if heavy_read and parried_read:
+        missing = "a SIDE skill's Parried route"
+    elif heavy_read:
+        missing = "the Parried / blood-explosion entries"
+    elif parried_read:
+        missing = "the Heavy Stun entries and a SIDE skill's Parried route"
+    else:
+        missing = "the Heavy Stun / Parried / blood-explosion entries"
     return sand, blood, ("; ".join(parts) or "no skill that enters Sand / Blood Stance (Sand Scour, Bloodied Blade, "
-                                              "Gladiator's Prowess) in the build") + (
-        "; not read: the Parried / blood-explosion entries (an undercount)" if heavy_read else
-        "; not read: the Heavy Stun / Parried / blood-explosion entries (an undercount)")
+                                              "Gladiator's Prowess) in the build") + f"; not read: {missing} (an undercount)"
 
 
 def stance_uptimes(sand: float, blood: float, sarn_s: float, theo_s: float, master_s: float

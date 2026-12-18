@@ -134,10 +134,11 @@ def test_shadow_extractions_backstab_comes_per_engulf_consume_from_the_builds_ow
     monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (0.05, "x"))
     build = SimpleNamespace(call=lambda name, **_: {"groups": []})
     mods, notes, added = skills.skill_model(build, SimpleNamespace(name="Shadow Extraction"), {"AverageHit": 100.0, "Speed": 1.0})
-    assert mods[0]["value"] == pytest.approx(100 * (skills.extraction_more(0.3) - 1), abs=0.01)
+    r20 = 2.81 / 1.87  # (MECHR17, A67-407 a: no gem level read -> level 20's Backstab / hit, 1.0 baseMultipliers)
+    assert mods[0]["value"] == pytest.approx(100 * (skills.extraction_more(0.3, r20) - 1), abs=0.01)
     assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(2.3)
     assert "30% of uses" in notes[0]["basis"] and "without the Backstab x2.00" in notes[0]["basis"]
-    assert f"took an Engulf first x{2 + 0.15 * 181 / 121:.2f}" in notes[0]["basis"]
+    assert f"took an Engulf first x{2 + 0.15 * r20:.2f}" in notes[0]["basis"]
     assert added == pytest.approx(0.3 * 100 * 102 / 187)
     assert notes[1]["label"].startswith("Engulf explosions from Shadow Extraction's Consumes")
 

@@ -91,7 +91,7 @@ def test_flask_used_model_keeps_the_0_5_lines():
     # models.frenzy_consumed_10_mods; PoB gets nothing)
     ("Skills that have consumed a Frenzy Charge Gain 15% of Damage as Extra Lightning Damage",
      "tread3-frenzy-consumed-lines", []),
-    ("66% less effect of Archon Buffs on you", "tread-b-archon-effect-less", ["mult:ArchonEffect -66"]),
+    ("66% less effect of Archon Buffs on you", "tread-b-archon-effect-less", ["mult:ArchonEffectLess 66"]),  # (MECHR18: multiplicative)
 ])
 def test_tree10_b_pass2_translations(line, entry, lines):
     found = ledger.translate(line)

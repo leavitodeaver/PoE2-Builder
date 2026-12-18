@@ -245,11 +245,11 @@ def test_ambush_corrupted_blood_adds_the_pools_marginal(monkeypatch):
                                                 stats, hit, "Twister")
     inflict = 0.30 * 5000 * 1.6 * 0.25
     assert notes[0]["cb_inflict"] == inflict
-    want = models.corrupted_blood_extra(inflict, 10_000.0, 1_000_000.0, 0.0)[0]
+    want = models.corrupted_blood_extra(inflict, 10_000.0 - 2000.0, 1_000_000.0, 0.0)[0]  # (MECHR22: less its own hits)
     assert mods and mods[0]["kind"] == "Derived" and abs(mods[0]["value"] - round(want * 100)) <= 1
     # the marginal beside another source is less than alone (the pool is shared)
     mods2, _ = mechr1.ambush_corrupted_blood(["Ambushing Hits inflict Corrupted Blood equal to 30% of Damage"],
-                                             stats, hit, "Twister", other_inflict=9000.0)
+                                             stats, hit, "Twister", other_inflict=5000.0)  # (MECHR22: under its 8,000 drain)
     assert notes and mods2
     # no Stealth source: 0 with a note
     none_mods, none_notes = mechr1.ambush_corrupted_blood(
@@ -912,14 +912,14 @@ def test_greentusk_off_hand_engage_is_a_parried_source(monkeypatch):
     monkeypatch.setattr(rules10, "on", lambda: True)
     key, use, main_key = mechr1.GREENTUSK_ENGAGE_KEY, mechr1.GREENTUSK_ENGAGE_USE, mechr1.GREENTUSK_ENGAGE_MAIN
     # an Engage main at 0.4 s a use, Parried 3 s: consume, two uses in the 1 s immunity (0.4, 0.8), apply at 1.2: 1 in 4
-    gain, box, lost, how = mechr1.greentusk_engage_option({key: 3.0, use: 0.4, main_key: 1.0}, 2.5, True, 0.0, 0.5)
+    gain, box, lost, how, _ = mechr1.greentusk_engage_option({key: 3.0, use: 0.4, main_key: 1.0}, 2.5, True, 0.0, 0.5)
     assert box == pytest.approx(1 / 4) and lost == 0 and gain == pytest.approx(1 + 0.5 / 4) and "UNSETTLED" in how
     assert mechr1.greentusk_engage_option({key: 2.0, use: 2.5, main_key: 1.0}, 0.4, True, 0.0, 0.5)[1] == 0.0
     # pressed beside a non-consuming main: Parried all the time it attacks, the press's time lost
-    gain, box, lost, _ = mechr1.greentusk_engage_option({key: 3.0, use: 0.6, main_key: 0.0}, 2.0, False, 0.0, 0.5)
+    gain, box, lost, _, _ = mechr1.greentusk_engage_option({key: 3.0, use: 0.6, main_key: 0.0}, 2.0, False, 0.0, 0.5)
     assert box == 1.0 and lost == pytest.approx(0.6 / 3.3) and gain == pytest.approx(1.5 * (1 - 0.6 / 3.3))
     # pressed beside a consuming main (2 hits/s): press 0.6 + next hit 0.5 + immunity 1 = 2.1 s, one hit of 3 attacked
-    gain, box, lost, _ = mechr1.greentusk_engage_option({key: 3.0, use: 0.6, main_key: 0.0}, 2.0, True, 0.0, 0.5)
+    gain, box, lost, _, _ = mechr1.greentusk_engage_option({key: 3.0, use: 0.6, main_key: 0.0}, 2.0, True, 0.0, 0.5)
     assert box == pytest.approx(1 / (2 * 1.5)) and lost == pytest.approx(0.6 / 2.1)
     assert mechr1.greentusk_engage_option({}, 2.0, False, 0.0, 0.5) is None
     # parry_plan takes it with no Parry / Refutation, and only with Engage in the build

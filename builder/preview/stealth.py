@@ -319,7 +319,11 @@ def stealth_side(build: Any, read: dict, brk: dict, window: float, name: str, ba
                       "basis": (f"PoB's {brk['chance']:.0%} Deflect chance keeps that share of the Stealth a landing Hit "
                                 f"would break ({brk['how']}): counted in the Ambush rate{ASTERISK}")})
     if asn.DARK_FORTUNE in asn.allocated(build):
-        explosions = dup.engulf_explosions(read, name, baited)[0] if baited > 0 else 0.0
+        from builder.preview.skills import duplicity_darkness, side_engulf_darkness  # (MECHR16 / MECHR17)
+
+        explosions = duplicity_darkness(build, name, read, baited)[0] if baited > 0 else 0.0
+
+        explosions += side_engulf_darkness(build, name, read)[0]
         land = dup.boss_hit_rate(read)[0]
         phys = boss_hits.mean_hits(boss_hits.boss_name(read)).get("Physical", 0.0)
         stacks = SHADOWCLOAK_PER_REMNANT * explosions / land if land > 0 else 0.0
@@ -342,19 +346,53 @@ def stealth_side(build: Any, read: dict, brk: dict, window: float, name: str, ba
     return mods, notes
 
 
-def shades_alive(cycle: float, seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT) -> int:
-    """Shades alive at an Ambush with one made per cycle: this cycle's and those younger than their duration (an
-    infinite duration, SHADE_INFINITE: the limit)."""
+def shades_alive(cycle: float, seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT, per: float = 1.0) -> float:
+    """Shades alive at an Ambush with `per` made a cycle (MECHR34: Prospero's Due's extra Shades; 1 without it): this
+    cycle's and those younger than their duration, at most the limit (an infinite duration, SHADE_INFINITE: the
+    limit)."""
     if cycle <= 0:
         return 0
     if math.isinf(seconds):
-        return limit
-    return min(limit, 1 + math.floor(seconds / cycle - 1e-9))
+        return limit if per == 1.0 else float(limit)
+    made = 1 + math.floor(seconds / cycle - 1e-9)
+    return min(limit, made) if per == 1.0 else min(float(limit), max(per, 0.0) * made)
+
+
+def shades_at_ambush_per(cycle: float, delay: float, hit_every: float, hits_to_kill: int, per: float = 1.0,
+                         **kw) -> float:
+    """(MECHR34) shades_at_ambush with `per` Shades made a cycle (a fraction: the two whole counts around it, weighted)."""
+    low = max(int(math.floor(per)), 1)
+    frac = max(per - low, 0.0)
+    got = shades_at_ambush(cycle, delay, hit_every, hits_to_kill, made=low, **kw)
+    if frac <= 0:
+        return got
+    return got * (1 - frac) + shades_at_ambush(cycle, delay, hit_every, hits_to_kill, made=low + 1, **kw) * frac
+
+
+# (MECHR34) Prospero's Due (conditions.PROSPERO's note): the extra Shades a creation, from the charge model's Power
+# Charges it consumes a creation (conditions.consume_all_per_use, the last round's spend / creations, at most the
+# maximum held). Its own refeed ("N% chance to gain a Power Charge when your Shades die") is a gain in the charge model.
+def prospero_extra(build: Any, texts: list[str]) -> tuple[float, str]:
+    """(extra Shades a creation, how); (0, "") without the line."""
+    from builder.search import conditions, models
+
+    if not any(conditions.PROSPERO_CONSUME.match(str(t).strip()) for t in texts or ()):
+        return 0.0, ""
+    try:
+        most = models.number(build.call("stats", fields=["PowerChargesMax"]).get("PowerChargesMax"))
+    except Exception:  # noqa: BLE001 (a build without the bridge call)
+        most = 0.0
+    got = conditions.consume_all_per_use(build, "Power", conditions.PROSPERO, most)
+    if got is None:
+        return 0.0, ("Prospero's Due: no Power Charges consumed at a Shade's creation yet (the charge model's spend, "
+                     "a round behind; no Power Charge source: 0)")
+    per, how = got
+    return per, f"Prospero's Due: +{per:.2f} Shade(s) a creation ({how}; a Power Charge each)"
 
 
 def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill: int,
                      seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT, phases: int = 8,
-                     span: float = 120.0) -> float:
+                     span: float = 120.0, made: int = 1) -> float:
     """(NEWS2, AUDIT69 A67-65) Shades alive at an Ambush, on average, when the boss's landing Hits kill them (Perfect
     Crime: 20% of each Hit taken from the nearest Shade's Life): a Shade made every `cycle` s, the Ambush `delay` s after
     it; a landing Hit every `hit_every` s (averaged over `phases` offsets) wears down the NEWEST Shade (taken as the
@@ -365,7 +403,8 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
     if hit_every <= 0 or hits_to_kill <= 0:
         if math.isinf(seconds):
             return float(limit)
-        return float(min(limit, 1 + math.floor(max(0.0, seconds - delay) / cycle - 1e-9))) if delay < seconds else 0.0
+        return (float(min(limit, made * (1 + math.floor(max(0.0, seconds - delay) / cycle - 1e-9))))
+                if delay < seconds else 0.0)
     # (PARSE8: an infinite duration, SHADE_INFINITE) counted once the limit could first be full (limit makes + the delay)
     start = seconds if not math.isinf(seconds) else limit * cycle + delay
     counts: list[int] = []
@@ -384,7 +423,7 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
                 if alive[-1][1] >= hits_to_kill:
                     alive.pop()
             elif kind == 1:
-                alive = (alive + [[t, 0]])[-limit:]
+                alive = (alive + [[t, 0] for _ in range(max(made, 1))])[-limit:]
             elif kind == 2 and t >= start:
                 counts.append(len(alive))
     return sum(counts) / len(counts) if counts else 0.0
@@ -568,6 +607,64 @@ def _dark_torture_less(groups: list[dict], main: Any) -> float:
     return 1 - DARK_TORTURE_LESS / 100 if held else 1.0
 
 
+# (MECHR20; the half-parse sweep, scratch/mechr19/halfparse_triage.tsv, an UNDERCOUNT) 1.0 tree notable Commandments of
+# Silence (node 49819): "1% Increased Chaos Damage per Darkness spent in the last 8 seconds up to 30%" (and the same for
+# Blind Effect: no damage on the boss here, not read). PoB half-parses and drops it; nothing read it (checked:
+# "Commandments", "Darkness spent", "spend Darkness", "Darkness cost" on the lane tips' builder / engine / ledger; poe2db
+# not consulted: UNVERIFIED there). Darkness is spent by Ambushes ("Ambushing Attacks expend all of your Darkness", GGG's
+# popup above): the build's own Ambushes, each spending the Darkness ambush_model gives it, one every `cycle` s. With
+# q = 8 / cycle, the Ambushes in the last 8 s are floor(q) + 1 for frac(q) of the time and floor(q) otherwise, so the
+# fight's average is exact from those two counts (each capped at the line's cap). No Ambush or no Darkness: 0 (the note
+# says so). A player buff: every Chaos hit of the build, not the main skill alone.
+DARKNESS_SPENT_LINE = re.compile(
+    r"^(\d+(?:\.\d+)?)% Increased Chaos Damage per Darkness spent in the last (\d+) seconds up to (\d+)%$", re.I)
+
+
+def darkness_spent_lines(texts: list[str], darkness: float, cycle: float) -> tuple[list[dict], list[dict]]:
+    """(MECHR20) "N% increased Chaos Damage per Darkness spent in the last S seconds up to C%" at the build's Ambushes:
+    `darkness` spent by each, one every `cycle` s."""
+    from builder.search import models
+
+    found = [m for t in texts if (m := DARKNESS_SPENT_LINE.match(t.strip()))]
+    if not found:
+        return [], []
+    mods, notes = [], []
+    for m in found:
+        per, window, cap = float(m.group(1)), float(m.group(2)), float(m.group(3))
+        if darkness <= 0 or cycle <= 0:
+            value, how = 0.0, "no Darkness spent (no Ambush with Darkness in this build): 0"
+        else:
+            q = window / cycle
+            low = math.floor(q + 1e-9)
+            frac = q - low
+            value = (1 - frac) * min(cap, per * darkness * low) + frac * min(cap, per * darkness * (low + 1))
+            how = (f"an Ambush every {cycle:.2f} s spending {darkness:.3g} Darkness: {low} to {low + 1} Ambushes in "
+                   f"the last {window:g} s ({frac:.0%} of the time {low + 1}), up to {cap:g}%: {value:.1f}% on average")
+        if value > 0:
+            mods.append(models.line("1% increased Chaos Damage", value))
+        notes.append({"label": f"Chaos Damage per Darkness spent (Commandments of Silence){ASTERISK}",
+                      "value": f"{value:.1f}%", "confidence": "LOW (the Ambush cycle's own confidence)",
+                      "basis": f"{per:g}% a Darkness spent in the last {window:g} s: {how}{ASTERISK}",
+                      "play": f"Ambush with Darkness at least every {window:g} s: without it 0; with it up to {cap:g}% "
+                              f"increased Chaos Damage{ASTERISK}"})
+    return mods, notes
+
+
+def shade_presence(makers: float, speed: float, seconds: float, survive: float = 0.0,
+                   shades: float = 0.0) -> tuple[float, str]:
+    """(MECHR33: Whispers from the Dark) (share of the fight at least one of your Shades stands, how): a Shade made each
+    Stealth entry that leaves one (Shroud, the Assassin's entries, Scapegoat, Curtain Call: `makers` a second), one cycle
+    (1 / makers + 1 / speed, as shades_alive) apart, each living `seconds`: min(1, seconds / cycle). Perfect Crime's soak
+    (fewer Shades than living their duration: `shades` of `survive`) scales it down by that ratio (LOW)."""
+    if makers <= 0 or speed <= 0 or seconds <= 0:
+        return 0.0, "no Shade maker (Shroud, Into the Shadows / Bloodstalker, Scapegoat, Curtain Call): 0"
+    cycle = 1 / makers + 1 / speed
+    up = min(1.0, seconds / cycle)
+    worn = min(1.0, shades / survive) if survive > 0 and shades < survive else 1.0
+    return up * worn, (f"a Shade every {cycle:.2f} s living {seconds:g} s: one standing {up * worn:.0%} of the fight"
+                       + (f" (x{worn:.2f}: Perfect Crime's soak kills them sooner)" if worn < 1 else ""))
+
+
 def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """The main skill's average more damage from the build's own Ambushes, and its labelled notes. Stealth sources:
     Shroud at its use rate; Duplicity at its triggers (PREVIEW5: pressed AND the boss's next landing Hit,
@@ -576,6 +673,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.preview import duplicity as dup
     from builder.search import conditions, models
 
+    build.shade_flow = None  # (MECHR34: set below once the build's Shade makers are read; none: no Shade)
     name = main.name
     build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
     gems = build.ctx.gems
@@ -663,8 +761,15 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # (R10 NEWS4: over EVERY entry, kept or broken: Conceal's 10 rides on each Shroud / Duplicity Stealth, so its share
     # of the Ambushes that land stays the same; dividing by the kept ones alone gave more than 10, POE2T15151)
     conceal = DARKNESS_ON_STEALTH * (used * _concealed(group) + baited * _concealed(baiter)) / unbroken_total
-    explosions, boom = dup.engulf_explosions(read, name, baited)
-    gain, gained = dup.darkness_gain(read, name, baited, explosions)
+    from builder.preview.skills import duplicity_darkness, side_engulf_darkness  # (MECHR16 / MECHR17)
+
+    # (MECHR17: Duplicity's Engulfs a side Shadow Extraction Consumes first are off; its Consume explosions' Remnants on)
+    explosions, boom, gain, gained = duplicity_darkness(build, name, read, baited)
+
+    _side_booms, side_gain, side_how = side_engulf_darkness(build, name, read)
+    if side_gain > 0:
+        gain, gained = gain + side_gain, "; ".join(x for x in (gained, side_how) if x)
+        boom = boom or "the side makers' Immobilises (side_engulf_darkness)"
     grim_group = _stealth_group(groups, GRIM_BARGAIN)
     grim = grim_group is not None and name != GRIM_BARGAIN
     grim_more = grim_consume_more(next((float(g.get("level") or 0) for g in (grim_group or {}).get("gems") or []
@@ -696,7 +801,15 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # (Shroud, Bloodstalker, Into The Shadows and Scapegoat each leave a Shade; MECHR3: Curtain Call "leaves a Shade
     # where you stood", its overlay description)
     makers = used + entered + goat + curtain
-    shades = shades_alive(1 / makers + 1 / speed, limit=limit, seconds=shade_seconds) if makers > 0 and melee else 0
+    pd_extra, pd_how = prospero_extra(build, [str(e.get("text") or "") for e in tree_lines(build)])  # (MECHR34)
+    if pd_how:
+        shade_how = "; ".join(x for x in (shade_how, pd_how) if x)
+    if makers > 0:  # (MECHR34: Shades made and ending a second, for Prospero's Due in the charge model)
+        made = 1 / (1 / makers + 1 / speed)
+        build.shade_flow = (made, made * (1 + pd_extra),
+                            f"a Shade made every {1 / made:.2f} s" + (f", +{pd_extra:.2f} a creation" if pd_extra else ""))
+    shades = (shades_alive(1 / makers + 1 / speed, limit=limit, seconds=shade_seconds, per=1 + pd_extra)
+              if makers > 0 and melee else 0)
     # (NEWS2, AUDIT69 A67-65) Perfect Crime: every Shade takes 20% of each landing boss Hit, so its life comes from the
     # boss preset's Hits, not a flat 6 s; rows: the Shades surviving their 6 s, one Hit killing one
     from builder.preview.infiltrator import PERFECT_CRIME, allocated, perfect_crime_soak
@@ -709,8 +822,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                         "read: read as living their 6 s (LOW)")
         else:
             kill, every, soak_how = soak
-            shades = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, kill, limit=limit, seconds=shade_seconds)
-            one_hit = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, 1, limit=limit, seconds=shade_seconds)
+            shades = shades_at_ambush_per(1 / makers + 1 / speed, 1 / speed, every, kill, per=1 + pd_extra, limit=limit,
+                                          seconds=shade_seconds)
+            one_hit = shades_at_ambush_per(1 / makers + 1 / speed, 1 / speed, every, 1, per=1 + pd_extra, limit=limit,
+                                           seconds=shade_seconds)
     try:  # (TREAD3: the High Alert / Ambushing / in-Stealth lines, STEALTH_SIDE_LINES)
         side_entries = build.call("sourceLines")["lines"]
         side_texts = [e["text"] for e in side_entries]
@@ -727,6 +842,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     build.ambush_side = {"share": side_shares["ambush"], "weights": side_weights}
     side_mods, side_notes = stealth_side_lines(side_texts, side_shares, name, side_weights)
     side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
+    spent_mods, spent_notes = darkness_spent_lines(side_texts, darkness, cycle)  # (MECHR20: Commandments of Silence)
+    side_mods, side_notes = side_mods + spent_mods, side_notes + spent_notes
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
         share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
@@ -758,7 +875,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         # range 50% less x its Darkness / Ambushing damage), each an Ambushing Hit by you: mechr1's Corrupted Blood
         build.ambush_hit = {"rate": 1 / cycle, "each": own_each, "more": max(more, 0.0), "entries": unbroken_total,
                             "shade_each": max(each - own_each, 0.0), "shades": shades,
-                            "tailwind": tree.get("tailwind", 0), "how": f"{sources}: an Ambush every {cycle:.2f} s"}
+                            "tailwind": tree.get("tailwind", 0), "how": f"{sources}: an Ambush every {cycle:.2f} s",
+                            "shade_up": shade_presence(makers, speed, shade_seconds, survive, shades)}
     except AttributeError:  # (a stand-in build without attributes)
         pass
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)

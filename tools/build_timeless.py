@@ -190,12 +190,15 @@ def build(folder: Path) -> dict:
 
 
 def main(argv: list[str]) -> None:
+    """argv: [tables folder] [output file] (MECHR24: the 1.0 file is builder/data/timeless10.json from the 1.0 export's
+    tables; the 0.5 file stays timeless.json; builder.search.timeless.data_file() picks by rules10.on())."""
+    out_file = Path(argv[1]) if len(argv) > 1 else OUT
     data = build(tables_folder(argv[0] if argv else None))
     # Real outcomes read from the game (a character's skill_overrides) are kept across rebuilds: the tables can't give them
-    data["observed"] = json.loads(OUT.read_text(encoding="utf-8")).get("observed", []) if OUT.exists() else []
-    OUT.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    data["observed"] = json.loads(out_file.read_text(encoding="utf-8")).get("observed", []) if out_file.exists() else []
+    out_file.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     counts = {v["name"]: len(v["notables"]) for v in data["jewels"].values()}
-    print(f"wrote {OUT.relative_to(ROOT)}: notables {counts}, {len(data['historic_additions'])} Historic additions, "
+    print(f"wrote {out_file}: notables {counts}, {len(data['historic_additions'])} Historic additions, "
           f"{len(data['historic_overrides'])} Historic overrides; PoB's legion values agree with the game's")
 
 

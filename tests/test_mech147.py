@@ -489,25 +489,38 @@ def test_find_weakness_under_1_0_trades_the_more_crit_for_critical_weakness_on_f
 
 def test_pob_drops_ambushs_more_crit_on_full_life_with_the_1_0_cancel(engine):
     """1.0.0 line 1171 on real PoB: with the Full Life box on, Ambush's 100% more crit is cancelled by find_weakness_10's
-    mod (the crit chance back to the unsupported value's)."""
+    mod (the crit chance back to the unsupported value's). (MECHR29, FIXUP10 item 3) Over the 1.0 data the gem is "Find
+    Weakness" with no MORE at all (FIND_WEAKNESS_STAT in no stat list) and 5 stacks in FIND_WEAKNESS_STACKS_STAT: no
+    cancel, and the stacks reach the model (before, its gate read 0)."""
     engine.call("newBuild")
     engine.call("setLevel", level=90)
-    engine.call("setGroup", gems=[{"name": "Spark", "level": 20, "quality": 0},
-                                  {"name": "Ambush", "level": 1, "quality": 0}], main=True, fullDPS=True, fields=[])
+    gem = "Find Weakness"
+    try:
+        engine.call("setGroup", gems=[{"name": "Spark", "level": 20, "quality": 0}, {"name": gem, "level": 1, "quality": 0}],
+                    main=True, fullDPS=True, fields=[])
+    except Exception:  # (0.5 data: the old name)
+        gem = "Ambush"
+        engine.call("setGroup", gems=[{"name": "Spark", "level": 20, "quality": 0}, {"name": gem, "level": 1, "quality": 0}],
+                    main=True, fullDPS=True, fields=[])
     try:
         engine.call("setConfig", vars={"conditionEnemyFullLife": True}, fields=[])
-        row = next(s for s in engine.call("activeSkills", supportStats=[models.FIND_WEAKNESS_STAT])["skills"]
-                   if s.get("name") == "Spark")
+        row = next(s for s in engine.call("activeSkills", supportStats=[
+            models.FIND_WEAKNESS_STAT, models.FIND_WEAKNESS_STACKS_STAT])["skills"] if s.get("name") == "Spark")
         more = models.number((row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STAT))
+        stacks = models.number((row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STACKS_STAT))
         engine.call("setAssumptions", mods=[], fields=[])
         on = models.number(engine.call("stats", fields=["CritChance"]).get("CritChance"))
-        engine.call("setAssumptions", mods=models.find_weakness_10(more, 0.3, 2.0, "Spark")[0], fields=[])
+        mods, hits, _ = models.find_weakness_10(more, 0.3, 2.0, "Spark", stacks=stacks)
+        engine.call("setAssumptions", mods=mods, fields=[])
         cut = models.number(engine.call("stats", fields=["CritChance"]).get("CritChance"))
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("setConfig", vars={"conditionEnemyFullLife": False}, fields=[])
         off = models.number(engine.call("stats", fields=["CritChance"]).get("CritChance"))
-        print("PROBE find weakness", more, on, cut, off)
-        assert more == 100 and on > off
+        print("PROBE find weakness", gem, more, stacks, on, cut, off, hits)
+        if gem == "Find Weakness":
+            assert more == 0 and stacks == 5 and on == pytest.approx(off) and mods == [] and hits
+        else:
+            assert more == 100 and on > off
         assert cut == pytest.approx(off, rel=1e-3)
     finally:
         engine.call("setAssumptions", mods=[], fields=[])

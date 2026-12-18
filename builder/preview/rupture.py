@@ -34,7 +34,8 @@ from builder.preview import ASTERISK
 SKILL = "Haemorrhage"
 LIMIT = (2.0 + 2.0 + 4.0) / 3  # 200% on two strikes, 400% on the Final Strike (poe2db)
 LABEL = f"Haemorrhage's Rupture{ASTERISK}"
-FIELDS = ["Speed", "HitChance", "BleedDPS", "BleedDuration", "BleedChancePerHit", "PhysicalHitAverage"]
+FIELDS = ["Speed", "HitChance", "BleedDPS", "BleedDuration", "BleedChancePerHit", "PhysicalHitAverage",
+          "MainHand.PhysicalHitAverage", "OffHand.PhysicalHitAverage"]  # (MECHR29: an Attack's are per hand)
 
 
 def rupture_gain(bleed_dps: float, duration: float, hits: float, chance: float, physical_hit: float,
@@ -61,7 +62,9 @@ def rupture_model(build: Any, main: Any) -> tuple[list[dict], list[dict]]:
     bleed, duration = n(stats.get("BleedDPS")), n(stats.get("BleedDuration"))
     hits = models.hits_per_second(stats)
     chance = min(max(n(stats.get("BleedChancePerHit")), 0.0), 100.0) / 100
-    physical = n(stats.get("PhysicalHitAverage"))
+    # (MECHR29, an OVERCOUNT: Haemorrhage is an Attack, and PoB keeps an Attack's PhysicalHitAverage per hand only, so
+    # the top level read 0 and the Rupture limit fell away: the headline uncapped and "adds" = the headline)
+    physical = n(stats.get("PhysicalHitAverage")) or models.typed_averages(stats)["Physical"][0]
     headline, adds, bleeds = rupture_gain(bleed, duration, hits, chance, physical)
     if headline <= 0 and adds <= 0:
         why = ("the build inflicts no Bleeding" if bleed <= 0 or chance <= 0 else

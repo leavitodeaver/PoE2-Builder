@@ -2470,7 +2470,7 @@ def es_unbroken_window(texts: list[str]) -> float:
 # A held start (ES_STARTS_FIELD) still starts a share f of the gaps at once: f + (1 - f) E (start_wait).
 ES_START_SPEND = re.compile(r"^(\d+(?:\.\d+)?) Mana, no more than once every (\d+(?:\.\d+)?) seconds$", re.I)
 ES_START_SPEND_HEAD = re.compile(r"^Energy Shield Recharge starts after spending a total of$", re.I)
-ES_START_REFORM = re.compile(r"^Your Energy Shield Recharge starts when your Minions are Reformed$", re.I)
+ES_START_REFORM = re.compile(r"^Your Energy Shield Recharge starts when your Minions are (?:Reformed|Revived by the timer)$", re.I)
 ES_PERIODIC_START_FIELD = "EnergyShieldRechargeStartEvery"  # seconds between spending starts (0: none); objective
 ES_RANDOM_START_FIELD = "EnergyShieldRechargeStartRandom"  # reform starts a second (0: none); objective
 

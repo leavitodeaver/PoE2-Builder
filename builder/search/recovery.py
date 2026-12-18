@@ -3485,7 +3485,7 @@ def overencumbrance_slow(texts: list[str], reliant: bool) -> tuple[float, str]:
 # RAISED_TAP_SECONDS; else 0: the line does nothing), b = your ordinary Block chance (PoB's EffectiveBlockChance; a
 # raised shield Blocks every Blockable hit). Into PoB as its BlockEffect BASE (the same stat PoB gives "You take N% of
 # damage from Blocked Hits", ModCache 9947) at line x that share (an average: PoB's BlockEffect is one number).
-RAISED_BLOCK_TAKEN = re.compile(r"^You take (\d+(?:\.\d+)?)% of damage from Blocked Hits with a raised Shield$", re.I)
+RAISED_BLOCK_TAKEN = re.compile(r"^You take (\d+(?:\.\d+)?)% of damage from Blocked Hits (?:with a raised Shield|while Blocking)$", re.I)
 
 
 def raised_block_taken(texts: list[str], raised: float, block: float) -> tuple[float, str]:
@@ -4237,7 +4237,7 @@ def soul_mantle(texts: list[str], deaths: float, deaths_how: str, full: bool = F
 # and the bridge's sourceLines sends every item line on its own). So in PoB the skills still cost Mana or Life.
 # Modelled: maximum Divinity = PoB's MaximumEnergyShield x N% converted x (1 + (increased - 20 x Corrupted items
 # equipped) / 100) (the two read as adding, MEDIUM; Corrupted: PoB's CorruptedItem count, items other than jewels,
-# flasks and charms); regeneration 25% of it a second in 0.5, 8% of the base pool in 1.0 (DIVINITY_REGEN_10 below; 0.5: no player modifier exists, checked by RESEARCH31; Mana /
+# flasks and charms); regeneration 25% of it a second in 0.5, 13.33% of the maximum in 1.0 (DIVINITY_REGEN_10 below, THE USER's measurement; 0.5: no player modifier exists, checked by RESEARCH31; Mana /
 # Energy Shield recovery read as not refilling it, MEDIUM-LOW). Every Mana and Life cost goes to Divinity 1:1 (MEDIUM):
 # PoB's ManaCost and LifeCost MORE -100 (tag Divinity), so the Mana pool stays full (Archmage, "while on Full Mana"),
 # the sustain floor sees no cost, a Life cost resets no recharge, and the Mana-spent feeds (Arcane Surge, Mana Tempest,
@@ -4261,15 +4261,32 @@ DIVINITY_REGEN = 0.25  # of maximum Divinity a second (KeywordPopups Divinity; H
 # (GAP3, GAP2 numbers.tsv row DIVINITY_REGEN: checked) the installed 1.0 (27312575) KeywordPopups Divinity: "Divinity
 # inherently Regenerates at a rate of 8% per second": the 8% confirmed; it names neither base nor maximum Divinity, so the
 # base headline (the note's "of Base Divinity") and the maximum row stay as they are.
-DIVINITY_REGEN_10 = 0.08
+# (MECHR17, the manager 17 Dec 04:19: a USER-CONFIRMED fact, memory user-confirmed-game-facts; an UNDERCOUNT x0.6 of the
+# income, more where a Corrupted item shrank the pool below the base) THE USER's recording (17 Dec, S:\Recordings
+# 2026-12-17 04-14-07): 21/68 -> 68/68 Divinity over 17.3-22.4 s, a straight 9.2/s from the first frame: 13.33% of
+# MAXIMUM Divinity a second, with NO start delay; the game constant Misc.lua DivinityInherentRegenPercentPerMinute 800
+# (game-27434897) = 13.33%/s. The measurement wins over the patch note's "8% of Base Divinity" and KeywordPopups' "8% per
+# second" (both kept here as text only). So the regeneration is 800 / 60 % of the pool AFTER its increased / reduced
+# modifiers, from the fight's start (no delay: this model never had one; the starting pool's burst not counted).
+DIVINITY_REGEN_PER_MINUTE_10 = 800.0  # Misc.lua DivinityInherentRegenPercentPerMinute (game-27434897)
+DIVINITY_REGEN_10 = DIVINITY_REGEN_PER_MINUTE_10 / 60 / 100
 # (AUDIT66 A66-1) 1.0.0 line 437: "now grants 50% reduced maximum Divinity per Corrupted Item Equipped (previously 20%)",
 # no "existing items" clause: under 1.0 a matched per-Corrupted line takes 50 in place of the 0.5 export's 20 (the item
 # text scored is 0.5's). (A66-2) The headline regeneration is the LOWER of the two readings (8% of base, 8% of maximum:
 # a Corrupted item makes the maximum smaller than the base), the other a row; both UNVERIFIED until the 1.0 KeywordPopups.
+# (MECHR17) A66-2's two readings are superseded by THE USER's measurement above: 13.33% of the maximum, one reading.
 DIVINITY_PER_CORRUPTED_10 = 50.0
+DIVINITY_REGEN_PATCH_10 = 0.08  # (1.0.0 line 437's "8% of Base Divinity": text only, the measurement above wins)
 DIVINITY_TAG = "Divinity"
 DIVINITY_COST_FIELDS = ("ManaPerSecondCost", "LifePerSecondCost")
 DIVINITY_FIELDS = ("MaximumEnergyShield",)
+# (MECHR17, the same USER-CONFIRMED fact, memory user-confirmed-game-facts: "max Divinity = (item ES + flat ES) x (1 + the
+# amulet's roll) (global % ES doesn't count: the Stat Conversion rule)"; THE USER's panel: 68 = (30 ES boots + ~5 other ES)
+# x 1.95) PoB's MaximumEnergyShield holds the global increases (CalcDefence: each slot's and the global base x (1 + INC
+# "EnergyShield" + "Defences") x MORE; an item's local % is already in its own Energy Shield). So the converted Energy
+# Shield is PoB's maximum / (1 + those global INC / 100): before, a build with global % Energy Shield got that much more
+# Divinity and regeneration (an OVERCOUNT). MORE kept (no player "more Energy Shield" reading taken off: UNVERIFIED).
+DIVINITY_INC_FIELDS = ("ModSum:INC:EnergyShield", "ModSum:INC:Defences")
 
 
 def has_divinity(texts: list[str]) -> bool:
@@ -4293,15 +4310,19 @@ def _signed(m: re.Match) -> float:
 
 
 def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, life_cost: float,
-             main: str | None) -> tuple[list[dict], list[dict], float]:
+             main: str | None, es_inc: float = 0.0) -> tuple[list[dict], list[dict], float]:
     """(PoB mods, rows, maximum Divinity) for "Skills Cost Divinity instead of Mana or Life" (the note above); ([], [], 0)
     without it. `max_es`: PoB's MaximumEnergyShield; `mana_cost` / `life_cost`: the main skill's costs a second without
-    this model's own mods; `main`: the main skill, held to the share Divinity pays."""
+    this model's own mods; `main`: the main skill, held to the share Divinity pays; `es_inc`: PoB's global increased
+    Energy Shield (DIVINITY_INC_FIELDS' sum, percent), taken off: global % Energy Shield doesn't convert (THE USER)."""
     from builder.search import models
 
     lines = [t.strip() for t in texts]
     if not any(DIVINITY_COST.match(t) for t in lines):
         return [], [], 0.0
+    pob_es = max(max_es, 0.0)
+    es_inc = float(es_inc or 0.0)
+    max_es = pob_es / (1 + es_inc / 100) if es_inc > -100 else pob_es  # (MECHR17: global % ES doesn't convert)
     convert = sum(float(m.group(1)) for t in lines if (m := DIVINITY_CONVERT.match(t)))
     inc = sum(_signed(m) for t in lines if (m := DIVINITY_INC.match(t)))
     from builder import rules10
@@ -4312,10 +4333,9 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
     pool = max(max(max_es, 0.0) * convert / 100 * (1 + total_inc / 100), 0.0)
 
     base = max(max_es, 0.0) * convert / 100
-    if rules10.on():
-        readings = sorted([(DIVINITY_REGEN_10 * base if pool > 0 else 0.0, "base"), (DIVINITY_REGEN_10 * pool, "maximum")])
-        (regen, of), (other, other_of) = readings  # (A66-2: the lower reading is the headline)
-        rate = DIVINITY_REGEN_10
+    if rules10.on():  # (MECHR17: 13.33% of MAXIMUM Divinity a second, THE USER's measurement; no base reading)
+        rate, of = DIVINITY_REGEN_10, "maximum"
+        regen = DIVINITY_REGEN_10 * pool
     else:
         rate, of = DIVINITY_REGEN, "maximum"
         regen = other = DIVINITY_REGEN * pool
@@ -4330,13 +4350,16 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
     if total_inc:
         scale = (f" x (1 {'+' if total_inc >= 0 else '-'} {abs(total_inc):g}%: {inc:+g}% increased"
                  + (f", {per:+g}% x {corrupted} Corrupted item(s)" if per and corrupted else "") + ")")
-    pool_how = (f"PoB's {max_es:,.0f} maximum Energy Shield x {convert:g}% converted{scale} = {pool:,.0f} maximum "
-                f"Divinity, regenerating {rate:.0%} of {of} Divinity ({base if of == 'base' else pool:,.0f}) a second "
+    es_how = (f"PoB's {pob_es:,.0f} maximum Energy Shield without its {es_inc:+g}% global increases (they don't "
+              f"convert, THE USER's measurement) = {max_es:,.0f}" if es_inc else f"PoB's {max_es:,.0f} maximum Energy Shield")
+    pool_how = (f"{es_how} x {convert:g}% converted{scale} = {pool:,.0f} maximum "
+                f"Divinity, regenerating {rate:.2%} of {of} Divinity ({pool:,.0f}) a second "
                 f"= {regen:,.0f}/s")
     if rules10.on():
-        pool_how += (f" (1.0, 1.0.0 line 437: \"8% of Base Divinity\"; Base read as the pool before its increased / "
-                     f"reduced modifiers or as the maximum, the lower of the two the headline (AUDIT66 A66-2; MEDIUM); "
-                     f"the other reading, 8% of {other_of} Divinity: {other:,.0f}/s; {DIVINITY_PER_CORRUPTED_10:g}% reduced "
+        pool_how += (f" (1.0: measured on THE USER's recording, 17 Dec 2026: 13.33% of maximum Divinity a second "
+                     f"from the start, no delay; the game constant DivinityInherentRegenPercentPerMinute 800; the patch "
+                     f"note's \"8% of Base Divinity\" ({DIVINITY_REGEN_PATCH_10 * base:,.0f}/s) does not match the game; "
+                     f"{DIVINITY_PER_CORRUPTED_10:g}% reduced "
                      f"per Corrupted item in 1.0, not the 0.5 text's 20% (A66-1)"
                      + (", and a pool reduced to nothing stores no cost: 0 paid" if pool <= 0 < base else "") + ")")
     if cost <= 0:
@@ -4918,7 +4941,17 @@ def frozen_bleeding_lines(texts: list[str], frozen: float, bleeding: tuple[float
 #   lower reading for a downside would be stacking; named), as PoB's ChaosDegen BASE x that share;
 # - "You have Phasing if you've Killed Recently" and any other body with no number: a FLAG (no share of a flag), a row
 #   only, as before.
-# The rest of the Killed Recently stats ("haven't Killed Recently", "per Enemy killed Recently", "+N maximum Totems if
+# - (MECHR32; MECHR26 unread rows 580 / 581 / 1152 / 1153, an UNDERCOUNT wherever the build kills) "N% <stat> per Enemy
+#   killed Recently, up to a maximum of M%" (1.0 tree: Ripping Blade "2% increased Attack Speed with Swords ...,
+#   up to a maximum of 20%", Heavy Blade "Sword Skills have 3% increased Area of Effect ..., up to a maximum of 30%";
+#   the only 1.0 carriers of a per-kill-capped stat (checked: every game-27491293 table row whose stats hold
+#   killed_recently, scratch/mechr32/statrefs.py; poe2db not checked, UNVERIFIED there). PoB's pattern wants "up to N%",
+#   so the line keeps an unparsed remainder and PoB applies none of it (Item.lua 2761 skips a line with .extra;
+#   POE2T32480: supported false). Read as the mean of min(N x n, M) over a 4 s window of the build's ENEMY Kills at
+#   random (n ~ Poisson(4 k), k = models.kill_rate's enemies a second: the boss preset's adds, or a mapping request's
+#   packs at the build's clear speed, packs.kill_stats; own minions Killed don't count: the line says Enemy). A lone
+#   boss: 0, said. Kills in packs come in bursts, which a Poisson window spreads out (MEDIUM-LOW, named).
+# The rest of the Killed Recently stats ("haven't Killed Recently", "+N maximum Totems if
 # you or your Totems have Killed in the past 8 seconds", the minions' lines ...) have no carrier in 26650308 (users 0 in
 # the tables above; PoE1 leftovers); a "haven't" line would need PoB's own parse cancelled (its box is off, so PoB
 # counts it all fight): not handled here, named. The text of each read line is the line without its condition; PoB
@@ -4930,6 +4963,25 @@ KILLED_RECENTLY = re.compile(r"^(?P<body>.+?) if you(?:'ve| have)? (?:killed|Kil
                              r" a Taunted (?:Enemy|Target)| a Cursed (?:Enemy|Target))? Recently$", re.I)
 KILLED_EACH = re.compile(r"^(?P<body>.+?) for each (?P<kind>Shocked) (?:Enemy|Target) you've Killed Recently$", re.I)
 KILLED_PAST = re.compile(r"^You take (\d+(?:\.\d+)?) Chaos Damage per second for (\d+(?:\.\d+)?) seconds on Kill$", re.I)
+KILLED_CAPPED = re.compile(r"^(?P<pre>.*?)(?P<num>\d+(?:\.\d+)?)%(?P<post> (?:increased|reduced) .+?) per (?:Enemy|Target) "
+                           r"killed Recently, up to a maximum of (?P<cap>\d+(?:\.\d+)?)%$", re.I)
+
+# PoB's parser has no "Sword Skills have N% increased Area of Effect" (POE2T32481: the bridge refused the line), so that
+# body goes in as PoB's AreaOfEffect INC on its Sword weapon flag, how PoB scopes "with Swords" (ModParser 1016).
+KILLED_CAPPED_SCOPED = {("sword skills have", "increased area of effect"): ("AreaOfEffect", "Sword")}
+
+
+def capped_kill_mean(step: float, cap: float, mean_kills: float) -> float:
+    """(MECHR32, KILLED_CAPPED) E[min(step x n, cap)] for n ~ Poisson(mean_kills)."""
+    if step <= 0 or cap <= 0 or mean_kills <= 0:
+        return 0.0
+    full = math.ceil(cap / step - 1e-9)  # (n at or past this many Kills gives the cap)
+    p, below, total = math.exp(-mean_kills), 0.0, 0.0
+    for n in range(full):
+        total += p * step * n
+        below += p
+        p *= mean_kills / (n + 1)
+    return total + cap * max(0.0, 1.0 - below)
 KILLED_FLAGS = re.compile(r"^[^\d]*$")  # (a body with no number is a flag, e.g. "You have Phasing": a row, no share)
 # (POBAFIX4, POBA4 rank 449) Life too: the game's maximum_life_%_lost_on_kill and a negative recover_%_maximum_life_on_kill
 # both print "Lose N% of maximum Life on Kill" (stat_descriptions.csd 59571-59593, game 26650308)
@@ -4945,7 +4997,7 @@ def killed_recently_share(kills: float, seconds: float = 4.0) -> float:
 def killed_recently_match(text: str) -> bool:
     """Whether `text` is a line killed_recently_lines reads."""
     t = text.strip()
-    return bool(KILLED_RECENTLY.match(t) or KILLED_EACH.match(t) or KILLED_PAST.match(t))
+    return bool(KILLED_RECENTLY.match(t) or KILLED_EACH.match(t) or KILLED_PAST.match(t) or KILLED_CAPPED.match(t))
 
 
 # (AUDIT69 A67-67) a line that APPLIES Taunt, by the game's stats (26650308 Stats ids with "taunt": chance_to_taunt_on_hit_%,
@@ -5029,6 +5081,21 @@ def killed_recently_lines(texts: list[str], kills: tuple,
             row(t, f"{count:.2f} Shocked Kills in the past 4 s on average",
                 f"4 s x {enemies:.3f} enemy Kills a second ({how}) x {part:.0%} of them Shocked ({part_how}): the "
                 "time-average count of a 4 s window; PoB counts none (its count box is never set)")
+        elif m := KILLED_CAPPED.match(t):  # (MECHR32: KILLED_CAPPED's note)
+            step, cap = float(m.group("num")), float(m.group("cap"))
+            mean = capped_kill_mean(step, cap, 4.0 * enemies)
+            if mean > 0 and (scoped := KILLED_CAPPED_SCOPED.get((m.group("pre").strip().lower(),
+                                                                  m.group("post").strip().lower()))):
+                stat, flag = scoped  # (PoB parses no "<Weapon> Skills have ..." line: KILLED_CAPPED_SCOPED's note)
+                mods.append(models.raw_mod(stat, "INC", mean, mod_flags=[flag]))
+            elif mean > 0:
+                mods.append(models.line(f"{m.group('pre')}1%{m.group('post')}", mean))
+            row(t, f"{mean:.1f}% on average (up to {cap:g}%)",
+                (f"{4.0 * enemies:.2f} enemy Kills in the past 4 s on average ({enemies:.3f}/s, {how}), at random: the "
+                 f"mean of min({step:g}% x Kills, {cap:g}%); PoB reads none of the line (its count box is never set)")
+                if mean > 0 else f"no enemy Kills ({how}): 0",
+                (f"Kill the adds or packs to feed it: with them {mean:.1f}% on average, without them 0." if mean > 0
+                 else ""))
         elif m := KILLED_PAST.match(t):
             dps, seconds = float(m.group(1)), float(m.group(2))
             share = killed_recently_share(total, seconds)
