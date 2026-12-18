@@ -13,10 +13,11 @@ def test_refutation_own_seconds_on_its_base_only():
 
 def test_refutation_own_seconds_stack_with_text_lines_and_fill_missing():
     texts = ["Parried lasts for an additional 1 seconds"]
-    add = mechr1.parried_added_seconds(texts)
-    out, _ = mechr1.with_parried_added(({}, ""), texts, own={"Refutation": 0.4})
-    assert abs(out["Refutation"] - (PARRIED_SECONDS + add + 0.4)) < 1e-9
-    assert abs(out["Parry"] - (PARRIED_SECONDS + add)) < 1e-9
+    assert mechr1.parried_added_seconds(texts) == 1.0  # the sample line IS read (fails if it is ignored)
+    out, how = mechr1.with_parried_added(({}, ""), texts, own={"Refutation": 0.4})
+    assert abs(out["Refutation"] - (PARRIED_SECONDS + 1.0 + 0.4)) < 1e-9  # literal: 2 + 1 + 0.4 = 3.4 s
+    assert abs(out["Parry"] - (PARRIED_SECONDS + 1.0)) < 1e-9
+    assert "+1 s added" in how and "Refutation's own +0.4 s" in how
 
 
 def test_level_one_zero_changes_nothing():
