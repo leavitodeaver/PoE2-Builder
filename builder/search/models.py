@@ -64796,6 +64796,17 @@ def bleed_chain_extra(texts: list[str], bleed_chance: float, dagger_projectile: 
 # buried.disk_supply's disks a second (its own Sand Stance reading). Vaal Standard's Blood Field: no field duration in
 # the data (only the allies' 1 s buff, base_secondary_skill_effect_duration 1000): read since PARSE18 row 3 (vaal_blood_fields, at the 4 s default).
 BLOOD_STANCE_GROUND = {"Blade Plunge": 4.0, "Worldcutter": 8.0}
+# (PARSE18; RESEARCH126 C1, MEDIUM; was 2 m for every disk) "Creates an area of Blood Ground when your Sand Disks expire,
+# matching the size of the Sand Disk": a disk grows "up to N% more area over its base duration"
+# (sand_disk_final_area_of_effect_+%_final), so at expiry its radius is base x sqrt(1 + N/100), then the disk skill's own
+# Area of Effect (its useRates AreaOfEffectMod, where read). Metres at expiry by maker (RESEARCH126's reading of the 1.0
+# files): Sand Scour / Gladiator's Prowess 1.11 (0.7 m, +150%), Cyclone 1.42 (0.9, +150%), Perforate's mini disk 0.79
+# (0.5, +150%), Sword Slash 2.21 (1.4, +150%), Blade Plunge 2.55 (1.8, +100%), the Weaponmaster's Encrust (Master at Arms'
+# Sand of the Dunes) 2.37 (1.5, +150%), Sandblast 3.0 (+0%). A disk cut short before its base duration is smaller (not
+# read: the upper side, LOW). An unlisted maker: Blade Plunge's Blood Pool 2 m (UNVERIFIED).
+SAND_DISK_EXPIRY_RADIUS = {"Sand Scour": 1.11, "Gladiator's Prowess": 1.11, "Cyclone": 1.42, "Perforate": 0.79,
+                           "Sword Slash": 2.21, "Blade Plunge": 2.55, "Sand of the Dunes": 2.37, "Encrust": 2.37,
+                           "Sandblast": 3.0}
 SAND_DISK_BLOOD_POOL = re.compile(r"^Trigger Blood Pool when your Sand Disks expire$", re.I)
 BLOOD_POOL_SECONDS = 4.0
 
@@ -64940,7 +64951,8 @@ def conditional_chain_extra(name: str, level_stats: dict, ambush: float | None, 
 # (base_cultural_banner_initial_spawned_object_count), then one every 8 s while it stands
 # (base_cooldown_modifiable_repeat_interval_ms 8000, Cooldown Recovery applies), at most 3 fields
 # (base_cultural_banner_spawned_object_limit), radius 2 m (its Blood Pool set). No field duration in the data (only the
-# allies' 1 s buff): Blood Ground's default 4 s (KeywordPopups 1074; RESEARCH124 Z4's lean, MEDIUM-LOW). Fields a second
+# allies' 1 s buff): (RESEARCH126 C2) each field taken to last while its Banner stands (the Limit 3 can only bind so;
+# MEDIUM-LOW); Blood Ground's default 4 s (KeywordPopups 1074) the low row. Fields a second
 # from the Knight's own placement reading (preview/knight.py standard_sources / standard_rate / _recovery, the boss
 # model's: no second reader of the rate), each placement's standing seconds held to one map pack's fight
 # (packs.kill_stats' _map_fight: the fields form at the Banner, and the build moves to the next pack), the fields up at
@@ -64950,8 +64962,22 @@ VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, VAAL_FIELD_LIMIT = 2.0, 8.0, 3.0
 VAAL_FIELD_SECONDS, VAAL_FIELD_RADIUS = 4.0, 2.0
 
 
+def vaal_field_seconds(stands: float, recovery: float = 1.0) -> float:
+    """(PARSE18; RESEARCH126 C2) Field-seconds one Banner placement gives when each field lasts while the Banner stands
+    `stands` s: 2 fields from placing, one more every 8 s / recovery, at most 3 at once."""
+    stands, every = max(number(stands), 0.0), VAAL_FIELD_EVERY / max(number(recovery), 1e-9)
+    total, t, alive = 0.0, 0.0, VAAL_FIELDS_MADE
+    while t < stands:
+        nxt = min(stands, (math.floor(t / every + 1e-9) + 1) * every)
+        total += min(alive, VAAL_FIELD_LIMIT) * (nxt - t)
+        t, alive = nxt, alive + 1
+    return total
+
+
 def vaal_blood_fields(build, main_name: str, stats: dict, fight: float | None) -> tuple[float, str]:
-    """(PARSE18 row 3, the note above) (Vaal Standard's Blood Fields made a second on the map packs, how)."""
+    """(PARSE18 row 3, the note above; RESEARCH126 C2) (Vaal Standard's Blood Field-seconds a second on the map packs,
+    how). Headline: each field lasts while its Banner stands (no field duration in the data; the Limit 3 can only bind
+    so, MEDIUM-LOW); row: Blood Ground's 4 s default (the low reading)."""
     from builder.preview import knight
 
     try:
@@ -64968,13 +64994,13 @@ def vaal_blood_fields(build, main_name: str, stats: dict, fight: float | None) -
         return 0.0, f"{VAAL_STANDARD}'s Banner placements not read ({type(error).__name__}): 0"
     held = [{**s, "stands": min(max(number(s.get("stands")), 0.0), max(number(fight), 0.0))} if fight else s
             for s in sources]
+    field_s = sum(max(number(s.get("uses")), 0.0) * vaal_field_seconds(s.get("stands"), recovery) for s in held)
     made = knight.standard_rate(VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, recovery, held)
-    rate = min(made, VAAL_FIELD_LIMIT / VAAL_FIELD_SECONDS)
-    if rate <= 0:
+    low = min(made, VAAL_FIELD_LIMIT / VAAL_FIELD_SECONDS) * VAAL_FIELD_SECONDS
+    if field_s <= 0:
         return 0.0, f"{VAAL_STANDARD}: no Banner placed ({'; '.join(how)}): 0"
-    return rate, (f"{VAAL_STANDARD}: {VAAL_FIELDS_MADE:g} fields a placement + one every {VAAL_FIELD_EVERY:g} s over "
-                  f"{rec_how} ({'; '.join(how)}; each Banner's standing held to a pack's "
-                  f"{number(fight):.1f} s fight): {made:.3f} fields/s"
-                  + (f", held to {VAAL_FIELD_LIMIT:g} up at once" if made > rate else "")
-                  + f"; each {VAAL_FIELD_SECONDS:g} s (Blood Ground's default: no field duration in the data, "
-                  f"MEDIUM-LOW); row, fields standing until replaced: {VAAL_FIELD_LIMIT:g} always up")
+    return field_s, (f"{VAAL_STANDARD}: {VAAL_FIELDS_MADE:g} fields a placement + one every {VAAL_FIELD_EVERY:g} s over "
+                     f"{rec_how}, at most {VAAL_FIELD_LIMIT:g} ({'; '.join(how)}; each Banner's standing held to a "
+                     f"pack's {number(fight):.1f} s fight), each field lasting while its Banner stands (no field "
+                     f"duration in the data; RESEARCH126 C2, MEDIUM-LOW): {field_s:.3f} field-seconds a second; row, "
+                     f"each field {VAAL_FIELD_SECONDS:g} s (Blood Ground's default, the low reading): {low:.3f}")

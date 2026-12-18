@@ -105,18 +105,27 @@ def _knight(monkeypatch, standard="Vaal Standard", sources=None, recovery=1.0):
     monkeypatch.setattr(knight, "_recovery", lambda build: (recovery, f"x{recovery:g}"))
 
 
+def test_vaal_field_seconds_last_while_the_banner_stands():
+    # (RESEARCH126 C2) 10 s Banner: 2 fields 0-8 s, 3 from 8 s -> 2 x 8 + 3 x 2 = 22 field-seconds
+    assert models.vaal_field_seconds(10.0) == pytest.approx(22.0)
+    # 20 s: 2 x 8 + 3 x 12 (the limit 3 binds from 16 s) = 52
+    assert models.vaal_field_seconds(20.0) == pytest.approx(52.0)
+    # +100% cooldown recovery: one every 4 s -> 2 x 4 + 3 x 6 = 26 over 10 s
+    assert models.vaal_field_seconds(10.0, 2.0) == pytest.approx(26.0)
+    assert models.vaal_field_seconds(0.0) == 0.0
+
+
 def test_vaal_fields_from_the_knights_own_placements(monkeypatch):
-    # one War Banner placement every 20 s standing 16 s: 2 + 16/8 = 4 fields a placement -> 0.2 fields/s
-    _knight(monkeypatch, sources=[{"name": "War Banner", "uses": 0.05, "stands": 16.0, "charging": 0.0}])
-    rate, how = models.vaal_blood_fields(object(), "Boneshatter", {}, None)
-    assert rate == pytest.approx(0.05 * (2 + 16 / 8)) and "Vaal Standard" in how
-    # the Banner stands only through one pack's 4 s fight on a map: 2 + 4/8 = 2.5 a placement
-    assert models.vaal_blood_fields(object(), "Boneshatter", {}, 4.0)[0] == pytest.approx(0.05 * 2.5)
+    _knight(monkeypatch, sources=[{"name": "War Banner", "uses": 0.05, "stands": 10.0, "charging": 0.0}])
+    got, how = models.vaal_blood_fields(object(), "Boneshatter", {}, None)
+    assert got == pytest.approx(0.05 * 22.0) and "while its Banner stands" in how
+    # the low row, 4 s fields: (2 + 10/8) a placement x 4 s
+    assert f"{0.05 * (2 + 10 / 8) * 4:.3f}" in how
+    # the Banner stands only through one pack's 4 s fight on a map: 2 fields x 4 s
+    assert models.vaal_blood_fields(object(), "Boneshatter", {}, 4.0)[0] == pytest.approx(0.05 * 8.0)
 
 
-def test_vaal_fields_held_to_three_up_at_once_and_zero_without_a_banner(monkeypatch):
-    _knight(monkeypatch, sources=[{"name": "War Banner", "uses": 1.0, "stands": 1.0, "charging": 0.0}])
-    assert models.vaal_blood_fields(object(), "x", {}, None)[0] == pytest.approx(3 / 4)  # (limit 3, 4 s each)
+def test_vaal_fields_zero_without_a_banner(monkeypatch):
     _knight(monkeypatch, sources=[])
     rate, how = models.vaal_blood_fields(object(), "x", {}, None)
     assert rate == 0.0 and "no Banner placed" in how  # (no flat rate)
@@ -128,3 +137,23 @@ def test_vaal_fields_cover_their_share_of_the_pack():
     share, how = models.blood_ground_share({"Vaal Standard's Blood Fields": (
         0.2, "test", models.VAAL_FIELD_SECONDS, models.VAAL_FIELD_RADIUS)})
     assert share == pytest.approx(0.2 * 4 * 0.25)
+
+
+# --- RESEARCH126 C1: the Sand Disk Blood Pool matches each disk's size at expiry ---------------------------------------
+def test_sand_disk_expiry_radii_follow_the_disks_growth():
+    import math
+
+    for name, base, grow in (("Sand Scour", 0.7, 150), ("Cyclone", 0.9, 150), ("Perforate", 0.5, 150),
+                             ("Sword Slash", 1.4, 150), ("Blade Plunge", 1.8, 100), ("Sand of the Dunes", 1.5, 150),
+                             ("Sandblast", 3.0, 0)):
+        assert models.SAND_DISK_EXPIRY_RADIUS[name] == pytest.approx(base * math.sqrt(1 + grow / 100), abs=0.01)
+    # Sand Scour's small disks cover less of the pack than the old 2 m (an OVERCOUNT closed); Sandblast's more
+    assert models.ground_pack_cover(models.SAND_DISK_EXPIRY_RADIUS["Sand Scour"]) < models.ground_pack_cover(2.0)
+    assert models.ground_pack_cover(models.SAND_DISK_EXPIRY_RADIUS["Sandblast"]) > models.ground_pack_cover(2.0)
+
+
+# --- RESEARCH126 C5: Cyclone / Coagulation / Sanguine Rite / Sanguinic Corruption use Blood Ground, make none --------
+def test_blood_ground_makers_exclude_the_skills_that_only_use_it():
+    makers = set(models.BLOOD_GROUND_SKILLS) | set(models.BLOOD_STANCE_GROUND) | set(models.BLOOD_GROUND_IDS)
+    for name in ("Cyclone", "Coagulation", "Sanguine Rite", "Sanguinic Corruption"):
+        assert name not in makers

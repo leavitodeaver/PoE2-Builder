@@ -14711,13 +14711,20 @@ class Assumptions:
                     rb_vaal, rb_vaal_how = models.vaal_blood_fields(
                         build, main.name, stats, models.number(packs_mod.kill_stats(build).get("_map_fight")) or None)
                     if rb_vaal_how:
-                        rb_uses["Vaal Standard's Blood Fields"] = (rb_vaal, rb_vaal_how, models.VAAL_FIELD_SECONDS,
+                        rb_uses["Vaal Standard's Blood Fields"] = (rb_vaal, rb_vaal_how, 1.0,  # (field-seconds a second)
                                                                    models.VAAL_FIELD_RADIUS)
                 if any(models.SAND_DISK_BLOOD_POOL.match(e["text"].strip()) for e in source_lines):
                     rb_disks = rb_buried.disk_supply(build, main, stats)  # (its own Sand Stance reading, R101-54)
-                    rb_uses["Blood Pool (Sand Disks expiring)"] = (
-                        rb_disks.rate, f"one a disk: {rb_disks.how()}", models.BLOOD_POOL_SECONDS,
-                        models.BLOOD_GROUND_RADIUS["TriggeredSandDiskBloodGroundPlayer"])
+                    # (PARSE18; RESEARCH126 C1) each maker's disks at their own size at expiry, with its area
+                    for rb_mk, rb_mk_rate, rb_mk_how in rb_disks.makers or [("Sand Disks", 0.0, rb_disks.how())]:
+                        rb_mk_area = (build.call("stats", fields=["AreaOfEffectMod"]).get("AreaOfEffectMod")
+                                      if main is not None and main.name == rb_mk
+                                      else rb_buried._uses(build, main, stats, rb_mk)[2].get("AreaOfEffectMod"))
+                        rb_mk_r = conditions_mod.area_radius(models.SAND_DISK_EXPIRY_RADIUS.get(
+                            rb_mk, models.BLOOD_GROUND_RADIUS["TriggeredSandDiskBloodGroundPlayer"]), rb_mk_area)
+                        rb_uses[f"Blood Pool ({rb_mk}'s Sand Disks expiring)"] = (
+                            rb_mk_rate, f"one a disk: {rb_mk} {rb_mk_rate:.2f}/s ({rb_mk_how}), its disk "
+                            f"{rb_mk_r:.2f} m at expiry", models.BLOOD_POOL_SECONDS, rb_mk_r)
                 # (PARSE17; POE2T31182) Sevira's Devotion supports the main Attack: PoB grants its Blood Nova in the main
                 # group (activeSkills: TriggeredBloodNovaPlayer), which neither _side_rows nor useRates (one row a group)
                 # lists: one per supported use's Hit (the main skill's uses x HitChance), held to its 4 s cooldown
