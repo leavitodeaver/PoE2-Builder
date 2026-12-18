@@ -76,8 +76,14 @@ def test_a_side_group_gets_its_supports_and_the_score_never_falls(ctx, engine, m
         return real(self, full_sweep=full_sweep, meta=meta, granted=granted)
 
     monkeypatch.setattr(gems_mod.Gems, "supports_round", spy)
+    # (SEARCHB33; FIXUP11's POE2T31749 log) set_group adds the curse without a resolve, so build.score was the score
+    # before its Mana was charged: the meta pass's opening settle read the build at rest at -1,000,108.76 (an infeasible
+    # Skill cost) and the side pass lifted it to -106.69. "Never falls" is judged from the build at rest
+    search.settle_still()
+    print("PROBE settled", build.score, [d[0] for d in build.objective.deficits(build.stats) if d[2]])
     before = build.score
     gems.optimize_supports(float("inf"), rounds=2)
+    print("PROBE after", build.score, getattr(gems, "pass_restored", None))
     assert side in called
     assert build.score >= before - 1e-9
     group = next(g for g in build.groups() if g["index"] == side)

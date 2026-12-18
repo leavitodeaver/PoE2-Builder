@@ -233,11 +233,13 @@ SIDE_SUPPORT_ROUNDS = 4
 # group's supports, no delivered ON build kept a side support, and SEARCH34's pair was lost to the drop):
 # POE2_SEARCH_SIDE_SUPPORTS=1 turns it on
 SIDE_SUPPORTS = os.environ.get("POE2_SEARCH_SIDE_SUPPORTS", "0") == "1"
-# (SEARCHB33 row 4; FIXUP11's search33, POE2T31749: with SIDE_SUPPORTS on, a Mana-short Spark fell -100.09 ->
-# -1,000,108.76 BETWEEN rounds (a kept move's settle_still re-read it at rest), and the side pass's later rounds lifted it
-# back only to -106.69: nothing restored the start) Each pass on a group other than the main (meta, granted meta, side)
-# takes a snapshot after its opening settle and goes back to it when the pass ends lower (EPSILON). The main group's own
-# pass is unchanged (its rebuild keeps its own snapshot). POE2_SEARCH_SUPPORT_PASS_RESTORE=0: before.
+# (SEARCHB33 row 4; the manager's ask from FIXUP11's search33) Each pass on a group other than the main (meta, granted
+# meta, side) takes a snapshot after its opening settle and goes back to it when the pass ends lower (EPSILON): a guard,
+# so a pass never leaves the build below its start at rest. NOT the cause of search33's -100.09 -> -106.69: that start was
+# read before any resolve; at rest the build was already infeasible (-1,000,108.76: the test's level-20 Elemental
+# Weakness needs Str and Int the build lacks, real PoB POE2T33261) and the side pass lifted it to -105.78, no restore
+# needed. The main group's own pass is unchanged (its rebuild keeps its own snapshot). POE2_SEARCH_SUPPORT_PASS_RESTORE=0:
+# before.
 SUPPORT_PASS_RESTORE = os.environ.get("POE2_SEARCH_SUPPORT_PASS_RESTORE", "1") != "0"
 SIDE_RESWEEP = 0.05
 # (SEARCH57; GEM61's ask) relevel_added keeps a raised gem unless the score fell past the settle's own noise
