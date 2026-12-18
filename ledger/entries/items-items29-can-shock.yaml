@@ -1,0 +1,43 @@
+# ITEMS29 (18 Dec 2026; PARSE20's ask): "<Type> Damage from Hits (also) Contributes to Shock Chance" lines PoB 1.0 leaves
+# unparsed (vendor ModCache 8927 / 5605: nil, the whole line left over), while PoB's own wordings of the same meaning set
+# its flags (ModParser 3948 "your physical damage can shock" -> PhysicalCanShock; 3895 "your elemental damage can shock"
+# -> ColdCanShock + FireCanShock). The same stats' other wordings PoB reads itself: chaos_damage_can_shock (ModCache
+# 6926), all_damage_can_shock (5587), unique_fire_damage_shocks (7451): left alone.
+# Carriers (checked: game-27491293 Stats ids holding "can_shock" (12) and every Mods row whose Stat1-6 holds one,
+# scratch/items29/stat_carriers.py; builder/engine2/tables/statmap_exclusive.tsv rows 953 / 2449 "unparsed"):
+# - physical_damage_can_shock: AssassinCoinShaperofStorms1 (Prospero's Coin, Domain 40, the coin "Shaper of Storms"),
+#   PhysicalDamageCanShockUnique__1 and UniquePhysicalDamageCanShock1 (unique mods; no PoB 1.0 unique list carries them,
+#   PARSE20; whether a live unique does is UNVERIFIED, the entry applies wherever the line appears).
+# - elemental_damage_can_shock: ElementalDamageCanShockUnique__1__ (a unique mod; live carrier UNVERIFIED) and a Torment
+#   monster mod (Domain 3, not the player's).
+# The coin's line reaches PoB through the build's custom modifier text, which coins.pob_lines now runs through the
+# ledger (ITEMS29); a unique's through context.corrected_raw.
+- id: items29-physical-damage-contributes-to-shock
+  title: '"Physical Damage from Hits also Contributes to Shock Chance" (Shaper of Storms Prospero''s Coin; physical_damage_can_shock): PoB''s "Your Physical Damage can Shock" (PhysicalCanShock)'
+  kind: pob_gap
+  match: '^Physical Damage from Hits also Contributes to Shock Chance$'
+  replace: ['Your Physical Damage can Shock']
+  confidence: datamined
+  notes: >-
+    The game's stat lets a Hit's Physical damage count toward its Shock chance, PoB's PhysicalCanShock (CalcOffence adds
+    the flagged types' damage to the Shock chance's damage, as for "All Damage from Hits Contributes to Shock Chance").
+    PoB 1.0 left the line unparsed, so a Physical-hit build wearing the coin counted no Shock from it (an UNDERCOUNT).
+    Real PoB POE2T33740 (scratch/items29): the coin's line alone vs with the stand-in on a Physical-hit build.
+  sources: ["data/game-27491293/tables/Mods.json (AssassinCoinShaperofStorms1, PhysicalDamageCanShockUnique__1, UniquePhysicalDamageCanShock1)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3948", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 8927",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/held_inbox/ITEMS17.txt (PARSE20, 18 Dec ~14:00)"]
+  status: proposed
+
+- id: items29-elemental-damage-contributes-to-shock
+  title: '"All Elemental Damage from Hits Contributes to Shock Chance" (elemental_damage_can_shock): PoB''s "Your Elemental Damage can Shock" (FireCanShock + ColdCanShock)'
+  kind: pob_gap
+  match: '^All Elemental Damage from Hits Contributes to Shock Chance$'
+  replace: ['Your Elemental Damage can Shock']
+  confidence: datamined
+  notes: >-
+    The same class as the Physical line (Lightning already Shocks). PoB 1.0 left it unparsed (ModCache 5605). Its player
+    carrier is a unique mod (ElementalDamageCanShockUnique__1__) whose live unique is UNVERIFIED; the entry applies only
+    where the line appears.
+  sources: ["data/game-27491293/tables/Mods.json (ElementalDamageCanShockUnique__1__)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3895", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 5605"]
+  status: proposed

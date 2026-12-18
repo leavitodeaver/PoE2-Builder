@@ -114,8 +114,46 @@ def choose(score: Callable[[list[str]], float], fraction: float = 0.5, slots: in
 
 
 def custom_text(chosen: list[dict]) -> str:
-    """The chosen coins' lines as PoB custom modifier text (Configuration customMods)."""
-    return "\n".join(line for c in chosen for line in c["lines"])
+    """The chosen coins' lines as PoB custom modifier text (Configuration customMods): each coin's ledger-corrected lines
+    (pob_lines, set by Build.set_coins) where it has them, else its own lines."""
+    return "\n".join(line for c in chosen for line in (c.get("pob_lines") or c["lines"]))
+
+
+# (ITEMS29, PARSE20's ask, 18 Dec) Until now a coin's lines went into PoB's custom modifier text as the game words them,
+# with no ledger pass: a coin line PoB can't parse that a `pob_gap` entry translates (the Shaper of Storms coin's
+# "Physical Damage from Hits also Contributes to Shock Chance", AssassinCoinShaperofStorms1) counted nothing, and one PoB
+# parses wrongly that a `pob_wrong` entry corrects ("Lightning damage from Hits Contributes to Electrocution Buildup")
+# counted PoB's wrong parse. (checked: Build.set_coins and state.py's coin restore after loadXml / resetConfig are the
+# paths coin lines take into PoB, both through custom_text; ledger.items.corrected_item serves item text only.)
+# Which lines PoB parses: PoB's own parser on the line (bridge.parseLines, `supported`), since the item coverage
+# (coverage.json) doesn't list coin mods (Mods Domain 40). PoB parses custom text with modLib.parseMod, so the stand-in
+# forms that reach it are plain lines and the bridge's parseMod forms ("LedgerMod:", "LedgerCond:" ...); a `share:`
+# stand-in ("LedgerShare:", read only on an item's explicit lines, bridge installLedgerShare) and the passive-only forms
+# (flag: / if: / mult:, no item form) can't ride custom text: those coin lines stay as they were (UNDER at worst, as
+# before).
+LEDGER_SKIPPED = ("LedgerShare:",)
+
+
+def pob_lines(lines: list[str], supported: list[bool]) -> list[str]:
+    """A coin's lines as PoB's custom text should carry them (the note above): a line PoB can't parse is kept (the
+    models reading lines by their words see it through bridge.sourceLines) with its `pob_gap` stand-ins after it; a
+    line PoB parses that a `pob_wrong` entry corrects is replaced by the correction (as corrected_item does an affix);
+    an entry that only switches a line off leaves it as it is (custom text has no switched-off form)."""
+    from builder.ledger import item_lines, translate, wrong
+
+    out: list[str] = []
+    for line, ok in zip(lines, supported):
+        if not ok:
+            out.append(line)
+            if (translated := translate(line)) and translated[0].on_items:
+                standins = item_lines(translated[1])
+                if not any(x.startswith(LEDGER_SKIPPED) for x in standins):
+                    out += [x for x in standins if x not in out]
+        elif (fixed := wrong(line)) and fixed[1] is not None and not fixed[1].startswith(LEDGER_SKIPPED):
+            out += fixed[1].split("\n")
+        else:
+            out.append(line)
+    return out
 
 
 SCREEN_KEEP = 12  # (candidates kept after the first full screen; later rounds choose among them)

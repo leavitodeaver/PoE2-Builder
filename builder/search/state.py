@@ -1295,6 +1295,15 @@ class Build:
         from builder.search import coins
 
         self.coins = [dict(c) for c in chosen]
+        # (ITEMS29) each coin's lines through the ledger (coins.pob_lines), PoB's own parse deciding which are unread
+        # (bridge.parseLines, remembered per line: the parse depends on the words only)
+        known = self.__dict__.setdefault("_coin_parsed", {})
+        fresh = sorted({line for c in self.coins for line in c["lines"] if line not in known})
+        if fresh:
+            for r in self.call("parseLines", lines=fresh).get("results") or []:
+                known[r["line"]] = bool(r.get("supported"))
+        for c in self.coins:
+            c["pob_lines"] = coins.pob_lines(c["lines"], [known.get(line, True) for line in c["lines"]])
         text = coins.custom_text(self.coins)
         return self._committed(self.call("setConfig", vars={"customMods": text or "nil"}, fields=self.objective.fields))
 
