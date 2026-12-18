@@ -120,10 +120,33 @@ CACHED_READS = frozenset({"sourceLines", "groups", "getConfig", "stats"})
 # 30 s + finalize 30 s) asked it 100,428 times, 31,804 of them (32 %) a repeat with only reads in between, 47 s of PoB
 # time (useRates: 16,954 asks, 0 repeats, so it stays unkept).
 READ_CACHE_ACTIVE_VARIABLE = "POE2_READ_CACHE_ACTIVE"
-CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipped", "allocatedNodes", "conqueredNodes",
                            "frontier", "pointBudget", "cullSplit", "chargeGain", "supportCandidates",
-                           "wildwoodSlots"})  # (R10 UNIQ10: a read)
+                           "wildwoodSlots",  # (R10 UNIQ10: a read)
+                           *("facts", "summary", "flaskData", "poba1AttackSpeedMods", "rageFloor", "multiplierLines",
+                             "shockMagnitude", "flammabilityMagnitude", "cursesInflicted", "enemyResists",
+                             "radiusJewels", "setRates")})  # (PERF186, below)
+# (PERF186, 18 Dec 2026) Inside one Assumptions.apply the models asked PoB ~520 questions, ~175 of them reaching PoB, and
+# a third of those (run1: 59 of 174 at rest; 15,148 of 39,555 over a fresh score, 11.4 s of its 143.5 s) came back
+# byte-identical to an answer already given in the same apply: groups, stats, sourceLines, getConfig and activeSkills
+# asked again because a read the lists above didn't name had dropped the kept answers in between. The droppers, per
+# apply (scratch/perf186/measure.py on run1 / BUILDTEST10 47 / BUILDTEST9 46): facts 7, flaskData 3, and summary,
+# poba1AttackSpeedMods, setRates, rageFloor, multiplierLines, shockMagnitude once each. What each does in
+# engine/bridge.lua: facts builds new tables from the socket groups, the allocated nodes, the slots' items and PoB's
+# warning lines, and calls summary, radiusJewels, treeCheck() (no `prune`: its only write path) and pickStats (stats'
+# own picker); summary reads the spec, the character level and the main skill's name; flaskData parses the given item
+# texts into NEW items (makeItem: new("Item", raw), nothing equipped); poba1AttackSpeedMods, rageFloor, multiplierLines,
+# shockMagnitude, flammabilityMagnitude, cursesInflicted, enemyResists query the last calculation's modDBs (Sum / More
+# / Flag / Tabulate / GetMultiplier assign nothing: ModStore.lua 153-300); radiusJewels walks the jewel sockets.
+# setRates is useRates' twin: each stat set calculated in calcs.initEnv "CALCULATOR" and the stat set, the group's
+# mainActiveSkill, build.mainSocketGroup, the added base flags and (with `without`) the assumption list put back
+# (bridge.lua setRates' end). noFlaskDps stays OUT (it runs PoB's misc calculator with the flask slots switched).
+# The proof, as PERF14 / 15: POE2_READ_CACHE=check on the 3 builds (scratch/perf186), every kept answer asked again.
+# facts / summary / flaskData answers are kept too (CACHED_READS_PERF186: they repeat with only reads between; chargeGain
+# as well, PERF15's read).
+CACHED_READS_PERF186 = frozenset({"facts", "summary", "flaskData", "chargeGain"})
+CACHED_READS = CACHED_READS | CACHED_READS_PERF186
+CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 
 
 def read_cache_active() -> bool:

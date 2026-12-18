@@ -75,7 +75,7 @@ def test_the_arguments_are_part_of_the_question(monkeypatch):
 
 
 @pytest.mark.parametrize("other", ["setConfig", "equip", "nodeDeltas", "itemDeltas", "gemDeltas", "loadXml", "setGroup",
-                                   "exportXml", "setRates", "minionSkillHit", "anythingNotListed"])
+                                   "exportXml", "minionSkillHit", "noFlaskDps", "treeCheck", "anythingNotListed"])
 def test_any_other_call_drops_the_answers(monkeypatch, other):
     assert other not in CACHED_READS and other not in PASSING_READS
     engine = make(monkeypatch)
@@ -85,7 +85,7 @@ def test_any_other_call_drops_the_answers(monkeypatch, other):
     assert before["n"] == 1 and after["n"] == 3 and engine.read_hits == 0
 
 
-@pytest.mark.parametrize("passing", sorted(PASSING_READS))
+@pytest.mark.parametrize("passing", sorted(PASSING_READS - CACHED_READS))
 def test_a_passing_read_keeps_the_answers_and_is_itself_asked_every_time(monkeypatch, passing):
     assert passing not in CACHED_READS
     engine = make(monkeypatch)
@@ -209,3 +209,48 @@ def test_the_active_skills_switch(monkeypatch):
     monkeypatch.setenv(engine_module.READ_CACHE_ACTIVE_VARIABLE, "maybe")
     with pytest.raises(PobError, match="POE2_READ_CACHE_ACTIVE"):
         engine_module.read_cache_active()
+
+
+# (PERF186) the reads the models make inside every Assumptions.apply that dropped the kept answers before
+PERF186_PASSING = ("facts", "summary", "flaskData", "poba1AttackSpeedMods", "rageFloor", "multiplierLines",
+                   "shockMagnitude", "flammabilityMagnitude", "cursesInflicted", "enemyResists", "radiusJewels",
+                   "setRates")
+
+
+@pytest.mark.parametrize("passing", PERF186_PASSING)
+def test_perf186_reads_keep_the_kept_answers(monkeypatch, passing):
+    assert passing in PASSING_READS
+    engine = make(monkeypatch)
+    before = engine.call("groups")
+    engine.call(passing, fields=["Life"])
+    assert engine.call("groups") == before and engine.read_hits == 1
+    engine.call("setAssumptions", mods=[])  # a write still drops them
+    assert engine.call("groups")["n"] != before["n"]
+
+
+@pytest.mark.parametrize("kept", sorted(engine_module.CACHED_READS_PERF186))
+def test_perf186_kept_reads_are_answered_once_per_question(monkeypatch, kept):
+    assert kept in CACHED_READS and kept in PASSING_READS
+    engine = make(monkeypatch)
+    first = engine.call(kept, fields=["Life"])
+    groups = engine.call("groups")
+    again = engine.call(kept, fields=["Life"])
+    other = engine.call(kept, fields=["Mana"])  # other arguments: another question
+    assert again == first and other["n"] != first["n"] and engine.call("groups") == groups
+    assert len(engine.lua.asked) == 3
+    engine.call("setConfig", vars={})
+    assert engine.call(kept, fields=["Life"])["n"] == 5  # dropped by a write, asked again
+
+
+def test_perf186_kept_reads_are_checked_in_check_mode(monkeypatch):
+    engine = make(monkeypatch, "check")
+    engine.lua.same = True
+    assert engine.call("facts", fields=["Life"]) == engine.call("facts", fields=["Life"])
+    engine.lua.same = False
+    with pytest.raises(PobError, match="read cache"):
+        engine.call("facts", fields=["Life"])
+
+
+def test_perf186_active_switch_keeps_the_new_reads_too(monkeypatch):
+    engine = make(monkeypatch, active="1")
+    assert engine._cached_reads >= engine_module.CACHED_READS_PERF186 | {"activeSkills", "groups"}
