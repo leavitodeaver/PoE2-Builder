@@ -21512,8 +21512,10 @@ class Assumptions:
             if models.MANA_FLARE not in names or not group.get("enabled", True):
                 continue
             flare, current = names.index(models.MANA_FLARE) + 1, group.get("mainActiveSkill") or 1
-            if 0 < current <= len(names) and (group["index"], names[current - 1]) in granted:
-                current = flare  # (a support-granted skill: Mana Flare excludes it, so the next skill instead)
+            if 0 < current <= len(names) and ((group["index"], names[current - 1]) in granted
+                                              or names[current - 1] == models.MANA_FLARE):
+                current = flare  # (a support-granted skill: Mana Flare excludes it, so the next skill instead; MECHR40:
+                # 1.0's second Mana Flare entry, its Attack variant, chosen as the main is the flare too, not its spell)
             spell = current if current != flare else next((i for i, n in enumerate(names, 1)
                                                            if n != models.MANA_FLARE
                                                            and (group["index"], n) not in granted), None)
@@ -21532,6 +21534,7 @@ class Assumptions:
             return models.trigger_rate(models.MANA_FLARE, 0.0), models.mana_flare_not_yours_note(not_yours)
         if not counted:
             return None
+        self.cut_entries(self.mana_flare_variant_cuts(counted))  # (MECHR40: the variant that doesn't fire)
         group, spell, current = counted[0]
         index, names = group["index"], [s["name"] for s in group["skills"]]
         stats = self.stats_as_main(group, spell, main_index, models.MANA_FLARE_FIELDS)
@@ -21550,6 +21553,21 @@ class Assumptions:
                     "you keep.",
             "confidence": "game files' trigger, cooldown and mana share; Critical Hits taken at their average rate",
         }
+
+    def mana_flare_variant_cuts(self, counted: list[tuple[dict, int, int]]) -> dict[str, float]:
+        """(MECHR40, an OVERCOUNT) {"Mana Flare": DPS} to take off PoB's Full DPS: the variant of 1.0's split Mana Flare
+        that doesn't fire for each counted group's supported skill (models.mana_flare_wrong_variants), at its own
+        TotalDPS. PoB lists and scores both variants in the group, and the model's rate (by name) reaches both."""
+        total = 0.0
+        for group, spell, _ in counted:
+            if not group.get("fullDPS"):
+                continue
+            skills = group.get("skills") or []
+            wrong = models.mana_flare_wrong_variants(skills, _is_attack(self.build, skills[spell - 1]["name"]))
+            if wrong:
+                rows = self.build.call("useRates", indices=[group["index"]] * len(wrong), actives=wrong)["rates"]
+                total += sum(max(number(r.get("TotalDPS")), 0.0) for r in rows)
+        return {models.MANA_FLARE: total} if total > 0 else {}
 
     def infusion_collected_mods(self, texts: list[str]) -> tuple[list[dict], list[dict]]:
         """(mods, notes) for "N% increased <E> Damage if you've collected a <E> Infusion in the last N seconds"

@@ -21283,6 +21283,21 @@ def split_variant(skills: list[dict], name: str, attack: bool) -> int:
         return 0
     fit = [i for i in at if (skills[i - 1].get("id") in SPLIT_ATTACK_IDS) == attack]
     return fit[0] if fit and len(fit) < len(at) else at[0]
+
+
+# (MECHR40, an OVERCOUNT) Mana Flare's two 1.0 variants (TriggeredManaFlarePlayer / ...AttackPlayer, and the Two
+# gem's) are BOTH scored by PoB in a Full DPS group, at the rate Assumptions.mana_flare gives the name: probe
+# POE2T33213 (Spark + Mana Flare, unsettled): Spell 5.91 + Attack 3.56 of Full DPS 33.17, the Attack copy never fires
+# for a spell (game: the variant matching the supported skill, SPLIT_ATTACK_IDS' note). The variant that doesn't fire
+# is cut from Full DPS at its own TotalDPS.
+def mana_flare_wrong_variants(skills: list[dict], attack: bool) -> list[int]:
+    """1-based positions of the Mana Flare entries in a group that don't fire for its supported skill (an Attack or
+    not); [] while the ids don't tell the variants apart (0.5's data, stand-ins)."""
+    at = [i for i, x in enumerate(skills, 1) if x.get("name") == MANA_FLARE]
+    kinds = {i: skills[i - 1].get("id") in SPLIT_ATTACK_IDS for i in at}
+    if len(set(kinds.values())) < 2:
+        return []
+    return [i for i in at if kinds[i] != attack]
 WING_BLAST_POWER_CHANCE = 0.15  # (wing_blast_chance_to_gain_power_charge_on_stun_% 15, PoB act_str.lua, level 20)
 WING_BLAST_CHANCE_A_QUALITY = 0.0025  # (+0.25% a quality, PoB act_str.lua WingBlastPlayer qualityStats)
 UNIQUE_MONSTER_POWER = 20.0  # (KeywordPopups Power: "Unique monsters always have 20 Power", RESEARCH37 R37-6)
