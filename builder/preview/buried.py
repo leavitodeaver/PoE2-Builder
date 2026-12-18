@@ -44,6 +44,37 @@ SCOUR_DISKS = 3.0  # a use that Consumes a Frenzy Charge (MECHR4: the 1.0 text; 
 CYCLONE_DISK_S = 0.33  # one disk every 0.33 s while Sand-Enhanced
 SEETHING = "Seething Metal"
 LIQUEFY_S, FLOATING_MAX = 2.0, 6.0
+# (MECHR39, GEMR33's two unread 1.0 effects, UNDERS) SeethingMetalReservationPlayer (game-27491293 act_str.lua):
+# "cooldown_recovery_modifiers_also_apply_to_repeat_interval" (the build's Cooldown Recovery on the skill shortens the 2 s
+# base_cooldown_modifiable_repeat_interval_ms: PoB's CooldownRecovery multiplier, bridge activeSkills cooldownRecovery)
+# and "sword_assault_surpassing_chance_%_to_generate_another_blade_per_additional_projectile" 50 ("Modifiers to the number
+# of Projectiles instead grant 50% Surpassing chance to gain an additional Floating Sword": + 0.5 swords a liquefied Blade
+# per extra projectile on the sword skill, PoB's ProjectileCount - 1; no extra Blade used). Its sword cap
+# (maximum_sword_assault_projectiles) is level-scaled in 1.0, 9 at level 20 (FLOATING_MAX is the preview's 6); the model
+# fires the swords as made, so the cap doesn't enter its DPS.
+SURPASS_PER_PROJECTILE = 0.5
+
+
+def seething_recovery(build: Any, group: dict) -> float:
+    """(MECHR39) PoB's Cooldown Recovery multiplier on the group's Seething Metal (1.0 when it can't be read)."""
+    from builder.search import models
+
+    try:
+        rows = build.call("activeSkills")["skills"]
+    except Exception:  # (a stand-in build)
+        return 1.0
+    row = next((r for r in rows or () if r.get("name") == SEETHING and r.get("group") == group.get("index")), None)
+    return max(models.number((row or {}).get("cooldownRecovery")) or 1.0, 0.0) or 1.0
+
+
+def liquefied(build: Any, group: dict, blades: float) -> tuple[float, str]:
+    """(MECHR39) (Buried Blades liquefied a second, how): one every 2 s / the skill's Cooldown Recovery, at most the
+    build's Blades a second."""
+    recovery = seething_recovery(build, group)
+    every = LIQUEFY_S / recovery
+    how = f"one Buried Blade every {every:.2f} s" + (f" (2 s / its x{recovery:.2f} Cooldown Recovery)"
+                                                      if abs(recovery - 1.0) > 1e-9 else "")
+    return min(1 / every, max(blades, 0.0)), how
 
 
 @dataclass
@@ -150,7 +181,7 @@ def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = Non
 
         if build is not None and _group(build, SEETHING) is not None:
             full = out if only is None else blade_supply(build, main, stats, reach=reach, liquefy=False)
-            swords = min(1 / LIQUEFY_S, full.rate)
+            swords = liquefied(build, _group(build, SEETHING), full.rate)[0]  # (MECHR39: its Cooldown Recovery)
             keep = max(0.0, 1 - swords / full.rate) if full.rate > 0 else 1.0
             out.makers = [(name, rate * keep, how) for name, rate, how in out.makers]
             out.rate *= keep
@@ -255,6 +286,12 @@ SEETHING_SWORD = "Floating Sword Projectile"  # (1.0: SeethingMetalProjectilePla
 def seething_sword_rate(build: Any, group: dict) -> tuple[float, float] | None:
     """(PoB's attacks a second, average hit) of Seething Metal's hidden sword skill in its group, or None where PoB has
     no such skill (0.5 data)."""
+    got = _seething_sword_row(build, group)
+    return None if got is None else got[:2]
+
+
+def _seething_sword_row(build: Any, group: dict) -> tuple[float, float, float] | None:
+    """(speed, average hit, extra projectiles: PoB's ProjectileCount - 1, MECHR39) of the hidden sword skill, or None."""
     from builder.search import models
 
     names = [s.get("name") for s in group.get("skills") or []]
@@ -262,7 +299,9 @@ def seething_sword_rate(build: Any, group: dict) -> tuple[float, float] | None:
         return None
     rows = build.call("setRates", index=group["index"], active=names.index(SEETHING_SWORD) + 1).get("sets") or []
     row = rows[0] if rows else {}
-    return models.number(row.get("Speed")), models.number(row.get("AverageDamage"))
+    count = models.number(row.get("ProjectileCount"))
+    return (models.number(row.get("Speed")), models.number(row.get("AverageDamage")),
+            max(count - 1.0, 0.0) if count > 0 else 0.0)
 
 
 def seething_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -275,8 +314,13 @@ def seething_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     if group is None:
         return [], [], 0.0
     blades = blade_supply(build, main, stats, liquefy=False)  # (its swords take from the whole supply)
-    swords = min(1 / LIQUEFY_S, blades.rate)
-    sword = seething_sword_rate(build, group)
+    swords, every_how = liquefied(build, group, blades.rate)  # (MECHR39: its Cooldown Recovery)
+    sword = _seething_sword_row(build, group)
+    extra = sword[2] if sword is not None else 0.0
+    taken = swords
+    swords *= 1 + SURPASS_PER_PROJECTILE * extra  # (MECHR39: + 0.5 swords a Blade per extra projectile)
+    every_how += (f"; x{1 + SURPASS_PER_PROJECTILE * extra:.2f} swords a Blade ({extra:g} extra projectiles x 50% "
+                  f"Surpassing chance)" if extra > 0 else "")
     if sword is not None:
         # (MECHR15, the manager 17 Dec 02:56 item 1; an OVERCOUNT: real PoB POE2T31233, a bare Seething Metal skeleton
         # with no Buried Blade maker: Full DPS 2,651, all of it the hidden Floating Sword Projectile at its own attack
@@ -284,12 +328,12 @@ def seething_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         # granted only by the gem), so the swords the build's Blades make are an added source (0 with no Blades) and PoB's own
         # entry goes to 0 (as Shadow Assault's Shade Dash, preview.skills.HELPER_SKILLS). Each fired sword taken to hit the boss once, and fired as made (a skill used from
         # Ready Stance each time: the play, LOW). Row: 0 (no skill used from Ready Stance).
-        speed, hit = sword
+        speed, hit = sword[:2]
         dps = swords * hit
         return [], [{"label": f"Seething Metal's floating swords{ASTERISK}", "value": f"{dps:,.0f} DPS",
                      "confidence": "LOW", "full_dps": {SEETHING_SWORD: 0.0},
-                     "basis": (f"{swords:.2f} swords a second (one Buried Blade liquefied every 2 s, at most the build's "
-                               f"{blades.rate:.2f} Blades a second: {blades.how()}), up to 6 held, fired when a skill "
+                     "basis": (f"{swords:.2f} swords a second ({taken:.2f} Buried Blades liquefied a second: {every_how}; "
+                               f"at most the build's {blades.rate:.2f} Blades a second: {blades.how()}), fired when a skill "
                                f"is used from Ready Stance, each {hit:,.0f} (PoB's {SEETHING_SWORD} hit, 1.0 data): "
                                f"{dps:,.0f} DPS, in place of PoB's own entry ({speed:.2f} a second, no Blade needed). "
                                f"Each sword taken to hit the boss once and fired as made (LOW). Row: no skill used from "
@@ -299,6 +343,6 @@ def seething_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
                  "basis": (f"{swords:.2f} swords a second (one Buried Blade liquefied every 2 s, at most the build's "
                            f"{blades.rate:.2f} Blades a second: {blades.how()}), up to 6 held, fired when a skill is "
                            f"used from Ready Stance. Their damage isn't published (poe2db 8 Dec 2026): 0 DPS until "
-                           f"1.0's data (WAITS-1.0-DATA). Cooldown recovery (it speeds the liquefying) not read: an "
-                           f"UNDERCOUNT of the swords{ASTERISK}"),
+                           f"1.0's data (WAITS-1.0-DATA; the swords count takes its Cooldown Recovery, MECHR39"
+                           f"){ASTERISK}"),
                  "play": f"Keep making Buried Blades near you, then use a skill from Ready Stance{ASTERISK}"}], 0.0
