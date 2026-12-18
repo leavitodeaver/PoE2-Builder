@@ -9596,6 +9596,10 @@ class Assumptions:
             mr39pl_life = stats.get("Life") if "Life" in stats else build.call("stats", fields=["Life"]).get("Life")
             mr39pl_mods, mr39pl_notes = mechr1.per_life_minion_mods(line_texts, number(mr39pl_life))
             stat_mods, stat_notes = stat_mods + mr39pl_mods, stat_notes + mr39pl_notes
+        if any(mechr1.MINION_LIFE_COLD.match(str(t_).strip()) for t_ in line_texts):  # (MECHR41: Rathpith's Cold line)
+            mr41mc_life = stats.get("Life") if "Life" in stats else build.call("stats", fields=["Life"]).get("Life")
+            mr41mc_mods, mr41mc_notes = mechr1.minion_life_cold_mods(line_texts, number(mr41mc_life))
+            stat_mods, stat_notes = stat_mods + mr41mc_mods, stat_notes + mr41mc_notes
         r10_groups = [g for g in build.groups() if g.get("enabled") is not False]
         r10_has = lambda gem, groups=r10_groups: [g for g in groups if any(  # noqa: E731
             x.get("name") == gem and x.get("enabled", True) for x in g.get("gems") or [])]

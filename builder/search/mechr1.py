@@ -4414,3 +4414,40 @@ def per_life_minion_mods(texts, life: float) -> tuple[list[dict], list[dict]]:
                              "is your Minions' plain line at the step count of YOUR maximum Life (whole hundreds). 1.0 "
                              "data 27491293 (UniqueMutatedVaalMinionDamageAndCritPerLife1)"),
                    "play": "More maximum Life raises your Minions' damage and crit chance with this outcome"}]
+
+
+# --- Rathpith Globe: "Minions deal 5% of your Life as additional Cold Damage with Attacks" (MECHR41; RESEARCH128 F4b) --
+# UniqueMinionAddedColdDamageMaximumLife1 (1.0 game 27491293 Mods: stat minion_attack_added_cold_damage_as_%_parent_
+# maximum_life, 5 to 5, no range). PoB MIS-parses it (vendor ModCache 8662): MinionModifier Life BASE 5 with the Attack
+# keyword, " your  as additional Cold Damage" left over, so the minions get no Cold Damage (an UNDERCOUNT). Read: the
+# minions' Attacks gain added Cold Damage of N% of YOUR maximum Life (min = max; "parent" = the minion's owner), PoB's
+# minion ColdMin / ColdMax BASE on the Attack keyword (as its "Minions deal N to M additional Attack ... Damage" lines);
+# your Life from PoB's stats at this resolve (a round behind for a what-if, as per_life_minion_mods). PoB's stray +5 Life
+# is taken back by the same mod with -5. Carriers of the stat: this mod only among Mods / PassiveSkills / SoulCoreStats /
+# UtilityFlaskBuffs / BuffTemplates / BuffDefinitions and the stat sets (checked: scratch/mechr41/carriers.py and
+# research128/statskill.py, game 27491293; poe2db not fetched: UNVERIFIED second source); the reader goes by the text, so
+# any other carrier is read too.
+MINION_LIFE_COLD = re.compile(r"^Minions deal (\d+(?:\.\d+)?)% of your (?:maximum )?Life as additional Cold Damage with "
+                              r"Attacks$", re.I)
+MINION_LIFE_COLD_ENTRY = "model-mechr41-minion-life-cold"
+
+
+def minion_life_cold_mods(texts, life: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for "Minions deal N% of your Life as additional Cold Damage with Attacks" at your `life` (above)."""
+    pct = sum(float(m.group(1)) for t in texts or () if (m := MINION_LIFE_COLD.match(str(t or "").strip())))
+    if pct <= 0:
+        return [], []
+    life = max(number(life), 0.0)
+    added = pct / 100 * life
+    count = sum(1 for t in texts or () if MINION_LIFE_COLD.match(str(t or "").strip()))
+    mods = [raw_mod("Life", "BASE", -float(m.group(1)), tag=MINION_LIFE_COLD_ENTRY, minion=True, keywords=["Attack"])
+            for t in texts or () if (m := MINION_LIFE_COLD.match(str(t or "").strip()))]
+    if added > 0:
+        mods += [raw_mod(stat, "BASE", added, tag=MINION_LIFE_COLD_ENTRY, minion=True, keywords=["Attack"])
+                 for stat in ("ColdMin", "ColdMax")]
+    return mods, [{"label": f"Minions: {pct:g}% of your Life as additional Cold Damage with Attacks*",
+                   "value": f"+{added:,.0f} Cold a minion Attack", "confidence": "HIGH", "entry": MINION_LIFE_COLD_ENTRY,
+                   "basis": (f"{pct:g}% of your {life:,.0f} maximum Life added as Cold Damage to your Minions' Attacks "
+                             f"(1.0 stat minion_attack_added_cold_damage_as_%_parent_maximum_life). PoB reads the line as "
+                             f"+{pct:g} minion Life on Attacks ({count} line{'s' if count != 1 else ''}): taken back"),
+                   "play": "More maximum Life adds Cold Damage to every Minion Attack with this line"}]
