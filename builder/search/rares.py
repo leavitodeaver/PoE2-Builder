@@ -992,8 +992,9 @@ _ALDUR_SAME = (
 # own Chaos output ConvertedAbyssModQuarterstaffChaosAndAilment1 "(86-99)% increased Chaos Damage" + "(14-23)% increased
 # Magnitude of Ailments you inflict" (the "Converted*" mods are the game's rune outputs: also ConvertedAbyssChaos-
 # Penetration, row 76's Chaos cell). A mod-level pair (aldur_pair): its damage line alone matches no "increased" row.
-# NOTE: these and row 76's lines are Desecrated rows (ctx.data.mods["Desecrated"]); Gear.aldur_trial converts the Item
-# pool only, so no offer moves today; legality.aldur_shape (real listed items) reads both.
+# NOTE: these and row 76's lines are Desecrated rows (ctx.data.mods["Desecrated"]): they reach an offer through
+# Gear.aldur_desecrated (ITEMS27, the Aldur rare's one Desecrated affix, with the Desecrated route switched on);
+# legality.aldur_shape (real listed items) reads both.
 ALDUR_HYBRID_AILMENT = {"Fire": "increased Ignite Magnitude", "Cold": "increased Freeze Buildup",
                         "Lightning": "increased Magnitude of Shock you inflict",
                         "Chaos": "increased Magnitude of Ailments you inflict"}
