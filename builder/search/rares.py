@@ -986,6 +986,33 @@ _ALDUR_SAME = (
 # 0.5. The old "Damage Penetrates" row matched neither, and the "Resistance" pass-through kept the line UNCHANGED under the
 # rune: Fire penetration kept where the game gives the rune's element (checked: grep of every 1.0 / 0.5 PoB Data/*.lua
 # for "Penetrate (15-25)%": these three plus the Chaos ConvertedAbyssChaosPenetration only).
+# (ITEMS27, the manager 18 Dec 00:11) poe2db's row 75, from the GAME data first (1.0 overlay ModVeiled / ModItem, game
+# 27464856): the quarterstaff Veiled hybrids AbyssModQuarterstaff{Amanamu,Kurgal,Ulaman}Prefix... "(86-99)% increased
+# <E> Damage" + "(14-23)% increased Ignite Magnitude / Freeze Buildup / Magnitude of Shock you inflict", and the game's
+# own Chaos output ConvertedAbyssModQuarterstaffChaosAndAilment1 "(86-99)% increased Chaos Damage" + "(14-23)% increased
+# Magnitude of Ailments you inflict" (the "Converted*" mods are the game's rune outputs: also ConvertedAbyssChaos-
+# Penetration, row 76's Chaos cell). A mod-level pair (aldur_pair): its damage line alone matches no "increased" row.
+# NOTE: these and row 76's lines are Desecrated rows (ctx.data.mods["Desecrated"]); Gear.aldur_trial converts the Item
+# pool only, so no offer moves today; legality.aldur_shape (real listed items) reads both.
+ALDUR_HYBRID_AILMENT = {"Fire": "increased Ignite Magnitude", "Cold": "increased Freeze Buildup",
+                        "Lightning": "increased Magnitude of Shock you inflict",
+                        "Chaos": "increased Magnitude of Ailments you inflict"}
+_ALDUR_HYBRID_SPANS = ((86, 99), (14, 23))
+
+
+def aldur_pair(lines: list[str], target: str) -> list[str] | None:
+    """Row 75: a hybrid's two range lines after the rune of `target`, or None when `lines` aren't that hybrid."""
+    if len(lines) != 2:
+        return None
+    m = re.match(rf"^{_NUM}% increased (Fire|Cold|Lightning|Chaos) Damage$", lines[0])
+    n = re.match(rf"^{_NUM}% (.+)$", lines[1])
+    if not (m and n) or (_aldur_span(m.group(1)), _aldur_span(n.group(1))) != _ALDUR_HYBRID_SPANS:
+        return None
+    if ALDUR_HYBRID_AILMENT.get(m.group(2)) != n.group(2):
+        return None
+    return [f"{m.group(1)}% increased {target} Damage", f"{n.group(1)}% {ALDUR_HYBRID_AILMENT[target]}"]
+
+
 _ALDUR_WEAPON_PEN = re.compile(rf"^(Hits|Attacks) with this Weapon Penetrate {_NUM}% (Fire|Cold|Lightning) Resistance$")
 _ALDUR_ELEMENT = re.compile(r"\b(Fire|Cold|Lightning)\b")
 
@@ -1182,7 +1209,7 @@ class AldurConverter:
             if ranges is None or len(ranges) != len(affix.lines):
                 self._memo[key] = affix if not any(_ALDUR_ELEMENT.search(x) for x in affix.lines) else None
             else:
-                lines = [aldur_line(x, target) for x in ranges]
+                lines = aldur_pair(ranges, target) or [aldur_line(x, target) for x in ranges]  # (ITEMS27: row 75)
                 if any(x is None for x in lines):
                     self._memo[key] = None
                 elif lines == ranges:
