@@ -154,13 +154,18 @@ CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 
 
 def read_cache_active() -> bool:
-    """POE2_READ_CACHE_ACTIVE (FASTA3): "1" keeps activeSkills' answers too (CACHED_READS_ACTIVE); unset or "0" off."""
+    """POE2_READ_CACHE_ACTIVE (FASTA3): unset or "1" keeps activeSkills' answers too (CACHED_READS_ACTIVE); "0" doesn't.
+    (PERF186) ON by default, as FASTA3's 29fffad74 made it on fast-a (never merged: the lane was parked), the manager's
+    10 Dec 17:03 ruling (an exact cache defaults ON once proven): FASTA3's POE2_READ_CACHE=check runs found no difference
+    (2b75b / 2b75d seeded POE2T18851 / 18853, and with finalize POE2T18856 / 18857), and PERF186's on its 3 builds. It
+    is the biggest repeat left after PERF186's passing reads: 3,451 / 3,255 / 1,736 identical activeSkills answers
+    over a fresh score of run1 / BT10 47 / BT9 46 (scratch/perf186/out/new_*.json)."""
     text = os.environ.get(READ_CACHE_ACTIVE_VARIABLE, "").strip().lower()
-    if text in ("", "0", "off"):
+    if text in ("0", "off"):
         return False
-    if text in ("1", "on"):
+    if text in ("", "1", "on"):
         return True
-    raise PobError(f"{READ_CACHE_ACTIVE_VARIABLE}={text!r}: unset or 0 (off), 1 (on)")
+    raise PobError(f"{READ_CACHE_ACTIVE_VARIABLE}={text!r}: unset or 1 (on), 0 (off)")
 
 
 # (R10 MODEL19, the manager 06:09 (1): "cache the busiest probe readings per PoB state") POE2_READ_CACHE_RATES:

@@ -203,7 +203,7 @@ def test_active_skills_check_asks_again(monkeypatch):
 
 
 def test_the_active_skills_switch(monkeypatch):
-    for text, want in (("", False), ("0", False), ("1", True), ("on", True)):
+    for text, want in (("", True), ("0", False), ("off", False), ("1", True), ("on", True)):  # (PERF186: on by default)
         monkeypatch.setenv(engine_module.READ_CACHE_ACTIVE_VARIABLE, text)
         assert engine_module.read_cache_active() is want
     monkeypatch.setenv(engine_module.READ_CACHE_ACTIVE_VARIABLE, "maybe")
