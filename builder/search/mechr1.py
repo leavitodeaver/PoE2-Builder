@@ -1576,8 +1576,8 @@ def surprise_on_break(texts: list[str], stats: dict, hit: dict | None, name: str
 #   it chains to 1 once r > 0: a row). (MECHR2, AUDIT97 NIT A67-335) A soak gained while Blood Harvest already keeps you
 #   Blood-Soaked adds nothing: r x (1 - h) of the uses gain one that counts;
 # - the Blood Coating support's "on killing a Bleeding target" (SupportBloodCoatingPlayer): coat_kill_gains (MECHR4: the adds killed a second, a lone boss 0).
-# Not read: "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you"
-# (UniqueBloodLossAppliesToBloodiedSkillsDamage1: needs the player's own Blood Loss; named).
+# Read elsewhere: "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you"
+# (UniqueBloodLossAppliesToBloodiedSkillsDamage1): parse-3 650ffa614, parse11_lines.blood_loss_added (PARSE20, 18 Dec).
 BLOOD_SOAKED_SKILLS = frozenset({"Cyclone", "Arctic Cyclone", "Blade Plunge", "Perforate", "Worldcutter", "Sword Slash"})
 SOAKED_ALWAYS = re.compile(r"^You are Blood-Soaked$", re.I)
 SOAKED_AFTER_READY = re.compile(r"^Gain Blood-Soaked after using a Skill from Ready Stance$", re.I)
