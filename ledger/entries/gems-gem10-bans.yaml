@@ -1,0 +1,643 @@
+# (GEMR32, 18 Dec 2026; TRAIN185 push blocker tests/test_cov66.py::test_every_code_ban_id_has_a_ledger_entry) The gem
+# lane's model ban ids (`NAME_ENTRY = "id"`, read in a request's forbidden entries) that had no ledger entry. Each is a
+# record only: kind model, no match, no replace, no stats, so it applies no line and moves no score or coverage count;
+# it lets the ban be offered and the audit name the reader. The evidence for each model is the comment block above its
+# constant in the file named.
+
+- id: model-gem12-planned-fuse
+  model: r10_gem12.PLANNED_FUSE_ENTRY
+  title: "Gem lane model (r10_gem12.PLANNED_FUSE_ENTRY): planned fuse"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gem12.py PLANNED_FUSE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gem12.py (PLANNED_FUSE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gem13-meginords-pride
+  model: r10_gem13.MEGINORD_ENTRY
+  title: "Gem lane model (r10_gem13.MEGINORD_ENTRY): meginords pride"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gem13.py MEGINORD_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gem13.py (MEGINORD_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gem13-prolonged-electrocution
+  model: r10_gem13.PROLONGED_ENTRY
+  title: "Gem lane model (r10_gem13.PROLONGED_ENTRY): prolonged electrocution"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gem13.py PROLONGED_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gem13.py (PROLONGED_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gem13-overpowering-fury
+  model: r10_gem13.FURY_ENTRY
+  title: "Gem lane model (r10_gem13.FURY_ENTRY): overpowering fury"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gem13.py FURY_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gem13.py (FURY_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gem13-unstable-ground
+  model: r10_gem13.UNSTABLE_ENTRY
+  title: "Gem lane model (r10_gem13.UNSTABLE_ENTRY): unstable ground"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gem13.py UNSTABLE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gem13.py (UNSTABLE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gem13-sharpened-blades
+  model: r10_gem13.SHARPENED_ENTRY
+  title: "Gem lane model (r10_gem13.SHARPENED_ENTRY): sharpened blades"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gem13.py SHARPENED_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gem13.py (SHARPENED_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gem13-combustion
+  model: r10_gem13.COMBUSTION_ENTRY
+  title: "Gem lane model (r10_gem13.COMBUSTION_ENTRY): combustion"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gem13.py COMBUSTION_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gem13.py (COMBUSTION_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr1-quench
+  model: r10_gemr1.QUENCH_ENTRY
+  title: "Gem lane model (r10_gemr1.QUENCH_ENTRY): quench"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py QUENCH_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (QUENCH_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr1-spectral-family
+  model: r10_gemr1.SPECTRAL_FAMILY_ENTRY
+  title: "Gem lane model (r10_gemr1.SPECTRAL_FAMILY_ENTRY): spectral family"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py SPECTRAL_FAMILY_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (SPECTRAL_FAMILY_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr1-stunforged
+  model: r10_gemr1.STUNFORGED_ENTRY
+  title: "Gem lane model (r10_gemr1.STUNFORGED_ENTRY): stunforged"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py STUNFORGED_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (STUNFORGED_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr17-molten-shockwave
+  model: r10_gemr1.MOLTEN_SHOCKWAVE_ENTRY
+  title: "Gem lane model (r10_gemr1.MOLTEN_SHOCKWAVE_ENTRY): molten shockwave"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py MOLTEN_SHOCKWAVE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (MOLTEN_SHOCKWAVE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr17-molten-forged
+  model: r10_gemr1.MOLTEN_FORGED_ENTRY
+  title: "Gem lane model (r10_gemr1.MOLTEN_FORGED_ENTRY): molten forged"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py MOLTEN_FORGED_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (MOLTEN_FORGED_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr1-viridis-lead
+  model: r10_gemr1.VIRIDI_ENTRY
+  title: "Gem lane model (r10_gemr1.VIRIDI_ENTRY): viridis lead"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py VIRIDI_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (VIRIDI_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr1-ancestral-advantage
+  model: r10_gemr1.ADVANTAGE_ENTRY
+  title: "Gem lane model (r10_gemr1.ADVANTAGE_ENTRY): ancestral advantage"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py ADVANTAGE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (ADVANTAGE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr1-imminent-doom
+  model: r10_gemr1.IMMINENT_ENTRY
+  title: "Gem lane model (r10_gemr1.IMMINENT_ENTRY): imminent doom"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py IMMINENT_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (IMMINENT_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr1-blade-eruption
+  model: r10_gemr1.BLADE_ERUPTION_ENTRY
+  title: "Gem lane model (r10_gemr1.BLADE_ERUPTION_ENTRY): blade eruption"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py BLADE_ERUPTION_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (BLADE_ERUPTION_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr2-dark-torture
+  model: r10_gemr1.DARK_TORTURE_ENTRY
+  title: "Gem lane model (r10_gemr1.DARK_TORTURE_ENTRY): dark torture"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py DARK_TORTURE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (DARK_TORTURE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr2-hyrris-draw
+  model: r10_gemr1.HYRRI_ENTRY
+  title: "Gem lane model (r10_gemr1.HYRRI_ENTRY): hyrris draw"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py HYRRI_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (HYRRI_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr3-enduring-legacy
+  model: r10_gemr1.ENDURING_LEGACY_ENTRY
+  title: "Gem lane model (r10_gemr1.ENDURING_LEGACY_ENTRY): enduring legacy"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py ENDURING_LEGACY_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (ENDURING_LEGACY_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr3-escalating-totems
+  model: r10_gemr1.ESCALATING_ENTRY
+  title: "Gem lane model (r10_gemr1.ESCALATING_ENTRY): escalating totems"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py ESCALATING_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (ESCALATING_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr3-font-of-anger
+  model: r10_gemr1.FONT_OF_ANGER_ENTRY
+  title: "Gem lane model (r10_gemr1.FONT_OF_ANGER_ENTRY): font of anger"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py FONT_OF_ANGER_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (FONT_OF_ANGER_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr3-growing-storm
+  model: r10_gemr1.GROWING_STORM_ENTRY
+  title: "Gem lane model (r10_gemr1.GROWING_STORM_ENTRY): growing storm"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py GROWING_STORM_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (GROWING_STORM_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr4-fangs-of-agnar
+  model: r10_gemr1.FANGS_ENTRY
+  title: "Gem lane model (r10_gemr1.FANGS_ENTRY): fangs of agnar"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py FANGS_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (FANGS_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr4-lundaras-gale
+  model: r10_gemr1.LG_ENTRY
+  title: "Gem lane model (r10_gemr1.LG_ENTRY): lundaras gale"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py LG_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (LG_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr5-see-red
+  model: r10_gemr1.SEE_RED_ENTRY
+  title: "Gem lane model (r10_gemr1.SEE_RED_ENTRY): see red"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py SEE_RED_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (SEE_RED_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr5-seviras-malice
+  model: r10_gemr1.SEVIRAS_MALICE_ENTRY
+  title: "Gem lane model (r10_gemr1.SEVIRAS_MALICE_ENTRY): seviras malice"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py SEVIRAS_MALICE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (SEVIRAS_MALICE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr5-silas-hunger
+  model: r10_gemr1.SILAS_ENTRY
+  title: "Gem lane model (r10_gemr1.SILAS_ENTRY): silas hunger"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py SILAS_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (SILAS_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr6-vampiric-boost
+  model: r10_gemr1.VAMPIRIC_ENTRY
+  title: "Gem lane model (r10_gemr1.VAMPIRIC_ENTRY): vampiric boost"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py VAMPIRIC_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (VAMPIRIC_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr7-eviscerate-strikes
+  model: r10_gemr1.EVISCERATE_ENTRY
+  title: "Gem lane model (r10_gemr1.EVISCERATE_ENTRY): eviscerate strikes"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py EVISCERATE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (EVISCERATE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr7-kinetic-overload-buildup
+  model: r10_gemr1.KINETIC_ENTRY
+  title: "Gem lane model (r10_gemr1.KINETIC_ENTRY): kinetic overload buildup"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py KINETIC_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (KINETIC_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr8-maligaro-blades
+  model: r10_gemr1.MALIGARO_ENTRY
+  title: "Gem lane model (r10_gemr1.MALIGARO_ENTRY): maligaro blades"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py MALIGARO_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (MALIGARO_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr8-cluster-trap-bombs
+  model: r10_gemr1.CLUSTER_TRAP_ENTRY
+  title: "Gem lane model (r10_gemr1.CLUSTER_TRAP_ENTRY): cluster trap bombs"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py CLUSTER_TRAP_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (CLUSTER_TRAP_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr8-freezing-trap-fragments
+  model: r10_gemr1.FREEZING_TRAP_ENTRY
+  title: "Gem lane model (r10_gemr1.FREEZING_TRAP_ENTRY): freezing trap fragments"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py FREEZING_TRAP_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (FREEZING_TRAP_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr20-chain-reaction
+  model: r10_gemr1.CHAIN_REACTION_ENTRY
+  title: "Gem lane model (r10_gemr1.CHAIN_REACTION_ENTRY): chain reaction"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py CHAIN_REACTION_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (CHAIN_REACTION_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr21-calculated-traps
+  model: r10_gemr1.CALCULATED_TRAPS_ENTRY
+  title: "Gem lane model (r10_gemr1.CALCULATED_TRAPS_ENTRY): calculated traps"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py CALCULATED_TRAPS_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (CALCULATED_TRAPS_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr21-swift-affliction-magnitude
+  model: r10_gemr1.SWIFT_MAGNITUDE_ENTRY
+  title: "Gem lane model (r10_gemr1.SWIFT_MAGNITUDE_ENTRY): swift affliction magnitude"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py SWIFT_MAGNITUDE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (SWIFT_MAGNITUDE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr25-heavy-projectiles-damage
+  model: r10_gemr1.HEAVY_PROJECTILES_ENTRY
+  title: "Gem lane model (r10_gemr1.HEAVY_PROJECTILES_ENTRY): heavy projectiles damage"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py HEAVY_PROJECTILES_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (HEAVY_PROJECTILES_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr26-flicker-repeats
+  model: r10_gemr1.FLICKER_ENTRY
+  title: "Gem lane model (r10_gemr1.FLICKER_ENTRY): flicker repeats"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py FLICKER_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (FLICKER_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr27-siege-mirages
+  model: r10_gemr1.SIEGE_ENTRY
+  title: "Gem lane model (r10_gemr1.SIEGE_ENTRY): siege mirages"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py SIEGE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (SIEGE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr22-pact-life
+  model: r10_gemr1.PACT_ENTRY
+  title: "Gem lane model (r10_gemr1.PACT_ENTRY): pact life"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py PACT_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (PACT_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr24-pact-supply
+  model: r10_gemr1.PACT_SUPPLY_ENTRY
+  title: "Gem lane model (r10_gemr1.PACT_SUPPLY_ENTRY): pact supply"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py PACT_SUPPLY_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (PACT_SUPPLY_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr9-ignite-latch
+  model: r10_gemr1.IGNITE_LATCH_ENTRY
+  title: "Gem lane model (r10_gemr1.IGNITE_LATCH_ENTRY): ignite latch"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py IGNITE_LATCH_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (IGNITE_LATCH_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr10-frostflame-nova-lock
+  model: r10_gemr1.NOVA_LOCK_ENTRY
+  title: "Gem lane model (r10_gemr1.NOVA_LOCK_ENTRY): frostflame nova lock"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py NOVA_LOCK_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (NOVA_LOCK_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr10-crushing-earth-stages
+  model: r10_gemr1.CRUSHING_ENTRY
+  title: "Gem lane model (r10_gemr1.CRUSHING_ENTRY): crushing earth stages"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py CRUSHING_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (CRUSHING_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr12-vipers-bite
+  model: r10_gemr1.VB_ENTRY
+  title: "Gem lane model (r10_gemr1.VB_ENTRY): vipers bite"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py VB_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (VB_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr13-cobra-lash
+  model: r10_gemr1.CL_ENTRY
+  title: "Gem lane model (r10_gemr1.CL_ENTRY): cobra lash"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py CL_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (CL_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr13-lunar-bombardment
+  model: r10_gemr1.LB_ENTRY
+  title: "Gem lane model (r10_gemr1.LB_ENTRY): lunar bombardment"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py LB_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (LB_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr14-shock-and-awe
+  model: r10_gemr1.SA_ENTRY
+  title: "Gem lane model (r10_gemr1.SA_ENTRY): shock and awe"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py SA_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (SA_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr14-nightmare
+  model: r10_gemr1.NM_ENTRY
+  title: "Gem lane model (r10_gemr1.NM_ENTRY): nightmare"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py NM_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (NM_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr16-wasting-torment
+  model: r10_gemr1.WASTING_ENTRY
+  title: "Gem lane model (r10_gemr1.WASTING_ENTRY): wasting torment"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py WASTING_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (WASTING_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr17-ambush-sets
+  model: r10_gemr1.AMBUSH_SET_ENTRY
+  title: "Gem lane model (r10_gemr1.AMBUSH_SET_ENTRY): ambush sets"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py AMBUSH_SET_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (AMBUSH_SET_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr23-worldcutter-stages
+  model: r10_gemr1.WORLDCUTTER_ENTRY
+  title: "Gem lane model (r10_gemr1.WORLDCUTTER_ENTRY): worldcutter stages"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py WORLDCUTTER_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (WORLDCUTTER_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr23-blessing-of-lunaris
+  model: r10_gemr1.LUNARIS_ENTRY
+  title: "Gem lane model (r10_gemr1.LUNARIS_ENTRY): blessing of lunaris"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py LUNARIS_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (LUNARIS_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr24-rending-dash-blood-loss
+  model: r10_gemr1.RENDING_ENTRY
+  title: "Gem lane model (r10_gemr1.RENDING_ENTRY): rending dash blood loss"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py RENDING_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (RENDING_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr28-foul-eye-beam
+  model: r10_gemr1.FOUL_EYE_ENTRY
+  title: "Gem lane model (r10_gemr1.FOUL_EYE_ENTRY): foul eye beam"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py FOUL_EYE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (FOUL_EYE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr28-beetle-swarm
+  model: r10_gemr1.BEETLE_ENTRY
+  title: "Gem lane model (r10_gemr1.BEETLE_ENTRY): beetle swarm"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py BEETLE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (BEETLE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr31-soulrend-repeats
+  model: r10_gemr1.SOULREND_ENTRY
+  title: "Gem lane model (r10_gemr1.SOULREND_ENTRY): soulrend repeats"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py SOULREND_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (SOULREND_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
+
+- id: model-gemr31-sulphite-intoxication
+  model: r10_gemr1.SULPHITE_ENTRY
+  title: "Gem lane model (r10_gemr1.SULPHITE_ENTRY): sulphite intoxication"
+  kind: model
+  confidence: see the model's note
+  status: proposed
+  sources: ["builder/search/r10_gemr1.py SULPHITE_ENTRY"]
+  notes: >-
+    The ban id of the model read in builder/search/r10_gemr1.py (SULPHITE_ENTRY); a request forbidding this id turns that model off.
+    A record only (no match / replace / stats): it changes no calculation. Evidence: the comment above the constant.
