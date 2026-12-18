@@ -13934,6 +13934,11 @@ def _covered(uses: float, chance: float, duration: float) -> float:
 # square root). Grounds read without ground_stay (bosses.stay_share called directly) don't take it (UNDERCOUNT, small).
 # The tamed beast's grounds (~13779) take it too: they come from the player twin's own daemon skill (RESEARCH80 R80-3),
 # read as "you create" (MEDIUM; UNVERIFIED that the game counts them as yours).
+# (MECHR38; MECHR20's named UNDER) The sweep of the readers outside ground_stay: the tamed beast's grounds at the boss
+# (beast_ground_damage's gate) and round you (beast_ground_you), and you on your own Shocked / Chilled / Ignited Ground
+# (_on_own_shocked_ground, _on_own_ground: the radius against your distance) take the same factor. The 14 direct
+# bosses.stay_share callers are not Ground Surfaces (hammers, flights, totems, walls, spears, vines, fissures, clouds, a
+# firestorm, a banner; checked by reading each, scratch/mechr38/named.tsv row 21), nor the beasts' bursts (Beacons, orbs).
 GROUND_SURFACE_MORE = re.compile(r"^(\d+(?:\.\d+)?)% (more|less) Area of Effect of Ground Surfaces you create$", re.I)
 
 
@@ -14309,7 +14314,7 @@ def beast_ground_you(stats: dict, grounds: list[dict] | None, kind: str) -> tupl
         up = beast_ground_share(stats, [g], kind)[0]
         if up <= 0:
             continue
-        r = number(g.get("radius")) or SHOCKED_GROUND_RADIUS
+        r = (number(g.get("radius")) or SHOCKED_GROUND_RADIUS) * ground_surface_scale(stats)  # (MECHR38: Coagulation)
         reach = g.get("reach")
         a = number(reach[0]) if reach else 0.0
         if a <= 0:
@@ -14377,7 +14382,7 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
                          + "".join(f"; row, {label}: {dps * every / number(sec) if number(sec) > 0 else 0.0:.1f} a second"
                                    for sec, label in g.get("every_rows") or ()) + ")")  # (BEAST11; BEAST12 every_rows)
             continue
-        reach, radius = g.get("reach"), number(g.get("radius")) or SHOCKED_GROUND_RADIUS
+        reach, radius = g.get("reach"), (number(g.get("radius")) or SHOCKED_GROUND_RADIUS) * ground_surface_scale(stats)  # (MECHR38)
         if not models.beast_at_boss(reach, radius, size):
             continue
         share = beast_ground_share(stats, [g], g.get("type") or "")[0]
@@ -15041,13 +15046,13 @@ def _on_own_shocked_ground(lines: list[str], stats: dict) -> tuple[object, str]:
     if (radii := stats.get("_sg_radii")) is not None:  # (MECH58: each source's own radius)
         off = 1.0
         for up, radius in radii:
-            off *= 1.0 - up if radius >= metres else 1.0
+            off *= 1.0 - up if radius * ground_surface_scale(stats) >= metres else 1.0  # (MECHR38: Coagulation)
         if 1.0 - off < share:
             share = 1.0 - off
             how = f"{how}; only the grounds that reach {metres:g} m from the boss count for you"
         if share < MIN_UPTIME:
             return 0.0, f"you stand {metres:g} m from the boss, outside your Shocked Ground (each source's radius)"
-    elif metres > SHOCKED_GROUND_RADIUS:
+    elif metres > SHOCKED_GROUND_RADIUS * ground_surface_scale(stats):  # (MECHR38)
         return 0.0, f"you stand {metres:g} m from the boss, outside your Shocked Ground ({SHOCKED_GROUND_RADIUS:g} m assumed)"
     return _box(share, f"in your own Shocked Ground at the boss {share:.0%} of the fight ({shared(share)}): {how}; your own "
                        f"ground counts (the user, 11 Nov 2026; MEDIUM, not tested in game)")
@@ -15083,8 +15088,8 @@ def _on_own_ground(kind: str):
         if share < MIN_UPTIME:
             return 0.0, f"no {kind} Ground of your own at the boss (enemy-made ground not counted on a lone boss)"
         metres = _boss_metres(stats)
-        if metres > radius:
-            return 0.0, (f"you stand {metres:g} m from the boss, outside your {kind} Ground ({radius:g} m"
+        if metres > radius * ground_surface_scale(stats):  # (MECHR38: Coagulation widens your own ground)
+            return 0.0, (f"you stand {metres:g} m from the boss, outside your {kind} Ground ({radius * ground_surface_scale(stats):g} m"
                          f"{'' if kind == 'Ignited' else ', LOW'}; standing in it: on {share:.0%} of the fight)")
         return _box(share, f"in your own {kind} Ground at the boss {share:.0%} of the fight ({shared(share)}): {how}; "
                            f"your own ground counts (as the user ruled for Shocked Ground, 11 Nov 2026; MEDIUM; "
