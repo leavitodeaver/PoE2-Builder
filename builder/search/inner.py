@@ -8347,7 +8347,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # stand-in that replaced a real line in place gets that line back (ledger.replaced_line, carried at the replacement)
     from builder import ledger as ledger_lines
 
-    pob_code, pob_code_removed = codes.user_code(xml, ledger_lines.replaced_line, ledger_lines.added_standin)
+    pob_code, pob_code_removed = codes.user_code(xml, ledger_lines.replaced_line, ledger_lines.added_beside)
     groups = build.groups()
     conditions = search.conditions.describe()
     quests = search.conditions.quests()

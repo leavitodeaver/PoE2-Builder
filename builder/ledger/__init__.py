@@ -205,16 +205,78 @@ def item_lines(lines: list[str]) -> list[str]:
     return out
 
 
+_NUMBER_TOKEN = re.compile(r"\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)|-?\d+(?:\.\d+)?")
+_STANDIN = re.compile(r"^LedgerShare:(\w+) (.*)$")
+
+
+@lru_cache(maxsize=1)
+def _share_candidates() -> dict[str, list[tuple[Entry, str]]]:
+    """(PBEXPORT10, the manager 18 Dec 06:18) For each `pob_wrong` share entry's condition name: the entry and every game
+    text it matches (every mod table's lines and every unique's lines in the game data: the lines a stand-in of it can
+    have replaced; scratch/pbexport10/share_sweep2.py: The Lethal Draw's, Indigon's two, the Alloy "while missing Runic
+    Ward" affixes)."""
+    from builder.data import GameData
+
+    data = GameData()
+    texts: set[str] = set()
+    for rows in (getattr(data, "mods", None) or {}).values():
+        for row in rows:
+            texts.update(v for k, v in row.items() if k.isdigit() and isinstance(v, str))
+    for unique in getattr(data, "uniques", None) or []:
+        texts.update(re.sub(r"^(?:\{[^}]*\})*", "", line).strip() for line in (unique.get("raw") or "").split("\n"))
+    out: dict[str, list[tuple[Entry, str]]] = {}
+    for entry in entries():
+        first = (entry.replace or [""])[0] if entry.kind == "pob_wrong" else ""
+        if not (m := SYNTAX.match(str(first))) or m.group(1) != "share":
+            continue
+        out.setdefault(m.group(2), []).extend((entry, text) for text in sorted(texts) if text and entry.matches(text))
+    return out
+
+
 def replaced_line(standin: str) -> str | None:
-    """(PBEXPORT10) The real line a stand-in replaced in place (STANDINS_REPLACED), or None (added beside its line,
-    ambiguous, or never seen in this process)."""
-    return STANDINS_REPLACED.get(standin)
+    """(PBEXPORT10) The real line a LedgerShare stand-in replaced in place, or None (added beside its line, ambiguous,
+    or not a stand-in of a `pob_wrong` share entry). First the line carried at the replacement in this process
+    (STANDINS_REPLACED); else (the manager 18 Dec 06:18: the item may have been corrected in a pool worker) re-derived
+    from the ledger: each game text the entry matches, with the stand-in's numbers put in its number slots in order,
+    counts only if the entry turns it back into exactly this stand-in; one such line, or None (never a guess)."""
+    if standin in STANDINS_REPLACED:
+        return STANDINS_REPLACED[standin]
+    if not (m := _STANDIN.match(standin)):
+        return None
+    numbers = _NUMBER_TOKEN.findall(m.group(2))
+    found = set()
+    for entry, text in _share_candidates().get(m.group(1), []):
+        slots = list(_NUMBER_TOKEN.finditer(text))
+        if len(slots) != len(numbers):
+            continue
+        pieces, at = [], 0
+        for slot, number in zip(slots, numbers):
+            pieces += [text[at:slot.start()], number]
+            at = slot.end()
+        line = "".join(pieces) + text[at:]
+        lines = entry.translate(line)
+        if lines and _item_form(lines[0]) == standin:
+            found.add(line)
+    return found.pop() if len(found) == 1 else None
+
+
+def added_beside(standin: str, item_lines_: list[str]) -> bool:
+    """(PBEXPORT10) Whether this stand-in was added BESIDE a line the item still has (the real line stays: the stand-in
+    is left out of the user's code): known in this process (STANDINS_ADDED, never replaced in place), or one of the
+    item's own lines (tags stripped) is a `pob_gap` line whose item form gives it, wherever the item was corrected."""
+    if standin in STANDINS_ADDED and standin not in STANDINS_REPLACED:
+        return True
+    for line in item_lines_:
+        if not line or line.startswith("Ledger"):
+            continue
+        if (translated := translate(line)) and translated[0].on_items and standin in map(_item_form, translated[1]):
+            return True
+    return False
 
 
 def added_standin(standin: str) -> bool:
-    """(PBEXPORT10) Whether this stand-in was added beside its line (the real line stays in the item) and never replaced
-    one in place."""
-    return standin in STANDINS_ADDED and standin not in STANDINS_REPLACED
+    """(PBEXPORT10) added_beside() on what this process saw alone (no item lines)."""
+    return added_beside(standin, [])
 
 
 def _number(text: str) -> bool:

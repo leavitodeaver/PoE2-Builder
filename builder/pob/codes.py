@@ -61,8 +61,10 @@ _XML_QUOTES = {"&apos;": "'", "&quot;": '"'}
 _XML_QUOTES_BACK = {"'": "&apos;", '"': "&quot;"}
 
 
-def _decide(line: str, replaced: Callable[[str], str | None], added: Callable[[str], bool]) -> tuple[str, str | None]:
-    """(what, the line to write) for one item line: (None, line) for a line that isn't a stand-in."""
+def _decide(line: str, replaced: Callable[[str], str | None], added: Callable[[str, list[str]], bool],
+            others: list[str]) -> tuple[str, str | None]:
+    """(what, the line to write) for one item line: ("", line) for a line that isn't a stand-in. `others`: the item's
+    lines as plain text (tags stripped, unescaped), for `added` to find the real line a stand-in sits beside."""
     tags, core = _LINE_TAGS.match(line.strip()).groups()
     if core.startswith(ALWAYS_ADDED):
         return LEFT_OUT, None
@@ -70,17 +72,19 @@ def _decide(line: str, replaced: Callable[[str], str | None], added: Callable[[s
         return "", line
     # (the item text sits in the XML escaped: PoB writes "Flask's" as "Flask&apos;s"; the ledger keys the plain text)
     plain = unescape(core, _XML_QUOTES)
+    # (the manager 18 Dec 06:18) ADDED first: a stand-in whose real line the item still has is never put back (it
+    # would show twice), whatever process corrected the item; only then one that replaced its line in place
+    if "{custom}" in tags or added(plain, others):
+        return LEFT_OUT, None
     if (original := replaced(plain)) is not None:
         return RESTORED, tags.replace("{custom}", "") + escape(original, _XML_QUOTES_BACK)
-    if "{custom}" in tags or added(plain):
-        return LEFT_OUT, None
     return KEPT, line
 
 
 def user_xml(xml: str, replaced: Callable[[str], str | None] = lambda _: None,
-             added: Callable[[str], bool] = lambda _: False) -> tuple[str, list[tuple[str, str, str]]]:
+             added: Callable[[str, list[str]], bool] = lambda *_: False) -> tuple[str, list[tuple[str, str, str]]]:
     """The build XML for the user's PoB: each item's stand-ins (the note above) left out, or put back to the real line
-    they replaced (`replaced`: ledger.replaced_line; `added`: ledger.added_standin). Returns it and the (slot or
+    they replaced (`replaced`: ledger.replaced_line; `added`: ledger.added_beside, given the item's own lines). Returns it and the (slot or
     "item <id>", stand-in, what) of each: "left out", "restored" (then "restored: <line>") or "kept". An item that loses
     a line from its implicit block gets "Implicits: N" lowered by as many; an item with any line changed loses its
     <ModRange> children: their ids count the item's mod lines by position, so they would land on the wrong lines; PoB
@@ -98,7 +102,8 @@ def user_xml(xml: str, replaced: Callable[[str], str | None] = lambda _: None,
         cut = inner.find("<")
         text, children = (inner, "") if cut < 0 else (inner[:cut], inner[cut:])
         lines = text.split("\n")
-        decided = [_decide(line, replaced, added) for line in lines]
+        others = [unescape(_LINE_TAGS.match(line.strip()).group(2), _XML_QUOTES) for line in lines]
+        decided = [_decide(line, replaced, added, others) for line in lines]
         if not any(what for what, _ in decided):
             return match.group(0)
         item_id = re.search(r'\bid="(\d+)"', head)
@@ -158,7 +163,7 @@ def changes_note(changes: list[tuple[str, str, str]]) -> str:
 
 
 def user_code(xml: str, replaced: Callable[[str], str | None] = lambda _: None,
-              added: Callable[[str], bool] = lambda _: False) -> tuple[str, list[tuple[str, str, str]]]:
+              added: Callable[[str, list[str]], bool] = lambda *_: False) -> tuple[str, list[tuple[str, str, str]]]:
     """The PoB code handed to the user for build XML (user_xml, with changes_note at the top of the Notes tab when it
     changed or kept anything), and the changes."""
     out, changes = user_xml(xml, replaced, added)
