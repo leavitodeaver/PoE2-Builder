@@ -6478,6 +6478,23 @@ def with_main_share(build: Build, stats: dict, main: models.Skill | None) -> dic
     return {**stats, "_main_share": main_time_share(build, main)}
 
 
+def hiltless_blood_loss(build: Build, main: models.Skill | None, texts: list[str], raw: dict, pb: float,
+                        how: str) -> tuple[list[dict], list[dict]]:
+    """(PARSE20, PARSE14's row) (mods, notes) for Hiltless's "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical
+    Damage per 10 Blood Loss on you" (parse11_lines.blood_loss_added): the main skill's uses that consume Blood-Soaked
+    are those NOT in Blood Stance (KeywordPopups BloodSoaked) that find it: pb x (plain + ready + sand) of `raw`, the
+    stance shares before the coats (mechr1.stance_shares / channel_shares)."""
+    if main is None or not any(p11_lines.BLOOD_LOSS_ADDED.match(str(t).strip()) for t in texts):
+        return [], []
+    consumed = min(max(number(pb), 0.0), 1.0) * sum(max(number(raw.get(k)), 0.0) for k in ("plain", "ready", "sand"))
+    life = number(build.call("stats", fields=["Life"]).get("Life"))
+    adds, notes = p11_lines.blood_loss_added(texts, main.name, consumed, life, how)
+    mods = [m for skill, lo, hi in adds for m in (
+        models.raw_mod("PhysicalMin", "BASE", lo, skill, tag=p11_lines.BLOOD_LOSS_ADDED_TAG, keywords=["Attack"]),
+        models.raw_mod("PhysicalMax", "BASE", hi, skill, tag=p11_lines.BLOOD_LOSS_ADDED_TAG, keywords=["Attack"]))]
+    return mods, notes
+
+
 def minion_death_share(build: Build, main: models.Skill | None) -> dict:
     """(MECHR4, the manager's row 1, an OVERCOUNT before) {models.SACRIFICE_SHARE_STAT: the main skill's share of the
     fight} for a models.minion_deaths call: its own-use sources (Sacrifice, the main's Minion Pact) read the main's uses
@@ -13846,12 +13863,14 @@ class Assumptions:
                 mr1sv_bhow = (f"coats: {'; '.join(mr1sv_parts)} (Blood-Soaked starts enhance {mr1sv_pb:.0%} of the "
                               f"channel, Sand-Ingrained {mr1sv_ps:.0%})") if mr1sv_parts else ""
             mr1sv_both = mechr1.both_entries(mr1sv_st)  # (MECHR2 A67-341: Prowess enters Blood AND Sand at once)
-            mr1sv_shares = mechr1.coat_shares(
-                mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window else
-                mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both), mr1sv_pb, mr1sv_ps)
+            mr1sv_raw0 = (mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window
+                          else mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both))
+            mr1sv_shares = mechr1.coat_shares(mr1sv_raw0, mr1sv_pb, mr1sv_ps)
             hand_notes = hand_notes + mechr1.stance_set_never(  # (MECHR25: a stance-only set with no use in its stance)
                 main.name, mr1sv_shares, (group.get("skills") or [{}])[(group.get("mainActiveSkill") or 1) - 1]
                 .get("statSets") if 0 < (group.get("mainActiveSkill") or 1) <= len(group.get("skills") or []) else None)
+            hl20_mods, hl20_notes = hiltless_blood_loss(build, main, line_texts, mr1sv_raw0, mr1sv_pb, mr1sv_bhow)
+            hand_mods, hand_notes = hand_mods + hl20_mods, hand_notes + hl20_notes  # (PARSE20: Hiltless)
             # (MECHR4 row b: the main's Sand Disks a second, for Eroding Sands in conditions, a round behind; MECHR7:
             # disk HITS on the boss a second, each moving disk at its path's hits, mechr1.disk_path_model)
             mr7dp_lines = r10_models10.build_lines(build)
@@ -13963,6 +13982,13 @@ class Assumptions:
             if abs(mr14bg_added) > 1e-9:
                 hand_mods = hand_mods + [models.added_input("PlungeBloodGround", mr14bg_added)]
             hand_notes = hand_notes + mr14bg_notes
+            if any(p11_lines.BLOOD_LOSS_ADDED.match(t.strip()) for t in line_texts):  # (PARSE20: Hiltless, a consumer)
+                hl20_pb, _, hl20_parts = mechr1.coat_chances(
+                    line_texts, main.name, mr4bp_r, number(getattr(build, "blood_harvest", 0.0)), mr4bp_u, 0.0,
+                    coat_kills(build, main, stats, found, line_texts))
+                hl20_mods, hl20_notes = hiltless_blood_loss(build, main, line_texts, mr4bp_shares, hl20_pb,
+                                                            "; ".join(hl20_parts))
+                hand_mods, hand_notes = hand_mods + hl20_mods, hand_notes + hl20_notes
         if main is not None and rules10.on():
             # (MECHR5 row 2, mechr1.SIDE_STANCE_DISKS' note: the Sand Stance entries left for an Eroding Sands skill
             # beside the main, for conditions.break_others, a round behind; only with such a group)
