@@ -926,3 +926,53 @@
     checked on real PoB with a Pin source (UNVERIFIED live; pure tests only).
   sources: ["builder/search/mechr1.py (shredding_force_mods)", "builder/search/assumptions.py (models())"]
   status: proposed
+- id: model-mechr32-kill-capped
+  title: 'Ripping Blade / Heavy Blade: "N% ... per Enemy killed Recently, up to a maximum of M%"'
+  kind: model
+  model: killed_recently_lines
+  match: '^.*?\d+(?:\.\d+)?% (?:increased|reduced) .+? per (?:Enemy|Target) killed Recently, up to a maximum of \d+(?:\.\d+)?%$'
+  stats: [sword_notable_attack_speed_+%_per_enemy_killed_recently_with_cap, sword_notable_attack_speed_+%_per_enemy_killed_recently_cap,
+          sword_notable_area_of_effect_+%_per_enemy_killed_recently_with_cap, sword_notable_area_of_effect_+%_per_enemy_killed_recently_cap]
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR32 (MECHR26's unread rows 580 / 581 / 1152 / 1153, an UNDERCOUNT wherever the build kills). PoB's pattern wants
+    "up to N%", so the line keeps a remainder and PoB applies none of it (POE2T32480; Item.lua 2761). Read as the mean of
+    min(N x n, M), n ~ Poisson(4 s x the build's ENEMY Kills a second: the boss preset's adds or a mapping request's packs
+    at clear speed); a lone boss 0. Heavy Blade's "Sword Skills have" body is PoB's AreaOfEffect INC on the Sword flag (PoB
+    parses no such line). POE2T32481 / 32482 (Cyclone, 0.5 Kills/s in the probe only): Speed 3.018 -> 3.087, equal to
+    PoB's plain 4% line; area +6%.
+  sources: ["builder/search/recovery.py (KILLED_CAPPED, capped_kill_mean)"]
+  status: proposed
+- id: model-mechr32-for-honour
+  title: 'For Honour: "Skills gain N Glory when you use a Boosted Skill"'
+  kind: model
+  model: glory_plan
+  match: '^Skills gain \d+(?:\.\d+)? Glory when you use a Boosted Skill$'
+  stats: [active_skill_generates_X_glory_per_boosted_skill_use]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR32 (MECHR26's unread row 643, an UNDERCOUNT; r10_models10 had it "not read yet"). Each Glory skill gains N a
+    Boosted use of the main skill: its uses a second at its fight share x r10_models10.main_boosted_share (the build's own
+    boost sources; none: 0). Not scaled by increased Glory generation (as the flat lines); a Glory main's own uses left
+    out; side skills' Boosted uses not read (named). POE2T32483 (War Banner, 50% Boosted in the probe only): +0.60
+    Glory/s, its uses 0.0523 -> 0.0583/s.
+  sources: ["builder/search/models.py (GLORY_BOOSTED, glory_plan)", "builder/search/assumptions.py (glory_stats)"]
+  status: proposed
+- id: model-mechr32-cyclone-ground-element
+  title: "1.0 Cyclone / Arctic Cyclone take an Elemental Ground's element (50% of damage as it)"
+  kind: model
+  model: element_gain_shares
+  match: '^$'
+  stats: ['twister_gain_%_elemental_damage_of_corresponding_type']
+  skill: [Cyclone, Arctic Cyclone]
+  confidence: MEDIUM
+  notes: >-
+    MECHR32 (REL9's note: 1.0.0c Hotfix 4 fixed Cyclone ignoring Chilled Ground; an UNDERCOUNT). Every stat set of
+    CyclonePlayer / ArcticCyclonePlayer carries the stat, mapped to SkillDamageGainAs<El> on Condition:Twister<El> (overlay
+    game-27491293); Twister's PoB boxes set it for any skill (ConfigTab 1178), read at the build's own ground shares.
+    POE2T32482 (Chilled Ground 50% in the probe only): twisterCold on, FullDPS with the box 24.7 -> 55.5. Not counted: the
+    ground's debuff on the boss; Perfect Squall / Gale.
+  sources: ["builder/search/conditions.py (CYCLONES, element_gain_var)"]
+  status: proposed
