@@ -108,7 +108,11 @@ def charm_feed_round(search, deadline: float) -> list[dict]:
             "slot, and the charm feed never replaces those; they spend 0 charges against the worst-case boss (the tool's reading)"
             + fire_hint(gear, open_slots, gain, deadline))})
         return rows
-    # each firing charm once, in the slot PoB's what-if likes best for it (its base not worn in another charm slot)
+    # each firing charm once, in the slot PoB's what-if likes best for it (its base not worn in another charm slot: a
+    # second charm of a base adds no buff. (checked, ROLES7 18 Dec, AUDIT106 A67-441: PoB CalcPerform mergeCharms keys
+    # the charm buff on item.baseName and mergeBuff keeps the larger of a matching pair, its affix lines still stack;
+    # poe2wiki.net/wiki/Charm: of a matching pair whose condition is met, one activates at a time. No GGG line found:
+    # MEDIUM. A second same-base charm whose AFFIXES help is not tried: a possible small UNDERCOUNT, LOW))
     best_of: dict[str, tuple[float, float, str, str, object]] = {}
     timed_out = False
     for slot in slots:
@@ -265,7 +269,8 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
     # (ROLES6, the manager's 17 Dec row 2: 868 s on run1 against the round's 180 s window) the CHEAP pass first: every
     # (slot, candidate) pair ranked by PoB's what-if (gear.deltas: the charm at its uptime share, the slot's own charm
     # out), each slot's gain over the build as it is; then only the CHARM_ADVICE_TRIES best pairs overall, one per slot
-    # and one per base, get the full try (put, settle, the uptime weigh, the fillers' checks). Before: that many full
+    # and one per base (a second of a base adds no buff: the evidence at charm_feed_round's base exclusion, A67-441),
+    # get the full try (put, settle, the uptime weigh, the fillers' checks). Before: that many full
     # tries in EVERY slot (5 slots: 15 settles). A slot whose best what-if pair isn't among them isn't tried (LOW: the
     # what-if ranks it lower; named in a row when its what-if gain reaches CHARM_ADVICE_MIN_GAIN).
     timing = {"rank": 0.0, "tries": 0.0, "tried": 0}
