@@ -28,6 +28,7 @@ from typing import Any
 from builder.preview import ASTERISK
 
 STEALTH_SKILL = "Shroud"
+SHADOWSTEP = "Shadowstep"  # (MECHR41: Nightwalker's granted Stealth Spell, a source beside Shroud)
 DARKNESS_SUPPORT = "Conceal"
 DARKNESS_ON_STEALTH = 10
 DARKNESS_MAX = 30
@@ -683,6 +684,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
     group = _stealth_group(groups, STEALTH_SKILL) if name != STEALTH_SKILL else None
     baiter = _stealth_group(groups, dup.DUPLICITY) if name != dup.DUPLICITY else None
+    # (MECHR41, PARSE20's FOR mech-r1, an UNDERCOUNT) Shadowstep (Nightwalker's granted Spell; the 1.0 overlay types it
+    # GrantsStealth, DoesNotBreakStealth, TicksCooldownInStealth): a Stealth entry at each use, pressed at its PoB use
+    # rate (conditions.skill_use_rate: its cooldown with the build's Cooldown Recovery), as Shroud
+    stepper = _stealth_group(groups, SHADOWSTEP) if name != SHADOWSTEP else None
     from builder.preview import assassin as asn  # (NEWS1: the Assassin's Stealth entries and Dark Fortune, R103-1)
 
     entry_nodes = asn.allocated(build) & {asn.FIRST_BLOOD, asn.VEIL_OF_NIGHT, asn.ELUSIVE_SHADE}
@@ -690,15 +695,16 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # stats["_curtain_call"] = (entries a second, how) from mechr1.curtain_call_entries (Assumptions.models)
     curtain, curtain_how = stats.get("_curtain_call") or (0.0, "")
     curtain = max(float(curtain or 0.0), 0.0)
-    try:
-        build.stealth_entries = None  # (MECHR3: the total Stealth entries a second, set below once read)
+    try:  # (MECHR3: the total Stealth entries a second, set below once read; MECHR41, PARSE20: 'read, none' published
+        # here, so readers tell it from 'not run' (None))
+        build.stealth_entries = {"rate": 0.0, "how": "", "parts": {}}
     except AttributeError:
         pass
-    if group is None and baiter is None and not entry_nodes and curtain <= 0:
+    if group is None and baiter is None and stepper is None and not entry_nodes and curtain <= 0:
         if name not in AMBUSH_SKILLS:
             return [], []
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
-                     "basis": f"{name} can Ambush, but the build has no skill counted as entering Stealth (Shroud, "
+                     "basis": f"{name} can Ambush, but the build has no skill counted as entering Stealth (Shroud, Shadowstep, "
                               "Duplicity): 0. Eclipse has no published rate and isn't counted (an UNDERCOUNT if the build "
                               "uses it); the 25-Spirit Stealth buff on poe2db's Shroud page isn't 1.0's (RESEARCH101 "
                               "R101-16: the 0.5 prototype)"}]
@@ -710,19 +716,26 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         rates = build.call("useRates", indices=[group["index"]])["rates"]
         rate = next((r for r in rates if r.get("name") == STEALTH_SKILL), None)
         used, why, _ = conditions.skill_use_rate(rate, models.press_choices(build)) if rate else (0.0, "", True)
+    stepped, step_why = 0.0, ""
+    if stepper is not None:
+        step_row = next((r for r in build.call("useRates", indices=[stepper["index"]])["rates"]
+                         if r.get("name") == SHADOWSTEP), None)
+        stepped, step_why, _ = (conditions.skill_use_rate(step_row, models.press_choices(build)) if step_row
+                                else (0.0, "", True))
     baited, bait = dup.duplicity_rate(build, read) if baiter is not None else (0.0, {})
     extra = [dup.duplicity_note(baited, bait)] if bait else []
     entered, entered_how, entered_play = asn.stealth_entries(build, read) if entry_nodes else (0.0, [], [])
     speed = models.number(stats.get("Speed"))
     uses = models.number(models.at_main_share(stats).get("Speed"))
-    total = used + baited + entered + curtain
+    total = used + baited + entered + curtain + stepped
     sources = " and ".join(s for s, r in ((f"Shroud ({why})", used), (f"Duplicity ({baited:.3f}/s)", baited),
+                                          (f"Shadowstep ({step_why})", stepped),
                                           ("; ".join(entered_how), entered),
                                           (f"Curtain Call ({curtain_how})", curtain)) if r > 0)
     try:  # (MECHR3: every Stealth source's entries a second, for any reader: Fidelio's Lucky Deflect, Tailwind, ...)
         build.stealth_entries = {"rate": total, "how": sources,
                                  "parts": {"Shroud": used, "Duplicity": baited, "Assassin": entered,
-                                           "Curtain Call": curtain}}
+                                           "Curtain Call": curtain, "Shadowstep": stepped}}
     except AttributeError:
         pass
     if "Attack" not in types or "Channel" in types:  # (MECHR3: after the entries are published)
@@ -760,7 +773,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     cycle = 1 / total + 1 / speed
     # (R10 NEWS4: over EVERY entry, kept or broken: Conceal's 10 rides on each Shroud / Duplicity Stealth, so its share
     # of the Ambushes that land stays the same; dividing by the kept ones alone gave more than 10, POE2T15151)
-    conceal = DARKNESS_ON_STEALTH * (used * _concealed(group) + baited * _concealed(baiter)) / unbroken_total
+    conceal = DARKNESS_ON_STEALTH * (used * _concealed(group) + baited * _concealed(baiter)
+                                     + stepped * _concealed(stepper)) / unbroken_total
     from builder.preview.skills import duplicity_darkness, side_engulf_darkness  # (MECHR16 / MECHR17)
 
     # (MECHR17: Duplicity's Engulfs a side Shadow Extraction Consumes first are off; its Consume explosions' Remnants on)
