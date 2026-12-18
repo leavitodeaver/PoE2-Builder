@@ -1141,3 +1141,22 @@
             "builder/preview/master_at_arms.py (dunes_blade_source)", "engine/bridge.lua (setRates Physical fields)",
             "data/pob-tree-1_0/tree.json (node 37)"]
   status: proposed
+
+- id: model-mechr34-prospero-due
+  title: "Prospero's Due (Delirium anoint): consume all Power Charges at each Shade made for an extra Shade each; N% chance to gain a Power Charge when your Shades die"
+  kind: model
+  model: prospero_extra
+  match: '^(?:When you create a Shade,? consume all your Power Charges to create an additional Shade per Power Charge consumed|\d+(?:\.\d+)?% chance to gain a Power Charge when your Shades die)$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHR34 (MECHR33's rows 681 / 682; nothing read either line: the refeed read 0 "event not modelled", the consume none).
+    PassiveSkills 6683 DeliriumAnoint_ProsperosDue_ (both stats on it only, checked: every game-27491293 table row,
+    MECHR33; poe2db not checked). stealth.ambush_model publishes build.shade_flow (Shades made a second: one each 1 /
+    makers + 1 / speed, as shades_alive; Shades ending a second: made x (1 + extra)). conditions: PROSPERO is a
+    CONSUMES_ALL Power consumer at the Shades made a second, held on Vile Communion's sawtooth (TIMED_ALL); its charges
+    a creation (consume_all_per_use, a round behind) are stealth's extra Shades a creation (shades_alive / Perfect
+    Crime's shades_at_ambush_per, capped by the Shade limit). Refeed: N% x the Shades ending a second as Power Charge
+    gains; READING (UNVERIFIED, asked of RESEARCH): an expiring or displaced Shade "dies" (if not, an OVERCOUNT).
+  sources: ["builder/search/conditions.py (PROSPERO, TIMED_ALL, _charge_rate_shared)",
+            "builder/preview/stealth.py (prospero_extra, shades_alive, shades_at_ambush_per, ambush_model)"]
+  status: proposed

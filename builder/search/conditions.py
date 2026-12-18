@@ -1383,6 +1383,17 @@ def _charge_rate_shared(text: str, kind: str, stats: dict) -> tuple[float, str] 
     """_charge_rate before the share of a line naming several kinds (MECHC101)."""
     from builder.search import r10_models10
 
+    if m := PROSPERO_REFEED.match(text.strip()):  # (MECHR34: PROSPERO's note)
+        if kind != "Power":
+            return None
+        flow = stats.get("_shade_flow") or (0.0, 0.0, "")
+        ended = number(flow[1])
+        if ended <= 0:
+            return 0.0, "'when your Shades die': the build makes no Shade (no Shroud / Stealth Shade maker): 0"
+        chance = float(m.group(1)) / 100
+        return chance * ended, (f"{chance:.0%} x {ended:.2f} Shades ending a second ({flow[2]}); READING (UNVERIFIED, "
+                                f"asked of RESEARCH): a Shade that expires or is pushed out past the limit 'dies' as a "
+                                f"killed one does (if not: an OVERCOUNT, only killed Shades would count)")
     if r10_models10.POWER_REMNANT.match(text.strip()):  # (ITEMS13: Powertread, r10_models10.POWER_REMNANT's note)
         if kind != "Power":
             return None
@@ -3505,6 +3516,22 @@ def vile_sawtooth(rate: float, most: float, every: float) -> float:
 FLICKER_STRIKE = "Flicker Strike"
 FALLING_THUNDER_ALL, BONESTORM_ALL = "Falling Thunder", "Bonestorm"
 CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], FLICKER_STRIKE, FALLING_THUNDER_ALL, BONESTORM_ALL)
+# (MECHR34, MECHR33's row 681 / 682; an UNDERCOUNT of Shades and an OVERCOUNT of held Power Charges: nothing read it)
+# Prospero's Due (the Delirium anoint PassiveSkills 6683, DeliriumAnoint_ProsperosDue_; both stats on it only, checked:
+# every game-27491293 table row, MECHR33; poe2db not checked): "When you create a Shade consume all your Power Charges
+# to create an additional Shade per Power Charge consumed" is a consume-all at each Shade the build makes (stealth's
+# build.shade_flow: Shroud / Into the Shadows / Bloodstalker / Scapegoat / Curtain Call, a round behind), so it rides
+# Vile Communion's sawtooth (one "tick" per Shade made; the count climbs again between them), and its charges a
+# creation (consume_all_per_use) are stealth's extra Shades. "N% chance to gain a Power Charge when your Shades die"
+# (PROSPERO_REFEED): N% x the Shades that END a second (shade_flow[1]); READING (UNVERIFIED, RESEARCH asked): a Shade
+# that expires or is displaced past the limit "dies" as a killed one does; without it, only Perfect Crime's killed
+# Shades would count (not split here: an OVERCOUNT if expiry isn't death, named).
+PROSPERO = "Prospero's Due"
+CONSUMES_ALL["Power"] = (*CONSUMES_ALL["Power"], PROSPERO)
+PROSPERO_CONSUME = re.compile(r"^When you create a Shade,? consume all your Power Charges to create an additional Shade "
+                              r"per Power Charge consumed$", re.I)
+PROSPERO_REFEED = re.compile(r"^(\d+(?:\.\d+)?)% chance to gain a Power Charge when your Shades die$", re.I)
+TIMED_ALL = (VILE_COMMUNION, PROSPERO)  # (consume-alls at their own events, not presses: the sawtooth below)
 
 
 def consume_all_per_use(build, kind: str, name: str, most: float) -> tuple[float, str] | None:
@@ -4160,17 +4187,23 @@ def _charges_held(kind: str):
                           + f": {removed:.2f}/s removed (MEDIUM); without it: {max(rate - spent, 0.0):.2f}/s left")
             if count <= 0 and share >= 0.5:
                 count = 0.1  # (held for an instant before it's spent: enough for PoB to count the charged use)
-            vile = all_in.get(VILE_COMMUNION) if all_in else None
-            if vile and vile[0] > 0 and vile[1] > 0 and tick <= 0:  # (ITEMS12: VILE_COMMUNION's note)
-                every = 1 / vile[1]
-                climb_rate = max(net, 0.0) + vile[0]
+            timed = {n: all_in[n] for n in TIMED_ALL if all_in and all_in.get(n) and all_in[n][0] > 0
+                     and all_in[n][1] > 0}  # (ITEMS12: VILE_COMMUNION's note; MECHR34: PROSPERO's)
+            if timed and tick <= 0:
+                every = 1 / sum(v[1] for v in timed.values())
+                spent_all = sum(v[0] for v in timed.values())
+                climb_rate = max(net, 0.0) + spent_all
                 saw = vile_sawtooth(climb_rate, most, every)
-                basis += (f"; Vile Communion consumes all every {every:g} s: {vile[0] * every:.2f} a tick, the count "
+                said = ("Vile Communion consumes all" if list(timed) == [VILE_COMMUNION] else
+                        " and ".join(f"{n} ({'each Shade made' if n == PROSPERO else 'its tick'})" for n in timed)
+                        + " consume all")
+                basis += (f"; {said} every {every:g} s: {spent_all * every:.2f} a tick, the count "
                           f"climbing again at {climb_rate:.2f}/s, so {saw:.2f} held on average (the Power Charges' "
                           f"bonuses lost while they rebuild), not {count:.2f}")
                 count = saw
-            elif vile and tick > 0:
-                basis += "; Vile Communion beside Charge Regulation: the tick reading kept (its sawtooth not read)"
+            elif timed and tick > 0:
+                basis += (f"; {' and '.join(timed)} beside Charge Regulation: the tick reading kept (the consume-all "
+                          "sawtooth not read)")
             if fill:
                 basis += f"; {fill:.0%} chance a gain fills to the maximum: not counted beside a consumer of the charge"
             if (stats.get("_bypass") or {}).get(kind):  # (MECHC40, K2-9: what's left above the maximum's upkeep)
@@ -18872,8 +18905,13 @@ class Conditions:
         from builder.search.flasks import VILE_POWER  # (ITEMS12: VILE_COMMUNION's note, one tick every N s)
         if (vile := next((m for line in lines if (m := VILE_POWER.match(str(line["text"]).strip()))), None))                 and float(vile.group(1)) > 0:
             consumers.setdefault("Power", {})[VILE_COMMUNION] = 1 / float(vile.group(1))
+        shade_flow = getattr(self.build, "shade_flow", None)  # (MECHR34: PROSPERO's note, a round behind)
+        if (shade_flow and number(shade_flow[0]) > 0
+                and any(PROSPERO_CONSUME.match(str(line["text"]).strip()) for line in lines)):
+            consumers.setdefault("Power", {})[PROSPERO] = number(shade_flow[0])
         own_kept: dict[str, dict[str, float]] = {}  # (MECHC58: each consumer's own chance not to remove; OWN_KEPT)
-        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION})
+        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE, VILE_COMMUNION,
+                                                                              PROSPERO})
         if spenders:
             for row in self.build.call("activeSkills", levelStats=spenders, supportStats=list(OWN_KEPT_STATS))["skills"]:
                 if row.get("name") in spenders and not row.get("disabled"):
@@ -19150,7 +19188,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR20)  # (ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None),  # (MECHR34: PROSPERO) "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR20)  # (ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,

@@ -311,16 +311,50 @@ def stealth_side(build: Any, read: dict, brk: dict, window: float, name: str, ba
     return mods, notes
 
 
-def shades_alive(cycle: float, seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT) -> int:
-    """Shades alive at an Ambush with one made per cycle: this cycle's and those younger than their duration."""
+def shades_alive(cycle: float, seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT, per: float = 1.0) -> float:
+    """Shades alive at an Ambush with `per` made a cycle (MECHR34: Prospero's Due's extra Shades; 1 without it): this
+    cycle's and those younger than their duration, at most the limit."""
     if cycle <= 0:
         return 0
-    return min(limit, 1 + math.floor(seconds / cycle - 1e-9))
+    made = 1 + math.floor(seconds / cycle - 1e-9)
+    return min(limit, made) if per == 1.0 else min(float(limit), max(per, 0.0) * made)
+
+
+def shades_at_ambush_per(cycle: float, delay: float, hit_every: float, hits_to_kill: int, per: float = 1.0,
+                         **kw) -> float:
+    """(MECHR34) shades_at_ambush with `per` Shades made a cycle (a fraction: the two whole counts around it, weighted)."""
+    low = max(int(math.floor(per)), 1)
+    frac = max(per - low, 0.0)
+    got = shades_at_ambush(cycle, delay, hit_every, hits_to_kill, made=low, **kw)
+    if frac <= 0:
+        return got
+    return got * (1 - frac) + shades_at_ambush(cycle, delay, hit_every, hits_to_kill, made=low + 1, **kw) * frac
+
+
+# (MECHR34) Prospero's Due (conditions.PROSPERO's note): the extra Shades a creation, from the charge model's Power
+# Charges it consumes a creation (conditions.consume_all_per_use, the last round's spend / creations, at most the
+# maximum held). Its own refeed ("N% chance to gain a Power Charge when your Shades die") is a gain in the charge model.
+def prospero_extra(build: Any, texts: list[str]) -> tuple[float, str]:
+    """(extra Shades a creation, how); (0, "") without the line."""
+    from builder.search import conditions, models
+
+    if not any(conditions.PROSPERO_CONSUME.match(str(t).strip()) for t in texts or ()):
+        return 0.0, ""
+    try:
+        most = models.number(build.call("stats", fields=["PowerChargesMax"]).get("PowerChargesMax"))
+    except Exception:  # noqa: BLE001 (a build without the bridge call)
+        most = 0.0
+    got = conditions.consume_all_per_use(build, "Power", conditions.PROSPERO, most)
+    if got is None:
+        return 0.0, ("Prospero's Due: no Power Charges consumed at a Shade's creation yet (the charge model's spend, "
+                     "a round behind; no Power Charge source: 0)")
+    per, how = got
+    return per, f"Prospero's Due: +{per:.2f} Shade(s) a creation ({how}; a Power Charge each)"
 
 
 def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill: int,
                      seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT, phases: int = 8,
-                     span: float = 120.0) -> float:
+                     span: float = 120.0, made: int = 1) -> float:
     """(NEWS2, AUDIT69 A67-65) Shades alive at an Ambush, on average, when the boss's landing Hits kill them (Perfect
     Crime: 20% of each Hit taken from the nearest Shade's Life): a Shade made every `cycle` s, the Ambush `delay` s after
     it; a landing Hit every `hit_every` s (averaged over `phases` offsets) wears down the NEWEST Shade (taken as the
@@ -329,7 +363,8 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
     if cycle <= 0:
         return 0.0
     if hit_every <= 0 or hits_to_kill <= 0:
-        return float(min(limit, 1 + math.floor(max(0.0, seconds - delay) / cycle - 1e-9))) if delay < seconds else 0.0
+        return (float(min(limit, made * (1 + math.floor(max(0.0, seconds - delay) / cycle - 1e-9))))
+                if delay < seconds else 0.0)
     counts: list[int] = []
     for i in range(phases):
         events = [(n * cycle, 1) for n in range(int(span / cycle) + 1)]  # (1: a Shade made)
@@ -346,7 +381,7 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
                 if alive[-1][1] >= hits_to_kill:
                     alive.pop()
             elif kind == 1:
-                alive = (alive + [[t, 0]])[-limit:]
+                alive = (alive + [[t, 0] for _ in range(max(made, 1))])[-limit:]
             elif kind == 2 and t >= seconds:
                 counts.append(len(alive))
     return sum(counts) / len(counts) if counts else 0.0
@@ -561,6 +596,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.preview import duplicity as dup
     from builder.search import conditions, models
 
+    build.shade_flow = None  # (MECHR34: set below once the build's Shade makers are read; none: no Shade)
     name = main.name
     gems = build.ctx.gems
     types = set((gems.get(name) or {}).get("skillTypes") or [])
@@ -680,7 +716,15 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     # (Shroud, Bloodstalker, Into The Shadows and Scapegoat each leave a Shade; MECHR3: Curtain Call "leaves a Shade
     # where you stood", its overlay description)
     makers = used + entered + goat + curtain
-    shades = shades_alive(1 / makers + 1 / speed, limit=limit, seconds=shade_seconds) if makers > 0 and melee else 0
+    pd_extra, pd_how = prospero_extra(build, [str(e.get("text") or "") for e in tree_lines(build)])  # (MECHR34)
+    if pd_how:
+        shade_how = "; ".join(x for x in (shade_how, pd_how) if x)
+    if makers > 0:  # (MECHR34: Shades made and ending a second, for Prospero's Due in the charge model)
+        made = 1 / (1 / makers + 1 / speed)
+        build.shade_flow = (made, made * (1 + pd_extra),
+                            f"a Shade made every {1 / made:.2f} s" + (f", +{pd_extra:.2f} a creation" if pd_extra else ""))
+    shades = (shades_alive(1 / makers + 1 / speed, limit=limit, seconds=shade_seconds, per=1 + pd_extra)
+              if makers > 0 and melee else 0)
     # (NEWS2, AUDIT69 A67-65) Perfect Crime: every Shade takes 20% of each landing boss Hit, so its life comes from the
     # boss preset's Hits, not a flat 6 s; rows: the Shades surviving their 6 s, one Hit killing one
     from builder.preview.infiltrator import PERFECT_CRIME, allocated, perfect_crime_soak
@@ -693,8 +737,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                         "read: read as living their 6 s (LOW)")
         else:
             kill, every, soak_how = soak
-            shades = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, kill, limit=limit, seconds=shade_seconds)
-            one_hit = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, 1, limit=limit, seconds=shade_seconds)
+            shades = shades_at_ambush_per(1 / makers + 1 / speed, 1 / speed, every, kill, per=1 + pd_extra, limit=limit,
+                                          seconds=shade_seconds)
+            one_hit = shades_at_ambush_per(1 / makers + 1 / speed, 1 / speed, every, 1, per=1 + pd_extra, limit=limit,
+                                           seconds=shade_seconds)
     try:  # (TREAD3: the High Alert / Ambushing / in-Stealth lines, STEALTH_SIDE_LINES)
         side_texts = [e["text"] for e in build.call("sourceLines")["lines"]]
     except Exception:  # noqa: BLE001
