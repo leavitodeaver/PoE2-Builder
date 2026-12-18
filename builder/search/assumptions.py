@@ -25819,12 +25819,25 @@ class Assumptions:
         "Dexterity can satisfy other Attribute Requirements of Melee Weapons and Melee Skills") {"ReqStr" / "ReqInt": (PoB's
         number it was computed from, the lowered need)} for Build.req_overrides (SEARCH68's 2d2fe8c99 hands it to every
         reading only while PoB's number is unchanged); {} without the line."""
-        if not any(models.DEX_SATISFIES_MELEE.match((t or "").strip()) for t in texts):
+        # (ITEMS28) the requirement-removing lines PoB doesn't read (Treefingers' main hand Strength, melee Strength,
+        # "Equipment has no Attribute Requirements", Way of the Stonefist's Gloves: models.ignored_requirements) first,
+        # then Jarngreipr's Dexterity over the sources they leave
+        lines = [(t or "").strip() for t in texts]
+        dex = any(models.DEX_SATISFIES_MELEE.match(t) for t in lines)
+        ignore = any(p.match(t) for t in lines for p in (models.IGNORE_MAIN_HAND_STR, models.IGNORE_MELEE_STR,
+                                                          models.EQUIPMENT_NO_REQ, models.IGNORE_GLOVES_REQ))
+        if not (dex or ignore):
             return {}
         build = self.build
-        stats = build.call("stats", fields=["Dex", "ReqStr", "ReqInt"])
-        lowered, _ = models.dex_satisfied_requirements(texts, stats, dex_requirement_sources(build, build.ctx.data.gems))
-        return {k: (models.number(stats.get(k)), v) for k, v in lowered.items()}
+        stats = build.call("stats", fields=["Dex", "ReqStr", "ReqDex", "ReqInt"])
+        sources = dex_requirement_sources(build, build.ctx.data.gems)
+        lowered, _ = models.ignored_requirements(texts, stats, sources) if ignore else ({}, "")
+        if dex:
+            kept, _ = models.ignored_requirement_sources(texts, sources)
+            more, _ = models.dex_satisfied_requirements(texts, {**stats, **lowered}, kept)
+            lowered = {**lowered, **{k: v for k, v in more.items() if v < lowered.get(k, float("inf"))}}
+        return {k: (models.number(stats.get(k)), v) for k, v in lowered.items()
+                if v < models.number(stats.get(k))}
 
     def involvement_weights(self, found: list) -> dict | None:
         """(SEARCH71; THE USER 9 Dec, memory named-main-involvement) {"main", "weights", "main_gems"} for the request's
