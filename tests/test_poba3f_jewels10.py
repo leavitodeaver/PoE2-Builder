@@ -8,8 +8,14 @@ from builder.search import items10
 @pytest.fixture(scope="module")
 def pools():
     from builder.data import GameData
+    from builder.pob import data10
 
+    global POOL_OVERLAY  # (FIXUP11) whether the pools were read over the 1.0 overlay (POE2_RULES=0.5 later turns it off)
+    POOL_OVERLAY = data10.active()
     return {k: list(v) for k, v in GameData().mods.items()}
+
+
+POOL_OVERLAY = False
 
 
 def _weights(rows, mod_id):
@@ -21,13 +27,21 @@ def _spawning(rows, tags):
     return {m["id"] for m in rows if any(k in tags and v > 0 for k, v in zip(m.get("weightKey") or (), m.get("weightVal") or ()))}
 
 
+def _rolled_before(gone: set, spawning: set) -> bool:
+    """(FIXUP11, the manager's 18 Dec 01:29 overlay-on decision) The raw pool is the PoB data in force (GameData follows
+    builder.pob.data10): on PoB's own 0.5 data the families still roll; over the approved 1.0 overlay the pool is 1.0's
+    already, so they are gone there too (the export agrees with items10's 1.0 rule). Read by the pools' own data
+    (POOL_OVERLAY), not the rules a test sets afterwards."""
+    return not gone & spawning if POOL_OVERLAY else gone <= spawning
+
+
 def test_crit_chance_off_jewels(pools, monkeypatch):
     """1528: "Critical Hit Chance Modifiers can no longer roll on Jewels"."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     jewel = items10.mods_10(pools["Jewel"])
     gone = {"JewelCriticalChance", "JewelAttackCriticalChance", "JewelSpellCriticalChance"}
     assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
-    assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)  # (0.5's data: they rolled)
+    assert _rolled_before(gone, _spawning(pools["Jewel"], items10.JEWEL_TAGS_10))  # (0.5's data: they rolled)
     # (RECHECK1: the 1.0 export's Mods weights) the Time-Lost twins and the plain jewels' Minion crit chance are off
     # too; the Time-Lost Minion crit chance stays
     every = items10.JEWEL_TAGS_10 | items10.RADIUS_JEWEL_TAGS_10
@@ -39,7 +53,7 @@ def test_crit_chance_off_jewels(pools, monkeypatch):
     assert _weights(item, "CriticalStrikeChance3")["helmet"] > 0
     # 0.5: as it is
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert gone <= _spawning(items10.mods_10(pools["Jewel"]), items10.JEWEL_TAGS_10)
+    assert _rolled_before(gone, _spawning(items10.mods_10(pools["Jewel"]), items10.JEWEL_TAGS_10))
 
 
 def test_weapon_type_attack_speed_off_jewels(pools, monkeypatch):
@@ -47,7 +61,7 @@ def test_weapon_type_attack_speed_off_jewels(pools, monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     jewel = items10.mods_10(pools["Jewel"])
     gone = {"JewelBowSpeed", "JewelCrossbowSpeed", "JewelQuarterstaffSpeed", "JewelSpearAttackSpeed"}
-    assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
+    assert _rolled_before(gone, _spawning(pools["Jewel"], items10.JEWEL_TAGS_10))
     assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
     assert "JewelAttackSpeed" in _spawning(jewel, items10.JEWEL_TAGS_10)
     # (RECHECK1: the 1.0 export) the Time-Lost weapon-type rows are off too
@@ -66,7 +80,7 @@ def test_blind_daze_incision_on_hit_off_jewels(pools, monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     jewel = items10.mods_10(pools["Jewel"])
     gone = {"JewelBlindonHit", "JewelDazeBuildup", "JewelIncisionChance"}
-    assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
+    assert _rolled_before(gone, _spawning(pools["Jewel"], items10.JEWEL_TAGS_10))
     assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
     assert "JewelBlindEffect" in _spawning(jewel, items10.JEWEL_TAGS_10)
     assert any(m["id"] == "CraftedJewelBlindOnHitWhileRubySapphireSocketed" for m in jewel)
@@ -87,7 +101,7 @@ def test_bleed_chance_off_jewels_radius_jewels_and_mace_corruption(pools, monkey
     jewel = items10.mods_10(pools["Jewel"])
     gone = {"JewelBleedingChance", "JewelRadiusBleedingChance"}
     every = items10.JEWEL_TAGS_10 | items10.RADIUS_JEWEL_TAGS_10
-    assert gone <= _spawning(pools["Jewel"], every)
+    assert _rolled_before(gone, _spawning(pools["Jewel"], every))
     assert not gone & _spawning(jewel, every)
     assert {"JewelBleedingEffect", "JewelRadiusBleedingEffect"} <= _spawning(jewel, every)
     data = GameData()
@@ -101,8 +115,9 @@ def test_bleed_chance_off_jewels_radius_jewels_and_mace_corruption(pools, monkey
     # (RECHECK1: the 1.0 export) CorruptionLocalChanceToBleed1 reads 0 on mace, sword, axe and flail alike
     assert bleed not in {m["id"] for m in rares.corruption_enchants(ctx, sword)}
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert bleed in {m["id"] for m in rares.corruption_enchants(ctx, mace)}
-    assert gone <= _spawning(items10.mods_10(pools["Jewel"]), every)
+    # (FIXUP11: read over the 1.0 overlay, the Corruption pool is 1.0's: 0 there too)
+    assert (bleed in {m["id"] for m in rares.corruption_enchants(ctx, mace)}) is not POOL_OVERLAY
+    assert _rolled_before(gone, _spawning(items10.mods_10(pools["Jewel"]), every))
 
 
 def test_weapon_and_skill_type_crit_damage_off_jewels(pools, monkeypatch):
@@ -110,7 +125,7 @@ def test_weapon_and_skill_type_crit_damage_off_jewels(pools, monkeypatch):
     "for Attack Damage" rows (quivers) stay; the radius rows are kept (UNVERIFIED)."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     gone = {"JewelSpearCriticalDamage", "JewelAttackCriticalDamage"}
-    assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
+    assert _rolled_before(gone, _spawning(pools["Jewel"], items10.JEWEL_TAGS_10))
     jewel = items10.mods_10(pools["Jewel"])
     assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
     assert "JewelCriticalDamage" in _spawning(jewel, items10.JEWEL_TAGS_10)
@@ -129,7 +144,7 @@ def test_poison_chance_off_jewels_and_corruption(pools, monkeypatch):
     from builder.search import rares
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert "JewelPoisonChance" in _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
+    assert _rolled_before({"JewelPoisonChance"}, _spawning(pools["Jewel"], items10.JEWEL_TAGS_10))
     jewel = items10.mods_10(pools["Jewel"])
     assert "JewelPoisonChance" not in _spawning(jewel, items10.JEWEL_TAGS_10)
     assert "JewelRadiusPoisonChance" not in _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)  # (RECHECK1: 1.0 export)
@@ -140,7 +155,8 @@ def test_poison_chance_off_jewels_and_corruption(pools, monkeypatch):
     poison = "CorruptionLocalChanceToPoison1"
     assert poison not in {m["id"] for m in rares.corruption_enchants(ctx, spear)}
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert poison in {m["id"] for m in rares.corruption_enchants(ctx, spear)}
+    # (FIXUP11: read over the 1.0 overlay, the Corruption pool is 1.0's: 0 there too)
+    assert (poison in {m["id"] for m in rares.corruption_enchants(ctx, spear)}) is not POOL_OVERLAY
 
 
 def test_crit_damage_and_crit_ailment_effect_on_all_jewel_types(pools, monkeypatch):
@@ -149,10 +165,12 @@ def test_crit_damage_and_crit_ailment_effect_on_all_jewel_types(pools, monkeypat
     monkeypatch.delenv("POE2_RULES", raising=False)
     jewel = items10.mods_10(pools["Jewel"])
     for mod_id in ("JewelCriticalDamage", "JewelCriticalAilmentEffect"):
-        assert _weights(pools["Jewel"], mod_id).get("strjewel", 0) == 0
+        # (FIXUP11) PoB's own 0.5 pool: not on Ruby; over the 1.0 overlay the pool is 1.0's already (Ruby too)
+        assert (_weights(pools["Jewel"], mod_id).get("strjewel", 0) > 0) is POOL_OVERLAY
         assert all(_weights(jewel, mod_id)[t] > 0 for t in items10.JEWEL_TAGS_10)
     # (RECHECK1: the 1.0 export) the radius twins roll on every radius jewel type too
     for mod_id in ("JewelRadiusCriticalDamage", "JewelRadiusCriticalAilmentEffect"):
         assert all(_weights(jewel, mod_id).get(t, 0) > 0 for t in items10.RADIUS_JEWEL_TAGS_10)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert _weights(items10.mods_10(pools["Jewel"]), "JewelCriticalDamage").get("strjewel", 0) == 0
+    # (FIXUP11: 0.5's rules leave the pool as read: PoB's own 0.5 pool has no Ruby weight, the 1.0 overlay's has)
+    assert (_weights(items10.mods_10(pools["Jewel"]), "JewelCriticalDamage").get("strjewel", 0) > 0) is POOL_OVERLAY
