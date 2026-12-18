@@ -1029,9 +1029,48 @@ def _aldur_token(span: tuple[int, int]) -> str:
     return str(span[0]) if span[0] == span[1] else f"({span[0]}-{span[1]})"
 
 
+# (ITEMS28, the manager 18 Dec: FIXUP11's two-hand row) poe2db's Fire / Cold / Lightning cells are, row for row, the
+# element's own SAME-TIER "LocalAdded<E>Damage[TwoHand]<N>" range (checked: all 20 rows x 3 columns under 0.5 and all
+# 10 two-hand + 10 one-hand rows under 1.0 against the data dumps pob-bb52d6b368 / -d10-797a4061; scratch/items17/
+# t28_tiers.py): the rune swaps a tier for the same tier of the target element. So the Fire / Cold / Lightning cells are
+# READ from the data in use (they follow the overlay and any later change), and only the Chaos cell comes from poe2db's
+# rows above, taken where the data's whole Fire / Cold / Lightning triple equals one of those rows. A tier the data
+# changed so it no longer matches a poe2db row has no Chaos cell: that conversion isn't offered under Betrayal (no guess)
+# until the table is re-read. The hand-typed rows follow as the fallback (no data dump; a line rolled under the other
+# version's numbers, e.g. a listed legacy item), as before.
+_ALDUR_ADDS_ID = re.compile(r"^LocalAdded(Fire|Cold|Lightning)Damage(TwoHand)?(\d+)_*$")
+
+
+@cache
+def _aldur_adds_from_data(directory: str) -> tuple:
+    """The "Adds" rows read from the mod data in `directory` (two-hand tiers, then one-hand), () without a dump."""
+    from builder.data import GameData
+
+    try:
+        mods = GameData(Path(directory)).mods["Item"]
+    except FileNotFoundError:
+        return ()
+    cells = {}
+    for mod in mods:
+        if (m := _ALDUR_ADDS_ID.match(mod["id"])) and len(lines := mod_lines(mod)) == 1 and \
+                (a :=_ALDUR_ADDS.match(lines[0])) and a.group(3) == m.group(1):
+            cells[(bool(m.group(2)), int(m.group(3)), m.group(1))] = (_aldur_span(a.group(1)), _aldur_span(a.group(2)))
+    poe2db = ALDUR_ADDS_TWO_HAND_10 + ALDUR_ADDS
+    rows = []
+    for two_hand in (True, False):
+        for tier in sorted({t for h, t, _ in cells if h == two_hand}):
+            fcl = tuple(cells.get((two_hand, tier, e)) for e in ("Fire", "Cold", "Lightning"))
+            if None not in fcl:
+                rows.append(fcl + (next((r[3] for r in poe2db if r[:3] == fcl), None),))
+    return tuple(rows)
+
+
 def aldur_adds_rows() -> tuple:
-    """The "Adds" rows under the rules in force: 1.0's two-hand rows first (ITEMS26), then 0.5's; 0.5: 0.5's only."""
-    return ALDUR_ADDS_TWO_HAND_10 + ALDUR_ADDS if rules10.on() else ALDUR_ADDS
+    """The "Adds" rows under the rules in force: the data in use's rows first (ITEMS28), then the hand-typed ones: under
+    1.0 the 1.0 two-hand rows (ITEMS26), then 0.5's; under 0.5, 0.5's only."""
+    from builder.data import data_dir
+
+    return _aldur_adds_from_data(str(data_dir())) + (ALDUR_ADDS_TWO_HAND_10 + ALDUR_ADDS if rules10.on() else ALDUR_ADDS)
 
 
 def aldur_line(line: str, target: str) -> str | None:
@@ -1056,7 +1095,7 @@ def aldur_line(line: str, target: str) -> str | None:
         spans = (_aldur_span(m.group(1)), _aldur_span(m.group(2)))
         col, out = ALDUR_ELEMENTS.index(source), ALDUR_ELEMENTS.index(target)
         row = next((r for r in rows if r[col] == spans), None)
-        if row is None:
+        if row is None or row[out] is None:  # (row[out] None: a data tier with no poe2db Chaos cell, ITEMS28)
             return None
         low, high = row[out]
         return line[:m.start(1)] + _aldur_token(low) + line[m.end(1):m.start(2)] + _aldur_token(high) + \
