@@ -47,6 +47,38 @@ SHADE_SECONDS = 6.0
 SHADE_DAMAGE = 0.5
 AMBUSH_SKILLS = frozenset({"Shadow Assault", "Viper Strike"})  # (poe2db's Ambushing page lists them among 1.0's gems here)
 LABEL = f"Ambush (Stealth, Darkness, Shades){ASTERISK}"
+# (GEMR33, MECHPLAN1 row 2; an UNDERCOUNT) "Channelling skills can't Ambush" has an exception in the 1.0 data: a skill
+# whose stats carry channelled_skill_does_not_break_stealth_until_channelling_ends ("Does not break Stealth until
+# released", skill_stat_descriptions.csd) keeps Stealth through its channel, so its release is an Attack used in Stealth
+# that breaks it: Ambushing by the game's own definition (KeywordPopups Ambushing: "An Attack is Ambushing if it is used
+# while you are in Stealth and causes you to break Stealth"; MEDIUM: the release taken as the breaking use). 1.0 game
+# 27491293: Snipe (SnipePlayer) and Perfect Draw (PerfectDrawPlayer) (checked: every Skills/*.lua of the overlay; the
+# stat sits in no Mod, passive or support: game tables Mods / PassiveSkills by stat id). Read from the active data, so a
+# new carrier counts by itself.
+CHANNEL_KEEPS_STEALTH_STAT = "channelled_skill_does_not_break_stealth_until_channelling_ends"
+_KEEPS_STEALTH: dict[str, frozenset[str]] = {}
+
+
+def channel_keeps_stealth(texts: dict[str, str] | None = None) -> frozenset[str]:
+    """(GEMR33) PoB skill names whose stats carry CHANNEL_KEEPS_STEALTH_STAT (`texts`: {file: lua text} for a test; None:
+    the active data's Skills/*.lua, cached by folder)."""
+    folder = None
+    if texts is None:
+        from builder.pob import data10
+
+        folder = data10.pob_data_file("Skills/act_dex.lua").parent
+        if str(folder) in _KEEPS_STEALTH:
+            return _KEEPS_STEALTH[str(folder)]
+        texts = {p.name: p.read_text(encoding="utf-8") for p in sorted(folder.glob("*.lua"))}
+    found = set()
+    for text in texts.values():
+        for body in re.findall(r'^skills\["[^"]+"\] = \{\n(.*?)^\}', text, re.S | re.M):
+            if f'"{CHANNEL_KEEPS_STEALTH_STAT}"' in body and (m := re.search(r'^\tname = "([^"]+)"', body, re.M)):
+                found.add(m.group(1))
+    out = frozenset(found)
+    if folder is not None:
+        _KEEPS_STEALTH[str(folder)] = out
+    return out
 # (R10 GEMR17) the share of the main skill's uses that Ambush, on LABEL's note where Ambushes land (absent / no note: 0),
 # for r10_gemr1.ambush_set_for (a skill's own Ambushing stat set at that share)
 AMBUSH_SHARE = "ambush_share"
@@ -499,6 +531,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     name = main.name
     gems = build.ctx.gems
     types = set((gems.get(name) or {}).get("skillTypes") or [])
+    if "Channel" in types and name in channel_keeps_stealth():  # (GEMR33: its release is Ambushing, see above)
+        types.discard("Channel")
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
     group = _stealth_group(groups, STEALTH_SKILL) if name != STEALTH_SKILL else None
     baiter = _stealth_group(groups, dup.DUPLICITY) if name != dup.DUPLICITY else None
