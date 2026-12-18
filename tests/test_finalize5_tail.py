@@ -28,6 +28,10 @@ def test_costs_default_then_follow_the_median_of_recent_runs(tmp_path, monkeypat
     assert data["1"]["finish pass"] == [20.0, 30.0, 40.0, 50.0, 60.0] and "bogus" not in data["1"]
     assert tail_costs.costs(1)["finish pass"] == 60.0 and tail_costs.costs(1)["warm"] == 2.0  # (FINALIZE6, 01:19: the slowest recent finish pass)
     assert tail_costs.required_tail_seconds(1) == 66.0 + sum(tail_costs.DEFAULTS[s] for s in tail_costs.STEPS[3:])  # (FINALIZE5 00:44: the other required steps at their defaults)
+    # (PERF186 row 3: an unread worker count reads the nearest measured count, tail_costs.NEAREST; its own record, with
+    # the switch off)
+    assert tail_costs.costs(3)["finish pass"] == 60.0
+    monkeypatch.setattr(tail_costs, "NEAREST", False)
     assert tail_costs.costs(3) == tail_costs.DEFAULTS  # (another worker count: its own record)
     assert tail_costs.required_tail_seconds(1, measured=False) == sum(tail_costs.DEFAULTS[s] for s in tail_costs.STEPS)
 

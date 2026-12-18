@@ -144,6 +144,25 @@ def finalize_costs_args(run: "Run", quick: bool) -> dict:
                       "confirm pass": c["confirm pass"]}}  # (FINALIZE9: the finish's confirm pass, its median)
 
 
+# (PERF186 row 3; the manager 18 Dec 09:19: "each phase ends on its own deadline") a search task's wall time runs past
+# the seconds it is asked for by its close-out: the step running at the deadline ends at its next check, then the best
+# state is put back, kept feasible and its required items checked (Search.run), and the summary and state are made.
+# POE2T32786 (run1, 900 s, 3 workers): probes 60 s -> 60.7-76.3 s, focus 43.9 s -> 46.1-69.0 s, 18.8 s -> 31.7-33.7 s.
+# The focus rounds' seconds leave the last round's close-out (its slowest task's wall less its seconds, the next round
+# reads it); the last focus round's overrun is what took the finish's time. POE2_SEARCH_TASK_CLOSE=0: off (before).
+TASK_CLOSE = os.environ.get("POE2_SEARCH_TASK_CLOSE", "1") != "0"
+
+
+def task_close(tasks: list[tuple[str, dict]], raw: list[Any], last: float) -> float:
+    """The slowest close-out of a round's search tasks (wall seconds less the seconds asked), or `last` when the round
+    held no timed search task (a warm-up, a screen)."""
+    closes = [float(r["wall"]) - float(t[1]["seconds"]) for t, r in zip(tasks, raw)
+              if isinstance(r, dict) and isinstance(r.get("wall"), (int, float))
+              and isinstance(t[1].get("seconds"), (int, float))
+              and "optimize_task" in (str(t[0]).rsplit(":", 1)[-1], str(t[1].get("target", "")).rsplit(":", 1)[-1])]
+    return max(0.0, max(closes)) if closes else last
+
+
 def finalize_hard_seconds(seconds: float, elapsed: float, cpu_clock: bool = False) -> float | None:
     """(FINALIZE3, F41) The seconds finalize has left to its hard end, at dispatch (never below 0), or None (off)."""
     if cpu_clock or os.environ.get("POE2_SEARCH_FINALIZE_HARD", "1") == "0":
@@ -902,6 +921,7 @@ class Run:
     def _tasks(self, pool: EnginePool, tasks: list[tuple[str, dict]]) -> list[Any]:
         raw = pool.run_tasks(tasks, on_progress=self._progress(), should_cancel=self.should_cancel)
         self.hand_out(tasks)
+        self.task_close = task_close(tasks, raw, getattr(self, "task_close", 0.0))
         return raw
 
     # Stages ------------------------------------------------------------------------------------
@@ -1368,6 +1388,9 @@ class Run:
                 end = self.elapsed() + focus_seconds
                 for focus_round in range(FOCUS_ROUNDS):
                     seconds = (end - self.elapsed()) / (FOCUS_ROUNDS - focus_round)
+                    # (PERF186 row 3) the round ends on its own deadline: its tasks' close-out, measured last round, comes
+                    # off the seconds each is asked to search (POE2T32786: 43.9 s asked, 69 s taken; 18.8 s, 33.7 s)
+                    seconds -= min(getattr(self, "task_close", 0.0), max(0.0, seconds - 5.0)) if TASK_CLOSE else 0.0
                     if seconds <= 5 or self.should_cancel():
                         unfinished.note(self, "search rounds", "the best skeletons", focus_round, FOCUS_ROUNDS, "rounds",
                                         "the last improvement round" + ("s" if FOCUS_ROUNDS - focus_round > 1 else "")
