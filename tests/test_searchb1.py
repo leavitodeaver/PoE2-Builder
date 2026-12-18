@@ -32,9 +32,12 @@ def engine():
 def test_essence_rows_follow_the_item_class_and_the_mods_level():
     from builder.search import essences
 
-    mods = {m["id"]: m for m in GameData().mods.get("Item", []) if m["id"] in essences.ESSENCES}
+    # (ITEMS28) the map in force (essence_map: the Essence.lua PoB reads; 1.0's Sorcery rows are new Prefixes)
+    table = essences.essence_map()
+    mods = {m["id"]: m for m in GameData().mods.get("Item", []) if m["id"] in table}
     # every Perfect Essence row the table names is a mod PoB has (Infinite, which has no Mod row, is left out)
-    assert set(essences.ESSENCES) == set(mods), set(essences.ESSENCES) - set(mods)
+    assert set(table) == set(mods), set(table) - set(mods)
+    sorcery = {"Wand": "+2", "Staff": "+3"} if "EssenceSpellSkillLevel1HPrefix1" in table else {"Wand": "+3", "Staff": "+5"}
     mace = {"type": "One Hand Mace"}
     assert sorted(e for e, _ in essences.rows_for(mace, 82, mods)) == [
         "Perfect Essence of Abrasion", "Perfect Essence of Battle", "Perfect Essence of Electricity",
@@ -48,12 +51,12 @@ def test_essence_rows_follow_the_item_class_and_the_mods_level():
     assert essences.item_class(warstaff) == "Warstaff" and "Perfect Essence of Battle" in dict(
         essences.rows_for(warstaff, 82, mods))
     wand = dict(essences.rows_for({"type": "Wand"}, 82, mods))
-    assert wand["Perfect Essence of Sorcery"]["1"] == "+3 to Level of all Spell Skills"
+    assert wand["Perfect Essence of Sorcery"]["1"] == f"{sorcery['Wand']} to Level of all Spell Skills"
     assert "Perfect Essence of Battle" not in wand
     # its group is its own: it sits beside the natural "+N to Level of all Spell Skills" affix
     assert wand["Perfect Essence of Sorcery"]["group"] == "EssenceSpellSkillLevel"
     assert essences.rows_for({"type": "Staff"}, 82, mods)[0][1]["1"] in (
-        "+5 to Level of all Spell Skills", "(28-32)% increased Mana Cost Efficiency")
+        f"{sorcery['Staff']} to Level of all Spell Skills", "(28-32)% increased Mana Cost Efficiency")
 
 
 def test_essences_are_off_unless_switched_on(monkeypatch):

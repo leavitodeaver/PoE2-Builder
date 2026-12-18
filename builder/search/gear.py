@@ -2938,7 +2938,7 @@ class Gear:
     @property
     def essence_mods(self) -> dict[str, dict]:
         if getattr(self, "_essence_mods", None) is None:
-            self._essence_mods = {m["id"]: m for m in self.ctx.data.mods.get("Item", []) if m["id"] in essences.ESSENCES}
+            self._essence_mods = {m["id"]: m for m in self.ctx.data.mods.get("Item", []) if m["id"] in essences.essence_map()}
         return self._essence_mods
 
     def essence_trial(self, slot: str, base: dict, base_option: ItemOption, level: int, pools, limits: dict,

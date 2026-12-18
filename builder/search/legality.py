@@ -230,7 +230,7 @@ class Checker:
             kinds = {essences.item_class(b) for b in self.bases.get(item.get("base"), [])}
             if row.id == HORROR_MOD:
                 return bool(kinds & set(HORROR_CLASSES))
-            entry = essences.ESSENCES.get(row.id)
+            entry = essences.essence_entry(row.id)  # (ITEMS28: 1.0's map, else 0.5's)
             return bool(kinds & set(entry[1])) if entry else None
         if row.kind in ("desecrated", "crafted"):
             return None  # (a bone's or a Liquid Emotion's own route decides it: not re-judged here)
