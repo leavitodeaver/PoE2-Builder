@@ -1914,6 +1914,29 @@ def _charm_slot_rows(equipped: dict) -> list[dict]:
              "confidence": "LOW"}]
 
 
+# (ITEMS27; RESEARCH126 C7, ROLLCHECK1) Grand Spectrum Sapphire: the headline keeps PoB's current "+6% to all Elemental
+# Resistances per socketed Grand Spectrum". The game holds a second row at 7% (Mods AllResistancePerStackableJewelUnique__1,
+# Domain 11, the same stat and trade hash 242161915 as the 6% row; checked: Mods 27464856 'PerStackableJewel', PoB
+# ModItemExclusive 2868 / 4452; poe.ninja lists '+(6-7)%'), so some live copies show 7 (MEDIUM); whether it still drops
+# is UNSETTLED. A labelled row, not scored: +1% per Sapphire per socketed Grand Spectrum (an UNDERCOUNT at most).
+GRAND_SPECTRUM_SAPPHIRE = re.compile(r"^(?:\{[^}]*\})*\+6% to all Elemental Resistances per socketed Grand Spectrum$")
+
+
+def _grand_spectrum_rows(equipped: dict) -> list[dict]:
+    """The 7% Grand Spectrum Sapphire row (the note above), with the count of worn Grand Spectrums."""
+    worn = [o for o in equipped.values() if o is not None and getattr(o, "name", None) == "Grand Spectrum"]
+    sapphires = sum(1 for o in worn if any(GRAND_SPECTRUM_SAPPHIRE.match(x.strip())
+                                           for x in (getattr(o, "raw", "") or "").split("\n")))
+    if not sapphires:
+        return []
+    return [{"label": f"Grand Spectrum Sapphire at 7% (row): +{sapphires * len(worn)}% to all Elemental Resistances",
+             "value": (f"{sapphires} Sapphire(s) x {len(worn)} socketed Grand Spectrum(s) x 1%: not scored (the "
+                       "headline keeps 6%; an UNDERCOUNT at most)"),
+             "basis": ("the game's second Sapphire row AllResistancePerStackableJewelUnique__1 (7%, same stat and trade "
+                       "hash as the 6% row; poe.ninja '+(6-7)%'); whether it still drops UNSETTLED (RESEARCH126 C7)"),
+             "confidence": "MEDIUM"}]
+
+
 def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
     """(AUDIT67 A67-24; the manager's 20:02 ruling) The build result's 1.0 item rows (inner.finalize's assumptions):
     for each staff / wand / focus holding an increased
@@ -1923,7 +1946,7 @@ def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
 
     if not rules10.on():
         return []
-    rows = _charm_slot_rows(equipped)  # (RECHECK1B: no Fists of Stone PROVISIONAL row: its 1.0 lines are the export's,
+    rows = _charm_slot_rows(equipped) + _grand_spectrum_rows(equipped)  # (ITEMS27: the 7% Sapphire row) (RECHECK1B: no Fists of Stone PROVISIONAL row: its 1.0 lines are the export's,
     #   stonefist.lines_10; ITEMS4: the export's belt Charm Slots, a labelled row)
     for slot, option in equipped.items():
         raw = getattr(option, "raw", "") if option is not None else ""
