@@ -42,8 +42,18 @@ def replacement_lines() -> list[tuple[str, str]]:
             # parses the line (Item.lua 982), so the parse is of the rest
             text = re.sub(r"^(?:\{(?:tags|range):[^{}]*\})+", "", text)
             # numbers from the matched line: any value parses the same, so fill templates with 10
-            found.append((entry.id, re.sub(r"\{[^{}]+\}", "10", text)))
+            text = re.sub(r"\{[^{}]+\}", "10", text)
+            # (PARSE20, TRAIN186; the manager's ruling 18 Dec 12:23) a replacement that keeps the item line's ROLL RANGE
+            # ("(0-{1})% less Life Regeneration Rate", parse11-wrong-zerphi-less-regen) reaches PoB on an item, whose
+            # parser picks the roll in the range before ModParser sees it (Item.lua; the line's {range:} tag stays).
+            # bridge.parseLines is ModParser alone and has no range step, so take the range's top as a roll here
+            # (test_a_ranged_replacement_line_rolls_and_applies_on_an_item checks the equip path itself).
+            text = RANGE.sub(lambda m: m.group(2), text)
+            found.append((entry.id, text))
     return found
+
+
+RANGE = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")
 
 
 def test_every_replacement_line_parses(engine):
@@ -51,6 +61,30 @@ def test_every_replacement_line_parses(engine):
     results = engine.call("parseLines", lines=[text for _, text in lines])["results"]
     failed = [(entry, r["line"], r.get("extra")) for (entry, _), r in zip(lines, results) if not r["supported"]]
     assert not failed, failed
+
+
+def test_a_ranged_replacement_line_rolls_and_applies_on_an_item(engine):
+    """(PARSE20, TRAIN186) parse11-wrong-zerphi-less-regen through the item path a unique takes (context.
+    unique_ledger_lines -> equip): Zerphi's Serape's "(-50-0)% less Life Regeneration Rate" (PoB reads its mid roll -25
+    as 25% MORE) becomes the game's "(0-50)% less", the {range:0.5} tag kept, so 50 Life regenerated a second falls to
+    37.5 (25% less), not 62.5. PARSE11's POE2T31120 measured the same on the whole build (62.5 -> 37.5)."""
+    from builder.search.context import unique_ledger_lines
+
+    raw = "{range:0.5}(-50-0)% less Life Regeneration Rate"
+    lines, added = unique_ledger_lines("Zerphi's Serape", raw, set())
+    assert lines == ["{range:0.5}(0-50)% less Life Regeneration Rate"] and not added
+
+    def regen(extra: list[str]) -> float:
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("equip", slot="Ring 1", fields=[],
+                    raw="Rarity: Rare\nProbe Ring\nAmethyst Ring\n--------\n" + "\n".join(
+                        ["Regenerate 50 Life per second"] + extra))
+        return engine.call("stats", fields=["LifeRegenRecovery"]).get("LifeRegenRecovery") or 0
+
+    assert regen([]) == pytest.approx(50)
+    assert regen([raw]) == pytest.approx(62.5)  # PoB's own reading of the tool's text: the downside as an upside
+    assert regen(lines) == pytest.approx(37.5)  # the ledger's line: 25% less at the mid roll
 
 
 def test_the_electrocution_lines_pob_misspells_count_only_through_their_ledger_replacement(engine):
