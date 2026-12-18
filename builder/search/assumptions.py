@@ -9568,6 +9568,10 @@ class Assumptions:
             r10rd_mods, r10rd_notes = r10_models10.readied_mods(
                 line_texts, main.name, r10rd_r, r10rd_used, r10rd_how, sword="sword" in r10rd_tags)
             stat_mods, stat_notes = stat_mods + r10rd_mods, stat_notes + r10rd_notes
+        if any(mechr1.PER_LIFE_MINION.match(str(t_).strip()) for t_ in line_texts):  # (MECHR39: Rathpith's 1.0 outcome)
+            mr39pl_life = stats.get("Life") if "Life" in stats else build.call("stats", fields=["Life"]).get("Life")
+            mr39pl_mods, mr39pl_notes = mechr1.per_life_minion_mods(line_texts, number(mr39pl_life))
+            stat_mods, stat_notes = stat_mods + mr39pl_mods, stat_notes + mr39pl_notes
         r10_groups = [g for g in build.groups() if g.get("enabled") is not False]
         r10_has = lambda gem, groups=r10_groups: [g for g in groups if any(  # noqa: E731
             x.get("name") == gem and x.get("enabled", True) for x in g.get("gems") or [])]

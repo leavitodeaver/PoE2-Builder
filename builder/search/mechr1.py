@@ -4283,3 +4283,47 @@ def ignite_spread_model(build, main, stats: dict) -> tuple[list[dict], list[dict
                            "stay bunched for the seconds asked; mapping only (no boss value); added DPS, so the per-monster DPS "
                            "row on this request shows it too (a clear credit)"),
                  "play": "Ignite one monster in a pack and keep the pack bunched: the Ignite jumps to its neighbours"}], added
+
+
+# --- Rathpith Globe's 1.0 Minion outcome: "per 100 of your maximum Life" minion lines (MECHR39; ITEMS28's UNDER) -------
+# The Vaal Cultivation outcome UniqueMutatedVaalMinionDamageAndCritPerLife1 (1.0 game 27491293 Mods; stats
+# minion_damage_+%_per_100_max_life 7, minion_critical_strike_chance_+%_per_100_max_life 2; beside "Lose 4% of maximum Life
+# per second", which PoB reads): "Minions deal 7% increased Damage per 100 of your maximum Life", "Minions have 2% increased
+# Critical Hit Chance per 100 of your maximum Life". PoB 1.0 reads neither (ITEMS28's screen, real PoB POE2T33052: supported
+# false, nothing moved), and PoB's "per N maximum life" tag would read the MINION's Life on a minion modifier. So each line
+# becomes the plain PoB minion line at N x floor(your maximum Life / 100) (the game's "per 100" counts whole hundreds),
+# your Life from PoB's stats at this resolve (a round behind for a what-if, as the other readers). The four per-100-Life
+# stats of this and the Decay outcome are used by these two mods only (checked: every 1.0 table row whose stat columns
+# hold stat indexes 29474-29477, game 27491293; poe2db not fetched: UNVERIFIED second source). The Decay outcome's "3%
+# increased Decay inflicted per 100 maximum Life" goes to gem-10's preview.soul.decay_inflicted (the one reader of
+# "increased Decay inflicted"): FOR gem-10.
+PER_LIFE_MINION = re.compile(r"^Minions (?:deal|have) (\d+(?:\.\d+)?)% (increased|reduced) (Damage|Critical Hit Chance) "
+                             r"per (\d+) of your maximum Life$", re.I)
+PER_LIFE_PLAIN = {"damage": "Minions deal 1% increased Damage", "critical hit chance": "Minions have 1% increased Critical "
+                  "Hit Chance"}
+
+
+def per_life_minion_mods(texts, life: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the "Minions ... per N of your maximum Life" lines (the note above) at `life`."""
+    from builder.search.models import line
+
+    mods, parts = [], []
+    life = max(number(life), 0.0)
+    for text in texts or ():
+        m = PER_LIFE_MINION.match(str(text).strip())
+        if not m:
+            continue
+        each = float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+        steps = math.floor(life / max(float(m.group(4)), 1.0))
+        value = each * steps
+        if value:
+            mods.append(line(PER_LIFE_PLAIN[m.group(3).lower()], value))
+        parts.append(f"{m.group(3)} {value:+g}% ({each:+g}% x {steps} hundreds of your {life:,.0f} maximum Life)")
+    if not parts:
+        return [], []
+    return mods, [{"label": "Minions: per 100 of your maximum Life (Rathpith Globe's 1.0 outcome)*",
+                   "value": "; ".join(parts), "confidence": "HIGH",
+                   "basis": ("PoB 1.0 doesn't read these lines (and its per-Life tag would read the minion's Life): each "
+                             "is your Minions' plain line at the step count of YOUR maximum Life (whole hundreds). 1.0 "
+                             "data 27491293 (UniqueMutatedVaalMinionDamageAndCritPerLife1)"),
+                   "play": "More maximum Life raises your Minions' damage and crit chance with this outcome"}]
