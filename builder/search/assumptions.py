@@ -6857,7 +6857,9 @@ def voltaic_beams(build: Build, main: models.Skill | None, cut=None) -> tuple[fl
     if group is None or main is None:
         return 0.0, []
     skills = group.get("skills") or []
-    n = next((i for i, s in enumerate(skills, 1) if s["name"] == ""), 0)
+    # (MECHR39, the 1.0 rename sweep: PoB's 1.0 overlay names the beam "Voltaic Beam", 0.5 left it unnamed; by its id)
+    n = next((i for i, s in enumerate(skills, 1) if s.get("id") == models.VOLTAIC_BEAM_ID), 0) or next(
+        (i for i, s in enumerate(skills, 1) if s["name"] == ""), 0)
     wall = next(i for i, s in enumerate(skills, 1) if s["name"] == models.VOLTAIC_BARRIER)
     if not n:
         return 0.0, []
@@ -6870,7 +6872,7 @@ def voltaic_beams(build: Build, main: models.Skill | None, cut=None) -> tuple[fl
     if in_full:  # (this group's own unnamed entry off the name's total: MECHB45's tally, Assumptions.cut_entries)
         pob = models.number(rates[n].get("TotalDPS")) * _child_left(build, group)
         if pob > 0 and cut is not None:
-            cut({"": pob})
+            cut({skills[n - 1]["name"]: pob})  # (its own name: "" on 0.5 data, "Voltaic Beam" on 1.0's)
     pressed = models.VOLTAIC_BARRIER in press
     if not ((in_full and full) or pressed):
         return 0.0, []

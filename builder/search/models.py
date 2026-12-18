@@ -21512,6 +21512,9 @@ def voltaic_beams_model(hits: float, projectile: bool, uptime: float, beam: floa
 # its share of the unnamed entries. Counted when the barrier's group is in Full DPS while the score reads it or is
 # pressed. LOW.
 VOLTAIC_BARRIER, VOLTAIC_BEAMS_ENTRY = "Voltaic Barrier", "model-gem27-voltaic-barrier-beams"
+# (MECHR39) the beam's granted-effect id: unnamed in PoB 0.5, "Voltaic Beam" in the 1.0 overlay (game-27491293
+# other.lua), so it is found by id first (bridge group skills' `id`)
+VOLTAIC_BEAM_ID = "VoltaicBarrierTriggeredChainLightningPlayer"
 
 
 # Voltaic Barrier's wall hits the boss every 250 ms while it stands in it (GEM58; an UNDERCOUNT: PoB scores the
