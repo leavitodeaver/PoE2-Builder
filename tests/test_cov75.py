@@ -349,13 +349,28 @@ def test_every_ledger_text_match_naming_an_enemy_also_takes_target():
     import re
     from pathlib import Path
 
+    import yaml
+
     root = Path(__file__).resolve().parents[1] / "ledger" / "entries"
+    # (MECHR35) an entry may say `enemy_only: <why, with its evidence>` where its match is PoB's own "enemy" wording
+    # AND the game text keeps "Enemy": a "target" form there would mark lines read that nothing reads
+    exempt = set()
+    for path in sorted(root.glob("*.yaml")):
+        for doc in yaml.safe_load_all(path.read_text(encoding="utf-8")):
+            for item in doc if isinstance(doc, list) else [doc]:
+                if isinstance(item, dict) and item.get("match") and len(str(item.get("enemy_only") or "")) > 40:
+                    exempt.add(str(item["match"]))
     bare = []
     for path in sorted(root.glob("*.yaml")):
         for line in path.read_text(encoding="utf-8").splitlines():
             m = re.match(r"^\s*match:\s*(.*)$", line)
             if not m:
                 continue
+            try:
+                if str(yaml.safe_load(m[1])) in exempt:
+                    continue
+            except yaml.YAMLError:  # (a match written over several lines: checked as text, as before)
+                pass
             for w in re.finditer(r"\b(enem(?:y|ies))\b", m[1], re.I):
                 if not re.match(r"\|targets?\b", m[1][w.end():], re.I):
                     bare.append(f"{path.name}: {m[1][:80]}")

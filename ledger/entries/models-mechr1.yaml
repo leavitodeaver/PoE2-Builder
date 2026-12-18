@@ -300,6 +300,14 @@
   kind: model
   model: impale_stack_mods
   match: '(?i)\b(?:per|for each) impale on enemy\b'
+  enemy_only: >-
+    (MECHR35, test_cov75's Target rule) The entry is PoB's parse of these lines (ModParser 1571-1572 reads only
+    "for each / per impale on enemy"), and the 1.0 game text of both its line stats keeps "Enemy" (checked:
+    data/pob-data-1_0/game-27491293 stat_descriptions: "N% increased Magnitude of Bleeding you inflict per Impale on
+    Enemy", "Adds N to M Physical Damage for each Impale on Enemy"). A "per Impale on target" line is NOT parsed by
+    PoB, so this override reads nothing for it: matching it here would mark it read when nothing reads it. The 1.0
+    Poison line "... per Impale on target" has its own entry (tree10-models-poison-per-impale), which MECHR34's
+    widening took from it (reverted 69a358ea9).
   stats: [bleeding_effect_+%_per_impale_on_enemy, minimum_added_physical_damage_per_impaled_on_enemy, maximum_added_physical_damage_per_impaled_on_enemy]
   skill: []
   confidence: MEDIUM
