@@ -21254,6 +21254,35 @@ def empowered_spark_slot(skills: list[dict]) -> int:
     by_id = next((i for i, x in enumerate(skills, 1) if x.get("id") in EMPOWERED_SPARKS_IDS), 0)
     return by_id or next((i for i, x in enumerate(skills, 1) if x.get("name") in EMPOWERED_SPARKS_SKILLS), 0)
 EMPOWERED_SPARKS_ENTRY, EMPOWERED_A_CHARGE = "model-gem27-empowered-sparks", 3.0
+
+
+# (MECHR39 sweep 2) 1.0 splits these supports' triggered skills into a Spell and an Attack variant under ONE name, and
+# PoB lists both in the supported group (probes POE2T33180-33183: Fan the Flames, Static Shocks, Coursing Current,
+# Accelerated Growth, Mana Flare each listed twice, the Spell variant first). The game fires the variant matching the
+# supported skill (the overlay's names "X (<<support_context_attack>>)" / "(<<support_context_spell>>)"; the Attack
+# ones "deal Attack damage which is not based on your Weapon"). Readers that took the first by name read the Spell
+# row for an attack: Static Shocks' pulse 44.7 where its Attack row is 99.9 (x0.45), Accelerated Growth 52.7 where 80.3
+# (x0.66), Fan the Flames 234.8 / 238.7, Coursing Current 91.4 / 89.9 (Lightning Arrow, POE2T33181-33183). The Attack
+# variants' ids (checked: every overlay skill named with <<support_context_attack>>, plus Living Lightning's Attack ids
+# named without the tag; 0.5's data has none of them).
+SPLIT_ATTACK_IDS = frozenset({
+    "TriggeredFanTheFlamesPlayer", "TriggeredFanTheFlamesPlayerTwo", "TriggeredStaticShocksAttackPlayer",
+    "TriggeredDeadlyCurrentAttackPlayer", "TriggeredExplosiveGrowthAttackPlayer", "TriggeredExplosiveGrowthAttackPlayerTwo",
+    "TriggeredCatalysingDischargeAttackPlayer", "TriggeredManaFlareAttackPlayer", "TriggeredManaFlareTwoAttackPlayer",
+    "TriggeredShockingRiftAttackPlayer", "TriggeredLivingLightningAttackPlayer", "TriggeredLivingLightningAttackPlayerTwo",
+    "LivingLightningZapAttack", "LivingLightningZapAttackTwo", "TriggeredSupportSplinteringIceIceFragmentAttackPlayer",
+    "CloudOfVipersAttackPlayer"})
+
+
+def split_variant(skills: list[dict], name: str, attack: bool) -> int:
+    """(MECHR39) The 1-based position in a group's skills of the `name` entry that fires for a supported skill that is
+    (`attack`) or isn't an Attack (SPLIT_ATTACK_IDS above); the first `name` entry when the ids don't tell (0.5's data:
+    one entry); 0 without one."""
+    at = [i for i, x in enumerate(skills, 1) if x.get("name") == name]
+    if not at:
+        return 0
+    fit = [i for i in at if (skills[i - 1].get("id") in SPLIT_ATTACK_IDS) == attack]
+    return fit[0] if fit and len(fit) < len(at) else at[0]
 WING_BLAST_POWER_CHANCE = 0.15  # (wing_blast_chance_to_gain_power_charge_on_stun_% 15, PoB act_str.lua, level 20)
 WING_BLAST_CHANCE_A_QUALITY = 0.0025  # (+0.25% a quality, PoB act_str.lua WingBlastPlayer qualityStats)
 UNIQUE_MONSTER_POWER = 20.0  # (KeywordPopups Power: "Unique monsters always have 20 Power", RESEARCH37 R37-6)

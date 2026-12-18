@@ -7395,6 +7395,26 @@ def mortar_landing(build: Build, stats: dict) -> tuple[list[dict], list[dict]]:
     return mods, notes
 
 
+def _is_attack(build: Build, name: str | None) -> bool:
+    """(MECHR39) Whether the skill `name` is an Attack (its gem's skillTypes, context.skill_types_of)."""
+    return "Attack" in skill_types_of(getattr(build, "ctx", None), name)
+
+
+def _group_attack(build: Build, group: dict, trigger: str, skip=()) -> bool:
+    """(MECHR39) Whether a group's supported skill, for picking a split trigger's variant (models.split_variant), is an
+    Attack: its chosen main skill if that isn't the trigger, else its first enabled skill not named `trigger` nor in
+    `skip` ((group index, name) pairs). A group supporting both an attack and a spell is read by that one skill (the other
+    one's variant isn't read: noted in the report)."""
+    skills = group.get("skills") or []
+    chosen = group.get("mainActiveSkill") or 1
+    if 0 < chosen <= len(skills) and skills[chosen - 1]["name"] != trigger \
+            and (group.get("index"), skills[chosen - 1]["name"]) not in skip:
+        return _is_attack(build, skills[chosen - 1]["name"])
+    src = next((x for x in skills if x["name"] != trigger and not x.get("disabled")
+                and (group.get("index"), x["name"]) not in skip), None)
+    return _is_attack(build, src["name"]) if src else False
+
+
 def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Fan the Flames (GEM23's models.fan_the_flames_model): in each enabled group holding the
     triggered explosion, the supported skill's hits a second (_skill_hits), the explosion's row (cooldown, damage a use),
@@ -7407,9 +7427,10 @@ def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list
             continue
         skills = group.get("skills") or []
         n = next((i for i, x in enumerate(skills, 1) if x["name"] == models.FAN_THE_FLAMES), 0)
-        src = next((i for i, x in enumerate(skills, 1) if i != n), 0) if n else 0
+        src = next((i for i, x in enumerate(skills, 1) if x["name"] != models.FAN_THE_FLAMES), 0) if n else 0
         if not src:
             continue
+        n = models.split_variant(skills, models.FAN_THE_FLAMES, _is_attack(build, skills[src - 1]["name"]))
         hits, own = _skill_hits(build, group, src, press)
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
         speed = models.number(row.get("speed"))
@@ -7470,8 +7491,9 @@ def static_shocks(build: Build, main: models.Skill | None) -> tuple[float, list[
             continue
         sources = []
         granted = support_granted(build)  # (MECHB81: R73-5, Static Shocks excludes support-granted skills)
+        n = models.split_variant(skills, models.STATIC_SHOCKS, _group_attack(build, group, models.STATIC_SHOCKS, granted))
         for i, x in enumerate(skills, 1):
-            if i == n or x.get("disabled") or (group["index"], x["name"]) in granted:
+            if x["name"] == models.STATIC_SHOCKS or x.get("disabled") or (group["index"], x["name"]) in granted:
                 continue
             hits, row = _skill_hits(build, group, i, press)
             chance = min(models.number(row.get("ShockChancePerHit")), 100.0) / 100
@@ -7509,8 +7531,9 @@ def coursing_current_origin(build: Build, found: list, stat_notes: list[dict],
         if not n:
             continue
         sources = []
+        n = models.split_variant(skills, models.COURSING_CURRENT, _group_attack(build, group, models.COURSING_CURRENT))
         for i, x in enumerate(skills, 1):
-            if i == n or x.get("disabled"):
+            if x["name"] == models.COURSING_CURRENT or x.get("disabled"):
                 continue
             hits, row = _skill_hits(build, group, i, press)
             chance = min(models.number(row.get("ShockChancePerHit")), 100.0) / 100
@@ -7713,10 +7736,11 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
         if not n:
             continue
         chosen = group.get("mainActiveSkill") or 1
-        src = chosen if chosen != n and 0 < chosen <= len(skills) else next(
-            (i for i, x in enumerate(skills, 1) if i != n), 0)
+        src = chosen if 0 < chosen <= len(skills) and skills[chosen - 1]["name"] != models.ACCELERATED_GROWTH else next(
+            (i for i, x in enumerate(skills, 1) if x["name"] != models.ACCELERATED_GROWTH), 0)
         if not src:
             continue
+        n = models.split_variant(skills, models.ACCELERATED_GROWTH, _is_attack(build, skills[src - 1]["name"]))
         own, blast_row = (build.call("useRates", indices=[group["index"]] * 2, actives=[src, n])["rates"] + [{}, {}])[:2]
         if main_index is None:
             main_index = build.call("groups")["mainSocketGroup"]
