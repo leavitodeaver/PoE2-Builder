@@ -12112,13 +12112,22 @@ GROUND_ELEMENTS = ("Cold", "Fire", "Lightning")
 # its element from Whirlwinds it consumes, Gale is triggered; checked: every overlay skill with the stat, scratch/
 # mechr32 grep); Tornado (InteractsWithElementalGround, no gain stat).
 CYCLONES = ("Cyclone", "Arctic Cyclone")
+# (MECHR33, MECHR32's named rest and AUDIT106 A67-444) The two other 1.0 carriers of the stat, Perfect Squall ("Passing
+# over Elemental Ground Surfaces or Consuming an Elemental Whirlwind will grant squalls extra damage") and Gale
+# (TriggeredLundarasGalePlayer, "deal extra damage of Elements matching Elemental Ground Surfaces they pass over"), both
+# Wind + InteractsWithElementalGround: as the MAIN skill they read Twister's boxes too, at the same ground shares (before:
+# no box, an UNDERCOUNT). As SIDE skills beside a Twister / Cyclone main they already take the box the main sets, which
+# is their own reading too (they pass over the same grounds: A67-444's question, checked against their 1.0 text).
+# Perfect Squall's element from a consumed Whirlwind isn't counted (the lower reading), nor Gale's "or which have already
+# boosted the Triggering storm".
+GROUND_GAIN_10 = (*CYCLONES, "Perfect Squall", "Gale")
 ELEMENT_GAIN_VARS = {EYE_OF_WINTER: "eyeOfWinter", TWISTER: "twister",
                      **dict.fromkeys(WHIRLWINDS, "bridgeConditionWhirlwindBuff")}
 
 
 def element_gain_var(skill: str | None) -> str | None:
     """(MECHR32) ELEMENT_GAIN_VARS' box var for `skill`, with the Cyclones on Twister's boxes under 1.0 (CYCLONES)."""
-    if skill in CYCLONES:
+    if skill in GROUND_GAIN_10:  # (MECHR33: Perfect Squall / Gale too)
         return "twister" if rules10.on() else None
     return ELEMENT_GAIN_VARS.get(skill or "")
 WIND_GROUND_BOOST = re.compile(r"Wind Skills which can be boosted by Elemental Ground Surfaces count\s+as being boosted "
@@ -12192,9 +12201,17 @@ def element_gain_shares(skill: str, stats: dict, texts: list[str], orbs: dict[st
 # fight, MEDIUM-LOW). Its own ground's share is already Shocked Ground's (shock_share): only the ring's part is added.
 # Not counted (labelled): Berek's Pass (Chilled Ground's Chill: not modelled on the boss from any ground yet) and Berek's
 # Respite (Ignited Ground: would need no_hit_ignite's 50% Flammability); Twister (it consumes Whirlwinds; not the rule).
+# (MECHR33, MECHR32's named rest) 1.0's Cyclone / Arctic Cyclone: "Overlapping an Elemental Ground Surface takes on that
+# Element, applying the Elemental Ground Surface's Debuff to enemies Hit" (game-27491293 act_str.lua): the same rule on
+# the enemies the spin Hits. Spinning in your own ground at the boss adds nothing (the boss stands in it: its Shocked
+# Ground share already counts), so as for the Whirlwinds only the ring's part is added, the spin's Hits taken as on the
+# boss all its share (a channelled main skill, MEDIUM-LOW). The per-use chance lines (WIND_GROUND_CHANCE) aren't counted
+# here, nor Chilled / Ignited Ground's debuffs (as above).
 def whirlwind_shock(skill: str, texts: list[str], gains: dict | None) -> tuple[float, str]:
-    """(share of the fight the boss carries Shocked Ground's Shock from the main skill's ring-boosted Whirlwind, how)."""
-    if skill not in WHIRLWINDS:
+    """(share of the fight the boss carries Shocked Ground's Shock from the main skill's ring-boosted Whirlwind, or a 1.0
+    Cyclone's ring-boosted spin, how)."""
+    cyclone = skill in CYCLONES and rules10.on()
+    if skill not in WHIRLWINDS and not cyclone:
         return 0.0, ""
     joined = " ".join(t.strip() for t in texts)
     ringed = {GROUND_OF[g] for m in WIND_GROUND_BOOST.finditer(joined)
@@ -12202,6 +12219,10 @@ def whirlwind_shock(skill: str, texts: list[str], gains: dict | None) -> tuple[f
     if "Lightning" not in ringed:
         return 0.0, ""
     share, _ = (gains or {}).get("Lightning") or (0.0, "")
+    if cyclone:
+        return share, (f"{skill} counts as boosted by Shocked Ground (an item line) {share:.0%} of the fight and puts "
+                       "Shocked Ground's Shock on the enemies it Hits (its 1.0 text; MEDIUM-LOW: the spin kept on the "
+                       "boss; without it, the gain only)")
     return share, (f"{skill}'s Whirlwind counts as boosted by Shocked Ground (an item line) {share:.0%} of the fight and "
                    "puts Shocked Ground's Shock on the boss inside it for 8 s (KeywordPopups Whirlwind; RESEARCH26 "
                    "R26-11, MEDIUM-LOW: the Whirlwind kept live at the boss; without it, the gain only)")
@@ -15898,7 +15919,7 @@ CONDITIONS: list[Condition] = [
               fields=("Speed", "HitChance", *models.IMMOBILISE_FIELDS)),  # (MECH77, MA-10)
     *(Condition(f"{var}{element}", f"{skill} gained {element} (from your {element} ground in its path)",
                 value_fn=_element_gain(var, element), fields=())
-      for skill, var in ((EYE_OF_WINTER, "eyeOfWinter"), (f"{TWISTER} / {' / '.join(CYCLONES)}", "twister"),
+      for skill, var in ((EYE_OF_WINTER, "eyeOfWinter"), (f"{TWISTER} / {' / '.join(GROUND_GAIN_10)}", "twister"),
                          ("Whirling Slash / Whirlwind Lance", "bridgeConditionWhirlwindBuff"))
       for element in GROUND_ELEMENTS),  # (MECH78, MA-2 / MA-6 / MA-7)
     Condition("multiplierNearbyEnemies", "Enemies in Close Range (one boss)", value_fn=_nearby_enemies,
