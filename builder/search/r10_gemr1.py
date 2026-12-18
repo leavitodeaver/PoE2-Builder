@@ -6885,7 +6885,10 @@ def lunaris_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
 # (GEMR24 row 3; GEMR23's row 5 screen of MECHR18 rank 82: an UNDERCOUNT, nothing read it) Rending Dash's Blood Loss
 # consumption. 1.0 act_str.lua RendingDashPlayer (game 27434897): "enemies suffering from Blood Loss lose extra life";
 # its constant stats sword_dash_consume_%_of_blood_loss 100, sword_dash_blood_loss_percent_of_max_life_consumed_to_apply_
-# 1_sec_life_loss 10, and level stat sword_dash_%_consumed_blood_loss_to_deal_as_life_loss (300 at level 1, 375 at 20);
+# 1_sec_life_loss 10, and level stat sword_dash_%_consumed_blood_loss_to_deal_as_life_loss (35 at level 1, 50 at 20;
+# GEMR33 / TRAIN186A: was misread as 300 / 375, which are the level rows' FIRST column,
+# active_skill_consume_wind_blade_with_magnitude_+%_final_on_hit: checked, 1.0 game-27491293 act_str.lua RendingDashPlayer
+# stats order and its rows {300, 35} / {375, 50}; an OVERCOUNT x7.5 wherever the level stats weren't read);
 # the game's text (skill_stat_descriptions.csd, the three stats together): "Consumes {0}% of Blood Loss on the target to
 # cause it to Lose Life equal to {1}% of consumed Blood Loss at a rate of {2}% of maximum Life per second". KeywordPopups
 # BloodLoss: "All Physical damage over time taken by a target (including Bleeding) is accumulated as Blood Loss. A target
@@ -6905,7 +6908,10 @@ RENDING_DASH = "Rending Dash"
 RENDING_ENTRY = "model-gemr24-rending-dash-blood-loss"
 RENDING_PCT_STAT = "sword_dash_%_consumed_blood_loss_to_deal_as_life_loss"
 RENDING_CONSUME_STAT = "sword_dash_consume_%_of_blood_loss"
-RENDING_PCT = 375.0  # (level 20, when the level stats aren't read)
+RENDING_PCT = 50.0  # (level 20, when the level stats aren't read; was 375, the Wind Blade stat's number)
+# (GEMR33, TRAIN186A's DOUBLE MODEL note, 18 Dec) mech-r1 MECHR8's mechr1.dash_blood_loss reads the same Blood Loss as Life
+# Loss and is the one kept on main (TRAIN186 t186 1031f6c97): gem-10 no longer calls rending_dash_for (assumptions.py);
+# the function stays for its tests and as a second reading, unused.
 RENDING_CONSUME = 100.0
 
 

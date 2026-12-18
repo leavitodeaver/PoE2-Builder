@@ -15484,6 +15484,8 @@ class Assumptions:
                     + arena_share(build, [str(e["text"]) for e in source_lines])[0])  # (MECHR9: Blood of the Arena)
             hand_mods += [models.added_input("RendingDashBloodLoss", mr8d_dps)] if mr8d_dps > 0 else []
             hand_notes += mr8d_notes
+        # (GEMR24's r10_gemr1.rending_dash_for, Rending Dash's Blood Loss as Life Loss, is no longer called: mech-r1's
+        # MECHR8 mechr1.dash_blood_loss reads the same and is the one kept on main (TRAIN186A's DOUBLE MODEL note, GEMR33))
         impaled, impaled_others, impale_mods, impale_notes = impale(build, main, [e["text"] for e in source_lines],
                                                                             self.crystal_breakers)  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
