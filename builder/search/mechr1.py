@@ -301,6 +301,33 @@ def martial_spell_mods(texts, weapons) -> tuple[list[dict], list[dict]]:
                  "(POE2T32236)"}]
 
 
+# --- Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters" (MECHR32; MECHR26's unread
+# row 1763, an UNDERCOUNT for Pin builds against an armoured boss) ---------------------------------------------------------
+# 1.0 tree notable (hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies; its only carrier, checked:
+# every game-27491293 table row with the stat, scratch/mechr32/statrefs.py; poe2db not checked). No reader on mech-r1,
+# parse-3, gem-10 or items-17 (git grep "Physical Damage Reduction of Pinned" / the stat / the node). Read as PoB's own
+# ChanceToIgnoreEnemyPhysicalDamageReduction 100 on Hits while the boss is Pinned (the enemy's Pinned condition, which
+# the resolver's conditionEnemyPinned box sets at the build's own Pin uptime and weighs by it; no Pin source: 0). PoB
+# applies it as its own Bloodstalker / "Hits ignore enemy physical damage reduction" (CalcOffence 4304-4316).
+OSSUARY_LINE = re.compile(r"^Hits ignore Physical Damage Reduction of Pinned (?:Enemy Monsters|Enemies|Targets)$", re.I)
+OSSUARY_ENTRY = "model-mechr32-might-of-the-ossuary"
+
+
+def ossuary_mods(texts) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Might of the Ossuary's line as PoB's ignore-Physical-Damage-Reduction on Hits against a Pinned boss."""
+    from builder.search import models
+
+    if not any(OSSUARY_LINE.match(str(t or "").strip()) for t in texts or ()):
+        return [], []
+    return [models.raw_mod("ChanceToIgnoreEnemyPhysicalDamageReduction", "BASE", 100, hit_only=True,
+                           enemy_condition="Pinned", tag=OSSUARY_ENTRY)], [{
+        "label": "Might of the Ossuary: Hits ignore the Pinned boss's Physical Damage Reduction*", "value": "while Pinned",
+        "confidence": "MEDIUM", "entry": OSSUARY_ENTRY,
+        "basis": ("PoB's own ignore-Physical-Damage-Reduction on Hits, under the boss's Pinned condition: the Pinned box "
+                  "weighs it by the build's own Pin uptime (no Pin source: 0)"),
+        "play": "Pin the boss to feed it: without a Pin x1.00; with it, Physical Hits ignore its Armour while Pinned"}]
+
+
 # --- Blistering Sandstorm: "N% increased Physical Damage per Blinded Enemy in your Presence" (MECHR31; MECHR26's unread
 # row 665, an UNDERCOUNT) ------------------------------------------------------------------------------------------------
 # 1.0 tree notable (statmap_tree10_special; physical_damage_+%_per_blind_enemy_in_your_presence). PoB half-parses it and

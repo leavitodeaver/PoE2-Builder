@@ -993,3 +993,19 @@
     allocated): +14.1% increased Damage on average (14% of hits at the end of their 13 s, +100% each).
   sources: ["builder/search/models.py (delayed_danger_model)", "builder/search/assumptions.py (models())"]
   status: proposed
+- id: model-mechr32-might-of-the-ossuary
+  title: 'Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters"'
+  kind: model
+  model: ossuary_mods
+  match: '^Hits ignore Physical Damage Reduction of Pinned (?:Enemy Monsters|Enemies|Targets)$'
+  stats: [hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MECHR32 (MECHR26's unread row 1763, an UNDERCOUNT for Pin builds against an armoured boss). PoB parses none of it
+    (POE2T32485: supported false, 0 mods); no reader on mech-r1, parse-3, gem-10, items-17. PoB's own
+    ChanceToIgnoreEnemyPhysicalDamageReduction 100 on Hits under the enemy's Pinned condition (the resolver's
+    conditionEnemyPinned box at the build's own Pin uptime; no Pin: 0). POE2T32485 (Cyclone; the boss Pinned 60% in the
+    probe only): no Pin, unchanged; with it PhysicalHitAverage 18.1 -> 72.5, objective 16.6 -> 66.5.
+  sources: ["builder/search/mechr1.py (ossuary_mods)", "builder/search/assumptions.py (models())"]
+  status: proposed

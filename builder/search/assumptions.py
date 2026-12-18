@@ -9558,6 +9558,8 @@ class Assumptions:
                        for slot, o in (getattr(build, "equipped", None) or {}).items() if slot in ("Weapon 1", "Weapon 2")]
         mr31ms_mods, mr31ms_notes = mechr1.martial_spell_mods(line_texts, mr31ms_held)
         stat_mods, stat_notes = stat_mods + mr31ms_mods, stat_notes + mr31ms_notes
+        mr32os_mods, mr32os_notes = mechr1.ossuary_mods(line_texts)  # (MECHR32: Might of the Ossuary, the Pinned box)
+        stat_mods, stat_notes = stat_mods + mr32os_mods, stat_notes + mr32os_notes
         if any(mechr1.SHIELD_SKILL_DAMAGE.match(t.strip()) or mechr1.SHIELD_SKILL_PER_BLOCK.match(t.strip())
                for t in line_texts):  # (MECHR31: Colossal Shield / Mighty Tower, on the build's Shield Skills)
             mr31sh_names = [s["name"] for s in skills if not s.get("disabled")
