@@ -38,6 +38,12 @@ def reload_with(engine, add=(), remove=()) -> dict:
     xml = engine.call("exportXml")["xml"]
     kept = [n for n in nodes_of(xml) if n not in set(remove)] + [n for n in add if n not in nodes_of(xml)]
     xml = re.sub(r'(<Spec\b[^>]*?\bnodes=")[^"]*"', lambda m: m.group(1) + ",".join(map(str, kept)) + '"', xml, count=1)
+    # (SEEDFIX2, TRAIN185C's train-only failure) since SEEDFIX1 GAP 2 (f7f4b2fdc) a choose-one pick is saved in BOTH forms,
+    # the pinned PoB's (the option in nodes) and current PoB's (<VariantOverride effectId nodeId>, the parent in nodes), and
+    # loadXml reads the second as current PoB does. The Path nodes are such picks (isMultipleChoiceOption under Path Seeker,
+    # tree 0_5), so a code without one drops it from both, else the load puts it back (the code still holds it)
+    for node in remove:
+        xml = re.sub(rf'<VariantOverride\b[^>]*\beffectId="{node}"[^>]*/>\s*', "", xml)
     engine.call("loadXml", xml=xml)
     return engine.call("treeCheck")
 

@@ -87,15 +87,24 @@ def test_seed_task_and_the_reference_share_the_import_path(monkeypatch):
                 return {}
             if name == "pointBudget":
                 return {"used": 101, "passives": 100}
+            if name == "equipped":
+                return {"slots": {}}
             return {}
 
-    ctx = types.SimpleNamespace(request=types.SimpleNamespace(extra_passive_points=0, extra_weapon_set_points=0))
+    # (SEEDFIX2, TRAIN185C's train-only failure) since SEEDFIX1 GAP 1 (8fe1c4eb9) the code's items get the ledger's item
+    # corrections right after the load (pasted_items.correct_loaded reads ctx.unique_gaps and the engine's "equipped"):
+    # the fake context and engine carry both, and the call order pins it
+    ctx = types.SimpleNamespace(request=types.SimpleNamespace(extra_passive_points=0, extra_weapon_set_points=0),
+                                unique_gaps={})
     sk = types.SimpleNamespace(import_points=0)
     monkeypatch.setattr(inner_mod(), "seed_skeletons", lambda c, facts: ([sk], []))  # (SEARCHD6: code_skeletons, every seeded start)
     monkeypatch.setattr(inner_mod(), "replace", lambda s, import_points: types.SimpleNamespace(import_points=import_points))
     skeleton, notes = inner_mod().code_skeleton(Engine(), ctx, "<xml/>")
     assert skeleton.import_points == 1 and "1 passive point" in notes[0]
-    assert calls == ["setExtraPoints", "loadXml", "facts", "pointBudget"]
+    expected = ["setExtraPoints", "loadXml", "facts", "pointBudget"]
+    if inner_mod().pasted_items.ON:  # (POE2_PASTED_ITEM_CORRECTIONS=0 switches the corrections off)
+        expected.insert(2, "equipped")
+    assert calls == expected
 
 
 def inner_mod():
