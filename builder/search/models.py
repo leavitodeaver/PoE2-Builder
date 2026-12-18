@@ -199,6 +199,12 @@ def in_group(mods: list[dict], group: int | None, names: set[str]) -> list[dict]
 # (MECH127; AUDIT50 A50-35, AUDIT51 A51-19) A model of the MAIN skill's play whose line is tagged by the skill's NAME
 # reaches every same-name copy (PoB tags by name, in_group's note): a copy in another group in Full DPS took the main
 # group's cut or bonus too. main_group_only pins such lines to the main skill's own group.
+def of_skill_id(mods: list[dict], names: set[str], skill_id: str) -> list[dict]:
+    """(MECHR40, the SAME-NAME class) `mods`, those for a skill in `names` now for the skill with granted effect id
+    `skill_id` only (the bridge's SkillId tag: 1.0 names several skills alike, e.g. three "Combust"s)."""
+    return [{**m, "skillId": skill_id} if m.get("skill") in names else m for m in mods]
+
+
 def main_group_only(mods: list[dict], main: "Skill | None") -> list[dict]:
     """`mods` with those tagged to the main skill's name (and no group yet) for its own socket group only."""
     if main is None or main.group is None:
@@ -17840,6 +17846,14 @@ def bonestorm_model(main: Skill | None, forbidden: set[str] = frozenset()) -> tu
 # (the text's "Melee Attacks"); other groups' melee attacks not counted. Applied as Combust's trigger rate (its group
 # counted in Full DPS) and a DPS line on the main skill for the channel time. MEDIUM.
 TEMPER, TEMPER_COMBUST, TEMPER_ENTRY = "Temper Weapon", "Combust", "model-gem19-temper-weapon-combust"
+# (MECHR40, the SAME-NAME class, an OVERCOUNT / misread) 1.0's game 27491293 overlay names three skills "Combust":
+# Temper Weapon's (TemperWeaponCombustionPlayer), Infernal Cry's (InfernalCryCorpseExplosionPlayer, also in 0.5) and
+# Infernal Empowerment's (TriggeredInfernalEmpowermentExplosionPlayer, a support for Empowering skills: Temper Weapon
+# is one, EmpowersOtherSkill, so it sits in Temper Weapon's own group). Temper's rate went on the NAME, so the other
+# two (on kills only: side_trigger_keep, gem-10's GEMR15) scored at Temper's Combust rate too, and the Combust read was
+# the group's first by name. Now the rate carries the id (of_skill_id, the bridge's SkillId tag) and the row is read
+# at the id's position.
+TEMPER_COMBUST_ID = "TemperWeaponCombustionPlayer"
 TEMPER_PER_STRIKE, TEMPER_MAX, TEMPER_STRIKE, TEMPER_END, TEMPER_COOLDOWN = 3, 12, 1.125, 0.083, 5.0
 
 

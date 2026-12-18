@@ -21159,8 +21159,7 @@ class Assumptions:
         the last applied mods taken back out), uses a second and hit chance; Combust's group counted in Full DPS when it
         gets a rate. ([], []) without an enabled Temper Weapon and its Combust."""
         temper = next((s for s in skills if s["name"] == models.TEMPER and not s["disabled"]), None)
-        combust = next((s for s in skills if s.get("skillId") == "TemperWeaponCombustionPlayer" and not s["disabled"]),
-                       None)
+        combust = next((s for s in skills if s.get("skillId") == models.TEMPER_COMBUST_ID and not s["disabled"]), None)
         if temper is None or combust is None or not combust.get("group"):
             return [], []
         build = self.build
@@ -21169,10 +21168,14 @@ class Assumptions:
                      and s["name"] == name), None)
         forbidden = set(build.ctx.request.forbid_ledger_entries)
         place = next((g for g in build.groups() if g["index"] == combust["group"]), None)
-        names = [x.get("name") for x in (place or {}).get("skills") or []]
+        listed = (place or {}).get("skills") or []
+        names = [x.get("name") for x in listed]
         if main is None or models.TEMPER_COMBUST not in names:
             return [], []
-        sets = build.call("setRates", index=place["index"], active=names.index(models.TEMPER_COMBUST) + 1)["sets"]
+        # (MECHR40) Temper Weapon's own Combust by its id (Infernal Empowerment's shares the name and the group)
+        at = next((i for i, x in enumerate(listed, 1) if x.get("id") == models.TEMPER_COMBUST_ID), None)
+        at = at or names.index(models.TEMPER_COMBUST) + 1
+        sets = build.call("setRates", index=place["index"], active=at)["sets"]
         hit = number(sets[0].get("AverageDamage")) if sets else 0.0
         stats = build.call("stats", fields=["TotalDPS", "Speed", "HitChance"])
         own = sum(number(m.get("value")) for m in self.mods or []
@@ -21184,7 +21187,7 @@ class Assumptions:
             number(temper.get("computedCooldown")) or number(temper.get("cooldown")) or models.TEMPER_COOLDOWN, forbidden)
         if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in mods):
             self.extra_groups.setdefault(place["index"], None)
-        return mods, notes
+        return models.of_skill_id(mods, {models.TEMPER_COMBUST}, models.TEMPER_COMBUST_ID), notes
 
     def apocalypse(self, skills: list[dict]) -> tuple[list[dict], list[dict]]:
         """Apocalypse's disasters (models.apocalypse_model) at the rate the build's Glory gives Apocalypse, wherever it

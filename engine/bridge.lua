@@ -10081,6 +10081,9 @@ local function lineMods(mod)
 			end
 			copy[#copy + 1] = { type = "Condition", varList = vars }
 		end
+		if mod.skillId then  -- (MECHR40) only the skill with that granted effect id: ModStore's SkillId tag
+			copy[#copy + 1] = { type = "SkillId", skillId = mod.skillId }
+		end
 		modLib.setSource(copy, "Assumption" .. (mod.tag and (":" .. mod.tag) or ""))
 		mods[#mods + 1] = copy
 	end
@@ -10123,7 +10126,9 @@ local function installGroupAssumptions()
 			cfg.skillCond["BridgeGroup" .. index] = true
 			local name = (cfg.skillName or ""):lower()
 			for _, mod in ipairs(assumedMods) do
-				if mod.kind == "SkillData" and mod.group == index and (not mod.skill or mod.skill:lower() == name) then
+				local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+				if mod.kind == "SkillData" and mod.group == index and (not mod.skill or mod.skill:lower() == name)
+						and (not mod.skillId or (effect and effect.id == mod.skillId)) then  -- (MECHR40: mod.skillId)
 					activeSkill.skillData[mod.key] = mod.value
 				end
 			end
@@ -10217,6 +10222,12 @@ local function installAssumptions()
 						vars[i] = "BridgeStatSet" .. label
 					end
 					tags[#tags + 1] = { type = "Condition", varList = vars }
+				end
+				-- (MECHR40, the SAME-NAME class) mod.skillId: only the skill with that granted effect id (ModStore's
+				-- SkillId tag reads cfg.skillGrantedEffect, CalcActiveSkill's skillCfg): 1.0 names several skills alike
+				-- ("Combust": Temper Weapon's, Infernal Cry's, Infernal Empowerment's), and a SkillName tag reaches all
+				if mod.skillId then
+					tags[#tags + 1] = { type = "SkillId", skillId = mod.skillId }
 				end
 				if mod.kind == "SkillData" and mod.group then
 					-- (set on that group's copy by installGroupAssumptions, after PoB's own SkillData)
