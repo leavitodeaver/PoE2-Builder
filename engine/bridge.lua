@@ -793,9 +793,15 @@ do
 		LedgerSlot = function(v) return { type = "SlotName", slotName = (v:gsub("_", " ")) } end,
 		-- (ITEMS7) LedgerPerStat:<Stat>_<div>  PerStat <Stat> div <div>  ("per 10 Unreserved Spirit": SpiritUnreserved,
 		-- an output CalcPerform sets with the reservations, before the offence sums read it; ModParser has no such words)
+		-- (ITEMS29) a decimal divisor written with "p" for the point: EffectiveLootRarityMod_0p02 is div 0.02
 		LedgerPerStat = function(v)
 			local stat, div = v:match("^(%a+)_(%d+)$")
-			return stat and { type = "PerStat", stat = stat, div = tonumber(div) }
+			if not stat then
+				local whole, frac
+				stat, whole, frac = v:match("^(%a+)_(%d+)p(%d+)$")
+				div = stat and (whole .. "." .. frac)
+			end
+			return stat and tonumber(div) and tonumber(div) > 0 and { type = "PerStat", stat = stat, div = tonumber(div) }
 		end,
 	}
 	modLib.parseMod = function(line, ...)

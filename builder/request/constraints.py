@@ -858,8 +858,11 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         checks.append(lambda f, p=penalty: soft_check(p, stat(f, p.stat)))
 
     # Always checked: things the game itself enforces, which PoB only warns about
+    # (ITEMS29) a requirement the search lowered (lines PoB doesn't read: Treefingers, Jarngreipr ...) says so in the
+    # check's note (the finished facts' "reqOverrideNotes", inner.req_override_notes)
     checks.append(lambda f: (lambda short: CheckResult(
-        "Attribute requirements", "met", "met" if not short else "short: " + ", ".join(short), not short))(
+        "Attribute requirements", "met", "met" if not short else "short: " + ", ".join(short), not short,
+        "; ".join(f.get("reqOverrideNotes") or [])))(
         [f"{a} {fmt(stat(f, a))}/{fmt(stat(f, 'Req' + a))}" for a in ("Str", "Dex", "Int") if stat(f, a) < stat(f, "Req" + a)]))
     if floors.spare_spirit is None:
         checks.append(lambda f: CheckResult("Spirit", "not over-reserved", f"{fmt(stat(f, 'SpiritUnreserved'))} spare",

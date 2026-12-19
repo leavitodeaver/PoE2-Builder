@@ -26599,18 +26599,24 @@ class Assumptions:
         dex = any(models.DEX_SATISFIES_MELEE.match(t) for t in lines)
         ignore = any(p.match(t) for t in lines for p in (models.IGNORE_MAIN_HAND_STR, models.IGNORE_MELEE_STR,
                                                           models.EQUIPMENT_NO_REQ, models.IGNORE_GLOVES_REQ))
+        # (ITEMS29) the readers' own "how" lines are kept on the build (build.req_override_notes) for the result: the
+        # "Attribute requirements" check's note and an assumptions row (inner.req_override_rows) say why it passed
+        build = self.build
+        build.req_override_notes = []
         if not (dex or ignore):
             return {}
-        build = self.build
         stats = build.call("stats", fields=["Dex", "ReqStr", "ReqDex", "ReqInt"])
         sources = dex_requirement_sources(build, build.ctx.data.gems)
-        lowered, _ = models.ignored_requirements(texts, stats, sources) if ignore else ({}, "")
+        lowered, how = models.ignored_requirements(texts, stats, sources) if ignore else ({}, "")
+        notes = [how] if how else []
         if dex:
             kept, _ = models.ignored_requirement_sources(texts, sources)
-            more, _ = models.dex_satisfied_requirements(texts, {**stats, **lowered}, kept)
+            more, how_dex = models.dex_satisfied_requirements(texts, {**stats, **lowered}, kept)
             lowered = {**lowered, **{k: v for k, v in more.items() if v < lowered.get(k, float("inf"))}}
-        return {k: (models.number(stats.get(k)), v) for k, v in lowered.items()
-                if v < models.number(stats.get(k))}
+            notes += [how_dex] if how_dex else []
+        out = {k: (models.number(stats.get(k)), v) for k, v in lowered.items() if v < models.number(stats.get(k))}
+        build.req_override_notes = notes if out else []
+        return out
 
     def involvement_weights(self, found: list) -> dict | None:
         """(SEARCH71; THE USER 9 Dec, memory named-main-involvement) {"main", "weights", "main_gems"} for the request's

@@ -1,0 +1,28 @@
+# ITEMS29 (19 Dec 2026; REQ1's find via the manager 19 Dec 00:47, an UNDERCOUNT): "+1 Life per 2% increased Rarity of
+# Items found" (MaximumLifePerItemRarityUnique__1, game-27491293 Mods 11420, Stat1Value [1, 1]: no range). PoB parses
+# "+1 Life" and leaves "per 2% increased Rarity of Items found" over (vendor ModCache 100), so the item line never applies.
+# The stand-in reads PoB's own increased Rarity in the same calculation: output.EffectiveLootRarityMod (CalcPerform
+# 1450, (1 + INC) x MORE of LootRarity) is set BEFORE Life (calcs.doActorLifeManaSpirit, CalcPerform 3320), so a PerStat
+# tag on it (bridge LedgerPerStat, div 0.02) gives floor(M / 0.02) Life, and the flat -50 takes off the 100% base:
+# floor((M - 1) / 0.02) = one Life per whole 2% increased. REQ1's ItemRarityIncrease (req-1 bac2e3666,
+# bridge.setItemRarity) can't be used here: it is written where calcs.perform ENDS, after Life, so it would read the
+# previous pass. Known gaps (labelled): REQ1's two corrections (Gravebind's "Your other Modifiers to Rarity of Items found
+# do not apply", "You cannot increase the Rarity of Items found") aren't in PoB's number, so beside them this reads high;
+# below 0% increased it reads negative Life where the game gives 0 (UNVERIFIED).
+# Carrier: none found (checked 18 Dec: the tool's uniques under 1.0 / 0.5, PoB 0.5 + the 1.0 overlay's Uniques lists,
+# builder/data, the research uniques dumps; poe2db: the mod page 404s, the Unique_item index read verbatim through the
+# charms, its tail unread; poe2wiki blocked): whether a live item carries it is UNVERIFIED. The entry applies wherever
+# the line appears (a pasted item, a later data refresh).
+- id: items29-life-per-2pct-item-rarity
+  title: '"+1 Life per 2% increased Rarity of Items found" (MaximumLifePerItemRarityUnique__1): +1 Life per whole 2% of PoB''s increased Rarity (EffectiveLootRarityMod)'
+  kind: pob_gap
+  match: '^\+1 Life per 2% increased Rarity of Items found$'
+  replace: ['LedgerPerStat:EffectiveLootRarityMod_0p02 +1 to maximum Life', 'mod:Life BASE -50']
+  confidence: datamined
+  notes: >-
+    floor(EffectiveLootRarityMod / 0.02) - 50 = floor(increased Rarity % / 2) Life (the module note). Real PoB check:
+    scratch/items29/life_rarity_probe.py.
+  sources: ["data/game-27491293/tables/Mods.json (MaximumLifePerItemRarityUnique__1)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 100", "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 1450, 3320",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/workers/REQ1.report.md (Noticed, not mine)"]
+  status: proposed

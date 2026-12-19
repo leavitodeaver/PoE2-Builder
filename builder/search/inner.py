@@ -7649,6 +7649,56 @@ def reload_values(facts: dict, reloaded: dict) -> dict:
 RELOAD_RESTORE_FIRST = os.environ.get("POE2_SEARCH_RELOAD_RESTORE_FIRST", "1") != "0"
 
 
+REQ_NOTES_FACT = "reqOverrideNotes"  # (ITEMS29; constraints' "Attribute requirements" check reads the same key)
+
+
+def req_override_notes(build) -> list[str]:
+    """(ITEMS29; ITEMS28's open (a)) Why the build's attribute requirement reads lower than PoB's: each requirement the
+    search lowered (Build.req_overrides: Treefingers / melee / "no Attribute Requirements" / Way of the Stonefist's
+    Gloves lines PoB doesn't read, Jarngreipr's Dexterity) as "<Attr> PoB's -> ours", then the readers' own notes
+    (Assumptions.dex_req_overrides). [] when nothing is lowered."""
+    overrides = getattr(build, "req_overrides", None) or {}
+    if not overrides:
+        return []
+    lowered = ", ".join(f"{key[3:]} {float(at):g} -> {float(low):g}" for key, (at, low) in sorted(overrides.items()))
+    return [f"requirement lowered by lines PoB doesn't read: {lowered}"] + list(getattr(build, "req_override_notes", None) or [])
+
+
+def with_req_override_facts(facts: dict, build) -> dict:
+    """(ITEMS29) The finished facts with the build's lowered attribute requirements (objective.with_req_overrides: only
+    while PoB's number is the one they were computed from) and their notes (REQ_NOTES_FACT). Before, the result's
+    "Attribute requirements" check read PoB's own ReqStr / ReqDex / ReqInt (bridge facts), so a build the search had
+    accepted on a lowered need (Treefingers' main hand Strength: POE2T33056's 489 -> 157) was shown "short" there. Applied
+    after the reload check (whose compared fields are PoB's both sides)."""
+    from builder.search.objective import REQ_OVERRIDES_FIELD, with_req_overrides
+
+    overrides = getattr(build, "req_overrides", None) or {}
+    stats = dict(facts.get("stats") or {})
+    if overrides:
+        stats = with_req_overrides({**stats, REQ_OVERRIDES_FIELD: overrides})
+        stats.pop(REQ_OVERRIDES_FIELD, None)
+    return {**facts, "stats": stats, REQ_NOTES_FACT: req_override_notes(build)}
+
+
+def req_override_rows(build) -> list[dict]:
+    """(ITEMS29) One result row when the build's attribute requirement was lowered (req_override_notes)."""
+    notes = req_override_notes(build)
+    if not notes:
+        return []
+    return [{"label": "Attribute requirements lowered", "value": notes[0].split(": ", 1)[1],
+             "confidence": "MEDIUM", "basis": "; ".join(notes[1:]) or notes[0]}]
+
+
+def anoint_skip_rows(search) -> list[dict]:
+    """(ITEMS29) One result row when the gear round's anoint screen left a notable out (gear.anoint_node_deltas: PoB's
+    loaded tree has no such node), so the result says which anoints weren't tried."""
+    skipped = list(dict.fromkeys(getattr(getattr(search, "gear", None), "anoint_skipped", None) or []))
+    if not skipped:
+        return []
+    return [{"label": "Anoints not tried", "value": f"{len(skipped)} notable(s)", "confidence": "HIGH",
+             "basis": "; ".join(skipped)}]
+
+
 def coin_rows(build) -> list[dict]:
     """(ITEMS24) One row per Prospero's Coin worn (builder/search/coins.py guide_rows)."""
     from builder.search import coins
@@ -9360,12 +9410,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # the code, so they're put back first, exactly as the search had them)
     assumptions = list(search.assumptions.active) + squire_gear_rows(build)  # (ITEMS22: the Squire's own gloves)
     assumptions += coin_rows(build)  # (ITEMS24: Prospero's Coins)
+    assumptions += req_override_rows(build)  # (ITEMS29: why a lowered attribute requirement passed)
+    assumptions += anoint_skip_rows(search)  # (ITEMS29: an anoint left out of the gear round's screen)
     config_before = dict(build.call("getConfig")["input"])
     trace.append(["play guide + export", round(build.score, 4)])  # (SEARCH64)
     facts, reloaded, mismatched = reload_code(search, code, facts, config_before)
     trace.append(["reload check", round(build.score, 4)])  # (SEARCH64)
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
+    facts = with_req_override_facts(facts, build)  # (ITEMS29: the check reads the lowered need, and says why)
     facts["pressedCommands"] = gems_module.pressed_commands(build)  # (MECHD31, R102-49: each a button)
     # (R10 NEWS2; AUDIT69 A67-71) the presses 1.0 ascendancy nodes grant (no PoB group): buttons too, from the ONE list
     # (master_at_arms.granted_buttons: the Shadow's, the Infernal hounds' Command: Instability, Dreamer's Path)
