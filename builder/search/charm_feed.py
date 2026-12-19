@@ -21,6 +21,7 @@ held). The best is kept; else the build is restored. Rows say what each try gave
 from __future__ import annotations
 
 import os
+import re
 
 from builder import clock
 from builder.search.gems import EPSILON, LIGHT_SUPPORT_TRIES
@@ -310,7 +311,7 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
     weight = objective._weight(objective.deficits(base_stats))
     start = build.snapshot()
     rates0 = dict(getattr(build, "trigger_rates", None) or {})  # (restore doesn't bring them back: POE2T28926)
-    found = []
+    found, tries = [], []  # (ROLES7: tries = (slot, charm, score gain share, why not offered) for the trace)
     for _, _, _, slot, option in picked:
         if clock.now() > deadline:
             rows.append({"slot": slot, "why": "the advice's time ran out before this slot's try"})
@@ -331,6 +332,11 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
             found.append({"slot": slot, "charm": option.name, "was": getattr(was, "name", None),
                           "price": getattr(option, "price", None), "score": round(score, 4),
                           "before": round(before, 4), "why": ""})
+        share = (score - before) / abs(before) if before else 0.0
+        tries.append((slot, option.name, share,
+                      "" if ok and score >= before + abs(before) * CHARM_ADVICE_MIN_GAIN else
+                      ("a floor, a game limit or the budget" if score > before + EPSILON and not ok else
+                       f"under the {CHARM_ADVICE_MIN_GAIN:.1%} shown" if ok else "the score not higher")))
     timing["tries"] = clock.now() - t1
     rows.extend(sorted(found, key=lambda r: slots.index(r["slot"])))
     left = sorted({p[3] for p in pairs if p[3] not in used_slots and p[0] >= abs(before) * CHARM_ADVICE_MIN_GAIN},
@@ -338,7 +344,27 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
     if left:
         rows.append({"slot": ", ".join(left), "why": f"not tried: only the {CHARM_ADVICE_TRIES} swaps PoB's what-if "
                                                      "ranks best are tried for real (search effort)"})
+    search.charm_advice_trace = advice_trace(search, slots, pairs, tries, before)
+    if not found and slots:
+        rows.append({"slot": ", ".join(slots) or "none", "why": search.charm_advice_trace["why"]})
     return rows
+
+
+def advice_trace(search, slots: list[str], pairs: list, tries: list, before: float) -> dict:
+    """(ROLES7, the manager 18 Dec 13:29: the advice must leave a trace) what the advice ranked (PoB's what-if over every
+    candidate in each slot), what it tried for real and why nothing was offered, with the charm charges the build makes
+    in a boss fight (the charges, not the triggers, are what limit a charm that fires: POE2T33382)."""
+    best = [f"{p[2]} in {p[3]} ({(p[0] / abs(before) if before else 0.0):+.1%} what-if)" for p in pairs[:3]]
+    tried = [f"{c} in {s} ({g:+.1%}{': ' + w if w else ''})" for s, c, g, w in tries]
+    charges = getattr(getattr(search, "gear", None), "charges", None)
+    made = float(getattr(charges, "charm", 0.0) or 0.0) if charges is not None else 0.0
+    why = (f"no charm on offer beats yours by {CHARM_ADVICE_MIN_GAIN:.1%}: {len(pairs)} charm(s) ranked by PoB's what-if "
+           f"over {len(slots)} slot(s) (best: {'; '.join(best) or 'none'}); tried for real: {'; '.join(tried) or 'none'}"
+           f". Your charms gain {made:.2f} charges a second in a boss fight"
+           + (" (no charm-charge source: each fires from its starting charges only, so a charge source, not another "
+              "charm, is what would make them count)" if made <= 1e-9 else ""))
+    return {"slots": list(slots), "ranked": len(pairs), "best": best, "tried": tried, "charges": round(made, 4),
+            "why": why}
 
 
 def advice_notes(rows: list[dict]) -> list[str]:
@@ -354,4 +380,619 @@ def advice_notes(rows: list[dict]) -> list[str]:
         notes.append(f"Charm advice: {row['charm']}{price} in {row['slot']} in place of your {row['was'] or 'charm'}: "
                      f"with it the build scores {row['score']}; without it (your charm) {row['before']} "
                      f"({gain:+.1%}). Your charm is kept in the code; the swap is yours to make (ROLES5)")
+    return notes
+
+
+# (ROLES8; ROLES7's design, scratch/roles7/charm_charge_sources.md; THE USER 17 Dec: "the tool should definitely count
+# charms into its calculations, and offer charms that give the player the most use in their build") A worn charm with no
+# charge source fires only from its starting charges in a long boss fight (ROLES7 POE2T33382, THE USER's run1 + Lightning
+# Coil: 0 charges a second, each charm up 0-3%, Cast on Charm Use 0.027 triggers/s), so another CHARM can't help; a
+# charge SOURCE can. This round tries each source the build can take, for real, and the build is restored (advice: the
+# player's choice): with it / without it rows naming the charms' uses a second and Cast on Charm Use's trigger rate.
+# - Items: each slot that isn't a charm or flask slot and isn't kept (locked, your own or a required item: kept_slot)
+#   whose candidates carry a charm-charge line (SOURCE_ITEM_LINES: "Charms gain N charges per Second", "Charms use no
+#   Charges", Zerphi's "...granted to your Charms"): the best one put on (the whole item: what it replaces is lost).
+# - Lines no item candidate carries, at the TOP of the line's range (LINE_SOURCES; the range in the row): the line's charges
+#   alone, added to the charge model for the try (build.charm_charge_trial, Charges.of). LOW, named in the row: what
+#   the line displaces (an affix slot, a jewel socket's other jewel, the points to Vale Shelter) isn't priced.
+# Each source at its own value; no flat rate (CLAUDE.md). Sources (checked, ROLES8 18 Dec: game-27491293 Stats.json, the
+# 19 ids holding "charm" + "charge", their Mods / PassiveSkills / SoulCoreStats / GrantedEffectStatSets holders; PoB 1.0
+# overlay Mod*.lua / Uniques / ModRunes; the 1.0 tree; poe2db.tw/us/Charms + /us/Elevore 18 Dec; scratch/roles8/
+# charge_sources_checked.md). Not offered, named: the Rune of Liberation's / Legacy of Elevore's BONDED 0.25 / 0.5 (a
+# Bonded source needed), the 200-Tribute historic Abyss notable, a mutated Vaal unique's 0.5 (its unique not found), the
+# upgraded amulet corruption 0.33-0.58 (which currency: not found): LOW. None of the 19 ids gives charm charges when hit
+# (checked as above; poe2db 18 Dec: none either). Kill sources (Bounty, a charm's own "on kill") stay the preset's adds
+# (packs.kill_stats). POE2_CHARGE_SOURCES=0: off.
+CHARM_CHARGE_TRIAL = "charm_charge_trial"  # (the build attribute Charges.of adds to the charms' charges a second)
+CHARGE_SOURCE_TRIES = 8  # (LOW, search effort: each try is a settle and a weigh; ROLES9: 6 -> 8 for the two new sources)
+CHARGE_SOURCE_SECONDS = 180.0  # (LOW, search effort: its own window, clamped by finalize's hard end)
+# (name, where, low, high): where = an item slot (offered only when that slot isn't kept) or "tree" / "jewel"
+# (POE2T33701, run1 + Coil: 0.27 charges/s put the protective charms up 4-5%, the worn ones 5-10%: charges, not triggers,
+# are the limit; "Charms use no Charges" lifts it. Elevore in 1.0 (poe2db 18 Dec; flasks.CHARMS_FREE, MECHC25; game Mods
+# UniqueCharmsNoCharges1 / 2). When no helmet candidate carries it within the budget (POE2T33701: none), the line alone
+# through build.charm_free_trial (Charges.of sets charms_free); the helmet it replaces isn't priced: LOW)
+CHARM_FREE_TRIAL = "charm_free_trial"
+NO_CHARGES = float("inf")
+LINE_SOURCES = (
+    ("Elevore's 'Charms use no Charges' (helmet unique)", "Helmet", NO_CHARGES, NO_CHARGES),
+    ("Vale Shelter (tree notable)", "tree", 0.2, 0.2),
+    ("a gloves essence suffix (HandWrapsEssenceGoldDropped1)", "Gloves", 0.13, 0.27),
+    ("an amulet corruption (CorruptionCharmChargeGeneration1)", "Amulet", 0.08, 0.17),
+    ("a belt prefix, Amanamu's (AbyssModBeltAmanamuPrefixCharmsGainChargesPerSecond)", "Belt", 0.1, 0.2),
+    ("a radius jewel's 'of the Lightless' (AbyssModRadiusJewelPrefixCharmChargesPerSecond)", "jewel", 0.1, 0.1),
+    # (ROLES9, RESEARCH129 (3): poe2db lists it on a Vaal-mutated Zerphi's Genesis; game ModItemExclusive
+    # UniqueMutatedVaalCharmChargeGeneration "Charms gain 0.5 charges per Second", tag mutatedunique_vaal; the belt's
+    # mutation is a chance, its price not read: LOW, the line alone)
+    ("a Vaal-mutated Zerphi's Genesis (UniqueMutatedVaalCharmChargeGeneration)", "Belt", 0.5, 0.5),
+)
+# (ROLES9, RESEARCH129 (3); game 27491293 Mods / the overlay's ModCharm.lua) a charm's OWN suffix: FlaskFillCharges
+# PerMinute1-3 "of the Foliage / Verdant / Sylvan", "Gains 0.15 / 0.2 / 0.25 Charges per Second" (PoB reads it as the
+# charm's gainBase, flasks.charges_per_second: that charm only), and FlaskChanceRechargeOnKill1-3 "of the Medic /
+# Doctor / Surgeon", "(21-35)% Chance to gain a charge when you kill an enemy" (flasks.local_kill_charges: kills only).
+# Tried on each worn non-unique charm at once, at the top tier (the suffix it would displace not priced: LOW; one
+# suffix a magic charm: the two tried apart).
+OWN_SUFFIX = ("each worn charm's own 'of the Sylvan' suffix (FlaskFillChargesPerMinute1-3)", "Gains {:g} Charges per Second",
+              0.15, 0.25)
+OWN_KILL = ("each worn charm's own 'of the Surgeon' suffix (FlaskChanceRechargeOnKill1-3)",
+            "{:g}% Chance to gain a charge when you kill an enemy", 21.0, 35.0)
+OWN_LINE = re.compile(r"^gains \d+(?:\.\d+)? charges? per second$|^\d+(?:\.\d+)?% chance to gain a charge when you kill",
+                      re.I | re.M)
+# (ROLES9, RESEARCH129 (3)) SCALERS: "N% increased Charm Charges gained" (PoB CharmChargesGained; "increased Flask and
+# Charm Charges gained", charges_gained_+%, reaches it too) multiply the charges the charms GAIN, so they are tried only
+# when the build (or the best source tried) makes some: 0 x anything is 0. At the top of each range (LOW, as LINE_SOURCES)
+CHARM_GAIN_TRIAL = "charm_gain_trial"  # (the build attribute Charges.of adds to charm_gain_inc, %)
+SCALER_SOURCES = (
+    ("a belt suffix 'increased Charm Charges gained' (BeltIncreasedCharmChargesGained1-6)", "Belt", 5.0, 40.0),
+    ("a jewel's 'increased Charm Charges gained' (JewelCharmChargesGained)", "jewel", 8.0, 12.0),
+)
+SCALER_TRIES = 2  # (LOW, search effort)
+# (ROLES9, RESEARCH129 (1)/(3)) KILL-ONLY sources: the own "on kill" suffix (OWN_KILL) and the Charm Bounty support
+# (support_charm_charges_gained_+%_final_from_killing_blow; flasks.BOUNTY_STATS reads it when the build has it). In a
+# fight with no add kills (gain.add_kills 0: every preset but the King's totems / Atziri's acolytes, RESEARCH129 (2);
+# a mapping request kills packs) they give 0, so they are named, not tried. Bounty is a support gem: its socket on the
+# killing skill isn't tried here (named).
+# (ROLES9, RESEARCH129 (3)) NOT charm sources, never offered: "Flasks gain N charges per second", "Flasks gain a Charge
+# every N seconds", "Gain a Flask Charge when you deal a Critical Hit", "N% increased Flask Charges gained" (checked:
+# PoB maps them to FlaskChargesGenerated / FlaskChargesGained / FlaskChargeOnCritChance, never the Charm* mods, ModParser
+# 951-964 / 5547-5587, CalcSections 1968-1970; poe2db /us/Charms 18 Dec lists them flask-only; Charges.charges_per_second
+# adds gain.flask / flask_on_crit only to a non-Charm; UNVERIFIED in game). SOURCE_ITEM_LINES match "Charms ..." only.
+FLASK_ONLY_LINES = re.compile(r"^flasks gain|flask charge when you deal a critical|increased flask charges gained", re.I | re.M)
+SOURCE_PER_SECOND = re.compile(r"^charms gain (\d+(?:\.\d+)?) charges? per second$", re.I | re.M)
+SOURCE_ITEM_LINES = (SOURCE_PER_SECOND,
+                     re.compile(r"^charms use no charges$", re.I | re.M),
+                     re.compile(r"of charges consumed by used life flasks are granted to your charms", re.I))
+
+
+def charge_sources_on(env=os.environ) -> bool:
+    return env.get("POE2_CHARGE_SOURCES", "1") != "0"
+
+
+def item_charges(raw: str) -> float:
+    """How much an item's charm-charge lines give, for ranking: charges a second, "no charges" first (inf), Zerphi's 0.01."""
+    if SOURCE_ITEM_LINES[1].search(raw or ""):
+        return float("inf")
+    got = sum(float(m.group(1)) for m in SOURCE_PER_SECOND.finditer(raw or ""))
+    return got if got > 0 else (0.01 if SOURCE_ITEM_LINES[2].search(raw or "") else 0.0)
+
+
+def charm_state(search) -> dict:
+    """The worn charms' uses a second against the boss, Cast on Charm Use's spells' trigger rates, the charm charges a
+    second the build makes, and the score: one side of a with / without row."""
+    from builder.search.flasks import CHARM_SLOTS, Charges, uptime, uses_per_second
+
+    build, gear = search.build, search.gear
+    gain = Charges.of(build)
+    uses = []
+    for slot in CHARM_SLOTS[:getattr(gain, "charm_limit", len(CHARM_SLOTS))]:
+        option = build.equipped.get(slot)
+        if option is None:
+            continue
+        info = gear.flask_info([option.raw])[0] or {}
+        try:  # (its share of the fight up: under conditions.SWITCH_ON (7%) a charm's effect isn't counted at all)
+            up = round(float(uptime(info, gain, None, option.raw)), 4)
+        except Exception:  # noqa: BLE001 (a stand-in charge reading: no share shown)
+            up = None
+        uses.append((option.name, round(float(uses_per_second(info, gain, option.raw, None)[0]), 4), up))
+    spells = [(s, round(spell_rate(build, s), 4)) for g in feed_groups(build) if (s := spell_of(g))]
+    return {"score": round(build.score, 4), "uses": uses, "spells": spells,
+            "charges": round(float(getattr(gain, "charm", 0.0) or 0.0), 4)}
+
+
+def charge_source_round(search, deadline: float) -> list[dict]:
+    """The round above. Rows ({"source", "where", "value", "with", "without", "kept", "why"}); the build left as it was."""
+    from builder.search.flasks import CHARM_SLOTS, FLASK_SLOTS, Charges
+    from builder.search.gear import hard_count
+
+    build, gear = search.build, search.gear
+    rows: list[dict] = []
+    search.charge_source_rows = search.gems.charge_source_rows = rows  # (Gems.role_notes reads them)
+    if not charge_sources_on():
+        return rows
+    if not any(build.equipped.get(s) is not None for s in CHARM_SLOTS):
+        return rows
+    objective = build.objective
+    without = charm_state(search)
+    before, spent0 = build.score, build.spent()
+    hard = hard_count(objective.deficits(dict(build.stats)))
+    weight = objective._weight(objective.deficits(dict(build.stats)))
+    request = search.ctx.request
+    tries, covered = [], set()
+    for slot in [s for s in gear.slots if s not in CHARM_SLOTS and s not in FLASK_SLOTS]:
+        if kept_slot(build, slot, build.equipped.get(slot), request) or clock.now() > deadline:
+            continue
+        have = item_charges(getattr(build.equipped.get(slot), "raw", "") or "")
+        found = [(item_charges(o.raw), o) for o in gear.candidates(slot) if gear.allowed(slot, o)]
+        found = [(v, o) for v, o in found if v > max(have, 0.0)]
+        if not found and slot in {w for _, w, _, _ in LINE_SOURCES}:
+            rows.append({"source": f"an item for {slot}", "where": slot, "kept": False,
+                         "why": f"none of the {len(gear.candidates(slot))} {slot} item(s) within the budget carries a "
+                                "charm-charge line, so the line alone is tried below"})
+        if found:
+            value, option = max(found, key=lambda r: (r[0], -(getattr(r[1], "price", 0.0) or 0.0), r[1].name))
+            tries.append(("item", option.name, slot, value, option))
+            covered.add(slot)
+    for name, where, low, high in LINE_SOURCES:
+        if where in covered:
+            continue
+        if where in gear.slots and kept_slot(build, where, build.equipped.get(where), request):
+            rows.append({"source": name, "where": where, "kept": False,
+                         "why": f"your {where} is your own, required or locked: not tried (the line {low:g}-{high:g} a "
+                                "second would need that item changed)"})
+            continue
+        tries.append(("line", name, where, high, (low, high)))
+    gain0 = Charges.of(build)
+    charm_slots = usable_charm_slots(search)
+    own = own_suffix_copies(build, charm_slots, OWN_SUFFIX[1].format(OWN_SUFFIX[3]))
+    if own:
+        tries.append(("own", OWN_SUFFIX[0], "charms", OWN_SUFFIX[3], own))
+    kills = float(getattr(gain0, "add_kills", 0.0) or 0.0)
+    if kills > 0:  # (the preset's adds or a mapping request's packs: packs.kill_stats via Charges.of)
+        own_kill = own_suffix_copies(build, charm_slots, OWN_KILL[1].format(OWN_KILL[3]))
+        if own_kill:  # (ranked by its own charges at the fight's kills: chance x kills a second, a charge each)
+            tries.append(("own_kill", OWN_KILL[0], "charms", OWN_KILL[3] / 100 * kills, own_kill))
+        rows.append({"source": "the Charm Bounty support (on kill)", "where": "a skill gem", "kept": False,
+                     "why": f"kills only ({kills:.3f} a second in this fight); a support gem on the killing skill: its "
+                            "socket isn't tried here (the model counts it when the build has it)"})
+    else:
+        rows.append({"source": f"{OWN_KILL[0]} and the Charm Bounty support", "where": "charms / a skill gem",
+                     "kept": False,
+                     "why": "they give charges only when you kill, and this fight has no adds to kill: 0 here (a charm "
+                            "regains charges only from kills, RESEARCH129; a mapping request counts its packs)"})
+    tries.sort(key=lambda t: -min(t[3], 1e9))
+    start = build.snapshot()
+    rates0 = dict(getattr(build, "trigger_rates", None) or {})
+
+    def trial(kind, name, where, value, what, under=None) -> None:
+        if under is not None:  # (a scaler tried on a source's charges: the source on first)
+            _apply(search, under[0], under[2], under[3], under[4])
+        _apply(search, kind, where, value, what)
+        gear.settle()
+        if getattr(gear, "reweigh", None) is not None:
+            gear.reweigh()
+        with_it = charm_state(search)
+        ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
+              and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
+              and build.spent() <= max(search.ctx.budget, spent0) + 1e-9)
+        _clear(build)
+        build.restore(start)
+        build.trigger_rates = dict(rates0)
+        gear.charges = Charges.of(build)  # (the trial's charges out of the gear's reading)
+        shown = ("Charms use no Charges" if value == NO_CHARGES else f"{value:g}%" if kind == "scale" else
+                 f"{value:g} chance x kills" if kind == "own_kill" else f"{value:g}")
+        rows.append({"source": name + (f" (with {under[1]})" if under is not None else ""), "where": where, "kind": kind,
+                     "value": shown, "range": what if kind in ("line", "scale") else
+                     (OWN_SUFFIX[2], OWN_SUFFIX[3]) if kind == "own" else (OWN_KILL[2], OWN_KILL[3])
+                     if kind == "own_kill" else None,
+                     "price": getattr(what, "price", None) if kind == "item" else None,
+                     "with": with_it, "without": without, "kept": ok,
+                     "why": "" if ok else ("the score not higher" if with_it["score"] <= before + EPSILON else
+                                           "a floor, a game limit or the budget")})
+
+    for kind, name, where, value, what in tries[:CHARGE_SOURCE_TRIES]:
+        if clock.now() > deadline:
+            rows.append({"source": name, "where": where, "kept": False, "why": "the round's time ran out before it"})
+            break
+        trial(kind, name, where, value, what)
+    for kind, name, where, value, _ in tries[CHARGE_SOURCE_TRIES:]:
+        rows.append({"source": name, "where": where, "kept": False,
+                     "why": f"not tried: only the {CHARGE_SOURCE_TRIES} largest sources are tried (search effort)"})
+    # (SCALER_SOURCES' note) on the build's own charges, else on the per-second source that gave the charms the most
+    tried = [r for r in rows if "with" in r and r.get("kind") in ("item", "line", "own")
+             and r["value"] != "Charms use no Charges" and (r["with"].get("charges") or 0.0) > 0]
+    under = None
+    if (without.get("charges") or 0.0) <= 1e-9 and tried:
+        best = max(tried, key=lambda r: (r["with"]["charges"], sum(u[1] for u in r["with"]["uses"])))
+        under = next((t for t in tries if t[1] == best["source"] and t[2] == best["where"]), None)
+    if (without.get("charges") or 0.0) <= 1e-9 and under is None:
+        rows.append({"source": "'increased Charm Charges gained' (belt, jewel, 'Flask and Charm Charges gained')",
+                     "where": "Belt / jewel", "kept": False,
+                     "why": "it multiplies the charges your charms gain, and they gain none: 0 (tried only with a source)"})
+    else:
+        for name, where, low, high in SCALER_SOURCES[:SCALER_TRIES]:
+            if clock.now() > deadline:
+                rows.append({"source": name, "where": where, "kept": False, "why": "the round's time ran out before it"})
+                break
+            if where in gear.slots and kept_slot(build, where, build.equipped.get(where), request):
+                rows.append({"source": name, "where": where, "kept": False,
+                             "why": f"your {where} is your own, required or locked: not tried"})
+                continue
+            trial("scale", name, where, high, (low, high), under)
+    search.charge_source_tries = tries  # (weakness_round pairs its charm with the best of these)
+    return rows
+
+
+# (ROLES8; THE USER 18 Dec, overruling the per-boss reading (the manager 15:31; memory poe2-build-priorities), verbatim:
+# "they shouldn't be picked against specific bosses, they should be picked to shore up the overall build. if a build has
+# no ailment threshold increases, then dousing/thawing/grounding charms should score higher. if ailment threshold isn't
+# the build's biggest weakness, then maybe anti-stun/slow charms are the right direction. if the build is having issues
+# hitting the required DPS floor, then maybe rite of passage is the right choice, along with some other damage-oriented
+# charms.") So the offer ranks the BUILD's weaknesses, not a boss's triggers:
+# - a missed DPS gate (the request's dps_gate over PoB's FullDPS / CombinedDPS, constraints' dps_check): first, its
+#   weight 1 + the share short (a request floor missed outweighs a protection gap: THE USER's ordering);
+# - each ailment on you (Ignite, Freeze, Shock, Bleed, Poison): (1 - your avoidance) / (1 + your Ailment Threshold over
+#   maximum Life - 1): 1.0 with no avoidance and no threshold increase (PoB's AilmentThreshold and <Ailment>AvoidChance,
+#   bridge chargeGain; the threshold's base as maximum Life: MEDIUM-LOW);
+# - Stun: the same from your Stun Threshold and Stun avoidance; Slow: (1 - your Chill avoidance) x your Slowing Potency
+#   on you (ROLES9: slow_potency).
+# Ties keep THE USER's order: Ignite, Freeze, Shock, then Bleed, Poison, Stun, Slow. The weights are a RANKING rule from
+# THE USER's words, not a game number (MEDIUM-LOW). Each of the WEAKNESS_TRIES biggest with a weight of at least
+# WEAKNESS_MIN gets the charm that covers it (WEAKNESS_CHARMS: each base's buff is that protection, PoB 1.0
+# Bases/flask.lua; damage: the charm PoB's what-if ranks highest that isn't protective, Rite of Passage among them) put in
+# an empty charm slot, else in place of the worn charm used least (yours too: advice, restored), with the charge source
+# that made the charms fire most when the build makes ~0 charm charges (charges are the limit: POE2T33701 / 33702). A row
+# each, offered by the weakness whatever the score does, the score with it and without it shown. POE2_CHARM_WEAKNESS=0: off.
+WEAKNESS_CHARMS = {"Ignite": "Dousing", "Freeze": "Thawing", "Shock": "Grounding", "Bleed": "Staunching",
+                   "Poison": "Antidote", "Stun": "Stone", "Slow": "Silver"}
+PROTECTIVE_BASES = tuple(WEAKNESS_CHARMS.values())
+WEAKNESS_TRIES = 3  # (LOW, search effort: each try is a put, a settle and a weigh)
+# (POE2T33704: run1's 1,124 Ailment Threshold against 2,247 Life read "no increase" by luck) a player's base Ailment
+# Threshold is HALF their Life (checked: KeywordPopups 262 AilmentThreshold "By default a player's Ailment Threshold is
+# equal to half their Life", game-27491293; PoB CalcSetup 73, AilmentThreshold BASE 50% of Life); the base Stun Threshold
+# is maximum Life (KeywordPopups "Your base Stun Threshold is equal to your maximum Life")
+AILMENT_THRESHOLD_BASE = 0.5
+THRESHOLD_NOISE = 0.01  # (LOW, rounding: a threshold within 1% of its base is "no increase", THE USER's tie order kept)
+WEAKNESS_MIN = 0.5  # (LOW, ranking rule: a weakness at half or more of "no protection at all")
+WEAKNESS_SECONDS = 240.0  # (LOW, search effort)
+
+
+def charm_weakness_on(env=os.environ) -> bool:
+    return env.get("POE2_CHARM_WEAKNESS", "1") != "0"
+
+
+# (ROLES9, row 4; ROLES8's open "Slowing Potency reductions not read: LOW") the Slow weakness x the build's Slowing
+# Potency on it: Chill is a Slow (KeywordPopups Chill: "an Ailment that Slows"; Slow: "modifiers from Debuffs that cause
+# actions to take longer"), so "N% reduced Slowing Potency of Debuffs on You" shrinks every Slow on you, Chill included,
+# and "Your speed is unaffected by Slows" removes them. PoB leaves the potency lines unparsed (statmap base_slow_potency_
+# +%: "PoB's parseMod leaves the line unsupported"; it parses only the unaffected line, as UnaffectedBySlows); read with recovery's own readers (SLOW_POTENCY / NO_SLOW_POTENCY, as Overencumbrance),
+# the "if you've used a Charm Recently" and "while you have a Totem" lines at their share of the fight
+# (assumptions.charm_slow_texts). Conditional others ("... while Sprinting", Spirit of the Ox possession) not read: LOW.
+def slow_potency(build) -> tuple[float, str]:
+    """(the multiplier on Slows on you, 0 .. , how)."""
+    from builder.search import flasks, recovery
+
+    try:
+        texts = [t.strip() for t in flasks._texts(build)]
+    except Exception:  # noqa: BLE001 (a stand-in build with no source lines: none read)
+        return 1.0, "no Slowing Potency line read"
+    how = ""
+    try:
+        from builder.search import assumptions
+
+        texts, how = assumptions.charm_slow_texts(build, texts)
+        texts = [t.strip() for t in texts]
+    except Exception:  # noqa: BLE001 (a stand-in build: the conditional lines left out)
+        texts = [t for t in texts if not recovery.CHARM_SLOW_POTENCY.match(t)]
+    if any(recovery.NO_SLOW_POTENCY.match(t) for t in texts):
+        return 0.0, "your speed is unaffected by Slows"
+    potency = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+                  for t in texts if (m := recovery.SLOW_POTENCY.match(t)))
+    scale = max(1.0 + potency / 100.0, 0.0)
+    return scale, (f"Slowing Potency on you {potency:+g}% (x{scale:.2f})" + (f"; {how}" if how else "")
+                   if potency else "no Slowing Potency reduction")
+
+
+def build_weaknesses(build, request) -> list[dict]:
+    """[{"weakness", "weight", "how"}] the build's weaknesses a charm can cover, the biggest first (the note above)."""
+    data = build.call("chargeGain") or {}
+    life = float(data.get("life") or 0.0)
+    out = []
+    gate = float(getattr(request, "dps_gate", None) or 0.0)
+    if gate > 0:
+        got = build.call("stats", fields=["FullDPS", "CombinedDPS"]) or {}
+        dps = max(float(got.get("FullDPS") or 0.0), float(got.get("CombinedDPS") or 0.0))
+        if dps < gate:
+            out.append({"weakness": "DPS", "weight": 1.0 + (1.0 - dps / gate),
+                        "how": f"your DPS {dps:,.0f} is under the DPS gate {gate:,.0f} (PoB's number)"})
+
+    def guard(name: str, avoid: float, threshold: float, what: str, base: float = 1.0) -> dict:
+        up = max(threshold / (life * base) - 1.0, 0.0) if life > 0 else 0.0
+        up = 0.0 if up < THRESHOLD_NOISE else up  # (POE2T33705: PoB's 1,124 over a 1,123.5 base read as +0.04%)
+        avoid = min(max(avoid, 0.0), 100.0)
+        return {"weakness": name, "weight": (1.0 - avoid / 100.0) / (1.0 + up),
+                "how": f"{avoid:.0f}% {name} avoidance, {what} {threshold:,.0f} against its base {life * base:,.0f} "
+                       f"({'no increase' if up <= 0 else f'+{up:.0%}'})"}
+
+    avoid = data.get("ailmentAvoid") or {}
+    threshold = float(data.get("ailmentThreshold") or 0.0)
+    for ailment in ("Ignite", "Freeze", "Shock", "Bleed", "Poison"):
+        out.append(guard(ailment, float(avoid.get(ailment) or 0.0), threshold, "Ailment Threshold",
+                         AILMENT_THRESHOLD_BASE))
+    out.append(guard("Stun", float(data.get("stunAvoid") or 0.0), float(data.get("stunThreshold") or 0.0),
+                     "Stun Threshold"))
+    chill = min(max(float(avoid.get("Chill") or 0.0), 0.0), 100.0)
+    potency, potency_how = slow_potency(build)
+    out.append({"weakness": "Slow", "weight": (1.0 - chill / 100.0) * potency,
+                "how": f"{chill:.0f}% Chill avoidance, {potency_how}"})
+    order = ["DPS", *WEAKNESS_CHARMS]
+    return sorted(out, key=lambda w: (-round(w["weight"], 6), order.index(w["weakness"])))
+
+
+def _apply(search, kind: str, where: str, value: float, what) -> None:
+    """One charge source on for a try: an item put on, a charm copy with its own suffix in each charm slot ("own" /
+    "own_kill"), or a line's charges ("line") / gain increase ("scale") added to the charge model."""
+    build, gear = search.build, search.gear
+    if kind == "item":
+        gear.put(where, what)
+        return
+    if kind in ("own", "own_kill"):
+        for slot, option in what:
+            gear.put(slot, option)
+        return
+    attr, val = ((CHARM_GAIN_TRIAL, value) if kind == "scale" else (CHARM_FREE_TRIAL, True) if value == NO_CHARGES
+                 else (CHARM_CHARGE_TRIAL, value))
+    setattr(build, attr, val)
+    for step in (getattr(gear, "sync_flasks", None), getattr(build, "refresh", None)):
+        if step is not None:  # (the charge state re-read, the build committed again with the trial's charges)
+            step()
+
+
+def _clear(build) -> None:
+    for attr in (CHARM_CHARGE_TRIAL, CHARM_FREE_TRIAL, CHARM_GAIN_TRIAL):
+        if hasattr(build, attr):
+            delattr(build, attr)
+
+
+def usable_charm_slots(search) -> list[str]:
+    """The charm slots the build can activate (POE2T33704: never past its charm limit)."""
+    from builder.search import wildwood10
+    from builder.search.flasks import CHARM_SLOTS
+
+    limit = getattr(getattr(search.gear, "charges", None), "charm_limit", 0) or 0
+    return [s for s in CHARM_SLOTS[:wildwood10.charm_slots(search.build, limit)] if s in search.gear.slots]
+
+
+def own_suffix_copies(build, slots: list[str], line: str) -> list[tuple[str, object]]:
+    """[(slot, the worn charm with `line` as its own suffix)] for each worn NON-unique charm in `slots` that has no
+    charge suffix of its own yet (OWN_LINE); a Normal charm made Magic (a suffix needs it)."""
+    import copy
+    import dataclasses
+
+    out = []
+    for slot in slots:
+        option = build.equipped.get(slot)
+        raw = getattr(option, "raw", "") or ""
+        if option is None or getattr(option, "unique", False) or "rarity: unique" in raw.lower() or OWN_LINE.search(raw):
+            continue
+        new_raw = (raw.replace("Rarity: NORMAL", "Rarity: MAGIC").rstrip("\n") + "\n" + line).lstrip("\n")
+        if dataclasses.is_dataclass(option):
+            out.append((slot, dataclasses.replace(option, raw=new_raw)))
+            continue
+        from builder.search.context import ItemOption
+
+        try:  # (POE2T33706: a wrapper around an ItemOption, which copy.copy can't copy) an ItemOption from its fields
+            kw = {f.name: getattr(option, f.name) for f in dataclasses.fields(ItemOption) if hasattr(option, f.name)}
+            out.append((slot, ItemOption(**{**kw, "raw": new_raw})))
+        except TypeError:  # (a stand-in option without ItemOption's fields)
+            twin = copy.copy(option)
+            twin.raw = new_raw
+            out.append((slot, twin))
+    return out
+
+
+# (ROLES9, RESEARCH129 (5); THE USER's memory "rite of passage if extra damage is needed" read with it) a damage charm
+# helps a DPS weakness only if its trigger fires in the fight. Golden Charms (Rite of Passage among them: Bases/flask.lua
+# implicit "Used when you kill a Rare or Unique enemy") fire only on that kill: against a lone pinnacle boss, only at its
+# death, when the fight is over (checked, RESEARCH129: game BaseItemTypes + Mods, every 1.0 charm trigger stat holder;
+# the preset adds are Normal, MonsterVarieties: no rarity mod; poe2db /us/Charms agrees; whether Atziri's phase change or
+# the King's form change counts as a Unique kill: UNVERIFIED, not counted). So for a boss request a kill-triggered charm
+# is never offered for DPS; a mapping request (packs.is_mapping_build: Rares in the packs, memory mapping-requests-packs)
+# keeps it, PoB's what-if deciding. Every other candidate is kept only if flasks.uses_per_second reads uses against this
+# fight (the boss's elemental hits, its ailments, a Deflect through "Use a Random Charm"; its charges): one that never
+# fires can't raise the damage, whatever a what-if with its buff always on says.
+def fires_in_fight(search, options: list) -> tuple[list, list[str]]:
+    """(the options whose trigger fires in this fight, the names of those that don't)."""
+    from builder.search import packs
+    from builder.search.flasks import KILL_TRIGGER, Charges, uses_per_second
+
+    if not options:
+        return [], []
+    build = search.build
+    try:
+        mapping = bool(packs.is_mapping_build(build))
+    except Exception:  # noqa: BLE001 (a stand-in build: a boss request)
+        mapping = False
+    gain = Charges.of(build)
+    infos = search.gear.flask_info([o.raw for o in options])
+    kept, unfired = [], []
+    for option, info in zip(options, infos):
+        raw = (getattr(option, "raw", "") or "").lower()
+        golden = KILL_TRIGGER in raw or "golden charm" in f"{option.name} {getattr(option, 'base', '')}".lower()
+        if golden:
+            (kept if mapping else unfired).append(option if mapping else option.name)
+            continue
+        if float(uses_per_second(info or {}, gain, option.raw, None)[0]) > 0:
+            kept.append(option)
+        else:
+            unfired.append(option.name)
+    return kept, unfired
+
+
+def unfired_why(unfired: list[str]) -> str:
+    if not unfired:
+        return ""
+    golden = [n for n in unfired if "golden" in n.lower() or "rite of passage" in n.lower()]
+    other = [n for n in unfired if n not in golden]
+    return ("; not offered: " + "; ".join(
+        ([f"{', '.join(sorted(set(golden)))}: a Golden Charm fires only when you kill a Rare or Unique, so against a lone "
+          "boss only at its death, when the fight is over (RESEARCH129)"] if golden else [])
+        + ([f"{len(set(other))} charm(s) whose trigger never fires in this fight or that have no charges for it "
+            f"({', '.join(sorted(set(other))[:4])}{', ...' if len(set(other)) > 4 else ''})"] if other else [])))
+
+
+def weakness_round(search, deadline: float) -> list[dict]:
+    """The offer above. Rows ({"weakness", "weight", "how", "charm", "slot", "was", "source", "with", "without",
+    "why"}); the build left as it was."""
+    from builder.search.flasks import CHARM_SLOTS, Charges
+
+    build, gear = search.build, search.gear
+    rows: list[dict] = []
+    search.weakness_rows = search.gems.weakness_rows = rows  # (Gems.role_notes reads them)
+    if not charm_weakness_on():
+        return rows
+    from builder.search import wildwood10
+
+    # (POE2T33704: a charm put in "Charm 6", past the build's charm limit of 5, where it is never active) the slots
+    # the build can use, as charm_advice_round
+    slots = [s for s in CHARM_SLOTS[:wildwood10.charm_slots(build, getattr(gear.charges, "charm_limit", 0))]
+             if s in gear.slots]
+    if not slots:
+        return rows
+    weak = [w for w in build_weaknesses(build, search.ctx.request) if w["weight"] >= WEAKNESS_MIN][:WEAKNESS_TRIES]
+    if not weak:
+        rows.append({"weakness": None, "why": "no weakness a charm covers is at half of 'no protection' or more"})
+        return rows
+    without = charm_state(search)
+    used = {u[0]: u[1] for u in without["uses"]}
+    sources = [r for r in (getattr(search, "charge_source_rows", None) or []) if "with" in r]
+    tries = getattr(search, "charge_source_tries", None) or []
+    source = None
+    if sources and without.get("charges", 0.0) <= 1e-9:
+        best = max(sources, key=lambda r: sum(u[1] for u in r["with"]["uses"]))
+        source = next((t for t in tries if t[1] == best["source"] and t[2] == best["where"]), None)
+    start = build.snapshot()
+    rates0 = dict(getattr(build, "trigger_rates", None) or {})
+    taken: set[str] = set()
+    for w in weak:
+        if clock.now() > deadline:
+            rows.append({**w, "why": "the round's time ran out before it"})
+            break
+        empty = [s for s in slots if build.equipped.get(s) is None]
+        worn = [s for s in slots if build.equipped.get(s) is not None
+                and not any(b in build.equipped[s].name for b in PROTECTIVE_BASES)]
+        slot = empty[0] if empty else (min(worn, key=lambda s: (used.get(build.equipped[s].name, 0.0), slots.index(s)))
+                                       if worn else None)
+        if slot is None:
+            rows.append({**w, "why": "every charm slot already holds a protective charm"})
+            continue
+        others = {getattr(o, "base", None) or o.name for s, o in build.equipped.items()
+                  if o is not None and s != slot and s in CHARM_SLOTS}
+        options = [o for o in gear.candidates(slot) if gear.allowed(slot, o) and o.name not in taken
+                   and (getattr(o, "base", None) or o.name) not in others]
+        unfired: list = []
+        if w["weakness"] == "DPS":
+            options = [o for o in options if not any(b in o.name for b in PROTECTIVE_BASES)]
+            options, unfired = fires_in_fight(search, options)
+            scored = gear.deltas(slot, [o.raw for o in options]) if options else []
+            # (POE2T33705: every charm's what-if was ~0 and a plain Golden Charm, which never fires on a lone boss, was
+            # offered) only a charm PoB's what-if says raises the score
+            ranked = [o for (sc, _), o in sorted(zip(scored, options), key=lambda r: (-r[0][0], r[1].name))
+                      if sc > build.score + EPSILON]
+        else:
+            ranked = sorted([o for o in options if WEAKNESS_CHARMS[w["weakness"]] in o.name],
+                            key=lambda o: (getattr(o, "price", 0.0) or 0.0, o.name))
+        if not ranked:
+            rows.append({**w, "why": (f"no charm on offer raises your DPS in {slot} (PoB's what-if; within the budget)"
+                                      + unfired_why(unfired)
+                                      if w["weakness"] == "DPS" else
+                                      f"no {WEAKNESS_CHARMS[w['weakness']]} charm on offer for {slot} within the budget")})
+            continue
+        was, flat = build.equipped.get(slot), []
+        # (POE2T33707, run1 + Coil: a Topaz Charm's what-if beat the score, the full try read +0.0%, and it was offered
+        # for the DPS weakness) a DPS charm is offered only when the FULL try raises the score; the next ranked are tried
+        # (WEAKNESS_TRIES at most). A protective charm is offered for its weakness whatever the score (THE USER 18 Dec).
+        for option in ranked[:WEAKNESS_TRIES if w["weakness"] == "DPS" else 1]:
+            taken.add(option.name)
+            if source is not None:
+                _apply(search, source[0], source[2], source[3], source[4])
+            gear.put(slot, option)
+            gear.settle()
+            if getattr(gear, "reweigh", None) is not None:
+                gear.reweigh()
+            with_it = charm_state(search)
+            _clear(build)
+            build.restore(start)
+            build.trigger_rates = dict(rates0)
+            if w["weakness"] == "DPS" and with_it["score"] <= without["score"] + EPSILON:
+                flat.append(option.name)
+                continue
+            rows.append({**w, "charm": option.name, "slot": slot, "was": getattr(was, "name", None),
+                         "price": getattr(option, "price", None), "source": source[1] if source else None,
+                         "with": with_it, "without": without, "why": ""})
+            break
+        else:
+            rows.append({**w, "why": f"no charm on offer raises your DPS in {slot} when tried on the full build ("
+                                     f"{', '.join(flat)}: +0.0%; PoB's what-if had them higher)" + unfired_why(unfired)})
+    gear.charges = Charges.of(build)
+    return rows
+
+
+def weakness_notes(rows: list[dict]) -> list[str]:
+    """Plain result notes, for Gems.role_notes."""
+    notes = []
+    for row in rows or []:
+        if not row.get("charm"):
+            if row.get("why"):
+                head = f" ({row['weakness']}: {row['how']})" if row.get("weakness") else ""
+                notes.append(f"Charm for a weakness{head}: {row['why']} (ROLES8)")
+            continue
+        up = next((u[2] for u in row["with"]["uses"] if u[0] == row["charm"] and len(u) > 2), None)
+        before, after = row["without"].get("score") or 0.0, row["with"].get("score") or 0.0
+        gain = (after / before - 1) if before else 0.0
+        notes.append(
+            f"Charm for your weakness {row['weakness']} ({row['how']}; weight {row['weight']:.2f}): {row['charm']} in "
+            f"{row['slot']} in place of {('your ' + row['was']) if row['was'] else 'an empty slot'}"
+            + (f", with {row['source']} feeding your charms" if row.get("source") else "")
+            + (f"; up {up:.0%} of the fight" if isinstance(up, float) else "")
+            + ("; it fires only when the boss inflicts it, and the worst case's reading has none, so its protection is "
+               "there for the bosses that do (THE USER 18 Dec: picked for the build, not a boss)"
+               if isinstance(up, float) and up <= 0 and row["weakness"] != "DPS" else "")
+            + f". With it the build scores {after} ({gain:+.1%}); without it {before}. Offered for the weakness, not the "
+              f"score (THE USER 18 Dec); the swap is yours to make (ROLES8)")
+    return notes
+
+
+def source_notes(rows: list[dict]) -> list[str]:
+    """Plain result notes (with it / without it), for Gems.role_notes."""
+    def side(state: dict) -> str:
+        uses = ", ".join(f"{r[0]} {r[1]:.3f}/s" + (f" (up {r[2]:.0%})" if len(r) > 2 and r[2] is not None else "")
+                         for r in state.get("uses") or []) or "no charm"
+        spells = "; ".join(f"Cast on Charm Use triggers {s} {r:.3f} times a second" for s, r in state.get("spells") or [])
+        return (f"charms gain {state.get('charges', 0.0):.2f} charges a second, used {uses}"
+                + (f"; {spells}" if spells else "") + f"; score {state.get('score')}")
+
+    notes = []
+    for row in rows or []:
+        if "with" not in row:
+            if row.get("why"):
+                notes.append(f"Charm charges ({row['source']}): {row['why']} (ROLES8)")
+            continue
+        before, after = row["without"].get("score") or 0.0, row["with"].get("score") or 0.0
+        gain = (after / before - 1) if before else 0.0
+        what = (f"{row['source']} in {row['where']}" + (f", {row['price']:.2f} divine" if row.get("price") else "")
+                if row.get("kind") == "item" else f"{row['source']} (a charge source and a protective charm together)"
+                if row.get("kind") == "combo" else
+                f"{row['source']} at the top tier (its range {row['range'][0]:g}-{row['range'][1]:g}"
+                + (" a second" if row.get("kind") == "own" else "% chance on a kill") + ", on each worn non-unique charm; "
+                "the suffix it displaces not priced: LOW)" if row.get("kind") in ("own", "own_kill") else
+                f"{row['source']} at {row['value']} increased (its range {row['range'][0]:g}-{row['range'][1]:g}%; it "
+                "multiplies the charges your charms gain; what it displaces not priced: LOW)" if row.get("kind") == "scale"
+                else (f"{row['source']} (the line alone" if row["value"] == "Charms use no Charges" else
+                 f"{row['source']} at {row['value']} a second (its range {row['range'][0]:g}-{row['range'][1]:g}")
+                + "; the "
+                f"line's charges alone, what it displaces not priced: LOW)")
+        verdict = "worth taking" if row.get("kept") else (
+            f"not better ({row.get('why')}: a charm effect up under 7% of the fight isn't counted, and one that "
+            "doesn't move your DPS or a floor (a resistance already capped, a curse that can't land) adds nothing)")
+        notes.append(f"Charm charges: {what}: {verdict} ({gain:+.1%}). With it: {side(row['with'])}. Without it: "
+                     f"{side(row['without'])} (ROLES8)")
     return notes

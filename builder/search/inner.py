@@ -251,7 +251,14 @@ def charge_fed_rate(build, name: str) -> tuple[float, str]:
     if left <= 0:
         return 0.0, ""
     stats = getattr(build, "stats", None) or {}
-    most = max(number(stats.get(f"{kind}ChargesMax")), 1.0)
+    most = number(stats.get(f"{kind}ChargesMax"))
+    if most <= 0:  # (ROLES7, POE2T33386: build.stats carries only the objective's fields, so the maximum read 1 and the
+        # rate tried was the maximum times too high: 0.18/s for 3 held, a loss the round dropped; PoB's own maximum)
+        try:
+            most = number(build.call("stats", fields=[f"{kind}ChargesMax"]).get(f"{kind}ChargesMax"))
+        except Exception:  # (a test double with no engine)
+            most = 0.0
+    most = max(most, 1.0)
     rate = round(left / most, 4)
     return rate, (f"pressed each time the {kind} Charges reach the maximum: {left:.3f} {kind} Charges a second reach "
                   f"it / {most:g} held = {rate:.4f} presses a second (the build's own charge gains)")
@@ -1182,6 +1189,7 @@ class Search:
             self.tree.coin_round = functools.partial(coins.coin_round, self.gear)
         self.tree.buttons = self.gems.buttons  # (R10 NEWS2: the Shadow's choice round keeps to the button cap)
         self.gear.fill_granted = self.gems.granted_meta_round
+        self.gear.buttons = self.gems.buttons  # (ROLES10: a granted-meta trial that ties keeps the one with fewer buttons)
         self.gear.refill_main = self.gems.refill_main_supports
         # (SEARCH36, for SEARCHB3's Shrine Sceptre trials, POE2_SEARCH_PURITY_TRIALS: an item group's supports filled
         # before the item is judged; Gear.fill_group is None, nothing filled, until gear.py reads it)
@@ -2259,6 +2267,9 @@ class Search:
             # (SEARCH56; MECHC86's find, the manager 2 Dec 12:29) the flask / charm charge state Gear.sync_flasks read
             # for the state saved: a restore used to keep the last trial's (its uptimes and recovery read from it)
             "charges": getattr(getattr(self, "gear", None), "charges", None),
+            # (ROLES10, FIX186D POE2T34221: the unfed granted metas gems.seed_unfed_spell noted; a restore used to keep the
+            # last trial's, so the note named a meta the kept item doesn't hold)
+            "unfed_metas": getattr(getattr(self, "gems", None), "unfed_metas", None),
             "build": {k: getattr(self.build, k) for k in self.BUILD_FIELDS if hasattr(self.build, k)}})
 
     def _put_scoring_state(self, saved: dict) -> None:
@@ -2278,6 +2289,8 @@ class Search:
         self.upkeep_dropped = saved.get("upkeep_dropped", {})
         if saved.get("charges") is not None and getattr(self, "gear", None) is not None:  # (SEARCH56)
             self.gear.charges = saved["charges"]
+        if saved.get("unfed_metas") is not None and getattr(self, "gems", None) is not None:  # (ROLES10)
+            self.gems.unfed_metas = saved["unfed_metas"]
         kept = saved.get("build") or {}
         for k in self.BUILD_FIELDS:  # (SEARCH55, A52-3 / A52-7: a field the state never had is dropped, not carried)
             if k in kept:
@@ -8428,9 +8441,18 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     build.stop_at, build.stopped = None, False
     try:
         rows = charm_feed.charm_advice_round(search, hard.clamp(clock.now() + charm_feed.CHARM_ADVICE_SECONDS))
+        build.restore(snap)
+        # (ROLES8: charm_feed.CHARGE_SOURCE_TRIES' note) the charm-charge sources the build could take, tried and restored
+        sources = charm_feed.charge_source_round(search, hard.clamp(clock.now() + charm_feed.CHARGE_SOURCE_SECONDS))
+        build.restore(snap)
+        # (ROLES8, THE USER 18 Dec: charms picked to shore up the build's biggest weaknesses; charm_feed.weakness_round)
+        charm_feed.weakness_round(search, hard.clamp(clock.now() + charm_feed.WEAKNESS_SECONDS))
     except (Cancelled, PobError) as error:
         build.restore(snap)
+        charm_feed._clear(build)  # (ROLES9: every trial attribute, the gain trial too)
         search.gems.charm_advice_rows = []
+        search.gems.charge_source_rows = []
+        search.gems.weakness_rows = []
         trace.append([f"charm advice (stopped: {type(error).__name__}; the build as it was)", round(build.score, 4)])
         return
     finally:
@@ -8439,9 +8461,15 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
     timing = getattr(search, "charm_advice_timing", None) or {}  # (ROLES6: the ranking's and the tries' seconds)
     took = (f"; ranked in {timing.get('rank', 0.0):.0f} s, {timing.get('tried', 0)} tried in "
             f"{timing.get('tries', 0.0):.0f} s" if timing else "")
-    if rows:
-        trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm{took})",
-                      round(build.score, 4)])
+    # (ROLES7, the manager 18 Dec 13:29: always a trace row, so "none better" reads apart from "didn't run")
+    seen = getattr(search, "charm_advice_trace", None) or {}
+    trace.append([f"charm advice ({len([r for r in rows if r.get('charm')])} slot(s) with a better charm{took}; "
+                  f"{seen.get('ranked', 0)} ranked over {len(seen.get('slots') or [])} slot(s); charm charges "
+                  f"{seen.get('charges', 0.0)}/s)", round(build.score, 4)])
+    tried = [r for r in sources if "with" in r]
+    trace.append([f"charm-charge sources ({len(tried)} tried, {len([r for r in tried if r.get('kept')])} worth taking: "
+                  + ("; ".join(f"{r['source']} {r['with']['score']} vs {r['without']['score']}" for r in tried) or "none")
+                  + ")", round(build.score, 4)])
 
 
 def light_supports(search: "Search", trace: list, late: bool = False, hard: "FinalizeClock | None" = None,
