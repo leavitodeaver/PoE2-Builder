@@ -1315,8 +1315,9 @@ def test_channelling_a_raised_shield_heavy_stuns_you_when_the_bar_fills():
     unavoidable, evadable = boss_hits.shares(big)
     blocked = (1 - unavoidable - evadable) / 0.7
     share, rate, how = recovery.channel_heavy_stun(big)
-    assert share == pytest.approx(3 / (1 / blocked + 3)) and rate == pytest.approx(1 / (1 / blocked + 3))
-    assert "every 1 blocked hits" in how
+    # (PARSE21 r4: the worst-case pinnacle reads each real preset on its own hits and pace, the worst taken)
+    assert share >= 3 / (1 / blocked + 3) - 1e-9 and rate == pytest.approx(share / 3)
+    assert "the worst real preset" in how and "every 1.00 blocked hits" in how  # (PARSE21 r4: the expectation over the hit mix, hits_to_fill)
     small = {**big, **{f"{t}TakenHit": 1 for t in boss_hits.TYPES}, "StunThreshold": 100000}
     assert 0 < recovery.channel_heavy_stun(small)[0] < 0.01
     # (the manager, 20:55: no Evasion while the shield is raised, so it avoids no buildup)

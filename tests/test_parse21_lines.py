@@ -186,3 +186,33 @@ def test_cannot_be_light_stunned_while_channeling_drops_the_channelled_share():
     both, _ = recovery._light_stuns_raised({**stats, "_refute_share": 0.5, "_channel_immune_share": 0.8})
     assert both == pytest.approx(0.0, abs=1e-9)  # (Refutation's half first, the channel the half left)
     assert recovery._light_stuns_raised(stats)[0] == pytest.approx(rate)
+
+
+def test_hits_to_fill_is_the_exact_expectation_over_the_hit_mix():
+    """(PARSE21 r4) the blocked hits to fill the Heavy Stun bar from the hit mix, not ceil(1 / average)."""
+    from builder.search import recovery
+
+    assert recovery.hits_to_fill([(1.0, 3.0)]) == pytest.approx(1.0)  # (every hit fills it)
+    assert recovery.hits_to_fill([(0.5, 3.0)]) == pytest.approx(2.0)  # (half the hits avoided: build nothing)
+    assert recovery.hits_to_fill([(1.0, 0.5)]) == pytest.approx(2.0)
+    assert recovery.hits_to_fill([(1.0, 0.4)]) == pytest.approx(3.0)
+    # half big (fills alone), half small (a third): average 1.67 bars, so ceil(1 / mean) said 1 hit; really ~1.75
+    mixed = recovery.hits_to_fill([(0.5, 3.0), (0.5, 1 / 3)])
+    assert 1.6 < mixed < 1.9
+    assert recovery.hits_to_fill([]) == float("inf")
+
+
+def test_channel_heavy_stun_reads_the_presets_skill_hits():
+    from builder.search import boss_hits, recovery
+
+    from builder.search import bosses
+
+    name = bosses.DEFAULT
+    if not [r for r in boss_hits.skill_hits(name) if not r.get("nuke") and not r.get("red")]:
+        pytest.skip("no skill list for the default boss")
+    stats = {"StunThreshold": 1500.0, "enemySkillTime": 0.7, "_boss": name,
+             **{f"{t}TakenHit": 800.0 for t in ("Physical", "Fire", "Cold", "Lightning", "Chaos")}}
+    listed = recovery.skill_heavy_buildups(stats)
+    assert listed is not None and "blockable damaging skills" in listed[1]
+    share, rate, how = recovery.channel_heavy_stun(stats)
+    assert 0 < share < 1 and "on average" in how
