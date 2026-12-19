@@ -39638,11 +39638,21 @@ def retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: flo
     bars, read = 0.0, False
     if "StunThreshold" in stats:
         scale = 2.0 if any(recovery.RAISED_DOUBLE.match(t.strip()) for t in texts) else 1.0
-        buildups, _ = recovery.heavy_buildups(stats, scale)
-        bars, read = sum(w * b for w, b in buildups), bool(buildups)
-    if bars >= 1:
-        return RetaliateTaps(0.0, 0.0, 0.0, 0.0, f"Raise Shield taps: a blocked hit fills {bars:.0%} of the bar on "
-                                                 "average, so a tap Heavy Stuns you: no taps (the lower reading)")
+        # (GEMR35, PARSE21: one hit-mix reader, r10_gemr1.hit_mix) each hit from the mix: the player taps only into
+        # the hits that don't fill the bar alone (a tap timed to one that does would Heavy Stun you), so the tap rate
+        # is capped at their share of the blockable hits and b is their mean buildup
+        from builder.search import r10_gemr1
+        buildups, _ = r10_gemr1.hit_mix(stats, scale)
+        read = bool(buildups)
+        safe = [(w, b) for w, b in buildups if b < 1]
+        safe_w = sum(w for w, _ in safe)
+        all_w = sum(w for w, _ in buildups)
+        if read and safe_w <= 0:
+            return RetaliateTaps(0.0, 0.0, 0.0, 0.0, "Raise Shield taps: every blockable boss hit fills the bar alone, "
+                                                     "so a tap Heavy Stuns you: no taps (the lower reading)")
+        bars = sum(w * b for w, b in safe) / safe_w if safe_w > 0 else 0.0
+        if read and all_w > 0:
+            blockable *= safe_w / all_w
     evade = boss_hits.evade_block(stats)[0]
     hold = recovery.HEAVY_DECAY_DELAY + bars / recovery.HEAVY_DECAY_PER_SECOND
     cap = min(blockable, 1 / hold)

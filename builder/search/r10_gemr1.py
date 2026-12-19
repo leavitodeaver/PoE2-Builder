@@ -2943,6 +2943,47 @@ KINETIC_STAT = "damage_+%_final_per_5%_heavy_stun_threshold_buildup"
 KINETIC_ENTRY = "model-gemr7-kinetic-overload-buildup"
 
 
+# (GEMR35; the manager 19 Dec 07:43 FOR GEM from PARSE21, parse-3 18126cfc6 / 451dec25d) ONE hit-mix reader of the bar:
+# before, the gem lane's Heavy Stun readers (Kinetic Overload here, Retaliate's parry in support10, the Retaliate Raise
+# Shield taps in models) took ONE average blocked hit (sum(w x b) over recovery.heavy_buildups' per-type averages), so a
+# mix of small and large hits read as its mean (a big hit that fills the bar alone, or small ones that never do, lost).
+# hit_mix: parse-3's recovery.hit_mix (the preset's own skill hits, each one hit, else the per-type averages) where the
+# branch has it, else heavy_buildups (gem-10 before the train merges parse-3: the per-type list, still read per hit);
+# one reader, not a second model of the bar.
+def hit_mix(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, float]], str]:
+    """([(share of the boss's hits, bars one blocked / parried hit gives)], how): parse-3's reader where present."""
+    from builder.search import recovery
+    read = getattr(recovery, "hit_mix", None) or recovery.heavy_buildups
+    return read(stats, scale)
+
+
+def kinetic_mix(buildups: list[tuple[float, float]], per5: float, grid: int = 2000) -> tuple[float, float]:
+    """(the average MORE over the bar's climbs, expected blocked hits to fill it) when each blocked hit is drawn from
+    `buildups` [(chance, bars)] (the rest build nothing but still pass a gap): the renewal over the bar in 1/grid steps,
+    MORE at each hit's release taken at the bar before that hit (as kinetic_factor's B_j), averaged over the hits of a
+    climb (a release each blocked-hit gap, as before). (1.0, 0) when no hit builds any."""
+    probs: dict[int, float] = {}
+    for w, b in buildups:
+        if w > 0 and b > 0:
+            k = max(1, math.ceil(b * grid - 1e-9))
+            probs[k] = probs.get(k, 0.0) + w
+    hit = min(sum(probs.values()), 1.0)
+    if hit <= 0:
+        return 1.0, 0.0
+    small = sorted((k, p) for k, p in probs.items() if k < grid)
+    more_sum, hits = [0.0] * (grid + 1), [0.0] * (grid + 1)
+    for x in range(grid - 1, -1, -1):
+        m = 1 + per5 / 100 * math.floor(x * 100 / grid / 5 + 1e-9)
+        tm, th = m, 1.0
+        for k, p in small:
+            if x + k >= grid:
+                break
+            tm += p * more_sum[x + k]
+            th += p * hits[x + k]
+        more_sum[x], hits[x] = tm / hit, th / hit
+    return more_sum[0] / hits[0], hits[0]
+
+
 def kinetic_factor(mean: float, per5: float) -> tuple[float, int]:
     """(the average MORE over the bar's climb, blocked hits to fill it) for a mean buildup a hit (bars)."""
     if mean <= 0:
@@ -2963,15 +3004,16 @@ def kinetic_overload_for(assumptions, main, forbidden=frozenset()) -> tuple[list
     per5 = number(own.get(KINETIC_STAT)) or 10.0
     stats, support, texts = recovery._heavy_stun_reads(build, main.name)
     scale, what = recovery.heavy_stun_scale(texts, support, channel=True)
-    buildups, how = recovery.heavy_buildups(stats, scale)
-    mean = sum(w * b for w, b in buildups)
-    more, hits = kinetic_factor(mean, per5)
+    buildups, how = hit_mix(stats, scale)  # (GEMR35: each blocked hit from the mix, not one average)
+    more, fill = kinetic_mix(buildups, per5)
+    hits = round(fill, 1)
     share, _rate, stun_how = recovery.channel_heavy_stun(stats, scale)
     factor = more * (1 - share)
     label = f"{main.name}: more damage per 5% Heavy Stun buildup on you*"
     note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": KINETIC_ENTRY,
-            "basis": (f"{per5:g}% more per 5% of your Heavy Stun bar at release; the bar climbs {mean:.0%} a blocked "
-                      f"boss hit ({how}), a Heavy Stun every {hits} blocked hits: x{more:.3f} averaged over the climb; "
+            "basis": (f"{per5:g}% more per 5% of your Heavy Stun bar at release; the bar climbs by each blocked boss "
+                      f"hit's buildup ({how}), a Heavy Stun every {hits:g} blocked hits on average: x{more:.3f} "
+                      f"averaged over the climb; "
                       f"{stun_how}: x{1 - share:.3f} for the time stunned. Not applied: the raised crossbow's Block of "
                       "every Blockable hit and no Evasion (a defence gap, labelled)"
                       + (f" (threshold: {', '.join(what)})" if what else "")),
