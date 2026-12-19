@@ -1470,9 +1470,13 @@ def test_exposure_on_only_when_its_events_keep_it_up():
              "_main_types": {"Attack", "Melee"}}
     hit = "Inflict Elemental Exposure on Hit, lowering Total Elemental Resistances by 25%"
     assert fire([hit], stats)[2] >= 0.9 and cold([hit], stats)[2] >= 0.9
-    # 10% x 2 hits/s x 4 s: 1 - 0.9^8 = 57%
-    devotion = lightning(["10% chance to inflict Lightning Exposure on Hit if you have at least 150 Devotion"], stats)
+    # 10% x 2 hits/s x 4 s: 1 - 0.9^8 = 57%, once the build holds the 150 Devotion (MECHR43: before, read at any
+    # Devotion, an OVERCOUNT: conditions.EXPOSURE_DEVOTION)
+    line = "10% chance to inflict Lightning Exposure on Hit if you have at least 150 Devotion"
+    devotion = lightning([line], {**stats, "Devotion": 150})
     assert devotion[2] < 0.9 and "57%" in devotion[1]
+    none = lightning([line], stats)
+    assert none[2] == 0.0 and "needs 150 Devotion" in none[1]
     assert fire(["Inflict Fire Exposure on Shocking an Enemy"], stats)[2] >= 0.9  # 1 Shock/s
     assert cold(["Inflict Cold Exposure on Igniting an Enemy"], stats)[2] < 0.9  # no Ignites
     assert lightning(["Inflict Lightning Exposure on Critical Hit"], stats)[2] < 0.9  # 0.1 crits/s
