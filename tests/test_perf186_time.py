@@ -81,3 +81,55 @@ def test_no_hard_end_keeps_the_window():
     seen: dict = {}
     inner.light_supports(_search(seen), [], hard=inner.FinalizeClock(None), owe=60.0)
     assert "deadline" in seen
+
+
+class _FinishBuild:
+    """A build whose every finish pass raises the DPS (never at rest): snapshot / restore its reading."""
+
+    def __init__(self):
+        self.score, self.stats = 1.0, {"dps": 100.0}
+        self.objective = SimpleNamespace(dps=lambda stats: stats["dps"])
+        self.restored = None
+
+    def snapshot(self):
+        return (self.score, dict(self.stats))
+
+    def restore(self, snap):
+        self.restored = snap
+        self.score, self.stats = snap[0], dict(snap[1])
+
+
+def _finish(monkeypatch, hard_end, switch=True, end_in_pass_one=False):
+    monkeypatch.setattr(inner, "HARD_TAIL", switch)
+    build = _FinishBuild()
+    search = SimpleNamespace(build=build)
+    hard = inner.FinalizeClock(hard_end)
+    ran = []
+
+    def one_pass():
+        ran.append(1)
+        build.score += 1.0
+        build.stats["dps"] += 50.0
+        if end_in_pass_one and len(ran) == 1:
+            hard.end = inner.clock.now() + 1.0  # (the hard end comes during the first pass: no second pass fits)
+
+    readings = inner.finish_to_rest(search, one_pass, done=1, hard=hard, ahead=60.0, confirm_ahead=60.0)
+    return search, build, ran, readings
+
+
+def test_past_the_hard_end_one_pass_runs_then_the_lower_state_is_delivered(monkeypatch):
+    search, build, ran, _ = _finish(monkeypatch, 10_000.0, end_in_pass_one=True)
+    assert len(ran) == 1 and search.finish_cut is True and search.finish_at_rest is False
+    assert build.stats["dps"] == 100.0 and build.restored is not None  # (the lower of the two readings: before the pass)
+    assert "the lower shown" in search.finish_note and "cut by the run's time limit" in search.finish_note
+
+
+def test_with_the_switch_off_the_capped_last_pass_runs_past_the_end(monkeypatch):
+    _, _, ran, _ = _finish(monkeypatch, 10_000.0, switch=False, end_in_pass_one=True)
+    assert len(ran) >= 2  # (FINALIZE3: the capped last pass, past the end; POE2T32788's 115 s)
+
+
+def test_with_time_left_the_passes_run_as_before(monkeypatch):
+    _, _, on, _ = _finish(monkeypatch, 10_000.0)
+    _, _, off, _ = _finish(monkeypatch, 10_000.0, switch=False)
+    assert len(on) == len(off) >= 2

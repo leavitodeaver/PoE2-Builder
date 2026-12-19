@@ -141,11 +141,13 @@ def test_the_finish_pass_that_would_end_past_the_hard_end_is_the_capped_last_one
 
     inner.finish_to_rest(search, one_pass, done=1, hard=hard, ahead=40.0)
     assert search.finish_passes == 2 and search.finish_cut  # (one pass here, the capped last one: 40 s, not 80)
-    now[0] = 1000.0
-    dps = iter([140.0, 100.0, 140.0, 100.0, 140.0])
-    build.stats, build.score = {"dps": 100.0}, 0.1
-    inner.finish_to_rest(search, one_pass, done=1, hard=inner.FinalizeClock(30.0))  # (no look-ahead: FINALIZE5's two)
-    assert search.finish_passes == 3
+    for switch, passes in ((False, 3), (True, 2)):  # (PERF186 row 3, HARD_TAIL: no capped pass past the end)
+        monkeypatch.setattr(inner, "HARD_TAIL", switch)
+        now[0] = 1000.0
+        dps = iter([140.0, 100.0, 140.0, 100.0, 140.0])
+        build.stats, build.score = {"dps": 100.0}, 0.1
+        inner.finish_to_rest(search, one_pass, done=1, hard=inner.FinalizeClock(30.0))  # (no look-ahead: FINALIZE5's two)
+        assert search.finish_passes == passes
 
 
 def test_finalize_keeps_the_rests_light_forms_at_each_full_form():
