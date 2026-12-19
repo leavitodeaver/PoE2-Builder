@@ -269,3 +269,18 @@ def test_a_source_under_one_percent_takes_nothing_over():
         {"name": "computed outside PoB", "dps": 5.0, "weight": 0.0, "why": ""}]})
     out = advice.advise("Spark", advice.better(None, advice.task_field(o)), final(100.0))
     assert out["takes_over"] == ["Comet"] and "computed outside PoB" not in out["text"]
+
+
+def test_gemr35_the_watch_says_why_the_advice_did_or_didnt_fire():
+    """(GEMR35, POE2T34618: bt8 saw 93 rule-breakers and gave no advice, and the result couldn't say why) the watch
+    carries the best kept reading's DPS, the best qualifying one's and the DPS it needed; without the delivered build,
+    as before."""
+    pooled = {"seen": 2, "kept": 2, "snapshots": 0, "snapshot_seconds": 0.0, "dropped": 0,
+              "fronts": {"full": {"a": [{"dps": 300.0, "misses": {LIFE: 5.0}}],
+                                  "b": [{"dps": 140.0, "misses": {}}]}, "main": {}}}
+    final = {"dps": 125.0, "deficits": []}
+    w = advice.watch(pooled, final)
+    assert w["best_kept_dps"] == 300.0 and w["best_qualifying_dps"] == 140.0 and w["needed_dps"] == 156.2
+    assert w["best_qualifying_mode"] == "full"
+    assert advice.advise("Toxic Growth", pooled, final) is None  # (140 < 156.25: under the margin)
+    assert set(advice.watch(pooled)) == set(advice.WATCH_KEYS)

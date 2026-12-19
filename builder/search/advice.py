@@ -257,9 +257,22 @@ def better(kept: dict | None, field: dict | None) -> dict | None:
     return {"fronts": fronts, **{k: round((kept.get(k) or 0) + (field.get(k) or 0), 4) for k in WATCH_KEYS}}
 
 
-def watch(pooled: dict | None) -> dict | None:
-    """The watch's cost over the run (readings seen / kept, setups read and their seconds, readings dropped)."""
-    return {k: pooled.get(k) for k in WATCH_KEYS} if pooled else None
+def watch(pooled: dict | None, final: dict | None = None) -> dict | None:
+    """The watch's cost over the run (readings seen / kept, setups read and their seconds, readings dropped). With the
+    delivered build (GEMR35: POE2T34618, bt8 saw 93 rule-breakers, kept 15, and no advice, and the result couldn't say
+    why): why it did or didn't fire: the best kept reading's DPS (any mode), the best QUALIFYING one's (qualifies(), the
+    delivered build's requirement basis) and the DPS it needed (the delivered DPS x (1 + MARGIN)). Read-only."""
+    if not pooled:
+        return None
+    out = {k: pooled.get(k) for k in WATCH_KEYS}
+    if final is not None:
+        kept = [e for m in MODES for entries in ((pooled.get("fronts") or {}).get(m) or {}).values() for e in entries]
+        best = best_qualifying(pooled, final)
+        out.update({"best_kept_dps": round(max((number_of(e.get("dps")) for e in kept), default=0.0), 1),
+                    "best_qualifying_dps": round(number_of(best["dps"]), 1) if best else None,
+                    "best_qualifying_mode": best.get("mode", "full") if best else None,
+                    "needed_dps": round(number_of(final.get("dps")) * (1.0 + MARGIN), 1)})
+    return out
 
 
 def delivered_misses(final: dict) -> dict[str, float]:

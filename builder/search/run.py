@@ -1930,7 +1930,7 @@ class Run:
             "main_involvement": final.get("involvement"),  # (SEARCH71: the named main's share, each source's part)
             # (ADVICE1; THE USER 12 Dec) a much higher-DPS setup the named-main rule kept out, as advice (None: none)
             "alternative_advice": alternative,
-            "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None)),  # (ADVICE1: its cost, measured)
+            "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None), final),  # (ADVICE1: its cost; GEMR35: why it fired or not)
             "summary": {**{k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                   "ascendancyAllocated")},
                         # (FIXUP2 row 3, BUILDTEST11 F41) a main skill the game data leaves unnamed shows the bridge's label
