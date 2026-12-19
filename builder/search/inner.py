@@ -5757,13 +5757,30 @@ class Search:
         default_dps = objective.dps(self.build.stats)
         tried = [f"every {models_module.DODGE_EVERY:g} s (the default): {default_dps:,.0f} DPS"]
         best_dps = default_dps
-        for pace in assumptions_module.roll_paces(self.build):
+        paces = list(assumptions_module.roll_paces(self.build))
+        # (MECHR43, assumptions.ROLL_PACE_NONE: not rolling on purpose is a play too, kept only when strictly better;
+        # not with Cast on Dodge, a skill used by rolling)
+        if not assumptions_module.roll_reliant(self.build, [], chosen=False):
+            paces.append(assumptions_module.ROLL_PACE_NONE)
+        for pace in paces:
             settle_at(pace)
             dps = objective.dps(self.build.stats)
-            tried.append(f"every {pace:g} s: {dps:,.0f} DPS")
+            tried.append(("no rolls on purpose (only the fight's own)" if pace == assumptions_module.ROLL_PACE_NONE
+                          else f"every {pace:g} s") + f": {dps:,.0f} DPS")
             if self.build.score > best_score + EPSILON:
                 best, best_score, best_dps = pace, self.build.score, dps
         settle_at(best)
+        if best == assumptions_module.ROLL_PACE_NONE:
+            self.play_notes[attr] = {
+                "label": "Don't dodge roll on purpose for the roll lines",
+                "value": f"{best_dps:,.0f} DPS",
+                "basis": ("the build's roll lines feed on its dodge rolls, but the time rolling on purpose takes from the "
+                          "main skill costs more than they give: it rolls only for the fight (its dodged hits, the walk "
+                          "between map packs); " + "; ".join(tried) + " (the search's choice on the full score, defence "
+                          f"floors included). Without it (rolling every {models_module.DODGE_EVERY:g} s): "
+                          f"{default_dps:,.0f} DPS; with it: {best_dps:,.0f} DPS"),
+                "confidence": "theory"}
+            return best != before
         shown = models_module.DODGE_EVERY if best is None else best
         self.play_notes[attr] = {
             "label": f"Dodge roll on purpose every {shown:g} s",

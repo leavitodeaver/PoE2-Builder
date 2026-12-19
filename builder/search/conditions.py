@@ -6634,13 +6634,21 @@ def combo_on_use(lines: list[str], stats: dict) -> tuple[float, str]:
     return stats.get("_combo_on_use") or (0.0, "")
 
 
+def assumptions_roll_none(build) -> bool:
+    """(MECHR43) The search's choice not to roll on purpose (assumptions.ROLL_PACE_NONE), for the roll readers here."""
+    from builder.search.assumptions import no_rolls_chosen
+
+    return no_rolls_chosen(build)
+
+
 def dodge_rolled_recently(lines: list[str], stats: dict) -> tuple[object, str, float] | tuple[float, str]:
     """(True, how, share of the fight a roll was in the past 4 s) for a build with a "Dodge Rolled Recently" line."""
     if not any(DODGE_RECENTLY_LINE.search(t) for t in lines):
         return 0.0, ""
     from builder.search.assumptions import ROLL_RELIANT  # (MECH75's Stoicism reads the same rule: one cadence a build)
 
-    reliant = "Cast on Dodge" in (stats.get("_gem_names") or set()) or any(ROLL_RELIANT.search(t) for t in lines)
+    reliant = "Cast on Dodge" in (stats.get("_gem_names") or set()) or (
+        not stats.get("_roll_none") and any(ROLL_RELIANT.search(t) for t in lines))  # (MECHR43: assumptions.ROLL_PACE_NONE)
     every, why = models.roll_cadence(stats, reliant)  # (MECH144: THE USER's 30 Nov ruling; before 5 s or 2 s)
     share = min(1.0, RECENTLY / every) if every > 0 else 0.0
     rows = (f"; rows: the old one roll per telegraphed hit every {models.PARRY_EVERY:g} s "
@@ -6663,7 +6671,8 @@ def not_dodge_rolled_recently(lines: list[str], gem_names: set[str] | frozenset[
     the boss preset "_boss" and "enemySkillTime" for models.roll_cadence)."""
     from builder.search.assumptions import ROLL_RELIANT  # (one cadence a build, as dodge_rolled_recently)
 
-    reliant = "Cast on Dodge" in set(gem_names) or any(ROLL_RELIANT.search(t) for t in lines)
+    reliant = "Cast on Dodge" in set(gem_names) or (
+        not (stats or {}).get("_roll_none") and any(ROLL_RELIANT.search(t) for t in lines))  # (MECHR43: ROLL_PACE_NONE)
     every, why = models.roll_cadence(stats, reliant)  # (MECH144: THE USER's 30 Nov ruling; before 5 s or 2 s)
     share = max(0.0, 1.0 - RECENTLY / every) if every > 0 else 1.0
     why += f"; row, the old one roll per telegraphed hit every {models.PARRY_EVERY:g} s: {max(0.0, 1 - RECENTLY / models.PARRY_EVERY):.0%}"
@@ -19998,7 +20007,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,

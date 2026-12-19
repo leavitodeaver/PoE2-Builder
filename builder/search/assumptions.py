@@ -4338,6 +4338,22 @@ def dodge_share() -> tuple[float, str]:
 #   skill, roll_pace_charge), with "without it / with it" rows in the play note.
 ROLL_PACE = "roll_pace"  # (the objective's attribute: s between rolls made on purpose; None = models.DODGE_EVERY)
 ROLL_PACE_OFFERED = "roll_pace_offered"  # (the build's attribute, set when a reader reads a roll-reliant build's rolls)
+# (MECHR43; the manager 19 Dec 08:18, an UNDERCOUNT: "the roll rate must be a CHOICE that's only taken when it pays") A
+# line that rolls feed ("if you've Dodge Rolled Recently", "when you Dodge Roll") made the build roll on purpose every
+# models.DODGE_EVERY s whatever the rolls cost: real PoB POE2T34647 (Boneshatter, mapping), "50% increased Evasion Rating if
+# you've Dodge Rolled Recently" cut the objective 34.87 -> 21.42 through roll_pace_charge's time off the main skill. Not
+# rolling on purpose (only the fight's own rolls: its dodged hits, the walk between packs) is now a pace
+# inner.choose_roll_pace tries too, kept only when its full score is HIGHER (a tie keeps THE USER's default pace). Under
+# it no line makes the build roll-reliant (roll_reliant, rolls_on_purpose, Stoicism, Overencumbrance, the Dodge Rolled
+# Recently boxes, presence_reentries: all read only the fight's rolls). Not offered with Cast on Dodge socketed (a skill
+# used by rolling: its own models charge its rolls). Not followed (named, rows only): the Guard-on-roll lines' recovery
+# readers (recovery DECREE_GUARD / CITAQUALOTL_GUARD) keep their DODGE_EVERY rolls.
+ROLL_PACE_NONE = "none"
+
+
+def no_rolls_chosen(build) -> bool:
+    """Whether the search chose not to roll on purpose (ROLL_PACE_NONE's note)."""
+    return getattr(getattr(build, "objective", None), ROLL_PACE, None) == ROLL_PACE_NONE
 # (the manager 18:38 (2): any pace down to the roll's own duration, each costing its time; no 1 s floor)
 ROLL_PACES = (1.5, 1.0)  # (s; fixed candidates; roll_paces adds the build's roll time and the point between)
 
@@ -4362,18 +4378,25 @@ def roll_paces(build) -> list[float]:
 
 def roll_pace(build) -> float:
     """The seconds between rolls a roll-reliant build makes on purpose: the search's choice, else models.DODGE_EVERY."""
+    if no_rolls_chosen(build):  # (MECHR43: no rolls on purpose; 1 / pace = 0)
+        return math.inf
     pace = number(getattr(getattr(build, "objective", None), ROLL_PACE, None))
     return pace if pace > 0 else models.DODGE_EVERY
 
 
-def roll_reliant(build, texts: list[str]) -> bool:
-    """Whether the build relies on rolling (Cast on Dodge or a ROLL_RELIANT line), as Stoicism / roll_cadence read it."""
+def roll_reliant(build, texts: list[str], chosen: bool = True) -> bool:
+    """Whether the build relies on rolling (Cast on Dodge or a ROLL_RELIANT line), as Stoicism / roll_cadence read it.
+    `chosen`: the search's choice not to roll on purpose (no_rolls_chosen) turns the lines' reliance off (MECHR43)."""
     try:
         gems = {g.get("name") for grp in build.groups() if grp.get("enabled") is not False for g in grp.get("gems") or []
                 if g.get("enabled", True)}
     except Exception:  # (a stand-in build in a unit test)
         gems = set()
-    return "Cast on Dodge" in gems or any(ROLL_RELIANT.search(t) for t in texts)
+    if "Cast on Dodge" in gems:
+        return True
+    if chosen and no_rolls_chosen(build):
+        return False
+    return any(ROLL_RELIANT.search(t) for t in texts)
 
 
 def fight_rolls(build) -> tuple[float, float, str]:
@@ -4407,18 +4430,21 @@ def roll_rate(build, texts: list[str], feeds: bool = False, offer: bool = True) 
     own a second, "share" / "every" (share / every = rolls, for readers written as a share of the boss's hits),
     "reliant", "pace", "how"}. `feeds`: the reader's effect is fed by rolling (the build that takes it rolls for it)."""
     fight, every, how = fight_rolls(build)
-    reliant = feeds or roll_reliant(build, texts)
+    offered = feeds or roll_reliant(build, texts, chosen=False)
+    none = offered and no_rolls_chosen(build) and not roll_reliant(build, [], chosen=False)  # (MECHR43; Cast on Dodge: on)
+    reliant = offered and not none
     walked = map_walk(build) if feeds else None
     share = dodge_share()[0] if every > 0 and not packs_mod.is_mapping_build(build) else 1.0
     out = {"rolls": fight, "fight": fight, "share": share, "every": every, "reliant": reliant, "pace": None,
-           "how": f"the fight's rolls: {how}"}
+           "how": f"the fight's rolls: {how}" + ("; no rolls on purpose (the search's play: ROLL_PACE_NONE)" if none else "")}
+    if offered:  # (the offer stands under ROLL_PACE_NONE too, so the search keeps comparing it)
+        try:  # (offer=False: a row-only reader, Corpsewade / Volcanic Steps: no pace offered or charged for it)
+            if offer or roll_feeds_headline(build, texts, chosen=False):
+                setattr(build, ROLL_PACE_OFFERED, True)
+        except Exception:
+            pass
     if not reliant:
         return out
-    try:  # (offer=False: a row-only reader, Corpsewade / Volcanic Steps: no pace offered or charged for it)
-        if offer or roll_feeds_headline(build, texts):
-            setattr(build, ROLL_PACE_OFFERED, True)
-    except Exception:
-        pass
     pace = roll_pace(build)
     if 1 / pace > fight:
         out.update(rolls=1 / pace, share=1.0, every=pace, pace=pace,
@@ -4492,6 +4518,14 @@ def roll_pace_charge(build, main, texts: list[str] | None = None,
     Only for a build whose HEADLINE is fed by rolling (roll_reliant: Cast on Dodge, a ROLL_RELIANT line; or Vivid
     Stampede): Corpsewade's and Volcanic Steps' rolls are rows only, so no time is charged for them (they don't offer
     the pace either)."""
+    if main is not None and roll_feeds_headline(build, texts, chosen=False):
+        # (MECHR43: a build charged for its rolls on purpose is offered the pace choice, ROLL_PACE_NONE included, even
+        # where no dodge-timed reader called roll_rate this pass: before, real PoB POE2T34673, Boneshatter mapping with
+        # "50% increased Evasion Rating if you've Dodge Rolled Recently" was charged 37.5% and never offered a choice)
+        try:
+            setattr(build, ROLL_PACE_OFFERED, True)
+        except Exception:
+            pass
     if main is None or not roll_feeds_headline(build, texts):
         return [], []
     pace = roll_pace(build)
@@ -4522,7 +4556,7 @@ def roll_pace_charge(build, main, texts: list[str] | None = None,
                    "confidence": "theory"}]
 
 
-def roll_feeds_headline(build, texts: list[str] | None = None) -> bool:
+def roll_feeds_headline(build, texts: list[str] | None = None, chosen: bool = True) -> bool:
     """Whether rolling feeds the build's HEADLINE (roll_pace_charge's gate): roll_reliant, or a Vivid Stampede skill
     (its Wisps from movement)."""
     if texts is None:
@@ -4530,7 +4564,7 @@ def roll_feeds_headline(build, texts: list[str] | None = None) -> bool:
             texts = [e["text"] for e in build.call("sourceLines")["lines"]]
         except Exception:
             texts = []
-    if roll_reliant(build, texts):
+    if roll_reliant(build, texts, chosen):
         return True
     try:
         return any(g.get("name") == models.VIVID_STAMPEDE for grp in build.groups() for g in grp.get("gems") or []
@@ -8512,6 +8546,8 @@ def roll_stats(build) -> dict:
     except Exception:
         stats = {}
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+    if no_rolls_chosen(build):  # (MECHR43: ROLL_PACE_NONE, for conditions.not_dodge_rolled_recently)
+        stats = {**stats, "_roll_none": True}
     return {**stats, "_boss": boss} if boss else stats
 
 
@@ -8527,7 +8563,7 @@ def rolls_on_purpose(build) -> bool:
         texts = [line["text"] for line in build.call("sourceLines")["lines"]]
     except Exception:
         return False
-    return "Cast on Dodge" in gems or any(ROLL_RELIANT.search(t) for t in texts)
+    return "Cast on Dodge" in gems or (not no_rolls_chosen(build) and any(ROLL_RELIANT.search(t) for t in texts))
 
 
 def stoicism_average(per_second: float, every: float) -> float:
@@ -8577,7 +8613,8 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
         every, why = 1.0 / max(models.number(build.call("stats", fields=["Speed"]).get("Speed")), 1e-9), \
             "the main skill is a Travel skill: each use resets it"
     else:  # (MECH144: THE USER's 30 Nov ruling: the fight's moves, or the build's own rolling where more)
-        reliant = "Cast on Dodge" in every_gem or any(ROLL_RELIANT.search(t) for t in texts)
+        reliant = "Cast on Dodge" in every_gem or (not no_rolls_chosen(build)  # (MECHR43)
+                                                    and any(ROLL_RELIANT.search(t) for t in texts))
         every, why = models.roll_cadence(roll_stats(build), reliant)
         if every <= 0:
             every = float("inf")  # (no rolls: the ramp is never reset)
@@ -10843,8 +10880,8 @@ class Assumptions:
                                                      "_buff_expiry": stats.get("_buff_expiry")}, boss)
             hand_notes = hand_notes + ([sprint] if sprint else [])
         if any(recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts):  # (MECHC35: Ab Aeterno's own Slow)
-            reliant = any(s.name == "Cast on Dodge" for s in found) or any(
-                ROLL_RELIANT.search(t) and not recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts)
+            reliant = any(s.name == "Cast on Dodge" for s in found) or (not no_rolls_chosen(build) and any(  # (MECHR43)
+                ROLL_RELIANT.search(t) and not recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts))
             slow, slow_how = recovery_mod.overencumbrance_slow(charm_slow_texts(build, texts)[0], reliant)  # (MECHC95)
             if slow > 0:
                 hand_mods = hand_mods + [models.raw_mod("ActionSpeed", "INC", -slow, tag="Overencumbrance")]
@@ -12539,7 +12576,7 @@ class Assumptions:
             if any(models.BEETLEBITE.match(t.strip()) for t in texts):  # (MECH82, R26-34: re-entries from your rolls)
                 agg_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                               or natural_distance(agg_types, name or ""))
-                entries = models.presence_reentries(texts, stats, agg_metres)
+                entries = models.presence_reentries(texts, {**stats, "_roll_none": no_rolls_chosen(build)}, agg_metres)
             agg_cycles = None
             if agg_supports:  # (MECH103: the build's own Heavy Stun / Pin cycle, MECH-D's stun readers read only)
                 agg_stats = {**models.at_paid(build, build.call(  # (R10 MODEL18: COST_CUT_READERS)

@@ -33464,7 +33464,8 @@ def presence_reentries(texts: list[str], stats: dict, metres: float) -> tuple[fl
     # and back in alternately: the boss enters once every 2 moves
     from builder.search.assumptions import ROLL_RELIANT
 
-    gap, gap_how = roll_cadence(stats, any(ROLL_RELIANT.search(t) for t in texts))
+    gap, gap_how = roll_cadence(stats, not (stats or {}).get("_roll_none")  # (MECHR43: assumptions.ROLL_PACE_NONE)
+                                and any(ROLL_RELIANT.search(t) for t in texts))
     if gap <= 0:
         return forced / 2, (f"{gap_how}{forced_text}" if forced > 0 else gap_how)
     every = 2 * gap
