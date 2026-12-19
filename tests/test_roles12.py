@@ -77,3 +77,30 @@ def test_dusk_vigil_reads_the_staff_s_copy_before_a_side_ember_gem():
     _mods, _notes, groups, _keep = models.dusk_vigil_model([line], {"Speed": 1.4286}, [main, gem, staff], main,
                                                            100.0, 200.0, 1.32)
     assert groups == {3}  # (a strong Ember: the pause pays; the staff's group, not the gem's 2)
+
+
+def test_bridge_marks_every_item_decompose_grant_triggered():
+    # Corpsewade and the Bloodforged boots prefix both grant CorpsewadeCorpseCloudPlayer (Triggered, InbuiltTrigger);
+    # PoB grants the castable CorpseCloudPlayer for "Grants Skill: [Level N] Decompose"
+    text = open("engine/bridge.lua", encoding="utf-8").read()
+    assert '{ line = "^grants skill: .*decompose$", skillId = "CorpseCloudPlayer" }' in text
+    import re
+    pattern = re.compile(r"^grants skill: .*decompose$")  # (the Lua pattern reads the same here)
+    assert pattern.match("grants skill: decompose") and pattern.match("grants skill: level 20 decompose")
+    assert not pattern.match("trigger decompose every 1.2 metres travelled")
+
+
+def test_an_item_triggered_skill_is_not_a_button():
+    from builder.request import constraints
+    spark = {"name": "Spark", "support": False, "skillTypes": ["Spell", "Projectile", "Lightning"]}
+    assert constraints.presses(spark)
+    assert not constraints.presses({**spark, "itemTriggered": True})
+    facts = {"skillGroups": [{"enabled": True, "fromItem": True, "fullDPS": True, "main": False,
+                              "gems": [{**spark, "enabled": True, "itemTriggered": True}]}]}
+    assert "Spark" not in constraints.player_buttons(facts, set())
+
+
+def test_bridge_facts_carry_the_item_trigger_flag():
+    text = open("engine/bridge.lua", encoding="utf-8").read()
+    at = text.index("function bridge.facts(args)")
+    assert "itemTriggered = gem.triggered and true or nil" in text[at:at + 1500]

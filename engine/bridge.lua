@@ -5763,6 +5763,12 @@ bridge.itemTriggerGrants = {
 	-- Triggered, InbuiltTrigger; its one grant source, checked: ModGrantedSkills / ItemInherentSkills, scratch/roles12/
 	-- dvmgs.py); PoB grants the castable EmberFusilladePlayer. Only its group's press / cost change: dusk_vigil_model rates it
 	{ line = "^trigger ember fusillade skill on casting a spell", skillId = "EmberFusilladePlayer" },
+	-- Decompose: Corpsewade (UniqueTriggerDecomposeOnStep1, "Trigger Decompose every 1.2 metres travelled") and the
+	-- Bloodforged boots prefix (ConquerorsBootsDecompose1, "Grants Skill: Decompose") both grant CorpsewadeCorpseCloudPlayer
+	-- (Triggered, InbuiltTrigger, its own travel trigger); no mod or base grants the castable CorpseCloudPlayer PoB gives
+	-- (checked: every ModGrantedSkills / ItemInherentSkills row of either effect, scratch/roles12/cc.py; the ROLES12 sweep,
+	-- scratch/roles12/sweep.py). So any item's Decompose grant is triggered
+	{ line = "^grants skill: .*decompose$", skillId = "CorpseCloudPlayer" },
 }
 local function installLedgerSkill()
 	local class = not ledgerSkillInstalled and common and common.classes and common.classes.Item
@@ -15600,6 +15606,9 @@ function bridge.facts(args)
 				enabled = gem.enabled ~= false,
 				skillTypes = skillTypeList(effect and effect.skillTypes),
 				tags = gem.gemData and keyList(gem.gemData.tags) or { },
+				-- (ROLES12) an item line triggers it (CalcSetup's activeGemInstance.triggered: ModParser triggerExtraSkill or
+				-- itemTriggerGrants): no button (constraints.presses)
+				itemTriggered = gem.triggered and true or nil,
 			}
 		end
 		-- (SEARCH61; RAMP11 / the manager 4 Dec 12:33: a group holding a meta gem names the meta first, but the skill PoB

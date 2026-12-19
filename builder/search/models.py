@@ -4972,7 +4972,7 @@ def decompose_travel_note(texts: list[str], supply: float, every: float, dodge_m
     return [{"label": "Corpsewade: Decompose every metre travelled*", "value": "0 in the headline",
              "confidence": "LOW", "entry": DECOMPOSE_ENTRY,
              "basis": (f"its line triggers Decompose every {step:g} m travelled; how far you move in a boss fight is the "
-                       "game's (no data gives it), so no uses are added (the Decompose you press is counted, held to "
+                       "game's (no data gives it), so no uses are added (a Decompose gem you press is counted, held to "
                        f"the corpses). Row (LOW, RESEARCH38 R38-18): a {dodge_metres:g} m dodge roll "
                        f"{dodge_share / every if every > 0 else 0:.2f} a second ({dodge_how}) makes "
                        f"{steps:.2f} Decompose/s, each needing a corpse ({supply:.3g}/s there): {row:.2f}/s{rows}"),
