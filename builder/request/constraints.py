@@ -25,6 +25,7 @@ FACT_FIELDS = [
     "EffectiveBlockChance", "EffectiveProjectileBlockChance", "EvadeChance", "SpiritUnreserved", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
     "MovementSpeedMod",  # (the movement speed floor, THE USER 23 Nov: objective.with_movement)
     "CritExtraDamageReduction",  # (MECHC85: boss_hits.crit_more, the survive check's critting row)
+    "ItemRarityIncrease", "ItemRarityExclusive", "ItemRarityBlocked",  # (REQ1: the item rarity floor, bridge.setItemRarity)
 ]
 RESIST_STAT = {d: f"{d.value.capitalize()}Resist" for d in DamageType}
 MAX_HIT_STAT = {d: f"{d.value.capitalize()}MaximumHitTaken" for d in DamageType}
@@ -131,7 +132,30 @@ class CompiledRequest:
 # (PoB's MovementSpeedMod - 1) x 100 (objective.with_movement); applied from this level up ("outside of the campaign":
 # the campaign ends around level 60-65; LOW, a reading of the user's words)
 MOVEMENT_STAT = "MovementSpeedIncrease"
+# (REQ1; THE USER 18 Dec 2026) the item rarity floor's stat: increased Rarity of Items found as the game applies it
+# (bridge.setItemRarity: PoB's EffectiveLootRarityMod with its unparsed exclusion lines put right)
+RARITY_STAT = "ItemRarityIncrease"
+RARITY_LABEL = "Item rarity (% increased)"
 ENDGAME_LEVEL = 65
+
+
+def rarity_check(penalty: Penalty, facts: dict) -> CheckResult:
+    """(REQ1) the item rarity floor's row: met, or short by how many points; the note says what counts."""
+    stats = facts.get("stats") or {}
+    have = stat(facts, RARITY_STAT)
+    ok = have >= penalty.floor
+    delivered = fmt(have) if ok else f"{fmt(have)} (short by {fmt(penalty.floor - have)})"
+    note = ("increased Rarity of Items found from every source Path of Building applies (gear, passives, jewels, "
+            "flasks and charms as the build's config uses them); conditional rarity (on Low Life, while a flask is "
+            "active) counts only when the config has the condition on, and rarity from what kills an enemy (a "
+            "Critical Hit, a Shocked or Frozen enemy) isn't counted")
+    if stat(facts, "ItemRarityExclusive"):
+        note += "; an item's 'Your other Modifiers to Rarity of Items found do not apply': only its own rarity counts"
+    if stat(facts, "ItemRarityBlocked"):
+        note += "; 'You cannot increase the Rarity of Items found': no increase counts"
+    if RARITY_STAT not in stats:
+        note += "; this build's facts carry no rarity reading (read as 0)"
+    return CheckResult(penalty.label, f"≥ {fmt(penalty.floor)}", delivered, ok, note)
 
 
 def mapping_packs(request: BuildRequest) -> bool:
@@ -690,6 +714,8 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                       for damage, hit in survive.items() if hit > (floors.max_hit.get(damage) or 0)]
     if floors.movement_speed is not None and request.level >= ENDGAME_LEVEL:
         penalties.append(Penalty("Movement speed (% increased)", MOVEMENT_STAT, floors.movement_speed))
+    if getattr(floors, "item_rarity", None) is not None:  # (REQ1: optional, off by default; any level)
+        penalties.append(Penalty(RARITY_LABEL, RARITY_STAT, floors.item_rarity))
 
     # Layer 3: checks
     checks: list[Check] = []
@@ -850,6 +876,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         checks.append(defence_check)
 
     for penalty in penalties:
+        if penalty.stat == RARITY_STAT:
+            checks.append(lambda f, p=penalty: rarity_check(p, f))
+            continue
         # (UI9; F32) the movement floor is the request's default from ENDGAME_LEVEL (THE USER 23 Nov): its row says so
         note = (f"the request's movement floor (25 unless changed: Min move speed % on the Build page), applied from level "
                 f"{ENDGAME_LEVEL}; increased movement speed net of armour penalties") if penalty.stat == MOVEMENT_STAT else ""

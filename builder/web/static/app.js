@@ -4,7 +4,7 @@ const CATEGORIES = [
   ["skills", "Skills"], ["supports", "Supports"], ["passives", "Passives"], ["uniques", "Uniques"],
   ["item_classes", "Item classes"], ["augments", "Augments"], ["mechanics", "Mechanics"],
 ];
-const FLOORS = ["life", "energy_shield", "mana", "ward", "block", "evade", "spare_spirit", "recovery", "movement_speed"]; // (UI9; F32: movement_speed)
+const FLOORS = ["life", "energy_shield", "mana", "ward", "block", "evade", "spare_spirit", "recovery", "movement_speed", "item_rarity"]; // (UI9; F32: movement_speed; REQ1: item_rarity)
 
 let options = null;
 let currentId = null;
@@ -1140,6 +1140,7 @@ function statTiles(stats, dps, clear) {
     ["Phys max hit", stats.PhysicalMaximumHitTaken], ["Fire/Cold/Light res", null], ["Chaos res", stats.ChaosResist],
     ["Spare spirit", stats.SpiritUnreserved],
     ["Move speed (% inc.)", typeof stats.MovementSpeedMod === "number" ? (stats.MovementSpeedMod - 1) * 100 : null],
+    ["Item rarity (% inc.)", typeof stats.ItemRarityIncrease === "number" ? stats.ItemRarityIncrease : null], // (REQ1)
   ];
   return el("div", { class: "stats" }, tiles.map(([label, value]) => el("div", { class: "stat" },
     el("div", { class: "k" }, label),

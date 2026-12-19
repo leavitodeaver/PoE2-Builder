@@ -63,7 +63,7 @@ GRADE_SCALE = GRADE_LARGE[1] / GRADE_LARGE[0] ** GRADE_POWER  # (412)
 GRADE_PERCENT_SCALE = 75.0
 # LOW: a request floor short by at most this share (GRADE_SMALL's gap: "a couple of points") is no shortfall in graded mode
 GRADE_TOLERANCE = GRADE_SMALL[0]
-PERCENT_FLOOR_STATS = {"FireResist", "ColdResist", "LightningResist", "ChaosResist", "MovementSpeedIncrease",
+PERCENT_FLOOR_STATS = {"FireResist", "ColdResist", "LightningResist", "ChaosResist", "MovementSpeedIncrease", "ItemRarityIncrease",
                        "EffectiveBlockChance", "EvadeChance", "BossRecoveryPercent"}
 
 

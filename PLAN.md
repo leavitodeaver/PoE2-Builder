@@ -143,6 +143,16 @@ One JSON request schema (`builder/request/schema.py`), saved per request, editab
   mitigation (`objective.boss_recovery`; Mana only for damage Mind over Matter sends to it, Energy
   Shield recharge not counted). It's reported in every result, required or not. Every floor is
   optional and none is silently overridden.
+- **Item rarity** (18 Dec 2026, the user: "we need to add item rarity as an optional requirement"):
+  `floors.item_rarity`, off by default, a minimum % increased Rarity of Items found (Min item
+  rarity % on the Build page). Read from PoB's own total of every source it applies
+  (`EffectiveLootRarityMod`: gear, passives, jewels, flasks and charms as configured), with the
+  two lines PoB leaves unparsed applied by the bridge (`bridge.setItemRarity`): "Your other
+  Modifiers to Rarity of Items found do not apply" (Gravebind, Loreweave's Andvarius rolls: only
+  that item's rarity counts) and "You cannot increase the Rarity of Items found". A hard floor
+  like the others: the search's what-ifs score its deficit, so affixes, runes and passives with
+  rarity rise when it's short, and the closing step can buy rarity lines with DPS. Its result
+  row says met, or short by how much.
 - **Budget:** divine cap plus gear tier (League start / Mid / Endgame / Mirror). The tier caps
   affix tiers, the number of premium affixes per rare, unique price, and whether corruption,
   desecration or omens are allowed. SSF mode ignores prices and uses the tier only.

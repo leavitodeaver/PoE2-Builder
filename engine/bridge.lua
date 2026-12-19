@@ -7334,6 +7334,7 @@ local function installDerived()
 			bridge.setLeechWindow(env)  -- (R10 ITEMS15: Feasting Blade, Leech restores Life only in Blood Harvest)
 			bridge.setNoUseAilments(env)  -- (R10 MECH148: a main used 0 times a second inflicts no ailment)
 			bridge.setUseShare(env)  -- (BUILDTEST5 bt29 / A67-141: the search's use cuts, for DERIVED.owndot)
+			bridge.setItemRarity(env)  -- (REQ1: the item rarity floor's ItemRarityIncrease)
 			-- (ITEMS14, A67-251: assumptions.reins_petrified) PoB's global Armour multiplier, what a Global Armour BASE is
 			-- multiplied by (CalcDefence 1343 / 1357: its mods Armour, ArmourAndEvasion, Defences)
 			if env and env.player and env.player.modDB and env.player.output then
@@ -16261,4 +16262,62 @@ function bridge.treeVersion10()
 		-- (Launch.lua 113: an error in PoB's OnFrame, a build's Init among them, is kept here, not raised)
 		prompt = __mainObject__ and __mainObject__.promptMsg or nil,
 	}
+end
+
+-- (REQ1; THE USER 18 Dec 2026: "we need to add item rarity as an optional requirement") ItemRarityIncrease: the
+-- build's increased Rarity of Items found, as the game applies it, for the request's item rarity floor
+-- (Floors.item_rarity). PoB sums every LootRarity modifier it parses (gear, passives, jewels, flasks / charms as its
+-- config uses them) into output.EffectiveLootRarityMod (CalcPerform 1450, calcLib.mod: (1 + INC) x MORE); this is that,
+-- minus 1, x 100, with the two rarity lines PoB leaves unparsed (ModCache: nil, so never applied) put right:
+-- - "Your other Modifiers to Rarity of Items found do not apply" (unique_gloves_item_rarity_only_+% /
+--   unique_body_armour_item_rarity_only_+%: Gravebind, and Loreweave's Andvarius rolls; checked: Mods.json /
+--   ModType.json of game-27491293 and poe2db's Gravebind / Andvarius / Loreweave pages, 18 Dec): PoB parses the rarity
+--   line above it and keeps every other rarity modifier, an OVERCOUNT. With such an item applied only that item's own
+--   LootRarity counts (two such items: both items' own, summed; UNVERIFIED how the game combines two, LOW);
+-- - "You cannot increase the Rarity of Items found" (cannot_increase_rarity_of_dropped_items: NoItemRarity /
+--   UniqueNoItemRarity1 in the game's Mods; no current item found on poe2db, 18 Dec): an increase reads 0 (a
+--   reduction still counts).
+-- Written in every pass (this env's own items: a gear what-if reads its trial item's lines), where calcs.perform ends.
+local RARITY_EXCLUSIVE = "your other modifiers to rarity of items found do not apply"
+local RARITY_BLOCKED = "you cannot increase the rarity of items found"
+local RARITY_LINES = { "implicitModLines", "explicitModLines", "enchantModLines", "runeModLines" }
+function bridge.setItemRarity(env)
+	local player = env and env.player
+	if not (player and player.modDB and player.output) then
+		return
+	end
+	local modDB = player.modDB
+	local increase = (calcLib.mod(modDB, nil, "LootRarity") - 1) * 100
+	local exclusive, blocked = nil, false
+	for _, item in pairs(player.itemList or { }) do
+		if type(item) == "table" then
+			for _, key in ipairs(RARITY_LINES) do
+				for _, modLine in ipairs(item[key] or { }) do
+					local text = tostring(modLine.line or ""):lower()
+					local active = not item.CheckModLineVariant or item:CheckModLineVariant(modLine)
+					if active and text:find(RARITY_EXCLUSIVE, 1, true) then
+						exclusive = exclusive or { }
+						exclusive[tostring(item.modSource or "")] = true
+					elseif active and text:find(RARITY_BLOCKED, 1, true) then
+						blocked = true
+					end
+				end
+			end
+		end
+	end
+	if exclusive then
+		local own = 0
+		for _, entry in ipairs(modDB:Tabulate("INC", nil, "LootRarity")) do
+			if entry.mod and exclusive[tostring(entry.mod.source or "")] then
+				own = own + (entry.value or 0)
+			end
+		end
+		increase = own
+	end
+	if blocked and increase > 0 then
+		increase = 0
+	end
+	player.output.ItemRarityIncrease = increase
+	player.output.ItemRarityExclusive = exclusive and 1 or 0
+	player.output.ItemRarityBlocked = blocked and 1 or 0
 end
