@@ -77,6 +77,7 @@ from builder.search.skeletons import Skeleton, is_button, offhand_non_unique, of
 from builder.search.sources import Sources
 from builder.search.state import EPSILON, Build, OutOfTime, held_passive_ids, model_valued_supports
 from builder.search.tree import Tree
+from builder.search import tree as tree_module  # (SEARCHB35: MANA_FIRST_REJUDGE)
 from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
@@ -998,6 +999,10 @@ TASK_TAIL_SHARE = 0.15
 # past finalize's (min(LATE_SWEEP_SECONDS, finalize's seconds): LOW, a search-effort setting). OFF until a gate set
 LATE_SWEEP = os.environ.get("POE2_SEARCH_LATE_SWEEP", "0") == "1"
 LATE_SWEEP_SECONDS = 30.0
+# (SEARCHB35, F42) finalize's "mana first" window (tree.mana_first_rejudge on the finished gear): at most this, at most
+# finalize's own `seconds`, never past the hard end. LOW (a size, not a rate: one try is a resolve, a floor repair, a
+# grow and a resolve; bt23 holds one such passive)
+MANA_FIRST_SECONDS = 60.0
 SWEEP_ONLY = ("ascendancy", "condition sources", "meta gems", "meta spells", "totems", "weaver", "marks",
               "mirages", "roar")  # (META1: "weaver", Gems.weaver_round)
 # (SEARCH40; SEARCH38's next try, its 13:55 report: on 2b75b `last`'s kept-back time went to the cut round from Body
@@ -5939,6 +5944,12 @@ class Search:
             # condition sources; SEARCH71's grant, r10/shared_functions.tsv)
             at = next(i for i, step in enumerate(steps) if step[0] == "condition sources") + 1
             steps.insert(at, ("low life bundle", functools.partial(lowlife_bundle.bundle_round, self), (deadline,)))
+        rejudge = getattr(self.tree, "mana_first_rejudge", None)
+        if tree_module.MANA_FIRST_REJUDGE and rejudge is not None:
+            # (SEARCHB35, F42: tree.MANA_FIRST_REJUDGE's note) right after the gear, which may now meet a floor such a
+            # passive was taken for: the build without each "taken from Mana before Life" passive, resolved (none
+            # allocated: one allocatedNodes call). Off: the steps are as before
+            steps.insert(1, ("mana first", rejudge, (deadline,)))
         # (SEARCHB18's hook c0f662435, landed by SEARCH69 on the manager's 9 Dec 01:39 note: POE2_SEARCH_EXTRA_GEAR_PASS,
         # OFF; off, `steps` itself comes back.) Guarded: gear.with_extra_gear_pass is SEARCH-B's (f5a13ceb1, searchb-r10),
         # not in t170, so until that lands the steps are exactly as before
@@ -8877,7 +8888,7 @@ def spent_spirit_row(search: "Search", line_resume: str | None) -> dict | None:
     stop = getattr(search, "spirit_stop", None)
     if unreserved <= floor or stop in ("spent", "no gain"):
         return None
-    if stop is None and line_resume not in BEFORE_PERSISTENT:
+    if stop is None and line_resume not in BEFORE_PERSISTENT + ("mana first",):  # (SEARCHB35: inserted after "gear")
         return None
     why = ("time ran out while finalize was trying persistent skills in it" if stop == "time" else
            "the search's last pass stopped before its persistent-skills step and finalize had no time to try them")
@@ -9058,6 +9069,19 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             trace.append(["ascendancy points", round(build.score, 4)])
     except Cancelled:
         pass
+    # (SEARCHB35, F42: tree.MANA_FIRST_REJUDGE's note) on the finished gear, the build without each "taken from Mana
+    # before Life" passive, resolved, before the regrows (which then grow on what is kept); its own window
+    # (MANA_FIRST_SECONDS, LOW), never past the run's hard end; no such passive: one allocatedNodes call
+    if tree_module.MANA_FIRST_REJUDGE:
+        try:
+            mana_rows = []
+            search.step("mana first", lambda d: mana_rows.extend(search.tree.mana_first_rejudge(d)),
+                        hard.clamp(clock.now() + min(MANA_FIRST_SECONDS, max(seconds, 0.0))))
+            if mana_rows:
+                trace.append(["mana first " + ", ".join(f"{r['name']} {'dropped' if r['kept'] else 'kept'}"
+                                                         for r in mana_rows), round(build.score, 4)])
+        except (Cancelled, OutOfTime):
+            pass
     # (SEARCH35; SEARCHB2's Tree.final_regrow, the manager's 17:48) the tree regrown on the finished gear, the floors
     # never given up: the uptimes weighed first (the floors' part-time deltas belong to the tree they were measured on:
     # SEARCHB1's regrow probe read every regrow short on Physical max hit without it), and after each variant. Its own

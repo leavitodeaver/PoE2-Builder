@@ -104,6 +104,16 @@ TRAVELLER_OPTIONS = (4, 5, 6)
 # slot-restricting passives' rule above it), from a snapshot so the cut goes back with it.
 MANA_BEFORE_LIFE = re.compile(r"taken from Mana before Life", re.I)
 MANA_BEFORE_LIFE_JUDGED = os.environ.get("POE2_SEARCH_MANA_BEFORE_LIFE_JUDGED", "1") != "0"  # ("0": the old commit)
+# (SEARCHB35, BUILDTEST12's F42, a x4.8 loss the score itself sees) BLOCK178's judge reads such a passive resolved when
+# it is TAKEN, against the build of that moment; nothing judged it again. bt23 (Stormweaver Arc, main b370a0ec7,
+# POE2T33821) kept the Mind Over Matter keystone 45918: 852.5 Mana/s of the boss's hits on Mana, regen halved, Arc held at
+# x0.165 (1,469), while the same build without it scores 6,994 with every floor met (real PoB POE2T33823). A floor step
+# keeps such a passive while it cuts the floors' penalty and leaves ANY damage (floor_step: "may trade damage, never
+# all"), and Mind over Matter adds Mana to every max-hit pool, so a floor short at the time buys it; the gear that later
+# meets the floor never gives it back. So each search pass (the "mana first" step) and the finish (before the regrows)
+# try the build without each such passive (Tree.mana_first_rejudge): kept out only if no further from the request and
+# higher. POE2_SEARCH_MANA_FIRST_REJUDGE=0: off.
+MANA_FIRST_REJUDGE = os.environ.get("POE2_SEARCH_MANA_FIRST_REJUDGE", "1") != "0"
 # (R10 MODEL21, AUDIT89 A67-187: BLOCK178 closed only the Mind over Matter lines) Any passive that moves the Mana economy
 # the cost cap reads (Assumptions.mana_cap: Mana costs, Mana regeneration / recovery / leech / recoup, maximum Mana for
 # the fight's starting pool) is also scored on the held cut until the next resolve. One that makes it WORSE (increased
@@ -706,6 +716,83 @@ class Tree:
         what-ifs, the next grow's `before`) reads the cut the build now has, not the one it had with the passive."""
         if getattr(self, "resolve", None) is not None and MANA_BEFORE_LIFE_JUDGED and removed and self.mana_before_life(removed):
             self.resolve()
+
+    def mana_first_branch(self, node_id: int, allocated: list[dict]) -> frozenset[int]:
+        """(SEARCHB35: MANA_FIRST_REJUDGE's note) the passives that go with `node_id` when it is dropped: the largest
+        allocated branch holding it (the node and what hangs off it: PoB's depends) in which every other passive is a
+        plain travel node (type Normal) and none is protected; at least the node itself."""
+        protected = self.protected()
+        best = frozenset([node_id])
+        kinds = {n["id"]: n.get("type") for n in allocated}
+        for node in allocated:
+            branch = frozenset([node["id"], *node["depends"]])
+            if node_id not in branch or branch & protected or len(branch) <= len(best):
+                continue
+            if all(kinds.get(i) == "Normal" for i in branch - {node_id}):
+                best = branch
+        return best
+
+    def mana_first_rejudge(self, deadline: float) -> list[dict]:
+        """(SEARCHB35, F42: MANA_FIRST_REJUDGE's note) each allocated passive that puts damage on Mana before Life is
+        dropped (with its travel nodes), the freed points spent again (floors repaired to the shortfall the build had,
+        grow, attributes) and the build resolved; kept only if no further from the request and scoring higher, else the
+        build goes back. One row per try: {"node", "name", "points", "score", "gain", "shortfall", "kept"}."""
+        from builder.search.state import OutOfTime
+
+        rows: list[dict] = []
+        if not MANA_FIRST_REJUDGE or self.resolve is None:
+            return rows
+        tried: set[int] = set()
+        while clock.now() < deadline:
+            allocated = self.build.call("allocatedNodes")["nodes"]
+            names = {n["id"]: n.get("name") for n in allocated}
+            ids = sorted(i for i in self.mana_first_nodes(names) if i not in tried and i not in self.protected())
+            if not ids:
+                break
+            node_id = ids[0]
+            tried.add(node_id)
+            branch = self.mana_first_branch(node_id, allocated)
+            snap = self.build.snapshot()
+            best_score, best_short = self.build.score, self.shortfall()
+            lost = self.__dict__.setdefault("mana_first_lost", set())
+            had = node_id in lost
+            lost.add(node_id)  # (floor_step leaves it out for this try: the try is the build without it)
+            try:
+                self.build.allocate(remove=sorted(branch))
+                self.round += 1
+                self.allocations_since_full = FULL_EVERY
+                self.resolve()
+                self.repair_floors(deadline, best_short)
+                self.grow(deadline)
+                self.attributes_round()
+                self.resolve()
+            except OutOfTime:
+                self.build.restore(snap)
+                self.candidates.clear()
+                raise
+            finally:
+                if not had:
+                    lost.discard(node_id)
+            score, short = self.build.score, self.shortfall()
+            kept = self.points_left() >= 0 and short <= best_short + EPSILON and score > best_score + EPSILON
+            rows.append({"node": node_id, "name": names.get(node_id), "points": len(branch),
+                         "score": round(score, 4), "gain": round(score - best_score, 4), "shortfall": round(short, 4),
+                         "kept": kept})
+            if not kept:
+                self.build.restore(snap)
+                self.candidates.clear()
+                self.round += 1
+                self.allocations_since_full = FULL_EVERY
+        return rows
+
+    def mana_first_nodes(self, ids) -> set[int]:
+        """(SEARCHB35) the nodes here whose lines put damage on Mana before Life (MANA_BEFORE_LIFE: the keystone, the
+        "N% of Damage is taken from Mana before Life" notables, the per-type lines), conquered lines read as PoB holds
+        them."""
+        nodes, conquered = self.ctx.nodes, self.conquered_lines()
+        return {i for i in ids
+                if any(MANA_BEFORE_LIFE.search(line or "")
+                       for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []))}
 
     def reset(self) -> None:
         """Clear every passive that can go (required ones and their paths stay), to regrow."""
