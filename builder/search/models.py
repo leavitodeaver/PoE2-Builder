@@ -5848,6 +5848,7 @@ class CurseUse:
     hexblast: bool = False
     delay: float = CURSE_DELAY  # (MECH86) its activation delay: PoB's with the build's modifiers, else 1.5 s
     flat: bool = False  # (MECH116, A41-31) a meta-triggered curse counted always on for want of any trigger rate (LOW)
+    item: bool = False  # (GEMR37) an item's own curse on its read trigger: `rate` its triggers a second (its Mana)
     # (MECHBB4, hexblast_play) Hexblast main under 1.0: the build's other damage a second this curse raises while on, in
     # Hexblast detonations (Assumptions.hexblast_other); 0 not read
     hex_other: float = 0.0
@@ -5932,6 +5933,37 @@ def curse_rate_gap(meta: str, rate: float) -> bool:
     return number(rate) <= 0 and ((meta not in META_GEMS and meta not in DEPRECATED) or meta in NOT_MODELED_YET)
 
 
+# (GEMR37; real PoB POE2T35051, Boneshatter + a ring with Rondel's "Curse Enemies with Enfeeble on Block": an OVERCOUNT
+# of its cost GEMR35's 6fe8c1efa uncovered) an ITEM's own curse (curse_level_capped's note: the first gem of a group an
+# item grants) is TRIGGERED by the item, never cast by hand: it took the hand-cast branch, so it was charged recasts
+# (10.8% of the player's time) and its Mana cost (the sustain x0.491). Now: by_hand False. Its rate from the item's own
+# line: "Curse Enemies with <curse> on Block" fires on each Block, the build's Blocks a second from energy_gain's block
+# reader (Cast on Block's events: the boss's blockable hits after Evasion, the raised-shield share; MECHB6 / MECHB85),
+# up min(1, Blocks a second x duration); a cursed boss is re-cursed by the next Block (each Block reapplies it, LOW).
+# An item curse whose trigger line isn't read: applied when needed (flat, LOW), as a meta curse without a rate.
+ITEM_CURSE_ON_BLOCK = re.compile(r"^curse (?:enemies|targets) with (.+?) on block$", re.I)
+
+
+def item_curse(group: dict, present: list[dict], name: str) -> bool:
+    """Whether curse `name` is the item-granted group's own skill (its first gem; curse_level_capped's note)."""
+    return bool(group.get("fromItem")) and bool(present) and present[0].get("name") == name
+
+
+def item_curse_use(name: str, lines, stats: dict, duration: float, lasts: str) -> "CurseUse":
+    """(GEMR37, the note above) an item's own curse: triggered by its line, never by hand."""
+    on_block = any((m := ITEM_CURSE_ON_BLOCK.match(t.strip())) and m.group(1).strip().lower() == name.lower()
+                   for t in lines or ())
+    if not on_block:
+        return CurseUse(name, 1.0, "triggered by its item: assumed applied when needed (LOW: its trigger line isn't "
+                                   "read)", flat=True)
+    gain, how = energy_gain("Cast on Block", stats, "")
+    blocks = gain / META_GEMS["Cast on Block"]["per"]
+    up = min(1.0, blocks * duration)
+    return CurseUse(name, up, (f"triggered by its item on Block ({how.split(' for ')[0]}), {lasts} each: {up:.0%} of the "
+                               "fight (each Block reapplies it, LOW); no hand casts; it pays its Mana each trigger "
+                               "(R60-4)"), duration=duration, rate=blocks, item=True)
+
+
 def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
                lines: list[str] = (), rates: dict[str, float] | None = None,
                deaths: dict[str, tuple[float, str]] | None = None) -> list[CurseUse]:
@@ -5979,6 +6011,8 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
                 how = (f"an Aura (Blasphemy) on enemies within {what}, with the boss {metres:g} m away: "
                        f"{'inside' if up else 'outside'} it")
                 uses.append(CurseUse(name, up, how))
+            elif meta is None and item_curse(group, present, name):  # (GEMR37: the item triggers it, never by hand)
+                uses.append(item_curse_use(name, lines, stats, duration, lasts))
             elif meta is not None and deaths and name in deaths:  # (MECH116, A41-31: its rate from your minion deaths)
                 rate, fed = number(deaths[name][0]), str(deaths[name][1])
                 up = min(1.0, rate * duration)
@@ -6027,7 +6061,7 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
                 rate = number(rates[name]) if meta is not None and rates is not None and name in rates else None
                 uses[-1] = repulsion_use(uses[-1], stats, gems, "Blasphemy" in types or meta is not None, rate)
             uses[-1] = curse_level_capped(  # (MECH100: under gem level 18, a cap below the boss's level)
-                uses[-1], stats, item=bool(group.get("fromItem")) and bool(present) and present[0]["name"] == name)
+                uses[-1], stats, item=item_curse(group, present, name))
         if zone:  # (every curse this group applies is laid as the support's area, the Blasphemy aura excepted)
             uses[before:] = [curse_zone_walk(u, zone, stats) if "Blasphemy" not in u.how else u for u in uses[before:]]
     hits = hits_per_second(stats) > 0

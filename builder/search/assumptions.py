@@ -32357,6 +32357,11 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
     main_index = (main or {}).get("index")
     if owned is None:  # (F7: every caller, the cost caps and the Sigils' spend alike, reads the model's own rates)
         owned = model_press_rates(build)
+    # (GEMR37, real PoB POE2T35053) an item's own curse on its read trigger (Rondel's "Curse Enemies with Enfeeble on
+    # Block": models.item_curse_use) pays its Mana each trigger (R60-4), at the build's Blocks a second, not once per
+    # its duration as a hand press (41 Mana x 0.125/s charged there against 0.07 Blocks a second: an OVERCOUNT)
+    if isinstance(item_curses := getattr(build, "item_curse_rates", None), dict) and item_curses:
+        owned = {**owned, **{str(k): number(v) for k, v in item_curses.items()}}
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") != main_index
                       and g.get("index") not in (skip_groups or ())
                       and any(n.get("enabled", True) and not n.get("support") for n in g.get("gems") or [])
