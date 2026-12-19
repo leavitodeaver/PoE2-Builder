@@ -5759,6 +5759,10 @@ local ledgerSkillInstalled = false
 -- grant PoB makes castable } for granted skills the game makes trigger-only
 bridge.itemTriggerGrants = {
 	{ line = "^trigger spark skill on killing a shocked", skillId = "SparkPlayer" },
+	-- Dusk Vigil: UniqueTriggerEmberFusilladeOnSpellCast1 grants UniqueDuskVigilTriggeredBlazingClusterPlayer (Spell,
+	-- Triggered, InbuiltTrigger; its one grant source, checked: ModGrantedSkills / ItemInherentSkills, scratch/roles12/
+	-- dvmgs.py); PoB grants the castable EmberFusilladePlayer. Only its group's press / cost change: dusk_vigil_model rates it
+	{ line = "^trigger ember fusillade skill on casting a spell", skillId = "EmberFusilladePlayer" },
 }
 local function installLedgerSkill()
 	local class = not ledgerSkillInstalled and common and common.classes and common.classes.Item

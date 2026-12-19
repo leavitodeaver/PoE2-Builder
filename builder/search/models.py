@@ -42596,8 +42596,9 @@ def dusk_vigil_model(texts: list[str], stats: dict, skills: list[Skill], main: S
     """Dusk Vigil's triggered Embers (comment above): (lines, notes, groups for Full DPS, the main skill's DPS scale)."""
     if not any(DUSK_VIGIL.search(t.strip()) for t in texts):
         return [], [], set(), 1.0
-    granted = next((s for s in skills if s.name == EMBER_SKILL and s.group is not None
-                    and (main is None or s.group != main.group)), None)
+    # (ROLES12) the staff's copy first (the bridge's itemTriggerGrants flag): a side Ember Fusillade gem isn't the staff's
+    granted = next((s for s in sorted(skills, key=lambda s: not s.item_triggered) if s.name == EMBER_SKILL
+                    and s.group is not None and (main is None or s.group != main.group)), None)
     if granted is None:
         return [], [], set(), 1.0
     label = "Ember Fusillade from Dusk Vigil*"

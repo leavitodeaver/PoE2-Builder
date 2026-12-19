@@ -61,3 +61,19 @@ def test_bridge_marks_earthbound_s_spark_grant_triggered():
     assert '{ line = "^trigger spark skill on killing a shocked", skillId = "SparkPlayer" }' in text
     at = text.index("for _, rule in ipairs(bridge.itemTriggerGrants) do")
     assert "granted.triggered = true" in text[at:at + 900]
+
+
+def test_bridge_marks_dusk_vigil_s_ember_grant_triggered():
+    text = open("engine/bridge.lua", encoding="utf-8").read()
+    assert '{ line = "^trigger ember fusillade skill on casting a spell", skillId = "EmberFusilladePlayer" }' in text
+
+
+def test_dusk_vigil_reads_the_staff_s_copy_before_a_side_ember_gem():
+    main = Skill("Spark", group=1, spell=True)
+    stats_ = {models.EMBER_CAP_STAT: 6, models.EMBER_MORE_STAT: 5}
+    gem = Skill("Ember Fusillade", group=2, spell=True, level_stats=dict(stats_))
+    staff = Skill("Ember Fusillade", group=3, spell=True, level_stats=dict(stats_), item_triggered=True)
+    line = "Trigger Ember Fusillade Skill on casting a Spell"
+    _mods, _notes, groups, _keep = models.dusk_vigil_model([line], {"Speed": 1.4286}, [main, gem, staff], main,
+                                                           100.0, 200.0, 1.32)
+    assert groups == {3}  # (a strong Ember: the pause pays; the staff's group, not the gem's 2)
