@@ -20853,7 +20853,16 @@ class Assumptions:
             ck_hit = 0.0 if (present.get(main) or {}).get("summon") else models.hit_kill_share(ck_stats, None)
             ck_crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
             crit_kill = (ck_crit * ck_hit, f"the main skill's {ck_crit:.0%} crit chance x {ck_hit:.0%} of kills by Hits")
-        recovery.on_kill(income, stats, texts, enemies, crit_kill)
+        cull_life_pct = 0.0  # (MECHR42: the main's Life on Cull stat PoB also puts in LifeOnKill; recovery.on_kill)
+        if enemies > 0 and main and number(stats.get("LifeOnKill")) > 0:
+            cull_stat = "recover_%_maximum_life_on_cull"
+            group = build.main_group()
+            own = next((s for s in build.call("activeSkills", levelStats=[main], supportStats=[cull_stat])["skills"]
+                        if s.get("name") == main and not s.get("disabled")
+                        and (group is None or s.get("group") == group["index"])), None) or {}
+            cull_life_pct = (number((own.get("levelStats") or {}).get(cull_stat))
+                             + number((own.get("supportStats") or {}).get(cull_stat)))
+        recovery.on_kill(income, stats, texts, enemies, crit_kill, cull_life_pct)
         pickup = has(recovery.REMNANT_PICKUP) or has(recovery.REMNANT_RECENT_REGEN)  # (GAP4: 1.0 Remnants)
         if remnant_names or pickup:
             raw = build.call("activeSkills", levelStats=remnant_names)["skills"] if remnant_names else []

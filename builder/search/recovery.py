@@ -667,18 +667,23 @@ CRIT_KILL_MANA = re.compile(r"^Recover (\d+(?:\.\d+)?) Mana when you Kill an Ene
 
 
 def on_kill(income: Income, stats: dict, texts: list[str], enemies: float,
-            crit_kill: tuple[float, str] = (0.0, "")) -> None:
+            crit_kill: tuple[float, str] = (0.0, ""), cull_life_pct: float = 0.0) -> None:
     """PoB's LifeOnKill / ManaOnKill and the "enemy dies in your Presence" lines at `enemies` kills a second.
     `crit_kill` (PARSE11): (share of those kills landed by your critical Hits, how) for CRIT_KILL_MANA.
     (POBAFIX4, POBA4 rank 449, an OVERCOUNT before) PoB parses "Lose N% of maximum Life on Kill" into a NEGATIVE
     LifeOnKill BASE (PercentStat; ModCache 8519 / 8524, CalcOffence 4553), so it nets a positive on-Kill gain down before
     the clamp at 0 here: the loss is added back to PoB's sum and taken off as its own NEGATIVE field, LifeLostOnKill, in
-    kill_loss_income (one reading). The Mana twin isn't in PoB's ManaOnKill (ModCache 8520: a Mana BASE), so not added."""
+    kill_loss_income (one reading). The Mana twin isn't in PoB's ManaOnKill (ModCache 8520: a Mana BASE), so not added.
+    `cull_life_pct` (MECHR42, a DOUBLE MODEL): the main skill's recover_%_maximum_life_on_cull, which PoB's SkillStatMap
+    556 puts in its LifeOnKill (BASE PercentStat Life) on EVERY kill while cull_income credits it at the Culls: taken out
+    of PoB's sum here (real PoB POE2T34658: Life Drain, LifeOnKill 158 = 12% of 1,309 Life, read on Kill AND on Cull)."""
     if enemies <= 0:
         return
     for pool in ("Life", "Mana"):
         name = f"{pool}OnKillRecovery"
         back = kill_loss_each(texts, pool, _num(stats.get(pool))) if pool == "Life" else 0.0
+        if pool == "Life" and cull_life_pct > 0:
+            back -= cull_life_pct / 100 * _num(stats.get("Life"))
         each = max(_num(stats.get(f"{pool}OnKill")) + back, 0.0)
         income.add(name, each * enemies, f"{pool} on Kill {each:,.0f} (PoB's {pool}OnKill) x {enemies:.3f} enemy kills/s")
         pct = _sum(PRESENCE_DEATH, texts, pool)
