@@ -17,7 +17,7 @@ from builder.data import GameData
 FIELDS = ["ItemRarityIncrease", "ItemRarityExclusive", "ItemRarityBlocked", "EffectiveLootRarityMod"]
 RING = "Rarity: Rare\nProbe Loop\nGold Ring\nImplicits: 0\n30% increased Rarity of Items found\n"
 AMULET = "Rarity: Rare\nProbe Charm\nGold Amulet\nImplicits: 0\n25% increased Rarity of Items found\n"
-BLOCK = "Rarity: Rare\nProbe Belt\nLeather Belt\nImplicits: 0\nYou cannot increase the Rarity of Items found\n"
+BLOCK = "Rarity: Rare\nProbe Belt\nRawhide Belt\nImplicits: 0\nYou cannot increase the Rarity of Items found\n"
 
 
 def unique(name: str) -> str:
