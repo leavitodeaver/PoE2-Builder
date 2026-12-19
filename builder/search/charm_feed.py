@@ -446,17 +446,23 @@ SCALER_SOURCES = (
     ("a jewel's 'increased Charm Charges gained' (JewelCharmChargesGained)", "jewel", 8.0, 12.0),
 )
 SCALER_TRIES = 2  # (LOW, search effort)
-# (ROLES9, RESEARCH129 (1)/(3)) KILL-ONLY sources: the own "on kill" suffix (OWN_KILL) and the Charm Bounty support
+# (ROLES9, RESEARCH129 (1)/(3)) KILL-ONLY sources: the own "on kill" suffix (OWN_KILL) and the Bounty support
 # (support_charm_charges_gained_+%_final_from_killing_blow; flasks.BOUNTY_STATS reads it when the build has it). In a
 # fight with no add kills (gain.add_kills 0: every preset but the King's totems / Atziri's acolytes, RESEARCH129 (2);
-# a mapping request kills packs) they give 0, so they are named, not tried. Bounty is a support gem: its socket on the
-# killing skill isn't tried here (named).
+# a mapping request kills packs) they give 0, so they are named, not tried. (ROLES10, the manager 19 Dec 05:36 (2)) With
+# kills (a mapping request's packs, a preset's adds) the BOUNTY support is TRIED in the main skill (bounty_try), in place
+# of its least valuable support. Bounty, not Charm Bounty: Charm Bounty, Life / Mana Bounty and Bounty II can't be had
+# (checked: context.GONE_GEMS, COV23's two sources: no Gemcutting row + the wiki's item data, removed 0.3.0; 1.0.0.md
+# 1195-1196 brings none back and says "Bounty II: Can no longer be obtained"; live.json 1.0 (game-27491293) gives
+# "drops (uncut gem tier 2)" to Bounty alone, the others only a support weight). The 1.0 Bounty gives 5 + 10 charm
+# charges a kill (1.0.0.md 1195; flasks.BOUNTY_10_FLAT, read by flasks.bounty_charges when the main group holds it).
 # (ROLES9, RESEARCH129 (3)) NOT charm sources, never offered: "Flasks gain N charges per second", "Flasks gain a Charge
 # every N seconds", "Gain a Flask Charge when you deal a Critical Hit", "N% increased Flask Charges gained" (checked:
 # PoB maps them to FlaskChargesGenerated / FlaskChargesGained / FlaskChargeOnCritChance, never the Charm* mods, ModParser
 # 951-964 / 5547-5587, CalcSections 1968-1970; poe2db /us/Charms 18 Dec lists them flask-only; Charges.charges_per_second
 # adds gain.flask / flask_on_crit only to a non-Charm; UNVERIFIED in game). SOURCE_ITEM_LINES match "Charms ..." only.
 FLASK_ONLY_LINES = re.compile(r"^flasks gain|flask charge when you deal a critical|increased flask charges gained", re.I | re.M)
+BOUNTY_TRY = "Bounty"  # (ROLES10: the 1.0 reworked support; BOUNTY_TRY's note above)
 SOURCE_PER_SECOND = re.compile(r"^charms gain (\d+(?:\.\d+)?) charges? per second$", re.I | re.M)
 SOURCE_ITEM_LINES = (SOURCE_PER_SECOND,
                      re.compile(r"^charms use no charges$", re.I | re.M),
@@ -494,8 +500,19 @@ def charm_state(search) -> dict:
             up = None
         uses.append((option.name, round(float(uses_per_second(info, gain, option.raw, None)[0]), 4), up))
     spells = [(s, round(spell_rate(build, s), 4)) for g in feed_groups(build) if (s := spell_of(g))]
-    return {"score": round(build.score, 4), "uses": uses, "spells": spells,
-            "charges": round(float(getattr(gain, "charm", 0.0) or 0.0), 4)}
+    return {"score": round(build.score, 4), "uses": uses, "spells": spells, "charges": round(charm_charges(gain), 4)}
+
+
+def charm_charges(gain) -> float:
+    """(ROLES10, POE2T34244) The charges a second a charm gains from every source, kills and Bounty's included
+    (flasks.charges_per_second with no charm's own base): the per-second lines alone (gain.charm) read 0.00 beside a
+    Bounty trial that made the charms fire 12 times as often. A stand-in reading: gain.charm."""
+    from builder.search.flasks import charges_per_second
+
+    try:
+        return float(charges_per_second({"kind": "Charm"}, gain, None))
+    except (AttributeError, TypeError):
+        return float(getattr(gain, "charm", 0.0) or 0.0)
 
 
 def charge_source_round(search, deadline: float) -> list[dict]:
@@ -550,14 +567,17 @@ def charge_source_round(search, deadline: float) -> list[dict]:
         own_kill = own_suffix_copies(build, charm_slots, OWN_KILL[1].format(OWN_KILL[3]))
         if own_kill:  # (ranked by its own charges at the fight's kills: chance x kills a second, a charge each)
             tries.append(("own_kill", OWN_KILL[0], "charms", OWN_KILL[3] / 100 * kills, own_kill))
-        rows.append({"source": "the Charm Bounty support (on kill)", "where": "a skill gem", "kept": False,
-                     "why": f"kills only ({kills:.3f} a second in this fight); a support gem on the killing skill: its "
-                            "socket isn't tried here (the model counts it when the build has it)"})
+        found, why = bounty_try(search, kills)
+        if found is not None:
+            tries.append(found)
+        else:
+            rows.append({"source": f"the {BOUNTY_TRY} support (charm charges on kill)", "where": "your main skill",
+                         "kept": False, "why": why})
     else:
-        rows.append({"source": f"{OWN_KILL[0]} and the Charm Bounty support", "where": "charms / a skill gem",
+        rows.append({"source": f"{OWN_KILL[0]} and the {BOUNTY_TRY} support", "where": "charms / your main skill",
                      "kept": False,
-                     "why": "they give charges only when you kill, and this fight has no adds to kill: 0 here (a charm "
-                            "regains charges only from kills, RESEARCH129; a mapping request counts its packs)"})
+                     "why": "they give charges only when you kill, and a lone boss has nothing else to kill: 0 here "
+                            "(a charm regains charges only from kills, RESEARCH129; a mapping request counts its packs)"})
     tries.sort(key=lambda t: -min(t[3], 1e9))
     start = build.snapshot()
     rates0 = dict(getattr(build, "trigger_rates", None) or {})
@@ -578,7 +598,8 @@ def charge_source_round(search, deadline: float) -> list[dict]:
         build.trigger_rates = dict(rates0)
         gear.charges = Charges.of(build)  # (the trial's charges out of the gear's reading)
         shown = ("Charms use no Charges" if value == NO_CHARGES else f"{value:g}%" if kind == "scale" else
-                 f"{value:g} chance x kills" if kind == "own_kill" else f"{value:g}")
+                 f"{value:g} chance x kills" if kind == "own_kill" else
+                 f"about {value:.3g} charges a second from kills" if kind == "support" else f"{value:g}")
         rows.append({"source": name + (f" (with {under[1]})" if under is not None else ""), "where": where, "kind": kind,
                      "value": shown, "range": what if kind in ("line", "scale") else
                      (OWN_SUFFIX[2], OWN_SUFFIX[3]) if kind == "own" else (OWN_KILL[2], OWN_KILL[3])
@@ -738,12 +759,52 @@ def _apply(search, kind: str, where: str, value: float, what) -> None:
         for slot, option in what:
             gear.put(slot, option)
         return
+    if kind == "support":  # (ROLES10: bounty_try's main group, Bounty in)
+        index, gems_now = what
+        build.set_group(index=index, gems=gems_now)
+        return
     attr, val = ((CHARM_GAIN_TRIAL, value) if kind == "scale" else (CHARM_FREE_TRIAL, True) if value == NO_CHARGES
                  else (CHARM_CHARGE_TRIAL, value))
     setattr(build, attr, val)
     for step in (getattr(gear, "sync_flasks", None), getattr(build, "refresh", None)):
         if step is not None:  # (the charge state re-read, the build committed again with the trial's charges)
             step()
+
+
+def bounty_try(search, kills: float) -> tuple[tuple | None, str]:
+    """(ROLES10) The Bounty support in the main skill's group, as a try for the round: (("support", name, where, the
+    charges a second it ranks by, (group index, its gems with Bounty in)), "") or (None, why not). It takes the place of
+    the main group's least valuable support (a what-if removal of each; a required one is never taken out); a group
+    already holding a Bounty-family support (one per skill, R102-17), a skill Bounty can't support (Hits only), a banned
+    or unpriced gem, or a level the attributes can't reach: not tried, said. Ranked at BOUNTY_10_FLAT a kill (LOW: the
+    10 charges 4 s later counted in full, as flasks.bounty_charges)."""
+    from builder.search.flasks import BOUNTY_10_FLAT
+
+    build, gems = search.build, search.gems
+    group = build.main_group() if hasattr(build, "main_group") else None
+    if group is None or not group.get("gems"):
+        return None, "no main skill group to put it in"
+    main = group["gems"][0]["name"]
+    names = [g["name"] for g in group["gems"]]
+    taken = set().union(*(gems.families(n) for n in names[1:])) if len(names) > 1 else set()
+    if gems.families(BOUNTY_TRY) & taken or BOUNTY_TRY in names:
+        return None, f"{main} already holds a Bounty support (one per skill): its charges are counted"
+    if BOUNTY_TRY not in gems.candidates(group["index"], build.groups()):
+        return None, (f"{main} can't take {BOUNTY_TRY} here (it supports skills that Hit; or it's banned, already "
+                      "used, or has no price)")
+    level = gems.usable_level(BOUNTY_TRY)
+    if level is None:
+        return None, f"the build's attributes don't reach any level of {BOUNTY_TRY}"
+    required = set(getattr(gems, "required_supports", set()) or set())
+    slots = [i + 1 for i, g in enumerate(group["gems"]) if g.get("support") and g["name"] not in required]
+    if not slots:
+        return None, f"every support in {main} is one you asked for: none is taken out for {BOUNTY_TRY}"
+    scored = build.gem_deltas([{"group": group["index"], "slot": i, "remove": True} for i in slots])
+    out = max(zip((sc for sc, _ in scored), slots))[1]
+    new = build._group_gems(group) if hasattr(build, "_group_gems") else [dict(g) for g in group["gems"]]
+    new[out - 1] = {"name": BOUNTY_TRY, "level": level, "quality": new[out - 1].get("quality", 0)}
+    name = f"the {BOUNTY_TRY} support in {main}, in place of {group['gems'][out - 1]['name']}"
+    return ("support", name, "your main skill", BOUNTY_10_FLAT * kills, (group["index"], new)), ""
 
 
 def _clear(build) -> None:
@@ -961,8 +1022,42 @@ def weakness_notes(rows: list[dict]) -> list[str]:
     return notes
 
 
+# (ROLES10, the manager 19 Dec 05:36 (4): notes THE USER can read) a game-file id in brackets after a source's name
+# ("(AbyssModBeltAmanamuPrefixCharmsGainChargesPerSecond)", "(FlaskFillChargesPerMinute1-3)") is left out of the notes;
+# the rows keep it for traces
+GAME_ID = re.compile(r" \((?:[A-Z][a-z0-9]+){2,}[A-Za-z0-9]*(?:-\d+)?\)")
+
+
+def plain_source(name: str) -> str:
+    return GAME_ID.sub("", name or "")
+
+
+def sources_headline(rows: list[dict]) -> str | None:
+    """(ROLES10) One plain note first: how many charges the charms gain in this fight now, why, what the round tried
+    and what came of it."""
+    tried = [r for r in rows or [] if "with" in r]
+    if not tried:
+        return None
+    charges = float(tried[0]["without"].get("charges") or 0.0)
+    now = (f"Your charms gain {charges:.2f} charges a second in this fight" if charges > 1e-9 else
+           "Your charms gain no charges during this fight: a charm refills only when you kill something (a lone boss "
+           "gives no kill until it dies) or from a line that adds charges every second")
+    kept = sorted((r for r in tried if r.get("kept")), key=lambda r: -(r["with"].get("score") or 0.0))
+    if kept:
+        best = kept[0]
+        before = tried[0]["without"].get("score") or 0.0
+        gain = (best["with"]["score"] / before - 1) if before else 0.0
+        end = (f"Worth taking: {plain_source(best['source'])} ({gain:+.1%})"
+               + (f", and {len(kept) - 1} more below" if len(kept) > 1 else "") + ".")
+    else:
+        end = ("None of them raises your score: your charms would be used more, but what they do doesn't move your "
+               "DPS or a defence floor here (an effect up under 7% of the fight isn't counted).")
+    return (f"{now}. Each charge source your build could take was tried for real ({len(tried)}; with / without rows "
+            f"below). {end} (ROLES10)")
+
+
 def source_notes(rows: list[dict]) -> list[str]:
-    """Plain result notes (with it / without it), for Gems.role_notes."""
+    """Plain result notes (with it / without it), for Gems.role_notes; (ROLES10) a headline first."""
     def side(state: dict) -> str:
         uses = ", ".join(f"{r[0]} {r[1]:.3f}/s" + (f" (up {r[2]:.0%})" if len(r) > 2 and r[2] is not None else "")
                          for r in state.get("uses") or []) or "no charm"
@@ -970,8 +1065,10 @@ def source_notes(rows: list[dict]) -> list[str]:
         return (f"charms gain {state.get('charges', 0.0):.2f} charges a second, used {uses}"
                 + (f"; {spells}" if spells else "") + f"; score {state.get('score')}")
 
-    notes = []
+    headline = sources_headline(rows)
+    notes = [headline] if headline else []
     for row in rows or []:
+        row = {**row, "source": plain_source(row.get("source", ""))}
         if "with" not in row:
             if row.get("why"):
                 notes.append(f"Charm charges ({row['source']}): {row['why']} (ROLES8)")
@@ -981,6 +1078,8 @@ def source_notes(rows: list[dict]) -> list[str]:
         what = (f"{row['source']} in {row['where']}" + (f", {row['price']:.2f} divine" if row.get("price") else "")
                 if row.get("kind") == "item" else f"{row['source']} (a charge source and a protective charm together)"
                 if row.get("kind") == "combo" else
+                f"{row['source']} ({row['value']}: 5 charm charges a kill and 10 more 4 s later, 1.0 patch notes; the "
+                "support it takes out is read by the score)" if row.get("kind") == "support" else
                 f"{row['source']} at the top tier (its range {row['range'][0]:g}-{row['range'][1]:g}"
                 + (" a second" if row.get("kind") == "own" else "% chance on a kill") + ", on each worn non-unique charm; "
                 "the suffix it displaces not priced: LOW)" if row.get("kind") in ("own", "own_kill") else
@@ -991,8 +1090,8 @@ def source_notes(rows: list[dict]) -> list[str]:
                 + "; the "
                 f"line's charges alone, what it displaces not priced: LOW)")
         verdict = "worth taking" if row.get("kept") else (
-            f"not better ({row.get('why')}: a charm effect up under 7% of the fight isn't counted, and one that "
-            "doesn't move your DPS or a floor (a resistance already capped, a curse that can't land) adds nothing)")
+            "it doesn't raise your score" if row.get("why") == "the score not higher" else
+            f"not offered ({row.get('why')})")
         notes.append(f"Charm charges: {what}: {verdict} ({gain:+.1%}). With it: {side(row['with'])}. Without it: "
                      f"{side(row['without'])} (ROLES8)")
     return notes

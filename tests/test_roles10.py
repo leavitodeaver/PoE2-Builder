@@ -176,3 +176,105 @@ def test_the_reverse_trial_takes_a_button_meta_off_on_a_tie(monkeypatch):
     gear = _reverse(monkeypatch, 17.0, 17.0 - 2 * SETTLE_NOISE)  # (lower by more than the noise: the meta stays)
     assert not gear.reverse_meta_trial("Amulet", float("inf"))
     assert gear.build.equipped["Amulet"].name == "Rare Barrier Invocation"
+
+
+def test_bounty_is_tried_in_the_main_skill_when_the_fight_has_kills(monkeypatch):
+    """The manager 19 Dec 05:36 (2): on a request with kills (a mapping request's packs) the Bounty support (the 1.0
+    rework: charm charges on kill; Charm Bounty can't be had, context.GONE_GEMS) is TRIED in the main skill, in place of
+    its least valuable support (a what-if removal of each; a required one never taken out), with with / without rows,
+    and the build restored. A lone boss (no kills): not tried, 0 said."""
+    import copy
+
+    from builder.search import flasks
+    from tests.test_roles8 import _Build, _Gear, _charges  # noqa: F401
+    from builder.search import charm_feed, wildwood10
+
+    monkeypatch.setattr(flasks, "CHARM_SLOTS", ["Charm 1", "Charm 2"])
+    monkeypatch.setattr(wildwood10, "charm_slots", lambda build, limit: limit)
+    monkeypatch.delenv("POE2_CHARGE_SOURCES", raising=False)
+    kills = {"n": 0.5}
+
+    def bounty(build):
+        return any(g["name"] == "Bounty" for g in build.groups_[1]["gems"])
+
+    monkeypatch.setattr(flasks.Charges, "of", classmethod(lambda cls, build: SimpleNamespace(
+        charm=_charges(build) + (0.6 if bounty(build) else 0.0), charm_limit=2, add_kills=kills["n"])))
+    monkeypatch.setattr(flasks, "uses_per_second", lambda info, gain, raw, pool: (gain.charm / 40 + 2 / 162, ""))
+
+    class Build(_Build):
+        def __init__(self):
+            super().__init__()
+            self.groups_.append({"index": 1, "main": True, "enabled": True, "gems": [
+                {"name": "Spark", "support": False, "level": 20, "quality": 0},
+                {"name": "Controlled Destruction", "support": True, "level": 20, "quality": 0},
+                {"name": "Deliberation", "support": True, "level": 20, "quality": 0},
+                {"name": "Elemental Focus", "support": True, "level": 20, "quality": 0}]})
+
+        def main_group(self):
+            return self.groups_[1]
+
+        def gem_deltas(self, cases, skip_ehp=True):  # (Deliberation's removal costs least)
+            return [(self.score - (0.1 if self.groups_[1]["gems"][c["slot"] - 1]["name"] == "Deliberation" else 1.0),
+                     {}) for c in cases]
+
+        def set_group(self, index, gems):
+            self.groups_[1]["gems"] = [{"support": g["name"] != "Spark", **g} for g in gems]
+
+        def snapshot(self):
+            return super().snapshot(), copy.deepcopy(self.groups_)
+
+        def restore(self, snap):
+            super().restore(snap[0])
+            self.groups_ = copy.deepcopy(snap[1])
+
+    class G(_Gear):
+        def settle(self):
+            super().settle()
+            self.build.score += 4.0 * (0.6 if bounty(self.build) else 0.0)
+
+    gems = SimpleNamespace(families=lambda n: {"Bounty"} if "Bounty" in n else {n},
+                           candidates=lambda index, groups: ["Bounty", "Magnified Effect"],
+                           usable_level=lambda n: 18, required_supports={"Elemental Focus"})
+
+    def make():
+        build = Build()
+        req = SimpleNamespace(require=SimpleNamespace(uniques=["Bijouborne"]))
+        return SimpleNamespace(build=build, gear=G(build, {}), gems=gems, ctx=SimpleNamespace(request=req, budget=10.0))
+
+    search = make()
+    rows = charm_feed.charge_source_round(search, deadline=1e18)
+    row = next(r for r in rows if r.get("kind") == "support")
+    assert row["source"] == "the Bounty support in Spark, in place of Deliberation" and row["where"] == "your main skill"
+    assert row["kept"] and row["with"]["score"] > row["without"]["score"]
+    assert "charges a second from kills" in row["value"]
+    assert [g["name"] for g in search.build.groups_[1]["gems"]] == ["Spark", "Controlled Destruction", "Deliberation",
+                                                                    "Elemental Focus"]  # (restored)
+    notes = charm_feed.source_notes(rows)
+    assert any("Bounty" in n for n in notes)
+    # a lone boss: no kills, Bounty not tried, said why
+    kills["n"] = 0.0
+    rows = charm_feed.charge_source_round(make(), deadline=1e18)
+    assert not any(r.get("kind") == "support" for r in rows)
+    assert any("Bounty support" in r["source"] and "nothing else to kill" in r["why"] for r in rows)
+
+
+def test_the_charm_charge_notes_read_plainly():
+    """The manager 19 Dec 05:36 (4): a plain headline first (how many charges the charms gain now, why, what was tried,
+    what came of it); game-file ids left out of the names shown; the verdict short."""
+    from builder.search import charm_feed
+
+    assert charm_feed.plain_source("a belt prefix, Amanamu's (AbyssModBeltAmanamuPrefixCharmsGainChargesPerSecond)") \
+        == "a belt prefix, Amanamu's"
+    assert charm_feed.plain_source("its own suffix (FlaskFillChargesPerMinute1-3)") == "its own suffix"
+    for kept in ("Elevore's 'Charms use no Charges' (helmet unique)", "Vale Shelter (tree notable)"):
+        assert charm_feed.plain_source(kept) == kept
+    without = {"charges": 0.0, "score": 10.0, "uses": [], "spells": []}
+    rows = [{"source": "a gloves essence suffix (HandWrapsEssenceGoldDropped1)", "where": "Gloves", "kind": "line",
+             "value": "0.27", "range": (0.13, 0.27), "with": {**without, "charges": 0.27}, "without": without,
+             "kept": False, "why": "the score not higher"}]
+    notes = charm_feed.source_notes(rows)
+    assert notes[0].startswith("Your charms gain no charges during this fight: a charm refills only when you kill")
+    assert "None of them raises your score" in notes[0]
+    assert "HandWraps" not in notes[1] and "it doesn't raise your score (+0.0%)" in notes[1]
+    rows[0].update(kept=True, **{"with": {**without, "charges": 0.27, "score": 11.0}})
+    assert "Worth taking: a gloves essence suffix (+10.0%)" in charm_feed.source_notes(rows)[0]
