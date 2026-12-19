@@ -1,0 +1,206 @@
+# FIX186 (18 Dec 2026, TRAIN186's blocker: tests/test_cov66.py::test_every_code_ban_id_has_a_ledger_entry): the 16 model
+# ban ids in builder/search/mechr1.py (MECHR14-MECHR41 `NAME_ENTRY = "id"` constants) that had no ledger entry, so the
+# ban couldn't be offered and the audit didn't name the reader. The pattern of GEMR32 1f96d59ef / PBEXPORT10 a18986675.
+# The evidence for each model is the comment block above its constant in builder/search/mechr1.py.
+# - The 11 skill / stat-set / rate models read no item or passive line: a record only (no match / replace / stats), so
+#   it applies no line and moves no score or coverage count.
+# - The 5 models that read a line BY ITS TEXT (Coursing Energy, the dagger double-projectiles line, Blood Fever, Crush on
+#   Hit, Rathpith Globe's minion Cold line) carry a `match` that is the model's own regex (the same text, so an item
+#   carrying it is re-scored as model-read, models.item_read_by_models, and the audit counts the line as read). No
+#   ledger entry on main or any open lane tip (gem-10, parse-3, items-17, roles-1, fixup-2, pbexport-8) matched any of
+#   the five before (checked 18 Dec: git grep of each line's words over ledger / builder / engine), so no line is
+#   counted twice; none has a replace, so nothing PoB reads is changed.
+
+- id: model-mechr14-ambush-set
+  model: mechr1.AMBUSH_SET_ENTRY
+  title: "Blade of Night's \"Ambushing\" set is no choice without an Ambush in the build (mechr1.ambush_set_note)"
+  kind: model
+  confidence: LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py AMBUSH_SET_ENTRY (ambush_set_note)"]
+  notes: >-
+    MECHR14 (an OVERCOUNT). The Ambush-only set is set_never with no Ambush share (preview.stealth.ambush_model; 0
+    without a Stealth source); with Ambushes it stays PoB's on every use (LOW). A record only (no match / replace /
+    stats). Banning it leaves the set a choice at every use.
+
+- id: model-mechr14-charged-blades
+  model: mechr1.CHARGED_ENTRY
+  title: "Charged Buried Blade sets need a Chaining Lightning beam maker in the build (mechr1.chain_sources)"
+  kind: model
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/mechr1.py CHARGED_ENTRY (CHARGED_SETS, chain_sources)"]
+  notes: >-
+    MECHR14 (an OVERCOUNT: PoB scored Blade Plunge's Lightning Bolts on every use with no beam). No skill carrying
+    is_source_of_chaining_lightning_damage in the build: the charged set is set_never; with one it stays PoB's (LOW).
+    A record only (no match / replace / stats).
+
+- id: model-mechr14-plunge-blood-ground
+  model: mechr1.PLUNGE_BLOOD_ENTRY
+  title: "Blade Plunge's Blood Ground from Blood Stance uses, at its uptime round the aimed Blade (mechr1.plunge_blood_ground)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py PLUNGE_BLOOD_ENTRY (plunge_blood_ground)"]
+  notes: >-
+    MECHR14 (RESEARCH120 B33: only the strongest Blood Ground applies). The set's DoT x the Blood Stance share x
+    (n - 1) / n of the channel, less what PoB already counts when it is the scored set. A record only (no match /
+    replace / stats).
+
+- id: model-mechr14-vs-frozen
+  model: mechr1.VS_FROZEN_ENTRY
+  title: "Fragmentation Rounds' \"Vs Frozen\" use only at the share of uses that find a Freeze to Consume (mechr1.vs_frozen_model)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py VS_FROZEN_ENTRY (vs_frozen_model)"]
+  notes: >-
+    MECHR14. f = min(1, the build's own Freezes a second / uses a second); a use is (1 - f) plain + f Vs Frozen, as DPS
+    MORE on the main; no Freeze source: f 0 and the set is no choice. A record only (no match / replace / stats).
+
+- id: model-mechr15-molten-effusion-ignited
+  model: mechr1.EFFUSION_ENTRY
+  title: "Burning Effigy's Molten Effusion held to the boss's Ignited share (mechr1.effusion_note)"
+  kind: model
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/mechr1.py EFFUSION_ENTRY (effusion_note)"]
+  notes: >-
+    MECHR15 (an OVERCOUNT: POE2T31233 scored it with no Ignite source). Its PoB entry x the boss's Ignited share from
+    the build's own Ignites (models.ailment_up_of; 0 with none). A record only (no match / replace / stats).
+
+- id: model-mechr19-dagger-double-projectiles
+  model: mechr1.DAGGER_DOUBLE_ENTRY
+  title: "\"Dagger Skills have N% chance to double number of Projectiles fired\": x(1 + p) projectiles on the build's projectile Dagger Skills (mechr1.dagger_double_model)"
+  kind: model
+  match: '^Dagger Skills have (\d+(?:\.\d+)?)% chance to double number of Projectiles fired$'
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/mechr1.py DAGGER_DOUBLE / DAGGER_DOUBLE_ENTRY (dagger_double_model)", "builder/search/assumptions.py (its caller)"]
+  notes: >-
+    MECHR19 (an UNDERCOUNT: PoB drops the half-parsed line, POE2T31417). Carriers named in the code's note: the notable
+    Sharpened Storm and the desecrated dagger prefix AbyssModDaggerUlamanPrefixDaggerChanceToDoubleProjectiles. A
+    ProjectileCount MORE on each projectile Dagger Skill (Ethereal Knives' extra knives land: POE2T31419 x1.20). The
+    match is the model's own regex (the line it reads).
+
+- id: model-mechr21-blood-fever
+  model: mechr1.BLOOD_FEVER_ENTRY
+  title: "\"Your Blood Ground applies Blood Fever\": the boss gains N% of its Life a second as Corrupted Blood on the build's Blood Ground (mechr1.BLOOD_FEVER_LINE)"
+  kind: model
+  match: '^Your Blood Ground applies Blood Fever on (?:enemies|targets), causing them to gain (\d+(?:\.\d+)?)% of their maximum Life as Corrupted Blood per second$'
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py BLOOD_FEVER_LINE / BLOOD_FEVER_ENTRY"]
+  notes: >-
+    MECHR21 (PoB has no Blood Fever). Into the boss's one Corrupted Blood pool (models.corrupted_blood_extra) at the
+    share it stands on the build's own Blood Ground (Sevira's Devotion, Blade Plunge's, Vaal Standard's; none: 0),
+    removed by Hits only. The match is the model's own regex (the line it reads).
+
+- id: model-mechr22-crush-chance
+  model: mechr1.CRUSH_ENTRY
+  title: "\"N% chance to Crush on Hit\": the boss Crushed (-15% Physical Damage Reduction) at 1 - e^(-4 s x chance x hits a second) of the fight (mechr1.CRUSH_CHANCE)"
+  kind: model
+  match: '^(\d+(?:\.\d+)?)% chance to Crush on Hit$'
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/mechr1.py CRUSH_CHANCE / CRUSH_ENTRY"]
+  notes: >-
+    MECHR22 (an UNDERCOUNT: PoB parses no such line, POE2T31858). Hits: the main's landing hits + the other pressed
+    groups'; EnemyPhysicalDamageReduction BASE -15 x the Crushed share (joined with Styrn's Ferocity as independent).
+    The match is the model's own regex. (FIX186's note: the carrier the code names, CrushOnHitChanceEssence1, is
+    marked unobtainable by builder/ledger/coverage.py (RESEARCH30 R30-1); the model reads the text, so any carrier
+    counts.)
+
+- id: model-mechr23-blade-rate
+  model: mechr1.BLADE_RATE_ENTRY
+  title: "A Buried Blade set's Blades a second from its maker (Earthrend, Blade Plunge), not the set's own Speed (mechr1.blade_parent_rate)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py BLADE_RATE_ENTRY (blade_parent_rate)"]
+  notes: >-
+    MECHR23 (POE2T31866: PoB rated the set at its own 0.864/s; Earthrend's 0.73 uses a second an OVERCOUNT, Blade
+    Plunge's 3 a plunge an UNDERCOUNT). Other makers keep PoB's rate (LOW). A record only (no match / replace / stats).
+
+- id: model-mechr23-blade-zaps
+  model: mechr1.ZAP_ENTRY
+  title: "A charged Buried Blade zaps the boss every 0.8 s while charged (mechr1.ZAP_SETS)"
+  kind: model
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/mechr1.py ZAP_ENTRY (ZAP_SETS, blade_zap_limit)"]
+  notes: >-
+    MECHR23 (PoB reads neither blade_pillar_beam_frequency_ms nor the beams; it scored one hit a Blade). Zaps =
+    charged time / 0.8 s, one hit each on a lone boss; the charged time from the beam makers' own rates (MECHR24). A
+    record only (no match / replace / stats).
+
+- id: model-mechr23-coursing-energy
+  model: mechr1.COURSING_ENTRY
+  title: "Coursing Energy: the main's Lightning Hits build Electrocute on the share the boss stands on the build's Shocked Ground (mechr1.COURSING_ENERGY)"
+  kind: model
+  match: '^Lightning Damage from Hits against (?:Enemies|Targets) on Shocked Ground Contributes to Electrocution Buildup$'
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/mechr1.py COURSING_ENERGY / COURSING_ENTRY", "builder/search/assumptions.py (its caller)"]
+  notes: >-
+    MECHR23 (an UNDERCOUNT: PoB's ModParser has no Electrocute-buildup line). LightningCanElectrocute + a
+    LightningElectrocuteBuildup MORE of (g - 1) x 100% on the main, g the share on the build's own Shocked Ground
+    (build.shocked_ground_up; 0 without a source). The match is the model's own regex (the line it reads).
+
+- id: model-mechr25-stance-only-sets
+  model: mechr1.STANCE_SET_ENTRY
+  title: "A stance-only set (Blood / Sand Stance) is no choice with no use in that stance (mechr1.stance_set_never)"
+  kind: model
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/mechr1.py STANCE_SET_ENTRY (STANCE_ONLY_SETS, stance_set_never)"]
+  notes: >-
+    MECHR25 (an OVERCOUNT of the clear half). A record only (no match / replace / stats). Banning it leaves such sets a
+    choice with no stance entry.
+
+- id: model-mechr25-virulent-burst
+  model: mechr1.VIRULENT_ENTRY
+  title: "Viper Strike's Virulent Burst only on a dash or an Ambush-Empowered attack (mechr1.VIRULENT_ENTRY)"
+  kind: model
+  confidence: MEDIUM
+  status: proposed
+  sources: ["builder/search/mechr1.py VIRULENT_ENTRY (viper_empowered)"]
+  notes: >-
+    MECHR25 (RESEARCH124 U4; an OVERCOUNT in melee: PoB scored the burst on every use). share = dash + (1 - dash) x
+    min(1, the build's own Ambushes x the empowered count / uses). A record only (no match / replace / stats).
+
+- id: model-mechr27-side-stance-sets
+  model: mechr1.SIDE_STANCE_ENTRY
+  title: "A side skill scored on a stance-only set performs it only at the stance entries the main leaves (mechr1.side_stance_groups)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py SIDE_STANCE_ENTRY (side_stance_groups)"]
+  notes: >-
+    MECHR27 (an OVERCOUNT). The side group's uses in the stance = the entries a second the main leaves / its uses; the
+    rest perform its plain set. A record only (no match / replace / stats).
+
+- id: model-mechr41-minion-life-cold
+  model: mechr1.MINION_LIFE_COLD_ENTRY
+  title: "Rathpith Globe: \"Minions deal N% of your Life as additional Cold Damage with Attacks\" (mechr1.minion_life_cold_mods)"
+  kind: model
+  match: '^Minions deal (\d+(?:\.\d+)?)% of your (?:maximum )?Life as additional Cold Damage with Attacks$'
+  confidence: HIGH
+  status: proposed
+  sources: ["builder/search/mechr1.py MINION_LIFE_COLD / MINION_LIFE_COLD_ENTRY (minion_life_cold_mods)", "builder/search/assumptions.py (its caller)"]
+  notes: >-
+    MECHR41 (RESEARCH128 F4b; an UNDERCOUNT: PoB mis-parses it as a minion Life BASE 5). Minion ColdMin / ColdMax BASE
+    on the Attack keyword at N% of your maximum Life, and the stray +5 minion Life taken back. The match is the
+    model's own regex (the line it reads).
+
+- id: model-mechr41-stealth-cooldown-pause
+  model: mechr1.STEALTH_PAUSE_ENTRY
+  title: "A Trap main's time in Stealth pauses every cooldown (mechr1.stealth_trap_time / stealth_breaker)"
+  kind: model
+  confidence: MEDIUM-LOW
+  status: proposed
+  sources: ["builder/search/mechr1.py STEALTH_PAUSE_ENTRY (stealth_breaker, stealth_trap_time)"]
+  notes: >-
+    MECHR41 (RESEARCH128 F1(a); an OVERCOUNT). Seconds in Stealth an entry = the throws made in it x a throw's time,
+    then broken by the build's first breaking skill, else after the boss's next landing Hit. A record only (no match /
+    replace / stats).
