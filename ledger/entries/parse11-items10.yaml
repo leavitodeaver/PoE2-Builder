@@ -204,8 +204,9 @@
     440: +50% maximum Block, +50% Block, double Stun Threshold) is given as BlockChanceMax / BlockChance BASE and
     StunThreshold MORE at its uptime from the build's raised-shield blocks (gained on one, lost 4 s after the next hit,
     locked out Recently, 4 s). Real PoB POE2T34686 (Resonating Shield): 45% up, StunThreshold 1,309 -> 1,901; Block
-    unchanged there (the channel's Block is the raised-shield override, and its Heavy Stun share did not move on that weak
-    skeleton: UNVERIFIED why, likely saturated). Not read: losing it on a Heavy Stun, blocked hits' stun buildup.
+    unchanged there (the channel's Block is the raised-shield override; its Heavy Stun share stays: every blocked hit
+    fills the bar on that skeleton, POE2T34693). Blocks only while not Heavily Stunned (PARSE21 r4: 45% -> 22-24% up on
+    Resonating Shield, POE2T34695). Not read: losing it on a Heavy Stun.
   sources: ["builder/search/models.py (FORTIFIED_ON_BLOCK, fortified_model)", "builder/search/assumptions.py (its call)"]
   test_in_game: "With The Celestial Brace, Block a hit with your Shield raised: the Fortified buff appears, and drops 4 s after the next hit."
   status: proposed

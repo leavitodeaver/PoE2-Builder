@@ -11987,10 +11987,15 @@ class Assumptions:
             fo_raised = min(max(models.number(light_read.get("_raised_share")), 0.0), 1.0)
             if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS:  # (a held block channel)
                 fo_raised = 1.0
-            fo_q = max(1 - fo_u - fo_e, 0.0) * (1 - fo_hits.evade_block(light_read)[0]) * fo_raised
+            # (PARSE21 r4, the manager 07:31 (1): a small OVER before) no Block while Heavily Stunned, so the raised
+            # share is weighed by the not-stunned share (heavy_stunned_self's channel share, last pass's: a round behind)
+            fo_heavy = getattr(build, "heavy_stunned_self", None)
+            fo_heavy = min(max(models.number(fo_heavy[0]), 0.0), 1.0) if fo_heavy else 0.0
+            fo_q = max(1 - fo_u - fo_e, 0.0) * (1 - fo_hits.evade_block(light_read)[0]) * fo_raised * (1 - fo_heavy)
             fo_mods, fo_notes = models.fortified_model(texts, fo_every, fo_q, (
-                f"the shield raised {fo_raised:.0%} of the fight (Raise Shield taps / a held channel)" if fo_raised > 0
-                else "no Raise Shield taps or held block channel"))
+                (f"the shield raised {fo_raised:.0%} of the fight (Raise Shield taps / a held channel)"
+                 + (f", {1 - fo_heavy:.0%} of it not Heavily Stunned (no Block while stunned)" if fo_heavy > 0 else ""))
+                if fo_raised > 0 else "no Raise Shield taps or held block channel"))
             hand_mods, hand_notes = hand_mods + fo_mods, hand_notes + fo_notes
         # (COV71: Kalisa's Crescendo Pacifies the boss in a cast curse's last 30%, models.kalisas_pacify_model)
         pacify_curses = []
