@@ -34051,6 +34051,13 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
         if field == "lifeCost":  # (R10 MODEL25: a use's Life, PoB's per-second cost over its use speed)
             speed = number(rate.get("speed"))
             cost = number(rate.get("lifePerSecond")) / speed if speed > 0 else 0.0
+            # (ROLES15, ROLES14's open item (c), an UNDERCOUNT) an item-triggered row a model rated: the bridge filled its
+            # lifePerSecond at that rate (useRates' itemTriggered block: the added Life a use x itemTriggerRate), not at
+            # PoB's skill speed, so a use's Life is lifePerSecond over the trigger rate. Its Mana a use (manaCost) was
+            # read right already, and skill_use_rate gives its uses at the same itemTriggerRate
+            item_rate = number(rate.get("itemTriggerRate")) if rate.get("itemTriggered") else 0.0
+            if item_rate > 0:
+                cost = number(rate.get("lifePerSecond")) / item_rate
         else:
             cost = number(rate.get(field))
         if cost <= 0:

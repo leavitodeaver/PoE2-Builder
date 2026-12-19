@@ -1,4 +1,6 @@
 """ROLES14: the cost cap counts a part-time box's regeneration at its uptime in both its states (MECHR44's Nightscale find)."""
+from pathlib import Path
+
 from builder.search import assumptions
 
 
@@ -90,7 +92,7 @@ def test_a_crit_gated_regeneration_too_small_at_the_margin_still_falls_to_its_fi
 def test_an_item_triggered_row_keeps_its_added_cost_and_loses_only_its_base():
     # A67-472 (real PoB POE2T34846): a ring's on-Hit Enfeeble with "+10 to Total Mana Cost of Skills" costs 10 a use
     # (PoB's own 51 = its level's 41 + 10); "50% increased Mana Cost of Skills" of a 0 base stays 0
-    text = open("engine/bridge.lua", encoding="utf-8").read()
+    text = open(Path(__file__).resolve().parents[1] / "engine" / "bridge.lua", encoding="utf-8").read()
     helper = text[text.index("function bridge.itemAddedCost(skill, resource)"):][:1200]
     assert 'resource.."CostNoMult"' in helper and 'resource.."Cost", "Cost"' in helper and '"HasNoCost"' in helper
     at = text.index("if src and src.triggered then")

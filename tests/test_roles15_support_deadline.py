@@ -228,6 +228,48 @@ def test_without_a_window_the_estimate_stops_nothing(timed, monkeypatch):
     g.supports_round(full_sweep=True)
     assert len(calls) >= 1 and build.committed
 
+# ---- ROLES15 row 3 (ROLES14's open item (c)): a MODEL-rated item trigger's added cost a second, in the cost cap's
+# fixed spends (Assumptions.press_mana / press_life, both side_mana_spend)
+
+def _item_build(row):
+    from types import SimpleNamespace
+
+    groups = [{"index": 1, "gems": [{"name": "Boneshatter", "support": False}]},
+              {"index": 2, "gems": [{"name": "Enfeeble", "support": False}]}]
+    return SimpleNamespace(main_group=lambda: groups[0], groups=lambda: groups,
+                           call=lambda name, **kw: {"rates": [dict(row)]})
+
+
+# the bridge's useRates row for a ring's on-Hit Enfeeble a model rated at 0.5 a second, with "+10 to Total Mana Cost"
+# and 4 added Life a use: manaCost / lifeCost a use, the per-second fields at the model's rate; PoB's speed 1.25
+RATED = {"index": 2, "name": "Enfeeble", "itemTriggered": True, "itemTriggerRate": 0.5, "manaCost": 10.0,
+         "lifeCost": 4.0, "manaPerSecond": 5.0, "lifePerSecond": 2.0, "speed": 1.25}
+
+
+def test_a_rated_item_triggers_added_mana_is_charged_at_its_model_rate():
+    from builder.search import assumptions
+
+    total, how = assumptions.side_mana_spend(_item_build(RATED))
+    assert total == pytest.approx(10.0 * 0.5)
+    assert "Enfeeble 10.0 Mana x 0.5/s" in how
+
+
+def test_a_rated_item_triggers_added_life_a_use_is_read_over_its_trigger_rate():
+    from builder.search import assumptions
+
+    total, how = assumptions.side_mana_spend(_item_build(RATED), field="lifeCost")
+    # 4 Life a use x 0.5 a second; before, lifePerSecond / PoB's speed (2.0 / 1.25 = 1.6 a use) x 0.5 = 0.8
+    assert total == pytest.approx(4.0 * 0.5)
+    assert "Enfeeble 4.0 Life x 0.5/s" in how
+
+
+def test_an_unrated_item_trigger_pays_nothing_a_second():
+    from builder.search import assumptions
+
+    row = {**RATED, "itemTriggerRate": None, "manaPerSecond": 0.0, "lifePerSecond": 0.0}
+    assert assumptions.side_mana_spend(_item_build(row))[0] == 0.0
+    assert assumptions.side_mana_spend(_item_build(row), field="lifeCost")[0] == 0.0
+
 
 def test_the_rebuild_doesnt_start_when_a_trial_wont_fit_and_stays_owed(monkeypatch):
     """POE2T34852's timeline: rebuild_main began 0.6 s inside the deadline and its full-resolve commits ended 24 s past
