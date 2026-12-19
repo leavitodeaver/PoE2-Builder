@@ -2614,7 +2614,7 @@ def test_duality_olroths_resolve_and_decree_of_flight_grant_guard_at_the_builds_
     grants 20% of the missing Energy Shield on each roll every 2 s, only while below full (half missing then), capped at
     200% of maximum Energy Shield. Hollow Shell grants Allies only (you aren't your own Ally): no row."""
     from builder.search import assumptions as _assumptions  # (MECHC100: the rolls follow the fight's moves, defence_rolls)
-    monkeypatch.setattr(_assumptions, "fight_moves", lambda build, rolling=0.0: (0.5, {}, 0.0, "the preset's moves"))
+    monkeypatch.setattr(_assumptions, "fight_moves", lambda build, rolling=0.0, extra=0.0: (0.5, {}, 0.0, "the preset's moves"))
     from types import SimpleNamespace
 
     from builder.search import assumptions, flasks, usage
@@ -2743,7 +2743,7 @@ def test_citaqualotls_thesis_sacrifices_life_for_guard_on_every_roll(monkeypatch
     maximum Life as Guard on every roll (one every 2 s), 4 s the headline (2 s / 10 s rows); the Life sacrificed is a
     NEGATIVE recovery field (LifeSacrificed) the sustain floors net off, not damage taken."""
     from builder.search import assumptions as _assumptions  # (MECHC100: the rolls follow the fight's moves, defence_rolls; 0.5/s here)
-    monkeypatch.setattr(_assumptions, "fight_moves", lambda build, rolling=0.0: (0.5, {}, 0.0, "the preset's moves"))
+    monkeypatch.setattr(_assumptions, "fight_moves", lambda build, rolling=0.0, extra=0.0: (0.5, {}, 0.0, "the preset's moves"))
     from types import SimpleNamespace
 
     from builder.search import assumptions

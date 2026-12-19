@@ -4545,7 +4545,10 @@ WARD_TIMER_GUARD = re.compile(r"^Every (\d+(?:\.\d+)?) seconds, gain Guard equal
 #   missing_energy_shield_for_4_seconds_on_dodge_roll 10-20, and UniqueMaximumGuardBasedOnEnergyShield1): "Gain Guard
 #   equal to (10-20)% of missing Energy Shield for 4 seconds when you Dodge Roll" and "Maximum amount of Guard is based on
 #   maximum Energy Shield instead" (the cap 200% of maximum Energy Shield). The rolls: the build relies on rolling (its
-#   line is assumptions.ROLL_RELIANT's "when you Dodge Roll"), so one every models.DODGE_EVERY s (the user's default, 7 Nov).
+#   line is assumptions.ROLL_RELIANT's "when you Dodge Roll"). How many (MECHC100, MECHR44): assumptions.defence_rolls, the
+#   fight's moves (THE USER's 30 Nov ruling) or the build's own time-charged rolling (rolling_now, the "Time spent dodge
+#   rolling" notes) where more, so it follows the search's roll pace, ROLL_PACE_NONE included (no rolls on purpose: the
+#   fight's moves only); models.DODGE_EVERY is only the old flat row in the note.
 #   The Energy Shield missing at a roll: none while on Full Energy Shield (full_es_share, MEDIUM); below full, half of it
 #   on average (the ES left spread from 0 to full, as conditions.current_es_percent's other reading; MEDIUM-LOW); so only
 #   the rolls below full grant it (event_guard's `share`). Rows: missing all of it below full (the upper reading), none.
@@ -4621,8 +4624,9 @@ def deflect_rested_row(texts: list[str], landed: float, chance: float, effect: f
 #   "Sacrifice 10% of maximum Life to gain that much Guard when you Dodge Roll" (HIGH): Guard = N% of maximum Life on
 #   every roll, no cooldown; PoB reads none of it. Its duration is in no source (UNVERIFIED): every comparable "gain
 #   Guard when ..." line says 4 s, Decree of Flight's roll line included, so 4 s is the headline (MEDIUM-LOW) with 2 s
-#   and 10 s as rows. The rolls: the build relies on rolling (assumptions.ROLL_RELIANT's "when you Dodge Roll"), one
-#   every models.DODGE_EVERY s. The Life sacrificed is a cost per roll, not damage taken (KeywordPopups Sacrifice: "does
+#   and 10 s as rows. The rolls: the build relies on rolling (assumptions.ROLL_RELIANT's "when you Dodge Roll"), as many
+#   as assumptions.defence_rolls gives (MECHC100, MECHR44: the fight's moves, or the time-charged rolling at the search's
+#   roll pace where more; ROLL_PACE_NONE: the fight's moves only; models.DODGE_EVERY only the note's old row). The Life sacrificed is a cost per roll, not damage taken (KeywordPopups Sacrifice: "does
 #   not count as taking damage", and it can't take you below 1 Life): N% x maximum Life x rolls a second, as the NEGATIVE
 #   recovery field LifeSacrificed (life_sacrifice_income), which the sustain and recovery floors net off.
 CITAQUALOTL_GUARD = re.compile(r"^Sacrifice (\d+(?:\.\d+)?)% of maximum Life to gain that much Guard when you Dodge Roll$",
