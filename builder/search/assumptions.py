@@ -6478,6 +6478,12 @@ def with_main_share(build: Build, stats: dict, main: models.Skill | None) -> dic
     return {**stats, "_main_share": main_time_share(build, main)}
 
 
+# (PARSE21; A67-455) the PoB outputs Hiltless's self hit meets before Life (parse11_lines.self_hit_to_life)
+HILTLESS_POOL_FIELDS = ("Life", "sharedMindOverMatter", "PhysicalMindOverMatter", "EnergyShield",
+                        "EnergyShieldRegenRecovery", "EnergyShieldRecharge", "EnergyShieldRechargeDelay",
+                        "LifeRegenRecovery")
+
+
 def hiltless_blood_loss(build: Build, main: models.Skill | None, texts: list[str], raw: dict, pb: float,
                         how: str) -> tuple[list[dict], list[dict]]:
     """(PARSE20, PARSE14's row) (mods, notes) for Hiltless's "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical
@@ -6487,8 +6493,15 @@ def hiltless_blood_loss(build: Build, main: models.Skill | None, texts: list[str
     if main is None or not any(p11_lines.BLOOD_LOSS_ADDED.match(str(t).strip()) for t in texts):
         return [], []
     consumed = min(max(number(pb), 0.0), 1.0) * sum(max(number(raw.get(k)), 0.0) for k in ("plain", "ready", "sand"))
-    life = number(build.call("stats", fields=["Life"]).get("Life"))
-    adds, notes = p11_lines.blood_loss_added(texts, main.name, consumed, life, how)
+    seen = build.call("stats", fields=list(HILTLESS_POOL_FIELDS))
+    life = number(seen.get("Life"))
+    pools = {"mom": number(seen.get("sharedMindOverMatter")) + number(seen.get("PhysicalMindOverMatter")),
+             "es": number(seen.get("EnergyShield")), "es_regen": number(seen.get("EnergyShieldRegenRecovery")),
+             "es_recharge": number(seen.get("EnergyShieldRecharge")),
+             "es_delay": number(seen.get("EnergyShieldRechargeDelay")),
+             "life_regen": number(seen.get("LifeRegenRecovery")),
+             "uses": number(getattr(build, "attack_self_uses", 0.0))}  # (the self hit's reader's Attack uses, PARSE11)
+    adds, notes = p11_lines.blood_loss_added(texts, main.name, consumed, life, how, pools)  # (PARSE21: A67-455)
     mods = [m for skill, lo, hi in adds for m in (
         models.raw_mod("PhysicalMin", "BASE", lo, skill, tag=p11_lines.BLOOD_LOSS_ADDED_TAG, keywords=["Attack"]),
         models.raw_mod("PhysicalMax", "BASE", hi, skill, tag=p11_lines.BLOOD_LOSS_ADDED_TAG, keywords=["Attack"]))]
@@ -11357,6 +11370,7 @@ class Assumptions:
                                                                 else 1.0), "Attack")
             sh11_life = number(build.call("stats", fields=["Life"]).get("Life"))
             sh11_lost, sh11_notes = p11_lines.attack_self_hit(texts, sh11_uses, sh11_life, sh11_how)
+            build.attack_self_uses = sh11_uses  # (PARSE21: Hiltless's Blood Loss reads the use interval)
             if sh11_lost > 0:
                 sh11_dot = number(build.call("stats", fields=["PhysicalTakenDotMult"]).get("PhysicalTakenDotMult")) or 1.0
                 squall_mods = squall_mods + [models.raw_mod("PhysicalDegen", "BASE", sh11_lost / sh11_dot,

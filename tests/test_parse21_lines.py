@@ -43,6 +43,52 @@ def test_the_rivers_block_widens_its_grounds_before_scoring_them():
     assert src.index("rb_uses[models.VAAL_FIELDS_KEY]") < i
 
 
+# --- A67-455 (AUDIT106, PLAUSIBLE OVER): Hiltless's Blood Loss on you is the part of the self hit that reaches Life ---
+from builder.search import parse11_lines as p11  # noqa: E402
+
+ADDED = "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you"
+SELF = "Take Physical Damage equal to 8% of your maximum Life when you use an Attack"
+BLOOD = "Physical damage taken this way causes Blood Loss"
+
+
+def test_a_life_build_keeps_the_whole_self_hit_and_the_after_row_reads_its_regeneration():
+    to_life, after, how = p11.self_hit_to_life(80.0, {"uses": 2.0, "life_regen": 100.0})
+    assert to_life == 80.0 and after == pytest.approx(30.0) and how == ""  # (80 - 100 x 0.5 s)
+    adds, notes = p11.blood_loss_added([ADDED, SELF, BLOOD], "Sword Slash", 1.0, 1000.0, "", {"uses": 2.0,
+                                                                                              "life_regen": 100.0})
+    assert adds == [("Sword Slash", pytest.approx(24.0), pytest.approx(48.0))]  # (as before: 8 steps)
+    assert "30 Blood Loss, +9.0 to 18.0" in notes[0]["basis"]
+
+
+def test_energy_shield_takes_what_it_refills_between_uses_and_mind_over_matter_its_share():
+    # dt 0.5 s: ES regen 40/s x 0.5 = 20, recharge 100/s x (0.5 - 0.3 delay) = 20: ES takes 40 of the 80
+    to_life, _, how = p11.self_hit_to_life(80.0, {"uses": 2.0, "es": 500.0, "es_regen": 40.0, "es_recharge": 100.0,
+                                                  "es_delay": 0.3})
+    assert to_life == pytest.approx(40.0) and "Energy Shield takes 40" in how
+    to_life, _, how = p11.self_hit_to_life(80.0, {"uses": 2.0, "mom": 25.0})
+    assert to_life == pytest.approx(60.0) and "Mind over Matter" in how
+    # a pool that refills nothing between uses (delay past the interval, no regen) is drained: all to Life
+    assert p11.self_hit_to_life(80.0, {"uses": 2.0, "es": 500.0, "es_recharge": 100.0, "es_delay": 2.0})[0] == 80.0
+    adds, _ = p11.blood_loss_added([ADDED, SELF, BLOOD], "Sword Slash", 1.0, 1000.0, "",
+                                   {"uses": 2.0, "es": 500.0, "es_regen": 40.0, "es_recharge": 100.0, "es_delay": 0.3})
+    assert adds == [("Sword Slash", pytest.approx(12.0), pytest.approx(24.0))]  # (40 Blood Loss: 4 steps)
+
+
+def test_a_self_hit_energy_shield_takes_whole_says_so():
+    # (POE2T34681: Worldcutter, 7.2 s between Attacks past the 4 s delay: ES 8/s regen + 50/s recharge refills it all)
+    adds, notes = p11.blood_loss_added([ADDED, SELF, BLOOD], "Worldcutter", 1.0, 1309.0, "",
+                                       {"uses": 0.1389, "es": 400.0, "es_regen": 8.0, "es_recharge": 50.0,
+                                        "es_delay": 4.0})
+    assert adds == [] and notes[0]["basis"].startswith("no Life missing at a use: Energy Shield takes 105")
+
+def test_the_hiltless_reader_passes_the_build_pools_and_the_self_hit_readers_uses():
+    src = inspect.getsource(assumptions.hiltless_blood_loss)
+    assert "HILTLESS_POOL_FIELDS" in src and "attack_self_uses" in src
+    assert {"EnergyShield", "sharedMindOverMatter", "LifeRegenRecovery"} <= set(assumptions.HILTLESS_POOL_FIELDS)
+    body = inspect.getsource(assumptions.Assumptions.models)
+    assert body.index("build.attack_self_uses = sh11_uses") < body.index("hiltless_blood_loss(")
+
+
 # --- MECHR42 (mech-r1, 19 Dec): the Ignite spread is a clear-only credit; a trap gem's own line only with that trap ---
 from builder.search import objective  # noqa: E402
 

@@ -52,7 +52,11 @@
     skill's uses that consume Blood-Soaked (not in Blood Stance and finding it: mechr1.coat_chances over the stance
     shares; KeywordPopups BloodSoaked 699) get floor(Blood Loss on you / K) x N-M Added Physical, Blood Loss on you =
     Hiltless's own self hit (N% of maximum Life a use, "causes Blood Loss"; capped by the Life it makes missing,
-    KeywordPopups BloodLoss 445), taken on use before the hit (READING, UNVERIFIED; row: after the hit, 0). Given to PoB
+    KeywordPopups BloodLoss 445), taken on use before the hit (READING, UNVERIFIED). PARSE21 (AUDIT106 A67-455): only
+    the part of the self hit that reaches Life makes Life missing: Mind over Matter's share goes to Mana (KeywordPopups
+    207) and Energy Shield takes what it refills between Attack uses (KeywordPopups 90; the self hit is damage, not Life
+    Loss, 311), parse11_lines.self_hit_to_life; row: taken after the hit, that Life less the Life regenerated over the
+    use interval (0 when refilled). Given to PoB
     as the main skill's PhysicalMin / Max BASE at the consuming share. Blood Loss left from earlier uses and other
     Physical damage over time taken not read (the lower side).
   sources: ["builder/search/parse11_lines.py", "builder/search/assumptions.py hiltless_blood_loss",
