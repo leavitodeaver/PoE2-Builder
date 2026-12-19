@@ -225,23 +225,12 @@ def fire_hint(gear, slots: list[str], gain, deadline: float, most: int = 3) -> s
             + ", ".join(f"{o.name} ({spent:.3f} charges a second: {how})" for spent, how, o in fires))
 
 
-# (ROLES11, the manager 19 Dec ~06:40 row 2) NO internal tags in what THE USER reads: a lane / job name with its number
-# ("ROLES8", "RESEARCH129", "MECHR42", "TRAIN187A"), an audit finding ("A67-441"), a probe id ("POE2T34245") and the
-# word "THE USER" are the team's, not the player's. The rows and traces keep them; plain_note takes them out of a result
-# note: a tag alone in brackets goes with its brackets, one among other words with its separator.
-_TAG = r"(?:[A-Z][A-Z0-9]*[A-Z]\d+[A-Za-z]?(?:-\d+)?|A\d+-\d+|POE2T\d+)"
-_TAG_ALONE = re.compile(r"\s*\((?:" + _TAG + r"(?:\s*[,/;]\s*|\s+))*" + _TAG + r"\)")
-_TAG_LEAD = re.compile(r"(?<=\()" + _TAG + r"\s*[,;:]\s*")
-_TAG_TRAIL = re.compile(r"\s*[,;]\s*" + _TAG + r"(?=[),;])")
-
-
 def plain_note(text: str) -> str:
-    """(ROLES11) A result note without the team's tags (_TAG's note) and with "THE USER" as "you"."""
-    text = _TAG_ALONE.sub("", str(text))
-    text = _TAG_LEAD.sub("", text)
-    text = _TAG_TRAIL.sub("", text)
-    text = re.sub(r"\bTHE USER's\b", "your", text)
-    return re.sub(r"\bTHE USER\b", "you", text).strip()
+    """(ROLES11) A note as THE USER reads it: report.display.plain (the ONE display filter, the manager's 19 Dec 10:03
+    decision: applied at render time; the stored notes keep their tags)."""
+    from builder.report.display import plain
+
+    return plain(text)
 
 
 def pct(gain: float) -> str:

@@ -4400,7 +4400,7 @@ class Gems:
     def role_notes(self) -> list[str]:
         """(ROLES1) Plain result notes: each granted meta holding a spell its Energy doesn't trigger yet (unfed_metas),
         and each group no combat role reads (role_candidates: a question for THE USER, never marked utility)."""
-        from builder.search.charm_feed import advice_notes, feed_notes, plain_note, source_notes, weakness_notes
+        from builder.search.charm_feed import advice_notes, feed_notes, source_notes, weakness_notes
 
         notes = feed_notes(getattr(self, "charm_feed_rows", None))  # (ROLES3: the charm fill's with / without rows)
         notes += advice_notes(getattr(self, "charm_advice_rows", None))  # (ROLES5: a better charm for your own slot)
@@ -4428,8 +4428,8 @@ class Gems:
             notes.append(f"{', '.join(row['skills'])}: no combat role read from its game data ({'; '.join(row['checked'])}); "
                          "scored by the whole build with a full set of supports, never treated as utility (a question "
                          "for THE USER)")
-        # (ROLES11, the manager's row 2) what THE USER reads carries no team tags: charm_feed.plain_note
-        return [plain_note(n) for n in notes]
+        # (ROLES11: the stored notes keep their tags for the auditors; the page drops them, report.display)
+        return notes
 
     def spirit_vessel_round(self, group: dict, deadline: float) -> bool:
         """Spirit Vessel (Forgotten Warden): its companion uses copies of the Bear, Werewolf and Wyvern skills socketed

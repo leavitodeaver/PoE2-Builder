@@ -19,7 +19,9 @@ def test_plain_note_takes_the_team_tags_out():
     assert p("Charm 3 (98,881 DPS) up 33% (Lightning Coil, 50%)") == "Charm 3 (98,881 DPS) up 33% (Lightning Coil, 50%)"
 
 
-def test_role_notes_are_plain():
+def test_role_notes_keep_their_tags_and_the_page_drops_them():
+    # (the manager's 19 Dec 10:03 DECISION: the stored notes keep their evidence tags; report.display drops them on show)
+    from builder.report.display import for_display
     from builder.search.gems import Gems
 
     g = SimpleNamespace(charm_feed_rows=None, charm_advice_rows=None, weakness_rows=None, unfed_metas={},
@@ -27,7 +29,9 @@ def test_role_notes_are_plain():
                         charge_source_rows=[{"source": "a belt prefix, Amanamu's", "where": "Belt", "kept": False,
                                              "why": "x (RESEARCH129, ROLES8)"}])
     notes = Gems.role_notes(g)
-    assert notes and not any("ROLES" in n or "RESEARCH" in n or "THE USER" in n for n in notes)
+    assert any("ROLES8" in n for n in notes) and any("THE USER" in n for n in notes)
+    shown = for_display({"notes": notes})["notes"]
+    assert not any("ROLES" in n or "RESEARCH" in n or "THE USER" in n for n in shown)
 
 
 def test_kept_why_names_which_reason():

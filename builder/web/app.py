@@ -33,6 +33,7 @@ from builder import rules10
 from builder.request.constraints import ENDGAME_LEVEL, FACT_FIELDS, compile_request, main_skill, passive_names, passive_rules, player_buttons
 from builder.report.calibrate import Calibration
 from builder.report.checklist import checklist
+from builder.report.display import for_display  # (ROLES11: the one display filter, its note)
 from builder.report.shopping import shopping_list, trade_link
 from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
@@ -818,7 +819,7 @@ def start_run(body: RunBody) -> dict:
         record = runs.start(request, body.id)
     except RuntimeError as error:
         raise HTTPException(409, str(error))
-    return record.view()
+    return for_display(record.view())
 
 
 class ContinueBody(BaseModel):
@@ -865,13 +866,13 @@ def continue_run(body: ContinueBody) -> dict:
         record = runs.start(request, None)
     except RuntimeError as error:
         raise HTTPException(409, str(error))
-    return record.view()
+    return for_display(record.view())
 
 
 @app.get("/api/runs/current")
 def current_run() -> dict:
     record = runs.current()
-    return record.view() if record else {}
+    return for_display(record.view()) if record else {}
 
 
 @app.get("/api/runs/{run_id}")
@@ -879,7 +880,7 @@ def get_run(run_id: int, since: int = 0) -> dict:
     record = runs.runs.get(run_id)
     if record is None:
         raise HTTPException(404, "no such run")
-    return record.view(since)
+    return for_display(record.view(since))
 
 
 @app.post("/api/runs/{run_id}/request")
@@ -956,7 +957,8 @@ def result_card(path) -> dict:
 def list_results(detail: bool = False) -> list[dict]:
     """Saved optimizer results, newest first; with ?detail=1 each also says its class, main skill, DPS and verdict."""
     paths = sorted(RESULTS_DIR.glob("*.json"), reverse=True) if RESULTS_DIR.exists() else []
-    return [{"name": p.name, "saved_at": p.stat().st_mtime, **(result_card(p) if detail else {})} for p in paths]
+    return [{"name": p.name, "saved_at": p.stat().st_mtime, **(for_display(result_card(p)) if detail else {})}
+            for p in paths]
 
 
 _choice_parents: dict[str, str] | None = None
@@ -1017,7 +1019,8 @@ def get_result(name: str) -> dict:
         from builder.report import budget_verdict
         budget_verdict.settle(result)  # (ITEMS22, AUDIT99 A67-360: the reloaded result's Budget verdict, today's labels)
         result["checklist"] = checklist(result)
-    return result
+    # (ROLES11, the manager's 10:03 DECISION) the page shows no team tags; the saved file keeps them (report.display)
+    return for_display(result)
 
 
 @app.get("/api/prices")
