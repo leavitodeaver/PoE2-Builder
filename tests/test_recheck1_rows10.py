@@ -74,14 +74,13 @@ def test_caster_more_rows_replace_the_increased_ones(item_pool, monkeypatch):
 
 
 def test_0_5_pool_untouched(item_pool, monkeypatch):
-    from builder.pob import data10
-
-    overlay = data10.active()  # (as the module's pool was read: before the 0.5 rules, which turn the overlay off)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert items10.mods_10(item_pool) is item_pool
-    # (MAINFIX1, AUDIT96 403p) the pool is PoB's 0.5 rows (no 1.0 belt prefix), or, with PoB's 1.0 data overlay on (the
-    # default since 14 Dec), the 1.0 export's own rows, which hold it
-    assert ("BeltFlaskChargeGeneration1" in _by_id(item_pool)) == overlay
+    # (FIXUP12, TRAIN187A's 19 Dec FIX REQUEST) the module's pool is read under POE2_RULES=0.5, which turns PoB's 1.0
+    # data overlay off (data10.wanted() needs rules10.on()), so it is PoB's own 0.5 rows whatever the overlay setting:
+    # no 1.0 belt prefix. (MAINFIX1's '== data10.active()' read the overlay state after the 0.5 fixture had restored
+    # the rules, so on main b370a0ec7, where both changes merged, it expected the prefix in a 0.5 pool.)
+    assert "BeltFlaskChargeGeneration1" not in _by_id(item_pool)
 
 
 def test_overlay_is_idempotent_and_leaves_other_pools(item_pool, monkeypatch):
