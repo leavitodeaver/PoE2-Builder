@@ -1,0 +1,23 @@
+# FIX186 (18 Dec 2026, TRAIN186's blocker A67-464: tests/test_cov66.py::test_every_code_ban_id_has_a_ledger_entry):
+# PARSE18 3fc9b227b's ban id builder/search/models.py COND_CHAIN_ENTRY had no ledger entry, so the ban couldn't be
+# offered and the audit didn't name the reader. The pattern of GEMR32 1f96d59ef / PBEXPORT10 a18986675. The model reads
+# the main skill's own built stats (three skill stat ids), no item or passive line: a record only (no match / replace /
+# stats), so it applies no line and moves no score or coverage count.
+
+- id: parse18-conditional-chains
+  model: models.COND_CHAIN_ENTRY
+  title: "Cobra Lash / Shockchain Arrow's conditional Chains (when Ambushing, after a Poisoned / Shocked target) on mapping requests (models.conditional_chain_extra)"
+  kind: model
+  stats: []
+  skill: [Cobra Lash, Shockchain Arrow]
+  confidence: LOW-MEDIUM
+  status: proposed
+  sources: ["builder/search/models.py COND_CHAIN_ENTRY (conditional_chain_extra, ailing_share, COND_CHAIN_FIELD)"]
+  notes: >-
+    PARSE18 row 2 (an UNDERCOUNT of the mapping clear: PoB reads none of number_of_additional_chains_when_ambushing,
+    number_of_additional_chains_to_add_after_hitting_the_first_poisoned_target,
+    shockchain_arrow_X_additional_chains_on_first_hitting_shocked_or_electrocuted_enemy; POE2T31187 ChainMax 0). The
+    chains x the share of uses that meet the condition (the Stealth model's Ambush share; ailing_share from the main's
+    and the build's other skills' Hits on the pack; no source: 0), published as LedgerCondChains and added to the
+    clear's chains, held to the pack less the first target and the skill's own chains. A boss fight: 0 (KeywordPopups
+    Chain). Banning it leaves PoB's 0 chains from these stats.
