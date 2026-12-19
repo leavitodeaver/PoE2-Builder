@@ -4391,6 +4391,12 @@ class Gems:
             return None
         return spell, spell_rate(self.build, spell)
 
+    def unfed_held(self) -> list[str]:
+        """(ROLES10, the manager 19 Dec 05:36 (3)) The unfed metas the build's groups still hold with a spell (_unfed_now),
+        sorted: what a trace names. A row a later kept trial replaced (another item in the slot) isn't listed."""
+        return sorted(row["meta"] for index, row in getattr(self, "unfed_metas", {}).items()
+                      if self._unfed_now(index, row) is not None)
+
     def role_notes(self) -> list[str]:
         """(ROLES1) Plain result notes: each granted meta holding a spell its Energy doesn't trigger yet (unfed_metas),
         and each group no combat role reads (role_candidates: a question for THE USER, never marked utility)."""

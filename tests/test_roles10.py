@@ -138,8 +138,10 @@ def test_an_unfed_note_whose_slot_now_holds_another_meta_is_dropped(monkeypatch)
     assert g.seed_unfed_spell(group, ["Barrier Invocation"], [(9.0, "Snap")], 10.0) == "Snap"
     g.build.groups = lambda: [{"index": 4, "gems": [{"name": "Barrier Invocation"}, {"name": "Snap"}]}]
     assert any("Barrier Invocation: holds Snap" in n for n in g.role_notes())
+    assert g.unfed_held() == ["Barrier Invocation"]
     g.build.groups = lambda: [{"index": 4, "gems": [{"name": "Cast on Minion Death"}]}]
     assert not any("Barrier Invocation" in n for n in g.role_notes())
+    assert g.unfed_held() == []  # (the trace line (inner light supports) reads the kept state too)
     g.build.groups = lambda: []  # (the item and its group gone)
     assert not any("Barrier Invocation" in n for n in g.role_notes())
 

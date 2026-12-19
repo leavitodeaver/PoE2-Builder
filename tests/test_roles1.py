@@ -198,6 +198,7 @@ class SeedStandIn:
 
     seed_unfed_spell = gems_mod.Gems.seed_unfed_spell
     role_notes = gems_mod.Gems.role_notes
+    unfed_held = gems_mod.Gems.unfed_held  # (ROLES10)
     _unfed_now = gems_mod.Gems._unfed_now
 
     def role_candidates(self):
@@ -229,6 +230,7 @@ def test_light_supports_seeds_an_empty_granted_meta_first(monkeypatch):
 
     calls = []
     gems = SimpleNamespace(granted_meta_groups=lambda: [{"index": 3}], unfed_metas={3: {"meta": "Cast on Charm Use"}},
+                           unfed_held=lambda: ["Cast on Charm Use"],  # (ROLES10: the trace reads the kept state)
                            granted_meta_round=lambda end, fill=True: calls.append(("seed", fill)) or False,
                            light_fill=lambda end: calls.append("light") or {})
     build = SimpleNamespace(score=1.0, snapshot=lambda: "snap", restore=lambda s: None, stop_at=None, stopped=False)
