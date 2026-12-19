@@ -20824,7 +20824,8 @@ class Assumptions:
         income = recovery.Income()
         build.recovery_sources = dict(income.rates)
         build.recovery_main_hits = {}  # (MECHC74: recovery.MAIN_HIT_TAGS)
-        texts = [line["text"] for line in build.call("sourceLines")["lines"]]
+        source_lines = build.call("sourceLines")["lines"]
+        texts = [line["text"] for line in source_lines]
         present = {s["name"]: s for s in skills if not s.get("disabled")}
         selfless = selfless_of(build)  # (MECHC50: SELFLESS_REMNANTS' note)
         remnant_names = [n for n in recovery.REMNANT_SKILLS if n in present and n not in selfless]
@@ -21098,7 +21099,8 @@ class Assumptions:
                 income.parts.append(f"lost to flasks: {drain_how}")
         leech_stats = build.call("stats", fields=list(recovery.LEECH_FIELDS))
         self.leech_lift_mods = recovery.leech_lift_mods(leech_stats)  # (MECHC84: recovery.R78_LEECH's note)
-        leech = recovery.leech_income(income, leech_stats, enemy_level(build), texts)  # (MECHC83: + the lines)
+        leech = recovery.leech_income(income, leech_stats, enemy_level(build), recovery.leech_texts_one_reader(
+            source_lines))  # (MECHC83: + the lines; MECHR42: a ledger-rewritten speed line left to PoB)
         if has(recovery.LEECH_EXCESS_ES):  # (MECHC49: Soul Tether, on the Life flows with the sources counted so far)
             from builder.search import objective
 

@@ -1425,6 +1425,30 @@ def leech_line_fix(stats: dict, texts, pool: str) -> tuple[float, float, str]:
     return amount, speed, "; ".join(parts)
 
 
+# (MECHR42, a DOUBLE MODEL: the ledger's items-cov41 rewrites + leech_line_fix) "Leech Mana N% slower" (Hand Wraps) is
+# rewritten by the ledger's items-mana-leech-slower to "N% reduced Mana leeched per second" (PoB: INC ManaLeechRate, in
+# ManaLeechInstanceRate, CalcOffence 4914) on items AND the tree, and "Leech Mana N% faster" by items-mana-leech-faster on
+# items only (TREADM1 left its tree copy to leech_line_fix). leech_line_fix took PoB to parse none of them and added the
+# same N on PoB's speed, which already held it: the drawback twice (x0.5 for 25% slower, not x0.75), the item "faster"
+# twice. So a leech speed line PoB gets through a ledger rewrite (an item line whose entry is on_items; a tree line whose
+# entry is on_tree) is left out of leech_line_fix's lines: one reader.
+def leech_texts_one_reader(lines) -> list[str]:
+    """sourceLines entries ({'text', 'source'}) as the texts leech_line_fix reads: a leech speed line (LEECH_SPEED_TEXT)
+    PoB already gets through a ledger rewrite is left out (see above); every other line kept."""
+    from builder import ledger
+
+    out = []
+    for e in lines or ():
+        t = str(e.get("text") or "").strip()
+        if LEECH_SPEED_TEXT.match(t):
+            tree = str(e.get("source") or "").startswith("passive:")
+            got = ledger.translate(t, tree=True) if tree else ledger.translate(t)
+            if got and got[1] and (tree or got[0].on_items):
+                continue
+        out.append(t)
+    return out
+
+
 def leech_single_share(stats: dict, pool: str, faster: float = 1.0) -> tuple[float, str] | None:
     """(the share of PoB's stacked non-instant {pool} Leech one instance at a time keeps, how); None where it can't be
     read (no instances, duration or pool). See ONE_LEECH's note. `faster`: leech_line_fix's speed multiplier on PoB's."""
