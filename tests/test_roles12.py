@@ -1,0 +1,63 @@
+"""ROLES12: Earthbound's "Trigger Spark Skill on killing a Shocked Enemy". The game's skill is trigger-only
+(UniqueEarthboundTriggeredSparkPlayer: Triggered, InbuiltTrigger); PoB grants the castable SparkPlayer, so the bridge
+marks that grant triggered (itemTriggerGrants) and item_trigger_model rates it at the build's kills of Shocked enemies
+(an UNDERCOUNT before: never rated). Pure: no PoB."""
+import pytest
+
+from builder.search import conditions, models
+from builder.search.models import Skill
+
+EARTHBOUND = "Trigger Spark Skill on killing a Shocked Enemy"
+
+
+def spark(group, flagged, main=False):
+    return Skill("Spark", group, spell=True, skill_id="SparkPlayer", item_triggered=flagged)
+
+
+def rate_of(mods, group):
+    return next(m["value"] for m in mods if m.get("key") == "triggerRate" and m.get("group") == group)
+
+
+def test_earthbound_s_spark_is_rated_at_the_kills_of_shocked_enemies():
+    gem, item = spark(2, False), spark(7, True)
+    stats = {"Speed": 2.0, models.SHOCKED_KILLS_KEY: (0.25, "0.500 kills/s x 50% Shocked")}
+    mods, notes, groups = models.item_trigger_model([EARTHBOUND], stats, [gem, item], gem)
+    # the Spark GEM is the main: the item's flagged copy (group 7) takes the rate; the gem keeps its own
+    assert groups == {7} and all(m.get("group") == 7 for m in mods)
+    assert rate_of(mods, 7) == pytest.approx(0.25)  # no Cooldown: every kill of a Shocked enemy
+    assert "Shocked" in notes[0]["basis"] and notes[0]["value"] == pytest.approx(0.25)
+
+
+def test_no_kills_means_no_sparks_and_no_flat_rate():
+    item = spark(7, True)
+    mods, notes, groups = models.item_trigger_model([EARTHBOUND], {"Speed": 2.0}, [item], None)
+    assert not groups and notes[0]["value"] == 0
+    stats = {models.SHOCKED_KILLS_KEY: (0.0, "a lone boss: no kills")}
+    assert not models.item_trigger_model([EARTHBOUND], stats, [item], None)[2]
+
+
+def test_an_unflagged_spark_gem_never_takes_earthbound_s_rate():
+    gem = spark(2, False)
+    stats = {models.SHOCKED_KILLS_KEY: (0.4, "x")}
+    mods, _notes, groups = models.item_trigger_model([EARTHBOUND], stats, [gem], None)
+    assert mods == [] and groups == set()
+
+
+def test_earthbound_s_own_spark_as_the_main_skill_gets_its_trigger_rate():
+    item = spark(7, True)
+    mods, _notes, groups = models.item_trigger_model([EARTHBOUND], {models.SHOCKED_KILLS_KEY: (0.3, "x")}, [item], item)
+    assert groups == {7} and rate_of(mods, 7) == pytest.approx(0.3)
+
+
+def test_the_kill_rate_is_gated_by_shock_on_the_boss():
+    base = {"Speed": 2.0, "HitChance": 100.0, "ShockDuration": 4.0, "_kills": (0.5, 0.5, "the adds")}
+    none, _ = conditions.kill_events("on killing a shocked enemy", {**base, "ShockChancePerHit": 0.0})
+    some, how = conditions.kill_events("on killing a shocked enemy", {**base, "ShockChancePerHit": 30.0})
+    assert none == 0.0 and 0 < some <= 0.5 and "Shock" in how
+
+
+def test_bridge_marks_earthbound_s_spark_grant_triggered():
+    text = open("engine/bridge.lua", encoding="utf-8").read()
+    assert '{ line = "^trigger spark skill on killing a shocked", skillId = "SparkPlayer" }' in text
+    at = text.index("for _, rule in ipairs(bridge.itemTriggerGrants) do")
+    assert "granted.triggered = true" in text[at:at + 900]

@@ -41962,10 +41962,19 @@ ITEM_TRIGGERS = (
     (re.compile(r"^Trigger Lightning Bolt Skill on Critical Hit$", re.I), "Lightning Bolt", "crit", 0.5, None),
     (re.compile(r"^Hits with this Weapon have (\d+(?:\.\d+)?)% chance to Trigger Molten Shower per (\d+) Strength$", re.I),
      "Molten Shower", "weapon_hit", 0.25, "Str"),
+    # (ROLES12) Earthbound: its Spark (the bridge's itemTriggerGrants marks PoB's castable copy triggered) at the build's
+    # kills of Shocked enemies (stats[SHOCKED_KILLS_KEY], the caller's conditions.kill_events), no Cooldown (game
+    # 27491293 GrantedEffectsPerLevel UniqueEarthboundTriggeredSparkPlayer: Cooldown 0, StoredUses 0)
+    (re.compile(r"^Trigger Spark Skill on killing a Shocked (?:Enemy|Target)$", re.I), "Spark", "kill", 0.0, None),
 )
+# (ROLES12) the key the caller puts (kills of Shocked enemies a second, how) under for Earthbound's trigger
+SHOCKED_KILLS_KEY = "_shocked_kills"
+# granted copies the bridge marks item-triggered: found by that flag too (a Spark gem shares the id SparkPlayer)
+ITEM_TRIGGER_FLAGGED = frozenset({"Spark"})
 # (MECHB86) each one's granted effect id: its copies are found by it, never by name (the gem Lightning Bolt,
 # LightningBoltPlayer, shares Choir's bolt's name: MECHB85's POE2T5931), and its rate goes to their groups only
-ITEM_TRIGGER_IDS = {"Lightning Bolt": "UniqueBreachLightningBoltPlayer", "Molten Shower": "TriggeredMoltenShowerPlayer"}
+ITEM_TRIGGER_IDS = {"Lightning Bolt": "UniqueBreachLightningBoltPlayer", "Molten Shower": "TriggeredMoltenShowerPlayer",
+                    "Spark": "SparkPlayer"}
 
 
 def granted_copy(skill: "Skill", name: str, skill_id: str | None) -> bool:
@@ -41985,14 +41994,21 @@ def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main:
         if match is None:
             continue
         sid = ITEM_TRIGGER_IDS.get(name)
-        if main is not None and granted_copy(main, name, sid) and main.skill_id:  # (MECHB86: granted_main_model's)
+        flagged = name in ITEM_TRIGGER_FLAGGED  # (ROLES12) only the bridge-flagged copies; the main one too (no other rate)
+        if main is not None and granted_copy(main, name, sid) and main.skill_id and not flagged:  # (MECHB86)
             continue
         copies = [s for s in skills if granted_copy(s, name, sid) and s.group is not None
-                  and (main is None or s.group != main.group)]
+                  and (s.item_triggered if flagged else (main is None or s.group != main.group))]
         granted = copies[0] if copies else None
         if granted is None:
             continue
-        if event == "crit":
+        if event == "kill":
+            got = stats.get(SHOCKED_KILLS_KEY) or (0.0, "the build's kills weren't read: 0")
+            rate = max(number(got[0]), 0.0)
+            how = (f"your kills of Shocked enemies ({got[1]}); each Spark starts where the enemy died and is taken to "
+                   "reach the boss as your own cast's Sparks do (MEDIUM-LOW)" if rate > 0 else
+                   f"no kills of Shocked enemies: 0 ({got[1]})")
+        elif event == "crit":
             rate = crits_per_second(stats) if main is not None else 0.0
             how = (f"the main skill's crits ({rate:.2f} a second: speed x hit chance x crit chance)" if rate > 0 else
                    "the main skill doesn't crit: 0")
@@ -42011,7 +42027,8 @@ def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main:
                       f"{'y' if len(copies) == 1 else 'ies'})" if hand < 1 else "") if hits > 0 else
                    "the main skill isn't an Attack with this weapon: 0 (no flat rate)")
         uses = number(stats.get("Speed"))  # (MECHB37: the cooldown's dead time, not min(rate, 1 / Cooldown))
-        capped = cooldown_trigger_rate(uses, rate / uses, cooldown) if uses > 0 and rate > 0 else 0.0
+        capped = (rate if event == "kill" and cooldown <= 0 else  # (ROLES12: kills aren't the main's uses)
+                  cooldown_trigger_rate(uses, rate / uses, cooldown) if uses > 0 and rate > 0 else 0.0)
         # (MECHB86) the rate on the granted copies' groups only (a gem of the same name keeps its own)
         mods += ([m for c in copies for m in in_group(trigger_rate(name, capped), c.group, {name})] if sid
                  else trigger_rate(name, capped))

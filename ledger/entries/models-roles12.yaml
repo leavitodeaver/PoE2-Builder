@@ -1,0 +1,25 @@
+# ROLES12's model entries.
+
+- id: model-read-earthbound-spark-on-shocked-kill
+  title: '"Trigger Spark Skill on killing a Shocked Enemy" (models.item_trigger_model; bridge itemTriggerGrants)'
+  kind: pob_gap
+  model: item_trigger
+  match: '^Trigger Spark Skill on killing a Shocked (?:Enemy|Target)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Earthbound. The game's skill is trigger-only: the mod UniqueTriggerSparkOnKillingShockedEnemy1 grants
+    UniqueEarthboundTriggeredSparkPlayer (Spell, Triggered, InbuiltTrigger; Cooldown 0, StoredUses 0: game 27491293
+    ModGrantedSkills row 7, ActiveSkills, GrantedEffectsPerLevel). It is the one Spark-granting mod or base (checked: every
+    ModGrantedSkills / ItemInherentSkills row whose GemEffects name a Spark effect, scratch/roles12/eb3.py). PoB has no
+    entry for it: its "Grants Skill: Level (1-20) Spark" gives the castable SparkPlayer with a Mana cost, and its trigger
+    line is unparsed, so the Sparks were never rated (an UNDERCOUNT on add presets; the older entry
+    uniques-earthbound-spark-on-kill named it open). Now the bridge marks that grant triggered (ROLES11's itemTriggered:
+    no press, no cost, not a Spell you cast; the game's skill can't be cast) and item_trigger_model rates it at the
+    build's kills of Shocked enemies: Conditions._kills (the preset's add kills, your own minions' deaths are not enemies)
+    x the share your hits keep Shock on the boss, taken for the adds too (conditions.kill_events, MECH98's gate). A lone
+    boss: 0 (no flat rate). Each Spark starts where the enemy died and is taken to reach the boss as a cast Spark does
+    (MEDIUM-LOW).
+  sources: [builder/search/models.py (ITEM_TRIGGERS, item_trigger_model), engine/bridge.lua (itemTriggerGrants),
+            builder/search/assumptions.py (SHOCKED_KILLS_KEY), scratch/roles12/pPOE2T34252.json]
+  status: proposed

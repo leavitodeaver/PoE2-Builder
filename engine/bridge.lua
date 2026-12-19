@@ -5755,6 +5755,11 @@ end
 -- instead, at the same level (item.grantedSkills, which CalcSetup reads; PoB's parsed mods stay as they are). The Voltaic Staff's castable Lightning Bolt is LightningBoltPlayer; PoB's
 -- lookup ends on Choir of the Storm's triggered UniqueBreachLightningBoltPlayer for every carrier. PoB keeps the tag on the line (Item.lua 991-994) and writes it back on export.
 local ledgerSkillInstalled = false
+-- (ROLES12, installLedgerSkill's note) { line = a lower-case Lua pattern of the item's trigger line, skillId = the
+-- grant PoB makes castable } for granted skills the game makes trigger-only
+bridge.itemTriggerGrants = {
+	{ line = "^trigger spark skill on killing a shocked", skillId = "SparkPlayer" },
+}
 local function installLedgerSkill()
 	local class = not ledgerSkillInstalled and common and common.classes and common.classes.Item
 	if not class or not class.BuildModList then
@@ -5790,6 +5795,31 @@ local function installLedgerSkill()
 			for _, granted in ipairs(self.grantedSkills) do
 				if granted.skillId == parryOf.from then
 					granted.skillId = parryOf.id
+				end
+			end
+		end
+		-- (ROLES12) a granted skill the game makes TRIGGER-ONLY, which PoB grants as the castable gem: Earthbound's
+		-- "Trigger Spark Skill on killing a Shocked Enemy" grants UniqueEarthboundTriggeredSparkPlayer (Spell, Triggered,
+		-- InbuiltTrigger: game 27491293 ModGrantedSkills row 7, Mods UniqueTriggerSparkOnKillingShockedEnemy1; the one
+		-- Spark-granting mod or base, checked: every ModGrantedSkills / ItemInherentSkills row whose GemEffects name a
+		-- Spark effect, scratch/roles12/eb3.py), but PoB has no such entry and its "Grants Skill: Level (1-20) Spark"
+		-- gives SparkPlayer, a castable spell with a Mana cost (COV79 GRANT_VARIANTS_CHECKED: equal stats). Its grant
+		-- is marked triggered (Item.lua 2854 -> CalcSetup 1963 activeGemInstance.triggered), so useRates / activeSkills
+		-- read it as item-triggered (ROLES11: no press, no cost, not a Spell you cast); models.item_trigger_model rates it
+		if rawget(self, "grantedSkills") then
+			for _, rule in ipairs(bridge.itemTriggerGrants) do
+				local carried = false
+				for _, kind in ipairs({ "explicitModLines", "implicitModLines", "enchantModLines" }) do
+					for _, modLine in ipairs(rawget(self, kind) or { }) do
+						carried = carried or (type(modLine.line) == "string" and modLine.line:lower():match(rule.line) ~= nil)
+					end
+				end
+				if carried then
+					for _, granted in ipairs(self.grantedSkills) do
+						if granted.skillId == rule.skillId then
+							granted.triggered = true
+						end
+					end
 				end
 			end
 		end

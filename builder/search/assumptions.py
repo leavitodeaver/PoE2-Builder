@@ -11184,6 +11184,16 @@ class Assumptions:
             spot = self.skill_spot(main.group, main.name)
             row = next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {}) if spot else {}
             item_stats = {**stats, "_weapons": row.get("weapons")}
+        if any(models.ITEM_TRIGGERS[2][0].search(x.strip()) for x in texts):
+            # (ROLES12: Earthbound's Spark) the build's kills of Shocked enemies: the preset's add kills and your own
+            # minions' (Conditions._kills), x the share your hits keep Shock on the boss, taken for the adds too
+            # (conditions.kill_events, MECH98's gate); a lone boss: 0. No flat rate.
+            kill_conds = conditions_mod.Conditions(build, main.name if main is not None else None)
+            shock = build.call("stats", fields=["ShockChancePerHit", "ShockDuration"])
+            kill_stats = {**item_stats, **shock, "_kills": kill_conds._kills(),
+                          conditions_mod.KILL_TWICE_KEY: kill_conds._kill_twice(texts)}
+            item_stats = {**item_stats, models.SHOCKED_KILLS_KEY: conditions_mod.kill_events(
+                "on killing a shocked enemy", kill_stats)}
         item_mods, item_notes, item_groups = models.item_trigger_model(texts, item_stats, found, main)  # (MECHB36: item triggers)
         if any("Gemini Surge" in t for t in texts):  # (MECHB53: Double Vision's Surging Blasts at the reloads it makes)
             dv_stats = build.call("stats", fields=["FiringRate", "BoltCount", "ChanceToNotConsumeAmmo", "Speed",
@@ -17082,7 +17092,7 @@ class Assumptions:
         if orb is None:
             return None
         fired = {(s_.get("group"), s_.get("name")) for s_ in build.call("activeSkills")["skills"]
-                 if s_.get("triggered") and not s_.get("disabled")}
+                 if (s_.get("triggered") or s_.get("itemTriggered")) and not s_.get("disabled")}
         paced = {g["index"]: models.CADENCE_PACE for g in groups["groups"] if g["index"] in pressed
                  and any(x["enabled"] and x["name"] in models.CADENCE_SUPPORTS for x in g["gems"])}
         choices = models.press_choices(build)
@@ -17153,12 +17163,16 @@ class Assumptions:
         # useRates read of this flow. The button cap never counted them (constraints.presses: NOT_A_BUTTON holds
         # Triggered / InbuiltTrigger, by type).
         fired = {(s_.get("group"), s_.get("name")) for s_ in build.call("activeSkills")["skills"]
-                 if s_.get("triggered") and not s_.get("disabled")} if PRESS_TRIGGERED_BY_DATA else set()
+                 if (s_.get("triggered") or s_.get("itemTriggered")) and not s_.get("disabled")} if PRESS_TRIGGERED_BY_DATA else set()
         self.press_fired = fired  # (for probes and tests: the (group, skill) pairs read as triggered by data)
 
         def mark(rows: list[dict]) -> list[dict]:
             for r in rows:
-                if r.get("name") in PRESS_TRIGGERED_NAMES or (r.get("index"), r.get("name")) in fired:
+                # (ROLES12, POE2T34252: Earthbound's Spark, in Full DPS at its trigger rate, was charged 1 / that rate a
+                # press, 2246 s, the main's whole time: objective 107.6 -> 0) an item line's trigger (ROLES11's
+                # itemTriggered, on activeSkills and useRates) costs no press either, as a data-triggered skill
+                if (r.get("name") in PRESS_TRIGGERED_NAMES or (r.get("index"), r.get("name")) in fired
+                        or (r.get("itemTriggered") and PRESS_TRIGGERED_BY_DATA)):
                     r["triggered"] = True
             return rows
         rates = mark(build.call("useRates", indices=indices,
