@@ -220,13 +220,14 @@ def feed_notes(rows: list[dict]) -> list[str]:
             continue
         spells = ", ".join(f"{s} {r:.3f} times a second" for s, r in row.get("spells") or [] if s) or "no spell"
         if row.get("kept"):
-            notes.append(f"{FEED_META}: {row['charm']} put in {row['slot']} (was {row['was'] or 'empty'}) so a charm "
-                         f"fires against the boss ({row['charges']:.3f} charges a second spent: {row['trigger']}); it "
-                         f"triggers {spells}. With it the build scores {row['score']}; without it (the charm it "
-                         f"replaced) {row['before']}, the spell triggered 0 times (ROLES3)")
+            notes.append(f"{FEED_META} casts its spell only when you use a charm: {row['charm']} was put in "
+                         f"{row['slot']} (in place of {row['was'] or 'an empty slot'}) because it is used in the fight "
+                         f"({row['trigger']}; {row['charges']:.3f} charges a second spent), so it triggers {spells}. "
+                         f"Your score with it {row['score']}; without it (the charm it replaced) {row['before']}, where "
+                         "the spell triggered 0 times (ROLES3)")
         else:
-            notes.append(f"{FEED_META}: tried {row['charm']} in {row['slot']} ({row['charges']:.3f} charges a second, "
-                         f"{spells}): not kept, {row['why']} ({row['score']} vs {row['before']}) (ROLES3)")
+            notes.append(f"{FEED_META}: {row['charm']} in {row['slot']} was tried to make it cast ({spells}), but not "
+                         f"kept: {row['why']} (score {row['score']} against {row['before']}) (ROLES3)")
     return notes
 
 
@@ -377,9 +378,10 @@ def advice_notes(rows: list[dict]) -> list[str]:
             continue
         gain = (row["score"] / row["before"] - 1) if row.get("before") else 0.0
         price = f", {row['price']:.2f} divine" if isinstance(row.get("price"), (int, float)) and row["price"] else ""
-        notes.append(f"Charm advice: {row['charm']}{price} in {row['slot']} in place of your {row['was'] or 'charm'}: "
-                     f"with it the build scores {row['score']}; without it (your charm) {row['before']} "
-                     f"({gain:+.1%}). Your charm is kept in the code; the swap is yours to make (ROLES5)")
+        notes.append(f"A better charm for your {row['slot']}: {row['charm']}{price}, in place of your "
+                     f"{row['was'] or 'charm'}: your score with it {row['score']}, without it (your charm) "
+                     f"{row['before']} ({gain:+.1%}). Your own charm stays in the build code; the swap is yours to make "
+                     "(ROLES5)")
     return notes
 
 
@@ -712,6 +714,20 @@ def slow_potency(build) -> tuple[float, str]:
                    if potency else "no Slowing Potency reduction")
 
 
+# (ROLES10, the manager 19 Dec 06:09 (1)) the weakness in words THE USER reads: what happens to you, what protects you
+AILMENT_VERB = {"Ignite": "Ignited", "Freeze": "Frozen", "Shock": "Shocked", "Bleed": "made to Bleed",
+                "Poison": "Poisoned", "Stun": "Stunned"}
+
+
+def weak_plain(name: str, avoid: float, up: float, what: str, threshold: float) -> str:
+    verb = AILMENT_VERB.get(name, name)
+    if avoid <= 0 and up <= 0:
+        return (f"nothing protects you from being {verb}: no chance to avoid it, and your {what} ({threshold:,.0f}) "
+                "has nothing added to its base")
+    return (f"you can still be {verb}: {avoid:.0f}% chance to avoid it, {what} {threshold:,.0f}"
+            + (f" ({up:+.0%} over its base)" if up > 0 else " (nothing added to its base)"))
+
+
 def build_weaknesses(build, request) -> list[dict]:
     """[{"weakness", "weight", "how"}] the build's weaknesses a charm can cover, the biggest first (the note above)."""
     data = build.call("chargeGain") or {}
@@ -723,7 +739,8 @@ def build_weaknesses(build, request) -> list[dict]:
         dps = max(float(got.get("FullDPS") or 0.0), float(got.get("CombinedDPS") or 0.0))
         if dps < gate:
             out.append({"weakness": "DPS", "weight": 1.0 + (1.0 - dps / gate),
-                        "how": f"your DPS {dps:,.0f} is under the DPS gate {gate:,.0f} (PoB's number)"})
+                        "how": f"your DPS {dps:,.0f} is under the DPS gate {gate:,.0f} (PoB's number)",
+                        "plain": f"your damage ({dps:,.0f} DPS) is below the {gate:,.0f} DPS you asked for"})
 
     def guard(name: str, avoid: float, threshold: float, what: str, base: float = 1.0) -> dict:
         up = max(threshold / (life * base) - 1.0, 0.0) if life > 0 else 0.0
@@ -731,7 +748,8 @@ def build_weaknesses(build, request) -> list[dict]:
         avoid = min(max(avoid, 0.0), 100.0)
         return {"weakness": name, "weight": (1.0 - avoid / 100.0) / (1.0 + up),
                 "how": f"{avoid:.0f}% {name} avoidance, {what} {threshold:,.0f} against its base {life * base:,.0f} "
-                       f"({'no increase' if up <= 0 else f'+{up:.0%}'})"}
+                       f"({'no increase' if up <= 0 else f'+{up:.0%}'})",
+                "plain": weak_plain(name, avoid, up, what, threshold)}
 
     avoid = data.get("ailmentAvoid") or {}
     threshold = float(data.get("ailmentThreshold") or 0.0)
@@ -743,7 +761,9 @@ def build_weaknesses(build, request) -> list[dict]:
     chill = min(max(float(avoid.get("Chill") or 0.0), 0.0), 100.0)
     potency, potency_how = slow_potency(build)
     out.append({"weakness": "Slow", "weight": (1.0 - chill / 100.0) * potency,
-                "how": f"{chill:.0f}% Chill avoidance, {potency_how}"})
+                "how": f"{chill:.0f}% Chill avoidance, {potency_how}",
+                "plain": ("nothing keeps Chill and other Slows off you" if chill <= 0 and potency >= 1.0 else
+                          f"Slows still slow you ({chill:.0f}% chance to avoid Chill; {potency_how})")})
     order = ["DPS", *WEAKNESS_CHARMS]
     return sorted(out, key=lambda w: (-round(w["weight"], 6), order.index(w["weakness"])))
 
@@ -998,27 +1018,33 @@ def weakness_round(search, deadline: float) -> list[dict]:
 
 
 def weakness_notes(rows: list[dict]) -> list[str]:
-    """Plain result notes, for Gems.role_notes."""
+    """Plain result notes, for Gems.role_notes. (ROLES10, the manager 19 Dec 06:09 (1)) In THE USER's words: what is
+    weak, the charm offered and where, why it helps, what it needs (a charge source), the score with / without; no
+    weights or internal readings (the rows keep them)."""
     notes = []
     for row in rows or []:
+        weak = row.get("plain") or row.get("how") or ""
         if not row.get("charm"):
             if row.get("why"):
-                head = f" ({row['weakness']}: {row['how']})" if row.get("weakness") else ""
+                head = f" ({weak})" if row.get("weakness") else ""
                 notes.append(f"Charm for a weakness{head}: {row['why']} (ROLES8)")
             continue
         up = next((u[2] for u in row["with"]["uses"] if u[0] == row["charm"] and len(u) > 2), None)
         before, after = row["without"].get("score") or 0.0, row["with"].get("score") or 0.0
         gain = (after / before - 1) if before else 0.0
-        notes.append(
-            f"Charm for your weakness {row['weakness']} ({row['how']}; weight {row['weight']:.2f}): {row['charm']} in "
-            f"{row['slot']} in place of {('your ' + row['was']) if row['was'] else 'an empty slot'}"
-            + (f", with {row['source']} feeding your charms" if row.get("source") else "")
-            + (f"; up {up:.0%} of the fight" if isinstance(up, float) else "")
-            + ("; it fires only when the boss inflicts it, and the worst case's reading has none, so its protection is "
-               "there for the bosses that do (THE USER 18 Dec: picked for the build, not a boss)"
-               if isinstance(up, float) and up <= 0 and row["weakness"] != "DPS" else "")
-            + f". With it the build scores {after} ({gain:+.1%}); without it {before}. Offered for the weakness, not the "
-              f"score (THE USER 18 Dec); the swap is yours to make (ROLES8)")
+        place = f"your {row['was']}" if row.get("was") else "an empty slot"
+        needs = (f" It needs charges to fire: {plain_source(row['source'])} would feed your charms (tried with it)."
+                 if row.get("source") else "")
+        if isinstance(up, float) and up <= 0 and row["weakness"] != "DPS":
+            fires = (" It fires only when a boss inflicts that on you, and the boss this build is scored against "
+                     "doesn't, so it is there for the bosses that do.")
+        elif isinstance(up, float):
+            fires = f" It would be active {up:.0%} of the fight."
+        else:
+            fires = ""
+        notes.append(f"Weakness: {weak}. Offered: a {row['charm']} in {row['slot']}, in place of {place}.{fires}{needs}"
+                     f" Your score with it {after}, without it {before} ({gain:+.1%}): offered to cover the weakness, "
+                     "not for the score; the swap is yours to make (ROLES8)")
     return notes
 
 

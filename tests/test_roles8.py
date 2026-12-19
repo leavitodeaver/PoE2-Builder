@@ -276,8 +276,9 @@ def test_the_charm_for_the_biggest_weakness_is_offered_with_the_best_source(sour
     b = search.build
     assert b.equipped["Charm 1"].name == "Ruby Charm" and b.score == 10.0 and not hasattr(b, charm_feed.CHARM_CHARGE_TRIAL)
     notes = charm_feed.weakness_notes(rows)
-    assert any(n.startswith("Charm for your weakness Ignite") and "Dousing Charm in Charm 1 in place of your Ruby Charm"
-               in n and "Offered for the weakness, not the score" in n for n in notes)
+    # (ROLES10: the note in THE USER's words)
+    assert any(n.startswith("Weakness: ") and "a Dousing Charm in Charm 1, in place of your Ruby Charm" in n
+               and "offered to cover the weakness, not for the score" in n and "weight" not in n for n in notes)
 
 
 def test_a_slot_past_the_charm_limit_is_never_used(sources, monkeypatch):

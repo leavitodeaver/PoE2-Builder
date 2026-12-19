@@ -278,3 +278,24 @@ def test_the_charm_charge_notes_read_plainly():
     assert "HandWraps" not in notes[1] and "it doesn't raise your score (+0.0%)" in notes[1]
     rows[0].update(kept=True, **{"with": {**without, "charges": 0.27, "score": 11.0}})
     assert "Worth taking: a gloves essence suffix (+10.0%)" in charm_feed.source_notes(rows)[0]
+
+
+def test_the_weakness_notes_say_what_is_weak_in_plain_words():
+    """The manager 19 Dec 06:09 (1): what is weak, what is offered, why, what it needs; no weights, no "PoB's number"."""
+    from builder.search import charm_feed
+
+    assert charm_feed.weak_plain("Ignite", 0.0, 0.0, "Ailment Threshold", 1124) == (
+        "nothing protects you from being Ignited: no chance to avoid it, and your Ailment Threshold (1,124) has "
+        "nothing added to its base")
+    assert "you can still be Stunned: 30% chance to avoid it" in charm_feed.weak_plain("Stun", 30, 0.2, "Stun Threshold", 900)
+    state = {"score": 10.0, "uses": [("Thawing Charm", 0.02, 0.0)], "spells": []}
+    rows = [{"weakness": "Freeze", "weight": 1.0, "how": "0% Freeze avoidance, ...",
+             "plain": charm_feed.weak_plain("Freeze", 0, 0, "Ailment Threshold", 1124), "charm": "Thawing Charm",
+             "slot": "Charm 3", "was": "Natural Ruby Charm", "source": "a gloves essence suffix (HandWrapsEssence1)",
+             "with": state, "without": {**state, "uses": []}}]
+    note = charm_feed.weakness_notes(rows)[0]
+    assert note.startswith("Weakness: nothing protects you from being Frozen")
+    assert "Offered: a Thawing Charm in Charm 3, in place of your Natural Ruby Charm." in note
+    assert "It needs charges to fire: a gloves essence suffix would feed your charms" in note
+    assert "the boss this build is scored against doesn't" in note
+    assert "weight" not in note and "PoB's number" not in note and "HandWraps" not in note
