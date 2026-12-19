@@ -5310,6 +5310,9 @@ bridge.NO_USE_AILMENTS = { "Bleed", "Ignite", "Poison" }
 -- main_cap's Combo / walking share), at the skill's own config. output.LedgerUseShare, in [0, 1]; nil with none.
 -- (R10 MODEL23, AUDIT91 A67-242) + the Runic Ward cap's line (assumptions.WARD_CAP_TAG): it holds the main's uses too
 bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true, ["Assumption:WardCap"] = true }
+-- (MECHR45) of those, the cost caps alone (the Mana cap, the Runic Ward cap): output.LedgerCostShare, in [0, 1]; nil with
+-- none. packs.with_map_packs reads the map pack's fight at the main's full pace by it (packs.FULL_PACE_HITS)
+bridge.COST_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:WardCap"] = true }
 function bridge.setUseShare(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
@@ -5317,13 +5320,21 @@ function bridge.setUseShare(env)
 		return
 	end
 	local share, found = 1, false
+	local cost, costFound = 1, false  -- (MECHR45: the cost caps' own share, packs.FULL_PACE_HITS)
 	for _, row in ipairs(skill.skillModList:Tabulate("MORE", skill.skillCfg, "DPS")) do
-		if bridge.USE_CUT_SOURCES[tostring(row.mod and row.mod.source or "")] and type(row.value) == "number" then
+		local source = tostring(row.mod and row.mod.source or "")
+		if bridge.USE_CUT_SOURCES[source] and type(row.value) == "number" then
 			share, found = share * math.max(0, 1 + row.value / 100), true
+			if bridge.COST_CUT_SOURCES[source] then
+				cost, costFound = cost * math.max(0, 1 + row.value / 100), true
+			end
 		end
 	end
 	if found then
 		output.LedgerUseShare = math.min(1, share)
+	end
+	if costFound then
+		output.LedgerCostShare = math.min(1, cost)
 	end
 end
 function bridge.setNoUseAilments(env)
