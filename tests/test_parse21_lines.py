@@ -250,3 +250,17 @@ def test_fills_alone_readers_share_the_hit_mix_and_the_worst_preset():
     assert buildups and "blockable damaging skills" in how
     full = sum(w for w, b in buildups if b >= 1)
     assert recovery.reprieve_heavy_stun(real, 1.0, 0.2)[0] == pytest.approx(min(1.0, 0.2 * full * 3))
+
+
+def test_a_channelled_hit_timer_main_takes_its_time_lines_as_dps_cuts():
+    """(PARSE21 r7) Shield Charge's DPS runs on HitSpeed (its minimum channel time), so speed time lines become DPS MORE."""
+    from builder.search import models
+
+    tap = {**models.line(models.TIME_LINE, -24.5, skill="Shield Charge"), models.PLAYER_TIME_KEY: "Heavy Stuns from taps"}
+    hold = {**models.line(models.TIME_LINE, -10, skill="Shield Charge"), models.PLAYER_TIME_KEY: False}
+    other = models.line(models.TIME_LINE, -5, skill="Spark")
+    mods, count = models.time_lines_as_dps([tap, hold, other], "Shield Charge")
+    assert count == 1 and mods[1] == hold and mods[2] == other
+    assert mods[0]["kind"] == "Raw" and mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(-24.5)
+    assert models.time_cuts(mods, "Shield Charge") == [("Heavy Stuns from taps", pytest.approx(0.245))]
+    assert models.time_cuts([tap], "Shield Charge") == models.time_cuts(mods, "Shield Charge")

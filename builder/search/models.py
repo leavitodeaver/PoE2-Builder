@@ -38514,6 +38514,35 @@ def full_dps(rate: dict | None) -> float:
     return max(number(full if full is not None else rate.get("totalDPS")), 0.0)
 
 
+# (PARSE21 r7; the manager 19 Dec 08:00, an OVERCOUNT: a time cost that never landed) A channelled main skill whose DPS
+# PoB counts at HitSpeed, not Speed (CalcOffence 3146-3157: a channel release's hit time is max(attack time x
+# hitTimeMultiplier, its minimum channel time), so past that floor speed changes nothing: Shield Charge's 1.3 s,
+# base_minimum_channel_time_ms 1300) never felt the time lines written as "N% more Attack and Cast Speed": POE2T34705,
+# Shield Charge 47.55 DPS with or without a -25 line (Spark 23.70 -> 17.77), so the Raise Shield taps' Heavy Stuns (24.5%
+# of the fight), parries, warcries and every other time charge took nothing off it. For such a main each time line
+# (time_cuts' form) becomes a "DPS" MORE of the same value marked playerTime, which PoB applies whatever the hit timer and
+# time_cuts reads as before. Where speed would have reached the DPS the cut is the same; the time lines' side readings of
+# Speed (hits a second for ailments / on-hit rates) aren't cut then (small, said). Not for a skill that hits on its own
+# timer while you do other things (storms, Ball Lightning: not channelled; conditions.TIMED_HIT_MAINS), nor a rate hold
+# (playerTime False).
+def time_lines_as_dps(mods: list[dict], main: str | None) -> tuple[list[dict], int]:
+    """(mods with `main`'s time lines as "DPS" MORE cuts, how many) (the note above)."""
+    if not main:
+        return mods, 0
+    out, count = [], 0
+    for m in mods:
+        if (m.get("skill") == main and m.get(PLAYER_TIME_KEY) is not False and m.get("kind") == "Line"
+                and m.get("line") == TIME_LINE and not m.get("per") and not m.get("stat") and not m.get("when")
+                and number(m.get("scale")) < 0):
+            rest = {k: v for k, v in m.items() if k not in ("kind", "line", "scale", "skill")}
+            out.append({**raw_mod("DPS", "MORE", number(m["scale"]), main), **rest,
+                        PLAYER_TIME_KEY: m.get(PLAYER_TIME_KEY) or m.get("tag") or "a time line"})
+            count += 1
+        else:
+            out.append(m)
+    return out, count
+
+
 def time_cuts(mods: list[dict], main: str | None) -> list[tuple[str, float]]:
     """(TIME1) [(what, share)] for each installed mod that takes the main skill's time: a NEGATIVE "1% more Attack and
     Cast Speed" line on `main` (the form of the time models listed in consumers.md: warcry_press_model, curse_model,
@@ -38540,7 +38569,8 @@ def time_cuts(mods: list[dict], main: str | None) -> list[tuple[str, float]]:
             out.append((str(m[PLAYER_TIME_KEY]), min(number(m["scale"]) / 100, 1.0)))
         elif (m.get("kind") == "Raw" and m.get(PLAYER_TIME_KEY) and m.get("name") == "DPS" and m.get("type") == "MORE"
               and not m.get(TIME_DEDUCTED) and number(m.get("value")) < 0):
-            out.append((str(m[PLAYER_TIME_KEY]), min(-number(m["value"]) / 100, 1.0)))
+            share = number(m[PLAYER_TIME_SHARE]) if PLAYER_TIME_SHARE in m else -number(m["value"]) / 100
+            out.append((str(m[PLAYER_TIME_KEY]), min(max(share, 0.0), 1.0)))  # (PARSE21 r7: a converted line's share)
     return out
 
 

@@ -19395,6 +19395,12 @@ class Assumptions:
         enemy_note = packs_mod.enemy_note(self.build)  # (R10 MAP2: a mapping request's map monsters, not the boss)
         rare_note = packs_mod.rare_credit(self.build)  # (R10 MAP2, the manager 17:12 (1): map Rares' lines)
         notes = notes + ([rare_note] if rare_note else [])
+        # (PARSE21 r7: models.time_lines_as_dps) a channelled main scored at PoB's HitSpeed takes its time lines as
+        # "DPS" MORE cuts (speed doesn't reach its hit timer past the minimum channel time)
+        if main and "Channel" in set(skill_types_of(self.build.ctx, main)):
+            hit_speed = number(self.build.call("stats", fields=["HitSpeed"]).get("HitSpeed"))
+            if hit_speed > 0:
+                mods, _ = models.time_lines_as_dps(mods, main)
         return mods, [*([map_note] if map_note else []), enemy_note or bosses.note(boss), boss_pool_note(boss), boss_hits.hits_note(boss)] + notes + condition_notes + grants  # (the boss first)
 
     def poison_other_groups(self, stats: dict, forbidden: set[str],
