@@ -48,10 +48,17 @@ def test_shockwave_slams_cost_their_own_1_0_cost_each_use(engine, monkeypatch):
     placer = re.search(r"its placer's ([\d,.]+) a placement x0.3", basis)
     if placer:  # (the main is Shockwave Slam: PoB reads no cost on it, so the placer's x0.3)
         expected = 0.3 * float(placer.group(1).replace(",", ""))
-    else:  # (the main is Shockwave Totem: PoB reads its placement cost on it, x0.3)
+    else:  # (PoB reads a cost on the main itself, x0.3)
         from builder.search import recovery
         own = search.build.call("stats", fields=["ManaCost", "ManaCostRaw", "ManaPerSecondCost", "LifeCost",
                                                  "LifePerSecondCost"])
-        expected = 0.3 * recovery.totem_own_cost(own, search.assumptions.mods, "Shockwave Totem")["Mana"][0]
+        # (FIX186C, TRAIN186: a STALE test, not a cost fault) the main's name, as totem_use_spend reads it: the skill
+        # the TotemCost10 MORE sits on. Since mech-r1 the main of this build is the built-in Shockwave Slam (it was
+        # Shockwave Totem on main 670dd6f9a); the old hard-coded "Shockwave Totem" then left the MORE (x0.13) in PoB's
+        # rounded cost: 4 for the true 30 (POE2T34201 vs main's POE2T34202: the model's own 9.0 a use is the same on both)
+        mods = search.assumptions.mods
+        name = next((m["skill"] for m in mods or [] if isinstance(m, dict) and m.get("tag") == recovery.TOTEM_COST_TAG
+                     and m.get("name") == "ManaCost"), "Shockwave Totem")
+        expected = 0.3 * recovery.totem_own_cost(own, mods, name)["Mana"][0]
     print("PROBE each use", each, "expected", expected, "placer", placer and placer.group(1))
     assert each > 0 and each == pytest.approx(expected, rel=0.02)
