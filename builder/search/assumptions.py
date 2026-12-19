@@ -15974,6 +15974,10 @@ class Assumptions:
         djinn, djinn_mods, djinn_notes = djinn_commands(build, main)  # (MECH83: the Disciple's djinn Commands; PoB 0)
         # (SEARCHB31; BUILDTEST9 bt42 F16) who deals the added sources, for the named main's involvement check
         build.objective.added_owners = {"Djinn Commands": models.djinn_owners(djinn_notes)} if djinn > 0 else {}
+        from builder.search import r10_gemr1 as gemr34_fe  # (GEMR34: who triggers Foul Eye's eyes, FOUL_EYE_OWNERS)
+        gemr34_fe_owners = getattr(build, gemr34_fe.FOUL_EYE_OWNERS, None)
+        if gemr34_fe_owners and isinstance(gemr34_fe_owners, dict):
+            build.objective.added_owners = {**build.objective.added_owners, gemr34_fe.FOUL_EYE_SOURCE: gemr34_fe_owners}
         hand_mods, hand_notes = hand_mods + djinn_mods, hand_notes + djinn_notes
         texts = [e["text"] for e in source_lines]  # (MECH107: the Critical Weakness hook, moved after the djinns)
         malice = self.malice_rate(build)  # (MECH106, COV56 U2: Malice's aura, models.MALICE's note)

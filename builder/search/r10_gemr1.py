@@ -7095,6 +7095,17 @@ FOUL_EYE = "Foul Eye"
 FOUL_EYE_STALKER = "Lightless Stalker"
 FOUL_EYE_ENTRY = "model-gemr28-foul-eye-beam"
 FOUL_EYE_INPUT = "FoulEyeBeam"
+# (GEMR34; the manager 19 Dec 06:01, THE USER's named-main rule, memory named-main-involvement: "it's fine if the main
+# skill actually triggers other skills to go off") Who triggers the eyes, for the named main's involvement check
+# (involvement.owned_weight through Objective.added_owners): an eye comes at 20% a Hit under the Gaze from YOUR Hits (the
+# main's), the Lightless Stalker's and the eyes' own beams (foul_eye_fight's three sources). Headline: each eye's beams
+# belong to the source of the Hit that triggered it, at the steady state: the main's part own / (own + Stalker + beams)
+# (the DIRECT impetus, the lower reading for the main). Row: by lineage, an eye an eye triggered goes to the source of
+# its first ancestor, own / (own + Stalker) (the self-fed eyes follow their seeds), which is how "the skeletal warrior
+# dying is what triggers anything else" might read; which one THE USER means is open (asked in GEMR34's hand-back).
+# Published as build.foul_eye_owners ({skill: DPS}); assumptions puts it under the added source's name.
+FOUL_EYE_OWNERS = "foul_eye_owners"
+FOUL_EYE_SOURCE = "Foul Eye Beam"  # (involvement.added_named's name for the FoulEyeBeam input)
 FOUL_EYE_EFFECTIVENESS = (1.0499999523162842, 0.25, 0.03449999913573265)  # (base, incremental, damage incremental)
 FOUL_EYE_ROLL = (0.8, 1.2)
 FOUL_EYE_DAMAGE_MULT = 0.70  # (MonsterVarieties PhantasmalEye DamageMultiplier 70)
@@ -7219,6 +7230,10 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
     if not rules10.on() or FOUL_EYE_ENTRY in forbidden:
         return [], []
     build = assumptions.build
+    try:
+        setattr(build, FOUL_EYE_OWNERS, {})  # (GEMR34: none until this resolve's eyes are read)
+    except Exception:
+        pass
     rows = (build.call("activeSkills", levelStats=[FOUL_EYE_STALKER, FOUL_EYE]) or {}).get("skills") or []
     stalker = next((r for r in rows if r.get("name") == FOUL_EYE_STALKER and not r.get("disabled")), None)
     if stalker is None:
@@ -7246,6 +7261,15 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
     if dps <= 0:
         return [], []
     steady, steady_eyes = foul_eye_fight(others, 0.0, gaze, self_feed=True)
+    fed = own + FOUL_EYE_STALKER_HITS + steady  # (GEMR34: FOUL_EYE_OWNERS' note, the direct impetus at the steady state)
+    owners = {k: dps * v / fed for k, v in ((main.name if main is not None else "", own),
+                                            (FOUL_EYE_STALKER, FOUL_EYE_STALKER_HITS), (FOUL_EYE, steady))
+              if k and v > 0} if fed > 0 else {}
+    try:
+        setattr(build, FOUL_EYE_OWNERS, owners)
+    except Exception:  # (a frozen test double)
+        pass
+    lineage = own / (own + FOUL_EYE_STALKER_HITS) if own + FOUL_EYE_STALKER_HITS > 0 else 0.0
     # (GEMR29 row 3) the rows for the parts left out of the headline
     s_more_raw = stalker.get("minionHitMore")
     s_more = number(s_more_raw) if s_more_raw is not None and number(s_more_raw) > 0 else more
@@ -7288,7 +7312,12 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
                  f"expiring or replaced at the Limit 'dies', and whether it's within 2 m of the boss): "
                  f"{WATCHER_EXPLODE:.0%} of an eye's {eye_life:,.0f} Life (PoB's ally Life at level {level:g} x"
                  f"{FOUL_EYE_LIFE_MULT:.2f}; your minion Life modifiers not read) +{blast_dps:,.1f} DPS more",
-                 "not counted (an UNDERCOUNT): minion Cast Speed on the beam"],
+                 "not counted (an UNDERCOUNT): minion Cast Speed on the beam",
+                 f"who triggers the eyes, for the named main's share (FOUL_EYE_OWNERS): headline by the Hit that triggered "
+                 f"each eye, {main.name if main is not None else 'the main'} {own / fed if fed > 0 else 0:.0%}, the "
+                 f"Stalker {FOUL_EYE_STALKER_HITS / fed if fed > 0 else 0:.0%}, the eyes' own beams "
+                 f"{steady / fed if fed > 0 else 0:.0%}; row by lineage (an eye's first ancestor): the main "
+                 f"{lineage:.0%} (which THE USER's rule means: open)"],
         "play": ("Keep Lightless Stalker summoned and keep hitting the boss: each Hit you or the Stalker land has a 20% "
                  f"chance to summon a Foul Eye: about {eyes:.1f} eyes up, +{dps:,.1f} DPS. Without the Stalker: none.")}
     return [models.added_input(FOUL_EYE_INPUT, dps)], [note]
