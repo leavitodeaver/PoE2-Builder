@@ -63334,6 +63334,12 @@ def spirit_boar_model(texts: list[str], level: int, armour: float, phys_reductio
 # Weapon": only when the main skill is an Attack. No reader before (checked: git grep "spread to other" / "Spreads"
 # / IgniteProliferation over builder / engine / ledger on parse-3 and the 8 lane tips: only this ledger entry and preview
 # data).
+# (PARSE21; MECHR42 from mech-r1) The credit is CLEAR-ONLY (objective.CLEAR_ADDED_NOTE on the note, not added DPS: a lone
+# boss has no other enemy). A trap GEM's own spread line (bridge sourceLines "gem:Brazier Trap" / "gem:Arsonist's Trap",
+# preview/traps.py) is that trap's own Ignites: read only with that trap as the main skill (Assumptions filters the
+# lines), never for another Igniting main (an OVERCOUNT beside one before). A side trap's own spread not read (lower).
+# Spacing (MECHR42 (3)): unreached members taken within the radius, the upper side; RESEARCH127 E4 (HIGH: a spread
+# Ignite spreads again) leans toward it on a bunched pack.
 IGNITE_SPREAD = re.compile(r"^Ignites (you inflict|inflicted with this Weapon) spread to other (?:Enemies|Targets) that "
                            r"stay within (\d+(?:\.\d+)?) metres? for (\d+(?:\.\d+)?) seconds?$", re.I)
 IGNITE_SPREAD_FASTER = re.compile(r"^Modifiers which make Ignite deal damage faster also affect how quickly it Spreads$",
@@ -63376,7 +63382,13 @@ def ignite_spread_model(texts: list[str], ignite_dps: float, chance: float, size
                       "Ignite at full magnitude (UNVERIFIED)" + (f"; row, without the faster spread: {plain:,.1f}" if sped
                                                                    else "") + ". A boss fight: 0 (no other enemy)"),
             "play": "Ignite one monster in each pack: the Ignite spreads to the ones you didn't hit"}
-    return ([added_input("IgniteSpread", added)] if added > 0 else []), [note]
+    # (PARSE21; MECHR42 (1)) clear-only: the credit rides the note under objective.CLEAR_ADDED_NOTE (the clear score
+    # alone adds it; Assumptions pops it), never added DPS (it showed in the per-monster / boss DPS row before)
+    from builder.search import objective
+
+    if added > 0:
+        note[objective.CLEAR_ADDED_NOTE] = added
+    return [], [note]
 
 
 # (PARSE15) Penance (1.0 Crossbow, builder/preview/uniques.json): "Enemies killed with this Weapon explode, dealing 1% of

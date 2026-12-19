@@ -16644,16 +16644,25 @@ class Assumptions:
             aa_body = models.number(build.call("stats", fields=[models.ALLY_ARMOUR_FIELD]).get(models.ALLY_ARMOUR_FIELD))
             aa_mods, aa_notes = models.ally_armour_model([e["text"] for e in source_lines], aa_body, forbidden)
             mods, notes = mods + aa_mods, notes + aa_notes
-        if any(models.IGNITE_SPREAD.match(e["text"].strip()) for e in source_lines):  # (PARSE17: Ignite spread, mapping)
+        is_lines = [e["text"] for e in source_lines  # (PARSE21; MECHR42 (2): a trap gem's own line, only as the main)
+                    if not str(e.get("source") or "").startswith("gem:")
+                    or (main is not None and str(e.get("source"))[4:] == main.name)]
+        if any(models.IGNITE_SPREAD.match(str(t).strip()) for t in is_lines):  # (PARSE17: Ignite spread, mapping)
             is_kills = packs_mod.kill_stats(build) if packs_mod.is_mapping_build(build) else {}
             is_seen = build.call("stats", fields=["IgniteDPS", "IgniteChanceOnHit", "IgniteChanceOnCrit", "CritChance"])
             is_crit = min(max(models.number(is_seen.get("CritChance")), 0.0), 100.0) / 100
             is_chance = (models.number(is_seen.get("IgniteChanceOnHit")) * (1 - is_crit)
                          + models.number(is_seen.get("IgniteChanceOnCrit")) * is_crit) / 100
             is_mods, is_notes = models.ignite_spread_model(
-                [e["text"] for e in source_lines], models.number(is_seen.get("IgniteDPS")), is_chance,
+                is_lines, models.number(is_seen.get("IgniteDPS")), is_chance,
                 is_kills.get("_map_size"), is_kills.get("_map_targets"), is_kills.get("_map_fight"),
                 bool(main is not None and getattr(main, "attack", False)), forbidden)
+            # (PARSE21; MECHR42 (1)) its clear-only credit, popped here (after the models' pop) into the clear score
+            from builder.search.objective import pop_clear_added as is_pop
+
+            is_clear = is_pop(is_notes)
+            if is_clear and hasattr(build.objective, "set_clear_added"):
+                build.objective.set_clear_added({**(getattr(build.objective, "clear_added", None) or {}), **is_clear})
             mods, notes = mods + is_mods, notes + is_notes
         build.cond_chains = 0.0  # (PARSE18 row 2: Build.added_stats -> objective.clear_estimate's chains)
         cc_extra = 0.0
