@@ -53,13 +53,21 @@ FRONT_PER_KEY = 4  # (readings kept for one pattern of other misses: a search bo
 MAX_KEYS = 24  # (patterns kept per mode: a search bound)
 NO_WORSE = 1e-6  # (a miss "no worse" than the delivered build's: within float noise)
 MODES = ("full", "main")
-WATCH_KEYS = ("seen", "kept", "snapshots", "snapshot_seconds", "dropped")
+# (GEMR35; the MANAGER DECISION 19 Dec 08:47, option (a), logged in OPEN_QUESTIONS; THE USER may overrule) A request
+# floor's miss may be WORSE than the delivered build's by up to TOLERANCE (5 points of the requirement: amounts are the
+# share of the requirement short, 0.418 = 41.8% short), said in the advice's text; a game limit stays strict (no worse
+# at all). Why: POE2T34620, bt8: a 4,332.7 DPS rule-breaker against the delivered 124.9 was withheld only because its
+# Life miss was 41.8% against 40.7% (a mid-search reading's gear isn't finished, so its misses run a little worse almost
+# always). LABELLED: 5 points is the manager's choice, not game data. POE2_SEARCH_ALT_ADVICE_TOLERANCE overrides it.
+TOLERANCE = float(os.environ.get("POE2_SEARCH_ALT_ADVICE_TOLERANCE", "0.05") or "0.05")
+WATCH_KEYS = ("seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped")
+BATCH_FLAG = "alt_batch"  # (GEMR35: Build._deltas sets it on the objective while it scores a batch of what-ifs)
 
 
 class Recorder:
     """The rule-breaking readings one search task kept (on Objective.alt_recorder)."""
 
-    __slots__ = ("fronts", "seq", "pending", "seen", "kept", "snapshots", "snapshot_seconds", "dropped")
+    __slots__ = ("fronts", "seq", "pending", "seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped")
 
     def __init__(self) -> None:
         self.fronts: dict[str, dict[str, list[dict]]] = {m: {} for m in MODES}  # mode -> pattern key -> readings
@@ -70,6 +78,7 @@ class Recorder:
         self.snapshots = 0  # setups read (one groups() call each)
         self.snapshot_seconds = 0.0
         self.dropped = 0  # readings forgotten (a press rate past the fight)
+        self.batch_skipped = 0  # (GEMR35) rule-breaking batch what-ifs not watched (BATCH_FLAG)
 
 
 def recorder(objective: Any) -> Recorder:
@@ -100,6 +109,11 @@ def other_misses(found: list[tuple[str, float, Any]]) -> dict[str, float] | None
         elif hard is not None and amount > 0:  # (True: a game limit; False: a request floor. None, a soft floor)
             misses[label] = max(misses.get(label, 0.0), round(float(amount), 6))
     return misses if hit else None
+
+
+def game_limits(found: list[tuple[str, float, Any]]) -> list[str]:
+    """(GEMR35) The labels among a reading's misses that are game limits (hard True): no TOLERANCE for them."""
+    return sorted({label for label, amount, hard in found if hard is True and amount > 0 and label != involvement.LABEL})
 
 
 def breaks_only_named_main(found: list[tuple[str, float, Any]]) -> bool:
@@ -143,6 +157,15 @@ def note(objective: Any, stats: dict, value: float) -> None:
         misses = other_misses(cached[1])
         if misses is None:
             return
+        if getattr(objective, BATCH_FLAG, False):
+            # (GEMR35, POE2T34624: bt8's 3,412.9 DPS "alternative" was a gemDeltas batch case putting Concussive Runes in
+            # Toxic Growth's group: PoB's nonstop shockwave, which MECHB79's Heavy Stun model cuts toward 0 on the boss,
+            # never ran for it) a batch what-if is scored with the build's current model output, not the case's
+            # (SEARCHB5: "one the models cut reads too high"), so it isn't watched; a held build and the settled trials
+            # (the gem / item re-score trials, models run) are
+            rec = recorder(objective)
+            rec.batch_skipped += 1
+            return
         if number_of(getattr(objective, "points_slack", 0.0)) > 0:
             return  # (AUDIT91 A67-245: a screen lifted the points limit (jewels' unlock screen): over budget is no setup)
         rec = recorder(objective)
@@ -159,7 +182,8 @@ def note(objective: Any, stats: dict, value: float) -> None:
         rows = objective.involved_rows(stats)
         rep = involvement.report(rows) if rows else {"share": None, "sources": []}
         entry = {**probe, "value": round(float(value), 4), "share": rep.get("share"),
-                 "sources": (rep.get("sources") or [])[:TOP_SOURCES], "setup": None, "mode": mode}
+                 "sources": (rep.get("sources") or [])[:TOP_SOURCES], "setup": None, "mode": mode,
+                 "limits": game_limits(cached[1])}  # (GEMR35: no TOLERANCE on these)
         if insert(fronts, entry):
             rec.kept += 1
             rec.seq += 1
@@ -183,6 +207,137 @@ def on_commit(build: Any) -> None:
         scales = getattr(build.objective, "press_scales", None) or {}
         entry["setup"] = setup_of(build.groups(), getattr(build, "equipped", None) or {}, models.press_choices(build),
                                   scales.get(models.MAIN_TIME))
+        rec.snapshots += 1
+        rec.snapshot_seconds += time.perf_counter() - start
+    except Exception:  # noqa: BLE001
+        return
+
+
+# (GEMR35; the manager 19 Dec 08:59: "an alternative that says 'a 23x stronger setup exists' but can't say WHAT it is
+# isn't usable") Most rule-breaking readings are WHAT-IFS: a batch case (Build._deltas: gemDeltas / itemDeltas /
+# nodeDeltas / characterRuneDeltas / squireGearDeltas) or a trial the build makes and undoes (an item equipped, a gem
+# group set, then put back), scored on top of the build without the build holding it, so on_commit never read their
+# setup (POE2T34622: 3,412.9 DPS, "its exact gems and items weren't recorded"). on_whatif: when such a reading has just
+# been kept as the TOP of its pattern's front (bounded: FRONT_PER_KEY x MAX_KEYS x 2 modes at most, one groups() call
+# each), it reads the build's setup at that moment (the base the case was tried on) and the case's change in plain
+# words (describe_case); the advice shows both. A PoB code isn't made for it: the build doesn't hold the case (an
+# export would be the base's, not the setup's) and an exportXml per new best is not cheap.
+def item_label(raw: str | None) -> str:
+    """An item's name (and base, when it differs) from its raw text; "" unread."""
+    lines = [x.strip() for x in (raw or "").splitlines() if x.strip()]
+    for i, line in enumerate(lines):
+        if line.lower().startswith("rarity:"):
+            name = lines[i + 1] if i + 1 < len(lines) else ""
+            base = lines[i + 2] if i + 2 < len(lines) and line.split(":", 1)[1].strip().upper() in ("RARE", "UNIQUE")                 and not lines[i + 2].startswith("-") and ":" not in lines[i + 2] else ""
+            return f"{name} ({base})" if base and base != name else name
+    return lines[0] if lines and ":" not in lines[0] else ""
+
+
+def _group_skill(group: dict) -> str:
+    return next((x["name"] for x in group.get("gems") or [] if x.get("name") and not x.get("support")), "")
+
+
+def describe_case(method: str, case: dict | None, groups: list[dict] | None = None,
+                  nodes: dict | None = None) -> list[str]:
+    """The change a what-if case makes, in plain words ([] for none / an unknown kind)."""
+    if not case:
+        return []
+    by_index = {g.get("index"): g for g in groups or []}
+    if method == "gemDeltas":
+        if case.get("newGroup"):
+            return ["adds the skill group " + " + ".join(case["newGroup"])]
+        group = by_index.get(case.get("group")) or {}
+        gems = [x for x in group.get("gems") or []]
+        slot = int(case.get("slot") or 0)
+        old = gems[slot - 1]["name"] if 0 < slot <= len(gems) else None
+        where = _group_skill(group) or f"group {case.get('group')}"
+        if case.get("remove"):
+            return [f"removes {old or 'a gem'} from {where}'s group"]
+        return [f"puts {case.get('gem')} into {where}'s group" + (f" in place of {old}" if old and old != case.get("gem")
+                                                                    else "")]
+    if method in ("itemDeltas", "squireGearDeltas"):
+        return [f"wears {item_label(case.get('raw')) or 'nothing'} in {case.get('slot')}"]
+    if method == "characterRuneDeltas":
+        return [f"socket {case.get('rune') or 'no rune'} in {case.get('slot')}"]
+    if method == "nodeDeltas":
+        name = lambda n: ((nodes or {}).get(n) or {}).get("name") or f"node {n}"  # noqa: E731
+        out = []
+        if case.get("add"):
+            out.append("allocates " + ", ".join(name(n) for n in list(case["add"])[:6])
+                       + (f" and {len(case['add']) - 6} more" if len(case["add"]) > 6 else ""))
+        if case.get("remove"):
+            out.append("refunds " + ", ".join(name(n) for n in list(case["remove"])[:6])
+                       + (f" and {len(case['remove']) - 6} more" if len(case["remove"]) > 6 else ""))
+        if case.get("switch"):
+            out.append(f"switches {name(case['switch'][0])}")
+        return out
+    return []
+
+
+def apply_case(setup: dict, method: str, case: dict | None, groups: list[dict] | None = None,
+               is_support=lambda name: False) -> dict:
+    """(GEMR35) `setup` (setup_of the build the case was tried on) with the case's gem / item change made, so the
+    advice shows the setup as it was scored (POE2T34623: Concussive Runes, put into Toxic Growth's group, did 86% of the
+    damage but wasn't in the build's groups). Tree and rune cases change no group or item: as it was."""
+    if not case:
+        return setup
+    out = {**setup, "groups": [dict(g, supports=list(g["supports"]), also=list(g["also"]))
+                               for g in setup.get("groups") or []], "gear": dict(setup.get("gear") or {})}
+    if method == "gemDeltas":
+        if case.get("newGroup"):
+            names = list(case["newGroup"])
+            actives = [n for n in names if not is_support(n)]
+            if actives:
+                out["groups"].append({"skill": actives[0], "also": actives[1:], "enabled": True,
+                                      "supports": [n for n in names if is_support(n)]})
+            return out
+        group = next((g for g in groups or [] if g.get("index") == case.get("group")), None)
+        skill = _group_skill(group or {})
+        target = next((g for g in out["groups"] if g["skill"] == skill), None)
+        if target is None:
+            return out
+        gems = [x for x in (group or {}).get("gems") or [] if x.get("name")]
+        slot = int(case.get("slot") or 0)
+        old = gems[slot - 1]["name"] if 0 < slot <= len(gems) else None
+        for bucket in ("supports", "also"):
+            if old in target[bucket] and old != case.get("gem"):
+                target[bucket].remove(old)
+        name = case.get("gem")
+        if name and not case.get("remove") and name != skill and name not in target["supports"] + target["also"]:
+            target["supports" if is_support(name) else "also"].append(name)
+        return out
+    if method in ("itemDeltas", "squireGearDeltas") and case.get("slot"):
+        label = item_label(case.get("raw"))
+        if label:
+            out["gear"][case["slot"]] = label
+        else:
+            out["gear"].pop(case["slot"], None)
+    return out
+
+
+def on_whatif(build: Any, method: str, case: dict | None, stats: dict) -> None:
+    """(GEMR35, the note above) A what-if just scored (`stats`, its `case` by `method`): if the watch kept it as the top
+    of its pattern's front, read the build's setup now and the case's change. Never raises."""
+    try:
+        rec = getattr(build.objective, "alt_recorder", None)
+        if rec is None or rec.pending is None or rec.pending[0] is not stats:
+            return
+        entry = rec.pending[1]
+        rec.pending = None
+        front = rec.fronts.get(entry.get("mode", "full"), {}).get(_key(entry["misses"])) or []
+        if not front or front[0] is not entry:
+            return  # (bounded: only a pattern's top reading gets a snapshot)
+        start = time.perf_counter()
+        from builder.search import models
+
+        groups = build.groups()
+        scales = getattr(build.objective, "press_scales", None) or {}
+        ctx = getattr(build, "ctx", None)
+        known = getattr(ctx, "all_gems", None) or getattr(ctx, "gems", None) or {}
+        entry["setup"] = apply_case(setup_of(groups, getattr(build, "equipped", None) or {}, models.press_choices(build),
+                                             scales.get(models.MAIN_TIME)), method, case, groups,
+                                    lambda n: bool((known.get(n) or {}).get("support")))
+        entry["whatif"] = describe_case(method, case, groups, getattr(getattr(build, "ctx", None), "nodes", None))
         rec.snapshots += 1
         rec.snapshot_seconds += time.perf_counter() - start
     except Exception:  # noqa: BLE001
@@ -239,7 +394,8 @@ def task_field(objective: Any) -> dict | None:
     if not ON or rec is None:
         return None
     return {"fronts": _copy_fronts(rec.fronts), "seen": rec.seen, "kept": rec.kept, "snapshots": rec.snapshots,
-            "snapshot_seconds": round(rec.snapshot_seconds, 4), "dropped": rec.dropped}
+            "snapshot_seconds": round(rec.snapshot_seconds, 4), "dropped": rec.dropped,
+            "batch_skipped": rec.batch_skipped}
 
 
 def better(kept: dict | None, field: dict | None) -> dict | None:
@@ -257,9 +413,32 @@ def better(kept: dict | None, field: dict | None) -> dict | None:
     return {"fronts": fronts, **{k: round((kept.get(k) or 0) + (field.get(k) or 0), 4) for k in WATCH_KEYS}}
 
 
-def watch(pooled: dict | None) -> dict | None:
-    """The watch's cost over the run (readings seen / kept, setups read and their seconds, readings dropped)."""
-    return {k: pooled.get(k) for k in WATCH_KEYS} if pooled else None
+def watch(pooled: dict | None, final: dict | None = None) -> dict | None:
+    """The watch's cost over the run (readings seen / kept, setups read and their seconds, readings dropped). With the
+    delivered build (GEMR35: POE2T34618, bt8 saw 93 rule-breakers, kept 15, and no advice, and the result couldn't say
+    why): why it did or didn't fire: the best kept reading's DPS (any mode), the best QUALIFYING one's (qualifies(), the
+    delivered build's requirement basis) and the DPS it needed (the delivered DPS x (1 + MARGIN)). Read-only."""
+    if not pooled:
+        return None
+    out = {k: pooled.get(k) for k in WATCH_KEYS}
+    if final is not None:
+        kept = [e for m in MODES for entries in ((pooled.get("fronts") or {}).get(m) or {}).values() for e in entries]
+        best = best_qualifying(pooled, final)
+        top = max(kept, key=lambda e: number_of(e.get("dps")), default=None)
+        basis = delivered_misses(final)
+        # (the requirements that keep the best kept reading out: each it misses that the delivered build meets, or
+        # misses by more: {label: [its miss, the delivered build's]})
+        out["best_kept_blocked_by"] = {k: [round(number_of(v), 4), round(basis.get(k, 0.0), 4)]
+                                       for k, v in sorted((top or {}).get("misses", {}).items())
+                                       if not qualifies({"misses": {k: v}, "limits": top.get("limits") or ()}, basis)
+                                       } if top else {}
+        out["best_kept_mode"] = top.get("mode", "full") if top else None
+        out["best_kept_share"] = top.get("share") if top else None
+        out.update({"best_kept_dps": round(max((number_of(e.get("dps")) for e in kept), default=0.0), 1),
+                    "best_qualifying_dps": round(number_of(best["dps"]), 1) if best else None,
+                    "best_qualifying_mode": best.get("mode", "full") if best else None,
+                    "needed_dps": round(number_of(final.get("dps")) * (1.0 + MARGIN), 1)})
+    return out
 
 
 def delivered_misses(final: dict) -> dict[str, float]:
@@ -274,7 +453,16 @@ def delivered_misses(final: dict) -> dict[str, float]:
 
 def qualifies(entry: dict, delivered: dict[str, float]) -> bool:
     """The manager's basis (13 Dec 14:57): it misses no requirement the delivered build meets, each no worse."""
-    return all(k in delivered and v <= delivered[k] + NO_WORSE for k, v in entry["misses"].items())
+    limits = set(entry.get("limits") or ())  # (GEMR35: game limits strict; a request floor within TOLERANCE)
+    return all(v <= delivered.get(k, 0.0) + (NO_WORSE if k in limits else TOLERANCE + NO_WORSE)
+               and (k in delivered or k not in limits) for k, v in entry["misses"].items())
+
+
+def worse_misses(entry: dict, delivered: dict[str, float]) -> list[tuple[str, float, float]]:
+    """(GEMR35) [(label, its miss, the delivered build's)] for each request floor this reading misses by more than the
+    delivered build (within TOLERANCE, or it wouldn't qualify)."""
+    return [(k, v, delivered.get(k, 0.0)) for k, v in sorted(entry["misses"].items())
+            if v > delivered.get(k, 0.0) + NO_WORSE]
 
 
 def best_qualifying(pooled: dict, final: dict) -> dict | None:
@@ -343,11 +531,19 @@ def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
             "changes": diff, "margin": MARGIN, "confidence": CONFIDENCE,
             "mode": alt.get("mode", "full"),  # (A67-244: "full" like the delivered build; "main": main-group DPS only)
             "delivered_meets_rule": delivered_meets_rule(final),  # (None: not read)
-            # (the manager 13 Dec 14:57) the requirements it also misses, each no worse than this build misses it
+            # (the manager 13 Dec 14:57) the requirements it also misses, each no worse than this build misses it, but
+            # (GEMR35, the manager 19 Dec 08:47) a request floor may be worse by up to TOLERANCE: those listed here
             "also_misses": also,
+            "worse_misses": [{"requirement": k, "short": round(v, 4), "delivered_short": round(d, 4)}
+                             for k, v, d in worse_misses(alt, delivered_misses(final))],
+            "tolerance": TOLERANCE,
+            # (GEMR35, the manager 08:59) WHAT the setup is: its skill groups and items (the build's at the moment it
+            # was read) and, for a what-if, the change tried on top (None / []: not recorded)
+            "setup": alt.get("setup"), "whatif": alt.get("whatif") or [],
             "breaks": f"{named} is involved in {_pct(alt.get('share'))} of this setup's damage, under the "
                       f"> {involvement.INVOLVED_SHARE:.0%} your request asks for, so it is not the delivered build",
-            "text": advice_text(named, alt, delivered, gain, takers, diff, delivered_meets_rule(final)),
+            "text": advice_text(named, alt, delivered, gain, takers, diff, delivered_meets_rule(final),
+                                worse_misses(alt, delivered_misses(final))),
             "watch": watch(pooled)}
 
 
@@ -361,7 +557,7 @@ def _pct(share: Any) -> str:
 
 
 def advice_text(named: str, alt: dict, delivered: float, gain: float | None, takers: list[dict], diff: dict,
-                meets: bool | None = None) -> str:
+                meets: bool | None = None, worse: list[tuple[str, float, float]] = ()) -> str:
     """The plain-English note (Run.result's notes)."""
     head = (f"Alternative advice: the search also saw a setup with {alt['dps']:,.0f} boss DPS"
             + (f", {gain:.0%} more than this build's {delivered:,.0f}" if gain is not None else "")
@@ -385,9 +581,13 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
             bits = ([f"adds {', '.join(s['add'])}"] if s["add"] else []) + (
                 [f"removes {', '.join(s['remove'])}"] if s["remove"] else [])
             parts.append(f"{s['skill']} " + " and ".join(bits))
-        if diff["gear"]:
-            parts.append("different items in " + ", ".join(g["slot"] for g in diff["gear"][:5])
-                         + (f" and {len(diff['gear']) - 5} more slots" if len(diff["gear"]) > 5 else ""))
+        worn = [g for g in diff["gear"] if g["alternative"]]  # (GEMR35: the items by name, not only their slots)
+        empty = len(diff["gear"]) - len(worn)
+        if worn:
+            parts.append("different items: " + ", ".join(f"{g['slot']} {g['alternative']}" for g in worn[:5])
+                         + (f" and {len(worn) - 5} more" if len(worn) > 5 else ""))
+        if empty:
+            parts.append(f"{empty} slot{'s' if empty > 1 else ''} still empty when it was read")
         for row in diff.get("press") or []:
             parts.append(f"it uses {row['skill']} {number_of(row['alternative']):.2g} times a second (this build: "
                          f"{number_of(row['delivered']):.2g})")
@@ -395,12 +595,24 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
             parts.append("it has this build's gems and items: the difference is in how it's played")
         if diff.get("main_time") is not None:
             parts.append(f"{named} gets {number_of(diff['main_time']):.0%} of your time in it")
+        if alt.get("whatif"):  # (GEMR35: a what-if: the change tried on the build of that moment)
+            parts.append("on that build the search tried: " + "; ".join(alt["whatif"][:3]))
+        groups = [g for g in ((alt.get("setup") or {}).get("groups") or []) if g.get("enabled", True)]
+        lead = sorted(groups, key=lambda g: g["skill"] not in {t["name"] for t in takers})[:3]
+        if lead:  # (GEMR35: its skills with their supports, the ones that take over first)
+            parts.append("its skills: " + "; ".join(g["skill"] + (f" with {', '.join(g['supports'])}" if g["supports"]
+                                                                  else "") for g in lead))
     else:
         parts.append("its exact gems and items weren't recorded (it was read as a what-if, not a held build)")
-    also = sorted(alt.get("misses") or {})
+    worse_of = {k: (v, d) for k, v, d in worse}
+    also = [k for k in sorted(alt.get("misses") or {}) if k not in worse_of]
     if also:
         parts.append("like this build it also misses " + ", ".join(also[:4])
                      + (f" and {len(also) - 4} more" if len(also) > 4 else "") + " (each by no more than this build)")
+    for k, (v, d) in sorted(worse_of.items()):  # (GEMR35: a request floor within TOLERANCE, said plainly)
+        parts.append(f"this setup needs about {v - d:.0%} more of your {k} requirement to match this build "
+                     f"({v:.0%} short of it, this build {d:.0%} short)" if d > 0 else
+                     f"this setup falls {v:.0%} short of your {k} requirement, which this build meets")
     tail = (f" It is a mid-search reading ({CONFIDENCE} confidence: its gear and tree weren't finished for it), shown "
             f"because it beats this build by at least {MARGIN:.0%}. To try it, drop the main-skill requirement or name "
             + (takers[0]["name"] if takers else "the skill that takes over") + " as the main skill.")
@@ -408,6 +620,6 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
         ("; " + "; ".join(parts[1:])) if len(parts) > 1 else "") + "." + tail
 
 
-__all__ = ["ON", "MARGIN", "Recorder", "recorder", "note", "on_commit", "mark", "forget_since", "task_field", "better",
+__all__ = ["ON", "MARGIN", "TOLERANCE", "game_limits", "worse_misses", "Recorder", "recorder", "note", "on_commit", "mark", "forget_since", "task_field", "better",
            "advise", "setup_of", "differences", "breaks_only_named_main", "other_misses", "qualifies", "best_qualifying",
            "delivered_misses", "insert", "watch"]

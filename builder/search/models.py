@@ -5608,13 +5608,27 @@ def curse_gem_names(gems: dict) -> list[str]:
                   if "AppliesCurse" in ((gem or {}).get("skillTypes") or ()))
 
 
-def curse_level_capped(use: "CurseUse", stats: dict) -> "CurseUse":
+# (GEMR35; ROLES11 POE2T34247 via GEM13, RESEARCH90 R90-4 scratch/manager/research/item-curse-on-event-level-r90.md) An
+# ITEM's own curse (Rondel de Ezo / its Legacy rune: "Curse Enemies with Enfeeble on Block"; PoB grants it at level 1,
+# ModParser triggerExtraSkill) has no gem to level, and the game data gives it no level (R90-4 item 2, HIGH that none is
+# stated). R90-4 recommends the HEADLINE "applies to the boss" (MEDIUM-LOW: a level-65 rune whose only curse touches
+# nothing above level 20 would be pointless) and "level 1, cap 20: never on the boss" (PoB's reading, LOW-MEDIUM) as the
+# ROW; before, the cap zeroed it and the note said "Level the gem to 18", which can't be followed. An item's own curse
+# here: the first gem of a group an item grants (the bridge's group fromItem; PoB puts the granted skill first), so a
+# curse gem the player socketed into an item-granted meta (Bijouborne's Cast on Charm Use) keeps its gem's cap.
+def curse_level_capped(use: "CurseUse", stats: dict, item: bool = False) -> "CurseUse":
     """(MECH100) `use` with no share when its gem's level cap (stats["_curse_level_caps"], by name) is under the boss's
-    level (stats["_boss_level"]); unchanged with no cap read, a cap of 0 (gem level 18+) or no boss level."""
+    level (stats["_boss_level"]); unchanged with no cap read, a cap of 0 (gem level 18+) or no boss level. `item`
+    (GEMR35): an item's own curse keeps its share, the cap a row (the note above)."""
     cap = number((stats.get("_curse_level_caps") or {}).get(use.name))
     level = number(stats.get("_boss_level"))
     if cap <= 0 or level <= 0 or level <= cap:
         return use
+    if item:
+        return replace(use, how=use.how + (
+            f"; an item's curse: counted on the boss (RESEARCH90 R90-4, MEDIUM-LOW: the game gives the item's curse no "
+            f"level); row: at PoB's level 1 it can't curse enemies above level {cap:g} and the boss is level "
+            f"{level:g}, so it would never be on the boss (LOW-MEDIUM)"))
     return replace(use, share=0.0, by_hand=False, lapse=False, hexblast=False,
                    how=(f"its gem level can't curse enemies above level {cap:g} (skill_curses_cannot_apply_to_targets_"
                         f"above_level) and the boss is level {level:g}: never on the boss (PoB applies it anyway). "
@@ -6012,7 +6026,8 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
             if name == REPULSION:  # (MECH93: on the boss only until the next Hit; R35-25)
                 rate = number(rates[name]) if meta is not None and rates is not None and name in rates else None
                 uses[-1] = repulsion_use(uses[-1], stats, gems, "Blasphemy" in types or meta is not None, rate)
-            uses[-1] = curse_level_capped(uses[-1], stats)  # (MECH100: under gem level 18, a cap below the boss's level)
+            uses[-1] = curse_level_capped(  # (MECH100: under gem level 18, a cap below the boss's level)
+                uses[-1], stats, item=bool(group.get("fromItem")) and bool(present) and present[0]["name"] == name)
         if zone:  # (every curse this group applies is laid as the support's area, the Blasphemy aura excepted)
             uses[before:] = [curse_zone_walk(u, zone, stats) if "Blasphemy" not in u.how else u for u in uses[before:]]
     hits = hits_per_second(stats) > 0
@@ -37088,10 +37103,25 @@ GLORY_BOOSTED_KEY = "_boosted_share"  # (= r10_models10.BOOSTED_KEY: (b, how))
 # implicit table). Read as each Glory skill gaining N a kill (the generic "generate", as GLORY_FLAT's "Skills which
 # require Glory generate": MEDIUM), at the enemies the build kills a second (Assumptions.glory_stats' GLORY_KILLS_KEY:
 # build.kills[0], models.kill_rate: the boss preset's adds or a mapping request's packs; a lone boss 0, said: its own
-# death ends the fight). Not scaled by "increased Glory generation" (the flat lines' lower reading). Not read here: the
-# support's "Supported Skills generate N Glory when you kill an enemy" (one supported skill's; a gem line, not this text).
+# death ends the fight). Not scaled by "increased Glory generation" (the flat lines' lower reading). The support's
+# "Supported Skills generate N Glory when you kill an enemy" (one supported skill's; a gem line, not this text): GEMR34's
+# GLORY_KILL_SUPPORTED below.
 GLORY_KILL = re.compile(r"^generate (\d+(?:\.\d+)?) glory when you kill an enemy$", re.I)
 GLORY_KILLS_KEY = "_glory_kills"  # ((enemies killed a second, how), Assumptions.glory_stats from build.kills)
+# (GEMR34; the manager 18 Dec 04:03 FOR GEM, from MECHR34: an UNDERCOUNT, no reader) The support's form: Glorious
+# Carnage (SupportGloryOnKillPlayer, 1.0 game-27491293 sup_str.lua: constant gain_X_glory_when_an_enemy_is_killed 1;
+# gem_stat_descriptions "Supported Skills generate {0} Glory when you kill an enemy"; it requires SkillType.CanGainGlory)
+# gives ONLY the skill it supports N Glory a kill (RESEARCH127 E6, MEDIUM-LOW: the supported skill's own pool; a kill
+# after its instance ends leans counting). Read with GLORY_KILL's kills (GLORY_KILLS_KEY: the boss preset's adds, a lone
+# boss 0, said), added to the global line's N for that skill only, not scaled by increased Glory generation (the same
+# lower reading). GLORY_KILL_SUPPORTED holds {supported skill: N} (Assumptions._glory_kill_supported, from the build's
+# enabled groups). The stat's carriers (checked: gain_X_glory_when_an_enemy_is_killed, Stats row 27490, over every
+# game-27491293 table with a stat column, scratch/gemr34/statuse.py): GrantedEffectStatSets SupportGloryOnKillPlayer (the
+# one skill / support carrier: this map); Mods GloryOnKill1 / GloryOnKill2 / MaceImplicitGloryOnKill1 /
+# AssassinCoinWeaponMasteryRuin2 and PassiveSkills AscendancyDuelist1Style1Choice1Notable2 / Style3Choice3Notable2, which
+# show the global text (stat_descriptions) and are GLORY_KILL's above. poe2db not read: UNVERIFIED there.
+KILL_GLORY_SUPPORTS = {"Glorious Carnage": 1.0}
+GLORY_KILL_SUPPORTED = "_glory_kill_supported"
 
 
 def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | None = None,
@@ -37483,17 +37513,21 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             else:
                 how += (f"; 'Skills gain {lines['boosted']:g} Glory when you use a Boosted Skill': 0 (no Boosted use "
                         f"of the main skill: {b_how})")
-        if lines.get("kill"):  # (MECHR34: GLORY_KILL's note)
+        sup_kill = number((stats.get(GLORY_KILL_SUPPORTED) or {}).get(name))  # (GEMR34: GLORY_KILL_SUPPORTED's note)
+        per_kill = number(lines.get("kill")) + sup_kill
+        if per_kill > 0:  # (MECHR34: GLORY_KILL's note)
             kills, kills_how = stats.get(GLORY_KILLS_KEY) or (0.0, "the build's kill rate wasn't read")
             kills = max(number(kills), 0.0)
+            said = " + ".join(([f"'Generate {lines['kill']:g} Glory when you kill an enemy'"] if lines.get("kill") else [])
+                              + ([f"its support's 'Supported Skills generate {sup_kill:g} Glory when you kill an enemy'"]
+                                 if sup_kill > 0 else []))
             if kills > 0:
-                glory += lines["kill"] * kills
+                glory += per_kill * kills
                 gain_events += kills
-                extra.append(f"+{lines['kill'] * kills:.2f}/s from kills ({kills:.2f} enemies killed/s: {kills_how}; "
-                             f"{lines['kill']:g} Glory each)")
+                extra.append(f"+{per_kill * kills:.2f}/s from kills ({kills:.2f} enemies killed/s: {kills_how}; "
+                             f"{per_kill:g} Glory each: {said})")
             else:
-                how += (f"; 'Generate {lines['kill']:g} Glory when you kill an enemy': 0 (no enemy killed during the "
-                        f"fight: {kills_how})")
+                how += f"; {said}: 0 (no enemy killed during the fight: {kills_how})"
         if marked > 0:  # (MECHC26, H3-4: Quipolatl's Thesis)
             gain = marked / glory_kinds * lines["mark"] * cost * lines.get("store", 1.0)  # (R10 MECHCB1: line 625)
             glory += gain
@@ -39745,11 +39779,21 @@ def retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: flo
     bars, read = 0.0, False
     if "StunThreshold" in stats:
         scale = 2.0 if any(recovery.RAISED_DOUBLE.match(t.strip()) for t in texts) else 1.0
-        buildups, _ = recovery.heavy_buildups(stats, scale)
-        bars, read = sum(w * b for w, b in buildups), bool(buildups)
-    if bars >= 1:
-        return RetaliateTaps(0.0, 0.0, 0.0, 0.0, f"Raise Shield taps: a blocked hit fills {bars:.0%} of the bar on "
-                                                 "average, so a tap Heavy Stuns you: no taps (the lower reading)")
+        # (GEMR35, PARSE21: one hit-mix reader, r10_gemr1.hit_mix) each hit from the mix: the player taps only into
+        # the hits that don't fill the bar alone (a tap timed to one that does would Heavy Stun you), so the tap rate
+        # is capped at their share of the blockable hits and b is their mean buildup
+        from builder.search import r10_gemr1
+        buildups, _ = r10_gemr1.hit_mix(stats, scale)
+        read = bool(buildups)
+        safe = [(w, b) for w, b in buildups if b < 1]
+        safe_w = sum(w for w, _ in safe)
+        all_w = sum(w for w, _ in buildups)
+        if read and safe_w <= 0:
+            return RetaliateTaps(0.0, 0.0, 0.0, 0.0, "Raise Shield taps: every blockable boss hit fills the bar alone, "
+                                                     "so a tap Heavy Stuns you: no taps (the lower reading)")
+        bars = sum(w * b for w, b in safe) / safe_w if safe_w > 0 else 0.0
+        if read and all_w > 0:
+            blockable *= safe_w / all_w
     evade = boss_hits.evade_block(stats)[0]
     hold = recovery.HEAVY_DECAY_DELAY + bars / recovery.HEAVY_DECAY_PER_SECOND
     cap = min(blockable, 1 / hold)

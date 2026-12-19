@@ -2943,6 +2943,47 @@ KINETIC_STAT = "damage_+%_final_per_5%_heavy_stun_threshold_buildup"
 KINETIC_ENTRY = "model-gemr7-kinetic-overload-buildup"
 
 
+# (GEMR35; the manager 19 Dec 07:43 FOR GEM from PARSE21, parse-3 18126cfc6 / 451dec25d) ONE hit-mix reader of the bar:
+# before, the gem lane's Heavy Stun readers (Kinetic Overload here, Retaliate's parry in support10, the Retaliate Raise
+# Shield taps in models) took ONE average blocked hit (sum(w x b) over recovery.heavy_buildups' per-type averages), so a
+# mix of small and large hits read as its mean (a big hit that fills the bar alone, or small ones that never do, lost).
+# hit_mix: parse-3's recovery.hit_mix (the preset's own skill hits, each one hit, else the per-type averages) where the
+# branch has it, else heavy_buildups (gem-10 before the train merges parse-3: the per-type list, still read per hit);
+# one reader, not a second model of the bar.
+def hit_mix(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, float]], str]:
+    """([(share of the boss's hits, bars one blocked / parried hit gives)], how): parse-3's reader where present."""
+    from builder.search import recovery
+    read = getattr(recovery, "hit_mix", None) or recovery.heavy_buildups
+    return read(stats, scale)
+
+
+def kinetic_mix(buildups: list[tuple[float, float]], per5: float, grid: int = 2000) -> tuple[float, float]:
+    """(the average MORE over the bar's climbs, expected blocked hits to fill it) when each blocked hit is drawn from
+    `buildups` [(chance, bars)] (the rest build nothing but still pass a gap): the renewal over the bar in 1/grid steps,
+    MORE at each hit's release taken at the bar before that hit (as kinetic_factor's B_j), averaged over the hits of a
+    climb (a release each blocked-hit gap, as before). (1.0, 0) when no hit builds any."""
+    probs: dict[int, float] = {}
+    for w, b in buildups:
+        if w > 0 and b > 0:
+            k = max(1, math.ceil(b * grid - 1e-9))
+            probs[k] = probs.get(k, 0.0) + w
+    hit = min(sum(probs.values()), 1.0)
+    if hit <= 0:
+        return 1.0, 0.0
+    small = sorted((k, p) for k, p in probs.items() if k < grid)
+    more_sum, hits = [0.0] * (grid + 1), [0.0] * (grid + 1)
+    for x in range(grid - 1, -1, -1):
+        m = 1 + per5 / 100 * math.floor(x * 100 / grid / 5 + 1e-9)
+        tm, th = m, 1.0
+        for k, p in small:
+            if x + k >= grid:
+                break
+            tm += p * more_sum[x + k]
+            th += p * hits[x + k]
+        more_sum[x], hits[x] = tm / hit, th / hit
+    return more_sum[0] / hits[0], hits[0]
+
+
 def kinetic_factor(mean: float, per5: float) -> tuple[float, int]:
     """(the average MORE over the bar's climb, blocked hits to fill it) for a mean buildup a hit (bars)."""
     if mean <= 0:
@@ -2963,15 +3004,16 @@ def kinetic_overload_for(assumptions, main, forbidden=frozenset()) -> tuple[list
     per5 = number(own.get(KINETIC_STAT)) or 10.0
     stats, support, texts = recovery._heavy_stun_reads(build, main.name)
     scale, what = recovery.heavy_stun_scale(texts, support, channel=True)
-    buildups, how = recovery.heavy_buildups(stats, scale)
-    mean = sum(w * b for w, b in buildups)
-    more, hits = kinetic_factor(mean, per5)
+    buildups, how = hit_mix(stats, scale)  # (GEMR35: each blocked hit from the mix, not one average)
+    more, fill = kinetic_mix(buildups, per5)
+    hits = round(fill, 1)
     share, _rate, stun_how = recovery.channel_heavy_stun(stats, scale)
     factor = more * (1 - share)
     label = f"{main.name}: more damage per 5% Heavy Stun buildup on you*"
     note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": KINETIC_ENTRY,
-            "basis": (f"{per5:g}% more per 5% of your Heavy Stun bar at release; the bar climbs {mean:.0%} a blocked "
-                      f"boss hit ({how}), a Heavy Stun every {hits} blocked hits: x{more:.3f} averaged over the climb; "
+            "basis": (f"{per5:g}% more per 5% of your Heavy Stun bar at release; the bar climbs by each blocked boss "
+                      f"hit's buildup ({how}), a Heavy Stun every {hits:g} blocked hits on average: x{more:.3f} "
+                      f"averaged over the climb; "
                       f"{stun_how}: x{1 - share:.3f} for the time stunned. Not applied: the raised crossbow's Block of "
                       "every Blockable hit and no Evasion (a defence gap, labelled)"
                       + (f" (threshold: {', '.join(what)})" if what else "")),
@@ -7095,6 +7137,18 @@ FOUL_EYE = "Foul Eye"
 FOUL_EYE_STALKER = "Lightless Stalker"
 FOUL_EYE_ENTRY = "model-gemr28-foul-eye-beam"
 FOUL_EYE_INPUT = "FoulEyeBeam"
+# (GEMR34; the manager 19 Dec 06:01, THE USER's named-main rule, memory named-main-involvement: "it's fine if the main
+# skill actually triggers other skills to go off") Who triggers the eyes, for the named main's involvement check
+# (involvement.owned_weight through Objective.added_owners): an eye comes at 20% a Hit under the Gaze from YOUR Hits (the
+# main's), the Lightless Stalker's and the eyes' own beams (foul_eye_fight's three sources). Headline (GEMR35, the
+# MANAGER DECISION 19 Dec, OPEN_QUESTIONS.md, THE USER may overrule): by LINEAGE, "what it triggers" read transitively:
+# an eye an eye's beam triggered counts for whoever STARTED the chain, its first ancestor's source, so the main's part
+# is own / (own + Stalker) (each seed eye carries the same expected self-fed descendants at the steady state, whatever
+# its source, so the self-fed eyes split as their seeds). Row: the DIRECT reading (GEMR34's old headline), each eye for
+# the Hit that triggered it, own / (own + Stalker + beams), the lower reading for the main.
+# Published as build.foul_eye_owners ({skill: DPS}); assumptions puts it under the added source's name.
+FOUL_EYE_OWNERS = "foul_eye_owners"
+FOUL_EYE_SOURCE = "Foul Eye Beam"  # (involvement.added_named's name for the FoulEyeBeam input)
 FOUL_EYE_EFFECTIVENESS = (1.0499999523162842, 0.25, 0.03449999913573265)  # (base, incremental, damage incremental)
 FOUL_EYE_ROLL = (0.8, 1.2)
 FOUL_EYE_DAMAGE_MULT = 0.70  # (MonsterVarieties PhantasmalEye DamageMultiplier 70)
@@ -7219,6 +7273,10 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
     if not rules10.on() or FOUL_EYE_ENTRY in forbidden:
         return [], []
     build = assumptions.build
+    try:
+        setattr(build, FOUL_EYE_OWNERS, {})  # (GEMR34: none until this resolve's eyes are read)
+    except Exception:
+        pass
     rows = (build.call("activeSkills", levelStats=[FOUL_EYE_STALKER, FOUL_EYE]) or {}).get("skills") or []
     stalker = next((r for r in rows if r.get("name") == FOUL_EYE_STALKER and not r.get("disabled")), None)
     if stalker is None:
@@ -7246,6 +7304,16 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
     if dps <= 0:
         return [], []
     steady, steady_eyes = foul_eye_fight(others, 0.0, gaze, self_feed=True)
+    fed = own + FOUL_EYE_STALKER_HITS + steady  # (the direct impetus at the steady state: the row)
+    seeds = own + FOUL_EYE_STALKER_HITS  # (GEMR35: the lineage headline, FOUL_EYE_OWNERS' note)
+    owners = {k: dps * v / seeds for k, v in ((main.name if main is not None else "", own),
+                                              (FOUL_EYE_STALKER, FOUL_EYE_STALKER_HITS))
+              if k and v > 0} if seeds > 0 else {}
+    try:
+        setattr(build, FOUL_EYE_OWNERS, owners)
+    except Exception:  # (a frozen test double)
+        pass
+    lineage = own / (own + FOUL_EYE_STALKER_HITS) if own + FOUL_EYE_STALKER_HITS > 0 else 0.0
     # (GEMR29 row 3) the rows for the parts left out of the headline
     s_more_raw = stalker.get("minionHitMore")
     s_more = number(s_more_raw) if s_more_raw is not None and number(s_more_raw) > 0 else more
@@ -7288,7 +7356,13 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
                  f"expiring or replaced at the Limit 'dies', and whether it's within 2 m of the boss): "
                  f"{WATCHER_EXPLODE:.0%} of an eye's {eye_life:,.0f} Life (PoB's ally Life at level {level:g} x"
                  f"{FOUL_EYE_LIFE_MULT:.2f}; your minion Life modifiers not read) +{blast_dps:,.1f} DPS more",
-                 "not counted (an UNDERCOUNT): minion Cast Speed on the beam"],
+                 "not counted (an UNDERCOUNT): minion Cast Speed on the beam",
+                 f"who triggers the eyes, for the named main's share (FOUL_EYE_OWNERS): headline by lineage (an eye "
+                 f"another eye's beam summoned counts for whoever started the chain; the manager's decision 19 Dec, "
+                 f"THE USER may overrule): {main.name if main is not None else 'the main'} {lineage:.0%}, the Stalker "
+                 f"{1 - lineage if seeds > 0 else 0:.0%}; row by the Hit that directly triggered each eye: the main "
+                 f"{own / fed if fed > 0 else 0:.0%}, the Stalker {FOUL_EYE_STALKER_HITS / fed if fed > 0 else 0:.0%}, "
+                 f"the eyes' own beams {steady / fed if fed > 0 else 0:.0%}"],
         "play": ("Keep Lightless Stalker summoned and keep hitting the boss: each Hit you or the Stalker land has a 20% "
                  f"chance to summon a Foul Eye: about {eyes:.1f} eyes up, +{dps:,.1f} DPS. Without the Stalker: none.")}
     return [models.added_input(FOUL_EYE_INPUT, dps)], [note]

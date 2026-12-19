@@ -712,7 +712,7 @@ def test_the_spirit_step_puts_a_curse_in_blasphemy(engine, monkeypatch):
     # MECH33: the Aura reaches the boss only inside your Presence, so a caster at range gains once it stands close
     # (checked with the level cap off, as for a curse at gem level 18 or more; the Blasphemy group the trial found put in
     # by hand, as the persistent step keeps it only once it pays)
-    monkeypatch.setattr(models, "curse_level_capped", lambda use, stats: use)
+    monkeypatch.setattr(models, "curse_level_capped", lambda use, stats, **_: use)  # (GEMR35: item=)
     build.set_group(gems=search.gems.blasphemy_gems(option[1]), label=BLASPHEMY_LABEL)
     search.resolve()
     cursed = [g for g in build.groups() if g["label"] == BLASPHEMY_LABEL]

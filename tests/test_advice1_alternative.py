@@ -269,3 +269,122 @@ def test_a_source_under_one_percent_takes_nothing_over():
         {"name": "computed outside PoB", "dps": 5.0, "weight": 0.0, "why": ""}]})
     out = advice.advise("Spark", advice.better(None, advice.task_field(o)), final(100.0))
     assert out["takes_over"] == ["Comet"] and "computed outside PoB" not in out["text"]
+
+
+def test_gemr35_the_watch_says_why_the_advice_did_or_didnt_fire():
+    """(GEMR35, POE2T34618: bt8 saw 93 rule-breakers and gave no advice, and the result couldn't say why) the watch
+    carries the best kept reading's DPS, the best qualifying one's and the DPS it needed; without the delivered build,
+    as before."""
+    pooled = {"seen": 2, "kept": 2, "snapshots": 0, "snapshot_seconds": 0.0, "dropped": 0,
+              "fronts": {"full": {"a": [{"dps": 300.0, "misses": {LIFE: 5.0}}],
+                                  "b": [{"dps": 140.0, "misses": {}}]}, "main": {}}}
+    final = {"dps": 125.0, "deficits": []}
+    w = advice.watch(pooled, final)
+    assert w["best_kept_dps"] == 300.0 and w["best_qualifying_dps"] == 140.0 and w["needed_dps"] == 156.2
+    assert w["best_qualifying_mode"] == "full" and w["best_kept_blocked_by"] == {LIFE: [5.0, 0.0]}
+    assert advice.advise("Toxic Growth", pooled, final) is None  # (140 < 156.25: under the margin)
+    assert set(advice.watch(pooled)) == set(advice.WATCH_KEYS)
+
+
+def test_gemr35_a_request_floor_may_be_worse_within_the_tolerance_and_the_text_says_so():
+    """(GEMR35; the manager 19 Dec 08:47, option (a)) POE2T34620's bt8: a 4,332.7 DPS reading short of the Life floor by
+    41.8% against the delivered 40.7% now qualifies (within 5 points) and the text names the extra Life; 6 points worse
+    doesn't; a game limit stays strict."""
+    final = {"dps": 124.9, "deficits": [{"label": LIFE, "amount": 0.4071, "hard": False}]}
+    near = {"dps": 4332.7, "misses": {LIFE: 0.4182}, "share": 0.045, "sources": [], "setup": None, "mode": "full"}
+    pooled = {"seen": 1, "kept": 1, "snapshots": 0, "snapshot_seconds": 0.0, "dropped": 0,
+              "fronts": {"full": {LIFE: [near]}, "main": {}}}
+    got = advice.advise("Toxic Growth", pooled, final)
+    assert got is not None and got["dps"] == 4332.7
+    assert got["worse_misses"] == [{"requirement": LIFE, "short": 0.4182, "delivered_short": 0.4071}]
+    assert "needs about 1% more of your Life requirement" in got["text"] and "42% short" in got["text"]
+    assert advice.watch(pooled, final)["best_kept_blocked_by"] == {}
+    far = dict(near, misses={LIFE: 0.4071 + 0.06})
+    assert not advice.qualifies(far, advice.delivered_misses(final))
+    # a request floor the delivered build meets: up to 5 points short qualifies, said as such
+    meets = {"dps": 125.0, "deficits": []}
+    small = dict(near, misses={RES: 0.03})
+    assert advice.qualifies(small, {})
+    assert "falls 3% short of your Cold resistance requirement, which this build meets" in advice.advise(
+        "Toxic Growth", {**pooled, "fronts": {"full": {RES: [small]}, "main": {}}}, meets)["text"]
+    # a game limit: no tolerance, worse or new
+    limit = dict(near, misses={LIFE: 0.4182}, limits=[LIFE])
+    assert not advice.qualifies(limit, advice.delivered_misses(final))
+    assert not advice.qualifies(dict(near, misses={"Strength requirement": 0.01}, limits=["Strength requirement"]), {})
+
+
+def test_gemr35_a_whatif_reading_records_its_setup_and_the_change_tried(monkeypatch):
+    """(GEMR35; the manager 19 Dec 08:59) a rule-breaking reading scored as a WHAT-IF (a batch case the build doesn't
+    hold) gets the build's setup at that moment and the case's change in plain words, when it is its pattern's top; the
+    advice row and text show them. Only a pattern's top reading is read (bounded)."""
+    groups = [{"index": 1, "gems": [{"name": "Toxic Growth"}, {"name": "Pierce", "support": True}]},
+              {"index": 2, "gems": [{"name": "Concussive Runes"}, {"name": "Scattershot", "support": True}]}]
+    rec = advice.Recorder()
+    entry = {"dps": 3412.9, "misses": {LIFE: 0.4182}, "share": 0.04, "mode": "full", "setup": None,
+             "sources": [{"name": "Concussive Runes", "share": 0.86, "involved": 0.0}]}
+    rec.fronts["full"][LIFE] = [entry]
+    stats = {}
+    rec.pending = (stats, entry)
+    build = SimpleNamespace(objective=SimpleNamespace(alt_recorder=rec, press_scales={}), groups=lambda: groups,
+                            equipped={"Weapon 1": {"name": "Dueling Bow"}},
+                            ctx=SimpleNamespace(nodes={}, gems={"Fork": {"support": True}}))
+    monkeypatch.setattr("builder.search.models.press_choices", lambda b: {})
+    advice.on_whatif(build, "gemDeltas", {"group": 2, "slot": 3, "gem": "Fork"}, stats)
+    assert entry["whatif"] == ["puts Fork into Concussive Runes's group"] and rec.snapshots == 1
+    assert [g["skill"] for g in entry["setup"]["groups"]] == ["Toxic Growth", "Concussive Runes"]
+    assert entry["setup"]["groups"][1]["supports"] == ["Scattershot", "Fork"]  # (the case applied: as it was scored)
+    final = {"dps": 148.9, "deficits": [{"label": LIFE, "amount": 0.4071, "hard": False}], "groups": [groups[0]],
+             "gear": {"Weapon 1": {"name": "Dueling Bow"}}}
+    pooled = {**advice.task_field(build.objective)}
+    got = advice.advise("Toxic Growth", pooled, final)
+    assert got["whatif"] == ["puts Fork into Concussive Runes's group"] and got["setup"]["groups"][1]["supports"] == ["Scattershot", "Fork"]
+    assert "it adds Concussive Runes with Scattershot, Fork" in got["text"]
+    assert "on that build the search tried: puts Fork into Concussive Runes's group" in got["text"]
+    assert "its skills: Concussive Runes with Scattershot, Fork" in got["text"] and "weren't recorded" not in got["text"]
+    # a reading that isn't its pattern's top: no snapshot
+    other = dict(entry, dps=10.0, setup=None)
+    rec.fronts["full"][LIFE].append(other)
+    rec.pending = (stats, other)
+    advice.on_whatif(build, "gemDeltas", {"group": 2, "slot": 3, "gem": "Fork"}, stats)
+    assert other["setup"] is None and rec.snapshots == 1
+
+
+def test_gemr35_describe_case_kinds():
+    nodes = {7: {"name": "Heavy Draw"}}
+    raw = "Item Class: Bows\nRarity: Unique\nDeath's Harp\nRecurve Bow\n--------\n+1 to Level"
+    assert advice.item_label(raw) == "Death's Harp (Recurve Bow)"
+    assert advice.describe_case("itemDeltas", {"slot": "Weapon 1", "raw": raw}) == ["wears Death's Harp (Recurve Bow) in Weapon 1"]
+    assert advice.describe_case("nodeDeltas", {"add": [7, 8]}, nodes=nodes) == ["allocates Heavy Draw, node 8"]
+    assert advice.describe_case("gemDeltas", {"newGroup": ["Concussive Runes", "Fork"]}) == ["adds the skill group Concussive Runes + Fork"]
+    assert advice.describe_case("characterRuneDeltas", {"slot": "Helmet", "rune": "Iron Rune"}) == ["socket Iron Rune in Helmet"]
+    assert advice.describe_case("other", {"x": 1}) == [] and advice.describe_case("gemDeltas", None) == []
+
+
+def test_gemr35_apply_case_puts_the_tried_gem_or_item_in_the_setup():
+    setup = {"groups": [{"skill": "Toxic Growth", "also": [], "supports": ["Pierce"], "enabled": True}],
+             "gear": {"Weapon 1": "Dueling Bow"}, "press": {}, "main_time": None}
+    groups = [{"index": 1, "gems": [{"name": "Toxic Growth"}, {"name": "Pierce", "support": True}]}]
+    got = advice.apply_case(setup, "gemDeltas", {"group": 1, "slot": 3, "gem": "Concussive Runes"}, groups)
+    assert got["groups"][0]["also"] == ["Concussive Runes"] and setup["groups"][0]["also"] == []  # (a copy)
+    swap = advice.apply_case(setup, "gemDeltas", {"group": 1, "slot": 2, "gem": "Fork"}, groups, lambda n: n == "Fork")
+    assert swap["groups"][0]["supports"] == ["Fork"]
+    new = advice.apply_case(setup, "gemDeltas", {"newGroup": ["Concussive Runes", "Fork"]}, groups, lambda n: n == "Fork")
+    assert new["groups"][-1] == {"skill": "Concussive Runes", "also": [], "enabled": True, "supports": ["Fork"]}
+    raw = "\n".join(["Rarity: Unique", "Lioneye's Glare", "Heavy Bow"])
+    assert advice.apply_case(setup, "itemDeltas", {"slot": "Weapon 1", "raw": raw})["gear"]["Weapon 1"] == (
+        "Lioneye's Glare (Heavy Bow)")
+    assert advice.apply_case(setup, "nodeDeltas", {"add": [1]}) == {**setup, "groups": setup["groups"], "gear": setup["gear"]}
+
+
+def test_gemr35_a_batch_whatif_is_not_watched():
+    """(GEMR35, POE2T34624: bt8's 3,412.9 DPS "alternative" was a gemDeltas batch case, Concussive Runes read at PoB's
+    nonstop shockwave because the case's models never ran) a rule-breaker scored while Build._deltas flags a batch isn't
+    kept, only counted; the same reading scored outside a batch (a held build or a settled trial) is."""
+    o = stand_in()
+    setattr(o, advice.BATCH_FLAG, True)
+    o.score(reading(9000.0, [INV]))
+    assert kept(o) == [] and o.alt_recorder.batch_skipped == 1
+    setattr(o, advice.BATCH_FLAG, False)
+    o.score(reading(9000.0, [INV]))
+    assert [e["dps"] for e in kept(o)] == [9000.0]
+    assert advice.task_field(o)["batch_skipped"] == 1

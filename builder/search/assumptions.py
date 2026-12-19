@@ -16127,6 +16127,10 @@ class Assumptions:
         djinn, djinn_mods, djinn_notes = djinn_commands(build, main)  # (MECH83: the Disciple's djinn Commands; PoB 0)
         # (SEARCHB31; BUILDTEST9 bt42 F16) who deals the added sources, for the named main's involvement check
         build.objective.added_owners = {"Djinn Commands": models.djinn_owners(djinn_notes)} if djinn > 0 else {}
+        from builder.search import r10_gemr1 as gemr34_fe  # (GEMR34: who triggers Foul Eye's eyes, FOUL_EYE_OWNERS)
+        gemr34_fe_owners = getattr(build, gemr34_fe.FOUL_EYE_OWNERS, None)
+        if gemr34_fe_owners and isinstance(gemr34_fe_owners, dict):
+            build.objective.added_owners = {**build.objective.added_owners, gemr34_fe.FOUL_EYE_SOURCE: gemr34_fe_owners}
         hand_mods, hand_notes = hand_mods + djinn_mods, hand_notes + djinn_notes
         texts = [e["text"] for e in source_lines]  # (MECH107: the Critical Weakness hook, moved after the djinns)
         malice = self.malice_rate(build)  # (MECH106, COV56 U2: Malice's aura, models.MALICE's note)
@@ -24203,6 +24207,9 @@ class Assumptions:
         except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test)
             # (MECHC78: the switch survives a feed that fails; POE2T0707 found it lost on Boyfist's settle path)
             feed = {models.GLORY_OFF: off} if off else {}
+        kill_supported = self._glory_kill_supported()  # (GEMR34: models.GLORY_KILL_SUPPORTED's note)
+        if kill_supported:
+            feed = {**feed, models.GLORY_KILL_SUPPORTED: kill_supported}
         supported = self._glory_supported()  # (MECHC79: models.GLORY_SUPPORTED's note)
         if supported:
             feed = {**feed, models.GLORY_SUPPORTED: supported}
@@ -24232,6 +24239,28 @@ class Assumptions:
             for gem in gems if supports else []:
                 if not gem.get("support") and gem["name"] not in models.GLORY_FROM_LIFE:
                     found[gem["name"]] = tuple(dict.fromkeys((*found.get(gem["name"], ()), *supports)))
+        return found
+
+    def _glory_kill_supported(self) -> dict:
+        """(GEMR34; models.GLORY_KILL_SUPPORTED's note) {skill: Glory a kill} from each enabled support in
+        models.KILL_GLORY_SUPPORTS, to its group's enabled active skills; {} for a stand-in build with no groups."""
+        groups = getattr(self.build, "groups", None)
+        if not callable(groups):
+            return {}
+        try:
+            listed = groups()
+        except (AttributeError, KeyError, TypeError):
+            return {}
+        found: dict = {}
+        for group in listed or []:
+            if group.get("enabled") is False:
+                continue
+            gems = [g for g in group.get("gems") or [] if g.get("enabled", True)]
+            n = sum(models.KILL_GLORY_SUPPORTS[g["name"]] for g in gems
+                    if g.get("support") and g.get("name") in models.KILL_GLORY_SUPPORTS)
+            for gem in gems if n > 0 else []:
+                if not gem.get("support"):
+                    found[gem["name"]] = found.get(gem["name"], 0.0) + n
         return found
 
     def _glory_side_life(self, supported: dict) -> dict:

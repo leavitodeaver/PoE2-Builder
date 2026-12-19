@@ -1950,7 +1950,7 @@ class Run:
             "main_involvement": final.get("involvement"),  # (SEARCH71: the named main's share, each source's part)
             # (ADVICE1; THE USER 12 Dec) a much higher-DPS setup the named-main rule kept out, as advice (None: none)
             "alternative_advice": alternative,
-            "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None)),  # (ADVICE1: its cost, measured)
+            "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None), final),  # (ADVICE1: its cost; GEMR35: why it fired or not)
             "summary": {**{k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                   "ascendancyAllocated")},
                         # (FIXUP2 row 3, BUILDTEST11 F41) a main skill the game data leaves unnamed shows the bridge's label
@@ -2450,6 +2450,19 @@ def damage_source(label: str, main: str | None, final: dict, named_zero: str | N
     if mine >= MAIN_SOURCE_SHARE or ours(top["name"]) or top["share"] < MAIN_SOURCE_SHARE:
         return None, label
     source = top["name"].replace(" (computed outside PoB)", "")
+    # (GEMR35, POE2T34617: Spark named + The Watcher in the Dark, Spark involved in 68% by the named-main check (the Foul
+    # Eyes its Hits start, its group's Bleed), yet labelled "damage mostly from Foul Eye Beam" with a WARNING "not from
+    # the main skill Spark (6%)": the name match counts only rows that carry the main's name. THE USER's rule (memory
+    # named-main-involvement, 9 Dec: "it's fine if the main skill actually triggers other skills to go off") counts what
+    # the main triggers or primes, so when the involvement check (final["involvement"], the same check the score's
+    # floor reads) credits the named main with over half, the label stays and the note is plain, not a WARNING.)
+    inv = final.get("involvement") or {}
+    if (not named_zero and str(inv.get("main") or "").lower() == main.lower()
+            and number(inv.get("share")) > involvement_mod.INVOLVED_SHARE):
+        why = next((s.get("why") for s in inv.get("sources") or [] if s.get("name") == top["name"] and s.get("why")), "")
+        return (f"Most of the boss DPS above ({top['share']:.0%}) comes from {source}" + (f" ({why})" if why else "")
+                + f"; {main} deals {mine:.0%} itself, and counting what it sets off it is involved in "
+                f"{number(inv.get('share')):.0%} of the damage, so it stays the build's main skill."), label
     new = f"{label} · damage mostly from {source} ({top['share']:.0%})"
     if named_zero:
         return None, new

@@ -180,7 +180,7 @@ def test_judge_is_off_by_default_and_only_then_widens_the_gem_what_if():
     build._gem_trial = False
     build.objective = SimpleNamespace(fields=["CombinedDPS"], full=False)
     build.call = lambda method, **kw: seen.append(kw["fields"]) or {"results": []}
-    build._scored = lambda results, fill, extras: []
+    build._scored = lambda results, fill, extras, *_: []  # (GEMR35: method, cases)
     build._deltas("gemDeltas", [{"group": 1}])
     build._deltas("nodeDeltas", [{"node": 1}])
     assert seen == [["CombinedDPS"], ["CombinedDPS"]]

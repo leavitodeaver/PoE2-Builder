@@ -205,8 +205,10 @@ def stun_buildup_share(skill, stats: dict, main=None, prev: float = 0.0) -> tupl
     if names & set(models.PARRY_SKILLS) or models.parries_made(skills, stats):  # (MECHR4: the dual-sword Parry too)
         bars = 0.0
         if fields:
-            buildups, _ = recovery.heavy_buildups(stats, recovery.PARRY_STUN_THRESHOLD)
-            bars = min(1.0, sum(w * b for w, b in buildups))
+            # (GEMR35, PARSE21: one hit-mix reader) each parried hit's own buildup, capped at a full bar per hit
+            from builder.search import r10_gemr1
+            buildups, _ = r10_gemr1.hit_mix(stats, recovery.PARRY_STUN_THRESHOLD)
+            bars = min(1.0, sum(w * min(1.0, b) for w, b in buildups))
         evade = boss_hits.evade_block(stats)[0]
         hold = recovery.HEAVY_DECAY_DELAY + bars / recovery.HEAVY_DECAY_PER_SECOND
         share = min(1.0, hold / models.PARRY_EVERY) * (1 - evade)

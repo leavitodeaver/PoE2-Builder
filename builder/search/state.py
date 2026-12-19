@@ -791,8 +791,10 @@ class Build:
     # What-ifs ----------------------------------------------------------------------------------
 
     def _scored(self, results: list[dict], fill_from_base: bool = False,
-                extras: list[dict | None] | None = None) -> list[tuple[float, dict]]:
+                extras: list[dict | None] | None = None, method: str = "",
+                cases: list[dict] | None = None) -> list[tuple[float, dict]]:
         self.evals += len(results)
+        watch = getattr(self.objective, "alt_recorder", None) is not None and cases is not None  # (GEMR35)
         scored = []
         for index, stats in enumerate(results):
             stats.update(self.added_stats())
@@ -815,8 +817,12 @@ class Build:
                         scored.append((self.objective.score(stats), stats))
                     finally:
                         self.objective.uptime_factor = kept
+                    if watch:
+                        self._advice_whatif(method, cases[index], stats)
                     continue
             scored.append((self.objective.score(stats), stats))
+            if watch:  # (GEMR35: a new best rule-breaker read as a what-if: its setup and the case tried)
+                self._advice_whatif(method, cases[index], stats)
         self.tick()
         return scored
 
@@ -833,8 +839,23 @@ class Build:
                 fields = sorted(set(fields) | set(self.uptime_whatif_fields()))
             result = self.call(method, cases=cases[start:start + DELTA_CHUNK], fields=fields,
                                fullDPS=self.objective.full, **kwargs)
-            scored += self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK])
+            # (GEMR35) a batch what-if carries the build's CURRENT model output, not the case's (SEARCHB5's note: a
+            # support the models cut reads too high), so the alternative advice doesn't watch it (advice.BATCH_FLAG)
+            setattr(self.objective, "alt_batch", True)
+            try:
+                scored += self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
+                                       method, cases[start:start + DELTA_CHUNK])
+            finally:
+                setattr(self.objective, "alt_batch", False)
         return scored
+
+    def _advice_whatif(self, method: str, case: dict | None, stats: dict) -> None:
+        """(GEMR35) advice.on_whatif for a what-if just scored (the alternative advice's setup snapshot)."""
+        if getattr(self.objective, "alt_recorder", None) is None:
+            return
+        from builder.search import advice
+
+        advice.on_whatif(self, method, case, stats)
 
     def node_deltas(self, cases: list[dict]) -> list[tuple[float, dict]]:
         return self._deltas("nodeDeltas", cases)
@@ -1057,6 +1078,7 @@ class Build:
                     stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields),
                                                     **self.added_stats()})
                     scored[i] = (self.objective.score(stats), stats)
+                    self._advice_whatif("gemDeltas", case, stats)  # (GEMR35: the trial group is set right now)
                     self.gem_rescored += 1
                     if judge:
                         judged["tried"] += 1
@@ -1152,6 +1174,7 @@ class Build:
                     stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields),
                                                     **self.added_stats()})
                     scored[i] = (self.objective.score(stats), stats)
+                    self._advice_whatif("itemDeltas", case, stats)  # (GEMR35)
                 finally:
                     self.call("equip", slot=case["slot"], raw=old, fields=[])
                 tried += 1
@@ -1237,6 +1260,7 @@ class Build:
                     stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields),
                                                     **self.added_stats()})
                     scored[i] = (self.objective.score(stats), stats)
+                    self._advice_whatif("itemDeltas", case, stats)  # (GEMR35)
                 finally:
                     self.extra_stats = saved_extra
                     go_on = n + 1 < len(best) and (n + 1 < len(guaranteed) or limit is None or clock.now() <= limit)
