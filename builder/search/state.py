@@ -1408,7 +1408,7 @@ class Build:
             own[COST_CAP_GAP] = float(gap)
         # (SEARCHB35, F43: objective.COST_CAP_DRAIN) what the boss's damage takes from each pool that pays the costs
         for pool_name, drained in (getattr(self, "cost_cap_drain", None) or {}).items():
-            if number(drained) > 0:
+            if float(drained or 0.0) > 0:
                 own[f"{COST_CAP_DRAIN}:{pool_name}"] = float(drained)
         if (placing := getattr(self, "totem_placing_spend", 0.0) or 0.0) > 0:  # (MECHBB4: objective.TOTEM_PLACING_MANA)
             own[TOTEM_PLACING_MANA] = placing

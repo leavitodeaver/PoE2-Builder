@@ -24,3 +24,15 @@ def test_the_drain_is_published_and_carried():
     src = inspect.getsource(state.Build.added_stats)
     assert "COST_CAP_DRAIN" in src and "cost_cap_drain" in src
     assert "cost_cap_drain" in inner.Search.BUILD_FIELDS
+
+
+def test_added_stats_publishes_the_drain_on_a_stand_in_build():
+    """(the probe POE2T34760 found a NameError here that the source check above missed)"""
+    from types import SimpleNamespace
+
+    fake = SimpleNamespace(cost_cap_drain={"Mana": 38.3, "Life": 0.0}, equipped={}, recovery_sources={},
+                           extra_stats={}, boss_stats={})
+    out = state.Build.added_stats(fake)
+    assert out[f"{objective.COST_CAP_DRAIN}:Mana"] == 38.3 and f"{objective.COST_CAP_DRAIN}:Life" not in out
+    assert not any(k.startswith(objective.COST_CAP_DRAIN) for k in state.Build.added_stats(
+        SimpleNamespace(equipped={}, recovery_sources={}, extra_stats={}, boss_stats={})))
