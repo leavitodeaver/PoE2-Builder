@@ -39634,6 +39634,19 @@ class RetaliateTaps:
 def retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: float = 0.0, taps_on: bool = True,
                    main=None) -> RetaliateTaps:
     """Raise Shield taps feeding Retaliate's "more Attack Damage while you have Stun Buildup" (`more`: 0.35 / 0.40)."""
+    from builder.search import boss_hits, r10_gemr1, recovery
+
+    # (GEMR37) a gain: on the worst-case pinnacle each real preset plans its own taps and the lowest net gain is taken
+    # (r10_gemr1.floor_on_worst; a named boss reads its own)
+    m_ = max(number(more), 0.0)
+    taps, where = r10_gemr1.floor_on_worst(
+        stats, lambda st: _retaliate_taps(st, more, texts, planned, taps_on, main),
+        key=lambda t: (1 + m_ * t.share) * (1 - t.lost))
+    return replace(taps, how=f"{where}: {taps.how}") if where else taps
+
+
+def _retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: float = 0.0, taps_on: bool = True,
+                    main=None) -> RetaliateTaps:
     from builder.search import boss_hits, recovery
 
     skills = stats.get("_skills") or []

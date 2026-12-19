@@ -2943,10 +2943,6 @@ KINETIC_STAT = "damage_+%_final_per_5%_heavy_stun_threshold_buildup"
 KINETIC_ENTRY = "model-gemr7-kinetic-overload-buildup"
 
 
-# (GEMR35; the manager 19 Dec 07:43 FOR GEM from PARSE21, parse-3 18126cfc6 / 451dec25d) ONE hit-mix reader of the bar:
-# before, the gem lane's Heavy Stun readers (Kinetic Overload here, Retaliate's parry in support10, the Retaliate Raise
-# Shield taps in models) took ONE average blocked hit (sum(w x b) over recovery.heavy_buildups' per-type averages), so a
-# mix of small and large hits read as its mean (a big hit that fills the bar alone, or small ones that never do, lost).
 def main_copy(rows: list[dict], main) -> dict:
     """(GEMR37, MECHR46) mech-r1's models.main_copy(rows, main.name, main.group) where the branch has it: the enabled row
     named as the main in the main's own group first, else the first enabled one by name ({} without). The same rule
@@ -2959,6 +2955,10 @@ def main_copy(rows: list[dict], main) -> dict:
     return next((r for r in named if group is not None and r.get("group") == group), named[0] if named else {})
 
 
+# (GEMR35; the manager 19 Dec 07:43 FOR GEM from PARSE21, parse-3 18126cfc6 / 451dec25d) ONE hit-mix reader of the bar:
+# before, the gem lane's Heavy Stun readers (Kinetic Overload here, Retaliate's parry in support10, the Retaliate Raise
+# Shield taps in models) took ONE average blocked hit (sum(w x b) over recovery.heavy_buildups' per-type averages), so a
+# mix of small and large hits read as its mean (a big hit that fills the bar alone, or small ones that never do, lost).
 # hit_mix: parse-3's recovery.hit_mix (the preset's own skill hits, each one hit, else the per-type averages) where the
 # branch has it, else heavy_buildups (gem-10 before the train merges parse-3: the per-type list, still read per hit);
 # one reader, not a second model of the bar.
@@ -2967,6 +2967,29 @@ def hit_mix(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, float]],
     from builder.search import recovery
     read = getattr(recovery, "hit_mix", None) or recovery.heavy_buildups
     return read(stats, scale)
+
+
+# (GEMR37; PARSE21's on_worst_preset, THE USER's MECHD4 / AUDIT29 A29-1 rule boss_hits.gain_floor applies) the gem
+# lane's hit-mix readers are GAINS for the player (Kinetic Overload's damage, Retaliate's buildup share): on the
+# worst-case pinnacle (a composite with no skill list: hit_mix fell back to its pooled per-type averages, the biggest
+# hit of each type, a mix no real boss has) each is read on every real preset's own hits and pace
+# (boss_hits.real_readings) and the LOWEST is taken, the preset named; a named boss reads its own, as before.
+def floor_on_worst(stats: dict, read, key=lambda r: r[0]) -> tuple[object, str]:
+    """(reading, where): read(stats) on a named boss (where ""); on the worst-case pinnacle the reading with the lowest
+    key over the real presets (each read marked _real_read, so a nested reader doesn't recurse), where naming it and the
+    highest."""
+    from builder.search import boss_hits
+
+    worst = boss_hits._worst()
+    if worst is None or boss_hits.boss_name(stats) != worst or stats.get("_real_read"):
+        return read(stats), ""
+    rows = [(name, read({**r, "_real_read": True})) for name, r in boss_hits.real_readings(stats)]
+    if not rows:
+        return read(stats), ""
+    low = min(rows, key=lambda r: key(r[1]))
+    high = max(rows, key=lambda r: key(r[1]))
+    return low[1], (f"worst case: a gain reads the lowest real boss (AUDIT29 A29-1), {low[0]}'s"
+                    + (f"; the highest, {high[0]}'s, not counted" if high[0] != low[0] else ""))
 
 
 def kinetic_mix(buildups: list[tuple[float, float]], per5: float, grid: int = 2000) -> tuple[float, float]:
@@ -3016,11 +3039,16 @@ def kinetic_overload_for(assumptions, main, forbidden=frozenset()) -> tuple[list
     per5 = number(own.get(KINETIC_STAT)) or 10.0
     stats, support, texts = recovery._heavy_stun_reads(build, main.name)
     scale, what = recovery.heavy_stun_scale(texts, support, channel=True)
-    buildups, how = hit_mix(stats, scale)  # (GEMR35: each blocked hit from the mix, not one average)
-    more, fill = kinetic_mix(buildups, per5)
+    def one(st: dict) -> tuple[float, float, float, str, float, str]:
+        buildups, how = hit_mix(st, scale)  # (GEMR35: each blocked hit from the mix, not one average)
+        more, fill = kinetic_mix(buildups, per5)
+        share, _rate, stun_how = recovery.channel_heavy_stun(st, scale)
+        return more * (1 - share), more, fill, how, share, stun_how
+
+    (factor, more, fill, how, share, stun_how), where = floor_on_worst(stats, one)  # (GEMR37: a gain, the lowest)
+    if where:
+        how = f"{where}: {how}"
     hits = round(fill, 1)
-    share, _rate, stun_how = recovery.channel_heavy_stun(stats, scale)
-    factor = more * (1 - share)
     label = f"{main.name}: more damage per 5% Heavy Stun buildup on you*"
     note = {"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": KINETIC_ENTRY,
             "basis": (f"{per5:g}% more per 5% of your Heavy Stun bar at release; the bar climbs by each blocked boss "
