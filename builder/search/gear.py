@@ -5624,19 +5624,22 @@ class Gear:
         """The reverse of a granted-meta trial: the slot's meta-granting item off for the best plain rare, the tree
         re-routed to it and the main group's supports refilled (refill_main), kept if the build scores better. A meta
         group kept early takes supports the main group then lacks (2b75b: a rare Absent Amulet's Cast on Dodge with 4
-        supports, the main group left 2-3), and nothing else asked whether the build does better without it."""
+        supports, the main group left 2-3), and nothing else asked whether the build does better without it. (ROLES10,
+        the manager 19 Dec 05:36) The button rule of the forward trials (meta_trial_kept): a plain rare within the
+        settle's noise that takes a press away (an Invocation's) is kept; one that adds a press needs more than it."""
         build = self.build
         option = self.build_rare(slot, deadline)
         if option is None or GRANTS_META.search(option.raw) or clock.now() > deadline:
             return False
         snap, before = build.snapshot(), build.score
+        pressed = len(self.buttons()) if self.buttons is not None else None
         self.put(slot, option)
         self.settle()
         if self.fit_requirements is not None:
             self.fit_requirements(min(deadline, clock.now() + REQUIREMENT_FIT_SECONDS))
         if self.refill_main is not None:
             self.refill_main(min(deadline, clock.now() + REQUIREMENT_FIT_SECONDS))
-        if build.score > before + EPSILON:
+        if self.meta_trial_kept(before, pressed):
             return True
         build.restore(snap)
         self.settle()

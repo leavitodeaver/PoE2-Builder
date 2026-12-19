@@ -142,3 +142,35 @@ def test_an_unfed_note_whose_slot_now_holds_another_meta_is_dropped(monkeypatch)
     assert not any("Barrier Invocation" in n for n in g.role_notes())
     g.build.groups = lambda: []  # (the item and its group gone)
     assert not any("Barrier Invocation" in n for n in g.role_notes())
+
+
+def _reverse(monkeypatch, kept_score: float, rare_score: float) -> Gear:
+    gear = _gear(monkeypatch, {"Barrier Invocation": kept_score})
+    plain = ItemOption(name="Rare Amulet", base="Gold Amulet", type="Amulet", sub_type=None,
+                       raw="Rarity: RARE\nGold Amulet", unique=False, price=0.0, confidence="found", level=1)
+    gear.put("Amulet", _amulet("Barrier Invocation"))
+    gear.build.scores["plain"] = rare_score
+    real_put = gear.put
+
+    def put(slot, option):
+        if option is plain:
+            gear.build.equipped[slot] = option
+            gear.build.score = rare_score
+        else:
+            real_put(slot, option)
+
+    gear.put = put
+    gear.build_rare = lambda slot, deadline, **k: plain
+    gear.fit_requirements = gear.refill_main = None
+    return gear
+
+
+def test_the_reverse_trial_takes_a_button_meta_off_on_a_tie(monkeypatch):
+    """The manager 19 Dec 05:36 (1): the reverse trial (the meta item off for a plain rare) keeps the forward trials'
+    button rule: a plain rare within the settle's noise that takes the Invocation's press away is kept."""
+    gear = _reverse(monkeypatch, 17.0, 17.0 - 0.00017)
+    assert gear.reverse_meta_trial("Amulet", float("inf"))
+    assert gear.build.equipped["Amulet"].name == "Rare Amulet" and gear.buttons() == ["Spark"]
+    gear = _reverse(monkeypatch, 17.0, 17.0 - 2 * SETTLE_NOISE)  # (lower by more than the noise: the meta stays)
+    assert not gear.reverse_meta_trial("Amulet", float("inf"))
+    assert gear.build.equipped["Amulet"].name == "Rare Barrier Invocation"
