@@ -108,3 +108,24 @@ def test_a_trap_gems_own_spread_line_is_read_only_with_that_trap_as_the_main():
     assert 'if not str(e.get("source") or "").startswith("gem:")' in body
     assert 'str(e.get("source"))[4:] == main.name' in body
     assert "ignite_spread_model(\n                is_lines," in body.replace("\r\n", "\n")
+
+
+# --- round 2, MECHR26 row 1209: Riptide's Freeze Buildup on Parried targets (models.parry_line_mods) ---
+RIPTIDE = "(200-300)% increased Freeze Buildup inflicted on Parried targets"
+
+
+def test_riptide_raises_pobs_freeze_buildup_under_its_parried_box_when_the_build_parries():
+    plan = models.ParryPlan(box=0.4, lost=0.1, how="parry the boss every 5 s")
+    mods, notes = models.parry_line_mods(plan, {"_texts": ["250% increased Freeze Buildup inflicted on Parried targets"]},
+                                         None)
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("EnemyFreezeBuildup", "INC", 250.0)]
+    assert "ParryActive" in str(mods[0])  # (POE2T34684: PoB raises FreezeBuildupAvg x3.5 only with the box on)
+    assert notes[0]["label"].startswith("Riptide") and "40%" in notes[0]["value"]
+
+
+def test_riptide_gives_nothing_without_parrying():
+    plan = models.ParryPlan(box=0.0, lost=0.0, how="")
+    mods, notes = models.parry_line_mods(plan, {"_texts": ["250% increased Freeze Buildup inflicted on Parried targets"]},
+                                         None)
+    assert mods == [] and "doesn't parry" in notes[0]["basis"]
+    assert models.RIPTIDE_FREEZE.match("300% increased Freeze Buildup inflicted on Parried enemies")

@@ -34537,6 +34537,16 @@ def projectile_share(stats: dict | None = None) -> tuple[float, str]:
 
 
 ULAMANS_GAZE = re.compile(r"^Critical Hit chance is Lucky against Parried (?:enemies|targets)$", re.I)
+# (PARSE21 round 2; MECHR26 row 1209, an UNDERCOUNT for a Freezing build that parries) Riptide (1.0 Seaglass Spear,
+# UniqueFreezeBuildupAgainstParriedEnemies1): "(200-300)% increased Freeze Buildup inflicted on Parried targets". PoB 1.0
+# leaves it unsupported and nothing read it (real-PoB screen POE2T34683: no score, condition or note moved; checked: git
+# grep "Freeze Buildup inflicted on Parried" on parse-3 / mech-r1 / items-17 / roles-1 / gem-10: none). Read as PoB's
+# own "increased Freeze Buildup" (ModParser's EnemyFreezeBuildup INC) under its Parried box (Condition:ParryActive,
+# ConfigOptions' "Enemy has Parry Debuff"), which the parry plan sets at the share of the main skill's hits on a
+# Parried boss (conditions._parried): so the freeze models downstream (buildup_rate, Frozen) see it at that share.
+# Carriers: Riptide only (checked: the 1.0 overlay's Mod*.lua texts with "on Parried targets": this mod; poe2db not
+# checked: UNVERIFIED second source).
+RIPTIDE_FREEZE = re.compile(r"^(\d+(?:\.\d+)?)% increased Freeze Buildup inflicted on Parried (?:enemies|targets)$", re.I)
 COUNTERSTANCING = re.compile(r"^Successfully Parrying a (Melee|Projectile) Hit grants (\d+)% increased Damage to your next "
                              r"(Ranged|Projectile|Melee) Attack$", re.I)  # (R10 TREAD2: 1.0 preview's "Projectile Attack")
 
@@ -34554,6 +34564,17 @@ def parry_line_mods(plan: ParryPlan, stats: dict, main: Skill | None) -> tuple[l
                       "basis": ("PoB's Lucky crit under its Parried box, at the parry plan's share" if plan.box > 0 else
                                 "the build doesn't parry the boss (the parry plan), so none; whether the Lucky crits "
                                 "would make parrying pay isn't weighed (an UNDERCOUNT where it would)")})
+    riptide = sum(float(m.group(1)) for t in texts if (m := RIPTIDE_FREEZE.match(t)))  # (PARSE21 r2: Riptide)
+    if riptide > 0:
+        if plan.box > 0:
+            mods.append(raw_mod("EnemyFreezeBuildup", "INC", riptide, condition="ParryActive"))
+        notes.append({"label": "Riptide: Freeze Buildup on a Parried boss*", "confidence": "MEDIUM",
+                      "value": f"{riptide:g}% increased Freeze Buildup on {plan.box:.0%} of the main skill's hits",
+                      "basis": (f"PoB's increased Freeze Buildup under its Parried box, at the parry plan's share "
+                                f"({plan.how})" if plan.box > 0 else
+                                "the build doesn't parry the boss (the parry plan), so none"),
+                      "play": ("Parry the boss, then Freeze it while it is Parried: without parrying +0% Freeze "
+                               f"Buildup, with it {riptide:g}% on the Parried hits") if plan.box > 0 else ""})
     found = [(m.group(1).title(), float(m.group(2)), m.group(3).title()) for t in texts if (m := COUNTERSTANCING.match(t))]
     if found and main is not None:
         types = set(stats.get("_main_types") or ())

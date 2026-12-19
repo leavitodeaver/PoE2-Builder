@@ -157,3 +157,19 @@
   sources: ["builder/search/models.py (BELL_WEAPON_UNCOUNTED, tempest_bell_model)"]
   test_in_game: "With Ako's Answer, Strike a Tempest Bell more than 10 times: it keeps making shockwaves until it expires."
   status: proposed
+
+- id: parse21-model-riptide-freeze-parried
+  title: 'Riptide: "N% increased Freeze Buildup inflicted on Parried targets" (models.parry_line_mods, PARSE21 round 2)'
+  kind: pob_gap
+  model: parry
+  match: '^(\d+(?:\.\d+)?)% increased Freeze Buildup inflicted on Parried (?:enemies|targets)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT while unread (MECHR26 row 1209; PoB 1.0 leaves it unsupported, no-model screen POE2T34683 moved
+    nothing). Mod UniqueFreezeBuildupAgainstParriedEnemies1 (Riptide). Read as PoB's EnemyFreezeBuildup INC under
+    Condition:ParryActive, the box the parry plan sets at the share of the main skill's hits on a Parried boss; real PoB
+    POE2T34684 (Ice Strike): FreezeBuildupAvg x3.5 with 250% and the box on, unchanged with it off. No parrying: 0.
+  sources: ["builder/search/models.py (RIPTIDE_FREEZE, parry_line_mods)"]
+  test_in_game: "Wield Riptide, Parry the boss, then Freeze it: its Freeze bar fills about 3x faster while it is Parried."
+  status: proposed
