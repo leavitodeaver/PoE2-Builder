@@ -1793,7 +1793,9 @@ class Run:
                        + (f" of {pool}" if pool else ""), "ok": share >= SUSTAIN_FLOOR,
                        "note": "regeneration, leech, on-hit recovery, flasks (at the rate charge generation "
                                "refills them in a boss fight), Recoup of the boss's hits and gains on Block, Life / Mana from "
-                               "kills, Remnants, charms and events at the build's own rates, against the per-second "
+                               "kills, Remnants, charms and events at the build's own rates, less what the boss's "
+                               "damage takes from the paying pool as the Mana cost cap reads it (Mind over Matter's "
+                               "hits on Mana; a Life-cost main's Life), against the per-second "
                                "cost. Not counted yet (so the share may be low): " + SUSTAIN_LEFT_OUT})
         if self.request.floors.recovery is None:  # always reported; a requirement only when the request sets one
             recovery = min((boss_recovery(case) for case in cases), key=lambda found: found["share"])

@@ -997,6 +997,12 @@ COST_CAP_PAID = "CostCapPaidShare"
 # (FINALIZE7's Arc under Mind over Matter) doesn't swamp every other floor. Gone once the main is paid at all (x > 0):
 # from there its own DPS is the slope. POE2_SEARCH_PAYABLE_STEER=0: off (no field published, no floor).
 COST_CAP_GAP = "CostCapGapShare"
+# (SEARCHB35, BUILDTEST12's F43) what the boss's damage takes a second from the Mana / Life that pays the main's costs, as
+# the cost cap reads it (Assumptions.mana_cap: Mind over Matter's hits on Mana, recovery.mom_cost_drain's bound, the
+# damage over time in full; MODEL24's Life drain for a Life-cost main), as f"{COST_CAP_DRAIN}:{pool}" (Build.added_stats;
+# absent: none). sustain reads it off the pool's recovery: before, 'Skill costs sustained' read bt23's 52.1 Mana regen
+# against 91.7 cost (57%, ok) while the cap, after 38.3/s of Mind over Matter's hits, held Arc to x0.165 (POE2T33821)
+COST_CAP_DRAIN = "CostCapDrain"
 PAYABLE_LABEL = "Skill costs: the named main skill's pools pay none of its uses"
 # (R10 MODEL17, assumptions.COST_CUT_READERS) the part of each recovery field a second the main's own hits make
 # (build.recovery_main_hits, recovery.MAIN_HIT_TAGS: read at the full pace, which the cost cap's cost_pace needs), as
@@ -1033,7 +1039,9 @@ def sustain(stats: dict) -> tuple[float, str | None]:
     for pool, (cost_field, recovery_fields) in SUSTAIN_POOLS.items():
         cost = number(stats.get(cost_field)) * paid + (number(stats.get(TOTEM_PLACING_MANA)) if pool == "Mana" else 0.0)
         if cost > 0 and not cost_replaced(stats, pool):
-            share = (sum(number(stats.get(f)) for f in recovery_fields) + back[pool]) / cost
+            # (SEARCHB35, F43: COST_CAP_DRAIN's note) less what the boss's damage takes from the pool, as the cap reads
+            share = max(sum(number(stats.get(f)) for f in recovery_fields) + back[pool]
+                        - max(number(stats.get(f"{COST_CAP_DRAIN}:{pool}")), 0.0), 0.0) / cost
             if share < worst:
                 worst, pool_name = share, pool
     return worst, pool_name
