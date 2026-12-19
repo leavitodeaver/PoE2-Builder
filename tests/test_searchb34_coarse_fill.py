@@ -46,10 +46,29 @@ class FakeGems:
         names = [g["name"] for g in group["gems"]]
         return names, 1, max(0, 5 - (len(names) - 1))
 
+    options = ("A", "B", "C", "D", "E", "F")
+    shorts: dict = {}
+    checkpoint = None
+
     def light_fill(self, deadline=None):
         self.calls.append(("supports", round(deadline - coarse_fill.clock.now())))
-        self.build.gems[1] += ["A", "B", "C", "D", "E"]
-        return {1: ["A", "B", "C", "D", "E"], 2: []}
+        return {}
+
+    def _fill_options(self, index, names, first, groups):
+        return [c for c in self.options if c not in names]
+
+    def families(self, name):
+        return {"af"} if name in ("A", "F") else {name}
+
+    def _side_ranked(self, options, scored, trials):
+        return list(options)[:trials]
+
+    def _shorts(self):
+        return dict(self.shorts(self.build) if callable(self.shorts) else self.shorts)
+
+    def commit(self, index, names, group=None, resolve=True):
+        self.calls.append(("commit", tuple(names)))
+        self.build.gems[index] = list(names)
 
 
 class FakeSearch:
@@ -127,9 +146,10 @@ def test_pass_fills_sockets_and_slots_and_records_picks(search):
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert row["whole"] and row["before"]["sockets"] == 5 and row["after"]["sockets"] == 0
     assert row["filled"]["supports"] == {"1": ["A", "B", "C", "D", "E"]} and row["filled"]["gear"] == ["Helmet"]
-    assert [c[0] for c in search.calls] == ["gear", "supports"]  # (gear before supports: POE2T33860)
+    assert [c[0] for c in search.calls if c[0] != "commit"] == ["gear", "supports"]  # (gear first: POE2T33860)
+    assert ("commit", ("Sandblast", "A", "B", "C", "D", "E")) in search.calls  # (the side group's set: one commit)
     # (gear's window is its weighted share of the 100 s; supports, the last open step, the rest)
-    assert 0 < search.calls[1][1] <= 100
+    assert 0 < next(c for c in search.calls if c[0] == "supports")[1] <= 100
     kinds = {(p["kind"], p["part"]) for p in search.coarse_parts}
     assert kinds == {("supports", "Sandblast's group"), ("gear", "Helmet")}
 
@@ -309,6 +329,7 @@ def test_picks_kept_by_a_cut_are_counted(search, monkeypatch):
         except OutOfTime:
             return None, True
 
+    search.gems.options = ()  # (the batch has nothing: light_fill's picks alone)
     monkeypatch.setattr(search.gems, "light_fill", cut)
     monkeypatch.setattr(inner, "kept_stop", kept_stop)
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
@@ -329,6 +350,7 @@ def test_passives_go_through_the_search_s_tree_grow_not_the_quick_fill(search, m
 
 def test_a_part_tried_and_left_open_isnt_tried_again_until_it_changes(search, monkeypatch):
     calls = []
+    search.gems.options = ()  # (no legal support for the batch either)
     monkeypatch.setattr(search.gems, "light_fill", lambda deadline=None: calls.append(1) or {})  # (keeps nothing)
     search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
     coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
@@ -356,3 +378,34 @@ def test_a_step_cut_by_its_window_isnt_marked_tried(search, monkeypatch):
     monkeypatch.setattr(coarse_fill.clock, "now", lambda: t.__setitem__(0, t[0] + 60.0) or t[0])
     coarse_fill.coarse_pass(search, 100.0)
     assert not getattr(search, "coarse_tried", set())
+
+
+def test_batch_puts_a_side_group_s_set_in_one_commit_with_no_family_clash(search):
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
+    search.gems.options = ("A", "F", "B", "C", "D", "E")  # (F shares A's family: skipped)
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["A", "B", "C", "D", "E"]}
+    assert [c for c in search.calls if c[0] == "commit"] == [("commit", ("Sandblast", "A", "B", "C", "D", "E"))]
+
+
+def test_batch_drops_the_last_pick_while_a_shortfall_grows(search):
+    # (a shortfall grows while E is in the set: E comes off, the four others stay)
+    search.gems.shorts = lambda build: {"Spirit": 5.0} if "E" in build.gems[1] else {}
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["A", "B", "C", "D"]} and search.build.gems[1] == ["Sandblast", "A", "B", "C", "D"]
+
+
+def test_batch_keeps_nothing_when_every_set_costs_too_much(search):
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        search.build.score = 1.0 - 0.05 * (len(names) - 1)  # (each pick -5%: past BATCH_SLACK)
+
+    search.gems.commit = commit
+    assert coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0) == {}
+    assert search.build.gems[1] == ["Sandblast"] and search.build.score == 1.0
+
+
+def test_batch_leaves_the_main_group_to_light_fill(search):
+    search.build.gems[2] = ["Main", "S1"]  # (the main group open too)
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert set(done) == {1} and search.build.gems[2] == ["Main", "S1"]

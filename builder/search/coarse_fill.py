@@ -136,7 +136,7 @@ def open_sockets(search: Any) -> list[dict]:
         names, first, open_ = gems.socket_use(group, meta)
         if open_ > 0 and names:
             out.append({"index": group["index"], "skill": names[0], "open": open_, "kind": kind,
-                        "gems": tuple(names)})
+                        "gems": tuple(names), "meta": meta})
     return out
 
 
@@ -219,6 +219,7 @@ def _supports(search: Any, end: float, rows: list) -> dict:
     before = {g["index"]: [x["name"] for x in g["gems"]] for g in search.build.groups()}
 
     def fill() -> bool:
+        batch_side(search, end)  # (side / free groups: one ranked set per group, POE2T33864-33866)
         start = clock.now()
         if gems_module.ROLE_SEED_SPELL and getattr(gems, "granted_meta_groups", lambda: [])():
             gems.granted_meta_round(start + (end - start) * gems_module.ROLE_SEED_SHARE, fill=False)
@@ -238,6 +239,67 @@ def _supports(search: Any, end: float, rows: list) -> dict:
     filled = sum(len(v) for v in picked.values())
     rows.append([f"supports (coarse): {len(picked)} group(s), {filled} socket(s) filled", round(search.build.score, 4)])
     return picked
+
+
+# A side group's set may cost the build's score at most this much (ln units, ~1%) and still go in (LOW: its picks read
+# ~+0.0% on their real trials in POE2T33861's finalize, so the set is a fill, not a gain; the fine pass judges it).
+BATCH_SLACK = 0.01
+
+
+def batch_side(search: Any, end: float) -> dict[int, list[str]]:
+    """(POE2T33864-33866: light_fill took 45-55 s a task for 0-4 sockets, ~3 real commits a socket, mostly in side
+    groups whose picks read ~+0.0%) Each open side / free group gets its whole set at once: its legal supports
+    (Gems._fill_options: offered, allowed, usable, affordable, no family clash with what it holds) in the order light_fill
+    uses for such a group (its role's ranking, Gems.role_ranked: one what-if batch at most; else _side_ranked), the top
+    ones with no family clash among themselves up to its open sockets, committed together; kept when no shortfall grows,
+    every pick took a socket and the score falls at most BATCH_SLACK, else the last pick comes off and the rest is tried
+    again. ~1-3 commits a group. Returns {group index: picks}."""
+    gems, build = search.gems, search.build
+    done: dict[int, list[str]] = {}
+    for target in open_sockets(search):
+        if target["kind"] not in ("side", "free") or clock.now() > end:
+            continue
+        groups = build.groups()
+        group = next((g for g in groups if g["index"] == target["index"]), None)
+        if group is None:
+            continue
+        index, meta = group["index"], target.get("meta", True)
+        names, first, open_ = gems.socket_use(group, meta)
+        if open_ <= 0:
+            continue
+        options = gems._fill_options(index, names, first, groups)
+        if not options:
+            continue
+        role = gems.light_role(group) if hasattr(gems, "light_role") else None
+        if role is not None:
+            order = gems.role_ranked(group, role, len(names) + 1, options)
+            order += [c for c in options if c not in set(order)]
+        else:
+            order = gems._side_ranked(options, [(0.0, {})] * len(options), len(options))
+        taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
+        picks: list[str] = []
+        for c in order:
+            fam = gems.families(c)
+            if fam & taken or c in picks:
+                continue
+            picks.append(c)
+            taken |= fam
+            if len(picks) >= open_:
+                break
+        before, snap, shorts = build.score, build.snapshot(), gems._shorts()
+        while picks and clock.now() <= end:
+            gems.commit(index, names + picks, group)
+            now = next((g for g in build.groups() if g["index"] == index), None)
+            took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(picks)
+            grown = any(v > shorts.get(k, 0.0) + 1e-9 for k, v in gems._shorts().items())
+            if took and not grown and build.score >= before - BATCH_SLACK:
+                done[index] = list(picks)
+                break
+            build.restore(snap)
+            picks.pop()
+        if index in done and getattr(gems, "checkpoint", None) is not None:
+            gems.checkpoint()
+    return done
 
 
 def _gear(search: Any, end: float, slots: list[str]) -> list[str]:
