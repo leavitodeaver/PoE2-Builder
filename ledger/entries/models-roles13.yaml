@@ -1,0 +1,60 @@
+# ROLES13's model entries.
+
+- id: model-read-bloodforged-discharge-on-consume-ignite
+  title: '"Trigger Elemental Discharge when you Consume Ignite" (r10_gemr1.bloodforged_triggers; data10_patch BLOODFORGED_10)'
+  kind: pob_gap
+  model: bloodforged_triggers
+  match: '^Trigger Elemental Discharge when you Consume Ignite$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Bloodforged wand / staff prefix (Mods ConquerorsGrantsTriggerElementalDischargeOnConsumeIgnite1). The game's skill,
+    TriggeredElementalDischargeOnConsumeIgnitePlayer, has the support twin's damage table, deals Fire only ("to deal Fire
+    Damage") and has a 1 s Cooldown with 1 stored use at every level (game 27491293). PoB had no entry and its name lookup
+    lands on the support gem: score 0. engine/data10_patch.lua adds it (a copy of TriggeredElementalDischargePlayer, no
+    Cold / Lightning), the bridge grants it at level 20 (a labelled stand-in), triggered. Rated at the build's Ignite
+    consumes (the main's own consuming hits with the 1 s Consume immunity and its own Ignite wait; side consumers as an
+    upper bound), at most one a Cooldown. Nothing Ignites or consumes: 0. Real PoB: POE2T34259 (row built, Fire 206.8,
+    Cold / Lightning 0, cost 0, item-triggered; 0 with Fireball + the Elemental Discharge support, which stops the Ignite).
+  sources: [builder/search/r10_gemr1.py (BF_DISCHARGE_ID, bf_discharge_events, bf_ignite_consumes), engine/data10_patch.lua,
+            engine/bridge.lua (bloodforgedGrants), scratch/roles13/bf.py, scratch/roles13/pPOE2T34259.json]
+  status: proposed
+
+- id: model-read-bloodforged-growth-on-drench
+  title: '"Trigger Accelerated Growth when you Drench an enemy" (r10_gemr1.bloodforged_triggers)'
+  kind: pob_gap
+  model: bloodforged_triggers
+  match: '^Trigger Accelerated Growth when you Drench an? (?:enemy|target)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Bloodforged wand / staff prefix (ConquerorsGrantsTriggerAcceleratedGrowthOnDrench1). The game's
+    TriggeredAcceleratedGrowthOnDrenchPlayer is the tier-2 plant (TriggeredExplosiveGrowthPlayerTwo's numbers exactly:
+    x1.5 effectiveness, 2.5 m, 3 s delay), no Cooldown. Added by data10_patch, granted by the bridge. One flower a
+    Drench the build makes on the boss: each Thunderstorm use, each Tasalio's Charge use that finds the boss Frozen (its
+    explosion Drenches on consuming a Freeze); x the boss still inside 2.5 m 3 s later. Drench sources searched by meaning
+    (KeywordPopups Drenched; every drench / wet stat id over stat sets, Mods, PassiveSkills, ActiveSkills, SoulCores:
+    scratch/roles13/drench.py): Thunderstorm, Tasalio's Charge, Hydrosphere (not in PoB's 1.0 data); no item, passive
+    or soul core mod Drenches (poe2db not checked). Whether a refresh of a Drenched boss triggers again is UNVERIFIED: one
+    a use (LOW).
+  sources: [builder/search/r10_gemr1.py (BF_GROWTH_ID, bf_drenches), engine/data10_patch.lua, scratch/roles13/drench.py]
+  status: proposed
+
+- id: model-read-bloodforged-crater-on-slam
+  title: '"Spend an Endurance Charge if able when you Slam to Trigger Crater" (r10_gemr1.bloodforged_triggers)'
+  kind: pob_gap
+  model: bloodforged_triggers
+  match: '^Spend an Endurance Charge if able when you Slam to Trigger Crater$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Bloodforged mace / talisman prefix (ConquerorsGrantsSpendEnduranceChargeToTriggerCraterOnSlamLanding1). The game's
+    TriggeredCraterFromEnduranceChargePlayer is TriggeredCraterPlayer's numbers exactly (3 Fissures, limit 9, 80%
+    Physical to Fire). Added by data10_patch, granted by the bridge. The main's Slams a second each spend an Endurance
+    Charge if one is held: the line joins the charge model's Endurance consumers at the Slams a second
+    (conditions bf_crater_asks), and the Craters are the Slams the charges reach (conditions.charges_reaching); 3
+    Fissures each under the boss (MECHB49 / R39-4, MEDIUM-LOW; row 2). No Endurance Charge source, or not a Slam: 0.
+    Side Slams not read (an UNDERCOUNT).
+  sources: [builder/search/r10_gemr1.py (BF_CRATER_ID, bf_crater_asks, bf_slams), builder/search/conditions.py,
+            engine/data10_patch.lua]
+  status: proposed

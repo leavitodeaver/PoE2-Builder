@@ -6727,13 +6727,97 @@ BF_CHUNKS_ID = "TriggeredFleshChunksOnKillPlayer"
 BF_IMPALING_ID = "TriggeredImpalingBladeOnStunPlayer"
 BF_SKITTER_ID = "TriggeredSkitteringStoneOnSlamPlayer"
 BF_BURIED_ID = "TriggeredBuriedBladeFromFrenzyChargePlayer"
-BF_IDS = (BF_PUSTULE_ID, BF_MOONBEAM_ID, BF_CHUNKS_ID, BF_IMPALING_ID, BF_SKITTER_ID, BF_BURIED_ID)
+# (ROLES13) the three live Bloodforged prefixes PoB built nothing for (ROLES12's sweep): engine/data10_patch.lua
+# BLOODFORGED_10 adds each under the game's own id (a copy of PoB's support-granted twin: the same damage), and the
+# bridge grants it to an item carrying the line (bridge.bloodforgedGrants), triggered, at level 20 (a labelled stand-in:
+# ModGrantedSkills gives no level). Readers searched first (git grep of the names, ids and lines over roles-1 and the open
+# lane tips gem-10 / items-17 / mech-r1 / parse-3 / fixup-2 / pbexport-8, 19 Dec): only the support twins' models
+# (assumptions.elemental_discharge, accelerated_growth, crater_fissures), which read a group holding the supported skill
+# beside the triggered one; elemental_discharge now skips this id. Each rated from the build's own events (no source: 0):
+# - Elemental Discharge ("Trigger Elemental Discharge when you Consume Ignite"): the build's Ignite consumes a second
+#   (bf_ignite_consumes: the main's own consuming hits, each ending the Ignite, then the 1 s Consume immunity, then the
+#   wait to Ignite again; plus side consumers, conditions.side_consumes, an upper bound), at most one a 1 s Cooldown
+#   (1 stored use, game GrantedEffectsPerLevel); Fire only (its description "to deal Fire Damage": the copy deals no
+#   Cold / Lightning). The game's description says "when supported skill Consumes Ignite" (the support's boilerplate);
+#   the mod's own line says "when you": any of your consumes is read (UNVERIFIED in game; MEDIUM-LOW).
+# - Accelerated Growth ("Trigger Accelerated Growth when you Drench an enemy"): one flower a Drench the build makes on
+#   the boss (bf_drenches): each Thunderstorm use (its storm on the boss Drenches it), each Tasalio's Charge use that
+#   finds the boss Frozen (its explosion Drenches, and only goes off on consuming a Freeze). Drench sources searched by
+#   meaning (KeywordPopups Drenched; every stat id holding drench / wet over GrantedEffectStatSets, ...PerLevel, Mods,
+#   PassiveSkills, ActiveSkills descriptions, SoulCores; scratch/roles13/drench.py): Thunderstorm (base_inflicts_drenched),
+#   Tasalio's Charge's explosion (skill_base_drench_on_hit_duration_ms), Hydrosphere (water_sphere, "continually applies
+#   a drenched debuff": not in PoB's 1.0 data, so no build here holds it); no item / passive / soul core mod Drenches
+#   (poe2db not checked). Whether a re-Drench of a Drenched boss triggers it again is UNVERIFIED (no Cooldown in the
+#   data): one a use is the headline (LOW); a storm's every refresh would be far more. Each flower explodes 3 s later
+#   in 2.5 m: the boss still there (bosses.still_there, as Malignant Growth's).
+# - Crater ("Spend an Endurance Charge if able when you Slam to Trigger Crater"): the main's Slams a second (its uses
+#   at its share of the fight when it is a Slam; side Slams not read, an UNDERCOUNT), each spending an Endurance Charge
+#   if one is held: the Endurance Charges that reach it (conditions.charges_reaching; it joins the charge model's
+#   Endurance consumers at the Slams a second, bf_crater_asks), a Crater each; 3 Fissures a Crater, each starting under
+#   the boss the Slam lands on (MECHB49 / RESEARCH39 R39-4's reading, MEDIUM-LOW; row: 2); PoB's row is one Fissure.
+BF_DISCHARGE_ID = "TriggeredElementalDischargeOnConsumeIgnitePlayer"
+BF_GROWTH_ID = "TriggeredAcceleratedGrowthOnDrenchPlayer"
+BF_CRATER_ID = "TriggeredCraterFromEnduranceChargePlayer"
+BF_IDS = (BF_PUSTULE_ID, BF_MOONBEAM_ID, BF_CHUNKS_ID, BF_IMPALING_ID, BF_SKITTER_ID, BF_BURIED_ID, BF_DISCHARGE_ID,
+          BF_GROWTH_ID, BF_CRATER_ID)
+BF_DISCHARGE_COOLDOWN = 1.0  # (GrantedEffectsPerLevel: Cooldown 1000, StoredUses 1 at every level)
+BF_CRATER_CONSUMER = "Crater (Bloodforged)"
+BF_CRATER_LINE = re.compile(r"^Spend an Endurance Charge if able when you Slam to Trigger Crater$", re.I)
+BF_CRATER_FISSURES, BF_CRATER_FISSURES_ROW = 3.0, 2.0  # (support_fissure_on_landing_create_X_fissures_on_impact 3)
+BF_GROWTH_RADIUS, BF_GROWTH_DELAY = 2.5, 3.0  # (radius 25, support_explosive_growth_explosion_delay_X_ms 3000)
+BF_DRENCH_SKILLS = ("Thunderstorm", "Tasalio's Charge")
+
+
+def bf_slams(name: str | None, types, stats: dict) -> tuple[float, str]:
+    """(the main's Slams a second, how): its uses at its share of the fight when it is a Slam (`types`, its skill
+    types), else 0."""
+    if not name or "Slam" not in set(types or ()):
+        return 0.0, "the main skill isn't a Slam (side Slams not read)"
+    slams = number(stats.get("Speed")) * number(stats.get("_main_share") or 1.0)
+    return slams, f"{name}'s {slams:.2f} Slams/s"
+
+
+def bf_main_types(build, main) -> set:
+    """The main skill's types from the gem data (the context's gems), empty when not read."""
+    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+    return set((gems.get(main.name) or {}).get("skillTypes") or ()) if main is not None else set()
+
+
+def bf_crater_asks(texts, name: str | None, types, stats: dict) -> float:
+    """Endurance Charges a second the Bloodforged Crater line asks: one a Slam of the main (0 without the line)."""
+    if not rules10.on() or not any(BF_CRATER_LINE.match(str(t).strip()) for t in texts or ()):
+        return 0.0
+    return bf_slams(name, types, stats)[0]
+
+
+def bf_ignite_consumes(main_hits: float, chance: float, duration: float, own: bool, side: float = 0.0,
+                       ignited: bool = True, others: float = 0.0) -> float:
+    """Ignite consumes a second: the main's own consuming hits (`own`), each ending the boss's Ignite at the next hit,
+    then the 1 s Consume immunity, then the wait for the next Ignite: 1 / (the main's own hits x chance + `others`, the
+    other groups' Ignites a second, MECH75's ailment_others); neither read but the boss is Ignited (a source no reader
+    names): no wait, an upper bound. An Ignite lasting less than the gap to the next hit is gone before it (0); plus
+    `side` consumes a second from other skills (an upper bound: each use taken to find it). Nothing Ignites: 0."""
+    from builder.search import models
+    if not ignited:
+        return 0.0
+    out = max(side, 0.0)
+    if own and main_hits > 0:
+        last = 1.0 / main_hits
+        if duration <= 0 or duration >= last:
+            ignites = main_hits * max(chance, 0.0) + max(others, 0.0)
+            wait = 1.0 / ignites if ignites > 0 else 0.0
+            out += 1.0 / (last + models.CONSUME_IMMUNE + wait)
+    return out
+
+
 BF_MOONBEAM_CONSUMER = "Moonbeams (Bloodforged)"
 BF_MOONBEAM_COOLDOWN = 2.0  # (TriggeredMoonbeamFromPowerChargePlayer: cooldown 2 at every level)
 BF_MOONBEAM_LINE = re.compile(r"^Spend a Power Charge if able when you Hit an? (?:Enemy|Target) to Trigger Moonbeams?$", re.I)
 BF_PUSTULE_FUSE = 15.0  # (base_skill_detonation_time 15000)
 BF_CHUNKS_COOLDOWN, BF_CHUNKS_USES = 0.1, 5.0
 BF_SKITTER_SECONDS, BF_SKITTER_LIMIT = 20.0, 12.0  # (base_skill_effect_duration 20000; maximum_hatching_elementals_allowed)
+
+
 
 
 # (GEMR19, AUDIT101 A67-398 / RESEARCH120 B32, UNSETTLED, leans LOW-MEDIUM to every Hit) Does "Spend a Power Charge if
@@ -6797,6 +6881,89 @@ def bf_trigger_rate(skill_id: str, cooldown_rate: float, events: float, fuse: fl
     if fuse > 0:
         return impaling_blade_rate(1 / fuse, events)
     return impaling_blade_rate(cooldown_rate, events) if cooldown_rate > 0 else events
+
+
+def bf_discharge_events(build, main, stats: dict) -> tuple[float, str]:
+    """(ROLES13) (the build's Ignite consumes a second, how) for the Bloodforged Elemental Discharge: the main's own
+    consumes (conditions.main_consumes over its group's gems) and the side consumers' (conditions.side_consumes), only
+    while something Ignites the boss (the main's Ignite chance, or a Best Ignite DPS entry)."""
+    from builder.search import conditions, models
+    if main is None:
+        return 0.0, "no main skill: 0"
+    try:
+        got = build.call("stats", fields=["Speed", "HitChance", "IgniteChancePerHit", "IgniteDuration", "SkillDPS"])
+        # the main's OWN row, by its group (conditions.main_consumes takes the first skill of the name: a same-named
+        # copy in another group without the consuming support read none, POE2T34263)
+        ids = list(conditions.CONSUME_STATS.get("Ignite") or ())
+        raw = build.call("activeSkills", levelStats=[main.name], supportStats=ids)
+        mine = next((s for s in raw.get("skills") or () if s.get("name") == main.name and not s.get("disabled")
+                     and (main.group is None or s.get("group") == main.group)), {})
+        own = ("Ignite" in conditions._type_consumes(mine, minion=False)
+               or any(number((mine.get("levelStats") or {}).get(i)) or number((mine.get("supportStats") or {}).get(i))
+                      for i in ids))
+        side = conditions.side_consumes(build, main.name).get("Ignite")
+    except Exception as error:  # noqa: BLE001 (a bare test double)
+        return 0.0, f"consumes not read ({type(error).__name__}): 0"
+    hits = models.hits_per_second(models.at_main_share({**stats, **got}, raise_hits=True))
+    chance = min(max(number(got.get("IgniteChancePerHit")) / 100, 0.0), 1.0)
+    rows = ((getattr(build, "ailment_others", None) or {}).get("Ignite") or ())  # (MECH75: name, hits/s, chance, s)
+    others = sum(number(r[1]) * number(r[2]) for r in rows if len(r) > 2)
+    # (POE2T34265) an Ignite only PoB's nonstop Full DPS row of an unpressed group carries (no use rate read by MECH75's
+    # ignite_others) is no source: 0 (no flat rate), never "reapplied at once"
+    ignited = chance > 0 or others > 0
+    rate = bf_ignite_consumes(hits, chance, number(got.get("IgniteDuration")), own, number(side[0]) if side else 0.0,
+                              ignited, others)
+    parts = []
+    if own:
+        parts.append(f"{main.name} consumes it on hit ({hits:.2f} hits/s; then immune 1 s; "
+                     + (f"Ignited again by its own {chance:.0%} chance a hit" if chance > 0 else "Ignited again")
+                     + (f" and the other groups' {others:.3f} Ignites/s)" if others > 0 else ")"))
+    if side:
+        parts.append(f"{side[1]} (an upper bound)")
+    if not ignited:
+        return 0.0, ("nothing Ignites the boss at a rate the build reads (the main's Ignite chance, or another group's "
+                     "Ignites at its use rate, MECH75's ignite_others): 0")
+    return rate, "; ".join(parts) or "nothing in the build Consumes Ignite: 0"
+
+
+def bf_drenches(build, main, stats: dict) -> tuple[float, str, float]:
+    """(ROLES13) (fresh Drenches a second on the boss, how, every use's Drench a second: the row) from the BF_DRENCH_SKILLS
+    skills: the main at its Speed and share, another group at conditions.skill_use_rate. Thunderstorm keeps the boss
+    Drenched while a storm covers it, so a recast into a standing storm is no fresh Drench: at most one a storm's
+    Duration (the headline, LOW: whether a re-Drench triggers is UNVERIFIED; the row counts every cast). Tasalio's
+    Charge's explosion Drenches on consuming a Freeze: its uses x the boss's Frozen share, each one a Drench."""
+    from builder.search import conditions, models
+    total, every, parts = 0.0, 0.0, []
+    try:
+        groups = build.groups()
+        choices = models.press_choices(build)
+        up, _ = models.ailment_up_of(build)
+    except Exception as error:  # noqa: BLE001
+        return 0.0, f"Drench skills not read ({type(error).__name__}): 0", 0.0
+    for group in groups:
+        if group.get("enabled") is False:
+            continue
+        for i, skill in enumerate(group.get("skills") or (), start=1):
+            if skill.get("name") not in BF_DRENCH_SKILLS:
+                continue
+            row = next(iter(build.call("useRates", indices=[group["index"]], actives=[i])["rates"] or []), None) or {}
+            if main is not None and main.name == skill["name"] and main.group == group.get("index"):
+                uses = number(stats.get("Speed")) * number(stats.get("_main_share") or 1.0)
+                how = "the main skill"
+            else:
+                uses, how, _ = conditions.skill_use_rate(row, choices)
+            fresh = uses
+            if skill["name"] == "Tasalio's Charge":
+                frozen = number(up.get("Freeze"))
+                uses, fresh = uses * frozen, uses * frozen
+                how += f", x {frozen:.0%} of its hits finding the boss Frozen"
+            elif (duration := number(row.get("duration"))) > 0:
+                fresh = min(uses, 1.0 / duration)
+                how += f"; a fresh Drench at most once a {duration:.2f} s storm"
+            if uses > 0:
+                total, every = total + fresh, every + uses
+                parts.append(f"{skill['name']} {fresh:.3f}/s ({uses:.3f} uses/s, {how})")
+    return total, "; ".join(parts) or "no Drench skill in the build (Thunderstorm, Tasalio's Charge): 0", every
 
 
 def bf_heavy_stuns(build, main, stats: dict, primers=None) -> tuple[float, str]:
@@ -6906,6 +7073,39 @@ def bloodforged_triggers(build, main, stats: dict, primers=None) -> tuple[float,
                      f"(0.1-2.5 m from the add, a {blast:g} m blast; the add taken to die beside the boss, LOW) x "
                      f"{hit:,.1f} a chunk (PoB's). Row: adds dying away from the boss, 0")
             play = "Kill the boss's adds next to it: each kill throws a Flesh Chunk (no adds: none)"
+        elif sid == BF_DISCHARGE_ID:  # (ROLES13)
+            consumes, consume_how = bf_discharge_events(build, main, stats)
+            rate = bf_trigger_rate(sid, speed if speed > 0 else 1 / BF_DISCHARGE_COOLDOWN, consumes)
+            dps = rate * hit
+            basis = (f"{rate:.3f} discharges/s (one an Ignite you Consume: {consumes:.3f}/s, {consume_how}; at most one "
+                     f"a {BF_DISCHARGE_COOLDOWN:g} s Cooldown) x {hit:,.1f} a discharge (PoB's, Fire only: the game's "
+                     "text); 'when you Consume' read as any of your consumes (UNVERIFIED, MEDIUM-LOW)")
+            play = ("Consume the boss's Ignite (a skill or support that Consumes Ignite): each Consume triggers an "
+                    "Elemental Discharge, at most one a second (without a Consume: none)")
+        elif sid == BF_GROWTH_ID:  # (ROLES13)
+            drenches, drench_how, every_use = bf_drenches(build, main, stats)
+            boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+                    or bosses.DEFAULT, bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+            there, there_how = bosses.still_there(boss, BF_GROWTH_RADIUS, BF_GROWTH_DELAY) if drenches > 0 else (0.0, "")
+            rate = drenches * there
+            dps = rate * hit
+            basis = (f"one flower a Drench: {drenches:.3f}/s ({drench_how}) x {there:.0%} with the boss still inside "
+                     f"its {BF_GROWTH_RADIUS:g} m when it explodes {BF_GROWTH_DELAY:g} s later ({there_how or 'none'}) x "
+                     f"{hit:,.1f} an explosion (PoB's). Whether re-Drenching a Drenched boss triggers it again is "
+                     f"UNVERIFIED (LOW): row, every use's Drench: +{every_use * there * hit:,.1f} DPS")
+            play = ("Drench the boss (Thunderstorm on it, or Tasalio's Charge into a Frozen boss): each Drench grows a "
+                    "flower that explodes 3 s later (without a Drench: none)")
+        elif sid == BF_CRATER_ID:  # (ROLES13)
+            slams, slam_how = bf_slams(main.name if main is not None else None, bf_main_types(build, main), stats)
+            spent, crater_how = conditions.charges_reaching(build, "Endurance", BF_CRATER_CONSUMER)
+            craters = min(slams, spent)
+            dps = craters * BF_CRATER_FISSURES * hit
+            basis = (f"{craters:.3f} Craters/s (a Slam that spends an Endurance Charge: {slam_how}; {crater_how}) x "
+                     f"{BF_CRATER_FISSURES:g} Fissures each, starting under the boss the Slam lands on (MECHB49 / R39-4, "
+                     f"MEDIUM-LOW) x {hit:,.1f} a Fissure (PoB's). Row: {BF_CRATER_FISSURES_ROW:g} a Crater, "
+                     f"+{craters * BF_CRATER_FISSURES_ROW * hit:,.1f} DPS")
+            play = ("Slam with Endurance Charges: each Slam spends one for a Crater's 3 Fissures (without Endurance "
+                    "Charges: none)")
         else:  # BF_IMPALING_ID
             stuns, stun_how = bf_heavy_stuns(build, main, stats, primers)
             rate = bf_trigger_rate(sid, speed, stuns)

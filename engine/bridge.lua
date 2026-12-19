@@ -5897,6 +5897,17 @@ bridge.itemTriggerGrants = {
 	-- scratch/roles12/sweep.py). So any item's Decompose grant is triggered
 	{ line = "^grants skill: .*decompose$", skillId = "CorpseCloudPlayer" },
 }
+-- (ROLES13) { line = a lower-case Lua pattern of a Bloodforged trigger line, skillId = the game's own effect, which
+-- engine/data10_patch.lua (BLOODFORGED_10) adds to PoB's data } for the three live prefixes PoB built nothing for: its
+-- name lookup lands on the support gem of that name (ROLES12's sweep). The item gets the skill, triggered (no press, no
+-- cost, no button: ROLES11 / ROLES12), at level 20: ModGrantedSkills gives no level (a labelled stand-in, as
+-- builder/search/bloodforged.py's GRANT_LEVEL). r10_gemr1.bloodforged_triggers rates each from the build's own events
+bridge.bloodforgedGrants = {
+	{ line = "^trigger elemental discharge when you consume ignite", skillId = "TriggeredElementalDischargeOnConsumeIgnitePlayer" },
+	{ line = "^trigger accelerated growth when you drench an? ", skillId = "TriggeredAcceleratedGrowthOnDrenchPlayer" },
+	{ line = "^spend an endurance charge if able when you slam to trigger crater", skillId = "TriggeredCraterFromEnduranceChargePlayer" },
+}
+bridge.BLOODFORGED_GRANT_LEVEL = 20
 local function installLedgerSkill()
 	local class = not ledgerSkillInstalled and common and common.classes and common.classes.Item
 	if not class or not class.BuildModList then
@@ -5957,6 +5968,25 @@ local function installLedgerSkill()
 							granted.triggered = true
 						end
 					end
+				end
+			end
+		end
+		-- (ROLES13) the Bloodforged trigger lines PoB grants nothing for: the game's own skill (bloodforgedGrants)
+		if rawget(self, "grantedSkills") and data and data.skills then
+			for _, rule in ipairs(bridge.bloodforgedGrants) do
+				local carried = false
+				for _, kind in ipairs({ "explicitModLines", "implicitModLines", "enchantModLines" }) do
+					for _, modLine in ipairs(rawget(self, kind) or { }) do
+						carried = carried or (type(modLine.line) == "string" and modLine.line:lower():match(rule.line) ~= nil)
+					end
+				end
+				local have = false
+				for _, granted in ipairs(self.grantedSkills) do
+					have = have or granted.skillId == rule.skillId
+				end
+				if carried and not have and data.skills[rule.skillId] then
+					table.insert(self.grantedSkills, { skillId = rule.skillId, level = bridge.BLOODFORGED_GRANT_LEVEL,
+						source = self.modSource, triggered = true })
 				end
 			end
 		end
@@ -12572,6 +12602,11 @@ function bridge.useRates(args)
 				entry.itemTriggerCost = setmetatable({ mana = entry.manaCost, life = entry.lifeCost }, { __jsontype = "object" })
 				entry.manaCost, entry.lifeCost, entry.manaPerSecond, entry.lifePerSecond = 0, 0, 0, 0
 				entry.esPerSecond, entry.rageCost, entry.baseManaCost, entry.wardCost = nil, nil, nil, nil
+				-- (ROLES13; ROLES12's press audit, row 3) the rate a MODEL gave it (models.trigger_rate's SkillData
+				-- triggerRate, the item trigger models' own: PoB sets none for an item line), so the readers that take a
+				-- skill's uses from conditions.skill_use_rate read that rate, not 0; no model rate: nil (0 uses, as before)
+				local rate = skill.skillData and skill.skillData.triggerRate
+				entry.itemTriggerRate = type(rate) == "number" and rate > 0 and jsonNumber(rate) or nil
 			end
 			if set and set.constantStats then
 				local okOrb, orbStats = pcall(calcLib.buildSkillInstanceStats, skill.activeEffect,

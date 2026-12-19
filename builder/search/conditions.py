@@ -851,6 +851,9 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
         # an item line triggers it (the bridge's useRates itemTriggered note): "Triggering a Skill does not count as using
         # it" (KeywordPopups 196, Trigger), so it has no presses of yours; what the trigger does is its own reader's
         each, why = 0.0, "0: an item line triggers it, and triggering a skill doesn't count as using it"
+        if number(rate.get("itemTriggerRate")) > 0:  # (ROLES13, row 3: a model rated its trigger, the bridge's note)
+            each = number(rate["itemTriggerRate"])
+            why = f"{each:.3g} a second, the rate its item trigger's model gives it (triggering isn't a use of yours)"
     elif rate.get("nameCopy"):  # (MECHR26, POE2T32001: a staff's own Spark read 0.497/s once per its duration, unpaid)
         # the bridge's same-name copy (models.press_choice's note): its press or its once-per-duration upkeep is chosen
         # and charged by NAME, once, for the other group, so this copy's uses are none (a cooldown skill keeps its own)
@@ -19955,6 +19958,10 @@ class Conditions:
         # Charge a Hit "if able", at most one a 2 s cooldown; r10_gemr1.bloodforged_triggers' note)
         if (gemr19_asks := gemr19_bf.bf_moonbeam_asks([line["text"] for line in lines], stats)) > 0:
             consumers.setdefault("Power", {})[gemr19_bf.BF_MOONBEAM_CONSUMER] = gemr19_asks
+        # (ROLES13) the Bloodforged Crater prefix spends an Endurance Charge "if able" on each Slam of the main
+        if (roles13_asks := gemr19_bf.bf_crater_asks([line["text"] for line in lines], self.main_skill,
+                                                     self.main_types, stats)) > 0:
+            consumers.setdefault("Endurance", {})[gemr19_bf.BF_CRATER_CONSUMER] = roles13_asks
         shade_flow = getattr(self.build, "shade_flow", None)  # (MECHR34: PROSPERO's note, a round behind)
         if (shade_flow and number(shade_flow[0]) > 0
                 and any(PROSPERO_CONSUME.match(str(line["text"]).strip()) for line in lines)):

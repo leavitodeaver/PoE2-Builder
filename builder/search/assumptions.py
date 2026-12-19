@@ -6936,8 +6936,11 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
     beside this model. Over the overlay (models.pob_data_05() False) this model owns the number: PoB's own Full DPS entry
     for it (its useRates TotalDPS with the boxes off, as the build has them) is cut (MECHB45's tally, entry_cut), the
     trigger-rate reading kept."""
+    from builder.search import r10_gemr1 as roles13_bf  # (ROLES13: the Bloodforged copy is that model's, not GEM5's)
+
     found = [(each, position) for each in build.groups() if each["enabled"]
-             for position, skill in enumerate(each["skills"], start=1) if skill["name"] == models.DISCHARGE_SKILL]
+             for position, skill in enumerate(each["skills"], start=1) if skill["name"] == models.DISCHARGE_SKILL
+             and (skill.get("id") or skill.get("skillId")) != roles13_bf.BF_DISCHARGE_ID]
     if not found:
         return 0.0, []
     up, up_how = models.ailment_up_of(build)
@@ -8529,7 +8532,9 @@ def coursing_current_origin(build: Build, found: list, stat_notes: list[dict],
     elif any(s.name == models.DRENCH_SKILL for s in found):
         drenched, how = 1.0, "Thunderstorm with no use rate read: PoB's always-on"
     else:
-        drenched, how = 0.0, "no Thunderstorm, the one Drenched source"
+        # (ROLES13) not the one source: Tasalio's Charge's explosion Drenches too (and Hydrosphere, not in PoB's 1.0 data;
+        # checked: scratch/roles13/drench.py, r10_gemr1's ROLES13 note); only Thunderstorm is read here: an UNDERCOUNT
+        drenched, how = 0.0, "no Thunderstorm (Tasalio's Charge's Drench not read here)"
     return models.coursing_current_origin_row(parts, drenched, how)
 
 
