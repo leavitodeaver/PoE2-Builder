@@ -53,6 +53,13 @@ FRONT_PER_KEY = 4  # (readings kept for one pattern of other misses: a search bo
 MAX_KEYS = 24  # (patterns kept per mode: a search bound)
 NO_WORSE = 1e-6  # (a miss "no worse" than the delivered build's: within float noise)
 MODES = ("full", "main")
+# (GEMR35; the MANAGER DECISION 19 Dec 08:47, option (a), logged in OPEN_QUESTIONS; THE USER may overrule) A request
+# floor's miss may be WORSE than the delivered build's by up to TOLERANCE (5 points of the requirement: amounts are the
+# share of the requirement short, 0.418 = 41.8% short), said in the advice's text; a game limit stays strict (no worse
+# at all). Why: POE2T34620, bt8: a 4,332.7 DPS rule-breaker against the delivered 124.9 was withheld only because its
+# Life miss was 41.8% against 40.7% (a mid-search reading's gear isn't finished, so its misses run a little worse almost
+# always). LABELLED: 5 points is the manager's choice, not game data. POE2_SEARCH_ALT_ADVICE_TOLERANCE overrides it.
+TOLERANCE = float(os.environ.get("POE2_SEARCH_ALT_ADVICE_TOLERANCE", "0.05") or "0.05")
 WATCH_KEYS = ("seen", "kept", "snapshots", "snapshot_seconds", "dropped")
 
 
@@ -100,6 +107,11 @@ def other_misses(found: list[tuple[str, float, Any]]) -> dict[str, float] | None
         elif hard is not None and amount > 0:  # (True: a game limit; False: a request floor. None, a soft floor)
             misses[label] = max(misses.get(label, 0.0), round(float(amount), 6))
     return misses if hit else None
+
+
+def game_limits(found: list[tuple[str, float, Any]]) -> list[str]:
+    """(GEMR35) The labels among a reading's misses that are game limits (hard True): no TOLERANCE for them."""
+    return sorted({label for label, amount, hard in found if hard is True and amount > 0 and label != involvement.LABEL})
 
 
 def breaks_only_named_main(found: list[tuple[str, float, Any]]) -> bool:
@@ -159,7 +171,8 @@ def note(objective: Any, stats: dict, value: float) -> None:
         rows = objective.involved_rows(stats)
         rep = involvement.report(rows) if rows else {"share": None, "sources": []}
         entry = {**probe, "value": round(float(value), 4), "share": rep.get("share"),
-                 "sources": (rep.get("sources") or [])[:TOP_SOURCES], "setup": None, "mode": mode}
+                 "sources": (rep.get("sources") or [])[:TOP_SOURCES], "setup": None, "mode": mode,
+                 "limits": game_limits(cached[1])}  # (GEMR35: no TOLERANCE on these)
         if insert(fronts, entry):
             rec.kept += 1
             rec.seq += 1
@@ -274,7 +287,8 @@ def watch(pooled: dict | None, final: dict | None = None) -> dict | None:
         # misses by more: {label: [its miss, the delivered build's]})
         out["best_kept_blocked_by"] = {k: [round(number_of(v), 4), round(basis.get(k, 0.0), 4)]
                                        for k, v in sorted((top or {}).get("misses", {}).items())
-                                       if not (k in basis and v <= basis[k] + NO_WORSE)} if top else {}
+                                       if not qualifies({"misses": {k: v}, "limits": top.get("limits") or ()}, basis)
+                                       } if top else {}
         out["best_kept_mode"] = top.get("mode", "full") if top else None
         out["best_kept_share"] = top.get("share") if top else None
         out.update({"best_kept_dps": round(max((number_of(e.get("dps")) for e in kept), default=0.0), 1),
@@ -296,7 +310,16 @@ def delivered_misses(final: dict) -> dict[str, float]:
 
 def qualifies(entry: dict, delivered: dict[str, float]) -> bool:
     """The manager's basis (13 Dec 14:57): it misses no requirement the delivered build meets, each no worse."""
-    return all(k in delivered and v <= delivered[k] + NO_WORSE for k, v in entry["misses"].items())
+    limits = set(entry.get("limits") or ())  # (GEMR35: game limits strict; a request floor within TOLERANCE)
+    return all(v <= delivered.get(k, 0.0) + (NO_WORSE if k in limits else TOLERANCE + NO_WORSE)
+               and (k in delivered or k not in limits) for k, v in entry["misses"].items())
+
+
+def worse_misses(entry: dict, delivered: dict[str, float]) -> list[tuple[str, float, float]]:
+    """(GEMR35) [(label, its miss, the delivered build's)] for each request floor this reading misses by more than the
+    delivered build (within TOLERANCE, or it wouldn't qualify)."""
+    return [(k, v, delivered.get(k, 0.0)) for k, v in sorted(entry["misses"].items())
+            if v > delivered.get(k, 0.0) + NO_WORSE]
 
 
 def best_qualifying(pooled: dict, final: dict) -> dict | None:
@@ -365,11 +388,16 @@ def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
             "changes": diff, "margin": MARGIN, "confidence": CONFIDENCE,
             "mode": alt.get("mode", "full"),  # (A67-244: "full" like the delivered build; "main": main-group DPS only)
             "delivered_meets_rule": delivered_meets_rule(final),  # (None: not read)
-            # (the manager 13 Dec 14:57) the requirements it also misses, each no worse than this build misses it
+            # (the manager 13 Dec 14:57) the requirements it also misses, each no worse than this build misses it, but
+            # (GEMR35, the manager 19 Dec 08:47) a request floor may be worse by up to TOLERANCE: those listed here
             "also_misses": also,
+            "worse_misses": [{"requirement": k, "short": round(v, 4), "delivered_short": round(d, 4)}
+                             for k, v, d in worse_misses(alt, delivered_misses(final))],
+            "tolerance": TOLERANCE,
             "breaks": f"{named} is involved in {_pct(alt.get('share'))} of this setup's damage, under the "
                       f"> {involvement.INVOLVED_SHARE:.0%} your request asks for, so it is not the delivered build",
-            "text": advice_text(named, alt, delivered, gain, takers, diff, delivered_meets_rule(final)),
+            "text": advice_text(named, alt, delivered, gain, takers, diff, delivered_meets_rule(final),
+                                worse_misses(alt, delivered_misses(final))),
             "watch": watch(pooled)}
 
 
@@ -383,7 +411,7 @@ def _pct(share: Any) -> str:
 
 
 def advice_text(named: str, alt: dict, delivered: float, gain: float | None, takers: list[dict], diff: dict,
-                meets: bool | None = None) -> str:
+                meets: bool | None = None, worse: list[tuple[str, float, float]] = ()) -> str:
     """The plain-English note (Run.result's notes)."""
     head = (f"Alternative advice: the search also saw a setup with {alt['dps']:,.0f} boss DPS"
             + (f", {gain:.0%} more than this build's {delivered:,.0f}" if gain is not None else "")
@@ -419,10 +447,15 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
             parts.append(f"{named} gets {number_of(diff['main_time']):.0%} of your time in it")
     else:
         parts.append("its exact gems and items weren't recorded (it was read as a what-if, not a held build)")
-    also = sorted(alt.get("misses") or {})
+    worse_of = {k: (v, d) for k, v, d in worse}
+    also = [k for k in sorted(alt.get("misses") or {}) if k not in worse_of]
     if also:
         parts.append("like this build it also misses " + ", ".join(also[:4])
                      + (f" and {len(also) - 4} more" if len(also) > 4 else "") + " (each by no more than this build)")
+    for k, (v, d) in sorted(worse_of.items()):  # (GEMR35: a request floor within TOLERANCE, said plainly)
+        parts.append(f"this setup needs about {v - d:.0%} more of your {k} requirement to match this build "
+                     f"({v:.0%} short of it, this build {d:.0%} short)" if d > 0 else
+                     f"this setup falls {v:.0%} short of your {k} requirement, which this build meets")
     tail = (f" It is a mid-search reading ({CONFIDENCE} confidence: its gear and tree weren't finished for it), shown "
             f"because it beats this build by at least {MARGIN:.0%}. To try it, drop the main-skill requirement or name "
             + (takers[0]["name"] if takers else "the skill that takes over") + " as the main skill.")
@@ -430,6 +463,6 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
         ("; " + "; ".join(parts[1:])) if len(parts) > 1 else "") + "." + tail
 
 
-__all__ = ["ON", "MARGIN", "Recorder", "recorder", "note", "on_commit", "mark", "forget_since", "task_field", "better",
+__all__ = ["ON", "MARGIN", "TOLERANCE", "game_limits", "worse_misses", "Recorder", "recorder", "note", "on_commit", "mark", "forget_since", "task_field", "better",
            "advise", "setup_of", "differences", "breaks_only_named_main", "other_misses", "qualifies", "best_qualifying",
            "delivered_misses", "insert", "watch"]

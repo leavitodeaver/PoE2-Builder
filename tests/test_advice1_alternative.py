@@ -284,3 +284,30 @@ def test_gemr35_the_watch_says_why_the_advice_did_or_didnt_fire():
     assert w["best_qualifying_mode"] == "full" and w["best_kept_blocked_by"] == {LIFE: [5.0, 0.0]}
     assert advice.advise("Toxic Growth", pooled, final) is None  # (140 < 156.25: under the margin)
     assert set(advice.watch(pooled)) == set(advice.WATCH_KEYS)
+
+
+def test_gemr35_a_request_floor_may_be_worse_within_the_tolerance_and_the_text_says_so():
+    """(GEMR35; the manager 19 Dec 08:47, option (a)) POE2T34620's bt8: a 4,332.7 DPS reading short of the Life floor by
+    41.8% against the delivered 40.7% now qualifies (within 5 points) and the text names the extra Life; 6 points worse
+    doesn't; a game limit stays strict."""
+    final = {"dps": 124.9, "deficits": [{"label": LIFE, "amount": 0.4071, "hard": False}]}
+    near = {"dps": 4332.7, "misses": {LIFE: 0.4182}, "share": 0.045, "sources": [], "setup": None, "mode": "full"}
+    pooled = {"seen": 1, "kept": 1, "snapshots": 0, "snapshot_seconds": 0.0, "dropped": 0,
+              "fronts": {"full": {LIFE: [near]}, "main": {}}}
+    got = advice.advise("Toxic Growth", pooled, final)
+    assert got is not None and got["dps"] == 4332.7
+    assert got["worse_misses"] == [{"requirement": LIFE, "short": 0.4182, "delivered_short": 0.4071}]
+    assert "needs about 1% more of your Life requirement" in got["text"] and "42% short" in got["text"]
+    assert advice.watch(pooled, final)["best_kept_blocked_by"] == {}
+    far = dict(near, misses={LIFE: 0.4071 + 0.06})
+    assert not advice.qualifies(far, advice.delivered_misses(final))
+    # a request floor the delivered build meets: up to 5 points short qualifies, said as such
+    meets = {"dps": 125.0, "deficits": []}
+    small = dict(near, misses={RES: 0.03})
+    assert advice.qualifies(small, {})
+    assert "falls 3% short of your Cold resistance requirement, which this build meets" in advice.advise(
+        "Toxic Growth", {**pooled, "fronts": {"full": {RES: [small]}, "main": {}}}, meets)["text"]
+    # a game limit: no tolerance, worse or new
+    limit = dict(near, misses={LIFE: 0.4182}, limits=[LIFE])
+    assert not advice.qualifies(limit, advice.delivered_misses(final))
+    assert not advice.qualifies(dict(near, misses={"Strength requirement": 0.01}, limits=["Strength requirement"]), {})
