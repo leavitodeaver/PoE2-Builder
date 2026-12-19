@@ -861,7 +861,9 @@ def event_income(income: Income, stats: dict, texts: list[str], *, warcries: flo
 # SupportManaOnCullPlayer, 12%); flat "active_skill_life_gained_on_cull" (Reap's level stat). Carriers (checked: every
 # Stats id holding "on_cull" with life / mana / recover, over every table of game 26650308 and PoB's Data/Skills: the two
 # supports' stat sets, Killing Palm's quality, Reap's per-level rows; life_gained_on_cull / mana_gained_on_cull only in
-# ModType, on no Mod); PoB reads none of them (no Modules or SkillStatMap entry). A Cull is a kill, so against a lone boss
+# ModType, on no Mod); PoB reads three of them nowhere, but recover_%_maximum_life_on_cull IS in PoB (MECHR42; checked:
+# SkillStatMap 556 in vendor and the 1.0 overlay: LifeOnKill BASE PercentStat Life, on every kill; real PoB POE2T34658),
+# so recovery.on_kill takes the main skill's copy out of PoB's LifeOnKill and it is read here only. A Cull is a kill, so against a lone boss
 # only its adds' Culls count (bosses.kill_stats' AddCullsPerSecond, MECH-D's; the boss's own Cull ends the fight): 0 with
 # no killable adds, and nothing where the build can't Cull. Each add is Culled once, so the Culls go to the one carrier
 # that recovers most (a lower reading where two skills share the adds, MEDIUM-LOW); the "over four seconds" is a rate
