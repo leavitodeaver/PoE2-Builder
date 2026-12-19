@@ -13521,8 +13521,8 @@ class Assumptions:
         # side_minion_rows: MECH124's Persistent count counted every minion alive all fight)
         # (MECHB96: by copy, (skill, group) keys where the share is a group's: models.copy_get reads both)
         build.minion_alive = {((m.get("skill"), m["group"]) if m.get("group") is not None else m.get("skill")):
-                              1.0 + models.number(m.get("scale")) / 100.0 for m in alive_mods
-                              if m.get("line") == "Minions deal 1% more Damage" and m.get("skill")}
+                              models.minion_alive_share(m) for m in alive_mods  # (MECHR45: either form)
+                              if models.minion_alive_share(m) is not None and m.get("skill")}
         hand_mods, hand_notes = hand_mods + alive_mods, hand_notes + alive_notes
         demise, demise_mods, demise_notes = self.explosive_demise(found, main)  # (MECHB68: its rate and explosion)
         hand_mods, hand_notes = hand_mods + demise_mods + self.command_mods, hand_notes + demise_notes

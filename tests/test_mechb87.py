@@ -137,7 +137,7 @@ def test_minion_deaths_and_the_alive_share_take_the_boss_kills_with_rows():
     assert "the boss killing your minions" not in how
     mods, notes = models.minion_alive_model([skeletons, main], main, stats)
     alive = 1 - rate * t / 6
-    assert mods[0]["scale"] == pytest.approx(-100 * (1 - alive), abs=0.01)
+    assert (models.minion_alive_share(mods[0]) - 1.0) * 100.0 == pytest.approx(-100 * (1 - alive), abs=0.01)  # (MECHR45: DPS MORE)
     assert notes[0]["confidence"] == "LOW" and "never (PoB's: all alive): 100% alive" in notes[0]["basis"]
     assert "every use:" in notes[0]["basis"] and "half of uses:" in notes[0]["basis"] and "the boss" in notes[0]["label"]
     # (Umbilicus Immortalis: no Kill through 0 Life while the Life flask is up)
