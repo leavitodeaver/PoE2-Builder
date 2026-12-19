@@ -5936,12 +5936,29 @@ def curse_rate_gap(meta: str, rate: float) -> bool:
 # (GEMR37; real PoB POE2T35051, Boneshatter + a ring with Rondel's "Curse Enemies with Enfeeble on Block": an OVERCOUNT
 # of its cost GEMR35's 6fe8c1efa uncovered) an ITEM's own curse (curse_level_capped's note: the first gem of a group an
 # item grants) is TRIGGERED by the item, never cast by hand: it took the hand-cast branch, so it was charged recasts
-# (10.8% of the player's time) and its Mana cost (the sustain x0.491). Now: by_hand False. Its rate from the item's own
-# line: "Curse Enemies with <curse> on Block" fires on each Block, the build's Blocks a second from energy_gain's block
-# reader (Cast on Block's events: the boss's blockable hits after Evasion, the raised-shield share; MECHB6 / MECHB85),
-# up min(1, Blocks a second x duration); a cursed boss is re-cursed by the next Block (each Block reapplies it, LOW).
-# An item curse whose trigger line isn't read: applied when needed (flat, LOW), as a meta curse without a rate.
-ITEM_CURSE_ON_BLOCK = re.compile(r"^curse (?:enemies|targets) with (.+?) on block$", re.I)
+# (10.8% of the player's time) and its Mana cost (the sustain x0.491). Now: by_hand False, its rate from the item's own
+# line (ITEM_CURSE_LINE). The lines (checked: the 1.0 export's Stats ids holding "curse" with an event word, every Mods
+# row using one, and every GrantedEffectStatSet; PoB's 1.0 overlay mod tables ModItemExclusive / ModRunes and its
+# Uniques; ModParser 3643-3660 / ModCache): the player items' curses fire only "on Block" (UniqueEnfeebleOnBlockChance1,
+# Rondel's buckler) or "on Hit" (Flammability: FlammabilityOnHitUniqueOneHandAxe7 / FlammabilityOnHitUnique__1, Temporal
+# Chains: TemporalChainsOnHitUniqueGlovesInt3, Vulnerability: CurseLevel10VulnerabilityOnHitUnique__1, each 100%; the
+# stat descriptions' "#% chance to Curse Enemies with <curse> on Hit" forms; PoB's "25% chance to Curse Non-Cursed Enemies
+# with Enfeeble on Hit"); the rest are monster / map mods or other mechanics (trigger socketed curses on a curse cast,
+# curse spread on kill). Second source: poe2db not checked (UNVERIFIED for unlisted items).
+# - on Block: the build's Blocks a second (energy_gain's block reader: Cast on Block's events, the boss's blockable hits
+#   after Evasion, the raised-shield share; MECHB6 / MECHB85);
+# - on Hit: the main skill's hits on the boss a second (hits_per_second; the other skills' and minions' hits not counted:
+#   an UNDERCOUNT, named), x the line's chance.
+# Up: a curse reapplied by each trigger is on while one landed in the last duration D: 1 - exp(-rate x D) (Poisson
+# triggers, MEDIUM); a "Non-Cursed" line lands only once the last has run out: D / (D + 1 / rate). No trigger source
+# (no Blocks, a main that doesn't hit): 0. A line with another event, or an item curse whose line isn't among the build's
+# texts: 0, said (no source: 0, the repo's rate rule); with no texts given at all (conditions' hand-cast list): flat.
+# Its Mana: each trigger pays (R60-4) at most once a duration while the boss is cursed (ITEM_CURSE_PAID: a trigger on an
+# already-cursed boss casting and paying is in no data, LOW; the strict every-trigger reading a row, the RESEARCH
+# question in OPEN_QUESTIONS).
+ITEM_CURSE_LINE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to )?curse (non-cursed )?(?:enemies|targets) with "
+                             r"(?:level \d+ )?(.+?) on ([a-z ]+?)(?:, with .*)?$", re.I)
+ITEM_CURSE_EVENTS = ("block", "hit")
 
 
 def item_curse(group: dict, present: list[dict], name: str) -> bool:
@@ -5949,19 +5966,57 @@ def item_curse(group: dict, present: list[dict], name: str) -> bool:
     return bool(group.get("fromItem")) and bool(present) and present[0].get("name") == name
 
 
+def item_curse_line(name: str, lines) -> tuple[float, bool, str, str] | None:
+    """(chance 0-1, Non-Cursed only, event, the line) of the build's line that curses with `name` on an event."""
+    for t in lines or ():
+        m = ITEM_CURSE_LINE.match(t.strip())
+        if m and m.group(3).strip().lower() == name.lower():
+            chance = min(float(m.group(1)), 100.0) / 100 if m.group(1) else 1.0
+            return chance, bool(m.group(2)), m.group(4).strip().lower(), t.strip()
+    return None
+
+
+def triggered_curse_up(rate: float, duration: float, uncursed: bool) -> float:
+    """(the note above) the share of the fight a curse each trigger reapplies is on: Poisson triggers at `rate`."""
+    if rate <= 0 or duration <= 0:
+        return 0.0
+    if uncursed:
+        return duration / (duration + 1 / rate)
+    return 1 - math.exp(-rate * duration)
+
+
 def item_curse_use(name: str, lines, stats: dict, duration: float, lasts: str) -> "CurseUse":
     """(GEMR37, the note above) an item's own curse: triggered by its line, never by hand."""
-    on_block = any((m := ITEM_CURSE_ON_BLOCK.match(t.strip())) and m.group(1).strip().lower() == name.lower()
-                   for t in lines or ())
-    if not on_block:
-        return CurseUse(name, 1.0, "triggered by its item: assumed applied when needed (LOW: its trigger line isn't "
-                                   "read)", flat=True)
-    gain, how = energy_gain("Cast on Block", stats, "")
-    blocks = gain / META_GEMS["Cast on Block"]["per"]
-    up = min(1.0, blocks * duration)
-    return CurseUse(name, up, (f"triggered by its item on Block ({how.split(' for ')[0]}), {lasts} each: {up:.0%} of the "
-                               "fight (each Block reapplies it, LOW); no hand casts; it pays its Mana each trigger "
-                               "(R60-4)"), duration=duration, rate=blocks, item=True)
+    if not lines:
+        return CurseUse(name, 1.0, "triggered by its item: applied when needed (no lines given)", flat=True)
+    found = item_curse_line(name, lines)
+    if found is None or found[2] not in ITEM_CURSE_EVENTS:
+        what = f"its line '{found[3][:60]}' has an event not modelled" if found else "its trigger line isn't read"
+        return CurseUse(name, 0.0, f"triggered by its item: {what}, so 0 (no source, the rate rule; a row to model)")
+    chance, uncursed, event, line = found
+    if event == "block":
+        gain, how = energy_gain("Cast on Block", stats, "")
+        base = gain / META_GEMS["Cast on Block"]["per"]
+        source = how.split(" for ")[0]
+    else:
+        base = hits_per_second(stats)
+        source = (f"the main skill's {base:.2f} hits a second on the boss (other skills' and minions' hits not counted: "
+                  "an undercount)")
+    rate = base * chance
+    up = triggered_curse_up(rate, duration, uncursed)
+    return CurseUse(name, up, (f"triggered by its item ('{line[:70]}': {source}"
+                               + (f" x {chance:.0%}" if chance < 1 else "") + f" = {rate:.3f} triggers a second), "
+                               f"{lasts} each: {up:.0%} of the fight ("
+                               + ("lands only once the last ran out" if uncursed else "each trigger reapplies it")
+                               + ", MEDIUM); no hand casts; it pays its Mana at most once a duration (R60-4; LOW)"),
+                    duration=duration, rate=rate, item=True)
+
+
+def item_curse_paid(use: "CurseUse") -> float:
+    """(the note above) an item curse's paid casts a second: its triggers, at most one a duration (LOW)."""
+    if not use.item or use.rate <= 0:
+        return 0.0
+    return min(use.rate, 1 / use.duration) if use.duration > 0 else use.rate
 
 
 def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
@@ -6065,8 +6120,19 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
         if zone:  # (every curse this group applies is laid as the support's area, the Blasphemy aura excepted)
             uses[before:] = [curse_zone_walk(u, zone, stats) if "Blasphemy" not in u.how else u for u in uses[before:]]
     hits = hits_per_second(stats) > 0
+    from_items = {u.name for u in uses if u.item or "triggered by its item" in u.how}
     for text in lines:
         if m := CURSE_ON_HIT.search(text):
+            if m.group(1) in from_items:  # (GEMR37: PoB made it an item skill, counted above; not twice)
+                continue
+            found = item_curse_line(m.group(1), [text])  # (GEMR37: its chance and the main's hits, not always up)
+            if found is not None and found[2] == "hit":
+                rate = hits_per_second(stats) * found[0]
+                duration = curse_fallback(m.group(1))
+                up = triggered_curse_up(rate, duration, found[1])
+                uses.append(CurseUse(m.group(1), up, f"'{text[:50]}': {rate:.3f} triggers a second from the main "
+                                     f"skill's hits, {duration:g} s each: {up:.0%} of the fight (MEDIUM)"))
+                continue
             uses.append(CurseUse(m.group(1), 1.0 if hits else 0.0, f"'{text[:50]}': "
                                  + ("up while the main skill hits" if hits else "the main skill doesn't hit")))
     return uses

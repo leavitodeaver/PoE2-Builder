@@ -7199,7 +7199,7 @@ def curse_uses(build: Build, stats: dict, texts: list[str], metres: float | None
     uses = models.curse_uses(build.groups(), gems, stats, metres, texts, getattr(build, "trigger_rates", None),
                              getattr(build, "minion_death_triggers", None))  # (MECH116, A41-31)
     if texts:  # (GEMR37) an item's curse on its read trigger: its triggers a second, for its Mana (side_mana_spend)
-        build.item_curse_rates = {u.name: u.rate for u in uses if u.item}
+        build.item_curse_rates = {u.name: models.item_curse_paid(u) for u in uses if u.item}
     if uses and any(models.CURSE_PINNED_HOLD.search((t or "").strip()) for t in texts):  # (MECHR32: Eternal Agony)
         pin, pin_how = models.immobilised_share(stats, "Pin")
         uses = models.curse_pinned_hold(uses, pin, pin_how or "no Pin buildup: 0")
