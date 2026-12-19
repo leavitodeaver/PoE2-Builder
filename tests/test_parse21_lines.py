@@ -169,3 +169,20 @@ def test_no_raised_block_no_fortified_and_no_line_nothing():
     mods, notes = models.fortified_model([FORT], 2.0, 0.0, "no Raise Shield taps or held block channel")
     assert mods == [] and notes[0]["value"] == "0% of the fight"
     assert models.fortified_model(["something else"], 2.0, 0.5, "") == ([], [])
+
+
+def test_cannot_be_light_stunned_while_channeling_drops_the_channelled_share():
+    """(PARSE21, MECHR26 row 106) Ervig's Cane / a soul core: no Light Stun in the share of the fight you channel."""
+    from builder.search import recovery
+    from tests.test_mechd33_blocked_light_stun import _stats
+
+    assert recovery.CHANNEL_NO_LIGHT_STUN.match("Cannot be Light Stunned while Channeling")
+    stats = _stats(EffectiveBlockChance=30.0)
+    rate, _ = recovery._light_stuns(stats)
+    if rate <= 0:
+        pytest.skip("the default boss's hits don't Light Stun at this threshold")
+    blended, how = recovery._light_stuns_raised({**stats, "_channel_immune_share": 0.6})
+    assert blended == pytest.approx(0.4 * rate) and "you channel" in how
+    both, _ = recovery._light_stuns_raised({**stats, "_refute_share": 0.5, "_channel_immune_share": 0.8})
+    assert both == pytest.approx(0.0, abs=1e-9)  # (Refutation's half first, the channel the half left)
+    assert recovery._light_stuns_raised(stats)[0] == pytest.approx(rate)

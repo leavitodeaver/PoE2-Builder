@@ -209,3 +209,20 @@
   sources: ["builder/search/models.py (FORTIFIED_ON_BLOCK, fortified_model)", "builder/search/assumptions.py (its call)"]
   test_in_game: "With The Celestial Brace, Block a hit with your Shield raised: the Fortified buff appears, and drops 4 s after the next hit."
   status: proposed
+
+- id: parse21-model-no-light-stun-channelling
+  title: '"Cannot be Light Stunned while Channeling" (Ervig''s Cane, a soul core; recovery.CHANNEL_NO_LIGHT_STUN, PARSE21)'
+  kind: pob_gap
+  model: light_stun_lost
+  match: '^Cannot be Light Stunned while Channell?ing$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT of defence / uptime while unread (MECHR26 row 106, stat cannot_be_light_stunned_while_channelling; mods
+    UniqueCannotBeLightStunnedWhileChanneling1 and a soul core; PoB 1.0 ModCache reads nothing; no-model screen
+    POE2T34683). recovery.light_stun_lost takes no Light Stun in the share of the fight you channel
+    (conditions.channelling_share: the build's channelled main and side skills; 0 without one). Real PoB POE2T34692
+    (Incinerate + Ervig's Cane): time lost to Light Stuns 15.7% of the fight -> 0 (Speed x0.843 -> x1).
+  sources: ["builder/search/recovery.py (CHANNEL_NO_LIGHT_STUN, _light_stuns_raised)", "builder/search/assumptions.py (its share)"]
+  test_in_game: "With Ervig's Cane, channel a skill and take boss hits: no Light Stun interrupts the channel."
+  status: proposed

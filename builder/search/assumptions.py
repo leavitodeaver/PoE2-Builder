@@ -11945,6 +11945,13 @@ class Assumptions:
                       "_refute_share": refute_plan.guarded if refute_plan is not None else 0.0,
                       "_reprieve_share": (models.number(getattr(build, "reprieve_share", 0.0))
                                           if any(s.name == RUNIC_REPRIEVE for s in found) else 0.0)}
+        # (PARSE21) "Cannot be Light Stunned while Channeling": no Light Stun in the share you channel (recovery's note)
+        if any(recovery_mod.CHANNEL_NO_LIGHT_STUN.match(t.strip()) for t in texts):
+            ch_given = getattr(build, "channelling_share", None)
+            if ch_given is None or str(ch_given[1]).startswith("no line"):
+                ch_given = conditions_mod.channelling_share(build, main.name if main is not None else None,
+                                                            main_time_share(build, main))
+            light_read["_channel_immune_share"] = min(1.0, max(0.0, models.number(ch_given[0])))
         stunned, stun_rows = recovery_mod.light_stun_lost(light_read)
         # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
         action_raise, action_immune, action_more = 0.0, False, 0.0

@@ -551,18 +551,27 @@ RAISED_LIGHT_STUN_MORE = 0.5  # active_block_light_stun_threshold_+%_final 50
 #   Raise Shield's and Reprieve's within what is left (each cut to it). Without a window: the plain reading.
 
 
+# (PARSE21, MECHR26 row 106, an UNDERCOUNT of defence before: PoB 1.0 reads no stat for it, ModCache {nil}; no-model
+# screen POE2T34683) "Cannot be Light Stunned while Channeling" (stat cannot_be_light_stunned_while_channelling: Ervig's
+# Cane UniqueCannotBeLightStunnedWhileChanneling1, a soul core): no Light Stun in the share of the fight you channel
+# (read["_channel_immune_share"]: conditions.channelling_share, the build's own channelled main / side skills, 0 without
+# a channelled skill). Taken after Refutation's buff and before the raised / Reprieve windows (Reprieve is a channel).
+CHANNEL_NO_LIGHT_STUN = re.compile(r"^cannot be light stunned while channell?ing$", re.I)
+
+
 def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
     """(COV70) _light_stuns blended over the raised share `read["_raised_share"]` at RAISED_LIGHT_STUN_MORE's
     threshold (the note above); (MECHD34) and over Refutation's buff (`_refute_share`, none) and Runic Reprieve's
     channels (`_reprieve_share`, the Blockable hits none)."""
     rate, how = _light_stuns(read, cadence)
     refute = min(max(_num(read.get("_refute_share")), 0.0), 1.0)
-    raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0 - refute)
-    reprieve = min(max(_num(read.get("_reprieve_share")), 0.0), 1.0 - refute - raised)
+    chan = min(max(_num(read.get("_channel_immune_share")), 0.0), 1.0 - refute)
+    raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0 - refute - chan)
+    reprieve = min(max(_num(read.get("_reprieve_share")), 0.0), 1.0 - refute - chan - raised)
     threshold = _num(read.get("StunThreshold"))
-    if rate <= 0 or (raised <= 0 or threshold <= 0) and refute <= 0 and reprieve <= 0:
+    if rate <= 0 or (raised <= 0 or threshold <= 0) and refute <= 0 and reprieve <= 0 and chan <= 0:
         return rate, how
-    blended, parts = (1 - refute - raised - reprieve) * rate, []
+    blended, parts = (1 - refute - chan - raised - reprieve) * rate, []
     if raised > 0 and threshold > 0:
         up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE), "EvadeChance": 0.0,
                            "EffectiveBlockChance": 100.0, "_onyou_blocked_stuns": False}, cadence)[0]
@@ -580,6 +589,8 @@ def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
                      "there, the hits it can't Block)")
     if refute > 0:
         parts.append(f"the {refute:.0%} of the fight under Refutation's buff: no Light Stun (its skill text)")
+    if chan > 0:
+        parts.append(f"the {chan:.0%} of the fight you channel: no Light Stun (Cannot be Light Stunned while Channeling)")
     return blended, how + "; " + "; ".join(parts) + f" ({rate * 60:.1f} a minute without)"
 
 
