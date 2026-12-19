@@ -555,6 +555,7 @@ class Build:
         # (PERF191 row 3, inner.PROMISE) finalize's time promise: past it EVERY evaluation raises OutOfTime (not once, as
         # stop_at), so a step that catches one stop and goes on still ends; the promise clears it and delivers its mark
         self.promise_end: float | None = None
+        self.gem_trial_deadline: float | None = None  # (ROLES15: the supports window, Gems.support_window)
 
     def judging_keeps(self) -> bool:
         """(JUDGE) Whether this phase's keep / revert is judged on the settled score (JUDGE_KEEP_PHASES)."""
@@ -1197,6 +1198,8 @@ class Build:
                 if now - started > limit or (self.stop_at is not None
                                                            and now > self.stop_at - GEM_RESCORE_SECONDS):
                     break
+                if getattr(self, "gem_trial_deadline", None) is not None and now > self.gem_trial_deadline:
+                    break  # (ROLES15: the supports window, Gems.support_window; no hard stop arms a task's first step)
                 case, group = cases[i], groups[cases[i]["group"]]
                 whatif = scored[i][0]
                 if judge and n >= fit["probes"]:  # (SEARCH44: past the probes, the fit tally decides)
@@ -1622,7 +1625,7 @@ class Build:
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
-        "_model_texts", "stop_at", "item_trial_deadline", "promise_end"})
+        "_model_texts", "stop_at", "item_trial_deadline", "promise_end", "gem_trial_deadline"})
     # Set later but not model values: restore's own field, and flasks.fight_length's cache keyed on the PoB state (kept
     # across a restore: an entry for another state is never read for this one)
     CARRY_SKIP = frozenset({"recovery_main_hits", "_stock_fights"})
