@@ -1331,7 +1331,8 @@ def test_a_parry_heavy_stuns_only_when_its_hit_fills_the_bar_alone():
     from builder.search import bosses, boss_hits
 
     weights = boss_hits.type_shares(bosses.DEFAULT)
-    stats = {"PhysicalTakenHit": 3000, "FireTakenHit": 100, "StunThreshold": 4000, "_boss": bosses.DEFAULT}
+    stats = {"PhysicalTakenHit": 3000, "FireTakenHit": 100, "StunThreshold": 4000, "_boss": bosses.DEFAULT,
+             "_real_read": True}  # (PARSE21 r5: pins the per-type fallback of recovery.hit_mix)
     # Physical: 0.65 x 3000 x 2 / 2400 = 1.63 bars, stuns; Fire: 0.03 bars, doesn't
     chance, how = recovery.parry_heavy_stun(stats)
     assert chance == pytest.approx(weights["Physical"]) and "x0.60" in how
@@ -1895,7 +1896,7 @@ def test_raise_shield_taps_heavy_stun_only_on_a_blocked_hit_that_fills_the_bar()
 
     weights = boss_hits.type_shares(bosses.DEFAULT)
     stats = {"PhysicalTakenHit": 3000, "FireTakenHit": 100, "StunThreshold": 2000, "enemySkillTime": 0.7,
-             "_boss": bosses.DEFAULT}
+             "_boss": bosses.DEFAULT, "_real_read": True}  # (PARSE21 r5: the per-type fallback, hit_mix)
     unavoidable, evadable = boss_hits.shares(stats)
     caught = 1 - math.exp(-0.55 * max(1 - unavoidable - evadable, 0.0) / 0.7)
     share, how = recovery.raised_tap_heavy_stun(stats, 1.0, 0.25)
@@ -1913,7 +1914,7 @@ def test_runic_reprieve_channels_heavy_stun_only_on_a_hit_that_fills_the_bar():
 
     weights = boss_hits.type_shares(bosses.DEFAULT)
     stats = {"PhysicalTakenHit": 3000, "FireTakenHit": 100, "StunThreshold": 2000, "enemySkillTime": 0.7,
-             "_boss": bosses.DEFAULT}
+             "_boss": bosses.DEFAULT, "_real_read": True}  # (PARSE21 r5: the per-type fallback, hit_mix)
     share, how = recovery.reprieve_heavy_stun(stats, 1.0, 0.2)
     assert share == pytest.approx(0.2 * weights["Physical"] * 3) and "Runic Reprieve" in how
     assert recovery.reprieve_heavy_stun({**stats, "EvadeChance": 50}, 1.0, 0.2)[0] == pytest.approx(share)

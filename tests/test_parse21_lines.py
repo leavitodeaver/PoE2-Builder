@@ -233,3 +233,20 @@ def test_channel_immunity_takes_raise_shield_and_reprieve_time_once():
     side, _ = recovery._light_stuns_raised({**on, "_channel_immune_share": 0.0, "_raised_share": 0.3,
                                             "_reprieve_share": 0.2})
     assert side == pytest.approx(0.5 * rate)  # (their time immune even when the channel share missed it)
+
+
+def test_fills_alone_readers_share_the_hit_mix_and_the_worst_preset():
+    """(PARSE21 r5) a parry / a Raise Shield tap / a Runic Reprieve channel read the presets' own hits (recovery.hit_mix),
+    the composite boss on its worst real preset (recovery.on_worst_preset)."""
+    from builder.search import bosses, recovery
+
+    stats = {**{f"{t}TakenHit": 900.0 for t in ("Physical", "Fire", "Cold", "Lightning", "Chaos")},
+             "StunThreshold": 2500.0, "enemySkillTime": 0.7, "_boss": bosses.DEFAULT}
+    for how in (recovery.parry_heavy_stun(stats)[1], recovery.raised_tap_heavy_stun(stats, 1.0, 0.3)[1],
+                recovery.reprieve_heavy_stun(stats, 1.0, 0.2)[1]):
+        assert "the worst real preset" in how and "blockable damaging skills" in how
+    real = {**stats, "_boss": sorted(bosses.REAL)[0]}
+    buildups, how = recovery.hit_mix(real)
+    assert buildups and "blockable damaging skills" in how
+    full = sum(w for w, b in buildups if b >= 1)
+    assert recovery.reprieve_heavy_stun(real, 1.0, 0.2)[0] == pytest.approx(min(1.0, 0.2 * full * 3))
