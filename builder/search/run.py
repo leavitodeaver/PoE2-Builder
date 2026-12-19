@@ -21,6 +21,7 @@ from typing import Any
 
 from builder import clock
 from builder.search import tail_costs  # (FINALIZE5: the required tail's measured costs)
+from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
 from builder.pob import codes
@@ -1363,11 +1364,21 @@ class Run:
                     "state": self.line_state(lines, states, s.label, r, goals[r]),
                     "goal": goals[r]})
                     for i, s in enumerate(alive) for r in range(replicas)]
+                if coarse_fill.probes_on():  # (SEARCHB34: each probe coarse-fills its line at its end)
+                    reserve = coarse_fill.probe_reserve(probe, getattr(self, "probe_coarse_seconds", None))
+                    for _, args in tasks:
+                        args["coarse_probe"] = reserve
                 if coarse_on:  # (SEARCHB18: the coarse probes hold no floor)
                     tasks = [coarse.wrap(t, []) for t in tasks]
                 best_of: dict[str, dict] = {}
                 raw = self._tasks(pool, tasks)
                 self.keep_lines(lines, tasks, raw)
+                if coarse_fill.probes_on():  # (SEARCHB34: this round's coarse seconds size the next round's reserve)
+                    probe_rows = [r["coarse"] for r in raw if isinstance(r, dict) and r.get("coarse")]
+                    self.probe_coarse_seconds = [float(r["seconds"]) for r in probe_rows] or None
+                    self.coarse_rows = [*getattr(self, "coarse_rows", []), *(
+                        {**r["coarse"], "line": r.get("label"), "round": f"probe {round_index}"}
+                        for r in raw if isinstance(r, dict) and r.get("coarse"))]
                 results = self._record(raw)
                 for result in results:
                     if result["label"] not in best_of or rank_key(result) < rank_key(best_of[result["label"]]):
@@ -1421,11 +1432,20 @@ class Run:
                         "curses": focus_round == 0 and i == 0 and r == 0,
                         "last": focus_round == FOCUS_ROUNDS - 1})  # (SEARCH35: inner.LINE_REGROW in the line's last task)
                         for i, s in enumerate(alive) for r in range(replicas)]
+                    if coarse_fill.on():  # (SEARCHB34: every line filled whole first; later rounds top up what opened)
+                        window = (coarse_fill.planned_seconds(self.seconds, seconds) if focus_round == 0
+                                  else coarse_fill.TOPUP_SHARE * seconds)
+                        for _, args in tasks:
+                            args["coarse"] = window
                     self.diverge(tasks)
                     if coarse_on:  # (SEARCHB18: each line holds the floors its state meets)
                         tasks = [coarse.wrap(t) for t in tasks]
                     raw = self._tasks(pool, tasks)
                     self.keep_lines(lines, tasks, raw)
+                    if coarse_fill.on():  # (SEARCHB34: each line's coarse row, for the result)
+                        self.coarse_rows = [*getattr(self, "coarse_rows", []), *(
+                            {**r["coarse"], "line": r.get("label"), "round": focus_round}
+                            for r in raw if isinstance(r, dict) and r.get("coarse"))]
                     results = self._record(raw)
                     if coarse_on:
                         coarse.note_results(self, raw)
@@ -1980,7 +2000,12 @@ class Run:
             "unfinished": unfinished_rows,  # (SEARCHD1: the "Not finished" section, unfinished.py)
             "floor": getattr(self, "floor_check", None),  # (SEARCHD1: a Continue / focus run against its seed)
             "final_lines": getattr(self, "final_lines", None),  # (SEARCH64: the FINAL_LINES finalists, finished)
+            # (SEARCHB34: the coarse pass's rows per line and finalize's, and the safety net when it fired)
+            "coarse_fill": ({"lines": getattr(self, "coarse_rows", []), **(final.get("coarse_fill") or {})}
+                            if coarse_fill.on() else None),
         })
+        for line in (final.get("coarse_fill") or {}).get("safety_net") or []:  # (SEARCHB34: said loudly)
+            result["warnings"] = [*(result.get("warnings") or []), line]
         result["shopping"] = shopping_list(result, self.ctx.data, self.report_prices(), TradeClient().stats(offline=True),
                                            self.variant)
         from builder.report.rare_flags import flag_extrapolated

@@ -1,0 +1,703 @@
+"""(SEARCHB34) The COARSE pass: every part of the build filled first, the fine pass after it.
+
+THE USER, 18 Dec 2026 (memory search-coarse-then-fine; first raised 3 Dec): "we need a coarse pass that goes thru each
+part of the build and fills in everything, whatever it can find that provides a reasonable DPS increase while
+maintaining the requirements set by the user. after that's done, then the fine pass starts, checking for the larger
+gains across the build. giving everything a "basic fill" at the end because it ran out of time is going to end up with
+obviously bad results. everything that the fine pass doesn't finish by the end of the time limit should still get a
+note on the results page though". (POE2T33382, run1 1800 s: 20 support sockets of 4 side groups delivered EMPTY because
+the only fill they got was finalize's, and its time ran out.)
+
+What it does (the switch POE2_SEARCH_COARSE_FILL=1; OFF by default until its A/B is read):
+- `coarse_pass(search, end)` runs on a line's state at the START of each fine-pass task (run.py's focus rounds; the
+  first round's task gets the planned window, later ones a top-up) and at the start of finalize, BEFORE the polish.
+  It fills each open part with the search's own adaptive pickers, never brute force, each kept on its own checks (score
+  no lower, no shortfall grown, the budget, the bans and the button cap: the pickers' candidate lists hold them):
+    supports  every open support socket of every fillable group (main, meta, granted meta, side, free):
+              Gems.light_fill (one what-if ranking of the legal supports, up to LIGHT_SUPPORT_TRIES real trials, the
+              first no lower kept; LIGHT_FULL_SET: the best fitting one otherwise), an empty granted meta first gets
+              its spell (granted_meta_round, as finalize's light_supports);
+    gear      each empty or white gear slot: Gear.gear_round on those slots (the search's own gear step);
+    flasks    each empty flask / charm slot the belt allows: Gear.flask_fill;
+    passives  unspent passive points: Tree.grow (the search's tree step; NOT the quick fill: POE2T33861);
+    ascendancy unspent ascendancy points: Search.spend_ascendancy;
+    jewels    each allocated jewel socket left empty: spend_jewels_round (Jewels.fill);
+    spirit    unreserved Spirit over the spare floor: spend_spirit_round;
+    gem levels every gem at its highest payable level: relevel_all.
+  Each step runs under kept_stop (a hard stop at its window that keeps what it found). A step with nothing to do costs
+  a census read and nothing else, so the top-ups are cheap once the build is whole.
+- The time limit then cuts only the fine pass: the probe / focus rounds and finalize's polish and refinements. Their
+  own fills (finalize's full support fill, the fillers, the light forms) still run, now on a whole build: what they
+  can't reach keeps the coarse pick.
+- `coarse_parts` (carried in the line's state) names every coarse pick; `unreached_notes` at the end turns each pick
+  the fine pass never judged into a "Not finished" row: which part, what it holds, what the fine pass would have tried.
+- `safety_net_notes`: finalize's end-of-run bare fills (the fillers' short bare fill, the light support fill) are a
+  safety net that should never fire with the coarse pass on; when one does, it is said loudly.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from builder import clock
+from builder.search import unfinished
+
+# The step order: the biggest DPS levers first (supports, then gear), the cheap completions after.
+# (POE2T33860, the first real run: supports first starved the rest. Its lines reached the focus stage with 79 passive
+# points unspent and 6 gear slots empty, deep in penalties (score -35.8), so every support trial grew a shortfall and none
+# was kept, while the support step took the whole ~60 s window. The cheap steps that give the build its resources go
+# first: the quick point fill took 0.7 s for 40 evaluations there, the coarse gear 4.5 s.)
+STEPS = ("passives", "gear", "supports", "ascendancy", "flasks", "jewels", "spirit", "gem levels")
+# Each step's share of what is left of the window when it starts (a step that ends early gives its time to the next).
+# LOW: set from finalize_costs.json's readings of the same steps' finalize forms on 3 workers (light supports ~45 s
+# default, fillers 34 s, quick fill 10 s, flask fill (light) ~20 s, gem levels 6 s) and from POE2T33382's finalize
+# (open sockets 232 s for 868 evaluations): the weights only order the window, the census decides what runs.
+WEIGHTS = {"supports": 4.0, "gear": 3.0, "passives": 2.0, "ascendancy": 0.3, "flasks": 1.0, "jewels": 1.0,
+           "spirit": 0.5, "gem levels": 0.3}
+# The first fine-pass task's coarse window, as a share of the run's asked seconds: at least MIN_SHARE, at most
+# MAX_SHARE, and never more than MAX_TASK_SHARE of the task itself (LOW; the measured coarse seconds are in the result,
+# "coarse_fill", so the next readings set it on data).
+MIN_SHARE = 0.05
+MAX_SHARE = 0.25
+MAX_TASK_SHARE = 0.6
+# A later fine-pass task's top-up: at most this share of the task (only what is still open runs).
+TOPUP_SHARE = 0.3
+# Finalize's top-up before the polish: at most this share of the polish window (only what is still open runs).
+FINAL_SHARE = 0.6
+STATE_KEY = "coarse_parts"
+NOTE_STEP = "fine pass"
+SAFETY_STEP = "safety net"
+
+WOULD = {  # (plain words: the results page's "Not finished" rows read them, SEARCHB34 item 3)
+    "supports": "every legal support in each socket, each scored for real on the full DPS, and swapping out supports "
+                "that add nothing",
+    "gear": "every base, rare and unique the budget allows in this slot, each scored for real",
+    "flasks": "every flask or charm this slot can take, each scored for real",
+    "passives": "regrowing the passive tree point by point under your requirements",
+    "ascendancy": "every full ascendancy allocation, each scored",
+    "jewels": "a rare jewel built for this socket and every unique jewel, each scored for real",
+}
+
+
+def on() -> bool:
+    """POE2_SEARCH_COARSE_FILL=1 (read at call time, so a test or a run sets it per process)."""
+    return os.environ.get("POE2_SEARCH_COARSE_FILL", "0") == "1"
+
+
+def probes_on() -> bool:
+    """POE2_SEARCH_COARSE_PROBES=1 (with the coarse pass on): each probe task coarse-fills its line at its end, so the
+    halving cut compares whole builds (a support-hungry skeleton no longer loses the cut for want of supports)."""
+    return on() and os.environ.get("POE2_SEARCH_COARSE_PROBES", "0") == "1"
+
+
+# A probe's coarse reserve, as a share of its seconds: the first round's (no reading yet), and the bounds a measured
+# reading is held in (LOW: a probe's line is short-lived, so its coarse fill gets at most PROBE_MAX_SHARE of it).
+PROBE_FIRST_SHARE = 0.3
+PROBE_MIN_SHARE = 0.1
+PROBE_MAX_SHARE = 0.45
+PROBE_MARGIN = 1.2
+
+
+def probe_reserve(probe: float, measured: list[float] | None = None) -> float:
+    """A probe task's coarse reserve: the slowest coarse fill the last probe round measured (times PROBE_MARGIN),
+    held within PROBE_MIN_SHARE..PROBE_MAX_SHARE of the probe's seconds; PROBE_FIRST_SHARE before any reading."""
+    if not measured:
+        return PROBE_FIRST_SHARE * probe
+    return min(PROBE_MAX_SHARE * probe, max(PROBE_MIN_SHARE * probe, PROBE_MARGIN * max(measured)))
+
+
+def planned_seconds(asked: float, task_seconds: float) -> float:
+    """The first fine-pass task's coarse window: MAX_SHARE of the run's asked seconds, at most MAX_TASK_SHARE of the
+    task, at least MIN_SHARE of the asked seconds (when the task has it). The pass ends early when the build is whole,
+    and what it didn't reach is topped up at the start of the next task, so this is a ceiling, not a spend."""
+    window = min(MAX_SHARE * asked, MAX_TASK_SHARE * task_seconds)
+    return max(0.0, min(task_seconds, max(window, MIN_SHARE * asked)))
+
+
+# The census: what is open --------------------------------------------------------------------------------------------
+
+def open_sockets(search: Any) -> list[dict]:
+    """Every fillable group with an open support socket: {index, skill, open, kind}. The groups Gems.fill_targets names
+    with the side groups (main, meta, granted meta, side, free), enabled ones only."""
+    gems = search.gems
+    out = []
+    try:
+        targets = gems.fill_targets(side=True)
+        groups = search.build.groups()
+    except Exception:  # (a stand-in search without gems: nothing to fill)
+        return out
+    seen: set[int] = set()
+    for meta, index, kind in targets:
+        group = gems.supports_group(groups, meta, index)
+        if group is None or not group.get("enabled", True) or group["index"] in seen:
+            continue
+        seen.add(group["index"])
+        names, first, open_ = gems.socket_use(group, meta)
+        if open_ > 0 and names:
+            out.append({"index": group["index"], "skill": names[0], "open": open_, "kind": kind,
+                        "gems": tuple(names), "meta": meta})
+    return out
+
+
+def open_gear(search: Any) -> list[str]:
+    """The gear slots (no flask / charm) empty or holding a white (Normal) item."""
+    empty = list(search.gear_census()["empty"])
+    try:
+        white = [s for s in search.gear.white_slots() if s not in empty]
+    except Exception:
+        white = []
+    return empty + white
+
+
+def census(search: Any) -> dict:
+    """What is open now, per step (the counts the coarse pass works through; a cheap read)."""
+    from builder.search import inner
+
+    out: dict[str, Any] = {"supports": open_sockets(search), "gear": open_gear(search)}
+    try:
+        out["passives"] = int(search.tree.points_left())
+    except Exception:
+        out["passives"] = 0
+    try:
+        out["jewels"] = list(inner.empty_jewel_sockets(search))
+    except Exception:
+        out["jewels"] = []
+    return out
+
+
+def _spent(search: Any) -> float:
+    try:
+        return round(float(search.build.spent()), 1)
+    except Exception:
+        return 0.0
+
+
+def part_keys(search: Any, found: dict) -> dict[str, list[tuple[str, Any]]]:
+    """Each open part as (key, item) per step: a key changes when the part's own state does (a group's gems; a slot's or
+    a jewel socket's budget spent so far; the points left and the budget), so a part the coarse pass tried and left open
+    is tried again only after something it depends on moved."""
+    spent = _spent(search)
+    return {"supports": [(f"s:{x['index']}:{'|'.join(x['gems'])}", x) for x in found["supports"]],
+            "gear": [(f"g:{slot}:{spent}", slot) for slot in found["gear"]],
+            "jewels": [(f"j:{socket}:{spent}", socket) for socket in found["jewels"]],
+            "passives": [(f"p:{found['passives']}:{spent}", found["passives"])] if found["passives"] > 0 else []}
+
+
+def untried(search: Any, found: dict) -> dict:
+    """`found` less the parts the coarse pass already tried and left open at the same state (search.coarse_tried):
+    THE USER's 26 Nov rule, no repeated tries at an unchanged build state (POE2T33863: each later top-up spent 33-37 s
+    re-trying the same sockets and the same unfillable jewel socket, all of it taken from the fine pass)."""
+    tried = getattr(search, "coarse_tried", None) or set()
+    if not tried:
+        return found
+    keys = part_keys(search, found)
+    out = dict(found)
+    for step in ("supports", "gear", "jewels"):
+        out[step] = [item for key, item in keys[step] if key not in tried]
+    if keys["passives"] and keys["passives"][0][0] in tried:
+        out["passives"] = 0
+    return out
+
+
+def whole(found: dict) -> bool:
+    """No socket, gear slot, passive point or jewel socket open."""
+    return not (found["supports"] or found["gear"] or found["passives"] or found["jewels"])
+
+
+# The pass ------------------------------------------------------------------------------------------------------------
+
+def _supports(search: Any, end: float, rows: list) -> dict:
+    """Gems.light_fill on every open socket under kept_stop: a HARD stop at `end` that keeps what it found (POE2T33860:
+    finalize's light form, with the build's stop disarmed, checks its deadline only between sockets and overran each
+    task's window by up to 25 s). An empty granted meta gets its spell first (granted_meta_round, as finalize's light
+    supports does), in ROLE_SEED_SHARE of the window. Returns {group index: picks} for the groups that got one."""
+    from builder.search import gems as gems_module
+    from builder.search import inner
+
+    gems = search.gems
+    before = {g["index"]: [x["name"] for x in g["gems"]] for g in search.build.groups()}
+
+    def fill() -> bool:
+        batch_side(search, end)  # (side / free groups: one ranked set per group, POE2T33864-33866)
+        start = clock.now()
+        if gems_module.ROLE_SEED_SPELL and getattr(gems, "granted_meta_groups", lambda: [])():
+            gems.granted_meta_round(start + (end - start) * gems_module.ROLE_SEED_SHARE, fill=False)
+        return bool(gems.light_fill(end))
+
+    inner.kept_stop(search, end, "supports (coarse)", fill)
+    # (POE2T33861: the hard stop usually cuts light_fill before it returns its picks, while kept_stop keeps the picks it
+    # made (17 -> 9 open sockets reported as "0 filled"): the picks are read from each group's gems, before and after)
+    picked: dict[int, list[str]] = {}
+    for g in search.build.groups():
+        old = before.get(g["index"])
+        if old is None or not g["gems"] or not old or g["gems"][0]["name"] != old[0]:
+            continue
+        added = [x["name"] for x in g["gems"] if x.get("support") and x["name"] not in old]
+        if added:
+            picked[g["index"]] = added
+    filled = sum(len(v) for v in picked.values())
+    rows.append([f"supports (coarse): {len(picked)} group(s), {filled} socket(s) filled", round(search.build.score, 4)])
+    return picked
+
+
+# A side group's set may cost the build's score at most this much (ln units, ~1%) and still go in (LOW: its picks read
+# ~+0.0% on their real trials in POE2T33861's finalize, so the set is a fill, not a gain; the fine pass judges it).
+BATCH_SLACK = 0.01
+
+
+def _budget(search: Any) -> tuple[float | None, float]:
+    """(the request's budget in divines or None when it can't be read, the build's spend now)"""
+    try:
+        spent = float(search.build.spent())
+    except Exception:
+        return None, 0.0
+    budget = getattr(getattr(search.gems, "ctx", None), "budget", None)
+    return (float(budget) if budget is not None else None), spent
+
+
+def _price(search: Any, name: str) -> float:
+    try:
+        priced = search.gems.ctx.gem_price(name)
+    except Exception:
+        return 0.0
+    return float((priced or (0.0,))[0] or 0.0)
+
+
+def batch_side(search: Any, end: float) -> dict[int, list[str]]:
+    """(POE2T33864-33866: light_fill took 45-55 s a task for 0-4 sockets, ~3 real commits a socket, mostly in side
+    groups whose picks read ~+0.0%) Each open side / free group gets its whole set at once: its legal supports
+    (Gems._fill_options: offered, allowed, usable, affordable, no family clash with what it holds) in the order light_fill
+    uses for such a group (its role's ranking, Gems.role_ranked: one what-if batch at most; else _side_ranked), the top
+    ones with no family clash among themselves up to its open sockets, committed together; kept when no shortfall grows,
+    every pick took a socket and the score falls at most BATCH_SLACK, else the last pick comes off and the rest is tried
+    again. ~1-3 commits a group. Returns {group index: picks}."""
+    gems, build = search.gems, search.build
+    done: dict[int, list[str]] = {}
+    for target in open_sockets(search):
+        if target["kind"] not in ("side", "free") or clock.now() > end:
+            continue
+        groups = build.groups()
+        group = next((g for g in groups if g["index"] == target["index"]), None)
+        if group is None:
+            continue
+        index, meta = group["index"], target.get("meta", True)
+        names, first, open_ = gems.socket_use(group, meta)
+        if open_ <= 0:
+            continue
+        options = gems._fill_options(index, names, first, groups)
+        if not options:
+            continue
+        role = gems.light_role(group) if hasattr(gems, "light_role") else None
+        if role is not None:
+            order = gems.role_ranked(group, role, len(names) + 1, options)
+            order += [c for c in options if c not in set(order)]
+        else:
+            order = gems._side_ranked(options, [(0.0, {})] * len(options), len(options))
+        taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
+        # (AUDIT106 A67-465: _fill_options prices each support alone against the whole budget left, so a set of picks
+        # each affordable alone could overspend together. THE USER's rule: the budget number is the only limit, over it
+        # -> trade down. So the set is chosen against a RUNNING budget (a pick the rest can't afford gives way to the
+        # next, cheaper one in the order), and the commit is kept only within max(budget, spent before), as the gear
+        # trials and charm_feed keep theirs)
+        budget, spent0 = _budget(search)
+        left = None if budget is None else budget - spent0
+        picks: list[str] = []
+        for c in order:
+            fam = gems.families(c)
+            if fam & taken or c in picks:
+                continue
+            price = _price(search, c)
+            if left is not None and price > 0 and price > left + 1e-9:  # (a free pick always fits)
+                continue
+            picks.append(c)
+            taken |= fam
+            if left is not None:
+                left -= price
+            if len(picks) >= open_:
+                break
+        before, snap, shorts = build.score, build.snapshot(), gems._shorts()
+        cut0 = _main_cut(search)
+        while picks and clock.now() <= end:
+            gems.commit(index, names + picks, group)
+            now = next((g for g in build.groups() if g["index"] == index), None)
+            took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(picks)
+            grown = any(v > shorts.get(k, 0.0) + 1e-9 for k, v in gems._shorts().items())
+            within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
+            paced = _main_cut(search) >= cut0 - 1e-6  # (POE2T33868: a side set must not slow the main's paid pace)
+            if took and not grown and within and paced and build.score >= before - BATCH_SLACK:
+                done[index] = list(picks)
+                break
+            build.restore(snap)
+            picks.pop()
+        if index in done and getattr(gems, "checkpoint", None) is not None:
+            gems.checkpoint()
+    return done
+
+
+def _main_cut(search: Any) -> float:
+    """The cost cap's cut on the main as PoB holds it now (build.main_cost_cut, Assumptions.publish_cost_cut /
+    held_cost_cut: x1 = paid in full, x0 = its costs can't be paid); 1.0 when the build publishes none."""
+    v = getattr(search.build, "main_cost_cut", None)
+    try:
+        return 1.0 if v is None else float(v)
+    except (TypeError, ValueError):
+        return 1.0
+
+
+# (POE2T33868, coarse ON seed 2: 317 DPS) batch_side gave the side skills Sandblast and Sword Slash 5 supports each; with
+# them Sandblast cost 104 Mana a use, its presses took 34.4 Mana/s, the build's Mana income read -3.1/s and the named main
+# (Tear Through Reality) ran at x0.000 of its pace. The batch's keep rule read the score at its commit; later steps moved
+# the Mana sources and nothing tried the side supports again. So, when the main is cost-cut (_main_cut < 1), each side /
+# free group's supports are tried OFF, one group at a time, and kept off when the score doesn't fall and the main's cut
+# doesn't fall (no shortfall grows). The sockets freed stay open and the safety net names them: an open socket
+# beats a main that can't be cast.
+def shed_side(search: Any, end: float) -> list[dict]:
+    """Side / free groups whose supports came off because they slowed a cost-cut main; [{index, skill, removed}]."""
+    from builder.pob.engine import PobError
+
+    gems, build = search.gems, search.build
+    out: list[dict] = []
+    if _main_cut(search) >= 1.0 - 1e-6:
+        return out
+    for meta, index, kind in list(gems.fill_targets(side=True)):
+        if kind not in ("side", "free") or clock.now() > end or _main_cut(search) >= 1.0 - 1e-6:
+            continue
+        group = next((g for g in build.groups() if g["index"] == index), None)
+        if group is None:
+            continue
+        names, first, _open = gems.socket_use(group, meta)
+        removed = list(names[first:])
+        if not removed:
+            continue
+        before, cut0, snap, shorts = build.score, _main_cut(search), build.snapshot(), gems._shorts()
+        try:
+            gems.commit(index, list(names[:first]), group)
+        except PobError:
+            build.restore(snap)
+            continue
+        grown = any(v > shorts.get(k, 0.0) + 1e-9 for k, v in gems._shorts().items())
+        if build.score >= before - 1e-9 and _main_cut(search) >= cut0 - 1e-9 and not grown:
+            out.append({"index": index, "skill": group.get("skill") or group.get("label") or f"group {index}",
+                        "removed": removed})
+            if getattr(gems, "checkpoint", None) is not None:
+                gems.checkpoint()
+        else:
+            build.restore(snap)
+    search.coarse_shed = list(getattr(search, "coarse_shed", None) or []) + out
+    return out
+
+
+def _gear(search: Any, end: float, slots: list[str]) -> list[str]:
+    """The search's own gear step on the open slots under kept_stop; the slots whose item changed."""
+    from builder.search import inner
+
+    gear = search.gear
+    before = {s: _item_key(search.build.equipped.get(s)) for s in slots}
+    inner.kept_stop(search, end, "gear (coarse)", gear.gear_round, end, True, list(slots))
+    search.empty_gear_done = True
+    # (POE2T33860: the request's budget was spent, so no rare could be built for 6 slots and they stayed empty until the
+    # end-of-run bare fill) a slot the gear step left empty gets the best item it can afford that adds no game-limit
+    # shortfall NOW (Gear.bare_fill's rule: a bare base beats an empty slot), its short list and no per-slot uptime
+    # reweigh (~70 s a slot in POE2T20719); the fine pass upgrades it. Not the end-of-run net: bare_short is cleared
+    if any(search.build.equipped.get(s) is None for s in slots) and clock.now() < end:
+        inner.kept_stop(search, end, "gear bare (coarse)", gear.bare_fill, None, True)
+        gear.bare_short = []
+    return [s for s in slots if _item_key(search.build.equipped.get(s)) != before[s]]
+
+
+def _item_key(item: Any) -> str | None:
+    if item is None:
+        return None
+    return str(getattr(item, "raw", None) or getattr(item, "name", None) or item)
+
+
+def _run_step(search: Any, name: str, end: float, found: dict, rows: list) -> Any:
+    """One step under kept_stop at `end`; returns what it filled (a step's own shape), None when nothing was open."""
+    from builder.search import inner
+
+    if name == "supports":
+        if not found["supports"]:
+            return None
+        return _supports(search, end, rows)
+    if name == "gear":
+        if not found["gear"]:
+            return None
+        return _gear(search, end, found["gear"])
+    if name == "passives":
+        if found["passives"] <= 0:
+            return None
+        # (POE2T33861 vs 33862: the quick fill spent all 79 points on cheap picks in the probes, so the fine pass's tree
+        # steps and finalize's tree pass (OFF arm: +17.6 score from the points left) had nothing to spend: 47,621 vs
+        # 172,249 DPS. The points go through the search's own Tree.grow (real trials, the best value per point) under
+        # the hard stop; what it doesn't reach stays for the fine pass's tree step, which runs in every pass)
+        inner.kept_stop(search, end, "tree (coarse)", search.tree.grow, end)
+        try:
+            return max(0, found["passives"] - int(search.tree.points_left())) or None
+        except Exception:
+            return None
+    if name == "ascendancy":
+        gained, _ = inner.kept_stop(search, end, "ascendancy (coarse)", search.spend_ascendancy)
+        return bool(gained) or None
+    if name == "flasks":
+        empty = [s for s in search.gear.slots if (_is_flask_slot(s)) and search.build.equipped.get(s) is None
+                 and s not in search.build.locked_slots]
+        if not empty:
+            return None
+        before = {s: _item_key(search.build.equipped.get(s)) for s in empty}
+        inner.kept_stop(search, end, "flasks (coarse)", search.gear.flask_fill, search.weigh_uptimes, end)
+        return [s for s in empty if _item_key(search.build.equipped.get(s)) != before[s]]
+    if name == "jewels":
+        if not found["jewels"]:
+            return None
+        inner.spend_jewels_round(search, max(0.0, end - clock.now()), rows)
+        return [s for s in found["jewels"] if s not in inner.empty_jewel_sockets(search)]
+    if name == "spirit":
+        unreserved, floor = inner._spare_spirit(search)
+        if unreserved <= floor:
+            return None
+        inner.spend_spirit_round(search, max(0.0, end - clock.now()), rows)
+        return getattr(search, "spirit_stop", None)
+    if name == "gem levels":
+        return inner.relevel_all(search, "coarse") or None
+    raise KeyError(name)
+
+
+def _is_flask_slot(slot: str) -> bool:
+    from builder.search.gear import CHARM_SLOTS, is_flask_slot
+
+    return is_flask_slot(slot) or slot in CHARM_SLOTS
+
+
+def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
+    """Fill every open part of the build until `end` (each step under its own window, kept_stop's rule). Returns the
+    pass's row: {where, seconds, before (counts), after (counts), filled {step: what}, whole, cut [steps not reached],
+    rows (the steps' own trace rows)}. Records each pick in search.coarse_parts. Never raises a step's PobError /
+    cancel: the build goes back to how that step found it (kept_stop / the step's own guard)."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+
+    started = clock.now()
+    rows: list = []
+    found = census(search)
+    before = _counts(found)
+    found = untried(search, found)
+    ran: list[str] = []  # (the steps that ended inside their window: what they left open was really tried)
+    filled: dict[str, Any] = {}
+    cut: list[str] = []
+    parts = getattr(search, "coarse_parts", None)
+    if parts is None:
+        parts = search.coarse_parts = []
+    supports_before = {s["index"]: s["gems"] for s in found["supports"]}
+    gear_before = list(found["gear"])
+    for i, name in enumerate(STEPS):
+        now = clock.now()
+        if now >= end:
+            cut += [s for s in STEPS[i:] if _open_for(s, found)]
+            break
+        left = sum(WEIGHTS[s] for s in STEPS[i:])
+        step_end = now + (end - now) * WEIGHTS[name] / left if i < len(STEPS) - 1 else end
+        # (a step with work and no time left behind it gets the rest: the weights order, they don't starve)
+        if not any(_open_for(s, found) for s in STEPS[i + 1:]):
+            step_end = end
+        snap = search.build.snapshot()
+        try:
+            had_work = _open_for(name, found)
+            got = _run_step(search, name, step_end, found, rows)
+            if had_work and clock.now() < step_end:
+                ran.append(name)
+        except (PobError, Cancelled) as error:
+            search.build.restore(snap)
+            rows.append([f"{name} (coarse) stopped: {type(error).__name__}; the build as it was",
+                         round(search.build.score, 4)])
+            if isinstance(error, Cancelled):
+                raise
+            continue
+        if got:
+            filled[name] = got
+        found = untried(search, census(search))
+    after_found = census(search)
+    tried = getattr(search, "coarse_tried", None)
+    if tried is None:
+        tried = search.coarse_tried = set()
+    for step, keyed in part_keys(search, after_found).items():
+        if step in ran:
+            tried.update(key for key, _ in keyed)
+    _record_parts(search, parts, filled, supports_before, gear_before)
+    row = {"where": where, "seconds": round(clock.now() - started, 2), "before": before,
+           "after": _counts(after_found), "filled": _plain(filled), "whole": whole(after_found), "cut": cut,
+           "rows": [r for r in rows if isinstance(r, list)][:20]}
+    search.coarse_rows = [*(getattr(search, "coarse_rows", None) or []), row]
+    return row
+
+
+def _open_for(step: str, found: dict) -> bool:
+    if step in ("supports", "gear", "jewels"):
+        return bool(found[step])
+    if step == "passives":
+        return found["passives"] > 0
+    return False  # (ascendancy, flasks, spirit, gem levels: no census; each checks for itself, cheaply)
+
+
+def _counts(found: dict) -> dict:
+    return {"sockets": sum(s["open"] for s in found["supports"]), "groups": len(found["supports"]),
+            "gear": len(found["gear"]), "passives": found["passives"], "jewels": len(found["jewels"])}
+
+
+def _plain(filled: dict) -> dict:
+    out = {}
+    for k, v in filled.items():
+        out[k] = {str(i): list(p) for i, p in v.items()} if isinstance(v, dict) else v
+    return out
+
+
+def _record_parts(search: Any, parts: list, filled: dict, supports_before: dict, gear_before: list) -> None:
+    """Each coarse pick as a part row: {kind, part, key, pick, passes}. `key` finds the part again at the end
+    (a group's gem names as the pick left them; a slot's item); `passes`: the fine pass's finished passes since."""
+    groups = {g["index"]: g for g in search.build.groups()}
+    for index, picks in (filled.get("supports") or {}).items():
+        group = groups.get(index)
+        if group is None or not picks:
+            continue
+        names = [g["name"] for g in group["gems"]]
+        _put(parts, {"kind": "supports", "part": f"{names[0]}'s group", "index": index, "key": names,
+                     "pick": list(picks), "passes": 0})
+    for slot in filled.get("gear") or []:
+        item = search.build.equipped.get(slot)
+        _put(parts, {"kind": "gear", "part": slot, "key": _item_key(item), "pick": [getattr(item, "name", None) or ""],
+                     "passes": 0})
+    for slot in filled.get("flasks") or []:
+        if not slot:
+            continue
+        item = search.build.equipped.get(slot)
+        _put(parts, {"kind": "flasks", "part": slot, "key": _item_key(item),
+                     "pick": [getattr(item, "name", None) or ""], "passes": 0})
+    if filled.get("passives"):
+        _put(parts, {"kind": "passives", "part": "the passive tree", "key": None,
+                     "pick": [f"{filled['passives']} passive point(s) grown"], "passes": 0})
+    for socket in filled.get("jewels") or []:
+        _put(parts, {"kind": "jewels", "part": f"jewel socket {socket}", "key": None,
+                     "pick": ["the jewel placed there"], "passes": 0})
+
+
+def _put(parts: list, row: dict) -> None:
+    parts[:] = [p for p in parts if (p["kind"], p["part"]) != (row["kind"], row["part"])]
+    parts.append(row)
+
+
+def count_passes(search: Any, passes: int) -> None:
+    """A fine-pass task (or finalize's polish) has finished `passes` passes over every block (its running count): the
+    passes since the last call are credited to the coarse picks made before them (idempotent: a second call with the
+    same count credits nothing, so a probe's own coarse picks, made after its passes, get none of them)."""
+    new = int(passes or 0) - int(getattr(search, "coarse_counted", 0) or 0)
+    search.coarse_counted = int(passes or 0)
+    if new <= 0:
+        return
+    for part in getattr(search, "coarse_parts", None) or []:
+        part["passes"] = int(part.get("passes", 0)) + new
+
+
+def mark_gear_round(search: Any, slots: list[str], before: str | None, after: str | None, cut: bool,
+                    exact: Any = None) -> list[str]:
+    """(the gear visit record) The slots a whole full gear round worked on, from the gear's resume slot before and after
+    it: a round that ended uncut with no resume slot visited every slot; one that stopped at `after` visited the
+    rotation from `before` up to it. With the adaptive slot order (gear.slot_order_on) or a cut inside a slot the order
+    isn't readable from the resume slot, so only an uncut whole round counts, unless `exact` (Gear.last_round_visited,
+    ITEMS29 on items-17) gives the round's own visited set. Marks the coarse gear / flask picks there "visited";
+    returns the visited slots."""
+    from builder.search import gear as gear_module
+
+    if not slots:
+        return []
+    if exact is not None:  # (ITEMS29: Gear.last_round_visited, the round's own visited set: exact under SLOT_ORDER and a
+        # cut too; a slot a stop cut inside counts as visited, its trials begun)
+        visited = [s for s in slots if s in exact]
+    elif after is None and not cut:
+        visited = list(slots)
+    elif after is not None and not cut and not gear_module.slot_order_on():
+        start = slots.index(before) if before in slots else 0
+        rotation = slots[start:] + slots[:start]
+        visited = rotation[:rotation.index(after)] if after in rotation else []
+    else:
+        visited = []
+    seen = set(visited)
+    for part in getattr(search, "coarse_parts", None) or []:
+        if part["kind"] in ("gear", "flasks") and part["part"] in seen:
+            part["visited"] = True
+    return visited
+
+
+def state(search: Any) -> list[dict]:
+    """The coarse picks, and (one row of kind "_tried") the parts tried and left open, for the line's next task."""
+    tried = sorted(getattr(search, "coarse_tried", None) or ())
+    return [dict(p) for p in getattr(search, "coarse_parts", None) or []] + (
+        [{"kind": "_tried", "keys": tried}] if tried else [])
+
+
+def load(search: Any, saved: Any) -> None:
+    rows = [dict(p) for p in saved or []]
+    search.coarse_parts = [p for p in rows if p.get("kind") != "_tried"]
+    search.coarse_tried = {k for p in rows if p.get("kind") == "_tried" for k in p.get("keys") or []}
+
+
+# The end: what the fine pass didn't reach, and the safety net --------------------------------------------------------
+
+def reached(search: Any, part: dict) -> bool:
+    """Whether the fine pass judged a coarse pick: it changed the part, or (supports) the full fill judged the group as
+    it stands, uncut and not in its light form, or (gear, flasks) a full gear round worked on the slot after the pick
+    (mark_gear_round), or (passives, jewels) a whole pass over every block, tree and jewel steps included, ran after."""
+    build = search.build
+    if part["kind"] == "supports":
+        group = next((g for g in build.groups() if g["index"] == part.get("index")), None)
+        if group is None:
+            return True  # (the group went: the fine pass changed the build there)
+        names = [g["name"] for g in group["gems"]]
+        if names != list(part["key"]):
+            return True
+        entry = (getattr(search.gems, "fill_log", None) or {}).get((group["index"], tuple(names)))
+        return bool(entry) and not entry.get("cut") and not entry.get("light")
+    if part["kind"] in ("gear", "flasks"):  # (the gear visit record: a full gear round worked on the slot since)
+        return _item_key(build.equipped.get(part["part"])) != part.get("key") or bool(part.get("visited"))
+    return int(part.get("passes", 0)) > 0  # (passives, jewels: a whole pass, whose tree / jewel steps ran, since)
+
+
+def unreached_notes(search: Any) -> list[dict]:
+    """A "Not finished" row (step "fine pass") for each coarse pick the fine pass never judged; a judged part's row goes.
+    Returns the rows written."""
+    out = []
+    for part in getattr(search, "coarse_parts", None) or []:
+        if reached(search, part):
+            unfinished.done(search.build, NOTE_STEP, part["part"])
+            continue
+        pick = ", ".join(p for p in part.get("pick") or [] if p) or "its coarse pick"
+        out.append(unfinished.note(search.build, NOTE_STEP, part["part"], detail=(
+            f"it keeps the coarse pass's pick ({pick}): the time limit ended the fine pass before it got to this part. "
+            f"The fine pass would have tried {WOULD.get(part['kind'], 'the full search step for it')}")))
+    return out
+
+
+def safety_net_notes(search: Any, final_open: list[dict] | None = None) -> list[str]:
+    """(THE USER: the end-of-run bare fill only as a never-expected safety net, said loudly if it fires) The fills that
+    ran at the very end on parts the coarse pass should have filled: the fillers' short bare fill (gear.bare_short), the
+    fillers' cut trials (gear.fillers_cut), and support sockets still open at delivery (`final_open`: open_sockets(...)
+    as delivered). Each becomes a "safety net" row and a plain warning line; returns the lines."""
+    lines = []
+    gear = getattr(search, "gear", None)
+    short = list(getattr(gear, "bare_short", None) or [])
+    if short:
+        lines.append(f"SAFETY NET FIRED: {', '.join(short)} got the end-of-run short bare fill though the coarse pass "
+                     "runs first (a coarse window too short, or a later step emptied the slot)")
+        unfinished.note(search.build, SAFETY_STEP, "gear: " + ", ".join(short), detail=lines[-1])
+    if final_open:
+        sockets = sum(s["open"] for s in final_open)
+        lines.append(f"SAFETY NET: {sockets} support socket(s) delivered open in "
+                     + ", ".join(f"{s['skill']}'s group ({s['open']})" for s in final_open)
+                     + " though the coarse pass runs first")
+        unfinished.note(search.build, SAFETY_STEP, "support sockets", detail=lines[-1])
+    shed = list(getattr(search, "coarse_shed", None) or [])
+    if shed:  # (POE2T33868)
+        lines.append("Side supports taken off because their costs slowed the main skill (its pools couldn't pay "
+                     "for both): " + "; ".join(f"{x['skill']}'s group: {', '.join(x['removed'])}" for x in shed)
+                     + ". Those sockets are open on purpose")
+        unfinished.note(search.build, SAFETY_STEP, "side supports off", detail=lines[-1])
+    return lines

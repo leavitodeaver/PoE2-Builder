@@ -1,0 +1,522 @@
+"""(SEARCHB34) The coarse pass: every open part filled first, its picks named at the end when the fine pass never
+judged them, and the end-of-run safety net said loudly. Pure: a stand-in search, no PoB."""
+
+from __future__ import annotations
+
+import types
+
+import pytest
+
+from builder.search import coarse_fill, inner, unfinished
+
+
+class FakeBuild:
+    def __init__(self):
+        self.score = 1.0
+        self.gems = {1: ["Sandblast"], 2: ["Main", "S1", "S2", "S3", "S4", "S5"]}
+        self.equipped = {"Helmet": None, "Gloves": types.SimpleNamespace(name="Kept", raw="kept")}
+        self.locked_slots = set()
+
+    def groups(self):
+        return [{"index": i, "enabled": True,
+                 "gems": [{"name": n, "support": k > 0} for k, n in enumerate(names)]} for i, names in self.gems.items()]
+
+    def snapshot(self):
+        return {"gems": {k: list(v) for k, v in self.gems.items()}, "score": self.score,
+                "equipped": dict(self.equipped)}
+
+    def restore(self, snap):
+        self.gems = {k: list(v) for k, v in snap["gems"].items()}
+        self.score, self.equipped = snap["score"], dict(snap["equipped"])
+
+
+class FakeGems:
+    def __init__(self, build):
+        self.build = build
+        self.fill_log = {}
+
+    def fill_targets(self, side=None):
+        return [(False, None, "main"), (True, 1, "side")]
+
+    def supports_group(self, groups, meta, index):
+        want = 2 if index is None else index
+        return next((g for g in groups if g["index"] == want), None)
+
+    def socket_use(self, group, meta):
+        names = [g["name"] for g in group["gems"]]
+        return names, 1, max(0, 5 - (len(names) - 1))
+
+    options = ("A", "B", "C", "D", "E", "F")
+    shorts: dict = {}
+    checkpoint = None
+
+    def light_fill(self, deadline=None):
+        self.calls.append(("supports", round(deadline - coarse_fill.clock.now())))
+        return {}
+
+    def _fill_options(self, index, names, first, groups):
+        return [c for c in self.options if c not in names]
+
+    def families(self, name):
+        return {"af"} if name in ("A", "F") else {name}
+
+    def _side_ranked(self, options, scored, trials):
+        return list(options)[:trials]
+
+    def _shorts(self):
+        return dict(self.shorts(self.build) if callable(self.shorts) else self.shorts)
+
+    def commit(self, index, names, group=None, resolve=True):
+        self.calls.append(("commit", tuple(names)))
+        self.build.gems[index] = list(names)
+
+
+class FakeSearch:
+    def __init__(self):
+        self.build = FakeBuild()
+        self.gems = FakeGems(self.build)
+        self.calls = self.gems.calls = []
+        self.gear = types.SimpleNamespace(white_slots=lambda: [], slots=["Helmet", "Gloves"],
+                                          gear_round=self._gear_round, bare_short=None, bare_fill=self._bare_fill)
+        self.budget = True
+        self.tree = types.SimpleNamespace(points_left=lambda: 0)
+
+    def gear_census(self):
+        return {"empty": [s for s in ("Helmet", "Gloves") if self.build.equipped.get(s) is None]}
+
+    def _gear_round(self, deadline, full, only):
+        self.calls.append(("gear", tuple(only)))
+        if self.budget:
+            for slot in only:
+                self.build.equipped[slot] = types.SimpleNamespace(name=f"Rare {slot}", raw=f"rare {slot}")
+
+    def _bare_fill(self, reweigh=None, short=False):
+        self.calls.append(("bare", reweigh, short))
+        self.gear.bare_short = ["Helmet"]
+        for slot in ("Helmet", "Gloves"):
+            if self.build.equipped.get(slot) is None:
+                self.build.equipped[slot] = types.SimpleNamespace(name=f"Plain {slot}", raw=f"plain {slot}")
+
+    def step(self, phase, fn, *args):
+        return fn(*args)
+
+    def spend_ascendancy(self):
+        return False
+
+    def weigh_uptimes(self):
+        pass
+
+
+@pytest.fixture
+def search(monkeypatch):
+    s = FakeSearch()
+
+    def kept_stop(search, end, phase, fn, *args):
+        return search.step(phase, fn, *args), False
+
+    monkeypatch.setattr(inner, "kept_stop", kept_stop)
+    monkeypatch.setattr(inner, "empty_jewel_sockets", lambda search: [])
+    monkeypatch.setattr(inner, "_spare_spirit", lambda search: (0.0, 0.0))
+    monkeypatch.setattr(inner, "relevel_all", lambda search, where, main_first=False: False)
+    monkeypatch.setattr(coarse_fill, "_is_flask_slot", lambda slot: False)
+    return s
+
+
+def test_switch_reads_the_environment(monkeypatch):
+    monkeypatch.delenv("POE2_SEARCH_COARSE_FILL", raising=False)
+    assert not coarse_fill.on()
+    monkeypatch.setenv("POE2_SEARCH_COARSE_FILL", "1")
+    assert coarse_fill.on()
+
+
+def test_planned_window_is_a_bounded_share():
+    assert coarse_fill.planned_seconds(900, 300) == pytest.approx(180)  # (60% of the task)
+    assert coarse_fill.planned_seconds(1800, 2000) == pytest.approx(450)  # (25% of the run)
+    assert coarse_fill.planned_seconds(600, 10) == pytest.approx(10)  # (never past the task)
+
+
+def test_census_names_every_open_part(search):
+    found = coarse_fill.census(search)
+    assert [s["skill"] for s in found["supports"]] == ["Sandblast"]  # (the main group is full)
+    assert found["supports"][0]["open"] == 5
+    assert found["gear"] == ["Helmet"]
+
+
+def test_pass_fills_sockets_and_slots_and_records_picks(search):
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert row["whole"] and row["before"]["sockets"] == 5 and row["after"]["sockets"] == 0
+    assert row["filled"]["supports"] == {"1": ["A", "B", "C", "D", "E"]} and row["filled"]["gear"] == ["Helmet"]
+    assert [c[0] for c in search.calls if c[0] != "commit"] == ["gear", "supports"]  # (gear first: POE2T33860)
+    assert ("commit", ("Sandblast", "A", "B", "C", "D", "E")) in search.calls  # (the side group's set: one commit)
+    # (gear's window is its weighted share of the 100 s; supports, the last open step, the rest)
+    assert 0 < next(c for c in search.calls if c[0] == "supports")[1] <= 100
+    kinds = {(p["kind"], p["part"]) for p in search.coarse_parts}
+    assert kinds == {("supports", "Sandblast's group"), ("gear", "Helmet")}
+
+
+def test_whole_build_runs_nothing(search):
+    search.build.gems[1] += ["A", "B", "C", "D", "E"]
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert search.calls == [] and row["whole"] and row["filled"] == {}
+
+
+def test_no_time_names_the_steps_not_reached(search):
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() - 1.0)
+    assert search.calls == [] and row["cut"] == ["gear", "supports"] and not row["whole"]
+
+
+def test_unreached_picks_get_a_note_and_judged_ones_none(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    rows = coarse_fill.unreached_notes(search)
+    assert {r["part"] for r in rows} == {"Sandblast's group", "Helmet"}
+    assert all(r["step"] == coarse_fill.NOTE_STEP for r in rows)
+    assert "every legal support" in next(r for r in rows if r["part"] == "Sandblast's group")["detail"]
+    # the full fill judged the group as it stands (uncut, not light); a whole gear round visited the slot (a finished
+    # pass alone no longer counts for gear: the visit record does)
+    names = tuple(search.build.gems[1])
+    search.gems.fill_log[(1, names)] = {"cut": False}
+    coarse_fill.count_passes(search, 1)
+    assert [r["part"] for r in coarse_fill.unreached_notes(search)] == ["Helmet"]
+    coarse_fill.mark_gear_round(search, ["Helmet", "Gloves"], None, None, False)
+    assert coarse_fill.unreached_notes(search) == []
+    assert not [r for r in unfinished.rows(search.build) if r["step"] == coarse_fill.NOTE_STEP]
+
+
+def test_a_changed_part_counts_as_reached(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    search.build.gems[1][-1] = "F"  # (the fine pass changed the group)
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="Other", raw="other")
+    assert coarse_fill.unreached_notes(search) == []
+
+
+def test_a_light_or_cut_fill_is_not_a_judgement(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    names = tuple(search.build.gems[1])
+    search.gems.fill_log[(1, names)] = {"cut": True}
+    assert any(r["part"] == "Sandblast's group" for r in coarse_fill.unreached_notes(search))
+    search.gems.fill_log[(1, names)] = {"cut": False, "light": ["A"]}
+    assert any(r["part"] == "Sandblast's group" for r in coarse_fill.unreached_notes(search))
+
+
+def test_parts_travel_in_the_state(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    saved = coarse_fill.state(search)
+    other = FakeSearch()
+    coarse_fill.load(other, saved)
+    assert coarse_fill.state(other) == saved and other.coarse_parts is not saved
+
+
+def test_safety_net_is_said_loudly(search):
+    search.gear.bare_short = ["Boots"]
+    lines = coarse_fill.safety_net_notes(search, coarse_fill.open_sockets(search))
+    assert len(lines) == 2 and lines[0].startswith("SAFETY NET FIRED") and "Sandblast's group (5)" in lines[1]
+    assert {r["step"] for r in unfinished.rows(search.build)} == {coarse_fill.SAFETY_STEP}
+
+
+def test_safety_net_quiet_when_nothing_fired(search):
+    search.build.gems[1] += ["A", "B", "C", "D", "E"]
+    assert coarse_fill.safety_net_notes(search, coarse_fill.open_sockets(search)) == []
+
+
+def test_a_failing_step_puts_the_build_back(search, monkeypatch):
+    from builder.pob.engine import PobError
+
+    def broken(deadline=None):
+        search.build.gems[1] += ["A"]
+        raise PobError("boom")
+
+    monkeypatch.setattr(search.gems, "light_fill", broken)
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert search.build.gems[1] == ["Sandblast"] and row["filled"].get("gear") == ["Helmet"]
+
+
+# (SEARCHB34 turn 2: the probe coarse fill, the gear visit record, the plain rows) ------------------------------------
+
+def test_probe_switch_needs_the_coarse_pass(monkeypatch):
+    monkeypatch.setenv("POE2_SEARCH_COARSE_PROBES", "1")
+    monkeypatch.setenv("POE2_SEARCH_COARSE_FILL", "0")
+    assert not coarse_fill.probes_on()
+    monkeypatch.setenv("POE2_SEARCH_COARSE_FILL", "1")
+    assert coarse_fill.probes_on()
+
+
+def test_probe_reserve_follows_the_last_round_within_bounds():
+    assert coarse_fill.probe_reserve(60) == pytest.approx(18)  # (no reading: the first share)
+    assert coarse_fill.probe_reserve(60, [10.0, 5.0]) == pytest.approx(12)  # (the slowest x 1.2)
+    assert coarse_fill.probe_reserve(60, [0.1]) == pytest.approx(6)  # (a whole build: the floor share)
+    assert coarse_fill.probe_reserve(60, [100.0]) == pytest.approx(27)  # (never past the cap)
+
+
+def test_count_passes_credits_only_new_passes(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    coarse_fill.count_passes(search, 2)
+    coarse_fill.count_passes(search, 2)  # (the same running count again: nothing more)
+    assert {p["passes"] for p in search.coarse_parts} == {2}
+
+
+def test_probe_picks_made_after_the_passes_get_none(search):
+    coarse_fill.count_passes(search, 3)  # (the probe's passes ran first)
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    coarse_fill.count_passes(search, 3)  # (optimize_task's call after the try)
+    assert {p["passes"] for p in search.coarse_parts} == {0}
+
+
+def test_gear_visit_record(search, monkeypatch):
+    from builder.search import gear as gear_module
+
+    monkeypatch.setattr(gear_module, "slot_order_on", lambda: False)
+    slots = ["Weapon 1", "Helmet", "Gloves", "Boots"]
+    search.coarse_parts = [{"kind": "gear", "part": s, "key": "k", "pick": ["x"], "passes": 0} for s in slots]
+    # a round that started at Gloves and stopped before Helmet visited Gloves, Boots, Weapon 1
+    assert coarse_fill.mark_gear_round(search, slots, "Gloves", "Helmet", False) == ["Gloves", "Boots", "Weapon 1"]
+    assert [p["part"] for p in search.coarse_parts if p.get("visited")] == ["Weapon 1", "Gloves", "Boots"]
+    # a cut inside a slot: nothing can be read; an uncut whole round: every slot
+    assert coarse_fill.mark_gear_round(search, slots, None, None, True) == []
+    assert coarse_fill.mark_gear_round(search, slots, None, None, False) == slots
+    monkeypatch.setattr(gear_module, "slot_order_on", lambda: True)
+    assert coarse_fill.mark_gear_round(search, slots, "Gloves", "Helmet", False) == []
+
+
+def test_a_visited_gear_pick_is_judged_without_passes(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    coarse_fill.mark_gear_round(search, ["Helmet", "Gloves"], None, None, False)
+    assert {r["part"] for r in coarse_fill.unreached_notes(search)} == {"Sandblast's group"}
+
+
+def test_gear_visit_round_wraps_the_gear_step(monkeypatch):
+    calls = []
+    fake = types.SimpleNamespace(
+        gear=types.SimpleNamespace(resume=None, slots=["Helmet"],
+                                   gear_round=lambda d, f: calls.append((d, f)) or True),
+        coarse_parts=[{"kind": "gear", "part": "Helmet", "key": "k", "pick": ["x"], "passes": 0}])
+    assert inner.Search.gear_visit_round(fake, 5.0, True) is True
+    assert calls == [(5.0, True)] and fake.coarse_parts[0]["visited"]
+
+
+def test_not_finished_rows_read_plainly(search):
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    coarse_fill.unreached_notes(search)
+    texts = [unfinished.describe(r) for r in unfinished.rows(search.build)]
+    support = next(t for t in texts if t.startswith("Fine pass, Sandblast's group."))
+    assert "keeps the coarse pass's pick (A, B, C, D, E)" in support
+    assert "would have tried every legal support in each socket" in support and support.endswith("Continue can finish it.")
+
+
+def test_a_slot_the_budget_cant_fill_gets_a_bare_base_now(search):
+    search.budget = False  # (POE2T33860: no rare within the budget left)
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert ("bare", None, True) in search.calls  # (its short list, no per-slot reweigh)
+    assert row["filled"]["gear"] == ["Helmet"] and search.gear.bare_short == []  # (not the end-of-run net)
+    assert coarse_fill.safety_net_notes(search, []) == []
+
+
+def test_groups_with_no_pick_are_not_reported_filled(search):
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert row["filled"]["supports"] == {"1": ["A", "B", "C", "D", "E"]}
+
+
+def test_picks_kept_by_a_cut_are_counted(search, monkeypatch):
+    from builder.search.inner import OutOfTime
+
+    def cut(deadline=None):  # (POE2T33861: the hard stop cut light_fill after it had put picks in)
+        search.build.gems[1] += ["A", "B"]
+        raise OutOfTime()
+
+    def kept_stop(search_, end, phase, fn, *args):
+        try:
+            return search_.step(phase, fn, *args), False
+        except OutOfTime:
+            return None, True
+
+    search.gems.options = ()  # (the batch has nothing: light_fill's picks alone)
+    monkeypatch.setattr(search.gems, "light_fill", cut)
+    monkeypatch.setattr(inner, "kept_stop", kept_stop)
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert row["filled"]["supports"] == {"1": ["A", "B"]} and row["after"]["sockets"] == 3
+    assert any(p["part"] == "Sandblast's group" and p["pick"] == ["A", "B"] for p in search.coarse_parts)
+
+
+def test_passives_go_through_the_search_s_tree_grow_not_the_quick_fill(search, monkeypatch):
+    left = [10]
+    grown = []
+    search.tree = types.SimpleNamespace(points_left=lambda: left[0],
+                                        grow=lambda deadline: grown.append(deadline) or left.__setitem__(0, 4) or True)
+    monkeypatch.setattr(inner, "quick_fill_round", lambda *a, **k: pytest.fail("the quick fill burns the fine pass's points"))
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert grown and row["filled"]["passives"] == 6
+    assert any(p["kind"] == "passives" and p["pick"] == ["6 passive point(s) grown"] for p in search.coarse_parts)
+
+
+def test_a_part_tried_and_left_open_isnt_tried_again_until_it_changes(search, monkeypatch):
+    calls = []
+    search.gems.options = ()  # (no legal support for the batch either)
+    monkeypatch.setattr(search.gems, "light_fill", lambda deadline=None: calls.append(1) or {})  # (keeps nothing)
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert len(calls) == 1 and any(k.startswith("s:1:") for k in search.coarse_tried)
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)  # (the same state: skipped)
+    assert len(calls) == 1 and row["before"]["sockets"] == 5 and not row["whole"]
+    saved = coarse_fill.state(search)  # (the tried keys travel with the line)
+    other = FakeSearch()
+    coarse_fill.load(other, saved)
+    assert other.coarse_tried == search.coarse_tried and all(p["kind"] != "_tried" for p in other.coarse_parts)
+    search.build.gems[1].append("X")  # (the group changed: tried again)
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert len(calls) == 2
+
+
+def test_a_step_cut_by_its_window_isnt_marked_tried(search, monkeypatch):
+    def slow(deadline=None):
+        coarse_fill.clock.now  # noqa: B018
+        return {}
+
+    monkeypatch.setattr(search.gems, "light_fill", slow)
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
+    monkeypatch.setattr(coarse_fill, "_run_step", lambda s, name, end, found, rows: None)
+    t = [0.0]
+    monkeypatch.setattr(coarse_fill.clock, "now", lambda: t.__setitem__(0, t[0] + 60.0) or t[0])
+    coarse_fill.coarse_pass(search, 100.0)
+    assert not getattr(search, "coarse_tried", set())
+
+
+def test_batch_puts_a_side_group_s_set_in_one_commit_with_no_family_clash(search):
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
+    search.gems.options = ("A", "F", "B", "C", "D", "E")  # (F shares A's family: skipped)
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["A", "B", "C", "D", "E"]}
+    assert [c for c in search.calls if c[0] == "commit"] == [("commit", ("Sandblast", "A", "B", "C", "D", "E"))]
+
+
+def test_batch_drops_the_last_pick_while_a_shortfall_grows(search):
+    # (a shortfall grows while E is in the set: E comes off, the four others stay)
+    search.gems.shorts = lambda build: {"Spirit": 5.0} if "E" in build.gems[1] else {}
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["A", "B", "C", "D"]} and search.build.gems[1] == ["Sandblast", "A", "B", "C", "D"]
+
+
+def test_batch_keeps_nothing_when_every_set_costs_too_much(search):
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        search.build.score = 1.0 - 0.05 * (len(names) - 1)  # (each pick -5%: past BATCH_SLACK)
+
+    search.gems.commit = commit
+    assert coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0) == {}
+    assert search.build.gems[1] == ["Sandblast"] and search.build.score == 1.0
+
+
+def test_batch_leaves_the_main_group_to_light_fill(search):
+    search.build.gems[2] = ["Main", "S1"]  # (the main group open too)
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert set(done) == {1} and search.build.gems[2] == ["Main", "S1"]
+
+
+def _priced(search, budget, prices, spend_of=None):
+    search.gems.ctx = types.SimpleNamespace(budget=budget, gem_price=lambda n: (prices.get(n, 0.0), None))
+    search.build.spent = (spend_of or (lambda: sum(prices.get(n, 0.0) for g in search.build.gems.values() for n in g)))
+
+
+def test_batch_set_never_overspends_together(search):
+    # (AUDIT106 A67-465) each of A, B, C costs 2 of a 5 budget: affordable alone, not all three together. The set
+    # trades down to the free ones after the first two priced picks
+    _priced(search, 5.0, {"A": 2.0, "B": 2.0, "C": 2.0})
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["A", "B", "D", "E", "F"]} or done == {1: ["A", "B", "D", "E"]}
+    assert search.build.spent() <= 5.0 + 1e-9
+
+
+def test_batch_commit_over_budget_is_not_kept(search):
+    # (the prices the set was chosen on said it fit, but the build's spend after the commit is over: guard)
+    _priced(search, 5.0, {}, spend_of=lambda: 9.0 if len(search.build.gems[1]) > 1 else 1.0)
+    assert coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0) == {}
+    assert search.build.gems[1] == ["Sandblast"]
+
+
+def test_batch_over_budget_already_may_not_grow_the_spend(search):
+    # (a build over budget before the set: the set may not add to the spend; free picks still go in)
+    _priced(search, 1.0, {"A": 2.0, "B": 0.5}, spend_of=lambda: 3.0 + sum(
+        {"A": 2.0, "B": 0.5}.get(n, 0.0) for n in search.build.gems[1]))
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done and not {"A", "B"} & set(done[1])
+
+
+def test_gear_visit_record_reads_the_exact_set_when_gear_has_it(search, monkeypatch):
+    from builder.search import gear as gear_module
+
+    monkeypatch.setattr(gear_module, "slot_order_on", lambda: True)  # (unreadable from the resume slot alone)
+    slots = ["Weapon 1", "Helmet", "Gloves"]
+    search.coarse_parts = [{"kind": "gear", "part": s, "key": "k", "pick": ["x"], "passes": 0} for s in slots]
+    assert coarse_fill.mark_gear_round(search, slots, None, None, True, exact={"Gloves", "Weapon 1"}) == [
+        "Weapon 1", "Gloves"]
+    assert [p["part"] for p in search.coarse_parts if p.get("visited")] == ["Weapon 1", "Gloves"]
+
+
+def test_gear_visit_round_passes_the_gear_s_own_set(monkeypatch):
+    seen = {}
+
+    def round_(d, f):
+        fake.gear.last_round_visited = {"Helmet"}
+        return False
+
+    fake = types.SimpleNamespace(gear=types.SimpleNamespace(resume=None, slots=["Helmet", "Gloves"], gear_round=round_,
+                                                            last_round_visited={"stale"}),
+                                 coarse_parts=[])
+    monkeypatch.setattr(coarse_fill, "mark_gear_round",
+                        lambda s, slots, b, a, cut, exact=None: seen.update(exact=exact, cut=cut) or [])
+    inner.Search.gear_visit_round(fake, 5.0, True)
+    assert seen == {"exact": {"Helmet"}, "cut": False}
+
+
+def _cost_cut_by(search, cut_of):
+    """build.main_cost_cut follows the side group's gems (as Assumptions.publish_cost_cut refreshes it each pass)."""
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        search.build.main_cost_cut = cut_of(search.build.gems[1])
+
+    search.gems.commit = commit
+    search.build.main_cost_cut = cut_of(search.build.gems[1])
+
+
+def test_batch_set_may_not_slow_the_main_s_paid_pace(search):
+    # (POE2T33868) E makes the side skill cost so much that the main's pools can't pay it: E comes off
+    _cost_cut_by(search, lambda gems: 0.0 if "E" in gems else 1.0)
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["A", "B", "C", "D"]} and search.build.main_cost_cut == 1.0
+
+
+def test_shed_takes_side_supports_off_when_they_starve_the_main(search):
+    # (POE2T33868: a later step moved the Mana sources; the side set now holds the main at x0)
+    search.build.gems[1] = ["Sandblast", "A", "B"]
+    _cost_cut_by(search, lambda gems: 0.0 if len(gems) > 1 else 1.0)
+    search.build.score = 0.5
+
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        search.build.main_cost_cut = 0.0 if len(names) > 1 else 1.0
+        search.build.score = 0.5 if len(names) > 1 else 2.0
+
+    search.gems.commit = commit
+    shed = coarse_fill.shed_side(search, coarse_fill.clock.now() + 100.0)
+    assert shed and shed[0]["removed"] == ["A", "B"] and search.build.gems[1] == ["Sandblast"]
+    lines = coarse_fill.safety_net_notes(search, [])
+    assert any("Side supports taken off" in line and "A, B" in line for line in lines)
+
+
+def test_shed_keeps_side_supports_when_taking_them_off_loses(search):
+    search.build.gems[1] = ["Sandblast", "A"]
+    search.build.main_cost_cut = 0.5
+
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        search.build.score = 1.0 if len(names) > 1 else 0.9  # (the main's cut comes from elsewhere: no gain off)
+
+    search.gems.commit = commit
+    assert coarse_fill.shed_side(search, coarse_fill.clock.now() + 100.0) == []
+    assert search.build.gems[1] == ["Sandblast", "A"] and search.build.score == 1.0
+
+
+def test_shed_does_nothing_when_the_main_is_paid(search):
+    search.build.gems[1] = ["Sandblast", "A"]
+    search.build.main_cost_cut = 1.0
+    assert coarse_fill.shed_side(search, coarse_fill.clock.now() + 100.0) == []
+    assert not [c for c in search.calls if c[0] == "commit"]
