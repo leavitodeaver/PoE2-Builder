@@ -432,6 +432,11 @@ def test_a_step_that_ignores_the_deadline_is_stopped_on_time(engine, monkeypatch
     assert result["score"] > float("-inf") and result["state"]["equipped"]
 
 
+# (FIX186B) how far the settle Search.run ends with may move a stopped tree step's score (below: 0.0019 measured on
+# settle-1 90e0810aa, POE2T33981); five times that, far under one passive's worth (the step's +22 here)
+SETTLE_SLACK = 0.01
+
+
 @pytest.mark.own_pob_engine  # its PoB calls differ run to run (PERF6, POE2T2622 against POE2T2623)
 def test_a_tree_step_the_hard_stop_cuts_keeps_the_passives_it_took(engine, monkeypatch):
     """The stop goes back to the tree's last kept passive (Search.checkpoint), not to the step's start: a probe's tree
@@ -454,6 +459,7 @@ def test_a_tree_step_the_hard_stop_cuts_keeps_the_passives_it_took(engine, monke
         grow(self, min(deadline, clock.now() + 3))
         ticks.per_read = 0.0
         seen["grown"], seen["stop_at"] = self.build.score, self.build.stop_at
+        seen["grown_nodes"] = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
         until = clock.now() + 60  # then a long what-if that never looks at the clock
         while clock.now() < until:
             ticks.advance(0.25)
@@ -472,7 +478,16 @@ def test_a_tree_step_the_hard_stop_cuts_keeps_the_passives_it_took(engine, monke
     assert seen.get("stop_at") == pytest.approx(started + 8 + STOP_GRACE_MIN) and "finished" not in seen, seen
     assert "tree" in result["overrun"], result["overrun"]
     assert seen["grown"] > seen["before"], seen
-    assert result["score"] >= seen["grown"] - 1e-9, (result["score"], seen)
+    # What the stop must keep is the PASSIVES the cut step took (Search.checkpoint), all of them
+    kept = {n["id"] for n in engine.call("allocatedNodes")["nodes"]}
+    assert seen["grown_nodes"] and seen["grown_nodes"] <= kept, (sorted(seen["grown_nodes"] - kept), len(kept))
+    # (FIX186B, TRAIN186A's FIX REQUEST 18 Dec 22:40) and its score, up to the settle Search.run ends with: the tree
+    # step's reading is taken before the conditions follow its last passives. Since SETTLE1 (gems.SETTLED_INCUMBENT) that
+    # final resolve keeps the calculated skill in its own settled state, so the result ends at the build at rest: on
+    # settle-1 90e0810aa the stop came back to exactly the grown -85.733806, the final resolve settled it to -85.735686,
+    # and four more resolves move nothing (probe POE2T33981); with POE2_SEARCH_SETTLED_INCUMBENT=0 the run ends on the
+    # same -85.735686 (POE2T33982: there the grown reading was already settled). The 0.0019 is that settle, not a loss
+    assert result["score"] >= seen["grown"] - SETTLE_SLACK, (result["score"], seen["grown"], seen["before"])
 
 
 def test_a_whole_run_fits_the_time_it_was_given(engine, monkeypatch):
