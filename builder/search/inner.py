@@ -8245,7 +8245,7 @@ HARD_TAIL = os.environ.get("POE2_SEARCH_HARD_TAIL", "1") != "0"
 # (PERF187 row 1; the manager 18 Dec 14:30) the finish pass that always runs after the fills was reserved from the costs
 # file's light reading (~77 s on 3 workers), which doesn't know the build: run1's pass took 98-184 s (PERF186's gate,
 # POE2T32791 / 32793 / 32795), and POE2T32793's ran 63 s past the hard end. The pass's sub-steps (play, resolve, press rates,
-# granted, life + uptimes, choices) already ran once in THIS finish before the fills, timed in its trace; the pass's
+# granted, life + uptimes, choices) already ran once in THIS finish before the fills, each timed there (own_clock); the pass's
 # conditions round has no earlier row and reads like the choices row (measured, the same 8 runs: conditions / pre-fill
 # choices 0.94-1.9, median ~1.0). So the reserve is the larger of the file's reading and OWN_PASS_MARGIN x (those rows +
 # the choices row again). OWN_PASS_MARGIN is LOW: on PERF186's 4 tip runs the pass read 0.88-1.39x that sum (the 1.39 is
@@ -8276,6 +8276,17 @@ def own_rows(trace: list) -> dict[str, float]:
             out[name] = max(0.0, float(entry[2]) - previous)
         previous = float(entry[2])
     return out
+
+
+def own_clock(seen: dict[str, float], name: str, call):
+    """(PERF187 row 1) call(), its seconds (the task clock) added to seen[name]: the finish pass's sub-steps timed where
+    they first run in finalize. Reading the trace rows instead charged a row-less step to the next row: POE2T33782's
+    "play" row held ROLES5's charm advice (79.5 s; the pass's own play took 9.7 s) and reserved 182 s for an 83 s pass."""
+    mark = clock.now()
+    try:
+        return call()
+    finally:
+        seen[name] = seen.get(name, 0.0) + clock.now() - mark
 
 
 def own_pass_seconds(rows: dict[str, float]) -> float:
@@ -9029,6 +9040,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
     # required steps' light forms' measured seconds, the manager 00:44)
     light = dict(light or {})
+    seen: dict[str, float] = {}  # (PERF187 row 1: own_clock's readings of the finish pass's sub-steps, before the fills)
     search.light_support_seconds = light_support_window(light, tail)  # (FINALIZE12 round 3 (4))
     # (FINALIZE9: FINISH_CONFIRM) the steps before the finish leave it one pass (its slowest reading) and the confirm pass
     # (tail_costs.confirm_cost: the median); the finish's own look-ahead reads one pass
@@ -9164,9 +9176,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     charm_advice_step(search, hard, trace)  # (ROLES5: a better charm for a slot holding your own, as advice)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
-    search.choose_play()
+    own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
     trace.append(["play", round(build.score, 4)])
-    search.resolve()
+    own_clock(seen, "resolve", search.resolve)
     trace.append(["resolve", round(build.score, 4)])
     if search.feeder_round(clock.now() + FEEDER_SECONDS):  # (SEARCH40: a Twister build's Whirlwind feeder press)
         trace.append(["feeder press", round(build.score, 4)])
@@ -9234,28 +9246,29 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 f" with {', '.join(r.get('feeders') or []) or 'no feeder'}: {number(r.get('start_dps')):,.0f} -> "
                 f"{number(r.get('dps')):,.0f} DPS") for r in rows) + ("; kept the best pair" if kept else "; kept nothing"),
                 round(build.score, 4)])
-    search.press_round(press_end(hard, owed(light, "press rates")))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end; FINALIZE6: less the rest)
+    own_clock(seen, "press rates", lambda: search.press_round(press_end(hard, owed(light, "press rates"))))  # (the finished build's rates and their play guide rows; FINALIZE5: hard end; FINALIZE6: less the rest)
     trace.append(["press rates", round(build.score, 4)])
     if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)
         end = light_end(hard, float("inf"), light.get("granted presses", 0.0), owed(light, "granted presses"))
-        gained, cut = kept_stop(search, end + LIGHT_GRACE, "granted presses", search.include_granted)
+        gained, cut = own_clock(seen, "granted presses",
+                                lambda: kept_stop(search, end + LIGHT_GRACE, "granted presses", search.include_granted))
         if gained or cut:
             trace.append(["granted presses" + (" (cut at its window: what it found kept)" if cut else ""),
                           round(build.score, 4)])
-    elif search.include_granted():  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
+    elif own_clock(seen, "granted presses", search.include_granted):  # (SEARCH25, A36-14: a granted pressed skill, judged on the finished build only)
         trace.append(["granted presses", round(build.score, 4)])
     if charge_rounds := final_charges(search):  # (FINALIZE11: the finished build's flask / charm charges read again)
         trace.append([f"flask charges re-read ({charge_rounds} round(s) moved an uptime)", round(build.score, 4)])
-    search.weigh_life()  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
-    search.weigh_uptimes()  # exact for the finished build
+    own_clock(seen, "uptimes", search.weigh_life)  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
+    own_clock(seen, "uptimes", search.weigh_uptimes)  # exact for the finished build
     trace.append(["uptimes", round(build.score, 4)])
     # (FINALIZE8; POE2T20742: unchanged choices wrote no row, so their ~10 s went into the "fillers" reading and
     # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
-    if search.final_choices():  # (SEARCH39: the stat set and the distance chosen again in the finished state)
+    if own_clock(seen, "choices", search.final_choices):  # (SEARCH39: the stat set and the distance chosen again in the finished state)
         trace.append(["choices", round(build.score, 4)])
     else:
         trace.append(["choices (unchanged)", round(build.score, 4)])
-    pass_rows = own_rows(trace) if OWN_PASS else {}
+    pass_rows = dict(seen) if OWN_PASS else {}
     if (own := own_pass_seconds(pass_rows)) > one_pass and TAIL_LOOKAHEAD and light:
         # (PERF187 row 1) the build's own pass cost, when above the file's: the fills and the late fills below leave it
         # (owed), and the finish's look-ahead reads it; a confirm pass still runs only if a slow one fits (unchanged)
