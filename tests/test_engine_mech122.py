@@ -74,6 +74,8 @@ def test_pob_counts_no_cold_in_heavy_stun(engine):
     attack's hit (its hand) builds none there already: HeavyStunColdShare 0, and the readers take nothing out again."""
     cold = _cold(engine, "Rolling Slam", COLD_MACE)
     assert cold["MainHand.ColdHitAverage"] > 0 and cold["HeavyStunBuildupAvg"] > 0
-    assert cold.get("ColdHitAverage") in (None, 0)  # (the top level: empty for an attack)
+    # (TRAIN186 train fix, mech-r1 MECHR31 c06fe78bd: an Attack's <Type>HitAverage reaches the top level as the hands'
+    # mean, an UNDERCOUNT fix; before it the top level was empty for an attack. One mace: the main hand's own)
+    assert cold.get("ColdHitAverage") == pytest.approx(cold["MainHand.ColdHitAverage"])
     assert cold["HeavyStunColdShare"] == pytest.approx(0.0)
     assert models.stun_uncold(cold) == 1.0

@@ -72,7 +72,14 @@ def test_the_bridge_reads_a_bare_only_tribute_override_with_its_threshold(engine
     assert "Ancient Reserve" in label and "Diabolical Opportunity" in label and "Enduring Threats" in label, label
     assert "Enduring Threats" not in skipped  # (read bare, with PoB's Tribute threshold tag)
     assert "Ancient Reserve" not in skipped and "Diabolical Opportunity" not in skipped  # (the bridge's mapped mods)
-    assert "Calloused Marrow" in skipped  # (neither form parses: still listed, never guessed)
+    # (TRAIN186 train fix, mech-r1 MECHR24 30bd72414: under the 1.0 rules Calloused Marrow is the 1.0 tables' "5% increased
+    # maximum Life if you have at least 100 Tribute", which PoB parses; 0.5's Volatility line parses in neither form)
+    from builder import rules10
+
+    if rules10.on():
+        assert "Calloused Marrow" not in skipped and "Calloused Marrow" in label, (label, skipped)
+    else:
+        assert "Calloused Marrow" in skipped  # (neither form parses: still listed, never guessed)
 
 
 def test_source_lines_hand_an_expected_jewels_override_lines_apart_with_their_share(engine, monkeypatch):

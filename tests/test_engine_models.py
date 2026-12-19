@@ -4357,7 +4357,12 @@ def test_divinity_takes_the_costs_off_mana_and_pob_never_misreads_the_amulet(eng
 
     assert not div.get("ManaPerSecondCost")
     if rules10.on():
-        assert re.search(r"Divinity a second: \d+% paid", row["value"]), row["value"]
+        # (TRAIN186 train fix, mech-r1 MECHR17 fe1a7bdae, USER-CONFIRMED: Divinity regenerates 13.33% of MAXIMUM
+        # Divinity a second, so the share is all when that covers the cost a second, else the named share)
+        m = re.search(r"([\d,.]+) cost a second from ([\d,.]+) Divinity a second: (all paid|\d+% paid)", row["value"])
+        assert m, row["value"]
+        cost, regen = (float(g.replace(",", "")) for g in m.group(1, 2))
+        assert (m.group(3) == "all paid") == (regen >= cost), row["value"]
     else:
         assert "all paid" in row["value"]
 
