@@ -3025,7 +3025,9 @@ def _heavy_stun_reads(build, skill: str) -> tuple[dict, dict, list[str]]:
     if boss:
         stats["_boss"] = boss
     raw = build.call("activeSkills", supportStats=list(HEAVY_STUN_SUPPORT_STATS))["skills"]
-    found = next((s for s in raw if s.get("name") == skill and not s.get("disabled")), None)
+    from builder.search import models
+
+    found = models.main_entry(build, skill, raw)  # (MECHR46: the main group's copy first, not the first by name)
     texts = [line["text"].strip() for line in build.call("sourceLines")["lines"]]
     return stats, dict((found or {}).get("supportStats") or {}), texts
 

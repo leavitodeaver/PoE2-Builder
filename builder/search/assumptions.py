@@ -10168,10 +10168,11 @@ class Assumptions:
             stat_mods, stat_notes = stat_mods + r10pt_mods, stat_notes + r10pt_notes
         from builder.search import r10_gemr1 as gemr16_fe  # (GEMR16: Ferocity's speed at the uses finding a charge)
         if main is not None and any(g.get("index") == main.group for g in r10_has(gemr16_fe.FEROCITY)):
-            gemr16_fe_more = max((number((s_.get("supportStats") or {}).get(gemr16_fe.FEROCITY_STAT))
-                                  for s_ in build.call("activeSkills", supportStats=[gemr16_fe.FEROCITY_STAT])["skills"]
-                                  if s_.get("name") == main.name and not s_.get("disabled")),
-                                 default=0.0) or gemr16_fe.FEROCITY_MORE
+            # (MECHR46: the main's own copy, not the most over every same-named copy: a side copy's support raised it)
+            gemr16_fe_row = models.main_copy(build.call("activeSkills", supportStats=[gemr16_fe.FEROCITY_STAT])["skills"],
+                                             main.name, main.group)
+            gemr16_fe_more = (number((gemr16_fe_row.get("supportStats") or {}).get(gemr16_fe.FEROCITY_STAT))
+                              or gemr16_fe.FEROCITY_MORE)
             gemr16_fe_got, gemr16_fe_how = conditions_mod.charges_reaching(build, "Frenzy", main.name)
             gemr16_fe_asks = number(((getattr(build, "charge_wanted", None) or {}).get("Frenzy") or {}).get(main.name))
             gemr16_fe_mods, gemr16_fe_notes = gemr16_fe.ferocity_mods(
@@ -10795,8 +10796,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + k_mods, hand_notes + k_notes
         # (MECHD16) Maul / Furious Slam's extra use time when a use has to Shapeshift you (models.shapeshift_use_mods)
         if main is not None and main.name in models.SHIFT_USE_SKILLS:
-            shift_level = next((s.get("levelStats") or {} for s in build.call(
-                "activeSkills", levelStats=[main.name])["skills"] if s.get("name") == main.name), {})
+            shift_level = models.main_copy(build.call("activeSkills", levelStats=[main.name])["skills"], main.name,
+                                           main.group).get("levelStats") or {}  # (MECHR46: the main's own copy)
             if models.number(shift_level.get(models.SHIFT_USE_STAT)) > 0:
                 shift_each, shift_how = self.shift_rate(main.name)
                 s_mods, s_notes = models.shapeshift_use_mods(
@@ -11147,9 +11148,8 @@ class Assumptions:
         # (MECHC102: Soul Mantle's totem deaths read HERE, before the first Charges.of below; added later in models(),
         # the charm readers between saw only the reflected part, and this line reset it every pass)
         if rules10.on() and main is not None:  # (RECHECK5B: 1.0's Rakiata's Flow inverts on Empowered uses only)
-            rk_row = next((s for s in build.call("activeSkills", supportStats=[
-                conditions_mod.INVERT_STAT, conditions_mod.RAKIATA_10_STAT])["skills"]
-                if s.get("name") == main.name and not s.get("disabled")), {})
+            rk_row = models.main_copy(build.call("activeSkills", supportStats=[
+                conditions_mod.INVERT_STAT, conditions_mod.RAKIATA_10_STAT])["skills"], main.name, main.group)  # (MECHR46)
             rk_old = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.INVERT_STAT))
             rk_new = models.number((rk_row.get("supportStats") or {}).get(conditions_mod.RAKIATA_10_STAT))
             if rk_old > 0 or rk_new > 0:
@@ -11961,17 +11961,15 @@ class Assumptions:
         # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
         action_raise, action_immune, action_more = 0.0, False, 0.0
         if main is not None and stunned > 0:
-            action_level = next(
-                (s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[main.name])["skills"]
-                 if s.get("name") == main.name and not s.get("disabled")), {})
+            action_level = models.main_copy(build.call("activeSkills", levelStats=[main.name])["skills"], main.name,
+                                            main.group).get("levelStats") or {}  # (MECHR46: the main's own copy)
             action_raise = models.number(action_level.get(models.ACTION_STUN_STAT))
             action_immune = (models.number(action_level.get(models.UNSTUNNABLE_STAT)) > 0
                              or models.number(action_level.get(models.ACTIVE_BLOCK_UNSTUNNABLE_STAT)) > 0)  # (MECHD15)
             # (PBEXPORT2) a supporting Unbreakable's Light Stun "more" (models.UNBREAKABLE_LIGHT_STAT)
-            action_more = models.number(next(
-                ((s.get("supportStats") or {}) for s in build.call(
-                    "activeSkills", supportStats=[models.UNBREAKABLE_LIGHT_STAT])["skills"]
-                 if s.get("name") == main.name and not s.get("disabled")), {}).get(models.UNBREAKABLE_LIGHT_STAT))
+            action_more = models.number((models.main_copy(build.call(  # (MECHR46: the main's own copy)
+                "activeSkills", supportStats=[models.UNBREAKABLE_LIGHT_STAT])["skills"], main.name, main.group).get(
+                "supportStats") or {}).get(models.UNBREAKABLE_LIGHT_STAT))
         if action_raise > 0 or action_immune or action_more > 0:
             action_lost, action_how, action_rows = models.action_light_stun_lost(
                 light_read, action_raise, main_time_share(build, main, hits=False),
@@ -13062,8 +13060,8 @@ class Assumptions:
             kb_stats = build.call("stats", fields=["KnockbackChanceOnHit", "Speed", "MovementSpeedMod", "CritChance",
                                                    "BleedChancePerHit"])
             # (COV82) the main skill's own knockback-distance "more" stats at its level and quality (models.knockback_more)
-            kb_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
-                             if r.get("name") == main.name and r.get("levelStats")), {})
+            kb_level = models.main_copy(build.call("activeSkills", levelStats=[main.name])["skills"], main.name,
+                                        main.group).get("levelStats") or {}  # (MECHR46: the main's own copy)
             kb_rate = None
             if main.name == WIND_SERPENT:  # (COV83, R105-2: a thrust per charged use, a Serpent per charge at 1/3 push)
                 _u, kb_thrusts, kb_serpents, kb_how = self.wind_serpent_rates(main)
@@ -15869,8 +15867,8 @@ class Assumptions:
             hand_mods += [models.added_input("BloodFever", mr21bf_gain)] if mr21bf_gain > 0 else []
             hand_notes += mr21bf_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
-            ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
-                           if s.get("name") == main.name and not s.get("disabled")), {})
+            ib_row = models.main_copy(build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"],
+                                      main.name, main.group)  # (MECHR46: the main's own copy)
             ib_gain = models.number((ib_row.get("supportStats") or {}).get(models.ICE_BITE_GAIN_STAT))
             ib_mods, ib_notes = models.ice_bite_10(ib_gain, models.number(build.freeze_rate[0]),
                                                    models.number(getattr(build, "froze_recently_box", 0.0)), main.name,
@@ -15891,9 +15889,8 @@ class Assumptions:
             models.number((getattr(build, "ailment_uptimes", None) or {}).get("Frozen")))
         hand_mods, hand_notes = hand_mods + pan_mods, hand_notes + pan_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 line 1257: Frostfire)
-            ff_row = next((s for s in build.call("activeSkills", supportStats=[models.FROSTFIRE_STAT,
-                                                                              models.FROSTFIRE_PER_STAT_10])["skills"]
-                           if s.get("name") == main.name and not s.get("disabled")), {})
+            ff_row = models.main_copy(build.call("activeSkills", supportStats=[
+                models.FROSTFIRE_STAT, models.FROSTFIRE_PER_STAT_10])["skills"], main.name, main.group)  # (MECHR46)
             ff_more = models.number((ff_row.get("supportStats") or {}).get(models.FROSTFIRE_STAT))
             ff_per = models.number((ff_row.get("supportStats") or {}).get(models.FROSTFIRE_PER_STAT_10))  # (GAP4)
             if ff_more > 0:
@@ -16044,9 +16041,8 @@ class Assumptions:
 
         cw_hits += assassin_mark.mark_cw_hits(build, main, stats)
         if rules10.on() and main is not None:  # (R10 MECH147, 1.0.0 line 1171: Ambush -> Find Weakness)
-            fw_row = next((s for s in build.call("activeSkills", supportStats=[
-                models.FIND_WEAKNESS_STAT, models.FIND_WEAKNESS_STACKS_STAT])["skills"]
-                           if s.get("name") == main.name and not s.get("disabled")), {})
+            fw_row = models.main_copy(build.call("activeSkills", supportStats=[
+                models.FIND_WEAKNESS_STAT, models.FIND_WEAKNESS_STACKS_STAT])["skills"], main.name, main.group)  # (MECHR46)
             fw_more = models.number((fw_row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STAT))
             # (MECHR29, FIXUP10 item 3: the 1.0 gem carries only the stacks stat; the gate read 0 there)
             fw_stacks = models.number((fw_row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STACKS_STAT))
@@ -20185,7 +20181,7 @@ class Assumptions:
                 kalguur["multiplier"] *= got["share"]
             kalguur["multiplier"] *= r10_models10.typed_remnant_keep(texts)[0]  # (ITEMS13: Powertread)
         kills = getattr(build, "kills", None) or (0.0, 0.0, "")  # (models.kill_rate: the boss preset's adds, own minions)
-        melee = bool(next((s for s in skills if s["name"] == main), {}).get("melee"))
+        melee = bool(models.main_entry(build, main, skills).get("melee"))  # (MECHR46: the main's own copy)
         stuns, stuns_how = (models.stun_rate(models.at_paid_share(build, pools), melee)  # (R10 MODEL18: Ward, not Mana)
                             if kalguur is not None else (0.0, ""))
         if kalguur is not None and rules10.on():  # (GAP3: 1.0.0 line 1045, as the Infusion path: its Immobilises)
@@ -20515,7 +20511,7 @@ class Assumptions:
             stats = build.call("stats", fields=["Life", "LifeRegenRecovery", "LifeLeechRate", "LifeOnHitRate"])
             attacks = 0.0
             group = build.main_group()
-            info = next((s for s in skills if s["name"] == main and not s["disabled"]), {}) if main else {}
+            info = models.main_entry(build, main, skills) if main else {}  # (MECHR46: the main's own copy)
             if group is not None and info.get("attack"):
                 if skill is not None:
                     attacks = skill.rate  # (already after the press hook)
@@ -23601,7 +23597,7 @@ class Assumptions:
         ctx = self.build.ctx
         texts = [gem_of(ctx, s["name"], s.get("skillId")).get("description") or "" for s in skills if not s["disabled"]]
         main = self.main_skill()
-        main_id = next((s.get("skillId") for s in skills if s["name"] == main and not s["disabled"]), None)
+        main_id = models.main_entry(self.build, main, skills).get("skillId")  # (MECHR46: the main's own copy)
         main_types = set(gem_of(ctx, main, main_id).get("skillTypes") or []) if main else set()
         main_group = self.build.main_group()
         main_info = next((s for s in skills if s["name"] == main and main_group and s.get("group") == main_group["index"]),
@@ -23962,7 +23958,8 @@ class Assumptions:
                 # window after a use (Thrill of the Fight), uses taken as evenly spaced. Its lines are `share:` lines.
                 if glory is None:
                     stats = self.build.call("stats", fields=models.MODEL_FIELDS)
-                    main_skill = next((models.Skill.of(s) for s in skills if not s["disabled"] and s["name"] == main), None)
+                    main_skill = (models.Skill.of(mr46_row) if (mr46_row := models.main_entry(self.build, main, skills))
+                                  else None)  # (MECHR46: the main's own copy)
                     glory_skills = [models.Skill.of(s) for s in skills if not s["disabled"]]
                     glory_texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]  # (MECHC13)
                     glory = self.glory_uses_capped(names, stats, main_skill, glory_skills, glory_texts)
@@ -32255,7 +32252,7 @@ def demon_form_state(build, skills: list[dict], main: str | None) -> dict | None
     net = back + per_stack * now - hit_life - cost - steady
     rows = build.call("useRates", indices=[demon["group"]])["rates"] if demon.get("group") is not None else []
     cooldown = number((rows[0] if rows else {}).get("cooldown")) or DEMON_COOLDOWN
-    main_entry = next((s for s in skills if s["name"] == main and not s.get("disabled")), None)
+    main_entry = models.main_entry(build, main, skills) or None  # (MECHR46: the main's own copy)
     limit, interrupts = math.inf, ""
     if main_entry is not None and not main_entry.get("spell"):
         limit, interrupts = 0.0, f"your main skill ({main}) isn't a Spell: using it reverts you"

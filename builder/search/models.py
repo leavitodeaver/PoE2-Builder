@@ -235,6 +235,27 @@ def of_skill_id(mods: list[dict], names: set[str], skill_id: str) -> list[dict]:
     return [{**m, "skillId": skill_id} if m.get("skill") in names else m for m in mods]
 
 
+def main_entry(build, name: str | None, rows: list[dict]) -> dict:
+    """(MECHC85, MECHB89's main_row; MECHR46 moved here from conditions) the main skill `name`'s activeSkills row: the main
+    group's own copy first (a gem and an item-granted copy, or one gem in two groups, can share a name, each with its own
+    supports: ROLES13 POE2T34263), else the first enabled one by name; {} without."""
+    named = [s for s in rows if s.get("name") == name and not s.get("disabled")]
+    if len(named) < 2:
+        return named[0] if named else {}
+    try:
+        group = (build.main_group() or {}).get("index")
+    except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test, or None)
+        group = None
+    return main_copy(named, name, group)
+
+
+def main_copy(rows: list[dict], name: str | None, group) -> dict:
+    """(MECHR46) main_entry with the main's group index known (a Skill's .group): the enabled row named `name` in group
+    `group` first, else the first enabled one by name (group None, or a stand-in row with no group); {} without."""
+    named = [s for s in rows if s.get("name") == name and not s.get("disabled")]
+    return next((s for s in named if group is not None and s.get("group") == group), named[0] if named else {})
+
+
 def main_group_only(mods: list[dict], main: "Skill | None") -> list[dict]:
     """`mods` with those tagged to the main skill's name (and no group yet) for its own socket group only."""
     if main is None or main.group is None:
@@ -34158,7 +34179,7 @@ def parried_keep(build, main_name: str | None) -> float:
     if not main_name:
         return 0.0
     raw = build.call("activeSkills", levelStats=[main_name])
-    got = next((s for s in raw["skills"] if s["name"] == main_name and not s.get("disabled")), {})
+    got = main_entry(build, main_name, raw["skills"])  # (MECHR46: the main group's copy, not the first by name)
     keep = min(max(number((got.get("levelStats") or {}).get(PARRIED_KEEP_STAT)) / 100, 0.0), 0.99)
     from builder.search import mechr1  # (MECHR2: Greentusk's "Hits do not remove the Parried Debuff while in your Main Hand")
 
