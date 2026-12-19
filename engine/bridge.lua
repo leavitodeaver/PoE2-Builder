@@ -2346,7 +2346,8 @@ local committedAddedDPS
 -- here from the hands so a top-level reader of an Attack main doesn't read 0 (an UNDERCOUNT: Arbiter's Ignition,
 -- models.hit_events / energy_gain / ignite_self_damage / burning_explode_model, Knockback's readers). A Spell keeps them
 -- at the top level, so it reads as before. Switch: POE2_HAND_FIELDS=0 (all but MECH114's Chill chance, as before).
-local HAND_MEAN_FIELDS = { ChillChanceOnHit = true, ChillChanceOnCrit = true, IgniteChanceOnHit = true,
+-- (MECHR45, TRAIN187A 19 Dec 11:40 (1): a field of bridge, not a top-level local: LANE_RULES, the 190-local bar)
+bridge.HAND_MEAN_FIELDS = { ChillChanceOnHit = true, ChillChanceOnCrit = true, IgniteChanceOnHit = true,
 	IgniteChanceOnCrit = true, ShockChanceOnHit = true, ShockChanceOnCrit = true, FreezeChanceOnHit = true,
 	FreezeChanceOnCrit = true, BleedChanceOnHit = true, BleedChanceOnCrit = true, PoisonChanceOnHit = true,
 	PoisonChanceOnCrit = true, KnockbackChanceOnHit = true, KnockbackChanceOnCrit = true,
@@ -2357,8 +2358,8 @@ local HAND_MEAN_FIELDS = { ChillChanceOnHit = true, ChillChanceOnCrit = true, Ig
 -- reading (MECH122), so its top-level path gives the same numbers, and the readers that skip it (models.archon_sources'
 -- non-elemental check, STORM_FIELDS, conditions' Bleed read) stop reading 0 for an Attack
 for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
-	HAND_MEAN_FIELDS[kind .. "HitAverage"] = true
-	HAND_MEAN_FIELDS[kind .. "CritAverage"] = true
+	bridge.HAND_MEAN_FIELDS[kind .. "HitAverage"] = true
+	bridge.HAND_MEAN_FIELDS[kind .. "CritAverage"] = true
 end
 local function pickStats(output, fields)
 	-- An object even when empty (dkjson would otherwise encode {} as an array)
@@ -2382,7 +2383,7 @@ local function pickStats(output, fields)
 			value = committedAddedDPS(output)  -- (SEARCH29: a committed build's added sources from its own output, as a what-if's)
 		end
 		if value == nil and (field:match("^%u%l+ChanceOnHit$") or field:match("^%u%l+ChanceOnCrit$")
-				or (HAND_MEAN_FIELDS[field] and bridge_env("POE2_HAND_FIELDS") ~= "0")) then
+				or (bridge.HAND_MEAN_FIELDS[field] and bridge_env("POE2_HAND_FIELDS") ~= "0")) then
 			-- (MECHR31, the per-hand class sweep: POE2T32225's outputAll on a Leap Slam lists 124 fields an Attack keeps in
 			-- output.MainHand / OffHand only) the ailment / Knockback chances below, as the Chill chance's MECH114 reading:
 			-- the hands' own, their mean when both hands hit (PoB's combineStat AVERAGE for an ailment Chance)
