@@ -670,6 +670,15 @@ LIGHT_SUPPORT_MAX_SECONDS = float(os.environ.get("POE2_SEARCH_LIGHT_SUPPORT_MAX_
 # (the supports whose text names the group's own keywords first). A batch covers at most ROLE_WHATIF_MAX options, the
 # most relevant first (~0.36 s an option in run1's fill; LOW, a search-effort cap). POE2_SEARCH_ROLES=0: FINALIZE12's order
 ROLE_WHATIF_MAX = 20  # (POE2T28909: 40 a socket took the light window; now 20 once a group)
+# (ROLES16, THE USER 19 Dec on SEARCHB37's "every legal support lowers the score: each adds Mana cost": an UNDERCOUNT of
+# side-group fills) role_ranked's damage batch (Build.gem_deltas) ends its real model trials with Search.settle, a
+# different settle route from the commit's resolve that a pick is then read with. On SEARCHB37's f9 state (POE2T34859)
+# the batch left the survive floors 0.55 of score lower than the commit's settle reads the SAME build: a no-change commit
+# of Sword Slash's group read -0.5499, the very figure every side pick was refused at ("the score fell"); no pick's Mana
+# moved the score (the main's Mana cut held x1.0 through every side pick). Now the ranking is a pure read: the build, its
+# conditions and assumptions are put back as they were before the batch (put_incumbent's state).
+# POE2_ROLE_RANK_RESTORE=0: before.
+ROLE_RANK_RESTORE = os.environ.get("POE2_ROLE_RANK_RESTORE", "1") != "0"
 # (ROLES1; Gems.seed_unfed_spell's note) a granted meta whose Energy reads 0 still gets the best-fitting spell, so a later
 # round can see what feeding it is worth. POE2_SEARCH_ROLE_SEED_SPELL=0: left empty (before)
 ROLE_SEED_SPELL = os.environ.get("POE2_SEARCH_ROLE_SEED_SPELL", "1") != "0"
@@ -2400,6 +2409,7 @@ class Gems:
         value = {c: 0.0 for c in options}
         batch = pre[:ROLE_WHATIF_MAX]
         index = group["index"]
+        saved = Gems.rank_state(self) if ROLE_RANK_RESTORE and batch and role in (roles_mod.DAMAGE, roles_mod.DEFENCE) else None
         try:
             if role == roles_mod.DAMAGE and batch:
                 scored = self.build.gem_deltas([{"group": index, "slot": slot, "gem": c} for c in batch])
@@ -2413,8 +2423,19 @@ class Gems:
                     value[c] = sum((float(r.get(k) or 0) - b) / max(abs(b), 1.0) for k, b in base.items() if k in r)
         except Exception:  # noqa: BLE001 (a stand-in build or an older bridge: the relevance order alone)
             pass
+        finally:
+            if saved is not None:  # (ROLES16: ROLE_RANK_RESTORE)
+                Gems.put_incumbent(self, saved)
         pos = {c: n for n, c in enumerate(pre)}
         return sorted(options, key=lambda c: (c in adds, -round(value[c], 9), pos[c]))
+
+    def rank_state(self) -> dict | None:
+        """(ROLES16: ROLE_RANK_RESTORE) The build's state before a ranking batch, as put_incumbent takes it back (the
+        build's snapshot, the conditions' and assumptions' own attributes); None for a stand-in build with no snapshot."""
+        if not callable(getattr(self.build, "snapshot", None)):
+            return None
+        return {"snap": self.build.snapshot(), "conditions": Gems.owner_state(getattr(self, "conditions", None)),
+                "assumptions": Gems.owner_state(getattr(self, "assumptions", None))}
 
     def role_candidates(self) -> list[dict]:
         """(ROLES1) The enabled non-main groups no role reads (roles.candidates): THE USER's question-card candidates,
