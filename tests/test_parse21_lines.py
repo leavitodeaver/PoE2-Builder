@@ -207,7 +207,7 @@ def test_channel_heavy_stun_reads_the_presets_skill_hits():
 
     from builder.search import bosses
 
-    name = bosses.DEFAULT
+    name = sorted(bosses.REAL)[0]
     if not [r for r in boss_hits.skill_hits(name) if not r.get("nuke") and not r.get("red")]:
         pytest.skip("no skill list for the default boss")
     stats = {"StunThreshold": 1500.0, "enemySkillTime": 0.7, "_boss": name,
@@ -216,3 +216,20 @@ def test_channel_heavy_stun_reads_the_presets_skill_hits():
     assert listed is not None and "blockable damaging skills" in listed[1]
     share, rate, how = recovery.channel_heavy_stun(stats)
     assert 0 < share < 1 and "on average" in how
+
+
+def test_channel_immunity_takes_raise_shield_and_reprieve_time_once():
+    """(AUDIT106 A67-473) Raise Shield / Runic Reprieve are channels: with the line their time is immune, counted once."""
+    from builder.search import recovery
+    from tests.test_mechd33_blocked_light_stun import _stats
+
+    stats = _stats(EffectiveBlockChance=30.0)
+    rate, _ = recovery._light_stuns(stats)
+    if rate <= 0:
+        pytest.skip("the default boss's hits don't Light Stun at this threshold")
+    on = {**stats, "_channel_immune": True}
+    held, _ = recovery._light_stuns_raised({**on, "_channel_immune_share": 0.3, "_raised_share": 0.3})
+    assert held == pytest.approx(0.7 * rate)  # (the 30% held is immune once, not 30% + 30%)
+    side, _ = recovery._light_stuns_raised({**on, "_channel_immune_share": 0.0, "_raised_share": 0.3,
+                                            "_reprieve_share": 0.2})
+    assert side == pytest.approx(0.5 * rate)  # (their time immune even when the channel share missed it)

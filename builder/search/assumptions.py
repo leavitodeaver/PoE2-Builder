@@ -11952,6 +11952,7 @@ class Assumptions:
                 ch_given = conditions_mod.channelling_share(build, main.name if main is not None else None,
                                                             main_time_share(build, main))
             light_read["_channel_immune_share"] = min(1.0, max(0.0, models.number(ch_given[0])))
+            light_read["_channel_immune"] = True  # (A67-473: Raise Shield / Reprieve time is channel time)
         stunned, stun_rows = recovery_mod.light_stun_lost(light_read)
         # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
         action_raise, action_immune, action_more = 0.0, False, 0.0

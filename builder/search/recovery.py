@@ -568,6 +568,12 @@ def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
     chan = min(max(_num(read.get("_channel_immune_share")), 0.0), 1.0 - refute)
     raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0 - refute - chan)
     reprieve = min(max(_num(read.get("_reprieve_share")), 0.0), 1.0 - refute - chan - raised)
+    if read.get("_channel_immune"):
+        # (AUDIT106 A67-473, PLAUSIBLE OVER before: Raise Shield and Runic Reprieve are Channel skills themselves, Skills
+        # other.lua 13531 / 15018) with the line their held time is channel time, so immune: the windows are one union,
+        # at least the channel share and at least their time (channelling_share may already hold them), none twice
+        chan = min(max(chan, raised + reprieve), 1.0 - refute)
+        raised = reprieve = 0.0
     threshold = _num(read.get("StunThreshold"))
     if rate <= 0 or (raised <= 0 or threshold <= 0) and refute <= 0 and reprieve <= 0 and chan <= 0:
         return rate, how
