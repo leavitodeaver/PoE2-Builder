@@ -138,6 +138,12 @@ def decay_sources(build: Any) -> tuple[list[tuple[str, float, float]], list[str]
 # above, so the boss holds Decay a larger share against the Decay a channel removes (models.decay_on_target). Read from
 # the build's own passive and item lines (bridge.sourceLines); "per 100 maximum Life" forms are not this line.
 DECAY_INFLICTED = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Decay inflicted$", re.I)
+# (GEMR34; MECHR39's note FOR gem-10, an UNDERCOUNT: PoB 1.0 doesn't read it, ITEMS28 POE2T33051) Rathpith Globe's 1.0
+# outcome UniqueMutatedVaalDamageOverTimeAndDecayPerLife1 "3% increased Decay inflicted per 100 maximum Life" (stat
+# decay_inflicted_+%_per_100_max_life): N x floor(your maximum Life / 100) % on the same sum, PoB's stats Life. mech-r1
+# reads the sibling Minion outcome (mechr1.per_life_minion_mods) and leaves this line here: one reader.
+DECAY_INFLICTED_PER_LIFE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Decay inflicted per (\d+) maximum Life$",
+                                      re.I)
 
 
 def decay_inflicted(build: Any) -> tuple[float, str]:
@@ -148,7 +154,19 @@ def decay_inflicted(build: Any) -> tuple[float, str]:
         return 0.0, f"increased Decay inflicted not read ({type(error).__name__})"
     total = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                 for t in texts if (m := DECAY_INFLICTED.match(t.strip())))
-    return total, f"x{max(0.0, 1 + total / 100):.2f} on each: {total:+g}% increased Decay inflicted (the build's lines)"
+    per_life = [m for t in texts if (m := DECAY_INFLICTED_PER_LIFE.match(t.strip()))]
+    life_how = ""
+    if per_life:
+        try:
+            life = float(build.call("stats", fields=["Life"]).get("Life") or 0)
+        except Exception:  # (a stand-in build without stats: the per-Life lines count 0, said)
+            life = 0.0
+        add = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1) * (life // float(m.group(3)))
+                  for m in per_life if float(m.group(3)) > 0)
+        total += add
+        life_how = f" ({add:+g}% of it from the per-maximum-Life lines at {life:,.0f} Life)"
+    return total, (f"x{max(0.0, 1 + total / 100):.2f} on each: {total:+g}% increased Decay inflicted (the build's "
+                   f"lines){life_how}")
 
 
 def soul_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
