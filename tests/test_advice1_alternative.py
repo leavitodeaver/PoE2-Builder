@@ -374,3 +374,17 @@ def test_gemr35_apply_case_puts_the_tried_gem_or_item_in_the_setup():
     assert advice.apply_case(setup, "itemDeltas", {"slot": "Weapon 1", "raw": raw})["gear"]["Weapon 1"] == (
         "Lioneye's Glare (Heavy Bow)")
     assert advice.apply_case(setup, "nodeDeltas", {"add": [1]}) == {**setup, "groups": setup["groups"], "gear": setup["gear"]}
+
+
+def test_gemr35_a_batch_whatif_is_not_watched():
+    """(GEMR35, POE2T34624: bt8's 3,412.9 DPS "alternative" was a gemDeltas batch case, Concussive Runes read at PoB's
+    nonstop shockwave because the case's models never ran) a rule-breaker scored while Build._deltas flags a batch isn't
+    kept, only counted; the same reading scored outside a batch (a held build or a settled trial) is."""
+    o = stand_in()
+    setattr(o, advice.BATCH_FLAG, True)
+    o.score(reading(9000.0, [INV]))
+    assert kept(o) == [] and o.alt_recorder.batch_skipped == 1
+    setattr(o, advice.BATCH_FLAG, False)
+    o.score(reading(9000.0, [INV]))
+    assert [e["dps"] for e in kept(o)] == [9000.0]
+    assert advice.task_field(o)["batch_skipped"] == 1

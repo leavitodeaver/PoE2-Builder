@@ -60,13 +60,14 @@ MODES = ("full", "main")
 # Life miss was 41.8% against 40.7% (a mid-search reading's gear isn't finished, so its misses run a little worse almost
 # always). LABELLED: 5 points is the manager's choice, not game data. POE2_SEARCH_ALT_ADVICE_TOLERANCE overrides it.
 TOLERANCE = float(os.environ.get("POE2_SEARCH_ALT_ADVICE_TOLERANCE", "0.05") or "0.05")
-WATCH_KEYS = ("seen", "kept", "snapshots", "snapshot_seconds", "dropped")
+WATCH_KEYS = ("seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped")
+BATCH_FLAG = "alt_batch"  # (GEMR35: Build._deltas sets it on the objective while it scores a batch of what-ifs)
 
 
 class Recorder:
     """The rule-breaking readings one search task kept (on Objective.alt_recorder)."""
 
-    __slots__ = ("fronts", "seq", "pending", "seen", "kept", "snapshots", "snapshot_seconds", "dropped")
+    __slots__ = ("fronts", "seq", "pending", "seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped")
 
     def __init__(self) -> None:
         self.fronts: dict[str, dict[str, list[dict]]] = {m: {} for m in MODES}  # mode -> pattern key -> readings
@@ -77,6 +78,7 @@ class Recorder:
         self.snapshots = 0  # setups read (one groups() call each)
         self.snapshot_seconds = 0.0
         self.dropped = 0  # readings forgotten (a press rate past the fight)
+        self.batch_skipped = 0  # (GEMR35) rule-breaking batch what-ifs not watched (BATCH_FLAG)
 
 
 def recorder(objective: Any) -> Recorder:
@@ -154,6 +156,15 @@ def note(objective: Any, stats: dict, value: float) -> None:
             return  # (a penalty that never read the deficits: nothing to tell from)
         misses = other_misses(cached[1])
         if misses is None:
+            return
+        if getattr(objective, BATCH_FLAG, False):
+            # (GEMR35, POE2T34624: bt8's 3,412.9 DPS "alternative" was a gemDeltas batch case putting Concussive Runes in
+            # Toxic Growth's group: PoB's nonstop shockwave, which MECHB79's Heavy Stun model cuts toward 0 on the boss,
+            # never ran for it) a batch what-if is scored with the build's current model output, not the case's
+            # (SEARCHB5: "one the models cut reads too high"), so it isn't watched; a held build and the settled trials
+            # (the gem / item re-score trials, models run) are
+            rec = recorder(objective)
+            rec.batch_skipped += 1
             return
         if number_of(getattr(objective, "points_slack", 0.0)) > 0:
             return  # (AUDIT91 A67-245: a screen lifted the points limit (jewels' unlock screen): over budget is no setup)
@@ -383,7 +394,8 @@ def task_field(objective: Any) -> dict | None:
     if not ON or rec is None:
         return None
     return {"fronts": _copy_fronts(rec.fronts), "seen": rec.seen, "kept": rec.kept, "snapshots": rec.snapshots,
-            "snapshot_seconds": round(rec.snapshot_seconds, 4), "dropped": rec.dropped}
+            "snapshot_seconds": round(rec.snapshot_seconds, 4), "dropped": rec.dropped,
+            "batch_skipped": rec.batch_skipped}
 
 
 def better(kept: dict | None, field: dict | None) -> dict | None:

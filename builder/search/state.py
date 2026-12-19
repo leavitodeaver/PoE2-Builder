@@ -839,8 +839,14 @@ class Build:
                 fields = sorted(set(fields) | set(self.uptime_whatif_fields()))
             result = self.call(method, cases=cases[start:start + DELTA_CHUNK], fields=fields,
                                fullDPS=self.objective.full, **kwargs)
-            scored += self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
-                                   method, cases[start:start + DELTA_CHUNK])
+            # (GEMR35) a batch what-if carries the build's CURRENT model output, not the case's (SEARCHB5's note: a
+            # support the models cut reads too high), so the alternative advice doesn't watch it (advice.BATCH_FLAG)
+            setattr(self.objective, "alt_batch", True)
+            try:
+                scored += self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
+                                       method, cases[start:start + DELTA_CHUNK])
+            finally:
+                setattr(self.objective, "alt_batch", False)
         return scored
 
     def _advice_whatif(self, method: str, case: dict | None, stats: dict) -> None:
