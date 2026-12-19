@@ -3982,6 +3982,10 @@ class Gear:
             deadline, tail_deadline, swap_deadline = round_split(round_start, deadline)
         loop_deadline = deadline  # (SEARCHB24: the slot loop's own end; `deadline` below is one slot's when ordered)
         # (SEARCHB27: FLASK_RESERVE's note) the other slots' end when the flask / charm slots keep a reserved slice
+        # (ITEMS29; SEARCHB34's ask, 18 Dec ~17:30, for coarse_fill.mark_gear_round) the slots this round's loop visited,
+        # exactly: the round's own `visited` set itself (filled as the loop goes, so it holds whatever the round reached
+        # when it returns or a stop cuts it, inside a slot or under SLOT_ORDER); empty until the loop starts
+        self.last_round_visited = set()
         visits = self.__dict__.setdefault("flask_visits", {})  # (SEARCHB27) flask / charm slot -> its last visit's seconds
         open_flasks = [s for s in slots if is_flask_slot(s) and s not in build.locked_slots
                        and build.equipped.get(s) is None
@@ -3989,6 +3993,7 @@ class Gear:
         gear_deadline = reserve_cut(round_start, loop_deadline, open_flasks, visits) if whole else loop_deadline
         flask_started: tuple[str, float] | None = None
         visited: set[str] = set()  # (SEARCHB27: the slots this round's loop worked on, for the round log)
+        self.last_round_visited = visited  # (ITEMS29: the same set, for SEARCHB34's coarse pass)
         visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
         slot_mark: tuple[str, float, float] | None = None  # (SEARCHB28: the slot log's slot in progress)
         for at, slot in enumerate(slots):
