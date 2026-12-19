@@ -1864,15 +1864,16 @@ BREACH_WALK_TAG = "BreachWalk"
 BREACH_LIFE_STAT = "base_remnant_duration_ms"
 
 
-def defence_rolls(build, rolling: float = 0.0) -> tuple[float, str]:
+def defence_rolls(build, rolling: float = 0.0, extra: float = 0.0) -> tuple[float, str]:
     """(MECHC100; THE USER's dodge ruling, 30 Nov 17:59, card "Split by purpose", replacing the 7 Nov flat "one roll every
     2 s" for rolls that DODGE the boss) Dodge Rolls a second for a defensive "when you Dodge Roll" line (Citaqualotl's
     Thesis, Decree of Flight): the fight's moves (fight_moves: the boss's forced moves + 2 in 3 of its other damaging uses
     dodged, the preset's attack rate slowed by the build's Slows; the worst case the real preset with the fewest; the
     build's own rolling where more), each move a roll (THE USER: a move out of an attack is a roll). Row: the old flat
-    roll every models.DODGE_EVERY s. Unreadable (a stand-in build): 0, said (no source, no flat guess)."""
+    roll every models.DODGE_EVERY s. Unreadable (a stand-in build): 0, said (no source, no flat guess). `extra`: the
+    rolls on purpose past the fight's own (fight_moves' `extra`, MECHR44)."""
     try:
-        moves, _roll, _speed, how = fight_moves(build, rolling)
+        moves, _roll, _speed, how = fight_moves(build, rolling, extra)
     except Exception:
         return 0.0, "the fight's moves can't be read: no roll counted (no source: 0)"
     return max(number(moves), 0.0), (f"{number(moves) * 60:.1f} rolls a minute, one a move out of the boss's attacks "
@@ -1880,11 +1881,18 @@ def defence_rolls(build, rolling: float = 0.0) -> tuple[float, str]:
                                      f"{models.DODGE_EVERY:g} s: {60 / models.DODGE_EVERY:.0f} a minute")
 
 
-def fight_moves(build, rolling: float = 0.0) -> tuple[float, dict, float, str]:
+def fight_moves(build, rolling: float = 0.0, extra: float = 0.0) -> tuple[float, dict, float, str]:
     """(moves a second the fight makes you take, the build's dodge roll (models.dodge_roll), walking speed in m/s, how).
     The moves: the boss's forced moves (boss_hits.red_flash_rate) + its other damaging uses x ON_YOU_DODGE (dodged by
     movement: the user's 2 in 3), or the build's own dodge rolls (`rolling`, the share of the fight rolling, over the roll's
-    time) where more. The worst-case pinnacle: the real preset with the FEWEST moves (the cautious side for a gain)."""
+    time) where more. The worst-case pinnacle: the real preset with the FEWEST moves (the cautious side for a gain).
+    `extra` (MECHR44, a share of the fight like `rolling`): roll_pace_charge's time for the rolls on purpose, which it
+    charges only PAST the fight's own (1 / pace - the fight's rolls, less the walk's and other models' charged rolls).
+    A build with it rolls once every pace (roll_pace) at least, the fight's own rolls among them, so the moves are
+    max(the fight's, other models' rolling, 1 / pace): before, max(fight, `extra` / roll time) counted a build rolling
+    every 2 s against 19 boss moves a minute at 19 rolls a minute, not 30 (real PoB POE2T34736, Spark: the Guard-on-roll
+    readers and Citaqualotl's Life sacrifice short by a third; at a 1 s pace, 41 not 60). Not a sum: on a map the charge
+    counts past the packs' rolls, not past the boss preset's moves read here, so a sum could pass the pace itself."""
     from builder.search import boss_hits, bosses
 
     stats = build.call("stats", fields=["enemySkillTime", "MovementSpeedMod"])
@@ -1913,10 +1921,14 @@ def fight_moves(build, rolling: float = 0.0) -> tuple[float, dict, float, str]:
         total, red, dodged = of(name, stats)
         where = name
     own = max(rolling, 0.0) / max(roll["seconds"], 0.05)
-    moves = max(total, own)
+    pace = roll_pace(build) if extra > 0 else 0.0
+    on_purpose = 1.0 / pace if pace > 0 else 0.0
+    moves = max(total, own, on_purpose)
     how = (f"{moves * 60:.1f} moves a minute ({where}: {red * 60:.1f} forced moves (red flash or ground marker) + "
            f"{dodged * 60:.1f} attacks dodged by movement ({boss_hits.ON_YOU_DODGE:.0%} of its other damaging uses, the "
            f"user's rate)" + (f"; your own dodge rolls {own * 60:.1f} a minute" if own > 0 else "")
+           + (f"; your rolls on purpose every {pace:g} s, the fight's own among them: {on_purpose * 60:.1f} a minute"
+              if on_purpose > 0 else "")
            + f"), each a {roll['metres']:.1f} m dodge roll")
     return moves, roll, speed, how
 
@@ -4338,6 +4350,33 @@ def dodge_share() -> tuple[float, str]:
 #   skill, roll_pace_charge), with "without it / with it" rows in the play note.
 ROLL_PACE = "roll_pace"  # (the objective's attribute: s between rolls made on purpose; None = models.DODGE_EVERY)
 ROLL_PACE_OFFERED = "roll_pace_offered"  # (the build's attribute, set when a reader reads a roll-reliant build's rolls)
+# (MECHR43; the manager 19 Dec 08:18, an UNDERCOUNT: "the roll rate must be a CHOICE that's only taken when it pays") A
+# line that rolls feed ("if you've Dodge Rolled Recently", "when you Dodge Roll") made the build roll on purpose every
+# models.DODGE_EVERY s whatever the rolls cost: real PoB POE2T34647 (Boneshatter, mapping), "50% increased Evasion Rating if
+# you've Dodge Rolled Recently" cut the objective 34.87 -> 21.42 through roll_pace_charge's time off the main skill. Not
+# rolling on purpose (only the fight's own rolls: its dodged hits, the walk between packs) is now a pace
+# inner.choose_roll_pace tries too, kept only when its full score is HIGHER (a tie keeps THE USER's default pace). Under
+# it no line makes the build roll-reliant (roll_reliant, rolls_on_purpose, Stoicism, Overencumbrance, the Dodge Rolled
+# Recently boxes, presence_reentries: all read only the fight's rolls). Not offered with Cast on Dodge socketed (a skill
+# used by rolling: its own models charge its rolls). The Guard-on-roll lines' recovery readers (recovery DECREE_GUARD /
+# CITAQUALOTL_GUARD, and the Life Citaqualotl sacrifices) follow it too (MECHR44; AUDIT106 A67-474): they count
+# defence_rolls(*roll_shares): the fight's moves, or one roll a pace where the pace's note is made (ROLLS_PAST_FIGHT:
+# before, its time share read as the rolls dropped the fight's own rolls: real PoB POE2T34736, Spark, 19 rolls a minute
+# at the 2 s pace, not 30), or other models' charged rolling where more; under ROLL_PACE_NONE no pace note is made, so
+# the fight's moves only (DODGE_EVERY is only their notes' old row).
+ROLL_PACE_NONE = "none"
+ROLLS_PAST_FIGHT = "rolls_past_fight"  # (MECHR44: roll_pace_charge's note key; Assumptions.rolling_extra, fight_moves' extra)
+
+
+def roll_shares(assumptions) -> tuple[float, float]:
+    """(MECHR44) fight_moves' / defence_rolls' (rolling, extra): the share of the fight other models charge as rolling
+    (Assumptions.rolling_now) and the roll pace's rolls on purpose past the fight's own (Assumptions.rolling_extra)."""
+    return (number(getattr(assumptions, "rolling_now", 0.0)), number(getattr(assumptions, "rolling_extra", 0.0)))
+
+
+def no_rolls_chosen(build) -> bool:
+    """Whether the search chose not to roll on purpose (ROLL_PACE_NONE's note)."""
+    return getattr(getattr(build, "objective", None), ROLL_PACE, None) == ROLL_PACE_NONE
 # (the manager 18:38 (2): any pace down to the roll's own duration, each costing its time; no 1 s floor)
 ROLL_PACES = (1.5, 1.0)  # (s; fixed candidates; roll_paces adds the build's roll time and the point between)
 
@@ -4362,18 +4401,25 @@ def roll_paces(build) -> list[float]:
 
 def roll_pace(build) -> float:
     """The seconds between rolls a roll-reliant build makes on purpose: the search's choice, else models.DODGE_EVERY."""
+    if no_rolls_chosen(build):  # (MECHR43: no rolls on purpose; 1 / pace = 0)
+        return math.inf
     pace = number(getattr(getattr(build, "objective", None), ROLL_PACE, None))
     return pace if pace > 0 else models.DODGE_EVERY
 
 
-def roll_reliant(build, texts: list[str]) -> bool:
-    """Whether the build relies on rolling (Cast on Dodge or a ROLL_RELIANT line), as Stoicism / roll_cadence read it."""
+def roll_reliant(build, texts: list[str], chosen: bool = True) -> bool:
+    """Whether the build relies on rolling (Cast on Dodge or a ROLL_RELIANT line), as Stoicism / roll_cadence read it.
+    `chosen`: the search's choice not to roll on purpose (no_rolls_chosen) turns the lines' reliance off (MECHR43)."""
     try:
         gems = {g.get("name") for grp in build.groups() if grp.get("enabled") is not False for g in grp.get("gems") or []
                 if g.get("enabled", True)}
     except Exception:  # (a stand-in build in a unit test)
         gems = set()
-    return "Cast on Dodge" in gems or any(ROLL_RELIANT.search(t) for t in texts)
+    if "Cast on Dodge" in gems:
+        return True
+    if chosen and no_rolls_chosen(build):
+        return False
+    return any(ROLL_RELIANT.search(t) for t in texts)
 
 
 def fight_rolls(build) -> tuple[float, float, str]:
@@ -4407,18 +4453,21 @@ def roll_rate(build, texts: list[str], feeds: bool = False, offer: bool = True) 
     own a second, "share" / "every" (share / every = rolls, for readers written as a share of the boss's hits),
     "reliant", "pace", "how"}. `feeds`: the reader's effect is fed by rolling (the build that takes it rolls for it)."""
     fight, every, how = fight_rolls(build)
-    reliant = feeds or roll_reliant(build, texts)
+    offered = feeds or roll_reliant(build, texts, chosen=False)
+    none = offered and no_rolls_chosen(build) and not roll_reliant(build, [], chosen=False)  # (MECHR43; Cast on Dodge: on)
+    reliant = offered and not none
     walked = map_walk(build) if feeds else None
     share = dodge_share()[0] if every > 0 and not packs_mod.is_mapping_build(build) else 1.0
     out = {"rolls": fight, "fight": fight, "share": share, "every": every, "reliant": reliant, "pace": None,
-           "how": f"the fight's rolls: {how}"}
+           "how": f"the fight's rolls: {how}" + ("; no rolls on purpose (the search's play: ROLL_PACE_NONE)" if none else "")}
+    if offered:  # (the offer stands under ROLL_PACE_NONE too, so the search keeps comparing it)
+        try:  # (offer=False: a row-only reader, Corpsewade / Volcanic Steps: no pace offered or charged for it)
+            if offer or roll_feeds_headline(build, texts, chosen=False):
+                setattr(build, ROLL_PACE_OFFERED, True)
+        except Exception:
+            pass
     if not reliant:
         return out
-    try:  # (offer=False: a row-only reader, Corpsewade / Volcanic Steps: no pace offered or charged for it)
-        if offer or roll_feeds_headline(build, texts):
-            setattr(build, ROLL_PACE_OFFERED, True)
-    except Exception:
-        pass
     pace = roll_pace(build)
     if 1 / pace > fight:
         out.update(rolls=1 / pace, share=1.0, every=pace, pace=pace,
@@ -4492,6 +4541,14 @@ def roll_pace_charge(build, main, texts: list[str] | None = None,
     Only for a build whose HEADLINE is fed by rolling (roll_reliant: Cast on Dodge, a ROLL_RELIANT line; or Vivid
     Stampede): Corpsewade's and Volcanic Steps' rolls are rows only, so no time is charged for them (they don't offer
     the pace either)."""
+    if main is not None and roll_feeds_headline(build, texts, chosen=False):
+        # (MECHR43: a build charged for its rolls on purpose is offered the pace choice, ROLL_PACE_NONE included, even
+        # where no dodge-timed reader called roll_rate this pass: before, real PoB POE2T34673, Boneshatter mapping with
+        # "50% increased Evasion Rating if you've Dodge Rolled Recently" was charged 37.5% and never offered a choice)
+        try:
+            setattr(build, ROLL_PACE_OFFERED, True)
+        except Exception:
+            pass
     if main is None or not roll_feeds_headline(build, texts):
         return [], []
     pace = roll_pace(build)
@@ -4509,6 +4566,7 @@ def roll_pace_charge(build, main, texts: list[str] | None = None,
     mods = [{**models.line("1% more Attack and Cast Speed", -100 * busy, skill=main.name),
              models.PLAYER_TIME_KEY: "rolling on purpose"}]
     return mods, [{"label": f"Time spent dodge rolling ({main.name})", "value": f"{busy:.1%} less Attack and Cast Speed",
+                   ROLLS_PAST_FIGHT: True,  # (MECHR44: fight_moves adds these to the fight's moves)
                    "basis": (f"the build rolls every {pace:g} s on purpose to feed its roll effects "
                              + ("(the search's play, inner.choose_roll_pace)" if pace < models.DODGE_EVERY
                                 else f"(THE USER's {models.DODGE_EVERY:g} s default)")
@@ -4522,7 +4580,7 @@ def roll_pace_charge(build, main, texts: list[str] | None = None,
                    "confidence": "theory"}]
 
 
-def roll_feeds_headline(build, texts: list[str] | None = None) -> bool:
+def roll_feeds_headline(build, texts: list[str] | None = None, chosen: bool = True) -> bool:
     """Whether rolling feeds the build's HEADLINE (roll_pace_charge's gate): roll_reliant, or a Vivid Stampede skill
     (its Wisps from movement)."""
     if texts is None:
@@ -4530,7 +4588,7 @@ def roll_feeds_headline(build, texts: list[str] | None = None) -> bool:
             texts = [e["text"] for e in build.call("sourceLines")["lines"]]
         except Exception:
             texts = []
-    if roll_reliant(build, texts):
+    if roll_reliant(build, texts, chosen):
         return True
     try:
         return any(g.get("name") == models.VIVID_STAMPEDE for grp in build.groups() for g in grp.get("gems") or []
@@ -8529,6 +8587,8 @@ def roll_stats(build) -> dict:
     except Exception:
         stats = {}
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+    if no_rolls_chosen(build):  # (MECHR43: ROLL_PACE_NONE, for conditions.not_dodge_rolled_recently)
+        stats = {**stats, "_roll_none": True}
     return {**stats, "_boss": boss} if boss else stats
 
 
@@ -8544,7 +8604,7 @@ def rolls_on_purpose(build) -> bool:
         texts = [line["text"] for line in build.call("sourceLines")["lines"]]
     except Exception:
         return False
-    return "Cast on Dodge" in gems or any(ROLL_RELIANT.search(t) for t in texts)
+    return "Cast on Dodge" in gems or (not no_rolls_chosen(build) and any(ROLL_RELIANT.search(t) for t in texts))
 
 
 def stoicism_average(per_second: float, every: float) -> float:
@@ -8594,7 +8654,8 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
         every, why = 1.0 / max(models.number(build.call("stats", fields=["Speed"]).get("Speed")), 1e-9), \
             "the main skill is a Travel skill: each use resets it"
     else:  # (MECH144: THE USER's 30 Nov ruling: the fight's moves, or the build's own rolling where more)
-        reliant = "Cast on Dodge" in every_gem or any(ROLL_RELIANT.search(t) for t in texts)
+        reliant = "Cast on Dodge" in every_gem or (not no_rolls_chosen(build)  # (MECHR43)
+                                                    and any(ROLL_RELIANT.search(t) for t in texts))
         every, why = models.roll_cadence(roll_stats(build), reliant)
         if every <= 0:
             every = float("inf")  # (no rolls: the ramp is never reset)
@@ -10180,7 +10241,9 @@ class Assumptions:
             mr31sh_names = [s["name"] for s in skills if not s.get("disabled")
                             and "RequiresShield" in set(skill_types_of(build.ctx, s["name"]))]
             mr31sh_mods, mr31sh_notes = mechr1.shield_skill_mods(
-                line_texts, mr31sh_names, number(build.call("stats", fields=["BlockChance"]).get("BlockChance")))
+                line_texts, mr31sh_names, number(build.call("stats", fields=["BlockChance"]).get("BlockChance")),
+                tree_texts=[e["text"] for e in source_lines if str(e.get("source") or "").startswith("passive:")],
+                main=getattr(main, "name", None))  # (MECHR42: the ledger's tree rewrite, one reader)
             stat_mods, stat_notes = stat_mods + mr31sh_mods, stat_notes + mr31sh_notes
         if any(mechr1.SHREDDING_FORCE.match(t.strip()) for t in line_texts):  # (MECHR31: Shredding Force, its Pins)
             mr31sf_mods, mr31sf_notes = mechr1.shredding_force_mods(
@@ -10858,8 +10921,8 @@ class Assumptions:
                                                      "_buff_expiry": stats.get("_buff_expiry")}, boss)
             hand_notes = hand_notes + ([sprint] if sprint else [])
         if any(recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts):  # (MECHC35: Ab Aeterno's own Slow)
-            reliant = any(s.name == "Cast on Dodge" for s in found) or any(
-                ROLL_RELIANT.search(t) and not recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts)
+            reliant = any(s.name == "Cast on Dodge" for s in found) or (not no_rolls_chosen(build) and any(  # (MECHR43)
+                ROLL_RELIANT.search(t) and not recovery_mod.OVERENCUMBRANCE.match(t.strip()) for t in texts))
             slow, slow_how = recovery_mod.overencumbrance_slow(charm_slow_texts(build, texts)[0], reliant)  # (MECHC95)
             if slow > 0:
                 hand_mods = hand_mods + [models.raw_mod("ActionSpeed", "INC", -slow, tag="Overencumbrance")]
@@ -11188,7 +11251,7 @@ class Assumptions:
         hex_mods, hex_notes = models.hexblast_model(found, curses, stats, main, hex_stats)  # (GEM10: L2-2, the curse cycle)
         hand_mods, hand_notes = hand_mods + hex_mods, hand_notes + hex_notes
         if main is not None and models.number(main.support_stats.get(models.DAUNTLESS_WAIT_STAT)) > 0:  # (RAMP13)
-            d_moves, d_roll, _, d_how = fight_moves(build, number(getattr(self, "rolling_now", 0.0)))
+            d_moves, d_roll, _, d_how = fight_moves(build, *roll_shares(self))
             d_on = bool(build.call("getConfig")["input"].get("conditionStationary"))
             d_mods, d_notes = models.dauntless_model(main, d_moves, number(d_roll.get("seconds")), d_on, d_how)
             hand_mods, hand_notes = hand_mods + d_mods, hand_notes + d_notes
@@ -11896,18 +11959,20 @@ class Assumptions:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * moves, tag="RedFlashMoves")]
         skills_rate = boss_hits.red_flash_time_share(chill_seen, rate_reading="skills")[0]
         # (MECHD10 turn 2; RESEARCH77 R76-9) the build's Time Freeze pressed on cooldown stops the boss (bosses.act_stops,
-        # through the conditions resolver: Build.time_freeze); each press takes its cast time off the main skill
-        if (frozen := getattr(build, "time_freeze", None)) and frozen[0] > 0:
-            cost = min(1.0, frozen[1] * frozen[2])
+        # through the conditions resolver: Build.time_freeze); each press takes its cast time off the main skill.
+        # (MECHR43) its own name: it was bound to `frozen`, the share of the fight the boss Freezes YOU (above), which
+        # frozen_bleeding_lines reads below: None (no Time Freeze) or a tuple there crashed every "while Frozen" line
+        if (time_freeze := getattr(build, "time_freeze", None)) and time_freeze[0] > 0:
+            cost = min(1.0, time_freeze[1] * time_freeze[2])
             if BOSS_TIME_CUTS:
                 hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * cost, tag="TimeFreezePress")]
             hand_notes = hand_notes + [{
                 "label": "Time Freeze pressed on cooldown*",
-                "value": f"the boss stopped {frozen[0]:.1%} of the fight; {cost:.1%} of it spent pressing",
-                "basis": frozen[3] + "; the stop cuts its forced moves and hits (the bridge's boss action speed) and "
+                "value": f"the boss stopped {time_freeze[0]:.1%} of the fight; {cost:.1%} of it spent pressing",
+                "basis": time_freeze[3] + "; the stop cuts its forced moves and hits (the bridge's boss action speed) and "
                          "holds it in place for placed effects",
                 "confidence": "MEDIUM (R76-9: no boss immunity found)",
-                "play": f"press Time Freeze whenever it is ready ({frozen[0]:.1%} of the fight the boss is stopped); "
+                "play": f"press Time Freeze whenever it is ready ({time_freeze[0]:.1%} of the fight the boss is stopped); "
                         "without it: no stop, no press time"}]
         hand_notes = hand_notes + [{
             "label": "Time spent moving out of the boss's red-flash attacks*",
@@ -12574,7 +12639,7 @@ class Assumptions:
             if any(models.BEETLEBITE.match(t.strip()) for t in texts):  # (MECH82, R26-34: re-entries from your rolls)
                 agg_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                               or natural_distance(agg_types, name or ""))
-                entries = models.presence_reentries(texts, stats, agg_metres)
+                entries = models.presence_reentries(texts, {**stats, "_roll_none": no_rolls_chosen(build)}, agg_metres)
             agg_cycles = None
             if agg_supports:  # (MECH103: the build's own Heavy Stun / Pin cycle, MECH-D's stun readers read only)
                 agg_stats = {**models.at_paid(build, build.call(  # (R10 MODEL18: COST_CUT_READERS)
@@ -12957,7 +13022,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + cr_mods, hand_notes + cr_notes
             hit_cut(build, cr_mods, main.name)
             if main.name in models.CHANNEL_CHARGED:  # (MECHB85: a charge the fight's moves break, GEM55's A48-3 finding)
-                pc_moves, _, pc_run, pc_how = fight_moves(build, number(getattr(self, "rolling_now", 0.0)))
+                pc_moves, _, pc_run, pc_how = fight_moves(build, *roll_shares(self))
                 pc_walk = models.plasma_walk_speed(  # (its -70% while charging and the build's reducers, R78-1 (b))
                     pc_run, [e["text"] for e in source_lines], action_support_stats(build, main))[0]
                 pc_mods, pc_notes = models.plasma_charge_model(main, cr_level, number(cr_stats.get("Speed")), pc_moves,
@@ -13495,8 +13560,8 @@ class Assumptions:
         # side_minion_rows: MECH124's Persistent count counted every minion alive all fight)
         # (MECHB96: by copy, (skill, group) keys where the share is a group's: models.copy_get reads both)
         build.minion_alive = {((m.get("skill"), m["group"]) if m.get("group") is not None else m.get("skill")):
-                              1.0 + models.number(m.get("scale")) / 100.0 for m in alive_mods
-                              if m.get("line") == "Minions deal 1% more Damage" and m.get("skill")}
+                              models.minion_alive_share(m) for m in alive_mods  # (MECHR45: either form)
+                              if models.minion_alive_share(m) is not None and m.get("skill")}
         hand_mods, hand_notes = hand_mods + alive_mods, hand_notes + alive_notes
         demise, demise_mods, demise_notes = self.explosive_demise(found, main)  # (MECHB68: its rate and explosion)
         hand_mods, hand_notes = hand_mods + demise_mods + self.command_mods, hand_notes + demise_notes
@@ -19031,7 +19096,11 @@ class Assumptions:
                                           "from its Soul Crystal (The Unborn Lich wielded)"}]
         self.rolling_now = min(1.0, sum(float(m.group(1)) / 100 for n in notes  # (MECHC64: fight_moves' own rolls)
                                         if str(n.get("label", "")).startswith("Time spent dodge rolling")
+                                        and not n.get(ROLLS_PAST_FIGHT)
                                         and (m := re.match(r"([\d.]+)%", str(n.get("value"))))))
+        self.rolling_extra = min(1.0, sum(float(m.group(1)) / 100 for n in notes  # (MECHR44: the roll pace's rolls)
+                                          if n.get(ROLLS_PAST_FIGHT)
+                                          and (m := re.match(r"([\d.]+)%", str(n.get("value"))))))
         explosion = next((s for s in skills if s["name"] == "Transmutation Explosion"), None)
         if explosion is not None:
             self_fed = self.main_skill() == "Transmutation Explosion" and any(
@@ -20350,7 +20419,7 @@ class Assumptions:
             casts = number(stats.get("Speed")) * main_time_share(build, SimpleNamespace(name=main)) if spell else 0.0
         except Exception:  # (stats that can't be read: nothing taken off, the reading before MECHC100)
             return 0.0, ""
-        rolls = (defence_rolls(build, number(getattr(self, "rolling_now", 0.0)))[0]
+        rolls = (defence_rolls(build, *roll_shares(self))[0]
                  if any(recovery_mod.CITAQUALOTL_GUARD.match(t.strip()) for t in texts) else 0.0)
         return recovery_mod.life_sacrifice_spend(texts, number(stats.get("Life")), rolls, casts)
 
@@ -20723,7 +20792,7 @@ class Assumptions:
                 f"back to Human form MEDIUM, animal to animal HIGH; without that loss: {shifts:.2f}/s); its Rage (3%) "
                 "in the Rage held (conditions.rage_held, MECHC44)", True, expiry))
         if m := next((m for t in stripped if (m := recovery.CITAQUALOTL_GUARD.match(t))), None):  # (MECHC41, R33-1)
-            rolls, rolls_how = defence_rolls(build, number(getattr(self, "rolling_now", 0.0)))  # (MECHC100)
+            rolls, rolls_how = defence_rolls(build, *roll_shares(self))  # (MECHC100)
             pct = sum(float(x.group(1)) for t in stripped if (x := recovery.CITAQUALOTL_GUARD.match(t)))
             rows = ", ".join(f"{s:g} s: up {min(1.0, rolls * s * expiry):.0%}" for s in recovery.CITAQUALOTL_ROWS)
             out.append(recovery.event_guard(
@@ -20807,7 +20876,7 @@ class Assumptions:
             pct = float(m.group(1))
             on_es = any(recovery.DECREE_CAP.match(t) for t in stripped)
             amount = pct / 100 * es / 2
-            decree_rolls, decree_how = defence_rolls(build, number(getattr(self, "rolling_now", 0.0)))  # (MECHC100)
+            decree_rolls, decree_how = defence_rolls(build, *roll_shares(self))  # (MECHC100)
             out.append(recovery.event_guard(
                 "Decree of Flight (Dodge Roll)", amount, decree_rolls, float(m.group(2)), texts, guard_pool,
                 f"{pct:g}% of the Energy Shield missing at a roll, {decree_how}; below Full Energy Shield {below:.0%} of the fight ({full_how}), half "
@@ -20879,7 +20948,8 @@ class Assumptions:
         income = recovery.Income()
         build.recovery_sources = dict(income.rates)
         build.recovery_main_hits = {}  # (MECHC74: recovery.MAIN_HIT_TAGS)
-        texts = [line["text"] for line in build.call("sourceLines")["lines"]]
+        source_lines = build.call("sourceLines")["lines"]
+        texts = [line["text"] for line in source_lines]
         present = {s["name"]: s for s in skills if not s.get("disabled")}
         selfless = selfless_of(build)  # (MECHC50: SELFLESS_REMNANTS' note)
         remnant_names = [n for n in recovery.REMNANT_SKILLS if n in present and n not in selfless]
@@ -20907,7 +20977,16 @@ class Assumptions:
             ck_hit = 0.0 if (present.get(main) or {}).get("summon") else models.hit_kill_share(ck_stats, None)
             ck_crit = min(max(number(stats.get("CritChance")) / 100, 0.0), 1.0)
             crit_kill = (ck_crit * ck_hit, f"the main skill's {ck_crit:.0%} crit chance x {ck_hit:.0%} of kills by Hits")
-        recovery.on_kill(income, stats, texts, enemies, crit_kill)
+        cull_life_pct = 0.0  # (MECHR42: the main's Life on Cull stat PoB also puts in LifeOnKill; recovery.on_kill)
+        if enemies > 0 and main and number(stats.get("LifeOnKill")) > 0:
+            cull_stat = "recover_%_maximum_life_on_cull"
+            group = build.main_group()
+            own = next((s for s in build.call("activeSkills", levelStats=[main], supportStats=[cull_stat])["skills"]
+                        if s.get("name") == main and not s.get("disabled")
+                        and (group is None or s.get("group") == group["index"])), None) or {}
+            cull_life_pct = (number((own.get("levelStats") or {}).get(cull_stat))
+                             + number((own.get("supportStats") or {}).get(cull_stat)))
+        recovery.on_kill(income, stats, texts, enemies, crit_kill, cull_life_pct)
         pickup = has(recovery.REMNANT_PICKUP) or has(recovery.REMNANT_RECENT_REGEN)  # (GAP4: 1.0 Remnants)
         if remnant_names or pickup:
             raw = build.call("activeSkills", levelStats=remnant_names)["skills"] if remnant_names else []
@@ -21024,7 +21103,7 @@ class Assumptions:
         recovery.regen_burst_income(income, texts, number(stats.get("LifeRegen")))  # (MECHC47: Igniferis)
         spell = main is not None and "Spell" in (skill_types_of(build.ctx, main))  # (SEARCH40: skill_types)
         recovery.life_sacrifice_income(income, texts, number(stats.get("Life")),  # (MECHC41; MECHC100: defence_rolls)
-                                       defence_rolls(self.build, number(getattr(self, "rolling_now", 0.0)))[0]
+                                       defence_rolls(self.build, *roll_shares(self))[0]
                                        if any(recovery.CITAQUALOTL_GUARD.match(t.strip()) for t in texts) else 0.0,
                                        number(stats.get("Speed")) * main_share if spell else 0.0,  # (MECHC47: Stitcher)
                                        f"{main}'s casts at its {main_share:.0%} share of the fight" if spell else
@@ -21153,7 +21232,8 @@ class Assumptions:
                 income.parts.append(f"lost to flasks: {drain_how}")
         leech_stats = build.call("stats", fields=list(recovery.LEECH_FIELDS))
         self.leech_lift_mods = recovery.leech_lift_mods(leech_stats)  # (MECHC84: recovery.R78_LEECH's note)
-        leech = recovery.leech_income(income, leech_stats, enemy_level(build), texts)  # (MECHC83: + the lines)
+        leech = recovery.leech_income(income, leech_stats, enemy_level(build), recovery.leech_texts_one_reader(
+            source_lines))  # (MECHC83: + the lines; MECHR42: a ledger-rewritten speed line left to PoB)
         if has(recovery.LEECH_EXCESS_ES):  # (MECHC49: Soul Tether, on the Life flows with the sources counted so far)
             from builder.search import objective
 
@@ -21976,7 +22056,7 @@ class Assumptions:
         if not any(remnant_walk.PICKUP_STAT in (s.get("supportStats") or {}) for s in skills):
             skills = build.call("activeSkills", levelStats=[BREACH, flasks_mod.WILDWOOD],
                                 supportStats=[remnant_walk.PICKUP_STAT, EXTRA_REMNANT_STAT])["skills"]
-        moves, roll, speed, moves_how = fight_moves(build, number(getattr(self, "rolling_now", 0.0)))
+        moves, roll, speed, moves_how = fight_moves(build, *roll_shares(self))
         name = BREACH if BREACH in present else flasks_mod.WILDWOOD
         pickup, reveal, reach_how = remnant_reach(texts, skills, name, remnant_walk.BASE_PICKUP, build)
         life = remnant_life(skills, name)
@@ -25967,6 +26047,14 @@ class Assumptions:
                 if 0 < cycle < duration:
                     placements = max(placements, up / cycle)
                     how += f"; {cycle_how}: {placements:.3f} placements a second"
+            if duration > 0 and up > 0:  # (MECHR45: the search's re-placing rate for the main, inner.TOTEM_MAIN_ROUND)
+                chosen_place = max((number(models.press_choice({"name": n}, models.press_choices(self.build)) or 0.0)
+                                    for n in dict.fromkeys(x for x in (main.name, getattr(summoner_skill, "name", None))
+                                                           if x)), default=0.0)
+                if chosen_place > placements:
+                    how += (f"; re-placed {chosen_place:.3g} times a second* (the search's choice, for the build's "
+                            f"'summoned a Totem' lines; without it {placements:.3f})")
+                    placements = chosen_place
             if charged and duration > 0:  # (MECHBB4: the charges banked from the map, as Spell Totem's start reads them)
                 from builder.search import bank as totem_bank
 

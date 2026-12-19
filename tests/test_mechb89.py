@@ -34,7 +34,7 @@ def test_the_alive_share_by_skill_comes_from_the_alive_models_lines():
     main = models.Skill("Spark", group=1, spell=True)
     stats = {models.MINION_BOSS_KILLS_STAT: {skeletons.name: (0.05, "x", {})}}
     mods, _ = models.minion_alive_model([skeletons, main], main, stats)
-    alive = {m.get("skill"): 1.0 + m["scale"] / 100.0 for m in mods
-             if m.get("line") == "Minions deal 1% more Damage" and m.get("skill")}
+    alive = {m.get("skill"): models.minion_alive_share(m) for m in mods  # (MECHR45: either form)
+             if models.minion_alive_share(m) is not None and m.get("skill")}
     assert 0 < alive[skeletons.name] < 1
 

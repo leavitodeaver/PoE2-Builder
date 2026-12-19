@@ -6634,13 +6634,21 @@ def combo_on_use(lines: list[str], stats: dict) -> tuple[float, str]:
     return stats.get("_combo_on_use") or (0.0, "")
 
 
+def assumptions_roll_none(build) -> bool:
+    """(MECHR43) The search's choice not to roll on purpose (assumptions.ROLL_PACE_NONE), for the roll readers here."""
+    from builder.search.assumptions import no_rolls_chosen
+
+    return no_rolls_chosen(build)
+
+
 def dodge_rolled_recently(lines: list[str], stats: dict) -> tuple[object, str, float] | tuple[float, str]:
     """(True, how, share of the fight a roll was in the past 4 s) for a build with a "Dodge Rolled Recently" line."""
     if not any(DODGE_RECENTLY_LINE.search(t) for t in lines):
         return 0.0, ""
     from builder.search.assumptions import ROLL_RELIANT  # (MECH75's Stoicism reads the same rule: one cadence a build)
 
-    reliant = "Cast on Dodge" in (stats.get("_gem_names") or set()) or any(ROLL_RELIANT.search(t) for t in lines)
+    reliant = "Cast on Dodge" in (stats.get("_gem_names") or set()) or (
+        not stats.get("_roll_none") and any(ROLL_RELIANT.search(t) for t in lines))  # (MECHR43: assumptions.ROLL_PACE_NONE)
     every, why = models.roll_cadence(stats, reliant)  # (MECH144: THE USER's 30 Nov ruling; before 5 s or 2 s)
     share = min(1.0, RECENTLY / every) if every > 0 else 0.0
     rows = (f"; rows: the old one roll per telegraphed hit every {models.PARRY_EVERY:g} s "
@@ -6663,7 +6671,8 @@ def not_dodge_rolled_recently(lines: list[str], gem_names: set[str] | frozenset[
     the boss preset "_boss" and "enemySkillTime" for models.roll_cadence)."""
     from builder.search.assumptions import ROLL_RELIANT  # (one cadence a build, as dodge_rolled_recently)
 
-    reliant = "Cast on Dodge" in set(gem_names) or any(ROLL_RELIANT.search(t) for t in lines)
+    reliant = "Cast on Dodge" in set(gem_names) or (
+        not (stats or {}).get("_roll_none") and any(ROLL_RELIANT.search(t) for t in lines))  # (MECHR43: ROLL_PACE_NONE)
     every, why = models.roll_cadence(stats, reliant)  # (MECH144: THE USER's 30 Nov ruling; before 5 s or 2 s)
     share = max(0.0, 1.0 - RECENTLY / every) if every > 0 else 1.0
     why += f"; row, the old one roll per telegraphed hit every {models.PARRY_EVERY:g} s: {max(0.0, 1 - RECENTLY / models.PARRY_EVERY):.0%}"
@@ -9792,8 +9801,9 @@ def armour_broken_uptime(lines: list[str], stats: dict) -> tuple[object, str]:
 # "Elemental Exposure" and plain "Exposure" count for all three; sources combine as independent; the box is on at
 # UPTIME, else explicitly off with its basis. Events: the main skill's hits, crits, Shocks / Ignites (PoB's chance per
 # hit), Fully Breaking Armour (armour_broken_share's Full Breaks), "to Enemies 3 metres in front of you" while the boss
-# stands that close (the build's distance). A line's own condition (Devotion) is left to PoB (the crafted jewels'
-# "while you have a <X> and a <Y> socketed in your tree": MECH92's socketed_pair checks the build's sockets), which
+# stands that close (the build's distance). A line's own condition: Devotion by the build's Devotion, its flag left to
+# PoB's own parse (MECHR43, EXPOSURE_DEVOTION: before, exposure_source_flags bypassed it); the crafted jewels'
+# "while you have a <X> and a <Y> socketed in your tree" by MECH92's socketed_pair (the build's sockets). PoB
 # applies the box only with a source it accepts. Exposure duration modifiers aren't read (4 s, labelled).
 # (MECH69; AUDIT31 A31-26, an UNDERCOUNT) Today's game has one Exposure on all three elements (KeywordPopups above;
 # AUDIT31 checked poe2db's keyword page; the 0.3.0 notes move sources from one element's Exposure to Elemental Exposure
@@ -9846,6 +9856,15 @@ BOSS_EXPOSURE_EFFECT = 0.5
 EXPOSURE_SOURCE =re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?(?<!cannot )(?<!not )\b(?:inflict|apply|cause)s? "
                              r"(fire|cold|lightning|elemental|)\s?exposure\b(.*)$", re.I)  # (group 2: "" for plain)
 EXPOSURE_ELEMENTS = ("Fire", "Cold", "Lightning")
+# (MECHR43, the double-reader sweep; an OVERCOUNT) "N% chance to inflict <Element> Exposure on Hit if you have at least 150
+# Devotion" (the Timeless jewels' conquered passives): PoB parses it itself, as <Element>ExposureChance BASE under
+# StatThreshold Devotion 150 (vendor ModCache: the Fire / Cold / Lightning forms), which makes it a source only while the
+# Devotion is held (CalcPerform 188 hasExposureSource). exposure_source_flags gave PoB the CanApply flag for it anyway and
+# _exposure_source read its chance whatever the Devotion, so a build without the Devotion got the Exposure box: real PoB
+# POE2T34664 (Spark, the Lightning form on a ring, no Devotion): PoB alone +0.0%, with the models +27.3%. Now the flag is
+# left to PoB's own parse, and the uptime counts the line only at the build's Devotion (PoB's Devotion stat), as the
+# debuff readers do ("at least N Devotion" in the debuff uptime above).
+EXPOSURE_DEVOTION = re.compile(r"\s*if you have at least (\d+) devotion", re.I)
 EXPOSURE_WORD = re.compile(r"\bExposure\b")
 # (stat -> what fires it) the Exposure supports' stats on the main skill (game files: GrantedEffectStatSets
 # SupportFireExposurePlayer / SupportLightningExposurePlayer / SupportColdExposurePlayer), and the Warcry support's
@@ -9941,6 +9960,10 @@ def _exposure_source(text: str, element: str, stats: dict, raised: bool = False)
         return (got[0], f"{got[1]}; {how}") if got else (0.0, how)
     chance = float(m.group(1)) / 100 if m.group(1) else 1.0
     when = m.group(3).lower()
+    if dev := EXPOSURE_DEVOTION.search(when):  # (MECHR43: the Timeless jewels' "if you have at least N Devotion")
+        if number(stats.get("Devotion")) < float(dev.group(1)):
+            return 0.0, f"needs {dev.group(1)} Devotion ({number(stats.get('Devotion')):g} held)"
+        when = when[:dev.start()]
     if "fully breaks armour" in when:
         events, how = number(stats.get("_full_break_rate")), "Full Breaks of the boss's Armour"
     elif raised and models.RAISED_EXPOSURE.search(text):
@@ -10023,6 +10046,8 @@ def exposure_source_flags(texts: list[str], main_types: set[str]) -> list[dict]:
     elements: set[str] = set()
     for text in texts:
         if not qualifies(text, main_types) or (m := _exposure_match(text)) is None or re.match(r"\s*minions?\b", text, re.I):
+            continue
+        if EXPOSURE_DEVOTION.search(m.group(3)):  # (MECHR43: PoB parses it, threshold and all: EXPOSURE_DEVOTION's note)
             continue
         named = (m.group(2) or "elemental").capitalize()
         elements |= set(EXPOSURE_ELEMENTS) if named == "Elemental" else {named}
@@ -19982,7 +20007,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,

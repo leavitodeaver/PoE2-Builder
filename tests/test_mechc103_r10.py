@@ -474,16 +474,27 @@ def test_es_threshold_lines_in_1_0_wording_count_on_es_or_on_mana_with_indomitab
     stats = {"EnergyShield": 1000.0, "Mana": 3000.0}
     assert recovery.es_threshold_texts(lines) and recovery.es_threshold_texts([key])
     assert not recovery.es_threshold_texts(lines[3:])
+    # (MECHR42) the ledger's tread3-es-to-stun / -ailment-threshold give PoB the 1.0 lines (real PoB POE2T34655): PoB's
+    # own, so nothing more without the keystone, and moved from Energy Shield to Mana with it
+    mods, rows = recovery.indomitable_will(lines, stats)
+    assert mods == [] and rows == []
+    mods, rows = recovery.indomitable_will([key, *lines, "Gain 10% of maximum Energy Shield as additional Stun Threshold"],
+                                           stats)
+    # 32% + PoB's own 10% moved from Energy Shield to Mana: 42% x 2000; 12% x 2000
+    assert {m["name"]: m["value"] for m in mods} == {"StunThreshold": pytest.approx(840.0),
+                                                      "AilmentThreshold": pytest.approx(240.0)}
+    assert rows[0]["label"] == "Indomitable Will (1.0)*"
+    # a 1.0 line no ledger entry gives PoB: given here (GAP6), N% of Energy Shield, or of Mana with the keystone
+    from builder import ledger
+    monkeypatch.setattr(ledger, "translate", lambda *a, **k: None)
     mods, rows = recovery.indomitable_will(lines, stats)
     assert {m["name"]: m["value"] for m in mods} == {"StunThreshold": pytest.approx(320.0),
                                                       "AilmentThreshold": pytest.approx(120.0)}
     assert rows[0]["label"] == "Energy Shield to Stun / Ailment Threshold (1.0)*"
     mods, rows = recovery.indomitable_will([key, *lines, "Gain 10% of maximum Energy Shield as additional Stun Threshold"],
                                            stats)
-    # 32% of Mana for the 1.0 lines; PoB's own 10% moved from Energy Shield to Mana: 960 + 200
     assert {m["name"]: m["value"] for m in mods} == {"StunThreshold": pytest.approx(1160.0),
                                                       "AilmentThreshold": pytest.approx(360.0)}
-    assert rows[0]["label"] == "Indomitable Will (1.0)*"
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.indomitable_will([key, *lines], stats) == ([], [])
 

@@ -197,7 +197,7 @@ def test_other_life_sacrifices_come_off_the_ward_budget(monkeypatch):
     monkeypatch.setattr(_Build, "call", staticmethod(lambda kind, fields=(): {"LifePerSecondCost": 0.0, "Life": 2000.0,
                                                                               "Speed": 2.0}), raising=False)
     from builder.search import assumptions
-    monkeypatch.setattr(assumptions, "fight_moves", lambda build, rolling=0.0: (0.4, {}, 0.0, "the preset's moves"))
+    monkeypatch.setattr(assumptions, "fight_moves", lambda build, rolling=0.0, extra=0.0: (0.4, {}, 0.0, "the preset's moves"))
     out, budget, how = a.ward_life_split([], [SAC, cita], feeds)  # no main skill: Citaqualotl only, at the fight's rolls
     rolls = 0.4  # (MECHC100: defence_rolls, the fight's moves, not the flat DODGE_EVERY)
     assert out["life_recovery"] == pytest.approx(500.0 - 0.05 * 2000.0 * rolls)
@@ -209,12 +209,12 @@ def test_other_life_sacrifices_come_off_the_ward_budget(monkeypatch):
 # MECHC100: a defensive "when you Dodge Roll" line rolls at the fight's moves (THE USER's 30 Nov ruling), not a flat 2 s
 def test_defence_rolls_follow_the_fights_moves(monkeypatch):
     from builder.search import assumptions
-    monkeypatch.setattr(assumptions, "fight_moves", lambda build, rolling=0.0: (0.3, {}, 0.0, "Arbiter of Ash's moves"))
+    monkeypatch.setattr(assumptions, "fight_moves", lambda build, rolling=0.0, extra=0.0: (0.3, {}, 0.0, "Arbiter of Ash's moves"))
     rate, how = assumptions.defence_rolls(object())
     assert rate == pytest.approx(0.3) and "18.0 rolls a minute" in how and "30 Nov" in how
     assert f"every {models.DODGE_EVERY:g} s" in how  # the old flat rate kept as a row
 
-    def broken(build, rolling=0.0):
+    def broken(build, rolling=0.0, extra=0.0):
         raise RuntimeError("no engine")
     monkeypatch.setattr(assumptions, "fight_moves", broken)
     assert assumptions.defence_rolls(object()) == (0.0, "the fight's moves can't be read: no roll counted (no source: 0)")

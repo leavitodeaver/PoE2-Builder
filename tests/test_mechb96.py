@@ -128,7 +128,7 @@ def test_each_reviving_copy_dies_at_its_own_boss_rate_not_a_pooled_one():
     assert copies[("Summon Skeletal Warriors", 3)][0] == pytest.approx(1 / (1 + 0.05 * t))
     assert copies[("Summon Skeletal Snipers", 4)][0] == pytest.approx(1 / (1 + 0.005 * t))
     mods, notes = models.minion_alive_model([melee, ranged, main], main, stats)
-    by = {(m["skill"], m["group"]): m["scale"] for m in mods}
+    by = {(m["skill"], m["group"]): (models.minion_alive_share(m) - 1.0) * 100.0 for m in mods}
     assert by[("Summon Skeletal Warriors", 3)] == pytest.approx(-100 * (1 - 1 / (1 + 0.05 * t)), abs=0.01)
     assert by[("Summon Skeletal Snipers", 4)] == pytest.approx(-100 * (1 - 1 / (1 + 0.005 * t)), abs=0.01)
     assert "by copy" in notes[0]["basis"] and "pooled" in notes[0]["basis"]

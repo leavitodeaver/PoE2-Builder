@@ -6584,8 +6584,9 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     mods, notes = models.minion_alive_model([skeletons, sacrifice, detonate], detonate, stats)
     revive = 7.5 / 0.6
     alive = 6 / (6 + revive * 1.0)
-    assert len(mods) == 1 and mods[0]["line"] == "Minions deal 1% more Damage"
-    assert mods[0]["scale"] == pytest.approx(-100 * (1 - alive), abs=0.01) and mods[0]["skill"] == skeletons.name
+    # (MECHR45) the share is the minions' DPS MORE (models.MINION_ALIVE_DPS's note: fewer hits, not smaller ones)
+    assert len(mods) == 1 and mods[0]["name"] == "DPS" and mods[0]["minion"] and mods[0]["tag"] == models.MINION_ALIVE_TAG
+    assert mods[0]["value"] == pytest.approx(-100 * (1 - alive), abs=0.01) and mods[0]["skill"] == skeletons.name
     assert notes[0]["value"] == f"{alive:.0%} of the fight" and "OVERCOUNT" in notes[0]["basis"]
     assert f"{6 / (6 + 12 / 0.6):.0%} alive" in notes[0]["basis"]  # (the skills' own 12 s base row)
     assert models.minion_alive_model([skeletons, detonate], detonate, stats) == ([], [])  # (no Sacrifice: none die)
@@ -6601,7 +6602,7 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     # (MECHB96: each copy its own revival and share of the kills and forced revives; the pooled reading a row)
     copies = models.minion_alive_copies([skeletons, clerics, sacrifice, detonate], detonate, stats,
                                         [skeletons, clerics], 0.4)
-    by_skill = {m["skill"]: m["scale"] for m in mods}
+    by_skill = {m["skill"]: (models.minion_alive_share(m) - 1.0) * 100.0 for m in mods}
     for (name, _), (share, _, _) in copies.items():
         assert by_skill.get(name, 0.0) == pytest.approx(-100 * (1 - share), abs=0.01)
     assert "forced revives" in notes[0]["basis"]
@@ -6620,7 +6621,7 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     mods, notes = models.minion_alive_model(built, detonate, keyed)
     assert f"pooled (every death spread evenly, the reading before): {1 - (deaths - 0.4) * t / 8:.0%}" in notes[0]["basis"]
     copies = models.minion_alive_copies(built, detonate, keyed, [skeletons, clerics], 0.4)
-    assert {m["skill"]: m["scale"] for m in mods} == {
+    assert {m["skill"]: (models.minion_alive_share(m) - 1.0) * 100.0 for m in mods} == {
         n: pytest.approx(-100 * (1 - a), abs=0.01) for (n, _), (a, _, _) in copies.items() if a < 1 - 1e-4}
 
 

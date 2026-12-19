@@ -247,7 +247,8 @@ def test_each_roll_pace_is_read_at_its_own_fixed_point_not_the_last_tried(monkey
     pace read after one settle still carries the pace tried before it. choose_roll_pace settles each until it holds."""
     from builder.search import inner
 
-    target = {None: 12.0, 1.5: 11.0, 1.0: 9.0}  # (each pace's own fixed-point score)
+    target = {None: 12.0, 1.5: 11.0, 1.0: 9.0,  # (each pace's own fixed-point score)
+              assumptions.ROLL_PACE_NONE: 10.0}  # (MECHR43: not rolling on purpose is tried too)
     objective = SimpleNamespace(dps=lambda stats: build.score)
     build = SimpleNamespace(objective=objective, score=13.4, stats={})
     setattr(build, assumptions.ROLL_PACE_OFFERED, True)
@@ -267,3 +268,4 @@ def test_each_roll_pace_is_read_at_its_own_fixed_point_not_the_last_tried(monkey
     assert build.score == pytest.approx(12.0)  # (the kept default at its own reading, not 1.0 s's carried over)
     note = search.play_notes[assumptions.ROLL_PACE]["basis"]
     assert "every 1.5 s: 11 DPS" in note and "every 1 s: 9 DPS" in note
+    assert "no rolls on purpose (only the fight's own): 10 DPS" in note

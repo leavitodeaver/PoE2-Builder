@@ -2352,7 +2352,8 @@ local committedAddedDPS
 -- here from the hands so a top-level reader of an Attack main doesn't read 0 (an UNDERCOUNT: Arbiter's Ignition,
 -- models.hit_events / energy_gain / ignite_self_damage / burning_explode_model, Knockback's readers). A Spell keeps them
 -- at the top level, so it reads as before. Switch: POE2_HAND_FIELDS=0 (all but MECH114's Chill chance, as before).
-local HAND_MEAN_FIELDS = { ChillChanceOnHit = true, ChillChanceOnCrit = true, IgniteChanceOnHit = true,
+-- (MECHR45, TRAIN187A 19 Dec 11:40 (1): a field of bridge, not a top-level local: LANE_RULES, the 190-local bar)
+bridge.HAND_MEAN_FIELDS = { ChillChanceOnHit = true, ChillChanceOnCrit = true, IgniteChanceOnHit = true,
 	IgniteChanceOnCrit = true, ShockChanceOnHit = true, ShockChanceOnCrit = true, FreezeChanceOnHit = true,
 	FreezeChanceOnCrit = true, BleedChanceOnHit = true, BleedChanceOnCrit = true, PoisonChanceOnHit = true,
 	PoisonChanceOnCrit = true, KnockbackChanceOnHit = true, KnockbackChanceOnCrit = true,
@@ -2363,8 +2364,8 @@ local HAND_MEAN_FIELDS = { ChillChanceOnHit = true, ChillChanceOnCrit = true, Ig
 -- reading (MECH122), so its top-level path gives the same numbers, and the readers that skip it (models.archon_sources'
 -- non-elemental check, STORM_FIELDS, conditions' Bleed read) stop reading 0 for an Attack
 for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
-	HAND_MEAN_FIELDS[kind .. "HitAverage"] = true
-	HAND_MEAN_FIELDS[kind .. "CritAverage"] = true
+	bridge.HAND_MEAN_FIELDS[kind .. "HitAverage"] = true
+	bridge.HAND_MEAN_FIELDS[kind .. "CritAverage"] = true
 end
 local function pickStats(output, fields)
 	-- An object even when empty (dkjson would otherwise encode {} as an array)
@@ -2388,7 +2389,7 @@ local function pickStats(output, fields)
 			value = committedAddedDPS(output)  -- (SEARCH29: a committed build's added sources from its own output, as a what-if's)
 		end
 		if value == nil and (field:match("^%u%l+ChanceOnHit$") or field:match("^%u%l+ChanceOnCrit$")
-				or (HAND_MEAN_FIELDS[field] and bridge_env("POE2_HAND_FIELDS") ~= "0")) then
+				or (bridge.HAND_MEAN_FIELDS[field] and bridge_env("POE2_HAND_FIELDS") ~= "0")) then
 			-- (MECHR31, the per-hand class sweep: POE2T32225's outputAll on a Leap Slam lists 124 fields an Attack keeps in
 			-- output.MainHand / OffHand only) the ailment / Knockback chances below, as the Chill chance's MECH114 reading:
 			-- the hands' own, their mean when both hands hit (PoB's combineStat AVERAGE for an ailment Chance)
@@ -5316,6 +5317,9 @@ bridge.NO_USE_AILMENTS = { "Bleed", "Ignite", "Poison" }
 -- main_cap's Combo / walking share), at the skill's own config. output.LedgerUseShare, in [0, 1]; nil with none.
 -- (R10 MODEL23, AUDIT91 A67-242) + the Runic Ward cap's line (assumptions.WARD_CAP_TAG): it holds the main's uses too
 bridge.USE_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:PressCap"] = true, ["Assumption:WardCap"] = true }
+-- (MECHR45) of those, the cost caps alone (the Mana cap, the Runic Ward cap): output.LedgerCostShare, in [0, 1]; nil with
+-- none. packs.with_map_packs reads the map pack's fight at the main's full pace by it (packs.FULL_PACE_HITS)
+bridge.COST_CUT_SOURCES = { ["Assumption:ManaCap"] = true, ["Assumption:WardCap"] = true }
 function bridge.setUseShare(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
@@ -5323,13 +5327,21 @@ function bridge.setUseShare(env)
 		return
 	end
 	local share, found = 1, false
+	local cost, costFound = 1, false  -- (MECHR45: the cost caps' own share, packs.FULL_PACE_HITS)
 	for _, row in ipairs(skill.skillModList:Tabulate("MORE", skill.skillCfg, "DPS")) do
-		if bridge.USE_CUT_SOURCES[tostring(row.mod and row.mod.source or "")] and type(row.value) == "number" then
+		local source = tostring(row.mod and row.mod.source or "")
+		if bridge.USE_CUT_SOURCES[source] and type(row.value) == "number" then
 			share, found = share * math.max(0, 1 + row.value / 100), true
+			if bridge.COST_CUT_SOURCES[source] then
+				cost, costFound = cost * math.max(0, 1 + row.value / 100), true
+			end
 		end
 	end
 	if found then
 		output.LedgerUseShare = math.min(1, share)
+	end
+	if costFound then
+		output.LedgerCostShare = math.min(1, cost)
 	end
 end
 function bridge.setNoUseAilments(env)

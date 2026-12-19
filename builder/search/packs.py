@@ -369,7 +369,7 @@ def taken_view(build, seen: dict) -> dict:
         return seen
     fields = [p + f for p in ("", "Minion.") for f in (*KILL_FIELDS, *objective.CLEAR_PARTS)]
     try:
-        extra = build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod"])
+        extra = build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod", USE_SHARE, COST_SHARE])  # (MECHR45)
     except Exception:  # (a test double without a bridge)
         extra = {}
     read = with_map_packs({**extra, **seen, **build.boss_stats})
@@ -612,7 +612,30 @@ def use_share(stats: dict) -> float:
     return objective.use_share(stats, "Minion." if minion else "")  # (one reading: clear_estimate's, A67-259)
 
 
-def clear_cycle(stats: dict) -> dict | None:
+# (MECHR45 row 3; ROLES11's note 19 Dec 08:30, POE2T34250, an OVER of the hits taken where a cost cap binds) The hits a
+# mapping build takes (with_map_packs: the share of the clear spent in a pack's fight) read the pack's fight time from
+# the main's DPS in PoB's output, which holds the cost cap's own cut (Assumptions.mana_cap's ManaCap "DPS" MORE). With
+# Mind over Matter the cap reads those hits' Mana drain, so a cut lengthened the fight, raised the drain and deepened
+# the cut a pass later: the cap fed itself, and where a pass ever held a low cut the build stayed there (THE USER's run1
+# + Lightning Coil with a 25% Mind over Matter ring: the mapping score 81,501 -> 3.2, "a pack dies in 299.19 s" where
+# the uncut DPS kills it in ~7 s). The boss fight's length is already read at the main's FULL pace for the same cap
+# (flasks.FULL_PACE, R10 MODEL16: a fixed point, the answer not depending on the cut held); the pack's fight now is too:
+# its damage and uses / the cost caps' own share (the bridge's LedgerCostShare: the Mana and Runic Ward caps' lines, not
+# the Combo / walking share, which is time the player really spends). Kills a second (kill_rate) keep the capped
+# clear: that is how fast the build really clears. Not fed back: the slower clear where the cap binds lengthens the
+# fights and the hits taken (an UNDERCOUNT of the drain there, as the boss fight's reading); a cut held at x0 can't be
+# divided out (the main's damage reads 0): the cycle as PoB gives it, said. POE2_PACK_FULL_PACE=0: before.
+FULL_PACE_HITS = os.environ.get("POE2_PACK_FULL_PACE", "1") != "0"
+COST_SHARE = "LedgerCostShare"
+
+
+def cost_share(stats: dict) -> float:
+    """(FULL_PACE_HITS's note) the cost caps' share of the main's uses in [0, 1] (none read: 1)."""
+    value = (stats or {}).get(COST_SHARE)
+    return 1.0 if value is None else min(max(_num(value), 0.0), 1.0)
+
+
+def clear_cycle(stats: dict, full_pace: bool = False) -> dict | None:
     """The build's map clear, from its own damage and reach (the note above): {"fight": s a pack's fight lasts,
     "travel": s to the next pack, "targets", "size", "on_you": monsters hitting you on average during the fight (the
     ranged share from the start, the melee ones after APPROACH_S), "kills": kills a second, "life": an average monster's
@@ -626,8 +649,14 @@ def clear_cycle(stats: dict) -> dict | None:
         return None
     shares, size, density = mix(stats)
     parts = objective.clear_estimate(stats, damage)
+    # (MECHR45: FULL_PACE_HITS) the cost caps' cut out of the main's damage and uses, for the hits taken; a minion main
+    # isn't capped (objective.use_share)
+    k = cost_share(stats) if full_pace and FULL_PACE_HITS and objective.per_second(stats) >= objective.per_second(
+        stats, "Minion.") else 1.0
+    pace = 1.0 / k if 1e-6 < k < 1.0 else 1.0
+    damage *= pace
     targets = min(max(_num(parts["targets"]), 1.0), size)
-    speed = _num(parts["uses_per_second"]) or 1.0  # (the cap's use share already in it: objective.use_share)
+    speed = (_num(parts["uses_per_second"]) or 1.0) * pace  # (the cap's use share already in it: objective.use_share)
     movement = max(_num(parts["movement_speed"]) or 1.0, 0.1)
     fight = size / targets * (life / damage + 1.0 / speed)
     travel = objective.TRAVEL_SECONDS / movement / density  # (more packs on the same ground: less walking, LOW)
@@ -637,7 +666,7 @@ def clear_cycle(stats: dict) -> dict | None:
                                                                                                  APPROACH_S)
     return {"fight": fight, "travel": travel, "walk": walk, "targets": targets, "size": size, "on_you": seconds / fight,
             "kills": size / (fight + travel), "life": life, "damage": damage, "shares": shares,
-            "juice": juice(stats.get(JUICE_KEY))[0]}
+            "juice": juice(stats.get(JUICE_KEY))[0], "pace": pace}
 
 
 def landed(stats: dict, cycle: dict) -> tuple[float, float, float]:
@@ -666,7 +695,7 @@ def with_map_packs(stats: dict) -> dict:
     if not active(stats) or APPLIED in stats:
         return stats
     scored = _num(stats.get("enemySkillTime"))
-    cycle = clear_cycle(stats)
+    cycle = clear_cycle(stats, full_pace=True)  # (MECHR45: FULL_PACE_HITS, the hits at the main's full pace)
     dmg = juice(stats.get(JUICE_KEY))[1][3]  # (the juice's monster damage)
     hits = {k: v * dmg for k, v in recovery.mapping_hits(_num(stats.get(recovery.MAPPING_KEY))).items()}
     if cycle is None or not hits or scored <= 0:

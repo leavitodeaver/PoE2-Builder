@@ -667,18 +667,23 @@ CRIT_KILL_MANA = re.compile(r"^Recover (\d+(?:\.\d+)?) Mana when you Kill an Ene
 
 
 def on_kill(income: Income, stats: dict, texts: list[str], enemies: float,
-            crit_kill: tuple[float, str] = (0.0, "")) -> None:
+            crit_kill: tuple[float, str] = (0.0, ""), cull_life_pct: float = 0.0) -> None:
     """PoB's LifeOnKill / ManaOnKill and the "enemy dies in your Presence" lines at `enemies` kills a second.
     `crit_kill` (PARSE11): (share of those kills landed by your critical Hits, how) for CRIT_KILL_MANA.
     (POBAFIX4, POBA4 rank 449, an OVERCOUNT before) PoB parses "Lose N% of maximum Life on Kill" into a NEGATIVE
     LifeOnKill BASE (PercentStat; ModCache 8519 / 8524, CalcOffence 4553), so it nets a positive on-Kill gain down before
     the clamp at 0 here: the loss is added back to PoB's sum and taken off as its own NEGATIVE field, LifeLostOnKill, in
-    kill_loss_income (one reading). The Mana twin isn't in PoB's ManaOnKill (ModCache 8520: a Mana BASE), so not added."""
+    kill_loss_income (one reading). The Mana twin isn't in PoB's ManaOnKill (ModCache 8520: a Mana BASE), so not added.
+    `cull_life_pct` (MECHR42, a DOUBLE MODEL): the main skill's recover_%_maximum_life_on_cull, which PoB's SkillStatMap
+    556 puts in its LifeOnKill (BASE PercentStat Life) on EVERY kill while cull_income credits it at the Culls: taken out
+    of PoB's sum here (real PoB POE2T34658: Life Drain, LifeOnKill 158 = 12% of 1,309 Life, read on Kill AND on Cull)."""
     if enemies <= 0:
         return
     for pool in ("Life", "Mana"):
         name = f"{pool}OnKillRecovery"
         back = kill_loss_each(texts, pool, _num(stats.get(pool))) if pool == "Life" else 0.0
+        if pool == "Life" and cull_life_pct > 0:
+            back -= cull_life_pct / 100 * _num(stats.get("Life"))
         each = max(_num(stats.get(f"{pool}OnKill")) + back, 0.0)
         income.add(name, each * enemies, f"{pool} on Kill {each:,.0f} (PoB's {pool}OnKill) x {enemies:.3f} enemy kills/s")
         pct = _sum(PRESENCE_DEATH, texts, pool)
@@ -856,7 +861,9 @@ def event_income(income: Income, stats: dict, texts: list[str], *, warcries: flo
 # SupportManaOnCullPlayer, 12%); flat "active_skill_life_gained_on_cull" (Reap's level stat). Carriers (checked: every
 # Stats id holding "on_cull" with life / mana / recover, over every table of game 26650308 and PoB's Data/Skills: the two
 # supports' stat sets, Killing Palm's quality, Reap's per-level rows; life_gained_on_cull / mana_gained_on_cull only in
-# ModType, on no Mod); PoB reads none of them (no Modules or SkillStatMap entry). A Cull is a kill, so against a lone boss
+# ModType, on no Mod); PoB reads three of them nowhere, but recover_%_maximum_life_on_cull IS in PoB (MECHR42; checked:
+# SkillStatMap 556 in vendor and the 1.0 overlay: LifeOnKill BASE PercentStat Life, on every kill; real PoB POE2T34658),
+# so recovery.on_kill takes the main skill's copy out of PoB's LifeOnKill and it is read here only. A Cull is a kill, so against a lone boss
 # only its adds' Culls count (bosses.kill_stats' AddCullsPerSecond, MECH-D's; the boss's own Cull ends the fight): 0 with
 # no killable adds, and nothing where the build can't Cull. Each add is Culled once, so the Culls go to the one carrier
 # that recovers most (a lower reading where two skills share the adds, MEDIUM-LOW); the "over four seconds" is a rate
@@ -1423,6 +1430,36 @@ def leech_line_fix(stats: dict, texts, pool: str) -> tuple[float, float, str]:
         speed = max(pob + inc / 100, 0.0) * final / pob
         parts.append(f"Leech speed x{speed:.2f} from {'; '.join(seen)} (PoB parses none of these)")
     return amount, speed, "; ".join(parts)
+
+
+# (MECHR42, a DOUBLE MODEL: the ledger's items-cov41 rewrites + leech_line_fix) "Leech Mana N% slower" (Hand Wraps) is
+# rewritten by the ledger's items-mana-leech-slower to "N% reduced Mana leeched per second" (PoB: INC ManaLeechRate, in
+# ManaLeechInstanceRate, CalcOffence 4914) on items AND the tree, and "Leech Mana N% faster" by items-mana-leech-faster on
+# items only (TREADM1 left its tree copy to leech_line_fix). leech_line_fix took PoB to parse none of them and added the
+# same N on PoB's speed, which already held it: the drawback twice (x0.5 for 25% slower, not x0.75), the item "faster"
+# twice. So a leech speed line PoB gets through a ledger rewrite (an item line whose entry is on_items; a tree line whose
+# entry is on_tree) is left out of leech_line_fix's lines: one reader.
+def leech_texts_one_reader(lines) -> list[str]:
+    """sourceLines entries ({'text', 'source'}) as the texts leech_line_fix reads: a leech speed line (LEECH_SPEED_TEXT)
+    PoB already gets through a ledger rewrite is left out (see above); every other line kept."""
+    from builder import ledger
+
+    out = []
+    by_source: dict[str, set[str]] = {}
+    for e in lines or ():
+        by_source.setdefault(str(e.get("source") or ""), set()).add(str(e.get("text") or "").strip())
+    for e in lines or ():
+        t, source = str(e.get("text") or "").strip(), str(e.get("source") or "")
+        if LEECH_SPEED_TEXT.match(t):
+            tree = source.startswith("passive:")
+            got = ledger.translate(t, tree=True) if tree else ledger.translate(t)
+            # an item line only where its stand-in is on the same item (real PoB POE2T34656: context / items add it
+            # beside the line PoB ignores; a path that didn't keeps the model's reading)
+            if got and got[1] and (tree or (got[0].on_items and any(
+                    x.strip() in by_source.get(source, ()) for x in ledger.item_lines(got[1])))):
+                continue
+        out.append(t)
+    return out
 
 
 def leech_single_share(stats: dict, pool: str, faster: float = 1.0) -> tuple[float, str] | None:
@@ -4508,7 +4545,10 @@ WARD_TIMER_GUARD = re.compile(r"^Every (\d+(?:\.\d+)?) seconds, gain Guard equal
 #   missing_energy_shield_for_4_seconds_on_dodge_roll 10-20, and UniqueMaximumGuardBasedOnEnergyShield1): "Gain Guard
 #   equal to (10-20)% of missing Energy Shield for 4 seconds when you Dodge Roll" and "Maximum amount of Guard is based on
 #   maximum Energy Shield instead" (the cap 200% of maximum Energy Shield). The rolls: the build relies on rolling (its
-#   line is assumptions.ROLL_RELIANT's "when you Dodge Roll"), so one every models.DODGE_EVERY s (the user's default, 7 Nov).
+#   line is assumptions.ROLL_RELIANT's "when you Dodge Roll"). How many (MECHC100, MECHR44): assumptions.defence_rolls, the
+#   fight's moves (THE USER's 30 Nov ruling) or the build's own time-charged rolling (rolling_now, the "Time spent dodge
+#   rolling" notes) where more, so it follows the search's roll pace, ROLL_PACE_NONE included (no rolls on purpose: the
+#   fight's moves only); models.DODGE_EVERY is only the old flat row in the note.
 #   The Energy Shield missing at a roll: none while on Full Energy Shield (full_es_share, MEDIUM); below full, half of it
 #   on average (the ES left spread from 0 to full, as conditions.current_es_percent's other reading; MEDIUM-LOW); so only
 #   the rolls below full grant it (event_guard's `share`). Rows: missing all of it below full (the upper reading), none.
@@ -4584,8 +4624,9 @@ def deflect_rested_row(texts: list[str], landed: float, chance: float, effect: f
 #   "Sacrifice 10% of maximum Life to gain that much Guard when you Dodge Roll" (HIGH): Guard = N% of maximum Life on
 #   every roll, no cooldown; PoB reads none of it. Its duration is in no source (UNVERIFIED): every comparable "gain
 #   Guard when ..." line says 4 s, Decree of Flight's roll line included, so 4 s is the headline (MEDIUM-LOW) with 2 s
-#   and 10 s as rows. The rolls: the build relies on rolling (assumptions.ROLL_RELIANT's "when you Dodge Roll"), one
-#   every models.DODGE_EVERY s. The Life sacrificed is a cost per roll, not damage taken (KeywordPopups Sacrifice: "does
+#   and 10 s as rows. The rolls: the build relies on rolling (assumptions.ROLL_RELIANT's "when you Dodge Roll"), as many
+#   as assumptions.defence_rolls gives (MECHC100, MECHR44: the fight's moves, or the time-charged rolling at the search's
+#   roll pace where more; ROLL_PACE_NONE: the fight's moves only; models.DODGE_EVERY only the note's old row). The Life sacrificed is a cost per roll, not damage taken (KeywordPopups Sacrifice: "does
 #   not count as taking damage", and it can't take you below 1 Life): N% x maximum Life x rolls a second, as the NEGATIVE
 #   recovery field LifeSacrificed (life_sacrifice_income), which the sustain and recovery floors net off.
 CITAQUALOTL_GUARD = re.compile(r"^Sacrifice (\d+(?:\.\d+)?)% of maximum Life to gain that much Guard when you Dodge Roll$",
@@ -6324,7 +6365,7 @@ def es_threshold_texts(texts: list[str]) -> bool:
 def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
     """(PoB mods, rows) for Indomitable Will and 1.0's "Add N% of maximum Energy Shield to your Stun / Ailment Threshold"
     lines (the notes above); ([], []) under the 0.5 rules or with neither in the build."""
-    from builder import rules10
+    from builder import ledger, rules10
     from builder.search import models
 
     if not rules10.on():
@@ -6335,7 +6376,12 @@ def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[di
     pct10 = {"Stun": 0.0, "Ailment": 0.0}    # 1.0's lines PoB doesn't read: given here
     for t in texts:
         if m := ES_THRESHOLD_LINES_10.search(t.strip()):
-            pct10[m.group("kind").capitalize()] += float(m.group("pct"))
+            # (MECHR42, a DOUBLE MODEL: OVER) the ledger's tree10-c tread3-es-to-stun / -ailment-threshold rewrite the
+            # line to PoB's "Gain N% of maximum Energy Shield as additional ... Threshold" (on the tree and items), so
+            # PoB already counts it on Energy Shield: read as PoB's own (moved with the keystone), not given again
+            got = ledger.translate(t.strip())
+            into = pct if got and got[1] and got[0].on_items and got[0].on_tree else pct10
+            into[m.group("kind").capitalize()] += float(m.group("pct"))
             continue
         for pattern in ES_THRESHOLD_LINES:
             if m := pattern.search(t):

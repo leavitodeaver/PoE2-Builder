@@ -33464,7 +33464,8 @@ def presence_reentries(texts: list[str], stats: dict, metres: float) -> tuple[fl
     # and back in alternately: the boss enters once every 2 moves
     from builder.search.assumptions import ROLL_RELIANT
 
-    gap, gap_how = roll_cadence(stats, any(ROLL_RELIANT.search(t) for t in texts))
+    gap, gap_how = roll_cadence(stats, not (stats or {}).get("_roll_none")  # (MECHR43: assumptions.ROLL_PACE_NONE)
+                                and any(ROLL_RELIANT.search(t) for t in texts))
     if gap <= 0:
         return forced / 2, (f"{gap_how}{forced_text}" if forced > 0 else gap_how)
     every = 2 * gap
@@ -47233,6 +47234,38 @@ def minion_alive_copies(skills: list[Skill], main: Skill | None, stats: dict, re
     return out
 
 
+# (MECHR45 row 2, an UNDERCOUNT; real PoB POE2T34873) The alive share was a "Minions deal N% less Damage" line, which
+# shrinks each minion HIT before the boss's defences, and a PoE2 Armour's reduction grows as the hit shrinks (PoB's
+# armourReductionF: armour / (armour + hit x ArmourRatio), capped at the monsters' maximum_physical_damage_reduction_%).
+# So a dead share also raised the Armour on every hit that landed: Summon Infernal Hound at 45% alive read x0.438 of its
+# Physical-heavy damage where 0.454 is the share, and "Crushes Enemies on Hit" (-15 points of the boss's reduction) moved
+# it +5.9% where the minion with no models gains +43.3% (the cut hit sat at the reduction cap, where -15 points move
+# nothing). Being dead part of the fight is fewer HITS, not smaller ones: the share is now PoB's own uses multiplier on
+# the minion, "DPS" MORE (CalcOffence 4065 DpsMultiplier: it scales TotalDPS, the hit rate, ailment stacks (5254) and
+# Impale), as the cost cap's line does for a player main (assumptions.MANA_CAP_TAG). Left as PoB has it for every DPS
+# MORE: a non-stacking ailment (Ignite / Bleed) whose stack potential stays at or above 1 after the cut isn't cut (an
+# OVERCOUNT of its dead time while the minion hits often enough to keep one up; the old Damage line cut it, with the
+# Armour error above). POE2_MINION_ALIVE_DPS=0: the old line.
+MINION_ALIVE_DPS = os.environ.get("POE2_MINION_ALIVE_DPS", "1") != "0"
+MINION_ALIVE_TAG = "MinionAlive"
+
+
+def minion_alive_mod(share: float, name: str) -> dict:
+    """The alive `share` of the minion skill `name` as its minions' DPS MORE (MINION_ALIVE_DPS's note)."""
+    if MINION_ALIVE_DPS:
+        return raw_mod("DPS", "MORE", -100.0 * (1.0 - share), skill=name, minion=True, tag=MINION_ALIVE_TAG)
+    return line("Minions deal 1% more Damage", -100.0 * (1.0 - share), skill=name)
+
+
+def minion_alive_share(mod: dict) -> float | None:
+    """The alive share a minion_alive_model mod carries (either form), None for any other mod."""
+    if mod.get("tag") == MINION_ALIVE_TAG and mod.get("name") == "DPS":
+        return 1.0 + number(mod.get("value")) / 100.0
+    if mod.get("line") == "Minions deal 1% more Damage" and mod.get("kind") == "Line":
+        return 1.0 + number(mod.get("scale")) / 100.0
+    return None
+
+
 def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, texts: Iterable[str] = (),
                        mana_uses: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the build's Reviving minions' damage x the share of the fight they're alive (see above)."""
@@ -47286,7 +47319,7 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
     mods = []
     for (name, group), (share, _, _) in copies.items():  # (MECHB96: each copy its own share, scoped to its group)
         if 1.0 - share > 1e-4:
-            one = [line("Minions deal 1% more Damage", -100.0 * (1.0 - share), skill=name)]
+            one = [minion_alive_mod(share, name)]  # (MECHR45: MINION_ALIVE_DPS's note)
             mods += in_group(one, group, {name}) if group is not None else one
     by_copy = ""
     if len(copies) > 1:
