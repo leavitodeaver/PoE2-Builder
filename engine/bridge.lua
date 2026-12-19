@@ -17143,9 +17143,13 @@ end
 --   UniqueNoItemRarity1 in the game's Mods; no current item found on poe2db, 18 Dec): an increase reads 0 (a
 --   reduction still counts).
 -- Written in every pass (this env's own items: a gear what-if reads its trial item's lines), where calcs.perform ends.
-local RARITY_EXCLUSIVE = "your other modifiers to rarity of items found do not apply"
-local RARITY_BLOCKED = "you cannot increase the rarity of items found"
-local RARITY_LINES = { "implicitModLines", "explicitModLines", "enchantModLines", "runeModLines" }
+-- (TRAIN187A FIX REQUEST, 19 Dec: no new top-level locals in this chunk, LuaJIT's limit of 200; kept in the bridge
+-- namespace, as MECHR45 did with HAND_MEAN_FIELDS)
+bridge.RARITY = {
+	exclusive = "your other modifiers to rarity of items found do not apply",
+	blocked = "you cannot increase the rarity of items found",
+	lines = { "implicitModLines", "explicitModLines", "enchantModLines", "runeModLines" },
+}
 function bridge.setItemRarity(env)
 	local player = env and env.player
 	if not (player and player.modDB and player.output) then
@@ -17156,14 +17160,14 @@ function bridge.setItemRarity(env)
 	local exclusive, blocked = nil, false
 	for _, item in pairs(player.itemList or { }) do
 		if type(item) == "table" then
-			for _, key in ipairs(RARITY_LINES) do
+			for _, key in ipairs(bridge.RARITY.lines) do
 				for _, modLine in ipairs(item[key] or { }) do
 					local text = tostring(modLine.line or ""):lower()
 					local active = not item.CheckModLineVariant or item:CheckModLineVariant(modLine)
-					if active and text:find(RARITY_EXCLUSIVE, 1, true) then
+					if active and text:find(bridge.RARITY.exclusive, 1, true) then
 						exclusive = exclusive or { }
 						exclusive[tostring(item.modSource or "")] = true
-					elseif active and text:find(RARITY_BLOCKED, 1, true) then
+					elseif active and text:find(bridge.RARITY.blocked, 1, true) then
 						blocked = true
 					end
 				end
