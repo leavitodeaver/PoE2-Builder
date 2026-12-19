@@ -264,6 +264,15 @@ RELEVEL_TOLERANCE = None if os.environ.get("POE2_SEARCH_RELEVEL_NOISE", "1") == 
 # from the build's pools and recovery) and scores no worse (RELEVEL_TOLERANCE); a level that can't be paid steps down
 # (bisection) to the highest one that can. OFF until gated: POE2_SEARCH_RELEVEL_ALL=1
 RELEVEL_ALL = os.environ.get("POE2_SEARCH_RELEVEL_ALL", "0") == "1"
+# (FIX186B; TRAIN186A's FIX REQUEST 18 Dec 22:40, test_gems_the_search_added_are_raised_as_the_attributes_allow, an
+# UNDERCOUNT of gem levels) A raise judged "worse" against the score from BEFORE its trial can be a settle drift, not the
+# level: on parse-3's bare Furious Slam build (a Bear skill that spends Rage) the Rage -> Bear Endurance (PARSE17
+# e96f224ff) -> Ferocious Roar's Endurance bypass -> Rage loop takes ~4 resolves to settle (DPS 79.57 -> 77.92), and at
+# rest the build scores -96.598052 at roar level 1 AND 3 (probe POE2T33984); the relevel read level 3 one resolve on
+# against the unsettled -96.5776 and kept level 1. So a "worse" raise is put back and the old level resolved the same
+# way; if the old level scores no better (within RELEVEL_TOLERANCE), the drop was the settle's and the raise is kept.
+# POE2_SEARCH_RELEVEL_SAME_SETTLE=0: as before
+RELEVEL_SAME_SETTLE = os.environ.get("POE2_SEARCH_RELEVEL_SAME_SETTLE", "1") != "0"
 # The objective's deficit labels that mean "this level can't be paid" (objective.Objective._deficits / deficits): a cost
 # a pool can't pay (cost_short), the cost sustain floor, an attribute requirement, a reservation past its pool, Spirit
 RELEVEL_PAY_LABELS = ("Skill costs", "Skill cost sustain", "Str requirement", "Dex requirement", "Int requirement",
@@ -3496,12 +3505,25 @@ class Gems:
             short = (isinstance(spirit, (int, float)) and isinstance(spirit_before, (int, float))
                      and spirit < spare_floor and spirit < spirit_before)
             if build.worse(before, tolerance=RELEVEL_TOLERANCE) or short:
+                trial_score = build.score
                 build.set_group(index=group["index"], gems=old)
                 if self.resolve is not None:
                     self.resolve()
-                continue
+                if short or not self._drift_not_level(trial_score):
+                    continue
+                build.set_group(index=group["index"], gems=new)  # (RELEVEL_SAME_SETTLE: the settle's drop, not the level's)
+                self.resolve()
             improved = improved or build.score > before + EPSILON
         return improved
+
+    def _drift_not_level(self, trial_score: float) -> bool:
+        """(RELEVEL_SAME_SETTLE) After a raise judged worse was put back and the old level resolved as its trial was: True
+        if the old level scores no better than the raise did (within RELEVEL_TOLERANCE), i.e. the drop came from the
+        build still settling, not from the level."""
+        if not RELEVEL_SAME_SETTLE or self.resolve is None:
+            return False
+        tolerance = EPSILON if RELEVEL_TOLERANCE is None else RELEVEL_TOLERANCE
+        return trial_score >= self.build.score - tolerance
 
     def _quiet(self, action: Callable[[], None]) -> None:
         """(SEARCH65; AUDIT62 A62-32) Run `action` (a put-back) with the build's progress report and its stop time held
@@ -3608,7 +3630,16 @@ class Gems:
                         if self.resolve is not None:
                             self.resolve()
                 elif state == "worse":
+                    trial_score = build.score
                     put_back()
+                    if self._drift_not_level(trial_score):  # (RELEVEL_SAME_SETTLE: the settle's drop, not the level's)
+                        new = [dict(g) for g in old]
+                        new[i]["level"] = top
+                        build.set_group(index=index, gems=new)
+                        self.resolve()
+                        kept = top
+                        tried[top] = ("paid", "", self._curse_cap(name))
+                        whys.append(f"level {have} settles as low ({build.score:.5f}): the drop was the settle's")
                 boss = self._curse_boss_level()
                 if kept is not None and not cap_reaches(tried.get(kept, ("", "", None))[2], boss):
                     # (GEM65) a raise that still can't curse the boss lands nothing on it: not kept
