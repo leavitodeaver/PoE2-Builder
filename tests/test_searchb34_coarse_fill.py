@@ -146,10 +146,10 @@ def test_pass_fills_sockets_and_slots_and_records_picks(search):
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert row["whole"] and row["before"]["sockets"] == 5 and row["after"]["sockets"] == 0
     assert row["filled"]["supports"] == {"1": ["A", "B", "C", "D", "E"]} and row["filled"]["gear"] == ["Helmet"]
-    assert [c[0] for c in search.calls if c[0] != "commit"] == ["gear", "supports"]  # (gear first: POE2T33860)
-    assert ("commit", ("Sandblast", "A", "B", "C", "D", "E")) in search.calls  # (the side group's set: one commit)
-    # (gear's window is its weighted share of the 100 s; supports, the last open step, the rest)
-    assert 0 < next(c for c in search.calls if c[0] == "supports")[1] <= 100
+    # (the manager 19 Dec 04:58: the cheap sweep fills every socket FIRST, one commit a group; then gear; the supports
+    # step finds nothing open, so light_fill doesn't run)
+    assert [c[0] for c in search.calls] == ["commit", "gear"]
+    assert search.calls[0] == ("commit", ("Sandblast", "A", "B", "C", "D", "E"))
     kinds = {(p["kind"], p["part"]) for p in search.coarse_parts}
     assert kinds == {("supports", "Sandblast's group"), ("gear", "Helmet")}
 
@@ -163,7 +163,7 @@ def test_whole_build_runs_nothing(search):
 
 def test_no_time_names_the_steps_not_reached(search):
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() - 1.0)
-    assert search.calls == [] and row["cut"] == ["gear", "supports"] and not row["whole"]
+    assert search.calls == [] and row["cut"] == ["sweep", "gear", "supports"] and not row["whole"]
 
 
 def test_unreached_picks_get_a_note_and_judged_ones_none(search):
@@ -227,6 +227,7 @@ def test_a_failing_step_puts_the_build_back(search, monkeypatch):
         raise PobError("boom")
 
     monkeypatch.setattr(search.gems, "light_fill", broken)
+    search.gems.options = ()  # (nothing for the sweep: the socket reaches light_fill, which breaks)
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert search.build.gems[1] == ["Sandblast"] and row["filled"].get("gear") == ["Helmet"]
 
@@ -520,3 +521,52 @@ def test_shed_does_nothing_when_the_main_is_paid(search):
     search.build.main_cost_cut = 1.0
     assert coarse_fill.shed_side(search, coarse_fill.clock.now() + 100.0) == []
     assert not [c for c in search.calls if c[0] == "commit"]
+
+
+# (the manager 19 Dec 04:58: a cheap, complete first sweep; refill at once; where the seconds go) ---------------------
+
+def test_sweep_fills_the_main_group_from_one_what_if_read(search):
+    search.build.gems[2] = ["Main", "S1"]  # (the main group: 4 open)
+    search.build.gems[1] = ["Sandblast", "A", "B", "C", "D", "E"]  # (the side group full)
+    reads = []
+    gain = {"A": 0.1, "B": 0.5, "C": 0.3, "D": 0.0, "E": 0.2, "F": 0.4}
+
+    def gem_deltas(cases):
+        reads.append(len(cases))
+        return [(1.0 + gain[c["gem"]], {}) for c in cases]
+
+    search.build.gem_deltas = gem_deltas
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0)
+    assert len(reads) == 1  # (one what-if read for the group, not one a socket)
+    assert done == {2: ["B", "F", "C", "E"]}  # (best first; A shares F's family, so F's higher read wins it)
+    assert [c for c in search.calls if c[0] == "commit"] == [("commit", ("Main", "S1", "B", "F", "C", "E"))]
+
+
+def test_sweep_replaces_a_barred_pick_with_the_next_in_the_order(search):
+    # (C grows a shortfall: it is barred and F... shares A's family, so the set ends A, B, D, E and the open socket is
+    # named with its reason)
+    search.gems.shorts = lambda build: {"Spirit": 5.0} if "C" in build.gems[1] else {}
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["A", "B", "D", "E"]}
+    assert "Spirit" in search.sweep_open[1]
+
+
+def test_refill_after_a_step_fills_what_it_opened(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "on", lambda: True)
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
+    got = coarse_fill.refill(search, "tree")
+    assert got == {1: ["A", "B", "C", "D", "E"]} and search.coarse_refills == 5
+    search.build.gems[1] = ["Sandblast"]
+    assert coarse_fill.refill(search, "gear (coarse)") == {}  # (inside the coarse pass: no refill)
+    search._coarse_busy = True
+    assert coarse_fill.refill(search, "tree") == {}
+
+
+def test_refill_needs_the_switch(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "on", lambda: False)
+    assert coarse_fill.refill(search, "tree") == {} and search.build.gems[1] == ["Sandblast"]
+
+
+def test_pass_row_says_where_its_seconds_went(search):
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert set(row["steps"]) >= {"sweep", "gear"} and all(v >= 0 for v in row["steps"].values())
