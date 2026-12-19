@@ -93,6 +93,8 @@ def _pass_search(monkeypatch, tail, step_seconds=10.0):
     now = [0.0]
     monkeypatch.setattr(clock, "now", lambda: now[0])
     monkeypatch.setattr(inner, "TASK_TAIL", tail)
+    # (SEARCHB35: the "mana first" step after the gear is its own test's, below; these read the steps' times as before)
+    monkeypatch.setattr(inner.tree_module, "MANA_FIRST_REJUDGE", False)
     calls = []
 
     def step(self, phase, fn, *args):
@@ -118,6 +120,21 @@ def test_task_tail_off_runs_the_pass_as_before(monkeypatch):
     assert not any("(tail)" in p for p in phases)
     assert phases[:3] == ["gear", "supports", "tree rebuild"] and "ascendancy" not in phases  # (not a sweep)
     assert dict(calls)["jewels"][0] == 100.0  # (the steps keep the task's deadline)
+
+
+def test_the_mana_first_step_runs_right_after_the_gear(monkeypatch):
+    """(SEARCHB35, F42: tree.MANA_FIRST_REJUDGE's note) on, the pass tries the build without each "taken from Mana before
+    Life" passive right after the gear; off (the helper's), the steps are as before."""
+    search, calls, _ = _pass_search(monkeypatch, [])
+    monkeypatch.setattr(inner_module().tree_module, "MANA_FIRST_REJUDGE", True)
+    search.blocks(100.0)
+    assert [c[0] for c in calls][:3] == ["gear", "mana first", "supports"]
+
+
+def inner_module():
+    from builder.search import inner
+
+    return inner
 
 
 def test_task_tail_runs_the_unreached_steps_in_the_time_kept_back_once(monkeypatch):

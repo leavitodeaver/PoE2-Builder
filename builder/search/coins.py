@@ -232,17 +232,19 @@ def coin_round(gear, deadline: float) -> bool:
 
 def moves_cost_cap(line: str, build=None) -> bool:
     """(ITEMS25) tree.Tree.mana_before_life's rule for one line: it puts damage on Mana before Life, or moves the Mana
-    economy the cost cap reads (worse always; better only while the cap binds now, build.cost_cap_paid under 1)."""
+    economy the cost cap reads (worse always; better only while the cap binds now, build.cost_cap_paid under 1).
+    (SEARCHB35, the manager 19 Dec 10:05, posted to ITEMS17 11:30, no items worker took it) the ONE rule now,
+    tree.cost_cap_line, not a copy of its old form: a coin line multiplying a cost ("Mana Costs are Doubled"), moving one
+    to Life ("N% of Mana Costs Converted to Life Costs", "as Extra Life Cost", "You have no Mana"), cutting the build's own
+    Life recovery while it pays Life, or its Energy Shield while it holds Mind over Matter is judged resolved too."""
+    from types import SimpleNamespace
+
     from builder.search import tree
 
-    if tree.MANA_BEFORE_LIFE.search(line or ""):
-        return True
-    if not tree.MANA_ECONOMY_JUDGED:
-        return False
-    if not (tree.MANA_ECONOMY.search(line or "") or tree.COST_ECONOMY.search(line or "")):
-        return False
     cap = getattr(build, "cost_cap_paid", None)
-    return bool(tree.MANA_WORSE.search(line or "")) or (cap is not None and cap < 1.0)
+    holder = SimpleNamespace(build=build)
+    return tree.cost_cap_line(line or "", tree.MANA_ECONOMY_JUDGED and cap is not None and cap < 1.0,
+                              tree.Tree.pays_life(holder), tree.Tree.holds_mom(holder))
 
 
 def guide_rows(build) -> list[dict]:

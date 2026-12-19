@@ -16,7 +16,7 @@ from builder import clock
 from builder.pob.engine import PobError
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
-from builder.search.objective import (CLEAR_FIELDS, COST_CAP_GAP, COST_CAP_PAID, MAIN_HIT_INCOME, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
+from builder.search.objective import (CLEAR_FIELDS, COST_CAP_DRAIN, COST_CAP_GAP, COST_CAP_PAID, MAIN_HIT_INCOME, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
                                       REQ_OVERRIDES_FIELD, TOTEM_PLACING_MANA,
                                       Objective)
 
@@ -1439,6 +1439,10 @@ class Build:
         # capped main, not only the x0 named one the gap is published for)
         if (gap := getattr(self, "cost_cap_gap", 0.0) or 0.0) > 0:
             own[COST_CAP_GAP] = float(gap)
+        # (SEARCHB35, F43: objective.COST_CAP_DRAIN) what the boss's damage takes from each pool that pays the costs
+        for pool_name, drained in (getattr(self, "cost_cap_drain", None) or {}).items():
+            if float(drained or 0.0) > 0:
+                own[f"{COST_CAP_DRAIN}:{pool_name}"] = float(drained)
         if (placing := getattr(self, "totem_placing_spend", 0.0) or 0.0) > 0:  # (MECHBB4: objective.TOTEM_PLACING_MANA)
             own[TOTEM_PLACING_MANA] = placing
         # (SEARCH29: the equipped Alloy rares' mean-outcome DPS factor, alloys.py; none: no field)
