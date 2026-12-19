@@ -139,6 +139,40 @@ MANA_WORSE = re.compile(r"\b(increased|more)\b.*\bCosts?\b(?!\W*Efficiency)|\bCo
 # direction). Not: Reservation lines (Spirit), Rage costs (no cost cap pool), "Damage with ... that cost Life" lines.
 COST_ECONOMY = re.compile(r"^(?!.*\b(Reservation|Rage\W*cost|Damage with)\b).*\bCosts?\b", re.I | re.S)
 MANA_ECONOMY_JUDGED = os.environ.get("POE2_SEARCH_MANA_ECONOMY_JUDGED", "1") != "0"  # ("0": BLOCK178's rule alone)
+# (SEARCHB35 row 3: the same take-time mismatch for the other cost-pool lines; 1.0 tree tree-1_0-73854d1, every node's
+# lines read with scratch/searchb35/costlines.py) lines the cost cap reads that MANA_WORSE missed, so they were judged
+# resolved only while the cap binds:
+# - a cost multiplied, not "increased": Eldritch Battery's "Mana Costs are Doubled" (57513);
+# - a cost moved to the Life pool: Blood Magic's "Skill Mana Costs Converted to Life Costs" and "You have no Mana"
+#   (51749), the 18 "N% of Skill / Spell Mana Cost(s) Converted to Life Cost(s)" nodes (Price of Freedom, Blood Rush,
+#   Blood Transfusion, Tukohama's Brew, the "Life Costs" travel nodes), Blood Mage's Sanguimancy "Skills gain a Base
+#   Life Cost equal to Base Mana Cost" (8415), an item's "Gain N% of Mana Cost as Extra Life Cost" (The Covenant):
+#   whether it helps or hurts depends on which pool binds after it, so it is judged on the cautious side, always;
+# - the build's OWN Life recovery cut ("Cannot Recover Life other than from Leech", Vaal Pact 33369; "50% less Life
+#   Recovery from Flasks", Eternal Youth 33404), which the cap reads for a main that pays Life: judged while the build
+#   has a Life cost (LifePerSecondCost > 0). Lines about enemies / targets / minions / allies are not the build's own.
+# POE2_SEARCH_COST_POOL_JUDGED=0: as before.
+COST_POOL_WORSE = re.compile(r"\bCosts?\b.*\b(Doubled|Tripled)\b|\bMana Costs?\b.*\bConverted to Life Costs?\b"
+                             r"|\bBase Life Cost equal to\b|\bas Extra Life Cost\b|^\s*You have no Mana\b", re.I)
+LIFE_RECOVERY_WORSE = re.compile(r"^(?!.*\b(Enem(y|ies)|Targets?|Minions?|All(y|ies)|Companions?)\b)(?=.*\bLife\b)"
+                                 r".*(\bCannot Recover Life\b|\b(reduced|less)\b.*\b(Recovery|Regeneration|Leech)\b)",
+                                 re.I | re.S)
+COST_POOL_JUDGED = os.environ.get("POE2_SEARCH_COST_POOL_JUDGED", "1") != "0"
+
+
+def cost_cap_line(line: str, binding: bool, life_cost: bool) -> bool:
+    """(SEARCHB35: one line's rule, Tree.mana_before_life's) the line moves the cost cap so that a commit holding it is
+    judged resolved: it puts damage on Mana before Life (always); it worsens the Mana / cost economy (always) or betters
+    it (while the cap binds: `binding`); it multiplies a cost or moves one to Life (COST_POOL_WORSE, always); it cuts the
+    build's own Life recovery while the build pays Life (`life_cost`, LIFE_RECOVERY_WORSE)."""
+    line = line or ""
+    if MANA_BEFORE_LIFE.search(line):
+        return True
+    if not MANA_ECONOMY_JUDGED:
+        return False
+    if (MANA_ECONOMY.search(line) or COST_ECONOMY.search(line)) and (binding or MANA_WORSE.search(line)):
+        return True
+    return COST_POOL_JUDGED and bool(COST_POOL_WORSE.search(line) or (life_cost and LIFE_RECOVERY_WORSE.search(line)))
 
 
 # (FINALIZE5; AUDIT86 A67-179, the manager 11 Dec 23:59) the quick fill keeps a node that isn't a loss, and the score is
@@ -260,16 +294,22 @@ class Tree:
         # (R10 MODEL22, AUDIT90 A67-213) a cap of exactly 0 (the main held at x0: the hardest-binding case) binds too
         cap = getattr(getattr(self, "build", None), "cost_cap_paid", None)
         binding = MANA_ECONOMY_JUDGED and cap is not None and cap < 1.0
+        life_cost = Tree.pays_life(self)  # (SEARCHB35 row 3: cost_cap_line's Life recovery lines)
         out = set()
         for i in ids:
             for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []):
-                line = line or ""
-                if MANA_BEFORE_LIFE.search(line) or (MANA_ECONOMY_JUDGED and (MANA_ECONOMY.search(line)
-                                                                             or COST_ECONOMY.search(line))
-                                                     and (binding or MANA_WORSE.search(line))):
+                if cost_cap_line(line, binding, life_cost):
                     out.add(i)
                     break
         return out
+
+    def pays_life(self) -> bool:
+        """(SEARCHB35 row 3) the build pays a Life cost now (PoB's LifePerSecondCost on the scored stats)."""
+        stats = getattr(getattr(self, "build", None), "stats", None) or {}
+        try:
+            return float(stats.get("LifePerSecondCost") or 0.0) > 0.0
+        except (TypeError, ValueError):
+            return False
 
     def conquered_lines(self) -> dict[int, list[str]]:
         """The lines of the nodes a socketed Timeless jewel conquered (bridge conqueredNodes: PoB replaces a conquered
@@ -746,7 +786,13 @@ class Tree:
         while clock.now() < deadline:
             allocated = self.build.call("allocatedNodes")["nodes"]
             names = {n["id"]: n.get("name") for n in allocated}
-            ids = sorted(i for i in self.mana_first_nodes(names) if i not in tried and i not in self.protected())
+            types = {n["id"]: n.get("type") for n in allocated}
+            # (a try that lost on this same build, the allocation and the score unchanged since, isn't run again: each
+            # pass calls this, and only a change elsewhere, gear above all, can make the drop pay)
+            seen = self.__dict__.setdefault("mana_first_seen", {})
+            state = (frozenset(names), round(self.build.score, 6))
+            ids = sorted(i for i in self.mana_first_nodes(names, types)
+                         if i not in tried and i not in self.protected() and seen.get(i) != state)
             if not ids:
                 break
             node_id = ids[0]
@@ -783,16 +829,28 @@ class Tree:
                 self.candidates.clear()
                 self.round += 1
                 self.allocations_since_full = FULL_EVERY
+                seen[node_id] = state
         return rows
 
-    def mana_first_nodes(self, ids) -> set[int]:
+    def mana_first_nodes(self, ids, types: dict | None = None) -> set[int]:
         """(SEARCHB35) the nodes here whose lines put damage on Mana before Life (MANA_BEFORE_LIFE: the keystone, the
         "N% of Damage is taken from Mana before Life" notables, the per-type lines), conquered lines read as PoB holds
-        them."""
+        them; (row 3) with the KEYSTONES (`types`: id -> PoB node type) whose lines worsen the cost cap whatever binds
+        (cost_cap_line with binding off: Eldritch Battery, Blood Magic; Vaal Pact / Eternal Youth while the build pays
+        Life). Other such nodes (small drawbacks, "N% of Mana Costs Converted to Life Costs" travel nodes) are not
+        re-tried: each try costs two resolves and a grow, every pass (LOW; the prune's what-ifs don't re-read the cap
+        either, so one taken while it paid and no longer paying stays: UNVERIFIED how often)."""
         nodes, conquered = self.ctx.nodes, self.conquered_lines()
-        return {i for i in ids
-                if any(MANA_BEFORE_LIFE.search(line or "")
-                       for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []))}
+        life_cost = Tree.pays_life(self)
+        out = set()
+        for i in ids:
+            lines = conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []
+            if any(MANA_BEFORE_LIFE.search(line or "") for line in lines):
+                out.add(i)
+            elif (COST_POOL_JUDGED and (types or {}).get(i) == "Keystone"
+                  and any(cost_cap_line(line, False, life_cost) for line in lines)):
+                out.add(i)
+        return out
 
     def reset(self) -> None:
         """Clear every passive that can go (required ones and their paths stay), to regrow."""
