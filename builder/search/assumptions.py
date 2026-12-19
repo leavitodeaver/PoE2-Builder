@@ -11268,6 +11268,13 @@ class Assumptions:
         storm_mods, storm_notes = storm_mods + smash_mods, storm_notes + smash_notes
         storm_groups = {**storm_groups, **smash_groups}
         anchor_mods, anchor_notes, anchor_groups = self.anchor_drop(stats, found, main)  # (ITEMS12: Tidebreaker)
+        from builder.search import r10_gemr1 as gemr36_trig  # (GEMR36: skills triggered by the main's events)
+
+        try:
+            gemr36_trig.credit_triggers(build.objective.involvement,
+                                        gemr36_trig.trigger_owners(found, main, stats, item_notes))
+        except Exception as error:  # noqa: BLE001 (a reading error never breaks a resolve: the old weights stand, said)
+            build.involvement_error = f"{type(error).__name__}: {error}"
         storm_mods, storm_notes = storm_mods + anchor_mods, storm_notes + anchor_notes
         storm_groups = {**storm_groups, **anchor_groups}
         feral_mods, feral_notes, feral_groups = self.feral_invocation(stats, found, main, inputs)  # (COV71)

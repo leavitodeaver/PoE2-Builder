@@ -7891,3 +7891,67 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
                                 f"Its own damage only (its grant is more Evasion, a defence)"),
                       "play": f"Recast {BATWING} as its cooldown allows to keep its storms on the boss"})
     return notes
+
+
+# (GEMR36; the manager's row, 19 Dec: "Concussive Runes' shockwave is TRIGGERED by the supported Attack's Heavy Stun, so
+# under THE USER's rule ('what it triggers') it counts for the main: check + fix (and the class: other on-Heavy-Stun /
+# on-hit triggered damage)"; memory named-main-involvement) involvement.classify credits a triggered skill IN the main's
+# group (Concussive Runes' shockwave, Impaling Blade's blade: supports, so the shockwave only fires on the supported
+# Attack's own Heavy Stuns) and a meta gem's by its Energy kind, but a skill an ITEM or another gem triggers from YOUR
+# events read 0 ("deals its damage on its own") though the main's events set it off. Two kinds are fixed here:
+# - an item trigger models.item_trigger_model rates from the MAIN skill's events only (Choir of the Storm's Lightning Bolt
+#   from its crits, Brutus' Molten Shower from its hits: "side skills' events not counted"): all of that damage is the
+#   main's (1), whenever the model gave it a rate. A same-named skill that isn't the granted copy (the gem Lightning Bolt)
+#   leaves the name unchanged (the lower reading: weights are kept by name);
+# - a skill triggered when YOU Heavy Stun (HEAVY_STUN_TRIGGERED: Tidebreaker's Anchor Drop, Sand of the Dunes' Sand Disk),
+#   outside the main's group: the main skill's share of the boss's Heavy Stuns (1 - models.stun_landed_by_others: the
+#   same split MECHC74's Glory reads; MEDIUM-LOW), 0 when the main can't stun.
+# Which skills trigger on your Heavy Stun (checked: the 1.0 data game-27491293, Skills/*.lua descriptions and Mods
+# texts for "when you Heavy Stun" / "Heavy Stun ... Trigger": AnchorDropPlayer (UniqueGrantsTriggerAnchorDrop1),
+# SandDiskPlayer, and the supports Concussive Runes and Impaling Blade I-III (in the supported group: already the main's
+# when it supports the main); poe2db not checked, so other carriers are UNVERIFIED). Not done here (named, UNVERIFIED as
+# to their owners): Double Vision's Gemini Surge (the main's reloads), PARSE7's Eternal Screams on Pin, Keelhaul's Geyser
+# on Flask use (not the main's event), and items whose trigger has no model (PoB's own rate).
+HEAVY_STUN_TRIGGERED = {"AnchorDropPlayer": "Anchor Drop", "SandDiskPlayer": "Sand of the Dunes"}
+
+
+def trigger_owners(found: list, main, stats: dict, item_notes: list[dict]) -> dict[str, tuple[float, str]]:
+    """{skill name: (the named main's weight, why)} for the triggered skills above (GEMR36); {} with no main."""
+    from builder.search import models
+
+    if main is None:
+        return {}
+    out: dict[str, tuple[float, str]] = {}
+    rated = {str(n.get("label", "")).split(" triggered by your item")[0] for n in item_notes or []
+             if " triggered by your item" in str(n.get("label", "")) and number(n.get("value")) > 0}
+    for _, name, event, _, _ in models.ITEM_TRIGGERS:
+        sid = models.ITEM_TRIGGER_IDS.get(name)
+        if name not in rated or any(s.name == name and not models.granted_copy(s, name, sid) for s in found):
+            continue
+        what = "crits" if event == "crit" else "hits"
+        out[name] = (1.0, f"triggered by your item from the main skill's {what} (its model counts only the main's)")
+    stun_skills = [s for s in found if getattr(s, "skill_id", None) in HEAVY_STUN_TRIGGERED
+                   and s.group is not None and s.group != main.group]
+    if stun_skills:
+        try:
+            own = models.at_main_share(stats)
+            share = 0.0 if own.get("Flag:CannotStun") else 1.0 - models.stun_landed_by_others(stats)
+        except Exception:  # noqa: BLE001 (a stand-in's stats without the stun inputs: left as classify read it)
+            return out
+        share = min(max(share, 0.0), 1.0)
+        for s in stun_skills:
+            if any(o.name == s.name and getattr(o, "skill_id", None) not in HEAVY_STUN_TRIGGERED for o in found):
+                continue  # (a same-named skill set off by something else: the name's weight left as it is)
+            out[s.name] = (share, f"triggered when you Heavy Stun: the main skill's share of the boss's Heavy Stuns "
+                                  f"({share:.0%}; MEDIUM-LOW)")
+    return out
+
+
+def credit_triggers(involvement: dict | None, owners: dict[str, tuple[float, str]]) -> None:
+    """(GEMR36) Raise the named-main weights (Objective.involvement["weights"]) to these triggered skills' (never lower)."""
+    if not involvement or not owners:
+        return
+    weights = involvement.setdefault("weights", {})
+    for name, (w, why) in owners.items():
+        if name not in weights or w > weights[name][0]:
+            weights[name] = (w, why)
