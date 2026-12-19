@@ -36069,14 +36069,32 @@ THORNS_MELEE_SHARE: dict[str, tuple[float, float] | None] = {
     "The King in the Mists": (1 / 8, 4 / 6),
     "Zarokh, the Temporal": (0.0, 2 / 14),
     "Arbiter of Divinity": (6 / 52, 32 / 52),
+    # (PARSE20, the manager 18 Dec 12:44: no preset at 0 for want of a hand read) the other presets from their own hit
+    # lists: builder/data/boss_skill_hits.json's skills (adds left out), each GrantedEffect's ActiveSkillTypes in game
+    # 27491293 (GrantedEffects -> ActiveSkills -> ActiveSkillType; scratch/parse20/melee_share.py). Lower: Melee-typed;
+    # upper: every Attack (wider than RESEARCH #42's Melee + slam / slash geometry: a ranged Attack is no Melee hit, so
+    # the upper side of a drawback). The same method gives the 5 above within one skill (Ash 4 / 38, Divinity 6 / 57,
+    # Xesht 2 / 17, King 1 / 12, Zarokh 0 / 13: their lists have grown since #42), so those stay as read. HIGH which
+    # skills, LOW as a hit rate (a skill mix, no use rates), as the rows above.
+    "The Raven Trickster": (2 / 38, 15 / 38),
+    "The Bodach": (8 / 42, 32 / 42),
+    "Olroth, Origin of the Fall": (6 / 25, 18 / 25),
+    "The Aberration": (5 / 28, 19 / 28),
+    "Vessel of Kulemak": (2 / 15, 9 / 15),
+    "Atziri, the Red Queen": (5 / 27, 9 / 27),
+    "Atziri, the Fell Serpent": (6 / 17, 11 / 17),
 }
 THORNS_WORST = "Pinnacle (worst case)"
+THORNS_MELEE_HAND_READ = ("Arbiter of Ash", "Xesht, We That Are One", "The King in the Mists",
+                          "Zarokh, the Temporal", "Arbiter of Divinity")  # (RESEARCH #42)
 
 
 def boss_melee_share(boss: str, gain: bool = True) -> tuple[float, str]:
     """The share of a boss preset's hits that are melee attacks (THORNS_MELEE_SHARE above): the lower bound for a gain
     (Thorns Retaliation), the upper for a drawback, and how. A boss not read: 0 for a gain, with the note."""
-    read = {k: v for k, v in THORNS_MELEE_SHARE.items() if v is not None}
+    # (PARSE20) the worst case keeps RESEARCH #42's five hand-read bosses: the hit-list rows' upper bound counts every
+    # Attack (a wider definition), which would move the worst case's drawback on a method change, not a boss
+    read = {k: v for k, v in THORNS_MELEE_SHARE.items() if v is not None and k in THORNS_MELEE_HAND_READ}
     if boss == THORNS_WORST:
         value = min(v[0] for v in read.values()) if gain else max(v[1] for v in read.values())
         which = min(read, key=lambda k: read[k][0]) if gain else max(read, key=lambda k: read[k][1])
@@ -36084,10 +36102,14 @@ def boss_melee_share(boss: str, gain: bool = True) -> tuple[float, str]:
                        f"{'lower' if gain else 'upper'} bound (RESEARCH #42, a skill mix, LOW as a hit rate)")
     bounds = THORNS_MELEE_SHARE.get(boss)
     if bounds is None:
-        return 0.0, (f"{boss}'s melee share isn't read yet (RESEARCH #42 covers 5 bosses): 0 for a gain, no flat guess"
+        return 0.0, (f"{boss}'s melee share isn't read (no hit list for it): 0 for a gain, no flat guess"
                      if gain else f"{boss}'s melee share isn't read yet: the worst case's upper bound is the safe one")
     low, high = bounds
     value = low if gain else high
+    if boss not in THORNS_MELEE_HAND_READ:  # (PARSE20: from the preset's hit list, the upper every Attack)
+        return value, (f"{value:.0%} of {boss}'s hit skills are melee attacks ({'lower' if gain else 'upper'} bound: "
+                       f"Melee-typed {low:.0%}, every Attack {high:.0%}; from its hit list's skill types in the game "
+                       "files, a skill mix, LOW as a hit rate)")
     return value, (f"{value:.0%} of {boss}'s hit skills are melee attacks ({'lower' if gain else 'upper'} bound: "
                    f"Melee-typed {low:.0%}, with the slam / slash geometry attacks {high:.0%}; whether those count as "
                    "Melee is RESEARCH #38, open; a skill mix from the game files, LOW as a hit rate)")
@@ -63174,6 +63196,24 @@ def ground_pack_cover(radius_m: float) -> float:
     return min(1.0, (max(number(radius_m), 0.0) / pack) ** 2) if pack > 0 else 1.0
 
 
+# (PARSE21; MECHR38 FOR parse-3, an UNDERCOUNT closed) Coagulation's "N% more Area of Effect of Ground Surfaces you
+# create" (tree node 9290; PoB drops it: MECHR20) widens each Blood Ground the build makes (KeywordPopups 1074 Blood
+# Ground deals Physical damage over time to enemies standing in it: a Ground Surface; Blood Stance's, Blood Nova's, the
+# Sand Disks' Blood Pool): radius x conditions.ground_surface_scale (area x (1 + N/100), radius its square root). Vaal
+# Standard's Blood Fields are not taken as a Ground Surface (a reading, UNVERIFIED: the lower side).
+def widen_blood_grounds(uses: dict[str, tuple], texts: list[str]) -> dict[str, tuple]:
+    """blood_ground_share's {source: (uses a second, how, seconds, radius m)} with each Blood Ground's radius widened by
+    the build's "more Area of Effect of Ground Surfaces you create" lines (`texts`); unchanged without one."""
+    from builder.search import conditions
+
+    scale = conditions.ground_surface_scale({"_texts": list(texts or ())})
+    if scale == 1.0:
+        return uses
+    return {k: (v if k == VAAL_FIELDS_KEY or len(v) < 4 or not v[3] else
+                (v[0], f"{v[1]}; its ground x{scale:.3f} radius (more Area of Effect of Ground Surfaces you create)",
+                 v[2], float(v[3]) * scale, *v[4:])) for k, v in uses.items()}
+
+
 def blood_ground_share(uses: dict[str, tuple]) -> tuple[float, str]:
     """(RIVERS_LINE's note) (the share of the pack's kills on your Blood Ground, how) from {source: (uses a second, how)
     or (uses a second, how, seconds) or (uses a second, how, seconds, radius m)}: each source's uses x its ground's
@@ -67200,6 +67240,7 @@ def conditional_chain_extra(name: str, level_stats: dict, ambush: float | None, 
 VAAL_STANDARD = "Vaal Standard"
 VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, VAAL_FIELD_LIMIT = 2.0, 8.0, 3.0
 VAAL_FIELD_SECONDS, VAAL_FIELD_RADIUS = 4.0, 2.0
+VAAL_FIELDS_KEY = "Vaal Standard's Blood Fields"  # (PARSE21: its Rivers of Blood source key; not widened by Coagulation)
 
 
 def vaal_field_seconds(stands: float, recovery: float = 1.0) -> float:

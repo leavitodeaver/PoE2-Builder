@@ -5,6 +5,7 @@ pbexport-8 origin/main tips) and every line screened on real PoB 1.0 with no mod
 POE2T31119): nothing read them."""
 from __future__ import annotations
 
+import math
 import re
 
 # --- Hiltless: "Take Physical Damage equal to 8% of your maximum Life when you use an Attack" ----------------------------
@@ -44,11 +45,72 @@ def attack_self_hit(texts: list[str], uses: float, life: float, how: str) -> tup
         "basis": (f"each Attack use takes {pct:g}% of your {life:,.0f} maximum Life ({each:,.0f}) as Physical damage: "
                   f"{how}; given to PoB as a Physical degen, so your recovery and the cost cap pay it. READING "
                   "(UNVERIFIED): taken whole, no Armour (it is no enemy Hit); triggered Attacks not counted"
-                  + ("; it causes Blood Loss on you (for Blood Loss lines such as Hiltless's 'per 10 Blood Loss on you', "
-                     "not counted here)" if blood
+                  + ("; it causes Blood Loss on you (Hiltless's 'per 10 Blood Loss on you' reads it: blood_loss_added"
+                     ")" if blood
                      else "")
                   + (". No Attack used: 0" if uses <= 0 else "")),
         "play": "Every Attack hurts you: keep Life recovery (regeneration, leech) above your Attack rate's cost."}]
+
+
+# --- Hiltless: "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical Damage per 10 Blood Loss on you" -------
+# (PARSE20, PARSE14's row) Mod UniqueBloodLossAppliesToBloodiedSkillsDamage1 (overlay game-27491293 ModItemExclusive
+# 2584, statOrder 10538). Carriers: Hiltless (checked: "Blood Loss on you" in the overlay's Data lua: this mod only, in
+# ModItemExclusive; the Stats table's blood_loss ids: _blood_loss_you_have is its stat, no other player-side reader;
+# poe2db not checked: UNVERIFIED second source). PoB 1.0 leaves the line unsupported (POE2T31119's parse screen).
+# The game's words: Blood Loss (KeywordPopups 445) "All Physical damage over time taken by a target ... is accumulated as
+# Blood Loss. A target can never have more Blood Loss than the amount of Life it's missing"; Blood-Soaked (699) "If you
+# are not in Blood Stance, Skills that have extra effects when used in Blood Stance will Consume Blood-Soaked to behave
+# as if you were". So:
+# - the consuming uses: the main skill's uses NOT in Blood Stance that find Blood-Soaked (mechr1.coat_chances' pb over
+#   the stance shares before coats: plain + ready + sand; a channel: its time shares, mechr1.channel_shares, MEDIUM-LOW);
+#   a Blood Stance use consumes nothing and gets nothing;
+# - Blood Loss on you at such a use: the Blood Loss Hiltless's own self hit makes ("Physical damage taken this way
+#   causes Blood Loss", attack_self_hit), N% of maximum Life a use, capped by the Life missing, which that same hit
+#   makes. READING (UNVERIFIED, RESEARCH PARSE14 (a)): the self hit is taken on use, before the Attack's hit, so each
+#   consuming use sees its own N% (the headline); row: taken after: only Life still missing from earlier uses, which
+#   the build's recovery refills between uses (0 then). Not read (the lower side, named): Blood Loss left from earlier
+#   uses, and any other Physical damage over time you take (a boss's Bleeding);
+# - "3 to 6 per 10": floor(Blood Loss / 10) steps (whole steps, as PoB's "per N"), added Physical 3-6 each, given to
+#   PoB as the main skill's Added Physical (PhysicalMin / Max BASE) at the consuming share (flat added damage is linear
+#   in PoB's hit, so the share scales it: MEDIUM).
+BLOOD_LOSS_ADDED = re.compile(r"^Attacks that consume Blood-Soaked deal (\d+) to (\d+) Added Physical Damage per (\d+) "
+                              r"Blood Loss on you$", re.I)
+BLOOD_LOSS_ADDED_TAG = "HiltlessBloodLoss"
+BLOOD_LOSS_ADDED_LABEL = "Hiltless: Added Physical per Blood Loss on you*"
+
+
+def blood_loss_added(texts: list[str], main: str | None, consumed: float, life: float, how: str
+                     ) -> tuple[list[tuple[str, float, float]], list[dict]]:
+    """([(main skill, added min, added max)], notes) for BLOOD_LOSS_ADDED among `texts`: `consumed` the main skill's
+    share of uses that consume Blood-Soaked (0-1; `how` its basis), `life` maximum Life (the self hit's base)."""
+    found = [m for t in texts if (m := BLOOD_LOSS_ADDED.match(str(t).strip()))]
+    if not found:
+        return [], []
+    pct = sum(float(m.group(1)) for t in texts if (m := ATTACK_SELF_HIT.match(str(t).strip())))
+    blood = any(SELF_HIT_BLOOD_LOSS.match(str(t).strip()) for t in texts)
+    c = min(max(float(consumed or 0.0), 0.0), 1.0)
+    loss = min(pct / 100 * max(life, 0.0), max(life, 0.0)) if blood else 0.0
+    lo = sum(float(m.group(1)) * math.floor(loss / float(m.group(3))) for m in found)
+    hi = sum(float(m.group(2)) * math.floor(loss / float(m.group(3))) for m in found)
+    if main is None or c <= 0 or lo + hi <= 0:
+        why = ("no main skill" if main is None else
+               f"no use of {main} consumes Blood-Soaked ({how or 'it is no Blood-Soaked consumer'})" if c <= 0 else
+               "no Blood Loss on you read (Hiltless's self hit with its Blood Loss line is the read source)")
+        return [], [{"label": BLOOD_LOSS_ADDED_LABEL, "value": "0", "confidence": "MEDIUM",
+                     "basis": f"{why}: 0. Other Physical damage over time you take (a boss's Bleeding) not read",
+                     "play": "Use a Blood-Soaked consumer (Sword Slash, Perforate, Blade Plunge, ...) outside Blood "
+                             "Stance with Hiltless"}]
+    return [(main, lo * c, hi * c)], [{
+        "label": BLOOD_LOSS_ADDED_LABEL, "value": f"+{lo * c:,.1f} to {hi * c:,.1f} Physical to {main}",
+        "confidence": "LOW-MEDIUM",
+        "basis": (f"Blood Loss on you {loss:,.0f} at each consuming use (the self hit's {pct:g}% of {life:,.0f} Life, "
+                  f"taken on use, before the hit: READING, UNVERIFIED; capped by the Life it makes missing): "
+                  f"{math.floor(loss / float(found[0].group(3))):d} steps of {found[0].group(3)} -> {lo:,.0f} to "
+                  f"{hi:,.0f} added, at the {c:.0%} of uses that consume Blood-Soaked ({how}). Row, the self hit "
+                  "taken after the Attack: only Life still missing from earlier uses, refilled between uses: 0. Blood "
+                  "Loss left from earlier uses and other Physical damage over time you take not read (the lower side)"),
+        "play": (f"Attack outside Blood Stance so {main} consumes Blood-Soaked: without it +0; with it +{lo * c:,.1f} "
+                 f"to {hi * c:,.1f} Physical")}]
 
 
 # --- Zerphi's Serape: "Lose 1% of Life per second while you have a Soul", "(2-4)% increased Life Regeneration Rate per Soul"

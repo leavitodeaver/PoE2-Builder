@@ -239,3 +239,24 @@ def test_keelhaul_geyser_per_flask_use():
     assert parse7_lines.geyser_model(["+10 to Strength"], skills, skills[0], 1.0, "", (1.0, 1.0, "")) == ([], set())
     # (the 1.0.0 patch notes' wording too)
     assert parse7_lines.GEYSER_LINE.match("Trigger Geyser Skill on nearby enemy when using a Flask")
+
+
+def test_lucky_deflect_reads_every_published_stealth_source():
+    """(PARSE20, PARSE13 / PARSE14's Fidelio row) preview/stealth's build.stealth_entries (Shroud, Duplicity, the
+    Assassin's, Curtain Call at its cooldown) replaces the Mark-Activation reading when published (it holds Curtain Call:
+    never both); without it, Curtain Call's reading stands and the note names the other sources as unread."""
+    published = {"rate": 0.4, "how": "Shroud (pressed 0.300/s) and Curtain Call (0.100/s)",
+                 "parts": {"Shroud": 0.3, "Duplicity": 0.0, "Assassin": 0.0, "Curtain Call": 0.1}}
+    rate, how, every = parse7_lines.stealth_entries_read(published, 0.25, "marks")
+    assert (rate, every) == (0.4, True) and "Shroud" in how
+    assert parse7_lines.stealth_entries_read(None, 0.25, "marks") == (0.25, "marks", False)
+    assert parse7_lines.stealth_entries_read({"rate": 0.0, "how": ""}, 0.25, "marks")[0] == 0.0  # read: none used
+    mods, notes = parse7_lines.lucky_deflect_stealth([LUCKY], 11.0, 1346.8, rate, how, all_sources=True)
+    share = 1 - math.exp(-4 * 0.4)
+    assert f"{100 * (0.11 + share * 0.11 * 0.89):.1f}%" in notes[0]["value"]
+    assert "Eclipse not read" in notes[0]["basis"] and "entering Stealth" in notes[0]["play"]
+    _, plain = parse7_lines.lucky_deflect_stealth([LUCKY], 11.0, 1346.8, 0.25, "marks")
+    assert "no Shroud / Duplicity / Assassin Stealth published" in plain[0]["basis"]
+    src = inspect.getsource(assumptions.Assumptions.models)
+    assert 'p7_lucky.stealth_entries_read(\n                getattr(build, "stealth_entries", None)' in src
+    assert "all_sources=lucky_all" in src

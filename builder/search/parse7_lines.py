@@ -254,8 +254,12 @@ def armour_per_deflect(texts: list[str], deflect: float) -> tuple[list[dict], li
 # Fidelio also carries "Trigger Curtain Call when your Marks Activate", and Curtain Call (CurtainCallPlayer) "grants you
 # Stealth" on each Mark Activation, so its Stealth entries a second = the build's Mark Activations (models.
 # mark_activations, the reader conditions' Mark rows use), and each entry breaks soon after (an Ambush or a Hit;
-# stealth.stealth_breaks). "Recently" (4 s): the share 1 - e^(-4 x entries a second). Other Stealth sources (Shroud,
-# Duplicity, the Assassin's: preview/stealth.ambush_model, which publishes no rate) aren't read: an UNDERCOUNT, named.
+# stealth.stealth_breaks). "Recently" (4 s): the share 1 - e^(-4 x entries a second). (PARSE20) Every Stealth source
+# the Ambush model reads counts: preview/stealth.ambush_model publishes build.stealth_entries (Shroud at its use rate,
+# Duplicity, the Assassin's entries, Curtain Call capped by its 0.5 s cooldown; a round behind; Shadowstep added in
+# Assumptions.models at its PoB use rate unless published), which replaces the
+# Mark-Activation reading when it is there (stealth_entries_read; it holds Curtain Call, so never both).
+# Eclipse: not read (it makes Attacks count as used from Stealth; it enters none: a reading, UNVERIFIED).
 # The blend p + share x p(1 - p) is given to PoB as BASE Deflection Rating: PoB's chance is 150 - 150A / (A + 0.12R)
 # (CalcDefence deflectChance, the boss's accuracy A cancels), so the rating for a target chance is R x (1/q' - 1) /
 # (1/q - 1), q = (150 - chance) / 150. MEDIUM: PoB rounds the chance and caps it (DeflectionChanceCap) before its own
@@ -274,12 +278,27 @@ def rating_for(rating: float, chance: float, target: float) -> float:
     return rating * (1 / q2 - 1) / (1 / q - 1)
 
 
+def stealth_entries_read(published, curtain_rate: float, curtain_how: str) -> tuple[float, str, bool]:
+    """(PARSE20) (Stealth entries a second, how, every read source) for LUCKY_DEFLECT_STEALTH: preview/stealth's
+    build.stealth_entries ({"rate", "how", "parts"}) when it was published (it already counts Curtain Call, at its
+    cooldown), else the Mark-Activation reading of Curtain Call alone (the 1.0 preview off, or no pass yet)."""
+    if isinstance(published, dict) and "rate" in published:
+        rate = max(float(published.get("rate") or 0.0), 0.0)
+        return rate, ("every Stealth source read: " + (published.get("how") or "none used")), True
+    return curtain_rate, curtain_how, False
+
+
 def lucky_deflect_stealth(texts: list[str], chance: float, rating: float, entries: float,
-                          how: str, lucky_already: bool = False) -> tuple[list[dict], list[dict]]:
+                          how: str, lucky_already: bool = False,
+                          all_sources: bool = False) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for LUCKY_DEFLECT_STEALTH: `chance` PoB's DeflectChance (%), `rating` its DeflectionRating,
     `entries` Stealth entries a second (Curtain Call's: the Mark Activations), `how` their basis, `lucky_already`
     PoB's own DeflectIsLucky flag is on (AUDIT99 A67-377: Glancing Blows, or "Chance to Deflect is Lucky while on Low
-    Life" while PoB holds Low Life; Lucky doesn't stack, so the line adds nothing then)."""
+    Life" while PoB holds Low Life; Lucky doesn't stack, so the line adds nothing then); `all_sources`: `entries` is
+    stealth_entries_read's total of every read Stealth source (PARSE20), not Curtain Call's alone."""
+    unread = ("Eclipse not read (it makes Attacks count as used from Stealth, entering none: a reading, UNVERIFIED)"
+              if all_sources
+              else "no Shroud / Duplicity / Assassin Stealth published this pass (none in the build, or the 1.0 preview off)")
     if not any(LUCKY_DEFLECT_STEALTH.match(t.strip()) for t in texts):
         return [], []
     label = "Fidelio: Lucky Deflect chance after Stealth breaks*"
@@ -290,8 +309,8 @@ def lucky_deflect_stealth(texts: list[str], chance: float, rating: float, entrie
                      "play": "this line adds nothing beside Glancing Blows or a Lucky-on-Low-Life Deflect"}]
     share = 1 - math.exp(-RECENTLY * max(entries, 0.0))
     if share <= 0 or chance <= 0:
-        why = (f"no Stealth from this build's read sources ({how}; Shroud / Duplicity / Assassin Stealth not read, an "
-               "UNDERCOUNT)" if share <= 0 else "no Deflect chance to make Lucky")
+        why = (f"no Stealth from this build's read sources ({how}; {unread})" if share <= 0
+               else "no Deflect chance to make Lucky")
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "basis": f"{why}: 0",
                      "play": "Activate Marks (Curtain Call grants Stealth) to keep Deflect Lucky"}]
     p = chance / 100
@@ -303,8 +322,9 @@ def lucky_deflect_stealth(texts: list[str], chance: float, rating: float, entrie
         "label": label, "value": f"Deflect {chance:.1f}% -> {target:.1f}%", "confidence": "MEDIUM",
         "basis": (f"Stealth broken in the past {RECENTLY:g} s {share:.0%} of the fight ({entries:.3f} Stealth entries a "
                   f"second: {how}); Lucky then, PoB's {chance:.1f}% otherwise: given as +{added:,.0f} Deflection Rating "
-                  "(PoB's own formula); other Stealth sources not read (an UNDERCOUNT)"),
-        "play": f"without Mark Activations Deflect {chance:.1f}%; with them {target:.1f}%"}]
+                  f"(PoB's own formula); {unread}"),
+        "play": (f"without entering Stealth Deflect {chance:.1f}%; with it {target:.1f}%" if all_sources
+                 else f"without Mark Activations Deflect {chance:.1f}%; with them {target:.1f}%")}]
 
 
 # --- Shattered Moon (1.0 unique wand), "Trigger Blood Moon Crystals on Hitting a Bleeding and Frozen target" ----------

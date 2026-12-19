@@ -39,6 +39,27 @@
   test_in_game: "Wield Hiltless and attack a training dummy: each Attack takes 8% of your Life."
   status: proposed
 
+- id: parse20-model-hiltless-blood-loss-added
+  title: 'Hiltless: "Attacks that consume Blood-Soaked deal N to M Added Physical Damage per K Blood Loss on you" (parse11_lines.blood_loss_added)'
+  kind: pob_gap
+  model: blood_loss_added
+  match: '^Attacks that consume Blood-Soaked deal \d+ to \d+ Added Physical Damage per \d+ Blood Loss on you$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT while unread: PoB 1.0 leaves the line unsupported (POE2T31119's parse screen). Mod
+    UniqueBloodLossAppliesToBloodiedSkillsDamage1 (overlay game-27491293 ModItemExclusive 2584; Hiltless). The main
+    skill's uses that consume Blood-Soaked (not in Blood Stance and finding it: mechr1.coat_chances over the stance
+    shares; KeywordPopups BloodSoaked 699) get floor(Blood Loss on you / K) x N-M Added Physical, Blood Loss on you =
+    Hiltless's own self hit (N% of maximum Life a use, "causes Blood Loss"; capped by the Life it makes missing,
+    KeywordPopups BloodLoss 445), taken on use before the hit (READING, UNVERIFIED; row: after the hit, 0). Given to PoB
+    as the main skill's PhysicalMin / Max BASE at the consuming share. Blood Loss left from earlier uses and other
+    Physical damage over time taken not read (the lower side).
+  sources: ["builder/search/parse11_lines.py", "builder/search/assumptions.py hiltless_blood_loss",
+            "data/pob-data-1_0/game-27491293/Data/ModItemExclusive.lua 2584"]
+  test_in_game: "Wield Hiltless, attack with Sword Slash outside Blood Stance: its added Physical shows (3-6) x floor(8% of Life / 10)."
+  status: proposed
+
 - id: parse11-model-soul-life-loss
   title: 'Zerphi''s Serape: "Lose 1% of (maximum) Life per second while you have a Soul" (parse11_lines.soul_life)'
   kind: pob_gap
