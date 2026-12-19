@@ -2947,6 +2947,18 @@ KINETIC_ENTRY = "model-gemr7-kinetic-overload-buildup"
 # before, the gem lane's Heavy Stun readers (Kinetic Overload here, Retaliate's parry in support10, the Retaliate Raise
 # Shield taps in models) took ONE average blocked hit (sum(w x b) over recovery.heavy_buildups' per-type averages), so a
 # mix of small and large hits read as its mean (a big hit that fills the bar alone, or small ones that never do, lost).
+def main_copy(rows: list[dict], main) -> dict:
+    """(GEMR37, MECHR46) mech-r1's models.main_copy(rows, main.name, main.group) where the branch has it: the enabled row
+    named as the main in the main's own group first, else the first enabled one by name ({} without). The same rule
+    inline until the train merges mech-r1 d83f5d291 (one reader, not a second rule)."""
+    from builder.search import models
+    group = getattr(main, "group", None)
+    if hasattr(models, "main_copy"):
+        return models.main_copy(rows, main.name, group)
+    named = [r for r in rows if r.get("name") == main.name and not r.get("disabled")]
+    return next((r for r in named if group is not None and r.get("group") == group), named[0] if named else {})
+
+
 # hit_mix: parse-3's recovery.hit_mix (the preset's own skill hits, each one hit, else the per-type averages) where the
 # branch has it, else heavy_buildups (gem-10 before the train merges parse-3: the per-type list, still read per hit);
 # one reader, not a second model of the bar.
@@ -3000,7 +3012,7 @@ def kinetic_overload_for(assumptions, main, forbidden=frozenset()) -> tuple[list
         return [], []
     build = assumptions.build
     raw = build.call("activeSkills", levelStats=[main.name])["skills"]
-    own = next((s.get("levelStats") or {} for s in raw if s.get("name") == main.name and not s.get("disabled")), {})
+    own = main_copy(raw, main).get("levelStats") or {}  # (MECHR46: the main group's copy, not the first by name)
     per5 = number(own.get(KINETIC_STAT)) or 10.0
     stats, support, texts = recovery._heavy_stun_reads(build, main.name)
     scale, what = recovery.heavy_stun_scale(texts, support, channel=True)
@@ -4022,8 +4034,8 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
     build = assumptions.build
     kind, stat, base_pct, per_quality, self_more = PACTS[main.name]
     try:
-        level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
-                      if r.get("name") == main.name and r.get("levelStats")), {})
+        level = main_copy([r for r in build.call("activeSkills", levelStats=[main.name])["skills"] if r.get("levelStats")],
+                          main).get("levelStats") or {}  # (MECHR46: the main group's copy first)
     except Exception:  # (a stand-in build without the read)
         level = {}
     gem = next((g for g in group.get("gems") or [] if g.get("name") == main.name), {})
