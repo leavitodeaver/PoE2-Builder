@@ -79,23 +79,61 @@ BLOOD_LOSS_ADDED_TAG = "HiltlessBloodLoss"
 BLOOD_LOSS_ADDED_LABEL = "Hiltless: Added Physical per Blood Loss on you*"
 
 
-def blood_loss_added(texts: list[str], main: str | None, consumed: float, life: float, how: str
-                     ) -> tuple[list[tuple[str, float, float]], list[dict]]:
+def self_hit_to_life(each: float, pools: dict | None) -> tuple[float, float, str]:
+    """(PARSE21; AUDIT106 A67-455) (the part of one self hit of `each` that makes Life missing at a use, the "taken after
+    the Attack" row's Blood Loss, how) at the build's steady state. `pools` (PoB outputs; None: all to Life, as before):
+    "mom" Mind over Matter % (sharedMindOverMatter + PhysicalMindOverMatter; KeywordPopups 207 "All Damage is taken from
+    Mana before Life"), "es" / "es_regen" / "es_recharge" / "es_delay" (EnergyShield, EnergyShieldRegenRecovery,
+    EnergyShieldRecharge, EnergyShieldRechargeDelay; KeywordPopups 90 "Energy Shield protects your Life by taking damage
+    instead"; the self hit is Physical damage, not Life Loss, KeywordPopups 311, and not Bleeding / Poison, which bypass
+    it), "uses" Attack uses a second (every Attack takes the self hit), "life_regen" (LifeRegenRecovery).
+    Per use interval dt = 1 / uses: Mana takes the MoM share (the Mana it drains not read: MEDIUM-LOW); Energy Shield
+    takes the rest up to what it refills over dt (its regeneration, and its recharge for the part of dt past the delay
+    each self hit restarts), at most its pool; the pool at the fight's start, drained over the first uses, not read
+    (an OVERCOUNT over those uses, small). Life missing = the rest (Blood Loss is capped by it, KeywordPopups 445). The
+    "after" row: that Life missing less the Life regenerated over dt (0 when refilled)."""
+    if each <= 0 or not pools:
+        return max(each, 0.0), 0.0, ""
+    num = lambda k: max(float(pools.get(k) or 0.0), 0.0)
+    uses, mom = num("uses"), min(num("mom"), 100.0) / 100
+    dt = 1.0 / uses if uses > 0 else 0.0
+    to_mana = each * mom
+    rest = each - to_mana
+    refill = 0.0
+    if num("es") > 0 and dt > 0:
+        refill = min(num("es"), num("es_regen") * dt + num("es_recharge") * max(dt - num("es_delay"), 0.0))
+    to_es = min(rest, refill)
+    to_life = rest - to_es
+    after = max(to_life - num("life_regen") * dt, 0.0) if dt > 0 else 0.0
+    parts = ([f"Mana takes {mom:.0%} (Mind over Matter: {to_mana:,.0f})"] if to_mana > 0 else []) + (
+        [f"Energy Shield takes {to_es:,.0f} (what it refills over the {dt:.2f} s between Attack uses: regeneration "
+         f"{num('es_regen'):,.0f}/s, recharge {num('es_recharge'):,.0f}/s past its {num('es_delay'):.2f} s delay; "
+         f"its pool {num('es'):,.0f} drained over the first uses)"] if num("es") > 0 else [])
+    return to_life, after, ("; ".join(parts) + f": {to_life:,.0f} of the {each:,.0f} reaches Life") if parts else ""
+
+
+def blood_loss_added(texts: list[str], main: str | None, consumed: float, life: float, how: str,
+                     pools: dict | None = None) -> tuple[list[tuple[str, float, float]], list[dict]]:
     """([(main skill, added min, added max)], notes) for BLOOD_LOSS_ADDED among `texts`: `consumed` the main skill's
-    share of uses that consume Blood-Soaked (0-1; `how` its basis), `life` maximum Life (the self hit's base)."""
+    share of uses that consume Blood-Soaked (0-1; `how` its basis), `life` maximum Life (the self hit's base), `pools`
+    self_hit_to_life's (PARSE21, A67-455: the self hit's part that reaches Life; None: all of it)."""
     found = [m for t in texts if (m := BLOOD_LOSS_ADDED.match(str(t).strip()))]
     if not found:
         return [], []
     pct = sum(float(m.group(1)) for t in texts if (m := ATTACK_SELF_HIT.match(str(t).strip())))
     blood = any(SELF_HIT_BLOOD_LOSS.match(str(t).strip()) for t in texts)
     c = min(max(float(consumed or 0.0), 0.0), 1.0)
-    loss = min(pct / 100 * max(life, 0.0), max(life, 0.0)) if blood else 0.0
+    each = min(pct / 100 * max(life, 0.0), max(life, 0.0)) if blood else 0.0
+    loss, after, shield_how = self_hit_to_life(each, pools)
     lo = sum(float(m.group(1)) * math.floor(loss / float(m.group(3))) for m in found)
     hi = sum(float(m.group(2)) * math.floor(loss / float(m.group(3))) for m in found)
+    lo_after = sum(float(m.group(1)) * math.floor(after / float(m.group(3))) for m in found)
+    hi_after = sum(float(m.group(2)) * math.floor(after / float(m.group(3))) for m in found)
     if main is None or c <= 0 or lo + hi <= 0:
         why = ("no main skill" if main is None else
                f"no use of {main} consumes Blood-Soaked ({how or 'it is no Blood-Soaked consumer'})" if c <= 0 else
-               "no Blood Loss on you read (Hiltless's self hit with its Blood Loss line is the read source)")
+               (f"no Life missing at a use: {shield_how}" if shield_how and each > 0 else
+                "no Blood Loss on you read (Hiltless's self hit with its Blood Loss line is the read source)"))
         return [], [{"label": BLOOD_LOSS_ADDED_LABEL, "value": "0", "confidence": "MEDIUM",
                      "basis": f"{why}: 0. Other Physical damage over time you take (a boss's Bleeding) not read",
                      "play": "Use a Blood-Soaked consumer (Sword Slash, Perforate, Blade Plunge, ...) outside Blood "
@@ -104,11 +142,13 @@ def blood_loss_added(texts: list[str], main: str | None, consumed: float, life: 
         "label": BLOOD_LOSS_ADDED_LABEL, "value": f"+{lo * c:,.1f} to {hi * c:,.1f} Physical to {main}",
         "confidence": "LOW-MEDIUM",
         "basis": (f"Blood Loss on you {loss:,.0f} at each consuming use (the self hit's {pct:g}% of {life:,.0f} Life, "
-                  f"taken on use, before the hit: READING, UNVERIFIED; capped by the Life it makes missing): "
+                  f"taken on use, before the hit: READING, UNVERIFIED; capped by the Life it makes missing"
+                  + (f"; {shield_how}" if shield_how else "") + "): "
                   f"{math.floor(loss / float(found[0].group(3))):d} steps of {found[0].group(3)} -> {lo:,.0f} to "
                   f"{hi:,.0f} added, at the {c:.0%} of uses that consume Blood-Soaked ({how}). Row, the self hit "
-                  "taken after the Attack: only Life still missing from earlier uses, refilled between uses: 0. Blood "
-                  "Loss left from earlier uses and other Physical damage over time you take not read (the lower side)"),
+                  f"taken after the Attack: only Life still missing from earlier uses after the Life regenerated "
+                  f"between them: {after:,.0f} Blood Loss, +{lo_after * c:,.1f} to {hi_after * c:,.1f}. Blood Loss "
+                  "left from earlier uses and other Physical damage over time you take not read (the lower side)"),
         "play": (f"Attack outside Blood Stance so {main} consumes Blood-Soaked: without it +0; with it +{lo * c:,.1f} "
                  f"to {hi * c:,.1f} Physical")}]
 

@@ -7150,7 +7150,10 @@ HERALD_HINDER_HOOK = True
 # (ElementalStormPlayer's tornadoes; MECH-D's Tornado Slow), shocking_rift_hinder_ms (TriggeredShockingRiftPlayer, 900).
 # (checked: grep -i "hinder" over PoB's Data/Skills, 5 files, the four stats above + Herald of Plague's quality; game-file
 # stat sets / Mods / tree NOT searched for skill-side Hinder stats this turn: the list may be incomplete (UNVERIFIED).)
-HINDER_HIT_STATS = ("spells_chance_to_hinder_on_hit_%",)
+# (PARSE21 round 2, with Ervig's Cane's "Enemies you Hinder are Dazed", HINDER_DAZE) Fungal Terrain (the Cane's
+# granted skill; PoB 1.0 act_int, its Explosion stat set: fungal_terrain_hinder_on_hit_% 100, a Spell hit) Hinders what
+# its explosions hit: the same reading at its hits (the list above missed it: the "may be incomplete" was right).
+HINDER_HIT_STATS = ("spells_chance_to_hinder_on_hit_%", "fungal_terrain_hinder_on_hit_%")
 
 
 def herald_hinder_box(share_of, quality: float, stats: dict, texts: list[str], kills: float) -> tuple[float, str] | None:
@@ -8597,6 +8600,8 @@ def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
         down, how = 1.0, []
         for text in lines:
             # ("Warcries Debilitate Enemies" is the Warcries' own effect, not a line for a Warcry main skill only)
+            if var == "conditionEnemyHindered" and HINDER_DAZE.match(text.strip()):  # (PARSE21 r2: Dazes, no Hinder)
+                continue
             if (not qualifies(text, main_types) and not WARCRIES_SUBJECT.search(text)) or (
                     r := _debuff_source(text, var, lines, stats)) is None:
                 continue
@@ -8773,6 +8778,15 @@ DAZE_LINE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to (?:inflict )?daze(?: (?:
 DAZE_SKILL_STATS = ("base_chance_to_daze_%", "cannot_daze", "spell_daze_on_critical_hit_dealing_physical_damage",
                     "daze_on_hit_vs_enemies_at_full_life")
 DAZE_WORD = re.compile(r"\bdaz(?:e|es|ed|ing)\b", re.I)
+# (PARSE21 round 2; MECHR26 row 1167, an UNDERCOUNT for a build that Hinders) Ervig's Cane (1.0 Druidic Staff,
+# UniqueDazeHinderedEnemies1): "Enemies you Hinder are Dazed". PoB 1.0 leaves it unsupported and nothing read it
+# (real-PoB no-model screen POE2T34683: no score / condition / note moved; checked: git grep "Hinder are Dazed" on
+# parse-3 / mech-r1 / items-17 / roles-1 / gem-10: none). Each Hinder the build inflicts Dazes (KeywordPopups Daze 266:
+# 8 s, 50% more Stun Buildup taken; Hinder 23: 4 s), so the boss is Dazed at least while it is Hindered: the Hindered
+# box's own share (debuff_uptime("conditionEnemyHindered"): the build's Hinder lines and skills, one stats read),
+# combined with the other Daze sources as independent. The lower reading: each Daze outlasts its Hinder by up to 4 s,
+# not counted (an UNDERCOUNT, named). No Hinder: 0.
+HINDER_DAZE = re.compile(r"^(?:Enemies|Targets) you Hinder are Dazed$", re.I)
 # (COVP1; the coverage audit's open passive row 9.0, "Not counted ... Dazing Blocks" above) Dazing Blocks: "N% chance to
 # Daze Enemies whose Hits you Block with a raised Shield" (PoB leaves it unparsed). Its events: the boss's uses a second
 # (bosses.benefit_skill_time, the "when hit" pace Magma Barrier reads) x the share of the fight the shield is raised
@@ -8933,6 +8947,12 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         others.append((f"Dazing Cry: each supported Warcry Dazes the boss {each:g} s",
                        (1.0, cry * each / duration, f"Warcries ({cry:.3f} a second; x{each / duration:.2f} for the "
                                                     f"{each:g} s Daze against {duration:g} s)")))
+    if any(HINDER_DAZE.match(t.strip()) for t in lines):  # (PARSE21 r2: Ervig's Cane, HINDER_DAZE's note)
+        hd_value, _hd_how, *hd_share = debuff_uptime("conditionEnemyHindered")(lines, stats)
+        hd_up = number(hd_share[0]) if hd_share else (1.0 if hd_value is True else 0.0)
+        if hd_up > 0 and duration > 0:
+            others.append((f"Enemies you Hinder are Dazed: Dazed while Hindered ({hd_up:.0%} of the fight)",
+                           (1.0, min(hd_up, 1.0) / duration, "Hindered-time events")))
     # (MECH142) Opening Move on the main skill (its hits) or on a side skill the build uses (opening_move_dazed's note)
     openers = ([stats.get("_main_skill") or "the main skill"] if own.get("opening") and models.hits_per_second(stats) > 0
                else []) + [o["name"] for o in stats.get("_daze_others") or []

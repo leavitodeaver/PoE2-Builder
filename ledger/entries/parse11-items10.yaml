@@ -52,7 +52,11 @@
     skill's uses that consume Blood-Soaked (not in Blood Stance and finding it: mechr1.coat_chances over the stance
     shares; KeywordPopups BloodSoaked 699) get floor(Blood Loss on you / K) x N-M Added Physical, Blood Loss on you =
     Hiltless's own self hit (N% of maximum Life a use, "causes Blood Loss"; capped by the Life it makes missing,
-    KeywordPopups BloodLoss 445), taken on use before the hit (READING, UNVERIFIED; row: after the hit, 0). Given to PoB
+    KeywordPopups BloodLoss 445), taken on use before the hit (READING, UNVERIFIED). PARSE21 (AUDIT106 A67-455): only
+    the part of the self hit that reaches Life makes Life missing: Mind over Matter's share goes to Mana (KeywordPopups
+    207) and Energy Shield takes what it refills between Attack uses (KeywordPopups 90; the self hit is damage, not Life
+    Loss, 311), parse11_lines.self_hit_to_life; row: taken after the hit, that Life less the Life regenerated over the
+    use interval (0 when refilled). Given to PoB
     as the main skill's PhysicalMin / Max BASE at the consuming share. Blood Loss left from earlier uses and other
     Physical damage over time taken not read (the lower side).
   sources: ["builder/search/parse11_lines.py", "builder/search/assumptions.py hiltless_blood_loss",
@@ -152,4 +156,74 @@
     reading is the row.
   sources: ["builder/search/models.py (BELL_WEAPON_UNCOUNTED, tempest_bell_model)"]
   test_in_game: "With Ako's Answer, Strike a Tempest Bell more than 10 times: it keeps making shockwaves until it expires."
+  status: proposed
+
+- id: parse21-model-riptide-freeze-parried
+  title: 'Riptide: "N% increased Freeze Buildup inflicted on Parried targets" (models.parry_line_mods, PARSE21 round 2)'
+  kind: pob_gap
+  model: parry
+  match: '^(\d+(?:\.\d+)?)% increased Freeze Buildup inflicted on Parried (?:enemies|targets)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT while unread (MECHR26 row 1209; PoB 1.0 leaves it unsupported, no-model screen POE2T34683 moved
+    nothing). Mod UniqueFreezeBuildupAgainstParriedEnemies1 (Riptide). Read as PoB's EnemyFreezeBuildup INC under
+    Condition:ParryActive, the box the parry plan sets at the share of the main skill's hits on a Parried boss; real PoB
+    POE2T34684 (Ice Strike): FreezeBuildupAvg x3.5 with 250% and the box on, unchanged with it off. No parrying: 0.
+  sources: ["builder/search/models.py (RIPTIDE_FREEZE, parry_line_mods)"]
+  test_in_game: "Wield Riptide, Parry the boss, then Freeze it: its Freeze bar fills about 3x faster while it is Parried."
+  status: proposed
+
+- id: parse21-model-ervig-hinder-daze
+  title: 'Ervig''s Cane: "Enemies you Hinder are Dazed" (conditions._dazed, HINDER_DAZE, PARSE21 round 2)'
+  kind: pob_gap
+  model: dazed
+  match: '^(?:Enemies|Targets) you Hinder are Dazed$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT while unread (MECHR26 row 1167; PoB 1.0 leaves it unsupported, no-model screen POE2T34683 moved
+    nothing). Mod UniqueDazeHinderedEnemies1. The Dazed box takes the Hindered box's own share as a Daze source (each
+    Hinder Dazes; the Daze's extra 4 s past the Hinder not counted: the lower side). Fungal Terrain, the Cane's own granted
+    skill (fungal_terrain_hinder_on_hit_% 100), now Hinders through conditions.HINDER_HIT_STATS. Real PoB POE2T34685
+    (Spark + the Cane): Hindered 50%, Dazed 0% -> 50% with the line; Spark's score unmoved (Daze raises Stun Buildup).
+  sources: ["builder/search/conditions.py (HINDER_DAZE, _dazed, HINDER_HIT_STATS)"]
+  test_in_game: "Wield Ervig's Cane and let Fungal Terrain's explosions hit the boss: it shows Hindered and Dazed together."
+  status: proposed
+
+- id: parse21-model-celestial-brace-fortified
+  title: 'The Celestial Brace: "Gain Fortified when you Block a Hit while your Shield is Raised" (models.fortified_model, PARSE21 round 2)'
+  kind: pob_gap
+  model: fortified
+  match: '^Gain Fortified when you Block a Hit while your Shield is Raised$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT of defences while unread (MECHR26 row 1365; PoB 1.0 unsupported, no-model screen POE2T34683). Mod
+    UniqueGainFortifiedOnBlockWhileShieldRaised1. PoB's own Fortified is PoE1's Fortification, so 1.0's buff (KeywordPopups
+    440: +50% maximum Block, +50% Block, double Stun Threshold) is given as BlockChanceMax / BlockChance BASE and
+    StunThreshold MORE at its uptime from the build's raised-shield blocks (gained on one, lost 4 s after the next hit,
+    locked out Recently, 4 s). Real PoB POE2T34686 (Resonating Shield): 45% up, StunThreshold 1,309 -> 1,901; Block
+    unchanged there (the channel's Block is the raised-shield override; its Heavy Stun share stays: every blocked hit
+    fills the bar on that skeleton, POE2T34693). Blocks only while not Heavily Stunned (PARSE21 r4: 45% -> 22-24% up on
+    Resonating Shield, POE2T34695). Not read: losing it on a Heavy Stun.
+  sources: ["builder/search/models.py (FORTIFIED_ON_BLOCK, fortified_model)", "builder/search/assumptions.py (its call)"]
+  test_in_game: "With The Celestial Brace, Block a hit with your Shield raised: the Fortified buff appears, and drops 4 s after the next hit."
+  status: proposed
+
+- id: parse21-model-no-light-stun-channelling
+  title: '"Cannot be Light Stunned while Channeling" (Ervig''s Cane, a soul core; recovery.CHANNEL_NO_LIGHT_STUN, PARSE21)'
+  kind: pob_gap
+  model: light_stun_lost
+  match: '^Cannot be Light Stunned while Channell?ing$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT of defence / uptime while unread (MECHR26 row 106, stat cannot_be_light_stunned_while_channelling; mods
+    UniqueCannotBeLightStunnedWhileChanneling1 and a soul core; PoB 1.0 ModCache reads nothing; no-model screen
+    POE2T34683). recovery.light_stun_lost takes no Light Stun in the share of the fight you channel
+    (conditions.channelling_share: the build's channelled main and side skills; 0 without one). Real PoB POE2T34692
+    (Incinerate + Ervig's Cane): time lost to Light Stuns 15.7% of the fight -> 0 (Speed x0.843 -> x1).
+  sources: ["builder/search/recovery.py (CHANNEL_NO_LIGHT_STUN, _light_stuns_raised)", "builder/search/assumptions.py (its share)"]
+  test_in_game: "With Ervig's Cane, channel a skill and take boss hits: no Light Stun interrupts the channel."
   status: proposed

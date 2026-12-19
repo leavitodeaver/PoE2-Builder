@@ -34537,7 +34537,69 @@ def projectile_share(stats: dict | None = None) -> tuple[float, str]:
                    "not weighted by use (LOW)")
 
 
+# (PARSE21 round 2; MECHR26 row 1365, an UNDERCOUNT of defences) The Celestial Brace (1.0 Destroyer Mitts,
+# UniqueGainFortifiedOnBlockWhileShieldRaised1): "Gain Fortified when you Block a Hit while your Shield is Raised". PoB
+# 1.0 leaves it unsupported (no-model screen POE2T34683: nothing moved), and PoB's own "Fortified" is PoE1's
+# Fortification (stacks of less damage taken, CalcPerform), not 1.0's buff, so its condition is not used. KeywordPopups
+# Fortified (440): "+50% to maximum Block Chance, +50% to Block Chance, doubles your Stun Threshold, and makes all Hits
+# you Block inflict Heavy Stun Buildup on you. Fortified is lost when you become Heavy Stunned, or 4 seconds after the
+# first Hit you take after gaining it. You cannot gain Fortified if you have lost it Recently". Uptime from the build's
+# own blocks with the shield raised (conditions.active_blocked_recently_share's q: a boss hit that is blockable, not
+# evaded, while the shield is up, stats["_raised_share"] from its Raise Shield taps or a held block channel; no raised
+# shield: 0): gained at such a block, kept until 4 s after the next boss hit (every, bosses.benefit_skill_time), then
+# locked out Recently (4 s), regained at the next raised block (every / q): up = (every + 4) / (every + 8 + every / q).
+# Given as PoB's BlockChanceMax / BlockChance BASE +50 and StunThreshold MORE 100, each x the uptime (a linear blend of
+# on / off: MEDIUM-LOW). Not read: losing it on a Heavy Stun, and the blocked hits' Heavy Stun Buildup on you (both the
+# lower side of the buff, named: an OVERCOUNT up to their size). Carriers: The Celestial Brace (checked: the overlay's
+# Mod*.lua texts with "Gain Fortified": this mod; poe2db not checked: UNVERIFIED second source).
+FORTIFIED_ON_BLOCK = re.compile(r"^Gain Fortified when you Block a Hit while your Shield is Raised$", re.I)
+FORTIFIED_AFTER_HIT, FORTIFIED_LOCKOUT = 4.0, 4.0
+FORTIFIED_BLOCK, FORTIFIED_BLOCK_MAX, FORTIFIED_STUN_MORE = 50.0, 50.0, 100.0
+
+
+def fortified_uptime(every: float, q: float) -> float:
+    """(PARSE21 r2, FORTIFIED_ON_BLOCK's note) The share of the fight Fortified is up: `every` seconds between boss
+    hits, `q` the chance a boss hit is Blocked with the shield raised."""
+    if every <= 0 or q <= 0:
+        return 0.0
+    return (every + FORTIFIED_AFTER_HIT) / (every + FORTIFIED_AFTER_HIT + FORTIFIED_LOCKOUT + every / min(q, 1.0))
+
+
+def fortified_model(texts: list[str], every: float, q: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(PARSE21 r2) (mods, notes) for FORTIFIED_ON_BLOCK among `texts` (FORTIFIED_ON_BLOCK's note)."""
+    if not any(FORTIFIED_ON_BLOCK.match(str(t).strip()) for t in texts or ()):
+        return [], []
+    up = fortified_uptime(every, q)
+    label = "The Celestial Brace: Fortified from blocks with your shield raised*"
+    if up <= 0:
+        return [], [{"label": label, "value": "0% of the fight", "confidence": "MEDIUM",
+                     "basis": f"no Block with the shield raised ({how}): never Fortified",
+                     "play": "Raise your Shield as the boss hits (Raise Shield) to gain Fortified"}]
+    mods = [raw_mod("BlockChanceMax", "BASE", FORTIFIED_BLOCK_MAX * up, tag="Fortified"),
+            raw_mod("BlockChance", "BASE", FORTIFIED_BLOCK * up, tag="Fortified"),
+            raw_mod("StunThreshold", "MORE", FORTIFIED_STUN_MORE * up, tag="Fortified")]
+    return mods, [{"label": label, "value": f"{up:.0%} of the fight", "confidence": "MEDIUM-LOW",
+                   "basis": (f"gained on a Block with the shield raised ({how}; {q:.0%} of boss hits), kept until "
+                             f"{FORTIFIED_AFTER_HIT:g} s after the next boss hit (one every {every:.2f} s), then locked "
+                             f"out for {FORTIFIED_LOCKOUT:g} s (Recently): up {up:.0%}, as +{FORTIFIED_BLOCK_MAX * up:.1f}% "
+                             f"maximum Block, +{FORTIFIED_BLOCK * up:.1f}% Block chance and {FORTIFIED_STUN_MORE * up:.0f}% "
+                             "more Stun Threshold (KeywordPopups Fortified; the buff blended at its uptime, MEDIUM-LOW). "
+                             "Not read: losing it on a Heavy Stun, the blocked hits' Heavy Stun Buildup on you"),
+                   "play": (f"Raise your Shield into the boss's hits: without raised blocks 0%, with them Fortified "
+                            f"{up:.0%} of the fight")}]
+
+
 ULAMANS_GAZE = re.compile(r"^Critical Hit chance is Lucky against Parried (?:enemies|targets)$", re.I)
+# (PARSE21 round 2; MECHR26 row 1209, an UNDERCOUNT for a Freezing build that parries) Riptide (1.0 Seaglass Spear,
+# UniqueFreezeBuildupAgainstParriedEnemies1): "(200-300)% increased Freeze Buildup inflicted on Parried targets". PoB 1.0
+# leaves it unsupported and nothing read it (real-PoB screen POE2T34683: no score, condition or note moved; checked: git
+# grep "Freeze Buildup inflicted on Parried" on parse-3 / mech-r1 / items-17 / roles-1 / gem-10: none). Read as PoB's
+# own "increased Freeze Buildup" (ModParser's EnemyFreezeBuildup INC) under its Parried box (Condition:ParryActive,
+# ConfigOptions' "Enemy has Parry Debuff"), which the parry plan sets at the share of the main skill's hits on a
+# Parried boss (conditions._parried): so the freeze models downstream (buildup_rate, Frozen) see it at that share.
+# Carriers: Riptide only (checked: the 1.0 overlay's Mod*.lua texts with "on Parried targets": this mod; poe2db not
+# checked: UNVERIFIED second source).
+RIPTIDE_FREEZE = re.compile(r"^(\d+(?:\.\d+)?)% increased Freeze Buildup inflicted on Parried (?:enemies|targets)$", re.I)
 COUNTERSTANCING = re.compile(r"^Successfully Parrying a (Melee|Projectile) Hit grants (\d+)% increased Damage to your next "
                              r"(Ranged|Projectile|Melee) Attack$", re.I)  # (R10 TREAD2: 1.0 preview's "Projectile Attack")
 
@@ -34555,6 +34617,17 @@ def parry_line_mods(plan: ParryPlan, stats: dict, main: Skill | None) -> tuple[l
                       "basis": ("PoB's Lucky crit under its Parried box, at the parry plan's share" if plan.box > 0 else
                                 "the build doesn't parry the boss (the parry plan), so none; whether the Lucky crits "
                                 "would make parrying pay isn't weighed (an UNDERCOUNT where it would)")})
+    riptide = sum(float(m.group(1)) for t in texts if (m := RIPTIDE_FREEZE.match(t)))  # (PARSE21 r2: Riptide)
+    if riptide > 0:
+        if plan.box > 0:
+            mods.append(raw_mod("EnemyFreezeBuildup", "INC", riptide, condition="ParryActive"))
+        notes.append({"label": "Riptide: Freeze Buildup on a Parried boss*", "confidence": "MEDIUM",
+                      "value": f"{riptide:g}% increased Freeze Buildup on {plan.box:.0%} of the main skill's hits",
+                      "basis": (f"PoB's increased Freeze Buildup under its Parried box, at the parry plan's share "
+                                f"({plan.how})" if plan.box > 0 else
+                                "the build doesn't parry the boss (the parry plan), so none"),
+                      "play": ("Parry the boss, then Freeze it while it is Parried: without parrying +0% Freeze "
+                               f"Buildup, with it {riptide:g}% on the Parried hits") if plan.box > 0 else ""})
     found = [(m.group(1).title(), float(m.group(2)), m.group(3).title()) for t in texts if (m := COUNTERSTANCING.match(t))]
     if found and main is not None:
         types = set(stats.get("_main_types") or ())
@@ -38442,6 +38515,35 @@ def full_dps(rate: dict | None) -> float:
     return max(number(full if full is not None else rate.get("totalDPS")), 0.0)
 
 
+# (PARSE21 r7; the manager 19 Dec 08:00, an OVERCOUNT: a time cost that never landed) A channelled main skill whose DPS
+# PoB counts at HitSpeed, not Speed (CalcOffence 3146-3157: a channel release's hit time is max(attack time x
+# hitTimeMultiplier, its minimum channel time), so past that floor speed changes nothing: Shield Charge's 1.3 s,
+# base_minimum_channel_time_ms 1300) never felt the time lines written as "N% more Attack and Cast Speed": POE2T34705,
+# Shield Charge 47.55 DPS with or without a -25 line (Spark 23.70 -> 17.77), so the Raise Shield taps' Heavy Stuns (24.5%
+# of the fight), parries, warcries and every other time charge took nothing off it. For such a main each time line
+# (time_cuts' form) becomes a "DPS" MORE of the same value marked playerTime, which PoB applies whatever the hit timer and
+# time_cuts reads as before. Where speed would have reached the DPS the cut is the same; the time lines' side readings of
+# Speed (hits a second for ailments / on-hit rates) aren't cut then (small, said). Not for a skill that hits on its own
+# timer while you do other things (storms, Ball Lightning: not channelled; conditions.TIMED_HIT_MAINS), nor a rate hold
+# (playerTime False).
+def time_lines_as_dps(mods: list[dict], main: str | None) -> tuple[list[dict], int]:
+    """(mods with `main`'s time lines as "DPS" MORE cuts, how many) (the note above)."""
+    if not main:
+        return mods, 0
+    out, count = [], 0
+    for m in mods:
+        if (m.get("skill") == main and m.get(PLAYER_TIME_KEY) is not False and m.get("kind") == "Line"
+                and m.get("line") == TIME_LINE and not m.get("per") and not m.get("stat") and not m.get("when")
+                and number(m.get("scale")) < 0):
+            rest = {k: v for k, v in m.items() if k not in ("kind", "line", "scale", "skill")}
+            out.append({**raw_mod("DPS", "MORE", number(m["scale"]), main), **rest,
+                        PLAYER_TIME_KEY: m.get(PLAYER_TIME_KEY) or m.get("tag") or "a time line"})
+            count += 1
+        else:
+            out.append(m)
+    return out, count
+
+
 def time_cuts(mods: list[dict], main: str | None) -> list[tuple[str, float]]:
     """(TIME1) [(what, share)] for each installed mod that takes the main skill's time: a NEGATIVE "1% more Attack and
     Cast Speed" line on `main` (the form of the time models listed in consumers.md: warcry_press_model, curse_model,
@@ -38468,7 +38570,8 @@ def time_cuts(mods: list[dict], main: str | None) -> list[tuple[str, float]]:
             out.append((str(m[PLAYER_TIME_KEY]), min(number(m["scale"]) / 100, 1.0)))
         elif (m.get("kind") == "Raw" and m.get(PLAYER_TIME_KEY) and m.get("name") == "DPS" and m.get("type") == "MORE"
               and not m.get(TIME_DEDUCTED) and number(m.get("value")) < 0):
-            out.append((str(m[PLAYER_TIME_KEY]), min(-number(m["value"]) / 100, 1.0)))
+            share = number(m[PLAYER_TIME_SHARE]) if PLAYER_TIME_SHARE in m else -number(m["value"]) / 100
+            out.append((str(m[PLAYER_TIME_KEY]), min(max(share, 0.0), 1.0)))  # (PARSE21 r7: a converted line's share)
     return out
 
 
@@ -63372,6 +63475,12 @@ def spirit_boar_model(texts: list[str], level: int, armour: float, phys_reductio
 # Weapon": only when the main skill is an Attack. No reader before (checked: git grep "spread to other" / "Spreads"
 # / IgniteProliferation over builder / engine / ledger on parse-3 and the 8 lane tips: only this ledger entry and preview
 # data).
+# (PARSE21; MECHR42 from mech-r1) The credit is CLEAR-ONLY (objective.CLEAR_ADDED_NOTE on the note, not added DPS: a lone
+# boss has no other enemy). A trap GEM's own spread line (bridge sourceLines "gem:Brazier Trap" / "gem:Arsonist's Trap",
+# preview/traps.py) is that trap's own Ignites: read only with that trap as the main skill (Assumptions filters the
+# lines), never for another Igniting main (an OVERCOUNT beside one before). A side trap's own spread not read (lower).
+# Spacing (MECHR42 (3)): unreached members taken within the radius, the upper side; RESEARCH127 E4 (HIGH: a spread
+# Ignite spreads again) leans toward it on a bunched pack.
 IGNITE_SPREAD = re.compile(r"^Ignites (you inflict|inflicted with this Weapon) spread to other (?:Enemies|Targets) that "
                            r"stay within (\d+(?:\.\d+)?) metres? for (\d+(?:\.\d+)?) seconds?$", re.I)
 IGNITE_SPREAD_FASTER = re.compile(r"^Modifiers which make Ignite deal damage faster also affect how quickly it Spreads$",
@@ -63414,7 +63523,13 @@ def ignite_spread_model(texts: list[str], ignite_dps: float, chance: float, size
                       "Ignite at full magnitude (UNVERIFIED)" + (f"; row, without the faster spread: {plain:,.1f}" if sped
                                                                    else "") + ". A boss fight: 0 (no other enemy)"),
             "play": "Ignite one monster in each pack: the Ignite spreads to the ones you didn't hit"}
-    return ([added_input("IgniteSpread", added)] if added > 0 else []), [note]
+    # (PARSE21; MECHR42 (1)) clear-only: the credit rides the note under objective.CLEAR_ADDED_NOTE (the clear score
+    # alone adds it; Assumptions pops it), never added DPS (it showed in the per-monster / boss DPS row before)
+    from builder.search import objective
+
+    if added > 0:
+        note[objective.CLEAR_ADDED_NOTE] = added
+    return [], [note]
 
 
 # (PARSE15) Penance (1.0 Crossbow, builder/preview/uniques.json): "Enemies killed with this Weapon explode, dealing 1% of

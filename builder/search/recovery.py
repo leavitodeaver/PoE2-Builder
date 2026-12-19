@@ -551,18 +551,33 @@ RAISED_LIGHT_STUN_MORE = 0.5  # active_block_light_stun_threshold_+%_final 50
 #   Raise Shield's and Reprieve's within what is left (each cut to it). Without a window: the plain reading.
 
 
+# (PARSE21, MECHR26 row 106, an UNDERCOUNT of defence before: PoB 1.0 reads no stat for it, ModCache {nil}; no-model
+# screen POE2T34683) "Cannot be Light Stunned while Channeling" (stat cannot_be_light_stunned_while_channelling: Ervig's
+# Cane UniqueCannotBeLightStunnedWhileChanneling1, a soul core): no Light Stun in the share of the fight you channel
+# (read["_channel_immune_share"]: conditions.channelling_share, the build's own channelled main / side skills, 0 without
+# a channelled skill). Taken after Refutation's buff and before the raised / Reprieve windows (Reprieve is a channel).
+CHANNEL_NO_LIGHT_STUN = re.compile(r"^cannot be light stunned while channell?ing$", re.I)
+
+
 def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
     """(COV70) _light_stuns blended over the raised share `read["_raised_share"]` at RAISED_LIGHT_STUN_MORE's
     threshold (the note above); (MECHD34) and over Refutation's buff (`_refute_share`, none) and Runic Reprieve's
     channels (`_reprieve_share`, the Blockable hits none)."""
     rate, how = _light_stuns(read, cadence)
     refute = min(max(_num(read.get("_refute_share")), 0.0), 1.0)
-    raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0 - refute)
-    reprieve = min(max(_num(read.get("_reprieve_share")), 0.0), 1.0 - refute - raised)
+    chan = min(max(_num(read.get("_channel_immune_share")), 0.0), 1.0 - refute)
+    raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0 - refute - chan)
+    reprieve = min(max(_num(read.get("_reprieve_share")), 0.0), 1.0 - refute - chan - raised)
+    if read.get("_channel_immune"):
+        # (AUDIT106 A67-473, PLAUSIBLE OVER before: Raise Shield and Runic Reprieve are Channel skills themselves, Skills
+        # other.lua 13531 / 15018) with the line their held time is channel time, so immune: the windows are one union,
+        # at least the channel share and at least their time (channelling_share may already hold them), none twice
+        chan = min(max(chan, raised + reprieve), 1.0 - refute)
+        raised = reprieve = 0.0
     threshold = _num(read.get("StunThreshold"))
-    if rate <= 0 or (raised <= 0 or threshold <= 0) and refute <= 0 and reprieve <= 0:
+    if rate <= 0 or (raised <= 0 or threshold <= 0) and refute <= 0 and reprieve <= 0 and chan <= 0:
         return rate, how
-    blended, parts = (1 - refute - raised - reprieve) * rate, []
+    blended, parts = (1 - refute - chan - raised - reprieve) * rate, []
     if raised > 0 and threshold > 0:
         up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE), "EvadeChance": 0.0,
                            "EffectiveBlockChance": 100.0, "_onyou_blocked_stuns": False}, cadence)[0]
@@ -580,6 +595,8 @@ def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
                      "there, the hits it can't Block)")
     if refute > 0:
         parts.append(f"the {refute:.0%} of the fight under Refutation's buff: no Light Stun (its skill text)")
+    if chan > 0:
+        parts.append(f"the {chan:.0%} of the fight you channel: no Light Stun (Cannot be Light Stunned while Channeling)")
     return blended, how + "; " + "; ".join(parts) + f" ({rate * 60:.1f} a minute without)"
 
 
@@ -2945,13 +2962,114 @@ def heavy_buildups(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, f
         f"Stun Threshold {threshold:,.0f}, a monster's Physical x2, its Melee x1.33 on {melee:.0%} of hits")
 
 
+# (PARSE21 r4; the manager 19 Dec 07:31 (2)) The bar fills from the boss's own hits, not from one average: before, the
+# blocked hits needed were ceil(1 / mean) over heavy_buildups' per-TYPE average hits (each type as a separate hit, a skill
+# dealing two types split in two). With a mix of small and large hits one big hit fills the bar where small ones don't,
+# and two types in one skill land as one hit. Now: the preset's damaging skills (boss_hits.skill_hits, nukes and
+# red-flash hits left out: those aren't blocked), each counted once (as boss_hits.mean_hits, LOW: no use rates); a
+# skill's hit is its types' parts summed, each part at the bar share heavy_buildups gives that type's average hit (PoB's
+# mitigated average, shifts and avoidance kept) x the part's raw size over the type's average (mean_hits); the Melee
+# share x1.33 as before. The blocked hits to fill the bar are then the exact expectation over that mix (hits_to_fill: a
+# renewal over the bar in 1/2000 steps; a hit avoided builds nothing). No skill list (the worst-case pinnacle's
+# composite): the old per-type list, said.
+FILL_GRID = 2000
+
+
+def skill_heavy_buildups(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, float]], str] | None:
+    """([(share of the boss's blockable hits, bars one such blocked hit gives)], how) from the preset's skill list, or
+    None without one (the note above)."""
+    from builder.search import boss_hits, bosses
+
+    threshold = _num(stats.get("StunThreshold")) * scale
+    name = boss_hits.boss_name(stats)
+    rows = [r for r in boss_hits.skill_hits(name) if not r.get("nuke") and not r.get("red")]
+    if threshold <= 0 or not rows:
+        return None
+    means = boss_hits.mean_hits(name)
+    bars_of = {t: HEAVY_STUN_SCALE_PLAYER * size / threshold for t, w, size in shifted_hit_sizes(stats) if size > 0}
+    melee_of = getattr(bosses, "melee_share", None)
+    melee, _ = melee_of(stats) if melee_of is not None else (0.0, "")
+    melee = min(max(melee, 0.0), 1.0)
+    whole = boss_hits.hit_avoid_kept(stats)
+    out, sizes = [], []
+    for row in rows:
+        bars = sum(bars_of.get(kind, 0.0) * raw * boss_hits.part_factor(kind, origin) / means[kind]
+                   for kind, (raw, origin) in row["hit"].items() if _num(means.get(kind)) > 0)
+        sizes.append(bars)
+        w = whole / len(rows)
+        out += [(w * melee, bars * MONSTER_MELEE_STUN_MORE), (w * (1 - melee), bars)]
+    sizes.sort()
+    full = sum(1 for b in sizes if b >= 1)
+    return [(w, b) for w, b in out if w > 0], (
+        f"{name}'s {len(rows)} blockable damaging skills, each one hit (LOW: no use rates), from {sizes[0]:.0%} to "
+        f"{sizes[-1]:.0%} of the bar (median {sizes[len(sizes) // 2]:.0%}; {full} fill it alone): 0.65 (the game's "
+        f"HeavyStunDamageScalePlayer) x the hit after mitigation / Stun Threshold {threshold:,.0f}, a monster's Physical x2, "
+        f"its Melee x1.33 on {melee:.0%} of hits")
+
+
+def hits_to_fill(buildups: list[tuple[float, float]], grid: int = FILL_GRID) -> float:
+    """The expected hits until the bar fills, each hit drawn from `buildups` [(chance, bars)] (the rest build nothing);
+    inf when no hit builds any (the note above)."""
+    probs: dict[int, float] = {}
+    for w, b in buildups:
+        if w > 0 and b > 0:
+            k = max(1, math.ceil(b * grid - 1e-9))
+            probs[k] = probs.get(k, 0.0) + w
+    hit = sum(probs.values())
+    if hit <= 0:
+        return math.inf
+    hit = min(hit, 1.0)
+    small = sorted((k, p) for k, p in probs.items() if k < grid)
+    need = [0.0] * (grid + 1)
+    for x in range(grid - 1, -1, -1):
+        total = 1.0
+        for k, p in small:
+            if x + k >= grid:
+                break
+            total += p * need[x + k]
+        need[x] = total / hit
+    return need[0]
+
+
+# (PARSE21 r5; the manager 19 Dec 07:43) ONE hit-mix reader for every Heavy Stun reading of blocked / parried hits:
+# the channel's bar, Refutation's buff, a parry's / a Raise Shield tap's / a Runic Reprieve channel's "fills the bar
+# alone" share and the parry part of the stun bar's fill. hit_mix: the preset's skill hits (skill_heavy_buildups), else
+# the per-type averages (heavy_buildups), said. on_worst_preset: the worst-case pinnacle (a composite, no skill list)
+# read on each real preset's own hits and pace (boss_hits.real_readings), the worst taken, the next ones named.
+def hit_mix(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, float]], str]:
+    """([(share of the boss's hits, bars one blocked / parried hit gives)], how) (the note above)."""
+    listed = skill_heavy_buildups(stats, scale)
+    if listed is not None:
+        return listed
+    buildups, how = heavy_buildups(stats, scale)
+    return buildups, how + " (no skill list for this boss: the per-type average hits)"
+
+
+def on_worst_preset(stats: dict, read, show=lambda v: f"{v:.0%}") -> tuple | None:
+    """`read`(stats)'s result (first element the figure, last the how) on the worst real preset when `stats` is the
+    worst-case pinnacle's; None otherwise (the note above)."""
+    from builder.search import boss_hits
+
+    worst = boss_hits._worst()
+    if worst is None or boss_hits.boss_name(stats) != worst or stats.get("_real_read"):
+        return None
+    picks = sorted(((read({**r, "_real_read": True}), name) for name, r in boss_hits.real_readings(stats)),
+                   key=lambda p: -p[0][0])
+    if not picks:
+        return None
+    (first, name), others = picks[0], ", ".join(f"{n}: {show(r[0])}" for r, n in picks[1:4])
+    return (*first[:-1], f"the worst real preset, {name}: {first[-1]}" + (f"; next: {others}" if others else ""))
+
+
 def channel_heavy_stun(stats: dict, scale: float = 1.0) -> tuple[float, float, str]:
     """(share of the fight Heavily Stunned, Heavy Stuns a second, how) for a main skill that channels with the shield raised
     all fight (Resonating Shield): the bar never decays during the channel, so every blocked boss hit adds to it; at a
     full bar 3 s Heavily Stunned (the bar then starts over, as a monster's: MEDIUM), then channelling again."""
     from builder.search import boss_hits
 
-    buildups, how = heavy_buildups(stats, scale)
+    if (worst := on_worst_preset(stats, lambda r: channel_heavy_stun(r, scale))) is not None:
+        return worst
+    buildups, how = hit_mix(stats, scale)
     unavoidable, evadable = boss_hits.shares(stats)
     every = _num(stats.get("enemySkillTime")) or 0.7
     blockable = max(1 - unavoidable - evadable, 0.0)
@@ -2962,14 +3080,14 @@ def channel_heavy_stun(stats: dict, scale: float = 1.0) -> tuple[float, float, s
     mean = sum(w * b for w, b in buildups)
     if blocked <= 0 or mean <= 0:
         return 0.0, 0.0, f"no blocked boss hit builds Heavy Stun ({how})"
-    hits = max(1, math.ceil(1 / mean - 1e-9))
+    hits = max(1.0, hits_to_fill(buildups))
     fill = hits / blocked
     cycle = fill + PLAYER_HEAVY_STUN_SECONDS
     share = PLAYER_HEAVY_STUN_SECONDS / cycle
     return share, 1 / cycle, (
         f"channelling holds the shield raised and the bar never decays: {blocked:.2f} blocked boss hits a second (the "
         f"{blockable:.0%} that are Blockable, one every {every:g} s; no Evasion while raised, so each builds stun: the "
-        f"manager's ruling), {mean:.0%} of the bar each on average ({how}), so a Heavy Stun every {hits} blocked hits ({fill:.1f} s), "
+        f"manager's ruling), {mean:.0%} of the bar each on average ({how}), so a Heavy Stun every {hits:.2f} blocked hits on average ({fill:.1f} s), "
         f"{PLAYER_HEAVY_STUN_SECONDS:g} s each with no attacking, Block or Evasion: {share:.0%} of the fight. Releasing "
         "early to let it decay costs more time (2 s delay + up to 2 s of decay per bar), so not chosen (MEDIUM)")
 
@@ -2977,10 +3095,12 @@ def channel_heavy_stun(stats: dict, scale: float = 1.0) -> tuple[float, float, s
 def parry_heavy_stun(stats: dict, scale: float = PARRY_STUN_THRESHOLD) -> tuple[float, str]:
     """(chance one parry Heavy Stuns you, how): parries come models.PARRY_EVERY (5 s) apart and the bar empties between
     them (the 0.75 s retaliation, the 2 s delay, then at most 2 s at 50% a second), so a parry stuns only when that hit
-    alone fills the bar; the parried hit drawn from the boss's hits by type."""
+    alone fills the bar; the parried hit drawn from the boss's own hits (hit_mix)."""
     from builder.search import boss_hits
 
-    buildups, how = heavy_buildups(stats, scale)
+    if (worst := on_worst_preset(stats, lambda r: parry_heavy_stun(r, scale))) is not None:
+        return worst
+    buildups, how = hit_mix(stats, scale)
     evade, _ = boss_hits.evade_block(stats)
     full = sum(w for w, b in buildups if b >= 1)
     chance = full * (1 - evade)
@@ -3082,7 +3202,10 @@ def raised_tap_heavy_stun(stats: dict, scale: float, taps: float, tap: float = R
 
     if taps <= 0:
         return 0.0, ""
-    buildups, how = heavy_buildups(stats, scale)
+    if (worst := on_worst_preset(stats, lambda r: raised_tap_heavy_stun(r, scale, taps, tap),
+                                 lambda v: f"{v:.1%}")) is not None:
+        return worst
+    buildups, how = hit_mix(stats, scale)
     unavoidable, evadable = boss_hits.shares(stats)
     evade, _ = boss_hits.evade_block(stats)
     every = _num(stats.get("enemySkillTime")) or 0.7
@@ -3114,7 +3237,7 @@ def refutation_heavy_stun(stats: dict, scale: float, buff: float = REFUTATION_BU
     """(seconds into Refutation's buff at which its blocks Heavy Stun you, 0.0 when they don't within the buff; how)."""
     from builder.search import boss_hits
 
-    buildups, how = heavy_buildups(stats, scale)
+    buildups, how = hit_mix(stats, scale)
     unavoidable, evadable = boss_hits.shares(stats)
     evade, _ = boss_hits.evade_block(stats)
     every = _num(stats.get("enemySkillTime")) or 0.7
@@ -3122,12 +3245,12 @@ def refutation_heavy_stun(stats: dict, scale: float, buff: float = REFUTATION_BU
     mean = sum(w * b for w, b in buildups)
     if blocked <= 0 or mean <= 0:
         return 0.0, f"Refutation: no blocked boss hit builds Heavy Stun ({how})"
-    hits = max(1, math.ceil(1 / mean - 1e-9))
+    hits = max(1.0, hits_to_fill(buildups))
     at = hits / blocked
     if at >= buff:
         return 0.0, (f"Refutation's blocks fill {mean * blocked * buff:.0%} of the bar in its {buff:g} s buff ({how}; "
                      f"{blocked:.2f} blocked hits a second): no Heavy Stun")
-    return at, (f"Refutation's blocks Heavy Stun you {at:.1f} s into its {buff:g} s buff (every {hits} blocked hits, "
+    return at, (f"Refutation's blocks Heavy Stun you {at:.1f} s into its {buff:g} s buff (every {hits:.2f} blocked hits on average, "
                 f"{blocked:.2f} a second; {how}): the buff ends there and the stun takes {PLAYER_HEAVY_STUN_SECONDS:g} s")
 
 
@@ -3649,7 +3772,9 @@ def reprieve_heavy_stun(stats: dict, scale: float, paid: float) -> tuple[float, 
     """(share of the fight Heavily Stunned by Runic Reprieve's channels, how) at `paid` channels a second."""
     if paid <= 0:
         return 0.0, ""
-    buildups, how = heavy_buildups(stats, scale)
+    if (worst := on_worst_preset(stats, lambda r: reprieve_heavy_stun(r, scale, paid), lambda v: f"{v:.1%}")) is not None:
+        return worst
+    buildups, how = hit_mix(stats, scale)
     full = sum(w for w, b in buildups if b >= 1)
     share = min(1.0, paid * full * PLAYER_HEAVY_STUN_SECONDS)
     return share, (f"each Runic Reprieve channel ({paid:.2f} a second) blocks one boss hit into Ward with no Heavy Stun "
@@ -5562,7 +5687,7 @@ def stun_bar_fill(stats: dict, *, parries: float = 0.0, parry_scale: float = PAR
     if faster > 0:
         parts.append(f"your Heavy Stun buildup empties {faster:g}% faster (the build's lines; the 2 s hold unchanged, LOW)")
     if parries > 0:
-        buildups, how = heavy_buildups(stats, parry_scale)
+        buildups, how = hit_mix(stats, parry_scale)
         each = _bar_seconds(buildups, evade, faster)
         if each > 0:
             fill += parries * each
@@ -5570,7 +5695,7 @@ def stun_bar_fill(stats: dict, *, parries: float = 0.0, parry_scale: float = PAR
                          "a second" + (f"; {evade:.0%} Evasion's chance to avoid the buildup" if evade > 0 else "") + ")")
     if refutation_period > 0 and refutation_scale > 0:
         at, how = refutation_heavy_stun(stats, refutation_scale, refutation_buff)
-        buildups, _ = heavy_buildups(stats, refutation_scale)
+        buildups, _ = hit_mix(stats, refutation_scale)
         unavoidable, evadable = boss_hits.shares(stats)
         every = _num(stats.get("enemySkillTime")) or 0.7
         blocked = max(1 - unavoidable - evadable, 0.0) * (1 - evade) / every

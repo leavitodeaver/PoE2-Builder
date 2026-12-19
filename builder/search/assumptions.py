@@ -6536,6 +6536,12 @@ def with_main_share(build: Build, stats: dict, main: models.Skill | None) -> dic
     return {**stats, "_main_share": main_time_share(build, main)}
 
 
+# (PARSE21; A67-455) the PoB outputs Hiltless's self hit meets before Life (parse11_lines.self_hit_to_life)
+HILTLESS_POOL_FIELDS = ("Life", "sharedMindOverMatter", "PhysicalMindOverMatter", "EnergyShield",
+                        "EnergyShieldRegenRecovery", "EnergyShieldRecharge", "EnergyShieldRechargeDelay",
+                        "LifeRegenRecovery")
+
+
 def hiltless_blood_loss(build: Build, main: models.Skill | None, texts: list[str], raw: dict, pb: float,
                         how: str) -> tuple[list[dict], list[dict]]:
     """(PARSE20, PARSE14's row) (mods, notes) for Hiltless's "Attacks that consume Blood-Soaked deal 3 to 6 Added Physical
@@ -6545,8 +6551,15 @@ def hiltless_blood_loss(build: Build, main: models.Skill | None, texts: list[str
     if main is None or not any(p11_lines.BLOOD_LOSS_ADDED.match(str(t).strip()) for t in texts):
         return [], []
     consumed = min(max(number(pb), 0.0), 1.0) * sum(max(number(raw.get(k)), 0.0) for k in ("plain", "ready", "sand"))
-    life = number(build.call("stats", fields=["Life"]).get("Life"))
-    adds, notes = p11_lines.blood_loss_added(texts, main.name, consumed, life, how)
+    seen = build.call("stats", fields=list(HILTLESS_POOL_FIELDS))
+    life = number(seen.get("Life"))
+    pools = {"mom": number(seen.get("sharedMindOverMatter")) + number(seen.get("PhysicalMindOverMatter")),
+             "es": number(seen.get("EnergyShield")), "es_regen": number(seen.get("EnergyShieldRegenRecovery")),
+             "es_recharge": number(seen.get("EnergyShieldRecharge")),
+             "es_delay": number(seen.get("EnergyShieldRechargeDelay")),
+             "life_regen": number(seen.get("LifeRegenRecovery")),
+             "uses": number(getattr(build, "attack_self_uses", 0.0))}  # (the self hit's reader's Attack uses, PARSE11)
+    adds, notes = p11_lines.blood_loss_added(texts, main.name, consumed, life, how, pools)  # (PARSE21: A67-455)
     mods = [m for skill, lo, hi in adds for m in (
         models.raw_mod("PhysicalMin", "BASE", lo, skill, tag=p11_lines.BLOOD_LOSS_ADDED_TAG, keywords=["Attack"]),
         models.raw_mod("PhysicalMax", "BASE", hi, skill, tag=p11_lines.BLOOD_LOSS_ADDED_TAG, keywords=["Attack"]))]
@@ -11420,6 +11433,7 @@ class Assumptions:
                                                                 else 1.0), "Attack")
             sh11_life = number(build.call("stats", fields=["Life"]).get("Life"))
             sh11_lost, sh11_notes = p11_lines.attack_self_hit(texts, sh11_uses, sh11_life, sh11_how)
+            build.attack_self_uses = sh11_uses  # (PARSE21: Hiltless's Blood Loss reads the use interval)
             if sh11_lost > 0:
                 sh11_dot = number(build.call("stats", fields=["PhysicalTakenDotMult"]).get("PhysicalTakenDotMult")) or 1.0
                 squall_mods = squall_mods + [models.raw_mod("PhysicalDegen", "BASE", sh11_lost / sh11_dot,
@@ -11996,6 +12010,14 @@ class Assumptions:
                       "_refute_share": refute_plan.guarded if refute_plan is not None else 0.0,
                       "_reprieve_share": (models.number(getattr(build, "reprieve_share", 0.0))
                                           if any(s.name == RUNIC_REPRIEVE for s in found) else 0.0)}
+        # (PARSE21) "Cannot be Light Stunned while Channeling": no Light Stun in the share you channel (recovery's note)
+        if any(recovery_mod.CHANNEL_NO_LIGHT_STUN.match(t.strip()) for t in texts):
+            ch_given = getattr(build, "channelling_share", None)
+            if ch_given is None or str(ch_given[1]).startswith("no line"):
+                ch_given = conditions_mod.channelling_share(build, main.name if main is not None else None,
+                                                            main_time_share(build, main))
+            light_read["_channel_immune_share"] = min(1.0, max(0.0, models.number(ch_given[0])))
+            light_read["_channel_immune"] = True  # (A67-473: Raise Shield / Reprieve time is channel time)
         stunned, stun_rows = recovery_mod.light_stun_lost(light_read)
         # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
         action_raise, action_immune, action_more = 0.0, False, 0.0
@@ -12023,6 +12045,24 @@ class Assumptions:
         if stunned > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * stunned, tag="LightStunned")]
         hand_notes = hand_notes + stun_rows
+        if any(models.FORTIFIED_ON_BLOCK.match(t.strip()) for t in texts):  # (PARSE21 r2: The Celestial Brace)
+            from builder.search import boss_hits as fo_hits, bosses as fo_bosses
+
+            fo_every = fo_bosses.benefit_skill_time(light_read)
+            fo_u, fo_e = fo_hits.shares(light_read)
+            fo_raised = min(max(models.number(light_read.get("_raised_share")), 0.0), 1.0)
+            if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS:  # (a held block channel)
+                fo_raised = 1.0
+            # (PARSE21 r4, the manager 07:31 (1): a small OVER before) no Block while Heavily Stunned, so the raised
+            # share is weighed by the not-stunned share (heavy_stunned_self's channel share, last pass's: a round behind)
+            fo_heavy = getattr(build, "heavy_stunned_self", None)
+            fo_heavy = min(max(models.number(fo_heavy[0]), 0.0), 1.0) if fo_heavy else 0.0
+            fo_q = max(1 - fo_u - fo_e, 0.0) * (1 - fo_hits.evade_block(light_read)[0]) * fo_raised * (1 - fo_heavy)
+            fo_mods, fo_notes = models.fortified_model(texts, fo_every, fo_q, (
+                (f"the shield raised {fo_raised:.0%} of the fight (Raise Shield taps / a held channel)"
+                 + (f", {1 - fo_heavy:.0%} of it not Heavily Stunned (no Block while stunned)" if fo_heavy > 0 else ""))
+                if fo_raised > 0 else "no Raise Shield taps or held block channel"))
+            hand_mods, hand_notes = hand_mods + fo_mods, hand_notes + fo_notes
         # (COV71: Kalisa's Crescendo Pacifies the boss in a cast curse's last 30%, models.kalisas_pacify_model)
         pacify_curses = []
         for pacify_raw in build.call("activeSkills", supportStats=[models.PACIFY_STAT, models.PACIFY_LOCK_STAT])["skills"]:
@@ -16717,16 +16757,25 @@ class Assumptions:
             aa_body = models.number(build.call("stats", fields=[models.ALLY_ARMOUR_FIELD]).get(models.ALLY_ARMOUR_FIELD))
             aa_mods, aa_notes = models.ally_armour_model([e["text"] for e in source_lines], aa_body, forbidden)
             mods, notes = mods + aa_mods, notes + aa_notes
-        if any(models.IGNITE_SPREAD.match(e["text"].strip()) for e in source_lines):  # (PARSE17: Ignite spread, mapping)
+        is_lines = [e["text"] for e in source_lines  # (PARSE21; MECHR42 (2): a trap gem's own line, only as the main)
+                    if not str(e.get("source") or "").startswith("gem:")
+                    or (main is not None and str(e.get("source"))[4:] == main.name)]
+        if any(models.IGNITE_SPREAD.match(str(t).strip()) for t in is_lines):  # (PARSE17: Ignite spread, mapping)
             is_kills = packs_mod.kill_stats(build) if packs_mod.is_mapping_build(build) else {}
             is_seen = build.call("stats", fields=["IgniteDPS", "IgniteChanceOnHit", "IgniteChanceOnCrit", "CritChance"])
             is_crit = min(max(models.number(is_seen.get("CritChance")), 0.0), 100.0) / 100
             is_chance = (models.number(is_seen.get("IgniteChanceOnHit")) * (1 - is_crit)
                          + models.number(is_seen.get("IgniteChanceOnCrit")) * is_crit) / 100
             is_mods, is_notes = models.ignite_spread_model(
-                [e["text"] for e in source_lines], models.number(is_seen.get("IgniteDPS")), is_chance,
+                is_lines, models.number(is_seen.get("IgniteDPS")), is_chance,
                 is_kills.get("_map_size"), is_kills.get("_map_targets"), is_kills.get("_map_fight"),
                 bool(main is not None and getattr(main, "attack", False)), forbidden)
+            # (PARSE21; MECHR42 (1)) its clear-only credit, popped here (after the models' pop) into the clear score
+            from builder.search.objective import pop_clear_added as is_pop
+
+            is_clear = is_pop(is_notes)
+            if is_clear and hasattr(build.objective, "set_clear_added"):
+                build.objective.set_clear_added({**(getattr(build.objective, "clear_added", None) or {}), **is_clear})
             mods, notes = mods + is_mods, notes + is_notes
         build.cond_chains = 0.0  # (PARSE18 row 2: Build.added_stats -> objective.clear_estimate's chains)
         cc_extra = 0.0
@@ -19423,6 +19472,12 @@ class Assumptions:
         enemy_note = packs_mod.enemy_note(self.build)  # (R10 MAP2: a mapping request's map monsters, not the boss)
         rare_note = packs_mod.rare_credit(self.build)  # (R10 MAP2, the manager 17:12 (1): map Rares' lines)
         notes = notes + ([rare_note] if rare_note else [])
+        # (PARSE21 r7: models.time_lines_as_dps) a channelled main scored at PoB's HitSpeed takes its time lines as
+        # "DPS" MORE cuts (speed doesn't reach its hit timer past the minimum channel time)
+        if main and "Channel" in set(skill_types_of(self.build.ctx, main)):
+            hit_speed = number(self.build.call("stats", fields=["HitSpeed"]).get("HitSpeed"))
+            if hit_speed > 0:
+                mods, _ = models.time_lines_as_dps(mods, main)
         return mods, [*([map_note] if map_note else []), enemy_note or bosses.note(boss), boss_pool_note(boss), boss_hits.hits_note(boss)] + notes + condition_notes + grants  # (the boss first)
 
     def poison_other_groups(self, stats: dict, forbidden: set[str],

@@ -155,26 +155,27 @@ def test_bear_endurance_source_switches_the_charge_box_on():
 SPREAD = "Ignites you inflict spread to other Enemies that stay within 1.5 metres for 0.5 seconds"
 BOW = "Ignites inflicted with this Weapon Spread to other Enemies that stay within 2 metres for 0.5 seconds"
 FASTER = "Modifiers which make Ignite deal damage faster also affect how quickly it Spreads"
+CLEAR = "clear_added"  # (objective.CLEAR_ADDED_NOTE; PARSE21, MECHR42 (1))
 
 
 def test_ignite_spread_reaches_the_pack_members_the_main_skill_misses():
     mods, notes = models.ignite_spread_model([SPREAD], 100.0, 0.5, 6.0, 2.0, 10.0, False)
-    # (100 Ignite DPS x 50% x 4 unreached / 2 reached x (1 - 0.5 / 10))
-    assert models.added_total(mods) == pytest.approx(100 * 0.5 * 4 / 2 * 0.95)
+    # (100 Ignite DPS x 50% x 4 unreached / 2 reached x (1 - 0.5 / 10)); PARSE21: clear-only, on the note
+    assert mods == [] and notes[0][CLEAR] == pytest.approx(100 * 0.5 * 4 / 2 * 0.95)
     assert notes[0]["entry"] == models.IGNITE_SPREAD_ENTRY
 
 
 def test_ignite_spread_is_nothing_on_a_boss_or_a_whole_pack_reached():
     assert models.ignite_spread_model([SPREAD], 100.0, 0.5, None, None, None, False) == ([], [])  # (a boss fight)
-    mods, _ = models.ignite_spread_model([SPREAD], 100.0, 0.5, 3.0, 3.0, 10.0, False)
-    assert mods == []
+    mods, notes = models.ignite_spread_model([SPREAD], 100.0, 0.5, 3.0, 3.0, 10.0, False)
+    assert mods == [] and CLEAR not in notes[0]
 
 
 def test_the_weapon_spread_needs_an_attack_and_row_1049_shortens_the_stay():
-    assert models.ignite_spread_model([BOW], 100.0, 1.0, 6.0, 2.0, 10.0, False)[0] == []
-    plain = models.added_total(models.ignite_spread_model([BOW], 100.0, 1.0, 6.0, 2.0, 2.0, True)[0])
-    sped = models.added_total(models.ignite_spread_model(
-        [BOW, FASTER, "Ignites you inflict deal Damage 100% faster"], 100.0, 1.0, 6.0, 2.0, 2.0, True)[0])
+    assert CLEAR not in models.ignite_spread_model([BOW], 100.0, 1.0, 6.0, 2.0, 10.0, False)[1][0]
+    plain = models.ignite_spread_model([BOW], 100.0, 1.0, 6.0, 2.0, 2.0, True)[1][0][CLEAR]
+    sped = models.ignite_spread_model(
+        [BOW, FASTER, "Ignites you inflict deal Damage 100% faster"], 100.0, 1.0, 6.0, 2.0, 2.0, True)[1][0][CLEAR]
     assert plain == pytest.approx(200 * (1 - 0.5 / 2)) and sped == pytest.approx(200 * (1 - 0.25 / 2))
 
 

@@ -3612,26 +3612,45 @@ class Gems:
                 kept, low, high = (top if state == "paid" else None), have, top
                 whys = [f"level {top}: {state}{': ' + why if why else ''}"]
                 nonmono = relevel_nonmono_on()
-                if state == "unpaid" or (state == "worse" and nonmono):
+
+                def back_or_keep(level: int, state: str) -> bool:
+                    """(PARSE21; FIX186B's uncovered RELEVEL_NONMONO branch, an UNDERCOUNT of gem levels) Put trial
+                    `level` back; a "worse" one whose old level then settles no better (RELEVEL_SAME_SETTLE, as
+                    _drift_not_level) is re-committed and judged paid: True. Else False (left put back)."""
+                    trial_score = build.score
                     put_back()
-                    high = top - 1
-                    while low < high:  # the highest payable level in (have, top)
-                        mid = (low + high + 1) // 2
-                        state, why = trial(mid)
-                        whys.append(f"level {mid}: {state}{': ' + why if why else ''}")
-                        if state == "paid":
-                            kept, low = mid, mid
-                        else:
-                            put_back()
-                            high = mid - 1
-                            if state == "worse" and not nonmono:
-                                break  # (paid but worse: lower levels are not tried further)
-                    if kept is not None and kept != mid:
-                        new = [dict(g) for g in old]
-                        new[i]["level"] = kept
-                        build.set_group(index=index, gems=new)
-                        if self.resolve is not None:
-                            self.resolve()
+                    if state != "worse" or not self._drift_not_level(trial_score):
+                        return False
+                    new = [dict(g) for g in old]
+                    new[i]["level"] = level
+                    build.set_group(index=index, gems=new)
+                    self.resolve()
+                    tried[level] = ("paid", "", self._curse_cap(name))
+                    whys.append(f"level {have} settles as low ({build.score:.5f}): level {level}'s drop was the "
+                                "settle's")
+                    return True
+
+                if state == "unpaid" or (state == "worse" and nonmono):
+                    if back_or_keep(top, state):
+                        kept = top
+                    else:
+                        high = top - 1
+                        while low < high:  # the highest payable level in (have, top)
+                            mid = (low + high + 1) // 2
+                            state, why = trial(mid)
+                            whys.append(f"level {mid}: {state}{': ' + why if why else ''}")
+                            if state == "paid" or back_or_keep(mid, state):
+                                kept, low = mid, mid
+                            else:
+                                high = mid - 1
+                                if state == "worse" and not nonmono:
+                                    break  # (paid but worse: lower levels are not tried further)
+                        if kept is not None and kept != mid:
+                            new = [dict(g) for g in old]
+                            new[i]["level"] = kept
+                            build.set_group(index=index, gems=new)
+                            if self.resolve is not None:
+                                self.resolve()
                 elif state == "worse":
                     trial_score = build.score
                     put_back()
