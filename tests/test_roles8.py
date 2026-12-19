@@ -161,7 +161,9 @@ def test_each_charge_source_the_build_can_take_is_tried_and_the_build_restored(s
     assert any("gloves essence" in s and tried[s]["with"]["charges"] == pytest.approx(0.27) for s in tried)
     assert any("amulet corruption" in s and tried[s]["with"]["charges"] == pytest.approx(0.17) for s in tried)
     assert not any("belt" in s.lower() for s in tried)
-    assert any("belt" in r["source"].lower() and "your Belt is your own, required or locked" in r["why"] for r in rows)
+    # (ROLES11, the manager 19 Dec row 3: the note names WHICH reason keeps the slot; Bijouborne is required here)
+    assert any("belt" in r["source"].lower() and "your Belt is required by your request: not tried" in r["why"]
+               and r["not_tried"] == "kept" for r in rows)
     # with / without: the charms' uses and Cast on Charm Use's trigger rate
     assert tried["Elevore"]["without"]["spells"] == [("Despair", 0.027)]
     assert tried["Elevore"]["with"]["spells"] == [("Despair", pytest.approx(0.127))]
@@ -174,7 +176,7 @@ def test_each_charge_source_the_build_can_take_is_tried_and_the_build_restored(s
     notes = charm_feed.source_notes(rows)
     assert any(n.startswith("Charm charges: Elevore in Helmet") and "With it:" in n and "Without it:" in n
                and "Cast on Charm Use triggers Despair" in n for n in notes)
-    assert any("Vale Shelter" in n and "what it displaces not priced: LOW" in n for n in notes)
+    assert any("Vale Shelter" in n and "what it would replace isn't counted" in n for n in notes)  # (ROLES10 wording)
 
 
 def test_no_charm_worn_or_switched_off_no_round(sources, monkeypatch):
@@ -276,8 +278,9 @@ def test_the_charm_for_the_biggest_weakness_is_offered_with_the_best_source(sour
     b = search.build
     assert b.equipped["Charm 1"].name == "Ruby Charm" and b.score == 10.0 and not hasattr(b, charm_feed.CHARM_CHARGE_TRIAL)
     notes = charm_feed.weakness_notes(rows)
-    assert any(n.startswith("Charm for your weakness Ignite") and "Dousing Charm in Charm 1 in place of your Ruby Charm"
-               in n and "Offered for the weakness, not the score" in n for n in notes)
+    # (ROLES10: the note in THE USER's words)
+    assert any(n.startswith("Weakness: ") and "a Dousing Charm in Charm 1, in place of your Ruby Charm" in n
+               and "offered to cover the weakness, not for the score" in n and "weight" not in n for n in notes)
 
 
 def test_a_slot_past_the_charm_limit_is_never_used(sources, monkeypatch):

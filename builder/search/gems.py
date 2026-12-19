@@ -4390,18 +4390,31 @@ class Gems:
             build.restore(snap)
         return None
 
-    def _unfed_now(self, index: int, row: dict) -> tuple[str, float]:
+    def _unfed_now(self, index: int, row: dict) -> tuple[str, float] | None:
         """(ROLES7) (the spell an unfed_metas group holds now, its trigger rate in build.trigger_rates); the seeded
-        spell at 0 when the group or the rates can't be read."""
+        spell at 0 when the group or the rates can't be read. (ROLES10) None when the group no longer holds the row's
+        meta with a spell: a later kept trial put another item in the slot (POE2T34242: the note named Barrier
+        Invocation holding Snap beside the kept amulet's empty Cast on Minion Death group, same index)."""
         from builder.search.charm_feed import spell_of, spell_rate
 
         spell = row.get("spell")
         try:
-            group = next((g for g in self.build.groups() if g.get("index") == index), None)
-            spell = (spell_of(group) if group is not None else None) or spell
+            groups = self.build.groups()
         except Exception:  # noqa: BLE001 (a stand-in build with no groups)
-            pass
+            return spell, spell_rate(self.build, spell)
+        group = next((g for g in groups if g.get("index") == index), None)
+        if group is None or not group.get("gems") or group["gems"][0].get("name") != row.get("meta"):
+            return None
+        spell = spell_of(group)
+        if not spell:
+            return None
         return spell, spell_rate(self.build, spell)
+
+    def unfed_held(self) -> list[str]:
+        """(ROLES10, the manager 19 Dec 05:36 (3)) The unfed metas the build's groups still hold with a spell (_unfed_now),
+        sorted: what a trace names. A row a later kept trial replaced (another item in the slot) isn't listed."""
+        return sorted(row["meta"] for index, row in getattr(self, "unfed_metas", {}).items()
+                      if self._unfed_now(index, row) is not None)
 
     def role_notes(self) -> list[str]:
         """(ROLES1) Plain result notes: each granted meta holding a spell its Energy doesn't trigger yet (unfed_metas),
@@ -4416,7 +4429,10 @@ class Gems:
             # (ROLES7, POE2T33382: the row is written when the spell is seeded, at the Energy read THEN; later rounds
             # (a charm that now fires through "taken as", a gear pick) can feed it, and the note said "0 times" beside
             # the trigger note's 0.027/s. The spell the group holds NOW, at the build's final trigger rate)
-            spell, rate = self._unfed_now(index, row)
+            now = self._unfed_now(index, row)
+            if now is None:  # (ROLES10: the group holds another meta, or no spell, now)
+                continue
+            spell, rate = now
             if rate > 0:
                 notes.append(f"{row['meta']}: holds {spell}, triggered {rate:.3f} times a second in this build (its "
                              f"Energy at the build's own rate; seeded while it read 0: {row['energy']}). More of its "
@@ -4431,6 +4447,7 @@ class Gems:
             notes.append(f"{', '.join(row['skills'])}: no combat role read from its game data ({'; '.join(row['checked'])}); "
                          "scored by the whole build with a full set of supports, never treated as utility (a question "
                          "for THE USER)")
+        # (ROLES11: the stored notes keep their tags for the auditors; the page drops them, report.display)
         return notes
 
     def spirit_vessel_round(self, group: dict, deadline: float) -> bool:

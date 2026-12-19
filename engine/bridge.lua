@@ -5773,6 +5773,21 @@ end
 -- instead, at the same level (item.grantedSkills, which CalcSetup reads; PoB's parsed mods stay as they are). The Voltaic Staff's castable Lightning Bolt is LightningBoltPlayer; PoB's
 -- lookup ends on Choir of the Storm's triggered UniqueBreachLightningBoltPlayer for every carrier. PoB keeps the tag on the line (Item.lua 991-994) and writes it back on export.
 local ledgerSkillInstalled = false
+-- (ROLES12, installLedgerSkill's note) { line = a lower-case Lua pattern of the item's trigger line, skillId = the
+-- grant PoB makes castable } for granted skills the game makes trigger-only
+bridge.itemTriggerGrants = {
+	{ line = "^trigger spark skill on killing a shocked", skillId = "SparkPlayer" },
+	-- Dusk Vigil: UniqueTriggerEmberFusilladeOnSpellCast1 grants UniqueDuskVigilTriggeredBlazingClusterPlayer (Spell,
+	-- Triggered, InbuiltTrigger; its one grant source, checked: ModGrantedSkills / ItemInherentSkills, scratch/roles12/
+	-- dvmgs.py); PoB grants the castable EmberFusilladePlayer. Only its group's press / cost change: dusk_vigil_model rates it
+	{ line = "^trigger ember fusillade skill on casting a spell", skillId = "EmberFusilladePlayer" },
+	-- Decompose: Corpsewade (UniqueTriggerDecomposeOnStep1, "Trigger Decompose every 1.2 metres travelled") and the
+	-- Bloodforged boots prefix (ConquerorsBootsDecompose1, "Grants Skill: Decompose") both grant CorpsewadeCorpseCloudPlayer
+	-- (Triggered, InbuiltTrigger, its own travel trigger); no mod or base grants the castable CorpseCloudPlayer PoB gives
+	-- (checked: every ModGrantedSkills / ItemInherentSkills row of either effect, scratch/roles12/cc.py; the ROLES12 sweep,
+	-- scratch/roles12/sweep.py). So any item's Decompose grant is triggered
+	{ line = "^grants skill: .*decompose$", skillId = "CorpseCloudPlayer" },
+}
 local function installLedgerSkill()
 	local class = not ledgerSkillInstalled and common and common.classes and common.classes.Item
 	if not class or not class.BuildModList then
@@ -5808,6 +5823,31 @@ local function installLedgerSkill()
 			for _, granted in ipairs(self.grantedSkills) do
 				if granted.skillId == parryOf.from then
 					granted.skillId = parryOf.id
+				end
+			end
+		end
+		-- (ROLES12) a granted skill the game makes TRIGGER-ONLY, which PoB grants as the castable gem: Earthbound's
+		-- "Trigger Spark Skill on killing a Shocked Enemy" grants UniqueEarthboundTriggeredSparkPlayer (Spell, Triggered,
+		-- InbuiltTrigger: game 27491293 ModGrantedSkills row 7, Mods UniqueTriggerSparkOnKillingShockedEnemy1; the one
+		-- Spark-granting mod or base, checked: every ModGrantedSkills / ItemInherentSkills row whose GemEffects name a
+		-- Spark effect, scratch/roles12/eb3.py), but PoB has no such entry and its "Grants Skill: Level (1-20) Spark"
+		-- gives SparkPlayer, a castable spell with a Mana cost (COV79 GRANT_VARIANTS_CHECKED: equal stats). Its grant
+		-- is marked triggered (Item.lua 2854 -> CalcSetup 1963 activeGemInstance.triggered), so useRates / activeSkills
+		-- read it as item-triggered (ROLES11: no press, no cost, not a Spell you cast); models.item_trigger_model rates it
+		if rawget(self, "grantedSkills") then
+			for _, rule in ipairs(bridge.itemTriggerGrants) do
+				local carried = false
+				for _, kind in ipairs({ "explicitModLines", "implicitModLines", "enchantModLines" }) do
+					for _, modLine in ipairs(rawget(self, kind) or { }) do
+						carried = carried or (type(modLine.line) == "string" and modLine.line:lower():match(rule.line) ~= nil)
+					end
+				end
+				if carried then
+					for _, granted in ipairs(self.grantedSkills) do
+						if granted.skillId == rule.skillId then
+							granted.triggered = true
+						end
+					end
 				end
 			end
 		end
@@ -12187,6 +12227,22 @@ function bridge.useRates(args)
 				entry.triggered = (types[SkillType.Triggered] or (skill.skillFlags and skill.skillFlags.triggered)) and true or nil
 				entry.channel = types[SkillType.Channel] and true or nil
 			end
+			-- (ROLES11; MECHR42's side finding, real PoB POE2T34246: a ring's "Curse ... with Enfeeble on Hit" Enfeeble was
+			-- charged 41 Mana every 8 s as a press and counted as a Spell you cast: Boneshatter 24.93 -> 18.36) a skill an
+			-- ITEM LINE triggers (PoB's ExtraSkill with triggered = true: ModParser triggerExtraSkill, which CalcSetup 1963
+			-- copies to the gem instance; PoB reads it in CalcTriggers 43 only, so neither flag nor cost reached this row)
+			-- is triggered: "Triggering a Skill does not count as using it" (KeywordPopups 196, Trigger), and it has NO COST
+			-- (0.5.0 lines 451 / 989: "item-inherent Skills, and any Triggered Skills from Support Gems and other sources"
+			-- had no cost; 1.0.0 line 874: inherently Triggered Skills with 0 Mana Cost "now have no Cost", so added costs
+			-- don't reach them either; MEDIUM: no line names an item's curse trigger by name). PoB's own costs for the row
+			-- are kept as itemTriggerCost (traces); every cost field the readers use is zeroed.
+			local src = skill.activeEffect and skill.activeEffect.srcInstance
+			if src and src.triggered then
+				entry.itemTriggered = true
+				entry.itemTriggerCost = setmetatable({ mana = entry.manaCost, life = entry.lifeCost }, { __jsontype = "object" })
+				entry.manaCost, entry.lifeCost, entry.manaPerSecond, entry.lifePerSecond = 0, 0, 0, 0
+				entry.esPerSecond, entry.rageCost, entry.baseManaCost, entry.wardCost = nil, nil, nil, nil
+			end
 			if set and set.constantStats then
 				local okOrb, orbStats = pcall(calcLib.buildSkillInstanceStats, skill.activeEffect,
 					skill.activeEffect.grantedEffect, set, env.useAltGemQualityStats)
@@ -13628,6 +13684,11 @@ function bridge.activeSkills(args)
 			grantedBySupport = types[SkillType.SkillGrantedBySupport] and true or nil,
 			-- (MECHBB4) triggered by its own source (InbuiltTrigger): no meta gem triggers it (models.energy_model)
 			inbuiltTrigger = types[SkillType.InbuiltTrigger] and true or nil,
+			-- (ROLES11: useRates' itemTriggered) triggered by an ITEM LINE (PoB's ExtraSkill triggered = true, ModParser
+			-- triggerExtraSkill: "Curse Enemies with Enfeeble on Block", "Trigger Level N X on Hit" ...), which its skill
+			-- types don't say: not a use of yours (KeywordPopups 196, Trigger): models.different_skills_counts
+			itemTriggered = (activeSkill.activeEffect and activeSkill.activeEffect.srcInstance
+				and activeSkill.activeEffect.srcInstance.triggered) and true or nil,
 			-- (MECHB37, models.cannons_ready_model) used by a totem (PoB's totem flag or UsedByTotem), and an Attack the
 			-- player fires projectiles with (Projectile, CrossbowSkill or GroundTargetedProjectile: "Totems only use
 			-- Skills when you fire an Attack Projectile"; patch 0.2.1 / 0.5.0: skills firing upwards count). (MECHB54;
@@ -15564,6 +15625,9 @@ function bridge.facts(args)
 				enabled = gem.enabled ~= false,
 				skillTypes = skillTypeList(effect and effect.skillTypes),
 				tags = gem.gemData and keyList(gem.gemData.tags) or { },
+				-- (ROLES12) an item line triggers it (CalcSetup's activeGemInstance.triggered: ModParser triggerExtraSkill or
+				-- itemTriggerGrants): no button (constraints.presses)
+				itemTriggered = gem.triggered and true or nil,
 			}
 		end
 		-- (SEARCH61; RAMP11 / the manager 4 Dec 12:33: a group holding a meta gem names the meta first, but the skill PoB

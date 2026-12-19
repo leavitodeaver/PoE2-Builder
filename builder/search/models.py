@@ -436,6 +436,9 @@ class Skill:
     # (PARSE2) an Attack that can Repeat (bridge activeSkills repeatableAttack: Barrageable or Multicastable, not
     # NonRepeatable / Instant / Channelling / Triggered, KeywordPopups Repeat): lioneye_model
     repeatable_attack: bool = False
+    # (ROLES11) triggered by an item line (bridge activeSkills itemTriggered: PoB's ExtraSkill triggered = true), which its
+    # skill types don't say: no use of yours (KeywordPopups 196, Trigger) and no cost (useRates zeroes it, the bridge's note)
+    item_triggered: bool = False
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -454,7 +457,8 @@ class Skill:
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
                    raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"),
                    None, number(raw.get("projectileMore")) or 1.0,
-                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack")),
+                   bool(raw.get("itemTriggered"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -4968,7 +4972,7 @@ def decompose_travel_note(texts: list[str], supply: float, every: float, dodge_m
     return [{"label": "Corpsewade: Decompose every metre travelled*", "value": "0 in the headline",
              "confidence": "LOW", "entry": DECOMPOSE_ENTRY,
              "basis": (f"its line triggers Decompose every {step:g} m travelled; how far you move in a boss fight is the "
-                       "game's (no data gives it), so no uses are added (the Decompose you press is counted, held to "
+                       "game's (no data gives it), so no uses are added (a Decompose gem you press is counted, held to "
                        f"the corpses). Row (LOW, RESEARCH38 R38-18): a {dodge_metres:g} m dodge roll "
                        f"{dodge_share / every if every > 0 else 0:.2f} a second ({dodge_how}) makes "
                        f"{steps:.2f} Decompose/s, each needing a corpse ({supply:.3g}/s there): {row:.2f}/s{rows}"),
@@ -42128,10 +42132,19 @@ ITEM_TRIGGERS = (
     (re.compile(r"^Trigger Lightning Bolt Skill on Critical Hit$", re.I), "Lightning Bolt", "crit", 0.5, None),
     (re.compile(r"^Hits with this Weapon have (\d+(?:\.\d+)?)% chance to Trigger Molten Shower per (\d+) Strength$", re.I),
      "Molten Shower", "weapon_hit", 0.25, "Str"),
+    # (ROLES12) Earthbound: its Spark (the bridge's itemTriggerGrants marks PoB's castable copy triggered) at the build's
+    # kills of Shocked enemies (stats[SHOCKED_KILLS_KEY], the caller's conditions.kill_events), no Cooldown (game
+    # 27491293 GrantedEffectsPerLevel UniqueEarthboundTriggeredSparkPlayer: Cooldown 0, StoredUses 0)
+    (re.compile(r"^Trigger Spark Skill on killing a Shocked (?:Enemy|Target)$", re.I), "Spark", "kill", 0.0, None),
 )
+# (ROLES12) the key the caller puts (kills of Shocked enemies a second, how) under for Earthbound's trigger
+SHOCKED_KILLS_KEY = "_shocked_kills"
+# granted copies the bridge marks item-triggered: found by that flag too (a Spark gem shares the id SparkPlayer)
+ITEM_TRIGGER_FLAGGED = frozenset({"Spark"})
 # (MECHB86) each one's granted effect id: its copies are found by it, never by name (the gem Lightning Bolt,
 # LightningBoltPlayer, shares Choir's bolt's name: MECHB85's POE2T5931), and its rate goes to their groups only
-ITEM_TRIGGER_IDS = {"Lightning Bolt": "UniqueBreachLightningBoltPlayer", "Molten Shower": "TriggeredMoltenShowerPlayer"}
+ITEM_TRIGGER_IDS = {"Lightning Bolt": "UniqueBreachLightningBoltPlayer", "Molten Shower": "TriggeredMoltenShowerPlayer",
+                    "Spark": "SparkPlayer"}
 
 
 def granted_copy(skill: "Skill", name: str, skill_id: str | None) -> bool:
@@ -42151,14 +42164,21 @@ def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main:
         if match is None:
             continue
         sid = ITEM_TRIGGER_IDS.get(name)
-        if main is not None and granted_copy(main, name, sid) and main.skill_id:  # (MECHB86: granted_main_model's)
+        flagged = name in ITEM_TRIGGER_FLAGGED  # (ROLES12) only the bridge-flagged copies; the main one too (no other rate)
+        if main is not None and granted_copy(main, name, sid) and main.skill_id and not flagged:  # (MECHB86)
             continue
         copies = [s for s in skills if granted_copy(s, name, sid) and s.group is not None
-                  and (main is None or s.group != main.group)]
+                  and (s.item_triggered if flagged else (main is None or s.group != main.group))]
         granted = copies[0] if copies else None
         if granted is None:
             continue
-        if event == "crit":
+        if event == "kill":
+            got = stats.get(SHOCKED_KILLS_KEY) or (0.0, "the build's kills weren't read: 0")
+            rate = max(number(got[0]), 0.0)
+            how = (f"your kills of Shocked enemies ({got[1]}); each Spark starts where the enemy died and is taken to "
+                   "reach the boss as your own cast's Sparks do (MEDIUM-LOW)" if rate > 0 else
+                   f"no kills of Shocked enemies: 0 ({got[1]})")
+        elif event == "crit":
             rate = crits_per_second(stats) if main is not None else 0.0
             how = (f"the main skill's crits ({rate:.2f} a second: speed x hit chance x crit chance)" if rate > 0 else
                    "the main skill doesn't crit: 0")
@@ -42177,7 +42197,8 @@ def item_trigger_model(texts: list[str], stats: dict, skills: list[Skill], main:
                       f"{'y' if len(copies) == 1 else 'ies'})" if hand < 1 else "") if hits > 0 else
                    "the main skill isn't an Attack with this weapon: 0 (no flat rate)")
         uses = number(stats.get("Speed"))  # (MECHB37: the cooldown's dead time, not min(rate, 1 / Cooldown))
-        capped = cooldown_trigger_rate(uses, rate / uses, cooldown) if uses > 0 and rate > 0 else 0.0
+        capped = (rate if event == "kill" and cooldown <= 0 else  # (ROLES12: kills aren't the main's uses)
+                  cooldown_trigger_rate(uses, rate / uses, cooldown) if uses > 0 and rate > 0 else 0.0)
         # (MECHB86) the rate on the granted copies' groups only (a gem of the same name keeps its own)
         mods += ([m for c in copies for m in in_group(trigger_rate(name, capped), c.group, {name})] if sid
                  else trigger_rate(name, capped))
@@ -42745,8 +42766,9 @@ def dusk_vigil_model(texts: list[str], stats: dict, skills: list[Skill], main: S
     """Dusk Vigil's triggered Embers (comment above): (lines, notes, groups for Full DPS, the main skill's DPS scale)."""
     if not any(DUSK_VIGIL.search(t.strip()) for t in texts):
         return [], [], set(), 1.0
-    granted = next((s for s in skills if s.name == EMBER_SKILL and s.group is not None
-                    and (main is None or s.group != main.group)), None)
+    # (ROLES12) the staff's copy first (the bridge's itemTriggerGrants flag): a side Ember Fusillade gem isn't the staff's
+    granted = next((s for s in sorted(skills, key=lambda s: not s.item_triggered) if s.name == EMBER_SKILL
+                    and s.group is not None and (main is None or s.group != main.group)), None)
     if granted is None:
         return [], [], set(), 1.0
     label = "Ember Fusillade from Dusk Vigil*"
@@ -44167,7 +44189,9 @@ def different_skills_counts(skills: list[Skill], main: Skill | None, persistent:
     """The different Non-Instant Spells and Attacks the build uses per 8 s, as model inputs (see above). `fight`: family
     10's real-fight context (fight_ramp.recent_fight), None for the steady counts."""
     def used(s: Skill, window: float = DIFFERENT_WINDOW) -> bool:
-        if (s.triggered or s.name in TRIGGERED_BY_NAME or s.name in persistent or (s.cast_time or 0.0) <= 0
+        # (ROLES11, POE2T34246: a ring's on-Hit Enfeeble counted as a Spell you cast) item_triggered: an item line's trigger
+        if (s.triggered or s.item_triggered or s.name in TRIGGERED_BY_NAME or s.name in persistent
+                or (s.cast_time or 0.0) <= 0
                 or cast_by_totem(skills, s)):
             return False
         if main is not None and s.name == main.name:

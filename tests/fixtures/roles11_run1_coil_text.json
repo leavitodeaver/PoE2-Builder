@@ -1,0 +1,996 @@
+{
+"notes": [
+"No build that meets every requirement was found in this search; this is the closest one (1 requirement not met, listed below). The cheapest relaxations say what to change; more search time can also help.",
+"Passive tree: GGG's 1.0 PREVIEW tree (their export 1.0.0-preview-73854d1), subject to change before and at launch; node names, values and paths may differ in the released game.",
+"Priced on: Conquerors of Wraeclast (poe.ninja)",
+"Prices: the rare price model's trade samples cover rares with at most 4 tier-1 lines (4 tier-1/2 lines, 4 lines in all), fewer for some item kinds: a rare beyond the samples of its kind is an extrapolation, labelled on its item and in the Budget check, and may be priced far too low (check the trade site).",
+"Passive points: no Martyr of the First Edict point counted (set 1 once your league has a Martyr and you have opened the Fortress)",
+"* This result maximizes the geometric mean of boss DPS and clear speed. PoB doesn't model clear speed, so it is an estimate (PLAN.md \u00a75.5): monster life cleared per second in a typical map pack, from the main skill's damage, area, projectiles, chain, pierce and fork, its use speed and movement speed. Treat clear numbers as approximate (confidence: low).",
+"Starting the PoB workers' search code took 75 s of the time asked (loading the search modules on a busy PC); the probes and finalize were planned on the time left after it.",
+"From Nothing (Jewel 23788) lets the tree take 3 passives without a connection; taking the jewel out drops them",
+"WARNING: Sandblast's group (side) has 5 empty support sockets: the full fill's time ran out; the light fill (one ranking and up to 3 real trials a socket) its time window ran out before this socket",
+"WARNING: Valako's Charge's group (side) has 5 empty support sockets: the full fill's time ran out; the light fill (one ranking and up to 3 real trials a socket) its time window ran out before this socket",
+"WARNING: Sword Slash's group (side) has 5 empty support sockets: the full fill's time ran out; the light fill (one ranking and up to 3 real trials a socket) its time window ran out before this socket",
+"WARNING: Into the Breach's group (side) has 5 empty support sockets: the full fill's time ran out; the light fill (one ranking and up to 3 real trials a socket) its time window ran out before this socket",
+"Not proposed: Ancestral Warrior Totem. Not a trigger the search sets up yet: a totem whose spirit warriors use socketed Attacks, consuming 3 Endurance Charges.",
+"Not proposed: Animus Splinters. Not a trigger the search sets up yet: a pressed meta, no Energy: spends Runic Ward equal to its socketed skills' total cost to make a short-lived copy of you that uses one socketed skill once (not Channelled, Remote, Cooldown, Conditional or Minion skills; game files ActiveSkills animus_splinters); crafted from Expedition Remnants (Runeshape recipes 3SlotAnimusSplinters1 / 6SlotLevel20AnimusSplinters1; 0.5.0 notes; core since 0.5.5). Priced when the build has it (MECH138's animus_splinters_model: presses from its cooldown and the free Runic Ward); the search doesn't propose it yet.",
+"Not proposed: Blasphemy. Not a trigger the search sets up yet: turns socketed Curses into Auras (60 Spirit per Curse): a Spirit choice, not a trigger (the Spirit step, gems.blasphemy_option).",
+"Not proposed: Feral Invocation. Not modeled yet: a clone uses its socketed Attacks (Energy cost per 10 ms of base attack time; 1 Energy per 20 Mana spent): the Energy model prices triggered Spells only so far.",
+"Not proposed: Ferocious Roar. Not a trigger the search sets up yet: a Bear Warcry: Rage per enemy Power and Armour Break (the roar round, gems.roar_round; roar_model), or a socketed human-form Warcry it triggers (PoB prices that as a support; the search doesn't propose Warcries yet).",
+"Not proposed: Hand of Chayula. Not a trigger the search sets up yet: a Strike that triggers socketed Marks with increased effect (the marks round; the increased effect isn't read).",
+"Not proposed: Mortar Cannon. Not a trigger the search sets up yet: a Ballista Totem that uses socketed Grenade skills.",
+"Not proposed: Pounce. Not a trigger the search sets up yet: a Werewolf slam that triggers a socketed Mark on the highest-rarity enemy hit (the marks round, gems.mark_round).",
+"Not proposed: Weaver's Trap. Not a trigger the search sets up yet: throws all socketed Traps at once, spending their cooldowns, at 70% of the SUM of their base costs a use (bridge installWeaverTrapCost / weaverSumCosts; UNVERIFIED, weaver_cost_notes); PoB prices each socketed trap at its throw rate with the hidden support's +10% cooldown speed; the weaver round (gems.weaver_round) tries it in front of the main traps.",
+"Flask 1 (Opportunity): Charge generation keeps its effect up 0% of a boss fight (no kills refill it), so its effect isn't counted and its slot is left switched off in the code",
+"Flask 2 (Magic Flask): its effect is up 13% of a boss fight, and the DPS above counts it at that share; the code leaves its slot switched on, so PoB itself counts it whole",
+"Charm 1 (Botanic Amethyst Charm of the Plentiful): Charge generation keeps its effect up 2% of a boss fight (no kills refill it), so its effect isn't counted and its slot is left switched off in the code",
+"Charm 2 (Botanic Amethyst Charm of the Copious): Charge generation keeps its effect up 2% of a boss fight (no kills refill it), so its effect isn't counted and its slot is left switched off in the code",
+"Charm 3 (Natural Ruby Charm of the Endless): Charge generation keeps its effect up 0% of a boss fight (no kills refill it), so its effect isn't counted and its slot is left switched off in the code",
+"Charm 4 (Natural Sapphire Charm of the Perpetual): Charge generation keeps its effect up 0% of a boss fight (no kills refill it), so its effect isn't counted and its slot is left switched off in the code",
+"Charm 5 (Evergreen Topaz Charm of the Surgeon): Charge generation keeps its effect up 3% of a boss fight (no kills refill it), so its effect isn't counted and its slot is left switched off in the code",
+"Cast on Charm Use: the build's charms already spend 0.127 charges a second against the boss, so the charm feed left them as they are (ROLES3)",
+"Cast on Charm Use: holds Despair, the spell that adds most once it triggers, but it triggers 0 times in this build (no charm is used against the boss: no Energy (none equipped, or none makes the charges it needs)). It counts at the build's own trigger rate; a source of its Energy (for Cast on Charm Use: charm charges, from passives, charm mods, kills or Bounty) makes it count (ROLES1)",
+"* Boss: Pinnacle (worst case): Fire 45% / Cold 45% / Lightning 45% / Chaos 25% (assumed, since PoB doesn't model it: the highest of each among the 12 real presets (poe2db's monster rows, read 12 Nov 2026 (game 0.5.5), RESEARCH9; MEDIUM-HIGH), not PoB's default Pinnacle 50/50/50; Penetration stops at 0% (PoB and the game agree). Other pinnacles differ: elemental damage moves up to x2.3 between them. Life 9,461,668 at level 82; Monster Category none (chosen: no 'against <category>' line applies); stun threshold 2275% (PoB's buildup x0.41); Heavy Stun 4 s; Energy Shield 8.5% of Life (MEDIUM-LOW), so Culling Strike takes 4.6086% of the pool, not 5% (a cull needs the boss's Energy Shield down to the cull share (LOW: one player report, forum 3868171; RESEARCH40 R40-8); if a cull ignored ES the same 4.6086%, as its ES is gone first and never regained); hits every 0.51 s for defences, every 2.1 s for \"when hit\" benefits (LOW); add kills 0.00/min (no killable adds with a known rate against Pinnacle (worst case) (research #19 / #66)); Armour 9,675 (+80%) and Evasion 1,317 (+40%) over the level-82 monster table (the highest of each, per form: Olroth's Armour +80%, the King's first form's Evasion +40%; MonsterTypes, MEDIUM-HIGH), no penetration of your elemental resistances (none found on any preset, MEDIUM); PoB's Pinnacle preset (PoE1 bosses' averages): Armour 8,062, Evasion 1,175 and 3% penetration of your Fire / Cold / Lightning resistances (about 12% more elemental damage taken at 75%), not used; an invented worst case (the user, 12 Nov 2026): resistances: Fire / Cold / Lightning 45 / 45 / 45: the highest of each (Fire: the Arbiter of Ash and the Aberration; Cold: Olroth; Lightning: the Arbiter of Divinity); Chaos 25: the user's choice (12 Nov 2026), no real pinnacle has any (checked: MonsterResistances, the boss .ot files, PinnacleAtlasBoss, poe2db), 25 matching the largest map / area 'additional chaos resistance' mods in the game data (+25), whether or not they reach a pinnacle arena (UNVERIFIED that they do); Life: the Arbiter of Ash's 9,461,668 (it cuts both ways: fight length against ramp-up; the old default's); Monster Category: none: no 'against <category>' line applies (Demon, Humanoid, Beast, Construct and Undead lines all read 0); stun threshold: 2275% (The Bodach), the highest; Heavy Stun duration: 4 s (BossBase's, every preset but Olroth's 6.07 s): the shortest, worst for the player; Energy Shield from Life: 33% (Atziri, the Red Queen): the highest, so Culling Strike's share of the pool is the smallest; immunities: none (within reason: Zarokh's Freeze / Electrocute immunity would zero those builds); adds: none: on-kill lines read 0 (the King's totems and Atziri's acolytes left out); hits: each damage type at the biggest any preset deals (Physical: Xesht, We That Are One, Fire: Xesht, We That Are One, Cold: The Raven Trickster, Lightning: Arbiter of Divinity, Chaos: The Raven Trickster); the type mix pooled over the 12 presets' damaging skills; unavoidable hits: 36% with no evade / block roll (Xesht, We That Are One), 22% evadable but not blockable (Vessel of Kulemak): the highest of each (the 0.x rules; under 1.0 the red flash is evadable: boss_hits.shares reads _worst_shares10, MODEL25); cadence: defences at the fastest upper bound on hits (the smallest HITS_EVERY), 'when hit' benefits at the slowest one-hit-per-use rate (the largest HIT_EVERY); ailments on you: every ailment any preset inflicts (for defence readings; not a rate for a 'while you are <ailment>' benefit); Slow taken: 50% less, as every Unique; Armour / Evasion: Armour +80% (Olroth), Evasion +40% (the King's first form) over the level-82 table; no penetration of your resistances (no preset has any); confidence: MEDIUM-HIGH (recheck after the 12 Nov game update)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Boss: Pinnacle (worst case)'s Life and Energy Shield over the fight*: 14,500,006 (assumed, since PoB doesn't model it: Pinnacle (worst case): Life 9,461,668 + Energy Shield 538,336 (EnergyShieldFromLife 33%: added on top of Life, poe2db's reading), x1.45 Life bars; rows: headline reading (ES converted out of Life): 9,972,598; video reading (the fight video's ES, R42-1, LOW): 9,972,598. Which reading the game uses is UNVERIFIED (MECHD7): the fight's length, Culling and \"Full Life\" windows read the headline; confidence: LOW (the ES reading; Life from the game files)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Boss hit sizes: Pinnacle (worst case): Physical 2,248 at most, 1,467 on average (40% of hits; without the 0.65 3,459, low bound 2,248); Fire 8,993 at most, 8,993 on average (21% of hits; without the 0.65 13,836, low bound 2,248); Cold 7,494 at most, 4,059 on average (15% of hits; without the 0.65 11,530, low bound 1,874); Lightning 7,494 at most, 3,490 on average (21% of hits; without the 0.65 11,530, low bound 4,119); Chaos 2,511 at most, 1,471 on average (2% of hits; without the 0.65 3,863, low bound 1,255); red-flash nukes (walk out): Fire 74,946 (Arbiter of Ash's GSDemonClawBossBulletHellDamageHigh), Physical 18,736 (Atziri, the Fell Serpent's GSAtziriFleshBubbleExplosion) (assumed, since PoB doesn't model it: each type's biggest ordinary hit from the boss's own skills in the game files (from the real preset that hits hardest with it: Physical Xesht, We That Are One's GSBreachBossHandClapBlast, Fire Xesht, We That Are One's GSBreachBossHeadFireballImpact, Cold The Raven Trickster's GSTangmazuFrostComet, Lightning Arbiter of Divinity's GSAoDP1_ExtendoSpearComboVolatileExplode, Chaos The Raven Trickster's TBTangmazuRefractionBeamBounceChaos), not PoB's Pinnacle default (965 per type and 386 Chaos, all in one hit): spells by their own effectiveness, attacks by the level's damage x the boss's multiplier x the skill's own; x unique 35% less x the level's more for Elemental (x4) and Chaos (x2); PoB gets each type's average hit (each skill once, LOW), the survival check the biggest; the share of hits pooled over the 12 real presets' damaging skills (LOW); confidence: raw HIGH (each skill's own size from the game files: spells by their own effectiveness, which reproduces poe2db's printed damage; attacks by the level's damage x the boss's multiplier x the skill's own BaseMultiplier; RESEARCH26 boss-damage-scale-r26.md); variety MEDIUM (the boss's damage multiplier on attacks only, not spells: PoB's boss exporter and poe2db); unique MEDIUM-HIGH (MonsterUnique5; no second source that pinnacles get it); level MEDIUM (hidden *_from_monster_level stats with no wording; all elemental vs converted-only unsettled: the low bound gives base elemental spells none); biggest LOW-MEDIUM (the biggest ordinary hit of each type the boss deals; red-flash nukes made to be walked out of have their own row; a hit of two types counts each part as its type's hit); mix LOW (each type's share of hits = its share of the boss's damaging skills; no use rates); the boss's hits: for defences and recovery one every PoB's enemySkillTime, the faster of 0.7 s and the boss's per-part hits (0.55 s the Red Queen, 0.6 s the Bodach, 0.7 s the rest; MECH-D's MECHD4); for what you gain when hit (Rage, charges, parries, Iron Ward, buffs) one per boss skill use, 1.1-2.3 s by boss (bosses.benefit_skill_time; LOW: the game's per-skill cadence is read from table defaults); both slower by the build's Slows on the boss (at a unique boss's 50% less Slow taken)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Dexterity's Accuracy at +6 a point (1.0)*: PoB's (assumed, since PoB doesn't model it: 1.0's Dexterity keyword: +6 Accuracy per Dexterity (0.5's said +8, the tooltip the user's 21 Nov ruling followed); PoB counts +6. Row, 0.5's +8: +208 Accuracy for 104 Dexterity; confidence: MEDIUM (the 1.0 game file's keyword text; no patch-note line)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Cast on Charm Use triggers per second (Despair): 0.027 (assumed, since PoB doesn't model it: charms spend 0.61 charges per second, each used as soon as its generated charges allow and not again while its effect lasts (the flask model: Botanic Amethyst Charm of the Plentiful: 0.006 uses/s x 30 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Chaos among the damage you take (taken as Chaos: 20% of its Physical, 100% of its Chaos)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted); the ones landing during its own 3.0 s effect wasted (a charm in effect is not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): 0.476 / (1 + 0.476 x 3.0) = 0.196 uses/s (row: on a fixed beat, min(r, 1 / d) = 0.332)); Botanic Amethyst Charm of the Copious: 0.006 uses/s x 30 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Chaos among the damage you take (taken as Chaos: 20% of its Physical, 100% of its Chaos)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted); the ones landing during its own 2.8 s effect wasted (a charm in effect is not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): 0.476 / (1 + 0.476 x 2.8) = 0.204 uses/s (row: on a fixed beat, min(r, 1 / d) = 0.357)); Natural Ruby Charm of the Endless: 0.000 uses/s x 20 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), Arbiter of Divinity's: Arbiter of Divinity deals no Fire damage (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted)); Natural Sapphire Charm of the Perpetual: 0.000 uses/s x 20 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), Arbiter of Ash's: Arbiter of Ash deals no Cold damage (the highest, Vessel of Kulemak's: 53.6 a minute, not counted)); Evergreen Topaz Charm of the Surgeon: 0.012 uses/s x 20 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Lightning among the damage you take (taken as Lightning: 40% of its Physical, 100% of its Lightning)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted); the ones landing during its own 2.8 s effect wasted (a charm in effect is not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): 0.476 / (1 + 0.476 x 2.8) = 0.204 uses/s (row: on a fixed beat, min(r, 1 / d) = 0.357))), for 2 Energy per charge (game files); a charm use spends many charges at once, so one use may give more than the gem's maximum, the rest lost (\"loses all Energy on reaching maximum Energy\"): charm uses a second aren't read, so that limit isn't applied (a GAP, MECHB107: an OVERCOUNT where a use gives more than one fill); 57% increased Energy (gem 57% at level 20); one round costs 70 Energy (10 per 0.1s of base cast time); confidence: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Valako's Charge: its Arc doubles the Electrocute Threshold it builds against, so half the Electrocute buildup (PoB ignores it): 50 (100 \u00d7 0.5) (assumed, since PoB doesn't model it: PoB never reads the gem stat electrocute_threshold_+%_final (100 at this level); counted as 50% less Electrocute Buildup. The Arc set of Valako's Charge (ValakosChargeArcPlayer; PoB's \"Bolt\" set, act_str.lua) has the constant stat electrocute_threshold_+%_final 100 beside base_lightning_damage_can_electrocute and never_shock. It is the only user of the stat (checked: Stats ids electrocute_threshold*, 5 ids; GrantedEffectStatSets Constant / Implicit / Base stats, game 26650308: only ValakosChargeArcPlayer, 100 at every level; RESEARCH39 R39-15 also checked Mods and passives). No game text describes it (no .csd line, R39-15); KeywordPopups ElectrocuteThreshold: \"Electrocute Threshold determines how much Electrocute buildup is needed to Electrocute a target\". The Arc hits enemies, so the threshold is the target's against the Arc's hits: +100% final doubles it, i.e. the Arc builds Electrocute at x0.5 (R39-15, MEDIUM: the reading by the stat id and the set's other stats). PoB has no statMap for it (checked: grep of SkillStatMap.lua and Modules/ for electrocute_threshold / ElectrocuteThreshold: only CalcSections' display of the enemy's EnemyElectrocuteThreshold, which no calculation reads), so it scored the Arc's buildup at x2 of the game's: an OVERCOUNT wherever the Arc's buildup Electrocutes the boss (MECH-A's buildup_rate / buildup_others read PoB's ElectrocuteBuildupAvg). Counted as \"50% less Electrocute Buildup\" on the skill (the stat's 100 x factor 0.5: 1 / (1 + 100%) = x0.5 exactly), which PoB's buildup multiplies in (CalcOffence 5573-5574, EnemyElectrocuteBuildup MORE). Row: PoB's x1 (the threshold not read).; confidence: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Despair: share of the fight on the boss: 0.0 (assumed, since PoB doesn't model it: its gem level can't curse enemies above level 25 (skill_curses_cannot_apply_to_targets_above_level) and the boss is level 82: never on the boss (PoB applies it anyway). Level the gem to 18 or more, which lifts the cap (PoB counts every curse always up); confidence: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Valako's Charge: triggers from Lightning damage taken*: 0.000 a second (assumed, since PoB doesn't model it: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), Arbiter of Ash's: Arbiter of Ash: 0.16 landed hits a second carry Lightning (29% of its hits, at the \"when hit\" pace), each 117 Lightning taken: 6 a charge, charge past full lost (MEDIUM, RESEARCH31 R31-7) and building during the Cooldown (MEDIUM-LOW); if it doesn't build then: 0.000 a second; the smooth reading, damage a second / threshold: 0.000 a second) (the highest, Vessel of Kulemak's: 0.0 a minute, not counted); full charge at 628 Lightning damage taken (its level's threshold), at most one per its 6115.09 s Cooldown (0.00 a second, PoB's rate): 0.000 a second beside the main skill (x0.999 of PoB's); PoB never counted its group beside the main skill (0 before). A hit's charge past full taken as lost (MEDIUM); the boss's hits evenly spaced; damage over time doesn't charge it; confidence: MEDIUM). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* The boss Ignites you*: 1,523 Fire damage a second on average (Ignited 85% of the fight) (assumed, since PoB doesn't model it: Pinnacle (worst case)'s 1.96 landed hits/s (the defence cadence) x 21% Fire x 100% to Ignite (a 2,511 Fire hit against your 1,124 Ailment Threshold gives 48.3% Flammability (+8.0% increased from the boss's skills), plus that of the 1.7 other Fire hits landed in the last 4 s (Flammability on players, patch 0.3.0): 100% to Ignite (MEDIUM-LOW)) x 100% not avoided = 25.3 Ignites a minute, 4.45893 s each; each removed by your next Mana Flask use (0.0433 a second): 4.46 s on average (without it: Ignited 88%): Ignited 85% of the fight; an Ignite burns 20% of the Igniting hit's Fire damage a second (KeywordPopups Ignite), the boss's average Fire hit 8,993 before your mitigation (the lower reading: bigger hits Ignite more and only the strongest burns) = 1,523 a second on average, then your Fire resistance and damage-over-time modifiers; counted in the boss's damage per second for the recovery share. Energy Shield Recharge's wait already counted its burn. PoB counts none; without it: 0; confidence: MEDIUM (the game's Ignite rule; the Flammability chance MEDIUM-LOW; the average hit)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* The boss Shocks you*: +10.6% increased damage taken on average (Shocked 53% of the fight; +20% while Shocked); the defence floors read it in full (assumed, since PoB doesn't model it: Pinnacle (worst case)'s 1.96 landed hits/s (the defence cadence) x 61% Lightning x 17% to Shock (1% per 4% of your Ailment Threshold dealt, x the boss's Shock-chance stats) x 100% not avoided = 12.4 Shocks a minute, 3.65372 s each (each removed by your next Mana Flask use (0.043 a second: 0.43 charges/s / 10 per use (its 7 starting uses over the 162 s fight in it: 0.433/s); 1.0 PREVIEW (GGG 73854d1)): without it Shocked 56%): Shocked 53% of the fight; 20% increased damage taken (KeywordPopups Shock) x 100% (your effect of Shock on you) = 20% while Shocked, 10.6% on average, added to every hit as increased damage taken; the defence floors read it in full, +20% (Shocked 7%+ of the fight: a harm counts at its worst, as a help counts only at full uptime; the manager's 18 Nov ruling). PoB counts none; without it: +0%; confidence: MEDIUM (the game's Shock rule; the average over the fight, not hit-by-hit timing)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* The boss Chills you*: -6.6% action speed on average (Chilled 13% of the fight, -50% while Chilled) (assumed, since PoB doesn't model it: the boss's Cold hits (1,088 after your mitigation, 4.5 a minute): a 50% Chill (Vessel of Kulemak: one damaging use every 1.12 s (LOW: the tables' cadence; a use's strikes land within ~1 s and only refresh a 2 s Chill / Freeze), 25% Cold, 33% landing (67% of the dodgeable ones dodged: the user's rate, 21 Nov (8 pinnacle fight videos, movement only: R41-1, LOW-MEDIUM); red-flash hits avoided by moving out: the user's ruling, 21 Nov 04:32)); 4.5 Chills a minute x 100% not avoided, 1.91 s each (2 s on players x your Chill duration on you): Chilled 13% of the fight (each removed by your next Mana Flask use, 0.0433 a second; without it: Chilled 14%); magnitude 100% x hit / your 1,124 Ailment Threshold x 100% (your effect of Chill on you) x 71% (Slowing Potency on you), at least 30% and at most 50% (KeywordPopups Chill); 50.0% on average while Chilled: -6.6% action speed on average, counted (PoB counts none: its Chilled box is off); without it: -0%; confidence: MEDIUM (the magnitude formula: PoB's linear reading; the boss's hit rate)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* The boss Freezes you*: Frozen 7.2% of the fight (2.2 Freezes a minute); without the Freeze protection: 13.0% (assumed, since PoB doesn't model it: 4.5 landed Cold hits a minute (25% of the boss's hits, 100% not avoided; Vessel of Kulemak: one damaging use every 1.12 s (LOW: the tables' cadence; a use's strikes land within ~1 s and only refresh a 2 s Chill / Freeze), 25% Cold, 33% landing (67% of the dodgeable ones dodged: the user's rate, 21 Nov (8 pinnacle fight videos, movement only: R41-1, LOW-MEDIUM); red-flash hits avoided by moving out: the user's ruling, 21 Nov 04:32)), each 1,082 after your mitigation x 2 against your 1,124 Freeze Threshold = 193% buildup a hit, kept between hits (MEDIUM; decay UNVERIFIED); Frozen 2 s each; then +500% Freeze Threshold for 14 s (MEDIUM-LOW): a Freeze every 27.8 s = Frozen 7% of the fight; without that protection: every 15.4 s = 13%. Frozen, you don't act: your skills' use rate x0.928 (minions and totems act on); confidence: MEDIUM-LOW (the protection, the buildup carrying over)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* The boss's Chill and Freeze on your action speed*: -10.2% action speed (added to your other action speed, PoB's form) (assumed, since PoB doesn't model it: the Chill's average -6.6% over the time you're Chilled and not Frozen (-3.0%; the freezing hit Chills too, so the Frozen time is Chilled time; as independent: -6.2%) and Frozen 7.2% of the fight, added to your increased action speed: x0.898 with your own x1.000. As a separate multiplier (\"Slows multiply\", R31-13: MEDIUM-LOW): x0.898; confidence: MEDIUM-LOW (more vs increased)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* The boss's Chill / Freeze cadence on you*: -10.2% action speed (x0.898) at one Cold event a damaging use, 67% of the dodgeable ones dodged (the user's rate, 21 Nov (8 pinnacle fight videos, movement only: R41-1, LOW-MEDIUM)) (assumed, since PoB doesn't model it: the worst case reads the worst real preset, Vessel of Kulemak (its own cadence, Cold share and hit sizes; not the Red Queen's 0.51 s x the pooled Cold share): -10.2% action speed; the others: The Aberration: -6.6%, The Raven Trickster: -6.4%, Olroth, Origin of the Fall: -5.7%, Arbiter of Ash: -5.1%, Xesht, We That Are One: -2.9%; 6 at 0; rows: 0% of its dodgeable hits dodged: -23.3% (x0.767); 50% of its dodgeable hits dodged: -14.5% (x0.855); 75% of its dodgeable hits dodged: -8.2% (x0.918); its red-flash hits land (a tanky build that stands in them): -10.2% (x0.898); every strike, not every use (HITS_EVERY: an upper bound): -12.2% (x0.878); the old defence cadence (before MECHC48: enemySkillTime x the type's share, the worst case's pooled share): -29.6% (x0.704). Downtime (immune phases, burrows) cancels out of DPS: not counted (R37-17); confidence: LOW (the tables' cadence); the dodged share: the user's rate, 21 Nov (fight videos, LOW-MEDIUM)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Time spent moving out of the boss's red-flash attacks*: 15.0% of the fight not attacking (Speed x0.850) (assumed, since PoB doesn't model it: worst case: the highest real preset's, Xesht, We That Are One (12.0 a minute): Xesht, We That Are One: 12.0 forced moves (red flash or ground marker) a minute, 25% of its damaging uses (Pistol Flick wave 5.0, Hand Slams 4.0, Multi Flick 3.0) over one use every 1.25 s (USE_EVERY; MECHD5's cadence, each cooldown skill used when ready: an upper bound; LOW). The videos: about 1 a minute (R41-2, 4 fights); each avoided by moving out, one dodge roll, 0.75 s (DodgeRollPlayer CastTime 750 ms, 4.6 m), the 'moves' figure; RESEARCH41 R41-2's videos (LOW, 4 sure cases): about 1 s (0.75-1.25 s) when the player rolls out, 0 s in 2 of 4 (out of range; a Titan tanked it), 0.5-1 s a use on average: 15.0% of the fight not attacking (the user's ruling, 21 Nov: 'Avoided, time cost counted'; if they land instead, a tanky build: 0%). Rows: tanks it (stands in them, a tanky build): 0% lost, every red-flash hit lands in full; the old skill-count rate: 21.8%; R41-2's videos: ~1 s when rolled, 0 s out of range or tanked, about 0.5-1 s a use on average; confidence: LOW (MECH-D's per-use rate; 0.75 s a dodge roll; the rate under re-check)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Time lost to Light Stuns on you*: 4.5% of the fight (Speed x0.955); at the defence cadence: 25.7% (assumed, since PoB doesn't model it: 5.1 Light Stuns a minute (the worst real preset (Atziri, the Fell Serpent: 0.234 boss hits landing/s x 36.5% Light Stun chance (Physical 44% of hits, 28%; Fire 37% of hits, 50%; Lightning 19% of hits, 28%: hit size after mitigation / Stun Threshold 3,258, a monster's Physical 100% more, its Melee 33% more on 38% of hits (38% of the boss's damaging skills are Melee (Atziri, the Fell Serpent; 56% counting its slams and slashes that aren't Melee-typed): a share of skills, not weighted by use (LOW)), under 15% none); your threshold 17% higher from the Stuns of the past 4 s (50% more per Stun; 6.0 a minute without it); each hit at its type's full size (LOW)); the others a minute: Atziri, the Red Queen: 4.9, Xesht, We That Are One: 4.7, Vessel of Kulemak: 4.1, The Bodach: 3.2, The Aberration: 2.6, The Raven Trickster: 1.7, Arbiter of Divinity: 1.2, Olroth, Origin of the Fall: 0.7, Arbiter of Ash: 0.7) x 0.528 s each (0.5 s base, the game's character file; your Stun Recovery in PoB's StunDuration; R40-4). The boss's own uses (USE_EVERY), 2/3 of its dodgeable hits dodged (the user's rate), red-flash hits avoided; a stun while Frozen not taken off. Row: without Light Stuns, 0% lost; confidence: MEDIUM-LOW (0.5 s HIGH; the stun count from the presets' uses MEDIUM-LOW)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Flasks and charms start the boss fight full*: a 161.7 s fight (assumed, since PoB doesn't model it: Opportunity: 25 uses at the start, + 0.00 charges a second generated (none: its 25 starting uses only, 120 s of effect in the 162 s fight; started empty, it would never be used); Magic Flask: 7 uses at the start, + 0.00 charges a second generated (none: its 7 starting uses only, 21 s of effect in the 162 s fight; started empty, it would never be used); Botanic Amethyst Charm of the Plentiful: 1 uses at the start, + 0.00 charges a second generated (none: its 1 starting uses only, 3 s of effect in the 162 s fight; started empty, it would never be used); Botanic Amethyst Charm of the Copious: 1 uses at the start, + 0.00 charges a second generated (none: its 1 starting uses only, 3 s of effect in the 162 s fight; started empty, it would never be used); Natural Ruby Charm of the Endless: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only, 6 s of effect in the 162 s fight; started empty, it would never be used); Natural Sapphire Charm of the Perpetual: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only, 6 s of effect in the 162 s fight; started empty, it would never be used); Evergreen Topaz Charm of the Surgeon: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only, 6 s of effect in the 162 s fight; started empty, it would never be used). The fight: the boss's 14,500,006 Life and Energy Shield / 89,663 DPS with every flask and charm off (x0.924: the build's scored DPS against PoB's Full DPS): 161.7 s. A Checkpoint before the boss refills Life, Mana, Flasks and Charms, and charges carry over from the map (RESEARCH63 R63-5); no charges come back over time, so the starting uses are spread over the fight beside what the build generates; mid-fight refills: no mid-fight flask refill against Pinnacle (worst case) (FLASK_REFILLS: the patch notes name Viper Napuatzi's arena constrictions only, not a preset; a Checkpoint before the fight is the stock's start); confidence: MEDIUM-HIGH (full at the start is the normal state, not a game guarantee)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Charms of the same kind share their trigger*: Botanic Amethyst Charm of the Plentiful 1.9%; Botanic Amethyst Charm of the Copious 1.7% (assumed, since PoB doesn't model it: 2 charms used by 'Used when you take Chaos damage from a Hit' (worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Chaos among the damage you take (taken as Chaos: 20% of its Physical, 100% of its Chaos)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted)): one event fires one of them (R87-2 (b), MEDIUM; no shared cooldown found), so together they're used 0.340 times a second (events lost only while all 2 are in effect: Erlang's B at 1.38), 0.170 each; the headline reads each alone at the whole event rate (the upper reading): Botanic Amethyst Charm of the Plentiful 1.9%; Botanic Amethyst Charm of the Copious 1.7%; confidence: MEDIUM (R87-2 (b)); whether a unique counts as its base's kind: MEDIUM). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Parried (how the build parries the boss): 0% of the main skill's hits (assumed, since PoB doesn't model it: Parry the boss's telegraphed hits (one every 5 s, assumed; the user called it fair, MEDIUM) and attack the rest of the time: each parry costs its 0.75 s retaliation (20% of the main skill's time) and leaves the boss Parried 2 s from the parry, taken as half-way through the retaliation (LOW), so 37% of the main skill's hits land on a Parried boss (the play guide shows the DPS while Parried and while not; the retaliation's damage is added apart, COV78's parry_retaliation; attack speed isn't counted, LOW; the Parried seconds PoB's with the build's duration modifiers where read); Heavy Stun from parrying: 8% of parries (a parried hit Heavy Stuns you when it fills the bar alone (Physical 40% of hits, 42% of the bar (56% if Melee); Fire 21% of hits, 84% of the bar (111% if Melee); Cold 15% of hits, 37% of the bar (50% if Melee); Lightning 21% of hits, 32% of the bar (43% if Melee); Chaos 2% of hits, 8% of the bar (11% if Melee): 0.65 (the game's HeavyStunDamageScalePlayer) x the hit after mitigation / Stun Threshold 1,955, a monster's Physical x2, its Melee x1.33 on 38% of hits; your threshold x0.60 while parrying): 8% of the boss's hits do: 8% of parries, 3 s each with no attacking, Block or Evasion; the bar empties between parries 5 s apart (2 s delay, then 50% a second) (threshold: x0.6 Parry's own -40% final)), 0.2 s more lost a parry and that parry's Parried window spent stunned: x0.95 at best, not worth the time: not used; confidence: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Catching up to a boss that moved away (melee)*: -1.6% of the main's time (assumed, since PoB doesn't model it: 1.20 away moves a minute (10% of Arbiter of Ash's moves end away from a melee player (3 melee fights, ~23 moves: 2 away (a dash to 6-8 m, back in ~4 s; a fly-off of 8 m+, back on the player in ~5 s); MEDIUM-LOW; RESEARCH97 R97-1); its moves: the worst case reads Arbiter of Ash's (the most among tallies from two fights of 45 s+ or MEDIUM+ (the manager 26 Nov 06:32)): 12.0 a minute (the high end) against Arbiter of Ash, 4.0 m each on average, counted in fight videos (3 melee fights, 153 s (VDA ssQ3UovP9js, Lambark 2tcYuXWnbI4, SlayerD TuRYrMaHIUU Uber): 9.5 pooled, 8-12; half its own leaps / dashes, half walks; it casts beams and rings in place, 55-70% in stands of 3.5 s or more; big moves MEDIUM, walks LOW); its own moves off cooldown allow 33.0 a minute (walks not in that); x0.999: the boss can't move 0% of the fight (Electrocute 0.0% (0.0% of the bar per s (PoB's buildup per hit x 0.19 hits/s, Pinnacle (worst case)'s threshold); 5 s each (with other skills' hits 0.00% of the bar a second at PoB's threshold: Sandblast 0.07 hits/s at once per its 13.00 s duration, to keep it up x HeavyStun 0.00% of the bar a hit; Valako's Charge 0.00 hits/s at PoB's trigger rate x Electrocute 0.01%, HeavyStun 0.01% of the bar a hit; Sword Slash not counted (no uses: no cooldown, duration or press chosen) (MECH87: each group's buildup as PoB scores it as the main skill, Heavy Stun's Cold share out, MECH95; one hit per use)), one every 273560691.3 s (x6 threshold for 15 s after each, buildup paused while it lasts, the user's word, MEDIUM): 0%; row 'Poise x6 only' (the boss variety's own PoiseThreshold column not applied: RESEARCH88 R88-10's reading, against the game data's column, LOW; for THE USER's in-game check): buildup x22.75 (Pinnacle (worst case)'s 2275% read as 100%): 0%); Heavy Stun 0.1% (0.17% of the boss's Stun bar per hit (PoB), x0.41 for Pinnacle (worst case)'s threshold (2275%, the game files; PoB's is 938%), 0.19 hits/s + the build's other skills 0.00% of the bar a second (Sandblast 0.07 hits/s at once per its 13.00 s duration, to keep it up x HeavyStun 0.00% of the bar a hit; Valako's Charge 0.00 hits/s at PoB's trigger rate x Electrocute 0.01%, HeavyStun 0.01% of the bar a hit; Sword Slash not counted (no uses: no cooldown, duration or press chosen) (MECH87: each group's buildup as PoB scores it as the main skill, Heavy Stun's Cold share out, MECH95; one hit per use)): full in 7308.9 s; the bar doesn't fill during the 4 s stun (RESEARCH26, MEDIUM), then +500% threshold for the rest of the 16.5 s after it: one every 7323.3 s; each lasts 4 s (Pinnacle (worst case)'s own): Heavy Stunned 0% of the fight; row 'Poise x6 only' (the boss variety's own PoiseThreshold column not applied: RESEARCH88 R88-10's reading, against the game data's column, LOW; for THE USER's in-game check): buildup x22.75 (Pinnacle (worst case)'s 2275% read as 100%): 1%); Frozen / Electrocuted / Heavy Stunned / Pinned / Light Stunned by you, KeywordPopups Immobilised; stops joined as independent, LOW-MEDIUM; the tallies' high end taken as the unheld boss; if the videos' players held it as much as you, the tally unchanged)), each moving ~7 m away: 6.0 m past your 1 m of slack, closed by dodge-rolling (5.75 m in 0.75 s a roll) 0.80 s at x1.25 movement speed (4.6 m a roll (4.6 m base), x1.25 movement speed = 5.75 m (rolls scaling with movement speed in the same 0.75 s: MEDIUM, RESEARCH26 R26-44 (b))), or the boss's own return in ~4 s: 0.80 s out of reach each = 1.6% of the fight (AUDIT62 A62-15, RESEARCH97 R97-1); scripted off-floor phases cost every build alike (not here); rows: walking only (no rolls) 2.6%; Olroth-like (its moves, 20% away) 3.7%; every move away 16.1%; every move toward you or in place 0; confidence: LOW-MEDIUM). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Tear Through Reality: its cooldown starts when its effect begins (1.0)*: a use every 4.59 s (0.5 timing: 4.01 s), x0.873 uses (assumed, since PoB doesn't model it: 1.0.0 line 854: the 4.01 s cooldown starts when the effect begins, not when the use does, so a use comes every use time + cooldown (0.58 s + 4.01 s), not every max of the two; the use time up to the effect read as the whole use (1 / its rate before the cooldown cap: an upper bound for an attack, whose hit lands inside the use); which skills the note's 'most' leaves out isn't said (RE-CHECK at 1.0). Row '0.5 timing': a use every 4.01 s; confidence: LOW). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Different Non-Instant Attacks used per 8 s: 3 (assumed, since PoB doesn't model it: Sandblast, Sword Slash, Tear Through Reality: the main skill and every other non-instant one the build has whose cooldown lets you use it once per 8 s (a play strategy: use each that often; with only the main skill: 1). Triggered, Persistent, totem and instant skills not counted (\"Triggering a Skill does not count as using it\": the game's Trigger definition); confidence: MEDIUM). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Elemental Discharge*: 0 (assumed, since PoB doesn't model it: Elemental Discharge on Cast on Charm Use: the supported spell doesn't hit the boss; the resolver's uptimes after the consume cut; confidence: MEDIUM). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Elemental Discharge* (PoB's own entry): -1,179.0 DPS (assumed, since PoB doesn't model it: PoB's 1.0 data scores Elemental Discharge nonstop, with no Consumed gate (1,179.0 DPS in Full DPS): taken out, the trigger-rate reading kept (F40).; confidence: MEDIUM). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Wasting Hex: Wasting Torment on the cursed boss*: 8.1 DPS (assumed, since PoB doesn't model it: PoB counts 236.4 (always up in each curse group in Full DPS), so -228.3 is added. Each time the supported curse Curses the boss it triggers Wasting Torment, Chaos damage over time for 8 s: Despair: lands once a fight (an Aura or an infinite curse; LOW: re-cursing UNVERIFIED), over a 149 s fight: 0.007 landings a second x 5.15 s = up 3%, at 236.4 a second = 8.1. A recast on a cursed boss read as a new landing (MEDIUM-LOW); confidence: MEDIUM). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* 1.0 base ailment durations*: Ignite 5 s, Bleed 8 s, Poison 4 s (assumed, since PoB doesn't model it: 1.0.0 notes: Poison 4 s (was 2), Ignite 5 s (was 4), Bleeding on Monsters 8 s (was 5); PoB's 0.5 constants overridden (CalcOffence's <Ailment>DurationBase override); confidence: HIGH). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Acolyte of Chayula's new 1.0 nodes*1.0 preview, subject to change: not taken (assumed, since PoB doesn't model it: Order of the Keepers (Keeper of the Flame; 1.0.0 line 784), Shared Teachings (Dreamer's Path; 1.0.0 line 785), Herald of the Dreamer (Herald of Chayula; 1.0.0 line 786): each tried for a point of the ascendancy (the search keeps it only when the build scores higher); RE-CHECK at the 11 Dec data*1.0 preview, subject to change; confidence: MEDIUM (poe2db's datamined 1.0 skill cards, R103-4); the node's cost here one point, the 1.0 tree's two (each behind a small; Shared Teachings after Order of the Keepers: RECHECK2), an UNDERCOUNT of the cost). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Benevolence's Tear Through Reality: level 20 assumed: 20 (assumed, since PoB doesn't model it: the item rolls 'Grants Skill: Level (1-20) Tear Through Reality'; the build assumes 20: the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, 8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any level (builder/search/granted_rolls.py). The item's level sets it, loosely (copies of item level 78 grant 17 or 19); a lower level does less; confidence: medium). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Bijouborne's Cast on Charm Use: level 20 assumed: 20 (assumed, since PoB doesn't model it: the item rolls 'Grants Skill: Level (1-20) Cast on Charm Use'; the build assumes 20: the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, 8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any level (builder/search/granted_rolls.py). The item's level sets it, loosely (copies of item level 78 grant 17 or 19); a lower level does less; confidence: medium). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Lightning Coil's Valako's Charge: level 20 assumed: 20 (assumed, since PoB doesn't model it: the item rolls 'Grants Skill: Level (1-20) Valako's Charge'; the build assumes 20: the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, 8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any level (builder/search/granted_rolls.py). The item's level sets it, loosely (copies of item level 78 grant 17 or 19); a lower level does less; confidence: medium). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Sandblast: pressed beside the main skill*: x0.065 (assumed, since PoB doesn't model it: PoB's Full DPS counts it used nonstop (1.18/s); it's pressed once per its 13.00 s duration, to keep it up, 0.08 uses/s, each taking 0.84 s from the main skill. Its ailments, where it's their best source in Full DPS, at the stacks those presses keep up (PoB's chance x duration x rate, capped at the most that count): Ignite x0.065 (0.02 of its most stacks nonstop); confidence: MEDIUM). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Sword Slash: pressed beside the main skill*: x0.000 (assumed, since PoB doesn't model it: PoB's Full DPS counts it used nonstop (1.54/s); it's pressed 0 times* (no cooldown or duration sets how often it's pressed, and the search chose no rate: no source, 0), 0.00 uses/s, each taking 0.65 s from the main skill. Its ailments, where it's their best source in Full DPS, at the stacks those presses keep up (PoB's chance x duration x rate, capped at the most that count): Ignite x0.000 (0.17 of its most stacks nonstop); confidence: LOW). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* The player's time, shared out*: Tear Through Reality 91.9% (assumed, since PoB doesn't model it: one budget for the fight: Tear Through Reality's own time lines 1.6% (Catching up to the boss 1.6%; PoB multiplies them to x0.984, the ledger adds them), the search's other presses, Glory and kept-up skills 0.0%, the pressed side skills Sandblast 6.5%, Sword Slash 0.0%, Tear Through Reality the rest, 91.9%. Red-flash moves, Light Stuns and walks are a global Speed cut already in PoB's speeds: not in this budget (a side press held to its cooldown or a chosen rate isn't slowed by them: a gap kept); confidence: MEDIUM (each consumer's own uses x its time a use)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Runic Ward pays for the Ward-cost skills: 3.7 of 32.8 Ward/s (assumed, since PoB doesn't model it: Tear Through Reality 0.22/s x 17 Ward: the build's Runic Ward recovery pays for every use (regeneration 32.8/s (PoB's WardRegenRecovery)); confidence: MEDIUM). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Life and Mana from kills, Remnants, charms and other events*: 113.4 Life/s, 28.7 Mana/s (assumed, since PoB doesn't model it: Red Flames of Chayula (0.50 flames/s, one flame per 1.21 s at its level, 61% of them collected; a third Purple (the user's observation from play, 16 Nov: \"about a third\"; MEDIUM; no weights in the game files), Red and Blue a third each (the other two thirds split evenly: UNVERIFIED, LOW)), Leech 30% of maximum Life each, one instance at a time over 1.00 s: 113.4/s (row, on top of the hits' Leech: that much more than it; R81-3) (no maximum Leech rate in PoE2, R78-5): 113.4/s; Blue Flames of Chayula (0.50 flames/s, one flame per 1.21 s at its level, 61% of them collected; a third Purple (the user's observation from play, 16 Nov: \"about a third\"; MEDIUM; no weights in the game files), Red and Blue a third each (the other two thirds split evenly: UNVERIFIED, LOW)), Leech 30% of maximum Mana each, one instance at a time over 1.00 s: 28.7/s (row, on top of the hits' Leech: that much more than it; R81-3) (no maximum Leech rate in PoE2, R78-5): 28.7/s. Rates from the build's own hits, kills (the boss preset's adds), charms and Warcries; amounts as written (recovery-rate modifiers not applied). Fields for the sustain and recovery floors: LifeFlameLeechRecovery, ManaFlameLeechRecovery; confidence: MEDIUM-LOW). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Into the Breach: Purple Flame stacks*: 1.35 of 10 (PoB's default 10) (assumed, since PoB doesn't model it: 0.168 Purple Flames collected a second (one flame per 1.21 s at its level; a third Purple (the user's observation from play, 16 Nov: \"about a third\"; MEDIUM; no weights in the game files), Red and Blue a third each (the other two thirds split evenly: UNVERIFIED, LOW); 61% of them collected: see 'Into the Breach: flames collected'), each stack 8 s, at most 10: min(10, 8 s x the rate), each giving PoB's 7% x Remnant effect of damage as extra Chaos (with Choice of Power every flame is Purple: HIGH, PoB's flag); confidence: MEDIUM (without a Choice notable a third Purple: the user's observation from play, 16 Nov, MEDIUM) / LOW (the share collected: an UNVERIFIED pickup radius, simulated)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Into the Breach: flames collected*: 61% (assumed, since PoB doesn't model it: Flames land anywhere within 8.5 m of you (game text, HIGH), one every 1.21 s, lasting 25 s; 'Walking over a Remnant collects it'. Chosen: the fight's own moves: a collection walk every 20 s would give 1.92 Purple stacks instead of 1.35 but walk 30% of the fight, which even at 35% damage a stack loses. 19.0 moves a minute (worst case: the real preset with the fewest, Arbiter of Ash (the presets give 19.0-36.0 a minute): 3.7 forced moves (red flash or ground marker) + 15.3 attacks dodged by movement (67% of its other damaging uses, the user's rate)), each a 5.8 m dodge roll; pickup radius 2.60 m (2.6 m base, MEDIUM: THE USER's measured pickups, R66-1), flames shown within 5.0 m; simulated (scratch/research61's model, seeded): 61%. Rows: base pickup radius 2.4 m: 56%; base pickup radius 2.8 m: 60%; base pickup radius 3 m: 65%; rolls not aimed at the flames: 46%; flames 5-8.5 m out (the lower spawn reading): 50%; a collection walk every 20 s: 87% collected, 30% of the fight walking; never collecting: 0%; confidence: LOW (an UNVERIFIED base pickup radius; spawns spread evenly over the disc: UNVERIFIED)). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Walk while attacking or casting: no: 88,490 DPS (assumed, since PoB doesn't model it: the build's \"while moving\" lines: 88,490 DPS walking all fight, 88,490 standing while using skills; standing scores higher (full score, defence floors and sustain included); the movement-speed penalty while using skills isn't scored; confidence: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Crit recently: up 11% of the fight, counted at that share: x1.000 (assumed, since PoB doesn't model it: 88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other; confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Ignited: up 99% of the fight, counted at that share: x0.998 (assumed, since PoB doesn't model it: 88,635 DPS with it, 78,386 without; the effects are weighed as independent of each other. Defences: Survives the boss's Physical hit 5,411 with it, 5,407 without, 5,411 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Fire hit 1.093e+04 with it, 1.092e+04 without, 1.093e+04 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Cold hit 1.093e+04 with it, 1.092e+04 without, 1.093e+04 time-weighted (the floors are checked with every part-time effect off); confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Melee hit recently (your own melee hits; MECH125): up 29% of the fight, counted at that share: x1.000 (assumed, since PoB doesn't model it: 88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other; confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Hit recently (your own hits in other groups; MECH126): up 29% of the fight, counted at that share: x1.000 (assumed, since PoB doesn't model it: 88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other; confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* You ignited an enemy Recently: up 75% of the fight, counted at that share: x1.000 (assumed, since PoB doesn't model it: 88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other; confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Skills crit recently: up 11% of the fight, counted at that share: x1.000 (assumed, since PoB doesn't model it: 88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other; confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* BossHitsLightning (a ledger condition, counted at its share): up 4% of the fight, counted at that share: x1.000 (assumed, since PoB doesn't model it: 88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other; confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* BossShockInFullForTheFloors (a ledger condition, counted at its share): up 53% of the fight, counted at that share: x1.000 (assumed, since PoB doesn't model it: 88,635 DPS with it, 88,631 without; the effects are weighed as independent of each other. Defences: Survives the boss's Physical hit 5,411 with it, 5,010 without, 5,222 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Fire hit 1.093e+04 with it, 1.008e+04 without, 1.053e+04 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Cold hit 1.093e+04 with it, 1.008e+04 without, 1.053e+04 time-weighted (the floors are checked with every part-time effect off); confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"* Belt Charm Slots (1.0): 3 under the game export's reading: up to +1 Charm Slot under the other reading (not scored) (assumed, since PoB doesn't model it: Headline: 'Has (1-2) Charm Slot' (1.0.0 note line 1534; the live game: RESEARCH110, 11 Dec, 0 of 340 live 1.0 belts show 3, the trade site's stat range is 1-2). Other reading: the 1.0 export's 'Has (1-3) Charm Slot' (game-27327997 Bases/belt.lua), possible on higher-level bases, UNVERIFIED: 0 of 340 listings, item level <= 53, 5 of 17 belt types seen.; confidence: LOW). The PoB code doesn't carry this, so PoB itself shows different numbers there.",
+"Quest-locked passives (the game hides them until the quest is done; the build counts them): Chaos Damage: needs the quest The Dreamer's \"Archon of Chayula\" talk (the endgame Breach questline, Keepers of the Flame: defeat It That Was Tul and It That Was Esh, then talk to The Dreamer) first."
+],
+"checklist": [
+{
+"kind": "assumption",
+"title": "Boss: Pinnacle (worst case) *",
+"why": "Assumed Fire 45% / Cold 45% / Lightning 45% / Chaos 25% (the highest of each among the 12 real presets (poe2db's monster rows, read 12 Nov 2026 (game 0.5.5), RESEARCH9; MEDIUM-HIGH), not PoB's default Pinnacle 50/50/50; Penetration stops at 0% (PoB and the game agree). Other pinnacles differ: elemental damage moves up to x2.3 between them. Life 9,461,668 at level 82; Monster Category none (chosen: no 'against <category>' line applies); stun threshold 2275% (PoB's buildup x0.41); Heavy Stun 4 s; Energy Shield 8.5% of Life (MEDIUM-LOW), so Culling Strike takes 4.6086% of the pool, not 5% (a cull needs the boss's Energy Shield down to the cull share (LOW: one player report, forum 3868171; RESEARCH40 R40-8); if a cull ignored ES the same 4.6086%, as its ES is gone first and never regained); hits every 0.51 s for defences, every 2.1 s for \"when hit\" benefits (LOW); add kills 0.00/min (no killable adds with a known rate against Pinnacle (worst case) (research #19 / #66)); Armour 9,675 (+80%) and Evasion 1,317 (+40%) over the level-82 monster table (the highest of each, per form: Olroth's Armour +80%, the King's first form's Evasion +40%; MonsterTypes, MEDIUM-HIGH), no penetration of your elemental resistances (none found on any preset, MEDIUM); PoB's Pinnacle preset (PoE1 bosses' averages): Armour 8,062, Evasion 1,175 and 3% penetration of your Fire / Cold / Lightning resistances (about 12% more elemental damage taken at 75%), not used; an invented worst case (the user, 12 Nov 2026): resistances: Fire / Cold / Lightning 45 / 45 / 45: the highest of each (Fire: the Arbiter of Ash and the Aberration; Cold: Olroth; Lightning: the Arbiter of Divinity); Chaos 25: the user's choice (12 Nov 2026), no real pinnacle has any (checked: MonsterResistances, the boss .ot files, PinnacleAtlasBoss, poe2db), 25 matching the largest map / area 'additional chaos resistance' mods in the game data (+25), whether or not they reach a pinnacle arena (UNVERIFIED that they do); Life: the Arbiter of Ash's 9,461,668 (it cuts both ways: fight length against ramp-up; the old default's); Monster Category: none: no 'against <category>' line applies (Demon, Humanoid, Beast, Construct and Undead lines all read 0); stun threshold: 2275% (The Bodach), the highest; Heavy Stun duration: 4 s (BossBase's, every preset but Olroth's 6.07 s): the shortest, worst for the player; Energy Shield from Life: 33% (Atziri, the Red Queen): the highest, so Culling Strike's share of the pool is the smallest; immunities: none (within reason: Zarokh's Freeze / Electrocute immunity would zero those builds); adds: none: on-kill lines read 0 (the King's totems and Atziri's acolytes left out); hits: each damage type at the biggest any preset deals (Physical: Xesht, We That Are One, Fire: Xesht, We That Are One, Cold: The Raven Trickster, Lightning: Arbiter of Divinity, Chaos: The Raven Trickster); the type mix pooled over the 12 presets' damaging skills; unavoidable hits: 36% with no evade / block roll (Xesht, We That Are One), 22% evadable but not blockable (Vessel of Kulemak): the highest of each (the 0.x rules; under 1.0 the red flash is evadable: boss_hits.shares reads _worst_shares10, MODEL25); cadence: defences at the fastest upper bound on hits (the smallest HITS_EVERY), 'when hit' benefits at the slowest one-hit-per-use rate (the largest HIT_EVERY); ailments on you: every ailment any preset inflicts (for defence readings; not a rate for a 'while you are <ailment>' benefit); Slow taken: 50% less, as every Unique; Armour / Evasion: Armour +80% (Olroth), Evasion +40% (the King's first form) over the level-82 table; no penetration of your resistances (no preset has any)); PoB doesn't model it. Confidence: MEDIUM-HIGH (recheck after the 12 Nov game update).",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Boss: Pinnacle (worst case)'s Life and Energy Shield over the fight* *",
+"why": "Assumed 14,500,006 (Pinnacle (worst case): Life 9,461,668 + Energy Shield 538,336 (EnergyShieldFromLife 33%: added on top of Life, poe2db's reading), x1.45 Life bars; rows: headline reading (ES converted out of Life): 9,972,598; video reading (the fight video's ES, R42-1, LOW): 9,972,598. Which reading the game uses is UNVERIFIED (MECHD7): the fight's length, Culling and \"Full Life\" windows read the headline); PoB doesn't model it. Confidence: LOW (the ES reading; Life from the game files).",
+"how": "Pinnacle (worst case) has 14,500,006 Life and Energy Shield to take off across 1.45 Life bars; its Energy Shield is taken before its Life (bosses.py's reading, MECHD7) Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Boss hit sizes: Pinnacle (worst case) *",
+"why": "Assumed Physical 2,248 at most, 1,467 on average (40% of hits; without the 0.65 3,459, low bound 2,248); Fire 8,993 at most, 8,993 on average (21% of hits; without the 0.65 13,836, low bound 2,248); Cold 7,494 at most, 4,059 on average (15% of hits; without the 0.65 11,530, low bound 1,874); Lightning 7,494 at most, 3,490 on average (21% of hits; without the 0.65 11,530, low bound 4,119); Chaos 2,511 at most, 1,471 on average (2% of hits; without the 0.65 3,863, low bound 1,255); red-flash nukes (walk out): Fire 74,946 (Arbiter of Ash's GSDemonClawBossBulletHellDamageHigh), Physical 18,736 (Atziri, the Fell Serpent's GSAtziriFleshBubbleExplosion) (each type's biggest ordinary hit from the boss's own skills in the game files (from the real preset that hits hardest with it: Physical Xesht, We That Are One's GSBreachBossHandClapBlast, Fire Xesht, We That Are One's GSBreachBossHeadFireballImpact, Cold The Raven Trickster's GSTangmazuFrostComet, Lightning Arbiter of Divinity's GSAoDP1_ExtendoSpearComboVolatileExplode, Chaos The Raven Trickster's TBTangmazuRefractionBeamBounceChaos), not PoB's Pinnacle default (965 per type and 386 Chaos, all in one hit): spells by their own effectiveness, attacks by the level's damage x the boss's multiplier x the skill's own; x unique 35% less x the level's more for Elemental (x4) and Chaos (x2); PoB gets each type's average hit (each skill once, LOW), the survival check the biggest; the share of hits pooled over the 12 real presets' damaging skills (LOW)); PoB doesn't model it. Confidence: raw HIGH (each skill's own size from the game files: spells by their own effectiveness, which reproduces poe2db's printed damage; attacks by the level's damage x the boss's multiplier x the skill's own BaseMultiplier; RESEARCH26 boss-damage-scale-r26.md); variety MEDIUM (the boss's damage multiplier on attacks only, not spells: PoB's boss exporter and poe2db); unique MEDIUM-HIGH (MonsterUnique5; no second source that pinnacles get it); level MEDIUM (hidden *_from_monster_level stats with no wording; all elemental vs converted-only unsettled: the low bound gives base elemental spells none); biggest LOW-MEDIUM (the biggest ordinary hit of each type the boss deals; red-flash nukes made to be walked out of have their own row; a hit of two types counts each part as its type's hit); mix LOW (each type's share of hits = its share of the boss's damaging skills; no use rates); the boss's hits: for defences and recovery one every PoB's enemySkillTime, the faster of 0.7 s and the boss's per-part hits (0.55 s the Red Queen, 0.6 s the Bodach, 0.7 s the rest; MECH-D's MECHD4); for what you gain when hit (Rage, charges, parries, Iron Ward, buffs) one per boss skill use, 1.1-2.3 s by boss (bosses.benefit_skill_time; LOW: the game's per-skill cadence is read from table defaults); both slower by the build's Slows on the boss (at a unique boss's 50% less Slow taken).",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Dexterity's Accuracy at +6 a point (1.0)* *",
+"why": "Assumed PoB's (1.0's Dexterity keyword: +6 Accuracy per Dexterity (0.5's said +8, the tooltip the user's 21 Nov ruling followed); PoB counts +6. Row, 0.5's +8: +208 Accuracy for 104 Dexterity); PoB doesn't model it. Confidence: MEDIUM (the 1.0 game file's keyword text; no patch-note line).",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Cast on Charm Use triggers per second (Despair) *",
+"why": "Assumed 0.027 (charms spend 0.61 charges per second, each used as soon as its generated charges allow and not again while its effect lasts (the flask model: Botanic Amethyst Charm of the Plentiful: 0.006 uses/s x 30 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Chaos among the damage you take (taken as Chaos: 20% of its Physical, 100% of its Chaos)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted); the ones landing during its own 3.0 s effect wasted (a charm in effect is not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): 0.476 / (1 + 0.476 x 3.0) = 0.196 uses/s (row: on a fixed beat, min(r, 1 / d) = 0.332)); Botanic Amethyst Charm of the Copious: 0.006 uses/s x 30 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Chaos among the damage you take (taken as Chaos: 20% of its Physical, 100% of its Chaos)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted); the ones landing during its own 2.8 s effect wasted (a charm in effect is not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): 0.476 / (1 + 0.476 x 2.8) = 0.204 uses/s (row: on a fixed beat, min(r, 1 / d) = 0.357)); Natural Ruby Charm of the Endless: 0.000 uses/s x 20 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), Arbiter of Divinity's: Arbiter of Divinity deals no Fire damage (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted)); Natural Sapphire Charm of the Perpetual: 0.000 uses/s x 20 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), Arbiter of Ash's: Arbiter of Ash deals no Cold damage (the highest, Vessel of Kulemak's: 53.6 a minute, not counted)); Evergreen Topaz Charm of the Surgeon: 0.012 uses/s x 20 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Lightning among the damage you take (taken as Lightning: 40% of its Physical, 100% of its Lightning)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted); the ones landing during its own 2.8 s effect wasted (a charm in effect is not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): 0.476 / (1 + 0.476 x 2.8) = 0.204 uses/s (row: on a fixed beat, min(r, 1 / d) = 0.357))), for 2 Energy per charge (game files); a charm use spends many charges at once, so one use may give more than the gem's maximum, the rest lost (\"loses all Energy on reaching maximum Energy\"): charm uses a second aren't read, so that limit isn't applied (a GAP, MECHB107: an OVERCOUNT where a use gives more than one fill); 57% increased Energy (gem 57% at level 20); one round costs 70 Energy (10 per 0.1s of base cast time)); PoB doesn't model it. Confidence: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Valako's Charge: its Arc doubles the Electrocute Threshold it builds against, so half the Electrocute buildup (PoB ignores it) *",
+"why": "Assumed 50 (100 \u00d7 0.5) (PoB never reads the gem stat electrocute_threshold_+%_final (100 at this level); counted as 50% less Electrocute Buildup. The Arc set of Valako's Charge (ValakosChargeArcPlayer; PoB's \"Bolt\" set, act_str.lua) has the constant stat electrocute_threshold_+%_final 100 beside base_lightning_damage_can_electrocute and never_shock. It is the only user of the stat (checked: Stats ids electrocute_threshold*, 5 ids; GrantedEffectStatSets Constant / Implicit / Base stats, game 26650308: only ValakosChargeArcPlayer, 100 at every level; RESEARCH39 R39-15 also checked Mods and passives). No game text describes it (no .csd line, R39-15); KeywordPopups ElectrocuteThreshold: \"Electrocute Threshold determines how much Electrocute buildup is needed to Electrocute a target\". The Arc hits enemies, so the threshold is the target's against the Arc's hits: +100% final doubles it, i.e. the Arc builds Electrocute at x0.5 (R39-15, MEDIUM: the reading by the stat id and the set's other stats). PoB has no statMap for it (checked: grep of SkillStatMap.lua and Modules/ for electrocute_threshold / ElectrocuteThreshold: only CalcSections' display of the enemy's EnemyElectrocuteThreshold, which no calculation reads), so it scored the Arc's buildup at x2 of the game's: an OVERCOUNT wherever the Arc's buildup Electrocutes the boss (MECH-A's buildup_rate / buildup_others read PoB's ElectrocuteBuildupAvg). Counted as \"50% less Electrocute Buildup\" on the skill (the stat's 100 x factor 0.5: 1 / (1 + 100%) = x0.5 exactly), which PoB's buildup multiplies in (CalcOffence 5573-5574, EnemyElectrocuteBuildup MORE). Row: PoB's x1 (the threshold not read).); PoB doesn't model it. Confidence: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Despair: share of the fight on the boss *",
+"why": "Assumed 0 (its gem level can't curse enemies above level 25 (skill_curses_cannot_apply_to_targets_above_level) and the boss is level 82: never on the boss (PoB applies it anyway). Level the gem to 18 or more, which lifts the cap (PoB counts every curse always up)); PoB doesn't model it. Confidence: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Valako's Charge: triggers from Lightning damage taken* *",
+"why": "Assumed 0.000 a second (worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), Arbiter of Ash's: Arbiter of Ash: 0.16 landed hits a second carry Lightning (29% of its hits, at the \"when hit\" pace), each 117 Lightning taken: 6 a charge, charge past full lost (MEDIUM, RESEARCH31 R31-7) and building during the Cooldown (MEDIUM-LOW); if it doesn't build then: 0.000 a second; the smooth reading, damage a second / threshold: 0.000 a second) (the highest, Vessel of Kulemak's: 0.0 a minute, not counted); full charge at 628 Lightning damage taken (its level's threshold), at most one per its 6115.09 s Cooldown (0.00 a second, PoB's rate): 0.000 a second beside the main skill (x0.999 of PoB's); PoB never counted its group beside the main skill (0 before). A hit's charge past full taken as lost (MEDIUM); the boss's hits evenly spaced; damage over time doesn't charge it); PoB doesn't model it. Confidence: MEDIUM.",
+"how": "Valako's Charge fires as you take Lightning hits: 0.00 a second against this boss Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "The boss Ignites you* *",
+"why": "Assumed 1,523 Fire damage a second on average (Ignited 85% of the fight) (Pinnacle (worst case)'s 1.96 landed hits/s (the defence cadence) x 21% Fire x 100% to Ignite (a 2,511 Fire hit against your 1,124 Ailment Threshold gives 48.3% Flammability (+8.0% increased from the boss's skills), plus that of the 1.7 other Fire hits landed in the last 4 s (Flammability on players, patch 0.3.0): 100% to Ignite (MEDIUM-LOW)) x 100% not avoided = 25.3 Ignites a minute, 4.45893 s each; each removed by your next Mana Flask use (0.0433 a second): 4.46 s on average (without it: Ignited 88%): Ignited 85% of the fight; an Ignite burns 20% of the Igniting hit's Fire damage a second (KeywordPopups Ignite), the boss's average Fire hit 8,993 before your mitigation (the lower reading: bigger hits Ignite more and only the strongest burns) = 1,523 a second on average, then your Fire resistance and damage-over-time modifiers; counted in the boss's damage per second for the recovery share. Energy Shield Recharge's wait already counted its burn. PoB counts none; without it: 0); PoB doesn't model it. Confidence: MEDIUM (the game's Ignite rule; the Flammability chance MEDIUM-LOW; the average hit).",
+"how": "the boss's Fire hits Ignite you 85% of the fight: 1,523 Fire damage a second before your resistance (Ignite avoidance, a larger Ailment Threshold or a shorter Ignite on you lowers it); without it: none Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "The boss Shocks you* *",
+"why": "Assumed +10.6% increased damage taken on average (Shocked 53% of the fight; +20% while Shocked); the defence floors read it in full (Pinnacle (worst case)'s 1.96 landed hits/s (the defence cadence) x 61% Lightning x 17% to Shock (1% per 4% of your Ailment Threshold dealt, x the boss's Shock-chance stats) x 100% not avoided = 12.4 Shocks a minute, 3.65372 s each (each removed by your next Mana Flask use (0.043 a second: 0.43 charges/s / 10 per use (its 7 starting uses over the 162 s fight in it: 0.433/s); 1.0 PREVIEW (GGG 73854d1)): without it Shocked 56%): Shocked 53% of the fight; 20% increased damage taken (KeywordPopups Shock) x 100% (your effect of Shock on you) = 20% while Shocked, 10.6% on average, added to every hit as increased damage taken; the defence floors read it in full, +20% (Shocked 7%+ of the fight: a harm counts at its worst, as a help counts only at full uptime; the manager's 18 Nov ruling). PoB counts none; without it: +0%); PoB doesn't model it. Confidence: MEDIUM (the game's Shock rule; the average over the fight, not hit-by-hit timing).",
+"how": "the boss's Lightning hits Shock you 53% of the fight: +20% damage taken while Shocked, +10.6% on average (counted); Shock avoidance or a larger Ailment Threshold lowers it; without it: +0% Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "The boss Chills you* *",
+"why": "Assumed -6.6% action speed on average (Chilled 13% of the fight, -50% while Chilled) (the boss's Cold hits (1,088 after your mitigation, 4.5 a minute): a 50% Chill (Vessel of Kulemak: one damaging use every 1.12 s (LOW: the tables' cadence; a use's strikes land within ~1 s and only refresh a 2 s Chill / Freeze), 25% Cold, 33% landing (67% of the dodgeable ones dodged: the user's rate, 21 Nov (8 pinnacle fight videos, movement only: R41-1, LOW-MEDIUM); red-flash hits avoided by moving out: the user's ruling, 21 Nov 04:32)); 4.5 Chills a minute x 100% not avoided, 1.91 s each (2 s on players x your Chill duration on you): Chilled 13% of the fight (each removed by your next Mana Flask use, 0.0433 a second; without it: Chilled 14%); magnitude 100% x hit / your 1,124 Ailment Threshold x 100% (your effect of Chill on you) x 71% (Slowing Potency on you), at least 30% and at most 50% (KeywordPopups Chill); 50.0% on average while Chilled: -6.6% action speed on average, counted (PoB counts none: its Chilled box is off); without it: -0%); PoB doesn't model it. Confidence: MEDIUM (the magnitude formula: PoB's linear reading; the boss's hit rate).",
+"how": "the boss's Cold hits Chill you 13% of the fight: -50% action speed while Chilled (-6.6% on average); Chill avoidance, a larger Ailment Threshold or reduced Effect of Chill on you lowers it; without it: -0% Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "The boss Freezes you* *",
+"why": "Assumed Frozen 7.2% of the fight (2.2 Freezes a minute); without the Freeze protection: 13.0% (4.5 landed Cold hits a minute (25% of the boss's hits, 100% not avoided; Vessel of Kulemak: one damaging use every 1.12 s (LOW: the tables' cadence; a use's strikes land within ~1 s and only refresh a 2 s Chill / Freeze), 25% Cold, 33% landing (67% of the dodgeable ones dodged: the user's rate, 21 Nov (8 pinnacle fight videos, movement only: R41-1, LOW-MEDIUM); red-flash hits avoided by moving out: the user's ruling, 21 Nov 04:32)), each 1,082 after your mitigation x 2 against your 1,124 Freeze Threshold = 193% buildup a hit, kept between hits (MEDIUM; decay UNVERIFIED); Frozen 2 s each; then +500% Freeze Threshold for 14 s (MEDIUM-LOW): a Freeze every 27.8 s = Frozen 7% of the fight; without that protection: every 15.4 s = 13%. Frozen, you don't act: your skills' use rate x0.928 (minions and totems act on)); PoB doesn't model it. Confidence: MEDIUM-LOW (the protection, the buildup carrying over).",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "The boss's Chill and Freeze on your action speed* *",
+"why": "Assumed -10.2% action speed (added to your other action speed, PoB's form) (the Chill's average -6.6% over the time you're Chilled and not Frozen (-3.0%; the freezing hit Chills too, so the Frozen time is Chilled time; as independent: -6.2%) and Frozen 7.2% of the fight, added to your increased action speed: x0.898 with your own x1.000. As a separate multiplier (\"Slows multiply\", R31-13: MEDIUM-LOW): x0.898); PoB doesn't model it. Confidence: MEDIUM-LOW (more vs increased).",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "The boss's Chill / Freeze cadence on you* *",
+"why": "Assumed -10.2% action speed (x0.898) at one Cold event a damaging use, 67% of the dodgeable ones dodged (the user's rate, 21 Nov (8 pinnacle fight videos, movement only: R41-1, LOW-MEDIUM)) (the worst case reads the worst real preset, Vessel of Kulemak (its own cadence, Cold share and hit sizes; not the Red Queen's 0.51 s x the pooled Cold share): -10.2% action speed; the others: The Aberration: -6.6%, The Raven Trickster: -6.4%, Olroth, Origin of the Fall: -5.7%, Arbiter of Ash: -5.1%, Xesht, We That Are One: -2.9%; 6 at 0; rows: 0% of its dodgeable hits dodged: -23.3% (x0.767); 50% of its dodgeable hits dodged: -14.5% (x0.855); 75% of its dodgeable hits dodged: -8.2% (x0.918); its red-flash hits land (a tanky build that stands in them): -10.2% (x0.898); every strike, not every use (HITS_EVERY: an upper bound): -12.2% (x0.878); the old defence cadence (before MECHC48: enemySkillTime x the type's share, the worst case's pooled share): -29.6% (x0.704). Downtime (immune phases, burrows) cancels out of DPS: not counted (R37-17)); PoB doesn't model it. Confidence: LOW (the tables' cadence); the dodged share: the user's rate, 21 Nov (fight videos, LOW-MEDIUM).",
+"how": "dodge the boss's telegraphed attacks and move out of its red-flash ones: 2 in 3 dodged -10.2% (the headline), half -14.5%, three in four -8.2%; standing in the red-flash ones -10.2%; without dodging -23.3% Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Time spent moving out of the boss's red-flash attacks* *",
+"why": "Assumed 15.0% of the fight not attacking (Speed x0.850) (worst case: the highest real preset's, Xesht, We That Are One (12.0 a minute): Xesht, We That Are One: 12.0 forced moves (red flash or ground marker) a minute, 25% of its damaging uses (Pistol Flick wave 5.0, Hand Slams 4.0, Multi Flick 3.0) over one use every 1.25 s (USE_EVERY; MECHD5's cadence, each cooldown skill used when ready: an upper bound; LOW). The videos: about 1 a minute (R41-2, 4 fights); each avoided by moving out, one dodge roll, 0.75 s (DodgeRollPlayer CastTime 750 ms, 4.6 m), the 'moves' figure; RESEARCH41 R41-2's videos (LOW, 4 sure cases): about 1 s (0.75-1.25 s) when the player rolls out, 0 s in 2 of 4 (out of range; a Titan tanked it), 0.5-1 s a use on average: 15.0% of the fight not attacking (the user's ruling, 21 Nov: 'Avoided, time cost counted'; if they land instead, a tanky build: 0%). Rows: tanks it (stands in them, a tanky build): 0% lost, every red-flash hit lands in full; the old skill-count rate: 21.8%; R41-2's videos: ~1 s when rolled, 0 s out of range or tanked, about 0.5-1 s a use on average); PoB doesn't model it. Confidence: LOW (MECH-D's per-use rate; 0.75 s a dodge roll; the rate under re-check).",
+"how": "move out of the boss's red-flash attacks: 15.0% of the fight lost; if your defences take them (tanks it): none lost, but the full hit lands Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Time lost to Light Stuns on you* *",
+"why": "Assumed 4.5% of the fight (Speed x0.955); at the defence cadence: 25.7% (5.1 Light Stuns a minute (the worst real preset (Atziri, the Fell Serpent: 0.234 boss hits landing/s x 36.5% Light Stun chance (Physical 44% of hits, 28%; Fire 37% of hits, 50%; Lightning 19% of hits, 28%: hit size after mitigation / Stun Threshold 3,258, a monster's Physical 100% more, its Melee 33% more on 38% of hits (38% of the boss's damaging skills are Melee (Atziri, the Fell Serpent; 56% counting its slams and slashes that aren't Melee-typed): a share of skills, not weighted by use (LOW)), under 15% none); your threshold 17% higher from the Stuns of the past 4 s (50% more per Stun; 6.0 a minute without it); each hit at its type's full size (LOW)); the others a minute: Atziri, the Red Queen: 4.9, Xesht, We That Are One: 4.7, Vessel of Kulemak: 4.1, The Bodach: 3.2, The Aberration: 2.6, The Raven Trickster: 1.7, Arbiter of Divinity: 1.2, Olroth, Origin of the Fall: 0.7, Arbiter of Ash: 0.7) x 0.528 s each (0.5 s base, the game's character file; your Stun Recovery in PoB's StunDuration; R40-4). The boss's own uses (USE_EVERY), 2/3 of its dodgeable hits dodged (the user's rate), red-flash hits avoided; a stun while Frozen not taken off. Row: without Light Stuns, 0% lost); PoB doesn't model it. Confidence: MEDIUM-LOW (0.5 s HIGH; the stun count from the presets' uses MEDIUM-LOW).",
+"how": "more Stun Threshold or Stun Recovery cuts it (Cannot be Light Stunned: none) Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Flasks and charms start the boss fight full* *",
+"why": "Assumed a 161.7 s fight (Opportunity: 25 uses at the start, + 0.00 charges a second generated (none: its 25 starting uses only, 120 s of effect in the 162 s fight; started empty, it would never be used); Magic Flask: 7 uses at the start, + 0.00 charges a second generated (none: its 7 starting uses only, 21 s of effect in the 162 s fight; started empty, it would never be used); Botanic Amethyst Charm of the Plentiful: 1 uses at the start, + 0.00 charges a second generated (none: its 1 starting uses only, 3 s of effect in the 162 s fight; started empty, it would never be used); Botanic Amethyst Charm of the Copious: 1 uses at the start, + 0.00 charges a second generated (none: its 1 starting uses only, 3 s of effect in the 162 s fight; started empty, it would never be used); Natural Ruby Charm of the Endless: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only, 6 s of effect in the 162 s fight; started empty, it would never be used); Natural Sapphire Charm of the Perpetual: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only, 6 s of effect in the 162 s fight; started empty, it would never be used); Evergreen Topaz Charm of the Surgeon: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only, 6 s of effect in the 162 s fight; started empty, it would never be used). The fight: the boss's 14,500,006 Life and Energy Shield / 89,663 DPS with every flask and charm off (x0.924: the build's scored DPS against PoB's Full DPS): 161.7 s. A Checkpoint before the boss refills Life, Mana, Flasks and Charms, and charges carry over from the map (RESEARCH63 R63-5); no charges come back over time, so the starting uses are spread over the fight beside what the build generates; mid-fight refills: no mid-fight flask refill against Pinnacle (worst case) (FLASK_REFILLS: the patch notes name Viper Napuatzi's arena constrictions only, not a preset; a Checkpoint before the fight is the stock's start)); PoB doesn't model it. Confidence: MEDIUM-HIGH (full at the start is the normal state, not a game guarantee).",
+"how": "Enter the boss with full flasks and charms (use the Checkpoint by the arena); entering with them empty, each runs on its generated charges alone Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Charms of the same kind share their trigger* *",
+"why": "Assumed Botanic Amethyst Charm of the Plentiful 1.9%; Botanic Amethyst Charm of the Copious 1.7% (2 charms used by 'Used when you take Chaos damage from a Hit' (worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Chaos among the damage you take (taken as Chaos: 20% of its Physical, 100% of its Chaos)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted)): one event fires one of them (R87-2 (b), MEDIUM; no shared cooldown found), so together they're used 0.340 times a second (events lost only while all 2 are in effect: Erlang's B at 1.38), 0.170 each; the headline reads each alone at the whole event rate (the upper reading): Botanic Amethyst Charm of the Plentiful 1.9%; Botanic Amethyst Charm of the Copious 1.7%); PoB doesn't model it. Confidence: MEDIUM (R87-2 (b)); whether a unique counts as its base's kind: MEDIUM.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Parried (how the build parries the boss) *",
+"why": "Assumed 0% of the main skill's hits (Parry the boss's telegraphed hits (one every 5 s, assumed; the user called it fair, MEDIUM) and attack the rest of the time: each parry costs its 0.75 s retaliation (20% of the main skill's time) and leaves the boss Parried 2 s from the parry, taken as half-way through the retaliation (LOW), so 37% of the main skill's hits land on a Parried boss (the play guide shows the DPS while Parried and while not; the retaliation's damage is added apart, COV78's parry_retaliation; attack speed isn't counted, LOW; the Parried seconds PoB's with the build's duration modifiers where read); Heavy Stun from parrying: 8% of parries (a parried hit Heavy Stuns you when it fills the bar alone (Physical 40% of hits, 42% of the bar (56% if Melee); Fire 21% of hits, 84% of the bar (111% if Melee); Cold 15% of hits, 37% of the bar (50% if Melee); Lightning 21% of hits, 32% of the bar (43% if Melee); Chaos 2% of hits, 8% of the bar (11% if Melee): 0.65 (the game's HeavyStunDamageScalePlayer) x the hit after mitigation / Stun Threshold 1,955, a monster's Physical x2, its Melee x1.33 on 38% of hits; your threshold x0.60 while parrying): 8% of the boss's hits do: 8% of parries, 3 s each with no attacking, Block or Evasion; the bar empties between parries 5 s apart (2 s delay, then 50% a second) (threshold: x0.6 Parry's own -40% final)), 0.2 s more lost a parry and that parry's Parried window spent stunned: x0.95 at best, not worth the time: not used); PoB doesn't model it. Confidence: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Catching up to a boss that moved away (melee)* *",
+"why": "Assumed -1.6% of the main's time (1.20 away moves a minute (10% of Arbiter of Ash's moves end away from a melee player (3 melee fights, ~23 moves: 2 away (a dash to 6-8 m, back in ~4 s; a fly-off of 8 m+, back on the player in ~5 s); MEDIUM-LOW; RESEARCH97 R97-1); its moves: the worst case reads Arbiter of Ash's (the most among tallies from two fights of 45 s+ or MEDIUM+ (the manager 26 Nov 06:32)): 12.0 a minute (the high end) against Arbiter of Ash, 4.0 m each on average, counted in fight videos (3 melee fights, 153 s (VDA ssQ3UovP9js, Lambark 2tcYuXWnbI4, SlayerD TuRYrMaHIUU Uber): 9.5 pooled, 8-12; half its own leaps / dashes, half walks; it casts beams and rings in place, 55-70% in stands of 3.5 s or more; big moves MEDIUM, walks LOW); its own moves off cooldown allow 33.0 a minute (walks not in that); x0.999: the boss can't move 0% of the fight (Electrocute 0.0% (0.0% of the bar per s (PoB's buildup per hit x 0.19 hits/s, Pinnacle (worst case)'s threshold); 5 s each (with other skills' hits 0.00% of the bar a second at PoB's threshold: Sandblast 0.07 hits/s at once per its 13.00 s duration, to keep it up x HeavyStun 0.00% of the bar a hit; Valako's Charge 0.00 hits/s at PoB's trigger rate x Electrocute 0.01%, HeavyStun 0.01% of the bar a hit; Sword Slash not counted (no uses: no cooldown, duration or press chosen) (MECH87: each group's buildup as PoB scores it as the main skill, Heavy Stun's Cold share out, MECH95; one hit per use)), one every 273560691.3 s (x6 threshold for 15 s after each, buildup paused while it lasts, the user's word, MEDIUM): 0%; row 'Poise x6 only' (the boss variety's own PoiseThreshold column not applied: RESEARCH88 R88-10's reading, against the game data's column, LOW; for THE USER's in-game check): buildup x22.75 (Pinnacle (worst case)'s 2275% read as 100%): 0%); Heavy Stun 0.1% (0.17% of the boss's Stun bar per hit (PoB), x0.41 for Pinnacle (worst case)'s threshold (2275%, the game files; PoB's is 938%), 0.19 hits/s + the build's other skills 0.00% of the bar a second (Sandblast 0.07 hits/s at once per its 13.00 s duration, to keep it up x HeavyStun 0.00% of the bar a hit; Valako's Charge 0.00 hits/s at PoB's trigger rate x Electrocute 0.01%, HeavyStun 0.01% of the bar a hit; Sword Slash not counted (no uses: no cooldown, duration or press chosen) (MECH87: each group's buildup as PoB scores it as the main skill, Heavy Stun's Cold share out, MECH95; one hit per use)): full in 7308.9 s; the bar doesn't fill during the 4 s stun (RESEARCH26, MEDIUM), then +500% threshold for the rest of the 16.5 s after it: one every 7323.3 s; each lasts 4 s (Pinnacle (worst case)'s own): Heavy Stunned 0% of the fight; row 'Poise x6 only' (the boss variety's own PoiseThreshold column not applied: RESEARCH88 R88-10's reading, against the game data's column, LOW; for THE USER's in-game check): buildup x22.75 (Pinnacle (worst case)'s 2275% read as 100%): 1%); Frozen / Electrocuted / Heavy Stunned / Pinned / Light Stunned by you, KeywordPopups Immobilised; stops joined as independent, LOW-MEDIUM; the tallies' high end taken as the unheld boss; if the videos' players held it as much as you, the tally unchanged)), each moving ~7 m away: 6.0 m past your 1 m of slack, closed by dodge-rolling (5.75 m in 0.75 s a roll) 0.80 s at x1.25 movement speed (4.6 m a roll (4.6 m base), x1.25 movement speed = 5.75 m (rolls scaling with movement speed in the same 0.75 s: MEDIUM, RESEARCH26 R26-44 (b))), or the boss's own return in ~4 s: 0.80 s out of reach each = 1.6% of the fight (AUDIT62 A62-15, RESEARCH97 R97-1); scripted off-floor phases cost every build alike (not here); rows: walking only (no rolls) 2.6%; Olroth-like (its moves, 20% away) 3.7%; every move away 16.1%; every move toward you or in place 0); PoB doesn't model it. Confidence: LOW-MEDIUM.",
+"how": "When the boss moves away, dodge-roll back to it rather than walk (0.80 s out of reach a move). Walking back: 2.6% of the fight lost; rolling back: 1.6% Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Tear Through Reality: its cooldown starts when its effect begins (1.0)* *",
+"why": "Assumed a use every 4.59 s (0.5 timing: 4.01 s), x0.873 uses (1.0.0 line 854: the 4.01 s cooldown starts when the effect begins, not when the use does, so a use comes every use time + cooldown (0.58 s + 4.01 s), not every max of the two; the use time up to the effect read as the whole use (1 / its rate before the cooldown cap: an upper bound for an attack, whose hit lands inside the use); which skills the note's 'most' leaves out isn't said (RE-CHECK at 1.0). Row '0.5 timing': a use every 4.01 s); PoB doesn't model it. Confidence: LOW.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Different Non-Instant Attacks used per 8 s *",
+"why": "Assumed 3 (Sandblast, Sword Slash, Tear Through Reality: the main skill and every other non-instant one the build has whose cooldown lets you use it once per 8 s (a play strategy: use each that often; with only the main skill: 1). Triggered, Persistent, totem and instant skills not counted (\"Triggering a Skill does not count as using it\": the game's Trigger definition)); PoB doesn't model it. Confidence: MEDIUM.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Elemental Discharge* *",
+"why": "Assumed 0 (Elemental Discharge on Cast on Charm Use: the supported spell doesn't hit the boss; the resolver's uptimes after the consume cut); PoB doesn't model it. Confidence: MEDIUM.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Elemental Discharge* (PoB's own entry) *",
+"why": "Assumed -1,179.0 DPS (PoB's 1.0 data scores Elemental Discharge nonstop, with no Consumed gate (1,179.0 DPS in Full DPS): taken out, the trigger-rate reading kept (F40).); PoB doesn't model it. Confidence: MEDIUM.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Wasting Hex: Wasting Torment on the cursed boss* *",
+"why": "Assumed 8.1 DPS (PoB counts 236.4 (always up in each curse group in Full DPS), so -228.3 is added. Each time the supported curse Curses the boss it triggers Wasting Torment, Chaos damage over time for 8 s: Despair: lands once a fight (an Aura or an infinite curse; LOW: re-cursing UNVERIFIED), over a 149 s fight: 0.007 landings a second x 5.15 s = up 3%, at 236.4 a second = 8.1. A recast on a cursed boss read as a new landing (MEDIUM-LOW)); PoB doesn't model it. Confidence: MEDIUM.",
+"how": "Recast the Wasting Hex curse before Wasting Torment's 8 s run out. With it: 8.1 DPS; without a curse landing: 0 Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "1.0 base ailment durations* *",
+"why": "Assumed Ignite 5 s, Bleed 8 s, Poison 4 s (1.0.0 notes: Poison 4 s (was 2), Ignite 5 s (was 4), Bleeding on Monsters 8 s (was 5); PoB's 0.5 constants overridden (CalcOffence's <Ailment>DurationBase override)); PoB doesn't model it. Confidence: HIGH.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Acolyte of Chayula's new 1.0 nodes*1.0 preview, subject to change *",
+"why": "Assumed not taken (Order of the Keepers (Keeper of the Flame; 1.0.0 line 784), Shared Teachings (Dreamer's Path; 1.0.0 line 785), Herald of the Dreamer (Herald of Chayula; 1.0.0 line 786): each tried for a point of the ascendancy (the search keeps it only when the build scores higher); RE-CHECK at the 11 Dec data*1.0 preview, subject to change); PoB doesn't model it. Confidence: MEDIUM (poe2db's datamined 1.0 skill cards, R103-4); the node's cost here one point, the 1.0 tree's two (each behind a small; Shared Teachings after Order of the Keepers: RECHECK2), an UNDERCOUNT of the cost.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Benevolence's Tear Through Reality: level 20 assumed *",
+"why": "Assumed 20 (the item rolls 'Grants Skill: Level (1-20) Tear Through Reality'; the build assumes 20: the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, 8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any level (builder/search/granted_rolls.py). The item's level sets it, loosely (copies of item level 78 grant 17 or 19); a lower level does less); PoB doesn't model it. Confidence: medium.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Bijouborne's Cast on Charm Use: level 20 assumed *",
+"why": "Assumed 20 (the item rolls 'Grants Skill: Level (1-20) Cast on Charm Use'; the build assumes 20: the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, 8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any level (builder/search/granted_rolls.py). The item's level sets it, loosely (copies of item level 78 grant 17 or 19); a lower level does less); PoB doesn't model it. Confidence: medium.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Lightning Coil's Valako's Charge: level 20 assumed *",
+"why": "Assumed 20 (the item rolls 'Grants Skill: Level (1-20) Valako's Charge'; the build assumes 20: the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, 8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any level (builder/search/granted_rolls.py). The item's level sets it, loosely (copies of item level 78 grant 17 or 19); a lower level does less); PoB doesn't model it. Confidence: medium.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Sandblast: pressed beside the main skill* *",
+"why": "Assumed x0.065 (PoB's Full DPS counts it used nonstop (1.18/s); it's pressed once per its 13.00 s duration, to keep it up, 0.08 uses/s, each taking 0.84 s from the main skill. Its ailments, where it's their best source in Full DPS, at the stacks those presses keep up (PoB's chance x duration x rate, capped at the most that count): Ignite x0.065 (0.02 of its most stacks nonstop)); PoB doesn't model it. Confidence: MEDIUM.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Sword Slash: pressed beside the main skill* *",
+"why": "Assumed x0.000 (PoB's Full DPS counts it used nonstop (1.54/s); it's pressed 0 times* (no cooldown or duration sets how often it's pressed, and the search chose no rate: no source, 0), 0.00 uses/s, each taking 0.65 s from the main skill. Its ailments, where it's their best source in Full DPS, at the stacks those presses keep up (PoB's chance x duration x rate, capped at the most that count): Ignite x0.000 (0.17 of its most stacks nonstop)); PoB doesn't model it. Confidence: LOW.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "The player's time, shared out* *",
+"why": "Assumed Tear Through Reality 91.9% (one budget for the fight: Tear Through Reality's own time lines 1.6% (Catching up to the boss 1.6%; PoB multiplies them to x0.984, the ledger adds them), the search's other presses, Glory and kept-up skills 0.0%, the pressed side skills Sandblast 6.5%, Sword Slash 0.0%, Tear Through Reality the rest, 91.9%. Red-flash moves, Light Stuns and walks are a global Speed cut already in PoB's speeds: not in this budget (a side press held to its cooldown or a chosen rate isn't slowed by them: a gap kept)); PoB doesn't model it. Confidence: MEDIUM (each consumer's own uses x its time a use).",
+"how": "Your time: Tear Through Reality 92%, Sandblast 6%, Sword Slash 0%, Tear Through Reality's own extra casts 2% Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Runic Ward pays for the Ward-cost skills *",
+"why": "Assumed 3.7 of 32.8 Ward/s (Tear Through Reality 0.22/s x 17 Ward: the build's Runic Ward recovery pays for every use (regeneration 32.8/s (PoB's WardRegenRecovery))); PoB doesn't model it. Confidence: MEDIUM.",
+"how": "The build feeds its Runic Ward from: regeneration 32.8/s (PoB's WardRegenRecovery). Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Life and Mana from kills, Remnants, charms and other events* *",
+"why": "Assumed 113.4 Life/s, 28.7 Mana/s (Red Flames of Chayula (0.50 flames/s, one flame per 1.21 s at its level, 61% of them collected; a third Purple (the user's observation from play, 16 Nov: \"about a third\"; MEDIUM; no weights in the game files), Red and Blue a third each (the other two thirds split evenly: UNVERIFIED, LOW)), Leech 30% of maximum Life each, one instance at a time over 1.00 s: 113.4/s (row, on top of the hits' Leech: that much more than it; R81-3) (no maximum Leech rate in PoE2, R78-5): 113.4/s; Blue Flames of Chayula (0.50 flames/s, one flame per 1.21 s at its level, 61% of them collected; a third Purple (the user's observation from play, 16 Nov: \"about a third\"; MEDIUM; no weights in the game files), Red and Blue a third each (the other two thirds split evenly: UNVERIFIED, LOW)), Leech 30% of maximum Mana each, one instance at a time over 1.00 s: 28.7/s (row, on top of the hits' Leech: that much more than it; R81-3) (no maximum Leech rate in PoE2, R78-5): 28.7/s. Rates from the build's own hits, kills (the boss preset's adds), charms and Warcries; amounts as written (recovery-rate modifiers not applied). Fields for the sustain and recovery floors: LifeFlameLeechRecovery, ManaFlameLeechRecovery); PoB doesn't model it. Confidence: MEDIUM-LOW.",
+"how": "the recovery above comes with the play it names (without it: regeneration, leech and flasks only) Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Into the Breach: Purple Flame stacks* *",
+"why": "Assumed 1.35 of 10 (PoB's default 10) (0.168 Purple Flames collected a second (one flame per 1.21 s at its level; a third Purple (the user's observation from play, 16 Nov: \"about a third\"; MEDIUM; no weights in the game files), Red and Blue a third each (the other two thirds split evenly: UNVERIFIED, LOW); 61% of them collected: see 'Into the Breach: flames collected'), each stack 8 s, at most 10: min(10, 8 s x the rate), each giving PoB's 7% x Remnant effect of damage as extra Chaos (with Choice of Power every flame is Purple: HIGH, PoB's flag)); PoB doesn't model it. Confidence: MEDIUM (without a Choice notable a third Purple: the user's observation from play, 16 Nov, MEDIUM) / LOW (the share collected: an UNVERIFIED pickup radius, simulated).",
+"how": "aim your dodge rolls at the nearest shown flame: 61% collected (without it: about 46%; a walk every 20 s: 87% but 30% of the fight walking) Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Into the Breach: flames collected* *",
+"why": "Assumed 61% (Flames land anywhere within 8.5 m of you (game text, HIGH), one every 1.21 s, lasting 25 s; 'Walking over a Remnant collects it'. Chosen: the fight's own moves: a collection walk every 20 s would give 1.92 Purple stacks instead of 1.35 but walk 30% of the fight, which even at 35% damage a stack loses. 19.0 moves a minute (worst case: the real preset with the fewest, Arbiter of Ash (the presets give 19.0-36.0 a minute): 3.7 forced moves (red flash or ground marker) + 15.3 attacks dodged by movement (67% of its other damaging uses, the user's rate)), each a 5.8 m dodge roll; pickup radius 2.60 m (2.6 m base, MEDIUM: THE USER's measured pickups, R66-1), flames shown within 5.0 m; simulated (scratch/research61's model, seeded): 61%. Rows: base pickup radius 2.4 m: 56%; base pickup radius 2.8 m: 60%; base pickup radius 3 m: 65%; rolls not aimed at the flames: 46%; flames 5-8.5 m out (the lower spawn reading): 50%; a collection walk every 20 s: 87% collected, 30% of the fight walking; never collecting: 0%); PoB doesn't model it. Confidence: LOW (an UNVERIFIED base pickup radius; spawns spread evenly over the disc: UNVERIFIED).",
+"how": "aim your dodge rolls at the nearest shown flame: 61% collected (without it: about 46%; a walk every 20 s: 87% but 30% of the fight walking) Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Walk while attacking or casting: no *",
+"why": "Assumed 88,490 DPS (the build's \"while moving\" lines: 88,490 DPS walking all fight, 88,490 standing while using skills; standing scores higher (full score, defence floors and sustain included); the movement-speed penalty while using skills isn't scored); PoB doesn't model it. Confidence: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Crit recently: up 11% of the fight, counted at that share *",
+"why": "Assumed x1.000 (88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other); PoB doesn't model it. Confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Ignited: up 99% of the fight, counted at that share *",
+"why": "Assumed x0.998 (88,635 DPS with it, 78,386 without; the effects are weighed as independent of each other. Defences: Survives the boss's Physical hit 5,411 with it, 5,407 without, 5,411 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Fire hit 1.093e+04 with it, 1.092e+04 without, 1.093e+04 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Cold hit 1.093e+04 with it, 1.092e+04 without, 1.093e+04 time-weighted (the floors are checked with every part-time effect off)); PoB doesn't model it. Confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Melee hit recently (your own melee hits; MECH125): up 29% of the fight, counted at that share *",
+"why": "Assumed x1.000 (88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other); PoB doesn't model it. Confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Hit recently (your own hits in other groups; MECH126): up 29% of the fight, counted at that share *",
+"why": "Assumed x1.000 (88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other); PoB doesn't model it. Confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "You ignited an enemy Recently: up 75% of the fight, counted at that share *",
+"why": "Assumed x1.000 (88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other); PoB doesn't model it. Confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Skills crit recently: up 11% of the fight, counted at that share *",
+"why": "Assumed x1.000 (88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other); PoB doesn't model it. Confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "BossHitsLightning (a ledger condition, counted at its share): up 4% of the fight, counted at that share *",
+"why": "Assumed x1.000 (88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other); PoB doesn't model it. Confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "BossShockInFullForTheFloors (a ledger condition, counted at its share): up 53% of the fight, counted at that share *",
+"why": "Assumed x1.000 (88,635 DPS with it, 88,631 without; the effects are weighed as independent of each other. Defences: Survives the boss's Physical hit 5,411 with it, 5,010 without, 5,222 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Fire hit 1.093e+04 with it, 1.008e+04 without, 1.053e+04 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Cold hit 1.093e+04 with it, 1.008e+04 without, 1.053e+04 time-weighted (the floors are checked with every part-time effect off)); PoB doesn't model it. Confidence: the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "assumption",
+"title": "Belt Charm Slots (1.0): 3 under the game export's reading *",
+"why": "Assumed up to +1 Charm Slot under the other reading (not scored) (Headline: 'Has (1-2) Charm Slot' (1.0.0 note line 1534; the live game: RESEARCH110, 11 Dec, 0 of 340 live 1.0 belts show 3, the trade site's stat range is 1-2). Other reading: the 1.0 export's 'Has (1-3) Charm Slot' (game-27327997 Bases/belt.lua), possible on higher-level bases, UNVERIFIED: 0 of 340 listings, item level <= 53, 5 of 17 belt types seen.); PoB doesn't model it. Confidence: LOW.",
+"how": "Watch it in game (the skill's tooltip, or count it over a minute of play). If it's lower than assumed, the damage marked * is lower in proportion. The PoB code doesn't carry this assumption."
+},
+{
+"kind": "how to play it *",
+"title": "Ignited (up 99% of the fight) *",
+"why": "The headline DPS counts it at its uptime, 99% of the fight: 88,490 as counted, 78,386 were it never up (11% of the headline). Confidence: theory.",
+"how": "In play: kept up by the build's own rates 99% of the fight, counted at that share (88,635 DPS were it always up); Survives the boss's Physical hit 5,411 with it, 5,407 without, 5,411 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Fire hit 1.093e+04 with it, 1.092e+04 without, 1.093e+04 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Cold hit 1.093e+04 with it, 1.092e+04 without, 1.093e+04 time-weighted (the floors are checked with every part-time effect off)."
+},
+{
+"kind": "how to play it *",
+"title": "Boss at 5 m (at 2 m instead) *",
+"why": "The headline DPS counts it: 88,490 with it, 80,574 without (-9%). Confidence: modelled.",
+"how": "In play: keep about 5 m from the boss. If you can't, expect the 'without' figure."
+},
+{
+"kind": "how to play it *",
+"title": "Ignited up 100% instead of 99% *",
+"why": "The headline DPS doesn't count it: 88,490 without it, 88,635 with it (+0%). Confidence: theory.",
+"how": "In play: held at its steady share from the fight's first second (the sustained level, not the real fight): 88,635 DPS (not counted in the headline, 88,490). If you can't, expect the 'without' figure."
+},
+{
+"kind": "how to play it *",
+"title": "Your time in the fight, shared out *",
+"why": "The headline DPS counts it: 88,490 with it, 88,490 without (+0%). Confidence: MEDIUM (each consumer's own uses x its time a use).",
+"how": "In play: Your time: Tear Through Reality 92%, Sandblast 6%, Sword Slash 0%, Tear Through Reality's own extra casts 2% (one budget, held to the whole fight by the player-time ledger: see 'The player's time, shared out*' for how each share was set). If you can't, expect the 'without' figure."
+},
+{
+"kind": "how to play it *",
+"title": "Flask 1: Opportunity is a filler *",
+"why": "The headline DPS doesn't count it: 88,478 without it, 88,478 with it (+0%). Confidence: theory.",
+"how": "In play: Opportunity (0.04895 divine) is the best-scoring flask or charm for a slot the search had left empty, kept because the score, every floor and the budget stay as they are or better (one weigh: a flask's part-time effects read a little high there, MEDIUM-LOW); no magic one was built. It was kept with 1 other flask / charm slot(s) on one weigh: its DPS here is its share of their weighed gain, in proportion to its own unweighed step (LOW). If you can't, expect the 'without' figure."
+},
+{
+"kind": "how to play it *",
+"title": "Flask 2: Ultimate Mana Flask is a filler *",
+"why": "The headline DPS doesn't count it: 88,478 without it, 88,478 with it (+0%). Confidence: theory.",
+"how": "In play: Ultimate Mana Flask (0 divine) is the best-scoring flask or charm for a slot the search had left empty, kept because the score, every floor and the budget stay as they are or better (one weigh: a flask's part-time effects read a little high there, MEDIUM-LOW); no magic one was built. It was kept with 1 other flask / charm slot(s) on one weigh: its DPS here is its share of their weighed gain, in proportion to its own unweighed step (LOW). If you can't, expect the 'without' figure."
+},
+{
+"kind": "how to play it *",
+"title": "Sandblast: 5 empty support sockets (WARNING) *",
+"why": "The headline DPS doesn't count it: 88,490 without it, 88,490 with it (+0%). Confidence: theory.",
+"how": "In play: left empty because the full fill's time ran out; the light fill (one ranking and up to 3 real trials a socket) its time window ran out before this socket. Any support you own that the search couldn't price or offer is worth trying here. If you can't, expect the 'without' figure."
+},
+{
+"kind": "how to play it *",
+"title": "Valako's Charge: 5 empty support sockets (WARNING) *",
+"why": "The headline DPS doesn't count it: 88,490 without it, 88,490 with it (+0%). Confidence: theory.",
+"how": "In play: left empty because the full fill's time ran out; the light fill (one ranking and up to 3 real trials a socket) its time window ran out before this socket. Any support you own that the search couldn't price or offer is worth trying here. If you can't, expect the 'without' figure."
+},
+{
+"kind": "how to play it *",
+"title": "Sword Slash: 5 empty support sockets (WARNING) *",
+"why": "The headline DPS doesn't count it: 88,490 without it, 88,490 with it (+0%). Confidence: theory.",
+"how": "In play: left empty because the full fill's time ran out; the light fill (one ranking and up to 3 real trials a socket) its time window ran out before this socket. Any support you own that the search couldn't price or offer is worth trying here. If you can't, expect the 'without' figure."
+},
+{
+"kind": "how to play it *",
+"title": "Into the Breach: 5 empty support sockets (WARNING) *",
+"why": "The headline DPS doesn't count it: 88,490 without it, 88,490 with it (+0%). Confidence: theory.",
+"how": "In play: left empty because the full fill's time ran out; the light fill (one ranking and up to 3 real trials a socket) its time window ran out before this socket. Any support you own that the search couldn't price or offer is worth trying here. If you can't, expect the 'without' figure."
+},
+{
+"kind": "how to play it *",
+"title": "Chaos Damage: needs the quest The Dreamer's \"Archon of Chayula\" talk (the endgame Breach questline, Keepers of the Flame: defeat It That Was Tul and It That Was Esh, then talk to The Dreamer) first *",
+"why": "The headline DPS counts it: 88,490 with it, 88,490 without (+0%). Confidence: the lock: HIGH (the game's PassiveSkills QuestFlag ChayulaAlternateSkin); the quest: MEDIUM (the talk: HIGH, game data; the Tul / Esh step: poe2db).",
+"how": "In play: The game hides Chaos Damage (Acolyte of Chayula) until The Dreamer's \"Archon of Chayula\" talk (the endgame Breach questline, Keepers of the Flame: defeat It That Was Tul and It That Was Esh, then talk to The Dreamer) is done; the DPS above counts it, so do the quest before you spend the point there.. If you can't, expect the 'without' figure."
+},
+{
+"kind": "not modeled",
+"title": "Remove Chill on you when you use a Mana Flask",
+"where": "passive: Deep Chalice",
+"why": "PoB ignores this line, so no number in this result includes it.",
+"how": "Compare your character sheet and the main skill's tooltip with and without it. A bonus is extra on top of the result; a drawback makes the build weaker than shown."
+},
+{
+"kind": "corrected *",
+"title": "Remove Ignite on you when you use a Mana Flask",
+"where": "passive: Tempered Chalice",
+"why": "PoB ignores this line; the result counts it as part of the boss hits model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Remove Shock on you when you use a Mana Flask",
+"where": "passive: Grounded Chalice",
+"why": "PoB ignores this line; the result counts it as part of the boss hits model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Rallies for (10-12)% of Weapon Damage",
+"where": "Weapon 1: Benevolence",
+"why": "PoB ignores this line; the result counts it as Allies in your Presence gain added Attack Damage equal to (10-12)% of your Main Hand Weapon's Damage (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Chaos Incarnate",
+"where": "Weapon 1: Benevolence",
+"why": "PoB ignores this line; the result counts it as Convert 100% of Physical Damage of Attack Skills to Chaos Damage; Convert 100% of Lightning Damage of Attack Skills to Chaos Damage; Convert 100% of Cold Damage of Attack Skills to Chaos Damage; Convert 100% of Fire Damage of Attack Skills to Chaos Damage; LedgerSkillType:Attack Your Chaos Damage can Ignite; LedgerSkillType:Attack Ignite you inflict deals Chaos Damage instead of Fire Damage (confidence: datamined).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Cannot be Used manually",
+"where": "Flask 1: Opportunity",
+"why": "PoB ignores this line; the result counts it as part of the flasks model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Used when you release a skill with Perfect Timing",
+"where": "Flask 1: Opportunity",
+"why": "PoB ignores this line; the result counts it as part of the flasks model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "87% more Recovery if used while on Low Mana",
+"where": "Flask 2: Ultimate Mana Flask",
+"why": "PoB ignores this line; the result counts it as part of the flask recovery model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Used when you take Chaos damage from a Hit",
+"where": "Charm 2: Botanic Amethyst Charm of the Copious",
+"why": "PoB ignores this line; the result counts it as part of the flasks model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Recover 212 Life when Used",
+"where": "Charm 2: Botanic Amethyst Charm of the Copious",
+"why": "PoB ignores this line; the result counts it as part of the recovery model (see the assumptions) (confidence: reported).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Used when you take Fire damage from a Hit",
+"where": "Charm 3: Natural Ruby Charm of the Endless",
+"why": "PoB ignores this line; the result counts it as part of the flasks model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Recover 241 Life when Used",
+"where": "Charm 3: Natural Ruby Charm of the Endless",
+"why": "PoB ignores this line; the result counts it as part of the recovery model (see the assumptions) (confidence: reported).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Used when you take Lightning damage from a Hit",
+"where": "Charm 5: Evergreen Topaz Charm of the Surgeon",
+"why": "PoB ignores this line; the result counts it as part of the flasks model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Recover 345 Life when Used",
+"where": "Charm 5: Evergreen Topaz Charm of the Surgeon",
+"why": "PoB ignores this line; the result counts it as part of the recovery model (see the assumptions) (confidence: reported).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "34% Chance to gain a charge when you kill an enemy",
+"where": "Charm 5: Evergreen Topaz Charm of the Surgeon",
+"why": "PoB ignores this line; the result counts it as already counted at its maximum by an assumption: 0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate): not read, an UNDERCOUNT there. CORRECTED by COV74 (6 Dec, re-read by meaning): 'a Charge' here is the CHARM's own charge, not a Power / Frenzy / Endurance Charge as COV12 read it (checked: game 26650308 Mods UniqueFlaskChanceRechargeOnKill1 / 2, domain 2 (flasks and charms), stat local_%_chance_to_gain_flask_charge_on_kill (20-25), the affix forms FlaskChanceRechargeOnKill1-3 21-35; PoB Data/Uniques/flask.lua: Beira's Anguish (Dousing Charm) and Nascent Hope (Thawing Charm)). So it adds chance x the adds killed a second to that charm's charges (flasks.charges_per_second reads only the generic KILL_CHARGES_NORMAL per kill): its uses rise only where charges, not its trigger (becoming Ignited / Frozen), bound them. Routed to MECH-C (flasks.py); small (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Used when you take Cold damage from a Hit",
+"where": "Charm 4: Natural Sapphire Charm of the Perpetual",
+"why": "PoB ignores this line; the result counts it as part of the flasks model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Recover 255 Life when Used",
+"where": "Charm 4: Natural Sapphire Charm of the Perpetual",
+"why": "PoB ignores this line; the result counts it as part of the recovery model (see the assumptions) (confidence: reported).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Used when you take Chaos damage from a Hit",
+"where": "Charm 1: Botanic Amethyst Charm of the Plentiful",
+"why": "PoB ignores this line; the result counts it as part of the flasks model (see the assumptions) (confidence: theory).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "corrected *",
+"title": "Recover 210 Life when Used",
+"where": "Charm 1: Botanic Amethyst Charm of the Plentiful",
+"why": "PoB ignores this line; the result counts it as part of the recovery model (see the assumptions) (confidence: reported).",
+"how": "Check that the in-game character sheet or skill tooltip shows that effect at that size."
+},
+{
+"kind": "estimate *",
+"title": "This result maximizes the geometric mean of boss DPS and clear speed",
+"why": "This result maximizes the geometric mean of boss DPS and clear speed. PoB doesn't model clear speed, so it is an estimate (PLAN.md \u00a75.5): monster life cleared per second in a typical map pack, from the main skill's damage, area, projectiles, chain, pierce and fork, its use speed and movement speed. Treat clear numbers as approximate (confidence: low).",
+"how": "Play a few maps and compare with what the result expects; treat it as approximate."
+},
+{
+"kind": "warning",
+"title": "Budget",
+"why": "True. poe.ninja prices; low-confidence: From Nothing; your own items not counted: Botanic Amethyst Charm of the Plentiful, Botanic Amethyst Charm of the Copious, Natural Ruby Charm of the Endless, Natural Sapphire Charm of the Perpetual, Evergreen Topaz Charm of the Surgeon, Benevolence, Bijouborne, Lightning Coil; priced by a guess (may cost far more, check the trade site): Rare Helmet, Rare Amulet, Rare Ring, Rare Ring; within budget only if those guesses hold",
+"how": "Dodge those hits in play, or trade some damage for more maximum hit (Life, Energy Shield, resistances, Armour against Physical) if they keep killing you."
+},
+{
+"kind": "1.0 provisional *",
+"title": "Molten Shortsword (Weapon 2) *",
+"why": "One Hand Sword bases are PoB 0.5's placeholders (1.0 adds over 20 of each, 1.0.0 lines 52, 53, 83, 84): this base and its numbers are provisional until the 11 Dec 2026 game data.",
+"how": "Re-check this base and its damage after the release-day update."
+},
+{
+"kind": "1.0 preview *",
+"title": "Benevolence (Weapon 1)*1.0 preview, subject to change",
+"why": "Benevolence*1.0 preview, subject to change: new in 1.0, from GGG's reveal (HIGH (the game files' lines and ranges); MEDIUM for the Rally reading (the ledger entry's note)); price: no market yet; not counted: Tear Through Reality (a granted 1.0 skill with no data in the tool yet: it grants nothing, an UNDERCOUNT)",
+"how": "Not in the game in this form until 1.0 (11 Dec 2026); its lines come from GGG's reveal and may change. Re-check after the release-day update."
+},
+{
+"kind": "1.0 changes pending",
+"title": "1.0 changes pending (jewel sockets)",
+"why": "1.0 changes pending (jewel sockets): 1.0 moves every jewel socket into the passive clusters (~60 sockets, each behind a Notable cluster): today's socket positions and their path costs change [HIGH that they move (GGG); MEDIUM for ~60 (Maxroll, read off the keynote)]",
+"how": "Not yet modelled under the 1.0 rules: this part of the build still uses 0.5.5's numbers until the R10 lane that owns it (TREE1) models the 1.0 change. Re-check in game after 11 Dec 2026."
+},
+{
+"kind": "1.0 changes pending",
+"title": "1.0 changes pending (game balance)",
+"why": "1.0 changes pending (game balance): GGG: 'game balance is the biggest change' from 0.5; every 0.5.5 number is provisional for 1.0 [HIGH (Rogers, Inven Global 18 Nov 2026, verbatim)]",
+"how": "Not yet modelled under the 1.0 rules: this part of the build still uses 0.5.5's numbers until the R10 lane that owns it (every R10 lane) models the 1.0 change. Re-check in game after 11 Dec 2026."
+},
+{
+"kind": "1.0 changes pending",
+"title": "1.0 changes pending",
+"why": "1.0 changes pending: GGG announces a rework of the Acolyte of Chayula (a companion clone using your Quarterstaff skills, Decay on hits, Dreamer's Path (third party); Chayula's Darkness reported to become a keystone); this build uses the 0.5.5 nodes (GGG press release 7 Nov 2026; details third-party, MEDIUM / LOW)",
+"how": "Not yet modelled under the 1.0 rules: this part of the build still uses 0.5.5's numbers until the R10 lane that owns it (TREE1) models the 1.0 change. Re-check in game after 11 Dec 2026."
+}
+],
+"assumptions": [
+{
+"label": "Boss: Pinnacle (worst case)",
+"value": "Fire 45% / Cold 45% / Lightning 45% / Chaos 25%",
+"basis": "the highest of each among the 12 real presets (poe2db's monster rows, read 12 Nov 2026 (game 0.5.5), RESEARCH9; MEDIUM-HIGH), not PoB's default Pinnacle 50/50/50; Penetration stops at 0% (PoB and the game agree). Other pinnacles differ: elemental damage moves up to x2.3 between them. Life 9,461,668 at level 82; Monster Category none (chosen: no 'against <category>' line applies); stun threshold 2275% (PoB's buildup x0.41); Heavy Stun 4 s; Energy Shield 8.5% of Life (MEDIUM-LOW), so Culling Strike takes 4.6086% of the pool, not 5% (a cull needs the boss's Energy Shield down to the cull share (LOW: one player report, forum 3868171; RESEARCH40 R40-8); if a cull ignored ES the same 4.6086%, as its ES is gone first and never regained); hits every 0.51 s for defences, every 2.1 s for \"when hit\" benefits (LOW); add kills 0.00/min (no killable adds with a known rate against Pinnacle (worst case) (research #19 / #66)); Armour 9,675 (+80%) and Evasion 1,317 (+40%) over the level-82 monster table (the highest of each, per form: Olroth's Armour +80%, the King's first form's Evasion +40%; MonsterTypes, MEDIUM-HIGH), no penetration of your elemental resistances (none found on any preset, MEDIUM); PoB's Pinnacle preset (PoE1 bosses' averages): Armour 8,062, Evasion 1,175 and 3% penetration of your Fire / Cold / Lightning resistances (about 12% more elemental damage taken at 75%), not used; an invented worst case (the user, 12 Nov 2026): resistances: Fire / Cold / Lightning 45 / 45 / 45: the highest of each (Fire: the Arbiter of Ash and the Aberration; Cold: Olroth; Lightning: the Arbiter of Divinity); Chaos 25: the user's choice (12 Nov 2026), no real pinnacle has any (checked: MonsterResistances, the boss .ot files, PinnacleAtlasBoss, poe2db), 25 matching the largest map / area 'additional chaos resistance' mods in the game data (+25), whether or not they reach a pinnacle arena (UNVERIFIED that they do); Life: the Arbiter of Ash's 9,461,668 (it cuts both ways: fight length against ramp-up; the old default's); Monster Category: none: no 'against <category>' line applies (Demon, Humanoid, Beast, Construct and Undead lines all read 0); stun threshold: 2275% (The Bodach), the highest; Heavy Stun duration: 4 s (BossBase's, every preset but Olroth's 6.07 s): the shortest, worst for the player; Energy Shield from Life: 33% (Atziri, the Red Queen): the highest, so Culling Strike's share of the pool is the smallest; immunities: none (within reason: Zarokh's Freeze / Electrocute immunity would zero those builds); adds: none: on-kill lines read 0 (the King's totems and Atziri's acolytes left out); hits: each damage type at the biggest any preset deals (Physical: Xesht, We That Are One, Fire: Xesht, We That Are One, Cold: The Raven Trickster, Lightning: Arbiter of Divinity, Chaos: The Raven Trickster); the type mix pooled over the 12 presets' damaging skills; unavoidable hits: 36% with no evade / block roll (Xesht, We That Are One), 22% evadable but not blockable (Vessel of Kulemak): the highest of each (the 0.x rules; under 1.0 the red flash is evadable: boss_hits.shares reads _worst_shares10, MODEL25); cadence: defences at the fastest upper bound on hits (the smallest HITS_EVERY), 'when hit' benefits at the slowest one-hit-per-use rate (the largest HIT_EVERY); ailments on you: every ailment any preset inflicts (for defence readings; not a rate for a 'while you are <ailment>' benefit); Slow taken: 50% less, as every Unique; Armour / Evasion: Armour +80% (Olroth), Evasion +40% (the King's first form) over the level-82 table; no penetration of your resistances (no preset has any)",
+"confidence": "MEDIUM-HIGH (recheck after the 12 Nov game update)"
+},
+{
+"label": "Boss: Pinnacle (worst case)'s Life and Energy Shield over the fight*",
+"value": "14,500,006",
+"basis": "Pinnacle (worst case): Life 9,461,668 + Energy Shield 538,336 (EnergyShieldFromLife 33%: added on top of Life, poe2db's reading), x1.45 Life bars; rows: headline reading (ES converted out of Life): 9,972,598; video reading (the fight video's ES, R42-1, LOW): 9,972,598. Which reading the game uses is UNVERIFIED (MECHD7): the fight's length, Culling and \"Full Life\" windows read the headline",
+"confidence": "LOW (the ES reading; Life from the game files)",
+"play": "Pinnacle (worst case) has 14,500,006 Life and Energy Shield to take off across 1.45 Life bars; its Energy Shield is taken before its Life (bosses.py's reading, MECHD7)"
+},
+{
+"label": "Boss hit sizes: Pinnacle (worst case)",
+"value": "Physical 2,248 at most, 1,467 on average (40% of hits; without the 0.65 3,459, low bound 2,248); Fire 8,993 at most, 8,993 on average (21% of hits; without the 0.65 13,836, low bound 2,248); Cold 7,494 at most, 4,059 on average (15% of hits; without the 0.65 11,530, low bound 1,874); Lightning 7,494 at most, 3,490 on average (21% of hits; without the 0.65 11,530, low bound 4,119); Chaos 2,511 at most, 1,471 on average (2% of hits; without the 0.65 3,863, low bound 1,255); red-flash nukes (walk out): Fire 74,946 (Arbiter of Ash's GSDemonClawBossBulletHellDamageHigh), Physical 18,736 (Atziri, the Fell Serpent's GSAtziriFleshBubbleExplosion)",
+"basis": "each type's biggest ordinary hit from the boss's own skills in the game files (from the real preset that hits hardest with it: Physical Xesht, We That Are One's GSBreachBossHandClapBlast, Fire Xesht, We That Are One's GSBreachBossHeadFireballImpact, Cold The Raven Trickster's GSTangmazuFrostComet, Lightning Arbiter of Divinity's GSAoDP1_ExtendoSpearComboVolatileExplode, Chaos The Raven Trickster's TBTangmazuRefractionBeamBounceChaos), not PoB's Pinnacle default (965 per type and 386 Chaos, all in one hit): spells by their own effectiveness, attacks by the level's damage x the boss's multiplier x the skill's own; x unique 35% less x the level's more for Elemental (x4) and Chaos (x2); PoB gets each type's average hit (each skill once, LOW), the survival check the biggest; the share of hits pooled over the 12 real presets' damaging skills (LOW)",
+"confidence": "raw HIGH (each skill's own size from the game files: spells by their own effectiveness, which reproduces poe2db's printed damage; attacks by the level's damage x the boss's multiplier x the skill's own BaseMultiplier; RESEARCH26 boss-damage-scale-r26.md); variety MEDIUM (the boss's damage multiplier on attacks only, not spells: PoB's boss exporter and poe2db); unique MEDIUM-HIGH (MonsterUnique5; no second source that pinnacles get it); level MEDIUM (hidden *_from_monster_level stats with no wording; all elemental vs converted-only unsettled: the low bound gives base elemental spells none); biggest LOW-MEDIUM (the biggest ordinary hit of each type the boss deals; red-flash nukes made to be walked out of have their own row; a hit of two types counts each part as its type's hit); mix LOW (each type's share of hits = its share of the boss's damaging skills; no use rates); the boss's hits: for defences and recovery one every PoB's enemySkillTime, the faster of 0.7 s and the boss's per-part hits (0.55 s the Red Queen, 0.6 s the Bodach, 0.7 s the rest; MECH-D's MECHD4); for what you gain when hit (Rage, charges, parries, Iron Ward, buffs) one per boss skill use, 1.1-2.3 s by boss (bosses.benefit_skill_time; LOW: the game's per-skill cadence is read from table defaults); both slower by the build's Slows on the boss (at a unique boss's 50% less Slow taken)"
+},
+{
+"label": "Dexterity's Accuracy at +6 a point (1.0)*",
+"value": "PoB's",
+"confidence": "MEDIUM (the 1.0 game file's keyword text; no patch-note line)",
+"basis": "1.0's Dexterity keyword: +6 Accuracy per Dexterity (0.5's said +8, the tooltip the user's 21 Nov ruling followed); PoB counts +6. Row, 0.5's +8: +208 Accuracy for 104 Dexterity"
+},
+{
+"label": "Cast on Charm Use triggers per second (Despair)",
+"value": 0.027,
+"basis": "charms spend 0.61 charges per second, each used as soon as its generated charges allow and not again while its effect lasts (the flask model: Botanic Amethyst Charm of the Plentiful: 0.006 uses/s x 30 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Chaos among the damage you take (taken as Chaos: 20% of its Physical, 100% of its Chaos)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted); the ones landing during its own 3.0 s effect wasted (a charm in effect is not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): 0.476 / (1 + 0.476 x 3.0) = 0.196 uses/s (row: on a fixed beat, min(r, 1 / d) = 0.332)); Botanic Amethyst Charm of the Copious: 0.006 uses/s x 30 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Chaos among the damage you take (taken as Chaos: 20% of its Physical, 100% of its Chaos)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted); the ones landing during its own 2.8 s effect wasted (a charm in effect is not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): 0.476 / (1 + 0.476 x 2.8) = 0.204 uses/s (row: on a fixed beat, min(r, 1 / d) = 0.357)); Natural Ruby Charm of the Endless: 0.000 uses/s x 20 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), Arbiter of Divinity's: Arbiter of Divinity deals no Fire damage (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted)); Natural Sapphire Charm of the Perpetual: 0.000 uses/s x 20 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), Arbiter of Ash's: Arbiter of Ash deals no Cold damage (the highest, Vessel of Kulemak's: 53.6 a minute, not counted)); Evergreen Topaz Charm of the Surgeon: 0.012 uses/s x 20 charges (its trigger: worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Lightning among the damage you take (taken as Lightning: 40% of its Physical, 100% of its Lightning)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted); the ones landing during its own 2.8 s effect wasted (a charm in effect is not used again or refreshed: R87-2, MEDIUM-HIGH; events at random times: the boss's landed hits and what they bring, thinned by your avoidance and the chance, A58-3 MEDIUM): 0.476 / (1 + 0.476 x 2.8) = 0.204 uses/s (row: on a fixed beat, min(r, 1 / d) = 0.357))), for 2 Energy per charge (game files); a charm use spends many charges at once, so one use may give more than the gem's maximum, the rest lost (\"loses all Energy on reaching maximum Energy\"): charm uses a second aren't read, so that limit isn't applied (a GAP, MECHB107: an OVERCOUNT where a use gives more than one fill); 57% increased Energy (gem 57% at level 20); one round costs 70 Energy (10 per 0.1s of base cast time)",
+"confidence": "theory"
+},
+{
+"label": "Valako's Charge: its Arc doubles the Electrocute Threshold it builds against, so half the Electrocute buildup (PoB ignores it)",
+"value": "50 (100 \u00d7 0.5)",
+"basis": "PoB never reads the gem stat electrocute_threshold_+%_final (100 at this level); counted as 50% less Electrocute Buildup. The Arc set of Valako's Charge (ValakosChargeArcPlayer; PoB's \"Bolt\" set, act_str.lua) has the constant stat electrocute_threshold_+%_final 100 beside base_lightning_damage_can_electrocute and never_shock. It is the only user of the stat (checked: Stats ids electrocute_threshold*, 5 ids; GrantedEffectStatSets Constant / Implicit / Base stats, game 26650308: only ValakosChargeArcPlayer, 100 at every level; RESEARCH39 R39-15 also checked Mods and passives). No game text describes it (no .csd line, R39-15); KeywordPopups ElectrocuteThreshold: \"Electrocute Threshold determines how much Electrocute buildup is needed to Electrocute a target\". The Arc hits enemies, so the threshold is the target's against the Arc's hits: +100% final doubles it, i.e. the Arc builds Electrocute at x0.5 (R39-15, MEDIUM: the reading by the stat id and the set's other stats). PoB has no statMap for it (checked: grep of SkillStatMap.lua and Modules/ for electrocute_threshold / ElectrocuteThreshold: only CalcSections' display of the enemy's EnemyElectrocuteThreshold, which no calculation reads), so it scored the Arc's buildup at x2 of the game's: an OVERCOUNT wherever the Arc's buildup Electrocutes the boss (MECH-A's buildup_rate / buildup_others read PoB's ElectrocuteBuildupAvg). Counted as \"50% less Electrocute Buildup\" on the skill (the stat's 100 x factor 0.5: 1 / (1 + 100%) = x0.5 exactly), which PoB's buildup multiplies in (CalcOffence 5573-5574, EnemyElectrocuteBuildup MORE). Row: PoB's x1 (the threshold not read).",
+"confidence": "theory",
+"entry": "gem-gem30-valakos-arc-electrocute-threshold"
+},
+{
+"label": "Despair: share of the fight on the boss",
+"value": 0.0,
+"basis": "its gem level can't curse enemies above level 25 (skill_curses_cannot_apply_to_targets_above_level) and the boss is level 82: never on the boss (PoB applies it anyway). Level the gem to 18 or more, which lifts the cap (PoB counts every curse always up)",
+"confidence": "theory"
+},
+{
+"label": "Valako's Charge: triggers from Lightning damage taken*",
+"value": "0.000 a second",
+"confidence": "MEDIUM",
+"basis": "worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), Arbiter of Ash's: Arbiter of Ash: 0.16 landed hits a second carry Lightning (29% of its hits, at the \"when hit\" pace), each 117 Lightning taken: 6 a charge, charge past full lost (MEDIUM, RESEARCH31 R31-7) and building during the Cooldown (MEDIUM-LOW); if it doesn't build then: 0.000 a second; the smooth reading, damage a second / threshold: 0.000 a second) (the highest, Vessel of Kulemak's: 0.0 a minute, not counted); full charge at 628 Lightning damage taken (its level's threshold), at most one per its 6115.09 s Cooldown (0.00 a second, PoB's rate): 0.000 a second beside the main skill (x0.999 of PoB's); PoB never counted its group beside the main skill (0 before). A hit's charge past full taken as lost (MEDIUM); the boss's hits evenly spaced; damage over time doesn't charge it",
+"play": "Valako's Charge fires as you take Lightning hits: 0.00 a second against this boss"
+},
+{
+"label": "The boss Ignites you*",
+"value": "1,523 Fire damage a second on average (Ignited 85% of the fight)",
+"basis": "Pinnacle (worst case)'s 1.96 landed hits/s (the defence cadence) x 21% Fire x 100% to Ignite (a 2,511 Fire hit against your 1,124 Ailment Threshold gives 48.3% Flammability (+8.0% increased from the boss's skills), plus that of the 1.7 other Fire hits landed in the last 4 s (Flammability on players, patch 0.3.0): 100% to Ignite (MEDIUM-LOW)) x 100% not avoided = 25.3 Ignites a minute, 4.45893 s each; each removed by your next Mana Flask use (0.0433 a second): 4.46 s on average (without it: Ignited 88%): Ignited 85% of the fight; an Ignite burns 20% of the Igniting hit's Fire damage a second (KeywordPopups Ignite), the boss's average Fire hit 8,993 before your mitigation (the lower reading: bigger hits Ignite more and only the strongest burns) = 1,523 a second on average, then your Fire resistance and damage-over-time modifiers; counted in the boss's damage per second for the recovery share. Energy Shield Recharge's wait already counted its burn. PoB counts none; without it: 0",
+"confidence": "MEDIUM (the game's Ignite rule; the Flammability chance MEDIUM-LOW; the average hit)",
+"play": "the boss's Fire hits Ignite you 85% of the fight: 1,523 Fire damage a second before your resistance (Ignite avoidance, a larger Ailment Threshold or a shorter Ignite on you lowers it); without it: none"
+},
+{
+"label": "The boss Shocks you*",
+"value": "+10.6% increased damage taken on average (Shocked 53% of the fight; +20% while Shocked); the defence floors read it in full",
+"basis": "Pinnacle (worst case)'s 1.96 landed hits/s (the defence cadence) x 61% Lightning x 17% to Shock (1% per 4% of your Ailment Threshold dealt, x the boss's Shock-chance stats) x 100% not avoided = 12.4 Shocks a minute, 3.65372 s each (each removed by your next Mana Flask use (0.043 a second: 0.43 charges/s / 10 per use (its 7 starting uses over the 162 s fight in it: 0.433/s); 1.0 PREVIEW (GGG 73854d1)): without it Shocked 56%): Shocked 53% of the fight; 20% increased damage taken (KeywordPopups Shock) x 100% (your effect of Shock on you) = 20% while Shocked, 10.6% on average, added to every hit as increased damage taken; the defence floors read it in full, +20% (Shocked 7%+ of the fight: a harm counts at its worst, as a help counts only at full uptime; the manager's 18 Nov ruling). PoB counts none; without it: +0%",
+"confidence": "MEDIUM (the game's Shock rule; the average over the fight, not hit-by-hit timing)",
+"play": "the boss's Lightning hits Shock you 53% of the fight: +20% damage taken while Shocked, +10.6% on average (counted); Shock avoidance or a larger Ailment Threshold lowers it; without it: +0%"
+},
+{
+"label": "The boss Chills you*",
+"value": "-6.6% action speed on average (Chilled 13% of the fight, -50% while Chilled)",
+"basis": "the boss's Cold hits (1,088 after your mitigation, 4.5 a minute): a 50% Chill (Vessel of Kulemak: one damaging use every 1.12 s (LOW: the tables' cadence; a use's strikes land within ~1 s and only refresh a 2 s Chill / Freeze), 25% Cold, 33% landing (67% of the dodgeable ones dodged: the user's rate, 21 Nov (8 pinnacle fight videos, movement only: R41-1, LOW-MEDIUM); red-flash hits avoided by moving out: the user's ruling, 21 Nov 04:32)); 4.5 Chills a minute x 100% not avoided, 1.91 s each (2 s on players x your Chill duration on you): Chilled 13% of the fight (each removed by your next Mana Flask use, 0.0433 a second; without it: Chilled 14%); magnitude 100% x hit / your 1,124 Ailment Threshold x 100% (your effect of Chill on you) x 71% (Slowing Potency on you), at least 30% and at most 50% (KeywordPopups Chill); 50.0% on average while Chilled: -6.6% action speed on average, counted (PoB counts none: its Chilled box is off); without it: -0%",
+"confidence": "MEDIUM (the magnitude formula: PoB's linear reading; the boss's hit rate)",
+"play": "the boss's Cold hits Chill you 13% of the fight: -50% action speed while Chilled (-6.6% on average); Chill avoidance, a larger Ailment Threshold or reduced Effect of Chill on you lowers it; without it: -0%"
+},
+{
+"label": "The boss Freezes you*",
+"value": "Frozen 7.2% of the fight (2.2 Freezes a minute); without the Freeze protection: 13.0%",
+"basis": "4.5 landed Cold hits a minute (25% of the boss's hits, 100% not avoided; Vessel of Kulemak: one damaging use every 1.12 s (LOW: the tables' cadence; a use's strikes land within ~1 s and only refresh a 2 s Chill / Freeze), 25% Cold, 33% landing (67% of the dodgeable ones dodged: the user's rate, 21 Nov (8 pinnacle fight videos, movement only: R41-1, LOW-MEDIUM); red-flash hits avoided by moving out: the user's ruling, 21 Nov 04:32)), each 1,082 after your mitigation x 2 against your 1,124 Freeze Threshold = 193% buildup a hit, kept between hits (MEDIUM; decay UNVERIFIED); Frozen 2 s each; then +500% Freeze Threshold for 14 s (MEDIUM-LOW): a Freeze every 27.8 s = Frozen 7% of the fight; without that protection: every 15.4 s = 13%. Frozen, you don't act: your skills' use rate x0.928 (minions and totems act on)",
+"confidence": "MEDIUM-LOW (the protection, the buildup carrying over)",
+"play": ""
+},
+{
+"label": "The boss's Chill and Freeze on your action speed*",
+"value": "-10.2% action speed (added to your other action speed, PoB's form)",
+"basis": "the Chill's average -6.6% over the time you're Chilled and not Frozen (-3.0%; the freezing hit Chills too, so the Frozen time is Chilled time; as independent: -6.2%) and Frozen 7.2% of the fight, added to your increased action speed: x0.898 with your own x1.000. As a separate multiplier (\"Slows multiply\", R31-13: MEDIUM-LOW): x0.898",
+"confidence": "MEDIUM-LOW (more vs increased)",
+"play": ""
+},
+{
+"label": "The boss's Chill / Freeze cadence on you*",
+"value": "-10.2% action speed (x0.898) at one Cold event a damaging use, 67% of the dodgeable ones dodged (the user's rate, 21 Nov (8 pinnacle fight videos, movement only: R41-1, LOW-MEDIUM))",
+"basis": "the worst case reads the worst real preset, Vessel of Kulemak (its own cadence, Cold share and hit sizes; not the Red Queen's 0.51 s x the pooled Cold share): -10.2% action speed; the others: The Aberration: -6.6%, The Raven Trickster: -6.4%, Olroth, Origin of the Fall: -5.7%, Arbiter of Ash: -5.1%, Xesht, We That Are One: -2.9%; 6 at 0; rows: 0% of its dodgeable hits dodged: -23.3% (x0.767); 50% of its dodgeable hits dodged: -14.5% (x0.855); 75% of its dodgeable hits dodged: -8.2% (x0.918); its red-flash hits land (a tanky build that stands in them): -10.2% (x0.898); every strike, not every use (HITS_EVERY: an upper bound): -12.2% (x0.878); the old defence cadence (before MECHC48: enemySkillTime x the type's share, the worst case's pooled share): -29.6% (x0.704). Downtime (immune phases, burrows) cancels out of DPS: not counted (R37-17)",
+"confidence": "LOW (the tables' cadence); the dodged share: the user's rate, 21 Nov (fight videos, LOW-MEDIUM)",
+"play": "dodge the boss's telegraphed attacks and move out of its red-flash ones: 2 in 3 dodged -10.2% (the headline), half -14.5%, three in four -8.2%; standing in the red-flash ones -10.2%; without dodging -23.3%"
+},
+{
+"label": "Time spent moving out of the boss's red-flash attacks*",
+"value": "15.0% of the fight not attacking (Speed x0.850)",
+"basis": "worst case: the highest real preset's, Xesht, We That Are One (12.0 a minute): Xesht, We That Are One: 12.0 forced moves (red flash or ground marker) a minute, 25% of its damaging uses (Pistol Flick wave 5.0, Hand Slams 4.0, Multi Flick 3.0) over one use every 1.25 s (USE_EVERY; MECHD5's cadence, each cooldown skill used when ready: an upper bound; LOW). The videos: about 1 a minute (R41-2, 4 fights); each avoided by moving out, one dodge roll, 0.75 s (DodgeRollPlayer CastTime 750 ms, 4.6 m), the 'moves' figure; RESEARCH41 R41-2's videos (LOW, 4 sure cases): about 1 s (0.75-1.25 s) when the player rolls out, 0 s in 2 of 4 (out of range; a Titan tanked it), 0.5-1 s a use on average: 15.0% of the fight not attacking (the user's ruling, 21 Nov: 'Avoided, time cost counted'; if they land instead, a tanky build: 0%). Rows: tanks it (stands in them, a tanky build): 0% lost, every red-flash hit lands in full; the old skill-count rate: 21.8%; R41-2's videos: ~1 s when rolled, 0 s out of range or tanked, about 0.5-1 s a use on average",
+"confidence": "LOW (MECH-D's per-use rate; 0.75 s a dodge roll; the rate under re-check)",
+"play": "move out of the boss's red-flash attacks: 15.0% of the fight lost; if your defences take them (tanks it): none lost, but the full hit lands"
+},
+{
+"label": "Time lost to Light Stuns on you*",
+"value": "4.5% of the fight (Speed x0.955); at the defence cadence: 25.7%",
+"basis": "5.1 Light Stuns a minute (the worst real preset (Atziri, the Fell Serpent: 0.234 boss hits landing/s x 36.5% Light Stun chance (Physical 44% of hits, 28%; Fire 37% of hits, 50%; Lightning 19% of hits, 28%: hit size after mitigation / Stun Threshold 3,258, a monster's Physical 100% more, its Melee 33% more on 38% of hits (38% of the boss's damaging skills are Melee (Atziri, the Fell Serpent; 56% counting its slams and slashes that aren't Melee-typed): a share of skills, not weighted by use (LOW)), under 15% none); your threshold 17% higher from the Stuns of the past 4 s (50% more per Stun; 6.0 a minute without it); each hit at its type's full size (LOW)); the others a minute: Atziri, the Red Queen: 4.9, Xesht, We That Are One: 4.7, Vessel of Kulemak: 4.1, The Bodach: 3.2, The Aberration: 2.6, The Raven Trickster: 1.7, Arbiter of Divinity: 1.2, Olroth, Origin of the Fall: 0.7, Arbiter of Ash: 0.7) x 0.528 s each (0.5 s base, the game's character file; your Stun Recovery in PoB's StunDuration; R40-4). The boss's own uses (USE_EVERY), 2/3 of its dodgeable hits dodged (the user's rate), red-flash hits avoided; a stun while Frozen not taken off. Row: without Light Stuns, 0% lost",
+"play": "more Stun Threshold or Stun Recovery cuts it (Cannot be Light Stunned: none)",
+"confidence": "MEDIUM-LOW (0.5 s HIGH; the stun count from the presets' uses MEDIUM-LOW)"
+},
+{
+"label": "Flasks and charms start the boss fight full*",
+"value": "a 161.7 s fight",
+"basis": "Opportunity: 25 uses at the start, + 0.00 charges a second generated (none: its 25 starting uses only, 120 s of effect in the 162 s fight; started empty, it would never be used); Magic Flask: 7 uses at the start, + 0.00 charges a second generated (none: its 7 starting uses only, 21 s of effect in the 162 s fight; started empty, it would never be used); Botanic Amethyst Charm of the Plentiful: 1 uses at the start, + 0.00 charges a second generated (none: its 1 starting uses only, 3 s of effect in the 162 s fight; started empty, it would never be used); Botanic Amethyst Charm of the Copious: 1 uses at the start, + 0.00 charges a second generated (none: its 1 starting uses only, 3 s of effect in the 162 s fight; started empty, it would never be used); Natural Ruby Charm of the Endless: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only, 6 s of effect in the 162 s fight; started empty, it would never be used); Natural Sapphire Charm of the Perpetual: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only, 6 s of effect in the 162 s fight; started empty, it would never be used); Evergreen Topaz Charm of the Surgeon: 2 uses at the start, + 0.00 charges a second generated (none: its 2 starting uses only, 6 s of effect in the 162 s fight; started empty, it would never be used). The fight: the boss's 14,500,006 Life and Energy Shield / 89,663 DPS with every flask and charm off (x0.924: the build's scored DPS against PoB's Full DPS): 161.7 s. A Checkpoint before the boss refills Life, Mana, Flasks and Charms, and charges carry over from the map (RESEARCH63 R63-5); no charges come back over time, so the starting uses are spread over the fight beside what the build generates; mid-fight refills: no mid-fight flask refill against Pinnacle (worst case) (FLASK_REFILLS: the patch notes name Viper Napuatzi's arena constrictions only, not a preset; a Checkpoint before the fight is the stock's start)",
+"confidence": "MEDIUM-HIGH (full at the start is the normal state, not a game guarantee)",
+"play": "Enter the boss with full flasks and charms (use the Checkpoint by the arena); entering with them empty, each runs on its generated charges alone"
+},
+{
+"label": "Charms of the same kind share their trigger*",
+"value": "Botanic Amethyst Charm of the Plentiful 1.9%; Botanic Amethyst Charm of the Copious 1.7%",
+"basis": "2 charms used by 'Used when you take Chaos damage from a Hit' (worst case: a gain counts the lowest real boss's rate (AUDIT29 A29-1), The Raven Trickster's: the boss's hits that land at the \"when hit\" pace, 0.48/s (Chaos among the damage you take (taken as Chaos: 20% of its Physical, 100% of its Chaos)) (the highest, Atziri, the Red Queen's: 61.2 a minute, not counted)): one event fires one of them (R87-2 (b), MEDIUM; no shared cooldown found), so together they're used 0.340 times a second (events lost only while all 2 are in effect: Erlang's B at 1.38), 0.170 each; the headline reads each alone at the whole event rate (the upper reading): Botanic Amethyst Charm of the Plentiful 1.9%; Botanic Amethyst Charm of the Copious 1.7%",
+"confidence": "MEDIUM (R87-2 (b)); whether a unique counts as its base's kind: MEDIUM",
+"play": ""
+},
+{
+"label": "Parried (how the build parries the boss)",
+"value": "0% of the main skill's hits",
+"basis": "Parry the boss's telegraphed hits (one every 5 s, assumed; the user called it fair, MEDIUM) and attack the rest of the time: each parry costs its 0.75 s retaliation (20% of the main skill's time) and leaves the boss Parried 2 s from the parry, taken as half-way through the retaliation (LOW), so 37% of the main skill's hits land on a Parried boss (the play guide shows the DPS while Parried and while not; the retaliation's damage is added apart, COV78's parry_retaliation; attack speed isn't counted, LOW; the Parried seconds PoB's with the build's duration modifiers where read); Heavy Stun from parrying: 8% of parries (a parried hit Heavy Stuns you when it fills the bar alone (Physical 40% of hits, 42% of the bar (56% if Melee); Fire 21% of hits, 84% of the bar (111% if Melee); Cold 15% of hits, 37% of the bar (50% if Melee); Lightning 21% of hits, 32% of the bar (43% if Melee); Chaos 2% of hits, 8% of the bar (11% if Melee): 0.65 (the game's HeavyStunDamageScalePlayer) x the hit after mitigation / Stun Threshold 1,955, a monster's Physical x2, its Melee x1.33 on 38% of hits; your threshold x0.60 while parrying): 8% of the boss's hits do: 8% of parries, 3 s each with no attacking, Block or Evasion; the bar empties between parries 5 s apart (2 s delay, then 50% a second) (threshold: x0.6 Parry's own -40% final)), 0.2 s more lost a parry and that parry's Parried window spent stunned: x0.95 at best, not worth the time: not used",
+"confidence": "theory"
+},
+{
+"label": "Catching up to a boss that moved away (melee)*",
+"value": "-1.6% of the main's time",
+"confidence": "LOW-MEDIUM",
+"entry": "model-mechd20-melee-catch-up",
+"basis": "1.20 away moves a minute (10% of Arbiter of Ash's moves end away from a melee player (3 melee fights, ~23 moves: 2 away (a dash to 6-8 m, back in ~4 s; a fly-off of 8 m+, back on the player in ~5 s); MEDIUM-LOW; RESEARCH97 R97-1); its moves: the worst case reads Arbiter of Ash's (the most among tallies from two fights of 45 s+ or MEDIUM+ (the manager 26 Nov 06:32)): 12.0 a minute (the high end) against Arbiter of Ash, 4.0 m each on average, counted in fight videos (3 melee fights, 153 s (VDA ssQ3UovP9js, Lambark 2tcYuXWnbI4, SlayerD TuRYrMaHIUU Uber): 9.5 pooled, 8-12; half its own leaps / dashes, half walks; it casts beams and rings in place, 55-70% in stands of 3.5 s or more; big moves MEDIUM, walks LOW); its own moves off cooldown allow 33.0 a minute (walks not in that); x0.999: the boss can't move 0% of the fight (Electrocute 0.0% (0.0% of the bar per s (PoB's buildup per hit x 0.19 hits/s, Pinnacle (worst case)'s threshold); 5 s each (with other skills' hits 0.00% of the bar a second at PoB's threshold: Sandblast 0.07 hits/s at once per its 13.00 s duration, to keep it up x HeavyStun 0.00% of the bar a hit; Valako's Charge 0.00 hits/s at PoB's trigger rate x Electrocute 0.01%, HeavyStun 0.01% of the bar a hit; Sword Slash not counted (no uses: no cooldown, duration or press chosen) (MECH87: each group's buildup as PoB scores it as the main skill, Heavy Stun's Cold share out, MECH95; one hit per use)), one every 273560691.3 s (x6 threshold for 15 s after each, buildup paused while it lasts, the user's word, MEDIUM): 0%; row 'Poise x6 only' (the boss variety's own PoiseThreshold column not applied: RESEARCH88 R88-10's reading, against the game data's column, LOW; for THE USER's in-game check): buildup x22.75 (Pinnacle (worst case)'s 2275% read as 100%): 0%); Heavy Stun 0.1% (0.17% of the boss's Stun bar per hit (PoB), x0.41 for Pinnacle (worst case)'s threshold (2275%, the game files; PoB's is 938%), 0.19 hits/s + the build's other skills 0.00% of the bar a second (Sandblast 0.07 hits/s at once per its 13.00 s duration, to keep it up x HeavyStun 0.00% of the bar a hit; Valako's Charge 0.00 hits/s at PoB's trigger rate x Electrocute 0.01%, HeavyStun 0.01% of the bar a hit; Sword Slash not counted (no uses: no cooldown, duration or press chosen) (MECH87: each group's buildup as PoB scores it as the main skill, Heavy Stun's Cold share out, MECH95; one hit per use)): full in 7308.9 s; the bar doesn't fill during the 4 s stun (RESEARCH26, MEDIUM), then +500% threshold for the rest of the 16.5 s after it: one every 7323.3 s; each lasts 4 s (Pinnacle (worst case)'s own): Heavy Stunned 0% of the fight; row 'Poise x6 only' (the boss variety's own PoiseThreshold column not applied: RESEARCH88 R88-10's reading, against the game data's column, LOW; for THE USER's in-game check): buildup x22.75 (Pinnacle (worst case)'s 2275% read as 100%): 1%); Frozen / Electrocuted / Heavy Stunned / Pinned / Light Stunned by you, KeywordPopups Immobilised; stops joined as independent, LOW-MEDIUM; the tallies' high end taken as the unheld boss; if the videos' players held it as much as you, the tally unchanged)), each moving ~7 m away: 6.0 m past your 1 m of slack, closed by dodge-rolling (5.75 m in 0.75 s a roll) 0.80 s at x1.25 movement speed (4.6 m a roll (4.6 m base), x1.25 movement speed = 5.75 m (rolls scaling with movement speed in the same 0.75 s: MEDIUM, RESEARCH26 R26-44 (b))), or the boss's own return in ~4 s: 0.80 s out of reach each = 1.6% of the fight (AUDIT62 A62-15, RESEARCH97 R97-1); scripted off-floor phases cost every build alike (not here); rows: walking only (no rolls) 2.6%; Olroth-like (its moves, 20% away) 3.7%; every move away 16.1%; every move toward you or in place 0",
+"play": "When the boss moves away, dodge-roll back to it rather than walk (0.80 s out of reach a move). Walking back: 2.6% of the fight lost; rolling back: 1.6%"
+},
+{
+"label": "Tear Through Reality: its cooldown starts when its effect begins (1.0)*",
+"value": "a use every 4.59 s (0.5 timing: 4.01 s), x0.873 uses",
+"confidence": "LOW",
+"basis": "1.0.0 line 854: the 4.01 s cooldown starts when the effect begins, not when the use does, so a use comes every use time + cooldown (0.58 s + 4.01 s), not every max of the two; the use time up to the effect read as the whole use (1 / its rate before the cooldown cap: an upper bound for an attack, whose hit lands inside the use); which skills the note's 'most' leaves out isn't said (RE-CHECK at 1.0). Row '0.5 timing': a use every 4.01 s"
+},
+{
+"label": "Different Non-Instant Attacks used per 8 s",
+"value": 3,
+"basis": "Sandblast, Sword Slash, Tear Through Reality: the main skill and every other non-instant one the build has whose cooldown lets you use it once per 8 s (a play strategy: use each that often; with only the main skill: 1). Triggered, Persistent, totem and instant skills not counted (\"Triggering a Skill does not count as using it\": the game's Trigger definition)",
+"confidence": "MEDIUM"
+},
+{
+"label": "Elemental Discharge*",
+"value": "0",
+"basis": "Elemental Discharge on Cast on Charm Use: the supported spell doesn't hit the boss; the resolver's uptimes after the consume cut",
+"confidence": "MEDIUM"
+},
+{
+"label": "Elemental Discharge* (PoB's own entry)",
+"value": "-1,179.0 DPS",
+"confidence": "MEDIUM",
+"basis": "PoB's 1.0 data scores Elemental Discharge nonstop, with no Consumed gate (1,179.0 DPS in Full DPS): taken out, the trigger-rate reading kept (F40)."
+},
+{
+"label": "Wasting Hex: Wasting Torment on the cursed boss*",
+"value": "8.1 DPS",
+"confidence": "MEDIUM",
+"entry": "model-gemr16-wasting-torment",
+"basis": "PoB counts 236.4 (always up in each curse group in Full DPS), so -228.3 is added. Each time the supported curse Curses the boss it triggers Wasting Torment, Chaos damage over time for 8 s: Despair: lands once a fight (an Aura or an infinite curse; LOW: re-cursing UNVERIFIED), over a 149 s fight: 0.007 landings a second x 5.15 s = up 3%, at 236.4 a second = 8.1. A recast on a cursed boss read as a new landing (MEDIUM-LOW)",
+"play": "Recast the Wasting Hex curse before Wasting Torment's 8 s run out. With it: 8.1 DPS; without a curse landing: 0"
+},
+{
+"label": "1.0 base ailment durations*",
+"value": "Ignite 5 s, Bleed 8 s, Poison 4 s",
+"basis": "1.0.0 notes: Poison 4 s (was 2), Ignite 5 s (was 4), Bleeding on Monsters 8 s (was 5); PoB's 0.5 constants overridden (CalcOffence's <Ailment>DurationBase override)",
+"confidence": "HIGH"
+},
+{
+"label": "Acolyte of Chayula's new 1.0 nodes*1.0 preview, subject to change",
+"value": "not taken",
+"confidence": "MEDIUM (poe2db's datamined 1.0 skill cards, R103-4); the node's cost here one point, the 1.0 tree's two (each behind a small; Shared Teachings after Order of the Keepers: RECHECK2), an UNDERCOUNT of the cost",
+"basis": "Order of the Keepers (Keeper of the Flame; 1.0.0 line 784), Shared Teachings (Dreamer's Path; 1.0.0 line 785), Herald of the Dreamer (Herald of Chayula; 1.0.0 line 786): each tried for a point of the ascendancy (the search keeps it only when the build scores higher); RE-CHECK at the 11 Dec data*1.0 preview, subject to change"
+},
+{
+"label": "Benevolence's Tear Through Reality: level 20 assumed",
+"value": 20,
+"basis": "the item rolls 'Grants Skill: Level (1-20) Tear Through Reality'; the build assumes 20: the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, 8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any level (builder/search/granted_rolls.py). The item's level sets it, loosely (copies of item level 78 grant 17 or 19); a lower level does less",
+"confidence": "medium"
+},
+{
+"label": "Bijouborne's Cast on Charm Use: level 20 assumed",
+"value": 20,
+"basis": "the item rolls 'Grants Skill: Level (1-20) Cast on Charm Use'; the build assumes 20: the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, 8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any level (builder/search/granted_rolls.py). The item's level sets it, loosely (copies of item level 78 grant 17 or 19); a lower level does less",
+"confidence": "medium"
+},
+{
+"label": "Lightning Coil's Valako's Charge: level 20 assumed",
+"value": 20,
+"basis": "the item rolls 'Grants Skill: Level (1-20) Valako's Charge'; the build assumes 20: the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, 8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any level (builder/search/granted_rolls.py). The item's level sets it, loosely (copies of item level 78 grant 17 or 19); a lower level does less",
+"confidence": "medium"
+},
+{
+"label": "Sandblast: pressed beside the main skill*",
+"value": "x0.065",
+"basis": "PoB's Full DPS counts it used nonstop (1.18/s); it's pressed once per its 13.00 s duration, to keep it up, 0.08 uses/s, each taking 0.84 s from the main skill. Its ailments, where it's their best source in Full DPS, at the stacks those presses keep up (PoB's chance x duration x rate, capped at the most that count): Ignite x0.065 (0.02 of its most stacks nonstop)",
+"confidence": "MEDIUM"
+},
+{
+"label": "Sword Slash: pressed beside the main skill*",
+"value": "x0.000",
+"basis": "PoB's Full DPS counts it used nonstop (1.54/s); it's pressed 0 times* (no cooldown or duration sets how often it's pressed, and the search chose no rate: no source, 0), 0.00 uses/s, each taking 0.65 s from the main skill. Its ailments, where it's their best source in Full DPS, at the stacks those presses keep up (PoB's chance x duration x rate, capped at the most that count): Ignite x0.000 (0.17 of its most stacks nonstop)",
+"confidence": "LOW"
+},
+{
+"label": "The player's time, shared out*",
+"value": "Tear Through Reality 91.9%",
+"basis": "one budget for the fight: Tear Through Reality's own time lines 1.6% (Catching up to the boss 1.6%; PoB multiplies them to x0.984, the ledger adds them), the search's other presses, Glory and kept-up skills 0.0%, the pressed side skills Sandblast 6.5%, Sword Slash 0.0%, Tear Through Reality the rest, 91.9%. Red-flash moves, Light Stuns and walks are a global Speed cut already in PoB's speeds: not in this budget (a side press held to its cooldown or a chosen rate isn't slowed by them: a gap kept)",
+"play": "Your time: Tear Through Reality 92%, Sandblast 6%, Sword Slash 0%, Tear Through Reality's own extra casts 2%",
+"confidence": "MEDIUM (each consumer's own uses x its time a use)",
+"contested": false,
+"pin": null,
+"shares": {
+"lines": 0.016072,
+"objective": 0.0,
+"main": 0.9189887487755867,
+"free": false,
+"deducted": {},
+"charged": {},
+"presses": {
+"Sandblast (group 1)": 0.06493925122441334,
+"Sword Slash (group 5)": 0.0
+},
+"uses": {
+"1|Sandblast": 0.07691124442393478,
+"5|Sword Slash": 0.0
+}
+}
+},
+{
+"label": "Runic Ward pays for the Ward-cost skills",
+"value": "3.7 of 32.8 Ward/s",
+"basis": "Tear Through Reality 0.22/s x 17 Ward: the build's Runic Ward recovery pays for every use (regeneration 32.8/s (PoB's WardRegenRecovery))",
+"play": "The build feeds its Runic Ward from: regeneration 32.8/s (PoB's WardRegenRecovery).",
+"confidence": "MEDIUM"
+},
+{
+"label": "Life and Mana from kills, Remnants, charms and other events*",
+"value": "113.4 Life/s, 28.7 Mana/s",
+"basis": "Red Flames of Chayula (0.50 flames/s, one flame per 1.21 s at its level, 61% of them collected; a third Purple (the user's observation from play, 16 Nov: \"about a third\"; MEDIUM; no weights in the game files), Red and Blue a third each (the other two thirds split evenly: UNVERIFIED, LOW)), Leech 30% of maximum Life each, one instance at a time over 1.00 s: 113.4/s (row, on top of the hits' Leech: that much more than it; R81-3) (no maximum Leech rate in PoE2, R78-5): 113.4/s; Blue Flames of Chayula (0.50 flames/s, one flame per 1.21 s at its level, 61% of them collected; a third Purple (the user's observation from play, 16 Nov: \"about a third\"; MEDIUM; no weights in the game files), Red and Blue a third each (the other two thirds split evenly: UNVERIFIED, LOW)), Leech 30% of maximum Mana each, one instance at a time over 1.00 s: 28.7/s (row, on top of the hits' Leech: that much more than it; R81-3) (no maximum Leech rate in PoE2, R78-5): 28.7/s. Rates from the build's own hits, kills (the boss preset's adds), charms and Warcries; amounts as written (recovery-rate modifiers not applied). Fields for the sustain and recovery floors: LifeFlameLeechRecovery, ManaFlameLeechRecovery",
+"play": "the recovery above comes with the play it names (without it: regeneration, leech and flasks only)",
+"confidence": "MEDIUM-LOW"
+},
+{
+"label": "Into the Breach: Purple Flame stacks*",
+"value": "1.35 of 10 (PoB's default 10)",
+"basis": "0.168 Purple Flames collected a second (one flame per 1.21 s at its level; a third Purple (the user's observation from play, 16 Nov: \"about a third\"; MEDIUM; no weights in the game files), Red and Blue a third each (the other two thirds split evenly: UNVERIFIED, LOW); 61% of them collected: see 'Into the Breach: flames collected'), each stack 8 s, at most 10: min(10, 8 s x the rate), each giving PoB's 7% x Remnant effect of damage as extra Chaos (with Choice of Power every flame is Purple: HIGH, PoB's flag)",
+"play": "aim your dodge rolls at the nearest shown flame: 61% collected (without it: about 46%; a walk every 20 s: 87% but 30% of the fight walking)",
+"confidence": "MEDIUM (without a Choice notable a third Purple: the user's observation from play, 16 Nov, MEDIUM) / LOW (the share collected: an UNVERIFIED pickup radius, simulated)"
+},
+{
+"label": "Into the Breach: flames collected*",
+"value": "61%",
+"basis": "Flames land anywhere within 8.5 m of you (game text, HIGH), one every 1.21 s, lasting 25 s; 'Walking over a Remnant collects it'. Chosen: the fight's own moves: a collection walk every 20 s would give 1.92 Purple stacks instead of 1.35 but walk 30% of the fight, which even at 35% damage a stack loses. 19.0 moves a minute (worst case: the real preset with the fewest, Arbiter of Ash (the presets give 19.0-36.0 a minute): 3.7 forced moves (red flash or ground marker) + 15.3 attacks dodged by movement (67% of its other damaging uses, the user's rate)), each a 5.8 m dodge roll; pickup radius 2.60 m (2.6 m base, MEDIUM: THE USER's measured pickups, R66-1), flames shown within 5.0 m; simulated (scratch/research61's model, seeded): 61%. Rows: base pickup radius 2.4 m: 56%; base pickup radius 2.8 m: 60%; base pickup radius 3 m: 65%; rolls not aimed at the flames: 46%; flames 5-8.5 m out (the lower spawn reading): 50%; a collection walk every 20 s: 87% collected, 30% of the fight walking; never collecting: 0%",
+"confidence": "LOW (an UNVERIFIED base pickup radius; spawns spread evenly over the disc: UNVERIFIED)",
+"play": "aim your dodge rolls at the nearest shown flame: 61% collected (without it: about 46%; a walk every 20 s: 87% but 30% of the fight walking)"
+},
+{
+"label": "Walk while attacking or casting: no",
+"value": "88,490 DPS",
+"basis": "the build's \"while moving\" lines: 88,490 DPS walking all fight, 88,490 standing while using skills; standing scores higher (full score, defence floors and sustain included); the movement-speed penalty while using skills isn't scored",
+"confidence": "theory"
+},
+{
+"label": "Crit recently: up 11% of the fight, counted at that share",
+"value": "x1.000",
+"basis": "88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other",
+"confidence": "the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory"
+},
+{
+"label": "Ignited: up 99% of the fight, counted at that share",
+"value": "x0.998",
+"basis": "88,635 DPS with it, 78,386 without; the effects are weighed as independent of each other. Defences: Survives the boss's Physical hit 5,411 with it, 5,407 without, 5,411 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Fire hit 1.093e+04 with it, 1.092e+04 without, 1.093e+04 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Cold hit 1.093e+04 with it, 1.092e+04 without, 1.093e+04 time-weighted (the floors are checked with every part-time effect off)",
+"confidence": "the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory"
+},
+{
+"label": "Melee hit recently (your own melee hits; MECH125): up 29% of the fight, counted at that share",
+"value": "x1.000",
+"basis": "88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other",
+"confidence": "the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory"
+},
+{
+"label": "Hit recently (your own hits in other groups; MECH126): up 29% of the fight, counted at that share",
+"value": "x1.000",
+"basis": "88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other",
+"confidence": "the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory"
+},
+{
+"label": "You ignited an enemy Recently: up 75% of the fight, counted at that share",
+"value": "x1.000",
+"basis": "88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other",
+"confidence": "the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory"
+},
+{
+"label": "Skills crit recently: up 11% of the fight, counted at that share",
+"value": "x1.000",
+"basis": "88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other",
+"confidence": "the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory"
+},
+{
+"label": "BossHitsLightning (a ledger condition, counted at its share): up 4% of the fight, counted at that share",
+"value": "x1.000",
+"basis": "88,635 DPS with it, 88,635 without; the effects are weighed as independent of each other",
+"confidence": "the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory"
+},
+{
+"label": "BossShockInFullForTheFloors (a ledger condition, counted at its share): up 53% of the fight, counted at that share",
+"value": "x1.000",
+"basis": "88,635 DPS with it, 88,631 without; the effects are weighed as independent of each other. Defences: Survives the boss's Physical hit 5,411 with it, 5,010 without, 5,222 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Fire hit 1.093e+04 with it, 1.008e+04 without, 1.053e+04 time-weighted (the floors are checked with every part-time effect off); Survives the boss's Cold hit 1.093e+04 with it, 1.008e+04 without, 1.053e+04 time-weighted (the floors are checked with every part-time effect off)",
+"confidence": "the uptime: its model gives no label (UNLABELLED); weighed as independent of the other part-time effects: theory"
+},
+{
+"label": "Belt Charm Slots (1.0): 3 under the game export's reading",
+"value": "up to +1 Charm Slot under the other reading (not scored)",
+"basis": "Headline: 'Has (1-2) Charm Slot' (1.0.0 note line 1534; the live game: RESEARCH110, 11 Dec, 0 of 340 live 1.0 belts show 3, the trade site's stat range is 1-2). Other reading: the 1.0 export's 'Has (1-3) Charm Slot' (game-27327997 Bases/belt.lua), possible on higher-level bases, UNVERIFIED: 0 of 340 listings, item level <= 53, 5 of 17 belt types seen.",
+"confidence": "LOW"
+}
+],
+"conditions": [
+{
+"var": "conditionBeenHitRecently",
+"label": "Been hit recently (the boss's hits that land, in any 4 s)",
+"value": true,
+"evidence": "PoB: EvadeChance 0, EffectiveBlockChance 0, EffectiveProjectileBlockChance 0, enemySkillTime 0.51; up 100% of the fight (counted as always on)"
+},
+{
+"var": "conditionCritRecently",
+"label": "Crit recently",
+"value": true,
+"evidence": "PoB: CritChance 10.5, Speed 0.218; up 11% of the fight (counted at that share)"
+},
+{
+"var": "conditionEnemyIgnited",
+"label": "Ignited",
+"value": true,
+"evidence": "PoB: IgniteChancePerHit 100, Speed 0.218, HitChance 93, IgniteDuration 6.55; up 100% of the fight (counted as always on); with Sandblast's Ignites (0.07 hits/s at once per its 13.00 s duration, to keep it up, 1% a hit, 3.5 s each) (MECH75: each as PoB scores it as the main skill, the sources taken as independent; one hit per use); over the real fight (Pinnacle (worst case)'s 14,500,006 Life and Energy Shield / 88,490 DPS: 163.86 s): up 99% (nothing on the boss at the first hit, built at the build's own rate; 100% held steady, a row)"
+},
+{
+"var": "conditionHaveEnergyShield",
+"label": "Have Energy Shield",
+"value": true,
+"evidence": "PoB: EnergyShield 7; up 100% of the fight (counted as always on)"
+},
+{
+"var": "conditionHitMeleeRecently",
+"label": "Melee hit recently (your own melee hits; MECH125)",
+"value": true,
+"evidence": "the main skill isn't Melee; your own Melee Attacks in other groups land 0.07 hits a second (Sandblast 0.07 hits/s (once per its 13.00 s duration, to keep it up, 10% critical)): one in the last 4 s 29% of the fight (counted at that share; uses taken as evenly spaced, MEDIUM; a totem's or minion's melee hits not counted, RESEARCH77)"
+},
+{
+"var": "conditionHitRecently",
+"label": "Hit recently (your own hits in other groups; MECH126)",
+"value": true,
+"evidence": "your own hits in other groups land 0.07 a second (Sandblast 0.07 hits/s (once per its 13.00 s duration, to keep it up, 10% critical); Valako's Charge 0.00 hits/s (PoB's trigger rate, 9% critical)): one in the last 4 s 29% of the fight (counted at that share; uses taken as evenly spaced, MEDIUM; a totem's or minion's hits not counted, RESEARCH77). PoB sets it itself when your main skill hits and isn't a totem, trap or mine"
+},
+{
+"var": "conditionIgnitedEnemyRecently",
+"label": "You ignited an enemy Recently",
+"value": true,
+"evidence": "You ignited the boss in the past 4 s 76% of the fight (counted at that share): the main skill's 0.19 hits/s x 100%; Sandblast's 0.07 hits/s x 1% (MECH76: each application taken as independent); over the real fight (Pinnacle (worst case)'s 14,500,006 Life and Energy Shield / 88,490 DPS: 163.86 s): up 75% (only the hits since its start count in the 4 s window; 76% held steady, a row)"
+},
+{
+"var": "conditionSkillCritRecently",
+"label": "Skills crit recently",
+"value": true,
+"evidence": "PoB: CritChance 10.5, Speed 0.218; up 11% of the fight (counted at that share)"
+},
+{
+"var": "conditionUsedSkillRecently",
+"label": "Used a skill recently",
+"value": true,
+"evidence": "PoB: "
+},
+{
+"var": "enemyDistance",
+"label": "Boss distance (play-style assumption; 10 units a metre)",
+"value": 50,
+"evidence": "5 m: assumed for a non-melee main skill (attacks lose Accuracy beyond 2 m); your Presence radius is 4.0 m, so the boss is outside it"
+}
+],
+"label": "Acolyte of Chayula \u00b7 Tear Through Reality (from Benevolence) \u00b7 One Hand Sword + One Hand Sword",
+"code": "eNrtXetz2ziS_zz6K1i-2ruk4gffD29mr_y2M3bs8SPZmS8pWqIsjilSISnbylT-9_s1wLdIipKyu769m6liZBDdDXQDjUZ3A3z_3y9jT3hywsgN_J83pG1xQ3D8fjBw_YefN-5uj7fMjf_-W-_9lR2PLof7U9ejN_Lfej-9Z38IdtR3_MGBZ0fRR3vs_Lyx1w-8WewI",
+"_source": "ROLES11: THE USER's run1 + Lightning Coil result (ROLES7 POE2T33382, scratch/roles7/live/r1_coil_result.json), its text fields only"
+}

@@ -252,6 +252,8 @@ def presses(gem: dict) -> bool:
     """Is this gem (from facts or game data) a skill the player presses? Invocations and
     persistent buffs released by using them are; other persistent, meta and triggered skills and
     supports aren't."""
+    if gem.get("itemTriggered"):  # (ROLES12: an item line triggers it, the bridge's facts flag: not a button)
+        return False
     types = set(gem["skillTypes"])
     return not gem["support"] and (PRESSED_META in types or PRESSED_TOTEM in types or gem["name"] in PRESSED_PERSISTENT
                                    or ("Meta" in types and bool(types & PRESSED_META_USES) and "Persistent" not in types)

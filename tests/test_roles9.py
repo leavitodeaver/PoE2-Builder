@@ -59,12 +59,13 @@ def test_a_wrapped_item_option_is_copied_as_an_item_option():
 
 
 def test_kill_only_sources_read_zero_in_a_fight_without_adds(sources):  # noqa: F811
-    """RESEARCH129 (1)/(3): the 21-35% on-kill suffix and Charm Bounty give charges only on kills: not tried in a fight
+    """RESEARCH129 (1)/(3): the 21-35% on-kill suffix and Bounty give charges only on kills: not tried in a fight
     with no adds, said why; with adds the suffix is tried, ranked by its own charges at the fight's kills."""
     make, charm_feed = sources
     rows = charm_feed.charge_source_round(make({}), deadline=1e18)
     assert not any(r.get("kind") == "own_kill" for r in rows)
-    assert any("Charm Bounty" in r["source"] and "no adds to kill: 0 here" in r["why"] for r in rows)
+    # (ROLES10: Bounty, the 1.0 support; Charm Bounty can't be had, context.GONE_GEMS)
+    assert any("Bounty support" in r["source"] and "nothing else to kill: 0 here" in r["why"] for r in rows)
 
 
 def test_kill_sources_are_tried_when_the_fight_has_kills(sources, monkeypatch):  # noqa: F811
@@ -76,7 +77,8 @@ def test_kill_sources_are_tried_when_the_fight_has_kills(sources, monkeypatch): 
     rows = charm_feed.charge_source_round(make({}), deadline=1e18)
     kill = next(r for r in rows if r.get("kind") == "own_kill")
     assert kill["range"] == (21.0, 35.0)
-    assert any("Charm Bounty" in r["source"] and "kills only (0.400 a second" in r["why"] for r in rows)
+    # (ROLES10: with kills Bounty is tried in the main skill; this stand-in has no main group: said why)
+    assert any("Bounty support" in r["source"] and "no main skill group" in r["why"] for r in rows)
 
 
 def test_scalers_need_charges_to_multiply(sources):  # noqa: F811

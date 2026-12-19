@@ -5517,7 +5517,7 @@ class Gear:
                 if self.fit_requirements is not None:
                     self.fit_requirements(min(deadline, clock.now() + REQUIREMENT_FIT_SECONDS))
                 self.fill_granted(deadline)
-                if build.score > before + EPSILON or self.fewer_buttons_on_tie(before, pressed):
+                if self.meta_trial_kept(before, pressed):
                     improved, current = True, option
                     continue
                 if id(option) in plain:
@@ -5526,15 +5526,24 @@ class Gear:
                 self.settle()
         return improved
 
-    def fewer_buttons_on_tie(self, before: float, pressed: int | None) -> bool:
-        """(ROLES10; AUDIT106 A67-469, FIX186D POE2T34221) A granted-meta trial that scores the same as the item it
-        replaces (within EPSILON) but makes the player press fewer skills is kept: on run t186's empty Amulet every Lament
-        variant read 0 Energy (no source in the build), so they tied, and the first tried (Barrier Invocation, an
-        Invocation: a button) stayed over Cast on Minion Death (triggered: none), a button for nothing against THE
-        USER's button cap. A trial that scores lower is never kept for a button."""
-        if pressed is None or self.buttons is None or self.build.score < before - EPSILON:
-            return False
-        return len(self.buttons()) < pressed
+    def meta_trial_kept(self, before: float, pressed: int | None) -> bool:
+        """Is a granted-meta trial kept? A higher score (EPSILON) wins as before, but (ROLES10; AUDIT106 A67-469, FIX186D
+        POE2T34221) within SETTLE_NOISE, the settle's own noise (two settles of one build differ by up to it), the
+        player's button count decides: a trial that makes the player press fewer skills is kept, and one that adds a
+        press must beat the kept item by more than the noise. Run t186's empty Amulet: every Lament variant read 0
+        Energy (no source in the build) and their rares differed by noise only (POE2T34240: Cast on Minion Death 0.00017
+        under Barrier Invocation; POE2T34241: Reaper's Invocation 0.00017 over Cast on Minion Death), so an Invocation (a
+        button) was kept over Cast on Minion Death (triggered: none), a button for nothing against THE USER's button cap.
+        A trial lower by more than the noise is never kept for a button. Without the buttons hook, the score alone."""
+        from builder.search.state import SETTLE_NOISE
+
+        score = self.build.score
+        if pressed is None or self.buttons is None:
+            return score > before + EPSILON
+        now = len(self.buttons())
+        if now < pressed:
+            return score >= before - SETTLE_NOISE
+        return score > before + (SETTLE_NOISE if now > pressed else EPSILON)
 
     def purity_trials(self, deadline: float) -> bool:
         """Shrine Sceptres, tried for real where a slot takes a Sceptre (the manager, 03:05; RESEARCH46): their Purity
@@ -5649,19 +5658,22 @@ class Gear:
         """The reverse of a granted-meta trial: the slot's meta-granting item off for the best plain rare, the tree
         re-routed to it and the main group's supports refilled (refill_main), kept if the build scores better. A meta
         group kept early takes supports the main group then lacks (2b75b: a rare Absent Amulet's Cast on Dodge with 4
-        supports, the main group left 2-3), and nothing else asked whether the build does better without it."""
+        supports, the main group left 2-3), and nothing else asked whether the build does better without it. (ROLES10,
+        the manager 19 Dec 05:36) The button rule of the forward trials (meta_trial_kept): a plain rare within the
+        settle's noise that takes a press away (an Invocation's) is kept; one that adds a press needs more than it."""
         build = self.build
         option = self.build_rare(slot, deadline)
         if option is None or GRANTS_META.search(option.raw) or clock.now() > deadline:
             return False
         snap, before = build.snapshot(), build.score
+        pressed = len(self.buttons()) if self.buttons is not None else None
         self.put(slot, option)
         self.settle()
         if self.fit_requirements is not None:
             self.fit_requirements(min(deadline, clock.now() + REQUIREMENT_FIT_SECONDS))
         if self.refill_main is not None:
             self.refill_main(min(deadline, clock.now() + REQUIREMENT_FIT_SECONDS))
-        if build.score > before + EPSILON:
+        if self.meta_trial_kept(before, pressed):
             return True
         build.restore(snap)
         self.settle()

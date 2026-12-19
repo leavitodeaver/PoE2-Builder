@@ -8724,7 +8724,7 @@ def light_supports(search: "Search", trace: list, late: bool = False, hard: "Fin
             # finished build. An empty granted meta gets its spell here, before its sockets are filled with supports)
             seeded = search.gems.granted_meta_round(start + (end - start) * gems_module.ROLE_SEED_SHARE, fill=False)
             trace.append([f"granted metas before the light supports ({'a spell kept' if seeded else 'none kept'}; "
-                          f"unfed: {sorted(r['meta'] for r in search.gems.unfed_metas.values()) or 'none'})",
+                          f"unfed: {search.gems.unfed_held() or 'none'})",  # (ROLES10: the kept state's)
                           round(build.score, 4)])
         done = search.gems.light_fill(end)
     except (Cancelled, PobError) as error:
