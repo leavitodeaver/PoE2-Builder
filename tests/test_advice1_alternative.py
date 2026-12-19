@@ -283,7 +283,7 @@ def test_gemr35_the_watch_says_why_the_advice_did_or_didnt_fire():
     assert w["best_kept_dps"] == 300.0 and w["best_qualifying_dps"] == 140.0 and w["needed_dps"] == 156.2
     assert w["best_qualifying_mode"] == "full" and w["best_kept_blocked_by"] == {LIFE: [5.0, 0.0]}
     assert advice.advise("Toxic Growth", pooled, final) is None  # (140 < 156.25: under the margin)
-    assert set(advice.watch(pooled)) == set(advice.WATCH_KEYS)
+    assert set(advice.watch(pooled)) == set(advice.WATCH_KEYS) | {"batch_best_dps"}
 
 
 def test_gemr35_a_request_floor_may_be_worse_within_the_tolerance_and_the_text_says_so():
@@ -399,12 +399,17 @@ def test_gemr36_the_best_batch_rule_breaker_per_pattern_is_a_trial_candidate():
     advice.batch_begin(o)
     low, high, other = reading(400.0, [INV, (LIFE, 0.4, False)]), reading(900.0, [INV, (LIFE, 0.4, False)]), reading(
         500.0, [INV, (RES, 0.2, False)])
-    for r in (low, high, other, reading(100.0, [INV, (RES, 0.1, False)])):
+    for i, r in enumerate((low, high, other, reading(100.0, [INV, (RES, 0.1, False)]))):
+        o.alt_case = i  # (Build._scored's case index, advice.CASE_FIELD)
         o.score(r)
     assert kept(o) == [] and o.alt_recorder.batch_skipped == 4
-    picks = advice.batch_picks(o, 360.0)  # (x1.25 = 450: the 100 / 400 readings can't be advised)
-    assert [(p[0] is high, p[1]) for p in picks] == [(True, 900.0), (False, 500.0)] and picks[1][0] is other
+    picks = advice.batch_picks(o, 360.0)  # (x1.25 = 450: the 100 reading can't be advised)
+    assert [(p[0], p[1]) for p in picks] == [(1, 900.0), (2, 500.0)] and o.alt_recorder.batch_under_margin == 0
     assert advice.batch_picks(o, 0.0) == []  # (taken: cleared)
+    o.alt_case = None
+    o.score(reading(5000.0, [INV, (RES, 0.3, False)]))  # (scored outside Build._scored's cases: no index, no trial)
+    assert advice.batch_picks(o, 0.0) == []
+    o.alt_case = 7
     advice.batch_tried(o, ("full", LIFE), 900.0, 1.5)
     advice.batch_begin(o)
     o.score(reading(800.0, [INV, (LIFE, 0.4, False)]))  # (lower than the one tried for its pattern)
@@ -426,6 +431,7 @@ def test_gemr36_switch_off_keeps_gemr35s_skip(monkeypatch):
     o = stand_in()
     setattr(o, advice.BATCH_FLAG, True)
     advice.batch_begin(o)
+    o.alt_case = 0
     o.score(reading(900.0, [INV]))
     assert advice.batch_picks(o, 0.0) == [] and o.alt_recorder.batch_skipped == 1
 
@@ -519,3 +525,21 @@ def test_gemr36_a_phantom_batch_reading_leaves_nothing_to_advise(monkeypatch):
     b2, log2, _ = _trial_build(2000.0, base_v=8000.0)  # (9,000 < 8,000 x 1.25: no trial)
     b2.gem_deltas([{"group": 1, "slot": 3, "gem": "Concussive Runes"}])
     assert b2.objective.alt_recorder.batch_trials == 0 and not [m for m, _ in log2 if m == "setGroup"]
+
+
+def test_gemr36_a_case_the_builds_own_trials_settled_is_counted_not_tried_again(monkeypatch):
+    """(GEMR36, POE2T34804: bt8's top batch cases were SEARCHB6 hooked supports, already settled by the hooked trial,
+    whose settled reading broke no rule) such a case isn't tried twice: batch_rescored counts it."""
+    from builder import clock
+
+    t = iter(range(10 ** 6))
+    monkeypatch.setattr(clock, "now", lambda: float(next(t)) * 0.001)
+    b, log, _ = _trial_build(2000.0)
+    advice.recorder(b.objective)
+    held = (1.0, {})
+    scored = [held]
+    b._alt_picks = ("gemDeltas", [(0, held, 9000.0, ("full", ""))])
+    scored[0] = (0.5, {})  # (the hooked trial's settled reading replaced the batch one)
+    b._alt_trials([{"group": 1, "slot": 3, "gem": "Concussive Runes"}], scored)
+    rec = b.objective.alt_recorder
+    assert (rec.batch_rescored, rec.batch_trials) == (1, 0) and not [m for m, _ in log if m == "setGroup"]

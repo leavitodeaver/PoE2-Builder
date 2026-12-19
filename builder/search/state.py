@@ -795,8 +795,11 @@ class Build:
                 cases: list[dict] | None = None) -> list[tuple[float, dict]]:
         self.evals += len(results)
         watch = getattr(self.objective, "alt_recorder", None) is not None and cases is not None  # (GEMR35)
+        offset = getattr(self, "_alt_offset", 0)  # (GEMR36: the chunk's first case index in its batch)
         scored = []
         for index, stats in enumerate(results):
+            if cases is not None:
+                setattr(self.objective, "alt_case", offset + index)  # (GEMR36: advice.CASE_FIELD)
             stats.update(self.added_stats())
             if extras and extras[index]:
                 stats.update(extras[index])
@@ -823,6 +826,8 @@ class Build:
             scored.append((self.objective.score(stats), stats))
             if watch:  # (GEMR35: a new best rule-breaker read as a what-if: its setup and the case tried)
                 self._advice_whatif(method, cases[index], stats)
+        if cases is not None:
+            setattr(self.objective, "alt_case", None)
         self.tick()
         return scored
 
@@ -834,7 +839,6 @@ class Build:
         from builder.search import advice
 
         advice.batch_begin(self.objective)  # (GEMR36: this batch's trial candidates; a recorder made in it starts empty)
-        index_of: dict[int, int] = {}  # id(a case's stats) -> its case index (GEMR36)
         for start in range(0, len(cases), DELTA_CHUNK):
             fields = self.objective.fields
             if method == "gemDeltas" and judge_enabled() and not self._gem_trial:  # (JUDGE: our models' inputs too)
@@ -846,16 +850,17 @@ class Build:
             # (GEMR35) a batch what-if carries the build's CURRENT model output, not the case's (SEARCHB5's note: a
             # support the models cut reads too high), so the alternative advice doesn't watch it (advice.BATCH_FLAG)
             setattr(self.objective, "alt_batch", True)
+            self._alt_offset = start
             try:
                 scored += self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
                                        method, cases[start:start + DELTA_CHUNK])
             finally:
                 setattr(self.objective, "alt_batch", False)
-            index_of.update({id(st): start + j for j, st in enumerate(result["results"])})
+                self._alt_offset = 0
         self._alt_picks = None
         if getattr(self.objective, "alt_recorder", None) is not None:
             picks = advice.batch_picks(self.objective, self._alt_current_dps())
-            found = [(index_of[id(st)], st, dps, slot) for st, dps, slot in picks if id(st) in index_of]
+            found = [(i, scored[i], dps, slot) for i, dps, slot in picks if 0 <= i < len(scored)]
             if method in advice.TRIAL_METHODS:
                 self._alt_picks = (method, found)  # (gem_deltas / item_deltas try them: _alt_trials)
             else:
@@ -886,18 +891,20 @@ class Build:
         method, found = picks
         if (getattr(self, "_gem_trial", False) or getattr(self, "_alt_trial", False) or getattr(self, "stopped", False)
                 or getattr(self, "gem_settle", None) is None):
-            advice.batch_untried(self.objective, len(found))
+            advice.batch_untried(self.objective, len(found), "time")
             return
         rec = getattr(self.objective, "alt_recorder", None)
         started = clock.now()
         left = advice.TRIAL_SHARE * (started - self.started) - (rec.batch_trial_seconds if rec is not None else 0.0)
         limit = min(advice.TRIAL_SECONDS, left)
         if left <= 0:
+            advice.batch_untried(self.objective, len(found), "time")
             return
         runs = []
-        for i, stats, dps, slot in found:
+        for i, held, dps, slot in found:
             case = cases[i]
-            if scored[i][1] is not stats:
+            if scored[i] is not held:
+                advice.batch_untried(self.objective, 1, "rescored")
                 continue  # (already re-scored for real by the gem / item trials: the watch read that reading)
             if method == "itemDeltas" and (case.get("extra") or "active" in case or not case.get("slot")):
                 advice.batch_untried(self.objective)  # (an Alloy factor / a flask switch: a plain equip isn't the case)
@@ -911,10 +918,14 @@ class Build:
         current = self.call("equipped")["slots"] if method == "itemDeltas" else {}
         self._alt_trial = True
         tried = False
+        begun = clock.now()  # (POE2T34800: the snapshot ate an early task's few seconds, so no trial ever ran; the
+        # first trial always runs once the budget let the call start, and the per-call cap counts from here)
         try:
-            for case, dps, slot in runs:
+            for n, (case, dps, slot) in enumerate(runs):
                 now = clock.now()
-                if now - started > limit or (self.stop_at is not None and now > self.stop_at - advice.TRIAL_SECONDS):
+                if (n and now - begun > limit) or (self.stop_at is not None
+                                                   and now > self.stop_at - advice.TRIAL_SECONDS):
+                    advice.batch_untried(self.objective, len(runs) - n, "time")
                     break
                 tried = True
                 try:

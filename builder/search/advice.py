@@ -61,7 +61,8 @@ MODES = ("full", "main")
 # always). LABELLED: 5 points is the manager's choice, not game data. POE2_SEARCH_ALT_ADVICE_TOLERANCE overrides it.
 TOLERANCE = float(os.environ.get("POE2_SEARCH_ALT_ADVICE_TOLERANCE", "0.05") or "0.05")
 WATCH_KEYS = ("seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped", "batch_trials",
-              "batch_trial_seconds", "batch_untried")
+              "batch_trial_seconds", "batch_untried", "batch_under_margin", "batch_no_time", "batch_rescored",
+              "batch_picked")
 BATCH_FLAG = "alt_batch"  # (GEMR35: Build._deltas sets it on the objective while it scores a batch of what-ifs)
 # (GEMR36; the MANAGER DECISION 19 Dec, logged in OPEN_QUESTIONS; THE USER may overrule: "the best batch rule-breaker per
 # group gets one model-rerun trial before it can be advised, so real stronger setups still surface") A batch what-if
@@ -81,13 +82,15 @@ TRIALS = os.environ.get("POE2_SEARCH_ALT_TRIALS", "1") != "0"
 TRIAL_SECONDS = 15.0  # (LABELLED: as state.GEM_RESCORE_SECONDS; a trial took 0.9-3.9 s, POE2T6304)
 TRIAL_SHARE = 0.05  # (LABELLED: the trials' share of a task's time so far)
 TRIAL_METHODS = frozenset({"gemDeltas", "itemDeltas"})
+CASE_FIELD = "alt_case"  # (GEMR36: Build._scored's index of the batch case being scored; None outside a batch)
 
 
 class Recorder:
     """The rule-breaking readings one search task kept (on Objective.alt_recorder)."""
 
     __slots__ = ("fronts", "seq", "pending", "seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped",
-                 "batch_cands", "batch_tried", "batch_trials", "batch_trial_seconds", "batch_untried")
+                 "batch_cands", "batch_tried", "batch_trials", "batch_trial_seconds", "batch_untried",
+                 "batch_under_margin", "batch_no_time", "batch_best_dps", "batch_rescored", "batch_picked")
 
     def __init__(self) -> None:
         self.fronts: dict[str, dict[str, list[dict]]] = {m: {} for m in MODES}  # mode -> pattern key -> readings
@@ -99,12 +102,18 @@ class Recorder:
         self.snapshot_seconds = 0.0
         self.dropped = 0  # readings forgotten (a press rate past the fight)
         self.batch_skipped = 0  # (GEMR35) rule-breaking batch what-ifs not watched (BATCH_FLAG)
-        # (GEMR36, TRIALS) this batch's best rule-breaking case per (mode, pattern): {(mode, key): (stats, dps)}
-        self.batch_cands: dict[tuple[str, str], tuple[dict, float]] = {}
+        # (GEMR36, TRIALS) this batch's best rule-breaking case per (mode, pattern): {(mode, key): (case index, dps)}
+        # (the index Build._scored sets on the objective as CASE_FIELD before it scores each case)
+        self.batch_cands: dict[tuple[str, str], tuple[int, float]] = {}
         self.batch_tried: dict[tuple[str, str], float] = {}  # the highest batch DPS given a trial per (mode, pattern)
         self.batch_trials = 0  # real trials run for batch cases
         self.batch_trial_seconds = 0.0
         self.batch_untried = 0  # batch cases a trial would have been for, of a kind that isn't tried (TRIAL_METHODS)
+        self.batch_under_margin = 0  # candidates under MARGIN over the build's DPS (no trial: the advice can't fire)
+        self.batch_no_time = 0  # candidates left untried by the time bounds
+        self.batch_best_dps = 0.0  # the highest batch DPS of a rule-breaking case (a batch over-read: diagnostic only)
+        self.batch_rescored = 0  # candidates the build's own gem / item trials already settled (watched there)
+        self.batch_picked = 0  # candidates past the margin, handed on for a trial
 
 
 def recorder(objective: Any) -> Recorder:
@@ -232,14 +241,16 @@ def _batch_candidate(objective: Any, rec: Recorder, stats: dict, value: float, m
     dps = reading_dps(objective, stats, value)
     if not dps > 0:
         return
+    rec.batch_best_dps = max(rec.batch_best_dps, dps)
     mode = "full" if bool(getattr(objective, "full", False)) else "main"
     key = _key(misses)
     if any(_beats(e, {"dps": round(dps, 1), "misses": misses}) for e in rec.fronts[mode].get(key, [])):
         return
     slot = (mode, key)
-    if dps <= rec.batch_tried.get(slot, 0.0) or dps <= rec.batch_cands.get(slot, (None, 0.0))[1]:
+    case = getattr(objective, CASE_FIELD, None)
+    if case is None or dps <= rec.batch_tried.get(slot, 0.0) or dps <= rec.batch_cands.get(slot, (None, 0.0))[1]:
         return
-    rec.batch_cands[slot] = (stats, dps)
+    rec.batch_cands[slot] = (int(case), dps)
 
 
 def batch_begin(objective: Any) -> None:
@@ -249,16 +260,18 @@ def batch_begin(objective: Any) -> None:
         rec.batch_cands = {}
 
 
-def batch_picks(objective: Any, current_dps: float) -> list[tuple[dict, float, tuple[str, str]]]:
-    """(GEMR36, TRIALS) This batch's candidates worth a real trial, highest batch DPS first: [(stats, dps, (mode, key))]
+def batch_picks(objective: Any, current_dps: float) -> list[tuple[int, float, tuple[str, str]]]:
+    """(GEMR36, TRIALS) This batch's candidates worth a real trial, highest batch DPS first: [(case index, dps, (mode, key))]
     for each whose batch DPS beats `current_dps` (the build's) by MARGIN. Clears the batch's candidates."""
     rec = getattr(objective, "alt_recorder", None)
     if rec is None or not TRIALS or not ON:
         return []
     cands, rec.batch_cands = rec.batch_cands, {}
     need = max(float(current_dps), 0.0) * (1.0 + MARGIN)
-    return sorted([(st, dps, slot) for slot, (st, dps) in cands.items() if dps >= need and dps > 0],
-                  key=lambda x: -x[1])
+    picks = [(i, dps, slot) for slot, (i, dps) in cands.items() if dps >= need and dps > 0]
+    rec.batch_under_margin += len(cands) - len(picks)
+    rec.batch_picked += len(picks)
+    return sorted(picks, key=lambda x: -x[1])
 
 
 def batch_tried(objective: Any, slot: tuple[str, str], dps: float, seconds: float) -> None:
@@ -271,10 +284,18 @@ def batch_tried(objective: Any, slot: tuple[str, str], dps: float, seconds: floa
     rec.batch_trial_seconds += float(seconds)
 
 
-def batch_untried(objective: Any, n: int = 1) -> None:
+def batch_untried(objective: Any, n: int = 1, why: str = "kind") -> None:
+    """(GEMR36) `n` candidates left untried here: of a kind that isn't tried ("kind"), by the time bounds ("time"), or
+    already settled by the build's own gem / item re-score trials ("rescored": SEARCHB6's hooked supports, the model-read
+    items), whose settled reading the watch read there."""
     rec = getattr(objective, "alt_recorder", None)
     if rec is not None and n > 0:
-        rec.batch_untried += n
+        if why == "rescored":
+            rec.batch_rescored += n
+        elif why == "time":
+            rec.batch_no_time += n
+        else:
+            rec.batch_untried += n
 
 
 def on_commit(build: Any) -> None:
@@ -484,7 +505,10 @@ def task_field(objective: Any) -> dict | None:
     return {"fronts": _copy_fronts(rec.fronts), "seen": rec.seen, "kept": rec.kept, "snapshots": rec.snapshots,
             "snapshot_seconds": round(rec.snapshot_seconds, 4), "dropped": rec.dropped,
             "batch_skipped": rec.batch_skipped, "batch_trials": rec.batch_trials,
-            "batch_trial_seconds": round(rec.batch_trial_seconds, 4), "batch_untried": rec.batch_untried}
+            "batch_trial_seconds": round(rec.batch_trial_seconds, 4), "batch_untried": rec.batch_untried,
+            "batch_under_margin": rec.batch_under_margin, "batch_no_time": rec.batch_no_time,
+            "batch_best_dps": round(rec.batch_best_dps, 1), "batch_rescored": rec.batch_rescored,
+            "batch_picked": rec.batch_picked}
 
 
 def better(kept: dict | None, field: dict | None) -> dict | None:
@@ -499,7 +523,8 @@ def better(kept: dict | None, field: dict | None) -> dict | None:
         for entries in by_key.values():
             for entry in entries:
                 insert(target, entry)
-    return {"fronts": fronts, **{k: round((kept.get(k) or 0) + (field.get(k) or 0), 4) for k in WATCH_KEYS}}
+    return {"fronts": fronts, **{k: round((kept.get(k) or 0) + (field.get(k) or 0), 4) for k in WATCH_KEYS},
+            "batch_best_dps": max(number_of(kept.get("batch_best_dps")), number_of(field.get("batch_best_dps")))}
 
 
 def watch(pooled: dict | None, final: dict | None = None) -> dict | None:
@@ -510,6 +535,7 @@ def watch(pooled: dict | None, final: dict | None = None) -> dict | None:
     if not pooled:
         return None
     out = {k: pooled.get(k) for k in WATCH_KEYS}
+    out["batch_best_dps"] = pooled.get("batch_best_dps")
     if final is not None:
         kept = [e for m in MODES for entries in ((pooled.get("fronts") or {}).get(m) or {}).values() for e in entries]
         best = best_qualifying(pooled, final)
