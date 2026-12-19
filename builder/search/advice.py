@@ -268,6 +268,15 @@ def watch(pooled: dict | None, final: dict | None = None) -> dict | None:
     if final is not None:
         kept = [e for m in MODES for entries in ((pooled.get("fronts") or {}).get(m) or {}).values() for e in entries]
         best = best_qualifying(pooled, final)
+        top = max(kept, key=lambda e: number_of(e.get("dps")), default=None)
+        basis = delivered_misses(final)
+        # (the requirements that keep the best kept reading out: each it misses that the delivered build meets, or
+        # misses by more: {label: [its miss, the delivered build's]})
+        out["best_kept_blocked_by"] = {k: [round(number_of(v), 4), round(basis.get(k, 0.0), 4)]
+                                       for k, v in sorted((top or {}).get("misses", {}).items())
+                                       if not (k in basis and v <= basis[k] + NO_WORSE)} if top else {}
+        out["best_kept_mode"] = top.get("mode", "full") if top else None
+        out["best_kept_share"] = top.get("share") if top else None
         out.update({"best_kept_dps": round(max((number_of(e.get("dps")) for e in kept), default=0.0), 1),
                     "best_qualifying_dps": round(number_of(best["dps"]), 1) if best else None,
                     "best_qualifying_mode": best.get("mode", "full") if best else None,

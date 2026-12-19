@@ -281,6 +281,6 @@ def test_gemr35_the_watch_says_why_the_advice_did_or_didnt_fire():
     final = {"dps": 125.0, "deficits": []}
     w = advice.watch(pooled, final)
     assert w["best_kept_dps"] == 300.0 and w["best_qualifying_dps"] == 140.0 and w["needed_dps"] == 156.2
-    assert w["best_qualifying_mode"] == "full"
+    assert w["best_qualifying_mode"] == "full" and w["best_kept_blocked_by"] == {LIFE: [5.0, 0.0]}
     assert advice.advise("Toxic Growth", pooled, final) is None  # (140 < 156.25: under the margin)
     assert set(advice.watch(pooled)) == set(advice.WATCH_KEYS)
