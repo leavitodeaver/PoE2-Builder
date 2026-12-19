@@ -69,8 +69,15 @@ def base_of(ctx: Context, item_type: str) -> dict:
 @pytest.mark.parametrize("main", ["Spear", "Wand", "One Hand Mace"])
 def test_off_hand_weapons_are_ones_pob_also_accepts(engine, main):
     """The game's rules (game_rules.yaml) are stricter than PoB's: never offer what PoB rejects."""
+    from builder import preview
+
     ctx = context(main_skill="Explosive Spear")
     engine.call("newBuild")
+    # (FIX186B, TRAIN186A's FIX REQUEST 18 Dec 22:15) the 1.0 trap bases the context offers (traps.add_bases: TrapTool's
+    # Mechanised Trap) exist in PoB only once preview.install has run on this engine, as Gear.__init__ does before any item
+    # is tried. Without it the test passed only when an earlier test on the module's engine had built a Gear: alone it
+    # failed on main 670dd6f9a too ('validForSlot: ItemsTab.lua:2683: attempt to index field base', probe POE2T33355)
+    preview.install(engine, ctx.request)
     engine.call("equip", slot="Weapon 1", raw=normal_item(base_of(ctx, main)), fields=[])
     # (TRAIN177: GAP2 7c751cd60 made 1.0's TrapTool a weapon type; PoB 0.5's dump holds only hidden TrapTool bases (Spike
     # Trap, Brazier Trap), which base_of never picks: a type with no offerable base is no candidate, and TrapTool is
@@ -590,7 +597,11 @@ def test_an_infused_stat_set_is_no_choice_without_a_source_and_the_result_says_s
     from builder.search.inner import Search
     from builder.search.skeletons import enumerate_skeletons
 
-    assert stat_set_needs("Cold-Infused") == [None] and stat_set_needs("Verisium-Infused") == []
+    # (FIX186B, TRAIN186A's FIX REQUEST 18 Dec 22:15) MECHR14 be69c7f0d put Skyfall's Verisium-Infused set through the
+    # same Infusion gate on purpose (conditions.INFUSED_SET; its share: Assumptions.verisium_set_share, tested in
+    # test_mechr14_verisium_set): it needs a source too now. A label naming no Infusion still needs none
+    assert stat_set_needs("Cold-Infused") == [None] and stat_set_needs("Verisium-Infused") == [None]
+    assert stat_set_needs("Default") == []
     ctx = context(main_skill="Spark")
     skeleton = enumerate_skeletons(ctx, ["Spark"])[0][0].as_dict()
     search = Search(engine, None, make_payload(ctx.request), skeleton, 0)
