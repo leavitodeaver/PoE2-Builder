@@ -148,8 +148,10 @@ def test_pass_fills_sockets_and_slots_and_records_picks(search):
     assert row["filled"]["supports"] == {"1": ["A", "B", "C", "D", "E"]} and row["filled"]["gear"] == ["Helmet"]
     # (the manager 19 Dec 04:58: the cheap sweep fills every socket FIRST, one commit a group; then gear; the supports
     # step finds nothing open, so light_fill doesn't run)
-    assert [c[0] for c in search.calls] == ["commit"] * 5 + ["gear"]  # (POE2T33892: a commit a pick, best first)
-    assert search.calls[4] == ("commit", ("Sandblast", "A", "B", "C", "D", "E"))
+    # (POE2T33892: a commit a pick, best first; ROLES16: the group's own gems first, the baseline)
+    assert [c[0] for c in search.calls] == ["commit"] * 6 + ["gear"]
+    assert search.calls[0] == ("commit", ("Sandblast",))
+    assert search.calls[5] == ("commit", ("Sandblast", "A", "B", "C", "D", "E"))
     kinds = {(p["kind"], p["part"]) for p in search.coarse_parts}
     assert kinds == {("supports", "Sandblast's group"), ("gear", "Helmet")}
 
@@ -387,7 +389,7 @@ def test_batch_puts_a_side_group_s_set_in_one_commit_with_no_family_clash(search
     done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
     assert done == {1: ["A", "B", "C", "D", "E"]}
     assert [c for c in search.calls if c[0] == "commit"][-1] == ("commit", ("Sandblast", "A", "B", "C", "D", "E"))
-    assert len([c for c in search.calls if c[0] == "commit"]) == 5
+    assert len([c for c in search.calls if c[0] == "commit"]) == 6  # (ROLES16: + the baseline commit)
 
 
 def test_batch_drops_the_last_pick_while_a_shortfall_grows(search):
@@ -624,3 +626,101 @@ def test_the_swept_groups_travel_with_the_line(search):
     assert other.coarse_swept == search.coarse_swept and all(p["kind"] != "_swept" for p in other.coarse_parts)
     other.gems.options = ("A",)
     assert coarse_fill.sweep(other, coarse_fill.clock.now() + 100.0) == {}
+
+
+# (ROLES16 for SEARCHB37, the manager 19 Dec 17:57; THE USER: "why is mana cost lowering the overall score? there's no
+# way a support that adds 20% damage to an ability but increases the skill cost 120% is a net loss for DPS") ---------
+
+def _resettled(search, per_pick=0.0, stale=0.55):
+    """The build's score as a group's turn begins was read on another settle: any commit (the group's own gems back
+    included) reads `stale` lower, plus `per_pick` a support (POE2T34859: a no-change commit of Sword Slash's group read
+    -0.5499)."""
+    base = search.build.score
+
+    def commit(index, names, group=None, resolve=True):
+        search.calls.append(("commit", tuple(names)))
+        search.build.gems[index] = list(names)
+        search.build.score = base - stale + per_pick * (len(search.build.gems[1]) - 1)
+
+    search.gems.commit = commit
+
+
+def test_sweep_compares_each_pick_with_a_no_change_commit_of_its_group(search):
+    _resettled(search)
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert done == {1: ["A", "B", "C", "D", "E"]}  # (each pick reads 0.0 against the group put back the same way)
+    assert ("commit", ("Sandblast",)) in search.calls  # (the baseline: the group's own gems, committed)
+
+
+def test_without_the_baseline_commit_every_pick_reads_the_settle_gap(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "BASELINE_COMMIT", False)
+    _resettled(search)
+    assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)) == {}  # (the old bug: all refused)
+
+
+def test_a_support_worth_more_dps_than_its_cost_is_kept_though_it_cuts_the_main_s_pace(search):
+    # +20% more damage, +120% cost: the main's pools now pay 90% of its uses, so the score reads 1.2 x 0.9 = 1.08 of
+    # before. The score already holds the cost cut, so the pace check doesn't veto it a second time
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        dear = "A" in search.build.gems[1]
+        search.build.main_cost_cut = 0.9 if dear else 1.0
+        search.build.score = 1.08 if dear else 1.0
+
+    search.gems.commit = commit
+    search.build.main_cost_cut = 1.0
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert done[1][0] == "A" and "A" in search.build.gems[1]
+
+
+def test_a_pick_that_cuts_the_pace_and_lowers_the_score_is_still_refused(search):
+    # (within BATCH_SLACK, so only the pace check stops it)
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        dear = "A" in search.build.gems[1]
+        search.build.main_cost_cut = 0.9 if dear else 1.0
+        search.build.score = 0.995 if dear else 1.0
+
+    search.gems.commit = commit
+    search.build.main_cost_cut = 1.0
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert "A" not in done.get(1, []) and "A" not in search.build.gems[1]
+
+
+def test_with_the_old_pace_rule_the_paying_support_is_refused(search, monkeypatch):
+    monkeypatch.setattr(coarse_fill, "PACE_ONLY_WHEN_LOWER", False)
+
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        dear = "A" in search.build.gems[1]
+        search.build.main_cost_cut = 0.9 if dear else 1.0
+        search.build.score = 1.08 if dear else 1.0
+
+    search.gems.commit = commit
+    search.build.main_cost_cut = 1.0
+    assert "A" not in coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)).get(1, [])
+
+
+def test_shed_reads_its_baseline_on_a_no_change_commit(search):
+    # (the shed's "score doesn't fall" read against a stale score would take supports off for the settle gap alone)
+    search.build.gems[1] = ["Sandblast", "A"]
+    search.build.main_cost_cut = 0.5
+    search.build.score = 2.0  # (stale: any commit reads 1.0 with A, 0.9 without)
+
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        search.build.score = 1.0 if len(names) > 1 else 0.9
+
+    search.gems.commit = commit
+    assert coarse_fill.shed_side(search, coarse_fill.clock.now() + 100.0) == []
+    assert search.build.gems[1] == ["Sandblast", "A"]
+
+
+def test_the_main_group_s_ranking_puts_the_build_back(search):
+    # (ROLES16: build.gem_deltas settles its trials another way; rank_state / put_incumbent around it, as role_ranked)
+    seen = []
+    search.build.gem_deltas = lambda moves: [(float(-n), {}) for n, _ in enumerate(moves)]
+    search.gems.rank_state = lambda: seen.append("saved") or {"snap": 1}
+    search.gems.put_incumbent = lambda saved: seen.append(("back", saved["snap"]))
+    order = coarse_fill._ranked(search, {"index": 2}, "main", ["Main"], ["A", "B"])
+    assert order == ["A", "B"] and seen == ["saved", ("back", 1)]

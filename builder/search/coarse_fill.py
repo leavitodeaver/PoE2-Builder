@@ -285,6 +285,10 @@ def _price(search: Any, name: str) -> float:
 # red flag) A group's sweep commits at most SWEEP_TRIES sets before it settles for a shorter one (LOW: a search-effort
 # cap; POE2T33864-33871's batches kept their set on the 1st-3rd commit).
 SWEEP_TRIES = 3  # (misses in a row for one socket before the group settles)
+# (ROLES16 for SEARCHB37) POE2_COARSE_BASELINE_COMMIT=0: the group's baseline is build.score as its turn begins (before);
+# POE2_COARSE_PACE_ONLY_WHEN_LOWER=0: the main's paid pace vetoes a pick whatever its score (before)
+BASELINE_COMMIT = os.environ.get("POE2_COARSE_BASELINE_COMMIT", "1") != "0"
+PACE_ONLY_WHEN_LOWER = os.environ.get("POE2_COARSE_PACE_ONLY_WHEN_LOWER", "1") != "0"
 
 
 def _dbg(*parts: Any) -> None:
@@ -323,11 +327,18 @@ def _ranked(search: Any, group: dict, kind: str, names: list[str], options: list
             order = list(gems.role_ranked(group, role, len(names) + 1, options))
             return order + [c for c in options if c not in set(order)]
         return list(gems._side_ranked(options, [(0.0, {})] * len(options), len(options)))
+    # (ROLES16: build.gem_deltas ends its real trials on Search.settle, so it can leave the build, its conditions and
+    # assumptions on another settle than a commit's; roles-1 83fe72679 made Gems.role_ranked a pure read with
+    # rank_state / put_incumbent: the same here when the Gems has them)
+    saved = gems.rank_state() if callable(getattr(gems, "rank_state", None)) else None
     try:
         scored = build.gem_deltas([{"group": group["index"], "slot": len(names) + 1, "gem": c} for c in options])
         return [c for _, c in sorted(zip((sc for sc, _ in scored), options), key=lambda x: -x[0])]
     except Exception:  # noqa: BLE001 (a stand-in build or an older bridge: the legal order)
         return list(options)
+    finally:
+        if saved is not None and callable(getattr(gems, "put_incumbent", None)):
+            gems.put_incumbent(saved)
 
 
 def _choose(search: Any, order: list[str], open_: int, taken: set, banned: set, budget: float | None,
@@ -402,6 +413,13 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
              "rank_s", round(clock.now() - t_rank, 2), "top", order[:open_ + 2])
         taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
         budget, spent0 = _budget(search)
+        # (ROLES16 for SEARCHB37, real PoB POE2T34859 / 34860 on f9: build.score as the group's turn began was read on a
+        # different settle than a pick's commit: a NO-CHANGE commit of Sword Slash's group read -0.5499, the figure every
+        # side pick was refused at; Sandblast -0.49, Raise Shield -3.43. THE USER: "why is mana cost lowering the overall
+        # score?": it wasn't, the baseline was off. So the baseline is the group's own gems put back the way a pick goes
+        # in (the same commit and resolve), and every pick compares with that)
+        if BASELINE_COMMIT:
+            gems.commit(index, list(names), group)
         before, snap, shorts = build.score, build.snapshot(), gems._shorts()
         cut0 = _main_cut(search)
         banned: set[str] = set()
@@ -424,7 +442,13 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
             took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(good) - 1
             grown = _blocking(search, shorts)
             within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
-            paced = _main_cut(search) >= cut0 - 1e-6
+            # (ROLES16, POE2T34859: Chaos Attunement +1.0529 was refused for slowing the main's paid pace while
+            # Heightened Accuracy I at +1.0216 was kept. The score already holds the cut (the main's DPS x the share of
+            # its uses its pools pay; an unpayable main reads ~-1e6, Atziri's Impatience's commit), so a veto where the
+            # score RISES charges the cost twice, THE USER's 19 Dec complaint: "there's no way a support that adds 20%
+            # damage ... but increases the skill cost 120% is a net loss for DPS". The pace check holds only for a pick
+            # the slack lets in at a lower score)
+            paced = _main_cut(search) >= cut0 - 1e-6 or (PACE_ONLY_WHEN_LOWER and build.score > before + 1e-9)
             _dbg("  commit", index, good + [c], "took", took, "grown", grown, "within", within, "paced", paced,
                  "score", round(build.score - before, 4))
             if took and not grown and within and paced and build.score >= before - BATCH_SLACK:
@@ -528,8 +552,11 @@ def shed_side(search: Any, end: float) -> list[dict]:
         removed = list(names[first:])
         if not removed:
             continue
-        before, cut0, snap, shorts = build.score, _main_cut(search), build.snapshot(), gems._shorts()
+        snap = build.snapshot()
         try:
+            if BASELINE_COMMIT:  # (ROLES16: the baseline on the same commit and settle as the trial, as in sweep)
+                gems.commit(index, list(names), group)
+            before, cut0, shorts = build.score, _main_cut(search), gems._shorts()
             gems.commit(index, list(names[:first]), group)
         except PobError:
             build.restore(snap)
