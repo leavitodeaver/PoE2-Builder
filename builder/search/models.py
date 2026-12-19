@@ -436,6 +436,9 @@ class Skill:
     # (PARSE2) an Attack that can Repeat (bridge activeSkills repeatableAttack: Barrageable or Multicastable, not
     # NonRepeatable / Instant / Channelling / Triggered, KeywordPopups Repeat): lioneye_model
     repeatable_attack: bool = False
+    # (ROLES11) triggered by an item line (bridge activeSkills itemTriggered: PoB's ExtraSkill triggered = true), which its
+    # skill types don't say: no use of yours (KeywordPopups 196, Trigger) and no cost (useRates zeroes it, the bridge's note)
+    item_triggered: bool = False
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -454,7 +457,8 @@ class Skill:
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
                    raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"),
                    None, number(raw.get("projectileMore")) or 1.0,
-                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   bool(raw.get("inbuiltTrigger")), number(raw.get("spiritReserved")), bool(raw.get("repeatableAttack")),
+                   bool(raw.get("itemTriggered"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -43992,7 +43996,9 @@ def different_skills_counts(skills: list[Skill], main: Skill | None, persistent:
     """The different Non-Instant Spells and Attacks the build uses per 8 s, as model inputs (see above). `fight`: family
     10's real-fight context (fight_ramp.recent_fight), None for the steady counts."""
     def used(s: Skill, window: float = DIFFERENT_WINDOW) -> bool:
-        if (s.triggered or s.name in TRIGGERED_BY_NAME or s.name in persistent or (s.cast_time or 0.0) <= 0
+        # (ROLES11, POE2T34246: a ring's on-Hit Enfeeble counted as a Spell you cast) item_triggered: an item line's trigger
+        if (s.triggered or s.item_triggered or s.name in TRIGGERED_BY_NAME or s.name in persistent
+                or (s.cast_time or 0.0) <= 0
                 or cast_by_totem(skills, s)):
             return False
         if main is not None and s.name == main.name:

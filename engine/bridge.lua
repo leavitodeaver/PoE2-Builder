@@ -12168,6 +12168,22 @@ function bridge.useRates(args)
 				entry.triggered = (types[SkillType.Triggered] or (skill.skillFlags and skill.skillFlags.triggered)) and true or nil
 				entry.channel = types[SkillType.Channel] and true or nil
 			end
+			-- (ROLES11; MECHR42's side finding, real PoB POE2T34246: a ring's "Curse ... with Enfeeble on Hit" Enfeeble was
+			-- charged 41 Mana every 8 s as a press and counted as a Spell you cast: Boneshatter 24.93 -> 18.36) a skill an
+			-- ITEM LINE triggers (PoB's ExtraSkill with triggered = true: ModParser triggerExtraSkill, which CalcSetup 1963
+			-- copies to the gem instance; PoB reads it in CalcTriggers 43 only, so neither flag nor cost reached this row)
+			-- is triggered: "Triggering a Skill does not count as using it" (KeywordPopups 196, Trigger), and it has NO COST
+			-- (0.5.0 lines 451 / 989: "item-inherent Skills, and any Triggered Skills from Support Gems and other sources"
+			-- had no cost; 1.0.0 line 874: inherently Triggered Skills with 0 Mana Cost "now have no Cost", so added costs
+			-- don't reach them either; MEDIUM: no line names an item's curse trigger by name). PoB's own costs for the row
+			-- are kept as itemTriggerCost (traces); every cost field the readers use is zeroed.
+			local src = skill.activeEffect and skill.activeEffect.srcInstance
+			if src and src.triggered then
+				entry.itemTriggered = true
+				entry.itemTriggerCost = setmetatable({ mana = entry.manaCost, life = entry.lifeCost }, { __jsontype = "object" })
+				entry.manaCost, entry.lifeCost, entry.manaPerSecond, entry.lifePerSecond = 0, 0, 0, 0
+				entry.esPerSecond, entry.rageCost, entry.baseManaCost, entry.wardCost = nil, nil, nil, nil
+			end
 			if set and set.constantStats then
 				local okOrb, orbStats = pcall(calcLib.buildSkillInstanceStats, skill.activeEffect,
 					skill.activeEffect.grantedEffect, set, env.useAltGemQualityStats)
@@ -13609,6 +13625,11 @@ function bridge.activeSkills(args)
 			grantedBySupport = types[SkillType.SkillGrantedBySupport] and true or nil,
 			-- (MECHBB4) triggered by its own source (InbuiltTrigger): no meta gem triggers it (models.energy_model)
 			inbuiltTrigger = types[SkillType.InbuiltTrigger] and true or nil,
+			-- (ROLES11: useRates' itemTriggered) triggered by an ITEM LINE (PoB's ExtraSkill triggered = true, ModParser
+			-- triggerExtraSkill: "Curse Enemies with Enfeeble on Block", "Trigger Level N X on Hit" ...), which its skill
+			-- types don't say: not a use of yours (KeywordPopups 196, Trigger): models.different_skills_counts
+			itemTriggered = (activeSkill.activeEffect and activeSkill.activeEffect.srcInstance
+				and activeSkill.activeEffect.srcInstance.triggered) and true or nil,
 			-- (MECHB37, models.cannons_ready_model) used by a totem (PoB's totem flag or UsedByTotem), and an Attack the
 			-- player fires projectiles with (Projectile, CrossbowSkill or GroundTargetedProjectile: "Totems only use
 			-- Skills when you fire an Attack Projectile"; patch 0.2.1 / 0.5.0: skills firing upwards count). (MECHB54;

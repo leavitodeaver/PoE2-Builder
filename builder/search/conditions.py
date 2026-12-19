@@ -827,6 +827,10 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
         fight_each, fight_why = fight_ramp.cooldown_fight_rate(rate, each, cooldown)
         fight_k = fight_each / each if each > 0 else 1.0
         why += fight_why
+    elif rate.get("itemTriggered"):  # (ROLES11, POE2T34246: a ring's on-Hit Enfeeble charged once a duration as a press)
+        # an item line triggers it (the bridge's useRates itemTriggered note): "Triggering a Skill does not count as using
+        # it" (KeywordPopups 196, Trigger), so it has no presses of yours; what the trigger does is its own reader's
+        each, why = 0.0, "0: an item line triggers it, and triggering a skill doesn't count as using it"
     elif rate.get("nameCopy"):  # (MECHR26, POE2T32001: a staff's own Spark read 0.497/s once per its duration, unpaid)
         # the bridge's same-name copy (models.press_choice's note): its press or its once-per-duration upkeep is chosen
         # and charged by NAME, once, for the other group, so this copy's uses are none (a cooldown skill keeps its own)
