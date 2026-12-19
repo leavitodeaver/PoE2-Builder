@@ -6,7 +6,7 @@ from builder.search import gear as gear_module
 from builder.search.context import ItemOption
 from builder.search.gear import Gear
 from builder.search.inner import Search
-from builder.search.state import EPSILON
+from builder.search.state import SETTLE_NOISE
 
 
 def _amulet(meta: str) -> ItemOption:
@@ -54,14 +54,15 @@ def test_a_tied_granted_meta_that_costs_no_button_replaces_one_that_does(monkeyp
     """A67-469 (t186's empty Amulet, POE2T34221): every Lament variant reads 0 Energy, so the rares tie on their own
     lines; Barrier Invocation (an Invocation: a button) was tried first and kept, Cast on Minion Death (triggered: none)
     tied and was dropped. On a tie the one with fewer buttons is kept."""
-    gear = _gear(monkeypatch, {"Barrier Invocation": 17.0, "Cast on Minion Death": 17.0 + EPSILON / 2})
+    # (POE2T34240 on real PoB: Cast on Minion Death's rare read 0.00017 under Barrier's, inside the settle's noise)
+    gear = _gear(monkeypatch, {"Barrier Invocation": 17.0, "Cast on Minion Death": 17.0 - 0.00017})
     assert gear.granted_meta_trials(float("inf"))
     assert gear.build.equipped["Amulet"].name == "Rare Cast on Minion Death"
     assert gear.buttons() == ["Spark"]
 
 
 def test_a_button_free_meta_that_scores_lower_is_not_kept_for_the_button(monkeypatch):
-    gear = _gear(monkeypatch, {"Barrier Invocation": 17.0, "Cast on Minion Death": 17.0 - 2 * EPSILON})
+    gear = _gear(monkeypatch, {"Barrier Invocation": 17.0, "Cast on Minion Death": 17.0 - 2 * SETTLE_NOISE})
     assert gear.granted_meta_trials(float("inf"))
     assert gear.build.equipped["Amulet"].name == "Rare Barrier Invocation"
 
@@ -109,3 +110,35 @@ def test_a_state_saved_without_unfed_rows_leaves_them_alone():
     del saved["unfed_metas"]
     Search._put_scoring_state(search, saved)
     assert search.gems.unfed_metas == {1: {"meta": "Cast on Charm Use"}}
+
+
+def test_a_button_meta_must_beat_a_kept_button_free_one_by_more_than_the_noise(monkeypatch):
+    """POE2T34241 (real PoB): with the tie rule alone, Cast on Minion Death replaced Barrier Invocation and then Reaper's
+    Invocation (a button) replaced it for +0.00017, inside the settle's noise. A trial that adds a press must beat the
+    kept item by more than the noise."""
+    gear = _gear(monkeypatch, {"Barrier Invocation": 17.0, "Cast on Minion Death": 17.0 - 0.00017,
+                               "Reaper's Invocation": 17.0})
+    gear.granted_meta_trials(float("inf"))
+    assert gear.build.equipped["Amulet"].name == "Rare Cast on Minion Death"
+    gear = _gear(monkeypatch, {"Cast on Minion Death": 17.0, "Reaper's Invocation": 17.0 + 2 * SETTLE_NOISE})
+    gear.granted_meta_trials(float("inf"))
+    assert gear.build.equipped["Amulet"].name == "Rare Reaper's Invocation"  # (a real gain still takes the button)
+
+
+def test_an_unfed_note_whose_slot_now_holds_another_meta_is_dropped(monkeypatch):
+    """POE2T34242 (real PoB): Barrier Invocation's amulet was kept with Snap seeded (unfed), then a tied Cast on Minion
+    Death amulet replaced it (a kept trial: no restore) in the same group index, holding no spell. The note named
+    Barrier Invocation holding Snap; the group now holds another meta, so no note. Same meta and spell: the note stays."""
+    from builder.search import models
+    from tests.test_roles1 import SeedStandIn
+
+    monkeypatch.setattr(models, "energy_gain", lambda meta, stats, main, skill=None: (0.0, "0 Energy Shield lost"))
+    g = SeedStandIn({"Snap": (10.0, {})})
+    group = {"index": 4, "gems": [{"name": "Barrier Invocation", "support": False}]}
+    assert g.seed_unfed_spell(group, ["Barrier Invocation"], [(9.0, "Snap")], 10.0) == "Snap"
+    g.build.groups = lambda: [{"index": 4, "gems": [{"name": "Barrier Invocation"}, {"name": "Snap"}]}]
+    assert any("Barrier Invocation: holds Snap" in n for n in g.role_notes())
+    g.build.groups = lambda: [{"index": 4, "gems": [{"name": "Cast on Minion Death"}]}]
+    assert not any("Barrier Invocation" in n for n in g.role_notes())
+    g.build.groups = lambda: []  # (the item and its group gone)
+    assert not any("Barrier Invocation" in n for n in g.role_notes())
