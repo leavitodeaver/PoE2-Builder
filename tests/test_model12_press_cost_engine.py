@@ -36,6 +36,11 @@ def test_a_combo_held_main_is_charged_its_cost_at_its_press_share(engine):
     skeleton = enumerate_skeletons(Context(payload), [main])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    # (ROLES14, the manager's decision 19 Dec 13:19) the 1.0 Tempest Bell builds Combo only from OTHER skills' Strikes
+    # (game-27491293 act_int.lua: "Build Combo by successfully Striking Enemies with other skills"), so a skeleton with no
+    # Strike reads 0 uses (the no-source rule, right) and the press cap this test is about never shows: a quarterstaff
+    # Strike feeds it
+    search.build.call("addSkillGroup", text="Ice Strike 20/0 1", fullDPS=False)
     search.settle()
     mods = getattr(search.assumptions, "mods", None) or []
     line = next((m for m in mods if m.get("tag") == MAIN_PRESS_TAG), None)
