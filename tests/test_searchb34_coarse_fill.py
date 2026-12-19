@@ -409,3 +409,59 @@ def test_batch_leaves_the_main_group_to_light_fill(search):
     search.build.gems[2] = ["Main", "S1"]  # (the main group open too)
     done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
     assert set(done) == {1} and search.build.gems[2] == ["Main", "S1"]
+
+
+def _priced(search, budget, prices, spend_of=None):
+    search.gems.ctx = types.SimpleNamespace(budget=budget, gem_price=lambda n: (prices.get(n, 0.0), None))
+    search.build.spent = (spend_of or (lambda: sum(prices.get(n, 0.0) for g in search.build.gems.values() for n in g)))
+
+
+def test_batch_set_never_overspends_together(search):
+    # (AUDIT106 A67-465) each of A, B, C costs 2 of a 5 budget: affordable alone, not all three together. The set
+    # trades down to the free ones after the first two priced picks
+    _priced(search, 5.0, {"A": 2.0, "B": 2.0, "C": 2.0})
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["A", "B", "D", "E", "F"]} or done == {1: ["A", "B", "D", "E"]}
+    assert search.build.spent() <= 5.0 + 1e-9
+
+
+def test_batch_commit_over_budget_is_not_kept(search):
+    # (the prices the set was chosen on said it fit, but the build's spend after the commit is over: guard)
+    _priced(search, 5.0, {}, spend_of=lambda: 9.0 if len(search.build.gems[1]) > 1 else 1.0)
+    assert coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0) == {}
+    assert search.build.gems[1] == ["Sandblast"]
+
+
+def test_batch_over_budget_already_may_not_grow_the_spend(search):
+    # (a build over budget before the set: the set may not add to the spend; free picks still go in)
+    _priced(search, 1.0, {"A": 2.0, "B": 0.5}, spend_of=lambda: 3.0 + sum(
+        {"A": 2.0, "B": 0.5}.get(n, 0.0) for n in search.build.gems[1]))
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done and not {"A", "B"} & set(done[1])
+
+
+def test_gear_visit_record_reads_the_exact_set_when_gear_has_it(search, monkeypatch):
+    from builder.search import gear as gear_module
+
+    monkeypatch.setattr(gear_module, "slot_order_on", lambda: True)  # (unreadable from the resume slot alone)
+    slots = ["Weapon 1", "Helmet", "Gloves"]
+    search.coarse_parts = [{"kind": "gear", "part": s, "key": "k", "pick": ["x"], "passes": 0} for s in slots]
+    assert coarse_fill.mark_gear_round(search, slots, None, None, True, exact={"Gloves", "Weapon 1"}) == [
+        "Weapon 1", "Gloves"]
+    assert [p["part"] for p in search.coarse_parts if p.get("visited")] == ["Weapon 1", "Gloves"]
+
+
+def test_gear_visit_round_passes_the_gear_s_own_set(monkeypatch):
+    seen = {}
+
+    def round_(d, f):
+        fake.gear.last_round_visited = {"Helmet"}
+        return False
+
+    fake = types.SimpleNamespace(gear=types.SimpleNamespace(resume=None, slots=["Helmet", "Gloves"], gear_round=round_,
+                                                            last_round_visited={"stale"}),
+                                 coarse_parts=[])
+    monkeypatch.setattr(coarse_fill, "mark_gear_round",
+                        lambda s, slots, b, a, cut, exact=None: seen.update(exact=exact, cut=cut) or [])
+    inner.Search.gear_visit_round(fake, 5.0, True)
+    assert seen == {"exact": {"Helmet"}, "cut": False}

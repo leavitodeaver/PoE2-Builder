@@ -246,6 +246,24 @@ def _supports(search: Any, end: float, rows: list) -> dict:
 BATCH_SLACK = 0.01
 
 
+def _budget(search: Any) -> tuple[float | None, float]:
+    """(the request's budget in divines or None when it can't be read, the build's spend now)"""
+    try:
+        spent = float(search.build.spent())
+    except Exception:
+        return None, 0.0
+    budget = getattr(getattr(search.gems, "ctx", None), "budget", None)
+    return (float(budget) if budget is not None else None), spent
+
+
+def _price(search: Any, name: str) -> float:
+    try:
+        priced = search.gems.ctx.gem_price(name)
+    except Exception:
+        return 0.0
+    return float((priced or (0.0,))[0] or 0.0)
+
+
 def batch_side(search: Any, end: float) -> dict[int, list[str]]:
     """(POE2T33864-33866: light_fill took 45-55 s a task for 0-4 sockets, ~3 real commits a socket, mostly in side
     groups whose picks read ~+0.0%) Each open side / free group gets its whole set at once: its legal supports
@@ -277,13 +295,25 @@ def batch_side(search: Any, end: float) -> dict[int, list[str]]:
         else:
             order = gems._side_ranked(options, [(0.0, {})] * len(options), len(options))
         taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
+        # (AUDIT106 A67-465: _fill_options prices each support alone against the whole budget left, so a set of picks
+        # each affordable alone could overspend together. THE USER's rule: the budget number is the only limit, over it
+        # -> trade down. So the set is chosen against a RUNNING budget (a pick the rest can't afford gives way to the
+        # next, cheaper one in the order), and the commit is kept only within max(budget, spent before), as the gear
+        # trials and charm_feed keep theirs)
+        budget, spent0 = _budget(search)
+        left = None if budget is None else budget - spent0
         picks: list[str] = []
         for c in order:
             fam = gems.families(c)
             if fam & taken or c in picks:
                 continue
+            price = _price(search, c)
+            if left is not None and price > 0 and price > left + 1e-9:  # (a free pick always fits)
+                continue
             picks.append(c)
             taken |= fam
+            if left is not None:
+                left -= price
             if len(picks) >= open_:
                 break
         before, snap, shorts = build.score, build.snapshot(), gems._shorts()
@@ -292,7 +322,8 @@ def batch_side(search: Any, end: float) -> dict[int, list[str]]:
             now = next((g for g in build.groups() if g["index"] == index), None)
             took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(picks)
             grown = any(v > shorts.get(k, 0.0) + 1e-9 for k, v in gems._shorts().items())
-            if took and not grown and build.score >= before - BATCH_SLACK:
+            within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
+            if took and not grown and within and build.score >= before - BATCH_SLACK:
                 done[index] = list(picks)
                 break
             build.restore(snap)
@@ -511,17 +542,22 @@ def count_passes(search: Any, passes: int) -> None:
         part["passes"] = int(part.get("passes", 0)) + new
 
 
-def mark_gear_round(search: Any, slots: list[str], before: str | None, after: str | None, cut: bool) -> list[str]:
+def mark_gear_round(search: Any, slots: list[str], before: str | None, after: str | None, cut: bool,
+                    exact: Any = None) -> list[str]:
     """(the gear visit record) The slots a whole full gear round worked on, from the gear's resume slot before and after
     it: a round that ended uncut with no resume slot visited every slot; one that stopped at `after` visited the
     rotation from `before` up to it. With the adaptive slot order (gear.slot_order_on) or a cut inside a slot the order
-    isn't readable here, so only an uncut whole round counts. Marks the coarse gear / flask picks there "visited";
+    isn't readable from the resume slot, so only an uncut whole round counts, unless `exact` (Gear.last_round_visited,
+    ITEMS29 on items-17) gives the round's own visited set. Marks the coarse gear / flask picks there "visited";
     returns the visited slots."""
     from builder.search import gear as gear_module
 
     if not slots:
         return []
-    if after is None and not cut:
+    if exact is not None:  # (ITEMS29: Gear.last_round_visited, the round's own visited set: exact under SLOT_ORDER and a
+        # cut too; a slot a stop cut inside counts as visited, its trials begun)
+        visited = [s for s in slots if s in exact]
+    elif after is None and not cut:
         visited = list(slots)
     elif after is not None and not cut and not gear_module.slot_order_on():
         start = slots.index(before) if before in slots else 0

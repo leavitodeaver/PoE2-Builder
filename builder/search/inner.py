@@ -6023,13 +6023,18 @@ class Search:
         slot the fine pass visited counts as judged. The round itself is unchanged."""
         gear = self.gear
         before, slots, cut = getattr(gear, "resume", None), list(getattr(gear, "slots", None) or []), True
+        try:  # (ITEMS29's Gear.last_round_visited, items-17 70ee160f3, when this branch has it: cleared so a round that
+            gear.last_round_visited = None  # returns before its loop leaves no stale set)
+        except AttributeError:
+            pass
         try:
             gained = gear.gear_round(deadline, full)
             cut = False
             return gained
         finally:
             if full:
-                coarse_fill.mark_gear_round(self, slots, before, getattr(gear, "resume", None), cut)
+                coarse_fill.mark_gear_round(self, slots, before, getattr(gear, "resume", None), cut,
+                                            exact=getattr(gear, "last_round_visited", None))
 
     def empty_gear_first(self, resume: str | None) -> bool:
         """(SEARCH71 EMPTY_GEAR_FIRST) Whether this resumed pass builds the empty gear slots first: the switch on, no
