@@ -5608,13 +5608,27 @@ def curse_gem_names(gems: dict) -> list[str]:
                   if "AppliesCurse" in ((gem or {}).get("skillTypes") or ()))
 
 
-def curse_level_capped(use: "CurseUse", stats: dict) -> "CurseUse":
+# (GEMR35; ROLES11 POE2T34247 via GEM13, RESEARCH90 R90-4 scratch/manager/research/item-curse-on-event-level-r90.md) An
+# ITEM's own curse (Rondel de Ezo / its Legacy rune: "Curse Enemies with Enfeeble on Block"; PoB grants it at level 1,
+# ModParser triggerExtraSkill) has no gem to level, and the game data gives it no level (R90-4 item 2, HIGH that none is
+# stated). R90-4 recommends the HEADLINE "applies to the boss" (MEDIUM-LOW: a level-65 rune whose only curse touches
+# nothing above level 20 would be pointless) and "level 1, cap 20: never on the boss" (PoB's reading, LOW-MEDIUM) as the
+# ROW; before, the cap zeroed it and the note said "Level the gem to 18", which can't be followed. An item's own curse
+# here: the first gem of a group an item grants (the bridge's group fromItem; PoB puts the granted skill first), so a
+# curse gem the player socketed into an item-granted meta (Bijouborne's Cast on Charm Use) keeps its gem's cap.
+def curse_level_capped(use: "CurseUse", stats: dict, item: bool = False) -> "CurseUse":
     """(MECH100) `use` with no share when its gem's level cap (stats["_curse_level_caps"], by name) is under the boss's
-    level (stats["_boss_level"]); unchanged with no cap read, a cap of 0 (gem level 18+) or no boss level."""
+    level (stats["_boss_level"]); unchanged with no cap read, a cap of 0 (gem level 18+) or no boss level. `item`
+    (GEMR35): an item's own curse keeps its share, the cap a row (the note above)."""
     cap = number((stats.get("_curse_level_caps") or {}).get(use.name))
     level = number(stats.get("_boss_level"))
     if cap <= 0 or level <= 0 or level <= cap:
         return use
+    if item:
+        return replace(use, how=use.how + (
+            f"; an item's curse: counted on the boss (RESEARCH90 R90-4, MEDIUM-LOW: the game gives the item's curse no "
+            f"level); row: at PoB's level 1 it can't curse enemies above level {cap:g} and the boss is level "
+            f"{level:g}, so it would never be on the boss (LOW-MEDIUM)"))
     return replace(use, share=0.0, by_hand=False, lapse=False, hexblast=False,
                    how=(f"its gem level can't curse enemies above level {cap:g} (skill_curses_cannot_apply_to_targets_"
                         f"above_level) and the boss is level {level:g}: never on the boss (PoB applies it anyway). "
@@ -6012,7 +6026,8 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
             if name == REPULSION:  # (MECH93: on the boss only until the next Hit; R35-25)
                 rate = number(rates[name]) if meta is not None and rates is not None and name in rates else None
                 uses[-1] = repulsion_use(uses[-1], stats, gems, "Blasphemy" in types or meta is not None, rate)
-            uses[-1] = curse_level_capped(uses[-1], stats)  # (MECH100: under gem level 18, a cap below the boss's level)
+            uses[-1] = curse_level_capped(  # (MECH100: under gem level 18, a cap below the boss's level)
+                uses[-1], stats, item=bool(group.get("fromItem")) and bool(present) and present[0]["name"] == name)
         if zone:  # (every curse this group applies is laid as the support's area, the Blasphemy aura excepted)
             uses[before:] = [curse_zone_walk(u, zone, stats) if "Blasphemy" not in u.how else u for u in uses[before:]]
     hits = hits_per_second(stats) > 0
