@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from builder import rules10
+from builder import renames10, rules10
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLES = ROOT / "data" / "game-26650308" / "tables"
@@ -51,8 +51,12 @@ def test_every_unique_skill_grant_has_a_holder():
         if mod["Id"] in NO_CURRENT_CARRIER or (mod["Id"] in GONE_GRANTS_10 and rules10.on()):
             continue
         skill = bases[gems[row["Skill"]]["BaseItemType"]]["Name"]
-        line = re.compile(r"Grants? Skill:.*\b" + re.escape(skill) + r"\b")
-        if not any(line.search(raw) for raw in raws) and skill not in handwraps:
+        # (ITEMS29) the tables are 0.5's; under the 1.0 rules a unique's text carries the 1.0 name of a renamed gem
+        # (renames_1_0.yaml: "Spiraling Conspiracy" is "Spiralling Conspiracy" in game-27491293's BaseItemTypes, and
+        # The Raven's Flock's 1.0 text grants that), so either name holds the grant
+        names = [skill] + ([renamed] if rules10.on() and (renamed := renames10.new_name(skill)) else [])
+        lines = [re.compile(r"Grants? Skill:.*\b" + re.escape(name) + r"\b") for name in names]
+        if not any(line.search(raw) for line in lines for raw in raws) and not any(n in handwraps for n in names):
             missing.append((mod["Id"], skill))
     assert not missing, f"unique skill grants no unique in our data holds: {missing}"
 
