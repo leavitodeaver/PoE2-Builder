@@ -54,7 +54,7 @@ from builder.search import gems as gems_module
 from builder.search import lowlife_bundle
 from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices as _press_choices,
                                    press_use_rate)
-from builder.search.models import DEMISE_TIE, entry_count, press_action
+from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, entry_count, press_action
 from builder.search.models import PARRY_PLAY as PARRY_PLAY_KEY  # (MECHR26)
 
 
@@ -202,6 +202,38 @@ def empty_slot_reasons(gear) -> dict[str, str]:
 # alike). A totem row WITH a skill duration stays out of the round (press_candidates; models.press_use_rate would read
 # its duration's instance limit). POE2_SEARCH_TOTEM_PRESS=0: as before.
 TOTEM_PRESS = os.environ.get("POE2_SEARCH_TOTEM_PRESS", "1") != "0"
+# (MECHR45 row 1, an UNDERCOUNT; MECHR44's POE2T34728: "25% increased Attack and Cast Speed if you've summoned a Totem
+# Recently" on a Shockwave Totem main, PoB +25%, the models +5.6%) The totem MAIN was never a press candidate
+# (press_candidates skips the main group), so its placements were once per its Totem Duration (16 s: a placement within
+# 4 s 25% of the fight, conditions.totem_main_recently_counter takes the rest back off), whatever lines the build holds.
+# A player who takes a "summoned a Totem" line re-places the totem to feed it (THE USER's 11 Nov rule: a play strategy
+# the search picks). Now, where the build holds such a line (TOTEM_PLACED_LINE) and the main group's
+# totem row has no cooldown and no skill duration, totem_main_round tries re-placing it TOTEM_MAIN_RATES a second (above
+# the once-per-Totem-Duration floor, at most its row's speed, as every press) for real, each settled to rest; the best
+# score is kept, ties (DEMISE_TIE) to the floor. The choice is a press choice under the row's name (models.press_choice
+# matches the row), so every reader of the main's placements reads it: conditions.event_rates (SummonsTotem: the
+# Recently box / counter, "when you summon a Totem" lines), models.totem_deaths (Soul Mantle, Tawhoa's, the player's
+# placing time through the ledger: Assumptions.main_totem_placing) and the Mana cap's placements (Assumptions.mana_cap:
+# the placer's cost each placement). Not counted: a re-placed totem's lost attack timing (its slam restarts; MEDIUM-LOW,
+# no source gives it). POE2_TOTEM_MAIN_ROUND=0: no round (once per Totem Duration, as before).
+TOTEM_MAIN_ROUND = os.environ.get("POE2_TOTEM_MAIN_ROUND", "1") != "0"
+TOTEM_MAIN_RATES = (0.25, 0.5)  # placements a second tried: once per Recently's 4 s, and twice as often
+# The lines that read a placement (conditions.EVENT_WORDS' SummonsTotem also matches "+1 to maximum number of Summoned
+# Totems", which reads none): "if you've summoned a Totem Recently" and "when / on (you) summon(ing) / place a Totem"
+TOTEM_PLACED_LINE = re.compile(r"\b(?:if you'?ve|when you|on) (?:summon|plac)\w* (?:a |an )?(?:\w+ )?totem", re.I)
+
+
+def totem_main_rates(row: dict) -> list[float]:
+    """(TOTEM_MAIN_ROUND's note) the re-placing rates a second tried for a totem main's useRates row: 0 (the floor, once
+    per its Totem Duration) and each of TOTEM_MAIN_RATES above the floor and at most the row's speed; [] where the row
+    isn't a totem placed by the player with no cooldown or skill duration."""
+    lasts = number(row.get("totemDuration"))
+    if (not totem_row(row) or lasts <= 0 or number(row.get("cooldown")) > 0 or number(row.get("duration")) > 0
+            or not row.get("name")):
+        return []
+    floor, ceiling = 1.0 / lasts, number(row.get("speed"))
+    higher = [r for r in TOTEM_MAIN_RATES if r > floor + 1e-9 and (ceiling <= 0 or r <= ceiling + 1e-9)]
+    return [0.0, *higher] if higher else []
 
 
 def duration_press_floor(row: dict) -> float:
@@ -2205,6 +2237,7 @@ class Search:
                                   if any(o is not None and o.raw == raw for o in self.build.equipped.values())},
             "press_choices": press_choices(self.build), "press_rows": copy.deepcopy(self.press_rows),
             "upkeep_rows": copy.deepcopy(self.upkeep_rows),
+            "totem_main": (getattr(self, "totem_main_name", None), copy.deepcopy(getattr(self, "totem_main_rows", None) or {})),  # (MECHR45)
             "upkeep_dropped": copy.deepcopy(getattr(self, "upkeep_dropped", None) or {}),
             "line": {"passes": self.line_passes, "step": self.resume_step, "sweep": self.resume_sweep,
                      "short": self.line_short,
@@ -2255,6 +2288,7 @@ class Search:
             "uptime_cache": self.uptime_cache, "uptime_floor": self.uptime_floor, "uptime_rows": self.uptime_rows,
             "uptime_groups": getattr(self, "uptime_groups", None) or {},  # (SEARCH54)
             "play_notes": self.play_notes, "press_rows": self.press_rows, "upkeep_rows": self.upkeep_rows,
+            "totem_main": (getattr(self, "totem_main_name", None), copy.deepcopy(getattr(self, "totem_main_rows", None) or {})),  # (MECHR45)
             "upkeep_dropped": getattr(self, "upkeep_dropped", None) or {},
             # (SEARCH56; MECHC86's find, the manager 2 Dec 12:29) the flask / charm charge state Gear.sync_flasks read
             # for the state saved: a restore used to keep the last trial's (its uptimes and recovery read from it)
@@ -2274,6 +2308,7 @@ class Search:
         self.uptime_groups = saved.get("uptime_groups") or {}
         self.uptime_rows, self.play_notes = saved["uptime_rows"], saved["play_notes"]
         self.press_rows = saved.get("press_rows", {})
+        self.totem_main_name, self.totem_main_rows = saved.get("totem_main") or (None, {})  # (MECHR45)
         self.upkeep_rows = saved.get("upkeep_rows", {})
         self.upkeep_dropped = saved.get("upkeep_dropped", {})
         if saved.get("charges") is not None and getattr(self, "gear", None) is not None:  # (SEARCH56)
@@ -2327,6 +2362,7 @@ class Search:
         self.jewels.unfinished.update({raw: dict(info) for raw, info in (state.get("jewels_unfinished") or {}).items()})  # (JEWEL4)
         setattr(self.build.objective, PRESS_CHOICES, dict(state.get("press_choices") or {}))
         self.press_rows = copy.deepcopy(state.get("press_rows") or {})
+        self.totem_main_name, self.totem_main_rows = copy.deepcopy(state.get("totem_main") or (None, {}))  # (MECHR45)
         self.upkeep_rows = copy.deepcopy(state.get("upkeep_rows") or {})
         self.upkeep_dropped = copy.deepcopy(state.get("upkeep_dropped") or {})
         if self.press_sync():
@@ -2557,10 +2593,13 @@ class Search:
             kept[CONSUME_FIRST] = choices[CONSUME_FIRST]
         if choices.get(models_module.PARRY_PLAY):  # (MECHR26: the "parry anyway" play, no button of its own either)
             kept[models_module.PARRY_PLAY] = choices[models_module.PARRY_PLAY]
+        totem_main = getattr(self, "totem_main_name", None)  # (MECHR45: the totem main's re-placing, TOTEM_MAIN_ROUND)
+        if totem_main and choices.get(totem_main):
+            kept[totem_main] = choices[totem_main]
         busy = 0.0
         for name, rate in kept.items():
-            if name in (BYPASS_CUT, CONSUME_FIRST, models_module.PARRY_PLAY):
-                continue
+            if name in (BYPASS_CUT, CONSUME_FIRST, models_module.PARRY_PLAY) or name == totem_main:
+                continue  # (the totem main's placing time: the ledger's, Assumptions.main_totem_placing)
             row = self.press_rows[name]["row"]
             # (MECHR11; real PoB POE2T30194, an UNDERCOUNT outside Full DPS: Contagion main, Fireball pressed 0.1/s in a
             # Full DPS group, the main's share 0.6284 = 1 - 2 x 0.1858) the player-time ledger (TIME1) charges a pressed
@@ -2967,6 +3006,7 @@ class Search:
         if only is None:
             self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
             self.barrier_round(deadline)  # (PARSE16: parry the telegraphed hits for Magic Barriers, for real)
+            self.totem_main_round(deadline)  # (MECHR45: re-place a totem main for its "summoned a Totem" lines)
             if self.parry_play_round(deadline):  # (MECHR26: parry anyway, for a side Parried consumer's charges)
                 from builder.search.mechr1 import PARRIED_SIDE_CONSUMERS  # noqa: PLC0415
 
@@ -2984,6 +3024,66 @@ class Search:
             # (SEARCH70) the round lost: its start comes back (the press / upkeep / bypass rows with it: snapshot_state)
             build.restore(round_snap)
             self.press_restored = getattr(self, "press_restored", 0) + 1
+        return build.score > before + EPSILON
+
+    def totem_main_round(self, deadline: float) -> bool:
+        """(MECHR45; TOTEM_MAIN_ROUND's note) A totem main's re-placing rate, chosen for real where a "summoned a Totem"
+        line reads it; the play guide's row from the trials (totem_main_rows). True if the score rose."""
+        build = self.build
+        objective = build.objective
+        old = getattr(self, "totem_main_name", None)
+        self.totem_main_rows = {}
+        if not TOTEM_MAIN_ROUND or clock.now() > deadline:
+            return False
+        try:
+            texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+            got = build.call("groups")
+            main = got["mainSocketGroup"]
+            rows = build.call("useRates", indices=[main])["rates"] if main else []
+            # (a totem raised from charges, models.TOTEM_CHARGE_COST: its placements are the charges' (totems_kept), not
+            # a rate the player picks)
+            names = {n.get("name") for g in got["groups"] if g["index"] == main for n in g.get("gems") or []}
+            if names & set(TOTEM_CHARGE_COST):
+                rows = []
+        except Exception:  # (a stand-in build: no round)
+            return False
+        row = next((r for r in rows if totem_row(r)), None) or {}
+        rates = totem_main_rates(row) if any(TOTEM_PLACED_LINE.search(t) for t in texts) else []
+        chosen = dict(getattr(objective, PRESS_CHOICES, None) or {})
+        if not rates:
+            self.totem_main_name = None
+            if old and old in chosen:  # (the line or the totem main went: its choice goes with it)
+                chosen.pop(old)
+                setattr(objective, PRESS_CHOICES, chosen)
+                self._rescore()
+            return False
+        name = str(row["name"])
+        self.totem_main_name = name
+        before = build.score
+        scored: dict[float, tuple[float, float]] = {}
+
+        def put(rate: float) -> None:
+            now = dict(getattr(objective, PRESS_CHOICES, None) or {})
+            now.pop(name, None)
+            if old and old != name:
+                now.pop(old, None)
+            if rate > 0:
+                now[name] = rate
+            setattr(objective, PRESS_CHOICES, now)
+
+        for rate in rates:
+            if rate > 0 and clock.now() > deadline:
+                break
+            put(rate)
+            score, dps = self._guarded_rest(f"totem main re-placed {rate:g}/s", passes=COMMAND_REST_PASSES)
+            scored[rate] = (score, number(dps))
+        top = max(scored, key=lambda r: (scored[r][0], -r))
+        keep = top if top > 0 and scored[top][0] > scored[0.0][0] + math.log1p(DEMISE_TIE) else 0.0
+        put(keep)
+        if keep != list(scored)[-1]:
+            self._guarded_rest(f"totem main re-placed {keep:g}/s kept", passes=COMMAND_REST_PASSES)
+        self.totem_main_rows = {name: {"row": dict(row), "rate": keep, "without": scored[0.0][1],
+                                       "with": scored[keep][1], "trials": {r: v[1] for r, v in scored.items()}}}
         return build.score > before + EPSILON
 
     def barrier_round(self, deadline: float) -> bool:
@@ -5194,6 +5294,21 @@ class Search:
         """The play guide's "without it / with it" row for each chosen press rate (CLAUDE.md's flat-rate rule: say how
         the build feeds it), from the last press round's trials (finalize runs one on the finished build)."""
         rows = []
+        for name, info in sorted((getattr(self, "totem_main_rows", None) or {}).items()):  # (MECHR45: TOTEM_MAIN_ROUND)
+            rate, lasts = number(info.get("rate")), number((info.get("row") or {}).get("totemDuration"))
+            if rate <= 0 or lasts <= 0:
+                continue
+            without, with_it = number(info.get("without")), number(info.get("with"))
+            totem = (info.get("row") or {}).get("totemDurationFrom") or name  # (the placing skill: Shockwave Totem)
+            rows.append({
+                "var": f"press:{name}", "label": f"{totem}: re-placed {rate:.3g} times a second*",
+                "kind": play_guide.PLAYER, "counted": True,
+                "play": (f"re-place your {totem} about every {1 / rate:.1f} s (not only when its {lasts:.1f} s Totem "
+                         f"Duration ends): each placement feeds your 'summoned a Totem' lines, so the search chose this "
+                         f"as a way to play the build; it costs the placement's time and Mana each time: "
+                         f"{with_it:,.0f} DPS with it, {without:,.0f} without it (once per its Totem Duration)"),
+                "dps_with": with_it, "dps_without": without,
+                "change": (with_it - without) / without if without > 0 else 0.0, "confidence": "modelled"})
         for name, info in sorted(self.press_rows.items()):
             rate = press_choices(self.build).get(name, 0.0)
             if rate <= 0 or "with" not in info:

@@ -25990,6 +25990,14 @@ class Assumptions:
                 if 0 < cycle < duration:
                     placements = max(placements, up / cycle)
                     how += f"; {cycle_how}: {placements:.3f} placements a second"
+            if duration > 0 and up > 0:  # (MECHR45: the search's re-placing rate for the main, inner.TOTEM_MAIN_ROUND)
+                chosen_place = max((number(models.press_choice({"name": n}, models.press_choices(self.build)) or 0.0)
+                                    for n in dict.fromkeys(x for x in (main.name, getattr(summoner_skill, "name", None))
+                                                           if x)), default=0.0)
+                if chosen_place > placements:
+                    how += (f"; re-placed {chosen_place:.3g} times a second* (the search's choice, for the build's "
+                            f"'summoned a Totem' lines; without it {placements:.3f})")
+                    placements = chosen_place
             if charged and duration > 0:  # (MECHBB4: the charges banked from the map, as Spell Totem's start reads them)
                 from builder.search import bank as totem_bank
 
