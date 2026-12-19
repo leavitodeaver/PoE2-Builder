@@ -1110,7 +1110,16 @@ def test_a_rare_dueling_wand_is_tried_for_its_spellslinger(engine):
     """Slice 8 (MECH11): a Dueling Wand's implicit grants Spellslinger, worth nothing until a spell is socketed in it, so
     the rare builder's base ranking never picks the base. The granted-meta trials build a rare on it and try it with its
     group filled; Spellslinger is an Invocation, so it's a button. Rares share one name ("Rare Wand"): the trial tells
-    them apart by base."""
+    them apart by base.
+
+    (FIX186D, TRAIN186 A67-468) The trials walk every slot, and this skeleton leaves the Amulet EMPTY: any rare amulet
+    the variant trials build (Absent / Lament / Portent Amulet, one per meta-granting variant) lifts the score ~17 on its
+    own lines, so one is kept beside the wand. Which variant is kept is a near tie between metas the build can't feed
+    (Barrier Invocation: 0 Energy Shield lost; Cast on Minion Death: no minions; Reaper's Invocation: no kills; all read
+    0 Energy, POE2T34221): main 670dd6f9a kept Cast on Minion Death (no button) by 0.005 from an unsettled fill
+    (POE2T34213); since SETTLE1 (settled incumbent, d58802efc) and mech-r1 the fills read 0 and the first variant tried,
+    Barrier Invocation (an Invocation: a button), stays (POE2T34211). What this test pins is the wand: Spellslinger is a
+    button; any other button is the meta of an item-granted group in ANOTHER slot that the same trials filled."""
     payload = make_payload(BuildRequest(main_skill="Spark"))
     skeleton = next(s for s in enumerate_skeletons(Context(payload), ["Spark"])[0] if "Wand" in s.label)
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
@@ -1126,7 +1135,11 @@ def test_a_rare_dueling_wand_is_tried_for_its_spellslinger(engine):
     assert wand.base == "Dueling Wand" and wand.rare and build.score > before
     group = next(g for g in build.groups() if g["gems"] and g["gems"][0]["name"] == "Spellslinger")
     assert group["fromItem"] and len([g for g in group["gems"] if not g["support"]]) == 2
-    assert search.gems.buttons() == ["Spark", "Spellslinger"]
+    buttons = search.gems.buttons()
+    assert buttons[:2] == ["Spark", "Spellslinger"]
+    other_metas = {g["gems"][0]["name"] for g in build.groups()
+                   if g["fromItem"] and g["gems"] and g.get("slot") not in (None, "Weapon 1")}
+    assert set(buttons[2:]) <= other_metas, (buttons, other_metas)
 
 
 def test_bijouborne_is_tried_and_its_cast_on_charm_use_gets_no_spell_without_charm_uses(engine):
