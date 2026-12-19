@@ -15832,7 +15832,9 @@ function bridge.stunAvoidWithoutCharms()
 		end
 		for _, mod in ipairs(store.mods and store.mods["AvoidStun"] or { }) do
 			if mod.type == "BASE" and not (mod.source and charmSource[mod.source]) then
-				avoid = avoid + (tonumber(modDB:EvalMod(mod)) or 0)
+				-- (REFBUILD1: EvalMod returns NO value for a mod whose condition is off, and tonumber() with no value raises:
+				-- THE USER's 19 Dec build failed every chargeGain here; the extra parentheses make it one nil)
+				avoid = avoid + (tonumber((modDB:EvalMod(mod))) or 0)
 			end
 		end
 		store = store.parent
