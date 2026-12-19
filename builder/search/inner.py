@@ -8393,8 +8393,7 @@ def charm_advice_step(search: "Search", hard, trace: list) -> None:
         charm_feed.weakness_round(search, hard.clamp(clock.now() + charm_feed.WEAKNESS_SECONDS))
     except (Cancelled, PobError) as error:
         build.restore(snap)
-        if hasattr(build, charm_feed.CHARM_CHARGE_TRIAL):
-            delattr(build, charm_feed.CHARM_CHARGE_TRIAL)
+        charm_feed._clear(build)  # (ROLES9: every trial attribute, the gain trial too)
         search.gems.charm_advice_rows = []
         search.gems.charge_source_rows = []
         search.gems.weakness_rows = []

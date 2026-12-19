@@ -434,6 +434,11 @@ class Charges:
             from dataclasses import replace
 
             gain = replace(gain, charm=gain.charm + float(trial))
+        scale = getattr(build, "charm_gain_trial", 0.0) or 0.0  # (ROLES9: charm_feed.CHARM_GAIN_TRIAL, a try only)
+        if isinstance(scale, (int, float)) and scale > 0:
+            from dataclasses import replace
+
+            gain = replace(gain, charm_gain_inc=gain.charm_gain_inc + float(scale))
         if getattr(build, "charm_free_trial", False) is True:  # (ROLES8: charm_feed.CHARM_FREE_TRIAL, a try only)
             from dataclasses import replace
 
