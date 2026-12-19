@@ -15467,7 +15467,9 @@ class Assumptions:
         hand_mods += [models.added_input("BloodHunt", blood)] if blood > 0 else []
         hand_notes += blood_notes
         if main is not None and rules10.on():  # (MECHR8: Rending Dash Consumes the boss's Blood Loss as Life Loss)
-            mr8d = self.side_named_uses(main, (mechr1.RENDING_DASH,))
+            from builder.search import r10_gemr1 as gemr34_rd  # (GEMR34, A67-458: a MAIN Rending Dash too, one reader)
+
+            mr8d = self.side_named_uses(main, (mechr1.RENDING_DASH,)) + gemr34_rd.main_rending_dash(build, main)
             mr8d_dps, mr8d_notes = (0.0, [])
             if mr8d:
                 mr8d_hit = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage",

@@ -6915,6 +6915,28 @@ RENDING_PCT = 50.0  # (level 20, when the level stats aren't read; was 375, the 
 RENDING_CONSUME = 100.0
 
 
+# (GEMR34; AUDIT106 A67-458, an UNDERCOUNT: TRAIN186 kept mech-r1's reader, which reads SIDE dashes only, so a MAIN
+# Rending Dash lost its Blood Loss reading when gem-10's call was dropped) main_rending_dash gives the main as one more
+# dash to mechr1.dash_blood_loss (one reader, its numbers and notes): (name, uses a second, levelStats), uses = the main's
+# own Speed at what its pools pay and its time share (models.at_main_share over at_paid_share: PoB's Speed already waits
+# out its cooldown). The Blood Loss is then mech-r1's: Best Bleed DPS among the Full DPS skills (Rending Dash itself
+# "cannot cause bleeding") + the 'causes Blood Loss' lines on the main's Physical hits; under mech-r1's reading (Blood Loss
+# stays until Consumed) the dash's own hits' Blood Loss is Consumed by the next dash, so it counts (gem-10's old reading
+# left it out: cautious, not data).
+def main_rending_dash(build, main) -> list[tuple[str, float, dict]]:
+    """[(Rending Dash, its uses a second, levelStats)] when the main skill is Rending Dash, else []."""
+    from builder.search import models
+
+    if main is None or main.name != RENDING_DASH:
+        return []
+    stats = build.call("stats", fields=["Speed", "HitChance"])
+    uses = models.number(models.at_main_share(models.at_paid_share(build, stats)).get("Speed"))
+    raw = build.call("activeSkills", levelStats=[RENDING_DASH])
+    level = next((s.get("levelStats") or {} for s in raw.get("skills") or [] if s.get("name") == RENDING_DASH
+                  and not s.get("disabled") and s.get("levelStats")), {})
+    return [(RENDING_DASH, uses, level)]
+
+
 def rending_dash_loss(pct: float, consume: float, blood_loss: float, uses: float) -> float:
     """Life Loss a second: pct% of the consumed share of all the Blood Loss the boss accumulates, when the build dashes."""
     if uses <= 0 or blood_loss <= 0:
