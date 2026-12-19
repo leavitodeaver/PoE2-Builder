@@ -1003,6 +1003,17 @@ LATE_SWEEP_SECONDS = 30.0
 # finalize's own `seconds`, never past the hard end. LOW (a size, not a rate: one try is a resolve, a floor repair, a
 # grow and a resolve; bt23 holds one such passive)
 MANA_FIRST_SECONDS = 60.0
+
+
+def mana_first_end(hard: "FinalizeClock", light: dict, seconds: float) -> float:
+    """(PERF187; the manager 19 Dec 13:19) The "mana first" step's deadline: its own window (MANA_FIRST_SECONDS, at most
+    finalize's `seconds`) inside the hard end AND before the light forms of every required step still to come (gem
+    levels onward: owed), as the other finalize steps end. It ended only at the hard end before, so a late run could
+    push gem levels, the fills, the finish pass and the export all past it. With no room left the window is now (the
+    step's loop then tries nothing, as it did past the hard end). No costs given (light empty): the hard end alone."""
+    own = hard.clamp(clock.now() + min(MANA_FIRST_SECONDS, max(seconds, 0.0)))
+    rest = float(light.get("gem levels", 0.0) or 0.0) + owed(light, "gem levels")
+    return max(clock.now(), min(own, hard.before(rest)))
 SWEEP_ONLY = ("ascendancy", "condition sources", "meta gems", "meta spells", "totems", "weaver", "marks",
               "mirages", "roar")  # (META1: "weaver", Gems.weaver_round)
 # (SEARCH40; SEARCH38's next try, its 13:55 report: on 2b75b `last`'s kept-back time went to the cut round from Body
@@ -9076,7 +9087,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         try:
             mana_rows = []
             search.step("mana first", lambda d: mana_rows.extend(search.tree.mana_first_rejudge(d)),
-                        hard.clamp(clock.now() + min(MANA_FIRST_SECONDS, max(seconds, 0.0))))
+                        mana_first_end(hard, light, seconds))  # (PERF187: the required steps after it kept)
             if mana_rows:
                 trace.append(["mana first " + ", ".join(f"{r['name']} {'dropped' if r['kept'] else 'kept'}"
                                                          for r in mana_rows), round(build.score, 4)])
