@@ -314,3 +314,14 @@ def test_picks_kept_by_a_cut_are_counted(search, monkeypatch):
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert row["filled"]["supports"] == {"1": ["A", "B"]} and row["after"]["sockets"] == 3
     assert any(p["part"] == "Sandblast's group" and p["pick"] == ["A", "B"] for p in search.coarse_parts)
+
+
+def test_passives_go_through_the_search_s_tree_grow_not_the_quick_fill(search, monkeypatch):
+    left = [10]
+    grown = []
+    search.tree = types.SimpleNamespace(points_left=lambda: left[0],
+                                        grow=lambda deadline: grown.append(deadline) or left.__setitem__(0, 4) or True)
+    monkeypatch.setattr(inner, "quick_fill_round", lambda *a, **k: pytest.fail("the quick fill burns the fine pass's points"))
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert grown and row["filled"]["passives"] == 6
+    assert any(p["kind"] == "passives" and p["pick"] == ["6 passive point(s) grown"] for p in search.coarse_parts)

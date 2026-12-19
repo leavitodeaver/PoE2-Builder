@@ -19,7 +19,7 @@ What it does (the switch POE2_SEARCH_COARSE_FILL=1; OFF by default until its A/B
               its spell (granted_meta_round, as finalize's light_supports);
     gear      each empty or white gear slot: Gear.gear_round on those slots (the search's own gear step);
     flasks    each empty flask / charm slot the belt allows: Gear.flask_fill;
-    passives  unspent passive points: quick_fill_round (Tree.quick_fill);
+    passives  unspent passive points: Tree.grow (the search's tree step; NOT the quick fill: POE2T33861);
     ascendancy unspent ascendancy points: Search.spend_ascendancy;
     jewels    each allocated jewel socket left empty: spend_jewels_round (Jewels.fill);
     spirit    unreserved Spirit over the spare floor: spend_spirit_round;
@@ -245,7 +245,11 @@ def _run_step(search: Any, name: str, end: float, found: dict, rows: list) -> An
     if name == "passives":
         if found["passives"] <= 0:
             return None
-        inner.quick_fill_round(search, end, rows)
+        # (POE2T33861 vs 33862: the quick fill spent all 79 points on cheap picks in the probes, so the fine pass's tree
+        # steps and finalize's tree pass (OFF arm: +17.6 score from the points left) had nothing to spend: 47,621 vs
+        # 172,249 DPS. The points go through the search's own Tree.grow (real trials, the best value per point) under
+        # the hard stop; what it doesn't reach stays for the fine pass's tree step, which runs in every pass)
+        inner.kept_stop(search, end, "tree (coarse)", search.tree.grow, end)
         try:
             return max(0, found["passives"] - int(search.tree.points_left())) or None
         except Exception:
@@ -377,7 +381,7 @@ def _record_parts(search: Any, parts: list, filled: dict, supports_before: dict,
                      "pick": [getattr(item, "name", None) or ""], "passes": 0})
     if filled.get("passives"):
         _put(parts, {"kind": "passives", "part": "the passive tree", "key": None,
-                     "pick": [f"{filled['passives']} passive point(s) placed quickly"], "passes": 0})
+                     "pick": [f"{filled['passives']} passive point(s) grown"], "passes": 0})
     for socket in filled.get("jewels") or []:
         _put(parts, {"kind": "jewels", "part": f"jewel socket {socket}", "key": None,
                      "pick": ["the jewel placed there"], "passes": 0})
