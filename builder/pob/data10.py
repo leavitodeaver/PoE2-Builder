@@ -150,7 +150,61 @@ def overlay_dir() -> Path | None:
 
 
 def active() -> bool:
-    return wanted() and overlay_dir() is not None
+    """wanted() and an overlay folder in use. (GEMR37, the manager 19 Dec 17:32) memoised by what it reads (_memo):
+    ~4 ms a call live, paid by every model-call reader (stealth.channel_keeps_stealth)."""
+    return _memo("active", lambda: wanted() and overlay_dir() is not None)
+
+
+# (GEMR37, the manager 19 Dec 17:32; PBEXPORT8's inbox told first) active() and pob_data_file() read the live overlay
+# files (current.txt, manifest.json, the APPROVED marker) on every call, ~4 ms. A memo holds each answer keyed by what
+# they read: the environment settings (POE2_POB_DATA, POE2_POB_DATA_DIR, POE2_RULES, POE2_TREE), OUT_DIR, and the
+# modification stamps of current.txt, the APPROVED marker and the overlay's manifest.json (_file_stamps: three stats,
+# current.txt's text re-read only when its stamp moves), so a changed setting, a re-made overlay or a new approval is
+# seen at once (PBEXPORT1's tests). Bypassed whenever any function they call is not the module's own (PBEXPORT9
+# 026448640's rule for tag(): the 16 test sites that replace data10.active / overlay_dir / wanted still follow). tag() is
+# unchanged.
+_MEMO: dict = {}
+_CURRENT: dict = {}
+
+
+def _mtime(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return -1
+
+
+def _file_stamps() -> tuple:
+    current = OUT_DIR / "current.txt"
+    cur = _mtime(current)
+    override = os.environ.get(DIR_VARIABLE, "").strip()
+    if override and override.lower() != "off":
+        folder: Path | None = Path(override)
+    elif override.lower() == "off" or cur < 0:
+        folder = None
+    else:
+        key = (str(OUT_DIR), cur)
+        if key not in _CURRENT:
+            try:
+                _CURRENT[key] = OUT_DIR / current.read_text(encoding="utf-8").strip()
+            except OSError:
+                _CURRENT[key] = None
+        folder = _CURRENT[key]
+    return (cur, _mtime(OUT_DIR / APPROVAL_FILE), _mtime(folder / "manifest.json") if folder is not None else -1,
+            str(folder))
+
+
+def _memo(name, compute):
+    if not (active is _ACTIVE and stamp is _STAMP and wanted is _WANTED and overlay_dir is _OVERLAY_DIR
+            and checks_passed is _CHECKS and approved is _APPROVED):
+        return compute()
+    key = (name, os.environ.get(VARIABLE, ""), os.environ.get(DIR_VARIABLE, ""), os.environ.get("POE2_RULES", ""),
+           os.environ.get("POE2_TREE", ""), str(OUT_DIR), _file_stamps())
+    if key not in _MEMO:
+        if len(_MEMO) > 4096:
+            _MEMO.clear()
+        _MEMO[key] = compute()
+    return _MEMO[key]
 
 
 def tag() -> str:
@@ -181,7 +235,11 @@ def pob_data_file(relative: str) -> Path:
     "Skills/spectre.lua"): the active overlay's copy where it holds one (engine/data10.lua's rule: the overlay's files,
     everything else from src/Data), else vendor PoB's. Python readers of PoB's data files go through this, so over the
     1.0 overlay they read the numbers PoB uses (a reader of the vendor copy read 0.5's: e.g. mechd10's Bleed base 900
-    against the overlay's 1800 would have doubled Bleed a second time)."""
+    against the overlay's 1800 would have doubled Bleed a second time). (GEMR37) memoised (_memo's note)."""
+    return _memo(("file", relative), lambda: _pob_data_file(relative))
+
+
+def _pob_data_file(relative: str) -> Path:
     if active():
         folder = overlay_dir()
         candidate = folder / "Data" / relative if folder is not None else None
@@ -210,6 +268,7 @@ def stamp_of(folder: Path) -> str:
 
 
 _ACTIVE, _STAMP = active, stamp  # (PBEXPORT9) the module's own two, for tag()'s "replaced?" check
+_WANTED, _OVERLAY_DIR, _CHECKS, _APPROVED = wanted, overlay_dir, checks_passed, approved  # (GEMR37: _memo's guard)
 
 
 def publish(regenerated_src: Path, label: str, info: dict, pob_dir: Path = POB_DIR, make_current: bool = True) -> Path:
