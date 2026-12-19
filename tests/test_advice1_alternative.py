@@ -311,3 +311,48 @@ def test_gemr35_a_request_floor_may_be_worse_within_the_tolerance_and_the_text_s
     limit = dict(near, misses={LIFE: 0.4182}, limits=[LIFE])
     assert not advice.qualifies(limit, advice.delivered_misses(final))
     assert not advice.qualifies(dict(near, misses={"Strength requirement": 0.01}, limits=["Strength requirement"]), {})
+
+
+def test_gemr35_a_whatif_reading_records_its_setup_and_the_change_tried(monkeypatch):
+    """(GEMR35; the manager 19 Dec 08:59) a rule-breaking reading scored as a WHAT-IF (a batch case the build doesn't
+    hold) gets the build's setup at that moment and the case's change in plain words, when it is its pattern's top; the
+    advice row and text show them. Only a pattern's top reading is read (bounded)."""
+    groups = [{"index": 1, "gems": [{"name": "Toxic Growth"}, {"name": "Pierce", "support": True}]},
+              {"index": 2, "gems": [{"name": "Concussive Runes"}, {"name": "Scattershot", "support": True}]}]
+    rec = advice.Recorder()
+    entry = {"dps": 3412.9, "misses": {LIFE: 0.4182}, "share": 0.04, "mode": "full", "setup": None,
+             "sources": [{"name": "Concussive Runes", "share": 0.86, "involved": 0.0}]}
+    rec.fronts["full"][LIFE] = [entry]
+    stats = {}
+    rec.pending = (stats, entry)
+    build = SimpleNamespace(objective=SimpleNamespace(alt_recorder=rec, press_scales={}), groups=lambda: groups,
+                            equipped={"Weapon 1": {"name": "Dueling Bow"}}, ctx=SimpleNamespace(nodes={}))
+    monkeypatch.setattr("builder.search.models.press_choices", lambda b: {})
+    advice.on_whatif(build, "gemDeltas", {"group": 2, "slot": 3, "gem": "Fork"}, stats)
+    assert entry["whatif"] == ["puts Fork into Concussive Runes's group"] and rec.snapshots == 1
+    assert [g["skill"] for g in entry["setup"]["groups"]] == ["Toxic Growth", "Concussive Runes"]
+    final = {"dps": 148.9, "deficits": [{"label": LIFE, "amount": 0.4071, "hard": False}], "groups": [groups[0]],
+             "gear": {"Weapon 1": {"name": "Dueling Bow"}}}
+    pooled = {**advice.task_field(build.objective)}
+    got = advice.advise("Toxic Growth", pooled, final)
+    assert got["whatif"] == ["puts Fork into Concussive Runes's group"] and got["setup"]["groups"][1]["supports"] == ["Scattershot"]
+    assert "it adds Concussive Runes with Scattershot" in got["text"]
+    assert "on that build the search tried: puts Fork into Concussive Runes's group" in got["text"]
+    assert "its skills: Concussive Runes with Scattershot" in got["text"] and "weren't recorded" not in got["text"]
+    # a reading that isn't its pattern's top: no snapshot
+    other = dict(entry, dps=10.0, setup=None)
+    rec.fronts["full"][LIFE].append(other)
+    rec.pending = (stats, other)
+    advice.on_whatif(build, "gemDeltas", {"group": 2, "slot": 3, "gem": "Fork"}, stats)
+    assert other["setup"] is None and rec.snapshots == 1
+
+
+def test_gemr35_describe_case_kinds():
+    nodes = {7: {"name": "Heavy Draw"}}
+    raw = "Item Class: Bows\nRarity: Unique\nDeath's Harp\nRecurve Bow\n--------\n+1 to Level"
+    assert advice.item_label(raw) == "Death's Harp (Recurve Bow)"
+    assert advice.describe_case("itemDeltas", {"slot": "Weapon 1", "raw": raw}) == ["wears Death's Harp (Recurve Bow) in Weapon 1"]
+    assert advice.describe_case("nodeDeltas", {"add": [7, 8]}, nodes=nodes) == ["allocates Heavy Draw, node 8"]
+    assert advice.describe_case("gemDeltas", {"newGroup": ["Concussive Runes", "Fork"]}) == ["adds the skill group Concussive Runes + Fork"]
+    assert advice.describe_case("characterRuneDeltas", {"slot": "Helmet", "rune": "Iron Rune"}) == ["socket Iron Rune in Helmet"]
+    assert advice.describe_case("other", {"x": 1}) == [] and advice.describe_case("gemDeltas", None) == []

@@ -202,6 +202,93 @@ def on_commit(build: Any) -> None:
         return
 
 
+# (GEMR35; the manager 19 Dec 08:59: "an alternative that says 'a 23x stronger setup exists' but can't say WHAT it is
+# isn't usable") Most rule-breaking readings are WHAT-IFS: a batch case (Build._deltas: gemDeltas / itemDeltas /
+# nodeDeltas / characterRuneDeltas / squireGearDeltas) or a trial the build makes and undoes (an item equipped, a gem
+# group set, then put back), scored on top of the build without the build holding it, so on_commit never read their
+# setup (POE2T34622: 3,412.9 DPS, "its exact gems and items weren't recorded"). on_whatif: when such a reading has just
+# been kept as the TOP of its pattern's front (bounded: FRONT_PER_KEY x MAX_KEYS x 2 modes at most, one groups() call
+# each), it reads the build's setup at that moment (the base the case was tried on) and the case's change in plain
+# words (describe_case); the advice shows both. A PoB code isn't made for it: the build doesn't hold the case (an
+# export would be the base's, not the setup's) and an exportXml per new best is not cheap.
+def item_label(raw: str | None) -> str:
+    """An item's name (and base, when it differs) from its raw text; "" unread."""
+    lines = [x.strip() for x in (raw or "").splitlines() if x.strip()]
+    for i, line in enumerate(lines):
+        if line.lower().startswith("rarity:"):
+            name = lines[i + 1] if i + 1 < len(lines) else ""
+            base = lines[i + 2] if i + 2 < len(lines) and line.split(":", 1)[1].strip().upper() in ("RARE", "UNIQUE")                 and not lines[i + 2].startswith("-") and ":" not in lines[i + 2] else ""
+            return f"{name} ({base})" if base and base != name else name
+    return lines[0] if lines and ":" not in lines[0] else ""
+
+
+def _group_skill(group: dict) -> str:
+    return next((x["name"] for x in group.get("gems") or [] if x.get("name") and not x.get("support")), "")
+
+
+def describe_case(method: str, case: dict | None, groups: list[dict] | None = None,
+                  nodes: dict | None = None) -> list[str]:
+    """The change a what-if case makes, in plain words ([] for none / an unknown kind)."""
+    if not case:
+        return []
+    by_index = {g.get("index"): g for g in groups or []}
+    if method == "gemDeltas":
+        if case.get("newGroup"):
+            return ["adds the skill group " + " + ".join(case["newGroup"])]
+        group = by_index.get(case.get("group")) or {}
+        gems = [x for x in group.get("gems") or []]
+        slot = int(case.get("slot") or 0)
+        old = gems[slot - 1]["name"] if 0 < slot <= len(gems) else None
+        where = _group_skill(group) or f"group {case.get('group')}"
+        if case.get("remove"):
+            return [f"removes {old or 'a gem'} from {where}'s group"]
+        return [f"puts {case.get('gem')} into {where}'s group" + (f" in place of {old}" if old and old != case.get("gem")
+                                                                    else "")]
+    if method in ("itemDeltas", "squireGearDeltas"):
+        return [f"wears {item_label(case.get('raw')) or 'nothing'} in {case.get('slot')}"]
+    if method == "characterRuneDeltas":
+        return [f"socket {case.get('rune') or 'no rune'} in {case.get('slot')}"]
+    if method == "nodeDeltas":
+        name = lambda n: ((nodes or {}).get(n) or {}).get("name") or f"node {n}"  # noqa: E731
+        out = []
+        if case.get("add"):
+            out.append("allocates " + ", ".join(name(n) for n in list(case["add"])[:6])
+                       + (f" and {len(case['add']) - 6} more" if len(case["add"]) > 6 else ""))
+        if case.get("remove"):
+            out.append("refunds " + ", ".join(name(n) for n in list(case["remove"])[:6])
+                       + (f" and {len(case['remove']) - 6} more" if len(case["remove"]) > 6 else ""))
+        if case.get("switch"):
+            out.append(f"switches {name(case['switch'][0])}")
+        return out
+    return []
+
+
+def on_whatif(build: Any, method: str, case: dict | None, stats: dict) -> None:
+    """(GEMR35, the note above) A what-if just scored (`stats`, its `case` by `method`): if the watch kept it as the top
+    of its pattern's front, read the build's setup now and the case's change. Never raises."""
+    try:
+        rec = getattr(build.objective, "alt_recorder", None)
+        if rec is None or rec.pending is None or rec.pending[0] is not stats:
+            return
+        entry = rec.pending[1]
+        rec.pending = None
+        front = rec.fronts.get(entry.get("mode", "full"), {}).get(_key(entry["misses"])) or []
+        if not front or front[0] is not entry:
+            return  # (bounded: only a pattern's top reading gets a snapshot)
+        start = time.perf_counter()
+        from builder.search import models
+
+        groups = build.groups()
+        scales = getattr(build.objective, "press_scales", None) or {}
+        entry["setup"] = setup_of(groups, getattr(build, "equipped", None) or {}, models.press_choices(build),
+                                  scales.get(models.MAIN_TIME))
+        entry["whatif"] = describe_case(method, case, groups, getattr(getattr(build, "ctx", None), "nodes", None))
+        rec.snapshots += 1
+        rec.snapshot_seconds += time.perf_counter() - start
+    except Exception:  # noqa: BLE001
+        return
+
+
 def setup_of(groups: list[dict], equipped: dict, press: dict | None = None, main_time: Any = None) -> dict:
     """{"groups": [{"skill", "also", "supports", "enabled"}], "gear": {slot: item name}, "press": {skill: uses a
     second}, "main_time": the main skill's share of your time} of a build (bridge groups and Build.equipped's
@@ -394,6 +481,9 @@ def advise(named: str | None, pooled: dict | None, final: dict) -> dict | None:
             "worse_misses": [{"requirement": k, "short": round(v, 4), "delivered_short": round(d, 4)}
                              for k, v, d in worse_misses(alt, delivered_misses(final))],
             "tolerance": TOLERANCE,
+            # (GEMR35, the manager 08:59) WHAT the setup is: its skill groups and items (the build's at the moment it
+            # was read) and, for a what-if, the change tried on top (None / []: not recorded)
+            "setup": alt.get("setup"), "whatif": alt.get("whatif") or [],
             "breaks": f"{named} is involved in {_pct(alt.get('share'))} of this setup's damage, under the "
                       f"> {involvement.INVOLVED_SHARE:.0%} your request asks for, so it is not the delivered build",
             "text": advice_text(named, alt, delivered, gain, takers, diff, delivered_meets_rule(final),
@@ -435,9 +525,13 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
             bits = ([f"adds {', '.join(s['add'])}"] if s["add"] else []) + (
                 [f"removes {', '.join(s['remove'])}"] if s["remove"] else [])
             parts.append(f"{s['skill']} " + " and ".join(bits))
-        if diff["gear"]:
-            parts.append("different items in " + ", ".join(g["slot"] for g in diff["gear"][:5])
-                         + (f" and {len(diff['gear']) - 5} more slots" if len(diff["gear"]) > 5 else ""))
+        worn = [g for g in diff["gear"] if g["alternative"]]  # (GEMR35: the items by name, not only their slots)
+        empty = len(diff["gear"]) - len(worn)
+        if worn:
+            parts.append("different items: " + ", ".join(f"{g['slot']} {g['alternative']}" for g in worn[:5])
+                         + (f" and {len(worn) - 5} more" if len(worn) > 5 else ""))
+        if empty:
+            parts.append(f"{empty} slot{'s' if empty > 1 else ''} still empty when it was read")
         for row in diff.get("press") or []:
             parts.append(f"it uses {row['skill']} {number_of(row['alternative']):.2g} times a second (this build: "
                          f"{number_of(row['delivered']):.2g})")
@@ -445,6 +539,13 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
             parts.append("it has this build's gems and items: the difference is in how it's played")
         if diff.get("main_time") is not None:
             parts.append(f"{named} gets {number_of(diff['main_time']):.0%} of your time in it")
+        if alt.get("whatif"):  # (GEMR35: a what-if: the change tried on the build of that moment)
+            parts.append("on that build the search tried: " + "; ".join(alt["whatif"][:3]))
+        groups = [g for g in ((alt.get("setup") or {}).get("groups") or []) if g.get("enabled", True)]
+        lead = sorted(groups, key=lambda g: g["skill"] not in {t["name"] for t in takers})[:3]
+        if lead:  # (GEMR35: its skills with their supports, the ones that take over first)
+            parts.append("its skills: " + "; ".join(g["skill"] + (f" with {', '.join(g['supports'])}" if g["supports"]
+                                                                  else "") for g in lead))
     else:
         parts.append("its exact gems and items weren't recorded (it was read as a what-if, not a held build)")
     worse_of = {k: (v, d) for k, v, d in worse}
