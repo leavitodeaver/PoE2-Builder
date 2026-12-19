@@ -27,6 +27,7 @@ for 15 s at 50% of monster damage). Dominate's Curse on the boss: modelled (RECH
 
 from __future__ import annotations
 
+import functools
 from copy import deepcopy
 from typing import Any, NamedTuple
 
@@ -126,6 +127,69 @@ def _config(build: Any, key: str) -> float:
         return 0.0
 
 
+# (GEMR37, MECHR44 / the manager 19 Dec 12:36: an UNDER, the explosion stayed at its level-20 number while PoB's own
+# minion damage rose with '+N to Level of all Skills') the Command's explosion is the hound's own skill
+# GSPlayerHellHoundSuicideExplode (1.0 export game-27491293 GrantedEffectStatSets 5482: BaseEffectiveness 10,
+# IncrementalEffectiveness 0.25, DamageIncrementalEffectiveness 0.0415; one level row, spell_minimum / maximum_base_fire
+# damage 0.8 / 1.2 at StatInterpolations 3, the effectiveness kind). PoB's rule for such a stat (CalcTools 185-194, a
+# set with under 5 level rows takes the actor's level): round(SkillDamageBaseEffectiveness (3.885209, Data/Misc.lua
+# gameConstants) x 10 x (1 + 0.25 (A - 1)) x 1.0415^(A - 1) x 0.8 / 1.2), A the hound's level = PoB's minion level for
+# the Summon Infernal Hound gem level (data.minionLevelTable: 2 x the gem level, 40 at 20; CalcActiveSkill 969-974). Checked:
+# actor level 1 gives the export's own BaseResolvedValues 31-47, and gem level 20 (minion level 40) gives 1632-2447, exactly
+# poe2db's L20 card (HOUND_EXPLOSION). The gem level is PoB's (the bridge's gemLevel, its +level lines applied); unread
+# (a stand-in build): HOUND_EXPLOSION, said. Minion damage modifiers on the explosion: still not read (an UNDERCOUNT).
+HOUND_EXPLODE_SET = "GSPlayerHellHoundSuicideExplode"
+HOUND_SKILL = "Summon Infernal Hound"
+
+
+def hound_explosion(gem_level: float) -> tuple[float, float, str]:
+    """(min, max Fire, how) of the hound's Command explosion at the Summon Infernal Hound gem level (the note above);
+    HOUND_EXPLOSION when the level or the export isn't read."""
+    from builder.search import models
+
+    level = models.pob_minion_level(int(gem_level)) if gem_level and gem_level >= 1 else 0.0
+    got = _explode_at(min(max(level, 1.0), 100.0)) if level else None
+    if got is None:
+        return (*HOUND_EXPLOSION, "1632-2447 (poe2db L20, provisional: the hound's level or the export not read)")
+    lo, hi = got
+    return lo, hi, (f"{lo:,.0f}-{hi:,.0f} (the hound's own explosion at minion level {level:g}, gem level "
+                    f"{gem_level:g}: PoB's effectiveness rule on the 1.0 export's {HOUND_EXPLODE_SET})")
+
+
+@functools.cache
+def _explode_at(actor: float) -> tuple[float, float] | None:
+    import re
+    from builder.pob import data10
+    from builder.search import support10_data
+
+    try:
+        folder = str(support10_data.newest_game_dir())
+        row = next(r for r in support10_data._table(folder, "GrantedEffectStatSets") if r.get("Id") == HOUND_EXPLODE_SET)
+        level = next(r for r in support10_data._table(folder, "GrantedEffectStatSetsPerLevel")
+                     if r.get("StatSet") == row["_index"])
+        text = data10.pob_data_file("Misc.lua").read_text(encoding="utf-8", errors="replace")
+        base = float(re.search(r'\["SkillDamageBaseEffectiveness"\] = ([\d.]+)', text).group(1))
+    except (OSError, StopIteration, AttributeError, KeyError, ValueError):
+        return None
+    values = level.get("FloatStatsValues") or []
+    if len(values) != 2:
+        return None
+    eff = (base * float(row.get("BaseEffectiveness") or 1) * (1 + float(row.get("IncrementalEffectiveness") or 0)
+           * (actor - 1)) * (1 + float(row.get("DamageIncrementalEffectiveness") or 0)) ** (actor - 1))
+    return float(round(eff * values[0])), float(round(eff * values[1]))
+
+
+def hound_gem_level(build: Any) -> float:
+    """PoB's gem level of the build's Summon Infernal Hound (the bridge's gemLevel, +level lines applied); 0 unread."""
+    from builder.search import models
+
+    try:
+        rows = build.call("activeSkills")["skills"]
+    except Exception:  # (a stand-in build)
+        return 0.0
+    return max((models.number(r.get("gemLevel")) for r in rows if r.get("name") == HOUND_SKILL), default=0.0)
+
+
 def revive_timer(deaths: int, revive: float = HOUND_REVIVE) -> float:
     """(RECHECK2B, A80-15) the 1.0 Reviving timer after `deaths` minion deaths since it started: the 1st starts it at
     `revive` (8 s), the k-th adds revive / k (KeywordPopups 'Reviving'); every minion dead in that window revives when it ends."""
@@ -201,11 +265,13 @@ def command_plan(build: Any, have: set[str], stats: dict) -> dict:
     main_dps = _number(stats.get("TotalDPS"))
     hounds = 1 + (2 if "Loyal Pack" in have else 0)
     resist = _config(build, "enemyFireResist")
-    boom = sum(HOUND_EXPLOSION) / 2 * (1 - resist / 100)
+    lo, hi, boom_how = hound_explosion(hound_gem_level(build))  # (GEMR37: at the hound's own level)
+    boom = (lo + hi) / 2 * (1 - resist / 100)
     first, gain = hound_presses(hounds, boom, main_dps)
     burn, burn_how = hound_burn(build, stats) if first > 0 else (0.0, "")
     presses, off, _net = hound_choice(hounds, boom, main_dps, burn)
-    return {"hounds": hounds, "resist": resist, "boom": boom, "gain": gain, "burn": burn, "burn_how": burn_how,
+    return {"hounds": hounds, "resist": resist, "boom": boom, "boom_how": boom_how, "hit": (lo + hi) / 2,
+            "gain": gain, "burn": burn, "burn_how": burn_how,
             "presses": presses, "off": off, "main_dps": main_dps}
 
 
@@ -328,8 +394,8 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                 f"(the 1.0 Reviving keyword's ONE shared timer: {HOUND_REVIVE:g} s for a lone death, "
                                 f"+{HOUND_REVIVE:g}/k for the k-th; {revive_timer(hounds):.2f} s for {hounds}; "
                                 f"revival-speed modifiers and the build's other minion deaths not read): "
-                                f"{hounds / revive_timer(hounds):.2f} presses a second at most; each {sum(HOUND_EXPLOSION) / 2:,.0f} "
-                                f"Fire (1632-2447, poe2db L20, provisional) through the boss's {resist:g}% Fire "
+                                f"{hounds / revive_timer(hounds):.2f} presses a second at most; each {plan['hit']:,.0f} "
+                                f"Fire ({plan['boom_how']}) through the boss's {resist:g}% Fire "
                                 f"resistance = {boom:,.0f}, against {main.name}'s {main_dps:,.0f} DPS over a press "
                                 f"({COMMAND_CAST:g} s, LOW): {'pressed' if presses > 0 else 'not pressed (the main skill deals more in that time)'}"
                                 f" ({gain:+,.0f} a press). Its press rate is chosen here, not by Search.command_round "
