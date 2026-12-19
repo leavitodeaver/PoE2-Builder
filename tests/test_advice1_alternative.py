@@ -19,9 +19,9 @@ LIFE = "Life"
 RES = "Cold resistance"
 
 
-def stand_in(full=True):
+def stand_in(full=True, cls=Objective):
     """A real Objective's score / deficits with the heavy parts replaced (value, _deficits, involved_rows)."""
-    o = object.__new__(Objective)
+    o = object.__new__(cls)
     o.base_full, o.extra = full, False  # (Objective.full: base_full or extra)
     o.points_slack = 0.0
     o.goal = Goal.BOSS
@@ -388,3 +388,134 @@ def test_gemr35_a_batch_whatif_is_not_watched():
     o.score(reading(9000.0, [INV]))
     assert [e["dps"] for e in kept(o)] == [9000.0]
     assert advice.task_field(o)["batch_skipped"] == 1
+
+
+def test_gemr36_the_best_batch_rule_breaker_per_pattern_is_a_trial_candidate():
+    """(GEMR36; the MANAGER DECISION 19 Dec) a batch rule-breaker is still not kept, but the best one per (mode, pattern)
+    the front doesn't beat is remembered; batch_picks gives those past MARGIN over the build's DPS, best first; a
+    pattern already tried at a higher batch DPS gets no second trial."""
+    o = stand_in()
+    setattr(o, advice.BATCH_FLAG, True)
+    advice.batch_begin(o)
+    low, high, other = reading(400.0, [INV, (LIFE, 0.4, False)]), reading(900.0, [INV, (LIFE, 0.4, False)]), reading(
+        500.0, [INV, (RES, 0.2, False)])
+    for r in (low, high, other, reading(100.0, [INV, (RES, 0.1, False)])):
+        o.score(r)
+    assert kept(o) == [] and o.alt_recorder.batch_skipped == 4
+    picks = advice.batch_picks(o, 360.0)  # (x1.25 = 450: the 100 / 400 readings can't be advised)
+    assert [(p[0] is high, p[1]) for p in picks] == [(True, 900.0), (False, 500.0)] and picks[1][0] is other
+    assert advice.batch_picks(o, 0.0) == []  # (taken: cleared)
+    advice.batch_tried(o, ("full", LIFE), 900.0, 1.5)
+    advice.batch_begin(o)
+    o.score(reading(800.0, [INV, (LIFE, 0.4, False)]))  # (lower than the one tried for its pattern)
+    o.score(reading(950.0, [INV, (RES, 0.1, False)]))
+    assert [p[1] for p in advice.batch_picks(o, 0.0)] == [950.0]
+    f = advice.task_field(o)
+    assert (f["batch_trials"], f["batch_trial_seconds"]) == (1, 1.5)
+    # a kept reading that beats the case on its pattern: not a candidate
+    setattr(o, advice.BATCH_FLAG, False)
+    o.score(reading(2000.0, [INV, (LIFE, 0.3, False)]))
+    setattr(o, advice.BATCH_FLAG, True)
+    advice.batch_begin(o)
+    o.score(reading(1500.0, [INV, (LIFE, 0.4, False)]))
+    assert advice.batch_picks(o, 0.0) == []
+
+
+def test_gemr36_switch_off_keeps_gemr35s_skip(monkeypatch):
+    monkeypatch.setattr(advice, "TRIALS", False)
+    o = stand_in()
+    setattr(o, advice.BATCH_FLAG, True)
+    advice.batch_begin(o)
+    o.score(reading(900.0, [INV]))
+    assert advice.batch_picks(o, 0.0) == [] and o.alt_recorder.batch_skipped == 1
+
+
+def _trial_build(real_v, base_v=100.0):
+    """A Build with a stand-in engine: gemDeltas reads every case at 9,000 DPS (the batch over-read); the settled trial
+    of the case reads `real_v` (its models run); the base build `base_v`."""
+    from builder.search.state import Build
+
+    class Plain(Objective):
+        fields = []  # (no engine fields: the stand-in engine reads none)
+
+    b = object.__new__(Build)
+    o = stand_in(cls=Plain)
+    o.prepare = lambda s: s
+    b.objective = o
+    groups = [{"index": 1, "enabled": True, "gems": [
+        {"name": "Toxic Growth", "level": 20, "quality": 0, "enabled": True, "support": False},
+        {"name": "Pierce", "level": 20, "quality": 0, "enabled": True, "support": True}]}]
+    log = []
+    state = {"group": None}
+    base = reading(base_v, [], spark=1.0)
+
+    def call(method, **kw):
+        log.append((method, kw))
+        if method == "gemDeltas":
+            return {"results": [reading(9000.0, [INV]) for _ in kw["cases"]]}
+        if method == "setGroup":
+            state["group"] = kw.get("gems")
+            return {"group": {"index": kw.get("index") or 2}}
+        if method == "stats":
+            names = [g["name"] for g in state["group"] or []]
+            return dict(reading(real_v, [INV]) if "Concussive Runes" in names else base)
+        return {}
+
+    b.call, b.stats, b.score, b.evals = call, base, 0.0, 0
+    b.started, b.stop_at, b.stopped = -1000.0, None, False
+    b._gem_trial, b._uptime_reweigh, b.model_gem = False, False, None
+    b.groups = lambda: groups
+    b.added_stats = lambda: {}
+    b.tick = lambda: None
+    b.gem_settle = lambda: None
+    b.refresh = lambda: None
+    b.snapshot = lambda: {"snap": True}
+    b.restore = lambda s: log.append(("restore", s))
+    b.equipped = {}
+    b.ctx = SimpleNamespace(nodes={}, gems={"Concussive Runes": {"support": True}, "Fork": {"support": True}})
+    return b, log, state
+
+
+def test_gemr36_a_batch_rule_breaker_gets_one_settled_trial_and_only_the_settled_reading_is_kept(monkeypatch):
+    """(GEMR36) gem_deltas: the batch reads the case at 9,000 DPS (not kept); its trial (the group set, settled, scored)
+    reads it at its real 2,000, which the watch keeps with the setup holding the tried gem; the group is put back. A
+    second batch of the same pattern reading no higher gets no second trial."""
+    from builder import clock
+
+    monkeypatch.setattr("builder.search.models.press_choices", lambda b: {})
+    monkeypatch.setattr("builder.search.state.judge_enabled", lambda: False)
+    t = iter(range(10 ** 6))
+    monkeypatch.setattr(clock, "now", lambda: float(next(t)) * 0.001)
+    b, log, state = _trial_build(2000.0)
+    case = {"group": 1, "slot": 3, "gem": "Concussive Runes"}
+    scored = b.gem_deltas([case])
+    assert scored[0][0] == stand_in().score(reading(9000.0, [INV]))  # (the search's own reading: unchanged)
+    assert [e["dps"] for e in kept(b.objective)] == [2000.0]  # (the settled reading, not the batch's 9,000)
+    sets = [kw["gems"] for m, kw in log if m == "setGroup"]
+    assert [g["name"] for g in sets[0]] == ["Toxic Growth", "Pierce", "Concussive Runes"]
+    assert [g["name"] for g in sets[-1]] == ["Toxic Growth", "Pierce"] and state["group"] == sets[-1]  # (put back)
+    entry = kept(b.objective)[0]
+    assert entry["setup"]["groups"][0]["supports"] == ["Pierce", "Concussive Runes"]
+    assert entry["whatif"] == ["puts Concussive Runes into Toxic Growth's group"]
+    rec = b.objective.alt_recorder
+    assert (rec.batch_trials, rec.batch_skipped) == (1, 1)
+    b.gem_deltas([case])
+    assert rec.batch_trials == 1  # (the same pattern at the same batch DPS: no second trial)
+
+
+def test_gemr36_a_phantom_batch_reading_leaves_nothing_to_advise(monkeypatch):
+    """(GEMR36, bt8's phantom) the trial reads the case's real DPS at the build's own level: past no margin, the watch
+    keeps it but advise() doesn't fire; a case under MARGIN over the build isn't tried at all."""
+    from builder import clock
+
+    monkeypatch.setattr("builder.search.models.press_choices", lambda b: {})
+    monkeypatch.setattr("builder.search.state.judge_enabled", lambda: False)
+    t = iter(range(10 ** 6))
+    monkeypatch.setattr(clock, "now", lambda: float(next(t)) * 0.001)
+    b, log, _ = _trial_build(90.0)
+    b.gem_deltas([{"group": 1, "slot": 3, "gem": "Concussive Runes"}])
+    assert b.objective.alt_recorder.batch_trials == 1
+    assert advice.advise("Spark", advice.task_field(b.objective), final(dps=100.0)) is None
+    b2, log2, _ = _trial_build(2000.0, base_v=8000.0)  # (9,000 < 8,000 x 1.25: no trial)
+    b2.gem_deltas([{"group": 1, "slot": 3, "gem": "Concussive Runes"}])
+    assert b2.objective.alt_recorder.batch_trials == 0 and not [m for m, _ in log2 if m == "setGroup"]

@@ -60,14 +60,34 @@ MODES = ("full", "main")
 # Life miss was 41.8% against 40.7% (a mid-search reading's gear isn't finished, so its misses run a little worse almost
 # always). LABELLED: 5 points is the manager's choice, not game data. POE2_SEARCH_ALT_ADVICE_TOLERANCE overrides it.
 TOLERANCE = float(os.environ.get("POE2_SEARCH_ALT_ADVICE_TOLERANCE", "0.05") or "0.05")
-WATCH_KEYS = ("seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped")
+WATCH_KEYS = ("seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped", "batch_trials",
+              "batch_trial_seconds", "batch_untried")
 BATCH_FLAG = "alt_batch"  # (GEMR35: Build._deltas sets it on the objective while it scores a batch of what-ifs)
+# (GEMR36; the MANAGER DECISION 19 Dec, logged in OPEN_QUESTIONS; THE USER may overrule: "the best batch rule-breaker per
+# group gets one model-rerun trial before it can be advised, so real stronger setups still surface") A batch what-if
+# isn't watched (GEMR35: it carries the build's current model output, not the case's), but the best rule-breaking batch
+# case of each pattern of other misses is remembered (note(): one per (mode, pattern) a batch, the one with the highest
+# batch DPS no kept reading beats), and Build._alt_trials gives it ONE real trial: the case made on the build (a gem
+# group set / a new group added / an item equipped), the conditions and models settled as the build was settled
+# (gem_settle), scored (so note() watches the settled reading like any held build), and the build put back (settled
+# again, its snapshot restored if the score moved), as SEARCHB5's gem re-score trials do. Bounds (search-effort
+# settings, LABELLED, not game numbers): a case is tried only when its batch DPS beats the current build's by MARGIN
+# (the advice can't fire under it: the delivered build is the search's best, and a batch reading over-reads rather
+# than under-reads) and beats every batch DPS already tried for that pattern; at most TRIAL_SECONDS of trials a call
+# and TRIAL_SHARE of the task's time so far; none in the last TRIAL_SECONDS before the hard stop. Tree / rune / squire
+# cases and an item case with an Alloy factor or a flask switch aren't tried (counted as batch_untried, an UNDER of
+# the advice's recall, named in the watch). POE2_SEARCH_ALT_TRIALS=0: off (GEMR35's skip alone).
+TRIALS = os.environ.get("POE2_SEARCH_ALT_TRIALS", "1") != "0"
+TRIAL_SECONDS = 15.0  # (LABELLED: as state.GEM_RESCORE_SECONDS; a trial took 0.9-3.9 s, POE2T6304)
+TRIAL_SHARE = 0.05  # (LABELLED: the trials' share of a task's time so far)
+TRIAL_METHODS = frozenset({"gemDeltas", "itemDeltas"})
 
 
 class Recorder:
     """The rule-breaking readings one search task kept (on Objective.alt_recorder)."""
 
-    __slots__ = ("fronts", "seq", "pending", "seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped")
+    __slots__ = ("fronts", "seq", "pending", "seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped",
+                 "batch_cands", "batch_tried", "batch_trials", "batch_trial_seconds", "batch_untried")
 
     def __init__(self) -> None:
         self.fronts: dict[str, dict[str, list[dict]]] = {m: {} for m in MODES}  # mode -> pattern key -> readings
@@ -79,6 +99,12 @@ class Recorder:
         self.snapshot_seconds = 0.0
         self.dropped = 0  # readings forgotten (a press rate past the fight)
         self.batch_skipped = 0  # (GEMR35) rule-breaking batch what-ifs not watched (BATCH_FLAG)
+        # (GEMR36, TRIALS) this batch's best rule-breaking case per (mode, pattern): {(mode, key): (stats, dps)}
+        self.batch_cands: dict[tuple[str, str], tuple[dict, float]] = {}
+        self.batch_tried: dict[tuple[str, str], float] = {}  # the highest batch DPS given a trial per (mode, pattern)
+        self.batch_trials = 0  # real trials run for batch cases
+        self.batch_trial_seconds = 0.0
+        self.batch_untried = 0  # batch cases a trial would have been for, of a kind that isn't tried (TRIAL_METHODS)
 
 
 def recorder(objective: Any) -> Recorder:
@@ -157,7 +183,8 @@ def note(objective: Any, stats: dict, value: float) -> None:
         misses = other_misses(cached[1])
         if misses is None:
             return
-        if getattr(objective, BATCH_FLAG, False):
+        batch = bool(getattr(objective, BATCH_FLAG, False))
+        if batch:
             # (GEMR35, POE2T34624: bt8's 3,412.9 DPS "alternative" was a gemDeltas batch case putting Concussive Runes in
             # Toxic Growth's group: PoB's nonstop shockwave, which MECHB79's Heavy Stun model cuts toward 0 on the boss,
             # never ran for it) a batch what-if is scored with the build's current model output, not the case's
@@ -165,13 +192,14 @@ def note(objective: Any, stats: dict, value: float) -> None:
             # (the gem / item re-score trials, models run) are
             rec = recorder(objective)
             rec.batch_skipped += 1
+            if TRIALS and not number_of(getattr(objective, "points_slack", 0.0)) > 0:
+                _batch_candidate(objective, rec, stats, value, misses)  # (GEMR36: one real trial, TRIALS' note)
             return
         if number_of(getattr(objective, "points_slack", 0.0)) > 0:
             return  # (AUDIT91 A67-245: a screen lifted the points limit (jewels' unlock screen): over budget is no setup)
         rec = recorder(objective)
         rec.seen += 1
-        goal = getattr(objective, "goal", Goal.BOSS)
-        dps = float(value) if goal == Goal.BOSS else float(objective.dps(stats))  # (value IS boss DPS on that goal)
+        dps = reading_dps(objective, stats, value)
         if not dps > 0:
             return
         mode = "full" if bool(getattr(objective, "full", False)) else "main"
@@ -190,6 +218,63 @@ def note(objective: Any, stats: dict, value: float) -> None:
             rec.pending = (stats, entry)
     except Exception:  # noqa: BLE001 (a watch, never a reason to lose a score)
         return
+
+
+def reading_dps(objective: Any, stats: dict, value: float) -> float:
+    """The boss DPS the watch reads for a reading (value IS boss DPS on the boss goal)."""
+    goal = getattr(objective, "goal", Goal.BOSS)
+    return float(value) if goal == Goal.BOSS else float(objective.dps(stats))
+
+
+def _batch_candidate(objective: Any, rec: Recorder, stats: dict, value: float, misses: dict[str, float]) -> None:
+    """(GEMR36, TRIALS) Remember a rule-breaking batch case as its (mode, pattern)'s candidate for a real trial when no
+    kept reading beats it and it reads higher than this batch's candidate so far."""
+    dps = reading_dps(objective, stats, value)
+    if not dps > 0:
+        return
+    mode = "full" if bool(getattr(objective, "full", False)) else "main"
+    key = _key(misses)
+    if any(_beats(e, {"dps": round(dps, 1), "misses": misses}) for e in rec.fronts[mode].get(key, [])):
+        return
+    slot = (mode, key)
+    if dps <= rec.batch_tried.get(slot, 0.0) or dps <= rec.batch_cands.get(slot, (None, 0.0))[1]:
+        return
+    rec.batch_cands[slot] = (stats, dps)
+
+
+def batch_begin(objective: Any) -> None:
+    """(GEMR36) Build._deltas, before a batch: this batch's candidates start empty."""
+    rec = getattr(objective, "alt_recorder", None)
+    if rec is not None:
+        rec.batch_cands = {}
+
+
+def batch_picks(objective: Any, current_dps: float) -> list[tuple[dict, float, tuple[str, str]]]:
+    """(GEMR36, TRIALS) This batch's candidates worth a real trial, highest batch DPS first: [(stats, dps, (mode, key))]
+    for each whose batch DPS beats `current_dps` (the build's) by MARGIN. Clears the batch's candidates."""
+    rec = getattr(objective, "alt_recorder", None)
+    if rec is None or not TRIALS or not ON:
+        return []
+    cands, rec.batch_cands = rec.batch_cands, {}
+    need = max(float(current_dps), 0.0) * (1.0 + MARGIN)
+    return sorted([(st, dps, slot) for slot, (st, dps) in cands.items() if dps >= need and dps > 0],
+                  key=lambda x: -x[1])
+
+
+def batch_tried(objective: Any, slot: tuple[str, str], dps: float, seconds: float) -> None:
+    """(GEMR36) A batch case's real trial ran: no other case of its pattern reading no higher gets one."""
+    rec = getattr(objective, "alt_recorder", None)
+    if rec is None:
+        return
+    rec.batch_tried[slot] = max(rec.batch_tried.get(slot, 0.0), float(dps))
+    rec.batch_trials += 1
+    rec.batch_trial_seconds += float(seconds)
+
+
+def batch_untried(objective: Any, n: int = 1) -> None:
+    rec = getattr(objective, "alt_recorder", None)
+    if rec is not None and n > 0:
+        rec.batch_untried += n
 
 
 def on_commit(build: Any) -> None:
@@ -287,6 +372,9 @@ def apply_case(setup: dict, method: str, case: dict | None, groups: list[dict] |
         if case.get("newGroup"):
             names = list(case["newGroup"])
             actives = [n for n in names if not is_support(n)]
+            supports = sorted(n for n in names if is_support(n))
+            if any(g["skill"] == (actives or [None])[0] and sorted(g["supports"]) == supports for g in out["groups"]):
+                return out  # (GEMR36: a real trial added the group to the build before the setup was read)
             if actives:
                 out["groups"].append({"skill": actives[0], "also": actives[1:], "enabled": True,
                                       "supports": [n for n in names if is_support(n)]})
@@ -395,7 +483,8 @@ def task_field(objective: Any) -> dict | None:
         return None
     return {"fronts": _copy_fronts(rec.fronts), "seen": rec.seen, "kept": rec.kept, "snapshots": rec.snapshots,
             "snapshot_seconds": round(rec.snapshot_seconds, 4), "dropped": rec.dropped,
-            "batch_skipped": rec.batch_skipped}
+            "batch_skipped": rec.batch_skipped, "batch_trials": rec.batch_trials,
+            "batch_trial_seconds": round(rec.batch_trial_seconds, 4), "batch_untried": rec.batch_untried}
 
 
 def better(kept: dict | None, field: dict | None) -> dict | None:
@@ -620,6 +709,7 @@ def advice_text(named: str, alt: dict, delivered: float, gain: float | None, tak
         ("; " + "; ".join(parts[1:])) if len(parts) > 1 else "") + "." + tail
 
 
-__all__ = ["ON", "MARGIN", "TOLERANCE", "game_limits", "worse_misses", "Recorder", "recorder", "note", "on_commit", "mark", "forget_since", "task_field", "better",
+__all__ = ["ON", "MARGIN", "TOLERANCE", "TRIALS", "batch_begin", "batch_picks", "batch_tried", "batch_untried",
+           "reading_dps", "game_limits", "worse_misses", "Recorder", "recorder", "note", "on_commit", "mark", "forget_since", "task_field", "better",
            "advise", "setup_of", "differences", "breaks_only_named_main", "other_misses", "qualifies", "best_qualifying",
            "delivered_misses", "insert", "watch"]
