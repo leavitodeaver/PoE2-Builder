@@ -114,6 +114,13 @@ MANA_BEFORE_LIFE_JUDGED = os.environ.get("POE2_SEARCH_MANA_BEFORE_LIFE_JUDGED", 
 # try the build without each such passive (Tree.mana_first_rejudge): kept out only if no further from the request and
 # higher. POE2_SEARCH_MANA_FIRST_REJUDGE=0: off.
 MANA_FIRST_REJUDGE = os.environ.get("POE2_SEARCH_MANA_FIRST_REJUDGE", "1") != "0"
+# (SEARCHB35 item 2b, the manager 19 Dec 10:05) the re-judge also tries the NON-keystone nodes whose lines worsen the cost
+# cap (Tree.mana_first_nodes(minor=True): the Mana-to-Life conversion travel nodes, "N% less Mana Recovery" drawbacks,
+# "reduced maximum Energy Shield" under Mind over Matter): the prune's what-ifs never re-read the cap, so one taken while
+# it paid stays once it no longer pays. Each try costs two resolves, a floor repair and a grow, so at most this many a
+# call (each pass, and the finish), the longest untried first, a lost one not again on an unchanged build. LOW (a search
+# effort setting, not a game rate). 0: keystones and Mind over Matter lines only.
+MANA_FIRST_MINOR = int(os.environ.get("POE2_SEARCH_MANA_FIRST_MINOR", "2"))
 # (R10 MODEL21, AUDIT89 A67-187: BLOCK178 closed only the Mind over Matter lines) Any passive that moves the Mana economy
 # the cost cap reads (Assumptions.mana_cap: Mana costs, Mana regeneration / recovery / leech / recoup, maximum Mana for
 # the fight's starting pool) is also scored on the held cut until the next resolve. One that makes it WORSE (increased
@@ -158,13 +165,30 @@ LIFE_RECOVERY_WORSE = re.compile(r"^(?!.*\b(Enem(y|ies)|Targets?|Minions?|All(y|
                                  r".*(\bCannot Recover Life\b|\b(reduced|less)\b.*\b(Recovery|Regeneration|Leech)\b)",
                                  re.I | re.S)
 COST_POOL_JUDGED = os.environ.get("POE2_SEARCH_COST_POOL_JUDGED", "1") != "0"
+# (SEARCHB35, the manager 19 Dec 10:05, item 2a) while Mind over Matter is held, its drain is the boss's damage that gets
+# PAST Energy Shield, less what Energy Shield's recovery refills (recovery.mom_mana_drain: past_energy_shield), so a line
+# that cuts the build's own Energy Shield or its recovery deepens the drain the cost cap takes off the Mana: Zealot's Oath
+# 52 / Scarred Faith 49547 "Energy Shield does not Recharge", Scarred Faith's "You cannot Recover Energy Shield from
+# Regeneration", Eternal Youth 33404 "Life Recharges instead of Energy Shield", "N% reduced / less Energy Shield
+# Recharge Rate / Recovery / maximum Energy Shield", "N% reduced Armour, Evasion and Energy Shield" (Cooked 56776 and
+# its travel nodes), "-N to maximum Energy Shield" (1.0 tree tree-1_0-73854d1,
+# scratch/searchb35/eslines.py). Judged resolved while the build holds a Mind over Matter share (recovery.mom_shares on
+# the scored stats), else they don't touch the cap. A BETTER Energy Shield line (more ES, faster recharge) shrinks the
+# drain: its gain is unseen until the next resolve (an UNDERCOUNT of its value, not judged: every defence node would
+# cost a resolve). Lines about enemies / targets / minions / allies are not the build's own.
+ES_WORSE = re.compile(r"^(?!.*\b(Enem(y|ies)|Targets?|Minions?|All(y|ies)|Companions?)\b)(?=.*\bEnergy Shield\b)"
+                      r".*(\bdoes not Recharge\b|\bcannot Recover Energy Shield\b|\bRecharges? instead of Energy Shield\b"
+                      r"|\b(reduced|less)\b.*\b(Recharge|Recovery|Regeneration|Recoup|maximum Energy Shield)\b"
+                      r"|\b(reduced|less)\b[\w ,]*\bEnergy Shield\s*$|^\s*-\d+(\.\d+)? to maximum Energy Shield)",
+                      re.I | re.S)
 
 
-def cost_cap_line(line: str, binding: bool, life_cost: bool) -> bool:
+def cost_cap_line(line: str, binding: bool, life_cost: bool, mom_held: bool = False) -> bool:
     """(SEARCHB35: one line's rule, Tree.mana_before_life's) the line moves the cost cap so that a commit holding it is
     judged resolved: it puts damage on Mana before Life (always); it worsens the Mana / cost economy (always) or betters
     it (while the cap binds: `binding`); it multiplies a cost or moves one to Life (COST_POOL_WORSE, always); it cuts the
-    build's own Life recovery while the build pays Life (`life_cost`, LIFE_RECOVERY_WORSE)."""
+    build's own Life recovery while the build pays Life (`life_cost`, LIFE_RECOVERY_WORSE); it cuts the build's own
+    Energy Shield or its recovery while Mind over Matter is held (`mom_held`, ES_WORSE)."""
     line = line or ""
     if MANA_BEFORE_LIFE.search(line):
         return True
@@ -172,7 +196,8 @@ def cost_cap_line(line: str, binding: bool, life_cost: bool) -> bool:
         return False
     if (MANA_ECONOMY.search(line) or COST_ECONOMY.search(line)) and (binding or MANA_WORSE.search(line)):
         return True
-    return COST_POOL_JUDGED and bool(COST_POOL_WORSE.search(line) or (life_cost and LIFE_RECOVERY_WORSE.search(line)))
+    return COST_POOL_JUDGED and bool(COST_POOL_WORSE.search(line) or (life_cost and LIFE_RECOVERY_WORSE.search(line))
+                                     or (mom_held and ES_WORSE.search(line)))
 
 
 # (FINALIZE5; AUDIT86 A67-179, the manager 11 Dec 23:59) the quick fill keeps a node that isn't a loss, and the score is
@@ -295,10 +320,11 @@ class Tree:
         cap = getattr(getattr(self, "build", None), "cost_cap_paid", None)
         binding = MANA_ECONOMY_JUDGED and cap is not None and cap < 1.0
         life_cost = Tree.pays_life(self)  # (SEARCHB35 row 3: cost_cap_line's Life recovery lines)
+        mom_held = Tree.holds_mom(self)  # (SEARCHB35 item 2a: ES_WORSE's note)
         out = set()
         for i in ids:
             for line in (conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []):
-                if cost_cap_line(line, binding, life_cost):
+                if cost_cap_line(line, binding, life_cost, mom_held):
                     out.add(i)
                     break
         return out
@@ -308,6 +334,17 @@ class Tree:
         stats = getattr(getattr(self, "build", None), "stats", None) or {}
         try:
             return float(stats.get("LifePerSecondCost") or 0.0) > 0.0
+        except (TypeError, ValueError):
+            return False
+
+    def holds_mom(self) -> bool:
+        """(SEARCHB35 item 2a: ES_WORSE's note) the build holds a Mind over Matter share now (recovery.mom_shares on the
+        scored stats: PoB's sharedMindOverMatter / {Type}MindOverMatter)."""
+        from builder.search import recovery
+
+        stats = getattr(getattr(self, "build", None), "stats", None) or {}
+        try:
+            return max(recovery.mom_shares(stats).values()) > 0.0
         except (TypeError, ValueError):
             return False
 
@@ -776,13 +813,15 @@ class Tree:
         """(SEARCHB35, F42: MANA_FIRST_REJUDGE's note) each allocated passive that puts damage on Mana before Life is
         dropped (with its travel nodes), the freed points spent again (floors repaired to the shortfall the build had,
         grow, attributes) and the build resolved; kept only if no further from the request and scoring higher, else the
-        build goes back. One row per try: {"node", "name", "points", "score", "gain", "shortfall", "kept"}."""
+        build goes back. One row per try: {"node", "name", "points", "score", "gain", "shortfall", "kept"}. (Row 3 and
+        item 2: the keystones whose lines worsen the cost cap too, then up to MANA_FIRST_MINOR other such nodes.)"""
         from builder.search.state import OutOfTime
 
         rows: list[dict] = []
         if not MANA_FIRST_REJUDGE or self.resolve is None:
             return rows
         tried: set[int] = set()
+        minors = 0
         while clock.now() < deadline:
             allocated = self.build.call("allocatedNodes")["nodes"]
             names = {n["id"]: n.get("name") for n in allocated}
@@ -791,8 +830,16 @@ class Tree:
             # pass calls this, and only a change elsewhere, gear above all, can make the drop pay)
             seen = self.__dict__.setdefault("mana_first_seen", {})
             state = (frozenset(names), round(self.build.score, 6))
-            ids = sorted(i for i in self.mana_first_nodes(names, types)
-                         if i not in tried and i not in self.protected() and seen.get(i) != state)
+            open_ = {i for i in names if i not in tried and i not in self.protected() and seen.get(i) != state}
+            ids = sorted(self.mana_first_nodes(open_, types))
+            # (SEARCHB35 item 2b: MANA_FIRST_MINOR's note) then the other drawback nodes, the longest untried first, at
+            # most MANA_FIRST_MINOR a call
+            if not ids and minors < MANA_FIRST_MINOR:
+                last = self.__dict__.setdefault("mana_first_last", {})
+                ids = sorted(self.mana_first_nodes(open_, types, minor=True), key=lambda i: (last.get(i, -1), i))
+                if ids:
+                    minors += 1
+                    last[ids[0]] = self.round
             if not ids:
                 break
             node_id = ids[0]
@@ -805,6 +852,8 @@ class Tree:
             lost.add(node_id)  # (floor_step leaves it out for this try: the try is the build without it)
             try:
                 self.build.allocate(remove=sorted(branch))
+                # (PoB deallocates what hung off it too: the points the try really freed)
+                freed = len(names) - len(self.build.call("allocatedNodes")["nodes"])
                 self.round += 1
                 self.allocations_since_full = FULL_EVERY
                 self.resolve()
@@ -821,7 +870,7 @@ class Tree:
                     lost.discard(node_id)
             score, short = self.build.score, self.shortfall()
             kept = self.points_left() >= 0 and short <= best_short + EPSILON and score > best_score + EPSILON
-            rows.append({"node": node_id, "name": names.get(node_id), "points": len(branch),
+            rows.append({"node": node_id, "name": names.get(node_id), "points": freed,
                          "score": round(score, 4), "gain": round(score - best_score, 4), "shortfall": round(short, 4),
                          "kept": kept})
             if not kept:
@@ -832,23 +881,26 @@ class Tree:
                 seen[node_id] = state
         return rows
 
-    def mana_first_nodes(self, ids, types: dict | None = None) -> set[int]:
+    def mana_first_nodes(self, ids, types: dict | None = None, minor: bool = False) -> set[int]:
         """(SEARCHB35) the nodes here whose lines put damage on Mana before Life (MANA_BEFORE_LIFE: the keystone, the
         "N% of Damage is taken from Mana before Life" notables, the per-type lines), conquered lines read as PoB holds
         them; (row 3) with the KEYSTONES (`types`: id -> PoB node type) whose lines worsen the cost cap whatever binds
         (cost_cap_line with binding off: Eldritch Battery, Blood Magic; Vaal Pact / Eternal Youth while the build pays
-        Life). Other such nodes (small drawbacks, "N% of Mana Costs Converted to Life Costs" travel nodes) are not
-        re-tried: each try costs two resolves and a grow, every pass (LOW; the prune's what-ifs don't re-read the cap
-        either, so one taken while it paid and no longer paying stays: UNVERIFIED how often)."""
+        Life; Zealot's Oath / Scarred Faith / Eternal Youth while Mind over Matter is held). `minor`: instead the OTHER
+        nodes whose lines worsen it (small drawbacks, "N% of Mana Costs Converted to Life Costs" travel nodes, "reduced
+        maximum Energy Shield" under Mind over Matter), which mana_first_rejudge tries a few a call (MANA_FIRST_MINOR)."""
         nodes, conquered = self.ctx.nodes, self.conquered_lines()
-        life_cost = Tree.pays_life(self)
+        life_cost, mom_held = Tree.pays_life(self), Tree.holds_mom(self)
         out = set()
         for i in ids:
             lines = conquered[i] if i in conquered else nodes.get(i, {}).get("stats") or []
             if any(MANA_BEFORE_LIFE.search(line or "") for line in lines):
-                out.add(i)
-            elif (COST_POOL_JUDGED and (types or {}).get(i) == "Keystone"
-                  and any(cost_cap_line(line, False, life_cost) for line in lines)):
+                major = True
+            elif COST_POOL_JUDGED and any(cost_cap_line(line, False, life_cost, mom_held) for line in lines):
+                major = (types or {}).get(i) == "Keystone"
+            else:
+                continue
+            if major != minor:
                 out.add(i)
         return out
 

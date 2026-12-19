@@ -119,3 +119,20 @@ def test_the_pass_and_the_finish_run_it():
     assert 'steps.insert(1, ("mana first", rejudge, (deadline,)))' in blocks
     fin = inspect.getsource(inner.finalize_task)
     assert fin.index("search.spend_ascendancy()") < fin.index("mana_first_rejudge") < fin.index("final_regrow(")
+
+
+def test_the_minor_drawbacks_are_tried_a_few_a_call(monkeypatch):
+    """(item 2b) non-keystone drawback nodes: at most MANA_FIRST_MINOR a call, the longest untried first."""
+    lines = {**LINES, 30: ["8% of Skill Mana Costs Converted to Life Costs"],
+             20: ["20% increased Lightning Damage", "10% less Mana Recovery Rate"]}
+    monkeypatch.setattr(tree_mod, "MANA_FIRST_MINOR", 1)
+    build = FakeBuild({20, 30}, lambda alloc: 100.0 + len(alloc), lambda alloc: 0.0)
+    tree = FakeTree(build, budget=2)
+    tree.ctx.nodes = {i: {"stats": v} for i, v in lines.items()}
+    rows = tree.mana_first_rejudge(float("inf"))
+    assert [(r["node"], r["kept"]) for r in rows] == [(20, False)]  # (one a call: the lower id first, none untried)
+    rows = tree.mana_first_rejudge(float("inf"))
+    assert [(r["node"], r["kept"]) for r in rows] == [(30, False)]  # (the next call: the other one)
+    assert build.alloc == {20, 30}
+    monkeypatch.setattr(tree_mod, "MANA_FIRST_MINOR", 0)
+    assert tree.mana_first_rejudge(float("inf")) == []

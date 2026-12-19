@@ -69,3 +69,46 @@ def test_the_rejudge_retries_the_keystones_only():
     assert tree_mod.Tree.mana_first_nodes(_tree(0.0), list(LINES), TYPES) == {51749, 57513, 45918}
     assert tree_mod.Tree.mana_first_nodes(_tree(12.0), list(LINES), TYPES) == {51749, 57513, 33369, 45918}
     assert tree_mod.Tree.mana_first_nodes(_tree(12.0), list(LINES)) == {45918}  # (no types: Mind over Matter lines)
+
+
+# (item 2a) Energy Shield cuts while Mind over Matter is held; (item 2b) the non-keystone drawbacks
+ES_LINES = ["Energy Shield does not Recharge",  # Zealot's Oath 52, Scarred Faith 49547
+            "You cannot Recover Energy Shield from Regeneration",  # Scarred Faith
+            "Life Recharges instead of Energy Shield",  # Eternal Youth 33404
+            "10% reduced Energy Shield Recharge Rate",  # Convalescence 36623
+            "20% reduced maximum Energy Shield",  # Core of the Guardian 6133
+            "25% reduced Armour, Evasion and Energy Shield"]  # Cooked 56776
+ES_NOT = ["Enemies you Curse cannot Recharge Energy Shield",  # Fated End
+          "20% faster start of Energy Shield Recharge when not on Full Life",
+          "-1 second to base Energy Shield Recharge delay",
+          "Sacrificing Energy Shield does not interrupt Recharge",
+          "30% increased maximum Energy Shield"]
+
+
+def test_energy_shield_cuts_only_while_mind_over_matter_is_held():
+    for line in ES_LINES:
+        assert cost_cap_line(line, False, False, mom_held=True), line
+        assert not cost_cap_line(line, False, False, mom_held=False), line
+    for line in ES_NOT:
+        assert not cost_cap_line(line, False, True, mom_held=True), line
+
+
+ES_TREE = {52: ["Excess Life Recovery from Regeneration is applied to Energy Shield", "Energy Shield does not Recharge"],
+           6133: ["20% reduced maximum Energy Shield"], 9: ["20% increased Lightning Damage"],
+           43324: ["8% of Skill Mana Costs Converted to Life Costs"]}
+ES_TYPES = {52: "Keystone", 6133: "Notable", 9: "Notable", 43324: "Normal"}
+
+
+def _es_tree(mom):
+    return SimpleNamespace(ctx=SimpleNamespace(nodes={i: {"stats": v} for i, v in ES_TREE.items()}),
+                           conquered_lines=lambda: {},
+                           build=SimpleNamespace(cost_cap_paid=1.0, stats={"sharedMindOverMatter": mom}))
+
+
+def test_the_judge_and_the_rejudge_read_mind_over_matter_from_the_stats():
+    assert tree_mod.Tree.mana_before_life(_es_tree(100), list(ES_TREE)) == {52, 6133, 43324}
+    assert tree_mod.Tree.mana_before_life(_es_tree(0), list(ES_TREE)) == {43324}
+    assert tree_mod.Tree.mana_first_nodes(_es_tree(100), list(ES_TREE), ES_TYPES) == {52}
+    assert tree_mod.Tree.mana_first_nodes(_es_tree(100), list(ES_TREE), ES_TYPES, minor=True) == {6133, 43324}
+    assert tree_mod.Tree.mana_first_nodes(_es_tree(0), list(ES_TREE), ES_TYPES, minor=True) == {43324}
+    assert tree_mod.Tree.mana_first_nodes(_tree(12.0), list(LINES), TYPES, minor=True) == {43324}
