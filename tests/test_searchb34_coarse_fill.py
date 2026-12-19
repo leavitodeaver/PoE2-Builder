@@ -325,3 +325,34 @@ def test_passives_go_through_the_search_s_tree_grow_not_the_quick_fill(search, m
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert grown and row["filled"]["passives"] == 6
     assert any(p["kind"] == "passives" and p["pick"] == ["6 passive point(s) grown"] for p in search.coarse_parts)
+
+
+def test_a_part_tried_and_left_open_isnt_tried_again_until_it_changes(search, monkeypatch):
+    calls = []
+    monkeypatch.setattr(search.gems, "light_fill", lambda deadline=None: calls.append(1) or {})  # (keeps nothing)
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert len(calls) == 1 and any(k.startswith("s:1:") for k in search.coarse_tried)
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)  # (the same state: skipped)
+    assert len(calls) == 1 and row["before"]["sockets"] == 5 and not row["whole"]
+    saved = coarse_fill.state(search)  # (the tried keys travel with the line)
+    other = FakeSearch()
+    coarse_fill.load(other, saved)
+    assert other.coarse_tried == search.coarse_tried and all(p["kind"] != "_tried" for p in other.coarse_parts)
+    search.build.gems[1].append("X")  # (the group changed: tried again)
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert len(calls) == 2
+
+
+def test_a_step_cut_by_its_window_isnt_marked_tried(search, monkeypatch):
+    def slow(deadline=None):
+        coarse_fill.clock.now  # noqa: B018
+        return {}
+
+    monkeypatch.setattr(search.gems, "light_fill", slow)
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="x", raw="x")
+    monkeypatch.setattr(coarse_fill, "_run_step", lambda s, name, end, found, rows: None)
+    t = [0.0]
+    monkeypatch.setattr(coarse_fill.clock, "now", lambda: t.__setitem__(0, t[0] + 60.0) or t[0])
+    coarse_fill.coarse_pass(search, 100.0)
+    assert not getattr(search, "coarse_tried", set())

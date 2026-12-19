@@ -166,6 +166,40 @@ def census(search: Any) -> dict:
     return out
 
 
+def _spent(search: Any) -> float:
+    try:
+        return round(float(search.build.spent()), 1)
+    except Exception:
+        return 0.0
+
+
+def part_keys(search: Any, found: dict) -> dict[str, list[tuple[str, Any]]]:
+    """Each open part as (key, item) per step: a key changes when the part's own state does (a group's gems; a slot's or
+    a jewel socket's budget spent so far; the points left and the budget), so a part the coarse pass tried and left open
+    is tried again only after something it depends on moved."""
+    spent = _spent(search)
+    return {"supports": [(f"s:{x['index']}:{'|'.join(x['gems'])}", x) for x in found["supports"]],
+            "gear": [(f"g:{slot}:{spent}", slot) for slot in found["gear"]],
+            "jewels": [(f"j:{socket}:{spent}", socket) for socket in found["jewels"]],
+            "passives": [(f"p:{found['passives']}:{spent}", found["passives"])] if found["passives"] > 0 else []}
+
+
+def untried(search: Any, found: dict) -> dict:
+    """`found` less the parts the coarse pass already tried and left open at the same state (search.coarse_tried):
+    THE USER's 26 Nov rule, no repeated tries at an unchanged build state (POE2T33863: each later top-up spent 33-37 s
+    re-trying the same sockets and the same unfillable jewel socket, all of it taken from the fine pass)."""
+    tried = getattr(search, "coarse_tried", None) or set()
+    if not tried:
+        return found
+    keys = part_keys(search, found)
+    out = dict(found)
+    for step in ("supports", "gear", "jewels"):
+        out[step] = [item for key, item in keys[step] if key not in tried]
+    if keys["passives"] and keys["passives"][0][0] in tried:
+        out["passives"] = 0
+    return out
+
+
 def whole(found: dict) -> bool:
     """No socket, gear slot, passive point or jewel socket open."""
     return not (found["supports"] or found["gear"] or found["passives"] or found["jewels"])
@@ -299,6 +333,8 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
     rows: list = []
     found = census(search)
     before = _counts(found)
+    found = untried(search, found)
+    ran: list[str] = []  # (the steps that ended inside their window: what they left open was really tried)
     filled: dict[str, Any] = {}
     cut: list[str] = []
     parts = getattr(search, "coarse_parts", None)
@@ -318,7 +354,10 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
             step_end = end
         snap = search.build.snapshot()
         try:
+            had_work = _open_for(name, found)
             got = _run_step(search, name, step_end, found, rows)
+            if had_work and clock.now() < step_end:
+                ran.append(name)
         except (PobError, Cancelled) as error:
             search.build.restore(snap)
             rows.append([f"{name} (coarse) stopped: {type(error).__name__}; the build as it was",
@@ -328,8 +367,14 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
             continue
         if got:
             filled[name] = got
-        found = census(search)
+        found = untried(search, census(search))
     after_found = census(search)
+    tried = getattr(search, "coarse_tried", None)
+    if tried is None:
+        tried = search.coarse_tried = set()
+    for step, keyed in part_keys(search, after_found).items():
+        if step in ran:
+            tried.update(key for key, _ in keyed)
     _record_parts(search, parts, filled, supports_before, gear_before)
     row = {"where": where, "seconds": round(clock.now() - started, 2), "before": before,
            "after": _counts(after_found), "filled": _plain(filled), "whole": whole(after_found), "cut": cut,
@@ -430,11 +475,16 @@ def mark_gear_round(search: Any, slots: list[str], before: str | None, after: st
 
 
 def state(search: Any) -> list[dict]:
-    return [dict(p) for p in getattr(search, "coarse_parts", None) or []]
+    """The coarse picks, and (one row of kind "_tried") the parts tried and left open, for the line's next task."""
+    tried = sorted(getattr(search, "coarse_tried", None) or ())
+    return [dict(p) for p in getattr(search, "coarse_parts", None) or []] + (
+        [{"kind": "_tried", "keys": tried}] if tried else [])
 
 
 def load(search: Any, saved: Any) -> None:
-    search.coarse_parts = [dict(p) for p in saved or []]
+    rows = [dict(p) for p in saved or []]
+    search.coarse_parts = [p for p in rows if p.get("kind") != "_tried"]
+    search.coarse_tried = {k for p in rows if p.get("kind") == "_tried" for k in p.get("keys") or []}
 
 
 # The end: what the fine pass didn't reach, and the safety net --------------------------------------------------------
