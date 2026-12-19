@@ -24019,6 +24019,9 @@ class Assumptions:
         except (AttributeError, KeyError, TypeError):  # (a stand-in build in a unit test)
             # (MECHC78: the switch survives a feed that fails; POE2T0707 found it lost on Boyfist's settle path)
             feed = {models.GLORY_OFF: off} if off else {}
+        kill_supported = self._glory_kill_supported()  # (GEMR34: models.GLORY_KILL_SUPPORTED's note)
+        if kill_supported:
+            feed = {**feed, models.GLORY_KILL_SUPPORTED: kill_supported}
         supported = self._glory_supported()  # (MECHC79: models.GLORY_SUPPORTED's note)
         if supported:
             feed = {**feed, models.GLORY_SUPPORTED: supported}
@@ -24048,6 +24051,28 @@ class Assumptions:
             for gem in gems if supports else []:
                 if not gem.get("support") and gem["name"] not in models.GLORY_FROM_LIFE:
                     found[gem["name"]] = tuple(dict.fromkeys((*found.get(gem["name"], ()), *supports)))
+        return found
+
+    def _glory_kill_supported(self) -> dict:
+        """(GEMR34; models.GLORY_KILL_SUPPORTED's note) {skill: Glory a kill} from each enabled support in
+        models.KILL_GLORY_SUPPORTS, to its group's enabled active skills; {} for a stand-in build with no groups."""
+        groups = getattr(self.build, "groups", None)
+        if not callable(groups):
+            return {}
+        try:
+            listed = groups()
+        except (AttributeError, KeyError, TypeError):
+            return {}
+        found: dict = {}
+        for group in listed or []:
+            if group.get("enabled") is False:
+                continue
+            gems = [g for g in group.get("gems") or [] if g.get("enabled", True)]
+            n = sum(models.KILL_GLORY_SUPPORTS[g["name"]] for g in gems
+                    if g.get("support") and g.get("name") in models.KILL_GLORY_SUPPORTS)
+            for gem in gems if n > 0 else []:
+                if not gem.get("support"):
+                    found[gem["name"]] = found.get(gem["name"], 0.0) + n
         return found
 
     def _glory_side_life(self, supported: dict) -> dict:

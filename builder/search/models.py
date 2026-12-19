@@ -36992,10 +36992,25 @@ GLORY_BOOSTED_KEY = "_boosted_share"  # (= r10_models10.BOOSTED_KEY: (b, how))
 # implicit table). Read as each Glory skill gaining N a kill (the generic "generate", as GLORY_FLAT's "Skills which
 # require Glory generate": MEDIUM), at the enemies the build kills a second (Assumptions.glory_stats' GLORY_KILLS_KEY:
 # build.kills[0], models.kill_rate: the boss preset's adds or a mapping request's packs; a lone boss 0, said: its own
-# death ends the fight). Not scaled by "increased Glory generation" (the flat lines' lower reading). Not read here: the
-# support's "Supported Skills generate N Glory when you kill an enemy" (one supported skill's; a gem line, not this text).
+# death ends the fight). Not scaled by "increased Glory generation" (the flat lines' lower reading). The support's
+# "Supported Skills generate N Glory when you kill an enemy" (one supported skill's; a gem line, not this text): GEMR34's
+# GLORY_KILL_SUPPORTED below.
 GLORY_KILL = re.compile(r"^generate (\d+(?:\.\d+)?) glory when you kill an enemy$", re.I)
 GLORY_KILLS_KEY = "_glory_kills"  # ((enemies killed a second, how), Assumptions.glory_stats from build.kills)
+# (GEMR34; the manager 18 Dec 04:03 FOR GEM, from MECHR34: an UNDERCOUNT, no reader) The support's form: Glorious
+# Carnage (SupportGloryOnKillPlayer, 1.0 game-27491293 sup_str.lua: constant gain_X_glory_when_an_enemy_is_killed 1;
+# gem_stat_descriptions "Supported Skills generate {0} Glory when you kill an enemy"; it requires SkillType.CanGainGlory)
+# gives ONLY the skill it supports N Glory a kill (RESEARCH127 E6, MEDIUM-LOW: the supported skill's own pool; a kill
+# after its instance ends leans counting). Read with GLORY_KILL's kills (GLORY_KILLS_KEY: the boss preset's adds, a lone
+# boss 0, said), added to the global line's N for that skill only, not scaled by increased Glory generation (the same
+# lower reading). GLORY_KILL_SUPPORTED holds {supported skill: N} (Assumptions._glory_kill_supported, from the build's
+# enabled groups). The stat's carriers (checked: gain_X_glory_when_an_enemy_is_killed, Stats row 27490, over every
+# game-27491293 table with a stat column, scratch/gemr34/statuse.py): GrantedEffectStatSets SupportGloryOnKillPlayer (the
+# one skill / support carrier: this map); Mods GloryOnKill1 / GloryOnKill2 / MaceImplicitGloryOnKill1 /
+# AssassinCoinWeaponMasteryRuin2 and PassiveSkills AscendancyDuelist1Style1Choice1Notable2 / Style3Choice3Notable2, which
+# show the global text (stat_descriptions) and are GLORY_KILL's above. poe2db not read: UNVERIFIED there.
+KILL_GLORY_SUPPORTS = {"Glorious Carnage": 1.0}
+GLORY_KILL_SUPPORTED = "_glory_kill_supported"
 
 
 def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | None = None,
@@ -37387,17 +37402,21 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             else:
                 how += (f"; 'Skills gain {lines['boosted']:g} Glory when you use a Boosted Skill': 0 (no Boosted use "
                         f"of the main skill: {b_how})")
-        if lines.get("kill"):  # (MECHR34: GLORY_KILL's note)
+        sup_kill = number((stats.get(GLORY_KILL_SUPPORTED) or {}).get(name))  # (GEMR34: GLORY_KILL_SUPPORTED's note)
+        per_kill = number(lines.get("kill")) + sup_kill
+        if per_kill > 0:  # (MECHR34: GLORY_KILL's note)
             kills, kills_how = stats.get(GLORY_KILLS_KEY) or (0.0, "the build's kill rate wasn't read")
             kills = max(number(kills), 0.0)
+            said = " + ".join(([f"'Generate {lines['kill']:g} Glory when you kill an enemy'"] if lines.get("kill") else [])
+                              + ([f"its support's 'Supported Skills generate {sup_kill:g} Glory when you kill an enemy'"]
+                                 if sup_kill > 0 else []))
             if kills > 0:
-                glory += lines["kill"] * kills
+                glory += per_kill * kills
                 gain_events += kills
-                extra.append(f"+{lines['kill'] * kills:.2f}/s from kills ({kills:.2f} enemies killed/s: {kills_how}; "
-                             f"{lines['kill']:g} Glory each)")
+                extra.append(f"+{per_kill * kills:.2f}/s from kills ({kills:.2f} enemies killed/s: {kills_how}; "
+                             f"{per_kill:g} Glory each: {said})")
             else:
-                how += (f"; 'Generate {lines['kill']:g} Glory when you kill an enemy': 0 (no enemy killed during the "
-                        f"fight: {kills_how})")
+                how += f"; {said}: 0 (no enemy killed during the fight: {kills_how})"
         if marked > 0:  # (MECHC26, H3-4: Quipolatl's Thesis)
             gain = marked / glory_kinds * lines["mark"] * cost * lines.get("store", 1.0)  # (R10 MECHCB1: line 625)
             glory += gain
