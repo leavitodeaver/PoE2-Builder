@@ -1071,6 +1071,22 @@ def reapply_fresh_on(on: bool | None = None) -> bool:
 # of the task's time, at least STOP_GRACE_MIN seconds, so a step that watches the deadline itself finishes normally
 STOP_GRACE_SHARE = 0.01
 STOP_GRACE_MIN = 2.0
+# (SEARCHB36, the manager 19 Dec 15:28, from ROLES15) The hard stop armed BEFORE a task's first step when the task starts
+# from a whole build (a line's loaded state, a seed, finalize's polish): its boundary is the build as the task got it.
+# Before, Search.step armed it only after a step had finished, so a task's first step could never be cut (run1 round 4:
+# the resumed supports step ran 86-128 s past its deadline). A fresh build (Search.setup) still waits for its first step
+# (POE2T194: there is no whole build to go back to). A step the early stop cut as the task's first step runs uncut the
+# next time it comes first (Search.first_cut, carried in the line's state), so a step longer than a task still finishes
+# once and a line never loops on it. POE2_SEARCH_ARM_FIRST_STEP=0: as before
+ARM_FIRST_STEP = os.environ.get("POE2_SEARCH_ARM_FIRST_STEP", "1") != "0"
+
+
+def arm_first(search: Any, start: dict | None) -> bool:
+    """(ARM_FIRST_STEP) Whether Search._ascend arms the hard stop before the task's first step: the switch on, a whole
+    build to go back to (`start`, from a load or a seed), and the line's last task didn't end with the early stop cutting
+    its first step (that step now runs uncut once)."""
+    return (ARM_FIRST_STEP and start is not None and bool(getattr(search, "whole_start", False))
+            and getattr(search, "first_cut", None) is None)
 RESULT_FIELDS = sorted(set(FACT_FIELDS) | set(SUSTAIN_FIELDS) | set(MODEL_FIELDS) | set(DARKNESS_FIELDS) | set(CLEAR_FIELDS)
                        | set(RECOVERY_INPUTS) | {
     "TotalDPS", "TotalDotDPS", "Spirit", "TotalEHP", "Speed", "CritChance", "HitChance",
@@ -1248,6 +1264,9 @@ class Search:
         self.skipped: dict[str, int] = {}  # (IDLE_SKIP: phase -> times this task skipped it, in the task's event)
         self.idle: dict[str, list[int]] = {}  # (SEARCH35, IDLE_SKIP: phase -> [runs in a row with no gain, times skipped])
         self.current_step: str | None = None
+        self.whole_start = False  # (ARM_FIRST_STEP: the build is whole before any step: load, setup_seed)
+        self.first_cut: str | None = None  # (ARM_FIRST_STEP: the step the early stop cut as a task's first, if any)
+        self.task_steps = 0  # (ARM_FIRST_STEP: steps this task finished)
         self.kick_kinds: dict[str, int] = {}
         self.kicked: set[str] = set()  # blocks a kick disturbed, swept fully on the next pass
 
@@ -1625,6 +1644,7 @@ class Search:
         the price table; the code's other items count as the user's own (no price)."""
         build, sk, ctx = self.build, self.skeleton, self.ctx
         build.phase = "seed"
+        self.whole_start = True  # (ARM_FIRST_STEP: the seed is a whole build)
         filters = ctx.compiled.filters
         seed_xml = codes.decode(ctx.request.seed_code)
         loaded = build.call("loadXml", xml=seed_xml)
@@ -2223,7 +2243,7 @@ class Search:
             "upkeep_rows": copy.deepcopy(self.upkeep_rows),
             "upkeep_dropped": copy.deepcopy(getattr(self, "upkeep_dropped", None) or {}),
             "line": {"passes": self.line_passes, "step": self.resume_step, "sweep": self.resume_sweep,
-                     "short": self.line_short,
+                     "short": self.line_short, "first_cut": self.first_cut,
                      "kicked": sorted(self.kicked), "rebuilt": self.gems.rebuilt, "curses_tried": self.gems.curses_tried,
                      "tree_rebuilt": self.tree_rebuilt, "fill_seen": copy.deepcopy(self.fill_seen),
                      "idle": copy.deepcopy(self.idle), "empty_gear": self.empty_gear_done} if PERSIST_LINES else None,
@@ -2306,6 +2326,7 @@ class Search:
         self.build.squire_gear = dict(state.get("squire_gear") or {})  # (ITEMS22: Build.call re-applies them after the load)
         self.build.coins = [dict(c) for c in state.get("coins") or []]  # (ITEMS24: so does it Prospero's Coins)
         self.build.call("loadXml", xml=state["xml"])
+        self.whole_start = True  # (ARM_FIRST_STEP: a line's state is a whole build)
         _put_virtual_state(self.build, state.get("virtual"))  # (R10 NEWS3: loadXml cleared the virtual ascendancy)
         self.correct_passives()
         self.build.equipped = dict(state["equipped"])
@@ -2352,6 +2373,7 @@ class Search:
         if line:
             self.line_passes, self.resume_step, self.resume_sweep = line["passes"], line["step"], line["sweep"]
             self.line_short = line.get("short")
+            self.first_cut = line.get("first_cut")
             self.kicked.update(line.get("kicked") or [])
             self.gems.rebuilt = bool(line.get("rebuilt"))  # (the support rebuild: once per line, SEARCH_PLAN.md §6)
             self.gems.curses_tried = bool(line.get("curses_tried"))  # (the seeded curse trial: once per line, SEARCH29)
@@ -5879,6 +5901,7 @@ class Search:
             # boundary; counted, it showed as losses of ln 10-13 in steps that keep only gains, POE2T205)
             if not stopped:
                 entry[2] += self.build.score - before
+                self.task_steps += 1
             if self.deadline is not None and now > self.deadline:
                 self.overrun[phase] = round(max(self.overrun.get(phase, 0.0), now - max(started, self.deadline)), 2)
         if self.deadline is not None and (self.boundary is None or self.build.score != before):
@@ -6306,6 +6329,8 @@ class Search:
             # engine: back to where the last step left the build, then the usual best-of below
             self.build.restore(self.boundary)  # (armed only once there is one)
             best, start = self._kept
+            # (ARM_FIRST_STEP: a cut first step runs uncut the next time it comes first)
+            self.first_cut = self.current_step if self.task_steps == 0 else None
             if self.current_step is not None:  # (M1: the line's next task runs the stopped step again)
                 self.resume_step, self.current_step = self.current_step, None
         finally:
@@ -6342,6 +6367,11 @@ class Search:
         self.deadline, self.boundary, self._kept = deadline, None, (best, start)
         self.task_start, self.tail_done = clock.now(), False  # (TASK_TAIL: the task's kept-back time, once a task)
         self.stop_at = deadline + max(STOP_GRACE_MIN, STOP_GRACE_SHARE * max(0.0, deadline - clock.now()))
+        self.task_steps = 0
+        if arm_first(self, start):
+            self.boundary = start  # (ARM_FIRST_STEP: the build as the task got it; Search.run's snapshot)
+            self.build.stop_at = self.stop_at
+        self.first_cut = None  # (read once: the step it named runs uncut this time, or the line has moved past it)
         # (the line's last finished pass, carried across its tasks: Search.line_short; a task of its own without M1)
         last_short = self.line_short if PERSIST_LINES and self.line_short is not None else float("inf")
         while clock.now() < deadline:
