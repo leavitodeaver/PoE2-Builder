@@ -824,14 +824,26 @@ def mark_gear_round(search: Any, slots: list[str], before: str | None, after: st
 def state(search: Any) -> list[dict]:
     """The coarse picks, and (one row of kind "_tried") the parts tried and left open, for the line's next task."""
     tried = sorted(getattr(search, "coarse_tried", None) or ())
+    # (POE2T33895: the line's next task re-swept a side group whose every pick had cost it ~0.55 score, 44 s of its 90
+    # for nothing: the groups swept as they stand travel with the line too)
+    swept = sorted(f"{i}:" + "|".join(names) for i, names in getattr(search, "coarse_swept", None) or ())
     return [dict(p) for p in getattr(search, "coarse_parts", None) or []] + (
-        [{"kind": "_tried", "keys": tried}] if tried else [])
+        [{"kind": "_tried", "keys": tried}] if tried else []) + ([{"kind": "_swept", "keys": swept}] if swept else [])
 
 
 def load(search: Any, saved: Any) -> None:
     rows = [dict(p) for p in saved or []]
-    search.coarse_parts = [p for p in rows if p.get("kind") != "_tried"]
+    search.coarse_parts = [p for p in rows if p.get("kind") not in ("_tried", "_swept")]
     search.coarse_tried = {k for p in rows if p.get("kind") == "_tried" for k in p.get("keys") or []}
+    search.coarse_swept = set()
+    for p in rows:
+        if p.get("kind") == "_swept":
+            for k in p.get("keys") or []:
+                i, _, names = str(k).partition(":")
+                try:
+                    search.coarse_swept.add((int(i), tuple(names.split("|")) if names else ()))
+                except ValueError:
+                    continue
 
 
 # The end: what the fine pass didn't reach, and the safety net --------------------------------------------------------

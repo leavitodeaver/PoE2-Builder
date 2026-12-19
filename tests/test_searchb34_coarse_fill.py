@@ -613,3 +613,14 @@ def test_a_step_that_fills_moves_the_hard_stop_boundary(search):
     search.checkpoint = lambda: marks.append(list(search.build.gems[1]))
     coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert ["Sandblast", "A", "B", "C", "D", "E"] in marks
+
+
+def test_the_swept_groups_travel_with_the_line(search):
+    # (POE2T33895) the next task doesn't re-sweep a group swept as it stands
+    search.gems.options = ()
+    coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0)
+    other = FakeSearch()
+    coarse_fill.load(other, coarse_fill.state(search))
+    assert other.coarse_swept == search.coarse_swept and all(p["kind"] != "_swept" for p in other.coarse_parts)
+    other.gems.options = ("A",)
+    assert coarse_fill.sweep(other, coarse_fill.clock.now() + 100.0) == {}
