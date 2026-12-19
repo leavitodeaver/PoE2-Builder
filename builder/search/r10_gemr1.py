@@ -8,7 +8,7 @@ import math
 import re
 
 from builder import rules10
-from builder.search.models import number
+from builder.search.models import entry_count, number
 
 # Quench (1.0 support; the overlay game-27404403 sup_dex.lua SupportQuenchPlayer, gemFamily Quench): "Supports both
 # Buried Blade and skills which Trigger it, causing the Triggering Skill to consume a Frenzy Charge if possible to Gain
@@ -3814,7 +3814,7 @@ def siege_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict], lis
         mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", 100 * (time_part - 1), main.name,
                                                        tag=SIEGE_ENTRY), time_part))
     entries = [e for e in stats.get("SkillDPS") or [] if e.get("name") == SIEGE_DASH]
-    cut = sum(number(e.get("dps")) * (number(e.get("count")) or 1.0) for e in entries)
+    cut = sum(number(e.get("dps")) * entry_count(e.get("count")) for e in entries)  # (TRAIN186: FIXUP7, a 0 count adds 0)
     o_n, o_hits, o_cycle = siege_plan(top, ratio, cooldown, attack_time, start, end, not head)
     reading = "from the use's start" if head else "after the release"
     other = "after the release" if head else "from the use's start"

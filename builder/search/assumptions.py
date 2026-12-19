@@ -16345,7 +16345,7 @@ class Assumptions:
                     str(mr25vb_amb.get("how") or ""))
                 # (PoB's own entry goes to 0 and the bursts are added at the share, so the main-skill score, which
                 # never read the group-mate entry, and Full DPS agree; the what-if follows the main's TotalDPS)
-                mr25vb_dps = sum(number(e.get("dps")) * (e.get("count") or 1) for e in build.call(
+                mr25vb_dps = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in build.call(  # (TRAIN186: FIXUP7)
                     "stats", fields=["SkillDPS"]).get("SkillDPS") or [] if e.get("name") == mechr1.VIRULENT)
                 mr25vb_share = number(mr25vb_note["full_dps"][mechr1.VIRULENT])
                 mr25vb_main = number(build.call("stats", fields=["TotalDPS"]).get("TotalDPS"))
