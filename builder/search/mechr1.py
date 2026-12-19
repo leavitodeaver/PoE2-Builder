@@ -736,19 +736,42 @@ def blinded_presence_mods(texts, metres: float, presence: float) -> tuple[list[d
 # RequiresShield skill type (ModParser "cannot use shield skills" = SkillType.RequiresShield), carried by Shield Charge,
 # Shield Wall, Resonating Shield ... So: Damage INC on every enabled skill of the build with RequiresShield; Mighty
 # Tower's per 2% at PoB's Attack Block chance (BlockChance), floor(block / 2) x N.
+# (MECHR42, a DOUBLE MODEL on the tree: OVER) The ledger's tree10-c tread3-shield-skill-damage rewrites the TREE's line
+# to "if:TreadShieldSkillMain N% increased Damage" (build-wide while the MAIN is a Shield Skill; an `if:` line applies on
+# passives only, never items). So with a Shield Skill main both counted a tree line (MECHR31's "nothing reads them"
+# grepped "with_shield_skills" / the line's words, not the ledger's entries). A tree line the ledger rewrites is left to
+# it while its condition holds (`main` among the Shield Skills); item lines, and every line beside a non-Shield main
+# (the ledger off: a side Shield Skill's own credit), stay read here.
 SHIELD_SKILL_DAMAGE = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage with Shield Skills$", re.I)
 SHIELD_SKILL_PER_BLOCK = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage with Shield Skills per 2% Chance to Block Attack "
                                     r"Damage$", re.I)
 SHIELD_SKILL_ENTRY = "model-mechr31-shield-skill-damage"
 
 
-def shield_skill_mods(texts, shield_skills, block: float) -> tuple[list[dict], list[dict]]:
+def shield_skill_mods(texts, shield_skills, block: float, tree_texts=(), main: str | None = None
+                      ) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the Shield Skill damage lines (see above) on each of `shield_skills` (names with RequiresShield);
-    `block` PoB's Attack Block chance %."""
+    `block` PoB's Attack Block chance %; `tree_texts` the passive tree's lines among `texts` and `main` the main skill's
+    name (MECHR42: a tree line the ledger rewrites is left to it while the main is a Shield Skill)."""
+    from builder import ledger
+
+    texts = [str(t or "").strip() for t in texts or ()]
+    left = 0
+    if main is not None and main in set(shield_skills or ()):
+        for t in (str(x or "").strip() for x in tree_texts or ()):
+            if ((SHIELD_SKILL_DAMAGE.match(t) or SHIELD_SKILL_PER_BLOCK.match(t)) and ledger.translate(t, tree=True)
+                    and t in texts):
+                texts.remove(t)
+                left += 1
     flat = sum(float(m.group(1)) for t in texts or () if (m := SHIELD_SKILL_DAMAGE.match(str(t or "").strip())))
     per = sum(float(m.group(1)) for t in texts or () if (m := SHIELD_SKILL_PER_BLOCK.match(str(t or "").strip())))
     if flat <= 0 and per <= 0:
-        return [], []
+        if not left:
+            return [], []
+        return [], [{"label": "Damage with Shield Skills (tree lines PoB doesn't parse)*", "value": 0,
+                     "confidence": "HIGH", "entry": SHIELD_SKILL_ENTRY,
+                     "basis": (f"{left} tree line(s) read by the ledger's tread3-shield-skill-damage (the main is a "
+                               "Shield Skill): one reader, 0 here (MECHR42)")}]
     steps = int(max(block, 0.0) // 2)
     total = flat + per * steps
     label = "Damage with Shield Skills (tree lines PoB doesn't parse)*"
@@ -1801,6 +1824,14 @@ def soaked_stance_ground(stance: dict[str, tuple], grounds: dict[str, tuple], so
 # Not read here (named): "N% increased Opening Blow Threshold" (UniqueDomhanMonk4: the window's size; which way the
 # threshold moves the 95% is UNVERIFIED), "Freezes / Heavy Stuns targets with Opening Blows", "Gain N Life on dealing an
 # Opening Blow", "N% increased Magnitude of Damaging Ailments you inflict with Opening Blows".
+# (MECHR42, a DOUBLE MODEL: OVER) The ledger already rewrites both lines for PoB: tree10-b tread-b-opening-blows-damage
+# ("... increased Damage with Hits against Enemies on Full Life", TREAD2 2acf80530, 10 Dec) and tree10-c's Critical
+# Damage Bonus entry, on the tree and, where PoB ignores the line, on items (context.corrected_raw: an unconditional
+# rewrite). MECHR31's screen (POE2T32221) put the line on a ring, where no rewrite runs, so it read "PoB parses none".
+# Real PoB POE2T34652 (Boneshatter, First Approach + two Opening Strike Damage, the enemy Full Life box forced on):
+# FullDPS 24.93 without the nodes, 82.74 with them and this model off (the ledger alone), 155.21 with it on (both).
+# So a line a ledger rewrite covers (ledger.translate, tree or item) is left to it (a 0 row); this reads only a line
+# no entry covers (e.g. a decimal value, which the entries' integer patterns don't match).
 OPENING_BLOW_DAMAGE = re.compile(r"^Opening Blows deal (\d+(?:\.\d+)?)% increased Damage$", re.I)
 OPENING_BLOW_CRIT = re.compile(r"^Opening Blows have (\d+(?:\.\d+)?)% increased Critical Damage Bonus$", re.I)
 OPENING_BLOW_ENTRY = "model-mechr31-opening-blows"
@@ -1810,11 +1841,22 @@ def opening_blow_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for the Opening Blow damage lines (the note above); ([], []) without one or under 0.5."""
     if not rules10.on():
         return [], []
+    from builder import ledger
+
     texts = [str(t).strip() for t in texts or ()]
+    ours = [t for t in texts if OPENING_BLOW_DAMAGE.match(t) or OPENING_BLOW_CRIT.match(t)]
+    covered = [t for t in ours if ledger.translate(t, tree=True) or ledger.translate(t)]
+    texts = [t for t in texts if t not in covered]
     dmg = sum(float(m.group(1)) for t in texts if (m := OPENING_BLOW_DAMAGE.match(t)))
     crit = sum(float(m.group(1)) for t in texts if (m := OPENING_BLOW_CRIT.match(t)))
     if dmg <= 0 and crit <= 0:
-        return [], []
+        if not covered:
+            return [], []
+        return [], [{"label": "Opening Blows: their damage lines*", "value": 0, "confidence": "HIGH",
+                     "entry": OPENING_BLOW_ENTRY,
+                     "basis": (f"{len(covered)} line(s) read by the ledger's rewrite (tread-b-opening-blows-damage / "
+                               "tree10-c's Critical Damage Bonus entry: PoB's Full Life Hit lines): one reader, 0 here "
+                               "(MECHR42)")}]
     mods = ([raw_mod("Damage", "INC", dmg, enemy_condition="FullLife", hit_only=True)] if dmg > 0 else []) + (
         [raw_mod("CritMultiplier", "INC", crit, enemy_condition="FullLife", hit_only=True)] if crit > 0 else [])
     parts = ([f"{dmg:g}% increased Damage"] if dmg > 0 else []) + (

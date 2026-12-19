@@ -10163,7 +10163,9 @@ class Assumptions:
             mr31sh_names = [s["name"] for s in skills if not s.get("disabled")
                             and "RequiresShield" in set(skill_types_of(build.ctx, s["name"]))]
             mr31sh_mods, mr31sh_notes = mechr1.shield_skill_mods(
-                line_texts, mr31sh_names, number(build.call("stats", fields=["BlockChance"]).get("BlockChance")))
+                line_texts, mr31sh_names, number(build.call("stats", fields=["BlockChance"]).get("BlockChance")),
+                tree_texts=[e["text"] for e in source_lines if str(e.get("source") or "").startswith("passive:")],
+                main=getattr(main, "name", None))  # (MECHR42: the ledger's tree rewrite, one reader)
             stat_mods, stat_notes = stat_mods + mr31sh_mods, stat_notes + mr31sh_notes
         if any(mechr1.SHREDDING_FORCE.match(t.strip()) for t in line_texts):  # (MECHR31: Shredding Force, its Pins)
             mr31sf_mods, mr31sf_notes = mechr1.shredding_force_mods(
