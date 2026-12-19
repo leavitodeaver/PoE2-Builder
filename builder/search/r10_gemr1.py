@@ -7098,11 +7098,12 @@ FOUL_EYE_INPUT = "FoulEyeBeam"
 # (GEMR34; the manager 19 Dec 06:01, THE USER's named-main rule, memory named-main-involvement: "it's fine if the main
 # skill actually triggers other skills to go off") Who triggers the eyes, for the named main's involvement check
 # (involvement.owned_weight through Objective.added_owners): an eye comes at 20% a Hit under the Gaze from YOUR Hits (the
-# main's), the Lightless Stalker's and the eyes' own beams (foul_eye_fight's three sources). Headline: each eye's beams
-# belong to the source of the Hit that triggered it, at the steady state: the main's part own / (own + Stalker + beams)
-# (the DIRECT impetus, the lower reading for the main). Row: by lineage, an eye an eye triggered goes to the source of
-# its first ancestor, own / (own + Stalker) (the self-fed eyes follow their seeds), which is how "the skeletal warrior
-# dying is what triggers anything else" might read; which one THE USER means is open (asked in GEMR34's hand-back).
+# main's), the Lightless Stalker's and the eyes' own beams (foul_eye_fight's three sources). Headline (GEMR35, the
+# MANAGER DECISION 19 Dec, OPEN_QUESTIONS.md, THE USER may overrule): by LINEAGE, "what it triggers" read transitively:
+# an eye an eye's beam triggered counts for whoever STARTED the chain, its first ancestor's source, so the main's part
+# is own / (own + Stalker) (each seed eye carries the same expected self-fed descendants at the steady state, whatever
+# its source, so the self-fed eyes split as their seeds). Row: the DIRECT reading (GEMR34's old headline), each eye for
+# the Hit that triggered it, own / (own + Stalker + beams), the lower reading for the main.
 # Published as build.foul_eye_owners ({skill: DPS}); assumptions puts it under the added source's name.
 FOUL_EYE_OWNERS = "foul_eye_owners"
 FOUL_EYE_SOURCE = "Foul Eye Beam"  # (involvement.added_named's name for the FoulEyeBeam input)
@@ -7261,10 +7262,11 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
     if dps <= 0:
         return [], []
     steady, steady_eyes = foul_eye_fight(others, 0.0, gaze, self_feed=True)
-    fed = own + FOUL_EYE_STALKER_HITS + steady  # (GEMR34: FOUL_EYE_OWNERS' note, the direct impetus at the steady state)
-    owners = {k: dps * v / fed for k, v in ((main.name if main is not None else "", own),
-                                            (FOUL_EYE_STALKER, FOUL_EYE_STALKER_HITS), (FOUL_EYE, steady))
-              if k and v > 0} if fed > 0 else {}
+    fed = own + FOUL_EYE_STALKER_HITS + steady  # (the direct impetus at the steady state: the row)
+    seeds = own + FOUL_EYE_STALKER_HITS  # (GEMR35: the lineage headline, FOUL_EYE_OWNERS' note)
+    owners = {k: dps * v / seeds for k, v in ((main.name if main is not None else "", own),
+                                              (FOUL_EYE_STALKER, FOUL_EYE_STALKER_HITS))
+              if k and v > 0} if seeds > 0 else {}
     try:
         setattr(build, FOUL_EYE_OWNERS, owners)
     except Exception:  # (a frozen test double)
@@ -7313,11 +7315,12 @@ def foul_eye_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple
                  f"{WATCHER_EXPLODE:.0%} of an eye's {eye_life:,.0f} Life (PoB's ally Life at level {level:g} x"
                  f"{FOUL_EYE_LIFE_MULT:.2f}; your minion Life modifiers not read) +{blast_dps:,.1f} DPS more",
                  "not counted (an UNDERCOUNT): minion Cast Speed on the beam",
-                 f"who triggers the eyes, for the named main's share (FOUL_EYE_OWNERS): headline by the Hit that triggered "
-                 f"each eye, {main.name if main is not None else 'the main'} {own / fed if fed > 0 else 0:.0%}, the "
-                 f"Stalker {FOUL_EYE_STALKER_HITS / fed if fed > 0 else 0:.0%}, the eyes' own beams "
-                 f"{steady / fed if fed > 0 else 0:.0%}; row by lineage (an eye's first ancestor): the main "
-                 f"{lineage:.0%} (which THE USER's rule means: open)"],
+                 f"who triggers the eyes, for the named main's share (FOUL_EYE_OWNERS): headline by lineage (an eye "
+                 f"another eye's beam summoned counts for whoever started the chain; the manager's decision 19 Dec, "
+                 f"THE USER may overrule): {main.name if main is not None else 'the main'} {lineage:.0%}, the Stalker "
+                 f"{1 - lineage if seeds > 0 else 0:.0%}; row by the Hit that directly triggered each eye: the main "
+                 f"{own / fed if fed > 0 else 0:.0%}, the Stalker {FOUL_EYE_STALKER_HITS / fed if fed > 0 else 0:.0%}, "
+                 f"the eyes' own beams {steady / fed if fed > 0 else 0:.0%}"],
         "play": ("Keep Lightless Stalker summoned and keep hitting the boss: each Hit you or the Stalker land has a 20% "
                  f"chance to summon a Foul Eye: about {eyes:.1f} eyes up, +{dps:,.1f} DPS. Without the Stalker: none.")}
     return [models.added_input(FOUL_EYE_INPUT, dps)], [note]

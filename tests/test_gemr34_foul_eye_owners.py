@@ -25,11 +25,27 @@ def test_the_beams_are_split_by_who_triggered_the_eyes():
     build = _Build(ROWS)
     mods, notes = g.foul_eye_for(_Assumptions(build), _Main(), {"Speed": 2.0, "HitChance": 100})
     owners = getattr(build, g.FOUL_EYE_OWNERS)
-    assert set(owners) == {"Spark", g.FOUL_EYE_STALKER, g.FOUL_EYE}
+    # (GEMR35, the manager's decision 19 Dec: lineage) the self-fed eyes follow their seeds: no part is the eyes' own
+    assert set(owners) == {"Spark", g.FOUL_EYE_STALKER}
     assert sum(owners.values()) == pytest.approx(mods[0]["value"] / 100, rel=1e-3)
     w, why = involvement.owned_weight("Spark", {}, owners)
-    assert 0 < w < 0.5 and "Spark the main skill's own" in why
-    assert "by lineage" in notes[0]["rows"][-1]
+    assert 0 < w < 1 and "Spark the main skill's own" in why
+    assert "headline by lineage" in notes[0]["rows"][-1] and "directly triggered" in notes[0]["rows"][-1]
+
+
+def test_lineage_gives_the_main_its_seed_share_and_more_than_the_direct_reading():
+    """The main's part is own / (own + the Stalker's hits); the direct reading (the row) is lower, as the eyes' own
+    beams take the rest there."""
+    import re
+    build = _Build(ROWS)
+    mods, notes = g.foul_eye_for(_Assumptions(build), _Main(), {"Speed": 2.0, "HitChance": 100})
+    owners = getattr(build, g.FOUL_EYE_OWNERS)
+    share = owners["Spark"] / sum(owners.values())
+    row = notes[0]["rows"][-1]
+    direct = int(re.search(r"directly triggered each eye: the main (\d+)%", row).group(1)) / 100
+    lineage = int(re.search(r"Spark (\d+)%, the Stalker", row).group(1)) / 100
+    assert share == pytest.approx(lineage, abs=0.006)
+    assert share > direct
 
 
 def test_no_stalker_no_owners_left_from_before():
