@@ -104,3 +104,27 @@ def test_bridge_facts_carry_the_item_trigger_flag():
     text = open("engine/bridge.lua", encoding="utf-8").read()
     at = text.index("function bridge.facts(args)")
     assert "itemTriggered = gem.triggered and true or nil" in text[at:at + 1500]
+
+
+def test_an_item_triggered_remnant_source_costs_no_press():
+    from types import SimpleNamespace
+    from builder.search.assumptions import Assumptions
+
+    class Build:
+        ctx = SimpleNamespace(gems={})
+
+        def call(self, method, **kw):
+            return {"Speed": 2.0, "HitChance": 100}
+
+        def main_group(self):
+            return {"index": 1}
+
+        def groups(self):
+            return []
+
+    skills = [{"name": "Frost Bomb", "disabled": False, "group": 3, "castTime": 1.0, "cooldownRecovery": 1.0,
+               "itemTriggered": True}]
+    a = Assumptions(Build())
+    assert a.remnant_presses(skills, "Transmutation Explosion") == ([], [])
+    skills[0]["itemTriggered"] = False
+    assert a.remnant_presses(skills, "Transmutation Explosion")[0]

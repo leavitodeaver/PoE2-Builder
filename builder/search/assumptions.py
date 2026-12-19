@@ -22792,6 +22792,7 @@ class Assumptions:
             name = skill["name"]
             if (skill["disabled"] or name not in PRESSED_SOURCES or name == main or skill.get("group") == main_index
                     or skill.get("group") in pressed or skill.get("triggered") or skill.get("byTotem")
+                    or skill.get("itemTriggered")  # (ROLES12: an item line triggers it: no press either)
                     or (skill.get("group") is not None and skill.get("group") in totem_groups)):
                 continue  # (MECHB100, on loan: a TRIGGERED source (a meta gem's Living Bomb) costs the player no press;
                 # MECHC91: nor a totem-used one)
