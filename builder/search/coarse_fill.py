@@ -44,12 +44,16 @@ from builder import clock
 from builder.search import unfinished
 
 # The step order: the biggest DPS levers first (supports, then gear), the cheap completions after.
-STEPS = ("supports", "gear", "passives", "ascendancy", "flasks", "jewels", "spirit", "gem levels")
+# (POE2T33860, the first real run: supports first starved the rest. Its lines reached the focus stage with 79 passive
+# points unspent and 6 gear slots empty, deep in penalties (score -35.8), so every support trial grew a shortfall and none
+# was kept, while the support step took the whole ~60 s window. The cheap steps that give the build its resources go
+# first: the quick point fill took 0.7 s for 40 evaluations there, the coarse gear 4.5 s.)
+STEPS = ("passives", "gear", "supports", "ascendancy", "flasks", "jewels", "spirit", "gem levels")
 # Each step's share of what is left of the window when it starts (a step that ends early gives its time to the next).
 # LOW: set from finalize_costs.json's readings of the same steps' finalize forms on 3 workers (light supports ~45 s
 # default, fillers 34 s, quick fill 10 s, flask fill (light) ~20 s, gem levels 6 s) and from POE2T33382's finalize
 # (open sockets 232 s for 868 evaluations): the weights only order the window, the census decides what runs.
-WEIGHTS = {"supports": 4.0, "gear": 3.0, "passives": 1.0, "ascendancy": 0.3, "flasks": 1.0, "jewels": 1.0,
+WEIGHTS = {"supports": 4.0, "gear": 3.0, "passives": 2.0, "ascendancy": 0.3, "flasks": 1.0, "jewels": 1.0,
            "spirit": 0.5, "gem levels": 0.3}
 # The first fine-pass task's coarse window, as a share of the run's asked seconds: at least MIN_SHARE, at most
 # MAX_SHARE, and never more than MAX_TASK_SHARE of the task itself (LOW; the measured coarse seconds are in the result,
@@ -170,20 +174,45 @@ def whole(found: dict) -> bool:
 # The pass ------------------------------------------------------------------------------------------------------------
 
 def _supports(search: Any, end: float, rows: list) -> dict:
+    """Gems.light_fill on every open socket under kept_stop: a HARD stop at `end` that keeps what it found (POE2T33860:
+    finalize's light form, with the build's stop disarmed, checks its deadline only between sockets and overran each
+    task's window by up to 25 s). An empty granted meta gets its spell first (granted_meta_round, as finalize's light
+    supports does), in ROLE_SEED_SHARE of the window. Returns {group index: picks} for the groups that got one."""
+    from builder.search import gems as gems_module
     from builder.search import inner
 
-    search.light_support_seconds = max(0.0, end - clock.now())
-    done = inner.light_supports(search, rows)
-    return {int(k): list(v) for k, v in (done or {}).items()}
+    gems = search.gems
+    done: dict = {}
+
+    def fill() -> bool:
+        start = clock.now()
+        if gems_module.ROLE_SEED_SPELL and getattr(gems, "granted_meta_groups", lambda: [])():
+            gems.granted_meta_round(start + (end - start) * gems_module.ROLE_SEED_SHARE, fill=False)
+        done.update(gems.light_fill(end) or {})
+        return bool(done)
+
+    inner.kept_stop(search, end, "supports (coarse)", fill)
+    picked = {int(k): list(v) for k, v in done.items() if v}
+    filled = sum(len(v) for v in picked.values())
+    rows.append([f"supports (coarse): {len(picked)} group(s), {filled} socket(s) filled", round(search.build.score, 4)])
+    return picked
 
 
 def _gear(search: Any, end: float, slots: list[str]) -> list[str]:
     """The search's own gear step on the open slots under kept_stop; the slots whose item changed."""
     from builder.search import inner
 
+    gear = search.gear
     before = {s: _item_key(search.build.equipped.get(s)) for s in slots}
-    inner.kept_stop(search, end, "gear (coarse)", search.gear.gear_round, end, True, list(slots))
+    inner.kept_stop(search, end, "gear (coarse)", gear.gear_round, end, True, list(slots))
     search.empty_gear_done = True
+    # (POE2T33860: the request's budget was spent, so no rare could be built for 6 slots and they stayed empty until the
+    # end-of-run bare fill) a slot the gear step left empty gets the best item it can afford that adds no game-limit
+    # shortfall NOW (Gear.bare_fill's rule: a bare base beats an empty slot), its short list and no per-slot uptime
+    # reweigh (~70 s a slot in POE2T20719); the fine pass upgrades it. Not the end-of-run net: bare_short is cleared
+    if any(search.build.equipped.get(s) is None for s in slots) and clock.now() < end:
+        inner.kept_stop(search, end, "gear bare (coarse)", gear.bare_fill, None, True)
+        gear.bare_short = []
     return [s for s in slots if _item_key(search.build.equipped.get(s)) != before[s]]
 
 
@@ -208,8 +237,11 @@ def _run_step(search: Any, name: str, end: float, found: dict, rows: list) -> An
     if name == "passives":
         if found["passives"] <= 0:
             return None
-        spent = inner.quick_fill_round(search, end, rows)
-        return spent or 0
+        inner.quick_fill_round(search, end, rows)
+        try:
+            return max(0, found["passives"] - int(search.tree.points_left())) or None
+        except Exception:
+            return None
     if name == "ascendancy":
         gained, _ = inner.kept_stop(search, end, "ascendancy (coarse)", search.spend_ascendancy)
         return bool(gained) or None
