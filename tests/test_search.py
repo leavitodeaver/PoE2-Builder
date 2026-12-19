@@ -3274,7 +3274,8 @@ def test_gems_no_new_league_character_can_get_are_not_offered_and_league_gems_ar
                 "Life Bounty", "Mana Bounty", "Auto Reload", "Dauntless", "Malady", "Rusted Spikes", "Spar",
                 "Flame Pillar", "Relentless Rage"]
     ctx = context(main_skill="Ice Shot")
-    assert set(supports) <= set(GONE_GEMS) and len(GONE_GEMS) == 32  # 29 + MODEL14 8f15528d9: Unabating / Unyielding / Unbending (0.3.0)
+    assert set(supports) <= set(GONE_GEMS) and len(GONE_GEMS) == 34  # 29 + MODEL14 8f15528d9: Unabating / Unyielding / Unbending (0.3.0)
+    # + GEMR33 6f963e4f0: Hobble / Unsteady Tempo (removed in 0.3.0; AUDIT106 A67-462): 34
     # (GAP6: under the 1.0 rules (the default) Freezefork / Flamepierce are Lineage Supports again: context.BACK_IN_1_0)
     # (TRAIN176E at the t178b merge) under POE2_RULES=0.5 they stay gone (gone_gems takes them out under 1.0 only)
     from builder import rules10

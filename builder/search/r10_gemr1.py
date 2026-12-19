@@ -4930,6 +4930,20 @@ def sword_attack(build, main) -> bool:
     return "sword" in str(getattr(item, "type", "") or "").lower()
 
 
+def wind_wave_hit(row: dict | None) -> float:
+    """(GEMR33; ROLES7 / MECHR41's report, an UNDERCOUNT) A Wind Wave's damage a wave from its group's useRates row, after
+    hit chance. The bridge's row for this granted skill (POE2T33136) carries MainHand.AverageHit, a lowercase `speed` and
+    TotalDPS, but no AverageHit or `Speed`, so the old read (AverageHit, else TotalDPS / Speed) gave 0 while PoB listed
+    Wind Wave at 16.5 DPS. Read: AverageHit, else MainHand.AverageHit, x hit chance; else TotalDPS / speed (already after
+    hit chance: not cut again, as the old fallback did)."""
+    row = row or {}
+    hit = number(row.get("AverageHit")) or number(row.get("MainHand.AverageHit"))
+    if hit > 0:
+        return hit * min(number(row.get("hitChanceUse") or row.get("HitChance") or 100.0), 100.0) / 100
+    speed = number(row.get("Speed")) or number(row.get("speed"))
+    return number(row.get("TotalDPS") or row.get("totalDPS")) / speed if speed > 0 else 0.0
+
+
 def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dict]]:
     """(mods, wave DPS, notes) for Slicing Winds (see above). (GEMR12, MECHR8's ask) Publishes its uptime as
     build.slicing_winds_up (0..1; 0 on every early return) for mech-r1's Wind Blade reader; the buff reaches "your Sword
@@ -4982,9 +4996,7 @@ def slicing_winds(build, main, stats: dict) -> tuple[list[dict], float, list[dic
     if WIND_WAVE in names:
         wave = next(iter(build.call("useRates", indices=[group["index"]], actives=[names.index(WIND_WAVE) + 1])["rates"]
                          or []), None) or {}
-        wave_hit = number(wave.get("AverageHit")) or (number(wave.get("TotalDPS")) / number(wave.get("Speed"))
-                                                       if number(wave.get("Speed")) > 0 else 0.0)
-        wave_hit *= min(number(wave.get("hitChanceUse") or wave.get("HitChance") or 100.0), 100.0) / 100
+        wave_hit = wind_wave_hit(wave)
     uses = number(stats.get("Speed")) * models.number(stats.get("_main_share") or 1.0)
     wave_dps = round(uses * up * wave_hit, 2)
     return mods, wave_dps, [{
@@ -6873,7 +6885,10 @@ def lunaris_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
 # (GEMR24 row 3; GEMR23's row 5 screen of MECHR18 rank 82: an UNDERCOUNT, nothing read it) Rending Dash's Blood Loss
 # consumption. 1.0 act_str.lua RendingDashPlayer (game 27434897): "enemies suffering from Blood Loss lose extra life";
 # its constant stats sword_dash_consume_%_of_blood_loss 100, sword_dash_blood_loss_percent_of_max_life_consumed_to_apply_
-# 1_sec_life_loss 10, and level stat sword_dash_%_consumed_blood_loss_to_deal_as_life_loss (300 at level 1, 375 at 20);
+# 1_sec_life_loss 10, and level stat sword_dash_%_consumed_blood_loss_to_deal_as_life_loss (35 at level 1, 50 at 20;
+# GEMR33 / TRAIN186A: was misread as 300 / 375, which are the level rows' FIRST column,
+# active_skill_consume_wind_blade_with_magnitude_+%_final_on_hit: checked, 1.0 game-27491293 act_str.lua RendingDashPlayer
+# stats order and its rows {300, 35} / {375, 50}; an OVERCOUNT x7.5 wherever the level stats weren't read);
 # the game's text (skill_stat_descriptions.csd, the three stats together): "Consumes {0}% of Blood Loss on the target to
 # cause it to Lose Life equal to {1}% of consumed Blood Loss at a rate of {2}% of maximum Life per second". KeywordPopups
 # BloodLoss: "All Physical damage over time taken by a target (including Bleeding) is accumulated as Blood Loss. A target
@@ -6893,8 +6908,33 @@ RENDING_DASH = "Rending Dash"
 RENDING_ENTRY = "model-gemr24-rending-dash-blood-loss"
 RENDING_PCT_STAT = "sword_dash_%_consumed_blood_loss_to_deal_as_life_loss"
 RENDING_CONSUME_STAT = "sword_dash_consume_%_of_blood_loss"
-RENDING_PCT = 375.0  # (level 20, when the level stats aren't read)
+RENDING_PCT = 50.0  # (level 20, when the level stats aren't read; was 375, the Wind Blade stat's number)
+# (GEMR33, TRAIN186A's DOUBLE MODEL note, 18 Dec) mech-r1 MECHR8's mechr1.dash_blood_loss reads the same Blood Loss as Life
+# Loss and is the one kept on main (TRAIN186 t186 1031f6c97): gem-10 no longer calls rending_dash_for (assumptions.py);
+# the function stays for its tests and as a second reading, unused.
 RENDING_CONSUME = 100.0
+
+
+# (GEMR34; AUDIT106 A67-458, an UNDERCOUNT: TRAIN186 kept mech-r1's reader, which reads SIDE dashes only, so a MAIN
+# Rending Dash lost its Blood Loss reading when gem-10's call was dropped) main_rending_dash gives the main as one more
+# dash to mechr1.dash_blood_loss (one reader, its numbers and notes): (name, uses a second, levelStats), uses = the main's
+# own Speed at what its pools pay and its time share (models.at_main_share over at_paid_share: PoB's Speed already waits
+# out its cooldown). The Blood Loss is then mech-r1's: Best Bleed DPS among the Full DPS skills (Rending Dash itself
+# "cannot cause bleeding") + the 'causes Blood Loss' lines on the main's Physical hits; under mech-r1's reading (Blood Loss
+# stays until Consumed) the dash's own hits' Blood Loss is Consumed by the next dash, so it counts (gem-10's old reading
+# left it out: cautious, not data).
+def main_rending_dash(build, main) -> list[tuple[str, float, dict]]:
+    """[(Rending Dash, its uses a second, levelStats)] when the main skill is Rending Dash, else []."""
+    from builder.search import models
+
+    if main is None or main.name != RENDING_DASH:
+        return []
+    stats = build.call("stats", fields=["Speed", "HitChance"])
+    uses = models.number(models.at_main_share(models.at_paid_share(build, stats)).get("Speed"))
+    raw = build.call("activeSkills", levelStats=[RENDING_DASH])
+    level = next((s.get("levelStats") or {} for s in raw.get("skills") or [] if s.get("name") == RENDING_DASH
+                  and not s.get("disabled") and s.get("levelStats")), {})
+    return [(RENDING_DASH, uses, level)]
 
 
 def rending_dash_loss(pct: float, consume: float, blood_loss: float, uses: float) -> float:
@@ -7584,7 +7624,9 @@ BATWING_STEALTH_MORE = 1.5  # from_stealth_batswarm_duration_+%_final 50
 # (AUDIT106 A67-452, a PLAUSIBLE OVERCOUNT up to x2) whether two storms overlapping one enemy both hit it is UNVERIFIED (the
 # 1.0 skill and KeywordPopups Storm say nothing either way), so the headline takes the lower reading: one storm hitting
 # the boss at a time (as MECHB116's one rule for a placed area: the newest one is placed on the boss); the storms up
-# still set how long one is there. Row: both storms up hit it (the limit, 2).
+# still set how long one is there. Row: both storms up hit it (the limit, 2): RESEARCH128 (18 Dec) leans this way,
+# MEDIUM-LOW (each storm has its own timer, no per-target lock stat as Gale's 0.66 s one, the Limit is 2); the headline
+# stays one storm until a clip confirms.
 BATWING_ON_BOSS = 1.0
 
 
@@ -7637,7 +7679,8 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
                              f"{BATWING_LIMIT:g} storms: {storms:.2f} up, one of them hitting the boss at a time (whether two overlapping "
                              f"storms both hit it is UNVERIFIED: the lower reading, AUDIT106 A67-452), the boss in it "
                              f"{stay:.0%} of the time ({stay_how}): {min(storms, BATWING_ON_BOSS) * stay / BATWING_INTERVAL_S:.2f} "
-                             f"storm hits a second, each PoB's AverageDamage. Row: every storm up hits it, x{both:.2f}. "
+                             f"storm hits a second, each PoB's AverageDamage. Row: every storm up hits it, x{both:.2f} (RESEARCH128 leans "
+                             f"this way, MEDIUM-LOW: each storm has its own timer and no per-target lock stat). "
                              f"Without Stealth: x{plain:.2f} ({plain_storms:.2f} storms). 1.0 game files "
                              f"(BatwingBrumePlayer); the 0.33 s taken as fixed (MEDIUM-LOW)"),
                    "play": (f"Keep {BATWING_LIMIT:g} storms on the boss: recast {BATWING} as its cooldown allows"
@@ -7769,7 +7812,7 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
                                 f"({life:.1f} s, at most {BATWING_LIMIT:g}, " + (f"{share:.0%} of uses from Stealth: x1.5 life on those"
                                 if share > 0 else "no Stealth entry in the build: x1 life") + ") "
                                 f"keep {storms:.2f} up, one hitting the boss at a time (two overlapping both hitting it is UNVERIFIED: the "
-                                f"lower reading, AUDIT106 A67-452; row: every storm up, x{both:.2f}), every "
+                                f"lower reading, AUDIT106 A67-452; row: every storm up, x{both:.2f}, RESEARCH128's lean, MEDIUM-LOW), every "
                                 f"{BATWING_INTERVAL_S:g} s with the boss in it {stay:.0%} of the time ({stay_how}). "
                                 f"Its own damage only (its grant is more Evasion, a defence)"),
                       "play": f"Recast {BATWING} as its cooldown allows to keep its storms on the boss"})

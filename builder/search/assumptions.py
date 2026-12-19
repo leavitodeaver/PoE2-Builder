@@ -15467,7 +15467,9 @@ class Assumptions:
         hand_mods += [models.added_input("BloodHunt", blood)] if blood > 0 else []
         hand_notes += blood_notes
         if main is not None and rules10.on():  # (MECHR8: Rending Dash Consumes the boss's Blood Loss as Life Loss)
-            mr8d = self.side_named_uses(main, (mechr1.RENDING_DASH,))
+            from builder.search import r10_gemr1 as gemr34_rd  # (GEMR34, A67-458: a MAIN Rending Dash too, one reader)
+
+            mr8d = self.side_named_uses(main, (mechr1.RENDING_DASH,)) + gemr34_rd.main_rending_dash(build, main)
             mr8d_dps, mr8d_notes = (0.0, [])
             if mr8d:
                 mr8d_hit = models.at_paid(build, build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage",
@@ -15484,6 +15486,8 @@ class Assumptions:
                     + arena_share(build, [str(e["text"]) for e in source_lines])[0])  # (MECHR9: Blood of the Arena)
             hand_mods += [models.added_input("RendingDashBloodLoss", mr8d_dps)] if mr8d_dps > 0 else []
             hand_notes += mr8d_notes
+        # (GEMR24's r10_gemr1.rending_dash_for, Rending Dash's Blood Loss as Life Loss, is no longer called: mech-r1's
+        # MECHR8 mechr1.dash_blood_loss reads the same and is the one kept on main (TRAIN186A's DOUBLE MODEL note, GEMR33))
         impaled, impaled_others, impale_mods, impale_notes = impale(build, main, [e["text"] for e in source_lines],
                                                                             self.crystal_breakers)  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
@@ -15716,6 +15720,10 @@ class Assumptions:
         gemr11_sw_mods, gemr11_sw, gemr11_sw_notes = gemr5_sm.slicing_winds(build, main, stats)  # (R10 GEMR11)
         hand_mods += gemr11_sw_mods + ([models.added_input("SlicingWindsWaves", gemr11_sw)] if gemr11_sw > 0 else [])
         hand_notes += gemr11_sw_notes
+        if gemr11_sw_notes:  # (GEMR34, AUDIT106 A67-460: the model owns the waves while it reads the group, 0 included,
+            # so PoB's own hidden "Wind Wave" entry (SlicingWindsShockwavePlayer, at its own rate) leaves Full DPS, as
+            # Greatwolf's Bane's beams do; else a Full DPS objective counted the waves twice)
+            self.cut_entries(owned_entry_cuts(build, gemr5_sm.SLICING_WINDS, gemr5_sm.WIND_WAVE))
         gemr19_bf, gemr19_bf_notes, gemr19_bf_owned = gemr5_sm.bloodforged_triggers(  # (GEMR19: the Bloodforged
             build, main, stats, self.stun_primers)  # suffixes' granted triggered skills)
         hand_mods += [models.added_input("BloodforgedTriggers", gemr19_bf)] if gemr19_bf > 0 else []

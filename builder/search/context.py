@@ -84,6 +84,17 @@ GONE_GEMS = {
     "Unabating": "removed in 0.3.0 (the official 0.3.0 notes, spelt 'Unbating'; MEDIUM-HIGH)",
     "Unyielding": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
     "Unbending": "removed in 0.3.0 (the official 0.3.0 notes and poe2db's version history agree)",
+    # (GEMR33; RESEARCH128 F2a, HIGH; the manager 18 Dec 13:50) the last two of that 0.3.0 line, which PoB's 1.0 export
+    # carries and the 1.0 search offered (checked: Context(...).gems under game-27491293's overlay held both, 18 Dec):
+    # Blood in the Eyes is 1.0's "Hobble" (Gems.lua gameId Metadata/Items/Gem/SupportGemBloodintheEyes), and Unsteady
+    # Tempo keeps its name (SupportGemUnsteadyTempo). Checked: the 0.3.0 notes' line (patchnotes/0.3.0.md:58) deletes
+    # both; their 1.0 stat sets are empty (GrantedEffectStatSets SupportHobblePlayer / SupportUnsteadyTempoPlayer: no
+    # constant, implicit or per-level stat) and no 1.0 .csd line names either (RESEARCH128); poe2db's current
+    # Unsteady_Tempo page quotes the 0.3.0 removal in its history, its Hobble page confirms the Blood in the Eyes id (no
+    # numbers); no notes 0.3.0b-1.0.0c name either again (grep "hobble|unsteady tempo|blood in the eyes": only 0.2.0e's
+    # bug fix and the 0.3.0 lines). The Hobble MECHANIC stays live through its other sources (KeywordPopups Hobbled).
+    "Hobble": "removed in 0.3.0 as Blood in the Eyes (the 0.3.0 notes; its 1.0 stat set is empty; poe2db's id agrees)",
+    "Unsteady Tempo": "removed in 0.3.0 (the 0.3.0 notes and poe2db's version history agree; its 1.0 stat set is empty)",
     # COV24 (checked: poe2db's current page https://poe2db.tw/us/Shock_Siphon, version history "0.2.0: Shock Siphon can no
     # longer be engraved in the Gemcutting menu. Existing copies of this support will still function"; the same line quoted
     # from the 0.2.0 notes on pathofexile.com forum thread 3755262, Apr 2025, where players report they can't cut it; poe2wiki's
