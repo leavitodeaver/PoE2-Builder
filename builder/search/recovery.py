@@ -6348,7 +6348,7 @@ def es_threshold_texts(texts: list[str]) -> bool:
 def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
     """(PoB mods, rows) for Indomitable Will and 1.0's "Add N% of maximum Energy Shield to your Stun / Ailment Threshold"
     lines (the notes above); ([], []) under the 0.5 rules or with neither in the build."""
-    from builder import rules10
+    from builder import ledger, rules10
     from builder.search import models
 
     if not rules10.on():
@@ -6359,7 +6359,12 @@ def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[di
     pct10 = {"Stun": 0.0, "Ailment": 0.0}    # 1.0's lines PoB doesn't read: given here
     for t in texts:
         if m := ES_THRESHOLD_LINES_10.search(t.strip()):
-            pct10[m.group("kind").capitalize()] += float(m.group("pct"))
+            # (MECHR42, a DOUBLE MODEL: OVER) the ledger's tree10-c tread3-es-to-stun / -ailment-threshold rewrite the
+            # line to PoB's "Gain N% of maximum Energy Shield as additional ... Threshold" (on the tree and items), so
+            # PoB already counts it on Energy Shield: read as PoB's own (moved with the keystone), not given again
+            got = ledger.translate(t.strip())
+            into = pct if got and got[1] and got[0].on_items and got[0].on_tree else pct10
+            into[m.group("kind").capitalize()] += float(m.group("pct"))
             continue
         for pattern in ES_THRESHOLD_LINES:
             if m := pattern.search(t):
