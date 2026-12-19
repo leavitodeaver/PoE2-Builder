@@ -112,3 +112,21 @@ def test_the_judge_and_the_rejudge_read_mind_over_matter_from_the_stats():
     assert tree_mod.Tree.mana_first_nodes(_es_tree(100), list(ES_TREE), ES_TYPES, minor=True) == {6133, 43324}
     assert tree_mod.Tree.mana_first_nodes(_es_tree(0), list(ES_TREE), ES_TYPES, minor=True) == {43324}
     assert tree_mod.Tree.mana_first_nodes(_tree(12.0), list(LINES), TYPES, minor=True) == {43324}
+
+
+def test_coins_use_the_one_rule():
+    """(item 3) coins.moves_cost_cap calls tree.cost_cap_line (before: a copy of the old rule)."""
+    from builder.search import coins
+
+    plain = SimpleNamespace(cost_cap_paid=1.0, stats={})
+    assert coins.moves_cost_cap("30% of Damage is taken from Mana before Life", plain)
+    assert coins.moves_cost_cap("Mana Costs are Doubled", plain)
+    assert coins.moves_cost_cap("10% of Skill Mana Costs Converted to Life Costs", plain)
+    assert not coins.moves_cost_cap("20% increased Mana Regeneration Rate", plain)
+    assert coins.moves_cost_cap("20% increased Mana Regeneration Rate", SimpleNamespace(cost_cap_paid=0.5, stats={}))
+    assert not coins.moves_cost_cap("Energy Shield does not Recharge", plain)
+    assert coins.moves_cost_cap("Energy Shield does not Recharge",
+                                SimpleNamespace(cost_cap_paid=1.0, stats={"sharedMindOverMatter": 100}))
+    assert coins.moves_cost_cap("Cannot Recover Life other than from Leech",
+                                SimpleNamespace(cost_cap_paid=1.0, stats={"LifePerSecondCost": 5.0}))
+    assert not coins.moves_cost_cap("20% increased Lightning Damage", None)
