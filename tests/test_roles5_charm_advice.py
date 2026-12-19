@@ -47,7 +47,7 @@ def test_no_row_when_your_charm_is_best_or_the_switch_is_off(stubs, monkeypatch)
     _own(search)
     search.gear.settle = Scored(search)
     rows = charm_feed.charm_advice_round(search, deadline=1e18)  # (ROLES7: no charm row, the trace's why row)
-    assert [r.get("charm") for r in rows] == [None] and "no charm on offer beats yours" in rows[0]["why"]
+    assert [r.get("charm") for r in rows] == [None] and "charms on offer beats yours" in rows[0]["why"]  # (ROLES10 wording)
     assert "Dud Charm" in rows[0]["why"] and "charges a second in a boss fight" in rows[0]["why"]
     monkeypatch.setenv("POE2_CHARM_ADVICE", "0")
     search = stubs([opt("Stun Charm", "stun", "Stun")])

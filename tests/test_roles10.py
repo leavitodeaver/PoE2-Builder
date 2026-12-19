@@ -275,7 +275,7 @@ def test_the_charm_charge_notes_read_plainly():
     notes = charm_feed.source_notes(rows)
     assert notes[0].startswith("Your charms gain no charges during this fight: a charm refills only when you kill")
     assert "None of them raises your score" in notes[0]
-    assert "HandWraps" not in notes[1] and "it doesn't raise your score (+0.0%)" in notes[1]
+    assert "HandWraps" not in notes[1] and "it doesn't raise your score (no change)" in notes[1]
     rows[0].update(kept=True, **{"with": {**without, "charges": 0.27, "score": 11.0}})
     assert "Worth taking: a gloves essence suffix (+10.0%)" in charm_feed.source_notes(rows)[0]
 

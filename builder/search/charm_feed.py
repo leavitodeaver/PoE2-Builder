@@ -209,6 +209,11 @@ def fire_hint(gear, slots: list[str], gain, deadline: float, most: int = 3) -> s
             + ", ".join(f"{o.name} ({spent:.3f} charges a second: {how})" for spent, how, o in fires))
 
 
+def pct(gain: float) -> str:
+    """(ROLES10, POE2T34245) A score change as THE USER reads it: "no change" under 0.05% (the notes said "-0.0%")."""
+    return "no change" if abs(gain) < 0.0005 else f"{gain:+.1%}"
+
+
 def feed_notes(rows: list[dict]) -> list[str]:
     """Plain result notes (with it / without it), for Gems.role_notes."""
     notes = []
@@ -355,15 +360,15 @@ def advice_trace(search, slots: list[str], pairs: list, tries: list, before: flo
     """(ROLES7, the manager 18 Dec 13:29: the advice must leave a trace) what the advice ranked (PoB's what-if over every
     candidate in each slot), what it tried for real and why nothing was offered, with the charm charges the build makes
     in a boss fight (the charges, not the triggers, are what limit a charm that fires: POE2T33382)."""
-    best = [f"{p[2]} in {p[3]} ({(p[0] / abs(before) if before else 0.0):+.1%} what-if)" for p in pairs[:3]]
-    tried = [f"{c} in {s} ({g:+.1%}{': ' + w if w else ''})" for s, c, g, w in tries]
+    best = [f"{p[2]} in {p[3]} ({pct(p[0] / abs(before) if before else 0.0)} estimated)" for p in pairs[:3]]
+    tried = [f"{c} in {s} ({pct(g)}{': ' + w if w else ''})" for s, c, g, w in tries]
     charges = getattr(getattr(search, "gear", None), "charges", None)
     made = float(getattr(charges, "charm", 0.0) or 0.0) if charges is not None else 0.0
-    why = (f"no charm on offer beats yours by {CHARM_ADVICE_MIN_GAIN:.1%}: {len(pairs)} charm(s) ranked by PoB's what-if "
-           f"over {len(slots)} slot(s) (best: {'; '.join(best) or 'none'}); tried for real: {'; '.join(tried) or 'none'}"
-           f". Your charms gain {made:.2f} charges a second in a boss fight"
-           + (" (no charm-charge source: each fires from its starting charges only, so a charge source, not another "
-              "charm, is what would make them count)" if made <= 1e-9 else ""))
+    why = (f"none of the {len(pairs)} charms on offer beats yours by {CHARM_ADVICE_MIN_GAIN:.1%} in your "
+           f"{len(slots)} charm slot(s) (the best estimates: {'; '.join(best) or 'none'}; tried on the whole build: "
+           f"{'; '.join(tried) or 'none'}). Your charms gain {made:.2f} charges a second in a boss fight"
+           + (": with nothing refilling them, each fires only from the charges it starts with, so a charge source, "
+              "not another charm, is what would make them count" if made <= 1e-9 else ""))
     return {"slots": list(slots), "ranked": len(pairs), "best": best, "tried": tried, "charges": round(made, 4),
             "why": why}
 
@@ -380,7 +385,7 @@ def advice_notes(rows: list[dict]) -> list[str]:
         price = f", {row['price']:.2f} divine" if isinstance(row.get("price"), (int, float)) and row["price"] else ""
         notes.append(f"A better charm for your {row['slot']}: {row['charm']}{price}, in place of your "
                      f"{row['was'] or 'charm'}: your score with it {row['score']}, without it (your charm) "
-                     f"{row['before']} ({gain:+.1%}). Your own charm stays in the build code; the swap is yours to make "
+                     f"{row['before']} ({pct(gain)}). Your own charm stays in the build code; the swap is yours to make "
                      "(ROLES5)")
     return notes
 
@@ -915,7 +920,7 @@ def unfired_why(unfired: list[str]) -> str:
     other = [n for n in unfired if n not in golden]
     return ("; not offered: " + "; ".join(
         ([f"{', '.join(sorted(set(golden)))}: a Golden Charm fires only when you kill a Rare or Unique, so against a lone "
-          "boss only at its death, when the fight is over (RESEARCH129)"] if golden else [])
+          "boss only at its death, when the fight is over"] if golden else [])
         + ([f"{len(set(other))} charm(s) whose trigger never fires in this fight or that have no charges for it "
             f"({', '.join(sorted(set(other))[:4])}{', ...' if len(set(other)) > 4 else ''})"] if other else [])))
 
@@ -982,7 +987,7 @@ def weakness_round(search, deadline: float) -> list[dict]:
             ranked = sorted([o for o in options if WEAKNESS_CHARMS[w["weakness"]] in o.name],
                             key=lambda o: (getattr(o, "price", 0.0) or 0.0, o.name))
         if not ranked:
-            rows.append({**w, "why": (f"no charm on offer raises your DPS in {slot} (PoB's what-if; within the budget)"
+            rows.append({**w, "why": (f"no charm on offer raises your DPS in {slot} (within your budget)"
                                       + unfired_why(unfired)
                                       if w["weakness"] == "DPS" else
                                       f"no {WEAKNESS_CHARMS[w['weakness']]} charm on offer for {slot} within the budget")})
@@ -1043,7 +1048,7 @@ def weakness_notes(rows: list[dict]) -> list[str]:
         else:
             fires = ""
         notes.append(f"Weakness: {weak}. Offered: a {row['charm']} in {row['slot']}, in place of {place}.{fires}{needs}"
-                     f" Your score with it {after}, without it {before} ({gain:+.1%}): offered to cover the weakness, "
+                     f" Your score with it {after}, without it {before} ({pct(gain)}): offered to cover the weakness, "
                      "not for the score; the swap is yours to make (ROLES8)")
     return notes
 
@@ -1073,7 +1078,7 @@ def sources_headline(rows: list[dict]) -> str | None:
         best = kept[0]
         before = tried[0]["without"].get("score") or 0.0
         gain = (best["with"]["score"] / before - 1) if before else 0.0
-        end = (f"Worth taking: {plain_source(best['source'])} ({gain:+.1%})"
+        end = (f"Worth taking: {plain_source(best['source'])} ({pct(gain)})"
                + (f", and {len(kept) - 1} more below" if len(kept) > 1 else "") + ".")
     else:
         end = ("None of them raises your score: your charms would be used more, but what they do doesn't move your "
@@ -1085,11 +1090,14 @@ def sources_headline(rows: list[dict]) -> str | None:
 def source_notes(rows: list[dict]) -> list[str]:
     """Plain result notes (with it / without it), for Gems.role_notes; (ROLES10) a headline first."""
     def side(state: dict) -> str:
-        uses = ", ".join(f"{r[0]} {r[1]:.3f}/s" + (f" (up {r[2]:.0%})" if len(r) > 2 and r[2] is not None else "")
-                         for r in state.get("uses") or []) or "no charm"
-        spells = "; ".join(f"Cast on Charm Use triggers {s} {r:.3f} times a second" for s, r in state.get("spells") or [])
-        return (f"charms gain {state.get('charges', 0.0):.2f} charges a second, used {uses}"
-                + (f"; {spells}" if spells else "") + f"; score {state.get('score')}")
+        # (ROLES10, POE2T34245: every charm at 3 decimals a second, the score again: hard to read) the charms used at
+        # all, in uses a minute, and the share of the fight each is up; Cast on Charm Use's casts a minute
+        used = [r for r in state.get("uses") or [] if r[1] > 0]
+        uses = ", ".join(f"{r[0]} {r[1] * 60:.1f} times a minute" + (f" (up {r[2]:.0%})" if len(r) > 2 and r[2] is not None
+                                                                     else "") for r in used) or "none"
+        spells = "; ".join(f"Cast on Charm Use triggers {s} {r * 60:.1f} times a minute" for s, r in state.get("spells") or [])
+        return (f"your charms gain {state.get('charges', 0.0):.2f} charges a second; used: {uses}"
+                + (f"; {spells}" if spells else ""))
 
     headline = sources_headline(rows)
     notes = [headline] if headline else []
@@ -1108,16 +1116,16 @@ def source_notes(rows: list[dict]) -> list[str]:
                 "support it takes out is read by the score)" if row.get("kind") == "support" else
                 f"{row['source']} at the top tier (its range {row['range'][0]:g}-{row['range'][1]:g}"
                 + (" a second" if row.get("kind") == "own" else "% chance on a kill") + ", on each worn non-unique charm; "
-                "the suffix it displaces not priced: LOW)" if row.get("kind") in ("own", "own_kill") else
+                "what that suffix would replace isn't counted)" if row.get("kind") in ("own", "own_kill") else
                 f"{row['source']} at {row['value']} increased (its range {row['range'][0]:g}-{row['range'][1]:g}%; it "
-                "multiplies the charges your charms gain; what it displaces not priced: LOW)" if row.get("kind") == "scale"
+                "multiplies the charges your charms gain; what it would replace isn't counted)" if row.get("kind") == "scale"
                 else (f"{row['source']} (the line alone" if row["value"] == "Charms use no Charges" else
                  f"{row['source']} at {row['value']} a second (its range {row['range'][0]:g}-{row['range'][1]:g}")
                 + "; the "
-                f"line's charges alone, what it displaces not priced: LOW)")
+                f"line's charges alone, what it would replace isn't counted)")
         verdict = "worth taking" if row.get("kept") else (
             "it doesn't raise your score" if row.get("why") == "the score not higher" else
             f"not offered ({row.get('why')})")
-        notes.append(f"Charm charges: {what}: {verdict} ({gain:+.1%}). With it: {side(row['with'])}. Without it: "
+        notes.append(f"Charm charges: {what}: {verdict} ({pct(gain)}). With it: {side(row['with'])}. Without it: "
                      f"{side(row['without'])} (ROLES8)")
     return notes

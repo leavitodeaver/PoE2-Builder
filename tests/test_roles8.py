@@ -174,7 +174,7 @@ def test_each_charge_source_the_build_can_take_is_tried_and_the_build_restored(s
     notes = charm_feed.source_notes(rows)
     assert any(n.startswith("Charm charges: Elevore in Helmet") and "With it:" in n and "Without it:" in n
                and "Cast on Charm Use triggers Despair" in n for n in notes)
-    assert any("Vale Shelter" in n and "what it displaces not priced: LOW" in n for n in notes)
+    assert any("Vale Shelter" in n and "what it would replace isn't counted" in n for n in notes)  # (ROLES10 wording)
 
 
 def test_no_charm_worn_or_switched_off_no_round(sources, monkeypatch):
