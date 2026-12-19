@@ -906,21 +906,32 @@ def weakness_round(search, deadline: float) -> list[dict]:
                                       if w["weakness"] == "DPS" else
                                       f"no {WEAKNESS_CHARMS[w['weakness']]} charm on offer for {slot} within the budget")})
             continue
-        option, was = ranked[0], build.equipped.get(slot)
-        taken.add(option.name)
-        if source is not None:
-            _apply(search, source[0], source[2], source[3], source[4])
-        gear.put(slot, option)
-        gear.settle()
-        if getattr(gear, "reweigh", None) is not None:
-            gear.reweigh()
-        with_it = charm_state(search)
-        _clear(build)
-        build.restore(start)
-        build.trigger_rates = dict(rates0)
-        rows.append({**w, "charm": option.name, "slot": slot, "was": getattr(was, "name", None),
-                     "price": getattr(option, "price", None), "source": source[1] if source else None,
-                     "with": with_it, "without": without, "why": ""})
+        was, flat = build.equipped.get(slot), []
+        # (POE2T33707, run1 + Coil: a Topaz Charm's what-if beat the score, the full try read +0.0%, and it was offered
+        # for the DPS weakness) a DPS charm is offered only when the FULL try raises the score; the next ranked are tried
+        # (WEAKNESS_TRIES at most). A protective charm is offered for its weakness whatever the score (THE USER 18 Dec).
+        for option in ranked[:WEAKNESS_TRIES if w["weakness"] == "DPS" else 1]:
+            taken.add(option.name)
+            if source is not None:
+                _apply(search, source[0], source[2], source[3], source[4])
+            gear.put(slot, option)
+            gear.settle()
+            if getattr(gear, "reweigh", None) is not None:
+                gear.reweigh()
+            with_it = charm_state(search)
+            _clear(build)
+            build.restore(start)
+            build.trigger_rates = dict(rates0)
+            if w["weakness"] == "DPS" and with_it["score"] <= without["score"] + EPSILON:
+                flat.append(option.name)
+                continue
+            rows.append({**w, "charm": option.name, "slot": slot, "was": getattr(was, "name", None),
+                         "price": getattr(option, "price", None), "source": source[1] if source else None,
+                         "with": with_it, "without": without, "why": ""})
+            break
+        else:
+            rows.append({**w, "why": f"no charm on offer raises your DPS in {slot} when tried on the full build ("
+                                     f"{', '.join(flat)}: +0.0%; PoB's what-if had them higher)" + unfired_why(unfired)})
     gear.charges = Charges.of(build)
     return rows
 

@@ -148,7 +148,24 @@ def _dps_search(sources, monkeypatch, mapping=False):
                         lambda info, gain, raw, pool: (0.0 if "cursed" in raw.lower() or "kill" in raw.lower() else 0.01, ""))
     monkeypatch.setattr(packs, "is_mapping_build", lambda build: mapping)
     search.gear.deltas = lambda slot, raws: [(11.0 if "Golden" in r or "Fire" in r else 10.0, {}) for r in raws]
+    settle = search.gear.settle
+
+    def settle_gain():  # (the full try: the Ruby's Rage raises the score)
+        settle()
+        if any(o is not None and o.name == "Ngamahu's Chosen" for o in search.build.equipped.values()):
+            search.build.score += 1.0
+    search.gear.settle = settle_gain
     return search, charm_feed
+
+
+def test_a_dps_charm_flat_on_the_full_try_is_not_offered(sources, monkeypatch):  # noqa: F811
+    """POE2T33707: the what-if had a charm higher, the full try read +0.0%: not offered for the DPS weakness."""
+    search, charm_feed = _dps_search(sources, monkeypatch)
+    search.gear.settle = lambda: None  # (no score change on the full try)
+    rows = charm_feed.weakness_round(search, deadline=1e18)
+    assert rows[0]["weakness"] == "DPS" and not rows[0].get("charm")
+    assert "when tried on the full build (Ngamahu's Chosen: +0.0%" in rows[0]["why"]
+    assert "Rite of Passage: a Golden Charm fires only" in rows[0]["why"]
 
 
 def test_dps_weakness_never_offers_a_golden_charm_against_a_lone_boss(sources, monkeypatch):  # noqa: F811
