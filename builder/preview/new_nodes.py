@@ -137,7 +137,7 @@ def _config(build: Any, key: str) -> float:
 # the Summon Infernal Hound gem level (data.minionLevelTable: 2 x the gem level, 40 at 20; CalcActiveSkill 969-974). Checked:
 # actor level 1 gives the export's own BaseResolvedValues 31-47, and gem level 20 (minion level 40) gives 1632-2447, exactly
 # poe2db's L20 card (HOUND_EXPLOSION). The gem level is PoB's (the bridge's gemLevel, its +level lines applied); unread
-# (a stand-in build): HOUND_EXPLOSION, said. Minion damage modifiers on the explosion: still not read (an UNDERCOUNT).
+# (a stand-in build): HOUND_EXPLOSION, said. Minion damage modifiers: hound_damage_mult below (GEMR37 round 2).
 HOUND_EXPLODE_SET = "GSPlayerHellHoundSuicideExplode"
 HOUND_SKILL = "Summon Infernal Hound"
 
@@ -188,6 +188,28 @@ def hound_gem_level(build: Any) -> float:
     except Exception:  # (a stand-in build)
         return 0.0
     return max((models.number(r.get("gemLevel")) for r in rows if r.get("name") == HOUND_SKILL), default=0.0)
+
+
+# (GEMR37 round 2, the manager 17:32: an UNDER) the explosion is the hound's own Fire Spell Area hit, which PoB never
+# scores (not a PoB skill), so the minion's damage modifiers never reached it: your "Minions deal N% increased Damage"
+# lines, the minion's own Damage / Fire / Elemental modifiers. The bridge's useRates minionFireSpellHit reads them off the
+# hound's minion actor as PoB applies them (its modDB with your MinionModifier lines: (1 + INC / 100) x MORE over Damage,
+# FireDamage, ElementalDamage at a Spell Hit Area cfg; the tool's own model mods left out). Unread (a stand-in build, an
+# older bridge): x1, said. Not read: penetration, conversion, crits, the boss's Fire exposure beyond its resistance.
+def hound_damage_mult(build: Any) -> tuple[float, str]:
+    """(the hound's damage multiplier on its explosion, how) from the bridge's useRates minionFireSpellHit (the note above)."""
+    from builder.search import models
+
+    try:
+        rows = build.call("activeSkills")["skills"]
+        groups = sorted({r.get("group") for r in rows if r.get("name") == HOUND_SKILL and r.get("group") is not None})
+        rates = build.call("useRates", indices=groups)["rates"] if groups else []
+    except Exception:  # (a stand-in build)
+        return 1.0, "its minion damage modifiers not read (x1)"
+    got = [models.number(r.get("minionFireSpellHit")) for r in rates if r.get("minionFireSpellHit") is not None]
+    if not got or got[0] <= 0:
+        return 1.0, "its minion damage modifiers not read (x1)"
+    return got[0], f"x{got[0]:.2f} from the hound's minion damage modifiers (PoB's, on a Fire Spell Area hit)"
 
 
 def revive_timer(deaths: int, revive: float = HOUND_REVIVE) -> float:
@@ -266,6 +288,8 @@ def command_plan(build: Any, have: set[str], stats: dict) -> dict:
     hounds = 1 + (2 if "Loyal Pack" in have else 0)
     resist = _config(build, "enemyFireResist")
     lo, hi, boom_how = hound_explosion(hound_gem_level(build))  # (GEMR37: at the hound's own level)
+    mult, mult_how = hound_damage_mult(build)  # (GEMR37 round 2: the minion's damage modifiers)
+    lo, hi, boom_how = lo * mult, hi * mult, f"{boom_how}; {mult_how}"
     boom = (lo + hi) / 2 * (1 - resist / 100)
     first, gain = hound_presses(hounds, boom, main_dps)
     burn, burn_how = hound_burn(build, stats) if first > 0 else (0.0, "")
@@ -404,7 +428,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                 f"OVERCOUNT, fixed): {burn_how or 'not pressed'}; off {off:.0%} of the fight at "
                                 f"{presses:.3f} presses a second (the last hound held until the shared timer is about to end, LOW), -{burn * off:,.1f} DPS; the "
                                 f"press rate the best of never / k hounds each timer cycle (one kept alive or all pressed). Not counted: the "
-                                f"minion damage modifiers on the explosion (base only, an UNDERCOUNT); Loyal Pack's 2 "
+                                f"the explosion's penetration / conversion / crits (an UNDERCOUNT); Loyal Pack's 2 "
                                 f"extra hounds' Ignite auras (only the strongest Ignite counts on a boss){ASTERISK}"),
                       "play": (f"Command your Infernal Hounds to explode on the boss each time they revive (about "
                                f"{presses * 60:.0f} a minute; they share one revival timer){ASTERISK}" if presses > 0 else "")})  # (A80-15)

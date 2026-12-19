@@ -57,3 +57,29 @@ def test_the_model_reads_the_builds_hound_level(monkeypatch):
     assert at24 == pytest.approx(sum(nn.hound_explosion(24)[:2]) / 2 / nn.HOUND_REVIVE)
     assert at24 > at20 * 1.5
     assert any("gem level 24" in n["basis"] for n in notes24)
+
+
+class _ModBuild(_Build):
+    def __init__(self, level, mult):
+        super().__init__(level)
+        self.mult = mult
+
+    def call(self, method, **kw):
+        if method == "activeSkills":
+            return {"skills": [{"name": nn.HOUND_SKILL, "gemLevel": self.level, "group": 3}]}
+        if method == "useRates":
+            assert kw.get("indices") == [3]
+            return {"rates": [{"index": 3, "name": nn.HOUND_SKILL, "minionFireSpellHit": self.mult}]}
+        return super().call(method, **kw)
+
+
+@needs_export
+def test_the_hounds_minion_damage_modifiers_scale_the_explosion(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(nn, "hound_burn", lambda build, stats: (0.0, "no burn"))
+    main, stats = SimpleNamespace(name="Fireball"), {"TotalDPS": 100.0}
+    _, _, plain = nn.new_nodes_model(_ModBuild(20, 1.0), main, stats)
+    _, notes, boosted = nn.new_nodes_model(_ModBuild(20, 1.5), main, stats)
+    assert boosted == pytest.approx(plain * 1.5)
+    assert any("x1.50 from the hound's minion damage modifiers" in n["basis"] for n in notes)
+    assert nn.hound_damage_mult(_Build(20)) == (1.0, "its minion damage modifiers not read (x1)")

@@ -12015,6 +12015,24 @@ function bridge.useRates(args)
 				-- (MECHB92, R83-5) the minion's cast speed multiplier (its own and your minion modifiers): how often a
 				-- Skeletal Cleric recasts its Heal (models.cleric_heal_share)
 				entry.minionCastSpeed = jsonNumber(calcLib.mod(env.minion.modDB, { flags = ModFlag.Cast }, "Speed"))
+				-- (GEMR37, MECHR44's UNDER: new_nodes.hound_explosion) the minion's damage multiplier on a Fire Spell Area hit
+				-- of its own (the Infernal Hound's Command explosion, GSPlayerHellHoundSuicideExplode: not a PoB skill, so
+				-- PoB never applies the minion's modifiers to it): (1 + INC / 100) x MORE over Damage, FireDamage and
+				-- ElementalDamage on the minion actor's modDB (your MinionModifier lines and its own), the tool's own
+				-- model mods (source "Assumption...") left out
+				do
+					local cfg = { flags = bit.bor(ModFlag.Spell, ModFlag.Hit, ModFlag.Area),
+						keywordFlags = bit.bor(KeywordFlag.Spell, KeywordFlag.Fire, KeywordFlag.Hit) }
+					local inc, more = 0, 1
+					for _, kind in ipairs({ "INC", "MORE" }) do
+						for _, row in ipairs(env.minion.modDB:Tabulate(kind, cfg, "Damage", "FireDamage", "ElementalDamage")) do
+							if not tostring(row.mod.source or ""):find("^Assumption") and type(row.value) == "number" then
+								if kind == "INC" then inc = inc + row.value else more = more * (1 + row.value / 100) end
+							end
+						end
+					end
+					entry.minionFireSpellHit = jsonNumber(math.max((1 + inc / 100) * more, 0))
+				end
 				-- (MECHB82) and its Life regenerated a second (CalcDefence's LifeRegenRecovery on the minion actor), for
 				-- Minion Pact's uses per Kill (models.minion_regen / pact_uses_per_kill)
 				if type(env.minion.output.LifeRegenRecovery) == "number" then
