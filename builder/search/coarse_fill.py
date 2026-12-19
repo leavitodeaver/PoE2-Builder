@@ -431,6 +431,8 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
                 good.append(c)
                 snap_good = build.snapshot()
                 misses = 0
+                if callable(getattr(search, "checkpoint", None)):  # (POE2T33894: a hard stop keeps the picks made)
+                    search.checkpoint()
                 continue
             reason = ("a pick took no socket" if not took else f"it grew {', '.join(grown)}" if grown
                       else "over the budget" if not within else "it slowed the main's paid pace" if not paced
@@ -692,6 +694,11 @@ def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list
             if isinstance(error, Cancelled):
                 raise
             continue
+        if got and callable(getattr(search, "checkpoint", None)):
+            # (POE2T33894: the sweep's picks (+1.06 score) were lost when the next step's hard stop fired: the build
+            # went back to the boundary from BEFORE the sweep, which commits outside Search.step. A step that filled
+            # something leaves the build whole: the boundary moves here)
+            search.checkpoint()
         if got:
             if name in ("sweep", "supports") and isinstance(got, dict):  # (one "supports" record: the sweep's picks too)
                 merged = dict(filled.get("supports") or {})

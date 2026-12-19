@@ -605,3 +605,11 @@ def test_sweep_lets_an_already_short_floor_grow_but_never_a_game_limit(search):
     search.build.stats = {}
     done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0)
     assert "A" in done[1] and "B" not in done[1] and "C" not in done[1]
+
+
+def test_a_step_that_fills_moves_the_hard_stop_boundary(search):
+    # (POE2T33894: the next step's hard stop put the build back to before the sweep)
+    marks = []
+    search.checkpoint = lambda: marks.append(list(search.build.gems[1]))
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert ["Sandblast", "A", "B", "C", "D", "E"] in marks
