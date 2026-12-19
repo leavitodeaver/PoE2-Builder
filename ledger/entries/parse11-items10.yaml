@@ -190,3 +190,22 @@
   sources: ["builder/search/conditions.py (HINDER_DAZE, _dazed, HINDER_HIT_STATS)"]
   test_in_game: "Wield Ervig's Cane and let Fungal Terrain's explosions hit the boss: it shows Hindered and Dazed together."
   status: proposed
+
+- id: parse21-model-celestial-brace-fortified
+  title: 'The Celestial Brace: "Gain Fortified when you Block a Hit while your Shield is Raised" (models.fortified_model, PARSE21 round 2)'
+  kind: pob_gap
+  model: fortified
+  match: '^Gain Fortified when you Block a Hit while your Shield is Raised$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT of defences while unread (MECHR26 row 1365; PoB 1.0 unsupported, no-model screen POE2T34683). Mod
+    UniqueGainFortifiedOnBlockWhileShieldRaised1. PoB's own Fortified is PoE1's Fortification, so 1.0's buff (KeywordPopups
+    440: +50% maximum Block, +50% Block, double Stun Threshold) is given as BlockChanceMax / BlockChance BASE and
+    StunThreshold MORE at its uptime from the build's raised-shield blocks (gained on one, lost 4 s after the next hit,
+    locked out Recently, 4 s). Real PoB POE2T34686 (Resonating Shield): 45% up, StunThreshold 1,309 -> 1,901; Block
+    unchanged there (the channel's Block is the raised-shield override, and its Heavy Stun share did not move on that weak
+    skeleton: UNVERIFIED why, likely saturated). Not read: losing it on a Heavy Stun, blocked hits' stun buildup.
+  sources: ["builder/search/models.py (FORTIFIED_ON_BLOCK, fortified_model)", "builder/search/assumptions.py (its call)"]
+  test_in_game: "With The Celestial Brace, Block a hit with your Shield raised: the Fortified buff appears, and drops 4 s after the next hit."
+  status: proposed

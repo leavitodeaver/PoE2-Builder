@@ -147,3 +147,25 @@ def test_the_daze_line_is_no_hinder_source_and_fungal_terrain_hinders():
     value, how = conditions.debuff_uptime("conditionEnemyHindered")(["Enemies you Hinder are Dazed"], {})[:2]
     assert value == 0.0 and how == ""  # (POE2T34685: it showed as a 0 "Hinder source" before)
     assert "fungal_terrain_hinder_on_hit_%" in conditions.HINDER_HIT_STATS  # (POE2T34685: Hindered 50% on the Cane)
+
+
+# --- round 2, MECHR26 row 1365: The Celestial Brace "Gain Fortified when you Block a Hit while your Shield is Raised" ---
+FORT = "Gain Fortified when you Block a Hit while your Shield is Raised"
+
+
+def test_fortified_uptime_from_raised_blocks_and_the_recently_lockout():
+    # a boss hit every 2 s, half of them Blocked with the shield raised: (2 + 4) / (2 + 4 + 4 + 2 / 0.5) = 6 / 14
+    assert models.fortified_uptime(2.0, 0.5) == pytest.approx(6 / 14)
+    assert models.fortified_uptime(2.0, 0.0) == 0.0 and models.fortified_uptime(0.0, 0.5) == 0.0
+    mods, notes = models.fortified_model([FORT], 2.0, 0.5, "the shield raised 50%")
+    got = {(m["name"], m["type"]): m["value"] for m in mods}
+    assert got[("BlockChanceMax", "BASE")] == pytest.approx(50 * 6 / 14, abs=1e-3)
+    assert got[("BlockChance", "BASE")] == pytest.approx(50 * 6 / 14, abs=1e-3)
+    assert got[("StunThreshold", "MORE")] == pytest.approx(100 * 6 / 14, abs=1e-3)
+    assert "43% of the fight" in notes[0]["value"]
+
+
+def test_no_raised_block_no_fortified_and_no_line_nothing():
+    mods, notes = models.fortified_model([FORT], 2.0, 0.0, "no Raise Shield taps or held block channel")
+    assert mods == [] and notes[0]["value"] == "0% of the fight"
+    assert models.fortified_model(["something else"], 2.0, 0.5, "") == ([], [])

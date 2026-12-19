@@ -11972,6 +11972,19 @@ class Assumptions:
         if stunned > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * stunned, tag="LightStunned")]
         hand_notes = hand_notes + stun_rows
+        if any(models.FORTIFIED_ON_BLOCK.match(t.strip()) for t in texts):  # (PARSE21 r2: The Celestial Brace)
+            from builder.search import boss_hits as fo_hits, bosses as fo_bosses
+
+            fo_every = fo_bosses.benefit_skill_time(light_read)
+            fo_u, fo_e = fo_hits.shares(light_read)
+            fo_raised = min(max(models.number(light_read.get("_raised_share")), 0.0), 1.0)
+            if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS:  # (a held block channel)
+                fo_raised = 1.0
+            fo_q = max(1 - fo_u - fo_e, 0.0) * (1 - fo_hits.evade_block(light_read)[0]) * fo_raised
+            fo_mods, fo_notes = models.fortified_model(texts, fo_every, fo_q, (
+                f"the shield raised {fo_raised:.0%} of the fight (Raise Shield taps / a held channel)" if fo_raised > 0
+                else "no Raise Shield taps or held block channel"))
+            hand_mods, hand_notes = hand_mods + fo_mods, hand_notes + fo_notes
         # (COV71: Kalisa's Crescendo Pacifies the boss in a cast curse's last 30%, models.kalisas_pacify_model)
         pacify_curses = []
         for pacify_raw in build.call("activeSkills", supportStats=[models.PACIFY_STAT, models.PACIFY_LOCK_STAT])["skills"]:

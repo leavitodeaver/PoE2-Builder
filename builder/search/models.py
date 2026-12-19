@@ -34536,6 +34536,58 @@ def projectile_share(stats: dict | None = None) -> tuple[float, str]:
                    "not weighted by use (LOW)")
 
 
+# (PARSE21 round 2; MECHR26 row 1365, an UNDERCOUNT of defences) The Celestial Brace (1.0 Destroyer Mitts,
+# UniqueGainFortifiedOnBlockWhileShieldRaised1): "Gain Fortified when you Block a Hit while your Shield is Raised". PoB
+# 1.0 leaves it unsupported (no-model screen POE2T34683: nothing moved), and PoB's own "Fortified" is PoE1's
+# Fortification (stacks of less damage taken, CalcPerform), not 1.0's buff, so its condition is not used. KeywordPopups
+# Fortified (440): "+50% to maximum Block Chance, +50% to Block Chance, doubles your Stun Threshold, and makes all Hits
+# you Block inflict Heavy Stun Buildup on you. Fortified is lost when you become Heavy Stunned, or 4 seconds after the
+# first Hit you take after gaining it. You cannot gain Fortified if you have lost it Recently". Uptime from the build's
+# own blocks with the shield raised (conditions.active_blocked_recently_share's q: a boss hit that is blockable, not
+# evaded, while the shield is up, stats["_raised_share"] from its Raise Shield taps or a held block channel; no raised
+# shield: 0): gained at such a block, kept until 4 s after the next boss hit (every, bosses.benefit_skill_time), then
+# locked out Recently (4 s), regained at the next raised block (every / q): up = (every + 4) / (every + 8 + every / q).
+# Given as PoB's BlockChanceMax / BlockChance BASE +50 and StunThreshold MORE 100, each x the uptime (a linear blend of
+# on / off: MEDIUM-LOW). Not read: losing it on a Heavy Stun, and the blocked hits' Heavy Stun Buildup on you (both the
+# lower side of the buff, named: an OVERCOUNT up to their size). Carriers: The Celestial Brace (checked: the overlay's
+# Mod*.lua texts with "Gain Fortified": this mod; poe2db not checked: UNVERIFIED second source).
+FORTIFIED_ON_BLOCK = re.compile(r"^Gain Fortified when you Block a Hit while your Shield is Raised$", re.I)
+FORTIFIED_AFTER_HIT, FORTIFIED_LOCKOUT = 4.0, 4.0
+FORTIFIED_BLOCK, FORTIFIED_BLOCK_MAX, FORTIFIED_STUN_MORE = 50.0, 50.0, 100.0
+
+
+def fortified_uptime(every: float, q: float) -> float:
+    """(PARSE21 r2, FORTIFIED_ON_BLOCK's note) The share of the fight Fortified is up: `every` seconds between boss
+    hits, `q` the chance a boss hit is Blocked with the shield raised."""
+    if every <= 0 or q <= 0:
+        return 0.0
+    return (every + FORTIFIED_AFTER_HIT) / (every + FORTIFIED_AFTER_HIT + FORTIFIED_LOCKOUT + every / min(q, 1.0))
+
+
+def fortified_model(texts: list[str], every: float, q: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(PARSE21 r2) (mods, notes) for FORTIFIED_ON_BLOCK among `texts` (FORTIFIED_ON_BLOCK's note)."""
+    if not any(FORTIFIED_ON_BLOCK.match(str(t).strip()) for t in texts or ()):
+        return [], []
+    up = fortified_uptime(every, q)
+    label = "The Celestial Brace: Fortified from blocks with your shield raised*"
+    if up <= 0:
+        return [], [{"label": label, "value": "0% of the fight", "confidence": "MEDIUM",
+                     "basis": f"no Block with the shield raised ({how}): never Fortified",
+                     "play": "Raise your Shield as the boss hits (Raise Shield) to gain Fortified"}]
+    mods = [raw_mod("BlockChanceMax", "BASE", FORTIFIED_BLOCK_MAX * up, tag="Fortified"),
+            raw_mod("BlockChance", "BASE", FORTIFIED_BLOCK * up, tag="Fortified"),
+            raw_mod("StunThreshold", "MORE", FORTIFIED_STUN_MORE * up, tag="Fortified")]
+    return mods, [{"label": label, "value": f"{up:.0%} of the fight", "confidence": "MEDIUM-LOW",
+                   "basis": (f"gained on a Block with the shield raised ({how}; {q:.0%} of boss hits), kept until "
+                             f"{FORTIFIED_AFTER_HIT:g} s after the next boss hit (one every {every:.2f} s), then locked "
+                             f"out for {FORTIFIED_LOCKOUT:g} s (Recently): up {up:.0%}, as +{FORTIFIED_BLOCK_MAX * up:.1f}% "
+                             f"maximum Block, +{FORTIFIED_BLOCK * up:.1f}% Block chance and {FORTIFIED_STUN_MORE * up:.0f}% "
+                             "more Stun Threshold (KeywordPopups Fortified; the buff blended at its uptime, MEDIUM-LOW). "
+                             "Not read: losing it on a Heavy Stun, the blocked hits' Heavy Stun Buildup on you"),
+                   "play": (f"Raise your Shield into the boss's hits: without raised blocks 0%, with them Fortified "
+                            f"{up:.0%} of the fight")}]
+
+
 ULAMANS_GAZE = re.compile(r"^Critical Hit chance is Lucky against Parried (?:enemies|targets)$", re.I)
 # (PARSE21 round 2; MECHR26 row 1209, an UNDERCOUNT for a Freezing build that parries) Riptide (1.0 Seaglass Spear,
 # UniqueFreezeBuildupAgainstParriedEnemies1): "(200-300)% increased Freeze Buildup inflicted on Parried targets". PoB 1.0
