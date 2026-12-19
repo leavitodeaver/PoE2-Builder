@@ -23,8 +23,9 @@ def test_the_low_life_factor_is_measured_again_after_each_finished_state_press_r
 
     for fn in (inner.fresh_score, inner.finalize_task, gate4._finish_pass):  # (SEARCH45: the finish's pass)
         src = inspect.getsource(fn)
-        # (FINALIZE5: finalize's late rounds end their trials by the hard end, press_round(press_end(hard)))
-        call = 'press_round(press_end(hard))' if fn is inner.finalize_task else 'press_round(float("inf"))'
+        # (FINALIZE5: finalize's late rounds end their trials by the hard end, press_round(press_end(hard)); PERF187
+        # 4f265d5c1 adds the finish pass's owed reserve: press_round(press_end(hard, pass_owe() ...)), either spelling)
+        call = 'press_round(press_end(hard' if fn is inner.finalize_task else 'press_round(float("inf"))'
         # (FINALIZE11: cfeffe596's finish pass times each sub-step, timed("life", search.weigh_life): either spelling)
         assert _order(src, call, "weigh_life"), fn.__name__
         # (and before the uptimes are weighed on it)
