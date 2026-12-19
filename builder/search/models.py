@@ -43708,7 +43708,11 @@ def valako_rate(stats: dict, threshold: float, pob_rate: float, cooldown: float)
                       f"{row:.3f} a second; the smooth reading, damage a second / threshold: {smooth:.3f} a second)")
 
     rate, how = boss_hits.gain_floor(stats, one)
-    return (min(rate, pob_rate) if pob_rate > 0 else rate), how
+    # (MECHR41, ROLES7's find: an UNDERCOUNT) capped by its own Cooldown (1 s at every level, the 1.0 overlay act_str.lua),
+    # not by PoB's speed: beside the main skill PoB's side calculation gives a CWDT-style trigger estimate of its own
+    # (1 per 6,115 s in POE2T33382), which the old cap took as the rate's ceiling
+    cap = 1 / cooldown if cooldown > 0 else pob_rate
+    return (min(rate, cap) if cap > 0 else rate), how
 
 
 def valako_model(skill: Skill | None, main: bool, stats: dict, threshold: float, pob_rate: float, cooldown: float
@@ -43718,21 +43722,22 @@ def valako_model(skill: Skill | None, main: bool, stats: dict, threshold: float,
     if skill is None or threshold <= 0 or pob_rate <= 0:
         return [], [], 0.0
     rate, how = valako_rate(stats, threshold, pob_rate, cooldown)
-    keep = min(1.0, rate / pob_rate)
+    keep = rate / pob_rate
     where = "as the main skill" if main else "beside the main skill"
-    before = ("PoB fires it once per Cooldown whatever you take (an OVERCOUNT)" if main else
+    before = (("PoB's own rate is above what you take (an OVERCOUNT)" if keep < 1 else
+               "PoB's own rate is below what you take (an UNDERCOUNT)") if main else
               "PoB never counted its group beside the main skill (0 before)")
     note = {"label": f"{VALAKO_SKILL}: triggers from Lightning damage taken*", "value": f"{rate:.3f} a second",
             "confidence": "MEDIUM",
             "basis": (f"{how}; full charge at {threshold:,.0f} Lightning damage taken (its level's threshold), at most "
-                      f"one per its {cooldown:g} s Cooldown ({pob_rate:.2f} a second, PoB's rate): {rate:.3f} a second "
+                      f"one per its {cooldown:g} s Cooldown (PoB's own rate {pob_rate:.4f} a second): {rate:.3f} a second "
                       f"{where} (x{keep:.3f} of PoB's); {before}. A hit's charge past full taken as lost (MEDIUM); "
                       "the boss's hits evenly spaced; damage over time doesn't charge it"),
             "play": (f"{VALAKO_SKILL} fires as you take Lightning hits: {rate:.2f} a second against this boss"
                      if rate > 0 else f"Nothing in the fight charges {VALAKO_SKILL}: 0")}
     if not main:  # (beside the main skill PoB gives it no speed at all (probe POE2T3338): its rate as a trigger rate)
         return (trigger_rate(VALAKO_SKILL, rate) if rate > 0 else []), [note], rate
-    if keep >= 1.0:
+    if abs(keep - 1.0) < 1e-9:
         return [], [note], rate
     return [raw_mod("DPS", "MORE", 100 * (keep - 1), VALAKO_SKILL, tag=VALAKO_TAG)], [note], rate
 

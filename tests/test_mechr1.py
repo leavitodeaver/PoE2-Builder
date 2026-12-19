@@ -802,7 +802,7 @@ def test_ambush_model_counts_curtain_call_and_publishes_every_stealth_entry(monk
     assert "Curtain Call" in notes[0]["basis"]
     none = _assassin_build([], [], stats={"Speed": 1.0}, gems={"Test Strike": {"skillTypes": ["Attack", "Melee"]}})
     stealth.ambush_model(none, SimpleNamespace(name="Test Strike"), {"Speed": 1.0})
-    assert getattr(none, "stealth_entries", None) is None
+    assert none.stealth_entries == {"rate": 0.0, "how": "", "parts": {}}  # (MECHR41, PARSE20: read, none)
     spell = _assassin_build([], [], stats=stats, gems={"Test Bolt": {"skillTypes": ["Spell"]}})
     _, notes = stealth.ambush_model(spell, SimpleNamespace(name="Test Bolt"), stats)
     assert spell.stealth_entries["rate"] == pytest.approx(0.25) and "can't Ambush" in notes[0]["basis"]

@@ -31536,14 +31536,15 @@ class Assumptions:
         is_main = main is not None and main.name == models.VALAKO_SKILL and main.group == skill.group
         read = {**stats, **build.call("stats", fields=list(models.VALAKO_FIELDS))}
         bolt = None
+        spot = self.skill_spot(skill.group, models.VALAKO_SKILL)
+        rate = (next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
+                if spot is not None else {})
         if is_main:
             pob_rate = number(stats.get("Speed"))
             threshold = number(read.get("CWDTThreshold"))
         else:
-            spot = self.skill_spot(skill.group, models.VALAKO_SKILL)
             if spot is None:
                 return [], [], {}
-            rate = next(iter(build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
             pob_rate = number(rate.get("speed"))
             if pob_rate <= 0 and number(rate.get("cooldown")) > 0:  # (PoB's side calculation gives it no speed)
                 pob_rate = 1 / number(rate.get("cooldown"))
@@ -31554,7 +31555,9 @@ class Assumptions:
             raw = build.call("activeSkills", levelStats=[models.VALAKO_SKILL])["skills"]
             threshold = max((number((s.get("levelStats") or {}).get(models.VALAKO_THRESHOLD)) for s in raw
                              if s["name"] == models.VALAKO_SKILL), default=0.0)
-        cooldown = 1 / pob_rate if pob_rate > 0 else 0.0
+        # (MECHR41, ROLES7: its own Cooldown from PoB's row (1 s at every level, with the build's Cooldown Recovery), not
+        # 1 / PoB's speed, which is PoB's trigger estimate beside the main skill (1 per 6,115 s in POE2T33382))
+        cooldown = number(rate.get("cooldown")) or (1 / pob_rate if pob_rate > 0 else 0.0)
         mods, notes, rate = models.valako_model(skill, is_main, read, threshold, pob_rate, cooldown)
         return mods, notes, ({skill.group: bolt} if not is_main and rate > 0 else {})
 
