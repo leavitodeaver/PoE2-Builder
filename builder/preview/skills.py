@@ -26,7 +26,8 @@ from typing import Any
 from builder.preview import ASTERISK
 
 FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier", "LifeCost",
-          "AreaOfEffectRadius", "TotalDPS", "CritChance", "CritMultiplier"]  # (R10 NEWD1: the Master at Arms' Karui line and Blackguard Blades; NEWD2: new_nodes)
+          "AreaOfEffectRadius", "TotalDPS", "CritChance", "CritMultiplier",  # (R10 NEWD1: the Master at Arms' Karui line and Blackguard Blades; NEWD2: new_nodes)
+          "IgniteChancePerHit"]  # (MECHR42, A67-447: mechr1.ignite_spread_model's Ignited share)
 ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 # (MECHR15, the manager 17 Dec 02:37 row 3; an OVERCOUNT ~x8.8 in Full DPS) Over the 1.0 overlay the Shadow Assault gem

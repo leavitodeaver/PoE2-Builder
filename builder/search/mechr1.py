@@ -4309,19 +4309,29 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
 # the lower reading); an engaged pack stays within r for the T seconds (monsters walking at you bunch up); the spread
 # copy's own remaining duration taken as the source's (its full DPS while it lasts). Several lines: the largest radius
 # (taken as not adding: UNVERIFIED). Given as added DPS, it also shows in a mapping request's per-monster DPS row (said).
+# (MECHR42) ONE READER: PARSE17's models.ignite_spread_model (parse-3 27545d33c, 17 Dec, on main; Assumptions.models)
+# reads the same lines on every mapping request (its regex IGNITE_SPREAD also takes "inflicted with this Weapon"), so
+# both credited the pack: an OVERCOUNT (MECHR35's 'no reader on any tip' missed it: a grep for "inflict spread" does not
+# match its "(you inflict|inflicted with this Weapon) spread"). A line PARSE17 reads is left to it here (a 0 row naming
+# it); this model reads only a line it doesn't. (AUDIT106 A67-447) A reached target is Ignited with the main's chance a
+# use (PoB's IgniteChancePerHit x HitChance), so the Ignited sources are targets x chance, not every target. (SEARCHB33)
+# The credit goes on the note under objective.CLEAR_ADDED_NOTE (the clear score alone; no boss / per-monster DPS).
 IGNITE_SPREAD = re.compile(r"^Ignites you inflict spread to other (?:Enemies|Targets) that stay within ([\d.]+) metres? "
                            r"for ([\d.]+) seconds?$", re.I)
 IGNITE_SPREAD_ENTRY = "model-mechr35-ignite-spread-mapping"
 
 
-def ignite_spread_caught(radius_m: float, targets: float, pack: float, pack_radius_units: float) -> float:
-    """Pack members a use didn't reach that catch a spread Ignite (one hop): (pack - targets) x (1 - (1 - p)^targets),
-    p = (radius / pack radius)^2 (PoB units: 10 a metre), at most 1."""
+def ignite_spread_caught(radius_m: float, targets: float, pack: float, pack_radius_units: float,
+                         chance: float = 1.0) -> float:
+    """Pack members a use didn't reach that catch a spread Ignite (one hop): (pack - targets) x (1 - (1 - p)^(targets x
+    chance)), p = (radius / pack radius)^2 (PoB units: 10 a metre), at most 1; `chance` the share of reached targets
+    Ignited (0-1; MECHR42, A67-447)."""
     others = max(pack - targets, 0.0)
-    if others <= 0 or targets <= 0 or radius_m <= 0 or pack_radius_units <= 0:
+    sources = targets * min(max(chance, 0.0), 1.0)
+    if others <= 0 or sources <= 0 or radius_m <= 0 or pack_radius_units <= 0:
         return 0.0
     p = min((radius_m * 10.0 / pack_radius_units) ** 2, 1.0)
-    return others * (1.0 - (1.0 - p) ** targets)
+    return others * (1.0 - (1.0 - p) ** sources)
 
 
 def ignite_spread_model(build, main, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -4334,17 +4344,26 @@ def ignite_spread_model(build, main, stats: dict) -> tuple[list[dict], list[dict
         lines = build.call("sourceLines")["lines"] or []
     except Exception:  # noqa: BLE001 (a stand-in build without the read: none)
         return [], [], 0.0
-    radius, seconds = 0.0, 0.0
+    from builder.search.models import IGNITE_SPREAD as PARSE17_SPREAD
+
+    radius, seconds, left = 0.0, 0.0, 0
     for entry in lines:
         source = str(entry.get("source") or "")
         if source.startswith("gem:") and source[4:] != getattr(main, "name", None):
             continue  # (a trap gem's own line: its Ignites only, read on that main)
         if m := IGNITE_SPREAD.match(str(entry.get("text") or "").replace("[", "").replace("]", "").strip()):
+            if PARSE17_SPREAD.match(str(entry.get("text") or "").strip()):
+                left += 1  # (MECHR42: PARSE17's reader takes it; one reader)
+                continue
             if float(m.group(1)) > radius:
                 radius, seconds = float(m.group(1)), float(m.group(2))
-    if radius <= 0:
-        return [], [], 0.0
     label = "Ignite spreads through the pack (mapping)*"
+    if radius <= 0:
+        if not left:
+            return [], [], 0.0
+        return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": IGNITE_SPREAD_ENTRY,
+                     "basis": ("read by PARSE17's 'Ignites spreading to the pack (mapping)' row (models.ignite_spread_model)"
+                               ": one reader, 0 here (MECHR42)")}], 0.0
     if not packs.is_mapping_build(build):
         return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": IGNITE_SPREAD_ENTRY,
                      "basis": ("'Ignites you inflict spread to other Enemies': a boss fight has no other enemy beside "
@@ -4354,23 +4373,29 @@ def ignite_spread_model(build, main, stats: dict) -> tuple[list[dict], list[dict
                      "basis": "the main is a minion skill: its Ignites are the minions', not yours (0)"}], 0.0
     ignite = number(stats.get("TotalIgniteDPS")) or number(stats.get("IgniteDPS"))
     targets = objective.clear_estimate(stats, 1.0)["targets"]
-    caught = ignite_spread_caught(radius, targets, objective.PACK_SIZE, objective.PACK_RADIUS)
+    chance = (min(max(number(stats.get("IgniteChancePerHit")), 0.0), 100.0) / 100.0
+              * (min(max(number(stats.get("HitChance")), 0.0), 100.0) / 100.0 if "HitChance" in stats else 1.0))
+    caught = ignite_spread_caught(radius, targets, objective.PACK_SIZE, objective.PACK_RADIUS, chance)
     if ignite <= 0 or caught <= 0:
+        why = ("the main skill Ignites nothing (Ignite DPS 0)" if ignite <= 0 else
+               "no Ignite chance read for the main (PoB's IgniteChancePerHit 0)" if chance <= 0 else
+               "one use already reaches the whole pack: no one left to spread to")
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": IGNITE_SPREAD_ENTRY,
-                     "basis": ("the main skill Ignites nothing (Ignite DPS 0)" if ignite <= 0 else
-                               "one use already reaches the whole pack: no one left to spread to") + ": 0"}], 0.0
+                     "basis": why + ": 0"}], 0.0
     added = ignite * caught / targets
+    sources = targets * min(chance, 1.0)
     return [], [{"label": label, "value": f"+{added:,.3g} DPS a target (clear)", "confidence": "MEDIUM-LOW",
-                 "entry": IGNITE_SPREAD_ENTRY,
+                 "entry": IGNITE_SPREAD_ENTRY, objective.CLEAR_ADDED_NOTE: added,
                  "basis": (f"Ignites spread to other enemies within {radius:g} m for {seconds:g} s: one use reaches "
-                           f"{targets:.2f} of a pack of {objective.PACK_SIZE}; each other member stands within {radius:g} m "
-                           f"of an Ignited one with chance 1 - (1 - ({radius:g} m / {objective.PACK_RADIUS / 10:g} m)^2)"
-                           f"^{targets:.2f}, so {caught:.2f} more catch the main's Ignite ({ignite:,.3g} DPS): "
-                           f"{ignite:,.3g} x {caught:.2f} / {targets:.2f} = {added:,.3g} DPS a target in the clear score. "
-                           "One hop (a spread Ignite spreading again: UNVERIFIED, the lower reading); the pack taken to "
-                           "stay bunched for the seconds asked; mapping only (no boss value); added DPS, so the per-monster DPS "
-                           "row on this request shows it too (a clear credit)"),
-                 "play": "Ignite one monster in a pack and keep the pack bunched: the Ignite jumps to its neighbours"}], added
+                           f"{targets:.2f} of a pack of {objective.PACK_SIZE}, {chance:.0%} of them Ignited (the main's "
+                           f"Ignite chance a hit x its hit chance: {sources:.2f} Ignited); each other member stands within "
+                           f"{radius:g} m of an Ignited one with chance 1 - (1 - ({radius:g} m / "
+                           f"{objective.PACK_RADIUS / 10:g} m)^2)^{sources:.2f}, so {caught:.2f} more catch the main's "
+                           f"Ignite ({ignite:,.3g} DPS): {ignite:,.3g} x {caught:.2f} / {targets:.2f} = {added:,.3g} DPS a "
+                           "target in the clear score only (not the boss / per-monster DPS). One hop (a spread Ignite "
+                           "spreading again: UNVERIFIED, the lower reading); the pack taken to stay bunched for the "
+                           "seconds asked; mapping only (no boss value)"),
+                 "play": "Ignite one monster in a pack and keep the pack bunched: the Ignite jumps to its neighbours"}], 0.0
 
 
 # --- Rathpith Globe's 1.0 Minion outcome: "per 100 of your maximum Life" minion lines (MECHR39; ITEMS28's UNDER) -------

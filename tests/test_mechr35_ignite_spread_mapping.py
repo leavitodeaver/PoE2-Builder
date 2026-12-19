@@ -21,7 +21,19 @@ class _Main:
     name = "Flame Wall"
 
 
-STATS = {"CombinedDPS": 1000.0, "TotalDPS": 400.0, "IgniteDPS": 600.0, "Speed": 2.0}
+STATS = {"CombinedDPS": 1000.0, "TotalDPS": 400.0, "IgniteDPS": 600.0, "Speed": 2.0, "IgniteChancePerHit": 100.0,
+         "HitChance": 100.0}
+
+
+@pytest.fixture(autouse=True)
+def _no_parse17_reader(monkeypatch):
+    """(MECHR42) PARSE17's models.ignite_spread_model reads these lines on main, so this model stands down for them (one
+    reader, tests/test_mechr42_ignite_spread_one_reader.py); here its own reading is tested with that reader off."""
+    import re
+
+    from builder.search import models
+
+    monkeypatch.setattr(models, "IGNITE_SPREAD", re.compile(r"(?!x)x"))
 
 
 def test_caught_geometry():
@@ -40,7 +52,8 @@ def test_mapping_credit_is_ignite_times_caught_over_targets(monkeypatch, text):
                                                     _Main(), STATS)
     targets = objective.clear_estimate(STATS, 1.0)["targets"]
     caught = mechr1.ignite_spread_caught(1.5, targets, objective.PACK_SIZE, objective.PACK_RADIUS)
-    assert mods == [] and added == pytest.approx(600.0 * caught / targets) and added > 0
+    credit = notes[0][objective.CLEAR_ADDED_NOTE]
+    assert mods == [] and added == 0.0 and credit == pytest.approx(600.0 * caught / targets) and credit > 0
     assert notes[0]["entry"] == mechr1.IGNITE_SPREAD_ENTRY and "One hop" in notes[0]["basis"]
 
 
@@ -56,8 +69,8 @@ def test_no_ignite_or_no_line_reads_zero(monkeypatch):
     from builder.search import packs
 
     monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
-    assert mechr1.ignite_spread_model(_Build([{"source": "x", "text": LINE}]), _Main(),
-                                      {**STATS, "IgniteDPS": 0.0})[2] == 0.0
+    assert objective.CLEAR_ADDED_NOTE not in mechr1.ignite_spread_model(_Build([{"source": "x", "text": LINE}]), _Main(),
+                                                                        {**STATS, "IgniteDPS": 0.0})[1][0]
     assert mechr1.ignite_spread_model(_Build([{"source": "x", "text": "nothing"}]), _Main(), STATS) == ([], [], 0.0)
 
 
@@ -66,9 +79,9 @@ def test_a_trap_gems_own_line_reads_on_that_main_only(monkeypatch):
 
     monkeypatch.setattr(packs, "is_mapping_build", lambda b: True)
     lines = [{"source": "gem:Brazier Trap", "text": LINE}]
-    assert mechr1.ignite_spread_model(_Build(lines), _Main(), STATS)[2] == 0.0
+    assert mechr1.ignite_spread_model(_Build(lines), _Main(), STATS) == ([], [], 0.0)
     trap = type("M", (), {"name": "Brazier Trap"})()
-    assert mechr1.ignite_spread_model(_Build(lines), trap, STATS)[2] > 0
+    assert mechr1.ignite_spread_model(_Build(lines), trap, STATS)[1][0][objective.CLEAR_ADDED_NOTE] > 0
 
 
 def test_the_line_routes_to_the_model_and_stays_no_effect_for_pob():
