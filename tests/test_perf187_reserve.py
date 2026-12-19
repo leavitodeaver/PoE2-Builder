@@ -35,3 +35,22 @@ def test_a_granted_step_with_no_row_falls_into_the_next_rows_seconds():
     trace = [["choices", 1.0, 10.0, 10.0, 0], ["play", 1.0, 12.0, 12.0, 0], ["uptimes", 1.0, 30.0, 30.0, 0]]
     rows = inner.own_rows(trace)
     assert rows == {"choices": 10.0, "play": 2.0, "uptimes": 18.0}
+
+
+def test_own_clock_adds_each_calls_seconds_and_returns_its_answer(monkeypatch):
+    """(POE2T33782: reading rows charged ROLES5's row-less charm advice, 79.5 s, to "play"; the calls are timed now)"""
+    ticks = iter([10.0, 12.5, 20.0, 21.0])
+    monkeypatch.setattr(inner.clock, "now", lambda: next(ticks))
+    seen: dict = {}
+    assert inner.own_clock(seen, "uptimes", lambda: "a") == "a"
+    assert inner.own_clock(seen, "uptimes", lambda: None) is None
+    assert seen == {"uptimes": 3.5}
+
+
+def test_finalize_times_the_pass_sub_steps_with_own_clock():
+    import inspect
+
+    src = inspect.getsource(inner.finalize_task)
+    for name in ("play", "resolve", "press rates", "granted presses", "uptimes", "choices"):
+        assert f'own_clock(seen, "{name}"' in src
+    assert "pass_rows = dict(seen) if OWN_PASS else {}" in src
