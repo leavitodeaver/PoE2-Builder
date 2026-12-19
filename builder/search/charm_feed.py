@@ -776,7 +776,13 @@ def own_suffix_copies(build, slots: list[str], line: str) -> list[tuple[str, obj
         new_raw = (raw.replace("Rarity: NORMAL", "Rarity: MAGIC").rstrip("\n") + "\n" + line).lstrip("\n")
         if dataclasses.is_dataclass(option):
             out.append((slot, dataclasses.replace(option, raw=new_raw)))
-        else:  # (a stand-in option)
+            continue
+        from builder.search.context import ItemOption
+
+        try:  # (POE2T33706: a wrapper around an ItemOption, which copy.copy can't copy) an ItemOption from its fields
+            kw = {f.name: getattr(option, f.name) for f in dataclasses.fields(ItemOption) if hasattr(option, f.name)}
+            out.append((slot, ItemOption(**{**kw, "raw": new_raw})))
+        except TypeError:  # (a stand-in option without ItemOption's fields)
             twin = copy.copy(option)
             twin.raw = new_raw
             out.append((slot, twin))

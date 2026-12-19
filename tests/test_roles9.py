@@ -38,6 +38,26 @@ def test_a_charm_with_its_own_charge_suffix_gets_none_added(sources):  # noqa: F
     assert [(s, o.raw) for s, o in copies] == [("Charm 2", "Rarity: MAGIC\nTopaz Charm\nGains 0.25 Charges per Second")]
 
 
+def test_a_wrapped_item_option_is_copied_as_an_item_option():
+    """POE2T33706: a charm held in a wrapper that forwards to an ItemOption (copy.copy failed on it)."""
+    from builder.search import charm_feed
+    from builder.search.context import ItemOption
+
+    base = ItemOption(name="Ruby Charm", base="Ruby Charm", type="Charm", sub_type=None, raw="Rarity: NORMAL\nRuby Charm",
+                      unique=False, price=0.0, confidence="owned", level=1)
+
+    class Wrap:
+        def __init__(self, b):
+            self._b = b
+
+        def __getattr__(self, name):
+            return getattr(object.__getattribute__(self, "_b"), name)
+
+    build = SimpleNamespace(equipped={"Charm 1": Wrap(base)})
+    (slot, twin), = charm_feed.own_suffix_copies(build, ["Charm 1"], "Gains 0.25 Charges per Second")
+    assert isinstance(twin, ItemOption) and twin.raw.endswith("\nGains 0.25 Charges per Second") and twin.name == "Ruby Charm"
+
+
 def test_kill_only_sources_read_zero_in_a_fight_without_adds(sources):  # noqa: F811
     """RESEARCH129 (1)/(3): the 21-35% on-kill suffix and Charm Bounty give charges only on kills: not tried in a fight
     with no adds, said why; with adds the suffix is tried, ranked by its own charges at the fight's kills."""
