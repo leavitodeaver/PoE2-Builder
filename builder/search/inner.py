@@ -56,6 +56,7 @@ from builder.search.models import (BYPASS_CUT, CONSUME_FIRST, GLORY_MAIN_ONLY, G
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, TOTEM_CHARGE_COST, entry_count, press_action
 from builder.search.models import PARRY_PLAY as PARRY_PLAY_KEY  # (MECHR26)
+from builder.search.models import press_group_key, press_group_split, press_label  # (MECHR47)
 
 
 def press_choices(build) -> dict:
@@ -2553,7 +2554,10 @@ class Search:
                     or (number(row.get("duration")) > 0 and (not DURATION_PRESS or totem_row(row)))):
                 continue  # (SEARCH45: a duration skill with no cooldown is offered too, from its floor: press_round)
             name = next((n for n in where[row["index"]] if row_named(row, n)), None)
-            if name is not None and name not in main_names and name not in out:
+            if name is not None and name in main_names:
+                # (MECHR47: models.PRESS_GROUP_MARK's note) a side copy of the main's name, under its group's own key
+                name = press_group_key(name, row["index"])
+            if name is not None and name not in out:
                 out[name] = dict(row)
         return out
 
@@ -2579,7 +2583,10 @@ class Search:
                 for n in g.get("gems") or []:
                     if n.get("enabled", True) and not n.get("support") and g not in present.setdefault(n["name"], []):
                         present[n["name"]].append(g)
-        kept = {name: rate for name, rate in choices.items() if name in present and name in self.press_rows}
+        for key in [k for k in choices if press_group_split(k)]:  # (MECHR47: a side copy of the main, its own group)
+            base, index = press_group_split(key)
+            present[key] = [g for g in present.get(base, ()) if g["index"] == index]
+        kept = {name: rate for name, rate in choices.items() if present.get(name) and name in self.press_rows}
         # (MECHR7, the manager 16 Dec 16:11; POE2T30143, a ZeroDivisionError: Gladiator's Prowess pressed as a side
         # skill has use speed 0 in PoB) a chosen skill PoB gives no use speed gets no presses, and a note
         # (Objective.press_no_speed, Assumptions.models), never a crash
@@ -3365,7 +3372,7 @@ class Search:
         group = next((g for g in build.groups() if g["index"] == row.get("index")), None)
         join = (group is not None and build.objective.full and not group["fullDPS"]
                 and pressed_group({**group, "fullDPS": True}, build.ctx.gems))
-        fed, fed_how = charge_fed_rate(build, name)  # (ROLES4: CONSUME_ALL_PRESS)
+        fed, fed_how = charge_fed_rate(build, (press_group_split(name) or (name,))[0])  # (ROLES4; MECHR47: the name)
         rates = press_trial_rates(row, start, fed)
         if fed > 0:
             self.press_rows[name]["fed"] = fed_how
@@ -5329,9 +5336,10 @@ class Search:
             # (models.TIME_USES, its uses a second after the main skill's time and the other presses), not the rate the
             # search asked; absent (not a pressed group the ledger shares out), the asked rate, as before
             granted = ledger_granted_uses(self.build.objective, name)
+            key, name = name, press_label(name)  # (MECHR47: "Fireball (skill group 4)" for a side copy of the main)
             if granted is not None and granted <= 1e-6:
                 rows.append({
-                    "var": f"press:{name}", "label": f"{name}: not pressed (the player's time goes elsewhere)*",
+                    "var": f"press:{key}", "label": f"{name}: not pressed (the player's time goes elsewhere)*",
                     "kind": play_guide.PLAYER, "counted": False,
                     "play": (f"don't spend time pressing {name}: the search asked for {rate:g} presses a second, but the "
                              f"player-time ledger gives it none of the fight (the main skill and the other presses deal "
@@ -5343,7 +5351,7 @@ class Search:
                         f"more elsewhere)")
                 rate = granted
             rows.append({
-                "var": f"press:{name}", "label": f"{name}: pressed {rate:.3g} times a second*", "kind": play_guide.PLAYER,
+                "var": f"press:{key}", "label": f"{name}: pressed {rate:.3g} times a second*", "kind": play_guide.PLAYER,
                 "counted": True,
                 "play": (f"press {name} about {rate:.3g} times a second beside the main skill ({why}; its presses' time is "
                          f"taken from the main skill): {with_it:,.0f} DPS with it, {without:,.0f} without it"),

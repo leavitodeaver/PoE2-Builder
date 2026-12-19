@@ -37796,15 +37796,72 @@ def press_choices(build, raw: bool = False) -> dict[str, float]:
     return PressChoices(got, fits=fits)
 
 
-def press_fit_of(rate: dict, choices: dict | None) -> float:
-    """(MECHR11) The ledger's granted share of a useRates row's asked uses, from a PressChoices' fits (its name, or its
-    name before a stat set's label, as press_choice matches); 1.0 with none."""
-    fits = getattr(choices, "fits", None) or {}
+# (MECHR47, MECHR46's round-3 design; the manager 19 Dec 18:30 row 1) press choices are keyed by skill NAME, so a side
+# group holding the MAIN skill's name (a second Fireball group beside the Fireball main, e.g. one carrying Flame Pillar)
+# could never be pressed: Search.press_candidates dropped it (any rate under "Fireball" would have pressed the main's own
+# row too), and its consumers / Arcane Surge / Full DPS share read 0 uses (an UNDERCOUNT where the player presses it).
+# Such a copy is now keyed "<name>@<group index>" (press_group_key), written ONLY for a side group holding the main's
+# name; every other key stays the plain name. press_choice / press_fit_of read a group key first, and only for the row in
+# that group; the name loop never matches a group key (its prefix match needs ' ' or ':' after the name).
+PRESS_GROUP_MARK = "@"
+
+
+def press_group_key(name: str, index) -> str:
+    """(MECHR47) The press-choice key for a side group `index` holding the main skill's name `name`."""
+    return f"{name}{PRESS_GROUP_MARK}{index}"
+
+
+def press_group_split(key) -> tuple[str, int] | None:
+    """(MECHR47) (skill name, group index) for a press_group_key, else None (a plain name, or a '_' marker)."""
+    key = str(key or "")
+    name, mark, index = key.rpartition(PRESS_GROUP_MARK)
+    if not mark or not name or not index.isdigit():
+        return None
+    return name, int(index)
+
+
+def press_label(key) -> str:
+    """(MECHR47) A press key as the play guide shows it: "Fireball (group 4)" for a group key, else the name."""
+    split = press_group_split(key)
+    return f"{split[0]} (skill group {split[1]})" if split else str(key)
+
+
+def _row_named(name: str, skill: str) -> bool:
+    return name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:")
+
+
+def _press_lookup(rate: dict, table: dict | None):
+    """(MECHR47) The value in `table` (press choices or fits) for a useRates row: its group key first (the row's own
+    group only), else its name (or its name before a stat set's label); None without. A group key never matches by
+    name, so a side copy's rate never reaches the main's row (or another copy's)."""
+    if not table:
+        return None
     name = str(rate.get("name") or "")
-    for skill, fit in fits.items():
-        if name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:"):
-            return min(max(number(fit), 0.0), 1.0)
-    return 1.0
+    index = rate.get("index")
+    plain = None
+    for skill, value in table.items():
+        split = press_group_split(skill)
+        if split is not None:
+            if index is not None and split[1] == index and _row_named(name, split[0]):
+                return value
+            continue
+        if plain is None and _row_named(name, str(skill)):
+            plain = (value,)
+    return plain[0] if plain else None
+
+
+def press_group_key_of(rate: dict, table: dict | None) -> str | None:
+    """(MECHR47) The group key in `table` that names this useRates row (its own group), else None."""
+    name, index = str(rate.get("name") or ""), rate.get("index")
+    return next((k for k in table or {} if (s := press_group_split(k)) is not None and index is not None
+                 and s[1] == index and _row_named(name, s[0])), None)
+
+
+def press_fit_of(rate: dict, choices: dict | None) -> float:
+    """(MECHR11) The ledger's granted share of a useRates row's asked uses, from a PressChoices' fits (its group key
+    (MECHR47), its name, or its name before a stat set's label, as press_choice matches); 1.0 with none."""
+    fit = _press_lookup(rate, getattr(choices, "fits", None) or {})
+    return 1.0 if fit is None else min(max(number(fit), 0.0), 1.0)
 
 
 # (MECHR25, the manager 17 Dec 09:58 / 10:07, from GEMR25 b52758093; an OVERCOUNT class) presses are keyed by skill
@@ -37821,11 +37878,8 @@ def press_choice(rate: dict, choices: dict[str, float] | None) -> float | None:
     out of Full DPS beside a Full DPS group of that name, or item-granted beside the player's own group, MECHR26)."""
     if rate.get("defaultCopy") or rate.get("nameCopy"):
         return None
-    name = str(rate.get("name") or "")
-    for skill, uses in (choices or {}).items():
-        if name == skill or name.startswith(f"{skill} ") or name.startswith(f"{skill}:"):
-            return number(uses)
-    return None
+    uses = _press_lookup(rate, choices)  # (MECHR47: a group key first, PRESS_GROUP_MARK's note)
+    return None if uses is None else number(uses)
 
 
 # A duration skill pressed more often than once per its duration (MECHB39; SEARCH28 item 4a, the manager 14:25): a skill
@@ -38714,12 +38768,16 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
     for c in cmds:
         scales[TIME_FIT + c["what"]] = c["fit"]
     # the pressed groups at their granted share (groups of one skill name share one scale: MECHB87's damage-weighted mean)
+    # (MECHR47: PRESS_GROUP_MARK's note) a side group holding the main's name keys its PRESS_FIT / TIME_USES by its group
+    # (press_group_key), as its press choice is keyed, so its fit never reaches the main's row through press_fit_of
     by_name: dict[str, list[dict]] = {}
     for g in spent:
-        by_name.setdefault(g["rate"]["name"], []).append(g)
+        key = (press_group_key(skip, g["rate"].get("index")) if skip is not None and g["rate"]["name"] == skip
+               else g["rate"]["name"])
+        by_name.setdefault(key, []).append(g)
     for name, parts in by_name.items():
         weight = sum(g["weight"] for g in parts)
-        if name != skip:  # (MECHR46: the main's name, merged by player_time_ledger)
+        if parts[0]["rate"]["name"] != skip:  # (MECHR46: the main's name, merged by player_time_ledger)
             scales[name] = (sum(granted_ratio(g) * g["weight"] for g in parts) / weight if weight > 0
                             else sum(granted_ratio(g) for g in parts) / len(parts))
         ask = (sum(g["ratio"] * g["weight"] for g in parts) / weight if weight > 0
@@ -38731,7 +38789,7 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
         scales[PRESS_FIT + name] = uses / ask if ask > 1e-12 else 1.0
         if LEDGER_USES and any("uses" in g for g in parts):  # (TIME7: TIME_USES's note) the uses a second the ledger grants the groups of this name
             scales[TIME_USES + name] = sum(max(number(g.get("uses")), 0.0) * g["fit"] for g in parts)
-        for g in parts if name != skip else ():  # (MECHR46: the main's name keeps the main's own ailment shares)
+        for g in parts if parts[0]["rate"]["name"] != skip else ():  # (MECHR46: the main's name keeps the main's own ailment shares)
             for entry, ailment in PRESS_AILMENTS.items():
                 share = _stack_share(g["rate"], ailment, granted_ratio(g))
                 if share is not None:

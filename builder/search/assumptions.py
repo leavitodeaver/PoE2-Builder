@@ -32435,7 +32435,10 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
             continue
         total += cost * each
         if rows is not None:  # (ROLES2: PRESS_MANA_FIT's note, each row's spend)
-            rows.append((str(rate.get("name")), cost * each))
+            # (MECHR47: models.PRESS_GROUP_MARK's note) a side copy of the main chosen under its group key is named by
+            # that key, so press_fit's Mana fit lands on the copy's chosen rate, never on the main's name
+            label = models.press_group_key_of(rate, choices)
+            rows.append((label or str(rate.get("name")), cost * each))
         if uses is not None:  # (ROLES4: LIFE_PRESS_FIT, each row's uses a second)
             uses.append(each)
         parts.append(f"{rate.get('name')} {cost:,.1f} {pool} x {each:.3g}/s on {why}")

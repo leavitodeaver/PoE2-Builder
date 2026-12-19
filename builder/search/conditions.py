@@ -6999,10 +6999,18 @@ def arcane_surge_sides(build, main: str | None) -> tuple:
     """((skill, threshold % of maximum Mana, seconds, Mana a second spent on it, how), ...) for each enabled skill other
     than the main one that the Arcane Surge support supports (ARCANE_SURGE_SUPPORT_STATS' second note)."""
     raw = build.call("activeSkills", supportStats=list(ARCANE_SURGE_SUPPORT_STATS))
+    # (MECHR47: models.PRESS_GROUP_MARK's note) the main skill's own copy is the one in the main GROUP: a side group holding
+    # the main's name (pressed under its group key) is a skill beside the main like any other; with no main group read,
+    # every copy of the main's name is skipped, as before
+    try:
+        main_group = (build.main_group() or {}).get("index")
+    except (AttributeError, KeyError, TypeError):
+        main_group = None
     found = []
     for skill in raw["skills"]:
         got = skill.get("supportStats") or {}
-        if (skill.get("name") == main or skill.get("disabled") or not skill.get("group")
+        if ((skill.get("name") == main and (main_group is None or skill.get("group") == main_group))
+                or skill.get("disabled") or not skill.get("group")
                 or not all(got.get(stat) for stat in ARCANE_SURGE_SUPPORT_STATS)):
             continue
         from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1176, 40% / 8 s)
@@ -10650,14 +10658,16 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
                   and any(n.get("enabled", True) and (CONSUME_TEXT.search(gem_of(ctx, n["name"], n.get("skillId")).get("description") or "")
                                                       or n["name"] in TEXTLESS_CONSUMES)
                           for n in g.get("gems") or [])}
-    names = sorted({n for found in candidates.values() for n in found if n != main_skill})
+    # (MECHR47: models.PRESS_GROUP_MARK's note) `candidates` already leaves out the main GROUP; a side group holding the
+    # main's name (with its own consuming support, pressed under its group key) is a consumer beside the main
+    names = sorted({n for found in candidates.values() for n in found})
     if not names:
         return {}
     every = [stat for ids in CONSUME_STATS.values() for stat in ids]
     raw = build.call("activeSkills", levelStats=names, supportStats=every)
     consumers: dict[str, list[tuple[str, int, bool | str]]] = {}
     for skill in raw["skills"]:
-        if skill.get("disabled") or skill.get("group") not in candidates or skill["name"] == main_skill:
+        if skill.get("disabled") or skill.get("group") not in candidates:  # (MECHR47: by group, not the main's name)
             continue
         own, sup = skill.get("levelStats") or {}, skill.get("supportStats") or {}
         typed = _type_consumes(skill, minion=False)
