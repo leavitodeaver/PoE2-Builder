@@ -900,6 +900,149 @@ TOTEM_TIME_NOW = os.environ.get("POE2_TOTEM_TIME_NOW", "1") != "0"  # (ROLES3, A
 # Life pays as the Mana's is (Assumptions.press_rate_fit, pool "Life"; the lower of the two fits where a skill pays
 # both). POE2_LIFE_PRESS_FIT=0: before.
 LIFE_PRESS_FIT = os.environ.get("POE2_LIFE_PRESS_FIT", "1") != "0"
+# (ROLES14; MECHR44's find via the manager 19 Dec 12:36, a possible UNDERCOUNT; memory recovery-every-source: conditional
+# regeneration at its own uptime) A pool's regeneration gated by a PART-TIME box (Nightscale's "Cannot Regenerate Mana if
+# you haven't dealt a Critical Hit Recently" and its "150% increased Mana Regeneration Rate if you've dealt a Critical Hit
+# Recently"; any "Regenerate ... while / if <box>" line) was read in each of the box's states as if that state held all
+# fight: Search.weigh_uptimes blends the two states' DPS (u D_on + (1 - u) D_off), and the box-off state's cost cap read
+# no regeneration at all, so a low-crit Rake under Nightscale read x0 there and ~u overall (POE2T34742), though its 2,134
+# Mana pool carries the casts between crits. The pool smooths the regeneration, so the cap now reads it at its uptime in
+# BOTH states: PoB's regeneration now + (the share of the fight in the other state) x (the regeneration with the box
+# flipped - now), each flip from bridge.regenFlips (PoB's own formula, no recalculation), the share from the conditions'
+# found uptimes (conditions.found_uptimes: crit_recently_share for Crit Recently, the box's own uptime function for the
+# others; boxes at FULL_UPTIME or more are simply on, not flipped). Then both states' caps agree and the blend leaves the
+# cap whole. MEDIUM-LOW: an average, as if the pool always holds the gaps between the box's windows (a pool smaller than
+# a gap's spend reads high: said in the row); only "condition..." boxes (PoB Conditions), not multipliers or flask slots
+# (their recovery is flasks.py's). POE2_REGEN_UPTIME_CAP=0: before.
+REGEN_UPTIME_CAP = os.environ.get("POE2_REGEN_UPTIME_CAP", "1") != "0"
+# (ROLES14, the same row; POE2T34840, an UNDERCOUNT) The Life cost path (R10 MODEL24) charged the boss's Ignites on you
+# (boss_hits.boss_ailments_on_you, the cap's damage over time) in full ALL fight, while the Mana path (R10 MODEL21) burns
+# them only for the share of the fight you're Ignited, the casts getting the income between (recovery.mom_cost_drain's
+# `burst`). MECHR44's Rake probe: 2,373.3 Life/s of it, Ignited 80% of the fight: every Life income below it read x0 for
+# a 4-Life cost. Now the Life path passes the same burst (its Ignite part of the damage over time: the Mana path's split
+# by boss_ignite_taken / own_nonhit_loss). POE2_LIFE_IGNITE_BURST=0: before.
+LIFE_IGNITE_BURST = os.environ.get("POE2_LIFE_IGNITE_BURST", "1") != "0"
+REGEN_BOX_SHARES_ATTR = "box_shares"  # (inner.Search sets it: a callable giving conditions.found_uptimes)
+REGEN_BOX_STATS_ATTR = "box_stats"  # (inner.Search sets it: a callable giving the conditions' share stats)
+# (ROLES14, POE2T34841: the loop that held Nightscale's Rake at x0) The Crit Recently share is the main's crits at its
+# share of the fight, and that share carries the cost cap's cut (main_time_share), so a cap at x0 meant no crits, no
+# regeneration and the cap at x0 again: a fixed point at 0 (the conditions read crit_recently_share 0.0 there, the box
+# off). A fight starts on a FULL pool (THE USER's 27 Nov rule, R10 MODEL21), so the build reaches the LARGEST pace its
+# income pays, not 0: the cap solves the Crit Recently share with its own pace s (the main's uncut share x s), from s = 1
+# down to that fixed point (the share rises with s, so the pace falls monotonically to it).
+REGEN_CRIT_BOXES = ("conditionCritRecently",)
+REGEN_PACE_STEPS = 12
+
+
+def regen_flip_read(build, names: list[str]) -> tuple[dict, dict]:
+    """(ROLES14) bridge.regenFlips for PoB Condition `names`: ({condition: on now}, {pool: {condition: flipped - now}})."""
+    try:
+        got = build.call("regenFlips", vars=sorted(names)) or {}
+    except Exception:  # (a stand-in build with no PoB)
+        return {}, {}
+    state, flips = got.get("state") or {}, got.get("flips") or {}
+    if not isinstance(state, dict):  # (an empty Lua table comes back as a list)
+        state = {}
+    if not isinstance(flips, dict):
+        flips = {}
+    return state, {p: v for p, v in flips.items() if isinstance(v, dict)}
+
+
+def regen_shift_from(pools: dict, regens: dict, shares: dict[str, float], state: dict,
+                     flips: dict) -> tuple[dict[str, float], list[str]]:
+    """(ROLES14, REGEN_UPTIME_CAP's note) {pool: regeneration a second to add now}, the words: each flipped box's
+    regeneration at its uptime `shares[var]` in this state."""
+    out: dict[str, float] = {}
+    words = []
+    for pool in pools:
+        for cond, delta in sorted((flips.get(pool) or {}).items()):
+            var = f"condition{cond}"
+            if var not in shares or not number(delta):
+                continue
+            up = min(max(number(shares[var]), 0.0), 1.0)
+            on = bool(state.get(cond))
+            moved = (1.0 - up) * number(delta) if on else up * number(delta)
+            if abs(moved) < 1e-9:
+                continue
+            out[pool] = out.get(pool, 0.0) + moved
+            now = number(regens.get(pool))
+            words.append(f"{pool} regeneration {now:,.1f}/s with '{cond}' {'on' if on else 'off'}, "
+                         f"{now + number(delta):,.1f}/s with it {'off' if on else 'on'}: counted at its {up:.1%} uptime, "
+                         f"{now + moved:,.1f}/s")
+    return out, words
+
+
+def regen_box_shares(build) -> dict[str, float]:
+    """(ROLES14) the part-time PoB Condition boxes' found uptimes (build.box_shares), 0 < u < FULL_UPTIME."""
+    from builder.search import conditions as conditions_mod
+
+    getter = getattr(build, REGEN_BOX_SHARES_ATTR, None)
+    try:
+        shares = dict(getter() or {}) if callable(getter) else {}
+    except Exception:  # (a stand-in build)
+        shares = {}
+    return {v: number(u) for v, u in shares.items()
+            if isinstance(v, str) and v.startswith("condition") and 0 < number(u) < conditions_mod.FULL_UPTIME}
+
+
+def crit_share_at(build, main, pace: float) -> float | None:
+    """(ROLES14: REGEN_CRIT_BOXES' note) the Crit Recently share with the main at `pace` of its uncut share of the fight
+    (the conditions' share stats, build.box_stats); None where they can't be read."""
+    from builder.search import conditions as conditions_mod
+
+    getter = getattr(build, REGEN_BOX_STATS_ATTR, None)
+    try:
+        stats = getter() if callable(getter) else None
+    except Exception:  # (a stand-in build)
+        stats = None
+    if not stats:
+        return None
+    try:
+        uncut = main_time_share(build, main, cost=False) if main is not None else 1.0
+    except Exception:  # (a stand-in build with no objective)
+        uncut = 1.0
+    return conditions_mod.crit_recently_share({**stats, "_main_share": uncut * min(max(pace, 0.0), 1.0)})
+
+
+def regen_uptime_shift(build, pools: dict, regens: dict, pace_of=None, main=None) -> tuple[dict[str, float], str]:
+    """(ROLES14, REGEN_UPTIME_CAP's note) {pool: the regeneration a second to add to its income now} and a few words:
+    each part-time PoB Condition box's regeneration counted at its uptime in this state. `pace_of(shift)`: the cap's
+    pace with that shift (mana_cap_row's scale), for the Crit Recently share solved with the pace (REGEN_CRIT_BOXES);
+    None: the conditions' found uptime for it too."""
+    if not REGEN_UPTIME_CAP or not pools:  # (the main's or its feeders' spend: mana_cap_row adds the feeders')
+        return {}, ""
+    shares = regen_box_shares(build)
+    crit = [v for v in REGEN_CRIT_BOXES if pace_of is not None]
+    names = sorted({v[len("condition"):] for v in (*shares, *crit)})
+    if not names:
+        return {}, ""
+    state, flips = regen_flip_read(build, names)
+    if not flips:
+        return {}, ""
+    crit = [v for v in crit if any(v[len("condition"):] in by for by in flips.values())]
+    pace, how = 1.0, ""
+    for _ in range(REGEN_PACE_STEPS if crit else 1):
+        for v in crit:
+            got = crit_share_at(build, main, pace)
+            if got is None:
+                crit.remove(v)
+                break
+            shares[v] = got
+            how = f"; the Crit Recently share solved with the cap's pace (from x1 down: x{pace:.3f}, ROLES14)"
+        shift, words = regen_shift_from(pools, regens, shares, state, flips)
+        if not crit:
+            break
+        new = min(max(number(pace_of(shift)), 0.0), 1.0)
+        if abs(new - pace) < 1e-3:
+            break
+        pace = new
+    if not shift:
+        return {}, ""
+    return shift, ("; a part-time box's regeneration at its uptime in both its states (the pool carries the casts "
+                   "between its windows: ROLES14, MEDIUM-LOW; reads high where a gap's spend passes the pool): "
+                   + "; ".join(words) + how)
+
+
 PRESS_FIT_POOLS_ATTR = "press_rate_fit_pools"
 # (ROLES4, POE2T28934, an instability of 7fa2d739a's fit) the fit read each chosen row's full spend as its spend now / the
 # fit now; a row the player-time ledger GRANTS its uses (a round behind) spends at last pass's rate, so on real PoB the fit
@@ -27622,8 +27765,16 @@ class Assumptions:
                         # (ROLES4) no Life cost of the main's: the presses' mean Life a use is the cost the pool
                         # refills to between hits (recovery.mom_cast_mana's bound)
                         life_cost = side_life / sum(life_each)
+                    # (ROLES14: LIFE_IGNITE_BURST) the boss's Ignites on you burn only while you're Ignited, as the
+                    # Mana path's burst (R10 MODEL21)
+                    life_burst = None
+                    ignite_life = objective.boss_ignite_taken(life_read)
+                    ignited_life = min(max(number(life_read.get(objective.BOSS_IGNITED_SHARE)), 0.0), 1.0)
+                    if LIFE_IGNITE_BURST and life_steady > 0 and ignite_life > 0 and 0 < ignited_life < 1:
+                        own_life = objective.own_nonhit_loss(life_read)
+                        life_burst = (life_steady * ignite_life / (ignite_life + own_life), ignited_life)
                     life_charged, _ = recovery_mod.mom_cost_drain(life_hit, life_income, life_cost, life_hits_n,
-                                                                  life_steady)
+                                                                  life_steady, burst=life_burst)
                     # (ROLES4: the boss's hits read on the income BEFORE the other skills' Life costs, as A67-376's
                     # Mana; the starting Life's share below keeps the income after them, its reading before)
                     life_start = (life_income - (side_life if life_fit else 0.0), life_hit, life_steady)
@@ -27632,7 +27783,12 @@ class Assumptions:
                     how += (f", less {life_charged:,.1f}/s the boss's damage takes from that Life (its hits "
                             f"{life_hit:,.1f}/s at {life_hits_n:.2f} landed a second, random in time, the Life refilling "
                             f"between them to one {life_cost:,.1f} cost: recovery.mom_cast_mana, LOW-MEDIUM; damage over "
-                            f"time {life_steady:,.1f}/s in full: the shared pool, THE USER's 12 Dec rule"
+                            f"time {life_steady:,.1f}/s"
+                            + (f" ({life_burst[0]:,.1f}/s of it the boss's Ignites on you, burning only the "
+                               f"{life_burst[1]:.0%} of the fight you're Ignited, at {life_burst[0] / life_burst[1]:,.1f}/s "
+                               f"then; the casts get the income between: ROLES14, as the Mana path's R10 MODEL21)"
+                               if life_burst else " in full")
+                            + ": the shared pool, THE USER's 12 Dec rule"
                             + (f"; the boss's hits: {life_hits_how}" if life_hits_how else "") + ")")
                 if life_fit and (side_life > 0 or life_pending):
                     # (ROLES4: LIFE_PRESS_FIT) each chosen press rate held to what the Life left pays, then their Life
@@ -27860,8 +28016,25 @@ class Assumptions:
                 kept = main_share * tshare
                 main_share = kept / (kept + (1.0 - main_share)) if kept + (1.0 - main_share) > 0 else 1.0
                 main_share_how += f"; the main used {tshare:.0%} of the fight (its press-model time share, A67-358)"
+        # (ROLES14: REGEN_UPTIME_CAP) a part-time box's regeneration at its uptime in both its states
+        def shifted(shift: dict) -> tuple[dict, dict]:
+            return ({p: ((v[0] + shift[p],) + tuple(v[1:]) if p in shift else v) for p, v in pools.items()},
+                    {p: number(regens.get(p)) + shift.get(p, 0.0) for p in regens})
+
+        def pace_of(shift: dict) -> float:
+            moved_pools, moved_regens = shifted(shift)
+            return models.mana_cap_row(moved_pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
+                                       moved_regens, hits, main_share, main_share_how)[0]
+
+        regen_shift, regen_shift_how = regen_uptime_shift(self.build, pools, regens, pace_of, main)
+        for pool, moved in regen_shift.items():
+            income, how, spend = pools[pool]
+            pools[pool] = (income + moved, how, spend)
+            regens[pool] = number(regens.get(pool)) + moved
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
+        if row is not None and regen_shift_how:
+            row["basis"] += regen_shift_how
         self.press_fit_now = None  # (ROLES4: read only within this pass's pools)
         life_note = ({"label": "Other skills' Life costs held to what the Life pays", "confidence": "MEDIUM",
                       "value": "", "basis": f"(ROLES4) {life_fit_how.lstrip(', ')}" + " (the main pays no Life)"}

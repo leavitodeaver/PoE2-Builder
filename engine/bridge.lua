@@ -16633,6 +16633,49 @@ function bridge.noFlaskDps(args)
 	return out
 end
 
+-- (ROLES14; MECHR44's find via the manager 19 Dec 12:36, an UNDERCOUNT: Nightscale's "Cannot Regenerate Mana if you
+-- haven't dealt a Critical Hit Recently" zeroed a low-crit main through the cost cap) Each pool's regeneration with one
+-- PoB condition flipped, for the cost cap (Assumptions.mana_cap) to count a part-time box's regeneration at its uptime
+-- in both of the box's states (the pool smooths it), instead of all of it in one state and none in the other. PoB's own
+-- regeneration formula (CalcDefence's Regeneration block: the No<pool>Regen / CannotGain / UnaffectedBy flags, BASE
+-- Regen + the pool x RegenPercent, INC and MORE of Regen and RecoveryRate, rounded to 0.1) read through
+-- cfg.overrideCond (ModStore:GetCondition), so no recalculation. Left out (LOW): the "legacy chain breaker" INC moves
+-- and the regeneration a flipped condition adds through mods CalcDefence itself creates mid-pass (Arcane Surge's MORE is
+-- already in the modDB by then). args.vars: PoB condition names. Returns { state = {var: on now}, flips = {pool: {var:
+-- regeneration with it flipped - now}} } (only nonzero deltas).
+function bridge.regenFlips(args)
+	local out = { state = { }, flips = { } }
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not env or not env.player then
+		return out
+	end
+	local modDB, output = env.player.modDB, env.player.output or { }
+	local function regenAt(resource, over)
+		local cfg = over and { overrideCond = over } or nil
+		if modDB:Flag(cfg, "No"..resource.."Regen") or modDB:Flag(cfg, "CannotGain"..resource)
+				or modDB:Flag(cfg, "UnaffectedBy"..resource.."Regen") then
+			return 0
+		end
+		local pool = output[resource] or 0
+		local inc = modDB:Sum("INC", cfg, resource.."Regen", resource.."RecoveryRate")
+		local more = modDB:More(cfg, resource.."Regen", resource.."RecoveryRate")
+		local base = modDB:Sum("BASE", cfg, resource.."Regen") + pool * modDB:Sum("BASE", cfg, resource.."RegenPercent") / 100
+		return round(base * (1 + inc / 100) * more, 1)
+	end
+	for _, var in ipairs((args and args.vars) or { }) do
+		local now = modDB:GetCondition(var) and true or false
+		out.state[var] = now
+		for _, resource in ipairs({ "Mana", "Life", "EnergyShield" }) do
+			local delta = regenAt(resource, { [var] = not now }) - regenAt(resource, nil)
+			if math.abs(delta) > 1e-6 then
+				out.flips[resource] = out.flips[resource] or { }
+				out.flips[resource][var] = delta
+			end
+		end
+	end
+	return out
+end
+
 -- The Shock magnitude of your Shocked Ground (MECH45, FIX_QUEUE; the user's expectation, 11 Nov 2026): PoB takes its
 -- "Effect of Shock" box raw (ShockVal, capped at MaximumShock), so the conditions scale the ground's base Shock by the main
 -- skill's Shock-magnitude modifiers (global ones plus the skill's own: KeywordPopups BuffMagnitude, "come from whoever
