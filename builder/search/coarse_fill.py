@@ -293,6 +293,24 @@ def _dbg(*parts: Any) -> None:
         print("COARSE_DEBUG", *parts, flush=True)
 
 
+def _short_kinds(search: Any) -> dict[str, bool]:
+    """{shortfall label: True for a game limit (objective.deficits' hard), False for a request floor}; {} when the build
+    can't say (a stand-in: every shortfall then counts as a game limit)."""
+    try:
+        return {label: bool(hard) for label, _, hard in search.build.objective.deficits(search.build.stats)}
+    except (AttributeError, TypeError):
+        return {}
+
+
+def _blocking(search: Any, shorts: dict[str, float]) -> list[str]:
+    """(POE2T33893: Eternal Flame II, +0.30 score, refused because the 'Survives the boss's hit' floors, already short, grew
+    a little) The shortfalls a pick may not grow: a game limit, or a request floor that wasn't short before it (a floor
+    already short may grow while the score, which weighs it, doesn't fall)."""
+    kinds = _short_kinds(search)
+    return sorted(k for k, v in search.gems._shorts().items() if v > shorts.get(k, 0.0) + 1e-9
+                  and (kinds.get(k, True) or shorts.get(k, 0.0) <= 0.0))
+
+
 def _ranked(search: Any, group: dict, kind: str, names: list[str], options: list[str]) -> list[str]:
     """A group's legal supports best first, from ONE what-if read at most (no real trial):
     - main / meta / granted: one build.gem_deltas batch for the next socket (light_fill's ranking for these groups);
@@ -404,7 +422,7 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
             tries += 1
             now = next((g for g in build.groups() if g["index"] == index), None)
             took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(good) - 1
-            grown = sorted(k for k, v in gems._shorts().items() if v > shorts.get(k, 0.0) + 1e-9)
+            grown = _blocking(search, shorts)
             within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
             paced = _main_cut(search) >= cut0 - 1e-6
             _dbg("  commit", index, good + [c], "took", took, "grown", grown, "within", within, "paced", paced,
@@ -436,9 +454,9 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
 
 
 # (the manager 19 Dec 04:58: "a fine-pass move that opens a socket refills it the same cheap way at once") A refill
-# after a step gets at most REFILL_SECONDS (LOW: one what-if read and 1-SWEEP_TRIES commits a group take ~1-5 s on 3
-# workers in POE2T33864-33871's finalize rows).
-REFILL_SECONDS = 10.0
+# after a step gets at most REFILL_SECONDS (LOW: POE2T33893 read ~3 s for a group's ranked read and ~3 s a commit, so a
+# 5-socket group needs ~20 s; it runs only when a step really opened a socket: coarse_swept).
+REFILL_SECONDS = 30.0
 
 
 def refill(search: Any, phase: str) -> dict[int, list[str]]:

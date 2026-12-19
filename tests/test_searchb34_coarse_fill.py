@@ -585,3 +585,23 @@ def test_sweep_does_not_redo_a_group_it_swept_as_it_stands(search):
     coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0)
     search.gems.options = ("A",)
     assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0) == {}  # (same gems: skipped)
+
+
+def test_sweep_lets_an_already_short_floor_grow_but_never_a_game_limit(search):
+    # (POE2T33893) a request floor already short may grow while the score doesn't fall; a game limit never; a floor that
+    # wasn't short may not become short
+    def deficits(build):
+        out = {"Survives the boss's Fire hit": 1.0 + 0.1 * ("A" in build.gems[1])}
+        if "B" in build.gems[1]:
+            out["Skill costs"] = 1.0
+        if "C" in build.gems[1]:
+            out["Fire resistance"] = 0.2
+        return out
+
+    search.gems.shorts = deficits
+    kinds = {"Survives the boss's Fire hit": False, "Skill costs": True, "Fire resistance": False}
+    search.build.objective = types.SimpleNamespace(
+        deficits=lambda stats: [(k, v, kinds[k]) for k, v in deficits(search.build).items()])
+    search.build.stats = {}
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0)
+    assert "A" in done[1] and "B" not in done[1] and "C" not in done[1]
