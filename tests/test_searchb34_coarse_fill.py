@@ -294,3 +294,23 @@ def test_a_slot_the_budget_cant_fill_gets_a_bare_base_now(search):
 def test_groups_with_no_pick_are_not_reported_filled(search):
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert row["filled"]["supports"] == {"1": ["A", "B", "C", "D", "E"]}
+
+
+def test_picks_kept_by_a_cut_are_counted(search, monkeypatch):
+    from builder.search.inner import OutOfTime
+
+    def cut(deadline=None):  # (POE2T33861: the hard stop cut light_fill after it had put picks in)
+        search.build.gems[1] += ["A", "B"]
+        raise OutOfTime()
+
+    def kept_stop(search_, end, phase, fn, *args):
+        try:
+            return search_.step(phase, fn, *args), False
+        except OutOfTime:
+            return None, True
+
+    monkeypatch.setattr(search.gems, "light_fill", cut)
+    monkeypatch.setattr(inner, "kept_stop", kept_stop)
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
+    assert row["filled"]["supports"] == {"1": ["A", "B"]} and row["after"]["sockets"] == 3
+    assert any(p["part"] == "Sandblast's group" and p["pick"] == ["A", "B"] for p in search.coarse_parts)

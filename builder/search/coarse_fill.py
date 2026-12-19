@@ -182,17 +182,25 @@ def _supports(search: Any, end: float, rows: list) -> dict:
     from builder.search import inner
 
     gems = search.gems
-    done: dict = {}
+    before = {g["index"]: [x["name"] for x in g["gems"]] for g in search.build.groups()}
 
     def fill() -> bool:
         start = clock.now()
         if gems_module.ROLE_SEED_SPELL and getattr(gems, "granted_meta_groups", lambda: [])():
             gems.granted_meta_round(start + (end - start) * gems_module.ROLE_SEED_SHARE, fill=False)
-        done.update(gems.light_fill(end) or {})
-        return bool(done)
+        return bool(gems.light_fill(end))
 
     inner.kept_stop(search, end, "supports (coarse)", fill)
-    picked = {int(k): list(v) for k, v in done.items() if v}
+    # (POE2T33861: the hard stop usually cuts light_fill before it returns its picks, while kept_stop keeps the picks it
+    # made (17 -> 9 open sockets reported as "0 filled"): the picks are read from each group's gems, before and after)
+    picked: dict[int, list[str]] = {}
+    for g in search.build.groups():
+        old = before.get(g["index"])
+        if old is None or not g["gems"] or not old or g["gems"][0]["name"] != old[0]:
+            continue
+        added = [x["name"] for x in g["gems"] if x.get("support") and x["name"] not in old]
+        if added:
+            picked[g["index"]] = added
     filled = sum(len(v) for v in picked.values())
     rows.append([f"supports (coarse): {len(picked)} group(s), {filled} socket(s) filled", round(search.build.score, 4)])
     return picked
