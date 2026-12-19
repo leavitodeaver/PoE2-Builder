@@ -16563,7 +16563,7 @@ class Assumptions:
                     rb_vaal, rb_vaal_how = models.vaal_blood_fields(
                         build, main.name, stats, models.number(packs_mod.kill_stats(build).get("_map_fight")) or None)
                     if rb_vaal_how:
-                        rb_uses["Vaal Standard's Blood Fields"] = (rb_vaal, rb_vaal_how, 1.0,  # (field-seconds a second)
+                        rb_uses[models.VAAL_FIELDS_KEY] = (rb_vaal, rb_vaal_how, 1.0,  # (field-seconds a second)
                                                                    models.VAAL_FIELD_RADIUS)
                 if any(models.SAND_DISK_BLOOD_POOL.match(e["text"].strip()) for e in source_lines):
                     rb_disks = rb_buried.disk_supply(build, main, stats)  # (its own Sand Stance reading, R101-54)
@@ -16618,6 +16618,7 @@ class Assumptions:
                         rb_nova, f"the Life Flask's {models.number(rb_flask):.3f} uses/s ({rb_flask_how}), held to its "
                         f"{models.BLOOD_NOVA_COOLDOWN:g} s cooldown", models.BLOOD_NOVA_FLASK_SECONDS,
                         models.BLOOD_GROUND_RADIUS["TriggeredBloodNovaFromLifeFlaskPlayer"])  # (PARSE18: base radius)
+            rb_uses = models.widen_blood_grounds(rb_uses, [e["text"] for e in source_lines])  # (PARSE21: Coagulation)
             rb_config = build.call("getConfig")["input"]
             rb_mods, rb_notes = models.rivers_explode_model(
                 [e["text"] for e in source_lines], models.number(rb_config.get("enemyArmour")),

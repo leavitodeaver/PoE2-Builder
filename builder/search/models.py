@@ -63191,6 +63191,24 @@ def ground_pack_cover(radius_m: float) -> float:
     return min(1.0, (max(number(radius_m), 0.0) / pack) ** 2) if pack > 0 else 1.0
 
 
+# (PARSE21; MECHR38 FOR parse-3, an UNDERCOUNT closed) Coagulation's "N% more Area of Effect of Ground Surfaces you
+# create" (tree node 9290; PoB drops it: MECHR20) widens each Blood Ground the build makes (KeywordPopups 1074 Blood
+# Ground deals Physical damage over time to enemies standing in it: a Ground Surface; Blood Stance's, Blood Nova's, the
+# Sand Disks' Blood Pool): radius x conditions.ground_surface_scale (area x (1 + N/100), radius its square root). Vaal
+# Standard's Blood Fields are not taken as a Ground Surface (a reading, UNVERIFIED: the lower side).
+def widen_blood_grounds(uses: dict[str, tuple], texts: list[str]) -> dict[str, tuple]:
+    """blood_ground_share's {source: (uses a second, how, seconds, radius m)} with each Blood Ground's radius widened by
+    the build's "more Area of Effect of Ground Surfaces you create" lines (`texts`); unchanged without one."""
+    from builder.search import conditions
+
+    scale = conditions.ground_surface_scale({"_texts": list(texts or ())})
+    if scale == 1.0:
+        return uses
+    return {k: (v if k == VAAL_FIELDS_KEY or len(v) < 4 or not v[3] else
+                (v[0], f"{v[1]}; its ground x{scale:.3f} radius (more Area of Effect of Ground Surfaces you create)",
+                 v[2], float(v[3]) * scale, *v[4:])) for k, v in uses.items()}
+
+
 def blood_ground_share(uses: dict[str, tuple]) -> tuple[float, str]:
     """(RIVERS_LINE's note) (the share of the pack's kills on your Blood Ground, how) from {source: (uses a second, how)
     or (uses a second, how, seconds) or (uses a second, how, seconds, radius m)}: each source's uses x its ground's
@@ -67217,6 +67235,7 @@ def conditional_chain_extra(name: str, level_stats: dict, ambush: float | None, 
 VAAL_STANDARD = "Vaal Standard"
 VAAL_FIELDS_MADE, VAAL_FIELD_EVERY, VAAL_FIELD_LIMIT = 2.0, 8.0, 3.0
 VAAL_FIELD_SECONDS, VAAL_FIELD_RADIUS = 4.0, 2.0
+VAAL_FIELDS_KEY = "Vaal Standard's Blood Fields"  # (PARSE21: its Rivers of Blood source key; not widened by Coagulation)
 
 
 def vaal_field_seconds(stands: float, recovery: float = 1.0) -> float:
