@@ -31,6 +31,7 @@ def search(build, upkeep, over=0.0):
     s.press_candidates = lambda: {}
     s.press_sync = lambda: False
     s.bypass_round = lambda deadline=None: None
+    s.parry_play_round = lambda deadline=None: False  # (TRAIN186: mech-r1 fbe883923's MECHR26 round, stubbed as the others)
     s.upkeep_round = upkeep
     s.press_fit_trim = lambda: []
     s.time_over = lambda: over
