@@ -129,3 +129,21 @@ def test_riptide_gives_nothing_without_parrying():
                                          None)
     assert mods == [] and "doesn't parry" in notes[0]["basis"]
     assert models.RIPTIDE_FREEZE.match("300% increased Freeze Buildup inflicted on Parried enemies")
+
+
+# --- round 2, MECHR26 row 1167: Ervig's Cane "Enemies you Hinder are Dazed" (conditions._dazed) ---
+from builder.search import conditions  # noqa: E402
+
+
+def test_the_boss_is_dazed_at_least_while_the_build_hinders_it():
+    stats = {"_debuff_extra": {"conditionEnemyHindered": (0.3, "a Hinder source 30% of the fight")}}
+    value, how, *share = conditions._dazed(["Enemies you Hinder are Dazed"], stats)
+    assert share and share[0] == pytest.approx(0.3) and "Dazed while Hindered" in how
+    assert conditions._dazed(["Enemies you Hinder are Dazed"], {}) == (0.0, "")  # (no Hinder: no Daze)
+    assert conditions._dazed([], stats) == (0.0, "")  # (Hinder without the line: no Daze)
+
+
+def test_the_daze_line_is_no_hinder_source_and_fungal_terrain_hinders():
+    value, how = conditions.debuff_uptime("conditionEnemyHindered")(["Enemies you Hinder are Dazed"], {})[:2]
+    assert value == 0.0 and how == ""  # (POE2T34685: it showed as a 0 "Hinder source" before)
+    assert "fungal_terrain_hinder_on_hit_%" in conditions.HINDER_HIT_STATS  # (POE2T34685: Hindered 50% on the Cane)

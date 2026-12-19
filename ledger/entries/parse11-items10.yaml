@@ -173,3 +173,20 @@
   sources: ["builder/search/models.py (RIPTIDE_FREEZE, parry_line_mods)"]
   test_in_game: "Wield Riptide, Parry the boss, then Freeze it: its Freeze bar fills about 3x faster while it is Parried."
   status: proposed
+
+- id: parse21-model-ervig-hinder-daze
+  title: 'Ervig''s Cane: "Enemies you Hinder are Dazed" (conditions._dazed, HINDER_DAZE, PARSE21 round 2)'
+  kind: pob_gap
+  model: dazed
+  match: '^(?:Enemies|Targets) you Hinder are Dazed$'
+  replace: []
+  confidence: theory
+  notes: >-
+    An UNDERCOUNT while unread (MECHR26 row 1167; PoB 1.0 leaves it unsupported, no-model screen POE2T34683 moved
+    nothing). Mod UniqueDazeHinderedEnemies1. The Dazed box takes the Hindered box's own share as a Daze source (each
+    Hinder Dazes; the Daze's extra 4 s past the Hinder not counted: the lower side). Fungal Terrain, the Cane's own granted
+    skill (fungal_terrain_hinder_on_hit_% 100), now Hinders through conditions.HINDER_HIT_STATS. Real PoB POE2T34685
+    (Spark + the Cane): Hindered 50%, Dazed 0% -> 50% with the line; Spark's score unmoved (Daze raises Stun Buildup).
+  sources: ["builder/search/conditions.py (HINDER_DAZE, _dazed, HINDER_HIT_STATS)"]
+  test_in_game: "Wield Ervig's Cane and let Fungal Terrain's explosions hit the boss: it shows Hindered and Dazed together."
+  status: proposed
