@@ -9046,6 +9046,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                           "finalize")
             trace.append([f"coarse fill ({row['seconds']:.0f} s; open before {row['before']}, after {row['after']})",
                           round(build.score, 4)])
+            shed = coarse_fill.shed_side(search, min(deadline, clock.now() + coarse_fill.MIN_SHARE * polish_seconds))
+            if shed:  # (POE2T33868: side supports that starved a cost-cut main come off)
+                trace.append([f"coarse side supports off ({len(shed)} group(s))", round(build.score, 4)])
         except Cancelled:
             pass
     if spend <= 0 and QUICK_FILL and not QUICK_FILL_FIRST and tree_pass <= 0 and spend_points_on():
@@ -9488,6 +9491,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     spent_points_row(search)  # (FINALIZE1: "N passive points unspent", a "Not finished" row, before the rows are read)
     coarse_lines: list[str] = []
     if coarse_fill.on():  # (SEARCHB34: each coarse pick the fine pass never judged, and the safety net if it fired)
+        if not hard.past(0.0):  # (POE2T33868: the main may have been cost-cut by a later step; once more, cheap)
+            try:
+                coarse_fill.shed_side(search, min(deadline, clock.now() + coarse_fill.MIN_SHARE * polish_seconds))
+            except Cancelled:  # (the shed restores a group whose trial PoB refused; a cancel keeps what came off)
+                pass
         coarse_fill.unreached_notes(search)
         coarse_lines = coarse_fill.safety_net_notes(search, coarse_fill.open_sockets(search))
     spent_spirit_row(search, line_resume)  # (FINALIZE1: "N Spirit unreserved", the same)

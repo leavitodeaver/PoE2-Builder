@@ -465,3 +465,58 @@ def test_gear_visit_round_passes_the_gear_s_own_set(monkeypatch):
                         lambda s, slots, b, a, cut, exact=None: seen.update(exact=exact, cut=cut) or [])
     inner.Search.gear_visit_round(fake, 5.0, True)
     assert seen == {"exact": {"Helmet"}, "cut": False}
+
+
+def _cost_cut_by(search, cut_of):
+    """build.main_cost_cut follows the side group's gems (as Assumptions.publish_cost_cut refreshes it each pass)."""
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        search.build.main_cost_cut = cut_of(search.build.gems[1])
+
+    search.gems.commit = commit
+    search.build.main_cost_cut = cut_of(search.build.gems[1])
+
+
+def test_batch_set_may_not_slow_the_main_s_paid_pace(search):
+    # (POE2T33868) E makes the side skill cost so much that the main's pools can't pay it: E comes off
+    _cost_cut_by(search, lambda gems: 0.0 if "E" in gems else 1.0)
+    done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["A", "B", "C", "D"]} and search.build.main_cost_cut == 1.0
+
+
+def test_shed_takes_side_supports_off_when_they_starve_the_main(search):
+    # (POE2T33868: a later step moved the Mana sources; the side set now holds the main at x0)
+    search.build.gems[1] = ["Sandblast", "A", "B"]
+    _cost_cut_by(search, lambda gems: 0.0 if len(gems) > 1 else 1.0)
+    search.build.score = 0.5
+
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        search.build.main_cost_cut = 0.0 if len(names) > 1 else 1.0
+        search.build.score = 0.5 if len(names) > 1 else 2.0
+
+    search.gems.commit = commit
+    shed = coarse_fill.shed_side(search, coarse_fill.clock.now() + 100.0)
+    assert shed and shed[0]["removed"] == ["A", "B"] and search.build.gems[1] == ["Sandblast"]
+    lines = coarse_fill.safety_net_notes(search, [])
+    assert any("Side supports taken off" in line and "A, B" in line for line in lines)
+
+
+def test_shed_keeps_side_supports_when_taking_them_off_loses(search):
+    search.build.gems[1] = ["Sandblast", "A"]
+    search.build.main_cost_cut = 0.5
+
+    def commit(index, names, group=None, resolve=True):
+        search.build.gems[index] = list(names)
+        search.build.score = 1.0 if len(names) > 1 else 0.9  # (the main's cut comes from elsewhere: no gain off)
+
+    search.gems.commit = commit
+    assert coarse_fill.shed_side(search, coarse_fill.clock.now() + 100.0) == []
+    assert search.build.gems[1] == ["Sandblast", "A"] and search.build.score == 1.0
+
+
+def test_shed_does_nothing_when_the_main_is_paid(search):
+    search.build.gems[1] = ["Sandblast", "A"]
+    search.build.main_cost_cut = 1.0
+    assert coarse_fill.shed_side(search, coarse_fill.clock.now() + 100.0) == []
+    assert not [c for c in search.calls if c[0] == "commit"]

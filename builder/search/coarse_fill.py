@@ -317,13 +317,15 @@ def batch_side(search: Any, end: float) -> dict[int, list[str]]:
             if len(picks) >= open_:
                 break
         before, snap, shorts = build.score, build.snapshot(), gems._shorts()
+        cut0 = _main_cut(search)
         while picks and clock.now() <= end:
             gems.commit(index, names + picks, group)
             now = next((g for g in build.groups() if g["index"] == index), None)
             took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(picks)
             grown = any(v > shorts.get(k, 0.0) + 1e-9 for k, v in gems._shorts().items())
             within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
-            if took and not grown and within and build.score >= before - BATCH_SLACK:
+            paced = _main_cut(search) >= cut0 - 1e-6  # (POE2T33868: a side set must not slow the main's paid pace)
+            if took and not grown and within and paced and build.score >= before - BATCH_SLACK:
                 done[index] = list(picks)
                 break
             build.restore(snap)
@@ -331,6 +333,59 @@ def batch_side(search: Any, end: float) -> dict[int, list[str]]:
         if index in done and getattr(gems, "checkpoint", None) is not None:
             gems.checkpoint()
     return done
+
+
+def _main_cut(search: Any) -> float:
+    """The cost cap's cut on the main as PoB holds it now (build.main_cost_cut, Assumptions.publish_cost_cut /
+    held_cost_cut: x1 = paid in full, x0 = its costs can't be paid); 1.0 when the build publishes none."""
+    v = getattr(search.build, "main_cost_cut", None)
+    try:
+        return 1.0 if v is None else float(v)
+    except (TypeError, ValueError):
+        return 1.0
+
+
+# (POE2T33868, coarse ON seed 2: 317 DPS) batch_side gave the side skills Sandblast and Sword Slash 5 supports each; with
+# them Sandblast cost 104 Mana a use, its presses took 34.4 Mana/s, the build's Mana income read -3.1/s and the named main
+# (Tear Through Reality) ran at x0.000 of its pace. The batch's keep rule read the score at its commit; later steps moved
+# the Mana sources and nothing tried the side supports again. So, when the main is cost-cut (_main_cut < 1), each side /
+# free group's supports are tried OFF, one group at a time, and kept off when the score doesn't fall and the main's cut
+# doesn't fall (no shortfall grows). The sockets freed stay open and the safety net names them: an open socket
+# beats a main that can't be cast.
+def shed_side(search: Any, end: float) -> list[dict]:
+    """Side / free groups whose supports came off because they slowed a cost-cut main; [{index, skill, removed}]."""
+    from builder.pob.engine import PobError
+
+    gems, build = search.gems, search.build
+    out: list[dict] = []
+    if _main_cut(search) >= 1.0 - 1e-6:
+        return out
+    for meta, index, kind in list(gems.fill_targets(side=True)):
+        if kind not in ("side", "free") or clock.now() > end or _main_cut(search) >= 1.0 - 1e-6:
+            continue
+        group = next((g for g in build.groups() if g["index"] == index), None)
+        if group is None:
+            continue
+        names, first, _open = gems.socket_use(group, meta)
+        removed = list(names[first:])
+        if not removed:
+            continue
+        before, cut0, snap, shorts = build.score, _main_cut(search), build.snapshot(), gems._shorts()
+        try:
+            gems.commit(index, list(names[:first]), group)
+        except PobError:
+            build.restore(snap)
+            continue
+        grown = any(v > shorts.get(k, 0.0) + 1e-9 for k, v in gems._shorts().items())
+        if build.score >= before - 1e-9 and _main_cut(search) >= cut0 - 1e-9 and not grown:
+            out.append({"index": index, "skill": group.get("skill") or group.get("label") or f"group {index}",
+                        "removed": removed})
+            if getattr(gems, "checkpoint", None) is not None:
+                gems.checkpoint()
+        else:
+            build.restore(snap)
+    search.coarse_shed = list(getattr(search, "coarse_shed", None) or []) + out
+    return out
 
 
 def _gear(search: Any, end: float, slots: list[str]) -> list[str]:
@@ -639,4 +694,10 @@ def safety_net_notes(search: Any, final_open: list[dict] | None = None) -> list[
                      + ", ".join(f"{s['skill']}'s group ({s['open']})" for s in final_open)
                      + " though the coarse pass runs first")
         unfinished.note(search.build, SAFETY_STEP, "support sockets", detail=lines[-1])
+    shed = list(getattr(search, "coarse_shed", None) or [])
+    if shed:  # (POE2T33868)
+        lines.append("Side supports taken off because their costs slowed the main skill (its pools couldn't pay "
+                     "for both): " + "; ".join(f"{x['skill']}'s group: {', '.join(x['removed'])}" for x in shed)
+                     + ". Those sockets are open on purpose")
+        unfinished.note(search.build, SAFETY_STEP, "side supports off", detail=lines[-1])
     return lines
