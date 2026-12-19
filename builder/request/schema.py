@@ -143,6 +143,11 @@ class Floors(Model):
     # MovementSpeedMod, not the fight's Chill-adjusted one), DEFAULT 25 for a request at ENDGAME_LEVEL or above; None: no
     # floor. The request can lower it
     movement_speed: int | None = Field(25, ge=-100, le=500)
+    # (REQ1; THE USER 18 Dec 2026: "we need to add item rarity as an optional requirement") increased Rarity of Items
+    # found, every source PoB applies (gear, passives, jewels, flasks / charms as configured) with the lines PoB leaves
+    # unparsed put right (bridge.setItemRarity: Gravebind's / Loreweave's "Your other Modifiers ... do not apply").
+    # OFF by default (None); a hard floor like the others when set
+    item_rarity: int | None = Field(None, ge=-100, le=10000)
     # (THE USER, 23 Nov ~01:00: "even if someone doesn't specifically put in a 'survivable hit' floor value, it should still
     # strive to make the build tanky enough to survive endgame maps and pinnacle fights") a floor by default: survive one
     # of each ordinary hit type the request's boss deals (boss_hits.hit_sizes, headline reading; the red-flash nukes stay

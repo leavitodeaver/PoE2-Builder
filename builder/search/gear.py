@@ -1062,6 +1062,7 @@ GAP_LINES = {
     "Energy shield": re.compile(r"to maximum Energy Shield$|increased (?:maximum )?Energy Shield$"),
     "Physical max hit": re.compile(r"to maximum (?:Life|Energy Shield)$|to Armour$|increased Armour"),
     "Movement speed (% increased)": re.compile(r"increased Movement Speed$"),
+    "Item rarity (% increased)": re.compile(r"^\d+% increased Rarity of Items found$"),  # (REQ1: the item rarity floor)
 }
 
 

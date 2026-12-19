@@ -1,0 +1,7 @@
+{
+  "name": "Item rarity mapper: Spark, at least 60% increased Rarity of Items found",
+  "notes": "REQ1 (THE USER 18 Dec 2026: 'we need to add item rarity as an optional requirement'): the optional item rarity floor, floors.item_rarity",
+  "main_skill": "Spark",
+  "level": 90,
+  "floors": {"item_rarity": 60}
+}
