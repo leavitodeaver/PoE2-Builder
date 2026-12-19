@@ -1272,6 +1272,7 @@ class Gear:
     relevant_skill = None  # would a granted skill change an assumption (Assumptions.relevant)? set by the search
     purity_rows: list  # (purity_trials) one row per Shrine Sceptre tried: before / after / kept
     fill_group = None  # fills an item-granted group's supports (gems.fill_granted_supports(index, deadline)); set by the search
+    buttons = None  # the skills the build makes the player press (gems.buttons); set by the search (ROLES10)
 
     def flask_rate(self, pool: str) -> tuple[float, float]:
         """(charges generated per second, maximum charges) of the equipped flask for this pool, for
@@ -5476,12 +5477,13 @@ class Gear:
                     continue
                 snap = build.snapshot()
                 before = build.score
+                pressed = len(self.buttons()) if self.buttons is not None else None
                 self.put(slot, option)
                 self.settle()
                 if self.fit_requirements is not None:
                     self.fit_requirements(min(deadline, clock.now() + REQUIREMENT_FIT_SECONDS))
                 self.fill_granted(deadline)
-                if build.score > before + EPSILON:
+                if build.score > before + EPSILON or self.fewer_buttons_on_tie(before, pressed):
                     improved, current = True, option
                     continue
                 if id(option) in plain:
@@ -5489,6 +5491,16 @@ class Gear:
                 build.restore(snap)
                 self.settle()
         return improved
+
+    def fewer_buttons_on_tie(self, before: float, pressed: int | None) -> bool:
+        """(ROLES10; AUDIT106 A67-469, FIX186D POE2T34221) A granted-meta trial that scores the same as the item it
+        replaces (within EPSILON) but makes the player press fewer skills is kept: on run t186's empty Amulet every Lament
+        variant read 0 Energy (no source in the build), so they tied, and the first tried (Barrier Invocation, an
+        Invocation: a button) stayed over Cast on Minion Death (triggered: none), a button for nothing against THE
+        USER's button cap. A trial that scores lower is never kept for a button."""
+        if pressed is None or self.buttons is None or self.build.score < before - EPSILON:
+            return False
+        return len(self.buttons()) < pressed
 
     def purity_trials(self, deadline: float) -> bool:
         """Shrine Sceptres, tried for real where a slot takes a Sceptre (the manager, 03:05; RESEARCH46): their Purity

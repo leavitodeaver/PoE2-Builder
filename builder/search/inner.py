@@ -1189,6 +1189,7 @@ class Search:
             self.tree.coin_round = functools.partial(coins.coin_round, self.gear)
         self.tree.buttons = self.gems.buttons  # (R10 NEWS2: the Shadow's choice round keeps to the button cap)
         self.gear.fill_granted = self.gems.granted_meta_round
+        self.gear.buttons = self.gems.buttons  # (ROLES10: a granted-meta trial that ties keeps the one with fewer buttons)
         self.gear.refill_main = self.gems.refill_main_supports
         # (SEARCH36, for SEARCHB3's Shrine Sceptre trials, POE2_SEARCH_PURITY_TRIALS: an item group's supports filled
         # before the item is judged; Gear.fill_group is None, nothing filled, until gear.py reads it)
@@ -2266,6 +2267,9 @@ class Search:
             # (SEARCH56; MECHC86's find, the manager 2 Dec 12:29) the flask / charm charge state Gear.sync_flasks read
             # for the state saved: a restore used to keep the last trial's (its uptimes and recovery read from it)
             "charges": getattr(getattr(self, "gear", None), "charges", None),
+            # (ROLES10, FIX186D POE2T34221: the unfed granted metas gems.seed_unfed_spell noted; a restore used to keep the
+            # last trial's, so the note named a meta the kept item doesn't hold)
+            "unfed_metas": getattr(getattr(self, "gems", None), "unfed_metas", None),
             "build": {k: getattr(self.build, k) for k in self.BUILD_FIELDS if hasattr(self.build, k)}})
 
     def _put_scoring_state(self, saved: dict) -> None:
@@ -2285,6 +2289,8 @@ class Search:
         self.upkeep_dropped = saved.get("upkeep_dropped", {})
         if saved.get("charges") is not None and getattr(self, "gear", None) is not None:  # (SEARCH56)
             self.gear.charges = saved["charges"]
+        if saved.get("unfed_metas") is not None and getattr(self, "gems", None) is not None:  # (ROLES10)
+            self.gems.unfed_metas = saved["unfed_metas"]
         kept = saved.get("build") or {}
         for k in self.BUILD_FIELDS:  # (SEARCH55, A52-3 / A52-7: a field the state never had is dropped, not carried)
             if k in kept:
