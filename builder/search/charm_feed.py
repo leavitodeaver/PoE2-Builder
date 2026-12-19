@@ -52,6 +52,22 @@ def kept_slot(build, slot: str, option, request) -> bool:
     return getattr(option, "confidence", None) == OWNED or getattr(option, "name", None) in required
 
 
+def kept_why(build, slot: str, option, request) -> str:
+    """(ROLES11, the manager's row 3: the note said "your Belt is your own, required or locked") WHICH of the three keeps
+    `slot` (kept_slot's reasons, in its order): "locked", "your own (you own it)" or "required (your request names it)";
+    "" for a slot kept_slot doesn't keep."""
+    if slot in (getattr(build, "locked_slots", None) or ()):
+        return "locked"
+    if option is None:
+        return ""
+    from builder.search.gear import OWNED
+
+    if getattr(option, "confidence", None) == OWNED:
+        return "your own item"
+    required = set(getattr(getattr(request, "require", None), "uniques", None) or [])
+    return "required by your request" if getattr(option, "name", None) in required else ""
+
+
 def firing(options: list, infos: list[dict], gain) -> list[tuple[float, str, object]]:
     """[(charges a second the charm alone spends against the boss, how, option)] for the candidates that spend any,
     the most first (flasks.charm_charges_used: its trigger, its charges, its duration)."""
@@ -207,6 +223,25 @@ def fire_hint(gear, slots: list[str], gain, deadline: float, most: int = 3) -> s
         return ""
     return ("; charms that would fire there and feed its spell: "
             + ", ".join(f"{o.name} ({spent:.3f} charges a second: {how})" for spent, how, o in fires))
+
+
+# (ROLES11, the manager 19 Dec ~06:40 row 2) NO internal tags in what THE USER reads: a lane / job name with its number
+# ("ROLES8", "RESEARCH129", "MECHR42", "TRAIN187A"), an audit finding ("A67-441"), a probe id ("POE2T34245") and the
+# word "THE USER" are the team's, not the player's. The rows and traces keep them; plain_note takes them out of a result
+# note: a tag alone in brackets goes with its brackets, one among other words with its separator.
+_TAG = r"(?:[A-Z][A-Z0-9]*[A-Z]\d+[A-Za-z]?(?:-\d+)?|A\d+-\d+|POE2T\d+)"
+_TAG_ALONE = re.compile(r"\s*\((?:" + _TAG + r"(?:\s*[,/;]\s*|\s+))*" + _TAG + r"\)")
+_TAG_LEAD = re.compile(r"(?<=\()" + _TAG + r"\s*[,;:]\s*")
+_TAG_TRAIL = re.compile(r"\s*[,;]\s*" + _TAG + r"(?=[),;])")
+
+
+def plain_note(text: str) -> str:
+    """(ROLES11) A result note without the team's tags (_TAG's note) and with "THE USER" as "you"."""
+    text = _TAG_ALONE.sub("", str(text))
+    text = _TAG_LEAD.sub("", text)
+    text = _TAG_TRAIL.sub("", text)
+    text = re.sub(r"\bTHE USER's\b", "your", text)
+    return re.sub(r"\bTHE USER\b", "you", text).strip()
 
 
 def pct(gain: float) -> str:
@@ -548,7 +583,8 @@ def charge_source_round(search, deadline: float) -> list[dict]:
         found = [(item_charges(o.raw), o) for o in gear.candidates(slot) if gear.allowed(slot, o)]
         found = [(v, o) for v, o in found if v > max(have, 0.0)]
         if not found and slot in {w for _, w, _, _ in LINE_SOURCES}:
-            rows.append({"source": f"an item for {slot}", "where": slot, "kept": False,
+            rows.append({"source": f"an item for {slot}", "where": slot, "kept": False, "not_tried": "no_item",
+                         "count": len(gear.candidates(slot)),
                          "why": f"none of the {len(gear.candidates(slot))} {slot} item(s) within the budget carries a "
                                 "charm-charge line, so the line alone is tried below"})
         if found:
@@ -559,9 +595,10 @@ def charge_source_round(search, deadline: float) -> list[dict]:
         if where in covered:
             continue
         if where in gear.slots and kept_slot(build, where, build.equipped.get(where), request):
-            rows.append({"source": name, "where": where, "kept": False,
-                         "why": f"your {where} is your own, required or locked: not tried (the line {low:g}-{high:g} a "
-                                "second would need that item changed)"})
+            rows.append({"source": name, "where": where, "kept": False, "not_tried": "kept",
+                         "held": kept_why(build, where, build.equipped.get(where), request),
+                         "why": f"your {where} is {kept_why(build, where, build.equipped.get(where), request)}: not "
+                                f"tried (the line {low:g}-{high:g} a second would need that item changed)"})
             continue
         tries.append(("line", name, where, high, (low, high)))
     gain0 = Charges.of(build)
@@ -641,8 +678,10 @@ def charge_source_round(search, deadline: float) -> list[dict]:
                 rows.append({"source": name, "where": where, "kept": False, "why": "the round's time ran out before it"})
                 break
             if where in gear.slots and kept_slot(build, where, build.equipped.get(where), request):
-                rows.append({"source": name, "where": where, "kept": False,
-                             "why": f"your {where} is your own, required or locked: not tried"})
+                rows.append({"source": name, "where": where, "kept": False, "not_tried": "kept",
+                             "held": kept_why(build, where, build.equipped.get(where), request),
+                             "why": f"your {where} is {kept_why(build, where, build.equipped.get(where), request)}: "
+                                    "not tried"})
                 continue
             trial("scale", name, where, high, (low, high), under)
     search.charge_source_tries = tries  # (weakness_round pairs its charm with the best of these)
@@ -1087,6 +1126,26 @@ def sources_headline(rows: list[dict]) -> str | None:
             f"below). {end} (ROLES10)")
 
 
+def not_tried_note(rows: list[dict]) -> str:
+    """(ROLES11, the manager 19 Dec row 3; ROLES10's handover (c): 18 notes on run1, 5 of them "not tried") ONE line for
+    the sources not tried because the slot is kept (kept_why: locked, your own or required, said which) or because no
+    item within the budget carries the line (the line alone is tried in its place)."""
+    kept: dict[tuple[str, str], list[str]] = {}
+    none: list[tuple[str, int]] = []
+    for row in rows or []:
+        if row.get("not_tried") == "kept":
+            kept.setdefault((row.get("where", ""), row.get("held") or "kept"), []).append(
+                plain_source(row.get("source", "")))
+        elif row.get("not_tried") == "no_item":
+            none.append((row.get("where", ""), int(row.get("count") or 0)))
+    parts = [f"your {where} is {held}, so {len(names)} line(s) for it weren't tried ({'; '.join(names)})"
+             for (where, held), names in kept.items()]
+    if none:
+        parts.append(f"no {' / '.join(w for w, _ in none)} item within your budget carries a charm-charge line "
+                     f"({' / '.join(str(n) for _, n in none)} looked at), so the line alone is tried instead")
+    return ("Charm charges not tried: " + "; ".join(parts)) if parts else ""
+
+
 def source_notes(rows: list[dict]) -> list[str]:
     """Plain result notes (with it / without it), for Gems.role_notes; (ROLES10) a headline first."""
     def side(state: dict) -> str:
@@ -1101,7 +1160,12 @@ def source_notes(rows: list[dict]) -> list[str]:
 
     headline = sources_headline(rows)
     notes = [headline] if headline else []
+    folded = not_tried_note(rows)  # (ROLES11, the manager's row 3: the not-tried rows in one line)
+    if folded:
+        notes.append(folded)
     for row in rows or []:
+        if row.get("not_tried") in ("kept", "no_item"):
+            continue
         row = {**row, "source": plain_source(row.get("source", ""))}
         if "with" not in row:
             if row.get("why"):

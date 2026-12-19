@@ -161,7 +161,9 @@ def test_each_charge_source_the_build_can_take_is_tried_and_the_build_restored(s
     assert any("gloves essence" in s and tried[s]["with"]["charges"] == pytest.approx(0.27) for s in tried)
     assert any("amulet corruption" in s and tried[s]["with"]["charges"] == pytest.approx(0.17) for s in tried)
     assert not any("belt" in s.lower() for s in tried)
-    assert any("belt" in r["source"].lower() and "your Belt is your own, required or locked" in r["why"] for r in rows)
+    # (ROLES11, the manager 19 Dec row 3: the note names WHICH reason keeps the slot; Bijouborne is required here)
+    assert any("belt" in r["source"].lower() and "your Belt is required by your request: not tried" in r["why"]
+               and r["not_tried"] == "kept" for r in rows)
     # with / without: the charms' uses and Cast on Charm Use's trigger rate
     assert tried["Elevore"]["without"]["spells"] == [("Despair", 0.027)]
     assert tried["Elevore"]["with"]["spells"] == [("Despair", pytest.approx(0.127))]
