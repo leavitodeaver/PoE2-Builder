@@ -326,19 +326,21 @@ def test_gemr35_a_whatif_reading_records_its_setup_and_the_change_tried(monkeypa
     stats = {}
     rec.pending = (stats, entry)
     build = SimpleNamespace(objective=SimpleNamespace(alt_recorder=rec, press_scales={}), groups=lambda: groups,
-                            equipped={"Weapon 1": {"name": "Dueling Bow"}}, ctx=SimpleNamespace(nodes={}))
+                            equipped={"Weapon 1": {"name": "Dueling Bow"}},
+                            ctx=SimpleNamespace(nodes={}, gems={"Fork": {"support": True}}))
     monkeypatch.setattr("builder.search.models.press_choices", lambda b: {})
     advice.on_whatif(build, "gemDeltas", {"group": 2, "slot": 3, "gem": "Fork"}, stats)
     assert entry["whatif"] == ["puts Fork into Concussive Runes's group"] and rec.snapshots == 1
     assert [g["skill"] for g in entry["setup"]["groups"]] == ["Toxic Growth", "Concussive Runes"]
+    assert entry["setup"]["groups"][1]["supports"] == ["Scattershot", "Fork"]  # (the case applied: as it was scored)
     final = {"dps": 148.9, "deficits": [{"label": LIFE, "amount": 0.4071, "hard": False}], "groups": [groups[0]],
              "gear": {"Weapon 1": {"name": "Dueling Bow"}}}
     pooled = {**advice.task_field(build.objective)}
     got = advice.advise("Toxic Growth", pooled, final)
-    assert got["whatif"] == ["puts Fork into Concussive Runes's group"] and got["setup"]["groups"][1]["supports"] == ["Scattershot"]
-    assert "it adds Concussive Runes with Scattershot" in got["text"]
+    assert got["whatif"] == ["puts Fork into Concussive Runes's group"] and got["setup"]["groups"][1]["supports"] == ["Scattershot", "Fork"]
+    assert "it adds Concussive Runes with Scattershot, Fork" in got["text"]
     assert "on that build the search tried: puts Fork into Concussive Runes's group" in got["text"]
-    assert "its skills: Concussive Runes with Scattershot" in got["text"] and "weren't recorded" not in got["text"]
+    assert "its skills: Concussive Runes with Scattershot, Fork" in got["text"] and "weren't recorded" not in got["text"]
     # a reading that isn't its pattern's top: no snapshot
     other = dict(entry, dps=10.0, setup=None)
     rec.fronts["full"][LIFE].append(other)
@@ -356,3 +358,19 @@ def test_gemr35_describe_case_kinds():
     assert advice.describe_case("gemDeltas", {"newGroup": ["Concussive Runes", "Fork"]}) == ["adds the skill group Concussive Runes + Fork"]
     assert advice.describe_case("characterRuneDeltas", {"slot": "Helmet", "rune": "Iron Rune"}) == ["socket Iron Rune in Helmet"]
     assert advice.describe_case("other", {"x": 1}) == [] and advice.describe_case("gemDeltas", None) == []
+
+
+def test_gemr35_apply_case_puts_the_tried_gem_or_item_in_the_setup():
+    setup = {"groups": [{"skill": "Toxic Growth", "also": [], "supports": ["Pierce"], "enabled": True}],
+             "gear": {"Weapon 1": "Dueling Bow"}, "press": {}, "main_time": None}
+    groups = [{"index": 1, "gems": [{"name": "Toxic Growth"}, {"name": "Pierce", "support": True}]}]
+    got = advice.apply_case(setup, "gemDeltas", {"group": 1, "slot": 3, "gem": "Concussive Runes"}, groups)
+    assert got["groups"][0]["also"] == ["Concussive Runes"] and setup["groups"][0]["also"] == []  # (a copy)
+    swap = advice.apply_case(setup, "gemDeltas", {"group": 1, "slot": 2, "gem": "Fork"}, groups, lambda n: n == "Fork")
+    assert swap["groups"][0]["supports"] == ["Fork"]
+    new = advice.apply_case(setup, "gemDeltas", {"newGroup": ["Concussive Runes", "Fork"]}, groups, lambda n: n == "Fork")
+    assert new["groups"][-1] == {"skill": "Concussive Runes", "also": [], "enabled": True, "supports": ["Fork"]}
+    raw = "\n".join(["Rarity: Unique", "Lioneye's Glare", "Heavy Bow"])
+    assert advice.apply_case(setup, "itemDeltas", {"slot": "Weapon 1", "raw": raw})["gear"]["Weapon 1"] == (
+        "Lioneye's Glare (Heavy Bow)")
+    assert advice.apply_case(setup, "nodeDeltas", {"add": [1]}) == {**setup, "groups": setup["groups"], "gear": setup["gear"]}

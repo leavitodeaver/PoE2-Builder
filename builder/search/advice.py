@@ -263,6 +263,47 @@ def describe_case(method: str, case: dict | None, groups: list[dict] | None = No
     return []
 
 
+def apply_case(setup: dict, method: str, case: dict | None, groups: list[dict] | None = None,
+               is_support=lambda name: False) -> dict:
+    """(GEMR35) `setup` (setup_of the build the case was tried on) with the case's gem / item change made, so the
+    advice shows the setup as it was scored (POE2T34623: Concussive Runes, put into Toxic Growth's group, did 86% of the
+    damage but wasn't in the build's groups). Tree and rune cases change no group or item: as it was."""
+    if not case:
+        return setup
+    out = {**setup, "groups": [dict(g, supports=list(g["supports"]), also=list(g["also"]))
+                               for g in setup.get("groups") or []], "gear": dict(setup.get("gear") or {})}
+    if method == "gemDeltas":
+        if case.get("newGroup"):
+            names = list(case["newGroup"])
+            actives = [n for n in names if not is_support(n)]
+            if actives:
+                out["groups"].append({"skill": actives[0], "also": actives[1:], "enabled": True,
+                                      "supports": [n for n in names if is_support(n)]})
+            return out
+        group = next((g for g in groups or [] if g.get("index") == case.get("group")), None)
+        skill = _group_skill(group or {})
+        target = next((g for g in out["groups"] if g["skill"] == skill), None)
+        if target is None:
+            return out
+        gems = [x for x in (group or {}).get("gems") or [] if x.get("name")]
+        slot = int(case.get("slot") or 0)
+        old = gems[slot - 1]["name"] if 0 < slot <= len(gems) else None
+        for bucket in ("supports", "also"):
+            if old in target[bucket] and old != case.get("gem"):
+                target[bucket].remove(old)
+        name = case.get("gem")
+        if name and not case.get("remove") and name != skill and name not in target["supports"] + target["also"]:
+            target["supports" if is_support(name) else "also"].append(name)
+        return out
+    if method in ("itemDeltas", "squireGearDeltas") and case.get("slot"):
+        label = item_label(case.get("raw"))
+        if label:
+            out["gear"][case["slot"]] = label
+        else:
+            out["gear"].pop(case["slot"], None)
+    return out
+
+
 def on_whatif(build: Any, method: str, case: dict | None, stats: dict) -> None:
     """(GEMR35, the note above) A what-if just scored (`stats`, its `case` by `method`): if the watch kept it as the top
     of its pattern's front, read the build's setup now and the case's change. Never raises."""
@@ -280,8 +321,11 @@ def on_whatif(build: Any, method: str, case: dict | None, stats: dict) -> None:
 
         groups = build.groups()
         scales = getattr(build.objective, "press_scales", None) or {}
-        entry["setup"] = setup_of(groups, getattr(build, "equipped", None) or {}, models.press_choices(build),
-                                  scales.get(models.MAIN_TIME))
+        ctx = getattr(build, "ctx", None)
+        known = getattr(ctx, "all_gems", None) or getattr(ctx, "gems", None) or {}
+        entry["setup"] = apply_case(setup_of(groups, getattr(build, "equipped", None) or {}, models.press_choices(build),
+                                             scales.get(models.MAIN_TIME)), method, case, groups,
+                                    lambda n: bool((known.get(n) or {}).get("support")))
         entry["whatif"] = describe_case(method, case, groups, getattr(getattr(build, "ctx", None), "nodes", None))
         rec.snapshots += 1
         rec.snapshot_seconds += time.perf_counter() - start
