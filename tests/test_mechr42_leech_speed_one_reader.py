@@ -15,8 +15,10 @@ def test_the_entries_are_as_the_helper_takes_them():
 
 
 def test_rewritten_speed_lines_are_left_to_pob():
-    lines = [{"text": SLOW, "source": "item:Gloves"}, {"text": SLOW, "source": "passive:1"},
-             {"text": FAST, "source": "item:Ring 1"}, {"text": "Leech 8% faster", "source": "item:Amulet"},
+    lines = [{"text": SLOW, "source": "item:Gloves"}, {"text": "25% reduced Mana leeched per second", "source": "item:Gloves"},
+             {"text": SLOW, "source": "passive:1"},
+             {"text": FAST, "source": "item:Ring 1"}, {"text": "10% increased Mana leeched per second", "source": "item:Ring 1"},
+             {"text": "Leech 8% faster", "source": "item:Amulet"},
              {"text": "20% increased amount of Mana Leeched", "source": "item:Gloves"}]
     got = recovery.leech_texts_one_reader(lines)
     assert SLOW not in got and FAST not in got
@@ -32,5 +34,14 @@ def test_a_tree_faster_line_stays_the_models():
 def test_the_drawback_counts_once():
     stats = {"Mana": 1000.0, "ManaLeechInstanceRate": 1000.0 * recovery.LEECH_RATE_BASE * 0.75}  # (PoB: the -25% in)
     _a, speed, _h = recovery.leech_line_fix(stats, recovery.leech_texts_one_reader(
-        [{"text": SLOW, "source": "item:Gloves"}]), "Mana")
-    assert speed == 1.0  # (before: x0.667 on PoB's 0.75, 0.5 in all)
+        [{"text": SLOW, "source": "item:Gloves"}, {"text": "25% reduced Mana leeched per second", "source": "item:Gloves"}]),
+        "Mana")
+    assert speed == 1.0  # (before: x0.667 on PoB's 0.75, 0.5 in all; real PoB POE2T34656)
+
+
+def test_an_item_line_without_its_stand_in_stays_the_models():
+    # (an item path that didn't add the ledger's stand-in: PoB reads nothing of it, the model's x0.75 stays)
+    assert recovery.leech_texts_one_reader([{"text": SLOW, "source": "item:Gloves"}]) == [SLOW]
+    assert recovery.leech_texts_one_reader([{"text": SLOW, "source": "item:Gloves"},
+                                            {"text": "25% reduced Mana leeched per second", "source": "item:Ring 1"}]) == [
+        SLOW, "25% reduced Mana leeched per second"]

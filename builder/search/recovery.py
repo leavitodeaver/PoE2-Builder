@@ -1438,12 +1438,18 @@ def leech_texts_one_reader(lines) -> list[str]:
     from builder import ledger
 
     out = []
+    by_source: dict[str, set[str]] = {}
     for e in lines or ():
-        t = str(e.get("text") or "").strip()
+        by_source.setdefault(str(e.get("source") or ""), set()).add(str(e.get("text") or "").strip())
+    for e in lines or ():
+        t, source = str(e.get("text") or "").strip(), str(e.get("source") or "")
         if LEECH_SPEED_TEXT.match(t):
-            tree = str(e.get("source") or "").startswith("passive:")
+            tree = source.startswith("passive:")
             got = ledger.translate(t, tree=True) if tree else ledger.translate(t)
-            if got and got[1] and (tree or got[0].on_items):
+            # an item line only where its stand-in is on the same item (real PoB POE2T34656: context / items add it
+            # beside the line PoB ignores; a path that didn't keeps the model's reading)
+            if got and got[1] and (tree or (got[0].on_items and any(
+                    x.strip() in by_source.get(source, ()) for x in ledger.item_lines(got[1])))):
                 continue
         out.append(t)
     return out
