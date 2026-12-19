@@ -284,7 +284,13 @@ def _price(search: Any, name: str) -> float:
 # (the manager 19 Dec 04:58, THE USER's directive: the coarse pass fills EVERY part first, an empty support socket is a
 # red flag) A group's sweep commits at most SWEEP_TRIES sets before it settles for a shorter one (LOW: a search-effort
 # cap; POE2T33864-33871's batches kept their set on the 1st-3rd commit).
-SWEEP_TRIES = 4
+SWEEP_TRIES = 3  # (misses in a row for one socket before the group settles)
+
+
+def _dbg(*parts: Any) -> None:
+    """POE2_SEARCH_COARSE_DEBUG=1: the sweep's per-group reading on stdout (a probe's diagnosis; off by default)."""
+    if os.environ.get("POE2_SEARCH_COARSE_DEBUG") == "1":
+        print("COARSE_DEBUG", *parts, flush=True)
 
 
 def _ranked(search: Any, group: dict, kind: str, names: list[str], options: list[str]) -> list[str]:
@@ -336,11 +342,11 @@ def _choose(search: Any, order: list[str], open_: int, taken: set, banned: set, 
 def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict[int, list[str]]:
     """(the manager 19 Dec 04:58) The coarse pass's cheap FIRST sweep: every open support group the build holds (main,
     meta, granted, side, free: Gems.fill_targets with the side groups) gets its whole set at once, ranked by ONE
-    what-if read a group (_ranked), with no real trial per socket: the top legal supports with no family clash, within a
-    running budget, up to its open sockets, in ONE commit. The set is kept when every pick took a socket, no shortfall
-    grows, the spend stays within max(budget, spent before), the main's paid pace (build.main_cost_cut, POE2T33868)
-    doesn't fall and the score falls at most BATCH_SLACK. Otherwise the last pick is barred and the next one in the order
-    takes its place (at most SWEEP_TRIES commits), then the set shrinks until it is kept. `kinds`: only these groups.
+    what-if read a group (_ranked): the legal supports best first, with no family clash, within a running budget. Each
+    pick is committed on its own (POE2T33892) and kept when it took a socket, no shortfall grows, the spend stays within
+    max(budget, spent before), the main's paid pace (build.main_cost_cut, POE2T33868) holds and the score is at most
+    BATCH_SLACK under the group's start; else it is barred and the next one tried, until SWEEP_TRIES misses in a row.
+    A group state already swept (search.coarse_swept) isn't swept again. `kinds`: only these groups.
     Returns {group index: picks}; each group still open gets search.sweep_open[index] = why."""
     gems, build = search.gems, search.build
     done: dict[int, list[str]] = {}
@@ -361,57 +367,62 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
         names, first, open_ = gems.socket_use(group, meta)
         if open_ <= 0:
             continue
+        key = (index, tuple(names))
+        swept = getattr(search, "coarse_swept", None)
+        if swept is None:
+            swept = search.coarse_swept = set()
+        if key in swept:  # (this group as it stands was swept already: a refill doesn't redo it)
+            continue
+        swept.add(key)
         options = gems._fill_options(index, names, first, groups)
         if not options:
             why[index] = "no legal support left (offered, allowed, usable, affordable, no family clash)"
             continue
+        t_rank = clock.now()
         order = _ranked(search, group, target["kind"], names, options)
+        _dbg("group", index, target["kind"], names[0], "open", open_, "options", len(options),
+             "rank_s", round(clock.now() - t_rank, 2), "top", order[:open_ + 2])
         taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
         budget, spent0 = _budget(search)
         before, snap, shorts = build.score, build.snapshot(), gems._shorts()
         cut0 = _main_cut(search)
         banned: set[str] = set()
-        picks = _choose(search, order, open_, taken, banned, budget, spent0)
-        tries, reason, good, popped, holds = 0, None, [], None, False
-        while picks and clock.now() <= end and tries < open_ + SWEEP_TRIES:
-            gems.commit(index, names + picks, group)
+        # (POE2T33892, the probe on 33882's skeleton: the what-if ranks on DPS without the costs, so its top picks
+        # (Atziri's Impatience, Eternal Flame II) made the main's Mana unpayable; a whole-set commit that then shrank
+        # from its END never took the culprit out, and the window ended with nothing in. So each pick goes in on its
+        # own commit, best first: kept when it holds, else barred and the next legal one tried for that socket)
+        good: list[str] = []
+        tries, reason, misses = 0, None, 0
+        snap_good = snap
+        while len(good) < open_ and clock.now() <= end and misses < SWEEP_TRIES:
+            nxt = _choose(search, good + [c for c in order if c not in good], len(good) + 1, taken, banned, budget,
+                          spent0)
+            if len(nxt) <= len(good):
+                break
+            c = nxt[-1]
+            gems.commit(index, names + good + [c], group)
             tries += 1
             now = next((g for g in build.groups() if g["index"] == index), None)
-            took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(picks)
+            took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(good) - 1
             grown = sorted(k for k, v in gems._shorts().items() if v > shorts.get(k, 0.0) + 1e-9)
             within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
             paced = _main_cut(search) >= cut0 - 1e-6
+            _dbg("  commit", index, good + [c], "took", took, "grown", grown, "within", within, "paced", paced,
+                 "score", round(build.score - before, 4))
             if took and not grown and within and paced and build.score >= before - BATCH_SLACK:
-                good, holds = list(picks), True
-                if popped is None or len(good) >= open_:
-                    break
-                # (the set held once `popped` came off: it is the culprit, barred; the next legal ones in the order
-                # take the free sockets, the kept picks first)
-                banned.add(popped)
-                popped = None
-                more = _choose(search, good + [c for c in order if c not in good], open_, taken, banned, budget,
-                               spent0)
-                if more == good:
-                    break
-                picks = more
+                good.append(c)
+                snap_good = build.snapshot()
+                misses = 0
                 continue
             reason = ("a pick took no socket" if not took else f"it grew {', '.join(grown)}" if grown
                       else "over the budget" if not within else "it slowed the main's paid pace" if not paced
                       else "the score fell")
-            build.restore(snap)
-            holds = False
-            popped = picks.pop()
-            if len(picks) <= len(good) and good:  # (back to the set that held: it goes in again)
-                picks = list(good)
-                banned.add(popped)
-                popped = None
-                gems.commit(index, names + good, group)
-                holds = True
-                break
-        if good and not holds:
-            gems.commit(index, names + good, group)
+            build.restore(snap_good)
+            banned.add(c)
+            misses += 1
         if good:
             done[index] = list(good)
+            swept.add((index, tuple(names + good)))
         if index in done:
             if getattr(gems, "checkpoint", None) is not None:
                 gems.checkpoint()

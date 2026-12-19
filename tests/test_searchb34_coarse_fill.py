@@ -148,8 +148,8 @@ def test_pass_fills_sockets_and_slots_and_records_picks(search):
     assert row["filled"]["supports"] == {"1": ["A", "B", "C", "D", "E"]} and row["filled"]["gear"] == ["Helmet"]
     # (the manager 19 Dec 04:58: the cheap sweep fills every socket FIRST, one commit a group; then gear; the supports
     # step finds nothing open, so light_fill doesn't run)
-    assert [c[0] for c in search.calls] == ["commit", "gear"]
-    assert search.calls[0] == ("commit", ("Sandblast", "A", "B", "C", "D", "E"))
+    assert [c[0] for c in search.calls] == ["commit"] * 5 + ["gear"]  # (POE2T33892: a commit a pick, best first)
+    assert search.calls[4] == ("commit", ("Sandblast", "A", "B", "C", "D", "E"))
     kinds = {(p["kind"], p["part"]) for p in search.coarse_parts}
     assert kinds == {("supports", "Sandblast's group"), ("gear", "Helmet")}
 
@@ -386,7 +386,8 @@ def test_batch_puts_a_side_group_s_set_in_one_commit_with_no_family_clash(search
     search.gems.options = ("A", "F", "B", "C", "D", "E")  # (F shares A's family: skipped)
     done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
     assert done == {1: ["A", "B", "C", "D", "E"]}
-    assert [c for c in search.calls if c[0] == "commit"] == [("commit", ("Sandblast", "A", "B", "C", "D", "E"))]
+    assert [c for c in search.calls if c[0] == "commit"][-1] == ("commit", ("Sandblast", "A", "B", "C", "D", "E"))
+    assert len([c for c in search.calls if c[0] == "commit"]) == 5
 
 
 def test_batch_drops_the_last_pick_while_a_shortfall_grows(search):
@@ -482,7 +483,7 @@ def test_batch_set_may_not_slow_the_main_s_paid_pace(search):
     # (POE2T33868) E makes the side skill cost so much that the main's pools can't pay it: E comes off
     _cost_cut_by(search, lambda gems: 0.0 if "E" in gems else 1.0)
     done = coarse_fill.batch_side(search, coarse_fill.clock.now() + 100.0)
-    assert done == {1: ["A", "B", "C", "D"]} and search.build.main_cost_cut == 1.0
+    assert done == {1: ["A", "B", "C", "D"]} and search.build.gems[1] == ["Sandblast", "A", "B", "C", "D"]
 
 
 def test_shed_takes_side_supports_off_when_they_starve_the_main(search):
@@ -539,7 +540,7 @@ def test_sweep_fills_the_main_group_from_one_what_if_read(search):
     done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0)
     assert len(reads) == 1  # (one what-if read for the group, not one a socket)
     assert done == {2: ["B", "F", "C", "E"]}  # (best first; A shares F's family, so F's higher read wins it)
-    assert [c for c in search.calls if c[0] == "commit"] == [("commit", ("Main", "S1", "B", "F", "C", "E"))]
+    assert [c for c in search.calls if c[0] == "commit"][-1] == ("commit", ("Main", "S1", "B", "F", "C", "E"))
 
 
 def test_sweep_replaces_a_barred_pick_with_the_next_in_the_order(search):
@@ -570,3 +571,17 @@ def test_refill_needs_the_switch(search, monkeypatch):
 def test_pass_row_says_where_its_seconds_went(search):
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 100.0)
     assert set(row["steps"]) >= {"sweep", "gear"} and all(v >= 0 for v in row["steps"].values())
+
+
+def test_sweep_skips_a_culprit_at_the_top_of_the_ranking(search):
+    # (POE2T33892: the what-if's top pick makes the main's costs unpayable; the old shrink-from-the-end kept nothing)
+    search.gems.shorts = lambda build: {"Skill costs": 1.0} if "A" in build.gems[1] else {}
+    done = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0)
+    assert done == {1: ["B", "C", "D", "E", "F"]}  # (A barred; F, A's family, free again)
+
+
+def test_sweep_does_not_redo_a_group_it_swept_as_it_stands(search):
+    search.gems.options = ()
+    coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0)
+    search.gems.options = ("A",)
+    assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0) == {}  # (same gems: skipped)
