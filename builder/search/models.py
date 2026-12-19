@@ -38144,17 +38144,18 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         shared.setdefault(rate["name"], []).append((ratio, max(number(rate.get("totalDPS")), 0.0)))
         parts = shared[rate["name"]]
         weight = sum(w for _, w in parts)
-        scales[rate["name"]] = (sum(r * w for r, w in parts) / weight if weight > 0
-                                else sum(r for r, _ in parts) / len(parts))
+        mean = sum(r * w for r, w in parts) / weight if weight > 0 else sum(r for r, _ in parts) / len(parts)
+        if main_rate is None or rate["name"] != main_rate["name"]:  # (MECHR46: main_scale_with_copies' note)
+            scales[rate["name"]] = mean
         if rate["name"] not in users:
             users.append(rate["name"])
-        ratios[rate["name"]] = scales[rate["name"]]
+        ratios[rate["name"]] = mean
         # Its ailments: PoB counts min(stacks, the most that count), stacks = chance x duration x its speed (its
         # StackPotential = stacks / most); at the real rate there are that x ratio
         ailing = []
         for entry, ailment in PRESS_AILMENTS.items():
             potential = number((rate.get("stackPotential") or {}).get(ailment))
-            if potential > 0:
+            if potential > 0 and (main_rate is None or rate["name"] != main_rate["name"]):  # (MECHR46: the main's own)
                 share = min(potential * ratio, 1.0) / min(potential, 1.0)
                 scales[press_key(entry, rate["name"])] = share
                 if entry != "Best Burning Ground DPS":
@@ -38175,6 +38176,7 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             "confidence": confidence})
     if asks is not None and PLAYER_TIME:
         return player_time_ledger(rates, main_rate, spent, scales, notes, asks)
+    copy_fit = 1.0 / busy if busy > 1.0 else 1.0  # (MECHR46: the main-named side groups, held to the fight as below)
     # (MECHR11: SIDE_DOT's note) each pressed group's plain DoT in the pooled entry, at its asked uses or, past the
     # fight, its 1 / busy share
     scales.update(side_dot_scales(spent, {id(g): (1.0 / busy if busy > 1.0 else 1.0) for g in spent}))
@@ -38186,7 +38188,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         # the press choice could stack presses beyond it
         fit = 1.0 / busy
         for name in users:
-            scales[name] = scales.get(name, 1.0) * fit
+            if main_rate is None or name != main_rate["name"]:  # (MECHR46: merged below)
+                scales[name] = scales.get(name, 1.0) * fit
         for rate in rates:
             if rate["name"] not in users:
                 continue
@@ -38214,6 +38217,9 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             "basis": f"the presses take {busy:.1%} of the fight (their uses x time per use); its ailments' stacks "
                      "shrink with it (PoB's chance x duration x rate, capped at the most that count)",
             "confidence": "MEDIUM"})
+    if main is not None and shared.get(main):  # (MECHR46: main_scale_with_copies' note)
+        scales[main] = main_scale_with_copies(scales.get(main, 1.0), max(number(main_rate.get("totalDPS")), 0.0),
+                                              [(r * copy_fit, w) for r, w in shared[main]])
     return scales, notes
 
 
@@ -38584,8 +38590,45 @@ def _time_pieces(g: dict) -> list[dict]:
 LEDGER_PIN_MAIN, LEDGER_PIN_SIDE = "main", "side"
 
 
+# (MECHR46, the manager 19 Dec 16:29; real PoB POE2T34951, an UNDERCOUNT in Full DPS) PoB's Full DPS entries carry no
+# group, so press_scales holds ONE scale per SkillDPS name (MECHB87's damage-weighted mean over the pressed groups of
+# that name), and Objective.rescaled applies it to every entry of the name. A pressed side group holding the MAIN skill's
+# name (a second Fireball group in Full DPS beside the Fireball main) wrote its ratio under the main's name, and the
+# main's own share was then MULTIPLIED into it (or, with no press time, never applied): POE2T34951's unpressed side
+# Fireball (no rate: ratio 0) wrote press_scales {"Fireball": 0.0}, so the main's own entry counted 0 in Full DPS. Now
+# such side groups are kept apart while the scales are built (press_model and the ledger write no scale under the main's
+# name for them), the main's own scale is set as for a lone main (1.0 where nothing cuts it), and the name's scale is
+# then the damage-weighted mean of the main (its useRates totalDPS) and those side groups (main_scale_with_copies).
+# The name's ailment entries ("Best Ignite DPS from Fireball": PoB counts one best source) take the main's own share only
+# (POE2T34952: the side copy's 0 had cut the main's Ignite entry too); a side copy that is PoB's best source is read at
+# the main's share (UNVERIFIED which copy PoB picks; the main's share is the cautious side of a copy pressed less).
+# Their PRESS_FIT / TIME_USES keys (by name) are the side groups' alone, as before.
+def main_scale_with_copies(own: float, main_weight: float, copies: list[tuple[float, float]]) -> float:
+    """The shared SkillDPS-name scale for the main skill: `own` (the main's own scale) and each pressed side group of
+    its name (ratio, weight), weighted by damage (equal weights where any weight is missing); `own` alone without any."""
+    if not copies:
+        return own
+    parts = [(own, main_weight), *copies]
+    if all(w > 0 for _, w in parts):
+        return sum(r * w for r, w in parts) / sum(w for _, w in parts)
+    return sum(r for r, _ in parts) / len(parts)
+
+
 def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[dict], scales: dict[str, float],
                        notes: list[dict], asks: TimeAsks) -> tuple[dict[str, float], list[dict]]:
+    """_player_time_ledger, with the pressed side groups holding the main's name merged into its scale at their granted
+    shares (MECHR46: main_scale_with_copies' note)."""
+    main = main_rate["name"] if main_rate else None
+    copies = [g for g in spent if main is not None and g["rate"]["name"] == main]
+    scales, notes = _player_time_ledger(rates, main_rate, spent, scales, notes, asks, skip=main if copies else None)
+    if copies:
+        scales[main] = main_scale_with_copies(scales.get(main, 1.0), max(number(main_rate.get("totalDPS")), 0.0),
+                                              [(granted_ratio(g), g["weight"]) for g in copies])
+    return scales, notes
+
+
+def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[dict], scales: dict[str, float],
+                        notes: list[dict], asks: TimeAsks, skip: str | None = None) -> tuple[dict[str, float], list[dict]]:
     """(TIME1, the ledger's note above) press_model's scales and notes with the presses and the main skill held to the
     time the main skill's lines and the objective leave. `spent` [{rate, ratio, time, weight}], each pressed group."""
     lines, product, objective = asks.lines, asks.product, max(asks.objective, 0.0)
@@ -38676,8 +38719,9 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         by_name.setdefault(g["rate"]["name"], []).append(g)
     for name, parts in by_name.items():
         weight = sum(g["weight"] for g in parts)
-        scales[name] = (sum(granted_ratio(g) * g["weight"] for g in parts) / weight if weight > 0
-                        else sum(granted_ratio(g) for g in parts) / len(parts))
+        if name != skip:  # (MECHR46: the main's name, merged by player_time_ledger)
+            scales[name] = (sum(granted_ratio(g) * g["weight"] for g in parts) / weight if weight > 0
+                            else sum(granted_ratio(g) for g in parts) / len(parts))
         ask = (sum(g["ratio"] * g["weight"] for g in parts) / weight if weight > 0
                else sum(g["ratio"] for g in parts) / len(parts))
         # (TIME3: for press_add, a round behind: the share of the asked USES granted, so a storm's adds per press follow
@@ -38687,7 +38731,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
         scales[PRESS_FIT + name] = uses / ask if ask > 1e-12 else 1.0
         if LEDGER_USES and any("uses" in g for g in parts):  # (TIME7: TIME_USES's note) the uses a second the ledger grants the groups of this name
             scales[TIME_USES + name] = sum(max(number(g.get("uses")), 0.0) * g["fit"] for g in parts)
-        for g in parts:
+        for g in parts if name != skip else ():  # (MECHR46: the main's name keeps the main's own ailment shares)
             for entry, ailment in PRESS_AILMENTS.items():
                 share = _stack_share(g["rate"], ailment, granted_ratio(g))
                 if share is not None:
