@@ -15720,6 +15720,10 @@ class Assumptions:
         gemr11_sw_mods, gemr11_sw, gemr11_sw_notes = gemr5_sm.slicing_winds(build, main, stats)  # (R10 GEMR11)
         hand_mods += gemr11_sw_mods + ([models.added_input("SlicingWindsWaves", gemr11_sw)] if gemr11_sw > 0 else [])
         hand_notes += gemr11_sw_notes
+        if gemr11_sw_notes:  # (GEMR34, AUDIT106 A67-460: the model owns the waves while it reads the group, 0 included,
+            # so PoB's own hidden "Wind Wave" entry (SlicingWindsShockwavePlayer, at its own rate) leaves Full DPS, as
+            # Greatwolf's Bane's beams do; else a Full DPS objective counted the waves twice)
+            self.cut_entries(owned_entry_cuts(build, gemr5_sm.SLICING_WINDS, gemr5_sm.WIND_WAVE))
         gemr19_bf, gemr19_bf_notes, gemr19_bf_owned = gemr5_sm.bloodforged_triggers(  # (GEMR19: the Bloodforged
             build, main, stats, self.stun_primers)  # suffixes' granted triggered skills)
         hand_mods += [models.added_input("BloodforgedTriggers", gemr19_bf)] if gemr19_bf > 0 else []
