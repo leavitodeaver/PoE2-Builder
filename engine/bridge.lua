@@ -11896,6 +11896,24 @@ function bridge.cullSplit()
 	return cullSplitOf(env, env and env.player and env.player.mainSkill)
 end
 
+-- (ROLES14, A67-472: useRates' item-triggered note) a skill's per-use cost of `resource` ("Mana" / "Life") by PoB's own
+-- formula (CalcOffence's costs block) with its level cost at 0: what an item-triggered skill still pays.
+function bridge.itemAddedCost(skill, resource)  -- (a field: the chunk is near Lua's 200-local limit)
+	local ml, cfg = skill.skillModList, skill.skillCfg
+	if not ml or ml:Flag(cfg, "HasNoCost") then
+		return 0
+	end
+	local base = (ml:Sum("BASE", cfg, resource.."CostNoMult") or 0) + (ml:Sum("BASE", cfg, resource.."CostBase") or 0)
+	local total = ml:Sum("BASE", cfg, resource.."Cost", "Cost") or 0
+	local inc = ml:Sum("INC", cfg, resource.."Cost", "Cost") or 0
+	local more = ml:More(cfg, resource.."Cost") * ml:More(cfg, "Cost")
+	local eff = calcLib.mod(ml, cfg, resource.."CostEfficiency", "CostEfficiency")
+	if not eff or eff <= 0 then
+		eff = 1
+	end
+	return math.max(0, math.max(0, (1 + inc / 100) * base * more / eff) + total)
+end
+
 function bridge.useRates(args)
 	local calcs = require("Modules.CalcBase")
 	local saved = build.mainSocketGroup
@@ -12595,18 +12613,30 @@ function bridge.useRates(args)
 			-- (0.5.0 lines 451 / 989: "item-inherent Skills, and any Triggered Skills from Support Gems and other sources"
 			-- had no cost; 1.0.0 line 874: inherently Triggered Skills with 0 Mana Cost "now have no Cost", so added costs
 			-- don't reach them either; MEDIUM: no line names an item's curse trigger by name). PoB's own costs for the row
-			-- are kept as itemTriggerCost (traces); every cost field the readers use is zeroed.
+			-- are kept as itemTriggerCost (traces).
+			-- (ROLES14, AUDIT106 A67-472, a small OVER: 0.5.0.md 451 / 989 say item-inherent and Triggered skills "now cost 0
+			-- Mana, meaning that they can now gain additional costs", and 1.0.0.md 874's "no Cost" covers only its listed
+			-- inherently Triggered skills, no item curse trigger among them) only the BASE cost is zeroed: the row keeps the
+			-- cost PoB's own formula gives with the skill's level cost at 0 (itemAddedCost: flat added costs, "+N to Cost",
+			-- CostNoMult / CostBase, through its INC / MORE / efficiency; a support's multiplier or a "% of Mana Cost as
+			-- Life Cost" of a 0 base stays 0). Its per-second fields stay 0 unless a model rated it (itemTriggerRate): an
+			-- unrated item trigger has no uses to pay for. LOW: a flat Mana cost converted to Life (Tangletongue on a 0
+			-- base) is left in Mana.
 			local src = skill.activeEffect and skill.activeEffect.srcInstance
 			if src and src.triggered then
 				entry.itemTriggered = true
 				entry.itemTriggerCost = setmetatable({ mana = entry.manaCost, life = entry.lifeCost }, { __jsontype = "object" })
-				entry.manaCost, entry.lifeCost, entry.manaPerSecond, entry.lifePerSecond = 0, 0, 0, 0
+				local mana, life = bridge.itemAddedCost(skill, "Mana"), bridge.itemAddedCost(skill, "Life")
+				entry.manaCost, entry.lifeCost, entry.manaPerSecond, entry.lifePerSecond = mana, life, 0, 0
 				entry.esPerSecond, entry.rageCost, entry.baseManaCost, entry.wardCost = nil, nil, nil, nil
 				-- (ROLES13; ROLES12's press audit, row 3) the rate a MODEL gave it (models.trigger_rate's SkillData
 				-- triggerRate, the item trigger models' own: PoB sets none for an item line), so the readers that take a
 				-- skill's uses from conditions.skill_use_rate read that rate, not 0; no model rate: nil (0 uses, as before)
 				local rate = skill.skillData and skill.skillData.triggerRate
 				entry.itemTriggerRate = type(rate) == "number" and rate > 0 and jsonNumber(rate) or nil
+				if entry.itemTriggerRate then  -- (ROLES14, A67-472: the added cost at the model's rate)
+					entry.manaPerSecond, entry.lifePerSecond = jsonNumber(mana * rate), jsonNumber(life * rate)
+				end
 			end
 			if set and set.constantStats then
 				local okOrb, orbStats = pcall(calcLib.buildSkillInstanceStats, skill.activeEffect,
