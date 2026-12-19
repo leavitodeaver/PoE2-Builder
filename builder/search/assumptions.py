@@ -12098,8 +12098,8 @@ class Assumptions:
         # (GAP6, RECHECK6, 1.0.0 line 911: crossbow ammo skills pay every shot; recovery.crossbow_shot_cost_10, PoB's
         # 0.5 data only)
         if rules10.on() and models.pob_data_05() and recovery_mod.crossbow_cost_table():
-            xbow = next((s for s in build.call("activeSkills")["skills"] if s.get("name") == name
-                         and s.get("skillId") in recovery_mod.crossbow_cost_table() and not s.get("disabled")), None)
+            xbow = models.main_entry(build, name, [  # (MECHR46: the main group's copy first)
+                s for s in build.call("activeSkills")["skills"] if s.get("skillId") in recovery_mod.crossbow_cost_table()]) or None
             if xbow is not None:
                 xbow_mods, xbow_rows = recovery_mod.crossbow_shot_cost_10(
                     xbow, build.call("stats", fields=list(recovery_mod.CROSSBOW_COST_FIELDS)))
@@ -12575,7 +12575,7 @@ class Assumptions:
         # only: the model reads the main skill's hits, so the line stays the skill's own)
         # (COV76) or the main skill is one whose ALTERNATE quality carries the stat (Rake: models.OWN_AGGRAVATE_ALT_SKILLS;
         # without Advanced Thaumaturgy its levelStats lack it and the line is None)
-        agg_own = models.own_aggravate_line(build.call("activeSkills", levelStats=[name]), name) if name and (
+        agg_own = models.own_aggravate_line(build.call("activeSkills", levelStats=[name]), name, build) if name and (
             "Aggravat" in (gem_of(build.ctx, name).get("description") or "")
             or name in models.OWN_AGGRAVATE_ALT_SKILLS) else None
         agg_texts = texts + [agg_own] if agg_own else texts  # (its own name: `texts` is read below)
@@ -18457,6 +18457,8 @@ class Assumptions:
         at_will = number(own.get("speed"))
         bells = min(cap.uses, at_will) if cap is not None else at_will
         bell_rows = [x for x in build.call("activeSkills", levelStats=[name])["skills"] if x["name"] == name]
+        # (MECHR46: this group's own Bell copy, else every copy as before: another group's Durability raised it)
+        bell_rows = [x for x in bell_rows if x.get("group") == group.get("index") and not x.get("disabled")] or bell_rows
         level = next((x.get("levelStats") or {} for x in bell_rows), {})  # (MECHB59: the all-Bells row, R55-2; MECHB67:
         # the Ailments' stats) (GEM67: Durability's extra Hits a Bell, from the Bell's supports)
         bell_lasts = max((number((x.get("supportStats") or {}).get(models.DURABILITY_STAT)) for x in bell_rows), default=0.0)
@@ -22962,7 +22964,8 @@ class Assumptions:
         if builder is not None:
             group, position, name = builder
             stats = self.stats_as_main(group, position, main_index, models.MODEL_FIELDS)
-            source = next((models.Skill.of(s) for s in skills if s["name"] == name), None)
+            source_row = models.main_copy(skills, name, group.get("index"))  # (MECHR46: the builder group's own copy)
+            source = models.Skill.of(source_row) if source_row else None
             texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]  # (Glory lines, MECHC13)
             uses, how = models.glory_uses([main], {**stats, **self.glory_presence(texts)}, source, [skill], texts)
             rate, basis = min(uses, cap), f"Glory from {name}'s hits: {how}"
@@ -27262,7 +27265,7 @@ class Assumptions:
                 or bosses.DEFAULT, bosses.HELD_INPUT: getattr(self.build, "boss_held", None)}  # (RAMP17: one-rule stay)
         raw = self.build.call("activeSkills", levelStats=[main.name, *models.ROD_MAKERS])["skills"]
         level = lambda name: next((s.get("levelStats") or {} for s in raw if s["name"] == name and s.get("levelStats")), {})
-        own = level(main.name)
+        own = models.main_copy(raw, main.name, main.group).get("levelStats") or {}  # (MECHR46: the main's own copy)
         beams = number(own.get(models.ROD_BEAMS_STAT)) or 1.0  # (Galvanic Shards: one beam a hit, its chains)
         chains = number(own.get(models.ROD_CHAINS_STAT))
         hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100

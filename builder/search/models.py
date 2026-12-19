@@ -33515,10 +33515,10 @@ OWN_AGGRAVATE_STAT = "base_aggravate_bleeding_on_attack_hit_chance_%"
 OWN_AGGRAVATE_ALT_SKILLS = ("Rake",)
 
 
-def own_aggravate_line(raw: dict, name: str) -> str | None:
+def own_aggravate_line(raw: dict, name: str, build=None) -> str | None:
     """(MECH135) The skill `name`'s own OWN_AGGRAVATE_STAT (bridge activeSkills levelStats) as the stat's game wording
     ("{0}% chance to Aggravate Bleeding on targets you Hit with Attacks", stat_descriptions.csd 169359), or None."""
-    skill = next((s for s in (raw or {}).get("skills") or [] if s.get("name") == name and not s.get("disabled")), {})
+    skill = main_entry(build, name, (raw or {}).get("skills") or [])  # (MECHR46: the main group's copy; build None: the first)
     chance = number((skill.get("levelStats") or {}).get(OWN_AGGRAVATE_STAT))
     return f"{min(chance, 100.0):g}% chance to Aggravate Bleeding on targets you Hit with Attacks" if chance > 0 else None
 
@@ -62561,7 +62561,8 @@ def own_infusion_keep(build, name: str | None) -> float:
     if not name:
         return 0.0
     rows = (build.call("activeSkills", levelStats=[name]) or {}).get("skills") or []
-    return skill_keep_chances([r for r in rows if r.get("name") == name], ALT_KEEP_INFUSION).get(name, 0.0)
+    row = main_entry(build, name, rows)  # (MECHR46: the main group's copy, its own quality; not any copy's)
+    return skill_keep_chances([row] if row else [], ALT_KEEP_INFUSION).get(name, 0.0)
 
 
 def glory_keeps(build, names: list[str]) -> dict[str, float]:
@@ -62700,8 +62701,8 @@ def own_empower_keep(build, name: str | None) -> float:
     if not name:
         return 0.0
     rows = build.call("activeSkills", levelStats=[name])["skills"]
-    return max((min(100.0, max(0.0, number((r.get("levelStats") or {}).get(EMPOWER_KEEP_STAT))))
-                for r in rows or [] if r.get("name") == name and not r.get("disabled")), default=0.0)
+    # (MECHR46: the main group's copy, not the most over every same-named copy: another copy's quality raised it)
+    return min(100.0, max(0.0, number((main_entry(build, name, rows or []).get("levelStats") or {}).get(EMPOWER_KEEP_STAT))))
 
 
 # (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Toxic Domain's alternate quality

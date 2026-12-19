@@ -3901,7 +3901,7 @@ def _release_end_share(build, name: str) -> tuple[float, str]:
         rows = build.call("activeSkills", levelStats=[name])["skills"]
     except Exception:  # (a stand-in build in a unit test)
         return 0.0, ""
-    level = next((r.get("levelStats") or {} for r in rows if r.get("name") == name and r.get("levelStats")), {})
+    level = main_entry(build, name, rows).get("levelStats") or {}  # (MECHR46: the main group's copy)
     end = models.channel_end_pct(level) / 100
     mult = number(level.get(models.CHANNEL_END_MULT_STAT)) / 10000 or 1.0
     share = end * mult

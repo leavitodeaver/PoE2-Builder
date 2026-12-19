@@ -79,3 +79,19 @@ def test_parried_keep_reads_the_main_groups_copy():
         keep = None
     assert keep in (None, 0.0) or keep < 0.5
     assert models.main_entry(build, "Fangs of Frost", rows)["group"] == 6
+
+
+def test_round_two_keep_and_aggravate_read_the_main_groups_copy():
+    """MECHR46 round 2: own_empower_keep took the MOST over every copy (an OVERCOUNT); own_infusion_keep and
+    own_aggravate_line read the first copy."""
+    rows = [{"name": "Herald", "group": 1, "levelStats": {models.EMPOWER_KEEP_STAT: 40, models.OWN_AGGRAVATE_STAT: 30}},
+            {"name": "Herald", "group": 2, "levelStats": {}}]
+    build = _build(rows, 2)
+    assert models.own_empower_keep(build, "Herald") == 0.0
+    assert models.own_empower_keep(_build(rows, 1), "Herald") == 40.0
+    assert models.own_aggravate_line({"skills": rows}, "Herald", build) is None
+    assert models.own_aggravate_line({"skills": rows}, "Herald") is not None  # (no build: the first, as before)
+    alt = [{"name": "Herald", "group": 1, "levelStats": {models.ALT_KEEP_INFUSION: 50}},
+           {"name": "Herald", "group": 2, "levelStats": {}}]
+    assert models.own_infusion_keep(_build(alt, 2), "Herald") == 0.0
+    assert models.own_infusion_keep(_build(alt, 1), "Herald") > 0.0
