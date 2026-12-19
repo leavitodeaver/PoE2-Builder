@@ -6026,6 +6026,8 @@ class Search:
                 entry[2] += self.build.score - before
             if self.deadline is not None and now > self.deadline:
                 self.overrun[phase] = round(max(self.overrun.get(phase, 0.0), now - max(started, self.deadline)), 2)
+        if coarse_fill.on():  # (SEARCHB34, the manager 19 Dec 04:58: a socket this step opened is refilled at once)
+            coarse_fill.refill(self, phase)
         if self.deadline is not None and (self.boundary is None or self.build.score != before):
             self.boundary = self.build.snapshot()
             # The hard stop is armed once a step has finished: before that there is no boundary to go back to, and a

@@ -48,13 +48,19 @@ from builder.search import unfinished
 # points unspent and 6 gear slots empty, deep in penalties (score -35.8), so every support trial grew a shortfall and none
 # was kept, while the support step took the whole ~60 s window. The cheap steps that give the build its resources go
 # first: the quick point fill took 0.7 s for 40 evaluations there, the coarse gear 4.5 s.)
-STEPS = ("passives", "gear", "supports", "ascendancy", "flasks", "jewels", "spirit", "gem levels")
+STEPS = ("sweep", "passives", "gear", "supports", "ascendancy", "flasks", "jewels", "spirit", "gem levels")
 # Each step's share of what is left of the window when it starts (a step that ends early gives its time to the next).
 # LOW: set from finalize_costs.json's readings of the same steps' finalize forms on 3 workers (light supports ~45 s
 # default, fillers 34 s, quick fill 10 s, flask fill (light) ~20 s, gem levels 6 s) and from POE2T33382's finalize
 # (open sockets 232 s for 868 evaluations): the weights only order the window, the census decides what runs.
-WEIGHTS = {"supports": 4.0, "gear": 3.0, "passives": 2.0, "ascendancy": 0.3, "flasks": 1.0, "jewels": 1.0,
+WEIGHTS = {"sweep": 1.0, "supports": 4.0, "gear": 3.0, "passives": 2.0, "ascendancy": 0.3, "flasks": 1.0, "jewels": 1.0,
            "spirit": 0.5, "gem levels": 0.3}
+def upgrade_on() -> bool:
+    """POE2_SEARCH_COARSE_UPGRADE (ON with the coarse pass; "0" off): the supports step upgrades the swept picks with
+    real trials (optimize_supports) when no socket is open."""
+    return os.environ.get("POE2_SEARCH_COARSE_UPGRADE", "1") != "0"
+
+
 # The first fine-pass task's coarse window, as a share of the run's asked seconds: at least MIN_SHARE, at most
 # MAX_SHARE, and never more than MAX_TASK_SHARE of the task itself (LOW; the measured coarse seconds are in the result,
 # "coarse_fill", so the next readings set it on data).
@@ -207,7 +213,7 @@ def whole(found: dict) -> bool:
 
 # The pass ------------------------------------------------------------------------------------------------------------
 
-def _supports(search: Any, end: float, rows: list) -> dict:
+def _supports(search: Any, end: float, rows: list, open_parts: bool = True) -> dict:
     """Gems.light_fill on every open socket under kept_stop: a HARD stop at `end` that keeps what it found (POE2T33860:
     finalize's light form, with the build's stop disarmed, checks its deadline only between sockets and overran each
     task's window by up to 25 s). An empty granted meta gets its spell first (granted_meta_round, as finalize's light
@@ -219,11 +225,22 @@ def _supports(search: Any, end: float, rows: list) -> dict:
     before = {g["index"]: [x["name"] for x in g["gems"]] for g in search.build.groups()}
 
     def fill() -> bool:
-        batch_side(search, end)  # (side / free groups: one ranked set per group, POE2T33864-33866)
+        if not open_parts:  # (every open socket already tried at this state (no-repeat): upgrades only)
+            if clock.now() < end and hasattr(gems, "optimize_supports"):
+                gems.optimize_supports(end, 12, False)
+            return True
+        sweep(search, end)  # (anything still open: the cheap sweep first)
         start = clock.now()
         if gems_module.ROLE_SEED_SPELL and getattr(gems, "granted_meta_groups", lambda: [])():
             gems.granted_meta_round(start + (end - start) * gems_module.ROLE_SEED_SHARE, fill=False)
-        return bool(gems.light_fill(end))
+            sweep(search, end)  # (a granted meta that just got its spell)
+        if open_sockets(search):
+            gems.light_fill(end)  # (real trials, a socket at a time, for what the sweep couldn't fit)
+        # (the manager 19 Dec 04:58: "THEN spend the coarse window upgrading those picks with real trials") the
+        # search's own supports step (main / meta / granted groups, the highest-value ones) in what is left
+        if clock.now() < end and hasattr(gems, "optimize_supports"):
+            gems.optimize_supports(end, 12, False)
+        return True
 
     inner.kept_stop(search, end, "supports (coarse)", fill)
     # (POE2T33861: the hard stop usually cuts light_fill before it returns its picks, while kept_stop keeps the picks it
@@ -264,18 +281,77 @@ def _price(search: Any, name: str) -> float:
     return float((priced or (0.0,))[0] or 0.0)
 
 
-def batch_side(search: Any, end: float) -> dict[int, list[str]]:
-    """(POE2T33864-33866: light_fill took 45-55 s a task for 0-4 sockets, ~3 real commits a socket, mostly in side
-    groups whose picks read ~+0.0%) Each open side / free group gets its whole set at once: its legal supports
-    (Gems._fill_options: offered, allowed, usable, affordable, no family clash with what it holds) in the order light_fill
-    uses for such a group (its role's ranking, Gems.role_ranked: one what-if batch at most; else _side_ranked), the top
-    ones with no family clash among themselves up to its open sockets, committed together; kept when no shortfall grows,
-    every pick took a socket and the score falls at most BATCH_SLACK, else the last pick comes off and the rest is tried
-    again. ~1-3 commits a group. Returns {group index: picks}."""
+# (the manager 19 Dec 04:58, THE USER's directive: the coarse pass fills EVERY part first, an empty support socket is a
+# red flag) A group's sweep commits at most SWEEP_TRIES sets before it settles for a shorter one (LOW: a search-effort
+# cap; POE2T33864-33871's batches kept their set on the 1st-3rd commit).
+SWEEP_TRIES = 4
+
+
+def _ranked(search: Any, group: dict, kind: str, names: list[str], options: list[str]) -> list[str]:
+    """A group's legal supports best first, from ONE what-if read at most (no real trial):
+    - main / meta / granted: one build.gem_deltas batch for the next socket (light_fill's ranking for these groups);
+    - side / free: the group's role ranking (Gems.role_ranked: one what-if batch for a damage / defence role, the game
+      text's relevance for a buff), else light_fill's side order (free first, no added reservation first)."""
+    gems, build = search.gems, search.build
+    if kind in ("side", "free"):
+        role = gems.light_role(group) if hasattr(gems, "light_role") else None
+        if role is not None:
+            order = list(gems.role_ranked(group, role, len(names) + 1, options))
+            return order + [c for c in options if c not in set(order)]
+        return list(gems._side_ranked(options, [(0.0, {})] * len(options), len(options)))
+    try:
+        scored = build.gem_deltas([{"group": group["index"], "slot": len(names) + 1, "gem": c} for c in options])
+        return [c for _, c in sorted(zip((sc for sc, _ in scored), options), key=lambda x: -x[0])]
+    except Exception:  # noqa: BLE001 (a stand-in build or an older bridge: the legal order)
+        return list(options)
+
+
+def _choose(search: Any, order: list[str], open_: int, taken: set, banned: set, budget: float | None,
+            spent0: float) -> list[str]:
+    """The top of `order` up to `open_` picks: no family clash among themselves or with `taken`, not `banned`, within a
+    RUNNING budget (AUDIT106 A67-465: a priced pick the rest can't afford gives way to the next one; a free pick always
+    fits)."""
+    gems = search.gems
+    left = None if budget is None else budget - spent0
+    picks: list[str] = []
+    taken = set(taken)
+    for c in order:
+        if c in banned or c in picks:
+            continue
+        fam = gems.families(c)
+        if fam & taken:
+            continue
+        price = _price(search, c)
+        if left is not None and price > 0 and price > left + 1e-9:
+            continue
+        picks.append(c)
+        taken |= fam
+        if left is not None:
+            left -= price
+        if len(picks) >= open_:
+            break
+    return picks
+
+
+def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict[int, list[str]]:
+    """(the manager 19 Dec 04:58) The coarse pass's cheap FIRST sweep: every open support group the build holds (main,
+    meta, granted, side, free: Gems.fill_targets with the side groups) gets its whole set at once, ranked by ONE
+    what-if read a group (_ranked), with no real trial per socket: the top legal supports with no family clash, within a
+    running budget, up to its open sockets, in ONE commit. The set is kept when every pick took a socket, no shortfall
+    grows, the spend stays within max(budget, spent before), the main's paid pace (build.main_cost_cut, POE2T33868)
+    doesn't fall and the score falls at most BATCH_SLACK. Otherwise the last pick is barred and the next one in the order
+    takes its place (at most SWEEP_TRIES commits), then the set shrinks until it is kept. `kinds`: only these groups.
+    Returns {group index: picks}; each group still open gets search.sweep_open[index] = why."""
     gems, build = search.gems, search.build
     done: dict[int, list[str]] = {}
+    why = getattr(search, "sweep_open", None)
+    if why is None:
+        why = search.sweep_open = {}
     for target in open_sockets(search):
-        if target["kind"] not in ("side", "free") or clock.now() > end:
+        if kinds is not None and target["kind"] not in kinds:
+            continue
+        if clock.now() > end:
+            why[target["index"]] = "the sweep's time window ended first"
             continue
         groups = build.groups()
         group = next((g for g in groups if g["index"] == target["index"]), None)
@@ -287,52 +363,103 @@ def batch_side(search: Any, end: float) -> dict[int, list[str]]:
             continue
         options = gems._fill_options(index, names, first, groups)
         if not options:
+            why[index] = "no legal support left (offered, allowed, usable, affordable, no family clash)"
             continue
-        role = gems.light_role(group) if hasattr(gems, "light_role") else None
-        if role is not None:
-            order = gems.role_ranked(group, role, len(names) + 1, options)
-            order += [c for c in options if c not in set(order)]
-        else:
-            order = gems._side_ranked(options, [(0.0, {})] * len(options), len(options))
+        order = _ranked(search, group, target["kind"], names, options)
         taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
-        # (AUDIT106 A67-465: _fill_options prices each support alone against the whole budget left, so a set of picks
-        # each affordable alone could overspend together. THE USER's rule: the budget number is the only limit, over it
-        # -> trade down. So the set is chosen against a RUNNING budget (a pick the rest can't afford gives way to the
-        # next, cheaper one in the order), and the commit is kept only within max(budget, spent before), as the gear
-        # trials and charm_feed keep theirs)
         budget, spent0 = _budget(search)
-        left = None if budget is None else budget - spent0
-        picks: list[str] = []
-        for c in order:
-            fam = gems.families(c)
-            if fam & taken or c in picks:
-                continue
-            price = _price(search, c)
-            if left is not None and price > 0 and price > left + 1e-9:  # (a free pick always fits)
-                continue
-            picks.append(c)
-            taken |= fam
-            if left is not None:
-                left -= price
-            if len(picks) >= open_:
-                break
         before, snap, shorts = build.score, build.snapshot(), gems._shorts()
         cut0 = _main_cut(search)
-        while picks and clock.now() <= end:
+        banned: set[str] = set()
+        picks = _choose(search, order, open_, taken, banned, budget, spent0)
+        tries, reason, good, popped, holds = 0, None, [], None, False
+        while picks and clock.now() <= end and tries < open_ + SWEEP_TRIES:
             gems.commit(index, names + picks, group)
+            tries += 1
             now = next((g for g in build.groups() if g["index"] == index), None)
             took = now is not None and gems.socket_use(now, meta)[2] == open_ - len(picks)
-            grown = any(v > shorts.get(k, 0.0) + 1e-9 for k, v in gems._shorts().items())
+            grown = sorted(k for k, v in gems._shorts().items() if v > shorts.get(k, 0.0) + 1e-9)
             within = budget is None or _budget(search)[1] <= max(budget, spent0) + 1e-9
-            paced = _main_cut(search) >= cut0 - 1e-6  # (POE2T33868: a side set must not slow the main's paid pace)
+            paced = _main_cut(search) >= cut0 - 1e-6
             if took and not grown and within and paced and build.score >= before - BATCH_SLACK:
-                done[index] = list(picks)
-                break
+                good, holds = list(picks), True
+                if popped is None or len(good) >= open_:
+                    break
+                # (the set held once `popped` came off: it is the culprit, barred; the next legal ones in the order
+                # take the free sockets, the kept picks first)
+                banned.add(popped)
+                popped = None
+                more = _choose(search, good + [c for c in order if c not in good], open_, taken, banned, budget,
+                               spent0)
+                if more == good:
+                    break
+                picks = more
+                continue
+            reason = ("a pick took no socket" if not took else f"it grew {', '.join(grown)}" if grown
+                      else "over the budget" if not within else "it slowed the main's paid pace" if not paced
+                      else "the score fell")
             build.restore(snap)
-            picks.pop()
-        if index in done and getattr(gems, "checkpoint", None) is not None:
-            gems.checkpoint()
+            holds = False
+            popped = picks.pop()
+            if len(picks) <= len(good) and good:  # (back to the set that held: it goes in again)
+                picks = list(good)
+                banned.add(popped)
+                popped = None
+                gems.commit(index, names + good, group)
+                holds = True
+                break
+        if good and not holds:
+            gems.commit(index, names + good, group)
+        if good:
+            done[index] = list(good)
+        if index in done:
+            if getattr(gems, "checkpoint", None) is not None:
+                gems.checkpoint()
+            if len(done[index]) < open_:
+                why[index] = f"{open_ - len(done[index])} socket(s): no further pick fit ({reason})"
+            else:
+                why.pop(index, None)
+        else:
+            why[index] = f"no set fit ({reason or 'the window ended'})"
     return done
+
+
+# (the manager 19 Dec 04:58: "a fine-pass move that opens a socket refills it the same cheap way at once") A refill
+# after a step gets at most REFILL_SECONDS (LOW: one what-if read and 1-SWEEP_TRIES commits a group take ~1-5 s on 3
+# workers in POE2T33864-33871's finalize rows).
+REFILL_SECONDS = 10.0
+
+
+def refill(search: Any, phase: str) -> dict[int, list[str]]:
+    """After a fine-pass step (Search.step): any support socket it opened (a gem moved, a group added, a meta that got its
+    spell) gets the sweep at once, within REFILL_SECONDS and the search's deadline. Not inside the coarse pass itself."""
+    if not on() or getattr(search, "_coarse_busy", False) or "coarse" in phase:
+        return {}
+    if not open_sockets(search):
+        return {}
+    end = clock.now() + REFILL_SECONDS
+    deadline = getattr(search, "deadline", None)
+    if deadline is not None:
+        end = min(end, deadline)
+    from builder.pob.engine import PobError
+
+    search._coarse_busy = True
+    snap = search.build.snapshot()
+    try:
+        got = sweep(search, end)
+    except PobError:  # (PoB refused a set: the build as the step left it)
+        search.build.restore(snap)
+        got = {}
+    finally:
+        search._coarse_busy = False
+    if got:
+        search.coarse_refills = int(getattr(search, "coarse_refills", 0) or 0) + sum(len(v) for v in got.values())
+    return got
+
+
+def batch_side(search: Any, end: float) -> dict[int, list[str]]:
+    """(e7eeafd45) The side / free groups' sweep (kept for its callers and tests)."""
+    return sweep(search, end, ("side", "free"))
 
 
 def _main_cut(search: Any) -> float:
@@ -416,10 +543,17 @@ def _run_step(search: Any, name: str, end: float, found: dict, rows: list) -> An
     """One step under kept_stop at `end`; returns what it filled (a step's own shape), None when nothing was open."""
     from builder.search import inner
 
-    if name == "supports":
+    if name == "sweep":
         if not found["supports"]:
             return None
-        return _supports(search, end, rows)
+        got = sweep(search, end)
+        rows.append([f"sweep (coarse): {len(got)} group(s), {sum(len(v) for v in got.values())} socket(s) filled",
+                     round(search.build.score, 4)])
+        return got or None
+    if name == "supports":
+        if not found["supports"] and not upgrade_on():
+            return None
+        return _supports(search, end, rows, bool(found["supports"]))
     if name == "gear":
         if not found["gear"]:
             return None
@@ -479,6 +613,17 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
 
     started = clock.now()
     rows: list = []
+    busy, search._coarse_busy = getattr(search, "_coarse_busy", False), True
+    try:
+        return _coarse_pass(search, end, where, started, rows)
+    finally:
+        search._coarse_busy = busy
+
+
+def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list) -> dict:
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+
     found = census(search)
     before = _counts(found)
     found = untried(search, found)
@@ -490,6 +635,7 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
         parts = search.coarse_parts = []
     supports_before = {s["index"]: s["gems"] for s in found["supports"]}
     gear_before = list(found["gear"])
+    steps: dict[str, float] = {}  # (the manager 19 Dec 04:58 (2): where a line's coarse seconds go)
     for i, name in enumerate(STEPS):
         now = clock.now()
         if now >= end:
@@ -498,12 +644,16 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
         left = sum(WEIGHTS[s] for s in STEPS[i:])
         step_end = now + (end - now) * WEIGHTS[name] / left if i < len(STEPS) - 1 else end
         # (a step with work and no time left behind it gets the rest: the weights order, they don't starve)
-        if not any(_open_for(s, found) for s in STEPS[i + 1:]):
+        if _open_for(name, found) and not any(_open_for(s, found) for s in STEPS[i + 1:]):
             step_end = end
         snap = search.build.snapshot()
         try:
             had_work = _open_for(name, found)
-            got = _run_step(search, name, step_end, found, rows)
+            t0 = clock.now()
+            try:
+                got = _run_step(search, name, step_end, found, rows)
+            finally:
+                steps[name] = round(steps.get(name, 0.0) + clock.now() - t0, 2)
             if had_work and clock.now() < step_end:
                 ran.append(name)
         except (PobError, Cancelled) as error:
@@ -514,7 +664,13 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
                 raise
             continue
         if got:
-            filled[name] = got
+            if name in ("sweep", "supports") and isinstance(got, dict):  # (one "supports" record: the sweep's picks too)
+                merged = dict(filled.get("supports") or {})
+                for index, picks in got.items():
+                    merged[index] = list(dict.fromkeys([*merged.get(index, []), *picks]))
+                filled["supports"] = merged
+            else:
+                filled[name] = got
         found = untried(search, census(search))
     after_found = census(search)
     tried = getattr(search, "coarse_tried", None)
@@ -525,13 +681,15 @@ def coarse_pass(search: Any, end: float, where: str = "task") -> dict:
             tried.update(key for key, _ in keyed)
     _record_parts(search, parts, filled, supports_before, gear_before)
     row = {"where": where, "seconds": round(clock.now() - started, 2), "before": before,
-           "after": _counts(after_found), "filled": _plain(filled), "whole": whole(after_found), "cut": cut,
+           "after": _counts(after_found), "filled": _plain(filled), "whole": whole(after_found), "cut": cut, "steps": steps,
            "rows": [r for r in rows if isinstance(r, list)][:20]}
     search.coarse_rows = [*(getattr(search, "coarse_rows", None) or []), row]
     return row
 
 
 def _open_for(step: str, found: dict) -> bool:
+    if step == "sweep":
+        return bool(found["supports"])
     if step in ("supports", "gear", "jewels"):
         return bool(found[step])
     if step == "passives":
@@ -690,8 +848,10 @@ def safety_net_notes(search: Any, final_open: list[dict] | None = None) -> list[
         unfinished.note(search.build, SAFETY_STEP, "gear: " + ", ".join(short), detail=lines[-1])
     if final_open:
         sockets = sum(s["open"] for s in final_open)
+        why = getattr(search, "sweep_open", None) or {}
         lines.append(f"SAFETY NET: {sockets} support socket(s) delivered open in "
-                     + ", ".join(f"{s['skill']}'s group ({s['open']})" for s in final_open)
+                     + ", ".join(f"{s['skill']}'s group ({s['open']}"
+                                 + (f": {why[s['index']]}" if s.get("index") in why else "") + ")" for s in final_open)
                      + " though the coarse pass runs first")
         unfinished.note(search.build, SAFETY_STEP, "support sockets", detail=lines[-1])
     shed = list(getattr(search, "coarse_shed", None) or [])
