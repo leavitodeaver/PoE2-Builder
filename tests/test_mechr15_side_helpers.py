@@ -46,8 +46,9 @@ def test_grasp_zeroed_for_every_maker():
     # (POE2T31237: PoB scores one Grasp of Darkness entry per maker at its own rate, no Immobilise needed)
     dup = {"index": 5, "enabled": True, "gems": [{"name": "Duplicity"}],
            "skills": [{"name": "Duplicity"}, {"name": "Grasp of Darkness"}]}
-    assert _scales([_g(4, "Blade of Night", "Grasp of Darkness"), dup]) == {"Grasp of Darkness": 0.0}
-    assert _scales([dup]) == {"Grasp of Darkness": 0.0}
+    # (GEMR39, RESEARCH130 Q4 / POE2T35077: Duplicity's own entry is 0 too, the press deals no hit)
+    assert _scales([_g(4, "Blade of Night", "Grasp of Darkness"), dup]) == {"Grasp of Darkness": 0.0, "Duplicity": 0.0}
+    assert _scales([dup]) == {"Grasp of Darkness": 0.0, "Duplicity": 0.0}
     assert _scales([_g(6, "Null Trap", "Grasp of Darkness")]) == {"Grasp of Darkness": 0.0}
     # (A67-403: the dagger mod's item skill, PoB's gem "Engulf in Darkness")
     assert _scales([_g(7, "Engulf in Darkness", "Grasp of Darkness")]) == {"Grasp of Darkness": 0.0}

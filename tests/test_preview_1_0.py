@@ -744,7 +744,8 @@ def test_duplicity_and_engulf_darkness_readings():
 
 def test_duplicity_triggers_from_the_bosss_hits(engine):
     """(PREVIEW5) Duplicity: a Stealth source at the lower of its presses and the boss's landing Hits (no flat rate),
-    never a main skill (PoB damage 0), Conceal / Overchannel / Volatile Shades offered on it as their text says."""
+    no hit of its own (PoB 1.0 scores one: its entry is cut, GEMR39), Conceal / Overchannel / Volatile Shades offered on
+    it as their text says."""
     from types import SimpleNamespace
 
     from builder.preview import duplicity as dup
@@ -802,6 +803,12 @@ def test_duplicity_triggers_from_the_bosss_hits(engine):
     _, notes, added = support_model(build({"Duplicity": 1.0}), SimpleNamespace(name="Viper Strike"), stats)
     blast = next(n for n in notes if n["label"].startswith("Volatile Shades on Duplicity"))
     assert added > 0 and "Row: 0" in blast["basis"]
-    # never a main skill: PoB gives it no damage
+    # (GEMR39) PoB 1.0 scores Duplicity itself as an attack (14.7 DPS as a main: GEMR38's POE2T35069), a hit the game
+    # doesn't deal on a press (RESEARCH130 Q4: a bait stance; its damage is the Shade's retaliation, counted above):
+    # its own Full DPS entry is 0 (helper_side_notes), as its hidden Grasp of Darkness's
     engine.call("addSkillGroup", text="Duplicity 9/0 1", main=True)
-    assert not (engine.call("stats", fields=["TotalDPS"]).get("TotalDPS") or 0)
+    assert (engine.call("stats", fields=["TotalDPS"]).get("TotalDPS") or 0) > 0  # (PoB's over-read, kept visible)
+    from builder.preview import skills as preview_skills
+    cut = {k: v for n in preview_skills.helper_side_notes(SimpleNamespace(call=engine.call), {})
+           for k, v in n["full_dps"].items()}
+    assert cut.get("Duplicity") == 0.0

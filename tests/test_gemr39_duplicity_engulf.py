@@ -30,3 +30,20 @@ def test_the_trigger_rate_is_the_baited_hits_never_the_presses(monkeypatch):
     assert dup.duplicity_rate(build, {})[0] == 0.0
     # one retaliation a trigger, scaled by the gem level's multiplier only there
     assert dup.retaliation(100.0, 141.0, 0.25, dup.retaliation_pct(20)[0]) == pytest.approx(0.25 * 100 * 265 / 141)
+
+
+def test_duplicitys_own_pob_entry_is_zero_and_a_disabled_gem_left_alone():
+    # (real PoB POE2T35077: PoB's Full DPS listed "Duplicity" 29.1 DPS beside a Viper Strike, a hit the game doesn't deal)
+    from builder.preview import skills as preview_skills
+
+    class B:
+        def __init__(self, groups):
+            self.groups = groups
+
+        def call(self, what, **_):
+            return {"groups": self.groups}
+    g = {"index": 3, "enabled": True, "gems": [{"name": "Duplicity", "enabled": True}], "skills": [{"name": "Duplicity"}]}
+    notes = preview_skills.helper_side_notes(B([g]), {})
+    assert [n["full_dps"] for n in notes] == [{"Duplicity": 0.0}] and "RESEARCH130 Q4" in notes[0]["basis"]
+    off = {**g, "gems": [{"name": "Duplicity", "enabled": False}]}
+    assert preview_skills.helper_side_notes(B([off]), {}) == []

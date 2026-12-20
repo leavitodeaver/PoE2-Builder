@@ -185,6 +185,24 @@ def helper_side_notes(build: Any, done: dict) -> list[dict]:
                                      "a Viper Strike main by its own note; beside the main, 0 (LOW)"
                                      if helper == "Virulent Burst" else "") + ASTERISK),
                         "play": f"Make {parent} the main skill to have its {helper} counted{ASTERISK}"})
+    # (GEMR39, RESEARCH130 Q4, an OVERCOUNT; real PoB POE2T35077) PoB scores Duplicity ITSELF as an attack in Full DPS
+    # (29.1 DPS at gem 20 beside a Viper Strike, 1.21 uses a second; 14.7 as a main, GEMR38's POE2T35069), and the press
+    # scale kept that at the chosen press rate. The game deals no hit on the press (a held bait stance: Channel; its one
+    # damage line is the Shade's retaliation, poe2db agrees), and that retaliation is counted once a trigger by
+    # skill_model's note. So its own entry is 0 wherever it sits; its press still takes the main skill's time.
+    for group in build.call("groups")["groups"]:
+        if group.get("enabled") is False or "Duplicity" in seen:
+            continue
+        if any(g.get("name") == "Duplicity" and g.get("enabled", True) for g in group.get("gems") or []) and any(
+                s.get("name") == "Duplicity" for s in group.get("skills") or []):
+            seen.add("Duplicity")
+            out.append({"label": f"Duplicity: no hit of its own{ASTERISK}", "value": "x0",
+                        "full_dps": {"Duplicity": 0.0}, "confidence": "MEDIUM-HIGH",
+                        "basis": ("PoB scores Duplicity in Full DPS as an attack used at its own rate; the game deals "
+                                  "no hit when you press it (a bait stance, RESEARCH130 Q4: its one damage line is "
+                                  "the Shade's retaliation when the boss's Hit is baited), counted once a trigger by "
+                                  "'Duplicity's Shade retaliating'. Its entry is 0" + ASTERISK),
+                        "play": f"Press Duplicity as the boss winds up: the Shade's retaliation is its damage{ASTERISK}"})
     return out
 
 
