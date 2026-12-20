@@ -427,6 +427,13 @@ WEIGH_FACTORS = os.environ.get("POE2_SEARCH_WEIGH_FACTORS", "1") != "0"
 # factor 1, with the last weighing's own (its `on`; POE2T35466: the two read 83,831.4408 / 83,831.4456).
 # POE2_SEARCH_WEIGH_REST=0: the score / DPS as they stand (WEIGH_FACTORS alone).
 WEIGH_REST = os.environ.get("POE2_SEARCH_WEIGH_REST", "1") != "0"
+# (PERF190 round 3 row 1) A conditions round chose the calculated skill twice when its play choices moved: once after
+# them, and again after the settle that followed found nothing changed (the same state the first choice ended in):
+# THE USER's finish pass, 48.2 s for the two, 20 settles (POE2T35466). CONDITIONS_CHOOSE_ONCE: in finalize
+# (finalize_task sets search.choose_once_on) the second is not made when the first was made in this round, nothing was
+# dropped as unusable and the settle reported no change (within noise: SETTLE_NOISE_CHANGED). The search's own rounds
+# as before. POE2_SEARCH_CONDITIONS_CHOOSE_ONCE=0: as before.
+CONDITIONS_CHOOSE_ONCE = os.environ.get("POE2_SEARCH_CONDITIONS_CHOOSE_ONCE", "1") != "0"
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
@@ -6301,11 +6308,15 @@ class Search:
         """Resolve, and choose the calculated skill and stat set again: which one scores best
         changes as the rest of the build grows (Explosive Spear's explosion overtakes its spear).
         Gems whose usage requirement lost its source go first (builder/search/usage.py)."""
+        chosen = False
         if self.choose_play():
             self.gems.choose_active_skill()
+            chosen = True
         if self.gems.drop_unusable():
             return  # it resolved, which chose the stat set again
         if not self.resolve():
+            if CONDITIONS_CHOOSE_ONCE and chosen and getattr(self, "choose_once_on", False):
+                return  # (PERF190 round 3: chosen just now, on the state the settle found unchanged)
             self.gems.choose_active_skill()
 
     # Blocks ------------------------------------------------------------------------------------
@@ -9663,6 +9674,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
     search.weigh_reuse_on = True  # (PERF190 round 2 row 2: WEIGH_REUSE, finalize's repeated weighings of one state)
+    search.choose_once_on = True  # (PERF190 round 3 row 1: CONDITIONS_CHOOSE_ONCE)
     search.load(state)
     line_resume = search.resume_step  # (FINALIZE1: where the line's last pass stopped, for spent_spirit_row)
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
