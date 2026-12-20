@@ -107,3 +107,53 @@ def test_row4_a_gate_reference_is_scored_around_its_own_main(monkeypatch):
     monkeypatch.setattr(sk, "enumerate_skeletons", lambda ctx, names: (seen.append(names) or ["enumerated"], []))
     assert gate4.reference_skeleton(None, {}, "<xml/>", "Ice Nova") == "enumerated"
     assert seen == ["Ice Nova", ["Ice Nova"]]
+
+
+def _screen_run(monkeypatch, answer):
+    """A Run over a Stormweaver request requiring Spark, its screen answered by `answer(skeletons) -> entries or None`."""
+    from builder.search import run as run_module
+
+    request = BuildRequest(name="spark", level=90, class_name="Sorceress", ascendancies=["Stormweaver"],
+                           require={"skills": ["Spark"]})
+    r = run_module.Run(request, seconds=60.0, workers=1)
+    seen: list[list[dict]] = []
+
+    class Pool:
+        def run_tasks(self, tasks, should_cancel=None, on_progress=None, on_result=None):
+            out = []
+            for _, args in tasks:
+                seen.append(args["skeletons"])
+                out.append(answer(args["skeletons"]))
+            return out
+
+    monkeypatch.setattr(r, "warm_workers", lambda pool, purpose="": None)
+    return r, r.skeletons(Pool()), seen
+
+
+def _entries(skeletons, ranks):
+    return [{"skeleton": s, "dps": ranks.get(s["main_skill"], 0.0), "rank": ranks.get(s["main_skill"], 0.0)}
+            for s in skeletons]
+
+
+def test_the_required_skills_setups_are_screened_first(monkeypatch):
+    """POE2T35273 (bt03): 9 of 683 setups screened in 480 s never reached the required Skeletal Warrior."""
+    r, _, seen = _screen_run(monkeypatch, lambda sks: _entries(sks, {"Spark": 5.0, "Arc": 900.0}))
+    assert seen[0][0]["main_skill"] == "Spark"
+    first = [s["main_skill"] for chunk in seen for s in chunk]
+    assert first.index("Spark") < min(i for i, n in enumerate(first) if n != "Spark")
+    assert all(n == "Spark" for n in first[:first.count("Spark")])
+
+
+def test_a_required_skill_the_screen_never_reached_says_so(monkeypatch):
+    r, _, _ = _screen_run(monkeypatch, lambda sks: None if any(s["main_skill"] == "Spark" for s in sks)
+                          else _entries(sks, {"Arc": 900.0}))
+    assert "the skill screen's time ran out before it reached Spark" in r.not_central["Spark"]
+
+
+def test_the_best_screened_required_skill_joins_the_shortlist(monkeypatch):
+    from builder.search import run as run_module
+
+    monkeypatch.setattr(run_module, "SHORTLIST_SKILLS", 1)
+    r, _, _ = _screen_run(monkeypatch, lambda sks: _entries(sks, {"Spark": 5.0, "Arc": 900.0}))
+    assert r.payload["screen_shortlist"] == ["Arc", "Spark"]
+    assert any(n.startswith("Spark (required) is also searched as the central skill") for n in r.notes)

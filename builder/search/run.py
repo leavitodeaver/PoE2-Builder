@@ -1029,6 +1029,12 @@ class Run:
                               "their relevance to your request (its ascendancy, its class's passives, required items and "
                               f"passives, your PoB code; most relevant: {', '.join(lead)}); every skill keeps a share of "
                               "the draw.")
+        # (MAINRULE3; POE2T35273, bt03: 9 of 683 setups screened in 480 s, and the required Skeletal Warrior never tried as
+        # the central skill: 90 DPS delivered around Lunar Assault) the required skills' setups go first, in the draw's
+        # order: a short run still tries every required skill as the central skill before the rest of the draw
+        mains_wanted = {n.lower() for n in request_mains(self.request)}
+        screen = ([s for s in screen if s.main_skill.lower() in mains_wanted]
+                  + [s for s in screen if s.main_skill.lower() not in mains_wanted])
         chunks = [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)]
         self.warm_workers(pool)  # (FINALIZE3: the workers' first-task cost before the share starts)
         deadline = self.elapsed() + SCREEN_SHARE * self.seconds
@@ -1086,6 +1092,19 @@ class Run:
         screened = count(results)
         ranked = rank_all(results)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
+        # (MAINRULE3) the best-screened required skill is searched as the central skill too when none made the shortlist,
+        # so the variant watch (advice.py) has readings built around one (THE USER's "flag + variant"); a required skill
+        # the screen never reached says so in its flag (Run.not_central), not "tried as the central skill"
+        required_ranked = [n for n, v in sorted(ranked.items(), key=lambda x: -x[1]) if v > 0 and n.lower() in mains_wanted]
+        if shortlist and required_ranked and not any(n.lower() in mains_wanted for n in shortlist):
+            shortlist.append(required_ranked[0])
+            self.notes.append(f"{required_ranked[0]} (required) is also searched as the central skill (the one the build "
+                              "is set up around), beside the screen's best, for its variant.")
+        seen_mains = {n.lower() for n in ranked}
+        for name in request_mains(self.request):
+            if name in tried and name.lower() not in seen_mains and name not in self.not_central:
+                self.not_central[name] = (f"the skill screen's time ran out before it reached {name} ({screened} of "
+                                          f"{len(screen)} setups screened); a longer search time tries it")
         if screened < len(screen):
             self.notes.append(f"The skill screen covered {screened} of {len(screen)} skill setups in its time share; "
                               "a longer search time screens them all.")
