@@ -605,13 +605,14 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
 #             trial); a pick whose what-if read lower than the group as it stands is not taken;
 #   gear      each empty or white gear slot: one rare built in QUICK_RARE_SECONDS with at most an even share of the
 #             money left (Gear.left_caps: the rares that aren't likely to be expensive), put on when its what-if scores no
-#             lower and adds no game-limit shortfall; a slot still empty gets Gear.bare_fill's cheapest fitting base;
+#             lower and adds no game-limit shortfall; no white bare base (a slot with no cheap rare is the fine pass's);
 #   skipped   passives (the fine pass's tree step runs in every pass: SEARCHB34 c160506ba's reason for Tree.grow over the
 #             quick point fill holds, so the points are left to it), ascendancy, flasks, jewels, spirit and gem levels
 #             (gained nothing on run1 in SEARCHB38's three probes; finalize's own steps still run them);
-#   legal     ONE settle at the end, then a repair: while a game limit (attributes, costs, Spirit ...) or a floor that
-#             wasn't short has grown since the pass began, or the score fell more than QUICK_SLACK, the last group's /
-#             slot's fill comes off (a settle each).
+#   legal     ONE settle after each of the two steps; when the build then doesn't fit (a game limit (attributes, costs,
+#             Spirit ...) or a floor that wasn't short has grown, or the score fell more than QUICK_SLACK), the step's
+#             fills go back one at a time (_add_back: main group first, a group's picks one by one when its set doesn't
+#             fit, the unfit pick barred; a settle each). POE2T35038: Atziri's Impatience on the main.
 # POE2_COARSE_QUICK=0: the full-trial coarse pass as before (SEARCHB34-38).
 QUICK_WHATIF = 24  # (LOW, a search-effort setting: one what-if case costs ~0.1 s on run1fixed: 227 cases, 22.6 s)
 QUICK_RARE_SECONDS = 4.0  # (LOW: half of finalize's LIGHT_RARE_SECONDS; build_rare keeps the affixes it has when cut)
@@ -742,7 +743,7 @@ def quick_supports(search: Any, end: float) -> dict[int, list[str]]:
 
 def quick_gear(search: Any, end: float, slots: list[str]) -> list[str]:
     """Each open gear slot: one cheap rare (QUICK_RARE_SECONDS, at most an even share of the money left), put on when its
-    what-if scores no lower and adds no game-limit shortfall; Gear.bare_fill for a slot still empty. The slots changed."""
+    what-if scores no lower and adds no game-limit shortfall. The slots changed."""
     from builder.search.gear import hard_count
 
     gear, build = search.gear, search.build
@@ -761,7 +762,6 @@ def quick_gear(search: Any, end: float, slots: list[str]) -> list[str]:
         for slot in slots:
             if clock.now() > end:
                 break
-            was = build.equipped.get(slot)
             option = gear.build_rare(slot, min(end, clock.now() + QUICK_RARE_SECONDS))
             if option is None:
                 continue
@@ -777,37 +777,92 @@ def quick_gear(search: Any, end: float, slots: list[str]) -> list[str]:
                     pass
     finally:
         gear.left_caps = caps_before
-    if any(build.equipped.get(s) is None for s in slots) and clock.now() < end:
-        gear.bare_fill(None, True)
-        gear.bare_short = []
-    search.empty_gear_done = True
+    # (SEARCHB39, POE2T35038 on run1fixed: Gear.bare_fill took 31 s of the 61 s gear step and puts a WHITE base in, which
+    # THE USER rules out as a fill ("it's still using white items as legitimate options", 14 Dec): a slot with no cheap
+    # rare stays as it is for the fine pass's gear step and finalize's light gear)
     return [s for s in slots if _item_key(build.equipped.get(s)) != before_items[s]]
 
 
-def _quick_legal(search: Any, shorts: dict, start_score: float, undo: list, rows: list) -> list[str]:
-    """ONE settle, then the repair: while a game limit / a floor that wasn't short grew, or the score fell more than
-    QUICK_SLACK under `start_score`, the last fill in `undo` ((label, restore function)) comes off and the build settles
-    again. Returns the labels taken off."""
+def _settled(search: Any) -> float:
+    """One settle; the build's score read again (the quick commits have no resolve)."""
     build = search.build
     search.settle()
     build.score = build.objective.score(build.stats)
-    off: list[str] = []
-    while undo:
-        grown = _blocking(search, shorts)
-        if not grown and build.score >= start_score - QUICK_SLACK:
-            break
-        label, back = undo.pop()
-        back()
-        search.settle()
-        build.score = build.objective.score(build.stats)
-        off.append(label)
-        rows.append([f"quick fill: {label} taken off ({', '.join(grown) if grown else 'the score fell'})",
-                     round(build.score, 4)])
-    return off
+    return build.score
+
+
+def _fits(search: Any, shorts: dict, floor: float) -> list[str]:
+    """Why the build as it stands can't keep a fill: the game limits / new floor shortfalls grown since `shorts`, or
+    "the score fell" more than QUICK_SLACK under `floor`; [] when it fits."""
+    grown = _blocking(search, shorts)
+    if grown:
+        return grown
+    return [] if search.build.score >= floor - QUICK_SLACK else ["the score fell"]
+
+
+def _add_back(search: Any, end: float, shorts: dict, fills: list, rows: list) -> list:
+    """(POE2T35038 on run1fixed: one settle after the whole fill read the main's costs unpayable, ~-1e6, and taking the
+    fills off last-first removed all 13 before reaching the culprit) The fills go back ONE AT A TIME, each kept when the
+    build, settled, still fits (_fits against the score before it); a fill with parts (a group's picks) that doesn't fit
+    whole goes in a part at a time, the part that doesn't fit left out (barred for the group). `fills`: (label, parts,
+    put(parts), off()); all are off when called. Returns [(label, parts kept)]."""
+    kept: list = []
+    for label, parts, put, off in fills:
+        if clock.now() > end:
+            rows.append([f"quick fill: {label} not put back (the window ended)", round(search.build.score, 4)])
+            continue
+        base = search.build.score
+        put(parts)
+        _settled(search)
+        why = _fits(search, shorts, base)
+        if not why:
+            kept.append((label, list(parts)))
+            continue
+        good: list = []
+        if len(parts) > 1:
+            off()
+            _settled(search)
+            base = search.build.score
+            for part in parts:
+                if clock.now() > end:
+                    break
+                put(good + [part])
+                _settled(search)
+                if not _fits(search, shorts, base):
+                    good.append(part)
+                    base = search.build.score
+                else:
+                    rows.append([f"quick fill: {label}: {part} left out ({', '.join(_fits(search, shorts, base))})",
+                                 round(search.build.score, 4)])
+                    _bar(search, label, part)
+            if good:
+                put(good)
+            else:
+                off()
+            _settled(search)
+        else:
+            off()
+            _settled(search)
+            rows.append([f"quick fill: {label} left out ({', '.join(why)})", round(search.build.score, 4)])
+        if good:
+            kept.append((label, good))
+    return kept
+
+
+def _bar(search: Any, label: str, part: Any) -> None:
+    """A support a group's quick fill found unfit is barred for that group (coarse_barred, the sweep's record)."""
+    if not label.startswith("group "):
+        return
+    index = int(label.split()[1].split("'")[0])
+    barred = getattr(search, "coarse_barred", None)
+    if barred is None:
+        barred = search.coarse_barred = {}
+    barred.setdefault(index, set()).add(part)
 
 
 def _quick_pass(search: Any, end: float, where: str, started: float, rows: list) -> dict:
-    """The QUICK coarse pass (QUICK's note above): supports, gear, one settle and the legality repair."""
+    """The QUICK coarse pass (QUICK's note above): supports (one settle; the add-back only when it doesn't fit), gear
+    (the same), no other step."""
     from builder.pob.engine import PobError
     from builder.pob.pool import Cancelled
 
@@ -823,19 +878,36 @@ def _quick_pass(search: Any, end: float, where: str, started: float, rows: list)
     steps: dict[str, float] = {}
     cut: list[str] = []
     build = search.build
-    start_score, shorts = build.score, search.gems._shorts() if getattr(search, "gems", None) is not None else {}
-    undo: list = []
+    shorts = search.gems._shorts() if getattr(search, "gems", None) is not None else {}
     snap = build.snapshot()
     try:
         if found["supports"]:
             t0 = clock.now()
-            groups0 = {g["index"]: (list(x["name"] for x in g["gems"]), g) for g in build.groups()}
+            kinds = {x["index"]: x["kind"] for x in found["supports"]}
+            groups0 = {g["index"]: ([x["name"] for x in g["gems"]], g) for g in build.groups()}
+            start = build.score
             got = quick_supports(search, end)
+            if got:
+                _settled(search)
+                if _fits(search, shorts, start):
+                    order = sorted(got, key=lambda i: (kinds.get(i) != "main", kinds.get(i) not in ("meta", "granted"), i))
+                    fills = []
+                    for index in order:
+                        names, group = groups0[index]
+
+                        def put(picks, i=index, n=names, g=group):
+                            search.gems.commit(i, n + list(picks), g, resolve=False)
+
+                        def off(i=index, n=names, g=group):
+                            search.gems.commit(i, list(n), g, resolve=False)
+
+                        fills.append((f"group {index}'s supports", got[index], put, off))
+                    for _, _, _, off in fills:
+                        off()
+                    _settled(search)
+                    got = {int(label.split()[1].split("'")[0]): picks
+                           for label, picks in _add_back(search, end, shorts, fills, rows)}
             steps["supports"] = round(clock.now() - t0, 2)
-            for index in got:
-                names, group = groups0[index]
-                undo.append((f"group {index}'s supports",
-                             lambda i=index, n=names, g=group: search.gems.commit(i, n, g, resolve=False)))
             if got:
                 filled["supports"] = got
             rows.append([f"supports (quick): {len(got)} group(s), {sum(len(v) for v in got.values())} socket(s) filled",
@@ -846,24 +918,22 @@ def _quick_pass(search: Any, end: float, where: str, started: float, rows: list)
             else:
                 t0 = clock.now()
                 was = {s: build.equipped.get(s) for s in found["gear"]}
+                start = build.score
                 got_gear = quick_gear(search, end, found["gear"])
+                if got_gear:
+                    now = {s: build.equipped.get(s) for s in got_gear}
+                    _settled(search)
+                    if _fits(search, shorts, start):
+                        fills = [(f"the {s}", [now[s]], lambda parts, s=s: search.gear.put(s, parts[0]),
+                                  lambda s=s: search.gear.put(s, was[s])) for s in got_gear]
+                        for _, _, _, off in fills:
+                            off()
+                        _settled(search)
+                        got_gear = [label[4:] for label, _ in _add_back(search, end, shorts, fills, rows)]
                 steps["gear"] = round(clock.now() - t0, 2)
-                for s in got_gear:
-                    undo.append((f"the {s}", lambda s=s, w=was[s]: search.gear.put(s, w)))
                 if got_gear:
                     filled["gear"] = got_gear
                 rows.append([f"gear (quick): {len(got_gear)} slot(s) filled", round(build.score, 4)])
-        t0 = clock.now()
-        off = _quick_legal(search, shorts, start_score, undo, rows) if (filled or undo) else []
-        steps["settle"] = round(clock.now() - t0, 2)
-        for label in off:
-            if label.startswith("group "):
-                index = int(label.split()[1].rstrip("'s"))
-                (filled.get("supports") or {}).pop(index, None)
-            elif label.startswith("the "):
-                slot = label[4:]
-                filled["gear"] = [s for s in filled.get("gear") or [] if s != slot]
-        filled = {k: v for k, v in filled.items() if v}
     except (PobError, Cancelled) as error:
         build.restore(snap)
         rows.append([f"quick fill stopped: {type(error).__name__}; the build as it was", round(build.score, 4)])

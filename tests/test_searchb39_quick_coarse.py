@@ -195,9 +195,9 @@ def test_every_open_socket_is_filled_in_one_commit_per_group_with_no_resolve(sea
     assert len(side) == 4 and not ({"Big", "Twin"} <= set(side))  # (a buff group: the static order, no clash)
 
 
-def test_the_slow_steps_never_run_and_one_settle_ends_the_pass(search):
+def test_the_slow_steps_never_run_and_one_settle_ends_each_step(search):
     coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
-    assert search.never == [] and search.settles == 1
+    assert search.never == [] and search.settles == 2  # (supports, gear: no add-back when the build fits)
 
 
 def test_gear_gets_a_cheap_rare_within_an_even_share_and_the_caps_come_back(search):
@@ -207,7 +207,7 @@ def test_gear_gets_a_cheap_rare_within_an_even_share_and_the_caps_come_back(sear
     assert search.gear.left_caps is None and row["filled"]["gear"] == ["Helmet"]
 
 
-def test_a_grown_game_limit_takes_the_last_fill_off(search):
+def test_a_grown_game_limit_puts_the_fills_back_one_at_a_time(search):
     def on_commit(index, names):
         if index == 2 and len(names) > 1:
             search.build.limit = 5.0  # (the side group's set makes the main's Mana unpayable)
@@ -217,8 +217,10 @@ def test_a_grown_game_limit_takes_the_last_fill_off(search):
     search.build.equipped["Helmet"] = types.SimpleNamespace(name="Kept H", raw="kh", price=0.0)  # (no gear to fill)
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
     assert search.build.gems[2] == ["Side"] and search.build.limit == 0.0
-    assert len(search.build.gems[1]) == 4  # (the main group's fill stays)
-    assert 2 not in row["filled"].get("supports", {}) and search.settles == 2
+    assert len(search.build.gems[1]) == 4  # (the main group's fill stays: it is put back first, and fits)
+    assert "2" not in row["filled"].get("supports", {}) and "1" in row["filled"]["supports"]
+    assert search.coarse_barred[2] == {"Big", "Crit", "Plain"}  # (each side pick grew the limit alone: barred)
+    assert any("left out (Mana)" in r[0] for r in row["rows"])
 
 
 def test_a_lower_score_after_the_settle_takes_fills_off(search):
@@ -253,3 +255,17 @@ def test_a_refill_after_a_fine_step_uses_the_quick_fill(search, monkeypatch):
     search.deadline = None
     got = coarse_fill.refill(search, "tree")
     assert set(got) == {1, 2} and search.settles == 1
+
+
+def test_one_culprit_in_the_main_set_is_left_out_and_the_rest_kept(search):
+    """POE2T35038 on run1fixed: the main's set with Atziri's Impatience made its Mana unpayable (~-1e6); the quick fill
+    took every fill off. Now the set goes back a pick at a time and only the culprit stays out."""
+    def on_commit(index, names):
+        if index == 1:
+            search.build.limit = 5.0 if "Crit" in names else 0.0
+    search.on_commit = on_commit
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="Kept H", raw="kh", price=0.0)
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
+    assert search.build.gems[1] == ["Main", "Big", "Plain"] and search.build.limit == 0.0
+    assert row["filled"]["supports"]["1"] == ["Big", "Plain"] and "Crit" in search.coarse_barred[1]
+    assert len(search.build.gems[2]) == 4  # (the side group's whole set fits: kept in one go)
