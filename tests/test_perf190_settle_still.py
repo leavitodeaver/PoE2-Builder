@@ -129,3 +129,51 @@ def test_choose_once_off_with_the_noise_stop_on_chooses_each_round():
     fake = Fake([(1e-2, None)] + [(-8e-7, None)] * 10)
     assert fake.settle_still() == 2
     assert fake.chosen == 2
+
+
+class Settler:
+    """A stand-in for Search.settle's own parts: `step` (score delta, shape, conditions changed, assumptions changed,
+    pressed) is what the next settle does."""
+
+    settle = Search.settle
+    _noise_reading = Search._noise_reading
+    _within_noise = Search._within_noise
+
+    def __init__(self, step):
+        import math
+
+        self.step, self.shape = step, "A"
+        self.build = SimpleNamespace(score=1.0, stats={}, objective=SimpleNamespace(
+            dps=lambda stats: math.exp(self.build.score), score=lambda stats: self.build.score))
+        self.conditions = SimpleNamespace(resolve=lambda: self.step[2])
+        self.assumptions = SimpleNamespace(apply=self._apply)
+
+    def _apply(self):
+        delta, shape = self.step[0], self.step[1]
+        self.build.score += delta
+        self.shape = shape or self.shape
+        return self.step[3]
+
+    def press_sync(self):
+        return self.step[4]
+
+    def follow_uptimes(self):
+        pass
+
+    def settle_shape(self):
+        return self.shape
+
+
+def test_settle_reports_a_move_of_numbers_within_noise_as_no_change(monkeypatch):
+    monkeypatch.setattr(inner, "SETTLE_NOISE_CHANGED", True)
+    monkeypatch.setattr(inner, "WEIGHED_SETTLE", False)
+    s = Settler((-8e-7, None, False, True, False))  # (POE2T35448 from round 4: the mods' values creep, nothing else)
+    assert s.settle() is False and s.settle_noise == 1
+    assert abs(s.build.score - (1.0 - 8e-7)) < 1e-12  # (the moved numbers stay installed)
+    for step in ((-8e-7, "B", False, True, False),  # (a new mod shape)
+                 (-1e-3, None, False, True, False),  # (a move over EPSILON)
+                 (-8e-7, None, False, True, True)):  # (a press choice moved)
+        assert Settler(step).settle() is True
+    assert Settler((0.0, None, False, False, False)).settle() is False  # (nothing changed: as before)
+    monkeypatch.setattr(inner, "SETTLE_NOISE_CHANGED", False)
+    assert Settler((-8e-7, None, False, True, False)).settle() is True  # (the switch off: as before)
