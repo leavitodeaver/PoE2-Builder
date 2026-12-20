@@ -4,7 +4,11 @@ marks that grant triggered (itemTriggerGrants) and item_trigger_model rates it a
 (an UNDERCOUNT before: never rated). Pure: no PoB."""
 import pytest
 
+from pathlib import Path
+
 from builder.search import conditions, models
+
+BRIDGE_LUA = Path(__file__).resolve().parent.parent / "engine" / "bridge.lua"  # (TRAIN187 fix: not cwd-relative; PobEngine / replay chdir into PoB src)
 from builder.search.models import Skill
 
 EARTHBOUND = "Trigger Spark Skill on killing a Shocked Enemy"
@@ -57,14 +61,14 @@ def test_the_kill_rate_is_gated_by_shock_on_the_boss():
 
 
 def test_bridge_marks_earthbound_s_spark_grant_triggered():
-    text = open("engine/bridge.lua", encoding="utf-8").read()
+    text = open(BRIDGE_LUA, encoding="utf-8").read()
     assert '{ line = "^trigger spark skill on killing a shocked", skillId = "SparkPlayer" }' in text
     at = text.index("for _, rule in ipairs(bridge.itemTriggerGrants) do")
     assert "granted.triggered = true" in text[at:at + 900]
 
 
 def test_bridge_marks_dusk_vigil_s_ember_grant_triggered():
-    text = open("engine/bridge.lua", encoding="utf-8").read()
+    text = open(BRIDGE_LUA, encoding="utf-8").read()
     assert '{ line = "^trigger ember fusillade skill on casting a spell", skillId = "EmberFusilladePlayer" }' in text
 
 
@@ -82,7 +86,7 @@ def test_dusk_vigil_reads_the_staff_s_copy_before_a_side_ember_gem():
 def test_bridge_marks_every_item_decompose_grant_triggered():
     # Corpsewade and the Bloodforged boots prefix both grant CorpsewadeCorpseCloudPlayer (Triggered, InbuiltTrigger);
     # PoB grants the castable CorpseCloudPlayer for "Grants Skill: [Level N] Decompose"
-    text = open("engine/bridge.lua", encoding="utf-8").read()
+    text = open(BRIDGE_LUA, encoding="utf-8").read()
     assert '{ line = "^grants skill: .*decompose$", skillId = "CorpseCloudPlayer" }' in text
     import re
     pattern = re.compile(r"^grants skill: .*decompose$")  # (the Lua pattern reads the same here)
@@ -101,7 +105,7 @@ def test_an_item_triggered_skill_is_not_a_button():
 
 
 def test_bridge_facts_carry_the_item_trigger_flag():
-    text = open("engine/bridge.lua", encoding="utf-8").read()
+    text = open(BRIDGE_LUA, encoding="utf-8").read()
     at = text.index("function bridge.facts(args)")
     assert "itemTriggered = gem.triggered and true or nil" in text[at:at + 1500]
 
