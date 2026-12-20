@@ -1108,6 +1108,8 @@ def reapply_fresh_on(on: bool | None = None) -> bool:
 # of the task's time, at least STOP_GRACE_MIN seconds, so a step that watches the deadline itself finishes normally
 STOP_GRACE_SHARE = 0.01
 STOP_GRACE_MIN = 2.0
+# (PERF188) a stop a step swallowed is armed again at the step's end (Search.step)
+STOP_REARM = os.environ.get("POE2_SEARCH_STOP_REARM", "1") != "0"
 RESULT_FIELDS = sorted(set(FACT_FIELDS) | set(SUSTAIN_FIELDS) | set(MODEL_FIELDS) | set(DARKNESS_FIELDS) | set(CLEAR_FIELDS)
                        | set(RECOVERY_INPUTS) | {
     "TotalDPS", "TotalDotDPS", "Spirit", "TotalEHP", "Speed", "CritChance", "HitChance",
@@ -1262,6 +1264,7 @@ class Search:
         self.timing: dict[str, list[float]] = {}  # phase -> [seconds, evaluations, gain]
         self.deadline: float | None = None  # the running search's (Search.run)
         self.overrun: dict[str, float] = {}  # phase -> the most seconds a step of it ran past the deadline
+        self.stops_swallowed: dict[str, int] = {}  # (PERF188) phase -> times a step of it returned past a stop it caught
         self.boundary: dict | None = None  # the build as the last step left it (a stop goes back to it)
         self.stop_at: float | None = None  # the hard stop the build gets once a step has finished (Build.stop_at)
         self.passes = 0
@@ -6034,6 +6037,16 @@ class Search:
             # stop inside a fresh build's first gear round (it takes longer than a 60 s probe) handed on a half-done
             # state; all five of a gate run's lines then stuck at 15K with no main group (POE2T194, x0.09)
             self.build.stop_at = self.stop_at
+        elif (STOP_REARM and self.deadline is not None and getattr(self, "stop_at", None) is not None
+              and self.build.stop_at is None and getattr(self.build, "stopped", False)):
+            # (PERF188 rows 1-2: the hard stop fires once (Build.tick clears it); a step that caught it with a broad
+            # `except Exception` returned as if whole, and the rest of the task ran with no stop: POE2T35041's probe
+            # task's ascendancy step ran 127.65 s past its deadline. Re-armed: past the stop already, the next
+            # evaluation raises again, Search.run goes back to this boundary. A step that changed the score is re-armed
+            # above.) POE2_SEARCH_STOP_REARM=0: as before
+            self.build.stop_at = self.stop_at
+            swallowed = self.__dict__.setdefault("stops_swallowed", {})
+            swallowed[phase] = swallowed.get(phase, 0) + 1
         return self.build.score > before + EPSILON
 
     def checkpoint(self) -> None:
@@ -6728,6 +6741,7 @@ class Search:
             "condition_sources": list(self.sources.kept),
             "escalations": self.escalations, "multipliers": dict(build.objective.multipliers),
             "overrun": dict(self.overrun), "support_census": dict(self.gems.census),
+            **({"stops_swallowed": dict(self.stops_swallowed)} if getattr(self, "stops_swallowed", None) else {}),
             "main_gems": [g.get("name") for g in (build.main_group() or {}).get("gems", []) if g.get("name")],
             "timing": {k: {"seconds": round(v[0], 2), "evals": v[1], "gain": round(v[2], 4)} for k, v in self.timing.items()},
         }
