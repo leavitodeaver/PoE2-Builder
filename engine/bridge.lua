@@ -12043,6 +12043,7 @@ function bridge.useRates(args)
 					-- crit is the export's (Python). The tool's model mods (source "Assumption...") left out throughout.
 					do
 						local mdb = env.minion.modDB
+						local edb = env.enemyDB or (env.enemy and env.enemy.modDB)
 						local function own(kind, cfgx, ...)
 							local total = kind == "MORE" and 1 or 0
 							for _, row in ipairs(mdb:Tabulate(kind, cfgx, ...)) do
@@ -12082,10 +12083,33 @@ function bridge.useRates(args)
 									pen = own("BASE", tcfg, "ChaosPenetration")
 								end
 								types[to] = { share = jsonNumber(share), mult = jsonNumber(math.max(mult, 0)), pen = jsonNumber(pen),
-									minPen = jsonNumber(minPen) }
+									minPen = jsonNumber(minPen),
+									-- (GEMR37 round 4, the manager 18:07) PoB's Min / Max damage MOREs of the type (calcDamage)
+									minMore = jsonNumber(own("MORE", tcfg, "Min" .. to .. "Damage")),
+									maxMore = jsonNumber(own("MORE", tcfg, "Max" .. to .. "Damage")) }
+								-- (GEMR37 round 4) the boss's side as the hit step reads it: its damage taken, (1 + INC / 100) x MORE
+								-- over DamageTaken / XDamageTaken (+ INC ElementalDamageTaken for an element: CalcOffence 4099-4190),
+								-- and its resistance from the enemy's mods (calcResistForType: Override, else BASE XResist (+
+								-- ElementalResist) x its INC / MORE, clamped by the config's maximum and the floor: curses and
+								-- exposure land here). Physical stays the config's reduction (Python; armour per hit not read).
+								if edb then
+									local tinc = edb:Sum("INC", tcfg, "DamageTaken", to .. "DamageTaken")
+										+ (elemental[to] and edb:Sum("INC", tcfg, "ElementalDamageTaken") or 0)
+									types[to].taken = jsonNumber(math.max((1 + tinc / 100) * edb:More(tcfg, "DamageTaken", to .. "DamageTaken"), 0))
+									if to ~= "Physical" then
+										local res = edb:Override(tcfg, to .. "Resist")
+										if not res then
+											local en = elemental[to] and "ElementalResist" or nil
+											res = edb:Sum("BASE", tcfg, to .. "Resist", en) * math.max(calcLib.mod(edb, tcfg, to .. "Resist", en), 0)
+										end
+										local maxRes = edb:Flag(nil, "DoNotChangeMaxResFromConfig") and data.misc.EnemyMaxResist
+											or math.min(math.max(env.configInput["enemy" .. to .. "Resist"] or data.misc.EnemyMaxResist,
+												data.misc.EnemyMaxResist), data.misc.MaxResistCap)
+										types[to].resist = jsonNumber(math.max(math.min(res, maxRes), data.misc.ResistFloor))
+									end
+								end
 							end
 						end
-						local edb = env.enemy and env.enemy.modDB
 						local cap = mdb:Override(nil, "CritChanceCap") or mdb:Sum("BASE", base, "CritChanceCap")
 						entry.minionHoundHit = { types = types,
 							critBase = jsonNumber(own("BASE", base, "CritChance") + (edb and edb:Sum("BASE", nil, "SelfCritChance") or 0)),

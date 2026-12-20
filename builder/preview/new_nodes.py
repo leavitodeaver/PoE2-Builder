@@ -203,8 +203,11 @@ def hound_gem_level(build: Any) -> float:
 # (calcPenResist: max(resist - pen, minimum) while resist > minimum; the boss's resistances from the config,
 # Physical = enemyPhysicalReduction with no penetration), x the crit effect 1 + chance x (multiplier - 1) (the export's
 # SpellCritChance, 0 for this explosion, + the minion's BASE crit, x INC x MORE, capped; the minion's crit multiplier
-# with the enemy's SelfCrit terms). Not read: the boss's damage-taken modifiers (exposure, 'increased damage taken'),
-# Min / Max damage MOREs, a second conversion step (none: the explosion has no skill conversion).
+# with the enemy's SelfCrit terms). (GEMR37 round 4, the manager 18:07) and the boss's side as the hit step reads it:
+# each type's resistance from the enemy's mods (calcResistForType: curses, exposure; clamped by the config maximum)
+# and its damage taken ((1 + INC) x MORE over DamageTaken / XDamageTaken, + ElementalDamageTaken), and the type's
+# Min / Max damage MOREs on the roll. Not read: Physical's armour per hit (the config's reduction), a second conversion
+# step (none: the explosion has no skill conversion), resistances 'equal to yours'.
 def hound_damage_mult(build: Any) -> tuple[float, str]:
     """(the hound's damage multiplier on its explosion, how) from the bridge's useRates minionFireSpellHit (the note above)."""
     from builder.search import models
@@ -245,9 +248,11 @@ def pen_resist(resist: float, pen: float, minimum: float = 0.0) -> float:
     return max(resist - pen, minimum) if resist > minimum else resist
 
 
-def hound_hit_factor(build: Any, hit: dict, resist_of: Any) -> tuple[float, float, str]:
-    """(the factor on the explosion's base Fire average before resistance, after it, how) from the bridge's
-    minionHoundHit `hit` (the note above); resist_of(type) the boss's resistance %."""
+def hound_hit_factor(build: Any, hit: dict, resist_of: Any, lo: float = 1.0, hi: float = 1.0) -> tuple[float, float, str]:
+    """(the factor on the explosion's base Fire average before the boss's side, after it, how) from the bridge's
+    minionHoundHit `hit` (the note above); resist_of(type) the boss's resistance % where the bridge gives none (an older
+    bridge, Physical). (GEMR37 round 4) with the bridge's boss side: each type's resistance from the enemy's mods
+    (curses, exposure) and its damage taken; the type's Min / Max damage MOREs on the roll `lo`-`hi`."""
     from builder.search import models
 
     types = hit.get("types") or {}
@@ -264,12 +269,21 @@ def hound_hit_factor(build: Any, hit: dict, resist_of: Any) -> tuple[float, floa
         if not row:
             continue
         share, mult = models.number(row.get("share")), max(models.number(row.get("mult")), 0.0)
-        res = resist_of(name)
+        lo_more = models.number(row.get("minMore")) if row.get("minMore") is not None else 1.0
+        hi_more = models.number(row.get("maxMore")) if row.get("maxMore") is not None else 1.0
+        roll = (lo * lo_more + hi * hi_more) / (lo + hi) if lo + hi > 0 else 1.0
+        mult *= max(roll, 0.0)
+        taken = max(models.number(row.get("taken")), 0.0) if row.get("taken") is not None else 1.0
+        config = resist_of(name)
+        res = models.number(row.get("resist")) if row.get("resist") is not None else config
         eff = pen_resist(res, models.number(row.get("pen")), models.number(row.get("minPen"))) if name != "Physical" else res
         pre += share * mult
-        post += share * mult * (1 - eff / 100)
-        if name != "Fire" or share != 1.0 or mult != 1.0 or eff != res:
-            parts.append(f"{name} {share:.0%} x{mult:.2f}" + (f" through {eff:g}% (pen {res - eff:g})" if eff != res else ""))
+        post += share * mult * (1 - eff / 100) * taken
+        if name != "Fire" or share != 1.0 or mult != 1.0 or eff != config or taken != 1.0:
+            parts.append(f"{name} {share:.0%} x{mult:.2f}"
+                         + (f" through {eff:g}%" + (f" (pen {res - eff:g})" if eff != res else "")
+                            + (f" (the boss's {res:g}%, the config's {config:g}%)" if res != config else "") if eff != config else "")
+                         + (f", the boss takes x{taken:.2f}" if taken != 1.0 else ""))
     how = "the hit as PoB applies the minion's modifiers: " + ("; ".join(parts) if parts else "all Fire, no modifiers")
     how += (f"; crits {chance:.0%} x{multi:.2f} (x{crit:.3f})" if chance > 0 else
             f"; no crits (the explosion's base crit {base_crit:g}%, no flat crit chance)")
@@ -367,7 +381,7 @@ def command_plan(build: Any, have: set[str], stats: dict) -> dict:
     hit = hound_hit(build)  # (GEMR37 round 3: conversion, penetration, crits too)
     if hit is not None and hit.get("types"):
         keys = {"Physical": "enemyPhysicalReduction"}
-        pre, post, how = hound_hit_factor(build, hit, lambda t: _config(build, keys.get(t, f"enemy{t}Resist")))
+        pre, post, how = hound_hit_factor(build, hit, lambda t: _config(build, keys.get(t, f"enemy{t}Resist")), lo, hi)
         avg = (lo + hi) / 2
         lo, hi, boom_how = lo * pre, hi * pre, f"{boom_how}; {how}"
         boom = avg * post

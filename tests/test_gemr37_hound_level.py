@@ -145,3 +145,24 @@ def test_the_explosion_uses_the_penetrated_resistance(monkeypatch):
     assert b["boom"] == pytest.approx(a["hit"] * 0.80)
     assert b["hit"] == pytest.approx(a["hit"])
     assert nn._explode_crit() == 0.0  # (checked: game-27491293 GrantedEffectStatSetsPerLevel row 45775)
+
+
+# (GEMR37 round 4, the manager 18:07) the boss's side (resistance from its mods, damage taken) and Min / Max MOREs
+def test_the_hit_factor_reads_the_bosss_side_and_the_roll_mores():
+    base = {"critCap": 100, "critMulti": 2.0}
+    # a curse / exposure took the boss's Fire resistance to 25% (config 45%), and it takes 20% increased x 1.1 more
+    hit = {**base, "types": {"Fire": {"share": 1.0, "mult": 1.0, "pen": 0, "minPen": 0, "resist": 25, "taken": 1.32}}}
+    pre, post, how = nn.hound_hit_factor(None, hit, _resists)
+    assert pre == pytest.approx(1.0) and post == pytest.approx(0.75 * 1.32)
+    assert "the boss's 25%, the config's 45%" in how and "the boss takes x1.32" in how
+    # penetration on the boss's own resistance
+    hit["types"]["Fire"]["pen"] = 10
+    assert nn.hound_hit_factor(None, hit, _resists)[1] == pytest.approx(0.85 * 1.32)
+    # Min / Max damage MOREs on the roll 1632-2447: (lo x 1.5 + hi x 1) / (lo + hi)
+    hit = {**base, "types": {"Fire": {"share": 1.0, "mult": 1.0, "pen": 0, "minPen": 0, "minMore": 1.5, "maxMore": 1.0}}}
+    pre, post, _ = nn.hound_hit_factor(None, hit, _resists, 1632, 2447)
+    assert pre == pytest.approx((1632 * 1.5 + 2447) / (1632 + 2447))
+    assert post == pytest.approx(pre * 0.55)
+    # an older bridge (no resist / taken / roll fields): the config's resistance, x1
+    hit = {**base, "types": {"Fire": {"share": 1.0, "mult": 1.0, "pen": 0, "minPen": 0}}}
+    assert nn.hound_hit_factor(None, hit, _resists, 1632, 2447)[1] == pytest.approx(0.55)
