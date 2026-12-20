@@ -90,7 +90,8 @@ def test_node_per_os(tmp_path, monkeypatch):
 def test_no_new_windows_only_call_in_the_product():
     """The audit's list (PORT1 report, step 1): every Windows API use in builder/ is behind an os.name check. A new
     `ctypes.windll` / `WinDLL` / `add_dll_directory` elsewhere fails here, so it gets a Linux path when it's added."""
-    allowed = {"builder/clock.py", "builder/pob/pool.py", "builder/pob/slots.py", "builder/pob/lua.py"}
+    allowed = {"builder/clock.py", "builder/pob/pool.py", "builder/pob/slots.py", "builder/pob/lua.py",
+               "builder/settings.py"}  # (TRAIN187: perf-186 7549ee417 job_memory_limit_mb / available_memory_mb, each behind os.name != "nt")
     found = set()
     for path in (ROOT / "builder").rglob("*.py"):
         if re.search(r"windll|WinDLL|add_dll_directory|winreg|msvcrt", path.read_text(encoding="utf-8", errors="replace")):
