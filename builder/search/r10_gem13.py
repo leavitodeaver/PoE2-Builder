@@ -461,10 +461,10 @@ def sharpened_10(main, kills: float, how: str, values: tuple[float, float, float
     every = honed_edge_stacks(kills, ms / 1000, cap)
     stacks = every if slices else 0.0
     # (Bladed: "Swords, Axes, and Daggers have blades", KeywordPopups Bladed; PoB's UsingSword / UsingAxe / UsingDagger
-    # conditions from the wielded weapons, so another weapon reads 0; an Axe + Dagger pair would count twice, LOW)
-    mods = [models.raw_mod("DamageGainAsPhysical", "BASE", round(pct * stacks, 4), tag=SHARPENED_ENTRY, condition=c,
-                           not_condition=n) for c, n in (("UsingSword", None), ("UsingAxe", "UsingSword"),
-                                                         ("UsingDagger", "UsingSword"))] if stacks else []
+    # conditions from the wielded weapons, so another weapon reads 0. GEMR37, AUDIT97 A67-331 (a), an OVERCOUNT: ONE mod
+    # under any of the three (raw_mod any_condition, MECHR2; PoB's varList), so an Axe + Dagger pair counts once, not twice)
+    mods = [models.raw_mod("DamageGainAsPhysical", "BASE", round(pct * stacks, 4), tag=SHARPENED_ENTRY,
+                           any_condition=["UsingSword", "UsingAxe", "UsingDagger"])] if stacks else []
     return mods, [{
         "label": f"{main.name}: Sharpened Blades' Honed Edge on Dismember*", "value": f"+{pct * stacks:.3g}% as Physical",
         "entry": SHARPENED_ENTRY, "confidence": "LOW-MEDIUM (the kill rate LOW; which skills Dismember MEDIUM-HIGH)",

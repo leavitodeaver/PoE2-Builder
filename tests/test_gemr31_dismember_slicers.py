@@ -70,7 +70,8 @@ def test_sharpened_blades_counts_only_a_slicing_main():
     assert mods == [] and notes[0]["value"] == "+0% as Physical"
     assert "doesn't Dismember" in notes[0]["basis"] and "+4%" in notes[0]["basis"] and "OVERCOUNT" in notes[0]["basis"]
     mods, _ = r10_gem13.sharpened_10(main, 0.05, "adds", (10.0, 8000.0, 3.0), slices=True)
-    assert all(m["value"] == pytest.approx(4.0) for m in mods) and len(mods) == 3
+    assert all(m["value"] == pytest.approx(4.0) for m in mods) and len(mods) == 1  # (GEMR37: one any-of mod, A67-331 (a))
+    assert mods[0]["anyCondition"] == ["UsingSword", "UsingAxe", "UsingDagger"] and "condition" not in mods[0]
 
 
 def test_sharpened_for_reads_the_main_id(monkeypatch):
