@@ -618,6 +618,7 @@ QUICK_WHATIF = 24  # (LOW, a search-effort setting: one what-if case costs ~0.1 
 QUICK_RARE_SECONDS = 4.0  # (LOW: half of finalize's LIGHT_RARE_SECONDS; build_rare keeps the affixes it has when cut)
 QUICK_SLACK = 0.01  # (the score may fall this much (ln units, ~1%) and the fill stays: a fill, judged by the fine pass)
 QUICK_STEPS = ("supports", "gear")
+SIDE_SPARE_TRIES = 1  # (LOW, a search-effort setting: a side group's freed socket gets one more legal pick)
 # The support text's damage words (LOW: an ORDER for the what-if batch only, never a reason to leave a support out; a
 # support past the batch is still taken in its static order when the batch's picks run out)
 DAMAGE_WORDS = ("more damage", "deal more", "much more", "massively more", "extra", "gains damage", "added",
@@ -661,7 +662,17 @@ def quick_order(search: Any, group: dict, kind: str, names: list[str], options: 
     gems, build = search.gems, search.build
     data = _role_gems(search)
     pos = {c: n for n, c in enumerate(options)}
-    static = sorted(options, key=lambda c: (tuple(-x for x in quick_prior(group, data, c)), pos[c]))
+    # (POE2T35044 on THE USER's build: 68 settles at 5.75 s, most of them picks left out for "Spirit" or a "Dex
+    # requirement" on the aura / Herald / Remnant groups. Gems._reservation_adders reads those walls in ONE PoB call a
+    # group, no settle: a flat Spirit cost on a group that reserves Spirit (or more than is unreserved) and an attribute
+    # requirement past the build's. They go LAST, taken only when nothing else is left)
+    walls: set = set()
+    if callable(getattr(gems, "_reservation_adders", None)):
+        try:
+            walls = set(gems._reservation_adders(group, list(options)))
+        except Exception:  # noqa: BLE001 (a stand-in)
+            walls = set()
+    static = sorted(options, key=lambda c: (c in walls, tuple(-x for x in quick_prior(group, data, c)), pos[c]))
     damage = kind not in ("side", "free")
     if not damage:
         role = gems.light_role(group) if hasattr(gems, "light_role") else None
@@ -686,7 +697,7 @@ def quick_order(search: Any, group: dict, kind: str, names: list[str], options: 
             gems.put_incumbent(saved)
     value = {c: sc for (sc, _), c in zip(scored, batch)}
     lower = {c for c, v in value.items() if v < base - EPSILON_WHATIF}
-    order = sorted(batch, key=lambda c: (-value[c], pos[c])) + static[len(batch):]
+    order = sorted(batch, key=lambda c: (c in walls, -value[c], pos[c])) + static[len(batch):]
     return order, lower
 
 
@@ -893,7 +904,10 @@ def _add_one(search: Any, end: float, shorts: dict, fill: tuple, rows: list, kep
     # Use's left a socket open in each: an empty socket is a red flag (THE USER, 20 Nov). The next legal support in the
     # group's quick order is tried there, at most SWEEP_TRIES misses)
     misses = 0
-    while nxt is not None and len(good) < len(parts) and misses < SWEEP_TRIES and clock.now() <= end:
+    # (POE2T35044: on THE USER's build a settle costs ~6-11 s, and SWEEP_TRIES spare tries for each side group's socket
+    # took most of the window: a side / free group gets SIDE_SPARE_TRIES; the main / meta / granted ones SWEEP_TRIES)
+    tries = SWEEP_TRIES if more[1:2] == [True] else SIDE_SPARE_TRIES
+    while nxt is not None and len(good) < len(parts) and misses < tries and clock.now() <= end:
         c = nxt(good)
         if c is None:
             break
@@ -975,8 +989,9 @@ def _quick_pass(search: Any, end: float, where: str, started: float, rows: list)
                             search.gems.commit(i, list(n), g, resolve=False)
 
                         fills.append((f"group {index}'s supports", got[index], put, off,
-                                      lambda good, i=index: _next_pick(search, i, good)))
-                    for _, _, _, off, _ in fills:
+                                      lambda good, i=index: _next_pick(search, i, good),
+                                      kinds.get(index) not in ("side", "free")))
+                    for _, _, _, off, *_ in fills:
                         off()
                     _settled(search)
                     got = {int(label.split()[1].split("'")[0]): picks

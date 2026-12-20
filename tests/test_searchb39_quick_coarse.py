@@ -223,7 +223,7 @@ def test_a_grown_game_limit_puts_the_fills_back_one_at_a_time(search):
     assert "2" not in row["filled"].get("supports", {}) and "1" in row["filled"]["supports"]
     # (each side pick grew the limit alone: barred; then the freed sockets tried SWEEP_TRIES more legal ones, all unfit)
     assert {"Big", "Crit", "Plain"} <= search.coarse_barred[2]
-    assert len(search.coarse_barred[2]) == 3 + coarse_fill.SWEEP_TRIES
+    assert len(search.coarse_barred[2]) == 3 + coarse_fill.SIDE_SPARE_TRIES  # (a side group: one spare try)
     assert any("left out (Mana)" in r[0] for r in row["rows"])
 
 
@@ -285,3 +285,13 @@ def test_a_floor_the_settle_itself_moves_refuses_no_fill(search):
     row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
     assert set(row["filled"]["supports"]) == {"1", "2"} and coarse_fill.open_sockets(search) == []
     assert search.settles == 3  # (all in, all off, all back in: one check, no fill-by-fill settles)
+
+
+def test_a_known_spirit_or_attribute_wall_goes_last(search):
+    """POE2T35044 on THE USER's build: most of 68 settles went on picks left out for Spirit / a Dex requirement, which
+    Gems._reservation_adders reads with no settle: those go last in the quick order."""
+    search.gems._reservation_adders = lambda group, options: {"Big", "Twin"}
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="Kept H", raw="kh", price=0.0)
+    coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
+    assert "Big" not in search.build.gems[1] and "Big" not in search.build.gems[2]
+    assert search.build.gems[1][1] == "Crit"  # (the best what-if that is no wall)
