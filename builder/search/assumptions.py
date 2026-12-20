@@ -7829,6 +7829,87 @@ def sandblast_disk(build: Build, main: models.Skill | None) -> tuple[float, list
     return total, notes
 
 
+def ready_entries_granted(build: Build, main: models.Skill | None, stats: dict) -> dict[str, tuple[float, str]]:
+    """(REFBUILD2) {Ready Stance entering skill: (uses a second, how)} at the uses the build GETS: a pressed skill at its
+    PoB rate x the press scale the player-time ledger grants (REFBUILD1 58dc94743: a press asked but granted 0 enters
+    nothing), else buried._uses's reading (the main's own share, or the group's rate)."""
+    from builder.preview import buried as rb2_buried
+
+    press = getattr(build.objective, "press_scales", None) or {}
+    out = {}
+    for name in r10_models10.READY_ENTERS:
+        if main is not None and name == main.name:
+            continue
+        uses, how, row = rb2_buried._uses(build, main, stats, name)
+        if name in press and row:
+            uses = number(row.get("speed")) * number(press.get(name))
+            how = f"pressed at x{number(press.get(name)):.2f} of its {number(row.get('speed')):.2f}/s"
+        if uses > 0:
+            out[name] = (uses, how)
+    return out
+
+
+def ttr_tear(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Tear Through Reality's Readied uses performing the Tear (REFBUILD2 row 1; refbuild2's
+    module note). The TTR group scored as the main (its share of the fight; the Flammability raise divided out) or else
+    the first enabled side TTR group that isn't a same-name copy (its granted press scale; the copy takes no name-keyed
+    press: mechr1.name_copy_groups). The Readied share: r10_models10.readied_share's r for a main TTR; for a side TTR the
+    entries left after the main's Readied uses (when the main reads Readied lines) and the side stance-set groups' takes
+    (build.side_stance_taken, MECHR27's block), over its granted uses."""
+    from builder.search import refbuild2
+
+    taken = number(getattr(build, "side_stance_taken", 0.0))
+    build.side_stance_taken = 0.0  # (MECHR27's block adds this resolve's takes before this reads; reset for the next)
+    groups = [g for g in build.groups() if g.get("enabled") is not False]
+    main_index = build.call("groups")["mainSocketGroup"]
+    copies = mechr1.name_copy_groups(build.groups())
+
+    def ttr_active(g):
+        skills = g.get("skills") or []
+        active = int(g.get("mainActiveSkill") or 1)
+        ok = 0 < active <= len(skills) and skills[active - 1].get("name") == refbuild2.TTR
+        return active if ok and {refbuild2.DASH, refbuild2.TEAR} <= set(skills[active - 1].get("statSets") or []) else None
+
+    group = next((g for g in groups if g.get("index") == main_index and ttr_active(g)), None)
+    is_main = group is not None and main is not None and main.name == refbuild2.TTR
+    if not is_main:
+        group = next((g for g in groups if g.get("index") != main_index and g.get("index") not in copies
+                      and ttr_active(g)), None)
+    if group is None:
+        return 0.0, []
+    active = ttr_active(group)
+    sets = {s.get("label"): s for s in build.call("setRates", index=group["index"], active=active)["sets"] or []}
+    dash, tear = sets.get(refbuild2.DASH), sets.get(refbuild2.TEAR)
+    if not dash or not tear:
+        return 0.0, []
+    speed = number(dash.get("Speed"))
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"]), None) or {}
+    enter = ready_entries_granted(build, main, stats)
+    if is_main:
+        uses = number(models.at_main_share(stats).get("Speed"))
+        p = min(1.0, uses / speed) if speed > 0 else 0.0
+        lift = number((getattr(build, "flammability_scale", None) or (1.0, ""))[0]) or 1.0
+        r, _, how = r10_models10.readied_share(main.name, uses, enter)
+    else:
+        press = getattr(build.objective, "press_scales", None) or {}
+        p = number(press.get(refbuild2.TTR)) if refbuild2.TTR in press else 1.0
+        uses = speed * p
+        lift = 1.0
+        spent = taken
+        main_how = ""
+        if main is not None and r10_models10.readied_lines(r10_models10.build_lines(build)):
+            m_used = r10_models10.readied_share(main.name, number(models.at_main_share(stats).get("Speed")), enter)[1]
+            spent += m_used
+            main_how = f", {m_used:.3f}/s Readied {main.name} uses"
+        e = sum(v for v, _ in enter.values())
+        left = max(e - spent, 0.0)
+        r = min(1.0, left / uses) if uses > 0 else 0.0
+        how = (", ".join(f"{n} {v:.2f}/s ({h})" for n, (v, h) in enter.items()) or "no Ready Stance entering skill used")
+        how += f": {left:.3f} entries/s left (less the side stance sets' {taken:.3f}/s{main_how}) for its {uses:.2f} uses/s"
+    added, note = refbuild2.tear_model(r, p, dash, tear, lift, number(row.get("IgniteDuration")), how)
+    return added, [note] if note else []
+
+
 def persistent_ground(build: Build, group, name: str, base_seconds: float, seconds: float | None = None,
                       contains: bool = False) -> tuple[float, bool, float]:
     """(MECH113; the manager's item 5: ONE Persistent Ground reader for MECH-A's Gas Arrow clouds and MECH-B's Sniper /
@@ -14050,6 +14131,8 @@ class Assumptions:
                     mr27ss_had = mr27ss_left[mr27ss_kind]
                     # (MECHR28 row 2: each side group spends the entries it takes; the next one shares what is left)
                     mr27ss_share = mechr1.take_stance_share(mr27ss_left, mr27ss_kind, mr27ss_u)
+                    # (REFBUILD2: the Ready Stance entries these side uses spend, for ttr_tear, which reads after)
+                    build.side_stance_taken = number(getattr(build, "side_stance_taken", 0.0)) + mr27ss_share * mr27ss_u
                     mr27ss_mods, mr27ss_note = mechr1.side_stance_more(
                         mr27ss_skill, mr27ss_label,
                         build.call("setRates", index=mr27ss_i, active=mr27ss_act,
@@ -15494,6 +15577,9 @@ class Assumptions:
         disk, disk_notes = sandblast_disk(build, main)  # (REFBUILD1 row k: Sandblast's disk hits every 0.15 s while up)
         hand_mods += [models.added_input("SandblastDisk", disk)] if disk > 0 else []
         hand_notes += disk_notes
+        tear, tear_notes = ttr_tear(build, main, stats)  # (REFBUILD2 row 1: TTR's Readied uses slash the Tear; signed)
+        hand_mods += [models.added_input("TTRTear", tear)] if abs(tear) > 1e-9 else []
+        hand_notes += tear_notes
         for note in flames_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
         static, static_notes = static_shocks(build, main)  # (MECH112: pulses from the Static Shock on the boss)
