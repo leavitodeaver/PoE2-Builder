@@ -855,6 +855,8 @@ def publish_press_held(build, held: dict) -> None:
     both bind). The Full DPS entry (press_mana_fit) keeps the pool fit alone: the ledger scales the entry itself."""
     try:
         build.press_mana_fit = held
+        setattr(build, models.PRESS_MANA_COPIES,  # (MECHR47: the copies' pool fit, applied in press_model)
+                {n: f for n, f in held.items() if models.press_group_split(n)})
         if PRESS_MANA_HELD:
             setattr(build, PRESS_MANA_HELD_ATTR, {n: f * ledger_fit_of(build, n) for n, f in held.items()})
     except AttributeError:
@@ -11125,7 +11127,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
         for fit_name, fit in sorted((getattr(build, "press_mana_fit", None) or {}).items()):  # (ROLES2: PRESS_MANA_FIT)
-            if 0 <= fit < 1:
+            if 0 <= fit < 1 and not models.press_group_split(fit_name):  # (MECHR47: a copy's, press_model's)
                 build.objective.entry_scales[fit_name] = build.objective.entry_scales.get(fit_name, 1.0) * fit
         build.press_mana_fit = {}  # (read once: a pass whose mana_cap returns early leaves no stale hold)
         # (SEARCH73: the calculated main skill's SkillDPS name, Objective.main_entry_scale reads its cut)
@@ -17289,7 +17291,7 @@ class Assumptions:
         self.ward_paid_rows(rates, main, pressed)  # (MECHB101: models.WARD_PRESS_TIME)
         build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
                                                                  models.press_choices(build), near, walk, fight,
-                                                                 asks)
+                                                                 asks, getattr(build, models.PRESS_MANA_COPIES, None))
         build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"] for n in notes if "presses" in n}  # (MECH143)
         build.linger_timed = {n["label"].split(": pressed")[0] for n in notes  # (MECHBB6: on the hit timer)
                               if n.get("timer", "presses" in n)}
@@ -17305,7 +17307,8 @@ class Assumptions:
             if self.untether_side_feed[0] > 0:
                 caps = self.press_caps(groups["groups"], pressed)
                 build.objective.press_scales, notes = models.press_model(rates, main, pressed, paced, caps,
-                                                                         models.press_choices(build), near, walk, fight, asks)
+                                                                         models.press_choices(build), near, walk, fight, asks,
+                                                                         getattr(build, models.PRESS_MANA_COPIES, None))
                 build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"]  # (MECH143)
                                         for n in notes if "presses" in n}
                 build.linger_timed = {n["label"].split(": pressed")[0] for n in notes
@@ -18436,7 +18439,8 @@ class Assumptions:
         share = cap.uses / speed
         if (feeder := COMBO_FEED.match(cap.how)) and cap.uses > 0:
             self.build.combo_feed = self.combo_feed(feeder.group(1), share)
-        return [models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)], [{
+        return models.in_group([models.raw_mod("DPS", "MORE", 100 * (share - 1), main, tag=PRESS_CAP_TAG)],  # (MECHR47)
+                               group.get("index"), {main}), [{
             "label": f"{main}: used as often as {cap.how.split(':')[0].split(' (')[0]} allows*", "value": f"x{share:.3f}",
             "basis": f"PoB counts it used at will ({speed:.2f}/s); {cap.how} hold it to {cap.uses:.3g} uses/s "
                      "(the time between uses included)",
@@ -26072,6 +26076,7 @@ class Assumptions:
             press *= tshare  # (ROLES2 row 4: MANA_CAP_TIME_SHARE)
         try:
             self.build.press_mana_fit = {}  # (ROLES2: PRESS_MANA_FIT, this pass's reading)
+            setattr(self.build, models.PRESS_MANA_COPIES, {})  # (MECHR47: rewritten by publish_press_held)
             if PRESS_MANA_HELD:  # (ROLES5: rewritten below by this pass's fits; none written = no hold left stale)
                 setattr(self.build, PRESS_MANA_HELD_ATTR, {})
         except AttributeError:
@@ -26512,7 +26517,7 @@ class Assumptions:
                              + (upkeep[2] if upkeep is not None else "no placement read") + "), the cut the headline"
                              + ("; on the totem's own attacks here, its Ancestral Spirits through their count"
                                 if self.totem_cut == "both" else ""))
-            return [cap_line(scale, main.name, tshare)], [row]
+            return models.main_group_only([cap_line(scale, main.name, tshare)], main), [row]  # (MECHR47: its group)
         if unclassified:  # (MECHD24's totem row, now only for a totem main no count / cap rule reads)
             row["value"] = f"x1 (a totem main: its spend read as placing nonstop, too high); row: x{scale:.3f}"
             row["basis"] += ("; a totem main no totem rule reads: a row, the headline unchanged (COV76 bt2 (c): a totem "
@@ -26521,7 +26526,7 @@ class Assumptions:
         if hand:
             row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
                              "the 10% sustain floor stays a feasibility check)")
-        return [cap_line(scale, main.name, tshare)], [row]
+        return models.main_group_only([cap_line(scale, main.name, tshare)], main), [row]  # (MECHR47: its group)
 
     def press_fit(self, gross: float, pressed: float, main_hit: float = 0.0) -> str:
         """(ROLES2: PRESS_MANA_FIT; ROLES3, A67-359: PRESS_FIT_AFTER_DRAIN) When the side presses ask more Mana a second
@@ -32402,6 +32407,8 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
     pool = "Life" if field == "lifeCost" else "Mana"
     main = build.main_group() if callable(getattr(build, "main_group", None)) else None
     main_index = (main or {}).get("index")
+    main_names = {n.get("name") for n in (main or {}).get("gems") or []  # (MECHR47: models.PRESS_MANA_COPIES' note)
+                  if n.get("enabled", True) and not n.get("support") and n.get("name")}
     if owned is None:  # (F7: every caller, the cost caps and the Sigils' spend alike, reads the model's own rates)
         owned = model_press_rates(build)
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") != main_index
@@ -32437,7 +32444,9 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
         if rows is not None:  # (ROLES2: PRESS_MANA_FIT's note, each row's spend)
             # (MECHR47: models.PRESS_GROUP_MARK's note) a side copy of the main chosen under its group key is named by
             # that key, so press_fit's Mana fit lands on the copy's chosen rate, never on the main's name
-            label = models.press_group_key_of(rate, choices)
+            label = models.press_group_key_of(rate, choices) or next(
+                (models.press_group_key(n, rate.get("index")) for n in sorted(main_names)
+                 if models._row_named(str(rate.get("name") or ""), n)), None)  # (MECHR47 (2): unchosen copies too)
             rows.append((label or str(rate.get("name")), cost * each))
         if uses is not None:  # (ROLES4: LIFE_PRESS_FIT, each row's uses a second)
             uses.append(each)

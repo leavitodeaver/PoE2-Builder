@@ -11,7 +11,9 @@ def test_the_merge_weights_the_main_and_its_copies_by_damage():
     assert models.main_scale_with_copies(0.8, 100.0, []) == 0.8
     assert models.main_scale_with_copies(1.0, 100.0, [(0.0, 100.0)]) == pytest.approx(0.5)
     assert models.main_scale_with_copies(1.0, 300.0, [(0.2, 100.0)]) == pytest.approx((300 + 20) / 400)
-    assert models.main_scale_with_copies(1.0, 0.0, [(0.0, 100.0)]) == pytest.approx(0.5)  # (equal weights)
+    # (MECHR47, POE2T34961: a weight of 0 is a group dealing none, a main its cost cap holds at x0: the copy alone)
+    assert models.main_scale_with_copies(1.0, 0.0, [(0.0, 100.0)]) == pytest.approx(0.0)
+    assert models.main_scale_with_copies(1.0, 0.0, [(0.0, 0.0)]) == pytest.approx(0.5)  # (none read: equal weights)
 
 
 def test_the_ledger_no_longer_zeroes_the_main_under_an_unpressed_copy_of_its_name():

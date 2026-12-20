@@ -38116,7 +38116,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                 paced: dict[int, float] | None = None, caps: dict[int, "PressCap"] | None = None,
                 choices: dict[str, float] | None = None, near: bool = True,
                 boss: dict | None = None, fight: dict | None = None,
-                asks: "TimeAsks | None" = None) -> tuple[dict[str, float], list[dict]]:
+                asks: "TimeAsks | None" = None,
+                held: dict[str, float] | None = None) -> tuple[dict[str, float], list[dict]]:
     """Full DPS entry scales ({SkillDPS name: x}) and notes for the pressed non-main groups `pressed`, from the bridge's
     `useRates` (each group's skill as if it were the main one: its speed, capped by its cooldown as PoB does, its
     cooldown after recovery, repeats, duration and base cast time). `paced` ({group: most uses per second}): a group
@@ -38127,7 +38128,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
     during the boss's arrival gap and that gap; each press's uses / time over that fight (fight_ramp.press_fight_factor).
     None: the steady rates (as before). `asks` (TIME1, TimeAsks): the player's time the build's other consumers already
     take (the main skill's time lines, the objective's busy): with it, the presses and the main skill share only what
-    they leave (player_time_ledger); without it, as before."""
+    they leave (player_time_ledger); without it, as before. `held` (MECHR47: PRESS_MANA_COPIES' note): {group key: the
+    pool fit} for side copies of the main the build's Mana can't pay, applied to each copy's share of the main's name."""
     scales: dict[str, float] = {}
     notes: list[dict] = []
     busy, users = 0.0, []
@@ -38195,7 +38197,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share
         # one scale: the mean of their ratios weighted by each one's damage (its useRates totalDPS: PoB's entry dps for
         # that group; equal weights where it's missing), so the sum over the entries is each group's own share
-        shared.setdefault(rate["name"], []).append((ratio, max(number(rate.get("totalDPS")), 0.0)))
+        copy_held = (copy_hold(held, rate) if main_rate is not None and rate["name"] == main_rate["name"] else 1.0)
+        shared.setdefault(rate["name"], []).append((ratio * copy_held, max(number(rate.get("totalDPS")), 0.0)))
         parts = shared[rate["name"]]
         weight = sum(w for _, w in parts)
         mean = sum(r * w for r, w in parts) / weight if weight > 0 else sum(r for r, _ in parts) / len(parts)
@@ -38229,7 +38232,7 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
                         if ailing else ""),
             "confidence": confidence})
     if asks is not None and PLAYER_TIME:
-        return player_time_ledger(rates, main_rate, spent, scales, notes, asks)
+        return player_time_ledger(rates, main_rate, spent, scales, notes, asks, held)
     copy_fit = 1.0 / busy if busy > 1.0 else 1.0  # (MECHR46: the main-named side groups, held to the fight as below)
     # (MECHR11: SIDE_DOT's note) each pressed group's plain DoT in the pooled entry, at its asked uses or, past the
     # fight, its 1 / busy share
@@ -38657,19 +38660,39 @@ LEDGER_PIN_MAIN, LEDGER_PIN_SIDE = "main", "side"
 # (POE2T34952: the side copy's 0 had cut the main's Ignite entry too); a side copy that is PoB's best source is read at
 # the main's share (UNVERIFIED which copy PoB picks; the main's share is the cautious side of a copy pressed less).
 # Their PRESS_FIT / TIME_USES keys (by name) are the side groups' alone, as before.
+# (MECHR47 (2), the manager 19 Dec 17:57; an UNDERCOUNT) a side copy of the main paced by its cooldown / duration (no
+# chosen rate) whose Mana the build can't pay was held under its row NAME (Assumptions.press_fit's `held` ->
+# build.press_mana_fit / press_mana_held): the entry hold then cut every Full DPS entry of the name (the main's own
+# included), and press_choices' fits reached the main's row by name. Such a row is now named by its group key
+# (assumptions.side_mana_spend), its uses' fit reaches its own row only (press_fit_of), the entry hold leaves group keys
+# out, and the pool fit is applied here instead, to the copy's own share where the main's name scale is merged
+# (build.press_mana_copies: {group key: pool fit}, kept for the pass; Assumptions.rate_presses hands it over).
+PRESS_MANA_COPIES = "press_mana_copies"
+
+
+def copy_hold(held: dict | None, rate: dict) -> float:
+    """(MECHR47: PRESS_MANA_COPIES' note) the pool fit held on a side copy's row (its group key), 1.0 without."""
+    key = press_group_key_of(rate, held)
+    return min(max(number(held[key]), 0.0), 1.0) if key else 1.0
+
+
 def main_scale_with_copies(own: float, main_weight: float, copies: list[tuple[float, float]]) -> float:
     """The shared SkillDPS-name scale for the main skill: `own` (the main's own scale) and each pressed side group of
-    its name (ratio, weight), weighted by damage (equal weights where any weight is missing); `own` alone without any."""
+    its name (ratio, weight), weighted by damage (equal weights only where no weight is read: MECHR47); `own` alone
+    without any."""
     if not copies:
         return own
     parts = [(own, main_weight), *copies]
-    if all(w > 0 for _, w in parts):
+    # (MECHR47: a weight of 0 is a group dealing none, e.g. a main its cost cap holds at x0, POE2T34961: equal weights
+    # there put the main's share on the copy's entry, an OVERCOUNT; equal weights only where none is read)
+    if sum(w for _, w in parts) > 0:
         return sum(r * w for r, w in parts) / sum(w for _, w in parts)
     return sum(r for r, _ in parts) / len(parts)
 
 
 def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[dict], scales: dict[str, float],
-                       notes: list[dict], asks: TimeAsks) -> tuple[dict[str, float], list[dict]]:
+                       notes: list[dict], asks: TimeAsks,
+                       held: dict[str, float] | None = None) -> tuple[dict[str, float], list[dict]]:
     """_player_time_ledger, with the pressed side groups holding the main's name merged into its scale at their granted
     shares (MECHR46: main_scale_with_copies' note)."""
     main = main_rate["name"] if main_rate else None
@@ -38677,7 +38700,8 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
     scales, notes = _player_time_ledger(rates, main_rate, spent, scales, notes, asks, skip=main if copies else None)
     if copies:
         scales[main] = main_scale_with_copies(scales.get(main, 1.0), max(number(main_rate.get("totalDPS")), 0.0),
-                                              [(granted_ratio(g), g["weight"]) for g in copies])
+                                              [(granted_ratio(g) * copy_hold(held, g["rate"]), g["weight"])
+                                               for g in copies])
     return scales, notes
 
 

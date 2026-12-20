@@ -109,3 +109,47 @@ def test_the_mana_rows_name_a_chosen_copy_by_its_group_key():
     assert models.press_group_key_of({**SIDE, "name": "Fireball: Pillar"}, {"Fireball@4": 0.5}) == "Fireball@4"
     assert models.press_group_key_of(MAIN, {"Fireball@4": 0.5}) is None
     assert models.press_group_key_of(SIDE, {"Fireball": 0.5}) is None
+
+
+# (2) the manager 19 Dec 17:57: a cooldown-rated side copy of the main whose Mana the build can't pay was held under
+# the skill's NAME (models.PRESS_MANA_COPIES' note): the cut reached the main's row and every Full DPS entry of the name.
+
+class _ManaBuild:
+    """The Comet main in group 1, a cooldown-rated copy of it in group 4 (no chosen rate)."""
+
+    objective = SimpleNamespace(press_choices={}, press_scales={})
+
+    def main_group(self):
+        return {"index": 1, "gems": [{"name": "Comet"}]}
+
+    def groups(self):
+        return [{"index": 1, "gems": [{"name": "Comet"}]}, {"index": 4, "gems": [{"name": "Comet"}]}]
+
+    def call(self, what, **kw):
+        assert what == "useRates"
+        return {"rates": [{"index": 4, "name": "Comet", "speed": 1.0, "cooldown": 4.0, "manaCost": 100.0}]}
+
+
+def test_an_unchosen_copy_of_the_main_spends_under_its_group_key():
+    from builder.search import assumptions
+
+    rows: list = []
+    total, _ = assumptions.side_mana_spend(_ManaBuild(), {}, owned={}, rows=rows)
+    assert total > 0
+    assert [r[0] for r in rows] == ["Comet@4"]
+
+
+def test_the_copys_pool_hold_cuts_its_own_share_not_the_mains():
+    """Equal damage, the copy asked 0.25 of its Speed: unheld, the name's scale is (1 + 0.25) / 2; held at 0.4 on the
+    copy, (1 + 0.1) / 2. Before, the hold went on the whole "Comet" entry: (1 + 0.25) / 2 x 0.4."""
+    main = {"index": 1, "name": "Comet", "speed": 1.0, "totalDPS": 100.0, "combinedDPS": 100.0}
+    side = {"index": 4, "name": "Comet", "speed": 1.0, "cooldown": 4.0, "totalDPS": 100.0, "combinedDPS": 100.0}
+    spent = [{"rate": side, "ratio": 0.25, "time": 0.0, "weight": 100.0, "full": 100.0}]
+    asks = models.TimeAsks(cuts=[], objective=0.0, free="")
+    free, _ = models.player_time_ledger([main, side], main, list(spent), {}, [], asks)
+    held, _ = models.player_time_ledger([main, side], main, list(spent), {}, [], asks, {"Comet@4": 0.4})
+    main_share = free[models.MAIN_SHARE]
+    assert free["Comet"] == pytest.approx((main_share + 0.25) / 2)
+    assert held["Comet"] == pytest.approx((main_share + 0.1) / 2)
+    assert models.copy_hold({"Comet@4": 0.4}, main) == 1.0  # (the main's own row is never held by the copy's fit)
+    assert models.copy_hold({"Comet": 0.4}, side) == 1.0  # (only a group key holds a copy)
