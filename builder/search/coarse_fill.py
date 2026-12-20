@@ -519,6 +519,11 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
             nxt = _choose(search, good + [c for c in order if c not in good], len(good) + 1, taken, banned, budget,
                           spent0)
             if len(nxt) <= len(good):
+                if os.environ.get("POE2_SEARCH_COARSE_DEBUG") == "1":  # (SEARCHB38: why a group gets no pick at all)
+                    rest = [c for c in order if c not in good]
+                    _dbg("  no pick", index, "budget", budget, "spent0", spent0, "barred", sorted(banned)[:6],
+                         "clash", [c for c in rest if gems.families(c) & taken][:6],
+                         "price", [(c, _price(search, c)) for c in rest[:6]])
                 break
             c = nxt[-1]
             if cheap:
