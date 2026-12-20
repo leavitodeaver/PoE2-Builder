@@ -153,16 +153,37 @@ def finalize_costs_args(run: "Run", quick: bool) -> dict:
 # The focus rounds' seconds leave the last round's close-out (its slowest task's wall less its seconds, the next round
 # reads it); the last focus round's overrun is what took the finish's time. POE2_SEARCH_TASK_CLOSE=0: off (before).
 TASK_CLOSE = os.environ.get("POE2_SEARCH_TASK_CLOSE", "1") != "0"
+# (PERF188 row 1; SEARCHB39's POE2T35041: run1fixed, 900 s, 3 workers) the SLOWEST close-out was a single probe task's
+# ascendancy step running 127.65 s past its deadline (the other two: 2.05 / 2.59 s); ~131 s then came off each focus
+# round, which left both under 5 s, so neither ran (ON 43,940 vs OFF 141,754 DPS). One task's step overrun says little
+# about the next round's tasks (it is that step's own leak, named in the task's "overrun"): the round's reading is now the
+# MEDIAN close-out of its tasks (TASK_CLOSE_MEDIAN), and what comes off a focus round is at most TASK_CLOSE_SHARE of its
+# seconds, so the fine pass always keeps most of its time; what a round still runs over comes off the next round's seconds
+# (they are read from the stage's end) and, after the last, from finalize's hard end. 0.25 is a time budget (LOW).
+# POE2_SEARCH_TASK_CLOSE_MEDIAN=0: the slowest again; POE2_SEARCH_TASK_CLOSE_SHARE=1: no cap (both: PERF186's rule).
+TASK_CLOSE_MEDIAN = os.environ.get("POE2_SEARCH_TASK_CLOSE_MEDIAN", "1") != "0"
+TASK_CLOSE_SHARE = float(os.environ.get("POE2_SEARCH_TASK_CLOSE_SHARE", "0.25"))
 
 
 def task_close(tasks: list[tuple[str, dict]], raw: list[Any], last: float) -> float:
-    """The slowest close-out of a round's search tasks (wall seconds less the seconds asked), or `last` when the round
-    held no timed search task (a warm-up, a screen)."""
-    closes = [float(r["wall"]) - float(t[1]["seconds"]) for t, r in zip(tasks, raw)
-              if isinstance(r, dict) and isinstance(r.get("wall"), (int, float))
-              and isinstance(t[1].get("seconds"), (int, float))
-              and "optimize_task" in (str(t[0]).rsplit(":", 1)[-1], str(t[1].get("target", "")).rsplit(":", 1)[-1])]
-    return max(0.0, max(closes)) if closes else last
+    """The close-out of a round's search tasks (wall seconds less the seconds asked): their median (TASK_CLOSE_MEDIAN;
+    else the slowest), or `last` when the round held no timed search task (a warm-up, a screen)."""
+    closes = sorted(float(r["wall"]) - float(t[1]["seconds"]) for t, r in zip(tasks, raw)
+                    if isinstance(r, dict) and isinstance(r.get("wall"), (int, float))
+                    and isinstance(t[1].get("seconds"), (int, float))
+                    and "optimize_task" in (str(t[0]).rsplit(":", 1)[-1], str(t[1].get("target", "")).rsplit(":", 1)[-1]))
+    if not closes:
+        return last
+    if not TASK_CLOSE_MEDIAN:
+        return max(0.0, closes[-1])
+    half = len(closes) // 2
+    return max(0.0, closes[half] if len(closes) % 2 else (closes[half - 1] + closes[half]) / 2)
+
+
+def close_cut(close: float, seconds: float) -> float:
+    """(PERF188 row 1) The seconds a focus round's close-out takes off the `seconds` it has: the close-out, at most
+    TASK_CLOSE_SHARE of them (and never below 5 s left, PERF186's floor)."""
+    return min(close, TASK_CLOSE_SHARE * seconds, max(0.0, seconds - 5.0))
 
 
 def finalize_hard_seconds(seconds: float, elapsed: float, cpu_clock: bool = False) -> float | None:
@@ -1418,7 +1439,8 @@ class Run:
                     seconds = (end - self.elapsed()) / (FOCUS_ROUNDS - focus_round)
                     # (PERF186 row 3) the round ends on its own deadline: its tasks' close-out, measured last round, comes
                     # off the seconds each is asked to search (POE2T32786: 43.9 s asked, 69 s taken; 18.8 s, 33.7 s)
-                    seconds -= min(getattr(self, "task_close", 0.0), max(0.0, seconds - 5.0)) if TASK_CLOSE else 0.0
+                    # (PERF188 row 1: at most TASK_CLOSE_SHARE of them, so one slow task can't cancel the fine pass)
+                    seconds -= close_cut(getattr(self, "task_close", 0.0), seconds) if TASK_CLOSE else 0.0
                     if seconds <= 5 or self.should_cancel():
                         unfinished.note(self, "search rounds", "the best skeletons", focus_round, FOCUS_ROUNDS, "rounds",
                                         "the last improvement round" + ("s" if FOCUS_ROUNDS - focus_round > 1 else "")

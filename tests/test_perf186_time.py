@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from builder.search import inner, run as run_module, tail_costs
 
 
-def test_task_close_is_the_slowest_search_tasks_wall_past_its_seconds():
+def test_task_close_is_the_slowest_search_tasks_wall_past_its_seconds(monkeypatch):
+    monkeypatch.setattr(run_module, "TASK_CLOSE_MEDIAN", False)  # (PERF188 row 1: the median by default)
     tasks = [("builder.search.inner:optimize_task", {"seconds": 43.9}),
              ("builder.search.inner:optimize_task", {"seconds": 43.9}),
              ("builder.search.coarse:wrapped", {"target": "builder.search.inner:optimize_task", "seconds": 18.8})]
