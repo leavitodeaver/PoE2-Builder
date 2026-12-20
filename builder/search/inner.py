@@ -947,6 +947,13 @@ GUIDE_KEEPS = os.environ.get("POE2_SEARCH_GUIDE_KEEPS", "1") != "0"
 # (guide_on_delivered; ~62 s of its 124.8 s). The finish passes (their minimum of two: the manager 20 Dec), the budget
 # guards and the reload check still run. POE2_SEARCH_LATE_SKIPS=0: as before.
 LATE_SKIPS = os.environ.get("POE2_SEARCH_LATE_SKIPS", "1") != "0"
+# (PERF190 row 2) late_readings: past the hard end, the pre-fill block's play / resolve and the finish pass's conditions /
+# play / resolve take their readings without making their choices again. OFF BY DEFAULT, FOR THE MANAGER'S RULING: the
+# choices sit inside the finish passes (the overcount guard), and unlike final_choices they don't keep only a rise. Same
+# code, THE USER's build, 300 s hard end: ON (POE2T35459) finalize 597.0 s and DPS 83,212.9; OFF (POE2T35460) 1,072.3 s
+# and 83,179.6. The pass that skips the choices read +0.04% higher than the one that made them, and the lower-of-two guard
+# delivered it: a small OVERcount, inside the finish's own at-rest tolerance (FINISH_REST 0.1%). POE2_SEARCH_LATE_READINGS=1: on.
+LATE_READINGS = os.environ.get("POE2_SEARCH_LATE_READINGS", "0") == "1"
 
 
 def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[dict], list]:
@@ -9722,7 +9729,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                       owe=owed(light, "light supports"))  # (PERF189: the steps after it, play onwards, kept)
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
         trace.append(["weapon sets: " + "; ".join(search.set_rule_changes), round(build.score, 4)])
-    if LATE_SKIPS and hard.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
+    if LATE_SKIPS and LATE_READINGS and hard.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
         late_readings(search, hard, build, trace, seen=seen)
     else:
         own_clock(seen, "play", search.choose_play)  # (PERF187: the pass's own sub-step, timed for its reserve)
@@ -9919,7 +9926,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         for _ in range(DISTANCE_SETTLES):
             if not timed("settle", search.settle):
                 break
-        if LATE_SKIPS and hard.past():  # (PERF190 row 2: past the hard end, the pass's readings without its choices)
+        if LATE_SKIPS and LATE_READINGS and hard.past():  # (PERF190 row 2: past the hard end, the pass's readings without its choices)
             timed("conditions", lambda: late_readings(search, hard, build, None))
         else:
             timed("conditions", search.conditions_round)
