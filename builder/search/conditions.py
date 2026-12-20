@@ -10421,6 +10421,59 @@ def ignite_roll_chance(stats: dict, live: float, together: float = 1.0, fallback
     return total / weight
 
 
+# (MECHR48, REFBUILD2's suspect via the manager 19 Dec 21:47 row (A), an OVERCOUNT) The stacked-Flammability lift
+# raised the main's Ignited UPTIME but kept PoB's INSTANCE. PoB's instance is weighted by where its applications come
+# from: (hit x chanceFromHit + crit x chanceFromCrit) / (chanceFromHit + chanceFromCrit), chanceFromHit = OnHit x (1 -
+# crit), chanceFromCrit = OnCrit x crit (CalcOffence 5111-5121; its crit chance is raised only for a potential over 1,
+# 5352). A low-chance hit therefore Ignites mostly on crits, and its instance is near the crit's (THE USER's TTR Dash:
+# 24% a hit, ~59-63k an instance at potential 0.32; REFBUILD2, POE2T35210 / 35211). Live Flammability adds the SAME
+# chance to every hit (KeywordPopups Flammability: "the total Magnitude of Flammability on the target"), so the extra
+# Ignites come from crits and non-crits in their hit shares (1 - crit : crit), mostly non-crits. Ignite doesn't stack:
+# PoB's maxStacks 1 (CalcOffence 5229) and its "only top applications apply" shift for potential > 1 (5303-5306, 5352)
+# read the strongest one as the one dealing damage (the tool's oil_ignite_model reads it so too; the 1.0 KeywordPopups
+# Ignite text doesn't say it: MEDIUM). So the boss holds a crit Ignite while one was applied within its duration
+# (Uc = 1 - exp(-x f), x the applications a duration, f their crit share) and a non-crit one for the rest of its Ignited
+# time (U - Uc): the Ignite is Uc x crit + (U - Uc) x hit, against PoB's pob x its own weighted instance. The crit / hit
+# size: the main's crit over hit average, summed over its damage types (models.typed_averages; one crit multiplier on
+# every type: MEDIUM where a type-specific crit bonus exists). PoB's roll average (50% at potential <= 1) is kept on both
+# (the strongest-applies shift of the roll is not modelled: a little low). Without IgniteChanceOnHit / OnCrit, a crit
+# chance or a hit average: the old lift (x final / pob). Switch: POE2_FLAMMABILITY_CRIT_SPLIT=0 = the old lift.
+FLAMMABILITY_CRIT_SPLIT = os.environ.get("POE2_FLAMMABILITY_CRIT_SPLIT", "1") != "0"
+EVIDENCE_FIELDS.extend(f for f in ("IgniteChanceOnHit", "IgniteChanceOnCrit") if f not in EVIDENCE_FIELDS)
+
+
+def flammability_crit_split(stats: dict, live: float, pob: float, final: float, potential: float,
+                            raise_: float) -> tuple[float, str] | None:
+    """(x on PoB's Ignite DPS, how) under the note above; None where it can't be read (the caller keeps final / pob).
+    `live`: the live Flammability (0-1 a hit); `pob`: PoB's Ignited share (min(1, potential)); `final`: the stacked one;
+    `potential`: PoB's applications an Ignite duration; `raise_`: the stacked chance over PoB's (applications x)."""
+    if not FLAMMABILITY_CRIT_SPLIT:
+        return None
+    k = min(max(number(stats.get("CritChance")), 0.0), 100.0) / 100.0
+    on_hit = min(max(number(stats.get("IgniteChanceOnHit")), 0.0), 100.0) / 100.0
+    on_crit = min(max(number(stats.get("IgniteChanceOnCrit")), 0.0), 100.0) / 100.0
+    typed = models.typed_averages(stats)
+    hit_sum = sum(h for h, _ in typed.values())
+    crit_sum = sum(c or h for h, c in typed.values())
+    if k <= 0 or hit_sum <= 0 or crit_sum <= 0 or (on_hit <= 0 and on_crit <= 0) or pob <= 0:
+        return None
+    m = crit_sum / hit_sum  # (a crit's size over a hit's)
+    from_hit0, from_crit0 = on_hit * (1 - k), on_crit * k
+    f0 = from_crit0 / (from_hit0 + from_crit0)
+    from_hit1, from_crit1 = min(1.0, on_hit + live) * (1 - k), min(1.0, on_crit + live) * k
+    f1 = from_crit1 / (from_hit1 + from_crit1)
+    x1 = max(potential, 0.0) * max(raise_, 1.0)
+    # (never under PoB's own crit-made share, pob x f0: PoB's count stays PoB's, counted once)
+    crit_up = min(final, max(1.0 - math.exp(-x1 * f1), pob * f0))
+    pob_inst = (1 - f0) + f0 * m
+    ours = crit_up * m + (final - crit_up)
+    scale = ours / (pob * pob_inst)
+    how = (f"PoB's instance is {f0:.0%} crit-made (OnHit {on_hit:.1%}, OnCrit {on_crit:.1%}, {k:.0%} crits; a crit "
+           f"x{m:.2f} a hit's size); the stacked Ignites are {f1:.0%} crit-made, so the strongest (a crit's) is up "
+           f"{crit_up:.1%} and a hit's the other {final - crit_up:.1%} (PoB alone x{final / pob:.2f})")
+    return scale, how
+
+
 def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     """(x on PoB's own Ignite DPS for the main skill, how): the Ignited uptime with stacked Flammability over PoB's
     activeAilments, min(1, IgniteStackPotential). (1.0, "") where it doesn't apply (no Ignite chance, a consumed Ignite)."""
@@ -10466,6 +10519,13 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     final = min(1.0, pob * up / up0)
     if abs(final / pob - 1.0) < 1e-3:
         return 1.0, ""
+    split = flammability_crit_split(stats, live, pob, final, potential if potential > 0 else pob, eff / chance)
+    if split is not None:
+        scale, how = split
+        return scale, (f"Flammability stacks (KeywordPopups: a hit's Ignite chance is all the Flammability on the boss, "
+                       f"each instance 8 s): {chance:.3%} a hit (crit-weighted) + {live:.3%} live = {eff:.3%} a hit at "
+                       f"{hits:.2f} hits/s: Ignited {final:.1%} of the fight vs PoB's {pob:.1%}; {how}: "
+                       f"x{scale:.2f} on the main skill's Ignite (MEDIUM)")
     return final / pob, (f"Flammability stacks (KeywordPopups: a hit's Ignite chance is all the Flammability on the boss, "
                          f"each instance 8 s): {chance:.3%} a hit (crit-weighted) + {live:.3%} live = {eff:.3%} a hit "
                          f"at {hits:.2f} hits/s: Ignited x{up / up0:.2f} what the hit's own chance gives ({up:.1%} vs "
