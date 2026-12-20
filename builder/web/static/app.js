@@ -383,6 +383,9 @@ function choiceChip(mode, key, name, at = null) {
 let skillPins = {};
 // (UI5) {skill: [supports banned from that skill only]}, sent as request.skill_banned_supports (builder/search/pins.py)
 let skillBans = {};
+// (MAINRULE1; THE USER 19 Dec: several main skills may be named, each must out-damage every skill not named) the named
+// mains after the first (the "Main skill" box holds the first): request.main_skills = [main_skill, ...extraMains]
+let extraMains = [];
 const singlePickers = []; // the main skill's and the weapon unique's pickers (settled after a request loads)
 const supportFits = {}; // skill -> Promise of the supports PoB says fit it (/api/supports_for), or null (unknown)
 
@@ -391,10 +394,15 @@ function fitsFor(skill) {
   return supportFits[skill];
 }
 
-function pinnedSkills() {
+function namedMains() {
   const main = text("main_skill");
-  const required = choices.require.skills.filter((name) => name !== main);
-  return (main ? [main] : []).concat(required);
+  return [...new Set((main ? [main] : []).concat(extraMains))];
+}
+
+function pinnedSkills() {
+  const mains = namedMains(); // (MAINRULE1: every named main first, then the required skills that aren't one)
+  const required = choices.require.skills.filter((name) => !mains.includes(name));
+  return mains.concat(required);
 }
 
 /** (UI2, UI3) A picker of the supports that fit `skill` (THE USER: "only offer legal supports as a prerequisite or a
@@ -527,7 +535,8 @@ function drawSkillCards() {
   // (UI8; UIBREAK1 F18) a skill that leaves the list only because the main skill changed keeps its pins, per-skill
   // bans and their owned ticks while the form is open, so switching back restores them; the request sends pins only
   // for the skills listed (readPins, ownedLists). Removing a skill (its x) or banning it still clears them.
-  holder.replaceChildren(...skills.map((name, i) => skillCard(name, i === 0 && name === text("main_skill"))));
+  const mains = namedMains();
+  holder.replaceChildren(...skills.map((name) => skillCard(name, mains.includes(name))));
 }
 
 function readPins(from = skillPins) {
@@ -564,8 +573,8 @@ function writeOwnedBoxes(request) {
   const left = {};
   for (const name of request.owned_gems ?? []) left[name] = (left[name] || 0) + 1;
   const take = (name, entry) => { if (left[name] > 0) { left[name] -= 1; owned.add(entry); } };
-  const main = request.main_skill;
-  for (const skill of (main ? [main] : []).concat((request.require?.skills ?? []).filter((n) => n !== main))) take(skill, ownKey("skills", skill));
+  const mains = request.main_skills?.length ? request.main_skills : (request.main_skill ? [request.main_skill] : []);
+  for (const skill of mains.concat((request.require?.skills ?? []).filter((n) => !mains.includes(n)))) take(skill, ownKey("skills", skill));
   for (const name of request.require?.supports ?? []) take(name, ownKey("supports", name));
   for (const pin of request.skill_supports ?? []) for (const name of pin.supports) take(name, ownKey("pin", `${pin.skill}|${name}`));
 }
@@ -643,6 +652,38 @@ function renderChoices() {
 let themeCosts = {};
 const THEME_MAX = 0.9;
 
+/** (MAINRULE1; THE USER 19 Dec, card "Out-damage unnamed skills") More main skills: the same skill picker as the Main
+ * skill box (pickerItems("skills"): item- and passive-granted skills included), as chips; each named main must deal more
+ * than any skill the request doesn't name. Built beside the Main skill box. */
+function renderExtraMains() {
+  const box = $("main_skill").closest("label");
+  if (!box || document.getElementById("chips-extra-mains")) return;
+  const chips = el("div", { class: "chips", id: "chips-extra-mains" });
+  const picker = Picker.attach(null, {
+    items: () => pickerItems("skills"), kind: "gem",
+    exclude: () => new Set([...choices.forbid.skills, ...namedMains()]),
+    whyExcluded: () => "is banned or already a main skill",
+    placeholder: "Add another main skill…",
+    ariaLabel: "Add another main skill (each must out-damage every skill you don't name)",
+    onPick: (name) => { if (!namedMains().includes(name)) extraMains.push(name); drawExtraMains(); drawSkillCards(); formChanged(); },
+  });
+  box.after(el("div", { class: "extra-mains", title: "Each main skill you name (with what it triggers or sets up) must deal more damage than any skill you didn't name. No fixed share." },
+    el("span", {}, "More main skills"), el("div", { class: "chip-cell" }, chips, picker.wrap)));
+  drawExtraMains();
+}
+
+function drawExtraMains() {
+  const holder = document.getElementById("chips-extra-mains");
+  if (!holder) return;
+  holder.replaceChildren(...extraMains.map((name) => el("span", { class: "chip" }, el("span", { class: "thing" }, name),
+    el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${name} as a main skill`, onclick: () => {
+      extraMains = extraMains.filter((n) => n !== name);
+      drawExtraMains();
+      drawSkillCards();
+      formChanged();
+    } }, "×"))));
+}
+
 function renderThemes() {
   const themes = options.themes;
   if (!themes?.length) return;
@@ -717,6 +758,7 @@ function readForm() {
     ascendancies: [...$("ascendancies").querySelectorAll("input:checked")].map((box) => box.value),
     banned_ascendancies: [...bannedAscendancies],
     main_skill: text("main_skill"),
+    main_skills: namedMains(), // (MAINRULE1: one or several; the server keeps main_skill = its first)
     max_buttons: num("max_buttons"),
     // (UI5) a name listed twice (a second owned copy) is required once; its owned entries say how many copies are free
     require: Object.fromEntries(Object.entries(choices.require).map(([key, names]) => [key, COPIES_KEYS.includes(key) ? [...names] : [...new Set(names)]])),
@@ -773,6 +815,8 @@ function writeForm(request) {
   renderClassCards();
   renderAscendancies(request.ascendancies);
   set("main_skill", request.main_skill);
+  extraMains = (request.main_skills || []).filter((n) => n && n !== request.main_skill); // (MAINRULE1)
+  drawExtraMains();
   set("max_buttons", request.max_buttons);
   choices = emptyChoices();
   parkedCopies = {}; // (UI8; F7)
@@ -2336,6 +2380,7 @@ async function start() {
     // (UI8; UIBREAK1 F5) a banned skill can't be the main skill
     exclude: () => new Set(choices.forbid.skills), whyExcluded: () => "is banned (Skills row): switch it back to Require first" }));
   $("main_skill").addEventListener("change", drawSkillCards); // (UI2: the main skill's card and its slots)
+  renderExtraMains(); // (MAINRULE1: more named mains, the same skill list, granted skills included)
   // (UI8; UIBREAK1 F19) 1.0 is live (11 Dec): under the 1.0 rules its content is always in, so the old preview box
   // would say it excludes something it doesn't: it shows only on a server running the 0.5 rules (POE2_RULES=0.5)
   $("preview_1_0").closest("label").hidden = options.rules_1_0 !== false;
