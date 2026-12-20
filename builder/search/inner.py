@@ -934,6 +934,13 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0, hard: "FinalizeClo
 # headline is the delivered number), and the snapshot goes back again if that moved it too. A put-back that doesn't read
 # the finishing check's score is named in "Not finished". POE2_SEARCH_GUIDE_KEEPS=0: as before (the guide's state kept)
 GUIDE_KEEPS = os.environ.get("POE2_SEARCH_GUIDE_KEEPS", "1") != "0"
+# (PERF190 row 2; PERF189's POE2T35446, THE USER's build: finalize ran 840 s past a 300 s hard end) past the hard end, two
+# steps that are not overcount guards are skipped with a "Not finished" row instead of run whole: the final choices before
+# the fills (Search.final_choices keeps a choice only when the score rises, so skipping it can only under-read; 143.9 s
+# there; the finish pass's own choices already stop at once past the end) and the play guide's second reading
+# (guide_on_delivered; ~62 s of its 124.8 s). The finish passes (their minimum of two: the manager 20 Dec), the budget
+# guards and the reload check still run. POE2_SEARCH_LATE_SKIPS=0: as before.
+LATE_SKIPS = os.environ.get("POE2_SEARCH_LATE_SKIPS", "1") != "0"
 
 
 def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[dict], list]:
@@ -973,9 +980,11 @@ def _guide_dps(build: Any) -> float:
         return 0.0
 
 
-def guide_on_delivered(search: "Search", trace: list) -> tuple[list[dict], list]:
+def guide_on_delivered(search: "Search", trace: list, hard: "FinalizeClock | None" = None) -> tuple[list[dict], list]:
     """(FINALIZE6) The play guide's rows and the open sockets, the build left in the state the finishing check
-    delivered (GUIDE_KEEPS)."""
+    delivered (GUIDE_KEEPS). (PERF190 row 2, LATE_SKIPS) Past finalize's hard end (`hard`), a guide that moved the state
+    is not run a second time: the delivered state goes back (the headline is the finishing check's, as always), the
+    first guide's rows are kept as read, and a "Not finished" row says they were read on the moved state."""
     build = search.build
     if not GUIDE_KEEPS or not hasattr(build, "snapshot"):
         return _guide_rows(search)
@@ -990,6 +999,12 @@ def guide_on_delivered(search: "Search", trace: list) -> tuple[list[dict], list]
     # (FINALIZE7; the manager 12 Dec 02:48 (2): POE2T20740 spent 12.0 s on a second guide for 5.9536 -> 5.9536) a move
     # of at most GUIDE_RERUN_SHARE (0.5%, SETTLE_NOTE_SHARE) of the DPS and of the score: the state is put back, the
     # guide's rows kept as read, no second guide; the trace says so. POE2_SEARCH_GUIDE_RERUN_ALWAYS=1: as FINALIZE6
+    if LATE_SKIPS and hard is not None and hard.past():
+        hard.cut(build, "play guide", (
+            f"the run's time limit came before the play guide could be read again on the delivered build: its first "
+            f"reading moved the build (DPS {dps_checked:,.0f} -> {dps_moved:,.0f}), so the delivered state was put back "
+            f"(now {_guide_dps(build):,.0f}) and the guide's rows are the ones read on the moved state"), trace)
+        return play, open_sockets
     if (not GUIDE_RERUN_ALWAYS and abs(moved - checked) <= GUIDE_RERUN_SHARE * max(abs(checked), 1.0)
             and abs(dps_moved - dps_checked) <= GUIDE_RERUN_SHARE * max(abs(dps_checked), 1e-9)):
         trace.append([f"play guide: its re-score moved the score {checked:.4f} -> {moved:.4f} (DPS {dps_checked:,.2f} -> "
@@ -9746,7 +9761,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace.append(["uptimes", round(build.score, 4)])
     # (FINALIZE8; POE2T20742: unchanged choices wrote no row, so their ~10 s went into the "fillers" reading and
     # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
-    if own_clock(seen, "choices", search.final_choices):  # (SEARCH39: the stat set and the distance chosen again in the finished state)
+    if LATE_SKIPS and hard.past():  # (PERF190 row 2: a search, not a guard; the passes below still read the state)
+        hard.cut(build, "final choices", "the run's time limit came before the main skill's stat set and the boss "
+                 "distance were chosen again in the finished state: the choices the search made are kept (a choice "
+                 "is kept only when it scores higher, so the delivered number is not raised by this)", trace)
+    elif own_clock(seen, "choices", search.final_choices):  # (SEARCH39: the stat set and the distance chosen again in the finished state)
         trace.append(["choices", round(build.score, 4)])
     else:
         trace.append(["choices (unchanged)", round(build.score, 4)])
@@ -9904,7 +9923,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
-    play, open_sockets = guide_on_delivered(search, trace)  # (FINALIZE6: the delivered state never changes here)
+    play, open_sockets = guide_on_delivered(search, trace, hard)  # (FINALIZE6: the delivered state never changes here)
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]
