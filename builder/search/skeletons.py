@@ -591,7 +591,7 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
     if ascendancy not in ctx.compiled.filters.ascendancies:
         return None, [f"your PoB code's ascendancy ({ascendancy or 'none'}) isn't one the request allows"]
     chosen = skill
-    skill = skill or ctx.request.main_skill or facts_main_skill(facts)
+    skill = skill or ctx.request.main_skill or central_of(ctx.request) or facts_main_skill(facts)  # (MAINRULE2)
     present = {gem["name"] for group in facts["skillGroups"] if group["enabled"] for gem in group["gems"]
                if not gem["support"]}
     if skill is None or (skill not in present and not (chosen and skill in ctx.gems)):
@@ -669,7 +669,7 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
     reads 0 still goes in while there's room: our models may count what PoB doesn't), then the screen's shortlist
     (FREE_MAIN_FROM_SCREEN not already in), each a seed_skeletons start on the same code. A NAMED main skill never gets
     here (the caller checks). Skills the request bans or that can't be a main skill drop out with their reasons."""
-    if ctx.request.main_skill:
+    if ctx.request.main_skill or central_of(ctx.request):  # (MAINRULE2: a Continue run keeps its central skill)
         return [], []
     paste = sorted(paste_main_candidates(facts, saved.main_skill), key=lambda n: -readings.get(n, 0.0))
     picked = paste[:FREE_MAIN_FROM_PASTE]
@@ -863,6 +863,14 @@ def fits_holders(ctx: Context, weapon: str | None, offhand: str | None) -> bool:
         if option.type in ctx.data.weapon_types and option.type != weapon and option.type not in held:
             return False
     return True
+
+
+def central_of(request) -> str | None:
+    """(MAINRULE2) The central skill a Continue / focus run starts from (request.origin.central_skill: the earlier
+    result's own Skeleton.main_skill, the search's choice), None otherwise. Never a user requirement: the request's one
+    skill list is require.skills (THE USER 19 Dec)."""
+    origin = getattr(request, "origin", None)
+    return getattr(origin, "central_skill", None) or None
 
 
 def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> tuple[list[Skeleton], list[str]]:

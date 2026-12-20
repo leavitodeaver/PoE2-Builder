@@ -2,7 +2,12 @@
 9 Dec "over half": "I think hard-coding 50% of damage as a requirement is a mistake"; the card answer "Out-damage unnamed
 skills": no fixed %, several mains may be named, and each one (with what it triggers or primes) must deal more than any
 skill the request didn't name. Pure tests: the schema's main_skills, involvement.verdict / floor_short / check_row /
-combine, the objective's floor over several mains, and the POE2_SEARCH_MAIN_RULE=half switch."""
+combine, the objective's floor over several mains, and the POE2_SEARCH_MAIN_RULE=half switch.
+
+(MAINRULE2; THE USER 19 Dec, the later ruling: no main-skill category, one list of required skills, flag + variant) The
+verdict tests below stand: the same verdict (the required skills as the "mains") now decides a required skill's FLAG
+(a skill the search added out-damages it) and its variant ("carries"), and is the floor only under
+POE2_SEARCH_MAIN_RULE=outdamage (A/B). The request tests are rewritten: main_skill / main_skills fold into require.skills."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -170,7 +175,8 @@ def test_the_half_switch_restores_the_9_dec_rule(monkeypatch):
 
 # --- the objective's floor --------------------------------------------------------------------------------------------
 
-def test_the_objective_floor_reads_every_named_main():
+def test_the_objective_floor_reads_every_named_main(monkeypatch):
+    """(MAINRULE2 rewrite) No floor by default; POE2_SEARCH_MAIN_RULE=outdamage restores MAINRULE1's over the list."""
     from builder.search.objective import Objective
 
     obj = Objective.__new__(Objective)
@@ -183,6 +189,9 @@ def test_the_objective_floor_reads_every_named_main():
     stats = {"FullDPS": 1.0, "SkillDPS": [{"name": "Spark", "dps": 500.0}, {"name": "Arc", "dps": 300.0},
                                           {"name": "Comet", "dps": 400.0}]}
     assert obj.named_mains() == ["Spark", "Arc"]
+    monkeypatch.delenv(involvement.MAIN_RULE_SWITCH, raising=False)
+    assert obj.involved_short(stats) == 0.0  # (THE USER 19 Dec: no share requirement of any kind)
+    monkeypatch.setenv(involvement.MAIN_RULE_SWITCH, "outdamage")
     # Arc's 300 under Comet's 400: short (400 - 300) / 400; Spark's 500 over it
     assert obj.involved_short(stats) == pytest.approx(0.25 + 1e-3)
     stats["SkillDPS"][2]["dps"] = 250.0
@@ -192,38 +201,42 @@ def test_the_objective_floor_reads_every_named_main():
     assert obj.named_mains() == ["Spark"] and obj.involved_short(stats) == 0.0
 
 
-def test_advice_reads_the_delivered_rule():
-    rule_ok = {"mains": [{"name": "Spark", "involved": 500.0, "share": 0.4}], "bar": 300.0, "bar_skill": "Comet",
-               "ok": True}
-    assert advice.delivered_meets_rule({"involvement": {"share": 0.4, "rule": rule_ok, "sources": []}}) is True
-    assert advice.delivered_meets_rule({"involvement": {"share": 0.9, "rule": {**rule_ok, "ok": False},
-                                                        "sources": []}}) is False
-    assert advice.delivered_meets_rule({"involvement": None}) is None
+def test_the_verdict_flags_and_carries_per_skill():
+    """(MAINRULE2 rewrite of test_advice_reads_the_delivered_rule: advice.delivered_meets_rule is retired) Each required
+    skill: flagged when a skill the search added out-damages it, carrying when it out-damages every one of them."""
+    rows = [{"name": "Spark", "dps": 500.0, "weight": 1.0, "weights": {"Spark": 1.0, "Arc": 0.0}, "why": ""},
+            {"name": "Arc", "dps": 300.0, "weight": 1.0, "weights": {"Spark": 0.0, "Arc": 1.0}, "why": ""},
+            {"name": "Comet", "dps": 400.0, "weight": 0.0, "weights": {"Spark": 0.0, "Arc": 0.0}, "why": ""}]
+    v = involvement.verdict(rows, ["Spark", "Arc"])
+    by = {m["name"]: m for m in v["mains"]}
+    assert by["Spark"]["carries"] and not by["Spark"]["flagged"]
+    assert by["Arc"]["flagged"] and not by["Arc"]["carries"]
+    assert v["rule"] == "flag" and v["others"] == {"Comet": 400.0}
 
 
 # --- the request ------------------------------------------------------------------------------------------------------
 
 def test_an_old_single_main_request_still_loads():
+    """(MAINRULE2 rewrite) An old main_skill folds into require.skills; both legacy fields come back empty."""
     r = BuildRequest.model_validate({"main_skill": "Spark"})
-    assert r.main_skill == "Spark" and r.main_skills == ["Spark"] and r.require.skills == []
+    assert r.main_skill is None and r.main_skills == [] and r.require.skills == ["Spark"]
     again = BuildRequest.model_validate(r.model_dump(mode="json"))
-    assert again.main_skills == ["Spark"] and again.require.skills == []
+    assert again.require.skills == ["Spark"] and again.main_skill is None
     none = BuildRequest.model_validate({})
-    assert none.main_skill is None and none.main_skills == []
+    assert none.main_skill is None and none.main_skills == [] and none.require.skills == []
 
 
 def test_several_mains_one_source_of_truth_and_kept_as_required():
+    """(MAINRULE2 rewrite) MAINRULE1's main_skills fold in too, first and in order; the required list's rules apply."""
     r = BuildRequest.model_validate({"main_skills": ["Sandblast", "Cyclone", " ", "Sandblast"],
-                                     "require": {"skills": ["Herald of Ash"]}})
-    assert r.main_skills == ["Sandblast", "Cyclone"] and r.main_skill == "Sandblast"
-    assert r.require.skills == ["Herald of Ash", "Sandblast", "Cyclone"]  # (every named main kept and placed)
-    # main_skill given too: it comes first
+                                     "require": {"skills": ["Herald of Ash", "Cyclone"]}})
+    assert r.main_skills == [] and r.main_skill is None
+    assert r.require.skills == ["Sandblast", "Cyclone", "Herald of Ash"]
     r = BuildRequest.model_validate({"main_skill": "Cyclone", "main_skills": ["Sandblast", "Cyclone"]})
-    assert r.main_skills == ["Cyclone", "Sandblast"] and r.main_skill == "Cyclone"
+    assert r.require.skills == ["Cyclone", "Sandblast"]
     again = BuildRequest.model_validate(r.model_dump(mode="json"))  # (a round trip changes nothing)
-    assert again.main_skills == r.main_skills and again.require.skills == r.require.skills
-    # each named main obeys what main_skill obeyed: never forbidden; pins / bans on any of them allowed
-    with pytest.raises(ValueError, match="main skill Cyclone is forbidden"):
+    assert again.require.skills == r.require.skills
+    with pytest.raises(ValueError, match="Cyclone is both required and forbidden"):
         BuildRequest.model_validate({"main_skills": ["Sandblast", "Cyclone"], "forbid": {"skills": ["Cyclone"]}})
     ok = BuildRequest.model_validate({"main_skills": ["Sandblast", "Cyclone"],
                                       "skill_supports": [{"skill": "Cyclone", "supports": ["Rage"]}],
@@ -241,4 +254,7 @@ def test_named_main_groups_puts_the_other_mains_in_full_dps():
     assert named_main_groups(build, skills) == [3]
     assert named_mains(SimpleNamespace(main_skill="Spark")) == ["Spark"]  # (an old request object)
     build.ctx.request = SimpleNamespace(main_skills=["Sandblast"], main_skill="Sandblast")
-    assert named_main_groups(build, skills) == []  # (one main: as before)
+    assert named_main_groups(build, skills) == []  # (its one required skill sits in the main group)
+    # (MAINRULE2) ONE required skill outside the central skill's group counts too (the search chose another centre)
+    build.ctx.request = SimpleNamespace(require=SimpleNamespace(skills=["Cyclone"]))
+    assert named_main_groups(build, skills) == [3]

@@ -838,10 +838,11 @@ def continued_request(result: dict, name: str, minutes: int, focus: dict | None)
         raise HTTPException(422, "that result has no build to continue (no PoB code)")
     request = dict(result["request"])
     # (the app check POE2T8202: a request naming no main skill re-ran the skill screen, 393 setups, on a Continue run: the
-    # result's own main skill is the build being continued)
-    request["main_skill"] = request.get("main_skill") or (result.get("skeleton") or {}).get("main_skill")
+    # result's own main skill is the build being continued. MAINRULE2: carried as origin.central_skill, the search's own
+    # choice; main_skill would now make it a REQUIRED skill, which the user never asked for)
+    central = (result.get("skeleton") or {}).get("main_skill")
     request.update(seed_code=result["code"], effort_minutes=minutes, focus=focus,
-                   origin={"kind": "focus" if focus else "continue", "result": name,
+                   origin={"kind": "focus" if focus else "continue", "result": name, "central_skill": central,
                            "dps": (result.get("dps") or {}).get("full"), "label": result.get("label"),
                            "items": schema.origin_items(result)})
     base = re.sub(r" \((continued|one part: .*)\)$", "", request.get("name") or "Untitled request")

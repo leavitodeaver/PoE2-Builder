@@ -19150,7 +19150,7 @@ class Assumptions:
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         mods, notes, self.extra_groups = self.models(skills)
         self.build.vivid_note = conditions_mod.vivid_note(notes)  # (MECH139: Vivid Stampede's landings, conditions' reader)
-        for index in named_main_groups(self.build, skills):  # (MAINRULE1: every named main counts, in Full DPS)
+        for index in named_main_groups(self.build, skills):  # (MAINRULE2: every required skill counts, in Full DPS)
             self.extra_groups.setdefault(index, None)
         if models.companions_on():  # (BEAST4: a Tamed Companion group the search added counts in Full DPS)
             groups_now = self.build.groups()
@@ -32997,24 +32997,23 @@ def olroth_ward_cost_10(build: object) -> tuple[list[dict], list[dict]]:
 
 
 def named_mains(request) -> list[str]:
-    """(MAINRULE1) The request's named mains (BuildRequest.main_skills; an old request object with main_skill only: that
-    one), [] with none."""
-    if request is None:
-        return []
-    mains = list(getattr(request, "main_skills", None) or [])
-    first = getattr(request, "main_skill", None)
-    return mains or ([first] if first else [])
+    """(MAINRULE2) The request's REQUIRED skills, the one list the involvement reads (involvement.required_of), [] with
+    none. (MAINRULE1's "named mains" are retired: THE USER 19 Dec, one list.)"""
+    from builder.search import involvement
+
+    return involvement.required_of(request)
 
 
 def named_main_groups(build, skills) -> list[int]:
-    """(MAINRULE1; THE USER 19 Dec: several named mains, each must out-damage every skill not named; memory
-    dps-first-priority) With SEVERAL named mains, the groups (not the setup's main group) holding a named main among
-    `skills` (the bridge's activeSkills rows, enabled): put in extra_groups so the search scores the build's Full DPS,
-    every named main counted, rather than the main group's DPS alone. [] with one main or none: as before."""
+    """(MAINRULE2; THE USER 19 Dec: one list of required skills, the search maximizes the build's TOTAL boss DPS; memory
+    dps-first-priority) The groups (not the setup's main group) holding a REQUIRED skill among `skills` (the bridge's
+    activeSkills rows, enabled): put in extra_groups so the search scores the build's Full DPS, every required skill's
+    damage counted, rather than the central skill's group alone. (MAINRULE1 did this for 2+ named mains; the central skill
+    is now the search's choice, so one required skill can sit outside the main group too.) [] with none."""
     from builder.search import involvement
 
-    mains = named_mains(getattr(getattr(build, "ctx", None), "request", None))
-    if len(mains) < 2:
+    required = named_mains(getattr(getattr(build, "ctx", None), "request", None))
+    if not required or os.environ.get("POE2_SEARCH_REQUIRED_FULL", "1") == "0":
         return []
     main = build.main_group() if hasattr(build, "main_group") else None
     main_index = (main or {}).get("index")
@@ -33022,6 +33021,6 @@ def named_main_groups(build, skills) -> list[int]:
     for row in skills or []:
         if row.get("disabled") or row.get("group") is None or row.get("group") == main_index:
             continue
-        if any(involvement.is_main(m, row.get("name")) for m in mains) and row["group"] not in out:
+        if any(involvement.is_main(m, row.get("name")) for m in required) and row["group"] not in out:
             out.append(row["group"])
     return out

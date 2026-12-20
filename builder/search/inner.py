@@ -3405,10 +3405,16 @@ class Search:
 
         overs: dict[float, float] = {}
         starved: dict[float, bool] = {}  # (FINALIZE4, NAMED_MAIN_TIME: the named main left no time / under the floor)
-        named = NAMED_MAIN_TIME and bool(getattr(getattr(getattr(self, "ctx", None), "request", None), "main_skill", None))
+        # (MAINRULE2) the named-main press rules (NAMED_MAIN_TIME, NAMED_LINE) only under the A/B share floor
+        # (POE2_SEARCH_MAIN_RULE); the variant watch's mark / forget whenever the objective reads required skills
+        from builder.search import involvement as involvement_mod
+
+        required = involvement_mod.required_of(getattr(getattr(self, "ctx", None), "request", None))
+        named = NAMED_MAIN_TIME and involvement_mod.floor_on() and bool(required)
+        watched = bool(required) and bool(getattr(build.objective, "involvement", None))
 
         def trial(rate: float) -> tuple[float, float]:
-            marked = advice.mark(build.objective) if named and advice.ON else None
+            marked = advice.mark(build.objective) if watched and advice.ON else None
             out = self._press(name, rate)
             overs[rate] = number(getattr(self, "last_press_over", 0.0))
             if marked is not None and PRESS_FIT and overs[rate] > 1e-6:
@@ -4525,9 +4531,8 @@ class Search:
         (switch on) the setup's own main (Search.skeleton.main_skill); None when neither."""
         ctx = getattr(self, "ctx", None)  # (a stand-in search without one: no named main)
         named = getattr(getattr(ctx, "request", None), "main_skill", None)
-        if named:  # (MAINRULE1: the setup's own main when it is one of several named mains)
-            own = getattr(getattr(self, "skeleton", None), "main_skill", None)
-            return own if own and own in named_of(ctx.request) else named
+        if named:  # (a stand-in request object only: the schema folds a real one into require.skills, MAINRULE2)
+            return named
         if not FREE_MAIN_FEEDERS:
             return None
         return getattr(getattr(self, "skeleton", None), "main_skill", None) or None
@@ -7565,7 +7570,7 @@ def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None =
     pasted_items.correct_loaded(engine.call, ctx.unique_gaps)  # (SEEDFIX1: the code's items as setup_seed reads them)
     facts = engine.call("facts", fields=[])
     found, notes = seed_skeletons(ctx, facts)  # (SEARCHD4: the re-plan's other seeded start after the first)
-    if found and free_main is not None and not ctx.request.main_skill and not ctx.request.focus:  # (SEARCHD4: a free
+    if found and free_main is not None and not ctx.request.main_skill and not ctx.request.focus             and not getattr(getattr(ctx.request, "origin", None), "central_skill", None):  # (MAINRULE2: Continue)  # (SEARCHD4: a free
         readings = paste_readings(engine, facts, found[0].main_skill)  # choice; never in a focus run)
         free, said = free_main_skills(ctx, facts, found[0], readings, free_main)
         found, notes = found + free, notes + said
@@ -10008,9 +10013,11 @@ def involvement_report(objective: Any, stats: dict) -> dict | None:
     if not rows:
         return None
     from builder.search import involvement
-    mains = involvement.mains_of(objective)  # (MAINRULE1: the rule's reading for every named main)
+    mains = involvement.mains_of(objective)  # (MAINRULE2: the required skills)
+    # (MAINRULE2; THE USER 19 Dec: one list, flag + variant) "skills": the share table by skill (skill_table: each
+    # required skill with what it triggers / primes, each skill the search added with its own part, the flags)
     return {**involvement.report(rows, mains), "main": (getattr(objective, "involvement", None) or {}).get("main"),
-            "mains": mains}
+            "mains": mains, "skills": involvement.skill_table(rows, mains)}
 
 
 def skill_slot_notes(stats: dict) -> list[dict]:
@@ -10030,7 +10037,8 @@ __all__ = ["Search", "optimize_task", "screen_task", "finalize_task", "ItemOptio
 
 
 def named_of(request: Any) -> list[str]:
-    """(MAINRULE1) The request's named mains (main_skills; main_skill alone for an old request object), [] with none."""
-    mains = list(getattr(request, "main_skills", None) or [])
-    first = getattr(request, "main_skill", None)
-    return mains or ([first] if first else [])
+    """(MAINRULE2) The request's REQUIRED skills (involvement.required_of), [] with none: a required skill tried as the
+    central skill meets no usage blocker in the screen (it is in the build whatever the screen decides)."""
+    from builder.search import involvement
+
+    return involvement.required_of(request)

@@ -1,6 +1,8 @@
 """SEARCHB32 (the manager 13 Dec 15:26, bt8): a named main need only stay ABOVE HALF the damage, so a side press is tuned up
 to that line (inner.NAMED_LINE: a bisection between the plain PRESS_RATES that keep / break the rule, each scored for
-real, kept only if it scores higher). Pure: a modelled bt8 (Toxic Growth 378 DPS played alone, Bow Shot ~2,000)."""
+real, kept only if it scores higher). Pure: a modelled bt8 (Toxic Growth 378 DPS played alone, Bow Shot ~2,000).
+(MAINRULE2: THE USER 19 Dec retired the main-skill category and every share rule: the line runs only under the A/B switch
+POE2_SEARCH_MAIN_RULE=outdamage, set in run(); test_no_line_without_the_switch pins the default.)"""
 from __future__ import annotations
 
 import math
@@ -49,7 +51,13 @@ class FakeBt8:
         return score, main + side
 
 
-def run(monkeypatch, on=True):
+def run(monkeypatch, on=True, rule="outdamage"):
+    from builder.search import involvement
+
+    if rule:
+        monkeypatch.setenv(involvement.MAIN_RULE_SWITCH, rule)
+    else:
+        monkeypatch.delenv(involvement.MAIN_RULE_SWITCH, raising=False)
     monkeypatch.setattr(inner, "NAMED_LINE", on)
     monkeypatch.setattr(inner, "NAMED_MAIN_TIME", True)
     monkeypatch.setattr(inner, "PRESS_KEEP_TRIAL", False)
@@ -82,3 +90,10 @@ def test_no_line_search_without_a_named_main(monkeypatch):
     inner.Search._press_one(fake, "Bow Shot", {"index": 2}, 0.0)
     assert "named_line" not in fake.press_rows["Bow Shot"]
     assert set(fake.pressed) <= set(inner.PRESS_RATES)
+
+
+def test_no_line_without_the_switch(monkeypatch):
+    """(MAINRULE2) By default no share rule: the press round keeps the plain rate that scores highest (Bow Shot pressed,
+    the score's own fake penalty aside), and no starve reading is taken."""
+    fake = run(monkeypatch, rule=None)
+    assert "starves_main" not in fake.press_rows["Bow Shot"]

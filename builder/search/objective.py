@@ -1765,6 +1765,10 @@ class Objective:
     def involved_short(self, stats: dict) -> float:
         """(SEARCH71; MAINRULE1) The named-main floor's normalized shortfall (involvement.floor_short: each named main
         must out-damage every skill not named; 0 when met, no main named, or no damage)."""
+        # (MAINRULE2; THE USER 19 Dec, the later ruling: no share requirement of any kind) 0 unless the A/B switch
+        # POE2_SEARCH_MAIN_RULE=half|outdamage puts an older floor back (the required skills as the named mains)
+        if not involvement.floor_on():
+            return 0.0
         rows = Objective.involved_rows(self, stats)
         return involvement.floor_short(rows, Objective.named_mains(self)) if rows else 0.0
 

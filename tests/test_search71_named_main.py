@@ -174,6 +174,10 @@ def test_objective_floor_and_switch(monkeypatch):
     obj.added_parts, obj.added_dps = {}, 0.0
     obj.involvement = {"main": "Spark", "weights": {"Spark": (1.0, ""), "Comet": (0.0, "")}, "main_gems": ["Spark"]}
     stats = {"FullDPS": 1000.0, "SkillDPS": [{"name": "Spark", "dps": 200.0}, {"name": "Comet", "dps": 800.0}]}
+    # (MAINRULE2: no floor by default, THE USER 19 Dec; the A/B switch restores MAINRULE1's)
+    monkeypatch.delenv(involvement.MAIN_RULE_SWITCH, raising=False)
+    assert obj.involved_short(stats) == 0.0
+    monkeypatch.setenv(involvement.MAIN_RULE_SWITCH, "outdamage")
     # (MAINRULE1: rewritten from the 9 Dec (0.5 - 0.2) / 0.5) Spark's 200 under Comet's 800: (800 - 200) / 800
     assert obj.involved_short(stats) == pytest.approx(0.75 + 1e-3)
     obj.involvement = None

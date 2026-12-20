@@ -1,41 +1,41 @@
-"""(ADVICE1; THE USER's card, 12 Dec 2026 ~13:10, memory named-main-involvement) "keep the main skill above half the
-damage, and provide some alternative advice when delivering the results if it finds a way to do significantly more damage
-using a different setup".
+"""(MAINRULE2; THE USER, 19 Dec 2026 LATER, card "One list, flag + variant (Recommended)"; memory named-main-involvement's
+last section) The VARIANT watch: for each REQUIRED skill, the best build the search saw in which that skill CARRIES the
+damage (out-damages every skill the search added: involvement.verdict's per-skill "carries"). The result offers it for a
+required skill that ended up FLAGGED (a skill the search added out-damages it in the delivered build): its DPS and what
+changes (skills, supports, items, presses). Nothing here changes a score, a choice or a number.
 
-The named-main rule (involvement.py, SEARCH71; MAINRULE1, THE USER 19 Dec: no fixed share, each named main must
-out-damage every skill the request didn't name) stays the WHOLE rule for the delivered build: a candidate where a named
-main is at or under that bar (was: involved in half the boss DPS or less) pays involvement.LABEL's request floor in
-Objective.score, so the search never keeps it over a build that meets the rule. The advice's trigger IS that floor, so it
-moved with it; MARGIN (25%) stays. This module only WATCHES those candidates:
+It REPLACES ADVICE1's alternative advice (THE USER's card, 12 Dec: a setup 25%+ stronger that broke the named-main rule):
+that existed because the named-main floor could force a weaker build. With no floor (THE USER 19 Dec: one list of
+required skills, the search maximizes total boss DPS), the delivered build IS the best found, so the useful advice runs
+the other way: what the build looks like when a required skill the search side-lined carries it.
 
-- Objective.score calls note() for every reading it scores while a main is named. A reading is a rule-breaker when its
-  deficits (Objective.deficits, cached for that same stats dict) hold the involvement floor. Its OTHER misses (game
-  limits and request floors; soft floors such as the default survive floor don't count, as they never make a build
-  infeasible) are kept with it as {label: amount}.
-- THE SAME REQUIREMENT BASIS AS THE DELIVERED BUILD (the manager 13 Dec 14:57, after POE2T24600: bt8's delivered build
-  missed 10 requirements, so a 'misses nothing else' test let no candidate through): a rule-breaker QUALIFIES when it
-  misses no requirement the delivered build meets, and each one it misses it misses by no more than the delivered build
-  does. The delivered build is known only at the end, so the watch keeps, for each pattern of other misses (the set of
-  labels), the readings no other reading beats on DPS and on every miss at once (a small Pareto front: FRONT_PER_KEY a
-  pattern, MAX_KEYS patterns, the lowest-DPS pattern dropped first), and advise() picks the highest-DPS qualifying one.
+How it watches (the machinery ADVICE1 built, its trigger changed):
+- Objective.score calls note() for every reading it scores while the request has required skills (objective.involvement
+  set: Assumptions.involvement_weights, the required skills as the mains). A reading is kept for skill S when S carries
+  in it. Its misses (game limits and request floors; soft floors such as the default survive floor don't count, as they
+  never make a build infeasible) are kept with it as {label: amount}.
+- THE SAME REQUIREMENT BASIS AS THE DELIVERED BUILD (the manager 13 Dec 14:57, after POE2T24600): a reading QUALIFIES
+  when it misses no requirement the delivered build meets, and each one it misses it misses by no more than the delivered
+  build does. The delivered build is known only at the end, so the watch keeps, PER REQUIRED SKILL and per pattern of
+  misses (the set of labels), the readings no other reading beats on DPS and on every miss at once (a small Pareto front:
+  FRONT_PER_KEY a pattern, MAX_KEYS patterns a skill, the lowest-DPS pattern dropped first), and variants() picks the
+  highest-DPS qualifying one.
 - Build._committed calls on_commit(): when the reading it just scored was kept, the build HOLDS that candidate, so its
-  setup is read then (one groups() call: each group's skill and supports, and the equipped items by slot). A reading
-  scored as a what-if (a batch of candidates the build doesn't hold) keeps its damage split but no setup.
-- The press round (inner.Search press trials) discards readings whose press rate runs past the fight (PRESS_FIT: the
-  player can't make those presses, an OVERCOUNT): mark() / forget_since().
+  setup is read then (one groups() call). A reading scored as a what-if keeps its damage split but no setup.
+- The press round discards readings whose press rate runs past the fight (PRESS_FIT, an OVERCOUNT): mark() /
+  forget_since().
 - No reading is kept while objective.points_slack > 0 (AUDIT91 A67-245: jewels' unlock screen lifts the points limit).
-- One set of fronts per scoring mode (AUDIT91 A67-244): "full" from Full-DPS objectives (the delivered build's measure),
-  "main" from main-group objectives (full=False); never compared together; advise() uses "full" when any qualifies.
+- One set of fronts per scoring mode (AUDIT91 A67-244): "full" (Full-DPS objectives, the delivered build's measure) and
+  "main" (main-group objectives); never compared together; variants() uses "full" when any qualifies.
 - Each task's result carries task_field(objective) ("alt_advice"); Run pools them (better()), and Run.result adds
-  advise(): when the best qualifying reading beats the DELIVERED boss DPS by MARGIN or more, the result gets
-  "alternative_advice" (its DPS, the gain, which skills take over, which supports / items differ, the requirements it
-  also misses, and that it breaks the named-main rule) and one note. Never the delivered build: nothing here changes a
-  score, a choice or a number.
+  variants() for the flagged required skills.
 
-MARGIN (LABELLED; THE USER confirmed 25%, AUDIT91 401b): 25%. Why: (1) two gates of the same build and seed read ~20%
-apart on a loaded PC (LANE_RULES 'Gate noise': 118,027 vs 97,593), so a gap under ~20% can be the search's own spread;
-(2) the alternative is a MID-SEARCH reading (its gear / tree weren't finished for it, its state not settled to rest or
-re-scored). POE2_SEARCH_ALT_ADVICE_MARGIN overrides it; POE2_SEARCH_ALT_ADVICE=0 switches the whole watch off.
+Where the variants come from: every search task's readings (the skeletons the screen passed on, each with its own central
+skill, and every candidate inside each search). The screen's own one-shot readings (no tree, starting gear) are not
+pooled: a required skill whose central-skill setups the screen didn't pass on gets "none found" with that said.
+
+CONFIDENCE LOW: a variant is a MID-SEARCH reading (its gear / tree weren't finished for it, its state not settled to rest
+or re-scored). POE2_SEARCH_ALT_ADVICE=0 switches the whole watch off.
 """
 
 from __future__ import annotations
@@ -48,14 +48,10 @@ from builder.request.schema import Objective as Goal  # (objective.py imports it
 from builder.search import involvement  # (no import back: involvement imports only os, re, typing)
 
 ON = os.environ.get("POE2_SEARCH_ALT_ADVICE", "1") != "0"
-MARGIN = float(os.environ.get("POE2_SEARCH_ALT_ADVICE_MARGIN", "0.25") or "0.25")
 CONFIDENCE = "LOW"  # (a mid-search reading, not finished or re-scored: see the module note)
 TOP_SOURCES = 5
-# (AUDIT91 nit; MAINRULE1 kept it apart from the rule) a source the named mains are involved in under this part is one
-# that "takes over" in the advice text: a description, not the rule (the rule has no fixed share since 19 Dec)
-TAKER_INVOLVED = 0.5
-FRONT_PER_KEY = 4  # (readings kept for one pattern of other misses: a search bound, not a game number)
-MAX_KEYS = 24  # (patterns kept per mode: a search bound)
+FRONT_PER_KEY = 4  # (readings kept for one pattern of misses: a search bound, not a game number)
+MAX_KEYS = 8  # (patterns kept per required skill and mode: a search bound)
 NO_WORSE = 1e-6  # (a miss "no worse" than the delivered build's: within float noise)
 MODES = ("full", "main")
 # (GEMR35; the MANAGER DECISION 19 Dec 08:47, option (a), logged in OPEN_QUESTIONS; THE USER may overrule) A request
@@ -70,15 +66,16 @@ BATCH_FLAG = "alt_batch"  # (GEMR35: Build._deltas sets it on the objective whil
 
 
 class Recorder:
-    """The rule-breaking readings one search task kept (on Objective.alt_recorder)."""
+    """The carrying readings one search task kept (on Objective.alt_recorder)."""
 
     __slots__ = ("fronts", "seq", "pending", "seen", "kept", "snapshots", "snapshot_seconds", "dropped", "batch_skipped")
 
     def __init__(self) -> None:
-        self.fronts: dict[str, dict[str, list[dict]]] = {m: {} for m in MODES}  # mode -> pattern key -> readings
+        # mode -> required skill -> pattern key -> readings
+        self.fronts: dict[str, dict[str, dict[str, list[dict]]]] = {m: {} for m in MODES}
         self.seq = 0  # bumped at each kept reading (mark / forget_since)
         self.pending: tuple[dict, dict] | None = None  # (stats, reading) last kept, until on_commit reads its setup
-        self.seen = 0  # rule-breaking readings seen (any DPS)
+        self.seen = 0  # readings looked at (any DPS)
         self.kept = 0  # readings kept on a front
         self.snapshots = 0  # setups read (one groups() call each)
         self.snapshot_seconds = 0.0
@@ -104,27 +101,19 @@ def number_of(x: Any) -> float:
         return 0.0
 
 
-def other_misses(found: list[tuple[str, float, Any]]) -> dict[str, float] | None:
-    """{label: amount} of a rule-breaker's other misses (game limits and request floors; soft floors not counted), or
-    None when the deficits don't hold the named-main floor (not a rule-breaker)."""
-    hit, misses = False, {}
+def other_misses(found: list[tuple[str, float, Any]]) -> dict[str, float]:
+    """{label: amount} of a reading's misses (game limits and request floors; soft floors and the A/B share floor,
+    involvement.LABEL, not counted)."""
+    misses = {}
     for label, amount, hard in found:
-        if label == involvement.LABEL:
-            hit = hit or amount > 0
-        elif hard is not None and amount > 0:  # (True: a game limit; False: a request floor. None, a soft floor)
+        if label != involvement.LABEL and hard is not None and amount > 0:  # (True: a game limit; False: a request floor)
             misses[label] = max(misses.get(label, 0.0), round(float(amount), 6))
-    return misses if hit else None
+    return misses
 
 
 def game_limits(found: list[tuple[str, float, Any]]) -> list[str]:
     """(GEMR35) The labels among a reading's misses that are game limits (hard True): no TOLERANCE for them."""
     return sorted({label for label, amount, hard in found if hard is True and amount > 0 and label != involvement.LABEL})
-
-
-def breaks_only_named_main(found: list[tuple[str, float, Any]]) -> bool:
-    """Whether deficits hold the named-main floor and no other game limit or request floor."""
-    misses = other_misses(found)
-    return misses is not None and not misses
 
 
 def _key(misses: dict[str, float]) -> str:
@@ -137,7 +126,8 @@ def _beats(a: dict, b: dict) -> bool:
 
 
 def insert(fronts: dict[str, list[dict]], entry: dict) -> bool:
-    """Put a reading on its pattern's front unless one there beats it; drop what it beats. False when not kept."""
+    """Put a reading on its pattern's front (one required skill's) unless one there beats it; drop what it beats. False
+    when not kept."""
     key = _key(entry["misses"])
     front = fronts.get(key, [])
     if any(_beats(e, entry) for e in front):
@@ -154,13 +144,13 @@ def insert(fronts: dict[str, list[dict]], entry: dict) -> bool:
 
 
 def note(objective: Any, stats: dict, value: float) -> None:
-    """Objective.score's watch (see the module note). Never raises: a reading error only loses the advice."""
+    """Objective.score's watch (see the module note). Never raises: a reading error only loses a variant."""
     try:
         cached = getattr(objective, "_found_for", None)
         if cached is None or cached[0] is not stats:
             return  # (a penalty that never read the deficits: nothing to tell from)
-        misses = other_misses(cached[1])
-        if misses is None:
+        required = involvement.mains_of(objective)
+        if not required:
             return
         if getattr(objective, BATCH_FLAG, False):
             # (GEMR35, POE2T34624: bt8's 3,412.9 DPS "alternative" was a gemDeltas batch case putting Concussive Runes in
@@ -173,6 +163,7 @@ def note(objective: Any, stats: dict, value: float) -> None:
             return
         if number_of(getattr(objective, "points_slack", 0.0)) > 0:
             return  # (AUDIT91 A67-245: a screen lifted the points limit (jewels' unlock screen): over budget is no setup)
+        misses = other_misses(cached[1])
         rec = recorder(objective)
         rec.seen += 1
         goal = getattr(objective, "goal", Goal.BOSS)
@@ -180,16 +171,24 @@ def note(objective: Any, stats: dict, value: float) -> None:
         if not dps > 0:
             return
         mode = "full" if bool(getattr(objective, "full", False)) else "main"
-        fronts = rec.fronts[mode]
+        by_skill = rec.fronts[mode]
         probe = {"dps": round(dps, 1), "misses": misses}
-        if any(_beats(e, probe) for e in fronts.get(_key(misses), [])):
-            return  # (cheap: no involvement read for a reading already beaten)
+        key = _key(misses)
+        if all(any(_beats(e, probe) for e in (by_skill.get(m) or {}).get(key, [])) for m in required):
+            return  # (cheap: no involvement read for a reading every required skill's front already beats)
         rows = objective.involved_rows(stats)
-        rep = involvement.report(rows, involvement.mains_of(objective)) if rows else {"share": None, "sources": []}
-        entry = {**probe, "value": round(float(value), 4), "share": rep.get("share"), "rule": rep.get("rule"),
-                 "sources": (rep.get("sources") or [])[:TOP_SOURCES], "setup": None, "mode": mode,
+        rule = involvement.verdict(rows, required) if rows else None
+        carriers = [m["name"] for m in (rule or {}).get("mains") or [] if m.get("carries")]
+        if not carriers:
+            return
+        rep = involvement.report(rows)
+        entry = {**probe, "value": round(float(value), 4), "rule": {k: v for k, v in rule.items() if k != "others"},
+                 "carries": carriers, "sources": (rep.get("sources") or [])[:TOP_SOURCES], "setup": None, "mode": mode,
                  "limits": game_limits(cached[1])}  # (GEMR35: no TOLERANCE on these)
-        if insert(fronts, entry):
+        kept = False
+        for m in carriers:
+            kept = insert(by_skill.setdefault(m, {}), entry) or kept
+        if kept:
             rec.kept += 1
             rec.seq += 1
             rec.pending = (stats, entry)
@@ -329,9 +328,10 @@ def on_whatif(build: Any, method: str, case: dict | None, stats: dict) -> None:
             return
         entry = rec.pending[1]
         rec.pending = None
-        front = rec.fronts.get(entry.get("mode", "full"), {}).get(_key(entry["misses"])) or []
-        if not front or front[0] is not entry:
-            return  # (bounded: only a pattern's top reading gets a snapshot)
+        by_skill = rec.fronts.get(entry.get("mode", "full"), {})
+        key = _key(entry["misses"])
+        if not any(((by_skill.get(m) or {}).get(key) or [None])[0] is entry for m in entry.get("carries") or []):
+            return  # (bounded: only a pattern's top reading, on a skill it carries, gets a snapshot)
         start = time.perf_counter()
         from builder.search import models
 
@@ -351,10 +351,10 @@ def on_whatif(build: Any, method: str, case: dict | None, stats: dict) -> None:
 
 def setup_of(groups: list[dict], equipped: dict, press: dict | None = None, main_time: Any = None) -> dict:
     """{"groups": [{"skill", "also", "supports", "enabled"}], "gear": {slot: item name}, "press": {skill: uses a
-    second}, "main_time": the main skill's share of your time} of a build (bridge groups and Build.equipped's
+    second}, "main_time": the central skill's share of your time} of a build (bridge groups and Build.equipped's
     ItemOptions, or the result's described gear dicts; press = models.press_choices, main_time = press_scales'
-    MAIN_TIME, None unread). (POE2T24601, bt8: the alternative had the delivered build's gems and items; only its play
-    differed, which the diff didn't show.)"""
+    MAIN_TIME, None unread). (POE2T24601, bt8: a setup with the delivered build's gems and items differed only in its
+    play, which the diff didn't show.)"""
     out = []
     for g in groups or []:
         gems = [x for x in g.get("gems") or [] if x.get("name")]
@@ -373,8 +373,9 @@ def setup_of(groups: list[dict], equipped: dict, press: dict | None = None, main
             "main_time": None if main_time is None else round(number_of(main_time), 4)}
 
 
-def _copy_fronts(fronts: dict[str, dict[str, list[dict]]]) -> dict[str, dict[str, list[dict]]]:
-    return {m: {k: list(v) for k, v in f.items()} for m, f in fronts.items()}
+def _copy_fronts(fronts: dict) -> dict:
+    return {m: {s: {k: list(v) for k, v in by_key.items()} for s, by_key in (f or {}).items()}
+            for m, f in (fronts or {}).items()}
 
 
 def mark(objective: Any) -> tuple[int, dict]:
@@ -404,51 +405,58 @@ def task_field(objective: Any) -> dict | None:
 
 
 def better(kept: dict | None, field: dict | None) -> dict | None:
-    """The run's pool over tasks: every task's fronts merged (insert), the watch's costs summed."""
+    """The run's pool over tasks: every task's fronts merged (insert, per required skill), the watch's costs summed."""
     if not field:
         return kept
     if not kept:
         return {**field, "fronts": _copy_fronts(field.get("fronts") or {m: {} for m in MODES})}
     fronts = _copy_fronts(kept.get("fronts") or {m: {} for m in MODES})
-    for mode, by_key in (field.get("fronts") or {}).items():
+    for mode, by_skill in (field.get("fronts") or {}).items():
         target = fronts.setdefault(mode, {})
-        for entries in by_key.values():
-            for entry in entries:
-                insert(target, entry)
+        for skill, by_key in (by_skill or {}).items():
+            into = target.setdefault(skill, {})
+            for entries in by_key.values():
+                for entry in entries:
+                    insert(into, entry)
     return {"fronts": fronts, **{k: round((kept.get(k) or 0) + (field.get(k) or 0), 4) for k in WATCH_KEYS}}
 
 
 def watch(pooled: dict | None, final: dict | None = None) -> dict | None:
-    """The watch's cost over the run (readings seen / kept, setups read and their seconds, readings dropped). With the
-    delivered build (GEMR35: POE2T34618, bt8 saw 93 rule-breakers, kept 15, and no advice, and the result couldn't say
-    why): why it did or didn't fire: the best kept reading's DPS (any mode), the best QUALIFYING one's (qualifies(), the
-    delivered build's requirement basis) and the DPS it needed (the delivered DPS x (1 + MARGIN)). Read-only."""
+    """The watch's cost over the run (readings seen / kept, setups read and their seconds, readings dropped, batch
+    what-ifs skipped). With the delivered build (GEMR35: POE2T34618, the result couldn't say why no advice fired; on the
+    one-list design, MAINRULE2: why a variant did or didn't show), per required skill the watch kept readings for
+    ("skills"): the best kept reading's DPS where that skill carries (any mode) and its share, the best QUALIFYING one's
+    (best_carrying, on the delivered build's requirement basis) and the requirements that keep the best kept one out
+    ({label: [its miss, the delivered build's]}). Read-only."""
     if not pooled:
         return None
     out = {k: pooled.get(k) for k in WATCH_KEYS}
     if final is not None:
-        kept = [e for m in MODES for entries in ((pooled.get("fronts") or {}).get(m) or {}).values() for e in entries]
-        best = best_qualifying(pooled, final)
-        top = max(kept, key=lambda e: number_of(e.get("dps")), default=None)
+        fronts = pooled.get("fronts") or {}
         basis = delivered_misses(final)
-        # (the requirements that keep the best kept reading out: each it misses that the delivered build meets, or
-        # misses by more: {label: [its miss, the delivered build's]})
-        out["best_kept_blocked_by"] = {k: [round(number_of(v), 4), round(basis.get(k, 0.0), 4)]
-                                       for k, v in sorted((top or {}).get("misses", {}).items())
-                                       if not qualifies({"misses": {k: v}, "limits": top.get("limits") or ()}, basis)
-                                       } if top else {}
-        out["best_kept_mode"] = top.get("mode", "full") if top else None
-        out["best_kept_share"] = top.get("share") if top else None
-        out.update({"best_kept_dps": round(max((number_of(e.get("dps")) for e in kept), default=0.0), 1),
-                    "best_qualifying_dps": round(number_of(best["dps"]), 1) if best else None,
-                    "best_qualifying_mode": best.get("mode", "full") if best else None,
-                    "needed_dps": round(number_of(final.get("dps")) * (1.0 + MARGIN), 1)})
+        per = {}
+        for skill in sorted({sk for m in MODES for sk in (fronts.get(m) or {})}):
+            kept = [e for m in MODES for entries in ((fronts.get(m) or {}).get(skill) or {}).values() for e in entries]
+            top = max(kept, key=lambda e: number_of(e.get("dps")), default=None)
+            best = best_carrying(pooled, final, skill)
+            mine = next((x for x in ((top or {}).get("rule") or {}).get("mains") or [] if x.get("name") == skill), {})
+            per[skill] = {
+                "best_kept_dps": round(number_of(top["dps"]), 1) if top else 0.0,
+                "best_kept_mode": top.get("mode", "full") if top else None,
+                "best_kept_share": mine.get("share"),
+                "best_kept_blocked_by": {k: [round(number_of(v), 4), round(basis.get(k, 0.0), 4)]
+                                         for k, v in sorted((top or {}).get("misses", {}).items())
+                                         if not qualifies({"misses": {k: v}, "limits": top.get("limits") or ()}, basis)
+                                         } if top else {},
+                "best_qualifying_dps": round(number_of(best["dps"]), 1) if best else None,
+                "best_qualifying_mode": best.get("mode", "full") if best else None}
+        out["skills"] = per
     return out
 
 
 def delivered_misses(final: dict) -> dict[str, float]:
-    """{label: amount} of the delivered build's misses on the same basis (game limits and request floors, the named-main
-    floor itself not counted)."""
+    """{label: amount} of the delivered build's misses on the same basis (game limits and request floors, the A/B share
+    floor not counted)."""
     out = {}
     for d in final.get("deficits") or []:
         if d.get("hard") is not None and d.get("label") != involvement.LABEL and number_of(d.get("amount")) > 0:
@@ -470,12 +478,12 @@ def worse_misses(entry: dict, delivered: dict[str, float]) -> list[tuple[str, fl
             if v > delivered.get(k, 0.0) + NO_WORSE]
 
 
-def best_qualifying(pooled: dict, final: dict) -> dict | None:
-    """The highest-DPS qualifying reading, Full DPS first (A67-244), else the main-group one."""
+def best_carrying(pooled: dict, final: dict, skill: str) -> dict | None:
+    """The highest-DPS qualifying reading in which `skill` carries, Full DPS first (A67-244), else the main-group one."""
     basis = delivered_misses(final)
     for mode in MODES:
-        found = [e for entries in ((pooled.get("fronts") or {}).get(mode) or {}).values() for e in entries
-                 if qualifies(e, basis)]
+        by_key = (((pooled or {}).get("fronts") or {}).get(mode) or {}).get(skill) or {}
+        found = [e for entries in by_key.values() for e in entries if qualifies(e, basis)]
         if found:
             return max(found, key=lambda e: e["dps"])
     return None
@@ -486,8 +494,8 @@ def _named_groups(setup: dict | None) -> dict[str, dict]:
 
 
 def differences(alt_setup: dict | None, delivered: dict) -> dict:
-    """What the alternative's setup changes against the delivered build's: skills added / gone, supports per skill,
-    items per slot. Empty lists where the alternative's setup wasn't read."""
+    """What the variant's setup changes against the delivered build's: skills added / gone, supports per skill, items per
+    slot, presses. Empty lists where the variant's setup wasn't read."""
     if not alt_setup:
         return {"read": False, "skills_added": [], "skills_dropped": [], "supports": [], "gear": [], "press": [],
                 "main_time": None}
@@ -509,160 +517,103 @@ def differences(alt_setup: dict | None, delivered: dict) -> dict:
             "main_time": alt_setup.get("main_time")}
 
 
-def advise(named: str | list[str] | None, pooled: dict | None, final: dict) -> dict | None:
-    """The result's "alternative_advice" (None when it doesn't fire): the best qualifying rule-breaking reading the run
-    saw (best_qualifying), when its boss DPS beats the delivered build's by MARGIN or more. `named`: the named main, or
-    the list of them (MAINRULE1)."""
-    if not ON or not named or not pooled:
-        return None
-    mains = [named] if isinstance(named, str) else [m for m in named if m]
-    named = ", ".join(mains)
-    alt = best_qualifying(pooled, final)
-    if not alt:
-        return None
+def change_parts(diff: dict) -> list[str]:
+    """The plain-English parts of differences()."""
+    parts = []
+    if not diff.get("read"):
+        return ["its exact gems and items weren't recorded (it was read as a what-if, not a held build)"]
+    for s in diff["skills_added"][:3]:
+        parts.append(f"it adds {s['skill']}" + (f" with {', '.join(s['supports'])}" if s["supports"] else ""))
+    if diff["skills_dropped"]:
+        parts.append("it drops " + ", ".join(diff["skills_dropped"][:3]))
+    for s in diff["supports"][:3]:
+        bits = ([f"adds {', '.join(s['add'])}"] if s["add"] else []) + (
+            [f"removes {', '.join(s['remove'])}"] if s["remove"] else [])
+        parts.append(f"{s['skill']} " + " and ".join(bits))
+    worn = [g for g in diff["gear"] if g["alternative"]]  # (GEMR35: the items by name, not only their slots)
+    empty = len(diff["gear"]) - len(worn)
+    if worn:
+        parts.append("different items: " + ", ".join(f"{g['slot']} {g['alternative']}" for g in worn[:5])
+                     + (f" and {len(worn) - 5} more" if len(worn) > 5 else ""))
+    if empty:
+        parts.append(f"{empty} slot{'s' if empty > 1 else ''} still empty when it was read")
+    for row in diff.get("press") or []:
+        parts.append(f"it uses {row['skill']} {number_of(row['alternative']):.2g} times a second (this build: "
+                     f"{number_of(row['delivered']):.2g})")
+    if not any(diff.get(k) for k in ("skills_added", "skills_dropped", "supports", "gear", "press")):
+        parts.append("it has this build's gems and items: the difference is in how it's played")
+    return parts
+
+
+def variant(skill: str, pooled: dict | None, final: dict) -> dict:
+    """The result's variant for one flagged required skill: the best qualifying reading where it carries the damage, its
+    DPS, the delivered DPS, the change, that skill's damage and the biggest skill the search added in it, and what
+    changes; {"skill", "found": False, "text"} when the search saw none."""
+    alt = best_carrying(pooled or {}, final, skill) if ON else None
     delivered = float(final.get("dps") or 0.0)
-    if delivered > 0 and alt["dps"] < delivered * (1.0 + MARGIN):
-        return None
-    if delivered <= 0 and not alt["dps"] > 0:
-        return None
+    if not alt:
+        return {"skill": skill, "found": False,
+                "text": (f"No variant: the search saw no build where {skill} out-damages every skill it added (the "
+                         "skill screen tried it as the central skill, but no setup built on it was searched further, or "
+                         "none of them reached that).")}
     diff = differences(alt.get("setup"), setup_of(final.get("groups") or [], final.get("gear") or {},
                                                   final.get("press_choices") or {}))
-    # (AUDIT91 nit) the sources that take over: those the named main is involved in under half (a partly involved row,
-    # e.g. a trigger it mostly feeds, is still the main's, not a skill to name instead)
-    takers = [s for s in alt.get("sources") or [] if (s.get("involved") or 0.0) < TAKER_INVOLVED
-              and number_of(s.get("share")) >= 0.01]  # (a source under 1% doesn't take anything over)
-    gain = alt["dps"] / delivered - 1.0 if delivered > 0 else None
-    also = sorted(alt.get("misses") or {})
-    return {"dps": alt["dps"], "delivered_dps": round(delivered, 1), "gain": None if gain is None else round(gain, 4),
-            "named_main": named, "named_mains": mains, "named_share": alt.get("share"),
-            "required_share": involvement.INVOLVED_SHARE if involvement.half_rule() else None,
-            "rule": alt.get("rule"),  # (MAINRULE1: each main's involved DPS, the bar and its skill, in that reading)
-            "sources": alt.get("sources") or [], "takes_over": [s["name"] for s in takers[:3]],
-            "changes": diff, "margin": MARGIN, "confidence": CONFIDENCE,
-            "mode": alt.get("mode", "full"),  # (A67-244: "full" like the delivered build; "main": main-group DPS only)
-            "delivered_meets_rule": delivered_meets_rule(final),  # (None: not read)
-            # (the manager 13 Dec 14:57) the requirements it also misses, each no worse than this build misses it, but
-            # (GEMR35, the manager 19 Dec 08:47) a request floor may be worse by up to TOLERANCE: those listed here
-            "also_misses": also,
-            "worse_misses": [{"requirement": k, "short": round(v, 4), "delivered_short": round(d, 4)}
-                             for k, v, d in worse_misses(alt, delivered_misses(final))],
-            "tolerance": TOLERANCE,
-            # (GEMR35, the manager 08:59) WHAT the setup is: its skill groups and items (the build's at the moment it
-            # was read) and, for a what-if, the change tried on top (None / []: not recorded)
-            "setup": alt.get("setup"), "whatif": alt.get("whatif") or [],
-            "breaks": breaks_text(named, alt),
-            "text": advice_text(named, alt, delivered, gain, takers, diff, delivered_meets_rule(final),
-                                worse_misses(alt, delivered_misses(final))),
-            "watch": watch(pooled)}
+    rule = alt.get("rule") or {}
+    mine = next((m for m in rule.get("mains") or [] if m.get("name") == skill), {})
+    change = alt["dps"] / delivered - 1.0 if delivered > 0 else None
+    out = {"skill": skill, "found": True, "dps": alt["dps"], "delivered_dps": round(delivered, 1),
+           "change": None if change is None else round(change, 4),
+           "involved": mine.get("involved"), "share": mine.get("share"),
+           "bar_skill": rule.get("bar_skill"), "bar": rule.get("bar"),
+           "sources": alt.get("sources") or [], "changes": diff, "confidence": CONFIDENCE,
+           "mode": alt.get("mode", "full"), "also_misses": sorted(alt.get("misses") or {}),
+           # (GEMR35, the manager 19 Dec 08:47) a request floor it misses worse than this build, within TOLERANCE
+           "worse_misses": [{"requirement": k, "short": round(v, 4), "delivered_short": round(d, 4)}
+                            for k, v, d in worse_misses(alt, delivered_misses(final))],
+           "tolerance": TOLERANCE,
+           # (GEMR35, the manager 08:59) WHAT the setup is: its skill groups and items (the build's at the moment it was
+           # read) and, for a what-if, the change tried on top (None / []: not recorded)
+           "setup": alt.get("setup"), "whatif": alt.get("whatif") or []}
+    out["text"] = variant_text(out)
+    return out
 
 
-def delivered_meets_rule(final: dict) -> bool | None:
-    """Whether the delivered build meets the named-main rule (its involvement report's "rule"; the share over half
-    under the 9 Dec rule or for a report without one), None where it isn't read."""
-    inv = final.get("involvement") or {}
-    rule = inv.get("rule")
-    if isinstance(rule, dict) and not involvement.half_rule():
-        return bool(rule.get("ok"))
-    share = inv.get("share")
-    if share is None:
-        return None
-    if involvement.half_rule() or not inv.get("sources"):
-        return float(share) > involvement.INVOLVED_SHARE
-    mains = inv.get("mains") or ([inv["main"]] if inv.get("main") else [])
-    return bool(involvement.check_row(mains, inv)["ok"]) if mains else None
-
-
-def breaks_text(named: str, alt: dict) -> str:
-    """(MAINRULE1) Why the alternative isn't the delivered build, in the rule it breaks."""
-    rule = alt.get("rule") if isinstance(alt.get("rule"), dict) else None
-    if involvement.half_rule() or rule is None:
-        return (f"{named} is involved in {_pct(alt.get('share'))} of this setup's damage, under the "
-                f"> {involvement.INVOLVED_SHARE:.0%} your request asks for, so it is not the delivered build")
-    short = [m for m in rule.get("mains") or [] if not number_of(m.get("involved")) > number_of(rule.get("bar"))]
-    who = ", ".join(f"{m['name']} ({number_of(m['involved']):,.0f})" for m in short) or named
-    bar_skill = rule.get("bar_skill") or "a skill you didn't name"
-    return (f"{who} {'deals' if len(short) <= 1 else 'deal'} no more than {bar_skill} "
-            f"({number_of(rule.get('bar')):,.0f}) in this setup, and your request asks each named main to out-damage "
-            "every skill you didn't name, so it is not the delivered build")
-
-
-def _short_text(named: str, rule: dict) -> str:
-    short = [m for m in rule.get("mains") or [] if not number_of(m.get("involved")) > number_of(rule.get("bar"))]
-    who = " and ".join(m["name"] for m in short) or named
-    bar_skill = rule.get("bar_skill") or "the biggest skill you didn't name"
-    return (f"{who} {'deals' if len(short) <= 1 else 'deal'} no more than {bar_skill}"
-            f" ({number_of(rule.get('bar')):,.0f} of its boss DPS), a skill you didn't name")
-
-
-def _pct(share: Any) -> str:
-    return "an unread share" if share is None else f"{float(share):.0%}"
-
-
-def advice_text(named: str, alt: dict, delivered: float, gain: float | None, takers: list[dict], diff: dict,
-                meets: bool | None = None, worse: list[tuple[str, float, float]] = ()) -> str:
-    """The plain-English note (Run.result's notes)."""
-    head = (f"Alternative advice: the search also saw a setup with {alt['dps']:,.0f} boss DPS"
-            + (f", {gain:.0%} more than this build's {delivered:,.0f}" if gain is not None else "")
-            + (f", but {named} is involved in only {_pct(alt.get('share'))} of its damage, so it breaks your "
-               "named-main rule" if involvement.half_rule() or not isinstance(alt.get("rule"), dict) else
-               f", but {_short_text(named, alt['rule'])}, so it breaks your named-main rule")
-            + (" (this build doesn't meet that rule either: see the WARNING above)" if meets is False else "")
-            + " and wasn't delivered."
-            + (" (Read as the main group's DPS only: the search's mid-run scoring, so it errs low.)"
-               if alt.get("mode") == "main" else ""))
-    parts = []
-    if takers:
-        outside = sum(float(t.get("share") or 0.0) for t in takers)
-        parts.append(("Most of its damage comes from " if outside > 0.5 else "Its damage outside the main comes from ")
-                     + ", ".join(f"{t['name']} ({float(t.get('share') or 0.0):.0%})" for t in takers[:3]))
-    if diff.get("read"):
-        for s in diff["skills_added"][:3]:
-            parts.append(f"it adds {s['skill']}" + (f" with {', '.join(s['supports'])}" if s["supports"] else ""))
-        if diff["skills_dropped"]:
-            parts.append("it drops " + ", ".join(diff["skills_dropped"][:3]))
-        for s in diff["supports"][:3]:
-            bits = ([f"adds {', '.join(s['add'])}"] if s["add"] else []) + (
-                [f"removes {', '.join(s['remove'])}"] if s["remove"] else [])
-            parts.append(f"{s['skill']} " + " and ".join(bits))
-        worn = [g for g in diff["gear"] if g["alternative"]]  # (GEMR35: the items by name, not only their slots)
-        empty = len(diff["gear"]) - len(worn)
-        if worn:
-            parts.append("different items: " + ", ".join(f"{g['slot']} {g['alternative']}" for g in worn[:5])
-                         + (f" and {len(worn) - 5} more" if len(worn) > 5 else ""))
-        if empty:
-            parts.append(f"{empty} slot{'s' if empty > 1 else ''} still empty when it was read")
-        for row in diff.get("press") or []:
-            parts.append(f"it uses {row['skill']} {number_of(row['alternative']):.2g} times a second (this build: "
-                         f"{number_of(row['delivered']):.2g})")
-        if not any(diff.get(k) for k in ("skills_added", "skills_dropped", "supports", "gear", "press")):
-            parts.append("it has this build's gems and items: the difference is in how it's played")
-        if diff.get("main_time") is not None:
-            parts.append(f"{named} gets {number_of(diff['main_time']):.0%} of your time in it")
-        if alt.get("whatif"):  # (GEMR35: a what-if: the change tried on the build of that moment)
-            parts.append("on that build the search tried: " + "; ".join(alt["whatif"][:3]))
-        groups = [g for g in ((alt.get("setup") or {}).get("groups") or []) if g.get("enabled", True)]
-        lead = sorted(groups, key=lambda g: g["skill"] not in {t["name"] for t in takers})[:3]
-        if lead:  # (GEMR35: its skills with their supports, the ones that take over first)
-            parts.append("its skills: " + "; ".join(g["skill"] + (f" with {', '.join(g['supports'])}" if g["supports"]
-                                                                  else "") for g in lead))
-    else:
-        parts.append("its exact gems and items weren't recorded (it was read as a what-if, not a held build)")
-    worse_of = {k: (v, d) for k, v, d in worse}
-    also = [k for k in sorted(alt.get("misses") or {}) if k not in worse_of]
-    if also:
+def variant_text(v: dict) -> str:
+    """The plain-English line for a found variant."""
+    skill, dps, delivered, change = v["skill"], number_of(v["dps"]), number_of(v["delivered_dps"]), v.get("change")
+    head = (f"Variant where {skill} carries the damage: {dps:,.0f} boss DPS"
+            + (f" ({abs(change):.0%} {'less' if change < 0 else 'more'} than this build's {delivered:,.0f})"
+               if change is not None else "")
+            + f", {skill} {number_of(v.get('involved')):,.0f}"
+            + (f" ({number_of(v.get('share')):.0%})" if v.get("share") is not None else "")
+            + (f" against {v['bar_skill']} {number_of(v.get('bar')):,.0f}, the biggest skill the search added"
+               if v.get("bar_skill") else ", with no skill the search added dealing damage")
+            + "."
+            + (" (Read as the central skill's group DPS only: the search's mid-run scoring, so it errs low.)"
+               if v.get("mode") == "main" else ""))
+    parts = change_parts(v.get("changes") or {})
+    if v.get("also_misses"):
+        also = v["also_misses"]
         parts.append("like this build it also misses " + ", ".join(also[:4])
                      + (f" and {len(also) - 4} more" if len(also) > 4 else "") + " (each by no more than this build)")
-    for k, (v, d) in sorted(worse_of.items()):  # (GEMR35: a request floor within TOLERANCE, said plainly)
-        parts.append(f"this setup needs about {v - d:.0%} more of your {k} requirement to match this build "
-                     f"({v:.0%} short of it, this build {d:.0%} short)" if d > 0 else
-                     f"this setup falls {v:.0%} short of your {k} requirement, which this build meets")
-    tail = (f" It is a mid-search reading ({CONFIDENCE} confidence: its gear and tree weren't finished for it), shown "
-            f"because it beats this build by at least {MARGIN:.0%}. To try it, drop the main-skill requirement or name "
-            + (takers[0]["name"] if takers else "the skill that takes over") + " as the main skill.")
-    return head + " " + "; ".join(p[0].upper() + p[1:] for p in parts[:1]) + (
-        ("; " + "; ".join(parts[1:])) if len(parts) > 1 else "") + "." + tail
+    if v.get("whatif"):  # (GEMR35: a what-if: the change tried on the build of that moment)
+        parts.append("on that build the search tried: " + "; ".join(v["whatif"][:3]))
+    for w in v.get("worse_misses") or []:  # (GEMR35: a request floor within TOLERANCE, said plainly)
+        k, sh, d = w["requirement"], number_of(w["short"]), number_of(w["delivered_short"])
+        parts.append(f"it needs about {sh - d:.0%} more of your {k} requirement to match this build ({sh:.0%} short of "
+                     f"it, this build {d:.0%} short)" if d > 0 else
+                     f"it falls {sh:.0%} short of your {k} requirement, which this build meets")
+    body = " What changes: " + "; ".join(parts) + "." if parts else ""
+    return (head + body + f" It is a mid-search reading ({CONFIDENCE} confidence: its gear and tree weren't finished "
+            "for it).")
 
 
-__all__ = ["ON", "MARGIN", "TOLERANCE", "game_limits", "worse_misses", "Recorder", "recorder", "note", "on_commit", "mark", "forget_since", "task_field", "better",
-           "advise", "setup_of", "differences", "breaks_only_named_main", "other_misses", "qualifies", "best_qualifying",
-           "delivered_misses", "insert", "watch"]
+def variants(flagged: list[str], pooled: dict | None, final: dict) -> dict[str, dict]:
+    """{skill: variant(skill)} for every flagged required skill."""
+    return {s: variant(s, pooled, final) for s in flagged or []}
+
+
+__all__ = ["ON", "TOLERANCE", "game_limits", "worse_misses", "describe_case", "apply_case", "on_whatif", "item_label",
+           "Recorder", "recorder", "note", "on_commit", "mark", "forget_since", "task_field", "better",
+           "variant", "variants", "setup_of", "differences", "other_misses", "qualifies", "best_carrying",
+           "delivered_misses", "insert", "watch", "change_parts", "variant_text"]

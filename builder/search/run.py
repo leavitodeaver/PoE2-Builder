@@ -40,7 +40,7 @@ from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
-from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
+from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, central_of, enumerate_skeletons, granted_candidates,
                                       lazy_twins, triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
 from builder.search.state import merge_unloadable, recalc_failed_row, unloadable_row  # (SEARCH73, A67-105; PARSE2)
@@ -929,18 +929,17 @@ class Run:
     # Stages ------------------------------------------------------------------------------------
 
     def skeletons(self, pool: EnginePool) -> tuple[list[Skeleton], list[str]]:
-        if self.request.main_skill:
+        # (MAINRULE2; THE USER 19 Dec: no main-skill category) the request names no central skill: the screen tries every
+        # candidate (the required skills among them) as the central skill, and the required ones are kept and placed as
+        # required skills whichever wins. Only a Continue run starts from its result's own central skill (central_of),
+        # or a stand-in request object that still sets main_skill (the schema folds a real one into require.skills)
+        central = self.request.main_skill or central_of(self.request)
+        if central:
             from builder.search.skeletons import NAMED_MAIN_WARNINGS  # (RECHECK7: Hotfix 4's Shroud, TEMPORARY)
 
-            for named in request_mains(self.request):  # (MAINRULE1: each named main's)
-                if (warning := NAMED_MAIN_WARNINGS.get(named)) and f"WARNING: {warning}." not in self.notes:
-                    self.notes.insert(0, f"WARNING: {warning}.")
-            # (MAINRULE1; memory dps-first-priority) several named mains: each is tried as the setup's main group (the
-            # others placed as required skills); POE2_SEARCH_MAINS_AS_SETUP=first: the first named main only
-            mains = request_mains(self.request)
-            if os.environ.get("POE2_SEARCH_MAINS_AS_SETUP", "all") == "first":
-                mains = mains[:1]
-            return enumerate_skeletons(self.ctx, mains)
+            if (warning := NAMED_MAIN_WARNINGS.get(central)) and f"WARNING: {warning}." not in self.notes:
+                self.notes.insert(0, f"WARNING: {warning}.")
+            return enumerate_skeletons(self.ctx, [central])
         skills = candidate_skills(self.ctx)
         minion_main = screen_rank.minion_main_wanted(self.request)  # (SEARCHD12; THE USER 9 Dec: a minion-damage main)
         if minion_main:
@@ -999,7 +998,7 @@ class Run:
         if held := triggered_held_names(self.ctx, ascendancy):  # (SEARCHD7: their trigger rate would be a flat guess)
             self.notes.append(f"Not screened as the main skill: {len(held)} triggered skills an item or passive grants "
                               f"({', '.join(held[:6])}{', ...' if len(held) > 6 else ''}): nothing models what triggers "
-                              "them yet, so their rate would be a guess; name one as the main skill to get it anyway.")
+                              "them yet, so their rate would be a guess; require one to keep it in the build.")
         # (SEARCHD8; THE USER 26 Nov, the adaptive-search rule) a time-capped screen screens only its first share: with
         # POE2_SCREEN_RELEVANCE on, setups are drawn by their relevance to the request and the damage the game's tables
         # give their skill (screen_order, screen_prior: game data, a floor share, no repeats); off, the seeded shuffle
@@ -1712,7 +1711,8 @@ class Run:
         first, but later first-place notes (finalize-1's named-main failure, the infeasible line, the swap tick's,
         the involvement read error) are inserted in front of it. Every result passes through _base, so it is moved back
         to the top here, once."""
-        main = getattr(getattr(self, "request", None), "main_skill", None)
+        request = getattr(self, "request", None)
+        main = getattr(request, "main_skill", None) or central_of(request)  # (MAINRULE2: the central skill it started on)
         if not main:
             return
         from builder.search.skeletons import NAMED_MAIN_WARNINGS
@@ -1836,19 +1836,21 @@ class Run:
         floors_at_full_uptime(checks, self.ctx.compiled.penalties, facts["stats"], final.get("floor_deltas") or [])
         dps_gate_on_headline(checks, self.request.dps_gate, unsettled_headline(final)[0], final.get("pob_full_dps"))
         inv = final.get("involvement")
-        mains = request_mains(self.request)  # (MAINRULE1: one or several named mains)
-        setup = setup_main(self.request, final)  # (the named main the setup's main group holds)
-        if mains and inv and inv.get("share") is not None and final.get("dps", 0) > 0:
-            # (SEARCH71; MAINRULE1, THE USER 19 Dec: each named main must out-damage every skill not named, a requirement)
+        mains = request_mains(self.request)  # (MAINRULE2: the REQUIRED skills, the request's one list)
+        floor = involvement_mod.floor_on()  # (MAINRULE2: an older share floor only under POE2_SEARCH_MAIN_RULE, A/B)
+        setup = setup_main(self.request, final) if floor else None
+        if floor and mains and inv and inv.get("share") is not None and final.get("dps", 0) > 0:
+            # (SEARCH71; MAINRULE1; A/B only since MAINRULE2) the older rule's requirement row
             checks.append(involvement_mod.check_row(mains, inv))
         elif mains and final.get("involvement_error"):
-            self.notes.insert(0, f"WARNING: the damage {', '.join(mains)} {'is' if len(mains) == 1 else 'are'} involved "
-                                 f"in couldn't be read ({final['involvement_error']}), so the search didn't hold "
-                                 f"{'it' if len(mains) == 1 else 'them'} above the skills not named")
+            self.notes.append(f"The share of the damage each required skill deals couldn't be read "
+                              f"({final['involvement_error']}), so the share table and its flags are missing")
         self.pool_alt(final)  # (ADVICE1: the delivered task's own readings, where no earlier pass took them)
-        alternative = advice_mod.advise(mains or None, getattr(self, "alt_pool", None), final)
-        if alternative:  # (ADVICE1; THE USER 12 Dec: advice, never the delivered build)
-            self.notes.append(alternative["text"])
+        # (MAINRULE2; THE USER 19 Dec, card "One list, flag + variant") the share table, the flags and the variants
+        required_view = required_skills_view(mains, inv, getattr(self, "alt_pool", None), final)
+        for line in required_view.get("lines") or []:
+            self.notes.append(line)
+        alternative = None  # (ADVICE1's 25% advice is retired: the variants replace it)
         unpaid_row, named_unpaid = named_main_unpaid(setup, final)  # (FINALIZE7: can't be cast)
         if unpaid_row is not None:
             checks.append(unpaid_row)
@@ -1960,9 +1962,11 @@ class Run:
             "skeleton": final["skeleton"], "label": label, "skeleton_label": final["label"],
             "dps_sources": final.get("dps_sources") or [],  # (SEARCH70: the boss DPS by source, largest first)
             "main_involvement": final.get("involvement"),  # (SEARCH71: the named main's share, each source's part)
-            # (ADVICE1; THE USER 12 Dec) a much higher-DPS setup the named-main rule kept out, as advice (None: none)
+            # (ADVICE1's advice, retired by MAINRULE2: always None; kept so an old reader finds the key)
             "alternative_advice": alternative,
-            "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None), final),  # (ADVICE1: its cost; GEMR35: why it fired or not)
+            # (MAINRULE2) {"table": the share table by skill, "flagged": [...], "variants": {skill: ...}}
+            "required_skills": required_view.get("view"),
+            "alternative_watch": advice_mod.watch(getattr(self, "alt_pool", None), final),  # (ADVICE1: its cost; GEMR35: why a variant showed or not)
             "summary": {**{k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                   "ascendancyAllocated")},
                         # (FIXUP2 row 3, BUILDTEST11 F41) a main skill the game data leaves unnamed shows the bridge's label
@@ -2367,10 +2371,29 @@ NAMED_MAIN_FIRST = os.environ.get("POE2_SEARCH_NAMED_MAIN_FIRST", "1") != "0"
 
 
 def request_mains(request: Any) -> list[str]:
-    """(MAINRULE1) The request's named mains (main_skills; main_skill alone for an old request object), [] with none."""
-    mains = list(getattr(request, "main_skills", None) or [])
-    first = getattr(request, "main_skill", None)
-    return mains or ([first] if first else [])
+    """(MAINRULE2) The request's REQUIRED skills (involvement.required_of: require.skills, an old main folded in first),
+    [] with none."""
+    return involvement_mod.required_of(request)
+
+
+def required_skills_view(required: list[str], inv: dict | None, pooled: dict | None, final: dict) -> dict:
+    """(MAINRULE2; THE USER 19 Dec: "One list, flag + variant") {"view": {"table", "flagged", "variants"} or None,
+    "lines": the notes}: the share table by skill (the worker's involvement report's "skills", else rebuilt from its
+    sources), a FLAG line for each required skill a skill the search added out-damages (never a failure), and for each
+    flagged skill the best variant the search saw where it carries the damage (advice.variants), or "none found"."""
+    if not required or not inv or not inv.get("sources"):
+        return {"view": None, "lines": []}
+    table = inv.get("skills")
+    if not isinstance(table, dict):
+        table = involvement_mod.skill_table(involvement_mod._source_rows(inv), required)
+    flagged = list(table.get("flagged") or [])
+    found = advice_mod.variants(flagged, pooled, final)
+    lines = []
+    rows = {r["skill"]: r for r in table.get("rows") or []}
+    for skill in flagged:
+        line = involvement_mod.flag_text(rows[skill], table) if skill in rows else f"{skill} (required) is flagged."
+        lines.append(f"{line} {found[skill]['text']}")
+    return {"view": {"table": table, "flagged": flagged, "variants": found}, "lines": lines}
 
 
 def setup_main(request: Any, final: dict) -> str | None:

@@ -42,6 +42,23 @@ didn't name." So, for the request's named mains M (BuildRequest.main_skills, one
   (Objective._deficits, floor_short) and a failing check row in the result (run.result, check_row).
 POE2_SEARCH_MAIN_RULE=half: the 9 Dec rule (the mains' joint involved share over INVOLVED_SHARE), for A/B.
 POE2_SEARCH_NAMED_MAIN_SHARE=0: old (no floor, no row).
+
+(MAINRULE2; THE USER, 19 Dec 2026 LATER, memory named-main-involvement's last section) THE MAIN-SKILL CATEGORY IS RETIRED.
+THE USER: "do we really need to identify user-required skills as 'main skills' or 'regular skills'? it seems
+superfluous, if we just say a user-required skill is something the build must include. the optimizer can add other skills
+it deems beneficial up to the maximum number of active buttons, but it doesn't seem like we need separate categories for
+skills." Card answer: "One list, flag + variant (Recommended)". So:
+- the request has ONE list, its REQUIRED skills (require.skills; an old main_skill / main_skills folds into it,
+  schema.BuildRequest); the search maximizes the build's total boss DPS with NO share floor (Objective.involved_short is
+  0 unless the A/B switch below is set);
+- the same weights and the same bar as above, read with the REQUIRED skills as the "mains", now only DESCRIBE the build:
+  skill_table() is the result's share table (each required skill with what it triggers / primes; each skill the search
+  added with its own part), and a required skill that a skill the SEARCH ADDED out-damages (verdict's per-skill
+  "flagged": bar > involved) is FLAGGED, never failed. advice.py records, per required skill, the best reading where it
+  CARRIES the damage (verdict's per-skill "carries": involved > bar), the variant the result offers for a flagged skill;
+- POE2_SEARCH_MAIN_RULE=half (the 9 Dec over-half rule) or =outdamage (MAINRULE1's bar; "bar" reads the same) puts the
+  floor back for A/B, with the required skills as the named mains (an old request's main can't be told apart from its
+  other required skills once folded: LABELLED).
 """
 from __future__ import annotations
 
@@ -56,9 +73,35 @@ MAIN_RULE_SWITCH = "POE2_SEARCH_MAIN_RULE"  # "half": the 9 Dec over-half rule; 
 NO_SKILL = "PoB's combined entries (no skill named)"  # (a pooled part with no unnamed skill to spread it over)
 
 
+FLAG_LABEL = "Required skills' share of the damage"  # (MAINRULE2: the result's share table / flags, never a failure)
+
+
+def rule_mode() -> str | None:
+    """(MAINRULE2) The A/B floor POE2_SEARCH_MAIN_RULE sets: "half" (the 9 Dec over-half rule), "outdamage" (MAINRULE1's
+    19 Dec bar; "bar" reads the same), None (THE USER's later 19 Dec ruling, the default: no floor, flags only)."""
+    mode = os.environ.get(MAIN_RULE_SWITCH, "").strip().lower()
+    return "half" if mode == "half" else "outdamage" if mode in ("outdamage", "bar") else None
+
+
 def half_rule() -> bool:
-    """Whether the 9 Dec over-half rule is on (POE2_SEARCH_MAIN_RULE=half, for A/B); else THE USER's 19 Dec bar."""
-    return os.environ.get(MAIN_RULE_SWITCH, "bar").strip().lower() == "half"
+    """Whether the 9 Dec over-half rule is on (POE2_SEARCH_MAIN_RULE=half, for A/B)."""
+    return rule_mode() == "half"
+
+
+def floor_on() -> bool:
+    """(MAINRULE2) Whether a share floor prices the score (POE2_SEARCH_MAIN_RULE=half|outdamage only; off by default)."""
+    return NAMED_MAIN_SHARE and rule_mode() is not None
+
+
+def required_of(request: Any) -> list[str]:
+    """(MAINRULE2) The request's required skills, the one list the involvement reads (require.skills; a stand-in request
+    object that still carries main_skill / main_skills: those first, as the schema folds them), [] with none."""
+    if request is None:
+        return []
+    legacy = [getattr(request, "main_skill", None)] + list(getattr(request, "main_skills", None) or [])
+    require = getattr(request, "require", None)
+    skills = list(getattr(require, "skills", None) or []) if require is not None else []
+    return [n for n in dict.fromkeys(str(x).strip() for x in legacy + skills if x) if n]
 # Energy kinds a meta gem fills from your own skills' hits / casts (models.META_GEMS "gain")
 FROM_YOUR_SKILLS = frozenset({"crit", "ailment", "melee hit", "cast", "melee kill"})
 MINION_DEATH = "minion death"
@@ -428,11 +471,85 @@ def verdict(rows: list[dict] | None, mains: Iterable[str] | str | None) -> dict 
     else:
         ok = all(involved[m] > bar for m in mains)
         headroom = min(involved[m] - bar for m in mains) / total
-    return {"rule": "half" if half_rule() else "bar",
-            "mains": [{"name": m, "involved": round(involved[m], 1), "share": round(involved[m] / total, 4)}
+    # (MAINRULE2) per skill: "carries" (it out-damages every skill outside the list: involved > bar) and "flagged" (a
+    # skill outside the list out-damages it: bar > involved; a tie is neither out-damaged nor carrying)
+    return {"rule": "half" if half_rule() else "bar" if rule_mode() else "flag",
+            "mains": [{"name": m, "involved": round(involved[m], 1), "share": round(involved[m] / total, 4),
+                       "carries": involved[m] > bar, "flagged": bar > involved[m]}
                       for m in mains],
             "bar": round(bar, 1), "bar_skill": bar_skill, "ok": ok, "headroom": round(headroom, 6),
-            "share": None if joint_share is None else round(joint_share, 4), "total": round(total, 1)}
+            "share": None if joint_share is None else round(joint_share, 4), "total": round(total, 1),
+            "others": {k: round(v, 1) for k, v in sorted(free.items(), key=lambda kv: -kv[1])}}
+
+
+TABLE_PARTS = 6  # (the parts listed per skill row: a display bound)
+SHARE_NOTE = ("each required skill's damage counts its own hits and damage over time, what it triggers (Cast on "
+              "Critical from its crits, Cast on Minion Death from its minions dying, its own group's supports) and the "
+              "payoffs it primes; a skill the search added counts only the part no required skill is involved in. A "
+              "source two required skills are both involved in counts for each, so the shares can sum past 100%")
+
+
+def skill_table(rows: list[dict] | None, required: Iterable[str] | str | None) -> dict:
+    """(MAINRULE2; THE USER 19 Dec, card "One list, flag + variant") The result's share table over rows (entry_rows /
+    combine, the required skills as the mains): {"total", "rows": [{skill, required, dps, share, carries, flagged,
+    parts: [{name, dps, why}]}] largest first, "flagged": [names], "bar", "bar_skill", "note"}. A required skill's DPS is
+    what it is involved in (verdict's involved: its own, what it triggers, what it primes); a skill the search added
+    shows its uninvolved part (PoB's pooled entries spread over them as in verdict). "flagged": a skill the search added
+    out-damages that required skill, a FLAG only (never a failure)."""
+    if isinstance(required, str):
+        required = [required]
+    required = [m for m in dict.fromkeys(required or []) if m]
+    rows = rows or []
+    v = verdict(rows, required) if required else None
+    total = sum(max(float(r.get("dps") or 0.0), 0.0) for r in rows)
+    out: list[dict] = []
+    if v is not None:
+        for m in v["mains"]:
+            parts = []
+            for r in rows:
+                dps = max(float(r.get("dps") or 0.0), 0.0)
+                w = _weights_of(r, required)[m["name"]]
+                if dps > 0 and w > 0:
+                    why = (r.get("whys") or {}).get(m["name"]) if isinstance(r.get("whys"), dict) else r.get("why")
+                    parts.append({"name": r.get("name"), "dps": round(dps * w, 1), "why": why or ""})
+            parts.sort(key=lambda x: -x["dps"])
+            out.append({"skill": m["name"], "required": True, "dps": m["involved"], "share": m["share"],
+                        "carries": m["carries"], "flagged": m["flagged"], "parts": parts[:TABLE_PARTS]})
+        others = v.get("others") or {}
+    else:  # (no required skill: every skill by its own entries)
+        others = {}
+        for r in rows:
+            dps = max(float(r.get("dps") or 0.0), 0.0)
+            skill = _skill_of(r) or NO_SKILL
+            if dps > 0:
+                others[skill] = others.get(skill, 0.0) + dps
+    for skill, dps in others.items():
+        if dps <= 0:
+            continue
+        parts = []
+        for r in rows:
+            if _skill_of(r) != skill:
+                continue
+            d = max(float(r.get("dps") or 0.0), 0.0)
+            joint = min(1.0, sum(_weights_of(r, required).values())) if required else 0.0
+            if d * (1.0 - joint) > 0:
+                parts.append({"name": r.get("name"), "dps": round(d * (1.0 - joint), 1), "why": r.get("why") or ""})
+        parts.sort(key=lambda x: -x["dps"])
+        out.append({"skill": skill, "required": False, "dps": round(dps, 1),
+                    "share": round(dps / total, 4) if total > 0 else 0.0, "carries": None, "flagged": None,
+                    "parts": parts[:TABLE_PARTS]})
+    out.sort(key=lambda x: -x["dps"])
+    return {"total": round(total, 1), "rows": out,
+            "flagged": [m["name"] for m in (v or {}).get("mains") or [] if m["flagged"]],
+            "bar": (v or {}).get("bar"), "bar_skill": (v or {}).get("bar_skill"), "note": SHARE_NOTE}
+
+
+def flag_text(row: dict, table: dict) -> str:
+    """(MAINRULE2) One plain-English line for a flagged required skill (a flag, never a failure)."""
+    return (f"{row['skill']} (required) is a minor part of this build's damage: {row['dps']:,.0f} boss DPS "
+            f"({row['share']:.0%}) counting what it triggers and primes, while {table.get('bar_skill')}, a skill the "
+            f"search added, deals {float(table.get('bar') or 0.0):,.0f}. The build keeps {row['skill']} as you asked; "
+            "the search delivered its highest-DPS build.")
 
 
 def report(rows: list[dict], mains: Iterable[str] | str | None = None) -> dict:
@@ -533,5 +650,5 @@ def check_row(main: str | Iterable[str], rep: dict) -> dict:
             "note": note, "rule": rule}
 
 
-__all__ = ["classify", "weight_of", "share", "entry_rows", "report", "deficit", "check_row", "INVOLVED_SHARE",
+__all__ = ["skill_table", "flag_text", "required_of", "rule_mode", "floor_on", "FLAG_LABEL", "classify", "weight_of", "share", "entry_rows", "report", "deficit", "check_row", "INVOLVED_SHARE",
            "NAMED_MAIN_SHARE", "LABEL", "combine", "verdict", "floor_short", "half_rule", "MAIN_RULE_SWITCH"]
