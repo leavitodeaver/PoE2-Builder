@@ -673,16 +673,18 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         read = {**build.call("stats", fields=dup.FIELDS), **stats}
         baited, bait = dup.duplicity_rate(build, read)
         own = models.number(read.get("LedgerBaseMultiplier")) * 100
-        # (PREVIEW6; RESEARCH65 R65-18) its 125% = its Shade's retaliation, once a trigger, any main skill
-        back = dup.retaliation(hit, own, baited)
+        # (PREVIEW6; RESEARCH65 R65-18) its attack damage = its Shade's retaliation, once a trigger, any main skill;
+        # (GEMR38, FIXUP10 (3)) at Duplicity's gem level's 1.0 baseMultiplier, not the level-9 card's fixed 125%
+        dup_pct, dup_pct_how = dup.retaliation_pct(dup.gem_level(build))
+        back = dup.retaliation(hit, own, baited, dup_pct)
         added += back
         notes.append({"label": f"Duplicity's Shade retaliating{ASTERISK}", "value": f"{back:,.0f} DPS",
                       "confidence": "LOW",
                       "basis": (f"each Duplicity trigger ({baited:.3f}/s) leaves a Shade that takes the Hit and "
-                                f"retaliates: its 125% read as that retaliation (RESEARCH65 R65-18, MEDIUM-LOW: the "
+                                f"retaliates: its attack damage, {dup_pct_how}, read as that retaliation (RESEARCH65 R65-18, MEDIUM-LOW: the "
                                 f"Engulf part is listed apart at 94%), against {main.name}'s {own:g}% (its damage "
                                 f"effectiveness at its gem level; the Shade taken to carry the main skill's modifiers, "
-                                f"LOW), one hit a trigger. Row: 0 if the 125% is something else. No trigger or no "
+                                f"LOW), one hit a trigger. Row: 0 if that damage is something else. No trigger or no "
                                 f"yardstick: 0{ASTERISK}"),
                       "play": f"Press Duplicity into the boss's attacks: its Shade hits back each time{ASTERISK}"})
     # (NEWS1, R101-17) Shadow Extraction's next hit consumes the Engulf for its Backstab (counted above), so no explosion

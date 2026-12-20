@@ -36,7 +36,14 @@ BLADE_OF_NIGHT = "Blade of Night"
 SHADOW_EXTRACTION = "Shadow Extraction"  # (NEWS1; skills.SHADOW_EXTRACTION, the same name)
 ENGULF_SECONDS = 6.0
 ENGULF_PCT = 94.0
-RETALIATION_PCT = 125.0  # (R65-18: the Shade's retaliation, MEDIUM-LOW)
+RETALIATION_PCT = 125.0  # (R65-18: the Shade's retaliation, MEDIUM-LOW; the level-9 card's: used only when no level is read)
+# (GEMR38, FIXUP10 (3), an UNDERCOUNT up to x2.1 at gem 20) the 125% is the level-9 card's baseMultiplier; the 1.0 game
+# files scale it by Duplicity's gem level: DuplicityPlayer's levels' baseMultiplier, levels 1-40 (game-27491293 overlay
+# act_dex.lua; 1.25 at 9, 2.65 at 20). The level is PoB's (the bridge's activeSkills gemLevel, +level lines applied), else
+# the socketed gem's; none read: the old 125%.
+DUPLICITY_MULT = (0.65, 0.72, 0.79, 0.87, 0.94, 1.02, 1.1, 1.18, 1.25, 1.33, 1.42, 1.52, 1.62, 1.73, 1.85, 1.99, 2.13, 2.29,
+                  2.46, 2.65, 2.86, 3.08, 3.32, 3.57, 3.85, 4.15, 4.47, 4.81, 5.19, 5.59, 6.02, 6.48, 6.99, 7.53, 8.11, 8.73,
+                  9.41, 10.14, 10.92, 11.76)
 # (RECHECK2 P3, 11 Dec) ActiveSkills engulfed_in_darkness (the installed 1.0 files, 27312575): the explosion "leaves
 # behind a Remnant that grants 3 Darkness when collected" (was poe2db's 5: an OVERCOUNT)
 REMNANT_DARKNESS = 3.0
@@ -83,13 +90,44 @@ def duplicity_rate(build: Any, stats: dict) -> tuple[float, dict]:
                   "group": group, "speed": models.number((row or {}).get("speed"))}
 
 
-def retaliation(hit: float, own_pct: float, rate: float) -> float:
-    """(R65-18) DPS of Duplicity's Shade retaliating once a trigger at 125% against the main skill's own damage
-    effectiveness (`own_pct`, %); 0 without a yardstick."""
-    return rate * hit * RETALIATION_PCT / own_pct if own_pct > 0 and rate > 0 else 0.0
+def gem_level(build: Any) -> float:
+    """(GEMR38) Duplicity's gem level: PoB's (activeSkills gemLevel, +level lines applied), else the socketed gem's; 0
+    unread."""
+    from builder.search import models
+
+    try:
+        rows = build.call("activeSkills")["skills"]
+        level = max((models.number(r.get("gemLevel")) for r in rows if r.get("name") == DUPLICITY), default=0.0)
+    except Exception:  # (a stand-in build)
+        level = 0.0
+    if level > 0:
+        return level
+    group = _group(build, DUPLICITY) if hasattr(build, "call") else None
+    try:
+        return max((models.number(g.get("level")) for g in (group or {}).get("gems") or []
+                    if g.get("name") == DUPLICITY), default=0.0)
+    except Exception:
+        return 0.0
 
 
-def idle_play(d: dict, main_name: str, ambush: float, darkness: float, conceal: bool, retaliate: float = 0.0) -> str:
+def retaliation_pct(level: float) -> tuple[float, str]:
+    """(GEMR38, FIXUP10 (3)) (the Shade's retaliation %, how) at Duplicity's gem level: the 1.0 baseMultiplier; none
+    read: the level-9 card's 125%."""
+    if not level or level <= 0:
+        return RETALIATION_PCT, "125%, the level-9 card's (no gem level read)"
+    lvl = min(max(int(round(level)), 1), len(DUPLICITY_MULT))
+    pct = DUPLICITY_MULT[lvl - 1] * 100
+    return pct, f"{pct:g}% at gem level {lvl} (its 1.0 baseMultiplier)"
+
+
+def retaliation(hit: float, own_pct: float, rate: float, pct: float = RETALIATION_PCT) -> float:
+    """(R65-18) DPS of Duplicity's Shade retaliating once a trigger at `pct` (its gem level's, retaliation_pct) against
+    the main skill's own damage effectiveness (`own_pct`, %); 0 without a yardstick."""
+    return rate * hit * pct / own_pct if own_pct > 0 and rate > 0 else 0.0
+
+
+def idle_play(d: dict, main_name: str, ambush: float, darkness: float, conceal: bool, retaliate: float = 0.0,
+              pct_how: str = "125%") -> str:
     """(PREVIEW6; the manager, 26 Nov 06:32) The play line for a Duplicity the build holds but never presses (the search
     tried its press rates and kept 0): why, with the without / with numbers. `ambush` = the average more damage the main
     skill would get from Ambushes with Duplicity pressed on each of the boss's landing Hits (stealth.ambush_more);
@@ -102,7 +140,7 @@ def idle_play(d: dict, main_name: str, ambush: float, darkness: float, conceal: 
     return (f"{lead}. Without it: {main_name} as it is "
             f"(+0%). With it pressed on each of the boss's landing Hits ({rate:.3f}/s): Ambushes add {ambush:+.1%} to "
             f"{main_name} ({darkness:.3g} Darkness an Ambush{'' if conceal else ', no Conceal on it'}; its Shade is taken "
-            f"to die to the Hit, so no Shade repeats) and its Shade's retaliation {retaliate:+.1%} (125%, R65-18's "
+            f"to die to the Hit, so no Shade repeats) and its Shade's retaliation {retaliate:+.1%} ({pct_how}, R65-18's "
             f"reading, MEDIUM-LOW), but the presses take {busy:.0%} of the time ({1 / speed if speed > 0 else 0:.2f} s "
             f"each, the weapon's attack time: Duplicity's own use time isn't published, LOW): {net:+.1%} in all{ASTERISK}")
 
@@ -117,7 +155,7 @@ def duplicity_note(rate: float, d: dict) -> dict:
         basis = (f"pressed {d['pressed']:.3f}/s ({d['press_how']}) and triggered by the boss's next landing Hit "
                  f"({d['hits']:.3f}/s: {d['how']}): {rate:.3f} triggers a second, each Engulfing the boss (6 s) and "
                  f"putting you in Stealth (LOW: no wait between the press and the Hit; the Heavy Stun clause not counted, "
-                 f"an OVERCOUNT where the Hit Heavy Stuns you; its 125% counted as its Shade's retaliation in skills.py). Rows: every boss hit "
+                 f"an OVERCOUNT where the Hit Heavy Stuns you; its attack damage counted as its Shade's retaliation in skills.py). Rows: every boss hit "
                  f"{min(d['pressed'], d['all_hits']):.3f}/s; a wait of half the boss's cadence a trigger")
     return {"label": f"Duplicity's triggers{ASTERISK}", "value": round(rate, 3), "confidence": "LOW",
             "basis": basis + ASTERISK,
