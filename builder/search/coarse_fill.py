@@ -333,10 +333,25 @@ def _ranked(search: Any, group: dict, kind: str, names: list[str], options: list
     # (ROLES16: build.gem_deltas ends its real trials on Search.settle, so it can leave the build, its conditions and
     # assumptions on another settle than a commit's; roles-1 83fe72679 made Gems.role_ranked a pure read with
     # rank_state / put_incumbent: the same here when the Gems has them)
+    from builder.pob.pool import Cancelled
+    from builder.search.state import OutOfTime
+
+    # (SEARCHB37, POE2T35018: a group the window cut was ranked again by every later sweep, 2-16 s each on run1fixed's
+    # main group, and the window ended before its first commit each time: a group's order is read once per gem state)
+    cache = getattr(search, "coarse_orders", None)
+    if cache is None:
+        cache = search.coarse_orders = {}
+    key = (group["index"], tuple(names), tuple(options))
+    if key in cache:
+        return list(cache[key])
     saved = gems.rank_state() if callable(getattr(gems, "rank_state", None)) else None
     try:
         scored = build.gem_deltas([{"group": group["index"], "slot": len(names) + 1, "gem": c} for c in options])
-        return [c for _, c in sorted(zip((sc for sc, _ in scored), options), key=lambda x: -x[0])]
+        order = [c for _, c in sorted(zip((sc for sc, _ in scored), options), key=lambda x: -x[0])]
+        cache[key] = order
+        return list(order)
+    except (OutOfTime, Cancelled):  # (POE2T35018: the hard stop is the caller's (kept_stop), never a ranking failure)
+        raise
     except Exception:  # noqa: BLE001 (a stand-in build or an older bridge: the legal order)
         return list(options)
     finally:

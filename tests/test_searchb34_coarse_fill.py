@@ -748,3 +748,27 @@ def test_a_group_swept_to_the_end_of_its_order_stays_swept(search):
     assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)) == {1: ["A"]}
     assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)) == {}
     assert len([c for c in search.calls if c[0] == "commit"]) == 2  # (baseline + A; nothing redone)
+
+
+def test_the_main_ranking_is_read_once_per_gem_state(search):
+    # (POE2T35018: the main group was ranked three times in one task, 2-16 s each, and never committed)
+    reads = []
+    search.build.gem_deltas = lambda moves: reads.append(1) or [(float(-n), {}) for n, _ in enumerate(moves)]
+    group = {"index": 2}
+    assert coarse_fill._ranked(search, group, "main", ["Main"], ["A", "B"]) == ["A", "B"]
+    assert coarse_fill._ranked(search, group, "main", ["Main"], ["A", "B"]) == ["A", "B"]
+    assert len(reads) == 1
+    coarse_fill._ranked(search, group, "main", ["Main", "A"], ["B"])  # (a new gem state: read again)
+    assert len(reads) == 2
+
+
+def test_the_hard_stop_inside_a_ranking_is_not_swallowed(search):
+    # (POE2T35018: OutOfTime is an Exception; the legal-order fallback took it and the sweep went on past the stop)
+    from builder.search.state import OutOfTime
+
+    def stopped(moves):
+        raise OutOfTime()
+
+    search.build.gem_deltas = stopped
+    with pytest.raises(OutOfTime):
+        coarse_fill._ranked(search, {"index": 2}, "main", ["Main"], ["A", "B"])
