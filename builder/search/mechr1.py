@@ -2789,6 +2789,58 @@ def sandblast_disks(uses: float) -> tuple[float, float, str]:
                                   f"0.15 s on the boss you stand at (LOW)")
 
 
+# --- Sandblast's own damage: its disk's hits, not one hit a use (REFBUILD1 row k, the manager 19 Dec 20:39; an UNDERCOUNT
+# before: THE USER's 19 Dec build read 27 DPS, THE USER: "sandblast is also pretty damaging") ------------------------------
+# PoB scores Sandblast's Sand Disk set as one hit a use at the skill's attack rate (its Full DPS entry: TotalDPS = the
+# disk's average damage a hit x Speed, the skill used nonstop), and the press model counts that entry at the uses the
+# player's time grants (press_scales; "once per its duration, to keep it up"). But a use makes ONE disk that stays on you
+# for its Duration and hits every 0.15 s (the 1.0 Sand Disk set, act_str.lua SandblastPlayer statset 2:
+# base_skill_effect_duration 10000, sand_disk_hit_frequency_ms 150, sand_disks_attach_to_source_object_instead; its Base
+# set carries base_deal_no_damage; the gem text above). So while the disk is up it hits the boss you stand at 1 / 0.15 =
+# 6.67 times a second whatever the presses (one disk at a time: a new one extends it, the text). The model:
+#   up = min(1, uses x Duration) (PoB's Duration for the Sand Disk set: the build's Skill Effect Duration read; the
+#   extension's cap not read), hits = up / 0.15 (a hit every 0.15 s while up),
+#   disk DPS = hits x the disk's damage a hit (PoB's TotalDPS / Speed for the set: AverageHit x HitChance),
+#   added = disk DPS - what the press already counts (PoB's Full DPS entry x its press scale), never below 0.
+# LOW-MEDIUM: the boss taken within the disk's radius all the time it is up (you stand at a melee boss; the catch-up
+# share isn't taken off); one disk, its hits not raised by attack speed (the frequency is fixed in the data);
+# sand_disks_use_both_hands_while_dual_wielding left at PoB's hit (UNVERIFIED how the two hands combine: FOR mech-r1 row
+# n); its Ignite / Bleed from the disk hits not counted (an UNDERCOUNT, named). No uses (not pressed): 0, said.
+SANDBLAST_DISK_ENTRY = "model-refbuild1-sandblast-disk-hits"
+
+
+def sandblast_disk_model(uses: float, duration: float, hit: float, counted: float) -> tuple[float, dict | None]:
+    """(added DPS, note or None) for Sandblast's own disk (see above): `uses` its uses a second (the press rate the
+    ledger grants), `duration` its Sand Disk's Duration (s, PoB's), `hit` the disk's damage a hit on the boss (PoB's
+    TotalDPS / Speed for the Sand Disk set), `counted` what Full DPS already counts for it (its entry x press scale)."""
+    u, d = max(float(uses or 0.0), 0.0), max(float(duration or 0.0), 0.0)
+    h, c = max(float(hit or 0.0), 0.0), max(float(counted or 0.0), 0.0)
+    if h <= 0:
+        return 0.0, None
+    up = min(1.0, u * d)
+    hits = up / DISK_HIT_S
+    disk = hits * h
+    added = max(0.0, disk - c)
+    if u <= 0:
+        return 0.0, {"label": "Sandblast: its Sand Disk's hits*", "value": "0 DPS (not used)", "confidence": "LOW-MEDIUM",
+                     "entry": SANDBLAST_DISK_ENTRY,
+                     "basis": (f"Sandblast isn't used (its press is 0), so its disk never hits; used once per its "
+                               f"{d:.2f} s Duration it would hit {1 / DISK_HIT_S:.2f} times a second at {h:,.0f}: "
+                               f"{h / DISK_HIT_S:,.0f} DPS")}
+    return added, {
+        "label": "Sandblast: its Sand Disk's hits*", "value": f"{disk:,.1f} DPS ({added:+,.1f} on the press's count)",
+        "confidence": "LOW-MEDIUM", "entry": SANDBLAST_DISK_ENTRY,
+        "basis": (f"one disk a use stays on you for its {d:.2f} s Duration and hits every 0.15 s (the 1.0 Sand Disk set: "
+                  f"sand_disk_hit_frequency_ms 150; PoB scores one hit a use): {u:.3f} uses a second x {d:.2f} s = up "
+                  f"{up:.0%} of the fight, {hits:.2f} hits a second on the boss you stand at x {h:,.0f} a hit (PoB's "
+                  f"average damage for the set, hit chance in) = {disk:,.1f} DPS, where the press counted {c:,.1f}. LOW-"
+                  "MEDIUM: the boss within the disk's radius all the time it is up; the disk's Ignite / Bleed not "
+                  "counted (an undercount); how both hands combine for the disk (sand_disks_use_both_hands_while_dual_"
+                  "wielding) left at PoB's"),
+        "play": (f"Keep a Sand Disk up: use Sandblast when its Glory is full and stay at the boss; with it up "
+                 f"{up:.0%} of the fight {disk:,.0f} DPS, without it 0")}
+
+
 def plunge_disks(uses: float, sand: float, others: float = 0.0, limit: int = 10) -> tuple[float, float, str]:
     """(Sand Disk hits a second on the boss, a disk's max hits, how) of Blade Plunge's Sand Stance uses (`sand` their
     share of its uses; `uses` its plunge attacks a second); `others` (MECHR4, the manager 11:09) the other makers' Buried
@@ -4127,6 +4179,52 @@ def side_parried_consumes(parries: float, main_eaten: float, side: list[tuple[st
                                    f"the plan's {float(parries or 0.0):.3f} parries/s, {max(float(main_eaten or 0.0), 0.0):.3f} "
                                    "eaten by the main skill first; one consumer a Parried, MECHR26, MEDIUM-LOW)"))
     return out, rows
+
+
+# --- A SIDE Parried consumer's own Explosion (REFBUILD1, the manager 19 Dec 20:39: Gladiator's Prowess's Parried consume;
+# an UNDERCOUNT before) -------------------------------------------------------------------------------------------------
+# models.PARRIED_SETS' consumers (Gladiator's Prowess / Bloodied Blade "Hitting a Parried target Consumes the Debuff to
+# cause an explosion of gore that inflicts Bleeding"; Engage "... Consumes the Debuff to cause an explosion around them";
+# the 1.0 overlay act_str.lua: each an "Explosion" stat set beside its plain one) make their Explosion on each Parried
+# they consume. As the MAIN skill that set is mixed in at the Parried share (assumptions' GEM19 block); BESIDE the main,
+# side_parried_consumes splits the plan's Parried among the side consumers (for their charges / Blood Stance), but the
+# Explosion's damage was read nowhere (checked: git grep PARRIED_SETS / Explosion / consume on builder / engine, 19 Dec:
+# the main-only GEM19 block and parried_payoff (main only)). Now each side consumer's consumes a second
+# (side_parried_takes: the same one-consumer split, in the same order) x its Explosion set's damage a hit on the boss
+# (PoB's TotalDPS / Speed for that set, hit chance in) is added. The Frenzy route ("Consumes a Frenzy Charge if possible
+# to cause Blood explosions on Hit": Gladiator's Prowess; Bloodied Blade's explosion from a Frenzy use) isn't added here
+# (the side Frenzy is mech-r1's row b): an UNDERCOUNT, named. Its Bleeding is in PoB's set damage only if PoB scores it.
+SIDE_EXPLOSION_ENTRY = "model-refbuild1-side-parried-explosions"
+
+
+def side_parried_takes(parries: float, main_eaten: float, hits: list[float]) -> list[float]:
+    """Each side consumer's Parried consumes a second, in order (side_parried_consumes' split: at most its own hits a
+    second, from what the plan's `parries` a second leave after the main skill's `main_eaten`)."""
+    left = max(float(parries or 0.0) - max(float(main_eaten or 0.0), 0.0), 0.0)
+    out = []
+    for h in hits:
+        took = min(max(float(h or 0.0), 0.0), left)
+        left -= took
+        out.append(took)
+    return out
+
+
+def side_explosion_note(parts: list[tuple[str, float, float]]) -> tuple[float, dict | None]:
+    """(added DPS, note or None) for the side consumers' Explosions: `parts` [(label, consumes a second, the Explosion
+    set's damage a hit)]."""
+    total = sum(max(t, 0.0) * max(h, 0.0) for _, t, h in parts)
+    if total <= 0:
+        return 0.0, None
+    rows = "; ".join(f"{label}: {t:.3f} Parried consumed a second x {h:,.0f} an Explosion = {t * h:,.1f}"
+                     for label, t, h in parts)
+    return total, {
+        "label": "Side Parried consumers' Explosions*", "value": f"{total:,.1f} DPS", "confidence": "MEDIUM-LOW",
+        "entry": SIDE_EXPLOSION_ENTRY,
+        "basis": (f"each Parried a side consumer takes makes its Explosion (its 1.0 text; one consumer a Parried, "
+                  f"side_parried_consumes' split): {rows}. PoB's Explosion set damage a hit (hit chance in). Not "
+                  "counted: the Frenzy route's Blood explosions (Gladiator's Prowess spending a Frenzy Charge; an "
+                  "undercount)"),
+        "play": "Parry the boss's telegraphed hits and hit it with the consumer while it is Parried: each makes an Explosion"}
 
 
 # --- A SIDE skill scored on a stance-only set (MECHR27, the manager 17 Dec 11:31 item 1; MECHR25's row; an OVERCOUNT) --

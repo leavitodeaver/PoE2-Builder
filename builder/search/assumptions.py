@@ -7783,6 +7783,46 @@ def fan_the_flames(build: Build, main: models.Skill | None) -> tuple[float, list
     return models.fan_the_flames_model(parts)
 
 
+def sandblast_disk(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Sandblast's own Sand Disk hits (REFBUILD1 row k: mechr1.sandblast_disk_model's note): each
+    enabled group beside the main whose active skill is Sandblast, read on its Sand Disk set (useRates' row for that
+    set: Speed, TotalDPS, Duration), at the uses its press scale grants (none: 0, said), less what its Full DPS entry
+    already counts at that scale. A main Sandblast is left as PoB scores it (no change: a named gap)."""
+    press = getattr(build.objective, "press_scales", None) or {}
+    main_index = build.call("groups")["mainSocketGroup"]
+    total, notes, entries = 0.0, [], None
+    for group in build.groups():
+        if not group.get("enabled", True) or group.get("index") == main_index:
+            continue
+        skills = group.get("skills") or []
+        active = int(group.get("mainActiveSkill") or 1)
+        if not 0 < active <= len(skills) or skills[active - 1].get("name") != mechr1.SANDBLAST:
+            continue
+        labels = skills[active - 1].get("statSets") or []
+        at = next((i for i, label in enumerate(labels, 1) if label == "Sand Disk"), None)
+        if at is None:
+            continue
+        row = next(iter(build.call("useRates", indices=[group["index"]], actives=[active], statSets=[at])["rates"]),
+                   None) or {}
+        speed = models.number(row.get("speed"))
+        total_dps = models.number(row.get("totalDPS") or row.get("TotalDPS"))
+        hit = total_dps / speed if speed > 0 else 0.0
+        duration = models.number(row.get("duration")) or mechr1.SANDBLAST_SECONDS * (models.number(row.get("durationMod"))
+                                                                                       or 1.0)
+        scale = models.number(press.get(mechr1.SANDBLAST, 0.0))
+        if entries is None:
+            entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        pob = sum(models.number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
+                  if e.get("name") == mechr1.SANDBLAST)
+        added, note = mechr1.sandblast_disk_model(speed * scale, duration, hit, pob * scale)
+        total += added
+        notes += [note] if note else []
+        press_add(build, group, mechr1.SANDBLAST, press, "SandblastDisk",
+                  lambda f, s=speed * scale, d=duration, h=hit, c=pob * scale:
+                  mechr1.sandblast_disk_model(s * f, d, h, c * f)[0])
+    return total, notes
+
+
 def persistent_ground(build: Build, group, name: str, base_seconds: float, seconds: float | None = None,
                       contains: bool = False) -> tuple[float, bool, float]:
     """(MECH113; the manager's item 5: ONE Persistent Ground reader for MECH-A's Gas Arrow clouds and MECH-B's Sniper /
@@ -14800,6 +14840,30 @@ class Assumptions:
                 for spc_text, spc_gain in spc_gains.items():
                     spc_prev = consume_gains.get(spc_text)
                     consume_gains[spc_text] = ((spc_prev[0] + spc_gain[0], f"{spc_prev[1]}; {spc_gain[1]}") if spc_prev else spc_gain)
+                # (REFBUILD1: a side PARRIED_SETS consumer's own Explosion at the Parried it takes; mechr1.SIDE_EXPLOSION_ENTRY)
+                spc_takes = mechr1.side_parried_takes(spc_applied, spc_eaten, [h for _, _, h in spc_side])
+                spc_by_index = {g["index"]: g for g in build.groups()}
+                spc_boom = []
+                for (spc_i, spc_name, spc_key), spc_take in zip(spc_where, spc_takes):
+                    if spc_key != spc_name or spc_name not in models.PARRIED_SETS or spc_take <= 0:
+                        continue
+                    spc_skills = (spc_by_index.get(spc_i) or {}).get("skills") or []
+                    spc_at = next((n for n, s in enumerate(spc_skills, 1) if s.get("name") == spc_name), None)
+                    spc_labels = (spc_skills[spc_at - 1].get("statSets") or []) if spc_at else []
+                    spc_extra = models.PARRIED_SETS[spc_name][1]
+                    if spc_extra not in spc_labels:
+                        continue
+                    spc_x = next(iter(build.call("useRates", indices=[spc_i], actives=[spc_at],
+                                                 statSets=[spc_labels.index(spc_extra) + 1])["rates"]), None) or {}
+                    spc_speed = number(spc_x.get("speed"))
+                    spc_hit = number(spc_x.get("totalDPS") or spc_x.get("TotalDPS")) / spc_speed if spc_speed > 0 else 0.0
+                    spc_boom.append((f"{spc_name} (group {spc_i})", spc_take, spc_hit))
+                    press_add(build, spc_by_index[spc_i], spc_name, getattr(build.objective, "press_scales", None) or {},
+                              "SideParriedExplosion", lambda f, t=spc_take, h=spc_hit, cap=spc_applied: min(t * f, cap) * h)
+                spc_added, spc_note = mechr1.side_explosion_note(spc_boom)
+                if spc_added > 0:
+                    hand_mods = hand_mods + [models.added_input("SideParriedExplosions", spc_added)]
+                    hand_notes = hand_notes + [spc_note]
                 hand_notes = hand_notes + [{
                     "label": "Parried consumed beside the main skill (Frenzy Charges / Blood Stance)*",
                     "value": ", ".join(spc_rows_how),
@@ -15409,6 +15473,9 @@ class Assumptions:
         flames, flames_notes = fan_the_flames(build, main)  # (GEM23: on hits vs an Ignited boss; PoB's entry out of Full DPS)
         hand_mods += [models.added_input("FanTheFlames", flames)] if flames > 0 else []
         hand_notes += flames_notes
+        disk, disk_notes = sandblast_disk(build, main)  # (REFBUILD1 row k: Sandblast's disk hits every 0.15 s while up)
+        hand_mods += [models.added_input("SandblastDisk", disk)] if disk > 0 else []
+        hand_notes += disk_notes
         for note in flames_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
         static, static_notes = static_shocks(build, main)  # (MECH112: pulses from the Static Shock on the boss)
