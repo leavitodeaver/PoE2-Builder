@@ -25,6 +25,7 @@ import re
 
 from builder import clock
 from builder.search.gems import EPSILON, LIGHT_SUPPORT_TRIES
+from builder.search.state import OutOfTime
 
 FEED_META = "Cast on Charm Use"
 CHARM_FEED_TRIES = LIGHT_SUPPORT_TRIES  # (LOW, search effort: each try is a put, settle, a spell round and a weigh)
@@ -273,9 +274,26 @@ def feed_notes(rows: list[dict]) -> list[str]:
 # POE2_CHARM_ADVICE=0: off.
 CHARM_ADVICE_TRIES = LIGHT_SUPPORT_TRIES  # (LOW, search effort: full tries for the WHOLE round, ROLES6)
 CHARM_ADVICE_SECONDS = 180.0  # (LOW, search effort: its own window, clamped by finalize's hard end)
+CHARM_ADVICE_GRACE = 2.0  # (PERF189: a try past the window stops at its next evaluation after this many seconds)
 # (LOW, display only: POE2T31956 on run1 advised swaps worth +0.0% / +0.1%, noise beside the score's own settle) a row is
 # shown only for a gain of at least this share of the score
 CHARM_ADVICE_MIN_GAIN = 0.005
+
+
+def stopped_try(build, deadline: float, fn) -> bool:
+    """(PERF190 for TRAIN188; AUDIT106's FIX REQUEST 20 Dec 05:36, item 3) Run one try (put, settle, reweigh) under a hard
+    stop at its round's window + CHARM_ADVICE_GRACE, as charm_advice_round's tries (PERF189): True when it ran, False when
+    the stop cut it (the caller puts the build back and says so). An outer stop already armed earlier is kept."""
+    armed = getattr(build, "stop_at", None)
+    build.stop_at = deadline + CHARM_ADVICE_GRACE if armed is None else min(armed, deadline + CHARM_ADVICE_GRACE)
+    try:
+        fn()
+        return True
+    except OutOfTime:
+        build.stopped = False
+        return False
+    finally:
+        build.stop_at = armed
 
 
 def charm_advice_on(env=os.environ) -> bool:
@@ -347,10 +365,25 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
             rows.append({"slot": slot, "why": "the advice's time ran out before this slot's try"})
             break
         was = build.equipped.get(slot)
-        gear.put(slot, option)
-        gear.settle()
-        if getattr(gear, "reweigh", None) is not None:
-            gear.reweigh()
+        # (PERF189, the manager 20 Dec 05:31: never an unbounded step) the try runs under a hard stop at the window: one
+        # try (put, settle, reweigh) on a heavy build outlasted it (POE2T35440: "play" 113.9 s with the advice). Cut
+        # mid-way, the build goes back and the slot gets its row; the rows already found stay (partial beats empty)
+        armed = getattr(build, "stop_at", None)
+        build.stop_at = deadline + CHARM_ADVICE_GRACE if armed is None else min(armed, deadline + CHARM_ADVICE_GRACE)
+        try:
+            gear.put(slot, option)
+            gear.settle()
+            if getattr(gear, "reweigh", None) is not None:
+                gear.reweigh()
+        except OutOfTime:
+            build.restore(start)
+            build.trigger_rates = dict(rates0)
+            build.stopped = False
+            rows.append({"slot": slot, "why": "the advice's time ran out during this slot's try (the build as it was)"})
+            timing["cut"] = slot
+            break
+        finally:
+            build.stop_at = armed
         timing["tried"] += 1
         ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
               and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
@@ -375,7 +408,10 @@ def charm_advice_round(search, deadline: float) -> list[dict]:
         rows.append({"slot": ", ".join(left), "why": f"not tried: only the {CHARM_ADVICE_TRIES} swaps PoB's what-if "
                                                      "ranks best are tried for real (search effort)"})
     search.charm_advice_trace = advice_trace(search, slots, pairs, tries, before)
-    if not found and slots:
+    # (PERF190 for TRAIN188: ROLES7's "none beats yours" is true only of a round that ran to its end; cut by its window,
+    # the slots it didn't try have their own "time ran out" row instead)
+    cut_short = timing.get("cut") or any("time ran out" in str(r.get("why", "")) for r in rows)
+    if not found and slots and not cut_short:
         rows.append({"slot": ", ".join(slots) or "none", "why": search.charm_advice_trace["why"]})
     return rows
 
@@ -615,13 +651,23 @@ def charge_source_round(search, deadline: float) -> list[dict]:
     start = build.snapshot()
     rates0 = dict(getattr(build, "trigger_rates", None) or {})
 
-    def trial(kind, name, where, value, what, under=None) -> None:
-        if under is not None:  # (a scaler tried on a source's charges: the source on first)
-            _apply(search, under[0], under[2], under[3], under[4])
-        _apply(search, kind, where, value, what)
-        gear.settle()
-        if getattr(gear, "reweigh", None) is not None:
-            gear.reweigh()
+    def trial(kind, name, where, value, what, under=None) -> bool:
+        def put() -> None:
+            if under is not None:  # (a scaler tried on a source's charges: the source on first)
+                _apply(search, under[0], under[2], under[3], under[4])
+            _apply(search, kind, where, value, what)
+            gear.settle()
+            if getattr(gear, "reweigh", None) is not None:
+                gear.reweigh()
+
+        if not stopped_try(build, deadline, put):  # (PERF190: cut mid-try: the build back, a row, the round ends)
+            _clear(build)
+            build.restore(start)
+            build.trigger_rates = dict(rates0)
+            gear.charges = Charges.of(build)
+            rows.append({"source": name, "where": where, "kept": False,
+                         "why": "the round's time ran out during this try (the build as it was)"})
+            return False
         with_it = charm_state(search)
         ok = (build.score > before + EPSILON and hard_count(objective.deficits(build.stats)) <= hard
               and objective._weight(objective.deficits(build.stats)) <= weight + 1e-12
@@ -641,12 +687,17 @@ def charge_source_round(search, deadline: float) -> list[dict]:
                      "with": with_it, "without": without, "kept": ok,
                      "why": "" if ok else ("the score not higher" if with_it["score"] <= before + EPSILON else
                                            "a floor, a game limit or the budget")})
+        return True
 
+    cut = False
     for kind, name, where, value, what in tries[:CHARGE_SOURCE_TRIES]:
         if clock.now() > deadline:
             rows.append({"source": name, "where": where, "kept": False, "why": "the round's time ran out before it"})
+            cut = True
             break
-        trial(kind, name, where, value, what)
+        if not trial(kind, name, where, value, what):
+            cut = True
+            break
     for kind, name, where, value, _ in tries[CHARGE_SOURCE_TRIES:]:
         rows.append({"source": name, "where": where, "kept": False,
                      "why": f"not tried: only the {CHARGE_SOURCE_TRIES} largest sources are tried (search effort)"})
@@ -661,7 +712,7 @@ def charge_source_round(search, deadline: float) -> list[dict]:
         rows.append({"source": "'increased Charm Charges gained' (belt, jewel, 'Flask and Charm Charges gained')",
                      "where": "Belt / jewel", "kept": False,
                      "why": "it multiplies the charges your charms gain, and they gain none: 0 (tried only with a source)"})
-    else:
+    elif not cut:
         for name, where, low, high in SCALER_SOURCES[:SCALER_TRIES]:
             if clock.now() > deadline:
                 rows.append({"source": name, "where": where, "kept": False, "why": "the round's time ran out before it"})
@@ -672,7 +723,8 @@ def charge_source_round(search, deadline: float) -> list[dict]:
                              "why": f"your {where} is {kept_why(build, where, build.equipped.get(where), request)}: "
                                     "not tried"})
                 continue
-            trial("scale", name, where, high, (low, high), under)
+            if not trial("scale", name, where, high, (low, high), under):
+                break
     search.charge_source_tries = tries  # (weakness_round pairs its charm with the best of these)
     return rows
 
@@ -986,7 +1038,10 @@ def weakness_round(search, deadline: float) -> list[dict]:
     start = build.snapshot()
     rates0 = dict(getattr(build, "trigger_rates", None) or {})
     taken: set[str] = set()
+    cut = False
     for w in weak:
+        if cut:
+            break
         if clock.now() > deadline:
             rows.append({**w, "why": "the round's time ran out before it"})
             break
@@ -1026,12 +1081,21 @@ def weakness_round(search, deadline: float) -> list[dict]:
         # (WEAKNESS_TRIES at most). A protective charm is offered for its weakness whatever the score (THE USER 18 Dec).
         for option in ranked[:WEAKNESS_TRIES if w["weakness"] == "DPS" else 1]:
             taken.add(option.name)
-            if source is not None:
-                _apply(search, source[0], source[2], source[3], source[4])
-            gear.put(slot, option)
-            gear.settle()
-            if getattr(gear, "reweigh", None) is not None:
-                gear.reweigh()
+            def put() -> None:
+                if source is not None:
+                    _apply(search, source[0], source[2], source[3], source[4])
+                gear.put(slot, option)
+                gear.settle()
+                if getattr(gear, "reweigh", None) is not None:
+                    gear.reweigh()
+
+            if not stopped_try(build, deadline, put):  # (PERF190: cut mid-try: the build back, a row, the round ends)
+                _clear(build)
+                build.restore(start)
+                build.trigger_rates = dict(rates0)
+                rows.append({**w, "why": "the round's time ran out during this charm's try (the build as it was)"})
+                cut = True
+                break
             with_it = charm_state(search)
             _clear(build)
             build.restore(start)
