@@ -54,16 +54,17 @@ def engines():
 
 
 SWORD = "Rarity: Normal\nShortsword\nShortsword"
+STRONG = "Rarity: Rare\nTest Blade\nShortsword\nItem Level: 82\nImplicits: 0\nAdds 20 to 40 Physical Damage"
 
 
-def _cyclone(engine, dual: bool) -> float:
+def _cyclone(engine, dual: bool, off: str = SWORD, fields=("TotalDPS",)) -> dict:
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     engine.call("equip", slot="Weapon 1", fields=[], raw=SWORD)
     if dual:
-        engine.call("equip", slot="Weapon 2", fields=[], raw=SWORD)
+        engine.call("equip", slot="Weapon 2", fields=[], raw=off)
     engine.call("addSkillGroup", text="Cyclone 20/0 1", main=True)
-    return float(engine.call("stats", fields=["TotalDPS"])["TotalDPS"])
+    return engine.call("stats", fields=list(fields))
 
 
 def test_a_dual_sword_cyclone_hits_with_both_weapons(engines):
