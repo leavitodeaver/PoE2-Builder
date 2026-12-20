@@ -53,7 +53,10 @@ STEPS = ("sweep", "passives", "gear", "supports", "ascendancy", "flasks", "jewel
 # LOW: set from finalize_costs.json's readings of the same steps' finalize forms on 3 workers (light supports ~45 s
 # default, fillers 34 s, quick fill 10 s, flask fill (light) ~20 s, gem levels 6 s) and from POE2T33382's finalize
 # (open sockets 232 s for 868 evaluations): the weights only order the window, the census decides what runs.
-WEIGHTS = {"sweep": 1.0, "supports": 4.0, "gear": 3.0, "passives": 2.0, "ascendancy": 0.3, "flasks": 1.0, "jewels": 1.0,
+# (SEARCHB37, POE2T35017 on run1fixed: the sweep, the step that fills the sockets, had ~3 s of a 40 s window, less than
+# one ranked read of the main group (2-15 s) plus one commit (~3-5 s), so it committed nothing; the upgrade (supports)
+# is fine-pass work. Sweep 1 -> 8, supports 4 -> 1: the sweep now gets ~47% of the window. LOW, set from that probe)
+WEIGHTS = {"sweep": 8.0, "supports": 1.0, "gear": 3.0, "passives": 2.0, "ascendancy": 0.3, "flasks": 1.0, "jewels": 1.0,
            "spirit": 0.5, "gem levels": 0.3}
 def upgrade_on() -> bool:
     """POE2_SEARCH_COARSE_UPGRADE (ON with the coarse pass; "0" off): the supports step upgrades the swept picks with
