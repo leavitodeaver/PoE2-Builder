@@ -415,6 +415,12 @@ SETTLE_NOISE_CHANGED = os.environ.get("POE2_SEARCH_SETTLE_NOISE_CHANGED", "1") !
 # reweigh after every put, a new build each time, and the key's export would only add cost there. A weighing with no
 # part-time effect to weigh is not remembered (nothing to save). POE2_SEARCH_WEIGH_REUSE=0: every weighing afresh.
 WEIGH_REUSE = os.environ.get("POE2_SEARCH_WEIGH_REUSE", "1") != "0"
+# (PERF190 round 3 row 1) THE USER's finish pass weighed one build twice (POE2T35466: conditions_round's weighing, then
+# the pass's "uptimes" step, 57 s, every effect's ratio the same to 6 decimals) and the reuse missed: the settles in
+# between (follow_uptimes) had put their own estimate in the factors, and the build's exportXml read in its other form.
+# WEIGH_FACTORS: the reuse reads the build under the last weighing's factors (put back on a reuse) instead of requiring
+# them untouched; its key may match the last weighing's start or end. POE2_SEARCH_WEIGH_FACTORS=0: as round 2.
+WEIGH_FACTORS = os.environ.get("POE2_SEARCH_WEIGH_FACTORS", "1") != "0"
 DISTANCE_SETTLES = 4  # (SEARCH41) settle rounds per boss-distance candidate at most, where the choice is final
 # (finalize_task, fresh_score, gate4's fair scoring: Search.distance_settles); mid-search one settle, as before: the
 # manager's 26 Nov bar (~2-3% of a pass) was missed (POE2T7561, b16: +35 s on a ~80 s conditions round)
@@ -5880,8 +5886,12 @@ class Search:
             # so the weighing reads one state (a slot crossing gear.FLASK_ON switches here, not mid-weighing)
             self.gear.sync_flasks()
         reuse = WEIGH_REUSE and getattr(self, "weigh_reuse_on", False)  # (finalize only: finalize_task sets it)
-        if reuse and self._weigh_reuse():  # (PERF190 round 2 row 2: nothing moved past noise since the last one)
-            return
+        start_key = None
+        if reuse:
+            self._weigh_now = None
+            if self._weigh_reuse():  # (PERF190 round 2 row 2: nothing moved past noise since the last one)
+                return
+            start_key = self._weigh_now if self._weigh_now is not None else self._weigh_key()  # (round 3: WEIGH_KEYS)
         objective.uptime_factor, objective.floor_deltas = 1.0, []
         objective.flask_uptime_factor = 1.0  # (FINALIZE11: flasks.FIGHT_FLASK_ONCE, the flask / charm slots' part)
         self.uptime_rows, self.uptime_cache, self.uptime_floor = [], {}, {}
@@ -5931,7 +5941,7 @@ class Search:
         # evidence step objective.dps holds no part-time weighing yet (RAMP1's gap: 2b75e read 184,496 vs 140,630)
         self.build.weighed_dps = objective.dps(self.build.stats)
         if reuse:
-            self._weigh_mark(effects)
+            self._weigh_mark(effects, start_key)
 
     def _weigh_key(self) -> tuple | None:
         """(PERF190, WEIGH_REUSE) What a weighing's reuse must find unchanged: the build's PoB code (items, tree, gems,
@@ -5944,12 +5954,17 @@ class Search:
         xml = (self.build.call("exportXml") or {}).get("xml") or ""
         return hashlib.blake2b(xml.encode("utf-8", "replace"), digest_size=16).hexdigest(), self.settle_shape()
 
-    def _weigh_mark(self, effects: dict) -> None:
-        """(PERF190, WEIGH_REUSE) Remember the weighing just made: its key, score, DPS and each effect's uptime."""
+    def _weigh_mark(self, effects: dict, start_key: tuple | None = None) -> None:
+        """(PERF190, WEIGH_REUSE) Remember the weighing just made: its keys, score, DPS and each effect's uptime.
+        (Round 3, WEIGH_KEYS) Its key at both ends, `start_key` taken before it switched anything: one build's exportXml
+        reads differently after its effects were switched off and on again (a configuration box written out where it
+        was left unset), and the next weighing may start from either form: POE2T35466's finish pass weighed the same
+        build twice (each effect's ratio the same to 6 decimals) and the second key matched only the first's start."""
         objective = self.build.objective
         key = self._weigh_key() if any(not info.get("in_stats") for _, info in effects.values()) else None
+        keys = [] if key is None else [key] + ([start_key] if start_key is not None and start_key != key else [])
         self._weigh_last = None if key is None else {
-            "key": key, "score": self.build.score, "dps": objective.dps(self.build.stats),
+            "key": key, "keys": keys, "score": self.build.score, "dps": objective.dps(self.build.stats),
             "ups": {var: up for var, (up, _) in effects.items()},
             "in_stats": {var for var, (_, info) in effects.items() if info.get("in_stats")},
             "state": (objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas)}
@@ -5967,7 +5982,8 @@ class Search:
         if not last:
             return False
         build, objective = self.build, self.build.objective
-        if (objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas) != last["state"]:
+        now = (objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas)
+        if now != last["state"] and not WEIGH_FACTORS:
             return False  # (something set the factors since: a restore, another weighing path)
         effects = _part_time(self)
         if set(effects) != set(last["ups"]):
@@ -5978,11 +5994,18 @@ class Search:
             ratio = bounded_ratio((self.uptime_cache.get(var) or (1.0,))[0])
             if abs(up - last["ups"][var]) * abs(1.0 - ratio) >= EPSILON:
                 return False
+        # (round 3, WEIGH_FACTORS) the build read under the last weighing's own factors: follow_uptimes (each settle) puts
+        # its estimate in between (the round's ratios, no shared-flag / either-or corrections), which is no change of
+        # the build; a reuse puts the weighing's factors back
+        objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas = last["state"]
         score = objective.score(build.stats)
         dps = objective.dps(build.stats)
         if abs(score - last["score"]) >= EPSILON or abs(dps - last["dps"]) > EPSILON * abs(last["dps"]):
+            objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas = now
             return False
-        if self._weigh_key() != last["key"]:
+        self._weigh_now = self._weigh_key()
+        if self._weigh_now not in (last.get("keys", [last["key"]]) if WEIGH_FACTORS else [last["key"]]):
+            objective.uptime_factor, objective.flask_uptime_factor, objective.floor_deltas = now
             return False
         build.score = score
         build.weighed_dps = dps
