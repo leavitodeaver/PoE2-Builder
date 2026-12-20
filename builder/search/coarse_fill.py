@@ -561,13 +561,19 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
         # window ended, and the group stayed marked swept, so no later pass ever came back to its 5 open sockets: a
         # group the window cut, with sockets still open and misses to spare, is NOT swept as it stands)
         window_cut = len(good) < open_ and misses < SWEEP_TRIES and clock.now() > end
+        culprits = 0
         if cheap:
+            barred_before = len((getattr(search, "coarse_barred", None) or {}).get(index, ()))
             good = _resolve_set(search, index, names, good, group, meta, resolved, budget, spent0)
+            culprits = len((getattr(search, "coarse_barred", None) or {}).get(index, ())) - barred_before
             if not good:
                 reason = reason or "the set read lower once its conditions were resolved"
         if good:
             done[index] = list(good)
-            if not window_cut:
+            # (SEARCHB38, POE2T35033: the main group kept 4 picks once Atziri's Impatience was dropped, and its freed
+            # socket was never tried again: the group's new state was marked swept. A group a culprit left open is swept
+            # again by the next pass, the culprit barred)
+            if not window_cut and not (culprits and len(good) < open_):
                 swept.add((index, tuple(names + good)))
         if window_cut:
             swept.discard(key)

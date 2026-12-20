@@ -284,3 +284,14 @@ def test_the_flask_step_weighs_before_its_kept_stop_reads_the_start(search, monk
     finally:
         type(search).weigh_uptimes = FakeSearch.weigh_uptimes
     assert order == ["weigh", "flask_fill"]
+
+
+def test_a_socket_a_culprit_freed_is_swept_again_by_the_next_pass(search):
+    from tests.test_searchb34_coarse_fill import _two_routes
+
+    _two_routes(search, resolved_of=lambda gems: -1e6 if "A" in gems else 1.0)
+    first = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert first == {1: ["B", "C", "D", "E"]}
+    again = coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",))
+    assert again == {1: ["F"]} and search.build.gems[1] == ["Sandblast", "B", "C", "D", "E", "F"]
+    assert coarse_fill.sweep(search, coarse_fill.clock.now() + 100.0, ("side",)) == {}  # (whole: nothing more)
